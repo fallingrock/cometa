@@ -6,6 +6,7 @@ es	en	fr	de	ru	ca	zh
 1 error	1 error	1 erreur	1 Fehler	1 ошибка	1 error	1 个错误
 1. Apaga Wi-Fi y Bluetooth del móvil	1. Turn off Wi-Fi and Bluetooth on your phone	1. Désactivez le Wi-Fi et le Bluetooth du téléphone	1. Wi-Fi und Bluetooth am Smartphone ausschalten	1. Отключите Wi-Fi и Bluetooth на телефоне	1. Apaga el Wi-Fi i el Bluetooth del mòbil	1. 关闭手机的 Wi-Fi 和蓝牙
 1. El equipo ya está en la Wi-Fi del dron	The computer is already on the drone’s Wi-Fi	1. L'ordinateur est déjà sur le Wi-Fi du drone	1. Das Gerät ist bereits im Wi-Fi der Drohne	1. Устройство уже подключено к Wi-Fi дрона	L'equip ja està a la Wi-Fi del dron	1. 设备已连接到无人机的 Wi-Fi
+1S cargada.	1S charged.	1S chargée.	1S geladen.	1S заряжена.	1S carregada.	1S 已充满。
 2. Pulsa REINTENTAR BLUETOOTH	2. Tap RETRY BLUETOOTH	2. Appuyez sur RÉESSAYER BLUETOOTH	2. BLUETOOTH ERNEUT VERSUCHEN antippen	2. Нажмите ПОВТОРИТЬ BLUETOOTH	2. Prem REINTENTAR BLUETOOTH	2. 点按重试蓝牙连接
 2. Pulsa SOLO UDP (no reintentes Bluetooth)	2. Press UDP ONLY (do not retry Bluetooth)	2. Appuyez sur UDP SEUL (sans réessayer le Bluetooth)	2. NUR UDP drücken (Bluetooth nicht erneut versuchen)	2. Нажмите ТОЛЬКО UDP (не повторяйте Bluetooth)	2. Prem NOMÉS UDP (no reintentis Bluetooth)	2. 点击“仅 UDP”（不重试蓝牙）
 3. Mantén el botón del Neo 2-3 s si lo pide	3. Hold the Neo button for 2-3 s if prompted	3. Maintenez le bouton du Neo 2-3 s si demandé	3. Neo-Taste 2–3 s halten, falls verlangt	3. Удерживайте кнопку Neo 2–3 с, если потребуется	3. Mantén premut el botó del Neo 2-3 s si ho demana	3. 如有提示，按住 Neo 按钮 2-3 s
@@ -45,9 +46,13 @@ Abrir cada pestaña	Open each tab	Ouvrir chaque onglet	Jeden Tab öffnen	Отк�
 Abrir carpeta	Open folder	Ouvrir le dossier	Ordner öffnen	Открыть папку	Obrir carpeta	打开文件夹
 Abrir informe	Open report	Ouvrir le rapport	Bericht öffnen	Открыть отчёт	Obrir informe	打开报告
 Abrir la Tienda de modelos	Open the Model store	Ouvrir le catalogue de modèles	Modellkatalog öffnen	Открыть каталог моделей	Obrir la Botiga de models	打开模型商店
+Abrir la capturadora en BETAFPV	Open the capture card in BETAFPV	Ouvrir la carte de capture dans BETAFPV	Capture-Karte in BETAFPV öffnen	Открыть карту захвата в BETAFPV	Obrir la capturadora a BETAFPV	在 BETAFPV 中打开采集卡
 Abrir o cerrar el menú (M)	Open or close the menu (M)	Ouvrir ou fermer le menu (M)	Menü öffnen oder schließen (M)	Открыть или закрыть меню (M)	Obrir o tancar el menú (M)	打开或关闭菜单(M)
 Abrir telemetría CSV	Open CSV telemetry	Ouvrir la télémétrie CSV	CSV-Telemetrie öffnen	Открыть телеметрию CSV	Obrir telemetria CSV	打开 CSV 遥测
 Acción real. Puede arrancar los motores. Requiere telemetría reciente, mando conectado, gas mínimo y demás ejes centrados.	This can start the motors. Current telemetry, a connected controller, minimum throttle and centered sticks on the other axes are required.	Action réelle. Peut démarrer les moteurs. Requiert télémétrie récente, manette connectée, gaz au minimum et autres axes centrés.	Die Motoren können anlaufen. Aktuelle Telemetrie, verbundenes Gamepad, minimales Gas und alle anderen Achsen in Mittelstellung erforderlich.	Реальная команда. Двигатели могут запуститься. Нужны свежая телеметрия, подключённый геймпад, минимальный газ и остальные оси по центру.	Els motors poden arrencar. Cal telemetria recent, comandament connectat, gas al mínim i altres eixos centrats.	电机可能启动。需要最新遥测、已连接的手柄、最低油门和居中的其他轴。
+Acelerómetro	Accelerometer	Accéléromètre	Beschleunigungssensor	Акселерометр	Acceleròmetre	加速度计
+Acelerómetro (1 G)	Accelerometer (1 G)	Accéléromètre (1 G)	Beschleunigungssensor (1 G)	Акселерометр (1 G)	Acceleròmetre (1 G)	加速度计（1 G）
+Acelerómetro calibrado	Accelerometer calibrated	Accéléromètre calibré	Beschleunigungssensor kalibriert	Акселерометр откалиброван	Acceleròmetre calibrat	加速度计已校准
 Acerca de	About	À propos	Info	О приложении	Quant a	关于
 Acerca de Cometa	About Cometa	À propos de Cometa	Über Cometa	О Cometa	Quant a Cometa	关于 Cometa
 Activa	On	Active	An	Вкл.	Activa	已启用
@@ -59,12 +64,16 @@ Activo	Active	Actif	Aktiv	Активна	Actiu	已启用
 Actualizaciones	Updates	Mises à jour	Updates	Обновления	Actualitzacions	更新
 Actualización en curso	Update in progress	Mise à jour en cours	Update läuft	Идёт обновление	Actualització en curs	正在更新
 Actualizar	Refresh	Actualiser	Aktualisieren	Обновить	Actualitza	刷新
+Actualizar es opcional y se hace en el Configurator: Cometa no flashea nada.	Updating is optional and done in the Configurator: Cometa flashes nothing.	La mise à jour est facultative et se fait dans le Configurator : Cometa ne flashe rien.	Ein Update ist optional und erfolgt im Configurator: Cometa flasht nichts.	Обновление необязательно и делается в Configurator: Cometa ничего не прошивает.	Actualitzar és opcional i es fa al Configurator: Cometa no flasheja res.	更新为可选项，需在 Configurator 中进行：Cometa 不会刷写任何内容。
 Actualizar modelo	Update model	Mettre à jour	Modell aktualisieren	Обновить модель	Actualitza el model	更新模型
 Ajustes	Settings	Réglages	Einstellungen	Настройки	Ajustos	设置
 Al descargar, el proveedor recibe el área centrada en el mapa. El resto funciona sin conexión.	Downloads send the area around the map center to the provider. Browsing works offline.	Le téléchargement transmet la zone centrée sur la carte au fournisseur. La consultation se fait hors ligne.	Beim Download erhält der Anbieter den Bereich um die Kartenmitte. Die Ansicht funktioniert offline.	При скачивании поставщик получает область вокруг центра карты. Просмотр работает офлайн.	La descàrrega envia al proveïdor l’àrea centrada al mapa. La consulta funciona sense connexió.	下载时会将地图中心周围的区域发送给提供方。浏览地图可离线进行。
+Al día según la tabla de Cometa (13-dic-2026).	Up to date according to Cometa's table (13 Dec 2026).	À jour selon la table de Cometa (13 déc. 2026).	Aktuell laut Cometa-Tabelle (13. Dez. 2026).	Актуально по таблице Cometa (13 дек. 2026).	Al dia segons la taula de Cometa (13-des-2026).	按 Cometa 的版本表为最新（2026-12-13）。
 Al enviar una pregunta compartes telemetría, ubicación aproximada, avistamientos y datos del último informe con el proveedor.	When you send a question you share telemetry, approximate location, sightings and latest report data with the provider.	En envoyant une question, vous partagez avec le fournisseur la télémétrie, la position approximative, les observations et les données du dernier rapport.	Beim Senden einer Frage teilen Sie Telemetrie, ungefähren Standort, Sichtungen und Daten des letzten Berichts mit dem Anbieter.	При отправке вопроса вы передаёте поставщику телеметрию, примерное местоположение, наблюдения и данные последнего отчёта.	En enviar una pregunta comparteixes telemetria, ubicació aproximada, avistaments i dades de l'últim informe amb el proveïdor.	提交问题时，你会与服务商共享遥测、大致位置、观测记录和最新报告数据。
 Al salir se cierra el enlace de control. Si estás volando, aterriza antes de salir.	Exiting closes the control link. Land before exiting if airborne.	Quitter ferme la liaison de commande. En vol, atterrissez avant de quitter.	Beim Schließen endet die Steuerverbindung. Vor dem Schließen landen.	При выходе связь прервётся. Если дрон в воздухе, сначала посадите его.	En sortir es tanca l’enllaç de control. Si estàs volant, aterra abans de sortir.	退出会断开控制链路。飞行中请先降落。
 Alabeo al revés	Roll reversed	Roulis inversé	Roll umkehren	Крен наоборот	Balanceig invertit	反转横滚
+Algo de movimiento: ¿se está moviendo?	Some motion: is it moving?	Un peu de mouvement : bouge-t-il ?	Etwas Bewegung: Bewegt es sich?	Есть движение: он двигается?	Una mica de moviment: s'està movent?	有少许移动：是否在移动？
+Algo inclinado.	Slightly tilted.	Légèrement incliné.	Leicht geneigt.	Небольшой наклон.	Una mica inclinat.	稍有倾斜。
 Altitud (m)	Altitude (m)	Altitude (m)	Höhe (m)	Высота (м)	Altitud (m)	高度(m)
 Altura	Height	Hauteur	Höhe	Высота	Altura	高度
 Altura máxima	Max height	Hauteur max.	Max. Höhe	Макс. высота	Altura màxima	最大高度
@@ -110,9 +119,14 @@ BETAFLIGHT	BETAFLIGHT	BETAFLIGHT	BETAFLIGHT	BETAFLIGHT	BETAFLIGHT	BETAFLIGHT
 BORRAR PERFIL	DELETE PROFILE	SUPPRIMER LE PROFIL	PROFIL LÖSCHEN	УДАЛИТЬ ПРОФИЛЬ	ESBORRAR PERFIL	删除配置
 BUSCAR	CHECK	VÉRIFIER	PRÜFEN	ПРОВЕРИТЬ	COMPROVAR	检查
 Baja solo si se pasa un 20 % del límite	Descends only if it exceeds the limit by 20%	Ne descend que si la limite est dépassée de 20 %	Sinkt nur, wenn das Limit um 20 % überschritten wird	Снижение только при превышении 20% границы.	Només baixa si se supera un 20 % del límit	仅在超出限值 20 % 时下降
+Banco USB	USB bench	Banc USB	USB-Prüfstand	USB-стенд	Banc USB	USB 检测台
+Banco USB cerrado: hay una sesión de vuelo	USB bench closed: a flight session is open	Banc USB fermé : une session de vol est ouverte	USB-Prüfstand geschlossen: Eine Flugsitzung ist offen	USB-стенд закрыт: идёт сеанс полёта	Banc USB tancat: hi ha una sessió de vol	USB 检测台已关闭：飞行连接已打开
+Bandera desconocida para esta versión de Betaflight.	Unknown flag for this Betaflight version.	Drapeau inconnu pour cette version de Betaflight.	Unbekanntes Flag für diese Betaflight-Version.	Неизвестный флаг для этой версии Betaflight.	Bandera desconeguda per a aquesta versió de Betaflight.	此 Betaflight 版本的未知标志。
+Banderas de armado	Arming flags	Drapeaux d'armement	Scharfschalt-Flags	Флаги арминга	Banderes d'armat	解锁标志
 Batería	Battery	Batterie	Akku	Батарея	Bateria	电池
 Batería (%)	The battery (%)	Batterie (%)	Akku (%)	Батарея (%)	Bateria (%)	电池(%)
 Batería agotada: aterrizaje forzoso	Battery empty: forced landing	Batterie vide : atterrissage forcé	Akku leer: Notlandung	Батарея разряжена: принудительная посадка	Bateria esgotada: aterratge forçós	电量耗尽：强制降落
+Batería baja.	Battery low.	Batterie faible.	Akku schwach.	Батарея разряжена.	Bateria baixa.	电量低。
 Batería baja: despegue bloqueado	Low battery: takeoff blocked	Batterie faible : décollage bloqué	Akku schwach: Start gesperrt	Низкий заряд: взлёт заблокирован	Bateria baixa: enlairament bloquejat	电量低：禁止起飞
 Batería muy baja	Battery very low	Batterie très faible	Akku sehr schwach	Батарея сильно разряжена	Bateria molt baixa	电池电量过低
 Batería mínima	Min battery	Batterie min.	Min. Akku	Мин. заряд	Bateria mínima	最低电量
@@ -129,6 +143,7 @@ Bosque	Forest	Forêt	Wald	Лес	Bosc	森林
 Bosque · Fauna · Incendio	Forest · Wildlife · Wildfire	Forêt · Faune · Incendie	Wald · Fauna · Feuer	Лес · Фауна · Пожар	Bosc · Fauna · Incendi	森林 · 动物 · 火灾
 Botón Menú	Menu button	Bouton Menu	Menü-Taste	Кнопка «Меню»	Botó Menú	菜单按钮
 Botón Vista	View button	Bouton Vue	Ansicht-Taste	Кнопка «Вид»	Botó Vista	视图按钮
+Bucle de control y carga normales.	Control loop and load are normal.	Boucle de contrôle et charge normales.	Regelschleife und Last normal.	Цикл управления и нагрузка в норме.	Bucle de control i càrrega normals.	控制周期和占用正常。
 Buscando	Scanning	Recherche	Suche	Поиск	Cercant	搜索中
 Buscando por Bluetooth	Searching for Bluetooth	Recherche par Bluetooth	Suche über Bluetooth	Поиск через Bluetooth	Buscant per Bluetooth	正在通过 Bluetooth 搜索
 Buscando…	Scanning…	Recherche…	Suche…	Поиск…	Cercant…	正在搜索…
@@ -162,6 +177,7 @@ CONTROL	CONTROL	COMMANDE	STEUERUNG	УПРАВЛЕНИЕ	CONTROL	控制
 CONTROL LISTO	CONTROL READY	COMMANDE PRÊTE	STEUERUNG BEREIT	УПРАВЛЕНИЕ ГОТОВО	CONTROL A PUNT	控制就绪
 COPIAR	COPY	COPIER	KOPIEREN	КОПИРОВАТЬ	COPIAR	复制
 COPIAR DIAGNÓSTICO	COPY DIAGNOSTICS	COPIER LE DIAGNOSTIC	DIAGNOSE KOPIEREN	КОПИРОВАТЬ ДИАГНОСТИКУ	COPIAR DIAGNÒSTIC	复制诊断
+CPU sobrecargada.	CPU overloaded.	CPU surchargé.	CPU überlastet.	ЦП перегружен.	CPU sobrecarregada.	CPU 过载。
 CRSF no tiene despegue automático	CRSF has no automatic takeoff	Pas de décollage automatique avec CRSF	Kein automatischer Start über CRSF	CRSF не поддерживает автоматический взлёт	CRSF no té enlairament automàtic	CRSF 不支持自动起飞
 CRSF se conecta directamente	CRSF is connected directly	CRSF se connecte directement	CRSF ist direkt verbunden	CRSF подключается напрямую	CRSF es connecta directament	CRSF 直接连接
 CRSF · esperando telemetría del dron	CRSF · waiting for drone telemetry	CRSF · En attente de télémétrie du drone	CRSF · Warte auf Drohnentelemetrie	CRSF · Ожидание телеметрии дрона	CRSF · Esperant telemetria del dron	CRSF · 等待无人机遥测数据
@@ -171,9 +187,13 @@ CRSF: esperando tramas del módulo	CRSF: waiting for frames from the module	CRSF
 CSV de telemetría	Telemetry CSV	CSV de la télémétrie	Telemetrie-CSV	CSV телеметрия	CSV de telemetria	遥测 CSV
 Cabeceo al revés	Pitch reversed	Tangage inversé	Pitch umkehren	Тангаж наоборот	Capcineig invertit	反转俯仰
 Cabina	Cockpit	Cockpit	Cockpit	Кабина	Cabina	驾驶舱
+Caja negra (flash)	Blackbox (flash)	Boîte noire (flash)	Blackbox (Flash)	Чёрный ящик (flash)	Caixa negra (flash)	Blackbox（flash）
 Calculando si va en este equipo…	Checking if it runs on this device…	Vérification de la compatibilité avec cet appareil…	Es wird geprüft, ob das Modell auf diesem Gerät läuft…	Проверяем, пойдёт ли на этом устройстве…	Calculant si funciona en aquest equip…	正在评估能否在此设备上运行…
 Calcular tamaño	Calculate size	Calculer la taille	Größe berechnen	Рассчитать размер	Calcular mida	计算大小
+Calibrado.	Calibrated.	Calibré.	Kalibriert.	Откалиброван.	Calibrat.	已校准。
+Calibrando el giroscopio: no lo muevas.	Calibrating the gyro: do not move it.	Calibration du gyroscope : ne le bougez pas.	Gyroskop wird kalibriert: Nicht bewegen.	Калибровка гироскопа: не двигайте его.	Calibrant el giroscopi: no el moguis.	正在校准 Gyro：请勿移动。
 Calles	Streets	Rues	Straßen	Улицы	Carrers	街道
+Calíbralo en el Configurator de Betaflight, sobre una superficie plana. Cometa no escribe en la FC.	Calibrate it in the Betaflight Configurator on a flat surface. Cometa does not write to the FC.	Calibrez-le dans le Configurator de Betaflight, sur une surface plane. Cometa n'écrit pas dans le FC.	Kalibriere ihn im Betaflight Configurator auf einer ebenen Fläche. Cometa schreibt nicht in den FC.	Откалибруйте его в Betaflight Configurator на ровной поверхности. Cometa не пишет в FC.	Calibra'l al Configurator de Betaflight, sobre una superfície plana. Cometa no escriu a la FC.	请在 Betaflight Configurator 中于水平面上校准。Cometa 不会写入飞控。
 Cambiar SPORT / NORMAL (Tab)	Switch SPORT / NORMAL (Tab)	Basculer SPORT / NORMAL (Tab)	SPORT / NORMAL umschalten (Tab)	Переключить SPORT / NORMAL (Tab)	Canvia SPORT / NORMAL (Tab)	切换运动 / 普通 (Tab)
 Cambiar proveedor, clave o modelo	Change provider, key or model	Changer de fournisseur, de clé ou de modèle	Anbieter, Schlüssel oder Modell ändern	Изменить поставщика, ключ или модель	Canviar proveïdor, clau o model	更改服务商、密钥或模型
 Cambio de resolución · Se guardó el tramo anterior	Resolution changed · Previous segment saved	Résolution modifiée · Segment précédent enregistré	Auflösung geändert · Vorheriger Abschnitt gespeichert	Разрешение изменилось · Предыдущий отрезок сохранён	Canvi de resolució · S’ha desat el tram anterior	分辨率已变化 · 上一片段已保存
@@ -183,6 +203,7 @@ Cancelar	Cancel	Annuler	Abbrechen	Отмена	Cancel·lar	取消
 Capturadora HDMI	HDMI capture device	Boîtier de capture HDMI	HDMI-Aufnahmegerät	Захват HDMI	Capturadora HDMI	HDMI 采集卡
 Capturadora cerrada	Capture device closed	Boîtier de capture fermé	Aufnahmegerät geschlossen	Захват закрыт	Capturadora tancada	采集卡已关闭
 Cargando…	Loading…	Chargement…	Laden…	Загрузка…	Carregant…	正在加载…
+Casi 1 G: ¿se está moviendo?	Almost 1 G: is it moving?	Presque 1 G : bouge-t-il ?	Fast 1 G: Bewegt es sich?	Почти 1 G: он двигается?	Gairebé 1 G: s'està movent?	接近 1 G：是否在移动？
 Censo	Tree survey	Inventaire	Baumbestand	Учёт деревьев	Cens	树木普查
 Centra sticks y suelta botones (0,25 s de neutro)	Center sticks and release buttons (0.25 s at neutral)	Centrez les sticks et relâchez les boutons (0,25 s au neutre)	Sticks zentrieren und Tasten loslassen (0,25 s Neutralstellung)	Верните стики в центр и отпустите кнопки (0,25 с в нейтрали)	Centra els sticks i solta els botons (0,25 s en neutre)	摇杆居中并松开按钮（中位保持 0.25 秒）
 Centrar	Center	Centrer	Zentrieren	Центрировать	Centra	居中
@@ -193,6 +214,9 @@ Cerrar	Close	Fermer	Schließen	Закрыть	Tancar	关闭
 Cerrar CSV	Close CSV	Fermer le CSV	CSV schließen	Закрыть CSV	Tancar CSV	关闭 CSV
 Cerrar el menú	Close the menu	Fermer le menu	Das Menü schließen	Закрыть меню	Tancar el menú	关闭菜单
 Cerrar menú o diálogo	Close menu or dialog	Fermer un menu ou un dialogue	Menü oder Dialog schließen	Закрыть меню или диалог	Tancar menú o diàleg	关闭菜单或对话
+Ciclo y carga	Cycle and load	Cycle et charge	Zyklus und Last	Цикл и нагрузка	Cicle i càrrega	周期和占用
+Ciclo, carga o errores de I2C fuera de lo habitual.	Cycle, load or I2C errors out of the usual range.	Cycle, charge ou erreurs I2C inhabituels.	Zyklus, Last oder I2C-Fehler ungewöhnlich.	Цикл, нагрузка или ошибки I2C необычны.	Cicle, càrrega o errors d'I2C fora del normal.	周期、占用或 I2C 错误异常。
+Cierra la sesión de vuelo para usar el banco.	Close the flight session to use the bench.	Fermez la session de vol pour utiliser le banc.	Schließe die Flugsitzung, um den Prüfstand zu nutzen.	Закройте сеанс полёта, чтобы пользоваться стендом.	Tanca la sessió de vol per fer servir el banc.	请关闭飞行连接后再使用检测台。
 Cinco registros por segundo para el replay	Five records per second for the replay	Cinq entrées par seconde pour le replay	Fünf Einträge pro Sekunde für das Replay	Пять записей в секунду для реплея	Cinc registres per segon per al replay	每秒 5 条记录，用于回放
 Cinemático	Cinematic	Cinématique	Filmisch	Кино	Cinemàtic	电影
 Ciudad	City	Ville	Stadt	Город	Ciutat	城市
@@ -203,22 +227,30 @@ Clave lista (fichero local o variable de entorno).	Key ready (local file or envi
 Cometa no incluye modelos de visión. Descarga uno: se baja la última versión publicada y se verifica en este equipo.	Cometa includes no vision models. Download one: the latest published version is fetched and verified on this device.	Cometa n'inclut aucun modèle de vision. Téléchargez-en un : la dernière version publiée est récupérée et vérifiée sur cet appareil.	Cometa enthält keine Bildanalyse-Modelle. Eines herunterladen: Die neueste veröffentlichte Version wird geladen und auf diesem Gerät geprüft.	Cometa не включает модели анализа видео. Загрузите одну: скачивается последняя опубликованная версия и проверяется на этом устройстве.	Cometa no inclou models de visió. Descarrega'n un: es baixa l'última versió publicada i es verifica en aquest equip.	Cometa 不含视觉模型。请下载一个：将获取最新发布版本并在此设备上验证。
 Cometa no incluye modelos. Al descargar se consulta la última versión publicada y se comprueba su SHA-256; si Cometa no la conoce, se prueba antes en este equipo.	Cometa includes no models. Downloading fetches the latest published version and checks its SHA-256; if Cometa does not know that version, it tests it on this device first.	Cometa n'inclut aucun modèle. Au téléchargement, la dernière version publiée est recherchée et son SHA-256 est vérifié ; si Cometa ne la connaît pas, elle est d'abord testée sur cet appareil.	Cometa enthält keine Modelle. Beim Download wird die neueste veröffentlichte Version abgefragt und ihr SHA-256 geprüft; kennt Cometa sie nicht, wird sie zuerst auf diesem Gerät getestet.	Cometa не включает модели. При загрузке запрашивается последняя опубликованная версия и проверяется её SHA-256; если Cometa не знает эту версию, она сначала тестируется на этом устройстве.	Cometa no inclou models. En descarregar-ne un es consulta l'última versió publicada i se'n comprova el SHA-256; si Cometa no la coneix, abans es prova en aquest equip.	Cometa 不含模型。下载时会查询最新发布版本并校验其 SHA-256；如果 Cometa 不认识该版本，会先在此设备上测试。
 Cometa no incluye modelos: se descargan de su publicador al pulsar.	Cometa includes no models: they are downloaded from their publisher when you press the button.	Cometa n'inclut aucun modèle : ils sont téléchargés depuis leur éditeur sur demande.	Cometa enthält keine Modelle: Sie werden beim Antippen vom Herausgeber heruntergeladen.	Cometa не включает модели: они загружаются у издателя по нажатию кнопки.	Cometa no inclou models: es descarreguen del seu editor en prémer.	Cometa 不含模型：点击后从发布方下载。
+Cometa solo lee: no bloquea el armado. Quita las hélices antes de conectar la batería.	Cometa only reads: it does not block arming. Remove the propellers before plugging in the battery.	Cometa ne fait que lire : il ne bloque pas l'armement. Retirez les hélices avant de brancher la batterie.	Cometa liest nur: Es blockiert das Scharfschalten nicht. Nimm die Propeller ab, bevor du den Akku anschließt.	Cometa только читает: он не блокирует арминг. Снимите пропеллеры перед подключением батареи.	Cometa només llegeix: no bloqueja l'armat. Treu les hèlices abans de connectar la bateria.	Cometa 只读取：不会阻止解锁。连接电池前请先取下风叶。
 Cometa ya está abierta	Cometa is already open	Cometa est déjà ouvert	Cometa ist bereits geöffnet	Cometa уже открыта	Cometa ja està oberta	Cometa 已在运行
 Cometa ya está abierta: usa la ventana que tienes. Si no responde, ciérrala desde el Administrador de tareas y vuelve a abrir Cometa.	Cometa is already open: use the existing window. If it does not respond, close it from Task Manager and open Cometa again.	Cometa est déjà ouvert : utilisez la fenêtre existante. S'il ne répond pas, fermez-le depuis le Gestionnaire des tâches puis rouvrez Cometa.	Cometa ist bereits geöffnet: das vorhandene Fenster verwenden. Reagiert es nicht, im Task-Manager schließen und Cometa erneut öffnen.	Cometa уже открыта: используйте имеющееся окно. Если оно не отвечает, закройте его в Диспетчере задач и снова откройте Cometa.	Cometa ja està oberta: usa la finestra que tens. Si no respon, tanca-la des del Gestor de tasques i torna a obrir Cometa.	Cometa 已在运行：请使用现有窗口。如无响应，请在任务管理器中关闭后重新打开 Cometa。
 Cometa ~ disponible · Ajustes › Sistema	Cometa ~ available · Settings › System	Cometa ~ disponible · Réglages › Système	Cometa ~ verfügbar · Einstellungen › System	Cometa ~ доступна · Настройки › Система	Cometa ~ disponible · Ajustos › Sistema	Cometa ~ 可用 · 设置 › 系统
 Cometa/	Cometa/	Cometa/	Cometa/	Cometa/	Cometa /	Cometa/
+Como el perfil, pero TELEMETRY está apagada: el dron no devolverá datos por radio.	As in the profile, but TELEMETRY is off: the drone will not send data back over the radio.	Comme le profil, mais TELEMETRY est désactivée : le drone ne renverra pas de données par radio.	Wie im Profil, aber TELEMETRY ist aus: Die Drohne sendet keine Daten per Funk zurück.	Как в профиле, но TELEMETRY выключена: дрон не будет передавать данные по радио.	Com el perfil, però TELEMETRY està apagada: el dron no retornarà dades per ràdio.	与配置文件一致，但 TELEMETRY 已关闭：无人机不会通过无线回传数据。
+Comprobaciones	Checks	Vérifications	Prüfungen	Проверки	Comprovacions	检查项
+Comprobación	Check	Vérification	Prüfung	Проверка	Comprovació	检查
 Comprobando…	Checking…	Vérification…	Prüfung…	Проверка…	Comprovant…	正在检查…
+Comprueba que has enchufado el dron correcto.	Check that you plugged in the right drone.	Vérifiez que vous avez branché le bon drone.	Prüfe, ob du die richtige Drohne angeschlossen hast.	Проверьте, что подключён нужный дрон.	Comprova que has endollat el dron correcte.	请确认连接的是正确的无人机。
+Compáralo con el Configurator de Betaflight.	Compare it with the Betaflight Configurator.	Comparez avec le Configurator de Betaflight.	Vergleiche es mit dem Betaflight Configurator.	Сравните с Betaflight Configurator.	Compara-ho amb el Configurator de Betaflight.	请与 Betaflight Configurator 对比。
 Con ELRS no están disponibles la captura de red, la grabación HEVC ni la exportación CSV.	With ELRS, no network capture, HEVC recording or CSV export is available.	Avec ELRS, la capture réseau, l'enregistrement HEVC ou l'exportation CSV ne sont pas disponibles.	Mit ELRS sind Netzwerkmitschnitt, HEVC-Aufnahme und CSV-Export nicht verfügbar.	С ELRS недоступны сетевой захват, запись HEVC и экспорт CSV.	Amb ELRS no estan disponibles la captura de xarxa, la gravació HEVC ni l'exportació CSV.	使用 ELRS 时，无法使用网络抓包、HEVC 录制和 CSV 导出。
 Con perfil propio, cada acción va en el control que elegiste en el asistente.	With a custom profile, each action is on the control you chose in the wizard.	Avec un profil personnalisé, chaque action est sur la commande choisie dans l'assistant.	Mit eigenem Profil liegt jede Aktion auf dem im Assistenten gewählten Bedienelement.	С собственным профилем каждое действие назначено на элемент, выбранный в мастере.	Amb un perfil propi, cada acció és al control que vas triar a l'assistent.	使用自定义配置时，每个操作都在向导中选择的控件上。
 Con una radio, el gas sin muelle mantiene la altura a media carrera.	With a radio, a throttle without a spring holds altitude at mid-travel.	Avec une radiocommande, des gaz sans ressort maintiennent l'altitude à mi-course.	Bei einer Funke hält ein Gasstick ohne Feder die Höhe in der Mittelstellung.	На пульте газ без пружины удерживает высоту в среднем положении.	Amb una ràdio, el gas sense molla manté l'altura a mig recorregut.	使用遥控器时，无回中弹簧的油门在行程中点保持高度。
 Con ~ motores el análisis se reparte: en esta GPU no hay más análisis por segundo, solo menos de cada uno.	With ~ engines the analysis is shared: this GPU does not run more analyses per second, just fewer per engine.	Avec ~ moteurs, l'analyse est répartie : ce GPU n'en fait pas plus par seconde, chaque moteur en fait simplement moins.	Mit ~ Modellen wird die Analyse aufgeteilt: Diese GPU schafft nicht mehr Analysen pro Sekunde, nur weniger je Modell.	При ~ движках анализ делится: на этом GPU число анализов в секунду не растёт, просто каждый выполняется реже.	Amb ~ motors l'anàlisi es reparteix: en aquesta GPU no hi ha més anàlisis per segon, només menys de cadascun.	使用 ~ 个引擎时，分析会被分摊：这块 GPU 每秒的分析总量不会增加，只是每个引擎分到的更少。
 Conecta	Connect	Connecter	Verbinden	Подключить	Connecta	连接
+Conecta la FC antes de exportar el informe	Connect the FC before exporting the report	Connectez le FC avant d'exporter le rapport	Verbinde den FC, bevor du den Bericht exportierst	Подключите FC перед экспортом отчёта	Connecta la FC abans d'exportar l'informe	导出报告前请先连接飞控
 Conecta primero con el dron	Connect the drone first	Connectez d’abord le drone	Zuerst Drohne verbinden	Сначала подключите дрон	Connecta primer el dron	请先连接无人机
 Conecta primero para volcar telemetría	Connect first to dump telemetry	Connectez-vous d'abord pour exporter la télémétrie	Zuerst verbinden, um Telemetrie zu exportieren	Сначала подключитесь, чтобы выгрузить телеметрию	Connecta primer per bolcar la telemetria	请先连接以导出遥测
 Conecta primero: la grabación va con la sesión	Connect first: the recording goes with the session	Connectez-vous d'abord : l'enregistrement va avec la session	Zuerst verbinden: Die Aufnahme gehört zur Sitzung	Сначала подключитесь: запись идёт вместе с сеансом	Connecta primer: la gravació va amb la sessió	请先连接：录制随会话进行
 Conecta tu dron	Connect your drone	Connectez votre drone	Drohne verbinden	Подключите дрон	Connecta el dron	连接无人机
 Conectado a DJI Assistant	Connected to DJI Assistant	Connecté à DJI Assistant	Mit DJI Assistant verbunden	Подключён к DJI Assistant	Connectat a DJI Assistant	已连接 DJI Assistant
 Conectando Bluetooth	Connecting to Bluetooth	Connexion du Bluetooth	Bluetooth wird verbunden	Подключение Bluetooth	Connectant Bluetooth	正在连接 Bluetooth
+Conectando…	Connecting…	Connexion…	Verbinde…	Подключение…	Connectant…	正在连接…
 Conectar	Connect	Connecter	Verbinden	Подключить	Connectar	连接
 Conexión	Connection	Connexion	Verbindung	Подключение	Connexió	连接
 Conexión Wi-Fi en curso: espera a que termine o pulsa Desconectar.	Current Wi-Fi connection: Wait until it ends or press Disconnect.	Connexion Wi-Fi en cours : attendez la fin ou appuyez sur Déconnecter.	Wi-Fi-Verbindung läuft: Abwarten oder Trennen drücken.	Идёт подключение по Wi-Fi: дождитесь завершения или нажмите «Отключить».	Connexió Wi-Fi en curs: espera que acabi o prem Desconnectar.	Wi-Fi 连接进行中：请等待完成，或点击“断开”。
@@ -227,14 +259,18 @@ Conexión manual (Wi-Fi)	Manual connection (Wi-Fi)	Connexion manuelle (Wi-Fi)	Ma
 Conexión manual · F1	Manual setup · F1	Connexion manuelle · F1	Manuelle Verbindung · F1	Вручную · F1	Connexió manual · F1	手动连接 · F1
 Conexión y asignación de botones	Connection and button mapping	Connexion et affectation des boutons	Verbindung und Tastenbelegung	Подключение и назначение кнопок	Connexió i assignació de botons	连接和按键映射
 Confianza mínima para contar una detección	Minimum confidence to count a detection	Confiance minimale pour compter une détection	Mindestkonfidenz, um eine Erkennung zu zählen	Минимальная уверенность для учёта обнаружения	Confiança mínima per comptar una detecció	计为检测所需的最低置信度
+Configuración distinta de la del perfil.	Setup differs from the profile.	Configuration différente de celle du profil.	Konfiguration weicht vom Profil ab.	Настройки отличаются от профиля.	Configuració diferent de la del perfil.	配置与配置文件不一致。
 Configurar CSV	Configure CSV	Configurer le CSV	CSV konfigurieren	Настроить CSV	Configurar CSV	设置 CSV
 Confirmar borrado	Confirm deletion	Confirmer la suppression	Löschen bestätigen	Подтвердить удаление	Confirmar l'esborrat	确认删除
 Consulta GitHub al abrir Cometa (GitHub ve tu IP). Apagado, solo con BUSCAR	Checks GitHub when Cometa opens (GitHub sees your IP). When off, only with SCAN	Consulte GitHub à l'ouverture de Cometa (GitHub voit votre IP). Désactivé, uniquement via RECHERCHER	GitHub beim Start von Cometa abfragen (GitHub sieht Ihre IP). Aus: nur mit SUCHEN	При запуске Cometa проверяет GitHub (GitHub видит ваш IP). Если выключено — только по кнопке ПОИСК	Consulta GitHub en obrir Cometa (GitHub veu la teva IP). Desactivat, només amb CERCAR	启动 Cometa 时查询 GitHub（GitHub 可见你的 IP）。关闭后仅在点击“检查”时查询
 Consulta la sesión sin controlar el vuelo	Ask about this session. No flight controls.	Consultez la session sans piloter.	Sitzung abfragen, ohne den Flug zu steuern.	Вопросы о сеансе без управления полётом	Consulta la sessió sense controlar el vol	查询当前会话，无飞行控制权限
 Consultando el repositorio…	Querying the repository…	Interrogation du dépôt…	Repository wird abgefragt…	Запрос к репозиторию…	Consultant el repositori…	正在查询仓库…
+Consumo alto en reposo.	High idle draw.	Consommation élevée au repos.	Hoher Ruheverbrauch.	Высокое потребление в покое.	Consum alt en repòs.	静止耗电偏高。
+Consumo en reposo normal.	Idle draw is normal.	Consommation au repos normale.	Ruheverbrauch normal.	Потребление в покое в норме.	Consum en repòs normal.	静止耗电正常。
 Continente	Continent	Continent	Kontinent	Континент	Continent	大洲
 Control ELRS desactivado	ELRS control disabled	Commande ELRS désactivée	ELRS-Steuerung aus	Управление ELRS отключено	Control ELRS desactivat	ELRS 控制已禁用
 Control concedido	Control granted	Contrôle accordé	Kontrolle erteilt	Управление предоставлено	Control concedit	已授予控制
+Controladora	Flight controller	Contrôleur de vol	Flugcontroller	Полётный контроллер	Controladora	飞控
 Controles	Controls	Commandes	Steuerung	Управление	Controls	控制
 Controles asignados: ~/~	Controls assigned: ~/~	Commandes assignées : ~/~	Zugewiesene Bedienelemente: ~/~	Назначено элементов: ~/~	Controls assignats: ~/~	已分配的控件：~/~
 Coordenadas no válidas	Invalid coordinates	Coordonnées non valides	Ungültige Koordinaten	Недопустимые координаты	Coordenades no vàlides	坐标无效
@@ -243,13 +279,16 @@ Copas de árbol	Tree crowns	Houppiers	Baumkronen	Кроны деревьев	Cap
 Copas y verdor	Crowns and greenness	Houppiers et verdure	Kronen und Grünanteil	Кроны и зелень	Capçades i verdor	树冠和绿度
 Copia el diagnóstico completo, sin aplicar filtros	Copy the full diagnostics, without applying filters	Copie le diagnostic complet, sans filtre	Kopieren Sie die vollständige Diagnose, ohne Filter anzuwenden	Скопировать полную диагностику без применения фильтров	Copia el diagnòstic complet, sense aplicar filtres	复制完整诊断（不应用筛选）
 Copiar coordenadas	Copy coordinates	Copier les coordonnées	Koordinaten kopieren	Копировать координаты	Copiar coordenades	复制坐标
+Corriente en reposo	Idle current	Courant au repos	Ruhestrom	Ток в покое	Corrent en repòs	静止电流
 Cruceta del mando	Controller D-pad	Croix directionnelle de la manette	Steuerkreuz des Controllers	Крестовина геймпада	Creu del comandament	手柄方向键
 Cruceta ↑/↓	D-pad ↑/↓	Croix directionnelle ↑/↓	Steuerkreuz ↑/↓	Крестовина ↑/↓	Creu ↑/↓	方向键 ↑/↓
 Cubierta forestal	Forest cover	Couvert forestier	Waldbedeckung	Лесной покров	Coberta forestal	森林覆盖
 Cuánto responde el dron a los sticks	How much does the drone respond to the sticks?	Réactivité du drone aux sticks	Wie stark die Drohne auf die Sticks reagiert	Насколько чутко дрон реагирует на стики	Quant respon el dron als sticks	无人机对摇杆的响应程度
 CÁMARA	CAMERA	CAMÉRA	KAMERA	КАМЕРА	CÀMERA	相机
 Cámara	Camera	Caméra	Kamera	Камера	Càmera	相机
+Cámara (capturadora)	Camera (capture card)	Caméra (carte de capture)	Kamera (Capture-Karte)	Камера (карта захвата)	Càmera (capturadora)	摄像头（采集卡）
 Cámara del simulador	Simulator camera	Caméra du simulateur	Simulatorkamera	Камера симулятора	Càmera del simulador	模拟器摄像头
+Cárgala antes de volar.	Charge it before flying.	Chargez-la avant de voler.	Lade ihn vor dem Flug.	Зарядите её перед полётом.	Carrega-la abans de volar.	飞行前请充电。
 Cómo conectar el mando	How to connect the controller	Comment connecter la manette	Controller verbinden	Как подключить геймпад	Com connectar el comandament	如何连接手柄
 DEMO · SIN DRON	DEMO · NO DRONE	DÉMO · SANS DRONE	DEMO · OHNE DROHNE	ДЕМО · НЕТ ДРОНА	DEMO · SENSE DRON	演示 · 无无人机
 DEMO · Sin vídeo	DEMO · No video	DÉMO · Pas de vidéo	DEMO · Kein Video	ДЕМО · Нет видео	DEMO · Sense vídeo	演示 · 无视频
@@ -265,10 +304,13 @@ DJI-NEO-XXXX	DJI-NEO-XXXX	DJI-NEO-XXXX	DJI-NEO-XXXX	DJI-NEO-XXXX	DJI-NEO-XXXX	DJ
 DRON ATERRIZANDO (modo ~)	DRONE LANDING (~ mode)	DRONE EN ATTERRISSAGE (mode ~)	DROHNE LANDET (~-Modus)	ДРОН САДИТСЯ (режим ~)	DRON ATERRANT (mode ~)	无人机正在降落（模式 ~）
 DRON NO LISTO	DRONE NOT READY	DRONE NON PRÊT	DROHNE NICHT BEREIT	ДРОН НЕ ГОТОВ	DRON NO PREPARAT	无人机未就绪
 DRON VOLVIENDO A CASA	DRONE RETURNS TO HOME	DRONE EN RETOUR	DROHNE KEHRT ZURÜCK	ДРОН ВОЗВРАЩАЕТСЯ ДОМОЙ	DRON TORNANT A CASA	无人机回家
+Dale aire o desconéctalo un rato.	Give it air or disconnect it for a while.	Aérez-le ou débranchez-le un moment.	Sorg für Luft oder trenne es eine Weile.	Обеспечьте обдув или отключите на время.	Dona-li aire o desconnecta'l una estona.	请通风或暂停一会。
 Daños en hojas	Leaf damage	Dégâts foliaires	Blattschäden	Повреждения листьев	Danys a les fulles	叶片损伤
+Demasiado inclinado para armar. Este dron permite cualquier ángulo.	Too tilted to arm. This drone allows any angle.	Trop incliné pour armer. Ce drone accepte n'importe quel angle.	Zu schräg zum Scharfschalten. Diese Drohne erlaubt jeden Winkel.	Слишком большой наклон для арминга. Этот дрон допускает любой угол.	Massa inclinat per armar. Aquest dron permet qualsevol angle.	倾斜过大，无法解锁。此无人机支持任何倾斜。
 Desarmar	Disarm	Désarmer	Sperren	Снять взвод	Desarmar	上锁
 Desarmar puede detener los motores. Confirma solo en tierra.	Disarming can stop the motors. Confirm only on the ground.	Le désarmement peut arrêter les moteurs. Confirmez uniquement au sol.	Die Motoren können stoppen. Nur am Boden bestätigen.	Двигатели могут остановиться. Подтверждайте только на земле.	Desarmar pot aturar els motors. Confirma-ho només a terra.	上锁可能导致电机停止。仅在地面确认。
 Descarga cancelada	Download cancelled	Téléchargement annulé	Download abgebrochen	Загрузка отменена	Descàrrega cancel·lada	下载已取消
+Descarga los registros con el Configurator y bórrala allí.	Download the logs with the Configurator and erase it there.	Téléchargez les journaux avec le Configurator et effacez-la là-bas.	Lade die Logs mit dem Configurator herunter und lösche ihn dort.	Скачайте логи через Configurator и очистите её там.	Descarrega els registres amb el Configurator i esborra-la allà.	请用 Configurator 下载日志并在其中清除。
 Descarga verificada	Verified download	Téléchargement vérifié	Geprüfter Download	Проверенная загрузка	Descàrrega verificada	已验证的下载
 Descargado	Downloaded	Téléchargé	Heruntergeladen	Загружена	Descarregat	已下载
 Descargando ~	Downloading ~	Téléchargement de ~	~ wird heruntergeladen	Загрузка ~	Descarregant ~	正在下载 ~
@@ -282,9 +324,11 @@ Desconecta el dron antes de cambiar archivos.	Disconnect the drone before changi
 Desconecta el dron para actualizar: el reinicio corta el enlace.	Disconnect the drone to update: the reboot cuts the link.	Déconnectez le drone pour mettre à jour : le redémarrage coupe la liaison.	Drohne zum Aktualisieren trennen: Der Neustart unterbricht die Verbindung.	Отключите дрон для обновления: перезапуск разорвёт связь.	Desconnecta el dron per actualitzar: el reinici corta l'enllaç.	更新前请断开无人机：重启会中断链路。
 Desconecta el dron para buscar el receptor	Disconnect the drone to search for the receiver	Déconnectez le drone pour rechercher le récepteur	Drohne trennen, um den Empfänger zu suchen	Отключите дрон, чтобы найти приёмник	Desconnecta el dron per cercar el receptor	请先断开无人机再搜索接收器
 Desconecta el dron y la capturadora antes de iniciar la demo	Disconnect the drone and capture device before starting the demo	Déconnectez le drone et le boîtier de capture avant la démo	Drohne und Aufnahmegerät vor der Demo trennen	Перед демонстрацией отключите дрон и устройство захвата	Desconnecta el dron i la capturadora abans de la demo	开始演示前请断开无人机和采集卡
+Desconecta y deja que se enfríe.	Disconnect and let it cool down.	Débranchez et laissez refroidir.	Trennen und abkühlen lassen.	Отключите и дайте остыть.	Desconnecta i deixa que es refredi.	请断开并等待变冷。
 Desconectado	Disconnected	Déconnecté	Getrennt	Отключено	Desconnectat	已断开
 Desconectado. Elige CONECTAR o una ruta avanzada.	Disconnected. Choose CONNECT or an advanced route.	Déconnecté. Choisissez CONNECTER ou un mode avancé.	Getrennt. VERBINDEN oder eine erweiterte Option wählen.	Нет подключения. Нажмите ПОДКЛЮЧИТЬ или выберите расширенный способ.	Desconnectat. Tria CONNECTAR o una ruta avançada.	未连接。请选择“连接”或高级路径。
 Desconectar	Disconnect	Déconnecter	Trennen	Отключить	Desconnectar	断开
+Desenchufado: esperando a que vuelva el dron…	Unplugged: waiting for the drone to come back…	Débranché : en attente du retour du drone…	Getrennt: Warte, bis die Drohne wieder da ist…	Отключено: ждём, пока дрон вернётся…	Desendollat: esperant que torni el dron…	已断开：等待无人机重新连接…
 Despegar	Take off	Décoller	Abheben	Взлёт	Enlairar-se	起飞
 Despegue	Takeoff	Décollage	Start	Взлёт	Enlairament	起飞点
 Despegue GPS · estabilidad	GPS takeoff · stability	Décollage GPS · stabilité	GPS-Start · Stabilität	Взлёт по GPS · стабильность	Enlairament GPS · estabilitat	GPS 起飞 · 稳定性
@@ -302,6 +346,9 @@ Directo	Direct	Direct	Direkt	Прямой эфир	Directe	实时
 Dispositivo bloqueado	Device locked	Appareil verrouillé	Gerät gesperrt	Устройство заблокировано	Dispositiu bloquejat	设备已锁定
 Dron	Drone	Drone	Drohne	Дрон	Dron	无人机
 Duración	Duration	Durée	Dauer	Длительность	Durada	时长
+Déjalo quieto sobre la mesa.	Leave it still on the table.	Laissez-le immobile sur la table.	Lass es ruhig auf dem Tisch liegen.	Оставьте его неподвижно на столе.	Deixa'l quiet sobre la taula.	请将其静置在平面上。
+Déjalo quieto sobre la mesa; si sigue igual, revisa el sensor.	Leave it still on the table; if nothing changes, check the sensor.	Laissez-le immobile sur la table ; si rien ne change, vérifiez le capteur.	Lass es ruhig liegen; bleibt es so, prüfe den Sensor.	Оставьте его неподвижно на столе; если не изменится, проверьте датчик.	Deixa'l quiet sobre la taula; si continua igual, revisa el sensor.	请将其静置在平面上；若仍如此，请检查 IMU。
+Déjalo quieto; si sigue igual, no vueles.	Leave it still; if nothing changes, do not fly.	Laissez-le immobile ; si rien ne change, ne volez pas.	Lass es ruhig liegen; bleibt es so, nicht fliegen.	Оставьте его неподвижным; если не изменится, не летайте.	Deixa'l quiet; si continua igual, no volis.	请保持静止；若仍如此，请勿飞行。
 ELEGIR VÍDEO…	CHOOSE VIDEO…	CHOISIR UNE VIDÉO…	VIDEO WÄHLEN…	ВЫБРАТЬ ВИДЕО…	TRIA VÍDEO…	选择视频…
 ELRS + HDMI	ELRS + HDMI	ELRS + HDMI	ELRS + HDMI	ELRS + HDMI	ELRS + HDMI	ELRS + HDMI
 ELRS / CRSF	ELRS / CRSF	ELRS / CRSF	ELRS / CRSF	ELRS / CRSF	ELRS / CRSF	ELRS / CRSF
@@ -322,12 +369,16 @@ ENLACE PERDIDO	LINK LOST	LIAISON PERDUE	VERBINDUNG VERLOREN	СВЯЗЬ ПОТЕ�
 ENLACE PERDIDO · sin datos ~ s — el dron aplicará su propia acción (sin verificar)	LOST LINK · No data ~ s — the drone will apply its own action (without verification)	LIAISON PERDUE · sans données ~ s — le drone appliquera sa propre action (non vérifiée)	VERBINDUNG VERLOREN · keine Daten ~ s — die Drohne führt ihre eigene Aktion aus (ungeprüft)	СВЯЗЬ ПОТЕРЯНА · нет данных ~ с — дрон выполнит собственное действие (не проверено)	ENLLAÇ PERDUT · sense dades ~ s — el dron aplicarà la seva pròpia acció (sense verificar)	链路丢失 · ~ s 无数据 — 无人机将执行自身动作（未经验证）
 ENVIAR	SEND	ENVOYER	SENDEN	ОТПРАВИТЬ	ENVIAR	发送
 ERROR	ERROR	ERREUR	FEHLER	ОШИБКА	ERROR	错误
+ESC y DShot	ESC and DShot	ESC et DShot	ESC und DShot	ESC и DShot	ESC i DShot	电调和 DShot
 ESPERANDO ELRS	WAITING FOR ELRS	ATTENTE ELRS	WARTE AUF ELRS	ОЖИДАНИЕ ELRS	ESPERANT ELRS	等待 ELRS
+EXPORTAR INFORME	EXPORT REPORT	EXPORTER LE RAPPORT	BERICHT EXPORTIEREN	ЭКСПОРТ ОТЧЁТА	EXPORTAR INFORME	导出报告
 Ejes detectados: ~/~	Axes detected: ~/~	Axes détectés : ~/~	Erkannte Achsen: ~/~	Найдено осей: ~/~	Eixos detectats: ~/~	已检测到的轴：~/~
 El .hevc sigue sin cerrar: no se convierte a mp4 (el .hevc queda)	The .hevc is still unfinalized: not converted to mp4 (the .hevc is kept)	Le .hevc n'est pas fermé : pas de conversion en mp4 (le .hevc est conservé)	Die .hevc-Datei ist noch nicht abgeschlossen: keine Umwandlung in MP4 (.hevc bleibt erhalten)	.hevc не закрыт: в mp4 не конвертируется (файл .hevc сохранён)	El .hevc segueix sense tancar: no es converteix en mp4 (el .hevc queda)	.hevc 尚未关闭：不转换为 mp4（保留 .hevc）
 El CSV está vacío o no tiene el formato esperado	The CSV is empty or does not have the expected format	Le CSV est vide ou n'a pas le format attendu	Das CSV ist leer oder hat nicht das erwartete Format	CSV пустой или не имеет ожидаемого формата	El CSV està buit o no té el format esperat	CSV 为空或格式不符合预期
 El CSV está vacío o no tiene el formato esperado.	The CSV is empty or does not have the expected format.	Le CSV est vide ou n'a pas le format attendu.	Das CSV ist leer oder hat nicht das erwartete Format.	CSV пуст или не имеет ожидаемого формата.	El CSV està buit o no té el format esperat.	CSV 为空或格式不符合预期。
+El FC detectó un choque. Desconecta y vuelve a conectar.	The FC detected a crash. Disconnect and reconnect.	Le FC a détecté un crash. Débranchez et rebranchez.	Der FC hat einen Absturz erkannt. Trenne und verbinde neu.	FC обнаружил удар. Отключите и подключите снова.	El FC ha detectat un xoc. Desconnecta i torna a connectar.	飞控检测到重击。请断开后重新连接。
 El SHA-256 no corresponde a un modelo del catálogo	The SHA-256 does not match a catalog model	Le SHA-256 ne correspond pas à un modèle du catalogue	Der SHA-256 entspricht nicht einem Katalogmodell	SHA-256 не соответствует модели каталога	El SHA-256 no correspon a un model del catàleg	SHA-256 与目录中的任何模型都不匹配
+El acelerómetro no está calibrado.	The accelerometer is not calibrated.	L'accéléromètre n'est pas calibré.	Der Beschleunigungssensor ist nicht kalibriert.	Акселерометр не откалиброван.	L'acceleròmetre no està calibrat.	加速度计未校准。
 El archivo no coincide con el publicado. Descarga descartada.	The file does not match the published one. Download discarded.	Le fichier ne correspond pas à celui publié. Téléchargement rejeté.	Die Datei stimmt nicht mit der veröffentlichten überein. Download verworfen.	Файл не совпадает с опубликованным. Загрузка отменена.	El fitxer no coincideix amb el publicat. Descàrrega descartada.	文件与已发布版本不符，已丢弃下载。
 El catálogo no ha encontrado modelos disponibles. Comprueba los archivos ONNX y sus dependencias.	The catalog found no available models. Check the ONNX files and their dependencies.	Le catalogue n'a pas trouvé de modèles disponibles. Vérifiez les fichiers ONNX et leurs dépendances.	Der Katalog hat keine verfügbaren Modelle gefunden. Überprüfen Sie die ONNX-Dateien und deren Abhängigkeiten.	В каталоге не найдено доступных моделей. Проверьте файлы ONNX и их зависимости.	El catàleg no ha trobat models disponibles. Comprova els fitxers ONNX i les seves dependències.	目录中没有可用的模型。请检查 ONNX 文件及其依赖项。
 El controlador MAVLink se ha probado en simulación. La conexión con ArduPilot y PX4 aún está en desarrollo.	The MAVLink driver has been tested in simulation. The connection with ArduPilot and PX4 is still in development.	Le contrôleur MAVLink a été testé en simulation. La connexion avec ArduPilot et PX4 est encore en développement.	Der MAVLink-Treiber wurde in der Simulation getestet. Die Verbindung mit ArduPilot und PX4 ist noch in Entwicklung.	Драйвер MAVLink проверен в симуляции. Подключение к ArduPilot и PX4 ещё в разработке.	El controlador MAVLink s'ha provat en simulació. La connexió amb ArduPilot i PX4 encara està en desenvolupament.	MAVLink 控制器已在模拟中测试。与 ArduPilot 和 PX4 的连接仍在开发中。
@@ -339,10 +390,17 @@ El dron perderá el enlace y aplicará su propia acción (sin verificar). Aterri
 El dron volverá al home point~ y aterrizará allí.	The drone will return to the home point~ and land there.	Le drone reviendra au point de départ~ et y atterrira.	Die Drohne kehrt zum Startpunkt~ zurück und landet dort.	Дрон вернётся в домашнюю точку~ и приземлится.	El dron tornarà al home point~ i hi aterrarà.	无人机将返回返航点~并在那里降落。
 El dron ya está en el aire	The drone is already in the air	Le drone est déjà en vol	Die Drohne ist bereits in der Luft	Дрон уже в воздухе	El dron ja és a l'aire	无人机已在空中
 El eje de gas hacia arriba empuja hacia abajo	Throttle axis up pushes down	L'axe de gaz en haut pousse en bas	Gasachse nach oben drückt nach unten	Ось газа инвертирована: вверх означает вниз	L'eix de gas cap amunt empenta cap avall	油门轴反向：向上推时数值向下
+El failsafe está activo: el FC perdió el control por radio.	Failsafe is active: the FC lost radio control.	Le failsafe est actif : le FC a perdu le contrôle radio.	Failsafe ist aktiv: Der FC hat die Funkverbindung verloren.	Failsafe активен: FC потерял радиоуправление.	El failsafe està actiu: el FC ha perdut el control per ràdio.	失控保护已启动：飞控失去了遥控信号。
+El gas no está abajo del todo: bájalo en la emisora.	Throttle is not fully down: lower it on the radio.	Les gaz ne sont pas tout en bas : baissez-les sur la radiocommande.	Das Gas ist nicht ganz unten: Nimm es an der Fernsteuerung zurück.	Газ не опущен до конца: опустите его на аппаратуре.	El gas no és del tot avall: abaixa'l a l'emissora.	油门未降到最低：请在遥控器上调低。
+El interruptor de armado está arriba mientras hay otras banderas.	The arm switch is up while other flags are set.	L'interrupteur d'armement est en haut alors que d'autres drapeaux sont actifs.	Der Scharfschalter ist oben, während andere Flags gesetzt sind.	Тумблер арминга поднят, пока есть другие флаги.	L'interruptor d'armat és amunt mentre hi ha altres banderes.	存在其他标志时解锁开关处于上方。
 El mando vibra cuando se confirma un avistamiento	The controller vibrates when a sighting is confirmed.	La manette vibre lors d’une observation confirmée.	Der Controller vibriert bei einer bestätigten Sichtung.	Геймпад вибрирует при подтверждении наблюдения.	El comandament vibra quan es confirma un avistament	确认观测时手柄会振动。
+El menú del OSD está abierto.	The OSD menu is open.	Le menu OSD est ouvert.	Das OSD-Menü ist offen.	Открыто меню OSD.	El menú de l'OSD és obert.	OSD 菜单已打开。
 El modelo supera el tamaño publicado	The model exceeds the published size.	Le modèle dépasse la taille publiée	Das Modell überschreitet die veröffentlichte Größe	Модель превышает опубликованный размер	El model supera la mida publicada	模型超过已发布的大小
 El modelo también detecta ~: no se muestran en este modo	The model also detects ~: not shown in this mode	Le modèle détecte aussi ~ : non affichés dans ce mode	Das Modell erkennt auch ~: In diesem Modus werden sie nicht angezeigt	Модель также обнаруживает ~: в этом режиме они не показываются	El model també detecta ~: no es mostren en aquest mode	模型还能检测 ~：此模式下不显示
+El modo parálisis está puesto: hay que reiniciar.	Paralyze mode is on: a reboot is needed.	Le mode paralysie est actif : il faut redémarrer.	Der Lähmungsmodus ist aktiv: Neustart nötig.	Включён режим паралича: нужна перезагрузка.	El mode paràlisi està posat: cal reiniciar.	PARALYZE 模式已启用：需要重启。
 El módulo CRSF no responde (¿USB desconectado?)	The CRSF module does not respond (USB disconnected?)	Le module CRSF ne répond pas (USB déconnecté?)	Das CRSF-Modul antwortet nicht (USB getrennt?)	Модуль CRSF не отвечает (USB отключен?)	El mòdul CRSF no respon (USB desconnectat?)	CRSF 模块无响应（USB 是否已断开？）
+El protocolo de los motores está desactivado.	The motor protocol is disabled.	Le protocole moteur est désactivé.	Das Motorprotokoll ist deaktiviert.	Протокол моторов отключён.	El protocol dels motors està desactivat.	电机信号模式已关闭。
+El receptor volvió con el interruptor de armado arriba: bájalo.	The receiver came back with the arm switch up: lower it.	Le récepteur est revenu avec l'interrupteur d'armement en haut : baissez-le.	Der Empfänger kam mit oben stehendem Scharfschalter zurück: Schalte ihn herunter.	Приёмник вернулся с поднятым тумблером арминга: опустите его.	El receptor ha tornat amb l'interruptor d'armat amunt: abaixa'l.	接收机恢复时解锁开关在上方：请拨下。
 El repositorio no publica un ONNX verificable	The repository does not publish a verifiable ONNX	Le dépôt ne publie pas d'ONNX vérifiable	Das Repository veröffentlicht keine prüfbare ONNX-Datei	Репозиторий не публикует проверяемый ONNX	El repositori no publica cap ONNX verificable	该仓库未发布可验证的 ONNX 文件
 El servidor no devolvió un mapa válido	The server did not return a valid map	Le serveur n'a pas renvoyé de carte valide	Der Server hat keine gültige Karte geliefert	Сервер не вернул корректную карту	El servidor no ha retornat un mapa vàlid	服务器未返回有效地图
 El verdor varía con la luz y la especie.	Greenness varies with light and species.	La verdure varie selon la lumière et l’espèce.	Der Grünanteil variiert je nach Licht und Art.	Окраска зависит от света и вида.	La verdor varia amb la llum i l’espècie.	绿度因光照和物种而异。
@@ -369,13 +427,17 @@ En este equipo	On this device	Sur cet appareil	Auf diesem Gerät	На этом �
 En la Tienda de modelos	In the Model store	Dans le catalogue de modèles	Im Modellkatalog	В каталоге моделей	A la Botiga de models	在模型商店中
 En tierra	On ground	Au sol	Am Boden	На земле	A terra	地面
 En tierra el Neo 1 no mueve el gimbal (motores parados). Despega y repite.	On the ground the Neo 1 does not move the gimbal (motors stopped). Take off and retry.	Au sol, le Neo 1 ne bouge pas le gimbal (moteurs arrêtés). Décollez et recommencez.	Am Boden bewegt der Neo 1 den Gimbal nicht (Motoren aus). Abheben und wiederholen.	На земле Neo 1 не двигает подвес (моторы остановлены). Взлетите и повторите.	En terra el Neo 1 no mou el gimbal (motors aturats). Enlaira't i repeteix.	在地面上，Neo 1 不会转动云台（电机已停）。请起飞后重试。
+En vivo	Live	En direct	Live	В реальном времени	En directe	实时
+En vivo · solo lectura	Live · read-only	En direct · lecture seule	Live · nur lesen	В реальном времени · только чтение	En directe · només lectura	实时 · 只读
 En vuelo	In flight	En vol	Im Flug	В полёте	En vol	飞行中
 Enciende el Neo y espera el autochequeo	Power on the Neo and wait for the self-check	Allumez le Neo et attendez l'autotest	Neo einschalten und den Selbsttest abwarten	Включите Neo и дождитесь самопроверки	Encén el Neo i espera l'autocomprovació	开启 Neo 并等待自检完成
 Enciende el dron y pulsa Conectar	Start the drone and press Connect.	Allumez le drone et appuyez sur Connecter	Drohne einschalten und Verbinden drücken	Включите дрон и нажмите «Подключить»	Encén el dron i prem Connectar	开启无人机并点击“连接”
 Enciéndelo y espera a que termine el autochequeo.	Power it on and wait for the self-test to finish.	Allumez-le et attendez la fin de l’autotest.	Einschalten und den Selbsttest abwarten.	Включите дрон и дождитесь завершения самопроверки.	Engega’l i espera que acabi l’autocomprovació.	开启无人机并等待自检完成。
 Encuadrar ruta	Fit track	Cadrer la trace	Route einpassen	Весь маршрут	Enquadra la ruta	适应航迹
 Enlace (ms)	Link (ms)	Liaison (ms)	Verbindung (ms)	Связь (ms)	Enllaç (ms)	链路 (ms)
+Enlace MSP	MSP link	Liaison MSP	MSP-Verbindung	Связь MSP	Enllaç MSP	MSP 连接
 Enlace de datos (UDP) abierto	Data link (UDP) open	Liaison de données (UDP) ouverte	Datenverbindung (UDP) offen	Канал данных (UDP) открыт	Enllaç de dades (UDP) obert	数据链路 (UDP) 已打开
+Enlace de radio	Radio link	Liaison radio	Funkverbindung	Радиосвязь	Enllaç de ràdio	无线连接
 Enlace degradado: espera a que se estabilice	Degraded link: Waiting for it to stabilize	Liaison dégradée : attendez qu'elle se stabilise	Verbindung beeinträchtigt: Abwarten, bis sie sich stabilisiert	Связь ухудшена: подождите стабилизации	Enllaç degradat: espera que s'estabilitzi	链路质量下降：请等待恢复稳定
 Enlace y telemetría	Link and telemetry	Liaison et télémétrie	Verbindung und Telemetrie	Связь и телеметрия	Enllaç i telemetria	连接和遥测
 Enlace ~ ms	Link ~ ms	Liaison ~ ms	Verbindung ~ ms	Связь ~ ms	Enllaç ~ ms	链路 ~ ms
@@ -395,6 +457,7 @@ Error de búsqueda	Search error	Erreur de recherche	Fehler der Suche	Ошибк�
 Error de grabación	Recording error	Erreur d’enregistrement	Aufnahmefehler	Ошибка записи	Error de gravació	录制错误
 Error de mapa	Map error	Erreur de carte	Kartenfehler	Ошибка карты	Error de mapa	地图错误
 Errores ~	Errors ~	Erreurs ~	Fehler ~	Ошибки ~	Errors ~	错误 ~
+Es el firmware de la copia de seguridad.	It is the firmware from the backup.	C'est le firmware de la sauvegarde.	Es ist die Firmware aus der Sicherung.	Это прошивка из резервной копии.	És el firmware de la còpia de seguretat.	与备份中的固件一致。
 Escuchando los puertos serie…	Listening on serial ports…	Écoute des ports série…	Serielle Ports werden abgehört…	Прослушивание последовательных портов…	Escoltant els ports sèrie…	正在监听串口…
 Espacio	Space	Espace	Speicherplatz	Пробел	Espai	空间
 Espacio insuficiente	Not enough space	Espace insuffisant	Nicht genug Speicherplatz	Недостаточно места	Espai insuficient	磁盘空间不足
@@ -405,27 +468,42 @@ Español	Spanish	Español	Español	Испанский	Espanyol	Español
 Especies de árboles	Tree species	Essences d’arbres	Baumarten	Виды деревьев	Espècies d’arbres	树种
 Espera	Waiting	Attendre	Warten	Ждать	Espera	等待
 Esperando ELRS	Waiting for ELRS	En attente d'ELRS	Warten auf ELRS	В ожидании ELRS	Esperant ELRS	等待 ELRS
+Esperando a los ESC tras conectar la batería.	Waiting for the ESCs after plugging in the battery.	En attente des ESC après branchement de la batterie.	Warte nach dem Anschließen des Akkus auf die ESCs.	Ожидание ESC после подключения батареи.	Esperant els ESC després de connectar la bateria.	连接电池后正在等待电调。
 Esperando datos del módulo serie	Waiting for data from the serial module	En attente des données du module série	Warten auf Daten vom seriellen Modul	Ожидание данных от последовательного модуля	Esperant dades del mòdul sèrie	等待串口模块数据
 Esperando el primer fotograma…	Waiting for the first frame…	En attente de la première image…	Warten auf das erste Bild…	Ожидание первого кадра…	Esperant el primer fotograma…	正在等待首帧…
 Esperando el vídeo	Waiting for the video	En attente de la vidéo	Warten auf das Video	В ожидании видео	Esperant el vídeo	等待视频
 Esperando señal de vídeo	Waiting for a video signal	En attente du signal vidéo	Warten auf Video-Signal	В ожидании сигнала видео	Esperant el senyal de vídeo	等待视频信号
 Esperando…	Waiting…	En attente…	Warten…	Ожидание…	Esperant…	等待中…
 Esta compilación necesita FFmpeg para abrir una capturadora.	This build needs FFmpeg to open a capture device.	Cette version a besoin de FFmpeg pour ouvrir un boîtier de capture.	Dieser Build benötigt FFmpeg, um ein Aufnahmegerät zu öffnen.	Этой сборке нужен FFmpeg для открытия устройства захвата.	Aquesta compilació necessita FFmpeg per obrir una capturadora.	此版本需要 FFmpeg 才能打开采集卡。
+Estado global	Overall status	État global	Gesamtstatus	Общее состояние	Estat global	总体状态
+Este FC no tiene flash para la caja negra.	This FC has no blackbox flash.	Ce FC n'a pas de flash pour la boîte noire.	Dieser FC hat keinen Blackbox-Flash.	У этого FC нет flash для чёрного ящика.	Aquest FC no té flash per a la caixa negra.	此飞控没有 Blackbox flash。
 Este equipo	This device	Cet appareil	Dieses Gerät	Это устройство	Aquest equip	此设备
+Este firmware no da la temperatura.	This firmware does not report the temperature.	Ce firmware ne donne pas la température.	Diese Firmware meldet keine Temperatur.	Эта прошивка не сообщает температуру.	Aquest firmware no dona la temperatura.	此固件不提供热数据。
 Estimada	Estimated	Estimée	Geschätzt	Расчётная	Estimada	推算
+Explicación	Explanation	Explication	Erklärung	Пояснение	Explicació	详情
 Expo	Expo	Expo	Expo	Экспо	Expo	指数
 Exportar PDF y GeoJSON	Export PDF and GeoJSON	Exporter en PDF et GeoJSON	PDF und GeoJSON exportieren	Экспорт PDF и GeoJSON	Exporta PDF i GeoJSON	导出 PDF 和 GeoJSON
 F8 · HUD esencial	F8 · Essential HUD	F8 · HUD essentiel	F8 · Minimal-HUD	F8 · Основной HUD	F8 · HUD essencial	F8 · 精简 HUD
 FOTO	PHOTO	PHOTO	FOTO	ФОТО	FOTO	拍照
+Failsafe	Failsafe	Failsafe	Failsafe	Аварийный режим	Failsafe	失控保护
+Failsafe distinto del perfil.	Failsafe differs from the profile.	Failsafe différent du profil.	Failsafe weicht vom Profil ab.	Failsafe отличается от профиля.	Failsafe diferent del perfil.	失控保护与配置文件不一致。
+Falla la señal DShot hacia los motores.	The DShot signal to the motors is failing.	Le signal DShot vers les moteurs est défaillant.	Das DShot-Signal zu den Motoren fällt aus.	Сбой сигнала DShot на моторы.	Falla el senyal DShot cap als motors.	发往电机的 DShot 信号异常。
+Falta el giroscopio o el acelerómetro.	The gyro or the accelerometer is missing.	Le gyroscope ou l'accéléromètre manque.	Gyroskop oder Beschleunigungssensor fehlt.	Нет гироскопа или акселерометра.	Falta el giroscopi o l'acceleròmetre.	缺少 Gyro 或加速度计。
+Falta el interruptor de prearmado (este dron no lo usa).	Prearm switch missing (this drone does not use it).	Interrupteur de pré-armement absent (ce drone ne l'utilise pas).	Vorscharf-Schalter fehlt (diese Drohne nutzt ihn nicht).	Нет тумблера предарминга (этот дрон его не использует).	Falta l'interruptor de prearmat (aquest dron no el fa servir).	缺少预解锁开关（此无人机不使用）。
 Falta el modelo: escribe el que tengas descargado.	Model missing: enter the one you have downloaded.	Il manque le modèle : écrivez ce que vous avez téléchargé.	Modell fehlt: das heruntergeladene Modell eintragen.	Нет модели: введите название загруженной.	Falta el model: escriu el que tinguis descarregat.	缺少模型：请输入你已下载的模型。
 Falta el tamaño del modelo	Model size missing	Il manque la taille du modèle	Die Größe des Modells fehlt	Не хватает размеры модели.	Manca la mida del model	缺少模型大小
 Falta elegir el modelo: es el último paso.	Choose the model: it is the last step.	Il reste à choisir le modèle : c'est la dernière étape.	Modell noch wählen: letzter Schritt.	Осталось выбрать модель — это последний шаг.	Falta triar el model: és l'últim pas.	还需选择模型：这是最后一步。
 Falta enlace Wi-Fi del dron o telemetría reciente	No drone Wi-Fi link or recent telemetry	Liaison Wi-Fi du drone ou télémétrie récente manquante	Wi-Fi-Verbindung der Drohne oder aktuelle Telemetrie fehlt	Нет Wi-Fi-связи с дроном или свежей телеметрии	Falta connexió Wi-Fi del dron o telemetria recent	缺少无人机 Wi-Fi 连接或最新遥测
 Faltan enlace o datos	Link or data missing	Liaison ou données manquantes	Link oder Daten fehlen	Нет связи или данных	Falta enllaç o dades	缺少链路或数据
+Faltan muestras: deja el dron quieto unos segundos.	Not enough samples: keep the drone still for a few seconds.	Échantillons insuffisants : laissez le drone immobile quelques secondes.	Zu wenige Messwerte: Lass die Drohne ein paar Sekunden ruhig liegen.	Мало данных: оставьте дрон неподвижным на несколько секунд.	Falten mostres: deixa el dron quiet uns segons.	样本不足：请保持无人机静止几秒。
 Fauna	Wildlife	Faune	Wildtiere	Животные	Fauna	动物
 Fauna y entorno	Wildlife and surroundings	Faune et environnement	Fauna und Umgebung	Животные и окружение	Fauna i entorn	野生动物与环境
 Finalizando grabación doble	Finalizing dual recording	Finalisation du double enregistrement	Doppelaufnahme wird abgeschlossen	Завершение двойной записи	S’està acabant la gravació doble	正在完成双路录制
 Finalizando la grabación anterior	Finalizing previous recording	Fin de l’enregistrement précédent	Vorherige Aufnahme wird abgeschlossen	Завершение предыдущей записи	S’està acabant la gravació anterior	正在完成上次录制
+Firmware	Firmware	Micrologiciel	Firmware	Прошивка	Firmware	固件
+Firmware distinto del de la copia de seguridad (4.5.3).	Firmware differs from the backup (4.5.3).	Firmware différent de celui de la sauvegarde (4.5.3).	Firmware weicht von der Sicherung ab (4.5.3).	Прошивка отличается от резервной копии (4.5.3).	Firmware diferent del de la còpia de seguretat (4.5.3).	固件与备份不一致（4.5.3）。
+Flash casi llena.	Flash almost full.	Flash presque pleine.	Flash fast voll.	Flash почти заполнена.	Flash gairebé plena.	flash 快满了。
+Flash lista y con espacio.	Flash ready with free space.	Flash prête et avec de l'espace.	Flash bereit, mit freiem Platz.	Flash готова, место есть.	Flash llesta i amb espai.	flash 已就绪，有可用空间。
 Flechas	Arrows	Flèches	Pfeiltasten	Стрелки	Fletxes	方向键
 Flujo crudo del dron · tecla R · botón X	Raw drone stream · R key · X button	Flux vidéo original · touche R ou bouton X	Originaldaten der Drohne · Taste R oder X	Исходное видео · клавиша R или кнопка X	Vídeo original del dron · tecla R o botó X	无人机原始视频 · R 键或 X 按钮
 Foto	Photo	Photo	Foto	Фото	Foto	拍照
@@ -456,11 +534,15 @@ GUÍA	GUIDE	GUIDE	HINWEIS	СПРАВКА	GUIA	指南
 Ganancia	Gain	Gain	Verstärkung	Усиление	Guany	增益
 Ganancia ~%	Gain ~%	Gain ~%	Verstärkung ~%	Усиление ~%	Guany ~%	增益 ~%
 Gas mínimo	Min throttle	Gaz au min.	Min. Gas	Мин. газ	Gas mínim	最低油门
+Gas por encima del mínimo. Sin emisora no importa.	Throttle above minimum. Without a radio it does not matter.	Gaz au-dessus du minimum. Sans radiocommande, peu importe.	Gas über dem Minimum. Ohne Fernsteuerung egal.	Газ выше минимума. Без аппаратуры это неважно.	Gas per sobre del mínim. Sense emissora no importa.	油门高于最低值。没有遥控器时无关紧要。
 General	Overview	Général	Übersicht	Общий	General	概览
 Geocerca · distancia máxima	Geofence · max distance	Géorepérage · distance max.	Geofence · Max. Entfernung	Геозона · макс. расстояние	Geocerca · distància màxima	地理围栏 · 最大距离
 Geocerca · techo de altura	Geofence · height ceiling	Géorepérage · plafond d'altitude	Geofence · Höhenlimit	Геозона · потолок высоты	Geocerca · sostre d'alçada	地理围栏 · 高度上限
 Gimbal	Gimbal	Gimbal	Gimbal	Подвес	Gimbal	云台
 Gira al revés	Yaw reversed	Lacet inversé	Yaw umkehren	Рыскание наоборот	Guinyada invertida	反转偏航
+Giroscopio	Gyro	Gyroscope	Gyroskop	Гироскоп	Giroscopi	Gyro
+Giroscopio en reposo	Gyro at rest	Gyroscope au repos	Gyroskop in Ruhe	Гироскоп в покое	Giroscopi en repòs	Gyro 静止
+Giroscopio y acelerómetro presentes.	Gyro and accelerometer present.	Gyroscope et accéléromètre présents.	Gyroskop und Beschleunigungssensor vorhanden.	Гироскоп и акселерометр на месте.	Giroscopi i acceleròmetre presents.	Gyro 和加速度计都已检测到。
 GitHub limita las consultas: prueba de nuevo dentro de un rato	GitHub is rate-limiting requests: try again in a while	GitHub limite les requêtes : réessayez dans un moment	GitHub begrenzt Anfragen: Prüfen Sie innerhalb einer Weile erneut	GitHub ограничивает число запросов: повторите попытку позже	GitHub limita les consultes: torna-ho a provar d'aquí a una estona	GitHub 限制了查询次数：请稍后再试
 GitHub no respondió: ~	GitHub has not answered: ~	GitHub n'a pas répondu : ~	GitHub antwortet nicht: ~	GitHub не ответил: ~	GitHub no va respondre: ~	GitHub 未响应：~
 GitHub no tiene esa versión publicada	GitHub does not have that version published	GitHub n'a pas cette version publiée	Diese Version ist auf GitHub nicht veröffentlicht	GitHub не имеет этой версии	GitHub no té aquesta versió publicada	GitHub 上没有发布该版本
@@ -492,7 +574,13 @@ Guía de escenas	Scene guide	Guide des scènes	Szenenhinweise	Подсказки
 Guía de instalación de modelos	Model installation guide	Guide d'installation de modèles	Anleitung zur Installation von Modellen	Руководство по установке моделей	Guia d'instal·lació de models	模型安装指南
 HUD a pantalla completa	Full-screen HUD	HUD plein écran	Vollbild-HUD	Полноэкранный HUD	HUD a pantalla completa	全屏 HUD
 HUD sobre el vídeo	HUD on the video	HUD sur la vidéo	HUD über das Video	HUD на видео	HUD sobre el vídeo	视频叠加 HUD
+Hay banderas que conviene revisar: mira la explicación de cada una.	Some flags are worth checking: see the explanation of each.	Des drapeaux méritent une vérification : voyez l'explication de chacun.	Einige Flags solltest du prüfen: Sieh dir die Erklärung zu jedem an.	Некоторые флаги стоит проверить: см. пояснение к каждому.	Hi ha banderes que convé revisar: mira l'explicació de cadascuna.	有标志需要检查：请查看每个标志的详情。
+Hay banderas que impiden volar: mira la explicación de cada una.	Some flags prevent flying: see the explanation of each.	Des drapeaux empêchent de voler : voyez l'explication de chacun.	Einige Flags verhindern das Fliegen: Sieh dir die Erklärung zu jedem an.	Есть флаги, мешающие полёту: см. пояснение к каждому.	Hi ha banderes que impedeixen volar: mira l'explicació de cadascuna.	有标志阻止飞行：请查看每个标志的详情。
+Hay sensores que este dron no lleva (barómetro, brújula o GPS).	There are sensors this drone does not carry (barometer, compass or GPS).	Des capteurs que ce drone n'a pas sont présents (baromètre, boussole ou GPS).	Es gibt Sensoren, die diese Drohne nicht hat (Barometer, Kompass oder GPS).	Есть датчики, которых у этого дрона нет (барометр, компас или GPS).	Hi ha sensors que aquest dron no porta (baròmetre, brúixola o GPS).	检测到此无人机没有的设备（Baro、磁计或 GPS）。
 Hay transporte, pero falta el enlace Wi-Fi del dron o datos. Reempareja si persiste.	The transport is up, but the drone's Wi-Fi link or data is missing. Re-pair if it persists.	La transmission est établie, mais la liaison Wi-Fi du drone ou les données manquent. Refaites l'appairage si cela persiste.	Transport vorhanden, aber Wi-Fi-Verbindung der Drohne oder Daten fehlen. Bei Fortbestehen neu koppeln.	Канал есть, но нет Wi-Fi-связи с дроном или данных. Если не исчезнет, выполните повторное сопряжение.	Hi ha transport, però falta l'enllaç Wi-Fi del dron o dades. Torna a aparellar si persisteix.	传输通道已建立，但缺少无人机 Wi-Fi 连接或数据。若持续出现，请重新配对。
+Hay un CLI abierto (lo dejó el Configurator u otro programa). Desenchufa el USB y vuelve a enchufarlo.	A CLI is open (left by the Configurator or another program). Unplug the USB and plug it back in.	Un CLI est ouvert (laissé par le Configurator ou un autre programme). Débranchez l'USB et rebranchez-le.	Ein CLI ist offen (vom Configurator oder einem anderen Programm). Zieh das USB-Kabel ab und steck es wieder ein.	Открыт CLI (его оставил Configurator или другая программа). Отключите USB и подключите снова.	Hi ha un CLI obert (el va deixar el Configurator o un altre programa). Desendolla l'USB i torna'l a endollar.	有 CLI 处于打开状态（由 Configurator 或其他程序留下）。请断开 USB 后重新连接。
+Hay un cambio que exige reiniciar el FC.	A change requires rebooting the FC.	Une modification exige de redémarrer le FC.	Eine Änderung erfordert einen Neustart des FC.	Изменение требует перезагрузки FC.	Hi ha un canvi que exigeix reiniciar el FC.	有更改需要重启飞控。
+Hay una versión más nueva de la misma rama.	There is a newer version of the same branch.	Une version plus récente de la même branche existe.	Es gibt eine neuere Version desselben Zweigs.	Есть более новая версия той же ветки.	Hi ha una versió més nova de la mateixa branca.	此分支有更新的版本。
 Historial	History	Historique	Verlauf	История	Historial	历史记录
 Historial de misiones	Mission history	Historique des missions	Missionsverlauf	История миссий	Historial de missions	任务历史
 Horizonte	Horizon	Horizon	Horizont	Горизонт	Horitzó	地平线
@@ -502,6 +590,8 @@ IMU iniciando	IMU starting	IMU en démarrage	IMU startet	IMU запускает�
 IMU sin calibrar	IMU not calibrated	IMU non calibrée	IMU nicht kalibriert	IMU не откалиброван	IMU sense calibrar	IMU 未校准
 IZQ.	L	G.	LI.	ЛЕВ.	ESQ.	左
 Idioma	Language	Langue	Sprache	Язык	Idioma	语言
+Igual que el perfil.	Same as the profile.	Identique au profil.	Wie im Profil.	Как в профиле.	Igual que el perfil.	与配置文件一致。
+Igual que el perfil: si pierde la radio, para los motores.	Same as the profile: if it loses the radio, it stops the motors.	Identique au profil : s'il perd la radio, il coupe les moteurs.	Wie im Profil: Verliert sie das Funksignal, stoppt sie die Motoren.	Как в профиле: при потере радио моторы останавливаются.	Igual que el perfil: si perd la ràdio, atura els motors.	与配置文件一致：失去遥控信号时停止电机。
 Imagen no válida	Invalid image	Image non valide	Ungültiges Bild	Недопустимое изображение	Imatge no vàlida	图像无效
 Importar ONNX	Import ONNX	Importer ONNX	ONNX importieren	Импорт ONNX	Importar ONNX	导入 ONNX
 Incendio	Wildfire	Incendie	Waldbrand	Пожар	Incendi	火灾
@@ -509,6 +599,8 @@ Inclinación excesiva	Excessive tilt	Inclinaison excessive	Zu starke Neigung	С�
 Info	Info	Info	Info	Инфо	Info	信息
 Informe	Report	Rapport	Bericht	Отчёт	Informe	报告
 Informe PDF y GeoJSON guardados	PDF report and GeoJSON saved	PDF et GeoJSON enregistrés	PDF und GeoJSON gespeichert	PDF и GeoJSON сохранены	S’han desat el PDF i el GeoJSON	已保存 PDF 和 GeoJSON
+Informe del banco USB	USB bench report	Rapport du banc USB	USB-Prüfstandsbericht	Отчёт USB-стенда	Informe del banc USB	USB 检测台报告
+Informe guardado	Report saved	Rapport enregistré	Bericht gespeichert	Отчёт сохранён	Informe desat	报告已保存
 Instalados	Installed	Installés	Installiert	Установлено	Instal·lats	已安装
 Instalados ~ · Verificados ~	Installed ~ · Verified ~	Installés ~ · Vérifiés ~	Installiert ~ · Geprüft ~	Установлено ~ · Проверено ~	Instal·lats ~ · Verificats ~	已安装 ~ · 已验证 ~
 Instrumental	Instruments	Instruments	Instrumente	Приборы	Instruments	仪表
@@ -523,12 +615,16 @@ Keyframe pedido al dron	Keyframe requested from the drone	Image clé demandée a
 L aterriza	L lands	L atterrit	L: landen	L — посадка	L aterra	L 降落
 LIMPIAR	CLEAR	EFFACER	LEEREN	ОЧИСТИТЬ	NETEJAR	清空
 LIMPIAR CHAT	CLEAR CHAT	EFFACER LE CHAT	CHAT LEEREN	ОЧИСТИТЬ ЧАТ	NETEJAR XAT	清空对话
+La CPU va demasiado cargada para volar.	The CPU is too loaded to fly.	Le CPU est trop chargé pour voler.	Die CPU ist zum Fliegen zu stark ausgelastet.	ЦП слишком загружен для полёта.	La CPU va massa carregada per volar.	CPU 占用过高，无法飞行。
+La FC contesta por MSP.	The FC answers over MSP.	Le FC répond par MSP.	Der FC antwortet per MSP.	FC отвечает по MSP.	La FC contesta per MSP.	飞控通过 MSP 响应。
+La FC no manda vídeo por USB. Para ver la cámara, conecta la salida HDMI de las gafas o del receptor a una capturadora.	The FC does not send video over USB. To see the camera, connect the HDMI output of the goggles or receiver to a capture card.	Le FC n'envoie pas de vidéo par USB. Pour voir la caméra, branchez la sortie HDMI des lunettes ou du récepteur à une carte de capture.	Der FC sendet kein Video über USB. Um die Kamera zu sehen, verbinde den HDMI-Ausgang der Brille oder des Empfängers mit einer Capture-Karte.	FC не передаёт видео по USB. Чтобы увидеть камеру, подключите HDMI-выход очков или приёмника к карте захвата.	La FC no envia vídeo per USB. Per veure la càmera, connecta la sortida HDMI de les ulleres o del receptor a una capturadora.	飞控不通过 USB 发送视频。要查看摄像头，请将 FPV 屏或接收机的 HDMI 输出接到采集卡。
 La actividad de la sesión aparecerá aquí.	The session activity will appear here.	L'activité de la session apparaîtra ici.	Die Aktivität der Sitzung wird hier angezeigt.	Активность сеанса появится здесь.	L’activitat de la sessió apareixerà aquí.	会话活动将显示在此处。
 La capturadora admite vista y fotos	Capture supports viewing and photos	Le boîtier de capture permet l'affichage et les photos	Vorschau und Fotos verfügbar	Доступны просмотр и фото	La capturadora admet vista i fotos	采集卡支持预览和拍照
 La demo no guarda avistamientos	The demo does not save sightings	La démo n'enregistre pas d'observations	Die Demo speichert keine Sichtungen	Демо не хранит наблюдения	La demo no guarda avistaments	演示不保存观测记录
 La demo no guarda fotos	The demo does not save photos	La démo n'enregistre pas de photos	Die Demo speichert keine Fotos	Демо не сохраняет фото	La demo no desa fotos	演示不保存照片
 La demo usa el vídeo local y no guarda avistamientos. Para detectar, descarga un modelo.	The demo uses the local video and does not save sightings. To detect, download a model.	La démo utilise la vidéo locale et n'enregistre pas d'observations. Pour détecter, téléchargez un modèle.	Die Demo nutzt das lokale Video und speichert keine Sichtungen. Zum Erkennen ein Modell herunterladen.	Демо использует локальное видео и не сохраняет наблюдения. Для обнаружения загрузите модель.	La demo utilitza el vídeo local i no desa avistaments. Per detectar, descarrega un model.	演示使用本地视频，不保存观测记录。如需检测，请下载模型。
 La demo usa el vídeo local. Visión requiere un modelo ONNX instalado y no guarda avistamientos.	The demo uses the local video. Vision requires an installed ONNX model and does not save sightings.	La démo utilise la vidéo locale. Vision nécessite un modèle ONNX installé et n'enregistre pas d'observations.	Die Demo nutzt das lokale Video. Die Bildanalyse erfordert ein installiertes ONNX-Modell und speichert keine Sichtungen.	Демо использует локальное видео. Для анализа видео нужна установленная модель ONNX, наблюдения не сохраняются.	La demo utilitza el vídeo local. Visió requereix un model ONNX instal·lat i no emmagatzema avistaments.	演示使用本地视频。视觉需要已安装的 ONNX 模型，且不保存观测记录。
+La flash no está lista.	The flash is not ready.	La flash n'est pas prête.	Der Flash ist nicht bereit.	Flash не готова.	La flash no està llesta.	flash 未就绪。
 La sesión ha rechazado DESPEGAR	The session rejected TAKE OFF	Décollage refusé	Start abgelehnt	Взлёт отклонён	La sessió ha rebutjat ENLAIRAR-SE	起飞被拒绝
 La ubicación de Windows no está disponible o está desactivada	Windows location is unavailable or turned off	La localisation de Windows est indisponible ou désactivée	Der Windows-Standort ist nicht verfügbar oder deaktiviert	Местоположение Windows недоступно или отключено	La ubicació de Windows no està disponible o està desactivada	Windows 位置信息不可用或已关闭
 La ubicación del sistema solo está disponible en Windows	System location is only available on Windows	La localisation système n'est disponible que sous Windows	Der Systemstandort ist nur unter Windows verfügbar	Системное местоположение доступно только в Windows	La ubicació del sistema només està disponible a Windows	系统位置信息仅在 Windows 上可用
@@ -541,10 +637,15 @@ Leyendo su Wi-Fi	Reading its Wi-Fi	Lecture de son Wi-Fi	Wi-Fi wird gelesen	Чт�
 Libre	Free	Libre	Frei	Свободно	Lliure	可用
 Licencias	Licenses	Licences	Lizenzen	Лицензии	Llicències	许可证
 Limpiar	Clear	Effacer	Leeren	Очистить	Netejar	清空
+Llega señal del receptor.	Signal from the receiver.	Le signal du récepteur arrive.	Signal vom Empfänger kommt an.	Сигнал с приёмника есть.	Arriba senyal del receptor.	接收机有信号。
+Llegan canales pero el RSSI es 0.	Channels arrive but RSSI is 0.	Les canaux arrivent mais le RSSI est à 0.	Kanäle kommen an, aber RSSI ist 0.	Каналы приходят, но RSSI равен 0.	Arriben canals però l'RSSI és 0.	收到通道数据，但 RSSI 为 0。
 Local	Local	Local	Lokal	Локальный	Local	本地
 Local · sin hash	Local · no hash	Local · sans empreinte	Lokal · ohne Hash	Локально · без хеша	Local · sense hash	本地 · 无哈希
 Logits no válidos	Invalid logits	Logits non valides	Ungültige Logits	Недопустимые логиты	Logits no vàlids	Logits 无效
 Longitud	Longitude	Longitude	Längengrad	Долгота	Longitud	经度
+Los ESC contestan.	The ESCs answer.	Les ESC répondent.	Die ESCs antworten.	ESC отвечают.	Els ESC contesten.	电调有响应。
+Los ESC no contestan con la batería puesta.	The ESCs do not answer with the battery plugged in.	Les ESC ne répondent pas avec la batterie branchée.	Die ESCs antworten trotz angeschlossenem Akku nicht.	ESC не отвечают при подключённой батарее.	Els ESC no contesten amb la bateria posada.	已连接电池，但电调没有响应。
+Los ESC siguen sin contestar con la batería puesta.	The ESCs still do not answer with the battery plugged in.	Les ESC ne répondent toujours pas avec la batterie branchée.	Die ESCs antworten trotz Akku weiterhin nicht.	ESC по-прежнему не отвечают при подключённой батарее.	Els ESC continuen sense contestar amb la bateria posada.	已连接电池，电调仍然没有响应。
 Los avistamientos que marques en Visión (F2) aparecerán aquí.	Sightings you mark in Vision (F2) will appear here.	Les observations que vous marquez dans Vision (F2) apparaîtront ici.	Sichtungen, die Sie in der Bildanalyse (F2) markieren, erscheinen hier.	Наблюдения, отмеченные в «Анализе видео» (F2), появятся здесь.	Els avistaments que marquis a Visió (F2) apareixeran aquí.	你在“视觉”（F2）中标记的观测记录将显示在此处。
 Los motores siguen en marcha. Al salir se cierra el enlace y el dron descenderá solo.	The motors are still running. Exiting closes the link and the drone will descend on its own.	Les moteurs tournent encore. En quittant, la liaison est coupée et le drone descendra seul.	Die Motoren laufen noch. Beim Beenden wird die Verbindung getrennt und die Drohne sinkt von selbst.	Моторы продолжают работать. При выходе связь закроется, и дрон снизится сам.	Els motors segueixen en marxa. En sortir es tanca l'enllaç i el dron descendirà sol.	电机仍在运转。退出会断开链路，无人机将自行下降。
 M2 · Copas de árbol	M2 · Tree crowns	M2 · Houppiers	M2 · Baumkronen	M2 · Кроны	M2 · Capçades	M2 · 树冠
@@ -563,6 +664,7 @@ Mando	Controller	Manette	Controller	Геймпад	Comandament	手柄
 Mando conectado	Controller connected	Manette connectée	Controller verbunden	Геймпад подключён	Comandament connectat	手柄已连接
 Mando conectado · XInput ~	Controller connected · XInput ~	Manette connectée · XInput ~	Controller verbunden · XInput ~	Геймпад подключён · XInput ~	Comandament connectat · XInput ~	手柄已连接 · XInput ~
 Mando sin perfil conocido: los sticks pueden no corresponder. Configúralo con el asistente.	Controller without a known profile: the sticks may not match. Set it up with the wizard.	Manette sans profil connu : les sticks peuvent ne pas correspondre. Configurez-la avec l'assistant.	Controller ohne bekanntes Profil: Die Sticks passen eventuell nicht. Mit dem Assistenten einrichten.	Геймпад без известного профиля: стики могут не совпадать. Настройте его в мастере.	Comandament sense perfil conegut: els sticks poden no correspondre. Configura'l amb l'assistent.	手柄没有已知配置：摇杆可能不对应。请用向导进行配置。
+Mando: A conecta o desconecta	Controller: A connects or disconnects	Manette : A connecte ou déconnecte	Controller: A verbindet oder trennt	Геймпад: A подключает или отключает	Comandament: A connecta o desconnecta	手柄：A 连接或断开
 Mandos acoplados o encendidos (Legion L/R, 3 s); luz en verde fijo.	Controllers attached or powered on (Legion L/R, 3 s); solid green light.	Manettes couplées ou allumées (Legion L/R, 3 s) ; voyant vert fixe.	Controller gekoppelt oder eingeschaltet (Legion L/R, 3 s); LED leuchtet dauerhaft grün.	Геймпады присоединены или включены (Legion L/R, 3 с); индикатор горит зелёным.	Comandaments acoblats o encesos (Legion L/R, 3 s); llum verda fixa.	手柄已对接或开机（Legion L/R，3 s）；指示灯常亮绿色。
 Mantener 1 s	Hold 1 s	Maintenir 1 s	1 s halten	Держать 1 с	Mantén 1 s	按住 1 秒
 Mantén ATERRIZAR YA 1 s · no probado en vuelo	Hold LAND NOW for 1 s · not flight-tested	Maintenez ATTERRIR VITE 1 s · non testé en vol	JETZT LANDEN 1 s halten · nicht im Flug getestet	Удерживайте ПОСАДКА! 1 с · не испытано в полёте	Mantén ATERRA ARA 1 s · sense provar en vol	按住立即降落 1 秒 · 未经实飞验证
@@ -574,8 +676,10 @@ Mapa demasiado grande	Map too large	Carte trop grande	Karte zu groß	Слишк�
 Mapa guardado sin conexión	Map saved offline	Carte enregistrée hors ligne	Karte offline gespeichert	Карта сохранена для офлайн-доступа	Mapa desat sense connexió	离线地图已保存
 Mapas guardados	Saved maps	Cartes enregistrées	Gespeicherte Karten	Сохранённые карты	Mapes desats	已保存的地图
 Mapas sin conexión	Offline maps	Cartes hors ligne	Offlinekarten	Офлайн-карты	Mapes sense connexió	离线地图
+Markdown y JSON	Markdown and JSON	Markdown et JSON	Markdown und JSON	Markdown и JSON	Markdown i JSON	Markdown 和 JSON
 Menos CPU y batería, pero el vídeo se ve pixelado	Less CPU and battery, but the video looks pixelated	Moins de CPU et de batterie, mais la vidéo est pixelée	Weniger CPU und Akku, aber das Video wirkt pixelig	Меньше нагрузка на CPU и батарею, но видео выглядит пикселизированным	Menys CPU i bateria, però el vídeo es veu pixelat	占用 CPU 和电量更少，但画面会有马赛克
 Menú	Menu	Menu	Menü	Меню	Menú	菜单
+Mide 1 G en reposo.	Reads 1 G at rest.	Mesure 1 G au repos.	Misst 1 G in Ruhe.	В покое показывает 1 G.	Mesura 1 G en repòs.	静止时为 1 G。
 Midiendo rendimiento…	Measuring performance…	Mesure des performances…	Leistungsmessung…	Оценка скорости…	S’està mesurant el rendiment…	正在测试性能…
 Mientras tanto: teclado (W/S A/D, flechas).	Meanwhile: keyboard (W/S A/D, arrows).	Pendant ce temps : clavier (W/S A/D, flèches).	Inzwischen: Tastatur (W/S A/D, Pfeiltasten).	А пока: клавиатура (W/S A/D, стрелки).	Mentrestant: teclat (W/S A/D, fletxes).	此时可用键盘（W/S A/D、方向键）。
 Minimalista	Minimal	Minimaliste	Minimal	Минимальный	Minimalista	极简
@@ -590,6 +694,7 @@ Modo X-input: mantén Legion L + RB 1 s; interruptor FPS del mando derecho en OF
 Modo de sticks	Stick mode	Mode des manches	Stick-Modus	Режим стиков	Mode dels sticks	摇杆模式
 Modo demo	Demo mode	Mode démo	Demomodus	Деморежим	Mode de demostració	演示模式
 Modo seguro (solo vídeo)	Safe mode (video only)	Mode sécurisé (vidéo seule)	Sicherer Modus (nur Video)	Безопасный режим (только видео)	Mode segur (només vídeo)	安全模式（仅视频）
+Modos	Modes	Modes	Modi	Режимы	Modes	模式
 Mostrar / ocultar horizonte y rumbo	Show / hide horizon and direction	Afficher / cacher l'horizon et la direction	Horizont und Kurs ein-/ausblenden	Показать / скрыть горизонт и курс	Mostrar / ocultar horitzó i rumb	显示 / 隐藏地平线和方向
 Motor de detección	Detection engine	Moteur de détection	Erkennungsmodell	Движок обнаружения	Motor de detecció	检测引擎
 Motores parados	Motors stopped	Moteurs arrêtés	Motoren gestoppt	Моторы остановлены	Motors aturats	电机已停止
@@ -601,6 +706,7 @@ Mueve los dos sticks en círculo hasta los topes y suéltalos. Si el gas no tien
 Mueve los sticks para volar	Move the sticks to fly	Bougez les manches pour voler	Sticks bewegen zum Fliegen	Двигайте стики, чтобы лететь	Mou els sticks per volar	移动摇杆即可飞行
 Mueve los sticks: aún no se sabe dónde están · ~	Move the sticks: their position is not known yet · ~	Bougez les sticks : leur position n'est pas encore connue · ~	Sticks bewegen: ihre Position ist noch unbekannt · ~	Подвигайте стиками: их положение пока неизвестно · ~	Mou els sticks: encara no se sap on són · ~	请移动摇杆：尚不清楚其位置 · ~
 Mundo	World	Monde	Welt	Мир	Món	全球
+Muy inclinado con el acelerómetro calibrado.	Strongly tilted with the accelerometer calibrated.	Très incliné avec l'accéléromètre calibré.	Stark geneigt trotz kalibriertem Beschleunigungssensor.	Сильный наклон при откалиброванном акселерометре.	Molt inclinat amb l'acceleròmetre calibrat.	加速度计已校准，但倾斜过大。
 Mínimo de satélites para el despegue con GPS	Minimum satellites for GPS takeoff	Nombre minimal de satellites pour décoller avec GPS	Mindestanzahl Satelliten für den Start mit GPS	Мин. число спутников для взлёта по GPS	Mínim de satèl·lits per a l'enlairament amb GPS	GPS 起飞所需最少卫星数
 NEUTRO CORRECTO	NEUTRAL OK	NEUTRE CORRECT	NEUTRAL OK	НЕЙТРАЛЬ В НОРМЕ	NEUTRE CORRECTE	已回中
 NEUTRO REQUERIDO	NEUTRAL REQUIRED	NEUTRE REQUIS	NEUTRALSTELLUNG ERFORDERLICH	НЕЙТРАЛЬ ТРЕБУЕТСЯ	NEUTRE REQUERIT	需要回中
@@ -610,23 +716,33 @@ NORMAL · 60%	NORMAL · 60%	NORMAL · 60 %	NORMAL · 60 %	НОРМАЛЬНЫЙ �
 NaN builders	NaN Builders	NaN Builders	NaN builders	NaN Builders	NaN builders	NaN Builders
 Necesita GPS y home point	Needs GPS and home point	Nécessite GPS et point de départ	Benötigt GPS und Home Point	Нужны GPS и домашняя точка	Necessita GPS i home point	需要 GPS 和返航点
 Necesitas una interfaz CRSF. El USB de mantenimiento del módulo no garantiza control. El enlace se inicia en SEGURO.	A CRSF interface is required. The module’s service USB port may not support control. The link starts in SAFE mode.	Une interface CRSF est nécessaire. Le port USB de maintenance ne garantit pas la commande. Le mode sécurisé est actif au démarrage.	Eine CRSF-Schnittstelle ist erforderlich. Der USB-Serviceanschluss unterstützt die Steuerung eventuell nicht. Start im gesperrten Modus.	Нужен интерфейс CRSF. Сервисный USB-порт может не поддерживать управление. При подключении управление заблокировано.	Cal una interfície CRSF. El port USB de manteniment no garanteix el control. L’enllaç s’inicia en mode segur.	需要 CRSF 接口。模块的维护 USB 端口不一定支持控制。连接默认处于安全模式。
+Ninguna bandera activa.	No active flags.	Aucun drapeau actif.	Keine aktiven Flags.	Активных флагов нет.	Cap bandera activa.	没有激活的标志。
 Ningún mensaje coincide. Prueba otra búsqueda o restablece los filtros.	No messages match. Try another search or reset the filters.	Aucun message ne correspond. Essayez une autre recherche ou réinitialisez les filtres.	Keine Meldung passt. Andere Suche versuchen oder Filter zurücksetzen.	Нет подходящих сообщений. Попробуйте другой поиск или сбросьте фильтры.	Cap missatge coincideix. Prova una altra cerca o restableix els filtres.	没有匹配的消息。请尝试其他搜索或重置筛选。
+Nivel	Level	Niveau	Lage	Уровень	Nivell	水平
 No	No	Non	Nein	Нет	No	否
+No aplica a este dron.	Does not apply to this drone.	Ne s'applique pas à ce drone.	Gilt nicht für diese Drohne.	К этому дрону не относится.	No s'aplica a aquest dron.	不适用于此无人机。
+No es Betaflight: el banco solo entiende Betaflight.	Not Betaflight: the bench only understands Betaflight.	Ce n'est pas Betaflight : le banc ne comprend que Betaflight.	Kein Betaflight: Der Prüfstand versteht nur Betaflight.	Это не Betaflight: стенд понимает только Betaflight.	No és Betaflight: el banc només entén Betaflight.	不是 Betaflight：检测台只支持 Betaflight。
+No hay interruptor de armado.	There is no arm switch.	Il n'y a pas d'interrupteur d'armement.	Es gibt keinen Scharfschalter.	Нет тумблера арминга.	No hi ha interruptor d'armat.	没有解锁开关。
 No hay satélites suficientes ni home point.	Too few satellites and no home point.	Pas assez de satellites, aucun point de départ.	Zu wenige Satelliten und kein Startpunkt.	Мало спутников, нет домашней точки.	No hi ha prou satèl·lits ni home point.	卫星不足且没有返航点。
 No hay un modelo activo compatible con este modo.	No active model supports this mode.	Aucun modèle actif pour ce mode.	Kein aktives Modell für diesen Modus.	Нет активной модели для этого режима.	No hi ha cap model actiu compatible amb aquest mode.	没有支持此模式的已启用模型。
+No llega señal del receptor. Es normal sin emisora encendida y enlazada.	No signal from the receiver. Normal without a radio switched on and bound.	Aucun signal du récepteur. Normal sans radiocommande allumée et appairée.	Kein Signal vom Empfänger. Normal ohne eingeschaltete und gebundene Fernsteuerung.	Нет сигнала с приёмника. Это нормально без включённой и привязанной аппаратуры.	No arriba senyal del receptor. És normal sense emissora encesa i enllaçada.	接收机没有信号。没有打开并对频的遥控器时这是正常的。
+No mide 1 G en reposo.	Does not read 1 G at rest.	Ne mesure pas 1 G au repos.	Misst in Ruhe nicht 1 G.	В покое не показывает 1 G.	No mesura 1 G en repòs.	静止时不是 1 G。
 No pude arrancar el listado: ~	Could not start listing: ~	Impossible de récupérer la liste : ~	Liste konnte nicht gestartet werden: ~	Не удалось получить список: ~	No s'ha pogut iniciar la llista: ~	无法获取列表：~
 No pude cerrar Steam: ciérralo desde su icono	Could not close Steam: close it from its icon	Impossible de fermer Steam : fermez-le depuis son icône	Steam konnte nicht beendet werden: über sein Symbol beenden	Не удалось закрыть Steam: закройте его через значок	No he pogut tancar Steam: tanca'l des de la seva icona	无法关闭 Steam：请通过其图标关闭
 No pude reiniciar: ~. Ciérrala y ábrela.	Could not restart: ~. Close it and open it again.	Impossible de redémarrer : ~. Fermez l'application puis rouvrez-la.	Neustart nicht möglich: ~. Cometa schließen und erneut öffnen.	Не удалось перезапустить: ~. Закройте приложение и откройте снова.	No s'ha pogut reiniciar: ~. Tanca l'app i torna-la a obrir.	无法重启：~。请关闭后重新打开。
+No se detecta el giroscopio: así no puede volar.	No gyro detected: it cannot fly like this.	Gyroscope non détecté : impossible de voler ainsi.	Kein Gyroskop erkannt: So kann sie nicht fliegen.	Гироскоп не обнаружен: так летать нельзя.	No es detecta el giroscopi: així no pot volar.	未检测到 Gyro：无法飞行。
 No se ha encontrado un receptor GNSS	No GNSS receiver found	Aucun récepteur GNSS trouvé	Kein GNSS-Empfänger gefunden	Приёмник GNSS не найден	No s'ha trobat cap receptor GNSS	未找到 GNSS 接收器
 No se obtuvo IP	No IP obtained	Aucune IP obtenue	IP nicht erhalten	IP не получен	No s'ha obtingut IP	未获取到 IP
 No se pudieron guardar los ajustes: ~	Could not save settings: ~	Impossible d'enregistrer les réglages : ~	Die Einstellungen konnten nicht gespeichert werden: ~	Не удалось сохранить настройки: ~	No es van poder guardar els ajustos: ~	无法保存设置:~
 No se pudo	Could not	Impossible	Fehlgeschlagen	Не удалось	No es va poder	失败
 No se pudo abrir la capturadora: ~	Could not open capture device: ~	Impossible d'ouvrir le boîtier de capture : ~	Aufnahmegerät konnte nicht geöffnet werden: ~	Не удалось открыть устройство захвата: ~	No s'ha pogut obrir la capturadora: ~	无法打开采集卡：~
 No se pudo borrar el perfil: ~	Could not delete the profile: ~	Impossible de supprimer le profil : ~	Profil konnte nicht gelöscht werden: ~	Не удалось удалить профиль: ~	No s'ha pogut esborrar el perfil: ~	无法删除配置：~
+No se pudo conectar: ~	Could not connect: ~	Connexion impossible : ~	Verbindung fehlgeschlagen: ~	Не удалось подключиться: ~	No s'ha pogut connectar: ~	无法连接：~
 No se pudo convertir ~ a mp4: ~ (el .hevc queda)	Could not convert ~ to mp4: ~ (the .hevc is kept)	Impossible de convertir ~ en mp4 : ~ (le .hevc est conservé)	~ konnte nicht in MP4 umgewandelt werden: ~ (.hevc bleibt erhalten)	Не удалось преобразовать ~ в mp4: ~ (файл .hevc сохранён)	No es va poder convertir ~ a mp4: ~ (el .hevc queda)	无法将 ~ 转换为 mp4：~（保留 .hevc）
 No se pudo grabar: ~	Could not record: ~	Enregistrement impossible : ~	Aufnahme fehlgeschlagen: ~	Не удалось записать: ~	No es va poder gravar: ~	无法录制:~
 No se pudo guardar el diagnóstico: ~	Could not save diagnostics: ~	Impossible d'enregistrer le diagnostic : ~	Die Diagnose konnte nicht gespeichert werden: ~	Не удалось сохранить диагностику: ~	No es va poder guardar el diagnòstic: ~	无法保存诊断:~
 No se pudo guardar el diseño	Could not save layout	Impossible d'enregistrer la disposition	Layout konnte nicht gespeichert werden	Не удалось сохранить вид	No s’ha pogut desar el disseny	无法保存布局
+No se pudo guardar el informe	Could not save the report	Impossible d'enregistrer le rapport	Bericht konnte nicht gespeichert werden	Не удалось сохранить отчёт	No s'ha pogut desar l'informe	无法保存报告
 No se pudo guardar el perfil: ~	Could not save the profile: ~	Impossible d'enregistrer le profil : ~	Profil konnte nicht gespeichert werden: ~	Не удалось сохранить профиль: ~	No s'ha pogut desar el perfil: ~	无法保存配置：~
 No se pudo guardar la clave. Inténtalo otra vez.	Could not save the key. Try again.	Impossible d'enregistrer la clé. Réessayez.	Schlüssel konnte nicht gespeichert werden. Erneut versuchen.	Ключа не удалось сохранить, попробуйте снова.	No es va poder desar la clau. Torna-ho a provar.	无法保存密钥。请重试。
 No se pudo guardar la foto: ~	Could not save photo: ~	Impossible d'enregistrer la photo : ~	Das Foto konnte nicht gespeichert werden: ~	Фото не удалось сохранить: ~	No es va poder guardar la foto: ~	无法保存图片:~
@@ -635,13 +751,19 @@ No se pudo guardar: ~	Could not save: ~	Impossible d'enregistrer : ~	Es konnte n
 No se pudo leer el modelo	Could not read the model	Impossible de lire le modèle	Das Modell konnte nicht gelesen werden.	Не удалось прочитать модель	No s'ha pogut llegir el model	无法读取模型
 No se pudo listar (~). Escribe el modelo a mano.	Could not list models (~). Enter the model manually.	Impossible de lister (~). Saisissez le modèle à la main.	Auflisten nicht möglich (~). Modell von Hand eintragen.	Не удалось получить список (~). Введите модель вручную.	No es va poder llistar (~). Escriu el model a mà.	无法列出（~）。请手动输入模型。
 No se pudo validar este peso con ONNX Runtime. Se conserva el modelo anterior.	Could not validate this variant with ONNX Runtime. The previous model is kept.	Impossible de valider cette variante avec ONNX Runtime. Le modèle précédent est conservé.	Diese Variante konnte mit ONNX Runtime nicht validiert werden. Das vorherige Modell bleibt erhalten.	Не удалось проверить эти веса через ONNX Runtime. Предыдущая модель сохранена.	No s'ha pogut validar aquest pes amb ONNX Runtime. Es conserva el model anterior.	无法用 ONNX Runtime 验证此权重，已保留之前的模型。
+No se ve ninguna FC por USB. Usa un cable de datos y cierra el Configurator de Betaflight.	No FC visible over USB. Use a data cable and close the Betaflight Configurator.	Aucun FC visible en USB. Utilisez un câble de données et fermez le Configurator de Betaflight.	Kein FC per USB sichtbar. Nutze ein Datenkabel und schließe den Betaflight Configurator.	FC по USB не видна. Используйте кабель с передачей данных и закройте Betaflight Configurator.	No es veu cap FC per USB. Fes servir un cable de dades i tanca el Configurator de Betaflight.	USB 上没有发现飞控。请使用数据线并关闭 Betaflight Configurator。
+No termina de calibrar: déjalo quieto sobre la mesa.	Calibration does not finish: leave it still on the table.	La calibration ne se termine pas : laissez-le immobile sur la table.	Die Kalibrierung endet nicht: Lass es ruhig auf dem Tisch liegen.	Калибровка не завершается: оставьте его неподвижно на столе.	No acaba de calibrar: deixa'l quiet sobre la taula.	校准无法完成：请将其静置在平面上。
+No vueles con esta batería.	Do not fly with this battery.	Ne volez pas avec cette batterie.	Flieg nicht mit diesem Akku.	Не летайте с этой батареей.	No volis amb aquesta bateria.	请勿使用此电池飞行。
+No vueles: revisa la placa en el Configurator.	Do not fly: check the board in the Configurator.	Ne volez pas : vérifiez la carte dans le Configurator.	Nicht fliegen: Prüfe die Platine im Configurator.	Не летайте: проверьте плату в Configurator.	No volis: revisa la placa al Configurator.	请勿飞行：请在 Configurator 中检查主板。
 Nombre de la capturadora en Windows	Capture device name in Windows	Nom du périphérique de capture sous Windows	Gerätename unter Windows	Имя устройства захвата в Windows	Nom de la capturadora a Windows	Windows 中的采集设备名称
 Nombre del perfil	Profile name	Nom du profil	Name des Profils	Название профиля	Nom del perfil	配置名称
+Normal con solo USB: sin batería los ESC no contestan.	Normal on USB only: without a battery the ESCs do not answer.	Normal en USB seul : sans batterie, les ESC ne répondent pas.	Normal nur mit USB: Ohne Akku antworten die ESCs nicht.	Нормально при питании только от USB: без батареи ESC не отвечают.	Normal només amb USB: sense bateria els ESC no contesten.	仅 USB 供电时正常：没有电池时电调不会响应。
 Novedad	New	Nouveauté	Neuheit	Новое	Novetat	有更新
 Novedades de cada versión	What's new in each version	Les nouveautés de chaque version	Neuigkeiten in jeder Version	Что нового в каждой версии	Novetats de cada versió	各版本更新内容
 Novedades de la ~	What's new in ~	Les nouveautés de ~	Neuigkeiten der ~	Что нового в ~	Novetats de la ~	~ 的更新内容
 Novice mode sin GPS	Novice mode without GPS	Mode débutant sans GPS	Anfängermodus ohne GPS	Режим новичка без GPS	Mode novell sense GPS	新手模式无 GPS
 Nuevo	New	Nouveau	Neu	Новый	Nou	新建
+Número de celdas distinto de 1: este dron es 1S.	Cell count is not 1: this drone is 1S.	Nombre d'éléments différent de 1 : ce drone est 1S.	Zellenzahl ist nicht 1: Diese Drohne ist 1S.	Число банок не 1: этот дрон 1S.	Nombre de cel·les diferent d'1: aquest dron és 1S.	电池节数不是 1：此无人机为 1S。
 OMITIR	SKIP	PASSER	ÜBERSPRINGEN	ПРОПУСТИТЬ	OMETRE	跳过
 ORIGINAL	ORIGINAL	ORIGINAL	ORIGINAL	ИСХОДНОЕ	ORIGINAL	恢复默认
 OS: ~ ~ · Cometa (Rust)	OS: ~ ~ · Cometa (Rust)	OS : ~ ~ · Cometa (Rust)	OS: ~ ~ · Cometa (Rust)	OS: ~ ~ · Cometa (Rust)	OS: ~ ~ · Cometa (Rust)	OS: ~ ~ · Cometa (Rust)
@@ -652,6 +774,7 @@ Operar	Operate	Piloter	Betrieb	Управление	Operar	操作
 Ortofoto	Orthophoto	Orthophoto	Orthofoto	Ортофото	Ortofoto	正射影像
 Ortofotos, capas y coordenadas	Orthophotos, layers and coordinates	Orthophotos, couches et coordonnées	Orthofotos, Ebenen und Koordinaten	Ортофото, слои и координаты	Ortofotos, capes i coordenades	正射影像、图层和坐标
 Otro mando se mueve mientras la ranura activa está quieta · MENÚ → MANDO	Another controller is moving while the active slot is idle · MENU → CONTROLLER	Une autre manette bouge alors que l'emplacement actif est immobile · MENU → MANETTE	Ein anderer Controller bewegt sich, während der aktive Slot ruhig ist · MENÜ → CONTROLLER	Двигается другой геймпад, пока активный слот неподвижен · МЕНЮ → ГЕЙМПАД	Un altre comandament es mou mentre la ranura activa està quieta · MENÚ → COMANDAMENT	另一个手柄在动，而当前槽位静止 · 菜单 → 手柄
+Otro programa pidió por MSP que no se arme. Cometa no lo hace: solo lee.	Another program asked over MSP not to arm. Cometa does not do that: it only reads.	Un autre programme a demandé par MSP de ne pas armer. Cometa ne le fait pas : il ne fait que lire.	Ein anderes Programm hat per MSP das Scharfschalten gesperrt. Cometa tut das nicht: Es liest nur.	Другая программа запретила арминг по MSP. Cometa так не делает: он только читает.	Un altre programa va demanar per MSP que no s'armi. Cometa no ho fa: només llegeix.	其他程序通过 MSP 要求禁止解锁。Cometa 不会这样操作：它只读取。
 Otros enlaces	Other links	Autres liaisons	Weitere Verbindungen	Другие подключения	Altres enllaços	其他连接
 P1 HD VRX Standard · mini HDMI → HDMI → USB. Cam Link 4K y otras fuentes de vídeo del sistema. La captura añade retardo. No uses esta vista para pilotar.	P1 HD VRX Standard · mini HDMI → HDMI → USB. Cam Link 4K and other system video sources. Capture adds latency. Do not pilot from this view.	P1 HD VRX Standard · mini HDMI → HDMI → USB. Cam Link 4K et autres sources vidéo. La capture ajoute du retard. Ne pilotez pas avec cette vue.	P1 HD VRX Standard · Mini-HDMI → HDMI → USB. Cam Link 4K und weitere Videoquellen. Die Aufnahme ist verzögert. Nicht mit dieser Ansicht fliegen.	P1 HD VRX Standard · mini HDMI → HDMI → USB. Cam Link 4K и другие видеоисточники. Захват добавляет задержку. Не пилотируйте по этой картинке.	P1 HD VRX Standard · mini HDMI → HDMI → USB. Cam Link 4K i altres fonts de vídeo. La captura afegeix retard. No pilotis amb aquesta vista.	P1 HD VRX Standard · mini HDMI → HDMI → USB。支持 Cam Link 4K 和其他系统视频源。采集有延迟，请勿依赖此画面操控飞行。
 PARAR	STOP	ARRÊTER	STOPP	СТОП	ATURAR	停止
@@ -661,6 +784,7 @@ PROBAR VIBRACIÓN	TEST VIBRATION	TESTER LA VIBRATION	VIBRATION TESTEN	ПРОВЕ
 PULSA EL BOTÓN	PRESS THE BUTTON	APPUYEZ SUR LE BOUTON	TASTE DRÜCKEN	НАЖМИТЕ КНОПКУ	PREM EL BOTÓ	按下按钮
 PULSA EL BOTÓN DEL NEO	PRESS THE NEO BUTTON	APPUYEZ SUR LE BOUTON DU NEO	NEO-TASTE DRÜCKEN	НАЖМИТЕ КНОПКУ NEO	PREM EL BOTÓ DEL NEO	按下 NEO 按钮
 Pantalla completa	Full screen	Plein écran	Vollbild	На весь экран	Pantalla completa	全屏
+Para volar con Cometa por ELRS hará falta activarla en el Configurator.	To fly with Cometa over ELRS you will need to enable it in the Configurator.	Pour voler avec Cometa via ELRS, il faudra l'activer dans le Configurator.	Um mit Cometa über ELRS zu fliegen, musst du sie im Configurator aktivieren.	Для полёта с Cometa по ELRS её нужно включить в Configurator.	Per volar amb Cometa per ELRS caldrà activar-la al Configurator.	要通过 ELRS 用 Cometa 飞行，需要在 Configurator 中启用。
 Parar	Stop	Arrêter	Stopp	Стоп	Aturar	停止
 Pausa	Pause	Pause	Pause	Пауза	Pausa	暂停
 Pega la clave en el campo de arriba y pulsa GUARDAR.	Paste the key in the field above and press SAVE.	Collez la clé dans le champ ci-dessus et appuyez sur ENREGISTRER.	Schlüssel in das obere Feld einfügen und SPEICHERN drücken.	Вставьте ключ в поле выше и нажмите СОХРАНИТЬ.	Enganxa la clau al camp de dalt i prem DESAR.	将密钥粘贴到上方输入框，然后点击“保存”。
@@ -674,8 +798,14 @@ Perfiles de vuelo	Flight profiles	Profils de vol	Flugprofile	Профили по
 Personas, animales y vehículos	People, animals and vehicles	Personnes, animaux et véhicules	Menschen, Tiere und Fahrzeuge	Люди, животные и транспорт	Persones, animals i vehicles	人、动物和车辆
 Peso activado	Variant activated	Variante activée	Variante aktiviert	Веса активированы	Pes activat	权重已启用
 Pestaña anterior / siguiente	Previous / next tab	Onglet précédent / suivant	Vorheriger / nächster Tab	Предыдущая / следующая вкладка	Pestanya anterior / següent	上一个 / 下一个标签页
+Peticiones MSP	MSP requests	Requêtes MSP	MSP-Anfragen	Запросы MSP	Peticions MSP	MSP 请求
 Pitch	Pitch	Pitch	Pitch	Тангаж	Pitch	俯仰
+Placa	Board	Carte	Platine	Плата	Placa	主板
+Placa del perfil.	Board from the profile.	Carte du profil.	Platine aus dem Profil.	Плата из профиля.	Placa del perfil.	与配置文件中的主板一致。
+Placa distinta de la del perfil.	Board differs from the profile.	Carte différente de celle du profil.	Platine weicht vom Profil ab.	Плата отличается от профиля.	Placa diferent de la del perfil.	主板与配置文件不一致。
+Plano en reposo.	Flat at rest.	À plat au repos.	Liegt eben.	Ровно в покое.	Pla en repòs.	静止时水平。
 Poca memoria libre	Low free memory	Peu de mémoire libre	Wenig freier Speicher	Мало свободной памяти	Poca memòria lliure	可用内存不足
+Ponlo sobre una superficie plana.	Put it on a flat surface.	Posez-le sur une surface plane.	Leg es auf eine ebene Fläche.	Поставьте его на ровную поверхность.	Posa'l sobre una superfície plana.	请放在水平面上。
 Posición del piloto	Pilot position	Position du pilote	Pilotenposition	Позиция пилота	Posició del pilot	飞手位置
 Pregunta por la telemetría, el último informe o los avistamientos de la sesión.	Ask about telemetry, the latest report or the session's sightings.	Posez une question sur la télémétrie, le dernier rapport ou les observations de la session.	Fragen zu Telemetrie, letztem Bericht oder Sichtungen der Sitzung.	Спросите о телеметрии, последнем отчёте или наблюдениях сеанса.	Pregunta per la telemetria, l’últim informe o els avistaments de la sessió.	询问遥测、最新报告或本次会话的观测记录。
 Pregunta sobre esta sesión…	Ask about this session…	Posez une question sur cette session…	Fragen zu dieser Sitzung...	Спросите об этом сеансе…	Pregunta sobre aquesta sessió…	询问本次会话…
@@ -684,13 +814,20 @@ Primer fotograma	First frame	Première image	Erstes Bild	Первый кадр	P
 Probando…	Testing…	Test en cours…	Test läuft…	Проверка…	Provant…	正在测试…
 Probar	Test	Tester	Testen	Проверить	Prova	测试
 Probar demo · F9	Try demo · F9	Tester la démo · F9	Demo starten · F9	Запустить демо · F9	Prova la demo · F9	体验演示 · F9
+Procesador	Processor	Processeur	Prozessor	Процессор	Processador	处理器
+Procesador caliente.	Processor is hot.	Processeur chaud.	Prozessor ist heiß.	Процессор горячий.	Processador calent.	处理器过热。
+Procesador demasiado caliente.	Processor is too hot.	Processeur trop chaud.	Prozessor ist zu heiß.	Процессор перегрет.	Processador massa calent.	处理器过热。
 Producto sin activar	Product not activated	Produit non activé	Produkt nicht aktiviert	Устройство не активировано	Producte sense activar	产品未激活
 Proveedor y modelo	Provider and model	Fournisseur et modèle	Anbieter und Modell	Поставщик и модель	Proveïdor i model	供应商和模型
 Prueba con «batería», «captura» o «versión», o elige una categoría.	Try with “battery”, “capture” or “version”, or choose a category.	Essayez avec « batterie », « capture » ou « version », ou choisissez une catégorie.	Suche nach „Akku“, „Aufnahme“ oder „Version“ versuchen oder eine Kategorie wählen.	Попробуйте «батарея», «захват» или «версия» либо выберите категорию.	Prova amb «bateria», «captura» o «versió», o tria una categoria.	试试“电池”、“采集”或“版本”，或选择一个类别。
 Prueba los sticks y los controles antes de guardar.	Try the sticks and controls before saving.	Testez les sticks et les commandes avant d'enregistrer.	Sticks und Bedienelemente vor dem Speichern testen.	Проверьте стики и элементы управления перед сохранением.	Prova els sticks i els controls abans de desar.	保存前请测试摇杆和控件。
+Puerto USB	USB port	Port USB	USB-Port	USB-порт	Port USB	USB 端口
 Pulsa el botón o mueve el interruptor para: ~	Press the button or flip the switch for: ~	Appuyez sur le bouton ou basculez l'interrupteur pour : ~	Taste drücken oder Schalter umlegen für: ~	Нажмите кнопку или переключите тумблер для: ~	Prem el botó o mou l'interruptor per a: ~	按下按钮或拨动开关以设置：~
 Puntuación	Score	Score	Punktzahl	Оценка	Puntuació	评分
 QDivZero	QDivZero	QDivZero	QDivZero	QDivZero	QDivZero	QDivZero
+Quieto: el giroscopio no deriva.	Still: the gyro does not drift.	Immobile : le gyroscope ne dérive pas.	Ruhig: Das Gyroskop driftet nicht.	Неподвижен: гироскоп не дрейфует.	Quiet: el giroscopi no deriva.	静止：Gyro 没有偏移。
+Quita la batería y revisa motores y DShot bidireccional en el Configurator.	Remove the battery and check motors and bidirectional DShot in the Configurator.	Retirez la batterie et vérifiez les moteurs et le DShot bidirectionnel dans le Configurator.	Nimm den Akku ab und prüfe Motoren und bidirektionales DShot im Configurator.	Отключите батарею и проверьте моторы и двунаправленный DShot в Configurator.	Treu la bateria i revisa motors i DShot bidireccional al Configurator.	请断开电池，在 Configurator 中检查电机和双向 DShot。
+Quita la batería ya, sin acercar las manos a las hélices.	Remove the battery now, keeping your hands away from the propellers.	Retirez la batterie tout de suite, sans approcher les mains des hélices.	Nimm sofort den Akku ab, ohne die Hände den Propellern zu nähern.	Сразу отключите батарею, не приближая руки к пропеллерам.	Treu la bateria ja, sense acostar les mans a les hèlices.	请立即断开电池，手勿近风叶。
 Qué debe detectar	What to detect	Éléments à détecter	Erkennungsziel	Что искать	Què cal detectar	检测对象
 R · Dos MP4 y una pista de datos. HDMI siempre usa este modo.	R · Two MP4s and a data track. HDMI always uses this mode.	R · Deux MP4 et une piste de données. HDMI utilise toujours ce mode.	R · Zwei MP4-Dateien und eine Datenspur. HDMI verwendet immer diesen Modus.	R · Два MP4 и дорожка данных. HDMI всегда использует этот режим.	R · Dos MP4 i una pista de dades. HDMI sempre fa servir aquest mode.	R · 两个 MP4 和一条数据轨道。HDMI 始终使用此模式。
 RECARGAR	RELOAD	RECHARGER	NEU LADEN	ОБНОВИТЬ	RECARREGAR	重新加载
@@ -707,11 +844,16 @@ RTK fijo	RTK fixed	RTK fixe	RTK-Fix	RTK Fixed	RTK fix	RTK 固定解
 RTK flotante	RTK float	RTK flottant	RTK-Float	RTK Float	RTK flotant	RTK 浮点解
 RUMBO	HEADING	CAP	KURS	КУРС	RUMB	航向
 RUMBO · ~	HEADING · ~	CAP · ~	KURS · ~	КУРС · ~	RUMB · ~	航向 · ~
+RX_MSP activo: el receptor ELRS no manda.	RX_MSP active: the ELRS receiver is not in control.	RX_MSP actif : le récepteur ELRS ne commande pas.	RX_MSP aktiv: Der ELRS-Empfänger steuert nicht.	RX_MSP активен: приёмник ELRS не управляет.	RX_MSP actiu: el receptor ELRS no mana.	RX_MSP 已启用：ELRS 接收机不起作用。
+Rangos distintos de los del perfil.	Ranges differ from the profile.	Plages différentes de celles du profil.	Bereiche weichen vom Profil ab.	Диапазоны отличаются от профиля.	Rangs diferents dels del perfil.	范围与配置文件不一致。
 Recargar	Reload	Recharger	Neu laden	Обновить	Recarregar	重新加载
+Receptor CRSF en UART3 y USB por MSP, como el perfil.	CRSF receiver on UART3 and USB over MSP, as in the profile.	Récepteur CRSF sur UART3 et USB en MSP, comme le profil.	CRSF-Empfänger an UART3 und USB per MSP, wie im Profil.	Приёмник CRSF на UART3 и USB по MSP, как в профиле.	Receptor CRSF a UART3 i USB per MSP, com el perfil.	CRSF 接收机在 UART3，USB 走 MSP，与配置文件一致。
 Receptor GNSS	GNSS receiver	Récepteur GNSS	GNSS-Empfänger	Приёмник GNSS	Receptor GNSS	GNSS 接收器
 Receptor GNSS USB	USB GNSS receiver	Récepteur GNSS USB	USB-GNSS-Empfänger	USB-приёмник GNSS	Receptor GNSS USB	USB GNSS 接收器
 Receptor GNSS en ~	GNSS receiver on ~	Récepteur GNSS sur ~	GNSS-Empfänger an ~	Приёмник GNSS на ~	Receptor GNSS a ~	~ 上的 GNSS 接收器
+Receptor y puertos	Receiver and ports	Récepteur et ports	Empfänger und Ports	Приёмник и порты	Receptor i ports	接收机和端口
 Recibiendo la respuesta…	Receiving response…	Réception de la réponse…	Antwort wird empfangen…	Получение ответа…	Rebent la resposta…	正在接收回复…
+Recién encendido: espera unos segundos.	Just powered on: wait a few seconds.	Tout juste allumé : attendez quelques secondes.	Gerade eingeschaltet: Warte ein paar Sekunden.	Только что включён: подождите несколько секунд.	Acabat d'encendre: espera uns segons.	新开机：请等待几秒。
 Recomendado	Recommended	Recommandé	Empfohlen	Рекомендуется	Recomanat	推荐
 Recorrido	Track	Parcours	Strecke	Путь	Recorregut	航程
 Recorta los bordes en vez de dejar franjas	Crops the edges instead of leaving bars	Recadre les bords au lieu de laisser des bandes	Ränder zuschneiden statt Streifen zu lassen	Обрезает края вместо чёрных полос	Recorta els bords en lloc de deixar franges	裁切边缘，而不是保留黑边
@@ -735,9 +877,16 @@ Respuesta demasiado grande	Response too large	Réponse trop volumineuse	Antwort 
 Restablecer	Reset	Réinitialiser	Zurücksetzen	Сбросить	Restablir	重置
 Restablecer diseño	Reset layout	Réinitialiser	Layout zurücksetzen	Сбросить вид	Restableix el disseny	重置布局
 Resumen	Summary	Résumé	Übersicht	Сводка	Resum	摘要
+Revisa Puertos y Configuración en el Configurator.	Check Ports and Configuration in the Configurator.	Vérifiez Ports et Configuration dans le Configurator.	Prüfe Ports und Konfiguration im Configurator.	Проверьте Ports и Configuration в Configurator.	Revisa Ports i Configuració al Configurator.	请在 Configurator 中检查端口和配置。
+Revisa el ajuste ibata_offset en el Configurator.	Check the ibata_offset setting in the Configurator.	Vérifiez le réglage ibata_offset dans le Configurator.	Prüfe die Einstellung ibata_offset im Configurator.	Проверьте параметр ibata_offset в Configurator.	Revisa l'ajust ibata_offset al Configurator.	请在 Configurator 中检查 ibata_offset 设置。
+Revisa la configuración en el Configurator antes de volar.	Check the setup in the Configurator before flying.	Vérifiez la configuration dans le Configurator avant de voler.	Prüfe die Konfiguration im Configurator vor dem Flug.	Проверьте настройки в Configurator перед полётом.	Revisa la configuració al Configurator abans de volar.	飞行前请在 Configurator 中检查配置。
+Revisa la frecuencia del PID en el Configurator.	Check the PID loop rate in the Configurator.	Vérifiez la fréquence PID dans le Configurator.	Prüfe die PID-Frequenz im Configurator.	Проверьте частоту PID в Configurator.	Revisa la freqüència del PID al Configurator.	请在 Configurator 中检查 PID 频率。
 Revisa la integridad del modelo	Check the model integrity	Vérifiez l'intégrité du modèle	Modellintegrität prüfen	Проверьте целостность модели	Revisa la integritat del model	请检查模型完整性
 Revisar	Review	Consulter	Prüfen	Просмотр	Revisar	回顾
+Revísalo en la pestaña Failsafe del Configurator.	Check it in the Configurator's Failsafe tab.	Vérifiez-le dans l'onglet Failsafe du Configurator.	Prüfe es im Reiter Failsafe des Configurators.	Проверьте на вкладке Failsafe в Configurator.	Revisa-ho a la pestanya Failsafe del Configurator.	请在 Configurator 的 Failsafe 页中检查。
+Revísalos en la pestaña Modos del Configurator.	Check them in the Configurator's Modes tab.	Vérifiez-les dans l'onglet Modes du Configurator.	Prüfe sie im Reiter Modi des Configurators.	Проверьте их на вкладке Modes в Configurator.	Revisa'ls a la pestanya Modes del Configurator.	请在 Configurator 的模式页中检查。
 Roll	Roll	Roll	Roll	Крен	Roll	横滚
+Ruido o deriva del giroscopio demasiado altos.	Gyro noise or drift too high.	Bruit ou dérive du gyroscope trop élevés.	Gyroskop-Rauschen oder -Drift zu hoch.	Шум или дрейф гироскопа слишком велики.	Soroll o deriva del giroscopi massa alts.	Gyro 振动或偏移过大。
 Rumbo	Heading	Cap	Kurs	Курс	Rumb	航向
 SALIDA	OUTPUT	SORTIE	AUSGABE	ВЫХОД	SORTIDA	输出
 SALIR	EXIT	QUITTER	BEENDEN	ВЫЙТИ	SORTIR	退出
@@ -770,6 +919,7 @@ Salida ONNX incompatible	Incompatible ONNX output	Sortie ONNX incompatible	ONNX-
 Salir	Exit	Quitter	Beenden	Выйти	Sortir	退出
 Salir de la demo	Exit demo	Quitter la démo	Demo beenden	Выход из демо	Surt de la demo	退出演示
 Salir de la demo · F9	Exit demo · F9	Quitter la démo · F9	Demo beenden · F9	Выход из демо · F9	Surt de la demo · F9	退出演示 · F9
+Saltó la protección contra despegue descontrolado. Desconecta y vuelve a conectar.	Runaway takeoff protection tripped. Disconnect and reconnect.	La protection contre le décollage incontrôlé s'est déclenchée. Débranchez et rebranchez.	Der Schutz gegen unkontrollierten Start hat ausgelöst. Trenne und verbinde neu.	Сработала защита от неуправляемого взлёта. Отключите и подключите снова.	Ha saltat la protecció contra l'enlairament descontrolat. Desconnecta i torna a connectar.	失控起飞保护已启动。请断开后重新连接。
 Satélite	Satellite	Satellite	Satellit	Спутник	Satèl·lit	卫星
 Se cierra del todo, con sus juegos y descargas. Cometa recupera el mando en unos segundos.	Steam will close, including its games and downloads. Cometa should regain controller access shortly.	Steam fermera ses jeux et ses téléchargements. Cometa devrait récupérer la manette dans quelques secondes.	Steam wird samt Spielen und Downloads beendet. Der Controller sollte bald wieder verfügbar sein.	Steam закроется вместе с играми и загрузками. Геймпад должен снова стать доступен через несколько секунд.	Es tancarà Steam, inclosos jocs i descàrregues. Cometa hauria de recuperar el comandament aviat.	Steam 将关闭，游戏和下载也将停止。Cometa 应会在几秒内重新获得手柄访问权。
 Se corta la sesión y el dron queda sin mando unos segundos. Aterriza antes si puedes.	Reconnecting interrupts control for several seconds. Land first if possible.	La commande sera interrompue quelques secondes. Atterrissez d’abord si possible.	Die Steuerung wird für einige Sekunden unterbrochen. Wenn möglich vorher landen.	Управление прервётся на несколько секунд. По возможности сначала посадите дрон.	Es perdrà el control uns segons. Si pots, aterra abans.	控制将中断数秒。请尽可能先降落。
@@ -778,6 +928,8 @@ Se mantiene hasta cerrar la sesión.	It is kept until the session is closed.	Il 
 Se necesita un modelo con SHA-256	A model with SHA-256 is needed.	Un modèle avec SHA-256 est nécessaire	Es ist ein Modell mit SHA-256 erforderlich	Для этого нужна модель с SHA-256	Es necessita un model amb SHA-256	需要带 SHA-256 的模型
 Seguir	Resume	Reprendre	Weiter	Далее	Continua	继续
 Seguridad	Safety	Sécurité	Sicherheit	Безопасность	Seguretat	安全
+Sensores	Sensors	Capteurs	Sensoren	Датчики	Sensors	IMU 设备
+Serie USB	USB serial	Série USB	USB-Seriennummer	Серийный номер USB	Sèrie USB	USB 序列号
 Servicios externos	External services	Services externes	Externe Dienste	Внешние сервисы	Serveis externs	外部服务
 Sesión	Session	Session	Sitzung	Сеанс	Sessió	会话
 Sesión abierta: esperando datos del dron…	Open session: waiting for data from the drone...	Session ouverte : en attente des données du drone…	Sitzung offen: Warten auf Daten der Drohne…	Сеанс открыт: ожидание данных дрона…	Sessió oberta: esperant dades del dron...	会话已打开：等待无人机数据…
@@ -786,7 +938,9 @@ Sesión simulada	Simulated session	Session simulée	Simulierte Sitzung	Симу�
 Sesión simulada, sin dron real	Simulated session, no real drone	Session simulée, sans drone réel	Simulierte Sitzung, ohne echte Drohne	Симулированная сессия без реального дрона	Sessió simulada, sense dron real	模拟会话，无真实无人机
 Sesión simulada, sin dron real. Sal de la demo para conectar un dron.	Simulated session, no real drone. Exit the demo to connect a drone.	Session simulée, sans drone réel. Quittez la démo pour connecter un drone.	Simulierte Sitzung, ohne echte Drohne. Demo beenden, um eine Drohne zu verbinden.	Симулированная сессия без реального дрона. Выйдите из демо, чтобы подключить дрон.	Sessió simulada, sense dron real. Surt de la demo per connectar un dron.	模拟会话，无真实无人机。退出演示以连接无人机。
 Señal interrumpida	Signal lost	Signal perdu	Signal verloren	Сигнал потерян	Senyal interromput	信号中断
+Si la mesa está plana, recalibra en el Configurator.	If the table is flat, recalibrate in the Configurator.	Si la table est plane, recalibrez dans le Configurator.	Ist der Tisch eben, kalibriere im Configurator neu.	Если стол ровный, перекалибруйте в Configurator.	Si la taula és plana, recalibra al Configurator.	如果平面水平，请在 Configurator 中重新校准。
 Si no hay receptor GNSS. Con Wi-Fi da decenas de metros.	If there is no GNSS receiver. With Wi-Fi it is accurate to tens of meters.	En l'absence de récepteur GNSS. Avec le Wi-Fi, précision de quelques dizaines de mètres.	Falls kein GNSS-Empfänger vorhanden ist. Mit Wi-Fi auf einige Dutzend Meter genau.	Если нет приёмника GNSS. По Wi-Fi точность — десятки метров.	Si no hi ha receptor GNSS. Amb Wi-Fi, desenes de metres.	没有 GNSS 接收器时使用。Wi-Fi 定位精度为数十米。
+Sigue en la espera de arranque más de lo normal.	Still in the boot grace period longer than usual.	Encore en attente de démarrage plus longtemps que d'habitude.	Wartet länger als üblich auf den Start.	Ожидание после запуска дольше обычного.	Continua en l'espera d'arrencada més del normal.	启动等待时间比平时更长。
 Silencio	Silence	Silence	Stumm	Тишина	Silenci	静音
 Simulación	Simulation	Simulation	Simulation	Симуляция	Simulació	模拟
 Simulada	Simulated	Simulé	Simuliert	Симуляция	Simulada	模拟
@@ -796,16 +950,20 @@ Sin GPS el dron NO vuelve solo (sin RTH) y la geocerca de distancia no protege. 
 Sin almacén de avistamientos	No sightings store	Aucun stockage d'observations	Kein Sichtungsspeicher	Без хранилища наблюдений	Sense emmagatzematge d'avistaments	无观测记录存储
 Sin almacén de avistamientos disponible.	No sightings store available.	Aucun stockage d'observations disponible.	Kein Sichtungsspeicher verfügbar.	Хранилище наблюдений недоступно.	Cap emmagatzematge d'avistaments disponible.	没有可用的观测记录存储。
 Sin batería	No battery	Sans batterie	Kein Akku	Нет батареи	Sense bateria	无电池
+Sin batería: solo USB.	No battery: USB only.	Sans batterie : USB seul.	Kein Akku: nur USB.	Без батареи: только USB.	Sense bateria: només USB.	无电池：仅 USB 供电。
 Sin capturadoras	No capture devices	Aucun périphérique vidéo	Kein Aufnahmegerät	Нет устройств захвата	Cap capturadora	未发现采集卡
 Sin cartografía en esta zona	No map data for this area	Aucune carte pour cette zone	Keine Karte für dieses Gebiet	Для этой области нет карты	Sense cartografia en aquesta zona	此区域无地图数据
+Sin conectar	Not connected	Non connecté	Nicht verbunden	Не подключено	Sense connectar	未连接
 Sin conexión con el servidor. Vuelve a intentarlo.	No connection to the server. Try again.	Pas de connexion au serveur. Réessayez.	Keine Verbindung zum Server. Erneut versuchen.	Нет связи с сервером. Повторите попытку.	Sense connexió amb el servidor. Torna-ho a provar.	无法连接服务器，请重试。
 Sin confirmar	Unconfirmed	Non confirmé	Unbestätigt	Не подтверждено	Sense confirmar	未确认
 Sin datos	No data	Aucune donnée	Keine Daten	Нет данных	Sense dades	无数据
 Sin datos NMEA	No NMEA data	Aucune donnée NMEA	Keine NMEA-Daten	Нет данных NMEA	Sense dades NMEA	无 NMEA 数据
 Sin datos hace ~ s	No data ~ s ago	Aucune donnée depuis ~ s	Keine Daten seit ~ s	Нет данных ~ с	Sense dades fa ~ s	已 ~ s 无数据
+Sin datos todavía.	No data yet.	Pas encore de données.	Noch keine Daten.	Данных пока нет.	Encara no hi ha dades.	暂无数据。
 Sin datos ~ s · sticks a neutro	No data ~ s · sticks to neutral	Sans données ~ s · sticks à neutre	Keine Daten ~ s · Sticks neutral	Нет данных ~ с · стики в нейтрали	Sense dades ~ s · sticks a neutre	无数据 ~ s · 摇杆归中
 Sin descargar	Not downloaded	Non téléchargé	Nicht heruntergeladen	Не загружена	Sense descarregar	未下载
 Sin despegue, aterrizaje automático ni retorno.	No automatic takeoff, landing or return.	Aucun décollage, atterrissage ou retour automatique.	Kein automatischer Start, keine Landung oder Rückkehr per Automatik.	Нет автовзлёта, автопосадки или автовозврата.	Sense enlairament, aterratge ni retorn automàtics.	不支持自动起飞、降落或返航。
+Sin emisora: no aplicable.	No radio: not applicable.	Sans radiocommande : sans objet.	Keine Fernsteuerung: nicht zutreffend.	Нет аппаратуры: не применимо.	Sense emissora: no aplicable.	没有遥控器：不适用。
 Sin enlace	No link	Sans liaison	Keine Verbindung	Нет связи	Sense enllaç	未连接
 Sin enlace con el dron: conecta primero	No link. Connect the drone first.	Aucune liaison. Connectez d’abord le drone.	Keine Verbindung. Zuerst Drohne verbinden.	Нет связи. Сначала подключите дрон.	Sense enllaç. Connecta primer el dron.	没有连接。请先连接无人机。
 Sin enlace con el dron: no puedo ordenar RTH	No link to the drone: cannot order RTH	Pas de liaison avec le drone : impossible d'ordonner le RTH	Keine Verbindung zur Drohne: RTH kann nicht ausgelöst werden	Нет связи с дроном: команду RTH отправить нельзя	Sense enllaç amb el dron: no puc ordenar RTH	未连接无人机：无法下达 RTH 指令
@@ -832,6 +990,7 @@ Sin vídeo	No video	Sans vidéo	Kein Video	Нет видео	Sense vídeo	无视
 Sistema	System	Système	System	Система	Sistema	系统
 Solicitar un fotograma clave	Request a keyframe	Demander une image clé	Keyframe anfordern	Запросить ключевой кадр	Sol·licitar un fotograma clau	请求关键帧
 Solicitud enviada. Comprueba el estado del enlace.	Request sent. Check the link status.	Demande envoyée. Vérifiez l'état de la liaison.	Anfrage gesendet. Verbindungsstatus prüfen.	Запрос отправлен. Проверьте состояние связи.	Sol·licitud enviada. Comprova l'estat de l'enllaç.	请求已发送。请检查链路状态。
+Solo las banderas normales en la mesa.	Only the flags that are normal on the table.	Seulement les drapeaux normaux sur table.	Nur die auf dem Tisch normalen Flags.	Только флаги, обычные на столе.	Només les banderes normals a la taula.	只有平面测试时的正常标志。
 Solo ruta	Track only	Trace seule	Nur Route	Только маршрут	Només la ruta	仅航迹
 Solo vídeo y telemetría. Activo al arrancar salvo en la demo.	Video and telemetry only. On at startup except in the demo.	Vidéo et télémétrie uniquement. Actif au démarrage, sauf dans la démo.	Nur Video und Telemetrie. Beim Start aktiv, außer in der Demo.	Только видео и телеметрия. Включено при запуске, кроме демо.	Només vídeo i telemetria. Actiu en arrencar, tret de la demo.	仅视频和遥测。启动时默认启用，演示模式除外。
 Solo vídeo · Sin enlace de control	Video only · No control link	Vidéo seule · Aucune liaison de commande	Nur Video · Keine Steuerverbindung	Только видео · Нет канала управления	Només vídeo · Sense enllaç de control	仅视频 · 未连接遥控链路
@@ -856,6 +1015,9 @@ Telemetría ELRS	ELRS telemetry	Télémétrie ELRS	ELRS-Telemetrie	Телеме�
 Telemetría recibida	Telemetry received	Télémétrie reçue	Telemetrie empfangen	Телеметрия получена	Telemetria rebuda	已收到遥测
 Telemetría recibida; esperando vídeo	Telemetry received; waiting for video	Télémétrie reçue ; en attente de la vidéo	Telemetrie empfangen; warte auf Video	Телеметрия получена; ожидание видео	Telemetria rebuda; esperant vídeo	已收到遥测；等待视频
 Telemetría y avistamientos	Telemetry and sightings	Télémétrie et observations	Telemetrie und Sichtungen	Телеметрия и наблюдения	Telemetria i avistaments	遥测和观测记录
+Temperatura	Temperature	Température	Temperatur	Температура	Temperatura	热状态
+Temperatura del procesador normal.	Processor temperature is normal.	Température du processeur normale.	Prozessortemperatur normal.	Температура процессора в норме.	Temperatura del processador normal.	处理器热度正常。
+Tensión fuera de lo seguro para una LiPo.	Voltage outside the safe range for a LiPo.	Tension hors plage sûre pour une LiPo.	Spannung außerhalb des sicheren Bereichs für einen LiPo.	Напряжение вне безопасного диапазона для LiPo.	Tensió fora del segur per a una LiPo.	电池 V 值超出 LiPo 安全范围。
 Throttle	Throttle	Throttle	Throttle	Газ	Throttle	油门
 Tiempo con el mínimo de satélites requerido	Time with the minimum required satellites	Temps avec le minimum de satellites requis	Zeit mit dem erforderlichen Minimum von Satelliten	Время с минимальным количеством спутников	Temps amb el mínim de satèl·lits requerit	满足最少卫星数的持续时间
 Tiempos locales de visualización. El retardo de cámara a pantalla requiere una medición externa.	Local display timing. Camera-to-screen delay requires an external measurement.	Temps d’affichage local. Le délai entre caméra et écran nécessite une mesure externe.	Lokale Anzeigezeiten. Die Verzögerung von der Kamera zum Bildschirm muss extern gemessen werden.	Локальные показатели вывода. Задержку от камеры до экрана нужно измерять отдельно.	Temps locals de visualització. El retard de càmera a pantalla requereix una mesura externa.	本地显示计时。相机到屏幕的延迟需要外部测量。
@@ -868,12 +1030,15 @@ Topográfico	Topographic	Topographie	Topografisch	Рельеф	Topogràfic	地�
 TÚ	YOU	VOUS	SIE	ВЫ	TU	你
 Térmico	Thermal	Termique	Wärmebild	Тепловой	Tèrmic	热成像
 Tú	You	Vous	Sie	Вы	Tu	你
+UID y serie enmascarados	UID and serial masked	UID et numéro de série masqués	UID und Seriennummer maskiert	UID и серийный номер скрыты	UID i número de sèrie emmascarats	UID 和序列号已隐藏
 USAR ESTE	USE THIS ONE	UTILISER	VERWENDEN	ВЫБРАТЬ	FER-LO SERVIR	使用此手柄
 USB solo sugiere el equipo. La telemetría confirma un enlace, no el modelo del dron.	USB suggests a device. Telemetry confirms the link only. The drone model remains unknown.	USB suggère un appareil. La télémétrie confirme uniquement la liaison. Le modèle reste inconnu.	USB liefert Gerätehinweise. Telemetrie bestätigt nur die Verbindung. Das Modell bleibt unbekannt.	USB даёт подсказку. Телеметрия подтверждает только связь. Модель неизвестна.	L’USB suggereix el dispositiu. La telemetria confirma l’enllaç. El model continua sense identificar.	USB 仅提供设备线索。遥测只能确认连接，无法确定无人机型号。
 USB ~:~	USB ~:~	USB ~:~	USB ~:~	USB ~:~	USB ~:~	USB ~:~
 USERPROFILE	USERPROFILE	USERPROFILE	USERPROFILE	USERPROFILE	USERPROFILE	USERPROFILE
 Ubicación de Windows	Windows location	Localisation de Windows	Windows-Standort	Местоположение Windows	Ubicació de Windows	Windows 位置信息
 Umbral	Threshold	Seuil	Schwelle	Порог	Llindar	阈值
+Un interruptor de modo impide armar.	A mode switch prevents arming.	Un interrupteur de mode empêche l'armement.	Ein Modusschalter verhindert das Scharfschalten.	Тумблер режима мешает армингу.	Un interruptor de mode impedeix armar.	有模式开关阻止解锁。
+Un interruptor tiene puesto el modo failsafe.	A switch has failsafe mode on.	Un interrupteur active le mode failsafe.	Ein Schalter hat den Failsafe-Modus aktiviert.	Тумблер включил режим failsafe.	Un interruptor té posat el mode failsafe.	有开关启用了失控保护模式。
 Un receptor RTK da centímetros; uno normal, de 1 a 3 m. Cometa no envía la posición, pero Windows puede consultar su servicio de ubicación.	An RTK receiver gives centimeter accuracy; a standard one, 1 to 3 m. Cometa does not send the position anywhere, but Windows may query its location service.	Un récepteur RTK offre une précision centimétrique ; un récepteur classique, de 1 à 3 m. Cometa n'envoie la position nulle part, mais Windows peut interroger son service de localisation.	Ein RTK-Empfänger liefert Zentimetergenauigkeit, ein normaler 1 bis 3 m. Cometa sendet die Position nirgendwohin, aber Windows kann seinen Ortungsdienst abfragen.	RTK-приёмник даёт сантиметровую точность, обычный — 1–3 м. Cometa никуда не отправляет позицию, но Windows может обращаться к своей службе определения местоположения.	Un receptor RTK dona centímetres; un de normal, d'1 a 3 m. Cometa no envia la posició enlloc, però Windows pot consultar el seu servei d'ubicació.	RTK 接收器可达厘米级，普通接收器为 1–3 m。Cometa 不会发送位置，但 Windows 可能会查询其定位服务。
 Un receptor RTK da centímetros; uno normal, de 1 a 3 m. La posición no sale de este equipo.	An RTK receiver gives centimeter accuracy; a standard one, 1 to 3 m. The position never leaves this device.	Un récepteur RTK offre une précision centimétrique ; un récepteur classique, de 1 à 3 m. La position ne quitte pas cet appareil.	Ein RTK-Empfänger liefert Zentimetergenauigkeit, ein normaler 1 bis 3 m. Die Position verlässt dieses Gerät nicht.	RTK-приёмник даёт сантиметровую точность, обычный — 1–3 м. Позиция не покидает это устройство.	Un receptor RTK dona centímetres; un de normal, d'1 a 3 m. La posició no surt d'aquest equip.	RTK 接收器可达厘米级，普通接收器为 1–3 m。位置不会离开此设备。
 Usar en directo	Use live	Utiliser en direct	Live verwenden	Включить в эфире	Fes servir en directe	用于实时视频
@@ -891,6 +1056,7 @@ VUELO	FLIGHT	VOL	FLUG	ПОЛЁТ	VOL	飞行
 VUELO SIN GPS	FLIGHT WITHOUT GPS	VOL SANS GPS	FLUG OHNE GPS	ПОЛЁТ БЕЗ GPS	VOL SENSE GPS	无 GPS 飞行
 Vacía la vista del registro	Clear the log view	Efface la vue du journal	Protokollansicht leeren	Очистить окно журнала	Buida la vista del registre	清空日志视图
 Vale solo para esta sesión: al cerrar Cometa vuelve a exigir GPS.	For this session only. Cometa will require GPS again next time.	Valable pour cette session seulement. Le GPS sera requis au prochain démarrage.	Nur für diese Sitzung. Beim nächsten Start ist GPS wieder erforderlich.	Только на этот сеанс. При следующем запуске снова потребуется GPS.	Només per a aquesta sessió. En tornar a obrir Cometa caldrà GPS.	仅本次会话有效。下次启动时将再次要求 GPS。
+Valor	Value	Valeur	Wert	Значение	Valor	值
 Velocidad	Speed	Vitesse	Geschwindigkeit	Скорость	Velocitat	速度
 Velocidad (baudios)	Baud rate	Débit en bauds	Baudrate	Скорость (бод)	Velocitat (bauds)	波特率
 Ver	View	Voir	Ansehen	Просмотр	Veure	查看
@@ -902,6 +1068,8 @@ Verificado · SHA-256	Verified · SHA-256	Vérifié · SHA-256	Geprüft · SHA-2
 Verificando…	Verifying…	Vérification…	Wird geprüft…	Проверка…	Verificant…	正在验证…
 Verificar	Verify	Vérifier	Prüfen	Проверить	Verificar	验证
 Verificar archivos	Verify files	Vérifier les fichiers	Dateien prüfen	Проверить файлы	Verifica els fitxers	验证文件
+Versión de la API que Cometa no conoce: algún dato puede leerse mal.	API version unknown to Cometa: some data may be read wrongly.	Version d'API inconnue de Cometa : certaines données peuvent être mal lues.	Cometa kennt diese API-Version nicht: Manche Daten können falsch gelesen werden.	Версия API неизвестна Cometa: часть данных может читаться неверно.	Versió de l'API que Cometa no coneix: alguna dada es pot llegir malament.	Cometa 不认识此 API 版本：部分数据可能读取有误。
+Versión más reciente	Latest version	Version la plus récente	Neueste Version	Последняя версия	Versió més recent	最新版本
 Viable	Feasible	Possible	Möglich	Подойдёт	Viable	可运行
 Vibración al avistar	Vibrate on detection	Vibrer à la détection	Vibration bei Erkennung	Вибрация при обнаружении	Vibració en detectar	检测时振动
 Vigilancia	Monitoring	Surveillance	Beobachtung	Наблюдение	Vigilància	监测
@@ -922,6 +1090,7 @@ Vuelo simulado con tu mando o el teclado (WASD y flechas): viento, inercia, bate
 Vuelo ~	Flight ~	Vol ~	Flug ~	Полет ~	Vol de ~	飞行 ~
 Vuelos guardados	Saved flights	Vols enregistrés	Flüge gespeichert	Сохранённые полёты	Vols guardats	已保存的飞行
 Vuelta a casa cancelada	Return home cancelled	Retour base annulé	Rückkehr abgebrochen	Возврат домой отменён	Tornada a casa cancel·lada	返航已取消
+Vuelve a poner RX_SERIAL en el Configurator.	Set RX_SERIAL again in the Configurator.	Remettez RX_SERIAL dans le Configurator.	Stelle im Configurator wieder RX_SERIAL ein.	Снова включите RX_SERIAL в Configurator.	Torna a posar RX_SERIAL al Configurator.	请在 Configurator 中改回 RX_SERIAL。
 Vuelve hacia casa	Head back home	Revenez vers le point de départ	Zum Startpunkt zurückfliegen	Возвращайтесь к точке взлёта	Torna cap a casa	请飞回起飞点
 VÍDEO	VIDEO	VIDÉO	VIDEO	ВИДЕО	VÍDEO	视频
 VÍDEO CONGELADO	VIDEO FROZEN	VIDÉO FIGÉE	VIDEO EINGEFROREN	ВИДЕО ЗАВИСЛО	VÍDEO CONGELAT	视频冻结
@@ -943,6 +1112,7 @@ Wi-Fi del dron unido	Joined drone Wi-Fi	Wi-Fi du drone connecté	Mit dem Wi-Fi d
 Wi-Fi lista: abriendo la sesión…	Wi-Fi ready: opening session…	Wi-Fi prête : ouverture de la session…	Wi-Fi bereit: Sitzung wird geöffnet…	Wi-Fi готов: открытие сеанса…	Wi-Fi a punt: obrint la sessió…	Wi-Fi 已就绪：正在打开会话…
 Wi-Fi manual y solo UDP	Manual Wi-Fi and UDP only	Wi-Fi manuel et UDP uniquement	Manuelles Wi-Fi und nur UDP	Ручный Wi-Fi и только UDP	Wi-Fi manual i només UDP	手动Wi-Fi和仅 UDP
 Wi-Fi: conectando al AP oculto '~'…	Wi-Fi: Connecting to the hidden AP '~'	Wi-Fi : connexion au point d'accès masqué '~'…	Wi-Fi: Verbindung mit dem versteckten AP „~“ wird hergestellt…	Wi-Fi: подключение к скрытой AP '~'...	Wi-Fi: connectant a l'AP ocult '~'...	Wi-Fi：正在连接隐藏热点“~”…
+X exporta el informe	X exports the report	X exporte le rapport	X exportiert den Bericht	X экспортирует отчёт	X exporta l'informe	X 导出报告
 Y despega	Y takes off	Y décolle	Y: abheben	Y — взлёт	Y s'enlaira	Y 起飞
 YOLO26n instalado	YOLO26n installed	YOLO26n installé	YOLO26n installiert	YOLO26n установлен	YOLO26n instal·lat	YOLO26n 已安装
 Ya existe otro archivo. Revisa la carpeta de modelos.	Another file already exists. Check the models folder.	Il y a déjà un autre fichier. Vérifiez le dossier de modèles.	Es gibt bereits eine andere Datei. Modellordner prüfen.	Уже есть другой файл. Проверьте папку моделей.	Ja existeix un altre fitxer. Revisa la carpeta de models.	已存在其他文件。请检查模型文件夹。
@@ -1047,6 +1217,7 @@ humo	smoke	fumée	Rauch	дым	fum	烟雾
 id duplicado en el manifest: ~	ID duplicated in the manifest: ~	id dupliqué dans le manifeste : ~	id duplikiert im Manifest: ~	дублирующийся id в манифесте: ~	id duplicat en el manifest: ~	清单中 ID 重复：~
 imgsz 0 en ~	imgsz 0 in ~	imgsz 0 dans ~	imgsz 0 in ~	imgsz 0 в ~	imgsz 0 a ~	~ 中 imgsz 为 0
 josete734/cometa	josete734/cometa	josete734/cometa	josete734/cometa	josete734/cometa	josete734/cometa	josete734/cometa
+la FC no contesta por MSP	the FC does not answer over MSP	le FC ne répond pas par MSP	der FC antwortet nicht per MSP	FC не отвечает по MSP	la FC no contesta per MSP	飞控没有通过 MSP 响应
 la descarga es demasiado grande	the download is too large	le téléchargement est trop volumineux	der Download ist zu groß	загрузка слишком велика	la descàrrega és massa gran.	下载文件过大
 la release ~ no trae ~	release ~ does not include ~	la release ~ ne contient pas ~	Release ~ enthält ~ nicht	в релизе ~ нет ~	la release ~ no inclou ~	发布版 ~ 不含 ~
 la release ~ no trae ~.sha256	release ~ does not include ~.sha256	la release ~ ne contient pas ~.sha256	Release ~ enthält ~.sha256 nicht	в релизе ~ нет ~.sha256	la release ~ no inclou ~.sha256	发布版 ~ 不含 ~.sha256
@@ -1095,6 +1266,7 @@ primer-vuelo	first-flight	premier-vol	erster-flug	первый-полёт	primer
 prueba su rendimiento	test its performance	testez ses performances	Leistung testen	проверьте скорость работы	prova'n el rendiment	请测试性能
 puedes probarlo	you can try it	vous pouvez l'essayer	Ausprobieren möglich	можно попробовать	pots provar-lo	可以试试
 puerto serie	serial port	port série	serieller Port	последовательный порт	port sèrie	串口
+rechazadas por la lista blanca	refused by the allow-list	refusées par la liste blanche	von der Positivliste abgelehnt	отклонено белым списком	rebutjades per la llista blanca	被许可列表拒绝
 recursos suficientes	enough resources	ressources suffisantes	ausreichend Ressourcen	достаточно ресурсов	recursos suficients	资源充足
 reinicia para usarla	restart to use it	redémarrez pour l'utiliser	zum Verwenden neu starten	перезапустите, чтобы использовать	reinicia per usar-la	重启后生效
 reintentos agotados	retries exhausted	tentatives épuisées	Wiederholungen erschöpft	попытки исчерпаны	reintents esgotats	重试次数已用完
@@ -1128,6 +1300,7 @@ sin modelo	no model	sans modèle	kein Modell	нет модели	sense model	无
 sin modelos	no models	aucun modèle	keine Modelle	нет моделей	sense models	无模型
 sin repetir Bluetooth	without retrying Bluetooth	sans réessayer le Bluetooth	ohne Wiederholung von Bluetooth	без повтора Bluetooth	sense repetir Bluetooth	不重试 Bluetooth
 sin vídeo	no video	sans vidéo	kein Video	нет видео	sense vídeo	无视频
+solo lectura: Cometa no escribe nada en la FC	read-only: Cometa writes nothing to the FC	lecture seule : Cometa n'écrit rien dans le FC	nur lesen: Cometa schreibt nichts in den FC	только чтение: Cometa ничего не пишет в FC	només lectura: Cometa no escriu res a la FC	只读：Cometa 不会向飞控写入任何内容
 spawn connect thread	spawn connect thread	spawn connect thread	spawn connect thread	spawn connect thread	spawn connect thread	spawn connect thread
 sticks al dron	sticks to drone	sticks au drone	Sticks zur Drohne	стики дрону	sticks al dron	摇杆发送至无人机
 sticks del mando	controller sticks	sticks de la manette	Sticks des Controllers	стики геймпада	sticks del comandament	手柄摇杆
@@ -1159,6 +1332,7 @@ ya en su Wi-Fi	already on its Wi-Fi	déjà sur son Wi-Fi	bereits im Wi-Fi	уже
 yaw ~	yaw ~	yaw ~	Yaw ~	рыскание ~	yaw ~	偏航 ~
 zona muerta	dead zone	zone morte	Totzone	мёртвая зона	zona morta	摇杆死区
 ~ / ~ instalados	~ / ~ installed	~ / ~ installés	~ / ~ installiert	Установлено: ~ / ~	~ / ~ instal·lats	已安装 ~ / ~
+~ V/celda	~ V/cell	~ V/élément	~ V/Zelle	~ В/банка	~ V/cel·la	~ V/节
 ~ abierto: puede quitarle el mando	~ is open: it may take the controller away	~ ouvert : peut retirer la manette à Cometa	~ geöffnet: kann Cometa den Controller entziehen	~ открыт: он может отобрать геймпад у Cometa	~ obert: pot treure-li el comandament	~ 已打开：可能占用手柄
 ~ cuadros tirados	~ frames dropped	~ images perdues	~ Frames verworfen	Потеряно кадров: ~	~ fotogrames perduts	已丢弃 ~ 帧
 ~ de ti	~ from you	~ de vous	~ von Ihnen	~ от вас	~ de tu	距你 ~
@@ -1174,6 +1348,7 @@ zona muerta	dead zone	zone morte	Totzone	мёртвая зона	zona morta	摇�
 ~ s de estabilidad	~ s of stability	~ s de stabilité	~ s Stabilität	стабильность: ~ с	~ s d'estabilitat	稳定 ~ s
 ~ sat	~ sat	~ sat	~ Sat.	~ спутн.	~ sat	~ 颗卫星
 ~ — 0,25 s en neutro para activar los controles	~ — hold 0.25 s at neutral to enable controls	~ — 0,25 s au neutre pour activer les commandes	~ — 0,25 s in Neutralstellung, um die Steuerung zu aktivieren	~ — 0,25 с в нейтрали для включения управления	~ — 0,25 s en neutre per activar els controls	~ — 回中保持 0.25 s 以启用控制
+¡El dron está ARMADO!	The drone is ARMED!	Le drone est ARMÉ !	Die Drohne ist SCHARF!	Дрон ВООРУЖЁН (ARMED)!	El dron està ARMAT!	无人机已解锁（ARMED）！
 ¡MANDO DESCONECTADO! ELRS en SEGURO: gas mínimo y ARM abajo	CONTROLLER DISCONNECTED! ELRS set to SAFE: minimum throttle and ARM low	MANETTE DÉCONNECTÉE ! ELRS SÉCURISÉ : gaz au minimum et ARM bas	CONTROLLER GETRENNT! ELRS GESPERRT: Gas auf Minimum und ARM unten	ГЕЙМПАД ОТКЛЮЧЁН! ELRS в режиме БЛОКИРОВКА: газ на минимуме, ARM выключен	COMANDAMENT DESCONNECTAT! ELRS en SEGUR: gas mínim i ARM avall	手柄已断开！ELRS 已切换为安全：油门最低，ARM 关闭
 ¡MANDO DESCONECTADO! sticks a cero (teclado como respaldo)	CONTROLLER DISCONNECTED! sticks zeroed (keyboard as fallback)	MANETTE DÉCONNECTÉE ! sticks à zéro (clavier en secours)	CONTROLLER GETRENNT! Sticks auf null (Tastatur als Ersatz)	ГЕЙМПАД ОТКЛЮЧЁН! стики в ноль (клавиатура как запасной вариант)	COMANDAMENT DESCONNECTAT! sticks a zero (teclat com a suport)	手柄已断开！摇杆归零（键盘作备用）
 «~» aplicado en vuelo	«~» applied in flight	« ~ » appliqué en vol	„~“ im Flug angewendet	«~» применено в полёте	«~» aplicat en vol	已在飞行中应用“~”
@@ -1197,5 +1372,6 @@ zona muerta	dead zone	zone morte	Totzone	мёртвая зона	zona morta	摇�
 Último fotograma	Last frame	Dernière image	Letztes Bild	Последний кадр	Últim fotograma	最新帧
 Último paquete	Last packet	Dernier paquet	Letztes Paket	Последний пакет	Últim paquet	上一个数据包
 última posición hace ~ s	last position ~ s ago	dernière position il y a ~ s	letzte Position vor ~ s	последняя позиция ~ с назад	última posició fa ~ s	最后位置 ~ s 前
+→ cambia de puerto	→ switches port	→ change de port	→ wechselt den Port	→ меняет порт	→ canvia de port	→ 切换端口
 ● Pensando…	● Thinking…	● Réflexion…	● Denkt nach…	● Думаю…	● Pensant…	● 思考中…
 ● REC  ~	● REC  ~	● REC  ~	● REC  ~	● REC  ~	● REC  ~	● REC ~

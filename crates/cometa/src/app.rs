@@ -308,6 +308,8 @@ pub struct CometaApp {
     /// Pilot position, the drone's last known one and the HUD minimap.
     pub tracker: crate::minimap::Tracker,
     pub lab: crate::lab::Lab,
+    /// Banco USB de solo lectura (CONEXIÓN → Betaflight).
+    pub banco: crate::banco::Banco,
     pub crsf_ports: menu::DevicePicker,
     pub crsf_baud: u32,
     pub crsf_arm_channel: u8,
@@ -498,6 +500,7 @@ impl CometaApp {
             layout: crate::layout::Editor::load(),
             tracker,
             lab: crate::lab::Lab::new(),
+            banco: Default::default(),
             crsf_ports: menu::DevicePicker::default(),
             connect_brand: std::env::var("COMETA_BRAND")
                 .ok()
@@ -752,6 +755,13 @@ impl CometaApp {
         self.drain_log();
         self.poll_gamepad(typing);
         crate::lab::discover(self);
+        // El banco no convive con una sesión de vuelo: se cierra al abrirse una.
+        if (format::in_link(self.snapshot.stage) || self.demo.is_some())
+            && self.banco.bench.active()
+        {
+            self.banco.bench.disconnect();
+            self.toast("Banco USB cerrado: hay una sesión de vuelo", Tone::Warn);
+        }
         crate::mission::tick(self);
         crate::minimap::track(self);
         if let Some(result) = self.journal.poll() {
@@ -1010,6 +1020,22 @@ impl CometaApp {
         let buttons = pad.map(|p| p.buttons).unwrap_or(0);
         let pressed = pad_button_edges(buttons, self.pad_buttons, fresh);
         self.pad_buttons = buttons;
+        // Con el banco a la vista o conectado, el mando es del banco: ningún
+        // botón de vuelo (foto, grabar, despegar, aterrizar, sport) actúa.
+        let banco_visible = crate::banco::visible(self);
+        if banco_visible
+            && !format::in_link(self.snapshot.stage)
+            && !text_focused
+            && self.confirm.is_none()
+        {
+            if pressed & XINPUT_A != 0 {
+                self.banco.toggle();
+            }
+            if pressed & XINPUT_X != 0 {
+                crate::banco::export(self);
+            }
+        }
+        let pressed = crate::banco::flight_buttons(pressed, self.banco.holds_pad(banco_visible));
 
         // Con el menú abierto, A y X son navegación, no cámara: pulsar A para
         // "elegir algo" disparaba una foto sin querer.
@@ -1099,6 +1125,7 @@ impl CometaApp {
                 "up" => self.menu_tab = self.menu_tab.prev(),
                 "down" => self.menu_tab = self.menu_tab.next(),
                 "left" => self.menu_open = false,
+                "right" if crate::banco::visible(self) => self.banco.next_port(),
                 // Con el menú abierto el mando navega pestañas (↑/↓) y sale
                 // (←). Pulsar los botones de la pestaña exige tocar o ratón:
                 // no hay foco de contenido en el panel, y fingir que → hace
