@@ -23,6 +23,8 @@ pub mod cmd {
     pub const CF_SERIAL_CONFIG: u16 = 54;
     pub const ARMING_CONFIG: u16 = 61;
     pub const DATAFLASH_SUMMARY: u16 = 70;
+    /// Lectura de bloques de la caja negra (solo MSP v2, `compress = 0`).
+    pub const DATAFLASH_READ: u16 = 71;
     pub const FAILSAFE_CONFIG: u16 = 75;
     pub const SENSOR_CONFIG: u16 = 96;
     pub const STATUS: u16 = 101;
@@ -491,6 +493,45 @@ pub fn dataflash_summary(d: &[u8]) -> Option<FlashSummary> {
     })
 }
 
+/// Bloque devuelto por `MSP_DATAFLASH_READ` (cmd 71, `msp.c:523-566`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DataflashChunk {
+    pub address: u32,
+    /// 0 = sin compresión (único modo aceptado por el banco).
+    pub compress: u8,
+    pub data: Vec<u8>,
+}
+
+/// Payload de petición `MSP_DATAFLASH_READ`: dirección (`u32`), tamaño (`u16`)
+/// y bandera de compresión siempre a 0 (sin Huffman).
+pub fn dataflash_read_request(address: u32, size: u16) -> [u8; 7] {
+    let a = address.to_le_bytes();
+    let s = size.to_le_bytes();
+    [a[0], a[1], a[2], a[3], s[0], s[1], 0]
+}
+
+/// Decodifica la respuesta de `MSP_DATAFLASH_READ` (`msp.c:523-566`):
+/// `address: u32 | dataSize: u16 | isCompressed: u8 | data[dataSize]`.
+/// Respeta la longitud devuelta por el FC (que puede ser menor que la pedida).
+pub fn dataflash_read_reply(d: &[u8]) -> Option<DataflashChunk> {
+    let mut r = Rd(d);
+    let address = r.u32()?;
+    let len = r.u16()? as usize;
+    let compress = r.u8()?;
+    let data = r.take(len)?.to_vec();
+    Some(DataflashChunk {
+        address,
+        compress,
+        data,
+    })
+}
+
+/// `MSP_BOXIDS` (`msp.c:1395-1404`): un `u8` (id permanente) por cada bit de
+/// `flightModeFlags` en `MSP_STATUS`.
+pub fn box_ids(d: &[u8]) -> Vec<u8> {
+    d.to_vec()
+}
+
 /// Bits de `features_e` (`config/feature.h` 4.5.3).
 pub mod feature {
     pub const RX_PPM: u32 = 1 << 0;
@@ -656,7 +697,47 @@ pub fn box_name(permanent_id: u8) -> String {
 /// Funciones de puerto serie (`io/serial.h`).
 pub mod serial_fn {
     pub const MSP: u32 = 1 << 0;
+    pub const GPS: u32 = 1 << 1;
+    pub const TELEMETRY_FRSKY: u32 = 1 << 2;
+    pub const TELEMETRY_HOTT: u32 = 1 << 3;
+    pub const TELEMETRY_LTM: u32 = 1 << 4;
+    pub const TELEMETRY_SMARTPORT: u32 = 1 << 5;
     pub const RX_SERIAL: u32 = 1 << 6;
+    pub const BLACKBOX: u32 = 1 << 7;
+    pub const ESC_SENSOR: u32 = 1 << 10;
+    pub const VTX_SMARTAUDIO: u32 = 1 << 11;
+    pub const VTX_TRAMP: u32 = 1 << 13;
+    pub const VTX_MSP: u32 = 1 << 17;
+
+    /// Etiquetas cortas de las funciones activas en un puerto serie.
+    pub fn labels(mask: u32) -> Vec<String> {
+        const KNOWN: [(u32, &str); 12] = [
+            (MSP, "MSP"),
+            (GPS, "GPS"),
+            (TELEMETRY_FRSKY, "FRSKY"),
+            (TELEMETRY_HOTT, "HOTT"),
+            (TELEMETRY_LTM, "LTM"),
+            (TELEMETRY_SMARTPORT, "SMARTPORT"),
+            (RX_SERIAL, "RX"),
+            (BLACKBOX, "BLACKBOX"),
+            (ESC_SENSOR, "ESC"),
+            (VTX_SMARTAUDIO, "VTX_SA"),
+            (VTX_TRAMP, "VTX_TRAMP"),
+            (VTX_MSP, "VTX_MSP"),
+        ];
+        let mut out = Vec::new();
+        let mut rem = mask;
+        for (bit, name) in KNOWN {
+            if rem & bit != 0 {
+                out.push(name.to_string());
+                rem &= !bit;
+            }
+        }
+        if rem != 0 {
+            out.push(format!("0x{rem:X}"));
+        }
+        out
+    }
 }
 
 /// Identificador del VCP USB en la configuración serie (`io/serial.h`).
@@ -670,7 +751,7 @@ pub struct SerialPortConfig {
 }
 
 /// `MSP_CF_SERIAL_CONFIG` (`msp.c:1669-1680`): 7 bytes por puerto disponible
-/// con la máscara de funciones en 16 bits (las que usa el banco caben).
+/// con la máscara de funciones en 16 bits.
 pub fn cf_serial_config(d: &[u8]) -> Vec<SerialPortConfig> {
     d.as_chunks::<7>()
         .0
@@ -678,6 +759,19 @@ pub fn cf_serial_config(d: &[u8]) -> Vec<SerialPortConfig> {
         .map(|c| SerialPortConfig {
             identifier: c[0],
             functions: u16::from_le_bytes([c[1], c[2]]) as u32,
+        })
+        .collect()
+}
+
+/// `MSP2_COMMON_SERIAL_CONFIG` (`msp.c:1683-1701`, cmd `0x1009`): 9 bytes por
+/// puerto disponible con la máscara de funciones completa en 32 bits (`u32`).
+pub fn msp2_serial_config(d: &[u8]) -> Vec<SerialPortConfig> {
+    d.as_chunks::<9>()
+        .0
+        .iter()
+        .map(|c| SerialPortConfig {
+            identifier: c[0],
+            functions: u32::from_le_bytes([c[1], c[2], c[3], c[4]]),
         })
         .collect()
 }
@@ -915,5 +1009,64 @@ mod tests {
         assert_eq!(serial_port_name(2), "UART3");
         let f = failsafe_config(&[15, 4, 0xE8, 0x03, 0, 100, 0, 1]).unwrap();
         assert_eq!((f.delay_ds, f.procedure), (15, FAILSAFE_DROP));
+    }
+
+    #[test]
+    fn msp2_serial_config_decodes_32bit_masks() {
+        // VCP con MSP (bit 0) + UART1 con VTX_MSP (bit 17) + UART3 con RX_SERIAL (bit 6).
+        let mut d = Vec::new();
+        for (id, mask) in [
+            (20u8, serial_fn::MSP),
+            (0u8, serial_fn::VTX_MSP),
+            (2u8, serial_fn::RX_SERIAL),
+        ] {
+            d.push(id);
+            d.extend(mask.to_le_bytes());
+            d.extend([5, 0, 0, 0]);
+        }
+        let ports = msp2_serial_config(&d);
+        assert_eq!(
+            ports,
+            [
+                SerialPortConfig {
+                    identifier: 20,
+                    functions: serial_fn::MSP,
+                },
+                SerialPortConfig {
+                    identifier: 0,
+                    functions: serial_fn::VTX_MSP,
+                },
+                SerialPortConfig {
+                    identifier: 2,
+                    functions: serial_fn::RX_SERIAL,
+                },
+            ]
+        );
+        assert_eq!(
+            serial_fn::labels(serial_fn::MSP | serial_fn::VTX_MSP),
+            ["MSP", "VTX_MSP"]
+        );
+    }
+
+    #[test]
+    fn dataflash_read_request_and_reply_roundtrip() {
+        let req = dataflash_read_request(0x0000_4000, 4096);
+        assert_eq!(req, [0x00, 0x40, 0x00, 0x00, 0x00, 0x10, 0x00]);
+        let mut reply = Vec::new();
+        reply.extend(0x0000_4000u32.to_le_bytes());
+        reply.extend(5u16.to_le_bytes());
+        reply.push(0); // compress = 0
+        reply.extend(b"H Pro");
+        let chunk = dataflash_read_reply(&reply).unwrap();
+        assert_eq!(chunk.address, 0x4000);
+        assert_eq!(chunk.compress, 0);
+        assert_eq!(chunk.data, b"H Pro");
+        // Truncado antes de completar los 5 bytes declarados -> None.
+        assert!(dataflash_read_reply(&reply[..reply.len() - 1]).is_none());
+    }
+
+    #[test]
+    fn box_ids_returns_permanent_ids() {
+        assert_eq!(box_ids(&[0, 1, 2, 13, 35]), vec![0, 1, 2, 13, 35]);
     }
 }

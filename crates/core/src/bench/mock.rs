@@ -36,7 +36,13 @@ pub struct Scenario {
     pub failsafe_procedure: u8,
     pub flash_total: u32,
     pub flash_used: u32,
+    /// Contenido simulado de la flash para `MSP_DATAFLASH_READ`.
+    pub flash_data: Vec<u8>,
+    /// Límite de respuesta de la FC por transacción (0 = 4096 B).
+    pub flash_max_chunk: usize,
     pub rssi: u16,
+    pub rc_channels: [u16; 16],
+    pub box_ids: Vec<u8>,
     pub uid: [u8; 12],
     pub motors_invalid_centi_pct: u16,
 }
@@ -77,7 +83,11 @@ impl Scenario {
             failsafe_procedure: FAILSAFE_DROP,
             flash_total: 16_777_216,
             flash_used: 1_269_760,
+            flash_data: Vec::new(),
+            flash_max_chunk: 4096,
             rssi: 0,
+            rc_channels: [1500; 16],
+            box_ids: vec![0, 1, 2, 13, 35],
             uid: *b"MOCK-UID-001",
             motors_invalid_centi_pct: 10_000,
         }
@@ -160,11 +170,11 @@ impl MockFc {
         self.log.clone()
     }
 
-    fn reply(&mut self, code: u16, v2: bool) {
+    fn reply(&mut self, code: u16, req_data: &[u8], v2: bool) {
         if self.push_displayport {
             self.frame(cmd::DISPLAYPORT, &[3, 0, 0, 0, b'A'], v2);
         }
-        match payload(&self.scenario, code) {
+        match payload(&self.scenario, code, req_data) {
             Some(d) => self.frame(code, &d, v2),
             None => self.error(code, v2),
         }
@@ -215,7 +225,8 @@ impl Write for MockFc {
             if let Ok(Some(pkt)) = self.parser.parse(b) {
                 self.log.lock().unwrap().received.push(pkt.cmd);
                 if !(v2 && self.v1_only) {
-                    self.reply(pkt.cmd, v2);
+                    let req = pkt.data.as_slice().to_vec();
+                    self.reply(pkt.cmd, &req, v2);
                 }
             }
         }
@@ -251,7 +262,7 @@ fn u16le(v: u16) -> [u8; 2] {
 }
 
 /// Respuesta de cada lectura según `msp.c` 4.5.3 (las líneas, en `proto.rs`).
-fn payload(s: &Scenario, code: u16) -> Option<Vec<u8>> {
+fn payload(s: &Scenario, code: u16, req_data: &[u8]) -> Option<Vec<u8>> {
     let mut d = Vec::new();
     match code {
         cmd::API_VERSION => d.extend([0, s.api.0, s.api.1]),
@@ -330,6 +341,29 @@ fn payload(s: &Scenario, code: u16) -> Option<Vec<u8>> {
             d.extend(s.flash_total.to_le_bytes());
             d.extend(s.flash_used.to_le_bytes());
         }
+        cmd::DATAFLASH_READ => {
+            if req_data.len() < 7 {
+                return None;
+            }
+            let addr = u32::from_le_bytes([req_data[0], req_data[1], req_data[2], req_data[3]]);
+            let req_size = u16::from_le_bytes([req_data[4], req_data[5]]) as usize;
+            let _compress = req_data[6];
+            let max_chunk = if s.flash_max_chunk == 0 {
+                4096
+            } else {
+                s.flash_max_chunk
+            };
+            let start = (addr as usize).min(s.flash_data.len());
+            let avail = s.flash_data.len().saturating_sub(start);
+            let len = req_size.min(max_chunk).min(avail);
+            d.extend(addr.to_le_bytes());
+            d.extend(u16le(len as u16));
+            d.push(0); // compress = 0
+            d.extend_from_slice(&s.flash_data[start..start + len]);
+        }
+        cmd::BOXIDS => {
+            d.extend_from_slice(&s.box_ids);
+        }
         cmd::FEATURE_CONFIG => d.extend(s.features.to_le_bytes()),
         cmd::RX_CONFIG => {
             d.push(SERIALRX_CRSF);
@@ -357,6 +391,13 @@ fn payload(s: &Scenario, code: u16) -> Option<Vec<u8>> {
                 d.extend([0, 0, 0, 0]);
             }
         }
+        cmd::MSP2_COMMON_SERIAL_CONFIG => {
+            for &(id, f) in &s.serial {
+                d.push(id);
+                d.extend((f as u32).to_le_bytes());
+                d.extend([5, 0, 0, 0]);
+            }
+        }
         cmd::ARMING_CONFIG => d.extend([5, 0, 180]),
         cmd::MOTOR_TELEMETRY => {
             d.push(4);
@@ -367,8 +408,8 @@ fn payload(s: &Scenario, code: u16) -> Option<Vec<u8>> {
             }
         }
         cmd::RC => {
-            for _ in 0..16 {
-                d.extend(u16le(1500));
+            for v in s.rc_channels {
+                d.extend(u16le(v));
             }
         }
         _ => return None,
