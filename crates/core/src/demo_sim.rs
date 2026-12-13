@@ -296,7 +296,7 @@ impl Sim {
             _ if self.phase == Phase::Landed => {
                 return Some(Note::info("El dron está en tierra"));
             }
-            _ => {}
+            _ => return None,
         }
         // Solo un comando que actuó suelta el simulador: un rechazo no debe
         // arrastrar la velocidad de partida.
