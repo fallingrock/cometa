@@ -10,7 +10,7 @@ Run `cometa.exe --demo`. Cometa simulates telemetry and controls without opening
 
 Use the [compatibility guide](../COMPATIBILITY.md) to check your model, the connection method and the test coverage. On a hardware-tested connection, start with the aircraft on the ground and the app in **SAFE** (**SEGURO** in the Spanish interface), the video-only mode. Check that the video is live, telemetry is fresh and the controller reports centered sticks and released buttons. Verify the battery, GPS and home point. Check the manufacturer's flight requirements and the local flying area before you fly.
 
-The first-generation hardware-tested driver starts live sessions in **SAFE** and neutralizes stick input there. After the controller reconnects or control is enabled, the engine waits for centered sticks and released buttons before accepting input. The experimental ELRS driver reads safe mode when opening its connection. Since 0.6.0, Cometa displays **SAFE** as read-only while connected. In 0.5.0, changing the switch during an ELRS session does not update the driver. Treat ELRS as a bench integration until it is validated with hardware.
+The first-generation hardware-tested driver starts live sessions in **SAFE** and neutralizes stick input there. After the controller reconnects or control is enabled, the engine waits for centered sticks and released buttons before accepting input. The experimental ELRS driver also starts in **SAFE** and asks for confirmation before enabling control. Gain, expo and dead zone apply at once; stick mode and axis inversions apply when control is enabled again. Battery landing, geofence and GPS takeoff do not act on ELRS. Treat ELRS as a bench integration until it is validated with hardware.
 
 ## Understand the test coverage
 

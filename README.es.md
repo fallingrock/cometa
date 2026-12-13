@@ -30,7 +30,7 @@ _Cabina, Ajustes y Replay en Cometa 0.6.0. La demo usa telemetría simulada e im
 ## La cabina
 
 - **Vídeo en directo y HUD.** Rumbo, actitud, altitud, velocidad, GPS y batería sobre la imagen. Cometa decodifica vídeo HEVC compatible en la GPU y puede usar la CPU como alternativa.
-- **Cámara y registro.** Guarda vídeo, fotos y telemetría CSV cuando el driver lo admite. Replay dibuja gráficas de altitud, batería y calidad del enlace.
+- **Cámara y registro.** Guarda vídeo, fotos y telemetría CSV cuando el driver lo admite. **F4 → Misiones → Gráficas** dibuja altitud, batería y calidad del enlace de un registro guardado.
 - **Arranque en SEGURO.** Cometa se abre en modo solo vídeo. El banco `--firefight` comprueba la lógica de los failsafes sin dron. Lee la [guía de seguridad](docs/primer-vuelo.md) antes de conectar hardware.
 - **Detección local.** Visión ejecuta modelos ONNX sobre el vídeo. Es experimental. Cometa no incluye modelos: descarga uno en la **Tienda de modelos** (F2) y activa Visión.
 

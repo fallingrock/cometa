@@ -2,7 +2,7 @@
 
 Cometa se distribuye como un único ejecutable de Windows (`cometa.exe`) más su suma SHA-256. No hay instalador ni zip completo: instalar es copiar el exe a una carpeta y dejar a su lado las librerías que necesita. En macOS y Linux no hay binarios publicados: se compila desde el repositorio.
 
-Esta guía corresponde a Cometa 0.6.0. Consulta las [novedades de cada versión](../CHANGELOG.md).
+Esta guía corresponde a Cometa 0.8.0. Consulta las [novedades de cada versión](../CHANGELOG.md).
 
 ## Windows (Legion Go o PC)
 
@@ -27,18 +27,18 @@ Qué garantiza y qué no: detecta una descarga corrupta o cortada. El `.sha256` 
 
 ### 3. Dejar las librerías junto al exe
 
-La release no incluye ninguna librería ni modelo: hay que ponerlos a mano en la misma carpeta que `cometa.exe` (por ejemplo `%LOCALAPPDATA%\Programs\cometa`).
+La release no incluye ninguna librería ni modelo. Las DLL hay que ponerlas a mano en la misma carpeta que `cometa.exe` (por ejemplo `%LOCALAPPDATA%\Programs\cometa`); los modelos se descargan desde la app.
 
 | Qué | Para qué | Obligatorio |
 | --- | --- | --- |
 | DLL de FFmpeg 9.1 (`avcodec-*.dll`, `avformat-*.dll`, `avutil-*.dll`, `swscale-*.dll` y el resto de la carpeta `bin` de la build) | Decodificar el vídeo HEVC y remuxar las grabaciones a MP4 | Sí: el exe está enlazado dinámicamente con FFmpeg |
 | `onnxruntime.dll` | Detección de VISIÓN | No |
 | `DirectML.dll` | Aceleración por GPU de la detección. En Windows Cometa intenta DirectML y, si la sesión no se crea, usa CPU | No |
-| `models\` (con `manifest.json` y los `.onnx`) | Modelos de detección | No |
+| `models\` | Modelos de detección. No se copian a mano: Cometa crea la carpeta junto al exe al descargarlos desde **F2 › Tienda de modelos** | No |
 
 Notas:
 
-- Descarga [FFmpeg 9.1 para Windows x64 de BtbN](https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-10-15-30/ffmpeg-n9.1-34-g0cad0744d7-win64-gpl-shared-9.1.zip) y copia todas las DLL de la carpeta `bin`. Su SHA-256 figura en el [proceso de compilación](https://github.com/josete734/cometa/blob/v0.6.0/.github/workflows/release.yml). Si actualizas desde Cometa 0.5.0, conserva tus DLL de FFmpeg 9.1. El panel Acerca de solo muestra si hay algún `avcodec-*.dll`.
+- Descarga [FFmpeg 9.1 para Windows x64 de BtbN](https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-10-15-30/ffmpeg-n9.1-34-g0cad0744d7-win64-gpl-shared-9.1.zip) y copia todas las DLL de la carpeta `bin`. Su SHA-256 figura en el [proceso de compilación](https://github.com/josete734/cometa/blob/v0.8.0/.github/workflows/release.yml). Si actualizas desde Cometa 0.5.0, conserva tus DLL de FFmpeg 9.1. El panel Acerca de solo muestra si hay algún `avcodec-*.dll`.
 - Sin `onnxruntime.dll` o sin modelos, Cometa arranca igual y la detección figura como no disponible con el motivo en pantalla. Alternativa a la DLL junto al exe: la variable `ORT_DYLIB_PATH`.
 - Cometa no incluye modelos. **F2 → Tienda de modelos** ofrece cinco fuentes y descarga cada modelo al pulsar, desde la última revisión publicada. Comprueba los archivos con **Verificar archivos** y el motor con **Probar**. Las DLL van aparte. Consulta [Visión](vision.md) y el [registro de modelos](MODELO-REGISTRO.md).
 - Para comprobar qué ha encontrado Cometa: Ajustes › Sistema › Acerca de indica si hay `onnxruntime.dll`, `DirectML.dll` y un `avcodec-*.dll` junto al exe (no mira `ORT_DYLIB_PATH` ni comprueba que carguen) y lista los modelos detectados.
@@ -115,8 +115,8 @@ En Windows son dos carpetas distintas; en macOS/Linux, sin unidad extraíble, am
 
 | Carpeta | Windows | macOS / Linux | Contenido |
 | --- | --- | --- | --- |
-| Configuración | `%LOCALAPPDATA%\cometa-rs` | `~/.cometa-rs` | `settings.json`, `perfiles.json`, `wifi_creds.json`, `ble_identity.json`, `cometa.log`, `crash.log`, `paused_profiles.json` (solo mientras hay perfiles Wi-Fi pausados), `keys\` del asistente; en macOS/Linux también el bloqueo de instancia única (`cometa-rs.lock`) |
-| Datos de vuelo | `Documentos\cometa-rs`, o `<unidad>\cometa` en la primera unidad extraíble | `~/.cometa-rs`, o `/Volumes/<u>/cometa` / `/media/...` | Grabaciones `.hevc`/`.mp4`, fotos `foto-*.png`, `telemetria-*.csv`, `captura-*.pcap`, `diagnostico-*.txt`, `informe-*.md`, `avistamientos\` |
+| Configuración | `%LOCALAPPDATA%\cometa-rs` | `~/.cometa-rs` | `settings.json`, `perfiles.json`, `wifi_creds.json`, `ble_identity.json`, `cometa.log`, `crash.log`, `paused_profiles.json` (solo mientras hay perfiles Wi-Fi pausados), `keys\` del asistente, `maps\` (mapas sin conexión); en macOS/Linux también el bloqueo de instancia única (`cometa-rs.lock`) |
+| Datos de vuelo | `Documentos\cometa-rs`, o `<unidad>\cometa` en la primera unidad extraíble | `~/.cometa-rs`, o `/Volumes/<u>/cometa` / `/media/...` | Grabaciones `.hevc`/`.mp4`, fotos `foto-*.png`, `telemetria-*.csv`, `captura-*.pcap`, `diagnostico-*.txt`, `informe-*.md`, `avistamientos\`, carpetas `video-*\` (grabación doble), `missions\` y `reports\`, `ultima-posicion.json` y `posiciones-AAAA-MM-DD.csv` (posición del dron, del piloto y del despegue, cada segundo mientras se conoce la del dron) |
 
 La carpeta de vuelo se elige una vez por arranque, por este orden: carpeta fijada en los ajustes, variable `COMETA_FLIGHTS`, unidad extraíble, carpeta de usuario. En Windows solo cuentan las unidades marcadas como extraíbles; un disco USB que Windows declara fijo no se detecta. El registro de arranque indica cuál se usó. Detalle de los ficheros: [uso.md](uso.md).
 

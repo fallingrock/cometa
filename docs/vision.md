@@ -25,7 +25,7 @@ Cada versión publica solo `cometa.exe` y su `.sha256`. **No incluye modelos ni 
 | Modelos `.onnx` | carpeta `models/` junto al exe (se cambia con `COMETA_MODELS_DIR`) |
 | Catálogo | Incluido en la 0.8.0. Puede ampliarse con `models/manifest.json` o `COMETA_MANIFEST`. |
 
-**F2 → Tienda de modelos** ofrece cinco fuentes y no descarga nada hasta que pulsas. Cada descarga consulta la última revisión publicada en Hugging Face, comprueba el tamaño y el SHA-256 que publica el repositorio y prueba el modelo en el equipo antes de guardarlo. YOLO26 tiene cinco tamaños (n, s, m, l y x) y PlantVillage dos (FP32 e INT8). Bajo el selector, **Este equipo** recomienda un tamaño según la memoria libre y los núcleos. **Probar** usa la imagen de ejemplo. **Analizar foto** abre una imagen local y **Fotograma** toma la imagen de vídeo actual. La prueba muestra las predicciones, el proveedor y la mediana de tres ejecuciones en este equipo.
+**F2 → Tienda de modelos** ofrece cinco fuentes y no descarga nada hasta que pulsas. Cada descarga consulta la última revisión publicada en Hugging Face y comprueba el tamaño y el SHA-256 que el repositorio publica para esa revisión. Si ese SHA-256 ya figura en el catálogo incorporado en el ejecutable, el archivo se guarda directamente; si es nuevo, Cometa hace antes una inferencia de prueba. YOLO26 tiene cinco tamaños (n, s, m, l y x) y PlantVillage dos (FP32 e INT8). Bajo el selector, la línea **Este equipo** calcula en segundo plano, con la memoria libre y los núcleos, si el tamaño elegido es **Recomendado** o **Viable**, o si hay **Poca memoria libre**. Es una estimación optimista: puedes probar cualquier tamaño. **Probar** usa la imagen de ejemplo. **Analizar foto** abre una imagen local y **Fotograma** toma la imagen de vídeo actual. La prueba muestra las predicciones, el proveedor y la mediana de tres ejecuciones en este equipo.
 
 ![Tienda de modelos con dos modelos descargados y verificados, sus pruebas locales y los que faltan por descargar](img/tienda-modelos.jpg)
 
@@ -41,7 +41,7 @@ Cada versión publica solo `cometa.exe` y su `.sha256`. **No incluye modelos ni 
 - En YOLO y RF-DETR se espera una salida de seis columnas con las coordenadas de la caja, su puntuación y la clase. El modelo debe incluir NMS. DeepForest entrega cajas y puntuaciones en tensores separados.
 - Los detectores admiten `letterbox114` o `stretch_imagenet_in_graph`. Las fichas de foto con `center_imagenet` usan un recorte central y normalización ImageNet. El motor calcula las tres sugerencias con mayor puntuación.
 - El manifest rechaza campos desconocidos. Si `manifest.json` existe pero es inválido, se ignora y el aviso «manifest ignorado: …» aparece en VISIÓN › Avanzado · umbral (plegado por defecto). Los cambios del manifest exigen reiniciar.
-- Ocho fichas incluyen SHA-256. Las cinco descargables comprueban también el tamaño y fijan la revisión en el ejecutable.
+- Ocho fichas incluyen SHA-256. Las cinco descargables comprueban también el tamaño y el SHA-256 que publica Hugging Face para la última revisión, y Cometa guarda esa revisión junto al archivo; el ejecutable no la fija.
 
 El esquema completo del manifest, cómo añadir un modelo y las consideraciones de licencia están en [MODELO-REGISTRO.md](MODELO-REGISTRO.md).
 
@@ -94,7 +94,7 @@ Todo cuelga de la carpeta de datos de vuelo. Su prioridad es: ajuste manual (`fl
 
 - **Experimental.** El repositorio no incluye pesos ni métricas de ningún modelo; no hay validación de aciertos con el dron real. No cuentes con una tasa de aciertos concreta.
 - Las cajas se filtran por clase antes del seguimiento. Las clases de cada detector se convierten al vocabulario compartido. Un mapeo incorrecto en el catálogo puede producir etiquetas erróneas.
-- El verdor relativo de DeepForest depende de la luz. French Trees y PlantVillage requieren primeros planos de árboles u hojas de cultivo. Sus sugerencias deben verificarse. Las fichas antiguas M1 a M4 siguen sin una versión de pesos verificada aquí.
+- El verdor relativo de DeepForest depende de la luz. French Trees y PlantVillage requieren primeros planos de árboles u hojas de cultivo. Sus sugerencias deben verificarse. La ficha M1 y las fichas antiguas M2, M3 y M4 siguen sin una versión de pesos verificada aquí; M2, M3 y M4 además no tienen motor compatible.
 - **Sin sonido.** Solo toast y vibración.
 - **Licencias de los pesos.** Cada modelo trae la suya (por ejemplo YOLO de Ultralytics es AGPL-3.0; MegaDetector, MIT). Cometa es GPL-3.0-only y no distribuye pesos. Consulta [MODELO-REGISTRO.md](MODELO-REGISTRO.md) y [THIRD-PARTY.md](../THIRD-PARTY.md) antes de redistribuir ninguno.
 

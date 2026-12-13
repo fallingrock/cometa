@@ -67,7 +67,7 @@ Junto al indicador de los sticks aparecen altitud, velocidad, velocidad vertical
 - Alertas de vuelo (batería, enlace, necesidad de neutro, rechazo de despegue), que se repintan incluso con el menú abierto.
 - Si el vídeo se detiene más de 1,5 s, una banda roja dice «Vídeo detenido · pulsa K para recuperarlo».
 
-La tecla **H** y el interruptor «HUD sobre el vídeo» ocultan **solo** la cinta de rumbo y el horizonte. Los chips de REC, VISIÓN y enlace, y las alertas, siguen visibles.
+La tecla **H** y el interruptor «HUD sobre el vídeo» ocultan **solo** la cinta de rumbo y el horizonte de la cabina; los chips de REC, VISIÓN y enlace, y las alertas, siguen visibles. En la vista **F8** ocultan además el minimapa, la velocidad, la altitud, la resolución del vídeo, el chip de VISIÓN, el pie de información y la batería (salvo con un 30 % o menos). REC, el estado del enlace y las alertas siguen visibles.
 
 ## El menú
 
@@ -111,7 +111,7 @@ Detección en directo sobre el vídeo. Es experimental y está apagada por defec
 - **MARCAR AVISTAMIENTO**: guarda una foto del fotograma con las cajas y el GPS si lo hay.
 - «Avanzado · umbral»: confianza mínima (0,25 por defecto, de 0,05 a 0,95).
 
-En la 0.8.0, **Tienda de modelos** descarga cada modelo al pulsar, desde la última revisión publicada, y verifica su tamaño y su SHA-256 antes de probarlo en el equipo. Para YOLO26 elige uno de los cinco tamaños según la recomendación de **Este equipo**. Usa **Probar**, **Analizar foto** o **Fotograma**. Para vídeo, **Usar en directo** activa el detector y su modo. ONNX Runtime y DirectML se instalan por separado. Consulta [Visión](vision.md) y el [registro de modelos](MODELO-REGISTRO.md).
+En la 0.8.0, **Tienda de modelos** descarga cada modelo al pulsar, desde la última revisión publicada, y verifica su tamaño y su SHA-256 contra lo que publica el mismo repositorio de Hugging Face. Si el hash ya figura en el manifiesto incluido en el ejecutable, el archivo se guarda directamente; solo un hash nuevo se prueba en el equipo antes de guardarlo. Para YOLO26 elige uno de los cinco tamaños: la línea **Este equipo** estima, de forma optimista, si el tamaño elegido va en tu equipo. Usa **Probar**, **Analizar foto** o **Fotograma**. Para vídeo, **Usar en directo** activa el detector y su modo. ONNX Runtime y DirectML se instalan por separado. Consulta [Visión](vision.md) y el [registro de modelos](MODELO-REGISTRO.md).
 
 ### Registro (F3)
 
@@ -132,7 +132,7 @@ En la 0.8.0, **Historial** muestra fotos, estadísticas y avistamientos. Si hay 
 
 **Gráficas** conserva el visor CSV de Replay de la 0.6.0.
 
-![Pestaña Replay](img/replay.jpg)
+![Pestaña Replay de la 0.6.0, hoy Misiones › Gráficas](img/replay.jpg)
 
 El visor CSV permite comparar varias series de telemetría. Para ver un MP4, ábrelo con un reproductor externo.
 
@@ -159,7 +159,7 @@ Muestra «Mando conectado · XInput N» o «Sin mando», un bloque plegable de d
 | Categoría | Contenido |
 |---|---|
 | **Vuelo** | Perfiles, ganancia, expo, zona muerta, modo de sticks e inversión de ejes |
-| **Seguridad** | Batería, geocerca, GPS y modo seguro |
+| **Seguridad** | Batería, geocerca, GPS, modo seguro y posición del piloto |
 | **Vídeo** | HUD, grabación, telemetría CSV y fuente de vídeo si se inició con `--demo` |
 | **Enlaces** | Puerto serie ELRS/CRSF y capturadora HDMI |
 | **Sistema** | Actualizaciones, Acerca de, diagnóstico, novedades y licencias |
@@ -178,6 +178,8 @@ Valores por defecto de **Seguridad** (los rangos son los que admite el menú):
 | Modo seguro (solo vídeo) | activado al arrancar (salvo en `--demo`) | |
 
 La geocerca solo **registra** el aviso salvo que actives «Descender fuera de la geocerca»; entonces inicia el descenso al superar el 120 % del límite.
+
+**Posición del piloto** (también en **Seguridad**) usa un receptor GNSS NMEA por puerto serie o, si activas «Usar la ubicación de Windows», la ubicación de Windows como respaldo. Muestra además la última posición del dron, con **Copiar coordenadas**. Mientras se conoce la posición del dron, Cometa sobrescribe `ultima-posicion.json` y añade una línea a `posiciones-AAAA-MM-DD.csv` en la carpeta de vuelos, cada segundo aproximadamente.
 
 **Vídeo y grabación** incluye el editor del HUD. Elige Minimalista, Instrumental o Cinemático, mueve los indicadores y abre la vista con **F8**. También puedes configurar el recorte, el render, la grabación y los registros de red y telemetría CSV de los enlaces compatibles.
 
@@ -208,14 +210,14 @@ La tabla corresponde al enlace Wi-Fi. En ELRS, revisa **Ajustes › Atajos** par
 | R | Grabar / Parar |
 | P | FOTO |
 | K | Pedir un fotograma clave (recupera el vídeo detenido) |
-| H | Ocultar o mostrar cinta de rumbo y horizonte |
+| H | Ocultar o mostrar cinta de rumbo y horizonte; en F8, también el minimapa y los demás indicadores |
 | M | Abrir o cerrar el menú |
 | Tab | Alternar NORMAL / SPORT |
 | F8 | Ampliar el vídeo con HUD configurable o volver a la cabina |
 | F9 | Entrar o salir de la demo de campo |
 | F11 | Pantalla completa (Windows arranca así) |
 | F1…F7 | Abrir el menú en esa pestaña |
-| Esc | Cierra el diálogo de confirmación, luego el menú; en vuelo pregunta «¿SALIR EN VUELO?»; en cualquier otro caso cierra Cometa |
+| Esc | Cierra el diálogo de confirmación, luego el menú, luego la vista a pantalla completa F8; en vuelo pregunta «¿SALIR EN VUELO?»; en cualquier otro caso cierra Cometa |
 
 Con un diálogo de confirmación abierto se ignoran T, L, R, P, K, H, M y F1…F7; F (mantener 1 s) y Tab siguen funcionando.
 
@@ -274,7 +276,7 @@ Al detener cada sesión con el Neo, Cometa escribe `informe-<fecha>-<hora>.md` e
 
 ## Datos en una unidad extraíble
 
-Los vídeos, fotos, CSV, capturas de red, informes y avistamientos van a la **carpeta de vuelos**, elegida **una sola vez** al arrancar con esta prioridad:
+Los vídeos, fotos, CSV, capturas de red, informes, avistamientos, posiciones (`ultima-posicion.json` y `posiciones-AAAA-MM-DD.csv`) y las carpetas `video-*/` (grabación doble), `missions/` y `reports/` van a la **carpeta de vuelos**, elegida **una sola vez** al arrancar con esta prioridad:
 
 1. La clave `flights_dir_override` de settings.json (no hay control en la interfaz).
 2. La variable de entorno `COMETA_FLIGHTS`.

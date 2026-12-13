@@ -11,7 +11,7 @@ Qué modelos de detección conoce Cometa, de dónde vienen, con qué licencia y 
 
 ## Catálogo (`models/manifest.json`)
 
-Hay doce entradas y ocho hashes de referencia. Esos hashes sirven para **Importar ONNX** y para reconocer archivos copiados a mano. La tienda no depende de ellos: al descargar consulta en Hugging Face la última revisión, su tamaño y su SHA-256, prueba el modelo con ONNX Runtime y guarda esos datos junto al archivo en `<id>.weights.json`. Los archivos con hash incorrecto quedan fuera del motor. El estado **Verificado** confirma la identidad del archivo. Para comprobar la ejecución hay que observar el proveedor y la frecuencia de inferencia en [Visión](vision.md).
+Hay doce entradas y ocho hashes de referencia. Esos hashes sirven para **Importar ONNX** y para reconocer archivos copiados a mano. La tienda no los necesita para validar una descarga: consulta en Hugging Face la última revisión, su tamaño y su SHA-256, y guarda esos datos junto al archivo en `<id>.weights.json`. Si el SHA-256 coincide con el de su ficha, guarda el archivo directamente; uno desconocido se prueba antes con ONNX Runtime. Los archivos con hash incorrecto quedan fuera del motor. El estado **Verificado** confirma la identidad del archivo. Para comprobar la ejecución hay que observar el proveedor y la frecuencia de inferencia en [Visión](vision.md).
 
 | `id` | Archivo | Tarea | Clases (orden del manifest) | Entrada | Umbral (declarativo) | Preproceso | Proveedores | Licencia declarada |
 |---|---|---|---|---|---|---|---|---|
@@ -36,7 +36,7 @@ Hay doce entradas y ocho hashes de referencia. Esos hashes sirven para **Importa
 - **Censo** usa [DeepForest](https://huggingface.co/lambdaz2404/aerial-tree-detection-and-counting-deepforest) para localizar posibles copas. La prueba sobre una imagen calcula el verdor relativo (ExG) por recuadro. La iluminación y las sombras alteran ese valor.
 - **Especies de árboles** usa [French Trees](https://huggingface.co/Maximaxou2/french-trees-vit-small) en un primer plano. La clase `other` permite indicar que la foto queda fuera de las especies conocidas. La ficha de origen indica CC BY-NC 4.0.
 - **Daños en hojas** usa [PlantVillage](https://huggingface.co/baovm/plantvillage-efficientnetv2s) con fotos cercanas de cultivos. El repositorio de pesos carece de licencia declarada. Revisa las [condiciones de los modelos](../THIRD-PARTY.md#field-catalogue-in-08).
-- M2, M3 y M4 son fichas antiguas sin motor compatible. Las dos clasificaciones nuevas se ejecutan a petición sobre una imagen. Sus resultados requieren revisión y no constituyen un diagnóstico forestal.
+- M1 es una ficha antigua sin pesos verificados; M2, M3 y M4 son fichas antiguas sin motor compatible. Las dos clasificaciones nuevas se ejecutan a petición sobre una imagen. Sus resultados requieren revisión y no constituyen un diagnóstico forestal.
 
 Se pueden elegir varios detectores compatibles. Los índices locales se normalizan a nombres compartidos. El filtro por modo se aplica antes del seguimiento y del registro de avistamientos. Si se desconoce el orden de clases de un export hay que comprobarlo antes de interpretar una etiqueta.
 
@@ -138,7 +138,7 @@ La licencia del código no basta: los pesos heredan la de su origen.
 
 | Origen | Licencia | Consecuencia |
 |---|---|---|
-| YOLO26 / Ultralytics (M1, `yolo26m-bambi`) | AGPL-3.0; Ultralytics indica que cubre también los modelos que produce su entrenamiento | Incluir un peso así en un repo con otra licencia plantea un conflicto de licencias que no está resuelto aquí |
+| YOLO26 / Ultralytics (los cinco tamaños de la tienda, M1 y `yolo26m-bambi`) | AGPL-3.0; Ultralytics indica que cubre también los modelos que produce su entrenamiento | Incluir un peso así en un repo con otra licencia plantea un conflicto de licencias que no está resuelto aquí |
 | MegaDetector V6 MIT | MIT | Sin restricciones relevantes |
 | DroneMegaDetector RF-DETR | [MIT según el proyecto](https://github.com/ConservationDronesAI/DroneMegaDetector) | Revisar las condiciones del artefacto específico antes de redistribuirlo |
 

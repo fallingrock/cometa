@@ -26,7 +26,7 @@ The bottom strip pairs each reading with its unit and shows a dash for missing v
 | **F5** | Controller status and input (**Controller**) |
 | **F6** | **Settings** |
 | **F7** | **Assistant** |
-| **H** | Toggle heading tape and artificial horizon |
+| **H** | Toggle heading tape and artificial horizon; in F8, also the minimap and the other indicators |
 | **P** / **R** | Photo / start or stop recording when supported |
 | **F8** | Enter or leave full-screen video with a configurable HUD and minimap |
 | **F9** | Start or end the offline field demo |
@@ -63,13 +63,13 @@ With an HDMI input, **R** or controller **X** captures clean and annotated video
 
 In **F4 → Missions → Charts**, select **Open CSV…** or **View** beside a saved flight. Check the duration and sample count, then move the pointer over a graph to compare altitude, battery and link age at the same time. Open the MP4 in a separate video player.
 
-![Replay showing an example CSV with 80 seconds of simulated telemetry](../img/replay.jpg)
+![Replay in 0.6.0, now Missions › Charts, showing an example CSV with 80 seconds of simulated telemetry](../img/replay.jpg)
 
 In **Log** (F3), combine a minimum severity with a time or message search. **Reset** clears both filters. **COPY** and **SAVE** export the full diagnostic report regardless of the visible filters. Review it for private information before sharing. **Settings › System › About** shows your data directories.
 
 ## Local Vision
 
-**Vision** runs experimental ONNX detection on the local machine and shows boxes on the video. Cometa ships without models: open **F2 → Model store** and select **Download**. Cometa fetches the latest published version, checks its SHA-256 and tests it on this computer. On Windows, put `onnxruntime.dll` next to the executable or set `ORT_DYLIB_PATH`. Put `DirectML.dll` next to the executable for optional GPU acceleration. Downloaded models go to the `models/` directory next to the executable. See the [Vision reference](../vision.md) and [model registry](../MODELO-REGISTRO.md) for model formats and limits.
+**Vision** runs experimental ONNX detection on the local machine and shows boxes on the video. Cometa ships without models: open **F2 → Model store** and select **Download**. Cometa fetches the latest published version and checks its size and SHA-256 against what the same Hugging Face repository publishes. If the hash is already in the manifest built into the executable, the file is saved directly; only a new, unknown hash is tested on this computer before it is saved. On Windows, put `onnxruntime.dll` next to the executable or set `ORT_DYLIB_PATH`. Put `DirectML.dll` next to the executable for optional GPU acceleration. Downloaded models go to the `models/` directory next to the executable. See the [Vision reference](../vision.md) and [model registry](../MODELO-REGISTRO.md) for model formats and limits.
 
 For YOLO26, choose a size from n (5 MB) to x (223 MB). The **This device** line tells you whether it is **Recommended** for this computer. Test an example locally, then choose **Use live** for wildlife, smoke and fire, or crowns. Species and leaf analysis require close-ups. The demo displays scene annotations as **GUIDE** only while detection is off. [Compare the guide and the actual model output](../field-preview.md#tell-a-guide-from-a-detection).
 

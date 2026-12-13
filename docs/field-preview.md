@@ -15,7 +15,7 @@ This guide covers Cometa 0.8.0 for Windows.
 
 ## Try it without hardware
 
-Open **Try demo** on the home screen or press **F9**. The built-in 30-second loop runs offline. Use the scene buttons to jump to the forest, bison or wildfire. Smoke begins at 20 seconds and flames at 24 seconds. Use **Pause** to hold a frame. **F6 → Video** lets you disable the guide or open your own local file.
+Open **Try demo** on the home screen or press **F9**. The built-in 30-second loop runs offline. Use the scene buttons to jump to **Forest**, **Wildlife** or **Wildfire**. Smoke begins at 20 seconds and flames at 24 seconds. Use **Pause** to hold a frame. **F6 → Video** lets you disable the guide or open your own local file.
 
 ![Bison footage with the guide label, the essential HUD and the minimap](img/field-hud.jpg)
 
@@ -29,7 +29,7 @@ The **GUIDE** tag marks a timed annotation. Turn on **Vision** to hide all guide
 
 ![Model store on first run: five sources, nothing installed, the YOLO26 sizes and the estimate for this device](img/field-store.jpg)
 
-**F2 → Model store** lists five sources. Nothing downloads until you select **Download**. Cometa then asks Hugging Face for the latest published revision, checks the file size and the SHA-256 the repository publishes for it, and runs a test inference on this computer. Only then does it save the file. If any step fails, it discards the download and keeps the previous model.
+**F2 → Model store** lists five sources. Nothing downloads until you select **Download**. Cometa then asks Hugging Face for the latest published revision, checks the file size and the SHA-256 the repository publishes for it. If the file's hash is not already in the catalogue built into Cometa, it also runs a test inference on this computer. Only then does it save the file. If any step fails, it discards the download and keeps the previous model.
 
 For YOLO26, choose a size from n (5 MB) to x (223 MB). The **This device** line estimates in the background, from free memory and processor cores, whether that size is **Recommended**, **Feasible** or short of memory (**Low free memory**). The estimate is optimistic: you can try any size. **Use this variant** switches between downloaded sizes. **Check for update** looks for a newer revision. If there is one, Cometa downloads and verifies it and deletes the file it replaces.
 
@@ -109,7 +109,7 @@ Abre **F1** para revisar el equipo, **F2** para probar los modelos y **F4** para
 
 ### Comprobación de visión
 
-Cometa no incluye modelos. **F2 → Tienda de modelos** muestra cinco fuentes y nada se descarga hasta que pulsas **Descargar**. En ese momento Cometa consulta a Hugging Face la última revisión publicada del archivo, comprueba el tamaño y el SHA-256 que el repositorio publica para ella y hace una inferencia de prueba en tu equipo. Solo entonces lo guarda. Si algo falla, descarta la descarga y conserva el modelo anterior.
+Cometa no incluye modelos. **F2 → Tienda de modelos** muestra cinco fuentes y nada se descarga hasta que pulsas **Descargar**. En ese momento Cometa consulta a Hugging Face la última revisión publicada del archivo, comprueba el tamaño y el SHA-256 que el repositorio publica para ella. Si el hash del archivo no está ya en el catálogo incluido en Cometa, hace además una inferencia de prueba en tu equipo. Solo entonces lo guarda. Si algo falla, descarta la descarga y conserva el modelo anterior.
 
 Para YOLO26 elige un tamaño entre n (5 MB) y x (223 MB). La línea **Este equipo** calcula en segundo plano la memoria libre y los núcleos y te dice si ese tamaño es **Recomendado**, **Viable** o si hay **Poca memoria libre**. Es una estimación optimista: puedes probar cualquier tamaño. **Usar este peso** cambia entre los tamaños descargados y **Buscar actualización** vuelve a consultar la última revisión. Si hay una nueva, la descarga, la verifica y borra la que sustituye.
 
@@ -117,7 +117,7 @@ Pulsa **Probar** para analizar la imagen de ejemplo, **Analizar foto** para abri
 
 - Sin modelos, **F2 → En directo** ofrece **Descargar RGB** (YOLO26n, unos 5 MB) y **Abrir la Tienda de modelos**. **Importar ONNX** reconoce los archivos del catálogo por su hash. **Verificar** vuelve a comprobar la carpeta.
 - **Verificado** confirma que el archivo coincide con la referencia. **DmlExecutionProvider** o **CPUExecutionProvider** indican que el motor se ha cargado. La frecuencia de inferencia aparece al activar la detección con vídeo.
-- Elige **Vigilancia** y **YOLO26n · RGB**. Activa la detección en el capítulo de bisontes. Al hacerlo desaparecen todas las anotaciones **GUÍA**. Si no hay detecciones, la app deja la imagen sin cajas. El modelo agrupa personas, vehículos y animales. Las guías de fuego, humo y copas son ejemplos sincronizados con el vídeo.
+- Elige **Vigilancia** y **YOLO26n · RGB**. Activa la detección en el capítulo **Fauna**. Al hacerlo desaparecen todas las anotaciones **GUÍA**. Si no hay detecciones, la app deja la imagen sin cajas. El modelo agrupa personas, vehículos y animales. Las guías de fuego, humo y copas son ejemplos sincronizados con el vídeo.
 - La demo funciona sin modelos. Para ejecutar inferencia en Windows se necesita ONNX Runtime. Consulta [Visión](vision.md) para comprobar las bibliotecas y los pesos.
 
 ![Análisis local del capítulo de fauna con YOLO26n, con la etiqueta ONNX y la confianza de cada caja](img/field-onnx.jpg)

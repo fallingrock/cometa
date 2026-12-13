@@ -1,6 +1,6 @@
 # Primer vuelo y seguridad
 
-Guía de seguridad y de primer vuelo de Cometa. Describe lo que hace el código de la versión 0.6.0, no lo que se desearía que hiciera.
+Guía de seguridad y de primer vuelo de Cometa. Describe lo que hace el código de la versión 0.8.0, no lo que se desearía que hiciera.
 
 ## Estado real, sin adornos
 
@@ -113,7 +113,7 @@ Limitaciones a tener presentes:
 
 - La pérdida del mando hace sticks a neutro, pero el teclado sigue enviando órdenes. No es un estado seguro por sí mismo.
 - La vibración se manda al mando que acaba de desaparecer, así que puede no notarse.
-- La 0.8.0 inicia cada sesión ELRS en **SEGURO** y exige confirmación para pasar a control. **Gas mínimo** (L) se mantiene hasta cerrar la sesión. No hay aterrizaje automático en ELRS. Revisa las [limitaciones del perfil](field-preview.md#vídeo-y-mando-por-separado).
+- La 0.8.0 inicia cada sesión ELRS en **SEGURO** y exige confirmación para pasar a control. **Gas mínimo** (L) se mantiene hasta cerrar la sesión. No hay aterrizaje automático en ELRS: el aterrizaje por batería, la geocerca y la compuerta de GPS para despegar no actúan con ELRS. En Ajustes, la ganancia, la expo y la zona muerta se aplican al momento; el modo de sticks y las inversiones, al volver a activar el control. Revisa las [limitaciones del perfil](field-preview.md#vídeo-y-mando-por-separado).
 
 ## ATERRIZAR YA
 

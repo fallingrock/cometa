@@ -25,7 +25,7 @@ Los créditos no implican respaldo de los autores a Cometa.
   completo está en `crates/cometa/assets/fonts/OFL.txt` y se ve en AJUSTES ›
   Acerca de.
 - **Crates de Rust** (egui/eframe, tokio, reqwest, rustls, serde, sha2, ort,
-  btleplug, windows y el resto de `Cargo.lock`). Casi todos son MIT o
+  btleplug, windows, image, ab_glyph, pmtiles y el resto de `Cargo.lock`). Casi todos son MIT o
   Apache-2.0. Para listarlos con su licencia: `cargo tree` o `cargo about`.
 
 ## Al lado del ejecutable (no van dentro del exe)

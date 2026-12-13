@@ -8,12 +8,13 @@ Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 
 ### Cometa for Windows
 
 Cometa no longer ships or pre-installs vision models. The **Model store** (F2) downloads
-each one only when you press it, from the latest revision its publisher has on Hugging Face,
-checks the size and SHA-256 published for that file and runs it once on your computer
-before keeping it. Choose between five YOLO26 sizes and see straight away whether a size
-is a good fit for your device. Offline maps start in Spain and cover the world, a minimap
-shows the drone, the pilot and the take-off point over full-screen video, and the last
-known drone position is saved every second.
+each one only when you press it, from the latest revision its publisher has on Hugging
+Face, checks the size and SHA-256 published for that file and, when its hash is not
+already in the catalogue built into Cometa, runs it once on your computer before keeping
+it. Choose between five YOLO26 sizes and see straight away whether a size is a good fit
+for your device. Offline maps start in Spain and cover the world, a minimap shows the
+drone, the pilot and the take-off point over full-screen video, and the last known drone
+position is saved every second.
 
 This release also includes the full-window menu, the editable HUD, the field demo and the
 seven interface languages of the 0.7.0 preview, which was not published on its own.
@@ -22,8 +23,9 @@ seven interface languages of the 0.7.0 preview, which was not published on its o
 
 - **Tienda de modelos sin modelos incluidos.** Cometa no trae ningún modelo. Al pulsar
   **Descargar**, consulta la última revisión publicada en Hugging Face, comprueba el tamaño
-  y el SHA-256 que publica el repositorio para ese archivo y hace una inferencia de prueba
-  con ONNX Runtime antes de guardarlo. Si algo falla, se descarta y se conserva el modelo
+  y el SHA-256 que publica el repositorio para ese archivo. Si su hash no está ya en el
+  catálogo incluido en Cometa, hace además una inferencia de prueba con ONNX Runtime antes
+  de guardarlo. Si algo falla, se descarta y se conserva el modelo
   anterior. **Buscar actualización** repite la consulta y borra la revisión sustituida.
 - **Cinco tamaños de YOLO26** (n 5 MB, s 38 MB, m 82 MB, l 100 MB, x 223 MB) y PlantVillage
   en FP32 o INT8. Al elegir un tamaño, Cometa calcula en segundo plano la memoria libre y
@@ -60,8 +62,11 @@ seven interface languages of the 0.7.0 preview, which was not published on its o
 ### Dependencias
 
 - Nuevas: `pmtiles`, `fast-mvt`, `tiny-skia`, `fs2` y `sysinfo`. `flate2`, `tempfile` y
-  `bytes` pasan a ser directas. El crate `windows` añade la característica
-  `Devices_Geolocation`.
+  `bytes` pasan a ser directas, la app usa `serde` y `serde_json` directamente y
+  `serde_json` activa `float_roundtrip` para conservar exactas las coordenadas. El crate
+  `windows` añade la característica `Devices_Geolocation`.
+- `ab_glyph` escribe las etiquetas de las detecciones en el vídeo grabado y la característica
+  `jpeg` del crate `image` lee las fotos de ejemplo de la tienda y las que analizas.
 
 ## [0.7.0] — Vista previa sin publicar, incluida en la 0.8.0
 

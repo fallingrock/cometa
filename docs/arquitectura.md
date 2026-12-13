@@ -1,13 +1,13 @@
 # Arquitectura
 
-Guía para quien quiera tocar el código de Cometa. Describe lo que hay en `crates/` en la versión 0.6.0. Para compilar y enviar cambios, ver [CONTRIBUTING.md](../CONTRIBUTING.md); para el uso, [README.md](../README.md).
+Guía para quien quiera tocar el código de Cometa. Describe lo que hay en `crates/` en la versión 0.8.0. Para compilar y enviar cambios, ver [CONTRIBUTING.md](../CONTRIBUTING.md); para el uso, [README.md](../README.md).
 
 Convenciones de nombre: el producto es **Cometa**. `cometa-rs` solo aparece en las carpetas de datos y documentos (`%LOCALAPPDATA%\cometa-rs`, `Documentos\cometa-rs`, `~/.cometa-rs`), en el `app_id` de la ventana y en un texto fijo de la salida de `--version`. Los paquetes Cargo son `cometa` y `cometa-core`.
 
 ## 1. Estructura del repositorio
 
 ```
-Cargo.toml            workspace (versión 0.6.0, edition 2021, GPL-3.0-only)
+Cargo.toml            workspace (versión 0.8.0, edition 2021, GPL-3.0-only)
 crates/
   core/               cometa-core (lib): protocolo + motor de sesión, sin UI
   cometa/             binario `cometa`: UI egui/eframe sobre glow
@@ -19,7 +19,7 @@ docs/                 documentación
 ```
 
 - **`crates/core`** no depende de la UI. Contiene los protocolos (BLE, Wi-Fi, SWUDP, DUML), el motor de sesión del DJI Neo, vídeo, detección, ajustes y los demás drivers.
-- **`crates/cometa`** es la aplicación: ventana, HUD, menús, controlador de conexión y CLI. Ficheros: `app`, `chat`, `cli`, `controller`, `deck`, `forest_cli`, `format`, `hud`, `main`, `menu`, `single_instance`, `theme`, `widgets`.
+- **`crates/cometa`** es la aplicación: ventana, HUD, menús, controlador de conexión y CLI. Ficheros: `app`, `chat`, `cli`, `controller`, `deck`, `field`, `forest_cli`, `format`, `hud`, `i18n`, `lab`, `layout`, `main`, `menu`, `minimap`, `mission`, `models`, `offline`, `record`, `report`, `single_instance`, `theme`, `widgets`, además de `atlas_ui`.
 - **`port-base/`** guarda el código Python de ally-neo (la app anterior, versión 1.7.2) con su commit base en `port-base/BASE_COMMIT.txt`. No forma parte del workspace ni de la compilación. Sirve de referencia (los módulos de `core` son ports de `ally_neo/*.py` (formato de cable verificado contra el dron y capturas reales) y han evolucionado desde entonces, con módulos nuevos sin original en Python) y de fuente de fixtures para los tests. Su README describe la app Python, no Cometa.
 - Features de `cometa-core`: `default = ["ffmpeg"]` (FFmpeg vía `ffmpeg-next` 9.1) y `firefight` (banco de failsafes, activado siempre por el workspace). En `cometa`, `core-ffmpeg` reenvía a `cometa-core/ffmpeg`. Sin la feature `ffmpeg` el decodificador es un `NullDecoder`; `scripts/verify.sh` compila ambas variantes.
 - No hay `rust-version` (MSRV) declarado; el CI usa la toolchain `stable`.
@@ -45,15 +45,18 @@ docs/                 documentación
 | `ble`, `winrt_ble` | QuickConnect BLE. Windows usa WinRT directo (`winrt_ble`); macOS y Linux usan `btleplug` |
 | `wifi` | Conexión al AP oculto: `netsh wlan` en Windows, `networksetup` en macOS; en Linux no hay modo automático (usar `--no-wifi`) |
 | `video` | Reensamblado HEVC, hilo `cometa-hevc`, escritor de REC, foto |
-| `atlas` | Proyección y caché de hojas descargadas bajo petición a IGN e ICGC |
+| `atlas`, `atlas/cartography`, `atlas/packs` | Mapas sin conexión: proyección Web Mercator y hojas WMS (IGN, ICGC) descargadas bajo petición; cartografía propia sin red (Natural Earth); extractos regionales de OpenStreetMap (Protomaps, PMTiles) descargados bajo petición, con España como primer catálogo |
+| `position` | Posición del piloto (receptor GNSS NMEA por puerto serie o ubicación de Windows) y registro de la última posición del dron (`ultima-posicion.json`, `posiciones-AAAA-MM-DD.csv`) |
+| `transfer` | Cliente HTTPS y descargas cancelables, con progreso; no hay tráfico hasta que el usuario inicia una tarea |
 | `mp4` | Codificador MPEG-4 con tiempos variables compartidos por ambas pistas |
 | `decode` | Decodificación FFmpeg (D3D11VA con fallback a software), escalado y remux a MP4 |
 | `detect`, `detect/manifest`, `detect/modes` | Detección ONNX Runtime, catálogo de modelos, modos de visión |
+| `detect/library`, `detect/library/weights` | Biblioteca local de modelos y descarga de los cinco orígenes de la Tienda desde Hugging Face, con comprobación de tamaño y SHA-256 |
 | `encounters`, `sightings` | Confirmación de avistamientos (3 de 5) y guardado de foto + JSON |
 | `forest` | Análisis forestal offline (subcomando `cometa forest`) |
 | `gamepad`, `sticks` | Mando vía `gilrs` en hilo propio; máscaras de botones y `GamepadReading` |
 | `legion_hid` | Lectura HID de la Legion Go (solo Windows, solo diagnóstico de «MANDO MUDO») |
-| `link_health`, `telemetry`, `replay`, `logbuf` | Calidad del enlace, CSV de telemetría, carga para REPLAY, registro |
+| `link_health`, `telemetry`, `replay`, `logbuf` | Calidad del enlace, CSV de telemetría, lectura de ese CSV para Misiones › Gráficas, registro |
 | `settings`, `cred`, `cred_usb` | Ajustes y perfiles, rutas de datos y credenciales, lectura de credenciales por USB (Windows) |
 | `update` | Actualizador desde GitHub Releases |
 | `llm` | Cliente del ASISTENTE (solo texto, sin herramientas) |
@@ -69,9 +72,11 @@ docs/                 documentación
 | `controller` | Hilo de conexión y acciones: BLE, Wi-Fi, UDP, CRSF, REC, foto, remux |
 | `app` | Estado de la UI, bucle de pintado, teclado y mando, raíles y barra superior |
 | `lab`, `layout` | Descubrimiento pasivo, diagnóstico de entradas y editor del HUD |
-| `models`, `field` | Tienda, pruebas locales y presentación de vídeo sin conexión |
+| `models`, `field` | `models`: Tienda de modelos (consulta, descarga, verificación y pruebas fuera del render). `field`: demostración local con el vídeo incluido en el ejecutable |
 | `record` | Cola acotada para vídeo limpio, HUD y telemetría JSONL |
 | `mission`, `atlas_ui`, `report` | Diario, mapas, fotos y exportaciones PDF y GeoJSON |
+| `offline`, `minimap` | `offline`: visor, almacenamiento y descarga cancelable en dos pasos de los mapas sin conexión. `minimap`: minimapa del HUD inmersivo (dron, piloto y punto de despegue) y ajustes de «Posición del piloto» |
+| `i18n` | Idioma de la interfaz: el texto se traduce al pintar |
 | `deck` | Distribución de la barra superior, instrumentos de la cabina y curvas de nivel de la pantalla inicial |
 | `menu` | Siete pestañas, las seis categorías de Ajustes y las búsquedas de ajustes y registro |
 | `hud`, `format`, `widgets`, `theme` | HUD sobre el vídeo, textos y reglas de aviso, componentes, tokens de diseño (fuente Geist embebida) |
@@ -203,7 +208,7 @@ Ejecuta `cargo test --workspace --locked` para comprobar los dos paquetes. El n�
 
 | Ubicación | Contenido |
 |---|---|
-| Tests unitarios en `src/` | Concentrados en `drivers/neo.rs` (35), `wifi.rs` (26), `flight.rs` (15), `detect.rs` (13), `swudp.rs`, `ble.rs`, `encounters.rs`, `decode.rs`, `crsf.rs`, `drivers/betaflight_mock.rs` (11) y `format.rs` en `cometa` |
+| Tests unitarios en `src/` | Concentrados en `drivers/neo.rs` (35), `wifi.rs` (26), `flight.rs` (15), `detect.rs` (16), `swudp.rs`, `ble.rs`, `encounters.rs`, `decode.rs`, `crsf.rs`, `drivers/betaflight_mock.rs` (11) y `format.rs` en `cometa` |
 | `crates/core/tests/e2e_loopback.rs` | Sesión del Neo completa contra un dron simulado por UDP local (4) |
 | `crates/core/tests/real_captures.rs` | Tramas reales capturadas, desde `tests/fixtures` y `port-base` (15) |
 | `crates/core/tests/video_reassembly.rs` | Reensamblado de vídeo (11) |

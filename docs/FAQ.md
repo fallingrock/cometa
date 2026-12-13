@@ -1,6 +1,6 @@
 # Preguntas frecuentes y solución de problemas
 
-Guía de la 0.6.0 actualizada con los cambios de la 0.8.0. [Primer vuelo](primer-vuelo.md) · [Instalación](instalar.md) · [Guía de campo](field-preview.md#guía-de-campo).
+Guía de la 0.8.0. [Primer vuelo](primer-vuelo.md) · [Instalación](instalar.md) · [Guía de campo](field-preview.md#guía-de-campo).
 
 ## Índice
 
@@ -138,7 +138,7 @@ En la carpeta de datos de vuelo, elegida **una vez por proceso** con esta priori
 3. Primera unidad extraíble detectada (`<unidad>\cometa` en Windows; en Windows cuentan solo las que Windows marca como extraíbles).
 4. `Documentos\cometa-rs` (o `~/.cometa-rs`).
 
-La carpeta puede contener `vuelo-*.hevc`, la copia MP4 sin recodificar, `foto-*.png`, `telemetria-*.csv`, `informe-*.md` y `avistamientos/`. Con la 0.8.0 también encontrarás `video-*/` para [grabación doble](field-preview.md#hud-y-grabación-doble), `missions/` y `reports/`. Con HDMI, REC guarda las dos versiones de vídeo y la pista de datos.
+La carpeta puede contener `vuelo-*.hevc`, la copia MP4 sin recodificar, `foto-*.png`, `telemetria-*.csv`, `informe-*.md` y `avistamientos/`. Con la 0.8.0 también encontrarás `video-*/` para [grabación doble](field-preview.md#hud-y-grabación-doble), `missions/`, `reports/`, `ultima-posicion.json` y `posiciones-AAAA-MM-DD.csv` (posición del dron, cada segundo mientras se conoce). Con HDMI, REC guarda las dos versiones de vídeo y la pista de datos.
 
 En **F4 → Misiones** puedes revisar fotos, avistamientos y recorridos con GPS y generar un PDF y un GeoJSON. **Gráficas** mantiene el visor CSV de Replay. El vídeo se abre con un reproductor externo.
 
@@ -146,7 +146,7 @@ En **F4 → Misiones** puedes revisar fotos, avistamientos y recorridos con GPS 
 
 Cometa no incluye modelos. Abre **F2 → Tienda de modelos** y pulsa **Verificar archivos**. Si falta uno, pulsa **Descargar**. Si aparece verificado, usa **Probar** para comprobar el motor. Revisa las DLL de ONNX Runtime y el proveedor en [Visión](vision.md).
 
-Elige YOLO26 (el tamaño que recomiende **Este equipo**) para **Vigilancia**, Fire & Smoke para **Incendio** y DeepForest para **Censo**. Las fichas antiguas M2, M3 y M4 siguen sin motor. French Trees y PlantVillage trabajan con una imagen cada vez. Las predicciones requieren revisión.
+Elige YOLO26 para **Vigilancia** (la línea **Este equipo** indica si el tamaño elegido debería ir en tu equipo), Fire & Smoke para **Incendio** y DeepForest para **Censo**. La ficha M1 sigue sin pesos verificados y las fichas antiguas M2, M3 y M4, sin motor. French Trees y PlantVillage trabajan con una imagen cada vez. Las predicciones requieren revisión.
 
 ## 17. ¿Cómo pruebo Cometa sin dron?
 

@@ -30,7 +30,7 @@ _Flight deck, Settings and Replay in Cometa 0.6.0. The demo uses simulated telem
 ## The flight deck
 
 - **Live video and HUD.** Read heading, attitude, altitude, speed, GPS and battery over the feed. Cometa decodes supported HEVC video on the GPU with a software fallback.
-- **Camera and flight records.** Use the camera controls and save video, stills and CSV telemetry where the driver supports them. Replay graphs altitude, battery and link quality from a saved log.
+- **Camera and flight records.** Use the camera controls and save video, stills and CSV telemetry where the driver supports them. **F4 → Missions → Charts** graphs altitude, battery and link quality from a saved log.
 - **Safe startup.** Cometa starts in **SEGURO**, the video-only mode. The `--firefight` bench exercises the failsafe logic without an aircraft. Read the [safety notes](docs/en/first-session.md) before connecting hardware.
 - **Local detection.** The experimental Vision panel runs ONNX models locally and overlays detections on the video. Cometa ships without models: download one from the **Model store** (F2) and enable Vision to try it.
 
@@ -49,7 +49,7 @@ Press **F6** to open [**Ajustes**](docs/en/use.md) and select **Sistema**. Choos
 | [Install and update](docs/en/install.md) | Windows setup, FFmpeg, checksums and updates |
 | [Drone compatibility](docs/COMPATIBILITY.md) | Tested hardware, integrations in development, ELRS and video inputs |
 | [First session and safety](docs/en/first-session.md) | Demo, safe mode, preflight checks and test coverage |
-| [Using Cometa](docs/en/use.md) | Flight deck, keyboard shortcuts, Vision, recording and Replay |
+| [Using Cometa](docs/en/use.md) | Flight deck, keyboard shortcuts, Vision, recording and mission charts |
 | [Developer documentation](docs/en/README.md#development) | Build, architecture, test bench and model registry |
 | [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) | Contribute code or report a security issue privately |
 | [Changelog](CHANGELOG.md) · [Third-party notices](THIRD-PARTY.md) | Release history and licenses |

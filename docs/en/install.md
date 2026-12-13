@@ -15,12 +15,12 @@ The Windows release contains `cometa.exe` and its SHA-256 checksum. Install it b
    if ($actual -ne $expected) { throw "Checksum mismatch" }
    ```
 
-3. Use the Windows x64 shared GPL build of FFmpeg pinned for your release. For v0.6.0 and v0.8.0, use the [BtbN FFmpeg 9.1 archive](https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-10-15-30/ffmpeg-n9.1-34-g0cad0744d7-win64-gpl-shared-9.1.zip). Copy the DLLs from its `bin` folder next to `cometa.exe`. The [release workflow](https://github.com/josete734/cometa/blob/v0.8.0/.github/workflows/release.yml) records the archive's checksum.
+3. Use the Windows x64 shared GPL build of FFmpeg pinned for your release. For v0.8.0, use the [BtbN FFmpeg 9.1 archive](https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-10-15-30/ffmpeg-n9.1-34-g0cad0744d7-win64-gpl-shared-9.1.zip). Copy the DLLs from its `bin` folder next to `cometa.exe`. The [release workflow](https://github.com/josete734/cometa/blob/v0.8.0/.github/workflows/release.yml) records the archive's checksum.
 4. Run `cometa.exe --demo` to try the flight deck without hardware. The app opens fullscreen on Windows. Press **F11** to switch to a window.
 
 The executable is unsigned, so Windows SmartScreen may show a prompt. The release checksum lets you verify the downloaded file against the value published on GitHub.
 
-For experimental Vision, install ONNX Runtime and optionally DirectML from their projects. Cometa ships without models: download them in the app from the **Model store** (F2). See [Local Vision setup](use.md#local-vision) for paths.
+For experimental Vision, install ONNX Runtime and optionally DirectML from their projects. Cometa ships without models: download them in the app from the **Model store** (F2), which creates a `models` folder next to the executable. See [Local Vision setup](use.md#local-vision) for paths.
 
 ## Check the installation
 
@@ -55,4 +55,4 @@ On Windows, see [Contributing](../../CONTRIBUTING.md) for the FFmpeg and Clang b
 
 ## Data locations
 
-On Windows, configuration lives in `%LOCALAPPDATA%\cometa-rs`. Flight files default to `Documents\cometa-rs` or the `cometa` folder on an available removable drive. **Settings › System › About** displays the actual paths. On macOS, the default is `~/.cometa-rs`. Use the same data folders when updating an existing installation.
+On Windows, configuration lives in `%LOCALAPPDATA%\cometa-rs`, including offline maps in `maps\`. Flight files default to `Documents\cometa-rs` or the `cometa` folder on an available removable drive. Dual recordings go to `video-*` folders, and the mission journal and reports to `missions` and `reports`. While a drone position is known, Cometa writes `ultima-posicion.json` and appends to `posiciones-YYYY-MM-DD.csv` there about once per second, with the drone, pilot and take-off positions. **Settings › System › About** displays the actual paths. On macOS, the default is `~/.cometa-rs`. Use the same data folders when updating an existing installation.
