@@ -251,7 +251,6 @@ impl Sim {
 
     /// The buttons of the flight rail. A refused command says why.
     pub fn command(&mut self, cmd: Command, cfg: &SimConfig) -> Option<Note> {
-        self.engaged = true;
         match cmd {
             Command::Takeoff if self.phase == Phase::Landed => {
                 if self.soc <= f64::from(cfg.batt_land_soc) {
@@ -299,6 +298,9 @@ impl Sim {
             }
             _ => {}
         }
+        // Solo un comando que actuó suelta el simulador: un rechazo no debe
+        // arrastrar la velocidad de partida.
+        self.engaged = true;
         None
     }
 
@@ -1376,6 +1378,23 @@ mod tests {
     }
 
     #[test]
+    fn a_refused_takeoff_leaves_the_sim_frozen() {
+        // Arranca ya en el aire: despegar no hace nada y no debe soltar el simulador.
+        let mut sim = Sim::new(&demo_snapshot());
+        let note = sim.command(Command::Takeoff, &cfg()).expect("a refusal");
+        assert!(note.text.starts_with("El dron ya está en el aire"));
+        assert!(!sim.engaged(), "a refusal must not engage the sim");
+        assert_eq!(sim.vel, [0.0; 3], "no residual speed");
+        assert_eq!(sim.flight_s, 0.0);
+        assert_eq!(sim.soc, 100.0);
+        // En tierra, aterrizar tampoco lo suelta.
+        let mut sim = Sim::new(&landed());
+        let note = sim.command(Command::Land, &cfg()).expect("a refusal");
+        assert!(note.text.starts_with("El dron está en tierra"));
+        assert!(!sim.engaged());
+    }
+
+    #[test]
     fn frozen_until_the_pilot_moves() {
         let start = demo_snapshot();
         let mut sim = Sim::new(&start);
@@ -1440,7 +1459,7 @@ mod tests {
     fn low_battery_lands_and_throttle_cancels_it_once() {
         let mut sim = Sim::new(&demo_snapshot());
         let mut c = cfg();
-        c.batt_land_soc = 61;
+        c.batt_land_soc = 99;
         let mut notes = Vec::new();
         for _ in 0..600 {
             notes.extend(sim.step(0.05, &sticks(0.0, 0.0, 0.0, 0.1), &c));
@@ -1561,7 +1580,7 @@ mod tests {
 
         let mut sim = Sim::new(&demo_snapshot());
         let mut c = cfg();
-        c.batt_land_soc = 99;
+        c.batt_land_soc = 100;
         let notes = fly(&mut sim, 0.1, &sticks(0.0, 0.0, 0.0, 0.1), &c);
         assert!(notes.contains(&Note::warn("Aterrizaje automático por batería")));
         sim.command(Command::GoHome, &c);
