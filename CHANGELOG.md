@@ -3,6 +3,33 @@
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 0.x
 (siguiendo semver, cambios no compatibles suben el minor).
 
+## [0.10.0] — 2026-12-13
+
+### Cometa for Windows
+
+The demo now flies over real ground. The simulator's camera shows IGN's PNOA aerial
+photo of a dehesa north of Madrid, where the demo drone now takes off: holm oaks, dirt
+tracks and clearings instead of drawn fields. The photo ships inside cometa.exe and works
+offline. The credit «PNOA · IGN / CNIG · CC BY 4.0 scne.es» stays on the video while the
+simulator camera is on screen.
+
+### Novedades
+
+- **Suelo real en el vuelo simulado.** La cámara del simulador muestra la ortofoto PNOA
+  del IGN en vez del paisaje dibujado, y el despegue de la demo pasa de la Puerta del Sol a
+  un claro junto a un camino en una dehesa al norte de Madrid. La foto va dentro de
+  cometa.exe (3,3 MB) en tres niveles de detalle: unos 520 m alrededor del despegue a
+  23 cm por píxel, 1,6 km a 91 cm y 6,5 km a 3,6 m. Más allá, el terreno se funde con su
+  color medio y la bruma. Encinas y caminos son reales, pero se ven planos, y al volar muy
+  bajo un grano fino sustituye al detalle que la foto no tiene.
+- La atribución «PNOA · IGN / CNIG · CC BY 4.0 scne.es» aparece abajo a la izquierda del
+  vídeo mientras se ve la cámara del simulador. `scripts/build-demo-ortho.py` regenera las
+  imágenes desde el servicio WMTS del IGN.
+
+### Dependencias
+
+- Sin cambios.
+
 ## [0.9.0] — 2026-12-13
 
 ### Cometa for Windows

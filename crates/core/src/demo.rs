@@ -5,11 +5,17 @@ use crate::flight::{decode_battery, decode_gimbal, decode_home_point, decode_osd
 use crate::session::{Snapshot, Stage};
 use crate::video::RgbFrame;
 
+/// Take-off point of the demo (lat, lon): a clearing beside a dirt track in a dehesa
+/// north of Madrid, in the middle of the aerial photo under the simulator.
+pub const HOME: [f64; 2] = [40.62365, -3.63916];
+/// Where the demo drone starts: about 48 m south-south-east of home.
+pub const START: [f64; 2] = [HOME[0] - 0.0004, HOME[1] + 0.0002];
+
 /// Snapshot de la sesión simulada (mismos valores que la demo del original).
 pub fn demo_snapshot() -> Snapshot {
     let mut osd_payload = [0u8; 39];
-    osd_payload[0..8].copy_from_slice(&(-3.7038f64).to_le_bytes());
-    osd_payload[8..16].copy_from_slice(&40.4168f64.to_le_bytes());
+    osd_payload[0..8].copy_from_slice(&START[1].to_le_bytes());
+    osd_payload[8..16].copy_from_slice(&START[0].to_le_bytes());
     osd_payload[16..18].copy_from_slice(&124i16.to_le_bytes()); // 12.4 m
     osd_payload[18..20].copy_from_slice(&22i16.to_le_bytes()); // vgx 2.2
     osd_payload[20..22].copy_from_slice(&(-14i16).to_le_bytes()); // vgy -1.4
@@ -33,8 +39,8 @@ pub fn demo_snapshot() -> Snapshot {
     let gimbal = decode_gimbal(&gimbal_payload);
 
     let mut home_payload = [0u8; 24];
-    home_payload[0..8].copy_from_slice(&(-3.7040f64).to_le_bytes());
-    home_payload[8..16].copy_from_slice(&40.4172f64.to_le_bytes());
+    home_payload[0..8].copy_from_slice(&HOME[1].to_le_bytes());
+    home_payload[8..16].copy_from_slice(&HOME[0].to_le_bytes());
     home_payload[20..22].copy_from_slice(&0x0001u16.to_le_bytes());
     let home = decode_home_point(&home_payload);
 

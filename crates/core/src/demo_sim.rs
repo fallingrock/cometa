@@ -1,8 +1,9 @@
 //! Demo flight simulator: the demo drone flies with the pilot's own sticks.
 //!
 //! GPS-mode physics with inertia, wind and battery drain, the safety rules of the Neo
-//! engine (battery landing, geofence, RTH, 120 m ceiling) and a synthetic FPV camera
-//! painted on its own thread into the same `frame_slot` a real decoder fills.
+//! engine (battery landing, geofence, RTH, 120 m ceiling) and an FPV camera over IGN's
+//! aerial photo (`demo_ortho`), painted on its own thread into the same `frame_slot` a
+//! real decoder fills. Away from the photo it draws fields, a road and trees.
 //! `step` takes the elapsed time, so tests fly it with fixed steps.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,11 +12,12 @@ use std::time::{Duration, Instant};
 
 use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Stroke, Transform};
 
+use crate::demo_ortho::{Photo, Placed};
 use crate::flight::{GimbalPos, CH_CENTER, CH_MAX, NEUTRAL_STICKS};
 use crate::session::Snapshot;
 use crate::video::{RgbFrame, VideoWorker};
 
-const M_PER_DEG: f64 = 111_320.0;
+pub(crate) const M_PER_DEG: f64 = 111_320.0;
 /// Horizontal speed at full stick with gain 1.0 (sport); the normal gain scales it down.
 const MAX_SPEED: f64 = 14.0;
 const MAX_CLIMB: f64 = 3.0;
@@ -140,6 +142,8 @@ pub struct Pose {
     pub time: f64,
     /// 0 frozen, 1 flying: propwash wobble of the picture.
     pub shake: f64,
+    /// Home (lat, lon): where the camera finds the aerial photo.
+    pub home: [f64; 2],
 }
 
 pub struct Sim {
@@ -183,7 +187,7 @@ impl Sim {
     /// pilot moves a stick or gives a command, so captures of the demo do not change.
     pub fn new(start: &Snapshot) -> Self {
         let osd = start.osd.as_ref();
-        let here = osd.map_or([40.4168, -3.7038], |o| [o.lat, o.lon]);
+        let here = osd.map_or(crate::demo::START, |o| [o.lat, o.lon]);
         let home = start
             .home
             .filter(|h| h.homepoint_set)
@@ -721,6 +725,7 @@ impl Sim {
             } else {
                 0.0
             },
+            home: self.home,
         }
     }
 }
@@ -734,6 +739,12 @@ const HFOV_TAN: f64 = 1.0;
 const HAZE: [f64; 3] = [198.0, 211.0, 224.0];
 const ZENITH: [f64; 3] = [78.0, 132.0, 204.0];
 const FOG_M: f64 = 420.0;
+/// Over the aerial photo the air is clearer: the real landscape reaches further.
+const FOG_PHOTO_M: f64 = 1100.0;
+/// A glancing pixel is filtered over at most this many times its width.
+const ANISO: f64 = 4.0;
+/// Radius of the take-off pad, painted over the photo too.
+const PAD_R: f64 = 2.3;
 /// Sun from the south-west, 35° up.
 const SUN: [f64; 3] = [-0.579, -0.579, 0.574];
 /// Asphalt road running east-west, north of home.
@@ -810,10 +821,11 @@ impl Camera {
     }
 }
 
-/// One FPV frame (RGB24) seen from `p`.
-pub fn render(p: &Pose, w: u32, h: u32) -> RgbFrame {
+/// One FPV frame (RGB24) seen from `p`, over the aerial photo when home is on it.
+pub fn render(p: &Pose, w: u32, h: u32, photo: Option<&Photo>) -> RgbFrame {
     let (w, h) = (w.max(2), h.max(2));
     let cam = Camera::new(p, w, h);
+    let photo = photo.and_then(|ph| ph.around(p.home));
     let Some(mut px) = Pixmap::new(w, h) else {
         return RgbFrame {
             rgb: vec![0; (w * h * 3) as usize],
@@ -821,8 +833,17 @@ pub fn render(p: &Pose, w: u32, h: u32) -> RgbFrame {
             height: h,
         };
     };
-    paint_world(&cam, p.time, px.data_mut(), w as usize, h as usize);
-    paint_trees(&cam, &mut px);
+    paint_world(
+        &cam,
+        p.time,
+        photo.as_ref(),
+        px.data_mut(),
+        w as usize,
+        h as usize,
+    );
+    if photo.is_none() {
+        paint_trees(&cam, &mut px);
+    }
     let rgb = px
         .data()
         .as_chunks::<4>()
@@ -838,17 +859,32 @@ pub fn render(p: &Pose, w: u32, h: u32) -> RgbFrame {
 }
 
 /// Sky and ground, one ray per pixel against the flat ground plane, in bands of rows.
-fn paint_world(cam: &Camera, time: f64, data: &mut [u8], w: usize, h: usize) {
+fn paint_world(
+    cam: &Camera,
+    time: f64,
+    photo: Option<&Placed>,
+    data: &mut [u8],
+    w: usize,
+    h: usize,
+) {
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get().clamp(1, 4));
     let band = h.div_ceil(threads).max(1);
     std::thread::scope(|s| {
         for (k, rows) in data.chunks_mut(band * w * 4).enumerate() {
-            s.spawn(move || paint_rows(cam, time, rows, w, k * band));
+            s.spawn(move || paint_rows(cam, time, photo, rows, w, k * band));
         }
     });
 }
 
-fn paint_rows(cam: &Camera, time: f64, rows: &mut [u8], w: usize, y0: usize) {
+fn paint_rows(
+    cam: &Camera,
+    time: f64,
+    photo: Option<&Placed>,
+    rows: &mut [u8],
+    w: usize,
+    y0: usize,
+) {
+    let fog = if photo.is_some() { FOG_PHOTO_M } else { FOG_M };
     for (dy, line) in rows.chunks_exact_mut(w * 4).enumerate() {
         let y = y0 + dy;
         let sy = (cam.h / 2.0 - y as f64 - 0.5) * cam.k;
@@ -870,12 +906,33 @@ fn paint_rows(cam: &Camera, time: f64, rows: &mut [u8], w: usize, y0: usize) {
             } else {
                 let t = -cam.pos[2] / d[2];
                 let dist = t * len;
-                let g = ground(cam.pos[0] + t * d[0], cam.pos[1] + t * d[1], dist);
-                mix(g, HAZE, 1.0 - (-dist / FOG_M).exp())
+                let (e, n) = (cam.pos[0] + t * d[0], cam.pos[1] + t * d[1]);
+                let g = match photo {
+                    Some(ph) if e.hypot(n) >= PAD_R => {
+                        // Ground under the pixel: its width across the ray, longer
+                        // along it at a glancing angle.
+                        let across = dist * cam.k / len;
+                        photo_ground(ph, e, n, across.max(across * len / -d[2] / ANISO))
+                    }
+                    _ => ground(e, n, dist),
+                };
+                mix(g, HAZE, 1.0 - (-dist / fog).exp())
             };
             line[x * 4..x * 4 + 4].copy_from_slice(&[c[0] as u8, c[1] as u8, c[2] as u8, 255]);
         }
     }
+}
+
+/// The photo under a pixel. Closer than its own 23 cm pixels it would only blur, so
+/// fine grain stands in for the detail it lacks.
+fn photo_ground(ph: &Placed, e: f64, n: f64, foot: f64) -> [f64; 3] {
+    let c = ph.ground(e, n, foot);
+    let zoom = 1.0 - foot / ph.finest_m();
+    if zoom <= 0.0 {
+        return c;
+    }
+    let grain = value_noise(e * 4.0, n * 4.0) + 0.5 * value_noise(e * 11.0, n * 11.0) - 0.75;
+    shade(c, grain * 0.16 * zoom)
 }
 
 fn sky(d: [f64; 3], len: f64, pos: [f64; 3], time: f64) -> [f64; 3] {
@@ -952,7 +1009,7 @@ fn ground(x: f64, y: f64, dist: f64) -> [f64; 3] {
         0.0
     };
     let r = x.hypot(y);
-    if r < 2.3 {
+    if r < PAD_R {
         return pad(x, y, r);
     }
     let dy = (y - ROAD_Y).abs();
@@ -1199,7 +1256,7 @@ fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-fn mix(a: [f64; 3], b: [f64; 3], t: f64) -> [f64; 3] {
+pub(crate) fn mix(a: [f64; 3], b: [f64; 3], t: f64) -> [f64; 3] {
     [
         a[0] + (b[0] - a[0]) * t,
         a[1] + (b[1] - a[1]) * t,
@@ -1257,10 +1314,11 @@ impl Feed {
         let handle = std::thread::Builder::new()
             .name("cometa-demo-fpv".into())
             .spawn(move || {
+                let photo = Photo::load();
                 while !flag.load(Ordering::Acquire) {
                     let t0 = Instant::now();
                     let p = *pose.lock().unwrap_or_else(|e| e.into_inner());
-                    let frame = render(&p, size.0, size.1);
+                    let frame = render(&p, size.0, size.1, photo.as_ref());
                     *worker.frame_slot.lock().unwrap() = Some(frame);
                     std::thread::sleep(Duration::from_millis(33).saturating_sub(t0.elapsed()));
                 }
@@ -1534,20 +1592,62 @@ mod tests {
     #[test]
     #[ignore = "timing: cargo test --release -p cometa-core fpv_frame_cost -- --ignored --nocapture"]
     fn fpv_frame_cost() {
+        let t = Instant::now();
+        let photo = Photo::load();
+        println!("photo load: {:.0} ms", t.elapsed().as_secs_f64() * 1000.0);
         let pose = Pose {
             up: 20.0,
             yaw: 300.0,
             gimbal: -20.0,
+            home: crate::demo::HOME,
             ..Pose::default()
         };
-        render(&pose, 960, 540);
-        let t = Instant::now();
-        for i in 0..30 {
-            let time = f64::from(i) / 30.0;
-            render(&Pose { time, ..pose }, 960, 540);
+        for (name, ph) in [("drawn", None), ("photo", photo.as_ref())] {
+            render(&pose, 960, 540, ph);
+            let t = Instant::now();
+            for i in 0..30 {
+                let time = f64::from(i) / 30.0;
+                render(&Pose { time, ..pose }, 960, 540, ph);
+            }
+            let ms = t.elapsed().as_secs_f64() * 1000.0 / 30.0;
+            println!("fpv 960x540 {name}: {ms:.1} ms/frame");
         }
-        let ms = t.elapsed().as_secs_f64() * 1000.0 / 30.0;
-        println!("fpv 960x540: {ms:.1} ms/frame");
+    }
+
+    #[test]
+    fn over_the_photo_the_camera_sees_the_real_ground_and_still_the_pad() {
+        let photo = Photo::load().expect("bundled photo");
+        let pose = Pose {
+            up: 30.0,
+            yaw: 30.0,
+            gimbal: -30.0,
+            home: crate::demo::HOME,
+            ..Pose::default()
+        };
+        let real = render(&pose, 160, 90, Some(&photo));
+        let away = Pose {
+            home: [0.0, 0.0],
+            ..pose
+        };
+        let drawn = render(&away, 160, 90, None);
+        assert_eq!(render(&away, 160, 90, Some(&photo)).rgb, drawn.rgb);
+        // The lower half is ground in both: real dehesa against drawn fields.
+        let half = 45 * 160 * 3;
+        let diff = real.rgb[half..]
+            .iter()
+            .zip(&drawn.rgb[half..])
+            .map(|(a, b)| f64::from(a.abs_diff(*b)))
+            .sum::<f64>()
+            / (real.rgb.len() - half) as f64;
+        assert!(diff > 20.0, "the photo looks like the drawing: {diff:.1}");
+        let down = Pose {
+            up: 3.0,
+            gimbal: -90.0,
+            ..pose
+        };
+        let f = render(&down, 160, 90, Some(&photo));
+        let i = (45 * 160 + 80) * 3;
+        assert!(f.rgb[i] > 200, "the H crossbar is under the drone");
     }
 
     #[test]
@@ -1558,7 +1658,7 @@ mod tests {
             gimbal: 0.0,
             ..Pose::default()
         };
-        let f = render(&pose, 160, 90);
+        let f = render(&pose, 160, 90, None);
         assert_eq!(f.rgb.len(), 160 * 90 * 3);
         let at = |x: usize, y: usize| {
             let i = (y * 160 + x) * 3;
@@ -1574,7 +1674,7 @@ mod tests {
             gimbal: -90.0,
             ..Pose::default()
         };
-        let f = render(&down, 160, 90);
+        let f = render(&down, 160, 90, None);
         let i = (45 * 160 + 80) * 3;
         assert!(f.rgb[i] > 200, "the H crossbar is under the drone");
     }

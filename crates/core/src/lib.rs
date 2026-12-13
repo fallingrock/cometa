@@ -12,6 +12,7 @@ pub mod cred_usb;
 pub mod crsf;
 pub mod decode;
 pub mod demo;
+pub mod demo_ortho;
 pub mod demo_sim;
 pub mod demo_video;
 pub mod detect;

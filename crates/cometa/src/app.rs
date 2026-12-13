@@ -4284,6 +4284,23 @@ impl CometaApp {
                 }
             }
         }
+        // The simulator's camera shows IGN's aerial photo: CC BY 4.0 asks for the credit.
+        if self.video_tex.is_some()
+            && !self.menu_open
+            && self.demo.as_ref().is_some_and(|d| d.fpv.is_some())
+        {
+            let floor = if self.immersive {
+                rect.bottom() - CONTROLS_H
+            } else {
+                vrect.bottom()
+            };
+            hud::credit(
+                &ui.painter_at(vrect),
+                vrect,
+                floor,
+                cometa_core::atlas::Layer::Aerial.credit(),
+            );
+        }
         let hud_info = HudInfo {
             snap: Some(&self.snapshot),
             video_live: self.video_live,

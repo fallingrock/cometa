@@ -17,6 +17,12 @@ Los créditos no implican respaldo de los autores a Cometa.
 
 ## Incluido en el ejecutable
 
+- **Ortofoto PNOA** bajo el simulador de la demo: tres mosaicos de una dehesa al norte
+  de Madrid (`crates/core/assets/demo-ortho-z*.jpg`), del servicio WMTS PNOA-MA del
+  [IGN / CNIG](https://pnoa.ign.es/web/portal/pnoa-imagen/visualizadores-y-servicios-web),
+  [CC BY 4.0 scne.es](https://www.scne.es/). Cometa muestra el crédito «PNOA · IGN / CNIG ·
+  CC BY 4.0 scne.es» sobre el vídeo del simulador. Los regenera
+  `scripts/build-demo-ortho.py`.
 - **Noto Sans SC**. Subconjunto tipográfico para la interfaz de Cometa,
   generado a partir de [Google Fonts](https://github.com/google/fonts/tree/main/ofl/notosanssc),
   peso 450. SIL Open Font License 1.1 en crates/cometa/assets/fonts/OFL-SC.txt.

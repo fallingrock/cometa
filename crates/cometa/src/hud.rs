@@ -48,6 +48,19 @@ fn shadow_text(
     painter.text(pos, align, text, font, color);
 }
 
+/// Licence credit of the picture, bottom-left of the video and above `floor`.
+pub fn credit(painter: &Painter, video: Rect, floor: f32, text: &str) {
+    let pos = Pos2::new(video.left() + 10.0, video.bottom().min(floor) - 8.0);
+    shadow_text(
+        painter,
+        pos,
+        Align2::LEFT_BOTTOM,
+        text,
+        medium(FONT_SMALL),
+        HUD_MUT,
+    );
+}
+
 fn line(painter: &Painter, pts: &[Pos2], color: Color32, width: f32) {
     painter.add(egui::Shape::line(
         pts.to_vec(),
