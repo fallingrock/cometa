@@ -14,6 +14,8 @@ Cometa es una estación de tierra de código abierto para PC con Windows y conso
 
 _Cabina, Ajustes y Replay en Cometa 0.6.0. La demo usa telemetría simulada e imagen aérea generada con IA. [Ver el vídeo](https://josete734.github.io/cometa/es/#flight-deck) · [WebP animado](docs/img/demo.webp)._
 
+**En desarrollo · 0.7.0** — [Prueba el HUD a pantalla completa, la demo de campo y la descarga de visión RGB](docs/field-preview.md#guía-de-campo). El enlace de descarga sigue apuntando a la última versión publicada.
+
 ## Compatibilidad de drones
 
 | Dron o ecosistema | Estado en la app de Windows | Pruebas |

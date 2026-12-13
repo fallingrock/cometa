@@ -1,6 +1,6 @@
 # Preguntas frecuentes y solución de problemas
 
-Respuestas basadas en el código de Cometa 0.6.0. Para el primer vuelo, ve a [primer-vuelo.md](primer-vuelo.md); para instalar, a [instalar.md](instalar.md); para el detalle de pantallas y teclas, a [uso.md](uso.md).
+Guía de la 0.6.0 con cambios de la 0.7.0 en desarrollo. [Primer vuelo](primer-vuelo.md) · [Instalación](instalar.md) · [Guía de campo](field-preview.md#guía-de-campo).
 
 ## Índice
 
@@ -27,14 +27,16 @@ Respuestas basadas en el código de Cometa 0.6.0. Para el primer vuelo, ve a [pr
 ## 1. ¿Qué drones son compatibles?
 
 - **DJI Neo (Wi-Fi):** el único verificado en campo, con el dron en el suelo según el autor. El vuelo libre no está validado.
-- **ELRS / CRSF (por serie):** se puede conectar desde CONEXIÓN, pero **no se ha probado con hardware real**. Solo envía sticks y recibe telemetría: no despega ni aterriza por comando (se arma con el AUX del mando), ni tiene vídeo propio, RTH, geocerca o aterrizaje por batería.
+- **ELRS / CRSF** se conecta por una interfaz serie compatible. Solo se ha probado con simulación. El perfil BETAFPV separa la entrada de vídeo y la de radio. No permite despegue, aterrizaje automático ni retorno.
 - **Betaflight y MAVLink:** los drivers existen en el código, pero la app los muestra como «En desarrollo» y no se pueden conectar.
 
 Más detalle en [DRIVERS.md](DRIVERS.md).
 
 ## 2. ¿Necesita internet?
 
-Para volar, no. El enlace con el Neo es Bluetooth más Wi-Fi directo con el dron. Internet solo se usa en:
+La demo integrada, la inferencia local y el enlace directo no requieren internet. Sí lo usan estas funciones.
+
+- **Descargar RGB** en la 0.7.0 obtiene el modelo de Hugging Face solo si lo solicitas. La verificación de archivos es local.
 
 - **Buscar actualizaciones** (al arrancar, desactivable en Ajustes › Sistema › Actualizaciones › «Buscar al arrancar»). GitHub ve tu IP.
 - **ASISTENTE** con OpenAI, Anthropic, QDivZero o NaN builders: envía telemetría, la posición redondeada a ~100 m, el último informe de vuelo y los últimos avistamientos. Con Ollama (local) no sale nada del equipo.
@@ -140,13 +142,13 @@ REPLAY (F4) no reproduce vídeo: dibuja altitud, batería y enlace desde un CSV 
 
 ## 16. La pestaña VISIÓN dice «no disponible»
 
-La detección es **experimental** y está desactivada por defecto. La release solo trae `cometa.exe`: ni ONNX Runtime, ni DirectML, ni modelos. Para usarla debes colocar junto al ejecutable `onnxruntime.dll` (o definir `ORT_DYLIB_PATH`) y una carpeta `models/` con los `.onnx` (y, si quieres el catálogo completo, su `manifest.json`). Actívala en VISIÓN: el chip pasa de «apagada» a «no disponible» y muestra el motivo exacto («modelo no encontrado», «onnxruntime no carga»). Sin ellos, el resto de la app funciona con normalidad.
+En la versión 0.7.0 en desarrollo abre **F2**, revisa el estado de cada archivo y pulsa **Verificar**. **Descargar RGB** obtiene el modelo YOLO26n. Si el archivo está verificado pero falta el motor, comprueba ONNX Runtime y el proveedor de ejecución en [Visión](vision.md).
 
 Los modelos M2 (copas), M3 (especie) y M4 (salud del árbol) están declarados en el manifest, pero no hay código para puntos ni clasificación; el modo Censo aparece en la interfaz, pero no hace un censo real. Vigilancia e Incendio usan el detector de cajas, pero con modelos multiclase solo se conserva la clase 0 (ver «Límites» en [vision.md](vision.md)).
 
 ## 17. ¿Cómo pruebo Cometa sin dron?
 
-Lanza `cometa.exe --demo`. Es una sesión simulada con vídeo sintético o un archivo en bucle, y arranca sin SEGURO. No está en la interfaz, solo por línea de comandos. Sirve para ver la interfaz, no para validar el decodificador HEVC real. Para comprobar el motor de failsafes sin dron existe `cometa.exe --firefight` (5 casos, salida 0 si todos pasan).
+Ejecuta `cometa.exe --demo` o, en la 0.7.0, pulsa **F9** desde inicio. La [demo de campo](field-preview.md#presentación-sin-dron) permite navegar por el vídeo sin conectar un dron. Las guías son ilustrativas.
 
 En la release de Windows el ejecutable es de subsistema GUI: `--version`, `--selftest` y `--firefight` solo muestran salida si la rediriges, por ejemplo con `Start-Process -Wait -RedirectStandardOutput`.
 

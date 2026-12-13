@@ -1,6 +1,6 @@
 # Guía de uso de la interfaz
 
-Esta guía muestra Cometa 0.6.0. En la versión anterior, la 0.5.0, los ajustes estaban en una sola página. Consulta también las guías de [instalación](instalar.md) y [primer vuelo](primer-vuelo.md).
+Las capturas originales corresponden a Cometa 0.6.0. La [guía de campo de la 0.7.0 en desarrollo](field-preview.md#guía-de-campo) muestra la nueva interfaz. El menú ocupa la ventana completa y el selector de idioma está debajo de la navegación.
 
 Cometa arranca en **SEGURO** y espera a que lo armes en cada sesión. La excepción es `--demo`, que simula una sesión sin dron.
 
@@ -34,7 +34,7 @@ En el enlace Wi-Fi verás estos controles de arriba abajo.
 | **SEGURO / ARMADO** | Alterna el modo solo vídeo. Subtítulos: «toca para armar», «mandos activos», «sin enlace», «simulado». |
 | **DESPEGAR** (Y · T) | Despega. Mientras vuelas se sustituye por el panel verde «En vuelo». |
 | **VOLVER A CASA** (RTH) | Solo con botón en pantalla, sin tecla ni botón de mando. Pide confirmación («VOLVER Y ATERRIZAR»). |
-| **Visión** | Activa o desactiva la detección e indica si está simulada, falta un motor o hay modelos activos. |
+| **Visión** | Activa la detección local e indica si está apagada, cargando, sin motor o con modelos activos. |
 | **ATERRIZAR** (B · L) | Descenso con el acelerador al mínimo. |
 | **ATERRIZAR YA** (MANTENER 1 s) | Aterrizaje forzado. Solo está activo con los motores en marcha. |
 
@@ -92,18 +92,18 @@ La cabecera y **Cerrar** permanecen visibles mientras desplazas el contenido. Co
 El selector distingue cuatro enlaces. En la demo verás una lista de comprobación simulada. Para establecer una conexión física, arranca Cometa sin `--demo`.
 
 - **DJI Neo (Wi-Fi)**: la única verificada en campo. Botón principal **CONECTAR POR BLUETOOTH**, más DESCONECTAR, REEMPAREJAR y una lista de comprobación. Un bloque plegado «Conexión manual (Wi-Fi)» ofrece SSID y CLAVE y los botones **WI-FI + UDP** y **SOLO UDP**.
-- **ELRS (CRSF)**: **CONECTAR ELRS** sobre un puerto serie (baudios 400k o 921k, canal de armado CH5 a CH8), más la sección de capturadora HDMI. Está implementado pero no se ha probado con hardware real. Solo envía sticks y telemetría: no despega ni aterriza (se arma con el canal AUX), no tiene vídeo propio, RTH ni REC.
+- **BETAFPV** agrupa la capturadora HDMI y el puerto serie CRSF. La radio y la imagen se comprueban por separado. [Límites del perfil Meteor75 Pro P1](field-preview.md#vídeo-y-mando-por-separado).
 - **Betaflight** y **MAVLink**: marcados «En desarrollo». Los drivers existen en el código, pero no se pueden conectar desde la aplicación.
 
-En **Ajustes › Enlaces** y en la ficha ELRS, Cometa busca puertos y capturadoras en segundo plano. Si hay varios puertos, selecciona el del módulo. Pulsa **Buscar** para actualizar la lista después de conectar un dispositivo.
+En **Ajustes › Enlaces** y en la ficha BETAFPV, Cometa busca puertos y capturadoras en segundo plano. Si hay varios puertos, selecciona el del módulo. Pulsa **Buscar** para actualizar la lista después de conectar un dispositivo.
 
-Durante una sesión ELRS, la cabina muestra el estado de **SEGURO** fijado al conectar y ofrece acceso al vídeo externo por HDMI. **Gas mínimo** (L) mantiene el gas al mínimo hasta cerrar la sesión. Este enlace carece de aterrizaje automático. Consulta los [límites de ELRS](DRIVERS.md#elrs--crsf).
+En ELRS cada conexión arranca en **SEGURO**. El control requiere confirmación, un mando físico y telemetría reciente. **Gas mínimo** (L) mantiene el gas al mínimo hasta cerrar la sesión. No equivale a un aterrizaje automático.
 
 ### Visión (F2)
 
 ![Selección de modos y motores de Visión](img/vision-ajustes.jpg)
 
-Detección en directo sobre el vídeo. **Experimental y apagada por defecto**; informa, nunca toca el vuelo. Al activarla desde esta pestaña sale el aviso «YOLO experimental: revisa cada aviso».
+Detección en directo sobre el vídeo. Es experimental y está apagada por defecto. No interviene en el control de vuelo.
 
 - Interruptor **Activar detección**.
 - Elección del modo (Vigilancia, Censo, Incendio) y de los motores. Se pueden marcar varios a la vez.
@@ -111,7 +111,7 @@ Detección en directo sobre el vídeo. **Experimental y apagada por defecto**; i
 - **MARCAR AVISTAMIENTO**: guarda una foto del fotograma con las cajas y el GPS si lo hay.
 - «Avanzado · umbral»: confianza mínima (0,25 por defecto, de 0,05 a 0,95).
 
-La release no incluye modelos ni las DLL de ONNX Runtime y DirectML: las DLL van junto al ejecutable; los modelos, en `models\` junto al ejecutable (o en `COMETA_MODELS_DIR`). Detalle en [vision.md](vision.md) y [MODELO-REGISTRO.md](MODELO-REGISTRO.md). Si algo falta, el chip indica «no disponible» con el motivo y el resto de la aplicación sigue funcionando.
+En la 0.7.0, **Descargar RGB** instala YOLO26n. **Verificar** comprueba los ficheros locales. ONNX Runtime y DirectML se instalan por separado. Consulta [Visión](vision.md) y el [registro de modelos](MODELO-REGISTRO.md).
 
 ### Registro (F3)
 
@@ -207,6 +207,8 @@ La tabla corresponde al enlace Wi-Fi. En ELRS, revisa **Ajustes › Atajos** par
 | H | Ocultar o mostrar cinta de rumbo y horizonte |
 | M | Abrir o cerrar el menú |
 | Tab | Alternar NORMAL / SPORT |
+| F8 | Ampliar el vídeo con HUD esencial o volver a la cabina |
+| F9 | Entrar o salir de la demo de campo |
 | F11 | Pantalla completa (Windows arranca así) |
 | F1…F7 | Abrir el menú en esa pestaña |
 | Esc | Cierra el diálogo de confirmación, luego el menú; en vuelo pregunta «¿SALIR EN VUELO?»; en cualquier otro caso cierra Cometa |
@@ -258,9 +260,9 @@ Puedes guardar los ajustes actuales como perfil propio (hasta 8; al pasar de 8 s
 
 ## Modo demo
 
-Se activa solo desde la línea de comandos, con `cometa.exe --demo`; no hay forma de llegar desde la interfaz. Simula una sesión sin dron: telemetría sintética, un patrón de vídeo animado y una detección falsa. Arranca **sin** SEGURO (no hay dron que proteger), con **DEMO** junto al nombre de la app y **Sesión simulada** en ámbar.
+En la 0.7.0, pulsa **Probar demo** o **F9** sin dron ni capturadora. También se admite `cometa.exe --demo`. El vídeo incluye bosque, fauna, humo e incendio. Puedes pausar y saltar de capítulo. La telemetría es simulada y las marcas **GUÍA** desaparecen al activar Visión.
 
-En **Ajustes › Vídeo** aparece el grupo **Modo demo** con **ELEGIR VÍDEO…** (mp4, mkv, mov, hevc, webm) para reproducir un archivo en bucle, y **QUITAR** para volver al patrón. En la demo, el indicador REC es simulado y no se guarda un vídeo. No sirve para validar la ruta de vídeo real del dron.
+En **Ajustes › Vídeo** puedes desactivar la guía, reproducir tu propio archivo en bucle y volver al vídeo incluido. Consulta la [guía de la demo](field-preview.md#presentación-sin-dron).
 
 ## Informe de vuelo
 

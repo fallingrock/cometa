@@ -2,7 +2,7 @@
 
 [Documentation](README.md) · [Castellano](../uso.md)
 
-Cometa displays its controls in Spanish. This guide uses the labels you will see in Cometa 0.6.0. Version 0.5.0 grouped all settings on one page. You can try the [demo](first-session.md#try-the-flight-deck) without connecting hardware.
+Screenshots and Spanish control labels refer to 0.6.0. In the [0.7.0 field preview](../field-preview.md), choose a language at the bottom of the full-window menu. English, French, German, Russian, Catalan and Simplified Chinese are available alongside Spanish. Translations are in review.
 
 ## Flight deck
 
@@ -28,6 +28,8 @@ The bottom strip pairs each reading with its unit and shows a dash for missing v
 | **F7** | Assistant (**Asistente**) |
 | **H** | Toggle heading tape and artificial horizon |
 | **P** / **R** | Photo / start or stop recording when supported |
+| **F8** | Enter or leave full-screen video with a minimal HUD (0.7.0) |
+| **F9** | Start or end the offline field demo (0.7.0) |
 | **F11** | Toggle fullscreen |
 
 For connection controls, gamepad mappings and flight commands, see the [detailed controls reference](../uso.md) and [safety guide](first-session.md).
@@ -65,7 +67,7 @@ In **Registro** (F3), combine a minimum severity with a time or message search. 
 
 **Visión** runs experimental ONNX detection on the local machine and shows boxes on the video. Enable it from **F2** after installing ONNX Runtime and the model files. On Windows, put `onnxruntime.dll` next to the executable or set `ORT_DYLIB_PATH`. Put `DirectML.dll` next to the executable for optional GPU acceleration. Place the models and their optional `manifest.json` in the `models/` directory next to the executable. See the [Vision reference](../vision.md) and [model registry](../MODELO-REGISTRO.md) for model formats and limits.
 
-The demo labels its simulated detections **VISIÓN · DEMO**. On a real feed, results depend on the installed model. Review detections before using them.
+In 0.7.0 use **F2 → Download RGB** to fetch and verify YOLO26n, then enable detection. The demo displays scene annotations as **GUIDE** only while detection is off. With Vision enabled the boxes come from the selected ONNX models. [See the demo and check the execution provider](../field-preview.md#tell-a-guide-from-a-detection).
 
 ## Assistant
 

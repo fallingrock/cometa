@@ -1,6 +1,6 @@
 # Drivers
 
-Qué drones y enlaces sabe manejar Cometa, en qué estado está cada uno y cómo encaja un driver en el controlador. Todo lo de aquí está comprobado contra el código de la versión 0.6.0. Se indica qué falta por probar con hardware real.
+Qué drones y enlaces sabe manejar Cometa, en qué estado está cada uno y cómo encaja un driver en el controlador. Incluye las novedades de la 0.7.0 en desarrollo. Se indica qué falta por probar con hardware real.
 
 [Portada en castellano](../README.es.md) · [English compatibility guide](COMPATIBILITY.md) · [Pruebas simuladas](SITL.md) · [Arquitectura](arquitectura.md)
 
@@ -9,8 +9,8 @@ Qué drones y enlaces sabe manejar Cometa, en qué estado está cada uno y cómo
 | Driver | Enlace | Estado | Conectable desde la app |
 |---|---|---|---|
 | DJI Neo (primera generación) | Wi-Fi + UDP (BLE para emparejar) | Compatible y probado con hardware en tierra | Sí (CONEXIÓN › DJI Neo) |
-| ELRS / CRSF | Puerto serie al módulo | Probado en código y con un módulo simulado; sin hardware real | Sí (CONEXIÓN › ELRS) |
-| Capturadora HDMI | Dispositivo UVC (vídeo externo) | Probado solo en formatos y constantes; sin prueba con dispositivo | Sí (dentro del panel ELRS y en AJUSTES) |
+| ELRS / CRSF | Interfaz serie CRSF | Módulo simulado, pendiente de hardware | Sí (F1 → BETAFPV) |
+| Capturadora HDMI | Dispositivo de vídeo de Windows | Conversión de imagen y negociación simulada, pendiente de hardware | Sí (F1 → BETAFPV y F6 → Enlaces) |
 | FPV con Betaflight (MSP), incluidos modelos BETAFPV con ese firmware | USB serie | En desarrollo. Driver probado con una controladora simulada | Aún no |
 | MAVLink (ArduPilot / PX4) | UDP | En desarrollo. Driver probado con un vehículo simulado en proceso | Aún no |
 
@@ -33,7 +33,7 @@ El contrato está en `crates/core/src/driver.rs`:
 El controlador (`crates/cometa/src/controller.rs`) elige el camino según `ConnectKind`, que hoy solo tiene cuatro variantes: BLE, Wi-Fi, UDP y CRSF.
 
 - **DJI Neo**: el controlador abre la sesión del motor del Neo directamente (`drivers/neo.rs`), con reintento en frío (2 reintentos, 2 s de pausa). El tipo `NeoDriver` existe, pero la app no pasa por él.
-- **ELRS / CRSF**: `start_crsf_session` detiene la sesión anterior, construye la configuración (método `crsf`, estado de SEGURO actual, ganancia y ajustes) y arranca `CrsfDriver`. No pasa por BLE ni Wi-Fi y no tiene reintento en frío.
+- **ELRS / CRSF**. `start_crsf_session` interrumpe la sesión anterior e inicia el driver en modo SEGURO. Los datos válidos del módulo y la controladora se procesan por separado.
 - **Betaflight y MAVLink**: no hay variante de `ConnectKind`, ni indicador de línea de órdenes, ni ruta en el controlador. Los ajustes `betaflight_serial` y `mavlink_endpoint` existen en `settings.json` (se cargan y se guardan en `settings.rs`), pero ningún driver ni pantalla los usa.
 - La barra superior identifica la sesión activa. Muestra DEMO en sesiones simuladas, ELRS para CRSF y el driver correspondiente para BLE, Wi-Fi, UDP, MSP y MAVLink. Sin sesión muestra SIN DRON.
 
@@ -66,44 +66,22 @@ Es el único driver verificado con el dron real.
 
 ## ELRS / CRSF
 
-Se conecta hoy desde CONEXIÓN › ELRS con el botón CONECTAR ELRS, pero **no se ha probado con hardware real** (CHANGELOG 0.4.0).
+La 0.7.0 agrupa la entrada de radio y la de vídeo en **F1 → BETAFPV**. El [perfil Meteor75 Pro P1](field-preview.md#vídeo-y-mando-por-separado) es experimental. Un conector de mantenimiento USB no garantiza una interfaz CRSF. La aplicación tampoco obtiene vídeo de la radio.
 
-**Cómo se conecta**: se elige el puerto serie (se selecciona solo si hay uno), el canal de ARM (CH5–CH8, por defecto CH5) y la velocidad (400k por defecto, 921k rápida).
-
-**Protocolo**:
-
-- Serie a 400 000 baudios por defecto (921 600 en modo rápido). El comentario antiguo de `crates/core/src/crsf.rs` que habla de 420 000 está desfasado.
-- Trama RC de tipo `0x16`: 16 canales de 11 bits (centro 992, recorrido 820) cada 10 ms (100 Hz). Sync `0xC8` de salida; entrada `0xC8` o `0xEE`. CRC-8 con polinomio `0xD5`.
-- Mapa de canales AETR: alerón y elevador en el stick derecho, gas y guiñada en el izquierdo. Expo, zona muerta, inversión y modo salen de los ajustes.
-- Con SEGURO activo al abrir la sesión, los ejes van al centro y el canal de ARM baja; con SEGURO apagado, ARM sube. Cambiarlo después no se propaga al driver (ver el aviso sobre SEGURO más abajo).
-
-**Telemetría que se lee**: actitud (`0x1E`), batería (`0x08`, solo voltaje y porcentaje), GPS (`0x02`) y estadísticas de enlace (`0x14`, mostradas como «ELRS LQ % · RSSI dBm» y usadas en la salud del enlace). La trama de modo de vuelo (`0x21`) está definida pero no se usa.
-
-**Capacidades**: solo telemetría y sticks. No hay comandos, ni vídeo propio, ni RTH, ni gimbal, ni grabación.
-
-**Límites**:
-
-- **Gas mínimo** (L) mantiene el gas al mínimo (`land_hold`) hasta cerrar la sesión. CRSF carece de aterrizaje automático.
-- DESPEGAR no despega: devuelve «CRSF no puede despegar: arma con el AUX del modelo o el interruptor del mando». El armado va por el canal AUX.
-- No hay RTH, geocerca ni aterrizaje automático por batería.
-- Si el módulo no emite durante 500 ms, la etapa pasa a «esperando tramas del módulo». A los 3 s sin tramas la sesión termina con error «El módulo CRSF no responde (¿USB desconectado?)». Al salir se escribe una última trama con ejes centrados y ARM abajo.
-- REC no graba en sesiones CRSF (no implementan `set_record_path`). FOTO sí funciona sobre vídeo externo.
-- El informe de vuelo `.md` solo lo escribe el motor del Neo.
-
-**SEGURO en una sesión ELRS**. El controlador lee el estado al abrir la conexión y lo conserva durante la sesión. La barra y el panel lateral muestran ese valor sin interruptor. La ganancia y el perfil tampoco se actualizan en caliente. La interfaz de la versión 0.5.0 permitía cambiar el indicador local sin cambiar el estado del controlador.
-
-**Tests**: 6 unitarios en `drivers/crsf.rs`, 9 en `crsf.rs` y 4 de integración en `tests/crsf_sim.rs` (módulo simulado sobre un par de sockets Unix; solo se ejecutan en Unix). No existe prueba con un ELRS real.
+- El driver serie espera una interfaz CRSF compatible. Elige el puerto explícitamente cuando hay varios. La conexión arranca en **SEGURO**, aunque ajustes antiguos pidan lo contrario.
+- Se aceptan tramas entrantes válidas de actitud, batería, GPS y estadísticas de enlace. El eco de los canales de salida, los paquetes truncados y el ruido no acreditan telemetría.
+- Los datos de actitud, GPS y batería caducan por separado. Las estadísticas del módulo no renuevan los datos de la aeronave. Sin actitud reciente se oculta el horizonte. La altitud GPS se identifica como **ALT GPS** y no se usa como altura relativa de despegue.
+- El paso inicial a control requiere confirmación, estadísticas recientes con calidad de enlace positiva, telemetría de la controladora, mando presente, gas al mínimo y el resto de ejes centrados. Si cambia o desaparece el mando hay que volver a confirmar.
+- La interfaz distingue el estado de control de los datos medidos. **Gas mínimo** (L) mantiene el gas al mínimo hasta cerrar la sesión. No hay aterrizaje automático, despegue, geocerca, gimbal, retorno ni grabación de vídeo en este driver.
+- Las pruebas de `drivers/crsf.rs` y `tests/crsf_sim.rs` usan datos locales y un módulo simulado. No validan el módulo, receptor, firmware o configuración del aparato real.
 
 ## Capturadora HDMI (vídeo externo)
 
-Para ver el vídeo de un receptor analógico o digital a través de una capturadora USB (UVC). No es un driver de vuelo: solo trae imagen.
+**F1 → BETAFPV** o **F6 → Enlaces**. La lista se actualiza con **Buscar**. Una coincidencia única de nombre puede sugerirse, pero la captura requiere pulsar **Abrir vídeo externo**. DirectShow se enumera mediante la biblioteca de FFmpeg de Windows. Si la lista está vacía, puede probarse el nombre de dispositivo que muestra Windows.
 
-- Se abre desde **Conexión › ELRS** o **Ajustes › Enlaces**. La lista se carga en segundo plano y **Buscar** la actualiza (`dshow` en Windows, `avfoundation` en macOS, `v4l2` en Linux).
-- Prueba 1920×1080@60, 1920×1080@30 y 1280×720@60; si la apertura falla, reintenta cada ~2 s. Si el dispositivo desaparece con la captura ya abierta, no se reabre sola: hay que cerrar y abrir de nuevo el vídeo externo.
-- Los fotogramas van al mismo hueco de vídeo que el decodificador, así que el HUD y la detección de VISIÓN funcionan encima. FOTO guarda el último fotograma mostrado, a resolución de pantalla (con aviso «resolución de pantalla»), tras esperar hasta 2 s a un fotograma nativo de la sesión, si la hay.
-- REC no graba este vídeo: solo graba el flujo HEVC de una sesión del Neo.
-- Necesita la característica `ffmpeg` (activa por defecto). Sin ella, la UI avisa «Esta build no incluye ffmpeg: no puede abrir una capturadora».
-- Los 5 tests existentes cubren formatos y constantes; no hay prueba con un dispositivo real.
+Se negocia 1080p o 720p a 60, 59,94, 50, 30 o 29,97 fps antes de intentar los valores nativos del controlador. El panel muestra los fotogramas recibidos, la resolución y la frecuencia de presentación. Los reintentos de apertura y lectura se ejecutan fuera de la interfaz. La ruta de captura ofrece imagen, HUD, foto y análisis local. REC pertenece al flujo HEVC de un driver compatible.
+
+Las pruebas convierten fotogramas YUYV, NV12, YUV420P y BGR con distintas resoluciones. Falta medir la cadena completa con una capturadora y un receptor reales. La cadencia observada no mide la latencia.
 
 ## Betaflight (MSP) — no cableado a la UI
 
@@ -137,4 +115,4 @@ Betaflight y MAVLink en la interfaz son una fase planificada, no una promesa de 
 3. Cablear `ConnectKind`, el controlador y el panel de CONEXIÓN, y solo entonces retirar el «En desarrollo».
 4. Verificar ELRS con un módulo real antes de llamarlo verificado.
 
-Hasta entonces, la única vía verificada para volar es el DJI Neo. ELRS se puede conectar, pero no se ha probado con un módulo real y SEGURO no actúa en mitad de la sesión: no lo uses con un aparato armado ni con hélices montadas. El historial de cambios está en [CHANGELOG.md](../CHANGELOG.md).
+Las pruebas con hardware del DJI Neo se hicieron en tierra. El perfil ELRS aún no se ha probado con un módulo real. Consulta las [limitaciones de la prueba de banco](field-preview.md#vídeo-y-mando-por-separado) y el [historial de cambios](../CHANGELOG.md).

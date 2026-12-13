@@ -119,7 +119,7 @@ La UI y el motor no comparten estado mutable salvo dos puntos estrechos:
 Consecuencias para quien programe:
 
 - La puerta de despegue se evalúa **dos veces**: en la UI (`format.rs`, `preflight_block_with_options`) para dar el motivo al piloto, y en el motor, que revalida batería y GPS. Las dos no son idénticas: la UI exige además punto de casa, mando conectado y enlace no degradado; el motor aplica batería y GPS (umbral y racha configurados, `gps_takeoff_refusal`) pero no mira home ni mando. El botón Y usa `gps_refusal_ignoring_mode`: sin GPS nunca despega, aunque VUELO SIN GPS esté activo. Ante un cambio, revisar ambas.
-- Los drivers implementan `DroneDriver` / `DriverSession`. Solo la sesión del Neo sobrescribe los métodos opcionales del trait (`set_dry`, `set_gain`, `set_safety`, `set_control_profile`, `set_gps_gate`, `set_allow_no_gps_flight`, `set_ui_modal`, `set_telemetry_csv`, `set_record_path`…); las demás usan los métodos por defecto, que no hacen nada. `CrsfSession` tiene un `set_dry` propio fuera del trait que el controlador no puede llamar a través de `dyn DriverSession`. Por eso la cabina muestra el valor de SEGURO de la sesión ELRS en modo de solo lectura y avisa de que los cambios de ganancia o de perfil no se aplican en caliente.
+- Los drivers implementan `DroneDriver` y `DriverSession`. La sesión del Neo sobrescribe los métodos de seguridad, vídeo, registro y perfil de mando. La sesión CRSF también implementa `set_dry` y vuelve a comprobar el mando y las condiciones de enlace antes de aceptar una activación de control.
 - El controlador crea la sesión del Neo directamente (`launch_session`); `NeoDriver` y `TestDriver` existen pero la app no pasa por ellos. Solo `CrsfDriver` se instancia desde la app.
 
 ## 5. Flujo de conexión: BLE → Wi-Fi → UDP/DUML → vídeo
@@ -187,7 +187,7 @@ Esta sección resume solo lo que está en el código. El detalle byte a byte est
 
 **BLE.** Servicio GATT `0xFFF0`, notificación `0xFFF4`, escritura `0xFFF5`, trozos de hasta 240 B. Comandos `0x07/0x45` (PIN de emparejamiento; el dron empuja `0x07/0x46` y hay que responder con la secuencia exacta), `0x07/0x93` (informe WLM), `0x07/0x0C`, `0x07/0x07` y `0x07/0x0E` (BSSID, SSID, clave) y `0x07/0x47` (ConnectToWiFi, opcional).
 
-**CRSF/ELRS** (`crsf.rs`). Baudios 400 000 por defecto y 921 600 como opción; canales en trama `0x16` (16 canales de 11 bits, centro 992) cada 10 ms; CRC-8 con polinomio `0xD5`. Telemetría admitida: actitud (`0x1E`), batería (`0x08`), GPS (`0x02`) y estadísticas de enlace (`0x14`). Hay un comentario obsoleto en el módulo que habla de 420 000 baudios; el código usa 400 000.
+**CRSF/ELRS** (`crsf.rs`). Baudios 400 000 por defecto y 921 600 como opción; canales en trama `0x16` (16 canales de 11 bits, centro 992) cada 10 ms; CRC-8 con polinomio `0xD5`. Telemetría admitida: actitud (`0x1E`), batería (`0x08`), GPS (`0x02`) y estadísticas de enlace (`0x14`). Cada sensor mantiene su propia marca de tiempo y el módulo no puede prolongar la vigencia de los datos de la controladora.
 
 Documentos relacionados: [DRIVERS.md](DRIVERS.md), [SITL.md](SITL.md) y [MODELO-REGISTRO.md](MODELO-REGISTRO.md). Pueden estar desfasados respecto al código: ante una discrepancia manda el código.
 
@@ -201,7 +201,7 @@ Ejecuta `cargo test --workspace --locked` para comprobar los dos paquetes. El n�
 | `crates/core/tests/e2e_loopback.rs` | Sesión del Neo completa contra un dron simulado por UDP local (4) |
 | `crates/core/tests/real_captures.rs` | Tramas reales capturadas, desde `tests/fixtures` y `port-base` (15) |
 | `crates/core/tests/video_reassembly.rs` | Reensamblado de vídeo (11) |
-| `crates/core/tests/crsf_sim.rs` | Módulo CRSF simulado sobre un `socketpair` (4); solo `cfg(unix)`, no corre en el CI de Windows |
+| `crates/core/tests/crsf_sim.rs` | Módulo CRSF simulado sobre un `socketpair` (5); solo `cfg(unix)`, no corre en el CI de Windows |
 | `crates/core/tests/forest_almoster.rs` | Análisis forestal de extremo a extremo (1) |
 | `crates/cometa/tests/cli_e2e.rs` | CLI, códigos de salida y que la clave Wi-Fi no aparece en el registro (4) |
 | `crates/cometa/tests/design_tokens.rs`, `ui_density.rs` | Tokens de diseño y densidad de la UI (5 y 2) |
@@ -226,7 +226,7 @@ Las releases las compila GitHub Actions al subir un tag `v*` (`.github/workflows
 
 Qué implica:
 
-- La release no incluye las DLL de FFmpeg, ONNX Runtime ni DirectML, ni modelos, ni `models/manifest.json`; van junto al exe y se colocan a mano. Ver [THIRD-PARTY.md](../THIRD-PARTY.md) para licencias (la build de FFmpeg es GPL).
+- Los modelos y las DLL de FFmpeg, ONNX Runtime y DirectML se instalan por separado. La 0.7.0 lleva el catálogo en el ejecutable y permite descargar el modelo RGB desde F2. Consulta [instalar.md](instalar.md).
 - No hay binarios para macOS ni Linux; allí se compila desde el repo.
 - El actualizador integrado (`update.rs`) consulta `releases/latest`, baja `cometa.exe.sha256` y luego `cometa.exe`, comprueba el hash y solo sustituye el exe (`.new` → `.old` → reinicio). El hash viene de la misma release, de modo que protege la descarga, no una cuenta comprometida; el exe no está firmado. Solo se ofrece en Windows y se bloquea con el dron conectado.
 - El exe de release es de subsistema GUI de Windows: `--version`, `--selftest` y `--headless` solo muestran salida si se redirige.

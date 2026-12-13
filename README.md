@@ -14,6 +14,8 @@ Cometa is an open-source drone ground station for Windows PCs and handhelds such
 
 _Flight deck, Settings and Replay in Cometa 0.6.0. The demo uses simulated telemetry and AI-generated aerial imagery. [Watch the video](https://josete734.github.io/cometa/#flight-deck) · [Animated WebP](docs/img/demo.webp)._
 
+**In development · 0.7.0** — [Explore the full-screen HUD, offline field demo and verified RGB download](docs/field-preview.md). The download link below still points to the latest published release.
+
 ## Drone compatibility
 
 | Drone or ecosystem | Status in the Windows app | Test coverage |
