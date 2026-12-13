@@ -100,6 +100,79 @@ impl Level {
     }
 }
 
+/// Un mosaico decodificado para subirlo a GPU (RGB24, fila 0 al norte).
+pub struct GpuMosaic {
+    pub zoom: u8,
+    pub width: u32,
+    pub height: u32,
+    pub rgb: Vec<u8>,
+    /// Posición de `home` en píxeles de foto desde la esquina NO.
+    pub home_px: [f64; 2],
+    /// Píxeles de foto por metro alrededor de `home`.
+    pub px_per_m: f64,
+}
+
+/// Posición de `home` y escala sobre un mosaico Web Mercator (256 px/tesela).
+fn geo_for(zoom: u8, col: u32, row: u32, home: [f64; 2]) -> Geo {
+    let [lat, lon] = home;
+    let n = 256.0 * f64::from(1u32 << zoom);
+    Geo {
+        x: (lon + 180.0) / 360.0 * n - 256.0 * f64::from(col),
+        y: (1.0 - lat.to_radians().tan().asinh() / PI) / 2.0 * n - 256.0 * f64::from(row),
+        // Mercator is conformal: the same scale east and north, near home.
+        k: n / (360.0 * M_PER_DEG * lat.to_radians().cos().max(0.01)),
+    }
+}
+
+/// Decodifica los mosaicos embebidos (más fino primero) para la GPU, sin construir
+/// mipmaps en CPU, junto al color medio del mosaico más ancho (en 0..1).
+pub fn load_gpu_mosaics(home: [f64; 2]) -> Option<(Vec<GpuMosaic>, [f32; 3])> {
+    let mut out = Vec::with_capacity(LEVELS.len());
+    for &(zoom, col, row, jpeg) in &LEVELS {
+        let img = image::load_from_memory_with_format(jpeg, image::ImageFormat::Jpeg)
+            .ok()?
+            .into_rgb8();
+        let (width, height) = (img.width(), img.height());
+        let g = geo_for(zoom, col, row, home);
+        out.push(GpuMosaic {
+            zoom,
+            width,
+            height,
+            rgb: img.into_raw(),
+            home_px: [g.x, g.y],
+            px_per_m: g.k,
+        });
+    }
+    let last = out.last()?;
+    let inside = (FADE_PX..f64::from(last.width) - FADE_PX).contains(&last.home_px[0])
+        && (FADE_PX..f64::from(last.height) - FADE_PX).contains(&last.home_px[1]);
+    if !inside {
+        return None;
+    }
+    // Muestreo cada 16 píxeles en el mosaico más ancho: <1 ms y mismo tono medio.
+    let mut sum = [0u64; 3];
+    let mut count = 0u64;
+    let stride = 16usize;
+    let w = last.width as usize;
+    let h = last.height as usize;
+    for y in (0..h).step_by(stride) {
+        for x in (0..w).step_by(stride) {
+            let i = (y * w + x) * 3;
+            sum[0] += u64::from(last.rgb[i]);
+            sum[1] += u64::from(last.rgb[i + 1]);
+            sum[2] += u64::from(last.rgb[i + 2]);
+            count += 1;
+        }
+    }
+    let denom = (count.max(1) * 255) as f32;
+    let mean = [
+        sum[0] as f32 / denom,
+        sum[1] as f32 / denom,
+        sum[2] as f32 / denom,
+    ];
+    Some((out, mean))
+}
+
 /// The bundled photo, decoded: about 47 MB, held by the camera feed while it runs.
 pub struct Photo {
     levels: Vec<Level>,
@@ -143,20 +216,10 @@ impl Photo {
     /// The photo laid around `home` (lat, lon); None when home is off it, and the
     /// simulator keeps its drawn landscape.
     pub(crate) fn around(&self, home: [f64; 2]) -> Option<Placed<'_>> {
-        let [lat, lon] = home;
         let geo: Vec<Geo> = self
             .levels
             .iter()
-            .map(|l| {
-                let n = 256.0 * f64::from(1u32 << l.zoom);
-                Geo {
-                    x: (lon + 180.0) / 360.0 * n - 256.0 * f64::from(l.col),
-                    y: (1.0 - lat.to_radians().tan().asinh() / PI) / 2.0 * n
-                        - 256.0 * f64::from(l.row),
-                    // Mercator is conformal: the same scale east and north, near home.
-                    k: n / (360.0 * M_PER_DEG * lat.to_radians().cos().max(0.01)),
-                }
-            })
+            .map(|l| geo_for(l.zoom, l.col, l.row, home))
             .collect();
         let (m, g) = (&self.levels.last()?.mips[0], geo.last()?);
         let inside = (FADE_PX..m.w as f64 - FADE_PX).contains(&g.x)
@@ -293,5 +356,24 @@ mod tests {
             photo().around([40.4172, -3.7040]).is_none(),
             "central Madrid is 24 km away"
         );
+    }
+
+    #[test]
+    fn gpu_mosaics_match_photo_levels_and_bounds() {
+        let (mosaics, mean) = load_gpu_mosaics(HOME).expect("home on gpu mosaics");
+        assert_eq!(mosaics.len(), 3);
+        assert_eq!(
+            mosaics
+                .iter()
+                .map(|m| (m.zoom, m.width, m.height))
+                .collect::<Vec<_>>(),
+            [(19, 2304, 2304), (17, 1792, 1792), (15, 1792, 1792)]
+        );
+        for m in &mosaics {
+            assert_eq!(m.rgb.len(), (m.width * m.height * 3) as usize);
+            assert!(m.px_per_m > 0.0);
+        }
+        assert!(mean.iter().all(|&c| (0.0..=1.0).contains(&c)));
+        assert!(load_gpu_mosaics([40.4172, -3.7040]).is_none());
     }
 }
