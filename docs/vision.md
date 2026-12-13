@@ -2,9 +2,9 @@
 
 La pestaña **VISIÓN** (atajo **F2**) ejecuta un detector ONNX sobre el vídeo en vivo y guarda foto, posición y JSON de cada avistamiento. En el código y en documentos antiguos se sigue llamando FAUNA.
 
-![Pestaña VISIÓN](img/vision-ajustes.jpg)
+![Pestaña Visión sin modelos, con Descargar RGB, Importar ONNX y los motores pendientes de instalar](img/vision-ajustes.jpg)
 
-> **Experimental**. La detección empieza apagada. La 0.8.0 en desarrollo añade la tienda en F2 y una [guía de campo](field-preview.md#comprobación-de-visión). La versión publicada 0.6.0 requiere instalación manual.
+> **Experimental**. La detección empieza apagada. Desde la 0.8.0 los modelos se descargan en la **Tienda de modelos** (F2). Consulta la [guía de campo](field-preview.md#comprobación-de-visión).
 
 ## Qué hace y qué no
 
@@ -16,7 +16,7 @@ La pestaña **VISIÓN** (atajo **F2**) ejecuta un detector ONNX sobre el vídeo 
 
 ## Qué necesitas y dónde ponerlo
 
-La versión 0.6.0 publica solo `cometa.exe` y su `.sha256`. **No incluye ni modelos ni bibliotecas de inferencia.** Hay que colocarlos a mano.
+Cada versión publica solo `cometa.exe` y su `.sha256`. **No incluye modelos ni bibliotecas de inferencia.** Los modelos se descargan desde la Tienda de modelos. ONNX Runtime y DirectML se colocan junto al exe.
 
 | Qué | Dónde |
 |---|---|
@@ -25,11 +25,11 @@ La versión 0.6.0 publica solo `cometa.exe` y su `.sha256`. **No incluye ni mode
 | Modelos `.onnx` | carpeta `models/` junto al exe (se cambia con `COMETA_MODELS_DIR`) |
 | Catálogo | Incluido en la 0.8.0. Puede ampliarse con `models/manifest.json` o `COMETA_MANIFEST`. |
 
-En la 0.8.0, **F2 → Tienda de modelos** ofrece cinco descargas. **Probar** usa la imagen de ejemplo. **Analizar foto** abre una imagen local y **Fotograma** toma la imagen de vídeo actual. La prueba muestra las predicciones, el proveedor y la mediana de tres ejecuciones en este equipo.
+**F2 → Tienda de modelos** ofrece cinco fuentes y no descarga nada hasta que pulsas. Cada descarga consulta la última revisión publicada en Hugging Face, comprueba el tamaño y el SHA-256 que publica el repositorio y prueba el modelo en el equipo antes de guardarlo. YOLO26 tiene cinco tamaños (n, s, m, l y x) y PlantVillage dos (FP32 e INT8). Bajo el selector, **Este equipo** recomienda un tamaño según la memoria libre y los núcleos. **Probar** usa la imagen de ejemplo. **Analizar foto** abre una imagen local y **Fotograma** toma la imagen de vídeo actual. La prueba muestra las predicciones, el proveedor y la mediana de tres ejecuciones en este equipo.
 
-![Tienda de modelos con descargas verificadas y pruebas sobre imágenes locales](img/field-store.jpg)
+![Tienda de modelos con dos modelos descargados y verificados, sus pruebas locales y los que faltan por descargar](img/tienda-modelos.jpg)
 
-**F2 → En directo → Descargar RGB** obtiene el [modelo YOLO26n elegido para la demo](https://huggingface.co/flotek/yolo26n-onnx/tree/7f58af7369f612d0ce97faacf70cea4ba44d4404) por HTTPS. **Importar ONNX** solo admite un archivo que coincida por SHA-256 con una referencia incluida. **Verificar** relee la carpeta y vuelve a preparar los motores. El instalador no sobrescribe un archivo diferente con el mismo nombre.
+**F2 → En directo → Descargar RGB** obtiene la última revisión de [YOLO26n](https://huggingface.co/flotek/yolo26n-onnx) por HTTPS. **Importar ONNX** solo admite un archivo que coincida por SHA-256 con una referencia incluida. **Verificar** relee la carpeta y vuelve a preparar los motores. El instalador no sobrescribe un archivo diferente con el mismo nombre.
 
 1. Comprueba el archivo. **Verificado** indica coincidencia con el SHA-256. **Local · sin hash** indica que falta una referencia. Si hay un error de integridad, el modelo queda fuera de uso.
 2. Comprueba el motor. El nombre del proveedor en la biblioteca indica que se ha cargado. En Windows se intenta DirectML y hay una ruta CPU. Un archivo correcto puede necesitar bibliotecas adicionales.

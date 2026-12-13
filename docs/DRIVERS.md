@@ -1,6 +1,6 @@
 # Drivers
 
-Qué drones y enlaces sabe manejar Cometa, en qué estado está cada uno y cómo encaja un driver en el controlador. Incluye las novedades de la 0.8.0 en desarrollo. Se indica qué falta por probar con hardware real.
+Qué drones y enlaces sabe manejar Cometa, en qué estado está cada uno y cómo encaja un driver en el controlador. Incluye las novedades de la 0.8.0. Se indica qué falta por probar con hardware real.
 
 [Portada en castellano](../README.es.md) · [English compatibility guide](COMPATIBILITY.md) · [Pruebas simuladas](SITL.md) · [Arquitectura](arquitectura.md)
 

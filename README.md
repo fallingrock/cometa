@@ -14,7 +14,7 @@ Cometa is an open-source drone ground station for Windows PCs and handhelds such
 
 _Flight deck, Settings and Replay in Cometa 0.6.0. The demo uses simulated telemetry and AI-generated aerial imagery. [Watch the video](https://josete734.github.io/cometa/#flight-deck) · [Animated WebP](docs/img/demo.webp)._
 
-**In development · 0.8.0** — [Try the editable HUD, model store, dual recording and offline mission maps](docs/field-preview.md). The download link still points to the latest published release.
+**New in 0.8.0** — [A model store that downloads each model on demand, offline maps from Spain to the whole world, a minimap with the drone and the pilot, and the last known drone position saved every second](docs/field-preview.md).
 
 ## Drone compatibility
 
@@ -32,7 +32,7 @@ _Flight deck, Settings and Replay in Cometa 0.6.0. The demo uses simulated telem
 - **Live video and HUD.** Read heading, attitude, altitude, speed, GPS and battery over the feed. Cometa decodes supported HEVC video on the GPU with a software fallback.
 - **Camera and flight records.** Use the camera controls and save video, stills and CSV telemetry where the driver supports them. Replay graphs altitude, battery and link quality from a saved log.
 - **Safe startup.** Cometa starts in **SEGURO**, the video-only mode. The `--firefight` bench exercises the failsafe logic without an aircraft. Read the [safety notes](docs/en/first-session.md) before connecting hardware.
-- **Local detection.** The experimental Vision panel runs ONNX models locally and overlays detections on the video. Install models separately and enable Vision to try it.
+- **Local detection.** The experimental Vision panel runs ONNX models locally and overlays detections on the video. Cometa ships without models: download one from the **Model store** (F2) and enable Vision to try it.
 
 ## Install or try the demo
 

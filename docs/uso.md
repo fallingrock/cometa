@@ -1,6 +1,6 @@
 # Guía de uso de la interfaz
 
-Las capturas originales corresponden a Cometa 0.6.0. La [guía de campo de la 0.8.0 en desarrollo](field-preview.md#guía-de-campo) muestra la nueva interfaz. El menú ocupa la ventana completa y el selector de idioma está debajo de la navegación.
+Las capturas originales corresponden a Cometa 0.6.0. La [guía de campo de la 0.8.0](field-preview.md#guía-de-campo) muestra la nueva interfaz. El menú ocupa la ventana completa y el selector de idioma está debajo de la navegación.
 
 Cometa arranca en **SEGURO** y espera a que lo armes en cada sesión. La excepción es `--demo`, que simula una sesión sin dron.
 
@@ -111,7 +111,7 @@ Detección en directo sobre el vídeo. Es experimental y está apagada por defec
 - **MARCAR AVISTAMIENTO**: guarda una foto del fotograma con las cajas y el GPS si lo hay.
 - «Avanzado · umbral»: confianza mínima (0,25 por defecto, de 0,05 a 0,95).
 
-En la 0.8.0, **Tienda de modelos** ofrece cinco descargas con verificación de tamaño y SHA-256. Usa **Probar**, **Analizar foto** o **Fotograma**. Para vídeo, **Usar en directo** activa el detector y su modo. ONNX Runtime y DirectML se instalan por separado. Consulta [Visión](vision.md) y el [registro de modelos](MODELO-REGISTRO.md).
+En la 0.8.0, **Tienda de modelos** descarga cada modelo al pulsar, desde la última revisión publicada, y verifica su tamaño y su SHA-256 antes de probarlo en el equipo. Para YOLO26 elige uno de los cinco tamaños según la recomendación de **Este equipo**. Usa **Probar**, **Analizar foto** o **Fotograma**. Para vídeo, **Usar en directo** activa el detector y su modo. ONNX Runtime y DirectML se instalan por separado. Consulta [Visión](vision.md) y el [registro de modelos](MODELO-REGISTRO.md).
 
 ### Registro (F3)
 

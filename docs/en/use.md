@@ -2,15 +2,15 @@
 
 [Documentation](README.md) · [Castellano](../uso.md)
 
-Screenshots and Spanish control labels refer to 0.6.0. In the [0.8.0 field preview](../field-preview.md), choose a language at the bottom of the full-window menu. English, French, German, Russian, Catalan and Simplified Chinese are available alongside Spanish. Translations are in review.
+This guide covers Cometa 0.8.0. Cometa starts in Spanish. To change the language, open the menu (**M**) and choose one at the bottom of the left column: English, French, German, Russian, Catalan and Simplified Chinese are available alongside Spanish. Cometa remembers the choice. The screenshots show the Spanish interface of 0.6.0. The [field guide](../field-preview.md) covers the full-screen view, the model store, offline maps and the minimap.
 
 ## Flight deck
 
-**Conectar** starts the Bluetooth and Wi-Fi connection. Choose **Otros enlaces** (F1) for manual setup, serial links and the status of each integration. Check [drone compatibility](../COMPATIBILITY.md) before choosing a connection.
+**Connect** starts the Bluetooth and Wi-Fi connection. Choose **Other links** (F1) for manual setup, serial links and the status of each integration. Check [drone compatibility](../COMPATIBILITY.md) before choosing a connection.
 
 ![Cometa at startup with the two connection options and no telemetry](../img/inicio.jpg)
 
-The top bar shows the link, flight time, GPS, mode, control state and battery. Select the link to inspect its status. The **Vuelo** and **Cámara** rails flank the camera feed. Landing controls stay in place when a message in the left rail needs scrolling. Flight alerts remain visible above the menu.
+The top bar shows the link, flight time, GPS, mode, control state and battery. Select the link to inspect its status. The **Flight** and **Camera** rails flank the camera feed. Landing controls stay in place when a message in the left rail needs scrolling. Flight alerts remain visible above the menu.
 
 The bottom strip pairs each reading with its unit and shows a dash for missing values. **GPS · HOME** indicates that the home point is set. The example below uses simulated telemetry and an AI-generated landscape.
 
@@ -19,69 +19,69 @@ The bottom strip pairs each reading with its unit and shows a dash for missing v
 | Key | Panel or action |
 |---|---|
 | **M** | Open or close the menu |
-| **F1** | Connection (**Conexión**) |
-| **F2** | Local detection (**Visión**) |
-| **F3** | Events and errors (**Registro**) |
-| **F4** | **Missions** in the preview, **Replay** in 0.6.0 |
-| **F5** | Controller status and input (**Mando**) |
-| **F6** | Settings (**Ajustes**) |
-| **F7** | Assistant (**Asistente**) |
+| **F1** | **Connection** |
+| **F2** | Local detection (**Vision**) and the **Model store** |
+| **F3** | Events and errors (**Log**) |
+| **F4** | **Missions**: history, maps and charts |
+| **F5** | Controller status and input (**Controller**) |
+| **F6** | **Settings** |
+| **F7** | **Assistant** |
 | **H** | Toggle heading tape and artificial horizon |
 | **P** / **R** | Photo / start or stop recording when supported |
-| **F8** | Enter or leave full-screen video with a configurable HUD (0.8.0) |
-| **F9** | Start or end the offline field demo (0.8.0) |
+| **F8** | Enter or leave full-screen video with a configurable HUD and minimap |
+| **F9** | Start or end the offline field demo |
 | **F11** | Toggle fullscreen |
 
 For connection controls, gamepad mappings and flight commands, see the [detailed controls reference](../uso.md) and [safety guide](first-session.md).
 
 ## Find a setting
 
-Open **Ajustes** (F6). Type one or more words to search all categories, in any order and with or without accents. For example, `version diagnostico` finds **Acerca de**. Select **Limpiar** to clear the search or choose a category to go there directly.
+Open **Settings** (F6). Type one or more words to search all categories, in any order and with or without accents. For example, `version diagnostics` finds **About**. Select **Clear** to clear the search or choose a category to go there directly.
 
 | Category | Controls |
 |---|---|
-| **Vuelo** | Profiles, stick response, mode and axis inversion |
-| **Seguridad** | Battery, geofence, GPS and video-only mode |
-| **Vídeo** | HUD, recording, CSV telemetry and the demo video source in demo mode |
-| **Enlaces** | ELRS serial link and HDMI capture |
-| **Sistema** | Updates, version, diagnostics, release notes and licenses |
-| **Atajos** | Keyboard, D-pad and session actions |
+| **Flight** | Profiles, stick response, mode and axis inversion |
+| **Safety** | Battery, geofence, GPS, video-only mode, pilot position and the drone's last position |
+| **Video** | HUD, recording, CSV telemetry and the demo video source in demo mode |
+| **Links** | ELRS serial link and HDMI capture |
+| **System** | Updates, version, diagnostics, release notes and licenses |
+| **Shortcuts** | Keyboard, D-pad and session actions |
 
 ![Settings showing flight profiles and stick response controls](../img/ajustes.jpg)
 
-The **Enlaces** page scans for serial ports and capture devices in the background. Choose the module’s port if more than one appears. Select **Buscar** after plugging in a device to refresh the list. In an ELRS session, the flight deck displays the fixed control state and offers a shortcut to external video. See the [limits of experimental links](../COMPATIBILITY.md#experimental-links-and-video-inputs).
+The **Links** page scans for serial ports and capture devices in the background. Choose the module’s port if more than one appears. Select **Scan** after plugging in a device to refresh the list. In an ELRS session, the flight deck displays the fixed control state and offers a shortcut to external video. See the [limits of experimental links](../COMPATIBILITY.md#experimental-links-and-video-inputs).
 
-**Mando** (F5) shows the current stick assignments. The assignments for Mode 1 depend on the active link. Use **Atajos** for keyboard and D-pad controls.
+**Controller** (F5) shows the current stick assignments. The assignments for Mode 1 depend on the active link. Use **Shortcuts** for keyboard and D-pad controls.
 
 ## Record and review
 
-In 0.8.0, **R** or controller **X** captures clean and annotated video with a shared timeline from an HDMI input. For native HEVC, enable **Dual recording** under **F6 → Video** to add the two copies while keeping the original. [Recording formats and timing](../field-preview.md#set-up-the-hud-and-record).
+Where the link supports it, **Record** starts HEVC recording and **Stop** ends it. Cometa remuxes the recording to MP4. **Photo** saves a still. To capture telemetry, enable **CSV telemetry** in **Settings › Video**. If the flight list is empty, **Configure CSV** takes you there.
 
-**F4 → Missions** shows session history, photographs, offline maps and local PDF and GeoJSON exports. **Charts** opens the earlier CSV viewer. A map download sends the selected area to the provider. [Coverage and data locations](../field-preview.md#review-a-mission-offline).
+With an HDMI input, **R** or controller **X** captures clean and annotated video with a shared timeline. For native HEVC, enable **Dual recording** under **F6 → Video** to add the two copies while keeping the original. [Recording formats and timing](../field-preview.md#set-up-the-hud-and-record).
 
-In 0.6.0, where supported, **Grabar** starts HEVC recording and **Parar** ends it. Cometa remuxes the recording to MP4. **Foto** saves a still. To capture telemetry, enable **Telemetría CSV** in **Ajustes › Vídeo**. If the flight list is empty, **Configurar CSV** in Replay takes you there.
+**F4 → Missions** shows session history, photographs, offline maps and local PDF and GeoJSON exports. You can download the whole of Spain or the visible area for use without a connection. [Coverage and data locations](../field-preview.md#review-a-mission-offline).
 
-In **Replay** (F4), select **Abrir CSV…** or **Ver** beside a saved flight. Check the duration and sample count, then move the pointer over a graph to compare altitude, battery and link age at the same time. Open the MP4 in a separate video player.
+In **F4 → Missions → Charts**, select **Open CSV…** or **View** beside a saved flight. Check the duration and sample count, then move the pointer over a graph to compare altitude, battery and link age at the same time. Open the MP4 in a separate video player.
 
 ![Replay showing an example CSV with 80 seconds of simulated telemetry](../img/replay.jpg)
 
-In **Registro** (F3), combine a minimum severity with a time or message search. **Restablecer** clears both filters. **Copiar** and **Guardar** export the full diagnostic report regardless of the visible filters. Review it for private information before sharing. **Ajustes › Sistema › Acerca de** shows your data directories.
+In **Log** (F3), combine a minimum severity with a time or message search. **Reset** clears both filters. **COPY** and **SAVE** export the full diagnostic report regardless of the visible filters. Review it for private information before sharing. **Settings › System › About** shows your data directories.
 
 ## Local Vision
 
-**Visión** runs experimental ONNX detection on the local machine and shows boxes on the video. Enable it from **F2** after installing ONNX Runtime and the model files. On Windows, put `onnxruntime.dll` next to the executable or set `ORT_DYLIB_PATH`. Put `DirectML.dll` next to the executable for optional GPU acceleration. Place the models and their optional `manifest.json` in the `models/` directory next to the executable. See the [Vision reference](../vision.md) and [model registry](../MODELO-REGISTRO.md) for model formats and limits.
+**Vision** runs experimental ONNX detection on the local machine and shows boxes on the video. Cometa ships without models: open **F2 → Model store** and select **Download**. Cometa fetches the latest published version, checks its SHA-256 and tests it on this computer. On Windows, put `onnxruntime.dll` next to the executable or set `ORT_DYLIB_PATH`. Put `DirectML.dll` next to the executable for optional GPU acceleration. Downloaded models go to the `models/` directory next to the executable. See the [Vision reference](../vision.md) and [model registry](../MODELO-REGISTRO.md) for model formats and limits.
 
-In 0.8.0, open **F2 → Model store**. Test an example locally, then choose **Use live** for wildlife, smoke and fire, or crowns. Species and leaf analysis require close-ups. The demo displays scene annotations as **GUIDE** only while detection is off. [Compare the guide and the actual model output](../field-preview.md#tell-a-guide-from-a-detection).
+For YOLO26, choose a size from n (5 MB) to x (223 MB). The **This device** line tells you whether it is **Recommended** for this computer. Test an example locally, then choose **Use live** for wildlife, smoke and fire, or crowns. Species and leaf analysis require close-ups. The demo displays scene annotations as **GUIDE** only while detection is off. [Compare the guide and the actual model output](../field-preview.md#tell-a-guide-from-a-detection).
 
 ## Assistant
 
-**Asistente** (F7) separates Ollama on this computer from external services. Choosing an external provider and sending a question shares session context, including approximate location and recent sightings, with that provider. The assistant can answer questions about the session. It has no flight controls.
+**Assistant** (F7) separates Ollama on this computer from external services. Choosing an external provider and sending a question shares session context, including approximate location and recent sightings, with that provider. The assistant can answer questions about the session. It has no flight controls.
 
 ## Troubleshooting
 
 - **The app fails at launch.** Check that the FFmpeg DLLs match your [release](install.md#windows-pc-or-handheld).
-- **The controller looks silent.** Check **Mando** (F5) for its XInput slot and input readings. On a Legion Go, check whether another app has taken the controller.
-- **Vision says "no disponible".** Read the reason in **Visión** and check the model paths and runtime DLL.
-- **A connection says “En desarrollo”.** The driver is still in development. See the [compatibility guide](../COMPATIBILITY.md).
+- **The controller looks silent.** Check **Controller** (F5) for its XInput slot and input readings. On a Legion Go, check whether another app has taken the controller.
+- **Vision says "not available".** Read the reason in **Vision**, download a model in the **Model store** and check the runtime DLL.
+- **A connection says “In development”.** The driver is still in development. See the [compatibility guide](../COMPATIBILITY.md).
 
 The [full FAQ](../FAQ.md) is available in Spanish.

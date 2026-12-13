@@ -14,7 +14,7 @@ Cometa es una estación de tierra de código abierto para PC con Windows y conso
 
 _Cabina, Ajustes y Replay en Cometa 0.6.0. La demo usa telemetría simulada e imagen aérea generada con IA. [Ver el vídeo](https://josete734.github.io/cometa/es/#flight-deck) · [WebP animado](docs/img/demo.webp)._
 
-**En desarrollo · 0.8.0** — [Prueba el HUD editable, la tienda de modelos, la grabación doble y los mapas sin conexión](docs/field-preview.md#guía-de-campo). El enlace de descarga sigue apuntando a la última versión publicada.
+**Novedades de la 0.8.0** — [Una tienda que descarga cada modelo al pulsar, mapas sin conexión de España al mundo entero, un minimapa con el dron y el piloto y la última posición del dron guardada cada segundo](docs/field-preview.md#guía-de-campo).
 
 ## Compatibilidad de drones
 
@@ -32,7 +32,7 @@ _Cabina, Ajustes y Replay en Cometa 0.6.0. La demo usa telemetría simulada e im
 - **Vídeo en directo y HUD.** Rumbo, actitud, altitud, velocidad, GPS y batería sobre la imagen. Cometa decodifica vídeo HEVC compatible en la GPU y puede usar la CPU como alternativa.
 - **Cámara y registro.** Guarda vídeo, fotos y telemetría CSV cuando el driver lo admite. Replay dibuja gráficas de altitud, batería y calidad del enlace.
 - **Arranque en SEGURO.** Cometa se abre en modo solo vídeo. El banco `--firefight` comprueba la lógica de los failsafes sin dron. Lee la [guía de seguridad](docs/primer-vuelo.md) antes de conectar hardware.
-- **Detección local.** Visión ejecuta modelos ONNX sobre el vídeo. Es experimental y se activa después de instalar los modelos por separado.
+- **Detección local.** Visión ejecuta modelos ONNX sobre el vídeo. Es experimental. Cometa no incluye modelos: descarga uno en la **Tienda de modelos** (F2) y activa Visión.
 
 ## Instalar o probar la demo
 

@@ -1,6 +1,6 @@
 # Preguntas frecuentes y solución de problemas
 
-Guía de la 0.6.0 con cambios de la 0.8.0 en desarrollo. [Primer vuelo](primer-vuelo.md) · [Instalación](instalar.md) · [Guía de campo](field-preview.md#guía-de-campo).
+Guía de la 0.6.0 actualizada con los cambios de la 0.8.0. [Primer vuelo](primer-vuelo.md) · [Instalación](instalar.md) · [Guía de campo](field-preview.md#guía-de-campo).
 
 ## Índice
 
@@ -36,8 +36,9 @@ Más detalle en [DRIVERS.md](DRIVERS.md).
 
 La demo integrada, la inferencia local y el enlace directo no requieren internet. Sí lo usan estas funciones.
 
-- En la 0.8.0, **F2 → Tienda de modelos** obtiene los archivos elegidos desde Hugging Face. La verificación y el análisis se realizan en local.
-- En **F4 → Mapa**, el botón **Descargar** envía al IGN o al ICGC el área elegida. Los mapas guardados se consultan sin conexión.
+- **F2 → Tienda de modelos** consulta Hugging Face al pulsar **Descargar** o **Buscar actualización**. La verificación y el análisis se realizan en local.
+- En **F4 → Mapa**, **Calcular tamaño** y **Descargar** consultan el índice y los archivos de Protomaps para los mapas sin conexión. En **Ortofotos, capas y coordenadas**, **Descargar** envía al IGN o al ICGC el área elegida. Los mapas guardados se consultan sin conexión.
+- **Usar la ubicación de Windows** está desactivada por defecto. Si la activas, Windows puede usar sus servicios de localización. Cometa no envía la posición a ningún sitio.
 
 - **Buscar actualizaciones** (al arrancar, desactivable en Ajustes › Sistema › Actualizaciones › «Buscar al arrancar»). GitHub ve tu IP.
 - **ASISTENTE** con OpenAI, Anthropic, QDivZero o NaN builders: envía telemetría, la posición redondeada a ~100 m, el último informe de vuelo y los últimos avistamientos. Con Ollama (local) no sale nada del equipo.
@@ -143,9 +144,9 @@ En **F4 → Misiones** puedes revisar fotos, avistamientos y recorridos con GPS 
 
 ## 16. La pestaña VISIÓN dice «no disponible»
 
-En la 0.8.0 abre **F2 → Tienda de modelos** y pulsa **Verificar archivos**. Si falta uno, pulsa **Descargar**. Si aparece verificado, usa **Probar** para comprobar el motor. Revisa las DLL de ONNX Runtime y el proveedor en [Visión](vision.md).
+Cometa no incluye modelos. Abre **F2 → Tienda de modelos** y pulsa **Verificar archivos**. Si falta uno, pulsa **Descargar**. Si aparece verificado, usa **Probar** para comprobar el motor. Revisa las DLL de ONNX Runtime y el proveedor en [Visión](vision.md).
 
-Elige YOLO26n para **Vigilancia**, Fire & Smoke para **Incendio** y DeepForest para **Censo**. Las fichas antiguas M2, M3 y M4 siguen sin motor. French Trees y PlantVillage trabajan con una imagen cada vez. Las predicciones requieren revisión.
+Elige YOLO26 (el tamaño que recomiende **Este equipo**) para **Vigilancia**, Fire & Smoke para **Incendio** y DeepForest para **Censo**. Las fichas antiguas M2, M3 y M4 siguen sin motor. French Trees y PlantVillage trabajan con una imagen cada vez. Las predicciones requieren revisión.
 
 ## 17. ¿Cómo pruebo Cometa sin dron?
 

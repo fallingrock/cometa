@@ -4,14 +4,14 @@ Qué modelos de detección conoce Cometa, de dónde vienen, con qué licencia y 
 
 ## Lo que hay que saber antes
 
-- La versión 0.8.0 en desarrollo incorpora el catálogo. En **F2 → Tienda de modelos** hay cinco descargas opcionales. **Probar** verifica la ejecución en el equipo y muestra la mediana de tres mediciones. Los pesos y las DLL del motor siguen fuera del ejecutable.
+- Desde la 0.8.0, **F2 → Tienda de modelos** ofrece cinco fuentes con diez archivos. Ninguno viene con Cometa: cada uno se descarga al pulsar, desde la última revisión publicada en Hugging Face. **Probar** verifica la ejecución en el equipo y muestra la mediana de tres mediciones. Los pesos y las DLL del motor siguen fuera del ejecutable.
 - Los modelos viven en `models/` junto al ejecutable (`COMETA_MODELS_DIR` cambia la carpeta). `models/manifest.json` está versionado; el repo no tiene ningún `.onnx` (ni las releases los incluyen).
 - Si el modelo o la DLL de ONNX Runtime no cargan, la app sigue funcionando y no se dibuja ninguna caja. Con la detección activada, el chip de VISIÓN muestra «no disponible: <motivo>»; una tarjeta de modelo con fichero ausente o hash distinto aparece deshabilitada con el motivo en su subtítulo.
 - El motor es ONNX Runtime: DirectML en Windows, con CPU como alternativa si falla; fuera de Windows, solo CPU.
 
 ## Catálogo (`models/manifest.json`)
 
-Hay doce entradas y ocho hashes de referencia. Las cinco descargas integradas tienen una revisión, un tamaño y un SHA-256 fijos. Los archivos con hash incorrecto quedan fuera del motor. El estado **Verificado** confirma la identidad del archivo. Para comprobar la ejecución hay que observar el proveedor y la frecuencia de inferencia en [Visión](vision.md).
+Hay doce entradas y ocho hashes de referencia. Esos hashes sirven para **Importar ONNX** y para reconocer archivos copiados a mano. La tienda no depende de ellos: al descargar consulta en Hugging Face la última revisión, su tamaño y su SHA-256, prueba el modelo con ONNX Runtime y guarda esos datos junto al archivo en `<id>.weights.json`. Los archivos con hash incorrecto quedan fuera del motor. El estado **Verificado** confirma la identidad del archivo. Para comprobar la ejecución hay que observar el proveedor y la frecuencia de inferencia en [Visión](vision.md).
 
 | `id` | Archivo | Tarea | Clases (orden del manifest) | Entrada | Umbral (declarativo) | Preproceso | Proveedores | Licencia declarada |
 |---|---|---|---|---|---|---|---|---|
@@ -30,7 +30,7 @@ Hay doce entradas y ocho hashes de referencia. Las cinco descargas integradas ti
 
 ### Disponibilidad y modos
 
-- **Vigilancia**. El [export RGB de YOLO26n](https://huggingface.co/flotek/yolo26n-onnx/tree/7f58af7369f612d0ce97faacf70cea4ba44d4404) ocupa 5 040 417 bytes. La descarga está fijada a esa revisión y al SHA-256 de `models/manifest.json`. La salida COCO se agrupa en persona (0), vehículo (1–8) y animal (14–23). El resto se descarta. La prueba del capítulo de bisontes reconoce la categoría animal en CPU y DirectML. No mide precisión ni identifica la especie.
+- **Vigilancia** usa YOLO26 en cinco tamaños: n de [flotek](https://huggingface.co/flotek/yolo26n-onnx) (5 MB) y s, m, l y x de [onnx-community](https://huggingface.co/onnx-community/yolo26s-ONNX) (38, 82, 100 y 223 MB). Los de onnx-community tienen una salida de tipo DETR con 300 consultas que Cometa decodifica y deduplica. La salida COCO se agrupa en persona (0), vehículo (1–8) y animal (14–23). El resto se descarta. La prueba del capítulo de bisontes reconoce la categoría animal en CPU y DirectML. No mide precisión ni identifica la especie.
 - **BAMBI**. El hash corresponde a una copia térmica experimental de 40 934 604 bytes. No acredita rendimiento con la cámara RGB.
 - **Incendio** usa [Fire & Smoke](https://huggingface.co/DarshanM0di/fireandsmoke). Su exportación ONNX indica AGPL-3.0 y el repositorio de origen indica MIT. M1 queda como opción externa sin pesos verificados.
 - **Censo** usa [DeepForest](https://huggingface.co/lambdaz2404/aerial-tree-detection-and-counting-deepforest) para localizar posibles copas. La prueba sobre una imagen calcula el verdor relativo (ExG) por recuadro. La iluminación y las sombras alteran ese valor.
@@ -91,7 +91,7 @@ La exportación nativa `RFDETRMedium().export()` de rfdetr 1.9 deja dos salidas 
 ## Cómo busca Cometa los modelos
 
 1. Cometa lee `models/manifest.json` o `COMETA_MANIFEST` si existe. El catálogo incorporado aporta las fichas que falten y completa hashes antiguos de archivos conocidos. Si el manifest es inválido, se usa el incorporado y se muestra un aviso.
-2. Las fichas de las cinco descargas siempre provienen del ejecutable. La actualización de modelos usa las revisiones fijadas en el catálogo de cada versión. La importación comprueba el SHA-256 antes de copiar y antes de publicar el archivo definitivo.
+2. Las fichas de las cinco descargas siempre provienen del ejecutable. Cada descarga y **Buscar actualización** consultan la última revisión publicada en Hugging Face y guardan en `<id>.weights.json` la revisión y el SHA-256 verificados. La importación comprueba el SHA-256 antes de copiar y antes de publicar el archivo definitivo.
 3. Se validan tarea, formato, nombre, existencia, tamaño y hash cuando corresponda. Sin selección explícita se busca el modelo heredado disponible o el predeterminado del catálogo y, en su defecto, el primero disponible.
 
 ## Añade tu modelo

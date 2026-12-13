@@ -2,14 +2,14 @@
 
 [Castellano](#guía-de-campo) · [Compatibility](COMPATIBILITY.md) · [Model registry](MODELO-REGISTRO.md)
 
-This guide covers the development build. The 0.6.0 Windows download has its own controls and demo.
+This guide covers Cometa 0.8.0 for Windows.
 
 | Key | Start here |
 |---|---|
 | **F1** | Check radio, telemetry, controller and video separately in **BETAFPV → Lab**. |
-| **F2** | Open the **Model store**. Try a sample, a local photo or the current frame. |
-| **F4** | Review sessions, download a map area and export a field report. |
-| **F6** | Under **Video**, arrange the HUD and choose a recording mode. |
+| **F2** | Open the **Model store**. Download a model, then try a sample, a local photo or the current frame. |
+| **F4** | Review sessions, prepare offline maps and export a field report. |
+| **F6** | Under **Video**, arrange the HUD and choose a recording mode. Under **Safety**, set up the pilot position. |
 | **F8** | Enter or leave full-screen video. |
 | **R** | Start or stop recording. The offline demo simulates this action. |
 
@@ -17,31 +17,35 @@ This guide covers the development build. The 0.6.0 Windows download has its own 
 
 Open **Try demo** on the home screen or press **F9**. The built-in 30-second loop runs offline. Use the scene buttons to jump to the forest, bison or wildfire. Smoke begins at 20 seconds and flames at 24 seconds. Use **Pause** to hold a frame. **F6 → Video** lets you disable the guide or open your own local file.
 
-![Bison footage with the guide label and the essential HUD](img/field-hud.jpg)
+![Bison footage with the guide label, the essential HUD and the minimap](img/field-hud.jpg)
 
 - **F8** expands live video to full screen. **M** opens the full menu. **Esc** dismisses the active dialog, then the menu, then the immersive view. The previous window mode is restored.
-- Choose the interface language at the bottom of the left column. The choice is saved locally. Translations are in review. Technical messages and release notes may still use Spanish.
+- Choose the interface language at the bottom of the left column: Spanish, English, French, German, Russian, Catalan or Simplified Chinese. The choice is saved locally. Technical log messages and release notes may still use Spanish.
 - **F9** ends the demo. Demo telemetry is simulated. The app blocks new hardware connections and sighting records in this mode. Exit the demo before trying the capture device.
 
 ## Tell a guide from a detection
 
-The **GUIDE** tag marks a timed annotation. Turn on **Vision** to hide all guide boxes. **F2 → Live → Download RGB** retrieves the [pinned YOLO26n ONNX export](https://huggingface.co/flotek/yolo26n-onnx/tree/7f58af7369f612d0ce97faacf70cea4ba44d4404). The first download needs internet. The video and inference stay local. Model files are separate from Cometa.
+The **GUIDE** tag marks a timed annotation. Turn on **Vision** to hide all guide boxes. Cometa ships without models. Without one, **F2 → Live** offers **Download RGB** ([YOLO26n](https://huggingface.co/flotek/yolo26n-onnx), about 5 MB) and **Open the Model store**. The first download needs internet. The video and inference stay local.
 
-![Model store showing the installed count, individual checksums, model previews and local test controls](img/field-store.jpg)
+![Model store on first run: five sources, nothing installed, the YOLO26 sizes and the estimate for this device](img/field-store.jpg)
 
-**F2 → Model store** offers five optional downloads. Choose **Test** to run the example on this computer. **Analyze photo** accepts JPEG and PNG. **Current frame** uses the displayed image. Check the execution provider and median time of three runs before choosing **Use live**. Windows tries DirectML with a CPU fallback. macOS uses the CPU. The measured time covers the model test, excluding the camera and display.
+**F2 → Model store** lists five sources. Nothing downloads until you select **Download**. Cometa then asks Hugging Face for the latest published revision, checks the file size and the SHA-256 the repository publishes for it, and runs a test inference on this computer. Only then does it save the file. If any step fails, it discards the download and keeps the previous model.
+
+For YOLO26, choose a size from n (5 MB) to x (223 MB). The **This device** line estimates in the background, from free memory and processor cores, whether that size is **Recommended**, **Feasible** or short of memory (**Low free memory**). The estimate is optimistic: you can try any size. **Use this variant** switches between downloaded sizes. **Check for update** looks for a newer revision. If there is one, Cometa downloads and verifies it and deletes the file it replaces.
+
+Choose **Test** to run the example on this computer. **Analyze photo** accepts JPEG and PNG. **Frame** uses the displayed image. The test also runs by itself after each download. Check the execution provider and median time of three runs before choosing **Use live**. Windows tries DirectML with a CPU fallback. macOS uses the CPU. The measured time covers the model test, excluding the camera and display.
 
 | Model | Input | How to interpret it |
 |---|---|---|
-| YOLO26n | Live RGB or photo | People, vehicles and animals grouped into three categories |
+| YOLO26 (n to x) | Live RGB or photo | People, vehicles and animals grouped into three categories |
 | Fire & Smoke | Live RGB or photo | Possible smoke or flame. Review the image before drawing conclusions. |
 | DeepForest | Aerial RGB or photo | Candidate crowns. The still-image test also measures relative greenness (ExG). Light and shadow affect it. |
 | French Trees | Close-up | Three candidate labels from 71 species and an “other” class. A wide forest scene may be unrecognisable. |
 | PlantVillage | Close-up of a crop leaf | Three suggestions from 38 crop and condition classes. The sample comes from the source dataset. |
 
-A test score describes that image. It cannot establish field accuracy or diagnose tree health. Each download checks the file size and SHA-256 against a fixed revision. When a later Cometa catalogue recognises an earlier versioned file, the store offers **Update model** and keeps the original. Check [model origins and individual terms](../THIRD-PARTY.md#field-catalogue-in-08) before redistribution.
+A test score describes that image. It cannot establish field accuracy or diagnose tree health. **Import ONNX** accepts only files that the built-in catalogue recognises by their hash. Check [model origins and individual terms](../THIRD-PARTY.md#field-catalogue-in-08) before redistribution.
 
-**Verified** checks the file against the catalog. An execution provider such as DirectML or CPU shows the engine loaded. Enable detection, pick **Monitoring** and play the wildlife chapter to check the running inference rate. This RGB model groups people, animals and vehicles. It does not identify species, fire, smoke or trees. The demonstration is not a wildfire warning system.
+**Verified** confirms that the file matches the published checksum. An execution provider such as DirectML or CPU shows the engine loaded. Enable detection, pick **Monitoring** and play the wildlife chapter to check the running inference rate. This RGB model groups people, animals and vehicles. It does not identify species, fire, smoke or trees. The demonstration is not a wildfire warning system.
 
 ## Two independent connections
 
@@ -50,7 +54,7 @@ A test score describes that image. It cannot establish field accuracy or diagnos
 - **Video** goes from the [P1 HD VRX Standard](https://betafpv.com/products/p1-hd-vrx-standard) mini HDMI output to an HDMI capture device and then to a USB port on the PC. Cometa uses sources exposed by Windows through DirectShow. Check the actual image, resolution and displayed frame rate. A capture device can deliver a black screen or a “no signal” image at a steady rate. Frame rate is not end-to-end latency.
 - **Control** requires a working CRSF interface. The [Micro TX](https://betafpv.com/products/elrs-micro-tx-module) is a transmitter module. Its [documented USB maintenance function](https://support.betafpv.com/hc/en-us/articles/4404231679129-How-to-Flash-Firmware-of-ELRS-RX-TX?page=1) does not establish that it accepts live CRSF control from a PC. A serial port alone does not confirm a radio link.
 
-**Equipment** suggests known device names. Windows refreshes the idle device list in the background. Select the input and open it explicitly. **Lab** distinguishes USB discovery from a live link, shows controller axes and reports first-frame time, last-frame age and the 95th percentile of frame intervals. A high interval can reveal stutter. A low value leaves camera, radio and capture delay unmeasured.
+The **Device** page suggests known device names. Windows refreshes the idle device list in the background. Select the input and open it explicitly. **Lab** distinguishes USB discovery from a live link, shows controller axes and reports first-frame time, last-frame age and the 95th percentile of frame intervals. A high interval can reveal stutter. A low value leaves camera, radio and capture delay unmeasured.
 
 These combinations have not been tested end to end on physical hardware. Use the capture view for observation and demonstrations. Do not rely on it for piloting or treat a successful software check as flight clearance.
 
@@ -70,18 +74,27 @@ With a live HDMI input, **R** or controller **X** writes a pair of silent MP4 fi
 
 _Illustrative route and sample photos over [PNOA imagery from IGN/CNIG](https://pnoa.ign.es/web/portal/pnoa-imagen/visualizadores-y-servicios-web). The markers are fictional._
 
-1. In **F4 → Map**, enter a latitude and longitude, center the map and select a layer. **Download** sends the visible center and the requested area to the map provider. Cometa saves one fixed-size sheet under `maps/` in its configuration directory. Open saved sheets without a connection.
-2. [IGN/CNIG](https://pnoa.ign.es/web/portal/pnoa-imagen/visualizadores-y-servicios-web) provides Spanish imagery at regional and local scales. The topographic layer uses the [IGN raster map service](https://www.ign.es/wms-inspire/mapa-raster?SERVICE=WMS&REQUEST=GetCapabilities). [ICGC land cover](https://www.icgc.cat/es/Geoinformacion-y-mapas/Servicios-en-linea-Geoservicios/WMS-Cubiertas-del-suelo) covers Catalonia. Outside coverage you can still inspect a GPS route on the grid.
-3. **History** shows duration, track length, maximum height, minimum battery and sightings when data is available. The GPS markers show the receiver position at observation time. They do not locate the object in the image. Missing fixes break the route. **Charts** keeps the CSV viewer.
-4. **Local mission log** is enabled by default and can be disabled in **History**. Outside the demo it samples a live session about once per second. When the session ends, look in the flight directory for `missions/<id>.json` and `reports/<id>/`. **Export PDF and GeoJSON** rebuilds the English one-page report and `track.geojson` from local data. GeoJSON stores longitude first. With no valid fixes, the report can still show photos and statistics.
+1. **F4 → Map** opens over Spain. **Spain**, **Canary Islands** and **World** frame each area, and **Search city…** works without internet. **Prepare offline maps** downloads **All of Spain** (mainland, Balearic and Canary Islands, Ceuta and Melilla) or the **Visible area** at the level of detail you choose. **Calculate size** reads the Protomaps index and shows the download size, the space it needs and the free space. **Download** fetches only the tiles of that area. The map then works offline. The data come from OpenStreetMap, and the world overview ships with Cometa.
+2. Under **Orthophotos, layers and coordinates**, enter a latitude and longitude, select **Center**, choose a layer and select **Download**. The map provider receives the requested area. Each sheet is listed under **Saved maps**, in `maps/` within the configuration directory, and opens without a connection.
+3. [IGN/CNIG](https://pnoa.ign.es/web/portal/pnoa-imagen/visualizadores-y-servicios-web) provides Spanish imagery at regional and local scales. The topographic layer uses the [IGN raster map service](https://www.ign.es/wms-inspire/mapa-raster?SERVICE=WMS&REQUEST=GetCapabilities). [ICGC land cover](https://www.icgc.cat/es/Geoinformacion-y-mapas/Servicios-en-linea-Geoservicios/WMS-Cubiertas-del-suelo) covers Catalonia. Outside coverage you can still inspect a GPS route on the grid.
+4. **History** shows duration, track length, maximum height, minimum battery and sightings when data is available. The GPS markers show the receiver position at observation time. They do not locate the object in the image. Missing fixes break the route. **Charts** keeps the CSV viewer.
+5. **Local mission log** is enabled by default and can be disabled in **History**. Outside the demo it samples a live session about once per second. When the session ends, look in the flight directory for `missions/<id>.json` and `reports/<id>/`. **Export PDF and GeoJSON** rebuilds the English one-page report and `track.geojson` from local data. GeoJSON stores longitude first. With no valid fixes, the report can still show photos and statistics.
 
 Review the map, timestamps and photographs before sharing. Reports can reveal precise locations.
+
+## Pilot position, minimap and last position
+
+In **Settings › Safety › Pilot position**, Cometa looks for a USB GNSS receiver that sends NMEA. In automatic mode it only opens u-blox, Septentrio and NovAtel receivers. **Find receiver** listens on the other serial ports, except the one set for the flight controller, and saves the one that answers. If a saved port opens but sends no NMEA, Cometa stops using it, because Windows may have given that number to another device. If the receiver reports its estimated error, Cometa shows it. Otherwise it estimates the error from the fix type: a few centimetres with an RTK fixed solution, 1 to 3 m with a standard GPS. Without a receiver you can turn on **Use Windows location**, which gives tens of metres over Wi-Fi. Cometa does not send the position anywhere, but Windows may query Microsoft's location service to work it out.
+
+In **F8**, the minimap shows the drone, your position and the take-off point (H), with the distance and bearing from you to the drone. It uses the downloaded maps, or the world overview included with Cometa. Place or hide it under **F6 → Video** like any other instrument. It is never recorded in `hud.mp4`. **F4 → Map → Go to drone** frames the same markers.
+
+While a real drone with GPS is connected, Cometa saves its position every second to `ultima-posicion.json` and appends a line to `posiciones-YYYY-MM-DD.csv`, both in the flight directory. If the link drops, the minimap keeps the drone in amber at its last position. The warning strip shows how long ago that was, the distance and direction from you or from the take-off point, and the coordinates. **Copy coordinates**, on the same settings page, copies them even after Cometa restarts. The demo writes none of these files.
 
 ---
 
 ## Guía de campo
 
-Esta guía corresponde a la 0.8.0 en desarrollo. La 0.6.0 publicada conserva su demo anterior.
+Esta guía corresponde a Cometa 0.8.0 para Windows.
 
 Abre **F1** para revisar el equipo, **F2** para probar los modelos y **F4** para ver las misiones. En **F6 → Vídeo** puedes configurar los instrumentos y la grabación. **F8** amplía el vídeo.
 
@@ -89,16 +102,20 @@ Abre **F1** para revisar el equipo, **F2** para probar los modelos y **F4** para
 
 1. Pulsa **Probar demo** o **F9** desde inicio. La app impide entrar con una conexión, una capturadora o una conexión automática pendiente.
 2. Pulsa **F8** para ampliar el vídeo. Puedes pausar y saltar a **Bosque** (0 s), **Fauna** (10 s) o **Incendio** (20 s). Las llamas aparecen en el segundo 24. La telemetría es simulada.
-3. Abre **M**. El selector de idioma está al pie de la columna izquierda. Ofrece español, inglés, francés, alemán, ruso, catalán y chino simplificado. Queda revisión lingüística de mensajes técnicos. En **F6 → Vídeo** puedes desactivar la guía y abrir un vídeo propio.
+3. Abre **M**. El selector de idioma está al pie de la columna izquierda. Ofrece español, inglés, francés, alemán, ruso, catalán y chino simplificado. Los mensajes técnicos del registro pueden seguir en español. En **F6 → Vídeo** puedes desactivar la guía y abrir un vídeo propio.
 4. **Esc** cierra primero el diálogo o el menú y después la vista de vídeo. **F9** sale de la demo. Los avistamientos de la demo nunca se añaden al registro.
 
-![Vídeo de humo con la etiqueta GUÍA y los controles de reproducción](img/field-demo.jpg)
+![Vídeo de humo con la etiqueta GUÍA, el minimapa y los controles de reproducción](img/field-demo.jpg)
 
 ### Comprobación de visión
 
-En **F2 → Tienda de modelos**, pulsa **Probar** para analizar la imagen de ejemplo, **Analizar foto** para abrir un JPG o PNG y **Fotograma** para comprobar la imagen actual. El resultado incluye el motor y la mediana de tres mediciones en tu equipo. La tienda comprueba tamaño y SHA-256. Si un catálogo posterior reconoce una revisión anterior, **Actualizar modelo** instala la nueva y conserva la anterior.
+Cometa no incluye modelos. **F2 → Tienda de modelos** muestra cinco fuentes y nada se descarga hasta que pulsas **Descargar**. En ese momento Cometa consulta a Hugging Face la última revisión publicada del archivo, comprueba el tamaño y el SHA-256 que el repositorio publica para ella y hace una inferencia de prueba en tu equipo. Solo entonces lo guarda. Si algo falla, descarta la descarga y conserva el modelo anterior.
 
-- **F2 → En directo → Descargar RGB** instala YOLO26n (unos 5 MB). **Importar ONNX** reconoce los archivos del catálogo por su hash. **Verificar** vuelve a comprobar la carpeta.
+Para YOLO26 elige un tamaño entre n (5 MB) y x (223 MB). La línea **Este equipo** calcula en segundo plano la memoria libre y los núcleos y te dice si ese tamaño es **Recomendado**, **Viable** o si hay **Poca memoria libre**. Es una estimación optimista: puedes probar cualquier tamaño. **Usar este peso** cambia entre los tamaños descargados y **Buscar actualización** vuelve a consultar la última revisión. Si hay una nueva, la descarga, la verifica y borra la que sustituye.
+
+Pulsa **Probar** para analizar la imagen de ejemplo, **Analizar foto** para abrir un JPG o PNG y **Fotograma** para comprobar la imagen actual. El resultado incluye el motor y la mediana de tres mediciones en tu equipo. Tras cada descarga la prueba se lanza sola.
+
+- Sin modelos, **F2 → En directo** ofrece **Descargar RGB** (YOLO26n, unos 5 MB) y **Abrir la Tienda de modelos**. **Importar ONNX** reconoce los archivos del catálogo por su hash. **Verificar** vuelve a comprobar la carpeta.
 - **Verificado** confirma que el archivo coincide con la referencia. **DmlExecutionProvider** o **CPUExecutionProvider** indican que el motor se ha cargado. La frecuencia de inferencia aparece al activar la detección con vídeo.
 - Elige **Vigilancia** y **YOLO26n · RGB**. Activa la detección en el capítulo de bisontes. Al hacerlo desaparecen todas las anotaciones **GUÍA**. Si no hay detecciones, la app deja la imagen sin cajas. El modelo agrupa personas, vehículos y animales. Las guías de fuego, humo y copas son ejemplos sincronizados con el vídeo.
 - La demo funciona sin modelos. Para ejecutar inferencia en Windows se necesita ONNX Runtime. Consulta [Visión](vision.md) para comprobar las bibliotecas y los pesos.
@@ -131,9 +148,18 @@ En la carpeta de vuelos, `video-<fecha y hora>/` contiene dos MP4 sin audio y `t
 
 ### Misiones y mapas sin conexión
 
-1. En **F4 → Mapa** escribe la latitud y la longitud, pulsa **Centrar**, selecciona una capa y pulsa **Descargar**. El proveedor recibe el área solicitada. Después puedes consultar cada zona sin conexión en **Mapas guardados**. Las hojas se almacenan en `maps/` dentro de la carpeta de configuración.
-2. El [IGN/CNIG](https://pnoa.ign.es/web/portal/pnoa-imagen/visualizadores-y-servicios-web) aporta la imagen de satélite, la ortofoto y el mapa topográfico de España. La [capa de cubiertas del suelo del ICGC](https://www.icgc.cat/es/Geoinformacion-y-mapas/Servicios-en-linea-Geoservicios/WMS-Cubiertas-del-suelo) cubre Cataluña. Sin cartografía se puede ver la ruta sobre la cuadrícula.
-3. **Historial** reúne fotos, estadísticas y avistamientos. Los puntos GPS corresponden al receptor cuando se hizo la observación. La posición del objeto en el terreno puede estar lejos del receptor. Los tramos sin señal quedan interrumpidos. **Gráficas** mantiene el visor CSV.
-4. El **Registro local de misiones** está activo por defecto y se puede desactivar en **Historial**. Guarda una muestra por segundo durante las sesiones reales, también con vídeo externo. Al terminar crea `missions/<id>.json` y `reports/<id>/` en la carpeta de vuelos. **Exportar PDF y GeoJSON** permite volver a generar `report.pdf` y `track.geojson`. El informe de una página está en inglés y puede incluir hasta tres fotos. El GeoJSON guarda primero la longitud. Revisa las coordenadas, las horas y las imágenes antes de compartir los archivos.
+1. **F4 → Mapa** abre el mapa sobre España. **España**, **Canarias** y **Mundo** encuadran cada zona y **Buscar ciudad…** funciona sin internet. **Preparar mapas sin conexión** descarga **España completa** (península, Baleares, Canarias, Ceuta y Melilla) o la **Zona visible** con el nivel de detalle que elijas. **Calcular tamaño** consulta el índice de Protomaps e indica el espacio en disco, el necesario y el libre. **Descargar** baja solo las teselas de esa zona. Después el mapa funciona sin conexión. Los datos son de OpenStreetMap y la vista general del mundo va incluida en Cometa.
+2. En **Ortofotos, capas y coordenadas** escribe la latitud y la longitud, pulsa **Centrar**, selecciona una capa y pulsa **Descargar**. El proveedor recibe el área solicitada. Cada hoja queda en **Mapas guardados**, dentro de `maps/` en la carpeta de configuración.
+3. El [IGN/CNIG](https://pnoa.ign.es/web/portal/pnoa-imagen/visualizadores-y-servicios-web) aporta la imagen de satélite, la ortofoto y el mapa topográfico de España. La [capa de cubiertas del suelo del ICGC](https://www.icgc.cat/es/Geoinformacion-y-mapas/Servicios-en-linea-Geoservicios/WMS-Cubiertas-del-suelo) cubre Cataluña. Sin cartografía se puede ver la ruta sobre la cuadrícula.
+4. **Historial** reúne fotos, estadísticas y avistamientos. Los puntos GPS corresponden al receptor cuando se hizo la observación. La posición del objeto en el terreno puede estar lejos del receptor. Los tramos sin señal quedan interrumpidos. **Gráficas** mantiene el visor CSV.
+5. El **Registro local de misiones** está activo por defecto y se puede desactivar en **Historial**. Guarda una muestra por segundo durante las sesiones reales, también con vídeo externo. Al terminar crea `missions/<id>.json` y `reports/<id>/` en la carpeta de vuelos. **Exportar PDF y GeoJSON** permite volver a generar `report.pdf` y `track.geojson`. El informe de una página está en inglés y puede incluir hasta tres fotos. El GeoJSON guarda primero la longitud. Revisa las coordenadas, las horas y las imágenes antes de compartir los archivos.
+
+### Posición del piloto, minimapa y última posición
+
+En **Ajustes › Seguridad › Posición del piloto**, Cometa busca un receptor GNSS USB que envíe NMEA. En modo automático solo abre receptores u-blox, Septentrio y NovAtel. **Buscar receptor** escucha los demás puertos serie, salvo el fijado para el controlador de vuelo, y guarda el que responde. Si un puerto guardado se abre pero no envía NMEA, Cometa deja de usarlo, porque Windows puede haber dado ese número a otro dispositivo. Si el receptor envía su error estimado, Cometa lo muestra. Si no, lo calcula por el tipo de solución: unos centímetros con RTK fijo y de 1 a 3 m con un GPS normal. Sin receptor puedes activar **Usar la ubicación de Windows**, que con Wi-Fi da decenas de metros. Cometa no envía la posición a ningún sitio, pero para calcularla Windows puede consultar el servicio de ubicación de Microsoft.
+
+Con **F8**, el minimapa muestra el dron, tu posición y el despegue (H), con la distancia y el rumbo entre tú y el dron. Usa los mapas descargados. Sin ellos se ve la vista general del mundo que incluye Cometa. En **F6 → Vídeo** se coloca y se oculta como cualquier otro instrumento. Nunca se graba en `hud.mp4`. **F4 → Mapa → Ir al dron** encuadra las mismas marcas.
+
+Mientras hay un dron real conectado con GPS, Cometa guarda su posición cada segundo en `ultima-posicion.json` y añade una línea a `posiciones-AAAA-MM-DD.csv`, ambos en la carpeta de vuelos. Si se corta el enlace, el minimapa deja el dron en ámbar en su última posición. La franja de aviso indica cuánto hace, la distancia y la dirección desde ti o desde el despegue y las coordenadas. **Copiar coordenadas**, en la misma página de ajustes, las copia aunque hayas cerrado y abierto Cometa. La demo no escribe estos archivos.
 
 [Créditos del vídeo y licencias](../THIRD-PARTY.md) · [Detalles de los controladores](DRIVERS.md)

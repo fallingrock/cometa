@@ -232,7 +232,7 @@ Las releases las compila GitHub Actions al subir un tag `v*` (`.github/workflows
 
 Qué implica:
 
-- Los modelos y las DLL de FFmpeg, ONNX Runtime y DirectML se instalan por separado. La 0.8.0 incorpora el catálogo y permite descargar cinco modelos verificados en F2. Consulta [instalar.md](instalar.md).
+- Los modelos y las DLL de FFmpeg, ONNX Runtime y DirectML se instalan por separado. Desde la 0.8.0 la Tienda de modelos (F2) descarga al pulsar la última revisión de cinco fuentes y la verifica antes de usarla. Consulta [instalar.md](instalar.md).
 - No hay binarios para macOS ni Linux; allí se compila desde el repo.
 - El actualizador integrado (`update.rs`) consulta `releases/latest`, baja `cometa.exe.sha256` y luego `cometa.exe`, comprueba el hash y solo sustituye el exe (`.new` → `.old` → reinicio). El hash viene de la misma release, de modo que protege la descarga, no una cuenta comprometida; el exe no está firmado. Solo se ofrece en Windows y se bloquea con el dron conectado.
 - El exe de release es de subsistema GUI de Windows: `--version`, `--selftest` y `--headless` solo muestran salida si se redirige.
