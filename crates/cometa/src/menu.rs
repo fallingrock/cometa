@@ -656,7 +656,7 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
             for (key, label, sub) in [
                 ("dji", "DJI Neo", "Bluetooth y Wi-Fi"),
                 ("betafpv", "BETAFPV", "ELRS + HDMI"),
-                ("betaflight", "Betaflight", "En desarrollo"),
+                ("betaflight", "Betaflight", "Banco USB"),
                 ("mavlink", "MAVLink", "En desarrollo"),
             ] {
                 let sel = app.connect_brand == key;
@@ -747,25 +747,24 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
         settings_elrs(app, ui);
         return;
     }
-    if app.connect_brand == "betaflight" || app.connect_brand == "mavlink" {
-        let betaflight = app.connect_brand == "betaflight";
-        widgets::section(
-            ui,
-            if betaflight { "Betaflight" } else { "MAVLink" },
-            |ui| {
-                ui.label(
-                    egui::RichText::new(crate::i18n::text(if betaflight {
-                        "El controlador MSP se ha probado en simulación. La conexión con Betaflight, incluidos los modelos BETAFPV que lo usan, aún está en desarrollo."
-                    } else {
-                        "El controlador MAVLink se ha probado en simulación. La conexión con ArduPilot y PX4 aún está en desarrollo."
-                    })).font(proportional(FONT_BODY)).color(MUT),
-                );
-                ui.hyperlink_to(
-                    crate::i18n::t("Ver compatibilidad y pruebas"),
-                    "https://github.com/josete734/cometa/blob/main/docs/COMPATIBILITY.md",
-                );
-            },
-        );
+    if app.connect_brand == "betaflight" {
+        crate::banco::show(app, ui);
+        return;
+    }
+    if app.connect_brand == "mavlink" {
+        widgets::section(ui, "MAVLink", |ui| {
+            ui.label(
+                egui::RichText::new(crate::i18n::text(
+                    "El controlador MAVLink se ha probado en simulación. La conexión con ArduPilot y PX4 aún está en desarrollo.",
+                ))
+                .font(proportional(FONT_BODY))
+                .color(MUT),
+            );
+            ui.hyperlink_to(
+                crate::i18n::t("Ver compatibilidad y pruebas"),
+                "https://github.com/josete734/cometa/blob/main/docs/COMPATIBILITY.md",
+            );
+        });
         return;
     }
     // Wi-Fi: la acción principal va primero, luego el estado y lo manual.
