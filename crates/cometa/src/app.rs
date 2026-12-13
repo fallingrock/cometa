@@ -4976,7 +4976,8 @@ impl CometaApp {
             let floor = if self.immersive {
                 rect.bottom() - CONTROLS_H
             } else {
-                vrect.bottom()
+                // Dejar sitio al botón táctil «Pausa · Esc» en la esquina inferior izquierda.
+                vrect.bottom() - CONTROL_H - SPACE_2 - 4.0
             };
             let credit = format!(
                 "{} · {}",
