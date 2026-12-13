@@ -19,8 +19,8 @@ stopped answering before the size it had announced, and still marked the file
   tamaño que anuncia `DATAFLASH_SUMMARY`, la descarga falla con el total real y el
   fichero no se escribe en disco. Antes quedaba un `.bbl` parcial con el sello de
   verificado.
-- Las rutas de ejemplo de los tests (`C:\Users\Usuario\…`) pasan a
-  `C:\Users\Default\…`, para no llevar una ruta de perfil personal en el repo público.
+- Las rutas de ejemplo de los tests pasan a `C:\Users\Default\…`, para no llevar una
+  ruta de perfil personal en el repo público.
 
 ### Dependencias
 
