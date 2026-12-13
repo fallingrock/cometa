@@ -13,10 +13,13 @@ mod chat;
 mod cli;
 mod controller;
 mod deck;
+mod field;
 mod forest_cli;
 mod format;
 mod hud;
+mod i18n;
 mod menu;
+mod models;
 mod single_instance;
 mod theme;
 mod widgets;
@@ -162,10 +165,8 @@ fn run() -> i32 {
     controller.wake_ap = args.wake_ap;
     controller.record_path = args.record.clone();
 
-    if args.demo {
-        return run_gui(args, controller, settings, settings_path);
-    }
-
+    // También --demo permite volver al inicio con F9, por eso necesita
+    // el mismo bloqueo de instancia antes de poder abrir conexiones.
     // Tras actualizar, la versión anterior tarda en cerrarse: su apagado espera
     // hasta 15 s al hilo de Wi-Fi y a los remux pendientes.
     let after_update = std::env::var_os("COMETA_AFTER_UPDATE").is_some();
@@ -174,9 +175,6 @@ fn run() -> i32 {
     while after_update && guard.is_none() && std::time::Instant::now() < deadline {
         std::thread::sleep(std::time::Duration::from_millis(250));
         guard = single_instance::acquire(&config);
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        cometa_core::update::cleanup_old(&exe);
     }
     let _guard = match guard {
         Some(g) => g,
@@ -196,6 +194,12 @@ fn run() -> i32 {
             return 3;
         }
     };
+    if args.demo {
+        return run_gui(args, controller, settings, settings_path);
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        cometa_core::update::cleanup_old(&exe);
+    }
     #[cfg(windows)]
     {
         let restored =
@@ -229,6 +233,14 @@ fn selftest() -> i32 {
     }
     println!("[selftest] VÍDEO: {video}");
     println!("[selftest] WLAN: {wlan}");
+    let catalog = cometa_core::detect::Catalog::load();
+    for model in &catalog.models {
+        println!(
+            "[selftest] ONNX {} · {}",
+            model.spec.id,
+            models::status(model)
+        );
+    }
     println!("[selftest] DET: {}", cometa_core::detect::selftest_line());
     println!(
         "[selftest] HID Legion: {}",

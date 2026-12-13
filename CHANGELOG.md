@@ -3,6 +3,24 @@
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 0.x
 (siguiendo semver, cambios no compatibles suben el minor).
 
+## [0.7.0] — En desarrollo
+
+### Field preview
+
+- Full-window menu and an optional full-screen video layout with a minimal HUD (F8).
+- Offline forest, wildlife and fire footage (F9). Guide labels are separate from live ONNX results.
+- A local model library (F2), verified downloads for YOLO26n RGB and a language selector.
+- Separate HDMI capture and CRSF diagnostics. Physical validation with the P1 receiver and radio is pending.
+
+### Novedades
+
+- El menú ocupa la ventana completa. F8 amplía el vídeo y Esc recupera la vista anterior.
+- F9 reproduce bosque, bisontes, humo y fuego sin conectar un dron. Los botones del vídeo permiten pausar y saltar de escena.
+- F2 muestra qué modelos hay instalados, su integridad y el estado del motor de visión.
+- El menú permite elegir español, inglés, francés, alemán, ruso, catalán y chino simplificado.
+- En Windows se enumeran las capturadoras DirectShow. La radio arranca en SEGURO en cada conexión.
+  Sigue pendiente la prueba física de la cadena de vídeo y control BETAFPV.
+
 ## [0.6.0] — 2026-12-12
 
 ### Cometa for Windows

@@ -144,6 +144,10 @@ pub fn touch_icon(
     progress: f64,
     enabled: bool,
 ) -> Response {
+    let text_localized = crate::i18n::render(text);
+    let text = text_localized.as_ref();
+    let sub_localized = crate::i18n::render(sub);
+    let sub = sub_localized.as_ref();
     let enabled = enabled && ui.is_enabled();
     let sense = if enabled {
         Sense::click()
@@ -249,6 +253,8 @@ pub fn touch_icon(
 
 /// Chip de estado: ancho según el texto, alto fijo, tono por significado.
 pub fn chip(ui: &mut Ui, text: &str, tone: Tone, height: f32, font: FontId) -> Response {
+    let text_localized = crate::i18n::render(text);
+    let text = text_localized.as_ref();
     let galley = ui
         .painter()
         .layout_no_wrap(text.to_string(), font.clone(), tone.fg());
@@ -292,6 +298,8 @@ pub fn nav_item(
     shortcut: &str,
     selected: bool,
 ) -> Response {
+    let title_localized = crate::i18n::render(title);
+    let title = title_localized.as_ref();
     let (rect, resp) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), TAB_ITEM_H), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, selected, title));
@@ -382,7 +390,7 @@ pub fn checklist(ui: &mut Ui, items: &[(String, crate::format::CheckState)]) {
                 };
                 icon(ui.painter(), name, icon_rect.center(), 14.0, state.color());
                 ui.label(
-                    egui::RichText::new(item)
+                    egui::RichText::new(crate::i18n::text(item))
                         .font(proportional(FONT_SMALL))
                         .color(if *state == CheckState::Pending {
                             MUT
@@ -397,6 +405,8 @@ pub fn checklist(ui: &mut Ui, items: &[(String, crate::format::CheckState)]) {
 
 /// Regla fina que continúa el título, sin añadir otra fila al bloque.
 pub fn section<R>(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let title_localized = crate::i18n::render(title);
+    let title = title_localized.as_ref();
     let title = ui.label(egui::RichText::new(title).font(head(FONT_SUB)).color(TXT));
     let x = title.rect.right() + SPACE_3;
     if x < ui.max_rect().right() {
@@ -431,6 +441,10 @@ pub fn stepper(
     step: f64,
     fmt: &dyn Fn(f64) -> String,
 ) -> Option<f64> {
+    let label_localized = crate::i18n::render(label);
+    let label = label_localized.as_ref();
+    let hint_localized = crate::i18n::render(hint);
+    let hint = hint_localized.as_ref();
     let mut changed = None;
     // Ancho: etiqueta a la izquierda y control a la derecha (como `switch`);
     // estrecho: apilado.
@@ -558,6 +572,8 @@ pub fn text_field_ex(
     mono_font: bool,
     password: bool,
 ) -> Response {
+    let hint_localized = crate::i18n::render(hint);
+    let hint = hint_localized.as_ref();
     let font = if mono_font {
         mono(FONT_MONO_DATA)
     } else {
@@ -588,6 +604,10 @@ fn snap_to_step(raw: f64, lo: f64, hi: f64, step: f64) -> f64 {
 /// El texto y la posición del mando indican el estado incluso sin color.
 /// Sólo el interruptor cambia el valor, para poder desplazar la lista por su texto.
 pub fn switch(ui: &mut Ui, label: &str, hint: &str, value: bool) -> Option<bool> {
+    let label_localized = crate::i18n::render(label);
+    let label = label_localized.as_ref();
+    let hint_localized = crate::i18n::render(hint);
+    let hint = hint_localized.as_ref();
     ui.horizontal(|ui| {
         let w = 88.0;
         let width = (ui.available_width() - w - ui.spacing().item_spacing.x).max(120.0);
@@ -642,7 +662,7 @@ pub fn switch(ui: &mut Ui, label: &str, hint: &str, value: bool) -> Option<bool>
         p.text(
             rail.left_center() - Vec2::new(10.0, 0.0),
             Align2::RIGHT_CENTER,
-            if value { "Sí" } else { "No" },
+            crate::i18n::t(if value { "Sí" } else { "No" }),
             medium(FONT_SMALL),
             if value { TXT } else { MUT },
         );
@@ -702,6 +722,25 @@ pub fn icon(painter: &egui::Painter, name: &str, center: Pos2, size: f32, color:
     let p = |x: f32, y: f32| Pos2::new(center.x + (x - 12.0) * k, center.y + (y - 12.0) * k);
     let stroke = Stroke::new(lw, color);
     match name {
+        "expand" | "contract" => {
+            for sx in [-1.0, 1.0] {
+                for sy in [-1.0, 1.0] {
+                    let (a, b) = if name == "expand" {
+                        (9.0, 3.0)
+                    } else {
+                        (3.0, 9.0)
+                    };
+                    painter.add(Shape::line(
+                        vec![
+                            p(12.0 + sx * a, 12.0 + sy * b),
+                            p(12.0 + sx * a, 12.0 + sy * a),
+                            p(12.0 + sx * b, 12.0 + sy * a),
+                        ],
+                        stroke,
+                    ));
+                }
+            }
+        }
         "link" => {
             for y in [4.0, 9.0, 14.0] {
                 let half = (19.0 - y) * 0.62;

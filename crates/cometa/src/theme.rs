@@ -47,6 +47,7 @@ pub const ALARM_TXT: Color32 = Color32::from_rgb(0xFF, 0xF7, 0xF2);
 // El cromo es oscuro, pero el HUD se dibuja ENCIMA del vídeo: sobre cielo
 // blanco, nieve o agua ningún texto oscuro se lee. Se queda claro con sombra
 // dura, como un HUD de cámara. Sin champán decorativo.
+pub const HUD_MINT: Color32 = Color32::from_rgb(0xB6, 0xFF, 0xD6);
 pub const HUD_TXT: Color32 = Color32::from_rgb(0xFF, 0xFF, 0xFF);
 pub const HUD_MUT: Color32 = Color32::from_rgb(0xE5, 0xE4, 0xE2);
 pub const HUD_PANEL: Color32 = Color32::from_rgba_premultiplied(8, 8, 7, 192);
@@ -246,6 +247,16 @@ pub fn install(ctx: &egui::Context) {
         list.extend(mono_fallback.iter().cloned());
         list
     });
+    // Cobertura de los ideogramas de la interfaz, también en familias mono.
+    fonts.font_data.insert(
+        "noto-sc".into(),
+        Arc::new(egui::FontData::from_static(include_bytes!(
+            "../assets/fonts/NotoSansSC-UI.ttf"
+        ))),
+    );
+    for family in fonts.families.values_mut() {
+        family.push("noto-sc".into());
+    }
     ctx.set_fonts(fonts);
 
     ctx.set_theme(egui::Theme::Dark);

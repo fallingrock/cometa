@@ -98,7 +98,11 @@ pub fn connection_summary(
                 _ => (
                     "ESPERANDO ELRS".into(),
                     Tone::Info,
-                    "Esperando datos del módulo serie".into(),
+                    if s.status_text.is_empty() {
+                        "Esperando datos del módulo serie".into()
+                    } else {
+                        s.status_text.clone()
+                    },
                 ),
             };
         }
@@ -364,6 +368,13 @@ pub fn warning_message(snap: Option<&Snapshot>, batt_land_soc: u8) -> (String, T
     let Some(s) = snap else {
         return (String::new(), Tone::Danger, false);
     };
+    if s.method == "crsf" && !s.dry && (s.stage != Stage::Live || s.link_health.is_none()) {
+        return (
+            "ELRS · Control activo sin telemetría confirmada".into(),
+            Tone::Danger,
+            true,
+        );
+    }
     let soc = s.batt.map(|b| b.soc).unwrap_or(100);
     let flying = s.osd.as_ref().map(|o| o.motors_running()).unwrap_or(false);
     let sats = s.osd.as_ref().map(|o| o.sats as i32);
@@ -953,6 +964,10 @@ mod tests {
         };
         let status = |s: &Snapshot| connection_summary(Some(s), "connecting", "", false, 0.0);
         assert_eq!(status(&s).0, "ESPERANDO ELRS");
+        s.dry = false;
+        assert!(warning_message(Some(&s), 20).2);
+        s.dry = true;
+        assert!(!warning_message(Some(&s), 20).2);
         s.stage = Stage::Live;
         s.status_text = "ELRS 85 %".into();
         assert_eq!(status(&s).2, s.status_text);

@@ -33,6 +33,8 @@ pub fn top_slots(rect: Rect) -> [Rect; 9] {
 }
 
 pub fn readout(ui: &Ui, r: Rect, name: Option<&str>, text: &str, color: Color32) {
+    let localized = crate::i18n::render(text);
+    let text = localized.as_ref();
     let p = ui.painter_at(r);
     let offset = if name.is_some() { 21.0 } else { 0.0 };
     let galley = p.layout_no_wrap(text.into(), head(FONT_SMALL), color);
@@ -56,6 +58,8 @@ pub fn tool(
     active: bool,
     warn: bool,
 ) -> Response {
+    let localized = crate::i18n::render(text);
+    let text = localized.as_ref();
     let resp = ui.interact(r, ui.scope_id().with(("tool", name)), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), text));
     let p = ui.painter_at(r);
@@ -99,6 +103,8 @@ pub fn tool(
 }
 
 pub fn rail_header(ui: &mut Ui, title: &str) {
+    let localized = crate::i18n::render(title);
+    let title = localized.as_ref();
     let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 24.0), Sense::hover());
     let label = ui.painter().text(
         r.left_center() + Vec2::new(3.0, 0.0),
@@ -174,14 +180,14 @@ pub fn standby(ui: &Ui, rect: Rect) {
     p.text(
         rect.center() - Vec2::new(0.0, 2.0),
         Align2::CENTER_CENTER,
-        "Conecta tu dron",
+        crate::i18n::t("Conecta tu dron"),
         head(FONT_DISPLAY),
         TXT,
     );
     p.text(
         rect.center() + Vec2::new(0.0, 33.0),
         Align2::CENTER_CENTER,
-        "Enciéndelo y espera a que termine el autochequeo.",
+        crate::i18n::t("Enciéndelo y espera a que termine el autochequeo."),
         proportional(FONT_SUB),
         MUT,
     );

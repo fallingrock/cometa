@@ -96,6 +96,12 @@ pub struct Controller {
 }
 
 impl Controller {
+    pub fn idle_for_demo(&self) -> bool {
+        self.session.is_none()
+            && self.cold_retry.is_none()
+            && !self.connecting.load(Ordering::SeqCst)
+    }
+
     pub fn new(log: Arc<LogSink>) -> Self {
         let (notify_tx, notify_rx) = mpsc::channel();
         Self {
@@ -333,7 +339,6 @@ impl Controller {
         port: String,
         baud: u32,
         arm_channel: u8,
-        dry: bool,
         gain: f64,
         settings: &Settings,
     ) {
@@ -343,7 +348,7 @@ impl Controller {
         self.shared = None;
         let mut cfg = SessionConfig::new(self.log.clone(), self.gamepad.clone());
         cfg.method = "crsf".into();
-        cfg.dry = dry;
+        cfg.dry = true;
         cfg.gain = gain;
         cfg.settings = settings.clone();
         let driver = cometa_core::drivers::CrsfDriver::new(port.clone(), baud, arm_channel);
@@ -715,8 +720,13 @@ impl Controller {
 
     /// Foto no bloqueante: pide el frame nativo al decoder (2 s) o cae al último mostrado,
     /// todo dentro de un hilo de fondo para no congelar jamás el HUD.
-    pub fn take_photo(&self, fallback: Option<Arc<RgbFrame>>) -> String {
-        let worker = self.shared.as_ref().map(|sh| sh.worker.clone());
+    pub fn take_photo(&self, fallback: Option<Arc<RgbFrame>>, external: bool) -> String {
+        // Si hay HDMI y sesión a la vez, la foto debe ser de la imagen visible.
+        let worker = self
+            .shared
+            .as_ref()
+            .filter(|_| !external)
+            .map(|sh| sh.worker.clone());
         if worker.is_none() && fallback.is_none() {
             return "Aún no hay vídeo para fotografiar".into();
         }
@@ -979,7 +989,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let log = Arc::new(LogSink::new(&dir));
         let ctrl = Controller::new(log);
-        let msg = ctrl.take_photo(None);
+        let msg = ctrl.take_photo(None, false);
         assert!(msg.contains("no hay vídeo"));
         std::fs::remove_dir_all(&dir).ok();
     }

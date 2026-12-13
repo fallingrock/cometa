@@ -81,6 +81,203 @@ fn chip_below(previous: Rect, gap: f32, size: Vec2) -> Rect {
 }
 
 /// Dibuja todo el HUD dentro de `rect` (el rectángulo del vídeo, sin barras).
+/// Instrumentos sobre imagen completa. Los canales ausentes no se sustituyen
+/// por ceros. En CRSF la altura y la actitud del OSD pueden ser de relleno.
+pub fn essential(p: &Painter, r: Rect, info: &HudInfo, demo: bool, external: bool) {
+    let Some(s) = info.snap else { return };
+    let k = (r.height() / 740.0).clamp(0.9, 1.65);
+    let crsf = s.method == "crsf";
+    let stale = s.link_age_s.is_some_and(|age| age > 4.0)
+        || (crsf && s.stage != cometa_core::session::Stage::Live);
+    let attitude = !stale
+        && if crsf {
+            s.osd_age_s.is_some()
+        } else {
+            !external
+        };
+    let mint = HUD_MINT;
+    let pad = 24.0 * k;
+    let at = r.min + Vec2::new(pad, pad);
+    let source = if demo {
+        "DEMO"
+    } else if crsf {
+        "ELRS"
+    } else if external {
+        "HDMI"
+    } else {
+        "LIVE"
+    };
+    let state = if demo {
+        "SIMULADO"
+    } else if stale {
+        "SIN DATOS"
+    } else if external && !crsf {
+        "UVC"
+    } else if s.dry {
+        "SEGURO"
+    } else if crsf {
+        "SIN SEGURO"
+    } else {
+        "ARMADO"
+    };
+    let state = crate::i18n::t(state);
+    shadow_text(
+        p,
+        at,
+        Align2::LEFT_TOP,
+        &format!("{source}   {state}"),
+        mono_bold(FONT_SUB * k),
+        if demo || stale { AMB } else { mint },
+    );
+    shadow_text(
+        p,
+        at + Vec2::new(0.0, 24.0 * k),
+        Align2::LEFT_TOP,
+        &format!("{}p  ·  {:.0} fps", info.video_res.1, info.fps),
+        mono(FONT_CAPTION * k),
+        HUD_TXT,
+    );
+    if let Some(b) = s.batt.filter(|_| !stale) {
+        shadow_text(
+            p,
+            Pos2::new(r.right() - pad, at.y),
+            Align2::RIGHT_TOP,
+            &format!("{:.2} V   {}%", b.voltage_mv as f64 / 1000.0, b.soc),
+            mono_bold(FONT_SUB * k),
+            match cometa_core::telemetry::battery_state(Some(b.soc)) {
+                "crit" => RED_HI,
+                "warn" => AMB,
+                _ => mint,
+            },
+        );
+    }
+    let right = Pos2::new(r.right() - pad, at.y + 24.0 * k);
+    if let Some(sec) = info.rec_secs {
+        shadow_text(
+            p,
+            right,
+            Align2::RIGHT_TOP,
+            &format!("● REC  {}", fmt_secs(sec)),
+            mono_bold(FONT_CAPTION * k),
+            RED_HI,
+        );
+    }
+    if let Some(model) = info.fauna_model {
+        shadow_text(
+            p,
+            right + Vec2::new(0.0, 22.0 * k),
+            Align2::RIGHT_TOP,
+            &format!("{} · {model}", crate::i18n::t("VISIÓN")),
+            mono(FONT_CAPTION * k),
+            HUD_TXT,
+        );
+    }
+    if let Some(h) = s.heading_deg.filter(|h| !stale && h.is_finite()) {
+        draw_heading(p, r, h.rem_euclid(360.0), k);
+    }
+    if attitude {
+        if let Some(o) = &s.osd {
+            draw_horizon(p, r, o.pitch, o.roll, k);
+            // La altitud GPS absoluta de CRSF no es altura sobre el despegue.
+            if !crsf {
+                tape(p, r, o.height_m, "m", true, k);
+            }
+        }
+    }
+    if let Some(speed) = s.speed_ms.filter(|_| !stale) {
+        tape(p, r, speed * 3.6, "km/h", false, k);
+    }
+    if !stale && !crsf && !external {
+        let mut footer = Vec::new();
+        if let Some(t) = s.flight_time_s {
+            footer.push(cometa_core::telemetry::fmt_clock(Some(t)));
+        }
+        if let Some(m) = s.dist_home_m {
+            footer.push(format!("HOME  {m:.0} m"));
+        }
+        if let Some(v) = s.vspeed_ms {
+            footer.push(format!("V/S  {v:+.1} m/s"));
+        }
+        if let Some(o) = &s.osd {
+            footer.push(format!("GPS  {}", o.sats));
+        }
+        shadow_text(
+            p,
+            Pos2::new(r.center().x, r.bottom() - 82.0 * k),
+            Align2::CENTER_BOTTOM,
+            &footer.join("   ·   "),
+            mono_bold(FONT_SUB * k),
+            HUD_TXT,
+        );
+    }
+}
+
+/// Las marcas grandes avanzan con el valor, la lectura permanece fija.
+fn tape(p: &Painter, r: Rect, value: f64, unit: &str, right: bool, k: f32) {
+    if !value.is_finite() {
+        return;
+    }
+    let side = if right { -1.0 } else { 1.0 };
+    let x = if right { r.right() } else { r.left() } + side * 115.0 * k;
+    let cy = r.center().y;
+    let step = if value.abs() > 65.0 { 5.0 } else { 1.0 };
+    let scaled = value / step;
+    for offset in -10..=10 {
+        let tick = scaled.floor() + f64::from(offset);
+        if tick < 0.0 && !right {
+            continue;
+        }
+        let dy = (scaled - tick) as f32 * 12.0 * k;
+        if dy.abs() > r.height() * 0.22 || dy.abs() < 22.0 * k {
+            continue;
+        }
+        let major = tick.rem_euclid(5.0) == 0.0;
+        let pos = Pos2::new(x, cy + dy);
+        line(
+            p,
+            &[
+                pos,
+                pos - Vec2::new(side * k * if major { 19.0 } else { 8.0 }, 0.0),
+            ],
+            HUD_TXT,
+            1.3,
+        );
+        if major {
+            shadow_text(
+                p,
+                pos - Vec2::new(side * 25.0 * k, 0.0),
+                if right {
+                    Align2::LEFT_CENTER
+                } else {
+                    Align2::RIGHT_CENTER
+                },
+                &format!("{:.0}", tick * step),
+                mono(FONT_CAPTION * k),
+                HUD_TXT,
+            );
+        }
+    }
+    let c = Pos2::new(x - side * 48.0 * k, cy);
+    let rect = Rect::from_center_size(c, Vec2::new(96.0, 42.0) * k);
+    boxed(p, rect, HUD_PANEL, HUD_MINT);
+    shadow_text(
+        p,
+        c - Vec2::new(0.0, 6.0 * k),
+        Align2::CENTER_CENTER,
+        &format!("{value:.1}"),
+        mono_bold(FONT_TITLE * k),
+        HUD_MINT,
+    );
+    shadow_text(
+        p,
+        c + Vec2::new(0.0, 10.0 * k),
+        Align2::CENTER_CENTER,
+        unit,
+        mono(FONT_LABEL * k),
+        HUD_TXT,
+    );
+}
+
 pub fn draw(painter: &Painter, rect: Rect, info: &HudInfo) {
     let k = info.k;
     let m = 8.0 * k;
@@ -191,7 +388,7 @@ pub fn draw(painter: &Painter, rect: Rect, info: &HudInfo) {
 
     // Badge VISIÓN: bajo REC si existe, nunca solapado con él.
     if let Some(model) = info.fauna_model {
-        let label = format!("VISIÓN · {model}");
+        let label = format!("{} · {model}", crate::i18n::t("VISIÓN"));
         let font = mono(FONT_LABEL * k);
         let galley = painter.layout_no_wrap(label.clone(), font.clone(), AMB);
         let size = galley.size() + Vec2::new(16.0 * k, 12.0 * k);
@@ -214,7 +411,12 @@ pub fn draw(painter: &Painter, rect: Rect, info: &HudInfo) {
     let Some(snap) = info.snap else {
         return;
     };
-    if info.hud_on && info.video_live {
+    let attitude_ok = if snap.method == "crsf" {
+        snap.osd_age_s.is_some() && snap.stage == cometa_core::session::Stage::Live
+    } else {
+        snap.link_age_s.is_none_or(|age| age <= 4.0)
+    };
+    if info.hud_on && info.video_live && attitude_ok {
         if let Some(heading) = snap.heading_deg {
             draw_heading(painter, rect, heading, k);
         }
@@ -238,7 +440,7 @@ pub fn draw_warning(
     let (fill, outline, fg) = tone.colors();
     let font = head(if lost { FONT_TITLE } else { FONT_BODY } * k);
     let mut job = egui::text::LayoutJob::simple(
-        msg.to_string(),
+        crate::i18n::text(msg),
         font,
         fg,
         (rect.width() - 72.0 * k).max(64.0),
@@ -269,7 +471,7 @@ pub fn draw_toast(painter: &Painter, rect: Rect, text: &str, tone: Tone) -> Rect
     let k = hud_k(rect);
     let (fill, outline, fg) = tone.colors();
     let mut job = egui::text::LayoutJob::simple(
-        text.to_owned(),
+        crate::i18n::text(text),
         proportional(FONT_BODY * k),
         fg,
         (rect.width() - 80.0 * k).max(120.0),
