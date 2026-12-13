@@ -4,6 +4,8 @@
 //! engine (battery landing, geofence, RTH, 120 m ceiling) and an FPV camera over IGN's
 //! aerial photo (`demo_ortho`), painted on its own thread into the same `frame_slot` a
 //! real decoder fills. Away from the photo it draws fields, a road and trees.
+//! With a `demo_world` the ground has relief and the trees are solid: the drone stops
+//! against them and the camera draws their trunks and crowns.
 //! `step` takes the elapsed time, so tests fly it with fixed steps.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,6 +15,7 @@ use std::time::{Duration, Instant};
 use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Stroke, Transform};
 
 use crate::demo_ortho::{Photo, Placed};
+use crate::demo_world::{self, World};
 use crate::flight::{GimbalPos, CH_CENTER, CH_MAX, NEUTRAL_STICKS};
 use crate::session::Snapshot;
 use crate::video::{RgbFrame, VideoWorker};
@@ -36,6 +39,14 @@ const DRAG: f64 = 0.023;
 const G: f64 = 9.81;
 /// Mean wind from the WSW (blowing towards the ENE) at ~3 m/s.
 const WIND: [f64; 2] = [2.82, 1.03];
+/// The drone as a sphere against trunks and crowns (a Neo is 13 cm across).
+pub const DRONE_R: f64 = 0.15;
+/// The demo opens hovering this high over the take-off point...
+pub const START_AGL: f64 = 3.0;
+/// ...facing north-north-west: the track on the left between the two hero oaks.
+pub const START_YAW: f64 = 345.0;
+/// A swept move never jumps more than this between two collision checks.
+const SWEEP_M: f64 = 0.1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
@@ -144,6 +155,8 @@ pub struct Pose {
     pub shake: f64,
     /// Home (lat, lon): where the camera finds the aerial photo.
     pub home: [f64; 2],
+    /// Ground under the drone (m above home).
+    pub ground: f64,
 }
 
 pub struct Sim {
@@ -180,6 +193,11 @@ pub struct Sim {
     ceiling_warned: bool,
     flew: bool,
     channels: [u16; 4],
+    world: &'static World,
+    /// When the last tree contact was announced.
+    contact_at: Option<f64>,
+    /// True after `hover_at_home()`: HUD reflects this pose even before the first stick moves.
+    home_hover: bool,
 }
 
 impl Sim {
@@ -234,7 +252,45 @@ impl Sim {
             ceiling_warned: false,
             flew: flying,
             channels: start.last_sticks,
+            world: World::flat(),
+            contact_at: None,
+            home_hover: false,
         }
+    }
+
+    /// As `new`, flying over `world`: relief under it and trees it cannot go through.
+    pub fn with_world(start: &Snapshot, world: &'static World) -> Self {
+        let mut sim = Self::new(start);
+        sim.world = world;
+        let ground = sim.ground();
+        sim.pos[2] = if sim.airborne() {
+            sim.pos[2].max(ground + 0.5)
+        } else {
+            ground
+        };
+        sim
+    }
+
+    /// Hovering `START_AGL` over the take-off point, still and facing the track.
+    /// Stays frozen (`engaged = false`) until the first real stick movement or accepted
+    /// command, while `write()` already exposes this clean 3 m hover to the HUD.
+    pub fn hover_at_home(&mut self) {
+        self.pos = [0.0, 0.0, self.world.ground_h(0.0, 0.0) + START_AGL];
+        self.vel = [0.0; 3];
+        self.yaw = START_YAW;
+        self.yaw_rate = 0.0;
+        self.pitch = 0.0;
+        self.roll = 0.0;
+        self.phase = Phase::Flying;
+        self.reason = Reason::Pilot;
+        self.flight_s = 0.0;
+        self.flew = true;
+        self.engaged = false;
+        self.home_hover = true;
+    }
+
+    fn ground(&self) -> f64 {
+        self.world.ground_h(self.pos[0], self.pos[1])
     }
 
     pub fn phase(&self) -> Phase {
@@ -342,7 +398,7 @@ impl Sim {
             self.yaw_rate = 0.0;
             self.pitch = 0.0;
             self.roll = 0.0;
-            self.pos[2] = 0.0;
+            self.pos[2] = self.ground();
             return;
         }
         self.flight_s += h;
@@ -358,11 +414,13 @@ impl Sim {
         let mut target = [0.0; 2];
         let mut climb = 0.0;
         let mut turn = 0.0;
+        // Height over the ground under it: what the landing rules look at.
+        let agl = self.pos[2] - self.ground();
         match self.phase {
             Phase::Landed => return,
             Phase::TakingOff => {
                 // Slows down on the way up so it settles at the take-off height.
-                let left = TAKEOFF_ALT - self.pos[2];
+                let left = TAKEOFF_ALT - agl;
                 climb = (left * 2.5 + 0.15).min(1.5);
                 if left <= 0.03 {
                     self.phase = Phase::Flying;
@@ -377,11 +435,11 @@ impl Sim {
                         MAX_SINK
                     };
                 turn = i.yaw * MAX_YAW;
-                if self.pos[2] < 2.0 {
+                if agl < 2.0 {
                     climb = climb.max(-0.8); // landing protection near the ground
                 }
                 // On the ground, throttle held down for a second stops the motors.
-                if self.pos[2] <= 0.02 && thr < -0.6 {
+                if agl <= 0.02 && thr < -0.6 {
                     self.ground_s += h;
                     if self.ground_s >= 1.0 {
                         self.touch_down(notes);
@@ -399,9 +457,9 @@ impl Sim {
                     target = [target[0] + pull[0] * k, target[1] + pull[1] * k];
                 }
                 turn = i.yaw * MAX_YAW * 0.5;
-                climb = if self.pos[2] > 3.0 { -2.0 } else { -0.8 };
+                climb = if agl > 3.0 { -2.0 } else { -0.8 };
             }
-            Phase::ForceLanding => climb = if self.pos[2] > 3.0 { -2.5 } else { -1.0 },
+            Phase::ForceLanding => climb = if agl > 3.0 { -2.5 } else { -1.0 },
             Phase::GoingHome => {
                 let g = self.gain(cfg);
                 if (i.pitch / g).abs() > 0.5 || (i.roll / g).abs() > 0.5 {
@@ -567,9 +625,7 @@ impl Sim {
         self.vel[2] += ((climb - self.vel[2]) / 0.35).clamp(-5.0, 5.0) * h;
         self.yaw_rate += (turn - self.yaw_rate) * (h / 0.15).min(1.0);
         self.yaw = (self.yaw + self.yaw_rate * h).rem_euclid(360.0);
-        for k in 0..3 {
-            self.pos[k] += self.vel[k] * h;
-        }
+        self.advance(h, notes);
         if self.pos[2] >= CEILING {
             self.pos[2] = CEILING;
             self.vel[2] = self.vel[2].min(0.0);
@@ -580,8 +636,9 @@ impl Sim {
         } else if self.pos[2] < CEILING - 5.0 {
             self.ceiling_warned = false;
         }
-        if self.pos[2] <= 0.0 {
-            self.pos[2] = 0.0;
+        let ground = self.ground();
+        if self.pos[2] <= ground {
+            self.pos[2] = ground;
             self.vel = [0.0, 0.0, self.vel[2].max(0.0)];
             if matches!(self.phase, Phase::Landing | Phase::ForceLanding) {
                 self.touch_down(notes);
@@ -608,10 +665,34 @@ impl Sim {
         self.soc = (self.soc - h * load * 100.0 / ENDURANCE_S).max(0.0);
     }
 
+    /// Moves by the velocity over `h`, in short hops so no trunk is skipped at full
+    /// speed. A tree stops it dead, pushed back out to where it touched.
+    fn advance(&mut self, h: f64, notes: &mut Vec<Note>) {
+        let mv = [self.vel[0] * h, self.vel[1] * h, self.vel[2] * h];
+        let hops = (dot(mv, mv).sqrt() / SWEEP_M).ceil().max(1.0);
+        for _ in 0..hops as usize {
+            for (p, m) in self.pos.iter_mut().zip(mv) {
+                *p += m / hops;
+            }
+            let Some(hit) = self.world.collide(self.pos, DRONE_R) else {
+                continue;
+            };
+            for k in 0..3 {
+                self.pos[k] += hit.push[k];
+            }
+            self.vel = [0.0; 3];
+            if self.contact_at.is_none_or(|t| self.time - t >= 3.0) {
+                self.contact_at = Some(self.time);
+                notes.push(Note::warn("Contacto con un árbol"));
+            }
+            break;
+        }
+    }
+
     fn touch_down(&mut self, notes: &mut Vec<Note>) {
         self.phase = Phase::Landed;
         self.reason = Reason::Pilot;
-        self.pos[2] = 0.0;
+        self.pos[2] = self.ground();
         self.vel = [0.0; 3];
         self.yaw_rate = 0.0;
         self.pitch = 0.0;
@@ -632,9 +713,10 @@ impl Sim {
         ]
     }
 
-    /// Writes the simulated telemetry. Until the pilot engages, `s` stays as it was.
+    /// Writes the simulated telemetry. Until the pilot engages (or `hover_at_home`
+    /// places the drone over the clearing), `s` stays as it was.
     pub fn write(&self, s: &mut Snapshot, cfg: &SimConfig) {
-        if !self.engaged {
+        if !self.engaged && !self.home_hover {
             return;
         }
         let Some(mut o) = self.base.osd.clone() else {
@@ -648,6 +730,7 @@ impl Sim {
             o.lat = self.home[0] + n / M_PER_DEG;
             o.lon = self.home[1] + e / (M_PER_DEG * cos);
         }
+        let agl = up - self.ground();
         o.height_m = up;
         o.vgx = self.vel[1];
         o.vgy = self.vel[0];
@@ -660,8 +743,8 @@ impl Sim {
             self.yaw
         };
         o.motor_on = airborne;
-        o.on_ground = up <= 0.05;
-        o.in_air = airborne && up > 0.05;
+        o.on_ground = agl <= 0.05;
+        o.in_air = airborne && agl > 0.05;
         o.flyc_state = match self.phase {
             Phase::TakingOff => 0x0B,
             Phase::Landing => 0x0C,
@@ -677,7 +760,7 @@ impl Sim {
             0
         };
         o.batt_req_land = self.soc <= f64::from(cfg.batt_land_soc);
-        o.ultrasonic_m = (up < 8.0).then_some(up);
+        o.ultrasonic_m = (agl < 8.0).then_some(agl);
         s.dist_home_m = crate::telemetry::distance_to_home_m(Some(&o), s.home.as_ref());
         s.osd = Some(o);
         if let Some(b) = s.batt.as_mut() {
@@ -728,16 +811,39 @@ impl Sim {
                 0.0
             },
             home: self.home,
+            ground: self.ground(),
         }
     }
+}
+
+/// The scripted 30 s of `--demo-bench`, as normalised sticks at `t` seconds: forward
+/// from the clearing, a turn to face the track, a sideways pass beside the first hero
+/// oak (its trunk crosses the track), a climb over the crowns and a slow turn.
+pub fn bench_input(t: f64) -> SimInput {
+    // (until, roll, pitch, throttle, yaw)
+    const ROUTE: [(f64, f64, f64, f64, f64); 7] = [
+        (2.0, 0.0, 0.0, 0.0, 0.0),
+        (3.3, 0.0, 0.0, 0.0, -0.45),
+        (4.5, 0.0, 0.2, 0.0, 0.0),
+        (12.0, 0.25, 0.0, 0.0, 0.0),
+        (13.0, 0.0, 0.0, 0.0, 0.0),
+        (19.0, 0.0, 0.1, 0.8, 0.0),
+        (f64::INFINITY, 0.0, 0.15, 0.0, 0.3),
+    ];
+    let &(_, roll, pitch, throttle, yaw) = ROUTE
+        .iter()
+        .find(|r| t < r.0)
+        .unwrap_or(&ROUTE[ROUTE.len() - 1]);
+    let ch = crate::flight::axis;
+    SimInput::from_channels([ch(roll), ch(pitch), ch(throttle), ch(yaw)], 0.0)
 }
 
 // ---------------------------------------------------------------------------
 // FPV camera
 // ---------------------------------------------------------------------------
 
-/// tan(45°): 90° horizontal field of view.
-const HFOV_TAN: f64 = 1.0;
+/// tan(45°): 90° horizontal field of view (the GPU camera uses the same).
+pub const HFOV_TAN: f64 = 1.0;
 const HAZE: [f64; 3] = [198.0, 211.0, 224.0];
 const ZENITH: [f64; 3] = [78.0, 132.0, 204.0];
 const FOG_M: f64 = 420.0;
@@ -747,8 +853,12 @@ const FOG_PHOTO_M: f64 = 1100.0;
 const ANISO: f64 = 4.0;
 /// Radius of the take-off pad, painted over the photo too.
 const PAD_R: f64 = 2.3;
-/// Sun from the south-west, 35° up.
-const SUN: [f64; 3] = [-0.579, -0.579, 0.574];
+const SUN: [f64; 3] = crate::demo_world::SUN;
+/// Trees farther than this are left to the photo (the CPU camera's budget).
+const TREE_DRAW_M: f64 = 260.0;
+/// The relief is first marched for one ray in this many (each way): the others start
+/// close to where their neighbours met the ground.
+const COARSE: usize = 4;
 /// Asphalt road running east-west, north of home.
 const ROAD_Y: f64 = 32.0;
 /// Field grid, turned 17° so the furrows do not line up with north.
@@ -757,6 +867,36 @@ const FIELD_COS: f64 = 0.956_304_8;
 const FIELD: [f64; 2] = [52.0, 37.0];
 const TREE_GRID: f64 = 6.0;
 const TREE_RANGE: f64 = 170.0;
+
+/// Where the FPV camera is and where it looks: position (east, north, up from home),
+/// forward, right and up unit vectors. Both cameras, CPU and GPU, start from it.
+#[derive(Clone, Copy, Debug)]
+pub struct View {
+    pub pos: [f64; 3],
+    pub f: [f64; 3],
+    pub r: [f64; 3],
+    pub u: [f64; 3],
+}
+
+impl View {
+    /// The Neo's gimbal keeps the picture steady: only part of the body's tilt shows.
+    pub fn new(p: &Pose) -> Self {
+        let wobble = p.shake * 0.25;
+        let pitch = (p.gimbal + 0.3 * p.pitch + wobble * (5.1 * p.time).sin()).clamp(-90.0, 30.0);
+        let roll = 0.5 * p.roll + wobble * (7.3 * p.time).sin();
+        let (sy, cy) = p.yaw.to_radians().sin_cos();
+        let (sp, cp) = pitch.to_radians().sin_cos();
+        let (sr, cr) = roll.to_radians().sin_cos();
+        let r0 = [cy, -sy, 0.0];
+        let u0 = [-sy * sp, -cy * sp, cp];
+        Self {
+            pos: [p.e, p.n, p.up.max(p.ground + 0.2) + 0.08],
+            f: [sy * cp, cy * cp, sp],
+            r: std::array::from_fn(|k| r0[k] * cr - u0[k] * sr),
+            u: std::array::from_fn(|k| u0[k] * cr + r0[k] * sr),
+        }
+    }
+}
 
 struct Camera {
     pos: [f64; 3],
@@ -770,34 +910,24 @@ struct Camera {
 }
 
 impl Camera {
-    /// The Neo's gimbal keeps the picture steady: only part of the body's tilt shows.
     fn new(p: &Pose, w: u32, h: u32) -> Self {
-        let wobble = p.shake * 0.25;
-        let pitch = (p.gimbal + 0.3 * p.pitch + wobble * (5.1 * p.time).sin()).clamp(-90.0, 30.0);
-        let roll = 0.5 * p.roll + wobble * (7.3 * p.time).sin();
-        let (sy, cy) = p.yaw.to_radians().sin_cos();
-        let (sp, cp) = pitch.to_radians().sin_cos();
-        let (sr, cr) = roll.to_radians().sin_cos();
-        let f = [sy * cp, cy * cp, sp];
-        let r0 = [cy, -sy, 0.0];
-        let u0 = [-sy * sp, -cy * sp, cp];
+        let View { pos, f, r, u } = View::new(p);
         Self {
-            pos: [p.e, p.n, p.up.max(0.2) + 0.08],
+            pos,
             f,
-            r: [
-                r0[0] * cr - u0[0] * sr,
-                r0[1] * cr - u0[1] * sr,
-                r0[2] * cr - u0[2] * sr,
-            ],
-            u: [
-                u0[0] * cr + r0[0] * sr,
-                u0[1] * cr + r0[1] * sr,
-                u0[2] * cr + r0[2] * sr,
-            ],
+            r,
+            u,
             k: 2.0 * HFOV_TAN / f64::from(w),
             w: f64::from(w),
             h: f64::from(h),
         }
+    }
+
+    /// The ray (not normalised) through the centre of pixel (x, y).
+    fn ray(&self, x: f64, y: f64) -> [f64; 3] {
+        let sx = (x + 0.5 - self.w / 2.0) * self.k;
+        let sy = (self.h / 2.0 - y - 0.5) * self.k;
+        std::array::from_fn(|i| self.f[i] + self.u[i] * sy + self.r[i] * sx)
     }
 
     /// The camera's right on the ground plane: billboards stay upright when it rolls.
@@ -824,7 +954,9 @@ impl Camera {
 }
 
 /// One FPV frame (RGB24) seen from `p`, over the aerial photo when home is on it.
-pub fn render(p: &Pose, w: u32, h: u32, photo: Option<&Photo>) -> RgbFrame {
+/// With `world`, the ground has its relief and the trees are drawn solid (trunks as
+/// cylinders, crowns as ellipsoids), so nothing the drone can hit is invisible.
+pub fn render(p: &Pose, w: u32, h: u32, photo: Option<&Photo>, world: Option<&World>) -> RgbFrame {
     let (w, h) = (w.max(2), h.max(2));
     let cam = Camera::new(p, w, h);
     let photo = photo.and_then(|ph| ph.around(p.home));
@@ -835,15 +967,28 @@ pub fn render(p: &Pose, w: u32, h: u32, photo: Option<&Photo>) -> RgbFrame {
             height: h,
         };
     };
+    let scene = world.map(|world| {
+        let mut sc = Scene {
+            world,
+            trees: visible_trees(&cam, world),
+            slope: world.max_slope() * 1.42 + 0.01,
+            range: world.height_range(),
+            coarse: Vec::new(),
+            coarse_w: w as usize / COARSE + 2,
+        };
+        sc.coarse = coarse_depths(&cam, &sc, h as usize / COARSE + 2);
+        sc
+    });
     paint_world(
         &cam,
         p.time,
         photo.as_ref(),
+        scene.as_ref(),
         px.data_mut(),
         w as usize,
         h as usize,
     );
-    if photo.is_none() {
+    if photo.is_none() && world.is_none() {
         paint_trees(&cam, &mut px);
     }
     let rgb = px
@@ -860,20 +1005,68 @@ pub fn render(p: &Pose, w: u32, h: u32, photo: Option<&Photo>) -> RgbFrame {
     }
 }
 
-/// Sky and ground, one ray per pixel against the flat ground plane, in bands of rows.
+/// The world the CPU camera draws: relief to march and the trees in sight.
+struct Scene<'a> {
+    world: &'a World,
+    trees: Vec<VisTree>,
+    /// Bound on the ground's rise per metre, bilinear diagonals included.
+    slope: f64,
+    range: (f64, f64),
+    /// Ground distance of every `COARSE`-th ray, row-major (infinite: sky).
+    coarse: Vec<f64>,
+    coarse_w: usize,
+}
+
+impl Scene<'_> {
+    /// Where the march of pixel (x, y) can start: `None` when all four coarse neighbours
+    /// hit the sky and the ray rises above the maximum slope; otherwise a little before the
+    /// nearest ground hit.
+    fn start(&self, x: usize, y: usize, d: [f64; 3]) -> Option<f64> {
+        let (cx, cy) = (x / COARSE, y / COARSE);
+        let at = |i: usize, j: usize| self.coarse.get(j * self.coarse_w + i).copied();
+        let near = [
+            at(cx, cy),
+            at(cx + 1, cy),
+            at(cx, cy + 1),
+            at(cx + 1, cy + 1),
+        ]
+        .into_iter()
+        .flatten()
+        .fold(f64::INFINITY, f64::min);
+        if near.is_finite() {
+            Some(0.92 * near)
+        } else if d[2] > 0.02 * d[0].hypot(d[1]) {
+            None
+        } else {
+            Some(0.0)
+        }
+    }
+}
+
+/// A tree in sight and the pixels it may cover.
+struct VisTree {
+    tree: demo_world::Tree,
+    x0: usize,
+    x1: usize,
+    y0: usize,
+    y1: usize,
+}
+
+/// Sky and ground, one ray per pixel (against the flat plane, or marched over the
+/// relief), then the trees with a depth test, in bands of rows.
 fn paint_world(
     cam: &Camera,
     time: f64,
     photo: Option<&Placed>,
+    scene: Option<&Scene>,
     data: &mut [u8],
     w: usize,
     h: usize,
 ) {
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get().clamp(1, 4));
-    let band = h.div_ceil(threads).max(1);
+    let band = h.div_ceil(threads()).max(1);
     std::thread::scope(|s| {
         for (k, rows) in data.chunks_mut(band * w * 4).enumerate() {
-            s.spawn(move || paint_rows(cam, time, photo, rows, w, k * band));
+            s.spawn(move || paint_rows(cam, time, photo, scene, rows, w, k * band));
         }
     });
 }
@@ -882,47 +1075,262 @@ fn paint_rows(
     cam: &Camera,
     time: f64,
     photo: Option<&Placed>,
+    scene: Option<&Scene>,
     rows: &mut [u8],
     w: usize,
     y0: usize,
 ) {
     let fog = if photo.is_some() { FOG_PHOTO_M } else { FOG_M };
+    // Distance along each pixel's ray to what it shows (the trees' depth test).
+    let mut depth = vec![f64::INFINITY; w];
     for (dy, line) in rows.chunks_exact_mut(w * 4).enumerate() {
         let y = y0 + dy;
-        let sy = (cam.h / 2.0 - y as f64 - 0.5) * cam.k;
-        let row = [
-            cam.f[0] + cam.u[0] * sy,
-            cam.f[1] + cam.u[1] * sy,
-            cam.f[2] + cam.u[2] * sy,
-        ];
         for x in 0..w {
-            let sx = (x as f64 + 0.5 - cam.w / 2.0) * cam.k;
-            let d = [
-                row[0] + cam.r[0] * sx,
-                row[1] + cam.r[1] * sx,
-                row[2] + cam.r[2] * sx,
-            ];
+            let d = cam.ray(x as f64, y as f64);
             let len = dot(d, d).sqrt();
-            let c = if d[2] > -1e-4 * len {
-                sky(d, len, cam.pos, time)
-            } else {
-                let t = -cam.pos[2] / d[2];
-                let dist = t * len;
-                let (e, n) = (cam.pos[0] + t * d[0], cam.pos[1] + t * d[1]);
-                let g = match photo {
-                    Some(ph) if e.hypot(n) >= PAD_R => {
-                        // Ground under the pixel: its width across the ray, longer
-                        // along it at a glancing angle.
-                        let across = dist * cam.k / len;
-                        photo_ground(ph, e, n, across.max(across * len / -d[2] / ANISO))
-                    }
-                    _ => ground(e, n, dist),
-                };
-                mix(g, HAZE, 1.0 - (-dist / fog).exp())
+            let hit = match scene {
+                Some(sc) => sc
+                    .start(x, y, d)
+                    .and_then(|from| march(sc, cam.pos, d, from))
+                    .map(|t| {
+                        (
+                            t,
+                            sc.world
+                                .normal(cam.pos[0] + t * d[0], cam.pos[1] + t * d[1]),
+                        )
+                    }),
+                None => (d[2] < -1e-4 * len).then(|| (-cam.pos[2] / d[2], [0.0, 0.0, 1.0])),
+            };
+            depth[x] = f64::INFINITY;
+            let c = match hit {
+                None => sky(d, len, cam.pos, time),
+                Some((t, nrm)) => {
+                    depth[x] = t;
+                    let dist = t * len;
+                    let (e, n) = (cam.pos[0] + t * d[0], cam.pos[1] + t * d[1]);
+                    let g = match photo {
+                        Some(ph) if e.hypot(n) >= PAD_R => {
+                            // Ground under the pixel: its width across the ray, longer
+                            // along it at a glancing angle.
+                            let across = dist * cam.k / len;
+                            let facing = (-dot(d, nrm) / len).max(1e-3);
+                            photo_ground(ph, e, n, across.max(across / facing / ANISO))
+                        }
+                        _ => ground(e, n, dist),
+                    };
+                    // Slopes facing the sun brighter, the others darker; flat stays as is.
+                    let lit = (0.55 + 0.45 * dot(nrm, SUN).max(0.0)) / (0.55 + 0.45 * SUN[2]);
+                    mix(shade(g, lit - 1.0), HAZE, 1.0 - (-dist / fog).exp())
+                }
             };
             line[x * 4..x * 4 + 4].copy_from_slice(&[c[0] as u8, c[1] as u8, c[2] as u8, 255]);
         }
+        if let Some(sc) = scene {
+            for v in sc.trees.iter().filter(|v| (v.y0..=v.y1).contains(&y)) {
+                for x in v.x0..=v.x1.min(w - 1) {
+                    let d = cam.ray(x as f64, y as f64);
+                    let Some((t, nrm, bark)) = hit_tree(&v.tree, cam.pos, d) else {
+                        continue;
+                    };
+                    if t >= depth[x] {
+                        continue;
+                    }
+                    depth[x] = t;
+                    let p: [f64; 3] = std::array::from_fn(|i| cam.pos[i] + t * d[i]);
+                    let c = tree_color(&v.tree, p, nrm, bark);
+                    let c = mix(c, HAZE, 1.0 - (-t * dot(d, d).sqrt() / fog).exp());
+                    line[x * 4..x * 4 + 3].copy_from_slice(&[c[0] as u8, c[1] as u8, c[2] as u8]);
+                }
+            }
+        }
     }
+}
+
+/// How far along `d` (not normalised) the ray from `o` meets the ground. Steps are as
+/// long as the slope bound allows, so no hill is stepped over, but at least 2 % of the
+/// way so far (a pixel there is wider than what that could skip); then a few halvings.
+fn march(sc: &Scene, o: [f64; 3], d: [f64; 3], from: f64) -> Option<f64> {
+    let gap = |t: f64| o[2] + t * d[2] - sc.world.ground_h(o[0] + t * d[0], o[1] + t * d[1]);
+    // The fastest the gap to the ground can close, per unit of t.
+    let close = sc.slope * d[0].hypot(d[1]) - d[2];
+    if close <= 0.0 {
+        return None;
+    }
+    // A start already under the ground was too far: march from the camera instead.
+    let (mut t, mut g) = (from, gap(from));
+    if g <= 0.0 && from > 0.0 {
+        (t, g) = (0.0, gap(0.0));
+    }
+    if g <= 0.0 {
+        return Some(0.0);
+    }
+    for _ in 0..64 {
+        let step = (g / close).max(0.01 + 0.02 * t);
+        let next = t + step;
+        let gn = gap(next);
+        if gn <= 0.0 {
+            let (mut lo, mut hi) = (t, next);
+            for _ in 0..6 {
+                let mid = 0.5 * (lo + hi);
+                if gap(mid) > 0.0 {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            return Some(hi);
+        }
+        (t, g) = (next, gn);
+        if g < 0.005 {
+            return Some(t);
+        }
+        // Rising above every hill: it is sky from here on.
+        if d[2] >= 0.0 && o[2] + t * d[2] > sc.range.1 {
+            return None;
+        }
+        // Beyond the relief grid the ground is flat at the edge height.
+        if t > 1800.0 {
+            break;
+        }
+    }
+    if d[2] < -1e-5 {
+        let h = sc.world.ground_h(o[0] + t * d[0], o[1] + t * d[1]);
+        let rest = (o[2] + t * d[2] - h) / -d[2];
+        if rest >= 0.0 {
+            return Some(t + rest);
+        }
+        return Some(t);
+    }
+    None
+}
+
+fn threads() -> usize {
+    std::thread::available_parallelism().map_or(1, |n| n.get().clamp(1, 4))
+}
+
+/// The march of every `COARSE`-th ray, from the camera, in bands of rows.
+fn coarse_depths(cam: &Camera, sc: &Scene, rows: usize) -> Vec<f64> {
+    let cw = sc.coarse_w;
+    let mut out = vec![f64::INFINITY; cw * rows];
+    let band = rows.div_ceil(threads()).max(1);
+    std::thread::scope(|s| {
+        for (k, chunk) in out.chunks_mut(band * cw).enumerate() {
+            s.spawn(move || {
+                for (i, t) in chunk.iter_mut().enumerate() {
+                    let (x, y) = (i % cw * COARSE, (k * band + i / cw) * COARSE);
+                    let d = cam.ray(x as f64, y as f64);
+                    *t = march(sc, cam.pos, d, 0.0).unwrap_or(f64::INFINITY);
+                }
+            });
+        }
+    });
+    out
+}
+
+/// Trees within reach in front of the camera, with the box of pixels each may cover.
+fn visible_trees(cam: &Camera, world: &World) -> Vec<VisTree> {
+    let (w, h) = (cam.w as usize, cam.h as usize);
+    world
+        .trees_near(cam.pos[0], cam.pos[1], TREE_DRAW_M)
+        .filter(|t| (t.e - cam.pos[0]).hypot(t.n - cam.pos[1]) < TREE_DRAW_M)
+        .filter_map(|t| {
+            let r = t.crown_r;
+            let corners = (0..8).map(|k| {
+                [
+                    t.e + if k & 1 == 0 { -r } else { r },
+                    t.n + if k & 2 == 0 { -r } else { r },
+                    t.base + if k & 4 == 0 { 0.0 } else { t.height },
+                ]
+            });
+            let pts: Vec<_> = corners.map(|q| cam.project(q)).collect();
+            if pts.iter().all(Option::is_none) {
+                return None;
+            }
+            // Partly behind the camera (it is beside or under the tree): test every pixel.
+            let (mut x0, mut x1, mut y0, mut y1) = (0.0, cam.w, 0.0, cam.h);
+            if pts.iter().all(Option::is_some) {
+                (x0, x1, y0, y1) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
+                for &(x, y, _) in pts.iter().flatten() {
+                    (x0, x1) = (x0.min(f64::from(x)), x1.max(f64::from(x)));
+                    (y0, y1) = (y0.min(f64::from(y)), y1.max(f64::from(y)));
+                }
+            }
+            if x1 < 0.0 || y1 < 0.0 || x0 > cam.w || y0 > cam.h {
+                return None;
+            }
+            let fit = |v: f64, n: usize| v.clamp(0.0, (n - 1) as f64) as usize;
+            Some(VisTree {
+                tree: *t,
+                x0: fit(x0.floor(), w),
+                x1: fit(x1.ceil(), w),
+                y0: fit(y0.floor(), h),
+                y1: fit(y1.ceil(), h),
+            })
+        })
+        .collect()
+}
+
+/// The nearest hit of a ray on a tree: distance, normal and whether it is bark.
+fn hit_tree(t: &demo_world::Tree, o: [f64; 3], d: [f64; 3]) -> Option<(f64, [f64; 3], bool)> {
+    let (cz, rz) = t.crown();
+    let mut best: Option<(f64, [f64; 3], bool)> = None;
+    let r = t.trunk_r();
+    if r > 0.0 {
+        let (ox, oy) = (o[0] - t.e, o[1] - t.n);
+        let a = d[0] * d[0] + d[1] * d[1];
+        let b = 2.0 * (ox * d[0] + oy * d[1]);
+        let c = ox * ox + oy * oy - r * r;
+        let disc = b * b - 4.0 * a * c;
+        if a > 1e-12 && c > 0.0 && disc >= 0.0 {
+            let s = (-b - disc.sqrt()) / (2.0 * a);
+            let z = o[2] + s * d[2];
+            if s > 0.0 && z >= t.base - 0.2 && z <= t.base + cz {
+                let (x, y) = (ox + s * d[0], oy + s * d[1]);
+                best = Some((s, [x / r, y / r, 0.0], true));
+            }
+        }
+    }
+    let (ax, az) = (t.crown_r, rz);
+    let oc = [
+        (o[0] - t.e) / ax,
+        (o[1] - t.n) / ax,
+        (o[2] - t.base - cz) / az,
+    ];
+    let dc = [d[0] / ax, d[1] / ax, d[2] / az];
+    let a = dot(dc, dc);
+    let b = 2.0 * dot(oc, dc);
+    let c = dot(oc, oc) - 1.0;
+    let disc = b * b - 4.0 * a * c;
+    if c > 0.0 && disc >= 0.0 {
+        let s = (-b - disc.sqrt()) / (2.0 * a);
+        if s > 0.0 && best.is_none_or(|(bs, _, _)| s < bs) {
+            let q: [f64; 3] = std::array::from_fn(|i| oc[i] + s * dc[i]);
+            let g = [q[0] / ax, q[1] / ax, q[2] / az];
+            let len = dot(g, g).sqrt();
+            best = Some((s, [g[0] / len, g[1] / len, g[2] / len], false));
+        }
+    }
+    best
+}
+
+/// Bark or leaves at `p`, lit by the sun, with a little grain so the volume reads.
+fn tree_color(t: &demo_world::Tree, p: [f64; 3], nrm: [f64; 3], bark: bool) -> [f64; 3] {
+    let base = if bark {
+        let ridge = value_noise(p[0] * 9.0 + p[1] * 9.0, p[2] * 2.5) - 0.5;
+        shade([86.0, 66.0, 48.0], ridge * 0.35)
+    } else {
+        let leaf = value_noise(p[0] * 1.9 + p[2] * 1.3, p[1] * 1.9 - p[2] * 1.1)
+            + 0.5 * value_noise(p[0] * 5.3 - p[2], p[1] * 5.3 + p[2] * 2.0)
+            - 0.75;
+        let tone = (f64::from(t.seed % 97) / 97.0 - 0.5) * 0.12;
+        let c = match t.kind {
+            demo_world::Kind::Encina => [62.0, 82.0, 48.0],
+            demo_world::Kind::Pino => [46.0, 70.0, 42.0],
+            demo_world::Kind::Matorral => [78.0, 88.0, 52.0],
+        };
+        shade(c, leaf * 0.5 + tone)
+    };
+    shade(base, 0.55 + 0.65 * dot(nrm, SUN).max(0.0) - 1.0)
 }
 
 /// The photo under a pixel. Closer than its own 23 cm pixels it would only blur, so
@@ -1310,7 +1718,12 @@ pub struct Feed {
 }
 
 impl Feed {
-    pub fn start(pose: Arc<Mutex<Pose>>, worker: Arc<VideoWorker>, size: (u32, u32)) -> Self {
+    pub fn start(
+        pose: Arc<Mutex<Pose>>,
+        worker: Arc<VideoWorker>,
+        size: (u32, u32),
+        world: Option<&'static World>,
+    ) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let handle = std::thread::Builder::new()
@@ -1320,7 +1733,7 @@ impl Feed {
                 while !flag.load(Ordering::Acquire) {
                     let t0 = Instant::now();
                     let p = *pose.lock().unwrap_or_else(|e| e.into_inner());
-                    let frame = render(&p, size.0, size.1, photo.as_ref());
+                    let frame = render(&p, size.0, size.1, photo.as_ref(), world);
                     *worker.frame_slot.lock().unwrap() = Some(frame);
                     std::thread::sleep(Duration::from_millis(33).saturating_sub(t0.elapsed()));
                 }
@@ -1621,12 +2034,18 @@ mod tests {
             home: crate::demo::HOME,
             ..Pose::default()
         };
-        for (name, ph) in [("drawn", None), ("photo", photo.as_ref())] {
-            render(&pose, 960, 540, ph);
+        let world = Some(World::bundled());
+        let runs = [
+            ("drawn", None, None),
+            ("photo", photo.as_ref(), None),
+            ("photo+world", photo.as_ref(), world),
+        ];
+        for (name, ph, world) in runs {
+            render(&pose, 960, 540, ph, world);
             let t = Instant::now();
             for i in 0..30 {
                 let time = f64::from(i) / 30.0;
-                render(&Pose { time, ..pose }, 960, 540, ph);
+                render(&Pose { time, ..pose }, 960, 540, ph, world);
             }
             let ms = t.elapsed().as_secs_f64() * 1000.0 / 30.0;
             println!("fpv 960x540 {name}: {ms:.1} ms/frame");
@@ -1643,13 +2062,13 @@ mod tests {
             home: crate::demo::HOME,
             ..Pose::default()
         };
-        let real = render(&pose, 160, 90, Some(&photo));
+        let real = render(&pose, 160, 90, Some(&photo), None);
         let away = Pose {
             home: [0.0, 0.0],
             ..pose
         };
-        let drawn = render(&away, 160, 90, None);
-        assert_eq!(render(&away, 160, 90, Some(&photo)).rgb, drawn.rgb);
+        let drawn = render(&away, 160, 90, None, None);
+        assert_eq!(render(&away, 160, 90, Some(&photo), None).rgb, drawn.rgb);
         // The lower half is ground in both: real dehesa against drawn fields.
         let half = 45 * 160 * 3;
         let diff = real.rgb[half..]
@@ -1664,7 +2083,7 @@ mod tests {
             gimbal: -90.0,
             ..pose
         };
-        let f = render(&down, 160, 90, Some(&photo));
+        let f = render(&down, 160, 90, Some(&photo), None);
         let i = (45 * 160 + 80) * 3;
         assert!(f.rgb[i] > 200, "the H crossbar is under the drone");
     }
@@ -1677,7 +2096,7 @@ mod tests {
             gimbal: 0.0,
             ..Pose::default()
         };
-        let f = render(&pose, 160, 90, None);
+        let f = render(&pose, 160, 90, None, None);
         assert_eq!(f.rgb.len(), 160 * 90 * 3);
         let at = |x: usize, y: usize| {
             let i = (y * 160 + x) * 3;
@@ -1693,8 +2112,222 @@ mod tests {
             gimbal: -90.0,
             ..Pose::default()
         };
-        let f = render(&down, 160, 90, None);
+        let f = render(&down, 160, 90, None, None);
         let i = (45 * 160 + 80) * 3;
         assert!(f.rgb[i] > 200, "the H crossbar is under the drone");
+    }
+
+    /// Flat ground and only the hero oaks, for the whole test run.
+    fn heroes() -> &'static World {
+        static W: std::sync::OnceLock<World> = std::sync::OnceLock::new();
+        W.get_or_init(crate::demo_world::tests::heroes_only)
+    }
+
+    /// Hovering at `agl` over flat ground at (e, n), facing `yaw`.
+    fn hovering(world: &'static World, e: f64, n: f64, agl: f64, yaw: f64) -> Sim {
+        let mut sim = Sim::with_world(&demo_snapshot(), world);
+        sim.hover_at_home();
+        sim.pos = [e, n, world.ground_h(e, n) + agl];
+        sim.yaw = yaw;
+        sim
+    }
+
+    #[test]
+    fn the_demo_opens_hovering_3_m_over_the_clearing_and_holds_there() {
+        let mut sim = Sim::with_world(&demo_snapshot(), World::bundled());
+        sim.hover_at_home();
+        let p = sim.pose();
+        assert!(
+            (p.up - p.ground - START_AGL).abs() < 1e-9,
+            "{} over {}",
+            p.up,
+            p.ground
+        );
+        assert_eq!((p.e, p.n, p.yaw), (0.0, 0.0, START_YAW));
+        assert!(!sim.engaged() && sim.phase() == Phase::Flying);
+        let mut s = demo_snapshot();
+        sim.write(&mut s, &cfg());
+        let osd = s.osd.unwrap();
+        assert!((osd.height_m - p.up).abs() < 1e-9 && s.speed_ms == Some(0.0));
+        assert!(s.dist_home_m.unwrap() < 0.1 && s.flight_time_s == Some(0.0));
+        fly(&mut sim, 10.0, &SimInput::neutral(), &cfg());
+        let p = sim.pose();
+        assert!(p.e.hypot(p.n) < 4.0, "drifted to {:.2}, {:.2}", p.e, p.n);
+        assert!((p.up - p.ground - START_AGL).abs() < 0.2);
+    }
+
+    #[test]
+    fn full_speed_into_a_trunk_stops_against_it_without_tunnelling() {
+        let tree = heroes().trees()[0];
+        let mut sim = hovering(heroes(), tree.e + 30.0, tree.n, 1.5, 270.0);
+        sim.set_sport(true); // 14 m/s at full stick
+        let reach = tree.trunk_r() + DRONE_R;
+        let mut notes = Vec::new();
+        // 30 m at up to 14 m/s, then two seconds pressing against it.
+        for _ in 0..100 {
+            notes.extend(sim.step(0.05, &sticks(0.0, 1.0, 0.0, 0.0), &cfg()));
+            let off = (sim.pos[0] - tree.e).hypot(sim.pos[1] - tree.n);
+            assert!(off >= reach - 1e-6, "inside the trunk: {off}");
+            assert!(sim.pos[0] > tree.e, "came out the far side");
+        }
+        assert!(
+            sim.pos[0] < tree.e + reach + 0.05,
+            "against it: {}",
+            sim.pos[0]
+        );
+        assert!(sim.vel[0].hypot(sim.vel[1]) < 0.5, "stopped against it");
+        assert!(notes.contains(&Note::warn("Contacto con un árbol")));
+    }
+
+    #[test]
+    fn a_sideways_pass_at_trunk_height_is_blocked_by_the_hero_oak() {
+        let tree = heroes().trees()[0];
+        // Facing west, rolling right: sliding north straight at the trunk.
+        let mut sim = hovering(heroes(), tree.e, tree.n - 8.0, 1.5, 270.0);
+        let reach = tree.trunk_r() + DRONE_R;
+        let mut top: f64 = f64::MIN;
+        for _ in 0..80 {
+            sim.step(0.05, &sticks(1.0, 0.0, 0.0, 0.0), &cfg());
+            top = top.max(sim.pos[1]);
+            let off = (sim.pos[0] - tree.e).hypot(sim.pos[1] - tree.n);
+            assert!(off >= reach - 1e-6, "inside the trunk: {off}");
+        }
+        assert!(top < tree.n, "slipped past the trunk: {top}");
+        // A metre and a half up it passes under the crown, beside the trunk.
+        let mut sim = hovering(heroes(), tree.e + 1.5, tree.n - 8.0, 1.5, 270.0);
+        fly(&mut sim, 8.0, &sticks(1.0, 0.0, 0.0, 0.0), &cfg());
+        assert!(sim.pos[1] > tree.n + 5.0, "under the crown: {}", sim.pos[1]);
+    }
+
+    #[test]
+    fn the_crown_stops_a_climb_from_under_it() {
+        let tree = heroes().trees()[0];
+        let (cz, rz) = tree.crown();
+        let mut sim = hovering(heroes(), tree.e + 2.0, tree.n, 1.0, 0.0);
+        fly(&mut sim, 3.0, &sticks(0.0, 0.0, 1.0, 0.0), &cfg());
+        assert!(sim.pos[2] < tree.base + cz - 0.5 * rz, "{}", sim.pos[2]);
+        assert!(sim.pos[2] > tree.base + 1.5, "it did climb: {}", sim.pos[2]);
+        assert!(
+            heroes().collide(sim.pos, DRONE_R - 1e-6).is_none(),
+            "not in the crown"
+        );
+    }
+
+    #[test]
+    fn over_a_hill_the_drone_stays_above_the_ground_and_lands_on_it() {
+        static HILL: std::sync::OnceLock<World> = std::sync::OnceLock::new();
+        let hill = HILL.get_or_init(|| {
+            let bin =
+                crate::demo_world::tests::terrain(200.0, 5.0, |_, n| (n / 4.0).clamp(0.0, 12.0));
+            World::parse(&bin, "e_m,n_m,height_m,crown_r_m,kind\n").unwrap()
+        });
+        let mut sim = hovering(hill, 0.0, -10.0, 1.0, 0.0);
+        // Low and level into the slope: it meets the ground and stops on it.
+        for _ in 0..80 {
+            sim.step(0.05, &sticks(0.0, 0.6, 0.0, 0.0), &cfg());
+            assert!(sim.pos[2] >= hill.ground_h(sim.pos[0], sim.pos[1]) - 1e-9);
+        }
+        assert!(sim.pos[1] < 8.0, "stopped at the foot: {}", sim.pos[1]);
+        // Climbing as it goes, it gets over.
+        for _ in 0..200 {
+            sim.step(0.05, &sticks(0.0, 0.6, 1.0, 0.0), &cfg());
+            assert!(sim.pos[2] >= hill.ground_h(sim.pos[0], sim.pos[1]) - 1e-9);
+        }
+        assert!(sim.pos[1] > 50.0, "over the hill: {}", sim.pos[1]);
+        sim.command(Command::Land, &cfg());
+        fly(&mut sim, 20.0, &SimInput::neutral(), &cfg());
+        assert_eq!(sim.phase(), Phase::Landed);
+        let p = sim.pose();
+        assert!((p.up - 12.0).abs() < 1e-6 && (p.up - p.ground).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_same_sticks_fly_the_same_flight() {
+        let run = || {
+            let mut sim = Sim::with_world(&demo_snapshot(), World::bundled());
+            sim.hover_at_home();
+            let mut track = Vec::new();
+            for k in 0..600 {
+                sim.step(0.05, &bench_input(f64::from(k) * 0.05), &cfg());
+                track.push(sim.pos);
+            }
+            track
+        };
+        assert_eq!(run(), run());
+    }
+
+    #[test]
+    fn the_bench_route_passes_beside_the_hero_oak_facing_the_track_then_climbs() {
+        let tree = heroes().trees()[0];
+        let mut sim = Sim::with_world(&demo_snapshot(), heroes());
+        sim.hover_at_home();
+        let (mut closest, mut beside, mut top) = (f64::MAX, false, 0.0_f64);
+        let mut notes = Vec::new();
+        for k in 0..600 {
+            notes.extend(sim.step(0.05, &bench_input(f64::from(k) * 0.05), &cfg()));
+            let off = (sim.pos[0] - tree.e).hypot(sim.pos[1] - tree.n);
+            closest = closest.min(off);
+            // Level with the trunk, east of it, facing west: the trunk crosses the track.
+            let west = (sim.yaw - 270.0).abs() < 25.0;
+            beside |= west && (sim.pos[1] - tree.n).abs() < 1.0 && sim.pos[0] > tree.e + 3.0;
+            top = top.max(sim.pos[2] - sim.ground());
+        }
+        assert!(notes.is_empty(), "{notes:?}");
+        assert!(beside, "never level with the trunk facing west");
+        assert!((3.0..9.0).contains(&closest), "closest {closest:.1} m");
+        assert!(top > tree.height + 3.0, "climbed to {top:.1} m");
+    }
+
+    #[test]
+    fn the_cpu_camera_draws_the_trunk_in_front_of_it() {
+        let tree = heroes().trees()[0];
+        let pose = Pose {
+            e: tree.e + 5.0,
+            n: tree.n,
+            up: 1.5,
+            yaw: 270.0,
+            gimbal: 0.0,
+            home: crate::demo::HOME,
+            ..Pose::default()
+        };
+        let photo = Photo::load().expect("bundled photo");
+        let with = render(&pose, 160, 90, Some(&photo), Some(heroes()));
+        let without = render(&pose, 160, 90, Some(&photo), None);
+        let at = |f: &RgbFrame, x: usize, y: usize| {
+            let i = (y * 160 + x) * 3;
+            [f.rgb[i], f.rgb[i + 1], f.rgb[i + 2]]
+        };
+        // Straight ahead at eye level: bark, brown and dark, where the photo shows sky.
+        let c = at(&with, 80, 45);
+        assert!(c[0] > c[2] + 10 && c[0] < 150, "bark: {c:?}");
+        assert_ne!(at(&without, 80, 45), c);
+        // Above, the crown: green and dark, not sky.
+        let c = at(&with, 80, 12);
+        assert!(c[1] > c[2] && c[1] < 150, "leaves: {c:?}");
+        // Beside the trunk, the same ground with or without the tree.
+        let (a, b) = (at(&with, 10, 85), at(&without, 10, 85));
+        assert!((0..3).all(|k| a[k].abs_diff(b[k]) <= 4), "{a:?} vs {b:?}");
+    }
+
+    #[test]
+    fn the_cpu_camera_draws_the_relief() {
+        // A ridge 12 m high 40 m north: level eyes at 2 m see it above the horizon.
+        let bin = crate::demo_world::tests::terrain(300.0, 5.0, |_, n| {
+            12.0 * ((n - 30.0) / 20.0).clamp(0.0, 1.0)
+        });
+        let ridge = World::parse(&bin, "e_m,n_m,height_m,crown_r_m,kind\n").unwrap();
+        let pose = Pose {
+            up: 2.0,
+            gimbal: 0.0,
+            home: crate::demo::HOME,
+            ..Pose::default()
+        };
+        let photo = Photo::load().expect("bundled photo");
+        let flat = render(&pose, 160, 90, Some(&photo), None);
+        let hill = render(&pose, 160, 90, Some(&photo), Some(&ridge));
+        let i = (30 * 160 + 80) * 3;
+        let (a, b) = (&flat.rgb[i..i + 3], &hill.rgb[i..i + 3]);
+        assert!(a[2] > a[0] + 20, "sky over flat ground: {a:?}");
+        assert!(b[2] < b[0] + 20, "ground on the ridge: {b:?}");
     }
 }

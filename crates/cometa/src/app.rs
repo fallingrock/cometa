@@ -87,6 +87,21 @@ pub struct Toast {
     pub until: Instant,
 }
 
+/// Cámara FPV de la demo: respaldo CPU en hilo propio o GPU en el hilo UI.
+pub enum DemoFeed {
+    /// Mantiene vivo el hilo de pintado CPU hasta que se suelta.
+    Cpu(#[allow(dead_code)] Feed),
+    Gpu,
+}
+
+struct DemoBench {
+    target_s: f64,
+    elapsed_s: f64,
+    samples_ms: Vec<f64>,
+    last_cpu_frame: Option<Instant>,
+    finished: bool,
+}
+
 pub struct DemoState {
     pub builtin: bool,
     pub guide: bool,
@@ -99,7 +114,7 @@ pub struct DemoState {
     pub sim: Sim,
     pose: Arc<Mutex<Pose>>,
     /// Synthetic FPV camera (the default picture; a clip replaces it).
-    pub fpv: Option<Feed>,
+    pub fpv: Option<DemoFeed>,
     sim_at: Instant,
     /// Since when Back (View) is held: one second lands now, as with the drone.
     back_since: Option<Instant>,
@@ -109,7 +124,7 @@ pub struct DemoState {
 const FPV_SIZE: (u32, u32) = (960, 540);
 
 impl DemoState {
-    fn new() -> Self {
+    fn new(use_gpu: bool) -> Self {
         let worker = VideoWorker::new(
             |stats| Box::new(cometa_core::video::NullDecoder { stats }),
             8,
@@ -119,7 +134,8 @@ impl DemoState {
         let mut snap = cometa_core::demo::demo_snapshot();
         // COMETA_DEMO_NOGPS: reproduce el caso real sin satélites ni home
         // para poder verificar por captura el modo VUELO SIN GPS.
-        if std::env::var_os("COMETA_DEMO_NOGPS").is_some() {
+        let nogps = std::env::var_os("COMETA_DEMO_NOGPS").is_some();
+        if nogps {
             snap.home = None;
             snap.gps_streak_s = 0;
             if let Some(osd) = snap.osd.as_mut() {
@@ -140,12 +156,16 @@ impl DemoState {
             .ok()
             .filter(|v| !v.trim().is_empty());
         let builtin = custom.is_none();
-        let mut sim = Sim::new(&snap);
+        let world = cometa_core::demo_world::World::bundled();
+        let mut sim = Sim::with_world(&snap, world);
         // COMETA_DEMO_FLY=<s>: a scripted cruise first, for captures of the simulator flying.
-        if let Some(secs) = std::env::var("COMETA_DEMO_FLY")
+        let scripted_fly = std::env::var("COMETA_DEMO_FLY")
             .ok()
-            .and_then(|v| v.trim().parse::<f64>().ok())
-        {
+            .and_then(|v| v.trim().parse::<f64>().ok());
+        // A chosen clip or scene (captures, tests) plays the field video; otherwise the
+        // simulator's own camera.
+        let clip = custom.is_some() || std::env::var_os("COMETA_DEMO_SCENE").is_some();
+        if let Some(secs) = scripted_fly {
             let cfg = SimConfig {
                 gain: 0.6,
                 batt_land_soc: 20,
@@ -158,11 +178,11 @@ impl DemoState {
             for _ in 0..(secs.clamp(0.0, 120.0) * 10.0) as usize {
                 sim.step(0.1, &cruise, &cfg);
             }
+        } else if !nogps && !clip {
+            // Arranque por defecto en vuelo estacionario a 3 m sobre el claro de HOME.
+            sim.hover_at_home();
         }
         let pose = Arc::new(Mutex::new(sim.pose()));
-        // A chosen clip or scene (captures, tests) plays the field video; otherwise the
-        // simulator's own camera.
-        let clip = custom.is_some() || std::env::var_os("COMETA_DEMO_SCENE").is_some();
         let (video, fpv) = if clip {
             let video = cometa_core::demo_video::DemoVideo::start(
                 custom.unwrap_or_else(|| crate::field::file().unwrap_or_default()),
@@ -177,10 +197,17 @@ impl DemoState {
                 }
             }
             (Some(video), None)
+        } else if use_gpu {
+            (None, Some(DemoFeed::Gpu))
         } else {
             (
                 None,
-                Some(Feed::start(pose.clone(), worker.clone(), FPV_SIZE)),
+                Some(DemoFeed::Cpu(Feed::start(
+                    pose.clone(),
+                    worker.clone(),
+                    FPV_SIZE,
+                    Some(world),
+                ))),
             )
         };
         Self {
@@ -253,6 +280,10 @@ pub struct CometaApp {
     fps_counter: u32,
     fps_t0: Instant,
     pub video_tex: Option<egui::TextureHandle>,
+    /// Textura nativa registrada una sola vez para el renderizador 3D GPU de la demo.
+    gpu_video: Option<(egui::TextureId, Vec2)>,
+    gpu_world: Option<crate::gpu_world::GpuWorld>,
+    bench: Option<DemoBench>,
     /// Último frame mostrado, para el fallback de la foto (Arc: sin copias por frame).
     pub last_rgb: Option<Arc<RgbFrame>>,
     /// FAUNA: detección YOLO + avistamientos (experimental).
@@ -416,7 +447,46 @@ impl CometaApp {
         } else {
             opts.args.psk.clone()
         };
-        let demo = opts.args.demo.then(DemoState::new);
+        let want_gpu = crate::gpu_world::gpu_requested(opts.args.demo_bench.is_some());
+        let gpu_world = if want_gpu {
+            match &cc.gl {
+                Some(gl) => match crate::gpu_world::GpuWorld::new(
+                    gl,
+                    cometa_core::demo_world::World::bundled(),
+                ) {
+                    Ok(gw) => {
+                        opts.controller.log.info(&format!(
+                            "[demo] renderizador GPU activo: {} · {}",
+                            gw.gpu_label(),
+                            gw.renderer_name()
+                        ));
+                        Some(gw)
+                    }
+                    Err(e) => {
+                        opts.controller
+                            .log
+                            .info(&format!("[demo] GPU no disponible: {e}"));
+                        None
+                    }
+                },
+                None => {
+                    opts.controller
+                        .log
+                        .info("[demo] GPU no disponible: sin contexto GL");
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        let bench = opts.args.demo_bench.map(|target_s| DemoBench {
+            target_s,
+            elapsed_s: 0.0,
+            samples_ms: Vec::with_capacity((target_s * 65.0) as usize),
+            last_cpu_frame: None,
+            finished: false,
+        });
+        let demo = opts.args.demo.then(|| DemoState::new(gpu_world.is_some()));
         if let Some(d) = &demo {
             snapshot = d.snapshot.clone();
         }
@@ -454,6 +524,9 @@ impl CometaApp {
             fps_counter: 0,
             fps_t0: now,
             video_tex: None,
+            gpu_video: None,
+            gpu_world,
+            bench,
             last_rgb: None,
             library: crate::models::Library::new(),
             detection: None,
@@ -771,7 +844,7 @@ impl CometaApp {
             .last_frame_at
             .map(|t| t.elapsed() < Duration::from_secs_f64(1.5))
             .unwrap_or(false)
-            || (self.video_tex.is_some()
+            || (self.video_image().is_some()
                 && (self.demo_paused
                     || self
                         .demo
@@ -782,6 +855,7 @@ impl CometaApp {
             *lock(&self.detect_frame) = None;
             if self.capture.is_some() {
                 self.video_tex = None;
+                self.gpu_video = None;
                 self.last_rgb = None;
                 self.video_src = None;
                 self.fps = 0.0;
@@ -880,7 +954,8 @@ impl CometaApp {
             return;
         };
         let elapsed = self.started.elapsed();
-        if !self.screenshot_done && elapsed >= Duration::from_secs(2) {
+        let ready = self.scene_ready() || elapsed >= Duration::from_secs(10);
+        if !self.screenshot_done && ready && elapsed >= Duration::from_secs(2) {
             self.screenshot_done = true;
             let target = path.clone();
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(
@@ -1797,6 +1872,16 @@ impl CometaApp {
         let dt = now.duration_since(d.sim_at).as_secs_f64();
         let keys = self.key_axes;
         let pad = self.pad_reading;
+        let ready = self.scene_ready();
+        let mut dt = dt;
+        if !ready {
+            // Durante la carga de texturas GPU no se teletransporta el dron.
+            dt = if self.bench.is_some() {
+                0.0
+            } else {
+                dt.min(0.033)
+            };
+        }
         let (raw, gimbal) = match pad {
             Some(p) => {
                 // The wheel wins while it moves, as in the engine.
@@ -1817,7 +1902,17 @@ impl CometaApp {
             || std::mem::take(&mut self.pad_hold_frame);
         self.sticks_hold = modal || (self.sticks_hold && !idle);
         let s = &self.settings;
-        let input = if self.sticks_hold || self.dry || d.snapshot.dry {
+        let frozen = self.demo_paused || d.video.is_some();
+        let input = if let Some(b) = &mut self.bench {
+            if !ready {
+                SimInput::neutral()
+            } else {
+                let step = dt.clamp(0.0, 0.05);
+                let inp = cometa_core::demo_sim::bench_input(b.elapsed_s);
+                b.elapsed_s += step;
+                inp
+            }
+        } else if self.sticks_hold || self.dry || d.snapshot.dry {
             SimInput::neutral()
         } else {
             let gain = if d.sim.sport {
@@ -1838,7 +1933,6 @@ impl CometaApp {
         let cfg = DemoState::sim_config(s);
         // Pausada o con un clip delante, la simulación no avanza: cada
         // experiencia tiene su propia fuente y su propio reloj.
-        let frozen = self.demo_paused || d.video.is_some();
         let back = !modal && pad.is_some_and(|p| p.buttons & XINPUT_BACK != 0);
         let Some(d) = &mut self.demo else { return };
         d.sim_at = now;
@@ -2825,11 +2919,38 @@ impl CometaApp {
         }
     }
 
+    fn demo_uses_gpu(&self) -> bool {
+        self.gpu_world.is_some()
+            && self
+                .demo
+                .as_ref()
+                .is_some_and(|d| matches!(d.fpv, Some(DemoFeed::Gpu)))
+    }
+
+    fn scene_ready(&self) -> bool {
+        if self.demo_uses_gpu() {
+            self.gpu_world.as_ref().is_some_and(|g| g.scene_ready())
+        } else {
+            true
+        }
+    }
+
+    fn video_image(&self) -> Option<(egui::TextureId, Vec2)> {
+        if self.demo_uses_gpu() {
+            self.gpu_video
+        } else {
+            self.video_tex
+                .as_ref()
+                .map(|t| (t.id(), t.resolution_vec2()))
+        }
+    }
+
     /// Al cambiar de fuente, descarta también las inferencias en curso.
     fn reset_video(&mut self) {
         self.stop_pair();
         self.lab.reset(self.capture.is_some());
         self.video_tex = None;
+        self.gpu_video = None;
         self.video_src = None;
         self.last_frame_at = None;
         self.video_live = false;
@@ -2896,7 +3017,7 @@ impl CometaApp {
                 );
                 return;
             }
-            let demo = DemoState::new();
+            let demo = DemoState::new(self.gpu_world.is_some());
             self.real_settings = Some(self.settings.clone());
             self.dry = false;
             self.snapshot = demo.snapshot.clone();
@@ -2919,8 +3040,9 @@ impl CometaApp {
         self.reset_video();
     }
 
-    /// Reinicia la partida: en el aire (estacionario limpio) o en tierra en el claro.
+    /// Reinicia la partida: en el aire (estacionario limpio a 3 m) o en tierra en el claro.
     pub fn restart_demo(&mut self, landed: bool) {
+        let cfg = DemoState::sim_config(&self.settings);
         let need_fpv = {
             let Some(demo) = &mut self.demo else { return };
             let mut snap = cometa_core::demo::demo_snapshot();
@@ -2933,8 +3055,14 @@ impl CometaApp {
                 snap.flight_time_s = Some(0.0);
             }
             snap.dry = false;
+            let world = cometa_core::demo_world::World::bundled();
+            let mut sim = Sim::with_world(&snap, world);
+            if !landed {
+                sim.hover_at_home();
+            }
+            sim.write(&mut snap, &cfg);
             demo.snapshot = snap.clone();
-            demo.sim = Sim::new(&snap);
+            demo.sim = sim;
             *lock(&demo.pose) = demo.sim.pose();
             demo.sim_at = Instant::now();
             self.snapshot = snap;
@@ -3034,11 +3162,16 @@ impl CometaApp {
         }
         *lock(&demo.worker.frame_slot) = None;
         demo.builtin = true;
-        demo.fpv = Some(Feed::start(
-            demo.pose.clone(),
-            demo.worker.clone(),
-            FPV_SIZE,
-        ));
+        demo.fpv = Some(if self.gpu_world.is_some() {
+            DemoFeed::Gpu
+        } else {
+            DemoFeed::Cpu(Feed::start(
+                demo.pose.clone(),
+                demo.worker.clone(),
+                FPV_SIZE,
+                Some(cometa_core::demo_world::World::bundled()),
+            ))
+        });
         self.menu_open = false;
         self.reset_video();
     }
@@ -3063,7 +3196,98 @@ impl CometaApp {
         *lock(&demo.worker.frame_slot) = Some(frame);
     }
 
+    fn note_frame(&mut self, w: u32, h: u32, now: Instant) {
+        if self.video_src.is_none() || self.demo.is_some() || self.capture.is_some() {
+            self.video_src = Some((w, h));
+        }
+        if self.capture.is_some() {
+            self.lab.frame(now, self.last_frame_at);
+        }
+        self.last_frame_at = Some(now);
+        self.video_live = true;
+        self.fps_counter += 1;
+        if self.fps_t0.elapsed() >= Duration::from_millis(500) {
+            self.fps = self.fps_counter as f32 / self.fps_t0.elapsed().as_secs_f32();
+            self.fps_counter = 0;
+            self.fps_t0 = Instant::now();
+        }
+    }
+
+    fn finish_bench(&mut self, ctx: &egui::Context, report: crate::gpu_world::BenchReport) {
+        let json = report.to_json();
+        println!("{json}");
+        let out = cometa_core::cred::config_dir().join("demo-bench.json");
+        let _ = std::fs::write(out, format!("{json}\n"));
+        self.exit_ok = true;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+
+    fn render_gpu_demo(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame, rect: Rect) {
+        if !self.demo_uses_gpu() {
+            return;
+        }
+        let Some(gl) = frame.gl().cloned() else {
+            return;
+        };
+        let Some(pose) = self.demo.as_ref().map(|d| *lock(&d.pose)) else {
+            return;
+        };
+        let size = crate::gpu_world::target_resolution(
+            [rect.width(), rect.height()],
+            ctx.pixels_per_point(),
+            crate::gpu_world::default_quality_scale(),
+        );
+        let fast = self.settings.fast_render;
+        let benchmarking = self.bench.is_some();
+        let (gpu_video, bench_done) = {
+            let Some(gw) = self.gpu_world.as_mut() else {
+                return;
+            };
+            let t0 = Instant::now();
+            gw.render(&gl, &pose, size, fast);
+            if benchmarking {
+                // En --demo-bench esperamos a que la GPU termine el cuadro para medir su coste real.
+                unsafe {
+                    use eframe::glow::HasContext;
+                    gl.finish();
+                }
+            }
+            let ms = t0.elapsed().as_secs_f64() * 1000.0;
+            let tex = gw.ensure_texture(frame);
+            let done = if let Some(b) = &mut self.bench {
+                if gw.scene_ready() && !b.finished {
+                    b.samples_ms.push(ms);
+                    if b.elapsed_s >= b.target_s {
+                        b.finished = true;
+                        let res = gw.resolution();
+                        Some(crate::gpu_world::BenchReport::from_samples(
+                            gw.gpu_label(),
+                            gw.renderer_name(),
+                            [res.0, res.1],
+                            &b.samples_ms,
+                        ))
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            (tex, done)
+        };
+        self.gpu_video = gpu_video;
+        self.note_frame(size.0, size.1, Instant::now());
+        if let Some(report) = bench_done {
+            self.finish_bench(ctx, report);
+        }
+    }
+
     fn take_frame(&mut self, ctx: &egui::Context, rect: Rect) {
+        if self.demo_uses_gpu() {
+            return;
+        }
         let Some(worker) = self.video_worker() else {
             return;
         };
@@ -3083,21 +3307,8 @@ impl CometaApp {
         }
         let frame = lock(&worker.frame_slot).take();
         let Some(frame) = frame else { return };
-        if self.video_src.is_none() || self.demo.is_some() || self.capture.is_some() {
-            self.video_src = Some((frame.width, frame.height));
-        }
         let now = Instant::now();
-        if self.capture.is_some() {
-            self.lab.frame(now, self.last_frame_at);
-        }
-        self.last_frame_at = Some(now);
-        self.video_live = true;
-        self.fps_counter += 1;
-        if self.fps_t0.elapsed() >= Duration::from_millis(500) {
-            self.fps = self.fps_counter as f32 / self.fps_t0.elapsed().as_secs_f32();
-            self.fps_counter = 0;
-            self.fps_t0 = Instant::now();
-        }
+        self.note_frame(frame.width, frame.height, now);
         let opts = if self.settings.fast_render {
             egui::TextureOptions::NEAREST
         } else {
@@ -3112,6 +3323,34 @@ impl CometaApp {
         self.last_rgb = Some(Arc::new(frame));
         crate::record::capture(self, now);
         *lock(&self.detect_frame) = self.last_rgb.clone();
+        // Si --demo-bench cayó a CPU por falta de GL, registra igual y termina sin colgarse.
+        let bench_done = if let Some(b) = &mut self.bench {
+            if !b.finished {
+                if let Some(prev) = b.last_cpu_frame.replace(now) {
+                    b.samples_ms
+                        .push(now.duration_since(prev).as_secs_f64() * 1000.0);
+                }
+                if b.elapsed_s >= b.target_s {
+                    b.finished = true;
+                    let (w, h) = self.video_src.unwrap_or(FPV_SIZE);
+                    Some(crate::gpu_world::BenchReport::from_samples(
+                        "none".into(),
+                        "cpu-fallback".into(),
+                        [w, h],
+                        &b.samples_ms,
+                    ))
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        if let Some(report) = bench_done {
+            self.finish_bench(ctx, report);
+        }
     }
 }
 
@@ -3126,8 +3365,13 @@ fn video_display_rect(panel: Rect, tex_size: Vec2, fill: bool) -> Rect {
     Rect::from_center_size(panel.center(), tex_size.max(Vec2::splat(1.0)) * s)
 }
 
-fn paint_video(painter: &egui::Painter, tex: &egui::TextureHandle, rect: Rect, fill: bool) {
-    let size = tex.resolution_vec2();
+fn paint_video(
+    painter: &egui::Painter,
+    tex_id: egui::TextureId,
+    size: Vec2,
+    rect: Rect,
+    fill: bool,
+) {
     if rect.width() <= 0.0 || rect.height() <= 0.0 {
         return;
     }
@@ -3141,7 +3385,7 @@ fn paint_video(painter: &egui::Painter, tex: &egui::TextureHandle, rect: Rect, f
     } else {
         Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0))
     };
-    painter.image(tex.id(), dest, uv, Color32::WHITE);
+    painter.image(tex_id, dest, uv, Color32::WHITE);
 }
 
 /// Commit de la build: la CI de GitHub define `GITHUB_SHA`; en local no existe.
@@ -4687,15 +4931,22 @@ impl CometaApp {
         }
     }
 
-    fn draw_center(&mut self, ui: &mut Ui, rect: Rect) {
+    fn draw_center(&mut self, ui: &mut Ui, frame: &mut eframe::Frame, rect: Rect) {
         let ctx = ui.ctx().clone();
         self.pump_demo(rect);
+        self.render_gpu_demo(&ctx, frame, rect);
         self.take_frame(&ctx, rect);
         let mut vrect = rect;
-        if let Some(tex) = &self.video_tex {
-            paint_video(&ui.painter_at(rect), tex, rect, self.settings.video_fill);
+        if let Some((tex_id, size)) = self.video_image() {
+            paint_video(
+                &ui.painter_at(rect),
+                tex_id,
+                size,
+                rect,
+                self.settings.video_fill,
+            );
             self.paint_detections(ui, rect);
-            vrect = video_display_rect(rect, tex.resolution_vec2(), self.settings.video_fill);
+            vrect = video_display_rect(rect, size, self.settings.video_fill);
         }
         if let Some(d) = &self.demo {
             if d.builtin
@@ -4704,9 +4955,8 @@ impl CometaApp {
                 && !self.menu_open
                 && self.confirm.is_none()
             {
-                if let (Some(video), Some(tex)) = (&d.video, &self.video_tex) {
+                if let (Some(video), Some((_, size))) = (&d.video, self.video_image()) {
                     if !video.fallback() {
-                        let size = tex.resolution_vec2();
                         let scale = (vrect.width() / size.x).max(vrect.height() / size.y);
                         crate::field::guide(
                             ui,
@@ -4718,8 +4968,8 @@ impl CometaApp {
                 }
             }
         }
-        // The simulator's camera shows IGN's aerial photo: CC BY 4.0 asks for the credit.
-        if self.video_tex.is_some()
+        // The simulator's camera shows IGN's aerial photo and MDT relief: CC BY 4.0 credit.
+        if self.video_image().is_some()
             && !self.menu_open
             && self.demo.as_ref().is_some_and(|d| d.fpv.is_some())
         {
@@ -4728,12 +4978,12 @@ impl CometaApp {
             } else {
                 vrect.bottom()
             };
-            hud::credit(
-                &ui.painter_at(vrect),
-                vrect,
-                floor,
+            let credit = format!(
+                "{} · {}",
                 cometa_core::atlas::Layer::Aerial.credit(),
+                cometa_core::demo_world::CREDIT
             );
+            hud::credit(&ui.painter_at(vrect), vrect, floor, &credit);
         }
         let hud_info = HudInfo {
             snap: Some(&self.snapshot),
@@ -5533,7 +5783,7 @@ fn theme_elide(ui: &Ui, text: &str, font: &FontId, max_w: f32) -> String {
 }
 
 impl eframe::App for CometaApp {
-    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.pending_ctx = Some(ctx.clone());
         self.pre_frame(&ctx);
@@ -5583,16 +5833,23 @@ impl eframe::App for CometaApp {
             .frame(egui::Frame::new().fill(G0))
             .show(ui, |ui| {
                 let rect = ui.max_rect();
-                self.draw_center(ui, rect);
+                self.draw_center(ui, frame, rect);
             });
-        ctx.request_repaint_after(Duration::from_millis(16));
+        if self.bench.is_some() || self.demo_uses_gpu() {
+            ctx.request_repaint();
+        } else {
+            ctx.request_repaint_after(Duration::from_millis(16));
+        }
     }
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         G0.to_normalized_gamma_f32()
     }
 
-    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+    fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
+        if let (Some(gl), Some(gw)) = (gl, self.gpu_world.as_mut()) {
+            gw.destroy(gl);
+        }
         // Garantiza cierre limpio de sesión, espera al worker Wi-Fi (15 s) y completa remux pendientes.
         self.stop_pair();
         self.controller.shutdown();
@@ -6684,5 +6941,43 @@ mod interaction {
                 .any(|(_, label, _)| label.contains("Última posición")),
             "en demo nunca se mezcla la última posición real: {marks:?}"
         );
+    }
+
+    #[test]
+    fn demo_bench_without_gl_falls_back_to_cpu_and_starts_hovering_3m_over_ground() {
+        let dir = std::env::temp_dir().join(format!("cometa-e3-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let ctx = egui::Context::default();
+        let app = CometaApp::new(
+            &eframe::CreationContext::_new_kittest(ctx),
+            AppOptions {
+                args: Args {
+                    demo: true,
+                    demo_bench: Some(5.0),
+                    ..Args::default()
+                },
+                settings: Settings {
+                    check_updates: false,
+                    detect: false,
+                    pilot_gnss_port: String::new(),
+                    pilot_windows_location: false,
+                    ..Default::default()
+                },
+                controller: Controller::new(Arc::new(cometa_core::session::LogSink::new(&dir))),
+                settings_path: dir.join("settings-test.json"),
+                screenshot: None,
+                start_menu: None,
+                demo_close_s: None,
+                start_replay: None,
+            },
+        );
+        assert!(app.gpu_world.is_none(), "sin GL cae al respaldo CPU");
+        assert!(!app.demo_uses_gpu());
+        assert!(app.scene_ready(), "respaldo CPU siempre listo");
+        let demo = app.demo.as_ref().expect("demo activa");
+        assert!(matches!(demo.fpv, Some(DemoFeed::Cpu(_))));
+        let p = demo.sim.pose();
+        assert!((p.up - p.ground - cometa_core::demo_sim::START_AGL).abs() < 1e-6);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

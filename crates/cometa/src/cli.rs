@@ -5,6 +5,8 @@ use std::path::PathBuf;
 #[derive(Debug, Clone)]
 pub struct Args {
     pub demo: bool,
+    /// Banco de rendimiento 3D (--demo-bench [seg]): vuelo guiado en GPU y salida JSON.
+    pub demo_bench: Option<f64>,
     /// Banco de failsafes en seco (--firefight): motor real sin dron.
     pub firefight: bool,
     /// Decodificación HEVC por software (A/B del hwaccel D3D11VA de Windows).
@@ -30,6 +32,7 @@ impl Default for Args {
     fn default() -> Self {
         Self {
             demo: false,
+            demo_bench: None,
             firefight: false,
             sw_decode: false,
             ble: false,
@@ -67,6 +70,7 @@ USO: cometa [opciones]
   --ip <ip>             IP del dron (por defecto 192.168.2.1)
   --port <puerto>       puerto UDP (por defecto 9003)
   --demo                HUD con una sesión simulada (sin dron ni Wi-Fi)
+  --demo-bench [seg]    vuelo de prueba 3D en GPU (por defecto 30 s) y métricas JSON
   --firefight           banco de failsafes en seco: 5 casos simulados con PASS/FAIL \
                         (sin dron, sin Wi-Fi, sin ventana)
   --sw-decode           decodificación HEVC por software (A/B contra la GPU D3D11VA)
@@ -76,26 +80,50 @@ USO: cometa [opciones]
   --version             versión y sale
   --help                esta ayuda
 
-Variables: COMETA_DEMO_CLOSE=<s> cierra la demo sola; COMETA_SCREENSHOT=<ruta.png>
-guarda una captura de la ventana a los ~2 s.";
+Variables: COMETA_RENDERER=gpu|cpu elige el motor 3D de la demo; COMETA_DEMO_CLOSE=<s>
+cierra la demo sola; COMETA_SCREENSHOT=<ruta.png> guarda una captura a los ~2 s.";
 
 /// Parsea argv (sin el nombre del programa). Devuelve Err con un mensaje en español.
 pub fn parse(args: Vec<String>) -> Result<Args, String> {
     let mut out = Args::default();
-    let mut it = args.into_iter();
+    let mut it = args.into_iter().peekable();
     while let Some(arg) = it.next() {
         let (name, inline) = match arg.split_once('=') {
             Some((n, v)) if n.starts_with("--") => (n.to_string(), Some(v.to_string())),
             _ => (arg.clone(), None),
         };
-        let value = |it: &mut std::vec::IntoIter<String>| -> Result<String, String> {
-            if let Some(v) = inline.clone() {
-                return Ok(v);
-            }
-            it.next().ok_or_else(|| format!("falta el valor de {name}"))
-        };
+        let value =
+            |it: &mut std::iter::Peekable<std::vec::IntoIter<String>>| -> Result<String, String> {
+                if let Some(v) = inline.clone() {
+                    return Ok(v);
+                }
+                it.next().ok_or_else(|| format!("falta el valor de {name}"))
+            };
         match name.as_str() {
             "--demo" => out.demo = true,
+            "--demo-bench" => {
+                let raw = if let Some(v) = inline.clone() {
+                    Some(v)
+                } else if it.peek().is_some_and(|next| !next.starts_with("--")) {
+                    it.next()
+                } else {
+                    None
+                };
+                let secs = match raw {
+                    Some(r) => {
+                        let s: f64 = r
+                            .parse()
+                            .map_err(|_| format!("--demo-bench no es un número: {r}"))?;
+                        if !s.is_finite() || s <= 0.0 {
+                            return Err("--demo-bench debe ser un número positivo".into());
+                        }
+                        s.clamp(1.0, 600.0)
+                    }
+                    None => 30.0,
+                };
+                out.demo = true;
+                out.demo_bench = Some(secs);
+            }
             "--firefight" => out.firefight = true,
             "--sw-decode" => out.sw_decode = true,
             "--ble" => out.ble = true,
@@ -166,6 +194,20 @@ mod tests {
     fn parses_sw_decode_flag() {
         assert!(!parse(split("--dry")).unwrap().sw_decode);
         assert!(parse(split("--dry --sw-decode")).unwrap().sw_decode);
+    }
+
+    #[test]
+    fn parses_demo_bench_with_and_without_seconds() {
+        let def = parse(split("--demo-bench")).unwrap();
+        assert!(def.demo && def.demo_bench == Some(30.0));
+        let explicit = parse(split("--demo-bench 12")).unwrap();
+        assert!(explicit.demo && explicit.demo_bench == Some(12.0));
+        let inline = parse(split("--demo-bench=5 --sw-decode")).unwrap();
+        assert!(inline.demo && inline.sw_decode && inline.demo_bench == Some(5.0));
+        let before_flag = parse(split("--demo-bench --sw-decode")).unwrap();
+        assert!(before_flag.demo && before_flag.sw_decode && before_flag.demo_bench == Some(30.0));
+        assert!(parse(split("--demo-bench abc")).is_err());
+        assert!(parse(split("--demo-bench 0")).is_err());
     }
 
     #[test]

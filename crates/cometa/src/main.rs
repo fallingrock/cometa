@@ -17,6 +17,7 @@ mod deck;
 mod field;
 mod forest_cli;
 mod format;
+mod gpu_world;
 mod hud;
 mod i18n;
 mod lab;
