@@ -4,7 +4,7 @@
 
 ## Try the flight deck
 
-Run `cometa.exe --demo`. Cometa simulates a drone without opening any connection: press **Y** (or **T**) to take off, fly with the sticks (or WASD and the arrow keys) and land with **B** (or **L**). The simulated drone follows your battery, geofence and return-to-home settings, so you can rehearse them on the ground. Its camera shows IGN's PNOA aerial photo of a dehesa north of Madrid, where the demo drone takes off. The photo ships with Cometa and works offline; trees and tracks look flat. Open the menu with **M**, try the input panel with **F5**, and review the log with **F3**. Press **F11** to switch fullscreen.
+Run `cometa.exe --demo`, or choose **Fly in simulator** on the home screen (or press **F9**). Cometa simulates a drone without opening any connection: the demo starts in a stable hover, so move the sticks (or WASD and the arrow keys) to fly and land with **B**. **Esc** opens **Pause** — **Continue**, **Restart**, **On the ground**, **Vision examples** and **Exit demo** — and **F9** also exits the demo. The demo rehearses with your real battery, geofence and return-to-home settings; settings changed inside the demo are not saved, except the language. Its camera shows IGN's PNOA aerial photo of a dehesa north of Madrid. The photo ships with Cometa and works offline; trees and tracks look flat. Open the menu with **M**, try the input panel with **F5**, and review the log with **F3**. Press **F11** for full screen.
 
 ## Check the connection on the ground
 

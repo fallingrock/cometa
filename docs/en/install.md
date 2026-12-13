@@ -15,7 +15,7 @@ The Windows release contains `cometa.exe` and its SHA-256 checksum. Install it b
    if ($actual -ne $expected) { throw "Checksum mismatch" }
    ```
 
-3. Use the Windows x64 shared GPL build of FFmpeg pinned for your release. For v0.8.0, use the [BtbN FFmpeg 9.1 archive](https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-10-15-30/ffmpeg-n9.1-34-g0cad0744d7-win64-gpl-shared-9.1.zip). Copy the DLLs from its `bin` folder next to `cometa.exe`. The [release workflow](https://github.com/josete734/cometa/blob/v0.8.0/.github/workflows/release.yml) records the archive's checksum.
+3. Use the Windows x64 shared GPL build of FFmpeg pinned for the current release: the [BtbN FFmpeg 9.1 archive](https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-10-15-30/ffmpeg-n9.1-34-g0cad0744d7-win64-gpl-shared-9.1.zip). Copy the DLLs from its `bin` folder next to `cometa.exe`. The [release workflow](https://github.com/josete734/cometa/blob/main/.github/workflows/release.yml) records the archive's checksum.
 4. Run `cometa.exe --demo` to try the flight deck without hardware. The app opens fullscreen on Windows. Press **F11** to switch to a window.
 
 The executable is unsigned, so Windows SmartScreen may show a prompt. The release checksum lets you verify the downloaded file against the value published on GitHub.

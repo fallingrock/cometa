@@ -1,6 +1,6 @@
 # Drivers
 
-Qué drones y enlaces sabe manejar Cometa, en qué estado está cada uno y cómo encaja un driver en el controlador. Incluye las novedades de la 0.8.0. Se indica qué falta por probar con hardware real.
+Qué drones y enlaces sabe manejar Cometa, en qué estado está cada uno y cómo encaja un driver en el controlador. Se indica qué falta por probar con hardware real.
 
 [Portada en castellano](../README.es.md) · [English compatibility guide](COMPATIBILITY.md) · [Pruebas simuladas](SITL.md) · [Arquitectura](arquitectura.md)
 
@@ -76,7 +76,7 @@ Todo puerto serie se abre con `cometa_core::ports::abrir` (`crates/core/src/port
 
 ## ELRS / CRSF
 
-La 0.8.0 agrupa la entrada de radio y la de vídeo en **F1 → BETAFPV**. El [perfil Meteor75 Pro P1](field-preview.md#vídeo-y-mando-por-separado) es experimental. Un conector de mantenimiento USB no garantiza una interfaz CRSF. La aplicación tampoco obtiene vídeo de la radio.
+Cometa agrupa la entrada de radio y la de vídeo en **F1 → BETAFPV**. El [perfil Meteor75 Pro P1](field-preview.md#vídeo-y-mando-por-separado) es experimental. Un conector de mantenimiento USB no garantiza una interfaz CRSF. La aplicación tampoco obtiene vídeo de la radio.
 
 - El driver serie espera una interfaz CRSF compatible. Elige el puerto explícitamente cuando hay varios. La conexión arranca en **SEGURO**, aunque ajustes antiguos pidan lo contrario.
 - Se aceptan tramas entrantes válidas de actitud, batería, GPS y estadísticas de enlace. El eco de los canales de salida, los paquetes truncados y el ruido no acreditan telemetría.

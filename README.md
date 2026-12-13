@@ -12,7 +12,7 @@ Cometa is an open-source drone ground station for Windows PCs and handhelds such
 
 <img src="docs/img/demo-poster.jpg" alt="Cometa's simulated flight deck over an aerial view of a limestone ridge" width="100%">
 
-_Flight deck, Settings and Replay in Cometa 0.6.0. The demo uses simulated telemetry and AI-generated aerial imagery. [Watch the video](https://josete734.github.io/cometa/#flight-deck) · [Animated WebP](docs/img/demo.webp)._
+_Flight deck, Settings and Replay in Cometa. The demo uses simulated telemetry over IGN's real PNOA aerial photo, bundled with Cometa. [Watch the video](https://josete734.github.io/cometa/#flight-deck) · [Animated WebP](docs/img/demo.webp)._
 
 **New in 0.10.0** — [The flyable demo now flies over real ground: the simulator's camera shows IGN's PNOA aerial photo of a dehesa north of Madrid, bundled so it works offline](CHANGELOG.md#0100--2026-12-13). Since [0.9.0](CHANGELOG.md#090--2026-12-13), any controller or RC radio in joystick mode can fly Cometa after a one-time setup wizard.
 
@@ -43,7 +43,7 @@ _Simulated flight in Cometa 0.10.0: the camera and the telemetry follow the stic
 
 1. Download `cometa.exe` and `cometa.exe.sha256` from the [latest release](https://github.com/josete734/cometa/releases/latest).
 2. Verify the checksum and copy the matching FFmpeg DLLs alongside the executable. The [installation guide](docs/en/install.md) explains which build to use.
-3. Run `cometa.exe --demo` to fly a simulated drone: **Y** takes off, the sticks (or WASD and the arrow keys) fly it and **B** lands. No drone or Bluetooth connection is needed.
+3. Run `cometa.exe --demo` to fly a simulated drone: the demo starts in a stable hover, you move the sticks (or WASD and the arrow keys) to fly and **B** lands. You can also enter from the home screen with **Fly in simulator** or **F9**. No drone or Bluetooth connection is needed.
 
 Press **F6** to open [**Ajustes**](docs/en/use.md) and select **Sistema**. Choose **Actualizaciones** to check for a new version of Cometa or **Acerca de** for version details and diagnostics.
 

@@ -1,13 +1,13 @@
 # Arquitectura
 
-Guía para quien quiera tocar el código de Cometa. Describe lo que hay en `crates/` en la versión 0.8.0. Para compilar y enviar cambios, ver [CONTRIBUTING.md](../CONTRIBUTING.md); para el uso, [README.md](../README.md).
+Guía para quien quiera tocar el código de Cometa. Describe lo que hay en `crates/`. Para compilar y enviar cambios, ver [CONTRIBUTING.md](../CONTRIBUTING.md); para el uso, [README.md](../README.md).
 
 Convenciones de nombre: el producto es **Cometa**. `cometa-rs` solo aparece en las carpetas de datos y documentos (`%LOCALAPPDATA%\cometa-rs`, `Documentos\cometa-rs`, `~/.cometa-rs`), en el `app_id` de la ventana y en un texto fijo de la salida de `--version`. Los paquetes Cargo son `cometa` y `cometa-core`.
 
 ## 1. Estructura del repositorio
 
 ```
-Cargo.toml            workspace (versión 0.8.0, edition 2021, GPL-3.0-only)
+Cargo.toml            workspace (edition 2021, GPL-3.0-only)
 crates/
   core/               cometa-core (lib): protocolo + motor de sesión, sin UI
   cometa/             binario `cometa`: UI egui/eframe sobre glow

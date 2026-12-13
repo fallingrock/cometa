@@ -23,7 +23,7 @@ Cada versión publica solo `cometa.exe` y su `.sha256`. **No incluye modelos ni 
 | ONNX Runtime | `onnxruntime.dll` (Windows) o `libonnxruntime.dylib` junto al exe, o la ruta indicada en la variable `ORT_DYLIB_PATH` |
 | DirectML (Windows, opcional) | `DirectML.dll` junto al exe |
 | Modelos `.onnx` | carpeta `models/` junto al exe (se cambia con `COMETA_MODELS_DIR`) |
-| Catálogo | Incluido en la 0.8.0. Puede ampliarse con `models/manifest.json` o `COMETA_MANIFEST`. |
+| Catálogo | Incluido en Cometa. Puede ampliarse con `models/manifest.json` o `COMETA_MANIFEST`. |
 
 **F2 → Tienda de modelos** ofrece cinco fuentes y no descarga nada hasta que pulsas. Cada descarga consulta la última revisión publicada en Hugging Face y comprueba el tamaño y el SHA-256 que el repositorio publica para esa revisión. Si ese SHA-256 ya figura en el catálogo incorporado en el ejecutable, el archivo se guarda directamente; si es nuevo, Cometa hace antes una inferencia de prueba. YOLO26 tiene cinco tamaños (n, s, m, l y x) y PlantVillage dos (FP32 e INT8). Bajo el selector, la línea **Este equipo** calcula en segundo plano, con la memoria libre y los núcleos, si el tamaño elegido es **Recomendado** o **Viable**, o si hay **Poca memoria libre**. Es una estimación optimista: puedes probar cualquier tamaño. **Probar** usa la imagen de ejemplo. **Analizar foto** abre una imagen local y **Fotograma** toma la imagen de vídeo actual. La prueba muestra las predicciones, el proveedor y la mediana de tres ejecuciones en este equipo.
 
@@ -100,7 +100,7 @@ Todo cuelga de la carpeta de datos de vuelo. Su prioridad es: ajuste manual (`fl
 
 ## Demo
 
-Con **F9** o `cometa.exe --demo` se reproduce un vídeo local. **GUÍA** identifica las anotaciones sincronizadas, que se ocultan al activar la detección. Las cajas de Visión se calculan sobre la imagen mediante ONNX. La demo no registra avistamientos ni activa la vibración por detección. Prueba **Fauna** con YOLO26n para comparar ambos modos.
+Con **F9** o `cometa.exe --demo` se vuela un dron simulado que arranca en vuelo estacionario, sobre la ortofoto PNOA del IGN. **Ver ejemplos de visión** abre los capítulos **Bosque**, **Fauna** e **Incendio**; sobre esos clips se ocultan los instrumentos de vuelo. **GUÍA** identifica las anotaciones sincronizadas, que se ocultan al activar la detección. Las cajas de Visión se calculan sobre la imagen mediante ONNX. La demo no registra avistamientos ni activa la vibración por detección. Prueba **Fauna** con YOLO26n para comparar ambos modos.
 
 ## Más información
 

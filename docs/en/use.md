@@ -2,7 +2,7 @@
 
 [Documentation](README.md) · [Castellano](../uso.md)
 
-This guide covers Cometa 0.8.0. Cometa starts in Spanish. To change the language, open the menu (**M**) and choose one at the bottom of the left column: English, French, German, Russian, Catalan and Simplified Chinese are available alongside Spanish. Cometa remembers the choice. The screenshots show the Spanish interface of 0.6.0. The [field guide](../field-preview.md) covers the full-screen view, the model store, offline maps and the minimap.
+This guide covers the current Cometa release. Cometa starts in Spanish. To change the language, open the menu (**M**) and choose one at the bottom of the left column: English, French, German, Russian, Catalan and Simplified Chinese are available alongside Spanish. Cometa remembers the choice. The screenshots show an older Spanish interface. The [field guide](../field-preview.md) covers the viewer and cockpit views, the model store, offline maps and the minimap.
 
 ## Flight deck
 
@@ -28,7 +28,7 @@ The bottom strip pairs each reading with its unit and shows a dash for missing v
 | **F7** | **Assistant** |
 | **H** | Toggle heading tape and artificial horizon; in F8, also the minimap and the other indicators |
 | **P** / **R** | Photo / start or stop recording when supported |
-| **F8** | Enter or leave full-screen video with a configurable HUD and minimap |
+| **F8** | Switch between the Viewer and the Cockpit; the viewer shows video with a configurable HUD and minimap |
 | **F9** | Start or end the offline field demo |
 | **F11** | Toggle fullscreen |
 
@@ -65,7 +65,7 @@ With an HDMI input, **R** or controller **X** captures clean and annotated video
 
 In **F4 → Missions → Charts**, select **Open CSV…** or **View** beside a saved flight. Check the duration and sample count, then move the pointer over a graph to compare altitude, battery and link age at the same time. Open the MP4 in a separate video player.
 
-![Replay in 0.6.0, now Missions › Charts, showing an example CSV with 80 seconds of simulated telemetry](../img/replay.jpg)
+![Replay, now Missions › Charts, showing an example CSV with 80 seconds of simulated telemetry](../img/replay.jpg)
 
 In **Log** (F3), combine a minimum severity with a time or message search. **Reset** clears both filters. **COPY** and **SAVE** export the full diagnostic report regardless of the visible filters. Review it for private information before sharing. **Settings › System › About** shows your data directories.
 
