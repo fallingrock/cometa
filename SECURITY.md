@@ -8,7 +8,7 @@ Use the private form for issues that can cause unexpected aircraft movement, def
 
 The [compatibility guide](docs/COMPATIBILITY.md) describes the scope of hardware checks. Failsafe tests run on a simulated bench. The Windows executable is unsigned. The updater verifies its SHA-256 against the checksum in the same GitHub release.
 
-The [0.8.0 field preview](docs/field-preview.md#review-a-mission-offline) can save precise GPS positions, photos, video timelines and PDF/GeoJSON reports locally. **F4 → History** lets you disable the mission log. This setting leaves the separate recording, photo and sighting controls unchanged. Downloading a map sends the selected area to IGN or ICGC. Model downloads request pinned files from Hugging Face. Review exports before sharing.
+Cometa ([field guide](docs/field-preview.md#review-a-mission-offline)) can save precise GPS positions, photos, video timelines and PDF/GeoJSON reports locally. **F4 → History** lets you disable the mission log. This setting leaves the separate recording, photo and sighting controls unchanged. Downloading a map sends the selected area to IGN or ICGC. Model downloads request pinned files from Hugging Face. Review exports before sharing.
 
 ## En castellano
 
@@ -96,7 +96,7 @@ Para verificar a mano un `cometa.exe` descargado, compara su SHA-256 con el cont
 
 ## Datos y claves
 
-- En la [0.8.0 en desarrollo](docs/field-preview.md#misiones-y-mapas-sin-conexión), los informes PDF, el GeoJSON, los avistamientos y las pistas JSONL pueden contener posiciones GPS precisas, imágenes y horas. Revisa los archivos antes de compartirlos. Puedes desactivar el registro local de misiones en **F4 → Historial**. La grabación de vídeo, las fotos y los avistamientos tienen controles independientes.
+- En Cometa ([guía de campo](docs/field-preview.md#misiones-y-mapas-sin-conexión)), los informes PDF, el GeoJSON, los avistamientos y las pistas JSONL pueden contener posiciones GPS precisas, imágenes y horas. Revisa los archivos antes de compartirlos. Puedes desactivar el registro local de misiones en **F4 → Historial**. La grabación de vídeo, las fotos y los avistamientos tienen controles independientes.
 - Al descargar mapas se envía al IGN o al ICGC el área elegida. La tienda obtiene los modelos desde Hugging Face al pulsar **Descargar**. La verificación, las pruebas con fotos y la inferencia son locales.
 - Las carpetas de configuración elegidas mediante `COMETA_HOME` quedan aisladas de la importación automática de credenciales Wi-Fi antiguas.
 - La pestaña ASISTENTE no envía nada fuera del equipo si no hay proveedor o si usas Ollama en local (si apuntas Ollama a otra máquina, los datos salen igual). Con cualquier otro proveedor envía a un tercero telemetría (con la posición redondeada a unos 100 m), las primeras 40 líneas del último informe de vuelo tal cual y los últimos avistamientos (posición redondeada). Está sin configurar por defecto.

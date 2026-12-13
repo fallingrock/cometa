@@ -15,7 +15,7 @@ This guide covers the current Cometa release for Windows.
 
 ## Try it without hardware
 
-Open **Fly in simulator** on the home screen or press **F9**. The demo starts in a stable hover and runs offline: move the sticks to fly and **B** lands. **Vision examples** opens the **Forest**, **Wildlife** and **Fire** chapters — smoke begins at 20 seconds and flames at 24 seconds — and hides the flight instruments over those clips. **Esc** opens **Pause**: **Continue**, **Restart**, **On the ground**, **Vision examples** and **Exit demo**. **F9** also exits the demo. Settings changed inside the demo are not saved, except the language; the demo rehearses with your real geofence and stick setup. **F6 → Video** lets you disable the guide or open your own local file.
+Open **Fly in simulator** on the home screen or press **F9**. The demo starts in a stable hover and runs offline: move the sticks to fly and **B** lands. **Vision examples** opens the **Forest**, **Wildlife** and **Wildfire** chapters — smoke begins at 20 seconds and flames at 24 seconds — and hides the flight instruments over those clips. **Esc** opens **Pause**: **Continue**, **Restart**, **On ground**, **Vision examples** and **Exit demo**. **F9** also exits the demo. Settings changed inside the demo are not saved, except the language; the demo rehearses with your real geofence and stick setup. **F6 → Video** lets you disable the guide or open your own local file.
 
 ![Bison footage with the guide label, the essential HUD and the minimap](img/field-hud.jpg)
 
