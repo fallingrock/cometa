@@ -23,6 +23,11 @@ Los créditos no implican respaldo de los autores a Cometa.
   [CC BY 4.0 scne.es](https://www.scne.es/). Cometa muestra el crédito «PNOA · IGN / CNIG ·
   CC BY 4.0 scne.es» sobre el vídeo del simulador. Los regenera
   `scripts/build-demo-ortho.py`.
+- **Modelo Digital del Terreno (MDT)** del simulador de la demo (`crates/core/assets/demo-terrain.bin`
+  y lista de árboles derivada de la ortofoto `crates/core/assets/demo-trees.csv`), del servicio
+  WCS INSPIRE MDT del [IGN / CNIG](https://servicios.idee.es/wcs-inspire/mdt),
+  [CC BY 4.0 scne.es](https://www.scne.es/). Cometa muestra el crédito «MDT · IGN · CC BY 4.0 scne.es»
+  junto al de PNOA sobre el vídeo del simulador. Los regenera `scripts/build-demo-world.py`.
 - **Noto Sans SC**. Subconjunto tipográfico para la interfaz de Cometa,
   generado a partir de [Google Fonts](https://github.com/google/fonts/tree/main/ofl/notosanssc),
   peso 450. SIL Open Font License 1.1 en crates/cometa/assets/fonts/OFL-SC.txt.
