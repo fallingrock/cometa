@@ -11,7 +11,7 @@ Qué drones y enlaces sabe manejar Cometa, en qué estado está cada uno y cómo
 | DJI Neo (primera generación) | Wi-Fi + UDP (BLE para emparejar) | Compatible y probado con hardware en tierra | Sí (CONEXIÓN › DJI Neo) |
 | ELRS / CRSF | Interfaz serie CRSF | Módulo simulado, pendiente de hardware | Sí (F1 → BETAFPV) |
 | Capturadora HDMI | Dispositivo de vídeo de Windows | Conversión de imagen y negociación simulada, pendiente de hardware | Sí (F1 → BETAFPV y F6 → Enlaces) |
-| FPV con Betaflight (MSP), incluidos modelos BETAFPV con ese firmware | USB serie | En desarrollo. Driver probado con una controladora simulada | Aún no |
+| FPV con Betaflight (MSP), incluidos modelos BETAFPV con ese firmware | USB serie | En desarrollo. Driver de vuelo probado en simulación; banco USB de solo lectura listo en código, pendiente de hardware | Banco USB en CONEXIÓN › Betaflight (vuelo: aún no) |
 | MAVLink (ArduPilot / PX4) | UDP | En desarrollo. Driver probado con un vehículo simulado en proceso | Aún no |
 
 BETAFPV es un fabricante. Betaflight es el firmware que usan algunos de sus modelos, como el [Air65 Racing](https://support.betafpv.com/hc/en-us/articles/32980449219865-CLI-and-Firmware-for-Air65-Racing). Cometa aún no ha validado ese dron ni otros modelos Betaflight con hardware.
@@ -83,9 +83,16 @@ Se negocia 1080p o 720p a 60, 59,94, 50, 30 o 29,97 fps antes de intentar los va
 
 Las pruebas convierten fotogramas YUYV, NV12, YUV420P y BGR con distintas resoluciones. Falta medir la cadena completa con una capturadora y un receptor reales. La cadencia observada no mide la latencia.
 
-## Betaflight (MSP) — no cableado a la UI
+## Betaflight (MSP) — banco USB (solo lectura) y driver de vuelo
 
-El driver existe en `cometa-core` (`drivers/betaflight.rs`), pero en CONEXIÓN la ficha dice «En desarrollo» y no hay botón de conexión, puerto ni campo alguno. La app no lo instancia.
+En **CONEXIÓN › Betaflight** vive el **banco USB** (`crates/core/src/bench/` y `crates/cometa/src/banco.rs`), pensado para comprobar una controladora por USB sin riesgo antes de volar.
+
+- **Solo lectura estricto**: `bench/link.rs` filtra cada petición saliente contra una lista blanca constante de comandos MSP GET (`API_VERSION`, `FC_VARIANT`, `FC_VERSION`, `BOARD_INFO`, `BUILD_INFO`, `UID`, `STATUS`/`STATUS_EX`, `RAW_IMU`, `ATTITUDE`, `ALTITUDE`, `ANALOG`, `BATTERY_STATE`, `BATTERY_CONFIG`, `RC`, `MOTOR`, `MOTOR_TELEMETRY`, `SENSOR_CONFIG`, `SENSOR_ALIGNMENT`, `FEATURE_CONFIG`, `CF_SERIAL_CONFIG`, `MSP2_COMMON_SERIAL_CONFIG`, `RX_CONFIG`, `FAILSAFE_CONFIG`, `MODE_RANGES`, `BOXIDS`, `BOXNAMES`, `DATAFLASH_SUMMARY`, `NAME`, `ARMING_CONFIG`). Cualquier otro identificador —incluidos los setters `200–255`, `MSP_SET_*`, `MSP_REBOOT` (68), `MSP_DATAFLASH_ERASE` (72), `MSP_SET_ARMING_DISABLED` (99), `MSP_SET_RAW_RC` (200), `MSP_ACC_CALIBRATION` (205), `MSP_SET_MOTOR` (214) y `MSP_EEPROM_WRITE` (250)— se rechaza antes de llegar al puerto. No entra en CLI ni bloquea el armado: hay que quitar las hélices antes de conectar una batería.
+- **Puerto y privacidad**: enumerar puertos no abre ninguno; el único `serialport::new` del banco está en `crates/core/src/bench/link.rs` y solo se llama al pulsar **CONECTAR**. Identifica VCP conocidos (`0483:5740`, GD32, AT32), tolera desconexión/reconexión y solo conserva hashes cortos (enmascarados) del UID de la MCU y del número de serie USB, tanto en pantalla como en los informes Markdown/JSON.
+- **Decoders y comprobaciones**: `bench/proto.rs` sigue los layouts reales de Betaflight 4.5.3 (`msp.c` / `runtime_config.h`, con tabla de banderas por recuento y versión de API 1.46 y 1.49) y sustituye a los decoders antiguos de `drivers/betaflight.rs`. `bench/checks.rs` evalúa las reglas B01–B12 y B15–B22 frente al perfil esperado del Meteor75 Pro P1 / HD.
+- **Convivencia**: el banco solo abre sin sesión de vuelo activa, se cierra si se inicia una, y bloquea los botones de vuelo del mando mientras está abierto o conectado. Ver la lista de comprobación física en [banco-usb.md](banco-usb.md).
+
+El driver de vuelo antiguo sigue en `crates/core/src/drivers/betaflight.rs`, pero la app no lo instancia:
 
 - **Enlace**: USB serie a 115 200 baudios.
 - **Protocolo**: MSP. Handshake `API_VERSION` → `FC_VARIANT` → `FC_VERSION`, con v2 y caída a v1.
