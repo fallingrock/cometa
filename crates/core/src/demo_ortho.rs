@@ -28,6 +28,10 @@ const LEVELS: [(u8, u32, u32, &[u8]); 3] = [
         include_bytes!("../assets/demo-ortho-z15.jpg"),
     ),
 ];
+/// z19 orthophoto with crowns and cast shadows under 3D trees cleaned out, built by
+/// `scripts/build-demo-world.py` for the GPU L0 terrain ring (no painted crowns or
+/// double shadows under the 3D trees).
+const GPU_Z19_CLEAN: &[u8] = include_bytes!("../assets/demo-ortho-z19-clean.jpg");
 /// Photo pixels over which a mosaic fades into the next one at its edge.
 const FADE_PX: f64 = 48.0;
 
@@ -126,10 +130,13 @@ fn geo_for(zoom: u8, col: u32, row: u32, home: [f64; 2]) -> Geo {
 
 /// Decodifica los mosaicos embebidos (más fino primero) para la GPU, sin construir
 /// mipmaps en CPU, junto al color medio del mosaico más ancho (en 0..1).
+/// El nivel L0 (z19) usa la ortofoto limpia (`demo-ortho-z19-clean.jpg`) para evitar
+/// copas pintadas en el suelo y sombras dobles bajo los árboles 3D.
 pub fn load_gpu_mosaics(home: [f64; 2]) -> Option<(Vec<GpuMosaic>, [f32; 3])> {
     let mut out = Vec::with_capacity(LEVELS.len());
-    for &(zoom, col, row, jpeg) in &LEVELS {
-        let img = image::load_from_memory_with_format(jpeg, image::ImageFormat::Jpeg)
+    for (idx, &(zoom, col, row, jpeg)) in LEVELS.iter().enumerate() {
+        let bytes = if idx == 0 { GPU_Z19_CLEAN } else { jpeg };
+        let img = image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg)
             .ok()?
             .into_rgb8();
         let (width, height) = (img.width(), img.height());
@@ -375,5 +382,42 @@ mod tests {
         }
         assert!(mean.iter().all(|&c| (0.0..=1.0).contains(&c)));
         assert!(load_gpu_mosaics([40.4172, -3.7040]).is_none());
+    }
+
+    #[test]
+    fn gpu_clean_z19_removes_dark_crown_under_hero_oak_and_keeps_clearing() {
+        let (mosaics, _) = load_gpu_mosaics(HOME).expect("gpu mosaics");
+        let z19_clean = &mosaics[0];
+        let raw_img = image::load_from_memory_with_format(LEVELS[0].3, image::ImageFormat::Jpeg)
+            .expect("raw z19")
+            .into_rgb8();
+        let lum = |rgb: &[u8], w: u32, x: usize, y: usize| -> f64 {
+            let i = (y * w as usize + x) * 3;
+            0.299 * f64::from(rgb[i])
+                + 0.587 * f64::from(rgb[i + 1])
+                + 0.114 * f64::from(rgb[i + 2])
+        };
+        let to_px = |e: f64, n: f64| -> (usize, usize) {
+            (
+                (z19_clean.home_px[0] + z19_clean.px_per_m * e).round() as usize,
+                (z19_clean.home_px[1] - z19_clean.px_per_m * n).round() as usize,
+            )
+        };
+        // Under hero oak 1 (-10, 11): raw has a dark green crown; clean is bright soil.
+        let (hx, hy) = to_px(-10.0, 11.0);
+        let raw_lum = lum(raw_img.as_raw(), z19_clean.width, hx, hy);
+        let clean_lum = lum(&z19_clean.rgb, z19_clean.width, hx, hy);
+        assert!(
+            clean_lum > raw_lum + 35.0,
+            "hero 1 should be brightened from crown ({raw_lum:.1}) to soil ({clean_lum:.1})"
+        );
+        // At HOME clearing (0, 0): unchanged except JPEG re-encoding tolerance.
+        let (cx, cy) = to_px(0.0, 0.0);
+        let raw_c = lum(raw_img.as_raw(), z19_clean.width, cx, cy);
+        let clean_c = lum(&z19_clean.rgb, z19_clean.width, cx, cy);
+        assert!(
+            (raw_c - clean_c).abs() < 6.0,
+            "clearing should stay intact ({raw_c:.1} vs {clean_c:.1})"
+        );
     }
 }

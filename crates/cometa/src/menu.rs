@@ -244,16 +244,18 @@ pub enum SettingsPage {
     Flight,
     Safety,
     Video,
+    Practice,
     Links,
     System,
     Keys,
 }
 
 impl SettingsPage {
-    const PAGES: [(Self, &'static str); 6] = [
+    const PAGES: [(Self, &'static str); 7] = [
         (Self::Flight, "Vuelo"),
         (Self::Safety, "Seguridad"),
         (Self::Video, "Vídeo"),
+        (Self::Practice, "Práctica"),
         (Self::Links, "Enlaces"),
         (Self::System, "Sistema"),
         (Self::Keys, "Atajos"),
@@ -987,6 +989,11 @@ const SETTINGS: &[SettingsGroup] = &[
         settings_video,
     ),
     (
+        SettingsPage::Practice,
+        "práctica simulador whoop meteor75 angle acro fov cámara inclinación calidad gpu claro",
+        settings_practice,
+    ),
+    (
         SettingsPage::Links,
         "elrs crsf crossfire módulo enlace serie puerto arm betafpv externo canal baudios 400k 921k",
         settings_elrs,
@@ -1570,6 +1577,202 @@ fn settings_demo(app: &mut CometaApp, ui: &mut Ui) {
                 app.set_demo_video(String::new());
             }
         });
+        ui.add_space(SPACE_1);
+        if widgets::touch(
+            ui,
+            Vec2::new(ui.available_width(), CONTROL_H_SM),
+            "Práctica",
+            "F6",
+            Kind::Normal,
+            FONT_BODY,
+            0.0,
+            true,
+        )
+        .clicked()
+        {
+            app.show_settings(SettingsPage::Practice);
+        }
+    });
+}
+
+/// PRÁCTICA: perfil del simulador (Asistido / Meteor75 Pro P1 / HD Angle y Acro),
+/// calidad GPU, cámara whoop y botón «Volver al claro». Todo es solo de sesión demo.
+fn settings_practice(app: &mut CometaApp, ui: &mut Ui) {
+    use cometa_core::demo_sim::SimProfile;
+
+    widgets::section(ui, "Práctica", |ui| {
+        ui.label(
+            egui::RichText::new(crate::i18n::t(
+                "Cambios solo en esta sesión de práctica: no modifican tus ajustes reales.",
+            ))
+            .font(proportional(FONT_LABEL))
+            .color(MUT),
+        );
+        if app.demo.is_none() {
+            ui.add_space(SPACE_1);
+            ui.label(
+                egui::RichText::new(crate::i18n::t(
+                    "Inicia el simulador (F9) para cambiar perfil, cámara y calidad GPU.",
+                ))
+                .font(proportional(FONT_BODY))
+                .color(TXT),
+            );
+            ui.add_space(SPACE_1);
+            if widgets::touch(
+                ui,
+                Vec2::new(ui.available_width(), CONTROL_H),
+                "Volar en simulador",
+                "F9",
+                Kind::Primary,
+                FONT_BODY,
+                0.0,
+                true,
+            )
+            .clicked()
+            {
+                app.toggle_demo(ui.ctx());
+            }
+            return;
+        }
+
+        let (profile, tilt_deg, fov_deg) = {
+            let d = app.demo.as_ref().expect("demo checked above");
+            (d.sim.profile(), d.sim.whoop_cam_tilt(), d.sim.whoop_fov())
+        };
+
+        ui.add_space(SPACE_1);
+        ui.label(
+            egui::RichText::new(crate::i18n::t("Perfil del simulador"))
+                .font(medium(FONT_CAPTION))
+                .color(TXT),
+        );
+        for candidate in SimProfile::ALL {
+            let selected = profile == candidate;
+            if widgets::touch(
+                ui,
+                Vec2::new(ui.available_width(), CONTROL_H_SM),
+                candidate.label(),
+                "",
+                if selected {
+                    Kind::Selected
+                } else {
+                    Kind::Normal
+                },
+                FONT_BODY,
+                0.0,
+                true,
+            )
+            .clicked()
+            {
+                app.set_demo_profile(candidate);
+            }
+        }
+        let desc = match profile {
+            SimProfile::Assisted => "Vuelo estabilizado por GPS con cardán nivelado.",
+            SimProfile::WhoopAngle => {
+                "Gas asistido (centro = estacionario ~35 %), límite 60°. Solo en simulador."
+            }
+            SimProfile::WhoopAcro => {
+                "Tasas ACTUAL de Betaflight 4.5 (720/720/540 °/s), cámara fija sin cardán. Solo en simulador."
+            }
+        };
+        ui.label(
+            egui::RichText::new(crate::i18n::t(desc))
+                .font(proportional(FONT_LABEL))
+                .color(MUT),
+        );
+
+        ui.add_space(SPACE_2);
+        ui.label(
+            egui::RichText::new(crate::i18n::t("Calidad GPU"))
+                .font(medium(FONT_CAPTION))
+                .color(TXT),
+        );
+        let q_idx: u8 = if app.gpu_quality_scale <= 0.62 {
+            50
+        } else if app.gpu_quality_scale <= 0.87 {
+            75
+        } else {
+            100
+        };
+        if let Some(v) = widgets::segmented(
+            ui,
+            &[
+                ("50 %".to_string(), 50u8),
+                ("75 %".to_string(), 75u8),
+                ("100 %".to_string(), 100u8),
+            ],
+            q_idx,
+        ) {
+            app.gpu_quality_scale = f32::from(v) / 100.0;
+        }
+        let gpu_note = if let Some((w, h)) = app.gpu_resolution() {
+            format!(
+                "{} · {w}×{h}",
+                crate::i18n::t(
+                    "Escala de renderizado del escenario 3D. No se guarda fuera de la demo."
+                )
+            )
+        } else if app.gpu_active() {
+            crate::i18n::t("Escala de renderizado del escenario 3D. No se guarda fuera de la demo.")
+                .to_string()
+        } else {
+            crate::i18n::t("Respaldo CPU activo (arranca con COMETA_RENDERER=gpu para 3D en GPU).")
+                .to_string()
+        };
+        ui.label(
+            egui::RichText::new(gpu_note)
+                .font(proportional(FONT_LABEL))
+                .color(MUT),
+        );
+
+        ui.add_space(SPACE_2);
+        ui.label(
+            egui::RichText::new(crate::i18n::t("Cámara whoop"))
+                .font(medium(FONT_CAPTION))
+                .color(TXT),
+        );
+        if let Some(v) = widgets::stepper(
+            ui,
+            "Inclinación de cámara",
+            "Ángulo fijo hacia arriba de la cámara del whoop (sin cardán)",
+            tilt_deg,
+            0.0,
+            50.0,
+            5.0,
+            &|v| format!("{v:.0}°"),
+        ) {
+            app.set_demo_whoop_tilt(v);
+        }
+        if let Some(v) = widgets::stepper(
+            ui,
+            "Campo de visión (FOV)",
+            "Amplitud horizontal de la lente del whoop",
+            fov_deg,
+            95.0,
+            130.0,
+            5.0,
+            &|v| format!("{v:.0}°"),
+        ) {
+            app.set_demo_whoop_fov(v);
+        }
+
+        ui.add_space(SPACE_2);
+        if widgets::touch(
+            ui,
+            Vec2::new(ui.available_width(), CONTROL_H),
+            "Volver al claro",
+            "",
+            Kind::Primary,
+            FONT_BODY,
+            0.0,
+            true,
+        )
+        .clicked()
+        {
+            app.return_to_clearing();
+            app.menu_open = false;
+        }
     });
 }
 
@@ -4449,6 +4652,8 @@ mod tests {
         assert_eq!(matches("SATELITES  batería"), [SettingsPage::Safety]);
         assert_eq!(matches("version diagnostico"), [SettingsPage::System]);
         assert_eq!(matches("CSV  vídeo"), [SettingsPage::Video]);
+        assert_eq!(matches("whoop meteor75"), [SettingsPage::Practice]);
+        assert_eq!(matches("calidad gpu"), [SettingsPage::Practice]);
         assert!(matches("csv batería").is_empty());
     }
 
