@@ -60,7 +60,7 @@ docs/                 documentación
 | `settings`, `cred`, `cred_usb` | Ajustes y perfiles, rutas de datos y credenciales, lectura de credenciales por USB (Windows) |
 | `update` | Actualizador desde GitHub Releases |
 | `llm` | Cliente del ASISTENTE (solo texto, sin herramientas) |
-| `demo`, `demo_video` | Sesión simulada y vídeo en bucle para `--demo` |
+| `demo`, `demo_sim`, `demo_ortho`, `demo_video` | Sesión simulada, simulador de vuelo con su cámara sobre la ortofoto PNOA incluida en el exe, y vídeo en bucle para `--demo` |
 | `media`, `sensor_link` | `media`: port de la descarga de medios; el Neo 1 rechaza la lista y la app no la usa. `sensor_link`: sin uso en la UI |
 
 ### `crates/cometa/src`

@@ -14,11 +14,11 @@ Cometa es una estación de tierra de código abierto para PC con Windows y conso
 
 _Cabina, Ajustes y Replay en Cometa 0.6.0. La demo usa telemetría simulada e imagen aérea generada con IA. [Ver el vídeo](https://josete734.github.io/cometa/es/#flight-deck) · [WebP animado](docs/img/demo.webp)._
 
-**Novedades de la 0.9.0** — [Pilota la demo: un dron simulado con inercia, viento y consumo de batería, una cámara sintética en directo y el minimapa. Cualquier mando o radio en modo joystick puede pilotar Cometa tras configurarlo una vez con el asistente](CHANGELOG.md#090--2026-12-13).
+**Novedades de la 0.10.0** — [La demo pilotable vuela sobre suelo real: la cámara del simulador muestra la ortofoto PNOA del IGN de una dehesa al norte de Madrid, incluida en Cometa para que funcione sin internet](CHANGELOG.md#0100--2026-12-13). Desde la [0.9.0](CHANGELOG.md#090--2026-12-13), cualquier mando o radio en modo joystick puede pilotar Cometa tras configurarlo una vez con el asistente.
 
-<img src="docs/img/demo-vuelo.jpg" alt="Vuelo simulado en Cometa 0.9.0: cámara sintética sobre campos, una carretera y árboles, con el HUD de vuelo" width="100%">
+<img src="docs/img/demo-vuelo.jpg" alt="Vuelo simulado en Cometa 0.10.0: la cámara sobre la ortofoto de una dehesa con encinas y un camino de tierra, con el HUD de vuelo" width="100%">
 
-_Vuelo simulado en Cometa 0.9.0: la cámara y la telemetría siguen a los sticks._
+_Vuelo simulado en Cometa 0.10.0: la cámara y la telemetría siguen a los sticks. Ortofoto: PNOA · IGN / CNIG · CC BY 4.0 scne.es._
 
 ## Compatibilidad de drones
 

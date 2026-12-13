@@ -14,11 +14,11 @@ Cometa is an open-source drone ground station for Windows PCs and handhelds such
 
 _Flight deck, Settings and Replay in Cometa 0.6.0. The demo uses simulated telemetry and AI-generated aerial imagery. [Watch the video](https://josete734.github.io/cometa/#flight-deck) · [Animated WebP](docs/img/demo.webp)._
 
-**New in 0.9.0** — [Fly the demo: a simulated drone with inertia, wind and battery drain, a live synthetic camera and the minimap. Any controller or RC radio in joystick mode can fly Cometa after a one-time setup wizard](CHANGELOG.md#090--2026-12-13).
+**New in 0.10.0** — [The flyable demo now flies over real ground: the simulator's camera shows IGN's PNOA aerial photo of a dehesa north of Madrid, bundled so it works offline](CHANGELOG.md#0100--2026-12-13). Since [0.9.0](CHANGELOG.md#090--2026-12-13), any controller or RC radio in joystick mode can fly Cometa after a one-time setup wizard.
 
-<img src="docs/img/demo-flight.jpg" alt="Simulated flight in Cometa 0.9.0: synthetic camera over fields, a road and trees, with the flight HUD" width="100%">
+<img src="docs/img/demo-flight.jpg" alt="Simulated flight in Cometa 0.10.0: the camera over the aerial photo of a dehesa with holm oaks and a dirt track, with the flight HUD" width="100%">
 
-_Simulated flight in Cometa 0.9.0: the camera and the telemetry follow the sticks._
+_Simulated flight in Cometa 0.10.0: the camera and the telemetry follow the sticks. Aerial photo: PNOA · IGN / CNIG · CC BY 4.0 scne.es._
 
 ## Drone compatibility
 
