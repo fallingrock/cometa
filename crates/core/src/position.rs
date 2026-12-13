@@ -254,6 +254,8 @@ impl Pilot {
     }
     fn run(&self, port: &str, windows: bool) {
         let mut silent_since: Option<Instant> = None;
+        // Why the saved port rests: no NMEA, or the gate refused to open it.
+        let mut rest_reason = String::from(NO_NMEA);
         while !self.stop.load(Relaxed) {
             let resting = silent_since.is_some_and(|t| t.elapsed() < RETRY_SILENT);
             let chosen = Some(port.to_owned()).filter(|p| !p.is_empty() && !resting);
@@ -267,11 +269,12 @@ impl Pilot {
                     let refused = [NO_NMEA, ports::CONTROLADORA, ports::SOLO_ELEGIDO];
                     if refused.contains(&e.as_str()) && chosen.as_deref() == Some(name.as_str()) {
                         silent_since = Some(Instant::now());
+                        rest_reason.clone_from(&e);
                     }
                     self.say(format!("Receptor GNSS · {name} · {e}"));
                 }
             } else if resting {
-                self.say(format!("Receptor GNSS · {port} · {NO_NMEA}"));
+                self.say(format!("Receptor GNSS · {port} · {rest_reason}"));
             } else if !windows {
                 self.say("Sin receptor GNSS");
             }

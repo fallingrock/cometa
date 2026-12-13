@@ -1,10 +1,10 @@
 //! Puerta única para abrir puertos serie.
 //!
-//! **Por qué.** El VCP USB de una controladora Betaflight es su puerto MSP. Si tras
-//! ≥100 ms de silencio llega un byte `R` (0x52) la controladora se reinicia al
-//! bootloader (DFU), y con `#` (0x23) entra en el CLI (`msp_serial.c`,
-//! `io/serial.c`, Betaflight 4.5). Una trama CRSF de canales o una sonda a ciegas
-//! pueden contener esos bytes. Por eso ningún camino de Cometa abre un puerto serie
+//! **Por qué.** El VCP USB de una controladora Betaflight es su puerto MSP. Un byte
+//! `R` (0x52) seguido de 100 ms de silencio la reinicia al bootloader (DFU; otro
+//! byte lo cancela), y un `#` (0x23) seguido de 100 ms de silencio la mete en el
+//! CLI (`msp_serial.c`, `io/serial.c`, Betaflight 4.5). Una trama CRSF de canales
+//! lleva esos bytes, y basta con que la sesión se cierre justo después. Por eso ningún camino de Cometa abre un puerto serie
 //! sin pasar por aquí; `tests/serial_gate.rs` falla si aparece otro `open`.
 //!
 //! Reglas, por VID:PID USB resuelto con `serialport::available_ports`:
@@ -23,17 +23,18 @@ use std::time::Duration;
 use serialport::{SerialPort, SerialPortInfo, SerialPortType};
 
 pub const CONTROLADORA: &str = "Es una controladora de vuelo: Cometa no abre este puerto";
-pub const SOLO_ELEGIDO: &str = "Este puerto solo se abre si lo eliges tú";
+pub const SOLO_ELEGIDO: &str = "Puerto USB-serie genérico: no se abre automáticamente";
 pub const NO_CONECTADO: &str = "Puerto no conectado";
 
 /// VID:PID con los que enumera el firmware de una controladora (VCP). Fuentes:
 /// Betaflight `src/platform/STM32/usbd_desc.c` (0483:5740, compuesto HID 3256),
 /// `src/platform/GD32/usb_f4/usbd_desc.c` (28E9:018A) y la lista `serialDevices`
 /// de betaflight-configurator `src/js/protocols/devices.ts` (AT32 2E3C:5740,
-/// APM32, X32, UM32, WCH, RP2350). INAV usa también 0483:5740.
-pub const FC_VCP: [(u16, u16); 9] = [
+/// APM32, X32, UM32, WCH, RP2350, ST-Link). INAV usa también 0483:5740.
+pub const FC_VCP: [(u16, u16); 10] = [
     (0x0483, 0x5740), // STM32
     (0x0483, 0x3256), // STM32 VCP + HID
+    (0x0483, 0x374e), // ST-Link VCP (placas Nucleo)
     (0x28e9, 0x018a), // GD32
     (0x2e3c, 0x5740), // AT32
     (0x314b, 0x5740), // APM32
@@ -136,6 +137,7 @@ mod tests {
             usb("COM8", 0x0403, 0x6001, Some("FTDI")),
             usb("COM9", 0x1546, 0x01a8, Some("u-blox AG")),
             usb("COM10", 0x1209, 0x0001, Some("Betaflight")),
+            usb("COM12", 0x0483, 0x374e, None),
             other("COM1", SerialPortType::PciPort),
             other("COM11", SerialPortType::Unknown),
         ]
@@ -144,8 +146,8 @@ mod tests {
     #[test]
     fn a_flight_controller_is_never_opened() {
         let ports = bench();
-        // STM32, AT32, GD32 y un VID desconocido que se anuncia como Betaflight.
-        for name in ["COM3", "COM4", "COM5", "COM10"] {
+        // STM32, AT32, GD32, un VID desconocido que se anuncia como Betaflight y ST-Link.
+        for name in ["COM3", "COM4", "COM5", "COM10", "COM12"] {
             for explicit in [false, true] {
                 assert_eq!(decidir(&ports, name, explicit), Err(CONTROLADORA), "{name}");
             }

@@ -68,10 +68,10 @@ Es el único driver verificado con el dron real.
 
 Todo puerto serie se abre con `cometa_core::ports::abrir` (`crates/core/src/ports.rs`), que antes de abrir busca el VID:PID USB del puerto. Un test de fuente (`crates/core/tests/serial_gate.rs`) falla si aparece otra apertura fuera de esa puerta, del driver MSP sin cablear y del futuro banco USB.
 
-**Por qué.** El VCP USB de una controladora Betaflight es su puerto MSP. Si tras 100 ms o más de silencio le llega un byte `R` (0x52), se reinicia al bootloader (DFU), y con `#` (0x23) entra en el CLI. Una trama CRSF o una sonda NMEA pueden llevar esos bytes. Por eso:
+**Por qué.** El VCP USB de una controladora Betaflight es su puerto MSP. Un byte `R` (0x52) seguido de 100 ms de silencio la reinicia al bootloader (DFU), salvo que llegue otro byte antes. Un `#` (0x23) seguido de 100 ms de silencio la mete en el CLI. Una trama CRSF lleva esos bytes, y basta con que la sesión se cierre justo después. Por eso:
 
 - El VCP de una controladora (STM32 `0483:5740`, AT32 `2e3c:5740`, GD32 `28e9:018a` y los demás que lista el Configurator de Betaflight) **no se abre nunca**, ni aunque lo elijas en el selector CRSF.
-- Los puentes USB-serie (CP210x, CH34x, FTDI, PL2303, USB del ESP32), que usan los módulos ELRS y los GPS, solo se abren si eliges tú ese puerto. **Buscar receptor** no los sondea, y un nombre guardado no cuenta como elección, porque Windows renumera los COM.
+- Los puentes USB-serie (CP210x, CH34x, FTDI, PL2303, USB del ESP32), que usan los módulos ELRS y los GPS, solo se abren si eliges tú ese puerto en el selector CRSF. **Buscar receptor** no los sondea, y un nombre guardado no cuenta como elección, porque Windows renumera los COM. Por eso un receptor GNSS detrás de uno de esos puentes ya no se usa como posición del piloto; los que tienen USB propio (u-blox, Septentrio, NovAtel) siguen funcionando.
 - Al abrir, DTR y RTS quedan a falso: los módulos ELRS con ESP32 se reinician con esas líneas.
 
 ## ELRS / CRSF

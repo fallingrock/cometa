@@ -3,12 +3,14 @@ name: ci
 # En cada push a main y en cada PR: formato, clippy y tests en Windows, la
 # plataforma de la Legion. Mismo toolchain y mismo FFmpeg que release.yml; a
 # diferencia de release.yml, aquí sí hay caché (no se publica nada desde aquí).
+# CHANGELOG.md y THIRD-PARTY.md no se ignoran: se compilan dentro del exe y hay
+# tests que los leen.
 on:
   push:
     branches: [main]
-    paths-ignore: ["docs/**", "site/**", "**/*.md"]
+    paths-ignore: ["docs/**", "site/**", "README*.md", "CONTRIBUTING.md", "SECURITY.md"]
   pull_request:
-    paths-ignore: ["docs/**", "site/**", "**/*.md"]
+    paths-ignore: ["docs/**", "site/**", "README*.md", "CONTRIBUTING.md", "SECURITY.md"]
 
 concurrency:
   group: ci-${{ github.ref }}

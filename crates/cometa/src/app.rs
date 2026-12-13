@@ -5336,6 +5336,41 @@ mod crsf_ui_tests {
 }
 
 #[cfg(test)]
+/// Carpetas temporales propias para las pruebas: `cargo test` nunca toca
+/// los ajustes, los vuelos ni la última posición reales. Se fijan una sola vez
+/// por proceso (las pruebas corren en paralelo y el entorno es global) y antes
+/// de crear ninguna app. `COMETA_MODELS_DIR` se respeta si ya viene dado: solo
+/// se lee, y la prueba HEVC necesita el modelo RGB.
+pub(crate) fn isolated_home() -> PathBuf {
+    static HOME: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    HOME.get_or_init(|| {
+        let home = std::env::temp_dir().join(format!("cometa-app-test-{}", std::process::id()));
+        let models = std::env::var_os("COMETA_MODELS_DIR").filter(|d| !d.is_empty());
+        for (var, dir) in [
+            ("COMETA_HOME", home.clone()),
+            ("COMETA_FLIGHTS", home.join("flights")),
+            (
+                "COMETA_MODELS_DIR",
+                models.map_or_else(|| home.join("models"), PathBuf::from),
+            ),
+        ] {
+            if let Err(e) = std::fs::create_dir_all(&dir) {
+                panic!(
+                    "no se pudo crear la carpeta de prueba {}: {e}",
+                    dir.display()
+                );
+            }
+            std::env::set_var(var, &dir);
+        }
+        // La carpeta de vuelos se elige una vez por proceso: si otra prueba ya la
+        // resolvió (o hay una tarjeta SD montada), esto la vuelve a fijar.
+        cometa_core::cred::set_flights_dir_override(Some(home.join("flights")));
+        home
+    })
+    .clone()
+}
+
+#[cfg(test)]
 mod interaction {
     use super::*;
     use egui::{Event, Key, Modifiers, RawInput};
@@ -5358,40 +5393,6 @@ mod interaction {
             },
         );
         output.textures_delta.clear();
-    }
-
-    /// Carpetas temporales propias para la app de prueba: `cargo test` nunca toca
-    /// los ajustes, los vuelos ni la última posición reales. Se fijan una sola vez
-    /// por proceso (las pruebas corren en paralelo y el entorno es global) y antes
-    /// de crear ninguna app. `COMETA_MODELS_DIR` se respeta si ya viene dado: solo
-    /// se lee, y la prueba HEVC necesita el modelo RGB.
-    fn isolated_home() -> PathBuf {
-        static HOME: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
-        HOME.get_or_init(|| {
-            let home = std::env::temp_dir().join(format!("cometa-app-test-{}", std::process::id()));
-            let models = std::env::var_os("COMETA_MODELS_DIR").filter(|d| !d.is_empty());
-            for (var, dir) in [
-                ("COMETA_HOME", home.clone()),
-                ("COMETA_FLIGHTS", home.join("flights")),
-                (
-                    "COMETA_MODELS_DIR",
-                    models.map_or_else(|| home.join("models"), PathBuf::from),
-                ),
-            ] {
-                if let Err(e) = std::fs::create_dir_all(&dir) {
-                    panic!(
-                        "no se pudo crear la carpeta de prueba {}: {e}",
-                        dir.display()
-                    );
-                }
-                std::env::set_var(var, &dir);
-            }
-            // La carpeta de vuelos se elige una vez por proceso: si otra prueba ya la
-            // resolvió (o hay una tarjeta SD montada), esto la vuelve a fijar.
-            cometa_core::cred::set_flights_dir_override(Some(home.join("flights")));
-            home
-        })
-        .clone()
     }
 
     fn isolated_app() -> (CometaApp, egui::Context) {

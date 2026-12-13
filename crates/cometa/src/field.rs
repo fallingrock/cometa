@@ -262,6 +262,8 @@ mod tests {
     }
     #[test]
     fn embedded_clip_decodes_and_pauses_in_every_scene() {
+        // `file()` copia el clip a la carpeta de datos: la de prueba, no la real.
+        crate::app::isolated_home();
         for second in [1, 12, 21, 26] {
             frame_at(second);
         }
