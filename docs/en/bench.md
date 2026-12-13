@@ -27,7 +27,7 @@ A short guide to checking a Betaflight flight controller over USB from **CONNECT
 
 ## C. State on the table (5 min)
 
-- [ ] **Arming flags (B08):** only `RXLOSS` and `DSHOT_TELEM` (normal over USB with no transmitter or battery). If `CLI` shows up, a CLI session was left open: unplug and replug the USB.
+- [ ] **Arming flags (B08):** the normal ones on the table are `RXLOSS`, `DSHOT_TELEM` and, after using Configurator, `CLI` (the firmware leaves the CLI flag set). Any of the three is expected with no transmitter and no battery. If a different one appears, look at it before flying.
 - [ ] **Sensors and loop (B05–B07):** accelerometer and gyroscope present (no barometer/magnetometer/GPS), loop ~309 µs, moderate CPU load (~35 %), I2C errors = 0, processor under 60 °C after 1 min.
 - [ ] **Flat and still for 5 s (B09–B12):** accelerometer calibrated and near `1.0 G`, gyroscope near `0 °/s` with no drift, `roll` and `pitch` under 3°.
 - [ ] **Live attitude:** tilt the drone about 30° each way (nose up/down, right/left) and check the wireframe and angles respond in the right direction.

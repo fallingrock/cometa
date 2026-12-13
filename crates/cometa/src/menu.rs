@@ -13,6 +13,7 @@ use crate::controller::ConnectKind;
 use crate::format;
 use crate::theme::{space, *};
 use crate::widgets::{self, lock, Kind};
+use cometa_core::session::Stage;
 
 /// ASISTENTE (AJUSTES): estado del listado remoto de modelos. El fetch corre
 /// en un hilo con runtime tokio propio (mismo patrón que el chat): la UI solo
@@ -785,17 +786,23 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
         {
             app.connect(ConnectKind::Ble);
         }
+        // Solo tienen sentido con un enlace abierto o intentándolo: en «SIN
+        // ENLACE» se pintaban apagados pero se podían pulsar (parecía roto).
+        let linked = !matches!(
+            app.snapshot.stage,
+            Stage::Idle | Stage::Disconnected | Stage::Error
+        );
         ui.horizontal(|ui| {
             let w = (ui.available_width() - ui.spacing().item_spacing.x) * 0.5;
             if widgets::touch(
                 ui,
                 Vec2::new(w, CONTROL_H_LG),
                 "DESCONECTAR",
-                "",
+                "cierra el enlace con el dron",
                 Kind::Ghost,
                 12.0,
                 0.0,
-                true,
+                linked,
             )
             .clicked()
             {
@@ -805,11 +812,11 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
                 ui,
                 Vec2::new(w, CONTROL_H_LG),
                 "REEMPAREJAR",
-                "pide el botón del Neo",
+                "vuelve a pedir el botón del Neo",
                 Kind::Ghost,
                 12.0,
                 0.0,
-                true,
+                linked,
             )
             .clicked()
             {
@@ -1121,26 +1128,43 @@ fn settings_profiles(app: &mut CometaApp, ui: &mut Ui) {
         let sel = app.profiles.get(app.profile_sel).cloned();
         if let Some(p) = sel {
             let f = &p.fields;
-            ui.add(egui::Label::new(
-                egui::RichText::new(crate::i18n::text(format!(
-                    "ganancia {:.0} % · expo {:.0} % · zona muerta {:.0} % · batería {} % · geocerca \
-                     {:.0}/{:.0} m {} · visión {}",
-                    f.gain * 100.0,
-                    f.expo * 100.0,
-                    f.deadzone * 100.0,
-                    f.batt_land_soc,
-                    f.geofence_alt_m,
-                    f.geofence_dist_m,
-                    crate::i18n::t(if f.geofence_land { "desciende" } else { "aviso" }),
-                    if f.detect {
-                        crate::i18n::text(format!("sí ({:.2})", f.detect_conf))
-                    } else {
-                        crate::i18n::t("no").to_owned()
-                    },
-                )))
+            // El resumen describe el PERFIL elegido, no lo aplicado ahora: sin
+            // este aviso parecía que la app se contradecía con los steppers de
+            // abajo (perfil 35 % frente a actual 60 %).
+            ui.label(
+                egui::RichText::new(crate::i18n::t(
+                    "Valores del perfil guardado (no los actuales):",
+                ))
                 .font(proportional(FONT_SMALL))
                 .color(MUT),
-            ).wrap());
+            );
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(crate::i18n::text(format!(
+                        "ganancia {:.0} % · expo {:.0} % · zona muerta {:.0} % · batería \
+                     {} % · geocerca {:.0}/{:.0} m {} · visión {}",
+                        f.gain * 100.0,
+                        f.expo * 100.0,
+                        f.deadzone * 100.0,
+                        f.batt_land_soc,
+                        f.geofence_alt_m,
+                        f.geofence_dist_m,
+                        crate::i18n::t(if f.geofence_land {
+                            "desciende"
+                        } else {
+                            "aviso"
+                        }),
+                        if f.detect {
+                            crate::i18n::text(format!("sí ({:.2})", f.detect_conf))
+                        } else {
+                            crate::i18n::t("no").to_owned()
+                        },
+                    )))
+                    .font(proportional(FONT_SMALL))
+                    .color(MUT),
+                )
+                .wrap(),
+            );
             if aplicar {
                 app.edit_settings(|s| s.apply_flight_profile(&p));
                 // El perfil puede encender/apagar FAUNA: aplicar al detector real
@@ -3819,6 +3843,19 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
     let s = app.settings.clone();
     widgets::section(ui, "Proveedor y modelo", |ui| {
         use cometa_core::settings::LlmProvider;
+        // Con el asistente sin estrenar, la pantalla eran solo botones y la
+        // explicación caía al final, debajo. Ahora se dice primero qué hay que
+        // hacer y cuál es la opción sin clave.
+        if let LlmProvider::None = s.llm_provider {
+            ui.label(
+                egui::RichText::new(crate::i18n::t(
+                    "Elige dónde piensa el asistente. Ollama corre en este equipo y no pide clave; los servicios externos necesitan una clave de API.",
+                ))
+                .font(proportional(FONT_BODY))
+                .color(TXT),
+            );
+            ui.add_space(SPACE_1);
+        }
         ui.label(
             egui::RichText::new(crate::i18n::t("En este equipo"))
                 .font(medium(FONT_BODY))
@@ -3865,13 +3902,8 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
             }
         }
         if let cometa_core::settings::LlmProvider::None = s.llm_provider {
-            ui.label(
-                egui::RichText::new(crate::i18n::t(
-                    "Ollama funciona sin clave. Los servicios externos requieren una clave de API.",
-                ))
-                .font(proportional(FONT_LABEL))
-                .color(MUT),
-            );
+            // La explicación ya va arriba, antes de los botones: aquí no se
+            // repite (decía lo mismo dos veces en la misma pantalla).
             return;
         }
         // Modelo: dropdown con el listado remoto (GET /models) + fallback

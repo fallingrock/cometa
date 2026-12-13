@@ -562,9 +562,20 @@ impl CometaApp {
             flights_cache_at: None,
             flights_cache_dir: std::path::PathBuf::new(),
             menu_tab: Tab::Connection,
-            // COMETA_QUERY permite abrir AJUSTES ya filtrado: sirve para
-            // comprobar una sección concreta por captura sin tocar el teclado.
-            settings_page: menu::SettingsPage::default(),
+            // Pestaña abierta al arrancar (COMETA_MENU, para capturas y pruebas).
+            settings_page: std::env::var("COMETA_PAGE")
+                .ok()
+                .and_then(|v| match v.as_str() {
+                    "vuelo" => Some(menu::SettingsPage::Flight),
+                    "seguridad" => Some(menu::SettingsPage::Safety),
+                    "video" => Some(menu::SettingsPage::Video),
+                    "practica" => Some(menu::SettingsPage::Practice),
+                    "enlaces" => Some(menu::SettingsPage::Links),
+                    "sistema" => Some(menu::SettingsPage::System),
+                    "atajos" => Some(menu::SettingsPage::Keys),
+                    _ => None,
+                })
+                .unwrap_or_default(),
             settings_query: std::env::var("COMETA_QUERY").unwrap_or_default(),
             // COMETA_TOAST=<texto>: fuerza un aviso al arrancar para poder
             // comprobar por captura dónde se pinta y qué tapa.

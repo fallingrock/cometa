@@ -27,7 +27,7 @@ Guía corta para revisar una controladora Betaflight por USB desde **CONEXIÓN �
 
 ## C. Estado en mesa (5 min)
 
-- [ ] **Banderas de armado (B08):** solo `RXLOSS` y `DSHOT_TELEM` (normales en USB sin emisora ni batería). Si aparece `CLI`, quedó una sesión de CLI abierta: desenchufa el USB y vuelve a enchufarlo.
+- [ ] **Banderas de armado (B08):** las normales en mesa son `RXLOSS`, `DSHOT_TELEM` y, tras usar el Configurator, `CLI` (el firmware deja el CLI marcado). Cualquiera de las tres es esperable sin emisora y sin batería. Si aparece cualquier otra, revísala antes de volar.
 - [ ] **Sensores y bucle (B05–B07):** acelerómetro y giroscopio presentes (sin barómetro/brújula/GPS), ciclo ~309 µs, carga de CPU moderada (~35 %), errores I2C = 0 y temperatura del procesador < 60 °C tras 1 min.
 - [ ] **Reposo plano 5 s (B09–B12):** acelerómetro calibrado y cerca de `1.0 G`, giroscopio cerca de `0 °/s` sin deriva, `roll` y `pitch` < 3°.
 - [ ] **Orientación en vivo:** inclina el dron ~30° hacia cada lado (morro arriba/abajo, derecha/izquierda) y comprueba que el modelo de alambre y los ángulos responden en el sentido correcto.

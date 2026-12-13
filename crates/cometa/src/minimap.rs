@@ -471,7 +471,7 @@ pub fn settings(app: &mut CometaApp, ui: &mut Ui) {
             egui::RichText::new(t(if app.settings.pilot_windows_location {
                 "Un receptor RTK da centímetros; uno normal, de 1 a 3 m. Cometa no envía la posición, pero Windows puede consultar su servicio de ubicación."
             } else {
-                "Un receptor RTK da centímetros; uno normal, de 1 a 3 m. La posición no sale de este equipo."
+                "Un receptor RTK da centímetros; uno normal, de 1 a 3 m. Tu ubicación se guarda en este equipo y no se envía."
             }))
             .font(proportional(FONT_SMALL))
             .color(MUT),
