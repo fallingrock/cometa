@@ -3,6 +3,29 @@
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 0.x
 (siguiendo semver, cambios no compatibles suben el minor).
 
+## [0.11.1] — 2026-12-13
+
+### Cometa for Windows
+
+A blackbox download that the flight controller cuts short is now rejected instead of
+being saved as if it were complete. Cometa used to break out of the read loop when the FC
+stopped answering before the size it had announced, and still marked the file
+`SHA-256 verified`; now it stops with «Descarga incompleta» and never writes a partial
+`.bbl`.
+
+### Correcciones
+
+- **Descarga de la caja negra truncada.** Si la FC deja de devolver datos antes del
+  tamaño que anuncia `DATAFLASH_SUMMARY`, la descarga falla con el total real y el
+  fichero no se escribe en disco. Antes quedaba un `.bbl` parcial con el sello de
+  verificado.
+- Las rutas de ejemplo de los tests (`C:\Users\Usuario\…`) pasan a
+  `C:\Users\Default\…`, para no llevar una ruta de perfil personal en el repo público.
+
+### Dependencias
+
+- Sin cambios.
+
 ## [0.11.0] — 2026-12-13
 
 ### Cometa for Windows
