@@ -3,7 +3,9 @@
 //! Tres garantías, todas comprobadas por tests:
 //! 1. Solo salen peticiones cuyo código está en [`ALLOWED`] (lecturas). Todo lo
 //!    demás se rechaza antes de tocar el puerto.
-//! 2. Las peticiones nunca llevan payload: no hay forma de colar datos.
+//! 2. [`FcLink::request`] nunca lleva payload. El único comando con argumentos
+//!    de lectura permitido es `MSP_DATAFLASH_READ` (71) por [`FcLink::read_dataflash_chunk`],
+//!    que exige MSP v2 y fija siempre `compress = 0`.
 //! 3. Este fichero es el único del banco que abre un puerto serie, y solo lo
 //!    hace cuando el usuario pulsa «Conectar» ([`open`]); listar puertos
 //!    ([`list_ports`]) no abre ninguno.
@@ -33,6 +35,7 @@ pub const ALLOWED: &[u16] = &[
     cmd::CF_SERIAL_CONFIG,
     cmd::ARMING_CONFIG,
     cmd::DATAFLASH_SUMMARY,
+    cmd::DATAFLASH_READ,
     cmd::FAILSAFE_CONFIG,
     cmd::SENSOR_CONFIG,
     cmd::STATUS,
@@ -108,16 +111,47 @@ impl FcLink {
         }
     }
 
-    /// Pide `code` y devuelve el payload de su respuesta.
+    /// Pide `code` (sin payload) y devuelve el payload de su respuesta.
     pub fn request(&mut self, code: u16, timeout: Duration) -> Result<Vec<u8>, LinkError> {
+        // DATAFLASH_READ exige argumentos de dirección/tamaño vía `read_dataflash_chunk`.
+        if code == cmd::DATAFLASH_READ {
+            self.refused += 1;
+            return Err(LinkError::Refused(code));
+        }
+        self.exchange(code, &[], timeout)
+    }
+
+    /// Lee un bloque de la flash de Blackbox (`MSP_DATAFLASH_READ = 71`, `compress = 0`).
+    /// Exige MSP v2; si la sesión cayó a v1 rechaza sin enviar nada.
+    pub fn read_dataflash_chunk(
+        &mut self,
+        address: u32,
+        size: u16,
+        timeout: Duration,
+    ) -> Result<super::proto::DataflashChunk, LinkError> {
+        if !self.v2 || !is_allowed(cmd::DATAFLASH_READ) {
+            self.refused += 1;
+            return Err(LinkError::Refused(cmd::DATAFLASH_READ));
+        }
+        let req = super::proto::dataflash_read_request(address, size);
+        let raw = self.exchange(cmd::DATAFLASH_READ, &req, timeout)?;
+        super::proto::dataflash_read_reply(&raw).ok_or(LinkError::Unsupported(cmd::DATAFLASH_READ))
+    }
+
+    fn exchange(
+        &mut self,
+        code: u16,
+        payload: &[u8],
+        timeout: Duration,
+    ) -> Result<Vec<u8>, LinkError> {
         // En v1 el código ocupa un byte: el crate truncaría 0x1009 a 0x09.
         if !is_allowed(code) || (!self.v2 && code > 0xFF) {
             self.refused += 1;
             return Err(LinkError::Refused(code));
         }
         let frame = match self.v2 {
-            true => encode_v2(code, &[]),
-            false => encode_v1(code, &[]),
+            true => encode_v2(code, payload),
+            false => encode_v1(code, payload),
         }
         .map_err(|_| LinkError::Refused(code))?;
         self.io
@@ -126,7 +160,7 @@ impl FcLink {
             .map_err(|e| LinkError::Gone(e.to_string()))?;
         self.sent += 1;
         let t0 = Instant::now();
-        let mut buf = [0u8; 512];
+        let mut buf = [0u8; 4096];
         loop {
             match self.io.read(&mut buf) {
                 Ok(0) => {}
@@ -178,9 +212,20 @@ impl FcLink {
     }
 }
 
-/// VCP USB de las placas Betaflight (`usbd_desc.c`): STM32, GD32 y AT32.
+/// VCP USB de las placas Betaflight (`usbd_desc.c` y `ports::FC_VCP`):
+/// STM32, GD32, AT32, APM32, X32, UM32, WCH y RP2350.
 /// Los puentes USB-UART (CP210x, CH340…) no se listan: suelen ser radios o GPS.
-pub const FC_VCP: [(u16, u16); 3] = [(0x0483, 0x5740), (0x28E9, 0x018A), (0x2E3C, 0x5740)];
+pub const FC_VCP: [(u16, u16); 9] = [
+    (0x0483, 0x5740), // STM32 VCP
+    (0x0483, 0x3256), // STM32 VCP + HID
+    (0x28E9, 0x018A), // GD32
+    (0x2E3C, 0x5740), // AT32
+    (0x314B, 0x5740), // APM32
+    (0x3997, 0x5740), // X32
+    (0x396A, 0x1000), // UM32
+    (0x1A86, 0xE205), // WCH CH32
+    (0x2E8A, 0x0009), // RP2350
+];
 
 /// Un puerto candidato. Del número de serie USB (que sale del UID del MCU)
 /// solo se guarda un resumen.
@@ -222,12 +267,107 @@ pub fn list_ports() -> Vec<BenchPort> {
         .collect()
 }
 
+/// Busca la misma unidad tras una reenumeración USB:
+/// 1. Coincidencia exacta por `serial_hash` (aunque el nombre COM haya cambiado).
+/// 2. Si no hay serie, coincidencia por mismo nombre y `(vid, pid)`.
+/// 3. Si no coincide el nombre, único puerto disponible con el mismo `(vid, pid)`.
+pub fn find_reopen_port(target: &BenchPort, available: &[BenchPort]) -> Option<BenchPort> {
+    if let Some(h) = &target.serial_hash {
+        if let Some(p) = available.iter().find(|p| p.serial_hash.as_ref() == Some(h)) {
+            return Some(p.clone());
+        }
+    }
+    if let Some(p) = available
+        .iter()
+        .find(|p| p.name == target.name && p.vid == target.vid && p.pid == target.pid)
+    {
+        return Some(p.clone());
+    }
+    let same_vid_pid: Vec<&BenchPort> = available
+        .iter()
+        .filter(|p| p.vid == target.vid && p.pid == target.pid)
+        .collect();
+    if same_vid_pid.len() == 1 {
+        return Some(same_vid_pid[0].clone());
+    }
+    None
+}
+
+/// Errores clasificados al abrir un puerto serie del banco.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OpenError {
+    /// Otro proceso tiene el puerto abierto en exclusiva (p. ej. Betaflight Configurator en Windows).
+    Busy(String),
+    /// El puerto ya no está conectado.
+    NotFound(String),
+    /// Otro fallo del sistema operativo.
+    Other(String),
+}
+
+impl OpenError {
+    pub fn is_busy(&self) -> bool {
+        matches!(self, Self::Busy(_))
+    }
+
+    pub fn message(&self) -> String {
+        match self {
+            Self::Busy(port) => format!(
+                "Puerto ocupado ({port}): otro programa lo está usando (cierra Betaflight Configurator)."
+            ),
+            Self::NotFound(_) => "el puerto no está".into(),
+            Self::Other(m) => m.clone(),
+        }
+    }
+}
+
+/// Clasifica un error de apertura de puerto serie (Windows `ERROR_ACCESS_DENIED=5` /
+/// `ERROR_SHARING_VIOLATION=32` / `ERROR_BUSY=170`, Unix `EBUSY=16` / `EACCES`).
+pub fn classify_open_error(
+    port_name: &str,
+    io_kind: Option<ErrorKind>,
+    raw_os_error: Option<i32>,
+    description: &str,
+) -> OpenError {
+    let lower = description.to_ascii_lowercase();
+    let busy_os = matches!(raw_os_error, Some(5 | 16 | 32 | 170));
+    let busy_kind = matches!(
+        io_kind,
+        Some(ErrorKind::PermissionDenied | ErrorKind::ResourceBusy)
+    );
+    let busy_text = lower.contains("access is denied")
+        || lower.contains("acceso denegado")
+        || lower.contains("in use")
+        || lower.contains("busy")
+        || lower.contains("sharing violation")
+        || lower.contains("permission denied")
+        || lower.contains("ocupado");
+    if busy_os || busy_kind || busy_text {
+        return OpenError::Busy(port_name.to_string());
+    }
+    let missing_kind = matches!(io_kind, Some(ErrorKind::NotFound));
+    let missing_text = lower.contains("no such file")
+        || lower.contains("not found")
+        || lower.contains("cannot find the file")
+        || lower.contains("no está");
+    if missing_kind || missing_text {
+        return OpenError::NotFound(port_name.to_string());
+    }
+    OpenError::Other(description.to_string())
+}
+
 /// Abre el puerto de la FC. Es el único `serialport::new` del banco.
-pub fn open(name: &str) -> Result<Box<dyn Transport>, String> {
+pub fn open(name: &str) -> Result<Box<dyn Transport>, OpenError> {
     let mut port = serialport::new(name, crate::drivers::betaflight::msp::MSP_BAUD)
         .timeout(Duration::from_millis(20))
         .open()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| {
+            let (io_kind, raw_os) = match e.kind {
+                serialport::ErrorKind::Io(k) => (Some(k), None),
+                serialport::ErrorKind::NoDevice => (Some(ErrorKind::NotFound), None),
+                _ => (None, None),
+            };
+            classify_open_error(name, io_kind, raw_os, &e.description)
+        })?;
     // El VCP ignora DTR/RTS; se fijan para no depender del valor por defecto.
     let _ = port.write_data_terminal_ready(true);
     Ok(Box::new(port))
@@ -244,7 +384,6 @@ mod tests {
         35,     // MSP_SET_MODE_RANGE
         37,     // MSP_SET_FEATURE_CONFIG
         68,     // MSP_REBOOT
-        71,     // MSP_DATAFLASH_READ (lectura con argumentos: fuera de v1)
         72,     // MSP_DATAFLASH_ERASE
         99,     // MSP_SET_ARMING_DISABLED
         200,    // MSP_SET_RAW_RC
@@ -253,6 +392,7 @@ mod tests {
         214,    // MSP_SET_MOTOR
         245,    // MSP_SET_PASSTHROUGH
         250,    // MSP_EEPROM_WRITE
+        0x100A, // MSP2_COMMON_SET_SERIAL_CONFIG
         0x3003, // MSP2_SEND_DSHOT_COMMAND
     ];
 
@@ -338,5 +478,100 @@ mod tests {
         assert_eq!(h.len(), 12);
         assert_eq!(h, short_hash(b"0123456789AB"));
         assert_ne!(h, short_hash(b"0123456789AC"));
+    }
+
+    #[test]
+    fn dataflash_read_requires_v2_and_dedicated_method() {
+        let mut fc = MockFc::new(Scenario::usb_only());
+        fc.v1_only = true;
+        let mut link = FcLink::new(Box::new(fc));
+        assert_eq!(link.handshake(), Ok((1, 46)));
+        assert!(!link.v2);
+        assert_eq!(
+            link.read_dataflash_chunk(0, 4096, REPLY_TIMEOUT),
+            Err(LinkError::Refused(cmd::DATAFLASH_READ))
+        );
+        // Incluso en v2, `request(DATAFLASH_READ)` sin payload se rechaza.
+        let mut link_v2 = FcLink::new(Box::new(MockFc::new(Scenario::usb_only())));
+        assert_eq!(
+            link_v2.request(cmd::DATAFLASH_READ, REPLY_TIMEOUT),
+            Err(LinkError::Refused(cmd::DATAFLASH_READ))
+        );
+    }
+
+    #[test]
+    fn reopen_matches_by_serial_hash_then_vid_pid_across_renumbering() {
+        let target = BenchPort {
+            name: "COM5".into(),
+            vid: 0x0483,
+            pid: 0x5740,
+            product: Some("Betaflight".into()),
+            serial_hash: Some(short_hash(b"UNIT-A")),
+        };
+        let renumbered = BenchPort {
+            name: "COM9".into(),
+            vid: 0x0483,
+            pid: 0x5740,
+            product: Some("Betaflight".into()),
+            serial_hash: Some(short_hash(b"UNIT-A")),
+        };
+        let other = BenchPort {
+            name: "COM5".into(),
+            vid: 0x0483,
+            pid: 0x5740,
+            product: Some("Betaflight".into()),
+            serial_hash: Some(short_hash(b"UNIT-B")),
+        };
+        // Aunque otra placa ocupe COM5, elige COM9 por coincidencia de serie.
+        assert_eq!(
+            find_reopen_port(&target, &[other.clone(), renumbered.clone()]),
+            Some(renumbered)
+        );
+        // Sin serie, reencuentra por único VID:PID aunque cambie de nombre COM.
+        let no_serial_target = BenchPort {
+            serial_hash: None,
+            ..target.clone()
+        };
+        let single_vid_pid = BenchPort {
+            name: "COM12".into(),
+            serial_hash: None,
+            ..target
+        };
+        assert_eq!(
+            find_reopen_port(&no_serial_target, std::slice::from_ref(&single_vid_pid)),
+            Some(single_vid_pid)
+        );
+    }
+
+    #[test]
+    fn open_errors_detect_busy_com_port() {
+        // Windows: Betaflight Configurator tiene COM4 abierto -> Access is denied (5).
+        let busy = classify_open_error(
+            "COM4",
+            Some(ErrorKind::PermissionDenied),
+            Some(5),
+            "Access is denied. (os error 5)",
+        );
+        assert!(busy.is_busy());
+        assert!(busy.message().contains("Puerto ocupado (COM4)"));
+        assert!(busy.message().contains("Betaflight Configurator"));
+
+        // macOS/Linux: EBUSY (16)
+        let busy_unix = classify_open_error(
+            "/dev/cu.usbmodem14101",
+            Some(ErrorKind::ResourceBusy),
+            Some(16),
+            "Resource busy",
+        );
+        assert!(busy_unix.is_busy());
+
+        // Puerto desconectado
+        let missing = classify_open_error(
+            "COM4",
+            Some(ErrorKind::NotFound),
+            None,
+            "The system cannot find the file specified",
+        );
+        assert_eq!(missing, OpenError::NotFound("COM4".into()));
     }
 }

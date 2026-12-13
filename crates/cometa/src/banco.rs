@@ -12,10 +12,16 @@ use crate::{
     widgets::{self, Kind},
 };
 use cometa_core::bench::{
-    self, checks, proto, Bench, BenchPort, BenchState, Estado, Phase, METEOR75_PRO,
+    self,
+    axes::{AxisStep, AxisStepOutcome, AxisTestPhase},
+    blackbox::BlackboxState,
+    checks,
+    firmware::{self, FirmwareCheckState, FirmwareChecker, ReleaseCatalog},
+    proto::{self, feature, serial_fn},
+    Bench, BenchPort, BenchState, Estado, Phase, METEOR75_PRO,
 };
 use cometa_core::sticks::{XINPUT_A, XINPUT_B, XINPUT_START, XINPUT_X, XINPUT_Y};
-use egui::{Align2, Color32, Pos2, RichText, Sense, Stroke, Ui, Vec2};
+use egui::{Align2, Color32, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2};
 use std::time::{Duration, Instant};
 
 #[derive(Default)]
@@ -24,6 +30,8 @@ pub struct Banco {
     ports: Vec<BenchPort>,
     listed_at: Option<Instant>,
     selected: usize,
+    fw_checker: FirmwareChecker,
+    last_fw_state: FirmwareCheckState,
 }
 
 /// Botones del mando que vuelan: foto, grabar, despegar, aterrizar y sport.
@@ -90,13 +98,16 @@ fn tone(e: Estado) -> Tone {
     }
 }
 
-fn phase_text(p: &Phase) -> (String, Tone) {
-    match p {
+fn phase_text(s: &BenchState) -> (String, Tone) {
+    match &s.phase {
         Phase::Idle => (t("Sin conectar").into(), Tone::Quiet),
         Phase::Connecting => (t("Conectando…").into(), Tone::Info),
         Phase::Live => (t("En vivo · solo lectura").into(), Tone::Ok),
         Phase::Waiting => (
-            t("Desenchufado: esperando a que vuelva el dron…").into(),
+            text(format!(
+                "Desenchufado: esperando a que vuelva el dron… ({:.0}/8 s)",
+                s.waiting_elapsed_s.min(8.0)
+            )),
             Tone::Warn,
         ),
         Phase::Failed(e) => (text(format!("No se pudo conectar: {e}")), Tone::Danger),
@@ -132,16 +143,32 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
         return;
     }
     app.banco.refresh_ports();
+    let fw_state = app.banco.fw_checker.state();
+    if fw_state != app.banco.last_fw_state {
+        app.banco.last_fw_state = fw_state.clone();
+        app.banco.bench.set_firmware_check(fw_state.clone());
+    }
     let s = app.banco.bench.snapshot();
+    if matches!(fw_state, FirmwareCheckState::Checking)
+        || s.phase == Phase::Waiting
+        || matches!(s.blackbox, BlackboxState::Downloading { .. })
+    {
+        ui.ctx().request_repaint_after(Duration::from_millis(120));
+    }
+
     ports(app, ui, &s);
     if s.reading.status.is_none() && s.checks.is_empty() {
+        firmware_section(app, ui, &s, &fw_state);
         camera(app, ui);
         return;
     }
     summary(ui, &s);
     flags(ui, &s);
-    live(ui, &s);
-    flash(ui, &s);
+    live(app, ui, &s);
+    receiver(ui, &s);
+    config_msp(ui, &s);
+    firmware_section(app, ui, &s, &fw_state);
+    flash(app, ui, &s);
     camera(app, ui);
     ui.add_space(SPACE_2);
     if widgets::touch(
@@ -208,7 +235,7 @@ fn ports(app: &mut CometaApp, ui: &mut Ui, s: &BenchState) {
         {
             app.banco.toggle();
         }
-        let (status, tone) = phase_text(&s.phase);
+        let (status, tone) = phase_text(s);
         ui.horizontal_wrapped(|ui| {
             widgets::chip(ui, &status, tone, 26.0, medium(FONT_LABEL));
             if s.sent > 0 {
@@ -224,6 +251,13 @@ fn ports(app: &mut CometaApp, ui: &mut Ui, s: &BenchState) {
                 );
             }
         });
+        if s.port_busy {
+            note(
+                ui,
+                "El puerto está en uso por otra aplicación. Cierra Betaflight Configurator y vuelve a pulsar CONECTAR.",
+                RED,
+            );
+        }
         note(
             ui,
             "Mando: A conecta o desconecta · X exporta el informe · → cambia de puerto",
@@ -373,7 +407,7 @@ fn wireframe(ui: &mut Ui, a: Option<proto::Attitude>, live: bool) {
     );
 }
 
-fn live(ui: &mut Ui, s: &BenchState) {
+fn live(app: &mut CometaApp, ui: &mut Ui, s: &BenchState) {
     let r = &s.reading;
     widgets::section(ui, "En vivo", |ui| {
         wireframe(ui, r.attitude, s.phase == Phase::Live);
@@ -430,10 +464,517 @@ fn live(ui: &mut Ui, s: &BenchState) {
             ),
             None => {}
         }
+
+        // Sub-bloque B13: Test guiado de ejes sobre ATTITUDE en vivo.
+        ui.add_space(SPACE_2);
+        ui.separator();
+        ui.label(
+            RichText::new(t("Test guiado de ejes (B13)"))
+                .font(medium(FONT_BODY))
+                .color(TXT),
+        );
+        let ax = &r.axis_test;
+        match ax.phase {
+            AxisTestPhase::Idle => {
+                note(
+                    ui,
+                    "Comprueba paso a paso que roll, pitch y yaw responden con el signo esperado.",
+                    MUT,
+                );
+                if ui
+                    .add_enabled(
+                        s.phase == Phase::Live,
+                        egui::Button::new(t("Iniciar test de ejes")),
+                    )
+                    .clicked()
+                {
+                    app.banco.bench.start_axis_test();
+                }
+            }
+            AxisTestPhase::Running(step) => {
+                ui.label(
+                    RichText::new(format!(
+                        "{} {}/6: {}",
+                        t("Paso"),
+                        step.index() + 1,
+                        t(step.prompt())
+                    ))
+                    .font(medium(FONT_CAPTION))
+                    .color(AMB),
+                );
+                ui.add(
+                    egui::ProgressBar::new(ax.step_progress)
+                        .desired_height(8.0)
+                        .fill(GRN),
+                );
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button(t("Sin respuesta")).clicked() {
+                        app.banco.bench.skip_axis_step();
+                    }
+                    if ui.button(t("Reiniciar")).clicked() {
+                        app.banco.bench.reset_axis_test();
+                    }
+                });
+            }
+            AxisTestPhase::Finished => {
+                let done_tone = if ax.has_no_response() {
+                    Tone::Danger
+                } else if ax.has_misaligned() {
+                    Tone::Warn
+                } else {
+                    Tone::Ok
+                };
+                ui.horizontal_wrapped(|ui| {
+                    widgets::chip(
+                        ui,
+                        &format!("{}/6", ax.passed_count()),
+                        done_tone,
+                        24.0,
+                        mono(FONT_LABEL),
+                    );
+                    if ui
+                        .add_enabled(
+                            s.phase == Phase::Live,
+                            egui::Button::new(t("Repetir test de ejes")),
+                        )
+                        .clicked()
+                    {
+                        app.banco.bench.start_axis_test();
+                    }
+                });
+            }
+        }
+        if ax.phase != AxisTestPhase::Idle {
+            ui.horizontal_wrapped(|ui| {
+                for step in AxisStep::ALL {
+                    let out = ax.outcomes[step.index()];
+                    let (suffix, st_tone) = match out {
+                        AxisStepOutcome::Pending => ("…", Tone::Quiet),
+                        AxisStepOutcome::Pass => ("OK", Tone::Ok),
+                        AxisStepOutcome::Inverted => ("INV", Tone::Warn),
+                        AxisStepOutcome::Crossed => ("CRUZ", Tone::Warn),
+                        AxisStepOutcome::NoResponse => ("—", Tone::Danger),
+                    };
+                    widgets::chip(
+                        ui,
+                        &format!("{} · {suffix}", t(step.label())),
+                        st_tone,
+                        22.0,
+                        mono(FONT_LABEL),
+                    );
+                }
+            });
+        }
     });
 }
 
-fn flash(ui: &mut Ui, s: &BenchState) {
+/// Pinta una barra de canal RC en el rango 900–2100 µs con marca central en 1500 µs.
+fn rc_bar(ui: &mut Ui, label: &str, us: u16, active: bool) {
+    ui.horizontal(|ui| {
+        ui.add_sized(
+            [116.0, 18.0],
+            egui::Label::new(RichText::new(label).font(mono(FONT_LABEL)).color(MUT))
+                .halign(egui::Align::Min),
+        );
+        let bar_w = (ui.available_width() - 56.0).clamp(90.0, 260.0);
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(bar_w, 12.0), Sense::hover());
+        let p = ui.painter_at(rect);
+        p.rect_filled(rect, 3.0, G0);
+        let norm = ((us as f32 - 900.0) / 1200.0).clamp(0.0, 1.0);
+        let fill = Rect::from_min_max(
+            rect.min,
+            Pos2::new(rect.left() + rect.width() * norm, rect.bottom()),
+        );
+        p.rect_filled(fill, 3.0, if active { GRN } else { DIM });
+        let mid_x = rect.left() + rect.width() * 0.5;
+        p.line_segment(
+            [
+                Pos2::new(mid_x, rect.top()),
+                Pos2::new(mid_x, rect.bottom()),
+            ],
+            Stroke::new(1.0, G2),
+        );
+        ui.label(
+            RichText::new(format!("{us} µs"))
+                .font(mono(FONT_LABEL))
+                .color(if active { TXT } else { DIM }),
+        );
+    });
+}
+
+fn receiver(ui: &mut Ui, s: &BenchState) {
+    let r = &s.reading;
+    widgets::section(ui, "Receptor (B14–B15)", |ui| {
+        let rxloss = r.has_flag("RXLOSS");
+        let rssi = r.analog.map_or(0, |a| a.rssi);
+        let rssi_pct = (rssi as f32 / 1023.0 * 100.0).clamp(0.0, 100.0);
+        ui.horizontal_wrapped(|ui| {
+            widgets::chip(
+                ui,
+                if rxloss {
+                    t("RXLOSS · sin emisora")
+                } else {
+                    t("Enlace RC activo")
+                },
+                if rxloss { Tone::Quiet } else { Tone::Ok },
+                24.0,
+                mono(FONT_LABEL),
+            );
+            widgets::chip(
+                ui,
+                &format!("RSSI {rssi}/1023 ({rssi_pct:.0} %)"),
+                if rxloss {
+                    Tone::Quiet
+                } else if rssi >= 150 {
+                    Tone::Ok
+                } else {
+                    Tone::Warn
+                },
+                24.0,
+                mono(FONT_LABEL),
+            );
+        });
+        if rxloss {
+            note(
+                ui,
+                "Sin emisora · no aplica (es normal sin emisora encendida y enlazada; no es fallo).",
+                MUT,
+            );
+        }
+        if let Some(rc) = &r.rc {
+            let modes = r.modes.as_deref().unwrap_or(&[]);
+            for (idx, &us) in rc.iter().take(12).enumerate() {
+                let label = match idx {
+                    0 => "CH1 Roll".to_string(),
+                    1 => "CH2 Pitch".to_string(),
+                    2 => "CH3 Yaw".to_string(),
+                    3 => "CH4 Gas".to_string(),
+                    aux_ch => {
+                        let aux_idx = (aux_ch - 4) as u8;
+                        let tags: Vec<String> = modes
+                            .iter()
+                            .filter(|m| m.aux == aux_idx)
+                            .map(|m| proto::box_name(m.permanent_id))
+                            .collect();
+                        if tags.is_empty() {
+                            format!("AUX{}", aux_idx + 1)
+                        } else {
+                            format!("AUX{} ({})", aux_idx + 1, tags.join("/"))
+                        }
+                    }
+                };
+                rc_bar(ui, &label, us, !rxloss);
+            }
+        } else {
+            note(ui, "Sin lecturas MSP_RC todavía.", MUT);
+        }
+    });
+}
+
+fn config_msp(ui: &mut Ui, s: &BenchState) {
+    let r = &s.reading;
+    widgets::section(ui, "Configuración MSP (B20–B22)", |ui| {
+        if let Some(f) = r.features {
+            if f & feature::RX_MSP != 0 {
+                egui::Frame::new()
+                    .fill(RED_BG)
+                    .stroke(Stroke::new(1.0, RED_LINE))
+                    .corner_radius(RADIUS)
+                    .inner_margin(SPACE_2)
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        note(
+                            ui,
+                            "RX_MSP activo: el receptor ELRS no manda. Vuelve a poner RX_SERIAL en el Configurator.",
+                            RED,
+                        );
+                    });
+            }
+        }
+
+        // B20: Modos frente al baseline.
+        ui.label(
+            RichText::new(t("Modos (MSP_MODE_RANGES)"))
+                .font(medium(FONT_CAPTION))
+                .color(TXT),
+        );
+        if let Some(modes) = &r.modes {
+            let active_ids = r.active_box_ids();
+            if modes.is_empty() {
+                note(ui, "No hay modos configurados.", RED);
+            }
+            for m in modes {
+                let matches_profile = METEOR75_PRO.modes.contains(m);
+                let is_active = active_ids.contains(&m.permanent_id);
+                ui.horizontal_wrapped(|ui| {
+                    widgets::chip(
+                        ui,
+                        &checks::mode_text(m),
+                        if matches_profile {
+                            Tone::Ok
+                        } else {
+                            Tone::Warn
+                        },
+                        22.0,
+                        mono(FONT_LABEL),
+                    );
+                    if is_active {
+                        widgets::chip(ui, t("ACTIVO"), Tone::Info, 22.0, mono(FONT_LABEL));
+                    }
+                });
+            }
+        } else {
+            note(ui, "Sin datos todavía.", MUT);
+        }
+
+        // B21: Features y puertos serie.
+        ui.add_space(SPACE_1);
+        ui.label(
+            RichText::new(t("Features y puertos serie"))
+                .font(medium(FONT_CAPTION))
+                .color(TXT),
+        );
+        if let Some(f) = r.features {
+            ui.horizontal_wrapped(|ui| {
+                for name in feature::names(f) {
+                    let chip_tone = if name == "RX_MSP" {
+                        Tone::Danger
+                    } else {
+                        Tone::Quiet
+                    };
+                    widgets::chip(ui, &name, chip_tone, 22.0, mono(FONT_LABEL));
+                }
+                if f & feature::TELEMETRY == 0 {
+                    widgets::chip(
+                        ui,
+                        t("TELEMETRY apagada"),
+                        Tone::Warn,
+                        22.0,
+                        mono(FONT_LABEL),
+                    );
+                }
+            });
+        }
+        if let Some(rx) = r.rx {
+            let prov = if rx.serialrx_provider == proto::SERIALRX_CRSF {
+                "CRSF (9)".to_string()
+            } else {
+                format!("{}", rx.serialrx_provider)
+            };
+            ui.label(
+                RichText::new(format!(
+                    "{}: {prov}  ·  min {} / mid {} / max {} µs",
+                    t("Proveedor RX"),
+                    rx.mincheck,
+                    rx.midrc,
+                    rx.maxcheck
+                ))
+                .font(mono(FONT_LABEL))
+                .color(MUT),
+            );
+        }
+        if let Some(serial) = &r.serial {
+            ui.horizontal_wrapped(|ui| {
+                for p in serial.iter().filter(|p| p.functions != 0) {
+                    let lbl = format!(
+                        "{}: {}",
+                        proto::serial_port_name(p.identifier),
+                        serial_fn::labels(p.functions).join("+")
+                    );
+                    widgets::chip(ui, &lbl, Tone::Quiet, 22.0, mono(FONT_LABEL));
+                }
+            });
+        }
+
+        // B22: Failsafe.
+        if let Some(fs) = r.failsafe {
+            ui.add_space(SPACE_1);
+            let proc_name = match fs.procedure {
+                0 => "LAND",
+                1 => "DROP",
+                2 => "GPS RESCUE",
+                _ => "?",
+            };
+            let ok = fs.procedure == METEOR75_PRO.failsafe_procedure
+                && fs.delay_ds == METEOR75_PRO.failsafe_delay_ds;
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    RichText::new(t("Failsafe"))
+                        .font(medium(FONT_CAPTION))
+                        .color(TXT),
+                );
+                widgets::chip(
+                    ui,
+                    &format!("{proc_name} · {:.1} s", fs.delay_ds as f32 / 10.0),
+                    if ok { Tone::Ok } else { Tone::Warn },
+                    22.0,
+                    mono(FONT_LABEL),
+                );
+            });
+        }
+    });
+}
+
+fn firmware_section(
+    app: &mut CometaApp,
+    ui: &mut Ui,
+    s: &BenchState,
+    fw_state: &FirmwareCheckState,
+) {
+    widgets::section(ui, "Firmware frente a la última versión", |ui| {
+        let installed = s.reading.version;
+        let api = s.reading.api;
+        if let Some(v) = installed {
+            ui.label(
+                RichText::new(format!(
+                    "{}: {}  ·  API {}",
+                    t("Instalado"),
+                    proto::version_text(v),
+                    api.map_or_else(|| "—".into(), |a| format!("{}.{}", a.0, a.1))
+                ))
+                .font(mono(FONT_CAPTION))
+                .color(TXT),
+            );
+        }
+        let checking = matches!(fw_state, FirmwareCheckState::Checking);
+        ui.horizontal_wrapped(|ui| {
+            let btn_label = match fw_state {
+                FirmwareCheckState::Checking => t("Comprobando…"),
+                FirmwareCheckState::Checked { .. } => t("Volver a comprobar"),
+                _ => t("Comprobar última versión"),
+            };
+            if ui
+                .add_enabled(!checking, egui::Button::new(btn_label))
+                .clicked()
+            {
+                let force = matches!(fw_state, FirmwareCheckState::Checked { .. });
+                app.banco.fw_checker.check(force);
+            }
+            ui.hyperlink_to(
+                t("Betaflight Configurator (oficial)"),
+                firmware::CONFIGURATOR_URL,
+            );
+        });
+
+        match fw_state {
+            FirmwareCheckState::NotChecked => {
+                note(
+                    ui,
+                    "Comprobación opcional bajo demanda en GitHub (caché 24 h). Referencia local: 4.5.5 y 2026.12.2.",
+                    MUT,
+                );
+            }
+            FirmwareCheckState::Checking => {
+                note(ui, "Consultando releases de Betaflight en GitHub…", MUT);
+            }
+            FirmwareCheckState::Offline => {
+                widgets::chip(
+                    ui,
+                    t("No comprobado (sin conexión)"),
+                    Tone::Quiet,
+                    24.0,
+                    mono(FONT_LABEL),
+                );
+            }
+            FirmwareCheckState::Error(e) => {
+                note(ui, e, AMB);
+            }
+            FirmwareCheckState::Checked {
+                catalog,
+                from_cache,
+            } => {
+                let ref_v = installed.unwrap_or(METEOR75_PRO.firmware);
+                let cmp = firmware::compare_firmware(ref_v, api, catalog);
+                let latest_45 = catalog
+                    .latest_45
+                    .map_or_else(|| "—".into(), proto::version_text);
+                let latest_gen = catalog
+                    .latest_general
+                    .map_or_else(|| "—".into(), proto::version_text);
+                ui.label(
+                    RichText::new(format!(
+                        "4.5.x: {latest_45}  ·  {}: {latest_gen}{}",
+                        t("Última general"),
+                        if *from_cache {
+                            format!("  ·  {}", t("caché 24 h"))
+                        } else {
+                            String::new()
+                        }
+                    ))
+                    .font(mono(FONT_LABEL))
+                    .color(MUT),
+                );
+                if let Some(branch) = cmp.same_branch_update {
+                    note(
+                        ui,
+                        &format!(
+                            "{}: {} → {}",
+                            t("Actualización en la misma rama"),
+                            proto::version_text(ref_v),
+                            proto::version_text(branch)
+                        ),
+                        AMB,
+                    );
+                }
+                if let Some(major) = cmp.major_jump {
+                    let api_text = cmp.api_jump.map_or_else(String::new, |(a, b)| {
+                        format!(" (API {}.{} → {}.{})", a.0, a.1, b.0, b.1)
+                    });
+                    note(
+                        ui,
+                        &format!(
+                            "{}: {}{api_text}",
+                            t("Salto mayor disponible"),
+                            proto::version_text(major)
+                        ),
+                        MUT,
+                    );
+                }
+                if cmp.same_branch_update.is_none() && cmp.major_jump.is_none() {
+                    note(ui, "Al día con la última versión conocida.", GRN);
+                }
+            }
+        }
+        if matches!(fw_state, FirmwareCheckState::NotChecked) {
+            if let Some(v) = installed {
+                let cmp = firmware::compare_firmware(v, api, &ReleaseCatalog::reference());
+                if let Some(branch) = cmp.same_branch_update {
+                    note(
+                        ui,
+                        &format!(
+                            "{}: {} → {}",
+                            t("Actualización en la misma rama"),
+                            proto::version_text(v),
+                            proto::version_text(branch)
+                        ),
+                        AMB,
+                    );
+                }
+                if let Some(major) = cmp.major_jump {
+                    let api_text = cmp.api_jump.map_or_else(String::new, |(a, b)| {
+                        format!(" (API {}.{} → {}.{})", a.0, a.1, b.0, b.1)
+                    });
+                    note(
+                        ui,
+                        &format!(
+                            "{}: {}{api_text}",
+                            t("Salto mayor disponible"),
+                            proto::version_text(major)
+                        ),
+                        MUT,
+                    );
+                }
+            }
+        }
+        note(
+            ui,
+            "Cometa no flashea nada: cualquier actualización se hace en el Betaflight Configurator.",
+            DIM,
+        );
+    });
+}
+
+fn flash(app: &mut CometaApp, ui: &mut Ui, s: &BenchState) {
     let Some(f) = s.reading.flash.filter(|f| f.supported) else {
         return;
     };
@@ -446,13 +987,132 @@ fn flash(ui: &mut Ui, s: &BenchState) {
         );
         ui.label(
             RichText::new(format!(
-                "{:.1} / {:.1} MB  ·  {pct:.1} %",
+                "{:.1} / {:.1} MB  ·  {pct:.1} %  ({} B)",
                 f.used_bytes as f32 / 1_048_576.0,
-                f.total_bytes as f32 / 1_048_576.0
+                f.total_bytes as f32 / 1_048_576.0,
+                f.used_bytes
             ))
             .font(mono(FONT_CAPTION))
             .color(MUT),
         );
+
+        let is_v2 = s.reading.v2.unwrap_or(false);
+        let armed = s.reading.status.as_ref().is_none_or(|st| st.armed());
+        if !is_v2 {
+            note(
+                ui,
+                "La descarga requiere MSP v2 (esta sesión cayó a MSP v1).",
+                AMB,
+            );
+        } else if armed {
+            note(ui, "No se descarga la caja negra con el dron armado.", RED);
+        }
+
+        match &s.blackbox {
+            BlackboxState::Downloading { done, total } => {
+                let frac = if *total > 0 {
+                    *done as f32 / *total as f32
+                } else {
+                    0.0
+                };
+                ui.add(
+                    egui::ProgressBar::new(frac)
+                        .desired_height(14.0)
+                        .text(format!("{done} / {total} B ({:.0} %)", frac * 100.0)),
+                );
+                note(
+                    ui,
+                    "Sondeo en pausa durante la descarga para usar el puerto en exclusiva.",
+                    MUT,
+                );
+                if ui.button(t("Cancelar descarga")).clicked() {
+                    app.banco.bench.cancel_blackbox_download();
+                }
+            }
+            other => {
+                let can_download =
+                    s.phase == Phase::Live && is_v2 && !armed && f.ready && f.used_bytes > 0;
+                if widgets::touch(
+                    ui,
+                    Vec2::new(ui.available_width(), CONTROL_H),
+                    "DESCARGAR CAJA NEGRA (.BBL)",
+                    "solo lectura por MSP v2 · verifica SHA-256 · nunca borra la flash",
+                    Kind::Normal,
+                    12.0,
+                    0.0,
+                    can_download,
+                )
+                .clicked()
+                {
+                    let now = chrono::Local::now();
+                    let out = cometa_core::cred::flights_dir()
+                        .join("banco")
+                        .join(format!("blackbox-{}.bbl", now.format("%Y%m%d-%H%M%S")));
+                    app.banco.bench.start_blackbox_download(out);
+                }
+                match other {
+                    BlackboxState::Done(dl) => {
+                        ui.horizontal_wrapped(|ui| {
+                            widgets::chip(
+                                ui,
+                                t("SHA-256 verificado"),
+                                Tone::Ok,
+                                24.0,
+                                mono(FONT_LABEL),
+                            );
+                            ui.label(
+                                RichText::new(format!(
+                                    "{} B  ·  {}…",
+                                    dl.bytes,
+                                    &dl.sha256[..16.min(dl.sha256.len())]
+                                ))
+                                .font(mono(FONT_LABEL))
+                                .color(TXT),
+                            );
+                        });
+                        ui.label(
+                            RichText::new(dl.path.display().to_string())
+                                .font(mono(FONT_LABEL))
+                                .color(MUT),
+                        );
+                        ui.label(
+                            RichText::new(format!(
+                                "{}: {}",
+                                t("Registros encontrados"),
+                                dl.logs.len()
+                            ))
+                            .font(medium(FONT_CAPTION))
+                            .color(TXT),
+                        );
+                        for log in &dl.logs {
+                            let dt = log
+                                .log_start_datetime
+                                .as_deref()
+                                .unwrap_or_else(|| t("Sin RTC"));
+                            let vbat = log.vbatref_cv.map_or_else(
+                                || "—".to_string(),
+                                |cv| format!("{:.2} V", cv as f32 / 100.0),
+                            );
+                            ui.label(
+                                RichText::new(format!(
+                                    "#{}  ·  offset {}  ·  {} B  ·  {dt}  ·  vbatref {vbat}",
+                                    log.index, log.offset, log.size_bytes
+                                ))
+                                .font(mono(FONT_LABEL))
+                                .color(MUT),
+                            );
+                        }
+                    }
+                    BlackboxState::Cancelled => {
+                        note(ui, "Descarga cancelada.", AMB);
+                    }
+                    BlackboxState::Failed(msg) => {
+                        note(ui, msg, RED);
+                    }
+                    _ => {}
+                }
+            }
+        }
     });
 }
 
@@ -544,8 +1204,21 @@ mod tests {
 
     #[test]
     fn phases_have_text_and_tone() {
-        assert_eq!(phase_text(&Phase::Live).1, Tone::Ok);
-        assert_eq!(phase_text(&Phase::Waiting).1, Tone::Warn);
-        assert_eq!(phase_text(&Phase::Failed("x".into())).1, Tone::Danger);
+        let live = BenchState {
+            phase: Phase::Live,
+            ..Default::default()
+        };
+        let waiting = BenchState {
+            phase: Phase::Waiting,
+            waiting_elapsed_s: 3.0,
+            ..Default::default()
+        };
+        let failed = BenchState {
+            phase: Phase::Failed("x".into()),
+            ..Default::default()
+        };
+        assert_eq!(phase_text(&live).1, Tone::Ok);
+        assert_eq!(phase_text(&waiting).1, Tone::Warn);
+        assert_eq!(phase_text(&failed).1, Tone::Danger);
     }
 }

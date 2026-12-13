@@ -37,9 +37,25 @@ Guía corta para revisar una controladora Betaflight por USB desde **CONEXIÓN �
 
 ## D. Receptor sin emisora y cámara (2 min)
 
-- [ ] **Radio (B15):** marcada `N/A` sin emisora; `RXLOSS` activo y canales congelados es el estado esperado hasta enlazar una emisora. No intentes hacer *bind* sin una emisora delante.
+- [ ] **Radio y canales (B14–B15):** con `RXLOSS` activo y sin emisora, tanto **B14 (Canales RC)** como **B15 (Enlace ELRS)** aparecen como **N/A («Sin emisora · no aplica»)** y no como fallo. Las barras `MSP_RC` permanecen estáticas hasta enlazar una emisora. No intentes hacer *bind* sin una emisora delante.
 - [ ] **Cámara (capturadora):** la controladora no envía vídeo por USB. Si tienes una capturadora HDMI conectada a las gafas o al receptor de vídeo y abierta en **CONEXIÓN › BETAFPV**, su imagen aparece en el bloque «Cámara (capturadora)»; sin ella, Cometa muestra el aviso correspondiente.
 
-## Fuera del alcance de esta revisión
+## E. Banco completo: ejes, configuración MSP, Blackbox, reenumeración y puerto ocupado (5–8 min)
 
-Esta versión del banco es exclusivamente de lectura por MSP: no descarga ni borra la flash de Blackbox, no entra en CLI y no prueba motores. Cualquier prueba con batería o emisora se hace siempre con las hélices quitadas.
+- [ ] **Test guiado de ejes (B13):** en el bloque **En vivo**, pulsa **Iniciar test de ejes** con el dron plano y sigue los 6 pasos (roll derecha/izquierda, pitch morro arriba/abajo, yaw horario/antihorario). Confirma `6/6` en verde (**PASS**); si un eje sale invertido o cruzado (**WARN**) o sin respuesta (**FAIL**), revisa la orientación de la placa en el Configurator antes de volar.
+- [ ] **Receptor con emisora (B14–B15, cuando tengas emisora enlazada):** confirma que `RXLOSS` desaparece, los canales 1–4 se mueven suavemente entre 1000 y 2000 µs (sin quedarse congelados 5 s), `AUX1`–`AUX4` activan los modos esperados y el RSSI en `MSP_ANALOG` es > 150.
+- [ ] **Configuración MSP (B20–B22):** revisa el bloque **Configuración MSP (B20–B22)** frente al perfil **Meteor75 Pro P1 / HD**:
+  - **B20 (Modos):** `ARM` AUX1 1700–2100, `ANGLE` AUX2 900–1300, `HORIZON` AUX2 1300–1700, `FLIP OVER AFTER CRASH` (tortuga) AUX3 1700–2100, `BEEPER` AUX4 1700–2100, y sin modos huérfanos fuera de `MSP_BOXIDS`.
+  - **B21 (Features y puertos):** `RX_SERIAL` activo, proveedor `CRSF` (valor 9), `UART3` = `RX` y `VCP` = `MSP`. Aviso ámbar esperado si `TELEMETRY` está apagada; **FAIL rojo** si `RX_MSP` está activo.
+  - **B22 (Failsafe):** `DROP` con retardo `1.5 s`.
+- [ ] **Firmware frente a la última versión (B03):** pulsa **Comprobar última versión** (solo consulta GitHub bajo demanda y guarda caché 24 h). Sin conexión debe mostrar el estado limpio **«No comprobado (sin conexión)»**. Con conexión debe distinguir actualización en la misma rama (`4.5.3 → 4.5.5`) del salto mayor (`2026.12.2`, API `1.46 → 1.49`) y ofrecer el enlace al Configurator oficial (Cometa no flashea nada).
+- [ ] **Descarga de la caja negra (.bbl) por MSP v2:** con el dron desarmado y en MSP v2, pulsa **DESCARGAR CAJA NEGRA (.BBL)** en el bloque **Caja negra (flash)**. Confirma:
+  - El sondeo en vivo queda en pausa durante la lectura y la barra avanza hasta el 100 % (en el Meteor75 Pro con el backup de fábrica: `1 269 760 B`).
+  - Al finalizar aparece el sello **SHA-256 verificado** (comparado releyendo el `.bbl` desde disco) y el listado de cabeceras `H Product:` con offset, tamaño útil, `Log start datetime` (o «Sin RTC» si es `0000-01-01`) y `vbatref`.
+  - Contrasta el SHA-256 con la copia de seguridad fuera del repo (`backup/SHA256SUMS`; recuerda que el adjunto de referencia tenía 2048 B extra de relleno `0xFF`). **Cometa nunca borra la flash.**
+- [ ] **Reenumeración USB (~8 s):** en vivo, desenchufa el cable USB y vuelve a enchufarlo antes de 8 s (en Windows, incluso si cambia el número de `COM`). Cometa debe pasar a espera, reencontrar la controladora por `serial_hash` / VID:PID y reconectar automáticamente. Si no vuelve en 8 s, debe mostrar el aviso de desenchufar/DFU.
+- [ ] **Puerto ocupado (COM exclusivo en Windows):** abre el Betaflight Configurator conectado al mismo puerto y pulsa **CONECTAR** en Cometa. Debe fallar al instante con el mensaje específico de **puerto ocupado** indicando cerrar el Configurator, sin quedarse colgado.
+
+## Fuera del alcance (100 % solo lectura)
+
+El banco USB de Cometa es exclusivamente de lectura por MSP (`link::ALLOWED`): nunca envía `MSP_SET_ARMING_DISABLED`, `MSP_DATAFLASH_ERASE`, `MSP_SET_MOTOR`, `MSP_SET_RAW_RC`, `MSP_ACC_CALIBRATION`, `MSP_REBOOT`, `MSP_EEPROM_WRITE` ni comandos CLI de escritura. Calibrar acelerómetro, borrar la flash, flashear firmware y probar motores siguen siendo tareas del Betaflight Configurator oficial. Cualquier prueba con batería o emisora se hace siempre con las hélices quitadas.

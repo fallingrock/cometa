@@ -4,6 +4,8 @@
 //! Funciones puras sobre [`Reading`]: no hablan con el puerto. Los textos van
 //! en castellano llano; la UI los traduce con `ui.tsv`.
 
+use super::axes::{AxisTest, AxisTestPhase};
+use super::firmware::{self, FirmwareCheckState, ReleaseCatalog};
 use super::proto::{
     self, feature, sensor, serial_fn, Analog, ArmingConfig, Attitude, BatteryConfig, BatteryState,
     BoardInfo, FailsafeConfig, FlashSummary, ModeRange, MotorTelemetry, RawImu, RxConfig,
@@ -60,16 +62,13 @@ pub const METEOR75_PRO: Profile = Profile {
     cells: 1,
 };
 
-/// Últimas versiones conocidas al escribir el banco.
-/// shortcut: tabla fija a 13-dic-2026; consultar las releases en E2b.
-const LATEST_45: (u8, u8, u8) = (4, 5, 5);
-const LATEST: (u8, u8, u8) = (26, 12, 2);
-
 /// Todo lo leído del FC. Solo guarda resúmenes de los identificadores.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Reading {
     pub variant: Option<String>,
     pub api: Option<(u8, u8)>,
+    /// `true` si la sesión MSP negoció v2; `false` si cayó a v1.
+    pub v2: Option<bool>,
     pub version: Option<(u8, u8, u8)>,
     pub board: Option<BoardInfo>,
     pub uid_hash: Option<String>,
@@ -77,6 +76,7 @@ pub struct Reading {
     pub status: Option<Status>,
     pub imu: Option<RawImu>,
     pub attitude: Option<Attitude>,
+    pub rc: Option<Vec<u16>>,
     pub analog: Option<Analog>,
     pub battery: Option<BatteryState>,
     pub battery_config: Option<BatteryConfig>,
@@ -85,9 +85,20 @@ pub struct Reading {
     pub rx: Option<RxConfig>,
     pub failsafe: Option<FailsafeConfig>,
     pub modes: Option<Vec<ModeRange>>,
+    pub box_ids: Option<Vec<u8>>,
     pub serial: Option<Vec<SerialPortConfig>>,
     pub arming: Option<ArmingConfig>,
     pub motors: Option<Vec<MotorTelemetry>>,
+    /// Estado del test guiado de ejes (B13).
+    pub axis_test: AxisTest,
+    /// Resultado de la comprobación opcional de firmware en GitHub (B03).
+    #[serde(skip)]
+    pub firmware_check: FirmwareCheckState,
+    /// Segundos con los canales RC 1–4 congelados estando `RXLOSS` ausente.
+    #[serde(skip)]
+    pub rc_unchanged_s: f32,
+    #[serde(skip)]
+    pub(crate) rc_prev: Option<[u16; 4]>,
     /// Últimas muestras de la IMU (ventana de reposo para B10 y B11).
     #[serde(skip)]
     pub imu_window: VecDeque<RawImu>,
@@ -147,6 +158,41 @@ impl Reading {
             self.imu_window.pop_front();
         }
         self.imu_window.push_back(imu);
+    }
+
+    /// Registra una lectura `MSP_RC` y actualiza el contador de canales 1–4 congelados.
+    pub fn push_rc(&mut self, channels: Vec<u16>, dt_s: f32) {
+        let rxloss = self.has_flag("RXLOSS");
+        if channels.len() >= 4 && !rxloss {
+            let cur = [channels[0], channels[1], channels[2], channels[3]];
+            let moved = self.rc_prev.is_some_and(|prev| {
+                prev.iter()
+                    .zip(cur.iter())
+                    .any(|(a, b)| a.abs_diff(*b) >= 5)
+            });
+            if moved || self.rc_prev.is_none() {
+                self.rc_unchanged_s = 0.0;
+            } else {
+                self.rc_unchanged_s += dt_s.max(0.0);
+            }
+            self.rc_prev = Some(cur);
+        } else {
+            self.rc_unchanged_s = 0.0;
+            self.rc_prev = None;
+        }
+        self.rc = Some(channels);
+    }
+
+    /// Ids permanentes de casillas activas ahora (cruzando `mode_flags` con `BOXIDS`).
+    pub fn active_box_ids(&self) -> Vec<u8> {
+        let (Some(status), Some(ids)) = (&self.status, &self.box_ids) else {
+            return Vec::new();
+        };
+        ids.iter()
+            .enumerate()
+            .filter(|(bit, _)| *bit < 32 && (status.mode_flags & (1u32 << *bit)) != 0)
+            .map(|(_, &id)| id)
+            .collect()
     }
 }
 
@@ -265,7 +311,7 @@ pub fn overall(checks: &[Check]) -> Estado {
     worst(checks.iter().map(|c| c.estado))
 }
 
-/// Todas las comprobaciones, en orden.
+/// Todas las comprobaciones, en orden (B01–B22).
 pub fn run(r: &Reading, p: &Profile) -> Vec<Check> {
     vec![
         b01(r),
@@ -280,6 +326,8 @@ pub fn run(r: &Reading, p: &Profile) -> Vec<Check> {
         b10(r),
         b11(r),
         b12(r),
+        b13(r),
+        b14(r),
         b15(r),
         b16(r),
         b17(r),
@@ -350,15 +398,43 @@ fn b03(r: &Reading) -> Check {
     let Some(v) = r.version else {
         return check(id, t, Estado::Na, "—", NO_DATA, "");
     };
-    let newer = if v.0 == 4 { LATEST_45 } else { LATEST };
-    if v < newer {
+    let catalog = match &r.firmware_check {
+        FirmwareCheckState::Offline => {
+            return check(
+                id,
+                t,
+                Estado::Na,
+                "No comprobado (sin conexión)",
+                "No comprobado (sin conexión).",
+                "",
+            );
+        }
+        FirmwareCheckState::Checked { catalog, .. } => catalog.clone(),
+        FirmwareCheckState::NotChecked
+        | FirmwareCheckState::Checking
+        | FirmwareCheckState::Error(_) => ReleaseCatalog::reference(),
+    };
+    let cmp = firmware::compare_firmware(v, r.api, &catalog);
+    let valor = firmware::summary_line(v, &cmp);
+    if cmp.same_branch_update.is_some() {
         return check(
             id,
             t,
             Estado::Warn,
-            format!("{} → {}", v3(v), v3(newer)),
+            valor,
             "Hay una versión más nueva de la misma rama.",
             "Actualizar es opcional y se hace en el Configurator: Cometa no flashea nada.",
+        );
+    }
+    if let Some((from_api, to_api)) = cmp.api_jump {
+        let _ = (from_api, to_api);
+        return check(
+            id,
+            t,
+            Estado::Warn,
+            valor,
+            "Al día en su rama; existe un salto mayor con cambio de API MSP.",
+            "Un salto mayor exige flashear y revisar diff all en el Configurator: Cometa no flashea nada.",
         );
     }
     check(
@@ -366,7 +442,7 @@ fn b03(r: &Reading) -> Check {
         t,
         Estado::Pass,
         v3(v),
-        "Al día según la tabla de Cometa (13-dic-2026).",
+        "Al día con la última versión conocida.",
         "",
     )
 }
@@ -709,16 +785,137 @@ fn b12(r: &Reading) -> Check {
     }
 }
 
-fn b15(r: &Reading) -> Check {
-    let (id, t) = ("B15", "Enlace de radio");
+fn b13(r: &Reading) -> Check {
+    let (id, t) = ("B13", "Test guiado de ejes");
+    match r.axis_test.phase {
+        AxisTestPhase::Idle => check(
+            id,
+            t,
+            Estado::Na,
+            "—",
+            "Sin realizar: inicia el test guiado de ejes.",
+            "",
+        ),
+        AxisTestPhase::Running(step) => check(
+            id,
+            t,
+            Estado::Na,
+            format!("{}/6 · {}", step.index() + 1, step.label()),
+            "Test de ejes en curso: sigue las indicaciones en pantalla.",
+            "",
+        ),
+        AxisTestPhase::Finished => {
+            let passed = r.axis_test.passed_count();
+            let valor = format!("{passed}/6");
+            if r.axis_test.has_no_response() {
+                check(
+                    id,
+                    t,
+                    Estado::Fail,
+                    valor,
+                    "Sin respuesta en algún eje al inclinar el dron.",
+                    "Revisa la IMU y el enlace MSP.",
+                )
+            } else if r.axis_test.has_misaligned() {
+                check(
+                    id,
+                    t,
+                    Estado::Warn,
+                    valor,
+                    "Algún eje está invertido o cruzado.",
+                    "Revisa la alineación de la placa en el Configurator.",
+                )
+            } else {
+                check(
+                    id,
+                    t,
+                    Estado::Pass,
+                    valor,
+                    "Todos los ejes responden en el sentido esperado.",
+                    "",
+                )
+            }
+        }
+    }
+}
+
+fn b14(r: &Reading) -> Check {
+    let (id, t) = ("B14", "Canales RC");
     if r.status.is_none() {
         return check(id, t, Estado::Na, "—", NO_DATA, "");
     }
+    if r.has_flag("RXLOSS") {
+        return check(
+            id,
+            t,
+            Estado::Na,
+            "Sin emisora · no aplica",
+            "Sin emisora · no aplica.",
+            "",
+        );
+    }
+    let Some(rc) = &r.rc else {
+        return check(id, t, Estado::Na, "—", NO_DATA, "");
+    };
+    if rc.len() < 4 {
+        return check(
+            id,
+            t,
+            Estado::Warn,
+            format!("{} ch", rc.len()),
+            "Faltan canales RC principales.",
+            "Revisa el receptor y el mapeo de canales en el Configurator.",
+        );
+    }
+    let valor = format!("R {} · P {} · Y {} · T {}", rc[0], rc[1], rc[2], rc[3]);
+    let out_of_range = rc[..4].iter().any(|&v| !(885..=2115).contains(&v));
+    if out_of_range {
+        return check(
+            id,
+            t,
+            Estado::Warn,
+            valor,
+            "Canales fuera de rango (1000–2000 µs).",
+            "Revisa los recorridos y el mapeo en la emisora.",
+        );
+    }
+    if r.rc_unchanged_s >= 5.0 {
+        return check(
+            id,
+            t,
+            Estado::Warn,
+            valor,
+            "Canales congelados durante 5 s sin RXLOSS.",
+            "Mueve los sticks de la emisora o revisa el enlace del receptor.",
+        );
+    }
+    check(
+        id,
+        t,
+        Estado::Pass,
+        valor,
+        "Canales RC activos en rango (1000–2000 µs).",
+        "",
+    )
+}
+
+fn b15(r: &Reading) -> Check {
+    let (id, t) = ("B15", "Enlace ELRS");
+    if r.status.is_none() {
+        return check(id, t, Estado::Na, "—", NO_DATA, "");
+    }
+    if r.has_flag("RXLOSS") {
+        return check(
+            id,
+            t,
+            Estado::Na,
+            "Sin emisora · no aplica",
+            "Sin emisora · no aplica.",
+            "",
+        );
+    }
     let rssi = r.analog.map_or(0, |a| a.rssi);
     let valor = format!("RSSI {rssi}");
-    if r.has_flag("RXLOSS") {
-        return check(id, t, Estado::Na, valor, "Sin emisora: no aplicable.", "");
-    }
     if rssi == 0 {
         return check(
             id,
@@ -727,6 +924,16 @@ fn b15(r: &Reading) -> Check {
             valor,
             "Llegan canales pero el RSSI es 0.",
             "",
+        );
+    }
+    if rssi < 150 {
+        return check(
+            id,
+            t,
+            Estado::Warn,
+            valor,
+            "RSSI muy bajo.",
+            "Acerca la emisora o revisa la antena del receptor.",
         );
     }
     check(id, t, Estado::Pass, valor, "Llega señal del receptor.", "")
@@ -901,6 +1108,18 @@ fn b20(r: &Reading, p: &Profile) -> Check {
             "Revísalos en la pestaña Modos del Configurator.",
         );
     }
+    if let Some(ids) = &r.box_ids {
+        if !ids.is_empty() && modes.iter().any(|m| !ids.contains(&m.permanent_id)) {
+            return check(
+                id,
+                t,
+                Estado::Warn,
+                valor,
+                "Algún modo configurado no figura en MSP_BOXIDS.",
+                "Revísalos en la pestaña Modos del Configurator.",
+            );
+        }
+    }
     let mut got = modes.clone();
     let mut want = p.modes.to_vec();
     got.sort_by_key(|m| (m.permanent_id, m.aux, m.start_us));
@@ -927,11 +1146,7 @@ fn b21(r: &Reading, p: &Profile) -> Check {
         .iter()
         .filter(|s| s.functions != 0)
         .map(|s| {
-            let what = match s.functions {
-                serial_fn::MSP => "MSP".to_string(),
-                serial_fn::RX_SERIAL => "RX".to_string(),
-                other => format!("0x{other:X}"),
-            };
+            let what = serial_fn::labels(s.functions).join("+");
             format!("{} {what}", proto::serial_port_name(s.identifier))
         })
         .collect::<Vec<_>>();
@@ -960,7 +1175,10 @@ fn b21(r: &Reading, p: &Profile) -> Check {
             .iter()
             .any(|s| s.identifier == id && s.functions & func != 0)
     };
-    let as_profile = f == p.features
+    // Comparamos las features sin exigir TELEMETRY apagada: activarla mejora el enlace ELRS.
+    let base_features_match = (f & !feature::TELEMETRY) == (p.features & !feature::TELEMETRY);
+    let as_profile = base_features_match
+        && (f & feature::RX_SERIAL != 0)
         && rx.serialrx_provider == p.serialrx_provider
         && has(p.rx_port, serial_fn::RX_SERIAL)
         && has(proto::SERIAL_PORT_USB_VCP, serial_fn::MSP);
@@ -1073,6 +1291,8 @@ mod tests {
             ("B10", Estado::Pass),
             ("B11", Estado::Pass),
             ("B12", Estado::Pass),
+            ("B13", Estado::Na), // test guiado sin iniciar
+            ("B14", Estado::Na), // sin emisora
             ("B15", Estado::Na), // sin emisora
             ("B16", Estado::Na), // sin batería
             ("B17", Estado::Na),
@@ -1198,6 +1418,12 @@ mod tests {
         r.features = Some(METEOR75_PRO.features | feature::TELEMETRY);
         assert_eq!(
             b21(&r, &METEOR75_PRO).estado,
+            Estado::Pass,
+            "activar TELEMETRY sobre el perfil pasa a PASS"
+        );
+        r.features = Some(METEOR75_PRO.features | feature::GPS);
+        assert_eq!(
+            b21(&r, &METEOR75_PRO).estado,
             Estado::Warn,
             "features distintas del perfil"
         );
@@ -1228,5 +1454,84 @@ mod tests {
         r.age_flags(10.0);
         assert_eq!(flag_verdict("CALIB", &r).0, Estado::Fail);
         assert_eq!(b11(&r).estado, Estado::Fail);
+    }
+
+    #[test]
+    fn rc_elrs_axes_and_offline_firmware_rules() {
+        let mut r = reading(&Scenario::usb_only());
+        // Sin emisora (RXLOSS activo): B14 y B15 son N/A, no fallo.
+        assert_eq!(b14(&r).estado, Estado::Na);
+        assert_eq!(b14(&r).valor, "Sin emisora · no aplica");
+        assert_eq!(b15(&r).estado, Estado::Na);
+        assert_eq!(b15(&r).valor, "Sin emisora · no aplica");
+
+        // Con emisora enlazada (sin RXLOSS) y RSSI bueno.
+        r.status.as_mut().unwrap().arming_flags &= !(1 << 2);
+        r.analog.as_mut().unwrap().rssi = 620;
+        r.push_rc(vec![1500, 1500, 1500, 1000, 1000, 1000], 0.1);
+        assert_eq!(b14(&r).estado, Estado::Pass);
+        assert_eq!(b15(&r).estado, Estado::Pass);
+
+        // Congelado 5 s con RXLOSS ausente -> WARN.
+        r.push_rc(vec![1500, 1500, 1500, 1000, 1000, 1000], 5.5);
+        assert_eq!(b14(&r).estado, Estado::Warn);
+        // Al mover un stick vuelve a PASS.
+        r.push_rc(vec![1520, 1500, 1500, 1000, 1000, 1000], 0.1);
+        assert_eq!(b14(&r).estado, Estado::Pass);
+
+        // RSSI muy bajo -> WARN.
+        r.analog.as_mut().unwrap().rssi = 80;
+        assert_eq!(b15(&r).estado, Estado::Warn);
+
+        // B13: test guiado de ejes completo -> PASS.
+        r.axis_test.start(Attitude::default());
+        assert_eq!(b13(&r).estado, Estado::Na);
+        for att in [
+            Attitude {
+                roll_deg: 25.0,
+                pitch_deg: 0.0,
+                yaw_deg: 0.0,
+            },
+            Attitude {
+                roll_deg: 0.0,
+                pitch_deg: 0.0,
+                yaw_deg: 0.0,
+            },
+            Attitude {
+                roll_deg: -25.0,
+                pitch_deg: 0.0,
+                yaw_deg: 0.0,
+            },
+            Attitude {
+                roll_deg: 0.0,
+                pitch_deg: 25.0,
+                yaw_deg: 0.0,
+            },
+            Attitude {
+                roll_deg: 0.0,
+                pitch_deg: -25.0,
+                yaw_deg: 0.0,
+            },
+            Attitude {
+                roll_deg: 0.0,
+                pitch_deg: 0.0,
+                yaw_deg: 30.0,
+            },
+            Attitude {
+                roll_deg: 0.0,
+                pitch_deg: 0.0,
+                yaw_deg: 0.0,
+            },
+        ] {
+            r.axis_test.update(att, 0.1);
+        }
+        assert_eq!(b13(&r).estado, Estado::Pass);
+        assert_eq!(b13(&r).valor, "6/6");
+
+        // B03 offline -> N/A limpio.
+        r.firmware_check = FirmwareCheckState::Offline;
+        let fw = b03(&r);
+        assert_eq!(fw.estado, Estado::Na);
+        assert_eq!(fw.valor, "No comprobado (sin conexión)");
     }
 }

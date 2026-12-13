@@ -6,19 +6,26 @@
 //! [`link::ALLOWED`]. No es una sesión de vuelo: vive en su propio hilo, al
 //! lado del `Controller`, y publica un [`BenchState`].
 
+pub mod axes;
+pub mod blackbox;
 pub mod checks;
+pub mod firmware;
 pub mod link;
 #[cfg(test)]
 mod mock;
 pub mod proto;
 
+pub use axes::{AxisStep, AxisStepOutcome, AxisTest, AxisTestPhase};
+pub use blackbox::{BblLogSummary, BlackboxDownload, BlackboxState};
 pub use checks::{Check, Estado, Profile, Reading, METEOR75_PRO, NOTICE};
-pub use link::{list_ports, BenchPort};
+pub use firmware::{FirmwareCheckState, FirmwareChecker, ReleaseCatalog};
+pub use link::{list_ports, BenchPort, OpenError};
 
 use link::{FcLink, LinkError, Transport, REPLY_TIMEOUT};
 use proto::cmd;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -38,59 +45,111 @@ pub enum Phase {
 pub struct BenchState {
     pub phase: Phase,
     pub port: Option<BenchPort>,
+    /// `true` cuando `Phase::Failed` se debe a puerto ocupado por otro programa.
+    pub port_busy: bool,
+    /// Segundos esperando reenumeración tras desaparecer el USB.
+    pub waiting_elapsed_s: f32,
     pub reading: Reading,
     pub checks: Vec<Check>,
+    pub blackbox: BlackboxState,
     /// Peticiones enviadas y rechazadas por la lista blanca.
     pub sent: u64,
     pub refused: u64,
     pub reconnects: u32,
 }
 
-type Opener = Box<dyn FnMut(&BenchPort) -> Result<Box<dyn Transport>, String> + Send>;
+enum BenchCmd {
+    StartAxisTest,
+    ResetAxisTest,
+    SkipAxisStep,
+    DownloadBlackbox { output_path: PathBuf },
+    SetFirmwareCheck(FirmwareCheckState),
+}
+
+type Opener =
+    Box<dyn FnMut(&BenchPort) -> Result<(BenchPort, Box<dyn Transport>), OpenError> + Send>;
 
 /// Abre el puerto que sea la misma unidad: tras reenumerar, el nombre puede
-/// cambiar, así que se busca por el resumen del número de serie USB.
-fn reopen(port: &BenchPort) -> Result<Box<dyn Transport>, String> {
-    let found = list_ports().into_iter().find(|p| match &port.serial_hash {
-        Some(h) => p.serial_hash.as_ref() == Some(h),
-        None => p.name == port.name,
-    });
-    match found {
-        Some(p) => link::open(&p.name),
-        None => Err("el puerto no está".into()),
-    }
+/// cambiar, así que se busca por `serial_hash` y luego por VID:PID.
+fn reopen(port: &BenchPort) -> Result<(BenchPort, Box<dyn Transport>), OpenError> {
+    let available = list_ports();
+    let Some(found) = link::find_reopen_port(port, &available) else {
+        return Err(OpenError::NotFound(port.name.clone()));
+    };
+    let io = link::open(&found.name)?;
+    Ok((found, io))
 }
+
+/// Espera máxima de reenumeración USB (~8 s, anexo C §1.3).
+pub const RECONNECT_TIMEOUT: Duration = Duration::from_secs(8);
+/// Periodo de lectura en vivo (~25 Hz).
+const PERIOD: Duration = Duration::from_millis(40);
+/// Espera entre intentos mientras el puerto no vuelve.
+const RETRY: Duration = Duration::from_millis(300);
 
 #[derive(Default)]
 pub struct Bench {
     state: Arc<Mutex<BenchState>>,
     stop: Arc<AtomicBool>,
+    cancel_bb: Arc<AtomicBool>,
+    cmd_tx: Option<mpsc::Sender<BenchCmd>>,
     worker: Option<JoinHandle<()>>,
 }
 
 impl Bench {
     /// Conecta con la FC de `port`. Solo se llama desde un botón de la UI.
     pub fn connect(&mut self, port: BenchPort) {
-        self.connect_with(port, Box::new(reopen));
+        self.connect_with_timeouts(port, Box::new(reopen), RECONNECT_TIMEOUT, RETRY);
     }
 
+    #[cfg(test)]
     fn connect_with(&mut self, port: BenchPort, opener: Opener) {
+        self.connect_with_timeouts(port, opener, RECONNECT_TIMEOUT, RETRY);
+    }
+
+    fn connect_with_timeouts(
+        &mut self,
+        port: BenchPort,
+        opener: Opener,
+        reconnect_timeout: Duration,
+        retry_delay: Duration,
+    ) {
         self.disconnect();
         self.stop = Arc::new(AtomicBool::new(false));
+        self.cancel_bb = Arc::new(AtomicBool::new(false));
+        let (tx, rx) = mpsc::channel();
+        self.cmd_tx = Some(tx);
         *lock(&self.state) = BenchState {
             phase: Phase::Connecting,
             port: Some(port.clone()),
             ..Default::default()
         };
-        let (state, stop) = (self.state.clone(), self.stop.clone());
+        let (state, stop, cancel_bb) = (
+            self.state.clone(),
+            self.stop.clone(),
+            self.cancel_bb.clone(),
+        );
         self.worker = std::thread::Builder::new()
             .name("bench".into())
-            .spawn(move || worker(port, opener, state, stop))
+            .spawn(move || {
+                worker(
+                    port,
+                    opener,
+                    state,
+                    stop,
+                    cancel_bb,
+                    rx,
+                    reconnect_timeout,
+                    retry_delay,
+                )
+            })
             .ok();
     }
 
     pub fn disconnect(&mut self) {
+        self.cancel_bb.store(true, Ordering::Relaxed);
         self.stop.store(true, Ordering::Relaxed);
+        self.cmd_tx = None;
         if let Some(w) = self.worker.take() {
             let _ = w.join();
         }
@@ -104,6 +163,48 @@ impl Bench {
 
     pub fn snapshot(&self) -> BenchState {
         lock(&self.state).clone()
+    }
+
+    pub fn start_axis_test(&self) {
+        if let Some(tx) = &self.cmd_tx {
+            let _ = tx.send(BenchCmd::StartAxisTest);
+        }
+    }
+
+    pub fn reset_axis_test(&self) {
+        if let Some(tx) = &self.cmd_tx {
+            let _ = tx.send(BenchCmd::ResetAxisTest);
+        }
+    }
+
+    pub fn skip_axis_step(&self) {
+        if let Some(tx) = &self.cmd_tx {
+            let _ = tx.send(BenchCmd::SkipAxisStep);
+        }
+    }
+
+    pub fn start_blackbox_download(&self, output_path: PathBuf) {
+        self.cancel_bb.store(false, Ordering::Relaxed);
+        if let Some(tx) = &self.cmd_tx {
+            let _ = tx.send(BenchCmd::DownloadBlackbox { output_path });
+        }
+    }
+
+    pub fn cancel_blackbox_download(&self) {
+        self.cancel_bb.store(true, Ordering::Relaxed);
+    }
+
+    pub fn set_firmware_check(&self, fw: FirmwareCheckState) {
+        if let Some(tx) = &self.cmd_tx {
+            let _ = tx.send(BenchCmd::SetFirmwareCheck(fw.clone()));
+        }
+        let mut s = lock(&self.state);
+        if s.reading.firmware_check != fw {
+            s.reading.firmware_check = fw;
+            if !s.checks.is_empty() {
+                s.checks = checks::run(&s.reading, &METEOR75_PRO);
+            }
+        }
     }
 }
 
@@ -121,7 +222,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 fn opt(link: &mut FcLink, code: u16) -> Result<Option<Vec<u8>>, LinkError> {
     match link.request(code, REPLY_TIMEOUT) {
         Ok(d) => Ok(Some(d)),
-        Err(LinkError::Timeout(_) | LinkError::Unsupported(_)) => Ok(None),
+        Err(LinkError::Timeout(_) | LinkError::Unsupported(_) | LinkError::Refused(_)) => Ok(None),
         Err(e) => Err(e),
     }
 }
@@ -129,6 +230,7 @@ fn opt(link: &mut FcLink, code: u16) -> Result<Option<Vec<u8>>, LinkError> {
 /// Saludo y datos que no cambian mientras está enchufado.
 pub(crate) fn read_static(link: &mut FcLink, r: &mut Reading) -> Result<(), LinkError> {
     r.api = Some(link.handshake()?);
+    r.v2 = Some(link.v2);
     let get = |link: &mut FcLink, code| opt(link, code);
     r.variant = get(link, cmd::FC_VARIANT)?.and_then(|d| proto::fc_variant(&d));
     r.version = get(link, cmd::FC_VERSION)?.and_then(|d| proto::fc_version(&d));
@@ -140,14 +242,26 @@ pub(crate) fn read_static(link: &mut FcLink, r: &mut Reading) -> Result<(), Link
     r.rx = get(link, cmd::RX_CONFIG)?.and_then(|d| proto::rx_config(&d));
     r.failsafe = get(link, cmd::FAILSAFE_CONFIG)?.and_then(|d| proto::failsafe_config(&d));
     r.modes = get(link, cmd::MODE_RANGES)?.map(|d| proto::mode_ranges(&d));
-    r.serial = get(link, cmd::CF_SERIAL_CONFIG)?.map(|d| proto::cf_serial_config(&d));
+    r.box_ids = get(link, cmd::BOXIDS)?.map(|d| proto::box_ids(&d));
+    // Preferimos MSP2_COMMON_SERIAL_CONFIG (máscara 32 bits) con fallback a CF_SERIAL_CONFIG.
+    let serial_v2 = if link.v2 {
+        get(link, cmd::MSP2_COMMON_SERIAL_CONFIG)?
+            .map(|d| proto::msp2_serial_config(&d))
+            .filter(|v| !v.is_empty())
+    } else {
+        None
+    };
+    r.serial = match serial_v2 {
+        Some(v) => Some(v),
+        None => get(link, cmd::CF_SERIAL_CONFIG)?.map(|d| proto::cf_serial_config(&d)),
+    };
     r.battery_config = get(link, cmd::BATTERY_CONFIG)?.and_then(|d| proto::battery_config(&d));
     r.arming = get(link, cmd::ARMING_CONFIG)?.and_then(|d| proto::arming_config(&d));
     Ok(())
 }
 
-/// Lecturas en vivo. Actitud e IMU en cada vuelta; el estado cada 3; batería
-/// y ESC cada 10; la flash cada 100 (la vuelta 0 lo lee todo).
+/// Lecturas en vivo. Actitud e IMU en cada vuelta; RC cada 2; estado cada 3;
+/// batería y ESC cada 10; flash cada 100 (la vuelta 0 lo lee todo).
 pub(crate) fn read_live(
     link: &mut FcLink,
     r: &mut Reading,
@@ -156,6 +270,9 @@ pub(crate) fn read_live(
 ) -> Result<(), LinkError> {
     if let Some(a) = opt(link, cmd::ATTITUDE)?.and_then(|d| proto::attitude(&d)) {
         r.attitude = Some(a);
+        if r.axis_test.is_running() {
+            r.axis_test.update(a, dt_s);
+        }
     }
     if let Some(i) = opt(link, cmd::RAW_IMU)?.and_then(|d| proto::raw_imu(&d)) {
         r.push_imu(i);
@@ -164,6 +281,11 @@ pub(crate) fn read_live(
         r.status = opt(link, cmd::STATUS_EX)?.and_then(|d| proto::status(&d));
     }
     r.age_flags(dt_s);
+    if tick.is_multiple_of(2) {
+        if let Some(ch) = opt(link, cmd::RC)?.map(|d| proto::rc(&d)) {
+            r.push_rc(ch, dt_s * 2.0);
+        }
+    }
     if tick.is_multiple_of(10) {
         r.analog = opt(link, cmd::ANALOG)?.and_then(|d| proto::analog(&d));
         r.battery = opt(link, cmd::BATTERY_STATE)?.and_then(|d| proto::battery_state(&d));
@@ -175,32 +297,65 @@ pub(crate) fn read_live(
     Ok(())
 }
 
-/// Periodo de lectura en vivo (~25 Hz).
-const PERIOD: Duration = Duration::from_millis(40);
-/// Espera entre intentos mientras el puerto no vuelve.
-const RETRY: Duration = Duration::from_millis(500);
-
+#[allow(clippy::too_many_arguments)]
 fn worker(
-    port: BenchPort,
+    mut port: BenchPort,
     mut opener: Opener,
     state: Arc<Mutex<BenchState>>,
     stop: Arc<AtomicBool>,
+    cancel_bb: Arc<AtomicBool>,
+    cmd_rx: mpsc::Receiver<BenchCmd>,
+    reconnect_timeout: Duration,
+    retry_delay: Duration,
 ) {
     let mut ever_live = false;
+    let mut waiting_since: Option<Instant> = None;
     while !stop.load(Ordering::Relaxed) {
         let outcome = opener(&port)
             .map_err(SessionEnd::Open)
-            .and_then(|io| session(FcLink::new(io), &port, &state, &stop, &mut ever_live));
-        let phase = match outcome {
+            .and_then(|(found, io)| {
+                port = found.clone();
+                lock(&state).port = Some(found);
+                waiting_since = None;
+                session(
+                    FcLink::new(io),
+                    &port,
+                    &state,
+                    &stop,
+                    &cancel_bb,
+                    &cmd_rx,
+                    &mut ever_live,
+                )
+            });
+        let (phase, port_busy, waiting_elapsed_s) = match outcome {
             Ok(()) => break, // parado por el usuario
-            // Antes de la primera conexión buena, un fallo es definitivo
-            // (puerto ocupado, no es Betaflight…); después, es un reinicio o
-            // un tirón del cable y se espera a que vuelva.
-            Err(SessionEnd::Open(e)) if !ever_live => Phase::Failed(e),
-            Err(SessionEnd::NoMsp) if !ever_live => {
-                Phase::Failed("la FC no contesta por MSP".into())
+            // Puerto ocupado por otro programa (p. ej. Betaflight Configurator):
+            // mensaje específico sin quedarse esperando a ciegas.
+            Err(SessionEnd::Open(ref e)) if e.is_busy() => (Phase::Failed(e.message()), true, 0.0),
+            // Antes de la primera conexión buena, un fallo es definitivo.
+            Err(SessionEnd::Open(e)) if !ever_live => (Phase::Failed(e.message()), false, 0.0),
+            Err(SessionEnd::NoMsp) if !ever_live => (
+                Phase::Failed("la FC no contesta por MSP".into()),
+                false,
+                0.0,
+            ),
+            // Tras haber estado en vivo: esperar hasta ~8 s a que reenumere por serie o VID:PID.
+            Err(_) => {
+                let since = *waiting_since.get_or_insert_with(Instant::now);
+                let elapsed = since.elapsed();
+                if elapsed >= reconnect_timeout {
+                    (
+                        Phase::Failed(
+                            "El dron no volvió tras 8 s: desenchufa y vuelve a enchufar (si persiste, puede estar en modo bootloader DFU)."
+                                .into(),
+                        ),
+                        false,
+                        elapsed.as_secs_f32(),
+                    )
+                } else {
+                    (Phase::Waiting, false, elapsed.as_secs_f32())
+                }
             }
-            Err(_) => Phase::Waiting,
         };
         let done = matches!(phase, Phase::Failed(_));
         {
@@ -209,50 +364,130 @@ fn worker(
                 s.reconnects += 1;
             }
             s.phase = phase;
+            s.port_busy = port_busy;
+            s.waiting_elapsed_s = waiting_elapsed_s;
         }
         if done {
             break;
         }
-        sleep_unless(&stop, RETRY);
+        sleep_unless(&stop, retry_delay);
     }
 }
 
 enum SessionEnd {
-    Open(String),
+    Open(OpenError),
     NoMsp,
     Gone,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn session(
     mut link: FcLink,
     port: &BenchPort,
     state: &Mutex<BenchState>,
     stop: &AtomicBool,
+    cancel_bb: &AtomicBool,
+    cmd_rx: &mpsc::Receiver<BenchCmd>,
     ever_live: &mut bool,
 ) -> Result<(), SessionEnd> {
     let gone = |e: LinkError| match e {
         LinkError::Gone(_) => SessionEnd::Gone,
         _ => SessionEnd::NoMsp,
     };
+    let prev_fw = lock(state).reading.firmware_check.clone();
     let mut r = Reading {
         usb_serial_hash: port.serial_hash.clone(),
+        firmware_check: prev_fw,
         ..Default::default()
     };
     read_static(&mut link, &mut r).map_err(gone)?;
     *ever_live = true;
-    lock(state).phase = Phase::Live;
+    {
+        let mut s = lock(state);
+        s.phase = Phase::Live;
+        s.port_busy = false;
+        s.waiting_elapsed_s = 0.0;
+    }
     let mut last = Instant::now();
     for tick in 0u64.. {
         if stop.load(Ordering::Relaxed) {
             return Ok(());
         }
+
+        // Procesar órdenes de la UI antes del sondeo en vivo.
+        while let Ok(cmd) = cmd_rx.try_recv() {
+            match cmd {
+                BenchCmd::StartAxisTest => {
+                    let base = r.attitude.unwrap_or_default();
+                    r.axis_test.start(base);
+                }
+                BenchCmd::ResetAxisTest => {
+                    r.axis_test.reset();
+                }
+                BenchCmd::SkipAxisStep => {
+                    let cur = r.attitude.unwrap_or_default();
+                    r.axis_test.mark_no_response(cur);
+                }
+                BenchCmd::SetFirmwareCheck(fw) => {
+                    r.firmware_check = fw;
+                }
+                BenchCmd::DownloadBlackbox { output_path } => {
+                    // Exclusividad del puerto: el sondeo periódico queda pausado aquí.
+                    if let Some(st) = opt(&mut link, cmd::STATUS_EX)
+                        .map_err(gone)?
+                        .and_then(|d| proto::status(&d))
+                    {
+                        r.status = Some(st);
+                    }
+                    if let Some(fl) = opt(&mut link, cmd::DATAFLASH_SUMMARY)
+                        .map_err(gone)?
+                        .and_then(|d| proto::dataflash_summary(&d))
+                    {
+                        r.flash = Some(fl);
+                    }
+                    let res = blackbox::download_to_file(
+                        &mut link,
+                        r.status.as_ref(),
+                        r.flash,
+                        &output_path,
+                        cancel_bb,
+                        |done, total| {
+                            let mut s = lock(state);
+                            s.blackbox = BlackboxState::Downloading { done, total };
+                        },
+                    );
+                    match res {
+                        Ok(dl) => {
+                            let mut s = lock(state);
+                            s.blackbox = BlackboxState::Done(dl);
+                            s.sent = link.sent;
+                            s.refused = link.refused;
+                        }
+                        Err(blackbox::DownloadError::Cancelled) => {
+                            lock(state).blackbox = BlackboxState::Cancelled;
+                        }
+                        Err(blackbox::DownloadError::LinkGone(msg)) => {
+                            lock(state).blackbox = BlackboxState::Failed(
+                                blackbox::DownloadError::LinkGone(msg).message(),
+                            );
+                            return Err(SessionEnd::Gone);
+                        }
+                        Err(e) => {
+                            lock(state).blackbox = BlackboxState::Failed(e.message());
+                        }
+                    }
+                    last = Instant::now();
+                }
+            }
+        }
+
         let now = Instant::now();
         let dt = now.duration_since(last).as_secs_f32();
         last = now;
         read_live(&mut link, &mut r, tick, dt).map_err(gone)?;
         {
             let mut s = lock(state);
-            if tick % 5 == 0 {
+            if tick.is_multiple_of(5) || r.axis_test.is_running() {
                 s.checks = checks::run(&r, &METEOR75_PRO);
             }
             s.reading = r.clone();
@@ -294,6 +529,7 @@ pub fn report_json(s: &BenchState, p: &Profile, when: &str) -> serde_json::Value
         "estado_global": estado_label(checks::overall(&s.checks)),
         "comprobaciones": s.checks,
         "lecturas": s.reading,
+        "blackbox": s.blackbox,
     })
 }
 
@@ -379,6 +615,26 @@ pub fn report_markdown(
         let (e, text) = checks::flag_verdict(&f, r);
         md.push_str(&format!("- {f} ({}): {}\n", estado_label(e), tr(text)));
     }
+    if let BlackboxState::Done(dl) = &s.blackbox {
+        md.push_str(&format!("\n## {}\n\n", tr("Caja negra descargada")));
+        md.push_str(&format!(
+            "- SHA-256: `{}` ({} B · {} {})\n",
+            dl.sha256,
+            dl.bytes,
+            dl.logs.len(),
+            tr("registros")
+        ));
+        for log in &dl.logs {
+            let dt = log.log_start_datetime.as_deref().unwrap_or("Sin RTC");
+            let vbat = log
+                .vbatref_cv
+                .map_or_else(dash, |cv| format!("{:.2} V", cv as f32 / 100.0));
+            md.push_str(&format!(
+                "- #{}: offset {} · {} B · {} · vbatref {}\n",
+                log.index, log.offset, log.size_bytes, dt, vbat
+            ));
+        }
+    }
     md.push_str(&format!(
         "\n{}: {} · {}: {}\n",
         tr("Peticiones MSP"),
@@ -415,24 +671,30 @@ mod tests {
         }
     }
 
-    /// Un FC que se desenchufa a mitad y vuelve: el banco espera y reconecta,
-    /// y en todo ese rato el FC solo ha recibido lecturas de la lista blanca.
+    /// Un FC que se desenchufa a mitad y vuelve (incluso con otro nombre COM):
+    /// el banco espera y reconecta, y en todo ese rato solo envía lecturas de la lista blanca.
     #[test]
     fn worker_survives_unplug_and_replug_and_only_reads() {
         let logs: Arc<Mutex<Vec<Arc<Mutex<MockLog>>>>> = Arc::default();
         let plugged = Arc::new(AtomicBool::new(true));
         let (l, p) = (logs.clone(), plugged.clone());
-        let opener: Opener = Box::new(move |_| {
+        let opener: Opener = Box::new(move |cur| {
             if !p.load(Ordering::Relaxed) {
-                return Err("el puerto no está".into());
+                return Err(OpenError::NotFound(cur.name.clone()));
+            }
+            let n = lock(&l).len();
+            let mut found = cur.clone();
+            if n > 0 {
+                // Simula renumeración COM en Windows tras volver el USB.
+                found.name = "/dev/mock-renumbered".into();
             }
             let fc = MockFc::new(Scenario::usb_only());
             lock(&l).push(fc.log());
-            Ok(Box::new(fc))
+            Ok((found, Box::new(fc)))
         });
         let mut bench = Bench::default();
         bench.connect_with(port(), opener);
-        let s = wait(&bench, |s| s.phase == Phase::Live && s.checks.len() == 20);
+        let s = wait(&bench, |s| s.phase == Phase::Live && s.checks.len() == 22);
         assert_eq!(s.phase, Phase::Live);
         assert_eq!(s.reading.usb_serial_hash, port().serial_hash);
         // Desenchufar: el mock rompe el puerto y el opener deja de encontrarlo.
@@ -444,6 +706,10 @@ mod tests {
         plugged.store(true, Ordering::Relaxed);
         let s = wait(&bench, |s| s.phase == Phase::Live && lock(&logs).len() == 2);
         assert_eq!(s.phase, Phase::Live);
+        assert_eq!(
+            s.port.as_ref().map(|p| p.name.as_str()),
+            Some("/dev/mock-renumbered")
+        );
         assert!(bench.active());
         bench.disconnect();
         assert!(!bench.active());
@@ -459,11 +725,49 @@ mod tests {
     }
 
     #[test]
-    fn a_port_that_cannot_be_opened_fails_once() {
+    fn worker_fails_cleanly_when_reenumeration_times_out() {
+        let logs: Arc<Mutex<Vec<Arc<Mutex<MockLog>>>>> = Arc::default();
+        let plugged = Arc::new(AtomicBool::new(true));
+        let (l, p) = (logs.clone(), plugged.clone());
+        let opener: Opener = Box::new(move |cur| {
+            if !p.load(Ordering::Relaxed) {
+                return Err(OpenError::NotFound(cur.name.clone()));
+            }
+            let fc = MockFc::new(Scenario::usb_only());
+            lock(&l).push(fc.log());
+            Ok((cur.clone(), Box::new(fc)))
+        });
         let mut bench = Bench::default();
-        bench.connect_with(port(), Box::new(|_| Err("ocupado".into())));
+        bench.connect_with_timeouts(
+            port(),
+            opener,
+            Duration::from_millis(120),
+            Duration::from_millis(25),
+        );
+        let s = wait(&bench, |s| s.phase == Phase::Live);
+        assert_eq!(s.phase, Phase::Live);
+        plugged.store(false, Ordering::Relaxed);
+        lock(&lock(&logs)[0]).unplugged = true;
         let s = wait(&bench, |s| matches!(s.phase, Phase::Failed(_)));
-        assert_eq!(s.phase, Phase::Failed("ocupado".into()));
+        match &s.phase {
+            Phase::Failed(msg) => assert!(msg.contains("8 s") || msg.contains("DFU"), "{msg}"),
+            other => panic!("esperaba Failed tras timeout, obtuve {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_busy_port_reports_specific_message() {
+        let mut bench = Bench::default();
+        bench.connect_with(port(), Box::new(|_| Err(OpenError::Busy("COM4".into()))));
+        let s = wait(&bench, |s| matches!(s.phase, Phase::Failed(_)));
+        assert!(s.port_busy);
+        match s.phase {
+            Phase::Failed(msg) => {
+                assert!(msg.contains("Puerto ocupado (COM4)"), "{msg}");
+                assert!(msg.contains("Betaflight Configurator"), "{msg}");
+            }
+            other => panic!("esperaba Failed, obtuve {other:?}"),
+        }
     }
 
     #[test]
@@ -471,15 +775,72 @@ mod tests {
         let mut bench = Bench::default();
         bench.connect_with(
             port(),
-            Box::new(|_| {
+            Box::new(|cur| {
                 let mut fc = MockFc::new(Scenario::usb_only());
                 fc.v1_only = true;
                 // Ni v2 ni v1: un puerto que no habla MSP (CLI abierto, otra cosa).
-                Ok(Box::new(Silent(fc)))
+                Ok((cur.clone(), Box::new(Silent(fc))))
             }),
         );
         let s = wait(&bench, |s| matches!(s.phase, Phase::Failed(_)));
         assert_eq!(s.phase, Phase::Failed("la FC no contesta por MSP".into()));
+    }
+
+    #[test]
+    fn worker_downloads_blackbox_with_port_exclusivity() {
+        let mut bbl = b"H Product:Blackbox flight data recorder\n\
+            H Log start datetime:2026-03-07T11:22:22.000+00:00\n\
+            H vbatref:403\n\
+            payload-zero"
+            .to_vec();
+        bbl.resize(5000, 0xFF);
+        bbl.extend_from_slice(
+            b"H Product:Blackbox flight data recorder\n\
+              H Log start datetime:0000-01-01T00:00:00.000+00:00\n\
+              H vbatref:422\n\
+              payload-one",
+        );
+
+        let logs: Arc<Mutex<Vec<Arc<Mutex<MockLog>>>>> = Arc::default();
+        let l = logs.clone();
+        let bbl_clone = bbl.clone();
+        let opener: Opener = Box::new(move |cur| {
+            let mut sc = Scenario::usb_only();
+            sc.flash_used = bbl_clone.len() as u32;
+            sc.flash_data = bbl_clone.clone();
+            sc.flash_max_chunk = 2048;
+            let fc = MockFc::new(sc);
+            lock(&l).push(fc.log());
+            Ok((cur.clone(), Box::new(fc)))
+        });
+
+        let mut bench = Bench::default();
+        bench.connect_with(port(), opener);
+        let s = wait(&bench, |s| {
+            s.phase == Phase::Live && s.reading.flash.is_some()
+        });
+        assert_eq!(s.phase, Phase::Live);
+
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("flight.bbl");
+        bench.start_blackbox_download(out.clone());
+        let s = wait(&bench, |s| matches!(s.blackbox, BlackboxState::Done(_)));
+        match &s.blackbox {
+            BlackboxState::Done(dl) => {
+                assert!(dl.verified);
+                assert_eq!(dl.bytes, bbl.len());
+                assert_eq!(dl.sha256, blackbox::sha256_hex(&bbl));
+                assert_eq!(dl.logs.len(), 2);
+                assert_eq!(dl.logs[0].vbatref_cv, Some(403));
+                assert_eq!(dl.logs[1].vbatref_cv, Some(422));
+                assert_eq!(dl.logs[1].log_start_datetime, None);
+            }
+            other => panic!("esperaba Done, obtuve {other:?}"),
+        }
+        bench.disconnect();
+        let received = lock(&lock(&logs)[0]).received.clone();
+        assert!(received.contains(&cmd::DATAFLASH_READ));
+        assert!(received.iter().all(|c| link::is_allowed(*c)));
     }
 
     struct Silent(MockFc);
@@ -503,11 +864,14 @@ mod tests {
         let state = BenchState {
             phase: Phase::Live,
             port: Some(port()),
+            port_busy: false,
+            waiting_elapsed_s: 0.0,
             checks: checks::run(&reading, &METEOR75_PRO),
             reading: Reading {
                 usb_serial_hash: port().serial_hash,
                 ..reading
             },
+            blackbox: BlackboxState::Idle,
             sent: 30,
             refused: 0,
             reconnects: 0,
@@ -538,7 +902,7 @@ mod tests {
         }
         let v: serde_json::Value = serde_json::from_str(&json).unwrap();
         assert_eq!(v["solo_lectura"], true);
-        assert_eq!(v["comprobaciones"].as_array().unwrap().len(), 20);
+        assert_eq!(v["comprobaciones"].as_array().unwrap().len(), 22);
         assert_eq!(v["lecturas"]["uid_hash"], uid.as_str());
     }
 }
