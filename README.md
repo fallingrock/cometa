@@ -14,11 +14,11 @@ Cometa is an open-source drone ground station for Windows PCs and handhelds such
 
 _Flight deck, Settings and Replay in Cometa. The demo uses simulated telemetry over IGN's real PNOA aerial photo, bundled with Cometa. [Watch the video](https://josete734.github.io/cometa/#flight-deck) · [Animated WebP](docs/img/demo.webp)._
 
-**New in 0.11.1** — [The USB bench now reads a Betaflight board end to end, downloads its blackbox log with a SHA-256 and walks you through an axis test, all read-only; the simulator gains a Meteor75 Pro profile with real Betaflight rates](CHANGELOG.md#0111--2026-12-13). Since [0.9.0](CHANGELOG.md#090--2026-12-13), any controller or RC radio in joystick mode can fly Cometa after a one-time setup wizard.
+**New in 0.11.2** — [The USB bench now reads a Betaflight board end to end, downloads its blackbox log with a SHA-256 and walks you through an axis test, all read-only; the simulator gains a Meteor75 Pro profile with real Betaflight rates](CHANGELOG.md#0112--2026-12-13). Since [0.9.0](CHANGELOG.md#090--2026-12-13), any controller or RC radio in joystick mode can fly Cometa after a one-time setup wizard.
 
-<img src="docs/img/demo-flight.jpg" alt="Simulated flight in Cometa 0.11.1: the camera over the aerial photo of a dehesa with holm oaks and a dirt track, with the flight HUD" width="100%">
+<img src="docs/img/demo-flight.jpg" alt="Simulated flight in Cometa 0.11.2: the camera over the aerial photo of a dehesa with holm oaks and a dirt track, with the flight HUD" width="100%">
 
-_Simulated flight in Cometa 0.11.1: the camera and the telemetry follow the sticks. Aerial photo: PNOA · IGN / CNIG · CC BY 4.0 scne.es._
+_Simulated flight in Cometa 0.11.2: the camera and the telemetry follow the sticks. Aerial photo: PNOA · IGN / CNIG · CC BY 4.0 scne.es._
 
 ## Drone compatibility
 
@@ -55,6 +55,7 @@ Press **F6** to open [**Ajustes**](docs/en/use.md) and select **Sistema**. Choos
 | [Drone compatibility](docs/COMPATIBILITY.md) | Tested hardware, integrations in development, ELRS and video inputs |
 | [First session and safety](docs/en/first-session.md) | Demo, safe mode, preflight checks and test coverage |
 | [Using Cometa](docs/en/use.md) | Flight deck, keyboard shortcuts, Vision, recording and mission charts |
+| [USB bench](docs/en/bench.md) | Read-only Betaflight check over USB: state, sensors, axes, config, blackbox |
 | [Developer documentation](docs/en/README.md#development) | Build, architecture, test bench and model registry |
 | [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) | Contribute code or report a security issue privately |
 | [Changelog](CHANGELOG.md) · [Third-party notices](THIRD-PARTY.md) | Release history and licenses |

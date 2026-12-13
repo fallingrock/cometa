@@ -11,7 +11,6 @@ Cargo.toml            workspace (edition 2021, GPL-3.0-only)
 crates/
   core/               cometa-core (lib): protocolo + motor de sesión, sin UI
   cometa/             binario `cometa`: UI egui/eframe sobre glow
-port-base/            snapshot de SOLO LECTURA del código Python original
 models/manifest.json  catálogo de modelos ONNX (los .onnx no están en el repo)
 scripts/verify.sh     verificación local completa
 .github/workflows/release.yml
@@ -20,7 +19,7 @@ docs/                 documentación
 
 - **`crates/core`** no depende de la UI. Contiene los protocolos (BLE, Wi-Fi, SWUDP, DUML), el motor de sesión del DJI Neo, vídeo, detección, ajustes y los demás drivers.
 - **`crates/cometa`** es la aplicación: ventana, HUD, menús, controlador de conexión y CLI. Ficheros: `app`, `chat`, `cli`, `controller`, `deck`, `field`, `forest_cli`, `format`, `hud`, `i18n`, `lab`, `layout`, `main`, `menu`, `minimap`, `mission`, `models`, `offline`, `record`, `report`, `single_instance`, `theme`, `widgets`, además de `atlas_ui`.
-- **`port-base/`** guarda el código Python de ally-neo (la app anterior, versión 1.7.2) con su commit base en `port-base/BASE_COMMIT.txt`. No forma parte del workspace ni de la compilación. Sirve de referencia (los módulos de `core` son ports de `ally_neo/*.py` (formato de cable verificado contra el dron y capturas reales) y han evolucionado desde entonces, con módulos nuevos sin original en Python) y de fuente de fixtures para los tests. Su README describe la app Python, no Cometa.
+- **Origen del código.** `crates/core` nació como un port a Rust de ally-neo, la app Python anterior (1.7.2), cuyo formato de cable se verificó contra el dron y capturas reales. Aquel código Python ya no se mantiene en el repo: se retiró en la 0.11.2 y sigue disponible en el historial de Git (`git log -- port-base`). Aquí solo quedan los módulos Rust, que han evolucionado por su cuenta, y fixtures propios en `crates/core/tests/fixtures/`.
 - Features de `cometa-core`: `default = ["ffmpeg"]` (FFmpeg vía `ffmpeg-next` 9.1) y `firefight` (banco de failsafes, activado siempre por el workspace). En `cometa`, `core-ffmpeg` reenvía a `cometa-core/ffmpeg`. Sin la feature `ffmpeg` el decodificador es un `NullDecoder`; `scripts/verify.sh` compila ambas variantes.
 - No hay `rust-version` (MSRV) declarado; el CI usa la toolchain `stable`.
 
@@ -210,7 +209,7 @@ Ejecuta `cargo test --workspace --locked` para comprobar los dos paquetes. El n�
 |---|---|
 | Tests unitarios en `src/` | Concentrados en `drivers/neo.rs` (35), `wifi.rs` (26), `flight.rs` (15), `detect.rs` (16), `swudp.rs`, `ble.rs`, `encounters.rs`, `decode.rs`, `crsf.rs`, `drivers/betaflight_mock.rs` (11) y `format.rs` en `cometa` |
 | `crates/core/tests/e2e_loopback.rs` | Sesión del Neo completa contra un dron simulado por UDP local (4) |
-| `crates/core/tests/real_captures.rs` | Tramas reales capturadas, desde `tests/fixtures` y `port-base` (15) |
+| `crates/core/tests/real_captures.rs` | Tramas reales capturadas, desde `tests/fixtures` (15) |
 | `crates/core/tests/video_reassembly.rs` | Reensamblado de vídeo (11) |
 | `crates/core/tests/crsf_sim.rs` | Módulo CRSF simulado sobre un `socketpair` (5); solo `cfg(unix)`, no corre en el CI de Windows |
 | `crates/core/tests/forest_almoster.rs` | Análisis forestal de extremo a extremo (1) |

@@ -368,8 +368,11 @@ pub fn open(name: &str) -> Result<Box<dyn Transport>, OpenError> {
             };
             classify_open_error(name, io_kind, raw_os, &e.description)
         })?;
-    // El VCP ignora DTR/RTS; se fijan para no depender del valor por defecto.
-    let _ = port.write_data_terminal_ready(true);
+    // DTR y RTS a falso (como `ports::abrir`): un pulso de DTR puede reiniciar
+    // la FC o sacarla del modo en que esté. El VCP ignora ambos en marcha, así
+    // que no perdemos nada y evitamos despertar la controladora por accidente.
+    let _ = port.write_data_terminal_ready(false);
+    let _ = port.write_request_to_send(false);
     Ok(Box::new(port))
 }
 

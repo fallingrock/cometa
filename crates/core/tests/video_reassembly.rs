@@ -1,4 +1,4 @@
-//! Port de port-base/tests/test_video.py: reensamblado type-0x02 del Neo, gating VPS,
+//! Port de los tests del prototipo Python original (ally-neo): reensamblado type-0x02 del Neo, gating VPS,
 //! duplicados con wrap de 16 bits, filtro SEI y REC en caliente del worker.
 
 use std::time::{Duration, Instant};

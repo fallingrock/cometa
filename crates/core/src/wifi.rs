@@ -1,6 +1,6 @@
 //! Conexión al AP Wi-Fi oculto del DJI Neo (192.168.2.1) en Windows 11 y macOS.
 //!
-//! Port de `ally_neo/wifi.py` — ver port-base/ally_neo/wifi.py y tests/test_wifi_mac.py.
+//! Port de `ally_neo/wifi.py` del prototipo Python original (ally-neo).
 //! Windows: `netsh wlan` con perfil XML `<nonBroadcast>true</nonBroadcast>`, pausa de
 //! los otros perfiles auto (auto→manual) y restauración SIEMPRE al cerrar; registro en
 //! disco de los pausados por si la app muere (restore_orphaned_profiles). netsh escribe

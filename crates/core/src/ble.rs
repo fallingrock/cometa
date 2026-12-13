@@ -1,7 +1,7 @@
 //! BLE QuickConnect para DJI Neo 1/2 vía GATT 0xFFF0 (btleplug: WinRT en Windows 11,
 //! CoreBluetooth en macOS, BlueZ en Linux).
 //!
-//! Port de `ally_neo/ble.py` — ver port-base/ally_neo/ble.py y tests/test_ble.py.
+//! Port de `ally_neo/ble.py` del prototipo Python original (ally-neo).
 //! Protocolo: conectar sin bonding, suscribir 0xFFF4, escribir DUML en 0xFFF5
 //! (write-without-response, ritmo >= 80 ms, chunks <= 240 B):
 //!   0x07/0x45 SetPairingPIN (identidad 32 B + "DJI FLY"), respuesta 00 01 = autorizado,

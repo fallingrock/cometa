@@ -2,7 +2,7 @@
 
 [En castellano](#en-castellano)
 
-Cometa has two Rust crates. `crates/cometa` contains the desktop UI, and `crates/core` contains the drivers, flight engine, video and detection code. `port-base/` preserves the old Python reference.
+Cometa has two Rust crates. `crates/cometa` contains the desktop UI, and `crates/core` contains the drivers, flight engine, video and detection code.
 
 ## Set up and check a change
 
@@ -32,7 +32,7 @@ Workspace de Rust con dos crates:
 - `crates/core` (`cometa-core`): protocolo, motor de sesión, drivers, vídeo y detección. Sin interfaz.
 - `crates/cometa`: el binario `cometa`, con la interfaz egui/eframe.
 
-El motor del DJI Neo vive en `crates/core/src/drivers/neo.rs`; su banco de failsafes, en `drivers/neo_firefight.rs`. La carpeta `port-base/` es una copia de solo lectura del código Python original: no forma parte del workspace y no se edita. Más detalle en [docs/arquitectura.md](docs/arquitectura.md).
+El motor del DJI Neo vive en `crates/core/src/drivers/neo.rs`; su banco de failsafes, en `drivers/neo_firefight.rs`. Más detalle en [docs/arquitectura.md](docs/arquitectura.md).
 
 ## Preparar el entorno
 

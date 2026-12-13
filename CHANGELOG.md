@@ -3,6 +3,31 @@
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 0.x
 (siguiendo semver, cambios no compatibles suben el minor).
 
+## [0.11.2] — 2026-12-13
+
+### Cometa for Windows
+
+A little housekeeping before the first real bench session. The USB bench no longer raises
+the serial DTR line when it opens a board, because on an unknown controller a DTR pulse
+can reset it and wake firmware you did not ask for. The old Python prototype is gone
+(2.8 MB, nothing used it) and the bench checklist is now also in English.
+
+### Cambios
+
+- **El banco no toca DTR al abrir.** Antes ponía DTR a `true`; ahora a `false`, como la
+  puerta de puertos. En una controladora desconocida un pulso de DTR puede reiniciarla o
+  sacarla del modo en que esté. Sigue sin abrirse nada hasta pulsar **CONECTAR**: listar
+  los puertos no abre ninguno.
+- **Fuera el prototipo Python.** Se retira `port-base/` (ally-neo 1.7.2, 2,8 MB y 102
+  ficheros) que nada usaba en tiempo de ejecución ni en el CI. El código sigue en el
+  historial de Git y los comentarios que lo citaban se han reescrito.
+- **Guía del banco en inglés** (`docs/en/bench.md`), enlazada desde el README y el índice
+  de documentación.
+
+### Dependencias
+
+- Sin cambios.
+
 ## [0.11.1] — 2026-12-13
 
 ### Cometa for Windows

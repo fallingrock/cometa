@@ -4143,7 +4143,7 @@ mod tests {
 
 #[cfg(test)]
 mod safety_tests {
-    //! Ports de los tests de seguridad de port-base/tests/test_loop_diag.py:
+    //! Ports de los tests de seguridad del prototipo Python original (ally-neo):
     //! despegue, failsafe, batería, geocerca, aterrizaje, perfiles y neutral.
     use super::*;
     use crate::sticks::NullSticks;

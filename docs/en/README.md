@@ -8,6 +8,7 @@
 - [Drone compatibility](../COMPATIBILITY.md) lists hardware-tested and experimental connections.
 - [First session and safety](first-session.md) explains demo mode, safe startup and the scope of the failsafe bench.
 - [Using Cometa](use.md) covers the flight deck, controls, recordings, experimental Vision and troubleshooting. The guide gives Spanish labels as they appear in the app.
+- [USB bench](bench.md) is the physical checklist for a Betaflight board over USB: enumeration, state, axes, configuration, blackbox download and re-enumeration, all read-only.
 
 ## Development
 

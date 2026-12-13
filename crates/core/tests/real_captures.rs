@@ -1,5 +1,6 @@
 //! Oráculo con capturas REALES del DJI Neo 1 (fixtures del proyecto original):
-//! port de port-base/tests/test_flight.py (baliza WLM, OSD golden, hashes, tramas).
+//! Port de los tests de seguridad del prototipo Python original (ally-neo):
+//! baliza WLM, OSD golden, hashes y tramas.
 
 use cometa_core::duml::{hex, parse_frames, DumlPacket};
 use cometa_core::flight::*;
