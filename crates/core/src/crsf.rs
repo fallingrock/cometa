@@ -1,22 +1,15 @@
 //! Enlace CRSF (Crossfire) por UART/serie para módulos ELRS externos, como el
 //! BETAFPV ELRS Micro TX de 2,4 GHz.
 //!
-//! El módulo habla CRSF a 420 000 baudios, 8N1, sin inversión (es el valor por
-//! defecto de ExpressLRS y el que documenta Betaflight para su driver crsf).
-//! Aquí solo se implementa el framing y la decodificación; el transporte serie
-//! vive en `driver_crsf.rs`.
+//! Puerto de radio de la emisora (distinto del UART del controlador de vuelo).
+//! Definiciones de referencia de ExpressLRS, src/include/crsf_protocol.h.
 //!
 //! Trama: `[sync] [len] [type] [payload] [crc8]`
 //! - `len` cuenta tipo + payload + CRC.
 //! - CRC-8 poly 0xD5, calculado desde el byte de tipo hasta el final del payload.
-//! - `sync` de entrada puede ser 0xC8 (CRSF) o 0xEE (EdgeTX); al enviar, 0xC8.
-//!
-//! Los canales llegan en 0x16 empaquetados a 11 bits por canal. El receptor
-//! (el propio módulo ELRS) manda además telemetría del enlace: 0x14
-//! (estadísticas), 0x1E (actitud) y 0x08 (batería) cuando hay un FC detrás.
+//! - Acepta sincronismo CRSF, módulo y la dirección de la emisora (0xEA).
 
-/// Sync válido: CRSF y el que usa EdgeTX al emitir canales.
-pub const SYNC: [u8; 2] = [0xC8, 0xEE];
+pub const SYNC: [u8; 3] = [0xC8, 0xEE, 0xEA];
 /// Tamaño máximo de una trama CRSF completa.
 pub const MAX_FRAME: usize = 64;
 /// Baudios del enlace de mando (UART del módulo ELRS).
@@ -242,15 +235,16 @@ impl LinkStats {
 }
 
 pub fn decode_link_stats(payload: &[u8]) -> Option<LinkStats> {
-    if payload.len() < 7 {
+    // 0x14 incluye DOS antenas antes de LQ, aunque el receptor sea simple.
+    if payload.len() < 10 || payload[2] > 100 || payload[8] > 100 {
         return None;
     }
     Some(LinkStats {
-        uplink_rssi_dbm: payload[0],
-        uplink_lq: payload[1],
-        uplink_snr: payload[2] as i8,
-        tx_power_idx: payload[5],
-        downlink_lq: payload[7.min(payload.len() - 1)],
+        uplink_rssi_dbm: payload[usize::from(payload[4] == 1)],
+        uplink_lq: payload[2],
+        uplink_snr: payload[3] as i8,
+        tx_power_idx: payload[6],
+        downlink_lq: payload[8],
     })
 }
 
@@ -261,8 +255,8 @@ pub fn decode_gps(payload: &[u8]) -> Option<(f64, f64, u8, f64)> {
     }
     let lat = i32::from_be_bytes([payload[0], payload[1], payload[2], payload[3]]) as f64 / 1e7;
     let lon = i32::from_be_bytes([payload[4], payload[5], payload[6], payload[7]]) as f64 / 1e7;
-    let alt = u16::from_be_bytes([payload[10], payload[11]]) as f64 - 1000.0;
-    Some((lat, lon, payload[12], alt))
+    let alt = u16::from_be_bytes([payload[12], payload[13]]) as f64 - 1000.0;
+    (lat.abs() <= 90.0 && lon.abs() <= 180.0).then_some((lat, lon, payload[14], alt))
 }
 
 /// Posición de un eje normalizado (-1..1) al valor CRSF de 11 bits.
@@ -360,14 +354,26 @@ mod tests {
 
     #[test]
     fn link_stats_translate_power_and_rssi() {
-        let mut p = vec![62, 98, 9, 0, 1, 3, 0];
-        p.push(90);
+        let p = [62, 75, 98, 9, 0, 1, 3, 67, 90, 2];
+        let mut bytes = frame(TYPE_LINK_STATS, &p);
+        bytes[0] = 0xea;
+        assert_eq!(Parser::new().push(&bytes).len(), 1);
+        assert!(decode_link_stats(&p[..9]).is_none());
+        let mut other = p;
+        other[4] = 1;
+        assert_eq!(decode_link_stats(&other).unwrap().rssi_dbm(), -75);
         let s = decode_link_stats(&p).unwrap();
         assert_eq!(s.rssi_dbm(), -62);
         assert_eq!(s.uplink_lq, 98);
         assert_eq!(s.uplink_snr, 9);
         assert_eq!(s.tx_power_mw(), 100);
         assert_eq!(s.downlink_lq, 90);
+    }
+
+    #[test]
+    fn gps_heading_is_not_altitude() {
+        let p = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x23, 0x28, 0x04, 0x1a, 12];
+        assert_eq!(decode_gps(&p), Some((0.0, 0.0, 12, 50.0)));
     }
 
     #[test]

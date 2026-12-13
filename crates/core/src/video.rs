@@ -311,6 +311,26 @@ pub struct RgbFrame {
     pub height: u32,
 }
 
+/// FFmpeg alinea las filas. El visor y el detector esperan RGB24 contiguo.
+#[cfg(feature = "ffmpeg")]
+pub(crate) fn packed_rgb(frame: &ffmpeg_next::frame::Video) -> Option<Vec<u8>> {
+    let pitch = frame.stride(0);
+    let bytes = frame.width() as usize * 3;
+    let height = frame.height() as usize;
+    if pitch < bytes || bytes == 0 || height == 0 {
+        return None;
+    }
+    let raw = frame.data(0).get(..pitch.checked_mul(height)?)?;
+    if pitch == bytes {
+        return Some(raw.to_vec());
+    }
+    let mut packed = Vec::with_capacity(bytes * height);
+    for row in raw.chunks_exact(pitch) {
+        packed.extend_from_slice(&row[..bytes]);
+    }
+    Some(packed)
+}
+
 /// Estadísticas compartidas del decoder (las escribe el hilo de decode, las lee la UI).
 pub struct VideoStats {
     pub frames_decoded: AtomicU64,

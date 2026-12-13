@@ -8,7 +8,7 @@
 //! (actitud, batería, estadísticas de enlace) y es la que se pinta.
 //!
 //! **Seguridad.** Los sticks solo se envían si `dry == false`; con SEGURO activo
-//! van a neutro y el AUX de arm a caja (abajo). Si el módulo deja de responder
+//! van a neutro salvo gas y ARM, ambos al mínimo. Si el módulo deja de responder
 //! (o se desconecta el USB) se dejan de enviar tramas y ganan los failsafes del
 //! FC y del módulo: aquí no se inventa un "aterrizaje" que el enlace no puede
 //! ordenar.
@@ -80,7 +80,7 @@ impl CrsfDriver {
             port: port.into(),
             baud: if baud == 0 { crsf::BAUD_DEFAULT } else { baud },
             // Índice de canal 0..15; CH5 = 4.
-            arm_channel: arm_channel.clamp(1, 16) - 1,
+            arm_channel: arm_channel.clamp(5, 16) - 1,
         }
     }
 }
@@ -132,7 +132,7 @@ pub struct CrsfSession {
 impl CrsfSession {
     fn new(port: String, baud: u32, arm_channel: usize, cfg: SessionConfig) -> Self {
         let controls = crate::drivers::neo::Controls {
-            dry: cfg.dry,
+            dry: true,
             base_gain: cfg.gain.clamp(0.1, 1.0),
             sport_mode: false,
             expo: cfg.settings.expo,
@@ -157,7 +157,7 @@ impl CrsfSession {
             capture_request: None,
         };
         let mut snap = Snapshot {
-            dry: cfg.dry,
+            dry: true,
             gain: cfg.gain.clamp(0.1, 1.0),
             method: "crsf".into(),
             ..Default::default()
@@ -194,10 +194,16 @@ impl CrsfSession {
     }
 }
 
-/// Canales CRSF (16 × 11 bits) a partir del mando/teclado y del estado de
+/// Canales CRSF (16 × 11 bits) a partir del mando y del estado de
 /// control. Una sola implementación: antes estaba duplicada en la sesión y en
 /// el lazo, y las dos podían divergir.
-fn build_channels(shared: &Arc<Shared>, arm_channel: usize, land_hold: bool) -> [u16; 16] {
+fn build_channels(
+    shared: &Arc<Shared>,
+    arm_channel: usize,
+    land_hold: bool,
+    confirmed: bool,
+    active_slot: &mut Option<Option<u8>>,
+) -> [u16; 16] {
     let (dry, expo, deadzone, invert, control_mode, gain, sport) = {
         let c = shared.controls.lock().unwrap();
         (
@@ -210,47 +216,64 @@ fn build_channels(shared: &Arc<Shared>, arm_channel: usize, land_hold: bool) -> 
             c.sport_mode,
         )
     };
-    let mut ch = [crsf::CH_CENTER; 16];
+    let mut ch = safe_channels(arm_channel);
     if dry {
-        // SEGURO: ejes al centro y ARM abajo (el FC no arma sin el AUX).
-        ch[arm_channel] = crsf::axis_to_channel(-1.0);
+        *active_slot = None;
         return ch;
     }
+    // La muestra validada es la misma que se transmite. Nunca releer el mando
+    // entre la comprobación de gas y el empaquetado.
     let pad = shared.gamepad.read_full();
-    let keys = *shared.keyboard.lock().unwrap();
-    let (lx, ly, rx, ry) = match &pad {
-        Some(p) => (p.lx, p.ly, p.rx, p.ry),
-        None => (keys[0], keys[1], keys[2], keys[3]),
+    let Some(pad) = pad.filter(|p| match *active_slot {
+        None => confirmed && !land_hold && ready_to_arm(p, control_mode == 1, invert[0]),
+        Some(slot) => p.slot == slot,
+    }) else {
+        *active_slot = None;
+        shared.controls.lock().unwrap().dry = true;
+        return ch;
     };
+    *active_slot = Some(pad.slot);
     let g = if sport { 1.0 } else { gain };
-    let shape = |v: f64, rate: f64| apply_expo(apply_deadzone(v, deadzone) * rate, expo);
-    let throttle = if land_hold {
-        -1.0
+    let shape = |v: f64| apply_expo(apply_deadzone(v, deadzone) * g, expo);
+    // Modo e inversiones se aplican por función antes del empaquetado AETR.
+    let (throttle, pitch) = if control_mode == 1 {
+        (pad.ry, pad.ly)
     } else {
-        apply_deadzone(ly, deadzone)
+        (pad.ly, pad.ry)
     };
-    // AETR: roll, pitch, throttle, yaw.
-    let mut axes = [shape(rx, g), shape(ry, g), throttle, shape(lx, g)];
-    if invert[0] {
-        axes[0] = -axes[0];
-    }
-    if invert[1] {
-        axes[1] = -axes[1];
-    }
-    if invert[2] {
-        axes[2] = -axes[2];
-    }
-    if invert[3] {
-        axes[3] = -axes[3];
-    }
-    if control_mode == 1 {
-        axes.swap(1, 2);
-    }
+    let orient = |x: f64, i: usize| if invert[i] { -x } else { x };
+    let axes = [
+        orient(shape(pad.rx), 3),
+        orient(shape(pitch), 2),
+        if land_hold {
+            -1.0
+        } else {
+            orient(apply_deadzone(throttle, deadzone), 0)
+        },
+        orient(shape(pad.lx), 1),
+    ];
     for (i, a) in axes.iter().enumerate() {
         ch[i] = crsf::axis_to_channel(*a);
     }
     ch[arm_channel] = crsf::axis_to_channel(1.0);
     ch
+}
+
+fn safe_channels(arm_channel: usize) -> [u16; 16] {
+    let mut ch = [crsf::CH_CENTER; 16];
+    ch[2] = crsf::axis_to_channel(-1.0);
+    ch[arm_channel] = crsf::axis_to_channel(-1.0);
+    ch
+}
+
+fn ready_to_arm(p: &crate::sticks::GamepadReading, mode_one: bool, inverted: bool) -> bool {
+    let (gas, pitch) = if mode_one { (p.ry, p.ly) } else { (p.ly, p.ry) };
+    let gas = if inverted { -gas } else { gas };
+    gas <= -0.95
+        && [p.lx, p.rx, pitch, p.lt, p.rt]
+            .into_iter()
+            .all(|v| v.abs() <= 0.10)
+        && p.buttons == 0
 }
 
 /// Exponencial suave, igual que aplica el driver del Neo al mando.
@@ -322,7 +345,7 @@ impl DriverSession for CrsfSession {
     /// Despegar no es una acción de CRSF: el AUX de arm ya se envía con los
     /// sticks. Se devuelve false con el motivo visible en vez de fingir.
     fn request_takeoff(&self) -> bool {
-        let why = "CRSF no puede despegar: arma con el AUX del modelo o el interruptor del mando";
+        let why = "CRSF no tiene despegue automático";
         {
             let mut s = self.shared.snapshot.lock().unwrap();
             s.takeoff_refusal = why.into();
@@ -330,6 +353,12 @@ impl DriverSession for CrsfSession {
         }
         self.shared.log.info(&format!("[crsf] {why}"));
         false
+    }
+
+    // Únicamente una acción explícita de la interfaz puede solicitar el
+    // cambio. El bucle serie vuelve a validar el enlace y el mando antes de TX.
+    fn set_dry(&self, dry: bool) {
+        self.shared.controls.lock().unwrap().dry = dry;
     }
 
     fn request_land(&self) {
@@ -347,17 +376,6 @@ impl CrsfSession {
     /// se ejecuta con `link_loop` sobre un transporte en memoria.
     pub fn for_test(cfg: SessionConfig) -> Self {
         Self::new(String::new(), crsf::BAUD_DEFAULT, 4, cfg)
-    }
-
-    /// SEGURO propio: el trait no lo declara, pero el Controller ya lo usa para
-    /// el Neo. Con SEGURO los canales van al centro y el ARM abajo.
-    pub fn set_dry(&self, dry: bool) {
-        self.shared.controls.lock().unwrap().dry = dry;
-        self.shared.log.info(if dry {
-            "[crsf] SEGURO: canales al centro y ARM abajo"
-        } else {
-            "[crsf] control armado: ARM arriba"
-        });
     }
 }
 
@@ -418,7 +436,11 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
 ) {
     let t0 = Instant::now();
     let mut last_rx: Option<Instant> = None;
-    let mut stats = crsf::LinkStats::default();
+    let mut stats = None;
+    let mut telemetry = TelemetryAge::default();
+    let mut active_slot = None;
+    let arm_channel = arm_channel.clamp(4, 15);
+    shared.controls.lock().unwrap().dry = true;
     let mut parser = crsf::Parser::new();
     let mut land_hold = false;
 
@@ -428,21 +450,29 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
 
         // --- RX: tramas del módulo (telemetría de vuelta y estado de ELRS).
         let mut buf = [0u8; 256];
-        loop {
+        // El ruido continuo tampoco debe impedir el cierre ni monopolizar TX.
+        for _ in 0..8 {
+            if stop.load(Ordering::Acquire) {
+                break;
+            }
             match port.read(&mut buf) {
                 Ok(0) => break,
                 Ok(n) => {
-                    rx_packets.fetch_add(1, Ordering::Relaxed);
-                    last_rx = Some(now);
                     for pkt in parser.push(&buf[..n]) {
-                        // Las estadísticas de enlace son estado del módulo, no
-                        // telemetría del dron: se guardan aquí y se publican.
+                        // Un eco RC, ruido, CRC incorrecto o una trama corta no
+                        // demuestran que se haya recibido telemetría.
                         if pkt.ftype == crsf::TYPE_LINK_STATS {
-                            if let Some(st) = crsf::decode_link_stats(&pkt.payload) {
-                                stats = st;
-                            }
+                            let Some(st) = crsf::decode_link_stats(&pkt.payload) else {
+                                continue;
+                            };
+                            stats = Some((now, st));
+                        } else if ingest(shared, &pkt) {
+                            telemetry.record(pkt.ftype, now);
+                        } else {
+                            continue;
                         }
-                        ingest(shared, &pkt);
+                        rx_packets.fetch_add(1, Ordering::Relaxed);
+                        last_rx = Some(now);
                     }
                 }
                 // TimedOut es el caso normal del puerto serie (timeout de 5 ms);
@@ -469,10 +499,18 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
             }
         }
 
+        let fresh_stats = stats
+            .filter(|(t, _)| now.duration_since(*t) <= LINK_LOST)
+            .map(|(_, st)| st);
+        let fresh_fc = telemetry.recent(now);
+        let confirmed = fresh_fc && fresh_stats.is_some_and(|st| st.uplink_lq > 0);
         // --- TX: canales a 100 Hz.
         if now >= next_send {
             next_send = now + Duration::from_millis(SEND_INTERVAL_MS);
-            let ch = build_channels(shared, arm_channel, land_hold);
+            if stop.load(Ordering::Acquire) {
+                break;
+            }
+            let ch = build_channels(shared, arm_channel, land_hold, confirmed, &mut active_slot);
             let payload = crsf::encode_channels(&ch);
             let frame = crsf::frame(crsf::TYPE_CHANNELS, &payload);
             if port.write_all(&frame).is_ok() {
@@ -480,6 +518,13 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
                 let mut s = shared.snapshot.lock().unwrap();
                 let a = &ch;
                 s.last_sticks = [a[0], a[1], a[2], a[3]];
+                s.dry = active_slot.is_none();
+            } else {
+                let mut s = shared.snapshot.lock().unwrap();
+                s.stage = Stage::Error;
+                s.status_text = "CRSF · error de escritura".into();
+                s.error = s.status_text.clone();
+                break;
             }
             // Un módulo que no contesta no tiene por qué seguir recibiendo
             // órdenes: si está mudo se para el envío y manda su failsafe.
@@ -496,14 +541,21 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
         }
 
         // --- Snapshot.
-        publish_crsf(shared, tx_packets, rx_packets, now, t0, last_rx, stats);
+        publish_crsf(
+            shared,
+            tx_packets,
+            rx_packets,
+            now,
+            t0,
+            last_rx,
+            (fresh_stats, &telemetry),
+        );
         std::thread::sleep(Duration::from_millis(2));
     }
 
     // Al salir: canales al centro y ARM abajo UNA vez, para no dejar el modelo
     // armado si se cierra la app. Si el puerto ya falló, se ignora.
-    let mut safe = [crsf::CH_CENTER; 16];
-    safe[arm_channel] = crsf::axis_to_channel(-1.0);
+    let safe = safe_channels(arm_channel);
     let _ = port.write_all(&crsf::frame(
         crsf::TYPE_CHANNELS,
         &crsf::encode_channels(&safe),
@@ -523,44 +575,97 @@ fn neutral_osd() -> crate::flight::Osd {
 }
 
 /// Aplica una trama recibida al snapshot.
-fn ingest(shared: &Arc<Shared>, pkt: &crsf::Packet) {
+fn ingest(shared: &Arc<Shared>, pkt: &crsf::Packet) -> bool {
     let mut s = shared.snapshot.lock().unwrap();
     match pkt.ftype {
         crsf::TYPE_ATTITUDE => {
-            if let Some((pitch, roll, yaw)) = crsf::decode_attitude(&pkt.payload) {
-                let mut osd = s.osd.take().unwrap_or_else(neutral_osd);
-                osd.pitch = pitch;
-                osd.roll = roll;
-                osd.yaw = yaw;
-                s.osd = Some(osd);
-            }
+            let Some((pitch, roll, yaw)) = crsf::decode_attitude(&pkt.payload) else {
+                return false;
+            };
+            let osd = s.osd.get_or_insert_with(neutral_osd);
+            osd.pitch = pitch;
+            osd.roll = roll;
+            osd.yaw = yaw;
         }
         crsf::TYPE_BATTERY => {
-            if let Some((v, _a, _mah, pct)) = crsf::decode_battery(&pkt.payload) {
-                s.batt = Some(crate::flight::Battery {
-                    voltage_mv: (v * 1000.0) as u32,
-                    current_ma: 0,
-                    full_mah: 0,
-                    remain_mah: 0,
-                    temp_raw: 0,
-                    cells: 0,
-                    soc: pct,
-                });
-            }
+            let Some((v, _a, _mah, pct)) = crsf::decode_battery(&pkt.payload) else {
+                return false;
+            };
+            s.batt = Some(crate::flight::Battery {
+                voltage_mv: (v * 1000.0) as u32,
+                current_ma: 0,
+                full_mah: 0,
+                remain_mah: 0,
+                temp_raw: 0,
+                cells: 0,
+                soc: pct,
+            });
         }
-        // Las estadísticas las consume el lazo (no van al snapshot directamente).
-        crsf::TYPE_LINK_STATS => {}
         crsf::TYPE_GPS => {
-            if let Some((lat, lon, sats, alt)) = crsf::decode_gps(&pkt.payload) {
-                let mut osd = s.osd.take().unwrap_or_else(neutral_osd);
-                osd.lat = lat;
-                osd.lon = lon;
-                osd.sats = sats;
-                osd.height_m = alt;
-                s.osd = Some(osd);
+            let Some((lat, lon, sats, alt)) = crsf::decode_gps(&pkt.payload) else {
+                return false;
+            };
+            let osd = s.osd.get_or_insert_with(neutral_osd);
+            osd.lat = lat;
+            osd.lon = lon;
+            osd.sats = sats;
+            osd.height_m = alt;
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// Las estadísticas del módulo siguen llegando aunque deje de emitir el dron.
+/// Cada sensor caduca por separado. GPS y batería suelen actualizarse más
+/// despacio que la actitud, pero no amplían la ventana para activar control.
+#[derive(Default)]
+struct TelemetryAge {
+    attitude: Option<Instant>,
+    gps: Option<Instant>,
+    battery: Option<Instant>,
+}
+
+impl TelemetryAge {
+    fn record(&mut self, kind: u8, now: Instant) {
+        match kind {
+            crsf::TYPE_ATTITUDE => self.attitude = Some(now),
+            crsf::TYPE_GPS => self.gps = Some(now),
+            crsf::TYPE_BATTERY => self.battery = Some(now),
+            _ => {}
+        }
+    }
+
+    fn recent(&self, now: Instant) -> bool {
+        [self.attitude, self.gps, self.battery]
+            .into_iter()
+            .flatten()
+            .any(|t| now.duration_since(t) <= LINK_LOST)
+    }
+
+    fn expire(&self, s: &mut Snapshot, now: Instant) {
+        let age = |when: Option<Instant>| when.map(|t| now.duration_since(t));
+        let attitude = age(self.attitude).filter(|dt| *dt <= LINK_LOST);
+        let gps = age(self.gps).is_some_and(|dt| dt <= LINK_GONE);
+        s.osd_age_s = attitude.map(|dt| dt.as_secs_f64());
+        if age(self.battery).is_none_or(|dt| dt > LINK_GONE) {
+            s.batt = None;
+        }
+        if !gps && attitude.is_none() {
+            s.osd = None;
+        } else if let Some(osd) = &mut s.osd {
+            if !gps {
+                osd.lat = 0.0;
+                osd.lon = 0.0;
+                osd.height_m = 0.0;
+                osd.sats = 0;
+            }
+            if attitude.is_none() {
+                osd.pitch = 0.0;
+                osd.roll = 0.0;
+                osd.yaw = 0.0;
             }
         }
-        _ => {}
     }
 }
 
@@ -571,9 +676,11 @@ fn publish_crsf(
     now: Instant,
     t0: Instant,
     last_rx: Option<Instant>,
-    stats: crsf::LinkStats,
+    (stats, telemetry): (Option<crsf::LinkStats>, &TelemetryAge),
 ) {
     let mut s = shared.snapshot.lock().unwrap();
+    telemetry.expire(&mut s, now);
+    s.link_health = None;
     if s.stage == Stage::Error {
         return;
     }
@@ -586,7 +693,21 @@ fn publish_crsf(
         .map(|a| a <= LINK_LOST.as_secs_f64())
         .unwrap_or(false);
     if live {
+        if !telemetry.recent(now) {
+            s.stage = Stage::Connecting;
+            s.status_text = "CRSF · esperando telemetría del dron".into();
+            return;
+        }
         s.stage = Stage::Live;
+        let Some(stats) = stats else {
+            s.status_text = "CRSF · sin estadísticas recientes de radio".into();
+            return;
+        };
+        if stats.uplink_lq == 0 {
+            s.stage = Stage::Connecting;
+            s.status_text = "CRSF · sin enlace de radio".into();
+            return;
+        }
         s.status_text = format!("ELRS {:.0} % · {} dBm", stats.uplink_lq, stats.rssi_dbm());
         // Salud del enlace con los datos que este transporte sí tiene: edad de
         // la última trama y calidad del módulo (LQ) como si fuera la cadencia.
@@ -622,6 +743,65 @@ mod tests {
     }
 
     #[test]
+    fn module_frames_never_refresh_the_aircraft_sensors() {
+        let sess = session();
+        let shared = &sess.shared;
+        let mut ages = TelemetryAge::default();
+        let t = Instant::now();
+        for (kind, payload) in [
+            (crsf::TYPE_ATTITUDE, vec![1; 6]),
+            (crsf::TYPE_GPS, vec![2; 15]),
+            (crsf::TYPE_BATTERY, vec![1; 8]),
+        ] {
+            assert!(ingest(
+                shared,
+                &crsf::Packet {
+                    ftype: kind,
+                    payload
+                }
+            ));
+            ages.record(kind, t);
+        }
+        let count = AtomicU64::new(1);
+        let publish = |now, ages: &TelemetryAge| {
+            let stats = crsf::LinkStats {
+                uplink_lq: 95,
+                ..Default::default()
+            };
+            publish_crsf(
+                shared,
+                &count,
+                &count,
+                now,
+                t,
+                Some(now),
+                (Some(stats), ages),
+            );
+            shared.snapshot.lock().unwrap().clone()
+        };
+        let live = publish(t, &ages);
+        assert!(live.link_health.is_some() && live.osd_age_s.is_some());
+        let lost = publish(t + Duration::from_secs(1), &ages);
+        assert_eq!(lost.stage, Stage::Connecting);
+        assert!(lost.link_health.is_none() && lost.osd_age_s.is_none());
+        assert_eq!(lost.osd.unwrap().sats, 2);
+        let later = t + Duration::from_secs(4);
+        let expired = publish(later, &ages);
+        assert!(expired.osd.is_none() && expired.batt.is_none());
+        ages.record(crsf::TYPE_ATTITUDE, later);
+        assert!(ingest(
+            shared,
+            &crsf::Packet {
+                ftype: crsf::TYPE_ATTITUDE,
+                payload: vec![1; 6]
+            }
+        ));
+        let back = publish(later, &ages);
+        assert!(back.osd_age_s.is_some() && back.batt.is_none());
+        assert_eq!(back.osd.unwrap().sats, 0);
+    }
+
+    #[test]
     fn capabilities_are_honest_about_what_crsf_cannot_do() {
         let d = CrsfDriver::new("COM1", 0, 5);
         let c = d.capabilities();
@@ -636,8 +816,9 @@ mod tests {
     fn seguro_centers_sticks_and_drops_the_arm_channel() {
         let s = session();
         s.shared.controls.lock().unwrap().dry = true;
-        let ch = build_channels(&s.shared, s.arm_channel, false);
-        for v in &ch[..4] {
+        let ch = build_channels(&s.shared, s.arm_channel, false, true, &mut None);
+        assert_eq!(ch[2], crsf::axis_to_channel(-1.0));
+        for v in [&ch[0], &ch[1], &ch[3]] {
             assert_eq!(*v, crsf::CH_CENTER, "con SEGURO los ejes van al centro");
         }
         assert_eq!(
@@ -648,19 +829,78 @@ mod tests {
     }
 
     #[test]
-    fn armed_channel_goes_up_when_control_is_live() {
+    fn missing_gamepad_blocks_arm() {
         let s = session();
         s.shared.controls.lock().unwrap().dry = false;
-        let ch = build_channels(&s.shared, s.arm_channel, false);
-        assert_eq!(ch[4], crsf::axis_to_channel(1.0));
+        let ch = build_channels(&s.shared, s.arm_channel, false, true, &mut None);
+        assert_eq!(ch[4], crsf::axis_to_channel(-1.0));
     }
 
+    struct SimPad(std::sync::Mutex<crate::sticks::GamepadReading>);
+    impl crate::sticks::GamepadProvider for SimPad {
+        fn read_full(&self) -> Option<crate::sticks::GamepadReading> {
+            Some(*self.0.lock().unwrap())
+        }
+        fn rumble(&self, _: f64, _: u32) {}
+    }
     #[test]
-    fn land_hold_pushes_throttle_to_minimum() {
-        let s = session();
-        s.shared.controls.lock().unwrap().dry = false;
-        let ch = build_channels(&s.shared, s.arm_channel, true);
-        assert!(ch[2] < crsf::CH_CENTER, "gas abajo al aterrizar");
+    fn control_requires_fresh_data_same_pad_and_low_throttle_in_each_mode() {
+        for mode in [1, 2] {
+            for inverted in [false, true] {
+                let pad = Arc::new(SimPad(std::sync::Mutex::new(
+                    crate::sticks::GamepadReading {
+                        lx: 0.0,
+                        ly: 0.0,
+                        rx: 0.0,
+                        ry: 0.0,
+                        lt: 0.0,
+                        rt: 0.0,
+                        buttons: 0,
+                        packet: 1,
+                        slot: Some(0),
+                    },
+                )));
+                let mut cfg =
+                    SessionConfig::new(Arc::new(LogSink::new(&std::env::temp_dir())), pad.clone());
+                cfg.dry = false;
+                cfg.settings.mode = mode;
+                cfg.settings.invert_throttle = inverted;
+                let s = CrsfSession::for_test(cfg);
+                let mut slot = None;
+                let low = crsf::axis_to_channel(-1.0);
+                assert!(s.snapshot().dry);
+                s.set_dry(false);
+                assert_eq!(build_channels(&s.shared, 4, false, true, &mut slot)[4], low);
+                {
+                    let mut p = pad.0.lock().unwrap();
+                    let gas = if inverted { 1.0 } else { -1.0 };
+                    if mode == 1 {
+                        p.ry = gas;
+                    } else {
+                        p.ly = gas;
+                    }
+                }
+                s.set_dry(false);
+                assert_eq!(
+                    build_channels(&s.shared, 4, false, false, &mut slot)[4],
+                    low
+                );
+                assert_eq!(build_channels(&s.shared, 4, false, true, &mut slot)[4], low);
+                s.set_dry(false);
+                let channels = build_channels(&s.shared, 4, false, true, &mut slot);
+                assert_eq!(channels[2], low);
+                assert!(channels[4] > crsf::CH_CENTER);
+                {
+                    let mut p = pad.0.lock().unwrap();
+                    p.ly = 1.0;
+                    p.ry = 1.0;
+                }
+                assert_eq!(build_channels(&s.shared, 4, true, true, &mut slot)[2], low);
+                pad.0.lock().unwrap().slot = Some(1);
+                assert_eq!(build_channels(&s.shared, 4, false, true, &mut slot)[4], low);
+                assert!(s.shared.controls.lock().unwrap().dry);
+            }
+        }
     }
 
     #[test]

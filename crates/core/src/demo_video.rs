@@ -5,17 +5,28 @@
 //! avistamientos, grabación— sin dron, con imagen que se mueve y no un degradado
 //! sintético. El vídeo se lee con ffmpeg y se reproduce en bucle.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
 use crate::video::VideoWorker;
+
+/// El reloj sigue los frames entregados, no el reloj de la interfaz.
+struct Playback {
+    position: AtomicU64,
+    jump: AtomicU64,
+    paused: AtomicBool,
+    fallback: AtomicBool,
+}
+
+const CONTINUE: u64 = u64::MAX;
 
 /// Estado de la demo de vídeo.
 pub struct DemoVideo {
     stop: Arc<AtomicBool>,
     handle: Option<std::thread::JoinHandle<()>>,
     pub path: String,
+    playback: Arc<Playback>,
 }
 
 impl DemoVideo {
@@ -25,13 +36,44 @@ impl DemoVideo {
     /// la demo nunca deja la pantalla en negro.
     pub fn start(path: String, worker: Arc<VideoWorker>) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
+        let playback = Arc::new(Playback {
+            position: AtomicU64::new(0),
+            jump: AtomicU64::new(CONTINUE),
+            paused: AtomicBool::new(false),
+            fallback: AtomicBool::new(false),
+        });
+        let clock = playback.clone();
         let s = stop.clone();
         let p = path.clone();
         let handle = std::thread::Builder::new()
             .name("cometa-demo-video".into())
-            .spawn(move || engine::play(p, worker, s))
+            .spawn(move || engine::play(p, worker, s, clock))
             .ok();
-        Self { stop, handle, path }
+        Self {
+            stop,
+            handle,
+            path,
+            playback,
+        }
+    }
+
+    pub fn seconds(&self) -> f64 {
+        self.playback.position.load(Ordering::Relaxed) as f64 / 1000.0
+    }
+
+    pub fn seek(&self, ms: u64) {
+        self.playback.jump.store(ms, Ordering::Release);
+        self.playback.paused.store(false, Ordering::Release);
+    }
+
+    pub fn paused(&self) -> bool {
+        self.playback.paused.load(Ordering::Acquire)
+    }
+    pub fn pause(&self, value: bool) {
+        self.playback.paused.store(value, Ordering::Release);
+    }
+    pub fn fallback(&self) -> bool {
+        self.playback.fallback.load(Ordering::Acquire)
     }
 
     pub fn stop(&mut self) {
@@ -54,22 +96,34 @@ mod engine {
     use ffmpeg_next as ffmpeg;
     use std::time::Instant;
 
-    pub(super) fn play(path: String, worker: Arc<VideoWorker>, stop: Arc<AtomicBool>) {
+    pub(super) fn play(
+        path: String,
+        worker: Arc<VideoWorker>,
+        stop: Arc<AtomicBool>,
+        clock: Arc<Playback>,
+    ) {
         // Bucle: al acabar el vídeo se vuelve a empezar. Es una demo.
         while !stop.load(Ordering::SeqCst) {
             if path.is_empty() || !std::path::Path::new(&path).is_file() {
+                clock.fallback.store(true, Ordering::Release);
                 synthetic(&worker, &stop);
                 continue;
             }
-            if !play_once(&path, &worker, &stop) {
+            if !play_once(&path, &worker, &stop, &clock) {
                 // No se pudo abrir/decodificar: patrón para no dejar negro.
+                clock.fallback.store(true, Ordering::Release);
                 synthetic(&worker, &stop);
             }
         }
     }
 
     /// Reproduce el fichero una vez. Devuelve false si no pudo.
-    fn play_once(path: &str, worker: &Arc<VideoWorker>, stop: &Arc<AtomicBool>) -> bool {
+    fn play_once(
+        path: &str,
+        worker: &Arc<VideoWorker>,
+        stop: &Arc<AtomicBool>,
+        clock: &Playback,
+    ) -> bool {
         crate::decode::init_ffmpeg_public();
         let Ok(mut ictx) = ffmpeg::format::input(&path) else {
             return false;
@@ -91,6 +145,12 @@ mod engine {
         let mut t0: Option<Instant> = None;
         let mut pts0: Option<f64> = None;
 
+        let jump = clock.jump.swap(CONTINUE, Ordering::AcqRel);
+        if jump != CONTINUE && jump > 0 {
+            let at = jump.saturating_mul(1000).min(i64::MAX as u64) as i64;
+            let _ = ictx.seek(at, ..at);
+        }
+        let mut delivered = false;
         for (s, packet) in ictx.packets() {
             if stop.load(Ordering::SeqCst) {
                 return true;
@@ -98,13 +158,27 @@ mod engine {
             if s.index() != index {
                 continue;
             }
-            let pts = packet.pts().unwrap_or(0) as f64 * f64::from(tb);
+
             if decoder.send_packet(&packet).is_err() {
                 continue;
             }
             let mut frame = ffmpeg::frame::Video::empty();
             while decoder.receive_frame(&mut frame).is_ok() {
-                if scaler.is_none() {
+                let pts = frame
+                    .timestamp()
+                    .or_else(|| frame.pts())
+                    .or_else(|| packet.pts())
+                    .unwrap_or(0) as f64
+                    * f64::from(tb);
+                if jump != CONTINUE && pts * 1000.0 + 1.0 < jump as f64 {
+                    continue;
+                }
+                if scaler.as_ref().is_none_or(|sc| {
+                    let i = sc.input();
+                    i.width != frame.width()
+                        || i.height != frame.height()
+                        || i.format != frame.format()
+                }) {
                     scaler = ffmpeg::software::scaling::Context::get(
                         frame.format(),
                         frame.width(),
@@ -123,22 +197,44 @@ mod engine {
                 }
                 // Ritmo de reproducción: si el frame va por delante del reloj,
                 // se espera, para que la demo dure lo que el vídeo.
-                let now = Instant::now();
-                let base = *t0.get_or_insert(now);
+                let base = t0.get_or_insert_with(Instant::now);
                 let p0 = *pts0.get_or_insert(pts);
-                let goal = Duration::from_secs_f64((pts - p0).max(0.0));
-                let elapsed = now.saturating_duration_since(base);
-                if goal > elapsed {
-                    std::thread::sleep(goal - elapsed);
+                let goal = Duration::from_secs_f64((pts - p0).clamp(0.0, 86400.0));
+                while base.elapsed() < goal || clock.paused.load(Ordering::Acquire) {
+                    if stop.load(Ordering::Acquire)
+                        || clock.jump.load(Ordering::Acquire) != CONTINUE
+                    {
+                        return true;
+                    }
+                    if clock.paused.load(Ordering::Acquire) {
+                        let paused = Instant::now();
+                        std::thread::sleep(Duration::from_millis(12));
+                        *base += paused.elapsed();
+                    } else {
+                        std::thread::sleep(
+                            goal.saturating_sub(base.elapsed())
+                                .min(Duration::from_millis(8)),
+                        );
+                    }
                 }
+                if clock.jump.load(Ordering::Acquire) != CONTINUE {
+                    return true;
+                }
+                let Some(data) = crate::video::packed_rgb(&rgb) else {
+                    continue;
+                };
+                delivered = true;
+                clock
+                    .position
+                    .store((pts.max(0.0) * 1000.0) as u64, Ordering::Relaxed);
                 *worker.frame_slot.lock().unwrap() = Some(crate::video::RgbFrame {
-                    rgb: rgb.data(0).to_vec(),
+                    rgb: data,
                     width: rgb.width(),
                     height: rgb.height(),
                 });
             }
         }
-        true
+        delivered
     }
 
     /// Patrón animado cuando no hay vídeo: bandas que se desplazan.
@@ -173,7 +269,13 @@ mod engine {
 
     /// Sin ffmpeg no hay decodificador: patrón simple, para que la demo siga
     /// sirviendo de banco de pruebas de la interfaz.
-    pub(super) fn play(_path: String, worker: Arc<VideoWorker>, stop: Arc<AtomicBool>) {
+    pub(super) fn play(
+        _path: String,
+        worker: Arc<VideoWorker>,
+        stop: Arc<AtomicBool>,
+        clock: Arc<Playback>,
+    ) {
+        clock.fallback.store(true, Ordering::Release);
         while !stop.load(Ordering::SeqCst) {
             *worker.frame_slot.lock().unwrap() = Some(crate::demo::gradient_frame(640, 360));
             std::thread::sleep(Duration::from_millis(40));

@@ -76,12 +76,9 @@ fn channels_go_out_and_telemetry_comes_in() {
                 for pkt in parser.push(&buf[..n]) {
                     if pkt.ftype == crsf::TYPE_CHANNELS {
                         let ch = crsf::decode_channels(&pkt.payload).expect("22 bytes");
-                        // Control armado (dry=false): el AUX debe ir arriba.
-                        assert!(
-                            ch[4] > crsf::CH_CENTER,
-                            "con control armado el AUX va arriba: {}",
-                            ch[4]
-                        );
+                        // Ninguna conexión hereda la petición de ARM del perfil.
+                        assert_eq!(ch[4], crsf::axis_to_channel(-1.0));
+                        assert_eq!(ch[2], crsf::axis_to_channel(-1.0));
                         saw_channels = true;
                     }
                 }
@@ -127,7 +124,8 @@ fn seguro_centers_the_sticks() {
     stop.store(true, Ordering::SeqCst);
     let _ = h.join();
     let ch = ch.expect("debe llegar un frame de canales");
-    for v in &ch[..4] {
+    assert_eq!(ch[2], crsf::axis_to_channel(-1.0));
+    for v in [&ch[0], &ch[1], &ch[3]] {
         assert_eq!(*v, crsf::CH_CENTER, "SEGURO: ejes al centro");
     }
     assert!(ch[4] < crsf::CH_CENTER, "SEGURO: ARM abajo");
@@ -169,10 +167,7 @@ fn link_statistics_reach_the_snapshot() {
     let (_session, shared, stop) = session_and_shared(false);
     let h = run(shared.clone(), stop.clone(), driver_side);
 
-    // 0x14 ELRS: rssi 62 (=-62 dBm), LQ 97 %, SNR 8, antena 0, modo 1,
-    // potencia 3 (100 mW), downlink rssi, downlink LQ 88, SNR 5, ant2.
-    let mut payload = vec![62, 97, 8, 0, 1, 3, 0];
-    payload.extend_from_slice(&[70, 88, 5, 0]);
+    let payload = [62, 70, 97, 8, 0, 1, 3, 70, 88, 5];
     let deadline = Instant::now() + Duration::from_secs(3);
     let mut ok = false;
     while Instant::now() < deadline {
@@ -197,4 +192,25 @@ fn link_statistics_reach_the_snapshot() {
         snap.link_health.is_some(),
         "debe publicarse la salud del enlace"
     );
+}
+
+#[test]
+fn echo_noise_and_invalid_payloads_do_not_prove_a_link() {
+    let (mut peer, port) = pair();
+    let (_, shared, stop) = session_and_shared(false);
+    let h = run(shared.clone(), stop.clone(), port);
+    let mut bad = crsf::frame(crsf::TYPE_ATTITUDE, &[0; 6]);
+    *bad.last_mut().unwrap() ^= 1;
+    for _ in 0..10 {
+        let _ = peer.write_all(&[0xAA, 0, 1, 2, 3]);
+        let _ = peer.write_all(&bad);
+        let _ = peer.write_all(&crsf::frame(crsf::TYPE_BATTERY, &[0; 2]));
+        let _ = peer.write_all(&crsf::frame(crsf::TYPE_CHANNELS, &[0; 22]));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    stop.store(true, Ordering::SeqCst);
+    h.join().unwrap();
+    let s = shared.snapshot.lock().unwrap();
+    assert_eq!(s.rx_packets, 0);
+    assert_ne!(s.stage, Stage::Live);
 }
