@@ -6475,14 +6475,21 @@ mod interaction {
         assert!(app.capture.is_none() && app.controller.idle_for_demo());
 
         let start = Instant::now();
-        while !app.video_live && start.elapsed() < Duration::from_secs(8) {
+        while !app.video_live && start.elapsed() < Duration::from_secs(20) {
             let mut output = ctx.run_ui(RawInput::default(), |ui| {
                 app.take_frame(ui.ctx(), ui.max_rect());
             });
             output.textures_delta.clear();
             std::thread::sleep(Duration::from_millis(12));
         }
-        assert!(app.video_live && app.video_tex.is_some());
+        // 20 s y no 8: el primer fotograma de la demo monta el mundo 3D y la
+        // ortofoto; en el CI de Windows (más lento que un Mac) 8 s iba justo.
+        assert!(
+            app.video_live && app.video_tex.is_some(),
+            "el primer fotograma de la demo no llegó a tiempo (video_live={}, tex={})",
+            app.video_live,
+            app.video_tex.is_some()
+        );
         for fullscreen in [false, true] {
             app.fullscreen = fullscreen;
             key(&mut app, &ctx, Key::F8);
