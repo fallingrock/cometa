@@ -82,8 +82,7 @@ pub struct ModelSpec {
     pub providers: Vec<String>,
     #[serde(default)]
     pub default: bool,
-    /// Licencia de LOS PESOS (no del código). YOLO26 es AGPL-3.0; RF-DETR/D-FINE
-    /// son Apache-2.0. Se declara para que la decisión sea un dato.
+    /// Licencia declarada por el proyecto que publica los pesos.
     #[serde(default)]
     pub license: Option<String>,
 }
@@ -113,6 +112,7 @@ pub struct Manifest {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Availability {
     Available,
+    Unsupported,
     Missing,
     /// El fichero está pero no coincide con lo declarado.
     BadHash {
@@ -134,6 +134,7 @@ impl Availability {
     pub fn reason(&self) -> String {
         match self {
             Availability::Available => String::new(),
+            Availability::Unsupported => "formato sin soporte en directo".into(),
             Availability::Missing => "falta el fichero del modelo".into(),
             Availability::BadHash { expected, actual } => format!(
                 "sha256 no coincide (esperado {}…, real {}…)",
@@ -194,6 +195,19 @@ pub fn load_manifest(path: &Path) -> Result<Manifest, String> {
         if ids.insert(spec.id.clone(), ()).is_some() {
             return Err(format!("id duplicado en el manifest: {}", spec.id));
         }
+        if !valid_file_name(&spec.file) {
+            return Err("nombre de fichero ONNX no válido".into());
+        }
+        if spec
+            .sha256
+            .as_ref()
+            .is_some_and(|s| s.len() != 64 || !s.bytes().all(|b| b.is_ascii_hexdigit()))
+        {
+            return Err("SHA-256 no válido".into());
+        }
+        if spec.imgsz > 2048 {
+            return Err("resolución de entrada excesiva".into());
+        }
         if spec.imgsz == 0 {
             return Err(format!("imgsz 0 en {}", spec.id));
         }
@@ -204,60 +218,56 @@ pub fn load_manifest(path: &Path) -> Result<Manifest, String> {
     Ok(m)
 }
 
-/// Manifest por defecto, equivalente al enum actual (fallback si falta el fichero).
 pub fn builtin_manifest() -> Manifest {
-    Manifest {
-        version: 1,
-        models: vec![
-            ModelSpec {
-                id: "yolo26m-bambi".into(),
-                display_name: "YOLO26m (propio)".into(),
-                file: crate::detect::MODEL_NAME.into(),
-                sha256: None,
-                size_bytes: None,
-                task: Task::Detect,
-                classes: vec!["animal".into()],
-                imgsz: crate::detect::SIZE,
-                conf_threshold: 0.25,
-                preprocess: Preprocess::Letterbox114,
-                output_format: "yolo-end2end".into(),
-                providers: default_providers(),
-                default: true,
-                license: Some("AGPL-3.0 (Ultralytics YOLO26)".into()),
-            },
-            ModelSpec {
-                id: "megadetector-mit".into(),
-                display_name: "MegaDetector V6 MIT".into(),
-                file: "megadetector-mit.onnx".into(),
-                sha256: None,
-                size_bytes: None,
-                task: Task::Detect,
-                classes: vec!["animal".into(), "person".into(), "vehicle".into()],
-                imgsz: crate::detect::SIZE,
-                conf_threshold: 0.25,
-                preprocess: Preprocess::Letterbox114,
-                output_format: "yolo-end2end".into(),
-                providers: default_providers(),
-                default: false,
-                license: Some("MIT".into()),
-            },
-            ModelSpec {
-                id: "rfdetr-medium".into(),
-                display_name: "RF-DETR Medium".into(),
-                file: "rfdetr-medium.onnx".into(),
-                sha256: None,
-                size_bytes: None,
-                task: Task::Detect,
-                classes: vec!["animal".into(), "person".into(), "vehicle".into()],
-                imgsz: crate::detect::SIZE,
-                conf_threshold: 0.25,
-                preprocess: Preprocess::StretchImagenetInGraph,
-                output_format: "rfdetr".into(),
-                providers: default_providers(),
-                default: false,
-                license: Some("Apache-2.0".into()),
-            },
-        ],
+    serde_json::from_str(include_str!("../../../../models/manifest.json"))
+        .expect("manifest integrado validado en tests")
+}
+
+pub fn valid_file_name(file: &str) -> bool {
+    let base = file
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    !base.is_empty()
+        && !matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        && !(base.len() == 4
+            && (base.starts_with("COM") || base.starts_with("LPT"))
+            && base.as_bytes()[3].is_ascii_digit())
+        && file.ends_with(".onnx")
+        && file
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+}
+
+/// Las descargas de la biblioteca siempre usan la ficha embebida, también
+/// al abrir el archivo. En catálogos antiguos completamos los hashes ausentes.
+pub(super) fn merge_builtin(m: &mut Manifest) {
+    for builtin in builtin_manifest().models {
+        if builtin.id == super::library::RGB {
+            m.models
+                .retain(|sp| sp.id != builtin.id && !sp.file.eq_ignore_ascii_case(&builtin.file));
+            m.models.insert(0, builtin);
+        } else if let Some(local) = m
+            .models
+            .iter_mut()
+            .find(|sp| sp.id == builtin.id || sp.file.eq_ignore_ascii_case(&builtin.file))
+        {
+            if local.file == builtin.file && builtin.sha256.is_some() {
+                if local.sha256.is_none() {
+                    local.sha256.clone_from(&builtin.sha256);
+                    local.size_bytes = builtin.size_bytes;
+                }
+                // Los catálogos 0.6 confundían el orden de RF-DETR con el de MDV6.
+                // Solo corregimos el export conocido, nunca pesos personalizados.
+                if builtin.id == "rfdetr-medium" && local.sha256 == builtin.sha256 {
+                    local.classes = builtin.classes;
+                    local.license = builtin.license;
+                }
+            }
+        } else {
+            m.models.push(builtin);
+        }
     }
 }
 
@@ -278,10 +288,22 @@ pub fn discover(manifest: &Manifest, dir: &Path) -> Vec<Discovered> {
         .collect()
 }
 
-fn verify(path: &Path, spec: &ModelSpec) -> Availability {
-    let Ok(md) = std::fs::metadata(path) else {
+pub fn verify(path: &Path, spec: &ModelSpec) -> Availability {
+    if !valid_file_name(&spec.file)
+        || spec.task != Task::Detect
+        || !matches!(
+            spec.output_format.as_str(),
+            "yolo-end2end" | "rfdetr" | "yolo-coco80"
+        )
+    {
+        return Availability::Unsupported;
+    }
+    let Ok(md) = std::fs::symlink_metadata(path) else {
         return Availability::Missing;
     };
+    if !md.is_file() || md.len() == 0 {
+        return Availability::Missing;
+    }
     if let Some(expected) = spec.size_bytes {
         if md.len() != expected {
             return Availability::BadSize {
@@ -306,84 +328,16 @@ fn verify(path: &Path, spec: &ModelSpec) -> Availability {
     Availability::Available
 }
 
-/// sha256 de un fichero, en minúsculas hex. Sin dependencia extra: implementación
-/// propia (un SHA-256 correcto son ~60 líneas y evita añadir un crate por esto).
+/// Mantiene acotada la memoria incluso con varios modelos grandes.
 pub fn sha256_file(path: &Path) -> Option<String> {
-    let data = std::fs::read(path).ok()?;
-    Some(sha256_hex(&data))
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    let mut file = std::fs::File::open(path).ok()?;
+    std::io::copy(&mut file, &mut hash).ok()?;
+    Some(format!("{:x}", hash.finalize()))
 }
 
-/// SHA-256 (FIPS 180-4) en hex minúsculas.
-pub fn sha256_hex(data: &[u8]) -> String {
-    const K: [u32; 64] = [
-        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
-        0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
-        0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
-        0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
-        0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
-        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
-        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
-        0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
-        0xc67178f2,
-    ];
-    let mut h: [u32; 8] = [
-        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
-        0x5be0cd19,
-    ];
-    let mut msg = data.to_vec();
-    let bit_len = (data.len() as u64) * 8;
-    msg.push(0x80);
-    while msg.len() % 64 != 56 {
-        msg.push(0);
-    }
-    msg.extend_from_slice(&bit_len.to_be_bytes());
-    for chunk in msg.chunks(64) {
-        let mut w = [0u32; 64];
-        for (i, word) in chunk.chunks(4).enumerate().take(16) {
-            w[i] = u32::from_be_bytes([word[0], word[1], word[2], word[3]]);
-        }
-        for i in 16..64 {
-            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
-            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-            w[i] = w[i - 16]
-                .wrapping_add(s0)
-                .wrapping_add(w[i - 7])
-                .wrapping_add(s1);
-        }
-        let (mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh) =
-            (h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7]);
-        for i in 0..64 {
-            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
-            let ch = (e & f) ^ ((!e) & g);
-            let t1 = hh
-                .wrapping_add(s1)
-                .wrapping_add(ch)
-                .wrapping_add(K[i])
-                .wrapping_add(w[i]);
-            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
-            let maj = (a & b) ^ (a & c) ^ (b & c);
-            let t2 = s0.wrapping_add(maj);
-            hh = g;
-            g = f;
-            f = e;
-            e = d.wrapping_add(t1);
-            d = c;
-            c = b;
-            b = a;
-            a = t1.wrapping_add(t2);
-        }
-        h[0] = h[0].wrapping_add(a);
-        h[1] = h[1].wrapping_add(b);
-        h[2] = h[2].wrapping_add(c);
-        h[3] = h[3].wrapping_add(d);
-        h[4] = h[4].wrapping_add(e);
-        h[5] = h[5].wrapping_add(f);
-        h[6] = h[6].wrapping_add(g);
-        h[7] = h[7].wrapping_add(hh);
-    }
-    h.iter().map(|v| format!("{v:08x}")).collect()
-}
+pub use crate::update::sha256_hex;
 
 #[cfg(test)]
 mod tests {
@@ -410,6 +364,37 @@ mod tests {
 
     /// SHA-256 contra los vectores oficiales de FIPS 180-4. Sin esto, un hash
     /// mal implementado dejaría pasar ficheros corruptos (o rechazaría los buenos).
+    #[test]
+    fn old_catalog_keeps_local_entries_and_cannot_redirect_the_rgb_weight() {
+        let mut m = builtin_manifest();
+        m.models[0].file = "other.onnx".into();
+        m.models[1].sha256 = None;
+        let rf = m
+            .models
+            .iter_mut()
+            .find(|s| s.id == "rfdetr-medium")
+            .unwrap();
+        rf.classes.swap(0, 1);
+        rf.sha256 = None;
+        m.models.push(spec("private", "private.onnx"));
+        merge_builtin(&mut m);
+        assert_eq!(m.models[0].file, "yolo26n-coco.onnx");
+        assert!(m.models[1].sha256.is_some());
+        let rf = m.models.iter().find(|s| s.id == "rfdetr-medium").unwrap();
+        assert_eq!(rf.classes, ["person", "animal", "vehicle"]);
+        assert_eq!(
+            m.models
+                .iter()
+                .filter(|sp| sp.id == super::super::library::RGB)
+                .count(),
+            1
+        );
+        assert!(m
+            .models
+            .iter()
+            .any(|sp| sp.id == "private" && sp.sha256.is_none()));
+    }
+
     #[test]
     fn sha256_matches_fips_vectors() {
         assert_eq!(
@@ -574,13 +559,38 @@ mod tests {
     /// El manifest embebido debe cubrir lo que el enum hacía: si falta el
     /// fichero, la app sigue funcionando igual que antes.
     #[test]
+    fn rejects_paths_and_reserved_devices() {
+        for name in [
+            "a/b.onnx",
+            "../a.onnx",
+            "x\\y.onnx",
+            "AUX.onnx",
+            "com1.onnx",
+            "C:x.onnx",
+            "file.bin",
+            "",
+        ] {
+            assert!(!valid_file_name(name));
+        }
+        assert!(builtin_manifest()
+            .models
+            .iter()
+            .all(|m| valid_file_name(&m.file)));
+    }
+
+    #[test]
     fn builtin_manifest_matches_the_old_enum() {
         let m = builtin_manifest();
         let ids: Vec<&str> = m.models.iter().map(|s| s.id.as_str()).collect();
-        assert_eq!(
-            ids,
-            vec!["yolo26m-bambi", "megadetector-mit", "rfdetr-medium"]
-        );
+        for name in [
+            "yolo26m-bambi",
+            "megadetector-mit",
+            "rfdetr-medium",
+            "yolo26n-coco",
+            "m1-vigilancia",
+        ] {
+            assert!(ids.contains(&name));
+        }
         let dflt: Vec<&str> = m
             .models
             .iter()
@@ -594,7 +604,8 @@ mod tests {
         let yolo = m.models.iter().find(|s| s.id == "yolo26m-bambi").unwrap();
         assert!(!yolo.preprocess.stretches());
         // Licencias declaradas por peso: la decisión legal es un dato.
-        assert!(rf.license.as_deref().unwrap_or("").contains("Apache"));
+        assert_eq!(rf.license.as_deref(), Some("MIT (DroneMegaDetector)"));
+        assert_eq!(rf.classes, ["person", "animal", "vehicle"]);
         assert!(yolo.license.as_deref().unwrap_or("").contains("AGPL"));
     }
 }

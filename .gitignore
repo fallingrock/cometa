@@ -4,6 +4,9 @@
 **/__pycache__/
 *.pyc
 
-# ONNX de FAUNA: se reparten por HF (josete734/cometa-detector), no por git.
+# Los pesos y las descargas parciales se instalan localmente desde Visión.
+/models/*.onnx
+/models/*.onnx.data
+/models/*.part
 cometa-rs/models/
 modelenv/

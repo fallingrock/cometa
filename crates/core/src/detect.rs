@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use crate::encounters::{Box, EncounterEvent, EncounterTracker};
 
+pub mod library;
 /// Manifest declarativo de detectores (fuente de verdad desde 9-dic-2026).
 pub mod manifest;
 pub mod modes;
@@ -38,11 +39,7 @@ pub struct DetectionResult {
     pub h: u32,
 }
 
-/// Modelo FAUNA activo. `Own` = YOLO26m afinado (poc-m640-fp16.onnx).
-/// Los alternativos (MegaDetector V6 MIT, RF-DETR Medium de DroneMegaDetector)
-/// comparten post-proceso y clases (animal/person/vehicle), solo cambia el ONNX.
-///
-/// Clase `animal` en esos modelos multi-clase (COCO/MegaDetector).
+/// Índice de animal en MDV6. En DroneMegaDetector la clase 0 es persona.
 pub const ANIMAL_CLASS: usize = 0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
@@ -92,7 +89,13 @@ impl FaunaModel {
 /// Fábrica: crea el detector ONNX del modelo pedido. La carga real es perezosa
 /// (OnnxDetector::load); aquí solo se elige la ruta.
 pub fn load_detector(kind: FaunaModel) -> OnnxDetector {
-    OnnxDetector::new(Some(model_path_for(kind)))
+    let mut detector = OnnxDetector::new(Some(model_path_for(kind)));
+    detector.only_class = match kind {
+        FaunaModel::Own => None,
+        FaunaModel::MegaDetectorMit => Some(ANIMAL_CLASS),
+        FaunaModel::DroneMegaDetector => Some(1),
+    };
+    detector
 }
 
 /// Clases del modelo activo, en el orden de salida (el índice es el class id).
@@ -138,11 +141,29 @@ impl DetectorClasses {
 /// (la detección es informativa), en vez de caerse por un modelo roto.
 pub struct SafeDetector {
     inner: OnnxDetector,
+    // Índice del modelo → índice de la leyenda que comparten todos los motores.
+    class_map: Option<Vec<Option<usize>>>,
 }
 
 impl SafeDetector {
     pub fn new(inner: OnnxDetector) -> Self {
-        Self { inner }
+        Self {
+            inner,
+            class_map: None,
+        }
+    }
+
+    pub fn configured(
+        spec: &ModelSpec,
+        path: PathBuf,
+        mode: DetectMode,
+        classes: &mut Vec<String>,
+    ) -> Self {
+        let map = library::class_map(spec, mode, classes);
+        Self {
+            inner: OnnxDetector::from_spec(spec, path),
+            class_map: Some(map),
+        }
     }
 }
 
@@ -166,7 +187,20 @@ impl Detector for SafeDetector {
         if self.inner.unavailable_reason_not_empty() {
             return Ok(Vec::new());
         }
-        Ok(self.inner.detect(data, w, h, conf).unwrap_or_default())
+        let mut boxes = self.inner.detect(data, w, h, conf)?;
+        if let Some(map) = &self.class_map {
+            boxes.retain_mut(|b| {
+                if !b.iter().all(|x| x.is_finite()) || b[5] < 0.0 || b[5].fract() != 0.0 {
+                    return false;
+                }
+                let Some(Some(index)) = map.get(b[5] as usize) else {
+                    return false;
+                };
+                b[5] = *index as f64;
+                true
+            });
+        }
+        Ok(boxes)
     }
 }
 
@@ -193,7 +227,8 @@ impl Catalog {
     pub fn load() -> Self {
         let path = manifest::manifest_path();
         match manifest::load_manifest(&path) {
-            Ok(m) => {
+            Ok(mut m) => {
+                manifest::merge_builtin(&mut m);
                 let models = manifest::discover(&m, &manifest::models_dir());
                 Self {
                     models,
@@ -240,11 +275,7 @@ pub fn model_path_for(kind: FaunaModel) -> PathBuf {
     )) {
         return PathBuf::from(p);
     }
-    let base = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(Path::to_path_buf))
-        .unwrap_or_else(|| PathBuf::from("."));
-    base.join("models").join(kind.file_name())
+    manifest::models_dir().join(kind.file_name())
 }
 
 /// Ruta del modelo: COMETA_MODEL (o ALLY_NEO_MODEL, por compatibilidad) o `models/` junto al exe.
@@ -406,9 +437,8 @@ pub struct OnnxDetector {
     /// Preproceso declarado en el manifest. `None` = comportamiento antiguo
     /// (heurístico por prefijo del nombre, solo para compatibilidad).
     preprocess: Option<Preprocess>,
-    /// Modelo multi-clase (MegaDetector/RF-DETR: animal/person/vehicle). Solo la
-    /// clase animal cuenta como fauna.
-    multiclass: bool,
+    /// Solo para la API FAUNA anterior. La biblioteca usa el mapa de clases.
+    only_class: Option<usize>,
     /// Tamaño de entrada del modelo (imgsz del manifest). Antes todo iba a
     /// SIZE y los modelos de 224/1024 se ejecutaban deformados a 640.
     imgsz: u32,
@@ -430,11 +460,16 @@ impl OnnxDetector {
         let path = path.unwrap_or_else(model_path);
         Self {
             preprocess: None,
-            multiclass: is_stretch_model(&path)
-                || path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().to_lowercase().contains("rfdetr"))
-                    .unwrap_or(false),
+            only_class: if is_stretch_model(&path) {
+                Some(1)
+            } else if path
+                .file_name()
+                .is_some_and(|n| n.eq_ignore_ascii_case("megadetector-mit.onnx"))
+            {
+                Some(ANIMAL_CLASS)
+            } else {
+                None
+            },
             imgsz: imgsz.max(16),
             path,
             available: AtomicBool::new(false),
@@ -449,10 +484,10 @@ impl OnnxDetector {
     /// Detector descrito por el manifest: el preproceso (y por tanto el
     /// estirado) viene declarado, no se adivina por el nombre del fichero.
     pub fn from_spec(spec: &ModelSpec, path: PathBuf) -> Self {
-        let multiclass = spec.task == Task::Detect && spec.classes.len() > 1;
+        // El manifest filtra y reasigna todas las clases en SafeDetector.
         Self {
             preprocess: Some(spec.preprocess),
-            multiclass,
+            only_class: None,
             imgsz: spec.imgsz.max(16),
             path,
             available: AtomicBool::new(false),
@@ -520,15 +555,25 @@ impl OnnxDetector {
         };
         // Calentar: con DirectML también puede fallar el primer run (un op sin soporte).
         let blank = ort::value::Tensor::from_array((
-            [1usize, 3, SIZE as usize, SIZE as usize],
-            vec![0.0f32; (3 * SIZE * SIZE) as usize],
+            [1usize, 3, self.imgsz as usize, self.imgsz as usize],
+            vec![0.0f32; 3 * self.imgsz as usize * self.imgsz as usize],
         ))
         .map_err(|e| e.to_string())?;
         let mut sess = sess;
         for _ in 0..WARMUP_RUNS {
             let _g = infer_lock().lock().unwrap_or_else(|e| e.into_inner());
-            sess.run(ort::inputs!["images" => blank.view()])
+            let outputs = sess
+                .run(ort::inputs!["images" => blank.view()])
                 .map_err(|e| e.to_string())?;
+            if outputs.len() != 1 {
+                return Err("se esperaba una salida de cajas".into());
+            }
+            let arr = outputs[0]
+                .try_extract_array::<f32>()
+                .map_err(|e| e.to_string())?;
+            if !matches!(arr.shape(), [1, _, 6] | [_, 6]) {
+                return Err("salida ONNX incompatible, se requieren filas de seis valores".into());
+            }
         }
         *self.provider.lock().unwrap() = provider.into();
         *self.sess.lock().unwrap() = Some(sess);
@@ -626,8 +671,6 @@ impl Detector for OnnxDetector {
                 .try_extract_array::<f32>()
                 .map_err(|e| e.to_string())?;
             let flat: Vec<f32> = arr.iter().copied().collect();
-            // RF-DETR/MegaDetector son multi-clase (animal/person/vehicle):
-            // solo la clase animal (0) cuenta como avistamiento de fauna.
             return Ok(postprocess_stretch(
                 &flat,
                 sx,
@@ -635,7 +678,7 @@ impl Detector for OnnxDetector {
                 w,
                 h,
                 conf,
-                Some(ANIMAL_CLASS),
+                self.only_class,
             ));
         }
         let (x, r, dw, dh) = preprocess_sized(data, w, h, self.imgsz);
@@ -654,13 +697,7 @@ impl Detector for OnnxDetector {
             .try_extract_array::<f32>()
             .map_err(|e| e.to_string())?;
         let flat: Vec<f32> = arr.iter().copied().collect();
-        // Ídem para el camino estándar cuando el modelo es multi-clase.
-        let only = if self.multiclass {
-            Some(ANIMAL_CLASS)
-        } else {
-            None
-        };
-        Ok(postprocess(&flat, r, dw, dh, w, h, conf, only))
+        Ok(postprocess(&flat, r, dw, dh, w, h, conf, self.only_class))
     }
 }
 
@@ -892,12 +929,22 @@ impl DetectionWorker {
         // por modo y los colores siguen funcionando igual.
         let modelos = self.detectors.lock().unwrap().clone();
         let mut boxes = Vec::new();
+        let mut ran = false;
         for det in modelos.iter() {
+            if !det.reason().is_empty() {
+                continue;
+            }
             match det.detect(&data, w, h, conf) {
-                Ok(mut b) => boxes.append(&mut b),
+                Ok(mut b) => {
+                    ran = true;
+                    boxes.append(&mut b)
+                }
                 // Un modelo roto no puede tumbar a los demás.
                 Err(_) => continue,
             }
+        }
+        if !ran {
+            return Err("fallaron todos los motores de visión".into());
         }
         if self.stop_flag.load(Ordering::Relaxed) {
             return Ok(false); // FAUNA apagada durante la inferencia: no publicar ni avisar
@@ -956,11 +1003,7 @@ impl DetectionService {
         let (events_tx, events_rx) = std::sync::mpsc::channel();
         Self {
             provider,
-            detectors: Mutex::new(if detectors.is_empty() {
-                vec![Arc::new(load_detector(FaunaModel::default()))]
-            } else {
-                detectors
-            }),
+            detectors: Mutex::new(detectors),
             hz: RATE_HZ,
             worker: Mutex::new(None),
             stop_flag: Mutex::new(None),
@@ -986,6 +1029,14 @@ impl DetectionService {
     }
 
     /// Nombres de los modelos activos, para el badge del HUD.
+    pub fn status(&self) -> Vec<(String, String)> {
+        self.detectors
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|d| (d.provider(), d.reason()))
+            .collect()
+    }
     pub fn detector_names(&self) -> Vec<String> {
         self.detectors
             .lock()
@@ -1049,6 +1100,7 @@ impl DetectionService {
                 if let Some(w) = guard.take() {
                     w.join();
                 }
+                *self.tracker.lock().unwrap() = EncounterTracker::new();
             }
             _ => {}
         }
@@ -1113,7 +1165,11 @@ impl DetectionService {
 
 /// Una inferencia sobre un frame sintético para `--selftest`; nunca falla el dev sin modelo.
 pub fn selftest_line() -> String {
-    let det = OnnxDetector::new(None);
+    let catalog = Catalog::load();
+    let Some(entry) = catalog.default() else {
+        return "det no disponible (sin modelo compatible instalado)".into();
+    };
+    let det = OnnxDetector::from_spec(&entry.spec, entry.path.clone());
     if !det.load() {
         return format!("det no disponible ({})", det.reason());
     }
@@ -1178,12 +1234,18 @@ mod tests {
         assert!(postprocess(&outside, 1.0, 0, 0, 200, 100, 0.25, None).is_empty());
     }
 
-    /// Un modelo multi-clase (MegaDetector/RF-DETR) etiqueta personas y
-    /// vehículos: NO son avistamientos de fauna. Solo la clase 0 (animal).
-    /// En iGPU AMD dos sesiones DirectML ejecutando a la vez tumban el driver
-    /// (DXGI_ERROR_DEVICE_REMOVED). Con varios modelos residentes el candado por
-    /// sesión no basta: TODA llamada a `sess.run` debe pasar por `infer_lock`.
-    /// Este test falla si alguien añade una inferencia sin el candado.
+    #[test]
+    fn legacy_exports_keep_the_correct_animal_class() {
+        assert_eq!(
+            load_detector(FaunaModel::DroneMegaDetector).only_class,
+            Some(1)
+        );
+        assert_eq!(
+            load_detector(FaunaModel::MegaDetectorMit).only_class,
+            Some(0)
+        );
+    }
+
     /// Un modelo que falla se desactiva, no tumba la app: devuelve cero cajas y
     /// el motivo queda en `reason()`.
     #[test]
