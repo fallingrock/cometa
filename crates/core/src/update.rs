@@ -114,7 +114,7 @@ fn sibling(exe: &Path, suffix: &str) -> PathBuf {
 
 /// El antivirus abre el exe recién escrito unos instantes y Windows niega el
 /// renombrado (error 32/5): se reintenta ~3 s antes de rendirse.
-fn rename_retry(from: &Path, to: &Path) -> std::io::Result<()> {
+pub fn rename_retry(from: &Path, to: &Path) -> std::io::Result<()> {
     let mut last = std::fs::rename(from, to);
     for _ in 0..15 {
         if last.is_ok() {

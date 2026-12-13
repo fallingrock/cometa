@@ -545,7 +545,10 @@ impl Plan {
         }
         out.finalize().map_err(error)?;
         tmp.as_file().sync_all().map_err(error)?;
-        let mut pack = Pack::read(tmp.path()).ok_or(INVALID)?;
+        // Close the write handle first: on Windows the PMTiles reader opens with
+        // read/delete sharing only and fails while it is open. Dropping still deletes it.
+        let tmp = tmp.into_temp_path();
+        let mut pack = Pack::read(&tmp).ok_or(INVALID)?;
         progress.check()?;
         pack.path = dir.join(self.selection.filename());
         tmp.persist(&pack.path).map_err(error)?;

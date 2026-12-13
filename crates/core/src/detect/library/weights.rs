@@ -320,6 +320,11 @@ fn resolve_head(w: Weight, bytes: &[u8]) -> Result<Receipt, String> {
     }
     Ok(r)
 }
+/// A first download selects its size; an update keeps the size in use, and an empty
+/// choice means the default size, so updating that one must select it.
+fn selects(first: bool, active: &str, w: Weight) -> bool {
+    first || active == w.key || (active.is_empty() && source(w.id) == Some(w))
+}
 /// Query the publisher on each click. Nothing touches a working receipt until the
 /// staged download passes integrity and (for new artifacts) a local inference.
 pub async fn download(w: Weight, progress: &Transfer) -> Result<(), String> {
@@ -333,12 +338,19 @@ pub async fn download(w: Weight, progress: &Transfer) -> Result<(), String> {
         let final_path=dir.join(&spec.file);
         let mut local=Local::read(&dir,w.id);
         let previous=local.spec(w).map(|s|s.file);
-        // First download = the store showed «Descargar» for this size.
-        let first=!inventory(&dir).iter().any(|i|i.weight==w);
+        // First download = no size of this model is in use yet. A second size stays
+        // «sin activar» until the pilot picks it with «Usar este peso».
+        let first=!inventory(&dir).iter().any(|i|i.weight.id==w.id && i.active);
         progress.total.store(r.size,Relaxed);
         if !manifest::verify(&final_path,&spec).is_available(){
             std::fs::create_dir_all(&dir).map_err(err)?;
-            if final_path.try_exists().map_err(err)?{return Err("Ya existe otro archivo. Revisa la carpeta de modelos.".into())}
+            // Only one store job runs at a time: any .part left here is from a killed run.
+            for e in std::fs::read_dir(&dir).map_err(err)?.flatten(){
+                let n=e.file_name().to_string_lossy().into_owned();
+                if n.starts_with(".download-") && n.ends_with(".part"){let _=std::fs::remove_file(e.path());}
+            }
+            // A truncated or corrupt copy of this file fails verify(): replace it.
+            if final_path.try_exists().map_err(err)?{std::fs::remove_file(&final_path).map_err(err)?;}
             if fs2::available_space(&dir).is_ok_and(|n|n<r.size+100_000){return Err("Espacio insuficiente".into())}
             let url=format!("{}/resolve/{}/{}",w.page(),r.revision,w.path());
             let mut res=client.get(url).send().await.and_then(reqwest::Response::error_for_status).map_err(|e|e.without_url().to_string())?;
@@ -355,9 +367,12 @@ pub async fn download(w: Weight, progress: &Transfer) -> Result<(), String> {
             tmp.as_file().sync_all().map_err(err)?;
             if received!=r.size || !manifest::verify(tmp.path(),&spec).is_available(){return Err(MISMATCH.into())}
             progress.check()?;
+            // Close the write handle first: on Windows ONNX Runtime opens models with
+            // _SH_DENYWR and fails (errno 13) while it is open. Dropping still deletes it.
+            let tmp=tmp.into_temp_path();
             let known=manifest::builtin_manifest().models.into_iter().any(|m|m.id==spec.id && m.sha256==spec.sha256);
             if !known{
-                let staged=manifest::Discovered{spec,path:tmp.path().into(),available:manifest::Availability::Available};
+                let staged=manifest::Discovered{spec,path:tmp.to_path_buf(),available:manifest::Availability::Available};
                 super::measure(&staged,&crate::demo::gradient_frame(320,192))
                     .map_err(|e|format!("No se pudo validar este peso con ONNX Runtime. Se conserva el modelo anterior. · {e}"))?;
             }
@@ -368,8 +383,7 @@ pub async fn download(w: Weight, progress: &Transfer) -> Result<(), String> {
         progress.check()?;
         local.entries.retain(|entry|entry.key!=w.key);
         local.entries.push(r);
-        // A first download selects that size; an update check keeps the one in use.
-        if first||local.active.is_empty()||local.active==w.key{local.active=w.key.into();}
+        if selects(first,&local.active,w){local.active=w.key.into();}
         local.save(&dir,w.id)?;
         // The superseded revision is no longer referenced by any receipt.
         if let Some(old)=previous.map(|f|dir.join(f)).filter(|p|*p!=final_path){let _=std::fs::remove_file(old);}
@@ -433,6 +447,22 @@ mod tests {
         }
     }
     #[test]
+    fn a_download_selects_a_first_size_or_the_one_in_use_only() {
+        let n = source(RGB).unwrap();
+        let s = weights(RGB).nth(1).unwrap();
+        assert!(selects(true, "", s), "nothing of this model in use yet");
+        assert!(
+            selects(false, "", n),
+            "updating the default while nothing was chosen"
+        );
+        assert!(
+            !selects(false, "", s),
+            "a second size waits for «Usar este peso»"
+        );
+        assert!(selects(false, "s", s), "updating the size in use");
+        assert!(!selects(false, "n", s));
+    }
+    #[test]
     fn empty_install_and_optimistic_advice() {
         let dir = tempfile::tempdir().unwrap();
         assert!(inventory(dir.path()).is_empty());
@@ -491,6 +521,10 @@ mod tests {
                 .unwrap_or_else(|e| panic!("{} {e}", w.name));
             let (done, total) = progress.progress();
             assert!(done == total && done > 0);
+            // Only the first size of a model is selected by its download.
+            let selected = inventory(&dir).iter().any(|i| i.weight == w && i.active);
+            assert_eq!(selected, source(w.id) == Some(w), "{}", w.name);
+            activate(w).unwrap();
             let cat = crate::detect::Catalog::load();
             let m = cat.by_id(w.id).unwrap();
             assert!(m.is_available());

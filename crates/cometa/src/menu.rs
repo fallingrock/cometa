@@ -346,7 +346,9 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
             Stroke::new(1.0, G2),
         );
     }
-    let close_rect = Rect::from_min_max(Pos2::new(nav.left(), nav.bottom() - TAB_ITEM_H), nav.max);
+    // In the demo the way out sits above «Cerrar», visible from every tab.
+    let foot_h = if app.demo.is_some() { 2.0 } else { 1.0 } * TAB_ITEM_H;
+    let close_rect = Rect::from_min_max(Pos2::new(nav.left(), nav.bottom() - foot_h), nav.max);
     let lang_rect = Rect::from_min_max(
         Pos2::new(nav.left(), close_rect.top() - CONTROL_H - SPACE_3),
         Pos2::new(nav.right(), close_rect.top() - SPACE_2),
@@ -414,6 +416,13 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
             close_rect.top() - SPACE_1,
             Stroke::new(1.0, G2),
         );
+        ui.spacing_mut().item_spacing.y = 0.0;
+        if app.demo.is_some()
+            && widgets::nav_item(ui, "stop", "Salir de la demo", "F9", false).clicked()
+        {
+            app.toggle_demo(ui.ctx());
+            return;
+        }
         if widgets::nav_item(ui, "close", "Cerrar", "Esc", false).clicked() {
             app.menu_open = false;
         }
@@ -617,6 +626,11 @@ fn menu_header(app: &mut CometaApp, ui: &mut Ui) -> bool {
 // ---------------------------------------------------------------------------
 
 fn connection(app: &mut CometaApp, ui: &mut Ui) {
+    // In the demo there is nothing to connect: its own controls, the way out first.
+    if app.demo.is_some() {
+        settings_demo(app, ui);
+        return;
+    }
     let (title, tone, text) = format::connection_summary(
         Some(&app.snapshot),
         &app.banner_stage,
@@ -698,10 +712,6 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
         });
     }
     ui.add_space(SPACE_3);
-    if app.demo.is_some() {
-        settings_demo(app, ui);
-        return;
-    }
     if app.connect_brand == "dji"
         && crate::lab::suggest(app)
         && ui
@@ -1437,16 +1447,26 @@ fn settings_video(app: &mut CometaApp, ui: &mut Ui) {
 /// vistazo sin dron.
 fn settings_demo(app: &mut CometaApp, ui: &mut Ui) {
     widgets::section(ui, "Modo demo", |ui| {
+        let active = app.demo.is_some();
+        if active {
+            ui.label(
+                egui::RichText::new(crate::i18n::t(
+                    "Sesión simulada, sin dron real. Sal de la demo para conectar un dron.",
+                ))
+                .font(proportional(FONT_BODY))
+                .color(MUT),
+            );
+        }
         if widgets::touch(
             ui,
             Vec2::new(ui.available_width(), CONTROL_H),
-            if app.demo.is_some() {
+            if active {
                 "Salir de la demo · F9"
             } else {
                 "Probar demo · F9"
             },
             "",
-            Kind::Normal,
+            if active { Kind::Primary } else { Kind::Normal },
             FONT_BODY,
             0.0,
             true,
@@ -1457,7 +1477,8 @@ fn settings_demo(app: &mut CometaApp, ui: &mut Ui) {
             return;
         }
         let Some(demo) = &mut app.demo else { return };
-        if demo.builtin {
+        let fpv = demo.fpv.is_some();
+        if demo.builtin && demo.video.is_some() {
             if let Some(v) = widgets::switch(
                 ui,
                 "Guía de escenas",
@@ -1468,9 +1489,13 @@ fn settings_demo(app: &mut CometaApp, ui: &mut Ui) {
             }
         }
         ui.label(
-            egui::RichText::new(crate::i18n::t("Vídeo local en bucle y telemetría simulada. Sin radio ni registro de avistamientos."))
-                .font(proportional(FONT_LABEL))
-                .color(MUT),
+            egui::RichText::new(crate::i18n::t(if fpv {
+                "Vuelo simulado con tu mando o el teclado (WASD y flechas): viento, inercia, batería, geocerca y vuelta a casa como en el dron. Sin radio ni registro de avistamientos."
+            } else {
+                "Vídeo local en bucle y telemetría simulada. Sin radio ni registro de avistamientos."
+            }))
+            .font(proportional(FONT_LABEL))
+            .color(MUT),
         );
         ui.horizontal(|ui| {
             let actual = app
@@ -1479,12 +1504,14 @@ fn settings_demo(app: &mut CometaApp, ui: &mut Ui) {
                 .and_then(|d| d.video.as_ref().map(|v| v.path.clone()))
                 .unwrap_or_default();
             let name_width =
-                (ui.available_width() - 150.0 - 120.0 - 2.0 * ui.spacing().item_spacing.x)
+                (ui.available_width() - 130.0 - 150.0 - 120.0 - 3.0 * ui.spacing().item_spacing.x)
                     .max(64.0);
             ui.add_sized(
                 Vec2::new(name_width, CONTROL_H_SM),
                 egui::Label::new(
-                    egui::RichText::new(if app.demo.as_ref().is_some_and(|d| d.builtin) {
+                    egui::RichText::new(if fpv {
+                        crate::i18n::text("Cámara del simulador")
+                    } else if app.demo.as_ref().is_some_and(|d| d.builtin) {
                         crate::i18n::text("Bosque · Fauna · Incendio")
                     } else {
                         std::path::Path::new(&actual)
@@ -1496,6 +1523,20 @@ fn settings_demo(app: &mut CometaApp, ui: &mut Ui) {
                 )
                 .truncate(),
             );
+            if widgets::touch(
+                ui,
+                Vec2::new(130.0, CONTROL_H_SM),
+                "SIMULADOR",
+                "",
+                if fpv { Kind::Selected } else { Kind::Ghost },
+                11.0,
+                0.0,
+                true,
+            )
+            .clicked()
+            {
+                app.set_demo_fpv();
+            }
             if widgets::touch(
                 ui,
                 Vec2::new(150.0, CONTROL_H_SM),
@@ -2698,15 +2739,23 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
         .into_iter()
         .map(|(s, _)| s)
         .collect();
+    let pads = app.controller.gamepad.pads();
+    let active = pads.iter().find(|p| p.active);
     ui.label(
-        egui::RichText::new(crate::i18n::text(match (reading, slot) {
-            (Some(_), Some(slot)) => format!("Mando conectado · XInput {slot}"),
-            (Some(_), None) => "Mando conectado".to_string(),
-            (None, _) => "Sin mando".to_string(),
+        egui::RichText::new(crate::i18n::text(match (reading, active, slot) {
+            (Some(_), Some(p), _) => format!("Mando conectado · {}", p.name),
+            (Some(_), None, Some(slot)) => format!("Mando conectado · XInput {slot}"),
+            (Some(_), None, None) => "Mando conectado".to_string(),
+            // A radio's throttle without a spring gives no reading until it moves.
+            (None, Some(p), _) => {
+                format!("Mueve los sticks: aún no se sabe dónde están · {}", p.name)
+            }
+            (None, None, _) => "Sin mando".to_string(),
         }))
         .font(head(FONT_BODY))
         .color(if reading.is_some() { GRN } else { AMB }),
     );
+    pad_profiles(app, ui, &pads);
     widgets::dense(ui, |ui| {
         egui::CollapsingHeader::new(crate::i18n::t("Diagnóstico"))
         .default_open(false)
@@ -2801,6 +2850,13 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
             });
         });
     }
+    // The wizard takes the place of the live test while it runs.
+    let reading = if app.pad_wizard.is_some() {
+        crate::pad_wizard::show(app, ui);
+        None
+    } else {
+        reading
+    };
     // Rejilla de prueba en vivo (solo con mando leído).
     let w = ui.available_width();
     // El contenido de la rejilla escala con k (hasta 1.4): el alto debe escalar
@@ -3007,6 +3063,15 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
                 }
             });
         ui.add_space(space(1));
+        if pads.iter().any(|p| p.active && p.custom) {
+            ui.label(
+                egui::RichText::new(crate::i18n::t(
+                    "Con perfil propio, cada acción va en el control que elegiste en el asistente.",
+                ))
+                .font(proportional(FONT_LABEL))
+                .color(MUT),
+            );
+        }
         ui.label(
             egui::RichText::new(crate::i18n::t(
                 "En SEGURO los sticks no se envían al dron. Botones traseros de la Legion \
@@ -3016,6 +3081,113 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
             .font(proportional(FONT_LABEL))
             .color(MUT),
         );
+    });
+}
+
+/// Which controller flies, and its map: a known layout, one made with the wizard, or
+/// none (an RC radio or an unknown pad: the wizard maps it).
+fn pad_profiles(app: &mut CometaApp, ui: &mut Ui, pads: &[cometa_core::padmap::PadInfo]) {
+    let linked = app.demo.is_none() && format::in_link(app.snapshot.stage);
+    let wizard = app.pad_wizard.is_some();
+    if pads.len() > 1 {
+        for p in pads {
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new(&p.name)
+                        .font(proportional(FONT_BODY))
+                        .color(if p.active { TXT } else { MUT }),
+                );
+                if p.active {
+                    widgets::chip(ui, "ACTIVO", Tone::Ok, 22.0, mono_bold(FONT_LABEL));
+                } else if widgets::touch(
+                    ui,
+                    Vec2::new(170.0, CONTROL_H),
+                    "USAR ESTE",
+                    if linked { "desconecta el dron" } else { "" },
+                    Kind::Normal,
+                    11.0,
+                    0.0,
+                    // Switching pads mid-flight would hand the sticks over without neutral.
+                    !wizard && !linked,
+                )
+                .clicked()
+                {
+                    app.controller.gamepad.select(p.slot);
+                }
+            });
+        }
+    }
+    let Some(active) = pads.iter().find(|p| p.active) else {
+        return;
+    };
+    if wizard {
+        return;
+    }
+    let (text, color) = if active.custom {
+        ("Perfil propio, hecho con el asistente.", GRN)
+    } else if active.known {
+        ("Asignación estándar reconocida.", MUT)
+    } else {
+        (
+            "Mando sin perfil conocido: los sticks pueden no corresponder. \
+             Configúralo con el asistente.",
+            AMB,
+        )
+    };
+    ui.label(
+        egui::RichText::new(crate::i18n::t(text))
+            .font(proportional(FONT_SMALL))
+            .color(color),
+    );
+    ui.horizontal(|ui| {
+        if widgets::touch(
+            ui,
+            Vec2::new(170.0, CONTROL_H_LG),
+            if active.custom {
+                "RECONFIGURAR"
+            } else {
+                "CONFIGURAR"
+            },
+            if linked {
+                "desconecta el dron"
+            } else {
+                "asistente de mando"
+            },
+            if active.known || active.custom {
+                Kind::Normal
+            } else {
+                Kind::Primary
+            },
+            11.0,
+            0.0,
+            !linked,
+        )
+        .clicked()
+        {
+            app.pad_wizard = Some(crate::pad_wizard::Wizard::new(
+                active.key.clone(),
+                active.name.clone(),
+            ));
+        }
+        // A map never changes under a drone on the link: the sticks would jump.
+        if active.custom
+            && widgets::touch(
+                ui,
+                Vec2::new(170.0, CONTROL_H_LG),
+                "BORRAR PERFIL",
+                "",
+                Kind::Ghost,
+                11.0,
+                0.0,
+                !linked,
+            )
+            .clicked()
+        {
+            match app.controller.gamepad.set_map(&active.key, None) {
+                Ok(()) => app.toast("Perfil borrado: vuelve la asignación estándar", Tone::Ok),
+                Err(e) => app.toast(format!("No se pudo borrar el perfil: {e}"), Tone::Danger),
+            }
+        }
     });
 }
 
@@ -3293,11 +3465,11 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
                         .map(|name| crate::i18n::t(name))
                         .collect::<Vec<_>>()
                         .join(", "),
-                    d.spec.license.as_deref().unwrap_or("sin licencia"),
+                    crate::i18n::t(d.spec.license.as_deref().unwrap_or("sin licencia")),
                     d.spec.file
                 )
             } else {
-                d.available.reason()
+                crate::i18n::text(d.available.reason())
             };
             ui.add(
                 egui::Label::new(
@@ -3363,7 +3535,7 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
             .show(ui, |ui| {
                 if !cat.warning.is_empty() {
                     ui.label(
-                        egui::RichText::new(&cat.warning)
+                        egui::RichText::new(crate::i18n::text(&cat.warning))
                             .font(proportional(FONT_LABEL))
                             .color(AMB),
                     );

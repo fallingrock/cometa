@@ -42,7 +42,11 @@ impl Writer {
             stream.set_time_base(MS);
             stream.set_parameters(&video);
         }
-        output.write_header()?;
+        // Fragmented MP4: a battery cut or crash keeps every fragment written so far
+        // playable (a plain MP4 only gets its index in write_trailer).
+        let mut opts = ff::Dictionary::new();
+        opts.set("movflags", "frag_keyframe+empty_moov+default_base_moof");
+        output.write_header_with(opts)?;
         Ok(Self {
             output,
             video,

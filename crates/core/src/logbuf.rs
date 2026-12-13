@@ -168,8 +168,8 @@ impl LogFile {
             level.name(),
             text
         );
+        // A full disk or a busy file loses this line, not the rest of the run.
         if fh.write_all(line.as_bytes()).is_err() {
-            self.fh = None;
             return;
         }
         let _ = fh.flush();
@@ -187,6 +187,10 @@ impl LogFile {
         }
     }
 }
+
+/// Set when the main (UI) thread panics: the process is about to die, and the Neo
+/// engine sends neutral sticks for its last frames instead of the stick held now.
+pub static MAIN_PANICKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Hook de pánico: deja rastro en crash.log antes de morir (como faulthandler del original).
 pub fn install_crash_hook(config_dir: &Path) {
@@ -214,6 +218,12 @@ pub fn install_crash_hook(config_dir: &Path) {
             let _ = f.write_all(msg.as_bytes());
         }
         eprintln!("{msg}");
+        // Worker threads may panic and be recovered; the main thread takes the app down.
+        if thread.name() == Some("main") {
+            MAIN_PANICKED.store(true, std::sync::atomic::Ordering::Relaxed);
+            // A few 20 Hz engine ticks of neutral sticks before the process ends.
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
     }));
 }
 

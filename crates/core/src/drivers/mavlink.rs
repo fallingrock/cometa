@@ -325,7 +325,7 @@ impl MavlinkSession {
             snapshot: Mutex::new(snap),
             log: cfg.log.clone(),
             gamepad: cfg.gamepad.clone(),
-            keyboard: Arc::new(Mutex::new([0.0; 5])),
+            keyboard: Default::default(),
             // Sin vídeo MAVLink en v0.3 (SITL conmute RTSP aparte, v0.4):
             // worker nulo para conservar la forma de `Shared`.
             worker: Arc::new(crate::video::VideoWorker::new(
@@ -611,7 +611,7 @@ fn run_engine(
             let (lx, ly, rx_ax, ry) = match &pad {
                 Some(p) => (p.lx, p.ly, p.rx, p.ry),
                 None => {
-                    let k = *shared.keyboard.lock().unwrap();
+                    let k = shared.keyboard.read();
                     (k[0], k[1], k[2], k[3])
                 }
             };

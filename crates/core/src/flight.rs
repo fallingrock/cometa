@@ -116,6 +116,56 @@ pub fn mode2_to_channels(
     [roll, pitch, throttle, yaw]
 }
 
+/// Pilot profile on raw sticks [lx, ly, rx, ry] (Mode 2 layout, +Y up): dead zone
+/// first (expo must not widen it), then Mode 1/2, inversion [throttle, yaw, pitch,
+/// roll] and expo. Shared by the Neo engine and the demo simulator.
+pub fn pilot_channels(
+    raw: [f64; 4],
+    deadzone: f64,
+    control_mode: u8,
+    invert: [bool; 4],
+    expo: f64,
+    gain: f64,
+) -> [u16; 4] {
+    let mut axes = raw.map(|v| apply_deadzone(v, deadzone));
+    if control_mode == 1 {
+        axes = [axes[2], axes[3], axes[0], axes[1]];
+    }
+    let [mut lx, mut ly, mut rx, mut ry] = axes;
+    if invert[1] {
+        lx = -lx;
+    }
+    if invert[0] {
+        ly = -ly;
+    }
+    if invert[3] {
+        rx = -rx;
+    }
+    if invert[2] {
+        ry = -ry;
+    }
+    if expo > 0.0 {
+        for v in [&mut lx, &mut ly, &mut rx, &mut ry] {
+            *v = (1.0 - expo) * *v + expo * *v * *v * *v;
+        }
+    }
+    mode2_to_channels(
+        lx,
+        ly,
+        rx,
+        ry,
+        gain,
+        (gain + 0.15).min(1.0),
+        throttle_gain(gain),
+        0.0,
+    )
+}
+
+/// How much of the throttle channel full stick reaches at this gain (`pilot_channels`).
+pub fn throttle_gain(gain: f64) -> f64 {
+    (gain + 0.10).min(1.0)
+}
+
 // ---------------------------------------------------------------------------
 // Túnel WLM 0x51 y tramas de suscripción
 // ---------------------------------------------------------------------------

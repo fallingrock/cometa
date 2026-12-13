@@ -68,12 +68,35 @@ pub fn guide(ui: &Ui, video: Rect, clip: Rect, seconds: f64) {
     p.galley(pos + Vec2::new(8.0, 5.0), text, color);
 }
 
+/// With the simulator's camera the bar says how to fly, until the drone is flying.
+fn sim_hint(app: &CometaApp, ui: &Ui, area: Rect) {
+    let Some(demo) = app.demo.as_ref().filter(|d| d.fpv.is_some()) else {
+        return;
+    };
+    let airborne = demo.sim.airborne();
+    if demo.sim.engaged() && airborne {
+        return;
+    }
+    let text = match (app.pad_reading.is_some(), airborne) {
+        (true, true) => "SIMULADOR · Mueve los sticks para volar · B aterriza",
+        (true, false) => "SIMULADOR · Y despega",
+        (false, true) => "SIMULADOR · WASD y flechas para volar · L aterriza",
+        (false, false) => "SIMULADOR · T despega",
+    };
+    let p = ui.painter_at(area);
+    let galley = p.layout_no_wrap(crate::i18n::text(text), mono_bold(FONT_SMALL), TXT);
+    let panel = Rect::from_center_size(area.center(), galley.size() + Vec2::new(20.0, 12.0));
+    p.rect_filled(panel, RADIUS, HUD_PANEL);
+    p.galley(panel.min + Vec2::new(10.0, 6.0), galley, TXT);
+}
+
 /// La reproducción y el salto de capítulo funcionan sin abrir el menú.
 pub fn transport(app: &mut CometaApp, ui: &mut Ui, area: Rect) {
     let Some(demo) = app.demo.as_ref() else {
         return;
     };
     let Some(video) = demo.video.as_ref() else {
+        sim_hint(app, ui, area);
         return;
     };
     if video.fallback() {

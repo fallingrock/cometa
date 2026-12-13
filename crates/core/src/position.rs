@@ -177,10 +177,16 @@ pub fn probe(skip: &[String]) -> Option<String> {
     let ports = serialport::available_ports().unwrap_or_default();
     for p in ports.into_iter().filter(|p| !skip.contains(&p.port_name)) {
         for baud in BAUDS {
-            let Ok(mut dev) = serialport::new(&p.port_name, baud)
-                .timeout(Duration::from_millis(250))
-                .open()
-            else {
+            let open = || {
+                serialport::new(&p.port_name, baud)
+                    .timeout(Duration::from_millis(250))
+                    .open()
+            };
+            // The previous receiver thread may still hold the port (exclusive on Windows).
+            let Ok(mut dev) = open().or_else(|_| {
+                std::thread::sleep(Duration::from_millis(400));
+                open()
+            }) else {
                 break;
             };
             let start = Instant::now();
@@ -442,7 +448,12 @@ fn write(dir: &Path, s: &LastSeen) -> std::io::Result<()> {
     let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
     serde_json::to_writer_pretty(&mut tmp, s)?;
     tmp.as_file().sync_all()?;
-    tmp.persist(dir.join(LAST_FILE)).map_err(|e| e.error)?;
+    // OneDrive or the antivirus can hold the JSON for a moment: that second's CSV row
+    // is still written, and the JSON error is reported after it.
+    let json = tmp
+        .persist(dir.join(LAST_FILE))
+        .map(drop)
+        .map_err(|e| e.error);
     let day = s.time.get(..10).unwrap_or("sin-fecha");
     let path = dir.join(format!("posiciones-{day}.csv"));
     let new = !path.exists();
@@ -473,7 +484,8 @@ fn write(dir: &Path, s: &LastSeen) -> std::io::Result<()> {
         pair(s.home),
         pair(s.pilot),
     )?;
-    file.sync_data()
+    file.sync_data()?;
+    json
 }
 
 /// Writes off the render thread, at most once per second.

@@ -3,6 +3,65 @@
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 0.x
 (siguiendo semver, cambios no compatibles suben el minor).
 
+## [0.9.0] — 2026-12-13
+
+### Cometa for Windows
+
+The demo is now a flight you can fly. Take off with **Y**, fly with the sticks or the
+keyboard and land with **B**: the simulated drone has inertia, wind and a draining battery,
+moves on the minimap and the HUD, and its camera draws fields, roads and trees as it flies.
+Cometa also works with any controller and with RC radios in joystick mode (EdgeTX,
+Radiomaster): a wizard in **Mando** (F5) asks you to move each stick and press each control,
+then saves the mapping for that controller.
+
+### Novedades
+
+- **Vuelo simulado en la demo.** Sin dron ni conexión: **Y** despega, los sticks (o
+  WASD y las flechas; **T** despega y **L** aterriza en el teclado) mueven el dron, **B**
+  aterriza, **Vista** mantenido 1 s fuerza el aterrizaje y **Menú** alterna SPORT. El
+  simulador tiene inercia, viento con rachas y consumo de batería, y aplica las reglas de
+  Ajustes: aterrizaje automático por batería (subir el gas lo cancela una vez), aterrizaje
+  forzoso al 3 %, geocerca y techo de 120 m. **VOLVER A CASA** sube a 30 m (o a la altura
+  de la geocerca, si es menor), vuelve al punto de despegue y aterriza; un stick a fondo
+  la cancela. El minimapa y el HUD siguen al dron, y la cámara del
+  simulador dibuja el campo en tiempo real. Los vídeos de bosque, fauna e incendio siguen
+  en **Conexión › Modo demo** (**ORIGINAL** o **ELEGIR VÍDEO…**).
+- **Cualquier mando o radio.** **Mando** (F5) lista los mandos conectados y permite elegir
+  con cuál volar (**USAR ESTE**). Un mando desconocido o una radio se configuran con el
+  asistente: mueves los sticks hasta los topes, marcas cada dirección y pulsas el botón o
+  el interruptor de cada acción (despegar, aterrizar, aterrizar ya, sport, foto, vídeo y
+  gimbal). Admite radios EdgeTX o Radiomaster en modo joystick por USB, también con el gas
+  sin muelle: el centro queda a media carrera, y al conectar la radio Cometa no la usa
+  hasta que ese gas se mueve, para no volar con un gas supuesto. El perfil se guarda por
+  mando en `mandos.json` y **BORRAR PERFIL** recupera la asignación estándar. Con un dron
+  conectado no se puede cambiar ni el perfil ni el mando activo, y el mando nuevo espera a
+  que los sticks estén centrados.
+- **Salir de la demo** desde **Conexión** y desde el menú lateral.
+
+### Corregido
+
+- Windows: descargar un modelo o un mapa ya no falla con «Acceso denegado» (error 13) al
+  validar el archivo recién bajado. Una descarga interrumpida ya no bloquea las siguientes,
+  y bajar otro tamaño de un modelo ya no cambia el que está en uso.
+- La detección por CPU usa dos hilos y deja libres los núcleos del vídeo, la interfaz y los
+  sticks. Un fallo de la GPU recarga el modelo, y parar la detección ya no congela la
+  interfaz mientras se compila un modelo grande.
+- Las grabaciones usan MP4 fragmentado: si se corta la batería o la app se cierra, lo
+  grabado hasta ese momento se puede reproducir y aparece en la lista de vuelos.
+- Si la ventana deja de dibujarse, el teclado deja de mover el dron a los 250 ms, y si la
+  interfaz falla el motor envía sticks en neutro hasta cerrar.
+- ELRS tolera esperas breves del puerto USB sin dar el enlace por perdido.
+- Los ajustes se escriben en disco antes de sustituir el archivo, la carpeta de vuelos vuelve
+  a la local si falta la tarjeta, y el exe sin consola lee bien la salida de `netsh` con
+  tildes.
+- Los avisos largos terminan en «Detalle en Registro» en vez de cortarse a media frase, un
+  vídeo de demo 4K se reduce al ancho de la pantalla y, si la ventana no puede abrirse, el
+  motivo queda en el registro.
+
+### Dependencias
+
+- Sin cambios.
+
 ## [0.8.0] — 2026-12-13
 
 ### Cometa for Windows

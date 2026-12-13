@@ -22,6 +22,7 @@ mod lab;
 mod layout;
 mod menu;
 mod minimap;
+mod pad_wizard;
 
 fn preview_panel(panel: &str) -> bool {
     std::env::var_os("COMETA_SCREENSHOT").is_some()
@@ -322,6 +323,7 @@ fn run_gui(
         viewport,
         ..Default::default()
     };
+    let log = controller.log.clone();
     let result = eframe::run_native(
         "Cometa",
         options,
@@ -344,6 +346,8 @@ fn run_gui(
     match result {
         Ok(()) => 0,
         Err(e) => {
+            // The release exe has no console: without this line the app just vanishes.
+            log.info(&format!("[error] no se pudo abrir la ventana: {e}"));
             eprintln!("Cometa: no se pudo abrir la ventana: {e}");
             1
         }

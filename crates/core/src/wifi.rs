@@ -108,7 +108,12 @@ pub(crate) fn log_safe(text: &str, args: &[String]) -> String {
 fn decode_console_output(raw: &[u8]) -> String {
     use oem_cp::code_table::DECODING_TABLE_CP_MAP;
     use windows_sys::Win32::System::Console::GetConsoleOutputCP;
-    let cp = unsafe { GetConsoleOutputCP() } as u16;
+    let cp = match unsafe { GetConsoleOutputCP() } as u16 {
+        // The release exe has no console (GUI subsystem): ask the system's OEM page,
+        // which is what netsh writes with (cp850 on Spanish Windows).
+        0 => oem_code_page().unwrap_or(850),
+        cp => cp,
+    };
     if let Some(table) = DECODING_TABLE_CP_MAP.get(&cp) {
         return table.decode_string_lossy(raw);
     }
@@ -116,6 +121,47 @@ fn decode_console_output(raw: &[u8]) -> String {
         return encoding.decode(raw).0.into_owned();
     }
     String::from_utf8_lossy(raw).into_owned()
+}
+
+/// HKLM\SYSTEM\CurrentControlSet\Control\Nls\CodePage\OEMCP, e.g. "850".
+#[cfg(windows)]
+fn oem_code_page() -> Option<u16> {
+    use windows_sys::Win32::System::Registry::{
+        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY_LOCAL_MACHINE, KEY_READ,
+    };
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+    unsafe {
+        let mut hkey = std::ptr::null_mut();
+        if RegOpenKeyExW(
+            HKEY_LOCAL_MACHINE,
+            wide("SYSTEM\\CurrentControlSet\\Control\\Nls\\CodePage").as_ptr(),
+            0,
+            KEY_READ,
+            &mut hkey,
+        ) != 0
+        {
+            return None;
+        }
+        let mut buf = [0u16; 16];
+        let mut len = (buf.len() * 2) as u32;
+        let rc = RegQueryValueExW(
+            hkey,
+            wide("OEMCP").as_ptr(),
+            std::ptr::null(),
+            std::ptr::null_mut(),
+            buf.as_mut_ptr() as *mut u8,
+            &mut len,
+        );
+        RegCloseKey(hkey);
+        if rc != 0 {
+            return None;
+        }
+        let n = (len as usize / 2).min(buf.len());
+        let end = buf[..n].iter().position(|&c| c == 0).unwrap_or(n);
+        String::from_utf16_lossy(&buf[..end]).trim().parse().ok()
+    }
 }
 
 #[cfg(not(windows))]

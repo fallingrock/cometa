@@ -168,7 +168,7 @@ impl CrsfSession {
             snapshot: Mutex::new(snap),
             log: cfg.log.clone(),
             gamepad: cfg.gamepad.clone(),
-            keyboard: Arc::new(Mutex::new([0.0; 5])),
+            keyboard: Default::default(),
             // CRSF no transporta vídeo: worker nulo para conservar la forma.
             worker: Arc::new(crate::video::VideoWorker::new(
                 |stats| -> Box<dyn crate::video::Decoder> {
@@ -410,6 +410,9 @@ impl CrsfSession {
     }
 }
 
+/// 10 ms slots: 50 stalled writes in a row is half a second without sending.
+const MAX_WRITE_STALLS: u32 = 50;
+
 /// Bucle del engine: abre el puerto y mantiene canales y telemetría.
 #[allow(clippy::too_many_arguments)]
 fn run_engine(
@@ -476,6 +479,10 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
     let mut land_hold = false;
 
     let mut next_send = Instant::now();
+
+    // Consecutive write stalls tolerated before the link counts as lost (~0.5 s).
+
+    let mut write_stalls = 0u32;
     while !stop.load(Ordering::SeqCst) {
         let now = Instant::now();
 
@@ -544,12 +551,25 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
             let ch = build_channels(shared, arm_channel, land_hold, confirmed, &mut active_slot);
             let payload = crsf::encode_channels(&ch);
             let frame = crsf::frame(crsf::TYPE_CHANNELS, &payload);
-            if port.write_all(&frame).is_ok() {
+            let written = port.write_all(&frame);
+            if written.is_ok() {
+                write_stalls = 0;
                 tx_packets.fetch_add(1, Ordering::Relaxed);
                 let mut s = shared.snapshot.lock().unwrap();
                 let a = &ch;
                 s.last_sticks = [a[0], a[1], a[2], a[3]];
                 s.dry = active_slot.is_none();
+            } else if written.as_ref().is_err_and(|e| {
+                matches!(
+                    e.kind(),
+                    std::io::ErrorKind::TimedOut
+                        | std::io::ErrorKind::WouldBlock
+                        | std::io::ErrorKind::Interrupted
+                )
+            }) && write_stalls < MAX_WRITE_STALLS
+            {
+                // A busy USB-UART can miss one 5 ms slot: skip it instead of disarming.
+                write_stalls += 1;
             } else {
                 let mut s = shared.snapshot.lock().unwrap();
                 s.stage = Stage::Error;

@@ -360,6 +360,38 @@ impl MediaState {
 /// (instante, señal %, canal) de la sonda RF.
 pub type RfSample = (Instant, Option<u8>, Option<u16>);
 
+/// Keyboard stick axes written by the UI every frame. A window that stops drawing
+/// (minimised, stalled) would keep a held key forever: past `KEYBOARD_STALE` the
+/// engines read neutral instead.
+#[derive(Default)]
+pub struct Keyboard {
+    axes: Mutex<[f64; 5]>,
+    at: Mutex<Option<Instant>>,
+}
+
+const KEYBOARD_STALE: Duration = Duration::from_millis(250);
+
+impl Keyboard {
+    /// From the UI: the axes held right now.
+    pub fn set(&self, axes: [f64; 5]) {
+        *self.axes.lock().unwrap() = axes;
+        *self.at.lock().unwrap() = Some(Instant::now());
+    }
+
+    /// For the engines: the last axes, or neutral once the UI stopped refreshing them.
+    pub fn read(&self) -> [f64; 5] {
+        match *self.at.lock().unwrap() {
+            Some(at) if at.elapsed() > KEYBOARD_STALE => [0.0; 5],
+            _ => *self.axes.lock().unwrap(),
+        }
+    }
+
+    /// Raw access without a timestamp (tests set fixed axes this way).
+    pub fn lock(&self) -> std::sync::LockResult<std::sync::MutexGuard<'_, [f64; 5]>> {
+        self.axes.lock()
+    }
+}
+
 /// Estado compartido entre la UI y el hilo de sesión.
 pub struct Shared {
     pub controls: Mutex<Controls>,
@@ -367,7 +399,7 @@ pub struct Shared {
     pub log: Arc<LogSink>,
     pub gamepad: Arc<dyn GamepadProvider>,
     /// Ejes de teclado [lx, ly, rx, ry, gimbal] (fallback WASD/flechas/QE).
-    pub keyboard: Arc<Mutex<[f64; 5]>>,
+    pub keyboard: Keyboard,
     pub worker: Arc<VideoWorker>,
     pub dpad: Mutex<VecDeque<(Instant, String)>>,
     pub rf: Mutex<Option<RfSample>>,
@@ -456,7 +488,7 @@ impl Session {
             snapshot: Mutex::new(snap),
             log: cfg.log.clone(),
             gamepad: cfg.gamepad.clone(),
-            keyboard: Arc::new(Mutex::new([0.0; 5])),
+            keyboard: Default::default(),
             worker,
             dpad: Mutex::new(VecDeque::new()),
             rf: Mutex::new(None),
@@ -2539,6 +2571,9 @@ impl Engine {
     /// aterrizaje. Con la puerta cerrada los sticks del piloto cuentan como 0: el failsafe
     /// y el aterrizaje siguen, pero el gas no cancela el descenso hasta abrir (0,25 s).
     fn compute_controls(&mut self) -> ([u16; 4], f64) {
+        if crate::logbuf::MAIN_PANICKED.load(Ordering::Relaxed) {
+            return (NEUTRAL_STICKS, 0.0); // the UI died: never leave a held stick as the last word
+        }
         let pad: Option<GamepadReading> = self.sh.gamepad.read_full();
         let slot = pad.as_ref().and_then(|p| p.slot);
         if pad.is_some() && (!self.st.pad_connected || slot != self.st.pad_slot) {
@@ -2564,7 +2599,7 @@ impl Engine {
                 (p.lx, p.ly, p.rx, p.ry, axis)
             }
             None => {
-                let k = *self.sh.keyboard.lock().unwrap();
+                let k = self.sh.keyboard.read();
                 (k[0], k[1], k[2], k[3], k[4])
             }
         };
@@ -2763,41 +2798,7 @@ impl Engine {
             return (NEUTRAL_STICKS, 0.0);
         }
 
-        // Perfil de mando: zona muerta primero (la expo no debe agrandarla), luego
-        // Modo 1/2, inversión por eje y curva expo.
-        let mut axes = [lx, ly, rx, ry].map(|v| apply_deadzone(v, deadzone));
-        if control_mode == 1 {
-            axes = [axes[2], axes[3], axes[0], axes[1]];
-        }
-        let [mut lx, mut ly, mut rx, mut ry] = axes;
-        if invert[1] {
-            lx = -lx;
-        }
-        if invert[0] {
-            ly = -ly;
-        }
-        if invert[3] {
-            rx = -rx;
-        }
-        if invert[2] {
-            ry = -ry;
-        }
-        if expo > 0.0 {
-            let e = expo;
-            for v in [&mut lx, &mut ly, &mut rx, &mut ry] {
-                *v = (1.0 - e) * *v + e * *v * *v * *v;
-            }
-        }
-        let chans = mode2_to_channels(
-            lx,
-            ly,
-            rx,
-            ry,
-            gain,
-            (gain + 0.15).min(1.0),
-            (gain + 0.10).min(1.0),
-            0.0,
-        );
+        let chans = pilot_channels([lx, ly, rx, ry], deadzone, control_mode, invert, expo, gain);
         (chans, gimbal_v)
     }
 
@@ -3887,6 +3888,21 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stale_keyboard_reads_neutral() {
+        let k = Keyboard::default();
+        *k.lock().unwrap() = [0.0, 1.0, 0.0, 0.0, 0.0];
+        assert_eq!(k.read()[1], 1.0, "never stamped by a UI: as set");
+        k.set([0.0, 1.0, 0.0, 0.0, 0.0]);
+        assert_eq!(k.read()[1], 1.0);
+        std::thread::sleep(KEYBOARD_STALE + Duration::from_millis(80));
+        assert_eq!(
+            k.read(),
+            [0.0; 5],
+            "a UI that stopped drawing leaves no held key"
+        );
+    }
     use crate::sticks::NullSticks;
 
     fn test_log() -> Arc<LogSink> {
@@ -3986,7 +4002,7 @@ mod tests {
             snapshot: Mutex::new(Snapshot::default()),
             log: test_log(),
             gamepad: Arc::new(NullSticks),
-            keyboard: Arc::new(Mutex::new([0.0; 5])),
+            keyboard: Default::default(),
             worker: Arc::new(VideoWorker::new(
                 |stats| Box::new(crate::video::NullDecoder { stats }),
                 8,
@@ -4063,7 +4079,7 @@ mod tests {
             snapshot: Mutex::new(Snapshot::default()),
             log: test_log(),
             gamepad: Arc::new(NullSticks),
-            keyboard: Arc::new(Mutex::new([0.0; 5])),
+            keyboard: Default::default(),
             worker: Arc::new(VideoWorker::new(
                 |stats| Box::new(crate::video::NullDecoder { stats }),
                 8,
@@ -4178,7 +4194,7 @@ mod safety_tests {
             snapshot: Mutex::new(Snapshot::default()),
             log: Arc::new(LogSink::new(&std::env::temp_dir())),
             gamepad: pad,
-            keyboard: Arc::new(Mutex::new([0.0; 5])),
+            keyboard: Default::default(),
             worker: Arc::new(VideoWorker::new(
                 |stats| Box::new(crate::video::NullDecoder { stats }),
                 8,

@@ -11,13 +11,14 @@
 //!   - GAMEPAD_HOGS (Windows): Steam Input convierte el mando en ratón/teclado y el
 //!     XInput que ve Cometa se queda a cero: detectar steam.exe y ofrecer cerrarlo.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use gilrs::{Axis, Button, EventType, GamepadId, Gilrs};
+use gilrs::{Axis, Button, EventType, GamepadId, Gilrs, MappingSource};
 
+use crate::padmap::{self, PadInfo, PadMap};
 use crate::sticks::{
     GamepadProvider, GamepadReading, XINPUT_A, XINPUT_B, XINPUT_BACK, XINPUT_DPAD_DOWN,
     XINPUT_DPAD_LEFT, XINPUT_DPAD_RIGHT, XINPUT_DPAD_UP, XINPUT_LEFT_SHOULDER, XINPUT_LEFT_THUMB,
@@ -41,6 +42,18 @@ fn button_mask(b: Button) -> u16 {
         Button::DPadLeft => XINPUT_DPAD_LEFT,
         Button::DPadRight => XINPUT_DPAD_RIGHT,
         _ => 0, // Mode, C, Z, Unknown: sin equivalente XInput
+    }
+}
+
+/// The native code of an input and its raw value in [-1, 1]: buttons -1 released,
+/// 1 pressed. A custom map reads these, whatever layout gilrs gave the device.
+fn raw_input(ev: &EventType) -> Option<(u32, f64)> {
+    match *ev {
+        EventType::ButtonPressed(_, c) => Some((c.into_u32(), 1.0)),
+        EventType::ButtonReleased(_, c) => Some((c.into_u32(), -1.0)),
+        EventType::ButtonChanged(_, v, c) => Some((c.into_u32(), f64::from(v) * 2.0 - 1.0)),
+        EventType::AxisChanged(_, v, c) => Some((c.into_u32(), f64::from(v))),
+        _ => None,
     }
 }
 
@@ -83,6 +96,32 @@ impl PadState {
             || self.buttons != 0
     }
 
+    fn apply(&mut self, ev: &EventType) {
+        match *ev {
+            EventType::ButtonPressed(b, _) => {
+                self.buttons |= button_mask(b);
+                self.set_trigger(b, 1.0);
+            }
+            EventType::ButtonReleased(b, _) => {
+                self.buttons &= !button_mask(b);
+                self.set_trigger(b, 0.0);
+            }
+            // Gatillos analógicos como botón: btn_value ya viene en [0,1].
+            EventType::ButtonChanged(b, v, _) => self.set_trigger(b, f64::from(v)),
+            EventType::AxisChanged(a, v, _) => self.set_axis(a, v),
+            _ => return,
+        }
+        self.packet = self.packet.wrapping_add(1);
+    }
+
+    fn set_trigger(&mut self, b: Button, v: f64) {
+        match b {
+            Button::LeftTrigger2 => self.lt = v.clamp(0.0, 1.0),
+            Button::RightTrigger2 => self.rt = v.clamp(0.0, 1.0),
+            _ => {}
+        }
+    }
+
     fn set_axis(&mut self, axis: Axis, v: f32) {
         let v = v as f64;
         match axis {
@@ -114,15 +153,30 @@ impl PadState {
     }
 }
 
-enum RumbleCmd {
+enum Cmd {
     Pulse { strength: f64, ms: u32 },
     Pattern(Vec<(f64, u32)>),
+    Select(u8),
 }
+
+/// What the controller tab and its wizard share with the gamepad thread.
+#[derive(Default)]
+struct Shared {
+    maps: HashMap<String, PadMap>,
+    pads: Vec<PadInfo>,
+    /// The wizard is open until then.
+    capture_until: Option<Instant>,
+    raw: VecDeque<(u32, f64)>,
+}
+
+/// Raw inputs kept for the wizard between two frames (a radio sends ~16 channels).
+const RAW_QUEUE: usize = 4096;
 
 pub struct GilrsSticks {
     latest: Arc<Mutex<Option<GamepadReading>>>,
     slots: Arc<Mutex<Vec<(u8, bool)>>>,
-    rumble_tx: mpsc::Sender<RumbleCmd>,
+    shared: Arc<Mutex<Shared>>,
+    cmd_tx: mpsc::Sender<Cmd>,
     stop: Arc<AtomicBool>,
 }
 
@@ -131,11 +185,16 @@ impl GilrsSticks {
     pub fn new() -> Result<Self, String> {
         let latest = Arc::new(Mutex::new(None));
         let slots = Arc::new(Mutex::new(Vec::new()));
+        let shared = Arc::new(Mutex::new(Shared {
+            maps: padmap::load(&crate::cred::config_dir()),
+            ..Shared::default()
+        }));
         let stop = Arc::new(AtomicBool::new(false));
-        let (rumble_tx, rumble_rx) = mpsc::channel::<RumbleCmd>();
+        let (cmd_tx, cmd_rx) = mpsc::channel::<Cmd>();
         let (ready_tx, ready_rx) = mpsc::channel::<Result<(), String>>();
         let latest2 = latest.clone();
         let slots2 = slots.clone();
+        let shared2 = shared.clone();
         let stop2 = stop.clone();
         std::thread::Builder::new()
             .name("cometa-gamepad".into())
@@ -150,14 +209,15 @@ impl GilrsSticks {
                         return;
                     }
                 };
-                run_event_loop(&mut gilrs, latest2, slots2, stop2, rumble_rx);
+                run_event_loop(&mut gilrs, latest2, slots2, shared2, stop2, cmd_rx);
             })
             .map_err(|e| format!("hilo de mando: {e}"))?;
         match ready_rx.recv_timeout(Duration::from_secs(5)) {
             Ok(Ok(())) => Ok(Self {
                 latest,
                 slots,
-                rumble_tx,
+                shared,
+                cmd_tx,
                 stop,
             }),
             Ok(Err(e)) => Err(e),
@@ -183,15 +243,85 @@ impl GamepadProvider for GilrsSticks {
     }
 
     fn rumble(&self, strength: f64, ms: u32) {
-        let _ = self.rumble_tx.send(RumbleCmd::Pulse { strength, ms });
+        let _ = self.cmd_tx.send(Cmd::Pulse { strength, ms });
     }
 
     fn rumble_pattern(&self, pattern: &[(f64, u32)]) {
-        let _ = self.rumble_tx.send(RumbleCmd::Pattern(pattern.to_vec()));
+        let _ = self.cmd_tx.send(Cmd::Pattern(pattern.to_vec()));
     }
 
     fn other_slots(&self) -> Vec<(u8, bool)> {
         self.slots.lock().unwrap().clone()
+    }
+
+    fn pads(&self) -> Vec<PadInfo> {
+        self.shared.lock().unwrap().pads.clone()
+    }
+
+    fn select(&self, slot: u8) {
+        let _ = self.cmd_tx.send(Cmd::Select(slot));
+    }
+
+    fn set_capture(&self, on: bool) {
+        let mut s = self.shared.lock().unwrap();
+        s.capture_until = on.then(|| Instant::now() + Duration::from_secs(1));
+        if !on {
+            s.raw.clear();
+        }
+    }
+
+    fn drain_raw(&self) -> Vec<(u32, f64)> {
+        self.shared.lock().unwrap().raw.drain(..).collect()
+    }
+
+    fn set_map(&self, key: &str, map: Option<PadMap>) -> Result<(), String> {
+        padmap::store(&crate::cred::config_dir(), key, map.as_ref())?;
+        let mut s = self.shared.lock().unwrap();
+        match map {
+            Some(m) => s.maps.insert(key.to_string(), m),
+            None => s.maps.remove(key),
+        };
+        let custom = s.maps.contains_key(key);
+        for p in s.pads.iter_mut().filter(|p| p.key == key) {
+            p.custom = custom;
+        }
+        Ok(())
+    }
+}
+
+/// What the active controller reads: neutral while the wizard listens to it, its own
+/// map if it has one (nothing while a stick without a spring has not moved yet), else
+/// the layout gilrs knows.
+fn active_reading(
+    r: GamepadReading,
+    raw: Option<&HashMap<u32, f64>>,
+    map: Option<&PadMap>,
+    capturing: bool,
+) -> Option<GamepadReading> {
+    let neutral = GamepadReading {
+        lx: 0.0,
+        ly: 0.0,
+        rx: 0.0,
+        ry: 0.0,
+        lt: 0.0,
+        rt: 0.0,
+        buttons: 0,
+        ..r
+    };
+    match map {
+        _ if capturing => Some(neutral),
+        Some(map) => {
+            let ([lx, ly, rx, ry], buttons) = map.read(raw.unwrap_or(&HashMap::new()))?;
+            Some(GamepadReading {
+                lx,
+                ly,
+                rx,
+                ry,
+                buttons,
+                ..neutral
+            })
+        }
+        None => Some(r),
     }
 }
 
@@ -199,20 +329,22 @@ fn run_event_loop(
     gilrs: &mut Gilrs,
     latest: Arc<Mutex<Option<GamepadReading>>>,
     slots: Arc<Mutex<Vec<(u8, bool)>>>,
+    shared: Arc<Mutex<Shared>>,
     stop: Arc<AtomicBool>,
-    rumble_rx: mpsc::Receiver<RumbleCmd>,
+    cmd_rx: mpsc::Receiver<Cmd>,
 ) {
     use gilrs::ff::{BaseEffect, BaseEffectType, EffectBuilder, Envelope, Replay, Ticks};
 
     let mut pads: HashMap<GamepadId, PadState> = HashMap::new();
-    let mut current: Option<GamepadId> = None;
+    let mut raws: HashMap<GamepadId, HashMap<u32, f64>> = HashMap::new();
+    let mut was_capturing = false;
     // Efectos activos con su fecha de parada, y pulsos pendientes de patrón.
     let mut active: Vec<(gilrs::ff::Effect, Instant)> = Vec::new();
     let mut pending: Vec<(Instant, f64, u32)> = Vec::new();
 
-    let publish = |pads: &HashMap<GamepadId, PadState>, current: Option<GamepadId>| {
-        let reading = current.and_then(|id| pads.get(&id).map(|p| p.reading(id)));
-        *latest.lock().unwrap() = reading;
+    let key_of = |gilrs: &Gilrs, id: GamepadId| {
+        let gp = gilrs.gamepad(id);
+        padmap::key(gp.vendor_id(), gp.product_id(), gp.os_name())
     };
     let refresh_slots =
         |gilrs: &Gilrs, pads: &HashMap<GamepadId, PadState>, current: Option<GamepadId>| {
@@ -223,6 +355,27 @@ fn run_event_loop(
                 .collect();
             s.sort_by_key(|&(slot, _)| slot);
             *slots.lock().unwrap() = s;
+            let mut shared = shared.lock().unwrap();
+            let mut list: Vec<PadInfo> = pads
+                .keys()
+                .filter(|&&id| gilrs.gamepad(id).is_connected())
+                .map(|&id| {
+                    let gp = gilrs.gamepad(id);
+                    let key = key_of(gilrs, id);
+                    PadInfo {
+                        slot: usize::from(id) as u8,
+                        name: gp.name().to_string(),
+                        custom: shared.maps.contains_key(&key),
+                        key,
+                        // XInput pads (WGI's Gamepad class) carry a nil uuid.
+                        known: gp.mapping_source() == MappingSource::SdlMappings
+                            || gp.uuid() == [0; 16],
+                        active: Some(id) == current,
+                    }
+                })
+                .collect();
+            list.sort_by_key(|p| p.slot);
+            shared.pads = list;
         };
 
     // Sembrar mandos ya conectados al arrancar (p. ej. controles integrados de la Legion Go):
@@ -230,20 +383,45 @@ fn run_event_loop(
     for (id, gp) in gilrs.gamepads() {
         if gp.is_connected() {
             pads.entry(id).or_default();
-            if current.is_none() || usize::from(id) < usize::from(current.unwrap()) {
-                current = Some(id);
-            }
         }
     }
+    // A controller set up with the wizard is the one the pilot means to fly with.
+    let mut current: Option<GamepadId> = {
+        let s = shared.lock().unwrap();
+        pads.keys()
+            .copied()
+            .min_by_key(|&id| (!s.maps.contains_key(&key_of(gilrs, id)), usize::from(id)))
+    };
     if !pads.is_empty() {
         refresh_slots(gilrs, &pads, current);
-        publish(&pads, current);
     }
 
     while !stop.load(Ordering::SeqCst) {
+        let capturing = {
+            let mut s = shared.lock().unwrap();
+            let on = s.capture_until.is_some_and(|t| t > Instant::now());
+            if on && !was_capturing {
+                // The wizard starts from where every input seen so far stands.
+                s.raw.clear();
+                if let Some(raw) = current.and_then(|id| raws.get(&id)) {
+                    s.raw.extend(raw.iter().map(|(&c, &v)| (c, v)));
+                }
+            }
+            on
+        };
+        was_capturing = capturing;
+
         while let Some(ev) = gilrs.next_event() {
             let id = ev.id;
             match ev.event {
+                EventType::Disconnected => {
+                    pads.remove(&id);
+                    raws.remove(&id);
+                    if current == Some(id) {
+                        current = pads.keys().copied().min_by_key(|id| usize::from(*id));
+                    }
+                    refresh_slots(gilrs, &pads, current);
+                }
                 EventType::Connected => {
                     pads.entry(id).or_default();
                     // F1.6: no robar slot en vuelo. Solo se toma el mando si no hay
@@ -254,92 +432,35 @@ fn run_event_loop(
                     }
                     refresh_slots(gilrs, &pads, current);
                 }
-                EventType::Disconnected => {
-                    pads.remove(&id);
-                    if current == Some(id) {
-                        current = pads.keys().copied().min_by_key(|id| usize::from(*id));
-                    }
-                    refresh_slots(gilrs, &pads, current);
-                    publish(&pads, current);
-                    continue;
-                }
-                EventType::ButtonPressed(b, _) => {
+                ref input => {
+                    let Some((code, v)) = raw_input(input) else {
+                        continue;
+                    };
                     let is_new = !pads.contains_key(&id);
-                    let p = pads.entry(id).or_default();
-                    p.buttons |= button_mask(b);
-                    if b == Button::LeftTrigger2 {
-                        p.lt = 1.0;
-                    }
-                    if b == Button::RightTrigger2 {
-                        p.rt = 1.0;
-                    }
-                    p.packet = p.packet.wrapping_add(1);
+                    pads.entry(id).or_default().apply(input);
+                    raws.entry(id).or_default().insert(code, v);
                     if current.is_none() {
                         current = Some(id);
+                    }
+                    if capturing && Some(id) == current {
+                        let mut s = shared.lock().unwrap();
+                        if s.raw.len() >= RAW_QUEUE {
+                            s.raw.pop_front();
+                        }
+                        s.raw.push_back((code, v));
                     }
                     if is_new || Some(id) != current {
                         refresh_slots(gilrs, &pads, current);
                     }
                 }
-                EventType::ButtonReleased(b, _) => {
-                    let is_new = !pads.contains_key(&id);
-                    let p = pads.entry(id).or_default();
-                    p.buttons &= !button_mask(b);
-                    if b == Button::LeftTrigger2 {
-                        p.lt = 0.0;
-                    }
-                    if b == Button::RightTrigger2 {
-                        p.rt = 0.0;
-                    }
-                    p.packet = p.packet.wrapping_add(1);
-                    if current.is_none() {
-                        current = Some(id);
-                    }
-                    if is_new || Some(id) != current {
-                        refresh_slots(gilrs, &pads, current);
-                    }
-                }
-                EventType::ButtonChanged(b, v, _) => {
-                    let is_new = !pads.contains_key(&id);
-                    let p = pads.entry(id).or_default();
-                    // Gatillos analógicos como botón: btn_value ya viene en [0,1].
-                    if b == Button::LeftTrigger2 {
-                        p.lt = (v as f64).clamp(0.0, 1.0);
-                    } else if b == Button::RightTrigger2 {
-                        p.rt = (v as f64).clamp(0.0, 1.0);
-                    }
-                    p.packet = p.packet.wrapping_add(1);
-                    if current.is_none() {
-                        current = Some(id);
-                    }
-                    if is_new || Some(id) != current {
-                        refresh_slots(gilrs, &pads, current);
-                    }
-                }
-                EventType::AxisChanged(a, v, _) => {
-                    let is_new = !pads.contains_key(&id);
-                    let p = pads.entry(id).or_default();
-                    p.set_axis(a, v);
-                    p.packet = p.packet.wrapping_add(1);
-                    if current.is_none() {
-                        current = Some(id);
-                    }
-                    if is_new || Some(id) != current {
-                        refresh_slots(gilrs, &pads, current);
-                    }
-                }
-                _ => {}
-            }
-            if Some(id) == current {
-                publish(&pads, current);
             }
         }
 
-        // Rumble: pulsos pedidos y patrones diferidos.
-        while let Ok(cmd) = rumble_rx.try_recv() {
+        // Rumble: pulsos pedidos y patrones diferidos; y el mando elegido en la pestaña.
+        while let Ok(cmd) = cmd_rx.try_recv() {
             match cmd {
-                RumbleCmd::Pulse { strength, ms } => pending.push((Instant::now(), strength, ms)),
-                RumbleCmd::Pattern(steps) => {
+                Cmd::Pulse { strength, ms } => pending.push((Instant::now(), strength, ms)),
+                Cmd::Pattern(steps) => {
                     let mut t = Instant::now();
                     for (strength, ms) in steps {
                         if strength > 0.0 {
@@ -348,8 +469,27 @@ fn run_event_loop(
                         t += Duration::from_millis(ms as u64);
                     }
                 }
+                Cmd::Select(slot) => {
+                    if let Some(&id) = pads.keys().find(|&&id| usize::from(id) as u8 == slot) {
+                        current = Some(id);
+                        refresh_slots(gilrs, &pads, current);
+                    }
+                }
             }
         }
+
+        let reading = current.and_then(|id| {
+            let s = shared.lock().unwrap();
+            let slot = usize::from(id) as u8;
+            let map = s
+                .pads
+                .iter()
+                .find(|p| p.slot == slot)
+                .and_then(|p| s.maps.get(&p.key));
+            active_reading(pads.get(&id)?.reading(id), raws.get(&id), map, capturing)
+        });
+        *latest.lock().unwrap() = reading;
+
         let now = Instant::now();
         pending.retain(|&(t, strength, ms)| {
             if t > now {
@@ -524,6 +664,62 @@ mod tests {
         p.set_axis(Axis::DPadX, 0.0);
         assert_eq!(p.buttons & XINPUT_DPAD_RIGHT, 0);
         assert!(!p.is_moving());
+    }
+
+    #[test]
+    fn the_wizard_and_a_custom_map_replace_the_known_layout() {
+        let r = GamepadReading {
+            lx: 0.0,
+            ly: 1.0,
+            rx: 0.0,
+            ry: 0.0,
+            lt: 0.5,
+            rt: 0.0,
+            buttons: XINPUT_A,
+            packet: 7,
+            slot: Some(2),
+        };
+        assert_eq!(active_reading(r, None, None, false), Some(r));
+        let n = active_reading(r, None, None, true).unwrap();
+        assert_eq!(
+            (n.ly, n.lt, n.buttons, n.packet, n.slot),
+            (0.0, 0.0, 0, 7, Some(2))
+        );
+        let map = PadMap {
+            name: "Radio".into(),
+            sticks: [
+                None,
+                Some(padmap::Axis {
+                    code: 5,
+                    min: -1.0,
+                    center: 0.0,
+                    max: 1.0,
+                    invert: true,
+                    stays: true,
+                }),
+                None,
+                None,
+            ],
+            buttons: vec![(
+                XINPUT_Y,
+                padmap::Trigger {
+                    code: 9,
+                    threshold: 0.0,
+                    above: true,
+                },
+            )],
+        };
+        // A throttle that stays where it is left: no reading until it reports.
+        assert_eq!(active_reading(r, None, Some(&map), false), None);
+        let raw = HashMap::from([(5, -1.0), (9, 1.0)]);
+        let m = active_reading(r, Some(&raw), Some(&map), false).unwrap();
+        assert_eq!(
+            (m.lx, m.ly, m.lt, m.buttons, m.slot),
+            (0.0, 1.0, 0.0, XINPUT_Y, Some(2))
+        );
+        // While the wizard listens, even a mapped controller reads neutral.
+        let quiet = active_reading(r, Some(&raw), Some(&map), true).unwrap();
+        assert_eq!(quiet.buttons, 0);
     }
 
     #[test]

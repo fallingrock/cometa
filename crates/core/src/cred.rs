@@ -35,7 +35,11 @@ pub fn atomic_write_text(path: &Path, text: &str) -> std::io::Result<()> {
         std::fs::create_dir_all(parent)?;
     }
     let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, text)?;
+    // sync_all before the rename: a power cut must not leave an empty settings.json.
+    let mut f = std::fs::File::create(&tmp)?;
+    std::io::Write::write_all(&mut f, text.as_bytes())?;
+    f.sync_all()?;
+    drop(f);
     std::fs::rename(&tmp, path)
 }
 
@@ -94,7 +98,7 @@ pub fn flights_dir() -> PathBuf {
     if let Some(dir) = &*cached {
         return dir.clone();
     }
-    let chosen = match FLIGHTS_OVERRIDE.lock().unwrap().clone() {
+    let mut chosen = match FLIGHTS_OVERRIDE.lock().unwrap().clone() {
         Some(dir) => dir,
         // COMETA_FLIGHTS fuerza la carpeta (capturas, demos y pruebas de campo
         // con la unidad real desconectada).
@@ -103,7 +107,11 @@ pub fn flights_dir() -> PathBuf {
             None => pick_flights_root(&removable_candidates(), &fallback_flights_dir()),
         },
     };
-    let _ = std::fs::create_dir_all(&chosen);
+    // Empty card reader, write-protected card or a stale override: use the local folder.
+    if std::fs::create_dir_all(&chosen).is_err() {
+        chosen = fallback_flights_dir();
+        let _ = std::fs::create_dir_all(&chosen);
+    }
     *cached = Some(chosen.clone());
     chosen
 }

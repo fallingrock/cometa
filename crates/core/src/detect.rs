@@ -539,11 +539,26 @@ impl OnnxDetector {
                 .with_execution_providers([ort::ep::DirectML::default().build().error_on_failure()])
                 .map_err(|e| e.to_string())?
         } else {
+            // CPU fallback: two non-spinning threads, so video, UI and sticks keep their cores.
             builder
+                .with_intra_threads(2)
+                .map_err(|e| e.to_string())?
+                .with_intra_op_spinning(false)
+                .map_err(|e| e.to_string())?
         };
+        // Two sessions compiling at once on the same iGPU (preload + trial) double the
+        // memory spike next to a live Run(): one at a time, like inference.
+        let _g = infer_lock().lock().unwrap_or_else(|e| e.into_inner());
         builder
             .commit_from_file(&self.path)
             .map_err(|e| e.to_string())
+    }
+
+    /// A failed Run (GPU memory, lost device) marks the session for reload: the next
+    /// load() opens it again, trying DirectML and then the CPU.
+    fn run_failed(&self, e: impl std::fmt::Display) -> String {
+        self.loaded.store(false, Ordering::Relaxed);
+        e.to_string()
     }
 
     fn do_load(&self) -> Result<(), String> {
@@ -771,7 +786,7 @@ impl Detector for OnnxDetector {
                 // DirectML en iGPU AMD: dos Run() concurrentes tumban el driver.
                 let _g = infer_lock().lock().unwrap_or_else(|e| e.into_inner());
                 sess.run(ort::inputs![tensor.view()])
-                    .map_err(|e| e.to_string())?
+                    .map_err(|e| self.run_failed(e))?
             };
             let flat = if self.deepforest {
                 crown_rows(&outputs)?
@@ -805,7 +820,7 @@ impl Detector for OnnxDetector {
         let outputs = {
             let _g = infer_lock().lock().unwrap_or_else(|e| e.into_inner());
             sess.run(ort::inputs![tensor.view()])
-                .map_err(|e| e.to_string())?
+                .map_err(|e| self.run_failed(e))?
         };
         let arr = outputs[0]
             .try_extract_array::<f32>()
@@ -984,7 +999,14 @@ impl DetectionWorker {
 
     fn run(self: Arc<Self>, base: Instant) {
         let modelos = self.detectors.lock().unwrap().clone();
-        let cargados = modelos.iter().filter(|d| d.load()).count();
+        let mut cargados = 0;
+        for d in &modelos {
+            // Turned off while a big model compiles: do not start the next one.
+            if self.stop_flag.load(Ordering::Relaxed) {
+                return;
+            }
+            cargados += usize::from(d.load());
+        }
         if cargados == 0 {
             let why = modelos
                 .first()
@@ -1070,6 +1092,11 @@ impl DetectionWorker {
         let mut events = Vec::new();
         let mut confirmed = BTreeSet::new();
         if let Ok(mut tracker) = self.tracker.lock() {
+            // Checked again under the lock: apply(false) resets the tracker after
+            // raising the flag, and the join no longer waits for this thread.
+            if self.stop_flag.load(Ordering::Relaxed) {
+                return Ok(false);
+            }
             let (ev, cf) = tracker.update(seq, &boxes, pos, data.clone(), w, h, now);
             events = ev;
             confirmed = cf;
@@ -1218,14 +1245,19 @@ impl DetectionService {
                 *guard = Some(w);
             }
             (false, true) => {
-                // Parar: primero el flag del worker actual, luego esperar a que
-                // el hilo suelte el detector antes de crear otro.
+                // Parar: primero el flag del worker actual. The join goes to its own
+                // thread: a worker still compiling a DirectML model would freeze the UI
+                // for seconds. load_lock/infer_lock already serialise the detectors, and
+                // each worker has its own flag, so a new worker can start right away.
                 if let Some(f) = self.stop_flag.lock().unwrap().as_ref() {
                     f.store(true, Ordering::Relaxed);
                 }
                 if let Some(w) = guard.take() {
-                    w.join();
+                    let _ = std::thread::Builder::new()
+                        .name("cometa-detect-join".into())
+                        .spawn(move || w.join());
                 }
+                // The worker checks its flag under this lock, so nothing stale lands here.
                 *self.tracker.lock().unwrap() = EncounterTracker::new();
             }
             _ => {}

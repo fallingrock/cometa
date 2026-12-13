@@ -12,6 +12,7 @@ pub mod cred_usb;
 pub mod crsf;
 pub mod decode;
 pub mod demo;
+pub mod demo_sim;
 pub mod demo_video;
 pub mod detect;
 pub mod driver;
@@ -30,6 +31,7 @@ pub mod logbuf;
 pub mod media;
 #[cfg(feature = "ffmpeg")]
 pub mod mp4;
+pub mod padmap;
 pub mod position;
 pub mod replay;
 pub mod sensor_link;

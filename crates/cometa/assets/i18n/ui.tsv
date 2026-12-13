@@ -15,6 +15,7 @@ es	en	fr	de	ru	ca	zh
 5. Si sigue sin IP, reinicia el Neo y espera 20 s	5. If there is still no IP, reboot the Neo and wait 20 s	5. Si toujours pas d'IP, redémarrez le Neo et attendez 20 s	5. Weiterhin keine IP: Neo neu starten und 20 s warten	5. Если IP по-прежнему нет, перезагрузите Neo и подождите 20 с	5. Si continua sense IP, reinicia el Neo i espera 20 s	5. 如果仍没有 IP，重启 Neo 并等待 20 s
 ABRIR CARPETA	OPEN FOLDER	OUVRIR LE DOSSIER	ORDNER ÖFFNEN	ОТКРЫТЬ ПАПКУ	OBRIR CARPETA	打开文件夹
 ABRIR VÍDEO EXTERNO	OPEN EXTERNAL VIDEO	OUVRIR LA VIDÉO EXTERNE	EXTERNES VIDEO ÖFFNEN	ОТКРЫТЬ ВНЕШНЕЕ ВИДЕО	OBRIR VÍDEO EXTERN	打开外部视频
+ACTIVO	ACTIVE	ACTIF	AKTIV	АКТИВЕН	ACTIU	使用中
 ACTUALIZAR A ~	UPDATE TO ~	METTRE À JOUR ~	AUF ~ AKTUALISIEREN	ОБНОВИТЬ ДО ~	ACTUALITZAR A ~	更新 ~
 ALT GPS	GPS ALT	ALT GPS	GPS-HÖHE	ВЫС. GPS	ALT GPS	GPS 高度
 ALTITUD	ALTITUDE	ALTITUDE	HÖHE	ВЫСОТА	ALTITUD	高度
@@ -27,6 +28,7 @@ ATERRIZANDO — centra sticks 0,25 s; después, gas arriba cancela	LANDING — c
 ATERRIZANDO — throttle arriba para cancelar	LANDING — raise throttle to cancel	ATTERRISSAGE — augmentez les gaz pour annuler	LANDUNG — mehr Gas zum Abbrechen	ПОСАДКА — для отмены увеличьте газ	ATERRANT — puja el gas per cancel·lar	正在降落 — 推高油门可取消
 ATERRIZAR	LAND	ATTERRIR	LANDEN	ПОСАДКА	ATERRAR	降落
 ATERRIZAR YA	LAND NOW	ATTERRIR VITE	JETZT LANDEN	ПОСАДКА!	ATERRA ARA	立即降落
+ATERRIZAR YA (mantener 1 s)	LAND NOW (hold 1 s)	ATTERRIR MAINTENANT (maintenir 1 s)	JETZT LANDEN (1 s halten)	ПОСАДКА СЕЙЧАС (держать 1 с)	ATERRA ARA (mantén 1 s)	立即降落（按住 1 秒）
 AVANZADO	ADVANCED	AVANCÉ	ERWEITERT	ДОПОЛНИТЕЛЬНО	AVANÇAT	高级
 AVFoundation audio devices	AVFoundation audio devices	Périphériques audio AVFoundation	AVFoundation Audio Geräte	AVFoundation аудио устройства	AVFoundation audio devices	AVFoundation 音频设备
 AVFoundation video devices	AVFoundation video devices	Périphériques vidéo AVFoundation	AVFoundation Video Geräte	AVFoundation видеоустройства	AVFoundation video devices	AVFoundation 视频设备
@@ -66,6 +68,7 @@ Alabeo al revés	Roll reversed	Roulis inversé	Roll umkehren	Крен наобо
 Altitud (m)	Altitude (m)	Altitude (m)	Höhe (m)	Высота (м)	Altitud (m)	高度(m)
 Altura	Height	Hauteur	Höhe	Высота	Altura	高度
 Altura máxima	Max height	Hauteur max.	Max. Höhe	Макс. высота	Altura màxima	最大高度
+Altura máxima 120 m	Maximum height 120 m	Hauteur maximale 120 m	Maximale Höhe 120 m	Максимальная высота 120 м	Alçada màxima 120 m	最大高度 120 m
 Analiza cada frame del vídeo con los modelos elegidos	Analyze video locally with the selected models	Analyser chaque image de la vidéo avec les modèles choisis	Video lokal mit den gewählten Modellen auswerten	Анализ видео выбранными моделями на устройстве	Analitza el vídeo localment amb els models triats	使用所选模型逐帧分析视频
 Analizar	Analyze	Analyser	Analysieren	Анализ	Analitzar	分析
 Analizar foto	Analyze photo	Analyser une photo	Foto analysieren	Анализ фото	Analitza una foto	分析照片
@@ -73,12 +76,19 @@ Anotaciones de ejemplo. Al activar Visión solo se muestran resultados ONNX.	Exa
 Apagada	Off	Désactivée	Aus	Выкл.	Desactivada	已关闭
 Aplicar	Apply	Appliquer	Anwenden	Применить	Aplicar	应用
 Arrastra los indicadores. Las alertas y REC quedan fijos.	Drag the indicators. Alerts and REC stay fixed.	Déplacez les indicateurs. Les alertes et REC restent fixes.	Ziehe die Anzeigen. Warnungen und REC bleiben fest.	Перетащите индикаторы. Оповещения и REC остаются на месте.	Arrossega els indicadors. Els avisos i REC queden fixos.	拖动指示器。警报和 REC 固定显示。
+Asignación estándar reconocida.	Standard mapping recognised.	Assignation standard reconnue.	Standardzuordnung erkannt.	Стандартное назначение распознано.	Assignació estàndard reconeguda.	已识别标准映射。
 Asignación · Modo ~	Mapping · Mode ~	Assignation · Mode ~	Zuordnung · Modus ~	Назначение · Режим ~	Assignació · Mode ~	按键映射 · 模式 ~
 Asistente	Assistant	Assistant	Assistent	Ассистент	Assistent	助手
+Asistente cerrado: el mando cambió o se desconectó	Wizard closed: the controller changed or disconnected	Assistant fermé : la manette a changé ou s'est déconnectée	Assistent geschlossen: Controller gewechselt oder getrennt	Мастер закрыт: геймпад сменился или отключился	Assistent tancat: el comandament ha canviat o s'ha desconnectat	向导已关闭：手柄已更换或断开
+Asistente de mando · ~ · paso ~/~	Controller wizard · ~ · step ~/~	Assistant manette · ~ · étape ~/~	Controller-Assistent · ~ · Schritt ~/~	Мастер настройки геймпада · ~ · шаг ~/~	Assistent del comandament · ~ · pas ~/~	手柄向导 · ~ · 第 ~/~ 步
 Atajos	Shortcuts	Raccourcis	Tasten	Клавиши	Dreceres	快捷键
 Atajos de teclado	Keyboard shortcuts	Raccourcis clavier	Tastenkürzel	Горячие клавиши	Dreceres de teclat	键盘快捷键
+Aterrizado	Landed	Posé	Gelandet	Посадка завершена	Aterrat	已降落
 Aterrizado fuera del radio límite	Landed outside the radius limit	Atterri hors du rayon limite	Außerhalb des Radiuslimits gelandet	Посадка за пределами допустимого радиуса	Aterrat fora del radi límit	在半径限制外降落
 Aterrizaje automático al llegar aquí	Automatic landing when arriving here	Atterrissage automatique à l'arrivée ici	Automatische Landung bei Ankunft hier	Автоматическая посадка при прибытии сюда	Aterratge automàtic en arribar aquí	到达此处后自动降落
+Aterrizaje automático por batería	Automatic landing: low battery	Atterrissage automatique : batterie faible	Automatische Landung: Akku schwach	Автопосадка: низкий заряд	Aterratge automàtic per bateria	电量低，自动降落
+Aterrizaje automático por geocerca	Automatic landing: geofence	Atterrissage automatique : géorepérage	Automatische Landung: Geofence	Автопосадка: геозона	Aterratge automàtic per geocerca	超出地理围栏，自动降落
+Aterrizaje cancelado	Landing cancelled	Atterrissage annulé	Landung abgebrochen	Посадка отменена	Aterratge cancel·lat	降落已取消
 Aterrizaje forzado necesita enlace y que el dron esté en el aire.	Forced landing requires connection and the drone is in the air.	L'atterrissage forcé nécessite une liaison et que le drone soit en vol.	Zwangslandung erfordert eine Verbindung und dass die Drohne in der Luft ist.	Принудительная посадка требует связи, и дрон должен быть в воздухе.	L'aterratge forçat necessita enllaç i que el dron estigui a l'aire.	强制降落需要连接，且无人机必须在空中。
 Aterrizar	Land	Atterrir	Landen	Посадка	Aterrar	降落
 Aterrizar con batería por debajo de	Landing with battery below	Atterrir si la batterie passe sous	Landen bei Akku unter	Посадка при заряде ниже	Aterrar amb bateria per sota de	电量低于此值时降落
@@ -92,14 +102,18 @@ Avisos ~	Warnings ~	Alertes ~	Warnungen ~	Предупреждения ~	Avisos 
 Avistamientos	Sightings	Observations	Sichtungen	Наблюдения	Avistaments	观测记录
 Avistamientos de la sesión	Session sightings	Observations de la session	Sichtungen der Sitzung	Наблюдения сеанса	Avistaments de la sessió	本次会话的观测记录
 Aún no hay vídeo para fotografiar	There is no video to photograph.	Il n'y a pas encore de vidéo à photographier	Es gibt noch kein Video zum Fotografieren	Пока нет видео для снимка	Encara no hi ha vídeo per fotografiar	还没有可拍照的视频
+B aterriza	B lands	B atterrit	B: landen	B — посадка	B aterra	B 降落
 BAMBI · térmico	BAMBI · thermal	BAMBI · thermique	BAMBI · Wärmebild	BAMBI · тепловизор	BAMBI · tèrmic	BAMBI · 热成像
 BATERÍA BAJA ~% — ~	LOW BATTERY ~% — ~	BATTERIE FAIBLE ~% — ~	AKKU SCHWACH ~% — ~	НИЗКИЙ ЗАРЯД ~% — ~	BATERIA BAIXA ~% — ~	电量低 ~% — ~
 BATERÍA ~% — ve pensando en volver	BATTERY ~% — consider returning	BATTERIE ~% — envisagez le retour	AKKU ~% — an die Rückkehr denken	ЗАРЯД ~% — пора подумать о возврате	BATERIA ~% — pensa a tornar	电量 ~% — 请考虑返航
 BETAFLIGHT	BETAFLIGHT	BETAFLIGHT	BETAFLIGHT	BETAFLIGHT	BETAFLIGHT	BETAFLIGHT
+BORRAR PERFIL	DELETE PROFILE	SUPPRIMER LE PROFIL	PROFIL LÖSCHEN	УДАЛИТЬ ПРОФИЛЬ	ESBORRAR PERFIL	删除配置
 BUSCAR	CHECK	VÉRIFIER	PRÜFEN	ПРОВЕРИТЬ	COMPROVAR	检查
 Baja solo si se pasa un 20 % del límite	Descends only if it exceeds the limit by 20%	Ne descend que si la limite est dépassée de 20 %	Sinkt nur, wenn das Limit um 20 % überschritten wird	Снижение только при превышении 20% границы.	Només baixa si se supera un 20 % del límit	仅在超出限值 20 % 时下降
 Batería	Battery	Batterie	Akku	Батарея	Bateria	电池
 Batería (%)	The battery (%)	Batterie (%)	Akku (%)	Батарея (%)	Bateria (%)	电池(%)
+Batería agotada: aterrizaje forzoso	Battery empty: forced landing	Batterie vide : atterrissage forcé	Akku leer: Notlandung	Батарея разряжена: принудительная посадка	Bateria esgotada: aterratge forçós	电量耗尽：强制降落
+Batería baja: despegue bloqueado	Low battery: takeoff blocked	Batterie faible : décollage bloqué	Akku schwach: Start gesperrt	Низкий заряд: взлёт заблокирован	Bateria baixa: enlairament bloquejat	电量低：禁止起飞
 Batería muy baja	Battery very low	Batterie très faible	Akku sehr schwach	Батарея сильно разряжена	Bateria molt baixa	电池电量过低
 Batería mínima	Min battery	Batterie min.	Min. Akku	Мин. заряд	Bateria mínima	最低电量
 Batería no lista	Battery not ready	Batterie pas prête	Akku nicht bereit	Батарея не готова	Bateria no preparada	电池未就绪
@@ -143,6 +157,7 @@ CONECTAR ELRS	CONNECT ELRS	CONNECTER ELRS	ELRS VERBINDEN	ПОДКЛЮЧИТЬ EL
 CONECTAR POR BLUETOOTH	CONNECT VIA BLUETOOTH	CONNECTER PAR BLUETOOTH	BLUETOOTH VERBINDEN	ПОДКЛЮЧИТЬ ПО BLUETOOTH	CONNECTAR PER BLUETOOTH	通过蓝牙连接
 CONECTAR UDP	CONNECT UDP	CONNECTER UDP	UDP VERBINDEN	ПОДКЛЮЧИТЬ UDP	CONNECTAR UDP	连接 UDP
 CONECTAR WI-FI	CONNECT WI-FI	CONNECTER WI-FI	WI-FI VERBINDEN	ПОДКЛЮЧИТЬ WI-FI	CONNECTAR WI-FI	连接 Wi-Fi
+CONFIGURAR	SET UP	CONFIGURER	EINRICHTEN	НАСТРОИТЬ	CONFIGURAR	配置
 CONTROL	CONTROL	COMMANDE	STEUERUNG	УПРАВЛЕНИЕ	CONTROL	控制
 CONTROL LISTO	CONTROL READY	COMMANDE PRÊTE	STEUERUNG BEREIT	УПРАВЛЕНИЕ ГОТОВО	CONTROL A PUNT	控制就绪
 COPIAR	COPY	COPIER	KOPIEREN	КОПИРОВАТЬ	COPIAR	复制
@@ -194,6 +209,8 @@ Cometa ~ disponible · Ajustes › Sistema	Cometa ~ available · Settings › Sy
 Cometa/	Cometa/	Cometa/	Cometa/	Cometa/	Cometa /	Cometa/
 Comprobando…	Checking…	Vérification…	Prüfung…	Проверка…	Comprovant…	正在检查…
 Con ELRS no están disponibles la captura de red, la grabación HEVC ni la exportación CSV.	With ELRS, no network capture, HEVC recording or CSV export is available.	Avec ELRS, la capture réseau, l'enregistrement HEVC ou l'exportation CSV ne sont pas disponibles.	Mit ELRS sind Netzwerkmitschnitt, HEVC-Aufnahme und CSV-Export nicht verfügbar.	С ELRS недоступны сетевой захват, запись HEVC и экспорт CSV.	Amb ELRS no estan disponibles la captura de xarxa, la gravació HEVC ni l'exportació CSV.	使用 ELRS 时，无法使用网络抓包、HEVC 录制和 CSV 导出。
+Con perfil propio, cada acción va en el control que elegiste en el asistente.	With a custom profile, each action is on the control you chose in the wizard.	Avec un profil personnalisé, chaque action est sur la commande choisie dans l'assistant.	Mit eigenem Profil liegt jede Aktion auf dem im Assistenten gewählten Bedienelement.	С собственным профилем каждое действие назначено на элемент, выбранный в мастере.	Amb un perfil propi, cada acció és al control que vas triar a l'assistent.	使用自定义配置时，每个操作都在向导中选择的控件上。
+Con una radio, el gas sin muelle mantiene la altura a media carrera.	With a radio, a throttle without a spring holds altitude at mid-travel.	Avec une radiocommande, des gaz sans ressort maintiennent l'altitude à mi-course.	Bei einer Funke hält ein Gasstick ohne Feder die Höhe in der Mittelstellung.	На пульте газ без пружины удерживает высоту в среднем положении.	Amb una ràdio, el gas sense molla manté l'altura a mig recorregut.	使用遥控器时，无回中弹簧的油门在行程中点保持高度。
 Con ~ motores el análisis se reparte: en esta GPU no hay más análisis por segundo, solo menos de cada uno.	With ~ engines the analysis is shared: this GPU does not run more analyses per second, just fewer per engine.	Avec ~ moteurs, l'analyse est répartie : ce GPU n'en fait pas plus par seconde, chaque moteur en fait simplement moins.	Mit ~ Modellen wird die Analyse aufgeteilt: Diese GPU schafft nicht mehr Analysen pro Sekunde, nur weniger je Modell.	При ~ движках анализ делится: на этом GPU число анализов в секунду не растёт, просто каждый выполняется реже.	Amb ~ motors l'anàlisi es reparteix: en aquesta GPU no hi ha més anàlisis per segon, només menys de cadascun.	使用 ~ 个引擎时，分析会被分摊：这块 GPU 每秒的分析总量不会增加，只是每个引擎分到的更少。
 Conecta	Connect	Connecter	Verbinden	Подключить	Connecta	连接
 Conecta primero con el dron	Connect the drone first	Connectez d’abord le drone	Zuerst Drohne verbinden	Сначала подключите дрон	Connecta primer el dron	请先连接无人机
@@ -219,6 +236,7 @@ Continente	Continent	Continent	Kontinent	Континент	Continent	大洲
 Control ELRS desactivado	ELRS control disabled	Commande ELRS désactivée	ELRS-Steuerung aus	Управление ELRS отключено	Control ELRS desactivat	ELRS 控制已禁用
 Control concedido	Control granted	Contrôle accordé	Kontrolle erteilt	Управление предоставлено	Control concedit	已授予控制
 Controles	Controls	Commandes	Steuerung	Управление	Controls	控制
+Controles asignados: ~/~	Controls assigned: ~/~	Commandes assignées : ~/~	Zugewiesene Bedienelemente: ~/~	Назначено элементов: ~/~	Controls assignats: ~/~	已分配的控件：~/~
 Coordenadas no válidas	Invalid coordinates	Coordonnées non valides	Ungültige Koordinaten	Недопустимые координаты	Coordenades no vàlides	坐标无效
 Copas	Canopy	Houppiers	Baumkronen	Кроны	Capçades	树冠
 Copas de árbol	Tree crowns	Houppiers	Baumkronen	Кроны деревьев	Capçades dels arbres	树冠
@@ -231,6 +249,7 @@ Cubierta forestal	Forest cover	Couvert forestier	Waldbedeckung	Лесной по
 Cuánto responde el dron a los sticks	How much does the drone respond to the sticks?	Réactivité du drone aux sticks	Wie stark die Drohne auf die Sticks reagiert	Насколько чутко дрон реагирует на стики	Quant respon el dron als sticks	无人机对摇杆的响应程度
 CÁMARA	CAMERA	CAMÉRA	KAMERA	КАМЕРА	CÀMERA	相机
 Cámara	Camera	Caméra	Kamera	Камера	Càmera	相机
+Cámara del simulador	Simulator camera	Caméra du simulateur	Simulatorkamera	Камера симулятора	Càmera del simulador	模拟器摄像头
 Cómo conectar el mando	How to connect the controller	Comment connecter la manette	Controller verbinden	Как подключить геймпад	Com connectar el comandament	如何连接手柄
 DEMO · SIN DRON	DEMO · NO DRONE	DÉMO · SANS DRONE	DEMO · OHNE DROHNE	ДЕМО · НЕТ ДРОНА	DEMO · SENSE DRON	演示 · 无无人机
 DEMO · Sin vídeo	DEMO · No video	DÉMO · Pas de vidéo	DEMO · Kein Video	ДЕМО · Нет видео	DEMO · Sense vídeo	演示 · 无视频
@@ -271,6 +290,7 @@ Despegue	Takeoff	Décollage	Start	Взлёт	Enlairament	起飞点
 Despegue GPS · estabilidad	GPS takeoff · stability	Décollage GPS · stabilité	GPS-Start · Stabilität	Взлёт по GPS · стабильность	Enlairament GPS · estabilitat	GPS 起飞 · 稳定性
 Despegue GPS · satélites	GPS takeoff · satellites	Décollage GPS · satellites	GPS-Start · Satelliten	Взлёт по GPS · спутники	Enlairament GPS · satèl·lits	GPS 起飞 · 卫星
 Detalle	Detail	Détail	Detail	Подробный	Detall	详细
+Detalle en Registro	Details in Log	Détails dans Journal	Details im Protokoll	Подробности в Журнале	Detall a Registre	详情见日志
 Detecciones	Detections	Détections	Erkennungen	Обнаружения	Deteccions	检测结果
 Detecciones simuladas	Simulated detections	Détections simulées	Simulierte Erkennungen	Имитированные обнаружения	Deteccions simulades	模拟检测
 Detección	Detection	Détection	Erkennung	Обнаружение	Detecció	检测
@@ -303,6 +323,7 @@ ENLACE PERDIDO · sin datos ~ s — el dron aplicará su propia acción (sin ver
 ENVIAR	SEND	ENVOYER	SENDEN	ОТПРАВИТЬ	ENVIAR	发送
 ERROR	ERROR	ERREUR	FEHLER	ОШИБКА	ERROR	错误
 ESPERANDO ELRS	WAITING FOR ELRS	ATTENTE ELRS	WARTE AUF ELRS	ОЖИДАНИЕ ELRS	ESPERANT ELRS	等待 ELRS
+Ejes detectados: ~/~	Axes detected: ~/~	Axes détectés : ~/~	Erkannte Achsen: ~/~	Найдено осей: ~/~	Eixos detectats: ~/~	已检测到的轴：~/~
 El .hevc sigue sin cerrar: no se convierte a mp4 (el .hevc queda)	The .hevc is still unfinalized: not converted to mp4 (the .hevc is kept)	Le .hevc n'est pas fermé : pas de conversion en mp4 (le .hevc est conservé)	Die .hevc-Datei ist noch nicht abgeschlossen: keine Umwandlung in MP4 (.hevc bleibt erhalten)	.hevc не закрыт: в mp4 не конвертируется (файл .hevc сохранён)	El .hevc segueix sense tancar: no es converteix en mp4 (el .hevc queda)	.hevc 尚未关闭：不转换为 mp4（保留 .hevc）
 El CSV está vacío o no tiene el formato esperado	The CSV is empty or does not have the expected format	Le CSV est vide ou n'a pas le format attendu	Das CSV ist leer oder hat nicht das erwartete Format	CSV пустой или не имеет ожидаемого формата	El CSV està buit o no té el format esperat	CSV 为空或格式不符合预期
 El CSV está vacío o no tiene el formato esperado.	The CSV is empty or does not have the expected format.	Le CSV est vide ou n'a pas le format attendu.	Das CSV ist leer oder hat nicht das erwartete Format.	CSV пуст или не имеет ожидаемого формата.	El CSV està buit o no té el format esperat.	CSV 为空或格式不符合预期。
@@ -313,8 +334,10 @@ El controlador MAVLink se ha probado en simulación. La conexión con ArduPilot 
 El controlador MSP se ha probado en simulación. La conexión con Betaflight, incluidos los modelos BETAFPV que lo usan, aún está en desarrollo.	The MSP driver has been tested in simulation. The connection to Betaflight, including the BETAFPV models that use it, is still in development.	Le contrôleur MSP a été testé en simulation. La connexion avec Betaflight, y compris les modèles BETAFPV qui l'utilisent, est encore en développement.	Der MSP-Treiber wurde in der Simulation getestet. Die Verbindung mit Betaflight, einschließlich der BETAFPV-Modelle, die ihn verwenden, ist noch in Entwicklung.	Драйвер MSP проверен в симуляции. Подключение к Betaflight, включая модели BETAFPV, которые его используют, ещё в разработке.	El controlador MSP s'ha provat en simulació. La connexió amb Betaflight, inclosos els models BETAFPV que l'utilitzen, encara està en desenvolupament.	MSP 控制器已在模拟中测试。与 Betaflight（包括使用它的 BETAFPV 机型）的连接仍在开发中。
 El cálculo consulta el índice de Protomaps. Explorar el mapa funciona sin internet.	The calculation queries the Protomaps index. Browsing the map works offline.	Le calcul interroge l'index Protomaps. La navigation sur la carte fonctionne hors ligne.	Die Berechnung fragt den Protomaps-Index ab. Das Erkunden der Karte funktioniert ohne Internet.	Для расчёта запрашивается индекс Protomaps. Просмотр карты работает без интернета.	El càlcul consulta l'índex de Protomaps. Explorar el mapa funciona sense internet.	计算大小需联网查询 Protomaps 索引。浏览地图无需联网。
 El diagnóstico lleva el registro de la sesión: revísalo antes de pegarlo en público.	The diagnostics include the session log: review it before pasting it publicly.	Le diagnostic contient le journal de la session : relisez-le avant de le publier.	Die Diagnose enthält das Sitzungsprotokoll: Vor dem Veröffentlichen prüfen.	Диагностика содержит журнал сеанса: проверьте её, прежде чем публиковать.	El diagnòstic inclou el registre de la sessió: revisa'l abans d'enganxar-lo en públic.	诊断包含会话日志：公开粘贴前请先检查。
+El dron está en tierra	The drone is on the ground	Le drone est au sol	Die Drohne ist am Boden	Дрон на земле	El dron és a terra	无人机在地面上
 El dron perderá el enlace y aplicará su propia acción (sin verificar). Aterriza antes si puedes.	The link will close. The drone’s response is unverified. Land first if possible.	La liaison sera coupée. Réaction du drone non vérifiée. Atterrissez d’abord si possible.	Die Verbindung wird getrennt. Die Reaktion der Drohne ist ungeprüft. Wenn möglich vorher landen.	Связь прервётся. Реакция дрона не проверена. По возможности сначала посадите его.	Es perdrà l’enllaç. La resposta del dron no s’ha verificat. Si pots, aterra abans.	连接将断开。无人机的反应尚未验证。请尽可能先降落。
 El dron volverá al home point~ y aterrizará allí.	The drone will return to the home point~ and land there.	Le drone reviendra au point de départ~ et y atterrira.	Die Drohne kehrt zum Startpunkt~ zurück und landet dort.	Дрон вернётся в домашнюю точку~ и приземлится.	El dron tornarà al home point~ i hi aterrarà.	无人机将返回返航点~并在那里降落。
+El dron ya está en el aire	The drone is already in the air	Le drone est déjà en vol	Die Drohne ist bereits in der Luft	Дрон уже в воздухе	El dron ja és a l'aire	无人机已在空中
 El eje de gas hacia arriba empuja hacia abajo	Throttle axis up pushes down	L'axe de gaz en haut pousse en bas	Gasachse nach oben drückt nach unten	Ось газа инвертирована: вверх означает вниз	L'eix de gas cap amunt empenta cap avall	油门轴反向：向上推时数值向下
 El mando vibra cuando se confirma un avistamiento	The controller vibrates when a sighting is confirmed.	La manette vibre lors d’une observation confirmée.	Der Controller vibriert bei einer bestätigten Sichtung.	Геймпад вибрирует при подтверждении наблюдения.	El comandament vibra quan es confirma un avistament	确认观测时手柄会振动。
 El modelo supera el tamaño publicado	The model exceeds the published size.	Le modèle dépasse la taille publiée	Das Modell überschreitet die veröffentlichte Größe	Модель превышает опубликованный размер	El model supera la mida publicada	模型超过已发布的大小
@@ -337,6 +360,7 @@ Emparejado	Paired	Appairé	Gekoppelt	Сопряжено	Aparellat	已配对
 Emparejamiento olvidado: reconectando…	Pairing forgotten: reconnecting…	Appairage oublié : reconnexion…	Kopplung vergessen: Verbindung wird neu aufgebaut…	Сопряжение удалено: повторное подключение…	Aparellament oblidat: reconnectant…	已忘记配对：正在重新连接…
 Emparejando	Pairing	Appairage	Kopplung läuft	Сопряжение	Aparellant	正在配对
 En SEGURO los sticks no se envían al dron. Botones traseros de la Legion (Y1–Y3, M2, M3) y la rueda no llegan por XInput: asígnalos a teclas en Legion Space.	In SAFE mode the sticks are not sent to the drone. Legion back buttons (Y1–Y3, M2, M3) and the wheel do not come through XInput: map them to keys in Legion Space.	En mode SÉCURISÉ, les sticks ne sont pas envoyés au drone. Les boutons arrière de la Legion (Y1–Y3, M2, M3) et la molette n'arrivent pas via XInput : assignez-les à des touches dans Legion Space.	Im Modus GESPERRT werden die Sticks nicht an die Drohne gesendet. Die hinteren Tasten der Legion (Y1–Y3, M2, M3) und das Rad kommen nicht über XInput an: in Legion Space Tasten zuweisen.	В режиме БЛОКИРОВКИ стики не передаются дрону. Задние кнопки Legion (Y1–Y3, M2, M3) и колесо не поступают через XInput: назначьте их на клавиши в Legion Space.	En mode SEGUR els sticks no s'envien al dron. Els botons posteriors de la Legion (Y1–Y3, M2, M3) i la roda no arriben per XInput: assigna'ls a tecles a Legion Space.	安全模式下摇杆不会发送给无人机。Legion 的背部按键（Y1–Y3、M2、M3）和滚轮不会通过 XInput 传递：请在 Legion Space 中将它们映射为键盘按键。
+En casa: aterrizando	Home: landing	Au point de départ : atterrissage	Am Startpunkt: Landung	Над точкой взлёта: посадка	A casa: aterrant	已到起飞点：正在降落
 En desarrollo	In development	En développement	In Entwicklung	В разработке	En desenvolupament	开发中
 En directo	Live	En direct	Live	В эфире	En directe	实时
 En disco	On disk	Sur le disque	Auf Datenträger	На диске	Al disc	已占用磁盘
@@ -385,12 +409,14 @@ Esperando datos del módulo serie	Waiting for data from the serial module	En att
 Esperando el primer fotograma…	Waiting for the first frame…	En attente de la première image…	Warten auf das erste Bild…	Ожидание первого кадра…	Esperant el primer fotograma…	正在等待首帧…
 Esperando el vídeo	Waiting for the video	En attente de la vidéo	Warten auf das Video	В ожидании видео	Esperant el vídeo	等待视频
 Esperando señal de vídeo	Waiting for a video signal	En attente du signal vidéo	Warten auf Video-Signal	В ожидании сигнала видео	Esperant el senyal de vídeo	等待视频信号
+Esperando…	Waiting…	En attente…	Warten…	Ожидание…	Esperant…	等待中…
 Esta compilación necesita FFmpeg para abrir una capturadora.	This build needs FFmpeg to open a capture device.	Cette version a besoin de FFmpeg pour ouvrir un boîtier de capture.	Dieser Build benötigt FFmpeg, um ein Aufnahmegerät zu öffnen.	Этой сборке нужен FFmpeg для открытия устройства захвата.	Aquesta compilació necessita FFmpeg per obrir una capturadora.	此版本需要 FFmpeg 才能打开采集卡。
 Este equipo	This device	Cet appareil	Dieses Gerät	Это устройство	Aquest equip	此设备
 Estimada	Estimated	Estimée	Geschätzt	Расчётная	Estimada	推算
 Expo	Expo	Expo	Expo	Экспо	Expo	指数
 Exportar PDF y GeoJSON	Export PDF and GeoJSON	Exporter en PDF et GeoJSON	PDF und GeoJSON exportieren	Экспорт PDF и GeoJSON	Exporta PDF i GeoJSON	导出 PDF 和 GeoJSON
 F8 · HUD esencial	F8 · Essential HUD	F8 · HUD essentiel	F8 · Minimal-HUD	F8 · Основной HUD	F8 · HUD essencial	F8 · 精简 HUD
+FOTO	PHOTO	PHOTO	FOTO	ФОТО	FOTO	拍照
 Falta el modelo: escribe el que tengas descargado.	Model missing: enter the one you have downloaded.	Il manque le modèle : écrivez ce que vous avez téléchargé.	Modell fehlt: das heruntergeladene Modell eintragen.	Нет модели: введите название загруженной.	Falta el model: escriu el que tinguis descarregat.	缺少模型：请输入你已下载的模型。
 Falta el tamaño del modelo	Model size missing	Il manque la taille du modèle	Die Größe des Modells fehlt	Не хватает размеры модели.	Manca la mida del model	缺少模型大小
 Falta elegir el modelo: es el último paso.	Choose the model: it is the last step.	Il reste à choisir le modèle : c'est la dernière étape.	Modell noch wählen: letzter Schritt.	Осталось выбрать модель — это последний шаг.	Falta triar el model: és l'últim pas.	还需选择模型：这是最后一步。
@@ -411,6 +437,9 @@ Fotograma	Frame	Image actuelle	Bild	Текущий кадр	Fotograma	当前帧
 Fuego	Fire	Feu	Feuer	Огонь	Foc	火焰
 Fuego y humo	Fire and smoke	Feu et fumée	Feuer und Rauch	Огонь и дым	Foc i fum	火焰和烟雾
 Fuera de cobertura	Outside coverage	Hors couverture	Außerhalb der Abdeckung	Вне зоны покрытия	Fora de cobertura	超出覆盖范围
+Fuera de la geocerca	Outside the geofence	Hors du géorepérage	Außerhalb des Geofence	За пределами геозоны	Fora de la geocerca	超出地理围栏
+GIMBAL ABAJO	GIMBAL DOWN	GIMBAL EN BAS	GIMBAL NACH UNTEN	ПОДВЕС ВНИЗ	GIMBAL AVALL	云台向下
+GIMBAL ARRIBA	GIMBAL UP	GIMBAL EN HAUT	GIMBAL NACH OBEN	ПОДВЕС ВВЕРХ	GIMBAL AMUNT	云台向上
 GIMBAL ~°	GIMBAL ~°	GIMBAL ~°	GIMBAL ~°	ПОДВЕС ~°	GIMBAL ~°	云台 ~°
 GPS DÉBIL · ~ sat — sin posición fija, RTH puede fallar	WEAK GPS · ~ sat — no fix, RTH may fail	GPS FAIBLE · ~ sat — pas de position fixe, le RTH peut échouer	GPS SCHWACH · ~ Sat. — keine feste Position, RTH kann fehlschlagen	СЛАБЫЙ GPS · ~ спутн. — позиция не зафиксирована, RTH может не сработать	GPS FEBLE · ~ sat — sense posició fixa, RTH pot fallar	GPS 弱 · ~ 颗卫星 — 无定位，RTH 可能失败
 GPS desconectado	GPS disconnected	GPS déconnecté	GPS getrennt	GPS отключён	GPS desconnectat	GPS 已断开
@@ -421,6 +450,7 @@ GPS inestable	Unstable GPS	GPS instable	GPS instabil	Нестабильный GP
 GPS inestable · ~ de ~ s	Unstable GPS · ~ of ~ s	GPS instable · ~ sur ~ s	GPS instabil · ~ von ~ s	Нестабильный GPS · ~ из ~ с	GPS inestable · ~ de ~ s	GPS 不稳定 · ~/~ s
 GPS · SIN DATOS	GPS · NO DATA	GPS SANS DONNÉES	GPS · KEINE DATEN	GPS · НЕТ ДАННЫХ	GPS · SENSE DADES	GPS · 无数据
 GPS · SIN HOME	GPS · NO HOME	GPS · SANS POINT DE DÉPART	GPS · KEIN STARTPUNKT	GPS · НЕТ HOME	GPS · SENSE HOME	GPS · 无返航点
+GRABAR VÍDEO	RECORD VIDEO	ENREGISTRER LA VIDÉO	VIDEO AUFZEICHNEN	ЗАПИСЬ ВИДЕО	GRAVAR VÍDEO	录制视频
 GUARDAR	SAVE	ENREGISTRER	SPEICHERN	СОХРАНИТЬ	DESAR	保存
 GUÍA	GUIDE	GUIDE	HINWEIS	СПРАВКА	GUIA	指南
 Ganancia	Gain	Gain	Verstärkung	Усиление	Guany	增益
@@ -490,11 +520,13 @@ Invertir ejes	Invert axes	Inverser les axes	Achsen umkehren	Инверсия о�
 Ir al dron	Go to drone	Aller au drone	Zur Drohne	К дрону	Anar al dron	定位无人机
 Izq.  ~     Der.  ~	L  ~     R  ~	G.  ~     D.  ~	Li.  ~     Re.  ~	Лев.  ~     Прав.  ~	Esq.  ~     Dre.  ~	左  ~     右  ~
 Keyframe pedido al dron	Keyframe requested from the drone	Image clé demandée au drone	Keyframe von der Drohne angefordert	Ключевой кадр запрошен у дрона	Keyframe demanat al dron	已向无人机请求关键帧
+L aterriza	L lands	L atterrit	L: landen	L — посадка	L aterra	L 降落
 LIMPIAR	CLEAR	EFFACER	LEEREN	ОЧИСТИТЬ	NETEJAR	清空
 LIMPIAR CHAT	CLEAR CHAT	EFFACER LE CHAT	CHAT LEEREN	ОЧИСТИТЬ ЧАТ	NETEJAR XAT	清空对话
 La actividad de la sesión aparecerá aquí.	The session activity will appear here.	L'activité de la session apparaîtra ici.	Die Aktivität der Sitzung wird hier angezeigt.	Активность сеанса появится здесь.	L’activitat de la sessió apareixerà aquí.	会话活动将显示在此处。
 La capturadora admite vista y fotos	Capture supports viewing and photos	Le boîtier de capture permet l'affichage et les photos	Vorschau und Fotos verfügbar	Доступны просмотр и фото	La capturadora admet vista i fotos	采集卡支持预览和拍照
 La demo no guarda avistamientos	The demo does not save sightings	La démo n'enregistre pas d'observations	Die Demo speichert keine Sichtungen	Демо не хранит наблюдения	La demo no guarda avistaments	演示不保存观测记录
+La demo no guarda fotos	The demo does not save photos	La démo n'enregistre pas de photos	Die Demo speichert keine Fotos	Демо не сохраняет фото	La demo no desa fotos	演示不保存照片
 La demo usa el vídeo local y no guarda avistamientos. Para detectar, descarga un modelo.	The demo uses the local video and does not save sightings. To detect, download a model.	La démo utilise la vidéo locale et n'enregistre pas d'observations. Pour détecter, téléchargez un modèle.	Die Demo nutzt das lokale Video und speichert keine Sichtungen. Zum Erkennen ein Modell herunterladen.	Демо использует локальное видео и не сохраняет наблюдения. Для обнаружения загрузите модель.	La demo utilitza el vídeo local i no desa avistaments. Per detectar, descarrega un model.	演示使用本地视频，不保存观测记录。如需检测，请下载模型。
 La demo usa el vídeo local. Visión requiere un modelo ONNX instalado y no guarda avistamientos.	The demo uses the local video. Vision requires an installed ONNX model and does not save sightings.	La démo utilise la vidéo locale. Vision nécessite un modèle ONNX installé et n'enregistre pas d'observations.	Die Demo nutzt das lokale Video. Die Bildanalyse erfordert ein installiertes ONNX-Modell und speichert keine Sichtungen.	Демо использует локальное видео. Для анализа видео нужна установленная модель ONNX, наблюдения не сохраняются.	La demo utilitza el vídeo local. Visió requereix un model ONNX instal·lat i no emmagatzema avistaments.	演示使用本地视频。视觉需要已安装的 ONNX 模型，且不保存观测记录。
 La sesión ha rechazado DESPEGAR	The session rejected TAKE OFF	Décollage refusé	Start abgelehnt	Взлёт отклонён	La sessió ha rebutjat ENLAIRAR-SE	起飞被拒绝
@@ -525,10 +557,12 @@ MANUAL	MANUAL	MANUEL	MANUELL	ВРУЧНУЮ	MANUAL	手动
 MARCAR AVISTAMIENTO	MARK SIGHTING	MARQUER L'OBSERVATION	SICHTUNG MARKIEREN	ОТМЕТИТЬ	MARCAR AVISTAMENT	记录观测
 MENÚ → MANDO	MENU → CONTROLLER	MENU → MANETTE	MENÜ → CONTROLLER	МЕНЮ → ГЕЙМПАД	MENÚ → COMANDAMENT	菜单 → 手柄
 MODELO	MODEL	MODÈLE	MODELL	МОДЕЛЬ	MODEL	模型
+MODO SPORT	SPORT MODE	MODE SPORT	SPORT-MODUS	РЕЖИМ SPORT	MODE SPORT	运动模式
 MODO ~	MODE ~	MODE ~	MODUS ~	РЕЖИМ ~	MODE ~	模式 ~
 Mando	Controller	Manette	Controller	Геймпад	Comandament	手柄
 Mando conectado	Controller connected	Manette connectée	Controller verbunden	Геймпад подключён	Comandament connectat	手柄已连接
 Mando conectado · XInput ~	Controller connected · XInput ~	Manette connectée · XInput ~	Controller verbunden · XInput ~	Геймпад подключён · XInput ~	Comandament connectat · XInput ~	手柄已连接 · XInput ~
+Mando sin perfil conocido: los sticks pueden no corresponder. Configúralo con el asistente.	Controller without a known profile: the sticks may not match. Set it up with the wizard.	Manette sans profil connu : les sticks peuvent ne pas correspondre. Configurez-la avec l'assistant.	Controller ohne bekanntes Profil: Die Sticks passen eventuell nicht. Mit dem Assistenten einrichten.	Геймпад без известного профиля: стики могут не совпадать. Настройте его в мастере.	Comandament sense perfil conegut: els sticks poden no correspondre. Configura'l amb l'assistent.	手柄没有已知配置：摇杆可能不对应。请用向导进行配置。
 Mandos acoplados o encendidos (Legion L/R, 3 s); luz en verde fijo.	Controllers attached or powered on (Legion L/R, 3 s); solid green light.	Manettes couplées ou allumées (Legion L/R, 3 s) ; voyant vert fixe.	Controller gekoppelt oder eingeschaltet (Legion L/R, 3 s); LED leuchtet dauerhaft grün.	Геймпады присоединены или включены (Legion L/R, 3 с); индикатор горит зелёным.	Comandaments acoblats o encesos (Legion L/R, 3 s); llum verda fixa.	手柄已对接或开机（Legion L/R，3 s）；指示灯常亮绿色。
 Mantener 1 s	Hold 1 s	Maintenir 1 s	1 s halten	Держать 1 с	Mantén 1 s	按住 1 秒
 Mantén ATERRIZAR YA 1 s · no probado en vuelo	Hold LAND NOW for 1 s · not flight-tested	Maintenez ATTERRIR VITE 1 s · non testé en vol	JETZT LANDEN 1 s halten · nicht im Flug getestet	Удерживайте ПОСАДКА! 1 с · не испытано в полёте	Mantén ATERRA ARA 1 s · sense provar en vol	按住立即降落 1 秒 · 未经实飞验证
@@ -536,6 +570,7 @@ Mantén F 1 s para aterrizar ya	Hold F for 1 s to land now	Maintenez F 1 s pour 
 Mantén al menos un modelo seleccionado o apaga Visión	Keep at least one model selected or turn Vision off	Gardez au moins un modèle sélectionné ou éteignez Vision	Mindestens ein Modell ausgewählt lassen oder Bildanalyse ausschalten	Оставьте выбранной хотя бы одну модель или выключите анализ видео	Mantén almenys un model seleccionat o apaga Visió	至少保留一个所选模型，或关闭视觉
 Manual	Manual	Manuelle	Manuell	Вручную	Manual	手动
 Mapa	Map	Carte	Karte	Карта	Mapa	地图
+Mapa demasiado grande	Map too large	Carte trop grande	Karte zu groß	Слишком большая карта	Mapa massa gran	地图过大
 Mapa guardado sin conexión	Map saved offline	Carte enregistrée hors ligne	Karte offline gespeichert	Карта сохранена для офлайн-доступа	Mapa desat sense connexió	离线地图已保存
 Mapas guardados	Saved maps	Cartes enregistrées	Gespeicherte Karten	Сохранённые карты	Mapes desats	已保存的地图
 Mapas sin conexión	Offline maps	Cartes hors ligne	Offlinekarten	Офлайн-карты	Mapes sense connexió	离线地图
@@ -557,6 +592,14 @@ Modo demo	Demo mode	Mode démo	Demomodus	Деморежим	Mode de demostració
 Modo seguro (solo vídeo)	Safe mode (video only)	Mode sécurisé (vidéo seule)	Sicherer Modus (nur Video)	Безопасный режим (только видео)	Mode segur (només vídeo)	安全模式（仅视频）
 Mostrar / ocultar horizonte y rumbo	Show / hide horizon and direction	Afficher / cacher l'horizon et la direction	Horizont und Kurs ein-/ausblenden	Показать / скрыть горизонт и курс	Mostrar / ocultar horitzó i rumb	显示 / 隐藏地平线和方向
 Motor de detección	Detection engine	Moteur de détection	Erkennungsmodell	Движок обнаружения	Motor de detecció	检测引擎
+Motores parados	Motors stopped	Moteurs arrêtés	Motoren gestoppt	Моторы остановлены	Motors aturats	电机已停止
+Mueve el stick derecho ARRIBA y mantenlo	Move the right stick UP and hold it	Poussez le stick droit vers le HAUT et maintenez-le	Rechten Stick nach OBEN drücken und halten	Отклоните правый стик ВВЕРХ и удерживайте	Mou el stick dret AMUNT i mantén-lo	将右摇杆向上推到底并保持
+Mueve el stick derecho a la DERECHA y mantenlo	Move the right stick RIGHT and hold it	Poussez le stick droit à DROITE et maintenez-le	Rechten Stick nach RECHTS drücken und halten	Отклоните правый стик ВПРАВО и удерживайте	Mou el stick dret a la DRETA i mantén-lo	将右摇杆向右推到底并保持
+Mueve el stick izquierdo ARRIBA y mantenlo	Move the left stick UP and hold it	Poussez le stick gauche vers le HAUT et maintenez-le	Linken Stick nach OBEN drücken und halten	Отклоните левый стик ВВЕРХ и удерживайте	Mou el stick esquerre AMUNT i mantén-lo	将左摇杆向上推到底并保持
+Mueve el stick izquierdo a la DERECHA y mantenlo	Move the left stick RIGHT and hold it	Poussez le stick gauche à DROITE et maintenez-le	Linken Stick nach RECHTS drücken und halten	Отклоните левый стик ВПРАВО и удерживайте	Mou el stick esquerre a la DRETA i mantén-lo	将左摇杆向右推到底并保持
+Mueve los dos sticks en círculo hasta los topes y suéltalos. Si el gas no tiene muelle, déjalo abajo. Luego pulsa SIGUIENTE.	Move both sticks in circles to their limits and let go. If the throttle has no spring, leave it down. Then press NEXT.	Faites tourner les deux sticks jusqu'en butée, puis relâchez-les. Si les gaz n'ont pas de ressort, laissez-les en bas. Appuyez ensuite sur SUIVANT.	Beide Sticks bis zum Anschlag kreisen lassen und loslassen. Hat der Gasstick keine Feder, unten lassen. Dann WEITER drücken.	Покрутите оба стика по кругу до упора и отпустите. Если у газа нет пружины, оставьте его внизу. Затем нажмите ДАЛЕЕ.	Mou els dos sticks en cercle fins als topalls i deixa'ls anar. Si el gas no té molla, deixa'l avall. Després prem SEGÜENT.	将两个摇杆沿圆周推到极限后松开。如果油门没有回中弹簧，请将其留在最下方。然后按“下一步”。
+Mueve los sticks para volar	Move the sticks to fly	Bougez les manches pour voler	Sticks bewegen zum Fliegen	Двигайте стики, чтобы лететь	Mou els sticks per volar	移动摇杆即可飞行
+Mueve los sticks: aún no se sabe dónde están · ~	Move the sticks: their position is not known yet · ~	Bougez les sticks : leur position n'est pas encore connue · ~	Sticks bewegen: ihre Position ist noch unbekannt · ~	Подвигайте стиками: их положение пока неизвестно · ~	Mou els sticks: encara no se sap on són · ~	请移动摇杆：尚不清楚其位置 · ~
 Mundo	World	Monde	Welt	Мир	Món	全球
 Mínimo de satélites para el despegue con GPS	Minimum satellites for GPS takeoff	Nombre minimal de satellites pour décoller avec GPS	Mindestanzahl Satelliten für den Start mit GPS	Мин. число спутников для взлёта по GPS	Mínim de satèl·lits per a l'enlairament amb GPS	GPS 起飞所需最少卫星数
 NEUTRO CORRECTO	NEUTRAL OK	NEUTRE CORRECT	NEUTRAL OK	НЕЙТРАЛЬ В НОРМЕ	NEUTRE CORRECTE	已回中
@@ -579,10 +622,12 @@ No se obtuvo IP	No IP obtained	Aucune IP obtenue	IP nicht erhalten	IP не по�
 No se pudieron guardar los ajustes: ~	Could not save settings: ~	Impossible d'enregistrer les réglages : ~	Die Einstellungen konnten nicht gespeichert werden: ~	Не удалось сохранить настройки: ~	No es van poder guardar els ajustos: ~	无法保存设置:~
 No se pudo	Could not	Impossible	Fehlgeschlagen	Не удалось	No es va poder	失败
 No se pudo abrir la capturadora: ~	Could not open capture device: ~	Impossible d'ouvrir le boîtier de capture : ~	Aufnahmegerät konnte nicht geöffnet werden: ~	Не удалось открыть устройство захвата: ~	No s'ha pogut obrir la capturadora: ~	无法打开采集卡：~
+No se pudo borrar el perfil: ~	Could not delete the profile: ~	Impossible de supprimer le profil : ~	Profil konnte nicht gelöscht werden: ~	Не удалось удалить профиль: ~	No s'ha pogut esborrar el perfil: ~	无法删除配置：~
 No se pudo convertir ~ a mp4: ~ (el .hevc queda)	Could not convert ~ to mp4: ~ (the .hevc is kept)	Impossible de convertir ~ en mp4 : ~ (le .hevc est conservé)	~ konnte nicht in MP4 umgewandelt werden: ~ (.hevc bleibt erhalten)	Не удалось преобразовать ~ в mp4: ~ (файл .hevc сохранён)	No es va poder convertir ~ a mp4: ~ (el .hevc queda)	无法将 ~ 转换为 mp4：~（保留 .hevc）
 No se pudo grabar: ~	Could not record: ~	Enregistrement impossible : ~	Aufnahme fehlgeschlagen: ~	Не удалось записать: ~	No es va poder gravar: ~	无法录制:~
 No se pudo guardar el diagnóstico: ~	Could not save diagnostics: ~	Impossible d'enregistrer le diagnostic : ~	Die Diagnose konnte nicht gespeichert werden: ~	Не удалось сохранить диагностику: ~	No es va poder guardar el diagnòstic: ~	无法保存诊断:~
 No se pudo guardar el diseño	Could not save layout	Impossible d'enregistrer la disposition	Layout konnte nicht gespeichert werden	Не удалось сохранить вид	No s’ha pogut desar el disseny	无法保存布局
+No se pudo guardar el perfil: ~	Could not save the profile: ~	Impossible d'enregistrer le profil : ~	Profil konnte nicht gespeichert werden: ~	Не удалось сохранить профиль: ~	No s'ha pogut desar el perfil: ~	无法保存配置：~
 No se pudo guardar la clave. Inténtalo otra vez.	Could not save the key. Try again.	Impossible d'enregistrer la clé. Réessayez.	Schlüssel konnte nicht gespeichert werden. Erneut versuchen.	Ключа не удалось сохранить, попробуйте снова.	No es va poder desar la clau. Torna-ho a provar.	无法保存密钥。请重试。
 No se pudo guardar la foto: ~	Could not save photo: ~	Impossible d'enregistrer la photo : ~	Das Foto konnte nicht gespeichert werden: ~	Фото не удалось сохранить: ~	No es va poder guardar la foto: ~	无法保存图片:~
 No se pudo guardar la última posición	Could not save the last position	Impossible d'enregistrer la dernière position	Letzte Position konnte nicht gespeichert werden	Не удалось сохранить последнюю позицию	No s'ha pogut desar l'última posició	无法保存最后位置
@@ -597,6 +642,7 @@ Novedades de cada versión	What's new in each version	Les nouveautés de chaque 
 Novedades de la ~	What's new in ~	Les nouveautés de ~	Neuigkeiten der ~	Что нового в ~	Novetats de la ~	~ 的更新内容
 Novice mode sin GPS	Novice mode without GPS	Mode débutant sans GPS	Anfängermodus ohne GPS	Режим новичка без GPS	Mode novell sense GPS	新手模式无 GPS
 Nuevo	New	Nouveau	Neu	Новый	Nou	新建
+OMITIR	SKIP	PASSER	ÜBERSPRINGEN	ПРОПУСТИТЬ	OMETRE	跳过
 ORIGINAL	ORIGINAL	ORIGINAL	ORIGINAL	ИСХОДНОЕ	ORIGINAL	恢复默认
 OS: ~ ~ · Cometa (Rust)	OS: ~ ~ · Cometa (Rust)	OS : ~ ~ · Cometa (Rust)	OS: ~ ~ · Cometa (Rust)	OS: ~ ~ · Cometa (Rust)	OS: ~ ~ · Cometa (Rust)	OS: ~ ~ · Cometa (Rust)
 Ollama (local)	Ollama (local)	Ollama (local)	Ollama (lokal)	Ollama (локально)	Ollama (local)	Ollama（本地）
@@ -619,7 +665,9 @@ Parar	Stop	Arrêter	Stopp	Стоп	Aturar	停止
 Pausa	Pause	Pause	Pause	Пауза	Pausa	暂停
 Pega la clave en el campo de arriba y pulsa GUARDAR.	Paste the key in the field above and press SAVE.	Collez la clé dans le champ ci-dessus et appuyez sur ENREGISTRER.	Schlüssel in das obere Feld einfügen und SPEICHERN drücken.	Вставьте ключ в поле выше и нажмите СОХРАНИТЬ.	Enganxa la clau al camp de dalt i prem DESAR.	将密钥粘贴到上方输入框，然后点击“保存”。
 Península, Baleares, Canarias, Ceuta y Melilla	Mainland, Balearic Islands, Canary Islands, Ceuta and Melilla	Péninsule, Baléares, Canaries, Ceuta et Melilla	Festland, Balearen, Kanaren, Ceuta und Melilla	Полуостров, Балеарские острова, Канарские острова, Сеута и Мелилья	Península, Balears, Canàries, Ceuta i Melilla	伊比利亚半岛、巴利阿里群岛、加那利群岛、休达和梅利利亚
+Perfil borrado: vuelve la asignación estándar	Profile deleted: the standard mapping is back	Profil supprimé : retour à l'assignation standard	Profil gelöscht: Standardzuordnung wieder aktiv	Профиль удалён: восстановлено стандартное назначение	Perfil esborrat: torna l'assignació estàndard	配置已删除：恢复标准映射
 Perfil experimental · Vídeo y mando independientes. Pendiente de validación física.	Experimental profile · Independent video and control. Hardware validation pending.	Profil expérimental · Vidéo et commande indépendantes. Test matériel à effectuer.	Testprofil · Video und Steuerung sind unabhängig. Hardwaretest steht aus.	Тестовый профиль · Видео и управление независимы. Нужна проверка на оборудовании.	Perfil experimental · Vídeo i comandament independents. Pendent de validació física.	实验配置 · 视频和控制相互独立。尚未进行实机验证。
+Perfil propio, hecho con el asistente.	Custom profile, made with the wizard.	Profil personnalisé, créé avec l'assistant.	Eigenes Profil, mit dem Assistenten erstellt.	Собственный профиль, создан мастером.	Perfil propi, fet amb l'assistent.	自定义配置，由向导创建。
 Perfil «~» aplicado	Profile “~” applied	Profil « ~ » appliqué	Profil „~“ angewandt	Профиль «~» применён	Perfil «~» aplicat	已应用配置“~”
 Perfil «~» guardado	Profile “~” saved	Profil « ~ » enregistré	Profil „~“ gespeichert	Профиль «~» сохранён	Perfil «~» guardat	已保存配置“~”
 Perfiles de vuelo	Flight profiles	Profils de vol	Flugprofile	Профили полёта	Perfils de vol	飞行配置
@@ -639,15 +687,19 @@ Probar demo · F9	Try demo · F9	Tester la démo · F9	Demo starten · F9	Зап
 Producto sin activar	Product not activated	Produit non activé	Produkt nicht aktiviert	Устройство не активировано	Producte sense activar	产品未激活
 Proveedor y modelo	Provider and model	Fournisseur et modèle	Anbieter und Modell	Поставщик и модель	Proveïdor i model	供应商和模型
 Prueba con «batería», «captura» o «versión», o elige una categoría.	Try with “battery”, “capture” or “version”, or choose a category.	Essayez avec « batterie », « capture » ou « version », ou choisissez une catégorie.	Suche nach „Akku“, „Aufnahme“ oder „Version“ versuchen oder eine Kategorie wählen.	Попробуйте «батарея», «захват» или «версия» либо выберите категорию.	Prova amb «bateria», «captura» o «versió», o tria una categoria.	试试“电池”、“采集”或“版本”，或选择一个类别。
+Prueba los sticks y los controles antes de guardar.	Try the sticks and controls before saving.	Testez les sticks et les commandes avant d'enregistrer.	Sticks und Bedienelemente vor dem Speichern testen.	Проверьте стики и элементы управления перед сохранением.	Prova els sticks i els controls abans de desar.	保存前请测试摇杆和控件。
+Pulsa el botón o mueve el interruptor para: ~	Press the button or flip the switch for: ~	Appuyez sur le bouton ou basculez l'interrupteur pour : ~	Taste drücken oder Schalter umlegen für: ~	Нажмите кнопку или переключите тумблер для: ~	Prem el botó o mou l'interruptor per a: ~	按下按钮或拨动开关以设置：~
 Puntuación	Score	Score	Punktzahl	Оценка	Puntuació	评分
 QDivZero	QDivZero	QDivZero	QDivZero	QDivZero	QDivZero	QDivZero
 Qué debe detectar	What to detect	Éléments à détecter	Erkennungsziel	Что искать	Què cal detectar	检测对象
 R · Dos MP4 y una pista de datos. HDMI siempre usa este modo.	R · Two MP4s and a data track. HDMI always uses this mode.	R · Deux MP4 et une piste de données. HDMI utilise toujours ce mode.	R · Zwei MP4-Dateien und eine Datenspur. HDMI verwendet immer diesen Modus.	R · Два MP4 и дорожка данных. HDMI всегда использует этот режим.	R · Dos MP4 i una pista de dades. HDMI sempre fa servir aquest mode.	R · 两个 MP4 和一条数据轨道。HDMI 始终使用此模式。
 RECARGAR	RELOAD	RECHARGER	NEU LADEN	ОБНОВИТЬ	RECARREGAR	重新加载
+RECONFIGURAR	RECONFIGURE	RECONFIGURER	NEU EINRICHTEN	НАСТРОИТЬ ЗАНОВО	RECONFIGURAR	重新配置
 RECUPERAR VÍDEO	RECOVER VIDEO	RÉCUPÉRER LA VIDÉO	VIDEO WIEDERHERSTELLEN	ВОССТАНОВИТЬ ВИДЕО	RECUPERAR VÍDEO	恢复视频
 REEMPAREJAR	RE-PAIR	RÉAPPAIRER	ERNEUT KOPPELN	СОПРЯЧЬ ЗАНОВО	TORNAR A APARELLAR	重新配对
 REINICIAR AHORA	RESTART NOW	REDÉMARRER MAINTENANT	JETZT NEU STARTEN	ПЕРЕЗАПУСТИТЬ	REINICIAR ARA	立即重启
 REINTENTAR BLUETOOTH	RETRY BLUETOOTH	RÉESSAYER BLUETOOTH	BLUETOOTH ERNEUT VERSUCHEN	ПОВТОРИТЬ BLUETOOTH	REINTENTAR BLUETOOTH	重试蓝牙连接
+REPETIR	REDO	RECOMMENCER	WIEDERHOLEN	ПОВТОРИТЬ	REPETIR	重来
 RGB para fauna, personas y vehículos. BAMBI es térmico.	RGB for wildlife, people and vehicles. BAMBI is thermal.	RGB pour animaux, personnes et véhicules. BAMBI est thermique.	RGB für Tiere, Personen und Fahrzeuge. BAMBI ist thermisch.	RGB для животных, людей и транспорта. BAMBI рассчитан на тепловизор.	RGB per a fauna, persones i vehicles. BAMBI és tèrmic.	RGB 用于动物、人员和车辆。BAMBI 用于热成像。
 RTH no disponible: el dron no tiene home point (necesita GPS)	RTH is not available: the drone has no home point (need GPS)	RTH indisponible : le drone n'a pas de point de départ (GPS requis)	RTH nicht verfügbar: Der Dron hat kein Home Point (GPS benötigt)	RTH недоступен: у дрона нет домашней точки (нужен GPS)	RTH no disponible: el dron no té home point (necessita GPS)	RTH 不可用：无人机没有返航点（需要 GPS）
 RTH no disponible: vuelo sin GPS, no hay home point al que volver	RTH is not available: flight without GPS, there is no home point to return	RTH indisponible : vol sans GPS, aucun point de départ où revenir	RTH nicht verfügbar: Flug ohne GPS, kein Home Point, um zurückzukehren	RTH недоступен: полёт без GPS, возвращаться некуда (нет домашней точки)	RTH no disponible: vol sense GPS, no hi ha home point on tornar	RTH 不可用：无 GPS 飞行，没有可返回的返航点
@@ -698,7 +750,9 @@ SEGURO activo: tócalo para armar y vuelve a pulsar DESPEGAR	Safe mode is on. Ta
 SEGURO activo: tócalo para armar y vuelve a pulsar RTH	Safe mode is on. Tap to arm, then press RTH again.	Mode sécurisé. Touchez pour armer puis appuyez à nouveau sur RTH.	Gesperrt. Zum Aktivieren tippen, dann erneut RTH drücken.	Управление заблокировано. Нажмите для активации и снова выберите RTH.	Mode segur. Toca per armar i torna a prémer RTH.	已启用安全模式。点按解锁后再次按 RTH。
 SEGURO puesto: los sticks no se envían · toca SEGURO para armar	SAFE on: sticks are not sent · tap SAFE to arm	SÉCURISÉ : les sticks ne sont pas envoyés · touchez SÉCURISÉ pour armer	GESPERRT: Sticks werden nicht gesendet · GESPERRT antippen zum Aktivieren	БЛОКИРОВКА включена: стики не передаются · нажмите БЛОКИРОВКА, чтобы взвести	SEGUR posat: els sticks no s'envien · toca SEGUR per armar	安全模式：不发送摇杆数据 · 点击“安全”以解锁
 SHA-256 no válido	SHA-256 is not valid	SHA-256 non valide	SHA-256 nicht gültig	SHA-256 недействителен	SHA-256 no vàlid	SHA-256 不有效
+SIGUIENTE	NEXT	SUIVANT	WEITER	ДАЛЕЕ	SEGÜENT	下一步
 SIMULADO	SIMULATED	SIMULÉ	SIMULIERT	ИМИТАЦИЯ	SIMULAT	模拟
+SIMULADOR	SIMULATOR	SIMULATEUR	SIMULATOR	СИМУЛЯТОР	SIMULADOR	模拟器
 SIN BATERÍA	NO BATTERY	SANS BATTERIE	KEIN AKKU	НЕТ БАТАРЕИ	SENSE BATERIA	无电池
 SIN DATOS	NO DATA	SANS DONNÉES	KEINE DATEN	НЕТ ДАННЫХ	SENSE DADES	无数据
 SIN DRON	NO DRONE	SANS DRONE	OHNE DROHNE	НЕТ ДРОНА	SENSE DRON	无无人机
@@ -714,6 +768,7 @@ SPORT / NORMAL	SPORT / NORMAL	SPORT / NORMAL	SPORT / NORMAL	СПОРТ / НОР�
 Sal de la demo para conectar	Exit demo to connect	Quittez la démo pour vous connecter	Demo zum Verbinden beenden	Выйдите из демо для подключения	Surt de la demo per connectar	退出演示以连接
 Salida ONNX incompatible	Incompatible ONNX output	Sortie ONNX incompatible	ONNX-Ausgabe inkompatibel	Несовместимый выход ONNX	Sortida ONNX incompatible	ONNX 输出不兼容
 Salir	Exit	Quitter	Beenden	Выйти	Sortir	退出
+Salir de la demo	Exit demo	Quitter la démo	Demo beenden	Выход из демо	Surt de la demo	退出演示
 Salir de la demo · F9	Exit demo · F9	Quitter la démo · F9	Demo beenden · F9	Выход из демо · F9	Surt de la demo · F9	退出演示 · F9
 Satélite	Satellite	Satellite	Satellit	Спутник	Satèl·lit	卫星
 Se cierra del todo, con sus juegos y descargas. Cometa recupera el mando en unos segundos.	Steam will close, including its games and downloads. Cometa should regain controller access shortly.	Steam fermera ses jeux et ses téléchargements. Cometa devrait récupérer la manette dans quelques secondes.	Steam wird samt Spielen und Downloads beendet. Der Controller sollte bald wieder verfügbar sein.	Steam закроется вместе с играми и загрузками. Геймпад должен снова стать доступен через несколько секунд.	Es tancarà Steam, inclosos jocs i descàrregues. Cometa hauria de recuperar el comandament aviat.	Steam 将关闭，游戏和下载也将停止。Cometa 应会在几秒内重新获得手柄访问权。
@@ -729,6 +784,7 @@ Sesión abierta: esperando datos del dron…	Open session: waiting for data from
 Sesión activa	Active session	Session active	Aktive Sitzung	Активная сессия	Sessió activa	会话进行中
 Sesión simulada	Simulated session	Session simulée	Simulierte Sitzung	Симуляция	Sessió simulada	模拟会话
 Sesión simulada, sin dron real	Simulated session, no real drone	Session simulée, sans drone réel	Simulierte Sitzung, ohne echte Drohne	Симулированная сессия без реального дрона	Sessió simulada, sense dron real	模拟会话，无真实无人机
+Sesión simulada, sin dron real. Sal de la demo para conectar un dron.	Simulated session, no real drone. Exit the demo to connect a drone.	Session simulée, sans drone réel. Quittez la démo pour connecter un drone.	Simulierte Sitzung, ohne echte Drohne. Demo beenden, um eine Drohne zu verbinden.	Симулированная сессия без реального дрона. Выйдите из демо, чтобы подключить дрон.	Sessió simulada, sense dron real. Surt de la demo per connectar un dron.	模拟会话，无真实无人机。退出演示以连接无人机。
 Señal interrumpida	Signal lost	Signal perdu	Signal verloren	Сигнал потерян	Senyal interromput	信号中断
 Si no hay receptor GNSS. Con Wi-Fi da decenas de metros.	If there is no GNSS receiver. With Wi-Fi it is accurate to tens of meters.	En l'absence de récepteur GNSS. Avec le Wi-Fi, précision de quelques dizaines de mètres.	Falls kein GNSS-Empfänger vorhanden ist. Mit Wi-Fi auf einige Dutzend Meter genau.	Если нет приёмника GNSS. По Wi-Fi точность — десятки метров.	Si no hi ha receptor GNSS. Amb Wi-Fi, desenes de metres.	没有 GNSS 接收器时使用。Wi-Fi 定位精度为数十米。
 Silencio	Silence	Silence	Stumm	Тишина	Silenci	静音
@@ -790,6 +846,7 @@ Suaviza el centro del stick (precisión)	Smooths the stick center (precision)	Ad
 Subred del dron detectada (~). Abriendo UDP…	Drone subnet detected (~). Opening UDP…	Sous-réseau du drone détecté (~). Ouverture d'UDP…	Drohnen-Subnetz erkannt (~). UDP wird geöffnet…	Подсеть дрона обнаружена (~). Открытие UDP…	Subxarxa del dron detectada (~). Obrint UDP…	检测到无人机子网（~）。正在打开 UDP…
 Sí	Yes	Oui	Ja	Да	Sí	是
 Súbela si el punto se mueve con los sticks sueltos	Raise it if the point moves with the sticks released	Augmentez-la si le point bouge sticks relâchés	Erhöhen, wenn sich der Punkt bei losgelassenen Sticks bewegt	Увеличьте, если точка смещается при отпущенных стиках	Puja-la si el punt es mou amb els sticks solts	松开摇杆后光点仍在移动时请调高
+T despega	T takes off	T décolle	T: abheben	T — взлёт	T s'enlaira	T 起飞
 Teclado sin mando	Keyboard without controller	Clavier sans manette	Tastatur ohne Controller	Клавиатура без геймпада	Teclat sense comandament	无手柄时使用键盘
 Telemetría CRSF recibida	CRSF telemetry received	Télémétrie CRSF reçue	CRSF-Telemetrie empfangen	Получена телеметрия CRSF	Telemetria CRSF rebuda	已收到 CRSF 遥测数据
 Telemetría CSV	CSV telemetry	Télémétrie CSV	CSV-Telemetrie	Телеметрия CSV	Telemetria CSV	CSV 遥测
@@ -811,6 +868,7 @@ Topográfico	Topographic	Topographie	Topografisch	Рельеф	Topogràfic	地�
 TÚ	YOU	VOUS	SIE	ВЫ	TU	你
 Térmico	Thermal	Termique	Wärmebild	Тепловой	Tèrmic	热成像
 Tú	You	Vous	Sie	Вы	Tu	你
+USAR ESTE	USE THIS ONE	UTILISER	VERWENDEN	ВЫБРАТЬ	FER-LO SERVIR	使用此手柄
 USB solo sugiere el equipo. La telemetría confirma un enlace, no el modelo del dron.	USB suggests a device. Telemetry confirms the link only. The drone model remains unknown.	USB suggère un appareil. La télémétrie confirme uniquement la liaison. Le modèle reste inconnu.	USB liefert Gerätehinweise. Telemetrie bestätigt nur die Verbindung. Das Modell bleibt unbekannt.	USB даёт подсказку. Телеметрия подтверждает только связь. Модель неизвестна.	L’USB suggereix el dispositiu. La telemetria confirma l’enllaç. El model continua sense identificar.	USB 仅提供设备线索。遥测只能确认连接，无法确定无人机型号。
 USB ~:~	USB ~:~	USB ~:~	USB ~:~	USB ~:~	USB ~:~	USB ~:~
 USERPROFILE	USERPROFILE	USERPROFILE	USERPROFILE	USERPROFILE	USERPROFILE	USERPROFILE
@@ -860,8 +918,11 @@ Volver	Back	Retourner	Zurück	Вернуться	Tornar	返回
 Volver a casa	Return home	Retour base	Rückkehr	Домой	Tornar a casa	返航
 Vuelo	Flight	Vol	Flug	Полёт	Vol	飞行
 Vuelo cargado en REPLAY	Flight loaded in REPLAY	Vol chargé dans REPLAY	Flug in REPLAY geladen	Полёт загружен в ПОВТОР	Vol carregat a REPLAY	飞行已载入回放
+Vuelo simulado con tu mando o el teclado (WASD y flechas): viento, inercia, batería, geocerca y vuelta a casa como en el dron. Sin radio ni registro de avistamientos.	Simulated flight with your controller or the keyboard (WASD and arrow keys): wind, inertia, battery, geofence and return home as on the drone. No radio or sighting records.	Vol simulé avec votre manette ou le clavier (WASD et flèches) : vent, inertie, batterie, géorepérage et retour base comme sur le drone. Pas de radio ni d’enregistrement des observations.	Simulierter Flug mit Controller oder Tastatur (WASD und Pfeiltasten): Wind, Trägheit, Akku, Geofence und Rückkehr wie bei der Drohne. Kein Funk und keine gespeicherten Sichtungen.	Имитация полёта с геймпадом или клавиатурой (WASD и стрелки): ветер, инерция, батарея, геозона и возврат домой, как у дрона. Радиосвязь и запись наблюдений отключены.	Vol simulat amb el teu comandament o el teclat (WASD i fletxes): vent, inèrcia, bateria, geocerca i tornada a casa com al dron. Sense ràdio ni registre d’avistaments.	用手柄或键盘（WASD 和方向键）模拟飞行：风、惯性、电量、地理围栏和返航与真机一致。不启用无线电，也不记录观测。
 Vuelo ~	Flight ~	Vol ~	Flug ~	Полет ~	Vol de ~	飞行 ~
 Vuelos guardados	Saved flights	Vols enregistrés	Flüge gespeichert	Сохранённые полёты	Vols guardats	已保存的飞行
+Vuelta a casa cancelada	Return home cancelled	Retour base annulé	Rückkehr abgebrochen	Возврат домой отменён	Tornada a casa cancel·lada	返航已取消
+Vuelve hacia casa	Head back home	Revenez vers le point de départ	Zum Startpunkt zurückfliegen	Возвращайтесь к точке взлёта	Torna cap a casa	请飞回起飞点
 VÍDEO	VIDEO	VIDÉO	VIDEO	ВИДЕО	VÍDEO	视频
 VÍDEO CONGELADO	VIDEO FROZEN	VIDÉO FIGÉE	VIDEO EINGEFROREN	ВИДЕО ЗАВИСЛО	VÍDEO CONGELAT	视频冻结
 Vídeo	Video	Vidéo	Video	Видео	Vídeo	视频
@@ -876,11 +937,13 @@ Vídeo externo	External video	Vidéo externe	Externes Video	Внешнее ви�
 Vídeo local en bucle y telemetría simulada. Sin radio ni registro de avistamientos.	Local video loop and simulated telemetry. No radio or sighting records.	Vidéo locale en boucle et télémétrie simulée. Pas de radio ni d’enregistrement des observations.	Lokale Videoschleife mit simulierter Telemetrie. Kein Funk und keine gespeicherten Sichtungen.	Локальное видео по кругу и симуляция телеметрии. Радиосвязь и запись наблюдений отключены.	Vídeo local en bucle i telemetria simulada. Sense ràdio ni registre d’avistaments.	本地循环视频和模拟遥测。不启用无线电，也不记录观测。
 Vídeo y grabación	Video and recording	Vidéo et enregistrement	Video und Aufzeichnung	Видео и запись	Vídeo i gravació	视频和录制
 Vídeo y tiempos	Video timing	Temps vidéo	Videozeiten	Временные показатели видео	Vídeo i temps	视频计时
+WASD y flechas para volar	WASD and arrow keys to fly	WASD et flèches pour voler	WASD und Pfeiltasten zum Fliegen	WASD и стрелки — полёт	WASD i fletxes per volar	WASD 和方向键飞行
 WI-FI + UDP	WI-FI + UDP	WI-FI + UDP	WI-FI + UDP	WI-FI И UDP	WI-FI + UDP	WI-FI 和 UDP
 Wi-Fi del dron unido	Joined drone Wi-Fi	Wi-Fi du drone connecté	Mit dem Wi-Fi der Drohne verbunden	Подключено к Wi-Fi дрона	Wi-Fi del dron unit	已加入无人机 Wi-Fi
 Wi-Fi lista: abriendo la sesión…	Wi-Fi ready: opening session…	Wi-Fi prête : ouverture de la session…	Wi-Fi bereit: Sitzung wird geöffnet…	Wi-Fi готов: открытие сеанса…	Wi-Fi a punt: obrint la sessió…	Wi-Fi 已就绪：正在打开会话…
 Wi-Fi manual y solo UDP	Manual Wi-Fi and UDP only	Wi-Fi manuel et UDP uniquement	Manuelles Wi-Fi und nur UDP	Ручный Wi-Fi и только UDP	Wi-Fi manual i només UDP	手动Wi-Fi和仅 UDP
 Wi-Fi: conectando al AP oculto '~'…	Wi-Fi: Connecting to the hidden AP '~'	Wi-Fi : connexion au point d'accès masqué '~'…	Wi-Fi: Verbindung mit dem versteckten AP „~“ wird hergestellt…	Wi-Fi: подключение к скрытой AP '~'...	Wi-Fi: connectant a l'AP ocult '~'...	Wi-Fi：正在连接隐藏热点“~”…
+Y despega	Y takes off	Y décolle	Y: abheben	Y — взлёт	Y s'enlaira	Y 起飞
 YOLO26n instalado	YOLO26n installed	YOLO26n installé	YOLO26n installiert	YOLO26n установлен	YOLO26n instal·lat	YOLO26n 已安装
 Ya existe otro archivo. Revisa la carpeta de modelos.	Another file already exists. Check the models folder.	Il y a déjà un autre fichier. Vérifiez le dossier de modèles.	Es gibt bereits eine andere Datei. Modellordner prüfen.	Уже есть другой файл. Проверьте папку моделей.	Ja existeix un altre fitxer. Revisa la carpeta de models.	已存在其他文件。请检查模型文件夹。
 Ya tienes la última versión	You have the latest version	Vous avez déjà la dernière version	Bereits auf dem neuesten Stand	У вас последняя версия	Ja tens l'última versió	已是最新版本
@@ -899,6 +962,7 @@ alabeo ↔	roll ↔	roulis ↔	Rollen ↔	крен ↔	balanceig ↔	横滚 ↔
 altura de geocerca	geofence height	hauteur de géorepérage	Geofence-Höhe	высота геозоны	alçada de geocerca	地理围栏高度
 animal	animal	animal	Tier	животное	animal	动物
 apagada	off	désactivée	aus	выкл.	desactivada	关闭
+asistente de mando	controller wizard	assistant manette	Controller-Assistent	мастер настройки геймпада	assistent del comandament	手柄向导
 aterriza	land	atterrissez	landen	садитесь	aterra	请降落
 aterrizar	land	atterrir	landen	посадка	aterrar	降落
 aterrizar ya (mantener 1 s)	land now (hold 1 s)	atterrir maintenant (maintenir 1 s)	jetzt landen (1 s halten)	посадка сейчас (держать 1 с)	aterra ara (mantén 1 s)	立即降落（按住 1 秒）
@@ -918,8 +982,8 @@ captura detenida	capture stopped	capture arrêtée	Aufnahme gestoppt	захва�
 captura interrumpida · ~	interrupted capture · ~	capture interrompue · ~	Aufnahme unterbrochen · ~	захват прерван · ~	captura interrompuda · ~	采集中断 · ~
 capturadora USB	USB capture device	boîtier de capture USB	USB-Aufnahmegerät	устройство захвата USB	capturadora USB	USB 采集卡
 carga antes de volar	charge before flying	rechargez avant de voler	vor dem Flug laden	зарядите перед полётом	carrega abans de volar	飞行前先充电
-centra el stick derecho	center the right stick	centrez le stick droit	rechten Stick zentrieren	отцентруйте правый стик	centra l'stick dret	将右摇杆回中
-centra el stick izquierdo	center the left stick	centrez le stick gauche	linken Stick zentrieren	отцентруйте левый стик	centra l'stick esquerre	将左摇杆回中
+centra el stick derecho	center the right stick	centrez le stick droit	rechten Stick zentrieren	отцентруйте правый стик	centra el stick dret	将右摇杆回中
+centra el stick izquierdo	center the left stick	centrez le stick gauche	linken Stick zentrieren	отцентруйте левый стик	centra el stick esquerre	将左摇杆回中
 centra los sticks	center the sticks	centrez les sticks	Sticks zentrieren	верните стики в центр	centra els sticks	将摇杆回中
 clasificación	classification	classification	Klassifizierung	классификация	classificació	分类
 cliente HTTP: ~	HTTP client: ~	client HTTP : ~	HTTP Client: ~	клиент HTTP: ~	client HTTP: ~	HTTP 客户端:~
@@ -937,6 +1001,7 @@ demo vídeo stock prueba simulada comprobar banco	demo stock video test simulate
 descarga cortada: ~	download interrupted: ~	téléchargement interrompu : ~	Download abgebrochen: ~	загрузка прервана: ~	descàrrega interrompuda: ~	下载中断：~
 descargando la ~…	downloading ~…	téléchargement de ~…	~ wird heruntergeladen…	загрузка ~…	descarregant la ~…	正在下载 ~…
 desciende	descend	descendre	sinken	снижение	baixa	下降
+desconecta el dron	disconnect the drone	déconnectez le drone	Drohne trennen	отключите дрон	desconnecta el dron	请先断开无人机
 despegar	take off	décoller	abheben	взлёт	enlairar-se	起飞
 detecciones	detections	détections	Erkennungen	обнаружений	deteccions	个检测结果
 detección	detection	détection	Erkennung	обнаружение	detecció	检测

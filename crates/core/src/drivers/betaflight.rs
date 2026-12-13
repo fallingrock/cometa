@@ -394,7 +394,7 @@ impl BetaflightSession {
             snapshot: Mutex::new(snap),
             log: cfg.log.clone(),
             gamepad: cfg.gamepad.clone(),
-            keyboard: Arc::new(Mutex::new([0.0; 5])),
+            keyboard: Default::default(),
             // Sin vídeo MSP en v0.3.1 (HEVC en vivo es del driver Neo): worker
             // nulo para conservar la forma exacta de `Shared`.
             worker: Arc::new(crate::video::VideoWorker::new(
@@ -676,7 +676,7 @@ fn run_engine(
             }
             // Sticks gamepad/teclado → MSP_SET_RAW_RC en µs AETR.
             let pad = shared.gamepad.read_full();
-            let keys = *shared.keyboard.lock().unwrap();
+            let keys = shared.keyboard.read();
             let (lx, ly, rx_ax, ry) = match pad {
                 Some(p) => (p.lx, p.ly, p.rx, p.ry),
                 None => (keys[0], keys[1], keys[2], keys[3]),

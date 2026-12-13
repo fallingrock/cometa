@@ -34,7 +34,7 @@ mod flight_report_tests {
             snapshot: Mutex::new(Default::default()),
             log: Arc::new(LogSink::new(&std::env::temp_dir())),
             gamepad: Arc::new(NullSticks),
-            keyboard: Arc::new(Mutex::new([0.0; 5])),
+            keyboard: Default::default(),
             worker: Arc::new(VideoWorker::new(
                 |stats| Box::new(crate::video::NullDecoder { stats }),
                 8,

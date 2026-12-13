@@ -207,6 +207,7 @@ fn encode(
         .format("video-%Y%m%d-%H%M%S-%3f")
         .to_string();
     std::fs::create_dir_all(&root)?;
+    recover_partials(&root);
     let dir = root.join(format!("{name}.partial"));
     std::fs::create_dir(&dir)?;
     let mut plain = Writer::new(&dir.join("clean.mp4"), w, h)?;
@@ -240,11 +241,28 @@ fn encode(
     meta.flush()?;
     drop(meta);
     let target = root.join(name);
-    std::fs::rename(dir, &target)?;
+    // The antivirus or the file indexer may hold the new files for a moment.
+    cometa_core::update::rename_retry(&dir, &target)?;
     if changed {
         return Err("Cambio de resolución · Se guardó el tramo anterior".into());
     }
     Ok((target, dropped))
+}
+
+/// A recording cut by a crash or a dead battery stays as `video-….partial`; its
+/// fragmented MP4s still play, so give it its final name and the flight lists it.
+fn recover_partials(root: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return;
+    };
+    for e in entries.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if let Some(stem) = name.strip_suffix(".partial") {
+            if stem.starts_with("video-") && !root.join(stem).exists() {
+                let _ = std::fs::rename(e.path(), root.join(stem));
+            }
+        }
+    }
 }
 
 struct Painter<'a> {

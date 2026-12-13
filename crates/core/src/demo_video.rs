@@ -173,6 +173,7 @@ mod engine {
                 if jump != CONTINUE && pts * 1000.0 + 1.0 < jump as f64 {
                     continue;
                 }
+                let (tw, th) = demo_size(frame.width(), frame.height());
                 if scaler.as_ref().is_none_or(|sc| {
                     let i = sc.input();
                     i.width != frame.width()
@@ -184,8 +185,8 @@ mod engine {
                         frame.width(),
                         frame.height(),
                         ffmpeg::format::Pixel::RGB24,
-                        frame.width(),
-                        frame.height(),
+                        tw,
+                        th,
                         ffmpeg::software::scaling::Flags::FAST_BILINEAR,
                     )
                     .ok();
@@ -299,5 +300,26 @@ mod tests {
         let hay = worker.frame_slot.lock().unwrap().is_some();
         d.stop();
         assert!(hay, "la demo sin vídeo debe pintar algo");
+    }
+}
+
+/// A chosen 4K clip would copy 25 MB per frame through texture, vision and photo:
+/// wider than the Legion's 1920 px screen, it is scaled down (even sizes for YUV).
+fn demo_size(w: u32, h: u32) -> (u32, u32) {
+    const MAX_W: u32 = 1920;
+    if w <= MAX_W {
+        return (w, h);
+    }
+    let th = (u64::from(h) * u64::from(MAX_W) / u64::from(w)) as u32;
+    (MAX_W, th.max(2) & !1)
+}
+
+#[cfg(test)]
+mod size_tests {
+    #[test]
+    fn big_clips_scale_to_the_screen_width() {
+        assert_eq!(super::demo_size(960, 540), (960, 540));
+        assert_eq!(super::demo_size(3840, 2160), (1920, 1080));
+        assert_eq!(super::demo_size(4096, 2161), (1920, 1012));
     }
 }

@@ -103,6 +103,15 @@ fn home(s: &Snapshot) -> Option<[f64; 2]> {
         .map(|h| [h.lat, h.lon])
 }
 
+/// The pilot on the map. In the demo they stand a few metres from its take-off
+/// point, not at their real position, which may be kilometres away.
+fn pilot_point(app: &CometaApp) -> Option<Point> {
+    if app.demo.is_some() {
+        return home(&app.snapshot).map(|[lat, lon]| [lat - 4e-5, lon - 4e-5]);
+    }
+    app.tracker.pilot_fix().map(|f| f.point())
+}
+
 pub fn distance(m: f64) -> String {
     if m < 1000. {
         format!("{m:.0} m")
@@ -198,8 +207,8 @@ pub fn marks(app: &CometaApp) -> Vec<(Point, String, Color32)> {
             AMB,
         ));
     }
-    if let Some(f) = app.tracker.pilot_fix() {
-        out.push((f.point(), "Tú".into(), TXT));
+    if let Some(q) = pilot_point(app) {
+        out.push((q, "Tú".into(), TXT));
     }
     if let Some(h) = home(&app.snapshot) {
         out.push((h, "Despegue".into(), TXT));
@@ -246,6 +255,7 @@ pub fn draw(app: &mut CometaApp, ui: &Ui, r: Rect, floor: f32) {
     }
     let area = Rect::from_center_size(free.shrink(side / 2.).clamp(at), Vec2::splat(side));
     let live = crate::record::fix(&app.snapshot);
+    let pilot = pilot_point(app);
     let tracker = &mut app.tracker;
     let lost = if live.is_none() {
         tracker.seen.clone()
@@ -254,7 +264,6 @@ pub fn draw(app: &mut CometaApp, ui: &Ui, r: Rect, floor: f32) {
     };
     let lost = lost.as_ref();
     let drone = live.or(lost.map(|(s, _)| [s.lat, s.lon]));
-    let pilot = tracker.pilot_fix().map(|f| f.point());
     let home = home(&app.snapshot).or(lost.and_then(|(s, _)| s.home));
     let heading = if live.is_some() {
         app.snapshot.heading_deg

@@ -3,6 +3,8 @@
 //!
 //! En XInput +32767 ya es ARRIBA: no se invierten LY/RY.
 
+use crate::padmap::{PadInfo, PadMap};
+
 // Máscaras de wButtons de XInput.
 pub const XINPUT_DPAD_UP: u16 = 0x0001;
 pub const XINPUT_DPAD_DOWN: u16 = 0x0002;
@@ -134,6 +136,23 @@ pub trait GamepadProvider: Send + Sync {
     /// Otras ranuras conectadas distintas de la activa: (slot, en_movimiento).
     fn other_slots(&self) -> Vec<(u8, bool)> {
         Vec::new()
+    }
+    /// Connected controllers, the active one marked.
+    fn pads(&self) -> Vec<PadInfo> {
+        Vec::new()
+    }
+    /// Fly with another connected controller (the session asks for neutral first).
+    fn select(&self, _slot: u8) {}
+    /// The controller wizard is open: the pad reads neutral and its raw inputs queue
+    /// up. Call it every frame: it lapses a second after the last call.
+    fn set_capture(&self, _on: bool) {}
+    /// Raw inputs of the active controller since the last call: native code, value in [-1, 1].
+    fn drain_raw(&self) -> Vec<(u32, f64)> {
+        Vec::new()
+    }
+    /// Saves (or with None removes) a controller's own map.
+    fn set_map(&self, _key: &str, _map: Option<PadMap>) -> Result<(), String> {
+        Err("sin mando".into())
     }
 }
 

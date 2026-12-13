@@ -146,6 +146,11 @@ impl Library {
         Some(result.map(|(catalog, installed, done)| {
             self.catalog = Arc::new(catalog);
             self.installed = installed;
+            // An import or a weight switch changes what this id runs: old trials go.
+            if let Some(id) = &done.0 {
+                self.results.remove(id);
+                self.previews.remove(id);
+            }
             // Installing changes the free memory the advice is based on.
             self.capacity = None;
             if let Some((w, _)) = pending {
@@ -271,7 +276,7 @@ pub fn controls(app: &mut CometaApp, ui: &mut Ui) {
         }
     });
     if !cat.warning.is_empty() {
-        ui.colored_label(AMB, &cat.warning);
+        ui.colored_label(AMB, crate::i18n::text(&cat.warning));
     }
     if let Some((w, true)) = app.library.pending {
         ui.label(crate::i18n::text(format!("Descargando {}", w.name)));
@@ -507,6 +512,9 @@ fn card(app: &mut CometaApp, ui: &mut Ui, id: &'static str, model: &Discovered, 
         .clone();
     let (state, tone) = if current {
         (format!("Activo · {}", status(model)), GRN)
+    } else if have && active == Some(w) {
+        // The selected file no longer verifies (e.g. «Integridad incorrecta»).
+        (status(model), AMB)
     } else if have {
         ("Descargado · sin activar".into(), TXT)
     } else {

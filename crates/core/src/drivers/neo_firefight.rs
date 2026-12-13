@@ -108,7 +108,7 @@ fn shared_with(pad: Arc<dyn GamepadProvider>, log: Arc<LogSink>) -> Arc<Shared> 
         snapshot: Mutex::new(Snapshot::default()),
         log,
         gamepad: pad,
-        keyboard: Arc::new(Mutex::new([0.0; 5])),
+        keyboard: Default::default(),
         worker: Arc::new(VideoWorker::new(
             |stats| Box::new(crate::video::NullDecoder { stats }),
             8,

@@ -548,14 +548,26 @@ pub fn draw_warning(
 pub fn draw_toast(painter: &Painter, rect: Rect, text: &str, tone: Tone) -> Rect {
     let k = hud_k(rect);
     let (fill, outline, fg) = tone.colors();
-    let mut job = egui::text::LayoutJob::simple(
-        crate::i18n::text(text),
-        proportional(FONT_BODY * k),
-        fg,
-        (rect.width() - 80.0 * k).max(120.0),
-    );
-    job.wrap.max_rows = 3;
-    let galley = painter.layout_job(job);
+    let layout = |text: &str| {
+        let mut job = egui::text::LayoutJob::simple(
+            crate::i18n::text(text),
+            proportional(FONT_BODY * k),
+            fg,
+            (rect.width() - 80.0 * k).max(120.0),
+        );
+        job.wrap.max_rows = 3;
+        painter.layout_job(job)
+    };
+    let mut galley = layout(text);
+    // A technical tail (paths, ONNX errors) is already in the log: keep the sentence.
+    let mut shown = text;
+    while galley.elided {
+        let Some((head, _)) = shown.rsplit_once(" · ") else {
+            break;
+        };
+        shown = head;
+        galley = layout(&format!("{shown} · Detalle en Registro"));
+    }
     let size = galley.size() + Vec2::new(28.0 * k, 16.0 * k);
     let center = Pos2::new(rect.center().x, rect.bottom() - size.y * 0.5 - SPACE_2);
     let r = Rect::from_center_size(center, size);

@@ -9,12 +9,13 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use cometa_core::cred;
+use cometa_core::demo_sim::{Command as SimCommand, Feed, Note, Pose, Sim, SimConfig, SimInput};
 use cometa_core::logbuf::{Level, LogLine};
 use cometa_core::session::{Snapshot, Stage};
 use cometa_core::settings::Settings;
 use cometa_core::sticks::{
-    GamepadReading, XINPUT_A, XINPUT_DPAD_DOWN, XINPUT_DPAD_LEFT, XINPUT_DPAD_RIGHT,
-    XINPUT_DPAD_UP, XINPUT_X,
+    GamepadReading, XINPUT_A, XINPUT_B, XINPUT_BACK, XINPUT_DPAD_DOWN, XINPUT_DPAD_LEFT,
+    XINPUT_DPAD_RIGHT, XINPUT_DPAD_UP, XINPUT_START, XINPUT_X, XINPUT_Y,
 };
 use cometa_core::telemetry::{battery_state, fmt_clock};
 use cometa_core::video::{RgbFrame, VideoWorker};
@@ -94,7 +95,18 @@ pub struct DemoState {
     last_push: Instant,
     /// Reproduce un vídeo de verdad (o patrón si no hay) en el frame_slot.
     pub video: Option<cometa_core::demo_video::DemoVideo>,
+    /// The simulated flight: the pilot's sticks fly it and its camera is the video.
+    pub sim: Sim,
+    pose: Arc<Mutex<Pose>>,
+    /// Synthetic FPV camera (the default picture; a clip replaces it).
+    pub fpv: Option<Feed>,
+    sim_at: Instant,
+    /// Since when Back (View) is held: one second lands now, as with the drone.
+    back_since: Option<Instant>,
 }
+
+/// The FPV view is painted at the Neo's own 16:9 size.
+const FPV_SIZE: (u32, u32) = (960, 540);
 
 impl DemoState {
     fn new() -> Self {
@@ -128,30 +140,78 @@ impl DemoState {
             .ok()
             .filter(|v| !v.trim().is_empty());
         let builtin = custom.is_none();
-        let video = cometa_core::demo_video::DemoVideo::start(
-            custom.unwrap_or_else(|| crate::field::file().unwrap_or_default()),
-            worker.clone(),
-        );
-        if builtin {
-            if let Some(i @ 1..=2) = std::env::var("COMETA_DEMO_SCENE")
-                .ok()
-                .and_then(|i| i.parse::<u64>().ok())
-            {
-                video.seek(i * 10_000);
+        let mut sim = Sim::new(&snap);
+        // COMETA_DEMO_FLY=<s>: a scripted cruise first, for captures of the simulator flying.
+        if let Some(secs) = std::env::var("COMETA_DEMO_FLY")
+            .ok()
+            .and_then(|v| v.trim().parse::<f64>().ok())
+        {
+            let cfg = SimConfig {
+                gain: 0.6,
+                batt_land_soc: 20,
+                geofence_alt_m: 120.0,
+                geofence_dist_m: 1000.0,
+                geofence_land: false,
+            };
+            sim.aim_gimbal(-20.0);
+            let cruise = SimInput::from_channels([1054, 1354, 1224, 1049], 0.0);
+            for _ in 0..(secs.clamp(0.0, 120.0) * 10.0) as usize {
+                sim.step(0.1, &cruise, &cfg);
             }
         }
+        let pose = Arc::new(Mutex::new(sim.pose()));
+        // A chosen clip or scene (captures, tests) plays the field video; otherwise the
+        // simulator's own camera.
+        let clip = custom.is_some() || std::env::var_os("COMETA_DEMO_SCENE").is_some();
+        let (video, fpv) = if clip {
+            let video = cometa_core::demo_video::DemoVideo::start(
+                custom.unwrap_or_else(|| crate::field::file().unwrap_or_default()),
+                worker.clone(),
+            );
+            if builtin {
+                if let Some(i @ 1..=2) = std::env::var("COMETA_DEMO_SCENE")
+                    .ok()
+                    .and_then(|i| i.parse::<u64>().ok())
+                {
+                    video.seek(i * 10_000);
+                }
+            }
+            (Some(video), None)
+        } else {
+            (
+                None,
+                Some(Feed::start(pose.clone(), worker.clone(), FPV_SIZE)),
+            )
+        };
         Self {
             snapshot: snap,
             worker,
-            video: Some(video),
+            video,
             builtin,
             guide: true,
             last_push: Instant::now(),
+            sim,
+            pose,
+            fpv,
+            sim_at: Instant::now(),
+            back_since: None,
+        }
+    }
+
+    /// Sim settings from the pilot's own (the same ones the engine applies).
+    fn sim_config(settings: &Settings) -> SimConfig {
+        SimConfig {
+            gain: settings.gain,
+            batt_land_soc: settings.batt_land_soc,
+            geofence_alt_m: settings.geofence_alt_m,
+            geofence_dist_m: settings.geofence_dist_m,
+            geofence_land: settings.geofence_land,
         }
     }
 }
 impl Drop for DemoState {
     fn drop(&mut self) {
+        self.fpv = None;
         if let Some(mut v) = self.video.take() {
             v.stop();
         }
@@ -279,6 +339,8 @@ pub struct CometaApp {
     dry_hint_since: Option<Instant>,
     dry_hint_next: Option<Instant>,
     pub pad_hogs: Vec<String>,
+    /// The controller wizard, open in the controller tab.
+    pub pad_wizard: Option<crate::pad_wizard::Wizard>,
     pad_hogs_shown: Vec<String>,
     pad_hogs_shared: Arc<Mutex<Vec<String>>>,
     pad_hogs_polling: Arc<AtomicBool>,
@@ -460,6 +522,7 @@ impl CometaApp {
             pad_buttons: 0,
             other_slots_seen: Vec::new(),
             other_moving_warned: false,
+            pad_wizard: None,
             pad_mute: false,
             pad_mute_watch: cometa_core::legion_hid::MuteWatch::default(),
             dry_hint_since: None,
@@ -647,11 +710,19 @@ impl CometaApp {
             }
         }
         // Snapshot de la sesión (o de la demo).
+        self.tick_demo();
         if let Some(d) = &self.demo {
             self.snapshot = d.snapshot.clone();
-            if let Some(video) = d.video.as_ref().filter(|v| !v.fallback()) {
-                self.snapshot.flight_time_s = Some(video.seconds());
+            d.sim
+                .write(&mut self.snapshot, &DemoState::sim_config(&self.settings));
+            if !d.sim.engaged() {
+                if let Some(video) = d.video.as_ref().filter(|v| !v.fallback()) {
+                    self.snapshot.flight_time_s = Some(video.seconds());
+                }
             }
+            self.snapshot.back_hold = d.back_since.map_or(0.0, |t| {
+                t.elapsed().as_secs_f64() / cometa_core::session::FORCE_LAND_HOLD_S
+            });
         } else if let Some(snap) = self.controller.snapshot() {
             self.snapshot = snap;
         } else {
@@ -814,8 +885,13 @@ impl CometaApp {
         }
         if self.menu_open && self.menu_tab == Tab::Log {
             self.errs_seen = self.log_counts.1;
-        } else if new_errs > 0 && self.errs_seen < self.log_counts.1 {
-            // Se abre solo al primer error (como el original).
+        } else if new_errs > 0
+            && self.errs_seen < self.log_counts.1
+            && !self.maybe_flying()
+            && !self.flying()
+        {
+            // Se abre solo al primer error (como el original), never over the video
+            // in flight: the badge still counts it.
             self.menu_open = true;
             self.menu_tab = Tab::Log;
             self.errs_seen = self.log_counts.1;
@@ -823,11 +899,23 @@ impl CometaApp {
     }
 
     fn poll_gamepad(&mut self, text_focused: bool) {
+        // The wizard listens to the controller only while it is on screen, and never
+        // with a drone on the link.
+        if self.pad_wizard.is_some()
+            && (!(self.menu_open && self.menu_tab == Tab::Pad)
+                || (self.demo.is_none() && format::in_link(self.snapshot.stage)))
+        {
+            self.pad_wizard = None;
+            self.controller.gamepad.set_capture(false);
+        }
         let pad = self.controller.gamepad.read_full();
         self.pad_reading = pad;
         let now = Instant::now();
         self.hint_dry_sticks(now, pad);
-        self.update_pad_mute(pad);
+        // The wizard reads the sticks raw while the pad reads neutral: that is no mute pad.
+        if self.pad_wizard.is_none() {
+            self.update_pad_mute(pad);
+        }
 
         let connected = pad.is_some();
         let slot = pad.and_then(|p| p.slot);
@@ -835,9 +923,22 @@ impl CometaApp {
         let fresh = connected && (!was_connected || slot != self.pad_slot);
         self.pad_slot = slot;
         if self.pad_seen != Some(connected) {
-            // F1.1: si es desconexión en vuelo, no basta el log — toast crítico
-            // + rumble: el piloto mueve sticks con el dron a neutral y no sabe por qué.
-            if self.pad_seen == Some(true) && !connected {
+            // Still listed as the active pad, so still plugged in: a radio whose throttle
+            // without a spring has not moved yet gives no reading (PadMap::read).
+            let waiting = if connected {
+                None
+            } else {
+                let pads = self.controller.gamepad.pads();
+                pads.into_iter().find(|p| p.active).map(|p| p.name)
+            };
+            if let (Some(true), Some(name)) = (self.pad_seen, &waiting) {
+                self.toast(
+                    format!("Mueve los sticks: aún no se sabe dónde están · {name}"),
+                    Tone::Warn,
+                );
+            } else if self.pad_seen == Some(true) && !connected {
+                // F1.1: si es desconexión en vuelo, no basta el log — toast crítico
+                // + rumble: el piloto mueve sticks con el dron a neutral y no sabe por qué.
                 self.toast(
                     if self.is_elrs() {
                         "¡MANDO DESCONECTADO! ELRS en SEGURO: gas mínimo y ARM abajo"
@@ -858,6 +959,8 @@ impl CometaApp {
             if !in_session && (self.pad_seen.is_some() || connected) {
                 self.controller.log.info(if connected {
                     "[mando] mando conectado (XInput)"
+                } else if waiting.is_some() {
+                    "[mando] sin lectura hasta que se muevan los sticks"
                 } else {
                     "[warn] mando desconectado"
                 });
@@ -919,9 +1022,25 @@ impl CometaApp {
             }
         }
 
+        // Demo: no engine reads the pad, so its flight buttons land here (same rules:
+        // a dialog or the menu blocks Y and B; Start always toggles sport).
+        if self.demo.is_some() {
+            if !text_focused && self.confirm.is_none() && !self.menu_open {
+                if pressed & XINPUT_Y != 0 {
+                    self.takeoff();
+                }
+                if pressed & XINPUT_B != 0 {
+                    self.land();
+                }
+            }
+            if pressed & XINPUT_START != 0 {
+                self.toggle_sport();
+            }
+        }
+
         // Cruceta: con sesión viva viene por su cola; sin sesión se lee directo del mando
         // para poder navegar el menú antes de conectar (trampa de la 1.7.1).
-        if format::in_link(self.snapshot.stage) {
+        if format::in_link(self.snapshot.stage) && self.demo.is_none() {
             for ev in self.controller.drain_dpad().into_iter().take(1) {
                 self.dispatch_dpad(&ev, text_focused);
             }
@@ -948,7 +1067,13 @@ impl CometaApp {
                     );
                 }
             }
-            if self.pad_hogs_at.elapsed() >= Duration::from_secs(5)
+            // A new process every 5 s is noise next to video and vision in flight.
+            let every = if format::in_link(self.snapshot.stage) {
+                30
+            } else {
+                5
+            };
+            if self.pad_hogs_at.elapsed() >= Duration::from_secs(every)
                 && !self.pad_hogs_polling.swap(true, Ordering::SeqCst)
             {
                 self.pad_hogs_at = now;
@@ -1121,10 +1246,12 @@ impl CometaApp {
         }
     }
 
+    /// Real flight only: the demo's simulated drone needs no in-flight confirmations.
     fn maybe_flying(&self) -> bool {
-        (self.is_elrs() && !self.snapshot.dry)
-            || self.flying()
-            || (self.snapshot.flew_this_session && self.snapshot.osd.is_none())
+        self.demo.is_none()
+            && ((self.is_elrs() && !self.snapshot.dry)
+                || self.flying()
+                || (self.snapshot.flew_this_session && self.snapshot.osd.is_none()))
     }
 
     /// Primer motivo por el que no se debe despegar (None = prevuelo OK).
@@ -1415,6 +1542,12 @@ impl CometaApp {
 
     /// Despegue ya validado: lo usa el botón y la confirmación sin GPS.
     fn do_takeoff(&mut self) {
+        if self.demo.is_some() {
+            if self.sim_command(SimCommand::Takeoff) {
+                self.controller.gamepad.rumble(0.7, 150);
+            }
+            return;
+        }
         if let Some(false) = self.controller.request_takeoff() {
             let why = self
                 .controller
@@ -1436,6 +1569,12 @@ impl CometaApp {
             );
             return;
         }
+        if self.demo.is_some() {
+            if self.sim_command(SimCommand::Land) {
+                self.controller.gamepad.rumble(0.6, 160);
+            }
+            return;
+        }
         self.controller.request_land();
         self.controller.gamepad.rumble(0.6, 160);
     }
@@ -1446,6 +1585,12 @@ impl CometaApp {
                 "Aterrizaje forzado necesita enlace y que el dron esté en el aire.",
                 Tone::Warn,
             );
+            return;
+        }
+        if self.demo.is_some() {
+            if self.sim_command(SimCommand::ForceLand) {
+                self.controller.gamepad.rumble(1.0, 320);
+            }
             return;
         }
         self.controller.request_force_land();
@@ -1491,7 +1636,79 @@ impl CometaApp {
     }
 
     pub fn toggle_sport(&mut self) {
+        if let Some(d) = &mut self.demo {
+            d.sim.set_sport(!d.sim.sport);
+            return;
+        }
         self.controller.toggle_sport();
+    }
+
+    /// Demo: the flight buttons drive the simulator. False when it refused (and said why).
+    fn sim_command(&mut self, cmd: SimCommand) -> bool {
+        let cfg = DemoState::sim_config(&self.settings);
+        let Some(d) = &mut self.demo else {
+            return false;
+        };
+        match d.sim.command(cmd, &cfg) {
+            Some(note) => {
+                self.sim_note(note);
+                false
+            }
+            None => true,
+        }
+    }
+
+    fn sim_note(&mut self, note: Note) {
+        self.toast(note.text, if note.warn { Tone::Warn } else { Tone::Info });
+    }
+
+    /// Flies the demo drone one frame with the pilot's sticks (pad, or else the keyboard).
+    fn tick_demo(&mut self) {
+        let keys = self.key_axes;
+        let pad = self.pad_reading;
+        let modal = self.confirm.is_some() || self.menu_open;
+        let s = &self.settings;
+        let Some(d) = &mut self.demo else {
+            return;
+        };
+        let now = Instant::now();
+        let dt = now.duration_since(d.sim_at).as_secs_f64();
+        d.sim_at = now;
+        let (raw, gimbal) = match pad {
+            Some(p) => {
+                // The wheel wins while it moves, as in the engine.
+                let wheel = p.gimbal_wheel();
+                let axis = if wheel != 0.0 { wheel } else { p.gimbal_axis() };
+                ([p.lx, p.ly, p.rx, p.ry], axis)
+            }
+            None => ([keys[0], keys[1], keys[2], keys[3]], keys[4]),
+        };
+        // SEGURO: the sticks do not reach the drone, simulated or not.
+        let input = if self.dry || d.snapshot.dry {
+            SimInput::neutral()
+        } else {
+            let gain = if d.sim.sport {
+                cometa_core::session::SPORT_GAIN
+            } else {
+                s.gain
+            };
+            let invert = [
+                s.invert_throttle,
+                s.invert_yaw,
+                s.invert_pitch,
+                s.invert_roll,
+            ];
+            let channels =
+                cometa_core::flight::pilot_channels(raw, s.deadzone, s.mode, invert, s.expo, gain);
+            SimInput::from_channels(channels, gimbal)
+        };
+        let notes = d.sim.step(dt, &input, &DemoState::sim_config(s));
+        *lock(&d.pose) = d.sim.pose();
+        let back = !modal && pad.is_some_and(|p| p.buttons & XINPUT_BACK != 0);
+        d.back_since = back.then(|| d.back_since.unwrap_or(now));
+        for note in notes {
+            self.sim_note(note);
+        }
     }
 
     fn stop_pair(&mut self) {
@@ -1574,10 +1791,14 @@ impl CometaApp {
     }
 
     pub fn take_photo(&mut self) {
-        let msg = self.controller.take_photo(
-            self.last_rgb.clone(),
-            self.capture.is_some() || self.demo.is_some(),
-        );
+        // The demo's frames are not the pilot's: nothing lands in the flights folder.
+        if self.demo.is_some() {
+            self.toast("La demo no guarda fotos", Tone::Info);
+            return;
+        }
+        let msg = self
+            .controller
+            .take_photo(self.last_rgb.clone(), self.capture.is_some());
         let tone = if msg.contains("no hay vídeo") {
             Tone::Warn
         } else {
@@ -1597,6 +1818,10 @@ impl CometaApp {
                 "En tierra el Neo 1 no mueve el gimbal (motores parados). Despega y repite.",
                 Tone::Warn,
             );
+            return;
+        }
+        if let Some(d) = &mut self.demo {
+            d.sim.aim_gimbal(self.gimbal_target);
             return;
         }
         self.controller.request_gimbal(self.gimbal_target);
@@ -1860,6 +2085,9 @@ impl CometaApp {
 
     fn run_confirm(&mut self, action: ConfirmAction) {
         match action {
+            ConfirmAction::GoHome if self.demo.is_some() => {
+                self.sim_command(SimCommand::GoHome);
+            }
             ConfirmAction::GoHome => self.controller.request_go_home(),
             ConfirmAction::NoGpsTakeoff => self.do_takeoff(),
             ConfirmAction::ArmNoGpsAndTakeoff => {
@@ -1906,7 +2134,8 @@ impl CometaApp {
                 }
             }
             ConfirmAction::Steam => {
-                if cometa_core::gamepad::running_gamepad_hogs().is_empty() {
+                // The background probe's last answer: tasklist here would freeze the frame.
+                if self.pad_hogs.is_empty() {
                     self.toast("Steam ya está cerrado", Tone::Neutral);
                 } else if cometa_core::gamepad::shutdown_steam() {
                     self.toast(
@@ -2039,7 +2268,11 @@ impl CometaApp {
                 self.toast("Mantén F 1 s para aterrizar ya", Tone::Warn);
             }
             self.f_hold = None;
-            self.f_fired = false;
+            // Back or the on-screen button still held after firing: firing again each
+            // frame would repeat ATERRIZAR YA (and its rumble) until released.
+            if self.snapshot.back_hold <= 0.0 && !ctx.input(|i| i.pointer.any_down()) {
+                self.f_fired = false;
+            }
         }
     }
 
@@ -2051,7 +2284,7 @@ impl CometaApp {
             ctx.input(|i| format::keyboard_axes(&i.keys_down))
         };
         if let Some(shared) = self.controller.shared() {
-            *shared.keyboard.lock().unwrap() = axes;
+            shared.keyboard.set(axes);
         }
     }
 
@@ -2119,6 +2352,14 @@ impl CometaApp {
     /// System prompt del ASISTENTE: prompt restrictivo + snapshot de sesión,
     /// último informe de vuelo y últimos avistamientos (valores, no órdenes).
     pub fn build_assistant_system_prompt(&self) -> String {
+        if self.demo.is_some() {
+            // Simulated numbers must not reach the provider as if they were a flight.
+            return cometa_core::llm::build_system_prompt(&cometa_core::llm::SessionContext {
+                telemetry: "DEMO: sesión simulada, sin dron ni telemetría real\n".into(),
+                flight_report: None,
+                sightings: Vec::new(),
+            });
+        }
         let s = &self.snapshot;
         let mut tele = String::new();
         if s.dry {
@@ -2442,6 +2683,11 @@ impl CometaApp {
             };
             self.controller.set_banner("idle", "");
             self.demo_close_s = None;
+            // Flight without GPS armed in the demo is not armed for the real drone.
+            if self.settings.allow_no_gps_flight {
+                self.settings.allow_no_gps_flight = false;
+                self.controller.apply_settings(&self.settings);
+            }
         } else {
             if self.capture.is_some()
                 || !self.controller.idle_for_demo()
@@ -2519,6 +2765,7 @@ impl CometaApp {
     /// Cambia el vídeo de la demo sin reiniciar la app.
     pub fn set_demo_video(&mut self, path: String) {
         let Some(demo) = &mut self.demo else { return };
+        demo.fpv = None;
         if let Some(mut v) = demo.video.take() {
             v.stop();
         }
@@ -2537,11 +2784,31 @@ impl CometaApp {
         self.reset_video();
     }
 
+    /// Back to the simulator's own camera.
+    pub fn set_demo_fpv(&mut self) {
+        let Some(demo) = &mut self.demo else { return };
+        if demo.fpv.is_some() {
+            return;
+        }
+        if let Some(mut v) = demo.video.take() {
+            v.stop();
+        }
+        *lock(&demo.worker.frame_slot) = None;
+        demo.builtin = true;
+        demo.fpv = Some(Feed::start(
+            demo.pose.clone(),
+            demo.worker.clone(),
+            FPV_SIZE,
+        ));
+        self.menu_open = false;
+        self.reset_video();
+    }
+
     fn pump_demo(&mut self, rect: Rect) {
         let Some(demo) = &mut self.demo else { return };
-        // Con reproductor de vídeo, la imagen la escribe su hilo: aquí no se
-        // pinta el degradado o taparía cada frame del vídeo.
-        if demo.video.is_some() {
+        // Con reproductor de vídeo (o la cámara del simulador), la imagen la escribe su
+        // hilo: aquí no se pinta el degradado o taparía cada frame.
+        if demo.video.is_some() || demo.fpv.is_some() {
             return;
         }
         if demo.last_push.elapsed() < Duration::from_millis(33) {
