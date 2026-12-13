@@ -196,16 +196,18 @@ pub fn marks(app: &CometaApp) -> Vec<(Point, String, Color32)> {
     let mut out = Vec::new();
     if let Some(d) = crate::record::fix(&app.snapshot) {
         out.push((d, "Dron".to_owned(), HUD_MINT));
-    } else if let Some((s, at)) = &app.tracker.seen {
-        let label = format!("Dron · última posición hace {} s", at.elapsed().as_secs());
-        out.push(([s.lat, s.lon], label, AMB));
-    } else if let Some(s) = &app.tracker.previous {
-        let when = s.time.get(..16).unwrap_or(&s.time).replace('T', " ");
-        out.push((
-            [s.lat, s.lon],
-            format!("Última posición del dron · {when}"),
-            AMB,
-        ));
+    } else if app.demo.is_none() {
+        if let Some((s, at)) = &app.tracker.seen {
+            let label = format!("Dron · última posición hace {} s", at.elapsed().as_secs());
+            out.push(([s.lat, s.lon], label, AMB));
+        } else if let Some(s) = &app.tracker.previous {
+            let when = s.time.get(..16).unwrap_or(&s.time).replace('T', " ");
+            out.push((
+                [s.lat, s.lon],
+                format!("Última posición del dron · {when}"),
+                AMB,
+            ));
+        }
     }
     if let Some(q) = pilot_point(app) {
         out.push((q, "Tú".into(), TXT));
@@ -228,6 +230,9 @@ fn scale(ground: f64) -> f64 {
 
 /// `floor` is where the controls drawn over the video begin.
 pub fn draw(app: &mut CometaApp, ui: &Ui, r: Rect, floor: f32) {
+    if app.demo.as_ref().is_some_and(|d| d.video.is_some()) {
+        return;
+    }
     let layout = app.layout.current();
     if !app.settings.hud || !layout.enabled(layout::MAP) {
         return;
@@ -256,8 +261,9 @@ pub fn draw(app: &mut CometaApp, ui: &Ui, r: Rect, floor: f32) {
     let area = Rect::from_center_size(free.shrink(side / 2.).clamp(at), Vec2::splat(side));
     let live = crate::record::fix(&app.snapshot);
     let pilot = pilot_point(app);
+    let demo = app.demo.is_some();
     let tracker = &mut app.tracker;
-    let lost = if live.is_none() {
+    let lost = if live.is_none() && !demo {
         tracker.seen.clone()
     } else {
         None

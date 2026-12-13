@@ -18,6 +18,8 @@ pub struct HudInfo<'a> {
     /// FAUNA: etiqueta del modelo activo (None = detección apagada).
     pub fauna_model: Option<&'a str>,
     pub hud_on: bool,
+    /// Sobre un clip sin telemetría sincronizada no hay datos de vuelo que enseñar.
+    pub flight_data: bool,
     /// Escala del HUD, derivada del panel completo (no del vídeo con barras).
     pub k: f32,
 }
@@ -114,6 +116,7 @@ pub fn essential(
             .clamp(layout.at(i, r))
     };
     let Some(s) = info.snap else { return };
+    let fly = info.flight_data;
     let k = (r.height() / 740.0).clamp(0.9, 1.65);
     let crsf = s.method == "crsf";
     let stale = s.link_age_s.is_some_and(|age| age > 4.0)
@@ -168,7 +171,10 @@ pub fn essential(
             HUD_TXT,
         );
     }
-    if let Some(b) = s.batt.filter(|b| !stale && (visible(BATT) || b.soc <= 30)) {
+    if let Some(b) = s
+        .batt
+        .filter(|b| fly && !stale && (visible(BATT) || b.soc <= 30))
+    {
         shadow_text(
             p,
             at_point(BATT, 74. * k, 13. * k),
@@ -262,14 +268,17 @@ pub fn essential(
                 k,
             );
         }
-        if !crsf {
+        if !crsf && fly {
             gauge(o.height_m, "m", ALT);
         }
     }
-    if let Some(speed) = s.speed_ms.filter(|_| !stale) {
+    if let Some(speed) = s.speed_ms.filter(|_| fly && !stale) {
         gauge(speed * 3.6, "km/h", SPEED);
     }
-    if visible(INFO) && !stale && !crsf && !external {
+    // Ni HOME ni GPS sobre un clip sin telemetría: no son datos de esta imagen.
+    let footer = if !fly {
+        Vec::new()
+    } else {
         let mut footer = Vec::new();
         if let Some(t) = s.flight_time_s {
             footer.push(cometa_core::telemetry::fmt_clock(Some(t)));
@@ -283,6 +292,9 @@ pub fn essential(
         if let Some(o) = &s.osd {
             footer.push(format!("GPS  {}", o.sats));
         }
+        footer
+    };
+    if visible(INFO) && !stale && !crsf && !external && !footer.is_empty() {
         shadow_text(
             p,
             at_point(INFO, 215. * k, 12. * k),
@@ -507,7 +519,7 @@ pub fn draw(painter: &Painter, rect: Rect, info: &HudInfo) {
     } else {
         snap.link_age_s.is_none_or(|age| age <= 4.0)
     };
-    if info.hud_on && info.video_live && attitude_ok {
+    if info.hud_on && info.video_live && attitude_ok && info.flight_data {
         if let Some(heading) = snap.heading_deg {
             draw_heading(painter, rect, heading, k);
         }
@@ -795,6 +807,60 @@ mod tests {
             chip.right() >= text_right + 8.0 * k,
             "texto o dot fuera del chip: {chip:?}"
         );
+    }
+
+    #[test]
+    fn a_clip_without_flight_data_hides_altitude_battery_and_gps() {
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        let snap = cometa_core::demo::demo_snapshot();
+        let frame = Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 720.0));
+        let layout = crate::layout::Layout::default();
+        let texts = |flight_data: bool| -> Vec<String> {
+            let info = HudInfo {
+                snap: Some(&snap),
+                video_live: true,
+                fps: 30.0,
+                video_res: (960, 540),
+                rec_secs: None,
+                fauna_model: None,
+                hud_on: true,
+                flight_data,
+                k: hud_k(frame),
+            };
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(frame),
+                    ..Default::default()
+                },
+                |ui| essential(&ui.painter_at(frame), frame, &info, &layout, true, false),
+            );
+            output.textures_delta.clear();
+            output
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                    _ => None,
+                })
+                .collect()
+        };
+        let full = texts(true);
+        let clip = texts(false);
+        assert!(full.iter().any(|t| t.contains("100%")), "{full:?}");
+        assert!(full.iter().any(|t| t.contains("GPS")), "{full:?}");
+        assert!(full.iter().any(|t| t == "m"), "{full:?}");
+        assert!(
+            !clip.iter().any(|t| t.contains('%')),
+            "sin batería: {clip:?}"
+        );
+        assert!(!clip.iter().any(|t| t.contains("GPS")), "sin GPS: {clip:?}");
+        assert!(
+            !clip.iter().any(|t| t.contains("HOME")),
+            "sin HOME: {clip:?}"
+        );
+        assert!(!clip.iter().any(|t| t == "m"), "sin altitud: {clip:?}");
+        assert!(!clip.iter().any(|t| t == "km/h"), "sin velocidad: {clip:?}");
     }
 
     #[test]
