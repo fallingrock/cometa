@@ -23,12 +23,12 @@ BETAFPV is a manufacturer and Betaflight is flight-controller firmware. The [BET
 
 ## Experimental links and video inputs
 
-The [0.8.0 field guide](field-preview.md#two-independent-connections) describes a dedicated **Meteor75 Pro P1** profile for the P1 HD VRX Standard, an HDMI capture device and an independent CRSF radio interface. The **Equipment** picker and **Lab** check device names, telemetry, controller input and frame timing separately. The full chain is awaiting bench tests. The Micro TX USB port alone is not a verified control interface. The following table distinguishes preview features from the current release.
+The [field guide](field-preview.md#two-independent-connections) describes a dedicated **Meteor75 Pro P1** profile for the P1 HD VRX Standard, an HDMI capture device and an independent CRSF radio interface. The **Equipment** picker and **Lab** check device names, telemetry, controller input and frame timing separately. The full chain is awaiting bench tests. The Micro TX USB port alone is not a verified control interface. The following table distinguishes preview features from the current release.
 
 | Input | What's available |
 |---|---|
 | **ExpressLRS / CRSF** | Simulated serial module tests only. Since 0.8.0, the radio always starts in safe mode. Changing control state requires explicit confirmation. There is no automatic takeoff, landing or RTH. |
 | **External UVC capture** | Sources exposed by the operating system can feed the HUD, Vision and photos. Since 0.8.0, dual MP4 recording uses the displayed frames. Individual adapters and end-to-end delay remain unverified. |
-| **Demo mode** | Use `cometa.exe --demo` without an aircraft. In 0.8.0, F9 starts or stops the field demo. |
+| **Demo mode** | Use `cometa.exe --demo` without an aircraft. F9 starts or stops the field demo; the home screen also offers **Fly in simulator**. |
 
 [Driver internals in Spanish](DRIVERS.md) · [Simulated tests](SITL.md) · [Installation](en/install.md)

@@ -1,6 +1,6 @@
 # Guía de uso de la interfaz
 
-Las capturas originales corresponden a Cometa 0.6.0. La [guía de campo de la 0.8.0](field-preview.md#guía-de-campo) muestra la nueva interfaz. El menú ocupa la ventana completa y el selector de idioma está debajo de la navegación.
+Las capturas originales corresponden a una versión anterior de Cometa. La [guía de campo](field-preview.md#guía-de-campo) muestra la interfaz actual. El menú ocupa la ventana completa y el selector de idioma está debajo de la navegación.
 
 Cometa arranca en **SEGURO** y espera a que lo armes en cada sesión. La excepción es `--demo`, que simula una sesión sin dron.
 
@@ -78,7 +78,7 @@ Se abre con **M** o con el botón MENÚ, o directamente en una pestaña con F1�
 | OPERAR | Conexión | F1 |
 | OPERAR | Visión | F2 |
 | REVISAR | Registro | F3 |
-| REVISAR | Misiones (Replay en 0.6.0) | F4 |
+| REVISAR | Misiones (antes Replay) | F4 |
 | SISTEMA | Mando | F5 |
 | SISTEMA | Ajustes | F6 |
 | SISTEMA | Asistente | F7 |
@@ -111,7 +111,7 @@ Detección en directo sobre el vídeo. Es experimental y está apagada por defec
 - **MARCAR AVISTAMIENTO**: guarda una foto del fotograma con las cajas y el GPS si lo hay.
 - «Avanzado · umbral»: confianza mínima (0,25 por defecto, de 0,05 a 0,95).
 
-En la 0.8.0, **Tienda de modelos** descarga cada modelo al pulsar, desde la última revisión publicada, y verifica su tamaño y su SHA-256 contra lo que publica el mismo repositorio de Hugging Face. Si el hash ya figura en el manifiesto incluido en el ejecutable, el archivo se guarda directamente; solo un hash nuevo se prueba en el equipo antes de guardarlo. Para YOLO26 elige uno de los cinco tamaños: la línea **Este equipo** estima, de forma optimista, si el tamaño elegido va en tu equipo. Usa **Probar**, **Analizar foto** o **Fotograma**. Para vídeo, **Usar en directo** activa el detector y su modo. ONNX Runtime y DirectML se instalan por separado. Consulta [Visión](vision.md) y el [registro de modelos](MODELO-REGISTRO.md).
+**Tienda de modelos** descarga cada modelo al pulsar, desde la última revisión publicada, y verifica su tamaño y su SHA-256 contra lo que publica el mismo repositorio de Hugging Face. Si el hash ya figura en el manifiesto incluido en el ejecutable, el archivo se guarda directamente; solo un hash nuevo se prueba en el equipo antes de guardarlo. Para YOLO26 elige uno de los cinco tamaños: la línea **Este equipo** estima, de forma optimista, si el tamaño elegido va en tu equipo. Usa **Probar**, **Analizar foto** o **Fotograma**. Para vídeo, **Usar en directo** activa el detector y su modo. ONNX Runtime y DirectML se instalan por separado. Consulta [Visión](vision.md) y el [registro de modelos](MODELO-REGISTRO.md).
 
 ### Registro (F3)
 
@@ -128,11 +128,11 @@ Selecciona el nivel mínimo y escribe una hora o parte del mensaje para acotar l
 
 ### Misiones (F4)
 
-En la 0.8.0, **Historial** muestra fotos, estadísticas y avistamientos. Si hay posiciones GPS, **Mapa** permite seguir la ruta y ver las observaciones sobre zonas descargadas. **Registro local de misiones** guarda las sesiones y genera un informe PDF y la ruta GeoJSON. [Consulta las capas y los datos guardados](field-preview.md#misiones-y-mapas-sin-conexión).
+**Historial** muestra fotos, estadísticas y avistamientos. Si hay posiciones GPS, **Mapa** permite seguir la ruta y ver las observaciones sobre zonas descargadas. **Registro local de misiones** guarda las sesiones y genera un informe PDF y la ruta GeoJSON. [Consulta las capas y los datos guardados](field-preview.md#misiones-y-mapas-sin-conexión).
 
-**Gráficas** conserva el visor CSV de Replay de la 0.6.0.
+**Gráficas** conserva el visor CSV de Replay.
 
-![Pestaña Replay de la 0.6.0, hoy Misiones › Gráficas](img/replay.jpg)
+![Pestaña Replay, hoy Misiones › Gráficas](img/replay.jpg)
 
 El visor CSV permite comparar varias series de telemetría. Para ver un MP4, ábrelo con un reproductor externo.
 
@@ -213,11 +213,11 @@ La tabla corresponde al enlace Wi-Fi. En ELRS, revisa **Ajustes › Atajos** par
 | H | Ocultar o mostrar cinta de rumbo y horizonte; en F8, también el minimapa y los demás indicadores |
 | M | Abrir o cerrar el menú |
 | Tab | Alternar NORMAL / SPORT |
-| F8 | Ampliar el vídeo con HUD configurable o volver a la cabina |
+| F8 | Visor / Cabina: ampliar el vídeo con HUD configurable o volver a la cabina |
 | F9 | Entrar o salir de la demo de campo |
 | F11 | Pantalla completa (Windows arranca así) |
 | F1…F7 | Abrir el menú en esa pestaña |
-| Esc | Cierra el diálogo de confirmación, luego el menú, luego la vista a pantalla completa F8; en vuelo pregunta «¿SALIR EN VUELO?»; en cualquier otro caso cierra Cometa |
+| Esc | Cierra el diálogo de confirmación, luego el menú, luego el visor F8; en la demo, sin diálogo abierto, abre Pausa; en vuelo pregunta «¿SALIR EN VUELO?»; en cualquier otro caso cierra Cometa |
 
 Con un diálogo de confirmación abierto se ignoran T, L, R, P, K, H, M y F1…F7; F (mantener 1 s) y Tab siguen funcionando.
 
@@ -274,9 +274,9 @@ Puedes guardar los ajustes actuales como perfil propio (hasta 8; al pasar de 8 s
 
 ## Modo demo
 
-Pulsa **Probar demo** o **F9** sin dron ni capturadora, o ejecuta `cometa.exe --demo`. La demo es un vuelo simulado: **Y** (o **T**) despega, los sticks (o WASD y las flechas) mueven el dron y **B** (o **L**) aterriza; **Vista** mantenido 1 s fuerza el aterrizaje y **Menú** alterna SPORT. El dron simulado tiene inercia, viento y consumo de batería, y respeta el aterrizaje por batería, la geocerca y **VOLVER A CASA** de Ajustes. La cámara del simulador muestra en tiempo real la ortofoto PNOA del IGN de una dehesa al norte de Madrid, donde despega el dron de la demo. La foto va incluida en Cometa y funciona sin internet; encinas y caminos se ven planos, y la atribución «PNOA · IGN / CNIG · CC BY 4.0 scne.es» queda abajo a la izquierda del vídeo.
+Pulsa **Volar en simulador** o **F9** sin dron ni capturadora, o ejecuta `cometa.exe --demo`. La demo es un vuelo simulado que arranca en vuelo estacionario, con velocidad y reloj a cero y la batería al 100 %: mueves los sticks (o WASD y las flechas) para volar y **B** aterriza. **Esc**, la cruceta ↑ o el botón **Pausa** en pantalla abren **Continuar** · **Reiniciar** · **En tierra** · **Ejemplos de visión** · **Salir de la demo**; **F9** también sale de la demo. El dron simulado tiene inercia, viento y consumo de batería, y respeta el aterrizaje por batería, la geocerca y **VOLVER A CASA** de Ajustes: ensayas con tu geocerca real y tu configuración de mandos, y lo que cambies en Ajustes durante la demo no se guarda (solo el idioma). La cámara del simulador muestra en tiempo real la ortofoto PNOA del IGN de una dehesa al norte de Madrid. La foto va incluida en Cometa y funciona sin internet; encinas y caminos se ven planos, y la atribución «PNOA · IGN / CNIG · CC BY 4.0 scne.es» queda abajo a la izquierda del vídeo.
 
-En **Conexión › Modo demo** puedes cambiar a los vídeos de bosque, fauna, humo e incendio (**ORIGINAL**), reproducir tu propio archivo en bucle (**ELEGIR VÍDEO…**) o volver a la cámara del simulador (**SIMULADOR**). Con un vídeo puedes pausar y saltar de capítulo, y las marcas **GUÍA** desaparecen al activar Visión. **Salir de la demo** está en esa sección y en el menú lateral. Consulta la [guía de la demo](field-preview.md#presentación-sin-dron).
+En **Conexión › Modo demo** puedes cambiar a los capítulos **Bosque**, **Fauna** e **Incendio** de los ejemplos de visión, reproducir tu propio archivo (**ELEGIR VÍDEO…**) o volver a la cámara del simulador (**SIMULADOR**). Sobre los clips de ejemplo se ocultan los instrumentos de vuelo. Con un vídeo puedes pausar y saltar de capítulo, y las marcas **GUÍA** desaparecen al activar Visión. En **F8** la demo muestra **ATERRIZAR** y **Salir de la demo**. Consulta la [guía de la demo](field-preview.md#presentación-sin-dron).
 
 ## Informe de vuelo
 

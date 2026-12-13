@@ -2,7 +2,7 @@
 
 Cometa se distribuye como un único ejecutable de Windows (`cometa.exe`) más su suma SHA-256. No hay instalador ni zip completo: instalar es copiar el exe a una carpeta y dejar a su lado las librerías que necesita. En macOS y Linux no hay binarios publicados: se compila desde el repositorio.
 
-Esta guía corresponde a Cometa 0.8.0. Consulta las [novedades de cada versión](../CHANGELOG.md).
+Esta guía corresponde a la versión actual de Cometa. Consulta las [novedades de cada versión](../CHANGELOG.md).
 
 ## Windows (Legion Go o PC)
 
@@ -38,7 +38,7 @@ La release no incluye ninguna librería ni modelo. Las DLL hay que ponerlas a ma
 
 Notas:
 
-- Descarga [FFmpeg 9.1 para Windows x64 de BtbN](https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-10-15-30/ffmpeg-n9.1-34-g0cad0744d7-win64-gpl-shared-9.1.zip) y copia todas las DLL de la carpeta `bin`. Su SHA-256 figura en el [proceso de compilación](https://github.com/josete734/cometa/blob/v0.8.0/.github/workflows/release.yml). Si actualizas desde Cometa 0.5.0, conserva tus DLL de FFmpeg 9.1. El panel Acerca de solo muestra si hay algún `avcodec-*.dll`.
+- Descarga [FFmpeg 9.1 para Windows x64 de BtbN](https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-10-15-30/ffmpeg-n9.1-34-g0cad0744d7-win64-gpl-shared-9.1.zip) y copia todas las DLL de la carpeta `bin`. Su SHA-256 figura en el [proceso de compilación](https://github.com/josete734/cometa/blob/main/.github/workflows/release.yml). Si actualizas desde Cometa 0.5.0, conserva tus DLL de FFmpeg 9.1. El panel Acerca de solo muestra si hay algún `avcodec-*.dll`.
 - Sin `onnxruntime.dll` o sin modelos, Cometa arranca igual y la detección figura como no disponible con el motivo en pantalla. Alternativa a la DLL junto al exe: la variable `ORT_DYLIB_PATH`.
 - Cometa no incluye modelos. **F2 → Tienda de modelos** ofrece cinco fuentes y descarga cada modelo al pulsar, desde la última revisión publicada. Comprueba los archivos con **Verificar archivos** y el motor con **Probar**. Las DLL van aparte. Consulta [Visión](vision.md) y el [registro de modelos](MODELO-REGISTRO.md).
 - Para comprobar qué ha encontrado Cometa: Ajustes › Sistema › Acerca de indica si hay `onnxruntime.dll`, `DirectML.dll` y un `avcodec-*.dll` junto al exe (no mira `ORT_DYLIB_PATH` ni comprueba que carguen) y lista los modelos detectados.
@@ -54,7 +54,7 @@ El exe no está firmado, así que Windows SmartScreen puede mostrar «Windows pr
 3. Si es la primera vez, sigue con [primer-vuelo.md](primer-vuelo.md) para conectar el dron.
 4. Para probar la interfaz sin dron: `cometa.exe --demo` (sesión simulada).
 
-La 0.8.0 solo admite una instancia de la interfaz, también en `--demo` porque F9 permite volver a inicio. Una segunda copia sale con un aviso (código 3). Los modos de diagnóstico siguen disponibles.
+Cometa solo admite una instancia de la interfaz, también en `--demo` porque F9 permite volver a inicio. Una segunda copia sale con un aviso (código 3). Los modos de diagnóstico siguen disponibles.
 
 ### 6. Comprobar la instalación con `--selftest`
 

@@ -12,7 +12,7 @@ Cometa es una estación de tierra de código abierto para PC con Windows y conso
 
 <img src="docs/img/demo-poster.jpg" alt="Cabina simulada de Cometa sobre una vista aérea de una cresta caliza" width="100%">
 
-_Cabina, Ajustes y Replay en Cometa 0.6.0. La demo usa telemetría simulada e imagen aérea generada con IA. [Ver el vídeo](https://josete734.github.io/cometa/es/#flight-deck) · [WebP animado](docs/img/demo.webp)._
+_Cabina, Ajustes y Replay en Cometa. La demo usa telemetría simulada sobre la ortofoto PNOA del IGN, incluida en Cometa. [Ver el vídeo](https://josete734.github.io/cometa/es/#flight-deck) · [WebP animado](docs/img/demo.webp)._
 
 **Novedades de la 0.10.0** — [La demo pilotable vuela sobre suelo real: la cámara del simulador muestra la ortofoto PNOA del IGN de una dehesa al norte de Madrid, incluida en Cometa para que funcione sin internet](CHANGELOG.md#0100--2026-12-13). Desde la [0.9.0](CHANGELOG.md#090--2026-12-13), cualquier mando o radio en modo joystick puede pilotar Cometa tras configurarlo una vez con el asistente.
 
@@ -43,7 +43,7 @@ _Vuelo simulado en Cometa 0.10.0: la cámara y la telemetría siguen a los stick
 
 1. Descarga `cometa.exe` y `cometa.exe.sha256` de la [última versión](https://github.com/josete734/cometa/releases/latest).
 2. Comprueba el SHA-256 y copia las DLL de FFmpeg junto al ejecutable. La [guía de instalación](docs/instalar.md) indica qué versión usar.
-3. Ejecuta `cometa.exe --demo` para pilotar un dron simulado: **Y** despega, los sticks (o WASD y las flechas) lo mueven y **B** aterriza. No hace falta dron ni conexión Bluetooth.
+3. Ejecuta `cometa.exe --demo` para pilotar un dron simulado: la demo arranca en vuelo estacionario, mueves los sticks (o WASD y las flechas) para volar y **B** aterriza. También se entra desde el inicio con **Volar en simulador** o **F9**. No hace falta dron ni conexión Bluetooth.
 
 Pulsa **F6** para abrir [**Ajustes**](docs/uso.md) y elige **Sistema**. En **Actualizaciones** puedes buscar nuevas versiones de Cometa y en **Acerca de** encontrarás la versión instalada y el diagnóstico.
 

@@ -1,6 +1,6 @@
 # Preguntas frecuentes y solución de problemas
 
-Guía de la 0.8.0. [Primer vuelo](primer-vuelo.md) · [Instalación](instalar.md) · [Guía de campo](field-preview.md#guía-de-campo).
+Guía de la versión actual. [Primer vuelo](primer-vuelo.md) · [Instalación](instalar.md) · [Guía de campo](field-preview.md#guía-de-campo).
 
 ## Índice
 
@@ -138,7 +138,7 @@ En la carpeta de datos de vuelo, elegida **una vez por proceso** con esta priori
 3. Primera unidad extraíble detectada (`<unidad>\cometa` en Windows; en Windows cuentan solo las que Windows marca como extraíbles).
 4. `Documentos\cometa-rs` (o `~/.cometa-rs`).
 
-La carpeta puede contener `vuelo-*.hevc`, la copia MP4 sin recodificar, `foto-*.png`, `telemetria-*.csv`, `informe-*.md` y `avistamientos/`. Con la 0.8.0 también encontrarás `video-*/` para [grabación doble](field-preview.md#hud-y-grabación-doble), `missions/`, `reports/`, `ultima-posicion.json` y `posiciones-AAAA-MM-DD.csv` (posición del dron, cada segundo mientras se conoce). Con HDMI, REC guarda las dos versiones de vídeo y la pista de datos.
+La carpeta puede contener `vuelo-*.hevc`, la copia MP4 sin recodificar, `foto-*.png`, `telemetria-*.csv`, `informe-*.md` y `avistamientos/`. También encontrarás `video-*/` para [grabación doble](field-preview.md#hud-y-grabación-doble), `missions/`, `reports/`, `ultima-posicion.json` y `posiciones-AAAA-MM-DD.csv` (posición del dron, cada segundo mientras se conoce). Con HDMI, REC guarda las dos versiones de vídeo y la pista de datos.
 
 En **F4 → Misiones** puedes revisar fotos, avistamientos y recorridos con GPS y generar un PDF y un GeoJSON. **Gráficas** mantiene el visor CSV de Replay. El vídeo se abre con un reproductor externo.
 
@@ -150,7 +150,7 @@ Elige YOLO26 para **Vigilancia** (la línea **Este equipo** indica si el tamaño
 
 ## 17. ¿Cómo pruebo Cometa sin dron?
 
-Ejecuta `cometa.exe --demo` o, en la 0.8.0, pulsa **F9** desde inicio. La [demo de campo](field-preview.md#presentación-sin-dron) permite navegar por el vídeo sin conectar un dron. Las guías son ilustrativas.
+Ejecuta `cometa.exe --demo` o pulsa **Volar en simulador** o **F9** desde inicio. La [demo de campo](field-preview.md#presentación-sin-dron) permite pilotar un dron simulado sin conectar ninguno: arranca en vuelo estacionario y se mueve con los sticks. Las guías son ilustrativas.
 
 En la release de Windows el ejecutable es de subsistema GUI: `--version`, `--selftest` y `--firefight` solo muestran salida si la rediriges, por ejemplo con `Start-Process -Wait -RedirectStandardOutput`.
 

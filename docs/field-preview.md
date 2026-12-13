@@ -1,8 +1,8 @@
-# Cometa 0.8.0 · Field preview
+# Cometa · Field preview
 
 [Castellano](#guía-de-campo) · [Compatibility](COMPATIBILITY.md) · [Model registry](MODELO-REGISTRO.md)
 
-This guide covers Cometa 0.8.0 for Windows.
+This guide covers the current Cometa release for Windows.
 
 | Key | Start here |
 |---|---|
@@ -10,16 +10,16 @@ This guide covers Cometa 0.8.0 for Windows.
 | **F2** | Open the **Model store**. Download a model, then try a sample, a local photo or the current frame. |
 | **F4** | Review sessions, prepare offline maps and export a field report. |
 | **F6** | Under **Video**, arrange the HUD and choose a recording mode. Under **Safety**, set up the pilot position. |
-| **F8** | Enter or leave full-screen video. |
+| **F8** | Switch between the Viewer and the Cockpit. |
 | **R** | Start or stop recording. The offline demo simulates this action. |
 
 ## Try it without hardware
 
-Open **Try demo** on the home screen or press **F9**. The built-in 30-second loop runs offline. Use the scene buttons to jump to **Forest**, **Wildlife** or **Wildfire**. Smoke begins at 20 seconds and flames at 24 seconds. Use **Pause** to hold a frame. **F6 → Video** lets you disable the guide or open your own local file.
+Open **Fly in simulator** on the home screen or press **F9**. The demo starts in a stable hover and runs offline: move the sticks to fly and **B** lands. **Vision examples** opens the **Forest**, **Wildlife** and **Fire** chapters — smoke begins at 20 seconds and flames at 24 seconds — and hides the flight instruments over those clips. **Esc** opens **Pause**: **Continue**, **Restart**, **On the ground**, **Vision examples** and **Exit demo**. **F9** also exits the demo. Settings changed inside the demo are not saved, except the language; the demo rehearses with your real geofence and stick setup. **F6 → Video** lets you disable the guide or open your own local file.
 
 ![Bison footage with the guide label, the essential HUD and the minimap](img/field-hud.jpg)
 
-- **F8** expands live video to full screen. **M** opens the full menu. **Esc** dismisses the active dialog, then the menu, then the immersive view. The previous window mode is restored.
+- **F8** switches between the Viewer and the Cockpit; in the demo, the Viewer shows **LAND** and **Exit demo**. **M** opens the full menu. In the demo, **Esc** opens **Pause**; outside it, **Esc** dismisses the active dialog, then the menu, then the immersive view, and the previous window mode is restored. **F11** toggles full screen.
 - Choose the interface language at the bottom of the left column: Spanish, English, French, German, Russian, Catalan or Simplified Chinese. The choice is saved locally. Technical log messages and release notes may still use Spanish.
 - **F9** ends the demo. Demo telemetry is simulated. The app blocks new hardware connections and sighting records in this mode. Exit the demo before trying the capture device.
 
@@ -94,16 +94,16 @@ While a real drone with GPS is connected, Cometa saves its position every second
 
 ## Guía de campo
 
-Esta guía corresponde a Cometa 0.8.0 para Windows.
+Esta guía corresponde a la versión actual de Cometa para Windows.
 
-Abre **F1** para revisar el equipo, **F2** para probar los modelos y **F4** para ver las misiones. En **F6 → Vídeo** puedes configurar los instrumentos y la grabación. **F8** amplía el vídeo.
+Abre **F1** para revisar el equipo, **F2** para probar los modelos y **F4** para ver las misiones. En **F6 → Vídeo** puedes configurar los instrumentos y la grabación. **F8** alterna entre el visor y la cabina.
 
 ### Presentación sin dron
 
-1. Pulsa **Probar demo** o **F9** desde inicio. La app impide entrar con una conexión, una capturadora o una conexión automática pendiente.
-2. Pulsa **F8** para ampliar el vídeo. Puedes pausar y saltar a **Bosque** (0 s), **Fauna** (10 s) o **Incendio** (20 s). Las llamas aparecen en el segundo 24. La telemetría es simulada.
+1. Pulsa **Volar en simulador** o **F9** desde inicio. La app impide entrar con una conexión, una capturadora o una conexión automática pendiente.
+2. La demo arranca en vuelo estacionario: mueves los sticks para volar y **B** aterriza. **Ver ejemplos de visión** abre los capítulos **Bosque** (0 s), **Fauna** (10 s) e **Incendio** (20 s) — las llamas aparecen en el segundo 24 — y oculta los instrumentos de vuelo sobre esos clips. La telemetría es simulada. Con **F8** se alterna entre el visor y la cabina; en el visor la demo muestra **ATERRIZAR** y **Salir de la demo**.
 3. Abre **M**. El selector de idioma está al pie de la columna izquierda. Ofrece español, inglés, francés, alemán, ruso, catalán y chino simplificado. Los mensajes técnicos del registro pueden seguir en español. En **F6 → Vídeo** puedes desactivar la guía y abrir un vídeo propio.
-4. **Esc** cierra primero el diálogo o el menú y después la vista de vídeo. **F9** sale de la demo. Los avistamientos de la demo nunca se añaden al registro.
+4. **Esc** cierra primero el diálogo abierto; sin diálogo, abre **Pausa**: **Continuar** · **Reiniciar** · **En tierra** · **Ejemplos de visión** · **Salir de la demo**. **F9** también sale de la demo. La demo ensaya con tu geocerca real y tu configuración de mandos; lo que cambies en Ajustes durante la demo no se guarda (solo el idioma). Los avistamientos de la demo nunca se añaden al registro.
 
 ![Vídeo de humo con la etiqueta GUÍA, el minimapa y los controles de reproducción](img/field-demo.jpg)
 
