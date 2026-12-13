@@ -14,7 +14,11 @@ Cometa es una estación de tierra de código abierto para PC con Windows y conso
 
 _Cabina, Ajustes y Replay en Cometa 0.6.0. La demo usa telemetría simulada e imagen aérea generada con IA. [Ver el vídeo](https://josete734.github.io/cometa/es/#flight-deck) · [WebP animado](docs/img/demo.webp)._
 
-**Novedades de la 0.8.0** — [Una tienda que descarga cada modelo al pulsar, mapas sin conexión de España al mundo entero, un minimapa con el dron y el piloto y la última posición del dron guardada cada segundo](docs/field-preview.md#guía-de-campo).
+**Novedades de la 0.9.0** — [Pilota la demo: un dron simulado con inercia, viento y consumo de batería, una cámara sintética en directo y el minimapa. Cualquier mando o radio en modo joystick puede pilotar Cometa tras configurarlo una vez con el asistente](CHANGELOG.md#090--2026-12-13).
+
+<img src="docs/img/demo-vuelo.jpg" alt="Vuelo simulado en Cometa 0.9.0: cámara sintética sobre campos, una carretera y árboles, con el HUD de vuelo" width="100%">
+
+_Vuelo simulado en Cometa 0.9.0: la cámara y la telemetría siguen a los sticks._
 
 ## Compatibilidad de drones
 
@@ -32,13 +36,14 @@ _Cabina, Ajustes y Replay en Cometa 0.6.0. La demo usa telemetría simulada e im
 - **Vídeo en directo y HUD.** Rumbo, actitud, altitud, velocidad, GPS y batería sobre la imagen. Cometa decodifica vídeo HEVC compatible en la GPU y puede usar la CPU como alternativa.
 - **Cámara y registro.** Guarda vídeo, fotos y telemetría CSV cuando el driver lo admite. **F4 → Misiones → Gráficas** dibuja altitud, batería y calidad del enlace de un registro guardado.
 - **Arranque en SEGURO.** Cometa se abre en modo solo vídeo. El banco `--firefight` comprueba la lógica de los failsafes sin dron. Lee la [guía de seguridad](docs/primer-vuelo.md) antes de conectar hardware.
+- **Cualquier mando o radio.** Los mandos XInput funcionan sin configurar nada. Otros mandos y las radios EdgeTX o Radiomaster en modo joystick por USB se configuran una vez con el asistente de **Mando** (F5), que guarda la asignación de cada mando.
 - **Detección local.** Visión ejecuta modelos ONNX sobre el vídeo. Es experimental. Cometa no incluye modelos: descarga uno en la **Tienda de modelos** (F2) y activa Visión.
 
 ## Instalar o probar la demo
 
 1. Descarga `cometa.exe` y `cometa.exe.sha256` de la [última versión](https://github.com/josete734/cometa/releases/latest).
 2. Comprueba el SHA-256 y copia las DLL de FFmpeg junto al ejecutable. La [guía de instalación](docs/instalar.md) indica qué versión usar.
-3. Ejecuta `cometa.exe --demo` para abrir una sesión simulada sin dron ni conexión Bluetooth.
+3. Ejecuta `cometa.exe --demo` para pilotar un dron simulado: **Y** despega, los sticks (o WASD y las flechas) lo mueven y **B** aterriza. No hace falta dron ni conexión Bluetooth.
 
 Pulsa **F6** para abrir [**Ajustes**](docs/uso.md) y elige **Sistema**. En **Actualizaciones** puedes buscar nuevas versiones de Cometa y en **Acerca de** encontrarás la versión instalada y el diagnóstico.
 

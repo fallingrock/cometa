@@ -4,7 +4,7 @@
 
 ## Try the flight deck
 
-Run `cometa.exe --demo`. Cometa simulates telemetry and controls without opening a connection to a drone. Open the menu with **M**, try the input panel with **F5**, and review the log with **F3**. Press **F11** to switch fullscreen.
+Run `cometa.exe --demo`. Cometa simulates a drone without opening any connection: press **Y** (or **T**) to take off, fly with the sticks (or WASD and the arrow keys) and land with **B** (or **L**). The simulated drone follows your battery, geofence and return-to-home settings, so you can rehearse them on the ground. Open the menu with **M**, try the input panel with **F5**, and review the log with **F3**. Press **F11** to switch fullscreen.
 
 ## Check the connection on the ground
 

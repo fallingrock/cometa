@@ -148,7 +148,7 @@ Para registrar el próximo vuelo, activa **Telemetría CSV** en **Ajustes › V�
 
 La asignación refleja el modo elegido y el enlace activo. En modo 1, el enlace Wi-Fi intercambia ambos sticks y CRSF intercambia los ejes verticales.
 
-Muestra «Mando conectado · XInput N» o «Sin mando», un bloque plegable de diagnóstico y la asignación de botones. Recuerda que en SEGURO los sticks no se envían. Avisa de que los botones traseros de la Legion Go (Y1 a Y3, M2, M3) y la rueda no llegan por XInput. En Windows avisa «MANDO MUDO» si los sticks se mueven por HID pero XInput llega a cero, y si Steam está abierto muestra un recuadro con **CERRAR STEAM**. Legion Space no se detecta.
+Muestra «Mando conectado · <nombre del mando>» o «Sin mando», la lista de mandos conectados cuando hay más de uno (**USAR ESTE** elige con cuál volar), el perfil del mando activo con **CONFIGURAR**, un bloque plegable de diagnóstico y la asignación de botones. Recuerda que en SEGURO los sticks no se envían. Avisa de que los botones traseros de la Legion Go (Y1 a Y3, M2, M3) y la rueda no llegan por XInput. En Windows avisa «MANDO MUDO» si los sticks se mueven por HID pero XInput llega a cero, y si Steam está abierto muestra un recuadro con **CERRAR STEAM**. Legion Space no se detecta.
 
 ### Ajustes (F6)
 
@@ -243,7 +243,15 @@ Mapa para un mando XInput (probado en la Legion Go). Sticks en Modo 2; el Modo 1
 | Cruceta arriba/abajo (con el menú abierto) | Cambiar de pestaña |
 | Cruceta izquierda (con el menú abierto) | Cerrar el menú |
 
-A y X se ignoran con el menú abierto. Al conectar o reconectar el mando, o tras quitar SEGURO, los controles esperan 0,25 s con los sticks centrados y sin botones pulsados antes de activarse. Si el mando se desconecta, los sticks pasan a neutro, salta el aviso «¡MANDO DESCONECTADO!» y el teclado queda como respaldo activo.
+A y X se ignoran con el menú abierto. Al conectar o reconectar el mando, al cambiar de mando o tras quitar SEGURO, los controles esperan 0,25 s con los sticks centrados y sin botones pulsados antes de activarse. Si el mando se desconecta, los sticks pasan a neutro, salta el aviso «¡MANDO DESCONECTADO!» y el teclado queda como respaldo activo.
+
+### Otros mandos y radios
+
+Un mando que Cometa no reconoce, o una radio EdgeTX o Radiomaster en modo joystick por USB, se configura una vez en **Mando** (F5) con **CONFIGURAR**. El asistente pide mover los dos sticks hasta los topes, empujar cada stick en la dirección que indica y pulsar el botón o mover el interruptor de cada acción: despegar, aterrizar, aterrizar ya, sport, foto, vídeo y gimbal (las acciones se pueden omitir; los cuatro ejes no). Al final muestra la lectura en vivo para probarla antes de **GUARDAR**. El perfil se guarda por mando en `mandos.json`, junto a los ajustes. Con un perfil propio, la cruceta no navega por el menú.
+
+- Si el gas de la radio no tiene muelle, el centro queda a media carrera: ahí el dron mantiene la altura. Al conectar la radio, Cometa no sabe dónde está ese gas hasta que se mueve, así que hasta entonces la trata como si no hubiera mando («Mueve los sticks» en **Mando**).
+- Con un dron conectado no se puede configurar ni borrar un perfil ni cambiar de mando con **USAR ESTE**, porque los sticks cambiarían de golpe.
+- **BORRAR PERFIL** vuelve a la asignación estándar del mando.
 
 ## Grabar y hacer fotos
 
@@ -266,9 +274,9 @@ Puedes guardar los ajustes actuales como perfil propio (hasta 8; al pasar de 8 s
 
 ## Modo demo
 
-En la 0.8.0, pulsa **Probar demo** o **F9** sin dron ni capturadora. También se admite `cometa.exe --demo`. El vídeo incluye bosque, fauna, humo e incendio. Puedes pausar y saltar de capítulo. La telemetría es simulada y las marcas **GUÍA** desaparecen al activar Visión.
+Pulsa **Probar demo** o **F9** sin dron ni capturadora, o ejecuta `cometa.exe --demo`. La demo es un vuelo simulado: **Y** (o **T**) despega, los sticks (o WASD y las flechas) mueven el dron y **B** (o **L**) aterriza; **Vista** mantenido 1 s fuerza el aterrizaje y **Menú** alterna SPORT. El dron simulado tiene inercia, viento y consumo de batería, y respeta el aterrizaje por batería, la geocerca y **VOLVER A CASA** de Ajustes. La cámara del simulador dibuja campos, caminos y árboles en tiempo real.
 
-En **Ajustes › Vídeo** puedes desactivar la guía, reproducir tu propio archivo en bucle y volver al vídeo incluido. Consulta la [guía de la demo](field-preview.md#presentación-sin-dron).
+En **Conexión › Modo demo** puedes cambiar a los vídeos de bosque, fauna, humo e incendio (**ORIGINAL**), reproducir tu propio archivo en bucle (**ELEGIR VÍDEO…**) o volver a la cámara del simulador (**SIMULADOR**). Con un vídeo puedes pausar y saltar de capítulo, y las marcas **GUÍA** desaparecen al activar Visión. **Salir de la demo** está en esa sección y en el menú lateral. Consulta la [guía de la demo](field-preview.md#presentación-sin-dron).
 
 ## Informe de vuelo
 

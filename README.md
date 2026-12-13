@@ -14,7 +14,11 @@ Cometa is an open-source drone ground station for Windows PCs and handhelds such
 
 _Flight deck, Settings and Replay in Cometa 0.6.0. The demo uses simulated telemetry and AI-generated aerial imagery. [Watch the video](https://josete734.github.io/cometa/#flight-deck) · [Animated WebP](docs/img/demo.webp)._
 
-**New in 0.8.0** — [A model store that downloads each model on demand, offline maps from Spain to the whole world, a minimap with the drone and the pilot, and the last known drone position saved every second](docs/field-preview.md).
+**New in 0.9.0** — [Fly the demo: a simulated drone with inertia, wind and battery drain, a live synthetic camera and the minimap. Any controller or RC radio in joystick mode can fly Cometa after a one-time setup wizard](CHANGELOG.md#090--2026-12-13).
+
+<img src="docs/img/demo-flight.jpg" alt="Simulated flight in Cometa 0.9.0: synthetic camera over fields, a road and trees, with the flight HUD" width="100%">
+
+_Simulated flight in Cometa 0.9.0: the camera and the telemetry follow the sticks._
 
 ## Drone compatibility
 
@@ -32,13 +36,14 @@ _Flight deck, Settings and Replay in Cometa 0.6.0. The demo uses simulated telem
 - **Live video and HUD.** Read heading, attitude, altitude, speed, GPS and battery over the feed. Cometa decodes supported HEVC video on the GPU with a software fallback.
 - **Camera and flight records.** Use the camera controls and save video, stills and CSV telemetry where the driver supports them. **F4 → Missions → Charts** graphs altitude, battery and link quality from a saved log.
 - **Safe startup.** Cometa starts in **SEGURO**, the video-only mode. The `--firefight` bench exercises the failsafe logic without an aircraft. Read the [safety notes](docs/en/first-session.md) before connecting hardware.
+- **Any controller or RC radio.** XInput controllers work out of the box. Other gamepads and EdgeTX or Radiomaster radios in USB joystick mode are set up once with the wizard in **Mando** (F5), which saves a mapping per controller.
 - **Local detection.** The experimental Vision panel runs ONNX models locally and overlays detections on the video. Cometa ships without models: download one from the **Model store** (F2) and enable Vision to try it.
 
 ## Install or try the demo
 
 1. Download `cometa.exe` and `cometa.exe.sha256` from the [latest release](https://github.com/josete734/cometa/releases/latest).
 2. Verify the checksum and copy the matching FFmpeg DLLs alongside the executable. The [installation guide](docs/en/install.md) explains which build to use.
-3. Run `cometa.exe --demo` for a simulated session. No drone or Bluetooth connection is needed.
+3. Run `cometa.exe --demo` to fly a simulated drone: **Y** takes off, the sticks (or WASD and the arrow keys) fly it and **B** lands. No drone or Bluetooth connection is needed.
 
 Press **F6** to open [**Ajustes**](docs/en/use.md) and select **Sistema**. Choose **Actualizaciones** to check for a new version of Cometa or **Acerca de** for version details and diagnostics.
 

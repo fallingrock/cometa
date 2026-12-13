@@ -153,7 +153,7 @@ Para qué sirve y para qué no:
 
 ## Pruebas sin riesgo
 
-- `cometa.exe --demo`: sesión simulada sin dron, para aprender la interfaz. Los botones no mandan nada a ningún aparato. No valida el vídeo real ni el decodificador del dron.
+- `cometa.exe --demo`: vuelo simulado sin dron, para aprender la interfaz y ensayar el despegue, el aterrizaje, la geocerca, el aterrizaje por batería y VOLVER A CASA. Los botones no mandan nada a ningún aparato. No valida el vídeo real, el decodificador ni el comportamiento del dron real.
 - Primer contacto con el dron real: déjalo en SEGURO, en el suelo y sin hélices si es posible. Comprueba enlace, vídeo y telemetría antes de pensar en armar.
 - Antes de cualquier vuelo real, acuérdate de que aún no existe un vuelo libre validado.
 
