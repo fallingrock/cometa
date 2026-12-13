@@ -6,6 +6,8 @@
 //! era `session`), `gamepad` (gilrs).
 
 pub mod atlas;
+/// Banco USB de solo lectura para FC Betaflight (página «Banco»).
+pub mod bench;
 pub mod ble;
 pub mod cred;
 pub mod cred_usb;

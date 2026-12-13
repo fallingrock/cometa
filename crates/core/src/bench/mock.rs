@@ -1,0 +1,377 @@
+//! FC falso de solo lectura para los tests del banco.
+//!
+//! Contesta con los layouts de `msp.c` 4.5.3 (no con los del mock antiguo de
+//! `drivers/betaflight_mock.rs`) y apunta cada código que recibe, para
+//! comprobar que el banco nunca manda nada fuera de la lista blanca.
+
+use super::proto::{cmd, feature, serial_fn, FAILSAFE_DROP, SERIALRX_CRSF};
+use crate::drivers::betaflight::msp::{MspPacket, MspPacketData, MspPacketDirection, MspParser};
+use std::collections::VecDeque;
+use std::io::{Error, ErrorKind, Read, Write};
+use std::sync::{Arc, Mutex};
+
+#[derive(Debug, Clone)]
+pub struct Scenario {
+    pub api: (u8, u8),
+    pub version: (u8, u8, u8),
+    pub flag_count: u8,
+    pub arming_flags: u32,
+    pub armed: bool,
+    pub cells: u8,
+    pub vbat_cv: u16,
+    pub amps_ca: i16,
+    pub acc: [i16; 3],
+    pub gyro: [i16; 3],
+    /// Roll y pitch en décimas de grado, yaw en grados.
+    pub attitude: [i16; 3],
+    pub cpu_temp_c: u16,
+    pub load_pct: u16,
+    pub cycle_us: u16,
+    pub features: u32,
+    /// (id permanente, aux, paso inicial, paso final).
+    pub modes: Vec<[u8; 4]>,
+    /// (identificador, funciones).
+    pub serial: Vec<(u8, u16)>,
+    pub failsafe_delay_ds: u8,
+    pub failsafe_procedure: u8,
+    pub flash_total: u32,
+    pub flash_used: u32,
+    pub rssi: u16,
+    pub uid: [u8; 12],
+    pub motors_invalid_centi_pct: u16,
+}
+
+impl Scenario {
+    /// Dron en la mesa por USB, sin batería ni emisora: lo que dice el volcado.
+    pub fn usb_only() -> Self {
+        Self {
+            api: (1, 46),
+            version: (4, 5, 3),
+            flag_count: 26,
+            // RXLOSS | DSHOT_TELEM
+            arming_flags: (1 << 2) | (1 << 20),
+            armed: false,
+            cells: 0,
+            vbat_cv: 69,
+            amps_ca: 0,
+            acc: [12, -20, 2050],
+            gyro: [3, -2, 1],
+            attitude: [4, -6, 87],
+            cpu_temp_c: 48,
+            load_pct: 35,
+            cycle_us: 309,
+            features: feature::RX_SERIAL | feature::OSD | feature::AIRMODE | feature::ANTI_GRAVITY,
+            modes: vec![
+                [0, 0, 32, 48],  // ARM AUX1 1700-2100
+                [1, 1, 0, 16],   // ANGLE AUX2 900-1300
+                [2, 1, 16, 32],  // HORIZON AUX2 1300-1700
+                [13, 3, 32, 48], // BEEPER AUX4 1700-2100
+                [35, 2, 32, 48], // FLIP OVER AFTER CRASH AUX3 1700-2100
+            ],
+            serial: vec![
+                (20, serial_fn::MSP as u16),
+                (0, 0),
+                (2, serial_fn::RX_SERIAL as u16),
+            ],
+            failsafe_delay_ds: 15,
+            failsafe_procedure: FAILSAFE_DROP,
+            flash_total: 16_777_216,
+            flash_used: 1_269_760,
+            rssi: 0,
+            uid: *b"MOCK-UID-001",
+            motors_invalid_centi_pct: 10_000,
+        }
+    }
+
+    /// Con batería 1S cargada: los ESC contestan y DSHOT_TELEM se va.
+    pub fn with_battery() -> Self {
+        Self {
+            arming_flags: 1 << 2, // solo RXLOSS
+            cells: 1,
+            vbat_cv: 415,
+            amps_ca: 12,
+            motors_invalid_centi_pct: 0,
+            ..Self::usb_only()
+        }
+    }
+
+    /// Alguien dejó el CLI abierto.
+    pub fn cli_open() -> Self {
+        Self {
+            arming_flags: (1 << 2) | (1 << 13) | (1 << 20),
+            ..Self::usb_only()
+        }
+    }
+
+    /// Armado (ARM en las casillas de modo).
+    pub fn armed() -> Self {
+        Self {
+            armed: true,
+            arming_flags: 0,
+            ..Self::with_battery()
+        }
+    }
+
+    /// Firmware nuevo (2026.12.2, API 1.49): 30 banderas, ARMSWITCH en el 29.
+    pub fn api_149() -> Self {
+        Self {
+            api: (1, 49),
+            // CalVer: el byte mayor es el año menos 2000 (`msp.c:725-728` de 2026.12.2).
+            version: (26, 12, 2),
+            flag_count: 30,
+            arming_flags: (1 << 2) | (1 << 20) | (1 << 29),
+            ..Self::usb_only()
+        }
+    }
+}
+
+/// Lo que observa el test: códigos recibidos y si el cable está puesto.
+#[derive(Debug, Default)]
+pub struct MockLog {
+    pub received: Vec<u16>,
+    pub unplugged: bool,
+}
+
+pub struct MockFc {
+    pub scenario: Scenario,
+    log: Arc<Mutex<MockLog>>,
+    parser: MspParser,
+    out: VecDeque<u8>,
+    /// Bytes por lectura (0 = todo lo pendiente).
+    pub chunk: usize,
+    pub v1_only: bool,
+    pub push_displayport: bool,
+}
+
+impl MockFc {
+    pub fn new(scenario: Scenario) -> Self {
+        Self {
+            scenario,
+            log: Arc::default(),
+            parser: MspParser::to_fc(),
+            out: VecDeque::new(),
+            chunk: 0,
+            v1_only: false,
+            push_displayport: false,
+        }
+    }
+
+    pub fn log(&self) -> Arc<Mutex<MockLog>> {
+        self.log.clone()
+    }
+
+    fn reply(&mut self, code: u16, v2: bool) {
+        if self.push_displayport {
+            self.frame(cmd::DISPLAYPORT, &[3, 0, 0, 0, b'A'], v2);
+        }
+        match payload(&self.scenario, code) {
+            Some(d) => self.frame(code, &d, v2),
+            None => self.error(code, v2),
+        }
+    }
+
+    fn frame(&mut self, code: u16, data: &[u8], v2: bool) {
+        let pkt = MspPacket {
+            cmd: code,
+            direction: MspPacketDirection::FromFlightController,
+            data: MspPacketData::from(data),
+        };
+        let mut buf = vec![
+            0u8;
+            match v2 {
+                true => pkt.packet_size_bytes_v2(),
+                false => pkt.packet_size_bytes(),
+            }
+        ];
+        let _ = match v2 {
+            true => pkt.serialize_v2(&mut buf),
+            false => pkt.serialize(&mut buf),
+        };
+        self.out.extend(buf);
+    }
+
+    fn error(&mut self, code: u16, v2: bool) {
+        let pkt = MspPacket {
+            cmd: code,
+            direction: MspPacketDirection::Unsupported,
+            data: MspPacketData::new(),
+        };
+        let mut buf = vec![0u8; if v2 { 9 } else { 6 }];
+        let _ = match v2 {
+            true => pkt.serialize_v2(&mut buf),
+            false => pkt.serialize(&mut buf),
+        };
+        self.out.extend(buf);
+    }
+}
+
+impl Write for MockFc {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if self.log.lock().unwrap().unplugged {
+            return Err(Error::new(ErrorKind::BrokenPipe, "desenchufado"));
+        }
+        let v2 = buf.get(1) == Some(&b'X');
+        for &b in buf {
+            if let Ok(Some(pkt)) = self.parser.parse(b) {
+                self.log.lock().unwrap().received.push(pkt.cmd);
+                if !(v2 && self.v1_only) {
+                    self.reply(pkt.cmd, v2);
+                }
+            }
+        }
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Read for MockFc {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.log.lock().unwrap().unplugged {
+            return Err(Error::new(ErrorKind::BrokenPipe, "desenchufado"));
+        }
+        if self.out.is_empty() {
+            return Err(Error::new(ErrorKind::TimedOut, "sin datos"));
+        }
+        let n = match self.chunk {
+            0 => buf.len(),
+            c => c.min(buf.len()),
+        }
+        .min(self.out.len());
+        for (dst, src) in buf.iter_mut().zip(self.out.drain(..n)) {
+            *dst = src;
+        }
+        Ok(n)
+    }
+}
+
+fn u16le(v: u16) -> [u8; 2] {
+    v.to_le_bytes()
+}
+
+/// Respuesta de cada lectura según `msp.c` 4.5.3 (las líneas, en `proto.rs`).
+fn payload(s: &Scenario, code: u16) -> Option<Vec<u8>> {
+    let mut d = Vec::new();
+    match code {
+        cmd::API_VERSION => d.extend([0, s.api.0, s.api.1]),
+        cmd::FC_VARIANT => d.extend(b"BTFL"),
+        cmd::FC_VERSION => d.extend([s.version.0, s.version.1, s.version.2]),
+        cmd::BOARD_INFO => {
+            d.extend(b"SG47");
+            d.extend([0, 0, 0, 0x01]);
+            d.push(9);
+            d.extend(b"STM32G47X");
+            d.push(11);
+            d.extend(b"BETAFPVG473");
+            d.push(4);
+            d.extend(b"BEFH");
+            d.extend([0x5A; 32]); // firma: no debe acabar en ningún informe
+            d.extend([16, 1]);
+            d.extend(u16le(3236));
+            d.extend(0u32.to_le_bytes());
+            d.extend([1, 0]);
+        }
+        cmd::UID => d.extend(s.uid),
+        cmd::STATUS | cmd::STATUS_EX => {
+            d.extend(u16le(s.cycle_us));
+            d.extend(u16le(0));
+            d.extend(u16le(0x21));
+            d.extend((s.armed as u32).to_le_bytes());
+            d.push(0);
+            d.extend(u16le(s.load_pct));
+            d.extend([4, 0]);
+            d.push(0);
+            d.push(s.flag_count);
+            d.extend(s.arming_flags.to_le_bytes());
+            d.push(0);
+            d.extend(u16le(s.cpu_temp_c));
+            if s.api >= (1, 48) {
+                d.extend([4, 3, 0]); // perfiles de tasas y de batería
+            }
+        }
+        cmd::RAW_IMU => {
+            for v in s.acc.iter().chain(&s.gyro).chain(&[0, 0, 0]) {
+                d.extend(v.to_le_bytes());
+            }
+        }
+        cmd::ATTITUDE => {
+            for v in s.attitude {
+                d.extend(v.to_le_bytes());
+            }
+        }
+        cmd::ANALOG => {
+            d.push((s.vbat_cv / 10) as u8);
+            d.extend(u16le(0));
+            d.extend(u16le(s.rssi));
+            d.extend(s.amps_ca.to_le_bytes());
+            d.extend(u16le(s.vbat_cv));
+        }
+        cmd::BATTERY_STATE => {
+            d.push(s.cells);
+            d.extend(u16le(300));
+            d.push((s.vbat_cv / 10) as u8);
+            d.extend(u16le(0));
+            d.extend(s.amps_ca.to_le_bytes());
+            d.push(if s.cells == 0 { 3 } else { 0 });
+            d.extend(u16le(s.vbat_cv));
+        }
+        cmd::BATTERY_CONFIG => {
+            d.extend([33, 44, 35]);
+            d.extend(u16le(300));
+            d.extend([1, 1]);
+            for v in [330, 440, 345] {
+                d.extend(u16le(v));
+            }
+        }
+        cmd::DATAFLASH_SUMMARY => {
+            d.push(3);
+            d.extend(256u32.to_le_bytes());
+            d.extend(s.flash_total.to_le_bytes());
+            d.extend(s.flash_used.to_le_bytes());
+        }
+        cmd::FEATURE_CONFIG => d.extend(s.features.to_le_bytes()),
+        cmd::RX_CONFIG => {
+            d.push(SERIALRX_CRSF);
+            for v in [1900, 1500, 1050] {
+                d.extend(u16le(v));
+            }
+            d.extend([0u8; 30]);
+        }
+        cmd::FAILSAFE_CONFIG => {
+            d.extend([s.failsafe_delay_ds, 4]);
+            d.extend(u16le(1000));
+            d.push(0);
+            d.extend(u16le(100));
+            d.push(s.failsafe_procedure);
+        }
+        cmd::MODE_RANGES => {
+            for i in 0..20 {
+                d.extend(s.modes.get(i).copied().unwrap_or([0; 4]));
+            }
+        }
+        cmd::CF_SERIAL_CONFIG => {
+            for &(id, f) in &s.serial {
+                d.push(id);
+                d.extend(u16le(f));
+                d.extend([0, 0, 0, 0]);
+            }
+        }
+        cmd::ARMING_CONFIG => d.extend([5, 0, 180]),
+        cmd::MOTOR_TELEMETRY => {
+            d.push(4);
+            for _ in 0..4 {
+                d.extend(0u32.to_le_bytes());
+                d.extend(u16le(s.motors_invalid_centi_pct));
+                d.extend([0u8; 7]);
+            }
+        }
+        cmd::RC => {
+            for _ in 0..16 {
+                d.extend(u16le(1500));
+            }
+        }
+        _ => return None,
+    }
+    Some(d)
+}
