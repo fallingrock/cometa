@@ -135,6 +135,18 @@ pub fn track(app: &mut CometaApp) {
         return;
     };
     let o = s.osd.as_ref();
+    // The fix stays valid up to 4 s without data: date it by its data, not by now.
+    // For crsf, osd_age_s is the attitude age, not the GPS age (as in record::fix).
+    let osd_age = if s.method == "crsf" {
+        None
+    } else {
+        s.osd_age_s
+    };
+    let age = [s.link_age_s, osd_age]
+        .into_iter()
+        .flatten()
+        .fold(0., f64::max);
+    let age = Duration::from_secs_f64(age.clamp(0., 60.));
     let seen = LastSeen {
         lat,
         lon,
@@ -145,10 +157,11 @@ pub fn track(app: &mut CometaApp) {
         sats: o.map_or(0, |o| o.sats),
         home: home(s),
         pilot: app.tracker.pilot_fix().map(|f| f.point()),
-        time: position::stamp(),
+        time: position::stamp(age),
     };
     app.tracker.beacon.offer(&seen);
-    app.tracker.seen = Some((seen, Instant::now()));
+    let at = Instant::now().checked_sub(age).unwrap_or_else(Instant::now);
+    app.tracker.seen = Some((seen, at));
 }
 
 /// Second line of the lost-link warning: where to look for the drone.
@@ -425,6 +438,13 @@ pub fn settings(app: &mut CometaApp, ui: &mut Ui) {
                     app.tracker.pilot.stop();
                     app.tracker.searching =
                         Some(std::thread::spawn(move || position::probe(&skip)));
+                }
+                if !free {
+                    ui.label(
+                        egui::RichText::new(t("Desconecta el dron para buscar el receptor"))
+                            .font(proportional(FONT_SMALL))
+                            .color(MUT),
+                    );
                 }
                 if !port.is_empty() && ui.button(t("Automático")).clicked() {
                     app.edit_settings(|s| s.pilot_gnss_port.clear());

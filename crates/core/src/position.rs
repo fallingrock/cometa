@@ -150,6 +150,11 @@ impl Nmea {
 
 const BAUDS: [u32; 4] = [9600, 38400, 115200, 4800];
 const NO_NMEA: &str = "Sin datos NMEA";
+const NO_FIX: &str = "Sin fijación";
+/// Valid sentences but no position for this long: no sky view or a cold start.
+const NO_FIX_AFTER: Duration = Duration::from_secs(10);
+/// A saved port that stayed silent is tried again after this long.
+const RETRY_SILENT: Duration = Duration::from_secs(30);
 
 /// Serial ports whose USB vendor only makes GNSS receivers (u-blox, Septentrio,
 /// NovAtel). Opening any other port could take it from a flight controller.
@@ -236,20 +241,23 @@ impl Pilot {
         *self.fix.lock().unwrap_or_else(|e| e.into_inner()) = Some(fix);
     }
     fn run(&self, port: &str, windows: bool) {
-        let mut chosen_silent = false;
+        let mut silent_since: Option<Instant> = None;
         while !self.stop.load(Relaxed) {
-            let chosen = Some(port.to_owned()).filter(|p| !p.is_empty() && !chosen_silent);
+            let resting = silent_since.is_some_and(|t| t.elapsed() < RETRY_SILENT);
+            let chosen = Some(port.to_owned()).filter(|p| !p.is_empty() && !resting);
             if let Some(name) = chosen.clone().or_else(|| receivers().into_iter().next()) {
                 self.say(format!("Receptor GNSS · {name}"));
-                if let Err(e) = self.stream(&name) {
+                if let Err(e) = self.stream(&name, windows) {
                     // Windows renumbers COM ports: a saved port that opens but never
                     // speaks NMEA may now be the radio or the flight controller.
-                    // Stop holding it and fall back to known receivers.
+                    // Leave it alone for a while and fall back to known receivers.
                     if e == NO_NMEA && chosen.as_deref() == Some(name.as_str()) {
-                        chosen_silent = true;
+                        silent_since = Some(Instant::now());
                     }
                     self.say(format!("Receptor GNSS · {name} · {e}"));
                 }
+            } else if resting {
+                self.say(format!("Receptor GNSS · {port} · {NO_NMEA}"));
             } else if !windows {
                 self.say("Sin receptor GNSS");
             }
@@ -271,7 +279,8 @@ impl Pilot {
         }
     }
     /// Reads until the receiver goes silent, is unplugged or `stop` is set.
-    fn stream(&self, port: &str) -> Result<(), String> {
+    /// While it streams without a position, Windows location fills in if allowed.
+    fn stream(&self, port: &str, windows: bool) -> Result<(), String> {
         for baud in BAUDS {
             let mut dev = serialport::new(port, baud)
                 .timeout(Duration::from_millis(300))
@@ -280,6 +289,7 @@ impl Pilot {
             let mut nmea = Nmea::default();
             let (mut buf, mut chunk) = (Vec::new(), [0u8; 512]);
             let (mut valid, mut synced) = (Instant::now(), false);
+            let (mut fixed, mut waiting, mut asked) = (Instant::now(), false, None::<Instant>);
             while !self.stop.load(Relaxed) {
                 match dev.read(&mut chunk) {
                     Ok(n) => buf.extend_from_slice(&chunk[..n]),
@@ -296,6 +306,11 @@ impl Pilot {
                     }
                     if let Some(fix) = nmea.feed(text, Instant::now()) {
                         self.set(fix);
+                        fixed = Instant::now();
+                        if waiting {
+                            waiting = false;
+                            self.say(format!("Receptor GNSS · {port}"));
+                        }
                     }
                 }
                 if buf.len() > 4096 {
@@ -303,6 +318,26 @@ impl Pilot {
                 }
                 if valid.elapsed() > Duration::from_secs(if synced { 5 } else { 2 }) {
                     break;
+                }
+                if synced && fixed.elapsed() > NO_FIX_AFTER {
+                    if !windows && !waiting {
+                        self.say(format!("Receptor GNSS · {port} · {NO_FIX}"));
+                    }
+                    waiting = true;
+                    if windows && asked.is_none_or(|t| t.elapsed() > Duration::from_secs(5)) {
+                        // Blocks up to 8 s; the serial driver buffers the receiver meanwhile.
+                        let answer = windows_fix();
+                        asked = Some(Instant::now());
+                        // Time spent waiting on Windows is not receiver silence.
+                        valid = Instant::now();
+                        match answer {
+                            Ok(fix) => {
+                                self.set(fix);
+                                self.say(format!("Ubicación de Windows · {port} · {NO_FIX}"));
+                            }
+                            Err(e) => self.say(format!("Receptor GNSS · {port} · {NO_FIX} · {e}")),
+                        }
+                    }
                 }
             }
             if synced || self.stop.load(Relaxed) {
@@ -387,9 +422,10 @@ pub struct LastSeen {
 
 pub const LAST_FILE: &str = "ultima-posicion.json";
 
-/// Local time for `LastSeen::time`.
-pub fn stamp() -> String {
-    chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false)
+/// Local time `age` ago, for `LastSeen::time`: a position is as old as its data.
+pub fn stamp(age: Duration) -> String {
+    let at = chrono::Local::now() - chrono::TimeDelta::from_std(age).unwrap_or_default();
+    at.to_rfc3339_opts(chrono::SecondsFormat::Secs, false)
 }
 const HEADER: &str =
     "time,lat,lon,alt_m,heading_deg,speed_ms,battery,sats,home_lat,home_lon,pilot_lat,pilot_lon";

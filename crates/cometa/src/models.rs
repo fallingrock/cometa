@@ -457,7 +457,7 @@ pub fn store(app: &mut CometaApp, ui: &mut Ui) {
     });
     ui.label(
         RichText::new(t(
-            "Cometa no incluye modelos. Al descargar se consulta la última versión publicada, se comprueba su SHA-256 y se prueba en este equipo.",
+            "Cometa no incluye modelos. Al descargar se consulta la última versión publicada y se comprueba su SHA-256; si Cometa no la conoce, se prueba antes en este equipo.",
         ))
         .font(proportional(FONT_SMALL))
         .color(MUT),
@@ -606,7 +606,10 @@ fn card(app: &mut CometaApp, ui: &mut Ui, id: &'static str, model: &Discovered, 
                             });
                         }
                     }
-                    result(ui, &mut app.library, model);
+                    // A test belongs to the size in use, not to the chip on screen.
+                    if current {
+                        result(ui, &mut app.library, model);
+                    }
                 });
             });
         });

@@ -333,6 +333,8 @@ pub async fn download(w: Weight, progress: &Transfer) -> Result<(), String> {
         let final_path=dir.join(&spec.file);
         let mut local=Local::read(&dir,w.id);
         let previous=local.spec(w).map(|s|s.file);
+        // First download = the store showed «Descargar» for this size.
+        let first=!inventory(&dir).iter().any(|i|i.weight==w);
         progress.total.store(r.size,Relaxed);
         if !manifest::verify(&final_path,&spec).is_available(){
             std::fs::create_dir_all(&dir).map_err(err)?;
@@ -367,7 +369,7 @@ pub async fn download(w: Weight, progress: &Transfer) -> Result<(), String> {
         local.entries.retain(|entry|entry.key!=w.key);
         local.entries.push(r);
         // A first download selects that size; an update check keeps the one in use.
-        if previous.is_none()||local.active.is_empty()||local.active==w.key{local.active=w.key.into();}
+        if first||local.active.is_empty()||local.active==w.key{local.active=w.key.into();}
         local.save(&dir,w.id)?;
         // The superseded revision is no longer referenced by any receipt.
         if let Some(old)=previous.map(|f|dir.join(f)).filter(|p|*p!=final_path){let _=std::fs::remove_file(old);}

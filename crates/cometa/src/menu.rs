@@ -901,7 +901,7 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
     {
         ui.label(
             egui::RichText::new(crate::i18n::t(
-                "ELRS · Los ajustes de vuelo y seguridad no se aplican a la sesión en curso.",
+                "ELRS · Ganancia, expo y zona muerta se aplican al momento; modo de sticks e inversiones, al volver a activar el control. Aterrizaje por batería, geocerca y despegue GPS no actúan con ELRS.",
             ))
             .font(medium(FONT_SMALL))
             .color(AMB),
@@ -1192,7 +1192,16 @@ fn settings_sticks(app: &mut CometaApp, ui: &mut Ui) {
         ) {
             app.edit_settings(|s| s.mode = v);
         }
-        let (left, right) = stick_labels(app.settings.mode, &app.snapshot.method);
+        let mode = live_mode(app);
+        if mode != app.settings.mode {
+            ui.colored_label(
+                AMB,
+                crate::i18n::text(format!(
+                    "ELRS · Sigue el modo {mode} hasta volver a activar el control"
+                )),
+            );
+        }
+        let (left, right) = stick_labels(mode, &app.snapshot.method);
         ui.label(
             egui::RichText::new(crate::i18n::text(format!(
                 "Izq.  {}     Der.  {}",
@@ -2656,6 +2665,19 @@ fn plot_series(ui: &mut Ui, id: &str, title: &str, xs: &[f64], ys: &[f64]) {
 // MANDO
 // ---------------------------------------------------------------------------
 
+/// Stick mode the link uses right now. ELRS keeps the previous one until
+/// control is turned on again, while the settings may already hold the new one.
+fn live_mode(app: &CometaApp) -> u8 {
+    if app.is_elrs() {
+        app.controller
+            .shared()
+            .map(|shared| lock(&shared.controls).control_mode)
+            .unwrap_or(app.settings.mode)
+    } else {
+        app.settings.mode
+    }
+}
+
 /// Refleja la asignación del enlace: en modo 1 CRSF intercambia los
 /// canales verticales y el enlace Wi-Fi intercambia ambos sticks.
 fn stick_labels(mode: u8, method: &str) -> (&'static str, &'static str) {
@@ -2834,7 +2856,7 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
             painter.text(
                 Pos2::new(cx, cy + r + 14.0),
                 Align2::CENTER_CENTER,
-                format!("{name}  x {sx:+.2}  y {sy:+.2}"),
+                format!("{}  x {sx:+.2}  y {sy:+.2}", crate::i18n::t(name)),
                 mono(FONT_LABEL),
                 TXT,
             );
@@ -2881,7 +2903,7 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
             painter.text(
                 br.center(),
                 Align2::CENTER_CENTER,
-                *name,
+                crate::i18n::t(name),
                 mono_bold(FONT_LABEL),
                 if on { ACCENT } else { MUT },
             );
@@ -2941,14 +2963,7 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
         }
     }
     ui.add_space(SPACE_3);
-    let mode = if app.is_elrs() {
-        app.controller
-            .shared()
-            .map(|shared| lock(&shared.controls).control_mode)
-            .unwrap_or(app.settings.mode)
-    } else {
-        app.settings.mode
-    };
+    let mode = live_mode(app);
     let (left, right) = stick_labels(mode, &app.snapshot.method);
     widgets::section(ui, &format!("Asignación · Modo {mode}"), |ui| {
         let entries = [

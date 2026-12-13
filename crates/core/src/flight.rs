@@ -637,12 +637,12 @@ pub fn gohome_state_name(v: u8) -> &'static str {
 pub fn start_fail_text(v: u8) -> String {
     match v {
         0x00 => "OK".into(),
-        0x01 => "Compass error".into(),
-        0x02 => "Assistant protected".into(),
-        0x03 => "Device lock protect".into(),
-        0x04 => "Off radius limit landed".into(),
-        0x05 => "IMU need calib".into(),
-        0x09 => "Attitude error".into(),
+        0x01 => "Error de brújula".into(),
+        0x02 => "Conectado a DJI Assistant".into(),
+        0x03 => "Dispositivo bloqueado".into(),
+        0x04 => "Aterrizado fuera del radio límite".into(),
+        0x05 => "IMU sin calibrar".into(),
+        0x09 => "Error de actitud".into(),
         0x0A => "Novice mode sin GPS".into(),
         0x0D => "Batería muy baja".into(),
         0x12 => "Batería no lista".into(),
