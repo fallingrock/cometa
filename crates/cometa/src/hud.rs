@@ -83,7 +83,20 @@ fn chip_below(previous: Rect, gap: f32, size: Vec2) -> Rect {
 /// Dibuja todo el HUD dentro de `rect` (el rectángulo del vídeo, sin barras).
 /// Instrumentos sobre imagen completa. Los canales ausentes no se sustituyen
 /// por ceros. En CRSF la altura y la actitud del OSD pueden ser de relleno.
-pub fn essential(p: &Painter, r: Rect, info: &HudInfo, demo: bool, external: bool) {
+pub fn essential(
+    p: &Painter,
+    r: Rect,
+    info: &HudInfo,
+    layout: &crate::layout::Layout,
+    demo: bool,
+    external: bool,
+) {
+    use crate::layout::*;
+    let visible = |i| info.hud_on && layout.enabled(i);
+    let at_point = |i, w: f32, h: f32| {
+        r.shrink2(Vec2::new(w.min(r.width() * 0.49), h.min(r.height() * 0.49)))
+            .clamp(layout.at(i, r))
+    };
     let Some(s) = info.snap else { return };
     let k = (r.height() / 740.0).clamp(0.9, 1.65);
     let crsf = s.method == "crsf";
@@ -129,19 +142,21 @@ pub fn essential(p: &Painter, r: Rect, info: &HudInfo, demo: bool, external: boo
         mono_bold(FONT_SUB * k),
         if demo || stale { AMB } else { mint },
     );
-    shadow_text(
-        p,
-        at + Vec2::new(0.0, 24.0 * k),
-        Align2::LEFT_TOP,
-        &format!("{}p  ·  {:.0} fps", info.video_res.1, info.fps),
-        mono(FONT_CAPTION * k),
-        HUD_TXT,
-    );
-    if let Some(b) = s.batt.filter(|_| !stale) {
+    if visible(VIDEO) {
         shadow_text(
             p,
-            Pos2::new(r.right() - pad, at.y),
-            Align2::RIGHT_TOP,
+            at_point(VIDEO, 64. * k, 12. * k),
+            Align2::CENTER_CENTER,
+            &format!("{}p  ·  {:.0} fps", info.video_res.1, info.fps),
+            mono(FONT_CAPTION * k),
+            HUD_TXT,
+        );
+    }
+    if let Some(b) = s.batt.filter(|b| !stale && (visible(BATT) || b.soc <= 30)) {
+        shadow_text(
+            p,
+            at_point(BATT, 74. * k, 13. * k),
+            Align2::CENTER_CENTER,
             &format!("{:.2} V   {}%", b.voltage_mv as f64 / 1000.0, b.soc),
             mono_bold(FONT_SUB * k),
             match cometa_core::telemetry::battery_state(Some(b.soc)) {
@@ -162,7 +177,7 @@ pub fn essential(p: &Painter, r: Rect, info: &HudInfo, demo: bool, external: boo
             RED_HI,
         );
     }
-    if let Some(model) = info.fauna_model {
+    if let Some(model) = info.fauna_model.filter(|_| visible(VIDEO)) {
         shadow_text(
             p,
             right + Vec2::new(0.0, 22.0 * k),
@@ -172,22 +187,73 @@ pub fn essential(p: &Painter, r: Rect, info: &HudInfo, demo: bool, external: boo
             HUD_TXT,
         );
     }
-    if let Some(h) = s.heading_deg.filter(|h| !stale && h.is_finite()) {
-        draw_heading(p, r, h.rem_euclid(360.0), k);
+    if let Some(h) = s
+        .heading_deg
+        .filter(|h| visible(HEADING) && !stale && h.is_finite())
+    {
+        let c = at_point(HEADING, 76. * k, 40. * k);
+        if layout.style == Style::Instrument {
+            draw_heading(
+                p,
+                r.translate(c - Pos2::new(r.center().x, r.top() + 40. * k)),
+                h.rem_euclid(360.),
+                k,
+            );
+        } else {
+            shadow_text(
+                p,
+                c,
+                Align2::CENTER_CENTER,
+                &format!("{:03.0}°   {}", h.rem_euclid(360.), compass_label(Some(h))),
+                mono_bold(FONT_TITLE * k),
+                mint,
+            );
+        }
     }
-    if attitude {
-        if let Some(o) = &s.osd {
-            draw_horizon(p, r, o.pitch, o.roll, k);
-            // La altitud GPS absoluta de CRSF no es altura sobre el despegue.
-            if !crsf {
-                tape(p, r, o.height_m, "m", true, k);
-            }
+    let gauge = |value: f64, unit: &str, i: usize| {
+        if !visible(i) || !value.is_finite() {
+            return;
+        }
+        let c = at_point(i, 57. * k, 24. * k);
+        if layout.style == Style::Instrument {
+            let original = Pos2::new(
+                if i == ALT {
+                    r.right() - 67. * k
+                } else {
+                    r.left() + 67. * k
+                },
+                r.center().y,
+            );
+            tape(p, r.translate(c - original), value, unit, i == ALT, k);
+        } else {
+            shadow_text(
+                p,
+                c,
+                Align2::CENTER_CENTER,
+                &format!("{value:.1} {unit}"),
+                mono_bold(FONT_SUB * k),
+                HUD_TXT,
+            );
+        }
+    };
+    if let Some(o) = s.osd.as_ref().filter(|_| attitude) {
+        if visible(HORIZON) {
+            draw_horizon(
+                p,
+                r.translate(layout.at(HORIZON, r) - r.center()),
+                o.pitch,
+                o.roll,
+                k,
+            );
+        }
+        if !crsf {
+            gauge(o.height_m, "m", ALT);
         }
     }
     if let Some(speed) = s.speed_ms.filter(|_| !stale) {
-        tape(p, r, speed * 3.6, "km/h", false, k);
+        gauge(speed * 3.6, "km/h", SPEED);
     }
-    if !stale && !crsf && !external {
+    if visible(INFO) && !stale && !crsf && !external {
         let mut footer = Vec::new();
         if let Some(t) = s.flight_time_s {
             footer.push(cometa_core::telemetry::fmt_clock(Some(t)));
@@ -203,8 +269,8 @@ pub fn essential(p: &Painter, r: Rect, info: &HudInfo, demo: bool, external: boo
         }
         shadow_text(
             p,
-            Pos2::new(r.center().x, r.bottom() - 82.0 * k),
-            Align2::CENTER_BOTTOM,
+            at_point(INFO, 215. * k, 12. * k),
+            Align2::CENTER_CENTER,
             &footer.join("   ·   "),
             mono_bold(FONT_SUB * k),
             HUD_TXT,

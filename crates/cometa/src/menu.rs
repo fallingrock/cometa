@@ -137,7 +137,7 @@ impl Tab {
             Tab::Connection => "Conexión",
             Tab::Settings => "Ajustes",
             Tab::Log => "Registro",
-            Tab::Replay => "Replay",
+            Tab::Replay => "Misiones",
             Tab::Pad => "Mando",
             Tab::Fauna => "Visión",
             Tab::Assistant => "Asistente",
@@ -702,6 +702,14 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
         settings_demo(app, ui);
         return;
     }
+    if app.connect_brand == "dji"
+        && crate::lab::suggest(app)
+        && ui
+            .button(crate::i18n::t("Equipo USB detectado · Revisar en BETAFPV"))
+            .clicked()
+    {
+        app.connect_brand = "betafpv".into();
+    }
     if app.connect_brand == "betafpv" {
         ui.label(
             egui::RichText::new(crate::i18n::t("Meteor75 Pro P1"))
@@ -710,6 +718,20 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
         );
         ui.label(egui::RichText::new(crate::i18n::t("Perfil experimental · Vídeo y mando independientes. Pendiente de validación física.")).font(proportional(FONT_SMALL)).color(AMB));
         ui.add_space(SPACE_2);
+        if let Some(page) = widgets::segmented_sized(
+            ui,
+            &[("Equipo".into(), false), ("Laboratorio".into(), true)],
+            app.lab.open,
+            156.,
+            CONTROL_H_SM,
+        ) {
+            app.lab.open = page;
+        }
+        ui.add_space(SPACE_2);
+        if app.lab.open {
+            crate::lab::show(app, ui);
+            return;
+        }
         settings_capture(app, ui);
         ui.add_space(SPACE_3);
         settings_elrs(app, ui);
@@ -1294,6 +1316,7 @@ fn settings_safety(app: &mut CometaApp, ui: &mut Ui) {
 }
 
 fn settings_video(app: &mut CometaApp, ui: &mut Ui) {
+    crate::layout::show(app, ui);
     let s = app.settings.clone();
     widgets::section(ui, "Vídeo y grabación", |ui| {
         if widgets::touch_icon(
@@ -1336,12 +1359,30 @@ fn settings_video(app: &mut CometaApp, ui: &mut Ui) {
         ) {
             app.edit_settings(|s| s.fast_render = v);
         }
-        if app.is_elrs() {
-            ui.label(
-                egui::RichText::new(crate::i18n::t("Con ELRS no están disponibles la captura de red, la grabación HEVC ni la exportación CSV."))
-                    .font(proportional(FONT_SMALL))
-                    .color(MUT),
-            );
+        let external = app.is_elrs() || app.capture.is_some();
+        let recording_pair = app.recorder.active();
+        let pair_mode = recording_pair
+            || (app.demo.is_none() && !app.snapshot.recording && (external || app.layout.dual));
+        if pair_mode
+            && widgets::switch(
+                ui,
+                "Grabar",
+                "R · Dos MP4 y una pista de datos. HDMI siempre usa este modo.",
+                recording_pair,
+            )
+            .is_some()
+        {
+            app.toggle_record();
+        }
+        if external {
+            if app.is_elrs() {
+                let note = crate::i18n::t("Con ELRS no están disponibles la captura de red, la grabación HEVC ni la exportación CSV.");
+                ui.label(
+                    egui::RichText::new(note)
+                        .font(proportional(FONT_SMALL))
+                        .color(MUT),
+                );
+            }
             return;
         }
         if let Some(v) = widgets::switch(
@@ -1352,13 +1393,15 @@ fn settings_video(app: &mut CometaApp, ui: &mut Ui) {
         ) {
             app.edit_settings(|s| s.capture_link = v);
         }
-        let recording = app.snapshot.recording;
-        if let Some(_v) = widgets::switch(
-            ui,
-            "Grabar vídeo HEVC",
-            "Flujo crudo del dron · tecla R · botón X",
-            recording,
-        ) {
+        if !pair_mode
+            && widgets::switch(
+                ui,
+                "Grabar vídeo HEVC",
+                "Flujo crudo del dron · tecla R · botón X",
+                app.snapshot.recording,
+            )
+            .is_some()
+        {
             app.toggle_record();
         }
         let csv = app.snapshot.csv_active;
@@ -1736,7 +1779,7 @@ fn settings_about(app: &mut CometaApp, ui: &mut Ui) {
 type DeviceList = Vec<(String, String)>;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum DeviceKind {
+pub(crate) enum DeviceKind {
     Serial,
     Video,
 }
@@ -1757,10 +1800,17 @@ pub struct DevicePicker {
     scan: DeviceScan,
     selected: String,
     manual: String,
+    refresh: Option<std::thread::JoinHandle<DeviceList>>,
+    last_scan: Option<std::time::Instant>,
+    lost: bool,
 }
 
 impl DevicePicker {
     fn start(&mut self, probe: fn() -> DeviceList) {
+        if self.refresh.is_some() {
+            return;
+        }
+        self.last_scan = Some(std::time::Instant::now());
         self.scan = match std::thread::Builder::new()
             .name("cometa-devices".into())
             .spawn(probe)
@@ -1777,22 +1827,79 @@ impl DevicePicker {
             };
             self.scan = match worker.join() {
                 Ok(items) => {
-                    // Nunca sustituir una selección que acaba de desaparecer
-                    // ni elegir el primer puerto de una lista con varios.
-                    if kind == DeviceKind::Serial && self.selected.is_empty() && items.len() == 1 {
-                        self.selected.clone_from(&items[0].0);
-                    } else if kind == DeviceKind::Video && self.selected.is_empty() {
-                        self.selected = cometa_core::drivers::capture::suggested_device(&items)
-                            .unwrap_or_default()
-                            .into();
-                    } else if !items.iter().any(|(id, _)| id == &self.selected) {
-                        self.selected.clear();
-                    }
+                    self.accept(kind, &items);
                     DeviceScan::Ready(items)
                 }
                 Err(_) => DeviceScan::Failed,
             };
         }
+        if self.refresh.as_ref().is_some_and(|job| job.is_finished()) {
+            let job = self.refresh.take().unwrap();
+            self.scan = match job.join() {
+                Ok(items) => {
+                    self.accept(kind, &items);
+                    DeviceScan::Ready(items)
+                }
+                Err(_) => DeviceScan::Failed,
+            };
+        }
+    }
+
+    fn accept(&mut self, kind: DeviceKind, items: &DeviceList) {
+        if !self.selected.is_empty() && !items.iter().any(|(id, _)| id == &self.selected) {
+            self.selected.clear();
+            self.lost = true;
+        }
+        if !self.selected.is_empty() || self.lost {
+            return;
+        }
+        let suggestion = match kind {
+            DeviceKind::Video => cometa_core::drivers::capture::suggested_device(items),
+            DeviceKind::Serial => {
+                let mut radios = items.iter().filter(|(_, name)| crate::lab::radio(name));
+                let first = radios.next();
+                if first.is_some() && radios.next().is_none() {
+                    first.map(|p| p.0.as_str())
+                } else if items.len() == 1 && !crate::lab::flight_controller(&items[0].1) {
+                    Some(items[0].0.as_str())
+                } else {
+                    None
+                }
+            }
+        };
+        self.selected = suggestion.unwrap_or_default().into();
+    }
+
+    pub(crate) fn devices(&self) -> &[(String, String)] {
+        if let DeviceScan::Ready(items) = &self.scan {
+            items
+        } else {
+            &[]
+        }
+    }
+
+    pub(crate) fn discover(&mut self, kind: DeviceKind, enabled: bool) {
+        self.poll(kind);
+        if !enabled
+            || self.refresh.is_some()
+            || matches!(self.scan, DeviceScan::Searching(_))
+            || self.last_scan.is_some_and(|at| at.elapsed().as_secs() < 4)
+        {
+            return;
+        }
+        let probe: fn() -> DeviceList = match kind {
+            DeviceKind::Video => cometa_core::drivers::capture::candidates,
+            DeviceKind::Serial => cometa_core::drivers::crsf::candidates,
+        };
+        if !matches!(self.scan, DeviceScan::Ready(_)) {
+            self.start(probe);
+            return;
+        }
+        self.last_scan = Some(std::time::Instant::now());
+        self.refresh = std::thread::Builder::new()
+            .name("cometa-rescan".into())
+            .spawn(probe)
+            .ok();
     }
 
     fn selection(&self) -> Option<&str> {
@@ -1864,7 +1971,12 @@ impl DevicePicker {
                             } else {
                                 format!("{key} · {label}")
                             };
-                            ui.selectable_value(&mut self.selected, key.clone(), text);
+                            if ui
+                                .selectable_value(&mut self.selected, key.clone(), text)
+                                .clicked()
+                            {
+                                self.lost = false;
+                            }
                         }
                     });
             });
@@ -1876,7 +1988,7 @@ impl DevicePicker {
                 Kind::Normal,
                 FONT_SMALL,
                 0.0,
-                !matches!(self.scan, DeviceScan::Searching(_)),
+                !matches!(self.scan, DeviceScan::Searching(_)) && self.refresh.is_none(),
             )
             .clicked()
             {
@@ -2371,6 +2483,9 @@ fn log(app: &mut CometaApp, ui: &mut Ui) {
 // ---------------------------------------------------------------------------
 
 fn replay(app: &mut CometaApp, ui: &mut Ui) {
+    if crate::atlas_ui::show(app, ui) {
+        return;
+    }
     ui.horizontal(|ui| {
         if widgets::touch_icon(
             ui,
@@ -2903,6 +3018,23 @@ pub fn _photo_fallback(frame: Option<&RgbFrame>) -> Option<RgbFrame> {
 
 /// FAUNA: detección YOLO experimental y avistamientos guardados en la sesión.
 fn fauna(app: &mut CometaApp, ui: &mut Ui) {
+    if let Some(page) = widgets::segmented_sized(
+        ui,
+        &[
+            ("En directo".into(), false),
+            ("Tienda de modelos".into(), true),
+        ],
+        app.library.open,
+        182.,
+        CONTROL_H_SM,
+    ) {
+        app.library.open = page
+    }
+    ui.add_space(SPACE_2);
+    if app.library.open {
+        crate::models::store(app, ui);
+        return;
+    }
     widgets::section(ui, "Detección", |ui| {
         if let Some(on) = widgets::switch(
             ui,
@@ -2922,7 +3054,7 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
         }
         crate::models::controls(app, ui);
         let cat = app.library.catalog.clone();
-        let activos = crate::models::selected(app);
+        let activos = crate::models::active(app);
         let has_engine = cat.models.iter().any(|d| {
             activos.contains(&d.spec.id) && crate::models::supports(d, app.settings.detect_mode)
         });
@@ -3051,7 +3183,11 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
         ) {
             app.edit_settings(|st| st.detect_mode = m);
             // El modo elige el motor por defecto, pero solo si el suyo está.
-            if let Some(d) = cat.by_id(m.default_model()).filter(|d| d.is_available()) {
+            if let Some(d) = cat
+                .by_id(m.default_model())
+                .filter(|d| crate::models::supports(d, m))
+                .or_else(|| cat.models.iter().find(|d| crate::models::supports(d, m)))
+            {
                 app.set_vision_models(std::slice::from_ref(&d.spec.id));
             } else {
                 app.reload_vision();
@@ -3085,7 +3221,11 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
         let model_w = (ui.available_width() - (cols - 1.0) * SPACE_2) / cols;
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().interact_size.y = CONTROL_H;
-            for d in &cat.models {
+            for d in cat
+                .models
+                .iter()
+                .filter(|d| crate::models::matches_mode(d, app.settings.detect_mode))
+            {
                 let sel = d.is_available() && activos.contains(&d.spec.id);
                 let kind = if sel { Kind::Selected } else { Kind::Normal };
                 let sub = crate::models::status(d);
@@ -3160,7 +3300,11 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
             }
         }
         // Coste explícito: dos motores en una GPU no suman FPS.
-        let disponibles = cat.models.iter().filter(|d| d.is_available()).count();
+        let disponibles = cat
+            .models
+            .iter()
+            .filter(|d| crate::models::supports(d, app.settings.detect_mode))
+            .count();
         if disponibles == 0 {
             ui.label(egui::RichText::new(crate::i18n::text(if app.demo.is_some() {
                 "La demo usa el vídeo local. Visión requiere un modelo ONNX instalado y no guarda avistamientos."
@@ -3171,7 +3315,8 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
                 crate::i18n::t("Guía de instalación de modelos"),
                 "https://github.com/josete734/cometa/blob/main/docs/vision.md",
             );
-        } else if disponibles > 1 {
+        } else if activos.len() > 1 {
+            let disponibles = activos.len();
             ui.label(
                 egui::RichText::new(crate::i18n::text(format!(
                     "Con {disponibles} motores el análisis se reparte: en esta GPU no \
@@ -3670,6 +3815,7 @@ fn flights_panel(app: &mut CometaApp, ui: &mut Ui, height: f32) {
                             {
                                 match load_replay(&dir.join(name)) {
                                     Some(view) => {
+                                        app.missions.select_csv(&dir.join(name));
                                         app.replay = Some(view);
                                         app.toast("Vuelo cargado en REPLAY", Tone::Ok);
                                     }
@@ -4026,6 +4172,27 @@ mod tests {
         assert_eq!(picker.selection(), Some("dev"));
     }
 
+    #[test]
+    fn never_auto_select_a_flight_controller_or_a_swapped_port() {
+        let mut picker = DevicePicker::default();
+        picker.accept(
+            DeviceKind::Serial,
+            &vec![("A".into(), "Betaflight STM32".into())],
+        );
+        assert!(picker.selected.is_empty());
+        picker.accept(
+            DeviceKind::Serial,
+            &vec![
+                ("A".into(), "Betaflight".into()),
+                ("B".into(), "ELRS TX".into()),
+            ],
+        );
+        assert_eq!(picker.selected, "B");
+        for _ in 0..2 {
+            picker.accept(DeviceKind::Serial, &vec![("C".into(), "ELRS TX".into())]);
+        }
+        assert!(picker.selected.is_empty());
+    }
     #[test]
     fn device_picker_caches_empty_results_and_drops_stale_selections() {
         let mut picker = DevicePicker::default();

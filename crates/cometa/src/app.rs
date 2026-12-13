@@ -239,6 +239,11 @@ pub struct CometaApp {
     pub replay: Option<menu::ReplayView>,
     pub ssid: String,
     pub psk: String,
+    pub journal: crate::mission::Journal,
+    pub missions: crate::atlas_ui::Center,
+    pub recorder: crate::record::Recorder,
+    pub layout: crate::layout::Editor,
+    pub lab: crate::lab::Lab,
     pub crsf_ports: menu::DevicePicker,
     pub crsf_baud: u32,
     pub crsf_arm_channel: u8,
@@ -420,6 +425,11 @@ impl CometaApp {
             psk,
             crsf_baud: cometa_core::crsf::BAUD_DEFAULT,
             crsf_arm_channel: 5,
+            journal: crate::mission::Journal::new(),
+            missions: crate::atlas_ui::Center::new(),
+            recorder: crate::record::Recorder::default(),
+            layout: crate::layout::Editor::load(),
+            lab: crate::lab::Lab::new(),
             crsf_ports: menu::DevicePicker::default(),
             connect_brand: std::env::var("COMETA_BRAND")
                 .ok()
@@ -477,6 +487,7 @@ impl CometaApp {
         }
         if let Some(csv) = opts.start_replay {
             if let Some(view) = menu::load_replay(&csv) {
+                app.missions.select_csv(&csv);
                 app.replay = Some(view);
                 app.menu_open = true;
                 app.menu_tab = Tab::Replay;
@@ -540,7 +551,8 @@ impl CometaApp {
                             .library
                             .catalog
                             .by_id(&id)
-                            .is_some_and(|d| d.is_available())
+                            .is_some_and(|d| crate::models::supports(d, self.settings.detect_mode))
+                            && (self.demo.is_some() || !self.update_blocked())
                         {
                             self.set_vision_models(&[id]);
                         }
@@ -663,7 +675,34 @@ impl CometaApp {
         let typing = ctx.egui_wants_keyboard_input();
         self.drain_log();
         self.poll_gamepad(typing);
-        let recording = self.snapshot.recording;
+        crate::lab::discover(self);
+        crate::mission::tick(self);
+        if let Some(result) = self.journal.poll() {
+            match result {
+                Ok(Some(path)) => {
+                    self.missions.report = Some(path);
+                    self.missions.refresh = true;
+                    self.toast("Informe PDF y GeoJSON guardados", Tone::Info);
+                }
+                Ok(None) => {}
+                Err(e) => self.toast(format!("Informe · {e}"), Tone::Warn),
+            }
+        }
+        if self.recorder.active() && !self.video_live {
+            self.stop_pair();
+        }
+        if let Some(result) = self.recorder.poll() {
+            self.stop_pair();
+            match result {
+                Ok((_, 0)) => self.toast("Grabación doble guardada", Tone::Info),
+                Ok((_, lost)) => self.toast(
+                    format!("Grabación doble · {lost} pares omitidos"),
+                    Tone::Warn,
+                ),
+                Err(e) => self.toast(format!("Grabación · {e}"), Tone::Warn),
+            }
+        }
+        let recording = self.snapshot.recording || self.recorder.active();
         if recording && !self.was_recording {
             self.rec_since = Some(Instant::now());
         }
@@ -1445,6 +1484,15 @@ impl CometaApp {
         self.controller.toggle_sport();
     }
 
+    fn stop_pair(&mut self) {
+        self.recorder.stop();
+        if let Some(path) = self.recorder.native.take() {
+            if self.controller.record_path.as_ref() == Some(&path) {
+                self.controller.toggle_record(false);
+            }
+        }
+    }
+
     pub fn toggle_record(&mut self) {
         let on = !self.snapshot.recording;
         if let Some(d) = &mut self.demo {
@@ -1452,8 +1500,35 @@ impl CometaApp {
             self.toast("Grabación simulada · Sin archivo", Tone::Info);
             return;
         }
-        if self.capture.is_some() {
-            self.toast("La capturadora admite vista y fotos", Tone::Info);
+        if self.recorder.active() {
+            self.stop_pair();
+            self.toast("Finalizando grabación doble", Tone::Info);
+            return;
+        }
+        if on && (self.capture.is_some() || self.layout.dual || self.is_elrs()) {
+            if !self.video_live {
+                self.toast("Sin señal", Tone::Warn);
+                return;
+            }
+            match self.recorder.start(cred::flights_dir()) {
+                Ok(()) => {
+                    // Neo exposes the original HEVC packets in addition to RGB.
+                    // Keep them even if the bounded display encoder drops frames.
+                    if self.capture.is_none()
+                        && !self.is_elrs()
+                        && self.controller.session.is_some()
+                    {
+                        let notice = self.controller.toggle_record(true);
+                        self.recorder.native = self.controller.record_path.clone();
+                        if self.recorder.native.is_none() {
+                            self.toast(notice, Tone::Warn);
+                            return;
+                        }
+                    }
+                    self.toast("Grabando vídeo limpio y HUD", Tone::Info)
+                }
+                Err(e) => self.toast(e, Tone::Warn),
+            }
             return;
         }
         let msg = self.controller.toggle_record(on);
@@ -1647,7 +1722,7 @@ impl CometaApp {
                 s.sport_mode,
                 s.pad_connected,
                 s.gain * 100.0,
-                s.recording
+                s.recording || self.recorder.active()
             ),
             format!(
                 "tx={} rx={} rtx={} txerr={}",
@@ -1721,6 +1796,7 @@ impl CometaApp {
                 self.controller
                     .log
                     .info(&format!("[ui] replay cargado: {}", path.display()));
+                self.missions.select_csv(&path);
                 self.replay = Some(view);
             }
             None => self.toast(
@@ -2131,11 +2207,11 @@ impl CometaApp {
             det.drain_events();
             return;
         }
-        *lock(&self.detect_position) = self
+        *lock(&self.detect_position) = crate::record::fix(&self.snapshot).map(|[a, b]| (a, b));
+        let height = self
             .position_osd()
-            .map(|o| (o.lat, o.lon))
-            .filter(|(lat, lon)| lat.abs() > 1e-6 && lon.abs() > 1e-6);
-        let height = self.position_osd().map(|o| o.height_m);
+            .filter(|_| !self.is_elrs())
+            .map(|o| o.height_m);
         let conf = self.settings.detect_conf;
         let mut new_count = 0usize;
         for event in det.drain_events() {
@@ -2151,7 +2227,7 @@ impl CometaApp {
                         event.pos,
                         height,
                         "auto",
-                        &crate::models::selected(self).join("+"),
+                        &crate::models::active(self).join("+"),
                     );
                     self.encounter_saved.insert(event.encounter_id, sid);
                     new_count += 1;
@@ -2316,6 +2392,8 @@ impl CometaApp {
 
     /// Al cambiar de fuente, descarta también las inferencias en curso.
     fn reset_video(&mut self) {
+        self.stop_pair();
+        self.lab.reset(self.capture.is_some());
         self.video_tex = None;
         self.video_src = None;
         self.last_frame_at = None;
@@ -2476,14 +2554,22 @@ impl CometaApp {
                 rect.height().max(1.0) as u32,
                 self.settings.video_fill,
             );
-            *lock(&worker.size_provider) = target.map(|(w, h)| (w, h, self.settings.fast_render));
+            *lock(&worker.size_provider) = if self.layout.dual || self.recorder.active() {
+                None
+            } else {
+                target.map(|(w, h)| (w, h, self.settings.fast_render))
+            };
         }
         let frame = lock(&worker.frame_slot).take();
         let Some(frame) = frame else { return };
         if self.video_src.is_none() || self.demo.is_some() || self.capture.is_some() {
             self.video_src = Some((frame.width, frame.height));
         }
-        self.last_frame_at = Some(Instant::now());
+        let now = Instant::now();
+        if self.capture.is_some() {
+            self.lab.frame(now, self.last_frame_at);
+        }
+        self.last_frame_at = Some(now);
         self.video_live = true;
         self.fps_counter += 1;
         if self.fps_t0.elapsed() >= Duration::from_millis(500) {
@@ -2503,6 +2589,7 @@ impl CometaApp {
             None => self.video_tex = Some(ctx.load_texture("cometa-video", image, opts)),
         }
         self.last_rgb = Some(Arc::new(frame));
+        crate::record::capture(self, now);
         *lock(&self.detect_frame) = self.last_rgb.clone();
     }
 }
@@ -3386,9 +3473,12 @@ impl CometaApp {
             {
                 self.show_capture_settings();
             }
-            return;
+            if self.capture.is_none() {
+                return;
+            }
+            ui.add_space(space(1));
         }
-        let recording = self.snapshot.recording;
+        let recording = self.snapshot.recording || self.recorder.active();
         let rec_sub = self
             .rec_since
             .map(|t| fmt_clock(Some(t.elapsed().as_secs_f64())))
@@ -3411,6 +3501,9 @@ impl CometaApp {
         .clicked()
         {
             self.toggle_record();
+        }
+        if self.capture.is_some() || self.is_elrs() {
+            return;
         }
         ui.add_space(space(2));
         ui.label(
@@ -3922,6 +4015,7 @@ impl CometaApp {
                     &ui.painter_at(vrect),
                     vrect,
                     &hud_info,
+                    &self.layout.current(),
                     self.demo.is_some(),
                     self.capture.is_some(),
                 );
@@ -4697,7 +4791,13 @@ impl eframe::App for CometaApp {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         // Garantiza cierre limpio de sesión, espera al worker Wi-Fi (15 s) y completa remux pendientes.
+        self.stop_pair();
         self.controller.shutdown();
+        self.recorder.close();
+        if let Some(store) = &self.sightings {
+            store.close();
+        }
+        self.journal.close();
     }
 }
 
@@ -4748,9 +4848,12 @@ impl CometaApp {
             .as_ref()
             .map(|d| d.latest())
             .unwrap_or_default();
-        let pos = *lock(&self.detect_position);
-        let height = self.position_osd().map(|o| o.height_m);
-        let sid = store.save(
+        let pos = crate::record::fix(&self.snapshot).map(|[a, b]| (a, b));
+        let height = self
+            .position_osd()
+            .filter(|_| !self.is_elrs())
+            .map(|o| o.height_m);
+        let sid = store.save_with_model(
             frame.rgb.clone(),
             frame.width,
             frame.height,
@@ -4760,6 +4863,7 @@ impl CometaApp {
             pos,
             height,
             "manual",
+            "Manual",
         );
         self.toast(
             format!(
@@ -4938,15 +5042,13 @@ mod interaction {
         output.textures_delta.clear();
     }
 
-    #[test]
-    #[ignore = "requiere COMETA_HOME, COMETA_FLIGHTS y COMETA_MODELS_DIR aislados"]
-    fn from_home_to_field_and_back_without_opening_a_link() {
+    fn isolated_app() -> (CometaApp, egui::Context) {
         let dir = PathBuf::from(std::env::var_os("COMETA_HOME").unwrap());
         for v in ["COMETA_FLIGHTS", "COMETA_MODELS_DIR"] {
             assert!(std::env::var_os(v).is_some_and(|x| !x.is_empty()));
         }
         let ctx = egui::Context::default();
-        let mut app = CometaApp::new(
+        let app = CometaApp::new(
             &eframe::CreationContext::_new_kittest(ctx.clone()),
             AppOptions {
                 args: Args::default(),
@@ -4962,6 +5064,134 @@ mod interaction {
                 start_replay: None,
             },
         );
+        (app, ctx)
+    }
+
+    #[test]
+    #[ignore = "requires isolated Cometa directories, the RGB model, ORT and FFmpeg with libx265"]
+    fn local_hevc_dual_recording_preserves_the_original_and_detects_wildlife() {
+        use cometa_core::{
+            session::{Session, SessionConfig},
+            sticks::NullSticks,
+        };
+
+        // Make one access unit per frame. Never start the radio or network session.
+        let source = std::process::Command::new("ffmpeg")
+            .args(["-loglevel", "error", "-ss", "11", "-t", "4", "-i"])
+            .arg(crate::field::file().unwrap())
+            .args([
+                "-an",
+                "-vf",
+                "fps=20,scale=768:432",
+                "-c:v",
+                "libx265",
+                "-preset",
+                "ultrafast",
+                "-tune",
+                "zerolatency",
+                "-x265-params",
+                "aud=1:bframes=0:keyint=20:log-level=error",
+                "-f",
+                "hevc",
+                "-",
+            ])
+            .output()
+            .unwrap();
+        assert!(source.status.success());
+        let bytes = source.stdout;
+        let mut offsets: Vec<_> = bytes
+            .windows(5)
+            .enumerate()
+            .filter_map(|(i, v)| (v == [0, 0, 0, 1, 70]).then_some(i))
+            .collect();
+        assert_eq!(offsets.len(), 80);
+        offsets.push(bytes.len());
+        let (mut app, ctx) = isolated_app();
+        let session = Session::new(SessionConfig::new(
+            app.controller.log.clone(),
+            Arc::new(NullSticks),
+        ));
+        let shared = session.shared();
+        app.controller.shared = Some(shared.clone());
+        app.controller.session = Some(Box::new(session));
+        let worker = &shared.worker;
+        worker.start();
+        app.snapshot = cometa_core::demo::demo_snapshot();
+        app.snapshot.stage = Stage::Live;
+        app.snapshot.method = "test".into();
+        app.fps_t0 = Instant::now();
+        app.snapshot.osd.as_mut().unwrap().sats = 0;
+        app.snapshot.recording = false;
+        app.layout.dual = true;
+        app.video_live = true;
+        app.set_vision_models(&[cometa_core::detect::library::RGB.into()]);
+        app.request_vision(true);
+        assert!(app.settings.detect);
+        app.toggle_record();
+        let original = app.recorder.native.clone().unwrap();
+        let wait = Instant::now();
+        while !worker.recording.load(Ordering::SeqCst) {
+            assert!(wait.elapsed().as_secs() < 3);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let start = Instant::now();
+        for (i, pair) in offsets.windows(2).enumerate() {
+            worker.submit(bytes[pair[0]..pair[1]].to_vec());
+            let deadline = start + Duration::from_millis(50 * (i as u64 + 1));
+            std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
+            let mut output = ctx.run_ui(RawInput::default(), |ui| {
+                app.take_frame(ui.ctx(), ui.max_rect());
+            });
+            output.textures_delta.clear();
+        }
+        app.toggle_record();
+        assert!(!app.recorder.active() && app.controller.record_path.is_none());
+        assert!(worker.wait_rec_closed(Duration::from_secs(3)));
+        assert_eq!(
+            std::fs::read(original).unwrap().as_slice(),
+            bytes.as_slice()
+        );
+        let wait = Instant::now();
+        let (pair, lost) = loop {
+            if let Some(result) = app.recorder.poll() {
+                break result.unwrap();
+            }
+            assert!(wait.elapsed().as_secs() < 8);
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        worker.stop();
+        app.controller.shutdown();
+        let meta = std::fs::read_to_string(pair.join("timeline.jsonl")).unwrap();
+        let lines: Vec<serde_json::Value> = meta
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        let marked = lines
+            .iter()
+            .filter(|s| {
+                s["marks"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|m| m["label"] == "animal")
+            })
+            .count();
+        println!(
+            "{} original bytes preserved, {} pairs, {marked} with wildlife, {lost} dropped",
+            bytes.len(),
+            lines.len()
+        );
+        assert!(marked > 0 && lines.len() > 10);
+        assert!(lines
+            .iter()
+            .all(|s| s["source"] == "TEST" && s["gps_lat_lon"].is_null()));
+        assert!(pair.join("clean.mp4").is_file() && pair.join("hud.mp4").is_file());
+    }
+
+    #[test]
+    #[ignore = "requiere COMETA_HOME, COMETA_FLIGHTS y COMETA_MODELS_DIR aislados"]
+    fn from_home_to_field_and_back_without_opening_a_link() {
+        let (mut app, ctx) = isolated_app();
         assert!(app.dry && app.demo.is_none());
         key(&mut app, &ctx, Key::F8);
         assert!(!app.immersive);

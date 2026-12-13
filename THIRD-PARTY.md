@@ -48,3 +48,30 @@ Cometa comprueba el SHA-256 de la revisión incluida en el catálogo.
 Cada modelo declara su licencia en `models/manifest.json` y se muestra en
 VISIÓN. Los pesos YOLO de Ultralytics son AGPL-3.0; MegaDetector, MIT;
 [DroneMegaDetector RF-DETR](https://github.com/ConservationDronesAI/DroneMegaDetector), MIT. Los modelos no van en el exe ni en las releases de Cometa.
+
+
+## Field catalogue in 0.8
+
+The stills named frame-*.jpg are extracted from the credited field.mp4 above.
+The unmodified [apple scab photograph](https://raw.githubusercontent.com/spMohanty/PlantVillage-Dataset/master/raw/color/Apple___Apple_scab/00075aa8-d81a-4184-8541-b692b78d398a___FREC_Scab%203335.JPG)
+comes from PlantVillage, Mohanty, Hughes & Salathé. The
+[dataset card](https://huggingface.co/datasets/mohanty/PlantVillage)
+lists [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) for the photo.
+
+Weights are separate, optional user downloads. The app pins a revision, byte count and SHA-256 per file.
+
+- [Fire & Smoke](https://huggingface.co/DarshanM0di/fireandsmoke) has conflicting metadata. The graph identifies AGPL-3.0 and the repository lists MIT. Review before redistribution.
+- [DeepForest ONNX](https://huggingface.co/lambdaz2404/aerial-tree-detection-and-counting-deepforest) lists MIT.
+- [French Trees](https://huggingface.co/Maximaxou2/french-trees-vit-small) lists CC BY-NC 4.0. The ordered species names and temperature come from its configuration.
+- [PlantVillage EfficientNetV2](https://huggingface.co/baovm/plantvillage-efficientnetv2s) provides the class order. The repository does not specify a weights license. Check with the author before use or redistribution.
+
+## Offline maps
+
+The example in `docs/img/field-missions.jpg` overlays a fictional route and points on
+[PNOA imagery](https://pnoa.ign.es/web/portal/pnoa-imagen/visualizadores-y-servicios-web)
+from IGN/CNIG, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) via scne.es.
+The other example images in that screenshot and in `field-store.jpg`
+are stills from the credited field video. The app retrieves map sheets only on request.
+Regional satellite imagery and topographic maps use IGN/CNIG services.
+The Catalan land-cover layer uses [ICGC, Cobertes del sòl 2024](https://www.icgc.cat/es/Geoinformacion-y-mapas/Servicios-en-linea-Geoservicios/WMS-Cubiertas-del-suelo),
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

@@ -1,6 +1,6 @@
 # Preguntas frecuentes y solución de problemas
 
-Guía de la 0.6.0 con cambios de la 0.7.0 en desarrollo. [Primer vuelo](primer-vuelo.md) · [Instalación](instalar.md) · [Guía de campo](field-preview.md#guía-de-campo).
+Guía de la 0.6.0 con cambios de la 0.8.0 en desarrollo. [Primer vuelo](primer-vuelo.md) · [Instalación](instalar.md) · [Guía de campo](field-preview.md#guía-de-campo).
 
 ## Índice
 
@@ -36,7 +36,8 @@ Más detalle en [DRIVERS.md](DRIVERS.md).
 
 La demo integrada, la inferencia local y el enlace directo no requieren internet. Sí lo usan estas funciones.
 
-- **Descargar RGB** en la 0.7.0 obtiene el modelo de Hugging Face solo si lo solicitas. La verificación de archivos es local.
+- En la 0.8.0, **F2 → Tienda de modelos** obtiene los archivos elegidos desde Hugging Face. La verificación y el análisis se realizan en local.
+- En **F4 → Mapa**, el botón **Descargar** envía al IGN o al ICGC el área elegida. Los mapas guardados se consultan sin conexión.
 
 - **Buscar actualizaciones** (al arrancar, desactivable en Ajustes › Sistema › Actualizaciones › «Buscar al arrancar»). GitHub ve tu IP.
 - **ASISTENTE** con OpenAI, Anthropic, QDivZero o NaN builders: envía telemetría, la posición redondeada a ~100 m, el último informe de vuelo y los últimos avistamientos. Con Ollama (local) no sale nada del equipo.
@@ -136,19 +137,19 @@ En la carpeta de datos de vuelo, elegida **una vez por proceso** con esta priori
 3. Primera unidad extraíble detectada (`<unidad>\cometa` en Windows; en Windows cuentan solo las que Windows marca como extraíbles).
 4. `Documentos\cometa-rs` (o `~/.cometa-rs`).
 
-Contenido: `vuelo-*.hevc` (REC), `.mp4` (copia sin recodificar que se crea al parar; con el dron en vuelo se difiere hasta aterrizar), `foto-*.png`, `telemetria-*.csv`, `informe-*.md` y `avistamientos/`. El `.hevc` siempre se conserva. REC no funciona con una capturadora HDMI.
+La carpeta puede contener `vuelo-*.hevc`, la copia MP4 sin recodificar, `foto-*.png`, `telemetria-*.csv`, `informe-*.md` y `avistamientos/`. Con la 0.8.0 también encontrarás `video-*/` para [grabación doble](field-preview.md#hud-y-grabación-doble), `missions/` y `reports/`. Con HDMI, REC guarda las dos versiones de vídeo y la pista de datos.
 
-REPLAY (F4) no reproduce vídeo: dibuja altitud, batería y enlace desde un CSV de telemetría y lista los vuelos guardados y los avistamientos.
+En **F4 → Misiones** puedes revisar fotos, avistamientos y recorridos con GPS y generar un PDF y un GeoJSON. **Gráficas** mantiene el visor CSV de Replay. El vídeo se abre con un reproductor externo.
 
 ## 16. La pestaña VISIÓN dice «no disponible»
 
-En la versión 0.7.0 en desarrollo abre **F2**, revisa el estado de cada archivo y pulsa **Verificar**. **Descargar RGB** obtiene el modelo YOLO26n. Si el archivo está verificado pero falta el motor, comprueba ONNX Runtime y el proveedor de ejecución en [Visión](vision.md).
+En la 0.8.0 abre **F2 → Tienda de modelos** y pulsa **Verificar archivos**. Si falta uno, pulsa **Descargar**. Si aparece verificado, usa **Probar** para comprobar el motor. Revisa las DLL de ONNX Runtime y el proveedor en [Visión](vision.md).
 
-Los modelos M2 (copas), M3 (especie) y M4 (salud del árbol) están declarados en el manifest, pero no hay código para puntos ni clasificación; el modo Censo aparece en la interfaz, pero no hace un censo real. Vigilancia e Incendio usan el detector de cajas, pero con modelos multiclase solo se conserva la clase 0 (ver «Límites» en [vision.md](vision.md)).
+Elige YOLO26n para **Vigilancia**, Fire & Smoke para **Incendio** y DeepForest para **Censo**. Las fichas antiguas M2, M3 y M4 siguen sin motor. French Trees y PlantVillage trabajan con una imagen cada vez. Las predicciones requieren revisión.
 
 ## 17. ¿Cómo pruebo Cometa sin dron?
 
-Ejecuta `cometa.exe --demo` o, en la 0.7.0, pulsa **F9** desde inicio. La [demo de campo](field-preview.md#presentación-sin-dron) permite navegar por el vídeo sin conectar un dron. Las guías son ilustrativas.
+Ejecuta `cometa.exe --demo` o, en la 0.8.0, pulsa **F9** desde inicio. La [demo de campo](field-preview.md#presentación-sin-dron) permite navegar por el vídeo sin conectar un dron. Las guías son ilustrativas.
 
 En la release de Windows el ejecutable es de subsistema GUI: `--version`, `--selftest` y `--firefight` solo muestran salida si la rediriges, por ejemplo con `Start-Process -Wait -RedirectStandardOutput`.
 

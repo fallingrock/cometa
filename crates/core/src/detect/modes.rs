@@ -37,7 +37,7 @@ impl DetectMode {
     pub fn hint(self) -> &'static str {
         match self {
             DetectMode::Surveillance => "Personas, animales y vehículos",
-            DetectMode::Census => "Copas de árbol y especie",
+            DetectMode::Census => "Copas de árbol",
             DetectMode::Fire => "Fuego y humo",
         }
     }
@@ -45,8 +45,9 @@ impl DetectMode {
     /// Modelo por defecto del modo (el `id` del manifest).
     pub fn default_model(self) -> &'static str {
         match self {
-            DetectMode::Surveillance | DetectMode::Fire => "m1-vigilancia",
-            DetectMode::Census => "m2-copas",
+            DetectMode::Surveillance => "yolo26n-coco",
+            DetectMode::Fire => "forest-fire",
+            DetectMode::Census => "forest-crowns",
         }
     }
 
@@ -64,7 +65,13 @@ impl DetectMode {
             "vehicle" | "car" | "truck" => "vehiculo",
             "smoke" => "humo",
             "fire" => "fuego",
-            _ => return self == DetectMode::Surveillance,
+            // The broad mode may show custom labels but should never claim
+            // that a dedicated fire or crown detector can recognise wildlife.
+            _ => {
+                return self == DetectMode::Surveillance
+                    && !DetectMode::Fire.classes().contains(&c.as_str())
+                    && !DetectMode::Census.classes().contains(&c.as_str())
+            }
         };
         self.classes().contains(&alias)
     }
@@ -123,13 +130,17 @@ mod tests {
         assert!(!DetectMode::Census.shows("desconocida"));
     }
 
-    /// Vigilancia e Incendio comparten motor pero NO las clases mostradas.
     #[test]
-    fn fire_and_surveillance_share_engine_but_not_classes() {
-        assert_eq!(
-            DetectMode::Fire.default_model(),
-            DetectMode::Surveillance.default_model()
-        );
+    fn modes_have_distinct_downloadable_engines_and_labels() {
+        for mode in DetectMode::ALL {
+            assert!(super::super::library::source(mode.default_model()).is_some());
+            for other in DetectMode::ALL {
+                if mode != other {
+                    assert_ne!(mode.default_model(), other.default_model());
+                    assert!(other.classes().iter().all(|label| !mode.shows(label)));
+                }
+            }
+        }
         assert!(!DetectMode::Fire.classes().contains(&"persona"));
         assert!(DetectMode::Surveillance.classes().contains(&"persona"));
     }

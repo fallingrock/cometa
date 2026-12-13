@@ -29,6 +29,7 @@ pub const MAX_ERRORS: u32 = 5; // fallos seguidos antes de dar la detección por
 /// Una inferencia completa, atómica: cajas, confirmadas y el frame que las produjo.
 #[derive(Debug, Clone)]
 pub struct DetectionResult {
+    pub sampled_at: Instant,
     pub seq: u64,
     pub boxes: Vec<Box>,
     pub confirmed: BTreeSet<usize>,
@@ -252,8 +253,12 @@ impl Catalog {
     pub fn default(&self) -> Option<&Discovered> {
         self.models
             .iter()
-            .find(|d| d.spec.default && d.is_available())
-            .or_else(|| self.models.iter().find(|d| d.is_available()))
+            .find(|d| d.spec.default && d.spec.task == Task::Detect && d.is_available())
+            .or_else(|| {
+                self.models
+                    .iter()
+                    .find(|d| d.spec.task == Task::Detect && d.is_available())
+            })
     }
 
     pub fn by_id(&self, id: &str) -> Option<&Discovered> {
@@ -341,7 +346,7 @@ pub fn preprocess_stretch_sized(rgb: &[u8], w: u32, h: u32, size: u32) -> (Vec<f
         image::RgbImage::from_raw(w, h, rgb.to_vec()).unwrap_or_else(|| image::RgbImage::new(w, h));
     let resized = image::imageops::resize(&img, size, size, image::imageops::FilterType::Triangle);
     for (i, v) in resized.into_raw().into_iter().enumerate() {
-        out[i] = v as f32 / 255.0;
+        out[(i % 3) * (size * size) as usize + i / 3] = v as f32 / 255.0;
     }
     (out, sx, sy)
 }
@@ -436,6 +441,7 @@ pub struct OnnxDetector {
     pub path: PathBuf,
     /// Preproceso declarado en el manifest. `None` = comportamiento antiguo
     /// (heurístico por prefijo del nombre, solo para compatibilidad).
+    deepforest: bool,
     preprocess: Option<Preprocess>,
     /// Solo para la API FAUNA anterior. La biblioteca usa el mapa de clases.
     only_class: Option<usize>,
@@ -459,6 +465,7 @@ impl OnnxDetector {
     pub fn with_imgsz(path: Option<PathBuf>, imgsz: u32) -> Self {
         let path = path.unwrap_or_else(model_path);
         Self {
+            deepforest: false,
             preprocess: None,
             only_class: if is_stretch_model(&path) {
                 Some(1)
@@ -486,6 +493,7 @@ impl OnnxDetector {
     pub fn from_spec(spec: &ModelSpec, path: PathBuf) -> Self {
         // El manifest filtra y reasigna todas las clases en SafeDetector.
         Self {
+            deepforest: spec.output_format == "deepforest",
             preprocess: Some(spec.preprocess),
             only_class: None,
             imgsz: spec.imgsz.max(16),
@@ -520,7 +528,11 @@ impl OnnxDetector {
         let builder = ort::session::Session::builder(env).map_err(|e| e.to_string())?;
         let mut builder = if directml {
             builder
-                .with_execution_providers([ort::ep::DirectML::default().build()])
+                .with_parallel_execution(false)
+                .map_err(|e| e.to_string())?
+                .with_memory_pattern(false)
+                .map_err(|e| e.to_string())?
+                .with_execution_providers([ort::ep::DirectML::default().build().error_on_failure()])
                 .map_err(|e| e.to_string())?
         } else {
             builder
@@ -536,45 +548,43 @@ impl OnnxDetector {
         }
         // ONNX Runtime por carga dinámica: la DLL va junto al .exe (o ORT_DYLIB_PATH).
         let env = ort_env()?;
-        let (sess, provider) = match self.open_session(&env, cfg!(windows)) {
-            Ok(s) => (
-                s,
-                if cfg!(windows) {
-                    "DmlExecutionProvider"
-                } else {
-                    "CPUExecutionProvider"
-                },
-            ),
-            Err(e) => {
-                if !cfg!(windows) {
-                    return Err(e);
+        let warmup = |dml: bool| -> Result<ort::session::Session, String> {
+            let mut session = self.open_session(&env, dml)?;
+            let side = self.imgsz as usize;
+            let blank = ort::value::Tensor::from_array((
+                [1usize, 3, side, side],
+                vec![0.0f32; 3 * side * side],
+            ))
+            .map_err(|e| e.to_string())?;
+            for _ in 0..WARMUP_RUNS {
+                let _guard = infer_lock().lock().unwrap_or_else(|e| e.into_inner());
+                let outputs = session
+                    .run(ort::inputs![blank.view()])
+                    .map_err(|e| e.to_string())?;
+                if self.deepforest {
+                    crown_rows(&outputs)?;
+                } else if outputs.len() != 1
+                    || !matches!(
+                        outputs[0]
+                            .try_extract_array::<f32>()
+                            .map_err(|e| e.to_string())?
+                            .shape(),
+                        [1, _, 6] | [_, 6]
+                    )
+                {
+                    return Err("Salida ONNX incompatible".into());
                 }
-                let s = self.open_session(&env, false)?;
-                (s, "CPUExecutionProvider")
             }
+            Ok(session)
         };
-        // Calentar: con DirectML también puede fallar el primer run (un op sin soporte).
-        let blank = ort::value::Tensor::from_array((
-            [1usize, 3, self.imgsz as usize, self.imgsz as usize],
-            vec![0.0f32; 3 * self.imgsz as usize * self.imgsz as usize],
-        ))
-        .map_err(|e| e.to_string())?;
-        let mut sess = sess;
-        for _ in 0..WARMUP_RUNS {
-            let _g = infer_lock().lock().unwrap_or_else(|e| e.into_inner());
-            let outputs = sess
-                .run(ort::inputs!["images" => blank.view()])
-                .map_err(|e| e.to_string())?;
-            if outputs.len() != 1 {
-                return Err("se esperaba una salida de cajas".into());
+        let (sess, provider) = if cfg!(windows) {
+            match warmup(true) {
+                Ok(s) => (s, "DmlExecutionProvider"),
+                Err(_) => (warmup(false)?, "CPUExecutionProvider"),
             }
-            let arr = outputs[0]
-                .try_extract_array::<f32>()
-                .map_err(|e| e.to_string())?;
-            if !matches!(arr.shape(), [1, _, 6] | [_, 6]) {
-                return Err("salida ONNX incompatible, se requieren filas de seis valores".into());
-            }
-        }
+        } else {
+            (warmup(false)?, "CPUExecutionProvider")
+        };
         *self.provider.lock().unwrap() = provider.into();
         *self.sess.lock().unwrap() = Some(sess);
         self.available.store(true, Ordering::Relaxed);
@@ -623,6 +633,29 @@ fn ort_env() -> Result<Arc<ort::environment::Environment>, String> {
     .clone()
 }
 
+fn crown_rows(output: &ort::session::SessionOutputs<'_>) -> Result<Vec<f32>, String> {
+    if output.len() != 2 {
+        return Err("DeepForest · faltan cajas o scores".into());
+    }
+    let boxes = output[0]
+        .try_extract_array::<f32>()
+        .map_err(|e| e.to_string())?;
+    let scores = output[1]
+        .try_extract_array::<f32>()
+        .map_err(|e| e.to_string())?;
+    if scores.ndim() != 1 || boxes.shape() != [scores.len(), 4] {
+        return Err("DeepForest · dimensiones incompatibles".into());
+    }
+    let mut rows = Vec::with_capacity(scores.len() * 6);
+    for (b, &score) in boxes.outer_iter().zip(scores.iter()) {
+        if score.is_finite() && b.iter().all(|v| v.is_finite()) {
+            rows.extend(b.iter().copied());
+            rows.extend([score, 0.]);
+        }
+    }
+    Ok(rows)
+}
+
 impl Detector for OnnxDetector {
     fn load(&self) -> bool {
         let _guard = self.load_lock.lock().unwrap();
@@ -664,13 +697,19 @@ impl Detector for OnnxDetector {
             let outputs = {
                 // DirectML en iGPU AMD: dos Run() concurrentes tumban el driver.
                 let _g = infer_lock().lock().unwrap_or_else(|e| e.into_inner());
-                sess.run(ort::inputs!["images" => tensor.view()])
+                sess.run(ort::inputs![tensor.view()])
                     .map_err(|e| e.to_string())?
             };
-            let arr = outputs[0]
-                .try_extract_array::<f32>()
-                .map_err(|e| e.to_string())?;
-            let flat: Vec<f32> = arr.iter().copied().collect();
+            let flat = if self.deepforest {
+                crown_rows(&outputs)?
+            } else {
+                outputs[0]
+                    .try_extract_array::<f32>()
+                    .map_err(|e| e.to_string())?
+                    .iter()
+                    .copied()
+                    .collect()
+            };
             return Ok(postprocess_stretch(
                 &flat,
                 sx,
@@ -690,7 +729,7 @@ impl Detector for OnnxDetector {
         };
         let outputs = {
             let _g = infer_lock().lock().unwrap_or_else(|e| e.into_inner());
-            sess.run(ort::inputs!["images" => tensor.view()])
+            sess.run(ort::inputs![tensor.view()])
                 .map_err(|e| e.to_string())?
         };
         let arr = outputs[0]
@@ -920,6 +959,7 @@ impl DetectionWorker {
 
     /// Un ciclo: detecta el frame vigente y publica. Devuelve si hubo inferencia.
     fn cycle(&self, base: Instant) -> Result<bool, String> {
+        let sampled_at = Instant::now();
         let Some((data, w, h)) = (self.frame_provider)() else {
             return Ok(false);
         };
@@ -965,6 +1005,7 @@ impl DetectionWorker {
             fps: 0.0,
         });
         *self.latest_result.lock().unwrap() = Some(DetectionResult {
+            sampled_at,
             seq,
             boxes,
             confirmed,
@@ -989,6 +1030,7 @@ pub struct DetectionService {
     detectors: Mutex<Vec<Arc<dyn Detector>>>,
     hz: f64,
     worker: Mutex<Option<Arc<DetectionWorker>>>,
+    loaders: Mutex<Vec<std::thread::JoinHandle<()>>>,
     /// Flag del worker actual (uno nuevo por arranque).
     stop_flag: Mutex<Option<Arc<AtomicBool>>>,
     pub tracker: Arc<Mutex<EncounterTracker>>,
@@ -1006,6 +1048,7 @@ impl DetectionService {
             detectors: Mutex::new(detectors),
             hz: RATE_HZ,
             worker: Mutex::new(None),
+            loaders: Mutex::new(Vec::new()),
             stop_flag: Mutex::new(None),
             tracker: Arc::new(Mutex::new(EncounterTracker::new())),
             events_tx,
@@ -1059,13 +1102,21 @@ impl DetectionService {
     /// Carga el modelo en segundo plano al abrir la app (como el original).
     pub fn preload(self: &Arc<Self>) {
         let all = self.detectors.lock().unwrap().clone();
-        let _ = std::thread::Builder::new()
+        if all.is_empty() {
+            return;
+        }
+        let mut jobs = self.loaders.lock().unwrap();
+        jobs.retain(|job| !job.is_finished());
+        if let Ok(job) = std::thread::Builder::new()
             .name("cometa-detect-preload".into())
             .spawn(move || {
                 for d in all {
                     d.load();
                 }
-            });
+            })
+        {
+            jobs.push(job);
+        }
     }
 
     pub fn apply(&self, on: bool, conf: f64) {
@@ -1163,6 +1214,16 @@ impl DetectionService {
     }
 }
 
+impl Drop for DetectionService {
+    fn drop(&mut self) {
+        // The dynamic runtime must outlive both inference and model warm-up.
+        self.stop();
+        for job in self.loaders.get_mut().unwrap().drain(..) {
+            let _ = job.join();
+        }
+    }
+}
+
 /// Una inferencia sobre un frame sintético para `--selftest`; nunca falla el dev sin modelo.
 pub fn selftest_line() -> String {
     let catalog = Catalog::load();
@@ -1206,6 +1267,13 @@ mod tests {
         assert!(x[(SIZE * SIZE) as usize + center] < 1e-6);
     }
 
+    #[test]
+    fn stretch_channels_are_planar() {
+        let (x, _, _) = preprocess_stretch_sized(&[255, 0, 127], 1, 1, 16);
+        assert!(x[..256].iter().all(|&v| v == 1.));
+        assert!(x[256..512].iter().all(|&v| v == 0.));
+        assert!(x[512..].iter().all(|&v| (v - 127. / 255.).abs() < 1e-6));
+    }
     #[test]
     fn postprocess_stretch_maps_back_to_frame_coordinates() {
         // Frame 1280x640 → tensor 640x640: sx=sy=0.5. La caja [100,50,200,100]

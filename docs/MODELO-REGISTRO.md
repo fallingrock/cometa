@@ -4,14 +4,14 @@ Qué modelos de detección conoce Cometa, de dónde vienen, con qué licencia y 
 
 ## Lo que hay que saber antes
 
-- La versión 0.7.0 en desarrollo incorpora el catálogo. F2 permite descargar YOLO26n RGB o importar archivos por SHA-256. Los pesos y las DLL del motor siguen fuera del ejecutable.
+- La versión 0.8.0 en desarrollo incorpora el catálogo. En **F2 → Tienda de modelos** hay cinco descargas opcionales. **Probar** verifica la ejecución en el equipo y muestra la mediana de tres mediciones. Los pesos y las DLL del motor siguen fuera del ejecutable.
 - Los modelos viven en `models/` junto al ejecutable (`COMETA_MODELS_DIR` cambia la carpeta). `models/manifest.json` está versionado; el repo no tiene ningún `.onnx` (ni las releases los incluyen).
 - Si el modelo o la DLL de ONNX Runtime no cargan, la app sigue funcionando y no se dibuja ninguna caja. Con la detección activada, el chip de VISIÓN muestra «no disponible: <motivo>»; una tarjeta de modelo con fichero ausente o hash distinto aparece deshabilitada con el motivo en su subtítulo.
 - El motor es ONNX Runtime: DirectML en Windows, con CPU como alternativa si falla; fuera de Windows, solo CPU.
 
 ## Catálogo (`models/manifest.json`)
 
-Hay ocho entradas y cuatro hashes de referencia. Los archivos con hash incorrecto quedan fuera del motor. El estado **Verificado** confirma la identidad del archivo. Para comprobar la ejecución hay que observar el proveedor y la frecuencia de inferencia en [Visión](vision.md).
+Hay doce entradas y ocho hashes de referencia. Las cinco descargas integradas tienen una revisión, un tamaño y un SHA-256 fijos. Los archivos con hash incorrecto quedan fuera del motor. El estado **Verificado** confirma la identidad del archivo. Para comprobar la ejecución hay que observar el proveedor y la frecuencia de inferencia en [Visión](vision.md).
 
 | `id` | Archivo | Tarea | Clases (orden del manifest) | Entrada | Umbral (declarativo) | Preproceso | Proveedores | Licencia declarada |
 |---|---|---|---|---|---|---|---|---|
@@ -23,13 +23,20 @@ Hay ocho entradas y cuatro hashes de referencia. Los archivos con hash incorrect
 | `m2-copas` | `m2-copas.onnx` | point-detect | copa | 1024 | 0.30 | `letterbox114` | cpu | Apache-2.0 |
 | `m3-especie` | `m3-especie.onnx` | classify | pino, encina, roble, alcornoque, otra | 224 | 0.40 | `stretch_imagenet_in_graph` | cpu | Apache-2.0 |
 | `m4-salud` | `m4-salud.onnx` | classify | sano, estresado, seco | 224 | 0.40 | `stretch_imagenet_in_graph` | cpu | Apache-2.0 |
+| `forest-fire` | `forest-fire-03e53bbf9.onnx` | detect | humo, fuego | 640 | 0.25 | `letterbox114` | directml, cpu | AGPL-3.0 (ONNX) |
+| `forest-crowns` | `forest-crowns-2e7f4599b.onnx` | detect | copa | 448 | 0.25 | `stretch_imagenet_in_graph` | directml, cpu | MIT |
+| `tree-photo` | `tree-photo-f0fbefd19.onnx` | classify | 71 especies y otra | 252 | 3 sugerencias | `center_imagenet` | directml, cpu | CC BY-NC 4.0 |
+| `leaf-photo` | `leaf-photo-6f742c5f3.onnx` | classify | 38 combinaciones de cultivo y estado | 224 | 3 sugerencias | `center_imagenet` | directml, cpu | Sin licencia declarada |
 
 ### Disponibilidad y modos
 
 - **Vigilancia**. El [export RGB de YOLO26n](https://huggingface.co/flotek/yolo26n-onnx/tree/7f58af7369f612d0ce97faacf70cea4ba44d4404) ocupa 5 040 417 bytes. La descarga está fijada a esa revisión y al SHA-256 de `models/manifest.json`. La salida COCO se agrupa en persona (0), vehículo (1–8) y animal (14–23). El resto se descarta. La prueba del capítulo de bisontes reconoce la categoría animal en CPU y DirectML. No mide precisión ni identifica la especie.
 - **BAMBI**. El hash corresponde a una copia térmica experimental de 40 934 604 bytes. No acredita rendimiento con la cámara RGB.
-- **Incendio**. M1 está declarado como preferido para Vigilancia e Incendio. No se distribuye ni se ha verificado un peso M1. Las marcas de humo y fuego de la demo son guías.
-- **Censo**. Las tareas de puntos y clasificación de M2, M3 y M4 no tienen motor en directo. F2 muestra ese estado e impide activarlas.
+- **Incendio** usa [Fire & Smoke](https://huggingface.co/DarshanM0di/fireandsmoke). Su exportación ONNX indica AGPL-3.0 y el repositorio de origen indica MIT. M1 queda como opción externa sin pesos verificados.
+- **Censo** usa [DeepForest](https://huggingface.co/lambdaz2404/aerial-tree-detection-and-counting-deepforest) para localizar posibles copas. La prueba sobre una imagen calcula el verdor relativo (ExG) por recuadro. La iluminación y las sombras alteran ese valor.
+- **Especies de árboles** usa [French Trees](https://huggingface.co/Maximaxou2/french-trees-vit-small) en un primer plano. La clase `other` permite indicar que la foto queda fuera de las especies conocidas. La ficha de origen indica CC BY-NC 4.0.
+- **Daños en hojas** usa [PlantVillage](https://huggingface.co/baovm/plantvillage-efficientnetv2s) con fotos cercanas de cultivos. El repositorio de pesos carece de licencia declarada. Revisa las [condiciones de los modelos](../THIRD-PARTY.md#field-catalogue-in-08).
+- M2, M3 y M4 son fichas antiguas sin motor compatible. Las dos clasificaciones nuevas se ejecutan a petición sobre una imagen. Sus resultados requieren revisión y no constituyen un diagnóstico forestal.
 
 Se pueden elegir varios detectores compatibles. Los índices locales se normalizan a nombres compartidos. El filtro por modo se aplica antes del seguimiento y del registro de avistamientos. Si se desconoce el orden de clases de un export hay que comprobarlo antes de interpretar una etiqueta.
 
@@ -46,7 +53,7 @@ El catálogo incluye los dos hashes de estas exportaciones. Sus tamaños no se h
 
 Ambos tienen entrada `[1,3,640,640]` y salida `[1,300,6]` (x1, y1, x2, y2, conf, clase, en píxeles del canvas 640). Paridad PyTorch↔ONNX verificada: diff 0.0 con el mismo tensor.
 
-El [catálogo oficial de DroneMegaDetector](https://github.com/ConservationDronesAI/DroneMegaDetector#model-categories) asigna 0 a persona, 1 a animal y 2 a vehículo. MDV6 asigna 0 a animal, 1 a persona y 2 a vehículo. La 0.7.0 corrige el orden para el archivo RF-DETR conocido incluso al cargar un catálogo anterior.
+El [catálogo oficial de DroneMegaDetector](https://github.com/ConservationDronesAI/DroneMegaDetector#model-categories) asigna 0 a persona, 1 a animal y 2 a vehículo. MDV6 asigna 0 a animal, 1 a persona y 2 a vehículo. La 0.8.0 corrige el orden para el archivo RF-DETR conocido incluso al cargar un catálogo anterior.
 
 Latencia medida en CPU de un Mac con chip M (4 hilos de ORT): MDV6 p50 148 ms / p95 184 ms; RF-DETR p50 346 ms / p95 528 ms (a su resolución nativa de 1280: 2210 ms). No son cifras de la app en Windows ni con DirectML.
 
@@ -84,7 +91,7 @@ La exportación nativa `RFDETRMedium().export()` de rfdetr 1.9 deja dos salidas 
 ## Cómo busca Cometa los modelos
 
 1. Cometa lee `models/manifest.json` o `COMETA_MANIFEST` si existe. El catálogo incorporado aporta las fichas que falten y completa hashes antiguos de archivos conocidos. Si el manifest es inválido, se usa el incorporado y se muestra un aviso.
-2. La ficha de la descarga RGB siempre proviene del ejecutable. La importación comprueba el SHA-256 antes de copiar y antes de publicar el archivo definitivo.
+2. Las fichas de las cinco descargas siempre provienen del ejecutable. La actualización de modelos usa las revisiones fijadas en el catálogo de cada versión. La importación comprueba el SHA-256 antes de copiar y antes de publicar el archivo definitivo.
 3. Se validan tarea, formato, nombre, existencia, tamaño y hash cuando corresponda. Sin selección explícita se busca el modelo heredado disponible o el predeterminado del catálogo y, en su defecto, el primero disponible.
 
 ## Añade tu modelo
@@ -98,19 +105,19 @@ Añadir una entrada al manifest no requiere recompilar: copia el `.onnx` a `mode
 | `file` | sí | Nombre de archivo ONNX sin directorios, compuesto por letras ASCII, números, punto, guion o guion bajo. |
 | `sha256` | recomendado | Integridad. Si no coincide, el modelo se marca no disponible. |
 | `size_bytes` | no | Comprobación rápida antes del hash. |
-| `task` | sí | `detect`, `point-detect` o `classify` (las dos últimas, sin implementación propia hoy). |
-| `classes` | sí en `detect` | En el orden de salida del modelo: el índice es el id de clase. |
+| `task` | sí | `detect` para vídeo o foto y `classify` para los clasificadores de foto admitidos. `point-detect` queda reservado. |
+| `classes` | sí para vídeo y clasificadores | Etiquetas en el orden de salida del modelo. En los clasificadores debe coincidir con el número de logits. |
 | `imgsz` | sí | Tamaño de entrada de 1 a 2048. El calentamiento usa este valor. |
-| `conf_threshold` | no (0.25) | No se aplica hoy: el umbral lo fija el ajuste global de VISIÓN (por defecto 0,25). |
-| `preprocess` | sí | `letterbox114` o `stretch_imagenet_in_graph`. Enum cerrado. |
-| `output_format` | no (`yolo-end2end`) | El motor admite `yolo-end2end`, `yolo-coco80` y `rfdetr` con salida de seis columnas. |
+| `conf_threshold` | no (0.25) | Se usa al probar un detector en la tienda. En directo se usa el umbral global de Visión. |
+| `preprocess` | sí | `letterbox114`, `stretch_imagenet_in_graph` o `center_imagenet` para los clasificadores de foto. |
+| `output_format` | no (`yolo-end2end`) | Seis columnas en `yolo-end2end`, `yolo-coco80` y `rfdetr`. `deepforest` usa cajas y puntuaciones separadas. `tree-logits` y `leaf-logits` se reservan para los dos clasificadores. |
 | `providers` | no (`directml`, `cpu`) | Informativo hoy: Windows intenta DirectML y luego CPU; fuera de Windows, CPU. |
 | `default` | no | Preferencia de catálogo para un modelo disponible. |
 | `license` | recomendado | Licencia de los pesos; se muestra bajo las tarjetas al pasar el ratón o pulsar, para modelos disponibles («sin licencia» si falta). |
 
 Un campo desconocido es un **error de parseo** (a propósito: mejor fallar que cargar con el preproceso equivocado). También es error un manifest vacío, un `id` duplicado, `imgsz` 0 o un `detect` sin clases.
 
-El modelo debe tener entrada llamada `images` y salida `[1,300,6]` ya con NMS aplicado: Cometa no hace NMS.
+El motor pasa un único tensor RGB de forma `[1, 3, alto, ancho]` por posición. Los modelos de seis columnas deben incluir el filtrado de cajas en el grafo. DeepForest necesita el adaptador de dos salidas. Los clasificadores usan un recorte central, normalización ImageNet y una salida `[1, clases]`. La tienda solo ofrece las descargas incluidas en la aplicación.
 
 Calcular el SHA-256 (en minúsculas; la comparación ignora mayúsculas):
 
@@ -139,7 +146,7 @@ Cometa es GPL-3.0-only. Los modelos **no** van en el repo ni en las releases (`T
 
 ## Limitaciones conocidas
 
-- **Nombre del modelo en el JSON del avistamiento:** con modelos del manifest no es fiable (los avistamientos manuales guardan siempre «YOLO»).
+- En el JSON de cada avistamiento automático, `model` identifica los detectores activos separados por `+`. Con varios motores, la lista describe la sesión de análisis y no atribuye cada caja a un modelo concreto. Las marcas manuales llevan `Manual`.
 - **YOLO sin validar en campo.** M1 y `yolo26m-bambi` no tienen cifras de validación publicadas aquí; la detección es experimental y cada aviso debe revisarse.
 - Las latencias de arriba son de CPU de Mac, no de la app en Windows. La cadencia objetivo de inferencia es 12 Hz; el chip de VISIÓN muestra los fps reales.
 

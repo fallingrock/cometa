@@ -59,7 +59,7 @@ pub fn clean_pos(pos: Option<(f64, f64)>) -> (Option<f64>, Option<f64>) {
     if !lat.is_finite() || !lon.is_finite() {
         return (None, None);
     }
-    if lat.abs() < 1e-6 || lon.abs() < 1e-6 || lat.abs() > 90.0 || lon.abs() > 180.0 {
+    if (lat.abs() < 1e-6 && lon.abs() < 1e-6) || lat.abs() > 90.0 || lon.abs() > 180.0 {
         return (None, None);
     }
     let round6 = |v: f64| (v * 1e6).round() / 1e6;
@@ -268,7 +268,7 @@ impl SightingStore {
         if self.closed.swap(true, Ordering::Relaxed) {
             return;
         }
-        let _ = self.jobs.try_send(Job::Quit);
+        let _ = self.jobs.send(Job::Quit);
         if let Some(t) = self.thread.lock().unwrap().take() {
             let _ = t.join();
         }
@@ -455,6 +455,7 @@ mod tests {
 
     #[test]
     fn clean_pos_rules() {
+        assert_eq!(clean_pos(Some((42., 0.))), (Some(42.), Some(0.)));
         assert_eq!(clean_pos(None), (None, None));
         assert_eq!(clean_pos(Some((0.0, 0.0))), (None, None));
         assert_eq!(clean_pos(Some((91.0, 0.5))), (None, None));

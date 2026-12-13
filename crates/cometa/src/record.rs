@@ -1,0 +1,444 @@
+//! Two local video tracks and one timestamped metadata stream. Never wait for
+//! an encoder on the UI thread. Congestion drops a pair, not a single track.
+use crate::{app::CometaApp, layout::*};
+use ab_glyph::{Font, FontRef, ScaleFont};
+use cometa_core::{
+    mp4::Writer,
+    session::{Snapshot, Stage},
+    video::RgbFrame,
+};
+use serde::Serialize;
+use std::{
+    io::Write,
+    path::PathBuf,
+    sync::{mpsc, Arc},
+    thread,
+    time::Instant,
+};
+
+#[derive(Serialize)]
+struct Mark {
+    label: String,
+    xyxy: [f64; 4],
+    confidence: f64,
+    confirmed: bool,
+}
+#[derive(Serialize)]
+struct Sample {
+    pts_ms: i64,
+    dropped_pairs: u64,
+    source: &'static str,
+    battery: Option<u8>,
+    heading_deg: Option<f64>,
+    altitude_m: Option<f64>,
+    speed_ms: Option<f64>,
+    roll: Option<f64>,
+    pitch: Option<f64>,
+    gps_lat_lon: Option<[f64; 2]>,
+    rx_age_s: Option<f64>,
+    vision_age_ms: Option<u128>,
+    models: Vec<String>,
+    marks: Vec<Mark>,
+    layout: Layout,
+    hud: bool,
+    fps: f32,
+}
+pub fn fix(s: &Snapshot) -> Option<[f64; 2]> {
+    let o = s.osd.as_ref()?;
+    (s.stage == Stage::Live
+        && o.sats > 0
+        && (s.method == "crsf" || o.gps_used)
+        && !s.link_age_s.is_some_and(|age| age > 4.)
+        && (s.method == "crsf" || !s.osd_age_s.is_some_and(|age| age > 4.))
+        && (-90.0..=90.0).contains(&o.lat)
+        && (-180.0..=180.0).contains(&o.lon)
+        && (o.lat != 0. || o.lon != 0.))
+        .then_some([o.lat, o.lon])
+}
+struct Pair {
+    frame: Arc<RgbFrame>,
+    data: Sample,
+}
+type Outcome = Result<(PathBuf, u64), String>;
+#[derive(Default)]
+pub struct Recorder {
+    // Only the native stream we started alongside this pair can be stopped with it.
+    pub native: Option<PathBuf>,
+    tx: Option<mpsc::SyncSender<Pair>>,
+    worker: Option<thread::JoinHandle<Outcome>>,
+    epoch: Option<Instant>,
+    pts: i64,
+    lost: u64,
+}
+impl Recorder {
+    pub fn active(&self) -> bool {
+        self.tx.is_some()
+    }
+    pub fn start(&mut self, root: PathBuf) -> Result<(), String> {
+        if self.worker.is_some() {
+            return Err("Finalizando la grabación anterior".into());
+        }
+        let (tx, rx) = mpsc::sync_channel(4);
+        self.worker = Some(
+            thread::Builder::new()
+                .name("cometa-video-pair".into())
+                .spawn(move || encode(root, rx).map_err(|e| e.to_string()))
+                .map_err(|e| e.to_string())?,
+        );
+        self.epoch = None;
+        self.pts = -1;
+        self.lost = 0;
+        self.tx = Some(tx);
+        Ok(())
+    }
+    pub fn stop(&mut self) {
+        self.tx = None;
+    }
+    pub fn poll(&mut self) -> Option<Outcome> {
+        if !self.worker.as_ref()?.is_finished() {
+            return None;
+        }
+        self.stop();
+        let result = self
+            .worker
+            .take()?
+            .join()
+            .unwrap_or_else(|_| Err("Error de grabación".into()));
+        Some(result.map(|(path, _)| (path, self.lost)))
+    }
+    pub fn close(&mut self) {
+        self.stop();
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+    fn submit(&mut self, frame: Arc<RgbFrame>, mut data: Sample, now: Instant) {
+        let Some(tx) = &self.tx else { return };
+        let base = *self.epoch.get_or_insert(now);
+        self.pts = (now.duration_since(base).as_millis() as i64).max(self.pts + 1);
+        data.pts_ms = self.pts;
+        data.dropped_pairs = self.lost;
+        if tx.try_send(Pair { frame, data }).is_err() {
+            self.lost += 1;
+        }
+    }
+}
+impl Drop for Recorder {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
+pub fn capture(app: &mut CometaApp, now: Instant) {
+    if !app.recorder.active() {
+        return;
+    }
+    let Some(f) = app.last_rgb.clone() else {
+        return;
+    };
+    let s = &app.snapshot;
+    let crsf = s.method == "crsf";
+    let external = app.capture.is_some();
+    let live =
+        s.stage == Stage::Live && (!external || crsf) && !s.link_age_s.is_some_and(|a| a > 4.);
+    let osd = s
+        .osd
+        .as_ref()
+        .filter(|_| live && (!crsf || s.osd_age_s.is_some()));
+    let mut data = Sample {
+        pts_ms: 0,
+        dropped_pairs: 0,
+        source: match (external, s.method.as_str()) {
+            (true, _) => "HDMI",
+            (false, "test") => "TEST",
+            _ => "LIVE",
+        },
+        heading_deg: s.heading_deg.filter(|_| live),
+        speed_ms: s.speed_ms.filter(|_| live),
+        altitude_m: osd.filter(|_| !crsf).map(|o| o.height_m),
+        battery: s.batt.filter(|_| live).map(|b| b.soc),
+        roll: osd.map(|o| o.roll),
+        pitch: osd.map(|o| o.pitch),
+        gps_lat_lon: fix(s).filter(|_| live),
+        rx_age_s: s.link_age_s,
+        marks: vec![],
+        models: vec![],
+        vision_age_ms: None,
+        layout: app.layout.current(),
+        hud: app.settings.hud,
+        fps: app.fps,
+    };
+    if app.settings.detect {
+        data.models = crate::models::active(app);
+        if let Some(res) = app
+            .detection
+            .as_ref()
+            .and_then(|d| d.latest_result())
+            .filter(|r| {
+                r.sampled_at.elapsed().as_millis() <= 500 && (r.w, r.h) == (f.width, f.height)
+            })
+        {
+            let names = cometa_core::detect::DetectorClasses::shared();
+            data.vision_age_ms = Some(res.sampled_at.elapsed().as_millis());
+            for (i, b) in res.boxes.iter().enumerate() {
+                let Some(name) = names.get(b[5] as usize) else {
+                    continue;
+                };
+                if app.settings.detect_mode.shows(name) {
+                    data.marks.push(Mark {
+                        label: name.clone(),
+                        xyxy: [b[0], b[1], b[2], b[3]],
+                        confidence: b[4],
+                        confirmed: res.confirmed.contains(&i),
+                    });
+                }
+            }
+        }
+    }
+    app.recorder.submit(f, data, now);
+}
+fn encode(
+    root: PathBuf,
+    rx: mpsc::Receiver<Pair>,
+) -> Result<(PathBuf, u64), Box<dyn std::error::Error>> {
+    let first = rx.recv().map_err(|_| "Sin fotogramas")?;
+    let (w, h) = (first.frame.width, first.frame.height);
+    let name = chrono::Local::now()
+        .format("video-%Y%m%d-%H%M%S-%3f")
+        .to_string();
+    std::fs::create_dir_all(&root)?;
+    let dir = root.join(format!("{name}.partial"));
+    std::fs::create_dir(&dir)?;
+    let mut plain = Writer::new(&dir.join("clean.mp4"), w, h)?;
+    let mut hud = Writer::new(&dir.join("hud.mp4"), w, h)?;
+    let mut meta = std::io::BufWriter::new(std::fs::File::create(dir.join("timeline.jsonl"))?);
+    let font = FontRef::try_from_slice(include_bytes!("../assets/fonts/GeistMono-SemiBold.ttf"))?;
+    let mut pixels = Vec::new();
+    let mut changed = false;
+    let mut dropped = 0;
+    for Pair { frame, data } in std::iter::once(first).chain(rx) {
+        if (w, h) != (frame.width, frame.height) {
+            changed = true;
+            break;
+        }
+        plain.append(&frame.rgb, data.pts_ms)?;
+        pixels.clone_from(&frame.rgb);
+        Painter {
+            pixels: &mut pixels,
+            w: w as i32,
+            h: h as i32,
+            font: &font,
+        }
+        .draw(&data);
+        hud.append(&pixels, data.pts_ms)?;
+        serde_json::to_writer(&mut meta, &data)?;
+        meta.write_all(b"\n")?;
+        dropped = data.dropped_pairs;
+    }
+    plain.finish()?;
+    hud.finish()?;
+    meta.flush()?;
+    drop(meta);
+    let target = root.join(name);
+    std::fs::rename(dir, &target)?;
+    if changed {
+        return Err("Cambio de resolución · Se guardó el tramo anterior".into());
+    }
+    Ok((target, dropped))
+}
+
+struct Painter<'a> {
+    pixels: &'a mut [u8],
+    w: i32,
+    h: i32,
+    font: &'a FontRef<'static>,
+}
+const MINT: [u8; 3] = [157, 237, 204];
+const GOLD: [u8; 3] = [255, 186, 81];
+impl Painter<'_> {
+    fn dot(&mut self, x: i32, y: i32, color: [u8; 3]) {
+        if x >= 0 && y >= 0 && x < self.w && y < self.h {
+            let i = ((y * self.w + x) * 3) as usize;
+            self.pixels[i..i + 3].copy_from_slice(&color);
+        }
+    }
+    fn label(&mut self, x: i32, y: i32, text: &str, color: [u8; 3]) {
+        let px = (self.h as f32 / 36.).clamp(12., 32.);
+        let font = self.font.as_scaled(px);
+        let width = (text.chars().count() as f32 * font.h_advance(font.glyph_id('M'))) as i32;
+        let left = (x - width / 2).clamp(4, (self.w - width - 5).max(4));
+        let top = (y - px as i32 / 2).clamp(3, (self.h - px as i32 - 4).max(3));
+        for y in top - 2..top + px as i32 + 2 {
+            for x in left - 4..left + width + 4 {
+                self.dot(x, y, [10, 15, 14]);
+            }
+        }
+        let mut cursor = left as f32;
+        for c in text.chars() {
+            let id = font.glyph_id(c);
+            if let Some(shape) = font.outline_glyph(
+                id.with_scale_and_position(px, ab_glyph::point(cursor, top as f32 + font.ascent())),
+            ) {
+                let bb = shape.px_bounds();
+                shape.draw(|x, y, v| {
+                    self.dot(
+                        bb.min.x as i32 + x as i32,
+                        bb.min.y as i32 + y as i32,
+                        color.map(|n| (n as f32 * v) as u8),
+                    )
+                });
+            }
+            cursor += font.h_advance(id);
+        }
+    }
+    fn draw(&mut self, d: &Sample) {
+        let w = self.w;
+        let h = self.h;
+        for mark in &d.marks {
+            let color = if mark.confirmed { GOLD } else { MINT };
+            let [x, y, u, v] = mark.xyxy.map(|n| n as i32);
+            for i in x.max(0)..u.min(w) {
+                self.dot(i, y, color);
+                self.dot(i, v, color);
+            }
+            for j in y.max(0)..v.min(h) {
+                self.dot(x, j, color);
+                self.dot(u, j, color);
+            }
+        }
+        // Paint labels after every outline so adjacent boxes don't cross the text.
+        let margin = (h / 36).clamp(12, 32);
+        for mark in &d.marks {
+            let color = if mark.confirmed { GOLD } else { MINT };
+            let [x, y, u, v] = mark.xyxy.map(|n| n as i32);
+            let above = y - margin;
+            let label_y = if above < h / 9 && v + margin < h {
+                v + margin
+            } else {
+                above
+            };
+            self.label(
+                x + (u - x) / 2,
+                label_y,
+                &format!("{} {:.0}%", mark.label, mark.confidence * 100.),
+                color,
+            );
+        }
+        let center = |i| {
+            let [x, y] = d.layout.anchor(i);
+            ((x * w as f32) as i32, (y * h as f32) as i32)
+        };
+        if d.hud && d.layout.enabled(HORIZON) {
+            if let (Some(roll), Some(pitch)) = (d.roll, d.pitch) {
+                let (x, y) = center(HORIZON);
+                let (s, c) = (-roll).to_radians().sin_cos();
+                let offset = (pitch / 60. * h as f64) as i32;
+                for i in -w / 7..=w / 7 {
+                    if i.abs() > w / 55 {
+                        let a = x + (i as f64 * c) as i32;
+                        let b = y + offset + (i as f64 * s) as i32;
+                        self.dot(a, b, [0; 3]);
+                        self.dot(a, b + 1, MINT);
+                    }
+                }
+            }
+        }
+        for (i, value) in [
+            (HEADING, d.heading_deg.map(|n| format!("HDG {n:03.0}°"))),
+            (ALT, d.altitude_m.map(|n| format!("{n:.1} m"))),
+            (SPEED, d.speed_ms.map(|n| format!("{:.1} km/h", n * 3.6))),
+            (BATT, d.battery.map(|n| format!("BAT {n}%"))),
+            (VIDEO, Some(format!("{h}p  {:.0} fps", d.fps))),
+            (
+                INFO,
+                d.rx_age_s.map(|age| format!("RX {:.0} ms", age * 1000.)),
+            ),
+        ] {
+            if let Some(text) = value.filter(|_| d.hud && d.layout.enabled(i)) {
+                let (x, y) = center(i);
+                self.label(x, y, &text, MINT);
+            }
+        }
+        self.label(
+            w / 11,
+            h / 24,
+            &format!(
+                "{}  {:02}:{:02}",
+                d.source,
+                d.pts_ms / 60000,
+                d.pts_ms / 1000 % 60
+            ),
+            GOLD,
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn no_fix_from_a_lonely_coordinate() {
+        let mut s = cometa_core::demo::demo_snapshot();
+        s.stage = Stage::Live;
+        let o = s.osd.as_mut().unwrap();
+        o.lon = 0.;
+        o.lat = 43.;
+        o.gps_used = true;
+        o.sats = 6;
+        assert_eq!(fix(&s), Some([43., 0.]));
+        s.osd.as_mut().unwrap().sats = 0;
+        assert_eq!(fix(&s), None);
+    }
+    #[test]
+    fn mp4_tracks_share_a_single_clock_and_metadata() {
+        let dir = std::env::var_os("COMETA_PAIR_TEST").map(PathBuf::from);
+        let root = dir.clone().unwrap_or_else(|| {
+            std::env::temp_dir().join(format!("cometa-pair-{}", std::process::id()))
+        });
+        let (tx, rx) = mpsc::channel();
+        let f = Arc::new(cometa_core::demo::gradient_frame(640, 360));
+        for n in 0..24 {
+            let data = Sample {
+                pts_ms: n * 40 + if n > 10 { 50 } else { 0 },
+                dropped_pairs: 0,
+                source: "TEST",
+                battery: Some(73),
+                heading_deg: Some(53.),
+                altitude_m: Some(10.),
+                speed_ms: Some(4.),
+                roll: Some(4.),
+                pitch: Some(0.),
+                gps_lat_lon: None,
+                rx_age_s: Some(0.078),
+                vision_age_ms: Some(67),
+                models: vec!["test".into()],
+                marks: vec![Mark {
+                    label: "copa".into(),
+                    xyxy: [180., 90., 350., 170.],
+                    confidence: 0.83,
+                    confirmed: true,
+                }],
+                layout: Layout::default(),
+                hud: true,
+                fps: 25.,
+            };
+            tx.send(Pair {
+                frame: f.clone(),
+                data,
+            })
+            .unwrap();
+        }
+        drop(tx);
+        let (path, _) = encode(root.clone(), rx).unwrap();
+        let lines = std::fs::read_to_string(path.join("timeline.jsonl")).unwrap();
+        assert_eq!(lines.lines().count(), 24);
+        assert!(lines.contains("\"pts_ms\":970"));
+        assert_ne!(
+            std::fs::read(path.join("clean.mp4")).unwrap(),
+            std::fs::read(path.join("hud.mp4")).unwrap()
+        );
+        if dir.is_none() {
+            std::fs::remove_dir_all(root).unwrap();
+        }
+    }
+}

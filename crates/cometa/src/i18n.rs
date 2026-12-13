@@ -179,6 +179,11 @@ mod tests {
                 "Cerrar",
                 "Mantener 1 s",
                 "¿DESARMAR ELRS?",
+                "Descargar zona",
+                "Enlace y telemetría",
+                "Tienda de modelos",
+                "Grabación doble",
+                "Historial de misiones",
             ] {
                 assert_ne!(translate(word, lang), word, "{lang} {word}");
             }

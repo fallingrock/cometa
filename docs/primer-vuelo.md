@@ -113,7 +113,7 @@ Limitaciones a tener presentes:
 
 - La pérdida del mando hace sticks a neutro, pero el teclado sigue enviando órdenes. No es un estado seguro por sí mismo.
 - La vibración se manda al mando que acaba de desaparecer, así que puede no notarse.
-- La 0.7.0 en desarrollo inicia cada sesión ELRS en **SEGURO** y exige confirmación para pasar a control. **Gas mínimo** (L) se mantiene hasta cerrar la sesión. No hay aterrizaje automático en ELRS. Revisa las [limitaciones del perfil](field-preview.md#vídeo-y-mando-por-separado).
+- La 0.8.0 en desarrollo inicia cada sesión ELRS en **SEGURO** y exige confirmación para pasar a control. **Gas mínimo** (L) se mantiene hasta cerrar la sesión. No hay aterrizaje automático en ELRS. Revisa las [limitaciones del perfil](field-preview.md#vídeo-y-mando-por-separado).
 
 ## ATERRIZAR YA
 

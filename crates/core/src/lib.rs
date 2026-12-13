@@ -5,6 +5,7 @@
 //! (QuickConnect), `wifi` (AP oculto), `drivers` (trait DroneDriver + driver Neo,
 //! era `session`), `gamepad` (gilrs).
 
+pub mod atlas;
 pub mod ble;
 pub mod cred;
 pub mod cred_usb;
@@ -27,6 +28,8 @@ pub mod link_health;
 pub mod llm;
 pub mod logbuf;
 pub mod media;
+#[cfg(feature = "ffmpeg")]
+pub mod mp4;
 pub mod replay;
 pub mod sensor_link;
 /// Compatibilidad v0.1/v0.2: `session` era el motor del Neo; ahora vive en

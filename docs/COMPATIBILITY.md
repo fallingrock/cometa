@@ -23,12 +23,12 @@ BETAFPV is a manufacturer and Betaflight is flight-controller firmware. The [BET
 
 ## Experimental links and video inputs
 
-The [0.7.0 field preview](field-preview.md#two-independent-connections) adds a dedicated **Meteor75 Pro P1** profile for the P1 HD VRX Standard, an HDMI capture device and an independent CRSF radio interface. The full chain is awaiting bench tests. The Micro TX USB port alone is not a verified control interface. The following table distinguishes preview features from the current release.
+The [0.8.0 field preview](field-preview.md#two-independent-connections) adds a dedicated **Meteor75 Pro P1** profile for the P1 HD VRX Standard, an HDMI capture device and an independent CRSF radio interface. The **Equipment** picker and **Lab** check device names, telemetry, controller input and frame timing separately. The full chain is awaiting bench tests. The Micro TX USB port alone is not a verified control interface. The following table distinguishes preview features from the current release.
 
 | Input | What's available |
 |---|---|
-| **ExpressLRS / CRSF** | Simulated serial module tests only. In the 0.7.0 preview, the radio always starts in safe mode. Changing control state requires explicit confirmation. There is no automatic takeoff, landing or RTH. |
-| **External UVC capture** | The app can display a feed from a USB capture device. HUD overlays, Vision and stills can use that feed. In-app recording requires a supported driver stream. |
-| **Demo mode** | Use `cometa.exe --demo` without an aircraft. In 0.7.0, F9 starts or stops the field demo. |
+| **ExpressLRS / CRSF** | Simulated serial module tests only. In the 0.8.0 preview, the radio always starts in safe mode. Changing control state requires explicit confirmation. There is no automatic takeoff, landing or RTH. |
+| **External UVC capture** | Sources exposed by the operating system can feed the HUD, Vision and photos. The 0.8.0 preview adds dual MP4 recording from displayed frames. Individual adapters and end-to-end delay remain unverified. |
+| **Demo mode** | Use `cometa.exe --demo` without an aircraft. In 0.8.0, F9 starts or stops the field demo. |
 
 [Driver internals in Spanish](DRIVERS.md) · [Simulated tests](SITL.md) · [Installation](en/install.md)

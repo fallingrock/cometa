@@ -4,7 +4,7 @@ La pestaña **VISIÓN** (atajo **F2**) ejecuta un detector ONNX sobre el vídeo 
 
 ![Pestaña VISIÓN](img/vision-ajustes.jpg)
 
-> **Experimental**. La detección empieza apagada. La 0.7.0 en desarrollo añade una biblioteca local en F2 y una [demo de campo](field-preview.md#comprobación-de-visión). La versión publicada 0.6.0 no dispone del botón de descarga.
+> **Experimental**. La detección empieza apagada. La 0.8.0 en desarrollo añade la tienda en F2 y una [guía de campo](field-preview.md#comprobación-de-visión). La versión publicada 0.6.0 requiere instalación manual.
 
 ## Qué hace y qué no
 
@@ -16,16 +16,20 @@ La pestaña **VISIÓN** (atajo **F2**) ejecuta un detector ONNX sobre el vídeo 
 
 ## Qué necesitas y dónde ponerlo
 
-La release de Cometa publica solo `cometa.exe` y su `.sha256`. **No incluye ni modelos ni bibliotecas de inferencia.** Hay que colocarlos a mano.
+La versión 0.6.0 publica solo `cometa.exe` y su `.sha256`. **No incluye ni modelos ni bibliotecas de inferencia.** Hay que colocarlos a mano.
 
 | Qué | Dónde |
 |---|---|
 | ONNX Runtime | `onnxruntime.dll` (Windows) o `libonnxruntime.dylib` junto al exe, o la ruta indicada en la variable `ORT_DYLIB_PATH` |
 | DirectML (Windows, opcional) | `DirectML.dll` junto al exe |
 | Modelos `.onnx` | carpeta `models/` junto al exe (se cambia con `COMETA_MODELS_DIR`) |
-| Catálogo | Incluido en la 0.7.0. Puede ampliarse con `models/manifest.json` o `COMETA_MANIFEST`. |
+| Catálogo | Incluido en la 0.8.0. Puede ampliarse con `models/manifest.json` o `COMETA_MANIFEST`. |
 
-**F2 → Descargar RGB** obtiene el [modelo YOLO26n elegido para la demo](https://huggingface.co/flotek/yolo26n-onnx/tree/7f58af7369f612d0ce97faacf70cea4ba44d4404) por HTTPS. **Importar ONNX** solo admite un archivo que coincida por SHA-256 con una referencia incluida. **Verificar** relee la carpeta y vuelve a preparar los motores. El instalador no sobrescribe un archivo diferente con el mismo nombre.
+En la 0.8.0, **F2 → Tienda de modelos** ofrece cinco descargas. **Probar** usa la imagen de ejemplo. **Analizar foto** abre una imagen local y **Fotograma** toma la imagen de vídeo actual. La prueba muestra las predicciones, el proveedor y la mediana de tres ejecuciones en este equipo.
+
+![Tienda de modelos con descargas verificadas y pruebas sobre imágenes locales](img/field-store.jpg)
+
+**F2 → En directo → Descargar RGB** obtiene el [modelo YOLO26n elegido para la demo](https://huggingface.co/flotek/yolo26n-onnx/tree/7f58af7369f612d0ce97faacf70cea4ba44d4404) por HTTPS. **Importar ONNX** solo admite un archivo que coincida por SHA-256 con una referencia incluida. **Verificar** relee la carpeta y vuelve a preparar los motores. El instalador no sobrescribe un archivo diferente con el mismo nombre.
 
 1. Comprueba el archivo. **Verificado** indica coincidencia con el SHA-256. **Local · sin hash** indica que falta una referencia. Si hay un error de integridad, el modelo queda fuera de uso.
 2. Comprueba el motor. El nombre del proveedor en la biblioteca indica que se ha cargado. En Windows se intenta DirectML y hay una ruta CPU. Un archivo correcto puede necesitar bibliotecas adicionales.
@@ -33,11 +37,11 @@ La release de Cometa publica solo `cometa.exe` y su `.sha256`. **No incluye ni m
 
 ### Formato del modelo
 
-- ONNX con entrada llamada `images` y tensor `[1, 3, imgsz, imgsz]`.
-- Salida esperada `[1, 300, 6]`: `x1, y1, x2, y2, conf, clase`, en píxeles del lienzo y **sin NMS** (el modelo debe traerlo dentro).
-- Preprocesado, elegible por modelo en el manifest: `letterbox114` (letterbox con relleno 114, división /255) o `stretch_imagenet_in_graph` (estirado a `imgsz × imgsz`, con la normalización ImageNet dentro del ONNX; es el caso de RF-DETR).
+- Una entrada ONNX RGB en orden de canales, altura y anchura, con forma `[1, 3, imgsz, imgsz]`.
+- En YOLO y RF-DETR se espera una salida de seis columnas con las coordenadas de la caja, su puntuación y la clase. El modelo debe incluir NMS. DeepForest entrega cajas y puntuaciones en tensores separados.
+- Los detectores admiten `letterbox114` o `stretch_imagenet_in_graph`. Las fichas de foto con `center_imagenet` usan un recorte central y normalización ImageNet. El motor calcula las tres sugerencias con mayor puntuación.
 - El manifest rechaza campos desconocidos. Si `manifest.json` existe pero es inválido, se ignora y el aviso «manifest ignorado: …» aparece en VISIÓN › Avanzado · umbral (plegado por defecto). Los cambios del manifest exigen reiniciar.
-- Se comprueban tamaño y SHA-256 cuando figuran en el catálogo. Las entradas RGB, BAMBI, MegaDetector y RF-DETR llevan hash.
+- Ocho fichas incluyen SHA-256. Las cinco descargables comprueban también el tamaño y fijan la revisión en el ejecutable.
 
 El esquema completo del manifest, cómo añadir un modelo y las consideraciones de licencia están en [MODELO-REGISTRO.md](MODELO-REGISTRO.md).
 
@@ -51,7 +55,7 @@ El esquema completo del manifest, cómo añadir un modelo y las consideraciones 
 | Modo de detección | VISIÓN | Vigilancia |
 | Modelos activos | VISIÓN, tarjetas seleccionadas con un punto | Según el catálogo disponible y la selección guardada |
 
-**Vigilancia** agrupa personas, animales y vehículos. **Censo** requiere un detector de copas y **Incendio**, uno de fuego y humo. El modo puede seleccionar su modelo preferido si está disponible. Si no hay un motor compatible, el panel lo indica.
+**Vigilancia** usa YOLO26n para agrupar personas, animales y vehículos. **Censo** utiliza DeepForest para detectar copas. **Incendio** utiliza Fire & Smoke. Los modos seleccionan un detector compatible cuando está instalado. Desde la tienda, **Usar en directo** activa el detector y su modo.
 
 Con varios modelos marcados, las cajas se suman en el mismo lienzo. Cada uno recibe menos análisis por segundo, no más.
 
@@ -81,16 +85,16 @@ Todo cuelga de la carpeta de datos de vuelo. Su prioridad es: ajuste manual (`fl
                            threshold, source, model, frame [w,h], boxes
 ```
 
-- `lat` y `lon` solo se guardan si la telemetría trae coordenadas distintas de 0 y dentro de rango (no se comprueba el nº de satélites); si no, el JSON lleva `null` y el toast del aviso manual dice «#NNN marcado · sin GPS».
+- `lat` y `lon` requieren coordenadas válidas y satélites en una sesión activa. Se descartan la pareja 0,0 y las posiciones caducadas. Sin posición, ambos campos quedan a `null`. Una latitud o longitud cero es válida. El punto representa al receptor cuando se hizo la observación.
 - Las escrituras son atómicas (fichero temporal y renombrado), en un hilo aparte.
-- El campo `model` del JSON no es fiable con los modelos del manifest: los avistamientos automáticos toman el nombre del enumerado de respaldo y los manuales guardan siempre «YOLO».
-- Dentro de la app solo hay una **lista de texto** de la sesión actual (REPLAY › Avistamientos de la sesión: `#id · fecha hora · conf · lat, lon (o sin GPS) · origen`). No hay galería con miniaturas ni histórico entre sesiones.
+- El campo `model` registra los detectores activos en los avisos automáticos y `Manual` en las marcas del usuario. Con varios modelos se guarda la lista de identificadores separada por `+`.
+- En **F4 → Misiones** puedes revisar la galería, localizar los avisos con GPS y [exportar PDF y GeoJSON](field-preview.md#misiones-y-mapas-sin-conexión). La vista **Gráficas** mantiene la lista de la sesión.
 
 ## Límites
 
 - **Experimental.** El repositorio no incluye pesos ni métricas de ningún modelo; no hay validación de aciertos con el dron real. No cuentes con una tasa de aciertos concreta.
 - Las cajas se filtran por clase antes del seguimiento. Las clases de cada detector se convierten al vocabulario compartido. Un mapeo incorrecto en el catálogo puede producir etiquetas erróneas.
-- Censo de copas, especie y salud (M2, M3, M4) requieren tareas sin motor en directo. M1 está declarado, sin pesos verificados de incendios. El modelo RGB descargable no cubre esas clases.
+- El verdor relativo de DeepForest depende de la luz. French Trees y PlantVillage requieren primeros planos de árboles u hojas de cultivo. Sus sugerencias deben verificarse. Las fichas antiguas M1 a M4 siguen sin una versión de pesos verificada aquí.
 - **Sin sonido.** Solo toast y vibración.
 - **Licencias de los pesos.** Cada modelo trae la suya (por ejemplo YOLO de Ultralytics es AGPL-3.0; MegaDetector, MIT). Cometa es GPL-3.0-only y no distribuye pesos. Consulta [MODELO-REGISTRO.md](MODELO-REGISTRO.md) y [THIRD-PARTY.md](../THIRD-PARTY.md) antes de redistribuir ninguno.
 

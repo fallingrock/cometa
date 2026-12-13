@@ -195,6 +195,49 @@ mod tests {
         frame
     }
     #[test]
+    #[ignore = "requires verified 0.8 forest models and ONNX Runtime"]
+    fn real_forest_models_on_local_media() {
+        use cometa_core::detect::{library, Catalog};
+        let cat = Catalog::load();
+        for (id, sec) in [
+            ("forest-fire", 21),
+            ("forest-crowns", 3),
+            ("tree-photo", 6),
+            ("leaf-photo", 6),
+        ] {
+            let d = cat.by_id(id).expect("catalogue");
+            assert!(d.is_available(), "{id} · {}", d.available.reason());
+            let mut f = frame_at(sec);
+            let custom = id == "leaf-photo" && std::env::var_os("COMETA_LEAF_TEST").is_some();
+            if custom {
+                let image = image::open(std::env::var_os("COMETA_LEAF_TEST").unwrap())
+                    .unwrap()
+                    .into_rgb8();
+                f = cometa_core::video::RgbFrame {
+                    width: image.width(),
+                    height: image.height(),
+                    rgb: image.into_raw(),
+                };
+            }
+            let m = library::measure(d, &f).unwrap();
+            println!(
+                "{id} {} {:.1}ms · {} boxes · {:?}",
+                m.provider,
+                m.ms,
+                m.boxes.len(),
+                m.predictions.first()
+            );
+            match id {
+                "forest-fire" => assert!(m.boxes.iter().any(|b| b[5] == 0. && b[4] > 0.5)),
+                "forest-crowns" => {
+                    assert!(!m.boxes.is_empty());
+                    assert_eq!(m.greenness.len(), m.boxes.len());
+                }
+                _ => assert_eq!(m.predictions.len(), 3),
+            }
+        }
+    }
+    #[test]
     fn embedded_clip_decodes_and_pauses_in_every_scene() {
         for second in [1, 12, 21, 26] {
             frame_at(second);

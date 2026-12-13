@@ -1,8 +1,17 @@
-# Cometa 0.7.0 · Field preview
+# Cometa 0.8.0 · Field preview
 
 [Castellano](#guía-de-campo) · [Compatibility](COMPATIBILITY.md) · [Model registry](MODELO-REGISTRO.md)
 
-This guide describes the development build. The 0.6.0 download has its own demo and controls.
+This guide covers the development build. The 0.6.0 Windows download has its own controls and demo.
+
+| Key | Start here |
+|---|---|
+| **F1** | Check radio, telemetry, controller and video separately in **BETAFPV → Lab**. |
+| **F2** | Open the **Model store**. Try a sample, a local photo or the current frame. |
+| **F4** | Review sessions, download a map area and export a field report. |
+| **F6** | Under **Video**, arrange the HUD and choose a recording mode. |
+| **F8** | Enter or leave full-screen video. |
+| **R** | Start or stop recording. The offline demo simulates this action. |
 
 ## Try it without hardware
 
@@ -16,9 +25,21 @@ Open **Try demo** on the home screen or press **F9**. The built-in 30-second loo
 
 ## Tell a guide from a detection
 
-The **GUIDE** tag marks a timed annotation. Turn on **Vision** to hide all guide boxes. **F2 → Download RGB** retrieves the [pinned YOLO26n ONNX export](https://huggingface.co/flotek/yolo26n-onnx/tree/7f58af7369f612d0ce97faacf70cea4ba44d4404). The first download needs internet. The video and inference stay local. Model files are separate from Cometa.
+The **GUIDE** tag marks a timed annotation. Turn on **Vision** to hide all guide boxes. **F2 → Live → Download RGB** retrieves the [pinned YOLO26n ONNX export](https://huggingface.co/flotek/yolo26n-onnx/tree/7f58af7369f612d0ce97faacf70cea4ba44d4404). The first download needs internet. The video and inference stay local. Model files are separate from Cometa.
 
-![Full-window Vision panel showing the selected model, checksum and execution provider](img/field-models.jpg)
+![Model store showing the installed count, individual checksums, model previews and local test controls](img/field-store.jpg)
+
+**F2 → Model store** offers five optional downloads. Choose **Test** to run the example on this computer. **Analyze photo** accepts JPEG and PNG. **Current frame** uses the displayed image. Check the execution provider and median time of three runs before choosing **Use live**. Windows tries DirectML with a CPU fallback. macOS uses the CPU. The measured time covers the model test, excluding the camera and display.
+
+| Model | Input | How to interpret it |
+|---|---|---|
+| YOLO26n | Live RGB or photo | People, vehicles and animals grouped into three categories |
+| Fire & Smoke | Live RGB or photo | Possible smoke or flame. Review the image before drawing conclusions. |
+| DeepForest | Aerial RGB or photo | Candidate crowns. The still-image test also measures relative greenness (ExG). Light and shadow affect it. |
+| French Trees | Close-up | Three candidate labels from 71 species and an “other” class. A wide forest scene may be unrecognisable. |
+| PlantVillage | Close-up of a crop leaf | Three suggestions from 38 crop and condition classes. The sample comes from the source dataset. |
+
+A test score describes that image. It cannot establish field accuracy or diagnose tree health. Each download checks the file size and SHA-256 against a fixed revision. When a later Cometa catalogue recognises an earlier versioned file, the store offers **Update model** and keeps the original. Check [model origins and individual terms](../THIRD-PARTY.md#field-catalogue-in-08) before redistribution.
 
 **Verified** checks the file against the catalog. An execution provider such as DirectML or CPU shows the engine loaded. Enable detection, pick **Monitoring** and play the wildlife chapter to check the running inference rate. This RGB model groups people, animals and vehicles. It does not identify species, fire, smoke or trees. The demonstration is not a wildfire warning system.
 
@@ -29,13 +50,40 @@ The **GUIDE** tag marks a timed annotation. Turn on **Vision** to hide all guide
 - **Video** goes from the [P1 HD VRX Standard](https://betafpv.com/products/p1-hd-vrx-standard) mini HDMI output to an HDMI capture device and then to a USB port on the PC. Cometa uses sources exposed by Windows through DirectShow. Check the actual image, resolution and displayed frame rate. A capture device can deliver a black screen or a “no signal” image at a steady rate. Frame rate is not end-to-end latency.
 - **Control** requires a working CRSF interface. The [Micro TX](https://betafpv.com/products/elrs-micro-tx-module) is a transmitter module. Its [documented USB maintenance function](https://support.betafpv.com/hc/en-us/articles/4404231679129-How-to-Flash-Firmware-of-ELRS-RX-TX?page=1) does not establish that it accepts live CRSF control from a PC. A serial port alone does not confirm a radio link.
 
+**Equipment** suggests known device names. Windows refreshes the idle device list in the background. Select the input and open it explicitly. **Lab** distinguishes USB discovery from a live link, shows controller axes and reports first-frame time, last-frame age and the 95th percentile of frame intervals. A high interval can reveal stutter. A low value leaves camera, radio and capture delay unmeasured.
+
 These combinations have not been tested end to end on physical hardware. Use the capture view for observation and demonstrations. Do not rely on it for piloting or treat a successful software check as flight clearance.
+
+## Set up the HUD and record
+
+In **F6 → Video**, choose **Minimal**, **Instruments** or **Cinematic**. Drag labels in the preview and hide individual instruments. Each layout is stored separately in `hud.json`. Alerts and the recording indicator have fixed positions. Use **F8** to inspect the result.
+
+With a live HDMI input, **R** or controller **X** writes a pair of silent MP4 files and a timeline under `video-<timestamp>/`. For a compatible native HEVC stream, turn on **Dual recording** before starting. Cometa also requests the original `vuelo-*.hevc` from that driver. With the switch off, the standard HEVC recording and remux remain available.
+
+- `clean.mp4` re-encodes the RGB frames received by the viewer without Cometa overlays. Any graphics already in the camera signal remain visible.
+- `hud.mp4` uses the same frames, with a compact instrument overlay and recent detections. Inference older than 500 ms is omitted.
+- `timeline.jsonl` records millisecond timestamps, available telemetry, model IDs, box coordinates and the age of each analysis. Under load both video tracks skip the same frames. Inspect `dropped_pairs` for encoder congestion.
+
+## Review a mission offline
+
+![Mission history with a fictional track, local imagery, photographs and statistics](img/field-missions.jpg)
+
+_Illustrative route and sample photos over [PNOA imagery from IGN/CNIG](https://pnoa.ign.es/web/portal/pnoa-imagen/visualizadores-y-servicios-web). The markers are fictional._
+
+1. In **F4 → Map**, enter a latitude and longitude, center the map and select a layer. **Download** sends the visible center and the requested area to the map provider. Cometa saves one fixed-size sheet under `maps/` in its configuration directory. Open saved sheets without a connection.
+2. [IGN/CNIG](https://pnoa.ign.es/web/portal/pnoa-imagen/visualizadores-y-servicios-web) provides Spanish imagery at regional and local scales. The topographic layer uses the [IGN raster map service](https://www.ign.es/wms-inspire/mapa-raster?SERVICE=WMS&REQUEST=GetCapabilities). [ICGC land cover](https://www.icgc.cat/es/Geoinformacion-y-mapas/Servicios-en-linea-Geoservicios/WMS-Cubiertas-del-suelo) covers Catalonia. Outside coverage you can still inspect a GPS route on the grid.
+3. **History** shows duration, track length, maximum height, minimum battery and sightings when data is available. The GPS markers show the receiver position at observation time. They do not locate the object in the image. Missing fixes break the route. **Charts** keeps the CSV viewer.
+4. **Local mission log** is enabled by default and can be disabled in **History**. Outside the demo it samples a live session about once per second. When the session ends, look in the flight directory for `missions/<id>.json` and `reports/<id>/`. **Export PDF and GeoJSON** rebuilds the English one-page report and `track.geojson` from local data. GeoJSON stores longitude first. With no valid fixes, the report can still show photos and statistics.
+
+Review the map, timestamps and photographs before sharing. Reports can reveal precise locations.
 
 ---
 
 ## Guía de campo
 
-Esta guía corresponde a la versión 0.7.0 en desarrollo. La 0.6.0 publicada conserva su demo anterior.
+Esta guía corresponde a la 0.8.0 en desarrollo. La 0.6.0 publicada conserva su demo anterior.
+
+Abre **F1** para revisar el equipo, **F2** para probar los modelos y **F4** para ver las misiones. En **F6 → Vídeo** puedes configurar los instrumentos y la grabación. **F8** amplía el vídeo.
 
 ### Presentación sin dron
 
@@ -48,25 +96,44 @@ Esta guía corresponde a la versión 0.7.0 en desarrollo. La 0.6.0 publicada con
 
 ### Comprobación de visión
 
-- **F2 → Descargar RGB** instala YOLO26n (unos 5 MB). **Importar ONNX** reconoce los archivos del catálogo por su hash. **Verificar** vuelve a comprobar la carpeta.
+En **F2 → Tienda de modelos**, pulsa **Probar** para analizar la imagen de ejemplo, **Analizar foto** para abrir un JPG o PNG y **Fotograma** para comprobar la imagen actual. El resultado incluye el motor y la mediana de tres mediciones en tu equipo. La tienda comprueba tamaño y SHA-256. Si un catálogo posterior reconoce una revisión anterior, **Actualizar modelo** instala la nueva y conserva la anterior.
+
+- **F2 → En directo → Descargar RGB** instala YOLO26n (unos 5 MB). **Importar ONNX** reconoce los archivos del catálogo por su hash. **Verificar** vuelve a comprobar la carpeta.
 - **Verificado** confirma que el archivo coincide con la referencia. **DmlExecutionProvider** o **CPUExecutionProvider** indican que el motor se ha cargado. La frecuencia de inferencia aparece al activar la detección con vídeo.
 - Elige **Vigilancia** y **YOLO26n · RGB**. Activa la detección en el capítulo de bisontes. Al hacerlo desaparecen todas las anotaciones **GUÍA**. Si no hay detecciones, la app deja la imagen sin cajas. El modelo agrupa personas, vehículos y animales. Las guías de fuego, humo y copas son ejemplos sincronizados con el vídeo.
 - La demo funciona sin modelos. Para ejecutar inferencia en Windows se necesita ONNX Runtime. Consulta [Visión](vision.md) para comprobar las bibliotecas y los pesos.
 
 ![Análisis local del capítulo de fauna con YOLO26n, con la etiqueta ONNX y la confianza de cada caja](img/field-onnx.jpg)
 
+**Usar en directo** selecciona el detector y su modo. Prueba **Incendio** con Fire & Smoke y **Censo** con DeepForest. El análisis de una foto de copas añade un índice de verdor relativo (ExG) que depende de la iluminación. French Trees propone especies de árbol a partir de primeros planos. PlantVillage distingue 38 combinaciones de cultivo y estado de la hoja. Las propuestas requieren revisión. Una vista aérea amplia no basta para diagnosticar daños ni identificar una especie.
+
 La confianza pertenece a cada caja. Varias cajas pueden corresponder al mismo animal. El vídeo de prueba no sirve para estimar la precisión ni para contar ejemplares.
 
 ### Vídeo y mando por separado
 
-![Perfil experimental con entradas de vídeo y radio independientes](img/field-inputs.jpg)
+En **F1 → BETAFPV → Equipo** revisa las sugerencias de dispositivos. En Windows la búsqueda se repite en segundo plano mientras no hay conexión. Elige la entrada que quieres abrir. **Laboratorio** muestra por separado la telemetría, el estado del enlace de radio, los ejes del mando y los tiempos de vídeo. El intervalo P95 ayuda a detectar tirones. El tiempo hasta la primera imagen mide la apertura del visor.
 
-**Vídeo**. Conecta la salida mini HDMI del P1 HD VRX Standard a la entrada HDMI de la capturadora y esta a un puerto USB del ordenador. En **F1 → BETAFPV → Capturadora HDMI**, pulsa **Buscar** y selecciona la fuente. Si el controlador devuelve una lista vacía, introduce el nombre de Windows. Pulsa **Abrir vídeo externo**. El perfil admite fuentes DirectShow, incluidas capturadoras UVC compatibles con Windows. La [Cam Link 4K](https://help.elgato.com/hc/en-us/articles/360027963272-Cam-Link-4K-Technical-Specifications) documenta 1080p60 y USB 3. No se ha medido el retardo con el P1.
+**Vídeo**. Conecta la salida mini HDMI del P1 HD VRX Standard a la entrada HDMI de la capturadora y esta a un puerto USB del ordenador. En **F1 → BETAFPV → Equipo → Capturadora HDMI**, pulsa **Buscar** y selecciona la fuente. Si el controlador devuelve una lista vacía, introduce el nombre de Windows. Pulsa **Abrir vídeo externo**. El perfil admite fuentes DirectShow, incluidas capturadoras UVC compatibles con Windows. La [Cam Link 4K](https://help.elgato.com/hc/en-us/articles/360027963272-Cam-Link-4K-Technical-Specifications) documenta 1080p60 y USB 3. No se ha medido el retardo con el P1.
 
-Comprueba que hay imagen en movimiento. Los fotogramas de una pantalla negra o de un aviso de la capturadora también se contabilizan. La cifra de fps mide la imagen mostrada. La latencia requiere una prueba independiente. El visor admite HUD, fotos y Visión. REC corresponde al flujo HEVC de un controlador compatible.
+Comprueba que hay imagen en movimiento. Los fotogramas de una pantalla negra o de un aviso de la capturadora también se contabilizan. La cifra de fps mide la imagen mostrada. La latencia requiere una prueba independiente. El visor admite HUD, fotos, Visión y grabación doble.
 
 **Radio**. Ver vídeo no confirma que haya mando. Un puerto serie tampoco demuestra que el Micro TX reciba órdenes CRSF por USB. Cometa inicia la sesión en **SEGURO**, separa los datos de radio de la telemetría de la controladora y exige confirmación para cambiar de estado. Sin telemetría válida y un mando comprobado no habilita el control inicial. El perfil carece de despegue, aterrizaje automático y retorno a casa.
 
 **Pendiente de banco**. Quedan por validar el modelo y firmware concretos, la interfaz CRSF, el enlace con el receptor, la asignación del mando, la pérdida de enlace y el retardo del conjunto de vídeo. Haz las comprobaciones en tierra y [sin hélices](https://betaflight.com/docs/wiki/app/motors-tab). No uses el visor de captura como referencia de pilotaje. Las pruebas por software no certifican el vuelo.
+
+### HUD y grabación doble
+
+En **F6 → Vídeo**, elige **Minimalista**, **Instrumental** o **Cinemático**. Arrastra los indicadores y desmarca los que quieras ocultar. Cada diseño se guarda por separado en `hud.json`. Las alertas y REC quedan fijos. Pulsa **F8** para comprobar el resultado.
+
+Con una capturadora activa, **R** o **X** del mando inicia o detiene la grabación doble. Para un enlace con flujo HEVC nativo, activa **Grabación doble** antes de empezar. En ese caso también se solicita al controlador la grabación del original `vuelo-*.hevc`. En la demo REC es simulado.
+
+En la carpeta de vuelos, `video-<fecha y hora>/` contiene dos MP4 sin audio y `timeline.jsonl`. El vídeo `clean.mp4` se recodifica a partir de los fotogramas RGB del visor. Conserva cualquier gráfico que ya venga incrustado en la señal. El vídeo `hud.mp4` añade instrumentos y detecciones de hasta 500 ms de antigüedad. La pista de datos incluye tiempos en milisegundos, telemetría disponible, modelos, cajas y antigüedad de los resultados. Si el codificador se satura se omite el mismo fotograma en ambos vídeos.
+
+### Misiones y mapas sin conexión
+
+1. En **F4 → Mapa** escribe la latitud y la longitud, pulsa **Centrar**, selecciona una capa y pulsa **Descargar**. El proveedor recibe el área solicitada. Después puedes consultar cada zona sin conexión en **Mapas guardados**. Las hojas se almacenan en `maps/` dentro de la carpeta de configuración.
+2. El [IGN/CNIG](https://pnoa.ign.es/web/portal/pnoa-imagen/visualizadores-y-servicios-web) aporta la imagen de satélite, la ortofoto y el mapa topográfico de España. La [capa de cubiertas del suelo del ICGC](https://www.icgc.cat/es/Geoinformacion-y-mapas/Servicios-en-linea-Geoservicios/WMS-Cubiertas-del-suelo) cubre Cataluña. Sin cartografía se puede ver la ruta sobre la cuadrícula.
+3. **Historial** reúne fotos, estadísticas y avistamientos. Los puntos GPS corresponden al receptor cuando se hizo la observación. La posición del objeto en el terreno puede estar lejos del receptor. Los tramos sin señal quedan interrumpidos. **Gráficas** mantiene el visor CSV.
+4. El **Registro local de misiones** está activo por defecto y se puede desactivar en **Historial**. Guarda una muestra por segundo durante las sesiones reales, también con vídeo externo. Al terminar crea `missions/<id>.json` y `reports/<id>/` en la carpeta de vuelos. **Exportar PDF y GeoJSON** permite volver a generar `report.pdf` y `track.geojson`. El informe de una página está en inglés y puede incluir hasta tres fotos. El GeoJSON guarda primero la longitud. Revisa las coordenadas, las horas y las imágenes antes de compartir los archivos.
 
 [Créditos del vídeo y licencias](../THIRD-PARTY.md) · [Detalles de los controladores](DRIVERS.md)

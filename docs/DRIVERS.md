@@ -1,6 +1,6 @@
 # Drivers
 
-Qué drones y enlaces sabe manejar Cometa, en qué estado está cada uno y cómo encaja un driver en el controlador. Incluye las novedades de la 0.7.0 en desarrollo. Se indica qué falta por probar con hardware real.
+Qué drones y enlaces sabe manejar Cometa, en qué estado está cada uno y cómo encaja un driver en el controlador. Incluye las novedades de la 0.8.0 en desarrollo. Se indica qué falta por probar con hardware real.
 
 [Portada en castellano](../README.es.md) · [English compatibility guide](COMPATIBILITY.md) · [Pruebas simuladas](SITL.md) · [Arquitectura](arquitectura.md)
 
@@ -66,7 +66,7 @@ Es el único driver verificado con el dron real.
 
 ## ELRS / CRSF
 
-La 0.7.0 agrupa la entrada de radio y la de vídeo en **F1 → BETAFPV**. El [perfil Meteor75 Pro P1](field-preview.md#vídeo-y-mando-por-separado) es experimental. Un conector de mantenimiento USB no garantiza una interfaz CRSF. La aplicación tampoco obtiene vídeo de la radio.
+La 0.8.0 agrupa la entrada de radio y la de vídeo en **F1 → BETAFPV**. El [perfil Meteor75 Pro P1](field-preview.md#vídeo-y-mando-por-separado) es experimental. Un conector de mantenimiento USB no garantiza una interfaz CRSF. La aplicación tampoco obtiene vídeo de la radio.
 
 - El driver serie espera una interfaz CRSF compatible. Elige el puerto explícitamente cuando hay varios. La conexión arranca en **SEGURO**, aunque ajustes antiguos pidan lo contrario.
 - Se aceptan tramas entrantes válidas de actitud, batería, GPS y estadísticas de enlace. El eco de los canales de salida, los paquetes truncados y el ruido no acreditan telemetría.
@@ -77,9 +77,9 @@ La 0.7.0 agrupa la entrada de radio y la de vídeo en **F1 → BETAFPV**. El [pe
 
 ## Capturadora HDMI (vídeo externo)
 
-**F1 → BETAFPV** o **F6 → Enlaces**. La lista se actualiza con **Buscar**. Una coincidencia única de nombre puede sugerirse, pero la captura requiere pulsar **Abrir vídeo externo**. DirectShow se enumera mediante la biblioteca de FFmpeg de Windows. Si la lista está vacía, puede probarse el nombre de dispositivo que muestra Windows.
+**F1 → BETAFPV** o **F6 → Enlaces**. En Windows se actualiza en segundo plano mientras el equipo está inactivo. Pulsa **Buscar** para repetir la detección. **Laboratorio** muestra los tiempos de apertura y de presentación de fotogramas. Una coincidencia única de nombre puede sugerirse, pero la captura requiere pulsar **Abrir vídeo externo**. DirectShow se enumera mediante la biblioteca de FFmpeg de Windows. Si la lista está vacía, puede probarse el nombre de dispositivo que muestra Windows.
 
-Se negocia 1080p o 720p a 60, 59,94, 50, 30 o 29,97 fps antes de intentar los valores nativos del controlador. El panel muestra los fotogramas recibidos, la resolución y la frecuencia de presentación. Los reintentos de apertura y lectura se ejecutan fuera de la interfaz. La ruta de captura ofrece imagen, HUD, foto y análisis local. REC pertenece al flujo HEVC de un driver compatible.
+Se negocia 1080p o 720p a 60, 59,94, 50, 30 o 29,97 fps antes de intentar los valores nativos del controlador. El panel muestra los fotogramas recibidos, la resolución y la frecuencia de presentación. Los reintentos de apertura y lectura se ejecutan fuera de la interfaz. La ruta de captura admite imagen, HUD, foto, análisis local y [grabación doble](field-preview.md#hud-y-grabación-doble). El controlador de radio funciona por separado.
 
 Las pruebas convierten fotogramas YUYV, NV12, YUV420P y BGR con distintas resoluciones. Falta medir la cadena completa con una capturadora y un receptor reales. La cadencia observada no mide la latencia.
 

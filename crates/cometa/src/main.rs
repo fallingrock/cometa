@@ -18,8 +18,19 @@ mod forest_cli;
 mod format;
 mod hud;
 mod i18n;
+mod lab;
+mod layout;
 mod menu;
+
+fn preview_panel(panel: &str) -> bool {
+    std::env::var_os("COMETA_SCREENSHOT").is_some()
+        && std::env::var("COMETA_PANEL").as_deref() == Ok(panel)
+}
+mod atlas_ui;
+mod mission;
 mod models;
+mod record;
+mod report;
 mod single_instance;
 mod theme;
 mod widgets;

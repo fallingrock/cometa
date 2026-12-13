@@ -3,7 +3,19 @@
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 0.x
 (siguiendo semver, cambios no compatibles suben el minor).
 
-## [0.7.0] — En desarrollo
+## [0.8.0] — En desarrollo
+
+### Field tools
+
+- Passive discovery, a BETAFPV workbench and an editable full-screen HUD.
+- Local model catalogue, offline maps, dual recording and mission reports.
+
+### Novedades
+
+- Detección pasiva de dispositivos, laboratorio BETAFPV y HUD configurable.
+- Catálogo de modelos, mapas sin conexión, grabación doble e informes de misión.
+
+## [0.7.0] — Vista previa
 
 ### Field preview
 

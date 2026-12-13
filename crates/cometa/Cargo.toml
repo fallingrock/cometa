@@ -19,6 +19,9 @@ rfd.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # PNG de fotos y capturas de pantalla (ya en el workspace para el núcleo).
 image.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ab_glyph = "0.2"
 # ASISTENTE: runtime tokio propio del hilo de chat + streams del crate ai.
 tokio.workspace = true
 futures = "0.3"

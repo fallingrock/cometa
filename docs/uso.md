@@ -1,6 +1,6 @@
 # Guía de uso de la interfaz
 
-Las capturas originales corresponden a Cometa 0.6.0. La [guía de campo de la 0.7.0 en desarrollo](field-preview.md#guía-de-campo) muestra la nueva interfaz. El menú ocupa la ventana completa y el selector de idioma está debajo de la navegación.
+Las capturas originales corresponden a Cometa 0.6.0. La [guía de campo de la 0.8.0 en desarrollo](field-preview.md#guía-de-campo) muestra la nueva interfaz. El menú ocupa la ventana completa y el selector de idioma está debajo de la navegación.
 
 Cometa arranca en **SEGURO** y espera a que lo armes en cada sesión. La excepción es `--demo`, que simula una sesión sin dron.
 
@@ -78,7 +78,7 @@ Se abre con **M** o con el botón MENÚ, o directamente en una pestaña con F1�
 | OPERAR | Conexión | F1 |
 | OPERAR | Visión | F2 |
 | REVISAR | Registro | F3 |
-| REVISAR | Replay | F4 |
+| REVISAR | Misiones (Replay en 0.6.0) | F4 |
 | SISTEMA | Mando | F5 |
 | SISTEMA | Ajustes | F6 |
 | SISTEMA | Asistente | F7 |
@@ -111,7 +111,7 @@ Detección en directo sobre el vídeo. Es experimental y está apagada por defec
 - **MARCAR AVISTAMIENTO**: guarda una foto del fotograma con las cajas y el GPS si lo hay.
 - «Avanzado · umbral»: confianza mínima (0,25 por defecto, de 0,05 a 0,95).
 
-En la 0.7.0, **Descargar RGB** instala YOLO26n. **Verificar** comprueba los ficheros locales. ONNX Runtime y DirectML se instalan por separado. Consulta [Visión](vision.md) y el [registro de modelos](MODELO-REGISTRO.md).
+En la 0.8.0, **Tienda de modelos** ofrece cinco descargas con verificación de tamaño y SHA-256. Usa **Probar**, **Analizar foto** o **Fotograma**. Para vídeo, **Usar en directo** activa el detector y su modo. ONNX Runtime y DirectML se instalan por separado. Consulta [Visión](vision.md) y el [registro de modelos](MODELO-REGISTRO.md).
 
 ### Registro (F3)
 
@@ -126,11 +126,15 @@ Selecciona el nivel mínimo y escribe una hora o parte del mensaje para acotar l
 - **CARPETA**: abre la carpeta de configuración.
 - **LIMPIAR**: vacía solo la vista.
 
-### Replay (F4)
+### Misiones (F4)
+
+En la 0.8.0, **Historial** muestra fotos, estadísticas y avistamientos. Si hay posiciones GPS, **Mapa** permite seguir la ruta y ver las observaciones sobre zonas descargadas. **Registro local de misiones** guarda las sesiones y genera un informe PDF y la ruta GeoJSON. [Consulta las capas y los datos guardados](field-preview.md#misiones-y-mapas-sin-conexión).
+
+**Gráficas** conserva el visor CSV de Replay de la 0.6.0.
 
 ![Pestaña Replay](img/replay.jpg)
 
-Visor de la telemetría de un vuelo. **No reproduce vídeo** ni dibuja la ruta en un mapa.
+El visor CSV permite comparar varias series de telemetría. Para ver un MP4, ábrelo con un reproductor externo.
 
 - **Abrir CSV…** muestra la duración, el número de muestras y las gráficas de altitud, batería y antigüedad de los datos del enlace. Mueve el cursor por una gráfica para comparar el mismo instante en las demás. La captura usa 80 segundos de telemetría simulada.
 - **Vuelos guardados**: lista de la carpeta de vuelos (hasta 40). Los CSV tienen botón **VER**; los MP4 solo se listan. **ABRIR CARPETA** abre el explorador.
@@ -175,7 +179,7 @@ Valores por defecto de **Seguridad** (los rangos son los que admite el menú):
 
 La geocerca solo **registra** el aviso salvo que actives «Descender fuera de la geocerca»; entonces inicia el descenso al superar el 120 % del límite.
 
-**Vídeo y grabación** agrupa los interruptores HUD, «Vídeo a toda la pantalla», «Render rápido», «Registro de red (pcap)», «Grabar vídeo HEVC» (R o botón X) y «Telemetría CSV» (5 registros por segundo, alimenta el Replay).
+**Vídeo y grabación** incluye el editor del HUD. Elige Minimalista, Instrumental o Cinemático, mueve los indicadores y abre la vista con **F8**. También puedes configurar el recorte, el render, la grabación y los registros de red y telemetría CSV de los enlaces compatibles.
 
 **Actualizaciones** ofrece **BUSCAR**, **ACTUALIZAR A vX** (solo Windows) y **REINICIAR AHORA**. Se bloquea mientras haya enlace con el dron o pueda estar volando. Solo se sustituye el ejecutable, no las DLL ni los modelos. El interruptor «Buscar al arrancar» está activo por defecto (GitHub ve tu IP; no se busca en `--demo`).
 
@@ -207,7 +211,7 @@ La tabla corresponde al enlace Wi-Fi. En ELRS, revisa **Ajustes › Atajos** par
 | H | Ocultar o mostrar cinta de rumbo y horizonte |
 | M | Abrir o cerrar el menú |
 | Tab | Alternar NORMAL / SPORT |
-| F8 | Ampliar el vídeo con HUD esencial o volver a la cabina |
+| F8 | Ampliar el vídeo con HUD configurable o volver a la cabina |
 | F9 | Entrar o salir de la demo de campo |
 | F11 | Pantalla completa (Windows arranca así) |
 | F1…F7 | Abrir el menú en esa pestaña |
@@ -241,10 +245,10 @@ A y X se ignoran con el menú abierto. Al conectar o reconectar el mando, o tras
 
 ## Grabar y hacer fotos
 
-- **REC** (botón, tecla R o botón X del mando) graba el flujo HEVC crudo del dron en `vuelo-<fecha>-<hora>.hevc`. Hace falta una sesión con el dron: sin ella sale «Conecta primero: la grabación va con la sesión».
+- **REC** (botón, tecla R o botón X del mando) graba el flujo HEVC original en `vuelo-<fecha>-<hora>.hevc` en los enlaces compatibles. En **F6 → Vídeo** puedes activar la grabación doble antes de empezar.
 - Al parar, el vídeo se convierte a `.mp4` sin recodificar y el `.hevc` se conserva. Si paras con los motores en marcha, la conversión se difiere hasta aterrizar o cerrar («Grabación detenida · MP4 al aterrizar»). Para el MP4 se asumen 30 fps.
 - **FOTO** (botón, P o A) guarda un PNG `foto-<fecha>-<hora>-<ms>.png` (p. ej. `foto-20261211-153012-481.png`). Si no consigue el fotograma nativo, usa el de pantalla y lo avisa.
-- Con el vídeo de una capturadora HDMI funciona FOTO, pero REC no.
+- Con una capturadora HDMI, **FOTO** guarda la imagen y **REC** inicia la [grabación doble](field-preview.md#hud-y-grabación-doble). Los MP4 limpio y con HUD comparten los tiempos de `timeline.jsonl`. En la demo REC solo simula el estado.
 
 ## Perfiles de vuelo
 
@@ -260,7 +264,7 @@ Puedes guardar los ajustes actuales como perfil propio (hasta 8; al pasar de 8 s
 
 ## Modo demo
 
-En la 0.7.0, pulsa **Probar demo** o **F9** sin dron ni capturadora. También se admite `cometa.exe --demo`. El vídeo incluye bosque, fauna, humo e incendio. Puedes pausar y saltar de capítulo. La telemetría es simulada y las marcas **GUÍA** desaparecen al activar Visión.
+En la 0.8.0, pulsa **Probar demo** o **F9** sin dron ni capturadora. También se admite `cometa.exe --demo`. El vídeo incluye bosque, fauna, humo e incendio. Puedes pausar y saltar de capítulo. La telemetría es simulada y las marcas **GUÍA** desaparecen al activar Visión.
 
 En **Ajustes › Vídeo** puedes desactivar la guía, reproducir tu propio archivo en bucle y volver al vídeo incluido. Consulta la [guía de la demo](field-preview.md#presentación-sin-dron).
 

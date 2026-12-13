@@ -44,6 +44,7 @@ pub enum Preprocess {
     Letterbox114,
     /// Resize estirado con normalización ImageNet DENTRO del grafo (RF-DETR).
     StretchImagenetInGraph,
+    CenterImagenet,
 }
 
 /// Elige el preproceso que corresponde a cada variante.
@@ -244,10 +245,14 @@ pub fn valid_file_name(file: &str) -> bool {
 /// al abrir el archivo. En catálogos antiguos completamos los hashes ausentes.
 pub(super) fn merge_builtin(m: &mut Manifest) {
     for builtin in builtin_manifest().models {
-        if builtin.id == super::library::RGB {
+        if super::library::source(&builtin.id).is_some() {
             m.models
                 .retain(|sp| sp.id != builtin.id && !sp.file.eq_ignore_ascii_case(&builtin.file));
-            m.models.insert(0, builtin);
+            if builtin.id == super::library::RGB {
+                m.models.insert(0, builtin);
+            } else {
+                m.models.push(builtin);
+            }
         } else if let Some(local) = m
             .models
             .iter_mut()
@@ -290,10 +295,21 @@ pub fn discover(manifest: &Manifest, dir: &Path) -> Vec<Discovered> {
 
 pub fn verify(path: &Path, spec: &ModelSpec) -> Availability {
     if !valid_file_name(&spec.file)
-        || spec.task != Task::Detect
         || !matches!(
-            spec.output_format.as_str(),
-            "yolo-end2end" | "rfdetr" | "yolo-coco80"
+            (spec.task, spec.output_format.as_str(), spec.preprocess),
+            (
+                Task::Detect,
+                "yolo-end2end" | "rfdetr" | "yolo-coco80",
+                Preprocess::Letterbox114 | Preprocess::StretchImagenetInGraph
+            ) | (
+                Task::Detect,
+                "deepforest",
+                Preprocess::StretchImagenetInGraph
+            ) | (
+                Task::Classify,
+                "tree-logits" | "leaf-logits",
+                Preprocess::CenterImagenet
+            )
         )
     {
         return Availability::Unsupported;

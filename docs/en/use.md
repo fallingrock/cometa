@@ -2,7 +2,7 @@
 
 [Documentation](README.md) · [Castellano](../uso.md)
 
-Screenshots and Spanish control labels refer to 0.6.0. In the [0.7.0 field preview](../field-preview.md), choose a language at the bottom of the full-window menu. English, French, German, Russian, Catalan and Simplified Chinese are available alongside Spanish. Translations are in review.
+Screenshots and Spanish control labels refer to 0.6.0. In the [0.8.0 field preview](../field-preview.md), choose a language at the bottom of the full-window menu. English, French, German, Russian, Catalan and Simplified Chinese are available alongside Spanish. Translations are in review.
 
 ## Flight deck
 
@@ -22,14 +22,14 @@ The bottom strip pairs each reading with its unit and shows a dash for missing v
 | **F1** | Connection (**Conexión**) |
 | **F2** | Local detection (**Visión**) |
 | **F3** | Events and errors (**Registro**) |
-| **F4** | Recorded telemetry (**Replay**) |
+| **F4** | **Missions** in the preview, **Replay** in 0.6.0 |
 | **F5** | Controller status and input (**Mando**) |
 | **F6** | Settings (**Ajustes**) |
 | **F7** | Assistant (**Asistente**) |
 | **H** | Toggle heading tape and artificial horizon |
 | **P** / **R** | Photo / start or stop recording when supported |
-| **F8** | Enter or leave full-screen video with a minimal HUD (0.7.0) |
-| **F9** | Start or end the offline field demo (0.7.0) |
+| **F8** | Enter or leave full-screen video with a configurable HUD (0.8.0) |
+| **F9** | Start or end the offline field demo (0.8.0) |
 | **F11** | Toggle fullscreen |
 
 For connection controls, gamepad mappings and flight commands, see the [detailed controls reference](../uso.md) and [safety guide](first-session.md).
@@ -55,7 +55,11 @@ The **Enlaces** page scans for serial ports and capture devices in the backgroun
 
 ## Record and review
 
-Where supported, **Grabar** starts HEVC recording and **Parar** ends it. Cometa remuxes the recording to MP4. **Foto** saves a still. To capture telemetry, enable **Telemetría CSV** in **Ajustes › Vídeo**. If the flight list is empty, **Configurar CSV** in Replay takes you there.
+In 0.8.0, **R** or controller **X** captures clean and annotated video with a shared timeline from an HDMI input. For native HEVC, enable **Dual recording** under **F6 → Video** to add the two copies while keeping the original. [Recording formats and timing](../field-preview.md#set-up-the-hud-and-record).
+
+**F4 → Missions** shows session history, photographs, offline maps and local PDF and GeoJSON exports. **Charts** opens the earlier CSV viewer. A map download sends the selected area to the provider. [Coverage and data locations](../field-preview.md#review-a-mission-offline).
+
+In 0.6.0, where supported, **Grabar** starts HEVC recording and **Parar** ends it. Cometa remuxes the recording to MP4. **Foto** saves a still. To capture telemetry, enable **Telemetría CSV** in **Ajustes › Vídeo**. If the flight list is empty, **Configurar CSV** in Replay takes you there.
 
 In **Replay** (F4), select **Abrir CSV…** or **Ver** beside a saved flight. Check the duration and sample count, then move the pointer over a graph to compare altitude, battery and link age at the same time. Open the MP4 in a separate video player.
 
@@ -67,7 +71,7 @@ In **Registro** (F3), combine a minimum severity with a time or message search. 
 
 **Visión** runs experimental ONNX detection on the local machine and shows boxes on the video. Enable it from **F2** after installing ONNX Runtime and the model files. On Windows, put `onnxruntime.dll` next to the executable or set `ORT_DYLIB_PATH`. Put `DirectML.dll` next to the executable for optional GPU acceleration. Place the models and their optional `manifest.json` in the `models/` directory next to the executable. See the [Vision reference](../vision.md) and [model registry](../MODELO-REGISTRO.md) for model formats and limits.
 
-In 0.7.0 use **F2 → Download RGB** to fetch and verify YOLO26n, then enable detection. The demo displays scene annotations as **GUIDE** only while detection is off. With Vision enabled the boxes come from the selected ONNX models. [See the demo and check the execution provider](../field-preview.md#tell-a-guide-from-a-detection).
+In 0.8.0, open **F2 → Model store**. Test an example locally, then choose **Use live** for wildlife, smoke and fire, or crowns. Species and leaf analysis require close-ups. The demo displays scene annotations as **GUIDE** only while detection is off. [Compare the guide and the actual model output](../field-preview.md#tell-a-guide-from-a-detection).
 
 ## Assistant
 

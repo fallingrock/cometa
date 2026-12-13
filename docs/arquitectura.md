@@ -45,6 +45,8 @@ docs/                 documentación
 | `ble`, `winrt_ble` | QuickConnect BLE. Windows usa WinRT directo (`winrt_ble`); macOS y Linux usan `btleplug` |
 | `wifi` | Conexión al AP oculto: `netsh wlan` en Windows, `networksetup` en macOS; en Linux no hay modo automático (usar `--no-wifi`) |
 | `video` | Reensamblado HEVC, hilo `cometa-hevc`, escritor de REC, foto |
+| `atlas` | Proyección y caché de hojas descargadas bajo petición a IGN e ICGC |
+| `mp4` | Codificador MPEG-4 con tiempos variables compartidos por ambas pistas |
 | `decode` | Decodificación FFmpeg (D3D11VA con fallback a software), escalado y remux a MP4 |
 | `detect`, `detect/manifest`, `detect/modes` | Detección ONNX Runtime, catálogo de modelos, modos de visión |
 | `encounters`, `sightings` | Confirmación de avistamientos (3 de 5) y guardado de foto + JSON |
@@ -66,6 +68,10 @@ docs/                 documentación
 | `cli` | Parseo manual de argumentos (sin `clap`) |
 | `controller` | Hilo de conexión y acciones: BLE, Wi-Fi, UDP, CRSF, REC, foto, remux |
 | `app` | Estado de la UI, bucle de pintado, teclado y mando, raíles y barra superior |
+| `lab`, `layout` | Descubrimiento pasivo, diagnóstico de entradas y editor del HUD |
+| `models`, `field` | Tienda, pruebas locales y presentación de vídeo sin conexión |
+| `record` | Cola acotada para vídeo limpio, HUD y telemetría JSONL |
+| `mission`, `atlas_ui`, `report` | Diario, mapas, fotos y exportaciones PDF y GeoJSON |
 | `deck` | Distribución de la barra superior, instrumentos de la cabina y curvas de nivel de la pantalla inicial |
 | `menu` | Siete pestañas, las seis categorías de Ajustes y las búsquedas de ajustes y registro |
 | `hud`, `format`, `widgets`, `theme` | HUD sobre el vídeo, textos y reglas de aviso, componentes, tokens de diseño (fuente Geist embebida) |
@@ -226,7 +232,7 @@ Las releases las compila GitHub Actions al subir un tag `v*` (`.github/workflows
 
 Qué implica:
 
-- Los modelos y las DLL de FFmpeg, ONNX Runtime y DirectML se instalan por separado. La 0.7.0 lleva el catálogo en el ejecutable y permite descargar el modelo RGB desde F2. Consulta [instalar.md](instalar.md).
+- Los modelos y las DLL de FFmpeg, ONNX Runtime y DirectML se instalan por separado. La 0.8.0 incorpora el catálogo y permite descargar cinco modelos verificados en F2. Consulta [instalar.md](instalar.md).
 - No hay binarios para macOS ni Linux; allí se compila desde el repo.
 - El actualizador integrado (`update.rs`) consulta `releases/latest`, baja `cometa.exe.sha256` y luego `cometa.exe`, comprueba el hash y solo sustituye el exe (`.new` → `.old` → reinicio). El hash viene de la misma release, de modo que protege la descarga, no una cuenta comprometida; el exe no está firmado. Solo se ofrece en Windows y se bloquea con el dron conectado.
 - El exe de release es de subsistema GUI de Windows: `--version`, `--selftest` y `--headless` solo muestran salida si se redirige.

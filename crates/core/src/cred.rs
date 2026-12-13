@@ -58,7 +58,10 @@ pub fn config_dir() -> PathBuf {
         home().join(".cometa-rs")
     };
     let _ = std::fs::create_dir_all(&base);
-    import_legacy_credentials(&base);
+    // Explicit, portable and test homes must not inherit personal Wi-Fi keys.
+    if std::env::var_os("COMETA_HOME").is_none() {
+        import_legacy_credentials(&base);
+    }
     base
 }
 
