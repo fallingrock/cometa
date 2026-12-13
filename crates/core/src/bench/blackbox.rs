@@ -122,7 +122,8 @@ pub fn download_to_file(
             });
         }
         if chunk.data.is_empty() {
-            // El FC alcanzó el fin real del volumen antes de `total`.
+            // El FC cortó antes del tamaño que anunció `DATAFLASH_SUMMARY`.
+            // No se acepta un fichero truncado como válido.
             break;
         }
         // Respetamos estrictamente la longitud real devuelta por la FC.
@@ -130,6 +131,10 @@ pub fn download_to_file(
         data.extend_from_slice(&chunk.data[..take]);
         offset = offset.saturating_add(take as u32);
         on_progress(offset, total);
+    }
+
+    if offset < total {
+        return Err(DownloadError::Truncated { got: offset, total });
     }
 
     let expected_sha = sha256_hex(&data);
@@ -201,11 +206,19 @@ pub enum DownloadError {
     Empty,
     Cancelled,
     CompressedChunk(u8),
-    AddressMismatch { expected: u32, got: u32 },
+    AddressMismatch {
+        expected: u32,
+        got: u32,
+    },
     LinkGone(String),
     Protocol(String),
     Io(String),
     ShaMismatch,
+    /// La FC dejó de devolver datos antes del tamaño que anunció el resumen.
+    Truncated {
+        got: u32,
+        total: u32,
+    },
 }
 
 impl DownloadError {
@@ -229,6 +242,9 @@ impl DownloadError {
             Self::Protocol(e) => format!("Error MSP al leer la flash: {e}"),
             Self::Io(e) => format!("No se pudo guardar el archivo .bbl: {e}"),
             Self::ShaMismatch => "El SHA-256 leído del disco no coincide con lo descargado.".into(),
+            Self::Truncated { got, total } => format!(
+                "Descarga incompleta: la FC solo entregó {got} de {total} B. No se da por válida."
+            ),
         }
     }
 }
@@ -416,6 +432,35 @@ mod tests {
         assert!(received.contains(&cmd::DATAFLASH_READ));
         assert!(!received.contains(&72));
         assert!(received.iter().all(|c| is_allowed(*c)));
+    }
+
+    /// Si la FC anuncia más bytes de los que entrega, el fichero no se acepta
+    /// como verificado: antes se marcaba `verified: true` con datos truncados.
+    #[test]
+    fn a_short_download_is_rejected_instead_of_being_marked_verified() {
+        let bbl = synthetic_bbl();
+        let mut scenario = Scenario::usb_only();
+        // Anuncia el doble de lo que hay: la FC se queda sin datos a mitad.
+        scenario.flash_used = (bbl.len() as u32) * 2;
+        scenario.flash_data = bbl.clone();
+
+        let fc = MockFc::new(scenario);
+        let mut link = FcLink::new(Box::new(fc));
+        assert_eq!(link.handshake(), Ok((1, 46)));
+
+        let status = proto::status(&link.request(cmd::STATUS_EX, CHUNK_TIMEOUT).unwrap()).unwrap();
+        let flash =
+            proto::dataflash_summary(&link.request(cmd::DATAFLASH_SUMMARY, CHUNK_TIMEOUT).unwrap());
+
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("short.bbl");
+        let cancel = AtomicBool::new(false);
+        let err = download_to_file(&mut link, Some(&status), flash, &out, &cancel, |_, _| {})
+            .expect_err("una descarga corta no puede darse por buena");
+        assert!(
+            matches!(err, DownloadError::Truncated { got, total } if got == bbl.len() as u32 && total == bbl.len() as u32 * 2),
+            "{err:?}"
+        );
     }
 
     #[test]

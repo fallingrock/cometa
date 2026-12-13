@@ -1370,12 +1370,12 @@ mod tests {
         let args = vec![
             "add".to_string(),
             "profile".to_string(),
-            r"filename=C:\Users\Usuario\Temp\x.xml".to_string(),
+            r"filename=C:\Users\Default\Temp\x.xml".to_string(),
             "user=current".to_string(),
         ];
         let joined = log_safe(&args.join(" "), &args);
         assert!(joined.contains("filename=<ruta>"));
-        assert!(!joined.contains("Usuario"));
+        assert!(!joined.contains("Default"));
 
         let args = vec![
             "connect".to_string(),

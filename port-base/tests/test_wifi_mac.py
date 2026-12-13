@@ -519,10 +519,10 @@ def test_netsh_log_hides_home_networks_and_user_paths(monkeypatch, caplog):
     monkeypatch.setattr(wifi.subprocess, "run", fake_run)
     with caplog.at_level(logging.DEBUG, logger="ally_neo.wifi"):
         wifi._run_netsh("set", "profileparameter", "name=MiCasa_5G", "connectionmode=manual")
-        wifi._run_netsh("add", "profile", r"filename=C:\Users\Usuario\Temp\x.xml", "user=current")
+        wifi._run_netsh("add", "profile", r"filename=C:\Users\Default\Temp\x.xml", "user=current")
         wifi._run_netsh("connect", "name=DJI-NEO-X", "ssid=DJI-NEO-X")
     text = caplog.text
-    assert "MiCasa_5G" not in text and "Usuario" not in text
+    assert "MiCasa_5G" not in text and "Default" not in text
     assert "name=<red>" in text and "filename=<ruta>" in text and "name=DJI-NEO-X" in text
 
 
