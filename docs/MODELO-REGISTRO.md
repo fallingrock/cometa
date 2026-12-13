@@ -53,7 +53,7 @@ El catálogo incluye los dos hashes de estas exportaciones. Sus tamaños no se h
 
 Ambos tienen entrada `[1,3,640,640]` y salida `[1,300,6]` (x1, y1, x2, y2, conf, clase, en píxeles del canvas 640). Paridad PyTorch↔ONNX verificada: diff 0.0 con el mismo tensor.
 
-El [catálogo oficial de DroneMegaDetector](https://github.com/ConservationDronesAI/DroneMegaDetector#model-categories) asigna 0 a persona, 1 a animal y 2 a vehículo. MDV6 asigna 0 a animal, 1 a persona y 2 a vehículo. La 0.8.0 corrige el orden para el archivo RF-DETR conocido incluso al cargar un catálogo anterior.
+El [catálogo oficial de DroneMegaDetector](https://github.com/ConservationDronesAI/DroneMegaDetector#model-categories) asigna 0 a persona, 1 a animal y 2 a vehículo. MDV6 asigna 0 a animal, 1 a persona y 2 a vehículo. Desde la 0.8.0 el orden se corrige para el archivo RF-DETR conocido incluso al cargar un catálogo anterior.
 
 Latencia medida en CPU de un Mac con chip M (4 hilos de ORT): MDV6 p50 148 ms / p95 184 ms; RF-DETR p50 346 ms / p95 528 ms (a su resolución nativa de 1280: 2210 ms). No son cifras de la app en Windows ni con DirectML.
 

@@ -116,9 +116,65 @@ pub fn mode2_to_channels(
     [roll, pitch, throttle, yaw]
 }
 
-/// Pilot profile on raw sticks [lx, ly, rx, ry] (Mode 2 layout, +Y up): dead zone
-/// first (expo must not widen it), then Mode 1/2, inversion [throttle, yaw, pitch,
-/// roll] and expo. Shared by the Neo engine and the demo simulator.
+/// Etapa 1 (compartida): zona muerta, modo de sticks (1/2/3/4) e inversión de ejes
+/// `[throttle, yaw, pitch, roll]`. Devuelve ejes normalizados `[-1, 1]` en orden
+/// `[roll, pitch, throttle, yaw]` **sin** aplicar expo ni ganancia.
+///
+/// La usan tanto el perfil asistido / vuelo real (antes de `axes_to_channels`) como el
+/// perfil whoop del simulador (que aplica después sus tasas ACTUAL sin doble expo).
+pub fn pilot_axes(raw: [f64; 4], deadzone: f64, control_mode: u8, invert: [bool; 4]) -> [f64; 4] {
+    let [lx, ly, rx, ry] = raw.map(|v| apply_deadzone(v, deadzone));
+    // Modo 2 (por defecto): izq = (yaw, thr), der = (roll, pitch).
+    // Modo 1 (Cometa):      izq = (roll, pitch), der = (yaw, thr).
+    // Modo 3:               izq = (roll, thr), der = (yaw, pitch).
+    // Modo 4:               izq = (yaw, pitch), der = (roll, thr).
+    let [mut roll, mut pitch, mut throttle, mut yaw] = match control_mode {
+        1 => [lx, ly, ry, rx],
+        3 => [lx, ry, ly, rx],
+        4 => [rx, ly, ry, lx],
+        _ => [rx, ry, ly, lx],
+    };
+    if invert[3] {
+        roll = -roll;
+    }
+    if invert[2] {
+        pitch = -pitch;
+    }
+    if invert[0] {
+        throttle = -throttle;
+    }
+    if invert[1] {
+        yaw = -yaw;
+    }
+    [roll, pitch, throttle, yaw]
+}
+
+/// Etapa 2 (solo perfil asistido y vuelo real DJI/ELRS): aplica expo cúbica y ganancia
+/// a los ejes normalizados `[roll, pitch, throttle, yaw]` y los convierte a canales DJI
+/// de 11 bits (`364..1684`).
+pub fn axes_to_channels(axes: [f64; 4], expo: f64, gain: f64) -> [u16; 4] {
+    let [mut roll, mut pitch, mut throttle, mut yaw] = axes;
+    if expo > 0.0 {
+        for v in [&mut roll, &mut pitch, &mut throttle, &mut yaw] {
+            *v = (1.0 - expo) * *v + expo * *v * *v * *v;
+        }
+    }
+    mode2_to_channels(
+        yaw,
+        throttle,
+        roll,
+        pitch,
+        gain,
+        (gain + 0.15).min(1.0),
+        throttle_gain(gain),
+        0.0,
+    )
+}
+
+/// Pilot profile on raw sticks [lx, ly, rx, ry] (Mode 2 layout, +Y up): Stage 1
+/// (dead zone, Mode 1/2/3/4, inversion [throttle, yaw, pitch, roll]) followed by
+/// Stage 2 (expo and gain to DJI 11-bit channels). Shared by real flight and the
+/// assisted demo profile.
 pub fn pilot_channels(
     raw: [f64; 4],
     deadzone: f64,
@@ -127,38 +183,8 @@ pub fn pilot_channels(
     expo: f64,
     gain: f64,
 ) -> [u16; 4] {
-    let mut axes = raw.map(|v| apply_deadzone(v, deadzone));
-    if control_mode == 1 {
-        axes = [axes[2], axes[3], axes[0], axes[1]];
-    }
-    let [mut lx, mut ly, mut rx, mut ry] = axes;
-    if invert[1] {
-        lx = -lx;
-    }
-    if invert[0] {
-        ly = -ly;
-    }
-    if invert[3] {
-        rx = -rx;
-    }
-    if invert[2] {
-        ry = -ry;
-    }
-    if expo > 0.0 {
-        for v in [&mut lx, &mut ly, &mut rx, &mut ry] {
-            *v = (1.0 - expo) * *v + expo * *v * *v * *v;
-        }
-    }
-    mode2_to_channels(
-        lx,
-        ly,
-        rx,
-        ry,
-        gain,
-        (gain + 0.15).min(1.0),
-        throttle_gain(gain),
-        0.0,
-    )
+    let axes = pilot_axes(raw, deadzone, control_mode, invert);
+    axes_to_channels(axes, expo, gain)
 }
 
 /// How much of the throttle channel full stick reaches at this gain (`pilot_channels`).
@@ -995,6 +1021,49 @@ mod tests {
         assert_eq!(py_round(2.5), 2);
         assert_eq!(py_round(-0.5), 0);
         assert_eq!(py_round(-1.5), -2);
+    }
+
+    #[test]
+    fn pilot_axes_stage1_handles_modes_inversion_and_skips_expo_gain() {
+        // Raw sticks [lx, ly, rx, ry] with distinct values on all four axes.
+        let raw = [0.2, 0.4, 0.6, 0.8];
+        // Mode 2: [roll=rx, pitch=ry, throttle=ly, yaw=lx], no expo or gain applied.
+        assert_eq!(pilot_axes(raw, 0.0, 2, [false; 4]), [0.6, 0.8, 0.4, 0.2]);
+        // Mode 1: swaps sticks [roll=lx, pitch=ly, throttle=ry, yaw=rx].
+        assert_eq!(pilot_axes(raw, 0.0, 1, [false; 4]), [0.2, 0.4, 0.8, 0.6]);
+        // Mode 3 & 4: swap horizontal / vertical respectively.
+        assert_eq!(pilot_axes(raw, 0.0, 3, [false; 4]), [0.2, 0.8, 0.4, 0.6]);
+        assert_eq!(pilot_axes(raw, 0.0, 4, [false; 4]), [0.6, 0.4, 0.8, 0.2]);
+        // Inversion [throttle, yaw, pitch, roll] flips each logical axis independently.
+        assert_eq!(
+            pilot_axes(raw, 0.0, 2, [true, false, false, false]),
+            [0.6, 0.8, -0.4, 0.2]
+        );
+        assert_eq!(
+            pilot_axes(raw, 0.0, 2, [false, true, false, false]),
+            [0.6, 0.8, 0.4, -0.2]
+        );
+        assert_eq!(
+            pilot_axes(raw, 0.0, 2, [false, false, true, false]),
+            [0.6, -0.8, 0.4, 0.2]
+        );
+        assert_eq!(
+            pilot_axes(raw, 0.0, 2, [false, false, false, true]),
+            [-0.6, 0.8, 0.4, 0.2]
+        );
+        // Mode 1 + inversion together: inverting throttle flips ry (the Mode 1 throttle).
+        assert_eq!(
+            pilot_axes(raw, 0.0, 1, [true, false, false, true]),
+            [-0.2, 0.4, -0.8, 0.6]
+        );
+        // Stage 1 + Stage 2 equals pilot_channels across settings.
+        let ch = pilot_channels(raw, 0.08, 1, [true, false, true, false], 0.35, 0.6);
+        let ch2 = axes_to_channels(
+            pilot_axes(raw, 0.08, 1, [true, false, true, false]),
+            0.35,
+            0.6,
+        );
+        assert_eq!(ch, ch2);
     }
 
     #[test]

@@ -283,6 +283,10 @@ pub struct CometaApp {
     /// Textura nativa registrada una sola vez para el renderizador 3D GPU de la demo.
     gpu_video: Option<(egui::TextureId, Vec2)>,
     gpu_world: Option<crate::gpu_world::GpuWorld>,
+    /// Escala de calidad del renderizador 3D GPU (0.50 / 0.75 / 1.00; solo sesión demo).
+    pub gpu_quality_scale: f32,
+    /// Petición puntual de lectura GPU → CPU (un fotograma).
+    gpu_readback_once: bool,
     bench: Option<DemoBench>,
     /// Último frame mostrado, para el fallback de la foto (Arc: sin copias por frame).
     pub last_rgb: Option<Arc<RgbFrame>>,
@@ -526,6 +530,8 @@ impl CometaApp {
             video_tex: None,
             gpu_video: None,
             gpu_world,
+            gpu_quality_scale: crate::gpu_world::default_quality_scale(),
+            gpu_readback_once: false,
             bench,
             last_rgb: None,
             library: crate::models::Library::new(),
@@ -1926,9 +1932,16 @@ impl CometaApp {
                 s.invert_pitch,
                 s.invert_roll,
             ];
-            let channels =
-                cometa_core::flight::pilot_channels(raw, s.deadzone, s.mode, invert, s.expo, gain);
-            SimInput::from_channels(channels, gimbal)
+            cometa_core::demo_sim::sim_input_for_profile(
+                d.sim.profile(),
+                raw,
+                gimbal,
+                s.deadzone,
+                s.mode,
+                invert,
+                s.expo,
+                gain,
+            )
         };
         let cfg = DemoState::sim_config(s);
         // Pausada o con un clip delante, la simulación no avanza: cada
@@ -2517,6 +2530,10 @@ impl CometaApp {
                     };
                     self.menu_open = true;
                     self.menu_tab = Tab::from_fkey(idx);
+                    if idx == 6 && self.demo.is_some() {
+                        self.settings_page = menu::SettingsPage::Practice;
+                        self.settings_query.clear();
+                    }
                 }
                 egui::Key::Tab if self.confirm.is_none() && !self.menu_open => self.toggle_sport(),
                 egui::Key::F9 if self.confirm.is_none() => self.toggle_demo(ctx),
@@ -2979,6 +2996,9 @@ impl CometaApp {
             self.demo_paused = false;
             self.sticks_hold = false;
             self.pad_hold_frame = false;
+            if self.settings_page == menu::SettingsPage::Practice {
+                self.settings_page = menu::SettingsPage::Flight;
+            }
             self.controller
                 .log
                 .demo
@@ -3056,10 +3076,16 @@ impl CometaApp {
             }
             snap.dry = false;
             let world = cometa_core::demo_world::World::bundled();
+            let prev_profile = demo.sim.profile();
+            let prev_tilt = demo.sim.whoop_cam_tilt();
+            let prev_fov = demo.sim.whoop_fov();
             let mut sim = Sim::with_world(&snap, world);
             if !landed {
                 sim.hover_at_home();
             }
+            sim.set_profile(prev_profile);
+            sim.set_whoop_cam_tilt(prev_tilt);
+            sim.set_whoop_fov(prev_fov);
             sim.write(&mut snap, &cfg);
             demo.snapshot = snap.clone();
             demo.sim = sim;
@@ -3078,6 +3104,66 @@ impl CometaApp {
         } else {
             "[demo] partida reiniciada en el aire"
         });
+    }
+
+    /// Devuelve el dron simulado al claro de despegue limpio (sin árboles y nivelado),
+    /// conservando el perfil y ajustes de cámara elegidos en Práctica.
+    pub fn return_to_clearing(&mut self) {
+        let cfg = DemoState::sim_config(&self.settings);
+        let Some(demo) = &mut self.demo else { return };
+        demo.sim.return_to_clearing();
+        demo.sim.write(&mut demo.snapshot, &cfg);
+        *lock(&demo.pose) = demo.sim.pose();
+        demo.sim_at = Instant::now();
+        self.snapshot = demo.snapshot.clone();
+        self.demo_paused = false;
+        self.sticks_hold = true;
+        self.toast("De vuelta al claro", Tone::Info);
+    }
+
+    /// Cambia el perfil del simulador (solo en sesión demo; nunca afecta a vuelo real).
+    pub fn set_demo_profile(&mut self, profile: cometa_core::demo_sim::SimProfile) {
+        let Some(demo) = &mut self.demo else { return };
+        demo.sim.set_profile(profile);
+        *lock(&demo.pose) = demo.sim.pose();
+    }
+
+    /// Cambia la inclinación fija de la cámara whoop (solo en sesión demo).
+    pub fn set_demo_whoop_tilt(&mut self, deg: f64) {
+        let Some(demo) = &mut self.demo else { return };
+        demo.sim.set_whoop_cam_tilt(deg);
+        *lock(&demo.pose) = demo.sim.pose();
+    }
+
+    /// Cambia el FOV horizontal de la cámara whoop (solo en sesión demo).
+    pub fn set_demo_whoop_fov(&mut self, deg: f64) {
+        let Some(demo) = &mut self.demo else { return };
+        demo.sim.set_whoop_fov(deg);
+        *lock(&demo.pose) = demo.sim.pose();
+    }
+
+    /// True cuando la GPU está activa y renderizando el escenario 3D.
+    pub fn gpu_active(&self) -> bool {
+        self.gpu_world.is_some()
+    }
+
+    /// Resolución actual del FBO GPU, si está activo.
+    pub fn gpu_resolution(&self) -> Option<(u32, u32)> {
+        self.gpu_world.as_ref().map(|g| g.resolution())
+    }
+
+    /// ¿Necesita la app copia CPU (`RgbFrame`) del cuadro GPU en este frame?
+    pub fn need_gpu_readback(&self) -> bool {
+        self.recorder.active()
+            || self.settings.detect
+            || self.gpu_readback_once
+            || self.screenshot.is_some()
+    }
+
+    fn publish_rgb(&mut self, frame: RgbFrame, now: Instant) {
+        self.last_rgb = Some(Arc::new(frame));
+        crate::record::capture(self, now);
+        *lock(&self.detect_frame) = self.last_rgb.clone();
     }
 
     /// Abre o cierra la capturadora HDMI-USB del VRX externo.
@@ -3235,16 +3321,17 @@ impl CometaApp {
         let size = crate::gpu_world::target_resolution(
             [rect.width(), rect.height()],
             ctx.pixels_per_point(),
-            crate::gpu_world::default_quality_scale(),
+            self.gpu_quality_scale,
         );
         let fast = self.settings.fast_render;
+        let want_readback = self.need_gpu_readback();
         let benchmarking = self.bench.is_some();
-        let (gpu_video, bench_done) = {
+        let (gpu_video, readback, bench_done) = {
             let Some(gw) = self.gpu_world.as_mut() else {
                 return;
             };
             let t0 = Instant::now();
-            gw.render(&gl, &pose, size, fast);
+            let rb = gw.render(&gl, &pose, size, fast, want_readback);
             if benchmarking {
                 // En --demo-bench esperamos a que la GPU termine el cuadro para medir su coste real.
                 unsafe {
@@ -3275,10 +3362,15 @@ impl CometaApp {
             } else {
                 None
             };
-            (tex, done)
+            (tex, rb, done)
         };
+        let now = Instant::now();
         self.gpu_video = gpu_video;
-        self.note_frame(size.0, size.1, Instant::now());
+        self.note_frame(size.0, size.1, now);
+        if let Some(rgb_frame) = readback {
+            self.gpu_readback_once = false;
+            self.publish_rgb(rgb_frame, now);
+        }
         if let Some(report) = bench_done {
             self.finish_bench(ctx, report);
         }
@@ -3320,9 +3412,7 @@ impl CometaApp {
             Some(t) => t.set(image, opts),
             None => self.video_tex = Some(ctx.load_texture("cometa-video", image, opts)),
         }
-        self.last_rgb = Some(Arc::new(frame));
-        crate::record::capture(self, now);
-        *lock(&self.detect_frame) = self.last_rgb.clone();
+        self.publish_rgb(frame, now);
         // Si --demo-bench cayó a CPU por falta de GL, registra igual y termina sin colgarse.
         let bench_done = if let Some(b) = &mut self.bench {
             if !b.finished {
@@ -5075,6 +5165,39 @@ impl CometaApp {
                     Vec2::new(rect.width(), CONTROL_H),
                 ),
             );
+            // Tras un choque con un árbol, ofrecer «Volver al claro» a un toque.
+            let collided = !self.demo_paused
+                && self
+                    .demo
+                    .as_ref()
+                    .is_some_and(|d| d.fpv.is_some() && d.sim.collided_recently());
+            if collided {
+                let w = 210.0f32.min(content.width() - 2.0 * SPACE_3);
+                let area = Rect::from_min_size(
+                    Pos2::new(
+                        content.center().x - w * 0.5,
+                        content.bottom() - CONTROL_H - SPACE_3,
+                    ),
+                    Vec2::new(w, CONTROL_H),
+                );
+                let mut go_clearing = false;
+                ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
+                    go_clearing = widgets::touch(
+                        ui,
+                        area.size(),
+                        "Volver al claro",
+                        "",
+                        Kind::Primary,
+                        FONT_BODY,
+                        0.0,
+                        true,
+                    )
+                    .clicked();
+                });
+                if go_clearing {
+                    self.return_to_clearing();
+                }
+            }
         }
         // Reservar el aviso ANTES de medir el menú, el diálogo o el panel de
         // recuperación. Siempre visible, sin copiar el snapshot ni tapar botones.
@@ -6980,5 +7103,55 @@ mod interaction {
         let p = demo.sim.pose();
         assert!((p.up - p.ground - cometa_core::demo_sim::START_AGL).abs() < 1e-6);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn f6_in_demo_opens_practice_page_and_changes_stay_out_of_settings_file() {
+        let (mut app, ctx, dir) = demo_app("practice-f6");
+        let path = dir.join("settings.json");
+        assert!(app.settings_path == path || !path.exists());
+        let before_disk = std::fs::read_to_string(&app.settings_path).ok();
+
+        key(&mut app, &ctx, Key::F6);
+        assert!(app.menu_open && app.menu_tab == Tab::Settings);
+        assert_eq!(app.settings_page, menu::SettingsPage::Practice);
+
+        // Cambiar perfil whoop, inclinación, FOV y calidad GPU: todo vive en la demo.
+        app.set_demo_profile(cometa_core::demo_sim::SimProfile::WhoopAngle);
+        app.set_demo_whoop_tilt(30.0);
+        app.set_demo_whoop_fov(120.0);
+        app.gpu_quality_scale = 0.75;
+        let pose = app.demo.as_ref().unwrap().sim.pose();
+        assert_eq!(pose.profile, cometa_core::demo_sim::SimProfile::WhoopAngle);
+        assert!((pose.cam_tilt_deg - 30.0).abs() < 1e-6);
+        assert!((pose.fov_h_deg - 120.0).abs() < 1e-6);
+
+        // Ningún ajuste tocado en Práctica se guarda a disco.
+        assert_eq!(
+            std::fs::read_to_string(&app.settings_path).ok(),
+            before_disk
+        );
+
+        // Al salir de la demo, la página vuelve a Vuelo y no queda rastro del whoop.
+        key(&mut app, &ctx, Key::F9);
+        assert!(app.demo.is_none());
+        assert_eq!(app.settings_page, menu::SettingsPage::Flight);
+    }
+
+    #[test]
+    fn gpu_readback_flag_is_off_when_idle_and_on_when_detect_or_screenshot() {
+        let (mut app, _ctx, _dir) = demo_app("pbo-flag");
+        assert!(
+            !app.need_gpu_readback(),
+            "sin grabación ni detección, cero lectura PBO"
+        );
+        app.settings.detect = true;
+        assert!(app.need_gpu_readback());
+        app.settings.detect = false;
+        app.screenshot = Some(std::path::PathBuf::from("/tmp/dummy.png"));
+        assert!(app.need_gpu_readback());
+        app.screenshot = None;
+        app.gpu_readback_once = true;
+        assert!(app.need_gpu_readback());
     }
 }

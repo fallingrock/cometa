@@ -70,6 +70,19 @@ fn demo_ui_strings_exist_in_all_seven_languages_with_aligned_english() {
         ("Fauna", "Wildlife"),
         ("Incendio", "Wildfire"),
         ("SIMULADOR", "SIMULATOR"),
+        ("Práctica", "Practice"),
+        ("Perfil del simulador", "Simulator profile"),
+        ("Asistido", "Assisted"),
+        (
+            "Meteor75 Pro P1 / HD · Angle",
+            "Meteor75 Pro P1 / HD · Angle",
+        ),
+        ("Meteor75 Pro P1 / HD · Acro", "Meteor75 Pro P1 / HD · Acro"),
+        ("Calidad GPU", "GPU quality"),
+        ("Cámara whoop", "Whoop camera"),
+        ("Inclinación de cámara", "Camera tilt"),
+        ("Campo de visión (FOV)", "Field of view (FOV)"),
+        ("Volver al claro", "Return to clearing"),
     ];
     for (es, en) in expected {
         let cols = map

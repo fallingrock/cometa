@@ -12,8 +12,9 @@ use std::sync::Arc;
 
 use cometa_core::demo::HOME;
 use cometa_core::demo_ortho::{self, GpuMosaic};
-use cometa_core::demo_sim::{Pose, View, HFOV_TAN};
+use cometa_core::demo_sim::{Pose, View};
 use cometa_core::demo_world::{Kind, Tree, World, SUN};
+use cometa_core::video::RgbFrame;
 use eframe::glow::{self, HasContext};
 
 /// Extensión universal de filtrado anisotrópico (AMD, Intel, NVIDIA, Apple).
@@ -30,6 +31,10 @@ pub const TREE_FAR_END_M: f64 = 265.0;
 const SHADOW_SIZE: i32 = 2048;
 /// Cobertura del mapa de sombras estático (±260 m alrededor de HOME).
 const SHADOW_HALF_M: f32 = 260.0;
+
+/// Tamaño fijo del FBO secundario de lectura GPU → CPU (`FPV_SIZE`: 960×540).
+pub const READBACK_SIZE: (u32, u32) = (960, 540);
+const READBACK_RGBA_BYTES: i32 = (READBACK_SIZE.0 * READBACK_SIZE.1 * 4) as i32;
 
 /// ¿Debe activarse el renderizador GPU? Solo con `COMETA_RENDERER=gpu` o `--demo-bench`.
 pub fn gpu_requested(demo_bench: bool) -> bool {
@@ -1145,6 +1150,41 @@ const SHADOW_FRAG: &str = r#"
 void main() {}
 "#;
 
+/// Convierte un búfer RGBA8 (fila 0 arriba, orden de `perspective_flipped`) a `RgbFrame`.
+pub fn rgba_to_rgb(rgba: &[u8], width: u32, height: u32) -> RgbFrame {
+    let pixels = (width as usize).saturating_mul(height as usize);
+    let mut rgb = Vec::with_capacity(pixels * 3);
+    for px in rgba.as_chunks::<4>().0.iter().take(pixels) {
+        rgb.extend_from_slice(&px[..3]);
+    }
+    RgbFrame { rgb, width, height }
+}
+
+/// Estado puro del doble PBO alternado (un cuadro de latencia, cero parones).
+#[derive(Default, Debug)]
+struct PboState {
+    write_idx: usize,
+    filled: [bool; 2],
+}
+
+impl PboState {
+    /// Devuelve `(slot_a_leer_si_listo, slot_a_escribir)` y avanza el índice.
+    fn step(&mut self) -> (Option<usize>, usize) {
+        let write = self.write_idx;
+        let read = write ^ 1;
+        let ready_read = self.filled[read].then_some(read);
+        self.filled[write] = true;
+        self.write_idx = read;
+        (ready_read, write)
+    }
+
+    /// Cuando la lectura se apaga, se descartan cuadros pendientes para no entregar
+    /// fotogramas viejos si vuelve a activarse más tarde.
+    fn reset(&mut self) {
+        self.filled = [false, false];
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Estado GL: guardado y restauración completos (anexo A, verificación adversarial #1)
 // ---------------------------------------------------------------------------
@@ -1199,6 +1239,7 @@ impl SavedGlState {
         gl.disable(glow::POLYGON_OFFSET_FILL);
         gl.depth_mask(true);
         gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 4);
+        gl.pixel_store_i32(glow::PACK_ALIGNMENT, 4);
 
         gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, self.draw_fbo);
         gl.bind_framebuffer(glow::READ_FRAMEBUFFER, self.read_fbo);
@@ -1300,6 +1341,12 @@ pub struct GpuWorld {
     pino_lo: TreeMeshGpu,
     matorral_hi: TreeMeshGpu,
     matorral_lo: TreeMeshGpu,
+
+    // FBO secundario 960×540 + doble PBO para lectura GPU → CPU bajo demanda.
+    readback_fbo: glow::Framebuffer,
+    readback_rbo: glow::Renderbuffer,
+    pbos: [glow::Buffer; 2],
+    pbo_state: PboState,
 
     // Mapa de sombras estático.
     shadow_fbo: glow::Framebuffer,
@@ -1436,6 +1483,9 @@ impl GpuWorld {
         let light_vp = sun_light_vp();
         let (shadow_fbo, shadow_tex) = create_shadow_map(gl, is_es)?;
 
+        // FBO secundario 960×540 + doble PBO para lectura GPU → CPU sin parones.
+        let (readback_fbo, readback_rbo, pbos) = create_readback_resources(gl)?;
+
         // Decodificación asíncrona de las 3 ortofotos PNOA (~40 ms fuera del hilo UI).
         let (tx, rx) = mpsc::channel();
         let _ = std::thread::Builder::new()
@@ -1478,6 +1528,10 @@ impl GpuWorld {
             pino_lo,
             matorral_hi,
             matorral_lo,
+            readback_fbo,
+            readback_rbo,
+            pbos,
+            pbo_state: PboState::default(),
             shadow_fbo,
             shadow_tex,
             light_vp,
@@ -1519,8 +1573,17 @@ impl GpuWorld {
         Some((id, egui::vec2(self.size.0 as f32, self.size.1 as f32)))
     }
 
-    /// Renderiza un fotograma de la escena desde `pose` y lo resuelve a la textura nativa.
-    pub fn render(&mut self, gl: &glow::Context, pose: &Pose, size: (u32, u32), fast_render: bool) {
+    /// Renderiza un fotograma de la escena desde `pose`, lo resuelve a la textura nativa
+    /// y, solo si `want_readback` es true, programa una lectura asíncrona por doble PBO
+    /// devolviendo el `RgbFrame` 960×540 del cuadro anterior (1 frame de latencia, sin parón).
+    pub fn render(
+        &mut self,
+        gl: &glow::Context,
+        pose: &Pose,
+        size: (u32, u32),
+        fast_render: bool,
+        want_readback: bool,
+    ) -> Option<RgbFrame> {
         // SAFETY: se ejecuta en el hilo UI con el contexto GL activo y restaura el estado.
         unsafe {
             let saved = SavedGlState::save(gl);
@@ -1543,8 +1606,67 @@ impl GpuWorld {
                 self.fast_render = fast_render;
             }
             self.draw_scene(gl, pose);
+            let readback = if want_readback {
+                self.step_pbo_readback(gl)
+            } else {
+                self.pbo_state.reset();
+                None
+            };
             saved.restore(gl);
+            readback
         }
+    }
+
+    unsafe fn step_pbo_readback(&mut self, gl: &glow::Context) -> Option<RgbFrame> {
+        let (sw, sh) = (self.size.0 as i32, self.size.1 as i32);
+        let (rw, rh) = (READBACK_SIZE.0 as i32, READBACK_SIZE.1 as i32);
+        gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(self.resolve_fbo));
+        gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(self.readback_fbo));
+        gl.blit_framebuffer(
+            0,
+            0,
+            sw,
+            sh,
+            0,
+            0,
+            rw,
+            rh,
+            glow::COLOR_BUFFER_BIT,
+            glow::LINEAR,
+        );
+
+        let (read_slot, write_slot) = self.pbo_state.step();
+        let mut out = None;
+        if let Some(r_idx) = read_slot {
+            gl.bind_buffer(glow::PIXEL_PACK_BUFFER, Some(self.pbos[r_idx]));
+            let ptr = gl.map_buffer_range(
+                glow::PIXEL_PACK_BUFFER,
+                0,
+                READBACK_RGBA_BYTES,
+                glow::MAP_READ_BIT,
+            );
+            if !ptr.is_null() {
+                let bytes = std::slice::from_raw_parts(ptr, READBACK_RGBA_BYTES as usize);
+                out = Some(rgba_to_rgb(bytes, READBACK_SIZE.0, READBACK_SIZE.1));
+                gl.unmap_buffer(glow::PIXEL_PACK_BUFFER);
+            }
+        }
+
+        // Lanza la copia asíncrona del cuadro actual al otro PBO.
+        gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(self.readback_fbo));
+        gl.pixel_store_i32(glow::PACK_ALIGNMENT, 4);
+        gl.bind_buffer(glow::PIXEL_PACK_BUFFER, Some(self.pbos[write_slot]));
+        gl.read_pixels(
+            0,
+            0,
+            rw,
+            rh,
+            glow::RGBA,
+            glow::UNSIGNED_BYTE,
+            glow::PixelPackData::BufferOffset(0),
+        );
+        gl.bind_buffer(glow::PIXEL_PACK_BUFFER, None);
+        out
     }
 
     /// Libera todos los recursos GL al cerrar la aplicación.
@@ -1588,6 +1710,11 @@ impl GpuWorld {
                 gl.delete_vertex_array(m.vao);
                 gl.delete_buffer(m.vbo);
                 gl.delete_buffer(m.ibo);
+            }
+            gl.delete_framebuffer(self.readback_fbo);
+            gl.delete_renderbuffer(self.readback_rbo);
+            for pbo in self.pbos {
+                gl.delete_buffer(pbo);
             }
             gl.delete_framebuffer(self.shadow_fbo);
             gl.delete_texture(self.shadow_tex);
@@ -1705,7 +1832,7 @@ impl GpuWorld {
         let view_cam = View::new(pose);
         let aspect = self.size.0 as f32 / self.size.1.max(1) as f32;
         let view = Mat4::view_from(&view_cam);
-        let proj = Mat4::perspective_flipped(aspect, HFOV_TAN as f32, 0.25, 4500.0);
+        let proj = Mat4::perspective_flipped(aspect, pose.hfov_tan() as f32, 0.25, 4500.0);
         let vp = proj.mul(view);
         let inv_vp = vp.invert().unwrap_or(Mat4([0.0; 16]));
         let cam_pos = view_cam.pos.map(|c| c as f32);
@@ -2265,6 +2392,47 @@ unsafe fn upload_ortho_tex(
     })
 }
 
+unsafe fn create_readback_resources(
+    gl: &glow::Context,
+) -> Result<(glow::Framebuffer, glow::Renderbuffer, [glow::Buffer; 2]), String> {
+    let fbo = gl
+        .create_framebuffer()
+        .map_err(|e| format!("readback FBO: {e}"))?;
+    let rbo = gl
+        .create_renderbuffer()
+        .map_err(|e| format!("readback RBO: {e}"))?;
+    gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
+    gl.bind_renderbuffer(glow::RENDERBUFFER, Some(rbo));
+    gl.renderbuffer_storage(
+        glow::RENDERBUFFER,
+        glow::RGBA8,
+        READBACK_SIZE.0 as i32,
+        READBACK_SIZE.1 as i32,
+    );
+    gl.framebuffer_renderbuffer(
+        glow::FRAMEBUFFER,
+        glow::COLOR_ATTACHMENT0,
+        glow::RENDERBUFFER,
+        Some(rbo),
+    );
+    let status = gl.check_framebuffer_status(glow::FRAMEBUFFER);
+    if status != glow::FRAMEBUFFER_COMPLETE {
+        return Err(format!("readback FBO incompleto: 0x{status:x}"));
+    }
+    let pbo0 = gl.create_buffer().map_err(|e| format!("PBO 0: {e}"))?;
+    let pbo1 = gl.create_buffer().map_err(|e| format!("PBO 1: {e}"))?;
+    for pbo in [pbo0, pbo1] {
+        gl.bind_buffer(glow::PIXEL_PACK_BUFFER, Some(pbo));
+        gl.buffer_data_size(
+            glow::PIXEL_PACK_BUFFER,
+            READBACK_RGBA_BYTES,
+            glow::STREAM_READ,
+        );
+    }
+    gl.bind_buffer(glow::PIXEL_PACK_BUFFER, None);
+    Ok((fbo, rbo, [pbo0, pbo1]))
+}
+
 unsafe fn create_shadow_map(
     gl: &glow::Context,
     is_es: bool,
@@ -2396,8 +2564,13 @@ mod tests {
             ..Pose::default()
         };
         let v = View::new(&pose);
-        let vp = Mat4::perspective_flipped(16.0 / 9.0, HFOV_TAN as f32, 0.25, 4500.0)
-            .mul(Mat4::view_from(&v));
+        let vp = Mat4::perspective_flipped(
+            16.0 / 9.0,
+            cometa_core::demo_sim::HFOV_TAN as f32,
+            0.25,
+            4500.0,
+        )
+        .mul(Mat4::view_from(&v));
         // Un punto 20 m al norte y 6 m más arriba que la cámara.
         let p = [
             v.pos[0] as f32,
@@ -2539,5 +2712,26 @@ mod tests {
         ] {
             assert!(parsed.get(key).is_some(), "falta clave {key}");
         }
+    }
+
+    #[test]
+    fn pbo_ring_alternates_slots_and_resets_when_idle() {
+        let mut pbo = PboState::default();
+        assert_eq!(pbo.step(), (None, 0));
+        assert_eq!(pbo.step(), (Some(0), 1));
+        assert_eq!(pbo.step(), (Some(1), 0));
+        pbo.reset();
+        assert_eq!(pbo.step(), (None, 1));
+        assert_eq!(pbo.step(), (Some(1), 0));
+    }
+
+    #[test]
+    fn rgba_to_rgb_strips_alpha_in_row_order() {
+        let rgba = [
+            10, 20, 30, 255, 40, 50, 60, 128, 70, 80, 90, 0, 1, 2, 3, 255,
+        ];
+        let frame = rgba_to_rgb(&rgba, 2, 2);
+        assert_eq!((frame.width, frame.height), (2, 2));
+        assert_eq!(frame.rgb, [10, 20, 30, 40, 50, 60, 70, 80, 90, 1, 2, 3]);
     }
 }

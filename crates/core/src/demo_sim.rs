@@ -48,6 +48,141 @@ pub const START_YAW: f64 = 345.0;
 /// A swept move never jumps more than this between two collision checks.
 const SWEEP_M: f64 = 0.1;
 
+/// BetaFPV Meteor75 Pro P1 / HD · Betaflight 4.5.3 ACTUAL rates & physics constants.
+pub const WHOOP_RC_RATE: f64 = 5.0; // 50 °/s at centre
+pub const WHOOP_EXPO: f64 = 45.0; // 0.45
+pub const WHOOP_SRATE_RP: f64 = 72.0; // 720 °/s roll & pitch
+pub const WHOOP_SRATE_YAW: f64 = 54.0; // 540 °/s yaw
+pub const WHOOP_ANGLE_LIMIT_DEG: f64 = 60.0;
+pub const WHOOP_ANGLE_P_GAIN: f64 = 50.0; // 5.0 s^-1
+pub const WHOOP_THR_MID: f64 = 0.45;
+pub const WHOOP_THR_EXPO: f64 = 0.50;
+pub const WHOOP_HOVER_THR: f64 = 0.35;
+pub const WHOOP_DEFAULT_TILT_DEG: f64 = 25.0;
+pub const WHOOP_DEFAULT_FOV_DEG: f64 = 115.0;
+const WHOOP_IDLE: f64 = 0.05;
+/// Thrust-to-weight calibrated so u = WHOOP_HOVER_THR (0.35) yields T/W = 1.0 exactly.
+const WHOOP_TWR: f64 = 1.0 / (WHOOP_IDLE + (1.0 - WHOOP_IDLE) * (0.35 * 0.35 + 0.65 * 0.35 * 0.35));
+const WHOOP_RATE_TAU_S: f64 = 0.020;
+const WHOOP_MOTOR_TAU_S: f64 = 0.040;
+const WHOOP_DRAG_LIN: f64 = 0.35;
+const WHOOP_DRAG_QUAD: f64 = 0.045;
+
+/// Simulator-only flight profile (NEVER used in real DJI/ELRS flight).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SimProfile {
+    /// GPS-assisted camera drone (Neo-style, stabilised gimbal, 90° FOV).
+    #[default]
+    Assisted,
+    /// BetaFPV Meteor75 Pro P1 / HD · Angle mode with assisted hover throttle (~35 % at centre).
+    WhoopAngle,
+    /// BetaFPV Meteor75 Pro P1 / HD · Acro mode with pure Betaflight 4.5 ACTUAL rates.
+    WhoopAcro,
+}
+
+impl SimProfile {
+    pub const ALL: [Self; 3] = [Self::Assisted, Self::WhoopAngle, Self::WhoopAcro];
+
+    pub fn is_whoop(self) -> bool {
+        !matches!(self, Self::Assisted)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Assisted => "Asistido",
+            Self::WhoopAngle => "Meteor75 Pro P1 / HD · Angle",
+            Self::WhoopAcro => "Meteor75 Pro P1 / HD · Acro",
+        }
+    }
+}
+
+/// Betaflight 4.5 ACTUAL rates (`src/main/fc/rc.c:209-219`), returning °/s for stick in `[-1, 1]`.
+pub fn actual_rate_deg_s(stick: f64, rc_rate: f64, expo: f64, srate: f64) -> f64 {
+    let s = stick.clamp(-1.0, 1.0);
+    let center = rc_rate * 10.0;
+    let max_rate = srate * 10.0;
+    let e = (expo / 100.0).clamp(0.0, 1.0);
+    let expof = s.abs() * (s.powi(5) * e + s * (1.0 - e));
+    s * center + (max_rate - center).max(0.0) * expof
+}
+
+/// Betaflight 4.5 `lookupThrottleRC` curve pivoting at `thr_mid` (`rc.c:781-788`).
+/// At `u = thr_mid` (0.45), output is `0.45`; at `u = 0.50` with `thr_expo = 0.50`, output is `0.475`.
+pub fn lookup_throttle_rc(u: f64, thr_mid: f64, thr_expo: f64) -> f64 {
+    let u = u.clamp(0.0, 1.0);
+    let mid = thr_mid.clamp(0.05, 0.95);
+    let expo = thr_expo.clamp(0.0, 1.0);
+    let t = u - mid;
+    let y = if t < 0.0 { t / mid } else { t / (1.0 - mid) };
+    let curved = mid + t * (1.0 - expo + expo * y * y);
+    curved.clamp(0.0, 1.0)
+}
+
+fn whoop_thrust_norm(u: f64) -> f64 {
+    let u = u.clamp(0.0, 1.0);
+    WHOOP_IDLE + (1.0 - WHOOP_IDLE) * (0.35 * u + 0.65 * u * u)
+}
+
+fn quat_norm(q: [f64; 4]) -> [f64; 4] {
+    let l = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).sqrt();
+    if l < 1e-12 {
+        [1.0, 0.0, 0.0, 0.0]
+    } else {
+        [q[0] / l, q[1] / l, q[2] / l, q[3] / l]
+    }
+}
+
+fn quat_mul(a: [f64; 4], b: [f64; 4]) -> [f64; 4] {
+    [
+        a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3],
+        a[0] * b[1] + a[1] * b[0] + a[2] * b[3] - a[3] * b[2],
+        a[0] * b[2] - a[1] * b[3] + a[2] * b[0] + a[3] * b[1],
+        a[0] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[0],
+    ]
+}
+
+fn quat_rot(q: [f64; 4], v: [f64; 3]) -> [f64; 3] {
+    let qv = [0.0, v[0], v[1], v[2]];
+    let qc = [q[0], -q[1], -q[2], -q[3]];
+    let r = quat_mul(quat_mul(q, qv), qc);
+    [r[1], r[2], r[3]]
+}
+
+fn quat_axis_x(rad: f64) -> [f64; 4] {
+    let (s, c) = (0.5 * rad).sin_cos();
+    [c, s, 0.0, 0.0]
+}
+
+fn quat_axis_y(rad: f64) -> [f64; 4] {
+    let (s, c) = (0.5 * rad).sin_cos();
+    [c, 0.0, s, 0.0]
+}
+
+fn quat_axis_z(rad: f64) -> [f64; 4] {
+    let (s, c) = (0.5 * rad).sin_cos();
+    [c, 0.0, 0.0, s]
+}
+
+/// Builds body quaternion `[w, x, y, z]` matching Cometa's `(yaw, pitch, roll)` convention:
+/// yaw clockwise from North, +pitch nose up, +roll right wing down.
+fn quat_from_euler(yaw_deg: f64, pitch_deg: f64, roll_deg: f64) -> [f64; 4] {
+    let qz = quat_axis_z(-yaw_deg.to_radians());
+    let qx = quat_axis_x(pitch_deg.to_radians());
+    let qy = quat_axis_y(roll_deg.to_radians());
+    quat_norm(quat_mul(quat_mul(qz, qx), qy))
+}
+
+/// Extracts `(yaw_deg [0, 360), pitch_deg [-90, 90], roll_deg [-180, 180])` from body quaternion.
+fn euler_from_quat(q: [f64; 4]) -> (f64, f64, f64) {
+    let f = quat_rot(q, [0.0, 1.0, 0.0]);
+    let r = quat_rot(q, [1.0, 0.0, 0.0]);
+    let u = quat_rot(q, [0.0, 0.0, 1.0]);
+    let pitch = f[2].clamp(-1.0, 1.0).asin().to_degrees();
+    let yaw = f[0].atan2(f[1]).to_degrees().rem_euclid(360.0);
+    let roll = (-r[2]).atan2(u[2]).to_degrees();
+    (yaw, pitch, roll)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
     Landed,
@@ -103,6 +238,26 @@ impl SimInput {
         }
     }
 
+    /// Stage-1 normalised axes `[roll, pitch, throttle, yaw]` (deadzone, mode & inversion
+    /// applied, NO expo or gain) for the whoop simulator profile.
+    pub fn from_axes(axes: [f64; 4], gimbal: f64) -> Self {
+        let [roll, pitch, throttle, yaw] = axes.map(|v| v.clamp(-1.0, 1.0));
+        let channels = [
+            crate::flight::axis(roll),
+            crate::flight::axis(pitch),
+            crate::flight::axis(throttle),
+            crate::flight::axis(yaw),
+        ];
+        Self {
+            roll,
+            pitch,
+            throttle,
+            yaw,
+            gimbal: gimbal.clamp(-1.0, 1.0),
+            channels,
+        }
+    }
+
     pub fn neutral() -> Self {
         Self::from_channels(NEUTRAL_STICKS, 0.0)
     }
@@ -111,6 +266,29 @@ impl SimInput {
         [self.roll, self.pitch, self.throttle, self.yaw, self.gimbal]
             .iter()
             .any(|v| v.abs() > 0.05)
+    }
+}
+
+/// Two-stage stick processing for the simulator: Stage 1 (deadzone, stick mode, axis
+/// inversion) is shared by all profiles; Stage 2 (expo & gain) runs ONLY for the
+/// assisted profile so the whoop's ACTUAL rates never apply expo twice.
+#[allow(clippy::too_many_arguments)]
+pub fn sim_input_for_profile(
+    profile: SimProfile,
+    raw: [f64; 4],
+    gimbal: f64,
+    deadzone: f64,
+    control_mode: u8,
+    invert: [bool; 4],
+    expo: f64,
+    gain: f64,
+) -> SimInput {
+    let axes = crate::flight::pilot_axes(raw, deadzone, control_mode, invert);
+    if profile.is_whoop() {
+        SimInput::from_axes(axes, gimbal)
+    } else {
+        let channels = crate::flight::axes_to_channels(axes, expo, gain);
+        SimInput::from_channels(channels, gimbal)
     }
 }
 
@@ -141,7 +319,7 @@ impl Note {
 }
 
 /// Where the camera is: metres from home (east, north, up) and attitude in degrees.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 pub struct Pose {
     pub e: f64,
     pub n: f64,
@@ -157,6 +335,43 @@ pub struct Pose {
     pub home: [f64; 2],
     /// Ground under the drone (m above home).
     pub ground: f64,
+    /// Body attitude quaternion `[w, x, y, z]` (used by body-fixed whoop camera).
+    pub quat: [f64; 4],
+    /// Upward camera tilt in degrees for the fixed whoop camera (default 25°).
+    pub cam_tilt_deg: f64,
+    /// Horizontal field of view in degrees (90° assisted, ~115° whoop).
+    pub fov_h_deg: f64,
+    /// Active simulator flight/camera profile.
+    pub profile: SimProfile,
+}
+
+impl Default for Pose {
+    fn default() -> Self {
+        Self {
+            e: 0.0,
+            n: 0.0,
+            up: 0.0,
+            yaw: 0.0,
+            pitch: 0.0,
+            roll: 0.0,
+            gimbal: 0.0,
+            time: 0.0,
+            shake: 0.0,
+            home: [0.0, 0.0],
+            ground: 0.0,
+            quat: [1.0, 0.0, 0.0, 0.0],
+            cam_tilt_deg: WHOOP_DEFAULT_TILT_DEG,
+            fov_h_deg: 90.0,
+            profile: SimProfile::Assisted,
+        }
+    }
+}
+
+impl Pose {
+    /// `tan(fov_h / 2)` for both CPU and GPU projection matrices.
+    pub fn hfov_tan(&self) -> f64 {
+        (self.fov_h_deg.clamp(60.0, 140.0) * 0.5).to_radians().tan()
+    }
 }
 
 pub struct Sim {
@@ -198,6 +413,20 @@ pub struct Sim {
     contact_at: Option<f64>,
     /// True after `hover_at_home()`: HUD reflects this pose even before the first stick moves.
     home_hover: bool,
+    /// Active simulator profile (Assisted, Whoop Angle, Whoop Acro).
+    profile: SimProfile,
+    /// Body attitude quaternion `[w, x, y, z]`.
+    quat: [f64; 4],
+    /// Body angular velocity `[wx_pitch, wy_roll, wz_yaw]` in rad/s (whoop).
+    omega: [f64; 3],
+    /// Filtered whoop motor throttle `[0, 1]` (40 ms motor lag).
+    whoop_thr: f64,
+    /// Fixed upward camera tilt in degrees for whoop profiles (default 25°).
+    whoop_cam_tilt_deg: f64,
+    /// Horizontal FOV in degrees for whoop profiles (default 115°).
+    whoop_fov_deg: f64,
+    /// Last obstacle-free airborne position recorded before any collision.
+    last_free: [f64; 3],
 }
 
 impl Sim {
@@ -255,6 +484,17 @@ impl Sim {
             world: World::flat(),
             contact_at: None,
             home_hover: false,
+            profile: SimProfile::Assisted,
+            quat: quat_from_euler(
+                osd.map_or(0.0, |o| o.yaw.rem_euclid(360.0)),
+                osd.map_or(0.0, |o| o.pitch),
+                osd.map_or(0.0, |o| o.roll),
+            ),
+            omega: [0.0; 3],
+            whoop_thr: WHOOP_HOVER_THR,
+            whoop_cam_tilt_deg: WHOOP_DEFAULT_TILT_DEG,
+            whoop_fov_deg: WHOOP_DEFAULT_FOV_DEG,
+            last_free: [0.0, 0.0, START_AGL],
         }
     }
 
@@ -281,12 +521,74 @@ impl Sim {
         self.yaw_rate = 0.0;
         self.pitch = 0.0;
         self.roll = 0.0;
+        self.quat = quat_from_euler(START_YAW, 0.0, 0.0);
+        self.omega = [0.0; 3];
+        self.whoop_thr = WHOOP_HOVER_THR;
         self.phase = Phase::Flying;
         self.reason = Reason::Pilot;
         self.flight_s = 0.0;
         self.flew = true;
         self.engaged = false;
         self.home_hover = true;
+        self.contact_at = None;
+        self.last_free = self.pos;
+    }
+
+    pub fn profile(&self) -> SimProfile {
+        self.profile
+    }
+
+    pub fn set_profile(&mut self, profile: SimProfile) {
+        self.profile = profile;
+        self.quat = quat_from_euler(self.yaw, self.pitch, self.roll);
+        self.omega = [0.0; 3];
+        self.whoop_thr = WHOOP_HOVER_THR;
+    }
+
+    pub fn whoop_cam_tilt(&self) -> f64 {
+        self.whoop_cam_tilt_deg
+    }
+
+    pub fn set_whoop_cam_tilt(&mut self, deg: f64) {
+        self.whoop_cam_tilt_deg = deg.clamp(0.0, 50.0);
+    }
+
+    pub fn whoop_fov(&self) -> f64 {
+        self.whoop_fov_deg
+    }
+
+    pub fn set_whoop_fov(&mut self, deg: f64) {
+        self.whoop_fov_deg = deg.clamp(95.0, 130.0);
+    }
+
+    /// True shortly after contacting a tree so the UI can offer «Volver al claro».
+    pub fn collided_recently(&self) -> bool {
+        self.contact_at.is_some_and(|t| self.time - t < 12.0)
+    }
+
+    /// Last clean, obstacle-free airborne position recorded by the simulator.
+    pub fn last_free_pos(&self) -> [f64; 3] {
+        self.last_free
+    }
+
+    /// Returns the drone cleanly to the take-off clearing (free of trees, level hover)
+    /// while preserving the active simulator profile and camera parameters.
+    pub fn return_to_clearing(&mut self) {
+        self.pos = [0.0, 0.0, self.world.ground_h(0.0, 0.0) + START_AGL];
+        self.vel = [0.0; 3];
+        self.yaw = START_YAW;
+        self.yaw_rate = 0.0;
+        self.pitch = 0.0;
+        self.roll = 0.0;
+        self.quat = quat_from_euler(START_YAW, 0.0, 0.0);
+        self.omega = [0.0; 3];
+        self.whoop_thr = WHOOP_HOVER_THR;
+        self.phase = Phase::Flying;
+        self.reason = Reason::Pilot;
+        self.contact_at = None;
+        self.last_free = self.pos;
+        self.home_hover = true;
+        self.engaged = false;
     }
 
     fn ground(&self) -> f64 {
@@ -382,12 +684,207 @@ impl Sim {
         }
         self.channels = input.channels;
         let mut left = dt.clamp(0.0, 0.1);
+        let max_h = if self.profile.is_whoop() { 0.001 } else { 0.02 };
         while left > 1e-9 {
-            let h = left.min(0.02);
-            self.substep(h, input, cfg, &mut notes);
+            let h = left.min(max_h);
+            if self.profile.is_whoop() {
+                self.substep_whoop(h, input, cfg, &mut notes);
+            } else {
+                self.substep(h, input, cfg, &mut notes);
+            }
             left -= h;
         }
         notes
+    }
+
+    /// 1 ms 6-DOF quaternion physics for the BetaFPV Meteor75 Pro P1 / HD whoop profile.
+    /// Angle mode provides assisted hover throttle (~35 % at centre) and 60° tilt limit;
+    /// Acro mode uses pure Betaflight 4.5 ACTUAL rates.
+    fn substep_whoop(&mut self, h: f64, i: &SimInput, cfg: &SimConfig, notes: &mut Vec<Note>) {
+        self.time += h;
+        self.session_s += h;
+        if self.phase == Phase::Landed {
+            self.vel = [0.0; 3];
+            self.omega = [0.0; 3];
+            self.yaw_rate = 0.0;
+            self.pitch = 0.0;
+            self.roll = 0.0;
+            self.quat = quat_from_euler(self.yaw, 0.0, 0.0);
+            self.whoop_thr = 0.0;
+            self.pos[2] = self.ground();
+            return;
+        }
+        self.flight_s += h;
+        let agl = self.pos[2] - self.ground();
+        // Auto-land / ForceLand / TakingOff reuse clean vertical guidance while upright.
+        if matches!(
+            self.phase,
+            Phase::TakingOff | Phase::Landing | Phase::ForceLanding | Phase::GoingHome
+        ) {
+            self.substep_whoop_auto(h, agl, i, cfg, notes);
+            return;
+        }
+
+        // Auto-disarm on ground when throttle is held down for 1 s.
+        if agl <= 0.05 && i.throttle < -0.6 {
+            self.ground_s += h;
+            if self.ground_s >= 1.0 {
+                self.touch_down(notes);
+                return;
+            }
+        } else {
+            self.ground_s = 0.0;
+        }
+
+        let sp_roll = actual_rate_deg_s(i.roll, WHOOP_RC_RATE, WHOOP_EXPO, WHOOP_SRATE_RP);
+        let sp_pitch = actual_rate_deg_s(i.pitch, WHOOP_RC_RATE, WHOOP_EXPO, WHOOP_SRATE_RP);
+        let sp_yaw = actual_rate_deg_s(i.yaw, WHOOP_RC_RATE, WHOOP_EXPO, WHOOP_SRATE_YAW);
+
+        let (omega_roll_deg, omega_pitch_deg, omega_yaw_deg) = match self.profile {
+            SimProfile::WhoopAngle => {
+                let (_, cur_pitch, cur_roll) = euler_from_quat(self.quat);
+                // Betaflight 4.5 Angle: angleTarget = angle_limit * setpoint / maxRate.
+                let max_r = WHOOP_SRATE_RP * 10.0;
+                let target_roll = WHOOP_ANGLE_LIMIT_DEG * (sp_roll / max_r);
+                let target_pitch = -WHOOP_ANGLE_LIMIT_DEG * (sp_pitch / max_r);
+                let p_gain = WHOOP_ANGLE_P_GAIN / 10.0; // 5.0 s^-1
+                let wr = ((target_roll - cur_roll) * p_gain).clamp(-max_r, max_r);
+                let wp = ((target_pitch - cur_pitch) * p_gain).clamp(-max_r, max_r);
+                (wr, wp, sp_yaw)
+            }
+            SimProfile::WhoopAcro => (sp_roll, -sp_pitch, sp_yaw),
+            SimProfile::Assisted => unreachable!(),
+        };
+
+        // First-order gyro/PID angular rate tracking (tau ≈ 20 ms).
+        let target_omega = [
+            omega_pitch_deg.to_radians(), // +X_b: nose up
+            omega_roll_deg.to_radians(),  // +Y_b: right wing down
+            -omega_yaw_deg.to_radians(),  // +Z_b: CCW (+yaw is clockwise)
+        ];
+        let k_rate = (h / WHOOP_RATE_TAU_S).min(1.0);
+        for a in 0..3 {
+            self.omega[a] += (target_omega[a] - self.omega[a]) * k_rate;
+        }
+        // Quaternion integration: dq = 0.5 * q * [0, wx, wy, wz] * h.
+        let dq = quat_mul(
+            self.quat,
+            [0.0, self.omega[0], self.omega[1], self.omega[2]],
+        );
+        for k in 0..4 {
+            self.quat[k] += 0.5 * dq[k] * h;
+        }
+        self.quat = quat_norm(self.quat);
+        let (yaw, pitch, roll) = euler_from_quat(self.quat);
+        self.yaw = yaw;
+        self.pitch = pitch;
+        self.roll = roll;
+        self.yaw_rate = -self.omega[2].to_degrees();
+
+        let bu = quat_rot(self.quat, [0.0, 0.0, 1.0]);
+        let thr_cmd = match self.profile {
+            SimProfile::WhoopAngle => {
+                // Assisted hover throttle for spring-centred sticks: centre = hover (~35 %).
+                let target_vz = i.throttle * 4.0;
+                let az = (target_vz - self.vel[2]) * 3.5;
+                let tilt_comp = 1.0 / bu[2].max(0.45);
+                let desired_norm =
+                    (((G + az) * tilt_comp) / (G * WHOOP_TWR)).clamp(WHOOP_IDLE, 1.0);
+                // Invert `whoop_thrust_norm(u)` smoothly around WHOOP_HOVER_THR.
+                let y = ((desired_norm - WHOOP_IDLE) / (1.0 - WHOOP_IDLE)).clamp(0.0, 1.0);
+                // Solve 0.65*u^2 + 0.35*u - y = 0 for u >= 0.
+                ((-0.35 + (0.35 * 0.35 + 4.0 * 0.65 * y).sqrt()) / (2.0 * 0.65)).clamp(0.0, 1.0)
+            }
+            SimProfile::WhoopAcro => {
+                let raw_u = ((i.throttle + 1.0) * 0.5).clamp(0.0, 1.0);
+                lookup_throttle_rc(raw_u, WHOOP_THR_MID, WHOOP_THR_EXPO)
+            }
+            SimProfile::Assisted => unreachable!(),
+        };
+        let k_mot = (h / WHOOP_MOTOR_TAU_S).min(1.0);
+        self.whoop_thr += (thr_cmd - self.whoop_thr) * k_mot;
+
+        let thrust = G * WHOOP_TWR * whoop_thrust_norm(self.whoop_thr);
+        let wind = self.wind();
+        let air = [
+            self.vel[0] - wind[0] * 0.35,
+            self.vel[1] - wind[1] * 0.35,
+            self.vel[2],
+        ];
+        let air_speed = (air[0] * air[0] + air[1] * air[1] + air[2] * air[2]).sqrt();
+        let drag_k = WHOOP_DRAG_LIN + WHOOP_DRAG_QUAD * air_speed;
+        let acc = [
+            thrust * bu[0] - drag_k * air[0],
+            thrust * bu[1] - drag_k * air[1],
+            thrust * bu[2] - G - drag_k * air[2],
+        ];
+        for k in 0..3 {
+            self.vel[k] += acc[k] * h;
+        }
+        self.advance(h, notes);
+        if self.pos[2] >= CEILING {
+            self.pos[2] = CEILING;
+            self.vel[2] = self.vel[2].min(0.0);
+        }
+        let ground = self.ground();
+        if self.pos[2] <= ground {
+            self.pos[2] = ground;
+            self.vel[0] *= (1.0 - 6.0 * h).max(0.0);
+            self.vel[1] *= (1.0 - 6.0 * h).max(0.0);
+            self.vel[2] = self.vel[2].max(0.0);
+        }
+        // Track last obstacle-free airborne spot (outside tree reach by ≥ 1.5 m).
+        if self.pos[2] > ground + 0.8 && self.world.collide(self.pos, DRONE_R + 1.5).is_none() {
+            self.last_free = self.pos;
+        }
+        // Keep battery nominal (1S discharge curve is kept gentle in practice).
+        self.soc = (self.soc - h * 100.0 / (ENDURANCE_S * 0.6)).max(20.0);
+    }
+
+    fn substep_whoop_auto(
+        &mut self,
+        h: f64,
+        agl: f64,
+        i: &SimInput,
+        cfg: &SimConfig,
+        notes: &mut Vec<Note>,
+    ) {
+        // Level attitude gently during automated takeoff/landing/RTH.
+        self.pitch += -self.pitch * (h / 0.15).min(1.0);
+        self.roll += -self.roll * (h / 0.15).min(1.0);
+        self.quat = quat_from_euler(self.yaw, self.pitch, self.roll);
+        self.omega = [0.0; 3];
+        self.whoop_thr = WHOOP_HOVER_THR;
+        let mut target = [0.0; 2];
+        let mut climb = 0.0;
+        let mut turn = 0.0;
+        match self.phase {
+            Phase::TakingOff => {
+                let left = TAKEOFF_ALT - agl;
+                climb = (left * 2.5 + 0.15).min(1.5);
+                if left <= 0.03 {
+                    self.phase = Phase::Flying;
+                }
+            }
+            Phase::Landing => {
+                climb = if agl > 3.0 { -2.0 } else { -0.8 };
+            }
+            Phase::ForceLanding => {
+                climb = if agl > 3.0 { -2.5 } else { -1.0 };
+            }
+            Phase::GoingHome => {
+                let _ = (i, cfg);
+                (target, climb, turn) = self.homing();
+                let at_home = self.pos[0].hypot(self.pos[1]) < 0.8;
+                if at_home && self.vel[0].hypot(self.vel[1]) < 0.6 {
+                    self.start_landing(Reason::Home);
+                    notes.push(Note::info("En casa: aterrizando"));
+                }
+            }
+            _ => {}
+        }
+        self.integrate(h, target, climb, turn, notes);
+        self.quat = quat_from_euler(self.yaw, self.pitch, self.roll);
     }
 
     fn substep(&mut self, h: f64, i: &SimInput, cfg: &SimConfig, notes: &mut Vec<Note>) {
@@ -660,6 +1157,10 @@ impl Sim {
         let roll = (right / G).atan().to_degrees().clamp(-30.0, 30.0);
         self.pitch += (pitch - self.pitch) * k;
         self.roll += (roll - self.roll) * k;
+        self.quat = quat_from_euler(self.yaw, self.pitch, self.roll);
+        if self.pos[2] > ground + 0.8 && self.world.collide(self.pos, DRONE_R + 1.5).is_none() {
+            self.last_free = self.pos;
+        }
         let speed = self.vel[0].hypot(self.vel[1]);
         let load = 1.0 + 0.03 * speed + 0.08 * self.vel[2].max(0.0) + 0.02 * wind[0].hypot(wind[1]);
         self.soc = (self.soc - h * load * 100.0 / ENDURANCE_S).max(0.0);
@@ -812,6 +1313,14 @@ impl Sim {
             },
             home: self.home,
             ground: self.ground(),
+            quat: self.quat,
+            cam_tilt_deg: self.whoop_cam_tilt_deg,
+            fov_h_deg: if self.profile.is_whoop() {
+                self.whoop_fov_deg
+            } else {
+                90.0
+            },
+            profile: self.profile,
         }
     }
 }
@@ -879,8 +1388,19 @@ pub struct View {
 }
 
 impl View {
-    /// The Neo's gimbal keeps the picture steady: only part of the body's tilt shows.
+    /// Camera orientation: fixed to the body (tilted up by `cam_tilt_deg`, no gimbal)
+    /// for whoop profiles, or Neo's stabilised gimbal for the assisted profile.
     pub fn new(p: &Pose) -> Self {
+        let pos = [p.e, p.n, p.up.max(p.ground + 0.2) + 0.08];
+        if p.profile.is_whoop() {
+            let q_cam = quat_mul(quat_norm(p.quat), quat_axis_x(p.cam_tilt_deg.to_radians()));
+            return Self {
+                pos,
+                f: quat_rot(q_cam, [0.0, 1.0, 0.0]),
+                r: quat_rot(q_cam, [1.0, 0.0, 0.0]),
+                u: quat_rot(q_cam, [0.0, 0.0, 1.0]),
+            };
+        }
         let wobble = p.shake * 0.25;
         let pitch = (p.gimbal + 0.3 * p.pitch + wobble * (5.1 * p.time).sin()).clamp(-90.0, 30.0);
         let roll = 0.5 * p.roll + wobble * (7.3 * p.time).sin();
@@ -890,7 +1410,7 @@ impl View {
         let r0 = [cy, -sy, 0.0];
         let u0 = [-sy * sp, -cy * sp, cp];
         Self {
-            pos: [p.e, p.n, p.up.max(p.ground + 0.2) + 0.08],
+            pos,
             f: [sy * cp, cy * cp, sp],
             r: std::array::from_fn(|k| r0[k] * cr - u0[k] * sr),
             u: std::array::from_fn(|k| u0[k] * cr + r0[k] * sr),
@@ -917,7 +1437,7 @@ impl Camera {
             f,
             r,
             u,
-            k: 2.0 * HFOV_TAN / f64::from(w),
+            k: 2.0 * p.hfov_tan() / f64::from(w),
             w: f64::from(w),
             h: f64::from(h),
         }
@@ -2329,5 +2849,181 @@ mod tests {
         let (a, b) = (&flat.rgb[i..i + 3], &hill.rgb[i..i + 3]);
         assert!(a[2] > a[0] + 20, "sky over flat ground: {a:?}");
         assert!(b[2] < b[0] + 20, "ground on the ridge: {b:?}");
+    }
+
+    #[test]
+    fn whoop_actual_rates_match_betaflight_table() {
+        // Betaflight 4.5 ACTUAL table for Meteor75 Pro P1 / HD:
+        // rc_rate = 5, expo = 45, srate = 72 (roll/pitch) / 54 (yaw).
+        let rp_cases = [(0.25, 35.6), (0.50, 121.8), (0.75, 298.5), (1.00, 720.0)];
+        for (s, expected) in rp_cases {
+            let r = actual_rate_deg_s(s, WHOOP_RC_RATE, WHOOP_EXPO, WHOOP_SRATE_RP);
+            assert!(
+                (r - expected).abs() < 0.15,
+                "roll/pitch s={s}: got {r:.3}, expected {expected:.1}"
+            );
+            let neg = actual_rate_deg_s(-s, WHOOP_RC_RATE, WHOOP_EXPO, WHOOP_SRATE_RP);
+            assert!((neg + r).abs() < 1e-9, "odd symmetry");
+        }
+        let yaw_cases = [(0.25, 29.4), (0.50, 95.8), (0.75, 228.4), (1.00, 540.0)];
+        for (s, expected) in yaw_cases {
+            let r = actual_rate_deg_s(s, WHOOP_RC_RATE, WHOOP_EXPO, WHOOP_SRATE_YAW);
+            assert!(
+                (r - expected).abs() < 0.15,
+                "yaw s={s}: got {r:.3}, expected {expected:.1}"
+            );
+        }
+        assert_eq!(
+            actual_rate_deg_s(0.0, WHOOP_RC_RATE, WHOOP_EXPO, WHOOP_SRATE_RP),
+            0.0
+        );
+        // Betaflight throttle curve pivots at thr_mid (45% -> 45%, 50% -> 47.5%).
+        assert!((lookup_throttle_rc(0.45, WHOOP_THR_MID, WHOOP_THR_EXPO) - 0.45).abs() < 1e-9);
+        assert!((lookup_throttle_rc(0.50, WHOOP_THR_MID, WHOOP_THR_EXPO) - 0.475).abs() < 1e-3);
+    }
+
+    #[test]
+    fn whoop_profile_does_not_apply_expo_twice() {
+        let raw = [0.5, 0.5, 0.5, 0.5];
+        for profile in [SimProfile::WhoopAngle, SimProfile::WhoopAcro] {
+            let a = sim_input_for_profile(profile, raw, 0.0, 0.0, 2, [false; 4], 0.0, 1.0);
+            let b = sim_input_for_profile(profile, raw, 0.0, 0.0, 2, [false; 4], 0.8, 0.3);
+            assert!((a.roll - 0.5).abs() < 1e-9);
+            assert_eq!(
+                (a.roll, a.pitch, a.throttle, a.yaw),
+                (b.roll, b.pitch, b.throttle, b.yaw),
+                "{profile:?} must bypass stage-2 expo and gain"
+            );
+        }
+        // Assisted profile DOES apply stage-2 expo and gain.
+        let lin =
+            sim_input_for_profile(SimProfile::Assisted, raw, 0.0, 0.0, 2, [false; 4], 0.0, 1.0);
+        let soft =
+            sim_input_for_profile(SimProfile::Assisted, raw, 0.0, 0.0, 2, [false; 4], 0.6, 0.5);
+        assert!(soft.roll < lin.roll * 0.5);
+    }
+
+    #[test]
+    fn whoop_respects_mode1_inversion_angle_limit_and_fixed_camera() {
+        // Mode 1: lx controls roll, ry controls throttle.
+        let mut sim = Sim::with_world(&demo_snapshot(), heroes());
+        sim.hover_at_home();
+        sim.set_profile(SimProfile::WhoopAngle);
+        let inp_m1 = sim_input_for_profile(
+            SimProfile::WhoopAngle,
+            [1.0, 0.0, 0.0, 0.0], // lx = +1 -> full right roll in Mode 1
+            0.0,
+            0.0,
+            1,
+            [false; 4],
+            0.5,
+            0.4,
+        );
+        fly(&mut sim, 0.8, &inp_m1, &cfg());
+        let p = sim.pose();
+        assert!(
+            p.roll > 35.0 && p.roll <= WHOOP_ANGLE_LIMIT_DEG + 1.0,
+            "Mode 1 lx banks right up to 60° limit, got {:.1}°",
+            p.roll
+        );
+        // Fixed body camera tilts with the drone (no gimbal stabilisation).
+        let v = View::new(&p);
+        assert!(
+            v.r[2] < -0.5,
+            "body-fixed camera rolls with drone: {:?}",
+            v.r
+        );
+        assert!(p.fov_h_deg >= 110.0, "wide FPV FOV: {}", p.fov_h_deg);
+
+        // Inverted roll in Mode 1 banks left instead of right.
+        let mut sim_inv = Sim::with_world(&demo_snapshot(), heroes());
+        sim_inv.hover_at_home();
+        sim_inv.set_profile(SimProfile::WhoopAngle);
+        let inp_inv = sim_input_for_profile(
+            SimProfile::WhoopAngle,
+            [1.0, 0.0, 0.0, 0.0],
+            0.0,
+            0.0,
+            1,
+            [false, false, false, true], // invert roll
+            0.5,
+            0.4,
+        );
+        fly(&mut sim_inv, 0.8, &inp_inv, &cfg());
+        assert!(
+            sim_inv.pose().roll < -35.0,
+            "inverted roll in Mode 1 banks left, got {:.1}°",
+            sim_inv.pose().roll
+        );
+
+        // Acro mode holds roll angle after stick release (pure rate mode).
+        let mut acro = Sim::with_world(&demo_snapshot(), heroes());
+        acro.hover_at_home();
+        acro.set_profile(SimProfile::WhoopAcro);
+        let roll_cmd = sim_input_for_profile(
+            SimProfile::WhoopAcro,
+            [0.0, 0.0, 0.5, 0.0], // Mode 2 rx=0.5 -> ~121.8 °/s roll
+            0.0,
+            0.0,
+            2,
+            [false; 4],
+            0.0,
+            1.0,
+        );
+        fly(&mut acro, 0.25, &roll_cmd, &cfg());
+        let bank_after_cmd = acro.pose().roll;
+        assert!(
+            bank_after_cmd > 20.0,
+            "rolled in acro: {bank_after_cmd:.1}°"
+        );
+        fly(&mut acro, 0.3, &SimInput::neutral(), &cfg());
+        assert!(
+            (acro.pose().roll - bank_after_cmd).abs() < 8.0,
+            "acro holds bank after stick release: {bank_after_cmd:.1}° -> {:.1}°",
+            acro.pose().roll
+        );
+    }
+
+    #[test]
+    fn collision_and_return_to_clearing_restores_clean_hover() {
+        let tree = heroes().trees()[0];
+        let mut sim = hovering(heroes(), tree.e + 12.0, tree.n, 1.5, 270.0);
+        sim.set_profile(SimProfile::WhoopAngle);
+        let forward = sim_input_for_profile(
+            SimProfile::WhoopAngle,
+            [0.0, 0.0, 0.0, 0.9], // Mode 2 pitch forward
+            0.0,
+            0.0,
+            2,
+            [false; 4],
+            0.0,
+            1.0,
+        );
+        let mut notes = Vec::new();
+        for _ in 0..80 {
+            notes.extend(sim.step(0.05, &forward, &cfg()));
+            if sim.collided_recently() {
+                break;
+            }
+        }
+        assert!(
+            sim.collided_recently(),
+            "should detect collision with hero oak"
+        );
+        assert!(notes.contains(&Note::warn("Contacto con un árbol")));
+
+        sim.return_to_clearing();
+        assert!(!sim.collided_recently());
+        assert_eq!(sim.phase(), Phase::Flying);
+        let p = sim.pose();
+        assert!(p.e.abs() < 1e-9 && p.n.abs() < 1e-9);
+        assert!((p.up - p.ground - START_AGL).abs() < 1e-9);
+        assert!(p.pitch.abs() < 1e-9 && p.roll.abs() < 1e-9);
+        assert!(heroes().collide([p.e, p.n, p.up], DRONE_R).is_none());
+        assert_eq!(
+            sim.profile(),
+            SimProfile::WhoopAngle,
+            "profile is preserved"
+        );
     }
 }
