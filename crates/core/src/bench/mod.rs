@@ -160,16 +160,16 @@ pub(crate) fn read_live(
     if let Some(i) = opt(link, cmd::RAW_IMU)?.and_then(|d| proto::raw_imu(&d)) {
         r.push_imu(i);
     }
-    if tick % 3 == 0 {
+    if tick.is_multiple_of(3) {
         r.status = opt(link, cmd::STATUS_EX)?.and_then(|d| proto::status(&d));
     }
     r.age_flags(dt_s);
-    if tick % 10 == 0 {
+    if tick.is_multiple_of(10) {
         r.analog = opt(link, cmd::ANALOG)?.and_then(|d| proto::analog(&d));
         r.battery = opt(link, cmd::BATTERY_STATE)?.and_then(|d| proto::battery_state(&d));
         r.motors = opt(link, cmd::MOTOR_TELEMETRY)?.and_then(|d| proto::motor_telemetry(&d));
     }
-    if tick % 100 == 0 {
+    if tick.is_multiple_of(100) {
         r.flash = opt(link, cmd::DATAFLASH_SUMMARY)?.and_then(|d| proto::dataflash_summary(&d));
     }
     Ok(())
@@ -366,7 +366,7 @@ pub fn report_markdown(
             c.id,
             tr(c.titulo),
             estado_label(c.estado),
-            c.valor,
+            tr(&c.valor),
             text
         ));
     }

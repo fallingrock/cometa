@@ -423,8 +423,10 @@ pub fn battery_config(d: &[u8]) -> Option<BatteryConfig> {
 
 /// `MSP_RC` (`msp.c:1318-1322`): un `u16` en µs por canal.
 pub fn rc(d: &[u8]) -> Vec<u16> {
-    d.chunks_exact(2)
-        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+    d.as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| u16::from_le_bytes(*c))
         .collect()
 }
 
@@ -606,7 +608,9 @@ pub struct ModeRange {
 /// final); µs = 900 + 25 × paso (`rc_modes.h:98`). Un rango con inicio = fin
 /// está vacío y se descarta.
 pub fn mode_ranges(d: &[u8]) -> Vec<ModeRange> {
-    d.chunks_exact(4)
+    d.as_chunks::<4>()
+        .0
+        .iter()
         .filter(|c| c[2] < c[3])
         .map(|c| ModeRange {
             permanent_id: c[0],
@@ -668,7 +672,9 @@ pub struct SerialPortConfig {
 /// `MSP_CF_SERIAL_CONFIG` (`msp.c:1669-1680`): 7 bytes por puerto disponible
 /// con la máscara de funciones en 16 bits (las que usa el banco caben).
 pub fn cf_serial_config(d: &[u8]) -> Vec<SerialPortConfig> {
-    d.chunks_exact(7)
+    d.as_chunks::<7>()
+        .0
+        .iter()
         .map(|c| SerialPortConfig {
             identifier: c[0],
             functions: u16::from_le_bytes([c[1], c[2]]) as u32,
