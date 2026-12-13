@@ -33,6 +33,7 @@ pub mod media;
 #[cfg(feature = "ffmpeg")]
 pub mod mp4;
 pub mod padmap;
+pub mod ports;
 pub mod position;
 pub mod replay;
 pub mod sensor_link;

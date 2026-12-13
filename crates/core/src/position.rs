@@ -3,6 +3,7 @@
 //! A USB GNSS receiver (NMEA 0183, RTK when the receiver has it) comes first;
 //! the Windows location service is an opt-in fallback. Positions stay on this
 //! device: they are only shown and written to the flights folder.
+use crate::ports;
 use serde::{Deserialize, Serialize};
 use std::{
     io::{Read, Write},
@@ -172,16 +173,13 @@ pub fn receivers() -> Vec<String> {
 }
 
 /// Listens to every other port for valid NMEA. Only on an explicit request: a
-/// flight controller loses its port while it is open here.
+/// flight controller loses its port while it is open here. It is still a probe,
+/// so the gate skips controllers, USB-serial bridges and unidentified ports.
 pub fn probe(skip: &[String]) -> Option<String> {
-    let ports = serialport::available_ports().unwrap_or_default();
-    for p in ports.into_iter().filter(|p| !skip.contains(&p.port_name)) {
+    let list = serialport::available_ports().unwrap_or_default();
+    for name in probe_ports(&list, skip) {
         for baud in BAUDS {
-            let open = || {
-                serialport::new(&p.port_name, baud)
-                    .timeout(Duration::from_millis(250))
-                    .open()
-            };
+            let open = || ports::abrir(&name, baud, Duration::from_millis(250), false);
             // The previous receiver thread may still hold the port (exclusive on Windows).
             let Ok(mut dev) = open().or_else(|_| {
                 std::thread::sleep(Duration::from_millis(400));
@@ -200,12 +198,20 @@ pub fn probe(skip: &[String]) -> Option<String> {
                     .lines()
                     .any(|l| sentence(l).is_some())
                 {
-                    return Some(p.port_name);
+                    return Some(name);
                 }
             }
         }
     }
     None
+}
+
+/// Ports a probe may listen to: what the gate allows without an explicit choice.
+fn probe_ports(list: &[serialport::SerialPortInfo], skip: &[String]) -> Vec<String> {
+    list.iter()
+        .map(|p| p.port_name.clone())
+        .filter(|name| !skip.contains(name) && ports::decidir(list, name, false).is_ok())
+        .collect()
 }
 
 #[derive(Default)]
@@ -255,9 +261,11 @@ impl Pilot {
                 self.say(format!("Receptor GNSS · {name}"));
                 if let Err(e) = self.stream(&name, windows) {
                     // Windows renumbers COM ports: a saved port that opens but never
-                    // speaks NMEA may now be the radio or the flight controller.
-                    // Leave it alone for a while and fall back to known receivers.
-                    if e == NO_NMEA && chosen.as_deref() == Some(name.as_str()) {
+                    // speaks NMEA, or that the gate refuses, may now be the radio or
+                    // the flight controller. Leave it alone for a while and fall
+                    // back to known receivers.
+                    let refused = [NO_NMEA, ports::CONTROLADORA, ports::SOLO_ELEGIDO];
+                    if refused.contains(&e.as_str()) && chosen.as_deref() == Some(name.as_str()) {
                         silent_since = Some(Instant::now());
                     }
                     self.say(format!("Receptor GNSS · {name} · {e}"));
@@ -288,10 +296,8 @@ impl Pilot {
     /// While it streams without a position, Windows location fills in if allowed.
     fn stream(&self, port: &str, windows: bool) -> Result<(), String> {
         for baud in BAUDS {
-            let mut dev = serialport::new(port, baud)
-                .timeout(Duration::from_millis(300))
-                .open()
-                .map_err(|e| e.to_string())?;
+            // A saved name is not a fresh choice: Windows renumbers COM ports.
+            let mut dev = ports::abrir(port, baud, Duration::from_millis(300), false)?;
             let mut nmea = Nmea::default();
             let (mut buf, mut chunk) = (Vec::new(), [0u8; 512]);
             let (mut valid, mut synced) = (Instant::now(), false);
@@ -538,6 +544,32 @@ pub fn compass(deg: f64) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_probe_skips_controllers_bridges_and_unknown_ports() {
+        use serialport::{SerialPortInfo, SerialPortType, UsbPortInfo};
+        let usb = |name: &str, vid, pid| SerialPortInfo {
+            port_name: name.into(),
+            port_type: SerialPortType::UsbPort(UsbPortInfo {
+                vid,
+                pid,
+                serial_number: None,
+                manufacturer: None,
+                product: None,
+            }),
+        };
+        let list = [
+            usb("COM3", 0x0483, 0x5740), // Betaflight
+            usb("COM4", 0x10c4, 0xea60), // CP210x: ELRS module
+            usb("COM5", 0x1546, 0x01a8), // u-blox
+            usb("COM6", 0x1546, 0x01a9), // u-blox, saved as betaflight_serial
+            SerialPortInfo {
+                port_name: "COM7".into(),
+                port_type: SerialPortType::Unknown,
+            },
+        ];
+        assert_eq!(probe_ports(&list, &["COM6".into()]), ["COM5"]);
+    }
     fn with_sum(body: &str) -> String {
         format!("${body}*{:02X}", body.bytes().fold(0, |a, b| a ^ b))
     }

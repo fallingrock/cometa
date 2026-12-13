@@ -2210,11 +2210,10 @@ impl CometaApp {
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     }
                 }
-                egui::Key::T => {
-                    if self.confirm.is_none() {
-                        self.takeoff();
-                    }
-                }
+                // Con el menú abierto, T y Tab no actúan: se navega o se escribe
+                // ahí, y un despegue o un cambio de SPORT no deben salir de un
+                // toque perdido. L y mantener F (aterrizar) siguen activas.
+                egui::Key::T if self.confirm.is_none() && !self.menu_open => self.takeoff(),
                 // Con un diálogo de confirmación abierto NINGUNA tecla de vuelo
                 // actúa: antes L aterrizaba «detrás» del modal y el piloto
                 // respondía a una pregunta sin ver lo que estaba pasando.
@@ -2245,7 +2244,7 @@ impl CometaApp {
                     self.menu_open = true;
                     self.menu_tab = Tab::from_fkey(idx);
                 }
-                egui::Key::Tab => self.toggle_sport(),
+                egui::Key::Tab if self.confirm.is_none() && !self.menu_open => self.toggle_sport(),
                 egui::Key::F9 if self.confirm.is_none() => self.toggle_demo(ctx),
                 egui::Key::F8 if self.confirm.is_none() => {
                     self.set_immersive(ctx, !self.immersive || self.menu_open);
@@ -5361,11 +5360,42 @@ mod interaction {
         output.textures_delta.clear();
     }
 
+    /// Carpetas temporales propias para la app de prueba: `cargo test` nunca toca
+    /// los ajustes, los vuelos ni la última posición reales. Se fijan una sola vez
+    /// por proceso (las pruebas corren en paralelo y el entorno es global) y antes
+    /// de crear ninguna app. `COMETA_MODELS_DIR` se respeta si ya viene dado: solo
+    /// se lee, y la prueba HEVC necesita el modelo RGB.
+    fn isolated_home() -> PathBuf {
+        static HOME: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+        HOME.get_or_init(|| {
+            let home = std::env::temp_dir().join(format!("cometa-app-test-{}", std::process::id()));
+            let models = std::env::var_os("COMETA_MODELS_DIR").filter(|d| !d.is_empty());
+            for (var, dir) in [
+                ("COMETA_HOME", home.clone()),
+                ("COMETA_FLIGHTS", home.join("flights")),
+                (
+                    "COMETA_MODELS_DIR",
+                    models.map_or_else(|| home.join("models"), PathBuf::from),
+                ),
+            ] {
+                if let Err(e) = std::fs::create_dir_all(&dir) {
+                    panic!(
+                        "no se pudo crear la carpeta de prueba {}: {e}",
+                        dir.display()
+                    );
+                }
+                std::env::set_var(var, &dir);
+            }
+            // La carpeta de vuelos se elige una vez por proceso: si otra prueba ya la
+            // resolvió (o hay una tarjeta SD montada), esto la vuelve a fijar.
+            cometa_core::cred::set_flights_dir_override(Some(home.join("flights")));
+            home
+        })
+        .clone()
+    }
+
     fn isolated_app() -> (CometaApp, egui::Context) {
-        let dir = PathBuf::from(std::env::var_os("COMETA_HOME").unwrap());
-        for v in ["COMETA_FLIGHTS", "COMETA_MODELS_DIR"] {
-            assert!(std::env::var_os(v).is_some_and(|x| !x.is_empty()));
-        }
+        let dir = isolated_home();
         let ctx = egui::Context::default();
         let app = CometaApp::new(
             &eframe::CreationContext::_new_kittest(ctx.clone()),
@@ -5373,6 +5403,9 @@ mod interaction {
                 args: Args::default(),
                 settings: Settings {
                     check_updates: false,
+                    // Ningún puerto serie guardado ni ubicación de Windows en las pruebas.
+                    pilot_gnss_port: String::new(),
+                    pilot_windows_location: false,
                     ..Default::default()
                 },
                 controller: Controller::new(Arc::new(cometa_core::session::LogSink::new(&dir))),
@@ -5508,7 +5541,35 @@ mod interaction {
     }
 
     #[test]
-    #[ignore = "requiere COMETA_HOME, COMETA_FLIGHTS y COMETA_MODELS_DIR aislados"]
+    fn with_the_menu_open_l_still_lands_but_t_and_tab_do_nothing() {
+        let (mut app, ctx) = isolated_app();
+        app.toggle_demo(&ctx);
+        let sim = |app: &CometaApp| {
+            let d = app.demo.as_ref().expect("la demo no arrancó");
+            (d.sim.engaged(), d.sim.sport, d.sim.phase())
+        };
+        let (_, sport, phase) = sim(&app);
+        assert_eq!(phase, cometa_core::demo_sim::Phase::Flying);
+        app.menu_open = true;
+        let toasts = app.toasts.len();
+        key(&mut app, &ctx, Key::T);
+        key(&mut app, &ctx, Key::Tab);
+        assert_eq!(sim(&app), (false, sport, phase));
+        assert_eq!(app.toasts.len(), toasts);
+        key(&mut app, &ctx, Key::L);
+        assert_eq!(sim(&app).2, cometa_core::demo_sim::Phase::Landing);
+
+        // Con el menú cerrado las mismas teclas sí llegan: la prueba no pasa en vacío.
+        key(&mut app, &ctx, Key::M);
+        assert!(!app.menu_open);
+        key(&mut app, &ctx, Key::Tab);
+        assert_eq!(sim(&app).1, !sport);
+        let toasts = app.toasts.len();
+        key(&mut app, &ctx, Key::T);
+        assert!(app.toasts.len() > toasts || app.confirm.is_some());
+    }
+
+    #[test]
     fn from_home_to_field_and_back_without_opening_a_link() {
         let (mut app, ctx) = isolated_app();
         assert!(app.dry && app.demo.is_none());

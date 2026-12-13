@@ -70,6 +70,9 @@ pub fn flight_controller(label: &str) -> bool {
     ]
     .iter()
     .any(|key| l.contains(key))
+        || cometa_core::ports::FC_VCP
+            .iter()
+            .any(|(vid, pid)| l.contains(&format!("{vid:04x}:{pid:04x}")))
 }
 
 pub fn discover(app: &mut CometaApp) {

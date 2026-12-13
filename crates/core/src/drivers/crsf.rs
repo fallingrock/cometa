@@ -425,10 +425,9 @@ fn run_engine(
     rx_packets: Arc<AtomicU64>,
     log: Arc<LogSink>,
 ) {
-    let mut port = match serialport::new(&port_name, baud)
-        .timeout(Duration::from_millis(5))
-        .open()
-    {
+    // El puerto lo ha elegido el usuario en el selector, pero se resuelve otra vez:
+    // si Windows ha renumerado y ese COM es ahora la controladora, no se abre.
+    let mut port = match crate::ports::abrir(&port_name, baud, Duration::from_millis(5), true) {
         Ok(p) => {
             log.info(&format!(
                 "[crsf] puerto abierto: {port_name} @ {baud} baudios"
@@ -439,7 +438,7 @@ fn run_engine(
             log.info(&format!("[crsf] no se pudo abrir {port_name}: {e}"));
             let mut s = shared.snapshot.lock().unwrap();
             s.stage = Stage::Error;
-            s.status_text = format!("No se pudo abrir {port_name}: {e}");
+            s.status_text = format!("{port_name} · {e}");
             s.error = s.status_text.clone();
             return;
         }

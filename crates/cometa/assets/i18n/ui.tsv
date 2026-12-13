@@ -395,6 +395,7 @@ Error de búsqueda	Search error	Erreur de recherche	Fehler der Suche	Ошибк�
 Error de grabación	Recording error	Erreur d’enregistrement	Aufnahmefehler	Ошибка записи	Error de gravació	录制错误
 Error de mapa	Map error	Erreur de carte	Kartenfehler	Ошибка карты	Error de mapa	地图错误
 Errores ~	Errors ~	Erreurs ~	Fehler ~	Ошибки ~	Errors ~	错误 ~
+Es una controladora de vuelo: Cometa no abre este puerto	This is a flight controller: Cometa does not open this port	C'est un contrôleur de vol : Cometa n'ouvre pas ce port	Das ist ein Flugcontroller: Cometa öffnet diesen Anschluss nicht	Это полётный контроллер: Cometa не открывает этот порт	És una controladora de vol: Cometa no obre aquest port	这是飞控：Cometa 不会打开此端口
 Escuchando los puertos serie…	Listening on serial ports…	Écoute des ports série…	Serielle Ports werden abgehört…	Прослушивание последовательных портов…	Escoltant els ports sèrie…	正在监听串口…
 Espacio	Space	Espace	Speicherplatz	Пробел	Espai	空间
 Espacio insuficiente	Not enough space	Espace insuffisant	Nicht genug Speicherplatz	Недостаточно места	Espai insuficient	磁盘空间不足
@@ -412,6 +413,7 @@ Esperando señal de vídeo	Waiting for a video signal	En attente du signal vidé
 Esperando…	Waiting…	En attente…	Warten…	Ожидание…	Esperant…	等待中…
 Esta compilación necesita FFmpeg para abrir una capturadora.	This build needs FFmpeg to open a capture device.	Cette version a besoin de FFmpeg pour ouvrir un boîtier de capture.	Dieser Build benötigt FFmpeg, um ein Aufnahmegerät zu öffnen.	Этой сборке нужен FFmpeg для открытия устройства захвата.	Aquesta compilació necessita FFmpeg per obrir una capturadora.	此版本需要 FFmpeg 才能打开采集卡。
 Este equipo	This device	Cet appareil	Dieses Gerät	Это устройство	Aquest equip	此设备
+Este puerto solo se abre si lo eliges tú	This port only opens if you choose it	Ce port ne s'ouvre que si vous le choisissez	Dieser Anschluss wird nur geöffnet, wenn Sie ihn wählen	Этот порт открывается, только если вы его выберете	Aquest port només s'obre si el tries tu	只有你选择此端口时才会打开
 Estimada	Estimated	Estimée	Geschätzt	Расчётная	Estimada	推算
 Expo	Expo	Expo	Expo	Экспо	Expo	指数
 Exportar PDF y GeoJSON	Export PDF and GeoJSON	Exporter en PDF et GeoJSON	PDF und GeoJSON exportieren	Экспорт PDF и GeoJSON	Exporta PDF i GeoJSON	导出 PDF 和 GeoJSON
@@ -688,6 +690,7 @@ Producto sin activar	Product not activated	Produit non activé	Produkt nicht akt
 Proveedor y modelo	Provider and model	Fournisseur et modèle	Anbieter und Modell	Поставщик и модель	Proveïdor i model	供应商和模型
 Prueba con «batería», «captura» o «versión», o elige una categoría.	Try with “battery”, “capture” or “version”, or choose a category.	Essayez avec « batterie », « capture » ou « version », ou choisissez une catégorie.	Suche nach „Akku“, „Aufnahme“ oder „Version“ versuchen oder eine Kategorie wählen.	Попробуйте «батарея», «захват» или «версия» либо выберите категорию.	Prova amb «bateria», «captura» o «versió», o tria una categoria.	试试“电池”、“采集”或“版本”，或选择一个类别。
 Prueba los sticks y los controles antes de guardar.	Try the sticks and controls before saving.	Testez les sticks et les commandes avant d'enregistrer.	Sticks und Bedienelemente vor dem Speichern testen.	Проверьте стики и элементы управления перед сохранением.	Prova els sticks i els controls abans de desar.	保存前请测试摇杆和控件。
+Puerto no conectado	Port not connected	Port non connecté	Anschluss nicht verbunden	Порт не подключён	Port no connectat	端口未连接
 Pulsa el botón o mueve el interruptor para: ~	Press the button or flip the switch for: ~	Appuyez sur le bouton ou basculez l'interrupteur pour : ~	Taste drücken oder Schalter umlegen für: ~	Нажмите кнопку или переключите тумблер для: ~	Prem el botó o mou l'interruptor per a: ~	按下按钮或拨动开关以设置：~
 Puntuación	Score	Score	Punktzahl	Оценка	Puntuació	评分
 QDivZero	QDivZero	QDivZero	QDivZero	QDivZero	QDivZero	QDivZero

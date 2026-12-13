@@ -2266,11 +2266,17 @@ fn settings_elrs(app: &mut CometaApp, ui: &mut Ui) {
         )
         .clicked()
         {
-            app.connect(ConnectKind::Crsf {
-                port: port.unwrap_or_default().to_owned(),
-                baud: app.crsf_baud,
-                arm_channel: app.crsf_arm_channel,
-            });
+            let port = port.unwrap_or_default().to_owned();
+            // Elegir el puerto en la lista es la elección explícita que pide la puerta;
+            // aun así una controladora de vuelo no recibe nunca tramas CRSF.
+            match cometa_core::ports::puerto_permitido(&port, true) {
+                Ok(()) => app.connect(ConnectKind::Crsf {
+                    port,
+                    baud: app.crsf_baud,
+                    arm_channel: app.crsf_arm_channel,
+                }),
+                Err(reason) => app.toast(format!("{port} · {reason}"), Tone::Warn),
+            }
         }
     });
 }
@@ -4382,6 +4388,12 @@ mod tests {
         picker.accept(
             DeviceKind::Serial,
             &vec![("A".into(), "Betaflight STM32".into())],
+        );
+        assert!(picker.selected.is_empty());
+        // AT32 sin nombre de firmware: la puerta lo reconoce por su VID:PID.
+        picker.accept(
+            DeviceKind::Serial,
+            &vec![("A".into(), "USB 2e3c:5740".into())],
         );
         assert!(picker.selected.is_empty());
         picker.accept(

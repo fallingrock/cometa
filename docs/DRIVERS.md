@@ -64,6 +64,16 @@ Es el único driver verificado con el dron real.
 
 **Tests**: 35 unitarios en `neo.rs`, 5 casos del banco `--firefight`, y tests de integración `e2e_loopback`, `real_captures` y `video_reassembly`.
 
+## Puertos serie: una sola puerta
+
+Todo puerto serie se abre con `cometa_core::ports::abrir` (`crates/core/src/ports.rs`), que antes de abrir busca el VID:PID USB del puerto. Un test de fuente (`crates/core/tests/serial_gate.rs`) falla si aparece otra apertura fuera de esa puerta, del driver MSP sin cablear y del futuro banco USB.
+
+**Por qué.** El VCP USB de una controladora Betaflight es su puerto MSP. Si tras 100 ms o más de silencio le llega un byte `R` (0x52), se reinicia al bootloader (DFU), y con `#` (0x23) entra en el CLI. Una trama CRSF o una sonda NMEA pueden llevar esos bytes. Por eso:
+
+- El VCP de una controladora (STM32 `0483:5740`, AT32 `2e3c:5740`, GD32 `28e9:018a` y los demás que lista el Configurator de Betaflight) **no se abre nunca**, ni aunque lo elijas en el selector CRSF.
+- Los puentes USB-serie (CP210x, CH34x, FTDI, PL2303, USB del ESP32), que usan los módulos ELRS y los GPS, solo se abren si eliges tú ese puerto. **Buscar receptor** no los sondea, y un nombre guardado no cuenta como elección, porque Windows renumera los COM.
+- Al abrir, DTR y RTS quedan a falso: los módulos ELRS con ESP32 se reinician con esas líneas.
+
 ## ELRS / CRSF
 
 La 0.8.0 agrupa la entrada de radio y la de vídeo en **F1 → BETAFPV**. El [perfil Meteor75 Pro P1](field-preview.md#vídeo-y-mando-por-separado) es experimental. Un conector de mantenimiento USB no garantiza una interfaz CRSF. La aplicación tampoco obtiene vídeo de la radio.
