@@ -1,0 +1,601 @@
+//! Where the pilot stands and where the drone was last seen.
+//!
+//! A USB GNSS receiver (NMEA 0183, RTK when the receiver has it) comes first;
+//! the Windows location service is an opt-in fallback. Positions stay on this
+//! device: they are only shown and written to the flights folder.
+use serde::{Deserialize, Serialize};
+use std::{
+    io::{Read, Write},
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicBool, Ordering::Relaxed},
+        mpsc, Arc, Mutex,
+    },
+    time::{Duration, Instant},
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    Receiver,
+    Windows,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fix {
+    pub lat: f64,
+    pub lon: f64,
+    pub alt_m: Option<f64>,
+    /// Horizontal error in metres: reported (GST, Windows) or estimated from HDOP.
+    pub accuracy_m: f64,
+    pub reported: bool,
+    /// NMEA GGA quality: 1 GPS, 2 DGPS/SBAS, 4 RTK fixed, 5 RTK float.
+    pub quality: u8,
+    pub sats: Option<u8>,
+    pub source: Source,
+    pub at: Instant,
+}
+
+impl Fix {
+    pub fn point(&self) -> [f64; 2] {
+        [self.lat, self.lon]
+    }
+    /// Spanish parts joined by " · " so the interface can translate each one.
+    pub fn label(&self) -> String {
+        let mut parts = vec![match self.source {
+            Source::Receiver => "Receptor GNSS",
+            Source::Windows => "Ubicación de Windows",
+        }
+        .to_owned()];
+        if self.source == Source::Receiver {
+            parts.push(
+                match self.quality {
+                    4 => "RTK fijo",
+                    5 => "RTK flotante",
+                    2 | 9 => "DGPS",
+                    6 => "Estimada",
+                    _ => "GPS",
+                }
+                .into(),
+            );
+        }
+        let sign = if self.reported { "±" } else { "≈±" };
+        parts.push(if self.accuracy_m < 1. {
+            format!("{sign}{:.2} m", self.accuracy_m)
+        } else {
+            format!("{sign}{:.0} m", self.accuracy_m)
+        });
+        if let Some(n) = self.sats {
+            parts.push(format!("{n} sat"));
+        }
+        parts.join(" · ")
+    }
+}
+
+/// The text between `$` and `*` when the checksum matches.
+fn sentence(line: &str) -> Option<&str> {
+    let (data, sum) = line.trim().strip_prefix('$')?.split_once('*')?;
+    let want = u8::from_str_radix(sum.get(..2)?, 16).ok()?;
+    (data.bytes().fold(0, |a, b| a ^ b) == want).then_some(data)
+}
+
+fn degrees(value: &str, hemisphere: &str, whole: usize) -> Option<f64> {
+    let d: f64 = value.get(..whole)?.parse().ok()?;
+    let m: f64 = value.get(whole..)?.parse().ok()?;
+    if !(0.0..60.0).contains(&m) {
+        return None;
+    }
+    match hemisphere {
+        "N" | "E" => Some(d + m / 60.),
+        "S" | "W" => Some(-(d + m / 60.)),
+        _ => None,
+    }
+}
+
+/// Typical horizontal error for a fix type when the receiver reports none.
+fn estimate(quality: u8, hdop: Option<f64>) -> f64 {
+    let h = hdop.filter(|h| h.is_finite() && *h > 0.).unwrap_or(2.);
+    match quality {
+        4 => 0.03,
+        5 => 0.5,
+        2 | 9 => h.max(0.8),
+        _ => (h * 2.5).max(1.5),
+    }
+}
+
+#[derive(Default)]
+pub struct Nmea {
+    gst: Option<(Instant, f64)>,
+}
+
+impl Nmea {
+    /// One line in, a fix out for every valid position report (GGA). GST, sent
+    /// by survey and RTK receivers, replaces the HDOP estimate with a measurement.
+    pub fn feed(&mut self, line: &str, at: Instant) -> Option<Fix> {
+        let f: Vec<&str> = sentence(line)?.split(',').collect();
+        match f.first()?.get(2..)? {
+            "GST" if f.len() >= 8 => {
+                let (lat, lon): (f64, f64) = (f[6].parse().ok()?, f[7].parse().ok()?);
+                let error = lat.hypot(lon);
+                self.gst = error.is_finite().then_some((at, error));
+                None
+            }
+            "GGA" if f.len() >= 10 => {
+                let quality: u8 = f[6].parse().ok()?;
+                // 0 no fix, 7 manual input, 8 simulator.
+                if matches!(quality, 0 | 7 | 8) {
+                    return None;
+                }
+                let lat = degrees(f[2], f[3], 2).filter(|v| v.abs() <= 90.)?;
+                let lon = degrees(f[4], f[5], 3).filter(|v| v.abs() <= 180.)?;
+                let reported = self
+                    .gst
+                    .filter(|(t, _)| at.saturating_duration_since(*t) < Duration::from_millis(2500))
+                    .map(|g| g.1);
+                Some(Fix {
+                    lat,
+                    lon,
+                    alt_m: f[9].parse().ok(),
+                    accuracy_m: reported.unwrap_or_else(|| estimate(quality, f[8].parse().ok())),
+                    reported: reported.is_some(),
+                    quality,
+                    sats: f[7].parse().ok(),
+                    source: Source::Receiver,
+                    at,
+                })
+            }
+            _ => None,
+        }
+    }
+}
+
+const BAUDS: [u32; 4] = [9600, 38400, 115200, 4800];
+const NO_NMEA: &str = "Sin datos NMEA";
+
+/// Serial ports whose USB vendor only makes GNSS receivers (u-blox, Septentrio,
+/// NovAtel). Opening any other port could take it from a flight controller.
+pub fn receivers() -> Vec<String> {
+    serialport::available_ports()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|p| match p.port_type {
+            serialport::SerialPortType::UsbPort(u) if matches!(u.vid, 0x1546 | 0x152a | 0x09d7) => {
+                Some(p.port_name)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// Listens to every other port for valid NMEA. Only on an explicit request: a
+/// flight controller loses its port while it is open here.
+pub fn probe(skip: &[String]) -> Option<String> {
+    let ports = serialport::available_ports().unwrap_or_default();
+    for p in ports.into_iter().filter(|p| !skip.contains(&p.port_name)) {
+        for baud in BAUDS {
+            let Ok(mut dev) = serialport::new(&p.port_name, baud)
+                .timeout(Duration::from_millis(250))
+                .open()
+            else {
+                break;
+            };
+            let start = Instant::now();
+            let mut buf = Vec::new();
+            let mut chunk = [0u8; 256];
+            while start.elapsed() < Duration::from_millis(1600) {
+                if let Ok(n) = dev.read(&mut chunk) {
+                    buf.extend_from_slice(&chunk[..n]);
+                }
+                if String::from_utf8_lossy(&buf)
+                    .lines()
+                    .any(|l| sentence(l).is_some())
+                {
+                    return Some(p.port_name);
+                }
+            }
+        }
+    }
+    None
+}
+
+#[derive(Default)]
+pub struct Pilot {
+    fix: Mutex<Option<Fix>>,
+    status: Mutex<String>,
+    stop: AtomicBool,
+}
+
+impl Pilot {
+    /// `port`: a chosen serial port, or empty to open known GNSS receivers only.
+    pub fn start(port: String, windows: bool) -> Arc<Self> {
+        let pilot = Arc::new(Self::default());
+        let worker = pilot.clone();
+        let spawned = std::thread::Builder::new()
+            .name("pilot-position".into())
+            .spawn(move || worker.run(&port, windows));
+        if let Err(e) = spawned {
+            pilot.say(e.to_string());
+        }
+        pilot
+    }
+    pub fn latest(&self) -> Option<Fix> {
+        *self.fix.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    pub fn status(&self) -> String {
+        self.status
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+    pub fn stop(&self) {
+        self.stop.store(true, Relaxed);
+    }
+    fn say(&self, text: impl Into<String>) {
+        *self.status.lock().unwrap_or_else(|e| e.into_inner()) = text.into();
+    }
+    fn set(&self, fix: Fix) {
+        *self.fix.lock().unwrap_or_else(|e| e.into_inner()) = Some(fix);
+    }
+    fn run(&self, port: &str, windows: bool) {
+        let mut chosen_silent = false;
+        while !self.stop.load(Relaxed) {
+            let chosen = Some(port.to_owned()).filter(|p| !p.is_empty() && !chosen_silent);
+            if let Some(name) = chosen.clone().or_else(|| receivers().into_iter().next()) {
+                self.say(format!("Receptor GNSS · {name}"));
+                if let Err(e) = self.stream(&name) {
+                    // Windows renumbers COM ports: a saved port that opens but never
+                    // speaks NMEA may now be the radio or the flight controller.
+                    // Stop holding it and fall back to known receivers.
+                    if e == NO_NMEA && chosen.as_deref() == Some(name.as_str()) {
+                        chosen_silent = true;
+                    }
+                    self.say(format!("Receptor GNSS · {name} · {e}"));
+                }
+            } else if !windows {
+                self.say("Sin receptor GNSS");
+            }
+            if windows && !self.stop.load(Relaxed) {
+                match windows_fix() {
+                    Ok(fix) => {
+                        self.set(fix);
+                        self.say("Ubicación de Windows");
+                    }
+                    Err(e) => self.say(e),
+                }
+            }
+            for _ in 0..20 {
+                if self.stop.load(Relaxed) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+    }
+    /// Reads until the receiver goes silent, is unplugged or `stop` is set.
+    fn stream(&self, port: &str) -> Result<(), String> {
+        for baud in BAUDS {
+            let mut dev = serialport::new(port, baud)
+                .timeout(Duration::from_millis(300))
+                .open()
+                .map_err(|e| e.to_string())?;
+            let mut nmea = Nmea::default();
+            let (mut buf, mut chunk) = (Vec::new(), [0u8; 512]);
+            let (mut valid, mut synced) = (Instant::now(), false);
+            while !self.stop.load(Relaxed) {
+                match dev.read(&mut chunk) {
+                    Ok(n) => buf.extend_from_slice(&chunk[..n]),
+                    Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {}
+                    Err(e) => return Err(e.to_string()),
+                }
+                while let Some(end) = buf.iter().position(|&b| b == b'\n') {
+                    let line: Vec<u8> = buf.drain(..=end).collect();
+                    let Ok(text) = std::str::from_utf8(&line) else {
+                        continue;
+                    };
+                    if sentence(text).is_some() {
+                        (valid, synced) = (Instant::now(), true);
+                    }
+                    if let Some(fix) = nmea.feed(text, Instant::now()) {
+                        self.set(fix);
+                    }
+                }
+                if buf.len() > 4096 {
+                    buf.clear();
+                }
+                if valid.elapsed() > Duration::from_secs(if synced { 5 } else { 2 }) {
+                    break;
+                }
+            }
+            if synced || self.stop.load(Relaxed) {
+                return Err("Sin datos".into());
+            }
+        }
+        Err(NO_NMEA.into())
+    }
+}
+
+#[cfg(windows)]
+fn windows_fix() -> Result<Fix, String> {
+    use windows::Devices::Geolocation::{Geolocator, PositionAccuracy, PositionSource};
+    use windows::Foundation::TimeSpan;
+    let denied = |_| "La ubicación de Windows no está disponible o está desactivada".to_owned();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?;
+    runtime.block_on(async {
+        let geo = Geolocator::new().map_err(denied)?;
+        geo.SetDesiredAccuracy(PositionAccuracy::High)
+            .map_err(denied)?;
+        // TimeSpan counts 100 ns: accept a 1 s old reading, wait 8 s at most.
+        let pending = geo
+            .GetGeopositionAsyncWithAgeAndTimeout(
+                TimeSpan {
+                    Duration: 10_000_000,
+                },
+                TimeSpan {
+                    Duration: 80_000_000,
+                },
+            )
+            .map_err(denied)?;
+        let coordinate = pending
+            .await
+            .map_err(denied)?
+            .Coordinate()
+            .map_err(denied)?;
+        let p = coordinate
+            .Point()
+            .and_then(|p| p.Position())
+            .map_err(denied)?;
+        let satellite = coordinate
+            .PositionSource()
+            .is_ok_and(|s| s == PositionSource::Satellite);
+        Ok(Fix {
+            lat: p.Latitude,
+            lon: p.Longitude,
+            alt_m: Some(p.Altitude).filter(|a| *a != 0.),
+            accuracy_m: coordinate.Accuracy().map_err(denied)?,
+            reported: true,
+            quality: if satellite { 1 } else { 6 },
+            sats: None,
+            source: Source::Windows,
+            at: Instant::now(),
+        })
+    })
+}
+
+#[cfg(not(windows))]
+fn windows_fix() -> Result<Fix, String> {
+    Err("La ubicación del sistema solo está disponible en Windows".into())
+}
+
+/// The drone's last good position: written every second while it is seen, so
+/// a crash or a lost link still leaves where it was.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LastSeen {
+    pub lat: f64,
+    pub lon: f64,
+    pub alt_m: f64,
+    pub heading_deg: Option<f64>,
+    pub speed_ms: Option<f64>,
+    pub battery: Option<u8>,
+    pub sats: u8,
+    pub home: Option<[f64; 2]>,
+    pub pilot: Option<[f64; 2]>,
+    /// Local time, RFC 3339.
+    pub time: String,
+}
+
+pub const LAST_FILE: &str = "ultima-posicion.json";
+
+/// Local time for `LastSeen::time`.
+pub fn stamp() -> String {
+    chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false)
+}
+const HEADER: &str =
+    "time,lat,lon,alt_m,heading_deg,speed_ms,battery,sats,home_lat,home_lon,pilot_lat,pilot_lon";
+
+pub fn last_seen(dir: &Path) -> Option<LastSeen> {
+    let bytes = std::fs::read(dir.join(LAST_FILE)).ok()?;
+    serde_json::from_slice::<LastSeen>(&bytes)
+        .ok()
+        .filter(|s| s.lat.abs() <= 90. && s.lon.abs() <= 180.)
+}
+
+fn write(dir: &Path, s: &LastSeen) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
+    serde_json::to_writer_pretty(&mut tmp, s)?;
+    tmp.as_file().sync_all()?;
+    tmp.persist(dir.join(LAST_FILE)).map_err(|e| e.error)?;
+    let day = s.time.get(..10).unwrap_or("sin-fecha");
+    let path = dir.join(format!("posiciones-{day}.csv"));
+    let new = !path.exists();
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)?;
+    if new {
+        writeln!(file, "{HEADER}")?;
+    }
+    let opt =
+        |v: Option<f64>, digits: usize| v.map(|v| format!("{v:.digits$}")).unwrap_or_default();
+    let pair = |p: Option<[f64; 2]>| {
+        p.map(|[a, b]| format!("{a:.7},{b:.7}"))
+            .unwrap_or_else(|| ",".into())
+    };
+    writeln!(
+        file,
+        "{},{:.7},{:.7},{:.1},{},{},{},{},{},{}",
+        s.time,
+        s.lat,
+        s.lon,
+        s.alt_m,
+        opt(s.heading_deg, 0),
+        opt(s.speed_ms, 1),
+        s.battery.map(|b| b.to_string()).unwrap_or_default(),
+        s.sats,
+        pair(s.home),
+        pair(s.pilot),
+    )?;
+    file.sync_data()
+}
+
+/// Writes off the render thread, at most once per second.
+pub struct Beacon {
+    tx: mpsc::Sender<LastSeen>,
+    sent: Option<Instant>,
+    pub failed: Arc<AtomicBool>,
+}
+
+impl Beacon {
+    pub fn new(dir: PathBuf) -> Self {
+        let (tx, rx) = mpsc::channel::<LastSeen>();
+        let failed = Arc::new(AtomicBool::new(false));
+        let flag = failed.clone();
+        let _ = std::thread::Builder::new()
+            .name("last-position".into())
+            .spawn(move || {
+                for s in rx {
+                    flag.store(write(&dir, &s).is_err(), Relaxed);
+                }
+            });
+        Self {
+            tx,
+            sent: None,
+            failed,
+        }
+    }
+    pub fn offer(&mut self, s: &LastSeen) {
+        if self
+            .sent
+            .is_none_or(|t| t.elapsed() >= Duration::from_secs(1))
+        {
+            self.sent = Some(Instant::now());
+            let _ = self.tx.send(s.clone());
+        }
+    }
+}
+
+/// Eight-point compass direction from `a` to `b`.
+pub fn bearing([la, lo]: [f64; 2], [lb, ob]: [f64; 2]) -> f64 {
+    let (a, b, d) = (la.to_radians(), lb.to_radians(), (ob - lo).to_radians());
+    let y = d.sin() * b.cos();
+    let x = a.cos() * b.sin() - a.sin() * b.cos() * d.cos();
+    (y.atan2(x).to_degrees() + 360.) % 360.
+}
+pub fn compass(deg: f64) -> &'static str {
+    ["N", "NE", "E", "SE", "S", "SO", "O", "NO"][((deg + 22.5).rem_euclid(360.) / 45.) as usize % 8]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn with_sum(body: &str) -> String {
+        format!("${body}*{:02X}", body.bytes().fold(0, |a, b| a ^ b))
+    }
+
+    #[test]
+    fn checksum_and_classic_gga() {
+        let now = Instant::now();
+        let mut n = Nmea::default();
+        let fix = n
+            .feed(
+                "$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47",
+                now,
+            )
+            .unwrap();
+        assert!((fix.lat - 48.1173).abs() < 1e-4 && (fix.lon - 11.516_667).abs() < 1e-5);
+        assert_eq!(
+            (fix.quality, fix.sats, fix.alt_m),
+            (1, Some(8), Some(545.4))
+        );
+        assert!(!fix.reported && (fix.accuracy_m - 2.25).abs() < 1e-9);
+        // One flipped character breaks the checksum.
+        assert!(n
+            .feed(
+                "$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*48",
+                now
+            )
+            .is_none());
+    }
+
+    #[test]
+    fn rtk_south_west_and_measured_error() {
+        let now = Instant::now();
+        let mut n = Nmea::default();
+        assert!(n
+            .feed(
+                &with_sum("GNGST,092750.00,0.01,0.02,0.01,0,0.012,0.009,0.03"),
+                now
+            )
+            .is_none());
+        let fix = n
+            .feed(
+                &with_sum(
+                    "GNGGA,092750.00,3342.5000,S,05823.4000,W,4,24,0.5,12.0,M,0.0,M,1.0,0001",
+                ),
+                now,
+            )
+            .unwrap();
+        assert!((fix.lat + 33.708_333).abs() < 1e-5 && (fix.lon + 58.39).abs() < 1e-5);
+        assert!(fix.reported && (fix.accuracy_m - 0.015).abs() < 1e-9);
+        assert!(fix.label().contains("RTK fijo") && fix.label().contains("±0.01 m"));
+        // An old GST no longer applies; RTK float falls back to its estimate.
+        let later = now + Duration::from_secs(5);
+        let float = n
+            .feed(
+                &with_sum(
+                    "GNGGA,092755.00,3342.5000,S,05823.4000,W,5,20,0.6,12.0,M,0.0,M,1.0,0001",
+                ),
+                later,
+            )
+            .unwrap();
+        assert!(!float.reported && float.accuracy_m == 0.5);
+        for bad in [
+            "GPGGA,1,4807.038,N,01131.000,E,0,08,0.9,545.4,M,46.9,M,,",
+            "GPGGA,1,4807.038,X,01131.000,E,1,08,0.9,545.4,M,46.9,M,,",
+            "GPGGA,1,4890.000,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,",
+            "GPGGA,1,,N,,E,1,08,0.9,545.4,M,46.9,M,,",
+        ] {
+            assert!(n.feed(&with_sum(bad), now).is_none(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn last_position_survives_and_logs_every_sample() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = LastSeen {
+            lat: 40.4168,
+            lon: -3.7038,
+            alt_m: 12.4,
+            heading_deg: Some(275.),
+            speed_ms: None,
+            battery: Some(62),
+            sats: 14,
+            home: Some([40.4172, -3.704]),
+            pilot: None,
+            time: "2026-12-13T09:00:00+01:00".into(),
+        };
+        write(dir.path(), &s).unwrap();
+        s.lat = 40.4170;
+        write(dir.path(), &s).unwrap();
+        assert_eq!(last_seen(dir.path()), Some(s));
+        let csv = std::fs::read_to_string(dir.path().join("posiciones-2026-12-13.csv")).unwrap();
+        let lines: Vec<_> = csv.lines().collect();
+        assert_eq!(lines.len(), 3);
+        assert_eq!(lines[0], HEADER);
+        assert_eq!(lines[0].split(',').count(), lines[2].split(',').count());
+        assert!(lines[2].starts_with(
+            "2026-12-13T09:00:00+01:00,40.4170000,-3.7038000,12.4,275,,62,14,40.4172000"
+        ));
+    }
+
+    #[test]
+    fn compass_points() {
+        let madrid = [40.4168, -3.7038];
+        assert_eq!(compass(bearing(madrid, [40.5, -3.7038])), "N");
+        assert_eq!(compass(bearing(madrid, [40.4168, -3.6])), "E");
+        assert_eq!(compass(bearing(madrid, [40.35, -3.80])), "SO");
+        assert_eq!(compass(359.), "N");
+    }
+}

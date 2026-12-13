@@ -1,4 +1,5 @@
 //! Mission archive and manually downloaded, pan/zoomable WMS sheets.
+use crate::offline::{self, Offline};
 use crate::{
     app::{open_path, CometaApp},
     i18n::t,
@@ -6,6 +7,10 @@ use crate::{
     report,
     theme::*,
     widgets,
+};
+use cometa_core::atlas::{
+    cartography::View,
+    packs::{Area, WORLD},
 };
 use cometa_core::{
     atlas::{self, Layer, Point, Sheet},
@@ -111,7 +116,11 @@ impl Center {
             {
                 self.history.insert(0, m.clone());
             }
-            if !self.following && self.chosen.is_none() && self.selecting.is_none() {
+            if self.page != Page::Map
+                && !self.following
+                && self.chosen.is_none()
+                && self.selecting.is_none()
+            {
                 if let Some(m) = self.history.first() {
                     self.choose(m.clone());
                 }
@@ -141,7 +150,9 @@ impl Center {
 }
 
 pub fn show(app: &mut CometaApp, ui: &mut Ui) -> bool {
+    let marks = crate::minimap::marks(app);
     let center = &mut app.missions;
+    center.map.marks = marks;
     if let Some(page) = widgets::segmented_sized(
         ui,
         &[
@@ -160,6 +171,15 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) -> bool {
     }
     center.poll(ui);
     ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+    if center.page == Page::Map {
+        let selected = if center.following {
+            app.journal.live.as_ref()
+        } else {
+            center.chosen.as_ref()
+        };
+        center.map.show(ui, selected);
+        return true;
+    }
     let mut choice = None;
     if app.journal.live.is_none() {
         center.following = false;
@@ -213,7 +233,14 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) -> bool {
         if ui.button(t("Abrir CSV…")).clicked() {
             center.page = Page::Charts;
         }
-        if let Some(path) = &center.report {
+        // The report folder is named after its mission: hide it for any other one.
+        let report = center.report.as_ref().filter(|p| {
+            center
+                .chosen
+                .as_ref()
+                .is_none_or(|m| p.file_name() == Some(m.id.as_ref()))
+        });
+        if let Some(path) = report {
             if ui.button(t("Abrir informe")).clicked() {
                 open_path(&path.join("report.pdf"));
             }
@@ -235,10 +262,7 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) -> bool {
     } else {
         center.chosen.as_ref()
     };
-    if center.page == Page::Map {
-        center.map.show(ui, selected);
-        return true;
-    }
+
     if let Some(m) = selected {
         let number =
             |n: Option<f64>, unit: &str| n.map_or("—".into(), |v| format!("{v:.1} {unit}"));
@@ -383,26 +407,34 @@ struct Map {
     lat: String,
     lon: String,
     root: PathBuf,
+    offline: Offline,
+    frame_area: Option<Area>,
+    /// Drone, pilot and take-off point (latitude, longitude).
+    marks: Vec<(Point, String, egui::Color32)>,
 }
 impl Map {
     fn new() -> Self {
         let root = cred::config_dir().join("maps");
         let cache = atlas::list(&root);
-        let mut map = Self {
+        Self {
             cache,
+            offline: Offline::new(&root),
             root,
-            span: 2400.,
-            center: atlas::project([41.470, 2.045]),
+            span: 2_350_000.,
+            center: offline::spain().center(),
+            frame_area: Some(offline::spain()),
             ..Default::default()
-        };
-        if let Some(s) = map.cache.first().cloned() {
-            map.center = s.center;
-            map.span = s.span;
-            map.load(s, false);
         }
-        map
+    }
+    fn go(&mut self, area: Area) {
+        self.frame_track = false;
+        self.sheet = None;
+        self.location = None;
+        self.center = area.center();
+        self.frame_area = Some(area);
     }
     fn fit(&mut self, m: &Mission) {
+        self.frame_area = None;
         self.frame_track = true;
         if let Some((lo, hi)) = report::bounds(m) {
             self.center = [(lo[0] + hi[0]) / 2., (lo[1] + hi[1]) / 2.];
@@ -462,8 +494,57 @@ impl Map {
     }
     fn show(&mut self, ui: &mut Ui, m: Option<&Mission>) {
         self.poll(ui);
-        let mut selected = None;
         ui.horizontal_wrapped(|ui| {
+            if let Some(area) = self.offline.toolbar(ui) {
+                self.go(area);
+            }
+            for (name, factor) in [("−", 1.65), ("+", 1. / 1.65)] {
+                if ui.button(name).clicked() {
+                    self.frame_track = false;
+                    self.frame_area = None;
+                    self.span *= factor;
+                }
+            }
+            if let Some(m) = m.filter(|m| report::bounds(m).is_some()) {
+                if ui.button(t("Encuadrar ruta")).clicked() {
+                    self.fit(m);
+                }
+            }
+            if self.sheet.is_some() && ui.button(t("Mapa")).clicked() {
+                self.sheet = None;
+            }
+            if !self.marks.is_empty() && ui.button(t("Ir al dron")).clicked() {
+                let pts: Vec<Point> = self.marks.iter().map(|m| atlas::project(m.0)).collect();
+                let lo = pts
+                    .iter()
+                    .fold([f64::MAX; 2], |a, p| [a[0].min(p[0]), a[1].min(p[1])]);
+                let hi = pts
+                    .iter()
+                    .fold([f64::MIN; 2], |a, p| [a[0].max(p[0]), a[1].max(p[1])]);
+                let side = ((hi[0] - lo[0]).max(hi[1] - lo[1]) * 1.6).max(800.);
+                self.go(Area::from_view(
+                    [(lo[0] + hi[0]) / 2., (lo[1] + hi[1]) / 2.],
+                    side,
+                    side,
+                ));
+            }
+        });
+        let height = (ui.available_width() * 0.32).clamp(195., 365.);
+        self.draw(ui, m, height, true);
+        let area = Area::from_view(
+            self.center,
+            self.span,
+            self.span * height as f64 / ui.available_width() as f64,
+        );
+        if let Some(target) = self.offline.controls(ui, &self.root, area) {
+            self.go(target);
+        }
+        if let Some([a, b]) = self.location {
+            ui.label(RichText::new(format!("WGS84    {a:.7}    {b:.7}")).font(mono(FONT_CAPTION)));
+        }
+        ui.collapsing(t("Ortofotos, capas y coordenadas"),|ui|{
+        let mut selected=None;
+        ui.horizontal_wrapped(|ui|{
             egui::ComboBox::from_id_salt("saved-maps")
                 .width(239.)
                 .selected_text(format!(
@@ -481,22 +562,6 @@ impl Map {
                         }
                     }
                 });
-            if ui.button("−").clicked() {
-                self.frame_track = false;
-                self.span *= 1.6;
-            }
-            if ui.button("+").clicked() {
-                self.frame_track = false;
-                self.span /= 1.6;
-            }
-            if let Some(m) = m {
-                if ui.button(t("Encuadrar ruta")).clicked() {
-                    self.fit(m);
-                }
-            }
-            if ui.button(t("Solo ruta")).clicked() {
-                self.sheet = None;
-            }
             if self.loading.is_some() {
                 ui.spinner();
             }
@@ -506,10 +571,6 @@ impl Map {
             self.center = sheet.center;
             self.span = sheet.span;
             self.load(sheet, false);
-        }
-        self.draw(ui, m, (ui.available_width() * 0.32).clamp(200., 345.), true);
-        if let Some([a, b]) = self.location {
-            ui.label(RichText::new(format!("WGS84    {a:.6}    {b:.6}")).font(mono(FONT_CAPTION)));
         }
         egui::Frame::new()
             .fill(G3)
@@ -529,8 +590,9 @@ impl Map {
                 let note=t("Al descargar, el proveedor recibe el área centrada en el mapa. El resto funciona sin conexión.");
                 ui.colored_label(MUT,note);
             });
+        });
         if !self.error.is_empty() {
-            ui.colored_label(AMB, t(&self.error));
+            ui.colored_label(AMB, crate::i18n::text(&self.error));
         }
     }
     fn download_controls(&mut self, ui: &mut Ui) {
@@ -582,13 +644,19 @@ impl Map {
                 Sense::hover()
             },
         );
+        if interactive {
+            if let Some(area) = self.frame_area.take() {
+                self.center = area.center();
+                self.span = area.fit(r.aspect_ratio() as f64);
+            }
+        }
         if self.frame_track || !interactive {
             if let Some((lo, hi)) = m.and_then(report::bounds) {
                 self.center = [(lo[0] + hi[0]) / 2., (lo[1] + hi[1]) / 2.];
                 self.span = track_span(lo, hi, r.size());
             }
         }
-        self.span = self.span.clamp(40., 40_100_000.);
+        self.span = self.span.clamp(40., WORLD);
         if interactive {
             let delta = response.drag_delta() * (self.span as f32 / r.width());
             if delta != Vec2::ZERO {
@@ -601,7 +669,7 @@ impl Map {
                 if zoom != 1. {
                     self.frame_track = false;
                 }
-                self.span = (self.span / zoom as f64).clamp(40., 40_100_000.);
+                self.span = (self.span / zoom as f64).clamp(40., WORLD);
             }
             if let Some(p) = response
                 .interact_pointer_pos()
@@ -632,20 +700,14 @@ impl Map {
                     ((self.center[1] - y) * scale) as f32,
                 )
         };
-        for col in 1..16 {
-            painter.vline(
-                r.left() + r.width() * col as f32 / 16.,
-                r.y_range(),
-                Stroke::new(0.5, G2),
-            );
-        }
-        for row in 1..8 {
-            painter.hline(
-                r.x_range(),
-                r.top() + r.height() * row as f32 / 8.,
-                Stroke::new(0.5, G2),
-            );
-        }
+        let view = View {
+            center: self.center,
+            span: self.span,
+            width: r.width().round().clamp(1., 2500.) as u32,
+            height: r.height().round() as u32,
+        };
+        self.offline
+            .paint(ui, r, view, &screen, self.sheet.is_none());
         if let Some((sheet, tex)) = &self.sheet {
             let area = Rect::from_center_size(
                 screen(sheet.center),
@@ -691,14 +753,17 @@ impl Map {
                 }
             }
         }
-        if self.sheet.is_none() && m.is_none_or(|m| m.points().next().is_none()) {
-            painter.text(
-                r.center() - Vec2::new(0., 36.),
-                Align2::CENTER_CENTER,
-                t("Sin posición GPS"),
-                head(FONT_TITLE),
-                MUT,
-            );
+        for (at, label, color) in &self.marks {
+            let p = screen(atlas::project(*at));
+            if !r.contains(p) {
+                continue;
+            }
+            painter.circle(p, 6.5, *color, Stroke::new(2., G0));
+            let galley = painter.layout_no_wrap(crate::i18n::text(label), medium(FONT_SMALL), TXT);
+            let tag = Rect::from_min_size(p + Vec2::new(11., -galley.size().y / 2.), galley.size())
+                .expand(3.);
+            painter.rect_filled(tag, 3., egui::Color32::from_black_alpha(200));
+            painter.galley(tag.min + Vec2::splat(3.), galley, TXT);
         }
         if interactive {
             let c = r.center();
@@ -714,10 +779,13 @@ impl Map {
             }
         }
         let [lat, lon] = atlas::unproject(self.center);
-        let caption = format!(
-            "N ↑   {lat:.5}   {lon:.5}    /   {:.0} m",
-            self.span * self.center_lat_cos()
-        );
+        let width = self.span * self.center_lat_cos();
+        let scale = if width >= 10000. {
+            format!("{:.0} km", width * 0.001)
+        } else {
+            format!("{width:.0} m")
+        };
+        let caption = format!("N ↑   {lat:.5}   {lon:.5}    /   {scale}");
         for (pt, align, text) in [
             (
                 r.left_top() + Vec2::new(8., 8.),
@@ -730,7 +798,7 @@ impl Map {
                 self.sheet
                     .as_ref()
                     .map(|(s, _)| s.layer.credit())
-                    .unwrap_or("WGS84"),
+                    .unwrap_or_else(|| self.offline.credit()),
             ),
         ] {
             let galley = painter.layout_no_wrap(text.into(), mono(FONT_LABEL), TXT);

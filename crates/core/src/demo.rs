@@ -18,7 +18,7 @@ pub fn demo_snapshot() -> Snapshot {
     osd_payload[26..28].copy_from_slice(&90i16.to_le_bytes()); // roll 9.0
     osd_payload[28..30].copy_from_slice(&2750i16.to_le_bytes()); // yaw 275.0
     osd_payload[30] = 0x01; // Atti
-    osd_payload[32..36].copy_from_slice(&0x0000_0008u32.to_le_bytes()); // motor_on
+    osd_payload[32..36].copy_from_slice(&0x0000_8008u32.to_le_bytes()); // motor_on + gps_used
     osd_payload[36] = 14; // sats
     let osd = decode_osd(&osd_payload);
 

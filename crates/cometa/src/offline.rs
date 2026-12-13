@@ -1,0 +1,403 @@
+//! Offline map viewport, storage and cancellable two-step extracts.
+use crate::{i18n::t, theme::*};
+use cometa_core::{
+    atlas::{
+        cartography::{self, Chart, View},
+        packs::{self, Area, Pack, Plan, Selection},
+        Point,
+    },
+    transfer::Transfer,
+};
+use egui::{Pos2, Rect, RichText, TextureHandle, Ui, Vec2};
+use std::{path::Path, sync::Arc, thread::JoinHandle};
+type Job<T> = Option<JoinHandle<Result<T, String>>>;
+type Render = JoinHandle<(View, Option<Chart>)>;
+
+struct Display {
+    view: View,
+    texture: TextureHandle,
+    labels: Vec<(Point, String)>,
+    detail: Option<u8>,
+}
+#[derive(Default)]
+pub struct Offline {
+    packs: Vec<Pack>,
+    frame: Option<Display>,
+    rendering: Option<Render>,
+    plan: Option<Plan>,
+    preparing: Job<Plan>,
+    saving: Job<Pack>,
+    transfer: Arc<Transfer>,
+    query: String,
+    zone: bool,
+    zoom: u8,
+    delete: Option<std::path::PathBuf>,
+    status: String,
+    error: String,
+}
+
+pub fn spain() -> Area {
+    Area::gps(-9.65, 35.6, 4.6, 44.1)
+}
+fn mb(size: u64) -> String {
+    format!("{:.1} MB", size as f64 / 1e6)
+}
+pub fn progress(ui: &mut Ui, transfer: &Transfer) {
+    ui.horizontal_wrapped(|ui| {
+        let (got, total) = transfer.progress();
+        if total == 0 {
+            ui.spinner();
+            ui.label(t("Consultando el repositorio…"));
+        } else {
+            let ratio = got as f32 / total as f32;
+            ui.add(
+                egui::ProgressBar::new(ratio)
+                    .desired_width(210.)
+                    .text(format!("{} / {}", mb(got), mb(total))),
+            );
+            if got == total {
+                ui.label(t("Verificando…"));
+            }
+        }
+        if ui.button(t("Cancelar")).clicked() {
+            transfer.cancel()
+        }
+    });
+    ui.ctx()
+        .request_repaint_after(std::time::Duration::from_millis(100));
+}
+fn take<T>(job: &mut Job<T>) -> Option<Result<T, String>> {
+    if job.as_ref()?.is_finished() {
+        Some(
+            job.take()?
+                .join()
+                .unwrap_or_else(|_| Err("Error de mapa".into())),
+        )
+    } else {
+        None
+    }
+}
+fn runtime() -> Result<tokio::runtime::Runtime, String> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())
+}
+impl Offline {
+    pub fn new(dir: &Path) -> Self {
+        Self {
+            packs: packs::list(dir),
+            zoom: 10,
+            ..Default::default()
+        }
+    }
+    fn reset(&mut self, dir: &Path) {
+        self.packs = packs::list(dir);
+        self.frame = None;
+        self.rendering = None;
+        self.delete = None;
+    }
+    pub fn toolbar(&mut self, ui: &mut Ui) -> Option<Area> {
+        let mut target = None;
+        for (label, bounds) in [
+            ("España", spain()),
+            ("Canarias", packs::spain()[2]),
+            ("Mundo", Area::gps(-180., -66., 180., 78.)),
+        ] {
+            if ui.button(t(label)).clicked() {
+                target = Some(bounds)
+            }
+        }
+        let response = ui.add(
+            egui::TextEdit::singleline(&mut self.query)
+                .desired_width(160.)
+                .hint_text(t("Buscar ciudad…")),
+        );
+        if !self.query.trim().is_empty() {
+            let matches = cartography::search(&self.query);
+            let submit = response.lost_focus() && ui.input(|s| s.key_pressed(egui::Key::Enter));
+            egui::Popup::from_response(&response).open(true).show(|ui| {
+                if matches.is_empty() {
+                    ui.label(t("Sin resultados"));
+                }
+                for (i, (name, xy, span)) in matches.into_iter().enumerate() {
+                    if ui.button(name).clicked() || (submit && i == 0) {
+                        target = Some(Area::from_view(xy, span, span * 2. / 3.));
+                        self.query.clear();
+                    }
+                }
+                if ui.button(t("Cancelar")).clicked() {
+                    self.query.clear();
+                }
+            });
+        }
+        target
+    }
+    pub fn paint(
+        &mut self,
+        ui: &Ui,
+        rect: Rect,
+        view: View,
+        screen: &impl Fn(Point) -> Pos2,
+        labels: bool,
+    ) {
+        if self.rendering.as_ref().is_some_and(|j| j.is_finished()) {
+            if let Ok((v, Some(c))) = self.rendering.take().unwrap().join() {
+                let texture = ui.ctx().load_texture(
+                    "offline-map",
+                    egui::ColorImage::from_rgba_unmultiplied(
+                        [v.width as usize, v.height as usize],
+                        &c.rgba,
+                    ),
+                    egui::TextureOptions::LINEAR,
+                );
+                if c.damaged {
+                    self.error = "Error de mapa".into()
+                } else if self.error == "Error de mapa" {
+                    self.error.clear();
+                }
+                self.frame = Some(Display {
+                    view: v,
+                    texture,
+                    labels: c.labels,
+                    detail: c.detail,
+                });
+            }
+        }
+        if self.rendering.is_none() && self.frame.as_ref().is_none_or(|f| f.view != view) {
+            let packs = self.packs.clone();
+            self.rendering = Some(std::thread::spawn(move || {
+                (view, cartography::render(view, &packs))
+            }));
+        }
+        if self.rendering.is_some() {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(30));
+        }
+        let Some(f) = &self.frame else { return };
+        let paint = ui.painter_at(rect);
+        let width = (f.view.span / view.span) as f32 * rect.width();
+        let size = Vec2::new(width, width * f.view.height as f32 / f.view.width as f32);
+        paint.image(
+            f.texture.id(),
+            Rect::from_center_size(screen(f.view.center), size),
+            Rect::from_min_max(Pos2::ZERO, Pos2::new(1., 1.)),
+            egui::Color32::WHITE,
+        );
+        if !labels {
+            return;
+        }
+        let mut busy: Vec<Rect> = vec![];
+        for (xy, name) in &f.labels {
+            let pos = screen(*xy);
+            if !rect.contains(pos) {
+                continue;
+            }
+            let galley = paint.layout_no_wrap(name.clone(), medium(FONT_SMALL), TXT);
+            let box_ =
+                Rect::from_min_size(pos + Vec2::new(5., -galley.size().y * 0.5), galley.size());
+            if !rect.shrink2(Vec2::new(5., 29.)).contains_rect(box_)
+                || busy.iter().any(|b| b.intersects(box_))
+            {
+                continue;
+            }
+            busy.push(box_.expand2(Vec2::new(18., 7.)));
+            paint.circle_filled(pos, 2.1, HUD_MINT);
+            paint.rect_filled(box_.expand(1.5), 2., egui::Color32::from_black_alpha(95));
+            paint.galley(box_.min, galley, TXT);
+        }
+    }
+    pub fn credit(&self) -> &'static str {
+        if self.frame.as_ref().is_some_and(|f| f.detail.is_some()) {
+            packs::ATTRIBUTION
+        } else {
+            "Natural Earth"
+        }
+    }
+    pub fn controls(&mut self, ui: &mut Ui, dir: &Path, area: Area) -> Option<Area> {
+        if let Some(result) = take(&mut self.preparing) {
+            match result {
+                Ok(p) => self.plan = Some(p),
+                Err(e) => self.error = e,
+            }
+        }
+        if let Some(result) = take(&mut self.saving) {
+            match result {
+                Ok(_) => {
+                    self.reset(dir);
+                    self.status = "Mapa guardado sin conexión".into();
+                }
+                Err(e) => self.error = e,
+            }
+        }
+        let mut open = None;
+        let mut remove = None;
+        let busy = self.preparing.is_some() || self.saving.is_some();
+        let levels: &[(u8, &str)] = if self.zone {
+            &[
+                (6, "Continente"),
+                (10, "Región"),
+                (12, "Ciudad"),
+                (14, "Calles"),
+            ]
+        } else {
+            &[(8, "General"), (10, "Región"), (12, "Detalle")]
+        };
+        if !levels.iter().any(|(z, _)| *z == self.zoom) {
+            self.zoom = 10;
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.add_enabled_ui(!busy, |ui| {
+                ui.selectable_value(&mut self.zone, false, t("España completa"));
+                ui.selectable_value(&mut self.zone, true, t("Zona visible"));
+                egui::ComboBox::from_id_salt("detail")
+                    .width(126.)
+                    .selected_text(format!(
+                        "{} · z{}",
+                        t(levels.iter().find(|l| l.0 == self.zoom).unwrap().1),
+                        self.zoom
+                    ))
+                    .show_ui(ui, |ui| {
+                        for &(z, label) in levels {
+                            ui.selectable_value(&mut self.zoom, z, format!("{} · z{z}", t(label)));
+                        }
+                    });
+            });
+            let selection = if self.zone {
+                Selection::view(area, self.zoom)
+            } else {
+                Selection::country(self.zoom)
+            };
+            if self.plan.as_ref().is_some_and(|p| p.selection != selection) {
+                self.plan = None;
+                if self.zone {
+                    self.error = "La zona visible ha cambiado: vuelve a calcular el tamaño".into();
+                }
+            }
+            if !busy
+                && self.plan.is_none()
+                && ui
+                    .button(RichText::new(t("Calcular tamaño")).strong())
+                    .clicked()
+            {
+                self.error.clear();
+                self.status.clear();
+                self.transfer = Arc::default();
+                let tx = self.transfer.clone();
+                self.preparing = Some(std::thread::spawn(move || {
+                    runtime()?.block_on(Plan::prepare(selection, &tx))
+                }));
+            }
+        });
+        if busy {
+            progress(ui, &self.transfer);
+        } else if let Some(plan) = &self.plan {
+            let free = plan.available(dir);
+            let enough = free.is_none_or(|n| n >= plan.space());
+            let title = if self.packs.iter().any(|p| p.selection == plan.selection) {
+                "Actualizar"
+            } else {
+                "Descargar"
+            };
+            let bytes = plan.bytes;
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .add_enabled(
+                        enough,
+                        egui::Button::new(format!("{} · {}", t(title), mb(bytes))),
+                    )
+                    .clicked()
+                {
+                    let plan = self.plan.take().unwrap();
+                    let dir = dir.to_owned();
+                    let tx = self.transfer.clone();
+                    self.saving = Some(std::thread::spawn(move || {
+                        runtime()?.block_on(plan.download(&dir, &tx))
+                    }));
+                }
+                if ui.button(t("Cancelar")).clicked() {
+                    self.plan = None;
+                }
+            });
+            if let Some(plan) = &self.plan {
+                ui.colored_label(
+                    if enough { MUT } else { AMB },
+                    format!(
+                        "{} · {} {} · {} {} · {} {}",
+                        plan.date(),
+                        t("En disco"),
+                        mb(plan.stored),
+                        t("Espacio necesario"),
+                        mb(plan.space()),
+                        t("Libre"),
+                        free.map(mb).unwrap_or_else(|| "—".into())
+                    ),
+                );
+                if !enough {
+                    ui.colored_label(AMB, t("Espacio insuficiente"));
+                }
+            }
+        }
+        if !self.error.is_empty() {
+            ui.colored_label(AMB, crate::i18n::text(&self.error));
+        }
+        if !self.status.is_empty() {
+            ui.colored_label(GRN, crate::i18n::text(&self.status));
+        }
+        if !self.zone {
+            ui.colored_label(MUT, t("Península, Baleares, Canarias, Ceuta y Melilla"));
+        }
+        if !self.packs.is_empty() {
+            ui.collapsing(
+                format!("{}  ·  {}", t("Mapas guardados"), self.packs.len()),
+                |ui| {
+                    for p in &self.packs {
+                        ui.push_id(&p.path, |ui| {
+                            ui.horizontal_wrapped(|ui| {
+                                let name = if p.selection.spain {
+                                    t("España").to_owned()
+                                } else {
+                                    p.selection.label()
+                                };
+                                if ui
+                                    .button(format!("{name} · z{}", p.selection.zoom))
+                                    .clicked()
+                                {
+                                    open = Some(p.selection.areas[0]);
+                                }
+                                ui.label(format!("{}   {}", mb(p.size), p.date));
+                                if self.delete.as_ref() == Some(&p.path) {
+                                    if ui
+                                        .add_enabled(
+                                            !busy,
+                                            egui::Button::new(t("Confirmar borrado")),
+                                        )
+                                        .clicked()
+                                    {
+                                        remove = Some(p.clone());
+                                    }
+                                    if ui.button(t("Cancelar")).clicked() {
+                                        self.delete = None;
+                                    }
+                                } else if ui.button(t("Eliminar")).clicked() {
+                                    self.delete = Some(p.path.clone());
+                                }
+                            })
+                        });
+                    }
+                },
+            );
+        }
+        if let Some(pack) = remove {
+            match pack.remove(dir) {
+                Ok(()) => {
+                    self.reset(dir);
+                    self.status.clear();
+                }
+                Err(e) => self.error = e,
+            }
+        }
+        ui.colored_label(DIM,t("El cálculo consulta el índice de Protomaps. Explorar el mapa funciona sin internet."));
+        open
+    }
+}

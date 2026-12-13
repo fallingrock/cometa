@@ -1,4 +1,6 @@
 //! Explicit, bounded offline sheets. No online requests while browsing a map.
+pub mod cartography;
+pub mod packs;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 pub type Point = [f64; 2];

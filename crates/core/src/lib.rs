@@ -30,6 +30,7 @@ pub mod logbuf;
 pub mod media;
 #[cfg(feature = "ffmpeg")]
 pub mod mp4;
+pub mod position;
 pub mod replay;
 pub mod sensor_link;
 /// Compatibilidad v0.1/v0.2: `session` era el motor del Neo; ahora vive en
@@ -43,6 +44,7 @@ pub mod sightings;
 pub mod sticks;
 pub mod swudp;
 pub mod telemetry;
+pub mod transfer;
 pub mod update;
 pub mod video;
 pub mod wifi;

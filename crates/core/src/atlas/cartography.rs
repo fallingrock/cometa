@@ -1,0 +1,469 @@
+//! Network-free cartography. Coordinates stay in Web Mercator metres until rasterization.
+//! Natural Earth supplies the overview and local gazetteer. Detailed tiles are local extracts.
+use super::{
+    packs::{inflate, Area, Pack, WORLD},
+    Point,
+};
+use fast_mvt::{MvtGeometry as Geo, MvtLineString, MvtReaderRef, MvtValueRef};
+use pmtiles::{PmTilesReader, TileCoord};
+use std::sync::OnceLock;
+use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Stroke, Transform};
+
+type Ring = (bool, Vec<[i32; 2]>);
+type Place = (String, String, String, [i32; 2], i32);
+struct Base {
+    shapes: Vec<(Area, Ring)>,
+    places: Vec<(String, Place)>,
+}
+fn fold(name: &str) -> String {
+    name.to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'á' | 'à' | 'â' | 'ä' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'ö' | 'ō' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ñ' => 'n',
+            'ç' => 'c',
+            c => c,
+        })
+        .collect()
+}
+fn base() -> &'static Base {
+    static DATA: OnceLock<Base> = OnceLock::new();
+    DATA.get_or_init(|| {
+        let raw = inflate(include_bytes!("../../assets/overview.json.gz")).expect("Natural Earth");
+        let (rings, places): (Vec<Ring>, Vec<Place>) =
+            serde_json::from_slice(&raw).expect("overview");
+        let shapes = rings
+            .into_iter()
+            .map(|r| {
+                let bounds =
+                    r.1.iter()
+                        .fold([WORLD, WORLD, -WORLD, -WORLD], |[a, b, c, d], &pt| {
+                            let [x, y] = pt.map(f64::from);
+                            [a.min(x), b.min(y), c.max(x), d.max(y)]
+                        });
+                (Area(bounds), r)
+            })
+            .collect();
+        let places = places
+            .into_iter()
+            .map(|p| (fold(&format!("{}|{}", p.0, p.1)), p))
+            .collect();
+        Base { shapes, places }
+    })
+}
+/// Matches with the width in metres to frame: a city, or a whole country.
+pub fn search(text: &str) -> Vec<(String, Point, f64)> {
+    let q = fold(text.trim());
+    if q.is_empty() {
+        return vec![];
+    }
+    let mut result: Vec<_> = base()
+        .places
+        .iter()
+        .filter(|(k, _)| k.contains(&q))
+        .collect();
+    result.sort_by_key(|(k, _)| {
+        if k.split('|').any(|s| s == q) {
+            0
+        } else if k.split('|').any(|s| s.starts_with(&q)) {
+            1
+        } else {
+            2
+        }
+    });
+    result
+        .into_iter()
+        .take(6)
+        .map(|(_, (name, english, code, xy, _))| {
+            // Country entries carry no code.
+            let (name, span) = if code.is_empty() {
+                (format!("{name} · {english}"), 1_200_000.)
+            } else {
+                (format!("{name} · {code}"), 24_000.)
+            };
+            (name, xy.map(f64::from), span)
+        })
+        .collect()
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct View {
+    pub center: Point,
+    pub span: f64,
+    pub width: u32,
+    pub height: u32,
+}
+impl View {
+    pub fn area(self) -> Area {
+        Area::from_view(
+            self.center,
+            self.span,
+            self.span * self.height as f64 / self.width as f64,
+        )
+    }
+    fn pixel(self, [x, y]: Point) -> [f32; 2] {
+        let scale = self.width as f64 / self.span;
+        [
+            (self.width as f64 * 0.5 + (x - self.center[0]) * scale) as f32,
+            (self.height as f64 * 0.5 + (self.center[1] - y) * scale) as f32,
+        ]
+    }
+}
+pub struct Chart {
+    pub rgba: Vec<u8>,
+    pub labels: Vec<(Point, String)>,
+    pub detail: Option<u8>,
+    pub damaged: bool,
+}
+fn rgb([r, g, b]: [u8; 3]) -> Color {
+    Color::from_rgba8(r, g, b, 255)
+}
+const SEA: [u8; 3] = [16, 30, 37];
+const LAND: [u8; 3] = [44, 51, 48];
+fn paint_path(canvas: &mut Pixmap, path: PathBuilder, color: [u8; 3], width: f32) {
+    let Some(path) = path.finish() else { return };
+    let mut paint = Paint::default();
+    paint.set_color(rgb(color));
+    if width > 0. {
+        canvas.stroke_path(
+            &path,
+            &paint,
+            &Stroke {
+                width,
+                ..Default::default()
+            },
+            Transform::identity(),
+            None,
+        );
+    } else {
+        canvas.fill_path(
+            &path,
+            &paint,
+            FillRule::EvenOdd,
+            Transform::identity(),
+            None,
+        );
+    }
+}
+fn overview(view: View, canvas: &mut Pixmap, chart: &mut Chart) {
+    let area = view.area();
+    let min_size = view.span / view.width as f64;
+    canvas.fill(rgb(SEA));
+    for (bounds, (spain, ring)) in &base().shapes {
+        if !bounds.overlaps(area) || bounds.fit(1.) < min_size {
+            continue;
+        }
+        let mut path = PathBuilder::new();
+        let mut prev: Option<(f32, f32)> = None;
+        for pt in ring {
+            let [x, y] = view.pixel(pt.map(f64::from));
+            if let Some((a, b)) = prev {
+                if (x - a).abs() + (y - b).abs() < 0.45 {
+                    continue;
+                }
+                path.line_to(x, y);
+            } else {
+                path.move_to(x, y)
+            }
+            prev = Some((x, y));
+        }
+        path.close();
+        paint_path(
+            canvas,
+            path.clone(),
+            if *spain { [53, 72, 61] } else { LAND },
+            0.,
+        );
+        paint_path(
+            canvas,
+            path,
+            if *spain {
+                [120, 161, 136]
+            } else {
+                [90, 103, 99]
+            },
+            1.,
+        );
+    }
+    let [w, s, e, n] = area.0;
+    for (_, (place, _, _, pt, pop)) in &base().places {
+        if *pop < 0 && (view.span < 3_000_000. || *pop < -3) {
+            continue;
+        }
+        if *pop > 0 && (*pop as f64) < (view.span / 3_000.).powi(2) * 0.20 {
+            continue;
+        }
+        let [x, y] = pt.map(f64::from);
+        if x > w && x < e && y > s && y < n {
+            chart.labels.push(([x, y], place.clone()));
+            if chart.labels.len() >= 120 {
+                break;
+            }
+        }
+    }
+}
+fn style(layer: &str, kind: &str) -> Option<([u8; 3], f32)> {
+    Some(match layer {
+        "earth" => (LAND, 0.),
+        "water" if matches!(kind, "river" | "stream" | "canal" | "ditch") => ([40, 74, 89], 1.2),
+        "water" => (SEA, 0.),
+        "landuse" | "landcover" => match kind {
+            "wood" | "forest" | "park" | "nature_reserve" | "national_park" | "green" | "grass"
+            | "scrub" | "grassland" | "meadow" => ([41, 67, 54], 0.),
+            "residential" | "commercial" | "urban" | "industrial" => ([56, 60, 58], 0.),
+            "farmland" | "farm" | "orchard" => ([54, 62, 47], 0.),
+            _ => return None,
+        },
+        "buildings" => ([79, 82, 78], 0.),
+        "boundaries" => ([130, 156, 136], 0.9),
+        "roads" => match kind {
+            "highway" | "motorway" => ([217, 181, 125], 1.8),
+            "major_road" | "trunk" | "primary" => ([175, 163, 135], 1.35),
+            "minor_road" => ([126, 133, 128], 0.95),
+            _ => ([99, 108, 103], 0.7),
+        },
+        _ => return None,
+    })
+}
+fn line(path: &mut PathBuilder, l: &MvtLineString, scale: f32, offset: [f32; 2], close: bool) {
+    for (i, p) in l.0.iter().enumerate() {
+        let x = p.x as f32 * scale + offset[0];
+        let y = p.y as f32 * scale + offset[1];
+        if i == 0 {
+            path.move_to(x, y)
+        } else {
+            path.line_to(x, y)
+        }
+    }
+    if close {
+        path.close()
+    }
+}
+/// Render buffered vector features into a clipped tile. This also bounds
+/// memory when zooming far past the highest level saved on disk.
+fn tile(
+    canvas: &mut Pixmap,
+    view: View,
+    origin: Point,
+    side: f64,
+    raw: &[u8],
+    chart: &mut Chart,
+) -> Option<()> {
+    let tile = MvtReaderRef::new(raw).ok()?;
+    let [x, y] = view.pixel(origin);
+    let span = (side * view.width as f64 / view.span) as f32;
+    let (left, top) = (x.round().max(0.), y.round().max(0.));
+    let right = (x + span).round().min(view.width as f32);
+    let bottom = (y + span).round().min(view.height as f32);
+    if right <= left || bottom <= top {
+        return Some(());
+    }
+    let mut sub = Pixmap::new((right - left) as u32, (bottom - top) as u32)?;
+    // Protomaps uses ocean polygons, with optional earth polygons at low zooms.
+    sub.fill(rgb(if tile.layers().any(|l| l.name() == "earth") {
+        SEA
+    } else {
+        LAND
+    }));
+    let mut layers: Vec<_> = tile.layers().collect();
+    let order = [
+        "earth",
+        "landcover",
+        "landuse",
+        "water",
+        "buildings",
+        "boundaries",
+        "roads",
+        "places",
+    ];
+    layers.sort_by_key(|l| order.iter().position(|k| *k == l.name()).unwrap_or(99));
+    for layer in layers {
+        let tag = layer.name();
+        if !order.contains(&tag) {
+            continue;
+        }
+        let scale = span / layer.extent() as f32;
+        let off = [x - left, y - top];
+        for f in layer.features() {
+            let mut kind = "";
+            let mut name = "";
+            for (key, value) in f.properties().flatten() {
+                let MvtValueRef::String(s) = value else {
+                    continue;
+                };
+                match key {
+                    "kind" => kind = s,
+                    "name:latin" => name = s,
+                    "name" if name.is_empty() => name = s,
+                    _ => {}
+                }
+            }
+            if tag == "places" {
+                if !name.is_empty()
+                    && matches!(kind, "locality" | "neighbourhood" | "neighborhood")
+                    && chart.labels.len() < 450
+                {
+                    if let Ok(Geo::Point(pt)) = f.geometry() {
+                        let m = side / layer.extent() as f64;
+                        chart.labels.push((
+                            [origin[0] + pt.x() as f64 * m, origin[1] - pt.y() as f64 * m],
+                            name.chars().take(60).collect(),
+                        ));
+                    }
+                }
+                continue;
+            }
+            let Some((color, width)) = style(tag, kind) else {
+                continue;
+            };
+            let mut path = PathBuilder::new();
+            let polygon = |path: &mut PathBuilder, p: &fast_mvt::MvtPolygon| {
+                line(path, p.exterior(), scale, off, true);
+                for l in p.interiors() {
+                    line(path, l, scale, off, true);
+                }
+            };
+            match f.geometry().ok()? {
+                Geo::LineString(l) if width > 0. => line(&mut path, &l, scale, off, false),
+                Geo::MultiLineString(ls) if width > 0. => {
+                    for l in &ls.0 {
+                        line(&mut path, l, scale, off, false)
+                    }
+                }
+                Geo::Polygon(p) => polygon(&mut path, &p),
+                Geo::MultiPolygon(ps) => {
+                    for p in &ps.0 {
+                        polygon(&mut path, p)
+                    }
+                }
+                _ => continue,
+            }
+            paint_path(&mut sub, path, color, width);
+        }
+    }
+    canvas.draw_pixmap(
+        left as i32,
+        top as i32,
+        sub.as_ref(),
+        &Default::default(),
+        Transform::identity(),
+        None,
+    );
+    Some(())
+}
+pub fn render(view: View, packs: &[Pack]) -> Option<Chart> {
+    if !(1.0..=WORLD + 1.).contains(&view.span) || view.width > 3072 || view.height > 2048 {
+        return None;
+    }
+    let mut canvas = Pixmap::new(view.width, view.height)?;
+    let mut chart = Chart {
+        labels: vec![],
+        rgba: vec![],
+        detail: None,
+        damaged: false,
+    };
+    overview(view, &mut canvas, &mut chart);
+    let area = view.area();
+    let wanted = (WORLD / view.span * view.width as f64 / 320.)
+        .log2()
+        .ceil()
+        .clamp(0., 15.) as u8;
+    let mut sources: Vec<_> = packs
+        .iter()
+        .filter(|p| p.selection.areas.iter().any(|a| a.overlaps(area)))
+        .collect();
+    sources.sort_by_key(|p| (p.selection.zoom.min(wanted), &p.date));
+    for p in sources {
+        let Ok(reader) = PmTilesReader::new_with_path(&p.path) else {
+            chart.damaged = true;
+            continue;
+        };
+        let z = p.selection.zoom.min(wanted);
+        let side = WORLD / (1u32 << z) as f64;
+        let [x0, y0, x1, y1] = area.grid(z);
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                let origin = [x as f64 * side - WORLD / 2., WORLD / 2. - y as f64 * side];
+                let coord = TileCoord::new(z, x, y).ok()?;
+                match reader.get_tile(coord) {
+                    Ok(Some(bytes)) => {
+                        if inflate(&bytes)
+                            .ok()
+                            .and_then(|buf| tile(&mut canvas, view, origin, side, &buf, &mut chart))
+                            .is_some()
+                        {
+                            chart.detail = Some(z);
+                        } else {
+                            chart.damaged = true
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(_) => chart.damaged = true,
+                }
+            }
+        }
+    }
+    chart.rgba = canvas.take();
+    Some(chart)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn offline_world_and_local_search() {
+        assert!(!search("malaga").is_empty());
+        assert!(
+            search("malaga").iter().all(|r| r.2 < 100_000.),
+            "una ciudad se encuadra de cerca"
+        );
+        assert!(!search("Tokyo").is_empty());
+        let v = View {
+            center: super::super::project([40., -3.]),
+            span: 2_600_000.,
+            width: 800,
+            height: 300,
+        };
+        let c = render(v, &[]).unwrap();
+        assert!(c.labels.iter().any(|(_, name)| name == "Madrid"));
+        assert!(c.rgba.as_chunks::<4>().0.iter().any(|p| p[..3] == SEA));
+        assert!(c
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|p| p[..3] == [53, 72, 61]));
+        assert!(c.detail.is_none());
+    }
+    #[test]
+    #[ignore = "requires local test extracts, no network"]
+    fn render_downloads() {
+        let packs = super::super::packs::list(std::path::Path::new(
+            &std::env::var_os("COMETA_PACK_TEST").unwrap(),
+        ));
+        for (lat, lon, span) in [
+            (35.69, 139.76, 7200.),
+            (40.416, -3.70, 65_000.),
+            (28.46, -16.25, 240_000.),
+        ] {
+            let view = View {
+                center: super::super::project([lat, lon]),
+                width: 760,
+                height: 350,
+                span,
+            };
+            let chart = render(view, &packs).unwrap();
+            assert!(chart.detail.is_some() && !chart.damaged);
+            assert!(chart
+                .rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|p| p[..3] == [217, 181, 125] || p[..3] == [175, 163, 135]));
+        }
+    }
+}

@@ -16,7 +16,7 @@ use cometa_core::sticks::{
     GamepadReading, XINPUT_A, XINPUT_DPAD_DOWN, XINPUT_DPAD_LEFT, XINPUT_DPAD_RIGHT,
     XINPUT_DPAD_UP, XINPUT_X,
 };
-use cometa_core::telemetry::{battery_state, compass_label, fmt_clock};
+use cometa_core::telemetry::{battery_state, fmt_clock};
 use cometa_core::video::{RgbFrame, VideoWorker};
 use egui::{
     Align2, Color32, CornerRadius, CursorIcon, FontId, Layout, Pos2, Rect, RichText, ScrollArea,
@@ -33,6 +33,8 @@ use crate::theme::{self, space, *};
 use crate::widgets::{self, lock, Kind};
 
 const TOPBAR_H: f32 = 62.0;
+/// Strip of bottom controls over the full-screen video and the menu.
+const CONTROLS_H: f32 = CONTROL_H + 2.0 * SPACE_3;
 const TELE_H: f32 = 80.0;
 /// Separación entre celdas de telemetría y antes del bloque MANDO.
 const SIDE_GAP: f32 = 6.0;
@@ -243,6 +245,8 @@ pub struct CometaApp {
     pub missions: crate::atlas_ui::Center,
     pub recorder: crate::record::Recorder,
     pub layout: crate::layout::Editor,
+    /// Pilot position, the drone's last known one and the HUD minimap.
+    pub tracker: crate::minimap::Tracker,
     pub lab: crate::lab::Lab,
     pub crsf_ports: menu::DevicePicker,
     pub crsf_baud: u32,
@@ -354,6 +358,7 @@ impl CometaApp {
         } else {
             None
         };
+        let tracker = crate::minimap::Tracker::new(&settings);
         let mut app = Self {
             controller: opts.controller,
             settings,
@@ -429,6 +434,7 @@ impl CometaApp {
             missions: crate::atlas_ui::Center::new(),
             recorder: crate::record::Recorder::default(),
             layout: crate::layout::Editor::load(),
+            tracker,
             lab: crate::lab::Lab::new(),
             crsf_ports: menu::DevicePicker::default(),
             connect_brand: std::env::var("COMETA_BRAND")
@@ -545,21 +551,20 @@ impl CometaApp {
         self.apply_ui_scale(ctx);
         if let Some(result) = self.library.poll() {
             match result {
-                Ok(selected) => {
-                    if let Some(id) = selected {
-                        if self
-                            .library
-                            .catalog
-                            .by_id(&id)
-                            .is_some_and(|d| crate::models::supports(d, self.settings.detect_mode))
-                            && (self.demo.is_some() || !self.update_blocked())
-                        {
-                            self.set_vision_models(&[id]);
-                        }
+                Ok((selected, note)) => {
+                    let usable =
+                        selected.filter(|id| {
+                            self.library.catalog.by_id(id).is_some_and(|d| {
+                                crate::models::supports(d, self.settings.detect_mode)
+                            }) && (self.demo.is_some() || !self.update_blocked())
+                        });
+                    // A new weight keeps its id: the engine must reload either way.
+                    if let Some(id) = usable {
+                        self.set_vision_models(&[id]);
                     } else {
                         self.reload_vision();
                     }
-                    self.toast("Biblioteca verificada", Tone::Info);
+                    self.toast(note, Tone::Info);
                 }
                 Err(reason) => self.toast(reason, Tone::Warn),
             }
@@ -677,6 +682,7 @@ impl CometaApp {
         self.poll_gamepad(typing);
         crate::lab::discover(self);
         crate::mission::tick(self);
+        crate::minimap::track(self);
         if let Some(result) = self.journal.poll() {
             match result {
                 Ok(Some(path)) => {
@@ -833,7 +839,11 @@ impl CometaApp {
             // + rumble: el piloto mueve sticks con el dron a neutral y no sabe por qué.
             if self.pad_seen == Some(true) && !connected {
                 self.toast(
-                    "¡MANDO DESCONECTADO! sticks a cero (teclado como respaldo)",
+                    if self.is_elrs() {
+                        "¡MANDO DESCONECTADO! ELRS en SEGURO: gas mínimo y ARM abajo"
+                    } else {
+                        "¡MANDO DESCONECTADO! sticks a cero (teclado como respaldo)"
+                    },
                     Tone::Danger,
                 );
                 self.controller.gamepad.rumble_pattern(&[
@@ -1865,7 +1875,12 @@ impl CometaApp {
                         || self.snapshot.stage == Stage::Live
                             && self.snapshot.link_health.is_some())
                 {
+                    if enable {
+                        // Stick mode and inversions changed while armed wait for this.
+                        self.controller.apply_settings(&self.settings);
+                    }
                     self.controller.set_dry(!enable);
+                    self.dry = !enable;
                     self.menu_open = false;
                     self.toast(
                         if enable {
@@ -2629,7 +2644,7 @@ pub const BUILD_COMMIT: Option<&str> = option_env!("GITHUB_SHA");
 /// Versión, ejecutable, DLL y modelos presentes: lo que hace falta saber cuando
 /// algo «no va» en la Legion. Solo lee nombres de fichero (barato por frame).
 pub fn env_lines() -> Vec<String> {
-    let commit = BUILD_COMMIT.map_or("compilado en local".to_string(), |c| {
+    let commit = BUILD_COMMIT.map_or(crate::i18n::t("compilado en local").to_string(), |c| {
         format!("commit {}", &c[..c.len().min(7)])
     });
     let exe = std::env::current_exe().ok();
@@ -2643,11 +2658,11 @@ pub fn env_lines() -> Vec<String> {
         .map(|e| e.file_name().to_string_lossy().to_lowercase())
         .collect();
     let has = |f: &dyn Fn(&str) -> bool| {
-        if names.iter().any(|n| f(n)) {
+        crate::i18n::t(if names.iter().any(|n| f(n)) {
             "sí"
         } else {
             "no"
-        }
+        })
     };
     let models_dir = cometa_core::detect::manifest::models_dir();
     let mut models: Vec<String> = std::fs::read_dir(&models_dir)
@@ -2679,20 +2694,20 @@ pub fn env_lines() -> Vec<String> {
             has(&|n| n == "directml.dll"),
             has(&|n| n.starts_with("avcodec-") && n.ends_with(".dll"))
         ),
-        format!(
+        crate::i18n::text(format!(
             "modelos en {}: {}",
             models_dir.display(),
             if models.is_empty() {
-                "ninguno".to_string()
+                crate::i18n::t("ninguno").to_string()
             } else {
                 models.join(", ")
             }
-        ),
-        format!(
+        )),
+        crate::i18n::text(format!(
             "datos: {} · vuelos: {}",
             cred::config_dir().display(),
             cred::flights_dir().display()
-        ),
+        )),
     ]
 }
 
@@ -3072,11 +3087,23 @@ impl CometaApp {
                 .as_ref()
                 .is_none_or(|d| d.detector_names().is_empty())
         {
+            let installed = self
+                .library
+                .catalog
+                .models
+                .iter()
+                .any(|d| crate::models::supports(d, self.settings.detect_mode));
             self.menu_tab = Tab::Fauna;
             self.menu_open = true;
+            // Models are not bundled: without one, send the user to the store.
+            self.library.open = !installed;
             self.toast(
-                "No hay un modelo activo compatible con este modo.",
-                Tone::Warn,
+                if installed {
+                    "No hay un modelo activo compatible con este modo."
+                } else {
+                    "Visión necesita un modelo. Descárgalo en la Tienda de modelos."
+                },
+                Tone::Info,
             );
             return;
         }
@@ -3687,7 +3714,7 @@ impl CometaApp {
         };
         // Separa «O» (oeste) de los grados para que no parezca otro cero.
         let heading_label = if hdg.is_some() {
-            format!("RUMBO · {}", compass_label(hdg))
+            format!("RUMBO · {}", hdg.map_or("—", crate::i18n::compass))
         } else {
             "RUMBO".into()
         };
@@ -3748,7 +3775,8 @@ impl CometaApp {
                 MUT,
             );
             let unit = if value == "—" { "" } else { unit };
-            let suffix = p.layout_no_wrap(unit.to_string(), medium(FONT_SMALL), MUT);
+            let suffix =
+                p.layout_no_wrap(crate::i18n::t(unit).to_string(), medium(FONT_SMALL), MUT);
             let mut number = p.layout_no_wrap(value.clone(), mono_bold(FONT_KPI), *color);
             if number.size().x + suffix.size().x + SPACE_2 > cell.right() - x {
                 number = p.layout_no_wrap(value.clone(), mono_bold(FONT_H1), *color);
@@ -3885,8 +3913,8 @@ impl CometaApp {
             self.force_btn_hold = None;
             return 0.0;
         }
-        let height = CONTROL_H + 2.0 * SPACE_3;
-        let strip = Rect::from_min_max(Pos2::new(rect.left(), rect.bottom() - height), rect.max);
+        let strip =
+            Rect::from_min_max(Pos2::new(rect.left(), rect.bottom() - CONTROLS_H), rect.max);
         if menu {
             ui.painter_at(strip)
                 .rect_filled(strip, CornerRadius::ZERO, G0);
@@ -3955,7 +3983,7 @@ impl CometaApp {
         if !menu {
             self.video_button(ui, rect, true);
         }
-        height
+        CONTROLS_H
     }
 
     fn draw_center(&mut self, ui: &mut Ui, rect: Rect) {
@@ -4019,6 +4047,7 @@ impl CometaApp {
                     self.demo.is_some(),
                     self.capture.is_some(),
                 );
+                crate::minimap::draw(self, ui, vrect, rect.bottom() - CONTROLS_H);
             } else {
                 hud::draw(&ui.painter_at(vrect), vrect, &hud_info);
             }
@@ -4056,6 +4085,12 @@ impl CometaApp {
         if warning.is_empty() && !self.snapshot.takeoff_refusal.is_empty() {
             warning.clone_from(&self.snapshot.takeoff_refusal);
             tone = Tone::Warn;
+        }
+        if lost {
+            if let Some(line) = crate::minimap::lost_line(self) {
+                warning.push('\n');
+                warning.push_str(&line);
+            }
         }
         if !warning.is_empty() {
             let band = hud::draw_warning(

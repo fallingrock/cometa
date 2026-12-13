@@ -968,6 +968,11 @@ const SETTINGS: &[SettingsGroup] = &[
         settings_safety,
     ),
     (
+        SettingsPage::Safety,
+        "posición piloto gps gnss receptor rtk ubicación windows minimapa mapa última posición dron perdido coordenadas",
+        crate::minimap::settings,
+    ),
+    (
         SettingsPage::Video,
         "vídeo captura hud pcap telemetría csv grabar grabación render hevc fill pantalla completa pixelado rápido",
         settings_video,
@@ -1026,7 +1031,7 @@ fn settings_profiles(app: &mut CometaApp, ui: &mut Ui) {
                 .selected_text(
                     app.profiles
                         .get(app.profile_sel)
-                        .map(|p| p.name.as_str())
+                        .map(|p| crate::i18n::t(&p.name))
                         .unwrap_or("—"),
                 )
                 .width(180.0_f32.min(ui.available_width() * 0.28))
@@ -1036,7 +1041,7 @@ fn settings_profiles(app: &mut CometaApp, ui: &mut Ui) {
                         // Elegir y aplicar en el mismo gesto: dos pasos para algo
                         // reversible sobraba.
                         if ui
-                            .selectable_value(&mut app.profile_sel, i, &p.name)
+                            .selectable_value(&mut app.profile_sel, i, crate::i18n::t(&p.name))
                             .clicked()
                         {
                             aplicar = true;
@@ -1110,15 +1115,11 @@ fn settings_profiles(app: &mut CometaApp, ui: &mut Ui) {
                     f.batt_land_soc,
                     f.geofence_alt_m,
                     f.geofence_dist_m,
-                    if f.geofence_land {
-                        "desciende"
-                    } else {
-                        "aviso"
-                    },
+                    crate::i18n::t(if f.geofence_land { "desciende" } else { "aviso" }),
                     if f.detect {
-                        format!("sí ({:.2})", f.detect_conf)
+                        crate::i18n::text(format!("sí ({:.2})", f.detect_conf))
                     } else {
-                        "no".into()
+                        crate::i18n::t("no").to_owned()
                     },
                 )))
                 .font(proportional(FONT_SMALL))
@@ -1131,7 +1132,10 @@ fn settings_profiles(app: &mut CometaApp, ui: &mut Ui) {
                 if let Some(det) = &app.detection {
                     det.apply(app.settings.detect, app.settings.detect_conf);
                 }
-                app.toast(format!("Perfil «{}» aplicado", p.name), Tone::Ok);
+                app.toast(
+                    format!("Perfil «{}» aplicado", crate::i18n::t(&p.name)),
+                    Tone::Ok,
+                );
             }
         }
     });
@@ -1190,9 +1194,13 @@ fn settings_sticks(app: &mut CometaApp, ui: &mut Ui) {
         }
         let (left, right) = stick_labels(app.settings.mode, &app.snapshot.method);
         ui.label(
-            egui::RichText::new(crate::i18n::text(format!("Izq.  {left}     Der.  {right}")))
-                .font(mono(FONT_SMALL))
-                .color(MUT),
+            egui::RichText::new(crate::i18n::text(format!(
+                "Izq.  {}     Der.  {}",
+                crate::i18n::text(left),
+                crate::i18n::text(right)
+            )))
+            .font(mono(FONT_SMALL))
+            .color(MUT),
         );
         ui.add_space(space(1));
         ui.label(
@@ -1299,7 +1307,7 @@ fn settings_safety(app: &mut CometaApp, ui: &mut Ui) {
             ui.label(
                 egui::RichText::new(crate::i18n::text(format!(
                     "ELRS · {}. Gestiona el control en Conexión.",
-                    app.elrs_control_label()
+                    crate::i18n::t(app.elrs_control_label())
                 )))
                 .font(medium(FONT_BODY))
                 .color(AMB),
@@ -2295,13 +2303,13 @@ fn settings_shortcuts(app: &mut CometaApp, ui: &mut Ui) {
                     ui.add_sized(
                         Vec2::new(88.0, 20.0),
                         egui::Label::new(
-                            egui::RichText::new(*tecla)
+                            egui::RichText::new(crate::i18n::t(tecla))
                                 .font(mono_bold(FONT_SMALL))
                                 .color(ACCENT),
                         ),
                     );
                     ui.label(
-                        egui::RichText::new(*accion)
+                        egui::RichText::new(crate::i18n::text(*accion))
                             .font(proportional(FONT_SMALL))
                             .color(MUT),
                     );
@@ -2762,7 +2770,7 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
                 ] {
                     widgets::dense(ui, |ui| {
                         ui.label(
-                            egui::RichText::new(line)
+                            egui::RichText::new(crate::i18n::t(line))
                                 .font(proportional(FONT_CAPTION))
                                 .color(MUT),
                         );
@@ -2969,12 +2977,12 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
             .show(ui, |ui| {
                 for (i, (key, action)) in entries.iter().enumerate() {
                     ui.label(
-                        egui::RichText::new(*key)
+                        egui::RichText::new(crate::i18n::t(key))
                             .font(mono_bold(FONT_LABEL))
                             .color(TXT),
                     );
                     ui.label(
-                        egui::RichText::new(*action)
+                        egui::RichText::new(crate::i18n::text(*action))
                             .font(proportional(FONT_LABEL))
                             .color(MUT),
                     );
@@ -3307,14 +3315,23 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
             .count();
         if disponibles == 0 {
             ui.label(egui::RichText::new(crate::i18n::text(if app.demo.is_some() {
-                "La demo usa el vídeo local. Visión requiere un modelo ONNX instalado y no guarda avistamientos."
+                "La demo usa el vídeo local y no guarda avistamientos. Para detectar, descarga un modelo."
             } else {
-                "El catálogo no ha encontrado modelos disponibles. Comprueba los archivos ONNX y sus dependencias."
+                "Cometa no incluye modelos de visión. Descarga uno: se baja la última versión publicada y se verifica en este equipo."
             })).font(proportional(FONT_SMALL)).color(MUT));
-            ui.hyperlink_to(
-                crate::i18n::t("Guía de instalación de modelos"),
-                "https://github.com/josete734/cometa/blob/main/docs/vision.md",
-            );
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().interact_size.y = CONTROL_H;
+                if ui
+                    .button(crate::i18n::t("Abrir la Tienda de modelos"))
+                    .clicked()
+                {
+                    app.library.open = true;
+                }
+                ui.hyperlink_to(
+                    crate::i18n::t("Guía de instalación de modelos"),
+                    "https://github.com/josete734/cometa/blob/main/docs/vision.md",
+                );
+            });
         } else if activos.len() > 1 {
             let disponibles = activos.len();
             ui.label(
@@ -3953,7 +3970,7 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
         .color(TXT),
     );
     // Cambiar de proveedor o de modelo sin salir del chat.
-    ui.collapsing("Cambiar proveedor, clave o modelo", |ui| {
+    ui.collapsing(crate::i18n::t("Cambiar proveedor, clave o modelo"), |ui| {
         settings_assistant(app, ui);
     });
     ui.add_space(space(1));

@@ -3,19 +3,67 @@
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 0.x
 (siguiendo semver, cambios no compatibles suben el minor).
 
-## [0.8.0] — En desarrollo
+## [0.8.0] — 2026-12-13
 
-### Field tools
+### Cometa for Windows
 
-- Passive discovery, a BETAFPV workbench and an editable full-screen HUD.
-- Local model catalogue, offline maps, dual recording and mission reports.
+Cometa no longer ships or pre-installs vision models. The **Model store** (F2) downloads
+each one only when you press it, from the latest revision its publisher has on Hugging Face,
+checks the size and SHA-256 published for that file and runs it once on your computer
+before keeping it. Choose between five YOLO26 sizes and see straight away whether a size
+is a good fit for your device. Offline maps start in Spain and cover the world, a minimap
+shows the drone, the pilot and the take-off point over full-screen video, and the last
+known drone position is saved every second.
+
+This release also includes the full-window menu, the editable HUD, the field demo and the
+seven interface languages of the 0.7.0 preview, which was not published on its own.
 
 ### Novedades
 
-- Detección pasiva de dispositivos, laboratorio BETAFPV y HUD configurable.
-- Catálogo de modelos, mapas sin conexión, grabación doble e informes de misión.
+- **Tienda de modelos sin modelos incluidos.** Cometa no trae ningún modelo. Al pulsar
+  **Descargar**, consulta la última revisión publicada en Hugging Face, comprueba el tamaño
+  y el SHA-256 que publica el repositorio para ese archivo y hace una inferencia de prueba
+  con ONNX Runtime antes de guardarlo. Si algo falla, se descarta y se conserva el modelo
+  anterior. **Buscar actualización** repite la consulta y borra la revisión sustituida.
+- **Cinco tamaños de YOLO26** (n 5 MB, s 38 MB, m 82 MB, l 100 MB, x 223 MB) y PlantVillage
+  en FP32 o INT8. Al elegir un tamaño, Cometa calcula en segundo plano la memoria libre y
+  los núcleos del equipo y muestra una recomendación: **Recomendado**, **Viable** o
+  **Poca memoria libre · puedes probarlo**. Tras la descarga se mide la inferencia sobre
+  la imagen de ejemplo.
+- **Posición del piloto** en Ajustes › Seguridad: receptor GNSS USB con NMEA (detección
+  automática de u-blox, Septentrio y NovAtel, o búsqueda en todos los puertos) con
+  precisión RTK si el receptor la da, y la ubicación de Windows como alternativa opcional.
+  Cometa no envía la posición a ningún sitio; la ubicación de Windows puede consultar el
+  servicio de ubicación de Microsoft.
+- **Minimapa** en el vídeo a pantalla completa (F8): dron, piloto, despegue, distancia y
+  rumbo sobre los mapas descargados. Es un elemento más del HUD en F6 › Vídeo y no se graba
+  en `hud.mp4`. Al perder el enlace marca la última posición y la franja de aviso indica
+  distancia y dirección desde ti y desde el despegue.
+- **Última posición del dron** cada segundo en `ultima-posicion.json` y en
+  `posiciones-AAAA-MM-DD.csv` dentro de la carpeta de vuelos, para encontrarlo si se pierde.
+  En la demo no se escribe.
+- **Mapas sin conexión** en F4 › Mapa: el mapa abre en España, busca ciudades sin internet y
+  descarga **España completa** (península, Baleares, Canarias, Ceuta y Melilla) o la **zona
+  visible** en varios niveles de detalle. **Calcular tamaño** indica el espacio necesario
+  antes de descargar. Datos de OpenStreetMap a través de Protomaps; vista general de
+  Natural Earth incluida en el ejecutable.
+- Traducciones revisadas al inglés, francés, alemán, ruso, catalán y chino simplificado,
+  incluidas las pantallas nuevas.
 
-## [0.7.0] — Vista previa
+### Corregido
+
+- Los modelos YOLO26 de onnx-community (salida DETR con 300 consultas) se decodifican y
+  ya no fallan con «Salida ONNX incompatible». Un mismo animal ya no aparece dos veces
+  con dos clases distintas.
+- El aviso de «Cometa ya está abierta» respeta el idioma elegido.
+
+### Dependencias
+
+- Nuevas: `pmtiles`, `fast-mvt`, `tiny-skia`, `fs2` y `sysinfo`. `flate2`, `tempfile` y
+  `bytes` pasan a ser directas. El crate `windows` añade la característica
+  `Devices_Geolocation`.
+
+## [0.7.0] — Vista previa sin publicar, incluida en la 0.8.0
 
 ### Field preview
 

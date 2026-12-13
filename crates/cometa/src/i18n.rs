@@ -38,7 +38,11 @@ fn catalog() -> &'static Catalog {
                 strings.insert(row[0], row);
             }
         }
-        templates.sort_by_key(|(parts, _)| std::cmp::Reverse(parts[0].len()));
+        // Longest prefix first; on a tie, the template with more fixed text wins.
+        templates.sort_by_key(|(parts, _)| {
+            let fixed = parts.iter().map(|p| p.len()).sum::<usize>();
+            (std::cmp::Reverse(parts[0].len()), std::cmp::Reverse(fixed))
+        });
         Catalog { strings, templates }
     })
 }
@@ -114,6 +118,21 @@ fn translate(source: &str, lang: usize) -> std::borrow::Cow<'_, str> {
     source.into()
 }
 
+/// Eight-point compass direction in the interface language.
+pub fn compass(deg: f64) -> &'static str {
+    const POINTS: [[&str; 8]; 7] = [
+        ["N", "NE", "E", "SE", "S", "SO", "O", "NO"],
+        ["N", "NE", "E", "SE", "S", "SW", "W", "NW"],
+        ["N", "NE", "E", "SE", "S", "SO", "O", "NO"],
+        ["N", "NO", "O", "SO", "S", "SW", "W", "NW"],
+        ["С", "СВ", "В", "ЮВ", "Ю", "ЮЗ", "З", "СЗ"],
+        ["N", "NE", "E", "SE", "S", "SO", "O", "NO"],
+        ["北", "东北", "东", "东南", "南", "西南", "西", "西北"],
+    ];
+    let lang = LANGUAGE.load(Ordering::Relaxed).min(POINTS.len() - 1);
+    POINTS[lang][((deg + 22.5).rem_euclid(360.) / 45.) as usize % 8]
+}
+
 pub fn render(source: &str) -> std::borrow::Cow<'_, str> {
     translate(source, LANGUAGE.load(Ordering::Relaxed))
 }
@@ -184,8 +203,28 @@ mod tests {
                 "Tienda de modelos",
                 "Grabación doble",
                 "Historial de misiones",
+                "Usar este peso",
+                "Buscar actualización",
+                "Posición del piloto",
+                "España completa",
+                "Abrir la Tienda de modelos",
             ] {
                 assert_ne!(translate(word, lang), word, "{lang} {word}");
+            }
+            // Composite strings are rebuilt part by part, with nothing left in Spanish.
+            for (text, spanish) in [
+                (
+                    "Este equipo · Recomendado · recursos suficientes",
+                    "Recomendado",
+                ),
+                ("Dron · última posición hace 3 s", "posición"),
+                (
+                    "Foto guardada · IMG_0001.jpg · resolución de pantalla",
+                    "resolución",
+                ),
+            ] {
+                let out = translate(text, lang);
+                assert!(!out.contains(spanish), "{lang} {out}");
             }
             let msg = translate("BATERÍA BAJA 17% — GPS", lang);
             assert!(msg.contains("17%") && msg.contains("GPS"), "{msg}");

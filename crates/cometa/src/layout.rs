@@ -1,9 +1,9 @@
 //! Relative HUD anchors shared by the preview, full screen and recorder.
 use crate::{app::CometaApp, i18n::t, theme::*, widgets};
 use egui::{Align2, Pos2, Rect, Sense, Ui, Vec2};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
-pub const NAMES: [&str; 7] = [
+pub const NAMES: [&str; 8] = [
     "Rumbo",
     "Horizonte",
     "Velocidad",
@@ -11,6 +11,7 @@ pub const NAMES: [&str; 7] = [
     "Batería",
     "Resumen",
     "Vídeo",
+    "Mapa",
 ];
 pub const HEADING: usize = 0;
 pub const HORIZON: usize = 1;
@@ -19,6 +20,28 @@ pub const ALT: usize = 3;
 pub const BATT: usize = 4;
 pub const INFO: usize = 5;
 pub const VIDEO: usize = 6;
+pub const MAP: usize = 7;
+/// Free on the right edge in every style: below the altitude tape, above the controls.
+const MAP_AT: [f32; 2] = [0.91, 0.85];
+
+/// Layouts saved before the minimap existed have seven entries: keep them and
+/// add the map with its default place.
+fn grow<'de, D: Deserializer<'de>, T: Deserialize<'de> + Copy, const N: usize>(
+    d: D,
+    fill: T,
+) -> Result<[T; N], D::Error> {
+    let mut out = [fill; N];
+    for (slot, v) in out.iter_mut().zip(Vec::<T>::deserialize(d)?) {
+        *slot = v;
+    }
+    Ok(out)
+}
+fn visible<'de, D: Deserializer<'de>>(d: D) -> Result<[bool; 8], D::Error> {
+    grow(d, true)
+}
+fn anchors<'de, D: Deserializer<'de>>(d: D) -> Result<[[f32; 2]; 8], D::Error> {
+    grow(d, MAP_AT)
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum Style {
@@ -30,8 +53,10 @@ pub enum Style {
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq)]
 pub struct Layout {
     pub style: Style,
-    visible: [bool; 7],
-    anchors: [[f32; 2]; 7],
+    #[serde(deserialize_with = "visible")]
+    visible: [bool; 8],
+    #[serde(deserialize_with = "anchors")]
+    anchors: [[f32; 2]; 8],
 }
 impl Default for Layout {
     fn default() -> Self {
@@ -42,7 +67,7 @@ impl Layout {
     fn preset(style: Style) -> Self {
         let mut layout = Self {
             style,
-            visible: [true; 7],
+            visible: [true; 8],
             anchors: [
                 [0.5, 0.07],
                 [0.5, 0.5],
@@ -51,18 +76,21 @@ impl Layout {
                 [0.91, 0.046],
                 [0.5, 0.86],
                 [0.1, 0.10],
+                MAP_AT,
             ],
         };
         match style {
             Style::Minimal => {
-                layout.visible = [true, false, true, true, true, false, false];
+                layout.visible = [true, false, true, true, true, false, false, true];
                 layout.anchors[SPEED] = [0.10, 0.84];
                 layout.anchors[ALT] = [0.9, 0.84];
+                layout.anchors[MAP] = [0.91, 0.52];
             }
             Style::Cinema => {
-                layout.visible = [false, false, false, false, true, true, false];
+                layout.visible = [false, false, false, false, true, true, false, true];
                 layout.anchors[BATT] = [0.86, 0.835];
                 layout.anchors[INFO] = [0.40, 0.835];
+                layout.anchors[MAP] = [0.91, 0.55];
             }
             Style::Instrument => {}
         }
@@ -246,5 +274,19 @@ mod tests {
         copy.active = Style::Minimal;
         assert!(copy.current().enabled(ALT));
         assert!(!copy.current().enabled(HORIZON));
+    }
+
+    #[test]
+    fn layouts_saved_before_the_minimap_keep_their_places() {
+        let old = r#"{"active":"Instrument","profiles":[null,{"style":"Instrument",
+            "visible":[true,true,true,false,true,true,true],
+            "anchors":[[0.5,0.1],[0.5,0.5],[0.1,0.5],[0.9,0.5],[0.2,0.3],[0.5,0.86],[0.1,0.1]]},null],"dual":true}"#;
+        let ed: Editor = serde_json::from_str(old).unwrap();
+        let l = ed.current();
+        assert!(ed.dual && !l.enabled(ALT) && l.enabled(MAP));
+        assert_eq!(l.anchor(BATT), [0.2, 0.3]);
+        assert_eq!(l.anchor(MAP), MAP_AT);
+        let again: Editor = serde_json::from_str(&serde_json::to_string(&ed).unwrap()).unwrap();
+        assert!(again.current() == l);
     }
 }

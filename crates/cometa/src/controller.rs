@@ -434,7 +434,7 @@ impl Controller {
             if state.attempt >= MAX_COLD_RETRIES {
                 self.set_banner(
                     "error",
-                    &format!("{} (reintentos agotados)", snap.status_text),
+                    &format!("{} · reintentos agotados", snap.status_text),
                 );
                 return;
             }
@@ -747,7 +747,7 @@ impl Controller {
                     return;
                 };
                 let note = if reduced {
-                    " (resolución de pantalla)"
+                    " · resolución de pantalla"
                 } else {
                     ""
                 };

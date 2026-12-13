@@ -3,7 +3,7 @@
 //! `_draw_heading` y `_draw_horizon` de `display.py`.
 
 use cometa_core::session::Snapshot;
-use cometa_core::telemetry::{compass_label, mode_label};
+use cometa_core::telemetry::mode_label;
 use egui::{Align2, Color32, CornerRadius, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2};
 
 use crate::theme::*;
@@ -21,6 +21,9 @@ pub struct HudInfo<'a> {
     /// Escala del HUD, derivada del panel completo (no del vídeo con barras).
     pub k: f32,
 }
+
+/// Furthest a speed or altitude tape tick reaches from its centre, as a share of the video height.
+pub const TAPE_REACH: f32 = 0.22;
 
 pub fn hud_k(rect: Rect) -> f32 {
     (rect.height() / 600.0).clamp(0.9, 2.5)
@@ -204,7 +207,7 @@ pub fn essential(
                 p,
                 c,
                 Align2::CENTER_CENTER,
-                &format!("{:03.0}°   {}", h.rem_euclid(360.), compass_label(Some(h))),
+                &format!("{:03.0}°   {}", h.rem_euclid(360.), crate::i18n::compass(h)),
                 mono_bold(FONT_TITLE * k),
                 mint,
             );
@@ -294,7 +297,7 @@ fn tape(p: &Painter, r: Rect, value: f64, unit: &str, right: bool, k: f32) {
             continue;
         }
         let dy = (scaled - tick) as f32 * 12.0 * k;
-        if dy.abs() > r.height() * 0.22 || dy.abs() < 22.0 * k {
+        if dy.abs() > r.height() * TAPE_REACH || dy.abs() < 22.0 * k {
             continue;
         }
         let major = tick.rem_euclid(5.0) == 0.0;
@@ -372,7 +375,12 @@ pub fn draw(painter: &Painter, rect: Rect, info: &HudInfo) {
         let health_rect = (!health_label.is_empty()).then(|| {
             // El cuarto central izquierdo ya contiene la escala del rumbo.
             let width = (rect.width() * 0.25 - 38.0 * k).max(100.0);
-            let galley = painter.layout(health_label, mono(FONT_LABEL * k), h_fg, width);
+            let galley = painter.layout(
+                crate::i18n::text(health_label),
+                mono(FONT_LABEL * k),
+                h_fg,
+                width,
+            );
             let r = Rect::from_min_size(origin, galley.size() + Vec2::new(16.0 * k, 12.0 * k));
             boxed(painter, r, h_fill, h_line);
             painter.galley(r.min + Vec2::new(8.0 * k, 6.0 * k), galley, h_fg);
@@ -387,7 +395,11 @@ pub fn draw(painter: &Painter, rect: Rect, info: &HudInfo) {
                 "ATERRIZANDO" | "ATERR. FORZADO" | "VOLVIENDO" | "DESPEGANDO"
             ) {
                 let (fill, outline, fg) = Tone::Warn.colors();
-                let galley = painter.layout_no_wrap(label, head(FONT_LABEL * k), fg);
+                let galley = painter.layout_no_wrap(
+                    crate::i18n::t(&label).to_owned(),
+                    head(FONT_LABEL * k),
+                    fg,
+                );
                 let size = galley.size() + Vec2::new(16.0 * k, 10.0 * k);
                 let r = match health_rect {
                     Some(h) => chip_below(h, 4.0 * k, size),
@@ -423,7 +435,7 @@ pub fn draw(painter: &Painter, rect: Rect, info: &HudInfo) {
             painter.text(
                 band.center(),
                 Align2::CENTER_CENTER,
-                "Vídeo detenido · pulsa K para recuperarlo",
+                crate::i18n::t("Vídeo detenido · pulsa K para recuperarlo"),
                 FontId::proportional(FONT_SUB * k),
                 fg,
             );
@@ -579,12 +591,10 @@ fn draw_heading(painter: &Painter, rect: Rect, heading: f64, k: f32) {
         );
         if deg % 30 == 0 {
             let d = deg.rem_euclid(360);
-            let label = match d {
-                0 => "N".to_string(),
-                90 => "E".to_string(),
-                180 => "S".to_string(),
-                270 => "O".to_string(),
-                _ => format!("{d}"),
+            let label = if d % 90 == 0 {
+                crate::i18n::compass(d as f64).to_string()
+            } else {
+                format!("{d}")
             };
             let cardinal = d % 90 == 0;
             shadow_text(
@@ -617,7 +627,7 @@ fn draw_heading(painter: &Painter, rect: Rect, heading: f64, k: f32) {
         HUD_TXT,
     );
     let card = painter.layout_no_wrap(
-        compass_label(Some(heading)).to_string(),
+        crate::i18n::compass(heading).to_string(),
         head(FONT_LABEL * k),
         HUD_TXT,
     );

@@ -1,42 +1,11 @@
-//! Biblioteca local. Únicamente se descarga la revisión incluida en el binario.
-//! Los manifiestos de terceros no pueden cambiar el destino ni la URL de red.
+//! Local library and opt-in publisher downloads.
 use super::{manifest, DetectMode, ModelSpec};
 use std::io::{Read, Write};
 use std::path::Path;
+mod weights;
+pub use weights::*;
 
 pub const RGB: &str = "yolo26n-coco";
-pub const RGB_PAGE: &str = "https://huggingface.co/flotek/yolo26n-onnx";
-const RGB_URL: &str = "https://huggingface.co/flotek/yolo26n-onnx/resolve/7f58af7369f612d0ce97faacf70cea4ba44d4404/model.onnx";
-
-pub const SOURCES: &[(&str, &str)] = &[
-    (RGB, RGB_URL),
-    (
-        "forest-fire",
-        "https://huggingface.co/DarshanM0di/fireandsmoke/resolve/03e53bbf94ce21a2836900fac0cc4c372576f6ee/best%20%284%29.onnx",
-    ),
-    (
-        "forest-crowns",
-        "https://huggingface.co/lambdaz2404/aerial-tree-detection-and-counting-deepforest/resolve/2e7f4599b7100c625154c29d4c68f992c0e2e767/deepforest-tree.onnx",
-    ),
-    (
-        "tree-photo",
-        "https://huggingface.co/Maximaxou2/french-trees-vit-small/resolve/f0fbefd19dfb4d04878d86d1d19389ae3baca082/model.onnx",
-    ),
-    (
-        "leaf-photo",
-        "https://huggingface.co/baovm/plantvillage-efficientnetv2s/resolve/6f742c5f312c830c821bfdd4f86ef3aab7ff11ac/efficientnetv2s_plantvillage.onnx",
-    ),
-];
-
-pub fn source(id: &str) -> Option<&'static str> {
-    SOURCES
-        .iter()
-        .find(|(key, _)| *key == id)
-        .map(|(_, url)| *url)
-}
-pub fn page(id: &str) -> Option<&'static str> {
-    source(id)?.split_once("/resolve/").map(|(page, _)| page)
-}
 
 pub fn rgb_spec() -> ModelSpec {
     manifest::builtin_manifest()
@@ -51,7 +20,8 @@ pub fn class_map(
     mode: DetectMode,
     classes: &mut Vec<String>,
 ) -> Vec<Option<usize>> {
-    let coco = spec.output_format == "yolo-coco80";
+    // YOLO end-to-end and Hugging Face (DETR-style) exports share the COCO order.
+    let coco = spec.output_format.ends_with("coco80");
     (0..if coco { 80 } else { spec.classes.len() })
         .map(|id| {
             let raw = if coco {
@@ -131,78 +101,7 @@ pub fn import(path: &Path) -> Result<String, String> {
         .ok_or("El SHA-256 no corresponde a un modelo del catálogo")?;
     let source = std::fs::File::open(path).map_err(|e| e.to_string())?;
     install(&manifest::models_dir(), &spec, source)?;
-    Ok(spec.id)
-}
-
-pub async fn download_rgb() -> Result<String, String> {
-    download(RGB, &std::sync::atomic::AtomicU64::default()).await
-}
-
-/// A new validated revision ships with a new filename. Previous weights and
-/// imports are kept intact. Remote repositories can never choose a target path.
-pub async fn download(id: &str, progress: &std::sync::atomic::AtomicU64) -> Result<String, String> {
-    let url = source(id).ok_or("Modelo sin descarga verificada")?;
-    let spec = manifest::builtin_manifest()
-        .models
-        .into_iter()
-        .find(|s| s.id == id)
-        .ok_or("Modelo desconocido")?;
-    let size = spec.size_bytes.ok_or("Falta el tamaño del modelo")?;
-    let client = reqwest::Client::builder()
-        .https_only(true)
-        .user_agent(concat!("Cometa/", env!("CARGO_PKG_VERSION")))
-        .connect_timeout(std::time::Duration::from_secs(10))
-        .timeout(std::time::Duration::from_secs(600))
-        .build()
-        .map_err(|e| e.to_string())?;
-    let mut response = client
-        .get(url)
-        .send()
-        .await
-        .and_then(reqwest::Response::error_for_status)
-        .map_err(|e| e.without_url().to_string())?;
-    let dir = manifest::models_dir();
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let path = dir.join(&spec.file);
-    let temp = path.with_extension(format!(
-        "{}.{}.part",
-        std::process::id(),
-        rand::random::<u64>()
-    ));
-    let mut file = std::fs::OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .open(&temp)
-        .map_err(|e| e.to_string())?;
-    let result = async {
-        let mut received = 0u64;
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|e| e.without_url().to_string())?
-        {
-            received += chunk.len() as u64;
-            if received > size {
-                return Err("El modelo supera el tamaño publicado".to_owned());
-            }
-            file.write_all(&chunk).map_err(|e| e.to_string())?;
-            progress.store(received, std::sync::atomic::Ordering::Relaxed);
-        }
-        file.sync_all().map_err(|e| e.to_string())?;
-        drop(file);
-        let status = manifest::verify(&temp, &spec);
-        if !status.is_available() {
-            return Err(status.reason());
-        }
-        match std::fs::hard_link(&temp, &path) {
-            Ok(()) => Ok(()),
-            Err(_) if manifest::verify(&path, &spec).is_available() => Ok(()),
-            Err(e) => Err(format!("No se pudo instalar el modelo · {e}")),
-        }
-    }
-    .await;
-    let _ = std::fs::remove_file(temp);
-    result?;
+    select_import(&manifest::models_dir(), &spec)?;
     Ok(spec.id)
 }
 
@@ -357,33 +256,6 @@ fn rank(scores: &[f64], names: &[String], temperature: f64) -> Result<Vec<(Strin
 mod tests {
     use super::*;
     #[test]
-    #[ignore = "explicit network test with a throwaway COMETA_MODELS_DIR"]
-    fn pinned_store_round_trip() {
-        let dir = manifest::models_dir();
-        assert!(dir.ends_with("store-round-trip"));
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
-        for &(id, _) in SOURCES {
-            let progress = std::sync::atomic::AtomicU64::default();
-            let installed = rt.block_on(download(id, &progress)).unwrap();
-            let spec = manifest::builtin_manifest()
-                .models
-                .into_iter()
-                .find(|m| m.id == id)
-                .unwrap();
-            assert_eq!(id, installed);
-            assert_eq!(
-                Some(progress.load(std::sync::atomic::Ordering::Relaxed)),
-                spec.size_bytes
-            );
-            assert!(manifest::verify(&dir.join(&spec.file), &spec).is_available());
-            println!("Verified {id}");
-        }
-    }
-
-    #[test]
     fn verify_before_publish_and_never_overwrite() {
         let dir = std::env::temp_dir().join(format!("cometa-import-{}", std::process::id()));
         let mut spec = rgb_spec();
@@ -428,16 +300,5 @@ mod tests {
         assert_eq!(fire[0], None);
         assert_eq!(names[fire[3].unwrap()], "fuego");
         assert_eq!(names[fire[4].unwrap()], "humo");
-    }
-
-    #[tokio::test]
-    #[ignore = "descarga explícita de 5 MB en COMETA_MODELS_DIR aislado"]
-    async fn pinned_rgb_download_matches_catalog() {
-        assert!(std::env::var_os("COMETA_MODELS_DIR").is_some());
-        assert_eq!(download_rgb().await.unwrap(), RGB);
-        assert!(super::super::Catalog::load()
-            .by_id(RGB)
-            .unwrap()
-            .is_available());
     }
 }

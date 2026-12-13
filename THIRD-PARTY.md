@@ -40,10 +40,12 @@ Los créditos no implican respaldo de los autores a Cometa.
 
 ## Modelos de detección (VISIÓN)
 
-La opción **Descargar RGB** obtiene
-[YOLO26n ONNX de flotek](https://huggingface.co/flotek/yolo26n-onnx/tree/7f58af7369f612d0ce97faacf70cea4ba44d4404)
-desde Hugging Face bajo la licencia indicada en la ficha del modelo (AGPL-3.0).
-Cometa comprueba el SHA-256 de la revisión incluida en el catálogo.
+Cometa no incluye modelos. La **Tienda de modelos** descarga cada uno al pulsar,
+desde la última revisión publicada en Hugging Face, y comprueba el tamaño y el
+SHA-256 que el repositorio publica para esa revisión.
+[YOLO26n de flotek](https://huggingface.co/flotek/yolo26n-onnx) declara AGPL-3.0.
+[YOLO26 s, m, l y x de onnx-community](https://huggingface.co/onnx-community/yolo26s-ONNX)
+no declaran licencia. Son conversiones de Ultralytics YOLO26, que es AGPL-3.0.
 
 Cada modelo declara su licencia en `models/manifest.json` y se muestra en
 VISIÓN. Los pesos YOLO de Ultralytics son AGPL-3.0; MegaDetector, MIT;
@@ -58,7 +60,7 @@ comes from PlantVillage, Mohanty, Hughes & Salathé. The
 [dataset card](https://huggingface.co/datasets/mohanty/PlantVillage)
 lists [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) for the photo.
 
-Weights are separate, optional user downloads. The app pins a revision, byte count and SHA-256 per file.
+Weights are separate, optional user downloads. When you press Download, the app reads the latest revision, byte count and SHA-256 from Hugging Face, verifies the file and keeps those values in a receipt next to it.
 
 - [Fire & Smoke](https://huggingface.co/DarshanM0di/fireandsmoke) has conflicting metadata. The graph identifies AGPL-3.0 and the repository lists MIT. Review before redistribution.
 - [DeepForest ONNX](https://huggingface.co/lambdaz2404/aerial-tree-detection-and-counting-deepforest) lists MIT.
@@ -75,3 +77,10 @@ are stills from the credited field video. The app retrieves map sheets only on r
 Regional satellite imagery and topographic maps use IGN/CNIG services.
 The Catalan land-cover layer uses [ICGC, Cobertes del sòl 2024](https://www.icgc.cat/es/Geoinformacion-y-mapas/Servicios-en-linea-Geoservicios/WMS-Cubiertas-del-suelo),
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+Offline vector maps are extracted on request from the [Protomaps daily builds](https://maps.protomaps.com/builds/).
+Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright),
+available under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
+The map shows this attribution. The world overview and the offline city search bundled in the
+executable come from [Natural Earth](https://www.naturalearthdata.com/) (public domain),
+built with `scripts/build-overview.py`.

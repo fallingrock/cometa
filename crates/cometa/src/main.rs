@@ -21,6 +21,7 @@ mod i18n;
 mod lab;
 mod layout;
 mod menu;
+mod minimap;
 
 fn preview_panel(panel: &str) -> bool {
     std::env::var_os("COMETA_SCREENSHOT").is_some()
@@ -29,6 +30,7 @@ fn preview_panel(panel: &str) -> bool {
 mod atlas_ui;
 mod mission;
 mod models;
+mod offline;
 mod record;
 mod report;
 mod single_instance;
@@ -196,9 +198,10 @@ fn run() -> i32 {
             log.info(&format!("[app] {msg}"));
             eprintln!("Cometa: {msg}");
             if !args.headless && !after_update {
+                i18n::init();
                 let _ = rfd::MessageDialog::new()
-                    .set_title("Cometa ya está abierta")
-                    .set_description(msg)
+                    .set_title(i18n::t("Cometa ya está abierta"))
+                    .set_description(i18n::t(msg))
                     .set_level(rfd::MessageLevel::Warning)
                     .show();
             }

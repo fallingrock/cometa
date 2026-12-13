@@ -90,6 +90,11 @@ pub struct Settings {
     /// DRIVER BETAFLIGHT: puerto serial del FC (COM4, /dev/ttyACM0…). Vacío =
     /// autodetección por VID:PID de la lista de FC conocidos.
     pub betaflight_serial: String,
+    /// POSICIÓN DEL PILOTO: puerto del receptor GNSS USB. Vacío = solo receptores
+    /// reconocibles por USB (u-blox, Septentrio, NovAtel).
+    pub pilot_gnss_port: String,
+    /// POSICIÓN DEL PILOTO: ubicación de Windows si no hay receptor (opcional).
+    pub pilot_windows_location: bool,
     /// 2: ganancia 60 % + expo 20 % por defecto (antes 35 % sin expo).
     pub settings_v: u8,
 }
@@ -185,6 +190,8 @@ impl Default for Settings {
             flights_dir_override: None,
             mavlink_endpoint: "udpin:127.0.0.1:14550".into(),
             betaflight_serial: String::new(),
+            pilot_gnss_port: String::new(),
+            pilot_windows_location: false,
             settings_v: 2,
         }
     }
@@ -420,6 +427,13 @@ impl Settings {
             .unwrap_or_default()
             .trim()
             .to_string();
+        data.pilot_gnss_port = obj
+            .get("pilot_gnss_port")
+            .and_then(|x| x.as_str())
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        data.pilot_windows_location = getb("pilot_windows_location", false);
         data.settings_v = 2;
         data
     }

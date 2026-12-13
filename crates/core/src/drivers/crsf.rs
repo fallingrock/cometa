@@ -369,6 +369,37 @@ impl DriverSession for CrsfSession {
             .pending
             .push(crate::drivers::neo::Action::Land);
     }
+
+    /// CRSF has no automatic landing: "land now" holds the throttle down too.
+    fn request_force_land(&self) {
+        self.request_land();
+    }
+
+    fn set_gain(&self, gain: f64) {
+        self.shared.controls.lock().unwrap().base_gain = gain.clamp(0.1, 1.0);
+    }
+
+    /// Expo and dead zone apply at once. Stick mode and inversions only while
+    /// control is off: switching them armed would swap throttle and pitch in
+    /// flight. The app sends them again right before control is turned on.
+    fn set_control_profile(&self, expo: f64, invert: [bool; 4], mode: u8, deadzone: f64) {
+        let mode = if mode == 1 { 1 } else { 2 };
+        let deferred = {
+            let mut c = self.shared.controls.lock().unwrap();
+            c.expo = expo.clamp(0.0, 0.6);
+            c.deadzone = deadzone.clamp(0.03, 0.25);
+            if c.dry {
+                c.invert = invert;
+                c.control_mode = mode;
+            }
+            !c.dry && (c.invert != invert || c.control_mode != mode)
+        };
+        if deferred {
+            self.shared.log.info(
+                "[crsf] modo de sticks e inversiones: se aplican al volver a activar el control",
+            );
+        }
+    }
 }
 
 impl CrsfSession {
@@ -826,6 +857,25 @@ mod tests {
             crsf::axis_to_channel(-1.0),
             "ARM debe quedar abajo con SEGURO"
         );
+    }
+
+    #[test]
+    fn stick_mode_waits_for_control_off_and_land_now_holds_throttle() {
+        let s = session();
+        let mode = |s: &CrsfSession| s.shared.controls.lock().unwrap().control_mode;
+        let other = if mode(&s) == 1 { 2 } else { 1 };
+        s.shared.controls.lock().unwrap().dry = false;
+        s.set_control_profile(0.2, [false; 4], other, 0.1);
+        assert_ne!(mode(&s), other, "armado no se intercambian gas y cabeceo");
+        assert_eq!(s.shared.controls.lock().unwrap().expo, 0.2);
+        s.shared.controls.lock().unwrap().dry = true;
+        s.set_control_profile(0.2, [false; 4], other, 0.1);
+        assert_eq!(mode(&s), other);
+        s.request_force_land();
+        assert!(matches!(
+            s.shared.controls.lock().unwrap().pending[..],
+            [crate::drivers::neo::Action::Land]
+        ));
     }
 
     #[test]

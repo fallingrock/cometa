@@ -442,6 +442,8 @@ pub struct OnnxDetector {
     /// Preproceso declarado en el manifest. `None` = comportamiento antiguo
     /// (heurístico por prefijo del nombre, solo para compatibilidad).
     deepforest: bool,
+    /// Hugging Face export: `logits` and normalised `pred_boxes` (detr-coco80).
+    detr: bool,
     preprocess: Option<Preprocess>,
     /// Solo para la API FAUNA anterior. La biblioteca usa el mapa de clases.
     only_class: Option<usize>,
@@ -466,6 +468,7 @@ impl OnnxDetector {
         let path = path.unwrap_or_else(model_path);
         Self {
             deepforest: false,
+            detr: false,
             preprocess: None,
             only_class: if is_stretch_model(&path) {
                 Some(1)
@@ -494,6 +497,7 @@ impl OnnxDetector {
         // El manifest filtra y reasigna todas las clases en SafeDetector.
         Self {
             deepforest: spec.output_format == "deepforest",
+            detr: spec.output_format == "detr-coco80",
             preprocess: Some(spec.preprocess),
             only_class: None,
             imgsz: spec.imgsz.max(16),
@@ -563,6 +567,8 @@ impl OnnxDetector {
                     .map_err(|e| e.to_string())?;
                 if self.deepforest {
                     crown_rows(&outputs)?;
+                } else if self.detr {
+                    detr_rows(&outputs, side as f32)?;
                 } else if outputs.len() != 1
                     || !matches!(
                         outputs[0]
@@ -656,6 +662,73 @@ fn crown_rows(output: &ort::session::SessionOutputs<'_>) -> Result<Vec<f32>, Str
     Ok(rows)
 }
 
+fn detr_rows(output: &ort::session::SessionOutputs<'_>, side: f32) -> Result<Vec<f32>, String> {
+    let (Some(logits), Some(boxes)) = (output.get("logits"), output.get("pred_boxes")) else {
+        return Err("Salida ONNX incompatible · faltan logits o pred_boxes".into());
+    };
+    let logits = logits
+        .try_extract_array::<f32>()
+        .map_err(|e| e.to_string())?;
+    let boxes = boxes
+        .try_extract_array::<f32>()
+        .map_err(|e| e.to_string())?;
+    let &[1, n, classes] = logits.shape() else {
+        return Err("Salida ONNX incompatible · logits".into());
+    };
+    if boxes.shape() != [1, n, 4] || classes == 0 {
+        return Err("Salida ONNX incompatible · pred_boxes".into());
+    }
+    let logits: Vec<f32> = logits.iter().copied().collect();
+    let boxes: Vec<f32> = boxes.iter().copied().collect();
+    Ok(detr_decode(&logits, &boxes, classes, side))
+}
+
+/// One query per row: sigmoid of the best class logit and the normalised
+/// cx, cy, w, h box scaled to the stretched input. Same rows as `postprocess_stretch`.
+/// Two queries can describe one animal with two classes (horse and cow): the
+/// weaker of two boxes that almost coincide is dropped.
+pub fn detr_decode(logits: &[f32], boxes: &[f32], classes: usize, side: f32) -> Vec<f32> {
+    let mut found: Vec<[f32; 6]> = Vec::new();
+    for (scores, b) in logits.chunks_exact(classes).zip(boxes.as_chunks::<4>().0) {
+        let Some((class, best)) = scores
+            .iter()
+            .copied()
+            .enumerate()
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+        else {
+            continue;
+        };
+        let score = 1. / (1. + (-best).exp());
+        // 0.05 is the lowest threshold the settings allow.
+        if score.is_nan() || score < 0.05 || !b.iter().all(|v| v.is_finite()) {
+            continue;
+        }
+        let [cx, cy, w, h] = *b;
+        found.push([
+            (cx - w / 2.) * side,
+            (cy - h / 2.) * side,
+            (cx + w / 2.) * side,
+            (cy + h / 2.) * side,
+            score,
+            class as f32,
+        ]);
+    }
+    found.sort_by(|a, b| b[4].total_cmp(&a[4]));
+    let overlap = |a: &[f32; 6], b: &[f32; 6]| {
+        let i =
+            (a[2].min(b[2]) - a[0].max(b[0])).max(0.) * (a[3].min(b[3]) - a[1].max(b[1])).max(0.);
+        let union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - i;
+        union > 0. && i / union > 0.8
+    };
+    let mut rows: Vec<[f32; 6]> = Vec::with_capacity(found.len());
+    for r in found {
+        if !rows.iter().any(|k| overlap(k, &r)) {
+            rows.push(r);
+        }
+    }
+    rows.concat()
+}
+
 impl Detector for OnnxDetector {
     fn load(&self) -> bool {
         let _guard = self.load_lock.lock().unwrap();
@@ -702,6 +775,8 @@ impl Detector for OnnxDetector {
             };
             let flat = if self.deepforest {
                 crown_rows(&outputs)?
+            } else if self.detr {
+                detr_rows(&outputs, self.imgsz as f32)?
             } else {
                 outputs[0]
                     .try_extract_array::<f32>()
@@ -1285,6 +1360,34 @@ mod tests {
         // Umbral y filtro de clase igual que postprocess.
         assert!(postprocess_stretch(&out, 0.5, 0.5, 1280, 640, 0.95, None).is_empty());
         assert!(postprocess_stretch(&out, 0.5, 0.5, 1280, 640, 0.25, Some(0)).is_empty());
+    }
+
+    #[test]
+    fn detr_decode_takes_the_best_class_and_scales_normalised_boxes() {
+        // Two queries, three classes: logits are pre-sigmoid, boxes cx,cy,w,h in 0..1.
+        let logits = [0.0f32, 2.0, -1.0, -3.0, 0.0, 0.5];
+        let boxes = [0.5f32, 0.25, 0.5, 0.25, 0.1, 0.1, 0.1, 0.1];
+        let rows = detr_decode(&logits, &boxes, 3, 640.);
+        assert_eq!(rows.len(), 12);
+        assert_eq!(rows[..4], [160., 80., 480., 240.]);
+        assert!((rows[4] - 0.8808).abs() < 1e-3 && rows[5] == 1.);
+        assert!((rows[10] - 0.6225).abs() < 1e-3 && rows[11] == 2.);
+        // Same rows as an end-to-end YOLO export, so the stretch postprocess applies.
+        let boxes = postprocess_stretch(&rows, 0.5, 0.5, 1280, 1280, 0.7, None);
+        assert_eq!(boxes.len(), 1);
+        assert_eq!(boxes[0][..4], [320., 160., 960., 480.]);
+        // The same object under a second class only keeps the stronger box.
+        let twice = detr_decode(
+            &[3.0, 0.0, 0.0, 1.0],
+            &[0.5, 0.5, 0.2, 0.2, 0.5, 0.5, 0.21, 0.2],
+            2,
+            640.,
+        );
+        assert_eq!(twice.len(), 6);
+        assert_eq!(twice[5], 0.);
+        // A corrupt query (NaN logit or box) is dropped, never drawn.
+        assert!(detr_decode(&[f32::NAN], &[0.5, 0.5, 0.1, 0.1], 1, 640.).is_empty());
+        assert!(detr_decode(&[1.0], &[0.5, 0.5, f32::NAN, 0.1], 1, 640.).is_empty());
     }
 
     #[test]

@@ -1,0 +1,488 @@
+//! Minimap for the immersive HUD and the drone's last known position.
+//! Drone, pilot and take-off point over the offline map, north up. It only
+//! paints: every touch still reaches the flight controls underneath.
+use crate::{app::CometaApp, i18n::t, layout, theme::*, widgets};
+use cometa_core::{
+    atlas::{self, cartography, packs, Point},
+    cred,
+    position::{self, Beacon, Fix, LastSeen, Pilot},
+    Settings, Snapshot,
+};
+use egui::{Align2, Color32, Rect, Stroke, Ui, Vec2};
+use std::{
+    sync::Arc,
+    thread::JoinHandle,
+    time::{Duration, Instant},
+};
+
+type Render = JoinHandle<(cartography::View, Option<cartography::Chart>)>;
+
+pub struct Tracker {
+    pub pilot: Arc<Pilot>,
+    beacon: Beacon,
+    /// This session: last good drone fix and when it arrived.
+    pub seen: Option<(LastSeen, Instant)>,
+    /// Left on disk by an earlier session.
+    pub previous: Option<LastSeen>,
+    map: Option<(cartography::View, egui::TextureHandle)>,
+    job: Option<Render>,
+    searching: Option<JoinHandle<Option<String>>>,
+}
+
+impl Tracker {
+    pub fn new(s: &Settings) -> Self {
+        let dir = cred::flights_dir();
+        Self {
+            pilot: Pilot::start(s.pilot_gnss_port.clone(), s.pilot_windows_location),
+            beacon: Beacon::new(dir.clone()),
+            seen: None,
+            previous: position::last_seen(&dir),
+            map: None,
+            job: None,
+            searching: None,
+        }
+    }
+    fn restart(&mut self, s: &Settings) {
+        self.pilot.stop();
+        self.pilot = Pilot::start(s.pilot_gnss_port.clone(), s.pilot_windows_location);
+    }
+    pub fn pilot_fix(&self) -> Option<Fix> {
+        self.pilot
+            .latest()
+            .filter(|f| f.at.elapsed() < Duration::from_secs(10))
+    }
+    /// Renders twice the visible span, so the map only redraws when the drone
+    /// leaves the middle of the texture or the scale changes.
+    fn background(&mut self, ctx: &egui::Context, c: Point, span: f64, side: f32) {
+        if self.job.as_ref().is_some_and(JoinHandle::is_finished) {
+            if let Some(Ok((view, Some(chart)))) = self.job.take().map(JoinHandle::join) {
+                let size = [view.width as usize, view.height as usize];
+                let image = egui::ColorImage::from_rgba_unmultiplied(size, &chart.rgba);
+                let texture = ctx.load_texture("minimap", image, egui::TextureOptions::LINEAR);
+                self.map = Some((view, texture));
+            }
+        }
+        let fits = self.map.as_ref().is_some_and(|(v, _)| {
+            (v.span - 2. * span).abs() < 1.
+                && (v.center[0] - c[0]).abs() < span / 2.
+                && (v.center[1] - c[1]).abs() < span / 2.
+        });
+        if !fits && self.job.is_none() {
+            let px = ((side * 2.).round() as u32).clamp(64, 1024);
+            let view = cartography::View {
+                center: c,
+                span: 2. * span,
+                width: px,
+                height: px,
+            };
+            let dir = cred::config_dir().join("maps");
+            self.job = Some(std::thread::spawn(move || {
+                (view, cartography::render(view, &packs::list(&dir)))
+            }));
+        }
+        if self.job.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
+    }
+}
+
+impl Drop for Tracker {
+    fn drop(&mut self) {
+        self.pilot.stop();
+    }
+}
+
+fn home(s: &Snapshot) -> Option<[f64; 2]> {
+    s.home
+        .filter(|h| {
+            h.homepoint_set
+                && h.lat.abs() <= 90.
+                && h.lon.abs() <= 180.
+                && (h.lat != 0. || h.lon != 0.)
+        })
+        .map(|h| [h.lat, h.lon])
+}
+
+pub fn distance(m: f64) -> String {
+    if m < 1000. {
+        format!("{m:.0} m")
+    } else {
+        format!("{:.1} km", m / 1000.)
+    }
+}
+
+/// Every frame: remembers the drone's last good fix and logs it once per second.
+pub fn track(app: &mut CometaApp) {
+    if let Some(job) = app.tracker.searching.take_if(|j| j.is_finished()) {
+        match job.join().ok().flatten() {
+            Some(port) => {
+                app.toast(format!("Receptor GNSS en {port}"), Tone::Info);
+                app.edit_settings(|s| s.pilot_gnss_port = port);
+                app.tracker.restart(&app.settings);
+            }
+            None => {
+                app.toast("No se ha encontrado un receptor GNSS", Tone::Warn);
+                // The search stopped the previous source: bring it back.
+                app.tracker.restart(&app.settings);
+            }
+        }
+    }
+    if app.demo.is_some() {
+        return;
+    }
+    let s = &app.snapshot;
+    let Some([lat, lon]) = crate::record::fix(s) else {
+        return;
+    };
+    let o = s.osd.as_ref();
+    let seen = LastSeen {
+        lat,
+        lon,
+        alt_m: o.map_or(0., |o| o.height_m),
+        heading_deg: s.heading_deg,
+        speed_ms: s.speed_ms,
+        battery: s.batt.map(|b| b.soc),
+        sats: o.map_or(0, |o| o.sats),
+        home: home(s),
+        pilot: app.tracker.pilot_fix().map(|f| f.point()),
+        time: position::stamp(),
+    };
+    app.tracker.beacon.offer(&seen);
+    app.tracker.seen = Some((seen, Instant::now()));
+}
+
+/// Second line of the lost-link warning: where to look for the drone.
+pub fn lost_line(app: &CometaApp) -> Option<String> {
+    let (s, at) = app.tracker.seen.as_ref()?;
+    let drone = [s.lat, s.lon];
+    let mut parts = vec![format!("Última posición hace {} s", at.elapsed().as_secs())];
+    let from = |q: [f64; 2]| {
+        let (d, b) = (atlas::distance(q, drone), position::bearing(q, drone));
+        format!("{} {}", distance(d), crate::i18n::compass(b))
+    };
+    if let Some(q) = app.tracker.pilot_fix() {
+        parts.push(format!("{} de ti", from(q.point())));
+    } else if let Some(h) = s.home {
+        parts.push(format!("{} del despegue", from(h)));
+    }
+    parts.push(format!("{:.5}, {:.5}", s.lat, s.lon));
+    Some(parts.join(" · "))
+}
+
+/// Points for the mission map: drone (live or last seen), pilot and take-off.
+pub fn marks(app: &CometaApp) -> Vec<(Point, String, Color32)> {
+    let mut out = Vec::new();
+    if let Some(d) = crate::record::fix(&app.snapshot) {
+        out.push((d, "Dron".to_owned(), HUD_MINT));
+    } else if let Some((s, at)) = &app.tracker.seen {
+        let label = format!("Dron · última posición hace {} s", at.elapsed().as_secs());
+        out.push(([s.lat, s.lon], label, AMB));
+    } else if let Some(s) = &app.tracker.previous {
+        let when = s.time.get(..16).unwrap_or(&s.time).replace('T', " ");
+        out.push((
+            [s.lat, s.lon],
+            format!("Última posición del dron · {when}"),
+            AMB,
+        ));
+    }
+    if let Some(f) = app.tracker.pilot_fix() {
+        out.push((f.point(), "Tú".into(), TXT));
+    }
+    if let Some(h) = home(&app.snapshot) {
+        out.push((h, "Despegue".into(), TXT));
+    }
+    out
+}
+
+/// Smallest of these widths (metres on the ground) that holds everything.
+fn scale(ground: f64) -> f64 {
+    [
+        200., 300., 500., 800., 1200., 2000., 3000., 5000., 8000., 12000.,
+    ]
+    .into_iter()
+    .find(|s| *s >= ground)
+    .unwrap_or(12000.)
+}
+
+/// `floor` is where the controls drawn over the video begin.
+pub fn draw(app: &mut CometaApp, ui: &Ui, r: Rect, floor: f32) {
+    let layout = app.layout.current();
+    if !app.settings.hud || !layout.enabled(layout::MAP) {
+        return;
+    }
+    let k = (r.height() / 740.).clamp(0.9, 1.65);
+    let at = layout.at(layout::MAP, r);
+    // Room above the controls and, in the same column, below the altitude tape.
+    let mut free = r.with_max_y(r.bottom().min(floor)).shrink(8.);
+    let alt = layout.at(layout::ALT, r);
+    if layout.style == layout::Style::Instrument
+        && layout.enabled(layout::ALT)
+        && (alt.x - at.x).abs() < 150. * k
+        && alt.y < at.y
+    {
+        free.min.y = free
+            .min
+            .y
+            .max(alt.y + r.height() * crate::hud::TAPE_REACH + 8.);
+    }
+    let side = free.height().clamp(64., 150. * k).round();
+    // Too little room (a tape or a tiny window above it): skip rather than overlap or
+    // clamp into a negative rect, which panics.
+    if free.width() < side || free.height() < side {
+        return;
+    }
+    let area = Rect::from_center_size(free.shrink(side / 2.).clamp(at), Vec2::splat(side));
+    let live = crate::record::fix(&app.snapshot);
+    let tracker = &mut app.tracker;
+    let lost = if live.is_none() {
+        tracker.seen.clone()
+    } else {
+        None
+    };
+    let lost = lost.as_ref();
+    let drone = live.or(lost.map(|(s, _)| [s.lat, s.lon]));
+    let pilot = tracker.pilot_fix().map(|f| f.point());
+    let home = home(&app.snapshot).or(lost.and_then(|(s, _)| s.home));
+    let heading = if live.is_some() {
+        app.snapshot.heading_deg
+    } else {
+        lost.and_then(|(s, _)| s.heading_deg)
+    };
+    let age = lost.map(|(_, at)| at.elapsed().as_secs());
+    let p = ui.painter_at(area);
+    p.rect_filled(area, 6., HUD_PANEL);
+    let small = mono_bold(FONT_LABEL * k);
+    let Some(focus) = drone.or(pilot) else {
+        p.text(
+            area.center(),
+            Align2::CENTER_CENTER,
+            t("Sin GPS"),
+            small,
+            HUD_MUT,
+        );
+        p.rect_stroke(
+            area,
+            6.,
+            Stroke::new(1., HUD_LINE),
+            egui::StrokeKind::Inside,
+        );
+        return;
+    };
+    let far = [pilot, home]
+        .into_iter()
+        .flatten()
+        .map(|q| atlas::distance(focus, q))
+        .fold(0., f64::max);
+    let ground = scale(far * 2.5);
+    // Web Mercator stretches by 1/cos(latitude).
+    let span = ground / focus[0].to_radians().cos().max(0.05);
+    let c = atlas::project(focus);
+    tracker.background(ui.ctx(), c, span, side);
+    if let Some((v, tex)) = &tracker.map {
+        let u = ((c[0] - span / 2.) - (v.center[0] - v.span / 2.)) / v.span;
+        let w = ((v.center[1] + v.span / 2.) - (c[1] + span / 2.)) / v.span;
+        let f = span / v.span;
+        let uv = Rect::from_min_size(egui::pos2(u as f32, w as f32), Vec2::splat(f as f32));
+        p.image(tex.id(), area, uv, Color32::from_gray(170));
+    }
+    let screen = |q: Point| {
+        let [x, y] = atlas::project(q);
+        area.center()
+            + Vec2::new(
+                ((x - c[0]) / span) as f32 * side,
+                ((c[1] - y) / span) as f32 * side,
+            )
+    };
+    let outline = Stroke::new(2.5 * k, Color32::from_black_alpha(200));
+    if let (Some(d), Some(q)) = (drone, pilot) {
+        let (a, b) = (screen(q), screen(d));
+        p.line_segment([a, b], Stroke::new(1.4 * k, HUD_MUT));
+        let label = format!(
+            "{} {}",
+            distance(atlas::distance(q, d)),
+            crate::i18n::compass(position::bearing(q, d))
+        );
+        let at = a + (b - a) * 0.5 + Vec2::new(0., -9. * k);
+        p.text(
+            at + Vec2::splat(1.),
+            Align2::CENTER_CENTER,
+            &label,
+            small.clone(),
+            Color32::BLACK,
+        );
+        p.text(at, Align2::CENTER_CENTER, &label, small.clone(), HUD_TXT);
+    }
+    if let Some(h) = home {
+        let at = screen(h);
+        p.rect_filled(
+            Rect::from_center_size(at, Vec2::splat(11. * k)),
+            2.,
+            Color32::from_black_alpha(190),
+        );
+        p.text(at, Align2::CENTER_CENTER, "H", mono_bold(9. * k), HUD_TXT);
+    }
+    if let Some(q) = pilot {
+        let at = screen(q);
+        p.circle(at, 5. * k, Color32::WHITE, outline);
+        p.circle_stroke(at, 8.5 * k, Stroke::new(1.2 * k, Color32::WHITE));
+    }
+    if let Some(d) = drone {
+        let at = screen(d);
+        let (sin, cos) = heading.unwrap_or(0.).to_radians().sin_cos();
+        let turn = |x: f32, y: f32| {
+            at + Vec2::new(
+                x * cos as f32 - y * sin as f32,
+                x * sin as f32 + y * cos as f32,
+            ) * k
+        };
+        let tri = vec![turn(0., -9.), turn(6.5, 7.), turn(0., 3.5), turn(-6.5, 7.)];
+        if lost.is_some() {
+            p.add(egui::Shape::convex_polygon(
+                tri,
+                Color32::from_black_alpha(160),
+                Stroke::new(1.8 * k, AMB),
+            ));
+        } else {
+            p.add(egui::Shape::convex_polygon(tri, HUD_MINT, outline));
+        }
+    }
+    p.text(
+        area.right_top() + Vec2::new(-7., 5.) * k,
+        Align2::RIGHT_TOP,
+        crate::i18n::compass(0.),
+        small.clone(),
+        HUD_TXT,
+    );
+    p.text(
+        area.left_bottom() + Vec2::new(7., -5.) * k,
+        Align2::LEFT_BOTTOM,
+        distance(ground),
+        small.clone(),
+        HUD_MUT,
+    );
+    if let Some(age) = age {
+        let band = Rect::from_min_size(area.min, Vec2::new(side, 19. * k));
+        p.rect_filled(band, 6., Color32::from_black_alpha(200));
+        let text = crate::i18n::text(format!("Sin enlace · hace {age} s"));
+        p.text(band.center(), Align2::CENTER_CENTER, text, small, AMB);
+    }
+    p.rect_stroke(
+        area,
+        6.,
+        Stroke::new(1., if lost.is_some() { AMB_LINE } else { HUD_LINE }),
+        egui::StrokeKind::Inside,
+    );
+}
+
+/// Settings · Safety: where the pilot is and where the drone was last seen.
+pub fn settings(app: &mut CometaApp, ui: &mut Ui) {
+    widgets::section(ui, "Posición del piloto", |ui| {
+        match app.tracker.pilot_fix() {
+            Some(f) => ui.colored_label(GRN, crate::i18n::text(f.label())),
+            None => {
+                let status = app.tracker.pilot.status();
+                ui.colored_label(
+                    MUT,
+                    crate::i18n::text(if status.is_empty() {
+                        "Buscando…"
+                    } else {
+                        &status
+                    }),
+                )
+            }
+        };
+        if let Some(v) = widgets::switch(
+            ui,
+            "Usar la ubicación de Windows",
+            "Si no hay receptor GNSS. Con Wi-Fi da decenas de metros.",
+            app.settings.pilot_windows_location,
+        ) {
+            app.edit_settings(|s| s.pilot_windows_location = v);
+            app.tracker.restart(&app.settings);
+        }
+        ui.horizontal_wrapped(|ui| {
+            let port = app.settings.pilot_gnss_port.clone();
+            ui.label(t("Receptor GNSS USB"));
+            ui.label(
+                egui::RichText::new(if port.is_empty() {
+                    crate::i18n::text("Automático · u-blox, Septentrio, NovAtel")
+                } else {
+                    port.clone()
+                })
+                .font(mono(FONT_SMALL))
+                .color(TXT),
+            );
+            if app.tracker.searching.is_some() {
+                ui.spinner();
+                ui.label(t("Escuchando los puertos serie…"));
+            } else {
+                let free = !app.update_blocked();
+                if ui
+                    .add_enabled(free, egui::Button::new(t("Buscar receptor")))
+                    .clicked()
+                {
+                    let skip = vec![app.settings.betaflight_serial.clone()];
+                    app.tracker.pilot.stop();
+                    app.tracker.searching =
+                        Some(std::thread::spawn(move || position::probe(&skip)));
+                }
+                if !port.is_empty() && ui.button(t("Automático")).clicked() {
+                    app.edit_settings(|s| s.pilot_gnss_port.clear());
+                    app.tracker.restart(&app.settings);
+                }
+            }
+        });
+        ui.label(
+            egui::RichText::new(t(if app.settings.pilot_windows_location {
+                "Un receptor RTK da centímetros; uno normal, de 1 a 3 m. Cometa no envía la posición, pero Windows puede consultar su servicio de ubicación."
+            } else {
+                "Un receptor RTK da centímetros; uno normal, de 1 a 3 m. La posición no sale de este equipo."
+            }))
+            .font(proportional(FONT_SMALL))
+            .color(MUT),
+        );
+        let last = app
+            .tracker
+            .seen
+            .as_ref()
+            .map(|(s, _)| s)
+            .or(app.tracker.previous.as_ref())
+            .cloned();
+        if let Some(s) = last {
+            let coords = format!("{:.6}, {:.6}", s.lat, s.lon);
+            ui.add_space(SPACE_2);
+            ui.label(
+                egui::RichText::new(t("Última posición del dron"))
+                    .font(medium(FONT_CAPTION))
+                    .color(TXT),
+            );
+            ui.horizontal_wrapped(|ui| {
+                let when = s.time.get(..16).unwrap_or(&s.time).replace('T', " ");
+                ui.label(
+                    egui::RichText::new(format!("{coords}   {when}   {:.0} m", s.alt_m))
+                        .font(mono(FONT_SMALL))
+                        .color(TXT),
+                );
+                if ui.button(t("Copiar coordenadas")).clicked() {
+                    ui.ctx().copy_text(coords.clone());
+                }
+            });
+            ui.label(
+                egui::RichText::new(crate::i18n::text(format!(
+                    "Se guarda cada segundo en {}",
+                    cred::flights_dir().join(position::LAST_FILE).display()
+                )))
+                .font(proportional(FONT_LABEL))
+                .color(DIM),
+            );
+        }
+        if app
+            .tracker
+            .beacon
+            .failed
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            ui.colored_label(AMB, t("No se pudo guardar la última posición"));
+        }
+    });
+}

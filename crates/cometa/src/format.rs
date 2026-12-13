@@ -383,7 +383,7 @@ pub fn warning_message(snap: Option<&Snapshot>, batt_land_soc: u8) -> (String, T
         if let Some(osd) = &s.osd {
             if osd.start_fail_reason != 0 {
                 return (
-                    format!("PREVUELO: {}", osd.start_fail_text()),
+                    format!("PREVUELO: {}", crate::i18n::text(osd.start_fail_text())),
                     Tone::Danger,
                     false,
                 );
@@ -441,7 +441,7 @@ pub fn warning_message(snap: Option<&Snapshot>, batt_land_soc: u8) -> (String, T
             return (
                 format!(
                     "{} — 0,25 s en neutro para activar los controles",
-                    culprit.to_uppercase()
+                    crate::i18n::text(culprit).to_uppercase()
                 ),
                 Tone::Warn,
                 false,
@@ -457,11 +457,11 @@ pub fn warning_message(snap: Option<&Snapshot>, batt_land_soc: u8) -> (String, T
         return (
             format!(
                 "BATERÍA BAJA {soc}% — {}",
-                if flying {
+                crate::i18n::t(if flying {
                     "aterriza"
                 } else {
                     "carga antes de volar"
-                }
+                })
             ),
             Tone::Danger,
             false,

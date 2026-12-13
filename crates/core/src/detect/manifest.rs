@@ -282,10 +282,11 @@ pub fn discover(manifest: &Manifest, dir: &Path) -> Vec<Discovered> {
         .models
         .iter()
         .map(|spec| {
+            let spec = super::library::resolve(dir, spec).unwrap_or_else(|| spec.clone());
             let path = dir.join(&spec.file);
-            let available = verify(&path, spec);
+            let available = verify(&path, &spec);
             Discovered {
-                spec: spec.clone(),
+                spec,
                 path,
                 available,
             }
@@ -301,6 +302,10 @@ pub fn verify(path: &Path, spec: &ModelSpec) -> Availability {
                 Task::Detect,
                 "yolo-end2end" | "rfdetr" | "yolo-coco80",
                 Preprocess::Letterbox114 | Preprocess::StretchImagenetInGraph
+            ) | (
+                Task::Detect,
+                "detr-coco80",
+                Preprocess::StretchImagenetInGraph
             ) | (
                 Task::Detect,
                 "deepforest",
