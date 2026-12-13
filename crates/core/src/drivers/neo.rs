@@ -275,6 +275,8 @@ pub struct Controls {
 pub struct LogSink {
     pub buffer: Arc<LogBuffer>,
     file: Mutex<Option<LogFile>>,
+    /// Sesión simulada: todo lo que se registra mientras tanto lleva `[demo]`.
+    pub demo: std::sync::atomic::AtomicBool,
 }
 
 impl LogSink {
@@ -283,10 +285,19 @@ impl LogSink {
         Self {
             buffer: Arc::new(LogBuffer::default()),
             file: Mutex::new(file),
+            demo: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
     pub fn log(&self, level: Level, msg: &str) {
+        if self.demo.load(std::sync::atomic::Ordering::Relaxed) && !msg.starts_with("[demo]") {
+            let line = format!("[demo] {msg}");
+            self.buffer.append(level, &line);
+            if let Some(f) = self.file.lock().unwrap().as_mut() {
+                f.write(level, &line);
+            }
+            return;
+        }
         self.buffer.append(level, msg);
         if let Some(f) = self.file.lock().unwrap().as_mut() {
             f.write(level, msg);
@@ -3909,6 +3920,22 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("cometa-session-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         Arc::new(LogSink::new(&dir))
+    }
+
+    #[test]
+    fn demo_lines_are_tagged_once() {
+        let log = test_log();
+        log.info("[mando] mando conectado");
+        log.demo.store(true, std::sync::atomic::Ordering::Relaxed);
+        log.info("[video] esperando señal");
+        log.info("[demo] sesión simulada");
+        log.demo.store(false, std::sync::atomic::Ordering::Relaxed);
+        log.info("[ble] identidad apartada");
+        let texts: Vec<String> = log.buffer.recent(10).into_iter().map(|l| l.text).collect();
+        assert_eq!(texts[0], "[mando] mando conectado");
+        assert_eq!(texts[1], "[demo] [video] esperando señal");
+        assert_eq!(texts[2], "[demo] sesión simulada", "no se duplica");
+        assert_eq!(texts[3], "[ble] identidad apartada");
     }
 
     fn test_session(dry: bool) -> Session {

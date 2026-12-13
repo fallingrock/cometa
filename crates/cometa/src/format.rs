@@ -926,12 +926,10 @@ mod tests {
     fn sticks_view_sent_channels_when_linked() {
         let snap = demo_snapshot();
         let (vals, (_head, _), (detail, _)) = sticks_view(Some(&snap), None, [0.0; 5], false);
-        // Demo: last_sticks [1100, 1024, 1150, 950] = roll, pitch, throttle, yaw.
-        // Se pintan en orden yaw, throttle, roll, pitch normalizados.
-        assert!((vals[0] - (950.0 - 1024.0) / 660.0).abs() < 1e-9);
-        assert!((vals[1] - (1150.0 - 1024.0) / 660.0).abs() < 1e-9);
-        assert!((vals[2] - (1100.0 - 1024.0) / 660.0).abs() < 1e-9);
-        assert!((vals[3] - 0.0).abs() < 1e-9);
+        // El arranque es estacionario: los cuatro sticks al centro y la pista
+        // dice a quién van.
+        assert_eq!(snap.last_sticks, cometa_core::flight::NEUTRAL_STICKS);
+        assert!(vals.iter().all(|v| v.abs() < 1e-9), "{vals:?}");
         assert_eq!(detail, "sticks al dron");
     }
 

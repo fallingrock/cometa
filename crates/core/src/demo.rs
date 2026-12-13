@@ -17,11 +17,11 @@ pub fn demo_snapshot() -> Snapshot {
     osd_payload[0..8].copy_from_slice(&START[1].to_le_bytes());
     osd_payload[8..16].copy_from_slice(&START[0].to_le_bytes());
     osd_payload[16..18].copy_from_slice(&124i16.to_le_bytes()); // 12.4 m
-    osd_payload[18..20].copy_from_slice(&22i16.to_le_bytes()); // vgx 2.2
-    osd_payload[20..22].copy_from_slice(&(-14i16).to_le_bytes()); // vgy -1.4
-    osd_payload[22..24].copy_from_slice(&(-3i16).to_le_bytes()); // vgz -0.3 (NED: subiendo)
-    osd_payload[24..26].copy_from_slice(&(-40i16).to_le_bytes()); // pitch -4.0
-    osd_payload[26..28].copy_from_slice(&90i16.to_le_bytes()); // roll 9.0
+    osd_payload[18..20].copy_from_slice(&0i16.to_le_bytes()); // vgx 0 (hover)
+    osd_payload[20..22].copy_from_slice(&0i16.to_le_bytes()); // vgy 0
+    osd_payload[22..24].copy_from_slice(&0i16.to_le_bytes()); // vgz 0
+    osd_payload[24..26].copy_from_slice(&0i16.to_le_bytes()); // pitch 0
+    osd_payload[26..28].copy_from_slice(&0i16.to_le_bytes()); // roll 0
     osd_payload[28..30].copy_from_slice(&2750i16.to_le_bytes()); // yaw 275.0
     osd_payload[30] = 0x01; // Atti
     osd_payload[32..36].copy_from_slice(&0x0000_8008u32.to_le_bytes()); // motor_on + gps_used
@@ -31,7 +31,7 @@ pub fn demo_snapshot() -> Snapshot {
     let mut batt_payload = [0u8; 21];
     batt_payload[1..5].copy_from_slice(&7650u32.to_le_bytes());
     batt_payload[19] = 2;
-    batt_payload[20] = 62;
+    batt_payload[20] = 100;
     let batt = decode_battery(&batt_payload);
 
     let mut gimbal_payload = [0u8; 6];
@@ -61,18 +61,18 @@ pub fn demo_snapshot() -> Snapshot {
         video_decoded: 298,
         pad_connected: true,
         gain: 0.60,
-        last_sticks: [1100, 1024, 1150, 950],
-        speed_ms: Some(2.6),
-        vspeed_ms: Some(0.3),
+        last_sticks: crate::flight::NEUTRAL_STICKS,
+        speed_ms: Some(0.0),
+        vspeed_ms: Some(0.0),
         dist_home_m: Some(48.0),
         heading_deg: Some(275.0),
-        flight_time_s: Some(83.0),
+        flight_time_s: Some(0.0),
         link_age_s: Some(0.012),
-        session_age_s: Some(83.0),
+        session_age_s: Some(0.0),
         osd_age_s: Some(0.012),
         tx_packets: 900,
         rx_packets: 1500,
-        recording: true,
+        recording: false,
         ..Default::default()
     }
 }
@@ -100,13 +100,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn demo_snapshot_is_live_and_ready() {
+    fn demo_snapshot_is_a_stable_hover() {
         let s = demo_snapshot();
         assert_eq!(s.stage, Stage::Live);
         assert!(s.control_ready());
         assert_eq!(s.osd.as_ref().unwrap().sats, 14);
         assert!((s.osd.as_ref().unwrap().height_m - 12.4).abs() < 1e-9);
-        assert_eq!(s.batt.unwrap().soc, 62);
+        // Arranque limpio: batería llena, reloj a cero y sin velocidad residual.
+        assert_eq!(s.batt.unwrap().soc, 100);
+        assert_eq!(s.flight_time_s, Some(0.0));
+        assert_eq!(s.speed_ms, Some(0.0));
+        assert_eq!(s.vspeed_ms, Some(0.0));
+        assert_eq!(s.last_sticks, crate::flight::NEUTRAL_STICKS);
+        assert!(!s.recording);
         assert!(s.home.unwrap().homepoint_set);
         assert!((s.dist_home_m.unwrap() - 48.0).abs() < 5.0);
     }
