@@ -3,6 +3,40 @@
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 0.x
 (siguiendo semver, cambios no compatibles suben el minor).
 
+## [0.11.0] — 2026-12-13
+
+### Cometa for Windows
+
+The USB bench now covers the whole checkup. Plug a Betaflight board in and Cometa reads
+its state, sensors, attitude, arming flags, battery, flash usage, modes, features and
+failsafe — and downloads the blackbox log with a SHA-256, without ever writing to the
+flight controller. A guided axis test walks you through tilting the drone. The simulator
+also gains a **Meteor75 Pro P1 / HD** profile with the real Betaflight 4.5 ACTUAL rates
+(720/720/540 °/s), Angle at 60° and Acro, a fixed whoop camera with adjustable tilt and a
+Practice page.
+
+### Novedades
+
+- **Banco USB completo (solo lectura).** Además de lo que ya mostraba, comprueba modos,
+  features, puertos serie y failsafe contra el perfil del dron, avisa si el firmware está
+  por detrás, reencuentra el puerto tras una reenumeración (primero por hash de serie y
+  luego por VID:PID) y descarga la caja negra por MSP en bloques de 4 KiB con SHA-256 y
+  troceo en registros. Nunca borra la flash, nunca entra en CLI y nunca escribe en el FC.
+- **Test guiado de ejes.** Seis pasos que te piden inclinar y girar el dron y comprueban
+  que cada eje responde con el signo correcto; detecta ejes invertidos o cruzados.
+- **Perfil Meteor75 Pro P1 / HD en el simulador.** Tasas ACTUAL de Betaflight 4.5 tomadas
+  del volcado del dron, Angle a 60° con ganancia 5 s⁻¹ y Acro, cámara fija sin cardán con
+  inclinación y FOV ajustables. Se elige en **AJUSTES › Práctica**, junto con la calidad
+  GPU; los cambios solo afectan a la sesión de práctica.
+- **Volver al claro** tras un choque, y la ortofoto de la demo limpia de copas y sombras
+  bajo los árboles 3D.
+- **Guardián de coherencia de la documentación** (`docs_coherence.rs`): falla el CI si
+  README, guías o web vuelven a prometer atajos o versiones que ya no existen.
+
+### Dependencias
+
+- Sin cambios.
+
 ## [0.10.0] — 2026-12-13
 
 ### Cometa for Windows

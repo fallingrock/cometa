@@ -286,7 +286,9 @@ pub fn parse_bbl_headers(data: &[u8]) -> Vec<BblLogSummary> {
                         "Firmware revision" if !val.is_empty() => {
                             firmware = Some(val.to_string());
                         }
-                        "Log start datetime" if !val.is_empty() && !val.starts_with("0000-01-01") => {
+                        "Log start datetime"
+                            if !val.is_empty() && !val.starts_with("0000-01-01") =>
+                        {
                             log_start_datetime = Some(val.to_string());
                         }
                         "vbatref" => {

@@ -11,7 +11,7 @@ Qué drones y enlaces sabe manejar Cometa, en qué estado está cada uno y cómo
 | DJI Neo (primera generación) | Wi-Fi + UDP (BLE para emparejar) | Compatible y probado con hardware en tierra | Sí (CONEXIÓN › DJI Neo) |
 | ELRS / CRSF | Interfaz serie CRSF | Módulo simulado, pendiente de hardware | Sí (F1 → BETAFPV) |
 | Capturadora HDMI | Dispositivo de vídeo de Windows | Conversión de imagen y negociación simulada, pendiente de hardware | Sí (F1 → BETAFPV y F6 → Enlaces) |
-| FPV con Betaflight (MSP), incluidos modelos BETAFPV con ese firmware | USB serie | En desarrollo. Driver de vuelo probado en simulación; banco USB de solo lectura listo en código, pendiente de hardware | Banco USB en CONEXIÓN › Betaflight (vuelo: aún no) |
+| FPV con Betaflight (MSP), incluidos modelos BETAFPV con ese firmware | USB serie | En desarrollo. Banco USB de solo lectura completo (estado, sensores, ejes, configuración, caja negra), probado contra capturas y mock; pendiente de hardware. Driver de vuelo probado en simulación | Banco USB en CONEXIÓN › Betaflight (vuelo: aún no) |
 | MAVLink (ArduPilot / PX4) | UDP | En desarrollo. Driver probado con un vehículo simulado en proceso | Aún no |
 
 BETAFPV es un fabricante. Betaflight es el firmware que usan algunos de sus modelos, como el [Air65 Racing](https://support.betafpv.com/hc/en-us/articles/32980449219865-CLI-and-Firmware-for-Air65-Racing). Cometa aún no ha validado ese dron ni otros modelos Betaflight con hardware.
