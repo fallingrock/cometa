@@ -114,6 +114,8 @@ impl View {
     }
 }
 pub struct Chart {
+    pub width: u32,
+    pub height: u32,
     pub rgba: Vec<u8>,
     pub labels: Vec<(Point, String)>,
     pub detail: Option<u8>,
@@ -206,10 +208,14 @@ fn overview(view: View, canvas: &mut Pixmap, chart: &mut Chart) {
         }
     }
 }
-fn style(layer: &str, kind: &str) -> Option<([u8; 3], f32)> {
+fn style(layer: &str, kind: &str, dpi: f32) -> Option<([u8; 3], f32)> {
+    // Stroke widths grow with the DPI scale so roads and rivers keep their
+    // weight on 4K and Retina screens; fills (width 0) stay fills.
     Some(match layer {
         "earth" => (LAND, 0.),
-        "water" if matches!(kind, "river" | "stream" | "canal" | "ditch") => ([40, 74, 89], 1.2),
+        "water" if matches!(kind, "river" | "stream" | "canal" | "ditch") => {
+            ([40, 74, 89], 1.2 * dpi)
+        }
         "water" => (SEA, 0.),
         "landuse" | "landcover" => match kind {
             "wood" | "forest" | "park" | "nature_reserve" | "national_park" | "green" | "grass"
@@ -219,12 +225,12 @@ fn style(layer: &str, kind: &str) -> Option<([u8; 3], f32)> {
             _ => return None,
         },
         "buildings" => ([79, 82, 78], 0.),
-        "boundaries" => ([130, 156, 136], 0.9),
+        "boundaries" => ([130, 156, 136], 0.9 * dpi),
         "roads" => match kind {
-            "highway" | "motorway" => ([217, 181, 125], 1.8),
-            "major_road" | "trunk" | "primary" => ([175, 163, 135], 1.35),
-            "minor_road" => ([126, 133, 128], 0.95),
-            _ => ([99, 108, 103], 0.7),
+            "highway" | "motorway" => ([217, 181, 125], 1.8 * dpi),
+            "major_road" | "trunk" | "primary" => ([175, 163, 135], 1.35 * dpi),
+            "minor_road" => ([126, 133, 128], 0.95 * dpi),
+            _ => ([99, 108, 103], 0.7 * dpi),
         },
         _ => return None,
     })
@@ -243,6 +249,16 @@ fn line(path: &mut PathBuilder, l: &MvtLineString, scale: f32, offset: [f32; 2],
         path.close()
     }
 }
+/// Protomaps v4 splits place classes: `kind` holds the administrative level
+/// (`country`, `region`, `macrohood`, `locality`, `neighbourhood`) while
+/// `kind_detail` holds the settlement type (`city`, `town`, `village`,
+/// `hamlet`). Either one labels a place.
+fn place_label(kind: &str, detail: &str) -> bool {
+    matches!(
+        kind,
+        "country" | "region" | "macrohood" | "locality" | "neighbourhood" | "neighborhood"
+    ) || matches!(detail, "city" | "town" | "village" | "hamlet")
+}
 /// Render buffered vector features into a clipped tile. This also bounds
 /// memory when zooming far past the highest level saved on disk.
 fn tile(
@@ -252,6 +268,7 @@ fn tile(
     side: f64,
     raw: &[u8],
     chart: &mut Chart,
+    dpi: f32,
 ) -> Option<()> {
     let tile = MvtReaderRef::new(raw).ok()?;
     let [x, y] = view.pixel(origin);
@@ -290,6 +307,7 @@ fn tile(
         let off = [x - left, y - top];
         for f in layer.features() {
             let mut kind = "";
+            let mut detail = "";
             let mut name = "";
             for (key, value) in f.properties().flatten() {
                 let MvtValueRef::String(s) = value else {
@@ -297,16 +315,14 @@ fn tile(
                 };
                 match key {
                     "kind" => kind = s,
+                    "kind_detail" => detail = s,
                     "name:latin" => name = s,
                     "name" if name.is_empty() => name = s,
                     _ => {}
                 }
             }
             if tag == "places" {
-                if !name.is_empty()
-                    && matches!(kind, "locality" | "neighbourhood" | "neighborhood")
-                    && chart.labels.len() < 450
-                {
+                if !name.is_empty() && place_label(kind, detail) && chart.labels.len() < 450 {
                     if let Ok(Geo::Point(pt)) = f.geometry() {
                         let m = side / layer.extent() as f64;
                         chart.labels.push((
@@ -317,7 +333,7 @@ fn tile(
                 }
                 continue;
             }
-            let Some((color, width)) = style(tag, kind) else {
+            let Some((color, width)) = style(tag, kind, dpi) else {
                 continue;
             };
             let mut path = PathBuilder::new();
@@ -356,11 +372,31 @@ fn tile(
     Some(())
 }
 pub fn render(view: View, packs: &[Pack]) -> Option<Chart> {
-    if !(1.0..=WORLD + 1.).contains(&view.span) || view.width > 3072 || view.height > 2048 {
+    render_scaled(view, packs, 1.0)
+}
+/// Renders at up to 4096×2560. Oversized views are downscaled proportionally
+/// instead of dropped, and `dpi_scale` thickens strokes for HiDPI output.
+pub fn render_scaled(view: View, packs: &[Pack], dpi_scale: f32) -> Option<Chart> {
+    if !(1.0..=WORLD + 1.).contains(&view.span) || view.width == 0 || view.height == 0 {
         return None;
     }
-    let mut canvas = Pixmap::new(view.width, view.height)?;
+    let fit = (4096. / view.width as f64)
+        .min(2560. / view.height as f64)
+        .min(1.);
+    let width = (view.width as f64 * fit).round().max(1.) as u32;
+    let height = (view.height as f64 * fit).round().max(1.) as u32;
+    let view = View {
+        center: view.center,
+        span: view.span,
+        width,
+        height,
+    };
+    // Strokes compensate for the downscale so lines keep their on-screen weight.
+    let dpi = dpi_scale.clamp(1.0, 3.0) * fit as f32;
+    let mut canvas = Pixmap::new(width, height)?;
     let mut chart = Chart {
+        width,
+        height,
         labels: vec![],
         rgba: vec![],
         detail: None,
@@ -393,7 +429,9 @@ pub fn render(view: View, packs: &[Pack]) -> Option<Chart> {
                     Ok(Some(bytes)) => {
                         if inflate(&bytes)
                             .ok()
-                            .and_then(|buf| tile(&mut canvas, view, origin, side, &buf, &mut chart))
+                            .and_then(|buf| {
+                                tile(&mut canvas, view, origin, side, &buf, &mut chart, dpi)
+                            })
                             .is_some()
                         {
                             chart.detail = Some(z);
@@ -438,6 +476,80 @@ mod tests {
             .iter()
             .any(|p| p[..3] == [53, 72, 61]));
         assert!(c.detail.is_none());
+    }
+    #[test]
+    fn render_scaled_handles_4k_and_beyond() {
+        let center = super::super::project([40., -3.]);
+        // 4K fits inside the physical ceiling.
+        let v = View {
+            center,
+            span: 2_600_000.,
+            width: 3840,
+            height: 2160,
+        };
+        let c = render_scaled(v, &[], 1.0).unwrap();
+        assert_eq!((c.width, c.height), (3840, 2160));
+        assert_eq!(c.rgba.len(), 3840 * 2160 * 4);
+        assert!(c.detail.is_none());
+        // Beyond the ceiling: downscaled proportionally, still rendered.
+        let v = View {
+            center,
+            span: 2_600_000.,
+            width: 5000,
+            height: 3000,
+        };
+        let c = render_scaled(v, &[], 2.0).unwrap();
+        assert!(!c.rgba.is_empty());
+        assert!(c.width <= 4096 && c.height <= 2560);
+        assert_eq!(c.rgba.len(), c.width as usize * c.height as usize * 4);
+        // Invalid views are still rejected.
+        let v = View {
+            center,
+            span: 0.5,
+            width: 100,
+            height: 100,
+        };
+        assert!(render_scaled(v, &[], 1.0).is_none());
+        let v = View {
+            center,
+            span: 1000.,
+            width: 0,
+            height: 10,
+        };
+        assert!(render_scaled(v, &[], 1.0).is_none());
+    }
+    #[test]
+    fn stroke_widths_scale_with_dpi() {
+        let (_, w) = style("roads", "highway", 1.0).unwrap();
+        assert!((w - 1.8).abs() < 1e-6);
+        let (_, w2) = style("roads", "highway", 2.5).unwrap();
+        assert!((w2 - 4.5).abs() < 1e-6);
+        let (_, wr) = style("water", "river", 2.0).unwrap();
+        assert!((wr - 2.4).abs() < 1e-6);
+        let (_, wb) = style("boundaries", "", 1.0).unwrap();
+        assert!((wb - 0.9).abs() < 1e-6);
+        // Fills stay fills at any dpi.
+        let (c, wf) = style("buildings", "", 3.0).unwrap();
+        assert_eq!(wf, 0.);
+        assert_eq!(c, [79, 82, 78]);
+        assert!(style("unknown", "", 1.0).is_none());
+    }
+    #[test]
+    fn place_kinds_read_kind_and_kind_detail() {
+        assert!(place_label("locality", ""));
+        assert!(place_label("neighbourhood", ""));
+        assert!(place_label("neighborhood", ""));
+        assert!(place_label("country", ""));
+        assert!(place_label("region", ""));
+        assert!(place_label("macrohood", ""));
+        assert!(place_label("", "city"));
+        assert!(place_label("", "town"));
+        assert!(place_label("", "village"));
+        assert!(place_label("", "hamlet"));
+        assert!(place_label("macrohood", "city"));
+        assert!(!place_label("bridge", ""));
+        assert!(!place_label("", "peak"));
+        assert!(!place_label("", ""));
     }
     #[test]
     #[ignore = "requires local test extracts, no network"]

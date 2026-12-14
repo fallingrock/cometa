@@ -2,7 +2,7 @@
 //! Built-in PDF fonts keep field reports readable without a browser or OS service.
 use crate::mission::{display, Mission};
 use cometa_core::{
-    atlas::{self, Point},
+    atlas::{self, cartography, packs, Point},
     cred,
 };
 use std::fmt::Write as _;
@@ -28,13 +28,24 @@ impl Page {
         let _ = writeln!(self.body, "{color} rg {x:.2} {y:.2} {w:.2} {h:.2} re f");
     }
     fn text(&mut self, x: f64, y: f64, size: u8, color: &str, text: &str) {
-        let safe: String = text
+        // WinAnsi has no curly quotes or dashes: fold them to ASCII first so
+        // they do not degrade into "-".
+        let folded: String = text
+            .chars()
+            .map(|ch| match ch {
+                '\u{2019}' | '\u{2018}' => '\'',
+                '\u{201c}' | '\u{201d}' => '"',
+                '\u{2014}' | '\u{2013}' => '-',
+                c => c,
+            })
+            .collect();
+        let safe: String = folded
             .chars()
             .map(|ch| match ch {
                 '(' | ')' | '\\' => format!("\\{ch}"),
                 ' '..='~' => ch.to_string(),
                 '\u{a0}'..='\u{ff}' => format!("\\{:03o}", ch as u32),
-                _ => "-".into(),
+                _ => "-".to_string(),
             })
             .collect();
         let font = if size >= 11 { "F2" } else { "F1" };
@@ -138,8 +149,10 @@ fn draw_map(pdf: &mut Page, m: &Mission, cache: &Path) {
         pdf.rect(x, y + 45. * i as f64, w, 0.35, "0.20 0.23 0.22");
     }
     let mut sheets = atlas::list(cache);
-    sheets.sort_by(|a, b| a.span.total_cmp(&b.span));
+    // Sharpest cached sheet first: resolution beats raw span.
+    sheets.sort_by(|a, b| a.resolution_m_per_px().total_cmp(&b.resolution_m_per_px()));
     let mut credit = "Track only · WGS84";
+    let mut painted = false;
     for sheet in sheets {
         if !sheet.inside(lo) || !sheet.inside(hi) {
             continue;
@@ -149,7 +162,37 @@ fn draw_map(pdf: &mut Page, m: &Mission, cache: &Path) {
             let side = sheet.span * scale;
             pdf.image(&img, cx - side / 2., cy - side / 2., side, side);
             credit = sheet.layer.credit();
+            painted = true;
             break;
+        }
+    }
+    if !painted {
+        // No WMS sheet covers the track: fall back to the offline vector map.
+        // 1581×780 matches the 527×260 pt frame exactly, so the chart aligns
+        // with the track projection when stretched over it.
+        let span = w / scale;
+        let view = cartography::View {
+            center: mid,
+            span,
+            width: 1581,
+            height: 780,
+        };
+        if let Some(chart) = cartography::render_scaled(view, &packs::list(cache), 2.0) {
+            let rgb: Vec<u8> = chart
+                .rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .flat_map(|px| [px[0], px[1], px[2]])
+                .collect();
+            if let Some(img) = image::RgbImage::from_raw(chart.width, chart.height, rgb) {
+                pdf.image(&img, x, y, w, h);
+                credit = if chart.detail.is_some() {
+                    "OpenStreetMap · Protomaps"
+                } else {
+                    "Natural Earth"
+                };
+            }
         }
     }
     for line in m.segments() {
@@ -280,7 +323,115 @@ pub fn export(m: &Mission, root: &Path) -> Result<PathBuf, String> {
     cred::atomic_write_text(&folder.join("track.geojson"), &geo).map_err(|e| e.to_string())?;
     let tmp = folder.join("report.pdf.part");
     std::fs::write(&tmp, render(m, &cred::config_dir().join("maps")))
-        .and_then(|_| std::fs::rename(tmp, folder.join("report.pdf")))
+        .and_then(|_| cometa_core::update::rename_retry(&tmp, &folder.join("report.pdf")))
         .map_err(|e| e.to_string())?;
     Ok(folder)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mission::Sample;
+    fn mission() -> Mission {
+        let mut m = Mission {
+            id: "report-test".into(),
+            source: "test".into(),
+            ..Default::default()
+        };
+        for i in 0..10 {
+            m.samples.push(Sample {
+                time: i as f64,
+                gps: Some([41.47 + i as f64 * 0.0004, 2.04 + i as f64 * 0.0004]),
+                altitude: Some(10. + i as f64),
+                battery: Some(80. - i as f64),
+                speed: Some(5. + i as f64),
+            });
+        }
+        m
+    }
+    fn temp(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("cometa-report-{tag}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+    fn jpeg_of(px: u32, color: image::Rgb<u8>) -> Vec<u8> {
+        let mut buf = std::io::Cursor::new(Vec::new());
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, 90)
+            .encode_image(&image::RgbImage::from_pixel(px, px, color))
+            .unwrap();
+        buf.into_inner()
+    }
+    #[test]
+    fn typographic_quotes_are_folded() {
+        let mut p = Page::default();
+        p.text(0., 0., 10, INK, "d'Andrea — “quoted” a–b");
+        assert!(p.body.contains("d'Andrea"));
+        assert!(p.body.contains("\"quoted\""));
+        assert!(p.body.contains("a-b"));
+    }
+    #[test]
+    fn report_falls_back_to_vector_map() {
+        let dir = temp("vector");
+        let m = mission();
+        let pdf = render(&m, &dir);
+        let text = String::from_utf8_lossy(&pdf);
+        assert!(pdf.starts_with(b"%PDF-1.4"));
+        assert!(text.contains("Natural Earth"));
+        assert!(!text.contains("OpenStreetMap"));
+        assert!(text.contains("/Subtype /Image"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+    #[test]
+    fn report_prefers_sharpest_cached_sheet() {
+        let dir = temp("wms");
+        // Legacy sheet: no width, no format, no metadata.
+        let [cx, cy] = atlas::project([41.47, 2.04]);
+        let legacy = format!(r#"{{"layer":"Topo","center":[{cx},{cy}],"span":12000.0}}"#);
+        let topo: atlas::Sheet = serde_json::from_str(&legacy).unwrap();
+        assert_eq!(topo.width, atlas::PX);
+        let base = topo.base(&dir);
+        std::fs::write(
+            base.with_extension("map"),
+            jpeg_of(atlas::PX, image::Rgb([9, 9, 9])),
+        )
+        .unwrap();
+        std::fs::write(base.with_extension("json"), legacy.as_bytes()).unwrap();
+        // Same span at 4K: sharper, so its credit must win.
+        let sat = atlas::Sheet::with_spec(
+            atlas::Layer::Satellite,
+            [41.47, 2.04],
+            12_000.,
+            4096,
+            atlas::SheetFormat::Jpeg,
+        );
+        let base = sat.base(&dir);
+        std::fs::write(
+            base.with_extension("map"),
+            jpeg_of(4096, image::Rgb([30, 60, 90])),
+        )
+        .unwrap();
+        std::fs::write(
+            base.with_extension("json"),
+            serde_json::to_string(&sat).unwrap(),
+        )
+        .unwrap();
+        let m = mission();
+        let pdf = render(&m, &dir);
+        let text = String::from_utf8_lossy(&pdf);
+        assert!(text.contains("Sentinel-2"));
+        assert!(!text.contains("MTN"));
+        assert!(!text.contains("Natural Earth"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+    #[test]
+    fn export_writes_pdf_and_track() {
+        let root = temp("export");
+        let mut m = mission();
+        m.id = "t1".into();
+        let folder = export(&m, &root).unwrap();
+        assert!(folder.join("report.pdf").is_file());
+        assert!(folder.join("track.geojson").is_file());
+        assert!(!folder.join("report.pdf.part").exists());
+        std::fs::remove_dir_all(&root).ok();
+    }
 }
