@@ -33,6 +33,7 @@ pub mod link_health;
 pub mod llm;
 pub mod logbuf;
 pub mod media;
+pub mod mission_plan;
 #[cfg(feature = "ffmpeg")]
 pub mod mp4;
 pub mod padmap;

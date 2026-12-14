@@ -218,6 +218,8 @@ fn run() -> i32 {
     if let Ok(exe) = std::env::current_exe() {
         cometa_core::update::cleanup_old(&exe);
     }
+    cleanup_orphan_parts(&config.join("maps"));
+    cleanup_orphan_parts(&cometa_core::detect::manifest::models_dir());
     #[cfg(windows)]
     {
         let restored =
@@ -452,6 +454,22 @@ fn run_headless(
         if done {
             controller.disconnect(false);
             return 0;
+        }
+    }
+}
+
+/// Purga ficheros `.part` huérfanos dejados por un cierre brusco durante una
+/// descarga de mapas o modelos. Solo toca ficheros regulares con extensión `.part`.
+fn cleanup_orphan_parts(dir: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) == Some("part")
+            && path.symlink_metadata().is_ok_and(|m| m.is_file())
+        {
+            let _ = std::fs::remove_file(path);
         }
     }
 }

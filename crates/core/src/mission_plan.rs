@@ -312,7 +312,7 @@ pub fn generate_survey_grid(
             if pair.len() < 2 {
                 break;
             }
-            let (x_from, x_to) = if line % 2 == 0 {
+            let (x_from, x_to) = if line.is_multiple_of(2) {
                 (pair[0], pair[1])
             } else {
                 (pair[1], pair[0]) // boustrophedon: líneas alternas en sentido contrario
