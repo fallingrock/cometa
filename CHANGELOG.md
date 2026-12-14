@@ -1,6 +1,23 @@
 # Changelog
 
-Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 1.0.2.
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 1.0.3.
+
+## [1.0.3] — 2026-12-14
+
+**Windows x64** · Download `Cometa-Windows-x64.zip` and extract the entire folder. Start `cometa.exe`. The standalone executable is for installations with the matching libraries.
+
+**Apple Silicon Mac** · [Build and install from the 1.0.3 source](https://github.com/josete734/cometa/blob/v1.0.3/docs/macos.md). There is no notarized Mac binary. Rebuild if your local app shows 1.0.2.
+
+### Live video
+
+- Cometa discards damaged HEVC pictures and requests a fresh reference when decoding breaks. A recovery warning replaces misleading live status. A missing reference can still produce a “Could not find ref with POC” console message.
+- A past queue overflow no longer keeps a recovered connection marked as poor. Local diagnostics retain the total number of discarded frames.
+
+### Preflight
+
+- On a DJI Neo without a controller, press **T** to verify keyboard input and review the separate on-screen confirmation. Check the home point and GPS warning. Without reliable positioning, do not rely on automatic return or the distance geofence.
+- Preflight checks run again when you confirm. Loss of focus or stale telemetry cancels the prompt. Active video recovery takes priority over the GPS prompt.
+- Keyboard takeoff was tested with simulated telemetry. HEVC recovery was tested with a generated stream and a deliberately missing reference. Physical flight and the original camera feed remain unverified.
 
 ## [1.0.2] — 2026-12-14
 

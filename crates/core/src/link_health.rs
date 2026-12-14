@@ -39,7 +39,7 @@ pub struct LinkHealth {
     pub video_packets: u64,
     /// frames HEVC incompletos (acumulado)
     pub video_dropped: u64,
-    /// chunks tirados por cola de decode saturada
+    /// Descartes en la racha de saturación actual. Se borra tras 2 s sin pérdidas.
     pub queue_drops: u64,
     /// retransmisiones type-5 por ventana del dron
     pub retransmits: u64,

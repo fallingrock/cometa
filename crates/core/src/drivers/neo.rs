@@ -139,6 +139,8 @@ pub struct Snapshot {
     pub video_dropped: u64,
     pub video_skipped: u64,
     pub video_synced: bool,
+    pub video_recovering: bool,
+    pub video_queue_drops: u64,
     pub video_decoded: u64,
     pub video_decode_errors: u64,
     pub link_health: Option<LinkHealth>,
@@ -191,6 +193,8 @@ impl Default for Snapshot {
             video_dropped: 0,
             video_skipped: 0,
             video_synced: false,
+            video_recovering: false,
+            video_queue_drops: 0,
             video_decoded: 0,
             video_decode_errors: 0,
             link_health: None,
@@ -1248,6 +1252,9 @@ struct State {
     drop_mark: u64,
     drop_mark_t: Option<Instant>,
     qdrop_mark: u64,
+    recent_qdrops: u64,
+    last_qdrop_at: Option<Instant>,
+    decoder_drop_mark: u64,
     last_rx_resets: u64,
     stick_fails: u32,
     resyncs: u32,
@@ -1339,6 +1346,9 @@ impl State {
             drop_mark: 0,
             drop_mark_t: None,
             qdrop_mark: 0,
+            recent_qdrops: 0,
+            last_qdrop_at: None,
+            decoder_drop_mark: 0,
             last_rx_resets: 0,
             stick_fails: 0,
             resyncs: 0,
@@ -1559,7 +1569,9 @@ impl Engine {
                 &format!("[video] primer paquete 0x02 (seq={seq}, {} B)", d.len()),
             );
             if let Some(es) = self.vs.push(&d[8..], Some(seq)) {
-                self.sh.worker.submit(es);
+                let gap = self.st.decoder_drop_mark != self.vs.dropped;
+                self.st.decoder_drop_mark = self.vs.dropped;
+                self.sh.worker.submit_with_gap(es, gap);
             }
             return;
         }
@@ -2225,19 +2237,6 @@ impl Engine {
 
             self.guard("wlm", |e| e.step_wlm(now));
             self.guard("acciones", |e| e.process_pending_actions(now));
-            // La cola de vídeo tiró un GOP: sin pedir keyframe el decoder sigue
-            // roto. Se pide aquí, en el hilo del engine, no en el de RX.
-            if self.sh.worker.needs_keyframe.swap(false, Ordering::SeqCst) {
-                let dseq = self.next_dseq();
-                if self
-                    .link
-                    .send(&wifi_keyframe_request(dseq, self.st.kf_ssfn), true)
-                    .is_some()
-                {
-                    self.st.kf_ssfn = self.st.kf_ssfn.wrapping_add(1);
-                    self.log("[video] cola descartó un GOP: keyframe pedido");
-                }
-            }
             let now = Instant::now();
             self.guard("diagnóstico", |e| e.diagnostics(now));
             self.guard("reconexión", |e| {
@@ -3472,15 +3471,12 @@ impl Engine {
         if !(AUTO_KF_ON_LOSS && self.vs.synced) {
             return;
         }
-        let qd = self.sh.worker.queue_drops.load(Ordering::Relaxed);
-        if qd > self.st.qdrop_mark {
-            let reason = format!(
-                "cola de decode saturada ({} chunks tirados)",
-                qd - self.st.qdrop_mark
-            );
-            if self.loss_keyframe(now, &reason) {
-                self.st.qdrop_mark = qd;
-            }
+        // Una sola vía de recuperación, con los mismos límites y reintentos
+        // para saturación de cola, referencias perdidas y errores del decoder.
+        if self.sh.worker.take_keyframe_request()
+            || self.sh.worker.stats.recovering.load(Ordering::Acquire)
+        {
+            self.loss_keyframe(now, "recuperando referencias HEVC");
             return;
         }
         let mark_due = self
@@ -3778,7 +3774,11 @@ impl Engine {
     }
 
     fn build_snapshot(&mut self, now: Instant) -> Snapshot {
-        let link_health = self.link_health(now);
+        let video_recovering = self.sh.worker.stats.recovering.load(Ordering::Acquire);
+        let mut link_health = self.link_health(now);
+        if video_recovering {
+            link_health.quality = crate::link_health::LinkQuality::Poor;
+        }
         let c = crate::sync::lock(&self.sh.controls);
         let gain = if c.sport_mode {
             SPORT_GAIN
@@ -3825,7 +3825,9 @@ impl Engine {
             video_kept: self.vs.kept,
             video_dropped: self.vs.dropped,
             video_skipped: self.vs.skipped,
-            video_synced: self.vs.synced,
+            video_synced: self.vs.synced && !video_recovering,
+            video_recovering,
+            video_queue_drops: self.st.qdrop_mark,
             video_decoded: self.sh.worker.stats.frames_decoded.load(Ordering::Relaxed),
             video_decode_errors: self.sh.worker.stats.decode_errors.load(Ordering::Relaxed),
             link_health: Some(link_health),
@@ -3884,6 +3886,22 @@ impl Engine {
             .st
             .last_keyframe_req
             .map(|t| now.duration_since(t).as_secs_f64());
+        // Conservamos el contador acumulado en diagnóstico. Para el estado
+        // actual solo cuentan las pérdidas recientes, hasta 2 s sin desbordes.
+        let qd = self.sh.worker.queue_drops.load(Ordering::Relaxed);
+        if self
+            .st
+            .last_qdrop_at
+            .is_some_and(|t| now.duration_since(t) >= Duration::from_secs(2))
+        {
+            self.st.recent_qdrops = 0;
+            self.st.last_qdrop_at = None;
+        }
+        if qd > self.st.qdrop_mark {
+            self.st.recent_qdrops += qd - self.st.qdrop_mark;
+            self.st.last_qdrop_at = Some(now);
+            self.st.qdrop_mark = qd;
+        }
         LinkHealth::evaluate(
             age_s,
             stat_hz,
@@ -3894,7 +3912,7 @@ impl Engine {
             },
             self.vs.packets,
             self.vs.dropped,
-            self.sh.worker.queue_drops.load(Ordering::Relaxed),
+            self.st.recent_qdrops,
             self.link.retransmits,
             self.link.dropped_tx,
             video_stall_s,
@@ -4771,6 +4789,57 @@ mod safety_tests {
         *pad.0.lock().unwrap() = Some(reading(XINPUT_Y));
         eng.compute_controls();
         assert!(eng.st.takeoff_deadline.is_some());
+    }
+
+    #[test]
+    fn decoder_recovery_requests_one_keyframe_and_clears_after_clean_output() {
+        let (mut eng, drone) = linked_engine(Arc::new(NullSticks));
+        let now = Instant::now();
+        eng.link.last_rx_at = Some(now);
+        eng.vs.packets = 10;
+        eng.vs.synced = true;
+        eng.sh
+            .worker
+            .stats
+            .recovering
+            .store(true, Ordering::Release);
+        eng.video_keyframe_policy(now);
+        eng.video_keyframe_policy(now + Duration::from_millis(50));
+        assert_eq!(count_cmd(&drain_sent(&drone), 0x18, 0x47, None), 1);
+        let snap = eng.build_snapshot(now);
+        assert!(snap.video_recovering && !snap.video_synced);
+        eng.sh
+            .worker
+            .stats
+            .recovering
+            .store(false, Ordering::Release);
+        assert!(eng.build_snapshot(now).video_synced);
+    }
+
+    #[test]
+    fn queue_drop_does_not_permanently_degrade_recovered_link() {
+        let (mut eng, _drone) = linked_engine(Arc::new(NullSticks));
+        let now = Instant::now();
+        eng.link.last_rx_at = Some(now);
+        eng.sh.worker.queue_drops.store(8, Ordering::Relaxed);
+        assert_eq!(
+            eng.build_snapshot(now).link_health.unwrap().quality,
+            crate::link_health::LinkQuality::Poor
+        );
+        let later = now + Duration::from_secs(3);
+        eng.link.last_rx_at = Some(later);
+        eng.link.stat_windows += 150;
+        eng.st.last_decoded_ts = later;
+        eng.sh
+            .worker
+            .stats
+            .frames_decoded
+            .store(90, Ordering::Relaxed);
+        let snap = eng.build_snapshot(later);
+        assert_eq!(snap.video_queue_drops, 8);
+        let health = snap.link_health.unwrap();
+        assert_eq!(health.queue_drops, 0);
+        assert_ne!(health.quality, crate::link_health::LinkQuality::Poor);
     }
 
     #[test]

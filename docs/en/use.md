@@ -14,6 +14,8 @@ The screenshots show an older Spanish interface. The [field guide](../field-prev
 
 The top bar shows the link, flight time, GPS, mode, control state and battery. Select the link to inspect its status. The **Flight** and **Camera** rails flank the camera feed. Landing controls stay in place when a message in the left rail needs scrolling. Flight alerts remain visible above the menu.
 
+**Blocky or frozen video.** A console message such as `Could not find ref with POC` means the HEVC decoder is missing a reference picture. Cometa requests a new keyframe and skips damaged pictures while recovering. Wait for a stable, moving feed before takeoff. Press **K** to request another keyframe. If the problem recurs, save the diagnostic summary from **F3**. Avoid sharing raw logs because they may include private data.
+
 The bottom strip pairs each reading with its unit and shows a dash for missing values. **GPS · HOME** indicates that the home point is set. The example below uses simulated telemetry and an AI-generated landscape.
 
 ![Simulated camera feed, heading, artificial horizon and telemetry](../img/hud.jpg)

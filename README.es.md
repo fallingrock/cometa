@@ -42,7 +42,7 @@ En **F4 → Historial** encontrarás el recorrido GPS y las fotos de cada misió
 | --- | --- |
 | **DJI Neo** (primera generación) | Con el dron real en tierra se probaron el emparejamiento, la conexión Wi-Fi, el vídeo, la telemetría, las fotos y la grabación. Falta validar la respuesta ante fallos en vuelo. |
 | **Betaflight** (MSP) | [Banco USB de solo lectura](docs/banco-usb.md) probado con datos grabados y una controladora simulada. El pilotaje por MSP no está disponible. |
-| **MAVLink** (ArduPilot / PX4) | Telemetría y transferencia de misiones por UDP en fase experimental, con un vehículo simulado. El pilotaje manual por este enlace está desactivado en Cometa 1.0.2. |
+| **MAVLink** (ArduPilot / PX4) | Telemetría y transferencia de misiones por UDP en fase experimental, con un vehículo simulado. El pilotaje manual por este enlace está desactivado en Cometa 1.0.3. |
 | **ExpressLRS** (CRSF) | Enlace serie experimental probado con un módulo simulado. Falta validarlo con hardware real. |
 
 Antes de conectar el equipo, consulta la [guía de compatibilidad](docs/DRIVERS.md#estado-de-un-vistazo) y las [comprobaciones previas](docs/primer-vuelo.md).

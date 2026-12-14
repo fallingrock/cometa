@@ -2422,14 +2422,14 @@ impl CometaApp {
                 s.tx_packets, s.rx_packets, s.retransmits, s.tx_errors
             ),
             format!(
-                "vídeo: pkts={} kept={} dec={} err={} dropped={} skipped={} synced={}",
+                "vídeo: pkts={} kept={} dec={} err={} dropped={} skipped={} synced={} recovering={} qdrop={}",
                 s.video_packets,
                 s.video_kept,
                 s.video_decoded,
                 s.video_decode_errors,
                 s.video_dropped,
                 s.video_skipped,
-                s.video_synced
+                s.video_synced, s.video_recovering, s.video_queue_drops
             ),
         ];
         for line in self

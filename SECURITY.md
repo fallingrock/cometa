@@ -100,7 +100,7 @@ Para verificar a mano un `cometa.exe` descargado, compara su SHA-256 con el cont
 - Al descargar mapas se envía al IGN o al ICGC el área elegida. La tienda obtiene los modelos desde Hugging Face al pulsar **Descargar**. La verificación, las pruebas con fotos y la inferencia son locales.
 - Las carpetas de configuración elegidas mediante `COMETA_HOME` quedan aisladas de la importación automática de credenciales Wi-Fi antiguas.
 - La pestaña ASISTENTE no envía nada fuera del equipo si no hay proveedor o si usas Ollama en local (si apuntas Ollama a otra máquina, los datos salen igual). Con cualquier otro proveedor envía a un tercero telemetría (con la posición redondeada a unos 100 m), las primeras 40 líneas del último informe de vuelo tal cual y los últimos avistamientos (posición redondeada). Está sin configurar por defecto.
-- Cometa 1.0.2 usa DPAPI del usuario de Windows para la clave del asistente, las credenciales Wi-Fi y la identidad Bluetooth. Convierte los archivos anteriores al leerlos. Las copias antiguas y las copias de seguridad pueden seguir en texto plano.
+- Cometa 1.0.3 usa DPAPI del usuario de Windows para la clave del asistente, las credenciales Wi-Fi y la identidad Bluetooth. Convierte los archivos anteriores al leerlos. Las copias antiguas y las copias de seguridad pueden seguir en texto plano.
 - En macOS estos archivos permanecen sin cifrar con permisos 0600. Protege tu cuenta y no compartas la carpeta de configuración.
 
 Más información en [README.md](README.md) y [docs/uso.md](docs/uso.md).

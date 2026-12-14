@@ -1,8 +1,8 @@
 //! Decodificación HEVC en vivo con FFmpeg (ffmpeg-next) y remux del REC a MP4.
 //!
 //! Port de `HevcDecoder`/`to_rgb`/`remux_to_mp4` de `ally_neo/video.py` (Cometa 1.7.2):
-//!   - Codec hevc con `flags2=+showall` y `err_detect=ignore_err` (pinta aunque falte
-//!     una referencia; emborronado hasta el IDR).
+//!   - Una referencia perdida invalida la cadena hasta la siguiente imagen de
+//!     acceso aleatorio. Las imágenes dañadas no llegan al visor ni a las fotos.
 //!   - Los chunks del reensamblador son unidades de acceso completas (con AUD): se
 //!     envían como un packet y se drena receive_frame (FFmpeg trocea los NAL internamente;
 //!     ffmpeg-next 9 no expone av_parser, y el chunk ya viene alineado a frame).
@@ -104,8 +104,10 @@ pub struct HevcDecoder {
     scaler: Option<(ScalerKey, SendScaler)>,
     /// Último frame nativo (foto PNG); se convierte solo al pedirlo.
     last_native: Option<ffmpeg::frame::Video>,
+    wait_irap: bool,
     /// Ruta hardware activa (solo Windows + ffmpeg): D3D11VA o fallback software.
     hw: HwDecode,
+    software_only: bool,
     /// Instante del arranque d3d11va: sin frame GPU en 3 s -> fallback a software.
     hw_started: Option<std::time::Instant>,
 }
@@ -117,43 +119,39 @@ pub struct HevcDecoder {
 /// pero el caso concatenado (out+early) y los ficheros completos necesitan el troceo.
 #[cfg(feature = "ffmpeg")]
 fn split_aus(data: &[u8]) -> Vec<&[u8]> {
-    let mut boundaries: Vec<usize> = Vec::new();
-    let mut first_nal: Option<usize> = None;
-    let mut i = 0usize;
-    while i + 3 <= data.len() {
-        if data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 1 {
-            let start = if i > 0 && data[i - 1] == 0 { i - 1 } else { i };
-            let hdr = i + 3;
-            if hdr >= data.len() {
-                break;
+    let mut start = None;
+    let mut next_prefix = None;
+    let mut picture = false;
+    let mut aus = Vec::new();
+    for (offset, kind, first) in nals(data) {
+        start.get_or_insert(offset);
+        if picture && matches!(kind, 32..=35 | 39) {
+            next_prefix.get_or_insert(offset);
+        }
+        if first {
+            if picture {
+                let next = next_prefix.take().unwrap_or(offset);
+                aus.push(&data[start.unwrap()..next]);
+                start = Some(next);
             }
-            if first_nal.is_none() {
-                first_nal = Some(start);
-            }
-            let nal_type = (data[hdr] >> 1) & 0x3F;
-            if nal_type < 32 && hdr + 2 < data.len() && data[hdr + 2] & 0x80 != 0 {
-                boundaries.push(start);
-            }
-            i = hdr;
-        } else {
-            i += 1;
+            picture = true;
         }
     }
-    let Some(fs) = first_nal else {
-        return vec![data];
-    };
-    if boundaries.is_empty() {
-        return vec![&data[fs..]];
-    }
-    if boundaries[0] > fs {
-        boundaries[0] = fs;
-    }
-    let mut aus = Vec::with_capacity(boundaries.len());
-    for w in boundaries.windows(2) {
-        aus.push(&data[w[0]..w[1]]);
-    }
-    aus.push(&data[*boundaries.last().unwrap()..]);
+    aus.push(&data[start.unwrap_or(0)..]);
     aus
+}
+
+// Offset del start code, tipo NAL y primer segmento de una imagen.
+#[cfg(feature = "ffmpeg")]
+fn nals(data: &[u8]) -> impl Iterator<Item = (usize, u8, bool)> + '_ {
+    data.windows(6).enumerate().filter_map(|(i, w)| {
+        if w[..3] != [0, 0, 1] {
+            return None;
+        }
+        let offset = if i > 0 && data[i - 1] == 0 { i - 1 } else { i };
+        let kind = (w[3] >> 1) & 63;
+        Some((offset, kind, kind < 32 && w[5] & 0x80 != 0))
+    })
 }
 
 #[cfg(feature = "ffmpeg")]
@@ -164,7 +162,9 @@ impl HevcDecoder {
             decoder: None,
             scaler: None,
             last_native: None,
+            wait_irap: false,
             hw: HwDecode::Off,
+            software_only: false,
             hw_started: None,
         }
     }
@@ -174,10 +174,9 @@ impl HevcDecoder {
         self.hw
     }
 
-    /// Fuerza software y suelta el hw_device_ctx si aún no hay frames (A/B, --sw-decode).
-    /// Es la única vía de volver a software sin reiniciar la sesión: antes del primer
-    /// frame GPU el decoder aún acepta decodificar en memoria.
+    /// Fuerza software también si el decoder aún no se ha abierto.
     pub fn off_hw(&mut self) {
+        self.software_only = true;
         self.detach_hw("pedido por --sw-decode");
     }
 
@@ -188,37 +187,25 @@ impl HevcDecoder {
         *crate::sync::lock(&self.stats.last_error) = msg.chars().take(120).collect();
     }
 
-    /// Baja a software sin perder la sesión. Solo soltar el hw_device_ctx es seguro
-    /// antes del primer frame decodificado: después los buffers ya dependen del hwctx.
+    /// El contexto y sus buffers se liberan juntos. Quitar el puntero a mano
+    /// perdía una referencia y podía dejar superficies GPU en la ruta software.
     fn detach_hw(&mut self, motivo: &str) {
         if self.hw == HwDecode::Off {
             return;
         }
+        self.software_only = true;
         self.hw = HwDecode::Off;
         self.hw_started = None;
         self.stats.hw_mode.store(0, Ordering::Relaxed);
-        if self.stats.frames_decoded.load(Ordering::Relaxed) == 0 {
-            if let Some(dec) = &mut self.decoder {
-                unsafe {
-                    let ptr = (*dec.as_mut_ptr()).hw_device_ctx;
-                    (*dec.as_mut_ptr()).hw_device_ctx = std::ptr::null_mut();
-                    if !ptr.is_null() {
-                        ffmpeg::ffi::av_buffer_unref(&mut (*dec.as_mut_ptr()).hw_device_ctx);
-                    }
-                }
-            }
-            self.hw_log(&format!("[video] fallback software: {motivo}"));
-        } else {
-            self.hw_log(&format!(
-                "[video] aviso d3d11 tras el arranque, el decoder sigue ({motivo})"
-            ));
-        }
+        self.decoder = None;
+        self.discontinuity();
+        self.hw_log(&format!("[video] fallback software: {motivo}"));
     }
 
     /// Crea el hwdevice D3D11VA y lo asigna al decoder (solo Windows + ffmpeg).
     /// Fallo = sigue en software: nunca tumba la sesión.
     fn try_open_hw(&mut self) {
-        if !is_hw_enabled() || self.hw != HwDecode::Off {
+        if self.software_only || !is_hw_enabled() || self.hw != HwDecode::Off {
             return;
         }
         unsafe {
@@ -274,8 +261,7 @@ impl HevcDecoder {
         init_ffmpeg();
         let mut opts = ffmpeg::Dictionary::new();
         opts.set("flags", "+low_delay");
-        opts.set("flags2", "+showall");
-        opts.set("err_detect", "ignore_err");
+        opts.set("err_detect", "explode");
         opts.set("thread_type", "slice");
         let ctx = ffmpeg::codec::context::Context::new();
         let opened = ctx
@@ -451,6 +437,15 @@ impl HevcDecoder {
 
 #[cfg(feature = "ffmpeg")]
 impl Decoder for HevcDecoder {
+    fn discontinuity(&mut self) {
+        if let Some(dec) = &mut self.decoder {
+            dec.flush();
+        }
+        self.wait_irap = true;
+        self.last_native = None;
+        self.stats.recovering.store(true, Ordering::Release);
+    }
+
     fn decode_latest(&mut self, es: &[u8], size_for: Option<(u32, u32, bool)>) -> Option<RgbFrame> {
         if es.is_empty() {
             return None;
@@ -465,16 +460,24 @@ impl Decoder for HevcDecoder {
         }
         let stats = self.stats.clone();
         let hw = self.hw_active();
-        let dec = self.decoder.as_mut().unwrap();
         let mut last: Option<ffmpeg::frame::Video> = None;
         let mut hw_fail = false;
         let mut frames_gpu = false;
         for au in split_aus(&data) {
+            if self.wait_irap {
+                // IDR, CRA o BLA. FFmpeg conserva los parámetros al vaciar el DPB.
+                if !nals(au).any(|(_, kind, first)| first && (16..=21).contains(&kind)) {
+                    continue;
+                }
+                self.wait_irap = false;
+            }
+            let dec = self.decoder.as_mut().unwrap();
             let pkt = ffmpeg::Packet::copy(au);
             if let Err(e) = dec.send_packet(&pkt) {
-                stats.decode_errors.fetch_add(1, Ordering::Relaxed);
-                *crate::sync::lock(&stats.last_error) =
-                    format!("send_packet: {e:?}").chars().take(120).collect();
+                self.record_error(&format!("send_packet: {e:?}"));
+                self.discontinuity();
+                last = None;
+                continue;
             }
             // Drenar todo: la cadena de referencias exige decodificar cada frame; solo
             // el más reciente se convierte (el resto se pintaría y se tiraría).
@@ -482,9 +485,12 @@ impl Decoder for HevcDecoder {
                 let mut frame = ffmpeg::frame::Video::empty();
                 match dec.receive_frame(&mut frame) {
                     Ok(()) => {
-                        stats.frames_decoded.fetch_add(1, Ordering::Relaxed);
-                        if frame.is_corrupt() {
+                        if frame.is_corrupt() || frame.has_decode_errors() {
                             stats.corrupt_frames.fetch_add(1, Ordering::Relaxed);
+                            self.record_error("HEVC: imagen dañada, esperando referencia");
+                            self.discontinuity();
+                            last = None;
+                            break;
                         }
                         if hw {
                             match Self::hw_transfer(&stats, &mut frame) {
@@ -494,19 +500,32 @@ impl Decoder for HevcDecoder {
                                     // Surface GPU no bajable: descartado; el watchdog
                                     // detachea y la sesión sigue en software.
                                     hw_fail = true;
-                                    stats.frames_decoded.fetch_sub(1, Ordering::Relaxed);
                                     continue;
                                 }
                             }
                         }
+                        stats.frames_decoded.fetch_add(1, Ordering::Relaxed);
+                        stats.recovering.store(false, Ordering::Release);
                         last = Some(frame);
                     }
-                    Err(_) => break, // EAGAIN/EOF: no hay más frames por ahora
+                    Err(
+                        ffmpeg::Error::Other {
+                            errno: ffmpeg::error::EAGAIN,
+                        }
+                        | ffmpeg::Error::Eof,
+                    ) => break,
+                    Err(e) => {
+                        self.record_error(&format!("receive_frame: {e:?}"));
+                        self.discontinuity();
+                        last = None;
+                        break;
+                    }
                 }
             }
         }
         // Watchdog D3D11VA: sin frame utilizable en 3 s, fallback sin perder la sesión.
         self.hw_watchdog(frames_gpu, hw_fail);
+        self.decoder.as_ref()?;
         let frame = last?;
         self.last_native = Some(frame.clone());
         self.convert(&frame, size_for)
@@ -683,11 +702,15 @@ mod tests {
         dec.off_hw();
         assert_eq!(dec.hw(), HwDecode::Off);
         assert_eq!(stats.hw_mode.load(Ordering::Relaxed), 0);
-        // Un decoder solo-garbage no decodifica nada pero no se rompe: en Windows
-        // este decode_latest activa D3D11VA (hay GPU) — el modo hw lo refleja.
+        // La preferencia se mantiene al abrir el decoder por primera vez.
         let out = dec.decode_latest(&[0xAB; 64], None);
         assert!(out.is_none());
-        // Volver a software (frames_decoded==0 → detach seguro) y los stats van a 0.
+        assert_eq!(dec.hw(), HwDecode::Off);
+        // Simular el fallo tras una transferencia y comprobar la reapertura en CPU.
+        dec.hw = HwDecode::D3d11;
+        dec.hw_watchdog(false, true);
+        assert!(dec.decoder.is_none() && dec.wait_irap);
+        dec.ensure_decoder().unwrap();
         dec.off_hw();
         assert_eq!(dec.hw(), HwDecode::Off);
         assert_eq!(stats.hw_mode.load(Ordering::Relaxed), 0);
@@ -762,6 +785,49 @@ mod tests {
             .expect("frame rápido");
         assert_eq!(fast.rgb.len(), 160 * 120 * 3);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn lost_hevc_reference_recovers_at_next_idr_without_showing_damage() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("missing-ref.hevc");
+        let result = std::process::Command::new("ffmpeg")
+            .args(["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
+                "testsrc2=size=160x96:rate=30:duration=1", "-c:v", "libx265",
+                "-x265-params", "keyint=10:min-keyint=10:scenecut=0:bframes=0:ref=1:open-gop=0:repeat-headers=1:log-level=none",
+                "-f", "hevc", "-y"])
+            .arg(&path).output();
+        let Ok(result) = result else { return };
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let data = std::fs::read(path).unwrap();
+        let aus = split_aus(&data);
+        assert_eq!(aus.len(), 30);
+        assert!(nals(aus[10]).any(|(_, k, _)| k == 32));
+        let stats = Arc::new(VideoStats::default());
+        let mut dec = HevcDecoder::new(stats.clone());
+        for au in &aus[..3] {
+            assert!(dec.decode_latest(au, None).is_some());
+        }
+        // Omitir POC 3 sin avisar al decoder, igual que una pérdida invisible al RX.
+        for au in &aus[4..10] {
+            assert!(dec.decode_latest(au, None).is_none());
+        }
+        assert!(stats.recovering.load(Ordering::Acquire));
+        assert_eq!(stats.frames_decoded.load(Ordering::Relaxed), 3);
+        assert!(dec.last_full_frame().is_none());
+        let mut clean = HevcDecoder::new(Arc::new(VideoStats::default()));
+        for au in &aus[10..20] {
+            let frame = dec.decode_latest(au, None).unwrap();
+            assert_eq!(frame.rgb, clean.decode_latest(au, None).unwrap().rgb);
+        }
+        assert!(!stats.recovering.load(Ordering::Acquire));
+        dec.discontinuity();
+        assert!(dec.decode_latest(aus[19], None).is_none());
+        assert!(dec.decode_latest(aus[20], None).is_some());
     }
 
     #[test]

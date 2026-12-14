@@ -65,7 +65,9 @@ Significa que el mando se mueve (Cometa lo ve por HID en la Legion Go) pero XInp
 
 Otros puntos: los botones traseros de la Legion (Y1–Y3, M2, M3) no llegan por XInput y no están mapeados. Si el mando se desconecta, los sticks pasan a neutro y el teclado queda como respaldo.
 
-## 6. No hay vídeo o la pantalla está en negro
+## 6. El vídeo se ve a bloques o la pantalla está en negro
+
+Si ves mosaicos grises y el mensaje `Could not find ref with POC`, FFmpeg no tiene una imagen de referencia que necesita para reconstruir las siguientes. Cometa 1.0.3 descarta las imágenes dañadas detectadas y pide una referencia nueva. Durante la recuperación, la última imagen puede estar congelada. Espera a que se estabilice antes de iniciar el despegue. Si persiste, guarda el diagnóstico de **F3**. Incluye los contadores de errores y descartes. Evita compartir el registro completo, que puede contener datos privados.
 
 - **Vídeo detenido tras unos segundos:** pulsa **K** para pedir un fotograma clave. El HUD avisa «Vídeo detenido · pulsa K para recuperarlo» pasados 1,5 s sin frames.
 - **Nunca llega vídeo:** comprueba que has extraído todo el ZIP de Windows. Las DLL de FFmpeg (build `win64-gpl-shared`) deben estar **junto al ejecutable**. En Ajustes › Sistema › Acerca de aparece qué librerías encuentra. Sin la feature de FFmpeg el decodificador es nulo.

@@ -61,7 +61,7 @@ pub fn frame_payload(pkts: &[(u16, Vec<u8>)]) -> Option<Vec<u8>> {
     }
     let pmin = *count.keys().min().unwrap();
     let pmax = *count.keys().max().unwrap();
-    if (pmax - pmin + 1) as usize != count.len() {
+    if usize::from(pmax - pmin) + 1 != count.len() {
         return None;
     }
     if (pmin..pmax).any(|p| count.get(&p).copied().unwrap_or(0) < 2) {
@@ -336,6 +336,7 @@ pub struct VideoStats {
     pub frames_decoded: AtomicU64,
     pub decode_errors: AtomicU64,
     pub corrupt_frames: AtomicU64,
+    pub recovering: AtomicBool,
     pub last_error: Mutex<String>,
     /// Ruta hw del decoder en vivo: 0 = software, 1 = d3d11va (heartbeat hw=).
     pub hw_mode: AtomicU8,
@@ -347,6 +348,7 @@ impl Default for VideoStats {
             frames_decoded: AtomicU64::new(0),
             decode_errors: AtomicU64::new(0),
             corrupt_frames: AtomicU64::new(0),
+            recovering: AtomicBool::new(false),
             last_error: Mutex::new(String::new()),
             hw_mode: AtomicU8::new(0),
         }
@@ -355,6 +357,8 @@ impl Default for VideoStats {
 
 /// Decoder HEVC (implementación ffmpeg en `decode.rs`; nula sin la feature `ffmpeg`).
 pub trait Decoder: Send {
+    /// Se perdió parte de la cadena, antes de entregar el siguiente AU.
+    fn discontinuity(&mut self) {}
     /// Decodifica Annex-B (todo, la cadena de referencias lo exige) y convierte solo el
     /// frame más reciente a RGB24, escalado a `size_for` si se pide (w, h, rápido).
     fn decode_latest(&mut self, es: &[u8], size_for: Option<(u32, u32, bool)>) -> Option<RgbFrame>;
@@ -388,11 +392,16 @@ enum RecItem {
 
 type PhotoReply = mpsc::Sender<Option<RgbFrame>>;
 
+struct DecodeItem {
+    es: Vec<u8>,
+    gap: bool,
+}
+
 /// Hilo dedicado de decode HEVC desacoplado del bucle RX de UDP.
 /// Cola acotada que tira el chunk sin procesar más viejo si el decode se atrasa:
 /// latencia glass-to-glass baja sin frenar nunca los ACK de SWUDP.
 pub struct VideoWorker {
-    queue: Arc<Mutex<VecDeque<Vec<u8>>>>,
+    queue: Arc<Mutex<VecDeque<DecodeItem>>>,
     cond: Arc<Condvar>,
     stop: Arc<AtomicBool>,
     pub stats: Arc<VideoStats>,
@@ -492,7 +501,12 @@ impl VideoWorker {
                             }
                             q.pop_front()
                         };
-                        let Some(es) = item else { continue };
+                        let Some(DecodeItem { es, gap }) = item else {
+                            continue;
+                        };
+                        if gap {
+                            decoder.discontinuity();
+                        }
                         // El reensamblador emite frames completos: marcar el límite para el
                         // parser de FFmpeg y que suelte la última imagen de la ráfaga ya.
                         let mut data = es;
@@ -624,6 +638,10 @@ impl VideoWorker {
     }
 
     pub fn submit(&self, es: Vec<u8>) {
+        self.submit_with_gap(es, false);
+    }
+
+    pub(crate) fn submit_with_gap(&self, es: Vec<u8>, mut gap: bool) {
         if es.is_empty() || self.stop.load(Ordering::SeqCst) {
             return;
         }
@@ -651,11 +669,11 @@ impl VideoWorker {
             // corte limpio de un instante en vez de basura durante minutos.
             let dropped = q.len();
             q.clear();
-            self.queue_drops
-                .fetch_add(dropped as u64 + 1, Ordering::SeqCst);
+            self.queue_drops.fetch_add(dropped as u64, Ordering::SeqCst);
+            gap = true;
             self.needs_keyframe.store(true, Ordering::SeqCst);
         }
-        q.push_back(es);
+        q.push_back(DecodeItem { es, gap });
         self.cond.notify_one();
     }
 
@@ -818,7 +836,8 @@ mod tests {
         for i in 0..5 {
             w.submit(vec![i as u8; 10]);
         }
-        assert!(w.queue_drops.load(Ordering::SeqCst) >= 3);
+        assert_eq!(w.queue_drops.load(Ordering::SeqCst), 4);
+        assert!(w.queue.lock().unwrap().front().unwrap().gap);
         assert!(
             w.take_keyframe_request(),
             "tras descartar un GOP hay que pedir keyframe"

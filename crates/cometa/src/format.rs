@@ -485,6 +485,13 @@ pub fn warning_message(snap: Option<&Snapshot>, batt_land_soc: u8) -> (String, T
             }
         }
     }
+    if s.stage == Stage::Live && s.video_recovering {
+        return (
+            "Recuperando vídeo · Espera una imagen estable".into(),
+            Tone::Warn,
+            false,
+        );
+    }
     if s.stage == Stage::Live && !s.dry && !s.pad_connected {
         return (
             if neo_keyboard(s) {
@@ -669,6 +676,9 @@ pub fn preflight_block_with_options(
         if b.soc <= settings.batt_land_soc {
             return Some(format!("Batería {}% demasiado baja para despegar", b.soc));
         }
+    }
+    if snap.video_recovering {
+        return Some("Recuperando vídeo · Espera una imagen estable".into());
     }
     // Los bloqueos obligatorios tienen prioridad sobre la confirmación de GPS.
     if let Some(h) = &snap.link_health {
@@ -1063,6 +1073,26 @@ mod tests {
             s.method = method.into();
             assert!(preflight_block(&s).unwrap().contains("mando"));
         }
+    }
+
+    #[test]
+    fn damaged_video_takes_priority_over_keyboard_and_missing_home() {
+        let mut s = demo_snapshot();
+        s.home = None;
+        s.pad_connected = false;
+        s.video_recovering = true;
+        let st = Settings::default();
+        assert!(
+            matches!(takeoff_gate(&s, &st), TakeoffGate::Blocked(why) if why.contains("vídeo"))
+        );
+        s.video_recovering = false;
+        assert_eq!(
+            takeoff_gate(&s, &st),
+            TakeoffGate::Confirm(TakeoffConsent {
+                keyboard: true,
+                no_gps: true
+            })
+        );
     }
 
     #[test]
