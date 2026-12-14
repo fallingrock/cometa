@@ -88,6 +88,7 @@ pub fn history(app: &mut CometaApp, ui: &mut Ui) {
 fn master(app: &mut CometaApp, ui: &mut Ui) {
     if let Some(live) = app.journal.live.clone() {
         if row(ui, &live, true, app.missions.following).clicked() {
+            app.missions.clear_selection();
             app.missions.following = true;
             app.missions.map.fit(&live);
         }
@@ -285,11 +286,14 @@ fn detail(app: &mut CometaApp, ui: &mut Ui) {
                         open_path(&path);
                     }
                 }
-                for (i, path) in m.videos.iter().enumerate() {
+                for (i, clip) in m.videos.iter().enumerate() {
+                    let Some(track) = clip.primary() else {
+                        continue;
+                    };
                     if widgets::pill_button(ui, &format!("MP4 · {:02}", i + 1), Kind::Ghost, true)
                         .clicked()
                     {
-                        open_path(path);
+                        open_path(&track.path);
                     }
                 }
             });

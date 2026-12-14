@@ -1675,3 +1675,15 @@ Error en análisis forestal	Vegetation analysis failed	Échec de l’analyse de 
 Analizando…	Analysing…	Analyse…	Analyse läuft…	Анализ…	Analitzant…	正在分析…
 Antigüedad de telemetría (ms)	Telemetry age (ms)	Âge de la télémétrie (ms)	Alter der Telemetrie (ms)	Возраст телеметрии (мс)	Antiguitat de la telemetria (ms)	距上次遥测（毫秒）
 Filas omitidas: ~	Skipped rows: ~	Lignes ignorées : ~	Übersprungene Zeilen: ~	Пропущено строк: ~	Files omeses: ~	已跳过 ~ 行
+Altitud	Altitude	Altitude	Höhe	Высота	Altitud	高度
+Limpia	Clean	Sans HUD	Ohne HUD	Без HUD	Neta	原始画面
+Sin vídeo en este intervalo	No video in this interval	Aucune vidéo sur cet intervalle	Kein Video in diesem Zeitraum	В этом интервале нет видео	Sense vídeo en aquest interval	此时段没有视频
+No se puede leer esta grabación	Unable to read this recording	Impossible de lire cet enregistrement	Aufnahme kann nicht gelesen werden	Не удаётся прочитать запись	No es pot llegir aquest enregistrament	无法读取此录像
+Sin fotograma en este instante	No frame at this time	Aucune image à cet instant	Kein Bild zu diesem Zeitpunkt	В этот момент нет кадра	No hi ha cap fotograma en aquest instant	此刻没有画面
+No se pudo arrancar el decodificador de vídeo	Could not start the video decoder	Impossible de lancer le décodeur vidéo	Videodecoder konnte nicht gestartet werden	Не удалось запустить видеодекодер	No s'ha pogut iniciar el descodificador de vídeo	无法启动视频解码器
+Hora aproximada	Approximate time	Heure approximative	Ungefähre Zeit	Примерное время	Hora aproximada	时间为估算值
+Grabación parcial	Partial recording	Enregistrement partiel	Unvollständige Aufnahme	Неполная запись	Enregistrament parcial	录像不完整
+Datos del fotograma	Frame data	Données de l’image	Bilddaten	Данные кадра	Dades del fotograma	帧数据
+Datos de la misión	Mission data	Données de la mission	Missionsdaten	Данные задания	Dades de la missió	任务数据
+Edad telemetría	Telemetry age	Âge télémétrie	Datenalter	Давность данных	Edat telemetria	遥测时差
+Sin telemetría en este instante	No telemetry at this time	Pas de télémétrie à cet instant	Keine Telemetrie zu diesem Zeitpunkt	В этот момент нет телеметрии	Sense telemetria en aquest instant	此刻没有遥测数据

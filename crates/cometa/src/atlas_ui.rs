@@ -142,11 +142,9 @@ impl Center {
                 self.history.insert(0, entry.clone());
             }
             if let Some(active) = &self.chosen {
-                if let Some(latest) = self
-                    .history
-                    .iter()
-                    .find(|m| m.id == active.id && m.last() != active.last())
-                {
+                if let Some(latest) = self.history.iter().find(|m| {
+                    m.id == active.id && m.standalone.is_none() && m.last() != active.last()
+                }) {
                     self.choose(latest.clone());
                 }
             }

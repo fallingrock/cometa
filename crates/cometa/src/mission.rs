@@ -17,6 +17,8 @@ use std::{
 };
 
 use cometa_core::replay;
+mod clips;
+use clips::{Clip, Recording};
 pub use cometa_core::replay::ReplaySample as Sample;
 
 #[derive(Clone)]
@@ -35,7 +37,9 @@ pub struct Mission {
     #[serde(skip)]
     pub photos: Vec<Photo>,
     #[serde(skip)]
-    pub videos: Vec<PathBuf>,
+    pub videos: Vec<Clip>,
+    #[serde(skip)]
+    pub standalone: Option<Recording>,
     #[serde(skip)]
     pub csv_path: Option<PathBuf>,
     #[serde(skip)]
@@ -84,10 +88,12 @@ impl Mission {
             .unwrap_or_else(|| display(self.first()))
     }
     pub fn first(&self) -> f64 {
-        self.samples.first().map_or(0., |s| s.time)
+        self.standalone
+            .as_ref()
+            .map_or_else(|| self.samples.first().map_or(0., |s| s.time), |r| r.start)
     }
     pub fn last(&self) -> f64 {
-        self.samples.last().map_or(0., |s| s.time)
+        self.samples.last().map_or_else(|| self.first(), |s| s.time)
     }
     pub fn sightings(&self) -> usize {
         self.photos
@@ -111,7 +117,10 @@ impl Mission {
         self.samples.iter().filter_map(|s| s.speed).reduce(f64::max)
     }
     pub fn duration(&self) -> String {
-        dt_text(replay::duration(&self.samples))
+        if self.standalone.is_some() && self.videos.is_empty() {
+            return "—".into();
+        }
+        dt_text(self.playback_duration())
     }
     pub fn segments(&self) -> Vec<Vec<Point>> {
         let mut lines = Vec::new();
@@ -196,11 +205,18 @@ impl Mission {
             .unwrap_or(root);
         self.photos.clear();
         self.videos.clear();
+        if let Some(recording) = self.standalone.clone() {
+            self.open_standalone(&recording);
+            return;
+        }
         // The journal samples at 1 Hz. Include photos taken after the last
         // sampled second, even when their timestamp crosses a second boundary.
         let between = |v: f64| v >= self.first().floor() && v < self.last() + 1.;
         let mut photos = vec![];
-        let mut videos = vec![];
+        let mut videos: Vec<_> = Recording::all(root)
+            .filter(|v| v.belongs(self))
+            .map(|r| r.open(self.first()))
+            .collect();
         for entry in entries(root) {
             let Some(file) = entry.file_name().and_then(|n| n.to_str()) else {
                 continue;
@@ -224,14 +240,6 @@ impl Mission {
                     model: String::new(),
                     confidence: None,
                 });
-            }
-            if file
-                .strip_prefix("video-")
-                .and_then(|v| local_time(v, "%Y%m%d-%H%M%S-%3f"))
-                .is_some_and(between)
-                && entry.join("hud.mp4").is_file()
-            {
-                videos.push(entry);
             }
         }
         for folder in entries(&root.join("avistamientos")) {
@@ -257,7 +265,7 @@ impl Mission {
         }
         photos.sort_by(|a, b| a.time.total_cmp(&b.time));
         self.photos = photos;
-        videos.sort();
+        videos.sort_by(|a, b| a.offset.total_cmp(&b.offset));
         self.videos = videos;
     }
 }
@@ -304,7 +312,16 @@ pub fn history(root: &Path) -> Vec<Mission> {
             list.push(m);
         }
     }
-    list.sort_by(|a, b| b.first().total_cmp(&a.first()));
+    for recording in Recording::all(root) {
+        if !list.iter().any(|m| recording.belongs(m)) {
+            list.push(recording.standalone());
+        }
+    }
+    list.sort_by(|a, b| {
+        b.first()
+            .total_cmp(&a.first())
+            .then_with(|| a.id.cmp(&b.id))
+    });
     list
 }
 

@@ -1,299 +1,476 @@
-//! Reproductor sincronizado de misiones (vídeo MP4/HEVC + telemetría CSV).
-//! Sustituye el marcador de la pestaña Misiones → Reproductor (Fase 4).
-
-use crate::app::CometaApp;
-use crate::i18n::t;
-use crate::theme::*;
-use crate::widgets::{self, Kind};
-use cometa_core::mp4_reader::{MediaSession, VideoFrame};
-use cometa_core::replay;
+//! Local mission review. The only clock is the elapsed time shared with Charts.
+//! One worker holds one decoder. Changing mission, track or clip retires the
+//! receiver, so a late reply can never appear in a different session.
+use crate::{
+    app::CometaApp,
+    i18n::t,
+    mission::{dt_text, Mission, Sample},
+    theme::*,
+    widgets::{self, Kind},
+};
+use cometa_core::{
+    mp4_reader::{VideoFrame, VideoReader},
+    replay,
+};
 use egui::{ColorImage, CornerRadius, Rect, RichText, Stroke, TextureHandle, Ui, Vec2};
-use std::path::PathBuf;
-use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::{
+    path::{Path, PathBuf},
+    sync::mpsc,
+    time::{Duration, Instant},
+};
 
-/// Estado del reproductor sincronizado en `CometaApp`.
-pub struct MissionPlayer {
-    loaded_id: Option<String>,
-    session: MediaSession,
-    pub time_s: f64,
-    pub playing: bool,
-    pub speed: f64,
-    last_tick: Option<Instant>,
-    frame_tex: Option<TextureHandle>,
-    last_decoded_t: f64,
-    last_failed_t: Option<f64>,
-    decoding: bool,
-    gen: u64,
-    tx: mpsc::Sender<(u64, f64, Result<VideoFrame, String>)>,
-    rx: mpsc::Receiver<(u64, f64, Result<VideoFrame, String>)>,
-    error: String,
+struct Worker {
+    path: PathBuf,
+    tx: mpsc::SyncSender<f64>,
+    rx: mpsc::Receiver<Result<VideoFrame, String>>,
+    pending: Option<f64>,
 }
 
-impl Default for MissionPlayer {
-    fn default() -> Self {
-        let (tx, rx) = mpsc::channel();
-        Self {
-            loaded_id: None,
-            session: MediaSession::default(),
-            time_s: 0.0,
-            playing: false,
-            speed: 1.0,
-            last_tick: None,
-            frame_tex: None,
-            last_decoded_t: -10.0,
-            last_failed_t: None,
-            decoding: false,
-            gen: 0,
+impl Worker {
+    fn new(path: &Path, ctx: &egui::Context) -> Result<Self, String> {
+        let path = path.to_owned();
+        let file = path.clone();
+        let ctx = ctx.clone();
+        let (tx, requests) = mpsc::sync_channel::<f64>(1);
+        let (done, rx) = mpsc::sync_channel(1);
+        std::thread::Builder::new()
+            .name("cometa-player".into())
+            .spawn(move || {
+                let mut reader = None;
+                while let Ok(at) = requests.recv() {
+                    let frame = (|| {
+                        if reader.is_none() {
+                            reader = Some(VideoReader::open(&file)?);
+                        }
+                        reader.as_mut().unwrap().frame_at(at)
+                    })();
+                    if frame.is_err() {
+                        reader = None;
+                    }
+                    if done.send(frame).is_err() {
+                        break;
+                    }
+                    ctx.request_repaint();
+                }
+            })
+            .map_err(|_| "No se pudo arrancar el decodificador de vídeo")?;
+        Ok(Self {
+            path,
             tx,
             rx,
-            error: String::new(),
-        }
+            pending: None,
+        })
     }
 }
 
+#[derive(Default)]
+pub struct MissionPlayer {
+    identity: Option<(String, u64)>,
+    playing: bool,
+    speed_index: usize,
+    hud: bool,
+    last_tick: Option<Instant>,
+    worker: Option<Worker>,
+    texture: Option<TextureHandle>,
+    shown_pts: Option<f64>,
+    completed: Option<f64>,
+    error: Option<String>,
+}
+
+const SPEEDS: [(&str, f64); 3] = [("1×", 1.), ("0.5×", 0.5), ("2×", 2.)];
+
 impl MissionPlayer {
-    fn ensure_loaded(&mut self, mission_id: &str, video: Option<PathBuf>) {
-        if self.loaded_id.as_deref() == Some(mission_id) {
-            return;
-        }
-        self.gen = self.gen.wrapping_add(1);
-        self.loaded_id = Some(mission_id.to_string());
-        self.session = MediaSession::open(video.as_deref(), None);
-        self.time_s = 0.0;
+    fn clear(&mut self) {
+        self.texture = None;
+        self.shown_pts = None;
+        self.completed = None;
+        self.error = None;
+    }
+    pub fn suspend(&mut self) {
         self.playing = false;
         self.last_tick = None;
-        self.frame_tex = None;
-        self.last_decoded_t = -10.0;
-        self.last_failed_t = None;
-        self.decoding = false;
-        self.error.clear();
+        self.worker = None;
+        self.clear();
     }
-
-    fn poll(&mut self, ctx: &egui::Context) {
-        while let Ok((gen, target, res)) = self.rx.try_recv() {
-            if gen != self.gen {
-                continue;
-            }
-            self.decoding = false;
-            match res {
-                Ok(vf) => {
-                    self.error.clear();
-                    self.last_failed_t = None;
-                    self.last_decoded_t = vf.time_s;
-                    let img =
-                        ColorImage::from_rgb([vf.width as usize, vf.height as usize], &vf.rgb);
-                    self.frame_tex = Some(ctx.load_texture(
-                        "mission-player-frame",
-                        img,
-                        egui::TextureOptions::LINEAR,
-                    ));
-                }
-                Err(e) => {
-                    self.last_failed_t = Some(target);
-                    self.error = e;
-                }
-            }
+    fn select(&mut self, mission: &Mission, revision: u64) {
+        if self
+            .identity
+            .as_ref()
+            .is_none_or(|(id, r)| id != &mission.id || *r != revision)
+        {
+            self.suspend();
+            self.identity = Some((mission.id.clone(), revision));
+            self.hud = false;
         }
-        if self.playing && self.session.duration_s > 0.0 {
+    }
+    fn advance(&mut self, time: &mut f64, duration: f64, ctx: &egui::Context) {
+        *time = time.clamp(0., duration);
+        if self.playing {
             let now = Instant::now();
-            if let Some(prev) = self.last_tick {
-                let dt = now.duration_since(prev).as_secs_f64() * self.speed;
-                self.time_s = (self.time_s + dt).min(self.session.duration_s);
-                if self.time_s >= self.session.duration_s {
-                    self.playing = false;
-                }
+            if let Some(last) = self.last_tick {
+                let delta = now.duration_since(last).as_secs_f64() * SPEEDS[self.speed_index].1;
+                *time = (*time + delta).min(duration);
             }
+            self.playing = *time < duration;
             self.last_tick = Some(now);
-            ctx.request_repaint_after(Duration::from_millis(33));
+            ctx.request_repaint_after(Duration::from_millis(32));
         } else {
             self.last_tick = None;
         }
-        let failed_here = self
-            .last_failed_t
-            .is_some_and(|ft| (self.time_s - ft).abs() < 0.25);
-        if !self.decoding
-            && !failed_here
-            && self.session.video_path.is_some()
-            && (self.time_s - self.last_decoded_t).abs() >= 0.25
-        {
-            self.decoding = true;
-            let gen = self.gen;
-            let session = self.session.clone();
-            let target = self.time_s;
-            let tx = self.tx.clone();
-            if std::thread::Builder::new()
-                .name("cometa-player-decode".into())
-                .spawn(move || {
-                    let _ = tx.send((gen, target, session.frame_at(target)));
-                })
-                .is_err()
-            {
-                self.decoding = false;
-                self.last_failed_t = Some(target);
-                self.error = "No se pudo arrancar el decodificador de vídeo".into();
-            } else {
-                ctx.request_repaint_after(Duration::from_millis(50));
+    }
+    fn seek(&mut self, time: &mut f64, target: f64) {
+        self.playing = false;
+        self.last_tick = None;
+        *time = target;
+        self.clear();
+    }
+    fn load(&mut self, path: &Path, at: f64, ctx: &egui::Context) -> Result<(), String> {
+        if self.worker.as_ref().is_none_or(|w| w.path != path) {
+            self.clear();
+            self.worker = Some(Worker::new(path, ctx)?);
+        }
+        let worker = self.worker.as_mut().unwrap();
+        let tolerance = if self.playing { 0.20 } else { 0.000_001 };
+        if let Some(request) = worker.pending {
+            match worker.rx.try_recv() {
+                Ok(result) => {
+                    worker.pending = None;
+                    if (at - request).abs() <= tolerance {
+                        self.completed = Some(request);
+                        let frame = result?;
+                        self.error = None;
+                        self.shown_pts = Some(frame.time_s);
+                        let image = ColorImage::from_rgb(
+                            [frame.width as usize, frame.height as usize],
+                            &frame.rgb,
+                        );
+                        if let Some(tex) = &mut self.texture {
+                            tex.set(image, egui::TextureOptions::LINEAR);
+                        } else {
+                            self.texture = Some(ctx.load_texture(
+                                "mission-frame",
+                                image,
+                                egui::TextureOptions::LINEAR,
+                            ));
+                        }
+                    }
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    return Err("No se puede leer esta grabación".into())
+                }
+                Err(mpsc::TryRecvError::Empty) => (),
             }
         }
+        if self
+            .completed
+            .is_some_and(|last| (last - at).abs() > tolerance)
+        {
+            self.texture = None;
+            self.shown_pts = None;
+            self.error = None;
+        }
+        let interval = if self.error.is_some() && self.playing {
+            0.2
+        } else {
+            0.000_001
+        };
+        if worker.pending.is_none()
+            && self
+                .completed
+                .is_none_or(|last| (last - at).abs() > interval)
+        {
+            worker
+                .tx
+                .try_send(at)
+                .map_err(|_| "No se puede leer esta grabación")?;
+            worker.pending = Some(at);
+        }
+        if worker.pending.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(45));
+        }
+        Ok(())
+    }
+    fn poll(&mut self, m: &Mission, at: f64, ctx: &egui::Context) {
+        let Some((clip, track)) = m.clip_at(at, self.hud) else {
+            self.worker = None;
+            self.clear();
+            return;
+        };
+        let local = at - clip.offset;
+        if let Err(message) = self.load(&track.path, local, ctx) {
+            self.clear();
+            self.completed = Some(local);
+            self.error = Some(message);
+        }
+    }
+    fn reading(&self, m: &Mission, at: f64) -> (Option<Sample>, bool) {
+        if let Some((clip, _)) = m.clip_at(at, self.hud) {
+            if let Some(pts) = self.shown_pts {
+                if let Some(frame) = clip.frame_data(pts) {
+                    return (Some(frame), true);
+                }
+                return (replay::sample_at(&m.samples, clip.offset + pts), false);
+            }
+        }
+        (replay::sample_at(&m.samples, at), false)
     }
 }
 
-/// Dibuja la vista Reproductor dentro de `Misiones → Reproductor`.
+fn fit_aspect(bounds: Rect, size: Vec2) -> Rect {
+    if size.x <= 0. || size.y <= 0. {
+        return bounds;
+    }
+    let scale = (bounds.width() / size.x).min(bounds.height() / size.y);
+    Rect::from_center_size(bounds.center(), size * scale)
+}
+
 pub fn show(app: &mut CometaApp, ui: &mut Ui) {
-    let selected = if app.missions.following {
+    let center = &mut app.missions;
+    let selected = if center.following {
         app.journal.live.as_ref()
     } else {
-        app.missions.chosen.as_deref()
+        center.chosen.as_deref()
     };
-
-    let Some(mission) = selected else {
-        widgets::card(ui, G1, G2, |ui| {
-            ui.set_min_height(120.0);
-            ui.vertical_centered(|ui| {
-                ui.add_space(SPACE_4);
-                ui.label(
-                    RichText::new(t("Elige una misión del historial para reproducirla"))
-                        .font(head(FONT_SUB))
-                        .color(MUT),
-                );
+    let p = &mut app.player;
+    let Some(m) = selected else {
+        p.suspend();
+        if center.is_loading() {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(t("Cargando misión…"));
             });
-        });
+        } else {
+            ui.colored_label(MUT, t("Elige una misión del historial para reproducirla"));
+            if widgets::pill_button(ui, "Abrir CSV…", Kind::Primary, true).clicked() {
+                app.pick_replay();
+            }
+        }
         return;
     };
+    let time = &mut center.cursor_s;
+    p.select(m, center.selection);
+    let dur = m.playback_duration();
+    p.advance(time, dur, ui.ctx());
+    ui.spacing_mut().item_spacing.y = SPACE_2;
+    ui.horizontal(|ui| {
+        widgets::chip(
+            ui,
+            if center.following {
+                "En directo"
+            } else {
+                "Reproductor"
+            },
+            Tone::Quiet,
+            22.,
+            mono(FONT_LABEL),
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if widgets::pill_button(ui, "Gráficas", Kind::Ghost, !m.samples.is_empty()).clicked() {
+                center.page = crate::atlas_ui::Page::Charts;
+            }
+            ui.add(egui::Label::new(RichText::new(m.title()).font(head(FONT_BODY))).truncate())
+                .on_hover_text(m.title());
+        });
+    });
 
-    let video = mission.videos.first().cloned();
-    app.player
-        .ensure_loaded(&format!("{}-{}", mission.id, app.missions.selection), video);
-    app.player.session.duration_s = app
-        .player
-        .session
-        .duration_s
-        .max(replay::duration(&mission.samples));
-    app.player.time_s = app.missions.cursor_s;
-    app.player.poll(ui.ctx());
+    let width = ui.available_width();
+    let height = if m.videos.is_empty() {
+        70.
+    } else {
+        let max_h = (ui.ctx().content_rect().height() - 394.).clamp(154., 480.);
+        (width * 9. / 16.).min(max_h)
+    };
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), egui::Sense::hover());
 
-    // 1. Lienzo de vídeo 16:9 (o tarjeta de telemetría sola si no hay vídeo).
-    let avail_w = ui.available_width();
-    let video_h = (avail_w * 9.0 / 16.0).clamp(180.0, 380.0);
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(avail_w, video_h), egui::Sense::hover());
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+        if widgets::pill_button(
+            ui,
+            if p.playing { "Pausa" } else { "Reproducir" },
+            Kind::Primary,
+            dur > 0.,
+        )
+        .clicked()
+        {
+            if !p.playing && *time >= dur {
+                p.seek(time, 0.);
+            }
+            p.playing = !p.playing;
+            p.last_tick = None;
+            ui.ctx().request_repaint();
+        }
+        if widgets::pill_button(ui, "Inicio", Kind::Ghost, dur > 0.).clicked() {
+            p.seek(time, 0.);
+        }
+        for idx in [1, 0, 2] {
+            if widgets::pill_button(
+                ui,
+                SPEEDS[idx].0,
+                if p.speed_index == idx {
+                    Kind::Selected
+                } else {
+                    Kind::Ghost
+                },
+                dur > 0.,
+            )
+            .clicked()
+            {
+                p.speed_index = idx;
+            }
+        }
+        if !m.videos.is_empty() {
+            for (label, hud) in [("Limpia", false), ("HUD", true)] {
+                let available = m.videos.iter().any(|clip| {
+                    let track = if hud { &clip.hud } else { &clip.clean };
+                    track.as_ref().is_some_and(|t| t.duration > 0.)
+                });
+                if widgets::pill_button(
+                    ui,
+                    label,
+                    if p.hud == hud && available {
+                        Kind::Selected
+                    } else {
+                        Kind::Ghost
+                    },
+                    available,
+                )
+                .clicked()
+                {
+                    p.hud = hud;
+                }
+            }
+        }
+    });
+    ui.horizontal(|ui| {
+        ui.spacing_mut().slider_width = (ui.available_width() - 156.).max(60.);
+        let mut current = *time;
+        let response = ui.add_enabled(
+            dur > 0.,
+            egui::Slider::new(&mut current, 0.0..=dur)
+                .show_value(false)
+                .smart_aim(false)
+                .max_decimals(3),
+        );
+        if response.changed() {
+            p.seek(time, current);
+        }
+        ui.label(
+            RichText::new(format!("{} / {}", dt_text(*time), dt_text(dur)))
+                .font(mono(FONT_CAPTION))
+                .color(TXT),
+        );
+    });
+    // The transport can move this frame. Resolve the file and texture after it.
+    p.poll(m, *time, ui.ctx());
+    let active = m.clip_at(*time, p.hud);
     let painter = ui.painter_at(rect);
     painter.rect(
         rect,
         CornerRadius::same(RADIUS_PANEL),
         G1,
-        Stroke::new(1.0, G2),
+        Stroke::new(1., G2),
         egui::StrokeKind::Inside,
     );
-    if let Some(tex) = &app.player.frame_tex {
-        let img_rect = fit_aspect(rect, tex.resolution_vec2());
+    if let Some(tex) = &p.texture {
         painter.image(
             tex.id(),
-            img_rect,
-            Rect::from_min_max(egui::Pos2::ZERO, egui::Pos2::new(1.0, 1.0)),
+            fit_aspect(rect, tex.resolution_vec2()),
+            Rect::from_min_max(egui::Pos2::ZERO, egui::Pos2::new(1., 1.)),
             egui::Color32::WHITE,
         );
     } else {
-        let msg = if app.player.session.video_path.is_none() {
-            t("Misión solo con telemetría (sin grabación de vídeo)")
-        } else if !app.player.error.is_empty() {
-            &app.player.error
+        let msg = if m.videos.is_empty() {
+            "Misión solo con telemetría (sin grabación de vídeo)"
+        } else if m.videos.iter().all(|v| v.primary().is_none()) {
+            "No se puede leer esta grabación"
+        } else if active.is_none() {
+            "Sin vídeo en este intervalo"
         } else {
-            t("Decodificando fotograma…")
+            p.error.as_deref().unwrap_or("Decodificando fotograma…")
         };
         painter.text(
             rect.center(),
             egui::Align2::CENTER_CENTER,
-            msg,
+            t(msg),
             proportional(FONT_BODY),
-            MUT,
+            if p.error.is_some() { AMB } else { MUT },
         );
     }
-
-    ui.add_space(SPACE_2);
-
-    // 2. Barra de transporte: Play/Pausa, timeline, velocidad.
-    let dur = app.player.session.duration_s.max(0.1);
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().interact_size.y = CONTROL_H_SM;
-        let play_lbl = if app.player.playing {
-            "Pausa"
-        } else {
-            "Reproducir"
-        };
-        if widgets::pill_button(
-            ui,
-            play_lbl,
-            Kind::Primary,
-            app.player.session.duration_s > 0.0,
-        )
-        .clicked()
-        {
-            app.player.playing = !app.player.playing;
-        }
-        if widgets::pill_button(ui, "Inicio", Kind::Ghost, true).clicked() {
-            app.player.time_s = 0.0;
-            app.player.last_decoded_t = -10.0;
-            app.player.last_failed_t = None;
-        }
-        for (lbl, spd) in [("0.5×", 0.5), ("1×", 1.0), ("2×", 2.0)] {
-            let kind = if (app.player.speed - spd).abs() < 0.01 {
-                Kind::Selected
+    let (reading, from_frame) = p.reading(m, *time);
+    if let Some((clip, track)) = active {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = 18.;
+            let label = if clip.hud.as_ref().is_some_and(|h| h.path == track.path) {
+                "HUD"
             } else {
-                Kind::Normal
+                "Limpia"
             };
-            if widgets::pill_button(ui, lbl, kind, true).clicked() {
-                app.player.speed = spd;
-            }
-        }
-        ui.label(
-            RichText::new(format!("{:.1} s / {:.1} s", app.player.time_s, dur))
-                .font(mono(FONT_MONO_DATA))
-                .color(TXT),
-        );
-    });
-    ui.add(egui::Slider::new(&mut app.player.time_s, 0.0..=dur).show_value(false));
-
-    ui.add_space(SPACE_2);
-
-    // 3. Tarjeta de telemetría sincronizada en el instante actual.
-    app.missions.cursor_s = app.player.time_s;
-    if let Some(s) = replay::sample_at(&mission.samples, app.player.time_s) {
-        widgets::card(ui, G3, G2, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                for (title, v) in [
-                    ("Altitud (m)", s.altitude),
-                    ("Batería (%)", s.battery),
-                    ("Antigüedad de telemetría (ms)", s.link_age_ms),
-                    ("GPS", s.sats.map(f64::from)),
-                    ("m/s", s.speed),
-                ] {
-                    ui.label(
-                        RichText::new(format!(
-                            "{} {}",
-                            t(title),
-                            v.map_or_else(|| "—".into(), |v| format!("{v:.1}"))
-                        ))
+            ui.colored_label(MUT, t(label));
+            if let Some(pts) = p.shown_pts {
+                ui.label(
+                    RichText::new(format!("{} · {:.3} s", t("Fotograma"), pts))
                         .font(mono(FONT_LABEL)),
-                    );
-                }
-            });
+                );
+            }
+            if clip.estimated {
+                ui.colored_label(AMB, t("Hora aproximada"));
+            }
+            if clip.partial {
+                ui.colored_label(AMB, t("Grabación parcial"));
+            }
+            if from_frame {
+                ui.colored_label(GRN, t("Datos del fotograma"));
+            } else if reading.is_some() {
+                ui.colored_label(MUT, t("Datos de la misión"));
+            }
+        });
+    }
+    if let Some(s) = reading {
+        let val = |v: Option<f64>, decimals: usize, unit: &str| {
+            v.map_or_else(|| "—".into(), |n| format!("{n:.decimals$} {unit}"))
+        };
+        widgets::kpi_strip(
+            ui,
+            &[
+                ("Altitud", val(s.altitude, 1, "m"), TXT),
+                ("Velocidad", val(s.speed, 1, "m/s"), TXT),
+                (
+                    "Batería",
+                    val(s.battery, 0, "%"),
+                    if s.battery.is_some_and(|b| b <= 20.) {
+                        AMB
+                    } else {
+                        TXT
+                    },
+                ),
+                ("GPS", val(s.sats.map(f64::from), 0, "sat"), TXT),
+                ("Edad telemetría", val(s.link_age_ms, 0, "ms"), TXT),
+            ],
+        );
+        ui.horizontal_wrapped(|ui| {
+            if let Some([lat, lon]) = s.gps {
+                ui.label(
+                    RichText::new(format!("{lat:.6}, {lon:.6}"))
+                        .font(mono(FONT_LABEL))
+                        .color(MUT),
+                );
+            }
+            if let Some(deg) = s.yaw {
+                ui.label(
+                    RichText::new(format!(
+                        "{} {:.0}°",
+                        t("Rumbo"),
+                        deg.round().rem_euclid(360.)
+                    ))
+                    .font(mono(FONT_LABEL))
+                    .color(MUT),
+                );
+            }
         });
     } else {
-        ui.colored_label(MUT, t("Sin datos"));
+        ui.colored_label(MUT, t("Sin telemetría en este instante"));
     }
 }
 
-fn fit_aspect(bounds: Rect, size: Vec2) -> Rect {
-    if size.x <= 0.0 || size.y <= 0.0 {
-        return bounds;
-    }
-    let aspect = size.x / size.y;
-    let b_aspect = bounds.width() / bounds.height().max(1.0);
-    let draw_size = if aspect > b_aspect {
-        Vec2::new(bounds.width(), bounds.width() / aspect)
-    } else {
-        Vec2::new(bounds.height() * aspect, bounds.height())
-    };
-    Rect::from_center_size(bounds.center(), draw_size)
-}
+#[cfg(test)]
+mod tests;

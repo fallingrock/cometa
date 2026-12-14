@@ -6229,6 +6229,13 @@ impl eframe::App for CometaApp {
         self.controller
             .set_ui_modal(self.confirm.is_some() || self.menu_open || self.map_studio.open);
         self.handle_keys(&ctx);
+        if !self.menu_open
+            || self.menu_tab != Tab::Replay
+            || self.missions.page != crate::atlas_ui::Page::Player
+            || self.map_studio.open
+        {
+            self.player.suspend();
+        }
         self.write_keyboard(&ctx);
         // El menú, el estudio de mapas y el visor son superficies completas.
         if !self.menu_open && !self.immersive && !self.map_studio.open {

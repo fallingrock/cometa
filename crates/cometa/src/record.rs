@@ -26,6 +26,11 @@ struct Mark {
 #[derive(Serialize)]
 struct Sample {
     pts_ms: i64,
+    // UTC when Cometa received this display frame, not camera capture time.
+    received_unix_ms: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    journal_id: Option<String>,
+    sats: Option<u8>,
     dropped_pairs: u64,
     source: &'static str,
     battery: Option<u8>,
@@ -147,6 +152,9 @@ pub fn capture(app: &mut CometaApp, now: Instant) {
         .filter(|_| live && (!crsf || s.osd_age_s.is_some()));
     let mut data = Sample {
         pts_ms: 0,
+        received_unix_ms: chrono::Utc::now().timestamp_millis() - now.elapsed().as_millis() as i64,
+        journal_id: app.journal.live.as_ref().map(|m| m.id.clone()),
+        sats: osd.map(|o| o.sats),
         dropped_pairs: 0,
         source: match (external, s.method.as_str()) {
             (true, _) => "HDMI",
@@ -418,6 +426,9 @@ mod tests {
         for n in 0..24 {
             let data = Sample {
                 pts_ms: n * 40 + if n > 10 { 50 } else { 0 },
+                received_unix_ms: 1_791_794_520_000 + n * 40 + if n > 10 { 50 } else { 0 },
+                journal_id: None,
+                sats: None,
                 dropped_pairs: 0,
                 source: "TEST",
                 battery: Some(73),

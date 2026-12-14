@@ -1,0 +1,263 @@
+//! Resolve Cometa's paired recordings from their local folders. Paths supplied
+//! by a recording's metadata are never opened.
+use super::{entries, local_time, Mission, Sample};
+use cometa_core::mp4_reader::probe_duration_s;
+use serde::Deserialize;
+use std::{
+    io::{BufRead, BufReader, Read},
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+#[derive(Deserialize)]
+struct Row {
+    pts_ms: i64,
+    received_unix_ms: Option<i64>,
+    journal_id: Option<String>,
+    gps_lat_lon: Option<[f64; 2]>,
+    battery: Option<f64>,
+    heading_deg: Option<f64>,
+    altitude_m: Option<f64>,
+    speed_ms: Option<f64>,
+    rx_age_s: Option<f64>,
+    sats: Option<u8>,
+}
+impl Row {
+    fn sample(self) -> Sample {
+        let mut s = Sample {
+            time: self.pts_ms as f64 / 1000.,
+            gps: self.gps_lat_lon,
+            altitude: self.altitude_m,
+            battery: self.battery,
+            speed: self.speed_ms,
+            link_age_ms: self.rx_age_s.map(|age| age * 1000.),
+            sats: self.sats,
+            yaw: self.heading_deg,
+            ..Default::default()
+        };
+        s.sanitize();
+        s
+    }
+}
+
+fn file(path: &Path) -> bool {
+    path.symlink_metadata().is_ok_and(|m| m.is_file())
+}
+
+fn rows(folder: &Path) -> Option<impl Iterator<Item = Option<Row>>> {
+    let path = folder.join("timeline.jsonl");
+    if !file(&path) {
+        return None;
+    }
+    let mut reader = BufReader::new(std::fs::File::open(path).ok()?);
+    let mut line = Vec::new();
+    let mut stopped = false;
+    Some(std::iter::from_fn(move || {
+        if stopped {
+            return None;
+        }
+        line.clear();
+        // One frame can include detections. Cap a damaged row before allocating
+        // the rest of the file into a single buffer.
+        let n = reader
+            .by_ref()
+            .take(1_048_576)
+            .read_until(b'\n', &mut line)
+            .ok()?;
+        if n == 0 {
+            return None;
+        }
+        stopped = n == 1_048_576 && line.last() != Some(&b'\n');
+        Some(
+            serde_json::from_slice::<Row>(&line)
+                .ok()
+                .filter(|r| r.pts_ms >= 0),
+        )
+    }))
+}
+
+#[derive(Clone)]
+pub struct Recording {
+    folder: PathBuf,
+    pub start: f64,
+    owner: Option<String>,
+    estimated: bool,
+    partial: bool,
+}
+impl Recording {
+    fn find(folder: PathBuf) -> Option<Self> {
+        let name = folder.file_name()?.to_str()?.strip_prefix("video-")?;
+        let partial = name.ends_with(".partial");
+        let timestamp = name.strip_suffix(".partial").unwrap_or(name);
+        if !folder.is_dir() || (!file(&folder.join("clean.mp4")) && !file(&folder.join("hud.mp4")))
+        {
+            return None;
+        }
+        let first = rows(&folder).and_then(|mut lines| lines.next().flatten());
+        let anchor = first
+            .as_ref()
+            .and_then(|r| r.received_unix_ms?.checked_sub(r.pts_ms))
+            .filter(|t| (946_684_800_000..253_402_300_800_000).contains(t))
+            .map(|ms| ms as f64 / 1000.);
+        let start = anchor.or_else(|| local_time(timestamp, "%Y%m%d-%H%M%S-%3f"))?;
+        Some(Self {
+            start,
+            owner: first.and_then(|r| r.journal_id),
+            estimated: anchor.is_none(),
+            partial,
+            folder,
+        })
+    }
+    pub fn all(root: &Path) -> impl Iterator<Item = Self> {
+        entries(root).filter_map(Self::find)
+    }
+    pub fn belongs(&self, m: &Mission) -> bool {
+        if m.standalone.is_some() || m.first() < 946_684_800. {
+            return false;
+        }
+        if let Some(id) = &self.owner {
+            if m.csv_path.is_none() && id != &m.id {
+                return false;
+            }
+        }
+        self.start >= m.first() - 1. && self.start < m.last() + 1.
+    }
+    pub fn standalone(self) -> Mission {
+        let hash = cometa_core::update::sha256_hex(
+            self.folder
+                .file_name()
+                .unwrap_or_default()
+                .as_encoded_bytes(),
+        );
+        Mission {
+            id: format!("video-{}", &hash[..24]),
+            source: "MP4".into(),
+            standalone: Some(self),
+            ..Default::default()
+        }
+    }
+    pub fn open(&self, origin: f64) -> Clip {
+        let track = |name| {
+            let path = self.folder.join(name);
+            if !file(&path) {
+                return None;
+            }
+            Some(Track {
+                duration: probe_duration_s(&path).unwrap_or_default(),
+                path,
+            })
+        };
+        let clean = track("clean.mp4");
+        let hud = track("hud.mp4");
+        let mut partial = self.partial
+            || clean.as_ref().is_none_or(|t| t.duration <= 0.)
+            || hud.as_ref().is_none_or(|t| t.duration <= 0.);
+        if let (Some(a), Some(b)) = (&clean, &hud) {
+            partial |= (a.duration - b.duration).abs() > 0.05;
+        }
+        let mut samples: Vec<Sample> = vec![];
+        if let Some(lines) = rows(&self.folder) {
+            for row in lines {
+                if samples.len() >= 500_000 {
+                    partial = true;
+                    break;
+                }
+                let Some(row) = row else {
+                    partial = true;
+                    continue;
+                };
+                let s = row.sample();
+                if samples.last().is_some_and(|last| last.time >= s.time) {
+                    partial = true;
+                    continue;
+                }
+                samples.push(s);
+            }
+        }
+        Clip {
+            offset: self.start - origin,
+            estimated: self.estimated,
+            partial,
+            clean,
+            hud,
+            timeline: samples.into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Track {
+    pub path: PathBuf,
+    pub duration: f64,
+}
+
+#[derive(Clone)]
+pub struct Clip {
+    pub offset: f64,
+    pub estimated: bool,
+    pub partial: bool,
+    pub clean: Option<Track>,
+    pub hud: Option<Track>,
+    timeline: Arc<[Sample]>,
+}
+impl Clip {
+    pub fn end(&self) -> f64 {
+        self.offset
+            + self
+                .clean
+                .iter()
+                .chain(&self.hud)
+                .map(|t| t.duration)
+                .fold(0., f64::max)
+    }
+    pub fn primary(&self) -> Option<&Track> {
+        self.clean.iter().chain(&self.hud).find(|t| t.duration > 0.)
+    }
+    pub fn at(&self, time: f64, hud: bool) -> Option<&Track> {
+        let (preferred, fallback) = if hud {
+            (&self.hud, &self.clean)
+        } else {
+            (&self.clean, &self.hud)
+        };
+        preferred
+            .iter()
+            .chain(fallback)
+            .find(|t| (0.0..t.duration).contains(&(time - self.offset)))
+    }
+    /// Match the decoded frame, never the requested slider position. A missing
+    /// metadata line is not a reason to use the previous frame's readings.
+    pub fn frame_data(&self, pts: f64) -> Option<Sample> {
+        let index = self.timeline.partition_point(|s| s.time < pts - 0.001);
+        self.timeline
+            .get(index)
+            .copied()
+            .filter(|r| (r.time - pts).abs() <= 0.001)
+    }
+}
+
+impl Mission {
+    pub fn playback_duration(&self) -> f64 {
+        self.videos
+            .iter()
+            .map(Clip::end)
+            .fold(cometa_core::replay::duration(&self.samples), f64::max)
+    }
+    pub fn clip_at(&self, time: f64, hud: bool) -> Option<(&Clip, &Track)> {
+        self.videos
+            .iter()
+            .rev()
+            .find_map(|clip| Some((clip, clip.at(time, hud)?)))
+    }
+    pub(super) fn open_standalone(&mut self, recording: &Recording) {
+        let clip = recording.open(recording.start);
+        self.samples = clip
+            .timeline
+            .iter()
+            .map(|s| Sample {
+                time: recording.start + s.time,
+                ..*s
+            })
+            .collect();
+        self.videos = vec![clip];
+    }
+}

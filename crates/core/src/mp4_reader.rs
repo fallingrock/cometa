@@ -40,7 +40,7 @@ impl MediaSession {
         self.replay.as_ref()?.sample_at(t_s)
     }
 
-    /// Decodifica el fotograma más cercano a `t_s` (en segundos).
+    /// Decodifica el fotograma presentado en `t_s` (en segundos).
     pub fn frame_at(&self, t_s: f64) -> Result<VideoFrame, String> {
         let path = self
             .video_path
@@ -51,98 +51,18 @@ impl MediaSession {
 }
 
 #[cfg(feature = "ffmpeg")]
-fn probe_duration_s(path: &Path) -> Option<f64> {
-    let _ = ffmpeg_next::init();
-    let ictx = ffmpeg_next::format::input(path).ok()?;
-    let dur = ictx.duration();
-    if dur > 0 {
-        Some(dur as f64 / f64::from(ffmpeg_next::ffi::AV_TIME_BASE))
-    } else {
-        None
-    }
-}
+mod decoder;
+#[cfg(feature = "ffmpeg")]
+pub use decoder::{probe_duration_s, VideoReader};
 
 #[cfg(not(feature = "ffmpeg"))]
-fn probe_duration_s(_path: &Path) -> Option<f64> {
+pub fn probe_duration_s(_path: &Path) -> Option<f64> {
     None
 }
 
 #[cfg(feature = "ffmpeg")]
-fn decode_frame_at(path: &Path, t_s: f64) -> Result<VideoFrame, String> {
-    use ffmpeg_next as ff;
-    let _ = ff::init();
-    let mut ictx = ff::format::input(path).map_err(|e| format!("abrir vídeo: {e}"))?;
-    let input = ictx
-        .streams()
-        .best(ff::media::Type::Video)
-        .ok_or_else(|| "El archivo no tiene pista de vídeo".to_string())?;
-    let stream_idx = input.index();
-    let time_base = input.time_base();
-    let ctx = ff::codec::context::Context::from_parameters(input.parameters())
-        .map_err(|e| format!("codec params: {e}"))?;
-    let mut decoder = ctx.decoder().video().map_err(|e| format!("decoder: {e}"))?;
-
-    if t_s > 0.05 {
-        let ts = (t_s * f64::from(ff::ffi::AV_TIME_BASE)) as i64;
-        let _ = ictx.seek(ts, ..ts);
-    }
-
-    let mut scaler = ff::software::scaling::Context::get(
-        decoder.format(),
-        decoder.width(),
-        decoder.height(),
-        ff::format::Pixel::RGB24,
-        decoder.width().min(1280),
-        ((decoder.height() as u64 * decoder.width().min(1280) as u64)
-            / decoder.width().max(1) as u64)
-            .max(1) as u32,
-        ff::software::scaling::Flags::BILINEAR,
-    )
-    .map_err(|e| format!("scaler: {e}"))?;
-
-    let mut frame = ff::util::frame::Video::empty();
-    let mut rgb_frame = ff::util::frame::Video::empty();
-    let mut last_good: Option<VideoFrame> = None;
-
-    for (stream, packet) in ictx.packets() {
-        if stream.index() != stream_idx {
-            continue;
-        }
-        if decoder.send_packet(&packet).is_err() {
-            continue;
-        }
-        while decoder.receive_frame(&mut frame).is_ok() {
-            let pts_s = frame
-                .pts()
-                .map(|p| {
-                    p as f64 * f64::from(time_base.numerator())
-                        / f64::from(time_base.denominator().max(1))
-                })
-                .unwrap_or(t_s);
-            if scaler.run(&frame, &mut rgb_frame).is_ok() {
-                let w = rgb_frame.width();
-                let h = rgb_frame.height();
-                let stride = rgb_frame.stride(0);
-                let data = rgb_frame.data(0);
-                let mut packed = Vec::with_capacity((w * h * 3) as usize);
-                for row in 0..h as usize {
-                    let start = row * stride;
-                    packed.extend_from_slice(&data[start..start + (w as usize * 3)]);
-                }
-                let vf = VideoFrame {
-                    width: w,
-                    height: h,
-                    rgb: packed,
-                    time_s: pts_s,
-                };
-                if pts_s >= t_s - 0.04 {
-                    return Ok(vf);
-                }
-                last_good = Some(vf);
-            }
-        }
-    }
-    last_good.ok_or_else(|| "No se pudo decodificar ningún fotograma".into())
+fn decode_frame_at(path: &Path, time_s: f64) -> Result<VideoFrame, String> {
+    VideoReader::open(path)?.frame_at(time_s)
 }
 
 #[cfg(not(feature = "ffmpeg"))]
