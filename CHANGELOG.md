@@ -1,7 +1,20 @@
 # Changelog
 
-Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 0.x
-(siguiendo semver, cambios no compatibles suben el minor).
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 1.0.0.
+
+## [1.0.0] — 2026-12-14
+
+### Cometa for Windows
+
+Cometa 1.0.0 brings the complete ground-station experience together: a unified, responsive UI across all resolutions (`960×600` to 4K HiDPI), a fullscreen **Map Studio** (`Shift+M`) with 4K/8K orthophoto mosaics, offline DEM terrain relief, an A/B split-curtain comparator, a waypoint mission planner with elevation profiles, GPX/KML export and ground-only MAVLink mission upload (`MISSION_ITEM_INT`), and 1-click forest canopy vigor analysis. Missions now include a synchronized video + telemetry **Player** (`F4 → Player`), alongside local PCM audio alerts (`PlaySoundW`), a persistent **Battery Log**, a guided read-only USB bench **Failsafe Wizard**, full **Legion Go** gamepad navigation in Map Studio, and strict **Ed25519** release signature verification (`ring`) with zero new external crates.
+
+### Cambios
+
+- **Sistema de diseño unificado y coherencia UI (Fase 1).** Eliminados los controles sueltos, el recorte de paneles en `960×600` y los bloqueos por mutex en `core`; tienda de modelos responsiva en 2 columnas con borrado en dos pasos; historial de misiones maestro-detalle; y guardias automáticas de tokens de diseño, densidad táctil y estabilidad en todo el workspace.
+- **Estudio de Mapas a pantalla completa (`Shift+M`, Fase 2).** Lienzo 100 % viewport con caché GPU LRU (≤ 256 MB / 8 hojas) con mipmaps trilineales, dock lateral colapsable de 340 px con 5 modos (`Explorar`, `Descargar`, `Planificar`, `Comparar`, `Bosque`), mosaicos multi-hoja (área visible y corredor de ruta), exportación con world file (`.pgw`/`.jgw` + `.prj` EPSG:3857) y comparador A/B con cortina arrastrable.
+- **Relieve DEM, Planificador de Misiones, MAVLink y Bosque en 1 clic (Fase 3).** Descarga y sombreado de teselas Terrarium DEM sin conexión, elevación MSL bajo el cursor, editor de waypoints con rejilla boustrophedon, perfil de elevación (`egui_plot`) con alertas de despeje del terreno, exportación GPX 1.1 / KML 2.2, subida MAVLink (`MISSION_COUNT → MISSION_REQUEST_INT → MISSION_ITEM_INT → MISSION_ACK`) estrictamente bloqueada en vuelo, guía pasiva en el minimapa y análisis forestal en 1 clic con PNG etiquetado (`ab_glyph`).
+- **Reproductor sincronizado, Audio, Baterías y Failsafe en banco (Fase 4).** Reproductor de vídeo + telemetría CSV en `F4 → Reproductor`, 6 alertas sonoras sintetizadas en PCM (`PlaySoundW` en Windows / `afplay` en macOS, silenciosas en tests), diario local de baterías (`batteries.json`) integrado en `Ajustes › Seguridad` y el contexto del Asistente, y asistente guiado de failsafe de 4 pasos 100 % solo lectura en el Banco USB.
+- **Navegación con mando Legion Go y actualizador Ed25519 estricto (Fase 5).** Control completo del Estudio de Mapas con mando (`LB/RB`, sticks, `Y`, `B`) y leyenda contextual inferior; verificación criptográfica Ed25519 estricta (`ring`) sobre `cometa.exe.sha256.sig` con fallo cerrado si no hay clave configurada, y extractor seguro de `cometa-runtime.tar.gz` (solo `*.dll` planas, sin traversal ni symlinks, tope 250 MB).
 
 ## [0.12.0] — 2026-12-14
 

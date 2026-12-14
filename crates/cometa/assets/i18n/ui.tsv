@@ -1532,3 +1532,37 @@ Abrir en Mapa	Open in Map	Ouvrir dans la carte	In Karte öffnen	Открыть �
 Ver en Reproductor	View in Player	Voir dans le lecteur	Im Player ansehen	Смотреть в плеере	Veure al reproductor	在播放器中查看
 Altura max	Max altitude	Altitude max	Max. Höhe	Макс. высота	Altura màx	最大高度
 Batería min	Min battery	Batterie min	Min. Akku	Мин. батарея	Bateria mín	最低电量
+Sin enlace · hace ~ s	No link · ~ s ago	Sans lien · il y a ~ s	Keine Verbindung · vor ~ s	Нет связи · ~ с назад	Sense enllaç · fa ~ s	无连接 · ~ 秒前
+Estudio de mapas	Map Studio	Studio de cartes	Kartenstudio	Студия карт	Estudi de mapes	地图
+Pantalla completa	Full screen	Plein écran	Vollbild	На весь экран	Pantalla completa	全屏
+Explorar	Explore	Explorer	Erkunden	Обзор	Explorar	查看
+Planificar	Plan	Planifier	Planen	План	Planificar	任务
+Comparar	Compare	Comparer	Vergleichen	Сравнить	Comparar	对比
+Capas y ortofotos locales	Local layers and orthophotos	Couches et orthophotos locales	Lokale Ebenen und Orthofotos	Локальные слои и ортофото	Capes i ortofotos locals	本地地图
+Mosaico ortofoto	Orthophoto mosaic	Mosaïque orthophoto	Orthofoto-Mosaik	Мозаика ортофото	Mosaic ortofoto	地图
+Relieve DEM	DEM relief	Relief DEM	DEM-Relief	Рельеф DEM	Relleu DEM	DEM 高度
+Hojas guardadas	Saved sheets	Feuilles enregistrées	Gespeicherte Blätter	Сохранённые листы	Fulls guardats	已保存地图
+Descargador 4K / 8K y Mosaicos	4K / 8K & Mosaic Downloader	Téléchargeur 4K / 8K et mosaïques	4K / 8K & Mosaik-Downloader	Загрузчик 4K / 8K и мозаик	Descarregador 4K / 8K i mosaics	4K / 8K 地图下载
+Plan de mosaico multi-hoja	Multi-sheet mosaic plan	Plan de mosaïque multi-feuilles	Mehrblatt-Mosaikplan	План мозаики	Pla de mosaic multifull	地图下载
+Planificar área visible	Plan visible area	Planifier la zone visible	Sichtbaren Bereich planen	План видимой области	Planifica l'àrea visible	选择区域
+Corredor de ruta	Route corridor	Corridor d'itinéraire	Routenkorridor	Коридор маршрута	Corredor de ruta	路线区域
+Descargar mosaico	Download mosaic	Télécharger la mosaïque	Mosaik herunterladen	Скачать мозаику	Descarrega el mosaic	下载地图
+Relieve y elevaciones (DEM sin conexión)	Offline DEM elevation	Relief et altitudes (DEM hors ligne)	Offline-DEM-Höhendaten	Офлайн-рельеф DEM	Relleu i elevacions (DEM fora de línia)	离线高度 DEM
+Descargar DEM zona visible	Download visible DEM	Télécharger le DEM visible	Sichtbares DEM laden	Скачать DEM области	Descarrega DEM visible	下载高度 DEM
+Planificador de misiones	Mission planner	Planificateur de missions	Missionsplaner	Планировщик миссий	Planificador de missions	任务
+Generar rejilla	Generate grid	Générer une grille	Raster erzeugen	Создать сетку	Genera graella	生成
+Subir a MAVLink	Upload to MAVLink	Envoyer vers MAVLink	An MAVLink senden	Загрузить в MAVLink	Puja a MAVLink	上传 MAVLink
+Confirmar subida MAVLink	Confirm MAVLink upload	Confirmer l'envoi MAVLink	MAVLink-Upload bestätigen	Подтвердить загрузку MAVLink	Confirma la pujada MAVLink	确认上传 MAVLink
+Comparador A / B con cortina	A / B curtain comparator	Comparateur A / B à rideau	A/B-Vorhangvergleich	Сравнение A / B	Comparador A / B amb cortina	A / B 地图
+Análisis forestal en 1 clic	1-click forest analysis	Analyse forestière en 1 clic	1-Klick-Waldanalyse	Анализ леса в 1 клик	Anàlisi forestal en 1 clic	森林
+Analizar hoja activa	Analyze active sheet	Analyser la feuille active	Aktives Blatt analysieren	Анализировать лист	Analitza el full actiu	森林
+Alertas sonoras	Audio alerts	Alertes sonores	Akustische Warnungen	Звуковые оповещения	Alertes sonores	音频提示
+Sonidos de vuelo y avisos	Flight and warning sounds	Sons de vol et alertes	Flug- und Warntöne	Звуки полёта и тревог	Sons de vol i avisos	音频提示
+Volumen	Volume	Volume	Lautstärke	Громкость	Volum	音量
+Probar sonido	Test sound	Tester le son	Ton testen	Проверить звук	Prova el so	测试
+Diario de baterías	Battery log	Journal des batteries	Akkulogbuch	Журнал батарей	Diari de bateries	电池
+Añadir pack	Add pack	Ajouter un pack	Akku hinzufügen	Добавить АКБ	Afegeix un pack	新建电池
+Verificación guiada de failsafe (solo lectura)	Guided failsafe check (read-only)	Vérification guidée du failsafe (lecture seule)	Geführter Failsafe-Test (nur Lesen)	Проверка failsafe (только чтение)	Verificació guiada de failsafe (només lectura)	安全测试
+Iniciar prueba	Start test	Démarrer le test	Test starten	Начать проверку	Inicia la prova	开始测试
+Reproducir	Play	Lire	Abspielen	Воспроизвести	Reprodueix	开始
+Elige una misión del historial para reproducirla	Select a mission from history to play	Choisissez une mission de l'historique	Wähle eine Mission aus dem Verlauf	Выберите миссию из истории	Tria una missió de l'historial	从历史中选择一个任务

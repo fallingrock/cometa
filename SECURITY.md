@@ -6,7 +6,7 @@ Cometa accepts software security reports and flight-safety reports through [GitH
 
 Use the private form for issues that can cause unexpected aircraft movement, defeat a safety check, leak credentials or install a tampered update. Include the app version (**Ajustes › Sistema › Acerca de**, or **Ajustes › Acerca de** in 0.5.0), what you expected, what happened, and whether you saw it in demo, on a bench or with hardware. Before attaching diagnostics, remove credentials and real flight positions.
 
-The [compatibility guide](docs/COMPATIBILITY.md) describes the scope of hardware checks. Failsafe tests run on a simulated bench. The Windows executable is unsigned. The updater verifies its SHA-256 against the checksum in the same GitHub release.
+The [compatibility guide](docs/COMPATIBILITY.md) describes the scope of hardware checks. Failsafe tests run on a simulated bench and through the read-only USB bench failsafe wizard. From `1.0.0`, the updater strictly verifies an Ed25519 signature (`cometa.exe.sha256.sig`) against the embedded release public key before verifying the executable SHA-256, and MAVLink mission upload is strictly gated to ground/disarmed vehicles.
 
 Cometa ([field guide](docs/field-preview.md#review-a-mission-offline)) can save precise GPS positions, photos, video timelines and PDF/GeoJSON reports locally. **F4 → History** lets you disable the mission log. This setting leaves the separate recording, photo and sighting controls unchanged. Downloading a map sends the selected area to IGN or ICGC. Model downloads request pinned files from Hugging Face. Review exports before sharing.
 
@@ -18,8 +18,8 @@ Cometa es una estación de control de dron: lo que falla aquí puede mover una m
 
 | Versión | Soporte |
 |---|---|
-| 0.6.x (última publicada) | Sí |
-| 0.5.x y anteriores | Actualiza a la última 0.6.x |
+| 1.0.x (última publicada) | Sí |
+| 0.x y anteriores | Actualiza a la última 1.0.x |
 
 Solo se corrige la última versión publicada. Las correcciones llegan como una nueva release; no se hacen parches a versiones antiguas.
 
@@ -82,8 +82,8 @@ Si el problema es grave, la recomendación mientras tanto es no volar con esa fu
 Cometa puede buscar e instalar actualizaciones desde GitHub (Ajustes › Sistema › Actualizaciones). Esto es lo que hace y lo que no:
 
 - Consulta la última release de `josete734/cometa` y solo acepta etiquetas de versión `X.Y.Z`. Rechaza las URL de los assets que no empiecen por `https://github.com/josete734/cometa/releases/download/`; las redirecciones de GitHub se siguen sin restringir el destino, y la integridad la da el SHA-256.
-- Descarga `cometa.exe.sha256`, descarga `cometa.exe`, calcula el SHA-256 y **aborta si no coincide**. La instalación solo está disponible en Windows.
-- Solo se sustituye el ejecutable. Las DLL (FFmpeg, ONNX Runtime, DirectML) y los modelos no se actualizan.
+- Descarga `cometa.exe.sha256` y su firma Ed25519 `cometa.exe.sha256.sig`, verifica la firma contra la clave pública embebida en el binario (fallo cerrado si la firma falta o no coincide), y solo entonces descarga `cometa.exe`, calcula el SHA-256 y **aborta si no coincide**. La instalación solo está disponible en Windows.
+- Los paquetes opcionales de runtime (`cometa-runtime.tar.gz`) solo extraen ficheros regulares planos `*.dll` (sin rutas relativas, sin `..`, sin symlinks, tope 250 MB).
 - La app desactiva ACTUALIZAR y REINICIAR AHORA mientras el dron está enlazado o en vuelo.
 
 Límites que debes conocer:
