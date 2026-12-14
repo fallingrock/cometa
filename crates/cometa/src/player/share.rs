@@ -10,8 +10,14 @@ use crate::{
     widgets::{self, Kind},
 };
 use egui::Ui;
+use futures::{future::BoxFuture, FutureExt};
 use serde::Serialize;
-use std::{sync::Arc, thread::JoinHandle, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+    thread::JoinHandle,
+    time::Duration,
+};
 
 const FAILED: &str = "No se pudo guardar el informe";
 const BAD_CLOCK: &str = "Los tiempos de la sesión son incompatibles. Revisa el archivo original.";
@@ -152,63 +158,142 @@ type ResultText = Result<(), &'static str>;
 
 // A journal and an extract both end in .json. The native overwrite prompt
 // cannot tell the user that replacing a journal removes a flight from History.
-fn journal_path(path: &std::path::Path) -> bool {
-    let resolved = path.canonicalize().unwrap_or_else(|_| path.to_owned());
-    resolved
-        .parent()
-        .and_then(|p| p.file_name())
-        .is_some_and(|s| s.eq_ignore_ascii_case("missions"))
-        && resolved.file_stem().is_some_and(|s| {
+fn journal_path(path: &Path) -> bool {
+    fn journal_name(path: &Path) -> bool {
+        path.file_stem().is_some_and(|s| {
             s.to_string_lossy()
                 .to_ascii_lowercase()
                 .starts_with("flight-")
-        })
-        && resolved
+        }) && path
             .extension()
             .is_some_and(|s| s.eq_ignore_ascii_case("json"))
+    }
+
+    // Check both the chosen path and its target. A directory named missions
+    // may itself point to a differently named folder on a removable drive.
+    let resolved = path.canonicalize().unwrap_or_else(|_| path.to_owned());
+    let protected = [path, resolved.as_path()].into_iter().any(|candidate| {
+        journal_name(candidate)
+            && candidate.parent().is_some_and(|parent| {
+                parent
+                    .file_name()
+                    .is_some_and(|s| s.eq_ignore_ascii_case("missions"))
+                    || parent.canonicalize().ok().is_some_and(|actual| {
+                        cometa_core::cred::flights_dir()
+                            .join("missions")
+                            .canonicalize()
+                            .ok()
+                            == Some(actual)
+                    })
+            })
+    });
+    protected
+}
+
+struct Choice {
+    path: BoxFuture<'static, Option<PathBuf>>,
+    what: Export,
+    mission: Arc<Mission>,
+    review: Arc<Review>,
+    ext: &'static str,
 }
 
 #[derive(Default)]
 pub(super) struct Share {
     include_readings: bool,
+    choosing: Option<Choice>,
     job: Option<JoinHandle<ResultText>>,
     discard_result: bool,
     result: Option<ResultText>,
 }
 
 impl Share {
-    pub fn reset(&mut self) {
+    pub fn close_panel(&mut self) {
         self.include_readings = false;
-        // Let the user's save finish, but never display its status on a
-        // different session or attribute its options to a new export.
+        // A write can finish while the timeline is open. Retain its status
+        // until another export starts or the session changes.
+    }
+
+    pub fn reset(&mut self) {
+        self.close_panel();
+        // An unconfirmed choice belongs to the old mission. A confirmed
+        // write owns its immutable snapshot and may finish independently.
+        self.choosing = None;
         self.discard_result = self.job.is_some();
         self.result = None;
     }
 
-    pub fn finish(&mut self) {
-        if let Some(job) = self.job.take() {
-            let result = job.join().unwrap_or(Err(FAILED));
-            self.result = (!self.discard_result).then_some(result);
-            self.discard_result = false;
+    fn poll_choice(&mut self) {
+        let Some(mut pending) = self.choosing.take() else {
+            return;
+        };
+        match pending.path.as_mut().now_or_never() {
+            None => self.choosing = Some(pending),
+            Some(None) => (),
+            Some(Some(path)) => self.write(
+                pending.what,
+                pending.mission,
+                pending.review,
+                path,
+                pending.ext,
+            ),
         }
+    }
+
+    fn complete_write(&mut self) -> Option<&'static str> {
+        let job = self.job.take()?;
+        let result = job.join().unwrap_or(Err(FAILED));
+        self.result = (!self.discard_result).then_some(result);
+        self.discard_result = false;
+        result.err()
+    }
+
+    pub fn finish(&mut self) {
+        // Collect a choice already confirmed before closing. Never wait for
+        // a native dialog, which on macOS needs this very event loop.
+        self.poll_choice();
+        self.choosing = None;
+        self.complete_write();
+    }
+
+    pub fn poll(&mut self, ctx: &egui::Context, same_session: bool) -> Option<&'static str> {
+        if !same_session {
+            self.reset();
+        }
+        self.poll_choice();
+        if self.job.as_ref().is_some_and(|j| j.is_finished()) {
+            return self.complete_write();
+        }
+        if self.choosing.is_some() || self.job.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(80));
+        }
+        None
     }
 
     fn save(&mut self, what: Export, m: Arc<Mission>, review: Arc<Review>) {
         self.save_with(what, m, review, |file, ext| {
-            rfd::FileDialog::new()
+            // Start the native sheet on the UI thread. Polling its result
+            // must not stall live video or the paired recorder.
+            rfd::AsyncFileDialog::new()
                 .set_file_name(file)
                 .add_filter(ext, &[ext])
                 .save_file()
+                .map(|selection| selection.map(|file| file.path().to_owned()))
         });
     }
 
-    fn save_with(
+    fn save_with<F>(
         &mut self,
         what: Export,
         m: Arc<Mission>,
         review: Arc<Review>,
-        choose: impl FnOnce(&str, &str) -> Option<std::path::PathBuf>,
-    ) {
+        choose: impl FnOnce(&str, &str) -> F,
+    ) where
+        F: std::future::Future<Output = Option<PathBuf>> + Send + 'static,
+    {
+        if self.choosing.is_some() || self.job.is_some() {
+            return;
+        }
         self.result = None;
         let (ext, file) = match what {
             Export::Summary { .. } => ("json", "cometa-review.json".to_owned()),
@@ -221,9 +306,14 @@ impl Share {
                 ),
             ),
         };
-        if let Some(path) = choose(&file, ext) {
-            self.write(what, m, review, path, ext);
-        }
+        self.choosing = Some(Choice {
+            path: choose(&file, ext).boxed(),
+            what,
+            mission: m,
+            review,
+            ext,
+        });
+        self.poll_choice();
     }
 
     fn write(
@@ -248,11 +338,18 @@ impl Share {
                 if journal_path(&path) {
                     return Err("Elige otro archivo para conservar el vuelo original.");
                 }
+                let replacing = path.try_exists().map_err(|_| FAILED)?;
                 let content = match what {
                     Export::Summary { details } => json(&m, &review, details)?,
                     Export::Subtitles { index, hud } => subtitles::srt(&m, index, hud)?,
                 };
-                cometa_core::cred::atomic_write_text(&path, &content).map_err(|_| FAILED)
+                if replacing {
+                    // The native save panel handled the overwrite prompt.
+                    cometa_core::cred::atomic_write_text(&path, &content)
+                } else {
+                    cometa_core::cred::create_text_exclusive(&path, &content)
+                }
+                .map_err(|_| FAILED)
             });
         match job {
             Ok(j) => self.job = Some(j),
@@ -267,17 +364,21 @@ impl Share {
         review: &Arc<Review>,
         track: Option<(usize, bool)>,
     ) {
-        if self.job.as_ref().is_some_and(|j| j.is_finished()) {
-            self.finish();
-        }
-        if self.job.is_some() {
-            ui.label(t("Exportando…"));
+        if self.choosing.is_some() || self.job.is_some() {
+            let status = if self.discard_result {
+                "Finalizando la exportación anterior…"
+            } else if self.choosing.is_some() {
+                "Elige dónde guardar el archivo."
+            } else {
+                "Exportando…"
+            };
+            ui.label(t(status));
             ui.ctx().request_repaint_after(Duration::from_millis(100));
             return;
         }
         ui.colored_label(
             MUT,
-            t("Solo en este equipo. Sin ubicación, fecha, nombres ni imágenes."),
+            t("Sin ubicación, fecha, nombres ni imágenes. El SRT incluye telemetría."),
         );
         ui.label(t(
             "JSON · Tiempos relativos, incidencias y resumen del enlace",
@@ -438,6 +539,110 @@ mod tests {
     }
 
     #[test]
+    fn chooser_keeps_ui_responsive_and_never_redirects_to_another_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = egui::Context::default();
+        for action in ["cancel", "switch", "close", "save"] {
+            let path = dir.path().join(format!("{action}.json"));
+            let mut share = Share::default();
+            let (tx, rx) = futures::channel::oneshot::channel::<Option<PathBuf>>();
+            share.save_with(
+                Export::Summary { details: false },
+                Arc::default(),
+                Arc::default(),
+                |_, _| rx.map(|v| v.unwrap()),
+            );
+            for _ in 0..10 {
+                assert!(share.poll(&ctx, true).is_none());
+                assert!(share.choosing.is_some() && share.job.is_none());
+            }
+            // No second dialog can start while the first is outstanding.
+            share.save_with(
+                Export::Summary { details: true },
+                Arc::default(),
+                Arc::default(),
+                |_, _| -> std::future::Ready<Option<PathBuf>> { panic!("duplicate chooser") },
+            );
+            match action {
+                "cancel" => tx.send(None).unwrap(),
+                "switch" => {
+                    share.poll(&ctx, false);
+                    assert!(tx.send(Some(path.clone())).is_err());
+                }
+                "close" => {
+                    share.finish();
+                    assert!(tx.send(Some(path.clone())).is_err());
+                }
+                _ => {
+                    share.close_panel();
+                    tx.send(Some(path.clone())).unwrap();
+                }
+            }
+            share.finish();
+            assert!(share.choosing.is_none() && share.job.is_none());
+            assert_eq!(path.exists(), action == "save");
+            assert_eq!(share.result, (action == "save").then_some(Ok(())));
+        }
+    }
+
+    #[test]
+    fn failures_are_reported_if_the_panel_is_closed_but_never_left_on_another_flight() {
+        let dir = tempfile::tempdir().unwrap();
+        let blocked = dir.path().join("not-a-directory");
+        std::fs::write(&blocked, b"sentinel").unwrap();
+        for same in [false, true] {
+            let mut panel = Share::default();
+            panel.write(
+                Export::Summary { details: false },
+                Arc::default(),
+                Arc::default(),
+                blocked.join("result.json"),
+                "json",
+            );
+            panel.close_panel();
+            let end = std::time::Instant::now() + Duration::from_secs(5);
+            let ctx = egui::Context::default();
+            while panel.job.is_some() {
+                assert!(std::time::Instant::now() < end);
+                if let Some(reason) = panel.poll(&ctx, same) {
+                    assert_eq!(reason, FAILED);
+                    break;
+                }
+                std::thread::yield_now();
+            }
+            assert!(panel.job.is_none());
+            assert_eq!(panel.result, same.then_some(Err(FAILED)));
+        }
+        assert_eq!(std::fs::read(&blocked).unwrap(), b"sentinel");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn linked_journal_directory_still_protects_the_original() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("archive");
+        let missions = dir.path().join("missions");
+        std::fs::create_dir(&archive).unwrap();
+        std::os::unix::fs::symlink(&archive, &missions).unwrap();
+        let path = missions.join("flight-original.json");
+        std::fs::write(&path, "original").unwrap();
+        let mut panel = Share::default();
+        panel.write(
+            Export::Summary { details: false },
+            Arc::default(),
+            Arc::default(),
+            path.clone(),
+            "json",
+        );
+        panel.finish();
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "original");
+        assert_eq!(
+            panel.result,
+            Some(Err("Elige otro archivo para conservar el vuelo original."))
+        );
+    }
+
+    #[test]
     fn switching_sessions_during_export_and_cancelling_do_not_leave_a_success_label() {
         let dir = tempfile::tempdir().unwrap();
         let m = Arc::new(Mission::default());
@@ -447,12 +652,14 @@ mod tests {
         let dest = dir.path().join("review.JSON");
         panel.save_with(summary(), m.clone(), r.clone(), |file, ext| {
             assert_eq!((file, ext), ("cometa-review.json", "json"));
-            Some(dest.clone())
+            std::future::ready(Some(dest.clone()))
         });
         panel.reset();
         panel.finish();
         assert!(dest.exists() && panel.result.is_none());
-        panel.save_with(summary(), m.clone(), r.clone(), |_, _| Some(dest));
+        panel.save_with(summary(), m.clone(), r.clone(), |_, _| {
+            std::future::ready(Some(dest))
+        });
         panel.finish();
         assert_eq!(panel.result, Some(Ok(())));
         panel.save_with(
@@ -464,7 +671,7 @@ mod tests {
             r,
             |file, ext| {
                 assert_eq!((file, ext), ("cometa-02-hud.srt", "srt"));
-                None
+                std::future::ready(None)
             },
         );
         assert!(panel.job.is_none() && panel.result.is_none());
@@ -482,7 +689,7 @@ mod tests {
             Export::Summary { details: false },
             Arc::default(),
             Arc::default(),
-            |_, _| Some(path.clone()),
+            |_, _| std::future::ready(Some(path.clone())),
         );
         panel.finish();
         assert_eq!(

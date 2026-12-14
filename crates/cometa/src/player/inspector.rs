@@ -1,5 +1,5 @@
 use super::{
-    dt_text,
+    dt_text, dt_text_ms,
     review::{Event, Review},
     share::Share,
     Mission,
@@ -29,6 +29,14 @@ pub(super) struct Inspector {
 impl Inspector {
     pub(super) fn expanded(&self) -> bool {
         self.panel != Panel::None
+    }
+
+    pub(super) fn poll_export(
+        &mut self,
+        ctx: &egui::Context,
+        same_session: bool,
+    ) -> Option<&'static str> {
+        self.share.poll(ctx, same_session)
     }
 
     pub(super) fn finish_export(&mut self) {
@@ -75,7 +83,7 @@ impl Inspector {
                         // Pause on the exact instant whose track is being inspected.
                         seek = Some(time);
                     }
-                    self.share.reset();
+                    self.share.close_panel();
                 }
             }
             if self.panel == Panel::None {
@@ -96,17 +104,20 @@ impl Inspector {
                 }
             }
             Panel::Share => {
-                let track = mission.clip_at(time, hud).and_then(|(clip, track)| {
-                    let index = mission.videos.iter().position(|v| std::ptr::eq(v, clip))?;
-                    let hud = clip.hud.as_ref().is_some_and(|h| h.path == track.path);
-                    Some((index, hud))
-                });
+                let track = subtitle_track(mission, time, hud);
                 self.share.show(ui, mission, r, track);
             }
             Panel::None => (),
         }
         seek
     }
+}
+
+pub(super) fn subtitle_track(mission: &Mission, time: f64, hud: bool) -> Option<(usize, bool)> {
+    let (clip, track) = mission.playback_clip_at(time, hud)?;
+    let index = mission.videos.iter().position(|v| std::ptr::eq(v, clip))?;
+    let hud = clip.hud.as_ref().is_some_and(|h| h.path == track.path);
+    Some((index, hud))
 }
 
 fn events(ui: &mut Ui, r: &Review, time: f64) -> Option<f64> {
@@ -187,14 +198,13 @@ fn events(ui: &mut Ui, r: &Review, time: f64) -> Option<f64> {
 fn event_row(ui: &mut Ui, e: Event, time: f64) -> Option<f64> {
     let mut seek = None;
     ui.horizontal(|ui| {
-        let stamp = |at: f64| format!("{}.{:03}", dt_text(at), (at * 1000.).floor() as u64 % 1000);
         let point = e.start_s == e.end_s;
         let active = e.active(time);
         let kind = if active { Kind::Selected } else { Kind::Ghost };
-        if widgets::pill_button(ui, &stamp(e.start_s), kind, true).clicked() {
+        if widgets::pill_button(ui, &dt_text_ms(e.start_s), kind, true).clicked() {
             seek = Some(e.start_s);
         }
-        if !point && widgets::pill_button(ui, &stamp(e.end_s), Kind::Ghost, true).clicked() {
+        if !point && widgets::pill_button(ui, &dt_text_ms(e.end_s), Kind::Ghost, true).clicked() {
             seek = Some(e.end_s);
         }
         let mut label = t(e.kind.label()).to_owned();

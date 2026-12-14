@@ -1,6 +1,6 @@
 # Review a recorded flight
 
-**1.1.0-alpha.3 · Local preview · Unpublished** · [Español](#revisar-un-vuelo-grabado)
+**1.1.0-alpha.4 · Local preview · Unpublished** · [Español](#revisar-un-vuelo-grabado)
 
 Open **F4 → Missions**. Select a saved flight in **History** or use **Charts → Open CSV…**, then choose **Player**. Finish live sessions first. Keep each flight’s CSV and video folders together in their own directory.
 
@@ -13,6 +13,10 @@ Open **F4 → Missions**. Select a saved flight in **History** or use **Charts �
 5. **Export → Save JSON** records relative times and up to 10,000 events. Optionally include altitude, speed and battery once per second where available. The report cannot reopen a session.
 
 **Privacy.** Cometa saves JSON and SRT locally without uploading them. Both omit coordinates, absolute dates, identifiers, paths and images. Check filenames and contents before sharing. Original files may reveal your location.
+
+At the end of a flight that ends on video, Player holds the last picture and still offers SRT for that track. A gap or a later telemetry-only segment has no picture. Times in the player use rounded milliseconds.
+
+Choose **Export** to save a report or subtitles. The selected folder may sync with another device. SRT includes telemetry. Canceling the chooser leaves the destination unchanged. Switching flights discards a pending choice. A confirmed export can finish in the background.
 
 ## Why can a recording skip frames with zero MP4 drops?
 
@@ -54,7 +58,7 @@ Open `review-demo/test flight.csv`. The 25-second example has no GPS.
 
 # Revisar un vuelo grabado
 
-**1.1.0-alpha.3 · Versión local de prueba · Sin publicar**
+**1.1.0-alpha.4 · Versión local de prueba · Sin publicar**
 
 Abre **F4 → Misiones**. Elige un vuelo guardado en **Historial** o usa **Gráficas → Abrir CSV…**. Entra en **Reproductor**. Si estás grabando, termina la sesión primero. Agrupa el CSV y los vídeos de cada vuelo en una carpeta propia.
 
@@ -67,6 +71,10 @@ Abre **F4 → Misiones**. Elige un vuelo guardado en **Historial** o usa **Gráf
 5. **Exportar → Guardar JSON** registra tiempos relativos y hasta 10 000 incidencias. Puedes incluir altitud, velocidad y batería una vez por segundo si hay datos. El informe no permite reabrir la sesión.
 
 **Privacidad.** Cometa guarda el JSON y el SRT en el equipo sin enviarlos. Ambos omiten coordenadas, fechas absolutas, identificadores, rutas e imágenes. Revisa nombres y contenidos antes de compartirlos. Los originales pueden revelar tu ubicación.
+
+Si la sesión termina con vídeo, el reproductor conserva la última imagen y sigue ofreciendo subtítulos para esa pista. Un hueco o un tramo final con solo telemetría se muestra sin imagen. Los tiempos se redondean al milisegundo.
+
+Elige **Exportar** para guardar un informe o subtítulos. La carpeta que elijas podría sincronizarse con otro dispositivo. El SRT incluye telemetría. Cancelar deja el destino intacto. Cambiar de vuelo descarta la elección pendiente. Una exportación confirmada puede terminar en segundo plano.
 
 ## ¿Por qué puede haber saltos si el grabador MP4 marca cero descartes?
 

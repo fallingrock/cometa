@@ -66,7 +66,7 @@ fn local_time(s: &str, fmt: &str) -> Option<f64> {
 }
 pub fn display(time: f64) -> String {
     if time < 946_684_800. {
-        return dt_text(time);
+        return cometa_core::telemetry::fmt_clock(Some(time));
     }
     DateTime::from_timestamp_millis((time * 1000.) as i64)
         .map(|d| {
@@ -76,8 +76,24 @@ pub fn display(time: f64) -> String {
         })
         .unwrap_or_default()
 }
+/// Round once so a timestamp such as 1.001 cannot be shown as 1.000, and a
+/// carried fraction updates the seconds, minutes and hours together.
+pub(crate) fn dt_text_ms(seconds: f64) -> String {
+    if !seconds.is_finite() || seconds < 0. {
+        return "—".into();
+    }
+    let ms = (seconds * 1000.).round() as u64;
+    let clock = cometa_core::telemetry::fmt_clock(Some((ms / 1000) as f64));
+    format!("{clock}.{:03}", ms % 1000)
+}
+
+/// Compact labels for history, chart ticks and map pins.
 pub fn dt_text(seconds: f64) -> String {
-    cometa_core::telemetry::fmt_clock(Some(seconds))
+    let mut text = dt_text_ms(seconds);
+    if text.contains('.') {
+        text.truncate(text.trim_end_matches('0').trim_end_matches('.').len());
+    }
+    text
 }
 
 impl Mission {

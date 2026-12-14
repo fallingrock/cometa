@@ -2,6 +2,16 @@
 
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.0.4.
 
+## [1.1.0-alpha.4] — Unreleased
+
+### Reviewing the last frame and saving reports
+
+- Hold the last recorded picture and keep subtitles available when the session ends on video. Preserve real gaps and trailing telemetry. Use the same rounded milliseconds on the playback clock, timeline, charts and map.
+- Keep the viewer responsive while choosing a report destination. Discard an unconfirmed choice when switching flights. Protect journals in linked folders and preserve a file that appears while a new report is being generated.
+- Drop stale or in-flight pictures after HEVC reference loss. Keep the current CPU decoder if a GPU probe expires while input is paused.
+
+**En español** · El reproductor conserva el último fotograma si el vuelo termina con vídeo. Se pueden guardar subtítulos en ese instante. El selector de destino funciona en segundo plano y se protegen los diarios en carpetas enlazadas. Tras perder referencias HEVC se descartan las imágenes antiguas.
+
 ## [1.1.0-alpha.3] — Unreleased
 
 ### Live video and recording

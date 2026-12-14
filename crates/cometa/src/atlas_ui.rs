@@ -172,7 +172,7 @@ impl Center {
             ui.spacing_mut().interact_size.y = CONTROL_H_SM;
             ui.label(RichText::new(t("Reproductor")).font(medium(FONT_BODY)));
             ui.label(
-                RichText::new(mission::dt_text(self.cursor_s))
+                RichText::new(mission::dt_text_ms(self.cursor_s))
                     .font(mono(FONT_BODY))
                     .color(ACCENT),
             );
@@ -210,8 +210,7 @@ impl Center {
                 .add(
                     egui::Slider::new(&mut at, 0.0..=duration)
                         .show_value(false)
-                        .smart_aim(false)
-                        .max_decimals(3),
+                        .smart_aim(false),
                 )
                 .changed()
             {

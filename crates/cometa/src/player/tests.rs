@@ -99,6 +99,102 @@ fn check_recordings(m: &Mission) {
 }
 
 #[test]
+fn playback_clocks_round_milliseconds_before_formatting() {
+    for (seconds, fixed, compact) in [
+        (1.001, "00:01.001", "00:01.001"),
+        (3.95, "00:03.950", "00:03.95"),
+        (59.999_8, "01:00.000", "01:00"),
+        (272., "04:32.000", "04:32"),
+        (3_599.999_8, "1:00:00.000", "1:00:00"),
+    ] {
+        assert_eq!(dt_text_ms(seconds), fixed);
+        assert_eq!(dt_text(seconds), compact);
+    }
+}
+
+#[test]
+fn final_stop_holds_the_last_image_and_offers_subtitles_on_the_actual_track() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("video-20261012-090115-000");
+    fs::create_dir(&folder).unwrap();
+    let mut meta = fs::File::create(folder.join("timeline.jsonl")).unwrap();
+    let mut writer = Writer::new(&folder.join("clean.mp4"), 96, 64).unwrap();
+    for (ms, battery) in [(0, 98), (1, 97), (1001, 90), (3900, 82), (3917, 81)] {
+        writer.append(&[80; 96 * 64 * 3], ms).unwrap();
+        writeln!(
+            meta,
+            "{}",
+            serde_json::json!({"pts_ms": ms, "battery": battery})
+        )
+        .unwrap();
+    }
+    writer.finish().unwrap();
+    drop(meta);
+    let mut m = history(dir.path()).pop().unwrap();
+    m.attach(dir.path());
+    let end = m.playback_duration();
+    assert_eq!(m.duration(), "00:03.95");
+    assert_eq!(dt_text_ms(end), "00:03.950");
+    assert_eq!(m.videos[0].frame_data(0.001).unwrap().battery, Some(97.));
+    assert!(m.clip_at(end, false).is_none());
+    let ctx = egui::Context::default();
+    let mut p = MissionPlayer {
+        playing: true,
+        last_tick: Some(Instant::now() - Duration::from_secs(1)),
+        hud: true,
+        ..Default::default()
+    };
+    let mut at = end - 0.1;
+    p.advance(&mut at, end, &ctx);
+    assert_eq!(at, end);
+    assert!(!p.playing);
+    wait_for(&mut p, &m, at, &ctx);
+    assert!(p.texture.is_some(), "{:?}", p.error);
+    assert!((p.shown_pts.unwrap() - 3.917).abs() < 0.000_001);
+    assert_eq!(p.reading(&m, at).0.unwrap().battery, Some(81.));
+    let (index, hud) = inspector::subtitle_track(&m, at, p.hud).unwrap();
+    assert_eq!((index, hud), (0, false));
+    assert!(subtitles::srt(&m, index, hud).is_ok());
+    p.suspend();
+}
+
+#[test]
+fn seeking_to_end_preserves_interior_gaps_and_trailing_telemetry() {
+    let (dir, mut m) = fixture("endpoints");
+    let ctx = egui::Context::default();
+    let mut p = MissionPlayer::default();
+    let mut at = 0.;
+    for hud in [false, true] {
+        p.hud = hud;
+        p.seek(&mut at, m.playback_duration());
+        wait_for(&mut p, &m, at, &ctx);
+        assert!(p.texture.is_some(), "{:?}", p.error);
+        assert_eq!(inspector::subtitle_track(&m, at, hud), Some((1, hud)));
+        assert!(subtitles::srt(&m, 1, hud).is_ok());
+        for gap in [10., 12., 14.999] {
+            p.seek(&mut at, gap);
+            p.poll(&m, at, &ctx);
+            assert!(p.texture.is_none() && p.worker.is_none());
+            assert!(inspector::subtitle_track(&m, at, hud).is_none());
+        }
+    }
+    // At a nonzero offset, subtraction would put 18.95 just inside 3.95.
+    let second = &mut m.videos[1];
+    second.clean.as_mut().unwrap().duration = 3.95;
+    second.hud.as_mut().unwrap().duration = 3.95;
+    for gap in [18.95, 19., 25.] {
+        assert!(m.playback_clip_at(gap, false).is_none());
+        assert!(inspector::subtitle_track(&m, gap, true).is_none());
+    }
+    m.samples.truncate(20);
+    m.samples.last_mut().unwrap().time = EPOCH as f64 + 18.95;
+    assert!(m.playback_clip_at(m.playback_duration(), false).is_some());
+    m.samples.last_mut().unwrap().time += 0.001;
+    assert!(m.playback_clip_at(m.playback_duration(), false).is_none());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn overlapping_csvs_leave_ambiguous_clips_playable_on_their_own() {
     let (dir, mut m) = fixture("overlap");
     let original = m.csv_path.as_ref().unwrap();

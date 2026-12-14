@@ -3214,7 +3214,7 @@ impl Series {
             .link_cursor(ui.scope_id().with("replay_time"), [true, false])
             .x_axis_formatter(|tick, _| {
                 if tick.value >= 0. {
-                    crate::mission::dt_text(tick.value.round())
+                    crate::mission::dt_text(tick.value)
                 } else {
                     String::new()
                 }

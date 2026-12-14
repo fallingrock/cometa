@@ -35,7 +35,19 @@ pub fn atomic_write_text(path: &Path, text: &str) -> std::io::Result<()> {
     atomic_write(path, text.as_bytes())
 }
 
+/// Publish a newly chosen export without replacing a file created while
+/// the report was being generated.
+pub fn create_text_exclusive(path: &Path, text: &str) -> std::io::Result<()> {
+    staged_file(path, text.as_bytes())?.persist_noclobber(path)?;
+    Ok(())
+}
+
 fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    staged_file(path, bytes)?.persist(path)?;
+    Ok(())
+}
+
+fn staged_file(path: &Path, bytes: &[u8]) -> std::io::Result<tempfile::TempPath> {
     use std::io::Write;
     let parent = path
         .parent()
@@ -54,8 +66,7 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     tmp.write_all(bytes)?;
     tmp.as_file().sync_all()?;
     // MoveFileEx on Windows must not race an open source handle.
-    tmp.into_temp_path().persist(path)?;
-    Ok(())
+    Ok(tmp.into_temp_path())
 }
 
 #[cfg(windows)]
@@ -638,6 +649,16 @@ mod tests {
         assert_eq!(read_private(&path).as_deref(), Some("replacement"));
         #[cfg(windows)]
         assert!(std::fs::read(&path).unwrap().starts_with(PROTECTED));
+    }
+
+    #[test]
+    fn exclusive_export_cannot_overwrite_a_concurrent_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("review.json");
+        create_text_exclusive(&path, "first").unwrap();
+        assert!(create_text_exclusive(&path, "second").is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "first");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     #[test]

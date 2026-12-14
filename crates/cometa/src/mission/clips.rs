@@ -307,14 +307,19 @@ impl Clip {
         preferred
             .iter()
             .chain(fallback)
-            .find(|t| (0.0..t.duration).contains(&(time - self.offset)))
+            // Compare in mission time. Subtraction can turn a clip's exact
+            // right boundary into an instant just inside it (18.95 - 15).
+            .find(|t| (self.offset..self.offset + t.duration).contains(&time))
     }
     /// Match the decoded frame, never the requested slider position. A missing
     /// metadata line is not a reason to use the previous frame's readings.
     pub fn frame_data(&self, pts: f64) -> Option<Sample> {
-        let index = self.timeline.partition_point(|s| s.time < pts - 0.001);
+        let index = self.timeline.partition_point(|s| s.time < pts);
         self.timeline
-            .get(index)
+            .get(index.saturating_sub(1)..)?
+            .iter()
+            .take(2)
+            .min_by(|a, b| (a.time - pts).abs().total_cmp(&(b.time - pts).abs()))
             .copied()
             .filter(|r| (r.time - pts).abs() <= 0.001)
     }
@@ -338,17 +343,29 @@ impl Mission {
         cometa_core::replay::sample_at(&self.samples, elapsed - delay)
     }
 
+    fn video_end(&self) -> f64 {
+        self.videos.iter().map(Clip::end).fold(0., f64::max)
+    }
     pub fn playback_duration(&self) -> f64 {
-        self.videos
-            .iter()
-            .map(Clip::end)
-            .fold((self.last() - self.first()).max(0.), f64::max)
+        self.video_end().max(self.last() - self.first())
     }
     pub fn clip_at(&self, time: f64, hud: bool) -> Option<(&Clip, &Track)> {
         self.videos
             .iter()
             .rev()
             .find_map(|clip| Some((clip, clip.at(time, hud)?)))
+    }
+    /// Only the final stop of the transport holds the last image. Keep the
+    /// cursor at the real end for replay, charts and map. A Unix subtraction
+    /// can leave a fraction of a microsecond between the two end times.
+    pub fn playback_clip_at(&self, time: f64, hud: bool) -> Option<(&Clip, &Track)> {
+        self.clip_at(time, hud).or_else(|| {
+            let end = self.video_end();
+            if end <= 0. || time != end.max(self.last() - self.first()) || time - end > 0.000_001 {
+                return None;
+            }
+            self.clip_at(end.next_down(), hud)
+        })
     }
     pub(super) fn open_standalone(&mut self, recording: &Recording) {
         let clip = recording.open(recording.start);

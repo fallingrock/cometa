@@ -3236,9 +3236,11 @@ impl CometaApp {
         }
     }
 
+    const FRAME_MAX_AGE: Duration = Duration::from_millis(1500);
+
     fn recent_frame(&self) -> bool {
         self.last_frame_at
-            .is_some_and(|t| t.elapsed() < Duration::from_millis(1500))
+            .is_some_and(|t| t.elapsed() < Self::FRAME_MAX_AGE)
     }
 
     /// Una textura congelada puede seguir visible. No debe convertirse en una
@@ -3506,7 +3508,7 @@ impl CometaApp {
         // El decodificador de red pudo dejar una imagen en espera mientras se
         // veía HDMI. Solo una nueva imagen puede reanudar el visor de red.
         if let Some(shared) = &self.controller.shared {
-            *lock(&shared.worker.frame_slot) = None;
+            let _ = shared.worker.take_recent_frame(Duration::ZERO);
         }
         self.reset_video();
     }
@@ -3743,9 +3745,11 @@ impl CometaApp {
                 target.map(|(w, h)| (w, h, self.settings.fast_render))
             };
         }
-        let frame = lock(&worker.frame_slot).take();
-        let Some(frame) = frame else { return };
-        let now = Instant::now();
+        // Preserve reception time across decoding and UI stalls. A delayed
+        // read must not turn a stale image into a new sighting or REC pair.
+        let Some((frame, now)) = worker.take_recent_frame(Self::FRAME_MAX_AGE) else {
+            return;
+        };
         self.note_frame(frame.width, frame.height, now);
         let opts = if self.settings.fast_render {
             egui::TextureOptions::NEAREST
@@ -6341,6 +6345,10 @@ impl eframe::App for CometaApp {
         let ctx = ui.ctx().clone();
         self.pending_ctx = Some(ctx.clone());
         self.pre_frame(&ctx);
+        // A native sheet may still be open while a different panel is visible.
+        if let Some(error) = self.player.poll_export(&ctx, self.missions.selection) {
+            self.toast(crate::i18n::t(error).to_owned(), Tone::Warn);
+        }
         // El mando no debe ejecutar Y/B/Vista mientras haya un diálogo o el
         // menú abierto: el piloto está respondiendo a algo.
         self.controller
@@ -7120,9 +7128,9 @@ pub(crate) mod interaction {
                     });
                     output.textures_delta.clear();
                     if first.is_none() && app.last_frame_at != previous {
-                        first = app
-                            .last_frame_at
-                            .map(|t| t.duration_since(start).as_millis());
+                        // Measure actual UI consumption, not the receive
+                        // timestamp carried by the frame.
+                        first = Some(start.elapsed().as_millis());
                     }
                     poll_at += Duration::from_millis(poll_ms);
                 }

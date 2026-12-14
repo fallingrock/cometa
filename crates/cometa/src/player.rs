@@ -4,7 +4,7 @@
 use crate::{
     app::CometaApp,
     i18n::t,
-    mission::{dt_text, Mission, Sample, Track},
+    mission::{dt_text, dt_text_ms, Mission, Sample, Track},
     theme::*,
     widgets::{self, Kind},
 };
@@ -125,6 +125,11 @@ fn simultaneous_reading(m: &Mission, elapsed: f64) -> Option<Sample> {
 }
 
 impl MissionPlayer {
+    pub fn poll_export(&mut self, ctx: &egui::Context, revision: u64) -> Option<&'static str> {
+        let same_session = self.identity.as_ref().is_some_and(|(_, r)| *r == revision);
+        self.inspector.poll_export(ctx, same_session)
+    }
+
     pub fn finish_export(&mut self) {
         self.inspector.finish_export();
     }
@@ -241,12 +246,14 @@ impl MissionPlayer {
         Ok(())
     }
     fn poll(&mut self, m: &Mission, at: f64, ctx: &egui::Context) {
-        let Some((clip, track)) = m.clip_at(at, self.hud) else {
+        let Some((clip, track)) = m.playback_clip_at(at, self.hud) else {
             self.worker = None;
             self.clear();
             return;
         };
-        let local = at - clip.offset;
+        // The transport can stop exactly at the end. FFmpeg needs the
+        // presentation time inside the selected track's half-open interval.
+        let local = (at - clip.offset).min(track.duration.next_down());
         if let Err(message) = self.load(track, local, ctx) {
             self.clear();
             self.completed = Some(local);
@@ -254,7 +261,7 @@ impl MissionPlayer {
         }
     }
     fn reading(&self, m: &Mission, at: f64) -> (Option<Sample>, bool) {
-        if let Some((clip, _)) = m.clip_at(at, self.hud) {
+        if let Some((clip, _)) = m.playback_clip_at(at, self.hud) {
             if m.standalone.is_some() {
                 // Standalone samples are copies of the frame rows. They can
                 // never fill gaps, even while the decoder is catching up.
@@ -329,9 +336,11 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
     let dur = m.playback_duration();
     p.advance(time, dur, ui.ctx());
     ui.spacing_mut().item_spacing.y = SPACE_1;
-    let active_hud = m.clip_at(*time, p.hud).map_or(p.hud, |(clip, track)| {
-        clip.hud.as_ref().is_some_and(|h| h.path == track.path)
-    });
+    let active_hud = m
+        .playback_clip_at(*time, p.hud)
+        .map_or(p.hud, |(clip, track)| {
+            clip.hud.as_ref().is_some_and(|h| h.path == track.path)
+        });
     ui.horizontal(|ui| {
         if center.following {
             widgets::chip(ui, "En directo", Tone::Ok, 22., mono(FONT_LABEL));
@@ -422,15 +431,22 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
         }
     });
     ui.horizontal(|ui| {
-        ui.spacing_mut().slider_width = (ui.available_width() - 182.).max(60.);
+        let font = mono(FONT_CAPTION);
+        let total = dt_text_ms(dur);
+        let width = ui
+            .painter()
+            .layout_no_wrap(format!("{total} / {total}"), font.clone(), TXT)
+            .size()
+            .x;
+        ui.spacing_mut().slider_width =
+            (ui.available_width() - width - ui.spacing().item_spacing.x).max(60.);
         let mut current = *time;
         let response = ui.add_enabled(
             dur > 0.,
             egui::Slider::new(&mut current, 0.0..=dur)
                 .show_value(false)
                 .handle_shape(egui::style::HandleShape::Rect { aspect_ratio: 0.38 })
-                .smart_aim(false)
-                .max_decimals(3),
+                .smart_aim(false),
         );
         if dur > 0. {
             let r = response.rect;
@@ -455,14 +471,9 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
             p.seek(time, current);
         }
         ui.label(
-            RichText::new(format!(
-                "{}.{:03} / {}",
-                dt_text(*time),
-                (*time * 1000.).floor() as u64 % 1000,
-                dt_text(dur)
-            ))
-            .font(mono(FONT_CAPTION))
-            .color(TXT),
+            RichText::new(format!("{} / {total}", dt_text_ms(*time)))
+                .font(font)
+                .color(TXT),
         );
     });
     if let (false, Some(mission), Some(review)) = (center.following, &center.chosen, &center.review)
@@ -479,7 +490,7 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
     }
     // The transport can move this frame. Resolve the file and texture after it.
     p.poll(m, *time, ui.ctx());
-    let active = m.clip_at(*time, p.hud);
+    let active = m.playback_clip_at(*time, p.hud);
     let painter = ui.painter_at(rect);
     painter.rect(
         rect,

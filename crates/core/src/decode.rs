@@ -102,7 +102,11 @@ unsafe impl Send for SendScaler {}
 enum GpuStartup {
     Disabled,
     Cold,
-    Warming(Arc<std::sync::Mutex<GpuProbe>>),
+    Warming {
+        shared: Arc<std::sync::Mutex<GpuProbe>>,
+        // Dropping the attempt wakes the probe on adoption, cancel or shutdown.
+        _lease: std::sync::mpsc::Sender<()>,
+    },
 }
 
 #[cfg(feature = "ffmpeg")]
@@ -116,10 +120,18 @@ struct GpuProbe {
 
 #[cfg(feature = "ffmpeg")]
 impl GpuProbe {
+    fn remaining(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(3).saturating_sub(
+            self.started
+                .map(|start| start.elapsed())
+                .unwrap_or_default(),
+        )
+    }
+
     // Limit both packet count and total bytes, even if a driver stalls.
     fn push(&mut self, au: &[u8]) -> bool {
-        let start = self.started.get_or_insert_with(std::time::Instant::now);
-        if start.elapsed() >= std::time::Duration::from_secs(3)
+        self.started.get_or_insert_with(std::time::Instant::now);
+        if self.remaining().is_zero()
             || self.pending.len() >= 24
             || au.len() > 8 * 1024 * 1024 - self.bytes
         {
@@ -130,15 +142,25 @@ impl GpuProbe {
         true
     }
 
-    fn run(shared: std::sync::Weak<std::sync::Mutex<Self>>) {
+    fn run(shared: std::sync::Weak<std::sync::Mutex<Self>>, lease: std::sync::mpsc::Receiver<()>) {
         let mut candidate = HevcDecoder::open_decoder(true);
         while let Some(state) = shared.upgrade() {
             let packet = {
                 // Commit when caught up. The same lock gates submission,
                 // so no packet can slip between these two operations.
                 let mut probe = crate::sync::lock(&state);
+                let remaining = probe.remaining();
+                if remaining.is_zero() {
+                    return;
+                }
                 if candidate.is_err() || probe.pending.is_empty() {
                     probe.ready = Some(candidate);
+                    drop(probe);
+                    // Keep the last reference here. An unclaimed hardware decoder
+                    // must be destroyed off the live thread and outside the lock.
+                    let _ = lease.recv_timeout(remaining);
+                    let unused = crate::sync::lock(&state).ready.take();
+                    drop(unused);
                     return;
                 }
                 let packet = probe.pending.pop_front().unwrap();
@@ -308,16 +330,20 @@ impl HevcDecoder {
         let permit = Permit;
         let shared = Arc::new(std::sync::Mutex::new(probe));
         let weak = Arc::downgrade(&shared);
+        let (owner, lease) = std::sync::mpsc::channel();
         let worker = std::thread::Builder::new()
             .name("cometa-d3d11".into())
             .spawn(move || {
                 let _permit = permit;
-                GpuProbe::run(weak);
+                GpuProbe::run(weak, lease);
             });
         if worker.is_err() {
             return GpuStartup::Disabled;
         }
-        GpuStartup::Warming(shared)
+        GpuStartup::Warming {
+            shared,
+            _lease: owner,
+        }
     }
 
     // Display software frames until the GPU has decoded exactly the same
@@ -331,8 +357,15 @@ impl HevcDecoder {
                 }
                 return;
             }
-            GpuStartup::Warming(shared) => {
+            GpuStartup::Warming { shared, .. } => {
                 let mut probe = crate::sync::lock(shared);
+                // Input can pause after the candidate became ready. Check its
+                // age even when nothing else has been queued during the pause.
+                if probe.remaining().is_zero() {
+                    drop(probe);
+                    self.startup = GpuStartup::Disabled;
+                    return;
+                }
                 match probe.ready.take() {
                     Some(result) => result,
                     None if probe.push(au) => return,
@@ -347,7 +380,7 @@ impl HevcDecoder {
                 self.hw = HwDecode::D3d11;
                 self.hw_started = Some(std::time::Instant::now());
             }
-            Err(reason) => self.hw_log(&format!("[video] fallback software: {reason}")),
+            Err(reason) => eprintln!("[video] fallback software: {reason}"),
         }
     }
 
@@ -555,7 +588,7 @@ impl HevcDecoder {
 impl Decoder for HevcDecoder {
     fn discontinuity(&mut self) {
         // A probe that saw a different reference chain is never reusable.
-        if matches!(self.startup, GpuStartup::Warming(_)) {
+        if matches!(self.startup, GpuStartup::Warming { .. }) {
             self.startup = GpuStartup::Disabled;
         }
         if let Some(dec) = &mut self.decoder {
@@ -870,6 +903,13 @@ mod tests {
         assert!(!picture(&[19]));
     }
 
+    fn simulated_probe(shared: Arc<std::sync::Mutex<GpuProbe>>) -> GpuStartup {
+        GpuStartup::Warming {
+            shared,
+            _lease: std::sync::mpsc::channel().0,
+        }
+    }
+
     #[test]
     fn slow_or_failed_probe_keeps_the_software_decoder_and_stats() {
         let stats = Arc::new(VideoStats::default());
@@ -877,7 +917,7 @@ mod tests {
         dec.ensure_decoder().unwrap();
         for error in [true, false] {
             let shared = Arc::new(std::sync::Mutex::new(GpuProbe::default()));
-            dec.startup = GpuStartup::Warming(shared.clone());
+            dec.startup = simulated_probe(shared.clone());
             for n in 0..24 {
                 dec.advance_gpu(&[n]);
             }
@@ -908,6 +948,35 @@ mod tests {
     }
 
     #[test]
+    fn expired_gpu_probe_cannot_replace_the_live_software_decoder() {
+        let stats = Arc::new(VideoStats::default());
+        let mut dec = HevcDecoder::new(stats.clone());
+        dec.ensure_decoder().unwrap();
+        *crate::sync::lock(&stats.last_error) = "previous error".into();
+        for ready in [
+            Some(Ok(HevcDecoder::open_decoder(false).unwrap())),
+            Some(Err("late driver error".into())),
+            None,
+        ] {
+            dec.startup = simulated_probe(Arc::new(std::sync::Mutex::new(GpuProbe {
+                started: Some(std::time::Instant::now() - std::time::Duration::from_secs(4)),
+                ready,
+                ..Default::default()
+            })));
+            // A pause in input let the deadline pass without another push.
+            dec.advance_gpu(&[1]);
+            assert!(matches!(dec.startup, GpuStartup::Disabled));
+            assert_eq!(dec.hw(), HwDecode::Off);
+            assert!(dec.decoder.is_some() && !dec.wait_irap && dec.hw_started.is_none());
+            assert!(!stats.recovering.load(Ordering::Acquire));
+            assert_eq!(stats.decode_errors.load(Ordering::Relaxed), 0);
+            assert_eq!(stats.frames_gpu.load(Ordering::Relaxed), 0);
+            assert_eq!(stats.hw_mode.load(Ordering::Relaxed), 0);
+            assert_eq!(*crate::sync::lock(&stats.last_error), "previous error");
+        }
+    }
+
+    #[test]
     fn discontinuity_and_software_override_invalidate_even_a_ready_probe() {
         for gap in [false, true] {
             let mut dec = HevcDecoder::new(Arc::new(VideoStats::default()));
@@ -916,7 +985,7 @@ mod tests {
                 ready: Some(HevcDecoder::open_decoder(false)),
                 ..Default::default()
             }));
-            dec.startup = GpuStartup::Warming(shared.clone());
+            dec.startup = simulated_probe(shared.clone());
             if gap {
                 dec.discontinuity();
             } else {
@@ -933,7 +1002,7 @@ mod tests {
     fn unverified_device_is_not_reported_as_gpu_output() {
         let mut dec = HevcDecoder::new(Arc::new(VideoStats::default()));
         dec.ensure_decoder().unwrap();
-        dec.startup = GpuStartup::Warming(Arc::new(std::sync::Mutex::new(GpuProbe {
+        dec.startup = simulated_probe(Arc::new(std::sync::Mutex::new(GpuProbe {
             ready: Some(HevcDecoder::open_decoder(false)),
             ..Default::default()
         })));
@@ -1018,23 +1087,27 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
-    #[test]
-    fn lost_hevc_reference_recovers_at_next_idr_without_showing_damage() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("missing-ref.hevc");
+    fn reference_loss_fixture() -> Option<Vec<u8>> {
         let result = std::process::Command::new("ffmpeg")
             .args(["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
                 "testsrc2=size=160x96:rate=30:duration=1", "-c:v", "libx265",
                 "-x265-params", "keyint=10:min-keyint=10:scenecut=0:bframes=0:ref=1:open-gop=0:repeat-headers=1:log-level=none",
-                "-f", "hevc", "-y"])
-            .arg(&path).output();
-        let Ok(result) = result else { return };
+                "-f", "hevc", "-"])
+            .output().ok()?;
         assert!(
             result.status.success(),
             "{}",
             String::from_utf8_lossy(&result.stderr)
         );
-        let data = std::fs::read(path).unwrap();
+        Some(result.stdout)
+    }
+
+    #[test]
+    fn lost_hevc_reference_recovers_at_next_idr_without_showing_damage() {
+        let Some(data) = reference_loss_fixture() else {
+            eprintln!("SKIP: ffmpeg CLI no disponible");
+            return;
+        };
         let aus = split_aus(&data);
         assert_eq!(aus.len(), 30);
         assert!(nals(aus[10]).any(|(_, k, _)| k == 32));
@@ -1043,13 +1116,18 @@ mod tests {
         // An unsuccessful parallel probe must not reset valid references.
         dec.off_hw();
         assert!(dec.decode_latest(aus[0], None).is_some());
-        dec.startup = GpuStartup::Warming(Arc::new(std::sync::Mutex::new(GpuProbe {
+        dec.startup = simulated_probe(Arc::new(std::sync::Mutex::new(GpuProbe {
             ready: Some(Err("driver".into())),
             ..Default::default()
         })));
-        for au in &aus[1..3] {
-            assert!(dec.decode_latest(au, None).is_some());
-        }
+        assert!(dec.decode_latest(aus[1], None).is_some());
+        // An expired, otherwise usable candidate must preserve the CPU references too.
+        dec.startup = simulated_probe(Arc::new(std::sync::Mutex::new(GpuProbe {
+            started: Some(std::time::Instant::now() - std::time::Duration::from_secs(4)),
+            ready: Some(Ok(HevcDecoder::open_decoder(false).unwrap())),
+            ..Default::default()
+        })));
+        assert!(dec.decode_latest(aus[2], None).is_some());
         // Omitir POC 3 sin avisar al decoder, igual que una pérdida invisible al RX.
         for au in &aus[4..10] {
             assert!(dec.decode_latest(au, None).is_none());
@@ -1072,6 +1150,95 @@ mod tests {
             skipped + 1
         );
         assert!(dec.decode_latest(aus[20], None).is_some());
+    }
+
+    #[test]
+    fn worker_rejects_pending_frames_and_photos_until_idr_after_reference_loss() {
+        use crate::video::VideoWorker;
+        use std::{sync::mpsc, time::Duration};
+
+        // A sentinel after the last AU lets the test inspect the previous
+        // publication, without racing the worker or assuming a decoding speed.
+        struct TestDecoder(HevcDecoder, mpsc::Sender<()>);
+        impl Decoder for TestDecoder {
+            fn discontinuity(&mut self) {
+                self.0.discontinuity();
+            }
+
+            fn decode_latest(
+                &mut self,
+                es: &[u8],
+                size: Option<(u32, u32, bool)>,
+            ) -> Option<RgbFrame> {
+                if es[0] == 0xff {
+                    self.1.send(()).unwrap();
+                    return None;
+                }
+                self.0.decode_latest(es, size)
+            }
+
+            fn last_full_frame(&mut self) -> Option<RgbFrame> {
+                self.0.last_full_frame()
+            }
+        }
+
+        let Some(data) = reference_loss_fixture() else {
+            eprintln!("SKIP: ffmpeg CLI no disponible");
+            return;
+        };
+        let aus = split_aus(&data);
+        let mut clean = HevcDecoder::new(Arc::new(VideoStats::default()));
+        clean.off_hw();
+        let expected = clean.decode_latest(aus[10], None).unwrap();
+        let timeout = Duration::from_secs(5);
+        for explicit_gap in [false, true] {
+            let (tx, rx) = mpsc::channel();
+            let worker = VideoWorker::new(
+                move |stats| {
+                    let mut dec = HevcDecoder::new(stats);
+                    dec.off_hw();
+                    Box::new(TestDecoder(dec, tx))
+                },
+                8,
+            );
+            let drain = || {
+                worker.submit(vec![0xff]);
+                rx.recv_timeout(timeout).unwrap();
+            };
+            worker.start();
+            for au in &aus[..3] {
+                worker.submit(au.to_vec());
+            }
+            drain();
+            assert!(worker.request_photo(timeout).is_some());
+            assert!(crate::sync::lock(&worker.frame_slot).is_some());
+            // POC 2 is still pending. Lose POC 3, then wait through POC 9.
+            worker.submit_with_gap(aus[4].to_vec(), explicit_gap);
+            for au in &aus[5..10] {
+                worker.submit(au.to_vec());
+            }
+            drain();
+            assert!(worker.stats.recovering.load(Ordering::Acquire));
+            assert!(crate::sync::lock(&worker.frame_slot).is_none());
+            assert!(worker.take_recent_frame(timeout).is_none());
+            assert!(worker.request_photo(timeout).is_none());
+            assert_eq!(worker.stats.frames_decoded.load(Ordering::Relaxed), 3);
+            assert_eq!(
+                worker.stats.skipped_until_irap.load(Ordering::Relaxed),
+                if explicit_gap { 6 } else { 5 }
+            );
+            worker.submit(aus[10].to_vec());
+            drain();
+            assert!(!worker.stats.recovering.load(Ordering::Acquire));
+            assert_eq!(
+                worker.take_recent_frame(timeout).unwrap().0.rgb,
+                expected.rgb
+            );
+            assert_eq!(worker.request_photo(timeout).unwrap().rgb, expected.rgb);
+            assert_eq!(worker.stats.frames_replaced.load(Ordering::Relaxed), 2);
+            assert_eq!(worker.queue_drops.load(Ordering::Relaxed), 0);
+            worker.stop();
+        }
     }
 
     #[test]
