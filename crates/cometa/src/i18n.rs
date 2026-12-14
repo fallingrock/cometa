@@ -48,18 +48,85 @@ fn catalog() -> &'static Catalog {
 }
 
 fn index(tag: &str) -> usize {
+    index_of(tag).unwrap_or(0)
+}
+
+fn index_of(tag: &str) -> Option<usize> {
     let code = tag.trim().split(['-', '_']).next().unwrap_or_default();
     LANGS
         .iter()
         .position(|(id, _)| code.eq_ignore_ascii_case(id))
-        .unwrap_or(0)
 }
 
 pub fn init() {
-    let tag = std::env::var("COMETA_LANG")
-        .or_else(|_| std::fs::read_to_string(cometa_core::cred::config_dir().join("language")))
-        .unwrap_or_default();
-    LANGUAGE.store(index(&tag), Ordering::Relaxed);
+    if let Ok(tag) = std::env::var("COMETA_LANG") {
+        LANGUAGE.store(index(&tag), Ordering::Relaxed);
+        return;
+    }
+    if let Ok(tag) = std::fs::read_to_string(cometa_core::cred::config_dir().join("language")) {
+        LANGUAGE.store(index(&tag), Ordering::Relaxed);
+        return;
+    }
+    // Primer arranque: idioma del sistema. Un locale que no hablamos cae a inglés,
+    // no a español, que es justo lo que dejaba sin entender la app a quien no lo habla.
+    let chosen = index_of(&system_locale()).unwrap_or(1);
+    LANGUAGE.store(chosen, Ordering::Relaxed);
+}
+
+/// Locale del sistema en el primer arranque. Sin esto, un tester sin español veía
+/// la app entera en español: `init` caía siempre al índice 0 (Castellano).
+fn system_locale() -> String {
+    #[cfg(windows)]
+    {
+        return windows_locale().unwrap_or_default();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        // `LANG` viene del shell (a menudo `C.UTF-8`), no del idioma de Ajustes.
+        if let Some(tag) = macos_locale() {
+            return tag;
+        }
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        if let Ok(tag) = std::env::var("LC_ALL").or_else(|_| std::env::var("LANG")) {
+            return tag;
+        }
+    }
+    String::new()
+}
+
+/// Primer idioma de Ajustes en macOS: `AppleLanguages` es una lista `("es-ES", "en-US")`.
+#[cfg(target_os = "macos")]
+fn macos_locale() -> Option<String> {
+    let read = |key: &str| {
+        let out = std::process::Command::new("defaults")
+            .args(["read", "-g", key])
+            .output()
+            .ok()?;
+        parse_locale(&String::from_utf8_lossy(&out.stdout))
+    };
+    read("AppleLanguages").or_else(|| read("AppleLocale"))
+}
+
+/// `("es-ES", "en-US")` o `en_US` → el primer tag. Sin esto, el `("…")` rompía el índice.
+fn parse_locale(text: &str) -> Option<String> {
+    let first = text.trim_start_matches('(').split([',', ')']).next()?;
+    let tag = first.trim().trim_matches('"').trim();
+    (!tag.is_empty()).then(|| tag.to_string())
+}
+
+#[cfg(windows)]
+fn windows_locale() -> Option<String> {
+    // Idioma de la interfaz de Windows, en formato BCP-47 (`es-ES`).
+    let mut buf = [0u16; 85];
+    let len = unsafe {
+        windows_sys::Win32::Globalization::GetUserDefaultLocaleName(
+            buf.as_mut_ptr(),
+            buf.len() as i32,
+        )
+    };
+    (len > 1).then(|| String::from_utf16_lossy(&buf[..len as usize - 1]))
 }
 
 pub fn t(source: &str) -> &str {
@@ -187,6 +254,19 @@ mod tests {
         assert_eq!(index("zh-CN"), 6);
         assert_eq!(index("ca_ES"), 5);
         assert_eq!(index("unknown"), 0);
+        // Primer arranque: el locale del sistema decide; lo que no hablamos es inglés.
+        assert_eq!(index_of("en_US"), Some(1));
+        assert_eq!(index_of("fr-FR"), Some(2));
+        assert_eq!(index_of("de_DE.UTF-8"), Some(3));
+        assert_eq!(index_of("C.UTF-8"), None);
+        assert_eq!(index_of("ja_JP"), None);
+        // Salida real de `defaults read -g AppleLanguages` / `AppleLocale`.
+        assert_eq!(
+            parse_locale("(\n    \"es-ES\",\n    \"en-US\"\n)").as_deref(),
+            Some("es-ES")
+        );
+        assert_eq!(parse_locale("en_GB\n").as_deref(), Some("en_GB"));
+        assert_eq!(parse_locale(""), None);
         for lang in 1..7 {
             for word in [
                 "ATERRIZAR YA",

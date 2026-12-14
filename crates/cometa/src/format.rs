@@ -880,6 +880,19 @@ mod tests {
         );
     }
 
+    /// El paso «pulsa el botón» es el que ve quien empareja: su título y su
+    /// explicación deben ser frases de `ui.tsv`, o en inglés se quedan en español.
+    #[test]
+    fn button_prompt_is_translatable() {
+        let (title, tone, text) = connection_summary(None, "ble_button", "", false, 0.0);
+        assert_eq!(title, "PULSA EL BOTÓN DEL NEO");
+        assert_eq!(tone, Tone::Warn);
+        // La guardia i18n_coverage ya exige fila en ui.tsv para cada t("...") literal;
+        // aquí solo se fija que el paso usa el título traducido y su explicación.
+        assert!(text.starts_with("Mantenlo pulsado 2-3 s"));
+        assert!(text.contains("35 s"));
+    }
+
     #[test]
     fn warning_priority_takeoff_first() {
         let mut snap = demo_snapshot();

@@ -905,10 +905,13 @@ async fn connect_and_pair(
             );
         };
 
-        // En Windows btleplug escribe el CCCD dentro de notifications() (subscribe interno
-        // con SubscribeAsync); llamar además a subscribe() repite la escritura del CCCD y
-        // el Neo 1 la rechaza con 0x80650080 (ATT write not permitted en CCCD duplicado).
-        // En macOS/BlueZ notifications() tampoco requiere el subscribe explícito para fff4.
+        // Solo macOS/BlueZ llegan aquí (Windows delega en winrt_ble). En ambos backends
+        // notifications() únicamente abre el receptor local: quien escribe el CCCD de fff4
+        // es subscribe(). Sin él el Neo pide el botón y Cometa nunca oye la confirmación.
+        peripheral
+            .subscribe(&notifier)
+            .await
+            .map_err(|e| NotNeoCandidate(format!("suscripción fff4 falló: {e}")))?;
         let mut stream = peripheral
             .notifications()
             .await
