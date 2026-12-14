@@ -54,36 +54,28 @@ Hazla siempre, con el dron en el suelo y en SEGURO.
 | GPS | Chip «N sat» y franja inferior | Al menos 12 satélites estables durante 10 s (valores por defecto) |
 | Home point | Franja inferior, celda GPS (subtítulo «home»; «sin home» si falta) y el motivo bajo DESPEGAR | Fijado; sin él no hay VOLVER A CASA |
 | Batería | Barra superior (% y voltios) | Por encima del límite configurado (12 % por defecto) con margen |
-| Mando | Pestaña MANDO (F5) | «Mando conectado · XInput N». Si dice «MANDO MUDO» (franja inferior), abre MENÚ › MANDO: si Steam está abierto aparece CERRAR STEAM. Legion Space hay que cerrarlo a mano |
+| Mando | Pestaña MANDO (F5) | Comprueba el nombre del mando activo. Si utilizas un DJI Neo sin mando, la aplicación pedirá verificar el teclado en pantalla. |
 | Sticks y gimbal | Sticks: bloque inferior izquierdo. Gimbal: control GIMBAL del raíl derecho | Se mueven en pantalla al tocarlos (en SEGURO se ven pero no se envían) |
 | Registro | Botón REGISTRO (F3) | Sin errores nuevos |
 
 5. Recuerda dónde está cada acción antes de armar: DESPEGAR (T / Y), ATERRIZAR (L / B), ATERRIZAR YA (mantener F o Vista/Back 1 s, o el botón), Grabar (R / X), Foto (P / A), y la tecla K si el vídeo se para.
 6. Solo entonces desactiva SEGURO, suelta sticks y botones, espera a que desaparezca el aviso de centrar sticks o soltar botones y pulsa DESPEGAR.
 
-## Despegue: compuerta de GPS y sesión sin GPS
+## Prevuelo con mando o teclado
 
-DESPEGAR (botón, tecla T o botón Y del mando) se rechaza en este orden cuando falla algo. Cada rechazo muestra su motivo:
+Antes de mostrar la confirmación, **DESPEGAR** comprueba que el seguro esté desactivado, los controles hayan pasado por neutro, el enlace permita el control y la telemetría tenga como máximo 4 s de antigüedad. La batería debe superar el umbral de aterrizaje automático. Un enlace degradado tiene prioridad sobre los avisos de GPS.
 
-1. SEGURO activo.
-2. Mando esperando neutro.
-3. Sin enlace o control no listo (Wi-Fi, serie y autoridad concedida, con telemetría de menos de 4 s).
-4. Batería igual o por debajo del límite de aterrizaje automático.
-5. Sin home point.
-6. Menos de 6 satélites, o menos de los mínimos configurados (12 por defecto).
-7. GPS no estable durante el tiempo configurado (10 s por defecto).
-8. Enlace en calidad MALO («Enlace degradado»).
-9. Sin mando: conecta uno XInput o usa el teclado.
+En el DJI Neo sin mando, **T** verifica el teclado y abre la confirmación. Si empiezas con el botón **DESPEGAR**, el diálogo te pide que pulses **T**. Suelta las teclas de vuelo antes de confirmar. **Esc** cancela la acción. El prevuelo se repite al confirmar.
 
 Ajustes en AJUSTES › Seguridad: satélites mínimos 0–20 (por defecto 12) y estabilidad 0–120 s (por defecto 10).
 
-**Despegar sin GPS.** Si lo único que falta es GPS o home point, el botón se convierte en «DESPEGAR SIN GPS» y pide confirmación cada vez («¿ACTIVAR VUELO SIN GPS Y DESPEGAR?» la primera, «¿DESPEGAR SIN GPS?» después). El diálogo avisa de lo que pierdes:
+**Despegar sin GPS.** Cuando falta el punto de retorno, hay pocos satélites o la señal aún es inestable, el botón muestra «DESPEGAR SIN GPS». La confirmación es obligatoria en cada intento. Ten en cuenta lo siguiente.
 
 - No hay VOLVER A CASA.
 - La distancia de la geocerca no protege.
-- La confirmación vale solo para esa sesión: nunca se guarda y, al reiniciar, vuelve a pedirse. No existe interruptor en AJUSTES para dejarlo permanente.
+- La confirmación se pide en cada intento y no se guarda en Ajustes.
 
-El botón Y del mando **nunca** despega sin GPS: responde «sin GPS se despega desde la pantalla».
+La confirmación de vuelo sin GPS se hace en pantalla. El botón **Y** del mando no sirve para aceptarla.
 
 La comprobación de la pantalla exige el punto de origen y el mínimo de satélites configurado. El aviso muestra el tiempo de estabilidad elegido en **Ajustes › Seguridad**.
 

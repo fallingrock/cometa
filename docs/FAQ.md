@@ -83,19 +83,19 @@ No hay forma fiable de ver en el registro qué ruta se usa: el mensaje de D3D11V
 
 ## 8. ¿Puedo volar sin GPS?
 
-Cometa lo permite con confirmación, pero no hay vuelo libre validado y no tienes red de seguridad. Si lo único que bloquea el despegue es el GPS o el punto de casa, DESPEGAR pide confirmar («¿ACTIVAR VUELO SIN GPS Y DESPEGAR?» la primera vez, «¿DESPEGAR SIN GPS?» en los despegues siguientes de la misma sesión). Debes saber que:
+Cometa pide confirmación en pantalla en cada despegue sin GPS o sin punto de retorno. El vuelo libre con este flujo está pendiente de validación física.
 
 - Sin GPS no hay RTH y la geocerca de distancia no te protege.
 - La confirmación vale **solo para esa sesión** y se pide cada vez.
-- El botón **Y del mando nunca despega sin GPS**: dice «sin GPS se despega desde la pantalla».
+- El botón **Y** del mando no acepta la confirmación de vuelo sin GPS.
 
-Por defecto el despegue exige 12 satélites estables durante 10 s (ajustable en AJUSTES › Seguridad) y nunca menos de 6.
+Por defecto Cometa espera 12 satélites estables durante 10 s. Puedes ajustar esos valores en **Ajustes › Seguridad**. Con menos de 6 satélites siempre pide la confirmación de vuelo sin GPS en pantalla.
 
 ## 9. El botón DESPEGAR no hace nada
 
-Se rechaza, con un aviso, por alguno de estos motivos:
+Comprueba el seguro, los controles centrados, la batería y el enlace. Si aparece «Sin punto de retorno», Cometa no dispone de un origen confirmado para el regreso automático.
 
-sin enlace o sin OSD reciente, mando esperando neutral, SEGURO activo, sin conectar con el dron, batería en el límite, sin punto de casa, pocos satélites o GPS inestable, enlace degradado, o sin mando XInput. El teclado permite mover los ejes, pero el prevuelo de la interfaz sigue exigiendo mando.
+En un DJI Neo sin mando, pulsa **T** con la ventana activa y las teclas de vuelo sueltas. Comprueba que aparece **Teclado verificado** antes de confirmar. **Esc** cancela. Para revisar un mando conectado abre **F5**.
 
 ## 10. Al buscar actualizaciones sale «GitHub limita las consultas»
 

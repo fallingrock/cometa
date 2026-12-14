@@ -725,7 +725,6 @@ No	No	Non	Nein	Нет	No	否
 No aplica a este dron.	Does not apply to this drone.	Ne s'applique pas à ce drone.	Gilt nicht für diese Drohne.	К этому дрону не относится.	No s'aplica a aquest dron.	不适用于此无人机。
 No es Betaflight: el banco solo entiende Betaflight.	Not Betaflight: the bench only understands Betaflight.	Ce n'est pas Betaflight : le banc ne comprend que Betaflight.	Kein Betaflight: Der Prüfstand versteht nur Betaflight.	Это не Betaflight: стенд понимает только Betaflight.	No és Betaflight: el banc només entén Betaflight.	不是 Betaflight：检测台只支持 Betaflight。
 No hay interruptor de armado.	There is no arm switch.	Il n'y a pas d'interrupteur d'armement.	Es gibt keinen Scharfschalter.	Нет тумблера арминга.	No hi ha interruptor d'armat.	没有解锁开关。
-No hay satélites suficientes ni home point.	Too few satellites and no home point.	Pas assez de satellites, aucun point de départ.	Zu wenige Satelliten und kein Startpunkt.	Мало спутников, нет домашней точки.	No hi ha prou satèl·lits ni home point.	卫星不足且没有返航点。
 No hay un modelo activo compatible con este modo.	No active model supports this mode.	Aucun modèle actif pour ce mode.	Kein aktives Modell für diesen Modus.	Нет активной модели для этого режима.	No hi ha cap model actiu compatible amb aquest mode.	没有支持此模式的已启用模型。
 No llega señal del receptor. Es normal sin emisora encendida y enlazada.	No signal from the receiver. Normal without a radio switched on and bound.	Aucun signal du récepteur. Normal sans radiocommande allumée et appairée.	Kein Signal vom Empfänger. Normal ohne eingeschaltete und gebundene Fernsteuerung.	Нет сигнала с приёмника. Это нормально без включённой и привязанной аппаратуры.	No arriba senyal del receptor. És normal sense emissora encesa i enllaçada.	接收机没有信号。没有打开并对频的遥控器时这是正常的。
 No mide 1 G en reposo.	Does not read 1 G at rest.	Ne mesure pas 1 G au repos.	Misst in Ruhe nicht 1 G.	В покое не показывает 1 G.	No mesura 1 G en repòs.	静止时不是 1 G。
@@ -912,7 +911,6 @@ SIN DRON	NO DRONE	SANS DRONE	OHNE DROHNE	НЕТ ДРОНА	SENSE DRON	无无人�
 SIN ENLACE	NO LINK	SANS LIAISON	KEINE VERBINDUNG	НЕТ СВЯЗИ	SENSE ENLLAÇ	未连接
 SIN GPS	NO GPS	SANS GPS	OHNE GPS	БЕЗ GPS	SENSE GPS	无 GPS
 SIN MANDO	NO CONTROLLER	SANS MANETTE	KEIN CONTROLLER	НЕТ ГЕЙМПАДА	SENSE COMANDAMENT	无手柄
-SIN MANDO — sticks a neutro (teclado activo)	NO CONTROLLER — sticks at neutral (keyboard active)	SANS MANETTE — sticks au neutre (clavier actif)	KEIN CONTROLLER — Sticks neutral (Tastatur aktiv)	НЕТ ГЕЙМПАДА — стики в нейтрали (клавиатура активна)	SENSE COMANDAMENT — sticks a neutre (teclat actiu)	无手柄 — 摇杆归中（键盘已启用）
 SIN SEGURO	SAFE OFF	NON SÉCURISÉ	ENTSPERRT	БЕЗ БЛОКИРОВКИ	SENSE SEGUR	控制已启用
 SN inválido	Invalid serial number	Numéro de série invalide	Ungültige Seriennummer	Неверный серийный номер	Número de sèrie no vàlid	序列号无效
 SOLO UDP	UDP ONLY	UDP SEUL	NUR UDP	ТОЛЬКО UDP	NOMÉS UDP	仅 UDP
@@ -976,11 +974,11 @@ Sin enlace: no se puede pedir keyframe	No link: Keyframe cannot be requested	Pas
 Sin estimación	No estimate	Sans estimation	Keine Schätzung	Нет оценки	Sense estimació	无法估算
 Sin fijación	No fix	Pas de position	Keine Position	Нет фиксации	Sense posició	未定位
 Sin fotogramas	No frames	Aucune image	Keine Bilder	Нет кадров	Sense fotogrames	没有视频帧
-Sin home point: despega solo si no necesitas RTH	No home point. Take off only if you do not need RTH.	Aucun point de départ. Ne décollez que si vous pouvez vous passer du RTH.	Kein Startpunkt. Nur starten, wenn RTH entbehrlich ist.	Нет домашней точки. Взлетайте только если RTH не нужен.	Sense home point. Enlaira't només si no necessites RTH.	没有返航点。仅在不需要自动返航时起飞。
+Sin punto de retorno · RTH no disponible	No home point · RTH unavailable	Aucun point de départ · RTH indisponible	Kein Startpunkt · RTH nicht verfügbar	Нет точки возврата · RTH недоступен	Sense punt de retorn · RTH no disponible	未设置返航点 · 无法自动返航
 Sin instalar	Not installed	Non installé	Nicht installiert	Не установлен	Sense instal·lar	未安装
 Sin licencia declarada	License unspecified	Licence non précisée	Lizenz nicht angegeben	Лицензия не указана	Llicència no declarada	未注明许可
 Sin mando	No controller	Sans manette	Kein Controller	Нет геймпада	Sense comandament	无手柄
-Sin mando · Necesitas un mando XInput para despegar	No controller · Takeoff requires an XInput controller	Manette absente · Décollage avec manette XInput uniquement	Kein Controller · XInput-Controller zum Start erforderlich	Нет геймпада · Для взлёта нужен геймпад XInput	Sense comandament · Cal un comandament XInput per enlairar-se	无手柄 · 起飞需要 XInput 手柄
+Sin mando · Conecta un mando y compruébalo en F5	No controller · Connect one and check it in F5	Manette absente · Connectez-la et vérifiez-la avec F5	Kein Controller · Anschließen und mit F5 prüfen	Нет геймпада · Подключите его и проверьте через F5	Sense comandament · Connecta’n un i comprova’l amb F5	未检测到手柄 · 请连接手柄并按 F5 检查
 Sin motor	No engine	Sans moteur	Kein Modell	Нет движка	Sense motor	无引擎
 Sin motor en directo	No live engine	Pas de moteur en direct	Kein Live-Modell	Нет движка для видео	Sense motor en directe	不支持实时分析
 Sin posición GPS	No GPS fix	Position GPS indisponible	Keine GPS-Position	Нет позиции GPS	Sense posició GPS	无 GPS 定位
@@ -1059,7 +1057,6 @@ VOLVIENDO	RETURNING	RETOUR	RÜCKKEHR	ВОЗВРАТ	TORNANT	返航中
 VUELO	FLIGHT	VOL	FLUG	ПОЛЁТ	VOL	飞行
 VUELO SIN GPS	FLIGHT WITHOUT GPS	VOL SANS GPS	FLUG OHNE GPS	ПОЛЁТ БЕЗ GPS	VOL SENSE GPS	无 GPS 飞行
 Vacía la vista del registro	Clear the log view	Efface la vue du journal	Protokollansicht leeren	Очистить окно журнала	Buida la vista del registre	清空日志视图
-Vale solo para esta sesión: al cerrar Cometa vuelve a exigir GPS.	For this session only. Cometa will require GPS again next time.	Valable pour cette session seulement. Le GPS sera requis au prochain démarrage.	Nur für diese Sitzung. Beim nächsten Start ist GPS wieder erforderlich.	Только на этот сеанс. При следующем запуске снова потребуется GPS.	Només per a aquesta sessió. En tornar a obrir Cometa caldrà GPS.	仅本次会话有效。下次启动时将再次要求 GPS。
 Valor	Value	Valeur	Wert	Значение	Valor	值
 Velocidad	Speed	Vitesse	Geschwindigkeit	Скорость	Velocitat	速度
 Velocidad (baudios)	Baud rate	Débit en bauds	Baudrate	Скорость (бод)	Velocitat (bauds)	波特率
@@ -1360,7 +1357,6 @@ zona muerta	dead zone	zone morte	Totzone	мёртвая зона	zona morta	摇�
 · listando modelos…	· listing models…	· récupération des modèles…	· Modelle werden aufgelistet…	· получение списка моделей…	· llistant models…	· 正在列出模型…
 · sin frames ~ s	· no frames ~ s	· aucune image depuis ~ s	· keine Frames seit ~ s	· нет кадров ~ с	· sense frames ~ s	· ~ s 无画面
 ¿ACTIVAR CONTROL ELRS?	ENABLE ELRS CONTROL?	ACTIVER LA COMMANDE ELRS ?	ELRS-STEUERUNG AKTIVIEREN?	ВКЛЮЧИТЬ УПРАВЛЕНИЕ ELRS?	ACTIVAR EL CONTROL ELRS?	启用 ELRS 控制？
-¿ACTIVAR VUELO SIN GPS Y DESPEGAR?	ENABLE FLIGHT WITHOUT GPS AND TAKE OFF?	ACTIVER LE VOL SANS GPS ET DÉCOLLER ?	OHNE GPS FLIEGEN UND STARTEN?	РАЗРЕШИТЬ ПОЛЁТ БЕЗ GPS И ВЗЛЕТЕТЬ?	ACTIVAR EL VOL SENSE GPS I ENLAIRAR-SE?	启用无 GPS 飞行并起飞？
 ¿ASEGURAR EN VUELO?	LOCK CONTROLS IN FLIGHT?	VERROUILLER EN VOL ?	IM FLUG SPERREN?	ЗАБЛОКИРОВАТЬ В ПОЛЁТЕ?	ASSEGURAR EN VOL?	在飞行中锁定控制？
 ¿CERRAR STEAM?	CLOSE STEAM?	FERMER STEAM ?	STEAM BEENDEN?	ЗАКРЫТЬ STEAM?	TANCAR STEAM?	关闭 Steam？
 ¿DESARMAR ELRS?	DISARM ELRS?	DÉSARMER ELRS ?	ELRS SPERREN?	СНЯТЬ ВЗВОД ELRS?	DESARMAR ELRS?	锁定 ELRS？
@@ -1636,3 +1632,12 @@ BLE: sin respuesta al pairing; reenviando identidad...	No pairing response. Retr
 Dron ocupado en otra sesión (00 03). Cierra DJI Fly.	Drone in use (00 03). Close DJI Fly.	Drone occupé (00 03). Fermez DJI Fly.	Drohne belegt (00 03). Schließe DJI Fly.	Дрон занят (00 03). Закройте DJI Fly.	Dron ocupat (00 03). Tanca DJI Fly.	无人机正在使用中 (00 03)。请关闭 DJI Fly。
 Dron en protección por alta temperatura (00 04).	Drone temperature protection active (00 04).	Protection thermique du drone active (00 04).	Temperaturschutz der Drohne aktiv (00 04).	Включена защита от перегрева (00 04).	Protecció tèrmica del dron activa (00 04).	无人机过热保护已开启 (00 04)。
 No se pudieron guardar las credenciales.	Could not save credentials.	Impossible de sauvegarder les identifiants.	Zugangsdaten konnten nicht gespeichert werden.	Не удалось сохранить данные доступа.	No s’han pogut desar les credencials.	无法保存连接信息。
+TECLADO · WASD y flechas · L para aterrizar	KEYBOARD · WASD and arrows · L to land	CLAVIER · WASD et flèches · L pour atterrir	TASTATUR · WASD und Pfeile · L zum Landen	КЛАВИАТУРА · WASD и стрелки · L для посадки	TECLAT · WASD i fletxes · L per aterrar	键盘 · WASD 和方向键 · 按 L 降落
+El prevuelo ha cambiado · Vuelve a pulsar DESPEGAR	Preflight conditions changed · Press TAKE OFF again	Conditions modifiées · Appuyez à nouveau sur DÉCOLLER	Startbedingungen geändert · Erneut STARTEN drücken	Условия изменились · Снова нажмите ВЗЛЁТ	Les condicions han canviat · Torna a prémer ENLAIRAR	起飞条件已改变 · 请重新按起飞
+Suelta las teclas de vuelo y vuelve a intentarlo	Release the flight keys and try again	Relâchez les touches de pilotage et réessayez	Steuertasten loslassen und erneut versuchen	Отпустите клавиши управления и повторите попытку	Deixa anar les tecles de vol i torna-ho a provar	请松开飞行控制键后重试
+Sin mando · Pulsa T para verificar el teclado y confirma el despegue.	No controller · Press T to verify the keyboard, then confirm takeoff.	Sans manette · Appuyez sur T pour vérifier le clavier, puis confirmez le décollage.	Kein Controller · Tastatur mit T prüfen, dann Start bestätigen.	Нет геймпада · Нажмите T для проверки клавиатуры и подтвердите взлёт.	Sense comandament · Prem T per verificar el teclat i confirma l’enlairament.	未连接手柄 · 请按 T 验证键盘，然后确认起飞。
+Teclado verificado	Keyboard verified	Clavier vérifié	Tastatur geprüft	Клавиатура проверена	Teclat verificat	键盘已验证
+¿DESPEGAR CON TECLADO SIN GPS?	TAKE OFF WITH KEYBOARD WITHOUT GPS?	DÉCOLLER AU CLAVIER SANS GPS ?	MIT TASTATUR OHNE GPS STARTEN?	ВЗЛЁТ С КЛАВИАТУРЫ БЕЗ GPS?	ENLAIRAR-SE AMB TECLAT SENSE GPS?	使用键盘在无 GPS 模式下起飞？
+¿DESPEGAR CON TECLADO?	TAKE OFF WITH KEYBOARD?	DÉCOLLER AU CLAVIER ?	MIT TASTATUR STARTEN?	ВЗЛЁТ С КЛАВИАТУРЫ?	ENLAIRAR-SE AMB TECLAT?	使用键盘起飞？
+Teclado · T	Keyboard · T	Clavier · T	Tastatur · T	Клавиатура · T	Teclat · T	键盘 · T
+Pulsa T	Press T	Appuyez sur T	T drücken	Нажмите T	Prem T	按 T

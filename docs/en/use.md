@@ -55,6 +55,8 @@ The **Links** page scans for serial ports and capture devices in the background.
 
 **Controller** (F5) shows the current stick assignments. The assignments for Mode 1 depend on the active link. Use **Shortcuts** for keyboard and D-pad controls.
 
+**DJI Neo with a keyboard.** When no controller is detected, release the flight keys and press **T** in the active window. Review the preflight message and confirm on screen or cancel with **Esc**. Pressing **T** alone cannot launch the Neo with keyboard controls. Losing window focus cancels the dialog. If a controller connects or disconnects before you confirm, restart the preflight check. Without a confirmed home point and reliable positioning, do not rely on automatic return or the distance geofence. This workflow has been tested with simulated telemetry only.
+
 With several controllers connected, choose the one that flies with **USE THIS ONE**; the new one waits for centered sticks before it takes over. To fly with a gamepad Cometa does not recognise, or with an EdgeTX or Radiomaster radio in USB joystick mode, press **SET UP**. The wizard asks you to move both sticks to their limits, push each stick in the direction it names and press the button or flip the switch for each action, then saves the mapping for that controller in `mandos.json`. A radio throttle without a spring holds altitude at mid-travel; after the radio connects, Cometa does not know where that throttle sits until it moves, so until then it acts as if no controller were connected. **DELETE PROFILE** returns to the standard mapping. Neither the mapping nor the active controller can change while a drone is connected.
 
 ## Record and review

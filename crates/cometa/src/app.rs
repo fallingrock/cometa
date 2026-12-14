@@ -53,6 +53,9 @@ fn val_color(has: bool, lost: bool) -> Color32 {
     }
 }
 
+const KEYBOARD_CHECK: &str =
+    "Sin mando · Pulsa T para verificar el teclado y confirma el despegue.";
+
 #[derive(Debug, Clone)]
 pub enum ConfirmAction {
     GoHome,
@@ -65,10 +68,10 @@ pub enum ConfirmAction {
     RepairBle,
     ExitInFlight,
     Steam,
-    /// Despegar sin GPS/home tras confirmación explícita del piloto.
-    NoGpsTakeoff,
-    /// Activar VUELO SIN GPS y despegar en el mismo gesto (confirmado).
-    ArmNoGpsAndTakeoff,
+    Takeoff {
+        consent: format::TakeoffConsent,
+        keyboard_verified: bool,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -748,7 +751,7 @@ impl CometaApp {
     }
 
     fn pre_frame(&mut self, ctx: &egui::Context) {
-        // Al perder el foco la demo no debe seguir volando con el último stick.
+        // Una confirmación de despegue no sobrevive al cambio de ventana.
         self.window_focused = ctx.input(|i| i.viewport().focused.unwrap_or(true));
         // En la Legion, asegurar pantalla completa en el primer tick: el builder a
         // veces llega a Windows como ventana normal (recuerdo del estado anterior).
@@ -898,6 +901,14 @@ impl CometaApp {
         } else {
             self.snapshot = Snapshot::default();
             self.snapshot.dry = self.dry;
+        }
+        if (!self.window_focused || !self.snapshot.control_ready())
+            && matches!(
+                self.confirm.as_ref().map(|c| &c.action),
+                Some(ConfirmAction::Takeoff { .. })
+            )
+        {
+            self.confirm = None;
         }
         self.video_live = self
             .last_frame_at
@@ -1848,6 +1859,21 @@ impl CometaApp {
     }
 
     pub fn takeoff(&mut self) {
+        if self.confirm.is_none() {
+            self.check_takeoff(None);
+        }
+    }
+
+    // Al aceptar se repite el prevuelo completo con la telemetría del último
+    // fotograma. Un cambio de mando o de posición invalida el consentimiento.
+    fn check_takeoff(&mut self, approved: Option<format::TakeoffConsent>) {
+        if !self.window_focused || self.menu_open || self.map_studio.open {
+            return;
+        }
+        if self.flying() && self.demo.is_none() {
+            self.toast("En vuelo", Tone::Info);
+            return;
+        }
         if !self.link_up() {
             self.toast("Sin enlace con el dron: conecta primero", Tone::Warn);
             return;
@@ -1867,35 +1893,75 @@ impl CometaApp {
             self.toast("Conecta primero con el dron", Tone::Warn);
             return;
         }
-        match format::takeoff_gate(&self.snapshot, &self.settings) {
-            format::TakeoffGate::Go => self.do_takeoff(),
-            // Si lo ÚNICO que falta es GPS/home, no dejamos un callejón sin
-            // salida. La confirmación se pide SIEMPRE (también con el modo ya
-            // activo en la sesión): es un vuelo sin RTH ni geocerca y no puede
-            // dispararse con un clic accidental.
-            format::TakeoffGate::ConfirmNoGps => {
-                let ya_activo = self.settings.allow_no_gps_flight;
-                self.open_confirm(
-                    if ya_activo {
-                        "¿DESPEGAR SIN GPS?"
-                    } else {
-                        "¿ACTIVAR VUELO SIN GPS Y DESPEGAR?"
-                    },
-                    "No hay satélites suficientes ni home point.\n\
-                     Sin GPS el dron NO vuelve solo (sin RTH) y la geocerca de \
-                     distancia no protege. Aterrizarás tú.\n\n\
-                     Vale solo para esta sesión: al cerrar Cometa vuelve a exigir GPS.",
-                    "DESPEGAR SIN GPS",
-                    true,
-                    if ya_activo {
-                        ConfirmAction::NoGpsTakeoff
-                    } else {
-                        ConfirmAction::ArmNoGpsAndTakeoff
-                    },
-                );
-            }
-            format::TakeoffGate::Blocked(why) => self.toast(why, Tone::Warn),
+        let gate = format::takeoff_gate(&self.snapshot, &self.settings);
+        if let format::TakeoffGate::Blocked(why) = gate {
+            self.toast(why, Tone::Warn);
+            return;
         }
+        if let Some(consent) = approved {
+            if gate != format::TakeoffGate::Confirm(consent) {
+                self.toast(
+                    "El prevuelo ha cambiado · Vuelve a pulsar DESPEGAR",
+                    Tone::Warn,
+                );
+                return;
+            }
+            if consent.keyboard && self.key_axes != [0.0; 5] {
+                self.toast(
+                    "Suelta las teclas de vuelo y vuelve a intentarlo",
+                    Tone::Warn,
+                );
+                return;
+            }
+            if consent.no_gps && !self.settings.allow_no_gps_flight {
+                self.settings.allow_no_gps_flight = true;
+                self.controller.apply_settings(&self.settings);
+            }
+            self.do_takeoff();
+            return;
+        }
+        let format::TakeoffGate::Confirm(consent) = gate else {
+            self.do_takeoff();
+            return;
+        };
+        if self.demo.is_none() {
+            self.controller.log.info(&format!(
+                "[prevuelo] confirmación pendiente · mando={} sat={} home={} sin_gps={}",
+                self.snapshot.pad_connected,
+                self.snapshot.osd.as_ref().map_or(0, |o| o.sats),
+                self.snapshot.home.as_ref().is_some_and(|h| h.homepoint_set),
+                consent.no_gps,
+            ));
+        }
+        let mut lines = Vec::new();
+        if consent.no_gps {
+            if let Some(reason) = self.preflight_block() {
+                lines.push(reason);
+            }
+            lines.push("Sin GPS el dron NO vuelve solo (sin RTH) y la geocerca de distancia no protege. Aterrizarás tú.".into());
+        }
+        if consent.keyboard {
+            lines.push(KEYBOARD_CHECK.into());
+            lines.push("TECLADO · WASD y flechas · L para aterrizar".into());
+        }
+        self.open_confirm(
+            match (consent.keyboard, consent.no_gps) {
+                (true, true) => "¿DESPEGAR CON TECLADO SIN GPS?",
+                (true, false) => "¿DESPEGAR CON TECLADO?",
+                _ => "¿DESPEGAR SIN GPS?",
+            },
+            &lines.join("\n"),
+            if consent.no_gps {
+                "DESPEGAR SIN GPS"
+            } else {
+                "DESPEGAR"
+            },
+            true,
+            ConfirmAction::Takeoff {
+                consent,
+                keyboard_verified: false,
+            },
+        );
     }
 
     /// Despegue ya validado: lo usa el botón y la confirmación sin GPS.
@@ -1906,7 +1972,7 @@ impl CometaApp {
             }
             return;
         }
-        if let Some(false) = self.controller.request_takeoff() {
+        if self.controller.request_takeoff() != Some(true) {
             let why = self
                 .controller
                 .snapshot()
@@ -1915,6 +1981,9 @@ impl CometaApp {
                 .unwrap_or_else(|| "La sesión ha rechazado DESPEGAR".into());
             self.toast(why, Tone::Warn);
         } else {
+            self.controller
+                .log
+                .info("[prevuelo] orden de despegue en cola");
             self.controller.gamepad.rumble(0.7, 150);
         }
     }
@@ -2467,12 +2536,13 @@ impl CometaApp {
                 self.sim_command(SimCommand::GoHome);
             }
             ConfirmAction::GoHome => self.controller.request_go_home(),
-            ConfirmAction::NoGpsTakeoff => self.do_takeoff(),
-            ConfirmAction::ArmNoGpsAndTakeoff => {
-                // Solo en memoria: `Settings::load` lo ignora, nunca sobrevive al reinicio.
-                self.settings.allow_no_gps_flight = true;
-                self.controller.apply_settings(&self.settings);
-                self.do_takeoff();
+            ConfirmAction::Takeoff {
+                consent,
+                keyboard_verified,
+            } => {
+                if !consent.keyboard || keyboard_verified {
+                    self.check_takeoff(Some(consent));
+                }
             }
             ConfirmAction::ArmInFlight => self.set_dry(true),
             ConfirmAction::ChangeElrsControl { enable } => {
@@ -2532,7 +2602,13 @@ impl CometaApp {
     // ------------------------------------------------------------------
 
     fn handle_keys(&mut self, ctx: &egui::Context) {
-        let typing = ctx.egui_wants_keyboard_input();
+        // El diálogo de despegue no tiene campos de texto. Un botón con
+        // foco no debe impedir verificar el teclado ni cancelar con Esc.
+        let typing = ctx.egui_wants_keyboard_input()
+            && !matches!(
+                self.confirm.as_ref().map(|c| &c.action),
+                Some(ConfirmAction::Takeoff { .. })
+            );
         if typing {
             self.key_axes = [0.0; 5];
             return;
@@ -2600,7 +2676,33 @@ impl CometaApp {
                 // Con el menú abierto, T y Tab no actúan: se navega o se escribe
                 // ahí, y un despegue o un cambio de SPORT no deben salir de un
                 // toque perdido. L y mantener F (aterrizar) siguen activas.
-                egui::Key::T if self.confirm.is_none() && !self.menu_open => self.takeoff(),
+                egui::Key::T if self.window_focused && !self.menu_open && !self.map_studio.open => {
+                    let fresh = ctx.input(|i| i.events.iter().any(|e| matches!(e,
+                        egui::Event::Key { key: egui::Key::T, pressed: true, repeat: false, modifiers, .. }
+                        if modifiers.is_none()
+                    )));
+                    if !fresh {
+                        continue;
+                    }
+                    if self.confirm.is_none() {
+                        self.takeoff();
+                    }
+                    if let Some(Confirm {
+                        action:
+                            ConfirmAction::Takeoff {
+                                consent,
+                                keyboard_verified,
+                            },
+                        text,
+                        ..
+                    }) = &mut self.confirm
+                    {
+                        if consent.keyboard && self.key_axes == [0.0; 5] {
+                            *keyboard_verified = true;
+                            *text = text.replace(KEYBOARD_CHECK, "Teclado verificado");
+                        }
+                    }
+                }
                 // Con un diálogo de confirmación abierto NINGUNA tecla de vuelo
                 // actúa: antes L aterrizaba «detrás» del modal y el piloto
                 // respondía a una pregunta sin ver lo que estaba pasando.
@@ -2700,7 +2802,12 @@ impl CometaApp {
 
     fn write_keyboard(&mut self, ctx: &egui::Context) {
         let typing = ctx.egui_wants_keyboard_input();
-        let axes = if typing {
+        let axes = if typing
+            || !self.window_focused
+            || self.menu_open
+            || self.map_studio.open
+            || self.confirm.is_some()
+        {
             [0.0; 5]
         } else {
             ctx.input(|i| format::keyboard_axes(&i.keys_down))
@@ -4206,6 +4313,7 @@ impl CometaApp {
         // El motivo NO va en el subtítulo (se corta a ~108 px): va debajo, que
         // sí envuelve. El subtítulo solo indica el estado.
         let no_gps_out = !flying && block.is_some() && self.only_gps_blocks();
+        let keyboard = format::neo_keyboard(&self.snapshot) && (block.is_none() || no_gps_out);
         // En vuelo, DESPEGAR no es una acción: si se pinta como botón vivo, el
         // piloto busca el gesto para repetir un despegue que ya ocurrió. Se
         // sustituye por el estado, ocupando el mismo alto para no mover el raíl.
@@ -4221,7 +4329,9 @@ impl CometaApp {
                 GRN,
             );
         } else {
-            let takeoff_sub = if no_gps_out {
+            let takeoff_sub = if keyboard {
+                "Teclado · T".into()
+            } else if no_gps_out {
                 "confirmar".to_string()
             } else if compact {
                 String::new()
@@ -4239,9 +4349,9 @@ impl CometaApp {
                     "DESPEGAR"
                 },
                 &takeoff_sub,
-                if block.is_none() {
+                if block.is_none() && !keyboard {
                     Kind::Primary
-                } else if no_gps_out {
+                } else if no_gps_out || keyboard {
                     Kind::Warn
                 } else {
                     Kind::Normal
@@ -4258,7 +4368,7 @@ impl CometaApp {
         // igualmente. Eso no puede vivir en un toast de 5 s ni en la barra de
         // estado: va aquí, fijo, en rojo, bajo el botón que se acaba de pulsar.
         let rechazo = self.snapshot.takeoff_refusal.clone();
-        if !rechazo.is_empty() && !flying && block.is_none() {
+        if !rechazo.is_empty() && !flying && (block.is_none() || no_gps_out) {
             ui.add_space(space(1));
             egui::Frame::new()
                 .fill(crate::theme::RED_BG)
@@ -5977,13 +6087,21 @@ impl CometaApp {
         let Some(c) = self.confirm.clone() else {
             return;
         };
+        let verify_keyboard = matches!(&c.action,
+            ConfirmAction::Takeoff { consent, keyboard_verified: false } if consent.keyboard
+        );
         ui.painter_at(rect)
             .rect_filled(rect, CornerRadius::ZERO, Color32::from_black_alpha(150));
         let card = Rect::from_center_size(
             rect.center(),
             Vec2::new(
                 512.0f32.min(rect.width() - 16.0),
-                252.0f32.min(rect.height() - 16.0),
+                (if matches!(&c.action, ConfirmAction::Takeoff { .. }) {
+                    330.0f32
+                } else {
+                    252.0f32
+                })
+                .min(rect.height() - 16.0),
             ),
         );
         let mut cancel = false;
@@ -6052,7 +6170,7 @@ impl CometaApp {
                             if widgets::touch(
                                 ui,
                                 Vec2::new(ui.available_width(), CONTROL_H_LG),
-                                &c.ok,
+                                if verify_keyboard { "Pulsa T" } else { &c.ok },
                                 "",
                                 if c.danger {
                                     Kind::Danger
@@ -6061,7 +6179,7 @@ impl CometaApp {
                                 },
                                 FONT_SUB,
                                 0.0,
-                                true,
+                                !verify_keyboard,
                             )
                             .clicked()
                             {
@@ -6074,8 +6192,11 @@ impl CometaApp {
         if cancel {
             self.confirm = None;
         }
-        if ok {
+        if ok && !cancel && !verify_keyboard {
             self.confirm = None;
+            if matches!(&c.action, ConfirmAction::Takeoff { consent, .. } if consent.keyboard) {
+                ui.ctx().memory_mut(|memory| memory.stop_text_input());
+            }
             self.run_confirm(c.action);
         }
     }
@@ -6518,6 +6639,99 @@ mod interaction {
             },
         );
         (app, ctx)
+    }
+
+    #[test]
+    fn neo_keyboard_takeoff_replays_missing_home_without_a_radio() {
+        use cometa_core::{
+            session::{Action, Session, SessionConfig},
+            sticks::NullSticks,
+        };
+        let (mut app, ctx) = isolated_app();
+        // No worker, network or hardware. Check only what the UI queues.
+        let session = Session::new(SessionConfig::new(
+            app.controller.log.clone(),
+            Arc::new(NullSticks),
+        ));
+        let shared = session.shared();
+        app.controller.shared = Some(shared.clone());
+        app.controller.session = Some(Box::new(session));
+        app.snapshot = cometa_core::demo::demo_snapshot();
+        app.snapshot.home = None;
+        app.snapshot.gps_streak_s = 0;
+        app.snapshot.pad_connected = false;
+        app.snapshot.batt.as_mut().unwrap().soc = 64;
+        let osd = app.snapshot.osd.as_mut().unwrap();
+        osd.sats = 0;
+        osd.motor_on = false;
+        osd.in_air = false;
+        app.set_dry(false);
+        *shared.snapshot.lock().unwrap() = app.snapshot.clone();
+        let pending = || shared.controls.lock().unwrap().pending.len();
+
+        app.takeoff();
+        let dialog = app.confirm.take().unwrap();
+        assert!(dialog.text.contains("punto de retorno") && dialog.text.contains("Pulsa T"));
+        app.run_confirm(dialog.action);
+        assert_eq!(pending(), 0);
+        assert!(!app.settings.allow_no_gps_flight);
+
+        // A controller disappearing cannot silently switch the approved input.
+        app.snapshot.pad_connected = true;
+        app.takeoff();
+        let dialog = app.confirm.take().unwrap();
+        app.snapshot.pad_connected = false;
+        app.run_confirm(dialog.action);
+        assert_eq!(pending(), 0);
+        assert!(app.current_toast().unwrap().0.contains("cambiado"));
+
+        key(&mut app, &ctx, Key::T);
+        let dialog = app.confirm.take().unwrap();
+        app.snapshot.batt.as_mut().unwrap().soc = 1;
+        app.run_confirm(dialog.action);
+        assert!(!app.settings.allow_no_gps_flight);
+        assert!(app.current_toast().unwrap().0.contains("Batería"));
+
+        app.snapshot.batt.as_mut().unwrap().soc = 64;
+        key(&mut app, &ctx, Key::T);
+        let dialog = app.confirm.take().unwrap();
+        app.key_axes[1] = 1.0;
+        app.run_confirm(dialog.action);
+        assert_eq!(pending(), 0);
+        assert!(!app.settings.allow_no_gps_flight);
+
+        app.takeoff();
+        ctx.memory_mut(|m| m.request_focus(egui::Id::unique("takeoff_button")));
+        key(&mut app, &ctx, Key::T);
+        ctx.memory_mut(|m| m.stop_text_input());
+        assert_eq!(pending(), 0);
+        let dialog = app.confirm.take().unwrap();
+        assert!(dialog.text.contains("Teclado verificado"));
+        app.run_confirm(dialog.action);
+        assert!(app.settings.allow_no_gps_flight);
+        assert!(matches!(
+            shared.controls.lock().unwrap().pending.as_slice(),
+            [Action::Takeoff]
+        ));
+        key(&mut app, &ctx, Key::T);
+        key(&mut app, &ctx, Key::Escape);
+        assert!(app.confirm.is_none());
+        assert_eq!(pending(), 1);
+        for (focused, menu, map, active) in [
+            (true, false, false, true),
+            (false, false, false, false),
+            (true, true, false, false),
+            (true, false, true, false),
+        ] {
+            app.window_focused = focused;
+            app.menu_open = menu;
+            app.map_studio.open = map;
+            ctx.input_mut(|i| {
+                i.keys_down.insert(Key::W);
+            });
+            app.write_keyboard(&ctx);
+            assert_eq!(shared.keyboard.read()[1] != 0.0, active);
+        }
     }
 
     #[test]

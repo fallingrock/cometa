@@ -42,7 +42,9 @@ En el enlace Wi-Fi verás estos controles de arriba abajo.
 
 Con poco espacio se ocultan algunos subtítulos. Si un mensaje de prevuelo ocupa varias líneas, desplaza la parte superior del raíl. Los dos botones de aterrizaje permanecen fijos abajo.
 
-**DESPEGAR** se niega si no hay enlace, si SEGURO está puesto, o mientras el mando espera neutro («CENTRA STICKS Y SUELTA BOTONES durante 0,25 s»). También se niega con la batería en o por debajo del umbral de aterrizaje automático, con el enlace degradado y sin mando XInput conectado (el teclado mueve los sticks, pero no permite despegar). Si lo único que falta es el GPS o el punto de casa, pide confirmación («¿DESPEGAR SIN GPS?»); esa confirmación vale solo para la sesión y no se guarda. El botón Y del mando **nunca** despega sin GPS: ahí hay que usar la pantalla.
+**DESPEGAR** comprueba el seguro, los mandos en neutro, la telemetría reciente, la batería y la calidad del enlace. Si falta el punto de retorno o el GPS es insuficiente, Cometa pide confirmación en pantalla en cada intento. Sin posición fiable no cuentes con el regreso automático ni con la geocerca de distancia.
+
+**DJI Neo con teclado.** Si Cometa no detecta un mando, pulsa **T** con la ventana activa y las teclas de vuelo sueltas. Comprueba el aviso y confirma en pantalla o cancela con **Esc**. La tecla **T** por sí sola no inicia el despegue con teclado. El diálogo se cancela si la ventana pierde el foco. Si conectas o desconectas el mando antes de confirmar, vuelve a iniciar el prevuelo.
 
 **VOLVER A CASA** se niega con SEGURO puesto, sin enlace o sin punto de casa.
 
@@ -174,7 +176,7 @@ Valores por defecto de **Seguridad** (los rangos son los que admite el menú):
 | Batería: aterrizaje automático | 12 % | 5 a 40 % |
 | Geocerca, altura | 60 m | 10 a 120 m |
 | Geocerca, distancia | 60 m | 10 a 200 m |
-| Despegue GPS, satélites | 12 | 0 a 20 (con menos de 6 satélites nunca se despega, valga lo que valga este ajuste) |
+| Despegue GPS, satélites | 12 | 0 a 20 (con menos de 6 satélites se pide confirmación sin GPS aunque el mínimo sea inferior) |
 | Despegue GPS, estabilidad | 10 s | 0 a 120 s |
 | Descender fuera de la geocerca | desactivado | |
 | Modo seguro (solo vídeo) | activado al arrancar (salvo en `--demo`) | |
@@ -223,7 +225,7 @@ La tabla corresponde al enlace Wi-Fi. En ELRS, revisa **Ajustes › Atajos** par
 
 Con un diálogo de confirmación abierto se ignoran T, L, R, P, K, H, M y F1…F7; F (mantener 1 s) y Tab siguen funcionando.
 
-Sin mando, **W/S** y **A/D** actúan sobre los ejes vertical y horizontal del stick izquierdo. Las **flechas** corresponden al derecho y **Q/E** al gimbal. El prevuelo sigue bloqueando el despegue sin mando. En **Ajustes › Atajos** se distinguen los controles de teclado de la navegación con la cruceta.
+Sin mando, **W/S** y **A/D** actúan sobre los ejes vertical y horizontal del stick izquierdo. Las **flechas** corresponden al derecho y **Q/E** al gimbal. El despegue con teclado está disponible para el DJI Neo y requiere confirmación en pantalla. En **Ajustes › Atajos** se distinguen los controles de teclado de la navegación con la cruceta.
 
 ## Mando
 

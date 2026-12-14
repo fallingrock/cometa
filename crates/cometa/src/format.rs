@@ -487,7 +487,12 @@ pub fn warning_message(snap: Option<&Snapshot>, batt_land_soc: u8) -> (String, T
     }
     if s.stage == Stage::Live && !s.dry && !s.pad_connected {
         return (
-            "SIN MANDO — sticks a neutro (teclado activo)".into(),
+            if neo_keyboard(s) {
+                "TECLADO · WASD y flechas · L para aterrizar"
+            } else {
+                "Sin mando · Conecta un mando y compruébalo en F5"
+            }
+            .into(),
             Tone::Warn,
             false,
         );
@@ -634,8 +639,14 @@ pub fn preflight_block(snap: &Snapshot) -> Option<String> {
     preflight_block_with_options(snap, false, &Settings::default())
 }
 
+/// Solo el Neo consume los ejes del teclado en este flujo de despegue.
+/// Sin mando, siempre se exige una pulsación de T y confirmación aparte.
+pub fn neo_keyboard(snap: &Snapshot) -> bool {
+    !snap.pad_connected && matches!(snap.method.as_str(), "ble" | "wifi" | "udp")
+}
+
 /// Variante con el modo explícito VUELO SIN GPS. Solo se saltan los requisitos
-/// de posición: batería, enlace, neutral, SEGURO y mando siguen bloqueando.
+/// de posición: batería, enlace, neutral, SEGURO y fuente de control siguen bloqueando.
 /// Los umbrales salen de Settings, igual que en el driver (no constantes locales).
 pub fn preflight_block_with_options(
     snap: &Snapshot,
@@ -659,18 +670,21 @@ pub fn preflight_block_with_options(
             return Some(format!("Batería {}% demasiado baja para despegar", b.soc));
         }
     }
+    // Los bloqueos obligatorios tienen prioridad sobre la confirmación de GPS.
+    if let Some(h) = &snap.link_health {
+        if h.quality == cometa_core::link_health::LinkQuality::Poor {
+            return Some("Enlace degradado: espera a que se estabilice".into());
+        }
+    }
+    if !snap.pad_connected && !neo_keyboard(snap) {
+        return Some("Sin mando · Conecta un mando y compruébalo en F5".into());
+    }
     // Home point y GPS son requisitos del Neo (RTH por GPS). Un FC MSP/MAVLink
     // vuela en acro/angle sin GPS: exigírselos dejaba DESPEGAR bloqueado para
     // siempre.
     let gps_dron = !allow_no_gps && !matches!(snap.method.as_str(), "msp" | "mavlink");
-    if gps_dron {
-        if let Some(home) = &snap.home {
-            if !home.homepoint_set {
-                return Some("Sin home point: despega solo si no necesitas RTH".into());
-            }
-        } else {
-            return Some("Sin home point: despega solo si no necesitas RTH".into());
-        }
+    if gps_dron && !snap.home.as_ref().is_some_and(|home| home.homepoint_set) {
+        return Some("Sin punto de retorno · RTH no disponible".into());
     }
     // Los gates de GPS solo aplican a un dron que depende de GPS para volver.
     if gps_dron && osd.sats < 6 {
@@ -691,35 +705,34 @@ pub fn preflight_block_with_options(
             snap.gps_streak_s
         ));
     }
-    if let Some(h) = &snap.link_health {
-        if h.quality == cometa_core::link_health::LinkQuality::Poor {
-            return Some("Enlace degradado: espera a que se estabilice".into());
-        }
-    }
-    if !snap.pad_connected {
-        return Some("Sin mando · Necesitas un mando XInput para despegar".into());
-    }
     None
 }
 
-/// `true` si lo único que impide despegar es GPS/home, de modo que la UI pueda
-/// ofrecer activar VUELO SIN GPS en vez de un callejón sin salida.
-/// Qué hace DESPEGAR con este estado.
+/// El permiso se limita al método de control y al estado de posición mostrados.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TakeoffConsent {
+    pub keyboard: bool,
+    pub no_gps: bool,
+}
+
 #[derive(Debug, PartialEq)]
 pub enum TakeoffGate {
     Go,
-    /// Solo falta GPS/home: se ofrece despegar sin GPS, siempre con confirmación.
-    ConfirmNoGps,
+    Confirm(TakeoffConsent),
     Blocked(String),
 }
 
-/// No mira `settings.allow_no_gps_flight` a propósito: con el modo ya activo en
-/// la sesión, cada despegue sin GPS vuelve a pedir confirmación.
 pub fn takeoff_gate(snap: &Snapshot, settings: &Settings) -> TakeoffGate {
-    match preflight_block_with_options(snap, false, settings) {
-        None => TakeoffGate::Go,
-        Some(_) if needs_no_gps_mode(snap, settings) => TakeoffGate::ConfirmNoGps,
-        Some(why) => TakeoffGate::Blocked(why),
+    let no_gps = match preflight_block_with_options(snap, false, settings) {
+        None => false,
+        Some(_) if preflight_block_with_options(snap, true, settings).is_none() => true,
+        Some(why) => return TakeoffGate::Blocked(why),
+    };
+    let keyboard = neo_keyboard(snap);
+    if keyboard || no_gps {
+        TakeoffGate::Confirm(TakeoffConsent { keyboard, no_gps })
+    } else {
+        TakeoffGate::Go
     }
 }
 
@@ -1012,7 +1025,7 @@ mod tests {
         assert!(preflight_block(&s).unwrap().contains("neutro"));
         s.awaiting_neutral = false;
         s.home = None;
-        assert!(preflight_block(&s).unwrap().contains("home point"));
+        assert!(preflight_block(&s).unwrap().contains("punto de retorno"));
         s.home = demo_snapshot().home;
         s.osd.as_mut().unwrap().sats = 3;
         assert!(preflight_block(&s).unwrap().contains("GPS"));
@@ -1036,7 +1049,43 @@ mod tests {
         assert!(preflight_block(&s).unwrap().contains("Batería"));
         s.batt.as_mut().unwrap().soc = 62;
         s.pad_connected = false;
-        assert!(preflight_block(&s).unwrap().contains("mando"));
+        for method in ["ble", "wifi", "udp"] {
+            s.method = method.into();
+            assert_eq!(
+                takeoff_gate(&s, &Settings::default()),
+                TakeoffGate::Confirm(TakeoffConsent {
+                    keyboard: true,
+                    no_gps: false
+                })
+            );
+        }
+        for method in ["msp", "mavlink", "crsf", ""] {
+            s.method = method.into();
+            assert!(preflight_block(&s).unwrap().contains("mando"));
+        }
+    }
+
+    #[test]
+    fn poor_link_is_not_hidden_by_missing_home_or_controller() {
+        let mut s = demo_snapshot();
+        s.home = None;
+        s.pad_connected = false;
+        s.link_health = Some(cometa_core::link_health::LinkHealth::evaluate(
+            Some(5.0),
+            None,
+            None,
+            0,
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+        ));
+        assert!(matches!(
+            takeoff_gate(&s, &Settings::default()),
+            TakeoffGate::Blocked(why) if why.contains("Enlace degradado")
+        ));
     }
 
     #[test]
@@ -1075,11 +1124,20 @@ mod tests {
         s.osd.as_mut().unwrap().sats = 0;
         s.gps_streak_s = 0;
         let mut st = Settings::default();
-        assert_eq!(takeoff_gate(&s, &st), TakeoffGate::ConfirmNoGps);
+        assert_eq!(
+            takeoff_gate(&s, &st),
+            TakeoffGate::Confirm(TakeoffConsent {
+                keyboard: false,
+                no_gps: true
+            })
+        );
         st.allow_no_gps_flight = true;
         assert_eq!(
             takeoff_gate(&s, &st),
-            TakeoffGate::ConfirmNoGps,
+            TakeoffGate::Confirm(TakeoffConsent {
+                keyboard: false,
+                no_gps: true
+            }),
             "con el modo activo también se confirma"
         );
         s.batt.as_mut().unwrap().soc = 12;
