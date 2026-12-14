@@ -216,6 +216,7 @@ fn run() -> i32 {
     if args.demo {
         return run_gui(args, controller, settings, settings_path);
     }
+    #[cfg(windows)]
     if let Ok(exe) = std::env::current_exe() {
         cometa_core::update::cleanup_old(&exe);
     }

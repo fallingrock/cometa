@@ -1,27 +1,17 @@
 //! Actualizaciones desde las releases de GitHub.
 //!
-//! Cada release publica `cometa.exe` y `cometa.exe.sha256` (los sube el CI al
-//! etiquetar `vX.Y.Z`). Solo se sustituye el exe: las DLL de ffmpeg y ONNX
-//! Runtime y el modelo se quedan en la carpeta instalada.
-//! shortcut: si una versión cambia las DLL, hay que reinstalar a mano; entonces
-//! publicar también un zip completo y descargarlo aquí.
-//! shortcut: el .sha256 viene de la misma release: protege la descarga, no una
-//! cuenta de GitHub comprometida; para eso, firmar el exe y verificar la firma aquí.
+//! El actualizador de Windows sustituye solo cometa.exe. El ZIP completo se
+//! instala por separado. La firma Ed25519 cubre el SHA-256, el nombre del archivo
+//! y la versión. La primera línea sigue siendo legible por el cliente 1.0.3.
 
-use flate2::read::GzDecoder;
 use ring::signature::{UnparsedPublicKey, ED25519};
 use sha2::{Digest, Sha256};
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 pub const REPO: &str = "josete734/cometa";
 pub const ASSET: &str = "cometa.exe";
-pub const RUNTIME_ASSET: &str = "cometa-runtime.tar.gz";
-/// Techo de descarga: el exe pesa ~17 MB; algo mucho mayor no es nuestro exe.
 const MAX_BYTES: u64 = 150 * 1024 * 1024;
-/// Techo de extracción del paquete de DLLs de runtime (FFmpeg + ONNX Runtime).
-pub const MAX_RUNTIME_BYTES: u64 = 250 * 1024 * 1024;
 
 /// Clave pública Ed25519 (32 bytes) de firma de releases oficiales de Cometa.
 /// Fingerprint hex: `8fb57eec8bdb595ce136402c2b8de49e3bee1017499537502343783159235854`.
@@ -33,13 +23,9 @@ pub const RELEASE_PUBKEY: [u8; 32] = [
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Release {
     pub version: String,
-    pub exe_url: String,
-    pub sha_url: String,
-    /// Firma Ed25519 de `cometa.exe.sha256` (`cometa.exe.sha256.sig`).
-    pub sig_url: Option<String>,
-    /// Paquete opcional de DLLs de runtime (`cometa-runtime.tar.gz`).
-    pub runtime_url: Option<String>,
-    pub runtime_sha_url: Option<String>,
+    exe_url: String,
+    sha_url: String,
+    sig_url: String,
     /// Notas de la release (Markdown tal cual). Texto externo: solo se pinta como texto.
     pub notes: String,
 }
@@ -59,11 +45,17 @@ pub enum UpdateState {
 
 /// "v0.4.0" o "0.4.0" → (0, 4, 0). Sufijos tipo "-rc1" no se aceptan.
 pub fn parse_version(s: &str) -> Option<(u64, u64, u64)> {
-    let mut it = s.trim().trim_start_matches('v').split('.');
+    let mut it = s.strip_prefix('v').unwrap_or(s).split('.');
+    let number = |s: &str| {
+        if (s.starts_with('0') && s.len() > 1) || !s.bytes().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        s.parse::<u64>().ok()
+    };
     let v = (
-        it.next()?.parse().ok()?,
-        it.next()?.parse().ok()?,
-        it.next()?.parse().ok()?,
+        number(it.next()?)?,
+        number(it.next()?)?,
+        number(it.next()?)?,
     );
     it.next().is_none().then_some(v)
 }
@@ -72,40 +64,42 @@ pub fn is_newer(latest: &str, current: &str) -> bool {
     matches!((parse_version(latest), parse_version(current)), (Some(l), Some(c)) if l > c)
 }
 
-/// Las descargas solo pueden venir de las releases de este repo.
-fn trusted(url: &str) -> bool {
-    url.starts_with(&format!("https://github.com/{REPO}/releases/download/"))
-}
-
-/// Respuesta de `GET /repos/{REPO}/releases/latest` → Release.
+/// Respuesta de GET /repos/{REPO}/releases/latest. Nunca mezclar versiones.
 pub fn parse_release(json: &serde_json::Value) -> Result<Release, String> {
     let tag = json["tag_name"].as_str().ok_or("release sin tag_name")?;
-    if parse_version(tag).is_none() {
-        return Err(format!("versión no válida: {tag}"));
+    if parse_version(tag).is_none()
+        || !tag.starts_with('v')
+        || json["draft"] != false
+        || json["prerelease"] != false
+    {
+        return Err("la versión no es una publicación estable".into());
+    }
+    let assets = json["assets"].as_array().ok_or("release sin archivos")?;
+    if assets.iter().any(|a| {
+        a["name"]
+            .as_str()
+            .is_some_and(|s| s.starts_with("cometa-runtime."))
+    }) {
+        return Err("esta versión requiere instalar el ZIP completo".into());
     }
     let url_of = |name: &str| {
-        json["assets"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|a| a["name"].as_str() == Some(name))
+        let url = format!("https://github.com/{REPO}/releases/download/{tag}/{name}");
+        let mut found = assets.iter().filter(|a| a["name"].as_str() == Some(name));
+        if found
+            .next()
             .and_then(|a| a["browser_download_url"].as_str())
-            .map(str::to_string)
+            != Some(url.as_str())
+            || found.next().is_some()
+        {
+            return Err(format!(
+                "falta el enlace oficial único de {name} para {tag}"
+            ));
+        }
+        Ok(url)
     };
-    let exe_url = url_of(ASSET).ok_or_else(|| format!("la release {tag} no trae {ASSET}"))?;
-    let sha_url = url_of(&format!("{ASSET}.sha256"))
-        .ok_or_else(|| format!("la release {tag} no trae {ASSET}.sha256"))?;
-    let sig_url = url_of(&format!("{ASSET}.sha256.sig"));
-    let runtime_url = url_of(RUNTIME_ASSET);
-    let runtime_sha_url = url_of(&format!("{RUNTIME_ASSET}.sha256"));
-    if !trusted(&exe_url)
-        || !trusted(&sha_url)
-        || sig_url.as_deref().is_some_and(|u| !trusted(u))
-        || runtime_url.as_deref().is_some_and(|u| !trusted(u))
-        || runtime_sha_url.as_deref().is_some_and(|u| !trusted(u))
-    {
-        return Err("enlace de descarga fuera del repo de Cometa".into());
-    }
+    let exe_url = url_of(ASSET)?;
+    let sha_url = url_of(&format!("{ASSET}.sha256"))?;
+    let sig_url = url_of(&format!("{ASSET}.sha256.sig"))?;
     let notes: String = json["body"]
         .as_str()
         .unwrap_or("")
@@ -117,8 +111,6 @@ pub fn parse_release(json: &serde_json::Value) -> Result<Release, String> {
         exe_url,
         sha_url,
         sig_url,
-        runtime_url,
-        runtime_sha_url,
         notes,
     })
 }
@@ -172,66 +164,27 @@ pub fn verify_ed25519_with_key(
         .map_err(|_| "firma Ed25519 no válida: actualización rechazada".to_string())
 }
 
-/// Extrae un paquete `cometa-runtime.tar.gz` (POSIX ustar sobre gzip) en `dest_dir`.
-/// Solo permite ficheros regulares planos `*.dll` (sin rutas relativas, sin `..`,
-/// sin enlaces simbólicos y con tope estricto de `MAX_RUNTIME_BYTES`).
-pub fn extract_runtime_tar_gz(gz_bytes: &[u8], dest_dir: &Path) -> Result<Vec<PathBuf>, String> {
-    let mut decoder = GzDecoder::new(gz_bytes);
-    let mut tar = Vec::new();
-    decoder
-        .by_ref()
-        .take(MAX_RUNTIME_BYTES + 1)
-        .read_to_end(&mut tar)
-        .map_err(|e| format!("error descomprimiendo runtime: {e}"))?;
-    if tar.len() as u64 > MAX_RUNTIME_BYTES {
-        return Err("el paquete de runtime supera el límite de 250 MB".into());
+fn signed_checksum(
+    key: &[u8; 32],
+    version: &str,
+    raw: &[u8],
+    signature: &[u8],
+) -> Result<String, String> {
+    let sig = parse_sig_bytes(signature).ok_or("la firma Ed25519 tiene un formato no válido")?;
+    verify_ed25519_with_key(key, raw, &sig)?;
+    let text = std::str::from_utf8(raw).map_err(|_| "el fichero .sha256 no es válido")?;
+    let sha = parse_sha_line(text).ok_or("el fichero .sha256 no es válido")?;
+    if text != format!("{sha}  {ASSET}\n# cometa v{version}\n") {
+        return Err("la firma no corresponde al archivo y versión solicitados".into());
     }
-    std::fs::create_dir_all(dest_dir).map_err(|e| e.to_string())?;
-    let mut extracted = Vec::new();
-    let mut offset = 0usize;
-    while offset + 512 <= tar.len() {
-        let hdr = &tar[offset..offset + 512];
-        if hdr.iter().all(|&b| b == 0) {
-            break;
-        }
-        let name_end = hdr[0..100].iter().position(|&b| b == 0).unwrap_or(100);
-        let name = std::str::from_utf8(&hdr[0..name_end])
-            .map_err(|_| "nombre no UTF-8 en tar de runtime".to_string())?
-            .trim_start_matches("./");
-        let typeflag = hdr[156];
-        let size_str = std::str::from_utf8(&hdr[124..136])
-            .map_err(|_| "tamaño no válido en tar de runtime".to_string())?
-            .trim_matches(|c: char| c == '\0' || c.is_ascii_whitespace());
-        let size = usize::from_str_radix(size_str, 8)
-            .map_err(|_| format!("tamaño octal no válido en tar: {size_str:?}"))?;
-        offset += 512;
-        if offset + size > tar.len() {
-            return Err("archivo tar de runtime truncado".into());
-        }
-        let payload = &tar[offset..offset + size];
-        offset += size.div_ceil(512) * 512;
+    Ok(sha)
+}
 
-        // Solo ficheros regulares ('0' o '\0') y solo nombres planos *.dll.
-        if typeflag != b'0' && typeflag != 0 {
-            return Err(format!(
-                "entrada no permitida en runtime (tipo {typeflag}): {name}"
-            ));
-        }
-        if name.is_empty()
-            || name.contains('/')
-            || name.contains('\\')
-            || name.contains("..")
-            || !name.to_ascii_lowercase().ends_with(".dll")
-        {
-            return Err(format!("ruta no permitida en runtime: {name}"));
-        }
-        let target = dest_dir.join(name);
-        let part = dest_dir.join(format!("{name}.part"));
-        std::fs::write(&part, payload).map_err(|e| format!("escribir {name}: {e}"))?;
-        rename_retry(&part, &target).map_err(|e| format!("colocar {name}: {e}"))?;
-        extracted.push(target);
+fn verified_swap(exe: &Path, bytes: &[u8], sha: &str) -> Result<(), String> {
+    if !bytes.starts_with(b"MZ") || sha256_hex(bytes) != sha {
+        return Err("el exe descargado no coincide con su sha256 o no es un ejecutable".into());
     }
-    Ok(extracted)
+    swap_in(exe, bytes)
 }
 
 fn sibling(exe: &Path, suffix: &str) -> PathBuf {
@@ -255,24 +208,21 @@ pub fn rename_retry(from: &Path, to: &Path) -> std::io::Result<()> {
 
 /// Deja `bytes` como el exe. Windows deja renombrar un exe en marcha, no
 /// sobrescribirlo: el actual pasa a `.old` y se borra en el siguiente arranque.
-pub fn swap_in(exe: &Path, bytes: &[u8]) -> Result<(), String> {
+fn swap_in(exe: &Path, bytes: &[u8]) -> Result<(), String> {
     use std::io::Write;
-    let new = sibling(exe, ".new");
     let old = sibling(exe, ".old");
-    // sync_all: un apagón justo tras el cambio no debe dejar un exe vacío.
-    let written = std::fs::File::create(&new).and_then(|mut f| {
-        f.write_all(bytes)?;
-        f.sync_all()
-    });
-    if let Err(e) = written {
-        let _ = std::fs::remove_file(&new);
-        return Err(format!("no pude escribir {}: {e}", new.display()));
+    if !exe.symlink_metadata().is_ok_and(|m| m.is_file()) || old.symlink_metadata().is_ok() {
+        return Err("falta el ejecutable actual o aún existe una copia .old".into());
     }
-    let _ = std::fs::remove_file(&old);
-    if let Err(e) = rename_retry(exe, &old) {
-        let _ = std::fs::remove_file(&new);
-        return Err(format!("no pude apartar el exe actual: {e}"));
-    }
+    let mut tmp = tempfile::Builder::new()
+        .prefix(".cometa-update-")
+        .tempfile_in(exe.parent().ok_or("directorio no válido")?)
+        .map_err(|e| format!("no pude crear el archivo temporal: {e}"))?;
+    tmp.write_all(bytes)
+        .and_then(|_| tmp.as_file().sync_all())
+        .map_err(|e| format!("no pude escribir el exe nuevo: {e}"))?;
+    let new = tmp.into_temp_path();
+    rename_retry(exe, &old).map_err(|e| format!("no pude apartar el exe actual: {e}"))?;
     if let Err(e) = rename_retry(&new, exe) {
         // Sin esto el acceso directo apuntaría a un exe que ya no existe.
         let back = match rename_retry(&old, exe) {
@@ -282,7 +232,6 @@ pub fn swap_in(exe: &Path, bytes: &[u8]) -> Result<(), String> {
                 old.display()
             ),
         };
-        let _ = std::fs::remove_file(&new);
         return Err(format!("no pude colocar el exe nuevo: {e}{back}"));
     }
     Ok(())
@@ -290,11 +239,15 @@ pub fn swap_in(exe: &Path, bytes: &[u8]) -> Result<(), String> {
 
 /// Borra el `.old` que deja una actualización (al arrancar ya no está en uso).
 pub fn cleanup_old(exe: &Path) {
-    let _ = std::fs::remove_file(sibling(exe, ".old"));
+    let old = sibling(exe, ".old");
+    if exe.is_file() && old.symlink_metadata().is_ok_and(|m| m.is_file()) {
+        let _ = std::fs::remove_file(old);
+    }
 }
 
 fn client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
+        .https_only(true)
         .user_agent(concat!("cometa/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(std::time::Duration::from_secs(8))
         .timeout(std::time::Duration::from_secs(180))
@@ -311,20 +264,16 @@ fn http_error(code: u16) -> String {
     }
 }
 
-async fn get_bytes(c: &reqwest::Client, url: &str) -> Result<Vec<u8>, String> {
-    get_bytes_limit(c, url, MAX_BYTES).await
-}
-
 async fn get_bytes_limit(
     c: &reqwest::Client,
     url: &str,
     max_bytes: u64,
 ) -> Result<Vec<u8>, String> {
-    let resp = c.get(url).send().await.map_err(|e| {
+    let mut resp = c.get(url).send().await.map_err(|e| {
         if e.is_connect() || e.is_timeout() {
             "sin conexión con GitHub".to_string()
         } else {
-            format!("GitHub no respondió: {e}")
+            format!("GitHub no respondió: {}", e.without_url())
         }
     })?;
     if !resp.status().is_success() {
@@ -333,21 +282,26 @@ async fn get_bytes_limit(
     if resp.content_length().is_some_and(|n| n > max_bytes) {
         return Err("la descarga es demasiado grande".into());
     }
-    let bytes = resp
-        .bytes()
+    let mut bytes = Vec::new();
+    while let Some(chunk) = resp
+        .chunk()
         .await
-        .map_err(|e| format!("descarga cortada: {e}"))?;
-    if bytes.len() as u64 > max_bytes {
-        return Err("la descarga es demasiado grande".into());
+        .map_err(|e| format!("descarga cortada: {}", e.without_url()))?
+    {
+        if chunk.len() as u64 > max_bytes - bytes.len() as u64 {
+            return Err("la descarga es demasiado grande".into());
+        }
+        bytes.extend_from_slice(&chunk);
     }
-    Ok(bytes.to_vec())
+    Ok(bytes)
 }
 
 pub async fn latest() -> Result<Release, String> {
     let c = client()?;
-    let body = get_bytes(
+    let body = get_bytes_limit(
         &c,
         &format!("https://api.github.com/repos/{REPO}/releases/latest"),
+        2 * 1024 * 1024,
     )
     .await?;
     let json: serde_json::Value =
@@ -356,46 +310,15 @@ pub async fn latest() -> Result<Release, String> {
 }
 
 pub async fn install(rel: &Release, exe: &Path) -> Result<(), String> {
-    let sig_url = rel
-        .sig_url
-        .as_deref()
-        .ok_or("la release no incluye firma Ed25519 (cometa.exe.sha256.sig)")?;
+    if !cfg!(windows) || !is_newer(&rel.version, env!("CARGO_PKG_VERSION")) {
+        return Err("la instalación requiere una versión posterior para Windows".into());
+    }
     let c = client()?;
-    let sha_text = get_bytes(&c, &rel.sha_url).await?;
-    let sig_raw = get_bytes(&c, sig_url).await?;
-    let sig = parse_sig_bytes(&sig_raw).ok_or("la firma Ed25519 tiene un formato no válido")?;
-    verify_ed25519_with_key(&RELEASE_PUBKEY, &sha_text, &sig)?;
-    let want = parse_sha_line(&String::from_utf8_lossy(&sha_text))
-        .ok_or("el fichero .sha256 no es válido")?;
-    let bytes = get_bytes(&c, &rel.exe_url).await?;
-    let got = sha256_hex(&bytes);
-    if got != want {
-        return Err(format!(
-            "el exe descargado no coincide con su sha256 ({}… ≠ {}…)",
-            &got[..12],
-            &want[..12]
-        ));
-    }
-    if let (Some(rt_url), Some(rt_sha_url), Some(dest_dir)) = (
-        rel.runtime_url.as_deref(),
-        rel.runtime_sha_url.as_deref(),
-        exe.parent(),
-    ) {
-        let rt_sha_text = get_bytes(&c, rt_sha_url).await?;
-        let rt_want = parse_sha_line(&String::from_utf8_lossy(&rt_sha_text))
-            .ok_or("el fichero .sha256 del runtime no es válido")?;
-        let rt_bytes = get_bytes_limit(&c, rt_url, MAX_RUNTIME_BYTES).await?;
-        let rt_got = sha256_hex(&rt_bytes);
-        if rt_got != rt_want {
-            return Err(format!(
-                "el paquete de runtime no coincide con su sha256 ({}… ≠ {}…)",
-                &rt_got[..12],
-                &rt_want[..12]
-            ));
-        }
-        extract_runtime_tar_gz(&rt_bytes, dest_dir)?;
-    }
-    swap_in(exe, &bytes)
+    let sha = get_bytes_limit(&c, &rel.sha_url, 1024).await?;
+    let sig = get_bytes_limit(&c, &rel.sig_url, 256).await?;
+    let want = signed_checksum(&RELEASE_PUBKEY, &rel.version, &sha, &sig)?;
+    let bytes = get_bytes_limit(&c, &rel.exe_url, MAX_BYTES).await?;
+    verified_swap(exe, &bytes, &want)
 }
 
 /// Estado compartido con la UI; el trabajo de red va en un hilo propio.
@@ -503,9 +426,11 @@ mod tests {
 
     fn release_json(exe_url: &str) -> serde_json::Value {
         serde_json::json!({
-            "tag_name": "v0.5.0",
+            "tag_name": "v0.5.0", "draft": false, "prerelease": false,
             "assets": [
                 {"name": "cometa.exe", "browser_download_url": exe_url},
+                {"name": "cometa.exe.sha256.sig",
+                 "browser_download_url": "https://github.com/josete734/cometa/releases/download/v0.5.0/cometa.exe.sha256.sig"},
                 {"name": "cometa.exe.sha256",
                  "browser_download_url": "https://github.com/josete734/cometa/releases/download/v0.5.0/cometa.exe.sha256"},
             ]
@@ -561,6 +486,9 @@ mod tests {
         assert_eq!(std::fs::read(&exe).unwrap(), b"nuevo");
         assert_eq!(std::fs::read(dir.join("cometa.exe.old")).unwrap(), b"viejo");
         assert!(!dir.join("cometa.exe.new").exists());
+        assert!(swap_in(&exe, b"otra").is_err());
+        assert_eq!(std::fs::read(&exe).unwrap(), b"nuevo");
+        cleanup_old(&exe);
         swap_in(&exe, b"otra").unwrap();
         assert_eq!(std::fs::read(dir.join("cometa.exe.old")).unwrap(), b"nuevo");
         cleanup_old(&exe);
@@ -600,46 +528,94 @@ mod tests {
         );
     }
 
-    fn make_tar_gz(entries: &[(&str, u8, &[u8])]) -> Vec<u8> {
-        use flate2::write::GzEncoder;
-        use flate2::Compression;
-        use std::io::Write;
-        let mut tar = Vec::new();
-        for &(name, typeflag, data) in entries {
-            let mut hdr = [0u8; 512];
-            hdr[..name.len()].copy_from_slice(name.as_bytes());
-            let size_oct = format!("{:011o}\0", data.len());
-            hdr[124..136].copy_from_slice(size_oct.as_bytes());
-            hdr[156] = typeflag;
-            tar.extend_from_slice(&hdr);
-            tar.extend_from_slice(data);
-            let pad = (512 - (data.len() % 512)) % 512;
-            tar.extend(std::iter::repeat_n(0u8, pad));
+    #[test]
+    fn only_a_complete_unambiguous_stable_release_is_offered() {
+        let ok = "https://github.com/josete734/cometa/releases/download/v0.5.0/cometa.exe";
+        for bad in ["vv0.5.0", "v01.5.0", "0.+5.0", "v0.5.0 ", "v0..0"] {
+            assert!(parse_version(bad).is_none(), "{bad}");
         }
-        tar.extend(std::iter::repeat_n(0u8, 1024));
-        let mut enc = GzEncoder::new(Vec::new(), Compression::fast());
-        enc.write_all(&tar).unwrap();
-        enc.finish().unwrap()
+        for key in ["draft", "prerelease"] {
+            let mut j = release_json(ok);
+            j[key] = true.into();
+            assert!(parse_release(&j).is_err());
+        }
+        for bad in [
+            ok.replace("0.5.0", "0.4.0"),
+            format!("{ok}.zip"),
+            format!("{ok}?mirror"),
+        ] {
+            assert!(parse_release(&release_json(&bad)).is_err());
+        }
+        let mut j = release_json(ok);
+        let sig = j["assets"].as_array_mut().unwrap().remove(1);
+        assert!(parse_release(&j).is_err());
+        j["assets"]
+            .as_array_mut()
+            .unwrap()
+            .extend([sig.clone(), sig]);
+        assert!(parse_release(&j).is_err());
+        let mut j = release_json(ok);
+        j["assets"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({"name":"cometa-runtime.tar.gz"}));
+        assert!(parse_release(&j).is_err());
     }
 
     #[test]
-    fn runtime_tar_gz_extracts_flat_dll_and_blocks_traversal() {
-        let dir = std::env::temp_dir().join(format!("cometa-rt-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let ok_gz = make_tar_gz(&[("avcodec.dll", b'0', b"MZfake")]);
-        let files = extract_runtime_tar_gz(&ok_gz, &dir).unwrap();
-        assert_eq!(files.len(), 1);
-        assert_eq!(std::fs::read(dir.join("avcodec.dll")).unwrap(), b"MZfake");
+    fn signed_update_binds_name_and_version_and_fails_before_writing() {
+        use ring::signature::{Ed25519KeyPair, KeyPair};
+        let pair = Ed25519KeyPair::from_seed_unchecked(&[42; 32]).unwrap();
+        let key = pair.public_key().as_ref().try_into().unwrap();
+        let bytes = b"MZ-new";
+        let want = sha256_hex(bytes);
+        let message = format!("{want}  cometa.exe\n# cometa v1.0.4\n");
+        let sign = |s: &str| pair.sign(s.as_bytes());
+        let check = |s: &str| signed_checksum(&key, "1.0.4", s.as_bytes(), sign(s).as_ref());
+        assert_eq!(check(&message).unwrap(), want);
+        assert!(check(&message.replace("1.0.4", "1.0.3")).is_err());
+        assert!(check(&message.replace("cometa.exe", "Cometa-Windows-x64.zip")).is_err());
+        assert!(check(&format!("{want}  cometa.exe")).is_err());
+        assert!(
+            signed_checksum(&key, "1.0.4", message.as_bytes(), sign("wrong").as_ref()).is_err()
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join(ASSET);
+        let new = sibling(&exe, ".new");
+        std::fs::write(&exe, b"MZ-old").unwrap();
+        std::fs::write(&new, b"other").unwrap();
+        assert!(verified_swap(&exe, &bytes[..4], &want).is_err());
+        assert!(!sibling(&exe, ".old").exists());
+        std::fs::create_dir(sibling(&exe, ".old")).unwrap();
+        assert!(verified_swap(&exe, bytes, &want).is_err());
+        assert_eq!(std::fs::read(&exe).unwrap(), b"MZ-old");
+        std::fs::remove_dir(sibling(&exe, ".old")).unwrap();
+        verified_swap(&exe, bytes, &want).unwrap();
+        assert_eq!(std::fs::read(&exe).unwrap(), bytes);
+        assert_eq!(std::fs::read(&new).unwrap(), b"other");
+        assert_eq!(std::fs::read(sibling(&exe, ".old")).unwrap(), b"MZ-old");
+    }
 
-        // Rechaza traversal, subdirectorios, enlaces simbólicos y no-DLL.
-        for bad in [
-            make_tar_gz(&[("../evil.dll", b'0', b"x")]),
-            make_tar_gz(&[("sub/a.dll", b'0', b"x")]),
-            make_tar_gz(&[("a.dll", b'2', b"")]),
-            make_tar_gz(&[("run.exe", b'0', b"x")]),
-        ] {
-            assert!(extract_runtime_tar_gz(&bad, &dir).is_err());
-        }
-        let _ = std::fs::remove_dir_all(&dir);
+    #[test]
+    #[ignore = "requires COMETA_UPDATE_PROBE pointing to a signed Windows build"]
+    fn verify_release_and_rehearse_swap() {
+        let dist = PathBuf::from(std::env::var_os("COMETA_UPDATE_PROBE").unwrap());
+        let read = |file: &str| std::fs::read(dist.join(file)).unwrap();
+        let raw = read("cometa.exe.sha256");
+        let sig = read("cometa.exe.sha256.sig");
+        let bytes = read(ASSET);
+        let want = signed_checksum(&RELEASE_PUBKEY, env!("CARGO_PKG_VERSION"), &raw, &sig).unwrap();
+        assert_eq!(
+            Some(want.clone()),
+            parse_sha_line(std::str::from_utf8(&raw).unwrap())
+        );
+        let tmp = tempfile::tempdir().unwrap();
+        let exe = tmp.path().join(ASSET);
+        std::fs::write(&exe, b"old").unwrap();
+        assert!(verified_swap(&exe, &bytes[..bytes.len() - 1], &want).is_err());
+        assert_eq!(std::fs::read(&exe).unwrap(), b"old");
+        verified_swap(&exe, &bytes, &want).unwrap();
+        assert_eq!(std::fs::read(&exe).unwrap(), bytes);
+        assert_eq!(std::fs::read(sibling(&exe, ".old")).unwrap(), b"old");
     }
 }

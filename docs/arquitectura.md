@@ -238,7 +238,7 @@ Qué implica:
 
 - Los modelos y las DLL de FFmpeg, ONNX Runtime y DirectML se instalan por separado. Desde la 0.8.0 la Tienda de modelos (F2) descarga al pulsar la última revisión de cinco fuentes y la verifica antes de usarla. Consulta [instalar.md](instalar.md).
 - No hay binarios para macOS ni Linux; allí se compila desde el repo.
-- El actualizador integrado (`update.rs`) consulta `releases/latest`, baja `cometa.exe.sha256` y luego `cometa.exe`, comprueba el hash y solo sustituye el exe (`.new` → `.old` → reinicio). El hash viene de la misma release, de modo que protege la descarga, no una cuenta comprometida; el exe no está firmado. Solo se ofrece en Windows y se bloquea con el dron conectado.
+- El actualizador integrado (`update.rs`) consulta `releases/latest`, verifica la firma Ed25519 sobre la suma, el nombre y la versión, descarga `cometa.exe` y comprueba su SHA-256 antes de sustituirlo. Conserva el anterior en `.old` hasta el siguiente inicio. La instalación solo se ofrece en Windows y se bloquea con el dron conectado. Las bibliotecas se distribuyen en el ZIP completo.
 - El exe de release es de subsistema GUI de Windows: `--version`, `--selftest` y `--headless` solo muestran salida si se redirige.
 
 Antes de subir un tag: actualizar la versión en `Cargo.toml`, añadir la sección al [CHANGELOG.md](../CHANGELOG.md) y ejecutar `scripts/verify.sh`.

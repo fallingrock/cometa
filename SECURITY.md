@@ -8,6 +8,8 @@ Use the private form for issues that can cause unexpected aircraft movement, def
 
 The [compatibility guide](docs/COMPATIBILITY.md) describes the scope of hardware checks. Failsafe tests run on a simulated bench and through the read-only USB bench failsafe wizard. From `1.0.0`, the updater strictly verifies an Ed25519 signature (`cometa.exe.sha256.sig`) against the embedded release public key before verifying the executable SHA-256, and MAVLink mission upload is strictly gated to ground/disarmed vehicles.
 
+In 1.0.4 the Windows updater also requires the signed checksum to identify the requested file and version. It replaces only the executable. Install the complete portable ZIP in a fresh directory for a runtime change. Both downloads include a detached Ed25519 signature over their checksum. This is separate from Windows Authenticode.
+
 Cometa ([field guide](docs/field-preview.md#review-a-mission-offline)) can save precise GPS positions, photos, video timelines and PDF/GeoJSON reports locally. **F4 → History** lets you disable the mission log. This setting leaves the separate recording, photo and sighting controls unchanged. Downloading a map sends the selected area to IGN or ICGC. Model downloads request pinned files from Hugging Face. Review exports before sharing.
 
 ## En castellano
@@ -81,15 +83,15 @@ Si el problema es grave, la recomendación mientras tanto es no volar con esa fu
 
 Cometa puede buscar e instalar actualizaciones desde GitHub (Ajustes › Sistema › Actualizaciones). Esto es lo que hace y lo que no:
 
-- Consulta la última release de `josete734/cometa` y solo acepta etiquetas de versión `X.Y.Z`. Rechaza las URL de los assets que no empiecen por `https://github.com/josete734/cometa/releases/download/`; las redirecciones de GitHub se siguen sin restringir el destino, y la integridad la da el SHA-256.
-- Descarga `cometa.exe.sha256` y su firma Ed25519 `cometa.exe.sha256.sig`, verifica la firma contra la clave pública embebida en el binario (fallo cerrado si la firma falta o no coincide), y solo entonces descarga `cometa.exe`, calcula el SHA-256 y **aborta si no coincide**. La instalación solo está disponible en Windows.
-- Los paquetes opcionales de runtime (`cometa-runtime.tar.gz`) solo extraen ficheros regulares planos `*.dll` (sin rutas relativas, sin `..`, sin symlinks, tope 250 MB).
+- Consulta la última versión estable de `josete734/cometa`. Exige una etiqueta `vX.Y.Z`, un enlace HTTPS único por archivo en esa etiqueta y una versión posterior para instalar.
+- Verifica la firma Ed25519 de `cometa.exe.sha256` con la clave integrada antes de descargar el ejecutable. Desde la 1.0.4 también comprueba que la firma cubre el nombre y la versión solicitados. El SHA-256 del ejecutable debe coincidir. Solo se instala en Windows.
+- El actualizador sustituye únicamente el ejecutable y rechaza los antiguos paquetes de bibliotecas por separado. Para cambiar las DLL, extrae el ZIP completo en una carpeta nueva.
 - La app desactiva ACTUALIZAR y REINICIAR AHORA mientras el dron está enlazado o en vuelo.
 
-Límites que debes conocer:
+### Límites de la verificación
 
-- **El ejecutable no está firmado.** Windows (SmartScreen) puede avisar al ejecutarlo.
-- El `.sha256` se publica en la misma release que el `.exe`. Protege contra una descarga corrupta o alterada en tránsito, pero **no** contra una cuenta o una release de GitHub comprometidas. No es una firma.
+- Windows puede mostrar un aviso de SmartScreen porque el ejecutable carece de firma Authenticode.
+- El ZIP y el EXE incluyen cada uno una suma y una firma Ed25519 de esa suma. Comparar solo el hash detecta una descarga dañada. Para verificar también la procedencia hace falta comprobar la firma con una clave pública de confianza.
 - La comprobación al arrancar envía tu IP a GitHub. Se puede desactivar con el interruptor "Buscar al arrancar".
 
 Para verificar a mano un `cometa.exe` descargado, compara su SHA-256 con el contenido de `cometa.exe.sha256` de la misma release, por ejemplo con `Get-FileHash .\cometa.exe -Algorithm SHA256` en PowerShell. Si no coincide, no lo ejecutes e infórmame.
@@ -100,7 +102,7 @@ Para verificar a mano un `cometa.exe` descargado, compara su SHA-256 con el cont
 - Al descargar mapas se envía al IGN o al ICGC el área elegida. La tienda obtiene los modelos desde Hugging Face al pulsar **Descargar**. La verificación, las pruebas con fotos y la inferencia son locales.
 - Las carpetas de configuración elegidas mediante `COMETA_HOME` quedan aisladas de la importación automática de credenciales Wi-Fi antiguas.
 - La pestaña ASISTENTE no envía nada fuera del equipo si no hay proveedor o si usas Ollama en local (si apuntas Ollama a otra máquina, los datos salen igual). Con cualquier otro proveedor envía a un tercero telemetría (con la posición redondeada a unos 100 m), las primeras 40 líneas del último informe de vuelo tal cual y los últimos avistamientos (posición redondeada). Está sin configurar por defecto.
-- Cometa 1.0.3 usa DPAPI del usuario de Windows para la clave del asistente, las credenciales Wi-Fi y la identidad Bluetooth. Convierte los archivos anteriores al leerlos. Las copias antiguas y las copias de seguridad pueden seguir en texto plano.
+- Desde la versión 1.0.3, Cometa usa DPAPI del usuario de Windows para la clave del asistente, las credenciales Wi-Fi y la identidad Bluetooth. Convierte los archivos anteriores al leerlos. Las copias antiguas y las copias de seguridad pueden seguir en texto plano.
 - En macOS estos archivos permanecen sin cifrar con permisos 0600. Protege tu cuenta y no compartas la carpeta de configuración.
 
 Más información en [README.md](README.md) y [docs/uso.md](docs/uso.md).
