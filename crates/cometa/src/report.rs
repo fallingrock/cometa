@@ -418,7 +418,8 @@ mod tests {
         let m = mission();
         let pdf = render(&m, &dir);
         let text = String::from_utf8_lossy(&pdf);
-        assert!(text.contains("Sentinel-2"));
+        assert!(text.contains("PNOA"));
+        assert!(!text.contains("Sentinel-2"));
         assert!(!text.contains("MTN"));
         assert!(!text.contains("Natural Earth"));
         std::fs::remove_dir_all(&dir).ok();

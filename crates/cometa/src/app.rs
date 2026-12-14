@@ -1139,7 +1139,7 @@ impl CometaApp {
         }
         self.prev_low_batt = low_batt;
 
-        let terrain_warn = !self.map_studio.clearance_warnings.is_empty();
+        let terrain_warn = !self.map_studio.profile.warnings.is_empty();
         if terrain_warn && !self.prev_terrain_warn {
             self.play_cue(AlertCue::Terrain);
         }

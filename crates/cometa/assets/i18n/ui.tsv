@@ -1642,3 +1642,21 @@ Teclado verificado	Keyboard verified	Clavier vérifié	Tastatur geprüft	Кла�
 Teclado · T	Keyboard · T	Clavier · T	Tastatur · T	Клавиатура · T	Teclat · T	键盘 · T
 Pulsa T	Press T	Appuyez sur T	T drücken	Нажмите T	Prem T	按 T
 Recuperando vídeo · Espera una imagen estable	Recovering video · Wait for a stable picture	Récupération vidéo · Attendez une image stable	Video wird wiederhergestellt · Stabiles Bild abwarten	Восстановление видео · Дождитесь стабильного изображения	Recuperant el vídeo · Espera una imatge estable	正在恢复视频 · 请等待画面稳定
+No se pudo calcular el perfil	Could not calculate the profile	Calcul du profil impossible	Profil konnte nicht berechnet werden	Не удалось рассчитать профиль	No s’ha pogut calcular el perfil	无法计算剖面
+Paquete DEM no válido	Invalid DEM package	Paquet MNT non valide	Ungültiges DEM-Paket	Недопустимый пакет ЦМР	Paquet DEM no vàlid	高程数据包无效
+Se ha alcanzado el límite de puntos	Waypoint limit reached	Limite de points atteinte	Wegpunktlimit erreicht	Достигнут предел путевых точек	S’ha assolit el límit de punts	已达航点上限
+Descarga el relieve de la zona	Download terrain for this area	Téléchargez le relief de la zone	Gelände für dieses Gebiet laden	Загрузите рельеф этой области	Descarrega el relleu de la zona	下载此区域的地形数据
+Calculando perfil…	Calculating profile…	Calcul du profil…	Profil wird berechnet…	Расчёт профиля…	Calculant el perfil…	正在计算剖面…
+Perfil no disponible para esta ruta	Profile unavailable for this route	Profil indisponible pour ce trajet	Kein Profil für diese Route verfügbar	Профиль этого маршрута недоступен	Perfil no disponible per a aquesta ruta	此路线无可用剖面
+Origen del plan	Plan origin	Origine du plan	Planursprung	Начало маршрута	Origen del pla	计划起点
+Referencia provisional · primer punto	Provisional origin · first waypoint	Référence provisoire · premier point	Vorläufiger Bezug · erster Wegpunkt	Временная привязка · первая точка	Referència provisional · primer punt	临时基准 · 首个航点
+Relieve incompleto · margen sin verificar	Terrain incomplete · clearance unverified	Relief incomplet · marge non vérifiée	Geländedaten fehlen · Abstand ungeprüft	Рельеф неполный · запас не проверен	Relleu incomplet · marge sense verificar	地形数据不完整 · 离地间距未核实
+Plan MSL	Plan MSL	Trajet MSL	Plan MSL	План MSL	Pla MSL	计划海拔
+Margen bajo hacia WP~ · ~ m	Low clearance toward WP~ · ~ m	Marge faible vers WP~ · ~ m	Geringer Abstand vor WP~ · ~ m	Малый запас к WP~ · ~ м	Marge baix cap a WP~ · ~ m	至航点 ~ 的离地间距较小 · ~ 米
+Terrarium · muestras cada 25 m o menos. El perfil es orientativo.	Terrarium · sample spacing ≤ 25 m. Profile for reference only.	Terrarium · pas ≤ 25 m. Profil indicatif.	Terrarium · Abtastung alle 25 m oder weniger. Profil nur zur Orientierung.	Terrarium · шаг до 25 м. Профиль ориентировочный.	Terrarium · mostres cada 25 m o menys. Perfil orientatiu.	Terrarium · 采样间距 ≤ 25 米。剖面仅供参考。
+Altura relativa (m)	Relative height (m)	Hauteur relative (m)	Relative Höhe (m)	Отн. высота (м)	Altura relativa (m)	相对高度（米）
+GPX y KML en 2D · sin cota de origen	2D GPX and KML · origin elevation unknown	GPX et KML en 2D · altitude d’origine inconnue	GPX und KML in 2D · Bezugshöhe fehlt	GPX и KML в 2D · высота начала неизвестна	GPX i KML en 2D · sense cota d’origen	起点海拔未知 · 导出二维 GPX 和 KML
+Plan guardado	Plan saved	Plan enregistré	Plan gespeichert	План сохранён	Pla desat	计划已保存
+Relieve DEM guardado: ~	Terrain saved: ~	Relief enregistré : ~	Geländedaten gespeichert: ~	Рельеф сохранён: ~	Relleu DEM desat: ~	地形已保存：~
+~ teselas Terrarium	~ Terrarium tiles	~ tuiles Terrarium	~ Terrarium-Kacheln	~ тайлов Terrarium	~ tessel·les Terrarium	~ 个 Terrarium 瓦片
+Regional	Regional	Régional	Regional	Обзор	Regional	区域

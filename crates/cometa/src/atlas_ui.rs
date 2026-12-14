@@ -457,7 +457,7 @@ impl Map {
                 }
             }
             ui.separator();
-            // Selector directo de vista sin salir del mapa (Cartografía / Satélite / Ortofoto / Topo).
+            // Selector directo de vista sin salir del mapa (Cartografía / Regional / Ortofoto / Topo).
             let vector_active = self.sheet.is_none();
             if widgets::pill_button(
                 ui,
@@ -474,7 +474,7 @@ impl Map {
                 self.sheet = None;
             }
             for (lbl, layer) in [
-                ("Satélite", Layer::Satellite),
+                (Layer::Satellite.label(), Layer::Satellite),
                 ("Ortofoto", Layer::Aerial),
                 ("Topo", Layer::Topo),
             ] {
@@ -1084,8 +1084,7 @@ fn sheet_summary(sheet: &Sheet, now_s: i64) -> String {
 }
 
 fn export_output_path(dir: &Path, sheet: &Sheet, fmt: SheetFormat) -> PathBuf {
-    let w = sheet.width.max(atlas::PX);
-    dir.join(format!("{}_{w}px.{}", sheet.cache_key(), fmt.ext()))
+    dir.join(format!("{}.{}", sheet.export_stem(), fmt.ext()))
 }
 
 fn area_screen_rect(area: Area, screen: &dyn Fn(Point) -> Pos2) -> Rect {
@@ -1201,7 +1200,12 @@ mod tests {
         );
         let dir = Path::new("/tmp/exports");
         let p = export_output_path(dir, &s, SheetFormat::Png);
-        assert!(p.ends_with(format!("{}_4096px.png", s.cache_key())));
+        assert_eq!(p.parent(), Some(dir));
+        let name = p.file_name().unwrap().to_str().unwrap();
+        assert!(name.ends_with("_4096px.png"));
+        assert!(name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.')));
     }
     #[test]
     fn responsive_map_height_adapts_768p_and_4k() {

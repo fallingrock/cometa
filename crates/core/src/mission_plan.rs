@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 /// Tope de seguridad para rejillas patológicas (polígonos en espiral, etc.).
 pub const MAX_WAYPOINTS: usize = 5_000;
 
-/// Un waypoint de misión. `alt_m` es la altura relativa al despegue (AGL),
+/// Un waypoint de misión. `alt_m` es la altura relativa al origen del plan,
 /// `hold_s` el tiempo de hovered y `photo` si dispara al llegar.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Waypoint {
@@ -29,16 +29,43 @@ pub struct MissionPlan {
     pub waypoints: Vec<Waypoint>,
 }
 
-/// Un waypoint vuela con menos despeje que el margen exigido.
+/// Muestra de menor margen del tramo que termina en el punto indicado.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ClearanceWarning {
     pub index: usize,
     pub lat: f64,
     pub lon: f64,
-    /// Despeje real del terreno en ese punto (metros).
+    /// Despeje estimado sobre el DEM (metros).
     pub clearance_m: f64,
     /// Margen mínimo pedido (metros).
     pub margin_m: f64,
+}
+
+/// A single calculation feeds the chart and warnings. Missing samples break
+/// the terrain line and never imply a zero elevation or a checked clearance.
+#[derive(Debug, Default)]
+pub struct TerrainProfile {
+    pub origin_m: Option<f64>,
+    pub points: Vec<TerrainPoint>,
+    pub warnings: Vec<ClearanceWarning>,
+}
+
+#[derive(Debug)]
+pub struct TerrainPoint {
+    pub dist_m: f64,
+    pub ground_m: Option<f64>,
+    pub planned_m: Option<f64>,
+}
+
+impl TerrainProfile {
+    pub fn incomplete(&self) -> bool {
+        self.points.is_empty()
+            || self.origin_m.is_none()
+            || self
+                .points
+                .iter()
+                .any(|p| p.ground_m.is_none() || p.planned_m.is_none())
+    }
 }
 
 impl MissionPlan {
@@ -80,7 +107,22 @@ impl MissionPlan {
 
     pub fn load(path: &Path) -> Result<Self, String> {
         let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-        serde_json::from_str(&text).map_err(|e| e.to_string())
+        let plan: Self = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        if plan.id.is_empty()
+            || plan.id.len() > 128
+            || !plan
+                .id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+            || plan.waypoints.len() > MAX_WAYPOINTS
+            || plan
+                .waypoints
+                .iter()
+                .any(|p| !(-90.0..=90.0).contains(&p.lat) || !(-180.0..=180.0).contains(&p.lon))
+        {
+            return Err("Plan no válido".into());
+        }
+        Ok(plan)
     }
 
     /// Todos los planes guardados en `<flights>/plans/*.json`, más antiguos
@@ -105,53 +147,74 @@ impl MissionPlan {
         out
     }
 
-    /// Despeje sobre el terreno para cada waypoint. El modelo asume altura
-    /// relativa al despegue: el dron vuela a `terreno(home) + alt_m` MSL, así
-    /// que una ladera que sube bajo la ruta reduce el despeje aunque la altitud
-    /// configurada no cambie.
-    pub fn terrain_clearance(
+    /// Heights in the stored plan are relative to the origin. Both curves
+    /// and the minimum per leg use the same positions and the same reference.
+    pub fn terrain_profile(
         &self,
         store: &mut crate::atlas::dem::DemStore,
-        home: [f64; 2],
+        origin: [f64; 2],
         min_margin_m: f64,
-    ) -> Vec<ClearanceWarning> {
-        let home_ground = store.elevation_m(home[0], home[1]);
-        let mut out = Vec::new();
-        for (index, wp) in self.waypoints.iter().enumerate() {
-            let ground = store.elevation_m(wp.lat, wp.lon);
-            let clearance = home_ground + wp.alt_m - ground;
-            if clearance < min_margin_m {
-                out.push(ClearanceWarning {
-                    index,
-                    lat: wp.lat,
-                    lon: wp.lon,
-                    clearance_m: clearance,
+    ) -> TerrainProfile {
+        let origin_m = store.sample_elevation(origin[0], origin[1]);
+        let coords: Vec<_> = self.waypoints.iter().map(|w| [w.lat, w.lon]).collect();
+        let mut profile = TerrainProfile {
+            origin_m,
+            ..Default::default()
+        };
+        for p in store.profile(&coords, 25.) {
+            let from = self.waypoints[p.index.saturating_sub(1)].alt_m;
+            let to = self.waypoints[p.index].alt_m;
+            let planned_m = origin_m
+                .map(|origin| origin + from + (to - from) * p.fraction)
+                .filter(|m| m.is_finite());
+            profile.points.push(TerrainPoint {
+                dist_m: p.dist_m,
+                ground_m: p.ground_m,
+                planned_m,
+            });
+            let Some((alt, ground)) = planned_m.zip(p.ground_m) else {
+                continue;
+            };
+            let clearance_m = alt - ground;
+            if clearance_m < min_margin_m {
+                let warning = ClearanceWarning {
+                    index: p.index,
+                    lat: p.lat,
+                    lon: p.lon,
+                    clearance_m,
                     margin_m: min_margin_m,
-                });
+                };
+                if let Some(prev) = profile.warnings.last_mut().filter(|w| w.index == p.index) {
+                    if clearance_m < prev.clearance_m {
+                        *prev = warning;
+                    }
+                } else {
+                    profile.warnings.push(warning);
+                }
             }
         }
-        out
+        profile
     }
 
-    /// GPX 1.1 con un `<rte>` de `<rtept>`; `ele` lleva la altitud relativa
-    /// (los consumidores que la asuman MSL la verán desplazada, está documentado).
-    pub fn export_gpx(&self, path: &Path) -> Result<PathBuf, String> {
+    /// The GPX elevation field is optional. Always preserve the original
+    /// relative height in a namespaced extension, including on 2D export.
+    pub fn export_gpx(&self, path: &Path, origin_m: Option<f64>) -> Result<PathBuf, String> {
         let mut out = String::from(
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
-             <gpx version=\"1.1\" creator=\"Cometa\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n",
+             <gpx version=\"1.1\" creator=\"Cometa\" xmlns=\"http://www.topografix.com/GPX/1/1\" xmlns:cometa=\"https://josete734.github.io/cometa/gpx/1\">\n",
         );
+        let name = xml_escape(&self.name);
         out.push_str(&format!(
-            "  <metadata><name>{}</name></metadata>\n  <rte><name>{}</name>\n",
-            xml_escape(&self.name),
-            xml_escape(&self.name)
+            "  <metadata><name>{name}</name></metadata>\n  <rte><name>{name}</name>\n"
         ));
         for (i, wp) in self.waypoints.iter().enumerate() {
+            let ele = origin_m
+                .filter(|h| h.is_finite())
+                .map(|h| format!("<ele>{:.2}</ele>", h + wp.alt_m))
+                .unwrap_or_default();
             out.push_str(&format!(
-                "    <rtept lat=\"{:.7}\" lon=\"{:.7}\"><ele>{:.1}</ele><name>WP{}</name></rtept>\n",
-                wp.lat,
-                wp.lon,
-                wp.alt_m,
-                i + 1
+                "    <rtept lat=\"{:.7}\" lon=\"{:.7}\">{ele}<name>WP{}</name><extensions><cometa:relativeHeightM>{}</cometa:relativeHeightM></extensions></rtept>\n",
+                wp.lat,wp.lon,i+1,wp.alt_m
             ));
         }
         out.push_str("  </rte>\n</gpx>\n");
@@ -159,22 +222,38 @@ impl MissionPlan {
         Ok(path.to_path_buf())
     }
 
-    /// KML 2.2 con la ruta como `<LineString>` (coordenadas lon,lat,alt).
-    pub fn export_kml(&self, path: &Path) -> Result<PathBuf, String> {
+    /// Export a ground track when the elevation at the origin is unknown.
+    pub fn export_kml(&self, path: &Path, origin_m: Option<f64>) -> Result<PathBuf, String> {
+        let origin_m = origin_m.filter(|h| h.is_finite());
+        let mode = if origin_m.is_some() {
+            "absolute"
+        } else {
+            "clampToGround"
+        };
         let coords: Vec<String> = self
             .waypoints
             .iter()
-            .map(|wp| format!("{:.7},{:.7},{:.1}", wp.lon, wp.lat, wp.alt_m))
+            .map(|wp| {
+                let xy = format!("{:.7},{:.7}", wp.lon, wp.lat);
+                match origin_m {
+                    Some(h) => format!("{xy},{:.2}", h + wp.alt_m),
+                    None => xy,
+                }
+            })
             .collect();
+        let geometry = if coords.len() == 1 {
+            "Point"
+        } else {
+            "LineString"
+        };
+        let name = xml_escape(&self.name);
         let out = format!(
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
              <kml xmlns=\"http://www.opengis.net/kml/2.2\">\n  \
-             <Document>\n    <name>{}</name>\n    <Placemark>\n      \
-             <name>{}</name>\n      <LineString>\n        <tessellate>1</tessellate>\n        \
-             <coordinates>{}</coordinates>\n      </LineString>\n    </Placemark>\n  \
+             <Document>\n    <name>{name}</name>\n    <Placemark>\n      \
+             <name>{name}</name>\n      <{geometry}>\n        <altitudeMode>{mode}</altitudeMode>\n        \
+             <coordinates>{}</coordinates>\n      </{geometry}>\n    </Placemark>\n  \
              </Document>\n</kml>\n",
-            xml_escape(&self.name),
-            xml_escape(&self.name),
             coords.join(" ")
         );
         crate::cred::atomic_write_text(path, &out).map_err(|e| e.to_string())?;
@@ -195,7 +274,7 @@ pub fn plans_dir(flights_dir: &Path) -> PathBuf {
 }
 
 /// Lee los puntos `<wpt>` y `<rtept>` de un GPX 1.1 sin dependencia de XML:
-/// altura del `<ele>` si existe. Los waypoints importados vuelan sin foto ni hover.
+/// lee la extensión de altura relativa. Una elevación absoluta requiere conversión previa.
 pub fn import_gpx(text: &str) -> Result<Vec<Waypoint>, String> {
     let mut out = Vec::new();
     for tag in ["wpt", "rtept"] {
@@ -213,15 +292,22 @@ pub fn import_gpx(text: &str) -> Result<Vec<Waypoint>, String> {
             };
             let element = &body[..close_pos];
             if let (Some(Ok(lat)), Some(Ok(lon))) = (attr(head, "lat"), attr(head, "lon")) {
-                let ele = element.find("<ele>").and_then(|p| {
-                    let s = &element[p + 5..];
-                    let e = s.find('<')?;
-                    s[..e].trim().parse::<f64>().ok()
-                });
+                let relative = element
+                    .split_once("<cometa:relativeHeightM>")
+                    .and_then(|(_, v)| v.split_once("</cometa:relativeHeightM>"))
+                    .and_then(|(v, _)| v.trim().parse::<f64>().ok())
+                    .filter(|v| v.is_finite())
+                    .ok_or("Falta la altura relativa al origen")?;
+                if !(-90.0..=90.0).contains(&lat)
+                    || !(-180.0..=180.0).contains(&lon)
+                    || out.len() >= MAX_WAYPOINTS
+                {
+                    return Err("Puntos GPX no válidos".into());
+                }
                 out.push(Waypoint {
                     lat,
                     lon,
-                    alt_m: ele.unwrap_or(0.0),
+                    alt_m: relative,
                     hold_s: 0.0,
                     photo: false,
                 });
@@ -463,8 +549,9 @@ mod tests {
         let plan = MissionPlan::new("Cobertura & test", wps.clone(), 8.0, 40.0);
         assert_eq!(plan.id.len(), 12);
         // Id estable para el mismo contenido; distinto con otros waypoints.
-        let same = MissionPlan::new("Cobertura & test", wps.clone(), 8.0, 40.0);
-        assert_eq!(same.created_at, plan.created_at);
+        let mut same = MissionPlan::new("Cobertura & test", wps.clone(), 8.0, 40.0);
+        same.created_at = plan.created_at;
+        same.id = MissionPlan::compute_id(&same);
         assert_eq!(same.id, plan.id);
 
         let path = plan.save(&dir).unwrap();
@@ -474,7 +561,7 @@ mod tests {
         assert_eq!(MissionPlan::load_all(&dir), vec![plan.clone()]);
 
         // GPX export → import: mismas coordenadas (7 decimales) y altitud.
-        let gpx = plan.export_gpx(&dir.join("route.gpx")).unwrap();
+        let gpx = plan.export_gpx(&dir.join("route.gpx"), Some(120.)).unwrap();
         let text = std::fs::read_to_string(&gpx).unwrap();
         assert!(text.contains("<gpx version=\"1.1\""));
         assert!(text.contains("<rtept"));
@@ -487,14 +574,70 @@ mod tests {
         assert!(!imported[0].photo);
 
         // KML 2.2: coordenadas lon,lat,alt.
-        let kml = plan.export_kml(&dir.join("route.kml")).unwrap();
+        let kml = plan.export_kml(&dir.join("route.kml"), Some(120.)).unwrap();
         let kml_text = std::fs::read_to_string(&kml).unwrap();
         assert!(kml_text.contains("kml/2.2"));
         assert!(kml_text.contains(&format!("{:.7},{:.7}", wps[1].lon, wps[1].lat)));
 
+        assert!(text.contains("<ele>180.00</ele>"));
+        assert!(kml_text.contains("<altitudeMode>absolute</altitudeMode>"));
+        assert!(kml_text.contains("2.1010000,41.5010000,175.00"));
+        let gpx_flat =
+            std::fs::read_to_string(plan.export_gpx(&dir.join("flat.gpx"), None).unwrap()).unwrap();
+        assert!(!gpx_flat.contains("<ele>"));
+        assert_eq!(import_gpx(&gpx_flat).unwrap()[1].alt_m, 55.);
+        assert!(import_gpx("<wpt lat=\"1\" lon=\"2\"><ele>1200</ele></wpt>").is_err());
+        let kml_flat =
+            std::fs::read_to_string(plan.export_kml(&dir.join("flat.kml"), None).unwrap()).unwrap();
+        assert!(kml_flat.contains("<altitudeMode>clampToGround</altitudeMode>"));
+        assert!(kml_flat.contains("2.1010000,41.5010000</coordinates>"));
         // GPX corrupto: error claro.
         assert!(import_gpx("<gpx></gpx>").is_err());
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn intermediate_ridge_uses_one_origin_and_interpolated_route_altitude() {
+        let dir = temp("ridge");
+        let p = dir.join("ridge.pmtiles");
+        let (x, y) = tile_of(41.38, 2.17, 12);
+        // Flat ends at 100 m, an intermediate ridge at 210 m and a separate origin at 120 m.
+        write_pack(
+            &p,
+            &[
+                (12, x, y, flat_tile_png(100.)),
+                (12, x + 1, y, flat_tile_png(210.)),
+                (12, x + 2, y, flat_tile_png(100.)),
+                (12, x, y + 1, flat_tile_png(120.)),
+            ],
+        )
+        .unwrap();
+        let mut store = DemStore::open(&p).unwrap();
+        let wp = |i, h| {
+            let (lat, lon) = crate::atlas::dem::pixel_latlon(12, x + i, y, 128., 128.);
+            Waypoint {
+                lat,
+                lon,
+                alt_m: h,
+                hold_s: 0.,
+                photo: false,
+            }
+        };
+        let plan = MissionPlan::new("Ridge", vec![wp(0, 20.), wp(2, 60.)], 5., 40.);
+        let (a, b) = crate::atlas::dem::pixel_latlon(12, x, y + 1, 128., 128.);
+        let t = plan.terrain_profile(&mut store, [a, b], 15.);
+        assert!(!t.incomplete());
+        assert_eq!(t.points[0].planned_m, Some(140.));
+        assert_eq!(t.points.last().unwrap().planned_m, Some(180.));
+        assert!((t.points[t.points.len() / 2].planned_m.unwrap() - 160.).abs() < 0.1);
+        assert_eq!(t.warnings.len(), 1);
+        assert_eq!(t.warnings[0].index, 1);
+        assert!(t.warnings[0].clearance_m < 0.);
+        let missing = plan.terrain_profile(&mut store, [0., 0.], 15.);
+        assert!(missing.incomplete() && missing.origin_m.is_none());
+        assert!(missing.points.iter().all(|p| p.planned_m.is_none()));
+        drop(store);
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]
@@ -526,7 +669,9 @@ mod tests {
             8.0,
             40.0,
         );
-        let warnings = plan.terrain_clearance(&mut store, [41.38, 2.17], 30.0);
+        let warnings = plan
+            .terrain_profile(&mut store, [41.38, 2.17], 30.0)
+            .warnings;
         assert_eq!(warnings.len(), 1);
         assert_eq!(warnings[0].index, 0);
         assert!((warnings[0].clearance_m - 20.).abs() < 0.5);

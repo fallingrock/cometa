@@ -33,6 +33,7 @@ pub fn distance([a, b]: Point, [c, d]: Point) -> f64 {
 }
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Layer {
+    // Legacy storage name. This is the wide PNOA overview, served by the same WMS as Aerial.
     Satellite,
     #[default]
     Aerial,
@@ -43,7 +44,7 @@ impl Layer {
     pub const ALL: [Self; 4] = [Self::Satellite, Self::Aerial, Self::Topo, Self::Forest];
     pub fn label(self) -> &'static str {
         match self {
-            Self::Satellite => "Satélite",
+            Self::Satellite => "Regional",
             Self::Aerial => "Ortofoto",
             Self::Topo => "Topográfico",
             Self::Forest => "Cubierta forestal",
@@ -52,8 +53,7 @@ impl Layer {
     pub fn credit(self) -> &'static str {
         match self {
             Self::Forest => "ICGC · Cobertes del sòl 2024 · Catalunya · CC BY 4.0",
-            Self::Satellite => "PNOA / Sentinel-2 · IGN / CNIG · CC BY 4.0 scne.es",
-            Self::Aerial => "PNOA · IGN / CNIG · CC BY 4.0 scne.es",
+            Self::Satellite | Self::Aerial => "PNOA · IGN / CNIG · CC BY 4.0 scne.es",
             Self::Topo => "MTN · IGN / CNIG · CC BY 4.0 scne.es",
         }
     }
@@ -237,6 +237,13 @@ impl Sheet {
         }
         format!("{};grid={};w={}", self.url(), self.tile_grid(), self.width)
     }
+    /// The cache key contains a URL and private coordinates. It must never
+    /// be used verbatim as a filesystem path or a suggested export name.
+    pub fn export_stem(&self) -> String {
+        let hash = crate::update::sha256_hex(self.cache_key().as_bytes());
+        format!("map-{}_{}px", &hash[..16], self.width)
+    }
+
     pub fn base(&self, dir: &Path) -> PathBuf {
         dir.join(crate::update::sha256_hex(self.cache_key().as_bytes()))
     }
@@ -566,10 +573,7 @@ mod tests {
     }
     #[test]
     fn layer_defaults_and_spans() {
-        assert_eq!(
-            Layer::Satellite.credit(),
-            "PNOA / Sentinel-2 · IGN / CNIG · CC BY 4.0 scne.es"
-        );
+        assert_eq!(Layer::Satellite.credit(), Layer::Aerial.credit());
         assert_eq!(Layer::Forest.default_format(), SheetFormat::Png);
         assert_eq!(Layer::Aerial.default_format(), SheetFormat::Jpeg);
         assert_eq!(Layer::Topo.default_format(), SheetFormat::Jpeg);

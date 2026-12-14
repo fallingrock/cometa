@@ -96,6 +96,7 @@ pub struct DemStore {
     zoom: u8,
     cache: HashMap<(u8, u32, u32), Vec<f32>>,
     order: VecDeque<(u8, u32, u32)>,
+    missing: std::collections::HashSet<(u8, u32, u32)>,
 }
 
 impl DemStore {
@@ -106,7 +107,7 @@ impl DemStore {
             let h = reader.get_header();
             (h.tile_type, h.max_zoom)
         };
-        if tile_type != TileType::Png {
+        if tile_type != TileType::Png || !(MIN_ZOOM..=MAX_ZOOM).contains(&max_zoom) {
             return Err("El paquete DEM no contiene teselas Terrarium PNG".into());
         }
         Ok(Self {
@@ -115,6 +116,7 @@ impl DemStore {
             zoom: max_zoom,
             cache: HashMap::new(),
             order: VecDeque::new(),
+            missing: Default::default(),
         })
     }
 
@@ -127,6 +129,15 @@ impl DemStore {
         self.cache.len()
     }
 
+    pub fn center(&self) -> Point {
+        let h = self.reader.get_header();
+        [h.center_latitude, h.center_longitude]
+    }
+
+    pub fn zoom(&self) -> u8 {
+        self.zoom
+    }
+
     fn tile_grid(&mut self, z: u8, x: u32, y: u32) -> Option<&Vec<f32>> {
         let key = (z, x, y);
         if let Some(pos) = self.order.iter().position(|&k| k == key) {
@@ -135,8 +146,22 @@ impl DemStore {
             return self.cache.get(&key);
         }
         let coord = TileCoord::new(z, x, y).ok()?;
-        let bytes = self.reader.get_tile(coord).ok()??;
-        let grid = terrarium_decode(&bytes).ok()?;
+        if self.missing.contains(&key) {
+            return None;
+        }
+        let Some(grid) = self
+            .reader
+            .get_tile(coord)
+            .ok()
+            .flatten()
+            .and_then(|bytes| terrarium_decode(&bytes).ok())
+        else {
+            // The archive is immutable. Avoid a disk read per pixel outside its extent.
+            if self.missing.len() < 4096 {
+                self.missing.insert(key);
+            }
+            return None;
+        };
         while self.order.len() >= LRU_CAP {
             if let Some(old) = self.order.pop_back() {
                 self.cache.remove(&old);
@@ -147,107 +172,106 @@ impl DemStore {
         self.cache.get(&key)
     }
 
-    /// Bilinear elevation in metres at (lat, lon), returning `None` where no tile
-    /// is packed so valid `0.0 m MSL` coastal elevations remain distinguishable.
+    /// Terrarium stores samples at pixel centres. The four neighbours are
+    /// adjacent pixels on the *global* grid, even at a tile seam.
     pub fn sample_elevation(&mut self, lat: f64, lon: f64) -> Option<f64> {
+        if !(-85.05112878..=85.05112878).contains(&lat) || !(-180.0..=180.0).contains(&lon) {
+            return None;
+        }
         let (fx, fy) = tile_frac(lat, lon, self.zoom);
-        let (tx, ty) = (fx.floor() as i64, fy.floor() as i64);
-        let (dx, dy) = (fx - tx as f64, fy - ty as f64);
-        let n = (1i64 << self.zoom) - 1;
-        let mut acc = 0.0f64;
-        let mut wsum = 0.0f64;
-        for ddy in [0u8, 1] {
-            for ddx in [0u8, 1] {
-                let x = (tx + ddx as i64).clamp(0, n) as u32;
-                let y = (ty + ddy as i64).clamp(0, n) as u32;
-                let wx = if ddx == 0 { 1.0 - dx } else { dx };
-                let wy = if ddy == 0 { 1.0 - dy } else { dy };
-                let w = wx * wy;
-                if let Some(e) = self.sample_tile(self.zoom, x, y, dx, dy) {
-                    acc += w * e;
-                    wsum += w;
-                }
-            }
-        }
-        (wsum > 0.0).then_some(acc / wsum)
+        let side = TILE_PX as i64;
+        let world = side << self.zoom;
+        let axis = |tile: f64| {
+            let px = tile * side as f64 - 0.5;
+            // Do not require a missing neighbour for round-off at a pixel centre.
+            let px = if (px - px.round()).abs() < 1e-8 {
+                px.round()
+            } else {
+                px
+            };
+            (px.floor() as i64, px - px.floor())
+        };
+        let (x, ax) = axis(fx);
+        let (y, ay) = axis(fy);
+        let mut sample = |x: i64, y: i64| {
+            let x = x.rem_euclid(world);
+            let y = y.clamp(0, world - 1);
+            let grid = self.tile_grid(self.zoom, (x / side) as u32, (y / side) as u32)?;
+            Some(grid[((y % side) * side + x % side) as usize] as f64)
+        };
+        let mut row = |j| {
+            let left = sample(x, j)?;
+            Some(if ax == 0. {
+                left
+            } else {
+                left + ax * (sample(x + 1, j)? - left)
+            })
+        };
+        let top = row(y)?;
+        Some(if ay == 0. {
+            top
+        } else {
+            top + ay * (row(y + 1)? - top)
+        })
     }
 
-    /// Bilinear elevation in metres at (lat, lon); `0.0` where no tile is packed.
-    pub fn elevation_m(&mut self, lat: f64, lon: f64) -> f64 {
-        self.sample_elevation(lat, lon).unwrap_or(0.0)
-    }
-
-    fn sample_tile(&mut self, z: u8, x: u32, y: u32, fx: f64, fy: f64) -> Option<f64> {
-        let grid = self.tile_grid(z, x, y)?;
-        let px = (fx * TILE_PX as f64).clamp(0.0, TILE_PX as f64 - 0.001);
-        let py = (fy * TILE_PX as f64).clamp(0.0, TILE_PX as f64 - 0.001);
-        let (x0, y0) = (px.floor() as usize, py.floor() as usize);
-        let (x1, y1) = (
-            (x0 + 1).min(TILE_PX as usize - 1),
-            (y0 + 1).min(TILE_PX as usize - 1),
-        );
-        let (ax, ay) = (px - x0 as f64, py - y0 as f64);
-        let side = TILE_PX as usize;
-        let top = grid[y0 * side + x0] as f64
-            + (grid[y0 * side + x1] as f64 - grid[y0 * side + x0] as f64) * ax;
-        let bottom = grid[y1 * side + x0] as f64
-            + (grid[y1 * side + x1] as f64 - grid[y1 * side + x0] as f64) * ax;
-        Some(top + (bottom - top) * ay)
-    }
-
-    /// Elevation profile along a `[lat, lon]` route, one sample every
-    /// `step_m` plus the exact endpoint.
+    /// Keep every vertex, including vertical legs. Use the same intermediate
+    /// points for plotting and clearance, never exceeding the requested spacing.
     pub fn profile(&mut self, pts: &[Point], step_m: f64) -> Vec<ProfilePoint> {
+        const MAX_SAMPLES: usize = 50_000;
+        if pts.is_empty()
+            || !step_m.is_finite()
+            || step_m <= 0.0
+            || pts
+                .iter()
+                .any(|[lat, lon]| !(-90.0..=90.0).contains(lat) || !(-180.0..=180.0).contains(lon))
+        {
+            return Vec::new();
+        }
         let mut out = Vec::new();
-        if pts.len() < 2 || !step_m.is_finite() || step_m <= 0.0 {
-            return out;
-        }
-        let segs: Vec<(&Point, &Point, f64)> = pts
-            .windows(2)
-            .map(|w| (&w[0], &w[1], super::distance(w[0], w[1])))
-            .collect();
-        let total: f64 = segs.iter().map(|s| s.2).sum();
-        if total <= 0.0 {
-            return out;
-        }
-        let step = step_m.max(1.0);
-        let mut si = 0usize;
-        let mut cum = 0.0f64;
-        let mut s = 0.0f64;
-        while s < total {
-            while si + 1 < segs.len() && cum + segs[si].2 <= s {
-                cum += segs[si].2;
-                si += 1;
+        let mut dist = 0.;
+        for (index, &end) in pts.iter().enumerate() {
+            let start = pts[index.saturating_sub(1)];
+            let len = super::distance(start, end);
+            let count = ((len / step_m).ceil() as usize).max(1);
+            if count > MAX_SAMPLES - out.len() {
+                return Vec::new();
             }
-            let (a, b, len) = segs[si];
-            let t = ((s - cum) / len).clamp(0.0, 1.0);
-            let lat = a[0] + (b[0] - a[0]) * t;
-            let lon = a[1] + (b[1] - a[1]) * t;
-            out.push(ProfilePoint {
-                dist_m: s,
-                lat,
-                lon,
-                ground_m: self.elevation_m(lat, lon),
-            });
-            s += step;
+            let dlon = (end[1] - start[1] + 180.).rem_euclid(360.) - 180.;
+            for k in 1..=count {
+                let fraction = k as f64 / count as f64;
+                let [lat, lon] = if k == count {
+                    end
+                } else {
+                    [
+                        start[0] + (end[0] - start[0]) * fraction,
+                        (start[1] + dlon * fraction + 180.).rem_euclid(360.) - 180.,
+                    ]
+                };
+                out.push(ProfilePoint {
+                    index,
+                    fraction,
+                    dist_m: dist + len * fraction,
+                    lat,
+                    lon,
+                    ground_m: self.sample_elevation(lat, lon),
+                });
+            }
+            dist += len;
         }
-        let last = pts[pts.len() - 1];
-        out.push(ProfilePoint {
-            dist_m: total,
-            lat: last[0],
-            lon: last[1],
-            ground_m: self.elevation_m(last[0], last[1]),
-        });
         out
     }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProfilePoint {
+    /// Destination waypoint and progress along the leg ending there.
+    pub index: usize,
+    pub fraction: f64,
     pub dist_m: f64,
     pub lat: f64,
     pub lon: f64,
-    pub ground_m: f64,
+    pub ground_m: Option<f64>,
 }
 
 /// Hillshade RGBA of a map view: light from the NW at 45° altitude.
@@ -268,7 +292,8 @@ pub fn render_relief(
             let mx = view.center[0] + (x as f64 + 0.5 - w as f64 / 2.0) * scale;
             let my = view.center[1] - (y as f64 + 0.5 - h as f64 / 2.0) * scale;
             let [lat, lon] = super::unproject([mx, my]);
-            elev[y as usize * w as usize + x as usize] = store.elevation_m(lat, lon) as f32;
+            elev[y as usize * w as usize + x as usize] =
+                store.sample_elevation(lat, lon).unwrap_or(f64::NAN) as f32;
         }
     }
     // Ground metres per pixel: Mercator shrinks by cos(lat).
@@ -283,6 +308,9 @@ pub fn render_relief(
             let dzdx = (idx(&elev, xp, y) - idx(&elev, xm, y)) as f64 / (2.0 * px_ground);
             // Image y grows south; north is -y.
             let dzdy = (idx(&elev, x, ym) - idx(&elev, x, yp)) as f64 / (2.0 * px_ground);
+            if !idx(&elev, x, y).is_finite() || !dzdx.is_finite() || !dzdy.is_finite() {
+                continue; // Transparent, including stencils that cross a gap.
+            }
             // NW light (azimuth 315°) at 45°: N·L with N = (-dzdx, -dzdy, 1).
             let norm = (dzdx * dzdx + dzdy * dzdy + 1.0).sqrt();
             let shade = (0.5 * dzdx - 0.5 * dzdy + std::f64::consts::FRAC_1_SQRT_2) / norm;
@@ -484,6 +512,89 @@ mod tests {
     }
 
     #[test]
+    fn regression_interior_is_independent_of_neighbouring_tiles() {
+        let dir = temp("interior");
+        let tiles = [
+            (9, 10, 30, flat_tile(100.)),
+            (9, 11, 30, flat_tile(200.)),
+            (9, 10, 31, flat_tile(300.)),
+            (9, 11, 31, flat_tile(400.)),
+        ];
+        let (lat, lon) = pixel_latlon(9, 10, 30, 128., 128.);
+        for count in [1, 4] {
+            let path = pack_path(&dir, &count.to_string());
+            write_pack(&path, &tiles[..count]).unwrap();
+            let mut store = DemStore::open(&path).unwrap();
+            assert_eq!(store.sample_elevation(lat, lon), Some(100.0));
+        }
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn regression_missing_terrain_never_borrows_a_neighbour() {
+        let dir = temp("coast");
+        let path = pack_path(&dir, "coast");
+        write_pack(&path, &[(9, 11, 30, flat_tile(0.))]).unwrap();
+        let mut store = DemStore::open(&path).unwrap();
+        let (lat, lon) = pixel_latlon(9, 11, 30, 128., 128.);
+        assert_eq!(store.sample_elevation(lat, lon), Some(0.));
+        let (lat, lon) = pixel_latlon(9, 10, 30, 128., 128.);
+        assert_eq!(store.sample_elevation(lat, lon), None);
+        let view = cartography::View {
+            center: super::super::project([lat, lon]),
+            span: 200.,
+            width: 8,
+            height: 8,
+        };
+        assert!(render_relief(&view, &mut store)
+            .unwrap()
+            .pixels()
+            .all(|p| p[3] == 0));
+        drop(store);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn regression_bilinear_pixel_centres_cross_actual_seams() {
+        let dir = temp("seams");
+        let path = pack_path(&dir, "plane");
+        let plane = |x: f64, y: f64| 100. + x * 0.5 + y * 0.25;
+        let mut tiles = Vec::new();
+        for dy in 0..2 {
+            for dx in 0..2 {
+                let png = tile_png(|x, y| {
+                    terrarium_encode(plane(
+                        (dx * 256 + x) as f64 + 0.5,
+                        (dy * 256 + y) as f64 + 0.5,
+                    ))
+                });
+                tiles.push((12, 2034 + dx, 1666 + dy, png));
+            }
+        }
+        write_pack(&path, &tiles).unwrap();
+        let mut store = DemStore::open(&path).unwrap();
+        for (x, y) in [
+            (0.5, 0.5),
+            (72.3, 103.1),
+            (255.75, 97.),
+            (128., 256.),
+            (256., 256.),
+            (256.25, 256.3),
+            (511.5, 511.5),
+        ] {
+            let (lat, lon) = pixel_latlon(12, 2034, 1666, x, y);
+            let got = store.sample_elevation(lat, lon).unwrap();
+            assert!(
+                (got - plane(x, y)).abs() < 1e-5,
+                "{x},{y}: {got} vs {}",
+                plane(x, y)
+            );
+        }
+        drop(store);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
     fn pack_store_elevation_and_profile() {
         let dir = temp("store");
         // Two adjacent tiles at z12 near Barcelona: 50 m left, 250 m right.
@@ -494,17 +605,14 @@ mod tests {
         write_pack(&path, &[left, right]).unwrap();
         let mut store = DemStore::open(&path).unwrap();
         assert_eq!(store.path(), path);
-        // Centre of the left tile: bilinear blends 50/50 and 50/250 halves.
-        let (lat_c, lon_c) = pixel_latlon(12, x, y, 128.0, 128.0);
-        let e = store.elevation_m(lat_c, lon_c);
-        assert!((e - 150.0).abs() < 0.5, "got {e}");
-        // Deep inside the left tile the blend is dominated by 50 m:
-        // weights 0.875/0.125 on (50, 250) normalised by the packed half.
-        let (lat_l, lon_l) = pixel_latlon(12, x, y, 32.0, 128.0);
-        let e_l = store.elevation_m(lat_l, lon_l);
-        assert!((e_l - 75.0).abs() < 0.5, "got {e_l}");
-        // Outside every packed tile: 0.0 fallback.
-        assert_eq!(store.elevation_m(0.0, 100.0), 0.0);
+        // Away from the seam, only the underlying tile contributes.
+        for px in [32., 128.] {
+            let (lat, lon) = pixel_latlon(12, x, y, px, 128.);
+            assert_eq!(store.sample_elevation(lat, lon), Some(50.));
+        }
+        let (lat, lon) = pixel_latlon(12, x, y, 256., 128.);
+        assert!((store.sample_elevation(lat, lon).unwrap() - 150.).abs() < 1e-5);
+        assert_eq!(store.sample_elevation(0.0, 100.0), None);
         // Profile over a flat route fully inside the packed tiles (pixel
         // coords, so no sample can leave the packed row).
         let (lat_a, lon_a) = pixel_latlon(12, x, y, 32.0, 128.0);
@@ -518,7 +626,7 @@ mod tests {
                 < 1.0
         );
         for p in &profile {
-            assert!(p.ground_m > 0.0, "profile point over missing data");
+            assert_eq!(p.ground_m, Some(50.));
         }
         // LRU evicts: a 40-tile row swept end to end fills the cache exactly.
         let row: Vec<(u8, u32, u32, Vec<u8>)> = (0..40)
@@ -529,7 +637,7 @@ mod tests {
         let mut row_store = DemStore::open(&path_row).unwrap();
         for i in 0..40 {
             let (lat_i, lon_i) = pixel_latlon(12, x + i as u32, y, 128.0, 128.0);
-            row_store.elevation_m(lat_i, lon_i);
+            assert!(row_store.sample_elevation(lat_i, lon_i).is_some());
         }
         assert_eq!(row_store.cached_count(), LRU_CAP);
         // A ramp tile samples linearly and north-up.
@@ -544,11 +652,31 @@ mod tests {
         let mut ramp_store = DemStore::open(&path2).unwrap();
         let (lat_n, lon_n) = pixel_latlon(12, x + 2, y, 128.0, 64.0);
         let (lat_s, lon_s) = pixel_latlon(12, x + 2, y, 128.0, 192.0);
-        let north = ramp_store.elevation_m(lat_n, lon_n);
-        let south = ramp_store.elevation_m(lat_s, lon_s);
+        let north = ramp_store.sample_elevation(lat_n, lon_n).unwrap();
+        let south = ramp_store.sample_elevation(lat_s, lon_s).unwrap();
         assert!(south > north, "ramp must grow south");
         assert!((south - north - 64.0).abs() < 1.0, "n={north} s={south}");
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn profile_carries_gaps_and_bounds_work_on_long_routes() {
+        let dir = temp("profile-gaps");
+        let p = pack_path(&dir, "profile");
+        write_pack(&p, &[(12, 2048, 2048, flat_tile(0.))]).unwrap();
+        let mut store = DemStore::open(&p).unwrap();
+        let points = [[-0.01, 0.01], [-0.01, 0.01], [-0.01, 0.15]];
+        let profile = store.profile(&points, 25.);
+        assert_eq!(profile[0].ground_m, Some(0.));
+        assert_eq!(profile[1].dist_m, 0.);
+        assert_eq!(profile.last().unwrap().ground_m, None);
+        assert!(profile
+            .windows(2)
+            .all(|p| p[1].dist_m - p[0].dist_m <= 25.00001));
+        assert!(store.profile(&[[0., 0.], [0., 160.]], 1.).is_empty());
+        assert_eq!(store.sample_elevation(f64::NAN, 0.), None);
+        drop(store);
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]
@@ -593,7 +721,7 @@ mod tests {
             let path = fetch_dem(&[area], 12, &dir, &transfer).await.unwrap();
             assert!(path.exists());
             let mut store = DemStore::open(&path).unwrap();
-            let e = store.elevation_m(41.38, 2.17);
+            let e = store.sample_elevation(41.38, 2.17).unwrap();
             assert!(e.is_finite());
             println!("Barcelona elevation {e} m");
         });

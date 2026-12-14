@@ -10,14 +10,14 @@ use crate::widgets::{self, Kind};
 use cometa_core::atlas::{
     self,
     cartography::{self, View},
-    dem::{self, DemStore, ProfilePoint},
+    dem::{self, DemStore},
     mosaic::{self, MosaicPlan},
     packs::{Area, WORLD},
     Layer, Point, Sheet, SheetFormat,
 };
 use cometa_core::cred;
 use cometa_core::forest::{self, report as forest_report, FlightAnalysis, TileBoxes};
-use cometa_core::mission_plan::{self, ClearanceWarning, MissionPlan, Waypoint};
+use cometa_core::mission_plan::{self, MissionPlan, TerrainProfile, Waypoint};
 use cometa_core::transfer::Transfer;
 use egui::{
     Align2, Color32, CornerRadius, Pos2, Rect, RichText, ScrollArea, Sense, Stroke, TextureHandle,
@@ -201,7 +201,7 @@ impl BaseStyle {
     pub fn label(self) -> &'static str {
         match self {
             Self::Vector => "Mapa",
-            Self::Satellite => "Satélite",
+            Self::Satellite => Layer::Satellite.label(),
             Self::Aerial => "Ortofoto",
             Self::Topo => "Topo",
         }
@@ -220,7 +220,12 @@ impl BaseStyle {
 type MosaicJob = (Arc<Transfer>, JoinHandle<Result<usize, String>>);
 type QuickSheetJob = (Arc<Transfer>, JoinHandle<Result<Sheet, String>>);
 type DemJob = (Arc<Transfer>, JoinHandle<Result<PathBuf, String>>);
-type ReliefJob = JoinHandle<(View, Result<image::RgbaImage, String>)>;
+type ReliefJob = JoinHandle<(PathBuf, View, Result<image::RgbaImage, String>)>;
+type ProfileJob = JoinHandle<Result<TerrainProfile, String>>;
+struct DemPack {
+    path: PathBuf,
+    label: String,
+}
 type ForestJob = JoinHandle<Result<(FlightAnalysis, PathBuf, image::RgbImage), String>>;
 
 /// Estado completo del Estudio de Mapas a pantalla completa.
@@ -248,8 +253,10 @@ pub struct MapStudio {
     pub grid_spacing_m: f64,
     pub grid_heading_deg: f64,
     pub clearance_margin_m: f64,
-    pub clearance_warnings: Vec<ClearanceWarning>,
-    pub profile: Vec<ProfilePoint>,
+    pub profile: TerrainProfile,
+    profile_job: Option<ProfileJob>,
+    profile_dirty: bool,
+    profile_home: Option<Point>,
     pub plan_add_on_click: bool,
     pub confirm_mavlink_upload: bool,
     pub upload_rx: Option<mpsc::Receiver<Result<usize, String>>>,
@@ -261,7 +268,7 @@ pub struct MapStudio {
     pub dem_zoom: u8,
     dem_job: Option<DemJob>,
     dem_store: Option<DemStore>,
-    dem_packs: Vec<PathBuf>,
+    dem_packs: Vec<DemPack>,
     dem_active_idx: usize,
     relief_tex: Option<(View, TextureHandle)>,
     relief_job: Option<ReliefJob>,
@@ -300,7 +307,14 @@ impl Default for MapStudio {
             .unwrap_or_else(|| MissionPlan::new("Misión 1", Vec::new(), 5.0, 40.0));
         let maps_dir = cred::config_dir().join("maps");
         let dem_packs = list_dem_packs(&maps_dir);
-        let dem_store = dem_packs.first().and_then(|p| DemStore::open(p).ok());
+        let last_dem = std::fs::read_to_string(maps_dir.join("active-dem.txt")).ok();
+        let dem_active_idx = dem_packs
+            .iter()
+            .position(|p| p.path.file_name().and_then(|n| n.to_str()) == last_dem.as_deref())
+            .unwrap_or_default();
+        let dem_store = dem_packs
+            .get(dem_active_idx)
+            .and_then(|p| DemStore::open(&p.path).ok());
         Self {
             open,
             mode: initial_mode,
@@ -321,8 +335,10 @@ impl Default for MapStudio {
             grid_spacing_m: 40.0,
             grid_heading_deg: 0.0,
             clearance_margin_m: 15.0,
-            clearance_warnings: Vec::new(),
-            profile: Vec::new(),
+            profile: TerrainProfile::default(),
+            profile_job: None,
+            profile_dirty: true,
+            profile_home: None,
             plan_add_on_click: true,
             confirm_mavlink_upload: false,
             upload_rx: None,
@@ -333,7 +349,7 @@ impl Default for MapStudio {
             dem_job: None,
             dem_store,
             dem_packs,
-            dem_active_idx: 0,
+            dem_active_idx,
             relief_tex: None,
             relief_job: None,
             forest_job: None,
@@ -379,40 +395,80 @@ impl MapStudio {
         store.sample_elevation(lat, lon).filter(|e| e.is_finite())
     }
 
-    /// Recalcula perfil de elevación y avisos de despeje sobre el DEM local.
-    pub fn recompute_profile(&mut self, home: Option<[f64; 2]>) {
-        self.profile.clear();
-        self.clearance_warnings.clear();
-        let Some(store) = self.dem_store.as_mut() else {
+    fn invalidate_profile(&mut self) {
+        self.profile = TerrainProfile::default();
+        self.profile_dirty = true;
+        self.confirm_mavlink_upload = false;
+    }
+
+    // One profile in flight. Drop outdated results and coalesce edits while
+    // the worker is reading tiles. The UI only reads the single cursor sample.
+    fn poll_profile(&mut self, home: Option<Point>) {
+        if self.profile_home != home {
+            self.profile_home = home;
+            self.invalidate_profile();
+        }
+        if self
+            .profile_job
+            .as_ref()
+            .is_some_and(JoinHandle::is_finished)
+        {
+            let result = self.profile_job.take().unwrap().join();
+            if !self.profile_dirty {
+                match result {
+                    Ok(Ok(profile)) => self.profile = profile,
+                    _ => self.error = "No se pudo calcular el perfil".into(),
+                }
+            }
+        }
+        if !self.profile_dirty || self.profile_job.is_some() {
+            return;
+        }
+        self.profile_dirty = false;
+        let (Some(store), Some(first)) = (&self.dem_store, self.active_plan.waypoints.first())
+        else {
             return;
         };
-        if self.active_plan.waypoints.len() >= 2 {
-            let pts: Vec<Point> = self
-                .active_plan
-                .waypoints
-                .iter()
-                .map(|w| [w.lat, w.lon])
-                .collect();
-            self.profile = store.profile(&pts, 25.0);
-        }
-        if let Some(h) = home.or_else(|| self.active_plan.waypoints.first().map(|w| [w.lat, w.lon]))
-        {
-            self.clearance_warnings =
-                self.active_plan
-                    .terrain_clearance(store, h, self.clearance_margin_m);
+        let path = store.path().to_owned();
+        let origin = home.unwrap_or([first.lat, first.lon]);
+        let plan = self.active_plan.clone();
+        let margin = self.clearance_margin_m;
+        match std::thread::Builder::new()
+            .name("cometa-terrain".into())
+            .spawn(move || {
+                let mut store = DemStore::open(&path)?;
+                Ok(plan.terrain_profile(&mut store, origin, margin))
+            }) {
+            Ok(j) => self.profile_job = Some(j),
+            Err(_) => self.error = "No se pudo calcular el perfil".into(),
         }
     }
 
-    fn reload_dems(&mut self, maps_dir: &Path) {
-        self.dem_packs = list_dem_packs(maps_dir);
-        if self.dem_active_idx >= self.dem_packs.len() {
-            self.dem_active_idx = 0;
-        }
-        self.dem_store = self
-            .dem_packs
-            .get(self.dem_active_idx)
-            .and_then(|p| DemStore::open(p).ok());
+    fn select_dem(&mut self, index: usize) {
+        let Some(pack) = self.dem_packs.get(index) else {
+            return;
+        };
+        self.dem_active_idx = index;
         self.relief_tex = None;
+        self.dem_store = match DemStore::open(&pack.path) {
+            Ok(store) => {
+                if let (Some(dir), Some(name)) = (
+                    pack.path.parent(),
+                    pack.path.file_name().and_then(|n| n.to_str()),
+                ) {
+                    if let Err(e) = cred::atomic_write_text(&dir.join("active-dem.txt"), name) {
+                        self.error = e.to_string();
+                    }
+                }
+                Some(store)
+            }
+            Err(e) => {
+                self.error = e;
+                self.show_relief = false;
+                None
+            }
+        };
+        self.invalidate_profile();
     }
 }
 
@@ -458,14 +514,7 @@ pub fn show(app: &mut CometaApp, ctx: &egui::Context, rect: Rect) {
             ui.set_max_size(rect.size());
 
             // 1. Lienzo interactivo 100 % viewport (lado izquierdo / completo).
-            draw_canvas(
-                app,
-                ui,
-                canvas_rect,
-                selected_mission.as_ref(),
-                &marks,
-                home_fix,
-            );
+            draw_canvas(app, ui, canvas_rect, selected_mission.as_ref(), &marks);
 
             // 2. Píldora flotante superior izquierda estilo Apple Maps (1 sola fila limpia).
             let top_max = Rect::from_min_size(
@@ -477,7 +526,7 @@ pub fn show(app: &mut CometaApp, ctx: &egui::Context, rect: Rect) {
             // 2b. Pila vertical flotante estilo Apple Maps (abajo a la derecha del lienzo).
             draw_floating_controls(app, ui, canvas_rect, selected_mission.as_ref(), &marks);
 
-            // 2c. Selector de estilo de mapa en 1 clic (Mapa | Satélite | Ortofoto | Topo | Relieve)
+            // 2c. Selector de estilo de mapa en 1 clic (Mapa | Regional | Ortofoto | Topo | Relieve)
             // + carga rápida contextual si no hay caché en la vista actual.
             draw_style_switcher(app, ui, canvas_rect);
 
@@ -622,9 +671,18 @@ fn poll_studio(app: &mut CometaApp, ctx: &egui::Context, home_fix: Option<[f64; 
                         .unwrap_or("dem.pmtiles");
                     app.map_studio.note = format!("Relieve DEM guardado: {name}");
                     let maps_dir = app.missions.map.root.clone();
-                    app.map_studio.reload_dems(&maps_dir);
-                    app.map_studio.show_relief = true;
-                    app.map_studio.recompute_profile(home_fix);
+                    app.map_studio.dem_packs = list_dem_packs(&maps_dir);
+                    if let Some(idx) = app
+                        .map_studio
+                        .dem_packs
+                        .iter()
+                        .position(|pack| pack.path == path)
+                    {
+                        app.map_studio.select_dem(idx);
+                        app.map_studio.show_relief = app.map_studio.dem_store.is_some();
+                    } else {
+                        app.map_studio.error = "Paquete DEM no válido".into();
+                    }
                     revised = true;
                 }
                 Err(e) => {
@@ -642,14 +700,26 @@ fn poll_studio(app: &mut CometaApp, ctx: &egui::Context, home_fix: Option<[f64; 
         .is_some_and(JoinHandle::is_finished)
     {
         if let Some(handle) = app.map_studio.relief_job.take() {
-            if let Ok((view, Ok(rgba))) = handle.join() {
-                let size = [rgba.width() as usize, rgba.height() as usize];
-                let tex = ctx.load_texture(
-                    "studio-dem-relief",
-                    egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw()),
-                    egui::TextureOptions::LINEAR,
-                );
-                app.map_studio.relief_tex = Some((view, tex));
+            match handle.join() {
+                Ok((path, _, _))
+                    if app
+                        .map_studio
+                        .dem_store
+                        .as_ref()
+                        .is_none_or(|s| s.path() != path) => {}
+                Ok((_, view, Ok(rgba))) => {
+                    let size = [rgba.width() as usize, rgba.height() as usize];
+                    let tex = ctx.load_texture(
+                        "studio-dem-relief",
+                        egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw()),
+                        egui::TextureOptions::LINEAR,
+                    );
+                    app.map_studio.relief_tex = Some((view, tex));
+                }
+                _ => {
+                    app.map_studio.error = "Paquete DEM no válido".into();
+                    app.map_studio.show_relief = false;
+                }
             }
         }
     }
@@ -712,7 +782,10 @@ fn poll_studio(app: &mut CometaApp, ctx: &egui::Context, home_fix: Option<[f64; 
         }
     }
 
-    if app.map_studio.quick_job.is_some()
+    app.map_studio.poll_profile(home_fix);
+    if app.map_studio.profile_dirty
+        || app.map_studio.profile_job.is_some()
+        || app.map_studio.quick_job.is_some()
         || app.map_studio.mosaic_job.is_some()
         || app.map_studio.dem_job.is_some()
         || app.map_studio.relief_job.is_some()
@@ -733,7 +806,6 @@ fn draw_canvas(
     rect: Rect,
     mission: Option<&Mission>,
     marks: &[(Point, String, Color32)],
-    home_fix: Option<[f64; 2]>,
 ) {
     let resp = ui.allocate_rect(rect, Sense::click_and_drag());
     let painter = ui.painter_at(rect);
@@ -801,14 +873,18 @@ fn draw_canvas(
             let m = screen_to_merc(pos, rect, center, span);
             let [lat, lon] = atlas::unproject(m);
             let alt_m = app.map_studio.default_wp_alt;
-            app.map_studio.active_plan.waypoints.push(Waypoint {
-                lat,
-                lon,
-                alt_m,
-                hold_s: 0.0,
-                photo: false,
-            });
-            app.map_studio.recompute_profile(home_fix);
+            if app.map_studio.active_plan.waypoints.len() < mission_plan::MAX_WAYPOINTS {
+                app.map_studio.active_plan.waypoints.push(Waypoint {
+                    lat,
+                    lon,
+                    alt_m,
+                    hold_s: 0.0,
+                    photo: false,
+                });
+                app.map_studio.invalidate_profile();
+            } else {
+                app.map_studio.error = "Se ha alcanzado el límite de puntos".into();
+            }
         }
     }
 
@@ -873,25 +949,30 @@ fn draw_canvas(
     if app.map_studio.show_relief {
         if let Some(dem_path) = app
             .map_studio
-            .dem_packs
-            .get(app.map_studio.dem_active_idx)
-            .cloned()
+            .dem_store
+            .as_ref()
+            .map(|s| s.path().to_owned())
         {
             let need_render = app.map_studio.relief_tex.as_ref().is_none_or(|(v, _)| {
-                (v.span - view.span).abs() > view.span * 0.05
+                (v.height as f64 / v.width as f64 - view.height as f64 / view.width as f64).abs()
+                    > 0.01
+                    || (v.span - view.span).abs() > view.span * 0.05
                     || (v.center[0] - view.center[0]).abs() > view.span * 0.1
                     || (v.center[1] - view.center[1]).abs() > view.span * 0.1
             });
             if need_render && app.map_studio.relief_job.is_none() {
+                let ratio = (view.width as f64 / 1024.)
+                    .max(view.height as f64 / 768.)
+                    .max(1.);
                 let rview = View {
-                    width: view.width.min(1024),
-                    height: view.height.min(768),
+                    width: (view.width as f64 / ratio).round().max(1.) as u32,
+                    height: (view.height as f64 / ratio).round().max(1.) as u32,
                     ..view
                 };
                 app.map_studio.relief_job = Some(std::thread::spawn(move || {
                     let res = DemStore::open(&dem_path)
                         .and_then(|mut s| dem::render_relief(&rview, &mut s));
-                    (rview, res)
+                    (dem_path, rview, res)
                 }));
             }
             if let Some((rv, tex)) = &app.map_studio.relief_tex {
@@ -948,14 +1029,14 @@ fn draw_canvas(
 
     // 6. Trayectoria de la misión seleccionada.
     if let Some(m) = mission {
-        let pts: Vec<Pos2> = m
-            .samples
-            .iter()
-            .filter_map(|p| p.gps)
-            .map(|gps| merc_to_screen(atlas::project(gps), rect, center, span))
-            .collect();
-        if pts.len() >= 2 {
-            painter.add(egui::Shape::line(pts, Stroke::new(2.0, GRN)));
+        for segment in m.segments() {
+            let pts: Vec<_> = segment
+                .into_iter()
+                .map(|gps| merc_to_screen(atlas::project(gps), rect, center, span))
+                .collect();
+            if pts.len() >= 2 {
+                painter.add(egui::Shape::line(pts, Stroke::new(2., GRN)));
+            }
         }
     }
 
@@ -973,7 +1054,8 @@ fn draw_canvas(
         }
         let warn_idx: HashSet<usize> = app
             .map_studio
-            .clearance_warnings
+            .profile
+            .warnings
             .iter()
             .map(|w| w.index)
             .collect();
@@ -1159,9 +1241,9 @@ fn draw_top_bar(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
     });
 }
 
-/// Selector de estilo de mapa en 1 clic (Mapa | Satélite | Ortofoto | Topo | Relieve),
+/// Selector de estilo de mapa en 1 clic (Mapa | Regional | Ortofoto | Topo | Relieve),
 /// estilo Apple Maps, situado abajo-centro del lienzo sin tapar el mapa.
-/// Cuando el estilo elegido es satelital/ortofoto/topo y no hay hoja cacheada en el
+/// Cuando el estilo elegido es regional/ortofoto/topo y no hay hoja cacheada en el
 /// centro actual, muestra justo encima un botón de 1 clic para acercar o cargar 4K.
 fn draw_style_switcher(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect) {
     let pill_h = CONTROL_H_SM + SPACE_1 * 2.0 + 2.0;
@@ -1542,6 +1624,7 @@ fn dock_explore(app: &mut CometaApp, ui: &mut Ui) {
         app.map_studio.show_relief = on;
     }
     if app.map_studio.show_relief {
+        dem_picker(&mut app.map_studio, ui);
         ui.add(
             egui::Slider::new(&mut app.map_studio.relief_opacity, 0.1..=0.9)
                 .text(t("Opacidad relieve")),
@@ -1593,7 +1676,7 @@ fn dock_explore(app: &mut CometaApp, ui: &mut Ui) {
                     let fmt = s.effective_format();
                     let out_path = atlas::default_exports_dir(&root).join(format!(
                         "{}.{}",
-                        s.cache_key(),
+                        s.export_stem(),
                         fmt.ext()
                     ));
                     match atlas::export_sheet(&root, &s, &out_path, fmt) {
@@ -1807,9 +1890,12 @@ fn dock_download(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect, mission: O
         match &tile_est {
             Ok(tiles) => {
                 ui.label(
-                    RichText::new(format!("{} teselas Terrarium", tiles.len()))
-                        .font(mono(FONT_MONO_DATA))
-                        .color(MUT),
+                    RichText::new(crate::i18n::text(format!(
+                        "{} teselas Terrarium",
+                        tiles.len()
+                    )))
+                    .font(mono(FONT_MONO_DATA))
+                    .color(MUT),
                 );
             }
             Err(e) => {
@@ -1835,6 +1921,115 @@ fn dock_download(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect, mission: O
     });
 }
 
+fn dem_picker(studio: &mut MapStudio, ui: &mut Ui) {
+    if let Some(active) = studio.dem_packs.get(studio.dem_active_idx) {
+        let mut selected = studio.dem_active_idx;
+        egui::ComboBox::from_id_salt("studio-dem")
+            .width(ui.available_width())
+            .selected_text(format!("DEM · {}", active.label))
+            .show_ui(ui, |ui| {
+                for (idx, pack) in studio.dem_packs.iter().enumerate() {
+                    ui.selectable_value(&mut selected, idx, &pack.label);
+                }
+            });
+        if selected != studio.dem_active_idx {
+            studio.select_dem(selected);
+        }
+    }
+}
+
+fn draw_profile(ui: &mut Ui, studio: &MapStudio, has_home: bool) {
+    let profile = &studio.profile;
+    let message = if studio.dem_store.is_none() {
+        Some("Descarga el relieve de la zona")
+    } else if studio.profile_job.is_some() || studio.profile_dirty {
+        Some("Calculando perfil…")
+    } else if profile.points.is_empty() {
+        Some("Perfil no disponible para esta ruta")
+    } else {
+        None
+    };
+    if let Some(message) = message {
+        ui.label(
+            RichText::new(t(message))
+                .font(proportional(FONT_SMALL))
+                .color(AMB),
+        );
+        return;
+    }
+    let origin = if has_home {
+        "Origen del plan"
+    } else {
+        "Referencia provisional · primer punto"
+    };
+    ui.label(
+        RichText::new(t(origin))
+            .font(head(FONT_SMALL))
+            .color(if has_home { TXT } else { AMB }),
+    );
+    if profile.incomplete() {
+        ui.label(
+            RichText::new(t("Relieve incompleto · margen sin verificar"))
+                .font(head(FONT_SMALL))
+                .color(AMB),
+        );
+    }
+    if profile.points.len() >= 2 {
+        ui.horizontal_wrapped(|ui| {
+            for (name, color) in [("Terreno MSL", AMB), ("Plan MSL", ACCENT)] {
+                ui.label(RichText::new(t(name)).font(mono(FONT_LABEL)).color(color));
+            }
+        });
+        Plot::new("studio-elev-profile")
+            .height(130.0)
+            .show_axes(true)
+            .allow_drag(false)
+            .allow_zoom(false)
+            .show(ui, |plot_ui| {
+                for (i, run) in profile.points.split(|p| p.ground_m.is_none()).enumerate() {
+                    if run.len() < 2 {
+                        continue;
+                    }
+                    let pts: PlotPoints<'_> = run
+                        .iter()
+                        .filter_map(|p| Some([p.dist_m, p.ground_m?]))
+                        .collect();
+                    plot_ui.line(Line::new(format!("{} {i}", t("Terreno MSL")), pts).color(AMB));
+                }
+                let planned: Vec<_> = profile
+                    .points
+                    .iter()
+                    .filter_map(|p| Some([p.dist_m, p.planned_m?]))
+                    .collect();
+                if planned.len() > 1 {
+                    plot_ui.line(Line::new(t("Plan MSL"), planned).color(ACCENT));
+                }
+            });
+    }
+    if let Some(worst) = profile
+        .warnings
+        .iter()
+        .min_by(|a, b| a.clearance_m.total_cmp(&b.clearance_m))
+    {
+        ui.label(
+            RichText::new(crate::i18n::text(format!(
+                "Margen bajo hacia WP{} · {:.1} m",
+                worst.index + 1,
+                worst.clearance_m
+            )))
+            .font(head(FONT_SMALL))
+            .color(RED),
+        );
+    }
+    ui.label(
+        RichText::new(t(
+            "Terrarium · muestras cada 25 m o menos. El perfil es orientativo.",
+        ))
+        .font(proportional(FONT_SMALL))
+        .color(MUT),
+    );
+}
+
 fn dock_plan(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect, home_fix: Option<[f64; 2]>) {
     ui.label(
         RichText::new(t("Planificador de misiones"))
@@ -1857,7 +2052,7 @@ fn dock_plan(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect, home_fix: Opti
     }
     ui.add(
         egui::Slider::new(&mut app.map_studio.default_wp_alt, 5.0..=120.0)
-            .text(t("Altitud AGL (m)")),
+            .text(t("Altura relativa (m)")),
     );
     ui.add(
         egui::Slider::new(&mut app.map_studio.active_plan.cruise_speed_ms, 1.0..=15.0)
@@ -1890,7 +2085,7 @@ fn dock_plan(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect, home_fix: Opti
                 Ok(wps) => {
                     app.map_studio.error.clear();
                     app.map_studio.active_plan.waypoints = wps;
-                    app.map_studio.recompute_profile(home_fix);
+                    app.map_studio.invalidate_profile();
                 }
                 Err(e) => app.map_studio.error = e,
             }
@@ -1904,51 +2099,21 @@ fn dock_plan(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect, home_fix: Opti
         .clicked()
         {
             app.map_studio.active_plan.waypoints.clear();
-            app.map_studio.profile.clear();
-            app.map_studio.clearance_warnings.clear();
+            app.map_studio.invalidate_profile();
         }
     });
 
-    // Perfil de elevación con egui_plot si hay DEM local.
-    if !app.map_studio.profile.is_empty() {
-        let ground_pts: PlotPoints<'_> = app
-            .map_studio
-            .profile
-            .iter()
-            .map(|p| [p.dist_m, p.ground_m])
-            .collect();
-        let home_g = app
-            .map_studio
-            .profile
-            .first()
-            .map(|p| p.ground_m)
-            .unwrap_or(0.0);
-        let alt_m = app.map_studio.default_wp_alt;
-        let flight_pts: PlotPoints<'_> = app
-            .map_studio
-            .profile
-            .iter()
-            .map(|p| [p.dist_m, home_g + alt_m])
-            .collect();
-        Plot::new("studio-elev-profile")
-            .height(130.0)
-            .show_axes(true)
-            .allow_drag(false)
-            .allow_zoom(false)
-            .show(ui, |plot_ui| {
-                plot_ui.line(Line::new(t("Terreno MSL"), ground_pts).color(AMB));
-                plot_ui.line(Line::new(t("Vuelo MSL"), flight_pts).color(GRN));
-            });
+    dem_picker(&mut app.map_studio, ui);
+    if !app.map_studio.active_plan.waypoints.is_empty() {
+        draw_profile(ui, &app.map_studio, home_fix.is_some());
     }
-    if !app.map_studio.clearance_warnings.is_empty() {
+    // A provisional reference at the first waypoint is only a preview.
+    let export_origin = home_fix.and(app.map_studio.profile.origin_m);
+    if export_origin.is_none() && !app.map_studio.active_plan.waypoints.is_empty() {
         ui.label(
-            RichText::new(format!(
-                "Aviso de terreno: {} waypoints bajo el margen de {:.0} m",
-                app.map_studio.clearance_warnings.len(),
-                app.map_studio.clearance_margin_m
-            ))
-            .font(head(FONT_SMALL))
-            .color(RED),
+            RichText::new(t("GPX y KML en 2D · sin cota de origen"))
+                .font(proportional(FONT_SMALL))
+                .color(AMB),
         );
     }
 
@@ -1968,7 +2133,7 @@ fn dock_plan(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect, home_fix: Opti
         if widgets::pill_button(ui, "GPX", Kind::Ghost, has_wps).clicked() {
             let out = atlas::default_exports_dir(&app.missions.map.root)
                 .join(format!("plan-{}.gpx", app.map_studio.active_plan.id));
-            match app.map_studio.active_plan.export_gpx(&out) {
+            match app.map_studio.active_plan.export_gpx(&out, export_origin) {
                 Ok(p) => app.map_studio.note = format!("GPX: {}", p.display()),
                 Err(e) => app.map_studio.error = e,
             }
@@ -1976,7 +2141,7 @@ fn dock_plan(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect, home_fix: Opti
         if widgets::pill_button(ui, "KML", Kind::Ghost, has_wps).clicked() {
             let out = atlas::default_exports_dir(&app.missions.map.root)
                 .join(format!("plan-{}.kml", app.map_studio.active_plan.id));
-            match app.map_studio.active_plan.export_kml(&out) {
+            match app.map_studio.active_plan.export_kml(&out, export_origin) {
                 Ok(p) => app.map_studio.note = format!("KML: {}", p.display()),
                 Err(e) => app.map_studio.error = e,
             }
@@ -2053,7 +2218,7 @@ fn dock_plan(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect, home_fix: Opti
     }
     if let Some(i) = remove_idx {
         app.map_studio.active_plan.waypoints.remove(i);
-        app.map_studio.recompute_profile(home_fix);
+        app.map_studio.invalidate_profile();
     }
 }
 
@@ -2255,7 +2420,7 @@ fn run_forest_analysis(
     Ok((analysis, png_path, out_rgb))
 }
 
-fn list_dem_packs(maps_dir: &Path) -> Vec<PathBuf> {
+fn list_dem_packs(maps_dir: &Path) -> Vec<DemPack> {
     let Ok(rd) = std::fs::read_dir(maps_dir) else {
         return Vec::new();
     };
@@ -2269,7 +2434,16 @@ fn list_dem_packs(maps_dir: &Path) -> Vec<PathBuf> {
         })
         .collect();
     out.sort();
-    out
+    out.into_iter()
+        .filter_map(|path| {
+            let store = DemStore::open(&path).ok()?;
+            let [lat, lon] = store.center();
+            Some(DemPack {
+                path,
+                label: format!("z{} · {lat:.3}, {lon:.3}", store.zoom()),
+            })
+        })
+        .collect()
 }
 
 fn fit_rgb(img: image::RgbImage, max_side: u32) -> (usize, usize, Vec<u8>) {
@@ -2310,4 +2484,55 @@ fn nice_scale_m(raw: f64) -> f64 {
         .copied()
         .find(|&s| s >= raw)
         .unwrap_or(500_000.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn terrain_file(dir: &Path, id: &str, elevation: u8) -> PathBuf {
+        let img = image::RgbImage::from_pixel(256, 256, image::Rgb([128, elevation, 0]));
+        let mut buf = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut buf, image::ImageFormat::Png).unwrap();
+        let path = dem::pack_path(dir, id);
+        dem::write_pack(&path, &[(12, 2048, 2048, buf.into_inner())]).unwrap();
+        path
+    }
+
+    #[test]
+    fn switching_terrain_never_uses_the_previous_profile() {
+        let dir = std::env::temp_dir().join(format!("cometa-dem-switch-{}", std::process::id()));
+        terrain_file(&dir, "first", 100);
+        let last = terrain_file(&dir, "second", 200);
+        let mut studio = MapStudio::default();
+        studio.active_plan.waypoints = vec![Waypoint {
+            lat: -0.01,
+            lon: 0.01,
+            alt_m: 30.,
+            hold_s: 0.,
+            photo: false,
+        }];
+        studio.dem_packs = list_dem_packs(&dir);
+        studio.select_dem(0);
+        studio.poll_profile(None);
+        assert!(studio.profile_job.is_some());
+        studio.select_dem(1);
+        assert!(studio.profile.points.is_empty());
+        let start = std::time::Instant::now();
+        loop {
+            studio.poll_profile(None);
+            if studio.profile_job.is_none() {
+                break;
+            }
+            assert!(start.elapsed().as_secs() < 10);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(studio.profile.origin_m, Some(200.));
+        assert_eq!(studio.profile.points[0].planned_m, Some(230.));
+        assert_eq!(
+            std::fs::read_to_string(dir.join("active-dem.txt")).unwrap(),
+            last.file_name().unwrap().to_str().unwrap()
+        );
+        drop(studio);
+        std::fs::remove_dir_all(dir).ok();
+    }
 }
