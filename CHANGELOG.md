@@ -1,6 +1,30 @@
 # Changelog
 
-Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 1.0.3.
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 1.0.4.
+
+## [1.0.4] — 2026-12-14
+
+**Windows x64** · Extract all of `Cometa-Windows-x64.zip` to a writable folder and start `cometa.exe`. The standalone EXE is an update for existing installations with matching libraries. Model weights are optional downloads.
+
+**Apple Silicon Mac** · [Build and install 1.0.4 from source](https://github.com/josete734/cometa/blob/v1.0.4/docs/macos.md). The installer verifies the local build and saves the previous app. There is no notarized Mac download.
+
+### Review a flight
+
+- History, Charts and Player share a timeline. Open the [sample CSV](https://github.com/josete734/cometa/blob/v1.0.4/docs/examples/oaks.csv) and select 03:14 to inspect altitude, battery and the age of the last telemetry sample. Missing readings leave gaps.
+- Switch between clean and HUD footage, pause or jump between clips. The player clears the image between recordings and marks approximate timing for older clips.
+- Smaller windows have more room for map controls and mission details. Updated the seven interface languages and the bundled Chinese glyphs.
+
+### Maps and field work
+
+- Terrain profiles and warnings use the same samples across tile boundaries. Unknown terrain stays unknown. GPX and KML omit ambiguous elevation when the origin cannot be resolved.
+- The forest panel reports green coverage using the ExG colour index, with resolution and source. Model suggestions remain separate from confirmed observations.
+
+### Installation and scope
+
+- Both Windows downloads have signed checksums covering file name and version. The in-app updater replaces only the executable.
+- Live control and radio compatibility are unchanged. HEVC recovery was exercised with generated video. Physical flight and the original reported camera feed remain unverified.
+
+**En español** · Historial, Gráficas y Reproductor comparten el tiempo de la sesión. Los huecos aparecen sin vídeo y el relieve sin cobertura queda indicado. Bosque separa la superficie verde de las detecciones del modelo. [Guía de instalación](https://github.com/josete734/cometa/blob/v1.0.4/docs/instalar.md).
 
 ## [1.0.3] — 2026-12-14
 

@@ -16,13 +16,13 @@ This is a local build for Apple Silicon. You need a native arm64 Terminal, Xcode
 3. Open Terminal in a folder where you can create a new checkout. Run these commands.
 
    ```sh
-   git clone --depth 1 --branch v1.0.3 https://github.com/josete734/cometa.git cometa-1.0.3
-   cd cometa-1.0.3
+   git clone --depth 1 --branch v1.0.4 https://github.com/josete734/cometa.git cometa-1.0.4
+   cd cometa-1.0.4
    bash scripts/install-macos.sh
    open "$HOME/Applications/Cometa.app"
    ```
 
-   If you downloaded the [source ZIP](https://github.com/josete734/cometa/archive/refs/tags/v1.0.3.zip), extract it, open Terminal in the extracted folder and run only the last two commands.
+   If you downloaded the [source ZIP](https://github.com/josete734/cometa/archive/refs/tags/v1.0.4.zip), extract it, open Terminal in the extracted folder and run only the last two commands.
 
 The installer builds from the locked dependencies, bundles your FFmpeg libraries and checks the SHA-256 of ONNX Runtime for CPU. It verifies the local signature, video conversion, local UDP and runtime loading before replacing an earlier Cometa installation. The previous app goes into a separate backup folder in `~/Applications`. Your settings and downloaded models live outside the app in `~/.cometa-rs`. Select **F2 → Model store** to download weights.
 
@@ -37,7 +37,7 @@ Choose **Fly in simulator** for an offline session. **F9** exits the demo. **F6 
 
 ## Instalación en Mac
 
-En un Mac con Apple Silicon, instala las herramientas de Xcode y Homebrew, y sigue los comandos anteriores. Si ya tienes Rust con rustup, omite `rust` en la orden de Homebrew. También puedes descomprimir el [código fuente](https://github.com/josete734/cometa/archive/refs/tags/v1.0.3.zip), abrir Terminal en esa carpeta y ejecutar las dos últimas órdenes. Esta versión se compila y se firma localmente. Falta la notarización para distribuir un binario de Mac. No se ha probado en Intel.
+En un Mac con Apple Silicon, instala las herramientas de Xcode y Homebrew, y sigue los comandos anteriores. Si ya tienes Rust con rustup, omite `rust` en la orden de Homebrew. También puedes descomprimir el [código fuente](https://github.com/josete734/cometa/archive/refs/tags/v1.0.4.zip), abrir Terminal en esa carpeta y ejecutar las dos últimas órdenes. Esta versión se compila y se firma localmente. Falta la notarización para distribuir un binario de Mac. No se ha probado en Intel.
 
 La app queda en `~/Applications/Cometa.app`. Al actualizar, el instalador guarda la versión anterior en una carpeta de respaldo y conserva la configuración y los modelos en `~/.cometa-rs`. Los pesos se descargan desde **F2 → Tienda de modelos**. Pulsa **F9** para salir de la demo y **F6 → Sistema → Idioma** para cambiar el idioma.
 
