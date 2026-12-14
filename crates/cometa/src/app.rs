@@ -937,6 +937,19 @@ impl CometaApp {
         {
             self.confirm = None;
         }
+        // Map Studio skips draw_center. An overdue paint also says nothing
+        // about whether fresh network frames are waiting in the decoder.
+        if self.recorder.active() {
+            if self
+                .recorder
+                .network_worker()
+                .is_some_and(|source| !self.video_worker().is_some_and(|w| Arc::ptr_eq(source, &w)))
+            {
+                self.stop_pair();
+            } else if self.map_studio.open || !self.recent_frame() {
+                self.take_frame(ctx, ctx.content_rect());
+            }
+        }
         self.refresh_video_status();
         self.tick_detection();
         let typing = ctx.egui_wants_keyboard_input();
@@ -1767,6 +1780,11 @@ impl CometaApp {
     }
 
     fn disconnect_controller(&mut self) {
+        // Drain network pictures before stopping the decoder. A standalone
+        // capture card can keep recording through a telemetry disconnect.
+        if self.recorder.network_worker().is_some() {
+            self.stop_pair();
+        }
         self.controller.disconnect(true);
         self.reset_detached_video();
     }
@@ -3516,7 +3534,7 @@ impl CometaApp {
         // El decodificador de red pudo dejar una imagen en espera mientras se
         // veía HDMI. Solo una nueva imagen puede reanudar el visor de red.
         if let Some(shared) = &self.controller.shared {
-            let _ = shared.worker.take_recent_frame(Duration::ZERO);
+            shared.worker.resume_viewer();
         }
         self.reset_video();
     }
@@ -6871,6 +6889,140 @@ pub(crate) mod interaction {
             let rgb = image::open(path).unwrap().to_rgb8();
             assert_eq!(rgb.get_pixel(0, 0).0, [33; 3]);
         }
+    }
+
+    // Only the image worker runs here. Check the pixel value to know when
+    // both images are ready, without opening a device.
+    fn queued_network_recording(app: &mut CometaApp, root: &std::path::Path) -> Arc<VideoWorker> {
+        use cometa_core::{
+            session::{Session, SessionConfig},
+            sticks::NullSticks,
+            video::Decoder,
+        };
+        struct Frames;
+        impl Decoder for Frames {
+            fn decode_latest(
+                &mut self,
+                es: &[u8],
+                _: Option<(u32, u32, bool)>,
+            ) -> Option<RgbFrame> {
+                Some(RgbFrame {
+                    width: 320,
+                    height: 180,
+                    rgb: vec![es[0]; 320 * 180 * 3],
+                })
+            }
+            fn last_full_frame(&mut self) -> Option<RgbFrame> {
+                None
+            }
+        }
+        let worker = Arc::new(VideoWorker::new(|_| Box::new(Frames), 8));
+        let mut shared = Session::new(SessionConfig::new(
+            app.controller.log.clone(),
+            Arc::new(NullSticks),
+        ))
+        .shared();
+        Arc::get_mut(&mut shared).unwrap().worker = worker.clone();
+        app.controller.shared = Some(shared);
+        worker.start();
+        app.recorder.start(root.to_owned()).unwrap();
+        app.recorder
+            .buffer_network(&worker, true, None, CometaApp::FRAME_MAX_AGE);
+        app.snapshot.method = "test".into();
+        app.last_frame_at = Some(Instant::now() - Duration::from_secs(2));
+        worker.submit(vec![11]);
+        worker.submit(vec![22]);
+        let start = Instant::now();
+        while lock(&worker.frame_slot)
+            .as_ref()
+            .is_none_or(|f| f.rgb[0] != 22)
+        {
+            assert!(start.elapsed() < Duration::from_secs(3));
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        worker
+    }
+
+    #[test]
+    fn queued_recording_survives_a_slow_display_and_the_map() {
+        let (mut app, ctx) = isolated_app();
+        let temp = tempfile::tempdir().unwrap();
+        let worker = queued_network_recording(&mut app, temp.path());
+        let tick = |app: &mut CometaApp| {
+            let mut output = ctx.run_ui(RawInput::default(), |ui| app.pre_frame(ui.ctx()));
+            output.textures_delta.clear();
+        };
+        tick(&mut app);
+        assert!(app.recorder.active() && app.video_live);
+        assert_eq!(app.last_rgb.as_ref().unwrap().rgb[0], 22);
+        app.map_studio.open = true;
+        worker.submit(vec![33]);
+        let start = Instant::now();
+        while lock(&worker.frame_slot).is_none() {
+            assert!(start.elapsed() < Duration::from_secs(3));
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        tick(&mut app);
+        assert_eq!(app.last_rgb.as_ref().unwrap().rgb[0], 33);
+        app.last_frame_at = Some(Instant::now() - Duration::from_secs(2));
+        tick(&mut app);
+        assert!(!app.recorder.active() && !app.video_live);
+        worker.stop();
+        app.recorder.close();
+    }
+
+    fn finished_recording(app: &mut CometaApp) -> (std::path::PathBuf, u64) {
+        let start = Instant::now();
+        loop {
+            if let Some(result) = app.recorder.poll() {
+                return result.unwrap();
+            }
+            assert!(start.elapsed() < Duration::from_secs(10));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn queued_recording_retains_losses_after_the_session_has_closed() {
+        let (mut app, ctx) = isolated_app();
+        let temp = tempfile::tempdir().unwrap();
+        let worker = queued_network_recording(&mut app, temp.path());
+        let mut output = ctx.run_ui(RawInput::default(), |ui| {
+            app.take_frame(ui.ctx(), ui.max_rect())
+        });
+        output.textures_delta.clear();
+        worker.submit(vec![33]);
+        let start = Instant::now();
+        while lock(&worker.frame_slot).is_none() {
+            assert!(start.elapsed() < Duration::from_secs(3));
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        // Simulate an automatic disconnect, with a final invalidated image.
+        worker.stop();
+        drop(worker);
+        app.controller.shared = None;
+        app.refresh_video_status();
+        assert_eq!(finished_recording(&mut app).1, 1);
+    }
+
+    #[test]
+    fn queued_recording_drains_before_manual_disconnect() {
+        let (mut app, _) = isolated_app();
+        let temp = tempfile::tempdir().unwrap();
+        let worker = queued_network_recording(&mut app, temp.path());
+        // No RGB has been displayed yet. Closing the session must not rely
+        // on a previous paint to trigger reset_detached_video.
+        app.last_frame_at = None;
+        app.disconnect_controller();
+        assert!(!app.recorder.active());
+        worker.stop();
+        let (path, lost) = finished_recording(&mut app);
+        assert_eq!(lost, 0);
+        let rows = std::fs::read_to_string(path.join("timeline.jsonl")).unwrap();
+        assert_eq!(rows.lines().count(), 2);
+        assert!(rows
+            .lines()
+            .all(|l| l.contains("\"recovered_without_snapshot\":true")));
     }
 
     #[test]

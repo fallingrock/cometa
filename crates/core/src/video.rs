@@ -484,6 +484,7 @@ struct DecodeItem {
     gap: bool,
     received_at: Instant,
     generation: u64,
+    viewer_generation: u64,
 }
 
 /// Hilo dedicado de decode HEVC desacoplado del bucle RX de UDP.
@@ -511,6 +512,8 @@ pub struct VideoWorker {
     frame_state: Arc<Mutex<FrameState>>,
     // A gap can arrive while a previous block is still inside FFmpeg.
     generation: Arc<AtomicU64>,
+    // A source switch invalidates presentation and photos, not HEVC references.
+    viewer_generation: Arc<AtomicU64>,
     photo_req: Arc<Mutex<Option<PhotoReply>>>,
     pub rec_error: Arc<Mutex<String>>,
     threads: Mutex<WorkerThreads>,
@@ -548,6 +551,7 @@ impl VideoWorker {
             frame_slot: Arc::new(Mutex::new(None)),
             frame_state: Arc::new(Mutex::new(FrameState::default())),
             generation: Arc::new(AtomicU64::new(0)),
+            viewer_generation: Arc::new(AtomicU64::new(0)),
             photo_req: Arc::new(Mutex::new(None)),
             rec_error: Arc::new(Mutex::new(String::new())),
             threads: Mutex::new(WorkerThreads::default()),
@@ -575,6 +579,7 @@ impl VideoWorker {
             let slot = self.frame_slot.clone();
             let frame_state = self.frame_state.clone();
             let generation = self.generation.clone();
+            let viewer_generation = self.viewer_generation.clone();
             let stats = self.stats.clone();
             let size = self.size_provider.clone();
             let photo = self.photo_req.clone();
@@ -590,8 +595,11 @@ impl VideoWorker {
                         // Foto nativa pedida por la UI: se convierte entre frames.
                         let reply = crate::sync::lock(&photo).take();
                         if let Some(reply) = reply {
-                            let frame = if native_generation
-                                == Some(generation.load(Ordering::Acquire))
+                            let current = (
+                                generation.load(Ordering::Acquire),
+                                viewer_generation.load(Ordering::Acquire),
+                            );
+                            let frame = if native_generation == Some(current)
                                 && !stats.recovering.load(Ordering::Acquire)
                             {
                                 decoder.last_full_frame()
@@ -615,6 +623,7 @@ impl VideoWorker {
                             gap,
                             received_at,
                             generation: block_generation,
+                            viewer_generation: block_viewer,
                         }) = item
                         else {
                             continue;
@@ -636,8 +645,11 @@ impl VideoWorker {
                         if stats.recovering.load(Ordering::Acquire) {
                             crate::sync::lock(&frame_state).invalidate(&mut pending);
                             native_generation = None;
+                        } else if block_viewer != viewer_generation.load(Ordering::Acquire) {
+                            // Keep decoding pre-switch blocks for their references only.
+                            native_generation = None;
                         } else if let Some(frame) = frame {
-                            native_generation = Some(block_generation);
+                            native_generation = Some((block_generation, block_viewer));
                             crate::sync::lock(&frame_state).publish(
                                 &mut pending,
                                 frame,
@@ -759,6 +771,14 @@ impl VideoWorker {
         }
     }
 
+    /// Return from another video source. Serialize the cutoff with RGB publication
+    /// so neither an unread image nor a queued or in-flight block can resurface.
+    pub fn resume_viewer(&self) {
+        let mut slot = crate::sync::lock(&self.frame_slot);
+        self.viewer_generation.fetch_add(1, Ordering::AcqRel);
+        crate::sync::lock(&self.frame_state).invalidate(&mut slot);
+    }
+
     /// Consume the newest frame. Network age includes time spent in the decoder queue.
     pub fn take_recent_frame(&self, max_age: Duration) -> Option<(RgbFrame, Instant)> {
         let mut slot = crate::sync::lock(&self.frame_slot);
@@ -852,6 +872,7 @@ impl VideoWorker {
     /// Foto a resolución nativa: la convierte el hilo de decode (≤ un frame de espera).
     pub fn request_photo(&self, timeout: Duration) -> Option<RgbFrame> {
         let generation = self.generation.load(Ordering::Acquire);
+        let viewer_generation = self.viewer_generation.load(Ordering::Acquire);
         if self.stats.recovering.load(Ordering::Acquire) {
             return None;
         }
@@ -860,6 +881,7 @@ impl VideoWorker {
         self.cond.notify_one();
         let frame = rx.recv_timeout(timeout).ok().flatten()?;
         (generation == self.generation.load(Ordering::Acquire)
+            && viewer_generation == self.viewer_generation.load(Ordering::Acquire)
             && !self.stats.recovering.load(Ordering::Acquire))
         .then_some(frame)
     }
@@ -872,6 +894,7 @@ impl VideoWorker {
         if es.is_empty() || self.stop.load(Ordering::SeqCst) {
             return;
         }
+        let viewer_generation = self.viewer_generation.load(Ordering::Acquire);
         let received_at = Instant::now();
         // REC: submit corre en el hilo RX del enlace; el disco (o el antivirus) no puede
         // frenar el ACK a 30 Hz: escribe un hilo aparte, en orden.
@@ -912,6 +935,7 @@ impl VideoWorker {
             gap,
             received_at,
             generation: self.generation.load(Ordering::Acquire),
+            viewer_generation,
         });
         self.cond.notify_one();
     }
@@ -1360,6 +1384,104 @@ mod tests {
         assert!((before..=after).contains(&stamp));
         assert!(w.take_recent_frame(timeout).is_none());
         tx.send(()).unwrap();
+        w.stop();
+    }
+
+    #[test]
+    fn resume_viewer_fences_pending_queued_and_in_flight_video_and_photos() {
+        const TIMEOUT: Duration = Duration::from_secs(5);
+        struct GateDecoder {
+            ready: mpsc::Sender<()>,
+            resume: mpsc::Receiver<()>,
+            latest: u8,
+        }
+        impl GateDecoder {
+            fn pause(&self) {
+                self.ready.send(()).unwrap();
+                self.resume.recv_timeout(TIMEOUT).unwrap();
+            }
+
+            fn rgb(&self) -> RgbFrame {
+                RgbFrame {
+                    width: 1,
+                    height: 1,
+                    rgb: vec![self.latest; 3],
+                }
+            }
+        }
+        impl Decoder for GateDecoder {
+            fn discontinuity(&mut self) {
+                panic!("switching viewers must preserve decoder references");
+            }
+
+            fn decode_latest(
+                &mut self,
+                es: &[u8],
+                _: Option<(u32, u32, bool)>,
+            ) -> Option<RgbFrame> {
+                if es[0] == 0 {
+                    self.ready.send(()).unwrap();
+                    return None;
+                }
+                assert_eq!(es[0], self.latest + 1);
+                self.latest = es[0];
+                if self.latest == 2 {
+                    self.pause();
+                }
+                Some(self.rgb())
+            }
+
+            fn last_full_frame(&mut self) -> Option<RgbFrame> {
+                if self.latest == 5 {
+                    self.pause();
+                }
+                Some(self.rgb())
+            }
+        }
+
+        let (ready, rx) = mpsc::channel();
+        let (tx, resume) = mpsc::channel();
+        let w = VideoWorker::new(
+            move |_| {
+                Box::new(GateDecoder {
+                    ready,
+                    resume,
+                    latest: 0,
+                })
+            },
+            8,
+        );
+        w.start();
+        for id in 1..=3 {
+            w.submit(vec![id]);
+        }
+        // 1 is unread, 2 is decoding and 3 is queued before the source switch.
+        rx.recv_timeout(TIMEOUT).unwrap();
+        assert!(crate::sync::lock(&w.frame_slot).is_some());
+        w.resume_viewer();
+        assert!(w.take_recent_frame(TIMEOUT).is_none());
+        tx.send(()).unwrap();
+        burst(&w, &rx, &[]);
+        assert!(w.take_recent_frame(TIMEOUT).is_none());
+        assert!(w.request_photo(TIMEOUT).is_none());
+        assert!(!w.stats.recovering.load(Ordering::Acquire));
+        assert!(!w.take_keyframe_request());
+        burst(&w, &rx, &[4]);
+        assert_eq!(w.take_recent_frame(TIMEOUT).unwrap().0.rgb, [4; 3]);
+        assert_eq!(w.request_photo(TIMEOUT).unwrap().rgb, [4; 3]);
+
+        // The native conversion can also straddle the return from HDMI.
+        burst(&w, &rx, &[5]);
+        std::thread::scope(|scope| {
+            let reply = scope.spawn(|| w.request_photo(TIMEOUT));
+            rx.recv_timeout(TIMEOUT).unwrap();
+            w.resume_viewer();
+            tx.send(()).unwrap();
+            assert!(reply.join().unwrap().is_none());
+        });
+        assert!(w.request_photo(TIMEOUT).is_none());
+        burst(&w, &rx, &[6]);
+        assert_eq!(w.request_photo(TIMEOUT).unwrap().rgb, [6; 3]);
         w.stop();
     }
 

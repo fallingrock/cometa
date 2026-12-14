@@ -257,7 +257,7 @@ Un mando que Cometa no reconoce, o una radio EdgeTX o Radiomaster en modo joysti
 
 ## Grabar y hacer fotos
 
-- **REC** (botón, tecla R o botón X del mando) graba el flujo HEVC original en `vuelo-<fecha>-<hora>.hevc` en los enlaces compatibles. En **F6 → Vídeo** puedes activar la grabación doble antes de empezar.
+- **REC** (botón, tecla R o botón X del mando) graba el flujo HEVC original en `vuelo-<fecha>-<hora>.hevc` en los enlaces compatibles. Si el nombre ya está ocupado, se añade un sufijo como `-1` para separar las grabaciones. En **F6 → Vídeo** puedes activar la [grabación doble](flight-review.md#revisar-un-vuelo-grabado) antes de empezar.
 - Al parar, el vídeo se convierte a `.mp4` sin recodificar y el `.hevc` se conserva. Si paras con los motores en marcha, la conversión se difiere hasta aterrizar o cerrar («Grabación detenida · MP4 al aterrizar»). Para el MP4 se asumen 30 fps.
 - **FOTO** (botón, P o A) guarda un PNG `foto-<fecha>-<hora>-<ms>.png` (p. ej. `foto-20261211-153012-481.png`). Si no consigue el fotograma nativo, usa el de pantalla y lo avisa.
 - Con una capturadora HDMI, **FOTO** guarda la imagen y **REC** inicia la [grabación doble](field-preview.md#hud-y-grabación-doble). Los MP4 limpio y con HUD comparten los tiempos de `timeline.jsonl`. En la demo REC solo simula el estado.

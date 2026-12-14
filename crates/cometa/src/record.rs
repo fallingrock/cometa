@@ -11,7 +11,7 @@ use serde::Serialize;
 use std::{
     io::Write,
     path::PathBuf,
-    sync::{mpsc, Arc, Weak},
+    sync::{mpsc, Arc},
     thread,
     time::{Duration, Instant},
 };
@@ -69,7 +69,8 @@ struct Pair {
 }
 type Outcome = Result<(PathBuf, u64), String>;
 struct NetworkPair {
-    worker: Weak<VideoWorker>,
+    // The session can release a stopped worker before the UI reads its final losses.
+    worker: Arc<VideoWorker>,
     source: &'static str,
     journal_id: Option<String>,
     max_age: Duration,
@@ -123,11 +124,15 @@ impl Recorder {
         }
         worker.set_pair_buffering(true);
         self.network = Some(NetworkPair {
-            worker: Arc::downgrade(worker),
+            worker: worker.clone(),
             source: if test { "TEST" } else { "LIVE" },
             journal_id,
             max_age,
         });
+    }
+
+    pub fn network_worker(&self) -> Option<&Arc<VideoWorker>> {
+        self.network.as_ref().map(|net| &net.worker)
     }
 
     /// Keep the presentation path latest-only. Never feed an earlier frame
@@ -137,12 +142,11 @@ impl Recorder {
         worker: &Arc<VideoWorker>,
         max_age: Duration,
     ) -> Option<(RgbFrame, Instant)> {
-        if !self
-            .network
-            .as_ref()
-            .is_some_and(|net| net.worker.as_ptr() == Arc::as_ptr(worker))
-        {
+        let Some(active) = self.network_worker() else {
             return worker.take_recent_frame(max_age);
+        };
+        if !Arc::ptr_eq(active, worker) {
+            return None;
         }
         let batch = worker.take_recent_for_pair(max_age)?;
         self.recover(batch.earlier, batch.dropped);
@@ -167,10 +171,8 @@ impl Recorder {
 
     pub fn stop(&mut self) {
         if let Some(net) = &self.network {
-            if let Some(worker) = net.worker.upgrade() {
-                let (frames, dropped) = worker.finish_pair_buffering(net.max_age);
-                self.recover(frames, dropped);
-            }
+            let (frames, dropped) = net.worker.finish_pair_buffering(net.max_age);
+            self.recover(frames, dropped);
             self.network = None;
         }
         self.tx = None;

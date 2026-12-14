@@ -2,7 +2,9 @@
 //! `Session` del núcleo en el hilo de la UI, REC/FOTO/CSV/captura, reintentos de AP frío y
 //! remux del .hevc. Port de la parte de `__main__.py` (AppController) adaptado a la UI egui.
 
-use std::path::PathBuf;
+use std::fs::File;
+use std::io::{self, ErrorKind};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread::JoinHandle;
@@ -696,14 +698,16 @@ impl Controller {
             return "Conecta primero: la grabación va con la sesión".into();
         };
         if on {
-            let path = flights_dir().join(format!(
-                "vuelo-{}.hevc",
-                chrono::Local::now().format("%Y%m%d-%H%M%S")
-            ));
+            let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
+            let path = match reserve_recording(&flights_dir(), &stamp) {
+                Ok(path) => path,
+                Err(e) => return format!("No se pudo grabar: {e}"),
+            };
             if s.set_record_path(Some(path.clone())) {
                 self.record_path = Some(path.clone());
                 format!("Grabando HEVC crudo en {}", path.display())
             } else {
+                remove_empty_reservation(&path);
                 let err = self
                     .shared
                     .as_ref()
@@ -751,7 +755,7 @@ impl Controller {
                         return;
                     }
                 }
-                match decode::remux_to_mp4(&path, 30) {
+                match remux_recording(&path) {
                     Ok(out) => {
                         let _ = tx.send(format!(
                             "Grabación convertida: {} (se conserva el .hevc)",
@@ -824,6 +828,58 @@ impl Drop for Controller {
     fn drop(&mut self) {
         self.shutdown();
     }
+}
+
+/// El driver abre en modo append para poder reconectar. Solo un REC nuevo
+/// reserva nombre y conserva el formato histórico si está libre.
+fn reserve_recording(dir: &Path, stamp: &str) -> io::Result<PathBuf> {
+    std::fs::create_dir_all(dir)?;
+    for i in 0..1000 {
+        let suffix = if i == 0 {
+            String::new()
+        } else {
+            format!("-{i}")
+        };
+        let path = dir.join(format!("vuelo-{stamp}{suffix}.hevc"));
+        if path.with_extension("mp4").try_exists()?
+            || path.with_extension("mp4.part").try_exists()?
+        {
+            continue;
+        }
+        match File::create_new(&path) {
+            Ok(_) => return Ok(path),
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(ErrorKind::AlreadyExists.into())
+}
+
+fn remove_empty_reservation(path: &Path) {
+    if path
+        .symlink_metadata()
+        .is_ok_and(|m| m.is_file() && m.len() == 0)
+    {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+/// El remux puede esperar hasta el aterrizaje. Antes de que FFmpeg abra
+/// el temporal y lo renombre, reserva ambos destinos de forma exclusiva.
+fn remux_recording(path: &Path) -> Result<PathBuf, String> {
+    let dst = path.with_extension("mp4");
+    let part = path.with_extension("mp4.part");
+    File::create_new(&dst).map_err(|e| e.to_string())?;
+    if let Err(e) = File::create_new(&part) {
+        remove_empty_reservation(&dst);
+        return Err(e.to_string());
+    }
+    let result = decode::remux_to_mp4(path, 30);
+    if result.is_err() {
+        remove_empty_reservation(&dst);
+        remove_empty_reservation(&part);
+    }
+    result
 }
 
 /// PNG RGB24 en disco (fotos).
@@ -1004,6 +1060,95 @@ fn run_connect(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recording_reserves_unique_names_even_for_simultaneous_starts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("Vídeos de vuelo");
+        let stamp = "20261215-110405";
+        let first = reserve_recording(&dir, stamp).unwrap();
+        assert_eq!(first, dir.join("vuelo-20261215-110405.hevc"));
+        std::fs::write(&first, b"original").unwrap();
+        let (second, third) = std::thread::scope(|scope| {
+            let other = scope.spawn(|| reserve_recording(&dir, stamp).unwrap());
+            (
+                reserve_recording(&dir, stamp).unwrap(),
+                other.join().unwrap(),
+            )
+        });
+        assert_ne!(second, third);
+        for path in [second, third] {
+            assert_ne!(path, first);
+            assert!(path.is_file());
+        }
+        assert_eq!(std::fs::read(first).unwrap(), b"original");
+    }
+
+    #[test]
+    fn recording_skips_existing_mp4_and_partial_without_original() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let mp4 = dir.join("vuelo-20261215-110405.mp4");
+        let part = dir.join("vuelo-20261215-110405-1.mp4.part");
+        std::fs::write(&mp4, b"video").unwrap();
+        std::fs::write(&part, b"part").unwrap();
+        let reserved = reserve_recording(dir, "20261215-110405").unwrap();
+        assert_eq!(reserved, dir.join("vuelo-20261215-110405-2.hevc"));
+        remove_empty_reservation(&reserved);
+        assert_eq!(std::fs::read_dir(dir).unwrap().count(), 2);
+        assert_eq!(std::fs::read(mp4).unwrap(), b"video");
+        assert_eq!(std::fs::read(part).unwrap(), b"part");
+    }
+
+    #[test]
+    fn recording_deferred_remux_preserves_late_arrivals_and_releases_empty_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("legacy clip.hevc");
+        std::fs::write(&src, b"invalid").unwrap();
+        for extension in ["mp4", "mp4.part"] {
+            let existing = src.with_extension(extension);
+            std::fs::write(&existing, b"saved").unwrap();
+            assert!(remux_recording(&src).is_err());
+            assert_eq!(std::fs::read(&existing).unwrap(), b"saved");
+            std::fs::remove_file(existing).unwrap();
+        }
+        assert!(remux_recording(&src).is_err());
+        assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 1);
+        assert_eq!(std::fs::read(src).unwrap(), b"invalid");
+    }
+
+    #[test]
+    #[ignore = "requires FFmpeg CLI with libx265"]
+    fn recording_remux_writes_real_mp4_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = reserve_recording(tmp.path(), "20261215-110405").unwrap();
+        assert!(std::process::Command::new("ffmpeg")
+            .args([
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=size=128x72:duration=0.2",
+                "-c:v",
+                "libx265",
+                "-x265-params",
+                "log-level=none",
+                "-f",
+                "hevc",
+                "-y"
+            ])
+            .arg(&src)
+            .status()
+            .unwrap()
+            .success());
+        let dst = remux_recording(&src).unwrap();
+        let bytes = std::fs::read(&dst).unwrap();
+        assert_eq!(&bytes[4..8], b"ftyp");
+        assert!(!src.with_extension("mp4.part").exists());
+        assert!(remux_recording(&src).is_err());
+        assert_eq!(std::fs::read(dst).unwrap(), bytes);
+    }
 
     #[test]
     fn save_png_writes_rgb_file() {
