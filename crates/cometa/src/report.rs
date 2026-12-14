@@ -345,6 +345,7 @@ mod tests {
                 altitude: Some(10. + i as f64),
                 battery: Some(80. - i as f64),
                 speed: Some(5. + i as f64),
+                ..Default::default()
             });
         }
         m

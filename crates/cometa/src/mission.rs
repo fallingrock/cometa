@@ -16,14 +16,9 @@ use std::{
     time::Instant,
 };
 
-#[derive(Clone, Serialize, Deserialize, Default)]
-pub struct Sample {
-    pub time: f64,
-    pub gps: Option<Point>,
-    pub altitude: Option<f64>,
-    pub battery: Option<f64>,
-    pub speed: Option<f64>,
-}
+use cometa_core::replay;
+pub use cometa_core::replay::ReplaySample as Sample;
+
 #[derive(Clone)]
 pub struct Photo {
     pub path: PathBuf,
@@ -41,6 +36,10 @@ pub struct Mission {
     pub photos: Vec<Photo>,
     #[serde(skip)]
     pub videos: Vec<PathBuf>,
+    #[serde(skip)]
+    pub csv_path: Option<PathBuf>,
+    #[serde(skip)]
+    pub skipped: usize,
 }
 
 fn timestamp() -> f64 {
@@ -61,6 +60,9 @@ fn local_time(s: &str, fmt: &str) -> Option<f64> {
     )
 }
 pub fn display(time: f64) -> String {
+    if time < 946_684_800. {
+        return dt_text(time);
+    }
     DateTime::from_timestamp_millis((time * 1000.) as i64)
         .map(|d| {
             d.with_timezone(&Local)
@@ -74,6 +76,13 @@ pub fn dt_text(seconds: f64) -> String {
 }
 
 impl Mission {
+    pub fn title(&self) -> String {
+        self.csv_path
+            .as_ref()
+            .and_then(|p| p.file_name())
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| display(self.first()))
+    }
     pub fn first(&self) -> f64 {
         self.samples.first().map_or(0., |s| s.time)
     }
@@ -102,14 +111,16 @@ impl Mission {
         self.samples.iter().filter_map(|s| s.speed).reduce(f64::max)
     }
     pub fn duration(&self) -> String {
-        dt_text(self.last() - self.first())
+        dt_text(replay::duration(&self.samples))
     }
     pub fn segments(&self) -> Vec<Vec<Point>> {
         let mut lines = Vec::new();
         let mut line = Vec::new();
         let mut last = None;
         for s in &self.samples {
-            if (s.gps.is_none() || last.is_some_and(|t| s.time - t > 5.)) && !line.is_empty() {
+            if (s.gps.is_none() || last.is_some_and(|t| s.time - t > replay::MAX_GAP_S))
+                && !line.is_empty()
+            {
                 lines.push(std::mem::take(&mut line));
             }
             if let Some(p) = s.gps {
@@ -155,63 +166,16 @@ impl Mission {
         json!({"type":"FeatureCollection","features":features})
     }
     pub fn csv(path: &Path) -> Option<Self> {
-        use std::io::BufRead;
-        let mut lines = std::io::BufReader::new(std::fs::File::open(path).ok()?).lines();
-        let header = lines.next()?.ok()?;
-        let header: Vec<_> = header
-            .trim_start_matches('\u{feff}')
-            .split(',')
-            .map(str::trim)
-            .collect();
-        let [ts, lat, lon, sats, alt, batt, speed, age] = [
-            "ts",
-            "lat",
-            "lon",
-            "sats",
-            "alt_m",
-            "batt_soc",
-            "speed_ms",
-            "link_age_ms",
-        ]
-        .map(|k| header.iter().position(|v| *v == k));
-        ts?;
-        let mut samples = vec![];
-        for line in lines.map_while(Result::ok) {
-            let cols: Vec<_> = line.split(',').collect();
-            let get = |idx: Option<usize>| {
-                cols.get(idx?)?
-                    .trim()
-                    .parse::<f64>()
-                    .ok()
-                    .filter(|n| n.is_finite())
-            };
-            let Some(time) = get(ts) else { continue };
-            let gps = if (sats.is_none() || get(sats).is_some_and(|n| n > 0.))
-                && !get(age).is_some_and(|ms| ms > 4000.)
-            {
-                pos(get(lat), get(lon))
-            } else {
-                None
-            };
-            samples.push(Sample {
-                time,
-                gps,
-                altitude: get(alt),
-                battery: get(batt),
-                speed: get(speed),
-            });
-        }
-        if samples.is_empty() {
+        let data = replay::load_csv(path);
+        if data.is_empty() {
             return None;
         }
-        let id = format!(
-            "csv-{}",
-            &cometa_core::update::sha256_hex(path.to_string_lossy().as_bytes())[..14]
-        );
         Some(Self {
-            id,
+            id: format!("csv-{}", &data.digest[..32]),
             source: "CSV".into(),
-            samples,
+            csv_path: Some(path.to_owned()),
+            samples: data.samples,
+            skipped: data.skipped,
             ..Default::default()
         })
     }
@@ -224,6 +188,12 @@ impl Mission {
         .map_err(|e| e.to_string())
     }
     pub fn attach(&mut self, root: &Path) {
+        // Never pair an external CSV with unrelated files from the user's archive.
+        let root = self
+            .csv_path
+            .as_deref()
+            .and_then(Path::parent)
+            .unwrap_or(root);
         self.photos.clear();
         self.videos.clear();
         // The journal samples at 1 Hz. Include photos taken after the last
@@ -287,6 +257,7 @@ impl Mission {
         }
         photos.sort_by(|a, b| a.time.total_cmp(&b.time));
         self.photos = photos;
+        videos.sort();
         self.videos = videos;
     }
 }
@@ -317,17 +288,20 @@ pub fn history(root: &Path) -> Vec<Mission> {
                 && m.id.starts_with("flight-")
                 && p.file_stem().and_then(|s| s.to_str()) == Some(&m.id)
         }) {
-            for s in &mut mission.samples {
-                s.gps = s.gps.and_then(|[a, b]| pos(Some(a), Some(b)));
+            mission.skipped = replay::validate(&mut mission.samples);
+            if !mission.samples.is_empty() {
+                list.push(mission);
             }
-            list.push(mission);
         }
     }
-    for p in entries(root) {
-        if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("csv")) {
-            if let Some(m) = Mission::csv(&p) {
-                list.push(m)
-            }
+    let mut files: Vec<_> = entries(root)
+        .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("csv")))
+        .collect();
+    files.sort();
+    let mut seen = std::collections::HashSet::new();
+    for p in files {
+        if let Some(m) = Mission::csv(&p).filter(|m| seen.insert(m.id.clone())) {
+            list.push(m);
         }
     }
     list.sort_by(|a, b| b.first().total_cmp(&a.first()));
@@ -457,24 +431,39 @@ pub fn tick(app: &mut CometaApp) {
     } else {
         "Wi-Fi"
     };
-    let sample = Sample {
+    let fresh = s.stage == Stage::Live
+        && (app.capture.is_none() || s.method == "crsf")
+        && !s.link_age_s.is_some_and(|age| age > 4.);
+    let osd = s.osd.as_ref().filter(|_| {
+        fresh
+            && (s.method != "crsf" || s.osd_age_s.is_some())
+            && !s.osd_age_s.is_some_and(|age| age > 4.)
+    });
+    let mut sample = Sample {
         time: timestamp(),
-        gps: record::fix(s),
-        altitude: s
-            .osd
-            .as_ref()
-            .filter(|_| !app.is_elrs() && s.stage == Stage::Live)
-            .map(|o| o.height_m),
-        battery: s.batt.map(|v| v.soc as f64),
-        speed: s.speed_ms,
+        gps: record::fix(s).filter(|_| fresh),
+        altitude: osd.filter(|_| !app.is_elrs()).map(|o| o.height_m),
+        battery: s.batt.filter(|_| fresh).map(|v| v.soc as f64),
+        batt_mv: s.batt.filter(|_| fresh).map(|v| v.voltage_mv as f64),
+        speed: s.speed_ms.filter(|_| fresh),
+        sats: osd.map(|o| o.sats),
+        yaw: s.heading_deg.filter(|_| fresh),
+        link_age_ms: s
+            .link_age_s
+            .filter(|_| s.stage == Stage::Live)
+            .map(|v| v * 1000.),
     };
+    sample.sanitize();
     let journal = &mut app.journal;
     if let Some(m) = journal.live.as_mut() {
         if source == "ELRS" && m.source == "HDMI" {
             m.source = source.into();
         }
         if let Some(prev) = m.samples.last() {
-            if sample.time - prev.time > 1.8 {
+            if sample.time <= prev.time {
+                // A backwards wall-clock adjustment must not break binary search.
+                journal.finish();
+            } else if sample.time - prev.time > 1.8 {
                 m.samples.push(Sample {
                     time: prev.time + 1.,
                     ..Default::default()
@@ -497,6 +486,30 @@ pub fn tick(app: &mut CometaApp) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn old_journal_skips_bad_rows_and_keeps_unrecorded_fields_missing() {
+        let root = std::env::temp_dir().join(format!("cometa-legacy-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("missions")).unwrap();
+        let data = br#"{"id":"flight-old","source":"Wi-Fi","samples":[{"time":2,"altitude":0},{"time":1},{"time":2},{"time":3,"battery":78}]}"#;
+        let path = root.join("missions/flight-old.json");
+        std::fs::write(&path, data).unwrap();
+        for file in ["1.csv", "2.CSV"] {
+            std::fs::write(root.join(file), "ts,alt_m\n1,10").unwrap();
+        }
+        let list = history(&root);
+        assert_eq!(list.len(), 2);
+        let m = &list[0];
+        assert_eq!(m.id, "flight-old");
+        assert_eq!(m.skipped, 2);
+        assert_eq!(m.samples.len(), 2);
+        assert_eq!(m.samples[0].altitude, Some(0.));
+        assert!(m
+            .samples
+            .iter()
+            .all(|s| s.link_age_ms.is_none() && s.sats.is_none()));
+        assert_eq!(std::fs::read(path).unwrap(), data);
+        std::fs::remove_dir_all(root).unwrap();
+    }
     #[test]
     fn no_fabricated_line_across_missing_fixes() {
         let path = std::env::temp_dir().join(format!("cometa-gps-{}.csv", std::process::id()));
@@ -535,6 +548,7 @@ mod tests {
                 speed: Some(v * 5.),
                 altitude: Some(10. + v * 15.),
                 battery: Some(92. - (v * 43.).round()),
+                ..Default::default()
             });
         }
         m.save(&dir).unwrap();

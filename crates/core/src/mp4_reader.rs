@@ -24,11 +24,10 @@ pub struct MediaSession {
 
 impl MediaSession {
     pub fn open(video_path: Option<&Path>, csv_path: Option<&Path>) -> Self {
-        let replay = csv_path.map(load_csv).filter(|r| !r.ts.is_empty());
-        let replay_dur: f64 = replay
+        let replay = csv_path.map(load_csv).filter(|r| !r.is_empty());
+        let replay_dur = replay
             .as_ref()
-            .and_then(|r| r.ts.last().copied())
-            .unwrap_or(0.0);
+            .map_or(0., |r| crate::replay::duration(&r.samples));
         let video_dur = video_path.and_then(probe_duration_s).unwrap_or(0.0);
         Self {
             video_path: video_path.map(Path::to_path_buf),
@@ -38,7 +37,7 @@ impl MediaSession {
     }
 
     pub fn sample_at(&self, t_s: f64) -> Option<ReplaySample> {
-        Some(self.replay.as_ref()?.sample_at(t_s))
+        self.replay.as_ref()?.sample_at(t_s)
     }
 
     /// Decodifica el fotograma más cercano a `t_s` (en segundos).
@@ -154,6 +153,18 @@ fn decode_frame_at(_path: &Path, _t_s: f64) -> Result<VideoFrame, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn regression_oaks_clock_and_telemetry() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/examples/oaks.csv");
+        let s = MediaSession::open(None, Some(&path));
+        assert_eq!(s.replay.as_ref().unwrap().samples.len(), 273);
+        assert_eq!(s.duration_s, 272.);
+        let sample = s.sample_at(194.).unwrap();
+        assert_eq!(sample.link_age_ms, Some(74.));
+        assert_eq!(sample.altitude, Some(26.8));
+        assert_eq!(sample.battery, Some(74.));
+    }
 
     #[test]
     fn empty_session_reports_zero_duration_and_error_on_frame() {

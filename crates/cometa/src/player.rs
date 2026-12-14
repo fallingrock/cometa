@@ -5,8 +5,8 @@ use crate::app::CometaApp;
 use crate::i18n::t;
 use crate::theme::*;
 use crate::widgets::{self, Kind};
-use cometa_core::cred;
 use cometa_core::mp4_reader::{MediaSession, VideoFrame};
+use cometa_core::replay;
 use egui::{ColorImage, CornerRadius, Rect, RichText, Stroke, TextureHandle, Ui, Vec2};
 use std::path::PathBuf;
 use std::sync::mpsc;
@@ -59,8 +59,7 @@ impl MissionPlayer {
         }
         self.gen = self.gen.wrapping_add(1);
         self.loaded_id = Some(mission_id.to_string());
-        let csv_path = find_mission_csv(mission_id);
-        self.session = MediaSession::open(video.as_deref(), csv_path.as_deref());
+        self.session = MediaSession::open(video.as_deref(), None);
         self.time_s = 0.0;
         self.playing = false;
         self.last_tick = None;
@@ -140,25 +139,12 @@ impl MissionPlayer {
     }
 }
 
-fn find_mission_csv(mission_id: &str) -> Option<PathBuf> {
-    let dir = cred::flights_dir();
-    let direct = dir.join(format!("{mission_id}.csv"));
-    if direct.is_file() {
-        return Some(direct);
-    }
-    let nested = dir.join(mission_id).with_extension("csv");
-    if nested.is_file() {
-        return Some(nested);
-    }
-    None
-}
-
 /// Dibuja la vista Reproductor dentro de `Misiones → Reproductor`.
 pub fn show(app: &mut CometaApp, ui: &mut Ui) {
     let selected = if app.missions.following {
-        app.journal.live.clone()
+        app.journal.live.as_ref()
     } else {
-        app.missions.chosen.clone()
+        app.missions.chosen.as_deref()
     };
 
     let Some(mission) = selected else {
@@ -177,7 +163,14 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
     };
 
     let video = mission.videos.first().cloned();
-    app.player.ensure_loaded(&mission.id, video);
+    app.player
+        .ensure_loaded(&format!("{}-{}", mission.id, app.missions.selection), video);
+    app.player.session.duration_s = app
+        .player
+        .session
+        .duration_s
+        .max(replay::duration(&mission.samples));
+    app.player.time_s = app.missions.cursor_s;
     app.player.poll(ui.ctx());
 
     // 1. Lienzo de vídeo 16:9 (o tarjeta de telemetría sola si no hay vídeo).
@@ -264,41 +257,30 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
     ui.add_space(SPACE_2);
 
     // 3. Tarjeta de telemetría sincronizada en el instante actual.
-    if let Some(s) = app.player.session.sample_at(app.player.time_s) {
+    app.missions.cursor_s = app.player.time_s;
+    if let Some(s) = replay::sample_at(&mission.samples, app.player.time_s) {
         widgets::card(ui, G3, G2, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().interact_size.y = 22.0;
-                ui.label(
-                    RichText::new(format!("Alt {:.1} m", s.alt_m))
-                        .font(mono(FONT_MONO_DATA))
-                        .color(TXT),
-                );
-                ui.label(
-                    RichText::new(format!("Vel {:.1} m/s", s.speed_ms))
-                        .font(mono(FONT_MONO_DATA))
-                        .color(TXT),
-                );
-                ui.label(
-                    RichText::new(format!("Bat {:.0} %", s.batt_soc))
-                        .font(mono(FONT_MONO_DATA))
-                        .color(if s.batt_soc <= 20.0 { AMB } else { GRN }),
-                );
-                ui.label(
-                    RichText::new(format!("GPS {} sat", s.sats))
-                        .font(mono(FONT_MONO_DATA))
-                        .color(MUT),
-                );
-                if let (Some(lat), Some(lon)) = (s.lat, s.lon) {
-                    if lat.abs() > 1e-4 || lon.abs() > 1e-4 {
-                        ui.label(
-                            RichText::new(format!("{lat:.5}, {lon:.5}"))
-                                .font(mono(FONT_LABEL))
-                                .color(DIM),
-                        );
-                    }
+                for (title, v) in [
+                    ("Altitud (m)", s.altitude),
+                    ("Batería (%)", s.battery),
+                    ("Antigüedad de telemetría (ms)", s.link_age_ms),
+                    ("GPS", s.sats.map(f64::from)),
+                    ("m/s", s.speed),
+                ] {
+                    ui.label(
+                        RichText::new(format!(
+                            "{} {}",
+                            t(title),
+                            v.map_or_else(|| "—".into(), |v| format!("{v:.1}"))
+                        ))
+                        .font(mono(FONT_LABEL)),
+                    );
                 }
             });
         });
+    } else {
+        ui.colored_label(MUT, t("Sin datos"));
     }
 }
 

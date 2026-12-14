@@ -1,144 +1,224 @@
-//! Replay de la telemetría CSV: parser de series para las gráficas de vuelo.
-//! Port de la parte pura de `ally_neo/replay.py` (la ventana Tk la pone la UI egui).
+//! The journal, CSV charts and video player share one timeline. Store the
+//! original timestamps and accept elapsed seconds at the playback boundary.
 
-use std::path::Path;
+use serde::{Deserialize, Serialize};
+use std::{io::Read, path::Path};
+
+/// The archive also uses this boundary when drawing GPS tracks.
+pub const MAX_GAP_S: f64 = 5.;
 
 #[derive(Debug, Default, Clone)]
 pub struct ReplayData {
-    pub ts: Vec<f64>,
-    pub alt_m: Vec<f64>,
-    pub batt_soc: Vec<f64>,
-    pub link_age_ms: Vec<f64>,
-    /// Posición GPS; `None` cuando la columna no existe o el valor falta.
-    pub lat: Vec<Option<f64>>,
-    pub lon: Vec<Option<f64>>,
-    pub speed_ms: Vec<f64>,
-    pub batt_mv: Vec<f64>,
-    pub sats: Vec<f64>,
-    /// Rumbe en grados; shortcut: sin manejo de vuelta de 360° (un salto
-    /// 359→0 interpola por la media, no por el corto); añadir unwrap cuando
-    /// la UI pinte aguja de rumbe.
-    pub yaw: Vec<f64>,
+    pub samples: Vec<ReplaySample>,
+    pub skipped: usize,
+    /// Content identity, independent of the file name and its parent folder.
+    pub digest: String,
 }
 
-/// Una muestra interpolada del replay en un tiempo relativo.
-#[derive(Debug, Default, Clone, PartialEq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct ReplaySample {
-    pub ts: f64,
-    pub alt_m: f64,
-    pub batt_soc: f64,
-    pub link_age_ms: f64,
-    pub lat: Option<f64>,
-    pub lon: Option<f64>,
-    pub speed_ms: f64,
-    pub batt_mv: f64,
-    pub sats: f64,
-    pub yaw: f64,
+    pub time: f64,
+    pub gps: Option<[f64; 2]>,
+    pub altitude: Option<f64>,
+    pub battery: Option<f64>,
+    pub speed: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link_age_ms: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batt_mv: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sats: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub yaw: Option<f64>,
 }
 
-fn lerp(a: f64, b: f64, frac: f64) -> f64 {
-    a + (b - a) * frac
+impl ReplaySample {
+    pub fn sanitize(&mut self) {
+        self.battery = self.battery.filter(|v| (0.0..=100.0).contains(v));
+        self.batt_mv = self.batt_mv.filter(|v| v.is_finite() && *v >= 0.);
+        self.link_age_ms = self.link_age_ms.filter(|v| v.is_finite() && *v >= 0.);
+        self.yaw = self
+            .yaw
+            .filter(|v| v.is_finite())
+            .map(|v| v.rem_euclid(360.));
+        self.altitude = self.altitude.filter(|v| v.is_finite());
+        self.speed = self.speed.filter(|v| v.is_finite());
+        self.gps = self.gps.and_then(|[lat, lon]| {
+            if self.sats == Some(0) || self.link_age_ms.is_some_and(|age| age > 4000.) {
+                return None;
+            }
+            let (lat, lon) = crate::sightings::clean_pos(Some((lat, lon)));
+            Some([lat?, lon?])
+        });
+    }
+}
+
+/// Filter in acquisition order. Sorting a damaged file can interleave two runs.
+pub fn validate(samples: &mut Vec<ReplaySample>) -> usize {
+    let count = samples.len();
+    let mut last = f64::NEG_INFINITY;
+    samples.retain_mut(|s| {
+        // Seconds (Unix or relative), through year 9999. Reject ms as seconds.
+        if !(0.0..253_402_300_800.).contains(&s.time) || s.time <= last {
+            return false;
+        }
+        s.sanitize();
+        last = s.time;
+        true
+    });
+    count - samples.len()
+}
+
+pub fn duration(samples: &[ReplaySample]) -> f64 {
+    match (samples.first(), samples.last()) {
+        (Some(a), Some(b)) => (b.time - a.time).max(0.),
+        _ => 0.,
+    }
+}
+
+fn angular_delta(a: f64, b: f64) -> f64 {
+    (b - a + 180.).rem_euclid(360.) - 180.
+}
+
+/// Do not extrapolate into a hole or hold the last reading over a longer video.
+pub fn sample_at(samples: &[ReplaySample], elapsed_s: f64) -> Option<ReplaySample> {
+    if !elapsed_s.is_finite() || elapsed_s < 0. {
+        return None;
+    }
+    let time = samples.first()?.time + elapsed_s;
+    let hi = samples.partition_point(|s| s.time < time);
+    let b = samples.get(hi)?;
+    if b.time == time {
+        return Some(*b);
+    }
+    let a = samples.get(hi.checked_sub(1)?)?;
+    let span = b.time - a.time;
+    if span <= 0. || span > MAX_GAP_S {
+        return None;
+    }
+    let f = (time - a.time) / span;
+    let lerp = |a: f64, b: f64| (1. - f) * a + f * b;
+    let field = |x: Option<f64>, y: Option<f64>| x.zip(y).map(|(x, y)| lerp(x, y));
+    let gps = a.gps.zip(b.gps).map(|([x, y], [u, v])| {
+        [
+            lerp(x, u),
+            (y + f * angular_delta(y, v) + 180.).rem_euclid(360.) - 180.,
+        ]
+    });
+    Some(ReplaySample {
+        time,
+        gps,
+        altitude: field(a.altitude, b.altitude),
+        battery: field(a.battery, b.battery),
+        speed: field(a.speed, b.speed),
+        link_age_ms: field(a.link_age_ms, b.link_age_ms),
+        batt_mv: field(a.batt_mv, b.batt_mv),
+        sats: a.sats.zip(b.sats).map(|(x, y)| if f < 0.5 { x } else { y }),
+        yaw: a
+            .yaw
+            .zip(b.yaw)
+            .map(|(x, y)| (x + f * angular_delta(x, y)).rem_euclid(360.)),
+    })
 }
 
 impl ReplayData {
     pub fn is_empty(&self) -> bool {
-        self.ts.is_empty()
+        self.samples.is_empty()
     }
 
-    /// Muestra interpolada linealmente en `t` (segundos relativos), recortada
-    /// al primer/último sample. `lat`/`lon` solo se interpolan cuando las dos
-    /// muestras extremas tienen GPS; si falta una, `None`.
-    pub fn sample_at(&self, t: f64) -> ReplaySample {
-        if self.ts.is_empty() {
-            return ReplaySample::default();
-        }
-        let t = t.clamp(self.ts[0], *self.ts.last().unwrap());
-        let hi = self.ts.partition_point(|&v| v <= t);
-        let (a, b, frac) = if hi == 0 {
-            (0, 0, 0.0)
-        } else if hi >= self.ts.len() {
-            let last = self.ts.len() - 1;
-            (last, last, 0.0)
-        } else {
-            let span = self.ts[hi] - self.ts[hi - 1];
-            (
-                hi - 1,
-                hi,
-                if span > 0.0 {
-                    (t - self.ts[hi - 1]) / span
-                } else {
-                    0.0
-                },
-            )
-        };
-        let lerp_opt = |xs: &Vec<Option<f64>>| match (xs[a], xs[b]) {
-            (Some(x), Some(y)) => Some(lerp(x, y, frac)),
-            _ => None,
-        };
-        ReplaySample {
-            ts: t,
-            alt_m: lerp(self.alt_m[a], self.alt_m[b], frac),
-            batt_soc: lerp(self.batt_soc[a], self.batt_soc[b], frac),
-            link_age_ms: lerp(self.link_age_ms[a], self.link_age_ms[b], frac),
-            lat: lerp_opt(&self.lat),
-            lon: lerp_opt(&self.lon),
-            speed_ms: lerp(self.speed_ms[a], self.speed_ms[b], frac),
-            batt_mv: lerp(self.batt_mv[a], self.batt_mv[b], frac),
-            sats: lerp(self.sats[a], self.sats[b], frac),
-            yaw: lerp(self.yaw[a], self.yaw[b], frac),
-        }
+    pub fn sample_at(&self, elapsed_s: f64) -> Option<ReplaySample> {
+        sample_at(&self.samples, elapsed_s)
     }
 }
 
-fn num(value: Option<&str>) -> Option<f64> {
-    let v = value?.trim();
-    if v.is_empty() {
-        return None;
-    }
-    v.parse::<f64>().ok()
-}
-
-/// Lee el CSV de telemetría y devuelve series numéricas listas para graficar.
-pub fn load_csv(path: impl AsRef<Path>) -> ReplayData {
+/// Cometa writes numeric columns with a decimal point and no quoting. Missing
+/// columns or invalid values always remain absent, including in older files.
+fn parse_csv(text: &str) -> ReplayData {
     let mut data = ReplayData::default();
-    let Ok(text) = std::fs::read_to_string(path.as_ref()) else {
+    let mut lines = text.trim_start_matches('\u{feff}').lines();
+    let Some(header) = lines.next().filter(|h| h.len() < 65_536) else {
         return data;
     };
-    let mut lines = text.lines();
-    let Some(header) = lines.next() else {
-        return data;
+    let cols: Vec<_> = header.split(',').map(str::trim).collect();
+    let idx = |key| cols.iter().position(|&s| s == key);
+    let (ts, scale) = match (idx("ts"), idx("ts_ms")) {
+        (Some(i), _) => (i, 1.),
+        (None, Some(i)) => (i, 0.001),
+        _ => return data,
     };
-    let cols: Vec<&str> = header.split(',').collect();
-    let idx = |name: &str| cols.iter().position(|c| c.trim() == name);
-    let (i_ts, i_alt, i_soc, i_link) =
-        (idx("ts"), idx("alt_m"), idx("batt_soc"), idx("link_age_ms"));
-    let (i_lat, i_lon, i_speed, i_mv, i_sats, i_yaw) = (
-        idx("lat"),
-        idx("lon"),
-        idx("speed_ms"),
-        idx("batt_mv"),
-        idx("sats"),
-        idx("yaw"),
-    );
-    let Some(i_ts) = i_ts else { return data };
-    for line in lines {
-        let fields: Vec<&str> = line.split(',').collect();
-        let get = |i: Option<usize>| i.and_then(|i| fields.get(i)).copied();
-        let Some(ts) = num(get(Some(i_ts))) else {
+    let [alt, soc, age, lat, lon, speed, mv, sats, yaw] = [
+        "alt_m",
+        "batt_soc",
+        "link_age_ms",
+        "lat",
+        "lon",
+        "speed_ms",
+        "batt_mv",
+        "sats",
+        "yaw",
+    ]
+    .map(idx);
+    for line in lines.filter(|line| !line.trim().is_empty()) {
+        if line.len() > 65_536 {
+            data.skipped += 1;
+            continue;
+        }
+        let fields: Vec<_> = line.split(',').take(cols.len()).collect();
+        let number = |idx: Option<usize>| {
+            fields
+                .get(idx?)?
+                .trim()
+                .parse::<f64>()
+                .ok()
+                .filter(|n| n.is_finite())
+        };
+        let Some(time) = number(Some(ts)) else {
+            data.skipped += 1;
             continue;
         };
-        data.ts.push(ts);
-        data.alt_m.push(num(get(i_alt)).unwrap_or(0.0));
-        data.batt_soc.push(num(get(i_soc)).unwrap_or(0.0));
-        data.link_age_ms.push(num(get(i_link)).unwrap_or(0.0));
-        data.lat.push(num(get(i_lat)));
-        data.lon.push(num(get(i_lon)));
-        data.speed_ms.push(num(get(i_speed)).unwrap_or(0.0));
-        data.batt_mv.push(num(get(i_mv)).unwrap_or(0.0));
-        data.sats.push(num(get(i_sats)).unwrap_or(0.0));
-        data.yaw.push(num(get(i_yaw)).unwrap_or(0.0));
+        if data.samples.len() >= 1_000_000 {
+            return ReplayData::default(); // do not silently truncate an import
+        }
+        let count = number(sats)
+            .filter(|n| n.fract() == 0. && (0.0..=255.).contains(n))
+            .map(|n| n as u8);
+        let gps = if sats.is_some() && count.is_none() {
+            None
+        } else {
+            number(lat).zip(number(lon)).map(|(a, b)| [a, b])
+        };
+        data.samples.push(ReplaySample {
+            time: time * scale,
+            gps,
+            altitude: number(alt),
+            battery: number(soc),
+            speed: number(speed),
+            link_age_ms: number(age),
+            batt_mv: number(mv),
+            sats: count,
+            yaw: number(yaw),
+        });
     }
+    data.skipped += validate(&mut data.samples);
+    data.digest = crate::update::sha256_hex(text.as_bytes());
     data
+}
+
+pub fn load_csv(path: impl AsRef<Path>) -> ReplayData {
+    const LIMIT: u64 = 128 * 1024 * 1024;
+    let Ok(file) = std::fs::File::open(path) else {
+        return ReplayData::default();
+    };
+    let mut text = String::new();
+    if !file
+        .metadata()
+        .is_ok_and(|m| m.is_file() && m.len() <= LIMIT)
+        || file.take(LIMIT + 1).read_to_string(&mut text).is_err()
+        || text.len() as u64 > LIMIT
+    {
+        return ReplayData::default();
+    }
+    parse_csv(&text)
 }
 
 #[cfg(test)]
@@ -146,77 +226,100 @@ mod tests {
     use super::*;
 
     #[test]
+    fn regression_heading_crosses_north() {
+        let d = parse_csv("ts,yaw,lat,lon\n100,359,3,179\n101,1,3,-179\n102,359,3,179\n");
+        for t in [0.5, 1.5] {
+            let s = d.sample_at(t).unwrap();
+            assert_eq!(s.yaw, Some(0.));
+            assert_eq!(s.gps.unwrap()[1].abs(), 180.);
+        }
+    }
+
+    #[test]
+    fn oaks_relative_and_absolute_match() {
+        let original = include_str!("../../../docs/examples/oaks.csv");
+        let d = parse_csv(original);
+        let mut relative = format!("{}\n", original.lines().next().unwrap());
+        for (i, line) in original.lines().skip(1).enumerate() {
+            relative.push_str(&format!("{i},{}\n", line.split_once(',').unwrap().1));
+        }
+        let r = parse_csv(&relative);
+        assert_eq!(d.samples[0].time, 1791794520.);
+        assert_eq!(r.samples[0].time, 0.);
+        for data in [&d, &r] {
+            assert_eq!(data.samples.len(), 273);
+            assert_eq!(data.skipped, 0);
+            assert_eq!(duration(&data.samples), 272.);
+            let s = data.sample_at(194.).unwrap();
+            assert_eq!(
+                (s.altitude, s.battery, s.link_age_ms, s.sats),
+                (Some(26.8), Some(74.), Some(74.), None)
+            );
+        }
+    }
+
+    #[test]
     fn loads_series_with_gaps() {
-        let dir = std::env::temp_dir().join(format!("cometa-replay-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let p = dir.join("t.csv");
-        std::fs::write(
-            &p,
-            "ts,alt_m,batt_soc,link_age_ms\n100.0,12.4,62,12\n100.2,,61,\n100.4,13.0,60,20\nbasura\n",
-        )
-        .unwrap();
-        let d = load_csv(&p);
-        assert_eq!(d.ts, vec![100.0, 100.2, 100.4]);
-        assert_eq!(d.alt_m, vec![12.4, 0.0, 13.0]);
-        assert_eq!(d.batt_soc, vec![62.0, 61.0, 60.0]);
-        assert_eq!(d.link_age_ms, vec![12.0, 0.0, 20.0]);
-        std::fs::remove_dir_all(&dir).ok();
+        let d = parse_csv("\u{feff}ts,alt_m,batt_soc,link_age_ms,sats\n100,12.4,62,12,\n100.2,,61,,0\n100.4,13.0,60,20,7\nbasura\n");
+        assert_eq!(d.skipped, 1);
+        assert_eq!(d.samples.len(), 3);
+        assert_eq!(d.sample_at(0.).unwrap().altitude, Some(12.4));
+        assert_eq!(d.sample_at(0.1).unwrap().altitude, None);
+        let s = d.sample_at(0.2).unwrap();
+        assert_eq!(
+            (s.altitude, s.link_age_ms, s.sats, s.battery),
+            (None, None, Some(0), Some(61.))
+        );
+        assert_eq!(d.samples[0].sats, None);
+        assert_eq!(d.samples[2].sats, Some(7));
     }
 
     #[test]
-    fn missing_file_is_empty() {
+    fn invalid_timestamps_and_partial_values_do_not_create_readings() {
+        let d = parse_csv("ts,alt_m\nNaN,1\n2,10\n2,45\n1,90\ninf,4\n7,NaN\n13,4\n-3,3\n1e200,0");
+        assert_eq!(d.skipped, 6);
+        assert_eq!(d.samples.len(), 3);
+        assert!(d.sample_at(5.).unwrap().altitude.is_none());
+        assert!(d.sample_at(7.).is_none());
+        assert_eq!(d.sample_at(11.).unwrap().altitude, Some(4.));
+        for t in [f64::NAN, f64::INFINITY, 12., -1.] {
+            assert!(d.sample_at(t).is_none());
+        }
+        let single = parse_csv("ts_ms,alt_m\n3450,0");
+        assert_eq!(duration(&single.samples), 0.);
+        assert_eq!(single.sample_at(0.).unwrap().altitude, Some(0.));
+        assert_eq!(single.sample_at(0.).unwrap().time, 3.45);
+        assert!(single.sample_at(0.001).is_none());
+    }
+
+    #[test]
+    fn empty_missing_and_malformed_files_are_safe() {
         assert!(load_csv("/no/existe.csv").is_empty());
+        for text in ["", "ts\n", "other\n1\n", "ts\nbroken\n"] {
+            assert!(parse_csv(text).sample_at(0.).is_none());
+        }
     }
 
     #[test]
-    fn sample_at_interpolates_clamps_and_keeps_legacy_safe() {
-        let dir = std::env::temp_dir().join(format!("cometa-replay2-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let full = dir.join("full.csv");
-        std::fs::write(
-            &full,
-            "ts,alt_m,batt_soc,link_age_ms,lat,lon,speed_ms,batt_mv,sats,yaw\n\
-             0.0,10.0,80,5,41.380,2.170,0.0,3800,12,0.0\n\
-             2.0,12.0,70,15,41.382,2.172,2.5,3700,14,90.0\n",
-        )
-        .unwrap();
-        let d = load_csv(&full);
-        // Punto medio: interpolación lineal de todo.
-        let mid = d.sample_at(1.0);
-        assert!((mid.alt_m - 11.0).abs() < 1e-9);
-        assert!((mid.lat.unwrap() - 41.381).abs() < 1e-9);
-        assert!((mid.lon.unwrap() - 2.171).abs() < 1e-9);
-        assert!((mid.speed_ms - 1.25).abs() < 1e-9);
-        assert!((mid.batt_mv - 3750.0).abs() < 1e-9);
-        assert!((mid.sats - 13.0).abs() < 1e-9);
-        assert!((mid.yaw - 45.0).abs() < 1e-9);
-        // Sample exacto: valores tal cual.
-        let exact = d.sample_at(2.0);
-        assert!((exact.alt_m - 12.0).abs() < 1e-9);
-        assert!((exact.yaw - 90.0).abs() < 1e-9);
-        // Recorte antes del primero y después del último.
-        assert_eq!(d.sample_at(-5.0).alt_m, 10.0);
-        assert_eq!(d.sample_at(99.0).alt_m, 12.0);
-        // CSV antiguo sin columnas nuevas: lat/lon None, el resto 0.
-        let legacy = dir.join("legacy.csv");
-        std::fs::write(
-            &legacy,
-            "ts,alt_m,batt_soc,link_age_ms\n0.0,5.0,50,1\n2.0,7.0,40,2\n",
-        )
-        .unwrap();
-        let old = load_csv(&legacy);
-        let s = old.sample_at(1.0);
-        assert!(s.lat.is_none() && s.lon.is_none());
-        assert_eq!(s.speed_ms, 0.0);
-        assert_eq!(s.batt_mv, 0.0);
-        assert!((s.alt_m - 6.0).abs() < 1e-9);
-        // GPS parcial (una muestra sin lon): no se interpola.
-        let partial = dir.join("partial.csv");
-        std::fs::write(&partial, "ts,lat,lon\n0.0,41.38,2.17\n2.0,41.382,\n").unwrap();
-        let p = load_csv(&partial);
-        assert!(p.sample_at(1.0).lon.is_none());
-        // Vacío: default sin pánico.
-        assert!(ReplayData::default().sample_at(3.0) == ReplaySample::default());
-        std::fs::remove_dir_all(&dir).ok();
+    fn interpolates_continuous_values_and_keeps_legacy_safe() {
+        let d = parse_csv("ts,alt_m,batt_soc,link_age_ms,lat,lon,speed_ms,batt_mv,sats,yaw\n0.0,10.0,80,5,41.380,2.170,0.0,3800,12,0.0\n2.0,12.0,70,15,41.382,2.172,2.5,3700,14,90.0\n");
+        let mid = d.sample_at(1.).unwrap();
+        assert_eq!(mid.altitude, Some(11.));
+        let [lat, lon] = mid.gps.unwrap();
+        assert!((lat - 41.381).abs() < 1e-9 && (lon - 2.171).abs() < 1e-9);
+        assert_eq!(
+            (mid.speed, mid.batt_mv, mid.sats, mid.yaw),
+            (Some(1.25), Some(3750.), Some(14), Some(45.))
+        );
+        assert_eq!(d.sample_at(2.).unwrap().yaw, Some(90.));
+        let legacy = parse_csv("ts,alt_m,batt_soc,link_age_ms\n0,5,50,1\n2,7,40,2");
+        let s = legacy.sample_at(1.).unwrap();
+        assert_eq!(
+            (s.gps, s.speed, s.batt_mv, s.altitude),
+            (None, None, None, Some(6.))
+        );
+        let p = parse_csv("ts,lat,lon\n0,41.38,2.17\n2,41.382,");
+        assert!(p.sample_at(0.).unwrap().gps.is_some());
+        assert!(p.sample_at(1.).unwrap().gps.is_none());
     }
 }

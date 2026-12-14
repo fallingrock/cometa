@@ -2,7 +2,7 @@
 //! La navegación ocupa todo el ancho. En vuelo se conserva la barra de acciones.
 
 use cometa_core::llm::ChatRole;
-use cometa_core::replay::load_csv;
+use cometa_core::replay::{self, ReplaySample};
 use cometa_core::sticks::BUTTON_NAMES;
 use cometa_core::video::RgbFrame;
 use egui::{Align2, CornerRadius, Pos2, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, Vec2};
@@ -232,11 +232,6 @@ impl LogFilter {
             LogFilter::Error => Level::Error,
         }
     }
-}
-
-pub struct ReplayView {
-    pub name: String,
-    pub data: cometa_core::replay::ReplayData,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -651,6 +646,7 @@ fn menu_header(app: &mut CometaApp, ui: &mut Ui) -> bool {
                 ("Gráficas", crate::atlas_ui::Page::Charts),
             ];
             if let Some(page) = widgets::sub_tabs(ui, &pages, app.missions.page) {
+                reset |= app.missions.page != page;
                 app.missions.page = page;
             }
         }
@@ -2978,188 +2974,228 @@ fn log(app: &mut CometaApp, ui: &mut Ui) {
 // ---------------------------------------------------------------------------
 
 fn replay(app: &mut CometaApp, ui: &mut Ui) {
+    use crate::i18n::{t, text};
     if crate::atlas_ui::show(app, ui) {
         return;
     }
+    let center = &mut app.missions;
+    let active = if center.following {
+        app.journal.live.as_ref()
+    } else {
+        center.chosen.as_deref()
+    };
+    let mut open = false;
+    let mut close = false;
     ui.horizontal(|ui| {
-        if widgets::touch_icon(
+        open = widgets::pill_button(
             ui,
-            Vec2::new(155.0, CONTROL_H),
-            Some("replay"),
             "Abrir CSV…",
-            "",
-            if app.replay.is_some() {
+            if active.is_some() {
                 Kind::Normal
             } else {
                 Kind::Primary
             },
-            FONT_BODY,
-            0.0,
             true,
         )
-        .clicked()
-        {
-            app.pick_replay();
-        }
-        if let Some(view) = &app.replay {
-            let xs = &view.data.ts;
-            let duration = xs.last().unwrap_or(&0.0) - xs.first().unwrap_or(&0.0);
-            let name_width = ui.available_width() - 96.0 - 2.0 * SPACE_2;
-            ui.allocate_ui_with_layout(
-                Vec2::new(name_width, CONTROL_H),
-                egui::Layout::top_down(egui::Align::Min),
-                |ui| {
-                    ui.set_width(name_width);
-                    ui.spacing_mut().item_spacing.y = SPACE_1;
-                    ui.add(
-                        egui::Label::new(egui::RichText::new(&view.name).font(head(FONT_BODY)))
-                            .truncate(),
-                    )
-                    .on_hover_text(&view.name);
-                    ui.label(
-                        egui::RichText::new(crate::i18n::text(format!(
-                            "{} · {} muestras",
-                            cometa_core::telemetry::fmt_clock(Some(duration)),
-                            xs.len()
-                        )))
-                        .font(mono(FONT_SMALL))
-                        .color(MUT),
-                    );
-                },
-            );
-            if widgets::touch(
-                ui,
-                Vec2::new(96.0, CONTROL_H),
-                "Cerrar CSV",
-                "",
-                Kind::Ghost,
-                FONT_SMALL,
-                0.0,
-                true,
-            )
-            .clicked()
-            {
-                app.replay = None;
-            }
-        } else {
-            ui.label(
-                egui::RichText::new(crate::i18n::t(
-                    "Abre la telemetría de un vuelo para ver las gráficas.",
-                ))
-                .font(proportional(FONT_SMALL))
-                .color(MUT),
-            );
+        .clicked();
+        if let Some(m) = active {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if m.csv_path.is_some() {
+                    close = widgets::pill_button(ui, "Cerrar CSV", Kind::Ghost, true).clicked();
+                }
+                if widgets::pill_button(ui, "Reproductor", Kind::Normal, true).clicked() {
+                    center.page = crate::atlas_ui::Page::Player;
+                }
+                ui.add(
+                    egui::Label::new(egui::RichText::new(m.title()).font(head(FONT_BODY)))
+                        .truncate(),
+                )
+                .on_hover_text(m.title());
+            });
         }
     });
-    ui.add_space(SPACE_1);
-    // Las gráficas son opcionales: sin CSV la pestaña NO puede quedar muda.
-    // La misión elegida del Historial se pinta sola; «Abrir CSV…» sigue siendo
-    // el cargador explícito de ficheros externos.
-    match app.replay.as_ref() {
-        None => match app.missions.chosen.as_ref() {
-            Some(m) if !m.samples.is_empty() => {
-                let name = mission_title(m);
-                let data = mission_replay(m);
-                ui.label(
-                    egui::RichText::new(crate::i18n::text(format!("Misión · {name}")))
-                        .font(head(FONT_CAPTION))
-                        .color(TXT),
-                );
-                let xs = &data.ts;
-                plot_series(ui, "replay_alt", "Altitud (m)", xs, &data.alt_m);
-                plot_series(ui, "replay_batt", "Batería (%)", xs, &data.batt_soc);
-                plot_series(ui, "replay_link", "Enlace (ms)", xs, &data.link_age_ms);
-            }
-            _ => {}
-        },
-        Some(view) if view.data.is_empty() => {
-            ui.label(
-                egui::RichText::new(crate::i18n::t(
-                    "El CSV está vacío o no tiene el formato esperado.",
-                ))
-                .font(proportional(FONT_SMALL))
-                .color(RED_HI),
+    if open {
+        app.pick_replay();
+        return;
+    }
+    if close {
+        center.clear_selection();
+        return;
+    }
+    let Some(m) = active else {
+        if center.is_loading() {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(t("Cargando misión…"));
+            });
+        } else if center.import_error {
+            ui.colored_label(AMB, t("El CSV está vacío o no tiene el formato esperado"));
+        } else {
+            ui.colored_label(
+                MUT,
+                t("Abre la telemetría de un vuelo para ver las gráficas."),
             );
         }
-        Some(view) => {
-            let data = &view.data;
-            let xs = &data.ts;
-            plot_series(ui, "replay_alt", "Altitud (m)", xs, &data.alt_m);
-            plot_series(ui, "replay_batt", "Batería (%)", xs, &data.batt_soc);
-            plot_series(ui, "replay_link", "Enlace (ms)", xs, &data.link_age_ms);
+        return;
+    };
+    let duration = replay::duration(&m.samples);
+    let at = &mut center.cursor_s;
+    *at = (*at).clamp(0., duration);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().interact_size.y = 20.;
+        ui.label(
+            egui::RichText::new(format!(
+                "{} / {}",
+                crate::mission::dt_text(*at),
+                m.duration()
+            ))
+            .font(mono(FONT_BODY))
+            .color(ACCENT),
+        );
+        ui.label(text(format!("{} muestras", m.samples.len())));
+        if m.skipped > 0 {
+            ui.colored_label(AMB, text(format!("Filas omitidas: {}", m.skipped)));
+        }
+        if center.following {
+            ui.colored_label(GRN, t("En directo"));
+        }
+    });
+    let cursor = replay::sample_at(&m.samples, *at);
+    center.charts.update(m, center.selection);
+    for (i, (title, field)) in SERIES.iter().enumerate() {
+        let series = &center.charts.series[i];
+        let value = cursor.as_ref().and_then(*field);
+        if let Some(time) = series.show(ui, i, t(title), duration, *at, value) {
+            *at = time;
+            ui.ctx().request_repaint();
         }
     }
 }
 
-/// Rótulo corto de una misión (fecha · fuente) para las gráficas.
-fn mission_title(m: &crate::mission::Mission) -> String {
-    format!("{}   ·   {}", crate::mission::display(m.first()), m.source)
-}
+type Field = fn(&ReplaySample) -> Option<f64>;
+const SERIES: [(&str, Field); 3] = [
+    ("Altitud (m)", |s| s.altitude),
+    ("Batería (%)", |s| s.battery),
+    ("Antigüedad de telemetría (ms)", |s| s.link_age_ms),
+];
 
-/// Convierte las muestras de una misión en series para las gráficas.
-fn mission_replay(m: &crate::mission::Mission) -> cometa_core::replay::ReplayData {
-    let mut data = cometa_core::replay::ReplayData::default();
-    let t0 = m.first();
-    for s in &m.samples {
-        data.ts.push(s.time - t0);
-        data.alt_m.push(s.altitude.unwrap_or(0.0));
-        data.batt_soc.push(s.battery.unwrap_or(0.0));
-        data.link_age_ms.push(0.0);
+#[derive(Default)]
+pub struct Charts {
+    key: Option<(String, usize, u64)>,
+    series: [Series; 3],
+}
+impl Charts {
+    fn update(&mut self, m: &crate::mission::Mission, revision: u64) {
+        let key = (m.id.clone(), m.samples.len(), revision);
+        if self.key.as_ref() != Some(&key) {
+            self.series = SERIES.map(|(_, field)| Series::new(&m.samples, field));
+            self.key = Some(key);
+        }
     }
-    data
 }
 
-fn series_range(ys: &[f64]) -> Option<(f64, f64)> {
-    let mut values = ys.iter().copied().filter(|y| y.is_finite());
-    let first = values.next()?;
-    Some(values.fold((first, first), |(lo, hi), y| (lo.min(y), hi.max(y))))
+#[derive(Default)]
+struct Series {
+    runs: Vec<Vec<egui_plot::PlotPoint>>,
+    range: Option<(f64, f64)>,
 }
+impl Series {
+    fn new(samples: &[ReplaySample], field: Field) -> Self {
+        let mut series = Self::default();
+        let Some(first) = samples.first() else {
+            return series;
+        };
+        let mut run = Vec::new();
+        let mut prev = first.time;
+        for s in samples {
+            let value = field(s).filter(|v| v.is_finite());
+            if (value.is_none() || s.time - prev > replay::MAX_GAP_S) && !run.is_empty() {
+                series.runs.push(std::mem::take(&mut run));
+            }
+            if let Some(y) = value {
+                let (lo, hi) = series.range.unwrap_or((y, y));
+                series.range = Some((lo.min(y), hi.max(y)));
+                run.push(egui_plot::PlotPoint::new(s.time - first.time, y));
+            }
+            prev = s.time;
+        }
+        if !run.is_empty() {
+            series.runs.push(run);
+        }
+        series
+    }
 
-fn plot_series(ui: &mut Ui, id: &str, title: &str, xs: &[f64], ys: &[f64]) {
-    let Some((lo, hi)) = series_range(ys) else {
-        ui.label(egui::RichText::new(crate::i18n::text(format!("{title} · sin datos"))).color(MUT));
-        return;
-    };
-    let t0 = xs.first().copied().unwrap_or(0.0);
-    let points: Vec<[f64; 2]> = xs
-        .iter()
-        .zip(ys)
-        .filter(|(x, y)| x.is_finite() && y.is_finite())
-        .map(|(x, y)| [x - t0, *y])
-        .collect();
-    ui.scope(|ui| {
-        ui.spacing_mut().interact_size.y = 18.0;
-        ui.horizontal(|ui| {
+    fn show(
+        &self,
+        ui: &mut Ui,
+        index: usize,
+        title: &str,
+        duration: f64,
+        at: f64,
+        value: Option<f64>,
+    ) -> Option<f64> {
+        use crate::i18n::{t, text};
+        use egui_plot::{Line, Plot, PlotPoints, Points, VLine};
+        let Some((lo, hi)) = self.range else {
+            ui.colored_label(MUT, format!("{title} · {}", t("Sin datos")));
+            return None;
+        };
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = 18.;
             ui.label(
-                egui::RichText::new(crate::i18n::text(title))
+                egui::RichText::new(title)
                     .font(head(FONT_CAPTION))
                     .color(TXT),
             );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(
-                    egui::RichText::new(crate::i18n::text(format!("máx {hi:.1} · mín {lo:.1}")))
-                        .font(mono(FONT_LABEL))
-                        .color(MUT),
-                );
-            });
+            ui.label(
+                egui::RichText::new(value.map_or_else(|| "—".into(), |y| format!("{y:.1}")))
+                    .font(mono(FONT_BODY))
+                    .color(ACCENT),
+            );
+            ui.label(
+                egui::RichText::new(text(format!("máx {hi:.1} · mín {lo:.1}")))
+                    .font(mono(FONT_LABEL))
+                    .color(MUT),
+            );
         });
-    });
-    egui_plot::Plot::new(id)
-        .height(if ui.available_width() < 580.0 {
-            103.0
-        } else {
-            124.0
-        })
-        .link_cursor(ui.scope_id().with("replay_time"), [true, false])
-        .x_axis_formatter(|tick, _| format!("{:.0} s", tick.value))
-        .allow_drag(false)
-        .allow_zoom(false)
-        .allow_scroll(false)
-        .show_axes([true, true])
-        .show(ui, |plot_ui| {
-            plot_ui.line(egui_plot::Line::new(title, points).color(ACCENT).width(1.8));
-        });
-    ui.add_space(space(1));
+        Plot::new(("replay", index))
+            .height(if ui.available_width() < 780. {
+                78.
+            } else {
+                110.
+            })
+            .include_x(0.)
+            .include_x(duration.max(0.1))
+            .link_cursor(ui.scope_id().with("replay_time"), [true, false])
+            .x_axis_formatter(|tick, _| {
+                if tick.value >= 0. {
+                    crate::mission::dt_text(tick.value.round())
+                } else {
+                    String::new()
+                }
+            })
+            .allow_drag(false)
+            .allow_zoom(false)
+            .allow_scroll(false)
+            .allow_boxed_zoom(false)
+            .show(ui, |plot| {
+                for run in &self.runs {
+                    let points = PlotPoints::Borrowed(run);
+                    if run.len() == 1 {
+                        plot.points(Points::new(title, points).color(ACCENT).radius(3.));
+                    } else {
+                        plot.line(Line::new(title, points).color(ACCENT).width(1.8));
+                    }
+                }
+                plot.vline(VLine::new("", at).color(TXT).width(1.));
+                if plot.response().clicked() || plot.response().dragged() {
+                    plot.pointer_coordinate().map(|p| p.x.clamp(0., duration))
+                } else {
+                    None
+                }
+            })
+            .inner
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -3649,21 +3685,6 @@ fn pad_profiles(app: &mut CometaApp, ui: &mut Ui, pads: &[cometa_core::padmap::P
             }
         }
     });
-}
-
-/// Carga un CSV en la vista de replay (ruta elegida con rfd).
-pub fn load_replay(path: &std::path::Path) -> Option<ReplayView> {
-    let data = load_csv(path);
-    if data.is_empty() {
-        return None;
-    }
-    Some(ReplayView {
-        name: path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default(),
-        data,
-    })
 }
 
 /// La foto de la sesión, si la hay, para el fallback del botón FOTO.
@@ -4707,9 +4728,33 @@ mod tests {
 
     #[test]
     fn chart_range_ignores_missing_samples_and_preserves_a_flat_series() {
-        assert_eq!(series_range(&[f64::NAN, f64::INFINITY]), None);
-        assert_eq!(series_range(&[62.0, 62.0]), Some((62.0, 62.0)));
-        assert_eq!(series_range(&[2.0, f64::NAN, -1.0, 4.0]), Some((-1.0, 4.0)));
+        let series = |values: &[f64]| {
+            Series::new(
+                &values
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &y)| ReplaySample {
+                        time: 1791794520. + i as f64,
+                        battery: Some(y),
+                        ..Default::default()
+                    })
+                    .collect::<Vec<_>>(),
+                |s| s.battery,
+            )
+        };
+        assert_eq!(series(&[f64::NAN, f64::INFINITY]).range, None);
+        assert_eq!(series(&[62., 62.]).range, Some((62., 62.)));
+        let split = series(&[2., f64::NAN, -1., 4.]);
+        assert_eq!(split.range, Some((-1., 4.)));
+        assert_eq!(split.runs.len(), 2);
+        assert_eq!(split.runs[1][0].x, 2.);
+        let gap = [0., 1., 7.].map(|time| ReplaySample {
+            time,
+            altitude: Some(0.),
+            ..Default::default()
+        });
+        assert_eq!(Series::new(&gap, |s| s.altitude).runs.len(), 2);
+        assert!(Series::new(&gap, |s| s.link_age_ms).runs.is_empty());
     }
 
     #[test]

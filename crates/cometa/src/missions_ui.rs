@@ -15,6 +15,9 @@ const MASTER_BREAK: f32 = 1020.0;
 
 /// Página Historial completa (maestro-detalle responsivo).
 pub fn history(app: &mut CometaApp, ui: &mut Ui) {
+    if widgets::pill_button(ui, "Abrir CSV…", Kind::Normal, true).clicked() {
+        app.pick_replay();
+    }
     if app.journal.live.is_none() {
         app.missions.following = false;
     }
@@ -55,7 +58,13 @@ pub fn history(app: &mut CometaApp, ui: &mut Ui) {
                 );
             });
         } else {
-            master(app, ui);
+            ui.allocate_ui(
+                Vec2::new(
+                    ui.available_width(),
+                    (ui.available_height() * 0.34).clamp(110., 245.),
+                ),
+                |ui| master(app, ui),
+            );
             ui.add_space(SPACE_2);
             detail(app, ui);
         }
@@ -93,12 +102,13 @@ fn master(app: &mut CometaApp, ui: &mut Ui) {
         }
     });
     let query = app.mission_query.to_lowercase();
-    let list: Vec<Mission> = app
+    let list: Vec<_> = app
         .missions
         .history
         .iter()
         .filter(|m| {
             query.is_empty()
+                || m.title().to_lowercase().contains(&query)
                 || mission::display(m.first()).contains(&query)
                 || m.source.to_lowercase().contains(&query)
         })
@@ -126,8 +136,7 @@ fn master(app: &mut CometaApp, ui: &mut Ui) {
                     && app.missions.chosen.as_ref().is_some_and(|c| c.id == m.id);
                 if row(ui, &m, false, selected).clicked() {
                     app.missions.following = false;
-                    let m2 = m.clone();
-                    app.missions.choose(m2);
+                    app.missions.choose(m);
                 }
             }
         });
@@ -139,9 +148,7 @@ fn row(ui: &mut Ui, m: &Mission, live: bool, selected: bool) -> egui::Response {
     // El Frame no devuelve Response: se reserva el rect y se interactúa sobre él.
     let (r, resp) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 64.0), egui::Sense::click());
-    resp.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::Role::Button, true, mission::display(m.first()))
-    });
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, m.title()));
     let hovered = resp.hovered() || resp.has_focus();
     let painter = ui.painter_at(r);
     painter.rect(
@@ -166,7 +173,7 @@ fn row(ui: &mut Ui, m: &Mission, live: bool, selected: bool) -> egui::Response {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().interact_size.y = 18.0;
                 ui.label(
-                    RichText::new(mission::display(m.first()))
+                    RichText::new(m.title().chars().take(24).collect::<String>())
                         .font(head(FONT_SMALL))
                         .color(if live { GRN } else { TXT }),
                 );
@@ -207,7 +214,7 @@ fn fill_card(selected: bool, pressed: bool) -> Color32 {
 /// Panel de detalle de la misión elegida.
 fn detail(app: &mut CometaApp, ui: &mut Ui) {
     let selected = if app.missions.following {
-        app.journal.live.clone()
+        app.journal.live.clone().map(std::sync::Arc::new)
     } else {
         app.missions.chosen.clone()
     };
@@ -242,11 +249,7 @@ fn detail(app: &mut CometaApp, ui: &mut Ui) {
             // ---- Cabecera + acciones ----
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().interact_size.y = CONTROL_H_SM;
-                ui.label(
-                    RichText::new(mission::display(m.first()))
-                        .font(head(FONT_TITLE))
-                        .color(TXT),
-                );
+                ui.label(RichText::new(m.title()).font(head(FONT_TITLE)).color(TXT));
                 widgets::chip(
                     ui,
                     if following { "En directo" } else { &m.source },
@@ -271,7 +274,7 @@ fn detail(app: &mut CometaApp, ui: &mut Ui) {
                         .clicked()
                 {
                     // El informe se compone en el hilo del Journal: nunca bloquea.
-                    app.journal.export(m.clone());
+                    app.journal.export((*m).clone());
                 }
                 // Informe ya generado de esta misión.
                 if let Some(path) = report.clone() {

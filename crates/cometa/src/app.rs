@@ -343,7 +343,6 @@ pub struct CometaApp {
     pub log_filter: LogFilter,
     pub log_query: String,
     errs_seen: u64,
-    pub replay: Option<menu::ReplayView>,
     pub ssid: String,
     pub psk: String,
     pub journal: crate::mission::Journal,
@@ -611,7 +610,6 @@ impl CometaApp {
             log_filter: LogFilter::All,
             log_query: String::new(),
             errs_seen: 0,
-            replay: None,
             ssid,
             psk,
             crsf_baud: cometa_core::crsf::BAUD_DEFAULT,
@@ -698,12 +696,9 @@ impl CometaApp {
             app.menu_tab = tab;
         }
         if let Some(csv) = opts.start_replay {
-            if let Some(view) = menu::load_replay(&csv) {
-                app.missions.select_csv(&csv);
-                app.replay = Some(view);
-                app.menu_open = true;
-                app.menu_tab = Tab::Replay;
-            }
+            app.missions.select_csv(&csv);
+            app.menu_open = true;
+            app.menu_tab = Tab::Replay;
         }
         if auto_connect.is_some() {
             app.auto_connect = auto_connect;
@@ -2473,19 +2468,7 @@ impl CometaApp {
             .add_filter("Todos", &["*"])
             .pick_file();
         let Some(path) = file else { return };
-        match menu::load_replay(&path) {
-            Some(view) => {
-                self.controller
-                    .log
-                    .info(&format!("[ui] replay cargado: {}", path.display()));
-                self.missions.select_csv(&path);
-                self.replay = Some(view);
-            }
-            None => self.toast(
-                "El CSV está vacío o no tiene el formato esperado",
-                Tone::Danger,
-            ),
-        }
+        self.missions.select_csv(&path);
     }
 
     pub fn confirm_steam(&mut self) {

@@ -124,7 +124,7 @@ Banco USB cerrado: hay una sesión de vuelo	USB bench closed: a flight session i
 Bandera desconocida para esta versión de Betaflight.	Unknown flag for this Betaflight version.	Drapeau inconnu pour cette version de Betaflight.	Unbekanntes Flag für diese Betaflight-Version.	Неизвестный флаг для этой версии Betaflight.	Bandera desconeguda per a aquesta versió de Betaflight.	此 Betaflight 版本的未知标志。
 Banderas de armado	Arming flags	Drapeaux d'armement	Scharfschalt-Flags	Флаги арминга	Banderes d'armat	解锁标志
 Batería	Battery	Batterie	Akku	Батарея	Bateria	电池
-Batería (%)	The battery (%)	Batterie (%)	Akku (%)	Батарея (%)	Bateria (%)	电池(%)
+Batería (%)	Battery (%)	Batterie (%)	Akku (%)	Батарея (%)	Bateria (%)	电池(%)
 Batería agotada: aterrizaje forzoso	Battery empty: forced landing	Batterie vide : atterrissage forcé	Akku leer: Notlandung	Батарея разряжена: принудительная посадка	Bateria esgotada: aterratge forçós	电量耗尽：强制降落
 Batería baja.	Battery low.	Batterie faible.	Akku schwach.	Батарея разряжена.	Bateria baixa.	电量低。
 Batería baja: despegue bloqueado	Low battery: takeoff blocked	Batterie faible : décollage bloqué	Akku schwach: Start gesperrt	Низкий заряд: взлёт заблокирован	Bateria baixa: enlairament bloquejat	电量低：禁止起飞
@@ -1673,3 +1673,5 @@ Ocultar capa	Hide layer	Masquer le calque	Ebene ausblenden	Скрыть слой
 copas candidatas · sin revisar	candidate crowns · unreviewed	houppiers potentiels · à vérifier	mögliche Baumkronen · ungeprüft	возможные кроны · без проверки	capçades candidates · sense revisar	候选树冠 · 未复核
 Error en análisis forestal	Vegetation analysis failed	Échec de l’analyse de la végétation	Vegetationsanalyse fehlgeschlagen	Ошибка анализа растительности	Error en l’anàlisi de vegetació	植被分析失败
 Analizando…	Analysing…	Analyse…	Analyse läuft…	Анализ…	Analitzant…	正在分析…
+Antigüedad de telemetría (ms)	Telemetry age (ms)	Âge de la télémétrie (ms)	Alter der Telemetrie (ms)	Возраст телеметрии (мс)	Antiguitat de la telemetria (ms)	距上次遥测（毫秒）
+Filas omitidas: ~	Skipped rows: ~	Lignes ignorées : ~	Übersprungene Zeilen: ~	Пропущено строк: ~	Files omeses: ~	已跳过 ~ 行

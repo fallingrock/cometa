@@ -548,12 +548,12 @@ fn e2e_full_flight_hevc_photo_rec_mp4_csv_pcap_and_no_02b3() {
 
     let series = replay::load_csv(&csv_path);
     assert!(
-        series.ts.len() >= 3,
+        series.samples.len() >= 3,
         "CSV de telemetría con pocas muestras: {}",
-        series.ts.len()
+        series.samples.len()
     );
-    assert!(!series.alt_m.is_empty());
-    assert!(!series.batt_soc.is_empty());
+    assert!(series.samples.iter().any(|s| s.altitude.is_some()));
+    assert!(series.samples.iter().any(|s| s.battery.is_some()));
 
     let pcap_bytes = std::fs::read(&pcap_path).expect("pcap escrito");
     assert!(pcap_bytes.len() > 200);

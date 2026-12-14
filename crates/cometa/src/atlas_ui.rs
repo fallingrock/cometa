@@ -29,6 +29,7 @@ type SheetJob = (
     Arc<Transfer>,
     JoinHandle<Result<(Sheet, image::RgbImage), String>>,
 );
+type Selection = (Mission, Vec<Thumb>);
 type Thumb = Option<(PathBuf, egui::ColorImage)>;
 #[derive(Default, PartialEq, Eq, Clone, Copy)]
 pub enum Page {
@@ -43,15 +44,20 @@ pub struct Center {
     pub page: Page,
     pub refresh: bool,
     pub report: Option<PathBuf>,
-    pub history: Vec<Mission>,
-    pub chosen: Option<Mission>,
+    pub history: Vec<Arc<Mission>>,
+    pub chosen: Option<Arc<Mission>>,
     loading: Option<JoinHandle<Vec<Mission>>>,
-    selecting: Option<JoinHandle<(Mission, Vec<Thumb>)>>,
+    selecting: Option<JoinHandle<Option<Selection>>>,
     pub photos: Vec<(PathBuf, TextureHandle)>,
     pub message: String,
     pub map: Map,
     pub following: bool,
-    pub imported: Option<Mission>,
+    imported: Vec<Arc<Mission>>,
+    pub import_error: bool,
+    cleared: bool,
+    pub selection: u64,
+    pub cursor_s: f64,
+    pub charts: crate::menu::Charts,
 }
 impl Center {
     pub fn new() -> Self {
@@ -71,19 +77,29 @@ impl Center {
     pub fn is_loading(&self) -> bool {
         self.loading.is_some() || self.selecting.is_some()
     }
-    pub fn select_csv(&mut self, path: &Path) {
-        self.page = Page::Charts;
-        self.refresh = true;
-        if let Some(m) = Mission::csv(path) {
-            self.imported = Some(m.clone());
-            self.choose(m);
-        }
-    }
-    pub fn choose(&mut self, mut m: Mission) {
+    pub fn clear_selection(&mut self) {
         self.following = false;
         self.chosen = None;
         self.photos.clear();
+        self.selecting = None;
+        self.import_error = false;
+        self.cleared = true;
+        self.selection = self.selection.wrapping_add(1);
+        self.cursor_s = 0.;
+        self.charts = Default::default();
+    }
+    pub fn select_csv(&mut self, path: &Path) {
+        self.page = Page::Charts;
+        let path = path.to_owned();
+        self.select(move || Mission::csv(&path));
+    }
+    pub fn choose(&mut self, m: Arc<Mission>) {
+        self.select(move || Some(Arc::unwrap_or_clone(m)));
+    }
+    fn select(&mut self, read: impl FnOnce() -> Option<Mission> + Send + 'static) {
+        self.clear_selection();
         self.selecting = Some(std::thread::spawn(move || {
+            let mut m = read()?;
             m.attach(&cred::flights_dir());
             let thumbs = m
                 .photos
@@ -101,10 +117,10 @@ impl Center {
                     ))
                 })
                 .collect();
-            (m, thumbs)
+            Some((m, thumbs))
         }));
     }
-    fn poll(&mut self, ui: &mut Ui) {
+    fn poll(&mut self, ctx: &egui::Context) {
         if self.refresh && self.loading.is_none() {
             self.loading = Some(std::thread::spawn(
                 || mission::history(&cred::flights_dir()),
@@ -112,7 +128,19 @@ impl Center {
             self.refresh = false;
         }
         if self.loading.as_ref().is_some_and(|j| j.is_finished()) {
-            self.history = self.loading.take().unwrap().join().unwrap_or_default();
+            self.history = self
+                .loading
+                .take()
+                .unwrap()
+                .join()
+                .unwrap_or_default()
+                .into_iter()
+                .map(Arc::new)
+                .collect();
+            for entry in self.imported.iter().rev() {
+                self.history.retain(|other| other.id != entry.id);
+                self.history.insert(0, entry.clone());
+            }
             if let Some(active) = &self.chosen {
                 if let Some(latest) = self
                     .history
@@ -122,14 +150,8 @@ impl Center {
                     self.choose(latest.clone());
                 }
             }
-            if let Some(m) = self
-                .imported
-                .as_ref()
-                .filter(|m| !self.history.iter().any(|e| m.id == e.id))
-            {
-                self.history.insert(0, m.clone());
-            }
             if self.page != Page::Map
+                && !self.cleared
                 && !self.following
                 && self.chosen.is_none()
                 && self.selecting.is_none()
@@ -140,7 +162,24 @@ impl Center {
             }
         }
         if self.selecting.as_ref().is_some_and(|j| j.is_finished()) {
-            if let Ok((m, thumbs)) = self.selecting.take().unwrap().join() {
+            if let Ok(Some((m, thumbs))) = self.selecting.take().unwrap().join() {
+                let m = Arc::new(m);
+                if let Some(path) = m.csv_path.as_ref() {
+                    let same = |other: &Arc<Mission>| {
+                        other.id == m.id || other.csv_path.as_ref() == Some(path)
+                    };
+                    if path.parent() != Some(cred::flights_dir().as_path()) {
+                        self.imported.retain(|other| !same(other));
+                        self.imported.insert(0, m.clone());
+                    }
+                    if !self.history.iter().any(|other| {
+                        same(other) && other.csv_path.as_ref() == Some(path) && other.id == m.id
+                    }) {
+                        self.history.retain(|other| !same(other));
+                        self.history.insert(0, m.clone());
+                    }
+                }
+                self.cleared = false;
                 self.map.fit(&m);
                 self.photos = thumbs
                     .into_iter()
@@ -148,16 +187,17 @@ impl Center {
                     .map(|(path, img)| {
                         (
                             path,
-                            ui.ctx().load_texture(
-                                "mission-photo",
-                                img,
-                                egui::TextureOptions::LINEAR,
-                            ),
+                            ctx.load_texture("mission-photo", img, egui::TextureOptions::LINEAR),
                         )
                     })
                     .collect();
                 self.chosen = Some(m);
+            } else {
+                self.import_error = true;
             }
+        }
+        if self.is_loading() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(32));
         }
     }
 }
@@ -173,7 +213,7 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) -> bool {
         .offline
         .refresh_packs(&center.map.root, &revisions);
     center.map.marks = marks;
-    center.poll(ui);
+    center.poll(ui.ctx());
     ui.spacing_mut().interact_size.y = CONTROL_H_SM;
     match center.page {
         Page::Charts => false,
@@ -181,7 +221,7 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) -> bool {
             let selected = if center.following {
                 app.journal.live.as_ref()
             } else {
-                center.chosen.as_ref()
+                center.chosen.as_deref()
             };
             let (revised, open_studio) = center.map.show(ui, selected);
             if revised {
@@ -1129,6 +1169,61 @@ fn track_span(lo: Point, hi: Point, viewport: Vec2) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn chart_history_imports_share_one_session_and_do_not_leak_a_previous_selection() {
+        let ctx = egui::Context::default();
+        let mut center = Center::default();
+        let finish = |c: &mut Center| {
+            let start = std::time::Instant::now();
+            while c.is_loading() {
+                assert!(start.elapsed().as_secs() < 5);
+                c.poll(&ctx);
+                std::thread::yield_now();
+            }
+        };
+        let root = std::env::temp_dir().join(format!("cometa-arch-{}", std::process::id()));
+        let relative = Path::new("análisis").join("sesión 01.csv");
+        let p = root.join(&relative);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        let original = include_bytes!("../../../docs/examples/oaks.csv");
+        std::fs::write(&p, original).unwrap();
+        center.select_csv(&p);
+        finish(&mut center);
+        let id = center.chosen.as_ref().unwrap().id.clone();
+        let check = |m: &Mission| {
+            assert_eq!(m.id, id);
+            assert_eq!(m.duration(), "04:32");
+            assert_eq!(m.title(), "sesión 01.csv");
+            let s = cometa_core::replay::sample_at(&m.samples, 194.).unwrap();
+            assert_eq!(
+                (s.altitude, s.battery, s.link_age_ms),
+                (Some(26.8), Some(74.), Some(74.))
+            );
+        };
+        check(center.chosen.as_ref().unwrap());
+        let next = root.join("movida");
+        std::fs::rename(p.parent().unwrap(), &next).unwrap();
+        let moved = next.join("sesión 01.csv");
+        center.select_csv(&moved);
+        finish(&mut center);
+        assert_eq!(center.history.len(), 1);
+        assert_eq!(center.history[0].csv_path.as_deref(), Some(moved.as_path()));
+        center.choose(center.history[0].clone());
+        finish(&mut center);
+        check(center.chosen.as_ref().unwrap());
+        let other = root.join("sesión 01.csv");
+        std::fs::write(&other, "ts,alt_m\n0,1\n1,2").unwrap();
+        center.select_csv(&other);
+        assert!(center.chosen.is_none());
+        finish(&mut center);
+        assert_eq!(center.history.len(), 2);
+        assert_ne!(center.chosen.as_ref().unwrap().id, id);
+        center.select_csv(&p);
+        finish(&mut center);
+        assert!(center.import_error && center.chosen.is_none());
+        assert_eq!(std::fs::read(moved).unwrap(), original);
+        std::fs::remove_dir_all(root).unwrap();
+    }
     #[test]
     fn history_and_full_map_leave_room_for_labels() {
         for size in [

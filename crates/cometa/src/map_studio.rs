@@ -478,8 +478,8 @@ impl MapStudio {
 pub fn show(app: &mut CometaApp, ctx: &egui::Context, rect: Rect) {
     let revisions = app.revisions.clone();
     let marks = crate::minimap::marks(app);
-    let selected_mission: Option<Mission> = if app.missions.following {
-        app.journal.live.clone()
+    let selected_mission = if app.missions.following {
+        app.journal.live.clone().map(Arc::new)
     } else {
         app.missions.chosen.clone()
     };
@@ -516,7 +516,7 @@ pub fn show(app: &mut CometaApp, ctx: &egui::Context, rect: Rect) {
             ui.set_max_size(rect.size());
 
             // 1. Lienzo interactivo 100 % viewport (lado izquierdo / completo).
-            draw_canvas(app, ui, canvas_rect, selected_mission.as_ref(), &marks);
+            draw_canvas(app, ui, canvas_rect, selected_mission.as_deref(), &marks);
 
             // 2. Píldora flotante superior izquierda estilo Apple Maps (1 sola fila limpia).
             let top_max = Rect::from_min_size(
@@ -526,7 +526,7 @@ pub fn show(app: &mut CometaApp, ctx: &egui::Context, rect: Rect) {
             draw_top_bar(app, ui, top_max);
 
             // 2b. Pila vertical flotante estilo Apple Maps (abajo a la derecha del lienzo).
-            draw_floating_controls(app, ui, canvas_rect, selected_mission.as_ref(), &marks);
+            draw_floating_controls(app, ui, canvas_rect, selected_mission.as_deref(), &marks);
 
             // 2c. Selector de estilo de mapa en 1 clic (Mapa | Regional | Ortofoto | Topo | Relieve)
             // + carga rápida contextual si no hay caché en la vista actual.
@@ -586,7 +586,7 @@ pub fn show(app: &mut CometaApp, ctx: &egui::Context, rect: Rect) {
                     ui,
                     dock_rect,
                     canvas_rect,
-                    selected_mission.as_ref(),
+                    selected_mission.as_deref(),
                     home_fix,
                 );
             }
