@@ -37,7 +37,7 @@ Más detalle en [DRIVERS.md](DRIVERS.md).
 La demo integrada, la inferencia local y el enlace directo no requieren internet. Sí lo usan estas funciones.
 
 - **F2 → Tienda de modelos** consulta Hugging Face al pulsar **Descargar** o **Buscar actualización**. La verificación y el análisis se realizan en local.
-- En **F4 → Mapa**, **Calcular tamaño** y **Descargar** consultan el índice y los archivos de Protomaps para los mapas sin conexión. En **Ortofotos, capas y coordenadas**, **Descargar** envía al IGN o al ICGC el área elegida. Los mapas guardados se consultan sin conexión.
+- En **F4 → Mapa**, **Calcular tamaño** y **Descargar** consultan el índice y los archivos de Protomaps para los mapas sin conexión (hasta `z15` en **Zona visible**). En **Ortofotos, capas y coordenadas**, **Descargar** solicita al IGN o al ICGC el área elegida (hasta **8K cosido** en mosaico 2×2, JPEG o PNG, con progreso cancelable). Los mapas guardados se abren sin conexión y se pueden exportar a PNG/JPEG o borrar.
 - **Usar la ubicación de Windows** está desactivada por defecto. Si la activas, Windows puede usar sus servicios de localización. Cometa no envía la posición a ningún sitio.
 
 - **Buscar actualizaciones** (al arrancar, desactivable en Ajustes › Sistema › Actualizaciones › «Buscar al arrancar»). GitHub ve tu IP.

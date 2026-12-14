@@ -44,7 +44,7 @@ docs/                 documentación
 | `ble`, `winrt_ble` | QuickConnect BLE. Windows usa WinRT directo (`winrt_ble`); macOS y Linux usan `btleplug` |
 | `wifi` | Conexión al AP oculto: `netsh wlan` en Windows, `networksetup` en macOS; en Linux no hay modo automático (usar `--no-wifi`) |
 | `video` | Reensamblado HEVC, hilo `cometa-hevc`, escritor de REC, foto |
-| `atlas`, `atlas/cartography`, `atlas/packs` | Mapas sin conexión: proyección Web Mercator y hojas WMS (IGN, ICGC) descargadas bajo petición; cartografía propia sin red (Natural Earth); extractos regionales de OpenStreetMap (Protomaps, PMTiles) descargados bajo petición, con España como primer catálogo |
+| `atlas`, `atlas/cartography`, `atlas/packs` | Mapas sin conexión: proyección Web Mercator y hojas WMS 1K–8K cosidas (IGN, ICGC) con exportación PNG/JPEG y descarga cancelable; cartografía propia HiDPI hasta 4096×2560 (Natural Earth + fallback vectorial de informes); extractos regionales de OpenStreetMap (Protomaps, PMTiles) hasta z15 |
 | `position` | Posición del piloto (receptor GNSS NMEA por puerto serie o ubicación de Windows) y registro de la última posición del dron (`ultima-posicion.json`, `posiciones-AAAA-MM-DD.csv`) |
 | `transfer` | Cliente HTTPS y descargas cancelables, con progreso; no hay tráfico hasta que el usuario inicia una tarea |
 | `mp4` | Codificador MPEG-4 con tiempos variables compartidos por ambas pistas |
@@ -74,7 +74,7 @@ docs/                 documentación
 | `models`, `field` | `models`: Tienda de modelos (consulta, descarga, verificación y pruebas fuera del render). `field`: demostración local con el vídeo incluido en el ejecutable |
 | `record` | Cola acotada para vídeo limpio, HUD y telemetría JSONL |
 | `mission`, `atlas_ui`, `report` | Diario, mapas, fotos y exportaciones PDF y GeoJSON |
-| `offline`, `minimap` | `offline`: visor, almacenamiento y descarga cancelable en dos pasos de los mapas sin conexión. `minimap`: minimapa del HUD inmersivo (dron, piloto y punto de despegue) y ajustes de «Posición del piloto» |
+| `offline`, `minimap` | `offline`: visor HiDPI con mipmaps, almacenamiento y descarga cancelable de mapas sin conexión (hasta Casa · z15). `minimap`: minimapa HiDPI (hasta 2048 px) del HUD inmersivo y ajustes de «Posición del piloto» |
 | `i18n` | Idioma de la interfaz: el texto se traduce al pintar |
 | `deck` | Distribución de la barra superior, instrumentos de la cabina y curvas de nivel de la pantalla inicial |
 | `menu` | Siete pestañas, las seis categorías de Ajustes y las búsquedas de ajustes y registro |

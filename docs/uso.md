@@ -128,7 +128,7 @@ Selecciona el nivel mínimo y escribe una hora o parte del mensaje para acotar l
 
 ### Misiones (F4)
 
-**Historial** muestra fotos, estadísticas y avistamientos. Si hay posiciones GPS, **Mapa** permite seguir la ruta y ver las observaciones sobre zonas descargadas. **Registro local de misiones** guarda las sesiones y genera un informe PDF y la ruta GeoJSON. [Consulta las capas y los datos guardados](field-preview.md#misiones-y-mapas-sin-conexión).
+**Historial** muestra fotos, estadísticas y avistamientos. Si hay posiciones GPS, **Mapa** permite seguir la ruta en pantalla HiDPI, descargar extractos vectoriales (hasta **Casa · z15** en zona visible) y hojas WMS en **1K/2K/4K/8K cosido** (JPEG/PNG, área estándar o zona visible) con progreso cancelable y exportación a **PNG/JPEG**. **Registro local de misiones** guarda las sesiones y genera `report.pdf` (con la hoja WMS más nítida o respaldo vectorial sin conexión) y `track.geojson`. [Consulta las capas y los datos guardados](field-preview.md#misiones-y-mapas-sin-conexión).
 
 **Gráficas** conserva el visor CSV de Replay.
 
