@@ -17,6 +17,8 @@ const LANGS: [(&str, &str); 7] = [
 ];
 const UI: &str = include_str!("../assets/i18n/ui.tsv");
 static LANGUAGE: AtomicUsize = AtomicUsize::new(0);
+const SYSTEM: usize = LANGS.len();
+static PREFERENCE: AtomicUsize = AtomicUsize::new(SYSTEM);
 
 type Row = [&'static str; 7];
 struct Catalog {
@@ -47,86 +49,121 @@ fn catalog() -> &'static Catalog {
     })
 }
 
-fn index(tag: &str) -> usize {
-    index_of(tag).unwrap_or(0)
-}
-
 fn index_of(tag: &str) -> Option<usize> {
-    let code = tag.trim().split(['-', '_']).next().unwrap_or_default();
+    let code = tag
+        .trim()
+        .split(['-', '_', '.', '@'])
+        .next()
+        .unwrap_or_default();
     LANGS
         .iter()
         .position(|(id, _)| code.eq_ignore_ascii_case(id))
 }
 
-pub fn init() {
-    if let Ok(tag) = std::env::var("COMETA_LANG") {
-        LANGUAGE.store(index(&tag), Ordering::Relaxed);
-        return;
-    }
-    if let Ok(tag) = std::fs::read_to_string(cometa_core::cred::config_dir().join("language")) {
-        LANGUAGE.store(index(&tag), Ordering::Relaxed);
-        return;
-    }
-    // Primer arranque: idioma del sistema. Un locale que no hablamos cae a inglés,
-    // no a español, que es justo lo que dejaba sin entender la app a quien no lo habla.
-    let chosen = index_of(&system_locale()).unwrap_or(1);
-    LANGUAGE.store(chosen, Ordering::Relaxed);
+fn preference(override_tag: Option<&str>, saved: Option<&str>) -> usize {
+    override_tag
+        .and_then(index_of)
+        .or_else(|| saved.and_then(index_of))
+        .unwrap_or(SYSTEM)
 }
 
-/// Locale del sistema en el primer arranque. Sin esto, un tester sin español veía
-/// la app entera en español: `init` caía siempre al índice 0 (Castellano).
+fn effective(choice: usize, locale: impl FnOnce() -> String) -> usize {
+    if choice == SYSTEM {
+        index_of(&locale()).unwrap_or(1)
+    } else {
+        choice
+    }
+}
+
+fn apply(choice: usize) {
+    LANGUAGE.store(effective(choice, system_locale), Ordering::Relaxed);
+    PREFERENCE.store(choice, Ordering::Relaxed);
+}
+
+pub fn init() {
+    let saved = std::fs::read_to_string(cometa_core::cred::config_dir().join("language")).ok();
+    let env = std::env::var("COMETA_LANG").ok();
+    apply(preference(env.as_deref(), saved.as_deref()));
+}
+
+/// Use the display language, independently of date and number formatting.
 fn system_locale() -> String {
     #[cfg(windows)]
-    {
-        return windows_locale().unwrap_or_default();
-    }
+    let tag = windows_locale();
+
+    // `LANG` viene del shell (a menudo `C.UTF-8`), no del idioma de Ajustes.
     #[cfg(target_os = "macos")]
-    {
-        // `LANG` viene del shell (a menudo `C.UTF-8`), no del idioma de Ajustes.
-        if let Some(tag) = macos_locale() {
-            return tag;
-        }
-    }
+    let tag = macos_locale();
+
     #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        if let Ok(tag) = std::env::var("LC_ALL").or_else(|_| std::env::var("LANG")) {
-            return tag;
-        }
-    }
-    String::new()
+    let tag = ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .into_iter()
+        .filter_map(|key| std::env::var(key).ok())
+        .find(|tag| !tag.trim().is_empty());
+
+    #[cfg(not(any(windows, unix)))]
+    let tag = None;
+
+    tag.unwrap_or_default()
 }
 
 /// Primer idioma de Ajustes en macOS: `AppleLanguages` es una lista `("es-ES", "en-US")`.
 #[cfg(target_os = "macos")]
 fn macos_locale() -> Option<String> {
     let read = |key: &str| {
-        let out = std::process::Command::new("defaults")
+        let out = std::process::Command::new("/usr/bin/defaults")
             .args(["read", "-g", key])
             .output()
             .ok()?;
+        if !out.status.success() {
+            return None;
+        }
         parse_locale(&String::from_utf8_lossy(&out.stdout))
     };
     read("AppleLanguages").or_else(|| read("AppleLocale"))
 }
 
 /// `("es-ES", "en-US")` o `en_US` → el primer tag. Sin esto, el `("…")` rompía el índice.
+#[cfg(target_os = "macos")]
 fn parse_locale(text: &str) -> Option<String> {
-    let first = text.trim_start_matches('(').split([',', ')']).next()?;
+    let first = text
+        .trim()
+        .trim_start_matches('(')
+        .split([',', ')'])
+        .next()?;
     let tag = first.trim().trim_matches('"').trim();
     (!tag.is_empty()).then(|| tag.to_string())
 }
 
 #[cfg(windows)]
 fn windows_locale() -> Option<String> {
-    // Idioma de la interfaz de Windows, en formato BCP-47 (`es-ES`).
-    let mut buf = [0u16; 85];
-    let len = unsafe {
-        windows_sys::Win32::Globalization::GetUserDefaultLocaleName(
-            buf.as_mut_ptr(),
-            buf.len() as i32,
+    use windows_sys::Win32::Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NAME};
+    let (mut count, mut len) = (0, 0);
+    // SAFETY: the first call requests the number of UTF-16 units including the
+    // terminators. The second gets exactly that capacity. A concurrent change
+    // to the language list can cause an error, in which case we fall back.
+    if unsafe {
+        GetUserPreferredUILanguages(
+            MUI_LANGUAGE_NAME,
+            &mut count,
+            std::ptr::null_mut(),
+            &mut len,
         )
-    };
-    (len > 1).then(|| String::from_utf16_lossy(&buf[..len as usize - 1]))
+    } == 0
+        || len < 2
+    {
+        return None;
+    }
+    let mut buffer = vec![0u16; len as usize];
+    if unsafe {
+        GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut count, buffer.as_mut_ptr(), &mut len)
+    } == 0
+        || count == 0
+    {
+        return None;
+    }
+    let first = buffer.split(|&v| v == 0).next()?;
+    String::from_utf16(first).ok()
 }
 
 pub fn t(source: &str) -> &str {
@@ -208,13 +245,16 @@ pub fn text(source: impl AsRef<str>) -> String {
 }
 
 pub fn picker(ui: &mut egui::Ui) {
-    let current = LANGUAGE.load(Ordering::Relaxed);
+    let current = PREFERENCE.load(Ordering::Relaxed);
+    let lang = LANGUAGE.load(Ordering::Relaxed);
     let mut chosen = current;
     egui::ComboBox::from_id_salt("interface_language")
-        .selected_text(LANGS[current].1)
+        .selected_text(LANGS[lang].1)
         .width(ui.available_width())
         .show_ui(ui, |ui| {
             ui.spacing_mut().interact_size.y = crate::theme::TOUCH_MIN;
+            ui.selectable_value(&mut chosen, SYSTEM, t("Sistema"));
+            ui.separator();
             for (i, (_, name)) in LANGS.iter().enumerate() {
                 ui.selectable_value(&mut chosen, i, *name);
             }
@@ -222,10 +262,11 @@ pub fn picker(ui: &mut egui::Ui) {
         .response
         .on_hover_text(t("Idioma"));
     if chosen != current {
-        LANGUAGE.store(chosen, Ordering::Relaxed);
-        if let Err(e) = std::fs::write(
-            cometa_core::cred::config_dir().join("language"),
-            LANGS[chosen].0,
+        apply(chosen);
+        let tag = LANGS.get(chosen).map_or("system", |&(tag, _)| tag);
+        if let Err(e) = cometa_core::cred::atomic_write_text(
+            &cometa_core::cred::config_dir().join("language"),
+            tag,
         ) {
             eprintln!("language: {e}");
         }
@@ -236,6 +277,44 @@ pub fn picker(ui: &mut egui::Ui) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn language_order_and_follow_system() {
+        for (i, (tag, _)) in LANGS.iter().enumerate() {
+            assert_eq!(effective(preference(None, None), || format!("{tag}-XX")), i);
+            assert_eq!(
+                effective(preference(None, Some(tag)), || panic!("explicit choice")),
+                i
+            );
+        }
+        assert_eq!(preference(Some("EN_GB"), Some("de")), 1);
+        assert_eq!(preference(Some(""), Some("de")), 3);
+        assert_eq!(
+            effective(preference(None, Some("system")), || "fr_CA.UTF-8".into()),
+            2
+        );
+        assert_eq!(
+            effective(preference(None, Some("bad")), || "ca@valencia".into()),
+            5
+        );
+        assert_eq!(effective(preference(None, None), || "pt-BR".into()), 1);
+        assert_eq!(effective(SYSTEM, String::new), 1);
+    }
+
+    #[test]
+    fn neo_pairing_prompt_translates_both_lines() {
+        let (title, _, body) =
+            crate::format::connection_summary(None, "ble_button", "", false, 0.0);
+        assert_eq!(body.lines().count(), 2);
+        for (lang, (tag, _)) in LANGS.iter().enumerate().skip(1) {
+            assert_ne!(translate(&title, lang), title, "{tag}");
+            let translated = translate(&body, lang);
+            assert_eq!(translated.lines().count(), 2, "{tag}");
+            for (original, line) in body.lines().zip(translated.lines()) {
+                assert_ne!(original, line, "{tag}");
+            }
+        }
+    }
+
     #[test]
     fn all_rows_are_complete_and_keep_fields() {
         let mut seen = std::collections::HashSet::new();
@@ -251,9 +330,9 @@ mod tests {
                 "{row}"
             );
         }
-        assert_eq!(index("zh-CN"), 6);
-        assert_eq!(index("ca_ES"), 5);
-        assert_eq!(index("unknown"), 0);
+        assert_eq!(index_of("zh-CN"), Some(6));
+        assert_eq!(index_of("ca_ES"), Some(5));
+        assert_eq!(index_of("unknown"), None);
         // Primer arranque: el locale del sistema decide; lo que no hablamos es inglés.
         assert_eq!(index_of("en_US"), Some(1));
         assert_eq!(index_of("fr-FR"), Some(2));
@@ -261,12 +340,15 @@ mod tests {
         assert_eq!(index_of("C.UTF-8"), None);
         assert_eq!(index_of("ja_JP"), None);
         // Salida real de `defaults read -g AppleLanguages` / `AppleLocale`.
-        assert_eq!(
-            parse_locale("(\n    \"es-ES\",\n    \"en-US\"\n)").as_deref(),
-            Some("es-ES")
-        );
-        assert_eq!(parse_locale("en_GB\n").as_deref(), Some("en_GB"));
-        assert_eq!(parse_locale(""), None);
+        #[cfg(target_os = "macos")]
+        {
+            assert_eq!(
+                parse_locale("(\n    \"es-ES\",\n    \"en-US\"\n)").as_deref(),
+                Some("es-ES")
+            );
+            assert_eq!(parse_locale("en_GB\n").as_deref(), Some("en_GB"));
+            assert_eq!(parse_locale(""), None);
+        }
         for lang in 1..7 {
             for word in [
                 "ATERRIZAR YA",

@@ -20,7 +20,7 @@ Open **Fly in simulator** on the home screen or press **F9**. The demo starts in
 ![Bison footage with the guide label, the essential HUD and the minimap](img/field-hud.jpg)
 
 - **F8** switches between the Viewer and the Cockpit; in the demo, the Viewer shows **LAND** and **Exit demo**. **M** opens the full menu. In the demo, **Esc** opens **Pause**; outside it, **Esc** dismisses the active dialog, then the menu, then the immersive view, and the previous window mode is restored. **F11** toggles full screen.
-- Choose the interface language at the bottom of the left column: Spanish, English, French, German, Russian, Catalan or Simplified Chinese. The choice is saved locally. Technical log messages and release notes may still use Spanish.
+- Cometa follows your system language by default. In **F6 → System → Language** or at the bottom of the left column, choose **System** or select Spanish, English, French, German, Russian, Catalan or Simplified Chinese. The choice is saved locally. Technical log messages and release notes may still use Spanish.
 - **F9** ends the demo. Demo telemetry is simulated. The app blocks new hardware connections and sighting records in this mode. Exit the demo before trying the capture device.
 
 ## Tell a guide from a detection
@@ -102,7 +102,7 @@ Abre **F1** para revisar el equipo, **F2** para probar los modelos y **F4** para
 
 1. Pulsa **Volar en simulador** o **F9** desde inicio. La app impide entrar con una conexión, una capturadora o una conexión automática pendiente.
 2. La demo arranca en vuelo estacionario: mueves los sticks para volar y **B** aterriza. **Ver ejemplos de visión** abre los capítulos **Bosque** (0 s), **Fauna** (10 s) e **Incendio** (20 s) — las llamas aparecen en el segundo 24 — y oculta los instrumentos de vuelo sobre esos clips. La telemetría es simulada. Con **F8** se alterna entre el visor y la cabina; en el visor la demo muestra **ATERRIZAR** y **Salir de la demo**.
-3. Abre **M**. El selector de idioma está al pie de la columna izquierda. Ofrece español, inglés, francés, alemán, ruso, catalán y chino simplificado. Los mensajes técnicos del registro pueden seguir en español. En **F6 → Vídeo** puedes desactivar la guía y abrir un vídeo propio.
+3. Abre **M**. Cometa sigue el idioma del sistema. Puedes cambiarlo al pie de la columna izquierda o en **F6 → Sistema → Idioma** y volver al modo automático con **Sistema**. Ofrece español, inglés, francés, alemán, ruso, catalán y chino simplificado. Los mensajes técnicos del registro pueden seguir en español. En **F6 → Vídeo** puedes desactivar la guía y abrir un vídeo propio.
 4. **Esc** cierra primero el diálogo abierto; sin diálogo, abre **Pausa**: **Continuar** · **Reiniciar** · **En tierra** · **Ejemplos de visión** · **Salir de la demo**. **F9** también sale de la demo. La demo ensaya con tu geocerca real y tu configuración de mandos; lo que cambies en Ajustes durante la demo no se guarda (solo el idioma). Los avistamientos de la demo nunca se añaden al registro.
 
 ![Vídeo de humo con la etiqueta GUÍA, el minimapa y los controles de reproducción](img/field-demo.jpg)

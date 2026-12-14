@@ -2,7 +2,9 @@
 
 [Documentation](README.md) · [Castellano](../uso.md)
 
-This guide covers the current Cometa release. Cometa starts in Spanish. To change the language, open the menu (**M**) and choose one at the bottom of the left column: English, French, German, Russian, Catalan and Simplified Chinese are available alongside Spanish. Cometa remembers the choice. The screenshots show an older Spanish interface. The [field guide](../field-preview.md) covers the viewer and cockpit views, the model store, offline maps and the minimap.
+Cometa follows your system language at startup and uses English if that language is unavailable. To save a different language, open **F6 → System → Language** or use the selector at the bottom of the **M** menu. Choose **System** to follow your device again.
+
+The screenshots show an older Spanish interface. The [field guide](../field-preview.md) covers the viewer and cockpit views, the model store, offline maps and the minimap.
 
 ## Flight deck
 

@@ -4,10 +4,15 @@ Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 
 
 ## [1.0.1] — 2026-12-14
 
+### Fixes
+
+- Cometa follows the system display language on startup and falls back to English for unsupported languages. Saved choices still take priority. Select **System** in **F6 → System → Language** to follow the device again.
+- On macOS, Cometa now subscribes to Bluetooth notifications from the DJI Neo before pairing. The button prompt and connection messages are available in all seven interface languages.
+
 ### Arreglos
 
-- **La app habla el idioma del sistema.** El primer arranque leía `language` (o `COMETA_LANG`) y, sin fichero, caía siempre al índice 0: quien no habla español abría Cometa y lo veía entero en español. Ahora usa `GetUserDefaultLocaleName` en Windows y `defaults read -g AppleLanguages` en macOS, con inglés para los idiomas que no hablamos. Ajustes → Idioma sigue mandando y se guarda.
-- **Emparejar con el DJI Neo en macOS.** `connect_and_pair` solo abría el receptor de notificaciones y nunca escribía el CCCD de `0xFFF4`, así que el dron pedía el botón pero Cometa no oía ni el aviso ni la confirmación, y agotaba el tiempo. Windows no cambiaba (delega en WinRT). El prompt del botón («Mantenlo pulsado 2-3 s…»), el aviso de «no se encontró el Neo» y el estado BLE ya están en los 7 idiomas.
+- Cometa arranca en el idioma del sistema y usa inglés si ese idioma no está disponible. Conserva tu elección si ya habías guardado una. En **F6 → Sistema → Idioma**, elige **Sistema** para volver al modo automático.
+- En macOS, Cometa se suscribe a las notificaciones Bluetooth del DJI Neo antes de emparejarlo. El aviso del botón y los mensajes de conexión están disponibles en los siete idiomas de la interfaz.
 
 ## [1.0.0] — 2026-12-14
 

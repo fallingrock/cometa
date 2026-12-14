@@ -1,6 +1,8 @@
 # Guía de uso de la interfaz
 
-Las capturas originales corresponden a una versión anterior de Cometa. La [guía de campo](field-preview.md#guía-de-campo) muestra la interfaz actual. El menú ocupa la ventana completa y el selector de idioma está debajo de la navegación.
+Las capturas originales corresponden a una versión anterior de Cometa. La [guía de campo](field-preview.md#guía-de-campo) muestra la interfaz actual. El menú ocupa la ventana completa.
+
+Cometa usa el idioma del sistema al arrancar. Si no está disponible, se abre en inglés. Puedes guardar otro idioma en **F6 → Sistema → Idioma** o al pie del menú **M**. Elige **Sistema** para volver a usar el idioma del dispositivo.
 
 Cometa arranca en **SEGURO** y espera a que lo armes en cada sesión. La excepción es `--demo`, que simula una sesión sin dron.
 

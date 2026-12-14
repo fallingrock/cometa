@@ -1104,6 +1104,14 @@ const SETTINGS: &[SettingsGroup] = &[
     ),
     (
         SettingsPage::System,
+        "Idioma",
+        |_, ui| widgets::section(ui, "Idioma", |ui| {
+            ui.spacing_mut().interact_size.y = TOUCH_MIN;
+            crate::i18n::picker(ui);
+        }),
+    ),
+    (
+        SettingsPage::System,
         "actualizar actualización actualizaciones versión nueva release github descargar instalar reiniciar sistema",
         settings_update,
     ),
@@ -4686,6 +4694,7 @@ mod tests {
                 .map(|(page, _, _)| *page)
                 .collect::<Vec<_>>()
         };
+        assert_eq!(matches("idioma"), [SettingsPage::System]);
         assert_eq!(matches("SATELITES  batería"), [SettingsPage::Safety]);
         assert_eq!(matches("version diagnostico"), [SettingsPage::System]);
         assert_eq!(matches("CSV  vídeo"), [SettingsPage::Video]);
