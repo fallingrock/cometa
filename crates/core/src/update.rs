@@ -8,20 +8,37 @@
 //! shortcut: el .sha256 viene de la misma release: protege la descarga, no una
 //! cuenta de GitHub comprometida; para eso, firmar el exe y verificar la firma aquí.
 
+use flate2::read::GzDecoder;
+use ring::signature::{UnparsedPublicKey, ED25519};
 use sha2::{Digest, Sha256};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 pub const REPO: &str = "josete734/cometa";
 pub const ASSET: &str = "cometa.exe";
+pub const RUNTIME_ASSET: &str = "cometa-runtime.tar.gz";
 /// Techo de descarga: el exe pesa ~17 MB; algo mucho mayor no es nuestro exe.
 const MAX_BYTES: u64 = 150 * 1024 * 1024;
+/// Techo de extracción del paquete de DLLs de runtime (FFmpeg + ONNX Runtime).
+pub const MAX_RUNTIME_BYTES: u64 = 250 * 1024 * 1024;
+
+/// Clave pública Ed25519 (32 bytes) de firma de releases oficiales de Cometa.
+/// TODO(v1.0.0-key-ceremony): sustituir por la clave pública real generada por José
+/// antes de etiquetar `v1.0.0`. Mientras sea todo ceros, la verificación rechaza
+/// toda firma (fail-closed).
+pub const RELEASE_PUBKEY: [u8; 32] = [0u8; 32];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Release {
     pub version: String,
     pub exe_url: String,
     pub sha_url: String,
+    /// Firma Ed25519 de `cometa.exe.sha256` (`cometa.exe.sha256.sig`).
+    pub sig_url: Option<String>,
+    /// Paquete opcional de DLLs de runtime (`cometa-runtime.tar.gz`).
+    pub runtime_url: Option<String>,
+    pub runtime_sha_url: Option<String>,
     /// Notas de la release (Markdown tal cual). Texto externo: solo se pinta como texto.
     pub notes: String,
 }
@@ -77,7 +94,15 @@ pub fn parse_release(json: &serde_json::Value) -> Result<Release, String> {
     let exe_url = url_of(ASSET).ok_or_else(|| format!("la release {tag} no trae {ASSET}"))?;
     let sha_url = url_of(&format!("{ASSET}.sha256"))
         .ok_or_else(|| format!("la release {tag} no trae {ASSET}.sha256"))?;
-    if !trusted(&exe_url) || !trusted(&sha_url) {
+    let sig_url = url_of(&format!("{ASSET}.sha256.sig"));
+    let runtime_url = url_of(RUNTIME_ASSET);
+    let runtime_sha_url = url_of(&format!("{RUNTIME_ASSET}.sha256"));
+    if !trusted(&exe_url)
+        || !trusted(&sha_url)
+        || sig_url.as_deref().is_some_and(|u| !trusted(u))
+        || runtime_url.as_deref().is_some_and(|u| !trusted(u))
+        || runtime_sha_url.as_deref().is_some_and(|u| !trusted(u))
+    {
         return Err("enlace de descarga fuera del repo de Cometa".into());
     }
     let notes: String = json["body"]
@@ -90,6 +115,9 @@ pub fn parse_release(json: &serde_json::Value) -> Result<Release, String> {
         version: tag.trim_start_matches('v').to_string(),
         exe_url,
         sha_url,
+        sig_url,
+        runtime_url,
+        runtime_sha_url,
         notes,
     })
 }
@@ -105,6 +133,104 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect()
+}
+
+/// Parsea una firma Ed25519 en crudo (64 bytes) o en hexadecimal (128 caracteres).
+pub fn parse_sig_bytes(raw: &[u8]) -> Option<[u8; 64]> {
+    if raw.len() == 64 {
+        let mut out = [0u8; 64];
+        out.copy_from_slice(raw);
+        return Some(out);
+    }
+    let s = std::str::from_utf8(raw).ok()?.trim();
+    if s.len() != 128 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut out = [0u8; 64];
+    for (i, chunk) in s.as_bytes().as_chunks::<2>().0.iter().enumerate() {
+        let hex = std::str::from_utf8(chunk).ok()?;
+        out[i] = u8::from_str_radix(hex, 16).ok()?;
+    }
+    Some(out)
+}
+
+/// Verifica estrictamente una firma Ed25519 contra `pubkey`.
+/// Falla cerrado si `pubkey` es todo ceros (placeholder sin ceremonia de claves).
+pub fn verify_ed25519_with_key(
+    pubkey: &[u8; 32],
+    message: &[u8],
+    sig: &[u8; 64],
+) -> Result<(), String> {
+    if pubkey.iter().all(|&b| b == 0) {
+        return Err(
+            "clave pública Ed25519 no configurada en este binario (verificación bloqueada)".into(),
+        );
+    }
+    UnparsedPublicKey::new(&ED25519, pubkey)
+        .verify(message, sig)
+        .map_err(|_| "firma Ed25519 no válida: actualización rechazada".to_string())
+}
+
+/// Extrae un paquete `cometa-runtime.tar.gz` (POSIX ustar sobre gzip) en `dest_dir`.
+/// Solo permite ficheros regulares planos `*.dll` (sin rutas relativas, sin `..`,
+/// sin enlaces simbólicos y con tope estricto de `MAX_RUNTIME_BYTES`).
+pub fn extract_runtime_tar_gz(gz_bytes: &[u8], dest_dir: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut decoder = GzDecoder::new(gz_bytes);
+    let mut tar = Vec::new();
+    decoder
+        .by_ref()
+        .take(MAX_RUNTIME_BYTES + 1)
+        .read_to_end(&mut tar)
+        .map_err(|e| format!("error descomprimiendo runtime: {e}"))?;
+    if tar.len() as u64 > MAX_RUNTIME_BYTES {
+        return Err("el paquete de runtime supera el límite de 250 MB".into());
+    }
+    std::fs::create_dir_all(dest_dir).map_err(|e| e.to_string())?;
+    let mut extracted = Vec::new();
+    let mut offset = 0usize;
+    while offset + 512 <= tar.len() {
+        let hdr = &tar[offset..offset + 512];
+        if hdr.iter().all(|&b| b == 0) {
+            break;
+        }
+        let name_end = hdr[0..100].iter().position(|&b| b == 0).unwrap_or(100);
+        let name = std::str::from_utf8(&hdr[0..name_end])
+            .map_err(|_| "nombre no UTF-8 en tar de runtime".to_string())?
+            .trim_start_matches("./");
+        let typeflag = hdr[156];
+        let size_str = std::str::from_utf8(&hdr[124..136])
+            .map_err(|_| "tamaño no válido en tar de runtime".to_string())?
+            .trim_matches(|c: char| c == '\0' || c.is_ascii_whitespace());
+        let size = usize::from_str_radix(size_str, 8)
+            .map_err(|_| format!("tamaño octal no válido en tar: {size_str:?}"))?;
+        offset += 512;
+        if offset + size > tar.len() {
+            return Err("archivo tar de runtime truncado".into());
+        }
+        let payload = &tar[offset..offset + size];
+        offset += size.div_ceil(512) * 512;
+
+        // Solo ficheros regulares ('0' o '\0') y solo nombres planos *.dll.
+        if typeflag != b'0' && typeflag != 0 {
+            return Err(format!(
+                "entrada no permitida en runtime (tipo {typeflag}): {name}"
+            ));
+        }
+        if name.is_empty()
+            || name.contains('/')
+            || name.contains('\\')
+            || name.contains("..")
+            || !name.to_ascii_lowercase().ends_with(".dll")
+        {
+            return Err(format!("ruta no permitida en runtime: {name}"));
+        }
+        let target = dest_dir.join(name);
+        let part = dest_dir.join(format!("{name}.part"));
+        std::fs::write(&part, payload).map_err(|e| format!("escribir {name}: {e}"))?;
+        rename_retry(&part, &target).map_err(|e| format!("colocar {name}: {e}"))?;
+        extracted.push(target);
+    }
+    Ok(extracted)
 }
 
 fn sibling(exe: &Path, suffix: &str) -> PathBuf {
@@ -221,8 +347,15 @@ pub async fn latest() -> Result<Release, String> {
 }
 
 pub async fn install(rel: &Release, exe: &Path) -> Result<(), String> {
+    let sig_url = rel
+        .sig_url
+        .as_deref()
+        .ok_or("la release no incluye firma Ed25519 (cometa.exe.sha256.sig)")?;
     let c = client()?;
     let sha_text = get_bytes(&c, &rel.sha_url).await?;
+    let sig_raw = get_bytes(&c, sig_url).await?;
+    let sig = parse_sig_bytes(&sig_raw).ok_or("la firma Ed25519 tiene un formato no válido")?;
+    verify_ed25519_with_key(&RELEASE_PUBKEY, &sha_text, &sig)?;
     let want = parse_sha_line(&String::from_utf8_lossy(&sha_text))
         .ok_or("el fichero .sha256 no es válido")?;
     let bytes = get_bytes(&c, &rel.exe_url).await?;
@@ -408,6 +541,71 @@ mod tests {
         let missing = dir.join("no-existe.exe");
         assert!(swap_in(&missing, b"x").is_err());
         assert!(!dir.join("no-existe.exe.new").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ed25519_signature_verification_is_strict() {
+        use ring::rand::SystemRandom;
+        use ring::signature::{Ed25519KeyPair, KeyPair};
+        let rng = SystemRandom::new();
+        let pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
+        let pair = Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).unwrap();
+        let pubkey: [u8; 32] = pair.public_key().as_ref().try_into().unwrap();
+        let msg = b"deadbeef  cometa.exe";
+        let sig_bytes: [u8; 64] = pair.sign(msg).as_ref().try_into().unwrap();
+
+        // Firma válida pasa (tanto en binario como en hex).
+        assert!(verify_ed25519_with_key(&pubkey, msg, &sig_bytes).is_ok());
+        let hex: String = sig_bytes.iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(parse_sig_bytes(hex.as_bytes()), Some(sig_bytes));
+
+        // Mensaje alterado falla.
+        assert!(verify_ed25519_with_key(&pubkey, b"tampered", &sig_bytes).is_err());
+        // Clave cero (placeholder) siempre falla cerrado.
+        assert!(verify_ed25519_with_key(&[0u8; 32], msg, &sig_bytes).is_err());
+    }
+
+    fn make_tar_gz(entries: &[(&str, u8, &[u8])]) -> Vec<u8> {
+        use flate2::write::GzEncoder;
+        use flate2::Compression;
+        use std::io::Write;
+        let mut tar = Vec::new();
+        for &(name, typeflag, data) in entries {
+            let mut hdr = [0u8; 512];
+            hdr[..name.len()].copy_from_slice(name.as_bytes());
+            let size_oct = format!("{:011o}\0", data.len());
+            hdr[124..136].copy_from_slice(size_oct.as_bytes());
+            hdr[156] = typeflag;
+            tar.extend_from_slice(&hdr);
+            tar.extend_from_slice(data);
+            let pad = (512 - (data.len() % 512)) % 512;
+            tar.extend(std::iter::repeat_n(0u8, pad));
+        }
+        tar.extend(std::iter::repeat_n(0u8, 1024));
+        let mut enc = GzEncoder::new(Vec::new(), Compression::fast());
+        enc.write_all(&tar).unwrap();
+        enc.finish().unwrap()
+    }
+
+    #[test]
+    fn runtime_tar_gz_extracts_flat_dll_and_blocks_traversal() {
+        let dir = std::env::temp_dir().join(format!("cometa-rt-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let ok_gz = make_tar_gz(&[("avcodec.dll", b'0', b"MZfake")]);
+        let files = extract_runtime_tar_gz(&ok_gz, &dir).unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!(std::fs::read(dir.join("avcodec.dll")).unwrap(), b"MZfake");
+
+        // Rechaza traversal, subdirectorios, enlaces simbólicos y no-DLL.
+        for bad in [
+            make_tar_gz(&[("../evil.dll", b'0', b"x")]),
+            make_tar_gz(&[("sub/a.dll", b'0', b"x")]),
+            make_tar_gz(&[("a.dll", b'2', b"")]),
+            make_tar_gz(&[("run.exe", b'0', b"x")]),
+        ] {
+            assert!(extract_runtime_tar_gz(&bad, &dir).is_err());
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

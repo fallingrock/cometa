@@ -238,6 +238,7 @@ pub struct MapStudio {
     pub note: String,
     pub error: String,
     confirm_delete: Option<String>,
+    pad_prev_buttons: u16,
 }
 
 impl Default for MapStudio {
@@ -302,6 +303,7 @@ impl Default for MapStudio {
             note: String::new(),
             error: String::new(),
             confirm_delete: None,
+            pad_prev_buttons: 0,
         }
     }
 }
@@ -432,6 +434,48 @@ pub fn show(app: &mut CometaApp, ctx: &egui::Context, rect: Rect) {
 
             // 3. Barra de estado inferior izquierda (WGS84, MSL, escala, resolución).
             draw_status_strip(app, ui, canvas_rect);
+
+            // 3b. Navegación con mando (Legion Go) y leyenda contextual en el estudio.
+            if let Some(pad) = app.controller.gamepad.read_full() {
+                let input =
+                    crate::pad_nav::decode_studio_pad(&pad, app.map_studio.pad_prev_buttons);
+                app.map_studio.pad_prev_buttons = pad.buttons;
+                if input.close {
+                    app.map_studio.open = false;
+                }
+                if input.toggle_dock {
+                    app.map_studio.dock_open = !app.map_studio.dock_open;
+                }
+                if input.prev_mode {
+                    app.map_studio.mode =
+                        crate::pad_nav::cycle_studio_mode(app.map_studio.mode, -1);
+                }
+                if input.next_mode {
+                    app.map_studio.mode = crate::pad_nav::cycle_studio_mode(app.map_studio.mode, 1);
+                }
+                if input.pan_x.abs() > 0.0 || input.pan_y.abs() > 0.0 {
+                    let step = app.missions.map.span * 0.025;
+                    app.missions.map.center[0] = (app.missions.map.center[0] + input.pan_x * step)
+                        .clamp(-WORLD / 2.0, WORLD / 2.0);
+                    app.missions.map.center[1] = (app.missions.map.center[1] + input.pan_y * step)
+                        .clamp(-WORLD / 2.0, WORLD / 2.0);
+                }
+                if input.zoom_delta.abs() > 0.0 {
+                    let factor = 1.0 - input.zoom_delta * 0.04;
+                    app.missions.map.span = (app.missions.map.span * factor).clamp(60.0, WORLD);
+                }
+                crate::pad_nav::draw_legend(
+                    ui,
+                    canvas_rect,
+                    &[
+                        ("LB/RB", "Modo"),
+                        ("L", "Mover"),
+                        ("R", "Zoom"),
+                        ("Y", "Panel"),
+                        ("B", "Cerrar"),
+                    ],
+                );
+            }
 
             // 4. Dock lateral derecho (340 px, ScrollArea único).
             if dock_visible {

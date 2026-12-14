@@ -74,6 +74,17 @@ jobs:
           "$h  cometa.exe" | Out-File -Encoding ascii -NoNewline dist\cometa.exe.sha256
           Get-Content dist\cometa.exe.sha256
 
+      - name: Firmar sha256 con Ed25519
+        env:
+          COMETA_RELEASE_ED25519_KEY: ${{ secrets.COMETA_RELEASE_ED25519_KEY }}
+        shell: bash
+        run: |
+          test -n "$COMETA_RELEASE_ED25519_KEY" || { echo "Falta el secreto COMETA_RELEASE_ED25519_KEY"; exit 1; }
+          printf '%s\n' "$COMETA_RELEASE_ED25519_KEY" > /tmp/release.pem
+          openssl pkeyutl -sign -inkey /tmp/release.pem -rawin -in dist/cometa.exe.sha256 -out dist/cometa.exe.sha256.sig
+          rm -f /tmp/release.pem
+          test "$(wc -c < dist/cometa.exe.sha256.sig)" -eq 64
+
       - name: Smoke test
         shell: pwsh
         run: |
@@ -120,6 +131,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/cometa.exe dist/cometa.exe.sha256 \
+          gh release create "$GITHUB_REF_NAME" dist/cometa.exe dist/cometa.exe.sha256 dist/cometa.exe.sha256.sig \
             --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Cometa $GITHUB_REF_NAME" --notes-file notes.md
