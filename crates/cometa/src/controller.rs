@@ -381,8 +381,10 @@ impl Controller {
                 .as_ref()
                 .map(|sh| sh.snapshot.lock().unwrap().stage == Stage::Live)
                 .unwrap_or(false);
-            let guard = wifi_ptr.lock().unwrap();
-            wifi::wlan_link_probe(guard.as_ref(), live, &low).map(|l| (l.signal, l.channel))
+            // netsh (3-6 s) fuera del Mutex: un Desconectar en ese hueco no espera a la sonda.
+            let interfaces = wifi::wlan_interfaces()?;
+            wifi::wlan_link_resolve(&wifi_ptr, &interfaces, live, &low)
+                .map(|l| (l.signal, l.channel))
         });
         let mut cfg = SessionConfig::new(self.log.clone(), self.gamepad.clone());
         cfg.ip = params.ip;
@@ -507,7 +509,10 @@ impl Controller {
         }
         if !keep_wifi {
             self.low_latency.release();
-            if let Some(mut conn) = self.wifi.lock().unwrap().take() {
+            // take() suelta el lock antes de close(): close() ejecuta netsh (perfiles y
+            // SSID previo) y no debe congelar la UI que consulta self.wifi.
+            let pending = self.wifi.lock().unwrap().take();
+            if let Some(mut conn) = pending {
                 conn.close();
             }
         }

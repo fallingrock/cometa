@@ -87,16 +87,29 @@ fn subnet_ip(target_ip: &str) -> Option<String> {
 /// Sin redes de casa ni rutas del usuario: el log se comparte para depurar. El dron sí se ve.
 pub(crate) fn log_safe(text: &str, args: &[String]) -> String {
     let mut out = text.to_string();
+    let mut after_profileparam = false;
     for arg in args {
-        if let Some((key, value)) = arg.split_once('=') {
-            if !value.is_empty()
-                && matches!(key, "name" | "ssid" | "filename")
-                && !value.to_uppercase().starts_with("DJI-")
-            {
-                let replacement = if key == "filename" { "<ruta>" } else { "<red>" };
-                out = out.replace(value, replacement);
+        // `name=`, `ssid=` y `filename=` llevan el valor en el propio argumento; en
+        // `netsh wlan set profileparameter <perfil> ...` el perfil va suelto justo
+        // después. Todo acaba enmascarado para no publicar la red de casa.
+        let replacement = match arg.split_once('=') {
+            Some((key, value)) if matches!(key, "name" | "ssid" | "filename") => {
+                if value.is_empty() || value.to_uppercase().starts_with("DJI-") {
+                    None
+                } else {
+                    Some((value, key == "filename"))
+                }
             }
+            Some(_) => None,
+            None if after_profileparam && !arg.to_uppercase().starts_with("DJI-") => {
+                Some((arg.as_str(), false))
+            }
+            None => None,
+        };
+        if let Some((value, is_path)) = replacement {
+            out = out.replace(value, if is_path { "<ruta>" } else { "<red>" });
         }
+        after_profileparam = arg == "profileparameter";
     }
     out
 }
@@ -1175,31 +1188,48 @@ impl Default for WlanLowLatency {
     }
 }
 
-/// Sonda para el heartbeat de la sesión (solo Windows; None en el resto).
-pub fn wlan_link_probe(
-    managed: Option<&WifiConnection>,
-    session_active: bool,
-    low_latency: &WlanLowLatency,
-) -> Option<WlanLink> {
+/// `netsh wlan show interfaces` de la sonda RF (3 s; solo Windows; None en el resto).
+pub fn wlan_interfaces() -> Option<String> {
     if !cfg!(windows) {
         return None;
     }
     let result = run_netsh(&["show", "interfaces"], Duration::from_secs(3));
-    if result.code != 0 {
-        return None;
-    }
-    if let Some(connection) = managed {
-        connection.rejoin_if_needed(&result.stdout, session_active);
+    (result.code == 0).then_some(result.stdout)
+}
+
+/// Resuelve una captura de `netsh show interfaces` ya obtenida por `wlan_interfaces`.
+///
+/// La toma el Mutex de `WifiConnection` solo aquí, no durante los 3-6 s de netsh: un
+/// Desconectar en ese hueco no espera a la sonda.
+pub fn wlan_link_resolve(
+    managed: &Mutex<Option<WifiConnection>>,
+    interfaces: &str,
+    session_active: bool,
+    low_latency: &WlanLowLatency,
+) -> Option<WlanLink> {
+    if let Some(connection) = managed.lock().unwrap().as_ref() {
+        connection.rejoin_if_needed(interfaces, session_active);
     }
     if session_active {
         low_latency.apply();
     }
-    let info = parse_wlan_link(&result.stdout);
+    let info = parse_wlan_link(interfaces);
     if info.signal.is_some() || info.channel.is_some() {
         Some(info)
     } else {
         None
     }
+}
+
+/// Sonda en un paso (netsh + resolución). El heartbeat de la sesión usa las dos
+/// mitades por separado; esto queda para llamantes que no comparten el Mutex Wi-Fi.
+pub fn wlan_link_probe(
+    managed: &Mutex<Option<WifiConnection>>,
+    session_active: bool,
+    low_latency: &WlanLowLatency,
+) -> Option<WlanLink> {
+    let interfaces = wlan_interfaces()?;
+    wlan_link_resolve(managed, &interfaces, session_active, low_latency)
 }
 
 /// Selftest de firmas wlanapi.dll con un voto neutro.
@@ -2087,8 +2117,9 @@ mod tests {
         set_test_overrides(Some(Arc::new(|_args, _timeout| ok(""))), None);
         let api = FakeWlanApi::new(wlan_list(&[(g1(), 1)]));
         let ll = WlanLowLatency::with_api(api.clone());
-        // En macOS la sonda devuelve None sin tocar netsh (como el original).
-        let result = wlan_link_probe(None, true, &ll);
+        let wifi = Mutex::new(None);
+        // En macOS la sonda no toca netsh ni wlanapi (como el original).
+        let result = wlan_link_probe(&wifi, true, &ll);
         if cfg!(windows) {
             assert!(result.is_some() || true);
             assert!(!api.calls.lock().unwrap().is_empty());
@@ -2097,6 +2128,48 @@ mod tests {
             assert!(api.calls.lock().unwrap().is_empty());
         }
         set_test_overrides(None, None);
+    }
+
+    #[test]
+    fn link_probe_never_holds_the_wifi_lock_across_netsh() {
+        // Antes, `wlan_link_probe` tomaba la guarda del Option y ejecutaba netsh
+        // dentro: un Desconectar en esos 3-6 s esperaba. Ahora la captura de
+        // `show interfaces` va fuera y el lock solo se toca para resolver.
+        let _guard = TEST_LOCK.lock().unwrap();
+        let ll = WlanLowLatency::with_api(FakeWlanApi::new(Vec::new()));
+        let wifi = Mutex::new(None);
+        // Camino sin rejoin (sin conexión gestionada): debe soltar el lock.
+        assert_eq!(wlan_link_resolve(&wifi, "", false, &ll), None);
+        assert!(
+            wifi.try_lock().is_ok(),
+            "la resolución no puede quedarse con el lock"
+        );
+        // Y la captura de netsh se hace aparte, así que la función que la hace
+        // no recibe el lock en absoluto (por firma).
+        let _capture = wlan_interfaces();
+    }
+
+    #[test]
+    fn netsh_log_hides_positional_profile_names() {
+        let args = vec![
+            "set".to_string(),
+            "profileparameter".to_string(),
+            "MiCasa_5G".to_string(),
+            "connectionmode=manual".to_string(),
+        ];
+        let joined = log_safe(&args.join(" "), &args);
+        assert!(joined.contains("profileparameter <red>"), "{joined}");
+        assert!(!joined.contains("MiCasa_5G"));
+        // El dron se sigue viendo y un subcomando no se toma por perfil.
+        let drone = vec![
+            "set".to_string(),
+            "profileparameter".to_string(),
+            "DJI-NEO".to_string(),
+            "connectionmode=auto".to_string(),
+        ];
+        assert!(log_safe(&drone.join(" "), &drone).contains("DJI-NEO"));
+        let show = vec!["show".to_string(), "interfaces".to_string()];
+        assert_eq!(log_safe(&show.join(" "), &show), "show interfaces");
     }
 
     #[test]

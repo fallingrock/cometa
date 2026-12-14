@@ -15,6 +15,7 @@
 //! - Telemetría: mapping 1e7 deg / mm / cm·s⁻¹ → unidades del Snapshot cometa.
 
 use crate::driver::{Capabilities, DriverSession, DroneDriver};
+use crate::drivers::betaflight;
 use crate::flight::{Battery, HomePoint, LinkState, Osd};
 use crate::link_health::{LinkHealth, LinkQuality};
 use crate::session::{Controls, LogSink, SessionConfig, Shared, Snapshot, Stage};
@@ -443,15 +444,9 @@ impl DriverSession for MavlinkSession {
             None
         };
         if refusal.is_none() {
-            if let Some(osd) = &snap.osd {
-                let min_sats = self.shared.controls.lock().unwrap().gps_takeoff_min;
-                if osd.sats < min_sats.min(6) {
-                    refusal = Some(format!(
-                        "GPS débil: {} sats (necesarios {})",
-                        osd.sats, min_sats
-                    ));
-                }
-            }
+            let sats = snap.osd.as_ref().map(|osd| osd.sats);
+            let min_sats = self.shared.controls.lock().unwrap().gps_takeoff_min;
+            refusal = betaflight::gps_refusal(sats, min_sats);
         }
         if let Some(why) = refusal {
             let mut s = self.shared.snapshot.lock().unwrap();
@@ -820,6 +815,13 @@ mod tests {
     use crate::session::LogSink;
     use crate::sticks::NullSticks;
     use std::net::UdpSocket;
+
+    /// MAVLink usa el mismo gate (y el mismo texto) que el FC MSP.
+    #[test]
+    fn takeoff_gps_message_matches_the_applied_threshold() {
+        let why = betaflight::gps_refusal(Some(5), 12).unwrap();
+        assert_eq!(why, "GPS débil: 5 sats (necesarios 6)");
+    }
 
     fn test_log(tag: &str) -> Arc<LogSink> {
         let dir = std::env::temp_dir().join(format!(

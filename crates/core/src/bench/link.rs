@@ -149,6 +149,9 @@ impl FcLink {
             self.refused += 1;
             return Err(LinkError::Refused(code));
         }
+        // Parser limpio: una respuesta atrasada del MISMO comando (sonda anterior,
+        // OSD que repite) no debe darse por la de esta petición.
+        self.parser = MspParser::from_fc();
         let frame = match self.v2 {
             true => encode_v2(code, payload),
             false => encode_v1(code, payload),
@@ -163,7 +166,9 @@ impl FcLink {
         let mut buf = [0u8; 4096];
         loop {
             match self.io.read(&mut buf) {
-                Ok(0) => {}
+                // EOF: el VCP puede devolver 0 al cerrarse. Sin pausa esto es
+                // un busy-spin al 100 % de CPU hasta el plazo.
+                Ok(0) => std::thread::sleep(Duration::from_millis(1)),
                 Ok(n) => {
                     for &b in &buf[..n] {
                         let Ok(Some(pkt)) = self.parser.parse(b) else {
@@ -355,14 +360,29 @@ pub fn classify_open_error(
     OpenError::Other(description.to_string())
 }
 
+/// `raw_os` de un error de serialport: su `ErrorKind::Io` no guarda el número,
+/// así que sale del texto que el SO escribió en la descripción (`os error 5`).
+/// Sin él, un `PermissionDenied` de Unix (EACCES=13) se confundía con «ocupado».
+pub fn raw_os_from_error(kind: &serialport::ErrorKind, description: &str) -> Option<i32> {
+    if matches!(kind, serialport::ErrorKind::NoDevice) {
+        return Some(2); // ENOENT / ERROR_FILE_NOT_FOUND
+    }
+    description.split_once("os error ").and_then(|(_, rest)| {
+        let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        digits.parse().ok()
+    })
+}
+
 /// Abre el puerto de la FC. Es el único `serialport::new` del banco.
 pub fn open(name: &str) -> Result<Box<dyn Transport>, OpenError> {
     let mut port = serialport::new(name, crate::drivers::betaflight::msp::MSP_BAUD)
         .timeout(Duration::from_millis(20))
         .open()
         .map_err(|e| {
-            let (io_kind, raw_os) = match e.kind {
-                serialport::ErrorKind::Io(k) => (Some(k), None),
+            let (io_kind, raw_os) = match &e.kind {
+                serialport::ErrorKind::Io(k) => {
+                    (Some(*k), raw_os_from_error(&e.kind, &e.description))
+                }
                 serialport::ErrorKind::NoDevice => (Some(ErrorKind::NotFound), None),
                 _ => (None, None),
             };
@@ -380,6 +400,8 @@ pub fn open(name: &str) -> Result<Box<dyn Transport>, OpenError> {
 mod tests {
     use super::*;
     use crate::bench::mock::{MockFc, Scenario};
+    use crate::drivers::betaflight::msp::{MspPacket, MspPacketData};
+    use std::collections::VecDeque;
 
     /// Comandos de escritura o peligrosos que nunca deben salir.
     const DANGEROUS: [u16; 14] = [
@@ -447,6 +469,128 @@ mod tests {
         let mut link = FcLink::new(Box::new(fc));
         let d = link.request(cmd::STATUS_EX, REPLY_TIMEOUT).unwrap();
         assert_eq!(super::super::proto::status(&d).unwrap().cycle_us, 309);
+    }
+
+    /// Transporte de test: entrega `pending` en la primera lectura tras el primer
+    /// `write`; después se comporta como un puerto en silencio.
+    struct DiscardFirst {
+        pending: VecDeque<u8>,
+        armed: bool,
+        /// Devolver EOF (Ok(0)) en vez de TimedOut.
+        eof: bool,
+    }
+
+    impl Read for DiscardFirst {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if !self.pending.is_empty() && self.armed {
+                let n = buf.len().min(self.pending.len());
+                for (dst, src) in buf.iter_mut().zip(self.pending.drain(..n)) {
+                    *dst = src;
+                }
+                return Ok(n);
+            }
+            match self.eof {
+                true => Ok(0),
+                false => Err(std::io::Error::from(ErrorKind::TimedOut)),
+            }
+        }
+    }
+
+    impl Write for DiscardFirst {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.armed = true;
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// El parser se reinicia en cada petición. Las tramas que llegan MIENTRAS
+    /// corre el `exchange` se descartan si no son del comando pedido, aunque vengan
+    /// de la petición anterior (p. ej. el eco o un `MSP_DISPLAYPORT` suelto).
+    #[test]
+    fn a_foreign_reply_is_discarded_and_the_real_one_wins() {
+        let mut transport = DiscardFirst {
+            pending: VecDeque::new(),
+            armed: false,
+            eof: false,
+        };
+        // Respuesta atrasada de OTRO comando, seguida de la respuesta buena.
+        for b in reply_bytes(cmd::DISPLAYPORT, &[0x01]).unwrap() {
+            transport.pending.push_back(b);
+        }
+        let expected = reply_bytes(cmd::BATTERY_STATE, &[0xAA, 0xAA]).unwrap();
+        for b in &expected {
+            transport.pending.push_back(*b);
+        }
+        let mut link = FcLink::new(Box::new(transport));
+        assert_eq!(
+            link.request(cmd::BATTERY_STATE, Duration::from_millis(50)),
+            Ok(vec![0xAA, 0xAA]),
+            "solo vale la respuesta del comando pedido"
+        );
+    }
+
+    /// Respuesta del FC (dirección `>`) en MSP v2: `encode_v2` escribe `<` (eco).
+    fn reply_bytes(
+        code: u16,
+        payload: &[u8],
+    ) -> Result<Vec<u8>, msp_protocol::msp::packet::MspPacketParseError> {
+        let pkt = MspPacket {
+            cmd: code,
+            direction: MspPacketDirection::FromFlightController,
+            data: MspPacketData::from(payload),
+        };
+        let mut out = vec![0u8; pkt.packet_size_bytes_v2()];
+        pkt.serialize_v2(&mut out)?;
+        Ok(out)
+    }
+
+    #[test]
+    fn eof_does_not_busy_spin() {
+        // Ok(0) sin pausa quema CPU al 100 % hasta el plazo; con la pausa de 1 ms
+        // el hilo duerme y el resultado sigue siendo un timeout limpio.
+        let transport = DiscardFirst {
+            pending: VecDeque::new(),
+            armed: false,
+            eof: true,
+        };
+        let mut link = FcLink::new(Box::new(transport));
+        let t0 = Instant::now();
+        assert_eq!(
+            link.request(cmd::FC_VARIANT, Duration::from_millis(20)),
+            Err(LinkError::Timeout(cmd::FC_VARIANT))
+        );
+        assert!(t0.elapsed() >= Duration::from_millis(20));
+    }
+
+    #[test]
+    fn raw_os_error_is_recovered_from_the_description() {
+        let io = |e: std::io::Error| serialport::ErrorKind::Io(e.kind());
+        let denied = io(std::io::Error::from_raw_os_error(5));
+        assert_eq!(
+            raw_os_from_error(&denied, "Access is denied. (os error 5)"),
+            Some(5)
+        );
+        // Sin número en el texto no hay código que clasificar.
+        let eacces = io(std::io::Error::new(
+            ErrorKind::PermissionDenied,
+            "permission denied",
+        ));
+        assert_eq!(raw_os_from_error(&eacces, "Permission denied"), None);
+        // Windows: SHARING_VIOLATION (32) y ERROR_BUSY (170) llegan en el texto.
+        for code in [5, 16, 32, 170] {
+            let text = format!("X (os error {code})");
+            assert_eq!(raw_os_from_error(&denied, &text), Some(code));
+            let err = classify_open_error(
+                "COM4",
+                Some(ErrorKind::PermissionDenied),
+                raw_os_from_error(&denied, &text),
+                &text,
+            );
+            assert!(err.is_busy(), "os error {code} debe ser «ocupado»");
+        }
     }
 
     #[test]

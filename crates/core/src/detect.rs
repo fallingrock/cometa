@@ -1482,6 +1482,26 @@ mod tests {
         assert!(runs >= 2, "se esperaban al menos 2 inferencias, hay {runs}");
     }
 
+    /// Compilar una sesión DirectML junto a una `Run()` viva también tumba el
+    /// driver AMD: el `commit_from_file` de después del calentamiento va bajo el
+    /// mismo candado, igual que el `preload` que corre en paralelo.
+    #[test]
+    fn every_session_commit_is_serialized() {
+        let src = include_str!("detect.rs");
+        let cuerpo = src.split("#[cfg(test)]").next().unwrap_or(src);
+        let idx = cuerpo
+            .match_indices("commit_from_file")
+            .map(|(i, _)| i)
+            .next()
+            .expect("debe haber un commit_from_file");
+        let ventana = &cuerpo[..idx];
+        let ventana = &ventana[ventana.len().saturating_sub(400)..];
+        assert!(
+            ventana.contains("infer_lock()"),
+            "commit_from_file fuera de infer_lock"
+        );
+    }
+
     /// El catálogo nunca debe impedir arrancar: sin manifest usa el embebido.
     /// Se fuerza con COMETA_MANIFEST a una ruta inexistente.
     #[test]

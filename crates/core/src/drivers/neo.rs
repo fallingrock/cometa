@@ -743,17 +743,22 @@ impl Session {
     /// Aterrizaje seguro por throttle mínimo sostenido. Sin exigir neutral ni control_ready;
     /// en SEGURO, solo con OSD positivo de motores en marcha.
     pub fn request_land(&self) {
-        let snap = self.snapshot();
-        if snap.dry && !snap.motors_running() {
-            self.set_status(
-                "Aterrizaje bloqueado: SEGURO activo y el OSD no dice motores en marcha",
-            );
+        let dry = self.shared.controls.lock().unwrap().dry;
+        if let Some(why) = Session::land_refusal(dry, self.snapshot().motors_running()) {
+            self.set_status(why);
             self.shared
                 .log
                 .info("[vuelo] aterrizaje bloqueado: SEGURO sin motores en marcha en el OSD");
             return;
         }
         self.push(Action::Land);
+    }
+
+    /// Precondición única de aterrizaje (UI, mando y RTH): el texto que ve el piloto
+    /// no puede divergir entre caminos.
+    fn land_refusal(dry: bool, motors_running: bool) -> Option<&'static str> {
+        (dry && !motors_running)
+            .then_some("Aterrizaje bloqueado: SEGURO activo y el OSD no dice motores en marcha")
     }
 
     /// Como request_land; FORZAR no está probado en vuelo (C7).
@@ -2912,9 +2917,9 @@ impl Engine {
     }
 
     fn request_land_internal(&mut self) {
-        if self.sh.controls.lock().unwrap().dry && !self.motors_running() {
-            self.st.status_text =
-                "Aterrizaje bloqueado: SEGURO activo y el OSD no dice motores en marcha".into();
+        let dry = self.sh.controls.lock().unwrap().dry;
+        if let Some(why) = Session::land_refusal(dry, self.motors_running()) {
+            self.st.status_text = why.into();
             self.log("[vuelo] aterrizaje bloqueado: SEGURO sin motores en marcha en el OSD");
             return;
         }
@@ -2957,7 +2962,9 @@ impl Engine {
                 }
                 Action::Land | Action::ForceLand => {
                     let dry = self.sh.controls.lock().unwrap().dry;
-                    if dry && !self.motors_running() {
+                    // Misma precondición que la orden: si SEGURO cambió entre pedirla y
+                    // ejecutarla, se descarta con el mismo texto que vería el piloto.
+                    if Session::land_refusal(dry, self.motors_running()).is_some() {
                         self.log(
                             "[vuelo] aterrizaje descartado: SEGURO activado antes de ejecutarlo",
                         );
@@ -3069,12 +3076,6 @@ impl Engine {
             return;
         };
         // Un rechazo del FC manda: no se insiste hasta una orden nueva.
-        if self.st.takeoff_refused {
-            self.st.takeoff_deadline = None;
-            return;
-        }
-        // Un rechazo del FC manda: no se insiste sin una nueva orden del piloto.
-        // La orden nueva (request_takeoff_internal) es quien limpia el flag.
         if self.st.takeoff_refused {
             self.st.takeoff_deadline = None;
             return;
@@ -4810,6 +4811,27 @@ mod safety_tests {
             }
         }
         assert!(found);
+    }
+
+    /// UI y mando comparten precondición y texto: SEGURO sin motores bloquea igual
+    /// por los dos caminos.
+    #[test]
+    fn ui_and_pad_landing_share_the_same_guard() {
+        let mut eng = ready_engine(Arc::new(NullSticks));
+        eng.sh.controls.lock().unwrap().dry = true;
+        eng.request_land_internal();
+        let blocked = "Aterrizaje bloqueado: SEGURO activo y el OSD no dice motores en marcha";
+        assert_eq!(eng.st.status_text, blocked);
+        assert!(eng.sh.controls.lock().unwrap().pending.is_empty());
+
+        // Con motores en el OSD sí encola el aterrizaje y limpia el despegue.
+        eng.st.osd = Some(osd_with(true, 0, 12));
+        eng.st.takeoff_deadline = Some(Instant::now());
+        eng.request_land_internal();
+        let pending = eng.sh.controls.lock().unwrap().pending.len();
+        assert_eq!(pending, 1);
+        assert!(eng.st.pilot_descent_at.is_some());
+        assert!(eng.st.takeoff_deadline.is_none());
     }
 
     #[test]

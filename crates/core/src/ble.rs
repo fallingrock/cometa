@@ -261,10 +261,8 @@ pub(crate) struct AdvInfo {
 
 pub(crate) fn candidate_from_adv(adv: &AdvInfo) -> Option<BleCandidate> {
     let name = adv.name.trim().to_string();
-    let has_fff0 = adv
-        .service_uuids
-        .iter()
-        .any(|u| u.to_ascii_lowercase() == SERVICE_UUID);
+    // Según la pila, el UUID llega completo (`0000fff0-…`) o como 16 bits (`fff0`).
+    let has_fff0 = adv.service_uuids.iter().any(|u| is_fff0_uuid(u));
     let name_upper = name.to_uppercase();
     if !(has_fff0 || adv.has_dji_mfr || name_upper.contains("NEO") || name_upper.contains("DJI")) {
         return None;
@@ -280,6 +278,13 @@ pub(crate) fn candidate_from_adv(adv: &AdvInfo) -> Option<BleCandidate> {
         has_fff0,
         has_dji_mfr: adv.has_dji_mfr,
     })
+}
+
+/// Servicio FFF0 por 16 bits (`fff0` / `0xfff0`) o completo de 128 bits.
+fn is_fff0_uuid(uuid: &str) -> bool {
+    let u = uuid.trim().to_ascii_lowercase();
+    let u = u.strip_prefix("0x").unwrap_or(&u);
+    u == "fff0" || u == SERVICE_UUID
 }
 
 fn is_clear_neo(candidate: &BleCandidate) -> bool {
@@ -1251,6 +1256,18 @@ mod tests {
         let mut no_rssi = adv("FF", "NEO", &[], true);
         no_rssi.rssi = None;
         assert_eq!(candidate_from_adv(&no_rssi).unwrap().rssi, -127);
+    }
+
+    #[test]
+    fn fff0_service_matches_short_and_full_uuid() {
+        // Algunas pilas anuncian el servicio solo por su 16 bits.
+        for uuid in ["fff0", "FFF0", "0xFFF0", SERVICE_UUID] {
+            let c = candidate_from_adv(&adv("AA", "", &[uuid], false)).unwrap();
+            assert!(c.has_fff0, "{uuid} debe reconocerse como FFF0");
+        }
+        // Otro servicio no convierte un dispositivo anónimo en candidato.
+        assert!(candidate_from_adv(&adv("AA", "", &["fff1"], false)).is_none());
+        assert!(!is_fff0_uuid("0000fff1-0000-1000-8000-00805f9b34fb"));
     }
 
     #[derive(Clone, Copy, PartialEq)]

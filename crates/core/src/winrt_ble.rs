@@ -100,6 +100,10 @@ pub struct WinRtLink {
     /// MTU negociada menos los 3 B de cabecera ATT (mínimo 20).
     pub max_write: usize,
     tokens: Vec<i64>,
+    /// El objeto WinRT de la conexión. El `Drop` quiere cerrar accesorios → sesión
+    /// → device, pero el orden de guardado es el inverso, así que `device` va
+    /// delante. Sin cierre, WinRT mantiene el enlace vivo al acabar el pairing.
+    device: BluetoothLEDevice,
     session: GattSession,
 }
 
@@ -224,6 +228,7 @@ impl WinRtLink {
                 notifier,
                 max_write: mtu.saturating_sub(3).max(20),
                 tokens: vec![token],
+                device,
                 session,
             },
             sys_rx,
@@ -232,6 +237,9 @@ impl WinRtLink {
 
     fn stop(&self) {
         let _ = self.session.SetMaintainConnection(false);
+        // Cerrar la sesión GATT suelta el enlace ya; el device se libera al caer
+        // el último Arc (WinRtWriter aún lo tiene prestado durante el pairing).
+        let _ = self.session.Close();
     }
 }
 
@@ -240,6 +248,10 @@ impl Drop for WinRtLink {
         for t in self.tokens.drain(..) {
             let _ = self.notifier.RemoveValueChanged(t);
         }
+        // Mantener la conexión hasta aquí ataba el aviso «BLE conectado» al Neo.
+        let _ = self.session.SetMaintainConnection(false);
+        let _ = self.session.Close();
+        let _ = self.device.Close();
     }
 }
 
@@ -395,6 +407,11 @@ pub fn pair_and_get_wifi(
                 }
                 Err(e) => {
                     out = Err(e.msg().to_string());
+                    // Se cierra ESTA sesión ya, no cuando la sustituya la siguiente:
+                    // si no, el Neo queda con un GATT abierto durante el reintento.
+                    if let Ok(l) = link.lock() {
+                        l.stop();
+                    }
                     if idx + 1 < candidates.len() {
                         emit(&on_status, "ble_retry", "BLE: probando otro candidato...");
                     }

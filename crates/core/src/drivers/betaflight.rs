@@ -53,6 +53,16 @@ const AUX_ARM_CHANNEL: usize = 4;
 /// µs del canal ARM: >1800 arma, <=1000 desarma.
 const ARM_US_ON: u16 = 1900;
 const ARM_US_OFF: u16 = 1000;
+/// Tope de sats para despegar por MSP/MAVLink (el Neo mantiene su umbral propio).
+const GPS_TAKEOFF_CAP: u8 = 6;
+
+/// Gate GPS del despegue de los FC MSP/MAVLink; comparte umbral y texto con ambos.
+pub(crate) fn gps_refusal(sats: Option<u8>, min_sats: u8) -> Option<String> {
+    // El MSP/MAVLink no puede respetar 12 sats como el Neo: el umbral REAL es 6.
+    let need = min_sats.min(GPS_TAKEOFF_CAP);
+    let sats = sats?;
+    (sats < need).then(|| format!("GPS débil: {sats} sats (necesarios {need})"))
+}
 
 // ---------------------------------------------------------------------------
 // Driver (fábrica)
@@ -448,15 +458,9 @@ impl BetaflightSession {
             None
         };
         if refusal.is_none() {
-            if let Some(osd) = &snap.osd {
-                let min_sats = self.shared.controls.lock().unwrap().gps_takeoff_min;
-                if osd.sats < min_sats.min(6) {
-                    refusal = Some(format!(
-                        "GPS débil: {} sats (necesarios {})",
-                        osd.sats, min_sats
-                    ));
-                }
-            }
+            let sats = snap.osd.as_ref().map(|osd| osd.sats);
+            let min_sats = self.shared.controls.lock().unwrap().gps_takeoff_min;
+            refusal = gps_refusal(sats, min_sats);
         }
         if let Some(why) = refusal {
             let mut s = self.shared.snapshot.lock().unwrap();
@@ -987,6 +991,27 @@ mod tests;
 #[cfg(test)]
 mod disarm_tests {
     use super::*;
+
+    /// El texto dice el umbral REAL aplicado (6), no el ajuste del Neo (12).
+    #[test]
+    fn gps_refusal_reports_the_threshold_it_applies() {
+        let why = gps_refusal(Some(5), 12).expect("5 < 6 debe bloquear");
+        assert_eq!(why, "GPS débil: 5 sats (necesarios 6)");
+        assert!(
+            !why.contains("12"),
+            "no puede anunciar un umbral que no aplica"
+        );
+        assert!(
+            gps_refusal(Some(6), 12).is_none(),
+            "6 sats es justo el mínimo"
+        );
+        assert!(
+            gps_refusal(Some(3), 4).is_some(),
+            "min_sats menor también cuenta"
+        );
+        assert!(gps_refusal(Some(4), 4).is_none());
+        assert!(gps_refusal(None, 12).is_none(), "sin OSD no hay gate aquí");
+    }
 
     /// Al cerrar con el FC armado NO se manda disarm: cortaría motores en el
     /// aire. Es la diferencia entre cerrar la app y matar un vuelo.
