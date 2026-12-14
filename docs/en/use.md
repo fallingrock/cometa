@@ -69,6 +69,8 @@ With an HDMI input, **R** or controller **X** captures clean and annotated video
 
 **F4 → Missions** shows session history, photographs, HiDPI offline vector maps (up to **House · z15** for the visible area), 1K–8K stitched WMS orthophotos (JPEG/PNG, exportable and deletable from **Saved maps**), and local PDF (with sharpest WMS or offline vector fallback) and GeoJSON exports. You can download the whole of Spain or the visible area for use without a connection. [Coverage and data locations](../field-preview.md#review-a-mission-offline).
 
+In **Saved maps**, export a sheet as PNG or JPEG. The preview adapts to your GPU. The file keeps the original resolution. Keep the image, its matching world file (`.pgw` for PNG or `.jgw` for JPEG) and the `.prj` file together when importing them into a GIS.
+
 In **F4 → Missions → Charts**, choose **Open CSV…** and open the [example log](../examples/oaks.csv). Click the spike at **03:14**. The aircraft is at 26.8 m with 74% battery. The last telemetry sample is 74 ms old. Video latency is a separate measurement. Missing readings leave gaps.
 
 ![Charts at the same instant in a 4 minute 32 second session](../img/readme/charts-en.webp)

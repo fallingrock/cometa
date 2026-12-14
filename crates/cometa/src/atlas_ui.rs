@@ -25,9 +25,9 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 type SheetJob = (
-    u64,
+    String,
     Arc<Transfer>,
-    JoinHandle<Result<(Sheet, image::RgbImage), String>>,
+    JoinHandle<Result<(Sheet, egui::ColorImage), String>>,
 );
 type Selection = (Mission, Vec<Thumb>);
 type Thumb = Option<(PathBuf, egui::ColorImage)>;
@@ -121,6 +121,7 @@ impl Center {
         }));
     }
     fn poll(&mut self, ctx: &egui::Context) {
+        self.map.preview_limit = preview_limit(ctx);
         if self.refresh && self.loading.is_none() {
             self.loading = Some(std::thread::spawn(
                 || mission::history(&cred::flights_dir()),
@@ -254,7 +255,7 @@ pub struct Map {
     format: SheetFormat,
     visible_zone: bool,
     wms_open: bool,
-    load_gen: u64,
+    preview_limit: u32,
     loading: Option<SheetJob>,
     error: String,
     export_note: String,
@@ -288,7 +289,7 @@ impl Map {
             format: layer.default_format(),
             visible_zone: false,
             wms_open: false,
-            load_gen: 0,
+            preview_limit: atlas::PX_2K,
             loading: None,
             error: String::new(),
             export_note: String::new(),
@@ -336,12 +337,20 @@ impl Map {
     }
     fn go(&mut self, area: Area) {
         self.frame_track = false;
-        self.sheet = None;
+        self.clear_sheet();
         self.location = None;
         self.center = area.center();
         self.frame_area = Some(area);
     }
+    fn clear_sheet(&mut self) {
+        if let Some((_, tx, _)) = self.loading.take() {
+            tx.cancel();
+        }
+        self.sheet = None;
+        self.error.clear();
+    }
     pub fn fit(&mut self, m: &Mission) {
+        self.clear_sheet();
         self.frame_area = None;
         self.frame_track = true;
         if let Some((lo, hi)) = report::bounds(m) {
@@ -359,7 +368,7 @@ impl Map {
         }
     }
     fn load(&mut self, sheet: Sheet, online: bool) {
-        self.error.clear();
+        self.clear_sheet();
         self.export_note.clear();
         self.layer = sheet.layer;
         self.px = if sheet.width >= atlas::PX {
@@ -368,11 +377,8 @@ impl Map {
             sheet.layer.default_px()
         };
         self.format = sheet.effective_format();
-        self.load_gen += 1;
-        let gen = self.load_gen;
-        if let Some((_, active_tx, _)) = self.loading.take() {
-            active_tx.cancel();
-        }
+        let key = sheet.cache_key();
+        let limit = self.preview_limit;
         let root = self.root.clone();
         let tx = Arc::new(Transfer::default());
         let job_tx = tx.clone();
@@ -383,38 +389,49 @@ impl Map {
             } else {
                 sheet.cached(&root)?
             };
-            Ok((sheet, rgb))
+            job_tx.check()?;
+            Ok((sheet, map_preview(rgb, limit)))
         });
-        self.loading = Some((gen, tx, handle));
+        self.loading = Some((key, tx, handle));
     }
-    /// Polls jobs; `true` when anything changed (cache, sheet, export) and the
-    /// caller should bump its revision counter.
-    fn poll(&mut self, ui: &Ui) -> bool {
-        let mut revised = false;
-        if self.exporting.as_ref().is_some_and(|j| j.is_finished()) {
-            let job = self.exporting.take().unwrap();
-            match job
-                .join()
-                .unwrap_or_else(|_| Err("Error de exportación".into()))
-            {
-                Ok((note, _)) => {
-                    self.error.clear();
-                    self.export_note = note;
-                    revised = true;
-                }
-                Err(e) => {
-                    self.export_note.clear();
-                    self.error = e;
-                }
+    pub(crate) fn is_exporting(&self) -> bool {
+        self.exporting.is_some()
+    }
+    /// Both map views share a single export. A switch of view must not launch
+    /// a second encoder writing to the same image and sidecars.
+    pub(crate) fn poll_export(&mut self, ctx: &egui::Context) -> Option<Result<String, String>> {
+        if !self.exporting.as_ref()?.is_finished() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(80));
+            return None;
+        }
+        let result = self
+            .exporting
+            .take()?
+            .join()
+            .unwrap_or_else(|_| Err(t("Error de exportación").into()))
+            .map(|(name, _)| format!("{} · {name}", t("Mapa exportado")));
+        match &result {
+            Ok(note) => {
+                self.error.clear();
+                self.export_note.clone_from(note);
+            }
+            Err(e) => {
+                self.export_note.clear();
+                self.error.clone_from(e);
             }
         }
+        Some(result)
+    }
+    fn poll(&mut self, ui: &Ui) -> bool {
+        self.preview_limit = preview_limit(ui.ctx());
+        let mut revised = matches!(self.poll_export(ui.ctx()), Some(Ok(_)));
         if self
             .loading
             .as_ref()
             .is_some_and(|(_, _, t)| t.is_finished())
         {
-            let (gen, _, handle) = self.loading.take().unwrap();
-            if gen != self.load_gen {
+            let (_, tx, handle) = self.loading.take().unwrap();
+            if tx.check().is_err() {
                 return revised;
             }
             match handle
@@ -422,25 +439,16 @@ impl Map {
                 .unwrap_or_else(|_| Err("Error de mapa".into()))
             {
                 Ok((s, img)) => {
-                    let max_side = ui.ctx().input(|i| i.max_texture_side).max(1024) as u32;
-                    let (w, h, raw) = fit_rgb_for_texture(img, max_side);
                     let options = egui::TextureOptions::LINEAR
                         .with_mipmap_mode(Some(egui::TextureFilter::Linear));
-                    self.sheet = Some((
-                        s,
-                        ui.ctx().load_texture(
-                            "cached-map",
-                            egui::ColorImage::from_rgb([w, h], &raw),
-                            options,
-                        ),
-                    ));
+                    self.sheet = Some((s, ui.ctx().load_texture("cached-map", img, options)));
                     self.cache = atlas::list(&self.root);
                     revised = true;
                 }
                 Err(e) => self.error = e,
             }
         }
-        if self.loading.is_some() || self.exporting.is_some() {
+        if self.loading.is_some() {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(80));
         }
@@ -509,7 +517,7 @@ impl Map {
             )
             .clicked()
             {
-                self.sheet = None;
+                self.clear_sheet();
             }
             for (lbl, layer) in [
                 (Layer::Satellite.label(), Layer::Satellite),
@@ -663,6 +671,7 @@ impl Map {
         if self.cache.is_empty() {
             return;
         }
+        let can_export = !self.is_exporting();
         let mut open_sheet = None;
         let mut export_req: Option<(Sheet, SheetFormat)> = None;
         let mut delete_req: Option<Sheet> = None;
@@ -692,10 +701,14 @@ impl Map {
                     if widgets::toolbar_button(ui, "Abrir", Kind::Normal, true).clicked() {
                         open_sheet = Some(sheet.clone());
                     }
-                    if widgets::toolbar_button(ui, "Exportar PNG", Kind::Normal, true).clicked() {
+                    if widgets::toolbar_button(ui, "Exportar PNG", Kind::Normal, can_export)
+                        .clicked()
+                    {
                         export_req = Some((sheet.clone(), SheetFormat::Png));
                     }
-                    if widgets::toolbar_button(ui, "Exportar JPEG", Kind::Normal, true).clicked() {
+                    if widgets::toolbar_button(ui, "Exportar JPEG", Kind::Normal, can_export)
+                        .clicked()
+                    {
                         export_req = Some((sheet.clone(), SheetFormat::Jpeg));
                     }
                     if self.confirm_delete.as_deref() == Some(&key) {
@@ -724,10 +737,12 @@ impl Map {
             self.export_sheet_to_disk(&sheet, fmt);
         }
         if let Some(sheet) = delete_req {
-            self.remove_saved_sheet(&sheet);
+            if let Err(e) = self.remove_saved_sheet(&sheet) {
+                self.error = e;
+            }
         }
     }
-    fn export_sheet_to_disk(&mut self, sheet: &Sheet, fmt: SheetFormat) {
+    pub(crate) fn export_sheet_to_disk(&mut self, sheet: &Sheet, fmt: SheetFormat) {
         // 8K PNG en hilo de fondo: la UI no se congela (antes, bloqueo de frames).
         if self.exporting.is_some() {
             self.export_note = t("Exportación en curso…").into();
@@ -742,25 +757,31 @@ impl Map {
             .to_string();
         self.export_note = t("Exportando…").into();
         let owned = sheet.clone();
+        let root = self.root.clone();
         self.exporting = Some(std::thread::spawn(move || {
-            atlas::export_sheet(&sheet_dir(&path), &owned, &path, fmt).map(|bytes| (name, bytes))
+            atlas::export_sheet(&root, &owned, &path, fmt).map(|bytes| (name, bytes))
         }));
     }
-    fn remove_saved_sheet(&mut self, sheet: &Sheet) {
-        match atlas::delete_sheet(&self.root, sheet) {
-            Ok(()) => {
-                if self
-                    .sheet
-                    .as_ref()
-                    .is_some_and(|(active, _)| active.cache_key() == sheet.cache_key())
-                {
-                    self.sheet = None;
-                }
-                self.cache = atlas::list(&self.root);
-                self.error.clear();
-            }
-            Err(e) => self.error = e,
+    pub(crate) fn remove_saved_sheet(&mut self, sheet: &Sheet) -> Result<(), String> {
+        let key = sheet.cache_key();
+        if self
+            .loading
+            .as_ref()
+            .is_some_and(|(active, _, _)| *active == key)
+        {
+            self.clear_sheet();
         }
+        atlas::delete_sheet(&self.root, sheet)?;
+        if self
+            .sheet
+            .as_ref()
+            .is_some_and(|(active, _)| active.cache_key() == key)
+        {
+            self.sheet = None;
+        }
+        self.reload_cache();
+        self.error.clear();
+        Ok(())
     }
     fn planned_sheet(&self) -> Sheet {
         planned_sheet(
@@ -1068,21 +1089,28 @@ fn planned_sheet(
     Sheet::from_center(layer, center, span, px, format)
 }
 
-/// Carpeta contenedora de una ruta de exportación (los hilos no capturan &self).
-fn sheet_dir(path: &Path) -> PathBuf {
-    path.parent().map(Path::to_path_buf).unwrap_or_default()
+pub(crate) fn preview_limit(ctx: &egui::Context) -> u32 {
+    ctx.input(|i| i.max_texture_side)
+        .clamp(1, atlas::PX_4K as usize) as u32
+}
+
+/// CPU work belongs on the loading thread. This limits only the preview.
+/// Exports and analyses always read the full, unmodified sheet.
+pub(crate) fn map_preview(img: image::RgbImage, max_side: u32) -> egui::ColorImage {
+    let (w, h, raw) = fit_rgb_for_texture(img, max_side);
+    egui::ColorImage::from_rgb([w, h], &raw)
 }
 
 fn fit_rgb_for_texture(img: image::RgbImage, max_side: u32) -> (usize, usize, Vec<u8>) {
     let (w, h) = img.dimensions();
-    let max_side = max_side.max(64);
+    let max_side = max_side.max(1);
     if w <= max_side && h <= max_side {
         return (w as usize, h as usize, img.into_raw());
     }
     let scale = (max_side as f64 / w.max(h) as f64).min(1.);
     let nw = ((w as f64 * scale).round() as u32).clamp(1, max_side);
     let nh = ((h as f64 * scale).round() as u32).clamp(1, max_side);
-    let resized = image::imageops::resize(&img, nw, nh, image::imageops::FilterType::Triangle);
+    let resized = image::imageops::thumbnail(&img, nw, nh);
     (nw as usize, nh as usize, resized.into_raw())
 }
 
@@ -1281,6 +1309,73 @@ mod tests {
         assert_eq!((w2, h2), (4096, 4096));
         assert_eq!(raw2.len(), 4096 * 4096 * 3);
     }
+    #[test]
+    fn changing_areas_discards_a_late_sheet_even_when_it_is_already_decoded() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut map = Map::default();
+        map.root = dir.path().to_path_buf();
+        map.preview_limit = 128;
+        let sheet = Sheet::from_center(Layer::Aerial, [0., 0.], 500., 256, SheetFormat::Png);
+        image::RgbImage::new(256, 256)
+            .save_with_format(
+                sheet.base(&map.root).with_extension("map"),
+                image::ImageFormat::Png,
+            )
+            .unwrap();
+        map.load(sheet, false);
+        let (_, tx, handle) = map.loading.as_ref().unwrap();
+        let tx = tx.clone();
+        let start = std::time::Instant::now();
+        while !handle.is_finished() {
+            assert!(start.elapsed().as_secs() < 5);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        map.go(offline::spain());
+        assert!(tx.check().is_err());
+        assert!(map.loading.is_none() && map.sheet.is_none());
+    }
+
+    #[test]
+    fn saved_sheet_exports_from_the_cache_to_a_separate_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut map = Map::default();
+        map.root = dir.path().join("mapas sin conexión");
+        std::fs::create_dir_all(&map.root).unwrap();
+        let sheet = Sheet::from_center(
+            Layer::Aerial,
+            atlas::project([40.4168, -3.7038]),
+            4000.,
+            256,
+            SheetFormat::Png,
+        );
+        let source = sheet.base(&map.root).with_extension("map");
+        let original = image::RgbImage::from_pixel(256, 256, image::Rgb([37, 89, 11]));
+        original
+            .save_with_format(&source, image::ImageFormat::Png)
+            .unwrap();
+        let before = std::fs::read(&source).unwrap();
+        for fmt in [SheetFormat::Png, SheetFormat::Jpeg] {
+            map.export_sheet_to_disk(&sheet, fmt);
+            let (_, bytes) = map.exporting.take().unwrap().join().unwrap().unwrap();
+            let out = export_output_path(&map.root.join("exports"), &sheet, fmt);
+            assert_eq!(std::fs::metadata(&out).unwrap().len(), bytes);
+            let img = image::open(&out).unwrap().to_rgb8();
+            assert_eq!(img.dimensions(), original.dimensions());
+            if fmt == SheetFormat::Png {
+                assert_eq!(img, original);
+            }
+            assert!(out.with_extension("prj").is_file());
+            let ext = if fmt == SheetFormat::Png {
+                "pgw"
+            } else {
+                "jgw"
+            };
+            let world = std::fs::read_to_string(out.with_extension(ext)).unwrap();
+            assert_eq!(world.lines().count(), 6);
+            assert_eq!(std::fs::read(&source).unwrap(), before);
+        }
+    }
+
     #[test]
     fn export_path_uses_width_and_format_extension() {
         let madrid = atlas::project([40.4168, -3.7038]);

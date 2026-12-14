@@ -3,6 +3,7 @@
 //! planificador de misiones con perfil de elevación + subida MAVLink y análisis forestal.
 mod plans;
 use crate::app::{open_path, CometaApp};
+use crate::atlas_ui::{map_preview, preview_limit};
 use crate::i18n::t;
 use crate::mission::Mission;
 use crate::offline;
@@ -72,56 +73,47 @@ struct CachedTex {
     bytes: usize,
 }
 
-type SheetLoadMsg = (String, Result<(Sheet, image::RgbImage), String>);
+type TextureJob = JoinHandle<Result<(Sheet, egui::ColorImage), String>>;
 
-/// Caché LRU de texturas de hojas ortofoto en GPU (máx. 8 hojas y ≤ 256 MB).
+/// Divide the cache between the visible sheets, including the mip pyramid.
+/// The downloaded sheet keeps its original resolution for export and analysis.
+fn sheet_limit(max_side: u32, visible: usize) -> u32 {
+    let count = visible.clamp(1, MAX_TEX_SHEETS);
+    let pixels = MAX_TEX_BYTES / count * 3 / 16;
+    max_side.min(pixels.isqrt() as u32).max(1)
+}
+
+/// LRU texture cache. Only one large decode may be pending. Evicting a key
+/// drops its private result, so a deleted sheet can never reappear.
+#[derive(Default)]
 struct SheetTextureCache {
     entries: HashMap<String, CachedTex>,
     order: VecDeque<String>,
     total_bytes: usize,
-    inflight: HashSet<String>,
-    tx: mpsc::Sender<SheetLoadMsg>,
-    rx: mpsc::Receiver<SheetLoadMsg>,
-}
-
-impl Default for SheetTextureCache {
-    fn default() -> Self {
-        let (tx, rx) = mpsc::channel();
-        Self {
-            entries: HashMap::new(),
-            order: VecDeque::new(),
-            total_bytes: 0,
-            inflight: HashSet::new(),
-            tx,
-            rx,
-        }
-    }
+    inflight: Option<(String, TextureJob)>,
+    failed: HashSet<String>,
 }
 
 impl SheetTextureCache {
-    fn poll(&mut self, ctx: &egui::Context) -> bool {
-        let mut changed = false;
-        let max_side = ctx.input(|i| i.max_texture_side).max(1024) as u32;
-        while let Ok((key, res)) = self.rx.try_recv() {
-            self.inflight.remove(&key);
-            if let Ok((sheet, img)) = res {
-                let (w, h, raw) = fit_rgb(img, max_side);
-                let bytes = w * h * 4;
-                let opts = egui::TextureOptions::LINEAR
-                    .with_mipmap_mode(Some(egui::TextureFilter::Linear));
-                let tex = ctx.load_texture(
-                    format!("studio-sheet-{key}"),
-                    egui::ColorImage::from_rgb([w, h], &raw),
-                    opts,
-                );
-                self.insert(key, CachedTex { sheet, tex, bytes });
-                changed = true;
-            }
+    fn poll(&mut self, ctx: &egui::Context) -> Result<bool, String> {
+        let Some((_, job)) = &self.inflight else {
+            return Ok(false);
+        };
+        if !job.is_finished() {
+            return Ok(false);
         }
-        if !self.inflight.is_empty() {
-            ctx.request_repaint_after(Duration::from_millis(60));
-        }
-        changed
+        let (key, job) = self.inflight.take().unwrap();
+        let Ok(Ok((sheet, image))) = job.join() else {
+            // Do not decode a corrupt file every frame. Reopening the studio,
+            // deleting the sheet or downloading again allows a fresh attempt.
+            self.failed.insert(key);
+            return Err(t("Error de mapa").to_owned());
+        };
+        let bytes = (image.pixels().len() * 16).div_ceil(3);
+        let opts = egui::TextureOptions::LINEAR.with_mipmap_mode(Some(egui::TextureFilter::Linear));
+        let tex = ctx.load_texture("studio-sheet", image, opts);
+        self.insert(key, CachedTex { sheet, tex, bytes });
+        Ok(true)
     }
 
     fn insert(&mut self, key: String, item: CachedTex) {
@@ -144,23 +136,25 @@ impl SheetTextureCache {
         self.entries.insert(key, item);
     }
 
-    fn request(&mut self, sheet: &Sheet, root: &Path) {
+    fn request(&mut self, sheet: &Sheet, root: &Path, limit: u32) {
         let key = sheet.cache_key();
-        if self.entries.contains_key(&key) {
-            self.touch(&key);
+        if let Some(entry) = self.entries.get(&key) {
+            if entry.tex.resolution()[0] == sheet.width.clamp(256, atlas::PX_8K).min(limit) as usize
+            {
+                self.touch(&key);
+                return;
+            }
+        }
+        if self.inflight.is_some() || self.failed.contains(&key) {
             return;
         }
-        if self.inflight.contains(&key) || self.inflight.len() >= 3 {
-            return;
-        }
-        self.inflight.insert(key.clone());
-        let s = sheet.clone();
+        let sheet = sheet.clone();
         let dir = root.to_path_buf();
-        let tx = self.tx.clone();
-        std::thread::spawn(move || {
-            let res = s.cached(&dir).map(|rgb| (s, rgb));
-            let _ = tx.send((key, res));
+        let job = std::thread::spawn(move || {
+            let rgb = sheet.cached(&dir)?;
+            Ok((sheet, map_preview(rgb, limit)))
         });
+        self.inflight = Some((key, job));
     }
 
     fn touch(&mut self, key: &str) {
@@ -176,6 +170,10 @@ impl SheetTextureCache {
     }
 
     fn evict(&mut self, key: &str) {
+        if self.inflight.as_ref().is_some_and(|(k, _)| k == key) {
+            self.inflight = None;
+        }
+        self.failed.remove(key);
         if let Some(prev) = self.entries.remove(key) {
             self.total_bytes = self.total_bytes.saturating_sub(prev.bytes);
             self.order.retain(|k| k != key);
@@ -224,7 +222,13 @@ struct DemPack {
     path: PathBuf,
     label: String,
 }
-type ForestJob = JoinHandle<Result<VegetationMap, String>>;
+struct ForestPreview {
+    sheet: Sheet,
+    cover: GreenCover,
+    png: PathBuf,
+    image: egui::ColorImage,
+}
+type ForestJob = JoinHandle<Result<ForestPreview, String>>;
 
 struct VegetationLayer {
     sheet: Sheet,
@@ -390,12 +394,14 @@ impl Drop for MapStudio {
 impl MapStudio {
     pub fn open_with(&mut self, mode: StudioMode) {
         self.open = true;
+        self.tex_cache.failed.clear();
         self.mode = mode;
         self.dock_open = true;
     }
 
     pub fn toggle(&mut self) {
         self.open = !self.open;
+        self.tex_cache.failed.clear();
     }
 
     /// Elevación MSL en (lat, lon) si hay DEM local cargado (incluyendo 0 m MSL en costa).
@@ -606,7 +612,22 @@ pub fn show(app: &mut CometaApp, ctx: &egui::Context, rect: Rect) {
 }
 
 fn poll_studio(app: &mut CometaApp, ctx: &egui::Context, home_fix: Option<[f64; 2]>) {
-    let mut revised = app.map_studio.tex_cache.poll(ctx);
+    let mut revised = false;
+    if let Err(e) = app.map_studio.tex_cache.poll(ctx) {
+        app.map_studio.error = e;
+    }
+    if let Some(result) = app.missions.map.poll_export(ctx) {
+        match result {
+            Ok(note) => {
+                app.map_studio.note = note;
+                app.map_studio.error.clear();
+            }
+            Err(e) => {
+                app.map_studio.note.clear();
+                app.map_studio.error = e;
+            }
+        }
+    }
 
     if app
         .map_studio
@@ -624,8 +645,7 @@ fn poll_studio(app: &mut CometaApp, ctx: &egui::Context, home_fix: Option<[f64; 
                     app.map_studio.note =
                         format!("{} cargado y guardado sin conexión", t(sheet.layer.label()));
                     app.missions.map.reload_cache();
-                    let root = app.missions.map.root.clone();
-                    app.map_studio.tex_cache.request(&sheet, &root);
+                    app.map_studio.tex_cache.evict(&sheet.cache_key());
                     revised = true;
                 }
                 Err(e) => {
@@ -650,6 +670,7 @@ fn poll_studio(app: &mut CometaApp, ctx: &egui::Context, home_fix: Option<[f64; 
                 Ok(count) => {
                     app.map_studio.error.clear();
                     app.map_studio.note = format!("Mosaico descargado: {count} hojas");
+                    app.map_studio.tex_cache = SheetTextureCache::default();
                     app.missions.map.reload_cache();
                     revised = true;
                 }
@@ -744,19 +765,13 @@ fn poll_studio(app: &mut CometaApp, ctx: &egui::Context, home_fix: Option<[f64; 
                 .join()
                 .unwrap_or_else(|_| Err("Error en análisis forestal".into()))
             {
-                Ok(VegetationMap {
+                Ok(ForestPreview {
                     sheet,
                     cover,
                     png,
-                    rgb,
+                    image,
                 }) => {
-                    let max_side = ctx.input(|i| i.max_texture_side).max(1024) as u32;
-                    let (w, h, raw) = fit_rgb(rgb, max_side);
-                    let tex = ctx.load_texture(
-                        "studio-exg",
-                        egui::ColorImage::from_rgb([w, h], &raw),
-                        egui::TextureOptions::LINEAR,
-                    );
+                    let tex = ctx.load_texture("studio-exg", image, egui::TextureOptions::LINEAR);
                     app.map_studio.forest_result = Some(VegetationLayer {
                         sheet,
                         cover,
@@ -956,8 +971,9 @@ fn draw_canvas(
                 .collect();
             // Más gruesa primero, más nítida encima.
             visible.sort_by(|a, b| b.resolution_m_per_px().total_cmp(&a.resolution_m_per_px()));
+            let limit = sheet_limit(preview_limit(ui.ctx()), visible.len());
             for sheet in visible.iter().rev().take(MAX_TEX_SHEETS).rev() {
-                app.map_studio.tex_cache.request(sheet, &root);
+                app.map_studio.tex_cache.request(sheet, &root, limit);
                 if let Some(entry) = app.map_studio.tex_cache.get(&sheet.cache_key()) {
                     paint_sheet(
                         &painter,
@@ -971,6 +987,10 @@ fn draw_canvas(
                 }
             }
         }
+    }
+
+    if app.map_studio.tex_cache.inflight.is_some() {
+        ui.ctx().request_repaint_after(Duration::from_millis(60));
     }
 
     // 3. Relieve DEM hillshade opcional.
@@ -1164,8 +1184,9 @@ fn paint_compare_sheets(
     let left_clip = Rect::from_min_max(rect.min, Pos2::new(split_px, rect.max.y));
     let right_clip = Rect::from_min_max(Pos2::new(split_px, rect.min.y), rect.max);
 
+    let limit = sheet_limit(preview_limit(painter.ctx()), 2);
     if let Some(sa) = sheet_a {
-        studio.tex_cache.request(sa, root);
+        studio.tex_cache.request(sa, root, limit);
         if let Some(entry) = studio.tex_cache.get(&sa.cache_key()) {
             let lp = painter.with_clip_rect(left_clip);
             paint_sheet(
@@ -1180,7 +1201,7 @@ fn paint_compare_sheets(
         }
     }
     if let Some(sb) = sheet_b {
-        studio.tex_cache.request(sb, root);
+        studio.tex_cache.request(sb, root, limit);
         if let Some(entry) = studio.tex_cache.get(&sb.cache_key()) {
             let rp = painter.with_clip_rect(right_clip);
             paint_sheet(
@@ -1613,6 +1634,12 @@ fn draw_dock(
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = SPACE_2;
+                    if app.missions.map.is_exporting() {
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label(t("Exportando…"));
+                        });
+                    }
                     if !app.map_studio.note.is_empty() {
                         ui.label(
                             RichText::new(crate::i18n::text(&app.map_studio.note))
@@ -1707,7 +1734,6 @@ fn dock_explore(app: &mut CometaApp, ui: &mut Ui) {
         return;
     }
 
-    let root = app.missions.map.root.clone();
     for s in sheets {
         let key = s.cache_key();
         let res = s.resolution_m_per_px();
@@ -1732,29 +1758,26 @@ fn dock_explore(app: &mut CometaApp, ui: &mut Ui) {
                     app.missions.map.center = s.center;
                     app.missions.map.span = s.span * 1.15;
                 }
-                if widgets::pill_button(ui, "Exportar", Kind::Ghost, true).clicked() {
-                    let fmt = s.effective_format();
-                    let out_path = atlas::default_exports_dir(&root).join(format!(
-                        "{}.{}",
-                        s.export_stem(),
-                        fmt.ext()
-                    ));
-                    match atlas::export_sheet(&root, &s, &out_path, fmt) {
-                        Ok(_) => {
-                            app.map_studio.error.clear();
-                            app.map_studio.note =
-                                format!("Exportado con world file: {}", out_path.display());
-                        }
-                        Err(e) => app.map_studio.error = e,
-                    }
+                if widgets::pill_button(
+                    ui,
+                    "Exportar",
+                    Kind::Ghost,
+                    !app.missions.map.is_exporting(),
+                )
+                .clicked()
+                {
+                    app.missions
+                        .map
+                        .export_sheet_to_disk(&s, s.effective_format());
+                    app.map_studio.error.clear();
+                    app.map_studio.note.clear();
                 }
                 if app.map_studio.confirm_delete.as_deref() == Some(&key) {
                     if widgets::pill_button(ui, "Confirmar borrado", Kind::Danger, true).clicked() {
-                        if let Err(e) = atlas::delete_sheet(&root, &s) {
+                        if let Err(e) = app.missions.map.remove_saved_sheet(&s) {
                             app.map_studio.error = e;
                         } else {
                             app.map_studio.tex_cache.evict(&key);
-                            app.missions.map.reload_cache();
                             app.revisions.bump_maps();
                             app.map_studio.note = "Hoja eliminada".into();
                         }
@@ -2411,10 +2434,23 @@ fn dock_forest(app: &mut CometaApp, ui: &mut Ui) {
             app.map_studio.note.clear();
             app.map_studio.error.clear();
             app.map_studio.forest_result = None;
+            let limit = preview_limit(ui.ctx());
             match std::thread::Builder::new()
                 .name("cometa-exg".into())
-                .spawn(move || vegetation::analyze(sheet, &root))
-            {
+                .spawn(move || {
+                    let VegetationMap {
+                        sheet,
+                        cover,
+                        png,
+                        rgb,
+                    } = vegetation::analyze(sheet, &root)?;
+                    Ok(ForestPreview {
+                        sheet,
+                        cover,
+                        png,
+                        image: map_preview(rgb, limit),
+                    })
+                }) {
                 Ok(job) => app.map_studio.forest_job = Some(job),
                 Err(_) => app.map_studio.error = "Error en análisis forestal".into(),
             }
@@ -2512,20 +2548,6 @@ fn list_dem_packs(maps_dir: &Path) -> Vec<DemPack> {
         .collect()
 }
 
-fn fit_rgb(img: image::RgbImage, max_side: u32) -> (usize, usize, Vec<u8>) {
-    let (w, h) = img.dimensions();
-    if w <= max_side && h <= max_side {
-        return (w as usize, h as usize, img.into_raw());
-    }
-    let scale = (max_side as f64 / w.max(h) as f64).min(1.0);
-    let nw = ((w as f64 * scale).round() as u32).max(1);
-    let nh = ((h as f64 * scale).round() as u32).max(1);
-    let resized = image::DynamicImage::ImageRgb8(img)
-        .resize_exact(nw, nh, image::imageops::FilterType::Triangle)
-        .into_rgb8();
-    (nw as usize, nh as usize, resized.into_raw())
-}
-
 fn screen_to_merc(pos: Pos2, rect: Rect, center: Point, span: f64) -> Point {
     let m_per_px = span / rect.width().max(1.0) as f64;
     let dx = (pos.x - rect.center().x) as f64 * m_per_px;
@@ -2555,6 +2577,59 @@ fn nice_scale_m(raw: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn even_eight_full_size_previews_fit_the_cache_including_mipmaps() {
+        for count in 1..=MAX_TEX_SHEETS {
+            let edge = sheet_limit(4096, count) as usize;
+            assert!(edge >= 2048);
+            assert!((edge * edge * 16).div_ceil(3) * count <= MAX_TEX_BYTES);
+        }
+        assert_eq!(sheet_limit(4096, 2), 4096);
+        assert_eq!(sheet_limit(1024, 8), 1024);
+    }
+
+    #[test]
+    fn a_bad_or_removed_map_is_not_reloaded_every_frame_or_restored_by_a_late_job() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let sheet = Sheet::from_center(Layer::Aerial, [0., 0.], 500., 256, SheetFormat::Png);
+        let key = sheet.cache_key();
+        let mut cache = SheetTextureCache::default();
+        let ctx = egui::Context::default();
+        let finish = |cache: &mut SheetTextureCache| {
+            let start = std::time::Instant::now();
+            while !cache.inflight.as_ref().unwrap().1.is_finished() {
+                assert!(start.elapsed().as_secs() < 5);
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        };
+        cache.request(&sheet, root, 128);
+        finish(&mut cache);
+        assert!(cache.poll(&ctx).is_err());
+        cache.request(&sheet, root, 128);
+        assert!(cache.inflight.is_none());
+        cache.evict(&key);
+        image::RgbImage::new(256, 256)
+            .save_with_format(
+                sheet.base(root).with_extension("map"),
+                image::ImageFormat::Png,
+            )
+            .unwrap();
+        cache.request(&sheet, root, 128);
+        finish(&mut cache);
+        cache.evict(&key);
+        assert!(!cache.poll(&ctx).unwrap());
+        assert!(cache.get(&key).is_none());
+        cache.request(&sheet, root, 128);
+        finish(&mut cache);
+        assert!(cache.poll(&ctx).unwrap());
+        assert_eq!(cache.get(&key).unwrap().tex.resolution(), [128, 128]);
+        cache.request(&sheet, root, 128);
+        assert!(cache.inflight.is_none());
+        cache.evict(&key);
+        assert_eq!(cache.total_bytes, 0);
+    }
     fn terrain_file(dir: &Path, id: &str, elevation: u8) -> PathBuf {
         let img = image::RgbImage::from_pixel(256, 256, image::Rgb([128, elevation, 0]));
         let mut buf = std::io::Cursor::new(Vec::new());

@@ -16,12 +16,14 @@ Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 
 
 ### Maps and field work
 
+- Saved maps export to PNG or JPEG with georeferencing from either map view. Large previews and exports run in the background and keep the original file at full resolution.
 - Reopen a plan, center the map on its points or save a separate copy. Replacing pending edits requires confirmation.
 - Terrain profiles and warnings use the same samples across tile boundaries. Unknown terrain stays unknown. GPX and KML omit ambiguous elevation when the origin cannot be resolved.
 - The forest panel reports green coverage using the ExG colour index, with resolution and source. Model suggestions remain separate from confirmed observations.
 
 ### Installation and scope
 
+- Closing a CPU-based demo during startup cancels remaining imagery work. Concurrent views share the same photo until the last view closes.
 - Cancelling or failing a model download keeps the previous file intact.
 - Both Windows downloads have signed checksums covering file name and version. The in-app updater replaces only the executable.
 - Live control and radio compatibility are unchanged. HEVC recovery was exercised with generated video. Physical flight and the original reported camera feed remain unverified.
