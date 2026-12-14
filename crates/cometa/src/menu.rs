@@ -301,7 +301,7 @@ fn tab_button(ui: &mut Ui, current: &mut Tab, tab: Tab) -> egui::Response {
 pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, CornerRadius::ZERO, G0);
-    let nav_w = (rect.width() * 0.19).clamp(196.0, 266.0);
+    let nav_w = (rect.width() * 0.145).clamp(168.0, 198.0);
     let nav = Rect::from_min_size(rect.min, Vec2::new(nav_w, rect.height()));
     let body = Rect::from_min_max(Pos2::new(nav.right(), rect.top()), rect.max);
     painter.rect_filled(body, CornerRadius::ZERO, G1);

@@ -30,7 +30,7 @@ use std::sync::{mpsc, Arc};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-const DOCK_W: f32 = 340.0;
+const DOCK_W: f32 = 304.0;
 const MAX_TEX_BYTES: usize = 256 * 1024 * 1024;
 const MAX_TEX_SHEETS: usize = 8;
 
@@ -424,12 +424,15 @@ pub fn show(app: &mut CometaApp, ctx: &egui::Context, rect: Rect) {
                 home_fix,
             );
 
-            // 2. Barra flotante superior translúcida sobre el lienzo (auto-altura en 1 o 2 filas).
+            // 2. Píldora flotante superior izquierda estilo Apple Maps (1 sola fila limpia).
             let top_max = Rect::from_min_size(
                 Pos2::new(canvas_rect.min.x + SPACE_3, canvas_rect.min.y + SPACE_3),
-                Vec2::new((canvas_rect.width() - SPACE_3 * 2.0).max(200.0), 120.0),
+                Vec2::new((canvas_rect.width() - SPACE_3 * 2.0).max(200.0), 88.0),
             );
-            draw_top_bar(app, ui, top_max, selected_mission.as_ref(), &marks);
+            draw_top_bar(app, ui, top_max);
+
+            // 2b. Pila vertical flotante estilo Apple Maps (abajo a la derecha del lienzo).
+            draw_floating_controls(app, ui, canvas_rect, selected_mission.as_ref(), &marks);
 
             // 3. Barra de estado inferior izquierda (WGS84, MSL, escala, resolución).
             draw_status_strip(app, ui, canvas_rect);
@@ -1043,13 +1046,7 @@ fn paint_sheet(
     );
 }
 
-fn draw_top_bar(
-    app: &mut CometaApp,
-    ui: &mut Ui,
-    rect: Rect,
-    mission: Option<&Mission>,
-    marks: &[(Point, String, Color32)],
-) {
+fn draw_top_bar(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
     ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
         egui::Frame::new()
             .fill(HUD_PANEL)
@@ -1057,10 +1054,12 @@ fn draw_top_bar(
             .corner_radius(CornerRadius::same(RADIUS_PANEL))
             .inner_margin(egui::Margin::symmetric(SPACE_2 as i8, SPACE_1 as i8))
             .show(ui, |ui| {
-                ui.set_width((rect.width() - SPACE_2 * 2.0).max(160.0));
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().interact_size.y = CONTROL_H_SM;
-                    if widgets::toolbar_button(ui, "← Cerrar", Kind::Ghost, true).clicked() {
+                    if widgets::toolbar_button(ui, "←", Kind::Ghost, true)
+                        .on_hover_text(t("Cerrar Estudio de mapas (Esc)"))
+                        .clicked()
+                    {
                         app.map_studio.open = false;
                     }
                     for mode in StudioMode::ALL {
@@ -1074,31 +1073,73 @@ fn draw_top_bar(
                             app.map_studio.dock_open = true;
                         }
                     }
-                    if widgets::toolbar_button(ui, "−", Kind::Normal, true).clicked() {
-                        app.missions.map.span = (app.missions.map.span * 1.5).min(WORLD);
-                    }
-                    if widgets::toolbar_button(ui, "+", Kind::Normal, true).clicked() {
+                });
+            });
+    });
+}
+
+/// Pila vertical flotante estilo Apple Maps en la esquina inferior derecha del lienzo.
+fn draw_floating_controls(
+    app: &mut CometaApp,
+    ui: &mut Ui,
+    canvas_rect: Rect,
+    mission: Option<&Mission>,
+    marks: &[(Point, String, Color32)],
+) {
+    let stack_w = 46.0;
+    let stack_h = 200.0;
+    let stack_rect = Rect::from_min_size(
+        Pos2::new(
+            canvas_rect.max.x - stack_w - SPACE_3,
+            canvas_rect.max.y - stack_h - SPACE_5 - SPACE_3,
+        ),
+        Vec2::new(stack_w, stack_h),
+    );
+    ui.scope_builder(UiBuilder::new().max_rect(stack_rect), |ui| {
+        egui::Frame::new()
+            .fill(HUD_PANEL)
+            .stroke(Stroke::new(1.0, LINE))
+            .corner_radius(CornerRadius::same(RADIUS_PANEL))
+            .inner_margin(egui::Margin::same(SPACE_1 as i8))
+            .show(ui, |ui| {
+                ui.vertical_centered(|ui| {
+                    ui.spacing_mut().item_spacing.y = SPACE_1;
+                    if widgets::pill_button_sized(ui, "+", Kind::Ghost, CONTROL_H_SM, true)
+                        .on_hover_text(t("Acercar"))
+                        .clicked()
+                    {
                         app.missions.map.span = (app.missions.map.span / 1.5).max(60.0);
                     }
+                    if widgets::pill_button_sized(ui, "−", Kind::Ghost, CONTROL_H_SM, true)
+                        .on_hover_text(t("Alejar"))
+                        .clicked()
+                    {
+                        app.missions.map.span = (app.missions.map.span * 1.5).min(WORLD);
+                    }
                     if !marks.is_empty()
-                        && widgets::toolbar_button(ui, "Ir al dron", Kind::Normal, true).clicked()
+                        && widgets::pill_button_sized(ui, "●", Kind::Ghost, CONTROL_H_SM, true)
+                            .on_hover_text(t("Ir al dron"))
+                            .clicked()
                     {
                         app.missions.map.center = atlas::project(marks[0].0);
                         app.missions.map.span = 800.0;
-                    }
-                    if let Some(m) = mission.filter(|m| crate::report::bounds(m).is_some()) {
-                        if widgets::toolbar_button(ui, "Encuadrar ruta", Kind::Normal, true)
+                    } else if let Some(m) = mission.filter(|m| crate::report::bounds(m).is_some()) {
+                        if widgets::pill_button_sized(ui, "●", Kind::Ghost, CONTROL_H_SM, true)
+                            .on_hover_text(t("Encuadrar ruta"))
                             .clicked()
                         {
                             app.missions.map.fit(m);
                         }
                     }
-                    let dock_label = if app.map_studio.dock_open {
-                        "Ocultar panel"
+                    let panel_icon = if app.map_studio.dock_open {
+                        "›"
                     } else {
-                        "Panel"
+                        "‹"
                     };
-                    if widgets::toolbar_button(ui, dock_label, Kind::Ghost, true).clicked() {
+                    if widgets::pill_button_sized(ui, panel_icon, Kind::Ghost, CONTROL_H_SM, true)
+                        .on_hover_text(t("Mostrar u ocultar panel"))
+                        .clicked()
+                    {
                         app.map_studio.dock_open = !app.map_studio.dock_open;
                     }
                 });
@@ -1319,46 +1360,50 @@ fn dock_download(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect, mission: O
             .font(head(FONT_SUB))
             .color(TXT),
     );
+    let cur_layer = app.missions.map.selected_layer();
+    egui::ComboBox::from_id_salt("studio-dl-layer")
+        .selected_text(RichText::new(t(cur_layer.label())).font(medium(FONT_SMALL)))
+        .width(ui.available_width())
+        .show_ui(ui, |ui| {
+            for layer in Layer::ALL {
+                if ui
+                    .selectable_label(cur_layer == layer, t(layer.label()))
+                    .clicked()
+                {
+                    app.missions.map.set_layer_choice(layer);
+                }
+            }
+        });
+    let cur_px = app.missions.map.selected_px();
+    let cur_fmt = app.missions.map.selected_format();
+    let px_label = |px: u32| match px {
+        atlas::PX => "Estándar · 1K (1280 px)",
+        atlas::PX_2K => "Alta · 2K (2048 px)",
+        atlas::PX_4K => "Ultra · 4K (4096 px)",
+        _ => "Mosaico · 8K cosido (8192 px)",
+    };
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().interact_size.y = CONTROL_H_SM;
-        for layer in Layer::ALL {
-            let kind = if app.missions.map.selected_layer() == layer {
-                Kind::Selected
-            } else {
-                Kind::Normal
-            };
-            if widgets::pill_button(ui, layer.label(), kind, true).clicked() {
-                app.missions.map.set_layer_choice(layer);
-            }
-        }
-    });
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().interact_size.y = CONTROL_H_SM;
-        for (px, lbl) in [
-            (atlas::PX, "1K"),
-            (atlas::PX_2K, "2K"),
-            (atlas::PX_4K, "4K"),
-            (atlas::PX_8K, "8K"),
-        ] {
-            let kind = if app.missions.map.selected_px() == px {
-                Kind::Selected
-            } else {
-                Kind::Normal
-            };
-            if widgets::pill_button(ui, lbl, kind, true).clicked() {
-                app.missions.map.set_px_choice(px);
-            }
-        }
-        for fmt in [SheetFormat::Jpeg, SheetFormat::Png] {
-            let kind = if app.missions.map.selected_format() == fmt {
-                Kind::Selected
-            } else {
-                Kind::Normal
-            };
-            if widgets::pill_button(ui, fmt.label(), kind, true).clicked() {
-                app.missions.map.set_format_choice(fmt);
-            }
-        }
+        egui::ComboBox::from_id_salt("studio-dl-res")
+            .selected_text(RichText::new(t(px_label(cur_px))).font(mono(FONT_SMALL)))
+            .width((ui.available_width() - 96.0).max(140.0))
+            .show_ui(ui, |ui| {
+                for px in [atlas::PX, atlas::PX_2K, atlas::PX_4K, atlas::PX_8K] {
+                    if ui.selectable_label(cur_px == px, t(px_label(px))).clicked() {
+                        app.missions.map.set_px_choice(px);
+                    }
+                }
+            });
+        egui::ComboBox::from_id_salt("studio-dl-fmt")
+            .selected_text(RichText::new(cur_fmt.label()).font(mono(FONT_SMALL)))
+            .width(84.0)
+            .show_ui(ui, |ui| {
+                for fmt in [SheetFormat::Jpeg, SheetFormat::Png] {
+                    if ui.selectable_label(cur_fmt == fmt, fmt.label()).clicked() {
+                        app.missions.map.set_format_choice(fmt);
+                    }
+                }
+            });
     });
 
     let w = canvas_rect.width().max(1.0) as f64;

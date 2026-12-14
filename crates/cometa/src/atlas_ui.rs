@@ -489,48 +489,54 @@ impl Map {
         }
         widgets::card(ui, G3, G2, |ui| {
             ui.spacing_mut().item_spacing.y = SPACE_2;
+            ui.label(RichText::new(t("Descargar zona")).font(head(FONT_SUB)));
+            let px_label = |px: u32| match px {
+                atlas::PX => "Estándar · 1K (1280 px)",
+                atlas::PX_2K => "Alta · 2K (2048 px)",
+                atlas::PX_4K => "Ultra · 4K (4096 px)",
+                _ => "Mosaico · 8K cosido (8192 px)",
+            };
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().interact_size.y = CONTROL_H_SM;
-                ui.label(RichText::new(t("Descargar zona")).font(head(FONT_SUB)));
-                for layer in Layer::ALL {
-                    if widgets::pill_button(
-                        ui,
-                        t(layer.label()),
-                        if self.layer == layer {
-                            Kind::Selected
-                        } else {
-                            Kind::Normal
-                        },
-                        true,
-                    )
-                    .clicked()
-                    {
-                        self.select_layer(layer);
-                    }
-                }
-            });
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().interact_size.y = CONTROL_H_SM;
-                ui.label(RichText::new(t("Resolución")).color(MUT));
-                for &(px, label) in [
-                    (atlas::PX, "1K (1280)"),
-                    (atlas::PX_2K, "2K (2048)"),
-                    (atlas::PX_4K, "4K (4096)"),
-                    (atlas::PX_8K, "8K cosido (8192)"),
-                ]
-                .iter()
-                {
-                    ui.selectable_value(&mut self.px, px, t(label));
-                }
-                ui.separator();
-                ui.label(RichText::new(t("Formato")).color(MUT));
-                for fmt in [SheetFormat::Jpeg, SheetFormat::Png] {
-                    ui.selectable_value(&mut self.format, fmt, fmt.label());
-                }
-            });
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().interact_size.y = CONTROL_H_SM;
-                ui.label(RichText::new(t("Cobertura")).color(MUT));
+                egui::ComboBox::from_id_salt("atlas-layer")
+                    .selected_text(RichText::new(t(self.layer.label())).font(medium(FONT_SMALL)))
+                    .width(180.0)
+                    .show_ui(ui, |ui| {
+                        for layer in Layer::ALL {
+                            if ui
+                                .selectable_label(self.layer == layer, t(layer.label()))
+                                .clicked()
+                            {
+                                self.select_layer(layer);
+                            }
+                        }
+                    });
+                egui::ComboBox::from_id_salt("atlas-res")
+                    .selected_text(RichText::new(t(px_label(self.px))).font(mono(FONT_SMALL)))
+                    .width(205.0)
+                    .show_ui(ui, |ui| {
+                        for px in [atlas::PX, atlas::PX_2K, atlas::PX_4K, atlas::PX_8K] {
+                            if ui
+                                .selectable_label(self.px == px, t(px_label(px)))
+                                .clicked()
+                            {
+                                self.px = px;
+                            }
+                        }
+                    });
+                egui::ComboBox::from_id_salt("atlas-fmt")
+                    .selected_text(RichText::new(self.format.label()).font(mono(FONT_SMALL)))
+                    .width(84.0)
+                    .show_ui(ui, |ui| {
+                        for fmt in [SheetFormat::Jpeg, SheetFormat::Png] {
+                            if ui
+                                .selectable_label(self.format == fmt, fmt.label())
+                                .clicked()
+                            {
+                                self.format = fmt;
+                            }
+                        }
+                    });
                 ui.selectable_value(&mut self.visible_zone, false, t("Área estándar"));
                 ui.selectable_value(&mut self.visible_zone, true, t("Zona visible"));
             });

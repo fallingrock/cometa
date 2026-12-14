@@ -99,12 +99,12 @@ pub fn space(n: u8) -> f32 {
         _ => SPACE_6,
     }
 }
-/// Objetivo táctil mínimo (Apple HIG / Material): 44 px.
+/// Objetivo táctil mínimo para cabina de vuelo (Apple HIG / Material): 44 px.
 pub const TOUCH_MIN: f32 = 44.0;
-/// Alturas de control: una sola escala (toda altura suelta es un bug).
-pub const CONTROL_H: f32 = 44.0; // botón/entrada estándar (target táctil)
-pub const CONTROL_H_LG: f32 = 48.0; // acción principal de una sección
-pub const CONTROL_H_SM: f32 = 44.0; // acción secundaria (nunca < TOUCH_MIN)
+/// Alturas de control: escala refinada (cabina 44 px, controles estándar 38 px, pills/toolbars 34 px).
+pub const CONTROL_H: f32 = 38.0; // botón/entrada estándar en menús
+pub const CONTROL_H_LG: f32 = 44.0; // acción principal de una sección
+pub const CONTROL_H_SM: f32 = 34.0; // pills, filtros, barras de herramientas y selectores
 /// Tipografía: cuerpo, etiqueta, título, cifra grande.
 /// Escala cerrada: cualquier tamaño fuera de esta lista es un bug de diseño.
 pub const FONT_LABEL: f32 = 11.0; // etiquetas de sección/campo

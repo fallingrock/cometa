@@ -1,6 +1,18 @@
 # Changelog
 
-Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 1.0.1.
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 1.1.0.
+
+## [1.1.0] — 2026-12-14
+
+### Cometa for Windows
+
+Major UX/UI refinement pass across the entire app: refined control density (`34 px` secondary pills & toolbars, `38 px` standard inputs, keeping `44 px` touch targets in the flight cockpit), a sleeker left navigation sidebar (`168–198 px`), a clean size dropdown (`N · 5.0 MB · Fast ▾`) in the **Model Store**, and an **Apple Maps–inspired** layout for Map Studio and `F4 → Map` with a single-row floating mode pill, bottom-right vertical zoom/center/panel control stack, and clean Layer/Quality dropdowns.
+
+### Mejoras UX/UI
+
+- **Densidad y barra lateral refinadas:** controles secundarios y filtros a `34 px` (`CONTROL_H_SM`), controles estándar a `38 px` (`CONTROL_H`) manteniendo `44 px` en cabina de vuelo; barra lateral izquierda más estrecha (`168–198 px`, +57 px útiles en `1280×800`).
+- **Tienda de modelos con desplegable de tamaño:** sustituida la fila de 5 botones por un selector dropdown limpio (`N · 5.0 MB · Rápido ▾`, `S · Equilibrado`, `M · Preciso`, `L · Alto detalle`, `X · Máximo`) junto al chip de compatibilidad de hardware.
+- **Mapas y Estudio estilo Apple Maps:** píldora superior compacta de una sola fila (`← | Explorar | Descargar | Planificar | Comparar | Bosque`), pila vertical flotante abajo a la derecha (`+`, `−`, `●`, `›/‹`), dock derecho más fino (`304 px`) y desplegables unificados de **Capa** y **Calidad** (`1K / 2K / 4K / 8K`) en `F4 → Mapa` y en el Estudio.
 
 ## [1.0.1] — 2026-12-14
 

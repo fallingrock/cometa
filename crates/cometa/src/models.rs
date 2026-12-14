@@ -85,12 +85,25 @@ fn mb(bytes: u64) -> String {
 }
 
 /// Etiqueta corta del chip de peso: «N · 5M», «S · 38M».
-fn key_label(w: Weight) -> String {
+fn weight_dropdown_label(w: Weight) -> String {
     let m = w.bytes as f64 / 1e6;
-    if m >= 100.0 {
-        format!("{} · {:.0}M", w.key.to_uppercase(), m)
+    let size = if m >= 100.0 {
+        format!("{m:.0} MB")
     } else {
-        format!("{} · {:.1}M", w.key.to_uppercase(), m)
+        format!("{m:.1} MB")
+    };
+    let tier = match w.key {
+        "n" => "Rápido",
+        "s" => "Equilibrado",
+        "m" => "Preciso",
+        "l" => "Alto detalle",
+        "x" => "Máximo",
+        _ => "",
+    };
+    if tier.is_empty() {
+        format!("{} · {size}", w.key.to_uppercase())
+    } else {
+        format!("{} · {size} · {}", w.key.to_uppercase(), t(tier))
     }
 }
 
@@ -724,51 +737,52 @@ fn card(app: &mut CometaApp, ui: &mut Ui, id: &'static str, model: &Discovered, 
                 );
             });
         });
-        // ---- Selector de peso en UNA fila repartida (CLIP-8) ----
+        // ---- Selector de tamaño (dropdown elegante) + chip de compatibilidad ----
         let options: Vec<Weight> = library::weights(id).collect();
-        if options.len() > 1 {
-            // Un peso por chip, todos en UNA fila: la fila se parte con la
-            // envoltura y el chip elide; nunca se apilan en columna (CLIP-8).
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().interact_size.y = CONTROL_H_SM;
-                for pick in options {
-                    let kind = if pick == w {
-                        Kind::Selected
-                    } else {
-                        Kind::Normal
-                    };
-                    if widgets::pill_button(ui, &key_label(pick), kind, true).clicked() {
-                        app.library.chosen.insert(id, pick);
-                    }
-                }
-            });
-        }
-        // ---- Chip de compatibilidad de hardware ----
-        match advice {
-            Some(a) => {
-                let chip_tone = if a.starts_with("Recomendado") {
-                    Tone::Ok
-                } else if a.starts_with("Poca") {
-                    Tone::Warn
-                } else {
-                    Tone::Quiet
-                };
-                widgets::chip(
-                    ui,
-                    &crate::i18n::text(format!("Este equipo · {a}")),
-                    chip_tone,
-                    22.0,
-                    medium(FONT_LABEL),
-                );
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+            if options.len() > 1 {
+                egui::ComboBox::from_id_salt(("store-weight", id))
+                    .selected_text(RichText::new(weight_dropdown_label(w)).font(mono(FONT_SMALL)))
+                    .width(210.0)
+                    .show_ui(ui, |ui| {
+                        for pick in options {
+                            let label = weight_dropdown_label(pick);
+                            if ui
+                                .selectable_label(
+                                    pick == w,
+                                    RichText::new(label).font(mono(FONT_SMALL)),
+                                )
+                                .clicked()
+                            {
+                                app.library.chosen.insert(id, pick);
+                            }
+                        }
+                    });
             }
-            None => {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().interact_size.y = 18.0;
+            match advice {
+                Some(a) => {
+                    let chip_tone = if a.starts_with("Recomendado") {
+                        Tone::Ok
+                    } else if a.starts_with("Poca") {
+                        Tone::Warn
+                    } else {
+                        Tone::Quiet
+                    };
+                    widgets::chip(
+                        ui,
+                        &crate::i18n::text(format!("Este equipo · {a}")),
+                        chip_tone,
+                        22.0,
+                        medium(FONT_LABEL),
+                    );
+                }
+                None => {
                     ui.spinner();
                     ui.label(t("Calculando si va en este equipo…"));
-                });
+                }
             }
-        }
+        });
         // ---- Progreso o acciones principales ----
         match app.library.pending.filter(|(p, _)| p.id == id) {
             Some((p, true)) => {
