@@ -53,7 +53,7 @@ Read the individual results for video, Wi-Fi, Vision and other components. The e
 
 Open **Settings › System › Updates** to check GitHub for a new build. If you are upgrading from 0.5.0, whose interface is in Spanish, **Actualizaciones** and **Acerca de** are directly under **Ajustes**. Since 1.0.0, the updater verifies the Ed25519 signature of the checksum file before comparing the executable with its SHA-256. A manual hash comparison alone checks file integrity. Updating and restarting are blocked during a connected flight session. The updater replaces the executable only. Use the matching DLLs if a release changes them.
 
-**Settings › System › About** shows the installed version, commit, detected libraries and models, and data directories. You can turn off checks at startup under **Check at startup**.
+**Settings › System › About** shows the installed version, detected libraries and models, and data directories. GitHub builds also show the commit. You can turn off checks at startup under **Check at startup**.
 
 ## Build from source
 

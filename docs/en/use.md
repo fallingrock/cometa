@@ -91,7 +91,7 @@ For YOLO26, choose a size from n (5 MB) to x (223 MB). The **This device** line 
 
 ## Troubleshooting
 
-- **The app fails at launch.** Check that the FFmpeg DLLs match your [release](install.md#windows-pc-or-handheld).
+- **The app fails at launch.** On Windows, extract the complete [portable ZIP](install.md) to a writable folder so the executable and its FFmpeg libraries match.
 - **The controller looks silent.** Check **Controller** (F5): it lists the connected controllers and their input readings. If another one is active, choose yours with **USE THIS ONE**. On a Legion Go, check whether another app has taken the controller.
 - **Vision says "not available".** Read the reason in **Vision**, download a model in the **Model store** and check the runtime DLL.
 - **A connection says “In development”.** The driver is still in development. See the [compatibility guide](../COMPATIBILITY.md).

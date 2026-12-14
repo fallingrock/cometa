@@ -9,7 +9,7 @@ Guía de la versión actual. [Primer vuelo](primer-vuelo.md) · [Instalación](i
 3. [Windows SmartScreen bloquea el ejecutable](#3-windows-smartscreen-bloquea-el-ejecutable)
 4. [¿Por qué arranca siempre en SEGURO?](#4-por-qué-arranca-siempre-en-seguro)
 5. [Aviso «MANDO MUDO»: los sticks no responden](#5-aviso-mando-mudo-los-sticks-no-responden)
-6. [No hay vídeo o la pantalla está en negro](#6-no-hay-vídeo-o-la-pantalla-está-en-negro)
+6. [El vídeo se ve a bloques o la pantalla está en negro](#6-el-vídeo-se-ve-a-bloques-o-la-pantalla-está-en-negro)
 7. [¿D3D11VA o software? ¿Cómo lo fuerzo?](#7-d3d11va-o-software-cómo-lo-fuerzo)
 8. [¿Puedo volar sin GPS?](#8-puedo-volar-sin-gps)
 9. [El botón DESPEGAR no hace nada](#9-el-botón-despegar-no-hace-nada)
@@ -67,7 +67,7 @@ Otros puntos: los botones traseros de la Legion (Y1–Y3, M2, M3) no llegan por 
 
 ## 6. El vídeo se ve a bloques o la pantalla está en negro
 
-Si ves mosaicos grises y el mensaje `Could not find ref with POC`, FFmpeg no tiene una imagen de referencia que necesita para reconstruir las siguientes. Cometa 1.0.3 descarta las imágenes dañadas detectadas y pide una referencia nueva. Durante la recuperación, la última imagen puede estar congelada. Espera a que se estabilice antes de iniciar el despegue. Si persiste, guarda el diagnóstico de **F3**. Incluye los contadores de errores y descartes. Evita compartir el registro completo, que puede contener datos privados.
+Si ves mosaicos grises y el mensaje `Could not find ref with POC`, FFmpeg no tiene una imagen de referencia que necesita para reconstruir las siguientes. Desde la versión 1.0.3, Cometa descarta las imágenes que detecta como dañadas y pide una referencia nueva. Durante la recuperación, la última imagen puede estar congelada. Espera a que se estabilice antes de iniciar el despegue. Si persiste, guarda el diagnóstico de **F3**. Incluye los contadores de errores y descartes. Evita compartir el registro completo, que puede contener datos privados.
 
 - **Vídeo detenido tras unos segundos:** pulsa **K** para pedir un fotograma clave. El HUD avisa «Vídeo detenido · pulsa K para recuperarlo» pasados 1,5 s sin frames.
 - **Nunca llega vídeo:** comprueba que has extraído todo el ZIP de Windows. Las DLL de FFmpeg (build `win64-gpl-shared`) deben estar **junto al ejecutable**. En Ajustes › Sistema › Acerca de aparece qué librerías encuentra. Sin la feature de FFmpeg el decodificador es nulo.
