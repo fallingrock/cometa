@@ -31,7 +31,6 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 const DOCK_W: f32 = 340.0;
-const TOP_BAR_H: f32 = 54.0;
 const MAX_TEX_BYTES: usize = 256 * 1024 * 1024;
 const MAX_TEX_SHEETS: usize = 8;
 
@@ -425,12 +424,12 @@ pub fn show(app: &mut CometaApp, ctx: &egui::Context, rect: Rect) {
                 home_fix,
             );
 
-            // 2. Barra flotante superior translúcida sobre el lienzo.
-            let top_rect = Rect::from_min_size(
+            // 2. Barra flotante superior translúcida sobre el lienzo (auto-altura en 1 o 2 filas).
+            let top_max = Rect::from_min_size(
                 Pos2::new(canvas_rect.min.x + SPACE_3, canvas_rect.min.y + SPACE_3),
-                Vec2::new((canvas_rect.width() - SPACE_3 * 2.0).max(200.0), TOP_BAR_H),
+                Vec2::new((canvas_rect.width() - SPACE_3 * 2.0).max(200.0), 120.0),
             );
-            draw_top_bar(app, ui, top_rect, selected_mission.as_ref(), &marks);
+            draw_top_bar(app, ui, top_max, selected_mission.as_ref(), &marks);
 
             // 3. Barra de estado inferior izquierda (WGS84, MSL, escala, resolución).
             draw_status_strip(app, ui, canvas_rect);
@@ -911,19 +910,25 @@ fn draw_canvas(
         }
     }
 
-    // 8. Marcadores en vivo (dron, piloto, despegue).
+    // 8. Marcadores en vivo (dron, piloto, despegue) con separación anti-solape.
+    let mut placed_labels: Vec<Rect> = Vec::new();
     for (pt, label, color) in marks {
         let pos = merc_to_screen(atlas::project(*pt), rect, center, span);
         if rect.contains(pos) {
             painter.circle_filled(pos, 6.0, *color);
             painter.circle_stroke(pos, 6.0, Stroke::new(1.5, G0));
-            painter.text(
-                pos + Vec2::new(10.0, 0.0),
-                Align2::LEFT_CENTER,
-                label,
-                head(FONT_SMALL),
-                *color,
+            let galley = painter.layout_no_wrap(label.clone(), head(FONT_SMALL), *color);
+            let pad = Vec2::new(5.0, 2.0);
+            let mut box_r = Rect::from_min_size(
+                pos + Vec2::new(10.0, -galley.size().y * 0.5 - pad.y),
+                galley.size() + pad * 2.0,
             );
+            while placed_labels.iter().any(|b| b.intersects(box_r)) {
+                box_r = box_r.translate(Vec2::new(0.0, -(galley.size().y + pad.y * 2.0 + 3.0)));
+            }
+            placed_labels.push(box_r);
+            painter.rect_filled(box_r, CornerRadius::same(RADIUS_SM), HUD_PANEL);
+            painter.galley(box_r.min + pad, galley, *color);
         }
     }
 }
@@ -1045,61 +1050,60 @@ fn draw_top_bar(
     mission: Option<&Mission>,
     marks: &[(Point, String, Color32)],
 ) {
-    let painter = ui.painter_at(rect);
-    painter.rect(
-        rect,
-        CornerRadius::same(RADIUS_PANEL),
-        HUD_PANEL,
-        Stroke::new(1.0, LINE),
-        egui::StrokeKind::Inside,
-    );
-    ui.scope_builder(
-        UiBuilder::new().max_rect(rect.shrink2(Vec2::new(SPACE_2, SPACE_1))),
-        |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().interact_size.y = CONTROL_H_SM;
-                if widgets::toolbar_button(ui, "← Cerrar", Kind::Ghost, true).clicked() {
-                    app.map_studio.open = false;
-                }
-                for mode in StudioMode::ALL {
-                    let kind = if app.map_studio.mode == mode {
-                        Kind::Selected
+    ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
+        egui::Frame::new()
+            .fill(HUD_PANEL)
+            .stroke(Stroke::new(1.0, LINE))
+            .corner_radius(CornerRadius::same(RADIUS_PANEL))
+            .inner_margin(egui::Margin::symmetric(SPACE_2 as i8, SPACE_1 as i8))
+            .show(ui, |ui| {
+                ui.set_width((rect.width() - SPACE_2 * 2.0).max(160.0));
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+                    if widgets::toolbar_button(ui, "← Cerrar", Kind::Ghost, true).clicked() {
+                        app.map_studio.open = false;
+                    }
+                    for mode in StudioMode::ALL {
+                        let kind = if app.map_studio.mode == mode {
+                            Kind::Selected
+                        } else {
+                            Kind::Normal
+                        };
+                        if widgets::pill_button(ui, mode.label(), kind, true).clicked() {
+                            app.map_studio.mode = mode;
+                            app.map_studio.dock_open = true;
+                        }
+                    }
+                    if widgets::toolbar_button(ui, "−", Kind::Normal, true).clicked() {
+                        app.missions.map.span = (app.missions.map.span * 1.5).min(WORLD);
+                    }
+                    if widgets::toolbar_button(ui, "+", Kind::Normal, true).clicked() {
+                        app.missions.map.span = (app.missions.map.span / 1.5).max(60.0);
+                    }
+                    if !marks.is_empty()
+                        && widgets::toolbar_button(ui, "Ir al dron", Kind::Normal, true).clicked()
+                    {
+                        app.missions.map.center = atlas::project(marks[0].0);
+                        app.missions.map.span = 800.0;
+                    }
+                    if let Some(m) = mission.filter(|m| crate::report::bounds(m).is_some()) {
+                        if widgets::toolbar_button(ui, "Encuadrar ruta", Kind::Normal, true)
+                            .clicked()
+                        {
+                            app.missions.map.fit(m);
+                        }
+                    }
+                    let dock_label = if app.map_studio.dock_open {
+                        "Ocultar panel"
                     } else {
-                        Kind::Normal
+                        "Panel"
                     };
-                    if widgets::pill_button(ui, mode.label(), kind, true).clicked() {
-                        app.map_studio.mode = mode;
-                        app.map_studio.dock_open = true;
+                    if widgets::toolbar_button(ui, dock_label, Kind::Ghost, true).clicked() {
+                        app.map_studio.dock_open = !app.map_studio.dock_open;
                     }
-                }
-                if widgets::toolbar_button(ui, "−", Kind::Normal, true).clicked() {
-                    app.missions.map.span = (app.missions.map.span * 1.5).min(WORLD);
-                }
-                if widgets::toolbar_button(ui, "+", Kind::Normal, true).clicked() {
-                    app.missions.map.span = (app.missions.map.span / 1.5).max(60.0);
-                }
-                if !marks.is_empty()
-                    && widgets::toolbar_button(ui, "Ir al dron", Kind::Normal, true).clicked()
-                {
-                    app.missions.map.center = atlas::project(marks[0].0);
-                    app.missions.map.span = 800.0;
-                }
-                if let Some(m) = mission.filter(|m| crate::report::bounds(m).is_some()) {
-                    if widgets::toolbar_button(ui, "Encuadrar ruta", Kind::Normal, true).clicked() {
-                        app.missions.map.fit(m);
-                    }
-                }
-                let dock_label = if app.map_studio.dock_open {
-                    "Ocultar panel"
-                } else {
-                    "Panel"
-                };
-                if widgets::toolbar_button(ui, dock_label, Kind::Ghost, true).clicked() {
-                    app.map_studio.dock_open = !app.map_studio.dock_open;
-                }
+                });
             });
-        },
-    );
+    });
 }
 
 fn draw_status_strip(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect) {
