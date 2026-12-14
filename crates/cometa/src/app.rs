@@ -971,7 +971,11 @@ impl CometaApp {
             return;
         };
         let elapsed = self.started.elapsed();
-        let ready = self.scene_ready() || elapsed >= Duration::from_secs(10);
+        // En demo por CPU, `scene_ready()` es trivialmente cierto pero el primer
+        // fotograma de vídeo aún puede no haber llegado: sin el chequeo la
+        // captura salía en negro. El tope de 10 s sigue mandando.
+        let ready = (self.scene_ready() && (self.demo.is_none() || self.video_live))
+            || elapsed >= Duration::from_secs(10);
         if !self.screenshot_done && ready && elapsed >= Duration::from_secs(2) {
             self.screenshot_done = true;
             let target = path.clone();
@@ -2518,6 +2522,9 @@ impl CometaApp {
                     if let Some(d) = &self.demo {
                         if let Some(v) = d.video.as_ref().filter(|_| d.builtin) {
                             v.seek(chapter * 10_000);
+                        } else {
+                            // Vídeo propio: 1/2/3 no apuntan a escenas concretas.
+                            self.toast("Los capítulos son del vídeo de demo", Tone::Info);
                         }
                     }
                 }
@@ -3603,10 +3610,15 @@ impl CometaApp {
         self.draw_safe_chip(ui, safe);
         self.draw_battery(ui, battery);
         let errs = self.log_counts.1.saturating_sub(self.errs_seen);
+        let count = if errs > 99 {
+            "99+".to_string()
+        } else {
+            errs.to_string()
+        };
         let log_title = match errs {
             0 => "Registro".to_string(),
             1 => "1 error".to_string(),
-            _ => format!("{} errores", errs.min(99)),
+            _ => format!("{count} errores"),
         };
         if deck::tool(
             ui,
@@ -5826,11 +5838,23 @@ impl CometaApp {
                                 .color(if c.danger { RED_HI } else { TXT }),
                         );
                         ui.add_space(space(1));
-                        ui.label(
-                            RichText::new(crate::i18n::text(&c.text))
-                                .font(proportional(FONT_BODY))
-                                .color(TXT),
-                        );
+                        // Cuerpo largo (RU/DE a 1024×768): el texto hace scroll en
+                        // su hueco y los botones siguen dentro de la tarjeta; antes
+                        // el cuerpo empujaba los botones fuera.
+                        let body_h = (ui.available_height() - 56.0).max(80.0);
+                        ScrollArea::vertical()
+                            .max_height(body_h)
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(crate::i18n::text(&c.text))
+                                            .font(proportional(FONT_BODY))
+                                            .color(TXT),
+                                    )
+                                    .wrap(),
+                                );
+                            });
                         let y = ui.available_height() - 56.0;
                         if y > 0.0 {
                             ui.add_space(y);

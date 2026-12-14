@@ -642,8 +642,9 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
         app.fps,
     );
     // Selector de enlace: cada marca lleva a SU panel. Cambiar de marca no
-    // reconecta: solo cambia el panel visible.
-    {
+    // reconecta: solo cambia el panel visible. `scope` para que el
+    // `item_spacing` de esta fila no contamine el resto de la pestaña.
+    ui.scope(|ui| {
         // Cuatro enlaces en una fila o dos, sin cortar el estado del driver.
         let total = ui.available_width();
         let gap = SPACE_2;
@@ -713,7 +714,7 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
                 }
             }
         });
-    }
+    });
     ui.add_space(SPACE_3);
     if app.connect_brand == "dji"
         && crate::lab::suggest(app)
@@ -3807,7 +3808,7 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
                         "animal" | "copa" => (GRN, c.as_str()),
                         "fuego" | "fire" => (RED_HI, c.as_str()),
                         "humo" | "smoke" => (AMB, c.as_str()),
-                        "vehiculo" | "vehicle" | "car" | "coche" => (TXT, "vehículo"),
+                        "vehiculo" | "vehicle" | "car" | "coche" => (LOGO_SHADE_1, "vehículo"),
                         _ => (MUT, c.as_str()),
                     };
                     ui.label(
@@ -3935,9 +3936,9 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
                 let mut sel = models.iter().position(|m| *m == current);
                 egui::ComboBox::from_id_salt("llm_model_remote")
                     .selected_text(if current.is_empty() {
-                        "elige un modelo…"
+                        crate::i18n::t("elige un modelo…").to_owned()
                     } else {
-                        &current
+                        current.clone()
                     })
                     .width(260.0)
                     .show_ui(ui, |ui| {
@@ -4475,7 +4476,7 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
             can_send,
         )
         .clicked()
-            || (enter && (resp.has_focus() || resp.lost_focus()) && can_send)
+            || (enter && resp.has_focus() && can_send)
         {
             let prompt = app.build_assistant_system_prompt();
             app.chat.send(

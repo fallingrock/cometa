@@ -441,6 +441,21 @@ pub fn stepper(
     step: f64,
     fmt: &dyn Fn(f64) -> String,
 ) -> Option<f64> {
+    stepper_enabled(ui, label, hint, value, lo, hi, step, fmt, true)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn stepper_enabled(
+    ui: &mut Ui,
+    label: &str,
+    hint: &str,
+    value: f64,
+    lo: f64,
+    hi: f64,
+    step: f64,
+    fmt: &dyn Fn(f64) -> String,
+    enabled: bool,
+) -> Option<f64> {
     let label_localized = crate::i18n::render(label);
     let label = label_localized.as_ref();
     let hint_localized = crate::i18n::render(hint);
@@ -454,13 +469,13 @@ pub fn stepper(
         ui.label(
             egui::RichText::new(label)
                 .font(medium(FONT_CAPTION))
-                .color(TXT),
+                .color(if enabled { TXT } else { DIM }),
         );
         if !hint.is_empty() {
             ui.label(
                 egui::RichText::new(hint)
                     .font(proportional(FONT_LABEL))
-                    .color(MUT),
+                    .color(if enabled { MUT } else { DIM }),
             );
         }
     };
@@ -473,7 +488,19 @@ pub fn stepper(
             } else {
                 ui.available_width()
             };
-            if touch(ui, Vec2::new(bw, h), "−", "", Kind::Normal, 18.0, 0.0, true).clicked() {
+            if touch(
+                ui,
+                Vec2::new(bw, h),
+                "−",
+                "",
+                Kind::Normal,
+                18.0,
+                0.0,
+                enabled,
+            )
+            .clicked()
+                && enabled
+            {
                 changed = Some((value - step).clamp(lo, hi));
             }
             let (rect, resp) = ui.allocate_exact_size(
@@ -481,11 +508,15 @@ pub fn stepper(
                     (avail - 2.0 * (bw + ui.spacing().item_spacing.x)).max(40.0),
                     h,
                 ),
-                Sense::click_and_drag(),
+                if enabled {
+                    Sense::click_and_drag()
+                } else {
+                    Sense::hover()
+                },
             );
             let painter = ui.painter_at(rect);
-            resp.widget_info(|| egui::WidgetInfo::slider(ui.is_enabled(), value, label));
-            let hovered = resp.hovered() || resp.dragged() || resp.has_focus();
+            resp.widget_info(|| egui::WidgetInfo::slider(ui.is_enabled() && enabled, value, label));
+            let hovered = enabled && (resp.hovered() || resp.dragged() || resp.has_focus());
             painter.rect(
                 rect,
                 CornerRadius::same(RADIUS),
@@ -507,7 +538,7 @@ pub fn stepper(
                         Pos2::new(rail.left() + rail.width() * frac, rail.max.y),
                     ),
                     CornerRadius::same(RADIUS_SM),
-                    ACCENT,
+                    if enabled { ACCENT } else { DIM },
                 );
             }
             painter.text(
@@ -515,9 +546,9 @@ pub fn stepper(
                 Align2::CENTER_CENTER,
                 fmt(value),
                 mono_bold(FONT_TITLE),
-                TXT,
+                if enabled { TXT } else { DIM },
             );
-            if resp.dragged() {
+            if enabled && resp.dragged() {
                 if let Some(pos) = ui.ctx().pointer_interact_pos() {
                     let t = ((pos.x - rail.left()) / rail.width().max(1.0)).clamp(0.0, 1.0) as f64;
                     // Se redondea al mismo paso que los botones: sin esto el
@@ -532,7 +563,19 @@ pub fn stepper(
             if hovered {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
             }
-            if touch(ui, Vec2::new(bw, h), "+", "", Kind::Normal, 18.0, 0.0, true).clicked() {
+            if touch(
+                ui,
+                Vec2::new(bw, h),
+                "+",
+                "",
+                Kind::Normal,
+                18.0,
+                0.0,
+                enabled,
+            )
+            .clicked()
+                && enabled
+            {
                 changed = Some((value + step).clamp(lo, hi));
             }
         });
