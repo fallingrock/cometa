@@ -18,6 +18,7 @@ use std::{
 
 use cometa_core::replay;
 mod clips;
+pub(crate) use clips::Track;
 use clips::{Clip, Recording};
 pub use cometa_core::replay::ReplaySample as Sample;
 

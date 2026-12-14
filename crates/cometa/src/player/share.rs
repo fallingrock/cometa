@@ -1,6 +1,9 @@
 //! Write a local, opt-in extract. Never serialize a Mission or ReplaySample:
 //! they carry paths, timestamps and positions even when not shown on screen.
-use super::{review::Review, subtitles, Mission};
+use super::{
+    review::{merged_samples, Review, STALE_MS},
+    subtitles, Mission, Sample,
+};
 use crate::{
     i18n::t,
     theme::*,
@@ -11,6 +14,61 @@ use serde::Serialize;
 use std::{sync::Arc, thread::JoinHandle, time::Duration};
 
 const FAILED: &str = "No se pudo guardar el informe";
+const BAD_CLOCK: &str = "Los tiempos de la sesión son incompatibles. Revisa el archivo original.";
+const TOO_LARGE: &str = "El informe supera el tamaño permitido.";
+const MAX_JSON_BYTES: usize = 32 * 1024 * 1024;
+// This is the first Unix date recognised by mission::display. Check elapsed
+// times, not absolute timestamps: a short flight crossing that date is fine.
+const FIRST_DATE_S: f64 = 946_684_800.;
+
+pub(super) fn consistent_clock(m: &Mission) -> bool {
+    let start = m.first();
+    let mut previous = start;
+    m.samples.iter().all(|s| {
+        // A nonzero relative origin can conceal a jump to an early Unix date.
+        // A continuous clock crossing the date boundary remains unambiguous.
+        let switched = previous < FIRST_DATE_S
+            && s.time >= FIRST_DATE_S
+            && s.time - previous >= subtitles::MAX_DURATION_S;
+        previous = s.time;
+        !switched && (0.0..FIRST_DATE_S).contains(&(s.time - start))
+    })
+}
+
+/// Only current measurements may be shared. Legacy recordings without an
+/// age still have valid readings. A stale age itself is useful in subtitles.
+pub(super) fn measurements(mut sample: Sample) -> [Option<f64>; 4] {
+    sample.sanitize();
+    let age = sample.link_age_ms;
+    let current = age.is_none_or(|ms| ms <= STALE_MS);
+    [
+        sample.altitude.filter(|_| current),
+        sample.speed.filter(|_| current),
+        sample.battery.filter(|_| current),
+        age,
+    ]
+    .map(|v| v.filter(|n| n.abs() < 100_000_000.))
+}
+
+// Bound the serialized output as it is produced, including the event list.
+struct JsonBuffer {
+    bytes: Vec<u8>,
+    limit: usize,
+}
+
+impl std::io::Write for JsonBuffer {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        if data.len() > self.limit - self.bytes.len() {
+            return Err(std::io::ErrorKind::FileTooLarge.into());
+        }
+        self.bytes.extend_from_slice(data);
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
 
 #[derive(Serialize)]
 struct Extract<'a> {
@@ -29,13 +87,22 @@ struct Reading {
 }
 
 fn json(m: &Mission, review: &Review, details: bool) -> Result<String, &'static str> {
+    // Both the summary and the optional readings contain elapsed times.
+    // A corrupt CSV or journal starting with zero followed by Unix seconds
+    // would otherwise expose the original date even with readings disabled.
+    if !consistent_clock(m) || !(0.0..FIRST_DATE_S).contains(&review.duration_s) {
+        return Err(BAD_CLOCK);
+    }
     // At most one actual reading per second. Never synthesize rows across gaps.
     let readings = if details {
         let mut rows = Vec::new();
         let mut next = 0.;
-        for s in &m.samples {
-            let elapsed_s = s.time - m.first();
+        for (elapsed_s, sample) in merged_samples(m) {
             if elapsed_s < next {
+                continue;
+            }
+            let [altitude_m, speed_m_s, battery_pct, _] = measurements(sample);
+            if altitude_m.is_none() && speed_m_s.is_none() && battery_pct.is_none() {
                 continue;
             }
             if rows.len() >= 100_000 {
@@ -43,9 +110,9 @@ fn json(m: &Mission, review: &Review, details: bool) -> Result<String, &'static 
             }
             rows.push(Reading {
                 elapsed_s,
-                altitude_m: s.altitude,
-                speed_m_s: s.speed,
-                battery_pct: s.battery,
+                altitude_m,
+                speed_m_s,
+                battery_pct,
             });
             next = elapsed_s.floor() + 1.;
         }
@@ -53,12 +120,27 @@ fn json(m: &Mission, review: &Review, details: bool) -> Result<String, &'static 
     } else {
         None
     };
-    serde_json::to_string_pretty(&Extract {
+    let extract = Extract {
         format: "cometa.review.v1",
         review,
         readings,
-    })
-    .map_err(|_| FAILED)
+    };
+    bounded_json(&extract, MAX_JSON_BYTES)
+}
+
+fn bounded_json(extract: &Extract<'_>, limit: usize) -> Result<String, &'static str> {
+    let mut out = JsonBuffer {
+        bytes: Vec::new(),
+        limit,
+    };
+    serde_json::to_writer_pretty(&mut out, extract).map_err(|e| {
+        if e.is_io() {
+            TOO_LARGE
+        } else {
+            FAILED
+        }
+    })?;
+    String::from_utf8(out.bytes).map_err(|_| FAILED)
 }
 
 enum Export {
@@ -68,26 +150,66 @@ enum Export {
 
 type ResultText = Result<(), &'static str>;
 
+// A journal and an extract both end in .json. The native overwrite prompt
+// cannot tell the user that replacing a journal removes a flight from History.
+fn journal_path(path: &std::path::Path) -> bool {
+    let resolved = path.canonicalize().unwrap_or_else(|_| path.to_owned());
+    resolved
+        .parent()
+        .and_then(|p| p.file_name())
+        .is_some_and(|s| s.eq_ignore_ascii_case("missions"))
+        && resolved.file_stem().is_some_and(|s| {
+            s.to_string_lossy()
+                .to_ascii_lowercase()
+                .starts_with("flight-")
+        })
+        && resolved
+            .extension()
+            .is_some_and(|s| s.eq_ignore_ascii_case("json"))
+}
+
 #[derive(Default)]
 pub(super) struct Share {
     include_readings: bool,
     job: Option<JoinHandle<ResultText>>,
+    discard_result: bool,
     result: Option<ResultText>,
 }
 
 impl Share {
     pub fn reset(&mut self) {
         self.include_readings = false;
+        // Let the user's save finish, but never display its status on a
+        // different session or attribute its options to a new export.
+        self.discard_result = self.job.is_some();
         self.result = None;
     }
 
     pub fn finish(&mut self) {
         if let Some(job) = self.job.take() {
-            self.result = Some(job.join().unwrap_or(Err(FAILED)));
+            let result = job.join().unwrap_or(Err(FAILED));
+            self.result = (!self.discard_result).then_some(result);
+            self.discard_result = false;
         }
     }
 
     fn save(&mut self, what: Export, m: Arc<Mission>, review: Arc<Review>) {
+        self.save_with(what, m, review, |file, ext| {
+            rfd::FileDialog::new()
+                .set_file_name(file)
+                .add_filter(ext, &[ext])
+                .save_file()
+        });
+    }
+
+    fn save_with(
+        &mut self,
+        what: Export,
+        m: Arc<Mission>,
+        review: Arc<Review>,
+        choose: impl FnOnce(&str, &str) -> Option<std::path::PathBuf>,
+    ) {
+        self.result = None;
         let (ext, file) = match what {
             Export::Summary { .. } => ("json", "cometa-review.json".to_owned()),
             Export::Subtitles { index, hud } => (
@@ -99,14 +221,9 @@ impl Share {
                 ),
             ),
         };
-        let Some(path) = rfd::FileDialog::new()
-            .set_file_name(file)
-            .add_filter(ext, &[ext])
-            .save_file()
-        else {
-            return;
-        };
-        self.write(what, m, review, path, ext);
+        if let Some(path) = choose(&file, ext) {
+            self.write(what, m, review, path, ext);
+        }
     }
 
     fn write(
@@ -128,6 +245,9 @@ impl Share {
         let job = std::thread::Builder::new()
             .name("cometa-review-export".into())
             .spawn(move || {
+                if journal_path(&path) {
+                    return Err("Elige otro archivo para conservar el vuelo original.");
+                }
                 let content = match what {
                     Export::Summary { details } => json(&m, &review, details)?,
                     Export::Subtitles { index, hud } => subtitles::srt(&m, index, hud)?,
@@ -162,6 +282,12 @@ impl Share {
         ui.label(t(
             "JSON · Tiempos relativos, incidencias y resumen del enlace",
         ));
+        if review.events_truncated {
+            ui.colored_label(
+                AMB,
+                t("La cronología y el informe incluyen solo las primeras 10 000 incidencias."),
+            );
+        }
         ui.checkbox(
             &mut self.include_readings,
             t("Incluir altitud, velocidad y batería en el JSON"),
@@ -208,7 +334,165 @@ impl Share {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mission::Sample;
+
+    #[test]
+    fn exports_reject_mixed_clocks_without_rejecting_short_sessions() {
+        let dir = tempfile::tempdir().unwrap();
+        let csv = dir.path().join("input.csv");
+        for (header, end) in [("ts", 1_791_794_520_u64), ("ts_ms", 1_791_794_520_000)] {
+            std::fs::write(&csv, format!("{header},alt_m\n0,10\n{end},11\n")).unwrap();
+            let m = Mission::csv(&csv).unwrap();
+            let r = Review::new(&m);
+            for details in [false, true] {
+                assert_eq!(json(&m, &r, details), Err(BAD_CLOCK));
+            }
+        }
+        let journal = Mission {
+            samples: [120., FIRST_DATE_S + 1.]
+                .map(|time| Sample {
+                    time,
+                    ..Default::default()
+                })
+                .into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            json(&journal, &Review::new(&journal), false),
+            Err(BAD_CLOCK)
+        );
+        for start in [0., 1_791_794_520., FIRST_DATE_S - 1.] {
+            let m = Mission {
+                samples: [start, start + 2.]
+                    .map(|time| Sample {
+                        time,
+                        altitude: Some(23.),
+                        ..Default::default()
+                    })
+                    .into(),
+                ..Default::default()
+            };
+            let text = json(&m, &Review::new(&m), true).unwrap();
+            let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(value["review"]["duration_s"], 2.);
+            assert_eq!(value["readings"][1]["elapsed_s"], 2.);
+        }
+    }
+
+    #[test]
+    fn empty_or_stale_rows_do_not_consume_the_seconds_actual_reading() {
+        let m = Mission {
+            samples: vec![
+                Sample::default(),
+                Sample {
+                    time: 0.25,
+                    altitude: Some(77.),
+                    link_age_ms: Some(1001.),
+                    ..Default::default()
+                },
+                Sample {
+                    time: 0.5,
+                    battery: Some(0.),
+                    link_age_ms: Some(1000.),
+                    ..Default::default()
+                },
+                Sample {
+                    time: 1.,
+                    speed: Some(88.),
+                    link_age_ms: Some(4001.),
+                    ..Default::default()
+                },
+                Sample {
+                    time: 2.,
+                    link_age_ms: Some(11.),
+                    ..Default::default()
+                },
+                Sample {
+                    time: 3.,
+                    altitude: Some(0.),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        let text = json(&m, &Review::new(&m), true).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let rows = value["readings"].as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["elapsed_s"], 0.5);
+        assert_eq!(rows[0]["battery_pct"], 0.);
+        assert_eq!(rows[1]["elapsed_s"], 3.);
+        assert_eq!(rows[1]["altitude_m"], 0.);
+    }
+
+    #[test]
+    fn byte_budget_covers_the_whole_json_including_the_summary() {
+        let review = Review::default();
+        let data = Extract {
+            format: "cometa.review.v1",
+            review: &review,
+            readings: None,
+        };
+        let len = serde_json::to_string_pretty(&data).unwrap().len();
+        assert_eq!(bounded_json(&data, len).unwrap().len(), len);
+        assert_eq!(bounded_json(&data, len - 1), Err(TOO_LARGE));
+    }
+
+    #[test]
+    fn switching_sessions_during_export_and_cancelling_do_not_leave_a_success_label() {
+        let dir = tempfile::tempdir().unwrap();
+        let m = Arc::new(Mission::default());
+        let r = Arc::new(Review::new(&m));
+        let mut panel = Share::default();
+        let summary = || Export::Summary { details: false };
+        let dest = dir.path().join("review.JSON");
+        panel.save_with(summary(), m.clone(), r.clone(), |file, ext| {
+            assert_eq!((file, ext), ("cometa-review.json", "json"));
+            Some(dest.clone())
+        });
+        panel.reset();
+        panel.finish();
+        assert!(dest.exists() && panel.result.is_none());
+        panel.save_with(summary(), m.clone(), r.clone(), |_, _| Some(dest));
+        panel.finish();
+        assert_eq!(panel.result, Some(Ok(())));
+        panel.save_with(
+            Export::Subtitles {
+                index: 1,
+                hud: true,
+            },
+            m,
+            r,
+            |file, ext| {
+                assert_eq!((file, ext), ("cometa-02-hud.srt", "srt"));
+                None
+            },
+        );
+        assert!(panel.job.is_none() && panel.result.is_none());
+    }
+
+    #[test]
+    fn export_cannot_overwrite_a_flight_journal() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("missions");
+        std::fs::create_dir(&folder).unwrap();
+        let path = folder.join("flight-original.json");
+        std::fs::write(&path, "original").unwrap();
+        let mut panel = Share::default();
+        panel.save_with(
+            Export::Summary { details: false },
+            Arc::default(),
+            Arc::default(),
+            |_, _| Some(path.clone()),
+        );
+        panel.finish();
+        assert_eq!(
+            panel.result,
+            Some(Err("Elige otro archivo para conservar el vuelo original."))
+        );
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "original");
+        assert!(!journal_path(&folder.join("cometa-review.json")));
+    }
+
     #[test]
     fn export_preserves_unrelated_files_and_finishes_before_exit() {
         let dir = tempfile::tempdir().unwrap();
@@ -240,6 +524,13 @@ mod tests {
         assert_eq!(r.events.len(), 1);
         assert_eq!(r.events[0].inspect(), 12.5);
         assert_eq!(r.peak_age_ms, Some(55.));
+        // A conflicting CSV row must not replace the first frame of clip 2.
+        let mut conflict = m.clone();
+        conflict.samples[15].altitude = Some(998.);
+        let detail = json(&conflict, &r, true).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&detail).unwrap();
+        assert_eq!(v["readings"][15]["elapsed_s"], 15.);
+        assert_eq!(v["readings"][15]["altitude_m"], 15.);
         let m = Arc::new(m);
         let dir = tempfile::tempdir().unwrap();
         let out = std::env::var_os("COMETA_REVIEW_OUT")

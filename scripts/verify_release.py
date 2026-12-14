@@ -1,9 +1,9 @@
-"""Verify the exact Cometa assets before promoting a draft. Requires OpenSSL 3 or later."""
+"""Check portable builds. Only signed stable releases require OpenSSL 3 or later."""
 
+import argparse
 import os
 import re
 import subprocess
-import sys
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -25,11 +25,30 @@ MEMBERS = {
 }
 
 
-def version():
-    match = re.search(r'^version = "(\d+\.\d+\.\d+)"$', (ROOT / "Cargo.toml").read_text(), re.M)
-    if not match:
-        raise ValueError("Missing workspace version")
-    return match[1]
+NUMBER = r"(0|[1-9][0-9]*)"
+STABLE = rf"{NUMBER}\.{NUMBER}\.{NUMBER}"
+PREVIEW = rf"-(?:alpha|beta|rc)\.{NUMBER}"
+
+
+def version(*, stable=False):
+    # Read only the canonical workspace.package field, never an unrelated
+    # dependency version. Keep this usable on Python 3.9 without tomllib.
+    manifest = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
+    tables = re.findall(r"^\[workspace\.package\][ \t]*\n(.*?)(?=^\[|\Z)", manifest, re.M | re.S)
+    if len(tables) != 1:
+        raise ValueError("Missing or duplicate workspace.package")
+    versions = re.findall(r'^version[ \t]*=[ \t]*"([^"\n]+)"[ \t]*$', tables[0], re.M)
+    if len(versions) != 1:
+        raise ValueError("Missing or duplicate workspace version")
+    match = re.fullmatch(STABLE if stable else rf"{STABLE}(?:{PREVIEW})?", versions[0])
+    if not match or any(int(n) >= 2**64 for n in match.groups("0")):
+        raise ValueError("Expected stable X.Y.Z" if stable else "Unsupported workspace version")
+    return versions[0]
+
+
+def check_tag(tag):
+    if tag != "v" + version(stable=True):
+        raise ValueError("Release tag must match the stable workspace version")
 
 
 def checksum(path):
@@ -50,11 +69,13 @@ def verify_package(dist):
             raise ValueError("Invalid archive")
         if not z.read(EXE).startswith(b"MZ") or z.read(EXE) != (dist / EXE).read_bytes():
             raise ValueError("Portable executable must be the same binary as the update")
-        if f"## [{version()}]" not in z.read("licenses/CHANGELOG.md").decode("utf-8"):
+        notes = z.read("licenses/CHANGELOG.md").decode("utf-8")
+        if not re.search(rf"^## \[{re.escape(version())}\](?:\s|$)", notes, re.M):
             raise ValueError("Missing release notes in ZIP")
 
 
 def verify_signed(dist):
+    version(stable=True)
     expected = {n + s for n in (EXE, ZIP) for s in ("", ".sha256", ".sha256.sig")}
     if {p.name for p in dist.iterdir()} != expected or any(
         p.is_symlink() or not p.is_file() for p in dist.iterdir()
@@ -79,4 +100,16 @@ def verify_signed(dist):
 
 
 if __name__ == "__main__":
-    verify_signed(Path(sys.argv[1] if len(sys.argv) > 1 else "dist"))
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check-tag", metavar="TAG", help="Require a matching stable release tag")
+    mode.add_argument("--package-only", action="store_true", help="Verify an unsigned test build")
+    parser.add_argument("dist", nargs="?", type=Path, default=Path("dist"))
+    args = parser.parse_args()
+    if args.check_tag is not None:
+        check_tag(args.check_tag)
+    elif args.package_only:
+        verify_package(args.dist)
+        print(f"Verified package and digests for Cometa {version()} (signatures not checked)")
+    else:
+        verify_signed(args.dist)

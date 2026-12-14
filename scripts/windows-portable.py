@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from verify_release import checksum, verify_package, version
+from verify_release import ROOT, checksum, verify_package, version
 
 WHEEL_URL = (
     "https://files.pythonhosted.org/packages/a9/3e/"
@@ -39,7 +39,7 @@ def package(dist, ffmpeg, wheel):
         for src, dst in ORT.items():
             out.writestr(dst, ort.read(src))
         for name in ("LICENSE", "THIRD-PARTY.md", "CHANGELOG.md"):
-            out.write(name, "licenses/" + name)
+            out.write(ROOT / name, "licenses/" + name)
         for file in ffmpeg.iterdir():
             if file.is_file() and file.name.lower().startswith(("license", "copying")):
                 out.write(file, "licenses/ffmpeg-" + file.name)
@@ -65,7 +65,7 @@ def check(archive, root):
     output = subprocess.check_output(
         [fresh / "cometa.exe", "--version"], env=env, cwd=fresh, timeout=30
     )
-    if f"Cometa {version()} ".encode("ascii") not in output:
+    if not output.startswith(f"Cometa {version()} ".encode("ascii")):
         raise RuntimeError(f"Unexpected application version: {output!r}")
     result = subprocess.run(
         [fresh / "cometa.exe", "--selftest"],
@@ -86,6 +86,7 @@ def check(archive, root):
 
 
 if __name__ == "__main__":
+    print(f"Building unsigned Windows package for Cometa {version()}")
     with TemporaryDirectory() as work:
         root = Path(work)
         wheel = root / "ort.whl"

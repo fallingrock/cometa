@@ -22,7 +22,6 @@ enum Panel {
 
 #[derive(Default)]
 pub(super) struct Inspector {
-    review: Option<Arc<Review>>,
     panel: Panel,
     share: Share,
 }
@@ -37,7 +36,6 @@ impl Inspector {
     }
 
     pub fn reset(&mut self) {
-        self.review = None;
         self.panel = if crate::preview_panel("timeline") {
             Panel::Events
         } else if crate::preview_panel("share") {
@@ -54,20 +52,17 @@ impl Inspector {
         &mut self,
         ui: &mut Ui,
         mission: &Arc<Mission>,
+        r: &Arc<Review>,
         time: f64,
         hud: bool,
     ) -> Option<f64> {
-        let r = self
-            .review
-            .get_or_insert_with(|| Arc::new(Review::new(mission)));
         let mut seek = None;
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().interact_size.y = CONTROL_H_SM;
             let next = r.events.partition_point(|e| e.start_s <= time);
-            // Only the most recent event gets a shortcut. Keep the full
-            // timeline available without rescanning it on every frame.
-            let at = r.events[..next].last().filter(|e| e.active(time));
-            let name = format!("{} · {}", t("Cronología"), r.events.len());
+            let at = r.current_event(time);
+            let suffix = if r.events_truncated { "+" } else { "" };
+            let name = format!("{} · {}{suffix}", t("Cronología"), r.events.len());
             for (panel, label) in [
                 (Panel::Events, name.as_str()),
                 (Panel::Share, t("Exportar")),
@@ -120,6 +115,9 @@ fn events(ui: &mut Ui, r: &Review, time: f64) -> Option<f64> {
         ui.spacing_mut().interact_size.y = CONTROL_H_SM;
         ui.label(RichText::new(t("Diagnóstico")).font(head(FONT_BODY)));
         ui.colored_label(MUT, format!("MP4 · {}", r.readable_clips));
+        if let Some(n) = r.dropped_pairs.filter(|n| *n > 0) {
+            ui.colored_label(AMB, format!("{} · ≥ {n}", t("Pares descartados al grabar")));
+        }
         for (label, n) in [
             ("Grabación parcial", r.partial_clips),
             ("Hora aproximada", r.estimated_clocks),
@@ -135,12 +133,25 @@ fn events(ui: &mut Ui, r: &Review, time: f64) -> Option<f64> {
         ui.colored_label(MUT, format!("{} · {age}", t("Edad máxima de telemetría")));
     });
     if r.events.is_empty() {
-        ui.colored_label(MUT, t("Sin incidencias registradas"));
+        let msg = if r.age_samples == 0 {
+            "Sin datos suficientes para evaluar el enlace."
+        } else {
+            "Sin incidencias registradas"
+        };
+        ui.colored_label(MUT, t(msg));
     } else {
-        ui.colored_label(
-            MUT,
-            t("Un tramo sin grabación no confirma un fallo de enlace."),
-        );
+        if r.events_truncated {
+            ui.colored_label(
+                AMB,
+                t("La cronología y el informe incluyen solo las primeras 10 000 incidencias."),
+            );
+        }
+        if r.readable_clips > 0 {
+            ui.colored_label(
+                MUT,
+                t("Un tramo sin grabación no confirma un fallo de enlace."),
+            );
+        }
         let row_height = CONTROL_H_SM;
         egui::ScrollArea::vertical()
             .id_salt("review-events")
@@ -208,6 +219,7 @@ mod tests {
                 .collect(),
             ..Default::default()
         });
+        let review = Arc::new(Review::new(&m));
         let mut frame = |events| {
             let input = egui::RawInput {
                 events,
@@ -218,7 +230,7 @@ mod tests {
             let mut output = ctx.run_ui(input, |ui| {
                 ui.set_width(660.);
                 let origin = ui.next_widget_position();
-                action = panel.show(ui, &m, 1., false);
+                action = panel.show(ui, &m, &review, 1., false);
                 bounds = egui::Rect::from_min_max(origin, ui.min_rect().max);
             });
             output.textures_delta.clear();

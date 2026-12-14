@@ -4,20 +4,21 @@
 use crate::{
     app::CometaApp,
     i18n::t,
-    mission::{dt_text, Mission, Sample},
+    mission::{dt_text, Mission, Sample, Track},
     theme::*,
     widgets::{self, Kind},
 };
 use cometa_core::mp4_reader::{VideoFrame, VideoReader};
 use egui::{ColorImage, CornerRadius, Rect, RichText, Stroke, TextureHandle, Ui, Vec2};
 use std::{
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::mpsc,
     time::{Duration, Instant},
 };
 
 mod inspector;
 mod review;
+pub(crate) use review::Review;
 mod share;
 mod subtitles;
 
@@ -29,9 +30,9 @@ struct Worker {
 }
 
 impl Worker {
-    fn new(path: &Path, ctx: &egui::Context) -> Result<Self, String> {
-        let path = path.to_owned();
-        let file = path.clone();
+    fn new(track: &Track, ctx: &egui::Context) -> Result<Self, String> {
+        let path = track.path.clone();
+        let track = track.clone();
         let ctx = ctx.clone();
         let (tx, requests) = mpsc::sync_channel::<f64>(1);
         let (done, rx) = mpsc::sync_channel(1);
@@ -42,7 +43,15 @@ impl Worker {
                 while let Ok(at) = requests.recv() {
                     let frame = (|| {
                         if reader.is_none() {
-                            reader = Some(VideoReader::open(&file)?);
+                            let changed = "El vídeo ha cambiado. Vuelve a abrir la sesión.";
+                            if !track.is_current() {
+                                return Err(changed.to_owned());
+                            }
+                            let opened = VideoReader::open(&track.path)?;
+                            if !track.is_current() {
+                                return Err(changed.to_owned());
+                            }
+                            reader = Some(opened);
                         }
                         reader.as_mut().unwrap().frame_at(at)
                     })();
@@ -81,6 +90,39 @@ pub struct MissionPlayer {
 }
 
 const SPEEDS: [(&str, f64); 3] = [("1×", 1.), ("0.5×", 0.5), ("2×", 2.)];
+
+fn stale_age(s: &Sample) -> Option<f64> {
+    s.link_age_ms.filter(|ms| *ms > review::STALE_MS)
+}
+
+/// Keep timing markers in the recording, but never render them as measurements.
+/// A stale row only supplies the diagnostic, as in the exported subtitles.
+fn visible_reading(s: Sample) -> Option<Sample> {
+    let empty = Sample {
+        time: s.time,
+        ..Default::default()
+    };
+    if let Some(age) = stale_age(&s) {
+        return Some(Sample {
+            link_age_ms: Some(age),
+            ..empty
+        });
+    }
+    (s != empty).then_some(s)
+}
+
+/// A blank frame can only be replaced by an independent observation at the
+/// same instant. Subtracting a Unix origin loses a fraction of a microsecond.
+fn simultaneous_reading(m: &Mission, elapsed: f64) -> Option<Sample> {
+    const EPS: f64 = 0.000_001;
+    let at = m.first() + elapsed;
+    let i = m.samples.partition_point(|s| s.time < at - EPS);
+    m.samples
+        .get(i)
+        .copied()
+        .filter(|s| (s.time - at).abs() <= EPS)
+        .and_then(visible_reading)
+}
 
 impl MissionPlayer {
     pub fn finish_export(&mut self) {
@@ -132,10 +174,10 @@ impl MissionPlayer {
         *time = target;
         self.clear();
     }
-    fn load(&mut self, path: &Path, at: f64, ctx: &egui::Context) -> Result<(), String> {
-        if self.worker.as_ref().is_none_or(|w| w.path != path) {
+    fn load(&mut self, track: &Track, at: f64, ctx: &egui::Context) -> Result<(), String> {
+        if self.worker.as_ref().is_none_or(|w| w.path != track.path) {
             self.clear();
-            self.worker = Some(Worker::new(path, ctx)?);
+            self.worker = Some(Worker::new(track, ctx)?);
         }
         let worker = self.worker.as_mut().unwrap();
         let tolerance = if self.playing { 0.20 } else { 0.000_001 };
@@ -205,7 +247,7 @@ impl MissionPlayer {
             return;
         };
         let local = at - clip.offset;
-        if let Err(message) = self.load(&track.path, local, ctx) {
+        if let Err(message) = self.load(track, local, ctx) {
             self.clear();
             self.completed = Some(local);
             self.error = Some(message);
@@ -213,19 +255,41 @@ impl MissionPlayer {
     }
     fn reading(&self, m: &Mission, at: f64) -> (Option<Sample>, bool) {
         if let Some((clip, _)) = m.clip_at(at, self.hud) {
+            if m.standalone.is_some() {
+                // Standalone samples are copies of the frame rows. They can
+                // never fill gaps, even while the decoder is catching up.
+                let pts = self.shown_pts.or_else(|| {
+                    (self.worker.is_none() && self.error.is_none()).then_some(at - clip.offset)
+                });
+                let frame = pts
+                    .and_then(|t| clip.frame_data(t))
+                    .and_then(visible_reading);
+                return (frame, frame.is_some());
+            }
             if let Some(pts) = self.shown_pts {
-                if let Some(frame) = clip.frame_data(pts) {
+                let elapsed = clip.offset + pts;
+                if let Some(row) = clip.frame_data(pts) {
+                    let Some(frame) = visible_reading(row) else {
+                        return (simultaneous_reading(m, elapsed), false);
+                    };
+                    if frame.link_age_ms.is_none() {
+                        // A coincident journal can supply a stale warning, but
+                        // its age must never be labelled as a frame reading.
+                        if let Some(stale) =
+                            simultaneous_reading(m, elapsed).filter(|s| stale_age(s).is_some())
+                        {
+                            return (Some(stale), false);
+                        }
+                    }
                     return (Some(frame), true);
                 }
-                // Only an independent journal/CSV can fill in for a missing
-                // frame record. Never invent per-frame data from its neighbours.
-                if m.standalone.is_some() {
-                    return (None, false);
-                }
-                return (m.reading_at(clip.offset + pts), false);
+                return (m.reading_at(elapsed).and_then(visible_reading), false);
             }
         }
-        (m.reading_at(at), false)
+        if m.standalone.is_some() {
+            return (None, false);
+        }
+        (m.reading_at(at).and_then(visible_reading), false)
     }
 }
 
@@ -401,8 +465,9 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
             .color(TXT),
         );
     });
-    if let Some(mission) = center.chosen.as_ref().filter(|_| !center.following) {
-        if let Some(at) = p.inspector.show(ui, mission, *time, p.hud) {
+    if let (false, Some(mission), Some(review)) = (center.following, &center.chosen, &center.review)
+    {
+        if let Some(at) = p.inspector.show(ui, mission, review, *time, p.hud) {
             if at == *time {
                 p.playing = false;
                 p.last_tick = None;
@@ -449,6 +514,7 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
         );
     }
     let (reading, from_frame) = p.reading(m, *time);
+    let stale = reading.as_ref().and_then(stale_age);
     if let Some((clip, track)) = active {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().interact_size.y = 18.;
@@ -477,13 +543,21 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
                 ui.colored_label(AMB, t("Grabación parcial"));
             }
             if from_frame {
-                ui.colored_label(GRN, t("Datos del fotograma"));
+                ui.colored_label(
+                    if stale.is_some() { AMB } else { GRN },
+                    t("Datos del fotograma"),
+                );
             } else if reading.is_some() {
                 ui.colored_label(MUT, t("Datos de la misión"));
             }
         });
     }
-    if let Some(s) = reading {
+    if let Some(age) = stale {
+        ui.colored_label(
+            AMB,
+            format!("{} · {age:.0} ms", t(review::Cause::StaleTelemetry.label())),
+        );
+    } else if let Some(s) = reading {
         let val = |v: Option<f64>, decimals: usize, unit: &str| {
             v.map_or_else(|| "—".into(), |n| format!("{n:.decimals$} {unit}"))
         };
@@ -494,7 +568,11 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
                 ("Velocidad", val(s.speed, 1, "m/s"), TXT),
                 (
                     "Batería",
-                    val(s.battery, 0, "%"),
+                    if s.battery.is_some() {
+                        val(s.battery, 0, "%")
+                    } else {
+                        val(s.batt_mv, 0, "mV")
+                    },
                     if s.battery.is_some_and(|b| b <= 20.) {
                         AMB
                     } else {

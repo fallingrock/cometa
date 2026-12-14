@@ -4,7 +4,7 @@ use super::{entries, local_time, Mission, Sample};
 use cometa_core::mp4_reader::probe_duration_s;
 use serde::Deserialize;
 use std::{
-    io::{BufRead, BufReader, Read},
+    io::{BufRead, BufReader, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -21,6 +21,7 @@ struct Row {
     speed_ms: Option<f64>,
     rx_age_s: Option<f64>,
     sats: Option<u8>,
+    dropped_pairs: Option<u64>,
 }
 impl Row {
     fn sample(self) -> Sample {
@@ -148,6 +149,7 @@ impl Recording {
                 return None;
             }
             Some(Track {
+                stamp: TrackStamp::read(&path).ok(),
                 duration: probe_duration_s(&path).unwrap_or_default(),
                 path,
             })
@@ -160,7 +162,14 @@ impl Recording {
         if let (Some(a), Some(b)) = (&clean, &hud) {
             partial |= (a.duration - b.duration).abs() > 0.05;
         }
+        let duration = clean
+            .iter()
+            .chain(&hud)
+            .map(|t| t.duration)
+            .fold(0., f64::max);
         let mut samples: Vec<Sample> = vec![];
+        let mut dropped_pairs = None;
+        let mut drop_rows = Vec::new();
         if let Some(lines) = rows(&self.folder) {
             for row in lines {
                 if samples.len() >= 500_000 {
@@ -171,19 +180,26 @@ impl Recording {
                     partial = true;
                     continue;
                 };
+                let count = row.dropped_pairs;
                 let s = row.sample();
                 if samples.last().is_some_and(|last| last.time >= s.time) {
                     partial = true;
                     continue;
                 }
+                // Both tracks share one cumulative counter. Each increase
+                // becomes visible on the next successfully recorded pair.
+                // Ignore invalid PTS, trimmed rows and counter regressions.
+                if let Some(count) = count.filter(|_| s.time < duration) {
+                    let previous = dropped_pairs.unwrap_or(0);
+                    if count > previous {
+                        drop_rows.push(samples.len() as u32);
+                    }
+                    partial |= count < previous;
+                    dropped_pairs = Some(previous.max(count));
+                }
                 samples.push(s);
             }
         }
-        let duration = clean
-            .iter()
-            .chain(&hud)
-            .map(|t| t.duration)
-            .fold(0., f64::max);
         partial |= samples.first().is_some_and(|s| s.time > 0.001);
         if let Some(last) = samples.last() {
             partial |= (last.time - duration).abs() > 0.5;
@@ -197,6 +213,8 @@ impl Recording {
             partial,
             clean,
             hud,
+            dropped_pairs,
+            drop_rows: drop_rows.into(),
             timeline: samples.into(),
         }
     }
@@ -206,6 +224,53 @@ impl Recording {
 pub struct Track {
     pub path: PathBuf,
     pub duration: f64,
+    stamp: Option<TrackStamp>,
+}
+
+/// Detect a replaced recording before opening a decoder or writing a subtitle.
+/// A bounded sample avoids hashing gigabytes when a session is selected. This
+/// is a freshness check, not an authenticity guarantee.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct TrackStamp {
+    length: u64,
+    modified: Option<std::time::SystemTime>,
+    created: Option<std::time::SystemTime>,
+    sample: String,
+}
+
+impl TrackStamp {
+    fn read(path: &Path) -> std::io::Result<Self> {
+        let mut f = std::fs::File::open(path)?;
+        let metadata = f.metadata()?;
+        let length = metadata.len();
+        const BLOCK: u64 = 4096;
+        let mut bytes = vec![0; length.min(3 * BLOCK) as usize];
+        if length <= BLOCK * 3 {
+            f.read_exact(&mut bytes)?;
+        } else {
+            let last = length - BLOCK;
+            for (chunk, at) in bytes.chunks_mut(BLOCK as usize).zip([0, last / 2, last]) {
+                f.seek(SeekFrom::Start(at))?;
+                f.read_exact(chunk)?;
+            }
+        }
+        Ok(Self {
+            length,
+            modified: metadata.modified().ok(),
+            created: metadata.created().ok(),
+            sample: cometa_core::update::sha256_hex(&bytes),
+        })
+    }
+}
+
+impl Track {
+    pub(crate) fn is_current(&self) -> bool {
+        file(&self.path)
+            && self
+                .stamp
+                .as_ref()
+                .is_some_and(|s| TrackStamp::read(&self.path).is_ok_and(|now| *s == now))
+    }
 }
 
 #[derive(Clone)]
@@ -215,6 +280,9 @@ pub struct Clip {
     pub partial: bool,
     pub clean: Option<Track>,
     pub hud: Option<Track>,
+    pub dropped_pairs: Option<u64>,
+    // Sparse indices into the bounded timeline, shared across clip clones.
+    drop_rows: Arc<[u32]>,
     timeline: Arc<[Sample]>,
 }
 impl Clip {
@@ -253,6 +321,12 @@ impl Clip {
     /// Validated, ordered PTS rows. This slice is bounded when the clip opens.
     pub fn frame_samples(&self) -> &[Sample] {
         &self.timeline
+    }
+
+    pub fn recorder_drop_times(&self) -> impl Iterator<Item = f64> + '_ {
+        self.drop_rows
+            .iter()
+            .map(|&i| self.offset + self.timeline[i as usize].time)
     }
 }
 

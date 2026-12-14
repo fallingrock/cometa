@@ -4,23 +4,38 @@ name: release
 # los seis archivos descargados del borrador y la actualización desde la estable.
 on:
   push:
-    tags: ["v*"]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
 
 permissions: {}
 
 jobs:
+  stable:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Exigir una etiqueta estable que coincida con Cargo
+        run: python3 scripts/verify_release.py --check-tag "$GITHUB_REF_NAME"
+      - name: Probar el empaquetado sin claves
+        run: python3 -m unittest discover -s scripts -p 'test_verify_release.py'
+
   mac:
+    needs: stable
     uses: ./.github/workflows/macos.yml
     permissions:
       contents: read
 
   build:
+    needs: stable
     uses: ./.github/workflows/build-artifact.yml
     permissions:
       contents: read
 
   sign:
-    needs: [build, mac]
+    needs: [stable, build, mac]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -35,9 +50,8 @@ jobs:
 
       - name: Comprobar etiqueta, contenido del ZIP y sumas
         run: |
-          have=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
-          test "$GITHUB_REF_NAME" = "v$have"
-          python3 -c 'from scripts.verify_release import verify_package, Path; verify_package(Path("dist"))'
+          python3 scripts/verify_release.py --check-tag "$GITHUB_REF_NAME"
+          python3 scripts/verify_release.py --package-only dist
 
       - name: Firmar sumas con Ed25519
         env:

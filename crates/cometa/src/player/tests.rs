@@ -209,10 +209,139 @@ fn paired_clips_use_presentation_time_and_clear_late_frames() {
     p.select(&m, 3);
     wait_for(&mut p, &m, 5., &ctx);
     assert_eq!(p.shown_pts, Some(5.));
-    assert!(p.load(&dir.join("missing.mp4"), 1., &ctx).is_ok());
+    let mut missing = m.videos[0].clean.clone().unwrap();
+    missing.path = dir.join("missing.mp4");
+    assert!(p.load(&missing, 1., &ctx).is_ok());
     assert!(p.texture.is_none());
     p.suspend();
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn same_duration_replacement_cannot_reuse_old_frame_data_or_subtitles() {
+    let (dir, m) = fixture("same-duration");
+    let first = m.videos[0].clean.as_ref().unwrap();
+    let replacement = m.videos[1].clean.as_ref().unwrap();
+    assert!(first.is_current());
+    assert_eq!(first.duration, replacement.duration);
+    assert!(subtitles::srt(&m, 0, false).is_ok());
+    fs::copy(&replacement.path, &first.path).unwrap();
+    assert!(!first.is_current());
+    assert!(replacement.is_current());
+    let changed = "El vídeo ha cambiado. Vuelve a abrir la sesión.";
+    assert_eq!(subtitles::srt(&m, 0, false).unwrap_err(), changed);
+    let mut p = MissionPlayer::default();
+    let ctx = egui::Context::default();
+    wait_for(&mut p, &m, 5., &ctx);
+    assert_eq!(p.error.as_deref(), Some(changed));
+    assert!(p.texture.is_none() && p.shown_pts.is_none());
+    p.suspend();
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn timing_markers_use_only_a_simultaneous_independent_reading() {
+    let (dir, mut m) = fixture("empty-frame");
+    let folder = m.videos[1].primary().unwrap().path.parent().unwrap();
+    let rows = [
+        serde_json::json!({"pts_ms":3000, "received_unix_ms":(EPOCH + 18) * 1000}),
+        serde_json::json!({"pts_ms":3250}),
+        serde_json::json!({"pts_ms":4000,"rx_age_s":1.5,"battery":88,"altitude_m":50}),
+        serde_json::json!({"pts_ms":5000,"battery":52}),
+        serde_json::json!({"pts_ms":6000,"rx_age_s":1.0,"battery":0}),
+    ];
+    fs::write(
+        folder.join("timeline.jsonl"),
+        rows.map(|r| r.to_string()).join("\n"),
+    )
+    .unwrap();
+    m.attach(&dir);
+    let mut p = MissionPlayer {
+        shown_pts: Some(3.),
+        ..Default::default()
+    };
+    // Clip 2 starts at 15 s. The displayed frame, not the cursor, selects
+    // the real CSV reading. A blank marker cannot be filled by interpolation.
+    assert_eq!(p.reading(&m, 18.2), (Some(m.samples[18]), false));
+    p.shown_pts = Some(3.25);
+    assert_eq!(p.reading(&m, 18.25), (None, false));
+
+    p.shown_pts = Some(4.);
+    let (stale, from_frame) = p.reading(&m, 19.);
+    assert!(from_frame);
+    assert_eq!(
+        stale.unwrap(),
+        Sample {
+            time: 4.,
+            link_age_ms: Some(1500.),
+            ..Default::default()
+        }
+    );
+    p.shown_pts = Some(5.);
+    m.samples[20].link_age_ms = Some(1200.);
+    let (warning, from_frame) = p.reading(&m, 20.);
+    assert!(!from_frame);
+    let warning = warning.unwrap();
+    assert_eq!(stale_age(&warning), Some(1200.));
+    assert_eq!(warning.battery, None);
+    p.shown_pts = Some(6.);
+    let (valid, from_frame) = p.reading(&m, 21.);
+    assert!(from_frame);
+    assert_eq!(valid.unwrap().battery, Some(0.));
+
+    // The same recording on its own has no independent telemetry.
+    fs::remove_file(m.csv_path.take().unwrap()).unwrap();
+    let mut solo = history(&dir)
+        .into_iter()
+        .find(|row| row.first() == (EPOCH + 15) as f64)
+        .unwrap();
+    solo.attach(&dir);
+    p.shown_pts = Some(3.);
+    assert_eq!(p.reading(&solo, 3.), (None, false));
+    p.shown_pts = None;
+    assert_eq!(p.reading(&solo, 4.5), (None, false));
+    p.error = Some("unreadable".into());
+    assert_eq!(p.reading(&solo, 5.), (None, false));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn empty_journal_rows_and_interpolations_never_claim_telemetry() {
+    let m = Mission {
+        samples: vec![
+            Sample {
+                batt_mv: Some(7600.),
+                ..Default::default()
+            },
+            Sample {
+                time: 1.,
+                ..Default::default()
+            },
+            Sample {
+                time: 2.,
+                link_age_ms: Some(1001.),
+                gps: Some([40., 1.]),
+                speed: Some(5.),
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    let p = MissionPlayer::default();
+    assert_eq!(p.reading(&m, 0.), (Some(m.samples[0]), false));
+    for time in [0.5, 1., 1.5] {
+        assert_eq!(p.reading(&m, time), (None, false));
+    }
+    let (last, from_frame) = p.reading(&m, 2.);
+    assert!(!from_frame);
+    assert_eq!(
+        last.unwrap(),
+        Sample {
+            time: 2.,
+            link_age_ms: Some(1001.),
+            ..Default::default()
+        }
+    );
 }
 
 #[test]
@@ -356,6 +485,7 @@ fn review_soak() {
         let mission = Arc::new(m);
         app.missions.clear_selection();
         app.missions.chosen = Some(mission.clone());
+        app.missions.review = Some(Arc::new(Review::new(&mission)));
         app.missions.history = vec![mission.clone()];
         let wide = cycle % 2 == 0;
         draw(&mut app, Page::History, wide);

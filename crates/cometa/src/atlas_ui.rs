@@ -4,6 +4,7 @@ use crate::{
     app::{open_path, CometaApp},
     i18n::t,
     mission::{self, Mission},
+    player::Review,
     report,
     theme::*,
     widgets::{self, Kind},
@@ -29,7 +30,7 @@ type SheetJob = (
     Arc<Transfer>,
     JoinHandle<Result<(Sheet, egui::ColorImage), String>>,
 );
-type Selection = (Mission, Vec<Thumb>);
+type Selection = (Mission, Vec<Thumb>, Arc<Review>);
 struct CsvFailure {
     path: PathBuf,
     stale: bool,
@@ -101,6 +102,7 @@ pub struct Center {
     pub report: Option<PathBuf>,
     pub history: Vec<Arc<Mission>>,
     pub chosen: Option<Arc<Mission>>,
+    pub(crate) review: Option<Arc<Review>>,
     loading: Option<JoinHandle<Vec<Mission>>>,
     selecting: Option<JoinHandle<Result<Selection, CsvFailure>>>,
     pub photos: Vec<(PathBuf, TextureHandle)>,
@@ -221,6 +223,7 @@ impl Center {
     pub fn clear_selection(&mut self) {
         self.following = false;
         self.chosen = None;
+        self.review = None;
         self.photos.clear();
         self.selecting = None;
         self.import_error = false;
@@ -274,7 +277,10 @@ impl Center {
                     ))
                 })
                 .collect();
-            Ok((m, thumbs))
+            // Analyze the immutable snapshot once on this worker. A discarded
+            // selection cannot publish its review to a different mission.
+            let review = Arc::new(Review::new(&m));
+            Ok((m, thumbs, review))
         }));
     }
     fn poll(&mut self, ctx: &egui::Context) {
@@ -319,7 +325,7 @@ impl Center {
         }
         if self.selecting.as_ref().is_some_and(|j| j.is_finished()) {
             let result = self.selecting.take().unwrap().join();
-            if let Ok(Ok((m, thumbs))) = result {
+            if let Ok(Ok((m, thumbs, review))) = result {
                 let m = Arc::new(m);
                 if let Some(path) = m.csv_path.as_ref() {
                     let same = |other: &Arc<Mission>| {
@@ -349,6 +355,7 @@ impl Center {
                     })
                     .collect();
                 self.chosen = Some(m);
+                self.review = Some(review);
             } else {
                 self.import_error = true;
                 if let Ok(Err(failed)) = result {
@@ -1534,6 +1541,7 @@ mod tests {
         center.choose(first.clone());
         finish(&mut center);
         assert!(center.stale_csv && center.chosen.is_none());
+        assert!(center.review.is_none());
         assert!(center.history.is_empty() && center.imported.is_empty());
 
         center.select_csv(&path);
@@ -1562,6 +1570,11 @@ mod tests {
         center.select_csv(&p);
         finish(&mut center);
         let id = center.chosen.as_ref().unwrap().id.clone();
+        let review = center.review.as_ref().unwrap();
+        assert_eq!(
+            review.duration_s,
+            center.chosen.as_ref().unwrap().playback_duration()
+        );
         let check = |m: &Mission| {
             assert_eq!(m.id, id);
             assert_eq!(m.duration(), "04:32");

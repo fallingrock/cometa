@@ -43,25 +43,53 @@ pub enum UpdateState {
     Failed(String),
 }
 
-/// "v0.4.0" o "0.4.0" → (0, 4, 0). Sufijos tipo "-rc1" no se aceptan.
+fn version_number(s: &str) -> Option<u64> {
+    if (s.starts_with('0') && s.len() > 1) || !s.bytes().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    s.parse().ok()
+}
+
+/// Solo versiones estables del servidor. Una etiqueta preliminar nunca es
+/// candidata a actualización, ni siquiera si GitHub la marca como estable.
 pub fn parse_version(s: &str) -> Option<(u64, u64, u64)> {
     let mut it = s.strip_prefix('v').unwrap_or(s).split('.');
-    let number = |s: &str| {
-        if (s.starts_with('0') && s.len() > 1) || !s.bytes().all(|c| c.is_ascii_digit()) {
-            return None;
-        }
-        s.parse::<u64>().ok()
-    };
     let v = (
-        number(it.next()?)?,
-        number(it.next()?)?,
-        number(it.next()?)?,
+        version_number(it.next()?)?,
+        version_number(it.next()?)?,
+        version_number(it.next()?)?,
     );
     it.next().is_none().then_some(v)
 }
 
+/// Solo la versión instalada puede ser alpha.N, beta.N o rc.N. Una estable
+/// de la misma base la reemplaza, pero una estable anterior no.
+fn stable_update_available(latest: &str, current: &str) -> Option<bool> {
+    let remote = parse_version(latest)?;
+    let (base, preview) = if let Some((base, suffix)) = current.split_once('-') {
+        let (channel, build) = suffix.split_once('.')?;
+        if !matches!(channel, "alpha" | "beta" | "rc") {
+            return None;
+        }
+        version_number(build)?;
+        (base, true)
+    } else {
+        (current, false)
+    };
+    let installed = parse_version(base)?;
+    Some(remote > installed || (preview && remote == installed))
+}
+
 pub fn is_newer(latest: &str, current: &str) -> bool {
-    matches!((parse_version(latest), parse_version(current)), (Some(l), Some(c)) if l > c)
+    stable_update_available(latest, current) == Some(true)
+}
+
+fn checked_release(release: Release, current: &str) -> UpdateState {
+    match stable_update_available(&release.version, current) {
+        Some(true) => UpdateState::Available(release),
+        Some(false) => UpdateState::UpToDate,
+        None => UpdateState::Failed("versión instalada no reconocida".into()),
+    }
 }
 
 /// Respuesta de GET /repos/{REPO}/releases/latest. Nunca mezclar versiones.
@@ -386,12 +414,12 @@ impl Updater {
         self.set(UpdateState::Checking);
         self.spawn("cometa-update-check", |me| {
             let res = runtime().and_then(|rt| rt.block_on(latest()));
-            // Para probar el flujo entero con la release vigente (COMETA_FAKE_VERSION=0.0.0).
+            // Una simulación solo afecta al aviso. La instalación siempre
+            // compara con la versión compilada en el ejecutable.
             let current = std::env::var("COMETA_FAKE_VERSION")
                 .unwrap_or_else(|_| env!("CARGO_PKG_VERSION").to_string());
             me.set(match res {
-                Ok(r) if is_newer(&r.version, &current) => UpdateState::Available(r),
-                Ok(_) => UpdateState::UpToDate,
+                Ok(r) => checked_release(r, &current),
                 Err(e) => UpdateState::Failed(e),
             });
         });
@@ -448,17 +476,63 @@ mod tests {
         assert!(!is_newer("basura", "0.1.0"));
     }
 
-    fn release_json(exe_url: &str) -> serde_json::Value {
+    fn tagged_release(version: &str) -> serde_json::Value {
+        let tag = format!("v{version}");
+        let assets = [ASSET, "cometa.exe.sha256.sig", "cometa.exe.sha256"].map(|name| {
+            serde_json::json!({
+                "name": name,
+                "browser_download_url": format!("https://github.com/{REPO}/releases/download/{tag}/{name}"),
+            })
+        });
         serde_json::json!({
-            "tag_name": "v0.5.0", "draft": false, "prerelease": false,
-            "assets": [
-                {"name": "cometa.exe", "browser_download_url": exe_url},
-                {"name": "cometa.exe.sha256.sig",
-                 "browser_download_url": "https://github.com/josete734/cometa/releases/download/v0.5.0/cometa.exe.sha256.sig"},
-                {"name": "cometa.exe.sha256",
-                 "browser_download_url": "https://github.com/josete734/cometa/releases/download/v0.5.0/cometa.exe.sha256"},
-            ]
+            "tag_name": tag, "draft": false, "prerelease": false, "assets": assets,
         })
+    }
+
+    fn release_json(exe_url: &str) -> serde_json::Value {
+        let mut r = tagged_release("0.5.0");
+        r["assets"][0]["browser_download_url"] = exe_url.into();
+        r
+    }
+
+    #[test]
+    fn preview_installs_only_advance_to_the_same_or_a_later_stable_base() {
+        let target = parse_release(&tagged_release("1.1.0")).unwrap();
+        assert!(is_newer(&target.version, "1.0.4"));
+        assert!(!is_newer(&target.version, "1.1.0"));
+        for suffix in ["alpha.1", "alpha.2", "beta.1", "rc.10"] {
+            let local = format!("1.1.0-{suffix}");
+            assert_eq!(stable_update_available("1.0.4", &local), Some(false));
+            assert!(is_newer("1.1.1", &local));
+            assert_eq!(
+                checked_release(target.clone(), &local),
+                UpdateState::Available(target.clone())
+            );
+            assert!(!is_newer(&local, "1.0.4"));
+            assert!(parse_release(&tagged_release(&local)).is_err());
+        }
+    }
+
+    #[test]
+    fn invalid_installed_versions_never_report_up_to_date_or_allow_install() {
+        let target = parse_release(&tagged_release("0.5.0")).unwrap();
+        for bad in [
+            "",
+            "unknown",
+            "0.1.0-alpha",
+            "0.1.0-beta.",
+            "0.1.0-rc.01",
+            "0.1.0-nightly.1",
+            "0.1.0-rc.2.extra",
+            "0.1.0-rc.-1",
+            "0.1.0-rc.18446744073709551616",
+        ] {
+            assert!(!is_newer(&target.version, bad), "{bad}");
+            assert!(
+                matches!(checked_release(target.clone(), bad), UpdateState::Failed(_)),
+                "{bad}"
+            );
+        }
     }
 
     #[test]

@@ -1,13 +1,15 @@
 //! Export one MP4's telemetry, on that track's presentation clock.
-use super::{Mission, Sample};
+use super::{review::STALE_MS, share, Mission, Sample};
 use crate::i18n::t;
 use cometa_core::mp4_reader::probe_duration_s;
 use std::fmt::Write;
 
 const BAD_TRACK: &str = "No se puede leer esta grabación";
+const CHANGED: &str = "El vídeo ha cambiado. Vuelve a abrir la sesión.";
 const NO_DATA: &str = "Sin datos";
 const TOO_LARGE: &str = "Los subtítulos superan el tamaño permitido.";
 const MAX_BYTES: usize = 32 * 1024 * 1024;
+pub(super) const MAX_DURATION_S: f64 = 360_000.;
 
 pub(super) fn srt(m: &Mission, clip_index: usize, hud: bool) -> Result<String, &'static str> {
     let clip = m.videos.get(clip_index).ok_or(BAD_TRACK)?;
@@ -15,29 +17,43 @@ pub(super) fn srt(m: &Mission, clip_index: usize, hud: bool) -> Result<String, &
     let track = if hud { &clip.hud } else { &clip.clean }
         .as_ref()
         .ok_or(BAD_TRACK)?;
-    let duration = probe_duration_s(&track.path).ok_or(BAD_TRACK)?;
+    if !track.is_current() {
+        return Err(CHANGED);
+    }
+    let Some(duration) = probe_duration_s(&track.path) else {
+        return Err(if track.is_current() {
+            BAD_TRACK
+        } else {
+            CHANGED
+        });
+    };
     if !track.duration.is_finite() || (track.duration - duration).abs() > 0.001 {
-        return Err(BAD_TRACK);
+        return Err(CHANGED);
     }
     // Standalone mission samples are just a copy of the frame rows. They
     // cannot supply independent measurements in a gap in those same rows.
-    let mission = if m.standalone.is_some() {
+    let mission = if m.standalone.is_some() || !share::consistent_clock(m) {
         &[][..]
     } else {
         &m.samples
     };
-    render(
+    let output = render(
         clip.frame_samples(),
         mission,
         m.first() + clip.offset,
         duration,
-    )
+    );
+    if !track.is_current() {
+        return Err(CHANGED);
+    }
+    output
 }
 
 #[derive(Clone, Copy)]
 struct Cue {
     start: u64,
     end: u64,
+    empty: bool,
     // Explicit allowlist. Neither GPS, headings, identifiers nor absolute
     // timestamps can reach the output string.
     values: [Option<f64>; 4],
@@ -81,19 +97,18 @@ fn cues(rows: &[Sample], origin: f64, duration: u64) -> impl Iterator<Item = Cue
             _ => period,
         };
         let end = (start + hold.min(1000)).min(duration);
-        let mut sample = *row;
-        sample.sanitize();
-        let values = [
-            sample.altitude,
-            sample.speed,
-            sample.battery,
-            sample.link_age_ms,
-        ]
-        .map(|v| v.filter(|n| n.abs() < 100_000_000.));
-        values
-            .iter()
-            .any(Option::is_some)
-            .then_some(Cue { start, end, values })
+        // Keep even empty rows until the merge. An explicit empty frame
+        // ends any prior caption and blocks an overlapping journal value.
+        Some(Cue {
+            start,
+            end,
+            empty: *row
+                == Sample {
+                    time: row.time,
+                    ..Default::default()
+                },
+            values: share::measurements(*row),
+        })
     })
 }
 
@@ -105,7 +120,7 @@ fn render(
 ) -> Result<String, &'static str> {
     // Two-digit hours. Work is proportional to recorded samples, never to an
     // unchecked declared duration. Do not round the last cue past the MP4.
-    if !origin.is_finite() || !(0.001..360_000.).contains(&duration) {
+    if !origin.is_finite() || !(0.001..MAX_DURATION_S).contains(&duration) {
         return Err(BAD_TRACK);
     }
     let duration = (duration * 1000.).floor() as u64;
@@ -120,6 +135,9 @@ fn render(
     let mut output = String::new();
     let mut count = 0;
     let mut emit = |cue: Cue| {
+        if cue.values.iter().all(Option::is_none) {
+            return Ok(());
+        }
         count += 1;
         write!(
             output,
@@ -147,12 +165,34 @@ fn render(
         }
     };
 
-    // Merge original measurements without interpolation. A frame wins on a
-    // tie. A preceding CSV cue ends when a real frame becomes available.
+    // Merge original measurements without interpolation. A real frame wins
+    // on a tie. Only a reading at exactly that instant can supply the age
+    // or stand in for a timestamp-only row, as in the review timeline.
     let mut current: Option<(Cue, bool)> = None;
     loop {
         let (cue, is_frame) = match (video.peek(), fallback.peek()) {
             (None, None) => break,
+            (Some(f), Some(s)) if s.start == f.start => {
+                let mut frame = video.next().unwrap();
+                let row = fallback.next().unwrap();
+                if frame.empty {
+                    (
+                        Cue {
+                            end: frame.end.min(row.end),
+                            ..row
+                        },
+                        false,
+                    )
+                } else {
+                    if frame.values[3].is_none() {
+                        frame.values[3] = row.values[3];
+                        if frame.values[3].is_some_and(|ms| ms > STALE_MS) {
+                            frame.values[..3].fill(None);
+                        }
+                    }
+                    (frame, true)
+                }
+            }
             (Some(f), Some(s)) if s.start < f.start => (
                 Cue {
                     end: s.end.min(f.start),
@@ -172,6 +212,8 @@ fn render(
             if cue.start == previous.end
                 && is_frame == *from_frame
                 && cue.end - previous.start <= 1000
+                && previous.values[3].is_some_and(|age| age > STALE_MS)
+                    == cue.values[3].is_some_and(|age| age > STALE_MS)
                 && previous.values.map(|v| v.is_some()) == cue.values.map(|v| v.is_some())
             {
                 previous.end = cue.end;
@@ -182,7 +224,11 @@ fn render(
         current = Some((cue, is_frame));
     }
     emit(current.ok_or(NO_DATA)?.0)?;
-    Ok(output)
+    if output.is_empty() {
+        Err(NO_DATA)
+    } else {
+        Ok(output)
+    }
 }
 
 #[cfg(test)]
@@ -236,6 +282,52 @@ mod tests {
         ] {
             assert!(!output.contains(excluded));
         }
+    }
+
+    #[test]
+    fn stale_or_empty_frames_end_captions_and_cannot_be_filled_from_a_journal() {
+        let frames = [
+            sample(0., 10.),
+            Sample {
+                time: 0.1,
+                ..Default::default()
+            },
+            Sample {
+                link_age_ms: Some(1700.),
+                battery: Some(82.),
+                speed: Some(19.),
+                ..sample(0.2, 28.)
+            },
+            Sample {
+                link_age_ms: Some(1000.),
+                ..sample(0.3, 11.)
+            },
+        ];
+        let journal = [sample(0.12, 62.), sample(0.2, 61.)];
+        let text = render(&frames, &journal, 0., 0.4).unwrap();
+        assert_eq!(text.matches("-->").count(), 3);
+        assert!(text.contains("00:00:00,000 --> 00:00:00,100"));
+        assert!(text.contains("00:00:00,200 --> 00:00:00,300"));
+        assert!(text.contains("1700 ms") && text.contains("11.0 m"));
+        for absent in ["62.0 m", "61.0 m", "28.0 m", "82 %", "19.0 m/s"] {
+            assert!(!text.contains(absent));
+        }
+        assert_eq!(render(&[Sample::default()], &[], 0., 1.), Err(NO_DATA));
+    }
+
+    #[test]
+    fn simultaneous_measurements_use_the_same_priority_and_age_as_review() {
+        let frames = [Sample::default(), sample(0.1, 33.)];
+        let journal = [
+            sample(0., 45.),
+            Sample {
+                link_age_ms: Some(1300.),
+                ..sample(0.1, 99.)
+            },
+        ];
+        let text = render(&frames, &journal, 0., 0.2).unwrap();
+        assert!(text.contains("45.0 m") && text.contains("1300 ms"));
+        assert!(!text.contains("33.0 m") && !text.contains("99.0 m"));
     }
 
     #[test]
@@ -321,8 +413,21 @@ mod tests {
         }
         assert!(clean.contains("42.0 m") && !hud.contains("42.0 m"));
         assert_eq!(srt(&m, 1, false), Err(BAD_TRACK));
+        // A different recording can have the same duration as the original.
+        let path = dir.join("hud.mp4");
+        let original_duration = probe_duration_s(&path).unwrap();
+        let mut replacement = Writer::new(&path, 96, 64).unwrap();
+        let pixels = vec![200; 96 * 64 * 3];
+        for frame in 0..30 {
+            replacement
+                .append(&pixels, (frame * 1000 + 15) / 30)
+                .unwrap();
+        }
+        replacement.finish().unwrap();
+        assert_eq!(probe_duration_s(&path), Some(original_duration));
+        assert_eq!(srt(&m, 0, true), Err(CHANGED));
         fs::remove_file(dir.join("hud.mp4")).unwrap();
-        assert_eq!(srt(&m, 0, true), Err(BAD_TRACK));
+        assert_eq!(srt(&m, 0, true), Err(CHANGED));
         m.attach(tmp.path());
         assert_eq!(srt(&m, 0, true), Err(BAD_TRACK));
         assert_eq!(srt(&m, 0, false).unwrap(), clean);

@@ -709,6 +709,8 @@ impl CometaApp {
                 app.missions.page = crate::atlas_ui::Page::Player;
             } else if crate::preview_panel("history") {
                 app.missions.page = crate::atlas_ui::Page::History;
+            } else if crate::preview_panel("map") {
+                app.missions.page = crate::atlas_ui::Page::Map;
             }
             if app.screenshot.is_some() {
                 app.missions.cursor_s = std::env::var("COMETA_REPLAY_AT")

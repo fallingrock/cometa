@@ -1,10 +1,14 @@
 //! Observations on the mission clock. Missing media is not proof of a link failure.
-use super::Mission;
+use super::{Mission, Sample};
 use cometa_core::replay::MAX_GAP_S;
 use serde::Serialize;
+use std::collections::{BTreeSet, BinaryHeap};
 
 // Same age boundary as the live link indicator. It describes sample age, not RTT.
-const STALE_MS: f64 = 1000.;
+pub(super) const STALE_MS: f64 = 1000.;
+const MAX_EVENTS: usize = 10_000;
+// Subtracting two Unix timestamps can lose a fraction of a microsecond.
+const EPS: f64 = 0.000_001;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -12,6 +16,7 @@ pub(super) enum Cause {
     NoVideo,
     NoTelemetry,
     StaleTelemetry,
+    RecorderDrop,
 }
 
 impl Cause {
@@ -20,6 +25,7 @@ impl Cause {
             Self::NoVideo => "Sin vídeo en este intervalo",
             Self::NoTelemetry => "Intervalo sin telemetría",
             Self::StaleTelemetry => "Telemetría con más de 1 s de antigüedad",
+            Self::RecorderDrop => "El grabador notificó fotogramas descartados",
         }
     }
 }
@@ -29,15 +35,16 @@ pub(super) struct Event {
     pub kind: Cause,
     pub start_s: f64,
     pub end_s: f64,
+    #[serde(skip)]
+    include_start: bool,
+    #[serde(skip)]
+    include_end: bool,
 }
 
 impl Event {
     pub fn active(self, time: f64) -> bool {
-        match self.kind {
-            Cause::StaleTelemetry => (self.start_s..=self.end_s).contains(&time),
-            Cause::NoTelemetry => self.start_s < time && time < self.end_s,
-            Cause::NoVideo => (self.start_s..self.end_s).contains(&time),
-        }
+        (self.start_s < time || (self.include_start && self.start_s == time))
+            && (time < self.end_s || (self.include_end && self.end_s == time))
     }
 
     // A telemetry gap lies *between* two good samples. Seeking to the last
@@ -51,7 +58,7 @@ impl Event {
 }
 
 #[derive(Default, Debug, Serialize)]
-pub(super) struct Review {
+pub(crate) struct Review {
     pub duration_s: f64,
     pub readable_clips: usize,
     pub unreadable_clips: usize,
@@ -59,7 +66,120 @@ pub(super) struct Review {
     pub estimated_clocks: usize,
     pub age_samples: usize,
     pub peak_age_ms: Option<f64>,
-    pub events: Vec<Event>,
+    pub dropped_pairs: Option<u64>,
+    pub events_truncated: bool,
+    pub(super) events: Vec<Event>,
+    #[serde(skip)]
+    by_kind: [Vec<usize>; 4],
+}
+
+// A clip may temporarily cover another clip. Resolve ownership once per
+// boundary, in the same order as Mission::clip_at, not once per frame.
+struct Span {
+    start: f64,
+    end: f64,
+    clip: usize,
+}
+
+#[derive(Clone, Copy)]
+struct Reading<'a> {
+    sample: &'a Sample,
+    at: f64,
+    through: f64,
+    age: Option<f64>,
+    present: bool,
+}
+
+impl<'a> Reading<'a> {
+    fn new(row: &'a Sample, at: f64) -> Self {
+        // The journal inserts all-empty rows to break a series. A zero value
+        // or a legacy reading without link age is still a real observation.
+        let present = row.link_age_ms.is_some()
+            || row.battery.is_some()
+            || row.batt_mv.is_some()
+            || row.altitude.is_some()
+            || row.speed.is_some()
+            || row.gps.is_some()
+            || row.sats.is_some()
+            || row.yaw.is_some();
+        Self {
+            sample: row,
+            at,
+            through: at,
+            age: row.link_age_ms,
+            present,
+        }
+    }
+}
+
+fn readings(m: &Mission, spans: Vec<Span>) -> impl Iterator<Item = Reading<'_>> + '_ {
+    let standalone = m.standalone.is_some() && !spans.is_empty();
+    let mut frames = spans
+        .into_iter()
+        .flat_map(|span| {
+            let clip = &m.videos[span.clip];
+            let rows = clip.frame_samples();
+            let start = rows.partition_point(|s| s.time + clip.offset < span.start);
+            let end = rows.partition_point(|s| s.time + clip.offset < span.end);
+            let last = rows.last().map(|s| s.time);
+            // The last PTS is the start of the displayed image. Cometa's writer
+            // uses 33 ms if the packet has no duration. Allow one local frame,
+            // never the entire tail of a truncated metadata file.
+            let tail = match rows {
+                [.., a, b] => ((b.time - a.time) * 1.25).clamp(0.034, 0.250),
+                _ => 0.034,
+            };
+            rows[start..end].iter().map(move |row| {
+                let mut item = Reading::new(row, clip.offset + row.time);
+                if Some(row.time) == last && span.end - item.at <= tail + EPS {
+                    item.through = span.end;
+                }
+                item
+            })
+        })
+        .peekable();
+    // Standalone samples are already a copy of the exact frame rows.
+    let base = m.first();
+    let rows = if standalone { &[][..] } else { &m.samples };
+    let mut journal = rows
+        .iter()
+        .map(move |s| Reading::new(s, s.time - base))
+        .peekable();
+    std::iter::from_fn(move || match (frames.peek(), journal.peek()) {
+        (Some(f), Some(j)) if (f.at - j.at).abs() <= EPS => {
+            let mut row = frames.next()?;
+            let other = journal.next()?;
+            if !row.present {
+                row.sample = other.sample;
+            }
+            row.present |= other.present;
+            row.age = row.age.or(other.age);
+            Some(row)
+        }
+        (Some(f), Some(j)) if j.at < f.at => journal.next(),
+        (Some(_), _) => frames.next(),
+        _ => journal.next(),
+    })
+}
+
+/// Same relative clock, priority and empty markers as diagnostics. Exporters
+/// must still allowlist fields, since Sample contains location data.
+pub(super) fn merged_samples(m: &Mission) -> impl Iterator<Item = (f64, Sample)> + '_ {
+    let spans = Review {
+        duration_s: m.playback_duration(),
+        ..Default::default()
+    }
+    .media(m);
+    readings(m, spans).map(|row| {
+        (
+            row.at,
+            Sample {
+                time: row.at,
+                link_age_ms: row.age,
+                ..*row.sample
+            },
+        )
+    })
 }
 
 impl Review {
@@ -69,68 +189,190 @@ impl Review {
             duration_s,
             ..Default::default()
         };
-        let mut media = Vec::new();
-        for clip in &m.videos {
-            if clip.primary().is_none() {
-                r.unreadable_clips += 1;
-                continue;
-            }
-            r.readable_clips += 1;
-            r.partial_clips += usize::from(clip.partial);
-            r.estimated_clocks += usize::from(clip.estimated);
-            media.push((clip.offset.max(0.), clip.end().min(duration_s)));
-        }
-        // Union both tracks of all clips, including overlapping recordings.
-        media.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut covered: f64 = 0.;
-        for (start, end) in media {
-            r.gap(Cause::NoVideo, covered, start);
-            covered = covered.max(end);
-        }
-        r.gap(Cause::NoVideo, covered, duration_s);
-        let mut previous = None;
-        let mut stale: Option<Event> = None;
-        for row in &m.samples {
-            let time = row.time - m.first();
-            if previous.is_none_or(|last| time - last > MAX_GAP_S) {
-                r.gap(Cause::NoTelemetry, previous.unwrap_or(0.), time);
-                r.events.extend(stale.take());
-            }
-            if let Some(age) = row.link_age_ms {
-                r.age_samples += 1;
-                r.peak_age_ms = Some(r.peak_age_ms.map_or(age, |max| max.max(age)));
-            }
-            if row.link_age_ms.is_some_and(|age| age > STALE_MS) {
-                stale
-                    .get_or_insert(Event {
-                        kind: Cause::StaleTelemetry,
-                        start_s: time,
-                        end_s: time,
-                    })
-                    .end_s = time;
-            } else {
-                r.events.extend(stale.take());
-            }
-            previous = Some(time);
-        }
-        r.events.extend(stale);
-        r.gap(Cause::NoTelemetry, previous.unwrap_or(0.), duration_s);
+        let spans = r.media(m);
+        // Only a gap bounded by two playable spans is a break in recording.
+        // An absent camera, late start or early stop says nothing about a link.
+        let gaps: Vec<_> = spans
+            .windows(2)
+            .filter_map(|pair| {
+                let (start_s, end_s) = (pair[0].end, pair[1].start);
+                (end_s - start_s >= 0.001 - EPS).then_some(Event {
+                    kind: Cause::NoVideo,
+                    start_s,
+                    end_s,
+                    include_start: true,
+                    include_end: false,
+                })
+            })
+            .take(MAX_EVENTS + 1)
+            .collect();
+        r.telemetry(readings(m, spans));
+        r.events.extend(gaps);
+        r.recorder(m);
         r.events.sort_by(|a, b| {
             a.start_s
                 .total_cmp(&b.start_s)
                 .then_with(|| a.end_s.total_cmp(&b.end_s))
         });
+        r.events_truncated |= r.events.len() > MAX_EVENTS;
+        r.events.truncate(MAX_EVENTS);
+        for (index, event) in r.events.iter().enumerate() {
+            r.by_kind[event.kind as usize].push(index);
+        }
         r
     }
 
-    fn gap(&mut self, kind: Cause, start_s: f64, end_s: f64) {
-        // Ignore numerical noise at matching millisecond clocks.
-        if end_s - start_s >= 0.001 {
-            self.events.push(Event {
-                kind,
+    // Intervals of one kind do not overlap. Search each series separately:
+    // a short, expired warning must not hide a longer active interval.
+    pub(super) fn current_event(&self, time: f64) -> Option<&Event> {
+        [
+            Cause::RecorderDrop,
+            Cause::StaleTelemetry,
+            Cause::NoTelemetry,
+            Cause::NoVideo,
+        ]
+        .into_iter()
+        .find_map(|kind| {
+            let indices = &self.by_kind[kind as usize];
+            let n = indices.partition_point(|i| self.events[*i].start_s <= time);
+            let e = &self.events[indices[n.checked_sub(1)?]];
+            e.active(time).then_some(e)
+        })
+    }
+
+    fn recorder(&mut self, m: &Mission) {
+        // Clips may overlap. Keep the earliest notifications in a bounded
+        // heap while still summing every clip's last known counter once.
+        // Non-negative, finite timestamps sort in their unsigned bit order.
+        let mut times = BinaryHeap::new();
+        for clip in &m.videos {
+            let Some(count) = clip.dropped_pairs else {
+                continue;
+            };
+            self.dropped_pairs = Some(self.dropped_pairs.unwrap_or(0).saturating_add(count));
+            for time in clip.recorder_drop_times() {
+                if !(0.0..self.duration_s).contains(&time) {
+                    continue;
+                }
+                let key = time.to_bits();
+                if times.len() == MAX_EVENTS {
+                    self.events_truncated = true;
+                    if times.peek().is_some_and(|last| key >= *last) {
+                        break;
+                    }
+                    times.pop();
+                }
+                times.push(key);
+            }
+        }
+        self.events.extend(times.into_iter().map(|key| {
+            let at = f64::from_bits(key);
+            Event {
+                kind: Cause::RecorderDrop,
+                start_s: at,
+                end_s: at,
+                include_start: true,
+                include_end: true,
+            }
+        }));
+    }
+
+    fn media(&mut self, m: &Mission) -> Vec<Span> {
+        let mut boundaries = Vec::new();
+        for (index, clip) in m.videos.iter().enumerate() {
+            if clip.primary().is_none() {
+                self.unreadable_clips += 1;
+                continue;
+            }
+            self.readable_clips += 1;
+            self.partial_clips += usize::from(clip.partial);
+            self.estimated_clocks += usize::from(clip.estimated);
+            let (start, end) = (clip.offset.max(0.), clip.end().min(self.duration_s));
+            if end > start {
+                boundaries.push((start, index, true));
+                boundaries.push((end, index, false));
+            }
+        }
+        boundaries.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+        let mut spans = Vec::new();
+        let mut active = BTreeSet::new();
+        let mut start = 0.;
+        for (end, index, entering) in boundaries {
+            if let Some(&clip) = active.last().filter(|_| end > start) {
+                spans.push(Span { start, end, clip });
+            }
+            if entering {
+                active.insert(index);
+            } else {
+                active.remove(&index);
+            }
+            start = end;
+        }
+        spans
+    }
+
+    fn telemetry<'a>(&mut self, rows: impl Iterator<Item = Reading<'a>>) {
+        let mut covered: Option<f64> = None;
+        let mut stale: Option<Event> = None;
+        let mut blank = false;
+        for row in rows {
+            if !row.present {
+                blank = true;
+                continue;
+            }
+            let gap = blank || covered.is_none_or(|last| row.at - last > MAX_GAP_S + EPS);
+            let is_stale = row.age.is_some_and(|age| age > STALE_MS);
+            if gap || !is_stale {
+                if let Some(event) = stale.take() {
+                    self.push(event);
+                }
+            }
+            if gap {
+                self.missing(covered, Some(row.at));
+            }
+            if let Some(age) = row.age {
+                self.age_samples += 1;
+                self.peak_age_ms = Some(self.peak_age_ms.map_or(age, |max| max.max(age)));
+            }
+            if is_stale {
+                stale
+                    .get_or_insert(Event {
+                        kind: Cause::StaleTelemetry,
+                        start_s: row.at,
+                        end_s: row.at,
+                        include_start: true,
+                        include_end: true,
+                    })
+                    .end_s = row.at;
+            }
+            blank = false;
+            covered = Some(row.through.max(covered.unwrap_or(0.)));
+        }
+        if let Some(event) = stale {
+            self.push(event);
+        }
+        self.missing(covered, None);
+    }
+
+    fn missing(&mut self, previous: Option<f64>, next: Option<f64>) {
+        let start_s = previous.unwrap_or(0.);
+        let end_s = next.unwrap_or(self.duration_s);
+        if end_s - start_s >= 0.001 - EPS {
+            self.push(Event {
+                kind: Cause::NoTelemetry,
                 start_s,
                 end_s,
+                include_start: previous.is_none(),
+                include_end: next.is_none(),
             });
+        }
+    }
+
+    fn push(&mut self, event: Event) {
+        if self.events.len() < MAX_EVENTS {
+            self.events.push(event);
+        } else {
+            self.events_truncated = true;
         }
     }
 }
@@ -138,7 +380,9 @@ impl Review {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mission::Sample;
+    use crate::mission::history;
+    use cometa_core::mp4::Writer;
+    use std::{fs, path::Path};
 
     #[test]
     fn intervals_do_not_conflate_missing_media_and_stale_samples() {
@@ -154,6 +398,8 @@ mod tests {
             m.samples.push(Sample {
                 time: 100. + time,
                 link_age_ms: age,
+                // A legacy reading without link age is still a measurement.
+                battery: Some(0.),
                 ..Default::default()
             });
         }
@@ -166,7 +412,6 @@ mod tests {
                 .map(|e| (e.kind, e.start_s, e.end_s))
                 .collect::<Vec<_>>(),
             [
-                (NoVideo, 0., 24.),
                 (StaleTelemetry, 5., 6.),
                 (NoTelemetry, 7., 15.),
                 (StaleTelemetry, 15., 15.),
@@ -174,8 +419,258 @@ mod tests {
                 (StaleTelemetry, 24., 24.)
             ]
         );
-        assert!(m.reading_at(r.events[2].inspect()).is_none());
-        assert_eq!(r.events[1].inspect(), 5.);
+        assert!(m.reading_at(r.events[1].inspect()).is_none());
+        assert_eq!(r.events[0].inspect(), 5.);
+        assert!(r.current_event(7.).is_none());
+        assert_eq!(r.current_event(15.).unwrap().kind, StaleTelemetry);
+        assert_eq!(r.current_event(15.001).unwrap().kind, NoTelemetry);
         assert!(Review::new(&Mission::default()).events.is_empty());
+    }
+
+    #[test]
+    fn blank_rows_mark_cuts_and_zeros_count_as_measurements() {
+        let m = Mission {
+            samples: [
+                (0., None),
+                (1., Some(0)),
+                (2., None),
+                (4., Some(4)),
+                (5., None),
+            ]
+            .into_iter()
+            .map(|(time, sats)| Sample {
+                time,
+                sats,
+                ..Default::default()
+            })
+            .collect(),
+            ..Default::default()
+        };
+        let r = Review::new(&m);
+        assert_eq!(r.age_samples, 0);
+        assert_eq!(r.events.len(), 3);
+        for t in [0., 0.99, 2., 3., 4.5, 5.] {
+            assert_eq!(r.current_event(t).unwrap().kind, Cause::NoTelemetry);
+        }
+        for t in [1., 4., -1., 5.01, f64::NAN] {
+            assert!(r.current_event(t).is_none());
+        }
+    }
+
+    const BASE: i64 = 1_791_794_520;
+
+    fn record(root: &Path, offset: i64, rows: i64, peak: f64) {
+        let dir = root.join(format!("video-20261012-0901{offset:02}-000"));
+        fs::create_dir(&dir).unwrap();
+        let mut writer = Writer::new(&dir.join("clean.mp4"), 96, 64).unwrap();
+        let pixels = vec![40; 96 * 64 * 3];
+        let mut meta = String::new();
+        for n in 0..30 {
+            let pts = (n * 1000 + 15) / 30;
+            writer.append(&pixels, pts).unwrap();
+            if n < rows {
+                let row = serde_json::json!({
+                    "pts_ms": pts,
+                    "received_unix_ms": (BASE + offset) * 1000 + pts,
+                    "rx_age_s": if n == 15 { peak } else { 0.02 }
+                });
+                meta.push_str(&format!("{row}\n"));
+            }
+        }
+        writer.finish().unwrap();
+        fs::write(dir.join("timeline.jsonl"), meta).unwrap();
+    }
+
+    #[test]
+    fn recorder_counts_pairs_once_and_ignores_invalid_rows_and_regressions() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut m = Mission {
+            samples: (0..=8)
+                .map(|s| Sample {
+                    time: (BASE + s) as f64,
+                    battery: Some(84.),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let folder = |s| dir.path().join(format!("video-20261012-0901{s:02}-000"));
+        let counters = |s: i64, data: &[(i64, u64)]| {
+            let mut rows = String::new();
+            for &(pts, count) in data {
+                let row = serde_json::json!({
+                    "pts_ms": pts, "received_unix_ms": (BASE + s) * 1000 + pts,
+                    "battery": 84, "dropped_pairs": count
+                });
+                rows.push_str(&format!("{row}\n"));
+            }
+            fs::write(folder(s).join("timeline.jsonl"), rows).unwrap();
+        };
+        for s in [2, 6] {
+            record(dir.path(), s, 30, 0.02);
+            fs::copy(folder(s).join("clean.mp4"), folder(s).join("hud.mp4")).unwrap();
+        }
+        m.attach(dir.path());
+        assert_eq!(Review::new(&m).dropped_pairs, None);
+        counters(2, &[(0, 0), (967, 0)]);
+        m.attach(dir.path());
+        let zero = Review::new(&m);
+        assert_eq!(zero.dropped_pairs, Some(0));
+        assert!(zero.events.iter().all(|e| e.kind != Cause::RecorderDrop));
+
+        counters(
+            2,
+            &[
+                (0, 0),
+                (100, 2),
+                (100, 999),
+                (50, 998),
+                (200, 2),
+                (300, 1),
+                (400, 4),
+                (967, 4),
+                (5000, 997),
+            ],
+        );
+        counters(6, &[(0, 5), (967, 5)]);
+        m.attach(dir.path());
+        assert!(m.videos[0].partial);
+        let r = Review::new(&m);
+        assert_eq!(r.dropped_pairs, Some(9));
+        let times: Vec<_> = r
+            .events
+            .iter()
+            .filter(|e| e.kind == Cause::RecorderDrop)
+            .map(|e| e.inspect())
+            .collect();
+        assert_eq!(times, [2.1, 2.4, 6.]);
+        assert_eq!(r.current_event(2.1).unwrap().kind, Cause::RecorderDrop);
+        assert!(r.current_event(2.101).is_none());
+        let json = serde_json::to_value(&r).unwrap();
+        assert_eq!(json["dropped_pairs"], 9);
+        assert_eq!(json["events"][0]["kind"], "recorder_drop");
+
+        counters(6, &[(0, u64::MAX)]);
+        m.attach(dir.path());
+        assert_eq!(Review::new(&m).dropped_pairs, Some(u64::MAX));
+    }
+
+    #[test]
+    fn truncated_recorder_detail_retains_the_final_counter() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("video-20261012-090102-000");
+        fs::create_dir(&folder).unwrap();
+        let mut writer = Writer::new(&folder.join("clean.mp4"), 96, 64).unwrap();
+        let pixels = vec![40; 96 * 64 * 3];
+        writer.append(&pixels, 0).unwrap();
+        writer.append(&pixels, MAX_EVENTS as i64 + 2).unwrap();
+        writer.finish().unwrap();
+        let mut rows = String::new();
+        for i in 0..=MAX_EVENTS {
+            rows.push_str(&format!(
+                "{{\"pts_ms\":{i},\"battery\":80,\"dropped_pairs\":{}}}\n",
+                i + 1
+            ));
+        }
+        fs::write(folder.join("timeline.jsonl"), rows).unwrap();
+        let mut m = history(dir.path()).pop().unwrap();
+        m.attach(dir.path());
+        let review = Review::new(&m);
+        assert!(review.events_truncated);
+        assert_eq!(review.dropped_pairs, Some(MAX_EVENTS as u64 + 1));
+        assert_eq!(review.events.len(), MAX_EVENTS);
+        assert_eq!(review.events[0].start_s, 0.);
+        assert_eq!(
+            review.events.last().unwrap().start_s,
+            (MAX_EVENTS - 1) as f64 / 1000.
+        );
+    }
+
+    #[test]
+    fn review_uses_visible_frames_and_only_interior_media_gaps() {
+        let dir = tempfile::tempdir().unwrap();
+        record(dir.path(), 2, 30, 2.4);
+        record(dir.path(), 6, 30, 1.6);
+        let mut m = Mission {
+            samples: (0..=8)
+                .map(|s| Sample {
+                    time: (BASE + s) as f64,
+                    link_age_ms: Some(if s == 4 { 1100. } else { 16. }),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        };
+        m.attach(dir.path());
+        let r = Review::new(&m);
+        assert_eq!(r.age_samples, 60 + 9 - 2);
+        let merged: Vec<_> = merged_samples(&m).collect();
+        assert_eq!(merged.len(), r.age_samples);
+        assert!(merged.windows(2).all(|pair| pair[0].0 < pair[1].0));
+        assert!(merged.iter().all(|(at, row)| *at == row.time));
+        assert_eq!(
+            merged.iter().find(|p| p.0 == 6.5).unwrap().1.link_age_ms,
+            Some(1600.)
+        );
+        assert_eq!(r.peak_age_ms, Some(2400.));
+        assert_eq!(r.events.len(), 4);
+        for t in [2.5, 4., 6.5] {
+            assert_eq!(r.current_event(t).unwrap().kind, Cause::StaleTelemetry);
+        }
+        for t in [3., 4.5, 5.999] {
+            assert_eq!(r.current_event(t).unwrap().kind, Cause::NoVideo);
+        }
+        for t in [0., 1., 6., 7.5, 8.] {
+            assert!(r.current_event(t).is_none());
+        }
+
+        // As in the player, the later clip wins over a hidden recording.
+        m.videos[1].offset = 2.;
+        let r = Review::new(&m);
+        assert_eq!(r.age_samples, 30 + 9 - 1);
+        assert_eq!(r.peak_age_ms, Some(1600.));
+    }
+
+    #[test]
+    fn standalone_does_not_duplicate_rows_or_invent_a_gap_on_the_last_frame() {
+        let dir = tempfile::tempdir().unwrap();
+        record(dir.path(), 2, 30, 0.03);
+        record(dir.path(), 6, 15, 0.03);
+        let mut both = history(dir.path());
+        assert_eq!(both.len(), 2);
+        for m in &mut both {
+            m.attach(dir.path());
+            let review = Review::new(m);
+            assert_eq!(review.age_samples, m.samples.len());
+            if m.first() == (BASE + 2) as f64 {
+                assert_eq!(review.age_samples, 30);
+                assert!(review.events.is_empty());
+            } else {
+                assert_eq!(review.age_samples, 15);
+                assert_eq!(review.current_event(0.95).unwrap().kind, Cause::NoTelemetry);
+            }
+        }
+    }
+
+    #[test]
+    fn detail_is_bounded_but_the_peak_covers_the_entire_session() {
+        let m = Mission {
+            samples: (0..=MAX_EVENTS)
+                .map(|i| Sample {
+                    time: 6. * i as f64,
+                    link_age_ms: Some(if i == MAX_EVENTS { 3000. } else { 1001. }),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let r = Review::new(&m);
+        assert_eq!(r.events.len(), MAX_EVENTS);
+        assert!(r.events_truncated);
+        assert_eq!(r.age_samples, MAX_EVENTS + 1);
+        assert_eq!(r.peak_age_ms, Some(3000.));
+        let json = serde_json::to_value(&r).unwrap();
+        assert_eq!(json["events_truncated"], true);
+        assert!(json.get("by_kind").is_none());
     }
 }
