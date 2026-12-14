@@ -24,10 +24,11 @@ const MAX_BYTES: u64 = 150 * 1024 * 1024;
 pub const MAX_RUNTIME_BYTES: u64 = 250 * 1024 * 1024;
 
 /// Clave pública Ed25519 (32 bytes) de firma de releases oficiales de Cometa.
-/// TODO(v1.0.0-key-ceremony): sustituir por la clave pública real generada por José
-/// antes de etiquetar `v1.0.0`. Mientras sea todo ceros, la verificación rechaza
-/// toda firma (fail-closed).
-pub const RELEASE_PUBKEY: [u8; 32] = [0u8; 32];
+/// Fingerprint hex: `8fb57eec8bdb595ce136402c2b8de49e3bee1017499537502343783159235854`.
+pub const RELEASE_PUBKEY: [u8; 32] = [
+    0x8f, 0xb5, 0x7e, 0xec, 0x8b, 0xdb, 0x59, 0x5c, 0xe1, 0x36, 0x40, 0x2c, 0x2b, 0x8d, 0xe4, 0x9e,
+    0x3b, 0xee, 0x10, 0x17, 0x49, 0x95, 0x37, 0x50, 0x23, 0x43, 0x78, 0x31, 0x59, 0x23, 0x58, 0x54,
+];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Release {
@@ -564,6 +565,12 @@ mod tests {
         assert!(verify_ed25519_with_key(&pubkey, b"tampered", &sig_bytes).is_err());
         // Clave cero (placeholder) siempre falla cerrado.
         assert!(verify_ed25519_with_key(&[0u8; 32], msg, &sig_bytes).is_err());
+        // La clave oficial incrustada en v1.0.0 está configurada y coincide con su hex.
+        let pub_hex: String = RELEASE_PUBKEY.iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(
+            pub_hex,
+            "8fb57eec8bdb595ce136402c2b8de49e3bee1017499537502343783159235854"
+        );
     }
 
     fn make_tar_gz(entries: &[(&str, u8, &[u8])]) -> Vec<u8> {
