@@ -101,6 +101,28 @@ impl Selection {
             zoom,
         }
     }
+    // Platform math libraries differ by a few nanometres when projecting
+    // the same latitude. Accept that rounding only on import, then use the
+    // local preset for tile selection, equality and update detection.
+    fn normalize_stored(&mut self) -> bool {
+        if self.spain {
+            let expected = spain();
+            if self.areas.len() != expected.len()
+                || !self.areas.iter().zip(&expected).all(|(stored, local)| {
+                    stored
+                        .0
+                        .iter()
+                        .zip(local.0)
+                        .all(|(a, b)| (a - b).abs() <= 1e-6)
+                })
+            {
+                return false;
+            }
+            self.areas = expected;
+        }
+        self.valid()
+    }
+
     fn valid(&self) -> bool {
         (4..=15).contains(&self.zoom)
             && if self.spain {
@@ -171,8 +193,8 @@ impl Pack {
         if header.tile_type != TileType::Mvt || header.metadata_length() > 64_000 {
             return None;
         }
-        let record: Record = serde_json::from_str(&reader.get_metadata().ok()?).ok()?;
-        if !record.selection.valid()
+        let mut record: Record = serde_json::from_str(&reader.get_metadata().ok()?).ok()?;
+        if !record.selection.normalize_stored()
             || record.selection.zoom != header.max_zoom
             || !date_ok(&record.date)
         {
@@ -559,6 +581,31 @@ impl Plan {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn spain_pack_from_another_platform_recovers_exact_local_bounds() {
+        let local = Selection::country(10);
+        for north in [5_451_525.023_131_51, 5_451_525.023_131_511] {
+            let mut saved = local.clone();
+            saved.areas[0].0[3] = north;
+            saved.areas[2].0[1] += 1.4e-9;
+            assert!(saved.normalize_stored());
+            assert_eq!(saved, local);
+        }
+        for invalid in [0.001, f64::NAN, f64::INFINITY] {
+            let mut saved = local.clone();
+            saved.areas[0].0[3] += invalid;
+            assert!(!saved.normalize_stored());
+        }
+        let mut incomplete = local.clone();
+        incomplete.areas.pop();
+        assert!(!incomplete.normalize_stored());
+        let mut custom = Selection::view(local.areas[0], 14);
+        custom.areas[0].0[3] += 2e-9;
+        let untouched = custom.clone();
+        assert!(custom.normalize_stored());
+        assert_eq!(custom, untouched);
+    }
+
     #[test]
     fn spain_covers_islands_mainland_and_autonomous_cities() {
         let ids = Selection::country(10).ids().unwrap();

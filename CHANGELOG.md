@@ -9,8 +9,9 @@ Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 
 - [Review a session](docs/flight-review.md) using the journal and the recorded frames together. Distinguish stale or missing telemetry from local recorder drops. Keep overlapping incidents visible and calculate them off the UI thread.
 - Reopen the session if a selected MP4 changes. Report inconsistent clocks, protect the flight journal when saving and omit stale measurements from JSON and subtitles.
 - Test local preview packages separately from signed stable releases.
+- Open an offline Spain map copied between Windows and Mac, including existing downloads.
 
-**En español** · El diagnóstico combina el diario y los fotogramas, distingue los descartes locales y mantiene visibles los avisos simultáneos. La exportación protege el diario original y omite lecturas obsoletas.
+**En español** · El diagnóstico combina el diario y los fotogramas, distingue los descartes locales y mantiene visibles los avisos simultáneos. La exportación protege el diario original y omite lecturas obsoletas. Se pueden abrir los mapas de España guardados en el otro sistema.
 
 ## [1.1.0-alpha.1] — Unreleased
 
