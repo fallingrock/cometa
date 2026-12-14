@@ -9,6 +9,8 @@ const CHANGED: &str = "El vídeo ha cambiado. Vuelve a abrir la sesión.";
 const NO_DATA: &str = "Sin datos";
 const TOO_LARGE: &str = "Los subtítulos superan el tamaño permitido.";
 const MAX_BYTES: usize = 32 * 1024 * 1024;
+// Same tolerance for subtracting Unix timestamps as the player and review.
+const EPS_S: f64 = 0.000_001;
 pub(super) const MAX_DURATION_S: f64 = 360_000.;
 
 pub(super) fn srt(m: &Mission, clip_index: usize, hud: bool) -> Result<String, &'static str> {
@@ -51,6 +53,7 @@ pub(super) fn srt(m: &Mission, clip_index: usize, hud: bool) -> Result<String, &
 
 #[derive(Clone, Copy)]
 struct Cue {
+    at_s: f64,
     start: u64,
     end: u64,
     empty: bool,
@@ -85,21 +88,35 @@ fn cadence(rows: &[Sample]) -> u64 {
 fn cues(rows: &[Sample], origin: f64, duration: u64) -> impl Iterator<Item = Cue> + '_ {
     let period = cadence(rows);
     let millis = move |s: &Sample| ((s.time - origin) * 1000.).round();
-    rows.iter().enumerate().filter_map(move |(i, row)| {
-        let at = millis(row);
+    let mut ticks = rows.chunk_by(move |a, b| millis(a) == millis(b)).peekable();
+    std::iter::from_fn(move || loop {
+        let tick = ticks.next()?;
+        let at = millis(&tick[0]);
         if !(0.0..duration as f64).contains(&at) {
-            return None;
+            continue;
+        }
+        // A CSV can contain several readings within one SRT millisecond.
+        // Prefer the first observation on the millisecond boundary (the
+        // recorder's PTS grid). Otherwise keep the last reading as before.
+        let row = tick
+            .iter()
+            .find(|s| (s.time - origin - at / 1000.).abs() <= EPS_S)
+            .unwrap_or(&tick[tick.len() - 1]);
+        let at_s = row.time - origin;
+        if at_s < -EPS_S {
+            continue;
         }
         let start = at as u64;
-        let hold = match rows.get(i + 1).map(millis) {
-            Some(next) if next <= at || !next.is_finite() => return None,
+        let hold = match ticks.peek().map(|next| millis(&next[0])) {
+            Some(next) if next <= at || !next.is_finite() => continue,
             Some(next) if next - at <= (period + period / 2) as f64 => (next - at) as u64,
             _ => period,
         };
         let end = (start + hold.min(1000)).min(duration);
         // Keep even empty rows until the merge. An explicit empty frame
         // ends any prior caption and blocks an overlapping journal value.
-        Some(Cue {
+        return Some(Cue {
+            at_s,
             start,
             end,
             empty: *row
@@ -108,7 +125,7 @@ fn cues(rows: &[Sample], origin: f64, duration: u64) -> impl Iterator<Item = Cue
                     ..Default::default()
                 },
             values: share::measurements(*row),
-        })
+        });
     })
 }
 
@@ -175,7 +192,11 @@ fn render(
             (Some(f), Some(s)) if s.start == f.start => {
                 let mut frame = video.next().unwrap();
                 let row = fallback.next().unwrap();
-                if frame.empty {
+                if (frame.at_s - row.at_s).abs() > EPS_S {
+                    // They round to the same SRT tick, but this journal
+                    // sample belongs to a different instant.
+                    (frame, true)
+                } else if frame.empty {
                     (
                         Cue {
                             end: frame.end.min(row.end),
@@ -313,6 +334,58 @@ mod tests {
             assert!(!text.contains(absent));
         }
         assert_eq!(render(&[Sample::default()], &[], 0., 1.), Err(NO_DATA));
+    }
+
+    #[test]
+    fn submillisecond_csv_rows_do_not_supply_false_frame_values_or_warnings() {
+        use crate::player::{MissionPlayer, Review};
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("video-20261012-090115-000");
+        fs::create_dir(&dir).unwrap();
+        let mut writer = Writer::new(&dir.join("clean.mp4"), 96, 64).unwrap();
+        let pixels = vec![14; 96 * 64 * 3];
+        for pts in [0, 100, 200, 300] {
+            writer.append(&pixels, pts).unwrap();
+        }
+        writer.finish().unwrap();
+        fs::write(
+            dir.join("timeline.jsonl"),
+            r#"{"received_unix_ms":1791794535000,"pts_ms":0,"recovered_without_snapshot":true}
+{"pts_ms":100,"altitude_m":33}
+{"pts_ms":200,"recovered_without_snapshot":true}
+{"pts_ms":300,"altitude_m":12}"#,
+        )
+        .unwrap();
+        let csv = tmp.path().join("fractional.csv");
+        // Only the 45 m observation coincides with a frame. Its later
+        // neighbour must not win merely because it rounds to the same ms.
+        for data in [
+            "ts,alt_m,link_age_ms\n1791794535.0004,80,10\n1791794535.0996,90,1300\n1791794535.2,45,20\n1791794535.2004,99,40",
+            "ts_ms,alt_m,link_age_ms\n1791794535000.4,80,10\n1791794535099.6,90,1300\n1791794535200,45,20\n1791794535200.4,99,40",
+        ] {
+            fs::write(&csv, data).unwrap();
+            let mut m = Mission::csv(&csv).unwrap();
+            assert_eq!(m.samples.len(), 4);
+            m.attach(tmp.path());
+            let mut p = MissionPlayer {
+                shown_pts: Some(0.),
+                ..Default::default()
+            };
+            assert_eq!(p.reading(&m, 0.), (None, false));
+            p.shown_pts = Some(0.1);
+            assert_eq!(p.reading(&m, 0.1).0.unwrap().altitude, Some(33.));
+            assert!(Review::new(&m).current_event(0.1).is_none());
+            p.shown_pts = Some(0.2);
+            assert_eq!(p.reading(&m, 0.2).0.unwrap().altitude, Some(45.));
+            let output = srt(&m, 0, false).unwrap();
+            assert!(output.starts_with("1\r\n00:00:00,100 --> 00:00:00,200"));
+            assert!(!output.contains("80.0 m"));
+            assert!(!output.contains("1300 ms") && output.contains("33.0 m"));
+            assert!(!output.contains("99.0 m") && output.contains("45.0 m"));
+        }
+        // Rounding a negative offset to -0 ms cannot bring a pre-clip
+        // measurement into a video that has no frame metadata.
+        assert_eq!(render(&[], &[sample(0.9996, 8.)], 1., 0.1), Err(NO_DATA));
     }
 
     #[test]

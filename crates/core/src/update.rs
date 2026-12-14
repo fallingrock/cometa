@@ -92,6 +92,16 @@ fn checked_release(release: Release, current: &str) -> UpdateState {
     }
 }
 
+/// An available release has a versioned guide in the same tag as the
+/// installer. The default guide works without a network check on startup.
+pub fn mac_install_guide(state: &UpdateState) -> String {
+    let branch = match state {
+        UpdateState::Available(release) => format!("v{}", release.version),
+        _ => "main".to_owned(),
+    };
+    format!("https://github.com/{REPO}/blob/{branch}/docs/macos.md")
+}
+
 /// Respuesta de GET /repos/{REPO}/releases/latest. Nunca mezclar versiones.
 pub fn parse_release(json: &serde_json::Value) -> Result<Release, String> {
     let tag = json["tag_name"].as_str().ok_or("release sin tag_name")?;
@@ -800,5 +810,78 @@ mod tests {
         verified_swap(&exe, &bytes, &want).unwrap();
         assert_eq!(std::fs::read(&exe).unwrap(), bytes);
         assert_eq!(std::fs::read(sibling(&exe, ".old")).unwrap(), b"old");
+    }
+
+    #[test]
+    fn mac_instructions_follow_the_release_offered_in_settings() {
+        let release = parse_release(&tagged_release("1.1.0")).unwrap();
+        assert_eq!(
+            mac_install_guide(&UpdateState::Available(release)),
+            "https://github.com/josete734/cometa/blob/v1.1.0/docs/macos.md"
+        );
+        assert_eq!(
+            mac_install_guide(&UpdateState::Idle),
+            "https://github.com/josete734/cometa/blob/main/docs/macos.md"
+        );
+    }
+
+    /// Offline recovery drill. Only the EXE and the two signed checksum
+    /// pairs are read from the previous release. Never run either executable.
+    #[test]
+    #[ignore = "requires COMETA_BASELINE_DIR and COMETA_BASELINE_VERSION for an older stable release"]
+    fn verify_signed_baseline_and_rehearse_rollback() {
+        let dist =
+            PathBuf::from(std::env::var_os("COMETA_BASELINE_DIR").expect("COMETA_BASELINE_DIR"));
+        let tag = std::env::var("COMETA_BASELINE_VERSION").expect("COMETA_BASELINE_VERSION");
+        let base = parse_version(&tag).expect("expected a stable X.Y.Z or vX.Y.Z");
+        let target = env!("CARGO_PKG_VERSION").split('-').next().unwrap();
+        assert!(
+            base < parse_version(target).unwrap(),
+            "expected an older stable release"
+        );
+        let version = tag.strip_prefix('v').unwrap_or(&tag);
+        let read = |name: &str, limit: u64| {
+            let path = dist.join(name);
+            let meta = path.symlink_metadata().unwrap();
+            assert!(
+                meta.is_file() && (1..=limit).contains(&meta.len()),
+                "{name}"
+            );
+            std::fs::read(path).unwrap()
+        };
+        let raw = read("cometa.exe.sha256", 1024);
+        let sig = read("cometa.exe.sha256.sig", 64);
+        let want = signed_checksum(&RELEASE_PUBKEY, version, &raw, &sig).unwrap();
+        assert!(signed_checksum(&RELEASE_PUBKEY, target, &raw, &sig).is_err());
+        assert!(signed_checksum(&RELEASE_PUBKEY, version, &raw, &sig[..63]).is_err());
+
+        // A genuine signature on the ZIP checksum must not authorize the EXE.
+        let zip = read("Cometa-Windows-x64.zip.sha256", 1024);
+        let zip_sig = read("Cometa-Windows-x64.zip.sha256.sig", 64);
+        verify_ed25519_with_key(&RELEASE_PUBKEY, &zip, &parse_sig_bytes(&zip_sig).unwrap())
+            .unwrap();
+        assert!(signed_checksum(&RELEASE_PUBKEY, version, &zip, &zip_sig).is_err());
+
+        let bytes = read(ASSET, MAX_BYTES);
+        assert!(bytes.starts_with(b"MZ"));
+        assert_eq!(sha256_hex(&bytes), want);
+        let tmp = tempfile::tempdir().unwrap();
+        let exe = tmp.path().join(ASSET);
+        let old = sibling(&exe, ".old");
+        std::fs::write(&exe, &bytes).unwrap();
+        assert!(verified_swap(&exe, &bytes[..bytes.len() - 1], &want).is_err());
+        assert!(!old.exists());
+        assert_eq!(std::fs::read(&exe).unwrap(), bytes);
+
+        // Exercise the file operations with two copies of the verified EXE.
+        // This is not a version upgrade and never bypasses the download gate.
+        verified_swap(&exe, &bytes, &want).unwrap();
+        assert_eq!(std::fs::read(&exe).unwrap(), bytes);
+        assert_eq!(std::fs::read(&old).unwrap(), bytes);
+        // Simulate a broken replacement, then restore the signed backup.
+        std::fs::write(&exe, b"broken replacement").unwrap();
+        rename_retry(&old, &exe).unwrap();
+        assert!(!old.exists());
+        assert_eq!(std::fs::read(&exe).unwrap(), bytes);
     }
 }

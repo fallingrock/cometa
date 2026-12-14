@@ -1,6 +1,6 @@
 # Review a recorded flight
 
-**1.1.0-alpha.6 · Local preview · Unpublished** · [Español](#revisar-un-vuelo-grabado)
+**1.1.0-alpha.7 · Local preview · Unpublished** · [Español](#revisar-un-vuelo-grabado)
 
 Open **F4 → Missions**. Select a saved flight in **History** or use **Charts → Open CSV…**, then choose **Player**. Finish live sessions first. Keep each flight’s CSV and video folders together in their own directory.
 
@@ -9,7 +9,7 @@ Open **F4 → Missions**. Select a saved flight in **History** or use **Charts �
 1. **Timeline** pauses playback. Tap a timestamp to jump to a boundary or the description to inspect a gap. Video gaps describe intervals between readable clips.
 2. **Player, Map and Charts** share elapsed time. Move the Map slider and tap **Center**. Without a valid position the marker disappears and **No GPS** replaces Center.
 3. **Diagnostics** distinguishes missing readings from telemetry over one second old. Age measures time since the last update. A recording gap alone cannot establish a radio failure or camera delay.
-4. **Export → SRT subtitles** appears during video. Load the SRT alongside the active **Clean** or **HUD** MP4. Captions use the clip’s clock and available readings.
+4. **Export → SRT subtitles** appears during video. Load the SRT alongside the active **Clean** or **HUD** MP4. Captions use the clip’s clock and available readings. Two CSV entries can round to the same SRT millisecond. Only a reading within one microsecond of a frame can fill a missing value at that instant.
 5. **Export → Save JSON** records relative times and up to 10,000 events. Optionally include altitude, speed and battery once per second where available. The report cannot reopen a session.
 
 **Privacy.** Cometa saves JSON and SRT locally without uploading them. Both omit coordinates, absolute dates, identifiers, paths and images. Check filenames and contents before sharing. Original files may reveal your location.
@@ -66,7 +66,7 @@ Open `review-demo/test flight.csv`. The 25-second example has no GPS.
 
 # Revisar un vuelo grabado
 
-**1.1.0-alpha.6 · Versión local de prueba · Sin publicar**
+**1.1.0-alpha.7 · Versión local de prueba · Sin publicar**
 
 Abre **F4 → Misiones**. Elige un vuelo guardado en **Historial** o usa **Gráficas → Abrir CSV…**. Entra en **Reproductor**. Si estás grabando, termina la sesión primero. Agrupa el CSV y los vídeos de cada vuelo en una carpeta propia.
 
@@ -75,7 +75,7 @@ Abre **F4 → Misiones**. Elige un vuelo guardado en **Historial** o usa **Gráf
 1. **Cronología** pausa la reproducción. Pulsa una hora para ir al límite de un intervalo o la descripción para inspeccionar el corte. Los huecos de vídeo indican tramos entre clips legibles.
 2. **Reproductor, Mapa y Gráficas** comparten el tiempo transcurrido. Mueve la barra del mapa y pulsa **Centrar**. Sin posición válida desaparece la marca y aparece **Sin GPS** en lugar de Centrar.
 3. **Diagnóstico** distingue la falta de lecturas de la telemetría con más de un segundo de antigüedad. La edad mide el tiempo desde la última actualización. Un corte de grabación por sí solo no demuestra un fallo de radio ni mide el retardo de la cámara.
-4. **Exportar → Subtítulos SRT** aparece cuando hay vídeo. Abre el SRT junto al MP4 de la pista activa, **Limpia** o **HUD**. Usa el reloj del clip y las lecturas disponibles.
+4. **Exportar → Subtítulos SRT** aparece cuando hay vídeo. Abre el SRT junto al MP4 de la pista activa, **Limpia** o **HUD**. Usa el reloj del clip y las lecturas disponibles. Dos registros del CSV pueden redondearse al mismo milisegundo en el SRT. Para completar un valor de ese fotograma, la diferencia con la lectura debe ser como máximo de un microsegundo.
 5. **Exportar → Guardar JSON** registra tiempos relativos y hasta 10 000 incidencias. Puedes incluir altitud, velocidad y batería una vez por segundo si hay datos. El informe no permite reabrir la sesión.
 
 **Privacidad.** Cometa guarda el JSON y el SRT en el equipo sin enviarlos. Ambos omiten coordenadas, fechas absolutas, identificadores, rutas e imágenes. Revisa nombres y contenidos antes de compartirlos. Los originales pueden revelar tu ubicación.

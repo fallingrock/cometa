@@ -2115,7 +2115,7 @@ fn settings_update(app: &mut CometaApp, ui: &mut Ui) {
         #[cfg(target_os = "macos")]
         ui.hyperlink_to(
             crate::i18n::t("Cómo actualizar Cometa en Mac"),
-            "https://github.com/josete734/cometa/blob/main/docs/macos.md",
+            cometa_core::update::mac_install_guide(&state),
         );
         let note = if !cfg!(windows) && !cfg!(target_os = "macos") {
             Some("Las releases traen el exe de Windows; aquí se compila desde el repo.")

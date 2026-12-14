@@ -2,6 +2,15 @@
 
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.0.4.
 
+## [1.1.0-alpha.7] — Unreleased
+
+### Flight subtitles and upgrades
+
+- Keep SRT captions consistent with the player when several observations round to the same millisecond. Exclude readings before the clip begins.
+- Open the Mac installation guide for the version offered in Settings. Check Windows upgrades with the previous release’s libraries in a temporary installation.
+
+**En español** · Los subtítulos distinguen las lecturas que coinciden al redondear a milisegundos. La guía de Mac corresponde a la actualización anunciada. El paquete de Windows se prueba también con las bibliotecas de la versión anterior.
+
 ## [1.1.0-alpha.6] — Unreleased
 
 ### Dual recording during display stalls
