@@ -8,6 +8,10 @@ cargo fmt --all --check
 cargo clippy --locked -p cometa-core --no-default-features --all-targets -- -D warnings
 cargo clippy --locked --workspace --all-targets -- -D warnings
 
+# Keep the tests away from the pilot's settings, credentials and removable media.
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/cometa-verify.XXXXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+export COMETA_HOME="$scratch/tests/home" COMETA_MODELS_DIR="$scratch/tests/models" COMETA_FLIGHTS="$scratch/tests/flights"
 echo "== Pruebas =="
 cargo test --locked -p cometa-core --no-default-features
 cargo test --locked --workspace
@@ -15,8 +19,6 @@ cargo test --locked --workspace
 echo "== Compilación y diagnóstico local =="
 cargo build --locked --release -p cometa
 bin="${CARGO_TARGET_DIR:-target}/release/cometa"
-scratch=$(mktemp -d "${TMPDIR:-/tmp}/cometa-verify.XXXXXXXX")
-trap 'rm -rf "$scratch"' EXIT
 export COMETA_HOME="$scratch/home" COMETA_MODELS_DIR="$scratch/models" COMETA_FLIGHTS="$scratch/flights"
 "$bin" --version
 "$bin" --selftest | tee "$scratch/selftest"

@@ -559,6 +559,16 @@ mod tests {
         let _guard = CARPETA_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = flights_dir();
         assert_eq!(flights_dir(), dir, "cacheada una vez por proceso");
+        if let Some(path) = std::env::var_os("COMETA_FLIGHTS") {
+            let requested = PathBuf::from(path);
+            let expected = if requested.is_dir() {
+                requested
+            } else {
+                fallback_flights_dir()
+            };
+            assert_eq!(dir, expected, "se respeta la carpeta del perfil aislado");
+            return;
+        }
         let on_removable = flights_dir_on_removable();
         let fallback = fallback_flights_dir();
         if on_removable {
@@ -571,14 +581,15 @@ mod tests {
     #[test]
     fn flights_dir_override_wins_and_revives_cache() {
         let _guard = CARPETA_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let fake = tmp_dir("override").join("cometa");
+        let previous = flights_dir();
+        let tmp = tempfile::tempdir().unwrap();
+        let fake = tmp.path().join("cometa");
         set_flights_dir_override(Some(fake.clone()));
         assert_eq!(flights_dir(), fake);
         assert!(fake.exists(), "el override se crea si no existe");
-        // Quitarlo revoca la cache y vuelve a elegir.
+        // Restaurar también la carpeta elegida por COMETA_FLIGHTS, si existe.
         set_flights_dir_override(None);
-        let dir = flights_dir();
-        assert!(dir == fallback_flights_dir() || flights_dir_on_removable());
+        assert_eq!(flights_dir(), previous);
     }
 
     #[test]
