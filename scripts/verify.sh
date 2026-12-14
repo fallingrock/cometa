@@ -1,37 +1,29 @@
 #!/bin/zsh
-# Verificación completa del clon Cometa RS. Ejecutar desde la raíz del repo.
-# Evidencia: checks + tests (ambos modos de feature) + demo con screenshot + selftest.
-set -e
+# Ejecutar en macOS desde un clon con FFmpeg. Conservar los errores de cargo.
+set -euo pipefail
 cd "$(dirname "$0")/.."
 
-echo "== 1. cargo fmt --check y clippy (-D warnings, sin/con ffmpeg) =="
-cargo fmt --all -- --check
-cargo clippy --workspace --no-default-features --all-targets -- -D warnings 2>&1 | tail -3
-cargo clippy --workspace --all-targets -- -D warnings 2>&1 | tail -3
+echo "== Formato y clippy =="
+cargo fmt --all --check
+cargo clippy --locked -p cometa-core --no-default-features --all-targets -- -D warnings
+cargo clippy --locked --workspace --all-targets -- -D warnings
 
-echo "== 2. cargo check --workspace (sin/con ffmpeg) =="
-cargo check --workspace --no-default-features 2>&1 | tail -2
-cargo check --workspace 2>&1 | tail -2
+echo "== Pruebas =="
+cargo test --locked -p cometa-core --no-default-features
+cargo test --locked --workspace
 
-echo "== 3. tests core sin ffmpeg =="
-cargo test -p cometa-core --no-default-features 2>&1 | grep -E "test result"
+echo "== Compilación y diagnóstico local =="
+cargo build --locked --release -p cometa
+bin="${CARGO_TARGET_DIR:-target}/release/cometa"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/cometa-verify.XXXXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+export COMETA_HOME="$scratch/home" COMETA_MODELS_DIR="$scratch/models" COMETA_FLIGHTS="$scratch/flights"
+"$bin" --version
+"$bin" --selftest | tee "$scratch/selftest"
+grep -q 'OK LOCAL' "$scratch/selftest"
 
-echo "== 4. tests core con ffmpeg (decode HEVC real) =="
-cargo test -p cometa-core 2>&1 | grep -E "test result"
-
-echo "== 5. tests workspace =="
-cargo test --workspace 2>&1 | grep -E "test result"
-
-echo "== 6. build release =="
-cargo build --release -p cometa 2>&1 | tail -2
-ls -lh target/release/cometa
-
-echo "== 7. selftest =="
-./target/release/cometa --selftest
-
-echo "== 8. demo con screenshot (6 s) =="
-rm -f /tmp/cometa-demo.png
-COMETA_DEMO_CLOSE=6 COMETA_SCREENSHOT=/tmp/cometa-demo.png ./target/release/cometa --demo
-ls -lh /tmp/cometa-demo.png
-
-echo "== VERIFICACIÓN COMPLETA =="
+echo "== Demo en un perfil vacío =="
+export COMETA_SCREENSHOT="$scratch/demo.png"
+COMETA_DEMO_CLOSE=6 "$bin" --demo
+test -s "$COMETA_SCREENSHOT"
+echo "Verificación completa"

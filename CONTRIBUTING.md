@@ -87,7 +87,7 @@ cargo test --workspace --locked
 
 Sin warnings de clippy: se corrigen, no se silencian con `#[allow]` salvo con una razón escrita en el código.
 
-`scripts/verify.sh` (zsh, desde la raíz del repo) automatiza una pasada más amplia: fmt y clippy con y sin FFmpeg, `cargo check`, tests de `core` con y sin FFmpeg, tests del workspace, build de release, `cometa --selftest` y una captura de la demo. Está escrito para macOS/Linux; en Windows ejecuta los tres comandos de arriba.
+`scripts/verify.sh` comprueba formato, clippy y pruebas con dependencias bloqueadas, también en el núcleo sin FFmpeg. En Mac ejecuta además la compilación optimizada, el diagnóstico y una demo con captura en un perfil temporal.
 
 Notas:
 
@@ -168,29 +168,13 @@ Los pesos de modelos no se suben al repositorio (solo se versiona `models/manife
 
 ## Proceso de release
 
-Una release la genera el CI al subir una etiqueta. Solo los mantenedores publican.
+1. Actualiza la versión del workspace en `Cargo.toml`, las dos entradas de Cometa en `Cargo.lock`, las instrucciones para Mac y la sección `## [X.Y.Z]` de [CHANGELOG.md](CHANGELOG.md). De esa sección salen las notas de GitHub.
+2. Prueba la rama `release/X.Y.Z` con `scripts/verify.sh` y la CI de Windows y Mac. El flujo manual `build-artifact` permite ensayar el mismo ZIP y EXE de Windows sin usar la clave. En Mac prueba una instalación limpia y la actualización sobre una copia de la versión anterior.
+3. Etiqueta el commit verificado como `vX.Y.Z`. El flujo `release.yml` comprueba la compilación de ambas plataformas, la versión, el contenido del ZIP y el arranque en un perfil limpio. Un trabajo separado firma con Ed25519 las dos sumas y verifica las firmas. El último trabajo crea un borrador en GitHub. Las etiquetas de prueba con sufijos no son versiones estables.
+4. Descarga los seis archivos del borrador a una carpeta vacía y ejecuta `python3 scripts/verify_release.py dist` en el checkout de esa etiqueta con OpenSSL 3 o posterior. Ensaya `COMETA_UPDATE_PROBE="$PWD/dist" cargo test --locked -p cometa-core --lib verify_release_and_rehearse_swap -- --ignored`. Prueba el ZIP en una carpeta nueva y el EXE con las bibliotecas de la versión anterior. Comprueba los datos del perfil y la recuperación antes de publicar.
+5. Tras validar el borrador, publícalo como última versión, actualiza la rama principal y comprueba la web, la descarga pública y el canal de actualizaciones. Conserva los archivos y etiquetas publicados. Si hay una regresión, restaura la distribución anterior y corrige con una versión superior.
 
-1. Sube la versión en `[workspace.package]` de `Cargo.toml` y actualiza las entradas de `cometa` y `cometa-core` en `Cargo.lock`. La versión del workspace y la etiqueta deben coincidir exactamente.
-2. Añade en [CHANGELOG.md](CHANGELOG.md) una sección `## [X.Y.Z]` con las novedades. **Es obligatoria**: el job de publicación saca de ahí las notas de la release y falla si la sección falta o no tiene contenido (solo comprueba que el fichero de notas no esté vacío).
-3. Ejecuta `scripts/verify.sh` (o, como mínimo, fmt, clippy y tests) y fusiona en `main`.
-4. Crea y sube la etiqueta `vX.Y.Z`:
-
-   ```sh
-   git tag vX.Y.Z
-   git push origin vX.Y.Z
-   ```
-
-   La etiqueta debe ser `vX.Y.Z` (el workflow solo dispara con `v*`). Las etiquetas con sufijos (`-rc1`) o cuatro componentes las rechaza el actualizador integrado.
-
-5. El workflow `.github/workflows/release.yml` (en `windows-latest`) comprueba, por este orden: etiqueta igual a la versión de `Cargo.toml`, `cargo fmt --check`, `clippy -D warnings`, `cargo test --workspace --locked`, build de release, y un smoke test con `--version` y `--selftest`. Luego un job aparte publica en GitHub la release "Cometa vX.Y.Z" con `cometa.exe` y `cometa.exe.sha256`.
-6. Verifica la release publicada: que el hash coincide y que las notas son las del CHANGELOG.
-
-Qué hay que saber:
-
-- La release trae solo el exe de Windows. Las DLL de FFmpeg, ONNX Runtime y DirectML y los modelos no se publican ni se actualizan: el actualizador integrado (**Ajustes › Sistema › Actualizaciones**) sustituye únicamente `cometa.exe`. Si una versión necesita DLL nuevas, hay que indicarlo en el CHANGELOG.
-- El SHA-256 va en la misma release, así que protege la descarga pero no una cuenta comprometida; el exe no está firmado.
-- No se reetiqueta una versión ya publicada: si hay un error, se publica la siguiente.
-- El actualizador está bloqueado mientras el dron está conectado; no cambies esa regla.
+El ZIP de Windows contiene FFmpeg y ONNX Runtime para CPU. Los modelos se descargan a petición. El actualizador integrado solo sustituye `cometa.exe` y está bloqueado mientras el dron está conectado. Si las bibliotecas anteriores no sirven, detén la publicación hasta ofrecer una migración compatible.
 
 ## Licencia
 

@@ -8,7 +8,7 @@ permissions:
 jobs:
   test:
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 65
     env:
       CARGO_PROFILE_TEST_DEBUG: "0"
       CARGO_INCREMENTAL: "0"
@@ -28,3 +28,10 @@ jobs:
           grep libx265 "$RUNNER_TEMP/encoders"
       - name: Test the workspace including HEVC recovery
         run: cargo test --workspace --locked
+      - name: Test without video dependencies
+        run: cargo test -p cometa-core --no-default-features --locked
+      - name: Verify the local installer and the resulting bundle
+        run: |
+          export COMETA_INSTALL_DIR="$RUNNER_TEMP/Local Applications"
+          ./scripts/install-macos.sh
+          codesign --verify --deep --strict "$COMETA_INSTALL_DIR/Cometa.app"

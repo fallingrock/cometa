@@ -32,7 +32,14 @@ unzip -p ort.whl 'onnxruntime/ThirdPartyNotices.txt' > ort/ThirdPartyNotices.txt
 python3 scripts/macos/package.py "$work" "$(command -v ffmpeg)"
 app="$work/Cometa.app"
 unset ORT_DYLIB_PATH FFMPEG_BIN
+version=$(awk -F '"' '/^version = /{print $2; exit}' Cargo.toml)
+check_version() {
+    local reported
+    reported=$("$1/Contents/MacOS/Cometa" --version) || return 1
+    [[ -n "$version" && "$reported" == "Cometa $version "* ]]
+}
 export COMETA_HOME="$work/test" COMETA_MODELS_DIR="$work/test/models" COMETA_FLIGHTS="$work/test/flights"
+check_version "$app"
 "$app/Contents/MacOS/Cometa" --selftest > "$work/selftest.txt"
 cat "$work/selftest.txt"
 grep -q 'ONNX Runtime: OK' "$work/selftest.txt"
@@ -54,4 +61,10 @@ if ! mv "$app" "$target"; then
     if [[ -n "${backup:-}" ]]; then mv "$backup/Cometa.app" "$target"; fi
     exit 1
 fi
-echo "Local build installed in $target"
+if ! check_version "$target" || ! codesign --verify --deep --strict "$target"; then
+    echo "Bundle verification failed after installation. Rolling back." >&2
+    mv "$target" "$work/rejected.app"
+    if [[ -n "$backup" ]]; then mv "$backup/Cometa.app" "$target"; fi
+    exit 1
+fi
+echo "Cometa $version installed locally in $target"

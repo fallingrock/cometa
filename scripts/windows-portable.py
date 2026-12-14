@@ -8,6 +8,8 @@ from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from verify_release import checksum, verify_package, version
+
 WHEEL_URL = (
     "https://files.pythonhosted.org/packages/a9/3e/"
     "27039badc39a1b01628b6b40b1ff1bf4a886e6dfb2f311c483606b7c86f7/"
@@ -41,10 +43,9 @@ def package(dist, ffmpeg, wheel):
         for file in ffmpeg.iterdir():
             if file.is_file() and file.name.lower().startswith(("license", "copying")):
                 out.write(file, "licenses/ffmpeg-" + file.name)
-    digest = sha256(archive.read_bytes()).hexdigest()
-    archive.with_suffix(".zip.sha256").write_text(
-        f"{digest}  {archive.name}", encoding="ascii"
-    )
+    for path in (dist / "cometa.exe", archive):
+        path.with_name(path.name + ".sha256").write_bytes(checksum(path))
+    verify_package(dist)
     return archive
 
 
@@ -61,6 +62,11 @@ def check(archive, root):
     )
     for key in ("ORT_DYLIB_PATH", "COMETA_MODELS_DIR", "FFMPEG_BIN"):
         env.pop(key, None)
+    output = subprocess.check_output(
+        [fresh / "cometa.exe", "--version"], env=env, cwd=fresh, timeout=30
+    )
+    if f"Cometa {version()} ".encode("ascii") not in output:
+        raise RuntimeError(f"Unexpected application version: {output!r}")
     result = subprocess.run(
         [fresh / "cometa.exe", "--selftest"],
         cwd=fresh,
@@ -74,7 +80,9 @@ def check(archive, root):
             raise RuntimeError(
                 f"Portable test failed: {result.stdout!r} {result.stderr!r}"
             )
-    print("Portable package passed isolated video, UDP and ONNX Runtime checks.")
+    if any(root.rglob("*.onnx")):
+        raise RuntimeError("Fresh profile should have no preinstalled weights")
+    print("Portable package passed isolated version, video, UDP and ONNX Runtime checks.")
 
 
 if __name__ == "__main__":

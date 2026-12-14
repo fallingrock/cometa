@@ -29,10 +29,10 @@ En la [última versión](https://github.com/josete734/cometa/releases/latest) es
 
 ### 2. Verificar el SHA-256
 
-El fichero `.sha256` contiene una línea `<hash>  cometa.exe` con el hash en minúsculas. En PowerShell, desde la carpeta de la descarga:
+La primera línea de `.sha256` contiene `<hash>  cometa.exe`. Desde la versión 1.0.4, la segunda identifica la versión y también forma parte de la firma. Puedes comparar el hash en PowerShell desde la carpeta de la descarga.
 
 ```powershell
-$esperado = (Get-Content .\cometa.exe.sha256).Split(' ')[0]
+$esperado = (Get-Content .\cometa.exe.sha256 -TotalCount 1).Split(' ')[0]
 $real = (Get-FileHash .\cometa.exe -Algorithm SHA256).Hash.ToLower()
 if ($real -eq $esperado) { "OK: coincide" } else { "NO COINCIDE: no lo ejecutes" }
 ```

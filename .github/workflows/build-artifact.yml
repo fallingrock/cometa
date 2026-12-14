@@ -1,10 +1,9 @@
 name: build-artifact
 
-# Compilación manual del exe de Windows para probar cambios en la Legion Go
-# (por ejemplo la puerta G1 del renderizador 3D) sin publicar release ni tag:
-# así el actualizador automático nunca instala una compilación sin validar.
+# Compilación portátil compartida. Los ensayos manuales no reciben la clave.
 on:
   workflow_dispatch:
+  workflow_call:
 
 permissions: {}
 
@@ -14,7 +13,7 @@ jobs:
     permissions:
       contents: read
     env:
-      # Misma build fechada y verificada de FFmpeg que release.yml.
+      # Misma versión de FFmpeg que ci.yml.
       FFMPEG_ZIP: https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-10-15-30/ffmpeg-n9.1-34-g0cad0744d7-win64-gpl-shared-9.1.zip
       FFMPEG_SHA256: 27eb5461e1ac4375b491de664a405882d1fb60186f4ed74f21cb180847379780
     steps:
@@ -27,7 +26,7 @@ jobs:
           toolchain: stable
           components: rustfmt, clippy
 
-      - name: FFmpeg 9.1 shared (las mismas DLL que lleva la Legion)
+      - name: FFmpeg 9.1 shared (versión fijada para las entregas)
         shell: pwsh
         run: |
           Invoke-WebRequest $env:FFMPEG_ZIP -OutFile ffmpeg.zip
@@ -51,27 +50,12 @@ jobs:
       - name: Build
         run: cargo build --release -p cometa --locked
 
-      - name: Exe y sha256
+      - name: Verificar el paquete portátil en un perfil limpio
         shell: pwsh
         run: |
           New-Item -ItemType Directory dist | Out-Null
           Copy-Item target\release\cometa.exe dist\cometa.exe
-          $h = (Get-FileHash dist\cometa.exe -Algorithm SHA256).Hash.ToLower()
-          "$h  cometa.exe" | Out-File -Encoding ascii -NoNewline dist\cometa.exe.sha256
-          Get-Content dist\cometa.exe.sha256
-
-      - name: Smoke test
-        shell: pwsh
-        run: |
-          foreach ($arg in "--version", "--selftest") {
-            $p = Start-Process target\release\cometa.exe -ArgumentList $arg -Wait -PassThru -NoNewWindow -RedirectStandardOutput out.txt -RedirectStandardError err.txt
-            Get-Content out.txt, err.txt
-            if ($p.ExitCode -ne 0) {
-              "$arg salió con $($p.ExitCode)"
-              Get-Content "$env:LOCALAPPDATA\cometa-rs\crash.log" -ErrorAction SilentlyContinue
-              exit 1
-            }
-          }
+          python scripts/windows-portable.py
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
