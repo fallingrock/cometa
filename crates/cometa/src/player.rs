@@ -475,6 +475,7 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
             ],
         );
         ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = 18.;
             if let Some([lat, lon]) = s.gps {
                 ui.label(
                     RichText::new(format!("{lat:.6}, {lon:.6}"))

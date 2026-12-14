@@ -1329,7 +1329,7 @@ pub fn sub_tabs<T: Copy + PartialEq>(ui: &mut Ui, items: &[(&str, T)], active: T
                     + 24.0
             })
             .collect();
-        let sum: f32 = natural.iter().sum();
+        let sum: f32 = natural.iter().sum::<f32>() + SPACE_1 * items.len().saturating_sub(1) as f32;
         let share = if spread && !items.is_empty() {
             ((width - sum) / items.len() as f32).max(0.0)
         } else {
@@ -1342,7 +1342,12 @@ pub fn sub_tabs<T: Copy + PartialEq>(ui: &mut Ui, items: &[(&str, T)], active: T
             // Mínimo táctil por pestaña cuando hay holgura; apretado, cada una
             // guarda al menos su texto.
             let w = if spread {
-                (natural[i] + share).max(56.0)
+                if sum > width {
+                    ((width - SPACE_1 * items.len().saturating_sub(1) as f32) / items.len() as f32)
+                        .max(1.)
+                } else {
+                    natural[i] + share
+                }
             } else {
                 natural[i]
             };
@@ -1602,7 +1607,7 @@ pub fn kpi_strip(ui: &mut Ui, items: &[(&str, String, Color32)]) {
                 let cw = (ui.available_width()
                     - ui.spacing().item_spacing.x * (chunk.len() - 1) as f32)
                     / chunk.len() as f32;
-                ui.horizontal_wrapped(|ui| {
+                ui.horizontal(|ui| {
                     ui.spacing_mut().interact_size.y = TOUCH_MIN;
                     for (key, value, color) in chunk {
                         ui.allocate_ui_with_layout(
@@ -1611,16 +1616,27 @@ pub fn kpi_strip(ui: &mut Ui, items: &[(&str, String, Color32)]) {
                             |ui| {
                                 ui.set_width(cw);
                                 ui.spacing_mut().item_spacing.y = SPACE_1;
-                                ui.label(
-                                    egui::RichText::new(crate::i18n::t(key))
-                                        .font(medium(FONT_SMALL))
-                                        .color(MUT),
-                                );
-                                ui.label(
-                                    egui::RichText::new(value)
-                                        .font(mono_bold(FONT_KPI))
-                                        .color(*color),
-                                );
+                                for (label, font, tint) in [
+                                    (crate::i18n::t(key), medium(FONT_SMALL), MUT),
+                                    (value.as_str(), mono_bold(FONT_KPI), *color),
+                                ] {
+                                    let w = ui
+                                        .painter()
+                                        .layout_no_wrap(label.to_owned(), font.clone(), tint)
+                                        .size()
+                                        .x;
+                                    let mut fitted = font;
+                                    if w > cw {
+                                        fitted.size = (fitted.size * (cw - 1.) / w).max(FONT_LABEL);
+                                    }
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(label).font(fitted).color(tint),
+                                        )
+                                        .truncate(),
+                                    )
+                                    .on_hover_text(label);
+                                }
                             },
                         );
                     }

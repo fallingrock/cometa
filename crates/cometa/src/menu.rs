@@ -3174,6 +3174,7 @@ impl Series {
             .height(((ui.ctx().content_rect().height() - 322.) / 3.).clamp(74., 185.))
             .include_x(0.)
             .include_x(duration.max(0.1))
+            .y_axis_min_width(40.)
             .link_cursor(ui.scope_id().with("replay_time"), [true, false])
             .x_axis_formatter(|tick, _| {
                 if tick.value >= 0. {

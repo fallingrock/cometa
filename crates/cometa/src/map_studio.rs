@@ -307,7 +307,7 @@ impl Default for MapStudio {
         let active_plan = saved_plans
             .last()
             .cloned()
-            .unwrap_or_else(|| MissionPlan::new("Misión 1", Vec::new(), 5.0, 40.0));
+            .unwrap_or_else(|| MissionPlan::new(t("Misión 1"), Vec::new(), 5.0, 40.0));
         let maps_dir = cred::config_dir().join("maps");
         let dem_packs = list_dem_packs(&maps_dir);
         let last_dem = std::fs::read_to_string(maps_dir.join("active-dem.txt")).ok();
@@ -1257,6 +1257,27 @@ fn draw_top_bar(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
 /// estilo Apple Maps, situado abajo-centro del lienzo sin tapar el mapa.
 /// Cuando el estilo elegido es regional/ortofoto/topo y no hay hoja cacheada en el
 /// centro actual, muestra justo encima un botón de 1 clic para acercar o cargar 4K.
+fn style_bar(canvas: Rect, needed: f32, height: f32) -> Rect {
+    let right = canvas.right() - 78.;
+    let left = canvas.left() + SPACE_3;
+    let width = needed.min((right - left).max(0.));
+    // Reserve room for the coordinate readout, including the optional MSL
+    // value. On a handheld put the entire selector above that readout.
+    let stacked = right - left < width + STATUS_WIDTH + SPACE_2;
+    let min_x = if stacked {
+        left
+    } else {
+        left + STATUS_WIDTH + SPACE_2
+    };
+    let y = canvas.bottom() - SPACE_3 - height - if stacked { STATUS_HEIGHT + SPACE_2 } else { 0. };
+    Rect::from_min_size(
+        egui::pos2((min_x + right - width) * 0.5, y),
+        Vec2::new(width, height),
+    )
+}
+const STATUS_WIDTH: f32 = 360.;
+const STATUS_HEIGHT: f32 = 30.;
+
 fn draw_style_switcher(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect) {
     let pill_h = CONTROL_H_SM + SPACE_1 * 2.0 + 2.0;
     // Mide el ancho exacto de los 5 botones traducidos para que nunca parta en
@@ -1283,15 +1304,9 @@ fn draw_style_switcher(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect) {
         + spacing * (labels.len().saturating_sub(1) as f32)
         + SPACE_2 * 2.0
         + 12.0;
-    let max_bar_w = (canvas_rect.width() - 68.0 - SPACE_3 * 2.0).max(260.0);
-    let bar_w = needed_w.min(max_bar_w);
-    let y_bottom = canvas_rect.max.y - pill_h - SPACE_3;
-    // Centrada en el espacio libre entre las coordenadas (izq.) y la pila (der.).
-    let right_limit = canvas_rect.max.x - 66.0;
-    let left_limit = canvas_rect.min.x + SPACE_3;
-    let ideal_left = (canvas_rect.min.x + 210.0 + right_limit - bar_w) * 0.5;
-    let x_left = ideal_left.min(right_limit - bar_w).max(left_limit);
-    let bar_rect = Rect::from_min_size(Pos2::new(x_left, y_bottom), Vec2::new(bar_w, pill_h));
+    let bar_rect = style_bar(canvas_rect, needed_w, pill_h);
+    let bar_w = bar_rect.width();
+    let y_bottom = bar_rect.top();
 
     // Píldora de acción rápida si el estilo elegido no está en caché en esta zona.
     if let Some(layer) = app.map_studio.base_style.layer() {
@@ -1379,6 +1394,7 @@ fn draw_style_switcher(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect) {
     }
 
     ui.scope_builder(UiBuilder::new().max_rect(bar_rect), |ui| {
+        ui.spacing_mut().interact_size.y = CONTROL_H_SM;
         egui::Frame::new()
             .fill(HUD_PANEL)
             .stroke(Stroke::new(1.0, LINE))
@@ -1433,7 +1449,7 @@ fn draw_floating_controls(
     let has_center =
         !marks.is_empty() || mission.is_some_and(|m| crate::report::bounds(m).is_some());
     let btn_count = if has_center { 4.0 } else { 3.0 };
-    let stack_w = 46.0;
+    let stack_w = 58.0;
     let stack_h = btn_count * CONTROL_H_SM + (btn_count - 1.0) * SPACE_1 + SPACE_1 * 2.0 + 4.0;
     let stack_rect = Rect::from_min_size(
         Pos2::new(
@@ -1515,9 +1531,11 @@ fn draw_status_strip(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect) {
     };
     let text = format!("{coords_text}  ·  {scale_label}");
     let painter = ui.painter_at(canvas_rect);
-    let galley = painter.layout_no_wrap(text, mono(FONT_MONO_DATA), HUD_TXT);
-    let strip_h = 30.0;
-    let strip_w = (galley.size().x + SPACE_3 * 2.0).min((canvas_rect.width() * 0.45).max(160.0));
+    let max_w = STATUS_WIDTH.min((canvas_rect.width() - 88.).max(60.));
+    let shown = elide(ui, &text, &mono(FONT_MONO_DATA), max_w - SPACE_3 * 2.);
+    let galley = painter.layout_no_wrap(shown, mono(FONT_MONO_DATA), HUD_TXT);
+    let strip_h = STATUS_HEIGHT;
+    let strip_w = galley.size().x + SPACE_3 * 2.;
     let strip_rect = Rect::from_min_size(
         Pos2::new(
             canvas_rect.min.x + SPACE_3,
@@ -1525,6 +1543,12 @@ fn draw_status_strip(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect) {
         ),
         Vec2::new(strip_w, strip_h),
     );
+    ui.interact(
+        strip_rect,
+        ui.scope_id().with("status-location"),
+        Sense::click(),
+    )
+    .on_hover_text(text);
     painter.rect(
         strip_rect,
         CornerRadius::same(RADIUS),
@@ -1988,6 +2012,7 @@ fn draw_profile(ui: &mut Ui, studio: &MapStudio, has_home: bool) {
     }
     if profile.points.len() >= 2 {
         ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = 18.;
             for (name, color) in [("Terreno MSL", AMB), ("Plan MSL", ACCENT)] {
                 ui.label(RichText::new(t(name)).font(mono(FONT_LABEL)).color(color));
             }
@@ -2370,6 +2395,7 @@ fn dock_forest(app: &mut CometaApp, ui: &mut Ui) {
                     .color(MUT),
             );
             ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().interact_size.y = CONTROL_H_SM;
                 if widgets::pill_button(ui, "Centrar", Kind::Normal, true).clicked() {
                     map.center = result.sheet.center;
                     map.span = result.sheet.span * 1.15;
@@ -2473,6 +2499,26 @@ mod tests {
         let path = dem::pack_path(dir, id);
         dem::write_pack(&path, &[(12, 2048, 2048, buf.into_inner())]).unwrap();
         path
+    }
+
+    #[test]
+    fn map_controls_leave_space_for_location_and_zoom_at_every_size() {
+        for width in [580., 656., 708., 930., 1320., 1800.] {
+            let canvas = Rect::from_min_size(egui::pos2(12., 8.), Vec2::new(width, 600.));
+            let readout = Rect::from_min_size(
+                egui::pos2(
+                    canvas.left() + SPACE_3,
+                    canvas.bottom() - SPACE_3 - STATUS_HEIGHT,
+                ),
+                Vec2::new(STATUS_WIDTH, STATUS_HEIGHT),
+            );
+            for needed in [335., 420., 495., 550.] {
+                let bar = style_bar(canvas, needed, 44.);
+                assert!(!bar.intersects(readout));
+                assert!(bar.right() <= canvas.right() - 77.);
+                assert!(canvas.contains_rect(bar));
+            }
+        }
     }
 
     #[test]
