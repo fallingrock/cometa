@@ -7276,7 +7276,7 @@ pub(crate) mod interaction {
         let stride: u64 = std::env::var("COMETA_TEST_PAIR_STRIDE")
             .map(|s| s.parse().expect("display stride"))
             .unwrap_or(1);
-        assert!((1..=4).contains(&stride));
+        assert!((1..=8).contains(&stride));
         let poll_ms = if warm { 16 } else { 50 * stride };
         let feed = |app: &mut CometaApp, units: usize| {
             let previous = app.last_frame_at;

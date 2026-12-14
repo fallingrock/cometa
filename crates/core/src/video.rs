@@ -319,7 +319,7 @@ pub struct FrameBatch {
     pub dropped: u64,
 }
 
-const PAIR_EARLIER_LIMIT: usize = 3;
+pub const PAIR_FRAME_LIMIT: usize = 8;
 const PAIR_RGB_BYTES: usize = 24 * 1024 * 1024;
 
 fn discard_expired(frames: &mut Vec<(RgbFrame, Instant)>, now: Instant, max_age: Duration) -> u64 {
@@ -381,7 +381,7 @@ impl FrameState {
             used += older.rgb.capacity();
         }
         while !self.earlier.is_empty()
-            && (self.earlier.len() > PAIR_EARLIER_LIMIT || used > PAIR_RGB_BYTES)
+            && (self.earlier.len() >= PAIR_FRAME_LIMIT || used > PAIR_RGB_BYTES)
         {
             used -= self.earlier.remove(0).0.rgb.capacity();
             self.dropped = self.dropped.saturating_add(1);
@@ -1161,19 +1161,19 @@ mod tests {
     }
 
     #[test]
-    fn pair_burst_delivers_latest_once_and_only_three_previous_frames() {
+    fn pair_burst_delivers_latest_once_and_keeps_only_seven_previous_frames() {
         let (w, rx) = burst_worker();
         w.set_pair_buffering(true);
         w.start();
-        burst(&w, &rx, &[1, 2, 3, 4, 5, 6]);
+        burst(&w, &rx, &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
         let batch = w.take_recent_for_pair(Duration::MAX).unwrap();
-        assert_eq!(batch.latest.0.rgb[0], 6);
+        assert_eq!(batch.latest.0.rgb[0], 10);
         assert_eq!(batch.dropped, 2);
         let ids: Vec<_> = batch.earlier.iter().map(|(f, _)| f.rgb[0]).collect();
-        assert_eq!(ids, [3, 4, 5]);
+        assert_eq!(ids, [3, 4, 5, 6, 7, 8, 9]);
         assert!(batch.earlier.windows(2).all(|p| p[0].1 <= p[1].1));
-        assert!(batch.earlier[2].1 <= batch.latest.1);
-        assert_eq!(w.stats.frames_replaced.load(Ordering::Relaxed), 5);
+        assert!(batch.earlier[6].1 <= batch.latest.1);
+        assert_eq!(w.stats.frames_replaced.load(Ordering::Relaxed), 9);
         assert!(w.take_recent_for_pair(Duration::MAX).is_none());
         assert!(w.take_recent_frame(Duration::MAX).is_none());
         burst(&w, &rx, &[7]);
@@ -1219,8 +1219,8 @@ mod tests {
         }
         let (frames, lost) = w.finish_pair_buffering(age);
         let ids: Vec<_> = frames.iter().map(|(f, _)| f.rgb[0]).collect();
-        assert_eq!(ids, [5, 6, 7]);
-        assert_eq!(lost, 3);
+        assert_eq!(ids, [3, 4, 5, 6, 7]);
+        assert_eq!(lost, 1);
         assert!(w.take_recent_frame(Duration::MAX).is_none());
         burst(&w, &rx, &[8, 9]);
         let (frames, lost) = w.finish_pair_buffering(Duration::MAX);

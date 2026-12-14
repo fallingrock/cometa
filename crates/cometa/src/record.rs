@@ -5,13 +5,16 @@ use ab_glyph::{Font, FontRef, ScaleFont};
 use cometa_core::{
     mp4::Writer,
     session::{Snapshot, Stage},
-    video::{RgbFrame, VideoWorker},
+    video::{RgbFrame, VideoWorker, PAIR_FRAME_LIMIT},
 };
 use serde::Serialize;
 use std::{
     io::Write,
     path::PathBuf,
-    sync::{mpsc, Arc},
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        mpsc, Arc,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -67,6 +70,16 @@ struct Pair {
     frame: Arc<RgbFrame>,
     data: Sample,
 }
+// One queued 1080p or larger image costs two slots, so the encoder
+// still holds at most four of them. Small frames can absorb a longer burst.
+fn slots(frame: &RgbFrame) -> usize {
+    if frame.rgb.capacity() <= 3 * 1024 * 1024 {
+        1
+    } else {
+        2
+    }
+}
+
 type Outcome = Result<(PathBuf, u64), String>;
 struct NetworkPair {
     // The session can release a stopped worker before the UI reads its final losses.
@@ -83,6 +96,7 @@ pub struct Recorder {
     pub native: Option<PathBuf>,
     tx: Option<mpsc::SyncSender<Pair>>,
     worker: Option<thread::JoinHandle<Outcome>>,
+    pending: Arc<AtomicUsize>,
     epoch: Option<Instant>,
     pts: i64,
     lost: u64,
@@ -95,11 +109,15 @@ impl Recorder {
         if self.worker.is_some() {
             return Err("Finalizando la grabación anterior".into());
         }
-        let (tx, rx) = mpsc::sync_channel(4);
+        let (tx, rx) = mpsc::sync_channel::<Pair>(PAIR_FRAME_LIMIT);
+        let pending = self.pending.clone();
+        let frames = rx.into_iter().inspect(move |pair| {
+            pending.fetch_sub(slots(&pair.frame), Ordering::Relaxed);
+        });
         self.worker = Some(
             thread::Builder::new()
                 .name("cometa-video-pair".into())
-                .spawn(move || encode(root, rx).map_err(|e| e.to_string()))
+                .spawn(move || encode(root, frames).map_err(|e| e.to_string()))
                 .map_err(|e| e.to_string())?,
         );
         self.begin(tx);
@@ -107,6 +125,7 @@ impl Recorder {
     }
 
     fn begin(&mut self, tx: mpsc::SyncSender<Pair>) {
+        self.pending.store(0, Ordering::Relaxed);
         self.epoch = None;
         self.pts = -1;
         self.lost = 0;
@@ -201,7 +220,10 @@ impl Recorder {
         self.pts = (now.duration_since(base).as_millis() as i64).max(self.pts + 1);
         data.pts_ms = self.pts;
         data.dropped_pairs = self.lost;
-        if tx.try_send(Pair { frame, data }).is_err() {
+        let cost = slots(&frame);
+        let previous = self.pending.fetch_add(cost, Ordering::Relaxed);
+        if previous + cost > PAIR_FRAME_LIMIT || tx.try_send(Pair { frame, data }).is_err() {
+            self.pending.fetch_sub(cost, Ordering::Relaxed);
             self.lost = self.lost.saturating_add(1);
         }
     }
@@ -286,9 +308,10 @@ pub fn capture(app: &mut CometaApp, now: Instant) {
 }
 fn encode(
     root: PathBuf,
-    rx: mpsc::Receiver<Pair>,
+    frames: impl IntoIterator<Item = Pair>,
 ) -> Result<(PathBuf, u64), Box<dyn std::error::Error>> {
-    let first = rx.recv().map_err(|_| "Sin fotogramas")?;
+    let mut rx = frames.into_iter();
+    let first = rx.next().ok_or("Sin fotogramas")?;
     let (w, h) = (first.frame.width, first.frame.height);
     let name = chrono::Local::now()
         .format("video-%Y%m%d-%H%M%S-%3f")
@@ -519,6 +542,26 @@ mod tests {
         }
         assert!(!rows[2].recovered_without_snapshot);
         assert_eq!(rows[2].battery, Some(81));
+    }
+
+    #[test]
+    fn small_frame_bursts_can_use_eight_slots_but_large_frames_stay_at_four() {
+        for (capacity, count) in [(3 * 1024 * 1024, 8), (3 * 1024 * 1024 + 1, 4)] {
+            let frame = Arc::new(RgbFrame {
+                width: 1,
+                height: 1,
+                rgb: Vec::with_capacity(capacity),
+            });
+            let (tx, rx) = mpsc::sync_channel(8);
+            let mut recorder = Recorder::default();
+            recorder.begin(tx);
+            for _ in 0..10 {
+                recorder.submit(frame.clone(), Sample::default(), Instant::now());
+            }
+            recorder.stop();
+            assert_eq!(recorder.lost, 10 - count);
+            assert_eq!(rx.into_iter().count(), count as usize);
+        }
     }
 
     fn test_pairs() -> mpsc::Receiver<Pair> {

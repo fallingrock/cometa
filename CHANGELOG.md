@@ -6,11 +6,11 @@ Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 
 
 ### Dual recording during display stalls
 
-- Keep up to three recent network frames between display updates and collect pending images when recording stops. The viewer stays on the newest frame.
+- Keep up to seven recent network frames between display updates and collect pending images when recording stops. The viewer stays on the newest frame.
 - Preserve the original timing of recovered images. Record source and time without borrowing later telemetry or detections. Distinguish those images from genuine gaps in the flight review.
 - Keep recording while Map Studio is open, drain pending pictures before disconnecting and separate originals started in the same second. Discard old network pictures when switching back from HDMI.
 
-**En español** · La grabación doble conserva hasta tres imágenes recientes entre refrescos del visor y recoge las pendientes al parar. Las imágenes recuperadas mantienen su hora, sin añadirles datos ni detecciones posteriores. La cronología distingue esas imágenes de los cortes de telemetría. La grabación continúa al abrir el mapa y separa los originales iniciados en el mismo segundo. Al volver de HDMI, el visor espera una imagen nueva.
+**En español** · La grabación doble conserva hasta siete imágenes recientes entre refrescos del visor y recoge las pendientes al parar. Las imágenes recuperadas mantienen su hora, sin añadirles datos ni detecciones posteriores. La cronología distingue esas imágenes de los cortes de telemetría. La grabación continúa al abrir el mapa y separa los originales iniciados en el mismo segundo. Al volver de HDMI, el visor espera una imagen nueva.
 
 ## [1.1.0-alpha.5] — Unreleased
 
