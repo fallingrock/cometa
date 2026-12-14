@@ -2,6 +2,15 @@
 
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.0.4.
 
+## [1.1.0-alpha.6] — Unreleased
+
+### Dual recording during display stalls
+
+- Keep up to three recent network frames between display updates and collect pending images when recording stops. The viewer stays on the newest frame.
+- Preserve the original timing of recovered images. Record source and time without borrowing later telemetry or detections. Distinguish those images from genuine gaps in the flight review.
+
+**En español** · La grabación doble conserva hasta tres imágenes recientes entre refrescos del visor y recoge las pendientes al parar. Las imágenes recuperadas mantienen su hora, sin añadirles datos ni detecciones posteriores. La cronología distingue esas imágenes de los cortes de telemetría.
+
 ## [1.1.0-alpha.5] — Unreleased
 
 ### Reviewing older flights and installing updates

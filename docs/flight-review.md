@@ -1,6 +1,6 @@
 # Review a recorded flight
 
-**1.1.0-alpha.5 · Local preview · Unpublished** · [Español](#revisar-un-vuelo-grabado)
+**1.1.0-alpha.6 · Local preview · Unpublished** · [Español](#revisar-un-vuelo-grabado)
 
 Open **F4 → Missions**. Select a saved flight in **History** or use **Charts → Open CSV…**, then choose **Player**. Finish live sessions first. Keep each flight’s CSV and video folders together in their own directory.
 
@@ -26,7 +26,9 @@ Cometa excludes measurements over one second old from the route, chart values an
 
 ## Why can a recording skip frames with zero MP4 drops?
 
-In **Timeline**, **No MP4 drops reported** means the MP4 recorder reported no skipped pairs of Clean and HUD frames. If a newer image replaces a frame before the viewer reads it, that pair never reaches the recorder. The original HEVC stream is recorded separately when enabled.
+In **Timeline**, **No MP4 drops reported** means the MP4 recorder reported no skipped pairs of Clean and HUD frames. Packet loss or an interrupted decode can still leave gaps. The original HEVC stream is recorded separately when enabled.
+
+Since alpha 6, dual recording of network video can retain up to three recent images skipped by the viewer. The buffer budgets 24 MiB including the latest frame. If that frame alone exceeds the budget, only it remains. The display counter can increase even when both MP4s are complete. Images recovered between display updates or at stop retain their timestamps. The HUD shows source and time only. Their `timeline.jsonl` rows have `recovered_without_snapshot` set to true and contain no inferred readings or detections. If the buffer or encoder queue fills, the recording can still lose pairs.
 
 **During a network video session**, open **F6 → Settings → Video → Video and recording**. **HEVC drops this session** appears once video packets arrive. The demo and external capture inputs have no HEVC counters. Before disconnecting, use **F3 → Log → COPY** or **SAVE** to keep the `hevc_session` line.
 
@@ -64,7 +66,7 @@ Open `review-demo/test flight.csv`. The 25-second example has no GPS.
 
 # Revisar un vuelo grabado
 
-**1.1.0-alpha.5 · Versión local de prueba · Sin publicar**
+**1.1.0-alpha.6 · Versión local de prueba · Sin publicar**
 
 Abre **F4 → Misiones**. Elige un vuelo guardado en **Historial** o usa **Gráficas → Abrir CSV…**. Entra en **Reproductor**. Si estás grabando, termina la sesión primero. Agrupa el CSV y los vídeos de cada vuelo en una carpeta propia.
 
@@ -90,7 +92,9 @@ Las muestras de más de un segundo de antigüedad quedan fuera de la ruta, los v
 
 ## ¿Por qué puede haber saltos si el grabador MP4 marca cero descartes?
 
-En **Cronología**, **Sin descartes MP4 notificados** indica que el grabador MP4 no notificó pérdidas de pares de fotogramas de las pistas Limpia y HUD. Si una imagen nueva sustituye a otra antes de que el visor la lea, ese par nunca llega al grabador. Cuando está activada, la grabación del flujo HEVC original se guarda por separado.
+En **Cronología**, **Sin descartes MP4 notificados** indica que el grabador MP4 no notificó pérdidas de pares de fotogramas de las pistas Limpia y HUD. La pérdida de paquetes o un corte de decodificación sí pueden dejar huecos. Cuando está activada, la grabación del flujo HEVC original se guarda por separado.
+
+Desde la alpha 6, la grabación doble de vídeo por red puede conservar hasta tres imágenes recientes que el visor se saltó. El búfer reserva hasta 24 MiB contando la imagen actual. Si esta por sí sola supera el límite, solo se conserva esa imagen. El contador de sustituciones del visor puede subir incluso con los dos MP4 completos. Las imágenes recuperadas entre refrescos o al parar conservan su hora. El HUD muestra únicamente la fuente y el tiempo. En `timeline.jsonl` llevan `recovered_without_snapshot` a true y carecen de lecturas y detecciones atribuidas. Si se llena el búfer o la cola del codificador aún se pueden perder pares.
 
 **Durante una sesión de vídeo por red**, abre **F6 → Ajustes → Vídeo → Vídeo y grabación**. **Descartes HEVC en esta sesión** aparece al recibir paquetes de vídeo. La demo y las capturadoras externas carecen de estos contadores. Antes de desconectar, usa **F3 → Registro → COPIAR** o **GUARDAR** para conservar la línea `hevc_session`.
 

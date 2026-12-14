@@ -311,6 +311,84 @@ pub struct RgbFrame {
     pub height: u32,
 }
 
+/// The viewer always paints only `latest`. REC can also consume unread network
+/// frames in arrival order, without copying pixels or waiting on the encoder.
+pub struct FrameBatch {
+    pub latest: (RgbFrame, Instant),
+    pub earlier: Vec<(RgbFrame, Instant)>,
+    pub dropped: u64,
+}
+
+const PAIR_EARLIER_LIMIT: usize = 3;
+const PAIR_RGB_BYTES: usize = 24 * 1024 * 1024;
+
+fn discard_expired(frames: &mut Vec<(RgbFrame, Instant)>, now: Instant, max_age: Duration) -> u64 {
+    let before = frames.len();
+    frames.retain(|(_, at)| now.duration_since(*at) < max_age);
+    (before - frames.len()) as u64
+}
+
+#[derive(Default)]
+struct FrameState {
+    received_at: Option<Instant>,
+    pair_since: Option<Instant>,
+    earlier: Vec<(RgbFrame, Instant)>,
+    dropped: u64,
+}
+
+impl FrameState {
+    fn in_pair(&self, stamp: Instant) -> bool {
+        self.pair_since.is_some_and(|start| stamp >= start)
+    }
+
+    fn discard(&mut self, latest: bool) {
+        self.dropped = self
+            .dropped
+            .saturating_add(self.earlier.len() as u64 + u64::from(latest));
+        self.earlier.clear();
+    }
+
+    fn invalidate(&mut self, slot: &mut Option<RgbFrame>) {
+        let latest = slot.take().zip(self.received_at.take());
+        self.discard(latest.is_some_and(|(_, t)| self.in_pair(t)));
+    }
+
+    fn publish(
+        &mut self,
+        slot: &mut Option<RgbFrame>,
+        frame: RgbFrame,
+        received_at: Instant,
+        stats: &VideoStats,
+    ) {
+        let stamp = self.received_at.replace(received_at);
+        let size = (frame.width, frame.height);
+        let mut used = frame.rgb.capacity();
+        let Some(previous) = slot.replace(frame) else {
+            return;
+        };
+        stats.frames_replaced.fetch_add(1, Ordering::Relaxed);
+        let Some(at) = stamp.filter(|&t| self.in_pair(t)) else {
+            return;
+        };
+        if (previous.width, previous.height) != size || at > received_at {
+            self.discard(true);
+            return;
+        }
+        // Budget allocated RGB bytes, including the new viewer frame.
+        // An oversized latest frame remains viewable on its own.
+        self.earlier.push((previous, at));
+        for (older, _) in &self.earlier {
+            used += older.rgb.capacity();
+        }
+        while !self.earlier.is_empty()
+            && (self.earlier.len() > PAIR_EARLIER_LIMIT || used > PAIR_RGB_BYTES)
+        {
+            used -= self.earlier.remove(0).0.rgb.capacity();
+            self.dropped = self.dropped.saturating_add(1);
+        }
+    }
+}
+
 /// FFmpeg alinea las filas. El visor y el detector esperan RGB24 contiguo.
 #[cfg(feature = "ffmpeg")]
 pub(crate) fn packed_rgb(frame: &ffmpeg_next::frame::Video) -> Option<Vec<u8>> {
@@ -428,9 +506,9 @@ pub struct VideoWorker {
     pub size_provider: Arc<Mutex<Option<(u32, u32, bool)>>>,
     /// Último frame listo para pintar (la UI lo toma; si no hay, None).
     pub frame_slot: Arc<Mutex<Option<RgbFrame>>>,
-    // Always hold frame_slot while accessing its timestamp, in that order.
+    // Always hold frame_slot while accessing its state, in that order.
     // Direct writers (demo/capture) have independent workers without a stamp.
-    frame_received_at: Arc<Mutex<Option<Instant>>>,
+    frame_state: Arc<Mutex<FrameState>>,
     // A gap can arrive while a previous block is still inside FFmpeg.
     generation: Arc<AtomicU64>,
     photo_req: Arc<Mutex<Option<PhotoReply>>>,
@@ -468,7 +546,7 @@ impl VideoWorker {
             rec_tx: Mutex::new(None),
             size_provider: Arc::new(Mutex::new(None)),
             frame_slot: Arc::new(Mutex::new(None)),
-            frame_received_at: Arc::new(Mutex::new(None)),
+            frame_state: Arc::new(Mutex::new(FrameState::default())),
             generation: Arc::new(AtomicU64::new(0)),
             photo_req: Arc::new(Mutex::new(None)),
             rec_error: Arc::new(Mutex::new(String::new())),
@@ -495,7 +573,7 @@ impl VideoWorker {
             let cond = self.cond.clone();
             let stop = self.stop.clone();
             let slot = self.frame_slot.clone();
-            let timestamp = self.frame_received_at.clone();
+            let frame_state = self.frame_state.clone();
             let generation = self.generation.clone();
             let stats = self.stats.clone();
             let size = self.size_provider.clone();
@@ -556,16 +634,16 @@ impl VideoWorker {
                             stats.recovering.store(true, Ordering::Release);
                         }
                         if stats.recovering.load(Ordering::Acquire) {
-                            *pending = None;
-                            *crate::sync::lock(&timestamp) = None;
+                            crate::sync::lock(&frame_state).invalidate(&mut pending);
                             native_generation = None;
                         } else if let Some(frame) = frame {
                             native_generation = Some(block_generation);
-                            *crate::sync::lock(&timestamp) = Some(received_at);
-                            let replaced = pending.replace(frame);
-                            if replaced.is_some() {
-                                stats.frames_replaced.fetch_add(1, Ordering::Relaxed);
-                            }
+                            crate::sync::lock(&frame_state).publish(
+                                &mut pending,
+                                frame,
+                                received_at,
+                                &stats,
+                            );
                         }
                     }
                 })
@@ -685,13 +763,90 @@ impl VideoWorker {
     pub fn take_recent_frame(&self, max_age: Duration) -> Option<(RgbFrame, Instant)> {
         let mut slot = crate::sync::lock(&self.frame_slot);
         let frame = slot.take()?;
-        let received_at = crate::sync::lock(&self.frame_received_at)
-            .take()
-            .unwrap_or_else(Instant::now);
+        let mut state = crate::sync::lock(&self.frame_state);
+        let stamp = state.received_at.take();
+        if state.pair_since.is_some() {
+            let missed = stamp.is_some_and(|t| state.in_pair(t));
+            state.discard(missed);
+        }
+        let received_at = stamp.unwrap_or_else(Instant::now);
         if self.stats.recovering.load(Ordering::Acquire) || received_at.elapsed() >= max_age {
             return None;
         }
         Some((frame, received_at))
+    }
+
+    /// Begin/end a paired recording. Frames already queued or inside the
+    /// decoder at activation still belong to the viewer, not to this recording.
+    pub fn set_pair_buffering(&self, enabled: bool) {
+        let _slot = crate::sync::lock(&self.frame_slot);
+        let mut state = crate::sync::lock(&self.frame_state);
+        if enabled && !self.stop.load(Ordering::Acquire) {
+            if state.pair_since.is_none() {
+                state.dropped = 0;
+                state.pair_since = Some(Instant::now());
+            }
+        } else {
+            state.pair_since = None;
+            state.earlier = Vec::new();
+            state.dropped = 0;
+        }
+    }
+
+    /// Consume one network batch, only while paired recording is enabled.
+    /// Invalidated frames are counted once, with the next deliverable batch.
+    pub fn take_recent_for_pair(&self, max_age: Duration) -> Option<FrameBatch> {
+        let mut slot = crate::sync::lock(&self.frame_slot);
+        let mut state = crate::sync::lock(&self.frame_state);
+        let stamp = state.received_at.filter(|&at| state.in_pair(at))?;
+        let now = Instant::now();
+        if self.stop.load(Ordering::Acquire)
+            || self.stats.recovering.load(Ordering::Acquire)
+            || now.duration_since(stamp) >= max_age
+        {
+            state.invalidate(&mut slot);
+            return None;
+        }
+        state.received_at = None;
+        let latest = (slot.take()?, stamp);
+        let mut earlier = std::mem::take(&mut state.earlier);
+        let dropped = std::mem::take(&mut state.dropped);
+        drop(state);
+        drop(slot);
+        Some(FrameBatch {
+            latest,
+            dropped: dropped.saturating_add(discard_expired(&mut earlier, now, max_age)),
+            earlier,
+        })
+    }
+
+    /// Atomically end REC and drain only network frames from this recording.
+    /// Losses remain reportable even if no valid picture followed a gap.
+    pub fn finish_pair_buffering(&self, max_age: Duration) -> (Vec<(RgbFrame, Instant)>, u64) {
+        let mut slot = crate::sync::lock(&self.frame_slot);
+        let mut state = crate::sync::lock(&self.frame_state);
+        let dropped = std::mem::take(&mut state.dropped);
+        let Some(start) = state.pair_since.take() else {
+            return (Vec::new(), dropped);
+        };
+        let now = Instant::now();
+        let latest = if state.received_at.is_some_and(|at| at >= start) {
+            slot.take().zip(state.received_at.take())
+        } else {
+            None
+        };
+        let mut frames = std::mem::take(&mut state.earlier);
+        let age_limit =
+            if self.stop.load(Ordering::Acquire) || self.stats.recovering.load(Ordering::Acquire) {
+                Duration::ZERO
+            } else {
+                max_age
+            };
+        drop(state);
+        drop(slot);
+        frames.extend(latest);
+        let expired = discard_expired(&mut frames, now, age_limit);
+        (frames, dropped.saturating_add(expired))
     }
 
     /// Foto a resolución nativa: la convierte el hilo de decode (≤ un frame de espera).
@@ -750,8 +905,7 @@ impl VideoWorker {
             let mut slot = crate::sync::lock(&self.frame_slot);
             self.generation.fetch_add(1, Ordering::AcqRel);
             self.stats.recovering.store(true, Ordering::Release);
-            *slot = None;
-            *crate::sync::lock(&self.frame_received_at) = None;
+            crate::sync::lock(&self.frame_state).invalidate(&mut slot);
         }
         q.push_back(DecodeItem {
             es,
@@ -774,6 +928,14 @@ impl VideoWorker {
         let mut threads = crate::sync::lock(&self.threads);
         if let Some(t) = threads.decode.take() {
             let _ = t.join();
+        }
+        {
+            let mut slot = crate::sync::lock(&self.frame_slot);
+            let mut state = crate::sync::lock(&self.frame_state);
+            // The link can close first. Keep only the undelivered count
+            // until the recorder finishes, or a new recording starts.
+            state.invalidate(&mut slot);
+            state.pair_since = None;
         }
         if let Some(tx) = crate::sync::lock(&self.rec_tx).take() {
             let _ = tx.send(RecItem::Quit);
@@ -913,8 +1075,7 @@ mod tests {
         assert!(w.frame_slot.lock().unwrap().is_none());
     }
 
-    #[test]
-    fn worker_counts_only_unread_rgb_frames_as_replaced() {
+    fn burst_worker() -> (VideoWorker, mpsc::Receiver<()>) {
         struct TestDecoder(mpsc::Sender<()>);
         impl Decoder for TestDecoder {
             fn decode_latest(
@@ -940,14 +1101,20 @@ mod tests {
         }
 
         let (tx, rx) = mpsc::channel();
-        let w = VideoWorker::new(move |_| Box::new(TestDecoder(tx)), 4);
-        let publish = |ids: &[u8]| {
-            for &id in ids {
-                w.submit(vec![id]);
-            }
-            w.submit(vec![0]);
-            rx.recv_timeout(Duration::from_secs(5)).unwrap();
-        };
+        (VideoWorker::new(move |_| Box::new(TestDecoder(tx)), 16), rx)
+    }
+
+    fn burst(w: &VideoWorker, rx: &mpsc::Receiver<()>, ids: &[u8]) {
+        for &id in ids {
+            w.submit(vec![id]);
+        }
+        w.submit(vec![0]);
+        rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    }
+
+    #[test]
+    fn worker_counts_only_unread_rgb_frames_as_replaced() {
+        let (w, rx) = burst_worker();
         let take = || {
             w.frame_slot
                 .lock()
@@ -956,15 +1123,174 @@ mod tests {
                 .map(|frame| frame.rgb[0])
         };
         w.start();
-        publish(&[1, 2, 3]);
+        burst(&w, &rx, &[1, 2, 3]);
         assert_eq!(w.stats.frames_replaced.load(Ordering::Relaxed), 2);
+        assert!(w.take_recent_for_pair(Duration::MAX).is_none());
+        assert!(crate::sync::lock(&w.frame_state).earlier.is_empty());
         assert_eq!(take(), Some(3));
         assert_eq!(take(), None);
-        publish(&[4]);
+        burst(&w, &rx, &[4]);
         assert_eq!(take(), Some(4));
         w.stop();
         assert_eq!(w.stats.frames_replaced.load(Ordering::Relaxed), 2);
         assert_eq!(w.queue_drops.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn pair_burst_delivers_latest_once_and_only_three_previous_frames() {
+        let (w, rx) = burst_worker();
+        w.set_pair_buffering(true);
+        w.start();
+        burst(&w, &rx, &[1, 2, 3, 4, 5, 6]);
+        let batch = w.take_recent_for_pair(Duration::MAX).unwrap();
+        assert_eq!(batch.latest.0.rgb[0], 6);
+        assert_eq!(batch.dropped, 2);
+        let ids: Vec<_> = batch.earlier.iter().map(|(f, _)| f.rgb[0]).collect();
+        assert_eq!(ids, [3, 4, 5]);
+        assert!(batch.earlier.windows(2).all(|p| p[0].1 <= p[1].1));
+        assert!(batch.earlier[2].1 <= batch.latest.1);
+        assert_eq!(w.stats.frames_replaced.load(Ordering::Relaxed), 5);
+        assert!(w.take_recent_for_pair(Duration::MAX).is_none());
+        assert!(w.take_recent_frame(Duration::MAX).is_none());
+        burst(&w, &rx, &[7]);
+        let batch = w.take_recent_for_pair(Duration::MAX).unwrap();
+        assert!(batch.earlier.is_empty());
+        assert_eq!(batch.dropped, 0);
+        burst(&w, &rx, &[8, 9, 10, 11, 12]);
+        w.set_pair_buffering(false);
+        assert!(crate::sync::lock(&w.frame_state).earlier.is_empty());
+        assert_eq!(w.take_recent_frame(Duration::MAX).unwrap().0.rgb[0], 12);
+        w.set_pair_buffering(true);
+        burst(&w, &rx, &[13]);
+        let fresh = w.take_recent_for_pair(Duration::MAX).unwrap();
+        assert_eq!(fresh.dropped, 0);
+        assert!(fresh.earlier.is_empty());
+        burst(&w, &rx, &[14, 15]);
+        w.stop();
+        assert!(w.take_recent_for_pair(Duration::MAX).is_none());
+        assert!(crate::sync::lock(&w.frame_state).earlier.is_empty());
+        let (frames, lost) = w.finish_pair_buffering(Duration::MAX);
+        assert!(frames.is_empty() && lost == 2);
+        assert_eq!(w.finish_pair_buffering(Duration::MAX).1, 0);
+    }
+
+    #[test]
+    fn finish_pair_drains_ordered_network_frames_once_and_leaves_the_viewer_alone() {
+        let (w, rx) = burst_worker();
+        let age = Duration::from_secs(5);
+        w.submit(vec![1]);
+        crate::sync::lock(&w.queue)[0].received_at = Instant::now() - age;
+        w.set_pair_buffering(true);
+        w.start();
+        burst(&w, &rx, &[]);
+        let (frames, lost) = w.finish_pair_buffering(Duration::MAX);
+        assert!(frames.is_empty() && lost == 0);
+        assert_eq!(w.take_recent_frame(Duration::MAX).unwrap().0.rgb[0], 1);
+
+        w.set_pair_buffering(true);
+        burst(&w, &rx, &[2, 3, 4, 5, 6, 7]);
+        {
+            let _slot = crate::sync::lock(&w.frame_slot);
+            crate::sync::lock(&w.frame_state).earlier[0].1 = Instant::now() - age;
+        }
+        let (frames, lost) = w.finish_pair_buffering(age);
+        let ids: Vec<_> = frames.iter().map(|(f, _)| f.rgb[0]).collect();
+        assert_eq!(ids, [5, 6, 7]);
+        assert_eq!(lost, 3);
+        assert!(w.take_recent_frame(Duration::MAX).is_none());
+        burst(&w, &rx, &[8, 9]);
+        let (frames, lost) = w.finish_pair_buffering(Duration::MAX);
+        assert!(frames.is_empty() && lost == 0);
+        assert_eq!(w.take_recent_frame(Duration::MAX).unwrap().0.rgb[0], 9);
+        w.stop();
+    }
+
+    #[test]
+    fn finish_pair_reports_expired_and_invalidated_frames_without_a_last_batch() {
+        let (w, rx) = burst_worker();
+        w.start();
+        w.set_pair_buffering(true);
+        burst(&w, &rx, &[1, 2]);
+        let (frames, lost) = w.finish_pair_buffering(Duration::ZERO);
+        assert!(frames.is_empty() && lost == 2);
+
+        w.set_pair_buffering(true);
+        burst(&w, &rx, &[3, 4]);
+        assert!(w.take_recent_for_pair(Duration::ZERO).is_none());
+        burst(&w, &rx, &[5, 6]);
+        w.submit_with_gap(vec![7], true);
+        burst(&w, &rx, &[]);
+        let (frames, lost) = w.finish_pair_buffering(Duration::MAX);
+        assert!(frames.is_empty() && lost == 4);
+        assert_eq!(w.finish_pair_buffering(Duration::MAX).1, 0);
+        w.stop();
+    }
+
+    #[test]
+    fn pair_discards_pre_recording_frames_expired_batches_and_old_generations() {
+        let (w, rx) = burst_worker();
+        let age = Duration::from_secs(5);
+        w.submit(vec![1]);
+        crate::sync::lock(&w.queue)[0].received_at = Instant::now() - age;
+        w.set_pair_buffering(true);
+        w.start();
+        burst(&w, &rx, &[]);
+        assert!(w.take_recent_for_pair(Duration::MAX).is_none());
+        burst(&w, &rx, &[2, 3]);
+        assert!(w.take_recent_for_pair(Duration::ZERO).is_none());
+        burst(&w, &rx, &[4, 5]);
+        w.submit_with_gap(vec![6], true);
+        burst(&w, &rx, &[]);
+        assert!(w.take_recent_for_pair(Duration::MAX).is_none());
+        w.stats.recovering.store(false, Ordering::Release);
+        burst(&w, &rx, &[7, 8, 9]);
+        {
+            let _slot = crate::sync::lock(&w.frame_slot);
+            crate::sync::lock(&w.frame_state).earlier[0].1 = Instant::now() - age;
+        }
+        let batch = w.take_recent_for_pair(age).unwrap();
+        assert_eq!(batch.latest.0.rgb[0], 9);
+        assert_eq!(batch.earlier.len(), 1);
+        assert_eq!(batch.earlier[0].0.rgb[0], 8);
+        assert_eq!(batch.dropped, 5);
+        w.stop();
+    }
+
+    #[test]
+    fn pair_limits_allocated_bytes_moves_pixels_and_clears_on_resize() {
+        let w = VideoWorker::new(|stats| Box::new(NullDecoder { stats }), 2);
+        w.set_pair_buffering(true);
+        let publish = |width, capacity| {
+            let mut rgb = Vec::with_capacity(capacity);
+            rgb.resize(width as usize * 3, 1);
+            let ptr = rgb.as_ptr();
+            let frame = RgbFrame {
+                width,
+                height: 1,
+                rgb,
+            };
+            let mut slot = crate::sync::lock(&w.frame_slot);
+            crate::sync::lock(&w.frame_state).publish(&mut slot, frame, Instant::now(), &w.stats);
+            ptr
+        };
+        let size = PAIR_RGB_BYTES / 3;
+        publish(1, size);
+        let second = publish(1, size);
+        publish(1, size);
+        let fourth = publish(1, size);
+        let batch = w.take_recent_for_pair(Duration::MAX).unwrap();
+        assert_eq!(batch.earlier.len(), 2);
+        assert_eq!(batch.earlier[0].0.rgb.as_ptr(), second);
+        assert_eq!(batch.latest.0.rgb.as_ptr(), fourth);
+        assert_eq!(batch.dropped, 1);
+        drop(batch);
+        publish(1, 3);
+        publish(1, 3);
+        publish(2, 6);
+        let batch = w.take_recent_for_pair(Duration::MAX).unwrap();
+        assert!(batch.earlier.is_empty());
+        assert_eq!(batch.latest.0.width, 2);
+        assert_eq!(batch.dropped, 2);
     }
 
     #[test]
@@ -1046,6 +1372,10 @@ mod tests {
             rgb: vec![1; 3],
         };
         *crate::sync::lock(&w.frame_slot) = Some(frame.clone());
+        w.set_pair_buffering(true);
+        assert!(w.take_recent_for_pair(Duration::MAX).is_none());
+        let (frames, lost) = w.finish_pair_buffering(Duration::MAX);
+        assert!(frames.is_empty() && lost == 0);
         let before = Instant::now();
         let (_, stamp) = w.take_recent_frame(Duration::from_secs(5)).unwrap();
         assert!((before..=Instant::now()).contains(&stamp));

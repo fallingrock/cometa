@@ -5,15 +5,15 @@ use ab_glyph::{Font, FontRef, ScaleFont};
 use cometa_core::{
     mp4::Writer,
     session::{Snapshot, Stage},
-    video::RgbFrame,
+    video::{RgbFrame, VideoWorker},
 };
 use serde::Serialize;
 use std::{
     io::Write,
     path::PathBuf,
-    sync::{mpsc, Arc},
+    sync::{mpsc, Arc, Weak},
     thread,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 #[derive(Serialize)]
@@ -23,8 +23,11 @@ struct Mark {
     confidence: f64,
     confirmed: bool,
 }
-#[derive(Serialize)]
+#[derive(Default, Serialize)]
 struct Sample {
+    // An image the viewer skipped has no corresponding UI snapshot.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    recovered_without_snapshot: bool,
     pts_ms: i64,
     // UTC when Cometa received this display frame, not camera capture time.
     received_unix_ms: i64,
@@ -65,8 +68,16 @@ struct Pair {
     data: Sample,
 }
 type Outcome = Result<(PathBuf, u64), String>;
+struct NetworkPair {
+    worker: Weak<VideoWorker>,
+    source: &'static str,
+    journal_id: Option<String>,
+    max_age: Duration,
+}
+
 #[derive(Default)]
 pub struct Recorder {
+    network: Option<NetworkPair>,
     // Only the native stream we started alongside this pair can be stopped with it.
     pub native: Option<PathBuf>,
     tx: Option<mpsc::SyncSender<Pair>>,
@@ -90,13 +101,78 @@ impl Recorder {
                 .spawn(move || encode(root, rx).map_err(|e| e.to_string()))
                 .map_err(|e| e.to_string())?,
         );
+        self.begin(tx);
+        Ok(())
+    }
+
+    fn begin(&mut self, tx: mpsc::SyncSender<Pair>) {
         self.epoch = None;
         self.pts = -1;
         self.lost = 0;
         self.tx = Some(tx);
-        Ok(())
     }
+    pub fn buffer_network(
+        &mut self,
+        worker: &Arc<VideoWorker>,
+        test: bool,
+        journal_id: Option<String>,
+        max_age: Duration,
+    ) {
+        if !self.active() || self.network.is_some() {
+            return;
+        }
+        worker.set_pair_buffering(true);
+        self.network = Some(NetworkPair {
+            worker: Arc::downgrade(worker),
+            source: if test { "TEST" } else { "LIVE" },
+            journal_id,
+            max_age,
+        });
+    }
+
+    /// Keep the presentation path latest-only. Never feed an earlier frame
+    /// into detection, photos or the live telemetry overlay.
+    pub fn take_frame(
+        &mut self,
+        worker: &Arc<VideoWorker>,
+        max_age: Duration,
+    ) -> Option<(RgbFrame, Instant)> {
+        if !self
+            .network
+            .as_ref()
+            .is_some_and(|net| net.worker.as_ptr() == Arc::as_ptr(worker))
+        {
+            return worker.take_recent_frame(max_age);
+        }
+        let batch = worker.take_recent_for_pair(max_age)?;
+        self.recover(batch.earlier, batch.dropped);
+        Some(batch.latest)
+    }
+
+    fn recover(&mut self, frames: Vec<(RgbFrame, Instant)>, dropped: u64) {
+        self.lost = self.lost.saturating_add(dropped);
+        for (frame, at) in frames {
+            let Some(net) = &self.network else { return };
+            let data = Sample {
+                recovered_without_snapshot: true,
+                received_unix_ms: chrono::Utc::now().timestamp_millis()
+                    - at.elapsed().as_millis() as i64,
+                journal_id: net.journal_id.clone(),
+                source: net.source,
+                ..Default::default()
+            };
+            self.submit(Arc::new(frame), data, at);
+        }
+    }
+
     pub fn stop(&mut self) {
+        if let Some(net) = &self.network {
+            if let Some(worker) = net.worker.upgrade() {
+                let (frames, dropped) = worker.finish_pair_buffering(net.max_age);
+                self.recover(frames, dropped);
+            }
+            self.network = None;
+        }
         self.tx = None;
     }
     pub fn poll(&mut self) -> Option<Outcome> {
@@ -124,7 +200,7 @@ impl Recorder {
         data.pts_ms = self.pts;
         data.dropped_pairs = self.lost;
         if tx.try_send(Pair { frame, data }).is_err() {
-            self.lost += 1;
+            self.lost = self.lost.saturating_add(1);
         }
     }
 }
@@ -151,6 +227,7 @@ pub fn capture(app: &mut CometaApp, now: Instant) {
         .as_ref()
         .filter(|_| live && (!crsf || s.osd_age_s.is_some()));
     let mut data = Sample {
+        recovered_without_snapshot: false,
         pts_ms: 0,
         received_unix_ms: chrono::Utc::now().timestamp_millis() - now.elapsed().as_millis() as i64,
         journal_id: app.journal.live.as_ref().map(|m| m.id.clone()),
@@ -400,11 +477,54 @@ mod tests {
         s.osd.as_mut().unwrap().sats = 0;
         assert_eq!(fix(&s), None);
     }
+    #[test]
+    fn recovered_frames_share_the_clock_but_never_borrow_a_snapshot() {
+        let (tx, rx) = mpsc::sync_channel(3);
+        let mut rec = Recorder::default();
+        rec.begin(tx);
+        let worker = Arc::new(VideoWorker::new(|_| unreachable!(), 2));
+        rec.buffer_network(&worker, true, Some("flight".into()), Duration::from_secs(1));
+        let base = Instant::now() - Duration::from_millis(300);
+        let frame = || cometa_core::demo::gradient_frame(32, 24);
+        rec.recover(
+            vec![(frame(), base), (frame(), base + Duration::from_millis(50))],
+            2,
+        );
+        rec.submit(
+            Arc::new(frame()),
+            Sample {
+                battery: Some(81),
+                ..Default::default()
+            },
+            base + Duration::from_millis(100),
+        );
+        // A full encoder queue must never block the caller.
+        rec.recover(vec![(frame(), base + Duration::from_millis(150))], 0);
+        rec.stop();
+        assert!(rec.network.is_none() && !rec.active());
+        assert_eq!(rec.lost, 3);
+        let rows: Vec<_> = rx.into_iter().map(|p| p.data).collect();
+        assert_eq!(
+            rows.iter().map(|r| r.pts_ms).collect::<Vec<_>>(),
+            [0, 50, 100]
+        );
+        for row in &rows[..2] {
+            assert!(row.recovered_without_snapshot && !row.hud);
+            assert!(row.gps_lat_lon.is_none() && row.battery.is_none() && row.marks.is_empty());
+            assert_eq!(row.source, "TEST");
+            assert_eq!(row.journal_id.as_deref(), Some("flight"));
+            assert_eq!(row.dropped_pairs, 2);
+        }
+        assert!(!rows[2].recovered_without_snapshot);
+        assert_eq!(rows[2].battery, Some(81));
+    }
+
     fn test_pairs() -> mpsc::Receiver<Pair> {
         let (tx, rx) = mpsc::channel();
         let f = Arc::new(cometa_core::demo::gradient_frame(640, 360));
         for n in 0..24 {
             let data = Sample {
+                recovered_without_snapshot: false,
                 pts_ms: n * 40 + if n > 10 { 50 } else { 0 },
                 received_unix_ms: 1_791_794_520_000 + n * 40 + if n > 10 { 50 } else { 0 },
                 journal_id: None,

@@ -22,6 +22,7 @@ struct Row {
     rx_age_s: Option<f64>,
     sats: Option<u8>,
     dropped_pairs: Option<u64>,
+    recovered_without_snapshot: Option<bool>,
 }
 impl Row {
     fn sample(self) -> Sample {
@@ -183,6 +184,7 @@ impl Recording {
         let mut samples: Vec<Sample> = vec![];
         let mut dropped_pairs = None;
         let mut drop_rows = Vec::new();
+        let mut recovered_rows = Vec::new();
         if let Some(lines) = rows(&self.folder) {
             for row in lines {
                 if samples.len() >= 500_000 {
@@ -194,10 +196,16 @@ impl Recording {
                     continue;
                 };
                 let count = row.dropped_pairs;
+                let recovered = row.recovered_without_snapshot == Some(true);
                 let s = row.sample();
                 if samples.last().is_some_and(|last| last.time >= s.time) {
                     partial = true;
                     continue;
+                }
+                // Keep the frame itself as a barrier to interpolation. The
+                // diagnostic can distinguish it from an explicit telemetry cut.
+                if recovered && s.time < duration {
+                    recovered_rows.push(samples.len() as u32);
                 }
                 // Both tracks share one cumulative counter. Each increase
                 // becomes visible on the next successfully recorded pair.
@@ -228,6 +236,7 @@ impl Recording {
             hud,
             dropped_pairs,
             drop_rows: drop_rows.into(),
+            recovered_rows: recovered_rows.into(),
             timeline: samples.into(),
             verified_tail: false,
         }
@@ -297,6 +306,7 @@ pub struct Clip {
     pub dropped_pairs: Option<u64>,
     // Sparse indices into the bounded timeline, shared across clip clones.
     drop_rows: Arc<[u32]>,
+    recovered_rows: Arc<[u32]>,
     timeline: Arc<[Sample]>,
     verified_tail: bool,
 }
@@ -341,6 +351,10 @@ impl Clip {
     /// Validated, ordered PTS rows. This slice is bounded when the clip opens.
     pub fn frame_samples(&self) -> &[Sample] {
         &self.timeline
+    }
+
+    pub(crate) fn recovered_without_snapshot(&self, index: usize) -> bool {
+        self.recovered_rows.binary_search(&(index as u32)).is_ok()
     }
 
     /// One local frame at most, including the writer's 33 ms default.

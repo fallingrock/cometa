@@ -2230,6 +2230,14 @@ impl CometaApp {
                         && !self.is_elrs()
                         && self.controller.session.is_some()
                     {
+                        if let Some(worker) = self.video_worker() {
+                            self.recorder.buffer_network(
+                                &worker,
+                                self.snapshot.method == "test",
+                                self.journal.live.as_ref().map(|m| m.id.clone()),
+                                Self::FRAME_MAX_AGE,
+                            );
+                        }
                         let notice = self.controller.toggle_record(true);
                         self.recorder.native = self.controller.record_path.clone();
                         if self.recorder.native.is_none() {
@@ -3747,7 +3755,7 @@ impl CometaApp {
         }
         // Preserve reception time across decoding and UI stalls. A delayed
         // read must not turn a stale image into a new sighting or REC pair.
-        let Some((frame, now)) = worker.take_recent_frame(Self::FRAME_MAX_AGE) else {
+        let Some((frame, now)) = self.recorder.take_frame(&worker, Self::FRAME_MAX_AGE) else {
             return;
         };
         self.note_frame(frame.width, frame.height, now);
@@ -7112,7 +7120,12 @@ pub(crate) mod interaction {
         // Keep the cold control's original one poll per AU. In the warm case
         // an independent 16 ms paint schedule consumes the latest image.
         // Neither path waits for the decoder to finish an individual AU.
-        let poll_ms = if warm { 16 } else { 50 };
+        // Exercise a slower display without changing the input cadence.
+        let stride: u64 = std::env::var("COMETA_TEST_PAIR_STRIDE")
+            .map(|s| s.parse().expect("display stride"))
+            .unwrap_or(1);
+        assert!((1..=4).contains(&stride));
+        let poll_ms = if warm { 16 } else { 50 * stride };
         let feed = |app: &mut CometaApp, units: usize| {
             let previous = app.last_frame_at;
             let mut first = None;
@@ -7134,7 +7147,7 @@ pub(crate) mod interaction {
                     }
                     poll_at += Duration::from_millis(poll_ms);
                 }
-                if warm {
+                if warm || stride > 1 {
                     std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
                 }
             }
@@ -7222,7 +7235,22 @@ pub(crate) mod interaction {
                     .any(|m| m["label"] == "animal")
             })
             .count();
+        assert!(lines
+            .windows(2)
+            .all(|pair| pair[0]["pts_ms"].as_i64() < pair[1]["pts_ms"].as_i64()));
+        let mut recovered = 0;
+        for row in lines
+            .iter()
+            .filter(|row| row["recovered_without_snapshot"] == true)
+        {
+            assert!(row["battery"].is_null() && row["altitude_m"].is_null());
+            assert_eq!(row["hud"], false);
+            assert!(row["marks"].as_array().unwrap().is_empty());
+            assert!(row["models"].as_array().unwrap().is_empty());
+            recovered += 1;
+        }
         let report = serde_json::json!({
+            "recovered_without_snapshot": recovered,
             "case": if warm { "warm" } else { "cold" },
             "seconds": seconds,
             "elapsed_ms": elapsed_ms,
@@ -7249,6 +7277,10 @@ pub(crate) mod interaction {
         });
         // libtest can leave "test … " on stdout without a trailing newline.
         println!("\nCOMETA_HEVC {report}");
+        if !warm && stride == 2 {
+            assert!(recovered > 0);
+            assert_eq!(lines.len(), sent);
+        }
         assert!(marked > 0 && lines.len() > 10);
         assert!(lines
             .iter()

@@ -88,6 +88,7 @@ struct Reading<'a> {
     through: f64,
     age: Option<f64>,
     present: bool,
+    timing_only: bool,
 }
 
 impl<'a> Reading<'a> {
@@ -108,6 +109,7 @@ impl<'a> Reading<'a> {
             through: at,
             age: row.link_age_ms,
             present,
+            timing_only: false,
         }
     }
 }
@@ -123,8 +125,9 @@ fn readings(m: &Mission, spans: Vec<Span>) -> impl Iterator<Item = Reading<'_>> 
             let end = rows.partition_point(|s| s.time + clip.offset < span.end);
             let last = rows.last().map(|s| s.time);
             let tail = clip.tail_limit();
-            rows[start..end].iter().map(move |row| {
+            rows[start..end].iter().enumerate().map(move |(i, row)| {
                 let mut item = Reading::new(row, clip.offset + row.time);
+                item.timing_only = !item.present && clip.recovered_without_snapshot(start + i);
                 if Some(row.time) == last && span.end - item.at <= tail + EPS {
                     item.through = span.end;
                 }
@@ -144,7 +147,10 @@ fn readings(m: &Mission, spans: Vec<Span>) -> impl Iterator<Item = Reading<'_>> 
             let mut row = frames.next()?;
             let other = journal.next()?;
             if !row.present {
+                // Keep a simultaneous journal observation, including its
+                // explicit empty markers, even on a recovered frame.
                 row.sample = other.sample;
+                row.timing_only = false;
             }
             row.present |= other.present;
             row.age = row.age.or(other.age);
@@ -309,7 +315,16 @@ impl Review {
         let mut covered: Option<f64> = None;
         let mut stale: Option<Event> = None;
         let mut blank = false;
+        let mut recovered_start = false;
+        let mut recovered_end = false;
         for row in rows {
+            if row.timing_only {
+                // The recorder saw this image but the UI never sampled it.
+                // Never advance coverage or consume a real journal cut.
+                recovered_start |= row.at <= EPS;
+                recovered_end |= row.through >= self.duration_s - EPS;
+                continue;
+            }
             if !row.present {
                 blank = true;
                 continue;
@@ -321,7 +336,11 @@ impl Review {
                     self.push(event);
                 }
             }
-            if gap {
+            // Only forgive a short recovered edge beside an actual reading.
+            // A session of entirely unsampled frames still has no telemetry.
+            let short_lead =
+                recovered_start && !blank && covered.is_none() && row.at <= MAX_GAP_S + EPS;
+            if gap && !short_lead {
                 self.missing(covered, Some(row.at));
             }
             if let Some(age) = row.age {
@@ -345,7 +364,12 @@ impl Review {
         if let Some(event) = stale {
             self.push(event);
         }
-        self.missing(covered, None);
+        let short_tail = recovered_end
+            && !blank
+            && covered.is_some_and(|last| self.duration_s - last <= MAX_GAP_S + EPS);
+        if !short_tail {
+            self.missing(covered, None);
+        }
     }
 
     fn missing(&mut self, previous: Option<f64>, next: Option<f64>) {
@@ -473,6 +497,148 @@ mod tests {
         }
         writer.finish().unwrap();
         fs::write(dir.join("timeline.jsonl"), meta).unwrap();
+    }
+
+    #[test]
+    fn recovered_images_keep_their_time_but_never_invent_an_observation_or_cut() {
+        use crate::player::{subtitles, MissionPlayer};
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        record(root, 0, 0, 0.);
+        let mut meta = String::new();
+        for n in 0..30 {
+            let pts = (n * 1000 + 15) / 30;
+            let mut row = serde_json::json!({
+                "pts_ms": pts, "received_unix_ms": BASE * 1000 + pts
+            });
+            if matches!(n, 0 | 15 | 29) {
+                row["recovered_without_snapshot"] = true.into();
+            } else {
+                row["rx_age_s"] = 0.02.into();
+                row["altitude_m"] = 10.into();
+                row["gps_lat_lon"] = serde_json::json!([42., 1.]);
+            }
+            meta.push_str(&format!("{row}\n"));
+        }
+        fs::write(root.join("video-20261012-090100-000/timeline.jsonl"), meta).unwrap();
+        let mut solo = history(root).pop().unwrap();
+        solo.attach(root);
+        let p = MissionPlayer {
+            shown_pts: Some(0.5),
+            ..Default::default()
+        };
+        assert_eq!(solo.videos[0].frame_samples().len(), 30);
+        assert_eq!(p.reading(&solo, 0.5), (None, false));
+        assert!(solo.reading_at(0.5).unwrap().gps.is_none());
+        let review = Review::new(&solo);
+        assert_eq!(review.age_samples, 27);
+        assert!(review.events.is_empty());
+        let srt = subtitles::srt(&solo, 0, false).unwrap();
+        assert!(srt.contains("--> 00:00:00,500"));
+        assert!(srt.contains("00:00:00,533 -->"));
+
+        let csv = root.join("independent.csv");
+        fs::write(&csv, format!("ts,alt_m\n{BASE},5\n{},7\n", BASE + 1)).unwrap();
+        let mut m = Mission::csv(&csv).unwrap();
+        m.attach(root);
+        assert_eq!(p.reading(&m, 0.5), (None, false));
+        assert!(Review::new(&m).events.is_empty());
+
+        fs::remove_file(csv).unwrap();
+        let simultaneous = Sample {
+            time: BASE as f64 + 0.5,
+            altitude: Some(41.),
+            link_age_ms: Some(70.),
+            ..Default::default()
+        };
+        let mut m = Mission {
+            id: "flight-synthetic".into(),
+            samples: m.samples,
+            ..Default::default()
+        };
+        m.samples.insert(1, simultaneous);
+        m.attach(root);
+        assert_eq!(p.reading(&m, 0.5), (Some(simultaneous), false));
+        let review = Review::new(&m);
+        assert_eq!(review.age_samples, 28);
+        assert_eq!(review.peak_age_ms, Some(70.));
+        assert!(review.events.is_empty());
+        assert!(subtitles::srt(&m, 0, false).unwrap().contains("41.0 m"));
+
+        // A coincident journal marker is a real break, even on this frame.
+        m.samples[1] = Sample {
+            time: simultaneous.time,
+            ..Default::default()
+        };
+        assert_eq!(
+            Review::new(&m).current_event(0.5).unwrap().kind,
+            Cause::NoTelemetry
+        );
+    }
+
+    #[test]
+    fn recovered_images_never_hide_long_gaps_or_sessions_without_any_readings() {
+        let real = Sample {
+            battery: Some(50.),
+            ..Default::default()
+        };
+        let empty = Sample::default();
+        for (end, first, last) in [
+            (8, true, true),
+            (8, false, true),
+            (8, true, false),
+            (1, false, false),
+        ] {
+            let mut r = Review {
+                duration_s: f64::from(end),
+                ..Default::default()
+            };
+            r.telemetry((0..=end).map(|i| {
+                let observed = (first && i == 0) || (last && i == end);
+                let mut row = Reading::new(if observed { &real } else { &empty }, f64::from(i));
+                row.timing_only = !observed;
+                row
+            }));
+            assert_eq!(r.events.len(), 1);
+            let gap = r.events[0];
+            assert_eq!(gap.kind, Cause::NoTelemetry);
+            assert_eq!((gap.start_s, gap.end_s), (0., r.duration_s));
+            assert_eq!(gap.active(0.), !first);
+            assert_eq!(gap.active(r.duration_s), !last);
+        }
+    }
+
+    #[test]
+    fn recovery_flag_never_hides_readings_drops_or_legacy_empty_frames() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        record(root, 0, 0, 0.);
+        let rows = [
+            serde_json::json!({"pts_ms":0,"received_unix_ms":BASE*1000,"rx_age_s":0.02}),
+            serde_json::json!({"pts_ms":33,"recovered_without_snapshot":true,"dropped_pairs":1}),
+            serde_json::json!({"pts_ms":67,"recovered_without_snapshot":true,"rx_age_s":1.8}),
+            serde_json::json!({"pts_ms":100,"recovered_without_snapshot":true,"battery":0}),
+            serde_json::json!({"pts_ms":500}),
+            serde_json::json!({"pts_ms":967,"rx_age_s":0.02}),
+        ];
+        fs::write(
+            root.join("video-20261012-090100-000/timeline.jsonl"),
+            rows.map(|row| row.to_string()).join("\n"),
+        )
+        .unwrap();
+        let mut m = history(root).pop().unwrap();
+        m.attach(root);
+        let r = Review::new(&m);
+        assert_eq!(r.age_samples, 3);
+        assert_eq!(r.peak_age_ms, Some(1800.));
+        assert_eq!(r.dropped_pairs, Some(1));
+        assert_eq!(r.events.len(), 3);
+        assert_eq!(r.current_event(0.033).unwrap().kind, Cause::RecorderDrop);
+        assert_eq!(r.current_event(0.067).unwrap().kind, Cause::StaleTelemetry);
+        let gap = r.current_event(0.5).unwrap();
+        assert_eq!(gap.kind, Cause::NoTelemetry);
+        assert_eq!(gap.start_s, 0.1);
+        assert_eq!(merged_samples(&m).nth(3).unwrap().1.battery, Some(0.));
     }
 
     #[test]
