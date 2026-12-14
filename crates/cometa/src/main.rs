@@ -220,8 +220,11 @@ fn run() -> i32 {
     if let Ok(exe) = std::env::current_exe() {
         cometa_core::update::cleanup_old(&exe);
     }
-    cleanup_orphan_parts(&config.join("maps"));
-    cleanup_orphan_parts(&cometa_core::detect::manifest::models_dir());
+    cleanup_orphan_parts(&config.join("maps"), PartialFile::Map);
+    cleanup_orphan_parts(
+        &cometa_core::detect::manifest::models_dir(),
+        PartialFile::Weight,
+    );
     #[cfg(windows)]
     {
         let restored =
@@ -472,18 +475,67 @@ fn run_headless(
     }
 }
 
-/// Purga ficheros `.part` huérfanos dejados por un cierre brusco durante una
-/// descarga de mapas o modelos. Solo toca ficheros regulares con extensión `.part`.
-fn cleanup_orphan_parts(dir: &std::path::Path) {
+#[derive(Clone, Copy)]
+enum PartialFile {
+    Map,
+    Weight,
+}
+
+/// Model directories can be shared or set by the user. Restrict recovery to
+/// Cometa scratch names and leave recent transfers from other profiles alone.
+fn cleanup_orphan_parts(dir: &std::path::Path, kind: PartialFile) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) == Some("part")
-            && path.symlink_metadata().is_ok_and(|m| m.is_file())
+        let Some(stem) = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .and_then(|n| n.strip_suffix(".part"))
+        else {
+            continue;
+        };
+        let ours = match kind {
+            PartialFile::Map => stem.len() == 64 && stem.bytes().all(|b| b.is_ascii_hexdigit()),
+            PartialFile::Weight => stem
+                .strip_prefix(".download-")
+                .is_some_and(|id| id.len() == 6 && id.bytes().all(|b| b.is_ascii_alphanumeric())),
+        };
+        if ours
+            && path.symlink_metadata().is_ok_and(|m| {
+                m.is_file()
+                    && m.modified()
+                        .ok()
+                        .and_then(|t| t.elapsed().ok())
+                        .is_some_and(|age| age.as_secs() > 86400)
+            })
         {
             let _ = std::fs::remove_file(path);
         }
     }
+}
+
+#[test]
+fn startup_keeps_other_and_in_progress_downloads() {
+    use std::time::{Duration, SystemTime};
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path();
+    let map = format!("{}.part", "a".repeat(64));
+    let old = ".download-Abc12x.part";
+    let recent = ".download-xyZ789.part";
+    for name in [&map[..], old, recent, "family.onnx.part"] {
+        let file = std::fs::File::create(dir.join(name)).unwrap();
+        if name != recent {
+            file.set_modified(SystemTime::now() - Duration::from_secs(2 * 86400))
+                .unwrap();
+        }
+    }
+    cleanup_orphan_parts(dir, PartialFile::Weight);
+    assert!(!dir.join(old).exists());
+    assert!(dir.join(&map).exists());
+    cleanup_orphan_parts(dir, PartialFile::Map);
+    assert!(!dir.join(map).exists());
+    assert!(dir.join("family.onnx.part").exists());
+    assert!(dir.join(recent).exists());
 }

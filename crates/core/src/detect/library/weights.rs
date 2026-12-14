@@ -369,70 +369,115 @@ fn resolve_head(w: Weight, bytes: &[u8]) -> Result<Receipt, String> {
 fn selects(first: bool, active: &str, w: Weight) -> bool {
     first || active == w.key || (active.is_empty() && source(w.id) == Some(w))
 }
-/// Query the publisher on each click. Nothing touches a working receipt until the
-/// staged download passes integrity and (for new artifacts) a local inference.
+/// Verify before replacing even an unreadable local copy. In particular a
+/// failed download must never remove a file in a user's existing model folder.
+fn install_staged(
+    tmp: tempfile::TempPath,
+    spec: ModelSpec,
+    dest: &Path,
+    progress: &Transfer,
+) -> Result<(), String> {
+    progress.check()?;
+    if !manifest::verify(&tmp, &spec).is_available() {
+        return Err(MISMATCH.into());
+    }
+    progress.check()?;
+    let known = manifest::builtin_manifest()
+        .models
+        .into_iter()
+        .any(|m| m.id == spec.id && m.sha256 == spec.sha256);
+    if !known {
+        let staged = manifest::Discovered {
+            spec,
+            path: tmp.to_path_buf(),
+            available: manifest::Availability::Available,
+        };
+        super::measure(&staged, &crate::demo::gradient_frame(320,192))
+            .map_err(|e|format!("No se pudo validar este peso con ONNX Runtime. Se conserva el modelo anterior. · {e}"))?;
+    }
+    progress.check()?;
+    tmp.persist(dest).map_err(err)
+}
+
+/// Query the publisher on each click. Keep the previous receipt in place
+/// throughout transfer, hashing and local inference for a new revision.
 pub async fn download(w: Weight, progress: &Transfer) -> Result<(), String> {
-    let dir = manifest::models_dir();
-    progress.run(async {
-        let client=transfer::client()?;
-        let url=format!("https://huggingface.co/api/models/{}?blobs=true",w.repo);
-        let res=client.get(url).header("Cache-Control","no-cache").send().await.map_err(|_|NETWORK)?;
-        let r=resolve_head(w,&transfer::limited(res,4_000_000).await?)?;
-        let spec=w.spec(&r).ok_or(INVALID)?;
-        let final_path=dir.join(&spec.file);
-        let mut local=Local::read(&dir,w.id);
-        let previous=local.spec(w).map(|s|s.file);
-        // First download = no size of this model is in use yet. A second size stays
-        // «sin activar» until the pilot picks it with «Usar este peso».
-        let first=!inventory(&dir).iter().any(|i|i.weight.id==w.id && i.active);
-        progress.total.store(r.size,Relaxed);
-        if !manifest::verify(&final_path,&spec).is_available(){
-            std::fs::create_dir_all(&dir).map_err(err)?;
-            // Only one store job runs at a time: any .part left here is from a killed run.
-            for e in std::fs::read_dir(&dir).map_err(err)?.flatten(){
-                let n=e.file_name().to_string_lossy().into_owned();
-                if n.starts_with(".download-") && n.ends_with(".part"){let _=std::fs::remove_file(e.path());}
-            }
-            // A truncated or corrupt copy of this file fails verify(): replace it.
-            if final_path.try_exists().map_err(err)?{std::fs::remove_file(&final_path).map_err(err)?;}
-            if fs2::available_space(&dir).is_ok_and(|n|n<r.size+100_000){return Err("Espacio insuficiente".into())}
-            let url=format!("{}/resolve/{}/{}",w.page(),r.revision,w.path());
-            let mut res=client.get(url).send().await.and_then(reqwest::Response::error_for_status).map_err(|e|e.without_url().to_string())?;
-            if res.content_length().is_some_and(|len|len!=r.size){return Err(MISMATCH.into())}
-            let mut tmp=tempfile::Builder::new().prefix(".download-").suffix(".part").tempfile_in(&dir).map_err(err)?;
-            let mut received=0;
-            while let Some(chunk)=res.chunk().await.map_err(|_|NETWORK)?{
-                progress.check()?;
-                received+=chunk.len() as u64;
-                if received>r.size{return Err(MISMATCH.into())}
-                tmp.write_all(&chunk).map_err(err)?;
-                progress.received.store(received,Relaxed);
-            }
-            tmp.as_file().sync_all().map_err(err)?;
-            if received!=r.size || !manifest::verify(tmp.path(),&spec).is_available(){return Err(MISMATCH.into())}
-            progress.check()?;
-            // Close the write handle first: on Windows ONNX Runtime opens models with
-            // _SH_DENYWR and fails (errno 13) while it is open. Dropping still deletes it.
-            let tmp=tmp.into_temp_path();
-            let known=manifest::builtin_manifest().models.into_iter().any(|m|m.id==spec.id && m.sha256==spec.sha256);
-            if !known{
-                let staged=manifest::Discovered{spec,path:tmp.to_path_buf(),available:manifest::Availability::Available};
-                super::measure(&staged,&crate::demo::gradient_frame(320,192))
-                    .map_err(|e|format!("No se pudo validar este peso con ONNX Runtime. Se conserva el modelo anterior. · {e}"))?;
-            }
-            progress.check()?;
-            tmp.persist_noclobber(&final_path).map_err(err)?;
+    progress
+        .run(download_in(w, progress, &manifest::models_dir()))
+        .await
+}
+
+async fn download_in(w: Weight, progress: &Transfer, dir: &Path) -> Result<(), String> {
+    let client = transfer::client()?;
+    let url = format!("https://huggingface.co/api/models/{}?blobs=true", w.repo);
+    let res = client
+        .get(url)
+        .header("Cache-Control", "no-cache")
+        .send()
+        .await
+        .map_err(|_| NETWORK)?;
+    let r = resolve_head(w, &transfer::limited(res, 4_000_000).await?)?;
+    let spec = w.spec(&r).ok_or(INVALID)?;
+    let final_path = dir.join(&spec.file);
+    let mut local = Local::read(dir, w.id);
+    let previous = local.spec(w).map(|s| s.file);
+    // A second size stays inactive until the user explicitly selects it.
+    let first = !inventory(dir)
+        .iter()
+        .any(|i| i.weight.id == w.id && i.active);
+    progress.total.store(r.size, Relaxed);
+    if !manifest::verify(&final_path, &spec).is_available() {
+        std::fs::create_dir_all(dir).map_err(err)?;
+        if fs2::available_space(dir).is_ok_and(|n| n < r.size + 100_000) {
+            return Err("Espacio insuficiente".into());
         }
-        progress.received.store(r.size,Relaxed);
+        let url = format!("{}/resolve/{}/{}", w.page(), r.revision, w.path());
+        let mut res = client
+            .get(url)
+            .send()
+            .await
+            .and_then(reqwest::Response::error_for_status)
+            .map_err(|e| e.without_url().to_string())?;
+        if res.content_length().is_some_and(|len| len != r.size) {
+            return Err(MISMATCH.into());
+        }
+        let mut tmp = tempfile::Builder::new()
+            .prefix(".download-")
+            .suffix(".part")
+            .tempfile_in(dir)
+            .map_err(err)?;
+        let mut received = 0;
+        while let Some(chunk) = res.chunk().await.map_err(|_| NETWORK)? {
+            progress.check()?;
+            received += chunk.len() as u64;
+            if received > r.size {
+                return Err(MISMATCH.into());
+            }
+            tmp.write_all(&chunk).map_err(err)?;
+            progress.received.store(received, Relaxed);
+        }
+        if received != r.size {
+            return Err(MISMATCH.into());
+        }
+        tmp.as_file().sync_all().map_err(err)?;
+        // Close the write handle before ONNX Runtime opens the model on Windows.
+        install_staged(tmp.into_temp_path(), spec, &final_path, progress)?;
+    } else {
         progress.check()?;
-        local.entries.retain(|entry|entry.key!=w.key);
-        local.entries.push(r);
-        if selects(first,&local.active,w){local.active=w.key.into();}
-        local.save(&dir,w.id)?;
-        // The superseded revision is no longer referenced by any receipt.
-        if let Some(old)=previous.map(|f|dir.join(f)).filter(|p|*p!=final_path){let _=std::fs::remove_file(old);}
-        Ok(())
-    }).await
+    }
+
+    // No cancellation point between publishing the verified file and its receipt.
+    progress.received.store(r.size, Relaxed);
+    local.entries.retain(|entry| entry.key != w.key);
+    local.entries.push(r);
+    if selects(first, &local.active, w) {
+        local.active = w.key.into();
+    }
+    local.save(dir, w.id)?;
+    if let Some(old) = previous.map(|f| dir.join(f)).filter(|p| *p != final_path) {
+        let _ = std::fs::remove_file(old);
+    }
+    Ok(())
 }
 
 /// Capacity is advisory. Only a measured run can establish latency on this host.
@@ -587,6 +632,34 @@ mod tests {
         // Repetir el borrado del ya borrado sigue siendo idempotente.
         remove_in(dir.path(), n).unwrap();
         assert_eq!(inventory(dir.path()).len(), 1);
+    }
+
+    #[test]
+    fn cancelled_or_bad_replacement_preserves_original_and_drops_partial_file() {
+        let root = tempfile::tempdir().unwrap();
+        let spec = super::super::rgb_spec();
+        let dest = root.path().join(&spec.file);
+        std::fs::write(&dest, b"existing").unwrap();
+        for cancelled in [false, true] {
+            let tx = Transfer::default();
+            let mut tmp = tempfile::NamedTempFile::new_in(root.path()).unwrap();
+            tmp.write_all(b"truncated").unwrap();
+            let path = tmp.path().to_owned();
+            if cancelled {
+                tx.cancel();
+            }
+            let error = install_staged(tmp.into_temp_path(), spec.clone(), &dest, &tx).unwrap_err();
+            assert_eq!(
+                error,
+                if cancelled {
+                    transfer::CANCELLED
+                } else {
+                    MISMATCH
+                }
+            );
+            assert_eq!(std::fs::read(&dest).unwrap(), b"existing");
+            assert!(!path.exists());
+        }
     }
 
     #[test]

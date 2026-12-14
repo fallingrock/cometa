@@ -154,6 +154,9 @@ impl Library {
 
     /// Asks the publisher for its latest revision on every click.
     fn download(&mut self, w: Weight, select: bool) {
+        if self.job.is_some() {
+            return; // Keep Cancel wired to the transfer that is actually running.
+        }
         let transfer = Arc::new(Transfer::default());
         self.transfer = transfer.clone();
         self.start(Some((w, true)), move || {
