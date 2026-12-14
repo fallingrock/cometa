@@ -36,6 +36,7 @@ mod mission;
 mod missions_ui;
 mod models;
 mod offline;
+mod player;
 mod record;
 mod report;
 mod single_instance;

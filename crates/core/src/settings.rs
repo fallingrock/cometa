@@ -65,6 +65,10 @@ pub struct Settings {
     pub detect_conf: f64,
     pub detect_sound: bool,
     pub detect_vibration: bool,
+    /// Alertas sonoras de vuelo (despegue, aterrizaje, batería baja, pérdida de enlace).
+    pub alert_sound: bool,
+    /// Volumen maestro de alertas sonoras (0.0..=1.0).
+    pub sound_volume: f32,
     /// FAUNA: modelo de detección activo (YOLO propio, MegaDetector V6 MIT, RF-DETR).
     pub fauna_model: FaunaModel,
     /// FAUNA: modo de detección (qué busca el piloto). Va delante del motor.
@@ -180,6 +184,8 @@ impl Default for Settings {
             detect_conf: 0.25,
             detect_sound: true,
             detect_vibration: true,
+            alert_sound: true,
+            sound_volume: 0.7,
             fauna_model: FaunaModel::default(),
             detect_mode: DetectMode::default(),
             vision_models: Vec::new(),

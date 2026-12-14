@@ -346,6 +346,11 @@ pub struct CometaApp {
     pub journal: crate::mission::Journal,
     pub missions: crate::atlas_ui::Center,
     pub map_studio: crate::map_studio::MapStudio,
+    pub player: crate::player::MissionPlayer,
+    pub batteries: cometa_core::batteries::BatteryStore,
+    pub batt_new_name: String,
+    pub batt_new_cells: u8,
+    pub batt_new_mah: u32,
     pub recorder: crate::record::Recorder,
     pub layout: crate::layout::Editor,
     /// Pilot position, the drone's last known one and the HUD minimap.
@@ -606,6 +611,11 @@ impl CometaApp {
             journal: crate::mission::Journal::new(),
             missions: crate::atlas_ui::Center::new(),
             map_studio: crate::map_studio::MapStudio::default(),
+            player: crate::player::MissionPlayer::default(),
+            batteries: cometa_core::batteries::BatteryStore::load(&cometa_core::cred::config_dir()),
+            batt_new_name: String::new(),
+            batt_new_cells: 2,
+            batt_new_mah: 1435,
             recorder: crate::record::Recorder::default(),
             layout: crate::layout::Editor::load(),
             tracker,
@@ -2728,6 +2738,10 @@ impl CometaApp {
         }
         if let Some(b) = &s.batt {
             tele.push_str(&format!("batería {} %\n", b.soc));
+        }
+        if let Some(pack_line) = self.batteries.summary_for_assistant() {
+            tele.push_str(&pack_line);
+            tele.push('\n');
         }
         if let Some(health) = &s.link_health {
             tele.push_str(&format!(

@@ -13,26 +13,6 @@ use egui::{Color32, Rect, RichText, ScrollArea, Ui, UiBuilder, Vec2};
 const MASTER_W: f32 = 280.0;
 const MASTER_BREAK: f32 = 1020.0;
 
-/// Marcador de la pág. Reproductor (el widget real llega en Fase 4).
-pub fn player_placeholder(ui: &mut Ui) {
-    widgets::card(ui, G1, G2, |ui| {
-        ui.set_min_height(120.0);
-        ui.vertical_centered(|ui| {
-            ui.add_space(SPACE_4);
-            ui.label(
-                RichText::new(t("Reproductor sincronizado — Fase 4"))
-                    .font(head(FONT_H1))
-                    .color(MUT),
-            );
-            ui.label(
-                RichText::new(t("Vídeo y telemetría, uno al lado del otro."))
-                    .font(proportional(FONT_SMALL))
-                    .color(DIM),
-            );
-        });
-    });
-}
-
 /// Página Historial completa (maestro-detalle responsivo).
 pub fn history(app: &mut CometaApp, ui: &mut Ui) {
     if app.journal.live.is_none() {

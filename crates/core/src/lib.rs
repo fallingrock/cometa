@@ -6,6 +6,8 @@
 //! era `session`), `gamepad` (gilrs).
 
 pub mod atlas;
+pub mod audio;
+pub mod batteries;
 /// Banco USB de solo lectura para FC Betaflight (página «Banco»).
 pub mod bench;
 pub mod ble;
@@ -36,6 +38,7 @@ pub mod media;
 pub mod mission_plan;
 #[cfg(feature = "ffmpeg")]
 pub mod mp4;
+pub mod mp4_reader;
 pub mod padmap;
 pub mod ports;
 pub mod position;

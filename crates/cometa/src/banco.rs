@@ -38,6 +38,8 @@ pub struct Banco {
     last_fw_state: FirmwareCheckState,
     /// Export running off the UI thread; a notice arrives when it finishes.
     export_done: Option<JoinHandle<String>>,
+    /// Asistente guiado de verificación de failsafe (100 % solo lectura).
+    pub failsafe: bench::failsafe::FailsafeWizard,
 }
 
 /// Botones del mando que vuelan: foto, grabar, despegar, aterrizar y sport.
@@ -169,6 +171,9 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
 
     ports(app, ui, &s);
     if s.reading.status.is_none() && s.checks.is_empty() {
+        if crate::preview_panel("failsafe") {
+            failsafe_section(app, ui, &s);
+        }
         firmware_section(app, ui, &s, &fw_state);
         camera(app, ui);
         return;
@@ -177,6 +182,7 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
     flags(ui, &s);
     live(app, ui, &s);
     receiver(ui, &s);
+    failsafe_section(app, ui, &s);
     config_msp(ui, &s);
     firmware_section(app, ui, &s, &fw_state);
     flash(app, ui, &s);
@@ -1163,6 +1169,58 @@ fn camera(app: &mut CometaApp, ui: &mut Ui) {
     });
 }
 
+fn failsafe_section(app: &mut CometaApp, ui: &mut Ui, s: &BenchState) {
+    use bench::failsafe::FailsafeStep;
+    app.banco.failsafe.observe(&s.reading);
+    let step = app.banco.failsafe.step;
+    let (badge, tone) = match step {
+        FailsafeStep::Idle => ("Listo", Tone::Quiet),
+        FailsafeStep::CheckRcLink => ("Paso 1/4 · Enlace RC", Tone::Info),
+        FailsafeStep::TurnOffTx => ("Paso 2/4 · Apaga emisora", Tone::Warn),
+        FailsafeStep::ConfirmFailsafe => ("Paso 3/4 · Comprobando", Tone::Warn),
+        FailsafeStep::TurnOnTx => ("Paso 4/4 · Enciende emisora", Tone::Info),
+        FailsafeStep::Passed => ("Failsafe OK", Tone::Ok),
+        FailsafeStep::Failed => ("Failsafe FALLO", Tone::Danger),
+    };
+    widgets::section(ui, "Verificación guiada de failsafe (solo lectura)", |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+            widgets::chip(ui, badge, tone, 22.0, mono(FONT_LABEL));
+            let can_start = matches!(
+                step,
+                FailsafeStep::Idle | FailsafeStep::Passed | FailsafeStep::Failed
+            );
+            if widgets::pill_button(ui, "Iniciar prueba", Kind::Primary, can_start).clicked() {
+                app.banco.failsafe.start();
+            }
+            if step != FailsafeStep::Idle
+                && widgets::pill_button(ui, "Reiniciar", Kind::Ghost, true).clicked()
+            {
+                app.banco.failsafe.reset();
+            }
+        });
+        if !app.banco.failsafe.detail.is_empty() {
+            note(
+                ui,
+                &app.banco.failsafe.detail,
+                if step == FailsafeStep::Failed {
+                    RED
+                } else if step == FailsafeStep::Passed {
+                    GRN
+                } else {
+                    TXT
+                },
+            );
+        } else {
+            note(
+                ui,
+                "Observa los canales RC y RXLOSS mientras apagas y vuelves a encender tu emisora (hélices desmontadas).",
+                MUT,
+            );
+        }
+    });
+}
+
 /// Guarda el informe (Markdown y JSON) junto a los vuelos, en `banco/`.
 /// La escritura va en un hilo: el aviso llega en el siguiente repintado.
 pub fn export(app: &mut CometaApp) {
@@ -1179,7 +1237,10 @@ pub fn export(app: &mut CometaApp) {
     let base = cometa_core::cred::flights_dir()
         .join("banco")
         .join(format!("banco-{}", now.format("%Y%m%d-%H%M%S")));
-    let md = bench::report_markdown(&s, &METEOR75_PRO, &when, &|x| text(x));
+    let mut md = bench::report_markdown(&s, &METEOR75_PRO, &when, &|x| text(x));
+    md.push_str("\n\n## Failsafe guiado\n\n");
+    md.push_str(&app.banco.failsafe.report_line());
+    md.push('\n');
     let json = bench::report_json(&s, &METEOR75_PRO, &when);
     app.banco.export_done = Some(std::thread::spawn(move || {
         let dir = base.parent().map(std::path::Path::to_path_buf);

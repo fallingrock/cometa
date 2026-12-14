@@ -9,6 +9,7 @@
 pub mod axes;
 pub mod blackbox;
 pub mod checks;
+pub mod failsafe;
 pub mod firmware;
 pub mod link;
 #[cfg(test)]

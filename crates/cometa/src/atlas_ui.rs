@@ -59,6 +59,8 @@ impl Center {
             refresh: true,
             page: if crate::preview_panel("map") || crate::preview_panel("wms") {
                 Page::Map
+            } else if crate::preview_panel("player") {
+                Page::Player
             } else {
                 Page::History
             },
@@ -189,7 +191,7 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) -> bool {
             revised
         }
         Page::Player => {
-            crate::missions_ui::player_placeholder(ui);
+            crate::player::show(app, ui);
             true
         }
         Page::History => {

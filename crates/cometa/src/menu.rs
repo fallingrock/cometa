@@ -1462,6 +1462,109 @@ fn settings_safety(app: &mut CometaApp, ui: &mut Ui) {
             app.request_dry(v);
         }
     });
+    widgets::section(ui, "Alertas sonoras", |ui| {
+        if let Some(v) = widgets::switch(
+            ui,
+            "Sonidos de vuelo y avisos",
+            "Tonos discretos de despegue, aterrizaje, batería baja y pérdida de enlace.",
+            s.alert_sound,
+        ) {
+            app.edit_settings(|st| st.alert_sound = v);
+        }
+        let mut vol = s.sound_volume;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+            if ui
+                .add(
+                    egui::Slider::new(&mut vol, 0.0..=1.0)
+                        .text(crate::i18n::t("Volumen"))
+                        .fixed_decimals(2),
+                )
+                .changed()
+            {
+                app.edit_settings(|st| st.sound_volume = vol);
+            }
+            if widgets::pill_button(ui, "Probar sonido", Kind::Normal, s.alert_sound).clicked() {
+                cometa_core::audio::play(cometa_core::audio::AlertCue::Fauna, vol);
+            }
+        });
+    });
+    widgets::section(ui, "Diario de baterías", |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+            widgets::text_field(
+                ui,
+                &mut app.batt_new_name,
+                "Nombre del pack (ej. Neo #1)",
+                220.0,
+            );
+            let mut cells = app.batt_new_cells as i32;
+            ui.add(egui::DragValue::new(&mut cells).range(1..=6).suffix("S"));
+            app.batt_new_cells = cells.clamp(1, 6) as u8;
+            let mut mah = app.batt_new_mah as i32;
+            ui.add(
+                egui::DragValue::new(&mut mah)
+                    .range(200..=20000)
+                    .suffix(" mAh"),
+            );
+            app.batt_new_mah = mah.clamp(200, 20000) as u32;
+            let can_add = !app.batt_new_name.trim().is_empty();
+            if widgets::pill_button(ui, "Añadir pack", Kind::Primary, can_add).clicked() {
+                let name = app.batt_new_name.trim().to_string();
+                app.batteries
+                    .add_pack(&name, app.batt_new_cells, app.batt_new_mah);
+                app.batt_new_name.clear();
+                let _ = app.batteries.save(&cometa_core::cred::config_dir());
+            }
+        });
+        let packs = app.batteries.packs.clone();
+        let active = app.batteries.active_id.clone();
+        for p in packs {
+            let is_active = active.as_deref() == Some(p.id.as_str());
+            let tone = match p.health() {
+                cometa_core::batteries::BatteryHealth::Good => Tone::Ok,
+                cometa_core::batteries::BatteryHealth::Watch => Tone::Warn,
+                cometa_core::batteries::BatteryHealth::Retire => Tone::Danger,
+            };
+            widgets::card(ui, G3, G2, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "{} · {}S {} mAh · {} ciclos",
+                            p.name, p.cells, p.capacity_mah, p.cycles
+                        ))
+                        .font(head(FONT_SMALL))
+                        .color(TXT),
+                    );
+                    widgets::chip(ui, p.health().label(), tone, 20.0, mono(FONT_LABEL));
+                    if widgets::pill_button(
+                        ui,
+                        if is_active { "Activa" } else { "Usar" },
+                        if is_active {
+                            Kind::Selected
+                        } else {
+                            Kind::Normal
+                        },
+                        true,
+                    )
+                    .clicked()
+                    {
+                        app.batteries.active_id = Some(p.id.clone());
+                        let _ = app.batteries.save(&cometa_core::cred::config_dir());
+                    }
+                    if widgets::pill_button(ui, "+1 ciclo", Kind::Ghost, true).clicked() {
+                        app.batteries.log_cycle(&p.id, None);
+                        let _ = app.batteries.save(&cometa_core::cred::config_dir());
+                    }
+                    if widgets::pill_button(ui, "Quitar", Kind::Ghost, true).clicked() {
+                        app.batteries.remove_pack(&p.id);
+                        let _ = app.batteries.save(&cometa_core::cred::config_dir());
+                    }
+                });
+            });
+        }
+    });
 }
 
 fn settings_video(app: &mut CometaApp, ui: &mut Ui) {

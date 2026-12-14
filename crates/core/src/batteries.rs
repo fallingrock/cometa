@@ -1,0 +1,179 @@
+//! Diario local de baterías (packs LiPo/LiHV): ciclos, tensión mínima por celda,
+//! última fecha de uso y resumen seguro para el Asistente.
+
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BatteryHealth {
+    Good,
+    Watch,
+    Retire,
+}
+
+impl BatteryHealth {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Good => "Bien",
+            Self::Watch => "Vigilar",
+            Self::Retire => "Revisar",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct BatteryPack {
+    pub id: String,
+    pub name: String,
+    /// Número de celdas en serie (1S..6S).
+    pub cells: u8,
+    pub capacity_mah: u32,
+    pub cycles: u32,
+    /// Tensión mínima registrada por celda (mV).
+    pub min_cell_mv: Option<u32>,
+    /// Segundos UNIX del último vuelo registrado.
+    pub last_used_unix: i64,
+    #[serde(default)]
+    pub notes: String,
+}
+
+impl BatteryPack {
+    pub fn new(name: &str, cells: u8, capacity_mah: u32) -> Self {
+        let now = unix_now();
+        let id_src = format!("{name}|{cells}|{capacity_mah}|{now}");
+        let id = crate::update::sha256_hex(id_src.as_bytes())[..10].to_string();
+        Self {
+            id,
+            name: name.trim().to_string(),
+            cells: cells.clamp(1, 6),
+            capacity_mah: capacity_mah.max(100),
+            cycles: 0,
+            min_cell_mv: None,
+            last_used_unix: 0,
+            notes: String::new(),
+        }
+    }
+
+    pub fn health(&self) -> BatteryHealth {
+        if self.min_cell_mv.is_some_and(|mv| mv < 3300) || self.cycles >= 200 {
+            BatteryHealth::Retire
+        } else if self.min_cell_mv.is_some_and(|mv| mv < 3500) || self.cycles >= 100 {
+            BatteryHealth::Watch
+        } else {
+            BatteryHealth::Good
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct BatteryStore {
+    pub packs: Vec<BatteryPack>,
+    pub active_id: Option<String>,
+}
+
+impl BatteryStore {
+    pub fn path(config_dir: &Path) -> PathBuf {
+        config_dir.join("batteries.json")
+    }
+
+    pub fn load(config_dir: &Path) -> Self {
+        let p = Self::path(config_dir);
+        std::fs::read_to_string(&p)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self, config_dir: &Path) -> Result<(), String> {
+        let text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
+        crate::cred::atomic_write_text(&Self::path(config_dir), &text).map_err(|e| e.to_string())
+    }
+
+    pub fn add_pack(&mut self, name: &str, cells: u8, capacity_mah: u32) -> String {
+        let pack = BatteryPack::new(name, cells, capacity_mah);
+        let id = pack.id.clone();
+        self.packs.push(pack);
+        if self.active_id.is_none() {
+            self.active_id = Some(id.clone());
+        }
+        id
+    }
+
+    pub fn remove_pack(&mut self, id: &str) -> bool {
+        let before = self.packs.len();
+        self.packs.retain(|p| p.id != id);
+        if self.active_id.as_deref() == Some(id) {
+            self.active_id = self.packs.first().map(|p| p.id.clone());
+        }
+        self.packs.len() != before
+    }
+
+    pub fn active(&self) -> Option<&BatteryPack> {
+        let id = self.active_id.as_deref()?;
+        self.packs.iter().find(|p| p.id == id)
+    }
+
+    /// Registra un ciclo al cerrar un vuelo real y actualiza la mínima por celda.
+    pub fn log_cycle(&mut self, id: &str, min_cell_mv: Option<u32>) -> bool {
+        let Some(p) = self.packs.iter_mut().find(|p| p.id == id) else {
+            return false;
+        };
+        p.cycles = p.cycles.saturating_add(1);
+        p.last_used_unix = unix_now();
+        if let Some(mv) = min_cell_mv.filter(|&v| v > 1500 && v < 4600) {
+            p.min_cell_mv = Some(p.min_cell_mv.map_or(mv, |prev| prev.min(mv)));
+        }
+        true
+    }
+
+    /// Línea breve para el contexto del Asistente (sin datos sensibles).
+    pub fn summary_for_assistant(&self) -> Option<String> {
+        let p = self.active()?;
+        let min_txt = p
+            .min_cell_mv
+            .map(|mv| format!(", mín. {:.2} V/celda", mv as f64 / 1000.0))
+            .unwrap_or_default();
+        Some(format!(
+            "Pack activo: {} ({}S {} mAh, {} ciclos{}, estado {})",
+            p.name,
+            p.cells,
+            p.capacity_mah,
+            p.cycles,
+            min_txt,
+            p.health().label()
+        ))
+    }
+}
+
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn battery_store_roundtrip_and_cycle_health() {
+        let dir = std::env::temp_dir().join(format!("cometa-batt-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let mut store = BatteryStore::default();
+        let id = store.add_pack("Neo #1", 2, 1435);
+        assert_eq!(store.active().unwrap().health(), BatteryHealth::Good);
+        assert!(store.log_cycle(&id, Some(3620)));
+        assert_eq!(store.active().unwrap().cycles, 1);
+        assert_eq!(store.active().unwrap().min_cell_mv, Some(3620));
+        assert!(store.log_cycle(&id, Some(3250)));
+        assert_eq!(store.active().unwrap().health(), BatteryHealth::Retire);
+        store.save(&dir).unwrap();
+
+        let loaded = BatteryStore::load(&dir);
+        assert_eq!(loaded.packs.len(), 1);
+        assert_eq!(loaded.packs[0].cycles, 2);
+        assert!(loaded.summary_for_assistant().unwrap().contains("Neo #1"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
