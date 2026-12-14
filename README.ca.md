@@ -6,7 +6,7 @@
 
 **Una estació de terra de codi obert per a drons.**
 
-[**Baixa’l per a Windows**](https://github.com/josete734/cometa/releases/latest) · [Demo](#prova-el-cometa-sense-dron) · [Compatibilitat](#compatibilitat-dels-drons)
+[**Baixa’l per a Windows**](https://github.com/josete734/cometa/releases/latest) · [Mac · instal·lació local](docs/macos.md) · [Demo](#prova-el-cometa-sense-dron) · [Compatibilitat](#compatibilitat-dels-drons)
 
 </div>
 
@@ -18,7 +18,7 @@ Obre l’**Estudi de mapes** amb **Maj+M**. Desa mapes per consultar-los sense c
 
 ## Prova el Cometa sense dron
 
-1. Baixa `cometa.exe` i `cometa.exe.sha256` de la [darrera versió](https://github.com/josete734/cometa/releases/latest). Segueix la [guia de Windows](docs/instalar.md) per comprovar la suma SHA-256 i desar les DLL corresponents de FFmpeg a la mateixa carpeta que l’executable.
+1. Baixa `Cometa-Windows-x64.zip` de la [darrera versió](https://github.com/josete734/cometa/releases/latest), [comprova el fitxer](docs/instalar.md) i extreu tot el contingut. En un Mac amb Apple Silicon, fes servir l’[instal·lador local](docs/macos.md).
 2. Tria **Volar en el simulador** a la pantalla d’inici o executa `.\cometa.exe --demo` al PowerShell. El simulador s’inicia en vol estacionari i funciona sense connexió.
 3. Pilota amb **WASD** i les **fletxes**, amb un comandament o amb els controls d’una Legion Go. **F8** canvia la vista, **Esc** posa la simulació en pausa i **F9** tanca la demostració.
 
@@ -42,7 +42,7 @@ A **F4 → Historial** trobaràs el recorregut GPS i les fotos de cada missió d
 | --- | --- |
 | **DJI Neo** (primera generació) | Amb el dron real a terra s’han provat l’aparellament, la connexió Wi-Fi, el vídeo, la telemetria, les fotos i l’enregistrament. Falta validar la resposta davant de fallades en vol. |
 | **Betaflight** (MSP) | [Banc USB només de lectura](docs/banco-usb.md) provat amb dades enregistrades i una controladora simulada. El pilotatge per MSP no està disponible. |
-| **MAVLink** (ArduPilot / PX4) | Telemetria i transferència de missions per UDP en fase experimental, amb un vehicle simulat. El pilotatge manual per aquest enllaç està desactivat al Cometa 1.0.1. |
+| **MAVLink** (ArduPilot / PX4) | Telemetria i transferència de missions per UDP en fase experimental, amb un vehicle simulat. El pilotatge manual per aquest enllaç està desactivat al Cometa 1.0.2. |
 | **ExpressLRS** (CRSF) | Enllaç sèrie experimental provat amb un mòdul simulat. Falta validar-lo amb maquinari real. |
 
 Abans de connectar l’equip, consulta la [guia de compatibilitat](docs/DRIVERS.md#estado-de-un-vistazo) i les [comprovacions prèvies](docs/primer-vuelo.md).
@@ -73,7 +73,7 @@ cargo test --workspace --locked
 cargo run --release --locked -p cometa -- --demo
 ```
 
-Publiquem els binaris per a Windows. El simulador també funciona si compiles el Cometa en macOS.
+El ZIP de Windows inclou FFmpeg i ONNX Runtime per a CPU. L’[instal·lador per a Mac](docs/macos.md) compila l’aplicació en un Mac amb Apple Silicon.
 
 </details>
 

@@ -2,9 +2,24 @@
 
 [Documentation](README.md) · [Castellano](../instalar.md)
 
+**New Windows installation** · Get `Cometa-Windows-x64.zip` and its `.sha256` file from the [latest release](https://github.com/josete734/cometa/releases/latest). Run the following in PowerShell in your Downloads folder.
+
+```powershell
+$expected = (Get-Content .\Cometa-Windows-x64.zip.sha256 -TotalCount 1).Split(' ')[0]
+if ((Get-FileHash .\Cometa-Windows-x64.zip).Hash -ne $expected) { throw "Checksum mismatch" }
+Expand-Archive .\Cometa-Windows-x64.zip -DestinationPath .\Cometa
+Start-Process .\Cometa\cometa.exe
+```
+
+The portable ZIP contains the matching FFmpeg libraries and ONNX Runtime for CPU. Model weights are optional downloads inside the app. Keep the files together in a writable folder.
+
+**Apple Silicon Mac** · [Build and install the app locally](../macos.md). A notarized binary is not available.
+
+## Standalone executable for existing Windows installations
+
 The Windows release includes `cometa.exe`, its SHA-256 file and a detached Ed25519 signature (`cometa.exe.sha256.sig`). Put the executable and its matching FFmpeg DLLs in the same folder.
 
-## Windows PC or handheld
+### Manual setup
 
 1. Download `cometa.exe` and `cometa.exe.sha256` from the [latest release](https://github.com/josete734/cometa/releases/latest).
 2. Verify the checksum in PowerShell before running the executable.
@@ -20,7 +35,7 @@ The Windows release includes `cometa.exe`, its SHA-256 file and a detached Ed255
 
 The executable is unsigned, so Windows SmartScreen may show a prompt. The release checksum lets you verify the downloaded file against the value published on GitHub.
 
-For experimental Vision, install ONNX Runtime and optionally DirectML from their projects. Cometa ships without models: download them in the app from the **Model store** (F2), which creates a `models` folder next to the executable. See [Local Vision setup](use.md#local-vision) for paths.
+For a manual installation, add ONNX Runtime for CPU or its DirectML build with the matching DirectML library. Cometa ships without models: download them in the app from the **Model store** (F2), which creates a `models` folder next to the executable. See [Local Vision setup](use.md#local-vision) for paths.
 
 ## Check the installation
 
@@ -32,7 +47,7 @@ Start-Process .\cometa.exe -ArgumentList '--selftest' -Wait -NoNewWindow `
 Get-Content .\selftest.txt
 ```
 
-Read the individual results for video, Wi-Fi, Vision and other components. The exit code reflects the UDP loopback test.
+Read the individual results for video, Wi-Fi, Vision and other components. The exit code covers local UDP loopback and video conversion. **OK LOCAL** leaves the drone link, flight telemetry and live video untested.
 
 ## Update from the app
 
@@ -42,7 +57,7 @@ Open **Settings › System › Updates** to check GitHub for a new build. If you
 
 ## Build from source
 
-Windows is the release platform. The macOS demo has been tested from a local build. The Linux build remains unverified. For macOS, install stable Rust, `ffmpeg` and `pkg-config`.
+The [Apple Silicon installer](../macos.md) builds a local app. The commands below build only the command-line executable. The Linux build remains unverified. For macOS, install stable Rust, `ffmpeg` and `pkg-config`.
 
 ```sh
 git clone https://github.com/josete734/cometa.git

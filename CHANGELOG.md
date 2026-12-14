@@ -4,10 +4,14 @@ Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 
 
 ## [1.0.2] — 2026-12-14
 
+**Windows x64** · Download `Cometa-Windows-x64.zip`, extract all files to a writable folder and start `cometa.exe`. Includes FFmpeg and ONNX Runtime for CPU. Model weights download on request. Existing installations with the matching libraries can use the standalone executable.
+
+**Mac with Apple Silicon** · [Build and install Cometa.app locally](https://github.com/josete734/cometa/blob/v1.0.2/docs/macos.md). There is no notarized Mac download.
+
 ### Mac and Windows
 
 - A second click during connection keeps the pending pairing prompt open. Use Cancel to stop it. Cometa handles Bluetooth replies immediately and preserves a button confirmation arriving in the same notification. A device named only “NEO” needs additional Bluetooth evidence.
-- Copied and saved diagnostics contain connection stages and counters. Raw logs remain local. Windows protects saved Wi-Fi and Bluetooth credentials with user-scoped DPAPI. macOS restricts credential files to the owner.
+- Copied and saved diagnostics contain connection stages and counters. Raw logs remain local. Windows protects saved Wi-Fi credentials, Bluetooth identity and assistant keys with user-scoped DPAPI. macOS restricts credential files to the owner.
 - The self-test distinguishes local UDP and video conversion from live hardware checks. Demo playback has a single Pause control. Connection messages and the player have updated translations.
 - The macOS application bundle keeps downloaded models outside the app. A physical Neo retest on macOS is pending.
 

@@ -121,7 +121,7 @@ Detección en directo sobre el vídeo. Es experimental y está apagada por defec
 
 Selecciona el nivel mínimo y escribe una hora o parte del mensaje para acotar la lista. **Avisos** incluye también los errores. **Restablecer** borra la búsqueda y devuelve el filtro a **Todos**.
 
-**Copiar** y **Guardar** incluyen el diagnóstico completo aunque hayas filtrado la vista. Revisa su contenido antes de compartirlo.
+**Copiar** y **Guardar** incluyen las fases y los contadores de sesión. El texto libre de los registros se queda en el equipo.
 
 - **COPIAR**: al portapapeles.
 - **GUARDAR**: un `.txt` de diagnóstico.
@@ -197,7 +197,7 @@ Chat de texto, «copiloto de sesión: informa, nunca vuela». **No tiene herrami
 
 - Proveedores: OpenAI, Anthropic, Ollama (local, sin clave), QDivZero y NaN builders. Hasta que configures uno, la pestaña muestra el formulario de configuración. El modelo se elige de la lista que devuelve el proveedor (botón RECARGAR) o se escribe a mano; no hay modelo por defecto.
 - **No es privado por defecto.** Solo Ollama (`localhost`) mantiene los datos en tu equipo. Con cualquier otro proveedor se envía a un tercero la telemetría (posición redondeada a unos 100 m), las primeras 40 líneas del último informe `informe-*.md` (incluye las incidencias del registro) y los diez últimos avistamientos con hora, confianza y GPS aproximado a 3 decimales.
-- La clave se guarda en texto plano en `keys/<proveedor>.key` dentro de la carpeta de configuración (permisos 0600 en Unix). Si ese fichero existe, tiene prioridad; la variable de entorno cuyo nombre indiques en los ajustes solo se usa si no hay fichero.
+- La app guarda la clave en `keys/<proveedor>.key` con DPAPI en Windows y permisos 0600 en macOS. El archivo tiene prioridad sobre la variable de entorno.
 - Botones **ENVIAR** (Enter), **PARAR** y **LIMPIAR CHAT**. La respuesta llega en streaming.
 
 ## Atajos de teclado

@@ -4,9 +4,9 @@
 
 ![Cometa](docs/img/readme/cometa.svg)
 
-**An open-source drone ground station for Windows PCs and handhelds.**
+**An open-source drone ground station for Windows PCs, handhelds and Apple Silicon Macs.**
 
-[**Download**](https://github.com/josete734/cometa/releases/latest) · [Simulator](#try-it-without-a-drone) · [Compatibility](#drone-compatibility)
+[**Windows x64**](https://github.com/josete734/cometa/releases/latest) · [Mac · build locally](docs/macos.md) · [Simulator](#try-it-without-a-drone) · [Compatibility](#drone-compatibility)
 
 </div>
 
@@ -18,7 +18,7 @@ Open **Map Studio** with **Shift+M**. Save maps for offline use, compare two lay
 
 ## Try it without a drone
 
-1. Get `cometa.exe` and `cometa.exe.sha256` from the [latest release](https://github.com/josete734/cometa/releases/latest). Follow the [Windows guide](docs/en/install.md) to check the hash and place the matching FFmpeg DLLs beside the executable.
+1. Download `Cometa-Windows-x64.zip` from the [latest release](https://github.com/josete734/cometa/releases/latest), [verify it](docs/en/install.md) and extract the entire folder. On Apple Silicon, use the [local installer](docs/macos.md).
 2. Choose **Fly in simulator** on the home screen or run `.\cometa.exe --demo` in PowerShell. The simulator starts in a hover and works offline.
 3. Use **WASD** and the **arrow keys**, a gamepad or the built-in controls on a Legion Go. **F8** switches views, **Esc** pauses and **F9** exits the demo.
 
@@ -42,7 +42,7 @@ The **cockpit** puts live video and telemetry on the same screen. On supported i
 | --- | --- |
 | **DJI Neo** (first generation) | Ground tests with real hardware covered pairing, Wi-Fi, video, telemetry, photos and recording. Airborne failsafes remain unvalidated. |
 | **Betaflight** (MSP) | [Read-only USB bench](docs/en/bench.md) tested with recorded data and a simulated controller. No flight control over MSP. |
-| **MAVLink** (ArduPilot / PX4) | Experimental UDP telemetry and mission transfer with a simulated vehicle. Cometa 1.0.1 disables manual piloting over this link. |
+| **MAVLink** (ArduPilot / PX4) | Experimental UDP telemetry and mission transfer with a simulated vehicle. Cometa 1.0.2 disables manual piloting over this link. |
 | **ExpressLRS** (CRSF) | Experimental serial link tested with a simulated module. Hardware validation is pending. |
 
 Before connecting hardware, check the [compatibility guide](docs/COMPATIBILITY.md) and [first-session checklist](docs/en/first-session.md).
@@ -71,7 +71,7 @@ cargo test --workspace --locked
 cargo run --release --locked -p cometa -- --demo
 ```
 
-Windows is the release platform. The simulator also runs from a local macOS build.
+The Windows ZIP includes FFmpeg and ONNX Runtime for CPU. The [Mac installer](docs/macos.md) builds a local app on Apple Silicon.
 
 </details>
 

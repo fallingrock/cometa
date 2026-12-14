@@ -53,7 +53,8 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     }
     tmp.write_all(bytes)?;
     tmp.as_file().sync_all()?;
-    tmp.persist(path)?;
+    // MoveFileEx on Windows must not race an open source handle.
+    tmp.into_temp_path().persist(path)?;
     Ok(())
 }
 
@@ -111,7 +112,7 @@ fn dpapi(input: &[u8], protect: bool) -> std::io::Result<Vec<u8>> {
 #[cfg(windows)]
 const PROTECTED: &[u8] = b"COMETA-DPAPI-1\0";
 
-fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
+pub(crate) fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
     #[cfg(windows)]
     {
         let mut bytes = PROTECTED.to_vec();
@@ -122,8 +123,11 @@ fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
     atomic_write_text(path, text)
 }
 
-fn read_private(path: &Path) -> Option<String> {
-    let file = std::fs::File::open(path).ok()?;
+pub(crate) fn read_private(path: &Path) -> Option<String> {
+    if !path.symlink_metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut file = std::fs::File::open(path).ok()?;
     if !file.metadata().ok()?.is_file() {
         return None;
     }
@@ -136,16 +140,24 @@ fn read_private(path: &Path) -> Option<String> {
         }
     }
     let mut bytes = Vec::new();
-    std::io::Read::read_to_end(&mut &file, &mut bytes).ok()?;
+    std::io::Read::read_to_end(&mut file, &mut bytes).ok()?;
+    // Close the destination before replacing legacy files on Windows.
+    drop(file);
     #[cfg(windows)]
     if let Some(data) = bytes.strip_prefix(PROTECTED) {
         return String::from_utf8(dpapi(data, false).ok()?).ok();
     }
     let text = String::from_utf8(bytes).ok()?;
     #[cfg(windows)]
-    if serde_json::from_str::<serde_json::Value>(&text).is_ok() {
-        // Migrate old JSON in place only after successful encryption.
-        let _ = write_private(path, &text);
+    if path.extension().is_some_and(|e| e == "key")
+        || serde_json::from_str::<serde_json::Value>(&text).is_ok()
+    {
+        // Preserve the original on failure. Never write a plaintext fallback.
+        if let Err(error) = write_private(path, &text) {
+            eprintln!("Credential migration failed: {:?}", error.kind());
+            #[cfg(test)]
+            panic!("Could not migrate test credential: {error}");
+        }
     }
     Some(text)
 }
@@ -601,6 +613,20 @@ mod tests {
         std::fs::write(&p, r#"{"ssid": "", "passphrase": "x"}"#).unwrap();
         assert!(load_credentials(Some(&p)).is_none());
         std::fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn private_text_migrates_legacy_keys_and_roundtrips() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test.key");
+        std::fs::write(&path, "legacy-example").unwrap();
+        assert_eq!(read_private(&path).as_deref(), Some("legacy-example"));
+        #[cfg(windows)]
+        assert!(std::fs::read(&path).unwrap().starts_with(PROTECTED));
+        write_private(&path, "replacement").unwrap();
+        assert_eq!(read_private(&path).as_deref(), Some("replacement"));
+        #[cfg(windows)]
+        assert!(std::fs::read(&path).unwrap().starts_with(PROTECTED));
     }
 
     #[test]

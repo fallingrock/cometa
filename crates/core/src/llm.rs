@@ -24,11 +24,7 @@ recuerda que esas acciones se hacen desde la UI de Cometa y no mediante tu respu
 Responde en español, conciso y técnico.";
 
 // ---------------------------------------------------------------------------
-// Key en fichero local 0600: el campo password de la UI pega la clave una vez
-// y la app la guarda en ~/.cometa-rs/keys/<proveedor>.key (Documentos\cometa-rs
-// en Windows). La resuelve ANTES que la env var: pegar en la app es la vía
-// principal; la env var queda como override de scripting/CI.
-// ---------------------------------------------------------------------------
+// The local key takes priority over an optional environment variable.
 
 /// Directorio de keys por proveedor.
 fn key_file(provider: LlmProvider) -> Option<std::path::PathBuf> {
@@ -43,24 +39,10 @@ fn key_file(provider: LlmProvider) -> Option<std::path::PathBuf> {
     Some(dir.join(format!("{name}.key")))
 }
 
-/// Guarda la API key en fichero 0600 (el TextEdit password de la UI).
+/// DPAPI en Windows, permisos de propietario en Unix.
 pub fn save_key_file(provider: LlmProvider, key: &str) -> Result<(), String> {
     let path = key_file(provider).ok_or("proveedor sin key")?;
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    std::fs::write(&path, key.trim()).map_err(|e| e.to_string())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
-    }
-    #[cfg(windows)]
-    {
-        // ACL a solo el usuario actual: best-effort; el fichero está en el
-        // perfil del usuario, que ya está protegido por defecto en NTFS.
-    }
-    Ok(())
+    crate::cred::write_private(&path, key.trim()).map_err(|e| e.to_string())
 }
 
 /// ¿Hay key en fichero local?
@@ -173,7 +155,7 @@ pub fn provider_ready(provider: LlmProvider, key_env: &str) -> bool {
 pub fn read_api_key(provider: LlmProvider, key_env: &str) -> Option<String> {
     // 1) fichero local 0600 (pegado desde el campo password de la UI)
     if let Some(path) = key_file(provider) {
-        if let Ok(k) = std::fs::read_to_string(&path) {
+        if let Some(k) = crate::cred::read_private(&path) {
             if !k.trim().is_empty() {
                 return Some(k.trim().to_string());
             }

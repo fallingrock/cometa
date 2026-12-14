@@ -68,7 +68,7 @@ Otros puntos: los botones traseros de la Legion (Y1–Y3, M2, M3) no llegan por 
 ## 6. No hay vídeo o la pantalla está en negro
 
 - **Vídeo detenido tras unos segundos:** pulsa **K** para pedir un fotograma clave. El HUD avisa «Vídeo detenido · pulsa K para recuperarlo» pasados 1,5 s sin frames.
-- **Nunca llega vídeo:** comprueba que la release incluye solo `cometa.exe`. Las DLL de FFmpeg (build `win64-gpl-shared`) deben estar **junto al ejecutable**. En Ajustes › Sistema › Acerca de aparece qué librerías encuentra. Sin la feature de FFmpeg el decodificador es nulo.
+- **Nunca llega vídeo:** comprueba que has extraído todo el ZIP de Windows. Las DLL de FFmpeg (build `win64-gpl-shared`) deben estar **junto al ejecutable**. En Ajustes › Sistema › Acerca de aparece qué librerías encuentra. Sin la feature de FFmpeg el decodificador es nulo.
 - **Enlace degradado:** el chip del HUD muestra latencia, Hz y fps. Con calidad MALO se bloquea el despegue.
 - **Arranque en frío** (dron en modo SDR, sin vídeo ni telemetría): la conmutación Wi-Fi está implementada pero **no se ha probado con el dron real**.
 
@@ -124,10 +124,10 @@ Ajustes › Atajos › Sesión › CARPETA DE LOGS la abre directamente. Cometa 
 
 ## 14. ¿Cómo copio un diagnóstico para pedir ayuda?
 
-- Ajustes › Sistema › Acerca de › **COPIAR DIAGNÓSTICO**: versión, entorno y librerías, estado de la sesión, ajustes y las últimas 800 líneas del registro. Solo se sustituye tu carpeta de usuario; el resto (SSID del dron, MAC, estado de vuelo) va tal cual: revísalo antes de publicarlo.
-- REGISTRO (F3): **COPIAR** al portapapeles o **GUARDAR** un `.txt`. La búsqueda y los filtros solo afectan a la vista. Copiar y Guardar incluyen el diagnóstico completo.
+- **Ajustes › Sistema › Acerca de › Copiar diagnóstico** genera un resumen de la versión, las fases de conexión y los contadores de la sesión.
+- En **F3**, Copiar y Guardar incluyen el mismo resumen filtrado.
 
-Adjúntalo al abrir una incidencia, junto con el `crash.log` si existe. Revisa el texto antes de publicarlo.
+Indica también la fase y el mensaje de error sin datos personales. Evita publicar el registro de sesión o el de fallos.
 
 ## 15. ¿Dónde se guardan vídeos, fotos y telemetría?
 

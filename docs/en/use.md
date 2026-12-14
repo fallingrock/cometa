@@ -69,7 +69,7 @@ In **F4 → Missions → Charts**, select **Open CSV…** or **View** beside a s
 
 ![Replay, now Missions › Charts, showing an example CSV with 80 seconds of simulated telemetry](../img/replay.jpg)
 
-In **Log** (F3), combine a minimum severity with a time or message search. **Reset** clears both filters. **COPY** and **SAVE** export the full diagnostic report regardless of the visible filters. Review it for private information before sharing. **Settings › System › About** shows your data directories.
+In **Log** (F3), search by severity, time or message. **Copy** and **Save** export a summary of connection stages and counters. Raw log messages stay on the device.
 
 ## Local Vision
 

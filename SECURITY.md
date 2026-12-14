@@ -38,7 +38,7 @@ Incluye, si puedes:
 - Versión de Cometa en **Ajustes › Sistema › Acerca de**. En la versión 0.5.0 encontrarás **Acerca de** directamente en **Ajustes**.
 - Qué esperabas que pasara y qué pasó.
 - Pasos para reproducirlo, y si fue con dron real, en banco o con `--demo`.
-- El diagnóstico de Ajustes › Sistema › Acerca de › COPIAR DIAGNÓSTICO. El diagnóstico ya sustituye la carpeta de usuario por `%USERPROFILE%` (`~` fuera de Windows); revísalo igualmente antes de adjuntarlo.
+- El resumen de **F3 → Copiar** y la fase en que falló la conexión. Revisa el mensaje de error antes de enviarlo y conserva los registros completos en privado.
 
 No incluyas contraseñas Wi-Fi, claves de API ni coordenadas de vuelo reales.
 
@@ -100,7 +100,7 @@ Para verificar a mano un `cometa.exe` descargado, compara su SHA-256 con el cont
 - Al descargar mapas se envía al IGN o al ICGC el área elegida. La tienda obtiene los modelos desde Hugging Face al pulsar **Descargar**. La verificación, las pruebas con fotos y la inferencia son locales.
 - Las carpetas de configuración elegidas mediante `COMETA_HOME` quedan aisladas de la importación automática de credenciales Wi-Fi antiguas.
 - La pestaña ASISTENTE no envía nada fuera del equipo si no hay proveedor o si usas Ollama en local (si apuntas Ollama a otra máquina, los datos salen igual). Con cualquier otro proveedor envía a un tercero telemetría (con la posición redondeada a unos 100 m), las primeras 40 líneas del último informe de vuelo tal cual y los últimos avistamientos (posición redondeada). Está sin configurar por defecto.
-- La clave de API del ASISTENTE se guarda en texto plano en la carpeta de configuración (`keys/`, permisos `0600` en Unix). También puede darse por variable de entorno, que solo se usa si no hay fichero de clave guardado.
-- Las credenciales Wi-Fi del dron se guardan en texto plano (JSON, sin cifrar) en la carpeta de configuración (`%LOCALAPPDATA%\cometa-rs` en Windows, `~/.cometa-rs` en el resto). El argumento `--psk` nunca se escribe en los registros.
+- Cometa 1.0.2 usa DPAPI del usuario de Windows para la clave del asistente, las credenciales Wi-Fi y la identidad Bluetooth. Convierte los archivos anteriores al leerlos. Las copias antiguas y las copias de seguridad pueden seguir en texto plano.
+- En macOS estos archivos permanecen sin cifrar con permisos 0600. Protege tu cuenta y no compartas la carpeta de configuración.
 
 Más información en [README.md](README.md) y [docs/uso.md](docs/uso.md).

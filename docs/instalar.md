@@ -1,10 +1,23 @@
 # Instalar y actualizar Cometa
 
-Cometa se distribuye como un único ejecutable de Windows (`cometa.exe`) más su suma SHA-256. No hay instalador ni zip completo: instalar es copiar el exe a una carpeta y dejar a su lado las librerías que necesita. En macOS y Linux no hay binarios publicados: se compila desde el repositorio.
+Elige el ZIP portátil para Windows o el [instalador local para Mac con Apple Silicon](macos.md#instalación-en-mac). Los modelos se descargan a petición desde la app.
 
 Esta guía corresponde a la versión actual de Cometa. Consulta las [novedades de cada versión](../CHANGELOG.md).
 
 ## Windows (Legion Go o PC)
+
+Para una primera instalación descarga `Cometa-Windows-x64.zip` y `Cometa-Windows-x64.zip.sha256` de la [última versión](https://github.com/josete734/cometa/releases/latest). Abre PowerShell en Descargas y ejecuta lo siguiente.
+
+```powershell
+$esperado = (Get-Content .\Cometa-Windows-x64.zip.sha256 -TotalCount 1).Split(' ')[0]
+if ((Get-FileHash .\Cometa-Windows-x64.zip).Hash -ne $esperado) { throw "El SHA-256 no coincide" }
+Expand-Archive .\Cometa-Windows-x64.zip -DestinationPath .\Cometa
+Start-Process .\Cometa\cometa.exe
+```
+
+El ZIP incluye FFmpeg y ONNX Runtime para CPU. Conserva los archivos juntos en una carpeta con permiso de escritura. Puedes pasar directamente al primer arranque.
+
+## Instalación manual con el ejecutable suelto
 
 ### 1. Descargar
 
@@ -28,7 +41,7 @@ La comparación manual detecta una descarga dañada. Desde la versión 1.0.0, el
 
 ### 3. Dejar las librerías junto al exe
 
-La release no incluye ninguna librería ni modelo. Las DLL hay que ponerlas a mano en la misma carpeta que `cometa.exe` (por ejemplo `%LOCALAPPDATA%\Programs\cometa`); los modelos se descargan desde la app.
+Si descargas solo el ejecutable necesitas estas bibliotecas junto a `cometa.exe`.
 
 | Qué | Para qué | Obligatorio |
 | --- | --- | --- |
@@ -41,7 +54,7 @@ Notas:
 
 - Descarga [FFmpeg 9.1 para Windows x64 de BtbN](https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-10-15-30/ffmpeg-n9.1-34-g0cad0744d7-win64-gpl-shared-9.1.zip) y copia todas las DLL de la carpeta `bin`. Su SHA-256 figura en el [proceso de compilación](https://github.com/josete734/cometa/blob/main/.github/workflows/release.yml). Si actualizas desde Cometa 0.5.0, conserva tus DLL de FFmpeg 9.1. El panel Acerca de solo muestra si hay algún `avcodec-*.dll`.
 - Sin `onnxruntime.dll` o sin modelos, Cometa arranca igual y la detección figura como no disponible con el motivo en pantalla. Alternativa a la DLL junto al exe: la variable `ORT_DYLIB_PATH`.
-- Cometa no incluye modelos. **F2 → Tienda de modelos** ofrece cinco fuentes y descarga cada modelo al pulsar, desde la última revisión publicada. Comprueba los archivos con **Verificar archivos** y el motor con **Probar**. Las DLL van aparte. Consulta [Visión](vision.md) y el [registro de modelos](MODELO-REGISTRO.md).
+- Cometa no incluye modelos. **F2 → Tienda de modelos** ofrece cinco fuentes y descarga cada modelo al pulsar, desde la última revisión publicada. Comprueba los archivos con **Verificar archivos** y el motor con **Probar**. El ZIP ya incluye las DLL para CPU. Consulta [Visión](vision.md) y el [registro de modelos](MODELO-REGISTRO.md).
 - Para comprobar qué ha encontrado Cometa: Ajustes › Sistema › Acerca de indica si hay `onnxruntime.dll`, `DirectML.dll` y un `avcodec-*.dll` junto al exe (no mira `ORT_DYLIB_PATH` ni comprueba que carguen) y lista los modelos detectados.
 
 ### 4. SmartScreen
@@ -67,7 +80,7 @@ Start-Process .\cometa.exe -ArgumentList '--selftest' -Wait -NoNewWindow `
 Get-Content .\selftest.txt
 ```
 
-Imprime líneas `[selftest]` con versión y sistema, UDP en loopback, conversión de vídeo, WLAN, detección, HID de la Legion, fuentes y carpetas (config, vuelos, unidad extraíble). Termina con `OK` y código 0 si pasa la prueba UDP, o con `FALLO` y código 1 si no. Solo UDP decide el código de salida: vídeo, WLAN y detección son informativos.
+El resultado **OK LOCAL** verifica UDP local y conversión de vídeo. Revisa por separado el estado de la Wi-Fi, los modelos y ONNX Runtime. El enlace real, la telemetría y la cámara siguen sin probar.
 
 `cometa.exe --version` (misma técnica de redirección) imprime la versión.
 
@@ -88,7 +101,9 @@ Errores habituales: «GitHub limita las consultas» (espera un rato), «sin cone
 
 Si la actualización no es posible, descarga el exe nuevo, verifica su SHA-256 y sustituye el anterior a mano.
 
-## macOS y Linux: compilar desde el repositorio
+## Compilar en macOS y Linux
+
+En un Mac con Apple Silicon usa el [instalador local](macos.md#instalación-en-mac). Las instrucciones siguientes solo generan el ejecutable de terminal.
 
 No hay binarios ni actualizador integrado fuera de Windows (AJUSTES lo indica: «aquí se compila desde el repo»). Necesitas Rust (toolchain estable; no hay versión mínima declarada), las librerías de desarrollo de FFmpeg y libclang (la CI de Windows lo fija con `LIBCLANG_PATH`). En Linux no hay receta probada: probablemente también hagan falta las librerías de desarrollo de D-Bus y udev.
 
@@ -123,8 +138,8 @@ La carpeta de vuelo se elige una vez por arranque, por este orden: carpeta fijad
 
 Dos precauciones:
 
-- `wifi_creds.json` contiene la clave Wi-Fi del dron y la clave del asistente (si usas uno) se guarda en texto plano en `keys\`. No compartas la carpeta de configuración.
-- Si algo falla, Ajustes › Sistema › Acerca de › COPIAR DIAGNÓSTICO genera un texto en el que tu carpeta de usuario se sustituye, pero incluye el registro de la sesión (hasta 800 líneas): revísalo antes de pegarlo en público; `cometa.log` rota a `cometa.log.1` a los 5 MB.
+- Windows protege las credenciales de Wi-Fi, la identidad Bluetooth y las claves del asistente mediante DPAPI. En macOS estos archivos tienen permisos privados de usuario y se almacenan sin cifrado. No compartas la carpeta.
+- En **F3 → Copiar** obtendrás un resumen de fases y contadores. Los registros completos pueden contener datos personales y se quedan en el equipo.
 
 ## Desinstalar
 

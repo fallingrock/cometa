@@ -39,5 +39,5 @@ body:
     id: diagnostico
     attributes:
       label: Diagnostics
-      description: Use Ajustes › Sistema › Acerca de › COPIAR DIAGNÓSTICO. Review the session log for personal information before posting.
+      description: Use F3 → Copy in 1.0.2 or later. Include the last connection stage. Remove private details and keep raw logs private.
       render: text
