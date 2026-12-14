@@ -176,6 +176,21 @@ Los pesos de modelos no se suben al repositorio (solo se versiona `models/manife
 
 El ZIP de Windows contiene FFmpeg y ONNX Runtime para CPU. Los modelos se descargan a petición. El actualizador integrado solo sustituye `cometa.exe` y está bloqueado mientras el dron está conectado. Si las bibliotecas anteriores no sirven, detén la publicación hasta ofrecer una migración compatible.
 
+### Ensayar una actualización antes de firmarla
+
+En Windows, prepara el ZIP con `python scripts/windows-portable.py`. En el mismo checkout ejecuta `python scripts/windows-portable.py --check-upgrade-from RUTA_AL_ZIP_ESTABLE`. El ensayo comprueba la huella del ZIP oficial antes de extraerlo, inicia la estable, cambia solo el EXE por el de `dist` y restaura la estable en una carpeta temporal. Verifica los tres arranques, las bibliotecas, los ajustes de prueba y la integridad de la carpeta restaurada. El flujo `build-artifact` lo ejecuta antes de subir el paquete.
+
+Al cambiar la estable de referencia, comprueba los seis archivos desde su etiqueta. Actualiza `BASE_VERSION` y `BASE_SHA256` en `scripts/windows-portable.py` con la versión y el SHA-256 verificado del ZIP. Cambia también la URL de `build-artifact.yml`.
+
+Para comprobar la recuperación con archivos firmados de la estable anterior, deja los seis archivos en una misma carpeta. Desde la candidata, en una terminal compatible con Bash, ejecuta lo siguiente.
+
+```sh
+COMETA_BASELINE_DIR="$PWD/previous" COMETA_BASELINE_VERSION=1.0.4 \
+  cargo test --locked -p cometa-core --lib -- --ignored --exact update::tests::verify_signed_baseline_and_rehearse_rollback
+```
+
+La prueba usa una copia temporal del EXE anterior y rechaza una descarga cortada y una firma ajena. Queda por validar el paquete firmado del borrador según el paso 4. Antes de etiquetar, ejecuta `python3 scripts/verify_release.py --check-tag vX.Y.Z`. Este paso comprueba también la rama, la carpeta y los enlaces de código fuente de la guía de Mac.
+
 ## Licencia
 
 Cometa es GPL-3.0-only. Al contribuir aceptas que tu aportación se distribuya bajo esa licencia. Si tu cambio añade código de terceros o una dependencia, indica su licencia y comprueba que es compatible. Las vulnerabilidades se comunican según [SECURITY.md](SECURITY.md), no en un issue público.

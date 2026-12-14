@@ -75,6 +75,50 @@ class ReleaseTests(unittest.TestCase):
                         f"{digest}  {name}\n# cometa v{v}\n".encode("ascii"),
                     )
 
+    def test_upgrade_uses_installed_dlls_and_restores_the_original_even_on_error(self):
+        self.package("1.1.0-alpha.7")
+        portable = load_packager()
+        previous = self.root / "previous.zip"
+        with ZipFile(previous, "w") as archive:
+            archive.writestr(release.EXE, b"MZ original")
+            archive.writestr("avcodec-63.dll", b"previous FFmpeg")
+        portable.BASE_SHA256 = sha256(previous.read_bytes()).hexdigest()
+        for fail in (False, True):
+            with self.subTest(fail=fail), TemporaryDirectory() as work:
+                seen = []
+
+                def exercise(install, root, expected):
+                    seen.append(expected)
+                    self.assertEqual(root, Path(work))
+                    self.assertEqual((install / "avcodec-63.dll").read_bytes(), b"previous FFmpeg")
+                    binary = b"MZ test fixture" if len(seen) == 2 else b"MZ original"
+                    self.assertEqual((install / release.EXE).read_bytes(), binary)
+                    if fail and len(seen) == 2:
+                        raise RuntimeError("Simulated launch failure")
+
+                with patch.object(portable, "exercise", side_effect=exercise):
+                    if fail:
+                        with self.assertRaisesRegex(RuntimeError, "Simulated launch"):
+                            portable.check_upgrade(previous, self.dist, Path(work))
+                    else:
+                        portable.check_upgrade(previous, self.dist, Path(work))
+                expected = [portable.BASE_VERSION, "1.1.0-alpha.7"]
+                if not fail:
+                    expected.append(portable.BASE_VERSION)
+                self.assertEqual(seen, expected)
+                exe = Path(work) / "Previous install" / release.EXE
+                self.assertEqual(exe.read_bytes(), b"MZ original")
+
+    def test_wrong_baseline_is_rejected_before_extraction_or_launch(self):
+        self.package("1.1.0-alpha.7")
+        portable = load_packager()
+        previous = self.root / "previous.zip"
+        previous.write_bytes(b"not the signed ZIP")
+        with patch.object(portable, "exercise", side_effect=AssertionError):
+            with self.assertRaisesRegex(ValueError, "official Cometa"):
+                portable.check_upgrade(previous, self.dist, self.root)
+        self.assertFalse((self.root / "Previous install").exists())
+
     def test_updater_accepts_exact_exe_limit_and_rejects_one_byte_over(self):
         self.package("1.1.0")
         # Use the real package and hashes, shrinking the limit to the fixture.
@@ -120,10 +164,30 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "stable"):
             release.verify_signed(self.dist)
         self.workspace("1.1.0")
+        (self.root / "docs").mkdir()
+        (self.root / "docs/macos.md").write_text(self.mac_guide("1.1.0"), encoding="utf-8")
         release.check_tag("v1.1.0")
         for tag in ("1.1.0", "v1.1.0-rc.1", "v1.0.4", "v9.9.9", "v1.1.00"):
             with self.assertRaises(ValueError):
                 release.check_tag(tag)
+
+    @staticmethod
+    def mac_guide(v):
+        repo = "https://github.com/josete734/cometa"
+        archive = f"{repo}/archive/refs/tags/v{v}.zip"
+        return (f"  git clone --depth 1 --branch v{v} {repo}.git cometa-{v} &&\n"
+                f"  cd cometa-{v} &&\n  bash scripts/install-macos.sh\n"
+                f"[ZIP]({archive}) and [código]({archive})\n"
+                "Historical note about v1.0.4.\n")
+
+    def test_mac_guide_rejects_stale_clone_folder_or_either_download(self):
+        guide = self.mac_guide("1.1.0")
+        release.check_mac_guide("v1.1.0", guide)
+        for text in ("--branch v1.1.0", ".git cometa-1.1.0", "cd cometa-1.1.0",
+                     "[ZIP](https://github.com/josete734/cometa/archive/refs/tags/v1.1.0.zip)",
+                     "[código](https://github.com/josete734/cometa/archive/refs/tags/v1.1.0.zip)"):
+            with self.subTest(text=text), self.assertRaisesRegex(ValueError, "Mac"):
+                release.check_mac_guide("v1.1.0", guide.replace(text, text.replace("1.1.0", "1.0.4")))
 
     def test_changing_only_the_workspace_or_checksums_does_not_relabel_a_package(self):
         self.package("1.1.0-alpha.1")

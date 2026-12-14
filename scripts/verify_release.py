@@ -53,6 +53,21 @@ def version(*, stable=False):
 def check_tag(tag):
     if tag != "v" + version(stable=True):
         raise ValueError("Release tag must match the stable workspace version")
+    check_mac_guide(tag, (ROOT / "docs" / "macos.md").read_text(encoding="utf-8"))
+
+
+def check_mac_guide(tag, guide):
+    # The in-app Mac update link opens the guide in this tag. Check the
+    # actual installation commands and both ZIPs, not historical notes.
+    repo = "https://github.com/josete734/cometa"
+    folder = f"cometa-{tag[1:]}"
+    clones = re.findall(r"^\s*git clone --depth 1 --branch (\S+) (\S+) (\S+)", guide, re.M)
+    folders = re.findall(r"^\s*cd (cometa-\S+)", guide, re.M)
+    zips = re.findall(r"\]\(([^)]+/archive/refs/tags/[^)]+\.zip)\)", guide)
+    if clones != [(tag, repo + ".git", folder)] or folders != [folder]:
+        raise ValueError("Mac clone command and folder must match the release tag")
+    if zips != [f"{repo}/archive/refs/tags/{tag}.zip"] * 2:
+        raise ValueError("Mac source ZIP links must both match the release tag")
 
 
 def check_exe_size(size):

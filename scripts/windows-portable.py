@@ -1,5 +1,6 @@
 """Package the verified FFmpeg build, Cometa and the CPU runtime. No weights."""
 
+import argparse
 import os
 import subprocess
 from hashlib import sha256
@@ -8,7 +9,12 @@ from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from verify_release import ROOT, checksum, verify_package, version
+from verify_release import EXE, ROOT, checksum, verify_package, version
+
+# SHA-256 from the signed ZIP checksum in the previous stable release.
+# Check the archive before extracting or executing any of its contents.
+BASE_VERSION = "1.0.4"
+BASE_SHA256 = "e7c3e594fbfb92526975c5ae984f426e8c26e4c693e63e2b81d58682ea5f8307"
 
 WHEEL_URL = (
     "https://files.pythonhosted.org/packages/a9/3e/"
@@ -53,6 +59,10 @@ def check(archive, root):
     fresh = root / "Fresh install"
     with ZipFile(archive) as zipped:
         zipped.extractall(fresh)
+    exercise(fresh, root, version())
+
+
+def exercise(fresh, root, expected_version):
     # Remove the runner's FFmpeg and development tools from the loader search.
     env = dict(
         os.environ,
@@ -65,7 +75,7 @@ def check(archive, root):
     output = subprocess.check_output(
         [fresh / "cometa.exe", "--version"], env=env, cwd=fresh, timeout=30
     )
-    if not output.startswith(f"Cometa {version()} ".encode("ascii")):
+    if not output.startswith(f"Cometa {expected_version} ".encode("ascii")):
         raise RuntimeError(f"Unexpected application version: {output!r}")
     result = subprocess.run(
         [fresh / "cometa.exe", "--selftest"],
@@ -82,10 +92,56 @@ def check(archive, root):
             )
     if any(root.rglob("*.onnx")):
         raise RuntimeError("Fresh profile should have no preinstalled weights")
-    print("Portable package passed isolated version, video, UDP and ONNX Runtime checks.")
+    print(f"Cometa {expected_version} passed isolated version, video, UDP and ONNX Runtime checks.")
 
 
-if __name__ == "__main__":
+def check_upgrade(baseline, dist, root):
+    """Run the actual candidate EXE with the old ZIP's DLLs, then restore it."""
+    verify_package(dist)
+    if sha256(baseline.read_bytes()).hexdigest() != BASE_SHA256:
+        raise ValueError(f"Expected the official Cometa {BASE_VERSION} ZIP")
+    installed = root / "Previous install"
+    installed.mkdir()
+    with ZipFile(baseline) as z:
+        z.extractall(installed)
+    exe = installed / EXE
+
+    def snapshot():
+        return {p.relative_to(installed): sha256(p.read_bytes()).digest()
+                for p in installed.rglob("*") if p.is_file()}
+
+    original = snapshot()
+    profile = root / "home" / "settings.json"
+    profile.parent.mkdir()
+    data = b'{"language":"en","check_updates":false}\n'
+    profile.write_bytes(data)
+    exercise(installed, root, BASE_VERSION)
+    # Keep the rollback copy outside the app folder. Startup can remove .old.
+    backup = root / "original.exe"
+    exe.rename(backup)
+    try:
+        # Keep every other file from the baseline, including its runtime DLLs.
+        exe.write_bytes((dist / EXE).read_bytes())
+        exercise(installed, root, version())
+        if profile.read_bytes() != data:
+            raise RuntimeError("The upgrade modified the test settings")
+    finally:
+        backup.replace(exe)
+    exercise(installed, root, BASE_VERSION)
+    if snapshot() != original or profile.read_bytes() != data:
+        raise RuntimeError("Rollback failed to restore the previous package and profile")
+    print(f"EXE-only upgrade and rollback passed with {len(original)} restored files.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check-upgrade-from", type=Path, metavar="PREVIOUS_ZIP",
+                        help="Test the existing dist against the previous signed ZIP")
+    args = parser.parse_args()
+    if args.check_upgrade_from:
+        with TemporaryDirectory() as work:
+            check_upgrade(args.check_upgrade_from, Path("dist"), Path(work))
+        return
     print(f"Building unsigned Windows package for Cometa {version()}")
     with TemporaryDirectory() as work:
         root = Path(work)
@@ -93,3 +149,7 @@ if __name__ == "__main__":
         with urlopen(WHEEL_URL, timeout=90) as response:
             wheel.write_bytes(response.read())
         check(package(Path("dist"), Path(os.environ["FFMPEG_DIR"]), wheel), root)
+
+
+if __name__ == "__main__":
+    main()
