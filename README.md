@@ -12,6 +12,8 @@
 
 ![Map Studio showing a 13-waypoint route over an oak grove, with the mission planner open](docs/img/readme/map-studio-en.webp)
 
+*Route from the simulated log over PNOA aerial imagery · IGN / CNIG · CC BY 4.0 scne.es*
+
 In this example, 13 waypoints trace a route through an oak grove north of Madrid. You can fly over the same terrain in the simulator and [open the simulated flight log](#read-the-flight-log) for this route.
 
 Open **Map Studio** with **Shift+M**. Save maps for offline use, compare two layers with a slider and check the elevation profile before exporting GPX or KML. In Spain you can download 4K orthophotos or stitch four tiles into an 8K image.
@@ -33,6 +35,8 @@ The **cockpit** puts live video and telemetry on the same screen. On supported i
 [Download the sample log](docs/examples/oaks.csv?raw=true) and open it in **F4 → Charts → Open CSV**. Find the spike at **3:14**. The last telemetry update was 74 ms old. At that point the simulated drone was 26.8 m up with 74% battery left.
 
 ![Four minutes and 32 seconds of simulated telemetry showing altitude, battery and a spike in link age just before 200 seconds](docs/img/readme/charts-en.webp)
+
+Click any graph to set the playback time. **Player** uses the same cursor for available recordings and shows when no clip covers that instant. The sample contains telemetry only.
 
 **F4 → History** shows each saved GPS track alongside its photos. The mission player can show video alongside matching telemetry. Export a PDF report or open the track in another mapping tool as GeoJSON.
 

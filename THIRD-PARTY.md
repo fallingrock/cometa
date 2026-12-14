@@ -46,7 +46,7 @@ Los créditos no implican respaldo de los autores a Cometa.
 - **FFmpeg 9.1**, build «win64-gpl-shared» de BtbN
   (https://github.com/BtbN/FFmpeg-Builds). Es una build **GPL**; su código
   fuente está en https://github.com/FFmpeg/FFmpeg y la build exacta que usa la
-  CI está fijada en `.github/workflows/release.yml`. El paquete portátil usa las DLL de esa misma compilación e incluye su licencia.
+  CI está fijada en `.github/workflows/build-artifact.yml`. El paquete portátil usa las DLL de esa misma compilación e incluye su licencia.
 - **ONNX Runtime 1.32.0** para CPU, MIT, © Microsoft Corporation. El [paquete oficial](https://pypi.org/project/onnxruntime/1.32.0/) se verifica por SHA-256. El ZIP de Windows y el instalador local de Mac incluyen la licencia y los avisos de terceros.
 - **DirectML** (`DirectML.dll`). Opcional, se obtiene por separado bajo la licencia de Microsoft
   que acompaña al paquete NuGet `Microsoft.AI.DirectML`.

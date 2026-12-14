@@ -12,6 +12,8 @@
 
 ![El Estudio de mapas con una ruta de 13 puntos sobre un encinar y el planificador de misiones abierto](docs/img/readme/map-studio-es.webp)
 
+*Ruta del registro simulado sobre ortofoto PNOA · IGN / CNIG · CC BY 4.0 scne.es*
+
 Los 13 puntos del mapa trazan una ruta de ejemplo por un encinar al norte de Madrid. Con Cometa puedes planificarla sobre la ortofoto, recorrer el mismo terreno en el simulador y [explorar el registro de vuelo simulado](#cómo-leer-el-registro-de-vuelo).
 
 Abre el **Estudio de mapas** con **Mayús+M**. Guarda mapas para consultarlos sin conexión, compara dos capas con el deslizador y revisa el perfil de elevación antes de exportar la ruta en GPX o KML. En España puedes descargar ortofotos en 4K o unir cuatro teselas en una imagen de 8K.
@@ -33,6 +35,8 @@ Abre el **Estudio de mapas** con **Mayús+M**. Guarda mapas para consultarlos si
 [Descarga el registro de ejemplo](docs/examples/oaks.csv?raw=true) y ábrelo en **F4 → Gráficas → Abrir CSV**. Busca el pico del minuto **3:14**. Habían pasado 74 ms desde el último dato de telemetría. En ese instante, el dron estaba a 26,8 m de altura y le quedaba un 74 % de batería.
 
 ![Gráficas de altitud, batería y enlace de un vuelo simulado de 4 min 32 s. El enlace muestra un pico justo antes de los 200 segundos.](docs/img/readme/charts-es.webp)
+
+Pulsa en cualquier gráfica para elegir el instante. **Reproductor** conserva esa posición y te avisa si falta vídeo en ese tramo. El ejemplo solo contiene telemetría.
 
 En **F4 → Historial** encontrarás el recorrido GPS y las fotos de cada misión guardada. Puedes revisar el vídeo junto con la telemetría en el reproductor, exportar un informe en PDF o llevarte la ruta a otra aplicación de mapas en formato GeoJSON.
 

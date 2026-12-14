@@ -134,15 +134,11 @@ Selecciona el nivel mínimo y escribe una hora o parte del mensaje para acotar l
 
 **Historial** muestra fotos, estadísticas y avistamientos. Si hay posiciones GPS, **Mapa** permite seguir la ruta en pantalla HiDPI, descargar extractos vectoriales (hasta **Casa · z15** en zona visible) y hojas WMS en **1K/2K/4K/8K cosido** (JPEG/PNG, área estándar o zona visible) con progreso cancelable y exportación a **PNG/JPEG**. **Registro local de misiones** guarda las sesiones y genera `report.pdf` (con la hoja WMS más nítida o respaldo vectorial sin conexión) y `track.geojson`. [Consulta las capas y los datos guardados](field-preview.md#misiones-y-mapas-sin-conexión).
 
-**Gráficas** conserva el visor CSV de Replay.
+En **Gráficas → Abrir CSV…**, abre el [registro de ejemplo](examples/oaks.csv) y pulsa en el pico de **03:14**. En ese instante se ven 26,8 m de altitud, 74 % de batería y 74 ms desde el último dato de telemetría. La latencia del vídeo es otra medida. Los tramos sin datos quedan en blanco.
 
-![Pestaña Replay, hoy Misiones › Gráficas](img/replay.jpg)
+![Gráficas en el minuto 3:14 de una sesión de 4:32](img/readme/charts-es.webp)
 
-El visor CSV permite comparar varias series de telemetría. Para ver un MP4, ábrelo con un reproductor externo.
-
-- **Abrir CSV…** muestra la duración, el número de muestras y las gráficas de altitud, batería y antigüedad de los datos del enlace. Mueve el cursor por una gráfica para comparar el mismo instante en las demás. La captura usa 80 segundos de telemetría simulada.
-- **Vuelos guardados**: lista de la carpeta de vuelos (hasta 40). Los CSV tienen botón **VER**; los MP4 solo se listan. **ABRIR CARPETA** abre el explorador.
-- **Avistamientos de la sesión**: una línea por avistamiento (`#NNN · hora · conf 0.xx · lat, lon (o sin GPS) · origen`). Es una lista de texto, sin miniaturas.
+Abre **Reproductor** para revisar el mismo instante. Si hay vídeo, alterna entre la imagen limpia y la grabación con instrumentos. En los huecos entre clips desaparece la imagen. Si falta la pista de tiempos, se indica que el ajuste es aproximado. El CSV de ejemplo solo incluye telemetría.
 
 Para registrar el próximo vuelo, activa **Telemetría CSV** en **Ajustes › Vídeo**. Cuando la lista está vacía, **Configurar CSV** te lleva a esa categoría.
 

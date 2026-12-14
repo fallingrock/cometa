@@ -12,6 +12,8 @@
 
 ![L’Estudi de mapes amb una ruta de 13 punts sobre un alzinar i el planificador de missions obert](docs/img/readme/map-studio-ca.webp)
 
+*Ruta del registre simulat sobre ortofoto PNOA · IGN / CNIG · CC BY 4.0 scne.es*
+
 Els 13 punts del mapa dibuixen una ruta d’exemple per un alzinar al nord de Madrid. Amb el Cometa pots planificar-la sobre l’ortofoto, recórrer el mateix terreny amb el simulador i [explorar el registre de vol simulat](#com-es-llegeix-el-registre-de-vol).
 
 Obre l’**Estudi de mapes** amb **Maj+M**. Desa mapes per consultar-los sense connexió, compara dues capes amb el lliscador i revisa el perfil d’elevació abans d’exportar la ruta en GPX o KML. A Espanya pots baixar ortofotos en 4K o unir quatre tessel·les en una imatge de 8K.
@@ -33,6 +35,8 @@ Obre l’**Estudi de mapes** amb **Maj+M**. Desa mapes per consultar-los sense c
 [Baixa el registre d’exemple](docs/examples/oaks.csv?raw=true) i obre’l a **F4 → Gràfics → Obrir CSV**. Busca el pic del minut **3:14**. Havien passat 74 ms des de l’última dada de telemetria. En aquell instant, el dron era a 26,8 m d’altitud i li quedava un 74 % de bateria.
 
 ![Gràfics d’altitud, bateria i enllaç d’un vol simulat de 4 min 32 s. L’enllaç mostra un pic just abans dels 200 segons.](docs/img/readme/charts-ca.webp)
+
+Prem qualsevol gràfic per triar un instant. El **Reproductor** conserva la posició i indica si falta vídeo en aquell tram. L’exemple només conté telemetria.
 
 A **F4 → Historial** trobaràs el recorregut GPS i les fotos de cada missió desada. Pots revisar el vídeo amb la telemetria al reproductor, exportar un informe en PDF o obrir la ruta en una altra aplicació de mapes en format GeoJSON.
 

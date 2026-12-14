@@ -69,9 +69,11 @@ With an HDMI input, **R** or controller **X** captures clean and annotated video
 
 **F4 → Missions** shows session history, photographs, HiDPI offline vector maps (up to **House · z15** for the visible area), 1K–8K stitched WMS orthophotos (JPEG/PNG, exportable and deletable from **Saved maps**), and local PDF (with sharpest WMS or offline vector fallback) and GeoJSON exports. You can download the whole of Spain or the visible area for use without a connection. [Coverage and data locations](../field-preview.md#review-a-mission-offline).
 
-In **F4 → Missions → Charts**, select **Open CSV…** or **View** beside a saved flight. Check the duration and sample count, then move the pointer over a graph to compare altitude, battery and link age at the same time. Open the MP4 in a separate video player.
+In **F4 → Missions → Charts**, choose **Open CSV…** and open the [example log](../examples/oaks.csv). Click the spike at **03:14**. The aircraft is at 26.8 m with 74% battery. The last telemetry sample is 74 ms old. Video latency is a separate measurement. Missing readings leave gaps.
 
-![Replay, now Missions › Charts, showing an example CSV with 80 seconds of simulated telemetry](../img/replay.jpg)
+![Charts at the same instant in a 4 minute 32 second session](../img/readme/charts-en.webp)
+
+Choose **Player** for the selected session. Where available, switch between the clean image and the HUD. A gap between clips clears the picture. Older recordings without per-frame times show an approximate alignment. The example log includes telemetry only.
 
 In **Log** (F3), search by severity, time or message. **Copy** and **Save** export a summary of connection stages and counters. Raw log messages stay on the device.
 

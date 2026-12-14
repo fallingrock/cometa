@@ -6,7 +6,7 @@ Cometa has two Rust crates. `crates/cometa` contains the desktop UI, and `crates
 
 ## Set up and check a change
 
-Install stable Rust, rustfmt, Clippy, the FFmpeg development libraries and Clang. Use the shared FFmpeg build pinned in the [release workflow](.github/workflows/release.yml) on Windows. Set `FFMPEG_DIR` and `LIBCLANG_PATH` to your local installations. On macOS, install FFmpeg and pkg-config with Homebrew.
+Install stable Rust, rustfmt, Clippy, the FFmpeg development libraries and Clang. Use the shared FFmpeg build pinned in the [Windows workflow](.github/workflows/build-artifact.yml) on Windows. Set `FFMPEG_DIR` and `LIBCLANG_PATH` to your local installations. On macOS, install FFmpeg and pkg-config with Homebrew.
 
 ```sh
 cargo fmt --all --check
@@ -51,7 +51,7 @@ Es la plataforma de destino y la única de la que salen binarios de release.
    - `LIBCLANG_PATH`: p. ej. `C:\Program Files\LLVM\bin`.
 4. Para ejecutar, las DLL de FFmpeg deben estar junto al `.exe`.
 
-La versión exacta y el SHA-256 que usa el CI están en `.github/workflows/release.yml`.
+La versión exacta y el SHA-256 que usa el CI están en `.github/workflows/build-artifact.yml`.
 
 ### macOS
 

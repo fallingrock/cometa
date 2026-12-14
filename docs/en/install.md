@@ -30,10 +30,10 @@ The Windows release includes `cometa.exe`, its SHA-256 file and a detached Ed255
    if ($actual -ne $expected) { throw "Checksum mismatch" }
    ```
 
-3. Use the Windows x64 shared GPL build of FFmpeg pinned for the current release: the [BtbN FFmpeg 9.1 archive](https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-10-15-30/ffmpeg-n9.1-34-g0cad0744d7-win64-gpl-shared-9.1.zip). Copy the DLLs from its `bin` folder next to `cometa.exe`. The [release workflow](https://github.com/josete734/cometa/blob/main/.github/workflows/release.yml) records the archive's checksum.
+3. Use the Windows x64 shared GPL build of FFmpeg pinned for the current release: the [BtbN FFmpeg 9.1 archive](https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-10-15-30/ffmpeg-n9.1-34-g0cad0744d7-win64-gpl-shared-9.1.zip). Copy the DLLs from its `bin` folder next to `cometa.exe`. The [release workflow](https://github.com/josete734/cometa/blob/main/.github/workflows/build-artifact.yml) records the archive's checksum.
 4. Run `cometa.exe --demo` to try the flight deck without hardware. The app opens fullscreen on Windows. Press **F11** to switch to a window.
 
-The executable is unsigned, so Windows SmartScreen may show a prompt. The release checksum lets you verify the downloaded file against the value published on GitHub.
+Windows SmartScreen may show a prompt because the executable lacks an Authenticode signature. Both the ZIP and the EXE have an Ed25519 signature over their checksum file. Since 1.0.4 its second line identifies the release version. The updater verifies the signature and the expected file and version before replacing the EXE.
 
 For a manual installation, add ONNX Runtime for CPU or its DirectML build with the matching DirectML library. Cometa ships without models: download them in the app from the **Model store** (F2), which creates a `models` folder next to the executable. See [Local Vision setup](use.md#local-vision) for paths.
 

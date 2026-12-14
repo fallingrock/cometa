@@ -219,26 +219,15 @@ Ejecuta `cargo test --workspace --locked` para comprobar los dos paquetes. El n�
 
 Límites conocidos: no hay tests contra hardware real de ELRS, Betaflight ni MAVLink (solo mocks en proceso); el flujo de arranque en frío y los failsafes de vuelo no están validados en vuelo.
 
-`scripts/verify.sh` (zsh, desde la raíz) encadena: `fmt --check` y `clippy -D warnings` con y sin ffmpeg, `cargo check`, tests de `core` con y sin ffmpeg, tests del workspace, build release, `cometa --selftest` y una captura de `--demo` en `/tmp`.
+En Mac, `scripts/verify.sh` ejecuta formato, clippy, pruebas con dependencias bloqueadas, compilación optimizada y diagnóstico local. También abre y cierra una demo en un perfil temporal. Los errores se propagan con `pipefail`.
 
 ## 10. Cómo se construyen las releases
 
-Las releases las compila GitHub Actions al subir un tag `v*` (`.github/workflows/release.yml`). No se compilan a mano.
+1. La CI de `main`, de las ramas `release/**` y de las propuestas de cambio prueba Windows y macOS. El flujo de Mac compila desde el código fuente, crea la aplicación local para Apple Silicon y comprueba la firma local, la versión y sus bibliotecas.
+2. Una etiqueta `vX.Y.Z` llama al mismo [flujo de Windows](../.github/workflows/build-artifact.yml) que el ensayo manual. Descarga FFmpeg y ONNX Runtime fijados por SHA-256. El ZIP portátil incluye las bibliotecas, sus licencias y el mismo ejecutable que se ofrece por separado. El diagnóstico se ejecuta en una carpeta nueva con un PATH limitado. Los modelos se descargan desde F2.
+3. En [el flujo de publicación](../.github/workflows/release.yml), otro trabajo comprueba que la etiqueta y Cargo coinciden, firma las dos sumas con Ed25519 y verifica las firmas. Solo el último trabajo tiene permiso de escritura. Crea un borrador de seis archivos con las notas del registro de cambios.
+4. Antes de promover el borrador se descargan y comprueban los archivos finales, el arranque en limpio y la actualización sobre las bibliotecas de la versión anterior. Consulta el [procedimiento de entrega](../CONTRIBUTING.md#proceso-de-release).
 
-1. Job `build` en `windows-latest` (permisos `contents: read`, acciones fijadas por SHA):
-   1. Comprueba que el tag coincide con la versión de `Cargo.toml`.
-   2. Descarga FFmpeg 9.1 `win64-gpl-shared` (BtbN) fijado por SHA-256 y verifica el hash antes de descomprimir.
-   3. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --locked -D warnings` y `cargo test --workspace --locked`.
-   4. Build release (perfil con `lto = "thin"`, `codegen-units = 1`, `strip = true`).
-   5. Genera `cometa.exe.sha256`.
-   6. Smoke test con `--version` y `--selftest`; si falla, vuelca `crash.log`.
-2. Job `publish` en `ubuntu-latest` (`contents: write`, no compila): toma las notas de la sección `## [X.Y.Z]` de `CHANGELOG.md` (si falta o está vacía, falla) y publica **solo** `cometa.exe` y `cometa.exe.sha256`.
+El actualizador integrado (`update.rs`) consulta `releases/latest`, verifica la firma Ed25519 de la suma, el nombre y la versión, descarga `cometa.exe` y comprueba su SHA-256 antes de sustituirlo. Conserva el anterior en `.old` hasta el siguiente inicio. La instalación solo se ofrece en Windows y se bloquea con el dron conectado. Las bibliotecas se distribuyen en el ZIP completo.
 
-Qué implica:
-
-- Los modelos y las DLL de FFmpeg, ONNX Runtime y DirectML se instalan por separado. Desde la 0.8.0 la Tienda de modelos (F2) descarga al pulsar la última revisión de cinco fuentes y la verifica antes de usarla. Consulta [instalar.md](instalar.md).
-- No hay binarios para macOS ni Linux; allí se compila desde el repo.
-- El actualizador integrado (`update.rs`) consulta `releases/latest`, verifica la firma Ed25519 sobre la suma, el nombre y la versión, descarga `cometa.exe` y comprueba su SHA-256 antes de sustituirlo. Conserva el anterior en `.old` hasta el siguiente inicio. La instalación solo se ofrece en Windows y se bloquea con el dron conectado. Las bibliotecas se distribuyen en el ZIP completo.
-- El exe de release es de subsistema GUI de Windows: `--version`, `--selftest` y `--headless` solo muestran salida si se redirige.
-
-Antes de subir un tag: actualizar la versión en `Cargo.toml`, añadir la sección al [CHANGELOG.md](../CHANGELOG.md) y ejecutar `scripts/verify.sh`.
+Windows ejecuta la versión publicada como aplicación gráfica. Redirige la salida de `--version` y `--selftest` para leer el diagnóstico. En Mac se usa el [instalador local](macos.md).

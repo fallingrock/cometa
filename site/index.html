@@ -60,7 +60,7 @@
         </article>
         <article>
           <h2>Record and review</h2>
-          <p>Save video, photos and telemetry on supported drivers. Missions › Charts graphs altitude, battery and link quality from saved logs.</p>
+          <p>Select a point in Charts and open Player at the same instant. Switch between clean video and the recording with instruments. Gaps between clips are marked.</p>
         </article>
         <article>
           <h2 id="seguridad">Safe startup</h2>
@@ -81,18 +81,18 @@
       <dl class="model-list">
         <div class="model">
           <dt>DJI Neo <small>First generation</small></dt>
-          <dd class="status tested">Tested and compatible</dd>
+          <dd class="status tested">Ground tested</dd>
           <dd>Connection, live video, telemetry, photos and recording tested on the ground. Keyboard takeoff and HEVC recovery tested with simulated telemetry and generated video. Flight validation pending.</dd>
         </div>
         <div class="model">
           <dt>Betaflight FPV <small>MSP · Includes BETAFPV models running Betaflight</small></dt>
           <dd class="status development">In development</dd>
-          <dd>Driver tested with a simulated flight controller. The app cannot connect through MSP yet.</dd>
+          <dd>F1 → Betaflight opens the read-only USB bench. Tests used recorded data and a simulated controller. The bench cannot pilot the aircraft.</dd>
         </div>
         <div class="model">
           <dt>MAVLink <small>ArduPilot / PX4</small></dt>
           <dd class="status development">In development</dd>
-          <dd>Driver tested with a simulated vehicle. The app cannot connect through MAVLink yet.</dd>
+          <dd>F1 → MAVLink offers experimental UDP telemetry and mission transfer, tested with a simulated vehicle. Manual piloting is disabled.</dd>
         </div>
         <div class="model">
           <dt>ExpressLRS <small>Serial CRSF</small></dt>
@@ -101,6 +101,20 @@
         </div>
       </dl>
       <a class="text-link" href="https://github.com/josete734/cometa/blob/main/docs/COMPATIBILITY.md">Read the compatibility guide</a>
+    </section>
+
+    <section class="frame section split" id="review" aria-labelledby="review-title">
+      <figure class="feature-media">
+        <a href="img/readme/charts-en.webp">
+          <img src="img/readme/charts-en.webp" width="2440" height="1384" loading="lazy" decoding="async" alt="Altitude, battery and telemetry age at 03:14 in Cometa">
+        </a>
+        <figcaption class="media-caption">Simulated telemetry · 273 samples · 04:32</figcaption>
+      </figure>
+      <div class="split-copy">
+        <h2 id="review-title">Explore a four-minute flight</h2>
+        <p>Open the sample in <strong>F4 → Charts → Open CSV</strong>. Select the spike at <strong>03:14</strong>. The simulated drone is 26.8 m up with 74% battery. The last telemetry update was 74 ms old.</p>
+        <a class="text-link" download href="examples/oaks.csv">Download sample CSV</a>
+      </div>
     </section>
 
     <section class="frame section split" id="vision" aria-labelledby="vision-title">
@@ -124,7 +138,7 @@
       <div class="split-copy">
         <h2 id="start-title">Fly it without a drone</h2>
         <p>Extract the entire Windows ZIP and run <code>cometa.exe --demo</code> to fly a simulated drone: the demo starts in a stable hover, the sticks fly it and <strong>B</strong> lands. It has inertia, wind and a draining battery, and its camera shows IGN's aerial photo of a real dehesa north of Madrid (PNOA · IGN / CNIG · CC BY 4.0 scne.es), bundled so it works offline.</p>
-        <p>Any gamepad, or an EdgeTX or Radiomaster radio in USB joystick mode, can fly Cometa after a one-time setup wizard.</p>
+        <p>Set up a supported gamepad or USB joystick in F5. Press F9 to exit the demo.</p>
         <div class="actions">
           <a class="button primary" href="https://github.com/josete734/cometa/releases/latest">Get Cometa</a>
           <a class="button secondary" href="https://github.com/josete734/cometa/blob/main/docs/en/install.md">Installation guide</a>
