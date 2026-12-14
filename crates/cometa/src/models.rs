@@ -1032,7 +1032,12 @@ fn result(ui: &mut Ui, store: &mut Library, model: &Discovered) {
             t("Clasificación orientativa del centro de la foto. Requiere revisión."),
         );
     } else {
-        ui.label(format!("{}  {}", m.boxes.len(), t("detecciones")));
+        let label = if model.spec.output_format == "deepforest" {
+            "copas candidatas · sin revisar"
+        } else {
+            "detecciones"
+        };
+        ui.label(format!("{}  {}", m.boxes.len(), t(label)));
         if let Some(min) = m.greenness.iter().flatten().min_by(|a, b| a.total_cmp(b)) {
             let note = t("El verdor varía con la luz y la especie.");
             ui.colored_label(MUT, format!("ExG min {min:.1}   ·   {note}"));

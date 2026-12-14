@@ -1660,3 +1660,16 @@ Plan guardado	Plan saved	Plan enregistré	Plan gespeichert	План сохран
 Relieve DEM guardado: ~	Terrain saved: ~	Relief enregistré : ~	Geländedaten gespeichert: ~	Рельеф сохранён: ~	Relleu DEM desat: ~	地形已保存：~
 ~ teselas Terrarium	~ Terrarium tiles	~ tuiles Terrarium	~ Terrarium-Kacheln	~ тайлов Terrarium	~ tessel·les Terrarium	~ 个 Terrarium 瓦片
 Regional	Regional	Régional	Regional	Обзор	Regional	区域
+Cobertura verde · ExG	Green cover · ExG	Couverture verte · ExG	Grünanteil · ExG	Зелёный покров · ExG	Cobertura verda · ExG	绿色覆盖 · ExG
+Mide el color de la ortofoto en celdas de 64 × 64 px. La luz y las sombras afectan al resultado.	Measures colour in 64 × 64 px orthophoto cells. Lighting and shadows affect the result.	Mesure la couleur de l’orthophoto par cellules de 64 × 64 px. L’éclairage et les ombres influencent le résultat.	Misst die Farbe des Orthofotos in 64 × 64 px großen Zellen. Licht und Schatten beeinflussen das Ergebnis.	Цвет ортофото измеряется в ячейках 64 × 64 пикселя. Свет и тени влияют на результат.	Mesura el color de l’ortofoto en cel·les de 64 × 64 px. La llum i les ombres afecten el resultat.	按 64 × 64 像素网格测量正射影像的颜色。光照和阴影会影响结果。
+Selecciona una ortofoto	Select an orthophoto	Sélectionnez une orthophoto	Orthofoto auswählen	Выберите ортофото	Selecciona una ortofoto	选择正射影像
+Analizar ortofoto	Analyse orthophoto	Analyser l’orthophoto	Orthofoto analysieren	Анализ ортофото	Analitza l’ortofoto	分析正射影像
+Centra el mapa en una ortofoto descargada.	Centre the map on a downloaded orthophoto.	Centrez la carte sur une orthophoto téléchargée.	Karte auf ein geladenes Orthofoto zentrieren.	Поместите загруженное ортофото в центр карты.	Centra el mapa en una ortofoto descarregada.	将地图中心移到已下载的正射影像上。
+Descargar ortofoto	Download orthophoto	Télécharger l’orthophoto	Orthofoto laden	Скачать ортофото	Descarrega l’ortofoto	下载正射影像
+~ de ~ celdas verdes	~ of ~ cells are green	~ cellules vertes sur ~	~ von ~ Zellen sind grün	Зелёных ячеек ~ из ~	~ de ~ cel·les verdes	绿色网格 ~ 个，共 ~ 个
+Lado de celda	Cell width	Largeur de cellule	Zellbreite	Ширина ячейки	Costat de cel·la	网格边长
+Ocultar capa	Hide layer	Masquer le calque	Ebene ausblenden	Скрыть слой	Amaga la capa	隐藏图层
+Árboles sin evaluar. Para buscar copas, prueba DeepForest con una foto en F2.	Tree count not assessed. To find crowns, try DeepForest on a photo in F2.	Nombre d’arbres non évalué. Pour repérer les houppiers, testez DeepForest sur une photo dans F2.	Baumzahl nicht ermittelt. Zum Erkennen von Kronen DeepForest mit einem Foto unter F2 testen.	Подсчёт деревьев не проводился. Для поиска крон откройте фото в DeepForest через F2.	Arbres sense avaluar. Per buscar capçades, prova DeepForest amb una foto a F2.	未统计树木。要查找树冠，请在 F2 中使用 DeepForest 分析照片。
+copas candidatas · sin revisar	candidate crowns · unreviewed	houppiers potentiels · à vérifier	mögliche Baumkronen · ungeprüft	возможные кроны · без проверки	capçades candidates · sense revisar	候选树冠 · 未复核
+Error en análisis forestal	Vegetation analysis failed	Échec de l’analyse de la végétation	Vegetationsanalyse fehlgeschlagen	Ошибка анализа растительности	Error en l’anàlisi de vegetació	植被分析失败
+Analizando…	Analysing…	Analyse…	Analyse läuft…	Анализ…	Analitzant…	正在分析…

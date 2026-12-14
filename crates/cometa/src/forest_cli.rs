@@ -59,7 +59,7 @@ pub fn run(args: &[String]) -> i32 {
         Ok(analysis) => {
             let stats = &analysis.index_stats;
             println!(
-                "Analizados {} árboles en {}",
+                "{} copas candidatas sin revisar en {}",
                 analysis.crowns_count, analysis.name
             );
             if let (Some(min), Some(median), Some(max)) = (stats.min, stats.median, stats.max) {

@@ -48,8 +48,40 @@ impl Crown {
     }
 }
 
+/// Optional claims from an imported file. They are never inferred from
+/// the filename, nor treated as validation of the model or the tree count.
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct PredictionSource {
+    pub method: Option<String>,
+    pub model: Option<String>,
+    pub revision: Option<String>,
+    pub sha256: Option<String>,
+}
+impl PredictionSource {
+    fn from_json(data: &serde_json::Value) -> Self {
+        let field = |key: &str| {
+            data.get(key)
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && s.len() <= 160 && !s.chars().any(char::is_control))
+                .map(String::from)
+        };
+        Self {
+            method: field("method"),
+            model: field("model"),
+            revision: field("revision"),
+            sha256: field("sha256")
+                .filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit())),
+        }
+    }
+}
+
 /// Lee un JSON de detecciones (DeepForest o formato propio).
 pub fn load_predictions(path: &Path, min_score: f64) -> Result<Vec<Crown>, String> {
+    read_candidates(path, min_score).map(|(items, _)| items)
+}
+
+fn read_candidates(path: &Path, min_score: f64) -> Result<(Vec<Crown>, PredictionSource), String> {
     let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     let data: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
     let detections = match &data {
@@ -105,7 +137,7 @@ pub fn load_predictions(path: &Path, min_score: f64) -> Result<Vec<Crown>, Strin
             score,
         ));
     }
-    Ok(crowns)
+    Ok((crowns, PredictionSource::from_json(&data)))
 }
 
 /// Detecciones de un recorte de una hoja grande: desplazamiento del recorte
@@ -221,6 +253,7 @@ pub struct FlightAnalysis {
     pub ir_path: Option<PathBuf>,
     pub world_path: Option<PathBuf>,
     pub predictions_path: Option<PathBuf>,
+    pub prediction_source: PredictionSource,
     pub crowns: Vec<Crown>,
     pub crowns_count: usize,
     pub min_score: f64,
@@ -266,7 +299,7 @@ pub fn analyze_flight(
         None => None,
     };
 
-    let mut crowns = load_predictions(predictions_path, min_score)?;
+    let (mut crowns, prediction_source) = read_candidates(predictions_path, min_score)?;
     if crowns.is_empty() {
         return Err(format!(
             "No hay copas por encima de {min_score}: {}",
@@ -364,6 +397,7 @@ pub fn analyze_flight(
         ir_path: ir_path.map(Path::to_path_buf),
         world_path: world_file,
         predictions_path: Some(predictions_path.to_path_buf()),
+        prediction_source,
         crowns_count: crowns.len(),
         min_score,
         with_ir: ir.is_some(),

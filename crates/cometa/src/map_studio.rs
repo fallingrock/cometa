@@ -7,6 +7,7 @@ use crate::mission::Mission;
 use crate::offline;
 use crate::theme::*;
 use crate::widgets::{self, Kind};
+use cometa_core::atlas::vegetation::{self, GreenCover, VegetationMap};
 use cometa_core::atlas::{
     self,
     cartography::{self, View},
@@ -16,7 +17,6 @@ use cometa_core::atlas::{
     Layer, Point, Sheet, SheetFormat,
 };
 use cometa_core::cred;
-use cometa_core::forest::{self, report as forest_report, FlightAnalysis, TileBoxes};
 use cometa_core::mission_plan::{self, MissionPlan, TerrainProfile, Waypoint};
 use cometa_core::transfer::Transfer;
 use egui::{
@@ -33,9 +33,6 @@ use std::time::Duration;
 const DOCK_W: f32 = 304.0;
 const MAX_TEX_BYTES: usize = 256 * 1024 * 1024;
 const MAX_TEX_SHEETS: usize = 8;
-
-/// Fuente mono embebida para etiquetar copas y leyenda en el PNG de vigor forestal.
-const FOREST_FONT: &[u8] = include_bytes!("../assets/fonts/GeistMono-SemiBold.ttf");
 
 /// Modos del dock derecho del Estudio de Mapas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -226,7 +223,14 @@ struct DemPack {
     path: PathBuf,
     label: String,
 }
-type ForestJob = JoinHandle<Result<(FlightAnalysis, PathBuf, image::RgbImage), String>>;
+type ForestJob = JoinHandle<Result<VegetationMap, String>>;
+
+struct VegetationLayer {
+    sheet: Sheet,
+    cover: GreenCover,
+    png: PathBuf,
+    texture: TextureHandle,
+}
 
 /// Estado completo del Estudio de Mapas a pantalla completa.
 pub struct MapStudio {
@@ -274,8 +278,7 @@ pub struct MapStudio {
     relief_job: Option<ReliefJob>,
     /// Análisis forestal 1-clic
     forest_job: Option<ForestJob>,
-    forest_result: Option<(FlightAnalysis, PathBuf)>,
-    forest_tex: Option<(Sheet, TextureHandle)>,
+    forest_result: Option<VegetationLayer>,
     /// Caché GPU LRU de hojas
     tex_cache: SheetTextureCache,
     /// Notificaciones locales del estudio
@@ -354,7 +357,6 @@ impl Default for MapStudio {
             relief_job: None,
             forest_job: None,
             forest_result: None,
-            forest_tex: None,
             tex_cache: SheetTextureCache::default(),
             note: String::new(),
             error: String::new(),
@@ -735,25 +737,27 @@ fn poll_studio(app: &mut CometaApp, ctx: &egui::Context, home_fix: Option<[f64; 
                 .join()
                 .unwrap_or_else(|_| Err("Error en análisis forestal".into()))
             {
-                Ok((analysis, png_path, rgb)) => {
+                Ok(VegetationMap {
+                    sheet,
+                    cover,
+                    png,
+                    rgb,
+                }) => {
                     let max_side = ctx.input(|i| i.max_texture_side).max(1024) as u32;
                     let (w, h, raw) = fit_rgb(rgb, max_side);
                     let tex = ctx.load_texture(
-                        "studio-forest-vigor",
+                        "studio-exg",
                         egui::ColorImage::from_rgb([w, h], &raw),
                         egui::TextureOptions::LINEAR,
                     );
-                    let (bajo, medio, alto) = analysis.vigor_counts;
-                    let summary = format!(
-                        "Bosque: {} copas (alto {alto}, medio {medio}, bajo {bajo})",
-                        analysis.crowns_count
-                    );
-                    if let Some(sheet) = app.missions.map.cached_sheets().first().cloned() {
-                        app.map_studio.forest_tex = Some((sheet, tex));
-                    }
-                    app.map_studio.forest_result = Some((analysis, png_path));
+                    app.map_studio.forest_result = Some(VegetationLayer {
+                        sheet,
+                        cover,
+                        png,
+                        texture: tex,
+                    });
                     app.map_studio.error.clear();
-                    app.map_studio.note = summary;
+                    app.map_studio.note.clear();
                 }
                 Err(e) => {
                     app.map_studio.note.clear();
@@ -1003,8 +1007,16 @@ fn draw_canvas(
 
     // 4. Overlay forestal si hay análisis activo en modo Bosque.
     if app.map_studio.mode == StudioMode::Forest {
-        if let Some((sheet, tex)) = &app.map_studio.forest_tex {
-            paint_sheet(&painter, rect, center, span, sheet, tex, Color32::WHITE);
+        if let Some(result) = &app.map_studio.forest_result {
+            paint_sheet(
+                &painter,
+                rect,
+                center,
+                span,
+                &result.sheet,
+                &result.texture,
+                Color32::WHITE,
+            );
         }
     }
 
@@ -2277,147 +2289,112 @@ fn dock_compare(app: &mut CometaApp, ui: &mut Ui) {
 
 fn dock_forest(app: &mut CometaApp, ui: &mut Ui) {
     ui.label(
-        RichText::new(t("Análisis forestal en 1 clic"))
+        RichText::new(t("Cobertura verde · ExG"))
             .font(head(FONT_SUB))
             .color(TXT),
     );
+    ui.label(RichText::new(t("Mide el color de la ortofoto en celdas de 64 × 64 px. La luz y las sombras afectan al resultado.")).font(proportional(FONT_SMALL)).color(MUT));
+    let map = &mut app.missions.map;
+    let selected = vegetation::source(map.cached_sheets(), map.center).cloned();
+    let busy = app.map_studio.forest_job.is_some();
+    if let Some(sheet) = selected {
+        ui.label(
+            RichText::new(format!(
+                "PNOA · {} · {:.2} m/px",
+                sheet.name(),
+                sheet.resolution_m_per_px()
+            ))
+            .font(mono(FONT_LABEL))
+            .color(MUT),
+        );
+        if widgets::pill_button(
+            ui,
+            if busy {
+                "Analizando…"
+            } else {
+                "Analizar ortofoto"
+            },
+            Kind::Primary,
+            !busy,
+        )
+        .clicked()
+        {
+            let root = map.root.clone();
+            app.map_studio.note.clear();
+            app.map_studio.error.clear();
+            app.map_studio.forest_result = None;
+            match std::thread::Builder::new()
+                .name("cometa-exg".into())
+                .spawn(move || vegetation::analyze(sheet, &root))
+            {
+                Ok(job) => app.map_studio.forest_job = Some(job),
+                Err(_) => app.map_studio.error = "Error en análisis forestal".into(),
+            }
+        }
+    } else {
+        ui.colored_label(AMB, t("Centra el mapa en una ortofoto descargada."));
+        if widgets::pill_button(ui, "Descargar ortofoto", Kind::Normal, !busy).clicked() {
+            app.map_studio.base_style = BaseStyle::Aerial;
+            app.map_studio.mode = StudioMode::Download;
+        }
+    }
+    let mut remove = false;
+    if let Some(result) = &app.map_studio.forest_result {
+        let c = &result.cover;
+        widgets::card(ui, G3, G2, |ui| {
+            ui.label(
+                RichText::new(format!(
+                    "{:.1} %  ·  ≈ {:.2} ha",
+                    100. * c.fraction,
+                    c.approximate_area_m2 / 10000.
+                ))
+                .font(head(FONT_TITLE))
+                .color(GRN),
+            );
+            ui.label(
+                RichText::new(crate::i18n::text(format!(
+                    "{} de {} celdas verdes",
+                    c.green_cells, c.total_cells
+                )))
+                .font(head(FONT_SMALL))
+                .color(TXT),
+            );
+            ui.label(
+                RichText::new(format!("{} · ≈ {:.1} m", t("Lado de celda"), c.cell_side_m))
+                    .font(proportional(FONT_SMALL))
+                    .color(MUT),
+            );
+            ui.label(
+                RichText::new(format!("PNOA · {}", result.sheet.name()))
+                    .font(mono(FONT_LABEL))
+                    .color(MUT),
+            );
+            ui.horizontal_wrapped(|ui| {
+                if widgets::pill_button(ui, "Centrar", Kind::Normal, true).clicked() {
+                    map.center = result.sheet.center;
+                    map.span = result.sheet.span * 1.15;
+                    map.frame_track = false;
+                }
+                if widgets::pill_button(ui, "Abrir mapa PNG", Kind::Normal, true).clicked() {
+                    open_path(&result.png);
+                }
+                if widgets::pill_button(ui, "JSON", Kind::Normal, true).clicked() {
+                    open_path(&result.png.with_extension("json"));
+                }
+                remove = widgets::pill_button(ui, "Ocultar capa", Kind::Ghost, true).clicked();
+            });
+        });
+    }
+    if remove {
+        app.map_studio.forest_result = None;
+    }
     ui.label(
         RichText::new(t(
-            "Segmenta copas sobre la hoja activa, calcula vigor relativo (ExG) y genera mapa PNG con leyenda.",
+            "Árboles sin evaluar. Para buscar copas, prueba DeepForest con una foto en F2.",
         ))
         .font(proportional(FONT_SMALL))
         .color(MUT),
     );
-
-    let first_sheet = app.missions.map.cached_sheets().first().cloned();
-    let busy = app.map_studio.forest_job.is_some();
-    if widgets::pill_button(
-        ui,
-        if busy {
-            "Analizando…"
-        } else {
-            "Analizar hoja activa"
-        },
-        Kind::Primary,
-        first_sheet.is_some() && !busy,
-    )
-    .clicked()
-    {
-        if let Some(sheet) = first_sheet {
-            let root = app.missions.map.root.clone();
-            app.map_studio.forest_job = Some(std::thread::spawn(move || {
-                run_forest_analysis(&sheet, &root)
-            }));
-        }
-    }
-
-    if let Some((analysis, png_path)) = &app.map_studio.forest_result {
-        let (bajo, medio, alto) = analysis.vigor_counts;
-        widgets::card(ui, G3, G2, |ui| {
-            ui.label(
-                RichText::new(format!("{} copas detectadas", analysis.crowns_count))
-                    .font(head(FONT_TITLE))
-                    .color(TXT),
-            );
-            ui.label(
-                RichText::new(format!("Alto: {alto} · Medio: {medio} · Bajo: {bajo}"))
-                    .font(mono(FONT_MONO_DATA))
-                    .color(GRN),
-            );
-            if widgets::pill_button(ui, "Abrir mapa PNG", Kind::Normal, true).clicked() {
-                open_path(png_path);
-            }
-        });
-    }
-}
-
-/// Ejecuta el análisis forestal sobre una hoja cacheada: genera parches de copa,
-/// aplica `analyze_sheet_tiled`, calcula vigor ExG + georreferenciación EPSG:3857→WGS84
-/// y renderiza el PNG etiquetado con `GeistMono-SemiBold.ttf`.
-fn run_forest_analysis(
-    sheet: &Sheet,
-    root: &Path,
-) -> Result<(FlightAnalysis, PathBuf, image::RgbImage), String> {
-    let out_dir = atlas::default_exports_dir(root).join("forest");
-    std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
-    let fmt = sheet.effective_format();
-    let exported = out_dir.join(format!("{}.{}", sheet.cache_key(), fmt.ext()));
-    atlas::export_sheet(root, sheet, &exported, fmt)?;
-    let rgb = image::open(&exported).map_err(|e| e.to_string())?.to_rgb8();
-    let (w, h) = rgb.dimensions();
-
-    // Rejilla de teselas 64×64 para extraer candidatos de copa vegetal (ExG > umbral)
-    // y fusionarlos con `analyze_sheet_tiled` (NMS entre teselas).
-    let cell = 64u32;
-    let mut tile_boxes = Vec::new();
-    for y0 in (0..h).step_by(cell as usize) {
-        for x0 in (0..w).step_by(cell as usize) {
-            let x1 = (x0 + cell).min(w);
-            let y1 = (y0 + cell).min(h);
-            let mut green_sum = 0.0f64;
-            let mut n = 0.0f64;
-            for y in (y0..y1).step_by(4) {
-                for x in (x0..x1).step_by(4) {
-                    let p = rgb.get_pixel(x, y).0;
-                    let exg = 2.0 * p[1] as f64 - p[0] as f64 - p[2] as f64;
-                    green_sum += exg;
-                    n += 1.0;
-                }
-            }
-            let mean_exg = if n > 0.0 { green_sum / n } else { 0.0 };
-            if mean_exg > 18.0 {
-                let score = ((mean_exg - 18.0) / 80.0).clamp(0.35, 0.99);
-                tile_boxes.push(TileBoxes {
-                    x0,
-                    y0,
-                    boxes: vec![(
-                        2.0,
-                        2.0,
-                        (x1 - x0).saturating_sub(2) as f64,
-                        (y1 - y0).saturating_sub(2) as f64,
-                        score,
-                    )],
-                });
-            }
-        }
-    }
-
-    let crowns = forest::analyze_sheet_tiled(&tile_boxes, 0.30, 0.45);
-    if crowns.is_empty() {
-        return Err("No se detectaron copas vegetales claras en esta hoja".into());
-    }
-    let preds_path = out_dir.join(format!("preds-{}.json", sheet.cache_key()));
-    let preds_json: Vec<_> = crowns
-        .iter()
-        .map(|c| {
-            serde_json::json!({
-                "xmin": c.bbox_px.0,
-                "ymin": c.bbox_px.1,
-                "xmax": c.bbox_px.2,
-                "ymax": c.bbox_px.3,
-                "score": c.score,
-            })
-        })
-        .collect();
-    std::fs::write(
-        &preds_path,
-        serde_json::to_string(&preds_json).map_err(|e| e.to_string())?,
-    )
-    .map_err(|e| e.to_string())?;
-
-    let analysis = forest::analyze_flight(
-        &exported,
-        None,
-        None,
-        &preds_path,
-        0.30,
-        Some(sheet.layer.label()),
-    )?;
-    let png_path = out_dir.join(format!("vigor-{}.png", sheet.cache_key()));
-    forest_report::render_vigor_png_with_font(&analysis, &png_path, Some(FOREST_FONT))
-        .map_err(|e| e.to_string())?;
-    let out_rgb = image::open(&png_path).map_err(|e| e.to_string())?.to_rgb8();
-    Ok((analysis, png_path, out_rgb))
 }
 
 fn list_dem_packs(maps_dir: &Path) -> Vec<DemPack> {

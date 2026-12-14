@@ -3,6 +3,7 @@ pub mod cartography;
 pub mod dem;
 pub mod mosaic;
 pub mod packs;
+pub mod vegetation;
 use futures::StreamExt as _;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};

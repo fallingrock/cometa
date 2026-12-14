@@ -21,14 +21,24 @@ fn fmt_fixed(value: f64, digits: usize) -> String {
     format!("{value:.digits$}")
 }
 
+fn basename(path: &Path) -> String {
+    path.file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned()
+}
+
 pub fn write_summary(analysis: &FlightAnalysis, path: &Path) -> std::io::Result<PathBuf> {
     let stats = &analysis.index_stats;
     let payload = serde_json::json!({
         "name": analysis.name,
-        "rgb": analysis.rgb_path.display().to_string(),
-        "ir": analysis.ir_path.as_ref().map(|p| p.display().to_string()),
-        "world": analysis.world_path.as_ref().map(|p| p.display().to_string()),
-        "predictions": analysis.predictions_path.as_ref().map(|p| p.display().to_string()),
+        "rgb": basename(&analysis.rgb_path),
+        "ir": analysis.ir_path.as_ref().map(|p| basename(p)),
+        "world": analysis.world_path.as_ref().map(|p| basename(p)),
+        "predictions": analysis.predictions_path.as_ref().map(|p| basename(p)),
+        "prediction_source":analysis.prediction_source,
+        "review_status":"unreviewed",
+        "confirmed_tree_count":null,
         "stats": {
             "crowns": analysis.crowns_count,
             "min_score": analysis.min_score,
@@ -53,7 +63,7 @@ pub fn write_summary(analysis: &FlightAnalysis, path: &Path) -> std::io::Result<
 
 pub fn write_csv(analysis: &FlightAnalysis, path: &Path) -> std::io::Result<PathBuf> {
     let mut out = String::from(
-        "id,score,xmin,ymin,xmax,ymax,ndvi_mean,ndvi_p25,exg_mean,health_score,vigor,center_lon,center_lat,bbox_area_m2\n",
+        "id,score,xmin,ymin,xmax,ymax,ndvi_mean,ndvi_p25,exg_mean,health_score,vigor,center_lon,center_lat,bbox_area_m2,review_status\n",
     );
     for crown in &analysis.crowns {
         let (xmin, ymin, xmax, ymax) = crown.bbox_px;
@@ -72,6 +82,7 @@ pub fn write_csv(analysis: &FlightAnalysis, path: &Path) -> std::io::Result<Path
             fmt(crown.center_lon, 8),
             fmt(crown.center_lat, 8),
             fmt(crown.area_m2, 1),
+            "unreviewed".into(),
         ];
         out.push_str(&cells.join(","));
         out.push('\n');
@@ -91,6 +102,7 @@ pub fn write_geojson(analysis: &FlightAnalysis, path: &Path) -> std::io::Result<
                 "geometry": {"type": "Polygon", "coordinates": [polygon]},
                 "properties": {
                     "id": crown.id,
+                    "review_status":"unreviewed",
                     "score": (crown.score * 1e4).round() / 1e4,
                     "ndvi_mean": crown.ndvi_mean,
                     "ndvi_p25": crown.ndvi_p25,
@@ -105,7 +117,7 @@ pub fn write_geojson(analysis: &FlightAnalysis, path: &Path) -> std::io::Result<
             }))
         })
         .collect();
-    let payload = serde_json::json!({"type": "FeatureCollection", "features": features});
+    let payload = serde_json::json!({"type": "FeatureCollection", "features": features, "prediction_source":analysis.prediction_source});
     std::fs::write(path, serde_json::to_string_pretty(&payload)?)?;
     Ok(path.to_path_buf())
 }
@@ -409,21 +421,24 @@ th{{background:#f1f5f9}} img{{max-width:100%;border-radius:10px;border:1px solid
 .note{{color:#64748b;font-size:13px;margin-top:16px}}\
 </style></head><body>\
 <h1>Análisis forestal · {name}</h1>\
+<div class='sub'>Método declarado · {method} · {model}</div>\
 <div class='sub'>RGB: {rgb} · IR: {ir} · índice: {index}</div>\
 <div class='cards'>\
-<div class='card'><b>{crowns}</b><span>copas</span></div>\
+<div class='card'><b>{crowns}</b><span>copas candidatas · sin revisar</span></div>\
 <div class='card'><b>{median}</b><span>mediana del índice</span></div>\
 <div class='card'><b>{bajo}</b><span>vigor bajo</span></div>\
 <div class='card'><b>{medio}</b><span>vigor medio</span></div>\
 <div class='card'><b>{alto}</b><span>vigor alto</span></div>\
-<div class='card'><b>{area}</b><span>m² de copa</span></div>\
+<div class='card'><b>{area}</b><span>m² de cajas</span></div>\
 </div>",
         name = html_escape(&analysis.name),
-        rgb = html_escape(&analysis.rgb_path.display().to_string()),
+        method=html_escape(analysis.prediction_source.method.as_deref().unwrap_or("desconocido")),
+        model=html_escape(analysis.prediction_source.model.as_deref().unwrap_or("modelo desconocido")),
+        rgb = html_escape(&basename(&analysis.rgb_path)),
         ir = analysis
             .ir_path
             .as_ref()
-            .map(|p| html_escape(&p.display().to_string()))
+            .map(|p| html_escape(&basename(p)))
             .unwrap_or_else(|| "no".into()),
         index = analysis.health_index.to_uppercase(),
         crowns = analysis.crowns_count,
@@ -493,6 +508,29 @@ mod tests {
     /// Fuente real del repo (la que usa la UI para este mismo render).
     const FONT: &[u8] = include_bytes!("../../../cometa/assets/fonts/GeistMono-SemiBold.ttf");
 
+    #[test]
+    fn old_predictions_remain_unreviewed_without_an_invented_method() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = analysis(dir.path(), &[Some("alto")]);
+        let out = write_all(&a, dir.path()).unwrap();
+        let html = std::fs::read_to_string(&out["html"]).unwrap();
+        assert!(html.contains("desconocido") && html.contains("sin revisar"));
+        assert!(!html.contains(&dir.path().to_string_lossy().to_string()));
+        let path = dir.path().join("metadata.json");
+        write_summary(&a, &path).unwrap();
+        let json: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        assert_eq!(json["review_status"], "unreviewed");
+        assert!(
+            json["confirmed_tree_count"].is_null() && json["prediction_source"]["method"].is_null()
+        );
+        let meta = serde_json::json!({"model":"DeepForest","revision":"1234","method":"detector","sha256":"invalid"});
+        let src = crate::forest::PredictionSource::from_json(&meta);
+        assert!(src.sha256.is_none());
+        assert_eq!(src.model.as_deref(), Some("DeepForest"));
+        assert_eq!(src.revision.as_deref(), Some("1234"));
+    }
+
     fn analysis(dir: &Path, vigors: &[Option<&str>]) -> FlightAnalysis {
         let rgb = dir.join("ortho.png");
         image::RgbImage::from_pixel(120, 120, image::Rgb([90, 120, 70]))
@@ -515,6 +553,7 @@ mod tests {
             ir_path: None,
             world_path: None,
             predictions_path: None,
+            prediction_source: Default::default(),
             crowns_count: crowns.len(),
             min_score: 0.3,
             with_ir: false,
