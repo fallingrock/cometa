@@ -363,10 +363,7 @@ impl DriverSession for CrsfSession {
     }
 
     fn request_land(&self) {
-        self.shared
-            .controls
-            .lock()
-            .unwrap()
+        crate::sync::lock(&self.shared.controls)
             .pending
             .push(crate::drivers::neo::Action::Land);
     }

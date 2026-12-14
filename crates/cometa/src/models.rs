@@ -534,7 +534,7 @@ pub fn store(app: &mut CometaApp, ui: &mut Ui) {
         // no le decía nada útil al piloto y ocupaba sitio en todas las pantallas.
         if let Some(cap) = app.library.capacity {
             let free_gb = cap.free as f64 / 1e9;
-            if cap.free > 0 && free_gb < 2.0 {
+            if cap.free > 0 && free_gb < 1.0 {
                 widgets::chip(
                     ui,
                     &crate::i18n::text(format!("Poca RAM libre: {:.1} GB", free_gb)),

@@ -351,6 +351,12 @@ pub struct CometaApp {
     pub batt_new_name: String,
     pub batt_new_cells: u8,
     pub batt_new_mah: u32,
+    prev_airborne: bool,
+    prev_link_lost: bool,
+    prev_low_batt: bool,
+    prev_terrain_warn: bool,
+    real_flight_started: Option<Instant>,
+    real_flight_min_cell_mv: Option<u32>,
     pub recorder: crate::record::Recorder,
     pub layout: crate::layout::Editor,
     /// Pilot position, the drone's last known one and the HUD minimap.
@@ -616,6 +622,12 @@ impl CometaApp {
             batt_new_name: String::new(),
             batt_new_cells: 2,
             batt_new_mah: 1435,
+            prev_airborne: false,
+            prev_link_lost: false,
+            prev_low_batt: false,
+            prev_terrain_warn: false,
+            real_flight_started: None,
+            real_flight_min_cell_mv: None,
             recorder: crate::record::Recorder::default(),
             layout: crate::layout::Editor::load(),
             tracker,
@@ -956,6 +968,7 @@ impl CometaApp {
         }
         self.was_recording = recording;
         self.tick_force_hold();
+        self.tick_flight_alerts_and_batteries();
         // Cierre pedido por la ventana: en vuelo se confirma.
         if ctx.input(|i| i.viewport().close_requested()) && !self.exit_ok {
             if self.maybe_flying() {
@@ -1035,6 +1048,92 @@ impl CometaApp {
                 }
             }
         }
+    }
+
+    fn play_cue(&self, cue: cometa_core::audio::AlertCue) {
+        if self.settings.alert_sound {
+            cometa_core::audio::play(cue, self.settings.sound_volume);
+        }
+    }
+
+    /// Dispara alertas sonoras por flanco (sin repetir) y anota automáticamente
+    /// un ciclo de batería (con mínima por celda) al terminar cada vuelo real.
+    fn tick_flight_alerts_and_batteries(&mut self) {
+        use cometa_core::audio::AlertCue;
+        use cometa_core::link_health::LinkQuality;
+
+        let airborne = self.flying();
+        let is_real = self.demo.is_none() && !self.dry;
+
+        if airborne && !self.prev_airborne {
+            self.play_cue(AlertCue::Takeoff);
+            if is_real {
+                self.real_flight_started = Some(Instant::now());
+                self.real_flight_min_cell_mv = None;
+            }
+        }
+        if airborne && is_real && self.real_flight_started.is_some() {
+            if let Some(b) = self.snapshot.batt {
+                if b.voltage_mv > 1500 {
+                    let pack_cells = self
+                        .batteries
+                        .active()
+                        .map(|p| p.cells)
+                        .filter(|&c| c > 0)
+                        .or_else(|| (b.cells > 0).then_some(b.cells))
+                        .unwrap_or_else(|| ((b.voltage_mv + 2100) / 4200).clamp(1, 6) as u8);
+                    let cell_mv = b.voltage_mv / u32::from(pack_cells);
+                    if cell_mv > 1500 && cell_mv < 4600 {
+                        self.real_flight_min_cell_mv = Some(
+                            self.real_flight_min_cell_mv
+                                .map_or(cell_mv, |prev| prev.min(cell_mv)),
+                        );
+                    }
+                }
+            }
+        }
+        if !airborne && self.prev_airborne {
+            self.play_cue(AlertCue::Landing);
+            if let Some(started) = self.real_flight_started.take() {
+                let min_mv = self.real_flight_min_cell_mv.take();
+                if started.elapsed() >= Duration::from_secs(5) {
+                    if let Some(active_id) = self.batteries.active_id.clone() {
+                        if self.batteries.log_cycle(&active_id, min_mv) {
+                            let _ = self.batteries.save(&cometa_core::cred::config_dir());
+                            self.revisions.bump_batteries();
+                        }
+                    }
+                }
+            }
+        }
+        self.prev_airborne = airborne;
+
+        let link_lost = self.demo.is_none()
+            && matches!(self.snapshot.stage, Stage::Live | Stage::Error)
+            && self
+                .snapshot
+                .link_health
+                .as_ref()
+                .is_some_and(|h| h.quality == LinkQuality::Poor);
+        if link_lost && !self.prev_link_lost {
+            self.play_cue(AlertCue::LinkLost);
+        }
+        self.prev_link_lost = link_lost;
+
+        let low_batt = self
+            .snapshot
+            .batt
+            .is_some_and(|b| b.soc > 0 && b.soc <= self.settings.batt_land_soc.saturating_add(5));
+        if low_batt && !self.prev_low_batt {
+            self.play_cue(AlertCue::LowBattery);
+        }
+        self.prev_low_batt = low_batt;
+
+        let terrain_warn = !self.map_studio.clearance_warnings.is_empty();
+        if terrain_warn && !self.prev_terrain_warn {
+            self.play_cue(AlertCue::Terrain);
+        }
+        self.prev_terrain_warn = terrain_warn;
     }
 
     fn drain_log(&mut self) {
@@ -2859,6 +2958,7 @@ impl CometaApp {
             }
         }
         if new_count > 0 {
+            self.play_cue(cometa_core::audio::AlertCue::Fauna);
             self.toast(
                 format!(
                     "VISIÓN: {new_count} {} · foto guardada",

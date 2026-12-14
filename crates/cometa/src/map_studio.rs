@@ -373,11 +373,10 @@ impl MapStudio {
         self.open = !self.open;
     }
 
-    /// Elevación MSL en (lat, lon) si hay DEM local cargado.
+    /// Elevación MSL en (lat, lon) si hay DEM local cargado (incluyendo 0 m MSL en costa).
     pub fn elevation_m(&mut self, lat: f64, lon: f64) -> Option<f64> {
         let store = self.dem_store.as_mut()?;
-        let e = store.elevation_m(lat, lon);
-        (e.is_finite() && e != 0.0).then_some(e)
+        store.sample_elevation(lat, lon).filter(|e| e.is_finite())
     }
 
     /// Recalcula perfil de elevación y avisos de despeje sobre el DEM local.
@@ -1166,14 +1165,38 @@ fn draw_top_bar(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
 /// centro actual, muestra justo encima un botón de 1 clic para acercar o cargar 4K.
 fn draw_style_switcher(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect) {
     let pill_h = CONTROL_H_SM + SPACE_1 * 2.0 + 2.0;
-    let bar_w = (canvas_rect.width() - SPACE_6 * 2.0).clamp(260.0, 384.0);
+    // Mide el ancho exacto de los 5 botones traducidos para que nunca parta en
+    // dos filas ni se recorte en idiomas más largos (EN/DE/FR/RU).
+    let painter = ui.painter_at(canvas_rect);
+    let spacing = ui.spacing().item_spacing.x.max(SPACE_2);
+    let labels = [
+        BaseStyle::Vector.label(),
+        BaseStyle::Satellite.label(),
+        BaseStyle::Aerial.label(),
+        BaseStyle::Topo.label(),
+        "Relieve",
+    ];
+    let needed_w: f32 = labels
+        .iter()
+        .map(|lbl| {
+            let tw = painter
+                .layout_no_wrap(t(lbl).to_string(), medium(FONT_SMALL), HUD_TXT)
+                .size()
+                .x;
+            tw + SPACE_3 * 2.0 + 8.0
+        })
+        .sum::<f32>()
+        + spacing * (labels.len().saturating_sub(1) as f32)
+        + SPACE_2 * 2.0
+        + 12.0;
+    let max_bar_w = (canvas_rect.width() - 68.0 - SPACE_3 * 2.0).max(260.0);
+    let bar_w = needed_w.min(max_bar_w);
     let y_bottom = canvas_rect.max.y - pill_h - SPACE_3;
     // Centrada en el espacio libre entre las coordenadas (izq.) y la pila (der.).
-    let x_left = if canvas_rect.width() >= 760.0 {
-        (canvas_rect.center().x - bar_w * 0.5 + 48.0).min(canvas_rect.max.x - bar_w - 64.0)
-    } else {
-        (canvas_rect.max.x - bar_w - 64.0).max(canvas_rect.min.x + SPACE_3)
-    };
+    let right_limit = canvas_rect.max.x - 66.0;
+    let left_limit = canvas_rect.min.x + SPACE_3;
+    let ideal_left = (canvas_rect.min.x + 210.0 + right_limit - bar_w) * 0.5;
+    let x_left = ideal_left.min(right_limit - bar_w).max(left_limit);
     let bar_rect = Rect::from_min_size(Pos2::new(x_left, y_bottom), Vec2::new(bar_w, pill_h));
 
     // Píldora de acción rápida si el estilo elegido no está en caché en esta zona.

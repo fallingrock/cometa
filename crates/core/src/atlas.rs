@@ -309,23 +309,28 @@ impl Sheet {
                     return Err("Sin cartografía en esta zona".into());
                 }
                 let mut encoded = std::io::Cursor::new(Vec::new());
-                canvas
-                    .write_to(
-                        &mut encoded,
-                        match self.effective_format() {
-                            SheetFormat::Jpeg => image::ImageFormat::Jpeg,
-                            SheetFormat::Png => image::ImageFormat::Png,
-                        },
-                    )
-                    .map_err(|e| e.to_string())?;
+                match self.effective_format() {
+                    SheetFormat::Jpeg => {
+                        let mut enc =
+                            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut encoded, 90);
+                        enc.encode_image(&canvas).map_err(|e| e.to_string())?;
+                    }
+                    SheetFormat::Png => {
+                        canvas
+                            .write_to(&mut encoded, image::ImageFormat::Png)
+                            .map_err(|e| e.to_string())?;
+                    }
+                }
                 (canvas, encoded.into_inner())
             };
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
             let base = self.base(dir);
             let tmp = base.with_extension("part");
             std::fs::write(&tmp, &saved).map_err(|e| e.to_string())?;
-            crate::update::rename_retry(&tmp, &base.with_extension("map"))
-                .map_err(|e| e.to_string())?;
+            if let Err(e) = crate::update::rename_retry(&tmp, &base.with_extension("map")) {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(e.to_string());
+            }
             let mut meta = self.clone();
             meta.bytes = Some(saved.len() as u64);
             meta.downloaded_at = Some(now_unix_s());

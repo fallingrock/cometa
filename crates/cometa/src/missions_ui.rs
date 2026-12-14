@@ -7,7 +7,7 @@ use crate::mission::{self, Mission};
 use crate::theme::*;
 use crate::widgets::{self, Kind};
 use cometa_core::atlas;
-use egui::{Color32, Rect, RichText, ScrollArea, Ui, UiBuilder, Vec2};
+use egui::{Color32, RichText, ScrollArea, Ui, UiBuilder, Vec2};
 
 /// Ancho a partir del cual hay columna maestra a la izquierda.
 const MASTER_W: f32 = 280.0;
@@ -18,28 +18,47 @@ pub fn history(app: &mut CometaApp, ui: &mut Ui) {
     if app.journal.live.is_none() {
         app.missions.following = false;
     }
-    let wide = ui.available_width() >= MASTER_BREAK;
-    if wide {
-        // Maestro a la izquierda (columna fija) y detalle a la derecha con horizontal_top.
-        let total = ui.available_width();
-        let avail_h = ui.available_height();
-        ui.horizontal_top(|ui| {
-            ui.allocate_ui_with_layout(
-                Vec2::new(MASTER_W, avail_h),
-                egui::Layout::top_down(egui::Align::Min),
-                |ui| master(app, ui),
-            );
-            ui.add_space(SPACE_3);
-            ui.allocate_ui_with_layout(
-                Vec2::new((total - MASTER_W - SPACE_3).max(240.0), avail_h),
-                egui::Layout::top_down(egui::Align::Min),
-                |ui| detail(app, ui),
-            );
+    if app.journal.live.is_none() && app.missions.history.is_empty() && !app.missions.is_loading() {
+        widgets::section(ui, "Historial de misiones", |ui| {
+            ui.label(t(
+                "Abre un CSV o conecta una fuente de vídeo para registrar tu primera sesión.",
+            ));
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+                if widgets::pill_button(ui, "Preparar mapas sin conexión", Kind::Primary, true)
+                    .clicked()
+                {
+                    app.missions.page = crate::atlas_ui::Page::Map;
+                }
+                if widgets::pill_button(ui, "Actualizar", Kind::Ghost, true).clicked() {
+                    app.missions.refresh = true;
+                }
+            });
         });
     } else {
-        master(app, ui);
-        ui.add_space(SPACE_2);
-        detail(app, ui);
+        let wide = ui.available_width() >= MASTER_BREAK;
+        if wide {
+            // Maestro a la izquierda (columna fija) y detalle a la derecha con horizontal_top.
+            let total = ui.available_width();
+            let avail_h = ui.available_height();
+            ui.horizontal_top(|ui| {
+                ui.allocate_ui_with_layout(
+                    Vec2::new(MASTER_W, avail_h),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| master(app, ui),
+                );
+                ui.add_space(SPACE_3);
+                ui.allocate_ui_with_layout(
+                    Vec2::new((total - MASTER_W - SPACE_3).max(240.0), avail_h),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| detail(app, ui),
+                );
+            });
+        } else {
+            master(app, ui);
+            ui.add_space(SPACE_2);
+            detail(app, ui);
+        }
     }
     if !app.missions.message.is_empty() {
         ui.colored_label(AMB, app.missions.message.clone());
@@ -64,9 +83,10 @@ fn master(app: &mut CometaApp, ui: &mut Ui) {
             app.missions.map.fit(&live);
         }
     }
-    ui.horizontal_wrapped(|ui| {
+    ui.horizontal(|ui| {
         ui.spacing_mut().interact_size.y = CONTROL_H_SM;
-        widgets::text_field(ui, &mut app.mission_query, "Buscar misión…", f32::INFINITY)
+        let query_w = (ui.available_width() - 92.0 - SPACE_2).max(110.0);
+        widgets::text_field(ui, &mut app.mission_query, "Buscar misión…", query_w)
             .on_hover_text(t("Filtra por fecha o fuente"));
         if widgets::pill_button(ui, "Actualizar", Kind::Ghost, true).clicked() {
             app.missions.refresh = true;
@@ -285,12 +305,7 @@ fn detail(app: &mut CometaApp, ui: &mut Ui) {
             );
             // ---- Vista previa del mapa (clic para abrirlo) ----
             if m.points().next().is_some() {
-                let resp = ui.allocate_rect(
-                    Rect::from_min_size(ui.cursor().min, Vec2::new(ui.available_width(), 210.0)),
-                    egui::Sense::click(),
-                );
-                app.missions.map.draw(ui, Some(&m), 210., false);
-                if resp.clicked() {
+                if app.missions.map.draw(ui, Some(&m), 210., false).clicked() {
                     app.missions.page = crate::atlas_ui::Page::Map;
                     app.missions.map.fit(&m);
                 }
@@ -334,16 +349,17 @@ fn gallery(app: &mut CometaApp, ui: &mut Ui, m: &Mission) {
         }
     });
     let filter = app.mission_filter.clone();
-    let keep = |p: &mission::Photo| match filter.as_str() {
-        "Fauna" => p.confidence.is_some(),
-        "Incendio" => {
-            p.model.to_lowercase().contains("fire") || p.model.to_lowercase().contains("smoke")
+    let keep = |p: &mission::Photo| {
+        let model = p.model.to_lowercase();
+        let is_fire = model.contains("fire") || model.contains("smoke");
+        let is_tree = model.contains("tree") || model.contains("forest");
+        match filter.as_str() {
+            "Fauna" => p.confidence.is_some() && !is_fire && !is_tree,
+            "Incendio" => is_fire,
+            "Copas" => is_tree,
+            "Manual" => p.confidence.is_none(),
+            _ => true,
         }
-        "Copas" => {
-            p.model.to_lowercase().contains("tree") || p.model.to_lowercase().contains("forest")
-        }
-        "Manual" => p.confidence.is_none(),
-        _ => true,
     };
     let tiles: Vec<_> = app
         .missions

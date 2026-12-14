@@ -100,3 +100,96 @@ fn demo_ui_strings_exist_in_all_seven_languages_with_aligned_english() {
         );
     }
 }
+
+fn matches_template(tpl: &str, s: &str) -> bool {
+    let parts: Vec<&str> = tpl.split('~').collect();
+    if parts.len() < 2 {
+        return tpl == s;
+    }
+    let Some(mut rest) = s.strip_prefix(parts[0]) else {
+        return false;
+    };
+    let last = *parts.last().unwrap_or(&"");
+    let Some(stripped) = rest.strip_suffix(last) else {
+        return false;
+    };
+    rest = stripped;
+    for mid in &parts[1..parts.len() - 1] {
+        let Some(pos) = rest.find(mid) else {
+            return false;
+        };
+        rest = &rest[pos + mid.len()..];
+    }
+    true
+}
+
+#[test]
+fn every_literal_t_call_in_cometa_src_exists_in_ui_tsv() {
+    let map = rows();
+    let templates: Vec<&str> = map.keys().copied().filter(|k| k.contains('~')).collect();
+    let src_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut missing = Vec::new();
+    let mut stack = vec![src_dir];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            if path.extension().and_then(|e| e.to_str()) != Some("rs") {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            let prod = text.split("#[cfg(test)]").next().unwrap_or(&text);
+            let bytes = prod.as_bytes();
+            let mut i = 0;
+            while i < bytes.len() {
+                // Busca llamadas literales `t("...")` o `i18n::t("...")`.
+                let is_t_call = (bytes[i] == b't'
+                    && bytes.get(i + 1) == Some(&b'(')
+                    && bytes.get(i + 2) == Some(&b'"'))
+                    && (i == 0 || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_'));
+                if !is_t_call {
+                    i += 1;
+                    continue;
+                }
+                let start = i + 3;
+                let mut j = start;
+                while j < bytes.len() && bytes[j] != b'"' {
+                    if bytes[j] == b'\\' {
+                        j += 2;
+                    } else {
+                        j += 1;
+                    }
+                }
+                if j < bytes.len() {
+                    let lit = &prod[start..j];
+                    if !lit.contains('\\')
+                        && !map.contains_key(lit)
+                        && !templates.iter().any(|tpl| matches_template(tpl, lit))
+                    {
+                        let line = prod[..i].bytes().filter(|&b| b == b'\n').count() + 1;
+                        missing.push(format!(
+                            "{}:{line}: {lit:?}",
+                            path.file_name().unwrap_or_default().to_string_lossy()
+                        ));
+                    }
+                    i = j + 1;
+                } else {
+                    break;
+                }
+            }
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "cadenas pasadas a t(\"...\") sin fila en ui.tsv:\n{}",
+        missing.join("\n")
+    );
+}

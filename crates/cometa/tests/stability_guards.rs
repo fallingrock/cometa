@@ -79,21 +79,79 @@ fn offenders(files: &[(PathBuf, String)], find: impl Fn(&str) -> bool) -> Vec<St
     out
 }
 
-fn mutex_lock_unwrap(line: &str) -> bool {
-    line.contains(".lock().unwrap()")
+/// Detecta `.lock().unwrap()` y `.lock().expect(` incluso repartidos en varias líneas.
+fn mutex_lock_unwrap_multiline(lines: &[(usize, &str)]) -> Vec<String> {
+    let mut out = Vec::new();
+    for (i, (line, text)) in lines.iter().enumerate() {
+        let code = text.split("//").next().unwrap_or("");
+        if !code.contains(".lock()") {
+            continue;
+        }
+        // Junta esta línea y las 2 siguientes (compactando espacios) para cazar
+        // `.lock()\n    .unwrap()`.
+        let mut joined = code.trim().to_string();
+        for (_, next) in lines.iter().skip(i + 1).take(2) {
+            joined.push_str(next.split("//").next().unwrap_or("").trim());
+        }
+        if joined.contains(".lock().unwrap()") || joined.contains(".lock().expect(") {
+            out.push(format!("línea {line}: {}", text.trim()));
+        }
+    }
+    out
 }
 
 fn spawn_expect(lines: &[(usize, &str)]) -> Vec<String> {
     let mut out = Vec::new();
     for (i, (line, text)) in lines.iter().enumerate() {
-        if !text.contains(".spawn(") {
+        let code = text.split("//").next().unwrap_or("");
+        if !code.contains(".spawn(") {
             continue;
         }
-        // Ventana de 5 líneas continuas tras el spawn: un `.expect` que esté
-        // más lejos (hueco o reordenado) no pertenece al arranque del hilo.
-        let window = lines.iter().skip(i + 1).take_while(|(l, _)| *l <= line + 5);
-        if window.into_iter().any(|(_, l)| l.contains(".expect(")) {
-            out.push(format!("spawn en la línea {line} seguido de .expect("));
+        // Sigue el balance de llaves/paréntesis del `.spawn(...)` para detectar
+        // cualquier `.expect(` / `.unwrap()` encadenado aunque el closure sea largo.
+        let mut depth: i32 = 0;
+        let mut started = false;
+        let mut closed_at = None;
+        for (j, (_, l)) in lines.iter().enumerate().skip(i) {
+            let c = l.split("//").next().unwrap_or("");
+            let slice = if j == i {
+                c.split_once(".spawn(").map(|(_, rest)| rest).unwrap_or(c)
+            } else {
+                c
+            };
+            if j == i {
+                depth = 1;
+                started = true;
+            }
+            for ch in slice.chars() {
+                match ch {
+                    '(' => depth += 1,
+                    ')' => {
+                        depth -= 1;
+                        if started && depth == 0 {
+                            closed_at = Some(j);
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if closed_at.is_some() {
+                break;
+            }
+        }
+        if let Some(end_idx) = closed_at {
+            let tail: String = lines
+                .iter()
+                .skip(end_idx)
+                .take(3)
+                .map(|(_, l)| l.split("//").next().unwrap_or("").trim())
+                .collect();
+            if tail.contains(").expect(") || tail.contains(").unwrap()") {
+                out.push(format!(
+                    "spawn en la línea {line} seguido de .expect(/.unwrap("
+                ));
+            }
         }
     }
     out
@@ -117,7 +175,12 @@ fn ui_sources() -> Vec<(PathBuf, String)> {
 fn no_production_mutex_lock_unwrap() {
     let mut files = sources(&root().join(CORE_SRC));
     files.extend(sources(&root().join(COMETA_SRC)));
-    let bad = offenders(&files, mutex_lock_unwrap);
+    let mut bad = Vec::new();
+    for (path, src) in &files {
+        for hit in mutex_lock_unwrap_multiline(&production_lines(src)) {
+            bad.push(format!("{}: {hit}", rel(path)));
+        }
+    }
     assert!(
         bad.is_empty(),
         "usa crate::sync::lock / cometa_core::sync::lock (recupera el candado \
@@ -161,10 +224,18 @@ fn no_raw_egui_buttons_outside_widgets() {
 
 #[test]
 fn detector_catches_lock_unwrap() {
-    assert!(mutex_lock_unwrap("let g = self.m.lock().unwrap();"));
-    assert!(!mutex_lock_unwrap("let g = sync::lock(&self.m);"));
+    assert_eq!(
+        mutex_lock_unwrap_multiline(&[(1, "let g = self.m.lock().unwrap();")]).len(),
+        1
+    );
+    assert_eq!(
+        mutex_lock_unwrap_multiline(&[(1, "self.m"), (2, "    .lock()"), (3, "    .unwrap();")])
+            .len(),
+        1
+    );
+    assert!(mutex_lock_unwrap_multiline(&[(1, "let g = sync::lock(&self.m);")]).is_empty());
     let src = "fn ok() {}\n#[cfg(test)]\nfn t() { m.lock().unwrap(); }";
-    assert!(offenders(&[("x.rs".into(), src.to_string())], mutex_lock_unwrap).is_empty());
+    assert!(mutex_lock_unwrap_multiline(&production_lines(src)).is_empty());
 }
 
 #[test]

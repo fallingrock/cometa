@@ -54,12 +54,12 @@ impl MockFc {
         let handle = std::thread::Builder::new()
             .name("mock-betaflight-fc".into())
             .spawn(move || run_mock(socket, armed, sh2, st2))
-            .unwrap();
+            .ok();
         Self {
             addr,
             stats,
             shutdown,
-            handle: Some(handle),
+            handle,
         }
     }
 

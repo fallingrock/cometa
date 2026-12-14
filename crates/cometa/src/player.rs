@@ -22,9 +22,11 @@ pub struct MissionPlayer {
     last_tick: Option<Instant>,
     frame_tex: Option<TextureHandle>,
     last_decoded_t: f64,
+    last_failed_t: Option<f64>,
     decoding: bool,
-    tx: mpsc::Sender<Result<VideoFrame, String>>,
-    rx: mpsc::Receiver<Result<VideoFrame, String>>,
+    gen: u64,
+    tx: mpsc::Sender<(u64, f64, Result<VideoFrame, String>)>,
+    rx: mpsc::Receiver<(u64, f64, Result<VideoFrame, String>)>,
     error: String,
 }
 
@@ -40,7 +42,9 @@ impl Default for MissionPlayer {
             last_tick: None,
             frame_tex: None,
             last_decoded_t: -10.0,
+            last_failed_t: None,
             decoding: false,
+            gen: 0,
             tx,
             rx,
             error: String::new(),
@@ -53,6 +57,7 @@ impl MissionPlayer {
         if self.loaded_id.as_deref() == Some(mission_id) {
             return;
         }
+        self.gen = self.gen.wrapping_add(1);
         self.loaded_id = Some(mission_id.to_string());
         let csv_path = find_mission_csv(mission_id);
         self.session = MediaSession::open(video.as_deref(), csv_path.as_deref());
@@ -61,15 +66,21 @@ impl MissionPlayer {
         self.last_tick = None;
         self.frame_tex = None;
         self.last_decoded_t = -10.0;
+        self.last_failed_t = None;
+        self.decoding = false;
         self.error.clear();
     }
 
     fn poll(&mut self, ctx: &egui::Context) {
-        if let Ok(res) = self.rx.try_recv() {
+        while let Ok((gen, target, res)) = self.rx.try_recv() {
+            if gen != self.gen {
+                continue;
+            }
             self.decoding = false;
             match res {
                 Ok(vf) => {
                     self.error.clear();
+                    self.last_failed_t = None;
                     self.last_decoded_t = vf.time_s;
                     let img =
                         ColorImage::from_rgb([vf.width as usize, vf.height as usize], &vf.rgb);
@@ -79,7 +90,10 @@ impl MissionPlayer {
                         egui::TextureOptions::LINEAR,
                     ));
                 }
-                Err(e) => self.error = e,
+                Err(e) => {
+                    self.last_failed_t = Some(target);
+                    self.error = e;
+                }
             }
         }
         if self.playing && self.session.duration_s > 0.0 {
@@ -96,18 +110,32 @@ impl MissionPlayer {
         } else {
             self.last_tick = None;
         }
+        let failed_here = self
+            .last_failed_t
+            .is_some_and(|ft| (self.time_s - ft).abs() < 0.25);
         if !self.decoding
+            && !failed_here
             && self.session.video_path.is_some()
             && (self.time_s - self.last_decoded_t).abs() >= 0.25
         {
             self.decoding = true;
+            let gen = self.gen;
             let session = self.session.clone();
             let target = self.time_s;
             let tx = self.tx.clone();
-            std::thread::spawn(move || {
-                let _ = tx.send(session.frame_at(target));
-            });
-            ctx.request_repaint_after(Duration::from_millis(50));
+            if std::thread::Builder::new()
+                .name("cometa-player-decode".into())
+                .spawn(move || {
+                    let _ = tx.send((gen, target, session.frame_at(target)));
+                })
+                .is_err()
+            {
+                self.decoding = false;
+                self.last_failed_t = Some(target);
+                self.error = "No se pudo arrancar el decodificador de vídeo".into();
+            } else {
+                ctx.request_repaint_after(Duration::from_millis(50));
+            }
         }
     }
 }
@@ -213,6 +241,7 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
         if widgets::pill_button(ui, "Inicio", Kind::Ghost, true).clicked() {
             app.player.time_s = 0.0;
             app.player.last_decoded_t = -10.0;
+            app.player.last_failed_t = None;
         }
         for (lbl, spd) in [("0.5×", 0.5), ("1×", 1.0), ("2×", 2.0)] {
             let kind = if (app.player.speed - spd).abs() < 0.01 {

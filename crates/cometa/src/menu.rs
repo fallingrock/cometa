@@ -697,7 +697,7 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
                 ("dji", "DJI Neo", "Bluetooth y Wi-Fi"),
                 ("betafpv", "BETAFPV", "ELRS + HDMI"),
                 ("betaflight", "Betaflight", "Banco USB"),
-                ("mavlink", "MAVLink", "En desarrollo"),
+                ("mavlink", "MAVLink", "Telemetría y misiones"),
             ] {
                 let sel = app.connect_brand == key;
                 let kind = if sel { Kind::Selected } else { Kind::Ghost };

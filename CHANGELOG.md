@@ -1,55 +1,20 @@
 # Changelog
 
-Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 1.1.1.
-
-## [1.1.1] — 2026-12-14
-
-### Cometa for Windows
-
-Live 1-click map style switching without leaving the map: both **Map Studio** (`Shift+M`) and **F4 → Map** now feature a unified **Map | Satellite | Orthophoto | Topo | Relief** switcher that filters cached sheets by layer and offers 1-click zoom or 4K fetch whenever the current view has no cached imagery yet. Also adds city search directly inside Map Studio, trims the coordinates status pill to its exact text width, tightens the floating control stack height, and removes noisy `0.0 GB` / `No estimate` chips from the **Model Store**.
-
-### Mejoras UX/UI
-
-- **Cambio de capa en vivo sin salir del mapa (`Mapa | Satélite | Ortofoto | Topo | Relieve`):** píldora flotante en 1 clic tanto en el Estudio de Mapas como en `F4 → Mapa`; filtra las hojas cacheadas por capa y, si no hay cobertura en la vista actual, ofrece un toque para acercar o cargar en 4K sin abrir el dock.
-- **Buscador de lugar y acabados en el Estudio:** campo `Buscar lugar` integrado en el dock `Explorar`, tira de coordenadas ajustada exactamente al texto y pila flotante inferior derecha sin hueco sobrante.
-- **Tienda de modelos más limpia:** oculta el aviso de RAM salvo cuando la lectura es real y `< 2 GB`, y elimina los chips repetidos de «Sin estimación» en las tarjetas.
-
-## [1.1.0] — 2026-12-14
-
-### Cometa for Windows
-
-Major UX/UI refinement pass across the entire app: refined control density (`34 px` secondary pills & toolbars, `38 px` standard inputs, keeping `44 px` touch targets in the flight cockpit), a sleeker left navigation sidebar (`168–198 px`), a clean size dropdown (`N · 5.0 MB · Fast ▾`) in the **Model Store**, and an **Apple Maps–inspired** layout for Map Studio and `F4 → Map` with a single-row floating mode pill, bottom-right vertical zoom/center/panel control stack, and clean Layer/Quality dropdowns.
-
-### Mejoras UX/UI
-
-- **Densidad y barra lateral refinadas:** controles secundarios y filtros a `34 px` (`CONTROL_H_SM`), controles estándar a `38 px` (`CONTROL_H`) manteniendo `44 px` en cabina de vuelo; barra lateral izquierda más estrecha (`168–198 px`, +57 px útiles en `1280×800`).
-- **Tienda de modelos con desplegable de tamaño:** sustituida la fila de 5 botones por un selector dropdown limpio (`N · 5.0 MB · Rápido ▾`, `S · Equilibrado`, `M · Preciso`, `L · Alto detalle`, `X · Máximo`) junto al chip de compatibilidad de hardware.
-- **Mapas y Estudio estilo Apple Maps:** píldora superior compacta de una sola fila (`← | Explorar | Descargar | Planificar | Comparar | Bosque`), pila vertical flotante abajo a la derecha (`+`, `−`, `●`, `›/‹`), dock derecho más fino (`304 px`) y desplegables unificados de **Capa** y **Calidad** (`1K / 2K / 4K / 8K`) en `F4 → Mapa` y en el Estudio.
-
-## [1.0.1] — 2026-12-14
-
-### Cometa for Windows
-
-Fixes two layout regressions introduced in `1.0.0`: the standby screen buttons (`Connect` / `Other links` and simulator actions) now sit cleanly below the `Connect your drone` subtitle with balanced 50/50 widths instead of overlapping the compass logo, and the 2-column **Model Store** grid now uses proper vertical column layouts (`ui.columns(2)`) so weight chips (`N/S/M/L/X`) and action buttons never collapse or clip off-screen.
-
-### Correcciones
-
-- **Pantalla de inicio (standby):** botones `Conectar` / `Otros enlaces` y `Volar en simulador` / `Ver ejemplos de visión` recolocados debajo del subtítulo con ancho equilibrado (máx. 480 px) y sin pisar el logotipo central ni en `1280×800` ni en `960×600`.
-- **Tienda de modelos (`F2 → Tienda de modelos`):** sustituido `scope_builder` dentro de `ui.horizontal` (que heredaba layout horizontal y colapsaba los chips y botones en columnas cortadas) por `ui.columns(2)` con flujo vertical propio en cada tarjeta.
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 1.0.0.
 
 ## [1.0.0] — 2026-12-14
 
 ### Cometa for Windows
 
-Cometa 1.0.0 brings the complete ground-station experience together: a unified, responsive UI across all resolutions (`960×600` to 4K HiDPI), a fullscreen **Map Studio** (`Shift+M`) with 4K/8K orthophoto mosaics, offline DEM terrain relief, an A/B split-curtain comparator, a waypoint mission planner with elevation profiles, GPX/KML export and ground-only MAVLink mission upload (`MISSION_ITEM_INT`), and 1-click forest canopy vigor analysis. Missions now include a synchronized video + telemetry **Player** (`F4 → Player`), alongside local PCM audio alerts (`PlaySoundW`), a persistent **Battery Log**, a guided read-only USB bench **Failsafe Wizard**, full **Legion Go** gamepad navigation in Map Studio, and strict **Ed25519** release signature verification (`ring`) with zero new external crates.
+Cometa 1.0.0 delivers the complete ground-station experience in one unified release: a sleek, responsive UI across all resolutions (`960×600` to 4K HiDPI) with refined control density (`34 px` secondary pills, `38 px` standard inputs, `44 px` touch targets in the flight cockpit), a compact navigation sidebar (`168–198 px`), and a 2-column **Model Store** with a clean size dropdown (`N / S / M / L / X`). The fullscreen **Map Studio** (`Shift+M`) and **F4 → Map** feature Apple Maps–style floating controls, a live 1-click **Map | Satellite | Orthophoto | Topo | Relief** switcher with contextual 4K loading, city search, 4K/8K orthophoto mosaics, offline DEM terrain relief, an A/B split-curtain comparator, a waypoint mission planner with elevation profiles, GPX/KML export and ground-only MAVLink mission upload (`MISSION_ITEM_INT`), and 1-click forest canopy vigor analysis. Missions include a synchronized video + telemetry **Player** (`F4 → Player`), live **PCM audio alerts** (`PlaySoundW`), an automatic **Battery Log**, a guided read-only USB bench **Failsafe Wizard**, full **Legion Go** gamepad navigation in Map Studio, 7-language i18n coverage, and strict **Ed25519** release signature verification (`ring`) with zero new external crates.
 
 ### Cambios
 
-- **Sistema de diseño unificado y coherencia UI (Fase 1).** Eliminados los controles sueltos, el recorte de paneles en `960×600` y los bloqueos por mutex en `core`; tienda de modelos responsiva en 2 columnas con borrado en dos pasos; historial de misiones maestro-detalle; y guardias automáticas de tokens de diseño, densidad táctil y estabilidad en todo el workspace.
-- **Estudio de Mapas a pantalla completa (`Shift+M`, Fase 2).** Lienzo 100 % viewport con caché GPU LRU (≤ 256 MB / 8 hojas) con mipmaps trilineales, dock lateral colapsable de 340 px con 5 modos (`Explorar`, `Descargar`, `Planificar`, `Comparar`, `Bosque`), mosaicos multi-hoja (área visible y corredor de ruta), exportación con world file (`.pgw`/`.jgw` + `.prj` EPSG:3857) y comparador A/B con cortina arrastrable.
-- **Relieve DEM, Planificador de Misiones, MAVLink y Bosque en 1 clic (Fase 3).** Descarga y sombreado de teselas Terrarium DEM sin conexión, elevación MSL bajo el cursor, editor de waypoints con rejilla boustrophedon, perfil de elevación (`egui_plot`) con alertas de despeje del terreno, exportación GPX 1.1 / KML 2.2, subida MAVLink (`MISSION_COUNT → MISSION_REQUEST_INT → MISSION_ITEM_INT → MISSION_ACK`) estrictamente bloqueada en vuelo, guía pasiva en el minimapa y análisis forestal en 1 clic con PNG etiquetado (`ab_glyph`).
-- **Reproductor sincronizado, Audio, Baterías y Failsafe en banco (Fase 4).** Reproductor de vídeo + telemetría CSV en `F4 → Reproductor`, 6 alertas sonoras sintetizadas en PCM (`PlaySoundW` en Windows / `afplay` en macOS, silenciosas en tests), diario local de baterías (`batteries.json`) integrado en `Ajustes › Seguridad` y el contexto del Asistente, y asistente guiado de failsafe de 4 pasos 100 % solo lectura en el Banco USB.
-- **Navegación con mando Legion Go y actualizador Ed25519 estricto (Fase 5).** Control completo del Estudio de Mapas con mando (`LB/RB`, sticks, `Y`, `B`) y leyenda contextual inferior; verificación criptográfica Ed25519 estricta (`ring`) sobre `cometa.exe.sha256.sig` con fallo cerrado si no hay clave configurada, y extractor seguro de `cometa-runtime.tar.gz` (solo `*.dll` planas, sin traversal ni symlinks, tope 250 MB).
+- **Sistema de diseño unificado y UX/UI refinada.** Controles secundarios a `34 px`, estándar a `38 px` y cabina táctil a `44 px`; barra lateral más fina (`168–198 px`); pantalla de espera equilibrada; tienda de modelos en 2 columnas (`ui.columns(2)`) con desplegable de tamaño (`N / S / M / L / X`) y borrado en dos pasos; historial de misiones maestro-detalle con vista previa clicable y filtro de galería preciso; y guardias automáticas de tokens, densidad táctil, estabilidad (`Mutex` multilínea / `spawn`) y cobertura i18n en los 7 idiomas.
+- **Estudio de Mapas a pantalla completa (`Shift+M`) y `F4 → Mapa` estilo Apple Maps.** Lienzo 100 % viewport con caché GPU LRU (≤ 256 MB / 8 hojas) con mipmaps trilineales, píldora flotante superior en 1 fila, selector inferior en vivo en 1 clic (`Mapa | Satélite | Ortofoto | Topo | Relieve`) autoajustado a los 7 idiomas con descarga rápida en 4K, pila vertical flotante (`+`, `−`, `●`, `›/‹`), buscador de lugar (`Buscar lugar`), mosaicos 4K/8K (JPEG calidad 90 / PNG), exportación con world file (`.pgw`/`.jgw` + `.prj` EPSG:3857) y comparador A/B con cortina arrastrable.
+- **Relieve DEM, Planificador de Misiones, MAVLink y Bosque en 1 clic.** Descarga y sombreado de teselas Terrarium DEM sin conexión, elevación MSL bajo el cursor (incluyendo `0 m` en costa), editor de waypoints con rejilla boustrophedon, perfil de elevación (`egui_plot`) con alertas de despeje del terreno, exportación GPX 1.1 / KML 2.2, subida MAVLink (`MISSION_COUNT → MISSION_REQUEST_INT → MISSION_ITEM_INT → MISSION_ACK`) estrictamente bloqueada en vuelo, guía pasiva en el minimapa y análisis forestal en 1 clic con PNG etiquetado (`ab_glyph`).
+- **Reproductor sincronizado, Audio en vuelo, Baterías automáticas y Failsafe en banco.** Reproductor de vídeo + telemetría CSV en `F4 → Reproductor` (con control de generación y sin reintentos infinitos en error), 6 alertas sonoras sintetizadas en PCM (`PlaySoundW` en Windows / `afplay` en macOS) cableadas por flanco a despegue, aterrizaje, fauna, batería baja, pérdida de enlace y terreno, diario local de baterías (`batteries.json`) con registro automático de ciclos y mínima por celda al cerrar cada vuelo real, y asistente guiado de failsafe de 4 pasos 100 % solo lectura en el Banco USB.
+- **Mando Legion Go y actualizador Ed25519 estricto.** Control completo del Estudio de Mapas con mando (`LB/RB`, sticks, `Y`, `B`) y leyenda contextual en la esquina superior derecha sin colisiones; verificación criptográfica Ed25519 estricta (`ring`) sobre `cometa.exe.sha256.sig` con fallo cerrado e instalación verificada de `cometa-runtime.tar.gz` (solo `*.dll` planas, sin traversal ni symlinks, tope 250 MB).
 
 ## [0.12.0] — 2026-12-14
 

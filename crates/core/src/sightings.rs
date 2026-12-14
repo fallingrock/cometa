@@ -300,10 +300,7 @@ fn run_store(
                 let job = *job;
                 match write_sighting(&job.sighting, &job.rgb, job.w, job.h, &job.boxes) {
                     Ok(()) => {
-                        known
-                            .lock()
-                            .unwrap()
-                            .insert(job.sighting.id, job.sighting.clone());
+                        crate::sync::lock(&known).insert(job.sighting.id, job.sighting.clone());
                         let _ = results.send(SightingResult::Saved(job.sighting));
                     }
                     Err(e) => {

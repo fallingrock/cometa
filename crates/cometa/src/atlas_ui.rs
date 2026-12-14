@@ -184,11 +184,14 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) -> bool {
                 center.chosen.as_ref()
             };
             let (revised, open_studio) = center.map.show(ui, selected);
+            if revised {
+                app.revisions.bump_maps();
+            }
             if open_studio {
                 app.map_studio
                     .open_with(crate::map_studio::StudioMode::Explore);
             }
-            revised
+            true
         }
         Page::Player => {
             crate::player::show(app, ui);
@@ -780,13 +783,19 @@ impl Map {
     fn center_lat_cos(&self) -> f64 {
         atlas::unproject(self.center)[0].to_radians().cos()
     }
-    pub fn draw(&mut self, ui: &mut Ui, m: Option<&Mission>, height: f32, interactive: bool) {
+    pub fn draw(
+        &mut self,
+        ui: &mut Ui,
+        m: Option<&Mission>,
+        height: f32,
+        interactive: bool,
+    ) -> egui::Response {
         let (r, response) = ui.allocate_exact_size(
             Vec2::new(ui.available_width(), height),
             if interactive {
                 Sense::click_and_drag()
             } else {
-                Sense::hover()
+                Sense::click()
             },
         );
         if interactive {
@@ -976,6 +985,11 @@ impl Map {
             let area = align.anchor_size(pt, galley.size() + Vec2::new(16., 10.));
             painter.rect_filled(area, 4., egui::Color32::from_black_alpha(205));
             painter.galley(area.min + Vec2::new(8., 5.), galley, TXT);
+        }
+        if interactive {
+            response
+        } else {
+            response.on_hover_cursor(egui::CursorIcon::PointingHand)
         }
     }
 }

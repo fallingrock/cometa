@@ -1564,3 +1564,44 @@ Añadir pack	Add pack	Ajouter un pack	Akku hinzufügen	Добавить АКБ	A
 Verificación guiada de failsafe (solo lectura)	Guided failsafe check (read-only)	Vérification guidée du failsafe (lecture seule)	Geführter Failsafe-Test (nur Lesen)	Проверка failsafe (только чтение)	Verificació guiada de failsafe (només lectura)	安全测试
 Iniciar prueba	Start test	Démarrer le test	Test starten	Начать проверку	Inicia la prova	开始测试
 Elige una misión del historial para reproducirla	Select a mission from history to play	Choisissez une mission de l'historique	Wähle eine Mission aus dem Verlauf	Выберите миссию из истории	Tria una missió de l'historial	从历史中选择一个任务
+Telemetría y misiones	Telemetry & missions	Télémétrie et missions	Telemetrie & Missionen	Телеметрия и миссии	Telemetria i missions	遥测与任务
+Abrir mapa PNG	Open PNG map	Ouvrir la carte PNG	PNG-Karte öffnen	Открыть карту PNG	Obrir mapa PNG	打开 PNG 地图
+Acercar	Zoom in	Zoomer	Vergrößern	Приблизить	Acostar	放大
+Alejar	Zoom out	Dézoomer	Verkleinern	Отдалить	Allunyar	缩小
+Altitud AGL (m)	Altitude AGL (m)	Altitude AGL (m)	Höhe AGL (m)	Высота AGL (м)	Altitud AGL (m)	相对高度 (m)
+Automático · u-blox, Septentrio, NovAtel	Auto · u-blox, Septentrio, NovAtel	Auto · u-blox, Septentrio, NovAtel	Auto · u-blox, Septentrio, NovAtel	Авто · u-blox, Septentrio, NovAtel	Automàtic · u-blox, Septentrio, NovAtel	自动 · u-blox, Septentrio, NovAtel
+Aún no hay hojas descargadas. Usa la pestaña Descargar.	No downloaded sheets yet. Use the Download tab.	Aucune feuille téléchargée. Utilisez l'onglet Télécharger.	Noch keine Karten geladen. Nutze den Tab Laden.	Листов пока нет. Используйте вкладку Загрузка.	Encara no hi ha fulls descarregats. Usa la pestanya Descarregar.	暂无已下载地图。请使用下载标签页。
+Borrar	Delete	Supprimer	Löschen	Удалить	Esborrar	删除
+Buscar ciudad o zona…	Search city or area…	Rechercher ville ou zone…	Ort oder Gebiet suchen…	Поиск города или зоны…	Cercar ciutat o zona…	搜索城市或区域…
+Buscar lugar	Search place	Rechercher un lieu	Ort suchen	Поиск места	Cercar lloc	搜索位置
+Cargando misión…	Loading mission…	Chargement de la mission…	Mission wird geladen…	Загрузка миссии…	Carregant missió…	正在加载任务…
+Cargar 4K	Load 4K	Charger 4K	4K laden	Загрузить 4K	Carregar 4K	下载 4K
+Celda (m)	Cell (m)	Cellule (m)	Zelle (m)	Ячейка (м)	Cel·la (m)	网格 (m)
+Cerrar Estudio de mapas (Esc)	Close Map Studio (Esc)	Fermer le Studio cartes (Esc)	Kartenstudio schließen (Esc)	Закрыть студию карт (Esc)	Tancar Estudi de mapes (Esc)	关闭地图视图 (Esc)
+Clic en mapa añade waypoint	Click map to add waypoint	Cliquer sur la carte ajoute un point	Klick auf Karte setzt Wegpunkt	Клик по карте добавляет точку	Clic al mapa afegeix punt	点击地图加入航点
+Compone automáticamente las hojas descargadas visibles.	Automatically composes visible downloaded sheets.	Compose automatiquement les feuilles visibles.	Setzt sichtbare geladene Karten automatisch zusammen.	Автоматически собирает видимые загруженные листы.	Compon automàticament els fulls descarregats visibles.	自动显示当前可见的已下载地图。
+Cortina	Split	Rideau	Vorhang	Шторка	Cortina	对比
+Decodificando fotograma…	Decoding frame…	Décodage de l'image…	Bild wird dekodiert…	Декодирование кадра…	Descodificant fotograma…	正在解码画面…
+Derecha (B)	Right (B)	Droite (B)	Rechts (B)	Справа (B)	Dreta (B)	右 (B)
+Descarga al menos dos hojas para compararlas.	Download at least two sheets to compare.	Téléchargez au moins deux feuilles pour comparer.	Lade mindestens zwei Karten zum Vergleichen.	Загрузите минимум два листа для сравнения.	Descarrega almenys dos fulls per comparar-los.	请至少下载两份地图以进行对比。
+Detalles	Details	Détails	Details	Детали	Detalls	详情
+Exportación en curso…	Exporting…	Exportation en cours…	Export läuft…	Экспорт…	Exportació en curs…	正在导出…
+Exportar	Export	Exporter	Exportieren	Экспорт	Exportar	导出
+Filtra por fecha o fuente	Filter by date or source	Filtrer par date ou source	Nach Datum oder Quelle filtern	Фильтр по дате или источнику	Filtra per data o font	按日期或来源筛选
+Inicio	Start	Début	Start	Начало	Inici	起点
+Izquierda (A)	Left (A)	Gauche (A)	Links (A)	Слева (A)	Esquerra (A)	左 (A)
+Misión solo con telemetría (sin grabación de vídeo)	Telemetry-only mission (no video recording)	Mission télémétrie seule (sans vidéo)	Nur Telemetrie-Mission (kein Video)	Миссия только с телеметрией (без видео)	Missió només amb telemetria (sense vídeo)	仅含遥测的任务（无视频录制）
+Mostrar u ocultar panel	Show or hide panel	Afficher ou masquer le panneau	Seitenleiste ein-/ausblenden	Показать или скрыть панель	Mostrar o amagar el panell	显示或隐藏面板
+Nombre del plan	Plan name	Nom du plan	Planname	Имя плана	Nom del pla	任务名称
+Opacidad relieve	Relief opacity	Opacité du relief	Relief-Deckkraft	Прозрачность рельефа	Opacitat relleu	地形强度
+Relieve	Relief	Relief	Relief	Рельеф	Relleu	地形
+Separación rejilla (m)	Grid spacing (m)	Espacement grille (m)	Rasterabstand (m)	Шаг сетки (м)	Separació graella (m)	网格间距 (m)
+Sombreado topográfico desde los paquetes de elevación locales.	Topographic shading from local elevation packs.	Ombrage topographique depuis les packs d'altitude locaux.	Topografische Schummerung aus lokalen Höhenpaketen.	Рельефная отмывка из локальных пакетов высот.	Ombrejat topogràfic des dels paquets d'elevació locals.	基于本地高程数据的地形显示。
+Terreno MSL	Terrain MSL	Terrain MSL	Gelände MSL	Рельеф MSL	Terreny MSL	地形 MSL
+Toca cualquier punto del lienzo para añadir un waypoint.	Tap any point on the map to add a waypoint.	Touchez la carte pour ajouter un point de passage.	Tippe auf die Karte, um einen Wegpunkt zu setzen.	Нажмите на карту, чтобы добавить точку маршрута.	Toca qualsevol punt del mapa per afegir un punt.	点击地图上的位置以加入航点。
+Velocidad (m/s)	Speed (m/s)	Vitesse (m/s)	Geschwindigkeit (m/s)	Скорость (м/с)	Velocitat (m/s)	速度 (m/s)
+Waypoints	Waypoints	Points	Wegpunkte	Точки	Punts	航点
+Poca RAM libre: ~ GB	Low free RAM: ~ GB	RAM libre faible : ~ Go	Wenig freier RAM: ~ GB	Мало свободной ОЗУ: ~ ГБ	Poca RAM lliure: ~ GB	可用内存不足：~ GB
+Acerca para ver ~	Zoom in to view ~	Zoomez pour voir ~	Hineinzoomen für ~	Приблизьте для ~	Acosta per veure ~	放大以查看 ~
+Sin ~ aquí	No ~ here	Pas de ~ ici	Kein ~ hier	Нет ~ здесь	Sense ~ aquí	此处无 ~
+~ / ~ B (~ %)	~ / ~ B (~ %)	~ / ~ o (~ %)	~ / ~ B (~ %)	~ / ~ Б (~ %)	~ / ~ B (~ %)	~ / ~ B (~ %)

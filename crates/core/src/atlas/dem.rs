@@ -147,10 +147,9 @@ impl DemStore {
         self.cache.get(&key)
     }
 
-    /// Bilinear elevation in metres at (lat, lon). The 2×2 neighbouring tiles
-    /// are sampled at the same relative position, the standard DEM bilinear;
-    /// 0.0 where no tile is packed.
-    pub fn elevation_m(&mut self, lat: f64, lon: f64) -> f64 {
+    /// Bilinear elevation in metres at (lat, lon), returning `None` where no tile
+    /// is packed so valid `0.0 m MSL` coastal elevations remain distinguishable.
+    pub fn sample_elevation(&mut self, lat: f64, lon: f64) -> Option<f64> {
         let (fx, fy) = tile_frac(lat, lon, self.zoom);
         let (tx, ty) = (fx.floor() as i64, fy.floor() as i64);
         let (dx, dy) = (fx - tx as f64, fy - ty as f64);
@@ -170,11 +169,12 @@ impl DemStore {
                 }
             }
         }
-        if wsum > 0.0 {
-            acc / wsum
-        } else {
-            0.0
-        }
+        (wsum > 0.0).then_some(acc / wsum)
+    }
+
+    /// Bilinear elevation in metres at (lat, lon); `0.0` where no tile is packed.
+    pub fn elevation_m(&mut self, lat: f64, lon: f64) -> f64 {
+        self.sample_elevation(lat, lon).unwrap_or(0.0)
     }
 
     fn sample_tile(&mut self, z: u8, x: u32, y: u32, fx: f64, fy: f64) -> Option<f64> {

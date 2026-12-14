@@ -52,9 +52,10 @@ pub fn cycle_studio_mode(current: StudioMode, step: isize) -> StudioMode {
     all[next]
 }
 
-/// Dibuja una leyenda contextual compacta en el borde inferior derecho.
+/// Dibuja una leyenda contextual compacta en la esquina superior derecha del lienzo
+/// (libre de la barra superior izquierda, la pila de zoom inferior derecha y la píldora de capas).
 pub fn draw_legend(ui: &Ui, bounds: Rect, hints: &[(&str, &str)]) {
-    if hints.is_empty() || bounds.width() < 420.0 {
+    if hints.is_empty() || bounds.width() < 680.0 {
         return;
     }
     let text = hints
@@ -66,11 +67,11 @@ pub fn draw_legend(ui: &Ui, bounds: Rect, hints: &[(&str, &str)]) {
     let galley = painter.layout_no_wrap(text, mono(FONT_LABEL), HUD_TXT);
     let pad = Vec2::new(SPACE_3, SPACE_1);
     let size = galley.size() + pad * 2.0;
+    if size.x + 480.0 > bounds.width() {
+        return;
+    }
     let rect = Rect::from_min_size(
-        Pos2::new(
-            bounds.max.x - size.x - SPACE_3,
-            bounds.max.y - size.y - SPACE_3,
-        ),
+        Pos2::new(bounds.max.x - size.x - SPACE_3, bounds.min.y + SPACE_3),
         size,
     );
     painter.rect(

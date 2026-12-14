@@ -312,6 +312,14 @@ fn http_error(code: u16) -> String {
 }
 
 async fn get_bytes(c: &reqwest::Client, url: &str) -> Result<Vec<u8>, String> {
+    get_bytes_limit(c, url, MAX_BYTES).await
+}
+
+async fn get_bytes_limit(
+    c: &reqwest::Client,
+    url: &str,
+    max_bytes: u64,
+) -> Result<Vec<u8>, String> {
     let resp = c.get(url).send().await.map_err(|e| {
         if e.is_connect() || e.is_timeout() {
             "sin conexión con GitHub".to_string()
@@ -322,14 +330,14 @@ async fn get_bytes(c: &reqwest::Client, url: &str) -> Result<Vec<u8>, String> {
     if !resp.status().is_success() {
         return Err(http_error(resp.status().as_u16()));
     }
-    if resp.content_length().is_some_and(|n| n > MAX_BYTES) {
+    if resp.content_length().is_some_and(|n| n > max_bytes) {
         return Err("la descarga es demasiado grande".into());
     }
     let bytes = resp
         .bytes()
         .await
         .map_err(|e| format!("descarga cortada: {e}"))?;
-    if bytes.len() as u64 > MAX_BYTES {
+    if bytes.len() as u64 > max_bytes {
         return Err("la descarga es demasiado grande".into());
     }
     Ok(bytes.to_vec())
@@ -367,6 +375,25 @@ pub async fn install(rel: &Release, exe: &Path) -> Result<(), String> {
             &got[..12],
             &want[..12]
         ));
+    }
+    if let (Some(rt_url), Some(rt_sha_url), Some(dest_dir)) = (
+        rel.runtime_url.as_deref(),
+        rel.runtime_sha_url.as_deref(),
+        exe.parent(),
+    ) {
+        let rt_sha_text = get_bytes(&c, rt_sha_url).await?;
+        let rt_want = parse_sha_line(&String::from_utf8_lossy(&rt_sha_text))
+            .ok_or("el fichero .sha256 del runtime no es válido")?;
+        let rt_bytes = get_bytes_limit(&c, rt_url, MAX_RUNTIME_BYTES).await?;
+        let rt_got = sha256_hex(&rt_bytes);
+        if rt_got != rt_want {
+            return Err(format!(
+                "el paquete de runtime no coincide con su sha256 ({}… ≠ {}…)",
+                &rt_got[..12],
+                &rt_want[..12]
+            ));
+        }
+        extract_runtime_tar_gz(&rt_bytes, dest_dir)?;
     }
     swap_in(exe, &bytes)
 }

@@ -1179,17 +1179,13 @@ impl DetectionService {
 
     /// Nombres de los modelos activos, para el badge del HUD.
     pub fn status(&self) -> Vec<(String, String)> {
-        self.detectors
-            .lock()
-            .unwrap()
+        crate::sync::lock(&self.detectors)
             .iter()
             .map(|d| (d.provider(), d.reason()))
             .collect()
     }
     pub fn detector_names(&self) -> Vec<String> {
-        self.detectors
-            .lock()
-            .unwrap()
+        crate::sync::lock(&self.detectors)
             .iter()
             .map(|d| d.provider())
             .collect()
@@ -1197,9 +1193,7 @@ impl DetectionService {
 
     /// Modelo activo (el primero), para el badge del HUD y el selector.
     pub fn detector_provider(&self) -> String {
-        self.detectors
-            .lock()
-            .unwrap()
+        crate::sync::lock(&self.detectors)
             .first()
             .map(|d| d.provider())
             .unwrap_or_default()
@@ -1279,26 +1273,20 @@ impl DetectionService {
     }
 
     pub fn latest_result(&self) -> Option<DetectionResult> {
-        self.worker
-            .lock()
-            .unwrap()
+        crate::sync::lock(&self.worker)
             .as_ref()
             .and_then(|w| w.latest_result())
     }
 
     pub fn frame_wh(&self) -> (u32, u32) {
-        self.worker
-            .lock()
-            .unwrap()
+        crate::sync::lock(&self.worker)
             .as_ref()
             .map(|w| w.frame_wh())
             .unwrap_or((0, 0))
     }
 
     pub fn unavailable_reason(&self) -> String {
-        self.worker
-            .lock()
-            .unwrap()
+        crate::sync::lock(&self.worker)
             .as_ref()
             .map(|w| w.unavailable_reason())
             .unwrap_or_default()
@@ -1329,7 +1317,12 @@ impl Drop for DetectionService {
     fn drop(&mut self) {
         // The dynamic runtime must outlive both inference and model warm-up.
         self.stop();
-        for job in self.loaders.get_mut().unwrap().drain(..) {
+        for job in self
+            .loaders
+            .get_mut()
+            .unwrap_or_else(|e| e.into_inner())
+            .drain(..)
+        {
             let _ = job.join();
         }
     }

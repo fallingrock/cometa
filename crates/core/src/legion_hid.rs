@@ -125,7 +125,7 @@ pub fn status_line() -> String {
 
 /// Arranca el hilo lector de la interfaz de fabricante (solo Windows).
 #[cfg(windows)]
-pub fn spawn_reader() -> std::thread::JoinHandle<()> {
+pub fn spawn_reader() -> Option<std::thread::JoinHandle<()>> {
     std::thread::Builder::new()
         .name("legion-hid".into())
         .spawn(|| loop {
@@ -135,7 +135,7 @@ pub fn spawn_reader() -> std::thread::JoinHandle<()> {
             }
             std::thread::sleep(std::time::Duration::from_secs(5));
         })
-        .expect("hilo HID")
+        .ok()
 }
 
 // Estado textual del lector, sin dependencias: el hilo escribe y la UI lee.

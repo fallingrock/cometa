@@ -503,10 +503,7 @@ fn case_video(dir: &std::path::Path) -> CaseReport {
     // Mecanismo K manual: la acción Keyframe llega al motor y loguea. Se limpia el
     // reintento automático antes: el log de «ventana llena» silencia los siguientes.
     eng.st.kf_retry_at = None;
-    eng.sh
-        .controls
-        .lock()
-        .unwrap()
+    crate::sync::lock(&eng.sh.controls)
         .pending
         .push(Action::Keyframe);
     eng.process_pending_actions(Instant::now());

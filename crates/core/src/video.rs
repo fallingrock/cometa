@@ -460,10 +460,7 @@ impl VideoWorker {
             .unwrap_or(true)
         {
             self.stop.store(false, Ordering::SeqCst);
-            let factory = self
-                .factory
-                .lock()
-                .unwrap()
+            let factory = crate::sync::lock(&self.factory)
                 .take()
                 .unwrap_or_else(|| Box::new(|stats| Box::new(NullDecoder { stats })));
             let decoder = factory(self.stats.clone());
@@ -473,41 +470,40 @@ impl VideoWorker {
             let slot = self.frame_slot.clone();
             let size = self.size_provider.clone();
             let photo = self.photo_req.clone();
-            threads.decode = Some(
-                std::thread::Builder::new()
-                    .name("cometa-hevc".into())
-                    .spawn(move || {
-                        let mut decoder = decoder;
-                        loop {
-                            if stop.load(Ordering::SeqCst) {
-                                break;
-                            }
-                            // Foto nativa pedida por la UI: se convierte entre frames.
-                            if let Some(reply) = crate::sync::lock(&photo).take() {
-                                let _ = reply.send(decoder.last_full_frame());
-                            }
-                            let item = {
-                                let mut q = crate::sync::lock(&queue);
-                                if q.is_empty() {
-                                    let (guard, _) =
-                                        cond.wait_timeout(q, Duration::from_millis(100)).unwrap();
-                                    q = guard;
-                                }
-                                q.pop_front()
-                            };
-                            let Some(es) = item else { continue };
-                            // El reensamblador emite frames completos: marcar el límite para el
-                            // parser de FFmpeg y que suelte la última imagen de la ráfaga ya.
-                            let mut data = es;
-                            data.extend_from_slice(&HEVC_AUD);
-                            let target = *crate::sync::lock(&size);
-                            if let Some(frame) = decoder.decode_latest(&data, target) {
-                                *crate::sync::lock(&slot) = Some(frame);
-                            }
+            threads.decode = std::thread::Builder::new()
+                .name("cometa-hevc".into())
+                .spawn(move || {
+                    let mut decoder = decoder;
+                    loop {
+                        if stop.load(Ordering::SeqCst) {
+                            break;
                         }
-                    })
-                    .expect("spawn hevc thread"),
-            );
+                        // Foto nativa pedida por la UI: se convierte entre frames.
+                        if let Some(reply) = crate::sync::lock(&photo).take() {
+                            let _ = reply.send(decoder.last_full_frame());
+                        }
+                        let item = {
+                            let mut q = crate::sync::lock(&queue);
+                            if q.is_empty() {
+                                let (guard, _) = cond
+                                    .wait_timeout(q, Duration::from_millis(100))
+                                    .unwrap_or_else(|e| e.into_inner());
+                                q = guard;
+                            }
+                            q.pop_front()
+                        };
+                        let Some(es) = item else { continue };
+                        // El reensamblador emite frames completos: marcar el límite para el
+                        // parser de FFmpeg y que suelte la última imagen de la ráfaga ya.
+                        let mut data = es;
+                        data.extend_from_slice(&HEVC_AUD);
+                        let target = *crate::sync::lock(&size);
+                        if let Some(frame) = decoder.decode_latest(&data, target) {
+                            *crate::sync::lock(&slot) = Some(frame);
+                        }
+                    }
+                })
+                .ok();
             self.start_rec_writer(&mut threads);
         }
     }
@@ -527,50 +523,48 @@ impl VideoWorker {
         let recording = self.recording.clone();
         let rec_closed = self.rec_closed.clone();
         let rec_error = self.rec_error.clone();
-        threads.rec = Some(
-            std::thread::Builder::new()
-                .name("cometa-rec".into())
-                .spawn(move || {
-                    let mut file: Option<std::fs::File> = None;
-                    for item in rx {
-                        match item {
-                            RecItem::Data(es) => {
-                                if let Some(f) = file.as_mut() {
-                                    use std::io::Write;
-                                    if let Err(e) = f.write_all(&es) {
-                                        // Disco lleno o USB fuera: parar la grabación para que la UI no siga marcando REC.
-                                        *crate::sync::lock(&rec_error) =
-                                            format!("grabación detenida: {e}");
-                                        file = None;
-                                        recording.store(false, Ordering::SeqCst);
-                                    }
+        threads.rec = std::thread::Builder::new()
+            .name("cometa-rec".into())
+            .spawn(move || {
+                let mut file: Option<std::fs::File> = None;
+                for item in rx {
+                    match item {
+                        RecItem::Data(es) => {
+                            if let Some(f) = file.as_mut() {
+                                use std::io::Write;
+                                if let Err(e) = f.write_all(&es) {
+                                    // Disco lleno o USB fuera: parar la grabación para que la UI no siga marcando REC.
+                                    *crate::sync::lock(&rec_error) =
+                                        format!("grabación detenida: {e}");
+                                    file = None;
+                                    recording.store(false, Ordering::SeqCst);
                                 }
-                                pending.fetch_sub(es.len() as u64, Ordering::SeqCst);
                             }
-                            RecItem::Swap(new) => {
-                                if let Some(mut old) = file.take() {
-                                    use std::io::Write;
-                                    let _ = old.flush();
-                                    drop(old);
-                                }
-                                if new.is_none() {
-                                    rec_closed.store(true, Ordering::SeqCst);
-                                }
-                                file = new;
-                                recording.store(file.is_some(), Ordering::SeqCst);
-                            }
-                            RecItem::Quit => break,
+                            pending.fetch_sub(es.len() as u64, Ordering::SeqCst);
                         }
+                        RecItem::Swap(new) => {
+                            if let Some(mut old) = file.take() {
+                                use std::io::Write;
+                                let _ = old.flush();
+                                drop(old);
+                            }
+                            if new.is_none() {
+                                rec_closed.store(true, Ordering::SeqCst);
+                            }
+                            file = new;
+                            recording.store(file.is_some(), Ordering::SeqCst);
+                        }
+                        RecItem::Quit => break,
                     }
-                    if let Some(mut old) = file.take() {
-                        use std::io::Write;
-                        let _ = old.flush();
-                    }
-                    rec_closed.store(true, Ordering::SeqCst);
-                    recording.store(false, Ordering::SeqCst);
-                })
-                .expect("spawn rec thread"),
-        );
+                }
+                if let Some(mut old) = file.take() {
+                    use std::io::Write;
+                    let _ = old.flush();
+                }
+                rec_closed.store(true, Ordering::SeqCst);
+                recording.store(false, Ordering::SeqCst);
+            })
+            .ok();
     }
 
     /// Cambia el destino de grabación en caliente (botón REC). None = parar.

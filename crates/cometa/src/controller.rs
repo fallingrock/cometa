@@ -427,9 +427,7 @@ impl Controller {
         let shared_ref: Arc<Mutex<Option<Arc<Shared>>>> = Arc::new(Mutex::new(None));
         let shared_for_probe = shared_ref.clone();
         let probe: LinkProbe = Arc::new(move || {
-            let live = shared_for_probe
-                .lock()
-                .unwrap()
+            let live = cometa_core::sync::lock(&shared_for_probe)
                 .as_ref()
                 .map(|sh| cometa_core::sync::lock(&sh.snapshot).stage == Stage::Live)
                 .unwrap_or(false);

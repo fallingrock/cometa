@@ -812,10 +812,7 @@ impl Session {
                 "RTH no disponible: no hay home point fijado (sin GPS)"
             };
             self.set_status(why);
-            self.shared
-                .controls
-                .lock()
-                .unwrap()
+            crate::sync::lock(&self.shared.controls)
                 .pending
                 .push(Action::Notice(why.to_string()));
             self.shared
@@ -3019,10 +3016,7 @@ impl Engine {
                 Action::MediaList { reply, .. } => {
                     // apply_control_requests (mismo tick, después de las acciones) envía
                     // la consulta con el seq que asigna el hilo: devolverla a la cola.
-                    self.sh
-                        .controls
-                        .lock()
-                        .unwrap()
+                    crate::sync::lock(&self.sh.controls)
                         .pending
                         .push(Action::MediaList { seq: 0, reply });
                 }
