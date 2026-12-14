@@ -6912,6 +6912,7 @@ pub(crate) mod interaction {
         }
         // 20 s y no 8: el primer fotograma de la demo monta el mundo 3D y la
         // ortofoto; en el CI de Windows (más lento que un Mac) 8 s iba justo.
+        eprintln!("demo CPU ready after {:?}", start.elapsed());
         assert!(
             app.video_live && app.video_tex.is_some(),
             "el primer fotograma de la demo no llegó a tiempo (video_live={}, tex={})",

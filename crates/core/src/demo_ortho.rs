@@ -3,6 +3,7 @@
 //! `scripts/build-demo-ortho.py`. The simulator's camera paints it on the ground.
 
 use std::f64::consts::PI;
+use std::sync::{Arc, Mutex, Weak};
 
 use crate::demo_sim::{mix, M_PER_DEG};
 
@@ -60,20 +61,19 @@ impl Mip {
     /// Half the size, each pixel the mean of four.
     fn half(&self) -> Self {
         let (w, h) = (self.w / 2, self.h / 2);
-        let px = (0..w * h)
-            .map(|i| {
-                let (x, y) = (2 * (i % w), 2 * (i / w));
-                let q = [
-                    self.px[y * self.w + x],
-                    self.px[y * self.w + x + 1],
-                    self.px[(y + 1) * self.w + x],
-                    self.px[(y + 1) * self.w + x + 1],
-                ];
-                std::array::from_fn(|k| {
-                    ((q.iter().map(|p| u16::from(p[k])).sum::<u16>() + 2) / 4) as u8
-                })
-            })
-            .collect();
+        let mut px = Vec::with_capacity(w * h);
+        for rows in self.px.chunks_exact(2 * self.w) {
+            let (top, bottom) = rows.split_at(self.w);
+            for (a, b) in top.as_chunks::<2>().0.iter().zip(bottom.as_chunks::<2>().0) {
+                px.push(std::array::from_fn(|k| {
+                    let sum = u16::from(a[0][k])
+                        + u16::from(a[1][k])
+                        + u16::from(b[0][k])
+                        + u16::from(b[1][k]);
+                    ((sum + 2) / 4) as u8
+                }));
+            }
+        }
         Self { w, h, px }
     }
 }
@@ -189,9 +189,32 @@ pub struct Photo {
 
 impl Photo {
     pub fn load() -> Option<Self> {
+        Self::load_unless(|| false)
+    }
+
+    /// Simultaneous CPU views can use the same immutable imagery. Release
+    /// the pixels when the last view closes, including on a switch to video.
+    pub(crate) fn for_feed(cancelled: impl Fn() -> bool) -> Option<Arc<Self>> {
+        static ACTIVE: Mutex<Weak<Photo>> = Mutex::new(Weak::new());
+        if cancelled() {
+            return None;
+        }
+        let mut active = crate::sync::lock(&ACTIVE);
+        if let Some(photo) = active.upgrade() {
+            return Some(photo);
+        }
+        let photo = Arc::new(Self::load_unless(cancelled)?);
+        *active = Arc::downgrade(&photo);
+        Some(photo)
+    }
+
+    fn load_unless(cancelled: impl Fn() -> bool) -> Option<Self> {
         let levels = LEVELS
             .iter()
             .map(|&(zoom, col, row, jpeg)| {
+                if cancelled() {
+                    return None;
+                }
                 let img = image::load_from_memory_with_format(jpeg, image::ImageFormat::Jpeg)
                     .ok()?
                     .into_rgb8();
@@ -202,6 +225,9 @@ impl Photo {
                     .last()
                     .filter(|m| m.w > 8 && m.w % 2 == 0 && m.h % 2 == 0)
                 {
+                    if cancelled() {
+                        return None;
+                    }
                     let half = m.half();
                     mips.push(half);
                 }
@@ -288,6 +314,39 @@ mod tests {
     fn photo() -> &'static Photo {
         static P: OnceLock<Photo> = OnceLock::new();
         P.get_or_init(|| Photo::load().expect("bundled photo"))
+    }
+
+    #[test]
+    fn exiting_during_photo_startup_skips_the_remaining_levels() {
+        let calls = std::cell::Cell::new(0);
+        let photo = Photo::load_unless(|| {
+            calls.set(calls.get() + 1);
+            calls.get() > 1
+        });
+        assert!(photo.is_none());
+        assert_eq!(calls.get(), 2);
+        assert!(Photo::for_feed(|| true).is_none());
+    }
+
+    #[test]
+    fn mipmaps_average_all_four_pixels_with_rounding_and_without_overflow() {
+        let original = Mip {
+            w: 4,
+            h: 2,
+            px: vec![
+                [255, 0, 0],
+                [255, 1, 0],
+                [1, 2, 4],
+                [3, 5, 6],
+                [255, 1, 0],
+                [255, 0, 0],
+                [5, 8, 8],
+                [7, 9, 10],
+            ],
+        };
+        let reduced = original.half();
+        assert_eq!((reduced.w, reduced.h), (2, 1));
+        assert_eq!(reduced.px, [[255, 1, 0], [4, 6, 7]]);
     }
 
     #[test]
