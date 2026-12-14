@@ -343,27 +343,25 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
             TXT,
         );
         if draw_logo {
-            let source = if app.demo.is_some() {
-                "DEMO"
+            // The compact sidebar has room for either a version or a
+            // source label. Keep the active source visible at every width.
+            let (label, color) = if app.demo.is_some() {
+                ("DEMO".to_owned(), AMB)
             } else if app.is_elrs() {
-                "ELRS"
+                ("ELRS".to_owned(), MUT)
             } else if app.capture.is_some() {
-                "HDMI"
+                ("HDMI".to_owned(), MUT)
             } else {
-                "COMETA"
+                (format!("v{}", cometa_core::VERSION), MUT)
             };
-            let build = if source == "COMETA" {
-                format!("v{}", cometa_core::VERSION)
-            } else {
-                format!("v{}  ·  {source}", cometa_core::VERSION)
-            };
-            painter.text(
-                c + Vec2::new(27.0, 12.0),
-                Align2::LEFT_CENTER,
-                build,
-                mono(FONT_LABEL),
-                if app.demo.is_some() { AMB } else { MUT },
-            );
+            let galley = painter.layout_no_wrap(label, mono(FONT_LABEL), color);
+            let start = (c.x + 27.)
+                .min(nav.right() - galley.size().x)
+                .max(nav.left());
+            let top = c.y + 12. - 0.5 * galley.size().y;
+            painter
+                .with_clip_rect(nav)
+                .galley(Pos2::new(start, top), galley, color);
         }
         painter.hline(
             nav.x_range(),
@@ -371,8 +369,9 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
             Stroke::new(1.0, G2),
         );
     }
-    // In the demo the way out sits above «Cerrar», visible from every tab.
-    let foot_h = if app.demo.is_some() { 2.0 } else { 1.0 } * TAB_ITEM_H;
+    // The full-width session bar already provides Exit demo / F9 for
+    // every menu tab. The sidebar action only closes the menu.
+    let foot_h = TAB_ITEM_H;
     let close_rect = Rect::from_min_max(Pos2::new(nav.left(), nav.bottom() - foot_h), nav.max);
     let lang_rect = Rect::from_min_max(
         Pos2::new(nav.left(), close_rect.top() - CONTROL_H - SPACE_3),
@@ -469,12 +468,6 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
             Stroke::new(1.0, G2),
         );
         ui.spacing_mut().item_spacing.y = 0.0;
-        if app.demo.is_some()
-            && widgets::nav_item(ui, "stop", "Salir de la demo", "F9", false).clicked()
-        {
-            app.toggle_demo(ui.ctx());
-            return;
-        }
         if widgets::nav_item(ui, "close", "Cerrar", "Esc", false).clicked() {
             app.menu_open = false;
         }

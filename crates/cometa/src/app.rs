@@ -7701,6 +7701,59 @@ pub(crate) mod interaction {
     }
 
     #[test]
+    fn demo_menu_keeps_status_in_the_sidebar_and_one_visible_exit() {
+        let (mut app, ctx, _dir) = demo_app("demo_nav");
+        app.menu_open = true;
+        app.missions.refresh = false;
+        app.menu_tab = crate::menu::Tab::Replay;
+        for (width, height) in [(960., 600.), (1280., 820.)] {
+            let frame = Rect::from_min_size(Pos2::ZERO, Vec2::new(width, height));
+            let mut out = ctx.run_ui(
+                RawInput {
+                    screen_rect: Some(frame),
+                    ..Default::default()
+                },
+                |ui| {
+                    let mut area = frame;
+                    area.max.y -= app.wide_controls(ui, frame);
+                    crate::menu::show(&mut app, ui, area);
+                },
+            );
+            out.textures_delta.clear();
+            let labels = out
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Text(t) => Some((t.galley.text(), t.visual_bounding_rect())),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            let title = labels
+                .iter()
+                .find(|(s, r)| *s == crate::i18n::t("Misiones") && r.top() < 55.)
+                .unwrap()
+                .1;
+            let source = labels
+                .iter()
+                .find(|(s, r)| s.contains("DEMO") && r.top() < 55.)
+                .unwrap()
+                .1;
+            assert!(
+                source.right() + SPACE_2 <= title.left(),
+                "overlap at {width}: {source:?} vs {title:?}"
+            );
+            let exits = labels
+                .iter()
+                .filter(|(s, _)| *s == "F9")
+                .collect::<Vec<_>>();
+            assert_eq!(exits.len(), 1, "F9 targets at {width}: {exits:?}");
+            assert!(labels
+                .iter()
+                .any(|(s, _)| *s == crate::i18n::t("Salir de la demo")));
+        }
+    }
+
+    #[test]
     fn wide_controls_are_active_in_demo_and_show_land_and_exit() {
         assert!(wide_controls_active(true, false, false, false));
         assert!(!wide_controls_active(false, false, false, false));
