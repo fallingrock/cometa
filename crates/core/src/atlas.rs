@@ -71,7 +71,7 @@ impl Layer {
         }
     }
     pub fn default_px(self) -> u32 {
-        PX
+        PX_4K
     }
     /// Widest and narrowest sheet a layer accepts, in metres across.
     pub fn max_span(self) -> f64 {
@@ -546,7 +546,7 @@ mod tests {
         assert_eq!(Layer::Aerial.default_format(), SheetFormat::Jpeg);
         assert_eq!(Layer::Topo.default_format(), SheetFormat::Jpeg);
         assert_eq!(Layer::Satellite.default_format(), SheetFormat::Jpeg);
-        assert_eq!(Layer::Aerial.default_px(), PX);
+        assert_eq!(Layer::Aerial.default_px(), PX_4K);
         assert_eq!(Layer::Aerial.max_span(), 200_000.);
         assert_eq!(Layer::Satellite.max_span(), 512_000.);
         assert_eq!(Layer::Topo.min_span(), 150.);

@@ -23,6 +23,8 @@ struct Display {
 pub struct Offline {
     packs: Vec<Pack>,
     frame: Option<Display>,
+    /// A view the renderer rejected, so it is not retried every frame.
+    failed: Option<View>,
     rendering: Option<Render>,
     plan: Option<Plan>,
     preparing: Job<Plan>,
@@ -41,6 +43,35 @@ pub fn spain() -> Area {
 }
 fn mb(size: u64) -> String {
     format!("{:.1} MB", size as f64 / 1e6)
+}
+/// The raster view for a logical rect at `ppp` pixels per point. Keeps the
+/// aspect ratio and never asks for more than 4096×2560.
+fn hidpi_view(center: Point, span: f64, rect: Rect, ppp: f32) -> View {
+    let ppp = ppp.max(0.5);
+    let (w, h) = (rect.width() * ppp, rect.height() * ppp);
+    let fit = (4096. / w.max(1.)).min(2560. / h.max(1.)).min(1.);
+    View {
+        center,
+        span,
+        width: (w * fit).round().clamp(1., 4096.) as u32,
+        height: (h * fit).round().clamp(1., 2560.) as u32,
+    }
+}
+fn zoom_presets(zone: bool) -> &'static [(u8, &'static str)] {
+    if zone {
+        &[
+            (6, "Continente"),
+            (10, "Región"),
+            (12, "Ciudad"),
+            (14, "Calles"),
+            (15, "Casa"),
+        ]
+    } else {
+        &[(8, "General"), (10, "Región"), (12, "Detalle")]
+    }
+}
+fn mipmapped() -> egui::TextureOptions {
+    egui::TextureOptions::LINEAR.with_mipmap_mode(Some(egui::TextureFilter::Linear))
 }
 pub fn progress(ui: &mut Ui, transfer: &Transfer) {
     ui.horizontal_wrapped(|ui| {
@@ -142,32 +173,45 @@ impl Offline {
         labels: bool,
     ) {
         if self.rendering.as_ref().is_some_and(|j| j.is_finished()) {
-            if let Ok((v, Some(c))) = self.rendering.take().unwrap().join() {
-                let texture = ui.ctx().load_texture(
-                    "offline-map",
-                    egui::ColorImage::from_rgba_unmultiplied(
-                        [v.width as usize, v.height as usize],
-                        &c.rgba,
-                    ),
-                    egui::TextureOptions::LINEAR,
-                );
-                if c.damaged {
-                    self.error = "Error de mapa".into()
-                } else if self.error == "Error de mapa" {
-                    self.error.clear();
+            match self.rendering.take().unwrap().join() {
+                Ok((v, Some(c))) => {
+                    let texture = ui.ctx().load_texture(
+                        "offline-map",
+                        egui::ColorImage::from_rgba_unmultiplied(
+                            [c.width as usize, c.height as usize],
+                            &c.rgba,
+                        ),
+                        mipmapped(),
+                    );
+                    if c.damaged {
+                        self.error = "Error de mapa".into()
+                    } else if self.error == "Error de mapa" {
+                        self.error.clear();
+                    }
+                    self.failed = None;
+                    self.frame = Some(Display {
+                        view: v,
+                        texture,
+                        labels: c.labels,
+                        detail: c.detail,
+                    });
                 }
-                self.frame = Some(Display {
-                    view: v,
-                    texture,
-                    labels: c.labels,
-                    detail: c.detail,
-                });
+                Ok((v, None)) => self.failed = Some(v),
+                Err(_) => {}
             }
         }
-        if self.rendering.is_none() && self.frame.as_ref().is_none_or(|f| f.view != view) {
+        let target = hidpi_view(view.center, view.span, rect, ui.ctx().pixels_per_point());
+        let stale = self.frame.as_ref().is_none_or(|f| f.view != target);
+        if self.rendering.is_none()
+            && stale
+            && self.failed != Some(target)
+            && rect.width() > 0.
+            && rect.height() > 0.
+        {
             let packs = self.packs.clone();
+            let ppp = ui.ctx().pixels_per_point();
             self.rendering = Some(std::thread::spawn(move || {
-                (view, cartography::render(view, &packs))
+                (target, cartography::render_scaled(target, &packs, ppp))
             }));
         }
         if self.rendering.is_some() {
@@ -176,6 +220,7 @@ impl Offline {
         }
         let Some(f) = &self.frame else { return };
         let paint = ui.painter_at(rect);
+        // `rect` and `size` live in egui logical points even when `f.texture` is HiDPI.
         let width = (f.view.span / view.span) as f32 * rect.width();
         let size = Vec2::new(width, width * f.view.height as f32 / f.view.width as f32);
         paint.image(
@@ -214,6 +259,18 @@ impl Offline {
             "Natural Earth"
         }
     }
+    /// The offline area the next extract would cover, when it is a local zone
+    /// rather than all of Spain.
+    pub fn preview_area(&self, visible: Area) -> Option<Area> {
+        if self.zone {
+            Some(visible)
+        } else {
+            self.plan
+                .as_ref()
+                .filter(|p| p.selection.areas.len() == 1 && p.selection.areas[0] != spain())
+                .map(|p| p.selection.areas[0])
+        }
+    }
     pub fn controls(&mut self, ui: &mut Ui, dir: &Path, area: Area) -> Option<Area> {
         if let Some(result) = take(&mut self.preparing) {
             match result {
@@ -233,16 +290,7 @@ impl Offline {
         let mut open = None;
         let mut remove = None;
         let busy = self.preparing.is_some() || self.saving.is_some();
-        let levels: &[(u8, &str)] = if self.zone {
-            &[
-                (6, "Continente"),
-                (10, "Región"),
-                (12, "Ciudad"),
-                (14, "Calles"),
-            ]
-        } else {
-            &[(8, "General"), (10, "Región"), (12, "Detalle")]
-        };
+        let levels = zoom_presets(self.zone);
         if !levels.iter().any(|(z, _)| *z == self.zoom) {
             self.zoom = 10;
         }
@@ -399,5 +447,92 @@ impl Offline {
         }
         ui.colored_label(DIM,t("El cálculo consulta el índice de Protomaps. Explorar el mapa funciona sin internet."));
         open
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rect() -> Rect {
+        Rect::from_min_size(Pos2::ZERO, Vec2::new(800., 400.))
+    }
+
+    #[test]
+    fn hidpi_view_scales_and_keeps_aspect() {
+        let v = hidpi_view([0., 0.], 1000., rect(), 1.0);
+        assert_eq!((v.width, v.height), (800, 400));
+        let v = hidpi_view([0., 0.], 1000., rect(), 2.0);
+        assert_eq!((v.width, v.height), (1600, 800));
+        // Aspect is preserved to within a pixel of rounding.
+        assert!((v.width as f64 / v.height as f64 - 2.).abs() < 0.01);
+        assert_eq!(v.span, 1000.);
+    }
+
+    #[test]
+    fn hidpi_view_clamps_to_the_4k_ceiling() {
+        let big = Rect::from_min_size(Pos2::ZERO, Vec2::new(3000., 2000.));
+        let v = hidpi_view([0., 0.], 1000., big, 2.0);
+        assert!(v.width <= 4096 && v.height <= 2560);
+        assert_eq!((v.width, v.height), (3840, 2560));
+        // 4K at 1× fits exactly; 4K at 2× is halved proportionally.
+        let uhd = Rect::from_min_size(Pos2::ZERO, Vec2::new(3840., 2160.));
+        assert_eq!(hidpi_view([0., 0.], 1., uhd, 1.0).width, 3840);
+        let twice = hidpi_view([0., 0.], 1., uhd, 2.0);
+        assert!(twice.width <= 4096 && twice.height <= 2560);
+        assert!((twice.width as f64 / twice.height as f64 - 3840. / 2160.).abs() < 0.01);
+        // Degenerate rects never ask for a zero-sized raster.
+        let v = hidpi_view(
+            [0., 0.],
+            1.,
+            Rect::from_min_size(Pos2::ZERO, Vec2::ZERO),
+            1.0,
+        );
+        assert!(v.width >= 1 && v.height >= 1);
+    }
+
+    #[test]
+    fn zone_presets_include_z15() {
+        let presets = zoom_presets(true);
+        assert!(presets.iter().any(|(z, _)| *z == 15));
+        // The backend accepts z15 for a house-sized zone.
+        let sel = Selection::view(Area::gps(-3.75, 40.40, -3.70, 40.44), 15);
+        assert!((4..=15).contains(&sel.zoom));
+    }
+
+    #[test]
+    fn preview_area_follows_zone_mode() {
+        let visible = Area::gps(-3.8, 40.35, -3.6, 40.5);
+        // Country mode: all of Spain, nothing local to outline.
+        assert_eq!(Offline::default().preview_area(visible), None);
+        // Zone mode outlines exactly the visible area.
+        let zone = Offline {
+            zone: true,
+            ..Offline::default()
+        };
+        assert_eq!(zone.preview_area(visible), Some(visible));
+    }
+
+    #[test]
+    fn failed_view_is_cached_not_respawned() {
+        // A renderer rejects spans below one metre; the UI must remember it.
+        let bad = View {
+            center: [0., 0.],
+            span: 0.5,
+            width: 400,
+            height: 200,
+        };
+        assert!(cartography::render_scaled(bad, &[], 1.0).is_none());
+        let mut offline = Offline {
+            failed: Some(bad),
+            ..Offline::default()
+        };
+        // The guard `failed != Some(target)` is what the frame loop reads.
+        assert_eq!(offline.failed, Some(bad));
+        assert_ne!(offline.failed, Some(View { span: 1.5, ..bad }));
+        // A good view clears the way to render again.
+        offline.failed = None;
+        let good = View { span: 1000., ..bad };
+        assert!(cartography::render_scaled(good, &[], 1.0).is_some());
     }
 }

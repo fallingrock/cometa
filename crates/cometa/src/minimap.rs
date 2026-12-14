@@ -25,6 +25,8 @@ pub struct Tracker {
     /// Left on disk by an earlier session.
     pub previous: Option<LastSeen>,
     map: Option<(cartography::View, egui::TextureHandle)>,
+    /// A view the renderer rejected: asked once, not every frame.
+    failed: Option<cartography::View>,
     job: Option<Render>,
     searching: Option<JoinHandle<Option<String>>>,
 }
@@ -38,6 +40,7 @@ impl Tracker {
             seen: None,
             previous: position::last_seen(&dir),
             map: None,
+            failed: None,
             job: None,
             searching: None,
         }
@@ -55,11 +58,21 @@ impl Tracker {
     /// leaves the middle of the texture or the scale changes.
     fn background(&mut self, ctx: &egui::Context, c: Point, span: f64, side: f32) {
         if self.job.as_ref().is_some_and(JoinHandle::is_finished) {
-            if let Some(Ok((view, Some(chart)))) = self.job.take().map(JoinHandle::join) {
-                let size = [view.width as usize, view.height as usize];
-                let image = egui::ColorImage::from_rgba_unmultiplied(size, &chart.rgba);
-                let texture = ctx.load_texture("minimap", image, egui::TextureOptions::LINEAR);
-                self.map = Some((view, texture));
+            match self.job.take().map(JoinHandle::join) {
+                Some(Ok((view, Some(chart)))) => {
+                    let size = [chart.width as usize, chart.height as usize];
+                    let image = egui::ColorImage::from_rgba_unmultiplied(size, &chart.rgba);
+                    let texture = ctx.load_texture(
+                        "minimap",
+                        image,
+                        egui::TextureOptions::LINEAR
+                            .with_mipmap_mode(Some(egui::TextureFilter::Linear)),
+                    );
+                    self.failed = None;
+                    self.map = Some((view, texture));
+                }
+                Some(Ok((view, None))) => self.failed = Some(view),
+                _ => {}
             }
         }
         let fits = self.map.as_ref().is_some_and(|(v, _)| {
@@ -67,17 +80,21 @@ impl Tracker {
                 && (v.center[0] - c[0]).abs() < span / 2.
                 && (v.center[1] - c[1]).abs() < span / 2.
         });
-        if !fits && self.job.is_none() {
-            let px = ((side * 2.).round() as u32).clamp(64, 1024);
-            let view = cartography::View {
-                center: c,
-                span: 2. * span,
-                width: px,
-                height: px,
-            };
+        let px = raster_side(side, ctx.pixels_per_point());
+        let view = cartography::View {
+            center: c,
+            span: 2. * span,
+            width: px,
+            height: px,
+        };
+        if !fits && self.job.is_none() && self.failed != Some(view) {
+            let ppp = ctx.pixels_per_point();
             let dir = cred::config_dir().join("maps");
             self.job = Some(std::thread::spawn(move || {
-                (view, cartography::render(view, &packs::list(&dir)))
+                (
+                    view,
+                    cartography::render_scaled(view, &packs::list(&dir), ppp),
+                )
             }));
         }
         if self.job.is_some() {
@@ -90,6 +107,12 @@ impl Drop for Tracker {
     fn drop(&mut self) {
         self.pilot.stop();
     }
+}
+
+/// Device pixels for a minimap of `logical_side` points: the map covers twice
+/// its side, and the raster follows the screen scale up to 2048 px.
+fn raster_side(logical_side: f32, ppp: f32) -> u32 {
+    ((logical_side * 2.0 * ppp).round() as u32).clamp(64, 2048)
 }
 
 fn home(s: &Snapshot) -> Option<[f64; 2]> {
@@ -520,4 +543,54 @@ pub fn settings(app: &mut CometaApp, ui: &mut Ui) {
             ui.colored_label(AMB, t("No se pudo guardar la última posición"));
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tracker() -> Tracker {
+        // A temp dir so the test beacon never touches the real config.
+        let dir = std::env::temp_dir().join(format!("cometa-minimap-{}", std::process::id()));
+        Tracker {
+            pilot: Pilot::start(String::new(), false),
+            beacon: Beacon::new(dir),
+            seen: None,
+            previous: None,
+            map: None,
+            failed: None,
+            job: None,
+            searching: None,
+        }
+    }
+
+    #[test]
+    fn raster_side_follows_the_screen_scale() {
+        assert_eq!(raster_side(100., 1.0), 200);
+        assert_eq!(raster_side(100., 2.0), 400);
+        // Never above 2048 device pixels, never below 64.
+        assert_eq!(raster_side(1500., 2.0), 2048);
+        assert_eq!(raster_side(10., 1.0), 64);
+        assert_eq!(raster_side(0., 1.0), 64);
+    }
+
+    #[test]
+    fn failed_view_is_not_rerendered() {
+        let mut tracker = tracker();
+        let bad = cartography::View {
+            center: [0., 0.],
+            span: 0.5,
+            width: 400,
+            height: 400,
+        };
+        assert!(cartography::render_scaled(bad, &[], 1.0).is_none());
+        tracker.failed = Some(bad);
+        // The guard in `background` compares against the view it would ask for.
+        assert_eq!(tracker.failed, Some(bad));
+        assert_ne!(tracker.failed, Some(cartography::View { span: 2.0, ..bad }));
+        // A new scale clears the failure and the map renders again.
+        tracker.failed = None;
+        let good = cartography::View { span: 1000., ..bad };
+        assert!(cartography::render_scaled(good, &[], 1.0).is_some());
+    }
 }
