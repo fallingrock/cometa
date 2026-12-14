@@ -1,64 +1,80 @@
 <div align="center">
 
-<img src="docs/img/banner-es.jpg" alt="Cometa, estación de tierra de código abierto para drones" width="100%">
+[English](README.md) · **Castellano** · [Català](README.ca.md)
 
-**Vídeo en directo, instrumentos de vuelo y mando en una sola ventana.**
+![Cometa](docs/img/readme/cometa.svg)
 
-[**Descargar para Windows**](https://github.com/josete734/cometa/releases/latest) · [Web](https://josete734.github.io/cometa/es/) · [Compatibilidad](#compatibilidad-de-drones) · [English](README.md)
+**Una estación de tierra de código abierto para drones.**
+
+[**Descargar para Windows**](https://github.com/josete734/cometa/releases/latest) · [Demo](#prueba-cometa-sin-dron) · [Compatibilidad](#compatibilidad-de-drones)
 
 </div>
 
-Cometa es una estación de tierra de código abierto para PC con Windows y consolas portátiles como la Lenovo Legion Go. Reúne vídeo, telemetría, controles y registro de vuelo. Su arquitectura de drivers en Rust está pensada para varios ecosistemas de drones. La tabla indica qué conexiones están disponibles hoy.
+![El Estudio de mapas con una ruta de 13 puntos sobre un encinar y el planificador de misiones abierto](docs/img/readme/map-studio-es.webp)
 
-<img src="docs/img/demo-poster.jpg" alt="Cabina simulada de Cometa sobre una vista aérea de una cresta caliza" width="100%">
+Los 13 puntos del mapa trazan una ruta de ejemplo por un encinar al norte de Madrid. Con Cometa puedes planificarla sobre la ortofoto, recorrer el mismo terreno en el simulador y [explorar el registro de vuelo simulado](#cómo-leer-el-registro-de-vuelo).
 
-_Cabina, Ajustes y Replay en Cometa. La demo usa telemetría simulada sobre la ortofoto PNOA del IGN, incluida en Cometa. [Ver el vídeo](https://josete734.github.io/cometa/es/#flight-deck) · [WebP animado](docs/img/demo.webp)._
+Abre el **Estudio de mapas** con **Mayús+M**. Guarda mapas para consultarlos sin conexión, compara dos capas con el deslizador y revisa el perfil de elevación antes de exportar la ruta en GPX o KML. En España puedes descargar ortofotos en 4K o unir cuatro teselas en una imagen de 8K.
 
-**[Novedades de la 1.0.1](CHANGELOG.md#101--2026-12-14)** · Cometa se abre en el idioma del sistema. Puedes cambiarlo en **F6 → Sistema → Idioma** o elegir **Sistema** para volver al modo automático. Esta versión corrige los avisos de emparejamiento Bluetooth en macOS y bloquea los ejes del mando en modo SEGURO con MAVLink.
+## Prueba Cometa sin dron
 
-<img src="docs/img/demo-vuelo.jpg" alt="Vuelo simulado en Cometa 0.12.0: la cámara sobre la ortofoto de una dehesa con encinas y un camino de tierra, con el HUD de vuelo" width="100%">
+1. Descarga `cometa.exe` y `cometa.exe.sha256` de la [última versión](https://github.com/josete734/cometa/releases/latest). Sigue la [guía de Windows](docs/instalar.md) para comprobar el SHA-256 y colocar las DLL de FFmpeg correspondientes junto al ejecutable.
+2. Elige **Volar en simulador** en la pantalla de inicio o ejecuta `.\cometa.exe --demo` en PowerShell. El simulador arranca en vuelo estacionario y funciona sin conexión.
+3. Pilota con **WASD** y las **flechas**, con un mando o con los controles de una Legion Go. **F8** cambia de vista, **Esc** pone la simulación en pausa y **F9** cierra la demo.
 
-_Vuelo simulado en Cometa 0.12.0: la cámara y la telemetría siguen a los sticks. Ortofoto: PNOA · IGN / CNIG · CC BY 4.0 scne.es._
+![Cabina del simulador sobre el camino entre las encinas, con rumbo, altitud, velocidad y batería a la vista](docs/img/readme/simulator-es.webp)
+
+**En la cabina** ves el vídeo en directo y la telemetría a la vez. Con una fuente compatible, la [grabación doble](docs/field-preview.md#hud-y-grabación-doble) guarda dos MP4, uno limpio y otro con los instrumentos superpuestos. En **F5** puedes configurar un mando o una emisora en modo joystick USB.
+
+**Visión** es una función experimental que ejecuta modelos ONNX en tu equipo. En **F2 → Tienda de modelos** puedes descargar modelos para detectar fauna o delimitar copas de árboles en una foto aérea. La [guía de campo](docs/field-preview.md#comprobación-de-visión) explica cómo distinguir las anotaciones de la demo de las predicciones de un modelo.
+
+## Cómo leer el registro de vuelo
+
+[Descarga el registro de ejemplo](docs/examples/oaks.csv?raw=true) y ábrelo en **F4 → Gráficas → Abrir CSV**. Busca el pico del minuto **3:14**. Habían pasado 74 ms desde el último dato de telemetría. En ese instante, el dron estaba a 26,8 m de altura y le quedaba un 74 % de batería.
+
+![Gráficas de altitud, batería y enlace de un vuelo simulado de 4 min 32 s. El enlace muestra un pico justo antes de los 200 segundos.](docs/img/readme/charts-es.webp)
+
+En **F4 → Historial** encontrarás el recorrido GPS y las fotos de cada misión guardada. Puedes revisar el vídeo junto con la telemetría en el reproductor, exportar un informe en PDF o llevarte la ruta a otra aplicación de mapas en formato GeoJSON.
 
 ## Compatibilidad de drones
 
-| Dron o ecosistema | Estado en la app de Windows | Pruebas |
-|---|---|---|
-| **DJI Neo (primera generación)** | **Compatible y probado con hardware** | Conexión Bluetooth/Wi-Fi, vídeo en directo, telemetría, fotos y grabación comprobados en tierra. Los failsafes siguen pendientes de validar en vuelo. |
-| **FPV con Betaflight (MSP)**, incluidos modelos BETAFPV con ese firmware | Banco USB de solo lectura | Probado con capturas y una controladora simulada. El pilotaje por MSP sigue sin estar disponible. |
-| **MAVLink (ArduPilot / PX4)** | Telemetría y misiones por UDP en fase experimental | Pruebas con un vehículo simulado. El pilotaje manual está desactivado en la app. Pendiente de validar con hardware. |
-| **ExpressLRS (CRSF)** | **Conexión serie experimental** | Probada con un módulo simulado. Falta validar con hardware. |
+| Equipo o enlace | Qué se ha probado |
+| --- | --- |
+| **DJI Neo** (primera generación) | Con el dron real en tierra se probaron el emparejamiento, la conexión Wi-Fi, el vídeo, la telemetría, las fotos y la grabación. Falta validar la respuesta ante fallos en vuelo. |
+| **Betaflight** (MSP) | [Banco USB de solo lectura](docs/banco-usb.md) probado con datos grabados y una controladora simulada. El pilotaje por MSP no está disponible. |
+| **MAVLink** (ArduPilot / PX4) | Telemetría y transferencia de misiones por UDP en fase experimental, con un vehículo simulado. El pilotaje manual por este enlace está desactivado en Cometa 1.0.1. |
+| **ExpressLRS** (CRSF) | Enlace serie experimental probado con un módulo simulado. Falta validarlo con hardware real. |
 
-[Consulta la guía de compatibilidad](docs/DRIVERS.md#estado-de-un-vistazo) para ver ejemplos de modelos, entradas de vídeo y alcance de las pruebas.
+Antes de conectar el equipo, consulta la [guía de compatibilidad](docs/DRIVERS.md#estado-de-un-vistazo) y las [comprobaciones previas](docs/primer-vuelo.md).
 
-## La cabina
+<details>
+<summary><strong>Un pequeño adelanto desde el taller</strong></summary>
 
-- **Vídeo en directo y HUD.** Rumbo, actitud, altitud, velocidad, GPS y batería sobre la imagen. Cometa decodifica vídeo HEVC compatible en la GPU y puede usar la CPU como alternativa.
-- **Cámara y registro.** Guarda vídeo, fotos y telemetría CSV cuando el driver lo admite. **F4 → Misiones → Gráficas** dibuja altitud, batería y calidad del enlace de un registro guardado.
-- **Arranque en SEGURO.** Cometa se abre en modo solo vídeo. El banco `--firefight` comprueba la lógica de los failsafes sin dron. Lee la [guía de seguridad](docs/primer-vuelo.md) antes de conectar hardware.
-- **Cualquier mando o radio.** Los mandos XInput funcionan sin configurar nada. Otros mandos y las radios EdgeTX o Radiomaster en modo joystick por USB se configuran una vez con el asistente de **Mando** (F5), que guarda la asignación de cada mando.
-- **Detección local.** Visión ejecuta modelos ONNX sobre el vídeo. Es experimental. Cometa no incluye modelos: descarga uno en la **Tienda de modelos** (F2) y activa Visión.
+También estamos desarrollando hardware propio para Cometa.
 
-## Instalar o probar la demo
-
-1. Descarga `cometa.exe` y `cometa.exe.sha256` de la [última versión](https://github.com/josete734/cometa/releases/latest).
-2. Comprueba el SHA-256 y copia las DLL de FFmpeg junto al ejecutable. La [guía de instalación](docs/instalar.md) indica qué versión usar.
-3. Ejecuta `cometa.exe --demo` para pilotar un dron simulado: la demo arranca en vuelo estacionario, mueves los sticks (o WASD y las flechas) para volar y **B** aterriza. También se entra desde el inicio con **Volar en simulador** o **F9**. No hace falta dron ni conexión Bluetooth.
-
-Pulsa **F6** para abrir [**Ajustes**](docs/uso.md) y elige **Sistema**. En **Actualizaciones** puedes buscar nuevas versiones y en **Acerca de** encontrarás la versión instalada y el diagnóstico. Pulsa **F9** para salir de la demo.
+</details>
 
 ## Documentación
 
-| Guía | Contenido |
-|---|---|
-| [Instalación](docs/instalar.md) | Puesta en marcha, DLL, verificación y actualizaciones |
-| [Compatibilidad y drivers](docs/DRIVERS.md) | Hardware probado, integraciones y enlaces experimentales |
-| [Primer vuelo y seguridad](docs/primer-vuelo.md) | SEGURO, comprobaciones y banco de failsafes |
-| [Uso](docs/uso.md) | Cabina, atajos, mando y ajustes |
-| [Visión](docs/vision.md) · [Registro de modelos](docs/MODELO-REGISTRO.md) | Detección, avistamientos y modelos ONNX |
-| [Arquitectura](docs/arquitectura.md) · [SITL](docs/SITL.md) | Crates, drivers y pruebas simuladas |
-| [Preguntas frecuentes](docs/FAQ.md) | Diagnóstico de problemas comunes |
-| [Contribuir](CONTRIBUTING.md#en-castellano) · [Seguridad](SECURITY.md#en-castellano) | Aportaciones y avisos de seguridad |
-| [Novedades](CHANGELOG.md) · [Licencias](THIRD-PARTY.md) | Historial de cambios y licencias de terceros |
+- [Instalación y actualizaciones](docs/instalar.md) · [Controles y ajustes](docs/uso.md) · [Guía de campo](docs/field-preview.md#guía-de-campo) · [Web](https://josete734.github.io/cometa/es/)
+- [Arquitectura](docs/arquitectura.md) · [Contribuir](CONTRIBUTING.md#en-castellano) · [Seguridad](SECURITY.md#en-castellano) · [Novedades](CHANGELOG.md)
 
-[GPL-3.0-only](LICENSE). Los pesos de los modelos llevan su propia licencia. Consulta su origen en el [registro de modelos](docs/MODELO-REGISTRO.md).
+Desde la [versión 1.0.1](CHANGELOG.md#101--2026-12-14), Cometa usa el idioma del sistema. En **F6 → Sistema → Idioma** puedes elegir entre siete idiomas o seleccionar **Sistema** para volver al modo automático.
+
+<details>
+<summary><strong>Compilar desde el código fuente</strong></summary>
+
+Instala la versión estable de Rust, Clang y las bibliotecas de desarrollo de FFmpeg. Sigue la [guía de configuración](CONTRIBUTING.md#preparar-el-entorno) y ejecuta estos comandos desde la raíz del repositorio.
+
+```sh
+cargo test --workspace --locked
+cargo run --release --locked -p cometa -- --demo
+```
+
+Publicamos binarios para Windows. El simulador también funciona si compilas Cometa en macOS.
+
+</details>
+
+[GPL-3.0-only](LICENSE) · [Licencias de los modelos y créditos de terceros](THIRD-PARTY.md)
+
+*Ruta y registro simulados. El mapa y el simulador usan ortofotos PNOA. Las curvas de nivel de la cabecera y el relieve del simulador proceden del MDT05. IGN/CNIG · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) a través de [scne.es](https://www.scne.es/).*
