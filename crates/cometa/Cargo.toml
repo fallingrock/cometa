@@ -36,3 +36,6 @@ winresource = "0.1"
 # La capturadora depende de ffmpeg, que vive en cometa-core. Esta feature solo
 # sirve para poder comprobar en el binario si está disponible.
 core-ffmpeg = ["cometa-core/ffmpeg"]
+
+[dev-dependencies]
+sysinfo = { version = "0.37", default-features = false, features = ["system"] }

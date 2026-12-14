@@ -185,3 +185,114 @@ fn external_b_frame_fixture() {
     m.attach(path.parent().unwrap());
     check_recordings(&m);
 }
+
+/// Run against the same paired recording on Windows and macOS without a
+/// display, a controller, or a connection to an aircraft. Ten complete cycles.
+/// The default is thirty minutes, a short rehearsal is available for CI.
+#[test]
+#[ignore = "30-minute desktop soak; requires scripts/replay-fixture.py"]
+fn review_soak() {
+    use crate::{atlas_ui::Page, menu};
+    use std::sync::Arc;
+    let path = PathBuf::from(std::env::var_os("COMETA_REPLAY").expect("synthetic replay path"));
+    let seconds = std::env::var("COMETA_SOAK_SECONDS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(1800)
+        .clamp(10, 7200);
+    let mut system = sysinfo::System::new();
+    let pid = sysinfo::get_current_pid().unwrap();
+    let (mut app, ctx) = crate::app::interaction::isolated_app();
+    crate::theme::install(&ctx);
+    app.menu_open = true;
+    app.menu_tab = menu::Tab::Replay;
+    app.missions.refresh = false;
+    let draw = |app: &mut CometaApp, page: Page, wide: bool| {
+        if page != Page::Player {
+            app.player.suspend();
+        }
+        app.missions.page = page;
+        let size = if wide {
+            Vec2::new(1707., 1067.)
+        } else {
+            Vec2::new(960., 600.)
+        };
+        let rect = Rect::from_min_size(egui::Pos2::ZERO, size);
+        let mut frame = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(rect),
+                ..Default::default()
+            },
+            |ui| {
+                menu::show(app, ui, rect);
+            },
+        );
+        frame.textures_delta.clear();
+        assert!(!frame.shapes.is_empty());
+    };
+    let original = fs::read(&path).unwrap();
+    let mut views = 0;
+    let mut frames = 0;
+    for cycle in 1..=10 {
+        let start = Instant::now();
+        let mut m = Mission::csv(&path).unwrap();
+        m.attach(path.parent().unwrap());
+        assert_eq!(m.videos.len(), 2);
+        let mission = Arc::new(m);
+        app.missions.clear_selection();
+        app.missions.chosen = Some(mission.clone());
+        app.missions.history = vec![mission.clone()];
+        let wide = cycle % 2 == 0;
+        draw(&mut app, Page::History, wide);
+        draw(&mut app, Page::Charts, wide);
+        draw(&mut app, Page::Player, wide);
+        app.player.hud = wide;
+        let mut seek_ms = Vec::new();
+        for (pos, expected) in [(5., 5.), (18., 3.), (2., 2.)] {
+            let since = Instant::now();
+            app.player.seek(&mut app.missions.cursor_s, pos);
+            wait_for(&mut app.player, &mission, pos, &ctx);
+            assert!(app.player.error.is_none(), "{:?}", app.player.error);
+            assert!((app.player.shown_pts.unwrap() - expected).abs() <= 0.034);
+            seek_ms.push(since.elapsed().as_millis());
+        }
+        app.player.seek(&mut app.missions.cursor_s, 12.);
+        draw(&mut app, Page::Player, wide);
+        assert!(app.player.texture.is_none());
+        app.player.seek(&mut app.missions.cursor_s, 0.);
+        app.player.playing = true;
+        let mut valid_frames = 0;
+        let mut frame_times = vec![];
+        while start.elapsed() < Duration::from_secs_f64(seconds as f64 / 10.) {
+            let tick = Instant::now();
+            draw(&mut app, Page::Player, wide);
+            assert!(app.player.error.is_none(), "{:?}", app.player.error);
+            if let Some(pts) = app.player.shown_pts {
+                let (clip, _) = mission
+                    .clip_at(app.missions.cursor_s, app.player.hud)
+                    .unwrap();
+                assert!((clip.offset + pts - app.missions.cursor_s).abs() < 0.25);
+                valid_frames += 1;
+            }
+            if !app.player.playing {
+                app.player.seek(&mut app.missions.cursor_s, 0.);
+                app.player.playing = true;
+            }
+            views += 1;
+            frame_times.push(tick.elapsed().as_micros());
+            std::thread::sleep(Duration::from_millis(33).saturating_sub(tick.elapsed()));
+        }
+        assert!(valid_frames > 0);
+        frames += valid_frames;
+        draw(&mut app, Page::Charts, wide);
+        assert!(app.player.worker.is_none() && app.player.texture.is_none() && !app.player.playing);
+        app.missions.clear_selection();
+        frame_times.sort_unstable();
+        system.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
+        let process = system.process(pid).unwrap();
+        println!("cycle={cycle} rss_kib={} handles={:?} seeks_ms={seek_ms:?} frame_p95_us={} displayed={valid_frames} elapsed={:.2}",
+            process.memory()/1024,process.open_files(), frame_times[frame_times.len()*95/100],start.elapsed().as_secs_f64());
+    }
+    assert_eq!(original, fs::read(&path).unwrap());
+    println!("review soak complete: {views} UI passes, {frames} displayed, no decoder errors");
+}

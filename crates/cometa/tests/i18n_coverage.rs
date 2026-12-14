@@ -1,6 +1,6 @@
 //! Guardia de traducciones y glifos chinos (anexo B · D1 y D4).
 //!
-//! La fuente china es un subconjunto de 1010 glifos (`NotoSansSC-UI.ttf`):
+//! La fuente china es un subconjunto generado por scripts/subset-zh.py (`NotoSansSC-UI.ttf`):
 //! cualquier hanzi nuevo fuera de ese subconjunto saldría como tofu en pantalla.
 //! Además, los textos nuevos de la demo (Pausa, Inicio y controles) deben vivir
 //! en `ui.tsv` en los 7 idiomas y con las cadenas inglesas alineadas.

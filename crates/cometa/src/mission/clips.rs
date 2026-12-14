@@ -174,6 +174,17 @@ impl Recording {
                 samples.push(s);
             }
         }
+        let duration = clean
+            .iter()
+            .chain(&hud)
+            .map(|t| t.duration)
+            .fold(0., f64::max);
+        if let Some(last) = samples.last() {
+            partial |= (last.time - duration).abs() > 0.5;
+        }
+        if duration > 0. {
+            samples.retain(|row| row.time < duration);
+        }
         Clip {
             offset: self.start - origin,
             estimated: self.estimated,

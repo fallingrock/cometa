@@ -697,6 +697,18 @@ impl CometaApp {
         }
         if let Some(csv) = opts.start_replay {
             app.missions.select_csv(&csv);
+            if crate::preview_panel("player") {
+                app.missions.page = crate::atlas_ui::Page::Player;
+            } else if crate::preview_panel("history") {
+                app.missions.page = crate::atlas_ui::Page::History;
+            }
+            if app.screenshot.is_some() {
+                app.missions.cursor_s = std::env::var("COMETA_REPLAY_AT")
+                    .ok()
+                    .and_then(|v| v.parse::<f64>().ok())
+                    .filter(|t| t.is_finite() && *t >= 0.)
+                    .unwrap_or_default();
+            }
             app.menu_open = true;
             app.menu_tab = Tab::Replay;
         }
@@ -6582,7 +6594,7 @@ pub(crate) fn isolated_home() -> PathBuf {
 }
 
 #[cfg(test)]
-mod interaction {
+pub(crate) mod interaction {
     use super::*;
     use egui::{Event, Key, Modifiers, RawInput};
 
@@ -6606,7 +6618,7 @@ mod interaction {
         output.textures_delta.clear();
     }
 
-    fn isolated_app() -> (CometaApp, egui::Context) {
+    pub(crate) fn isolated_app() -> (CometaApp, egui::Context) {
         let dir = isolated_home();
         let ctx = egui::Context::default();
         let app = CometaApp::new(

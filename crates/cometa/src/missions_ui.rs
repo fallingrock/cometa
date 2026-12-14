@@ -7,7 +7,7 @@ use crate::mission::{self, Mission};
 use crate::theme::*;
 use crate::widgets::{self, Kind};
 use cometa_core::atlas;
-use egui::{Color32, RichText, ScrollArea, Ui, UiBuilder, Vec2};
+use egui::{Color32, RichText, ScrollArea, Ui, Vec2};
 
 /// Ancho a partir del cual hay columna maestra a la izquierda.
 const MASTER_W: f32 = 280.0;
@@ -15,9 +15,6 @@ const MASTER_BREAK: f32 = 1020.0;
 
 /// Página Historial completa (maestro-detalle responsivo).
 pub fn history(app: &mut CometaApp, ui: &mut Ui) {
-    if widgets::pill_button(ui, "Abrir CSV…", Kind::Normal, true).clicked() {
-        app.pick_replay();
-    }
     if app.journal.live.is_none() {
         app.missions.following = false;
     }
@@ -28,7 +25,10 @@ pub fn history(app: &mut CometaApp, ui: &mut Ui) {
             ));
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().interact_size.y = CONTROL_H_SM;
-                if widgets::pill_button(ui, "Preparar mapas sin conexión", Kind::Primary, true)
+                if widgets::pill_button(ui, "Abrir CSV…", Kind::Primary, true).clicked() {
+                    app.pick_replay();
+                }
+                if widgets::pill_button(ui, "Preparar mapas sin conexión", Kind::Normal, true)
                     .clicked()
                 {
                     app.missions.page = crate::atlas_ui::Page::Map;
@@ -93,9 +93,19 @@ fn master(app: &mut CometaApp, ui: &mut Ui) {
             app.missions.map.fit(&live);
         }
     }
+    let compact = ui.available_width() <= MASTER_W;
+    if compact && widgets::pill_button(ui, "Abrir CSV…", Kind::Normal, true).clicked() {
+        app.pick_replay();
+    }
     ui.horizontal(|ui| {
+        if !compact && widgets::pill_button(ui, "Abrir CSV…", Kind::Normal, true).clicked() {
+            app.pick_replay();
+        }
         ui.spacing_mut().interact_size.y = CONTROL_H_SM;
-        let query_w = (ui.available_width() - 92.0 - SPACE_2).max(110.0);
+        let button = ui
+            .painter()
+            .layout_no_wrap(t("Actualizar").into(), head(FONT_BODY), TXT);
+        let query_w = (ui.available_width() - button.size().x - 26. - SPACE_2).max(100.0);
         widgets::text_field(ui, &mut app.mission_query, "Buscar misión…", query_w)
             .on_hover_text(t("Filtra por fecha o fuente"));
         if widgets::pill_button(ui, "Actualizar", Kind::Ghost, true).clicked() {
@@ -117,13 +127,7 @@ fn master(app: &mut CometaApp, ui: &mut Ui) {
         .collect();
     if list.is_empty() && app.journal.live.is_none() {
         widgets::section(ui, "Historial de misiones", |ui| {
-            ui.label(t(
-                "Abre un CSV o conecta una fuente de vídeo para registrar tu primera sesión.",
-            ));
-            if widgets::pill_button(ui, "Preparar mapas sin conexión", Kind::Normal, true).clicked()
-            {
-                app.missions.page = crate::atlas_ui::Page::Map;
-            }
+            ui.label(t("Ninguna misión coincide con la búsqueda."));
         });
         return;
     }
@@ -145,7 +149,6 @@ fn master(app: &mut CometaApp, ui: &mut Ui) {
 
 /// Fila de misión del maestro: fecha, chip de fuente, duración y avistamientos.
 fn row(ui: &mut Ui, m: &Mission, live: bool, selected: bool) -> egui::Response {
-    let tone = if live { Tone::Ok } else { Tone::Quiet };
     // El Frame no devuelve Response: se reserva el rect y se interactúa sobre él.
     let (r, resp) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 64.0), egui::Sense::click());
@@ -168,38 +171,47 @@ fn row(ui: &mut Ui, m: &Mission, live: bool, selected: bool) -> egui::Response {
         ),
         egui::StrokeKind::Inside,
     );
-    ui.scope_builder(
-        UiBuilder::new().max_rect(r.shrink2(Vec2::new(10.0, 9.0))),
-        |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().interact_size.y = 18.0;
-                ui.label(
-                    RichText::new(m.title().chars().take(24).collect::<String>())
-                        .font(head(FONT_SMALL))
-                        .color(if live { GRN } else { TXT }),
-                );
-                widgets::chip(ui, &m.source, tone, 18.0, mono(FONT_LABEL));
-            });
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().interact_size.y = 18.0;
-                ui.label(
-                    RichText::new(m.duration())
-                        .font(mono(FONT_LABEL))
-                        .color(MUT),
-                );
-                ui.label(
-                    RichText::new(crate::i18n::text(format!(
-                        "{} · {}",
-                        m.sightings(),
-                        t("avistamientos")
-                    )))
-                    .font(proportional(FONT_LABEL))
-                    .color(DIM),
-                );
-            });
-        },
+    let title = m.title();
+    let left = r.left() + SPACE_3;
+    let right = r.right() - SPACE_3;
+    let src = if live { t("En directo") } else { &m.source };
+    let label = painter.layout_no_wrap(
+        src.to_string(),
+        mono(FONT_LABEL),
+        if live { GRN } else { MUT },
     );
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+    let title_w = (right - left - label.size().x - SPACE_3).max(24.);
+    let title_y = r.top() + 20.;
+    painter.text(
+        egui::pos2(left, title_y),
+        egui::Align2::LEFT_CENTER,
+        elide(ui, &title, &head(FONT_BODY), title_w),
+        head(FONT_BODY),
+        if live { GRN } else { TXT },
+    );
+    painter.text(
+        egui::pos2(right, title_y),
+        egui::Align2::RIGHT_CENTER,
+        src,
+        mono(FONT_LABEL),
+        if live { GRN } else { MUT },
+    );
+    let mut details = m.duration();
+    if m.sightings() > 0 {
+        details.push_str(&format!("   ·   {} {}", m.sightings(), t("avistamientos")));
+    }
+    if m.csv_path.is_some() && m.first() >= 946_684_800. {
+        details.push_str(&format!("   ·   {}", mission::display(m.first())));
+    }
+    painter.text(
+        egui::pos2(left, r.bottom() - 18.),
+        egui::Align2::LEFT_CENTER,
+        elide(ui, &details, &mono(FONT_LABEL), right - left),
+        mono(FONT_LABEL),
+        MUT,
+    );
+    resp.on_hover_text(title)
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 fn fill_card(selected: bool, pressed: bool) -> Color32 {
@@ -250,7 +262,16 @@ fn detail(app: &mut CometaApp, ui: &mut Ui) {
             // ---- Cabecera + acciones ----
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().interact_size.y = CONTROL_H_SM;
-                ui.label(RichText::new(m.title()).font(head(FONT_TITLE)).color(TXT));
+                ui.label(
+                    RichText::new(elide(
+                        ui,
+                        &m.title(),
+                        &head(FONT_TITLE),
+                        (ui.available_width() - 80.).max(60.),
+                    ))
+                    .font(head(FONT_TITLE))
+                    .color(TXT),
+                );
                 widgets::chip(
                     ui,
                     if following { "En directo" } else { &m.source },
@@ -258,20 +279,27 @@ fn detail(app: &mut CometaApp, ui: &mut Ui) {
                     22.0,
                     mono(FONT_LABEL),
                 );
-                if widgets::pill_button(ui, "Abrir en Mapa", Kind::Normal, true).clicked() {
+                if widgets::pill_button(
+                    ui,
+                    "Abrir en Mapa",
+                    Kind::Normal,
+                    m.points().next().is_some(),
+                )
+                .clicked()
+                {
                     app.missions.page = crate::atlas_ui::Page::Map;
                     app.missions.map.fit(&m);
                 }
-                if widgets::pill_button(ui, "Estudio de mapas", Kind::Primary, true).clicked() {
+                if widgets::pill_button(ui, "Estudio de mapas", Kind::Normal, true).clicked() {
                     app.missions.map.fit(&m);
                     app.map_studio
                         .open_with(crate::map_studio::StudioMode::Explore);
                 }
-                if widgets::pill_button(ui, "Ver en Reproductor", Kind::Normal, true).clicked() {
+                if widgets::pill_button(ui, "Ver en Reproductor", Kind::Primary, true).clicked() {
                     app.missions.page = crate::atlas_ui::Page::Player;
                 }
                 if !following
-                    && widgets::pill_button(ui, "Exportar PDF y GeoJSON", Kind::Primary, true)
+                    && widgets::pill_button(ui, "Exportar PDF y GeoJSON", Kind::Normal, true)
                         .clicked()
                 {
                     // El informe se compone en el hilo del Journal: nunca bloquea.

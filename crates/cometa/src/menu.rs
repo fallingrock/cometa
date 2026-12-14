@@ -296,7 +296,18 @@ fn tab_button(ui: &mut Ui, current: &mut Tab, tab: Tab) -> egui::Response {
 pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, CornerRadius::ZERO, G0);
-    let nav_w = (rect.width() * 0.145).clamp(168.0, 198.0);
+    let title_width = Tab::NAV
+        .iter()
+        .map(|tab| {
+            painter
+                .layout_no_wrap(crate::i18n::t(tab.label()).into(), head(FONT_BODY), TXT)
+                .size()
+                .x
+        })
+        .fold(0., f32::max);
+    let nav_w = (rect.width() * 0.145)
+        .max(title_width + 94.)
+        .clamp(168., 212.);
     let nav = Rect::from_min_size(rect.min, Vec2::new(nav_w, rect.height()));
     let body = Rect::from_min_max(Pos2::new(nav.right(), rect.top()), rect.max);
     painter.rect_filled(body, CornerRadius::ZERO, G1);
@@ -2978,6 +2989,7 @@ fn replay(app: &mut CometaApp, ui: &mut Ui) {
     if crate::atlas_ui::show(app, ui) {
         return;
     }
+    ui.spacing_mut().item_spacing.y = SPACE_1;
     let center = &mut app.missions;
     let active = if center.following {
         app.journal.live.as_ref()
@@ -3038,7 +3050,7 @@ fn replay(app: &mut CometaApp, ui: &mut Ui) {
         }
         return;
     };
-    let duration = replay::duration(&m.samples);
+    let duration = m.playback_duration();
     let at = &mut center.cursor_s;
     *at = (*at).clamp(0., duration);
     ui.horizontal_wrapped(|ui| {
@@ -3159,11 +3171,7 @@ impl Series {
             );
         });
         Plot::new(("replay", index))
-            .height(if ui.available_width() < 780. {
-                78.
-            } else {
-                110.
-            })
+            .height(((ui.ctx().content_rect().height() - 322.) / 3.).clamp(74., 185.))
             .include_x(0.)
             .include_x(duration.max(0.1))
             .link_cursor(ui.scope_id().with("replay_time"), [true, false])
@@ -3187,7 +3195,7 @@ impl Series {
                         plot.line(Line::new(title, points).color(ACCENT).width(1.8));
                     }
                 }
-                plot.vline(VLine::new("", at).color(TXT).width(1.));
+                plot.vline(VLine::new("", at).color(GRN).width(1.5));
                 if plot.response().clicked() || plot.response().dragged() {
                     plot.pointer_coordinate().map(|p| p.x.clamp(0., duration))
                 } else {

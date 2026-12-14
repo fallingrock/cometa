@@ -305,6 +305,7 @@ mod tests {
 
 /// A chosen 4K clip would copy 25 MB per frame through texture, vision and photo:
 /// wider than the Legion's 1920 px screen, it is scaled down (even sizes for YUV).
+#[cfg(any(test, feature = "ffmpeg"))]
 fn demo_size(w: u32, h: u32) -> (u32, u32) {
     const MAX_W: u32 = 1920;
     if w <= MAX_W {

@@ -251,25 +251,43 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
     p.select(m, center.selection);
     let dur = m.playback_duration();
     p.advance(time, dur, ui.ctx());
-    ui.spacing_mut().item_spacing.y = SPACE_2;
+    ui.spacing_mut().item_spacing.y = SPACE_1;
+    let active_hud = m.clip_at(*time, p.hud).map_or(p.hud, |(clip, track)| {
+        clip.hud.as_ref().is_some_and(|h| h.path == track.path)
+    });
     ui.horizontal(|ui| {
-        widgets::chip(
-            ui,
-            if center.following {
-                "En directo"
-            } else {
-                "Reproductor"
-            },
-            Tone::Quiet,
-            22.,
-            mono(FONT_LABEL),
-        );
+        if center.following {
+            widgets::chip(ui, "En directo", Tone::Ok, 22., mono(FONT_LABEL));
+        }
+        let max_width =
+            (ui.available_width() - if m.videos.is_empty() { 0. } else { 220. }).max(72.);
+        ui.label(
+            RichText::new(elide(ui, &m.title(), &head(FONT_BODY), max_width)).font(head(FONT_BODY)),
+        )
+        .on_hover_text(m.title());
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if widgets::pill_button(ui, "Gráficas", Kind::Ghost, !m.samples.is_empty()).clicked() {
-                center.page = crate::atlas_ui::Page::Charts;
+            if !m.videos.is_empty() {
+                for (label, hud) in [("HUD", true), ("Limpia", false)] {
+                    let available = m.videos.iter().any(|clip| {
+                        let track = if hud { &clip.hud } else { &clip.clean };
+                        track.as_ref().is_some_and(|t| t.duration > 0.)
+                    });
+                    if widgets::pill_button(
+                        ui,
+                        label,
+                        if active_hud == hud && available {
+                            Kind::Selected
+                        } else {
+                            Kind::Ghost
+                        },
+                        available,
+                    )
+                    .clicked()
+                    {
+                        p.hud = hud;
+                    }
+                }
             }
-            ui.add(egui::Label::new(RichText::new(m.title()).font(head(FONT_BODY))).truncate())
-                .on_hover_text(m.title());
         });
     });
 
@@ -318,46 +336,49 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
                 p.speed_index = idx;
             }
         }
-        if !m.videos.is_empty() {
-            for (label, hud) in [("Limpia", false), ("HUD", true)] {
-                let available = m.videos.iter().any(|clip| {
-                    let track = if hud { &clip.hud } else { &clip.clean };
-                    track.as_ref().is_some_and(|t| t.duration > 0.)
-                });
-                if widgets::pill_button(
-                    ui,
-                    label,
-                    if p.hud == hud && available {
-                        Kind::Selected
-                    } else {
-                        Kind::Ghost
-                    },
-                    available,
-                )
-                .clicked()
-                {
-                    p.hud = hud;
-                }
-            }
-        }
     });
     ui.horizontal(|ui| {
-        ui.spacing_mut().slider_width = (ui.available_width() - 156.).max(60.);
+        ui.spacing_mut().slider_width = (ui.available_width() - 182.).max(60.);
         let mut current = *time;
         let response = ui.add_enabled(
             dur > 0.,
             egui::Slider::new(&mut current, 0.0..=dur)
                 .show_value(false)
+                .handle_shape(egui::style::HandleShape::Rect { aspect_ratio: 0.38 })
                 .smart_aim(false)
                 .max_decimals(3),
         );
+        if dur > 0. {
+            let r = response.rect;
+            let inset = r.height() / 2.5 * 0.38;
+            let x = |t: f64| {
+                egui::lerp(
+                    (r.left() + inset)..=(r.right() - inset),
+                    (t / dur).clamp(0., 1.) as f32,
+                )
+            };
+            for clip in &m.videos {
+                if clip.primary().is_some() {
+                    ui.painter().hline(
+                        x(clip.offset)..=x(clip.end()),
+                        r.bottom() - 2.,
+                        Stroke::new(2., if clip.estimated { AMB } else { GRN }),
+                    );
+                }
+            }
+        }
         if response.changed() {
             p.seek(time, current);
         }
         ui.label(
-            RichText::new(format!("{} / {}", dt_text(*time), dt_text(dur)))
-                .font(mono(FONT_CAPTION))
-                .color(TXT),
+            RichText::new(format!(
+                "{}.{:03} / {}",
+                dt_text(*time),
+                (*time * 1000.).floor() as u64 % 1000,
+                dt_text(dur)
+            ))
+            .font(mono(FONT_CAPTION))
+            .color(TXT),
         );
     });
     // The transport can move this frame. Resolve the file and texture after it.
@@ -405,7 +426,13 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
             } else {
                 "Limpia"
             };
-            ui.colored_label(MUT, t(label));
+            let index = m
+                .videos
+                .iter()
+                .position(|v| std::ptr::eq(v, clip))
+                .unwrap_or_default()
+                + 1;
+            ui.colored_label(MUT, format!("MP4 {index:02} · {}", t(label)));
             if let Some(pts) = p.shown_pts {
                 ui.label(
                     RichText::new(format!("{} · {:.3} s", t("Fotograma"), pts))
