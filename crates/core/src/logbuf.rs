@@ -144,6 +144,23 @@ pub struct LogFile {
     fh: Option<std::fs::File>,
 }
 
+fn open_private_log(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let file = options.open(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    }
+    Ok(file)
+}
+
 impl LogFile {
     const MAX_BYTES: u64 = 5 * 1024 * 1024;
 
@@ -152,10 +169,7 @@ impl LogFile {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let fh = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&path)?;
+        let fh = open_private_log(&path)?;
         Ok(Self { path, fh: Some(fh) })
     }
 
@@ -178,11 +192,7 @@ impl LogFile {
                 self.fh = None;
                 let old = self.path.with_extension("log.1");
                 let _ = std::fs::rename(&self.path, &old);
-                self.fh = std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(&self.path)
-                    .ok();
+                self.fh = open_private_log(&self.path).ok();
             }
         }
     }
@@ -210,11 +220,7 @@ pub fn install_crash_hook(config_dir: &Path) {
         if std::fs::metadata(&path).is_ok_and(|m| m.len() > 1024 * 1024) {
             let _ = std::fs::rename(&path, path.with_extension("log.1"));
         }
-        if let Ok(mut f) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&path)
-        {
+        if let Ok(mut f) = open_private_log(&path) {
             let _ = f.write_all(msg.as_bytes());
         }
         eprintln!("{msg}");

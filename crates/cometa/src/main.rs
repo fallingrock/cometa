@@ -199,9 +199,7 @@ fn run() -> i32 {
     let _guard = match guard {
         Some(g) => g,
         None => {
-            let msg =
-                "Cometa ya está abierta: usa la ventana que tienes. Si no responde, ciérrala \
-                       desde el Administrador de tareas y vuelve a abrir Cometa.";
+            let msg = "Cometa ya está abierta. Usa la ventana actual o cierra la aplicación antes de volver a abrirla.";
             log.info(&format!("[app] {msg}"));
             eprintln!("Cometa: {msg}");
             if !args.headless && !after_update {
@@ -254,8 +252,20 @@ fn selftest() -> i32 {
         Ok(line) => println!("[selftest] UDP: {line}"),
         Err(e) => println!("[selftest] UDP: FALLO: {e}"),
     }
-    println!("[selftest] VÍDEO: {video}");
+    match &video {
+        Ok(line) => println!("[selftest] VÍDEO: {line}"),
+        Err(e) => println!("[selftest] VÍDEO: FALLO: {e}"),
+    }
     println!("[selftest] WLAN: {wlan}");
+    let runtime = cometa_core::detect::runtime_check();
+    println!(
+        "[selftest] ONNX Runtime: {}",
+        if runtime.is_ok() {
+            "OK"
+        } else {
+            "no disponible"
+        }
+    );
     let catalog = cometa_core::detect::Catalog::load();
     for model in &catalog.models {
         println!(
@@ -271,13 +281,10 @@ fn selftest() -> i32 {
     );
     println!("[selftest] FUENTES: Geist embebida (proporcional y monoespaciada)");
     println!(
-        "[selftest] DIRS: config={} · vuelos={} · extraíble={}",
-        cred::config_dir().display(),
-        cred::flights_dir().display(),
-        cred::flights_dir_on_removable()
+        "[selftest] SIN PROBAR: Bluetooth, enlace Wi-Fi con el dron, telemetría y vídeo en directo"
     );
-    if udp.is_ok() {
-        println!("[selftest] OK");
+    if udp.is_ok() && video.is_ok() {
+        println!("[selftest] OK LOCAL (UDP loopback + conversión de vídeo)");
         0
     } else {
         println!("[selftest] FALLO");

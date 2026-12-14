@@ -168,6 +168,13 @@ pub fn models_dir() -> PathBuf {
     if let Some(d) = std::env::var_os("COMETA_MODELS_DIR") {
         return PathBuf::from(d);
     }
+    #[cfg(target_os = "macos")]
+    if std::env::current_exe().ok().is_some_and(|p| {
+        p.parent()
+            .is_some_and(|dir| dir.ends_with("Contents/MacOS"))
+    }) {
+        return crate::cred::config_dir().join("models");
+    }
     std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(Path::to_path_buf))

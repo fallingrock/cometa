@@ -98,13 +98,6 @@ impl From<NotNeoCandidate> for FlowError {
     }
 }
 
-fn hex_spaced(data: &[u8]) -> String {
-    data.iter()
-        .map(|b| format!("{b:02x}"))
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
 // ---------------------------------------------------------------------------
 // Builders y parsers puros del protocolo (testeables sin hardware Bluetooth)
 // ---------------------------------------------------------------------------
@@ -259,12 +252,16 @@ pub(crate) struct AdvInfo {
     pub rssi: Option<i32>,
 }
 
+pub(crate) fn neo_name(name: &str) -> bool {
+    let upper = name.trim().to_ascii_uppercase();
+    upper.starts_with("DJI") && upper.contains("NEO")
+}
+
 pub(crate) fn candidate_from_adv(adv: &AdvInfo) -> Option<BleCandidate> {
     let name = adv.name.trim().to_string();
     // Según la pila, el UUID llega completo (`0000fff0-…`) o como 16 bits (`fff0`).
     let has_fff0 = adv.service_uuids.iter().any(|u| is_fff0_uuid(u));
-    let name_upper = name.to_uppercase();
-    if !(has_fff0 || adv.has_dji_mfr || name_upper.contains("NEO") || name_upper.contains("DJI")) {
+    if !(has_fff0 || adv.has_dji_mfr || neo_name(&name)) {
         return None;
     }
     Some(BleCandidate {
@@ -295,6 +292,7 @@ fn sort_candidates(candidates: &mut [BleCandidate]) {
     candidates.sort_by(|a, b| {
         let key = |c: &BleCandidate| {
             (
+                !is_clear_neo(c),
                 !c.name.to_uppercase().contains("NEO"),
                 !c.has_fff0,
                 !c.has_dji_mfr,
@@ -502,7 +500,7 @@ pub(crate) struct BleExchange<W: BleWriter> {
     pending_reply: Option<DumlPacket>,
     verify_pushes: mpsc::Receiver<DumlPacket>,
     push_tx: mpsc::Sender<DumlPacket>,
-    notifications: Option<mpsc::Receiver<Vec<u8>>>,
+    notifications: mpsc::Receiver<Vec<u8>>,
     last_write_at: Option<Instant>,
 }
 
@@ -511,14 +509,6 @@ impl<W: BleWriter> BleExchange<W> {
         writer: W,
         request_timeout: Duration,
         notifications: mpsc::Receiver<Vec<u8>>,
-    ) -> Self {
-        Self::with_notifications_opt(writer, request_timeout, Some(notifications))
-    }
-
-    fn with_notifications_opt(
-        writer: W,
-        request_timeout: Duration,
-        notifications: Option<mpsc::Receiver<Vec<u8>>>,
     ) -> Self {
         let (push_tx, verify_pushes) = mpsc::channel(32);
         Self {
@@ -561,18 +551,19 @@ impl<W: BleWriter> BleExchange<W> {
         }
     }
 
-    fn drain_notifications(&mut self) -> bool {
-        let mut got_any = false;
-        while let Some(rx) = &mut self.notifications {
-            match rx.try_recv() {
-                Ok(data) => {
-                    got_any = true;
-                    self.on_notify(&data);
-                }
-                Err(_) => break,
-            }
+    fn drain_notifications(&mut self) {
+        while let Ok(data) = self.notifications.try_recv() {
+            self.on_notify(&data);
         }
-        got_any
+    }
+
+    async fn receive_until(&mut self, deadline: Instant) -> BleResult<()> {
+        match tokio::time::timeout_at(deadline.into(), self.notifications.recv()).await {
+            Ok(Some(data)) => self.on_notify(&data),
+            Ok(None) => return Err("BLE: se perdió la conexión.".into()),
+            Err(_) => {} // El llamante informa de la etapa que ha caducado.
+        }
+        Ok(())
     }
 
     pub(crate) async fn write_packet(&mut self, pkt: &DumlPacket) -> BleResult<()> {
@@ -621,59 +612,23 @@ impl<W: BleWriter> BleExchange<W> {
             let deadline = Instant::now() + timeout.unwrap_or(self.request_timeout);
             loop {
                 self.drain_notifications();
-                self.drain_verify_pushes().await?;
+                // A notification may contain the pairing response and the button
+                // result together. Only wait_button_approval may consume that result.
+                if pkt.cmd_id != 0x45 {
+                    self.drain_verify_pushes().await?;
+                }
                 if let Some(reply) = self.pending_reply.take() {
                     return Ok(reply);
                 }
-                let now = Instant::now();
-                if now >= deadline {
+                if Instant::now() >= deadline {
                     return Err(format!(
                         "Timeout esperando respuesta BLE a 0x07/0x{:02x}",
                         pkt.cmd_id
                     ));
                 }
-                let remaining = deadline - now;
-                let push = {
-                    let wait = async {
-                        loop {
-                            if self.drain_notifications() {
-                                // Notificación síncrona (writer de test): reevaluar ya.
-                                return None;
-                            }
-                            if let Some(rx) = &mut self.notifications {
-                                if let Ok(push) = self.verify_pushes.try_recv() {
-                                    return Some(push);
-                                }
-                                tokio::select! {
-                                    data = rx.recv() => {
-                                        match data {
-                                            Some(data) => self.on_notify(&data),
-                                            None => {
-                                                // Canal cerrado (dron simulado síncrono):
-                                                // sondear sin bloquear el timeout.
-                                                tokio::time::sleep(Duration::from_millis(5)).await;
-                                            }
-                                        }
-                                        continue;
-                                    }
-                                    push = self.verify_pushes.recv() => return push,
-                                }
-                            } else {
-                                match self.verify_pushes.recv().await {
-                                    Some(push) => return Some(push),
-                                    None => tokio::time::sleep(Duration::from_millis(5)).await,
-                                }
-                            }
-                        }
-                    };
-                    match tokio::time::timeout(remaining, wait).await {
-                        Ok(push) => push,
-                        Err(_) => continue,
-                    }
-                };
-                if let Some(push) = push {
-                    self.write_packet(&build_verify_ack(push.seq)).await?;
-                }
+                // Recheck the decoded packet immediately, even if it is the only
+                // asynchronous notification before the deadline.
+                self.receive_until(deadline).await?;
             }
         }
         .await;
@@ -686,43 +641,13 @@ impl<W: BleWriter> BleExchange<W> {
     pub(crate) async fn wait_button_approval(&mut self, timeout: Duration) -> BleResult<()> {
         let deadline = Instant::now() + timeout;
         loop {
-            let now = Instant::now();
-            if now >= deadline {
-                return Err(
-                    "Tiempo agotado esperando que mantengas pulsado el botón del DJI Neo (2-3 s)."
-                        .into(),
-                );
+            if Instant::now() >= deadline {
+                return Err("Tiempo agotado esperando confirmación del botón del DJI Neo.".into());
             }
             self.drain_notifications();
-            let wait = async {
-                loop {
-                    if let Some(rx) = &mut self.notifications {
-                        tokio::select! {
-                            data = rx.recv() => {
-                                match data {
-                                    Some(data) => self.on_notify(&data),
-                                    None => return None,
-                                }
-                                continue;
-                            }
-                            push = self.verify_pushes.recv() => return push,
-                        }
-                    } else {
-                        return self.verify_pushes.recv().await;
-                    }
-                }
-            };
-            let push = match tokio::time::timeout(deadline - now, wait).await {
-                Ok(Some(push)) => push,
-                Ok(None) => {
-                    tokio::time::sleep(Duration::from_millis(20)).await;
-                    continue;
-                }
-                _ => {
-                    return Err(
-                        "Tiempo agotado esperando confirmación del botón del DJI Neo.".into(),
-                    )
-                }
+            let Ok(push) = self.verify_pushes.try_recv() else {
+                self.receive_until(deadline).await?;
+                continue;
             };
             self.write_packet(&build_verify_ack(push.seq)).await?;
             if parse_verify_push(&push.payload)? == "approved" {
@@ -774,14 +699,6 @@ pub(crate) async fn pair_and_read<W: BleWriter>(
         }
     };
     let state = parse_pair_pin_reply(&pair_reply.payload)?;
-    emit(
-        on_status,
-        "ble_pair",
-        &format!(
-            "BLE: pairing {model_token} → {state} ({})",
-            hex_spaced(&pair_reply.payload[..pair_reply.payload.len().min(16)])
-        ),
-    );
     if state == "needs_button" {
         emit(
             on_status,
@@ -795,30 +712,14 @@ pub(crate) async fn pair_and_read<W: BleWriter>(
             "BLE: botón confirmado por el dron.",
         );
     } else {
-        // El único vídeo real llegó tras emparejar con botón: si ahora no llega, REEMPAREJAR.
-        emit(
-            on_status,
-            "ble_approved",
-            "BLE: dispositivo ya autorizado (sin botón). Si no llega vídeo: MENÚ → CONEXIÓN → REEMPAREJAR.",
-        );
+        emit(on_status, "ble_approved", "Bluetooth autorizado");
     }
 
-    // Informe WLM (puerto 9003 + SN del cliente): opcional, pero se registra qué contesta.
+    // Optional WLM report. Keep protocol payloads out of the log and UI.
     let wlm_pkt = build_wlm_report_request(ex.next_seq(), DEFAULT_CLIENT_SN19, DRONE_PORT);
-    match ex
+    let _ = ex
         .request(&wlm_pkt, Some(Duration::from_secs_f64(1.5)))
-        .await
-    {
-        Ok(reply) => emit(
-            on_status,
-            "ble_approved",
-            &format!(
-                "BLE: informe WLM respondido ({})",
-                hex_spaced(&reply.payload[..reply.payload.len().min(16)])
-            ),
-        ),
-        Err(_) => emit(on_status, "ble_approved", "BLE: informe WLM sin respuesta"),
-    }
+        .await;
     tokio::time::sleep(Duration::from_millis(100)).await;
 
     emit(
@@ -870,27 +771,24 @@ pub(crate) async fn pair_and_read<W: BleWriter>(
 async fn connect_and_pair(
     adapter: &Adapter,
     address: &str,
-    label: &str,
+    active: &mut Option<Peripheral>,
     ident: &str,
     opts: &BleOptions,
     on_status: &Option<StatusFn>,
 ) -> Result<WifiCredentials, FlowError> {
-    emit(
-        on_status,
-        "ble_connect",
-        &format!("BLE: conectando a {label}..."),
-    );
+    emit(on_status, "ble_connect", "BLE: conectando a DJI Neo...");
     let peripheral = resolve_peripheral(adapter, address)
         .await
         .map_err(|e| NotNeoCandidate(format!("dispositivo no encontrado: {e}")))?;
-    let connect_result = tokio::time::timeout(Duration::from_secs(15), peripheral.connect()).await;
-    match connect_result {
-        Ok(Ok(())) => {}
-        Ok(Err(e)) => return Err(NotNeoCandidate(format!("conexión BLE falló: {e}")).into()),
-        Err(_) => return Err(NotNeoCandidate("conexión BLE falló: timeout".into()).into()),
-    }
-
+    *active = Some(peripheral.clone());
     let result = async {
+        let connect_result = tokio::time::timeout(Duration::from_secs(15), peripheral.connect()).await;
+        match connect_result {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => return Err(NotNeoCandidate(format!("conexión BLE falló: {e}")).into()),
+            Err(_) => return Err(NotNeoCandidate("conexión BLE falló: timeout".into()).into()),
+        }
+
         if let Err(e) = peripheral.discover_services().await {
             return Err(NotNeoCandidate(format!("descubrimiento de servicios falló: {e}")).into());
         }
@@ -901,7 +799,7 @@ async fn connect_and_pair(
         let notifier = chars.iter().find(|c| c.uuid == notify_uuid).cloned();
         let (Some(writer_char), Some(notifier)) = (writer_char, notifier) else {
             return Err(
-                NotNeoCandidate("no expone el servicio DJI 0xFFF0 (fff4/fff5)".into()).into(),
+                NotNeoCandidate("No se encontró el servicio Bluetooth del Neo. Comprueba que esté disponible y vuelve a intentarlo.".into()).into(),
             );
         };
 
@@ -947,6 +845,7 @@ async fn connect_and_pair(
 
     // Desconectar SIEMPRE (también al cancelar o error), o el Neo queda retenido.
     disconnect_peripheral(&peripheral).await;
+    *active = None;
     result
 }
 
@@ -1007,8 +906,7 @@ async fn resolve_peripheral(adapter: &Adapter, address: &str) -> BleResult<Perip
 }
 
 /// Descubre, empareja (con guía de botón si hace falta) y lee las credenciales Wi-Fi.
-/// `cancel` aborta en <100 ms (bleak desconectaba en los finally; aquí igual: desconectar
-/// siempre, o el Neo queda retenido hasta 35 s). Guarda las credenciales en caché.
+/// Se comprueba la cancelación cada 50 ms y se cierra únicamente el enlace de este intento.
 pub fn pair_and_get_wifi(
     opts: &BleOptions,
     on_status: Option<StatusFn>,
@@ -1032,31 +930,38 @@ pub fn pair_and_get_wifi(
             .map_err(|e| format!("BLE: runtime tokio no disponible: {e}"))?;
         let ident = cred::load_or_create_ble_identity(opts.identity_file.as_deref());
         let outcome = runtime.block_on(async {
+            let mut active = None;
+            let mut scanning = None;
             let flow = async {
                 let adapter = first_adapter().await?;
                 if let Some(address) = &opts.address {
-                    return connect_and_pair(&adapter, address, address, &ident, opts, &on_status)
-                        .await
-                        .map_err(|e| e.msg);
+                    return connect_and_pair(
+                        &adapter,
+                        address,
+                        &mut active,
+                        &ident,
+                        opts,
+                        &on_status,
+                    )
+                    .await
+                    .map_err(|e| e.msg);
                 }
                 emit(&on_status, "ble_scan", "BLE: buscando DJI Neo...");
+                scanning = Some(adapter.clone());
                 let candidates = scan_neo_async(&adapter, opts.scan_timeout).await?;
+                scanning = None;
                 if candidates.is_empty() {
                     return Err(
-                    "No se encontró ningún DJI Neo por Bluetooth. Enciéndelo y acerca la Legion Go."
+                    "No se encontró ningún DJI Neo por Bluetooth. Enciéndelo y acerca el equipo."
                         .to_string(),
                 );
                 }
-                // Prueba hasta 3 candidatos: un altavoz/TV llamado "NEO" puede colarse en
-                // el escaneo y, sin esto, el primero de la lista bloquearía el emparejamiento.
                 let mut last_err: Option<String> = None;
                 for chosen in candidates.iter().take(3) {
-                    let label =
-                        format!("{} ({}, {} dBm)", chosen.name, chosen.address, chosen.rssi);
                     match connect_and_pair(
                         &adapter,
                         &chosen.address,
-                        &label,
+                        &mut active,
                         &ident,
                         opts,
                         &on_status,
@@ -1068,10 +973,7 @@ pub fn pair_and_get_wifi(
                             emit(
                                 &on_status,
                                 "ble_retry",
-                                &format!(
-                                    "BLE: {} no es el Neo ({}); probando otro...",
-                                    chosen.address, err.msg
-                                ),
+                                "BLE: buscando otro dispositivo compatible…",
                             );
                             last_err = Some(err.msg);
                         }
@@ -1096,29 +998,27 @@ pub fn pair_and_get_wifi(
                     Err(_) => continue,
                 }
             };
+            drop(flow);
             if cancelled {
-                // El flujo abortado puede haber dejado una conexión GATT abierta: cerrarla
-                // siempre, o el Neo queda retenido hasta 35 s.
-                if let Ok(adapter) = first_adapter().await {
-                    if let Ok(peripherals) = adapter.peripherals().await {
-                        for peripheral in peripherals {
-                            if matches!(peripheral.is_connected().await, Ok(true)) {
-                                disconnect_peripheral(&peripheral).await;
-                            }
-                        }
-                    }
+                if let Some(adapter) = scanning {
+                    let _ = tokio::time::timeout(Duration::from_secs(2), adapter.stop_scan()).await;
+                }
+                if let Some(peripheral) = active {
+                    disconnect_peripheral(&peripheral).await;
                 }
             }
             result
         });
         match outcome {
             Ok(creds) => {
-                let _ = cred::save_credentials(&creds, None);
-                emit(
-                    &on_status,
-                    "ble_done",
-                    &format!("BLE OK: SSID={} (guardado en caché).", creds.ssid),
-                );
+                if cred::save_credentials(&creds, None).is_err() {
+                    emit(
+                        &on_status,
+                        "ble_done",
+                        "No se pudieron guardar las credenciales.",
+                    );
+                }
+                emit(&on_status, "ble_done", "BLE: credenciales recibidas.");
                 Ok(creds)
             }
             Err(msg) => Err(msg),
@@ -1234,11 +1134,12 @@ mod tests {
 
     #[test]
     fn candidate_classification_and_order() {
-        // Un "NEO" sin señales DJI es candidato, pero va detrás de un Neo claro.
-        assert!(candidate_from_adv(&adv("AA", "NEO TV", &[], false)).is_some());
+        // The bare name seen after an interrupted pairing may be unrelated.
+        assert!(candidate_from_adv(&adv("AA", "NEO", &[], false)).is_none());
+        assert!(candidate_from_adv(&adv("AA", "NEO TV", &[], false)).is_none());
         assert!(candidate_from_adv(&adv("ZZ", "Altavoz", &[], false)).is_none());
         let mut candidates = vec![
-            candidate_from_adv(&adv("AA", "NEO TV", &[], false)).unwrap(),
+            candidate_from_adv(&adv("AA", "DJI-NEO-1234", &[], false)).unwrap(),
             candidate_from_adv(&adv("BB", "DJI-Neo", &[&SERVICE_UUID.to_uppercase()], true))
                 .unwrap(),
             candidate_from_adv(&adv("DD", "DJI", &[], true)).unwrap(),
@@ -1422,6 +1323,58 @@ mod tests {
     }
 
     #[test]
+    fn asynchronous_pair_response_and_button_share_one_notification() {
+        rt().block_on(async {
+            let (tx, rx) = mpsc::channel(8);
+            let received = Arc::new(Mutex::new(Vec::new()));
+            let writer = PairFlowWriter {
+                mode: "timeout",
+                received: received.clone(),
+                raw_tx: tx.clone(),
+                buf: Vec::new(),
+            };
+            let mut ex = BleExchange::with_notifications(writer, Duration::from_secs(5), rx);
+            let pkt =
+                build_pair_pin_request(ex.next_seq(), &"B".repeat(32), PAIR_MODEL_PRIMARY).unwrap();
+            let seen = received.clone();
+            tokio::spawn(async move {
+                while seen.lock().unwrap().is_empty() {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                let mut raw = DumlPacket::new(7, 2, 1, 0xC0, 7, 0x45, vec![0, 2])
+                    .encode()
+                    .unwrap();
+                raw.extend(
+                    DumlPacket::new(7, 2, 42, 0x40, 7, 0x46, vec![1])
+                        .encode()
+                        .unwrap(),
+                );
+                tx.send(raw).await.unwrap();
+            });
+            let response = tokio::time::timeout(Duration::from_secs(2), ex.request(&pkt, None))
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                parse_pair_pin_reply(&response.payload).unwrap(),
+                "needs_button"
+            );
+            ex.wait_button_approval(Duration::from_secs(1))
+                .await
+                .unwrap();
+            assert_eq!(
+                received
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|p| p.cmd_id == 0x46 && p.seq == 42)
+                    .count(),
+                1
+            );
+        });
+    }
+
+    #[test]
     fn button_flow_and_fragmented_replies() {
         // Simula un Neo 1 que devuelve 00 02, empuja 0x07/0x46 tras mantener el botón
         // y responde las credenciales. El ACK debe ecoar el seq EXACTO 0x7777.
@@ -1533,6 +1486,7 @@ mod tests {
                         "button" => b"\x00\x02".to_vec(),
                         _ => b"\x00\x01".to_vec(),
                     },
+                    0x46 => return Ok(()),
                     0x93 => b"\x00".to_vec(),
                     0x0C => b"\x00\x00\x00\x00\x00\x00\x00".to_vec(),
                     0x07 => b"\x00\x0cDJI-NEO-0001".to_vec(),

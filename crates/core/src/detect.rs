@@ -626,6 +626,11 @@ fn infer_lock() -> &'static Mutex<()> {
     &LOCK
 }
 
+/// Load the runtime even on a fresh install with no model weights yet.
+pub fn runtime_check() -> Result<(), String> {
+    ort_env().map(|_| ())
+}
+
 fn ort_env() -> Result<Arc<ort::environment::Environment>, String> {
     static ENV: std::sync::OnceLock<Result<Arc<ort::environment::Environment>, String>> =
         std::sync::OnceLock::new();

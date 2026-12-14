@@ -61,17 +61,29 @@ pub async fn scan_neos(timeout: Duration) -> Result<Vec<(String, u64)>, String> 
             let Ok(addr) = args.BluetoothAddress() else {
                 return Ok(());
             };
-            let name = args
-                .Advertisement()
-                .ok()
-                .and_then(|a| a.LocalName().ok())
-                .map(|n| n.to_string())
-                .unwrap_or_default();
-            let name_up = name.to_uppercase();
-            if name_up.contains("DJI") || name_up.contains("NEO") {
+            let Ok(ad) = args.Advertisement() else {
+                return Ok(());
+            };
+            let name = ad.LocalName().map(|n| n.to_string()).unwrap_or_default();
+            let service = ad.ServiceUuids().is_ok_and(|ids| {
+                (0..ids.Size().unwrap_or(0)).any(|i| {
+                    ids.GetAt(i).ok()
+                        == Some(GUID::from_u128(0x0000fff0_0000_1000_8000_00805f9b34fb))
+                })
+            });
+            let dji = ad.ManufacturerData().is_ok_and(|data| {
+                (0..data.Size().unwrap_or(0)).any(|i| {
+                    data.GetAt(i).and_then(|v| v.CompanyId()).ok()
+                        == Some(crate::ble::DJI_COMPANY_ID)
+                })
+            });
+            if crate::ble::neo_name(&name)
+                || service
+                || (dji && name.to_ascii_uppercase().contains("NEO"))
+            {
                 if let Ok(mut m) = found2.lock() {
                     let e = m.entry(addr).or_default();
-                    if e.is_empty() {
+                    if e.is_empty() || crate::ble::neo_name(&name) {
                         *e = name;
                     }
                 }
@@ -349,13 +361,13 @@ pub fn pair_and_get_wifi(
             None => {
                 emit(&on_status, "ble_scan", "BLE: buscando DJI Neo...");
                 let mut list = scan_neos(opts.scan_timeout).await?;
-                list.sort_by_key(|(name, _)| (!name.to_uppercase().contains("NEO"), name.clone()));
+                list.sort_by_key(|(name, _)| (!crate::ble::neo_name(name), name.clone()));
                 list.into_iter().map(|(_, a)| a).take(3).collect()
             }
         };
         if candidates.is_empty() {
             return Err(
-                "No se encontró ningún DJI Neo por Bluetooth. Enciéndelo y acerca la Legion Go."
+                "No se encontró ningún DJI Neo por Bluetooth. Enciéndelo y acerca el equipo."
                     .to_string(),
             );
         }
@@ -366,11 +378,7 @@ pub fn pair_and_get_wifi(
             if cancel.load(Ordering::SeqCst) {
                 return Err("Emparejamiento BLE cancelado".into());
             }
-            emit(
-                &on_status,
-                "ble_connect",
-                &format!("BLE: conectando a DJI ({addr:012x})..."),
-            );
+            emit(&on_status, "ble_connect", "BLE: conectando a DJI Neo...");
             let (link, sys_rx) = match WinRtLink::connect_and_subscribe(*addr).await {
                 Ok(x) => x,
                 Err(e) => {
@@ -396,12 +404,14 @@ pub fn pair_and_get_wifi(
             link_holder = Some(link);
             match result {
                 Ok(creds) => {
-                    let _ = cred::save_credentials(&creds, None);
-                    emit(
-                        &on_status,
-                        "ble_done",
-                        &format!("BLE OK: SSID={} (guardado en caché).", creds.ssid),
-                    );
+                    if cred::save_credentials(&creds, None).is_err() {
+                        emit(
+                            &on_status,
+                            "ble_done",
+                            "No se pudieron guardar las credenciales.",
+                        );
+                    }
+                    emit(&on_status, "ble_done", "BLE: credenciales recibidas.");
                     out = Ok(creds);
                     break;
                 }

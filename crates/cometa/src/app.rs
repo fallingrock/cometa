@@ -1761,6 +1761,9 @@ impl CometaApp {
     }
 
     fn do_repair_ble(&mut self) {
+        if self.controller.busy() || self.demo.is_some() {
+            return;
+        }
         let moved = cred::forget_ble_identity(None);
         self.controller.log.info(if moved {
             "[ble] identidad apartada (.old): el Neo pedirá su botón"
@@ -2280,7 +2283,7 @@ impl CometaApp {
     pub fn copy_log(&mut self, ctx: &egui::Context) {
         let text = self.diagnostics_text();
         ctx.copy_text(text);
-        self.toast("Registro y diagnóstico copiados", Tone::Ok);
+        self.toast("Diagnóstico copiado", Tone::Ok);
     }
 
     pub fn save_diagnostics(&mut self) {
@@ -2289,7 +2292,7 @@ impl CometaApp {
             "diagnostico-{}.txt",
             chrono::Local::now().format("%Y%m%d-%H%M%S")
         ));
-        match std::fs::write(&target, text + "\n") {
+        match cred::atomic_write_text(&target, &(text + "\n")) {
             Ok(()) => self.toast(
                 format!(
                     "Diagnóstico guardado · {}",
@@ -2309,52 +2312,33 @@ impl CometaApp {
 
     fn diagnostics_text(&self) -> String {
         let s = &self.snapshot;
-        let active_slot = self.pad_reading.and_then(|p| p.slot);
-        let other_slots: Vec<u8> = self
-            .controller
-            .gamepad
-            .other_slots()
-            .into_iter()
-            .map(|(slot, _)| slot)
-            .collect();
+        // Treat all free text (including paths, notices, filenames, driver errors
+        // and pasted configuration) as private. Export only typed counters and
+        // stage names from a fixed vocabulary, even for older log entries.
+        let stage = |value: &str| {
+            format::FLOW_STAGES
+                .iter()
+                .copied()
+                .chain(["idle", "error", "disconnected", "crsf", "mavlink"])
+                .find(|&known| known == value)
+        };
         let mut out = vec![
             format!(
-                "=== {} {} · diagnóstico {} ===",
+                "{} {} · {} {}",
                 cometa_core::APP_NAME,
                 cometa_core::VERSION,
-                chrono::Local::now().format("%Y-%m-%d %H:%M:%S")
-            ),
-            format!(
-                "OS: {} {} · Cometa (Rust)",
                 std::env::consts::OS,
                 std::env::consts::ARCH
             ),
             format!(
-                "log: {} · crash: {}",
-                cred::config_dir().join("cometa.log").display(),
-                cred::config_dir().join("crash.log").display()
-            ),
-        ];
-        out.extend(env_lines());
-        out.extend([
-            format!("estado: {} · {}", self.banner_stage, self.banner_text),
-            format!("ajustes: {}", self.settings.summary()),
-            format!(
-                "mando: {} · vídeo {:.0} fps · {}x{}",
-                format::pad_diagnostics(active_slot, &other_slots, &self.pad_hogs),
-                self.fps,
-                self.video_src.map(|v| v.0).unwrap_or(0),
-                self.video_src.map(|v| v.1).unwrap_or(0)
-            ),
-            format!("sesión: {:?} · {}", s.stage, s.status_text),
-            format!(
-                "serial: {} · enlace: {:?}",
-                if s.serial_hex.is_empty() {
-                    "—".to_string()
-                } else {
-                    format!("…{}", &s.serial_hex[s.serial_hex.len().saturating_sub(4)..])
-                },
+                "stage={} session={:?} link={:?}",
+                stage(&self.banner_stage).unwrap_or("other"),
+                s.stage,
                 s.authority
+            ),
+            format!(
+                "warnings={} errors={} fps={:.0}",
+                self.log_counts.0, self.log_counts.1, self.fps
             ),
             format!(
                 "dry={} sport={} pad={} gain={:.0}% grabando={}",
@@ -2378,29 +2362,23 @@ impl CometaApp {
                 s.video_skipped,
                 s.video_synced
             ),
-            format!(
-                "vuelo: alt={:?} vel={:?} vs={:?} dist={:?} rumbo={:?} t={:?}",
-                s.osd.as_ref().map(|o| o.height_m),
-                s.speed_ms,
-                s.vspeed_ms,
-                s.dist_home_m,
-                s.heading_deg,
-                s.flight_time_s
-            ),
-            format!("batería: {:?}", s.batt),
-            "=== log ===".to_string(),
-        ]);
-        let tail: Vec<&LogLine> = self.log_lines.iter().rev().take(800).collect();
-        for line in tail.into_iter().rev() {
-            out.push(format!(
-                "{} {:5} {}",
-                line.stamp,
-                line.level.name(),
-                line.text
-            ));
+        ];
+        for line in self
+            .log_lines
+            .iter()
+            .rev()
+            .take(800)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+        {
+            if let Some((tag, _)) = line.text.strip_prefix('[').and_then(|t| t.split_once(']')) {
+                if let Some(known) = stage(tag) {
+                    out.push(format!("#{} {} {known}", line.seq, line.level.name()));
+                }
+            }
         }
-        // Se pega en issues de un repo público: fuera el nombre de usuario de las rutas.
-        redact_home(&out.join("\n"))
+        out.join("\n")
     }
 
     pub fn clear_log(&mut self) {
@@ -3689,6 +3667,23 @@ pub fn env_lines() -> Vec<String> {
             exe.as_deref()
                 .map_or("?".into(), |p| p.display().to_string())
         ),
+        #[cfg(target_os = "macos")]
+        format!(
+            "ONNX Runtime {} · FFmpeg CLI {}",
+            has(&|n| n == "libonnxruntime.dylib"),
+            crate::i18n::t(
+                if exe
+                    .as_ref()
+                    .and_then(|p| p.parent())
+                    .is_some_and(|d| d.join("ffmpeg").is_file())
+                {
+                    "sí"
+                } else {
+                    "no"
+                }
+            )
+        ),
+        #[cfg(not(target_os = "macos"))]
         format!(
             "DLL: onnxruntime {} · DirectML {} · FFmpeg {}",
             has(&|n| n == "onnxruntime.dll"),
@@ -5008,6 +5003,8 @@ impl CometaApp {
                         Vec2::new(118.0, CONTROL_H),
                         if self.demo_paused {
                             "Continuar"
+                        } else if self.demo.as_ref().is_some_and(|d| d.video.is_some()) {
+                            "Menú de demo"
                         } else {
                             "Pausa"
                         },
@@ -5318,6 +5315,8 @@ impl CometaApp {
                         area.size(),
                         if self.demo_paused {
                             "Continuar"
+                        } else if self.demo.as_ref().is_some_and(|d| d.video.is_some()) {
+                            "Menú de demo"
                         } else {
                             "Pausa"
                         },
@@ -7030,6 +7029,40 @@ mod interaction {
     }
 
     #[test]
+    fn public_diagnostics_keep_stages_without_free_text() {
+        let (mut app, _, _) = demo_app("diagnostics");
+        let private =
+            "PRIVATE-NAME (12345678-1234-1234-1234-123456789abc) SSID=Home 192.0.2.1 /Users/pilot";
+        app.banner_text = private.into();
+        app.snapshot.status_text = private.into();
+        app.snapshot.serial_hex = private.into();
+        app.log_lines.push(LogLine {
+            seq: 42,
+            level: Level::Info,
+            stamp: private.into(),
+            text: format!("[ble_connect] {private}"),
+        });
+        app.log_lines.push(LogLine {
+            seq: 43,
+            level: Level::Info,
+            stamp: private.into(),
+            text: format!("[{private}] data"),
+        });
+        let result = app.diagnostics_text();
+        assert!(result.contains("#42 INFO ble_connect"));
+        for value in [
+            "PRIVATE-NAME",
+            "12345678",
+            "Home",
+            "192.0.2.1",
+            "pilot",
+            "#43",
+        ] {
+            assert!(!result.contains(value), "{result}");
+        }
+    }
+
+    #[test]
     fn wide_controls_are_active_in_demo_and_show_land_and_exit() {
         assert!(wide_controls_active(true, false, false, false));
         assert!(!wide_controls_active(false, false, false, false));
@@ -7058,7 +7091,7 @@ mod interaction {
         assert!(labels.iter().any(|l| l == "Salir de la demo"), "{labels:?}");
         assert!(labels.iter().any(|l| l == "Pausa"), "{labels:?}");
 
-        // Sobre un clip no hay ATERRIZAR, sí Pausa y Salir de la demo.
+        // En un clip solo el transporte ofrece Pausa.
         app.set_demo_video(dir.join("clip.mp4").display().to_string());
         let mut output = ctx.run_ui(
             RawInput {
@@ -7078,6 +7111,8 @@ mod interaction {
                 _ => None,
             })
             .collect();
+        assert!(!clip_labels.iter().any(|l| l == "Pausa"));
+        assert!(clip_labels.iter().any(|l| l == "Menú de demo"));
         assert!(
             !clip_labels.iter().any(|l| l == "ATERRIZAR"),
             "{clip_labels:?}"

@@ -478,7 +478,15 @@ mod engine {
     /// de vídeo de su stderr. El binario se puede forzar con `FFMPEG_BIN`.
     #[cfg(target_os = "macos")]
     fn ffmpeg_list(_fmt: &str, args: &[&str], start: &str, end: &str) -> Vec<(String, String)> {
-        let bin = std::env::var("FFMPEG_BIN").unwrap_or_else(|_| "ffmpeg".into());
+        let bin = std::env::var_os("FFMPEG_BIN")
+            .map(std::path::PathBuf::from)
+            .or_else(|| {
+                let exe = std::env::current_exe().ok()?;
+                let parent = exe.parent()?;
+                let ffmpeg = parent.join("ffmpeg");
+                (parent.ends_with("Contents/MacOS") && ffmpeg.is_file()).then_some(ffmpeg)
+            })
+            .unwrap_or_else(|| "ffmpeg".into());
         let Ok(out) = std::process::Command::new(bin).args(args).output() else {
             return Vec::new();
         };

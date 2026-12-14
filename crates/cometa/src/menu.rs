@@ -859,17 +859,26 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
         });
         return;
     }
+    let busy = app.controller.busy();
     // Wi-Fi: la acción principal va primero, luego el estado y lo manual.
     widgets::section(ui, "Conectar", |ui| {
         if widgets::touch(
             ui,
             Vec2::new(ui.available_width(), CONTROL_H_LG),
-            "CONECTAR POR BLUETOOTH",
-            "empareja y lee la Wi-Fi del dron",
+            if busy {
+                "CONECTANDO"
+            } else {
+                "CONECTAR POR BLUETOOTH"
+            },
+            if busy {
+                "Esperando…"
+            } else {
+                "empareja y lee la Wi-Fi del dron"
+            },
             Kind::Primary,
             FONT_BODY,
             0.0,
-            true,
+            !busy,
         )
         .clicked()
         {
@@ -886,12 +895,12 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
             if widgets::touch(
                 ui,
                 Vec2::new(w, CONTROL_H_LG),
-                "DESCONECTAR",
+                if busy { "CANCELAR" } else { "DESCONECTAR" },
                 "cierra el enlace con el dron",
                 Kind::Ghost,
                 FONT_SMALL,
                 0.0,
-                linked,
+                linked || busy,
             )
             .clicked()
             {
@@ -905,7 +914,7 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
                 Kind::Ghost,
                 FONT_SMALL,
                 0.0,
-                linked,
+                linked && !busy,
             )
             .clicked()
             {
@@ -967,7 +976,7 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
                         Kind::Normal,
                         FONT_SMALL,
                         0.0,
-                        true,
+                        !busy,
                     )
                     .clicked()
                     {
@@ -984,7 +993,7 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
                         Kind::Normal,
                         FONT_SMALL,
                         0.0,
-                        true,
+                        !busy,
                     )
                     .clicked()
                     {
@@ -2221,7 +2230,7 @@ fn settings_about(app: &mut CometaApp, ui: &mut Ui) {
         });
         ui.label(
             egui::RichText::new(
-                crate::i18n::t("El diagnóstico lleva el registro de la sesión: revísalo antes de pegarlo en público."),
+                crate::i18n::t("El diagnóstico incluye fases y contadores. El registro completo se queda en tu equipo."),
             )
             .font(proportional(FONT_SMALL))
             .color(MUT),
@@ -2931,14 +2940,8 @@ fn log(app: &mut CometaApp, ui: &mut Ui) {
     ui.horizontal(|ui| {
         let width = (ui.available_width() - 3.0 * ui.spacing().item_spacing.x) * 0.25;
         for (label, tip) in [
-            (
-                "COPIAR",
-                "Copia el diagnóstico completo, sin aplicar filtros",
-            ),
-            (
-                "GUARDAR",
-                "Guarda el diagnóstico completo en un archivo de texto",
-            ),
+            ("COPIAR", "Copia el diagnóstico sin datos personales"),
+            ("GUARDAR", "Guarda el resumen de diagnóstico"),
             ("CARPETA", "Abre la carpeta de ajustes y logs"),
             ("LIMPIAR", "Vacía la vista del registro"),
         ] {

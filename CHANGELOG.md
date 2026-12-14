@@ -1,6 +1,22 @@
 # Changelog
 
-Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 1.0.1.
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 1.0.2.
+
+## [1.0.2] — 2026-12-14
+
+### Mac and Windows
+
+- A second click during connection keeps the pending pairing prompt open. Use Cancel to stop it. Cometa handles Bluetooth replies immediately and preserves a button confirmation arriving in the same notification. A device named only “NEO” needs additional Bluetooth evidence.
+- Copied and saved diagnostics contain connection stages and counters. Raw logs remain local. Windows protects saved Wi-Fi and Bluetooth credentials with user-scoped DPAPI. macOS restricts credential files to the owner.
+- The self-test distinguishes local UDP and video conversion from live hardware checks. Demo playback has a single Pause control. Connection messages and the player have updated translations.
+- The macOS application bundle keeps downloaded models outside the app. A physical Neo retest on macOS is pending.
+
+### Mac y Windows
+
+- Un segundo clic conserva el emparejamiento en curso. Usa Cancelar para detenerlo. Cometa procesa de inmediato la respuesta Bluetooth y conserva la confirmación del botón aunque llegue en la misma notificación. El nombre «NEO» por sí solo ya no basta.
+- El diagnóstico compartido solo contiene fases y contadores. Las credenciales se protegen mediante DPAPI en Windows y permisos privados en macOS.
+- El autodiagnóstico distingue las pruebas locales del enlace real. La demo de vídeo tiene una sola pausa y se han revisado las traducciones del reproductor y la conexión.
+- En Mac los modelos se guardan fuera de la aplicación. Queda pendiente repetir el emparejamiento con un Neo físico en macOS.
 
 ## [1.0.1] — 2026-12-14
 

@@ -589,8 +589,12 @@ fn connected_ssids(output: &str) -> Vec<String> {
 
 fn add_profile(state: &WindowsState, auth: &str) -> Result<(), String> {
     let xml_text = build_windows_profile_xml(&state.ssid, &state.passphrase, auth, true)?;
-    let tmp_path =
-        std::env::temp_dir().join(format!("cometa-rs-wlan-{}-{auth}.xml", std::process::id()));
+    let tmp = tempfile::Builder::new()
+        .prefix("cometa-wlan-")
+        .suffix(".xml")
+        .tempfile()
+        .map_err(|e| format!("netsh add profile ({auth}) falló: {e}"))?;
+    let tmp_path = tmp.into_temp_path();
     let write_result = std::fs::write(&tmp_path, &xml_text);
     let result = (|| -> Result<(), String> {
         write_result.map_err(|e| format!("netsh add profile ({auth}) falló: {e}"))?;
@@ -615,7 +619,7 @@ fn add_profile(state: &WindowsState, auth: &str) -> Result<(), String> {
         ));
         Ok(())
     })();
-    let _ = std::fs::remove_file(&tmp_path);
+    drop(tmp_path);
     result
 }
 
@@ -780,7 +784,7 @@ fn windows_close(state: &mut WindowsState) {
 
 /// "Hardware Port: Wi-Fi\nDevice: en0" (o AirPort en Macs antiguos).
 #[cfg(any(target_os = "macos", test))]
-pub(crate) fn parse_mac_wifi_device(output: &str) -> String {
+fn detected_mac_wifi_device(output: &str) -> Option<String> {
     let mut lines = output.lines();
     while let Some(line) = lines.next() {
         if let Some(port) = line.strip_prefix("Hardware Port:") {
@@ -794,14 +798,19 @@ pub(crate) fn parse_mac_wifi_device(output: &str) -> String {
                                 .chars()
                                 .all(|c| c.is_ascii_alphanumeric() || c == '_')
                         {
-                            return device.to_string();
+                            return Some(device.to_string());
                         }
                     }
                 }
             }
         }
     }
-    "en0".into()
+    None
+}
+
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn parse_mac_wifi_device(output: &str) -> String {
+    detected_mac_wifi_device(output).unwrap_or_else(|| "en0".into())
 }
 
 #[cfg(target_os = "macos")]
@@ -1232,18 +1241,35 @@ pub fn wlan_link_probe(
     wlan_link_resolve(managed, &interfaces, session_active, low_latency)
 }
 
-/// Selftest de firmas wlanapi.dll con un voto neutro.
+/// A local probe never changes the current network or claims a drone link.
+#[cfg(target_os = "macos")]
 pub fn wlan_selftest() -> String {
-    if !cfg!(windows) {
-        return "wlan n/a".into();
+    let detected = run_command(
+        "/usr/sbin/networksetup",
+        &["-listallhardwareports".into()],
+        Duration::from_secs(3),
+    )
+    .ok()
+    .filter(|output| output.code == 0)
+    .and_then(|output| detected_mac_wifi_device(&output.stdout));
+    if detected.is_some() {
+        "adaptador Wi-Fi detectado · asociación sin probar".into()
+    } else {
+        "adaptador sin verificar · asociación sin probar".into()
     }
-    #[cfg(windows)]
-    let api: Arc<dyn WlanApiLike + Send + Sync> = Arc::new(wlan_api::WlanApi);
-    #[cfg(not(windows))]
-    let api: Arc<dyn WlanApiLike + Send + Sync> = Arc::new(UnsupportedWlanApi);
-    wlan_selftest_with(&*api)
 }
 
+#[cfg(windows)]
+pub fn wlan_selftest() -> String {
+    wlan_selftest_with(&wlan_api::WlanApi)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+pub fn wlan_selftest() -> String {
+    "wlan n/a".into()
+}
+
+#[cfg(any(windows, test))]
 pub(crate) fn wlan_selftest_with(api: &(dyn WlanApiLike + Send + Sync)) -> String {
     let handle = match api.open() {
         Ok(handle) => handle,
@@ -1259,6 +1285,9 @@ pub(crate) fn wlan_selftest_with(api: &(dyn WlanApiLike + Send + Sync)) -> Strin
             .iter()
             .map(|guid| api.set_bool(handle, guid, WLAN_OP_BACKGROUND_SCAN, true))
             .collect();
+        if rcs.iter().any(|&code| code != 0) {
+            return Ok(format!("wlan parcial (rc={rcs:?})"));
+        }
         Ok(format!(
             "wlan ok ({} conectada(s), rc={rcs:?})",
             guids.len()
@@ -1929,7 +1958,9 @@ mod tests {
             calls.iter().filter(|c| **c == FakeCall::Close(7)).count(),
             2
         );
-        if !cfg!(windows) {
+        if cfg!(target_os = "macos") {
+            assert!(wlan_selftest().ends_with("asociación sin probar"));
+        } else if !cfg!(windows) {
             assert_eq!(wlan_selftest(), "wlan n/a");
         }
     }

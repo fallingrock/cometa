@@ -96,7 +96,11 @@ fn cli_selftest_succeeds() {
     assert!(out.status.success(), "selftest falló: {stdout}");
     assert!(stdout.contains("UDP: udp ok"), "stdout={stdout}");
     assert!(stdout.contains("VÍDEO:"), "stdout={stdout}");
-    assert!(stdout.contains("[selftest] OK"), "stdout={stdout}");
+    assert!(
+        stdout.contains("[selftest] SIN PROBAR: Bluetooth"),
+        "stdout={stdout}"
+    );
+    assert!(stdout.contains("[selftest] OK LOCAL"), "stdout={stdout}");
     std::fs::remove_dir_all(&home).ok();
 }
 

@@ -102,6 +102,10 @@ pub struct Controller {
 }
 
 impl Controller {
+    pub fn busy(&self) -> bool {
+        self.connecting.load(Ordering::SeqCst)
+    }
+
     pub fn idle_for_demo(&self) -> bool {
         self.session.is_none()
             && self.cold_retry.is_none()
@@ -179,13 +183,11 @@ impl Controller {
     /// En `ConnectKind::Udp` (Solo UDP) conserva la conexión Wi-Fi actual y nunca cancela un
     /// intento BLE/Wi-Fi en marcha (cancelarlo restauraría la Wi-Fi de casa).
     pub fn connect(&mut self, kind: ConnectKind, ip: String, port: u16) {
-        if matches!(kind, ConnectKind::Udp)
-            && self.connecting.load(Ordering::SeqCst)
-            && !matches!(self.last_connect_kind, Some(ConnectKind::Udp))
-        {
+        // A second click must never reset an in-progress button confirmation.
+        if self.busy() {
             let _ = self
                 .notify_tx
-                .send("Conexión Wi-Fi en curso: espera a que termine o pulsa Desconectar.".into());
+                .send("Conexión en curso. Espera o pulsa Cancelar.".into());
             return;
         }
         let keep_wifi = matches!(kind, ConnectKind::Udp);
@@ -921,15 +923,8 @@ fn run_connect(
                 })
             };
             let creds = ble::pair_and_get_wifi(&opts, Some(status), &cancel)?;
-            if let Err(e) = cred::save_credentials(&creds, None) {
-                log.info(&format!(
-                    "[ble] no se pudieron guardar las credenciales: {e}"
-                ));
-            }
-            set(
-                "wifi",
-                &format!("Wi-Fi: conectando al AP oculto '{}'…", creds.ssid),
-            );
+
+            set("wifi", "Wi-Fi: conectando al dron…");
             let opts = WifiOptions {
                 target_ip: ip.clone(),
                 paused_file: Some(cred::config_dir().join("paused_profiles.json")),
@@ -1121,7 +1116,12 @@ mod tests {
         );
         let notices = ctrl.drain_notices();
         assert_eq!(notices.len(), 1);
-        assert!(notices[0].contains("Conexión Wi-Fi en curso"));
+        assert!(notices[0].contains("Conexión en curso"));
+        ctrl.set_banner("ble_button", "waiting");
+        ctrl.connect(ConnectKind::Ble, "192.168.2.1".into(), 9003);
+        assert!(Arc::ptr_eq(&cancel_before, &ctrl.cancel));
+        assert!(!cancel_before.load(Ordering::SeqCst));
+        assert_eq!(ctrl.banner().0, "ble_button");
         ctrl.connecting.store(false, Ordering::SeqCst);
         std::fs::remove_dir_all(&dir).ok();
     }

@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 const CREDS_FILENAME: &str = "wifi_creds.json";
 const IDENTITY_FILENAME: &str = "ble_identity.json";
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct WifiCredentials {
     pub ssid: String,
     pub passphrase: String,
@@ -19,28 +19,135 @@ pub struct WifiCredentials {
     pub mac: String,
 }
 
-impl WifiCredentials {
-    /// Nunca la contraseña en el log (el log se comparte para depurar).
-    pub fn safe_repr(&self) -> String {
-        format!(
-            "WifiCredentials(ssid={:?}, passphrase='***', mac={:?})",
-            self.ssid, self.mac
-        )
+impl std::fmt::Debug for WifiCredentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("WifiCredentials([redacted])")
     }
 }
 
-/// Escritura atómica: tmp + rename (nunca un settings.json a medias).
-pub fn atomic_write_text(path: &Path, text: &str) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
+impl WifiCredentials {
+    pub fn safe_repr(&self) -> String {
+        format!("{self:?}")
     }
-    let tmp = path.with_extension("tmp");
-    // sync_all before the rename: a power cut must not leave an empty settings.json.
-    let mut f = std::fs::File::create(&tmp)?;
-    std::io::Write::write_all(&mut f, text.as_bytes())?;
-    f.sync_all()?;
-    drop(f);
-    std::fs::rename(&tmp, path)
+}
+
+pub fn atomic_write_text(path: &Path, text: &str) -> std::io::Result<()> {
+    atomic_write(path, text.as_bytes())
+}
+
+fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    std::fs::create_dir_all(parent)?;
+    // Exclusive creation in the destination directory also protects against
+    // stale predictable .tmp files and concurrent writers.
+    let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        tmp.as_file()
+            .set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    }
+    tmp.write_all(bytes)?;
+    tmp.as_file().sync_all()?;
+    tmp.persist(path)?;
+    Ok(())
+}
+
+#[cfg(windows)]
+fn dpapi(input: &[u8], protect: bool) -> std::io::Result<Vec<u8>> {
+    use std::ptr::{null, null_mut};
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Cryptography::{
+        CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
+    };
+    let data = CRYPT_INTEGER_BLOB {
+        cbData: input
+            .len()
+            .try_into()
+            .map_err(|_| std::io::ErrorKind::InvalidInput)?,
+        pbData: input.as_ptr().cast_mut(),
+    };
+    let mut out = CRYPT_INTEGER_BLOB {
+        cbData: 0,
+        pbData: null_mut(),
+    };
+    // SAFETY: DPAPI reads the input synchronously. Its output belongs to the
+    // caller and must be released with LocalFree after copying.
+    unsafe {
+        let ok = if protect {
+            CryptProtectData(
+                &data,
+                null(),
+                null(),
+                null(),
+                null(),
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut out,
+            )
+        } else {
+            CryptUnprotectData(
+                &data,
+                null_mut(),
+                null(),
+                null(),
+                null(),
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut out,
+            )
+        };
+        if ok == 0 || out.pbData.is_null() {
+            return Err(std::io::Error::last_os_error());
+        }
+        let bytes = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
+        LocalFree(out.pbData.cast());
+        Ok(bytes)
+    }
+}
+
+#[cfg(windows)]
+const PROTECTED: &[u8] = b"COMETA-DPAPI-1\0";
+
+fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        let mut bytes = PROTECTED.to_vec();
+        bytes.extend(dpapi(text.as_bytes(), true)?);
+        atomic_write(path, &bytes)
+    }
+    #[cfg(not(windows))]
+    atomic_write_text(path, text)
+}
+
+fn read_private(path: &Path) -> Option<String> {
+    let file = std::fs::File::open(path).ok()?;
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if file.metadata().ok()?.permissions().mode() & 0o077 != 0 {
+            file.set_permissions(std::fs::Permissions::from_mode(0o600))
+                .ok()?;
+        }
+    }
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(&mut &file, &mut bytes).ok()?;
+    #[cfg(windows)]
+    if let Some(data) = bytes.strip_prefix(PROTECTED) {
+        return String::from_utf8(dpapi(data, false).ok()?).ok();
+    }
+    let text = String::from_utf8(bytes).ok()?;
+    #[cfg(windows)]
+    if serde_json::from_str::<serde_json::Value>(&text).is_ok() {
+        // Migrate old JSON in place only after successful encryption.
+        let _ = write_private(path, &text);
+    }
+    Some(text)
 }
 
 /// Datos internos: %LOCALAPPDATA%\cometa-rs en Windows, ~/.cometa-rs en el resto.
@@ -285,7 +392,7 @@ fn import_legacy_credentials(base: &Path) {
     };
     if let Ok(text) = std::fs::read_to_string(&legacy) {
         if serde_json::from_str::<WifiCredentials>(&text).is_ok() {
-            let _ = std::fs::write(&target, text);
+            let _ = write_private(&target, &text);
         }
     }
 }
@@ -301,13 +408,13 @@ pub fn identity_path() -> PathBuf {
 pub fn save_credentials(creds: &WifiCredentials, path: Option<&Path>) -> std::io::Result<PathBuf> {
     let target = path.map(PathBuf::from).unwrap_or_else(credentials_path);
     let text = serde_json::to_string_pretty(creds).unwrap_or_default() + "\n";
-    atomic_write_text(&target, &text)?;
+    write_private(&target, &text)?;
     Ok(target)
 }
 
 pub fn load_credentials(path: Option<&Path>) -> Option<WifiCredentials> {
     let target = path.map(PathBuf::from).unwrap_or_else(credentials_path);
-    let text = std::fs::read_to_string(target).ok()?;
+    let text = read_private(&target)?;
     let creds: WifiCredentials = serde_json::from_str(&text).ok()?;
     let ssid = creds.ssid.trim().to_string();
     let psk = creds.passphrase.trim().to_string();
@@ -337,7 +444,7 @@ pub fn forget_ble_identity(path: Option<&Path>) -> bool {
 /// ID de cliente persistente de 32 caracteres hex en mayúsculas para BLE 0x07/0x45.
 pub fn load_or_create_ble_identity(path: Option<&Path>) -> String {
     let target = path.map(PathBuf::from).unwrap_or_else(identity_path);
-    if let Ok(text) = std::fs::read_to_string(&target) {
+    if let Some(text) = read_private(&target) {
         if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
             if let Some(ident) = v.get("identification_id").and_then(|x| x.as_str()) {
                 let ident = ident.trim();
@@ -357,7 +464,7 @@ pub fn load_or_create_ble_identity(path: Option<&Path>) -> String {
     if let Some(parent) = target.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    let _ = atomic_write_text(
+    let _ = write_private(
         &target,
         &(serde_json::to_string_pretty(&serde_json::json!({ "identification_id": ident }))
             .unwrap()
@@ -473,7 +580,24 @@ mod tests {
         };
         save_credentials(&creds, Some(&p)).unwrap();
         assert_eq!(load_credentials(Some(&p)), Some(creds.clone()));
-        assert!(!creds.safe_repr().contains("secret123"));
+        assert_eq!(creds.safe_repr(), "WifiCredentials([redacted])");
+        std::fs::write(&p, serde_json::to_string(&creds).unwrap()).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o644)).unwrap();
+            assert_eq!(load_credentials(Some(&p)), Some(creds.clone()));
+            assert_eq!(
+                std::fs::metadata(&p).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
+        #[cfg(windows)]
+        {
+            assert_eq!(load_credentials(Some(&p)), Some(creds.clone()));
+            assert!(std::fs::read(&p).unwrap().starts_with(PROTECTED));
+            assert_eq!(load_credentials(Some(&p)), Some(creds));
+        }
         std::fs::write(&p, r#"{"ssid": "", "passphrase": "x"}"#).unwrap();
         assert!(load_credentials(Some(&p)).is_none());
         std::fs::remove_dir_all(&d).ok();

@@ -597,7 +597,7 @@ pub fn remux_to_mp4(src: &Path, fps: u32) -> Result<PathBuf, String> {
 }
 
 /// Selftest: coste de pasar un 1080p a RGB a tamaño de canvas (normal y rápido).
-pub fn video_convert_check() -> String {
+pub fn video_convert_check() -> Result<String, String> {
     #[cfg(feature = "ffmpeg")]
     {
         use ffmpeg::software::scaling::{flag::Flags, Context};
@@ -619,25 +619,25 @@ pub fn video_convert_check() -> String {
                 579,
                 flags,
             ) else {
-                return "rgb: no se pudo crear el scaler".into();
+                return Err("rgb: no se pudo crear el scaler".into());
             };
             let mut out = ffmpeg::frame::Video::empty();
-            let _ = scaler.run(&frame, &mut out);
+            scaler.run(&frame, &mut out).map_err(|e| e.to_string())?;
             let t0 = std::time::Instant::now();
             for _ in 0..10 {
                 let mut out = ffmpeg::frame::Video::empty();
-                let _ = scaler.run(&frame, &mut out);
+                scaler.run(&frame, &mut out).map_err(|e| e.to_string())?;
             }
             times[i] = t0.elapsed().as_secs_f64() * 100.0; // ms por frame
         }
-        format!(
+        Ok(format!(
             "rgb 1080p->1030x579 {:.1} ms (rapido {:.1} ms)",
             times[0], times[1]
-        )
+        ))
     }
     #[cfg(not(feature = "ffmpeg"))]
     {
-        "vídeo n/a (compilado sin ffmpeg)".into()
+        Err("vídeo n/a (compilado sin ffmpeg)".into())
     }
 }
 
@@ -830,7 +830,7 @@ mod tests {
 
     #[test]
     fn convert_check_reports_timings() {
-        let s = video_convert_check();
+        let s = video_convert_check().unwrap();
         assert!(s.starts_with("rgb 1080p->1030x579"), "s={s}");
         assert!(s.contains("rapido"));
     }
