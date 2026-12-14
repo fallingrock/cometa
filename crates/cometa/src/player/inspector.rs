@@ -115,8 +115,12 @@ fn events(ui: &mut Ui, r: &Review, time: f64) -> Option<f64> {
         ui.spacing_mut().interact_size.y = CONTROL_H_SM;
         ui.label(RichText::new(t("Diagnóstico")).font(head(FONT_BODY)));
         ui.colored_label(MUT, format!("MP4 · {}", r.readable_clips));
-        if let Some(n) = r.dropped_pairs.filter(|n| *n > 0) {
-            ui.colored_label(AMB, format!("{} · ≥ {n}", t("Pares descartados al grabar")));
+        if let Some(n) = r.dropped_pairs {
+            if n > 0 {
+                ui.colored_label(AMB, format!("{} · ≥ {n}", t("Pares descartados al grabar")));
+            } else {
+                ui.colored_label(MUT, t("Sin descartes MP4 notificados"));
+            }
         }
         for (label, n) in [
             ("Grabación parcial", r.partial_clips),
@@ -132,6 +136,15 @@ fn events(ui: &mut Ui, r: &Review, time: f64) -> Option<f64> {
             .map_or_else(|| t("Sin datos").to_owned(), |v| format!("{v:.0} ms"));
         ui.colored_label(MUT, format!("{} · {age}", t("Edad máxima de telemetría")));
     });
+    if r.dropped_pairs.is_some() {
+        ui.label(
+            RichText::new(t(
+                "El contador MP4 no incluye los fotogramas perdidos antes de llegar al visor.",
+            ))
+            .font(proportional(FONT_SMALL))
+            .color(MUT),
+        );
+    }
     if r.events.is_empty() {
         let msg = if r.age_samples == 0 {
             "Sin datos suficientes para evaluar el enlace."

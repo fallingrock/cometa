@@ -334,6 +334,12 @@ pub(crate) fn packed_rgb(frame: &ffmpeg_next::frame::Video) -> Option<Vec<u8>> {
 /// Estadísticas compartidas del decoder (las escribe el hilo de decode, las lee la UI).
 pub struct VideoStats {
     pub frames_decoded: AtomicU64,
+    /// Hardware-transferred pictures successfully converted to RGB.
+    pub frames_gpu: AtomicU64,
+    /// An RGB frame was ready but a newer one arrived before the UI read it.
+    pub frames_replaced: AtomicU64,
+    /// Picture AUs ignored while waiting for a random access point after a gap.
+    pub skipped_until_irap: AtomicU64,
     pub decode_errors: AtomicU64,
     pub corrupt_frames: AtomicU64,
     pub recovering: AtomicBool,
@@ -346,6 +352,9 @@ impl Default for VideoStats {
     fn default() -> Self {
         Self {
             frames_decoded: AtomicU64::new(0),
+            frames_gpu: AtomicU64::new(0),
+            frames_replaced: AtomicU64::new(0),
+            skipped_until_irap: AtomicU64::new(0),
             decode_errors: AtomicU64::new(0),
             corrupt_frames: AtomicU64::new(0),
             recovering: AtomicBool::new(false),
@@ -477,6 +486,7 @@ impl VideoWorker {
             let cond = self.cond.clone();
             let stop = self.stop.clone();
             let slot = self.frame_slot.clone();
+            let stats = self.stats.clone();
             let size = self.size_provider.clone();
             let photo = self.photo_req.clone();
             threads.decode = std::thread::Builder::new()
@@ -513,7 +523,12 @@ impl VideoWorker {
                         data.extend_from_slice(&HEVC_AUD);
                         let target = *crate::sync::lock(&size);
                         if let Some(frame) = decoder.decode_latest(&data, target) {
-                            *crate::sync::lock(&slot) = Some(frame);
+                            let mut pending = crate::sync::lock(&slot);
+                            let replaced = pending.replace(frame);
+                            if replaced.is_some() {
+                                stats.frames_replaced.fetch_add(1, Ordering::Relaxed);
+                            }
+                            drop(pending);
                         }
                     }
                 })
@@ -829,6 +844,60 @@ mod tests {
     }
 
     #[test]
+    fn worker_counts_only_unread_rgb_frames_as_replaced() {
+        struct TestDecoder(mpsc::Sender<()>);
+        impl Decoder for TestDecoder {
+            fn decode_latest(
+                &mut self,
+                es: &[u8],
+                _: Option<(u32, u32, bool)>,
+            ) -> Option<RgbFrame> {
+                if es[0] == 0 {
+                    // Marca de fin de lote. El worker ya publicó todos los RGB anteriores.
+                    self.0.send(()).unwrap();
+                    return None;
+                }
+                Some(RgbFrame {
+                    rgb: vec![es[0]; 3],
+                    width: 1,
+                    height: 1,
+                })
+            }
+
+            fn last_full_frame(&mut self) -> Option<RgbFrame> {
+                None
+            }
+        }
+
+        let (tx, rx) = mpsc::channel();
+        let w = VideoWorker::new(move |_| Box::new(TestDecoder(tx)), 4);
+        let publish = |ids: &[u8]| {
+            for &id in ids {
+                w.submit(vec![id]);
+            }
+            w.submit(vec![0]);
+            rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        };
+        let take = || {
+            w.frame_slot
+                .lock()
+                .unwrap()
+                .take()
+                .map(|frame| frame.rgb[0])
+        };
+        w.start();
+        publish(&[1, 2, 3]);
+        assert_eq!(w.stats.frames_replaced.load(Ordering::Relaxed), 2);
+        assert_eq!(take(), Some(3));
+        assert_eq!(take(), None);
+        publish(&[4]);
+        assert_eq!(take(), Some(4));
+        w.stop();
+        assert_eq!(w.stats.frames_replaced.load(Ordering::Relaxed), 2);
+        assert_eq!(w.queue_drops.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
     fn queue_overflow_drops_the_whole_gop_and_asks_for_keyframe() {
         let w = VideoWorker::new(|stats| Box::new(NullDecoder { stats }), 2);
         // Sin start: la cola se llena. Tirar un chunk suelto rompía la cadena
@@ -837,6 +906,7 @@ mod tests {
             w.submit(vec![i as u8; 10]);
         }
         assert_eq!(w.queue_drops.load(Ordering::SeqCst), 4);
+        assert_eq!(w.stats.frames_replaced.load(Ordering::Relaxed), 0);
         assert!(w.queue.lock().unwrap().front().unwrap().gap);
         assert!(
             w.take_keyframe_request(),
@@ -848,6 +918,7 @@ mod tests {
         w.submit(vec![9u8; 10]);
         std::thread::sleep(Duration::from_millis(80));
         w.stop();
+        assert_eq!(w.stats.frames_replaced.load(Ordering::Relaxed), 0);
     }
 
     #[test]

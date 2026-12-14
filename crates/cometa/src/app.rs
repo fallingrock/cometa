@@ -270,6 +270,17 @@ type HoldState = (
     (u32, u32),
 );
 
+/// A queued HEVC chunk can contain several frames. These independent session
+/// counters must not be added into a single loss total.
+pub(crate) struct HevcCounters {
+    pub original: u64,
+    pub queue: u64,
+    pub waiting: u64,
+    pub replaced: u64,
+    corrupt: u64,
+    frames_gpu: u64,
+}
+
 pub struct CometaApp {
     pub controller: Controller,
     pub settings: Settings,
@@ -2381,6 +2392,26 @@ impl CometaApp {
         }
     }
 
+    pub(crate) fn hevc_drops(&self) -> Option<HevcCounters> {
+        if self.demo.is_some()
+            || self.capture.is_some()
+            || self.capture_worker.is_some()
+            || !matches!(self.snapshot.method.as_str(), "ble" | "wifi" | "udp")
+            || self.snapshot.video_packets == 0
+        {
+            return None;
+        }
+        let w = &self.controller.shared.as_ref()?.worker;
+        Some(HevcCounters {
+            original: w.rec_drops.load(Ordering::Relaxed),
+            queue: w.queue_drops.load(Ordering::Relaxed),
+            waiting: w.stats.skipped_until_irap.load(Ordering::Relaxed),
+            replaced: w.stats.frames_replaced.load(Ordering::Relaxed),
+            corrupt: w.stats.corrupt_frames.load(Ordering::Relaxed),
+            frames_gpu: w.stats.frames_gpu.load(Ordering::Relaxed),
+        })
+    }
+
     fn diagnostics_text(&self) -> String {
         let s = &self.snapshot;
         // Treat all free text (including paths, notices, filenames, driver errors
@@ -2423,17 +2454,24 @@ impl CometaApp {
                 "tx={} rx={} rtx={} txerr={}",
                 s.tx_packets, s.rx_packets, s.retransmits, s.tx_errors
             ),
-            format!(
-                "vídeo: pkts={} kept={} dec={} err={} dropped={} skipped={} synced={} recovering={} qdrop={}",
+        ];
+        if let Some(drops) = self.hevc_drops() {
+            out.push(format!(
+                "vídeo: pkts={} kept={} dec={} err={} dropped={} skipped={} synced={} recovering={}",
                 s.video_packets,
                 s.video_kept,
                 s.video_decoded,
                 s.video_decode_errors,
                 s.video_dropped,
                 s.video_skipped,
-                s.video_synced, s.video_recovering, s.video_queue_drops
-            ),
-        ];
+                s.video_synced,
+                s.video_recovering,
+            ));
+            out.push(format!(
+                "hevc_session: original_rec_drops={} queue_drops={} skipped_until_irap={} replaced_before_ui={} corrupt={} frames_gpu={}",
+                drops.original, drops.queue, drops.waiting, drops.replaced, drops.corrupt, drops.frames_gpu
+            ));
+        }
         for line in self
             .log_lines
             .iter()
@@ -3240,11 +3278,15 @@ impl CometaApp {
             self.last_rgb = None;
             self.frame_position = None;
             self.frame_height = None;
+            // The frozen texture can remain visible during recovery, but
+            // its old frame rate must not carry over to the next sample.
+            self.fps = 0.0;
+            self.fps_counter = 0;
+            self.fps_t0 = Instant::now();
             if self.capture.is_some() {
                 self.video_tex = None;
                 self.gpu_video = None;
                 self.video_src = None;
-                self.fps = 0.0;
             }
         }
     }
@@ -6749,12 +6791,14 @@ pub(crate) mod interaction {
         app.sightings = Some(store.clone());
         show_camera_frame(&mut app, &ctx, 11);
         // El decoder conserva una imagen aunque el stream ya no avance.
+        app.fps = 30.0;
         worker.stats.recovering.store(true, Ordering::Release);
         key(&mut app, &ctx, Key::P);
         assert!(app.current_toast().unwrap().0.contains("no hay vídeo"));
         app.mark_sighting();
         app.refresh_video_status();
         assert!(app.last_rgb.is_none() && app.video_tex.is_some());
+        assert_eq!((app.fps, app.fps_counter), (0.0, 0));
         worker.stats.recovering.store(false, Ordering::Release);
         assert!(app.camera_frame().is_none());
         show_camera_frame(&mut app, &ctx, 22);
@@ -6928,10 +6972,86 @@ pub(crate) mod interaction {
     #[test]
     #[ignore = "requires isolated Cometa directories, the RGB model, ORT and FFmpeg with libx265"]
     fn local_hevc_dual_recording_preserves_the_original_and_detects_wildlife() {
+        measure_hevc_recording(false);
+    }
+
+    #[test]
+    #[ignore = "requires isolated Cometa directories, the RGB model, ORT and FFmpeg with libx265"]
+    fn local_hevc_dual_recording_with_video_already_flowing() {
+        measure_hevc_recording(true);
+    }
+
+    fn hevc_test_stream(mut bytes: Vec<u8>, seconds: usize) -> (Vec<u8>, Vec<usize>) {
+        let mut offsets: Vec<_> = bytes
+            .windows(5)
+            .enumerate()
+            .filter_map(|(i, v)| (v == [0, 0, 0, 1, 70]).then_some(i))
+            .collect();
+        assert_eq!(offsets.len(), 80);
+        offsets.push(bytes.len());
+        if seconds > 4 {
+            // Repeat only complete access units. Each cycle needs its own
+            // VPS, SPS, PPS and IDR so it can start without old references.
+            let first = &bytes[offsets[0]..offsets[1]];
+            let has = |kind| {
+                first
+                    .windows(4)
+                    .any(|w| w[..3] == [0, 0, 1] && (w[3] >> 1) & 63 == kind)
+            };
+            assert!(has(32) && has(33) && has(34) && (has(19) || has(20)));
+            for i in 80..seconds * 20 {
+                let j = i % 80;
+                bytes.extend_from_within(offsets[j]..offsets[j + 1]);
+                offsets.push(bytes.len());
+            }
+        }
+        (bytes, offsets)
+    }
+
+    #[test]
+    fn hevc_test_stream_repeats_byte_exact_full_and_partial_cycles() {
+        let mut source = Vec::new();
+        for i in 0..80 {
+            source.extend([0, 0, 0, 1, 70, 1, i]);
+            if i == 0 {
+                for kind in [32, 33, 34, 20] {
+                    source.extend([0, 0, 1, kind << 1, 1]);
+                }
+            }
+        }
+        for seconds in [4, 5, 8, 59, 60] {
+            let (bytes, offsets) = hevc_test_stream(source.clone(), seconds);
+            assert_eq!(offsets.len(), seconds * 20 + 1);
+            assert_eq!(offsets.last(), Some(&bytes.len()));
+            let sent = offsets.windows(2).flat_map(|w| &bytes[w[0]..w[1]]);
+            assert!(sent.eq(source.iter().cycle().take(bytes.len())));
+        }
+    }
+
+    fn measure_hevc_recording(warm: bool) {
         use cometa_core::{
             session::{Session, SessionConfig},
             sticks::NullSticks,
         };
+
+        let seconds = std::env::var_os("COMETA_TEST_HEVC_SECONDS")
+            .map(|value| {
+                value
+                    .to_str()
+                    .and_then(|s| s.parse::<usize>().ok())
+                    .filter(|s| (4..=60).contains(s))
+                    .expect("COMETA_TEST_HEVC_SECONDS must be an integer from 4 to 60")
+            })
+            .unwrap_or(4);
+        let prestream_ms = std::env::var_os("COMETA_TEST_PRESTREAM_MS")
+            .map(|value| {
+                value
+                    .to_str()
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .filter(|&ms| ms <= 5000)
+                    .expect("COMETA_TEST_PRESTREAM_MS must be an integer from 0 to 5000")
+            })
+            .unwrap_or(0);
 
         // Make one access unit per frame. Never start the radio or network session.
         let source = std::process::Command::new("ffmpeg")
@@ -6956,14 +7076,7 @@ pub(crate) mod interaction {
             .output()
             .unwrap();
         assert!(source.status.success());
-        let bytes = source.stdout;
-        let mut offsets: Vec<_> = bytes
-            .windows(5)
-            .enumerate()
-            .filter_map(|(i, v)| (v == [0, 0, 0, 1, 70]).then_some(i))
-            .collect();
-        assert_eq!(offsets.len(), 80);
-        offsets.push(bytes.len());
+        let (bytes, offsets) = hevc_test_stream(source.stdout, seconds);
         let (mut app, ctx) = isolated_app();
         let session = Session::new(SessionConfig::new(
             app.controller.log.clone(),
@@ -6974,6 +7087,9 @@ pub(crate) mod interaction {
         app.controller.session = Some(Box::new(session));
         let worker = &shared.worker;
         worker.start();
+        if prestream_ms > 0 {
+            std::thread::sleep(Duration::from_millis(prestream_ms));
+        }
         app.snapshot = cometa_core::demo::demo_snapshot();
         app.snapshot.stage = Stage::Live;
         app.snapshot.method = "test".into();
@@ -6981,10 +7097,69 @@ pub(crate) mod interaction {
         app.snapshot.osd.as_mut().unwrap().sats = 0;
         app.snapshot.recording = false;
         app.layout.dual = true;
-        app.video_live = true;
         app.set_vision_models(&[cometa_core::detect::library::RGB.into()]);
         app.request_vision(true);
         assert!(app.settings.detect);
+
+        // Keep the cold control's original one poll per AU. In the warm case
+        // an independent 16 ms paint schedule consumes the latest image.
+        // Neither path waits for the decoder to finish an individual AU.
+        let poll_ms = if warm { 16 } else { 50 };
+        let feed = |app: &mut CometaApp, units: usize| {
+            let previous = app.last_frame_at;
+            let mut first = None;
+            let start = Instant::now();
+            let mut poll_at = start + Duration::from_millis(poll_ms);
+            for (i, pair) in offsets.windows(2).take(units).enumerate() {
+                worker.submit(bytes[pair[0]..pair[1]].to_vec());
+                let deadline = start + Duration::from_millis(50 * (i as u64 + 1));
+                while poll_at <= deadline {
+                    std::thread::sleep(poll_at.saturating_duration_since(Instant::now()));
+                    let mut output = ctx.run_ui(RawInput::default(), |ui| {
+                        app.take_frame(ui.ctx(), ui.max_rect());
+                    });
+                    output.textures_delta.clear();
+                    if first.is_none() && app.last_frame_at != previous {
+                        first = app
+                            .last_frame_at
+                            .map(|t| t.duration_since(start).as_millis());
+                    }
+                    poll_at += Duration::from_millis(poll_ms);
+                }
+                if warm {
+                    std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
+                }
+            }
+            first
+        };
+        let warmup_sent = if warm { 20 } else { 0 };
+        let warmup_first_ms = if warm {
+            // Repeat the first GOP outside REC. The measured stream starts
+            // again on its first IDR and contains the same AUs as the cold run.
+            let first = feed(&mut app, warmup_sent);
+            assert!(
+                first.is_some() && app.video_live,
+                "no live image in warm-up GOP"
+            );
+            first
+        } else {
+            // The cold control deliberately records before the first image.
+            app.video_live = true;
+            None
+        };
+        let stats = &worker.stats;
+        let counters = || {
+            [
+                stats.frames_decoded.load(Ordering::Relaxed),
+                stats.decode_errors.load(Ordering::Relaxed),
+                stats.corrupt_frames.load(Ordering::Relaxed),
+                worker.queue_drops.load(Ordering::Relaxed),
+                worker.rec_drops.load(Ordering::Relaxed),
+                stats.frames_replaced.load(Ordering::Relaxed),
+                stats.skipped_until_irap.load(Ordering::Relaxed),
+                stats.frames_gpu.load(Ordering::Relaxed),
+            ]
+        };
         app.toggle_record();
         let original = app.recorder.native.clone().unwrap();
         let wait = Instant::now();
@@ -6992,18 +7167,23 @@ pub(crate) mod interaction {
             assert!(wait.elapsed().as_secs() < 3);
             std::thread::sleep(Duration::from_millis(5));
         }
-        let start = Instant::now();
-        for (i, pair) in offsets.windows(2).enumerate() {
-            worker.submit(bytes[pair[0]..pair[1]].to_vec());
-            let deadline = start + Duration::from_millis(50 * (i as u64 + 1));
-            std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
-            let mut output = ctx.run_ui(RawInput::default(), |ui| {
-                app.take_frame(ui.ctx(), ui.max_rect());
-            });
-            output.textures_delta.clear();
-        }
+        let before = counters();
+        let [decoded, _, _, dropped, _, _, skipped, _] = before;
+        let warmup_unaccounted = (warmup_sent as u64).saturating_sub(decoded + dropped + skipped);
+        let sent = offsets.len() - 1;
+        assert_eq!(sent, seconds * 20);
+        let started = Instant::now();
+        let first_image_ms = feed(&mut app, sent);
+        let elapsed_ms = started.elapsed().as_millis();
+        // Snapshot at stop, before closing the original or waiting for the
+        // paired encoder. Frames decoded after the cutoff did not reach REC.
+        let after = counters();
+        let hw_mode = stats.hw_mode.load(Ordering::Relaxed);
+        let [frames_decoded, decode_errors, corrupt_frames, queue_drops, rec_drops, frames_replaced, skipped_until_irap, frames_gpu] =
+            std::array::from_fn(|i| after[i].saturating_sub(before[i]));
         app.toggle_record();
         assert!(!app.recorder.active() && app.controller.record_path.is_none());
+        // These deadlines only cover finalization, never the timed stream.
         assert!(worker.wait_rec_closed(Duration::from_secs(3)));
         assert_eq!(
             std::fs::read(original).unwrap().as_slice(),
@@ -7034,11 +7214,33 @@ pub(crate) mod interaction {
                     .any(|m| m["label"] == "animal")
             })
             .count();
-        println!(
-            "{} original bytes preserved, {} pairs, {marked} with wildlife, {lost} dropped",
-            bytes.len(),
-            lines.len()
-        );
+        let report = serde_json::json!({
+            "case": if warm { "warm" } else { "cold" },
+            "seconds": seconds,
+            "elapsed_ms": elapsed_ms,
+            "sent": sent,
+            "prestream_ms": prestream_ms,
+            "poll_ms": poll_ms,
+            "warmup_sent": warmup_sent,
+            "warmup_unaccounted": warmup_unaccounted,
+            "frames_decoded": frames_decoded,
+            "frames_gpu": frames_gpu,
+            "decode_errors": decode_errors,
+            "corrupt_frames": corrupt_frames,
+            "queue_drops": queue_drops,
+            "rec_drops": rec_drops,
+            "frames_replaced": frames_replaced,
+            "skipped_until_irap": skipped_until_irap,
+            "hw_mode": hw_mode,
+            "first_image_ms": first_image_ms,
+            "first_stream_image_ms": warmup_first_ms.or(first_image_ms),
+            "recorded_pairs": lines.len(),
+            "recorder_drops": lost,
+            "original_bytes": bytes.len(),
+            "marked": marked
+        });
+        // libtest can leave "test … " on stdout without a trailing newline.
+        println!("\nCOMETA_HEVC {report}");
         assert!(marked > 0 && lines.len() > 10);
         assert!(lines
             .iter()
@@ -7432,6 +7634,28 @@ pub(crate) mod interaction {
         let after = app.demo.as_ref().unwrap().sim.pose();
         assert_eq!(after.e, before.e);
         assert_eq!(after.time, before.time);
+    }
+
+    #[test]
+    fn network_diagnostics_export_only_typed_video_counters() {
+        let (mut app, _) = isolated_app();
+        let worker = attach_camera(&mut app);
+        app.snapshot.method = "wifi".into();
+        app.snapshot.video_packets = 0;
+        assert!(app.hevc_drops().is_none());
+        app.snapshot.video_packets = 1;
+        worker.rec_drops.store(1, Ordering::Relaxed);
+        worker.queue_drops.store(2, Ordering::Relaxed);
+        worker.stats.skipped_until_irap.store(3, Ordering::Relaxed);
+        worker.stats.frames_replaced.store(4, Ordering::Relaxed);
+        worker.stats.corrupt_frames.store(5, Ordering::Relaxed);
+        worker.stats.frames_gpu.store(6, Ordering::Relaxed);
+        *lock(&worker.stats.last_error) = "PRIVATE-DECODER-ERROR".into();
+        let report = app.diagnostics_text();
+        assert!(report.contains("hevc_session: original_rec_drops=1 queue_drops=2 skipped_until_irap=3 replaced_before_ui=4 corrupt=5 frames_gpu=6"));
+        assert!(!report.contains("PRIVATE-DECODER-ERROR"));
+        app.snapshot.method = "demo".into();
+        assert!(!app.diagnostics_text().contains("hevc_session:"));
     }
 
     #[test]

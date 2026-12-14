@@ -1,6 +1,6 @@
 # Review a recorded flight
 
-**1.1.0-alpha.2 · Local preview · Unpublished** · [Español](#revisar-un-vuelo-grabado)
+**1.1.0-alpha.3 · Local preview · Unpublished** · [Español](#revisar-un-vuelo-grabado)
 
 Open **F4 → Missions**. Select a saved flight in **History** or use **Charts → Open CSV…**, then choose **Player**. Finish live sessions first. Keep each flight’s CSV and video folders together in their own directory.
 
@@ -12,9 +12,24 @@ Open **F4 → Missions**. Select a saved flight in **History** or use **Charts �
 4. **Export → SRT subtitles** appears during video. Load the SRT alongside the active **Clean** or **HUD** MP4. Captions use the clip’s clock and available readings.
 5. **Export → Save JSON** records relative times and up to 10,000 events. Optionally include altitude, speed and battery once per second where available. The report cannot reopen a session.
 
-**Local recording drops.** `dropped_pairs` totals the minimum known Clean/HUD frame pairs lost across clips. A `recorder_drop` event marks the saved frame reporting an increase. Losses after the last saved row are unknown. A null count means the counter was unavailable.
-
 **Privacy.** Cometa saves JSON and SRT locally without uploading them. Both omit coordinates, absolute dates, identifiers, paths and images. Check filenames and contents before sharing. Original files may reveal your location.
+
+## Why can a recording skip frames with zero MP4 drops?
+
+In **Timeline**, **No MP4 drops reported** means the MP4 recorder reported no skipped pairs of Clean and HUD frames. If a newer image replaces a frame before the viewer reads it, that pair never reaches the recorder. The original HEVC stream is recorded separately when enabled.
+
+**During a network video session**, open **F6 → Settings → Video → Video and recording**. **HEVC drops this session** appears once video packets arrive. The demo and external capture inputs have no HEVC counters. Before disconnecting, use **F3 → Log → COPY** or **SAVE** to keep the `hevc_session` line.
+
+| On screen | Diagnostic field | What it counts |
+|---|---|---|
+| Original recording | `original_rec_drops` | HEVC chunks dropped when the original file's write queue filled up. |
+| Video queue | `queue_drops` | Chunks discarded when the decoder queue filled up. |
+| Waiting for a keyframe | `skipped_until_irap` | Pictures skipped while the decoder waited for a new reference. |
+| Replaced before display | `replaced_before_ui` | Decoded images replaced by newer ones before the viewer read them. |
+
+These are session totals. A chunk can contain several pictures, so keep the counts separate. The same line includes `corrupt` for damaged pictures and `frames_gpu` for images transferred from the GPU and converted to RGB.
+
+**After recording**, the JSON field `review.dropped_pairs` sums the minimum known MP4 drops across clips with counters. `null` means no clip provided a count. Each `recorder_drop` event marks the saved frame that reported an increase. Drops after the last saved row are unknown.
 
 ## Try it without hardware
 
@@ -39,7 +54,7 @@ Open `review-demo/test flight.csv`. The 25-second example has no GPS.
 
 # Revisar un vuelo grabado
 
-**1.1.0-alpha.2 · Versión local de prueba · Sin publicar**
+**1.1.0-alpha.3 · Versión local de prueba · Sin publicar**
 
 Abre **F4 → Misiones**. Elige un vuelo guardado en **Historial** o usa **Gráficas → Abrir CSV…**. Entra en **Reproductor**. Si estás grabando, termina la sesión primero. Agrupa el CSV y los vídeos de cada vuelo en una carpeta propia.
 
@@ -51,9 +66,24 @@ Abre **F4 → Misiones**. Elige un vuelo guardado en **Historial** o usa **Gráf
 4. **Exportar → Subtítulos SRT** aparece cuando hay vídeo. Abre el SRT junto al MP4 de la pista activa, **Limpia** o **HUD**. Usa el reloj del clip y las lecturas disponibles.
 5. **Exportar → Guardar JSON** registra tiempos relativos y hasta 10 000 incidencias. Puedes incluir altitud, velocidad y batería una vez por segundo si hay datos. El informe no permite reabrir la sesión.
 
-**Descartes locales.** `dropped_pairs` suma el mínimo conocido de pares de fotogramas Limpia/HUD descartados por clip. Cada evento `recorder_drop` marca el fotograma guardado que registra un aumento. Se desconoce lo ocurrido tras la última fila guardada. Un valor nulo indica que faltaba el contador.
-
 **Privacidad.** Cometa guarda el JSON y el SRT en el equipo sin enviarlos. Ambos omiten coordenadas, fechas absolutas, identificadores, rutas e imágenes. Revisa nombres y contenidos antes de compartirlos. Los originales pueden revelar tu ubicación.
+
+## ¿Por qué puede haber saltos si el grabador MP4 marca cero descartes?
+
+En **Cronología**, **Sin descartes MP4 notificados** indica que el grabador MP4 no notificó pérdidas de pares de fotogramas de las pistas Limpia y HUD. Si una imagen nueva sustituye a otra antes de que el visor la lea, ese par nunca llega al grabador. Cuando está activada, la grabación del flujo HEVC original se guarda por separado.
+
+**Durante una sesión de vídeo por red**, abre **F6 → Ajustes → Vídeo → Vídeo y grabación**. **Descartes HEVC en esta sesión** aparece al recibir paquetes de vídeo. La demo y las capturadoras externas carecen de estos contadores. Antes de desconectar, usa **F3 → Registro → COPIAR** o **GUARDAR** para conservar la línea `hevc_session`.
+
+| En pantalla | Campo del diagnóstico | Qué cuenta |
+|---|---|---|
+| Grabación original | `original_rec_drops` | Bloques HEVC descartados al llenarse la cola de escritura del archivo original. |
+| Cola de vídeo | `queue_drops` | Bloques descartados al llenarse la cola del decodificador. |
+| En espera de referencia | `skipped_until_irap` | Imágenes omitidas mientras el decodificador esperaba una nueva referencia. |
+| Sustituidos antes de mostrar | `replaced_before_ui` | Imágenes decodificadas que otras más recientes sustituyeron antes de que el visor las leyera. |
+
+Los contadores acumulan datos de toda la sesión. Evita sumarlos porque un bloque puede contener varias imágenes. La misma línea incluye `corrupt` para las imágenes dañadas y `frames_gpu` para las imágenes transferidas desde la GPU y convertidas a RGB.
+
+**Tras la grabación**, el campo `review.dropped_pairs` del JSON suma el mínimo conocido de pares MP4 descartados en los clips con contador. El valor `null` indica que ningún clip aportó el dato. Cada evento `recorder_drop` marca el fotograma guardado que notificó un aumento. Se desconoce lo ocurrido tras la última fila guardada.
 
 ## Prueba sin hardware
 

@@ -773,7 +773,7 @@ pub fn link_health_line(
         }
     }
     if h.queue_drops > 0 {
-        text.push_str(&format!(" · {} cuadros tirados", h.queue_drops));
+        text.push_str(&format!(" · {} bloques descartados", h.queue_drops));
     }
     (text, tone)
 }

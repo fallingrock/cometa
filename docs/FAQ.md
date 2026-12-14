@@ -76,12 +76,11 @@ Si ves mosaicos grises y el mensaje `Could not find ref with POC`, FFmpeg no tie
 
 ## 7. ¿D3D11VA o software? ¿Cómo lo fuerzo?
 
-En Windows, Cometa decodifica HEVC con D3D11VA y, si no llega un frame GPU en 3 s, cae a software sin perder la sesión. Para forzar software:
+En la 1.1.0-alpha.3 local, el vídeo HEVC de red empieza por CPU. Mientras tanto, Windows prueba la GPU con el mismo vídeo. Solo pasa a D3D11VA si consigue procesar las imágenes pendientes. Si el equipo tarda demasiado o el flujo no trae las cabeceras necesarias, sigue por CPU. En macOS y Linux se usa la CPU.
 
-- Lanza `cometa.exe --sw-decode`, o
-- define la variable de entorno `COMETA_FORCE_SW` (basta con que exista).
+En el diagnóstico de una sesión de red, `frames_gpu` cuenta imágenes que la GPU ha transferido y Cometa ha convertido a RGB. Un valor positivo confirma que se usó la GPU en algún momento de la sesión. [Cómo interpretar los descartes](flight-review.md#revisar-un-vuelo-grabado).
 
-No hay forma fiable de ver en el registro qué ruta se usa: el mensaje de D3D11VA va a stderr y el latido `[hb]` no incluye el modo. Se deduce por el rendimiento. En macOS y Linux siempre es software.
+Para comparar la misma escena con decodificación por CPU en Windows, ejecuta `cometa.exe --sw-decode` o define `COMETA_FORCE_SW=1` para ese proceso. Para volver al modo automático, cierra Cometa y ábrela sin la opción y con la variable eliminada.
 
 ## 8. ¿Puedo volar sin GPS?
 

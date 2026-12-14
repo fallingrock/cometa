@@ -1335,7 +1335,7 @@ zona muerta	dead zone	zone morte	Totzone	мёртвая зона	zona morta	摇�
 ~ / ~ instalados	~ / ~ installed	~ / ~ installés	~ / ~ installiert	Установлено: ~ / ~	~ / ~ instal·lats	已安装 ~ / ~
 ~ V/celda	~ V/cell	~ V/élément	~ V/Zelle	~ В/банка	~ V/cel·la	~ V/节
 ~ abierto: puede quitarle el mando	~ is open: it may take the controller away	~ ouvert : peut retirer la manette à Cometa	~ geöffnet: kann Cometa den Controller entziehen	~ открыт: он может отобрать геймпад у Cometa	~ obert: pot treure-li el comandament	~ 已打开：可能占用手柄
-~ cuadros tirados	~ frames dropped	~ images perdues	~ Frames verworfen	Потеряно кадров: ~	~ fotogrames perduts	已丢弃 ~ 帧
+~ bloques descartados	~ blocks dropped	~ blocs perdus	~ Blöcke verworfen	Пропущено блоков: ~	~ blocs descartats	丢弃 ~ 个数据块
 ~ de ti	~ from you	~ de vous	~ von Ihnen	~ от вас	~ de tu	距你 ~
 ~ de ~ s	~ of ~ s	~ sur ~ s	~ von ~ s	~ из ~ с	~ de ~ s	~/~ s
 ~ de ~ satélites	~ of ~ satellites	~ sur ~ satellites	~ von ~ Satelliten	~ из ~ спутников	~ de ~ satèl·lits	~/~ 颗卫星
@@ -1731,3 +1731,10 @@ La cronología y el informe incluyen solo las primeras 10 000 incidencias.	The t
 Elige otro archivo para conservar el vuelo original.	Choose a different file to keep the original flight.	Choisissez un autre fichier pour conserver le vol d’origine.	Wähle eine andere Datei, um den ursprünglichen Flug zu behalten.	Выберите другой файл, чтобы сохранить исходную запись полёта.	Tria un altre fitxer per conservar el vol original.	请选择其他文件以保留原始飞行记录。
 El grabador notificó fotogramas descartados	The recorder reported dropped frames	L’enregistreur a signalé des images perdues	Der Rekorder meldet ausgelassene Bilder	При записи обнаружены пропуски кадров	El gravador ha notificat fotogrames descartats	录像时检测到丢帧
 Pares descartados al grabar	Frame pairs dropped during recording	Paires d’images perdues à l’enregistrement	Bei der Aufnahme ausgelassene Bildpaare	Пропущенные при записи пары кадров	Parells de fotogrames descartats en gravar	录像时丢弃的帧对
+Sin descartes MP4 notificados	No MP4 drops reported	Aucune perte signalée à l’enregistrement MP4	Keine MP4-Ausfälle gemeldet	Пропуски при записи MP4 не зафиксированы	Cap descart MP4 notificat	未报告MP4录制丢帧
+El contador MP4 no incluye los fotogramas perdidos antes de llegar al visor.	The MP4 counter excludes frames lost before reaching the viewer.	Le compteur MP4 exclut les images perdues avant l’affichage.	Der MP4-Zähler erfasst keine Bilder, die vor der Anzeige verloren gingen.	Счётчик MP4 не учитывает кадры, потерянные до вывода на экран.	El comptador MP4 no inclou els fotogrames perduts abans d’arribar al visor.	MP4丢帧统计不包含显示前丢失的帧。
+Descartes HEVC en esta sesión	HEVC drops this session	Pertes HEVC de cette session	HEVC-Verluste dieser Sitzung	Пропуски HEVC за сеанс	Descarts HEVC d’aquesta sessió	本次会话的HEVC丢弃记录
+Grabación original	Original recording	Enregistrement original	Originalaufnahme	Исходная запись	Gravació original	原始码流录制
+Cola de vídeo	Video queue	File d’attente vidéo	Videowarteschlange	Очередь видео	Cua de vídeo	解码前丢弃
+En espera de referencia	Waiting for a keyframe	En attente d’une image clé	Warten auf Schlüsselbild	Ожидание ключевого кадра	En espera de referència	等待关键帧
+Sustituidos antes de mostrar	Replaced before display	Remplacées avant affichage	Vor der Anzeige ersetzt	Заменены до вывода на экран	Substituïts abans de mostrar-los	显示前被替换

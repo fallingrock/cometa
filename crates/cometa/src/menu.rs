@@ -1679,6 +1679,27 @@ fn settings_video(app: &mut CometaApp, ui: &mut Ui) {
         {
             app.toggle_record();
         }
+        if let Some(drops) = app.hevc_drops() {
+            use crate::i18n::t;
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().interact_size.y = 18.0;
+                ui.label(
+                    egui::RichText::new(t("Descartes HEVC en esta sesión")).font(head(FONT_SMALL)),
+                );
+                for (label, value) in [
+                    (t("Grabación original"), drops.original),
+                    (t("Cola de vídeo"), drops.queue),
+                    (t("En espera de referencia"), drops.waiting),
+                    (t("Sustituidos antes de mostrar"), drops.replaced),
+                ] {
+                    ui.label(
+                        egui::RichText::new(format!("{label} · {value}"))
+                            .font(proportional(FONT_SMALL))
+                            .color(MUT),
+                    );
+                }
+            });
+        }
         let csv = app.snapshot.csv_active;
         if let Some(_v) = widgets::switch(
             ui,

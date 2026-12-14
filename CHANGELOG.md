@@ -2,6 +2,16 @@
 
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.0.4.
 
+## [1.1.0-alpha.3] — Unreleased
+
+### Live video and recording
+
+- Show HEVC video on the CPU while Windows prepares D3D11VA. Switch only after the hardware decoder catches up with the live stream. Keep the software decoder if preparation fails or falls behind.
+- Separate losses in the original recording, the video queue, reference recovery and display from paired MP4 recorder drops. See [Flight review](docs/flight-review.md) for what each counter measures.
+- Reset the displayed frame rate when video stalls. Preserve the stream’s color metadata during GPU transfers.
+
+**En español** · Windows empieza a mostrar vídeo mientras prepara la GPU. El diagnóstico distingue dónde se perdieron imágenes y el visor deja de mostrar los FPS antiguos cuando el vídeo se congela. Se conserva la información de color al transferir imágenes desde la GPU.
+
 ## [1.1.0-alpha.2] — Unreleased
 
 ### Flight review
