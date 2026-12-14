@@ -26,6 +26,7 @@ eframe = { version = "0.38", default-features = false, features = ["glow", "defa
 egui = "0.38"
 egui_plot = "0.39"
 rfd = "0.15"
+ab_glyph = "0.2"
 windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_NetworkManagement_WiFi",
@@ -36,6 +37,7 @@ windows-sys = { version = "0.101", features = [
     "Win32_System_Console",
     "Win32_Security",
     "Win32_UI_Shell",
+    "Win32_Media_Audio",
 ] }
 cometa-core = { path = "crates/core", features = ["firefight"] }
 

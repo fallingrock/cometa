@@ -720,6 +720,7 @@ dependencies = [
 name = "cometa-core"
 version = "0.12.0"
 dependencies = [
+ "ab_glyph",
  "ai",
  "btleplug",
  "bytes",
@@ -744,6 +745,7 @@ dependencies = [
  "pmtiles",
  "rand 0.10.4",
  "reqwest",
+ "ring",
  "serde",
  "serde_json",
  "serialport",
