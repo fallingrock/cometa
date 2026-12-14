@@ -5472,20 +5472,22 @@ impl CometaApp {
         };
         if mode == "idle" && self.snapshot.stage == Stage::Idle && self.banner_stage == "idle" {
             deck::standby(ui, rect);
-            // Botones centrados en el sobrante del rect: nada de offsets fijos
-            // y+99 / y+158 que se salían en el mínimo de 960×600 (CLIP-4).
-            let bw_max = (rect.width() - 32.0).max(240.0);
-            let row1_w = (bw_max * 0.52).min(205.0 + 0.0).clamp(150.0, 410.0);
+            // Botones centrados DEBAJO del subtítulo («Enciéndelo y espera…» acaba en center.y + 44)
+            // con ancho equilibrado (máx. 480 px) y tope seguro para 960×600.
+            let row_w = (rect.width() - 32.0).clamp(260.0, 480.0);
+            let row1_y = (rect.center().y + 92.0).min(rect.max.y - 116.0);
+            let row2_y = (row1_y + 56.0 + SPACE_3).min(rect.max.y - 50.0);
             ui.scope_builder(
                 UiBuilder::new().max_rect(Rect::from_center_size(
-                    rect.center() - Vec2::new(0.0, rect.height() * 0.12),
-                    Vec2::new(bw_max, 56.0),
+                    Pos2::new(rect.center().x, row1_y),
+                    Vec2::new(row_w, 56.0),
                 )),
                 |ui| {
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        let w = ((ui.available_width() - SPACE_2) * 0.5).max(120.0);
                         if widgets::touch_icon(
                             ui,
-                            Vec2::new(row1_w, 56.0),
+                            Vec2::new(w, 56.0),
                             Some("bluetooth"),
                             "Conectar",
                             "Bluetooth y Wi-Fi",
@@ -5499,10 +5501,9 @@ impl CometaApp {
                             self.connect_brand = "dji".into();
                             self.connect(ConnectKind::Ble);
                         }
-                        let rest = ui.available_width();
                         if widgets::touch(
                             ui,
-                            Vec2::new(rest, 56.0),
+                            Vec2::new(ui.available_width(), 56.0),
                             "Otros enlaces",
                             "Conexión manual · F1",
                             Kind::Normal,
@@ -5520,13 +5521,13 @@ impl CometaApp {
             );
             ui.scope_builder(
                 UiBuilder::new().max_rect(Rect::from_center_size(
-                    rect.center() + Vec2::new(0.0, rect.height() * 0.12),
-                    Vec2::new(bw_max, CONTROL_H),
+                    Pos2::new(rect.center().x, row2_y),
+                    Vec2::new(row_w, CONTROL_H),
                 )),
                 |ui| {
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                         // Un verbo por destino: el vuelo y los capítulos, separados.
-                        let w = (ui.available_width() - SPACE_2) * 0.5;
+                        let w = ((ui.available_width() - SPACE_2) * 0.5).max(120.0);
                         if widgets::touch(
                             ui,
                             Vec2::new(w, CONTROL_H),

@@ -1,6 +1,17 @@
 # Changelog
 
-Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 1.0.0.
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 1.0.1.
+
+## [1.0.1] — 2026-12-14
+
+### Cometa for Windows
+
+Fixes two layout regressions introduced in `1.0.0`: the standby screen buttons (`Connect` / `Other links` and simulator actions) now sit cleanly below the `Connect your drone` subtitle with balanced 50/50 widths instead of overlapping the compass logo, and the 2-column **Model Store** grid now uses proper vertical column layouts (`ui.columns(2)`) so weight chips (`N/S/M/L/X`) and action buttons never collapse or clip off-screen.
+
+### Correcciones
+
+- **Pantalla de inicio (standby):** botones `Conectar` / `Otros enlaces` y `Volar en simulador` / `Ver ejemplos de visión` recolocados debajo del subtítulo con ancho equilibrado (máx. 480 px) y sin pisar el logotipo central ni en `1280×800` ni en `960×600`.
+- **Tienda de modelos (`F2 → Tienda de modelos`):** sustituido `scope_builder` dentro de `ui.horizontal` (que heredaba layout horizontal y colapsaba los chips y botones en columnas cortadas) por `ui.columns(2)` con flujo vertical propio en cada tarjeta.
 
 ## [1.0.0] — 2026-12-14
 

@@ -575,44 +575,20 @@ pub fn store(app: &mut CometaApp, ui: &mut Ui) {
         })
         .collect();
     ui.add_space(SPACE_1);
-    if ui.available_width() >= 960.0 {
-        // Dos columnas de igual ancho: cada tarjeta vida en su propio Ui hijo,
-        // así miden lo mismo y las filas quedan uniformes.
-        let mut i = 0;
-        while i < visible.len() {
-            let wide = ui.available_width();
-            let col_w = (wide - ui.spacing().item_spacing.x) / 2.0;
-            let min_y = ui.cursor().min.y;
-            let pair: Vec<&'static str> = visible[i..(i + 2).min(visible.len())].to_vec();
-            let before = ui.min_rect().bottom();
-            ui.horizontal(|ui| {
-                ui.scope_builder(
-                    egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(
-                        ui.cursor().min,
-                        Vec2::new(col_w, ui.available_height()),
-                    )),
-                    |ui| {
-                        if let Some(model) = pair.first().and_then(|id| cat.by_id(id)) {
-                            card(app, ui, pair[0], model, enabled);
-                        }
-                    },
-                );
-                ui.scope_builder(
-                    egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(
-                        ui.cursor().min,
-                        Vec2::new(ui.available_width(), ui.available_height()),
-                    )),
-                    |ui| {
-                        if let (Some(second), Some(model)) =
-                            (pair.get(1), pair.get(1).and_then(|id| cat.by_id(id)))
-                        {
-                            card(app, ui, second, model, enabled);
-                        }
-                    },
-                );
+    if ui.available_width() >= 980.0 {
+        // Dos columnas con layout vertical (top_down) propio en cada columna:
+        // nunca `scope_builder` dentro de `horizontal`, que hereda `left_to_right`.
+        for pair in visible.chunks(2) {
+            ui.columns(2, |cols| {
+                if let Some(model) = pair.first().and_then(|id| cat.by_id(id)) {
+                    card(app, &mut cols[0], pair[0], model, enabled);
+                }
+                if let (Some(second), Some(model)) =
+                    (pair.get(1), pair.get(1).and_then(|id| cat.by_id(id)))
+                {
+                    card(app, &mut cols[1], second, model, enabled);
+                }
             });
-            let _ = (min_y, before);
-            i += 2;
         }
     } else {
         for id in visible {
