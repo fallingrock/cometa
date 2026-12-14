@@ -94,11 +94,11 @@ pub fn user_dir() -> PathBuf {
 /// por proceso: una tarjeta que se desconecta a mitad de vuelo es problema del
 /// usuario y el error de disco llega por los avisos de REC igual que siempre.
 pub fn flights_dir() -> PathBuf {
-    let mut cached = FLIGHTS.lock().unwrap();
+    let mut cached = crate::sync::lock(&FLIGHTS);
     if let Some(dir) = &*cached {
         return dir.clone();
     }
-    let mut chosen = match FLIGHTS_OVERRIDE.lock().unwrap().clone() {
+    let mut chosen = match crate::sync::lock(&FLIGHTS_OVERRIDE).clone() {
         Some(dir) => dir,
         // COMETA_FLIGHTS fuerza la carpeta (capturas, demos y pruebas de campo
         // con la unidad real desconectada).
@@ -121,7 +121,7 @@ static FLIGHTS_OVERRIDE: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::n
 
 /// Para el log de arranque: true si la carpeta elegida vive en una unidad extraíble.
 pub fn flights_dir_on_removable() -> bool {
-    let dir = FLIGHTS.lock().unwrap().clone();
+    let dir = crate::sync::lock(&FLIGHTS).clone();
     let Some(dir) = dir else { return false };
     // En Unix los components no separan la raíz del volumen: comparar por ancestros.
     removable_candidates()
@@ -132,8 +132,8 @@ pub fn flights_dir_on_removable() -> bool {
 /// Override manual de la carpeta de vuelo (settings.flights_dir_override).
 /// Revoca la cache: la siguiente `flights_dir()` vuelve a elegir.
 pub fn set_flights_dir_override(dir: Option<PathBuf>) {
-    *FLIGHTS_OVERRIDE.lock().unwrap() = dir;
-    *FLIGHTS.lock().unwrap() = None;
+    *crate::sync::lock(&FLIGHTS_OVERRIDE) = dir;
+    *crate::sync::lock(&FLIGHTS) = None;
 }
 
 /// Fallback exactamente como hoy: Documentos\cometa-rs / ~/.cometa-rs.

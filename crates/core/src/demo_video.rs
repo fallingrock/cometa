@@ -228,7 +228,7 @@ mod engine {
                 clock
                     .position
                     .store((pts.max(0.0) * 1000.0) as u64, Ordering::Relaxed);
-                *worker.frame_slot.lock().unwrap() = Some(crate::video::RgbFrame {
+                *crate::sync::lock(&worker.frame_slot) = Some(crate::video::RgbFrame {
                     rgb: data,
                     width: rgb.width(),
                     height: rgb.height(),
@@ -253,7 +253,7 @@ mod engine {
                     rgb[i + 2] = 90;
                 }
             }
-            *worker.frame_slot.lock().unwrap() = Some(crate::video::RgbFrame {
+            *crate::sync::lock(&worker.frame_slot) = Some(crate::video::RgbFrame {
                 rgb,
                 width: w,
                 height: h,
@@ -278,7 +278,7 @@ mod engine {
     ) {
         clock.fallback.store(true, Ordering::Release);
         while !stop.load(Ordering::SeqCst) {
-            *worker.frame_slot.lock().unwrap() = Some(crate::demo::gradient_frame(640, 360));
+            *crate::sync::lock(&worker.frame_slot) = Some(crate::demo::gradient_frame(640, 360));
             std::thread::sleep(Duration::from_millis(40));
         }
     }

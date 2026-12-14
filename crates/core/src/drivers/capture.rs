@@ -153,7 +153,7 @@ impl CaptureSource {
     }
 
     pub fn last_error(&self) -> String {
-        self.last_error.lock().unwrap().clone()
+        crate::sync::lock(&self.last_error).clone()
     }
 
     pub fn stop(&mut self) {
@@ -228,9 +228,9 @@ mod engine {
                             return Ok(());
                         }
                         if let Some(rgb) = to_rgb(&mut scaler, &frame) {
-                            *worker.frame_slot.lock().unwrap() = Some(rgb);
+                            *crate::sync::lock(&worker.frame_slot) = Some(rgb);
                             last_frame = std::time::Instant::now();
-                            last_error.lock().unwrap().clear();
+                            crate::sync::lock(&last_error).clear();
                             frames.fetch_add(1, Ordering::Relaxed);
                         }
                     }
@@ -238,7 +238,7 @@ mod engine {
                 Ok(())
             });
             if let Err(e) = result {
-                *last_error.lock().unwrap() = e;
+                *crate::sync::lock(&last_error) = e;
                 errors.fetch_add(1, Ordering::Relaxed);
                 for _ in 0..40 {
                     if stop.load(Ordering::Acquire) {

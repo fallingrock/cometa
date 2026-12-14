@@ -38,6 +38,10 @@ pub enum ConnectKind {
         baud: u32,
         arm_channel: u8,
     },
+    /// Vehículo MAVLink (ArduPilot/PX4) por un endpoint del crate `mavlink`
+    /// (`udpin:0.0.0.0:14550`, `tcpout:…`). Tampoco pasa por Wi-Fi ni UDP
+    /// propios: el endpoint es de la telemetría.
+    Mavlink { endpoint: String },
 }
 
 pub struct ConnectOk {
@@ -46,6 +50,8 @@ pub struct ConnectOk {
     pub creds: Option<WifiCredentials>,
     /// (puerto, baudios, canal AUX de arm) cuando el enlace es un módulo CRSF.
     pub crsf: Option<(String, u32, u8)>,
+    /// Endpoint MAVLink cuando el enlace es un vehículo ArduPilot/PX4.
+    pub mavlink: Option<String>,
 }
 
 pub enum ConnectEvent {
@@ -132,11 +138,11 @@ impl Controller {
     }
 
     pub fn banner(&self) -> (String, String) {
-        self.banner.lock().unwrap().clone()
+        cometa_core::sync::lock(&self.banner).clone()
     }
 
     pub fn set_banner(&self, stage: &str, text: &str) {
-        *self.banner.lock().unwrap() = (stage.to_string(), text.to_string());
+        *cometa_core::sync::lock(&self.banner) = (stage.to_string(), text.to_string());
     }
 
     pub fn snapshot(&self) -> Option<Snapshot> {
@@ -199,7 +205,7 @@ impl Controller {
             .spawn(move || {
                 if let Some(prev_handle) = prev {
                     if !prev_handle.is_finished() && !cancel.load(Ordering::SeqCst) {
-                        *banner.lock().unwrap() = (
+                        *cometa_core::sync::lock(&banner) = (
                             "connecting".into(),
                             "Cerrando el intento de conexión anterior…".into(),
                         );
@@ -232,7 +238,7 @@ impl Controller {
                 } = &kind
                 {
                     // Driver directo: no hay BLE ni Wi-Fi que negociar.
-                    *banner.lock().unwrap() = (
+                    *cometa_core::sync::lock(&banner) = (
                         "crsf".into(),
                         format!("ELRS: abriendo {serie} a {baud} baudios…"),
                     );
@@ -242,6 +248,21 @@ impl Controller {
                         wifi: None,
                         creds: None,
                         crsf: Some((serie.clone(), *baud, *arm_channel)),
+                        mavlink: None,
+                    }))
+                } else if let ConnectKind::Mavlink { endpoint } = &kind {
+                    // Driver directo: el endpoint de telemetría es todo el enlace.
+                    *cometa_core::sync::lock(&banner) = (
+                        "mavlink".into(),
+                        format!("MAVLink: abriendo {endpoint}…"),
+                    );
+                    log.info(&format!("[mavlink] conectar en {endpoint}"));
+                    ConnectEvent::Done(Box::new(ConnectOk {
+                        method: "mavlink".into(),
+                        wifi: None,
+                        creds: None,
+                        crsf: None,
+                        mavlink: Some(endpoint.clone()),
                     }))
                 } else {
                     run_connect(
@@ -256,9 +277,18 @@ impl Controller {
                     )
                 };
                 let _ = tx.send(result);
-            })
-            .expect("spawn connect thread");
-        self.thread = Some(thread);
+            });
+        // Un hilo que no arranca no puede dejar `connecting` a true (botón
+        // colgado con "Conectando…" eterno): se limpia y se avisa en el banner.
+        match thread {
+            Ok(handle) => self.thread = Some(handle),
+            Err(e) => {
+                self.connecting.store(false, Ordering::SeqCst);
+                let msg = format!("no se pudo arrancar la conexión: {e}");
+                self.set_banner("error", &msg);
+                let _ = self.notify_tx.send(msg);
+            }
+        }
     }
 
     /// Recoge el resultado del hilo de conexión (llamar cada frame).
@@ -309,7 +339,7 @@ impl Controller {
     ) {
         if let Some(conn) = ok.wifi {
             // En Solo UDP no pisar una conexión gestionada previa que guarda perfiles pausados.
-            let mut slot = self.wifi.lock().unwrap();
+            let mut slot = cometa_core::sync::lock(&self.wifi);
             if ok.method != "udp" || slot.is_none() {
                 *slot = Some(conn);
             }
@@ -368,6 +398,28 @@ impl Controller {
         );
     }
 
+    /// Abre una sesión MAVLink (ArduPilot/PX4 por UDP o TCP). Como CRSF, el
+    /// enlace es el propio endpoint: no toca Wi-Fi, UDP del Neo ni vídeo.
+    pub fn start_mavlink_session(&mut self, endpoint: String, gain: f64, settings: &Settings) {
+        if let Some(mut prev) = self.session.take() {
+            prev.stop();
+        }
+        self.shared = None;
+        let mut cfg = SessionConfig::new(self.log.clone(), self.gamepad.clone());
+        cfg.method = "mavlink".into();
+        cfg.dry = true;
+        cfg.gain = gain;
+        cfg.settings = settings.clone();
+        let driver = cometa_core::drivers::MavlinkDriver::new(endpoint.clone());
+        let mut session = driver.session(cfg);
+        let shared = session.shared();
+        session.start();
+        self.shared = Some(shared);
+        self.session = Some(session);
+        self.last_connect_kind = Some(ConnectKind::Mavlink { endpoint });
+        self.set_banner("connecting", "MAVLink: esperando telemetría…");
+    }
+
     fn launch_session(&mut self, params: LaunchParams) {
         let bind_ip = wifi::local_drone_subnet_ip(&params.ip);
         let wifi_ptr = self.wifi.clone();
@@ -379,7 +431,7 @@ impl Controller {
                 .lock()
                 .unwrap()
                 .as_ref()
-                .map(|sh| sh.snapshot.lock().unwrap().stage == Stage::Live)
+                .map(|sh| cometa_core::sync::lock(&sh.snapshot).stage == Stage::Live)
                 .unwrap_or(false);
             // netsh (3-6 s) fuera del Mutex: un Desconectar en ese hueco no espera a la sonda.
             let interfaces = wifi::wlan_interfaces()?;
@@ -398,7 +450,7 @@ impl Controller {
         cfg.settings = params.settings.clone();
         let mut neo = Session::new(cfg);
         let shared = neo.shared();
-        *shared_ref.lock().unwrap() = Some(shared.clone());
+        *cometa_core::sync::lock(&shared_ref) = Some(shared.clone());
         neo.start();
         self.shared = Some(shared);
         self.session = Some(Box::new(neo));
@@ -511,7 +563,7 @@ impl Controller {
             self.low_latency.release();
             // take() suelta el lock antes de close(): close() ejecuta netsh (perfiles y
             // SSID previo) y no debe congelar la UI que consulta self.wifi.
-            let pending = self.wifi.lock().unwrap().take();
+            let pending = cometa_core::sync::lock(&self.wifi).take();
             if let Some(mut conn) = pending {
                 conn.close();
             }
@@ -655,7 +707,7 @@ impl Controller {
                 let err = self
                     .shared
                     .as_ref()
-                    .map(|sh| sh.worker.rec_error.lock().unwrap().clone())
+                    .map(|sh| cometa_core::sync::lock(&sh.worker.rec_error).clone())
                     .unwrap_or_default();
                 format!("No se pudo grabar: {err}")
             }
@@ -819,7 +871,7 @@ fn run_connect(
     let _ = port;
     let set = |stage: &str, msg: &str| {
         if !cancel.load(Ordering::SeqCst) {
-            *banner.lock().unwrap() = (stage.to_string(), msg.to_string());
+            *cometa_core::sync::lock(&banner) = (stage.to_string(), msg.to_string());
             log.info(&format!("[{stage}] {msg}"));
         }
     };
@@ -827,6 +879,10 @@ fn run_connect(
         ConnectKind::Crsf { .. } => {
             // Se resuelve en `connect()` sin pasar por el hilo de red.
             Err("CRSF se conecta directamente".into())
+        }
+        ConnectKind::Mavlink { .. } => {
+            // Se resuelve en `connect()` sin pasar por el hilo de red.
+            Err("MAVLink se conecta directamente".into())
         }
         ConnectKind::Udp => {
             let conn = WifiConnection::manual(&ip);
@@ -846,6 +902,7 @@ fn run_connect(
                 wifi: Some(conn),
                 creds: None,
                 crsf: None,
+                mavlink: None,
             })
         }
         ConnectKind::Ble => {
@@ -860,7 +917,7 @@ fn run_connect(
                 let cancel = cancel.clone();
                 Arc::new(move |stage: &str, msg: &str| {
                     if !cancel.load(Ordering::SeqCst) {
-                        *banner.lock().unwrap() = (stage.to_string(), msg.to_string());
+                        *cometa_core::sync::lock(&banner) = (stage.to_string(), msg.to_string());
                         log.info(&format!("[{stage}] {msg}"));
                     }
                 })
@@ -886,7 +943,7 @@ fn run_connect(
                 let cancel = cancel.clone();
                 Arc::new(move |m: &str| {
                     if !cancel.load(Ordering::SeqCst) {
-                        *banner.lock().unwrap() = ("wifi".into(), m.to_string());
+                        *cometa_core::sync::lock(&banner) = ("wifi".into(), m.to_string());
                         log.info(&format!("[wifi] {m}"));
                     }
                 })
@@ -898,6 +955,7 @@ fn run_connect(
                 wifi: Some(conn),
                 creds: Some(creds),
                 crsf: None,
+                mavlink: None,
             })
         }
         ConnectKind::Wifi { ssid, psk } => {
@@ -925,7 +983,7 @@ fn run_connect(
                 let cancel = cancel.clone();
                 Arc::new(move |m: &str| {
                     if !cancel.load(Ordering::SeqCst) {
-                        *banner.lock().unwrap() = ("wifi".into(), m.to_string());
+                        *cometa_core::sync::lock(&banner) = ("wifi".into(), m.to_string());
                         log.info(&format!("[wifi] {m}"));
                     }
                 })
@@ -936,6 +994,7 @@ fn run_connect(
                 wifi: Some(conn),
                 creds: None,
                 crsf: None,
+                mavlink: None,
             })
         }
     })();
@@ -985,6 +1044,55 @@ mod tests {
         // disconnect() sí cierra y limpia la Wi-Fi.
         ctrl.disconnect(false);
         assert!(ctrl.wifi.lock().unwrap().is_none());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// MAVLink es un enlace directo: `connect()` no debe esperar a BLE/Wi-Fi y
+    /// `start_mavlink_session` abre el driver aunque el endpoint no exista (el
+    /// hilo reporta el fallo en el banner, no un pánico).
+    #[test]
+    fn mavlink_connect_and_session_do_not_panic() {
+        let dir = std::env::temp_dir().join(format!("cometa-ctrl-mav-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = Arc::new(LogSink::new(&dir));
+        let mut ctrl = Controller::new(log);
+        ctrl.connect(
+            ConnectKind::Mavlink {
+                endpoint: "udpin:127.0.0.1:1".into(),
+            },
+            "192.168.2.1".into(),
+            9003,
+        );
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut done = None;
+        while Instant::now() < deadline {
+            if let Some(ev) = ctrl.poll_connect().into_iter().next() {
+                done = Some(ev);
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        match done.expect("connect debe terminar") {
+            ConnectEvent::Done(ok) => {
+                assert_eq!(ok.method, "mavlink");
+                assert_eq!(ok.mavlink.as_deref(), Some("udpin:127.0.0.1:1"));
+                assert!(ok.wifi.is_none() && ok.crsf.is_none());
+            }
+            ConnectEvent::Failed(e) => panic!("connect MAVLink falló: {e}"),
+        }
+        let settings = Settings::default();
+        ctrl.start_mavlink_session("udpin:127.0.0.1:1".into(), 100.0, &settings);
+        assert_eq!(
+            ctrl.last_connect_kind
+                .as_ref()
+                .map(|k| matches!(k, ConnectKind::Mavlink { .. })),
+            Some(true)
+        );
+        assert!(
+            ctrl.shared.is_some(),
+            "la sesión MAVLink debe exponer Shared"
+        );
+        ctrl.disconnect(false);
         std::fs::remove_dir_all(&dir).ok();
     }
 

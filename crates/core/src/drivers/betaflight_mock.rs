@@ -185,7 +185,7 @@ fn respond(pkt: &MspPacket, armed: bool, stats: &MockStats, seq: &mut u8) -> Vec
                 for (i, v) in rc.iter_mut().enumerate() {
                     *v = u16::from_le_bytes([d[i * 2], d[i * 2 + 1]]);
                 }
-                *stats.last_rc.lock().unwrap() = rc;
+                *crate::sync::lock(&stats.last_rc) = rc;
             }
             vec![] // Betaflight no responde a SET_RAW_RC en modo RX_MSP
         }

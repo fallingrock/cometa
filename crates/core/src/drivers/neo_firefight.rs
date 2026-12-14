@@ -24,7 +24,7 @@ pub const BENCH_BATT_LAND_SOC: u8 = 12;
 struct FakePad(Mutex<Option<GamepadReading>>);
 impl GamepadProvider for FakePad {
     fn read_full(&self) -> Option<GamepadReading> {
-        *self.0.lock().unwrap()
+        *crate::sync::lock(&self.0)
     }
     fn rumble(&self, _strength: f64, _ms: u32) {}
 }
@@ -219,7 +219,7 @@ fn new_report(name: &'static str, expected: &str) -> CaseReport {
 
 fn publish(mut eng: Engine, mut report: CaseReport) -> CaseReport {
     eng.publish_snapshot();
-    report.snapshot = eng.sh.snapshot.lock().unwrap().clone();
+    report.snapshot = crate::sync::lock(&eng.sh.snapshot).clone();
     report
 }
 
@@ -408,7 +408,7 @@ fn case_mando(dir: &std::path::Path) -> CaseReport {
 
     eng.compute_controls(); // baseline con pad conectado
                             // En pleno vuelo desaparece el pad.
-    *pad.0.lock().unwrap() = None;
+    *crate::sync::lock(&pad.0) = None;
     let (chans, _) = eng.compute_controls();
     report.push(
         !eng.st.pad_connected,
@@ -432,7 +432,7 @@ fn case_mando(dir: &std::path::Path) -> CaseReport {
     );
 
     // El teclado es respaldo real: sigue controlando con el pad fuera (rx = roll en Modo 2).
-    *eng.sh.keyboard.lock().unwrap() = [0.0, 0.0, 1.0, 0.0, 0.0];
+    eng.sh.keyboard.set([0.0, 0.0, 1.0, 0.0, 0.0]);
     let (chans, _) = eng.compute_controls();
     report.push(
         chans[0] > CH_CENTER,
@@ -557,7 +557,7 @@ fn case_geocerca(dir: &std::path::Path) -> CaseReport {
     );
 
     // 2) Con geofence_land: descenso automático (callback de bloqueo).
-    eng.sh.controls.lock().unwrap().geofence_land = true;
+    crate::sync::lock(&eng.sh.controls).geofence_land = true;
     eng.diagnostics(Instant::now());
     report.push(
         eng.st.landing_active,

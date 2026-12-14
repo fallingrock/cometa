@@ -1,9 +1,9 @@
 //! Minimap for the immersive HUD and the drone's last known position.
 //! Drone, pilot and take-off point over the offline map, north up. It only
 //! paints: every touch still reaches the flight controls underneath.
-use crate::{app::CometaApp, i18n::t, layout, theme::*, widgets};
+use crate::{app::CometaApp, i18n::t, layout, theme::*, widgets, widgets::Kind};
 use cometa_core::{
-    atlas::{self, cartography, packs, Point},
+    atlas::{self, cartography, Point},
     cred,
     position::{self, Beacon, Fix, LastSeen, Pilot},
     Settings, Snapshot,
@@ -14,6 +14,13 @@ use std::{
     thread::JoinHandle,
     time::{Duration, Instant},
 };
+/// Bus compartido de la app (la UI lo recrea y el HUD lo consulta).
+pub static APP_REVISIONS: std::sync::OnceLock<cometa_core::sync::RevisionBus> =
+    std::sync::OnceLock::new();
+
+pub fn revisions() -> &'static cometa_core::sync::RevisionBus {
+    APP_REVISIONS.get_or_init(cometa_core::sync::RevisionBus::new)
+}
 
 type Render = JoinHandle<(cartography::View, Option<cartography::Chart>)>;
 
@@ -29,6 +36,22 @@ pub struct Tracker {
     failed: Option<cartography::View>,
     job: Option<Render>,
     searching: Option<JoinHandle<Option<String>>>,
+    /// Revision of the map packs on disk; `packs::list` re-runs only when the
+    /// bus moves. Scanning on every redraw made the HUD stutter.
+    maps_gen: u64,
+    packs_cache: Vec<cometa_core::atlas::packs::Pack>,
+}
+
+/// Packs snapshot shared by render jobs: re-scanned only when a download or a
+/// delete bumps `RevisionBus::maps`.
+pub fn packs_cached(tracker: &mut Tracker) -> Vec<cometa_core::atlas::packs::Pack> {
+    let dir = cometa_core::cred::config_dir().join("maps");
+    let gen = revisions().maps();
+    if gen != tracker.maps_gen || tracker.packs_cache.is_empty() {
+        tracker.maps_gen = gen;
+        tracker.packs_cache = cometa_core::atlas::packs::list(&dir);
+    }
+    tracker.packs_cache.clone()
 }
 
 impl Tracker {
@@ -43,6 +66,8 @@ impl Tracker {
             failed: None,
             job: None,
             searching: None,
+            maps_gen: 0,
+            packs_cache: Vec::new(),
         }
     }
     fn restart(&mut self, s: &Settings) {
@@ -89,12 +114,9 @@ impl Tracker {
         };
         if !fits && self.job.is_none() && self.failed != Some(view) {
             let ppp = ctx.pixels_per_point();
-            let dir = cred::config_dir().join("maps");
+            let packs = self.packs_cache.clone();
             self.job = Some(std::thread::spawn(move || {
-                (
-                    view,
-                    cartography::render_scaled(view, &packs::list(&dir), ppp),
-                )
+                (view, cartography::render_scaled(view, &packs, ppp))
             }));
         }
         if self.job.is_some() {
@@ -328,6 +350,8 @@ pub fn draw(app: &mut CometaApp, ui: &Ui, r: Rect, floor: f32) {
     // Web Mercator stretches by 1/cos(latitude).
     let span = ground / focus[0].to_radians().cos().max(0.05);
     let c = atlas::project(focus);
+    // Packs para el job de render: sólo se re-escanea el disco si cambió la revision.
+    tracker.packs_cache = packs_cached(tracker);
     tracker.background(ui.ctx(), c, span, side);
     if let Some((v, tex)) = &tracker.map {
         let u = ((c[0] - span / 2.) - (v.center[0] - v.span / 2.)) / v.span;
@@ -370,7 +394,13 @@ pub fn draw(app: &mut CometaApp, ui: &Ui, r: Rect, floor: f32) {
             2.,
             Color32::from_black_alpha(190),
         );
-        p.text(at, Align2::CENTER_CENTER, "H", mono_bold(9. * k), HUD_TXT);
+        p.text(
+            at,
+            Align2::CENTER_CENTER,
+            "H",
+            mono_bold(FONT_LABEL * k),
+            HUD_TXT,
+        );
     }
     if let Some(q) = pilot {
         let at = screen(q);
@@ -452,6 +482,7 @@ pub fn settings(app: &mut CometaApp, ui: &mut Ui) {
             app.tracker.restart(&app.settings);
         }
         ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = CONTROL_H_SM;
             let port = app.settings.pilot_gnss_port.clone();
             ui.label(t("Receptor GNSS USB"));
             ui.label(
@@ -468,9 +499,13 @@ pub fn settings(app: &mut CometaApp, ui: &mut Ui) {
                 ui.label(t("Escuchando los puertos serie…"));
             } else {
                 let free = !app.update_blocked();
-                if ui
-                    .add_enabled(free, egui::Button::new(t("Buscar receptor")))
-                    .clicked()
+                if widgets::pill_button(
+                    ui,
+                    "Buscar receptor",
+                    Kind::Normal,
+                    ui.is_enabled() && free,
+                )
+                .clicked()
                 {
                     let skip = vec![app.settings.betaflight_serial.clone()];
                     app.tracker.pilot.stop();
@@ -484,7 +519,9 @@ pub fn settings(app: &mut CometaApp, ui: &mut Ui) {
                             .color(MUT),
                     );
                 }
-                if !port.is_empty() && ui.button(t("Automático")).clicked() {
+                if !port.is_empty()
+                    && widgets::pill_button(ui, "Automático", Kind::Ghost, true).clicked()
+                {
                     app.edit_settings(|s| s.pilot_gnss_port.clear());
                     app.tracker.restart(&app.settings);
                 }
@@ -515,13 +552,14 @@ pub fn settings(app: &mut CometaApp, ui: &mut Ui) {
                     .color(TXT),
             );
             ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().interact_size.y = CONTROL_H_SM;
                 let when = s.time.get(..16).unwrap_or(&s.time).replace('T', " ");
                 ui.label(
                     egui::RichText::new(format!("{coords}   {when}   {:.0} m", s.alt_m))
                         .font(mono(FONT_SMALL))
                         .color(TXT),
                 );
-                if ui.button(t("Copiar coordenadas")).clicked() {
+                if widgets::pill_button(ui, "Copiar coordenadas", Kind::Ghost, true).clicked() {
                     ui.ctx().copy_text(coords.clone());
                 }
             });
@@ -561,6 +599,8 @@ mod tests {
             failed: None,
             job: None,
             searching: None,
+            maps_gen: 0,
+            packs_cache: Vec::new(),
         }
     }
 

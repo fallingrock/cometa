@@ -606,8 +606,8 @@ impl OnnxDetector {
         } else {
             (warmup(false)?, "CPUExecutionProvider")
         };
-        *self.provider.lock().unwrap() = provider.into();
-        *self.sess.lock().unwrap() = Some(sess);
+        *crate::sync::lock(&self.provider) = provider.into();
+        *crate::sync::lock(&self.sess) = Some(sess);
         self.available.store(true, Ordering::Relaxed);
         Ok(())
     }
@@ -746,29 +746,29 @@ pub fn detr_decode(logits: &[f32], boxes: &[f32], classes: usize, side: f32) -> 
 
 impl Detector for OnnxDetector {
     fn load(&self) -> bool {
-        let _guard = self.load_lock.lock().unwrap();
+        let _guard = crate::sync::lock(&self.load_lock);
         if self.loaded.swap(true, Ordering::Relaxed) && self.available.load(Ordering::Relaxed) {
             return true; // reactivar la detección no vuelve a cargar ni a calentar
         }
         match self.do_load() {
             Ok(()) => {
-                *self.reason.lock().unwrap() = String::new();
+                *crate::sync::lock(&self.reason) = String::new();
                 true
             }
             Err(e) => {
                 self.available.store(false, Ordering::Relaxed);
-                *self.reason.lock().unwrap() = e;
+                *crate::sync::lock(&self.reason) = e;
                 false
             }
         }
     }
 
     fn reason(&self) -> String {
-        self.reason.lock().unwrap().clone()
+        crate::sync::lock(&self.reason).clone()
     }
 
     fn provider(&self) -> String {
-        self.provider.lock().unwrap().clone()
+        crate::sync::lock(&self.provider).clone()
     }
 
     fn detect(&self, data: &[u8], w: u32, h: u32, conf: f64) -> Result<Vec<Box>, String> {
@@ -778,7 +778,7 @@ impl Detector for OnnxDetector {
             let (x, sx, sy) = preprocess_stretch_sized(data, w, h, self.imgsz);
             let tensor = ort::value::Tensor::from_array(([1usize, 3, sz, sz], x))
                 .map_err(|e| e.to_string())?;
-            let mut guard = self.sess.lock().unwrap();
+            let mut guard = crate::sync::lock(&self.sess);
             let Some(sess) = guard.as_mut() else {
                 return Err("detector sin cargar".into());
             };
@@ -813,7 +813,7 @@ impl Detector for OnnxDetector {
         let (x, r, dw, dh) = preprocess_sized(data, w, h, self.imgsz);
         let tensor =
             ort::value::Tensor::from_array(([1usize, 3, sz, sz], x)).map_err(|e| e.to_string())?;
-        let mut guard = self.sess.lock().unwrap();
+        let mut guard = crate::sync::lock(&self.sess);
         let Some(sess) = guard.as_mut() else {
             return Err("detector sin cargar".into());
         };
@@ -947,58 +947,62 @@ impl DetectionWorker {
 
     pub fn start(self: &Arc<Self>, base: Instant) {
         let w = self.clone();
-        let mut guard = self.thread.lock().unwrap();
+        let mut guard = crate::sync::lock(&self.thread);
         if guard.is_some() {
             return;
         }
-        *guard = Some(
-            std::thread::Builder::new()
-                .name("cometa-detect".into())
-                .spawn(move || w.run(base))
-                .expect("hilo de detección"),
-        );
+        match std::thread::Builder::new()
+            .name("cometa-detect".into())
+            .spawn(move || w.run(base))
+        {
+            Ok(handle) => *guard = Some(handle),
+            Err(e) => {
+                eprintln!("[det] no se pudo arrancar el hilo de inferencia: {e}");
+                self.fail(format!("no se pudo arrancar la detección: {e}"));
+            }
+        }
     }
 
     /// Espera a que el hilo de inferencia termine (evita acumular hilos).
     pub fn join(&self) {
-        let t = self.thread.lock().unwrap().take();
+        let t = crate::sync::lock(&self.thread).take();
         if let Some(t) = t {
             let _ = t.join();
         }
     }
 
     pub fn latest(&self) -> (Vec<Box>, f64, f64) {
-        match &*self.latest.lock().unwrap() {
+        match &*crate::sync::lock(&self.latest) {
             Some(l) => (l.boxes.clone(), l.ts, l.fps),
             None => (Vec::new(), 0.0, 0.0),
         }
     }
 
     pub fn latest_result(&self) -> Option<DetectionResult> {
-        self.latest_result.lock().unwrap().clone()
+        crate::sync::lock(&self.latest_result).clone()
     }
 
     pub fn frame_wh(&self) -> (u32, u32) {
-        *self.frame_wh.lock().unwrap()
+        *crate::sync::lock(&self.frame_wh)
     }
 
     pub fn unavailable_reason(&self) -> String {
         if self.available.load(Ordering::Relaxed) {
             String::new()
         } else {
-            self.reason.lock().unwrap().clone()
+            crate::sync::lock(&self.reason).clone()
         }
     }
 
     fn fail(&self, reason: String) {
         self.available.store(false, Ordering::Relaxed);
-        *self.reason.lock().unwrap() = reason;
-        *self.latest.lock().unwrap() = None;
-        *self.latest_result.lock().unwrap() = None;
+        *crate::sync::lock(&self.reason) = reason;
+        *crate::sync::lock(&self.latest) = None;
+        *crate::sync::lock(&self.latest_result) = None;
     }
 
     fn run(self: Arc<Self>, base: Instant) {
-        let modelos = self.detectors.lock().unwrap().clone();
+        let modelos = crate::sync::lock(&self.detectors).clone();
         let mut cargados = 0;
         for d in &modelos {
             // Turned off while a big model compiles: do not start the next one.
@@ -1033,7 +1037,7 @@ impl DetectionWorker {
                             };
                         }
                         last_done = Some(t0);
-                        if let Some(l) = self.latest.lock().unwrap().as_mut() {
+                        if let Some(l) = crate::sync::lock(&self.latest).as_mut() {
                             l.fps = fps;
                         }
                     }
@@ -1060,11 +1064,11 @@ impl DetectionWorker {
         let Some((data, w, h)) = (self.frame_provider)() else {
             return Ok(false);
         };
-        let conf = *self.conf.lock().unwrap();
+        let conf = *crate::sync::lock(&self.conf);
         // Varios modelos a la vez: sus cajas se SUMAN en el mismo lienzo. Cada
         // clase conserva su índice global (DetectorClasses), así que el filtro
         // por modo y los colores siguen funcionando igual.
-        let modelos = self.detectors.lock().unwrap().clone();
+        let modelos = crate::sync::lock(&self.detectors).clone();
         let mut boxes = Vec::new();
         let mut ran = false;
         for det in modelos.iter() {
@@ -1101,12 +1105,12 @@ impl DetectionWorker {
             events = ev;
             confirmed = cf;
         }
-        *self.latest.lock().unwrap() = Some(Latest {
+        *crate::sync::lock(&self.latest) = Some(Latest {
             boxes: boxes.clone(),
             ts: now,
             fps: 0.0,
         });
-        *self.latest_result.lock().unwrap() = Some(DetectionResult {
+        *crate::sync::lock(&self.latest_result) = Some(DetectionResult {
             sampled_at,
             seq,
             boxes,
@@ -1117,7 +1121,7 @@ impl DetectionWorker {
             w,
             h,
         });
-        *self.frame_wh.lock().unwrap() = (w, h);
+        *crate::sync::lock(&self.frame_wh) = (w, h);
         for event in events {
             let _ = self.events.send(event);
         }
@@ -1169,7 +1173,7 @@ impl DetectionService {
     /// Instala la lista de modelos. El llamante debe haber parado el worker
     /// antes (`apply(false)`), porque DirectML no admite dos sesiones vivas.
     pub fn set_detectors(&self, detectors: Vec<Arc<dyn Detector>>) {
-        let mut slot = self.detectors.lock().unwrap();
+        let mut slot = crate::sync::lock(&self.detectors);
         *slot = detectors;
     }
 
@@ -1203,11 +1207,11 @@ impl DetectionService {
 
     /// Carga el modelo en segundo plano al abrir la app (como el original).
     pub fn preload(self: &Arc<Self>) {
-        let all = self.detectors.lock().unwrap().clone();
+        let all = crate::sync::lock(&self.detectors).clone();
         if all.is_empty() {
             return;
         }
-        let mut jobs = self.loaders.lock().unwrap();
+        let mut jobs = crate::sync::lock(&self.loaders);
         jobs.retain(|job| !job.is_finished());
         if let Ok(job) = std::thread::Builder::new()
             .name("cometa-detect-preload".into())
@@ -1222,17 +1226,17 @@ impl DetectionService {
     }
 
     pub fn apply(&self, on: bool, conf: f64) {
-        let mut guard = self.worker.lock().unwrap();
+        let mut guard = crate::sync::lock(&self.worker);
         match (on, guard.is_some()) {
             (true, false) => {
                 // Flag NUEVO por worker: con uno compartido, un stop seguido de
                 // start dejaba al hilo viejo girando para siempre (apply(false)
                 // + apply(true) al cambiar de modelo acumulaba inferencias).
                 let flag = Arc::new(AtomicBool::new(false));
-                *self.stop_flag.lock().unwrap() = Some(flag.clone());
-                let position = self.position_provider.lock().unwrap().clone();
+                *crate::sync::lock(&self.stop_flag) = Some(flag.clone());
+                let position = crate::sync::lock(&self.position_provider).clone();
                 let w = DetectionWorker::new(
-                    self.detectors.lock().unwrap().clone(),
+                    crate::sync::lock(&self.detectors).clone(),
                     self.provider.clone(),
                     self.hz,
                     conf,
@@ -1249,7 +1253,7 @@ impl DetectionService {
                 // thread: a worker still compiling a DirectML model would freeze the UI
                 // for seconds. load_lock/infer_lock already serialise the detectors, and
                 // each worker has its own flag, so a new worker can start right away.
-                if let Some(f) = self.stop_flag.lock().unwrap().as_ref() {
+                if let Some(f) = crate::sync::lock(&self.stop_flag).as_ref() {
                     f.store(true, Ordering::Relaxed);
                 }
                 if let Some(w) = guard.take() {
@@ -1258,17 +1262,17 @@ impl DetectionService {
                         .spawn(move || w.join());
                 }
                 // The worker checks its flag under this lock, so nothing stale lands here.
-                *self.tracker.lock().unwrap() = EncounterTracker::new();
+                *crate::sync::lock(&self.tracker) = EncounterTracker::new();
             }
             _ => {}
         }
         if let Some(w) = guard.as_ref() {
-            *w.conf.lock().unwrap() = conf;
+            *crate::sync::lock(&w.conf) = conf;
         }
     }
 
     pub fn latest(&self) -> (Vec<Box>, f64, f64) {
-        match self.worker.lock().unwrap().as_ref() {
+        match crate::sync::lock(&self.worker).as_ref() {
             Some(w) => w.latest(),
             None => (Vec::new(), 0.0, 0.0),
         }
@@ -1301,10 +1305,10 @@ impl DetectionService {
     }
 
     pub fn stop(&self) {
-        if let Some(f) = self.stop_flag.lock().unwrap().as_ref() {
+        if let Some(f) = crate::sync::lock(&self.stop_flag).as_ref() {
             f.store(true, Ordering::Relaxed);
         }
-        let w = self.worker.lock().unwrap().take();
+        let w = crate::sync::lock(&self.worker).take();
         if let Some(w) = w {
             w.join(); // el hilo termina antes de que otro toque el detector
         }

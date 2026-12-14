@@ -114,6 +114,7 @@ pub fn show(app: &CometaApp, ui: &mut Ui) {
     let pending = || t("Sin confirmar").to_owned();
     let row = |ui: &mut Ui, name: &str, value: String, ok: bool| {
         ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = 18.0;
             ui.add_sized(
                 [144., 25.],
                 egui::Label::new(RichText::new(t(name)).font(medium(FONT_BODY)).color(MUT))

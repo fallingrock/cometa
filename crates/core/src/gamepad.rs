@@ -227,7 +227,7 @@ impl GilrsSticks {
 
     /// Otras ranuras conectadas distintas de la activa: (slot, en_movimiento).
     pub fn other_slots(&self) -> Vec<(u8, bool)> {
-        self.slots.lock().unwrap().clone()
+        crate::sync::lock(&self.slots).clone()
     }
 }
 
@@ -239,7 +239,7 @@ impl Drop for GilrsSticks {
 
 impl GamepadProvider for GilrsSticks {
     fn read_full(&self) -> Option<GamepadReading> {
-        *self.latest.lock().unwrap()
+        *crate::sync::lock(&self.latest)
     }
 
     fn rumble(&self, strength: f64, ms: u32) {
@@ -251,11 +251,11 @@ impl GamepadProvider for GilrsSticks {
     }
 
     fn other_slots(&self) -> Vec<(u8, bool)> {
-        self.slots.lock().unwrap().clone()
+        crate::sync::lock(&self.slots).clone()
     }
 
     fn pads(&self) -> Vec<PadInfo> {
-        self.shared.lock().unwrap().pads.clone()
+        crate::sync::lock(&self.shared).pads.clone()
     }
 
     fn select(&self, slot: u8) {
@@ -263,7 +263,7 @@ impl GamepadProvider for GilrsSticks {
     }
 
     fn set_capture(&self, on: bool) {
-        let mut s = self.shared.lock().unwrap();
+        let mut s = crate::sync::lock(&self.shared);
         s.capture_until = on.then(|| Instant::now() + Duration::from_secs(1));
         if !on {
             s.raw.clear();
@@ -271,12 +271,12 @@ impl GamepadProvider for GilrsSticks {
     }
 
     fn drain_raw(&self) -> Vec<(u32, f64)> {
-        self.shared.lock().unwrap().raw.drain(..).collect()
+        crate::sync::lock(&self.shared).raw.drain(..).collect()
     }
 
     fn set_map(&self, key: &str, map: Option<PadMap>) -> Result<(), String> {
         padmap::store(&crate::cred::config_dir(), key, map.as_ref())?;
-        let mut s = self.shared.lock().unwrap();
+        let mut s = crate::sync::lock(&self.shared);
         match map {
             Some(m) => s.maps.insert(key.to_string(), m),
             None => s.maps.remove(key),
@@ -354,8 +354,8 @@ fn run_event_loop(
                 .map(|(&id, pad)| (usize::from(id) as u8, pad.is_moving()))
                 .collect();
             s.sort_by_key(|&(slot, _)| slot);
-            *slots.lock().unwrap() = s;
-            let mut shared = shared.lock().unwrap();
+            *crate::sync::lock(&slots) = s;
+            let mut shared = crate::sync::lock(&shared);
             let mut list: Vec<PadInfo> = pads
                 .keys()
                 .filter(|&&id| gilrs.gamepad(id).is_connected())
@@ -387,7 +387,7 @@ fn run_event_loop(
     }
     // A controller set up with the wizard is the one the pilot means to fly with.
     let mut current: Option<GamepadId> = {
-        let s = shared.lock().unwrap();
+        let s = crate::sync::lock(&shared);
         pads.keys()
             .copied()
             .min_by_key(|&id| (!s.maps.contains_key(&key_of(gilrs, id)), usize::from(id)))
@@ -398,7 +398,7 @@ fn run_event_loop(
 
     while !stop.load(Ordering::SeqCst) {
         let capturing = {
-            let mut s = shared.lock().unwrap();
+            let mut s = crate::sync::lock(&shared);
             let on = s.capture_until.is_some_and(|t| t > Instant::now());
             if on && !was_capturing {
                 // The wizard starts from where every input seen so far stands.
@@ -443,7 +443,7 @@ fn run_event_loop(
                         current = Some(id);
                     }
                     if capturing && Some(id) == current {
-                        let mut s = shared.lock().unwrap();
+                        let mut s = crate::sync::lock(&shared);
                         if s.raw.len() >= RAW_QUEUE {
                             s.raw.pop_front();
                         }
@@ -479,7 +479,7 @@ fn run_event_loop(
         }
 
         let reading = current.and_then(|id| {
-            let s = shared.lock().unwrap();
+            let s = crate::sync::lock(&shared);
             let slot = usize::from(id) as u8;
             let map = s
                 .pads
@@ -488,7 +488,7 @@ fn run_event_loop(
                 .and_then(|p| s.maps.get(&p.key));
             active_reading(pads.get(&id)?.reading(id), raws.get(&id), map, capturing)
         });
-        *latest.lock().unwrap() = reading;
+        *crate::sync::lock(&latest) = reading;
 
         let now = Instant::now();
         pending.retain(|&(t, strength, ms)| {

@@ -63,7 +63,7 @@ impl LogBuffer {
     pub fn append(&self, level: Level, text: impl Into<String>) {
         let now = chrono::Local::now();
         let stamp = now.format("%H:%M:%S%.3f").to_string();
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = crate::sync::lock(&self.inner);
         inner.seq += 1;
         let seq = inner.seq;
         if inner.lines.len() >= inner.maxlen {
@@ -79,7 +79,7 @@ impl LogBuffer {
 
     /// Líneas con seq > since_seq y el último seq (thread-safe).
     pub fn drain_since(&self, since_seq: u64) -> (Vec<LogLine>, u64) {
-        let inner = self.inner.lock().unwrap();
+        let inner = crate::sync::lock(&self.inner);
         let items: Vec<LogLine> = inner
             .lines
             .iter()
@@ -90,7 +90,7 @@ impl LogBuffer {
     }
 
     pub fn recent(&self, limit: usize) -> Vec<LogLine> {
-        let inner = self.inner.lock().unwrap();
+        let inner = crate::sync::lock(&self.inner);
         inner
             .lines
             .iter()
@@ -102,7 +102,7 @@ impl LogBuffer {
     }
 
     pub fn clear(&self) {
-        self.inner.lock().unwrap().lines.clear();
+        crate::sync::lock(&self.inner).lines.clear();
     }
 }
 

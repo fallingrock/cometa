@@ -289,10 +289,7 @@ impl FirmwareChecker {
         let _ = std::thread::Builder::new()
             .name("bench-fw-check".into())
             .spawn(move || {
-                let rt = tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build();
-                let next = match rt {
+                let next = match crate::runtime::io() {
                     Ok(rt) => match rt.block_on(fetch_releases_online()) {
                         Ok(cat) => {
                             let _ = save_cache(&cache_path(), &cat);
@@ -304,7 +301,7 @@ impl FirmwareChecker {
                         Err(FetchError::Offline) => FirmwareCheckState::Offline,
                         Err(FetchError::Other(e)) => FirmwareCheckState::Error(e),
                     },
-                    Err(e) => FirmwareCheckState::Error(e.to_string()),
+                    Err(e) => FirmwareCheckState::Error(e),
                 };
                 *state.lock().unwrap_or_else(|e| e.into_inner()) = next;
             });

@@ -1,14 +1,16 @@
 //! Offline map viewport, storage and cancellable two-step extracts.
-use crate::{i18n::t, theme::*};
+use crate::{i18n::t, theme::*, widgets, widgets::Kind};
 use cometa_core::{
     atlas::{
         cartography::{self, Chart, View},
         packs::{self, Area, Pack, Plan, Selection},
         Point,
     },
+    runtime::io,
+    sync::RevisionBus,
     transfer::Transfer,
 };
-use egui::{Pos2, Rect, RichText, TextureHandle, Ui, Vec2};
+use egui::{Pos2, Rect, ScrollArea, TextureHandle, Ui, Vec2};
 use std::{path::Path, sync::Arc, thread::JoinHandle};
 type Job<T> = Option<JoinHandle<Result<T, String>>>;
 type Render = JoinHandle<(View, Option<Chart>)>;
@@ -75,6 +77,7 @@ fn mipmapped() -> egui::TextureOptions {
 }
 pub fn progress(ui: &mut Ui, transfer: &Transfer) {
     ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().interact_size.y = 18.0;
         let (got, total) = transfer.progress();
         if total == 0 {
             ui.spinner();
@@ -90,7 +93,7 @@ pub fn progress(ui: &mut Ui, transfer: &Transfer) {
                 ui.label(t("Verificando…"));
             }
         }
-        if ui.button(t("Cancelar")).clicked() {
+        if widgets::pill_button(ui, "Cancelar", Kind::Ghost, true).clicked() {
             transfer.cancel()
         }
     });
@@ -108,18 +111,36 @@ fn take<T>(job: &mut Job<T>) -> Option<Result<T, String>> {
         None
     }
 }
-fn runtime() -> Result<tokio::runtime::Runtime, String> {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|e| e.to_string())
-}
 impl Offline {
     pub fn new(dir: &Path) -> Self {
+        // Sin `..Default::default()`: con Drop implementado no se puede mover.
         Self {
             packs: packs::list(dir),
+            frame: None,
+            failed: None,
+            rendering: None,
+            plan: None,
+            preparing: None,
+            saving: None,
+            transfer: Arc::default(),
+            query: String::new(),
+            zone: false,
             zoom: 10,
-            ..Default::default()
+            delete: None,
+            status: String::new(),
+            error: String::new(),
+        }
+    }
+    /// Relées los packs solo cuando cambie la revisión de mapas (bump en cada
+    /// descarga/borrado). Evita escanear el disco en cada repintado.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn refresh_packs(&mut self, dir: &Path, revisions: &RevisionBus) {
+        static SEEN: std::sync::Mutex<u64> = std::sync::Mutex::new(0);
+        let gen = revisions.maps();
+        let mut seen = crate::widgets::lock(&SEEN);
+        if gen != *seen {
+            *seen = gen;
+            self.packs = packs::list(dir);
         }
     }
     fn reset(&mut self, dir: &Path) {
@@ -130,38 +151,50 @@ impl Offline {
     }
     pub fn toolbar(&mut self, ui: &mut Ui) -> Option<Area> {
         let mut target = None;
-        for (label, bounds) in [
-            ("España", spain()),
-            ("Canarias", packs::spain()[2]),
-            ("Mundo", Area::gps(-180., -66., 180., 78.)),
-        ] {
-            if ui.button(t(label)).clicked() {
-                target = Some(bounds)
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+            for (label, bounds) in [
+                ("España", spain()),
+                ("Canarias", packs::spain()[2]),
+                ("Mundo", Area::gps(-180., -66., 180., 78.)),
+            ] {
+                if widgets::pill_button(ui, label, Kind::Normal, true).clicked() {
+                    target = Some(bounds)
+                }
             }
-        }
-        let response = ui.add(
-            egui::TextEdit::singleline(&mut self.query)
-                .desired_width(160.)
-                .hint_text(t("Buscar ciudad…")),
-        );
-        if !self.query.trim().is_empty() {
-            let matches = cartography::search(&self.query);
-            let submit = response.lost_focus() && ui.input(|s| s.key_pressed(egui::Key::Enter));
-            egui::Popup::from_response(&response).open(true).show(|ui| {
-                if matches.is_empty() {
-                    ui.label(t("Sin resultados"));
-                }
-                for (i, (name, xy, span)) in matches.into_iter().enumerate() {
-                    if ui.button(name).clicked() || (submit && i == 0) {
-                        target = Some(Area::from_view(xy, span, span * 2. / 3.));
-                        self.query.clear();
-                    }
-                }
-                if ui.button(t("Cancelar")).clicked() {
-                    self.query.clear();
-                }
-            });
-        }
+            let response = ui.add(
+                egui::TextEdit::singleline(&mut self.query)
+                    .desired_width(160.)
+                    .hint_text(t("Buscar ciudad…")),
+            );
+            if !self.query.trim().is_empty() {
+                let matches = cartography::search(&self.query);
+                let submit = response.lost_focus() && ui.input(|s| s.key_pressed(egui::Key::Enter));
+                egui::Popup::from_response(&response).open(true).show(|ui| {
+                    // CLIP-5: la popped acotada para que los resultados nunca se
+                    // salgan de la pantalla.
+                    ScrollArea::vertical()
+                        .max_height(240.0)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            if matches.is_empty() {
+                                ui.label(t("Sin resultados"));
+                            }
+                            for (i, (name, xy, span)) in matches.into_iter().enumerate() {
+                                if widgets::selectable_row(ui, &name, false, false, true).clicked()
+                                    || (submit && i == 0)
+                                {
+                                    target = Some(Area::from_view(xy, span, span * 2. / 3.));
+                                    self.query.clear();
+                                }
+                            }
+                            if widgets::pill_button(ui, "Cancelar", Kind::Ghost, true).clicked() {
+                                self.query.clear();
+                            }
+                        });
+                });
+            }
+        });
         target
     }
     pub fn paint(
@@ -295,6 +328,7 @@ impl Offline {
             self.zoom = 10;
         }
         ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = CONTROL_H_SM;
             ui.add_enabled_ui(!busy, |ui| {
                 ui.selectable_value(&mut self.zone, false, t("España completa"));
                 ui.selectable_value(&mut self.zone, true, t("Zona visible"));
@@ -324,8 +358,7 @@ impl Offline {
             }
             if !busy
                 && self.plan.is_none()
-                && ui
-                    .button(RichText::new(t("Calcular tamaño")).strong())
+                && widgets::pill_button(ui, "Calcular tamaño", Kind::Normal, ui.is_enabled())
                     .clicked()
             {
                 self.error.clear();
@@ -333,7 +366,8 @@ impl Offline {
                 self.transfer = Arc::default();
                 let tx = self.transfer.clone();
                 self.preparing = Some(std::thread::spawn(move || {
-                    runtime()?.block_on(Plan::prepare(selection, &tx))
+                    let rt = io()?;
+                    rt.block_on(Plan::prepare(selection, &tx))
                 }));
             }
         });
@@ -349,21 +383,24 @@ impl Offline {
             };
             let bytes = plan.bytes;
             ui.horizontal_wrapped(|ui| {
-                if ui
-                    .add_enabled(
-                        enough,
-                        egui::Button::new(format!("{} · {}", t(title), mb(bytes))),
-                    )
-                    .clicked()
+                ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+                if widgets::pill_button(
+                    ui,
+                    &format!("{} · {}", t(title), mb(bytes)),
+                    Kind::Primary,
+                    ui.is_enabled() && enough,
+                )
+                .clicked()
                 {
                     let plan = self.plan.take().unwrap();
                     let dir = dir.to_owned();
                     let tx = self.transfer.clone();
                     self.saving = Some(std::thread::spawn(move || {
-                        runtime()?.block_on(plan.download(&dir, &tx))
+                        let rt = io()?;
+                        rt.block_on(plan.download(&dir, &tx))
                     }));
                 }
-                if ui.button(t("Cancelar")).clicked() {
+                if widgets::pill_button(ui, "Cancelar", Kind::Ghost, true).clicked() {
                     self.plan = None;
                 }
             });
@@ -402,32 +439,42 @@ impl Offline {
                     for p in &self.packs {
                         ui.push_id(&p.path, |ui| {
                             ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().interact_size.y = CONTROL_H_SM;
                                 let name = if p.selection.spain {
                                     t("España").to_owned()
                                 } else {
                                     p.selection.label()
                                 };
-                                if ui
-                                    .button(format!("{name} · z{}", p.selection.zoom))
-                                    .clicked()
+                                if widgets::pill_button(
+                                    ui,
+                                    &format!("{name} · z{}", p.selection.zoom),
+                                    Kind::Normal,
+                                    true,
+                                )
+                                .clicked()
                                 {
                                     open = Some(p.selection.areas[0]);
                                 }
                                 ui.label(format!("{}   {}", mb(p.size), p.date));
                                 if self.delete.as_ref() == Some(&p.path) {
-                                    if ui
-                                        .add_enabled(
-                                            !busy,
-                                            egui::Button::new(t("Confirmar borrado")),
-                                        )
-                                        .clicked()
+                                    if widgets::pill_button(
+                                        ui,
+                                        "Confirmar borrado",
+                                        Kind::Danger,
+                                        ui.is_enabled() && !busy,
+                                    )
+                                    .clicked()
                                     {
                                         remove = Some(p.clone());
                                     }
-                                    if ui.button(t("Cancelar")).clicked() {
+                                    if widgets::pill_button(ui, "Cancelar", Kind::Ghost, true)
+                                        .clicked()
+                                    {
                                         self.delete = None;
                                     }
-                                } else if ui.button(t("Eliminar")).clicked() {
+                                } else if widgets::pill_button(ui, "Eliminar", Kind::Danger, true)
+                                    .clicked()
+                                {
                                     self.delete = Some(p.path.clone());
                                 }
                             })
@@ -445,8 +492,18 @@ impl Offline {
                 Err(e) => self.error = e,
             }
         }
-        ui.colored_label(DIM,t("El cálculo consulta el índice de Protomaps. Explorar el mapa funciona sin internet."));
+        ui.colored_label(
+            DIM,
+            t("El cálculo consulta el índice de Protomaps. Explorar el mapa funciona sin internet."),
+        );
         open
+    }
+}
+
+/// Al soltar el visor se cancela la transferencia activa de extractos.
+impl Drop for Offline {
+    fn drop(&mut self) {
+        self.transfer.cancel();
     }
 }
 
@@ -506,10 +563,8 @@ mod tests {
         // Country mode: all of Spain, nothing local to outline.
         assert_eq!(Offline::default().preview_area(visible), None);
         // Zone mode outlines exactly the visible area.
-        let zone = Offline {
-            zone: true,
-            ..Offline::default()
-        };
+        let mut zone = Offline::default();
+        zone.zone = true;
         assert_eq!(zone.preview_area(visible), Some(visible));
     }
 
@@ -523,10 +578,8 @@ mod tests {
             height: 200,
         };
         assert!(cartography::render_scaled(bad, &[], 1.0).is_none());
-        let mut offline = Offline {
-            failed: Some(bad),
-            ..Offline::default()
-        };
+        let mut offline = Offline::default();
+        offline.failed = Some(bad);
         // The guard `failed != Some(target)` is what the frame loop reads.
         assert_eq!(offline.failed, Some(bad));
         assert_ne!(offline.failed, Some(View { span: 1.5, ..bad }));

@@ -431,7 +431,7 @@ impl BetaflightSession {
 
     /// Encola un comando (thread-safe, callable desde la UI).
     pub fn push(&self, cmd: Command) {
-        self.pending.lock().unwrap().push_back(cmd);
+        crate::sync::lock(&self.pending).push_back(cmd);
         self.shared
             .log
             .info(&format!("[msp] comando {cmd:?} encolado"));
@@ -445,7 +445,7 @@ impl BetaflightSession {
         } else if !snap.control_ready() {
             Some("Despegue bloqueado: sin telemetría MSP fresca".to_string())
         } else if let Some(b) = &snap.batt {
-            let soc_limit = self.shared.controls.lock().unwrap().batt_land_soc;
+            let soc_limit = crate::sync::lock(&self.shared.controls).batt_land_soc;
             if b.soc > 0 && b.soc <= soc_limit {
                 Some(format!(
                     "Despegue bloqueado: batería insuficiente ({}% ≤ {}%)",
@@ -459,17 +459,19 @@ impl BetaflightSession {
         };
         if refusal.is_none() {
             let sats = snap.osd.as_ref().map(|osd| osd.sats);
-            let min_sats = self.shared.controls.lock().unwrap().gps_takeoff_min;
+            let min_sats = crate::sync::lock(&self.shared.controls).gps_takeoff_min;
             refusal = gps_refusal(sats, min_sats);
         }
         if let Some(why) = refusal {
-            let mut s = self.shared.snapshot.lock().unwrap();
+            let mut s = crate::sync::lock(&self.shared.snapshot);
             s.status_text = why.clone();
             s.takeoff_refusal = why;
             self.shared.log.info("[vuelo] despegue bloqueado");
             return false;
         }
-        self.shared.snapshot.lock().unwrap().takeoff_refusal.clear();
+        crate::sync::lock(&self.shared.snapshot)
+            .takeoff_refusal
+            .clear();
         self.push(Command::Arm);
         true
     }
@@ -477,7 +479,7 @@ impl BetaflightSession {
 
 impl DriverSession for BetaflightSession {
     fn snapshot(&self) -> Snapshot {
-        self.shared.snapshot.lock().unwrap().clone()
+        crate::sync::lock(&self.shared.snapshot).clone()
     }
 
     fn shared(&self) -> Arc<Shared> {
@@ -509,12 +511,18 @@ impl DriverSession for BetaflightSession {
         let pending = self.pending.clone();
         let tx = self.tx_packets.clone();
         let rx = self.rx_packets.clone();
-        self.handle = Some(
-            std::thread::Builder::new()
-                .name("cometa-betaflight".into())
-                .spawn(move || run_engine(shared, stop, serial, pending, tx, rx))
-                .expect("spawn betaflight thread"),
-        );
+        match std::thread::Builder::new()
+            .name("cometa-betaflight".into())
+            .spawn(move || run_engine(shared, stop, serial, pending, tx, rx))
+        {
+            Ok(handle) => self.handle = Some(handle),
+            Err(e) => {
+                eprintln!("[msp] no se pudo arrancar el hilo de MSP: {e}");
+                let mut snap = crate::sync::lock(&self.shared.snapshot);
+                snap.stage = Stage::Error;
+                snap.status_text = format!("no se pudo arrancar el enlace MSP: {e}");
+            }
+        }
     }
 
     fn stop(&mut self) {
@@ -522,7 +530,7 @@ impl DriverSession for BetaflightSession {
         if let Some(h) = self.handle.take() {
             let _ = h.join();
         }
-        let mut snap = self.shared.snapshot.lock().unwrap();
+        let mut snap = crate::sync::lock(&self.shared.snapshot);
         if snap.stage != Stage::Error {
             snap.stage = Stage::Disconnected;
             snap.status_text = "Desconectado".into();
@@ -560,7 +568,7 @@ fn run_engine(
 ) {
     let log: &LogSink = &shared.log;
     {
-        let mut s = shared.snapshot.lock().unwrap();
+        let mut s = crate::sync::lock(&shared.snapshot);
         s.stage = Stage::Connecting;
         s.status_text = "Buscando puerto USB del FC…".into();
     }
@@ -572,7 +580,7 @@ fn run_engine(
         } else {
             format!("puerto '{serial_pref}' no disponible (¿desconectado?)")
         };
-        let mut s = shared.snapshot.lock().unwrap();
+        let mut s = crate::sync::lock(&shared.snapshot);
         s.stage = Stage::Error;
         s.error = msg.clone();
         s.status_text = format!("Error MSP: {msg}");
@@ -609,7 +617,7 @@ fn run_engine(
         }
     }
     let Some((mut port, identity)) = opened else {
-        let mut s = shared.snapshot.lock().unwrap();
+        let mut s = crate::sync::lock(&shared.snapshot);
         s.stage = Stage::Error;
         s.error = "ningún puerto respondió al handshake MSP".into();
         s.status_text = "Error MSP: FC no responde".into();
@@ -618,7 +626,7 @@ fn run_engine(
     };
     let is_v2 = identity.is_v2;
     {
-        let mut s = shared.snapshot.lock().unwrap();
+        let mut s = crate::sync::lock(&shared.snapshot);
         s.stage = Stage::Live;
         s.authority = Some(LinkState::Granted);
         s.status_text = format!(
@@ -686,7 +694,7 @@ fn run_engine(
                 None => (keys[0], keys[1], keys[2], keys[3]),
             };
             let armed = tele.armed;
-            let c = shared.controls.lock().unwrap();
+            let c = crate::sync::lock(&shared.controls);
             let chans = stick_channels(
                 lx,
                 ly,
@@ -707,7 +715,7 @@ fn run_engine(
             }
             if msp::send_versioned(port.as_mut(), Cmd::MSP_SET_RAW_RC, &payload, is_v2).is_ok() {
                 tx_packets.fetch_add(1, Ordering::Relaxed);
-                let mut s = shared.snapshot.lock().unwrap();
+                let mut s = crate::sync::lock(&shared.snapshot);
                 // last_sticks es AETR (4); el AUX de ARM no es un stick.
                 s.last_sticks.copy_from_slice(&chans[..4]);
             }
@@ -715,7 +723,7 @@ fn run_engine(
 
         // --- Watchdog de enlace (plan §3, 500 ms) ------------------------------
         if tele.identity.is_some() && !tele.live(now) {
-            let mut s = shared.snapshot.lock().unwrap();
+            let mut s = crate::sync::lock(&shared.snapshot);
             if s.stage == Stage::Live {
                 s.stage = Stage::Connecting;
                 s.authority = None;
@@ -725,7 +733,7 @@ fn run_engine(
         }
 
         // --- Comandos pendientes -----------------------------------------------
-        while let Some(cmd) = pending.lock().unwrap().pop_front() {
+        while let Some(cmd) = crate::sync::lock(&pending).pop_front() {
             match cmd {
                 Command::Arm => arm_via_aux(port.as_mut(), is_v2, &shared, &tx_packets),
                 Command::Disarm => {
@@ -746,7 +754,7 @@ fn run_engine(
 
     // Shutdown: solo desarmar si el FC ya está desarmado/en tierra. Desarmar al
     // salir con el FC armado cortaría motores en pleno vuelo.
-    let safe = disarm_is_safe(shared.snapshot.lock().unwrap().osd.as_ref());
+    let safe = disarm_is_safe(crate::sync::lock(&shared.snapshot).osd.as_ref());
     if safe {
         let _ = disarm_via_aux(port.as_mut(), is_v2, &shared, &tx_packets);
     } else {
@@ -854,7 +862,7 @@ fn arm_via_aux(
         }
         std::thread::sleep(Duration::from_millis(40));
     }
-    let mut s = shared.snapshot.lock().unwrap();
+    let mut s = crate::sync::lock(&shared.snapshot);
     s.status_text = "ARM fallido: sin confirmación del FC tras 3 intentos".into();
     log.info(
         "[error] msp: arm no confirmado (¿canal AUX ARM mapeado en el FC? ¿feature RX_MSP activo?)",
@@ -954,7 +962,7 @@ fn publish(
         video_stall_s: None,
         keyframe_age_s: None,
     };
-    let mut s = shared.snapshot.lock().unwrap();
+    let mut s = crate::sync::lock(&shared.snapshot);
     if tele.live(now) {
         s.stage = Stage::Live;
         s.authority = Some(LinkState::Granted);

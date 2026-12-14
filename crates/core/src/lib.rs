@@ -39,6 +39,7 @@ pub mod padmap;
 pub mod ports;
 pub mod position;
 pub mod replay;
+pub mod runtime;
 pub mod sensor_link;
 /// Compatibilidad v0.1/v0.2: `session` era el motor del Neo; ahora vive en
 /// `drivers::neo` (trait `DroneDriver`, plan 2026-12-08 sección 2). Este alias
@@ -50,6 +51,7 @@ pub mod settings;
 pub mod sightings;
 pub mod sticks;
 pub mod swudp;
+pub mod sync;
 pub mod telemetry;
 pub mod transfer;
 pub mod update;

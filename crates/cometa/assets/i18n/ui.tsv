@@ -1520,3 +1520,15 @@ encina	holm oak	chêne vert	Steineiche	каменный дуб	alzina	常绿树
 roble	oak	chêne	Eiche	дуб	roure	林木
 alcornoque	cork oak	chêne-liège	Korkeiche	пробковый дуб	surer	森林木
 objeto	object	objet	Objekt	объект	objecte	目标
+¿Eliminar este peso?	Delete this weight file?	Supprimer ce fichier de poids ?	Diese Gewichtsdatei löschen?	Удалить этот файл весов?	Voleu eliminar aquest pes?	删除此权重文件？
+Sí, eliminar	Yes, delete	Oui, supprimer	Ja, löschen	Да, удалить	Sí, elimina	是，删除
+Eliminar peso	Delete weight	Supprimer le poids	Gewicht löschen	Удалить веса	Elimina el pes	删除权重
+Peso eliminado	Weight deleted	Poids supprimé	Gewicht gelöscht	Веса удалены	Pes eliminat	权重已删除
+Exportando…	Exporting…	Exportation…	Exportiere…	Экспорт…	Exportant…	正在导出…
+CONECTAR MAVLINK	CONNECT MAVLINK	CONNECTER MAVLINK	MAVLINK VERBINDEN	ПОДКЛЮЧИТЬ MAVLINK	CONNECTA MAVLINK	连接 MAVLINK
+Buscar misión…	Search mission…	Rechercher une mission…	Mission suchen…	Поиск миссии…	Cerca missió…	搜索任务…
+Elige una misión del historial.	Choose a mission from the history.	Choisissez une mission dans l'historique.	Wähle eine Mission aus dem Verlauf.	Выберите миссию из истории.	Tria una missió de l'historial.	从历史中选择一个任务。
+Abrir en Mapa	Open in Map	Ouvrir dans la carte	In Karte öffnen	Открыть на карте	Obre al mapa	在地图中打开
+Ver en Reproductor	View in Player	Voir dans le lecteur	Im Player ansehen	Смотреть в плеере	Veure al reproductor	在播放器中查看
+Altura max	Max altitude	Altitude max	Max. Höhe	Макс. высота	Altura màx	最大高度
+Batería min	Min battery	Batterie min	Min. Akku	Мин. батарея	Bateria mín	最低电量

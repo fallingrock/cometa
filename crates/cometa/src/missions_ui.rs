@@ -1,0 +1,402 @@
+//! Misiones → Historial: maestro-detalle de misiones guardadas, galería de
+//! avistamientos y acciones del informe. El estado vive en `atlas_ui::Center`
+//! y el mapa en su `Map`; aquí solo se ordena la presentación.
+use crate::app::{open_path, CometaApp};
+use crate::i18n::t;
+use crate::mission::{self, Mission};
+use crate::theme::*;
+use crate::widgets::{self, Kind};
+use cometa_core::atlas;
+use egui::{Color32, Rect, RichText, ScrollArea, Ui, UiBuilder, Vec2};
+
+/// Ancho a partir del cual hay columna maestra a la izquierda.
+const MASTER_W: f32 = 280.0;
+const MASTER_BREAK: f32 = 1020.0;
+
+/// Marcador de la pág. Reproductor (el widget real llega en Fase 4).
+pub fn player_placeholder(ui: &mut Ui) {
+    widgets::card(ui, G1, G2, |ui| {
+        ui.set_min_height(120.0);
+        ui.vertical_centered(|ui| {
+            ui.add_space(SPACE_4);
+            ui.label(
+                RichText::new(t("Reproductor sincronizado — Fase 4"))
+                    .font(head(FONT_H1))
+                    .color(MUT),
+            );
+            ui.label(
+                RichText::new(t("Vídeo y telemetría, uno al lado del otro."))
+                    .font(proportional(FONT_SMALL))
+                    .color(DIM),
+            );
+        });
+    });
+}
+
+/// Página Historial completa (maestro-detalle responsivo).
+pub fn history(app: &mut CometaApp, ui: &mut Ui) {
+    if app.journal.live.is_none() {
+        app.missions.following = false;
+    }
+    let wide = ui.available_width() >= MASTER_BREAK;
+    if wide {
+        // Maestro a la izquierda (columna fija) y detalle a la derecha.
+        let total = ui.available_width();
+        ui.allocate_ui_with_layout(
+            Vec2::new(MASTER_W, ui.available_height()),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| master(app, ui),
+        );
+        ui.scope_builder(
+            UiBuilder::new().max_rect(Rect::from_min_size(
+                ui.min_rect().right_top(),
+                Vec2::new((total - MASTER_W).max(120.0), ui.available_height()),
+            )),
+            |ui| detail(app, ui),
+        );
+    } else {
+        master(app, ui);
+        ui.add_space(SPACE_2);
+        detail(app, ui);
+    }
+    if !app.missions.message.is_empty() {
+        ui.colored_label(AMB, app.missions.message.clone());
+    }
+    if let Some(on) = widgets::switch(
+        ui,
+        "Registro local de misiones",
+        "Guarda recorrido GPS, estadísticas e informes al cerrar cada sesión.",
+        app.journal.enabled,
+    ) {
+        if let Err(e) = app.journal.set(on) {
+            app.missions.message = e.to_string();
+        }
+    }
+}
+
+/// Columna maestra: misión en directo, buscador y lista filtrable.
+fn master(app: &mut CometaApp, ui: &mut Ui) {
+    if let Some(live) = app.journal.live.clone() {
+        if row(ui, &live, true, app.missions.following).clicked() {
+            app.missions.following = true;
+            app.missions.map.fit(&live);
+        }
+    }
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+        widgets::text_field(ui, &mut app.mission_query, "Buscar misión…", f32::INFINITY)
+            .on_hover_text(t("Filtra por fecha o fuente"));
+        if widgets::pill_button(ui, "Actualizar", Kind::Ghost, true).clicked() {
+            app.missions.refresh = true;
+        }
+    });
+    let query = app.mission_query.to_lowercase();
+    let list: Vec<Mission> = app
+        .missions
+        .history
+        .iter()
+        .filter(|m| {
+            query.is_empty()
+                || mission::display(m.first()).contains(&query)
+                || m.source.to_lowercase().contains(&query)
+        })
+        .cloned()
+        .collect();
+    if list.is_empty() && app.journal.live.is_none() {
+        widgets::section(ui, "Historial de misiones", |ui| {
+            ui.label(t(
+                "Abre un CSV o conecta una fuente de vídeo para registrar tu primera sesión.",
+            ));
+            if widgets::pill_button(ui, "Preparar mapas sin conexión", Kind::Normal, true).clicked()
+            {
+                app.missions.page = crate::atlas_ui::Page::Map;
+            }
+        });
+        return;
+    }
+    ScrollArea::vertical()
+        .id_salt("missions-master")
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = SPACE_2;
+            for m in list {
+                let selected = !app.missions.following
+                    && app.missions.chosen.as_ref().is_some_and(|c| c.id == m.id);
+                if row(ui, &m, false, selected).clicked() {
+                    app.missions.following = false;
+                    let m2 = m.clone();
+                    app.missions.choose(m2);
+                }
+            }
+        });
+}
+
+/// Fila de misión del maestro: fecha, chip de fuente, duración y avistamientos.
+fn row(ui: &mut Ui, m: &Mission, live: bool, selected: bool) -> egui::Response {
+    let tone = if live { Tone::Ok } else { Tone::Quiet };
+    // El Frame no devuelve Response: se reserva el rect y se interactúa sobre él.
+    let (r, resp) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 64.0), egui::Sense::click());
+    resp.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, true, mission::display(m.first()))
+    });
+    let hovered = resp.hovered() || resp.has_focus();
+    let painter = ui.painter_at(r);
+    painter.rect(
+        r,
+        egui::CornerRadius::same(RADIUS_PANEL),
+        fill_card(selected, resp.is_pointer_button_down_on()),
+        egui::Stroke::new(
+            1.0,
+            if hovered && !selected {
+                LINE
+            } else if selected {
+                ACCENT
+            } else {
+                G2
+            },
+        ),
+        egui::StrokeKind::Inside,
+    );
+    ui.scope_builder(
+        UiBuilder::new().max_rect(r.shrink2(Vec2::new(10.0, 9.0))),
+        |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().interact_size.y = 18.0;
+                ui.label(
+                    RichText::new(mission::display(m.first()))
+                        .font(head(FONT_SMALL))
+                        .color(if live { GRN } else { TXT }),
+                );
+                widgets::chip(ui, &m.source, tone, 18.0, mono(FONT_LABEL));
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().interact_size.y = 18.0;
+                ui.label(
+                    RichText::new(m.duration())
+                        .font(mono(FONT_LABEL))
+                        .color(MUT),
+                );
+                ui.label(
+                    RichText::new(crate::i18n::text(format!(
+                        "{} · {}",
+                        m.sightings(),
+                        t("avistamientos")
+                    )))
+                    .font(proportional(FONT_LABEL))
+                    .color(DIM),
+                );
+            });
+        },
+    );
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+fn fill_card(selected: bool, pressed: bool) -> Color32 {
+    if pressed {
+        G4
+    } else if selected {
+        ACCENT_BG
+    } else {
+        G3
+    }
+}
+
+/// Panel de detalle de la misión elegida.
+fn detail(app: &mut CometaApp, ui: &mut Ui) {
+    let selected = if app.missions.following {
+        app.journal.live.clone()
+    } else {
+        app.missions.chosen.clone()
+    };
+    if app.missions.is_loading() {
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label(t("Cargando misión…"));
+        });
+        return;
+    }
+    let Some(m) = selected else {
+        ui.label(
+            RichText::new(t("Elige una misión del historial."))
+                .font(proportional(FONT_SMALL))
+                .color(MUT),
+        );
+        return;
+    };
+    // Estado que el cierre necesita, clonado antes: dentro del cierre solo
+    // toca `app`, nunca referencias prestadas.
+    let following = app.missions.following;
+    let report = app.missions.report.clone().filter(|p| {
+        app.missions
+            .chosen
+            .as_ref()
+            .is_none_or(|c| p.file_name() == Some(c.id.as_ref()))
+    });
+    ScrollArea::vertical()
+        .id_salt("missions-detail")
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            // ---- Cabecera + acciones ----
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+                ui.label(
+                    RichText::new(mission::display(m.first()))
+                        .font(head(FONT_TITLE))
+                        .color(TXT),
+                );
+                widgets::chip(
+                    ui,
+                    if following { "En directo" } else { &m.source },
+                    if following { Tone::Ok } else { Tone::Quiet },
+                    22.0,
+                    mono(FONT_LABEL),
+                );
+                if widgets::pill_button(ui, "Abrir en Mapa", Kind::Normal, true).clicked() {
+                    app.missions.page = crate::atlas_ui::Page::Map;
+                    app.missions.map.fit(&m);
+                }
+                if widgets::pill_button(ui, "Ver en Reproductor", Kind::Normal, true).clicked() {
+                    app.missions.page = crate::atlas_ui::Page::Player;
+                }
+                if !following
+                    && widgets::pill_button(ui, "Exportar PDF y GeoJSON", Kind::Primary, true)
+                        .clicked()
+                {
+                    // El informe se compone en el hilo del Journal: nunca bloquea.
+                    app.journal.export(m.clone());
+                }
+                // Informe ya generado de esta misión.
+                if let Some(path) = report.clone() {
+                    if widgets::pill_button(ui, "Abrir informe", Kind::Ghost, true).clicked() {
+                        open_path(&path.join("report.pdf"));
+                    }
+                    if widgets::pill_button(ui, "GeoJSON", Kind::Ghost, true).clicked() {
+                        open_path(&path);
+                    }
+                }
+                for (i, path) in m.videos.iter().enumerate() {
+                    if widgets::pill_button(ui, &format!("MP4 · {:02}", i + 1), Kind::Ghost, true)
+                        .clicked()
+                    {
+                        open_path(path);
+                    }
+                }
+            });
+            // ---- KPIs ----
+            let number =
+                |n: Option<f64>, unit: &str| n.map_or("—".into(), |v| format!("{v:.1} {unit}"));
+            widgets::kpi_strip(
+                ui,
+                &[
+                    ("Duración", m.duration(), TXT),
+                    ("Recorrido", number(m.distance(), "m"), GRN),
+                    ("Altura max", number(m.max_alt(), "m"), TXT),
+                    ("Batería min", number(m.min_battery(), "%"), TXT),
+                    ("Avistamientos", m.sightings().to_string(), TXT),
+                ],
+            );
+            // ---- Vista previa del mapa (clic para abrirlo) ----
+            if m.points().next().is_some() {
+                let resp = ui.allocate_rect(
+                    Rect::from_min_size(ui.cursor().min, Vec2::new(ui.available_width(), 210.0)),
+                    egui::Sense::click(),
+                );
+                app.missions.map.draw(ui, Some(&m), 210., false);
+                if resp.clicked() {
+                    app.missions.page = crate::atlas_ui::Page::Map;
+                    app.missions.map.fit(&m);
+                }
+            } else {
+                ui.colored_label(AMB, t("Sin posición GPS"));
+            }
+            // ---- Galería de avistamientos por fuente/etiqueta ----
+            gallery(app, ui, &m);
+        });
+}
+
+/// Galería de fotos marcadas, filtrable, con chips GPS que saltan al mapa.
+fn gallery(app: &mut CometaApp, ui: &mut Ui, m: &Mission) {
+    if app.missions.following || app.missions.photos.is_empty() {
+        return;
+    }
+    ui.add_space(SPACE_2);
+    ui.label(
+        RichText::new(format!("{}  ·  {}", t("Fotografías"), m.photos.len()))
+            .font(head(FONT_SUB))
+            .color(TXT),
+    );
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+        for label in ["Todos", "Fauna", "Incendio", "Copas", "Manual"] {
+            let selected = app.mission_filter == label;
+            if widgets::pill_button(
+                ui,
+                label,
+                if selected {
+                    Kind::Selected
+                } else {
+                    Kind::Normal
+                },
+                true,
+            )
+            .clicked()
+            {
+                app.mission_filter = label.to_string();
+            }
+        }
+    });
+    let filter = app.mission_filter.clone();
+    let keep = |p: &mission::Photo| match filter.as_str() {
+        "Fauna" => p.confidence.is_some(),
+        "Incendio" => {
+            p.model.to_lowercase().contains("fire") || p.model.to_lowercase().contains("smoke")
+        }
+        "Copas" => {
+            p.model.to_lowercase().contains("tree") || p.model.to_lowercase().contains("forest")
+        }
+        "Manual" => p.confidence.is_none(),
+        _ => true,
+    };
+    let tiles: Vec<_> = app
+        .missions
+        .photos
+        .iter()
+        .filter(|(path, _)| m.photos.iter().any(|f| &f.path == path))
+        .collect();
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().interact_size.y = 18.0;
+        ui.spacing_mut().item_spacing.y = SPACE_2;
+        for (path, tex) in tiles {
+            let Some(photo) = m.photos.iter().find(|f| &f.path == path) else {
+                continue;
+            };
+            if !keep(photo) {
+                continue;
+            }
+            ui.vertical(|ui| {
+                if widgets::image_tile(ui, tex, Vec2::new(149.0, 84.0), false).clicked() {
+                    open_path(path);
+                }
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().interact_size.y = 18.0;
+                    ui.label(
+                        RichText::new(mission::display(photo.time))
+                            .font(mono(FONT_LABEL))
+                            .color(MUT),
+                    );
+                    if let Some([a, b]) = photo.gps {
+                        if widgets::pill_button(ui, &format!("{a:.5}, {b:.5}"), Kind::Ghost, true)
+                            .clicked()
+                        {
+                            app.missions.map.center = atlas::project([a, b]);
+                            app.missions.map.frame_track = false;
+                            app.missions.map.span = 480.0;
+                            app.missions.page = crate::atlas_ui::Page::Map;
+                        }
+                    }
+                });
+            });
+        }
+    });
+}

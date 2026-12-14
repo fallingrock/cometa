@@ -3,6 +3,8 @@
 
 use std::path::{Path, PathBuf};
 
+use ab_glyph::{point, Font as _, FontVec, PxScale, ScaleFont as _};
+
 use super::{Crown, FlightAnalysis};
 
 const VIGOR_COLORS: [(&str, [u8; 3]); 3] = [
@@ -154,6 +156,12 @@ pub fn render_vigor_png(analysis: &FlightAnalysis, path: &Path) -> std::io::Resu
         let color = vigor_color(crown.vigor.as_deref());
         draw_rect(&mut image, crown.bbox_px, color);
     }
+    draw_swatch_legend(&mut image);
+    image.save(path).map_err(std::io::Error::other)?;
+    Ok(path.to_path_buf())
+}
+
+fn draw_swatch_legend(image: &mut image::RgbImage) {
     let mut legend_y = 8u32;
     for (_, color) in VIGOR_COLORS {
         for y in legend_y..legend_y + 12 {
@@ -164,6 +172,148 @@ pub fn render_vigor_png(analysis: &FlightAnalysis, path: &Path) -> std::io::Resu
             }
         }
         legend_y += 18;
+    }
+}
+
+fn blend_pixel(img: &mut image::RgbImage, x: u32, y: u32, rgb: [u8; 3], alpha: f32) {
+    if x >= img.width() || y >= img.height() || alpha <= 0.0 {
+        return;
+    }
+    let a = alpha.clamp(0.0, 1.0);
+    let px = img.get_pixel_mut(x, y);
+    for i in 0..3 {
+        px.0[i] = (px.0[i] as f32 * (1.0 - a) + rgb[i] as f32 * a).round() as u8;
+    }
+}
+
+fn blend_rect(
+    img: &mut image::RgbImage,
+    x0: f64,
+    y0: f64,
+    x1: f64,
+    y1: f64,
+    rgb: [u8; 3],
+    alpha: f32,
+) {
+    let (w, h) = img.dimensions();
+    let x0 = (x0.floor() as i64).clamp(0, w as i64);
+    let x1 = (x1.ceil() as i64).clamp(0, w as i64);
+    let y0 = (y0.floor() as i64).clamp(0, h as i64);
+    let y1 = (y1.ceil() as i64).clamp(0, h as i64);
+    for y in y0..y1 {
+        for x in x0..x1 {
+            blend_pixel(img, x as u32, y as u32, rgb, alpha);
+        }
+    }
+}
+
+/// Dibuja texto con ab_glyph; (x, y) es la esquina superior izquierda y
+/// `y_baseline` la línea de base. La cobertura del rasterizador se mezcla
+/// sobre el RGB existente.
+fn draw_text(
+    img: &mut image::RgbImage,
+    font: &FontVec,
+    text: &str,
+    x: f64,
+    y_baseline: f64,
+    scale: f32,
+    rgb: [u8; 3],
+) {
+    let scaled = font.as_scaled(PxScale::from(scale));
+    let mut pen_x = x as f32;
+    for ch in text.chars() {
+        let id = font.glyph_id(ch);
+        let glyph =
+            id.with_scale_and_position(PxScale::from(scale), point(pen_x, y_baseline as f32));
+        if let Some(outlined) = font.outline_glyph(glyph) {
+            let min = outlined.px_bounds().min;
+            outlined.draw(|gx, gy, coverage| {
+                blend_pixel(
+                    img,
+                    (min.x + gx as f32) as u32,
+                    (min.y + gy as f32) as u32,
+                    rgb,
+                    coverage,
+                );
+            });
+        }
+        pen_x += scaled.h_advance(id);
+    }
+}
+
+/// Etiqueta con backing oscuro para que el texto se lea sobre cualquier foto.
+fn draw_label(img: &mut image::RgbImage, font: &FontVec, text: &str, x: f64, y: f64, scale: f32) {
+    let scaled = font.as_scaled(PxScale::from(scale));
+    let width: f64 = text
+        .chars()
+        .map(|c| scaled.h_advance(font.glyph_id(c)) as f64)
+        .sum();
+    let height = scaled.height() as f64;
+    let pad = scale as f64 * 0.3;
+    blend_rect(
+        img,
+        x - pad,
+        y - pad,
+        x + width + pad,
+        y + height + pad,
+        [10, 12, 16],
+        0.62,
+    );
+    draw_text(
+        img,
+        font,
+        text,
+        x,
+        y + scaled.ascent() as f64,
+        scale,
+        [255, 255, 255],
+    );
+}
+
+/// PNG con las copas coloreadas por vigor, etiquetas `#id + vigor` sobre
+/// backing oscuro y leyenda textual (Bajo/Medio/Alto) con `ab_glyph`.
+/// Sin `font_bytes` la salida equivale a [`render_vigor_png`].
+pub fn render_vigor_png_with_font(
+    analysis: &FlightAnalysis,
+    path: &Path,
+    font_bytes: Option<&[u8]>,
+) -> std::io::Result<PathBuf> {
+    let mut image = image::open(&analysis.rgb_path)
+        .map_err(std::io::Error::other)?
+        .to_rgb8();
+    for crown in &analysis.crowns {
+        let color = vigor_color(crown.vigor.as_deref());
+        draw_rect(&mut image, crown.bbox_px, color);
+    }
+    let Some(bytes) = font_bytes else {
+        draw_swatch_legend(&mut image);
+        image.save(path).map_err(std::io::Error::other)?;
+        return Ok(path.to_path_buf());
+    };
+    let font =
+        FontVec::try_from_vec(bytes.to_vec()).map_err(|e| std::io::Error::other(e.to_string()))?;
+    let scale = (image.width() as f32 / 90.0).clamp(9.0, 20.0);
+    for crown in &analysis.crowns {
+        let (xmin, ymin, _, _) = crown.bbox_px;
+        let text = format!("#{} {}", crown.id, crown.vigor.as_deref().unwrap_or("?"));
+        let label_h = scale as f64 * 1.6;
+        let y = if ymin - label_h - 2.0 >= 0.0 {
+            ymin - label_h - 2.0
+        } else {
+            ymin + 2.0
+        };
+        draw_label(&mut image, &font, &text, xmin, y, scale);
+    }
+    // Leyenda textual arriba a la izquierda: muestra + Bajo/Medio/Alto.
+    let mut legend_y = 8.0f64;
+    for (name, color) in [
+        ("Bajo", VIGOR_COLORS[0].1),
+        ("Medio", VIGOR_COLORS[1].1),
+        ("Alto", VIGOR_COLORS[2].1),
+    ] {
+        blend_rect(&mut image, 8.0, legend_y, 20.0, legend_y + 12.0, color, 1.0);
+        draw_label(&mut image, &font, name, 24.0, legend_y - 2.0, scale);
+        legend_y += scale as f64 * 1.8 + 4.0;
     }
     image.save(path).map_err(std::io::Error::other)?;
     Ok(path.to_path_buf())
@@ -333,4 +483,90 @@ pub fn write_all(
         write_html(analysis, &out_dir.join("analysis.html"), &vigor_png)?,
     );
     Ok(paths)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::forest::Crown;
+
+    /// Fuente real del repo (la que usa la UI para este mismo render).
+    const FONT: &[u8] = include_bytes!("../../../cometa/assets/fonts/GeistMono-SemiBold.ttf");
+
+    fn analysis(dir: &Path, vigors: &[Option<&str>]) -> FlightAnalysis {
+        let rgb = dir.join("ortho.png");
+        image::RgbImage::from_pixel(120, 120, image::Rgb([90, 120, 70]))
+            .save(&rgb)
+            .unwrap();
+        let crowns: Vec<Crown> = vigors
+            .iter()
+            .copied()
+            .enumerate()
+            .map(|(i, v)| {
+                let x = 8.0 + i as f64 * 30.0;
+                let mut c = Crown::new(i as u64 + 1, (x, x, x + 24.0, x + 24.0), 0.9);
+                c.vigor = v.map(str::to_string);
+                c
+            })
+            .collect();
+        FlightAnalysis {
+            name: "test".into(),
+            rgb_path: rgb,
+            ir_path: None,
+            world_path: None,
+            predictions_path: None,
+            crowns_count: crowns.len(),
+            min_score: 0.3,
+            with_ir: false,
+            with_geo: false,
+            health_index: "exg".into(),
+            index_stats: crate::forest::IndexStats {
+                min: None,
+                median: None,
+                max: None,
+            },
+            vigor_counts: (0, 0, 0),
+            area_m2_total: None,
+            mean_detection_score: 0.9,
+            warnings: vec![],
+            world: None,
+            crowns,
+        }
+    }
+
+    #[test]
+    fn vigor_png_with_font_draws_text_and_legend() {
+        let dir = std::env::temp_dir().join(format!("cometa-vigor-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = analysis(&dir, &[Some("bajo"), Some("medio"), Some("alto"), None]);
+
+        // Sin fuente equivale a render_vigor_png (mismos píxeles).
+        let plain = render_vigor_png(&a, &dir.join("plain.png")).unwrap();
+        let nofont = render_vigor_png_with_font(&a, &dir.join("nofont.png"), None).unwrap();
+        assert_eq!(
+            std::fs::read(&plain).unwrap(),
+            std::fs::read(&nofont).unwrap()
+        );
+
+        // Con fuente: se dibuja texto, así que difiere del plano y es un PNG válido.
+        let labeled = render_vigor_png_with_font(&a, &dir.join("labeled.png"), Some(FONT)).unwrap();
+        let img = image::open(&labeled).unwrap().to_rgb8();
+        assert_eq!(img.dimensions(), (120, 120));
+        assert_ne!(
+            std::fs::read(&plain).unwrap(),
+            std::fs::read(&labeled).unwrap()
+        );
+        // El backing oscuro de las etiquetas aparece en la zona de la leyenda.
+        let dark = img
+            .pixels()
+            .take(60 * 30)
+            .filter(|p| p.0.iter().all(|c| *c < 60))
+            .count();
+        assert!(dark > 0, "no dark label backing drawn");
+
+        // Font bytes inválidos: error claro, no pánico.
+        let err = render_vigor_png_with_font(&a, &dir.join("bad.png"), Some(b"nope")).unwrap_err();
+        assert!(!err.to_string().is_empty());
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }

@@ -269,7 +269,7 @@ impl SightingStore {
             return;
         }
         let _ = self.jobs.send(Job::Quit);
-        if let Some(t) = self.thread.lock().unwrap().take() {
+        if let Some(t) = crate::sync::lock(&self.thread).take() {
             let _ = t.join();
         }
         // Sesión sin avistamientos: no dejar una carpeta vacía por arranque.
@@ -315,7 +315,7 @@ fn run_store(
                 }
             }
             Job::Update(sid, rgb, w, h, boxes, conf) => {
-                let known_sighting = known.lock().unwrap().get(&sid).cloned();
+                let known_sighting = crate::sync::lock(&known).get(&sid).cloned();
                 let Some(known_sighting) = known_sighting else {
                     let _ = results.send(SightingResult::Error(SightingError {
                         id: Some(sid),
@@ -333,7 +333,7 @@ fn run_store(
                 };
                 match write_sighting(&updated, &rgb, w, h, &boxes) {
                     Ok(()) => {
-                        known.lock().unwrap().insert(sid, updated.clone());
+                        crate::sync::lock(&known).insert(sid, updated.clone());
                         let _ = results.send(SightingResult::Saved(updated));
                     }
                     Err(e) => {

@@ -293,13 +293,13 @@ impl LogSink {
         if self.demo.load(std::sync::atomic::Ordering::Relaxed) && !msg.starts_with("[demo]") {
             let line = format!("[demo] {msg}");
             self.buffer.append(level, &line);
-            if let Some(f) = self.file.lock().unwrap().as_mut() {
+            if let Some(f) = crate::sync::lock(&self.file).as_mut() {
                 f.write(level, &line);
             }
             return;
         }
         self.buffer.append(level, msg);
-        if let Some(f) = self.file.lock().unwrap().as_mut() {
+        if let Some(f) = crate::sync::lock(&self.file).as_mut() {
             f.write(level, msg);
         }
     }
@@ -385,15 +385,15 @@ const KEYBOARD_STALE: Duration = Duration::from_millis(250);
 impl Keyboard {
     /// From the UI: the axes held right now.
     pub fn set(&self, axes: [f64; 5]) {
-        *self.axes.lock().unwrap() = axes;
-        *self.at.lock().unwrap() = Some(Instant::now());
+        *crate::sync::lock(&self.axes) = axes;
+        *crate::sync::lock(&self.at) = Some(Instant::now());
     }
 
     /// For the engines: the last axes, or neutral once the UI stopped refreshing them.
     pub fn read(&self) -> [f64; 5] {
-        match *self.at.lock().unwrap() {
+        match *crate::sync::lock(&self.at) {
             Some(at) if at.elapsed() > KEYBOARD_STALE => [0.0; 5],
-            _ => *self.axes.lock().unwrap(),
+            _ => *crate::sync::lock(&self.axes),
         }
     }
 
@@ -538,7 +538,7 @@ impl Session {
         self.shared.worker.start();
         if let Some(p) = &cfg.record_path {
             if !self.shared.worker.set_record_path(Some(p.clone())) {
-                let err = self.shared.worker.rec_error.lock().unwrap().clone();
+                let err = crate::sync::lock(&self.shared.worker.rec_error).clone();
                 self.shared
                     .log
                     .info(&format!("[error] grabación no iniciada: {err}"));
@@ -546,7 +546,7 @@ impl Session {
         }
         // Armado: los mandos no entran hasta 250 ms de neutral (lo aplica el hilo).
         {
-            let mut snap = self.shared.snapshot.lock().unwrap();
+            let mut snap = crate::sync::lock(&self.shared.snapshot);
             snap.awaiting_neutral = !cfg.dry;
         }
         self.shared.log.info(&format!(
@@ -560,39 +560,47 @@ impl Session {
         let shared = self.shared.clone();
         let stop = self.stop.clone();
         let probe = cfg.link_probe.clone();
-        self.handle = Some(
-            std::thread::Builder::new()
-                .name("cometa-session".into())
-                .spawn(move || run_engine(shared, stop, cfg))
-                .expect("spawn session thread"),
-        );
+        match std::thread::Builder::new()
+            .name("cometa-session".into())
+            .spawn(move || run_engine(shared, stop, cfg))
+        {
+            Ok(handle) => self.handle = Some(handle),
+            Err(e) => {
+                eprintln!("[sesión] no se pudo arrancar el hilo de sesión: {e}");
+                let mut snap = crate::sync::lock(&self.shared.snapshot);
+                snap.stage = Stage::Error;
+                snap.status_text = format!("no se pudo arrancar la sesión: {e}");
+            }
+        }
         if let Some(probe) = probe {
             let shared = self.shared.clone();
             let stop = self.stop.clone();
-            self.rf_handle = Some(
-                std::thread::Builder::new()
-                    .name("cometa-rf".into())
-                    .spawn(move || {
-                        let mut first = true;
-                        while !stop.load(Ordering::Relaxed) {
-                            let sample = probe();
-                            if let Some((sig, ch)) = sample {
-                                *shared.rf.lock().unwrap() = Some((Instant::now(), sig, ch));
-                            } else if first {
-                                *shared.rf.lock().unwrap() = Some((Instant::now(), None, None));
-                            }
-                            first = false;
-                            // Espera interrumpible por stop (como Event.wait del original).
-                            let t0 = Instant::now();
-                            while t0.elapsed() < Duration::from_secs_f64(RF_PROBE_PERIOD_S)
-                                && !stop.load(Ordering::Relaxed)
-                            {
-                                std::thread::sleep(Duration::from_millis(50));
-                            }
+            let spawned = std::thread::Builder::new()
+                .name("cometa-rf".into())
+                .spawn(move || {
+                    let mut first = true;
+                    while !stop.load(Ordering::Relaxed) {
+                        let sample = probe();
+                        if let Some((sig, ch)) = sample {
+                            *crate::sync::lock(&shared.rf) = Some((Instant::now(), sig, ch));
+                        } else if first {
+                            *crate::sync::lock(&shared.rf) = Some((Instant::now(), None, None));
                         }
-                    })
-                    .expect("spawn rf thread"),
-            );
+                        first = false;
+                        // Espera interrumpible por stop (como Event.wait del original).
+                        let t0 = Instant::now();
+                        while t0.elapsed() < Duration::from_secs_f64(RF_PROBE_PERIOD_S)
+                            && !stop.load(Ordering::Relaxed)
+                        {
+                            std::thread::sleep(Duration::from_millis(50));
+                        }
+                    }
+                });
+            match spawned {
+                Ok(handle) => self.rf_handle = Some(handle),
+                // La RF es solo informativa (señal/canal): sin ella la sesión sigue.
+                Err(e) => eprintln!("[sesión] no se pudo arrancar el sondeo de RF: {e}"),
+            }
         }
     }
 
@@ -605,7 +613,7 @@ impl Session {
             let _ = h.join();
         }
         self.shared.worker.stop();
-        let mut snap = self.shared.snapshot.lock().unwrap();
+        let mut snap = crate::sync::lock(&self.shared.snapshot);
         if snap.stage != Stage::Error {
             snap.stage = Stage::Disconnected;
             snap.status_text = "Desconectado".into();
@@ -620,11 +628,11 @@ impl Session {
     }
 
     pub fn snapshot(&self) -> Snapshot {
-        self.shared.snapshot.lock().unwrap().clone()
+        crate::sync::lock(&self.shared.snapshot).clone()
     }
 
     fn active_gain(&self) -> f64 {
-        let c = self.shared.controls.lock().unwrap();
+        let c = crate::sync::lock(&self.shared.controls);
         if c.sport_mode {
             SPORT_GAIN
         } else {
@@ -633,11 +641,13 @@ impl Session {
     }
 
     fn push(&self, action: Action) {
-        self.shared.controls.lock().unwrap().pending.push(action);
+        crate::sync::lock(&self.shared.controls)
+            .pending
+            .push(action);
     }
 
     fn set_status(&self, text: &str) {
-        self.shared.snapshot.lock().unwrap().status_text = text.to_string();
+        crate::sync::lock(&self.shared.snapshot).status_text = text.to_string();
     }
 
     // ------------------------------------------------------------------
@@ -645,7 +655,7 @@ impl Session {
     // ------------------------------------------------------------------
 
     pub fn set_dry(&self, dry: bool) {
-        self.shared.controls.lock().unwrap().dry = dry;
+        crate::sync::lock(&self.shared.controls).dry = dry;
         // El hilo aplica la transición (cancelaciones, neutral) en el siguiente tick.
         self.shared.log.info(if dry {
             "[modo] DRY (solo vídeo, sin vuelo)"
@@ -656,7 +666,7 @@ impl Session {
 
     pub fn toggle_sport(&self) {
         let g = {
-            let mut c = self.shared.controls.lock().unwrap();
+            let mut c = crate::sync::lock(&self.shared.controls);
             c.sport_mode = !c.sport_mode;
             if c.sport_mode {
                 SPORT_GAIN
@@ -664,7 +674,7 @@ impl Session {
                 c.base_gain
             }
         };
-        let sport = self.shared.controls.lock().unwrap().sport_mode;
+        let sport = crate::sync::lock(&self.shared.controls).sport_mode;
         self.shared.log.info(&format!(
             "[sticks] ganancia {} ({}%)",
             if sport { "SPORT" } else { "NORMAL" },
@@ -710,7 +720,7 @@ impl Session {
                     .to_string(),
             )
         } else if let Some(b) = &snap.batt {
-            let soc_limit = self.shared.controls.lock().unwrap().batt_land_soc;
+            let soc_limit = crate::sync::lock(&self.shared.controls).batt_land_soc;
             if b.soc <= soc_limit {
                 Some(format!(
                     "Despegue bloqueado: batería insuficiente ({}% ≤ {}%)",
@@ -724,18 +734,20 @@ impl Session {
         };
         if refusal.is_none() {
             if let Some(osd) = &snap.osd {
-                let c = self.shared.controls.lock().unwrap();
+                let c = crate::sync::lock(&self.shared.controls);
                 refusal = Self::gps_takeoff_refusal(&c, osd.sats, snap.gps_streak_s);
             }
         }
         if let Some(why) = refusal {
-            let mut s = self.shared.snapshot.lock().unwrap();
+            let mut s = crate::sync::lock(&self.shared.snapshot);
             s.status_text = why.clone();
             s.takeoff_refusal = why;
             self.shared.log.info("[vuelo] despegue bloqueado");
             return false;
         }
-        self.shared.snapshot.lock().unwrap().takeoff_refusal.clear();
+        crate::sync::lock(&self.shared.snapshot)
+            .takeoff_refusal
+            .clear();
         self.push(Action::Takeoff);
         true
     }
@@ -743,7 +755,7 @@ impl Session {
     /// Aterrizaje seguro por throttle mínimo sostenido. Sin exigir neutral ni control_ready;
     /// en SEGURO, solo con OSD positivo de motores en marcha.
     pub fn request_land(&self) {
-        let dry = self.shared.controls.lock().unwrap().dry;
+        let dry = crate::sync::lock(&self.shared.controls).dry;
         if let Some(why) = Session::land_refusal(dry, self.snapshot().motors_running()) {
             self.set_status(why);
             self.shared
@@ -773,7 +785,7 @@ impl Session {
             );
             return;
         }
-        let mut c = self.shared.controls.lock().unwrap();
+        let mut c = crate::sync::lock(&self.shared.controls);
         if !c.pending.iter().any(|a| matches!(a, Action::ForceLand)) {
             c.pending.push(Action::ForceLand);
         }
@@ -794,7 +806,7 @@ impl Session {
             return;
         }
         if !snap.home.map(|h| h.homepoint_set).unwrap_or(false) {
-            let why = if self.shared.controls.lock().unwrap().allow_no_gps_flight {
+            let why = if crate::sync::lock(&self.shared.controls).allow_no_gps_flight {
                 "RTH no disponible: vuelo sin GPS (no hay home point al que volver)"
             } else {
                 "RTH no disponible: no hay home point fijado (sin GPS)"
@@ -821,7 +833,7 @@ impl Session {
 
     pub fn set_gain(&self, gain: f64) {
         {
-            let mut c = self.shared.controls.lock().unwrap();
+            let mut c = crate::sync::lock(&self.shared.controls);
             c.base_gain = gain.clamp(0.1, 1.0);
         }
         self.shared.log.info(&format!(
@@ -838,7 +850,7 @@ impl Session {
         geofence_land: Option<bool>,
     ) {
         let summary = {
-            let mut c = self.shared.controls.lock().unwrap();
+            let mut c = crate::sync::lock(&self.shared.controls);
             if let Some(v) = batt_land_soc {
                 c.batt_land_soc = v.clamp(5, 40);
             }
@@ -861,7 +873,7 @@ impl Session {
 
     /// Gate GPS de despegue (F1.9): sats mínimos y ventana de estabilidad en caliente.
     pub fn set_gps_gate(&self, min_sats: u8, stable_s: f64) {
-        let mut c = self.shared.controls.lock().unwrap();
+        let mut c = crate::sync::lock(&self.shared.controls);
         c.gps_takeoff_min = min_sats;
         c.gps_stable_s = stable_s;
     }
@@ -869,18 +881,18 @@ impl Session {
     /// VUELO SIN GPS en caliente: el gate de posición se salta (RTH y geocerca
     /// quedan inoperativos sin home point).
     pub fn set_allow_no_gps_flight(&self, allow: bool) {
-        self.shared.controls.lock().unwrap().allow_no_gps_flight = allow;
+        crate::sync::lock(&self.shared.controls).allow_no_gps_flight = allow;
     }
 
     /// La UI tiene un diálogo o el menú abierto: el mando no debe ejecutar
     /// acciones de vuelo (Y/B/Vista) mientras el piloto responde a algo.
     pub fn set_ui_modal(&self, modal: bool) {
-        self.shared.controls.lock().unwrap().ui_modal = modal;
+        crate::sync::lock(&self.shared.controls).ui_modal = modal;
     }
 
     pub fn set_control_profile(&self, expo: f64, invert: [bool; 4], mode: u8, deadzone: f64) {
         let summary = {
-            let mut c = self.shared.controls.lock().unwrap();
+            let mut c = crate::sync::lock(&self.shared.controls);
             c.expo = expo.clamp(0.0, 0.6);
             c.invert = invert;
             c.control_mode = if mode == 1 { 1 } else { 2 };
@@ -909,7 +921,7 @@ impl Session {
 
     /// Activa/desactiva el volcado de telemetría a CSV (5 Hz).
     pub fn set_telemetry_csv(&self, path: Option<PathBuf>) {
-        self.shared.controls.lock().unwrap().csv_request = Some(path.clone());
+        crate::sync::lock(&self.shared.controls).csv_request = Some(path.clone());
         self.shared.log.info(&format!(
             "[tel] CSV {}",
             match path {
@@ -921,13 +933,13 @@ impl Session {
 
     /// Captura pcap del enlace UDP (Wireshark) en caliente.
     pub fn set_capture(&self, path: Option<PathBuf>) {
-        self.shared.controls.lock().unwrap().capture_request = Some(path);
+        crate::sync::lock(&self.shared.controls).capture_request = Some(path);
     }
 
     /// Grabación del stream HEVC crudo en caliente; False si no se pudo abrir.
     pub fn set_record_path(&self, path: Option<PathBuf>) -> bool {
         if !self.shared.worker.set_record_path(path.clone()) {
-            let err = self.shared.worker.rec_error.lock().unwrap().clone();
+            let err = crate::sync::lock(&self.shared.worker.rec_error).clone();
             self.shared
                 .log
                 .info(&format!("[error] grabación no iniciada: {err}"));
@@ -955,7 +967,7 @@ impl Session {
     /// Como máximo un evento fresco de D-pad (≤ 0,5 s) por llamada; los viejos se descartan.
     pub fn drain_dpad(&self) -> Vec<String> {
         let now = Instant::now();
-        let mut q = self.shared.dpad.lock().unwrap();
+        let mut q = crate::sync::lock(&self.shared.dpad);
         while let Some((ts, event)) = q.pop_front() {
             if now.duration_since(ts).as_secs_f64() <= 0.5 {
                 return vec![event];
@@ -1387,7 +1399,7 @@ fn run_engine(sh: Arc<Shared>, stop: Arc<AtomicBool>, cfg: SessionConfig) {
             .log
             .info(&format!("[warn] informe de vuelo no escrito: {e}")),
     }
-    let mut snap = sh.snapshot.lock().unwrap();
+    let mut snap = crate::sync::lock(&sh.snapshot);
     if snap.stage != Stage::Error {
         snap.stage = Stage::Disconnected;
         snap.status_text = "Desconectado".into();
@@ -1437,7 +1449,9 @@ impl Engine {
     }
 
     fn send_engage(&mut self) {
-        let serial = self.st.serial.clone().expect("serial before engage");
+        let Some(serial) = self.st.serial.clone() else {
+            return;
+        };
         self.send_wrapped(&sub02_frame(), 0xFFFF_FFFF, true);
         self.send_wrapped(&sub06_frame(&serial), 0xFFFF_FFFF, true);
         self.send_wrapped(&sub08_frame(&serial), 0xFFFF_FFFF, true);
@@ -1803,7 +1817,7 @@ impl Engine {
             return;
         };
         let active = {
-            let m = self.sh.media.lock().unwrap();
+            let m = crate::sync::lock(&self.sh.media);
             m.deadline.is_some() && seq == m.seq
         };
         if !active {
@@ -1829,7 +1843,7 @@ impl Engine {
         if sub == media::SUB_REPLY {
             if let Some(chunk) = media::parse_chunk(payload) {
                 let final_ = chunk.final_;
-                let mut m = self.sh.media.lock().unwrap();
+                let mut m = crate::sync::lock(&self.sh.media);
                 m.chunks.push(chunk);
                 if final_ {
                     m.done = true;
@@ -1928,7 +1942,7 @@ impl Engine {
     }
 
     fn track_gps(&mut self, osd: &Osd) {
-        let c = self.sh.controls.lock().unwrap();
+        let c = crate::sync::lock(&self.sh.controls);
         let (min_sats, window_s) = (c.gps_takeoff_min, c.gps_stable_s);
         drop(c);
         let ok = osd.sats >= 6;
@@ -2340,7 +2354,7 @@ impl Engine {
     /// Peticiones de CSV/captura/medios encoladas por la UI (el Link es del hilo).
     fn apply_control_requests(&mut self) {
         let (csv_req, cap_req) = {
-            let mut c = self.sh.controls.lock().unwrap();
+            let mut c = crate::sync::lock(&self.sh.controls);
             (c.csv_request.take(), c.capture_request.take())
         };
         if let Some(path) = csv_req {
@@ -2384,7 +2398,7 @@ impl Engine {
         }
         // MediaList: enviar la consulta y registrar el plazo.
         let pending_media = {
-            let mut c = self.sh.controls.lock().unwrap();
+            let mut c = crate::sync::lock(&self.sh.controls);
             let mut found = None;
             c.pending.retain(|a| {
                 if let Action::MediaList { reply, .. } = a {
@@ -2406,7 +2420,7 @@ impl Engine {
             let fr = DumlPacket::new(0x02, 0x01, seq, 0x40, 0x00, 0x26, query)
                 .encode()
                 .unwrap();
-            let mut m = self.sh.media.lock().unwrap();
+            let mut m = crate::sync::lock(&self.sh.media);
             m.seq = seq;
             m.chunks.clear();
             m.done = false;
@@ -2421,14 +2435,14 @@ impl Engine {
         }
         // Plazo de medios vencido o lista completa: liberar el slot y responder.
         let finish = {
-            let m = self.sh.media.lock().unwrap();
+            let m = crate::sync::lock(&self.sh.media);
             m.deadline
                 .map(|d| m.done || Instant::now() >= d)
                 .unwrap_or(false)
         };
         if finish {
             let (seq, chunks, reply) = {
-                let mut m = self.sh.media.lock().unwrap();
+                let mut m = crate::sync::lock(&self.sh.media);
                 m.deadline = None;
                 (m.seq, std::mem::take(&mut m.chunks), m.reply.take())
             };
@@ -2465,7 +2479,7 @@ impl Engine {
 
     /// Transición SEGURO↔ARMADO pedida por la UI: mismos efectos que set_dry del original.
     fn apply_dry_transition(&mut self) {
-        let dry = self.sh.controls.lock().unwrap().dry;
+        let dry = crate::sync::lock(&self.sh.controls).dry;
         if dry == self.st.prev_dry {
             return;
         }
@@ -2479,8 +2493,8 @@ impl Engine {
             self.st.takeoff_deadline = None;
             self.st.awaiting_neutral = false;
             self.reset_back_hold();
-            self.sh.dpad.lock().unwrap().clear();
-            let mut c = self.sh.controls.lock().unwrap();
+            crate::sync::lock(&self.sh.dpad).clear();
+            let mut c = crate::sync::lock(&self.sh.controls);
             c.pending.retain(|a| match a {
                 Action::GoHome => false,
                 Action::Land | Action::ForceLand => keep,
@@ -2492,12 +2506,12 @@ impl Engine {
     }
 
     fn arm_after_neutral(&mut self) {
-        let dry = self.sh.controls.lock().unwrap().dry;
+        let dry = crate::sync::lock(&self.sh.controls).dry;
         self.st.awaiting_neutral = !dry;
         self.st.neutral_since = None;
         self.st.prev_buttons = 0;
         self.reset_back_hold();
-        self.sh.dpad.lock().unwrap().clear();
+        crate::sync::lock(&self.sh.dpad).clear();
     }
 
     fn reset_back_hold(&mut self) {
@@ -2534,7 +2548,7 @@ impl Engine {
             // request_force_land del original: encola sin exigir neutral.
             let snap = self.snapshot_now();
             if !(snap.dry && !snap.motors_running()) {
-                let mut c = self.sh.controls.lock().unwrap();
+                let mut c = crate::sync::lock(&self.sh.controls);
                 if !c.pending.iter().any(|a| matches!(a, Action::ForceLand)) {
                     c.pending.push(Action::ForceLand);
                 }
@@ -2544,7 +2558,7 @@ impl Engine {
 
     fn pad_edges(&mut self, pressed: u16) {
         let now = Instant::now();
-        let mut q = self.sh.dpad.lock().unwrap();
+        let mut q = crate::sync::lock(&self.sh.dpad);
         for (mask, name) in [
             (XINPUT_DPAD_UP, "up"),
             (XINPUT_DPAD_DOWN, "down"),
@@ -2664,7 +2678,7 @@ impl Engine {
                 self.st.prev_buttons = p.buttons;
                 if pressed & XINPUT_START != 0 {
                     self.log("[mando] Menú (Start) → sport");
-                    let mut c = self.sh.controls.lock().unwrap();
+                    let mut c = crate::sync::lock(&self.sh.controls);
                     c.sport_mode = !c.sport_mode;
                     let g = if c.sport_mode {
                         SPORT_GAIN
@@ -2679,7 +2693,7 @@ impl Engine {
                         (g * 100.0) as i64
                     ));
                 }
-                let ui_modal = self.sh.controls.lock().unwrap().ui_modal;
+                let ui_modal = crate::sync::lock(&self.sh.controls).ui_modal;
                 if ui_modal {
                     // El piloto está respondiendo a un diálogo: los botones de
                     // vuelo no pueden actuar a ciegas.
@@ -2716,7 +2730,7 @@ impl Engine {
             .map(|o| !o.motors_running())
             .unwrap_or(false);
         let (dry, landing_active, expo, deadzone, invert, control_mode, gain, batt_land_soc) = {
-            let c = self.sh.controls.lock().unwrap();
+            let c = crate::sync::lock(&self.sh.controls);
             (
                 c.dry,
                 self.st.landing_active,
@@ -2830,7 +2844,7 @@ impl Engine {
                 .map(|t| t.elapsed().as_secs() as u32)
                 .unwrap_or(0);
             let why = {
-                let c = self.sh.controls.lock().unwrap();
+                let c = crate::sync::lock(&self.sh.controls);
                 Session::gps_refusal_ignoring_mode(&c, osd.sats, streak_s)
             };
             if let Some(why) = why {
@@ -2848,7 +2862,7 @@ impl Engine {
         // Orden nueva del piloto: se olvida el rechazo anterior y se reintenta.
         self.st.takeoff_refused = false;
         let snap = self.snapshot_now();
-        let dry = self.sh.controls.lock().unwrap().dry;
+        let dry = crate::sync::lock(&self.sh.controls).dry;
         if dry {
             self.st.status_text = "SEGURO activo: quítalo para despegar".into();
             self.st.takeoff_refusal = self.st.status_text.clone();
@@ -2870,7 +2884,7 @@ impl Engine {
             return;
         }
         if let Some(b) = &self.st.batt {
-            let batt_land_soc = self.sh.controls.lock().unwrap().batt_land_soc;
+            let batt_land_soc = crate::sync::lock(&self.sh.controls).batt_land_soc;
             if b.soc <= batt_land_soc {
                 self.st.status_text = format!(
                     "Despegue bloqueado: batería insuficiente ({}% ≤ {}%)",
@@ -2891,7 +2905,7 @@ impl Engine {
                 .map(|t| t.elapsed().as_secs() as u32)
                 .unwrap_or(0);
             let why = {
-                let c = self.sh.controls.lock().unwrap();
+                let c = crate::sync::lock(&self.sh.controls);
                 Session::gps_takeoff_refusal(&c, osd.sats, streak_s)
             };
             if let Some(why) = why {
@@ -2917,7 +2931,7 @@ impl Engine {
     }
 
     fn request_land_internal(&mut self) {
-        let dry = self.sh.controls.lock().unwrap().dry;
+        let dry = crate::sync::lock(&self.sh.controls).dry;
         if let Some(why) = Session::land_refusal(dry, self.motors_running()) {
             self.st.status_text = why.into();
             self.log("[vuelo] aterrizaje bloqueado: SEGURO sin motores en marcha en el OSD");
@@ -2925,12 +2939,14 @@ impl Engine {
         }
         self.st.takeoff_deadline = None;
         self.st.pilot_descent_at = Some(Instant::now());
-        self.sh.controls.lock().unwrap().pending.push(Action::Land);
+        crate::sync::lock(&self.sh.controls)
+            .pending
+            .push(Action::Land);
     }
 
     fn process_pending_actions(&mut self, now: Instant) {
         let actions: Vec<Action> = {
-            let mut c = self.sh.controls.lock().unwrap();
+            let mut c = crate::sync::lock(&self.sh.controls);
             std::mem::take(&mut c.pending)
         };
         for act in actions {
@@ -2949,7 +2965,7 @@ impl Engine {
                     ));
                 }
                 Action::GoHome => {
-                    if self.sh.controls.lock().unwrap().dry {
+                    if crate::sync::lock(&self.sh.controls).dry {
                         self.log("[vuelo] RTH descartado: SEGURO activado antes de ejecutarlo");
                         continue;
                     }
@@ -2961,7 +2977,7 @@ impl Engine {
                     self.log("[vuelo] → RTH (0x03/0x2a:06)");
                 }
                 Action::Land | Action::ForceLand => {
-                    let dry = self.sh.controls.lock().unwrap().dry;
+                    let dry = crate::sync::lock(&self.sh.controls).dry;
                     // Misma precondición que la orden: si SEGURO cambió entre pedirla y
                     // ejecutarla, se descarta con el mismo texto que vería el piloto.
                     if Session::land_refusal(dry, self.motors_running()).is_some() {
@@ -3081,7 +3097,7 @@ impl Engine {
             return;
         }
         let snap = self.snapshot_now();
-        let dry = self.sh.controls.lock().unwrap().dry;
+        let dry = crate::sync::lock(&self.sh.controls).dry;
         let streak_s = self
             .st
             .gps_good_since
@@ -3090,7 +3106,7 @@ impl Engine {
         // Revalida con la MISMA regla que el inicio: si el piloto sube el mínimo
         // o los sats caen, los reintentos se cortan igual que al principio.
         let gps_why = snap.osd.as_ref().and_then(|o| {
-            let c = self.sh.controls.lock().unwrap();
+            let c = crate::sync::lock(&self.sh.controls);
             Session::gps_takeoff_refusal(&c, o.sats, streak_s)
         });
         if dry {
@@ -3197,7 +3213,7 @@ impl Engine {
         }
         let errs = self.sh.worker.stats.decode_errors.load(Ordering::Relaxed);
         if errs > self.st.last_decode_errors {
-            let last = self.sh.worker.stats.last_error.lock().unwrap().clone();
+            let last = crate::sync::lock(&self.sh.worker.stats.last_error).clone();
             self.log(&format!(
                 "[video] errores de decodificación acumulados: {errs} (último: {})",
                 if last.is_empty() { "-" } else { &last }
@@ -3225,7 +3241,7 @@ impl Engine {
             }
         }
         let (dry, batt_land_soc, geofence_alt_m, geofence_dist_m, geofence_land) = {
-            let c = self.sh.controls.lock().unwrap();
+            let c = crate::sync::lock(&self.sh.controls);
             (
                 c.dry,
                 c.batt_land_soc,
@@ -3403,7 +3419,7 @@ impl Engine {
     }
 
     fn rf_text(&self, now: Instant) -> String {
-        let rf = self.sh.rf.lock().unwrap();
+        let rf = crate::sync::lock(&self.sh.rf);
         let Some((t, sig, ch)) = *rf else {
             return String::new();
         };
@@ -3768,7 +3784,7 @@ impl Engine {
 
     fn build_snapshot(&mut self, now: Instant) -> Snapshot {
         let link_health = self.link_health(now);
-        let c = self.sh.controls.lock().unwrap();
+        let c = crate::sync::lock(&self.sh.controls);
         let gain = if c.sport_mode {
             SPORT_GAIN
         } else {
@@ -3893,7 +3909,7 @@ impl Engine {
 
     fn publish_snapshot(&mut self) {
         let snap = self.build_snapshot(Instant::now());
-        *self.sh.snapshot.lock().unwrap() = snap;
+        *crate::sync::lock(&self.sh.snapshot) = snap;
     }
 }
 

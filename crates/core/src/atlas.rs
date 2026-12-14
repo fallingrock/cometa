@@ -1,5 +1,7 @@
 //! Explicit, bounded offline sheets. No online requests while browsing a map.
 pub mod cartography;
+pub mod dem;
+pub mod mosaic;
 pub mod packs;
 use futures::StreamExt as _;
 use serde::{Deserialize, Serialize};
@@ -462,6 +464,26 @@ pub fn delete_sheet(dir: &Path, sheet: &Sheet) -> Result<(), String> {
         Err("Hoja no encontrada".into())
     }
 }
+/// Official EPSG:3857 WKT (ESRI flavour), written next to every export.
+pub const PRJ_3857: &str = "PROJCS[\"WGS 84 / Pseudo-Mercator\",GEOGCS[\"WGS 84\",DATUM[\"WGS_1984\",SPHEROID[\"WGS 84\",6378137,298.257223563,AUTHORITY[\"EPSG\",\"7030\"]],AUTHORITY[\"EPSG\",\"6326\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]],AUTHORITY[\"EPSG\",\"4326\"]],PROJECTION[\"Mercator_1SP\"],PARAMETER[\"central_meridian\",0],PARAMETER[\"scale_factor\",1],PARAMETER[\"false_easting\",0],PARAMETER[\"false_northing\",0],UNIT[\"metre\",1,AUTHORITY[\"EPSG\",\"9001\"]],AXIS[\"X\",EAST],AXIS[\"Y\",NORTH],AUTHORITY[\"EPSG\",\"3857\"]]";
+/// QGIS-ready sidecars: `.pgw`/`.jgw` world file (EPSG:3857 affine) + `.prj`.
+/// Affine: px_m, 0, 0, -px_m, x0 + px_m/2, y1 - px_m/2 with x0/y1 the sheet's
+/// west/north edge in Web Mercator metres.
+fn write_world_sidecars(out_path: &Path, sheet: &Sheet) -> Result<(), String> {
+    let px_m = sheet.span / sheet.width.max(1) as f64;
+    let [cx, cy] = sheet.center;
+    let half = sheet.span / 2.;
+    let world = format!(
+        "{px_m:.10}\n0.0\n0.0\n-{px_m:.10}\n{:.10}\n{:.10}\n",
+        cx - half + px_m / 2.,
+        cy + half - px_m / 2.
+    );
+    std::fs::write(out_path.with_extension("pgw"), world.as_bytes()).map_err(|e| e.to_string())?;
+    std::fs::write(out_path.with_extension("jgw"), world.as_bytes()).map_err(|e| e.to_string())?;
+    std::fs::write(out_path.with_extension("prj"), PRJ_3857.as_bytes())
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
 pub fn export_sheet(
     dir: &Path,
     sheet: &Sheet,
@@ -484,6 +506,7 @@ pub fn export_sheet(
     let bytes = buf.into_inner();
     let len = bytes.len() as u64;
     std::fs::write(out_path, bytes).map_err(|e| e.to_string())?;
+    write_world_sidecars(out_path, sheet)?;
     Ok(len)
 }
 pub fn default_exports_dir(maps_dir: &Path) -> PathBuf {
@@ -771,6 +794,20 @@ mod tests {
         let out_jpg = dir.join("exports").join("sheet.jpg");
         export_sheet(&dir, &s, &out_jpg, SheetFormat::Jpeg).unwrap();
         assert_eq!(image::open(&out_jpg).unwrap().dimensions(), (512, 512));
+        // EPSG:3857 sidecars: world file + .prj next to each export.
+        let px_m = 12_000. / 512.;
+        let [cx, cy] = s.center;
+        let expected = format!(
+            "{px_m:.10}\n0.0\n0.0\n-{px_m:.10}\n{:.10}\n{:.10}\n",
+            cx - 6_000. + px_m / 2.,
+            cy + 6_000. - px_m / 2.
+        );
+        for ext in ["pgw", "jgw"] {
+            let sidecar = dir.join("exports").join(format!("sheet.{ext}"));
+            assert_eq!(std::fs::read_to_string(&sidecar).unwrap(), expected);
+        }
+        let prj = std::fs::read_to_string(dir.join("exports").join("sheet.prj")).unwrap();
+        assert!(prj.contains("Pseudo-Mercator") && prj.contains("3857"));
         assert_eq!(default_exports_dir(&dir), dir.join("exports"));
         std::fs::remove_dir_all(&dir).ok();
     }

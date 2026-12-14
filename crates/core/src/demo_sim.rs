@@ -2254,7 +2254,7 @@ impl Feed {
                     let t0 = Instant::now();
                     let p = *pose.lock().unwrap_or_else(|e| e.into_inner());
                     let frame = render(&p, size.0, size.1, photo.as_ref(), world);
-                    *worker.frame_slot.lock().unwrap() = Some(frame);
+                    *crate::sync::lock(&worker.frame_slot) = Some(frame);
                     std::thread::sleep(Duration::from_millis(33).saturating_sub(t0.elapsed()));
                 }
             })

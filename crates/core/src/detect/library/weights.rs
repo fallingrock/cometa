@@ -275,6 +275,50 @@ pub fn activate(w: Weight) -> Result<(), String> {
     local.active = w.key.into();
     local.save(&dir, w.id)
 }
+
+/// Borra el peso descargado de `w`: su `.onnx` local y su recibo. Si era el
+/// activo, pasa el testigo a otro peso instalado o deja el modelo sin selección.
+pub fn remove(w: Weight) -> Result<(), String> {
+    remove_in(&manifest::models_dir(), w)
+}
+
+pub fn remove_in(dir: &Path, w: Weight) -> Result<(), String> {
+    if !SOURCES.contains(&w.id) {
+        return Err(INVALID.into());
+    }
+    let mut local = Local::read(dir, w.id);
+    // La ruta sale del recibo (si lo hay) o del manifiesto del peso por defecto.
+    let file = local.spec(w).map(|s| dir.join(&s.file));
+    local.entries.retain(|r| r.key != w.key);
+    if let Some(path) = file {
+        match std::fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("no se pudo borrar {}: {e}", path.display())),
+        }
+    }
+    if local.active == w.key {
+        local.active = weights(w.id)
+            .filter(|&other| other != w)
+            .find(|other| {
+                local
+                    .spec(*other)
+                    .is_some_and(|s| dir.join(&s.file).is_file())
+            })
+            .map(|other| other.key.to_string())
+            .unwrap_or_default();
+    }
+    let manifest_path = dir.join(format!("{}.weights.json", w.id));
+    if local.entries.is_empty() && local.active.is_empty() {
+        match std::fs::remove_file(&manifest_path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(err(e)),
+        }
+        return Ok(());
+    }
+    local.save(dir, w.id)
+}
 pub(super) fn select_import(dir: &Path, s: &ModelSpec) -> Result<(), String> {
     let Some(w) = source(&s.id) else {
         return Ok(());
@@ -462,6 +506,89 @@ mod tests {
         assert!(selects(false, "s", s), "updating the size in use");
         assert!(!selects(false, "n", s));
     }
+    /// Monta dos pesos instalados del modelo RGB (`n` y `s`) en `dir` y los deja
+    /// activos según `active`. Devuelve sus rutas .onnx.
+    fn install_two(dir: &Path, active: &str) -> (Weight, Weight) {
+        let n = source(RGB).unwrap();
+        let s = weights(RGB).nth(1).unwrap();
+        let receipt = |w: Weight, byte: char| Receipt {
+            key: w.key.into(),
+            revision: byte.to_string().repeat(40),
+            sha256: byte.to_string().repeat(64),
+            size: 10,
+        };
+        let mut local = Local::read(dir, RGB);
+        for (w, byte) in [(n, 'a'), (s, 'b')] {
+            let r = receipt(w, byte);
+            let spec = w.spec(&r).unwrap();
+            std::fs::write(dir.join(&spec.file), b"0123456789").unwrap();
+            local.entries.retain(|e| e.key != w.key);
+            local.entries.push(r);
+        }
+        local.active = active.into();
+        local.save(dir, RGB).unwrap();
+        (n, s)
+    }
+
+    #[test]
+    fn removing_an_inactive_weight_keeps_the_active_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let (n, s) = install_two(dir.path(), "n");
+        let installed = inventory(dir.path());
+        assert_eq!(installed.len(), 2);
+        remove_in(dir.path(), s).unwrap();
+        let installed = inventory(dir.path());
+        assert_eq!(
+            installed.len(),
+            1,
+            "{:?}",
+            installed.iter().map(|i| i.weight.key).collect::<Vec<_>>()
+        );
+        assert_eq!(installed[0].weight, n);
+        assert!(installed[0].active);
+        let local = Local::read(dir.path(), RGB);
+        assert_eq!(local.active, n.key);
+        assert!(local.entry(s).is_none());
+    }
+
+    #[test]
+    fn removing_the_active_weight_falls_back_to_another_installed_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let (n, s) = install_two(dir.path(), "s");
+        remove_in(dir.path(), s).unwrap();
+        let local = Local::read(dir.path(), RGB);
+        assert_eq!(local.active, n.key, "el testigo pasa al peso que queda");
+        let resolved = resolve(dir.path(), &super::super::rgb_spec());
+        assert_eq!(resolved.and_then(|m| m.sha256), Some("a".repeat(64)));
+    }
+
+    #[test]
+    fn removing_the_only_active_weight_clears_selection_and_manifest() {
+        let dir = tempfile::tempdir().unwrap();
+        let (n, _) = install_two(dir.path(), "s");
+        remove_in(dir.path(), n).unwrap(); // inactivo: sigue habiendo `s`
+        let s = weights(RGB).nth(1).unwrap();
+        remove_in(dir.path(), s).unwrap(); // ahora sí el único que quedaba
+        assert!(inventory(dir.path()).is_empty());
+        assert!(!dir.path().join(format!("{RGB}.weights.json")).exists());
+    }
+
+    #[test]
+    fn removing_a_weight_that_was_never_downloaded_is_clean() {
+        let dir = tempfile::tempdir().unwrap();
+        let n = source(RGB).unwrap();
+        // Sin manifiesto ni archivo: no es error y no crea restos.
+        remove_in(dir.path(), n).unwrap();
+        assert!(!dir.path().join(format!("{RGB}.weights.json")).exists());
+        // Con el otro peso instalado, el activo cae al que queda.
+        let (n, s) = install_two(dir.path(), "s");
+        remove_in(dir.path(), n).unwrap();
+        assert_eq!(Local::read(dir.path(), RGB).active, s.key);
+        // Repetir el borrado del ya borrado sigue siendo idempotente.
+        remove_in(dir.path(), n).unwrap();
+        assert_eq!(inventory(dir.path()).len(), 1);
+    }
+
     #[test]
     fn empty_install_and_optimistic_advice() {
         let dir = tempfile::tempdir().unwrap();

@@ -3,7 +3,7 @@
 
 use egui::{
     Align2, Color32, CornerRadius, FontId, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind,
-    Ui, Vec2,
+    Ui, UiBuilder, Vec2,
 };
 
 use crate::theme::*;
@@ -252,13 +252,21 @@ pub fn touch_icon(
 }
 
 /// Chip de estado: ancho según el texto, alto fijo, tono por significado.
+/// En un hueco estrecho se recorta con elipsis y tooltip: nunca una astilla
+/// ilegible de menos de 48 px.
 pub fn chip(ui: &mut Ui, text: &str, tone: Tone, height: f32, font: FontId) -> Response {
     let text_localized = crate::i18n::render(text);
     let text = text_localized.as_ref();
     let galley = ui
         .painter()
         .layout_no_wrap(text.to_string(), font.clone(), tone.fg());
-    let size = Vec2::new((galley.size().x + 20.0).min(ui.available_width()), height);
+    // CLIP-2: el mínimo de 48 px evita astillas ilegibles cuando casi no hay sitio.
+    let size = Vec2::new(
+        (galley.size().x + 20.0)
+            .min(ui.available_width().max(48.0))
+            .max(48.0),
+        height,
+    );
     let (rect, resp) = ui.allocate_exact_size(size, Sense::hover());
     let (fill, line, fg) = tone.colors();
     let shown = elide(ui, text, &font, (rect.width() - 16.0).max(0.0));
@@ -338,10 +346,17 @@ pub fn nav_item(
         17.0,
         fg,
     );
+    // El título se elide contra el ancho del atajo: una etiqueta larga de DE/RU
+    // nunca entra en zona del atajo «F5».
+    let shortcut_w = p
+        .layout_no_wrap(shortcut.to_string(), mono(FONT_LABEL), MUT)
+        .size()
+        .x;
+    let title_max = (rect.width() - 37.0 - shortcut_w - 16.0).max(24.0);
     p.text(
         rect.left_center() + Vec2::new(37.0, 0.0),
         Align2::LEFT_CENTER,
-        title,
+        elide(ui, title, &medium(FONT_BODY), title_max),
         if selected {
             head(FONT_BODY)
         } else {
@@ -460,11 +475,16 @@ pub fn stepper_enabled(
     let label = label_localized.as_ref();
     let hint_localized = crate::i18n::render(hint);
     let hint = hint_localized.as_ref();
+    // La barra de scroll del panel reduce el ancho útil real: descontamos su
+    // hueco para que el último «+» nunca quede cortado por el borde derecho.
+    let usable = (ui.available_width() - ui.spacing().scroll.bar_width - SPACE_1).max(120.0);
+    let control_w = (usable * 0.48).min(340.0);
     let mut changed = None;
     // Ancho: etiqueta a la izquierda y control a la derecha (como `switch`);
-    // estrecho: apilado.
-    let wide = ui.available_width() >= 480.0;
-    let control_w = (ui.available_width() * 0.48).min(340.0);
+    // estrecho: apilado. El control va junto a la etiqueta solo si caben los
+    // dos: forzar 120 px de etiqueta junto a un control ancho desbordaba la
+    // tarjeta de 340 px.
+    let wide = usable >= control_w + 150.0;
     let text = |ui: &mut Ui| {
         ui.label(
             egui::RichText::new(label)
@@ -483,11 +503,15 @@ pub fn stepper_enabled(
         ui.horizontal(|ui| {
             let h = TOUCH_MIN;
             let bw = TOUCH_MIN;
+            // `control_w` es el ancho TOTAL del control (−, valor, +); los dos
+            // botones y sus huecos ya consumen parte, así que el valor recibe el
+            // resto. Antes se restaba dos veces y los +/− se salían del marco.
             let avail = if wide {
                 control_w
             } else {
                 ui.available_width()
             };
+            let inner_w = (avail - 2.0 * (bw + ui.spacing().item_spacing.x)).max(40.0);
             if touch(
                 ui,
                 Vec2::new(bw, h),
@@ -504,10 +528,7 @@ pub fn stepper_enabled(
                 changed = Some((value - step).clamp(lo, hi));
             }
             let (rect, resp) = ui.allocate_exact_size(
-                Vec2::new(
-                    (avail - 2.0 * (bw + ui.spacing().item_spacing.x)).max(40.0),
-                    h,
-                ),
+                Vec2::new(inner_w, h),
                 if enabled {
                     Sense::click_and_drag()
                 } else {
@@ -582,7 +603,7 @@ pub fn stepper_enabled(
     };
     if wide {
         ui.horizontal(|ui| {
-            let tw = (ui.available_width() - control_w - ui.spacing().item_spacing.x).max(120.0);
+            let tw = (ui.available_width() - control_w - ui.spacing().item_spacing.x).max(40.0);
             ui.allocate_ui_with_layout(
                 Vec2::new(tw, TOUCH_MIN),
                 egui::Layout::top_down(egui::Align::Min),
@@ -651,14 +672,32 @@ pub fn switch(ui: &mut Ui, label: &str, hint: &str, value: bool) -> Option<bool>
     let label = label_localized.as_ref();
     let hint_localized = crate::i18n::render(hint);
     let hint = hint_localized.as_ref();
+    // La fila mide: los hints largos de DE/RU envuelven a dos líneas sin sacar
+    // el carril del interruptor de su columna ni cortar el texto. Con sitio de
+    // sobra, el alto es el táctil estándar.
+    let w = 88.0;
+    let text_w = (ui.available_width() - w - ui.spacing().item_spacing.x).max(120.0);
+    let line_h = ui
+        .fonts_mut(|f| f.row_height(&proportional(FONT_SMALL)))
+        .max(ui.fonts_mut(|f| f.row_height(&medium(FONT_BODY))));
+    let rows = 1.0
+        + if hint.is_empty() {
+            0.0
+        } else {
+            (ui.painter()
+                .layout_no_wrap(hint.to_string(), proportional(FONT_SMALL), MUT)
+                .size()
+                .x
+                / text_w.max(1.0))
+            .ceil()
+        };
+    let height = (rows * line_h + if rows > 1.0 { SPACE_1 } else { 0.0 }).max(TOUCH_MIN);
     ui.horizontal(|ui| {
-        let w = 88.0;
-        let width = (ui.available_width() - w - ui.spacing().item_spacing.x).max(120.0);
         ui.allocate_ui_with_layout(
-            Vec2::new(width, TOUCH_MIN),
+            Vec2::new(text_w, height),
             egui::Layout::top_down(egui::Align::Min),
             |ui| {
-                ui.set_width(width);
+                ui.set_width(text_w);
                 ui.spacing_mut().item_spacing.y = SPACE_1;
                 ui.label(
                     egui::RichText::new(label)
@@ -674,7 +713,7 @@ pub fn switch(ui: &mut Ui, label: &str, hint: &str, value: bool) -> Option<bool>
                 }
             },
         );
-        let (r, resp) = ui.allocate_exact_size(Vec2::new(w, TOUCH_MIN), Sense::click());
+        let (r, resp) = ui.allocate_exact_size(Vec2::new(w, height), Sense::click());
         resp.widget_info(|| {
             egui::WidgetInfo::selected(egui::Role::Switch, ui.is_enabled(), value, label)
         });
@@ -732,6 +771,7 @@ pub fn segmented_sized<T: Copy + PartialEq>(
 ) -> Option<T> {
     let mut picked = None;
     ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().interact_size.y = item_h;
         for (label, val) in options {
             let kind = if *val == value {
                 Kind::Selected
@@ -744,7 +784,7 @@ pub fn segmented_sized<T: Copy + PartialEq>(
                 label,
                 "",
                 kind,
-                11.0,
+                FONT_LABEL,
                 0.0,
                 true,
             )
@@ -754,7 +794,7 @@ pub fn segmented_sized<T: Copy + PartialEq>(
             }
         }
     });
-    ui.add_space(6.0);
+    ui.add_space(SPACE_2);
     picked
 }
 
@@ -1042,6 +1082,114 @@ pub fn icon(painter: &egui::Painter, name: &str, center: Pos2, size: f32, color:
         "ring" => {
             painter.circle_stroke(center, 9.0 * k, Stroke::new(lw.max(1.0), color));
         }
+        "fullscreen" => {
+            for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+                painter.add(Shape::line(
+                    vec![
+                        p(12.0 + dx * 9.0, 12.0 + dy * 3.0),
+                        p(12.0 + dx * 9.0, 12.0 + dy * 9.0),
+                        p(12.0 + dx * 3.0, 12.0 + dy * 9.0),
+                    ],
+                    stroke,
+                ));
+            }
+        }
+        "layers" => {
+            painter.add(Shape::closed_line(
+                vec![p(12.0, 3.0), p(21.0, 8.0), p(12.0, 13.0), p(3.0, 8.0)],
+                stroke,
+            ));
+            painter.add(Shape::line(
+                vec![p(4.5, 12.0), p(12.0, 16.0), p(19.5, 12.0)],
+                stroke,
+            ));
+            painter.add(Shape::line(
+                vec![p(4.5, 16.5), p(12.0, 20.5), p(19.5, 16.5)],
+                stroke,
+            ));
+        }
+        "route" => {
+            painter.circle_stroke(p(5.5, 18.5), 2.5 * k, stroke);
+            painter.circle_stroke(p(18.5, 5.5), 2.5 * k, stroke);
+            painter.add(Shape::line(
+                vec![p(7.0, 16.5), p(10.0, 12.0), p(14.0, 12.0), p(17.0, 7.5)],
+                stroke,
+            ));
+        }
+        "terrain" => {
+            painter.add(Shape::line(
+                vec![p(2.0, 19.0), p(9.0, 8.0), p(14.0, 15.5)],
+                stroke,
+            ));
+            painter.add(Shape::line(
+                vec![p(12.0, 19.0), p(16.5, 11.0), p(22.0, 19.0), p(2.0, 19.0)],
+                stroke,
+            ));
+        }
+        "compare" => {
+            painter.circle_stroke(p(7.5, 12.0), 5.0 * k, stroke);
+            painter.circle_stroke(p(16.5, 12.0), 5.0 * k, stroke);
+        }
+        "forest" => {
+            painter.add(Shape::closed_line(
+                vec![
+                    p(12.0, 2.5),
+                    p(17.5, 11.0),
+                    p(14.5, 11.0),
+                    p(19.0, 17.5),
+                    p(5.0, 17.5),
+                    p(9.5, 11.0),
+                    p(6.5, 11.0),
+                ],
+                stroke,
+            ));
+            painter.line_segment([p(12.0, 17.5), p(12.0, 21.5)], stroke);
+        }
+        "play" => {
+            painter.add(Shape::convex_polygon(
+                vec![p(8.0, 5.0), p(19.0, 12.0), p(8.0, 19.0)],
+                color,
+                Stroke::NONE,
+            ));
+        }
+        "pause" => {
+            painter.line_segment([p(9.0, 6.0), p(9.0, 18.0)], stroke);
+            painter.line_segment([p(15.0, 6.0), p(15.0, 18.0)], stroke);
+        }
+        "sound" => {
+            painter.add(Shape::closed_line(
+                vec![
+                    p(4.0, 9.5),
+                    p(8.0, 9.5),
+                    p(13.0, 5.0),
+                    p(13.0, 19.0),
+                    p(8.0, 14.5),
+                    p(4.0, 14.5),
+                ],
+                stroke,
+            ));
+            let mut pts = Vec::new();
+            for i in 0..=8 {
+                let t = i as f32 / 8.0;
+                let a = -0.55 + 1.1 * t;
+                pts.push(p(15.0 + 6.5 * a.cos(), 12.0 - 6.5 * a.sin()));
+            }
+            painter.add(Shape::line(pts, stroke));
+        }
+        "battery" => {
+            painter.rect_stroke(
+                Rect::from_min_max(p(3.0, 8.0), p(19.0, 16.0)),
+                CornerRadius::same((2.0 * k) as u8),
+                Stroke::new(lw.max(1.2), color),
+                StrokeKind::Inside,
+            );
+            painter.line_segment([p(20.5, 10.5), p(20.5, 13.5)], stroke);
+            painter.rect_filled(
+                Rect::from_min_max(p(5.5, 10.0), p(9.5, 14.0)),
+                CornerRadius::same((1.0 * k) as u8),
+                color,
+            );
+        }
         _ => {}
     }
 }
@@ -1146,6 +1294,364 @@ pub fn logo(painter: &egui::Painter, center: Pos2, size: f32) {
         points.to_vec(),
         Stroke::new((size * 0.055).max(1.1), MUT),
     ));
+}
+
+/// Pestañas subordinadas de la cabecera (estilo `Tab::Settings`): etiquetas
+/// medidas y repartidas por el ancho disponible. Si no caben en una línea se
+/// envuelven con elipsis y tooltip, y en ventanas muy estrechas van en una
+/// barra fina con scroll lateral: ninguna pestaña se recorta ni colisiona ni
+/// a 960×600 en alemán o ruso.
+pub fn sub_tabs<T: Copy + PartialEq>(ui: &mut Ui, items: &[(&str, T)], active: T) -> Option<T> {
+    let width = ui.available_width();
+    let narrow = width < items.len() as f32 * 96.0;
+    let mut picked = None;
+    let mut draw = |ui: &mut Ui, spread: bool, width: f32| {
+        // Mide todas las etiquetas primero; el sobrante se reparte si hay sitio.
+        let fonts: Vec<FontId> = items
+            .iter()
+            .map(|(_, value)| {
+                if *value == active {
+                    head(FONT_BODY)
+                } else {
+                    medium(FONT_SMALL)
+                }
+            })
+            .collect();
+        let natural: Vec<f32> = items
+            .iter()
+            .enumerate()
+            .map(|(i, (label, _))| {
+                let text = crate::i18n::t(label).to_string();
+                ui.painter()
+                    .layout_no_wrap(text, fonts[i].clone(), TXT)
+                    .size()
+                    .x
+                    + 24.0
+            })
+            .collect();
+        let sum: f32 = natural.iter().sum();
+        let share = if spread && !items.is_empty() {
+            ((width - sum) / items.len() as f32).max(0.0)
+        } else {
+            0.0
+        };
+        ui.spacing_mut().item_spacing.x = SPACE_1;
+        let start_y = ui.cursor().min.y;
+        let mut x = ui.cursor().min.x;
+        for (i, (label, value)) in items.iter().enumerate() {
+            // Mínimo táctil por pestaña cuando hay holgura; apretado, cada una
+            // guarda al menos su texto.
+            let w = if spread {
+                (natural[i] + share).max(56.0)
+            } else {
+                natural[i]
+            };
+            let selected = *value == active;
+            let text = crate::i18n::t(label);
+            // allocate_exact_size apila en vertical dentro de un scope de ancho
+            // fijo; colocamos el rect a mano para que queden en FILA.
+            let rect = Rect::from_min_size(Pos2::new(x, start_y), Vec2::new(w, CONTROL_H_SM));
+            let resp = ui.allocate_rect(rect, Sense::click());
+            x += w + SPACE_1;
+            resp.widget_info(|| {
+                egui::WidgetInfo::selected(egui::Role::Tab, ui.is_enabled(), selected, text)
+            });
+            let hovered = resp.hovered();
+            let focused = resp.has_focus();
+            let clicked = resp.clicked();
+            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+            let p = ui.painter_at(rect);
+            if selected || hovered || focused {
+                p.rect_filled(rect, CornerRadius::same(RADIUS), G4);
+            }
+            let shown = elide(ui, text, &fonts[i], (w - 20.0).max(12.0));
+            let tooltip = shown != text;
+            p.text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                shown,
+                fonts[i].clone(),
+                if selected { ACCENT } else { MUT },
+            );
+            p.hline(
+                rect.x_range(),
+                rect.bottom() - 1.0,
+                if selected {
+                    Stroke::new(2.0, ACCENT)
+                } else {
+                    Stroke::new(1.0, G2)
+                },
+            );
+            let resp = if tooltip {
+                resp.on_hover_text(text)
+            } else {
+                resp
+            };
+            let _ = resp;
+            if clicked && !selected {
+                picked = Some(*value);
+            }
+        }
+    };
+    if narrow {
+        // Barra fina con scroll lateral: cada pestaña guarda su ancho natural.
+        egui::ScrollArea::horizontal()
+            .id_salt("sub_tabs_scroll")
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+                draw(ui, false, items.len() as f32 * 96.0);
+            });
+    } else {
+        ui.scope_builder(
+            UiBuilder::new().max_rect(Rect::from_min_size(
+                ui.cursor().min,
+                Vec2::new(width, CONTROL_H_SM),
+            )),
+            |ui| {
+                ui.set_width(width);
+                ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+                draw(ui, true, width);
+            },
+        );
+    }
+    ui.add_space(SPACE_1);
+    picked
+}
+
+/// Botón compacto tipo «píldora». Mismo `Kind`/`State` que el resto, altura
+/// táctil de `CONTROL_H_SM` salvo petición explícita. Etiqueta elipsada con
+/// tooltip cuando no cabe.
+pub fn pill_button(ui: &mut Ui, label: &str, kind: Kind, enabled: bool) -> Response {
+    pill_button_sized(ui, label, kind, CONTROL_H_SM, enabled)
+}
+
+/// Igual con altura propia: todo control de la app pasa por esta escala.
+pub fn pill_button_sized(
+    ui: &mut Ui,
+    label: &str,
+    kind: Kind,
+    height: f32,
+    enabled: bool,
+) -> Response {
+    let label_localized = crate::i18n::render(label);
+    let label = label_localized.as_ref();
+    let enabled = enabled && ui.is_enabled();
+    let font = head(FONT_BODY);
+    let text_w = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), font.clone(), TXT)
+        .size()
+        .x;
+    let width = (text_w + 24.0).min(ui.available_width()).max(48.0);
+    let size = Vec2::new(width, height);
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, resp) = ui.allocate_exact_size(size, sense);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
+    if enabled && resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    let pressed = enabled && resp.is_pointer_button_down_on();
+    let state = if !enabled {
+        State::Disabled
+    } else if pressed {
+        State::Pressed
+    } else if resp.hovered() {
+        State::Hover
+    } else {
+        State::Rest
+    };
+    let (fill, line, fg, _) = look(kind, state);
+    let focus = resp.has_focus();
+    ui.painter_at(rect).rect(
+        rect,
+        CornerRadius::same(RADIUS),
+        fill,
+        Stroke::new(
+            if focus { 2.0 } else { 1.0 },
+            if focus { ACCENT } else { line },
+        ),
+        StrokeKind::Inside,
+    );
+    let shown = elide(ui, label, &font, (rect.width() - 16.0).max(4.0));
+    let truncated = shown != label;
+    let p = ui.painter_at(rect);
+    p.text(rect.center(), Align2::CENTER_CENTER, shown, font, fg);
+    if truncated {
+        resp.on_hover_text(label)
+    } else {
+        resp
+    }
+}
+
+/// Botón de barra de herramientas: alto `CONTROL_H_SM` y ancho mínimo con su
+/// texto, dentro del sitio disponible de la fila.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn toolbar_button(ui: &mut Ui, label: &str, kind: Kind, enabled: bool) -> Response {
+    pill_button_sized(ui, label, kind, CONTROL_H_SM, ui.is_enabled() && enabled)
+}
+
+/// Fila seleccionable de lista (sustituye `egui::Button::selectable`): ancho
+/// completo, altura táctil, texto elipsado con tooltip.
+pub fn selectable_row(
+    ui: &mut Ui,
+    label: &str,
+    mono_font: bool,
+    selected: bool,
+    enabled: bool,
+) -> Response {
+    let label_localized = crate::i18n::render(label);
+    let label = label_localized.as_ref();
+    let enabled = enabled && ui.is_enabled();
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), TOUCH_MIN), sense);
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, selected, label));
+    let active = resp.hovered() || resp.has_focus();
+    let bg = if resp.is_pointer_button_down_on() {
+        G4
+    } else if selected {
+        ACCENT_BG
+    } else if active {
+        G3
+    } else {
+        Color32::TRANSPARENT
+    };
+    let p = ui.painter_at(rect);
+    p.rect_filled(rect, CornerRadius::same(RADIUS), bg);
+    if selected {
+        let marker = Rect::from_center_size(
+            rect.left_center() + Vec2::new(1.5, 0.0),
+            Vec2::new(3.0, 18.0),
+        );
+        p.rect_filled(marker, CornerRadius::same(RADIUS_SM), ACCENT);
+    }
+    if resp.has_focus() {
+        p.rect_stroke(
+            rect,
+            CornerRadius::same(RADIUS),
+            Stroke::new(1.0, ACCENT),
+            StrokeKind::Inside,
+        );
+    }
+    let font = if mono_font {
+        mono(FONT_MONO_DATA)
+    } else {
+        medium(FONT_BODY)
+    };
+    let text_max = (rect.width() - 24.0).max(8.0);
+    let shown = elide(ui, label, &font, text_max);
+    let truncated = shown != label;
+    let fg = if selected || active { TXT } else { MUT };
+    p.text(
+        rect.left_center() + Vec2::new(SPACE_3, 0.0),
+        Align2::LEFT_CENTER,
+        shown,
+        font,
+        fg,
+    );
+    if truncated {
+        resp.on_hover_text(label)
+    } else {
+        resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+    }
+}
+
+/// Tesela de imagen marcable (sustituye `egui::Button::image`): esquinas,
+/// anillo de foco y cursor de mano, como el resto de controles.
+pub fn image_tile(ui: &mut Ui, tex: &egui::TextureHandle, size: Vec2, selected: bool) -> Response {
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), ""));
+    let focus = resp.has_focus();
+    let p = ui.painter_at(rect);
+    p.rect(
+        rect,
+        CornerRadius::same(RADIUS),
+        G0,
+        Stroke::new(
+            if focus || selected { 2.0 } else { 1.0 },
+            if focus || selected { ACCENT } else { EDGE },
+        ),
+        StrokeKind::Inside,
+    );
+    let inset = 2.0;
+    let img_rect = rect.shrink(inset);
+    let ratio = img_rect.aspect_ratio() / tex.aspect_ratio();
+    let uv = egui::Rect::from_center_size(
+        Pos2::new(0.5, 0.5),
+        Vec2::new(ratio.min(1.0), (1.0 / ratio).min(1.0)),
+    );
+    p.image(tex.id(), img_rect, uv, Color32::WHITE);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// Tira de KPI: `items` de (etiqueta, valor, color) en 5 columnas y, por
+/// debajo de 660 px, en 3. El valor usa el token de cifra grande del tema.
+pub fn kpi_strip(ui: &mut Ui, items: &[(&str, String, Color32)]) {
+    widgets_card(ui, G3, G2, |ui| {
+        let cols = if ui.available_width() > 660.0 { 5 } else { 3 };
+        ui.vertical(|ui| {
+            for chunk in items.chunks(cols) {
+                let cw = (ui.available_width()
+                    - ui.spacing().item_spacing.x * (chunk.len() - 1) as f32)
+                    / chunk.len() as f32;
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().interact_size.y = TOUCH_MIN;
+                    for (key, value, color) in chunk {
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(cw, 48.0),
+                            egui::Layout::top_down(egui::Align::Min),
+                            |ui| {
+                                ui.set_width(cw);
+                                ui.spacing_mut().item_spacing.y = SPACE_1;
+                                ui.label(
+                                    egui::RichText::new(crate::i18n::t(key))
+                                        .font(medium(FONT_SMALL))
+                                        .color(MUT),
+                                );
+                                ui.label(
+                                    egui::RichText::new(value)
+                                        .font(mono_bold(FONT_KPI))
+                                        .color(*color),
+                                );
+                            },
+                        );
+                    }
+                });
+            }
+        });
+    });
+}
+
+/// Tarjeta unificada: relleno, filete y radio de panel. Un solo marco para
+/// toda la app; los literales dispersos de antes vivían sin tema.
+pub fn card<R>(ui: &mut Ui, fill: Color32, stroke: Color32, add: impl FnOnce(&mut Ui) -> R) -> R {
+    widgets_card(ui, fill, stroke, add)
+}
+
+fn widgets_card<R>(
+    ui: &mut Ui,
+    fill: Color32,
+    stroke: Color32,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    egui::Frame::new()
+        .fill(fill)
+        .stroke(Stroke::new(1.0, stroke))
+        .corner_radius(CornerRadius::same(RADIUS_PANEL))
+        .inner_margin(egui::Margin::same(SPACE_3 as i8))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            add(ui)
+        })
+        .inner
 }
 
 #[cfg(test)]

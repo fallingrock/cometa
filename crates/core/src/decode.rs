@@ -185,7 +185,7 @@ impl HevcDecoder {
     /// imprime cuando cambia (y el heartbeat lo arrastra), sin acoplar otro canal.
     fn hw_log(&self, msg: &str) {
         eprintln!("{msg}");
-        *self.stats.last_error.lock().unwrap() = msg.chars().take(120).collect();
+        *crate::sync::lock(&self.stats.last_error) = msg.chars().take(120).collect();
     }
 
     /// Baja a software sin perder la sesión. Solo soltar el hw_device_ctx es seguro
@@ -263,7 +263,7 @@ impl HevcDecoder {
         self.stats
             .decode_errors
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let mut last = self.stats.last_error.lock().unwrap();
+        let mut last = crate::sync::lock(&self.stats.last_error);
         *last = msg.chars().take(120).collect();
     }
 
@@ -332,7 +332,7 @@ impl HevcDecoder {
             let rc = ffmpeg::ffi::av_hwframe_transfer_data(out.as_mut_ptr(), frame.as_ptr(), 0);
             if rc != 0 {
                 stats.decode_errors.fetch_add(1, Ordering::Relaxed);
-                *stats.last_error.lock().unwrap() =
+                *crate::sync::lock(&stats.last_error) =
                     format!("d3d11va: av_hwframe_transfer_data rc={rc}")
                         .chars()
                         .take(120)
@@ -473,7 +473,7 @@ impl Decoder for HevcDecoder {
             let pkt = ffmpeg::Packet::copy(au);
             if let Err(e) = dec.send_packet(&pkt) {
                 stats.decode_errors.fetch_add(1, Ordering::Relaxed);
-                *stats.last_error.lock().unwrap() =
+                *crate::sync::lock(&stats.last_error) =
                     format!("send_packet: {e:?}").chars().take(120).collect();
             }
             // Drenar todo: la cadena de referencias exige decodificar cada frame; solo

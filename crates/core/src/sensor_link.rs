@@ -330,12 +330,12 @@ impl SensorStore {
     }
 
     pub fn update(&self, frame: GatewayFrame) {
-        *self.latest.lock().unwrap() = Some(frame);
+        *crate::sync::lock(&self.latest) = Some(frame);
     }
 
     /// `None` si no hay datos o si el último frame es más viejo que la ventana.
     pub fn latest(&self, now: f64) -> Option<GatewayFrame> {
-        let guard = self.latest.lock().unwrap();
+        let guard = crate::sync::lock(&self.latest);
         let frame = guard.as_ref()?;
         if now - frame.t_recv_monotonic > self.stale_after_s {
             return None;

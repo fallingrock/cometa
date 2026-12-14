@@ -316,9 +316,16 @@ pub struct CometaApp {
     /// Resolución nativa del stream (la primera que llega, nunca la ya escalada).
     pub video_src: Option<(u32, u32)>,
     pub menu_open: bool,
-    pub flights_cache: Vec<crate::menu::FlightFile>,
-    pub flights_cache_at: Option<std::time::Instant>,
-    pub flights_cache_dir: std::path::PathBuf,
+    /// MISIÓN → Historial: búsqueda y filtro de galería.
+    pub mission_query: String,
+    pub mission_filter: String,
+    /// Endpoint MAVLink del panel de conexión (udpin/udpout/serial).
+    pub mavlink_endpoint: String,
+    /// Revisions of shared collections (maps, models, missions, plans). El
+    /// hermano de Wave 1 la consulta; mientras tanto el campo inactivo es de
+    /// la API pública asignada.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub revisions: cometa_core::sync::RevisionBus,
     pub menu_tab: Tab,
     pub settings_page: menu::SettingsPage,
     pub settings_query: String,
@@ -558,9 +565,10 @@ impl CometaApp {
             detect_position: Arc::new(Mutex::new(None)),
             video_src: None,
             menu_open: false,
-            flights_cache: Vec::new(),
-            flights_cache_at: None,
-            flights_cache_dir: std::path::PathBuf::new(),
+            mission_query: String::new(),
+            mission_filter: "Todos".to_string(),
+            mavlink_endpoint: "udpin:0.0.0.0:14550".to_string(),
+            revisions: cometa_core::sync::RevisionBus::new(),
             menu_tab: Tab::Connection,
             // Pestaña abierta al arrancar (COMETA_MENU, para capturas y pruebas).
             settings_page: std::env::var("COMETA_PAGE")
@@ -728,7 +736,7 @@ impl CometaApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
         }
         self.apply_ui_scale(ctx);
-        if let Some(result) = self.library.poll() {
+        if let Some(result) = self.library.poll(&self.revisions) {
             match result {
                 Ok((selected, note)) => {
                     let usable =
@@ -782,6 +790,17 @@ impl CometaApp {
                             &settings,
                         );
                         self.toast("ELRS: módulo abierto, esperando tramas", Tone::Info);
+                        continue;
+                    }
+                    if let Some(endpoint) = ok.mavlink.clone() {
+                        // Vehículo MAVLink: el endpoint es todo el enlace.
+                        self.dry = true;
+                        self.controller.start_mavlink_session(
+                            endpoint,
+                            self.settings.gain,
+                            &settings,
+                        );
+                        self.toast("MAVLink: esperando telemetría", Tone::Info);
                         continue;
                     }
                     self.controller.start_session(
@@ -1574,6 +1593,7 @@ impl CometaApp {
                 ConnectKind::Wifi { .. } => "CONECTAR WI-FI",
                 ConnectKind::Udp => "CONECTAR UDP",
                 ConnectKind::Crsf { .. } => "CONECTAR ELRS",
+                ConnectKind::Mavlink { .. } => "CONECTAR MAVLINK",
             };
             self.open_confirm(
                 "¿RECONECTAR EN VUELO?",
@@ -2284,11 +2304,6 @@ impl CometaApp {
         open_path(&cred::config_dir());
     }
 
-    /// Abre la carpeta donde viven los vuelos (CSV, vídeos, avistamientos).
-    pub fn open_flights_dir(&mut self) {
-        open_path(&cred::flights_dir());
-    }
-
     pub fn pick_replay(&mut self) {
         let file = rfd::FileDialog::new()
             .set_title("Abrir telemetría CSV")
@@ -2612,7 +2627,7 @@ impl CometaApp {
             crate::models::engines(self),
         ));
         let pos = self.detect_position.clone();
-        *svc.position_provider.lock().unwrap() = Some(Arc::new(move || {
+        *cometa_core::sync::lock(&svc.position_provider) = Some(Arc::new(move || {
             let p = pos.lock().ok()?;
             *p
         }));
@@ -2644,13 +2659,15 @@ impl CometaApp {
     }
 
     pub fn reload_vision(&mut self) {
-        let Some(det) = &self.detection else {
+        let Some(det) = self.detection.clone() else {
             return;
         };
         det.apply(false, 0.0);
         det.drain_events();
         self.encounter_saved.clear();
         *lock(&self.hold_state) = None;
+        // `engines(self)` consulta la app: con el servicio clonado (Arc) el
+        // préstamo flexible ya no se pisa.
         let detectors = crate::models::engines(self);
         det.set_detectors(detectors);
         det.preload();
@@ -4054,7 +4071,7 @@ impl CometaApp {
             safe_label,
             safe_sub,
             safe_kind,
-            14.0,
+            FONT_SUB,
             0.0,
             true,
         )
@@ -4106,7 +4123,7 @@ impl CometaApp {
                 } else {
                     Kind::Normal
                 },
-                13.0,
+                FONT_BODY,
                 0.0,
                 true,
             );
@@ -4149,7 +4166,7 @@ impl CometaApp {
             "Volver a casa",
             sub("RTH"),
             Kind::Normal,
-            12.0,
+            FONT_SMALL,
             0.0,
             true,
         )
@@ -4319,7 +4336,7 @@ impl CometaApp {
                 // En vuelo destaca, pero sin robarle el peso al primario real
                 // (DESPEGAR en tierra / ATERRIZAR YA en emergencia).
                 if flying { Kind::Warn } else { Kind::Normal },
-                13.0,
+                FONT_BODY,
                 0.0,
                 true,
             )
@@ -4340,7 +4357,7 @@ impl CometaApp {
             "ATERRIZAR YA",
             "Mantener 1 s",
             Kind::Alarm,
-            13.0,
+            FONT_BODY,
             progress,
             // Es el botón más peligroso del rail: solo con el dron en el aire.
             self.can_land()
@@ -4376,7 +4393,7 @@ impl CometaApp {
             "Foto",
             "A · P",
             Kind::Normal,
-            13.0,
+            FONT_BODY,
             0.0,
             true,
         )
@@ -4457,7 +4474,7 @@ impl CometaApp {
                 "0°",
                 "",
                 Kind::Normal,
-                11.0,
+                FONT_LABEL,
                 0.0,
                 true,
             )
@@ -4471,7 +4488,7 @@ impl CometaApp {
                 "−90°",
                 "",
                 Kind::Normal,
-                11.0,
+                FONT_LABEL,
                 0.0,
                 true,
             )
@@ -4830,6 +4847,12 @@ impl CometaApp {
                 .rect_filled(strip, CornerRadius::ZERO, G0);
         }
         let inner = strip.shrink(SPACE_3);
+        // CLIP-7: sin menú, el botón Cabina/Vídeo ocupa la esquina inferior
+        // derecha; los controles reservan su franja para no solaparse.
+        let mut inner = inner;
+        if !menu {
+            inner.max.x -= 144.0;
+        }
         let demo = self.demo.is_some();
         ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
             ui.horizontal(|ui| {
@@ -4908,14 +4931,18 @@ impl CometaApp {
                     }
                     if menu {
                         ui.add_space(SPACE_3);
-                        ui.label(
-                            RichText::new(crate::i18n::text(if serial {
-                                self.elrs_control_label()
-                            } else {
-                                "Sesión activa"
-                            }))
-                            .font(medium(FONT_SUB))
-                            .color(AMB),
+                        // Truncado: nunca entra en la franja del botón de vídeo.
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(crate::i18n::text(if serial {
+                                    self.elrs_control_label()
+                                } else {
+                                    "Sesión activa"
+                                }))
+                                .font(medium(FONT_SUB))
+                                .color(AMB),
+                            )
+                            .truncate(),
                         );
                         ui.add_space(SPACE_3);
                         if let Some(batt) = self.snapshot.batt {
@@ -5375,9 +5402,12 @@ impl CometaApp {
             return;
         }
         if self.is_elrs() {
-            let size = Vec2::new(480.0_f32.min(rect.width() - 16.0), 250.0);
+            // Tarjeta fluida: el alto sale del contenido, con techo del hueco
+            // (CLIP-4); antes era un bloque rígido de 250 px que cortaba textos.
+            let w = 480.0_f32.min(rect.width() - 16.0);
+            let h = (rect.height() - 24.0).clamp(188.0, 252.0);
             ui.scope_builder(
-                UiBuilder::new().max_rect(Rect::from_center_size(rect.center(), size)),
+                UiBuilder::new().max_rect(Rect::from_center_size(rect.center(), Vec2::new(w, h))),
                 |ui| {
                     egui::Frame::new()
                         .fill(G1)
@@ -5419,85 +5449,95 @@ impl CometaApp {
         };
         if mode == "idle" && self.snapshot.stage == Stage::Idle && self.banner_stage == "idle" {
             deck::standby(ui, rect);
-            let area = Rect::from_center_size(
-                rect.center() + Vec2::new(0.0, 99.0),
-                Vec2::new(394.0, 56.0),
-            );
-            ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
-                ui.horizontal(|ui| {
-                    if widgets::touch_icon(
-                        ui,
-                        Vec2::new(205.0, 56.0),
-                        Some("bluetooth"),
-                        "Conectar",
-                        "Bluetooth y Wi-Fi",
-                        Kind::Primary,
-                        FONT_SUB,
-                        0.0,
-                        true,
-                    )
-                    .clicked()
-                    {
-                        self.connect_brand = "dji".into();
-                        self.connect(ConnectKind::Ble);
-                    }
-                    if widgets::touch(
-                        ui,
-                        Vec2::new(181.0, 56.0),
-                        "Otros enlaces",
-                        "Conexión manual · F1",
-                        Kind::Normal,
-                        FONT_BODY,
-                        0.0,
-                        true,
-                    )
-                    .clicked()
-                    {
-                        self.menu_open = true;
-                        self.menu_tab = Tab::Connection;
-                    }
-                });
-            });
-            let demo = Rect::from_center_size(
-                rect.center() + Vec2::new(0.0, 158.0),
-                Vec2::new(452.0, CONTROL_H),
-            );
-            ui.scope_builder(UiBuilder::new().max_rect(demo), |ui| {
-                ui.horizontal(|ui| {
-                    // Un verbo por destino: el vuelo y los capítulos, separados.
-                    if widgets::touch(
-                        ui,
-                        Vec2::new(224.0, CONTROL_H),
-                        "Volar en simulador",
-                        "F9",
-                        Kind::Ghost,
-                        FONT_BODY,
-                        0.0,
-                        true,
-                    )
-                    .clicked()
-                    {
-                        self.toggle_demo(ui.ctx());
-                    }
-                    if widgets::touch(
-                        ui,
-                        Vec2::new(220.0, CONTROL_H),
-                        "Ver ejemplos de visión",
-                        "",
-                        Kind::Ghost,
-                        FONT_SMALL,
-                        0.0,
-                        true,
-                    )
-                    .clicked()
-                    {
-                        self.toggle_demo(ui.ctx());
-                        if self.demo.is_some() {
-                            self.set_demo_video(String::new());
+            // Botones centrados en el sobrante del rect: nada de offsets fijos
+            // y+99 / y+158 que se salían en el mínimo de 960×600 (CLIP-4).
+            let bw_max = (rect.width() - 32.0).max(240.0);
+            let row1_w = (bw_max * 0.52).min(205.0 + 0.0).clamp(150.0, 410.0);
+            ui.scope_builder(
+                UiBuilder::new().max_rect(Rect::from_center_size(
+                    rect.center() - Vec2::new(0.0, rect.height() * 0.12),
+                    Vec2::new(bw_max, 56.0),
+                )),
+                |ui| {
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        if widgets::touch_icon(
+                            ui,
+                            Vec2::new(row1_w, 56.0),
+                            Some("bluetooth"),
+                            "Conectar",
+                            "Bluetooth y Wi-Fi",
+                            Kind::Primary,
+                            FONT_SUB,
+                            0.0,
+                            true,
+                        )
+                        .clicked()
+                        {
+                            self.connect_brand = "dji".into();
+                            self.connect(ConnectKind::Ble);
                         }
-                    }
-                });
-            });
+                        let rest = ui.available_width();
+                        if widgets::touch(
+                            ui,
+                            Vec2::new(rest, 56.0),
+                            "Otros enlaces",
+                            "Conexión manual · F1",
+                            Kind::Normal,
+                            FONT_BODY,
+                            0.0,
+                            true,
+                        )
+                        .clicked()
+                        {
+                            self.menu_open = true;
+                            self.menu_tab = Tab::Connection;
+                        }
+                    });
+                },
+            );
+            ui.scope_builder(
+                UiBuilder::new().max_rect(Rect::from_center_size(
+                    rect.center() + Vec2::new(0.0, rect.height() * 0.12),
+                    Vec2::new(bw_max, CONTROL_H),
+                )),
+                |ui| {
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        // Un verbo por destino: el vuelo y los capítulos, separados.
+                        let w = (ui.available_width() - SPACE_2) * 0.5;
+                        if widgets::touch(
+                            ui,
+                            Vec2::new(w, CONTROL_H),
+                            "Volar en simulador",
+                            "F9",
+                            Kind::Ghost,
+                            FONT_BODY,
+                            0.0,
+                            true,
+                        )
+                        .clicked()
+                        {
+                            self.toggle_demo(ui.ctx());
+                        }
+                        if widgets::touch(
+                            ui,
+                            Vec2::new(ui.available_width(), CONTROL_H),
+                            "Ver ejemplos de visión",
+                            "",
+                            Kind::Ghost,
+                            FONT_SMALL,
+                            0.0,
+                            true,
+                        )
+                        .clicked()
+                        {
+                            self.toggle_demo(ui.ctx());
+                            if self.demo.is_some() {
+                                self.set_demo_video(String::new());
+                            }
+                        }
+                    });
+                },
+            );
             return;
         }
         let (mut title, tone, text) = format::connection_summary(
@@ -5643,7 +5683,7 @@ impl CometaApp {
                                     "CONECTAR",
                                     "Automático: Bluetooth + Wi-Fi + datos",
                                     Kind::Primary,
-                                    13.0,
+                                    FONT_BODY,
                                     0.0,
                                     true,
                                 )
@@ -5659,7 +5699,7 @@ impl CometaApp {
                                         "AVANZADO",
                                         "Wi-Fi manual y solo UDP",
                                         Kind::Ghost,
-                                        11.0,
+                                        FONT_LABEL,
                                         0.0,
                                         true,
                                     )
@@ -5673,7 +5713,7 @@ impl CometaApp {
                                         "DESCONECTAR",
                                         "",
                                         Kind::Ghost,
-                                        11.0,
+                                        FONT_LABEL,
                                         0.0,
                                         true,
                                     )
@@ -5690,7 +5730,7 @@ impl CometaApp {
                                     "CANCELAR",
                                     "desconectar",
                                     Kind::Normal,
-                                    13.0,
+                                    FONT_BODY,
                                     0.0,
                                     true,
                                 )
@@ -5708,7 +5748,7 @@ impl CometaApp {
                                         "RECUPERAR VÍDEO",
                                         "si no arranca o se congela",
                                         Kind::Normal,
-                                        12.0,
+                                        FONT_SMALL,
                                         0.0,
                                         true,
                                     )
@@ -5722,7 +5762,7 @@ impl CometaApp {
                                         "DESCONECTAR",
                                         "",
                                         Kind::Normal,
-                                        12.0,
+                                        FONT_SMALL,
                                         0.0,
                                         true,
                                     )
@@ -5741,7 +5781,7 @@ impl CometaApp {
                                         "REINTENTAR BLUETOOTH",
                                         "nueva autorización",
                                         Kind::Primary,
-                                        12.0,
+                                        FONT_SMALL,
                                         0.0,
                                         true,
                                     )
@@ -5757,7 +5797,7 @@ impl CometaApp {
                                         "SOLO UDP",
                                         "sin repetir Bluetooth",
                                         Kind::Warn,
-                                        12.0,
+                                        FONT_SMALL,
                                         0.0,
                                         true,
                                     )
@@ -5773,7 +5813,7 @@ impl CometaApp {
                                         "DESCONECTAR",
                                         "",
                                         Kind::Normal,
-                                        12.0,
+                                        FONT_SMALL,
                                         0.0,
                                         true,
                                     )
@@ -5832,10 +5872,15 @@ impl CometaApp {
                     .inner_margin(egui::Margin::same(22))
                     .show(ui, |ui| {
                         ui.set_min_size(card.size() - Vec2::splat(46.0));
-                        ui.label(
-                            RichText::new(crate::i18n::text(&c.title))
-                                .font(head(FONT_H1))
-                                .color(if c.danger { RED_HI } else { TXT }),
+                        // Título con envoltura: en DE/RU los títulos largos no caben
+                        // en una línea a 960 de ancho (CLIP-9).
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(crate::i18n::text(&c.title))
+                                    .font(head(FONT_H1))
+                                    .color(if c.danger { RED_HI } else { TXT }),
+                            )
+                            .wrap(),
                         );
                         ui.add_space(space(1));
                         // Cuerpo largo (RU/DE a 1024×768): el texto hace scroll en
@@ -5860,13 +5905,15 @@ impl CometaApp {
                             ui.add_space(y);
                         }
                         ui.horizontal(|ui| {
+                            // Mitades iguales: (avail - SPACE_2)/2 para cada botón.
+                            let half = (ui.available_width() - SPACE_2) * 0.5;
                             if widgets::touch(
                                 ui,
-                                Vec2::new((ui.available_width() - SPACE_2) * 0.46, CONTROL_H_LG),
+                                Vec2::new(half, CONTROL_H_LG),
                                 "CANCELAR",
                                 "Esc",
                                 Kind::Ghost,
-                                13.0,
+                                FONT_BODY,
                                 0.0,
                                 true,
                             )
@@ -5874,10 +5921,9 @@ impl CometaApp {
                             {
                                 cancel = true;
                             }
-                            let w = ui.available_width();
                             if widgets::touch(
                                 ui,
-                                Vec2::new(w, CONTROL_H_LG),
+                                Vec2::new(ui.available_width(), CONTROL_H_LG),
                                 &c.ok,
                                 "",
                                 if c.danger {
@@ -5885,7 +5931,7 @@ impl CometaApp {
                                 } else {
                                     Kind::Primary
                                 },
-                                14.0,
+                                FONT_SUB,
                                 0.0,
                                 true,
                             )

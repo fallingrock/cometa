@@ -32,6 +32,7 @@ fn preview_panel(panel: &str) -> bool {
 }
 mod atlas_ui;
 mod mission;
+mod missions_ui;
 mod models;
 mod offline;
 mod record;

@@ -311,38 +311,54 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
         SPACE_3
     };
     let nav = nav.shrink2(Vec2::new(SPACE_3, SPACE_2));
-    let mast = if nav.height() > 425.0 { 62.0 } else { 0.0 };
+    // Mást compacto cuando la ventana no da para el grande (CLIP-6).
+    let mast = if nav.height() > 425.0 {
+        62.0
+    } else if nav.height() > 360.0 {
+        36.0
+    } else {
+        0.0
+    };
     if mast > 0.0 {
-        let c = nav.min + Vec2::new(22.0, 25.0);
-        widgets::logo(&painter, c, 32.0);
+        let c = nav.min + Vec2::new(mast * 0.35, mast * 0.4);
+        let (draw_logo, title_font) = if mast > 50.0 {
+            (true, head(FONT_H1))
+        } else {
+            (false, head(FONT_SUB))
+        };
+        if draw_logo {
+            widgets::logo(&painter, c, 32.0);
+        }
         painter.text(
-            c + Vec2::new(27.0, -8.0),
+            c + Vec2::new(if draw_logo { 27.0 } else { 0.0 }, -8.0),
             Align2::LEFT_CENTER,
             "Cometa",
-            head(FONT_H1),
+            title_font,
             TXT,
         );
-        let source = if app.demo.is_some() {
-            "DEMO"
-        } else if app.is_elrs() {
-            "ELRS"
-        } else if app.capture.is_some() {
-            "HDMI"
-        } else {
-            "COMETA"
-        };
-        let build = if source == "COMETA" {
-            format!("v{}", cometa_core::VERSION)
-        } else {
-            format!("v{}  ·  {source}", cometa_core::VERSION)
-        };
-        painter.text(
-            c + Vec2::new(27.0, 12.0),
-            Align2::LEFT_CENTER,
-            build,
-            mono(FONT_LABEL),
-            if app.demo.is_some() { AMB } else { MUT },
-        );
+        if draw_logo {
+            let source = if app.demo.is_some() {
+                "DEMO"
+            } else if app.is_elrs() {
+                "ELRS"
+            } else if app.capture.is_some() {
+                "HDMI"
+            } else {
+                "COMETA"
+            };
+            let build = if source == "COMETA" {
+                format!("v{}", cometa_core::VERSION)
+            } else {
+                format!("v{}  ·  {source}", cometa_core::VERSION)
+            };
+            painter.text(
+                c + Vec2::new(27.0, 12.0),
+                Align2::LEFT_CENTER,
+                build,
+                mono(FONT_LABEL),
+                if app.demo.is_some() { AMB } else { MUT },
+            );
+        }
         painter.hline(
             nav.x_range(),
             nav.top() + mast - SPACE_2,
@@ -373,7 +389,7 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
             .layout(egui::Layout::top_down(egui::Align::Min)),
         |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
-            ScrollArea::vertical()
+            let nav_out = ScrollArea::vertical()
                 .id_salt("menu_nav")
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
@@ -407,6 +423,33 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
                         }
                     }
                 });
+            // Mismo indicador de contenido oculto que el cuerpo (CLIP-6).
+            if has_hidden_content(
+                nav_out.content_size.y,
+                nav_out.inner_rect.height(),
+                nav_out.state.clamped_offset().y,
+            ) {
+                let r = nav_out.inner_rect;
+                let band =
+                    Rect::from_min_max(Pos2::new(r.left(), r.bottom() - 14.0), r.right_bottom());
+                let mut mesh = egui::Mesh::default();
+                let (top, bot) = (G0.gamma_multiply(0.0), G0);
+                let uv = egui::epaint::WHITE_UV;
+                for (p, c) in [
+                    (band.left_top(), top),
+                    (band.right_top(), top),
+                    (band.right_bottom(), bot),
+                    (band.left_bottom(), bot),
+                ] {
+                    mesh.vertices.push(egui::epaint::Vertex {
+                        pos: p,
+                        uv,
+                        color: c,
+                    });
+                }
+                mesh.indices.extend([0, 1, 2, 0, 2, 3]);
+                ui.painter_at(r).add(egui::Shape::mesh(mesh));
+            }
         },
     );
     ui.scope_builder(egui::UiBuilder::new().max_rect(lang_rect), |ui| {
@@ -451,7 +494,10 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
                         egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
                     )
                     .show(ui, |ui| {
-                        ui.set_max_width(ui.available_width());
+                        // Reserva el hueco de la barra de scroll: sin esto los
+                        // controles alineados a la derecha (stepper +) se cortan.
+                        let reserve = ui.spacing().scroll.bar_width + SPACE_1;
+                        ui.set_max_width((ui.available_width() - reserve).max(240.0));
                         ui.spacing_mut().item_spacing.y = SPACE_3;
                         match app.menu_tab {
                             Tab::Connection => connection(app, ui),
@@ -574,51 +620,41 @@ fn menu_header(app: &mut CometaApp, ui: &mut Ui) -> bool {
             }
         }
     });
-    if tab == Tab::Settings {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 0.0;
-            let w = ui.available_width() / SettingsPage::PAGES.len() as f32;
-            for (page, label) in SettingsPage::PAGES {
-                let label = crate::i18n::t(label);
-                let selected = app.settings_query.trim().is_empty() && app.settings_page == page;
-                let (r, resp) = ui.allocate_exact_size(Vec2::new(w, TOUCH_MIN), Sense::click());
-                resp.widget_info(|| {
-                    egui::WidgetInfo::selected(egui::Role::Tab, ui.is_enabled(), selected, label)
-                });
-                let p = ui.painter_at(r);
-                if resp.hovered() || resp.has_focus() {
-                    p.rect_filled(r, CornerRadius::same(RADIUS), G4);
-                }
-                p.text(
-                    r.center(),
-                    Align2::CENTER_CENTER,
-                    label,
-                    if selected {
-                        head(FONT_BODY)
-                    } else {
-                        medium(FONT_SMALL)
-                    },
-                    if selected { ACCENT } else { MUT },
-                );
-                p.hline(
-                    r.x_range(),
-                    r.bottom() - 1.0,
-                    if selected {
-                        Stroke::new(2.0, ACCENT)
-                    } else {
-                        Stroke::new(1.0, G2)
-                    },
-                );
-                if resp
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .clicked()
-                {
-                    app.settings_page = page;
-                    app.settings_query.clear();
-                    reset = true;
-                }
+    // Sub-pestañas unificadas de la cabecera, todas con el mismo estilo
+    // subrayado (CLIP-1: miden y se reparten; nunca se recortan ni colisionan).
+    match tab {
+        Tab::Settings => {
+            let pages: Vec<(&str, SettingsPage)> = SettingsPage::PAGES
+                .iter()
+                .map(|(p, label)| (*label, *p))
+                .collect();
+            if let Some(page) = widgets::sub_tabs(ui, &pages, app.settings_page) {
+                app.settings_page = page;
+                app.settings_query.clear();
+                reset = true;
             }
-        });
+        }
+        Tab::Fauna => {
+            if let Some(open) = widgets::sub_tabs(
+                ui,
+                &[("En directo", false), ("Tienda de modelos", true)],
+                app.library.open,
+            ) {
+                app.library.open = open;
+            }
+        }
+        Tab::Replay => {
+            let pages: Vec<(&str, crate::atlas_ui::Page)> = vec![
+                ("Historial", crate::atlas_ui::Page::History),
+                ("Mapa", crate::atlas_ui::Page::Map),
+                ("Reproductor", crate::atlas_ui::Page::Player),
+                ("Gráficas", crate::atlas_ui::Page::Charts),
+            ];
+            if let Some(page) = widgets::sub_tabs(ui, &pages, app.missions.page) {
+                app.missions.page = page;
+            }
+        }
+        _ => {}
     }
     ui.add_space(SPACE_1);
     reset
@@ -718,9 +754,13 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
     ui.add_space(SPACE_3);
     if app.connect_brand == "dji"
         && crate::lab::suggest(app)
-        && ui
-            .button(crate::i18n::t("Equipo USB detectado · Revisar en BETAFPV"))
-            .clicked()
+        && widgets::pill_button(
+            ui,
+            "Equipo USB detectado · Revisar en BETAFPV",
+            Kind::Warn,
+            true,
+        )
+        .clicked()
     {
         app.connect_brand = "betafpv".into();
     }
@@ -768,6 +808,57 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
                 crate::i18n::t("Ver compatibilidad y pruebas"),
                 "https://github.com/josete734/cometa/blob/main/docs/COMPATIBILITY.md",
             );
+            ui.add_space(SPACE_2);
+            widgets::text_field(
+                ui,
+                &mut app.mavlink_endpoint,
+                "udpin:0.0.0.0:14550",
+                ui.available_width(),
+            );
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+                if widgets::pill_button(ui, "SITL UDP · 14550", Kind::Normal, true).clicked() {
+                    app.mavlink_endpoint = "udpin:0.0.0.0:14550".into();
+                }
+                if widgets::pill_button(ui, "Serie", Kind::Normal, true).clicked() {
+                    app.mavlink_endpoint = "serial:/dev/ttyUSB0:57600".into();
+                }
+            });
+            let linked = matches!(
+                app.snapshot.stage,
+                Stage::Live | Stage::Init | Stage::Engaging | Stage::Connecting
+            );
+            if linked {
+                if widgets::touch(
+                    ui,
+                    Vec2::new(ui.available_width(), CONTROL_H_LG),
+                    "DESCONECTAR",
+                    "cierra el enlace MAVLink",
+                    Kind::Ghost,
+                    FONT_BODY,
+                    0.0,
+                    true,
+                )
+                .clicked()
+                {
+                    app.disconnect();
+                }
+            } else if widgets::touch(
+                ui,
+                Vec2::new(ui.available_width(), CONTROL_H_LG),
+                "CONECTAR MAVLINK",
+                "ArduPilot y PX4 en desarrollo",
+                Kind::Primary,
+                FONT_BODY,
+                0.0,
+                !app.mavlink_endpoint.trim().is_empty(),
+            )
+            .clicked()
+            {
+                app.connect(ConnectKind::Mavlink {
+                    endpoint: app.mavlink_endpoint.trim().to_string(),
+                });
+            }
         });
         return;
     }
@@ -779,7 +870,7 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
             "CONECTAR POR BLUETOOTH",
             "empareja y lee la Wi-Fi del dron",
             Kind::Primary,
-            13.0,
+            FONT_BODY,
             0.0,
             true,
         )
@@ -801,7 +892,7 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
                 "DESCONECTAR",
                 "cierra el enlace con el dron",
                 Kind::Ghost,
-                12.0,
+                FONT_SMALL,
                 0.0,
                 linked,
             )
@@ -815,7 +906,7 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
                 "REEMPAREJAR",
                 "vuelve a pedir el botón del Neo",
                 Kind::Ghost,
-                12.0,
+                FONT_SMALL,
                 0.0,
                 linked,
             )
@@ -877,7 +968,7 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
                         "WI-FI + UDP",
                         "con SSID y clave",
                         Kind::Normal,
-                        12.0,
+                        FONT_SMALL,
                         0.0,
                         true,
                     )
@@ -894,7 +985,7 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
                         "SOLO UDP",
                         "ya en su Wi-Fi",
                         Kind::Normal,
-                        12.0,
+                        FONT_SMALL,
                         0.0,
                         true,
                     )
@@ -1083,7 +1174,7 @@ fn settings_profiles(app: &mut CometaApp, ui: &mut Ui) {
                 "Aplicar",
                 "",
                 Kind::Primary,
-                11.0,
+                FONT_LABEL,
                 0.0,
                 !name.is_empty(),
             )
@@ -1101,7 +1192,7 @@ fn settings_profiles(app: &mut CometaApp, ui: &mut Ui) {
                 "Guardar",
                 "",
                 Kind::Normal,
-                11.0,
+                FONT_LABEL,
                 0.0,
                 ok,
             )
@@ -1302,7 +1393,7 @@ fn settings_safety(app: &mut CometaApp, ui: &mut Ui) {
             "Geocerca · techo de altura",
             "",
             s.geofence_alt_m,
-            10.0,
+            20.0,
             120.0,
             5.0,
             &|v| format!("{v:.0} m"),
@@ -1314,7 +1405,7 @@ fn settings_safety(app: &mut CometaApp, ui: &mut Ui) {
             "Geocerca · distancia máxima",
             "Necesita GPS y home point",
             s.geofence_dist_m,
-            10.0,
+            130.0,
             200.0,
             5.0,
             &|v| format!("{v:.0} m"),
@@ -1560,7 +1651,7 @@ fn settings_demo(app: &mut CometaApp, ui: &mut Ui) {
                 "SIMULADOR",
                 "",
                 if fpv { Kind::Selected } else { Kind::Ghost },
-                11.0,
+                FONT_LABEL,
                 0.0,
                 true,
             )
@@ -1574,7 +1665,7 @@ fn settings_demo(app: &mut CometaApp, ui: &mut Ui) {
                 "ELEGIR VÍDEO…",
                 "",
                 Kind::Normal,
-                11.0,
+                FONT_LABEL,
                 0.0,
                 true,
             )
@@ -1593,7 +1684,7 @@ fn settings_demo(app: &mut CometaApp, ui: &mut Ui) {
                 "ORIGINAL",
                 "",
                 Kind::Ghost,
-                11.0,
+                FONT_LABEL,
                 0.0,
                 true,
             )
@@ -1842,7 +1933,7 @@ fn settings_update(app: &mut CometaApp, ui: &mut Ui) {
                 "BUSCAR",
                 "",
                 Kind::Ghost,
-                11.0,
+                FONT_LABEL,
                 0.0,
                 !busy,
             )
@@ -1865,7 +1956,7 @@ fn settings_update(app: &mut CometaApp, ui: &mut Ui) {
                     &label,
                     "",
                     Kind::Primary,
-                    11.0,
+                    FONT_LABEL,
                     0.0,
                     !blocked,
                 )
@@ -1995,7 +2086,7 @@ fn settings_about(app: &mut CometaApp, ui: &mut Ui) {
                 "COPIAR DIAGNÓSTICO",
                 "",
                 Kind::Normal,
-                11.0,
+                FONT_LABEL,
                 0.0,
                 true,
             )
@@ -2009,7 +2100,7 @@ fn settings_about(app: &mut CometaApp, ui: &mut Ui) {
                 "CARPETA DE DATOS",
                 "",
                 Kind::Ghost,
-                11.0,
+                FONT_LABEL,
                 0.0,
                 true,
             )
@@ -2336,7 +2427,7 @@ fn settings_capture(app: &mut CometaApp, ui: &mut Ui) {
             label,
             sub,
             kind,
-            12.0,
+            FONT_SMALL,
             0.0,
             on || app.capture_devices.selection().is_some(),
         )
@@ -2428,7 +2519,7 @@ fn elrs_choices<T: Copy + PartialEq>(
                 name,
                 "",
                 kind,
-                11.0,
+                FONT_LABEL,
                 0.0,
                 true,
             )
@@ -2487,7 +2578,7 @@ fn settings_elrs(app: &mut CometaApp, ui: &mut Ui) {
                 "selecciona un puerto serie"
             },
             Kind::Normal,
-            12.0,
+            FONT_SMALL,
             0.0,
             enabled,
         )
@@ -2612,7 +2703,7 @@ fn settings_shortcuts(app: &mut CometaApp, ui: &mut Ui) {
                 "SALIR DE COMETA",
                 "",
                 Kind::Danger,
-                11.0,
+                FONT_LABEL,
                 0.0,
                 true,
             )
@@ -2626,7 +2717,7 @@ fn settings_shortcuts(app: &mut CometaApp, ui: &mut Ui) {
                 "CARPETA DE LOGS",
                 "ajustes y registro",
                 Kind::Normal,
-                11.0,
+                FONT_LABEL,
                 0.0,
                 true,
             )
@@ -2751,7 +2842,7 @@ fn log(app: &mut CometaApp, ui: &mut Ui) {
                 } else {
                     Kind::Normal
                 },
-                11.0,
+                FONT_LABEL,
                 0.0,
                 true,
             )
@@ -2848,10 +2939,26 @@ fn replay(app: &mut CometaApp, ui: &mut Ui) {
         }
     });
     ui.add_space(SPACE_1);
-    // Las gráficas son opcionales: sin CSV la pestaña NO puede quedar muda ni
-    // esconder los avistamientos (que no dependen de ningún fichero).
+    // Las gráficas son opcionales: sin CSV la pestaña NO puede quedar muda.
+    // La misión elegida del Historial se pinta sola; «Abrir CSV…» sigue siendo
+    // el cargador explícito de ficheros externos.
     match app.replay.as_ref() {
-        None => {}
+        None => match app.missions.chosen.as_ref() {
+            Some(m) if !m.samples.is_empty() => {
+                let name = mission_title(m);
+                let data = mission_replay(m);
+                ui.label(
+                    egui::RichText::new(crate::i18n::text(format!("Misión · {name}")))
+                        .font(head(FONT_CAPTION))
+                        .color(TXT),
+                );
+                let xs = &data.ts;
+                plot_series(ui, "replay_alt", "Altitud (m)", xs, &data.alt_m);
+                plot_series(ui, "replay_batt", "Batería (%)", xs, &data.batt_soc);
+                plot_series(ui, "replay_link", "Enlace (ms)", xs, &data.link_age_ms);
+            }
+            _ => {}
+        },
         Some(view) if view.data.is_empty() => {
             ui.label(
                 egui::RichText::new(crate::i18n::t(
@@ -2869,17 +2976,24 @@ fn replay(app: &mut CometaApp, ui: &mut Ui) {
             plot_series(ui, "replay_link", "Enlace (ms)", xs, &data.link_age_ms);
         }
     }
-    ui.add_space(space(2));
-    // Vuelos guardados y avistamientos: se revisan aquí, con el vuelo. Antes
-    // los avistamientos colgaban de FAUNA (volar, no archivar) y los vuelos
-    // solo se podían ver saliendo al explorador del sistema.
-    // El hueco sobrante se reparte entre los dos paneles en vez de dejar una
-    // franja muerta fija: en 1024×768 sobraba casi media pantalla entre ellos.
-    let restante = ui.available_height() - SPACE_2;
-    let alto = (restante / 2.0 - 56.0).max(96.0);
-    flights_panel(app, ui, alto);
-    ui.add_space(space(2));
-    sightings_panel(app, ui, alto);
+}
+
+/// Rótulo corto de una misión (fecha · fuente) para las gráficas.
+fn mission_title(m: &crate::mission::Mission) -> String {
+    format!("{}   ·   {}", crate::mission::display(m.first()), m.source)
+}
+
+/// Convierte las muestras de una misión en series para las gráficas.
+fn mission_replay(m: &crate::mission::Mission) -> cometa_core::replay::ReplayData {
+    let mut data = cometa_core::replay::ReplayData::default();
+    let t0 = m.first();
+    for s in &m.samples {
+        data.ts.push(s.time - t0);
+        data.alt_m.push(s.altitude.unwrap_or(0.0));
+        data.batt_soc.push(s.battery.unwrap_or(0.0));
+        data.link_age_ms.push(0.0);
+    }
+    data
 }
 
 fn series_range(ys: &[f64]) -> Option<(f64, f64)> {
@@ -3205,7 +3319,7 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
                 "PROBAR VIBRACIÓN",
                 "",
                 Kind::Ghost,
-                11.0,
+                FONT_LABEL,
                 0.0,
                 true,
             )
@@ -3240,7 +3354,7 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
                         "CERRAR STEAM",
                         "devuelve el mando",
                         Kind::Warn,
-                        12.0,
+                        FONT_SMALL,
                         0.0,
                         true,
                     )
@@ -3338,7 +3452,7 @@ fn pad_profiles(app: &mut CometaApp, ui: &mut Ui, pads: &[cometa_core::padmap::P
                     "USAR ESTE",
                     if linked { "desconecta el dron" } else { "" },
                     Kind::Normal,
-                    11.0,
+                    FONT_LABEL,
                     0.0,
                     // Switching pads mid-flight would hand the sticks over without neutral.
                     !wizard && !linked,
@@ -3391,7 +3505,7 @@ fn pad_profiles(app: &mut CometaApp, ui: &mut Ui, pads: &[cometa_core::padmap::P
             } else {
                 Kind::Primary
             },
-            11.0,
+            FONT_LABEL,
             0.0,
             !linked,
         )
@@ -3410,7 +3524,7 @@ fn pad_profiles(app: &mut CometaApp, ui: &mut Ui, pads: &[cometa_core::padmap::P
                 "BORRAR PERFIL",
                 "",
                 Kind::Ghost,
-                11.0,
+                FONT_LABEL,
                 0.0,
                 !linked,
             )
@@ -3446,19 +3560,6 @@ pub fn _photo_fallback(frame: Option<&RgbFrame>) -> Option<RgbFrame> {
 
 /// FAUNA: detección YOLO experimental y avistamientos guardados en la sesión.
 fn fauna(app: &mut CometaApp, ui: &mut Ui) {
-    if let Some(page) = widgets::segmented_sized(
-        ui,
-        &[
-            ("En directo".into(), false),
-            ("Tienda de modelos".into(), true),
-        ],
-        app.library.open,
-        182.,
-        CONTROL_H_SM,
-    ) {
-        app.library.open = page
-    }
-    ui.add_space(SPACE_2);
     if app.library.open {
         crate::models::store(app, ui);
         return;
@@ -3580,7 +3681,7 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
                 "MARCAR AVISTAMIENTO",
                 "foto del frame actual",
                 Kind::Normal,
-                12.0,
+                FONT_SMALL,
                 0.0,
                 app.last_rgb.is_some() && app.demo.is_none(),
             )
@@ -3741,8 +3842,7 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
             })).font(proportional(FONT_SMALL)).color(MUT));
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().interact_size.y = CONTROL_H;
-                if ui
-                    .button(crate::i18n::t("Abrir la Tienda de modelos"))
+                if widgets::pill_button(ui, "Abrir la Tienda de modelos", Kind::Primary, true)
                     .clicked()
                 {
                     app.library.open = true;
@@ -3962,7 +4062,7 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
                 "RECARGAR",
                 "",
                 Kind::Ghost,
-                10.0,
+                FONT_CAPTION,
                 0.0,
                 !models_loading,
             )
@@ -4051,7 +4151,7 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
                     "GUARDAR",
                     "",
                     Kind::Primary,
-                    10.0,
+                    FONT_CAPTION,
                     0.0,
                     !app.llm_key_input.trim().is_empty(),
                 )
@@ -4136,6 +4236,9 @@ pub struct FlightFile {
 /// Lista los ficheros de vuelo de una carpeta, del más reciente al más viejo.
 /// Separado de la UI para poder probarlo sin abrir una ventana: es lógica de
 /// disco (qué cuenta como vuelo) y ahí es donde se cuelan los errores.
+/// (Los vuelos listados ahora viven en el Historial; el listado en crudo sigue
+/// aquí porque su test valida el filtrado de la carpeta de vuelos.)
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn list_flights(dir: &std::path::Path) -> Vec<FlightFile> {
     let mut out: Vec<FlightFile> = std::fs::read_dir(dir)
         .into_iter()
@@ -4160,208 +4263,6 @@ pub fn list_flights(dir: &std::path::Path) -> Vec<FlightFile> {
     // Más reciente primero por fecha del fichero; el nombre desempata.
     out.sort_by(|a, b| b.modified.cmp(&a.modified).then(a.name.cmp(&b.name)));
     out
-}
-
-/// Vuelos guardados: lista de la carpeta de vuelos con fecha y tamaño, y
-/// abrir un CSV directamente en REPLAY. Antes «CARPETA DE VUELOS» solo abría el
-/// explorador del sistema: para ver un vuelo había que salir de la app.
-fn flights_panel(app: &mut CometaApp, ui: &mut Ui, height: f32) {
-    let dir = cometa_core::cred::flights_dir();
-    let mut refresh = false;
-    widgets::section(ui, "Vuelos guardados", |ui| {
-        ui.horizontal(|ui| {
-            let path = crate::app::redact_home(&dir.display().to_string());
-            let shown = elide(ui, &path, &mono(FONT_SMALL), ui.available_width() - 160.0);
-            ui.label(egui::RichText::new(shown).font(mono(FONT_SMALL)).color(MUT))
-                .on_hover_text(path);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if widgets::touch(
-                    ui,
-                    Vec2::new(140.0, CONTROL_H_SM),
-                    "ABRIR CARPETA",
-                    "",
-                    Kind::Ghost,
-                    FONT_SMALL,
-                    0.0,
-                    true,
-                )
-                .clicked()
-                {
-                    app.open_flights_dir();
-                    refresh = true;
-                }
-            });
-        });
-        ui.add_space(space(1));
-
-        let stale = app
-            .flights_cache_at
-            .is_none_or(|t| t.elapsed().as_secs_f32() > 2.0)
-            || app.flights_cache_dir != dir;
-        if stale || refresh {
-            app.flights_cache = list_flights(&dir);
-            app.flights_cache_dir = dir.clone();
-            app.flights_cache_at = Some(std::time::Instant::now());
-        }
-        let items = app.flights_cache.clone();
-        if items.is_empty() {
-            ui.horizontal(|ui| {
-                if widgets::touch(
-                    ui,
-                    Vec2::new(155.0, CONTROL_H),
-                    "Configurar CSV",
-                    "",
-                    Kind::Ghost,
-                    FONT_SMALL,
-                    0.0,
-                    true,
-                )
-                .clicked()
-                {
-                    app.show_settings(SettingsPage::Video);
-                }
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(crate::i18n::t(
-                            "Activa «Telemetría CSV» para guardar tus vuelos.",
-                        ))
-                        .font(proportional(FONT_SMALL))
-                        .color(MUT),
-                    )
-                    .wrap(),
-                );
-            });
-            return;
-        }
-        let abierto = app.replay.as_ref().map(|v| v.name.clone());
-        egui::ScrollArea::vertical()
-            .max_height(height)
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                for f in items.iter().take(40) {
-                    let (name, bytes, es_csv) = (&f.name, &f.bytes, &f.is_csv);
-                    let activo = abierto.as_deref() == Some(name.as_str());
-                    ui.allocate_ui_with_layout(
-                        Vec2::new(ui.available_width(), CONTROL_H_SM),
-                        egui::Layout::right_to_left(egui::Align::Center),
-                        |ui| {
-                            if *es_csv
-                                && widgets::touch(
-                                    ui,
-                                    Vec2::new(96.0, CONTROL_H_SM),
-                                    "VER",
-                                    "",
-                                    Kind::Normal,
-                                    FONT_SMALL,
-                                    0.0,
-                                    true,
-                                )
-                                .clicked()
-                            {
-                                match load_replay(&dir.join(name)) {
-                                    Some(view) => {
-                                        app.missions.select_csv(&dir.join(name));
-                                        app.replay = Some(view);
-                                        app.toast("Vuelo cargado en REPLAY", Tone::Ok);
-                                    }
-                                    None => app.toast(
-                                        "El CSV está vacío o no tiene el formato esperado",
-                                        Tone::Danger,
-                                    ),
-                                }
-                            }
-                            // Un CSV vacío o recién creado mide <1 KB: decir "0 KB"
-                            // parece un fichero roto.
-                            let tam = match *bytes {
-                                0..=999 => format!("{bytes} B"),
-                                b if b < 1024 * 1024 => format!("{:.0} KB", b as f64 / 1024.0),
-                                _ => format!("{:.1} MB", *bytes as f64 / (1024.0 * 1024.0)),
-                            };
-                            ui.label(egui::RichText::new(tam).font(mono(FONT_SMALL)).color(MUT));
-                            ui.with_layout(
-                                egui::Layout::left_to_right(egui::Align::Center),
-                                |ui| {
-                                    ui.add(
-                                        egui::Label::new(
-                                            egui::RichText::new(name)
-                                                .font(mono(FONT_SMALL))
-                                                .color(if activo { ACCENT } else { TXT }),
-                                        )
-                                        .truncate(),
-                                    );
-                                },
-                            );
-                        },
-                    );
-                }
-                if items.len() > 40 {
-                    ui.label(
-                        egui::RichText::new(crate::i18n::text(format!(
-                            "y {} más en la carpeta",
-                            items.len() - 40
-                        )))
-                        .font(proportional(FONT_SMALL))
-                        .color(MUT),
-                    );
-                }
-            });
-    });
-}
-
-/// Avistamientos de la sesión: lista de lo marcado (foto, miniatura y JSON con
-/// GPS). Vive en REVISAR, no en FAUNA: FAUNA es volar y marcar; esto es
-/// revisar lo ya guardado.
-fn sightings_panel(app: &mut CometaApp, ui: &mut Ui, height: f32) {
-    widgets::section(ui, "Avistamientos de la sesión", |ui| {
-        let Some(store) = &app.sightings else {
-            ui.label(
-                egui::RichText::new(crate::i18n::t("Sin almacén de avistamientos disponible."))
-                    .font(proportional(FONT_SMALL))
-                    .color(MUT),
-            );
-            return;
-        };
-        let items = store.list();
-        if !items.is_empty() {
-            let path = crate::app::redact_home(&store.folder.display().to_string());
-            ui.add(
-                egui::Label::new(egui::RichText::new(&path).font(mono(FONT_SMALL)).color(MUT))
-                    .truncate(),
-            )
-            .on_hover_text(path);
-        }
-        if items.is_empty() {
-            ui.label(
-                egui::RichText::new(crate::i18n::t(
-                    "Los avistamientos que marques en Visión (F2) aparecerán aquí.",
-                ))
-                .font(proportional(FONT_SMALL))
-                .color(MUT),
-            );
-            return;
-        }
-        egui::ScrollArea::vertical()
-            .max_height(height)
-            .show(ui, |ui| {
-                for s in items.iter().rev() {
-                    let gps = match (s.lat, s.lon) {
-                        (Some(lat), Some(lon)) => format!("{lat:.6}, {lon:.6}"),
-                        _ => "sin GPS".into(),
-                    };
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(crate::i18n::text(format!(
-                                "#{:03} · {} · conf {:.2} · {gps} · {}",
-                                s.id, s.ts, s.conf, s.source
-                            )))
-                            .font(mono(FONT_SMALL))
-                            .color(TXT),
-                        )
-                        .wrap(),
-                    );
-                }
-            });
-    });
 }
 
 /// ASISTENTE: copiloto LLM (contexto de sesión + chat con streaming).
@@ -4510,7 +4411,7 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
             "LIMPIAR CHAT",
             "",
             Kind::Ghost,
-            11.0,
+            FONT_LABEL,
             0.0,
             // Mientras el asistente escribe, limpiar dejaría la respuesta
             // huérfana: se deshabilita (y `clear` también corta el stream).

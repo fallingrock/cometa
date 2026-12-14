@@ -217,13 +217,13 @@ impl MockFc {
 
 impl Write for MockFc {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        if self.log.lock().unwrap().unplugged {
+        if crate::sync::lock(&self.log).unplugged {
             return Err(Error::new(ErrorKind::BrokenPipe, "desenchufado"));
         }
         let v2 = buf.get(1) == Some(&b'X');
         for &b in buf {
             if let Ok(Some(pkt)) = self.parser.parse(b) {
-                self.log.lock().unwrap().received.push(pkt.cmd);
+                crate::sync::lock(&self.log).received.push(pkt.cmd);
                 if !(v2 && self.v1_only) {
                     let req = pkt.data.as_slice().to_vec();
                     self.reply(pkt.cmd, &req, v2);
@@ -239,7 +239,7 @@ impl Write for MockFc {
 
 impl Read for MockFc {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        if self.log.lock().unwrap().unplugged {
+        if crate::sync::lock(&self.log).unplugged {
             return Err(Error::new(ErrorKind::BrokenPipe, "desenchufado"));
         }
         if self.out.is_empty() {

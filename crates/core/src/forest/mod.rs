@@ -8,7 +8,7 @@ pub mod report;
 
 use std::path::{Path, PathBuf};
 
-use georef::{crs_is_wgs84, find_world_file, WorldFile};
+use georef::{crs_is_wgs84, find_world_file, Crs, Georef, WorldFile};
 use health::{crop_stats, excess_green, ndvi_proxy, percentile_rank, vigor_label};
 use serde::{Deserialize, Serialize};
 
@@ -106,6 +106,76 @@ pub fn load_predictions(path: &Path, min_score: f64) -> Result<Vec<Crown>, Strin
         ));
     }
     Ok(crowns)
+}
+
+/// Detecciones de un recorte de una hoja grande: desplazamiento del recorte
+/// en píxeles de la hoja y cajas en píxeles del recorte
+/// (xmin, ymin, xmax, ymax, score).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TileBoxes {
+    pub x0: u32,
+    pub y0: u32,
+    pub boxes: Vec<(f64, f64, f64, f64, f64)>,
+}
+
+/// Intersección sobre unión de dos cajas (xmin, ymin, xmax, ymax).
+fn iou(a: (f64, f64, f64, f64), b: (f64, f64, f64, f64)) -> f64 {
+    let ix = a.2.min(b.2) - a.0.max(b.0);
+    let iy = a.3.min(b.3) - a.1.max(b.1);
+    if ix <= 0.0 || iy <= 0.0 {
+        return 0.0;
+    }
+    let inter = ix * iy;
+    let area = (a.2 - a.0) * (a.3 - a.1) + (b.2 - b.0) * (b.3 - b.1) - inter;
+    if area <= 0.0 {
+        return 0.0;
+    }
+    inter / area
+}
+
+/// Fusiona las detecciones por recorte de un solapado de teselas sobre una
+/// hoja: cada caja se desplaza a píxeles de la hoja y un NMS entre teselas
+/// descarta duplicados (la misma copa detectada en dos teselas conserva la
+/// de mayor score). Puro: no toca imágenes, sólo las cajas de cada tesela.
+pub fn analyze_sheet_tiled(tiles: &[TileBoxes], min_score: f64, iou_threshold: f64) -> Vec<Crown> {
+    let mut candidates: Vec<Crown> = Vec::new();
+    for tile in tiles {
+        for &(xmin, ymin, xmax, ymax, score) in &tile.boxes {
+            if score < min_score || xmax <= xmin || ymax <= ymin {
+                continue;
+            }
+            let dx = tile.x0 as f64;
+            let dy = tile.y0 as f64;
+            candidates.push(Crown::new(
+                0,
+                (xmin + dx, ymin + dy, xmax + dx, ymax + dy),
+                score,
+            ));
+        }
+    }
+    // NMS voraz: de mayor a menor score; cada caja suprimida no se reexaminal.
+    let mut order: Vec<usize> = (0..candidates.len()).collect();
+    order.sort_by(|&a, &b| candidates[b].score.total_cmp(&candidates[a].score));
+    let mut kept: Vec<Crown> = Vec::new();
+    let mut suppressed = vec![false; candidates.len()];
+    for &idx in &order {
+        if suppressed[idx] {
+            continue;
+        }
+        for &other in &order {
+            if other != idx
+                && !suppressed[other]
+                && iou(candidates[idx].bbox_px, candidates[other].bbox_px) > iou_threshold
+            {
+                suppressed[other] = true;
+            }
+        }
+        kept.push(candidates[idx].clone());
+    }
+    for (i, crown) in kept.iter_mut().enumerate() {
+        crown.id = (i + 1) as u64;
+    }
+    kept
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -211,17 +281,19 @@ pub fn analyze_flight(
         Some(p) => Some(WorldFile::from_path(p)?),
         None => None,
     };
-    if let Some(world) = world {
-        if crs_is_wgs84(rgb_path) == Some(false) {
+    if let Some(world) = &world {
+        // EPSG:3857 se reproyecta a WGS84 aquí; un .prj desconocido se asume
+        // WGS84 y se avisa para revisarlo antes de exportar el GeoJSON.
+        let geo = Georef::new(rgb_path, *world);
+        if geo.crs() != Crs::WebMercator && crs_is_wgs84(rgb_path) == Some(false) {
             warnings.push("El .prj no parece WGS84; revisa el GeoJSON antes de usarlo.".into());
         }
         for crown in crowns.iter_mut() {
-            let (xmin, ymin, xmax, ymax) = crown.bbox_px;
-            crown.polygon = Some(world.bbox_to_polygon(xmin, ymin, xmax, ymax));
-            let (lon, lat) = world.bbox_center(xmin, ymin, xmax, ymax);
+            crown.polygon = Some(geo.polygon(crown.bbox_px));
+            let (lon, lat) = geo.center(crown.bbox_px);
             crown.center_lon = Some(lon);
             crown.center_lat = Some(lat);
-            crown.area_m2 = Some(world.bbox_area_m2(xmin, ymin, xmax, ymax));
+            crown.area_m2 = Some(geo.area_m2(crown.bbox_px));
         }
     } else {
         warnings.push("Sin world file: no se genera georreferenciación.".into());
@@ -333,6 +405,106 @@ mod tests {
         assert_eq!(crowns[0].score, 0.9);
         assert_eq!(crowns[1].score, 1.0); // sin score: 1.0
         assert_eq!(crowns[1].bbox_px, (20.0, 20.0, 30.0, 30.0));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn analyze_sheet_tiled_merges_cross_tile_duplicates() {
+        // Tile 2 repite la copa de tile 1 (misma caja en píxeles de hoja) y
+        // añade una distinta; el NMS debe dejar 3, no 4.
+        let tiles = vec![
+            TileBoxes {
+                x0: 0,
+                y0: 0,
+                boxes: vec![
+                    (10.0, 10.0, 50.0, 50.0, 0.9),
+                    (200.0, 200.0, 240.0, 240.0, 0.8),
+                ],
+            },
+            TileBoxes {
+                x0: 10,
+                y0: 10,
+                boxes: vec![
+                    (0.0, 0.0, 40.0, 40.0, 0.7),
+                    (100.0, 100.0, 140.0, 140.0, 0.6),
+                ],
+            },
+        ];
+        let crowns = analyze_sheet_tiled(&tiles, 0.3, 0.5);
+        assert_eq!(crowns.len(), 3);
+        assert_eq!(crowns[0].id, 1);
+        assert_eq!(crowns[0].score, 0.9); // gana la detección mejor puntuada
+        assert_eq!(crowns[0].bbox_px, (10.0, 10.0, 50.0, 50.0));
+        assert_eq!(crowns[1].bbox_px, (200.0, 200.0, 240.0, 240.0));
+        assert_eq!(crowns[2].bbox_px, (110.0, 110.0, 150.0, 150.0)); // desplazada
+        assert_eq!(crowns[2].score, 0.6);
+        // Con min_score 0.65 cae la caja de 0.6; la copia de 0.7 la suprime
+        // el NMS (IoU > 0.5 con la de 0.9). Quedan 2.
+        assert_eq!(analyze_sheet_tiled(&tiles, 0.65, 0.5).len(), 2);
+        // Sin solapamiento posible: todas las cajas sobreviven.
+        let apart = vec![TileBoxes {
+            x0: 0,
+            y0: 0,
+            boxes: vec![(0.0, 0.0, 10.0, 10.0, 0.9), (50.0, 50.0, 60.0, 60.0, 0.8)],
+        }];
+        assert_eq!(analyze_sheet_tiled(&apart, 0.3, 0.5).len(), 2);
+    }
+
+    #[test]
+    fn analyze_flight_reprojects_3857_world_files() {
+        let dir = std::env::temp_dir().join(format!("cometa-flight3857-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let rgb = dir.join("ortho.png");
+        image::RgbImage::from_pixel(64, 64, image::Rgb([10, 20, 30]))
+            .save(&rgb)
+            .unwrap();
+        // World file EPSG:3857 centrado en Barcelona: el centro de la caja
+        // 20×20 px debe caer exactamente en (41.38, 2.17).
+        let gps = [41.38, 2.17];
+        let [cx, cy] = crate::atlas::project(gps);
+        let px_m = 0.5;
+        std::fs::write(
+            dir.join("ortho.pgw"),
+            format!(
+                "{px_m}\n0.0\n0.0\n-{px_m}\n{:.6}\n{:.6}\n",
+                cx - 5.0,
+                cy + 5.0
+            ),
+        )
+        .unwrap();
+        std::fs::write(dir.join("ortho.prj"), crate::atlas::PRJ_3857).unwrap();
+        let pred = dir.join("pred.json");
+        std::fs::write(
+            &pred,
+            r#"{"detections":[{"xmin":0,"ymin":0,"xmax":20,"ymax":20,"score":0.9}]}"#,
+        )
+        .unwrap();
+        let analysis = analyze_flight(&rgb, None, None, &pred, 0.3, Some("t")).unwrap();
+        assert!(analysis.with_geo);
+        // Sin world file o .prj sospechoso no puede aparecer ningún aviso.
+        assert!(
+            !analysis
+                .warnings
+                .iter()
+                .any(|w| w.contains("world file") || w.contains(".prj")),
+            "{:?}",
+            analysis.warnings
+        );
+        let crown = &analysis.crowns[0];
+        let (lon, lat) = (crown.center_lon.unwrap(), crown.center_lat.unwrap());
+        assert!(
+            (lat - gps[0]).abs() < 0.001 && (lon - gps[1]).abs() < 0.001,
+            "got {lat}, {lon}"
+        );
+        let polygon = crown.polygon.clone().unwrap();
+        assert_eq!(polygon.len(), 5);
+        assert_eq!(polygon[0], polygon[4]);
+        assert!(polygon
+            .iter()
+            .all(|[lo, la]| (-180.0..=180.0).contains(lo) && (-90.0..=90.0).contains(la)));
+        // 10×10 m proyectados corregidos por cos(lat)².
+        let cos2 = gps[0].to_radians().cos().powi(2);
+        assert!((crown.area_m2.unwrap() - 100.0 * cos2).abs() < 0.5);
         std::fs::remove_dir_all(&dir).ok();
     }
 }

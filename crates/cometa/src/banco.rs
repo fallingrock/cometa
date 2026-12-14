@@ -3,13 +3,14 @@
 //! Vive en CONEXIÓN → Betaflight. Solo se usa sin sesión de vuelo, y mientras
 //! está a la vista (o conectada) los botones de vuelo del mando no vuelan:
 //! A conecta o desconecta, X exporta el informe y → cambia de puerto.
+use crate::widgets::Kind;
 use crate::{
     app::CometaApp,
     format,
     i18n::{t, text},
     menu::Tab,
     theme::*,
-    widgets::{self, Kind},
+    widgets,
 };
 use cometa_core::bench::{
     self,
@@ -22,7 +23,10 @@ use cometa_core::bench::{
 };
 use cometa_core::sticks::{XINPUT_A, XINPUT_B, XINPUT_START, XINPUT_X, XINPUT_Y};
 use egui::{Align2, Color32, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2};
-use std::time::{Duration, Instant};
+use std::{
+    thread::JoinHandle,
+    time::{Duration, Instant},
+};
 
 #[derive(Default)]
 pub struct Banco {
@@ -32,6 +36,8 @@ pub struct Banco {
     selected: usize,
     fw_checker: FirmwareChecker,
     last_fw_state: FirmwareCheckState,
+    /// Export running off the UI thread; a notice arrives when it finishes.
+    export_done: Option<JoinHandle<String>>,
 }
 
 /// Botones del mando que vuelan: foto, grabar, despegar, aterrizar y sport.
@@ -123,6 +129,11 @@ fn note(ui: &mut Ui, s: &str, color: Color32) {
 }
 
 pub fn show(app: &mut CometaApp, ui: &mut Ui) {
+    // Aviso diferido de la exportación en hilo de fondo.
+    if let Some(job) = app.banco.export_done.take_if(|j| j.is_finished()) {
+        let note = job.join().unwrap_or_else(|_| "Error exportando".into());
+        app.toast(note, Tone::Ok);
+    }
     ui.label(
         RichText::new(format!("{} · {}", t("Banco USB"), METEOR75_PRO.name))
             .font(head(FONT_TITLE))
@@ -177,9 +188,9 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
         "EXPORTAR INFORME",
         "Markdown y JSON · UID y serie enmascarados",
         Kind::Normal,
-        12.0,
+        FONT_SMALL,
         0.0,
-        !s.checks.is_empty(),
+        !s.checks.is_empty() && app.banco.export_done.is_none(),
     )
     .clicked()
     {
@@ -211,12 +222,7 @@ fn ports(app: &mut CometaApp, ui: &mut Ui, s: &BenchState) {
                     .map_or(String::new(), |h| format!("  ·  #{h}")),
             );
             let sel = i == app.banco.selected;
-            let r = ui.add_enabled(
-                !active,
-                egui::Button::selectable(sel, RichText::new(label).font(mono(FONT_CAPTION)))
-                    .min_size(Vec2::new(ui.available_width(), TOUCH_MIN)),
-            );
-            if r.clicked() {
+            if crate::widgets::selectable_row(ui, &label, true, sel, !active).clicked() {
                 app.banco.selected = i;
             }
         }
@@ -227,7 +233,7 @@ fn ports(app: &mut CometaApp, ui: &mut Ui, s: &BenchState) {
             if active { "DESCONECTAR" } else { "CONECTAR" },
             "solo lectura: Cometa no escribe nada en la FC",
             if active { Kind::Ghost } else { Kind::Primary },
-            13.0,
+            FONT_BODY,
             0.0,
             can_connect,
         )
@@ -237,6 +243,7 @@ fn ports(app: &mut CometaApp, ui: &mut Ui, s: &BenchState) {
         }
         let (status, tone) = phase_text(s);
         ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = 18.0;
             widgets::chip(ui, &status, tone, 26.0, medium(FONT_LABEL));
             if s.sent > 0 {
                 ui.label(
@@ -271,6 +278,7 @@ fn summary(ui: &mut Ui, s: &BenchState) {
         let all = checks::overall(&s.checks);
         let count = |e| s.checks.iter().filter(|c| c.estado == e).count();
         ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = 18.0;
             widgets::chip(
                 ui,
                 bench::estado_label(all),
@@ -292,6 +300,7 @@ fn summary(ui: &mut Ui, s: &BenchState) {
         });
         for c in &s.checks {
             ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().interact_size.y = 18.0;
                 ui.colored_label(tone(c.estado).fg(), "●");
                 ui.label(
                     RichText::new(format!("{}  {}", c.id, t(c.titulo)))
@@ -321,6 +330,7 @@ fn flags(ui: &mut Ui, s: &BenchState) {
             note(ui, "Ninguna bandera activa.", MUT);
         }
         ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = 18.0;
             for n in &names {
                 let (e, _) = checks::flag_verdict(n, &s.reading);
                 widgets::chip(ui, n, tone(e), 26.0, mono(FONT_LABEL));
@@ -329,6 +339,7 @@ fn flags(ui: &mut Ui, s: &BenchState) {
         for n in &names {
             let (e, why) = checks::flag_verdict(n, &s.reading);
             ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().interact_size.y = 18.0;
                 ui.label(
                     RichText::new(n)
                         .font(mono(FONT_CAPTION))
@@ -413,6 +424,7 @@ fn live(app: &mut CometaApp, ui: &mut Ui, s: &BenchState) {
         wireframe(ui, r.attitude, s.phase == Phase::Live);
         let row = |ui: &mut Ui, k: &str, v: String| {
             ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().interact_size.y = 18.0;
                 ui.add_sized(
                     [132.0, 22.0],
                     egui::Label::new(RichText::new(t(k)).font(medium(FONT_CAPTION)).color(MUT))
@@ -481,12 +493,13 @@ fn live(app: &mut CometaApp, ui: &mut Ui, s: &BenchState) {
                     "Comprueba paso a paso que roll, pitch y yaw responden con el signo esperado.",
                     MUT,
                 );
-                if ui
-                    .add_enabled(
-                        s.phase == Phase::Live,
-                        egui::Button::new(t("Iniciar test de ejes")),
-                    )
-                    .clicked()
+                if widgets::pill_button(
+                    ui,
+                    "Iniciar test de ejes",
+                    Kind::Normal,
+                    ui.is_enabled() && s.phase == Phase::Live,
+                )
+                .clicked()
                 {
                     app.banco.bench.start_axis_test();
                 }
@@ -508,10 +521,11 @@ fn live(app: &mut CometaApp, ui: &mut Ui, s: &BenchState) {
                         .fill(GRN),
                 );
                 ui.horizontal_wrapped(|ui| {
-                    if ui.button(t("Sin respuesta")).clicked() {
+                    ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+                    if widgets::pill_button(ui, "Sin respuesta", Kind::Normal, true).clicked() {
                         app.banco.bench.skip_axis_step();
                     }
-                    if ui.button(t("Reiniciar")).clicked() {
+                    if widgets::pill_button(ui, "Reiniciar", Kind::Normal, true).clicked() {
                         app.banco.bench.reset_axis_test();
                     }
                 });
@@ -525,6 +539,7 @@ fn live(app: &mut CometaApp, ui: &mut Ui, s: &BenchState) {
                     Tone::Ok
                 };
                 ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().interact_size.y = CONTROL_H_SM;
                     widgets::chip(
                         ui,
                         &format!("{}/6", ax.passed_count()),
@@ -532,12 +547,13 @@ fn live(app: &mut CometaApp, ui: &mut Ui, s: &BenchState) {
                         24.0,
                         mono(FONT_LABEL),
                     );
-                    if ui
-                        .add_enabled(
-                            s.phase == Phase::Live,
-                            egui::Button::new(t("Repetir test de ejes")),
-                        )
-                        .clicked()
+                    if widgets::pill_button(
+                        ui,
+                        "Repetir test de ejes",
+                        Kind::Normal,
+                        ui.is_enabled() && s.phase == Phase::Live,
+                    )
+                    .clicked()
                     {
                         app.banco.bench.start_axis_test();
                     }
@@ -546,6 +562,7 @@ fn live(app: &mut CometaApp, ui: &mut Ui, s: &BenchState) {
         }
         if ax.phase != AxisTestPhase::Idle {
             ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().interact_size.y = 18.0;
                 for step in AxisStep::ALL {
                     let out = ax.outcomes[step.index()];
                     let (suffix, st_tone) = match out {
@@ -609,6 +626,7 @@ fn receiver(ui: &mut Ui, s: &BenchState) {
         let rssi = r.analog.map_or(0, |a| a.rssi);
         let rssi_pct = (rssi as f32 / 1023.0 * 100.0).clamp(0.0, 100.0);
         ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = 18.0;
             widgets::chip(
                 ui,
                 if rxloss {
@@ -707,6 +725,7 @@ fn config_msp(ui: &mut Ui, s: &BenchState) {
                 let matches_profile = METEOR75_PRO.modes.contains(m);
                 let is_active = active_ids.contains(&m.permanent_id);
                 ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().interact_size.y = 18.0;
                     widgets::chip(
                         ui,
                         &checks::mode_text(m),
@@ -736,6 +755,7 @@ fn config_msp(ui: &mut Ui, s: &BenchState) {
         );
         if let Some(f) = r.features {
             ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().interact_size.y = 18.0;
                 for name in feature::names(f) {
                     let chip_tone = if name == "RX_MSP" {
                         Tone::Danger
@@ -775,6 +795,7 @@ fn config_msp(ui: &mut Ui, s: &BenchState) {
         }
         if let Some(serial) = &r.serial {
             ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().interact_size.y = 18.0;
                 for p in serial.iter().filter(|p| p.functions != 0) {
                     let lbl = format!(
                         "{}: {}",
@@ -798,6 +819,7 @@ fn config_msp(ui: &mut Ui, s: &BenchState) {
             let ok = fs.procedure == METEOR75_PRO.failsafe_procedure
                 && fs.delay_ds == METEOR75_PRO.failsafe_delay_ds;
             ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().interact_size.y = 18.0;
                 ui.label(
                     RichText::new(t("Failsafe"))
                         .font(medium(FONT_CAPTION))
@@ -838,13 +860,13 @@ fn firmware_section(
         }
         let checking = matches!(fw_state, FirmwareCheckState::Checking);
         ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = CONTROL_H_SM;
             let btn_label = match fw_state {
                 FirmwareCheckState::Checking => t("Comprobando…"),
                 FirmwareCheckState::Checked { .. } => t("Volver a comprobar"),
                 _ => t("Comprobar última versión"),
             };
-            if ui
-                .add_enabled(!checking, egui::Button::new(btn_label))
+            if widgets::pill_button(ui, btn_label, Kind::Normal, ui.is_enabled() && !checking)
                 .clicked()
             {
                 let force = matches!(fw_state, FirmwareCheckState::Checked { .. });
@@ -1025,7 +1047,7 @@ fn flash(app: &mut CometaApp, ui: &mut Ui, s: &BenchState) {
                     "Sondeo en pausa durante la descarga para usar el puerto en exclusiva.",
                     MUT,
                 );
-                if ui.button(t("Cancelar descarga")).clicked() {
+                if widgets::pill_button(ui, "Cancelar descarga", Kind::Warn, true).clicked() {
                     app.banco.bench.cancel_blackbox_download();
                 }
             }
@@ -1038,7 +1060,7 @@ fn flash(app: &mut CometaApp, ui: &mut Ui, s: &BenchState) {
                     "DESCARGAR CAJA NEGRA (.BBL)",
                     "solo lectura por MSP v2 · verifica SHA-256 · nunca borra la flash",
                     Kind::Normal,
-                    12.0,
+                    FONT_SMALL,
                     0.0,
                     can_download,
                 )
@@ -1053,6 +1075,7 @@ fn flash(app: &mut CometaApp, ui: &mut Ui, s: &BenchState) {
                 match other {
                     BlackboxState::Done(dl) => {
                         ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().interact_size.y = 18.0;
                             widgets::chip(
                                 ui,
                                 t("SHA-256 verificado"),
@@ -1132,7 +1155,8 @@ fn camera(app: &mut CometaApp, ui: &mut Ui) {
             "La FC no manda vídeo por USB. Para ver la cámara, conecta la salida HDMI de las gafas o del receptor a una capturadora.",
             MUT,
         );
-        if ui.button(t("Abrir la capturadora en BETAFPV")).clicked() {
+        if widgets::pill_button(ui, "Abrir la capturadora en BETAFPV", Kind::Normal, true).clicked()
+        {
             app.connect_brand = "betafpv".into();
             app.lab.open = false;
         }
@@ -1140,7 +1164,11 @@ fn camera(app: &mut CometaApp, ui: &mut Ui) {
 }
 
 /// Guarda el informe (Markdown y JSON) junto a los vuelos, en `banco/`.
+/// La escritura va en un hilo: el aviso llega en el siguiente repintado.
 pub fn export(app: &mut CometaApp) {
+    if app.banco.export_done.is_some() {
+        return;
+    }
     let s = app.banco.bench.snapshot();
     if s.checks.is_empty() {
         app.toast("Conecta la FC antes de exportar el informe", Tone::Warn);
@@ -1148,25 +1176,29 @@ pub fn export(app: &mut CometaApp) {
     }
     let now = chrono::Local::now();
     let when = now.format("%Y-%m-%d %H:%M:%S").to_string();
-    let dir = cometa_core::cred::flights_dir().join("banco");
-    let base = dir.join(format!("banco-{}", now.format("%Y%m%d-%H%M%S")));
+    let base = cometa_core::cred::flights_dir()
+        .join("banco")
+        .join(format!("banco-{}", now.format("%Y%m%d-%H%M%S")));
     let md = bench::report_markdown(&s, &METEOR75_PRO, &when, &|x| text(x));
     let json = bench::report_json(&s, &METEOR75_PRO, &when);
-    let saved = std::fs::create_dir_all(&dir)
-        .and_then(|_| std::fs::write(base.with_extension("md"), md))
-        .and_then(|_| {
-            std::fs::write(
-                base.with_extension("json"),
-                serde_json::to_string_pretty(&json).unwrap_or_default(),
-            )
-        });
-    match saved {
-        Ok(()) => app.toast(
-            format!("Informe guardado · {}", base.with_extension("md").display()),
-            Tone::Ok,
-        ),
-        Err(e) => app.toast(format!("No se pudo guardar el informe · {e}"), Tone::Danger),
-    }
+    app.banco.export_done = Some(std::thread::spawn(move || {
+        let dir = base.parent().map(std::path::Path::to_path_buf);
+        let saved = dir
+            .as_deref()
+            .map(std::fs::create_dir_all)
+            .unwrap_or(Ok(()))
+            .and_then(|_| std::fs::write(base.with_extension("md"), md))
+            .and_then(|_| {
+                std::fs::write(
+                    base.with_extension("json"),
+                    serde_json::to_string_pretty(&json).unwrap_or_default(),
+                )
+            });
+        match saved {
+            Ok(()) => format!("Informe guardado · {}", base.with_extension("md").display()),
+            Err(e) => format!("No se pudo guardar el informe · {e}"),
+        }
+    }));
 }
 
 #[cfg(test)]

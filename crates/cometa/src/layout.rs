@@ -1,4 +1,5 @@
 //! Relative HUD anchors shared by the preview, full screen and recorder.
+use crate::widgets::Kind;
 use crate::{app::CometaApp, i18n::t, theme::*, widgets};
 use egui::{Align2, Pos2, Rect, Sense, Ui, Vec2};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -227,10 +228,11 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
             p.text(c, Align2::CENTER_CENTER, text, font, HUD_MINT);
         }
         ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = CONTROL_H_SM;
             for (i, key) in NAMES.iter().enumerate() {
                 ui.checkbox(&mut layout.visible[i], t(key));
             }
-            if ui.button(t("Restablecer diseño")).clicked() {
+            if widgets::pill_button(ui, "Restablecer diseño", Kind::Ghost, true).clicked() {
                 layout = Layout::preset(ed.active);
             }
         });

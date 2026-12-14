@@ -1,8 +1,8 @@
 //! La consulta al publicador, la descarga, la verificación y las pruebas se
 //! ejecutan fuera del render: la tienda solo lee su estado.
-use crate::i18n::t;
 use crate::{
     app::CometaApp,
+    i18n::t,
     theme::*,
     widgets::{self, Kind},
 };
@@ -11,9 +11,13 @@ use cometa_core::detect::{
     library::{self, Capacity, Installed, Weight},
     Catalog, DetectMode, Detector, Discovered, SafeDetector,
 };
-use cometa_core::{transfer::Transfer, video::RgbFrame};
-use egui::{RichText, Ui, Vec2};
-use std::{collections::HashMap, sync::Arc, thread::JoinHandle};
+use cometa_core::{runtime::io, sync::RevisionBus, transfer::Transfer, video::RgbFrame};
+use egui::{Color32, Rect, RichText, Ui, Vec2};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+    thread::JoinHandle,
+};
 
 /// Model to select when a job ends, and the notice for the user.
 pub type Done = (Option<String>, &'static str);
@@ -39,10 +43,55 @@ pub struct Library {
     chosen: HashMap<&'static str, Weight>,
     capacity: Option<Capacity>,
     sizing: Option<JoinHandle<Capacity>>,
+    /// Weight asked for removal (two-click confirmation on its card).
+    removing: HashSet<&'static str>,
+    /// Filter chips of the store grid (Todos / En directo / Foto / Instalados).
+    pub filter: StoreFilter,
+}
+
+/// Chips de filtro de la tienda. `Live` son detección sobre vídeo y `Photo`
+/// los clasificadores que solo corren sobre una imagen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum StoreFilter {
+    #[default]
+    All,
+    Live,
+    Photo,
+    Installed,
+}
+
+impl StoreFilter {
+    pub const ALL: [Self; 4] = [Self::All, Self::Live, Self::Photo, Self::Installed];
+    fn label(self) -> &'static str {
+        match self {
+            Self::All => "Todos",
+            Self::Live => "En directo",
+            Self::Photo => "Foto",
+            Self::Installed => "Instalados",
+        }
+    }
+    fn keeps(self, id: &'static str, have: bool) -> bool {
+        match self {
+            Self::All => true,
+            Self::Live => id != "tree-photo" && id != "leaf-photo",
+            Self::Photo => id == "tree-photo" || id == "leaf-photo",
+            Self::Installed => have,
+        }
+    }
 }
 
 fn mb(bytes: u64) -> String {
     format!("{:.0} MB", bytes as f64 / 1e6)
+}
+
+/// Etiqueta corta del chip de peso: «N · 5M», «S · 38M».
+fn key_label(w: Weight) -> String {
+    let m = w.bytes as f64 / 1e6;
+    if m >= 100.0 {
+        format!("{} · {:.0}M", w.key.to_uppercase(), m)
+    } else {
+        format!("{} · {:.1}M", w.key.to_uppercase(), m)
+    }
 }
 
 /// File of an installed weight: equal before and after means nothing changed.
@@ -69,6 +118,8 @@ impl Library {
             chosen: Default::default(),
             capacity: None,
             sizing: None,
+            removing: Default::default(),
+            filter: StoreFilter::default(),
         }
     }
 
@@ -94,17 +145,25 @@ impl Library {
         self.transfer = transfer.clone();
         self.start(Some((w, true)), move || {
             let before = installed_file(w);
-            tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .map_err(|e| e.to_string())?
-                .block_on(library::download(w, &transfer))?;
+            io()?.block_on(library::download(w, &transfer))?;
             let note = match (before, installed_file(w)) {
                 (Some(a), Some(b)) if a == b => "Ya tienes la última versión",
                 (Some(_), _) => "Modelo actualizado a la última versión",
                 _ => "Modelo descargado y verificado",
             };
             Ok((select.then(|| w.id.to_owned()), note))
+        });
+    }
+
+    /// Removes a weight once its card confirms it with a second click.
+    fn remove(&mut self, w: Weight) {
+        if self.job.is_some() {
+            return;
+        }
+        self.removing.insert(w.id);
+        self.start(Some((w, false)), move || {
+            cometa_core::detect::library::remove(w)?;
+            Ok((None, "Peso eliminado"))
         });
     }
 
@@ -120,7 +179,7 @@ impl Library {
         }
     }
 
-    pub fn poll(&mut self) -> Option<Result<Done, String>> {
+    pub fn poll(&mut self, revisions: &RevisionBus) -> Option<Result<Done, String>> {
         if self.sizing.as_ref().is_some_and(|j| j.is_finished()) {
             self.capacity = self.sizing.take().and_then(|j| j.join().ok());
         }
@@ -146,6 +205,11 @@ impl Library {
         Some(result.map(|(catalog, installed, done)| {
             self.catalog = Arc::new(catalog);
             self.installed = installed;
+            if let Some((w, _)) = pending {
+                self.removing.remove(w.id);
+            }
+            // Download, import, activation or removal all change the library.
+            revisions.bump_models();
             // An import or a weight switch changes what this id runs: old trials go.
             if let Some(id) = &done.0 {
                 self.results.remove(id);
@@ -211,7 +275,7 @@ pub fn active(app: &CometaApp) -> Vec<String> {
         .collect()
 }
 
-pub fn engines(app: &CometaApp) -> Vec<Arc<dyn Detector>> {
+pub fn engines(app: &mut CometaApp) -> Vec<Arc<dyn Detector>> {
     let ids = selected(app);
     let mut classes = Vec::new();
     let mut engines = Vec::new();
@@ -258,6 +322,7 @@ pub fn controls(app: &mut CometaApp, ui: &mut Ui) {
     let busy = app.library.job.is_some();
     let enabled = !busy && (app.demo.is_some() || !app.update_blocked());
     ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().interact_size.y = 18.0;
         ui.label(
             RichText::new(t("Biblioteca ONNX"))
                 .font(head(FONT_SUB))
@@ -283,6 +348,7 @@ pub fn controls(app: &mut CometaApp, ui: &mut Ui) {
         crate::offline::progress(ui, &app.library.transfer.clone());
     }
     ui.horizontal(|ui| {
+        ui.spacing_mut().interact_size.y = CONTROL_H;
         let w = (ui.available_width() - 2.0 * ui.spacing().item_spacing.x) / 3.0;
         let size = Vec2::new(w, CONTROL_H);
         if ready {
@@ -440,7 +506,9 @@ pub fn store(app: &mut CometaApp, ui: &mut Ui) {
         .iter()
         .filter(|id| cat.by_id(id).is_some_and(Discovered::is_available))
         .count();
+    // ---- Barra superior: recuento, resumen de hardware, filtros, verificar ----
     ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().interact_size.y = 18.0;
         ui.label(
             RichText::new(crate::i18n::text(format!(
                 "{ready} / {} instalados",
@@ -449,12 +517,38 @@ pub fn store(app: &mut CometaApp, ui: &mut Ui) {
             .font(head(FONT_TITLE))
             .color(TXT),
         );
-        if ui
-            .add_enabled(
-                enabled && app.library.job.is_none(),
-                egui::Button::new(t("Verificar archivos")),
-            )
-            .clicked()
+        if let Some(cap) = app.library.capacity {
+            let hw = format!(
+                "CPU {} · libre {:.1} GB",
+                cap.threads,
+                cap.free as f64 / 1e9
+            );
+            widgets::chip(ui, &hw, Tone::Quiet, 24.0, mono(FONT_LABEL));
+        }
+        if app.library.job.is_some() && app.library.pending.is_none() {
+            ui.spinner();
+            ui.label(t("Comprobando…"));
+        }
+    });
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+        for f in StoreFilter::ALL {
+            let kind = if app.library.filter == f {
+                Kind::Selected
+            } else {
+                Kind::Normal
+            };
+            if widgets::pill_button(ui, f.label(), kind, true).clicked() {
+                app.library.filter = f;
+            }
+        }
+        if widgets::pill_button(
+            ui,
+            "Verificar archivos",
+            Kind::Ghost,
+            enabled && app.library.job.is_none(),
+        )
+        .clicked()
         {
             app.library
                 .start(None, || Ok((None, "Biblioteca verificada")));
@@ -470,9 +564,61 @@ pub fn store(app: &mut CometaApp, ui: &mut Ui) {
     if !enabled {
         ui.colored_label(AMB, t("Desconecta el dron antes de cambiar archivos."));
     }
-    for &id in library::SOURCES {
-        if let Some(model) = cat.by_id(id) {
-            card(app, ui, id, model, enabled);
+    // ---- Rejilla: tarjetas iguales en 2 columnas si el ancho da, 1 si no ----
+    let visible: Vec<&'static str> = library::SOURCES
+        .iter()
+        .copied()
+        .filter(|id| {
+            let id = *id;
+            let have = app.library.installed.iter().any(|i| i.weight.id == id);
+            app.library.filter.keeps(id, have)
+        })
+        .collect();
+    ui.add_space(SPACE_1);
+    if ui.available_width() >= 960.0 {
+        // Dos columnas de igual ancho: cada tarjeta vida en su propio Ui hijo,
+        // así miden lo mismo y las filas quedan uniformes.
+        let mut i = 0;
+        while i < visible.len() {
+            let wide = ui.available_width();
+            let col_w = (wide - ui.spacing().item_spacing.x) / 2.0;
+            let min_y = ui.cursor().min.y;
+            let pair: Vec<&'static str> = visible[i..(i + 2).min(visible.len())].to_vec();
+            let before = ui.min_rect().bottom();
+            ui.horizontal(|ui| {
+                ui.scope_builder(
+                    egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(
+                        ui.cursor().min,
+                        Vec2::new(col_w, ui.available_height()),
+                    )),
+                    |ui| {
+                        if let Some(model) = pair.first().and_then(|id| cat.by_id(id)) {
+                            card(app, ui, pair[0], model, enabled);
+                        }
+                    },
+                );
+                ui.scope_builder(
+                    egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(
+                        ui.cursor().min,
+                        Vec2::new(ui.available_width(), ui.available_height()),
+                    )),
+                    |ui| {
+                        if let (Some(second), Some(model)) =
+                            (pair.get(1), pair.get(1).and_then(|id| cat.by_id(id)))
+                        {
+                            card(app, ui, second, model, enabled);
+                        }
+                    },
+                );
+            });
+            let _ = (min_y, before);
+            i += 2;
+        }
+    } else {
+        for id in visible {
+            if let Some(model) = cat.by_id(id) {
+                card(app, ui, id, model, enabled);
+            }
         }
     }
 }
@@ -510,117 +656,197 @@ fn card(app: &mut CometaApp, ui: &mut Ui, id: &'static str, model: &Discovered, 
             )
         })
         .clone();
-    let (state, tone) = if current {
-        (format!("Activo · {}", status(model)), GRN)
+    let badge = if current {
+        "Activo".to_string()
     } else if have && active == Some(w) {
         // The selected file no longer verifies (e.g. «Integridad incorrecta»).
-        (status(model), AMB)
+        status(model)
     } else if have {
-        ("Descargado · sin activar".into(), TXT)
+        "Descargado".into()
     } else {
-        ("Sin descargar".into(), MUT)
+        "Sin descargar".into()
     };
     ui.add_space(SPACE_2);
-    egui::Frame::new()
-        .fill(G3)
-        .corner_radius(RADIUS)
-        .inner_margin(12.)
-        .show(ui, |ui| {
-            ui.horizontal_top(|ui| {
-                if ui.available_width() > 460. {
-                    let width = if id == "leaf-photo" { 100. } else { 170. };
-                    let photo = egui::Image::new(&texture)
-                        .fit_to_exact_size(Vec2::new(width, 96.))
-                        .corner_radius(5.);
-                    ui.add(photo);
-                    ui.add_space(SPACE_2);
-                }
-                ui.vertical(|ui| {
-                    ui.set_min_width(ui.available_width());
-                    ui.spacing_mut().item_spacing.y = 5.;
-                    ui.spacing_mut().interact_size.y = 20.;
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new(t(title)).font(head(FONT_TITLE)).color(TXT));
-                        ui.colored_label(tone, crate::i18n::text(&state));
-                    });
-                    ui.label(
+    widgets::card(ui, G3, G2, |ui| {
+        // ---- Cabecera: miniatura 16:9 con distintivo + título + subtítulo ----
+        ui.horizontal_top(|ui| {
+            if ui.available_width() > 320.0 {
+                let width = (ui.available_width() * 0.34).clamp(92.0, 168.0);
+                let thumb_h = width * 9.0 / 16.0;
+                let (rect, _) = ui.allocate_exact_size(
+                    Vec2::new(width + 6.0, thumb_h + 6.0),
+                    egui::Sense::hover(),
+                );
+                let painter = ui.painter_at(rect);
+                painter.rect(
+                    rect,
+                    egui::CornerRadius::same(RADIUS),
+                    G0,
+                    egui::Stroke::new(1.0, EDGE),
+                    egui::StrokeKind::Inside,
+                );
+                let img_rect =
+                    Rect::from_min_size(rect.min + Vec2::splat(3.0), Vec2::new(width, thumb_h));
+                let ratio = img_rect.aspect_ratio() / texture.aspect_ratio();
+                let uv = Rect::from_center_size(
+                    egui::Pos2::new(0.5, 0.5),
+                    Vec2::new(ratio.min(1.0), (1.0 / ratio).min(1.0)),
+                );
+                painter.image(texture.id(), img_rect, uv, Color32::WHITE);
+                // Distintivo de estado en la esquina superior izquierda.
+                let (_bg, line, fg) = if current {
+                    (GRN_BG, GRN_LINE, GRN)
+                } else if have {
+                    (G1, G2, TXT)
+                } else {
+                    (G0, G2, MUT)
+                };
+                let badge_rect = Rect::from_min_size(
+                    rect.min + Vec2::new(5.0, 5.0),
+                    Vec2::new(
+                        painter
+                            .layout_no_wrap(badge.clone(), medium(FONT_LABEL), TXT)
+                            .size()
+                            .x
+                            + 14.0,
+                        19.0,
+                    ),
+                );
+                painter.rect_filled(
+                    badge_rect,
+                    egui::CornerRadius::same(RADIUS),
+                    Color32::from_black_alpha(190),
+                );
+                painter.rect_stroke(
+                    badge_rect,
+                    egui::CornerRadius::same(RADIUS),
+                    egui::Stroke::new(1.0, line),
+                    egui::StrokeKind::Inside,
+                );
+                painter.text(
+                    badge_rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    &badge,
+                    medium(FONT_LABEL),
+                    fg,
+                );
+            }
+            ui.vertical(|ui| {
+                ui.set_min_width(ui.available_width());
+                ui.spacing_mut().item_spacing.y = SPACE_1;
+                ui.add(
+                    egui::Label::new(RichText::new(t(title)).font(head(FONT_TITLE)).color(TXT))
+                        .wrap(),
+                );
+                ui.add(
+                    egui::Label::new(
                         RichText::new(t(detail))
-                            .font(proportional(FONT_BODY))
+                            .font(proportional(FONT_SMALL))
                             .color(MUT),
-                    );
-                    let options: Vec<(String, Weight)> = library::weights(id)
-                        .map(|o| (format!("{} · {}", o.key.to_uppercase(), mb(o.bytes)), o))
-                        .collect();
-                    if options.len() > 1 {
-                        if let Some(pick) =
-                            widgets::segmented_sized(ui, &options, w, 104., CONTROL_H_SM)
-                        {
-                            app.library.chosen.insert(id, pick);
-                        }
-                    }
-                    ui.horizontal_wrapped(|ui| {
-                        ui.hyperlink_to(format!("Hugging Face · {}", w.repo), w.page());
-                        let license = t(model.spec.license.as_deref().unwrap_or("—"));
-                        let mut info = format!("{}  ·  {}  ·  {}", w.name, mb(w.bytes), license);
-                        if let Some(rev) = revision.as_deref() {
-                            info.push_str(&format!("  ·  {}", &rev[..rev.len().min(9)]));
-                        }
-                        ui.label(RichText::new(info).font(mono(FONT_LABEL)).color(MUT));
-                    });
-                    match advice {
-                        Some(a) => {
-                            let color = if a.starts_with("Recomendado") {
-                                GRN
-                            } else if a.starts_with("Poca") {
-                                AMB
-                            } else {
-                                MUT
-                            };
-                            ui.colored_label(
-                                color,
-                                crate::i18n::text(format!("Este equipo · {a}")),
-                            );
-                        }
-                        None => {
-                            ui.horizontal(|ui| {
-                                ui.spinner();
-                                ui.label(t("Calculando si va en este equipo…"));
-                            });
-                        }
-                    }
-                    ui.add_space(3.);
-                    match app.library.pending.filter(|(p, _)| p.id == id) {
-                        Some((p, true)) => {
-                            ui.label(crate::i18n::text(format!("Descargando {}", p.name)));
-                            crate::offline::progress(ui, &app.library.transfer.clone());
-                        }
-                        Some((_, false)) => {
-                            ui.horizontal(|ui| {
-                                ui.spinner();
-                                ui.label(t("Comprobando…"));
-                            });
-                        }
-                        None if app.library.measuring.as_ref().is_some_and(|v| v.0 == id) => {
-                            ui.horizontal(|ui| {
-                                ui.spinner();
-                                ui.label(t("Midiendo rendimiento…"));
-                            });
-                        }
-                        None => {
-                            ui.add_enabled_ui(enabled && !busy, |ui| {
-                                ui.horizontal_wrapped(|ui| {
-                                    store_actions(app, ui, id, w, have, current, model, bytes)
-                                });
-                            });
-                        }
-                    }
-                    // A test belongs to the size in use, not to the chip on screen.
-                    if current {
-                        result(ui, &mut app.library, model);
-                    }
-                });
+                    )
+                    .wrap(),
+                );
             });
         });
+        // ---- Selector de peso en UNA fila repartida (CLIP-8) ----
+        let options: Vec<Weight> = library::weights(id).collect();
+        if options.len() > 1 {
+            // Un peso por chip, todos en UNA fila: la fila se parte con la
+            // envoltura y el chip elide; nunca se apilan en columna (CLIP-8).
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+                for pick in options {
+                    let kind = if pick == w {
+                        Kind::Selected
+                    } else {
+                        Kind::Normal
+                    };
+                    if widgets::pill_button(ui, &key_label(pick), kind, true).clicked() {
+                        app.library.chosen.insert(id, pick);
+                    }
+                }
+            });
+        }
+        // ---- Chip de compatibilidad de hardware ----
+        match advice {
+            Some(a) => {
+                let chip_tone = if a.starts_with("Recomendado") {
+                    Tone::Ok
+                } else if a.starts_with("Poca") {
+                    Tone::Warn
+                } else {
+                    Tone::Quiet
+                };
+                widgets::chip(
+                    ui,
+                    &crate::i18n::text(format!("Este equipo · {a}")),
+                    chip_tone,
+                    22.0,
+                    medium(FONT_LABEL),
+                );
+            }
+            None => {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().interact_size.y = 18.0;
+                    ui.spinner();
+                    ui.label(t("Calculando si va en este equipo…"));
+                });
+            }
+        }
+        // ---- Progreso o acciones principales ----
+        match app.library.pending.filter(|(p, _)| p.id == id) {
+            Some((p, true)) => {
+                ui.label(crate::i18n::text(format!("Descargando {}", p.name)));
+                crate::offline::progress(ui, &app.library.transfer.clone());
+            }
+            Some((_, false)) => {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().interact_size.y = 18.0;
+                    ui.spinner();
+                    ui.label(t("Comprobando…"));
+                });
+            }
+            None if app.library.measuring.as_ref().is_some_and(|v| v.0 == id) => {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().interact_size.y = 18.0;
+                    ui.spinner();
+                    ui.label(t("Midiendo rendimiento…"));
+                });
+            }
+            None => {
+                ui.add_enabled_ui(enabled && !busy, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+                        store_actions(app, ui, id, w, have, current, model, bytes);
+                    });
+                });
+            }
+        }
+        // ---- Cajón Detalles ----
+        if ui.memory_mut(|m| {
+            m.data
+                .get_temp::<bool>(ui.make_persistent_id(("store-drawer", id)))
+                .unwrap_or(false)
+        }) {
+            ui.add_space(SPACE_1);
+            ui.separator();
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().interact_size.y = 18.0;
+                ui.hyperlink_to(format!("Hugging Face · {}", w.repo), w.page());
+                let license = t(model.spec.license.as_deref().unwrap_or("—"));
+                let mut info = format!("{}  ·  {}  ·  {}", w.name, mb(w.bytes), license);
+                if let Some(rev) = revision.as_deref() {
+                    info.push_str(&format!("  ·  {}", &rev[..rev.len().min(9)]));
+                }
+                ui.label(RichText::new(info).font(mono(FONT_LABEL)).color(MUT));
+            });
+        }
+    });
+    // Un benchmark pertenece al peso en uso, no al chip en pantalla: fuera del
+    // card para poder devolver `app` entre cada uso.
+    if current {
+        result(ui, &mut app.library, model);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -634,27 +860,42 @@ fn store_actions(
     model: &Discovered,
     bytes: &'static [u8],
 ) {
-    ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+    let enabled = ui.is_enabled() && app.library.job.is_none();
+    let toggle_drawer = |ui: &mut Ui| {
+        // El cajón vive en memoria de egui: alternar desde aquí.
+        let key = ui.make_persistent_id(("store-drawer", id));
+        ui.memory_mut(|m| {
+            let open = m.data.get_temp::<bool>(key).unwrap_or(false);
+            m.data.insert_temp(key, !open);
+        });
+    };
     if !have {
         let label = crate::i18n::text(format!("Descargar · {}", mb(w.bytes)));
-        let button = egui::Button::new(RichText::new(label).color(INK)).fill(ACCENT);
-        if ui.add(button).clicked() {
+        if widgets::pill_button(ui, &label, Kind::Primary, enabled).clicked() {
             app.library.download(w, false);
+        }
+        if widgets::pill_button(ui, "Detalles", Kind::Ghost, true).clicked() {
+            toggle_drawer(ui);
         }
         return;
     }
     if !current {
-        if ui.button(t("Usar este peso")).clicked() {
+        if widgets::pill_button(ui, "Usar este peso", Kind::Primary, enabled).clicked() {
             app.library.start(Some((w, false)), move || {
                 library::activate(w).map(|()| (None, "Peso activado"))
             });
         }
-        if ui.button(t("Buscar actualización")).clicked() {
+        if widgets::pill_button(ui, "Buscar actualización", Kind::Normal, enabled).clicked() {
             app.library.download(w, false);
+        }
+        if widgets::pill_button(ui, "Detalles", Kind::Ghost, true).clicked() {
+            toggle_drawer(ui);
         }
         return;
     }
-    if model.spec.task == detect::Task::Detect && ui.button(t("Usar en directo")).clicked() {
+    if model.spec.task == detect::Task::Detect
+        && widgets::pill_button(ui, "Usar en directo", Kind::Primary, enabled).clicked()
+    {
         let mode = match id {
             "forest-fire" => DetectMode::Fire,
             "forest-crowns" => DetectMode::Census,
@@ -666,14 +907,29 @@ fn store_actions(
         app.library.open = false;
         return;
     }
-    let still = ui.button(t("Analizar foto")).clicked();
-    let live = ui
-        .add_enabled(app.video_live, egui::Button::new(t("Fotograma")))
-        .clicked();
-    let test = ui.button(t("Probar")).clicked();
-    if ui.button(t("Buscar actualización")).clicked() {
+    let still = widgets::pill_button(ui, "Analizar foto", Kind::Normal, enabled).clicked();
+    let live =
+        widgets::pill_button(ui, "Fotograma", Kind::Normal, enabled && app.video_live).clicked();
+    let test = widgets::pill_button(ui, "Probar", Kind::Normal, enabled).clicked();
+    if widgets::pill_button(ui, "Buscar actualización", Kind::Normal, enabled).clicked() {
         app.library.download(w, false);
         return;
+    }
+    if widgets::pill_button(ui, "Detalles", Kind::Ghost, true).clicked() {
+        toggle_drawer(ui);
+        return;
+    }
+    if app.library.removing.contains(id) {
+        ui.label(RichText::new(t("¿Eliminar este peso?")).color(AMB));
+        if widgets::pill_button(ui, "Sí, eliminar", Kind::Danger, enabled).clicked() {
+            app.library.remove(w);
+        }
+        if widgets::pill_button(ui, "Cancelar", Kind::Ghost, true).clicked() {
+            app.library.removing.remove(id);
+        }
+    } else if widgets::pill_button(ui, "Eliminar peso", Kind::Danger, enabled).clicked() {
+        // Confirmación a dos clics, justo en la tarjeta.
+        app.library.removing.insert(id);
     }
     if !(still || live || test) {
         return;
@@ -762,7 +1018,7 @@ fn result(ui: &mut Ui, store: &mut Library, model: &Discovered) {
         .add(
             egui::Image::new(&*tex)
                 .max_size(Vec2::new(ui.available_width(), 156.))
-                .corner_radius(4.),
+                .corner_radius(RADIUS_SM as f32),
         )
         .rect;
     let scale = r.size() / trial.original;

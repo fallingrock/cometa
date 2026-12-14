@@ -1,0 +1,200 @@
+//! Guardias de estabilidad sobre el CÓDIGO FUENTE, no sobre el comportamiento:
+//! un pánico producido en la app no se ve en un test unitario, pero sí en el
+//! fuente que lo provoca.
+//!
+//! 1. Un `Mutex` envenenado por un pánico no puede tumbar el proceso entero:
+//!    en producción se usa `sync::lock`, nunca `.lock().unwrap()`.
+//! 2. Un hilo que no arranca (falta de recursos, nombre inválido) no puede
+//!    abortar: `.spawn(...)` se maneja, no se hace `.expect(...)`.
+//! 3. Los botones de egui viven en `widgets.rs`, donde están los tokens; los
+//!    `ui.button(`/`ui.small_button(`/`egui::Button::` sueltos son los que se
+//!    saltaron la densidad y el tema.
+
+use std::path::{Path, PathBuf};
+
+const CORE_SRC: &str = "crates/core/src";
+const COMETA_SRC: &str = "crates/cometa/src";
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("raíz del workspace")
+}
+
+/// Todos los `.rs` de `dir`, recursivo y en orden estable.
+fn sources(dir: &Path) -> Vec<(PathBuf, String)> {
+    fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, out);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                out.push(path);
+            }
+        }
+    }
+    let mut files = Vec::new();
+    walk(dir, &mut files);
+    files.sort();
+    files
+        .into_iter()
+        .filter_map(|p| {
+            let text = std::fs::read_to_string(&p).ok()?;
+            Some((p, text))
+        })
+        .collect()
+}
+
+/// Solo el código de producción: por encima de `#[cfg(test)]` y sin líneas de
+/// comentario `//`. Devuelve `(línea 1-based, texto)`.
+fn production_lines(src: &str) -> Vec<(usize, &str)> {
+    src.lines()
+        .enumerate()
+        .take_while(|(_, line)| !line.trim_start().starts_with("#[cfg(test)]"))
+        .filter(|(_, line)| !line.trim_start().starts_with("//"))
+        .map(|(i, line)| (i + 1, line))
+        .collect()
+}
+
+fn rel(path: &Path) -> String {
+    path.strip_prefix(root())
+        .unwrap_or(path)
+        .to_string_lossy()
+        .replace('\\', "/")
+}
+
+fn offenders(files: &[(PathBuf, String)], find: impl Fn(&str) -> bool) -> Vec<String> {
+    let mut out = Vec::new();
+    for (path, src) in files {
+        for (line, text) in production_lines(src) {
+            if find(text) {
+                out.push(format!("{}:{}: {}", rel(path), line, text.trim()));
+            }
+        }
+    }
+    out
+}
+
+fn mutex_lock_unwrap(line: &str) -> bool {
+    line.contains(".lock().unwrap()")
+}
+
+fn spawn_expect(lines: &[(usize, &str)]) -> Vec<String> {
+    let mut out = Vec::new();
+    for (i, (line, text)) in lines.iter().enumerate() {
+        if !text.contains(".spawn(") {
+            continue;
+        }
+        // Ventana de 5 líneas continuas tras el spawn: un `.expect` que esté
+        // más lejos (hueco o reordenado) no pertenece al arranque del hilo.
+        let window = lines.iter().skip(i + 1).take_while(|(l, _)| *l <= line + 5);
+        if window.into_iter().any(|(_, l)| l.contains(".expect(")) {
+            out.push(format!("spawn en la línea {line} seguido de .expect("));
+        }
+    }
+    out
+}
+
+fn raw_button(line: &str) -> bool {
+    ["ui.button(", "ui.small_button(", "egui::Button::"]
+        .iter()
+        .any(|needle| line.contains(needle))
+}
+
+/// `crates/cometa/src/**/*.rs` salvo `widgets.rs`: ahí viven los botones.
+fn ui_sources() -> Vec<(PathBuf, String)> {
+    sources(&root().join(COMETA_SRC))
+        .into_iter()
+        .filter(|(p, _)| p.file_name().is_some_and(|n| n != "widgets.rs"))
+        .collect()
+}
+
+#[test]
+fn no_production_mutex_lock_unwrap() {
+    let mut files = sources(&root().join(CORE_SRC));
+    files.extend(sources(&root().join(COMETA_SRC)));
+    let bad = offenders(&files, mutex_lock_unwrap);
+    assert!(
+        bad.is_empty(),
+        "usa crate::sync::lock / cometa_core::sync::lock (recupera el candado \
+         envenenado en vez de abortar); .lock().unwrap() en producción:\n{}",
+        bad.join("\n")
+    );
+}
+
+#[test]
+fn no_production_spawn_expect() {
+    let mut files = sources(&root().join(CORE_SRC));
+    files.extend(sources(&root().join(COMETA_SRC)));
+    let mut bad = Vec::new();
+    for (path, src) in &files {
+        for hit in spawn_expect(&production_lines(src)) {
+            bad.push(format!("{}: {hit}", rel(path)));
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "un hilo que no arranca no puede abortar la app: maneja el Err de \
+         .spawn(...) (Stage::Error / banner) en vez de .expect(...):\n{}",
+        bad.join("\n")
+    );
+}
+
+#[test]
+fn no_raw_egui_buttons_outside_widgets() {
+    let bad = offenders(&ui_sources(), raw_button);
+    assert!(
+        bad.is_empty(),
+        "los botones pasan por widgets.rs (tokens de tema y densidad); \
+         ui.button/ui.small_button/egui::Button:: sueltos en:\n{}",
+        bad.join("\n")
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Contrapruebas: cada detector debe cazar una violación de verdad.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn detector_catches_lock_unwrap() {
+    assert!(mutex_lock_unwrap("let g = self.m.lock().unwrap();"));
+    assert!(!mutex_lock_unwrap("let g = sync::lock(&self.m);"));
+    let src = "fn ok() {}\n#[cfg(test)]\nfn t() { m.lock().unwrap(); }";
+    assert!(offenders(&[("x.rs".into(), src.to_string())], mutex_lock_unwrap).is_empty());
+}
+
+#[test]
+fn detector_catches_spawn_expect() {
+    let hit = vec![
+        (1, "self.h = std::thread::Builder::new()"),
+        (2, "    .spawn(move || run())"),
+        (3, "    .expect(\"hilo\");"),
+    ];
+    assert_eq!(spawn_expect(&hit).len(), 1);
+    let ok = vec![
+        (1, "self.h = std::thread::Builder::new()"),
+        (2, "    .spawn(move || run());"),
+        (10, "x.expect(\"otra cosa, lejos\");"),
+    ];
+    assert!(spawn_expect(&ok).is_empty());
+    // Un `.expect` a más de 5 líneas del spawn no cuenta.
+    let far = vec![(1, ".spawn(run)"), (7, "y.expect(\"lejos\");")];
+    assert!(spawn_expect(&far).is_empty());
+}
+
+#[test]
+fn detector_catches_raw_egui_button() {
+    assert!(raw_button("if ui.button(t(\"OK\")).clicked() {"));
+    assert!(raw_button("ui.small_button(\"x\")"));
+    assert!(raw_button("let b = egui::Button::new(t(\"x\"));"));
+    assert!(!raw_button("if widgets::button(ui, t(\"OK\")).clicked() {"));
+    let src = "fn ui(ui: &mut Ui) { ui.button(\"x\"); }\n#[cfg(test)]\nmod t { ui.button(\"y\"); }";
+    assert_eq!(
+        offenders(&[("f.rs".into(), src.to_string())], raw_button).len(),
+        1
+    );
+}

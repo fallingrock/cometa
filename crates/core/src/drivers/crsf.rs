@@ -205,7 +205,7 @@ fn build_channels(
     active_slot: &mut Option<Option<u8>>,
 ) -> [u16; 16] {
     let (dry, expo, deadzone, invert, control_mode, gain, sport) = {
-        let c = shared.controls.lock().unwrap();
+        let c = crate::sync::lock(&shared.controls);
         (
             c.dry,
             c.expo,
@@ -229,7 +229,7 @@ fn build_channels(
         Some(slot) => p.slot == slot,
     }) else {
         *active_slot = None;
-        shared.controls.lock().unwrap().dry = true;
+        crate::sync::lock(&shared.controls).dry = true;
         return ch;
     };
     *active_slot = Some(pad.slot);
@@ -285,7 +285,7 @@ fn apply_expo(v: f64, expo: f64) -> f64 {
 
 impl DriverSession for CrsfSession {
     fn snapshot(&self) -> Snapshot {
-        self.shared.snapshot.lock().unwrap().clone()
+        crate::sync::lock(&self.shared.snapshot).clone()
     }
 
     fn shared(&self) -> Arc<Shared> {
@@ -328,7 +328,7 @@ impl DriverSession for CrsfSession {
         if let Some(h) = self.handle.take() {
             let _ = h.join();
         }
-        let mut snap = self.shared.snapshot.lock().unwrap();
+        let mut snap = crate::sync::lock(&self.shared.snapshot);
         if snap.stage != Stage::Error {
             snap.stage = Stage::Disconnected;
             snap.status_text = "Desconectado".into();
@@ -347,7 +347,7 @@ impl DriverSession for CrsfSession {
     fn request_takeoff(&self) -> bool {
         let why = "CRSF no tiene despegue automático";
         {
-            let mut s = self.shared.snapshot.lock().unwrap();
+            let mut s = crate::sync::lock(&self.shared.snapshot);
             s.takeoff_refusal = why.into();
             s.status_text = why.into();
         }
@@ -358,7 +358,7 @@ impl DriverSession for CrsfSession {
     // Únicamente una acción explícita de la interfaz puede solicitar el
     // cambio. El bucle serie vuelve a validar el enlace y el mando antes de TX.
     fn set_dry(&self, dry: bool) {
-        self.shared.controls.lock().unwrap().dry = dry;
+        crate::sync::lock(&self.shared.controls).dry = dry;
     }
 
     fn request_land(&self) {
@@ -376,7 +376,7 @@ impl DriverSession for CrsfSession {
     }
 
     fn set_gain(&self, gain: f64) {
-        self.shared.controls.lock().unwrap().base_gain = gain.clamp(0.1, 1.0);
+        crate::sync::lock(&self.shared.controls).base_gain = gain.clamp(0.1, 1.0);
     }
 
     /// Expo and dead zone apply at once. Stick mode and inversions only while
@@ -385,7 +385,7 @@ impl DriverSession for CrsfSession {
     fn set_control_profile(&self, expo: f64, invert: [bool; 4], mode: u8, deadzone: f64) {
         let mode = if mode == 1 { 1 } else { 2 };
         let deferred = {
-            let mut c = self.shared.controls.lock().unwrap();
+            let mut c = crate::sync::lock(&self.shared.controls);
             c.expo = expo.clamp(0.0, 0.6);
             c.deadzone = deadzone.clamp(0.03, 0.25);
             if c.dry {
@@ -436,7 +436,7 @@ fn run_engine(
         }
         Err(e) => {
             log.info(&format!("[crsf] no se pudo abrir {port_name}: {e}"));
-            let mut s = shared.snapshot.lock().unwrap();
+            let mut s = crate::sync::lock(&shared.snapshot);
             s.stage = Stage::Error;
             s.status_text = format!("{port_name} · {e}");
             s.error = s.status_text.clone();
@@ -473,7 +473,7 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
     let mut telemetry = TelemetryAge::default();
     let mut active_slot = None;
     let arm_channel = arm_channel.clamp(4, 15);
-    shared.controls.lock().unwrap().dry = true;
+    crate::sync::lock(&shared.controls).dry = true;
     let mut parser = crsf::Parser::new();
     let mut land_hold = false;
 
@@ -526,7 +526,7 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
 
         // --- Comandos pendientes (aterrizar = gas abajo hasta tocar).
         let actions: Vec<crate::drivers::neo::Action> = {
-            let mut c = shared.controls.lock().unwrap();
+            let mut c = crate::sync::lock(&shared.controls);
             std::mem::take(&mut c.pending)
         };
         for a in actions {
@@ -554,7 +554,7 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
             if written.is_ok() {
                 write_stalls = 0;
                 tx_packets.fetch_add(1, Ordering::Relaxed);
-                let mut s = shared.snapshot.lock().unwrap();
+                let mut s = crate::sync::lock(&shared.snapshot);
                 let a = &ch;
                 s.last_sticks = [a[0], a[1], a[2], a[3]];
                 s.dry = active_slot.is_none();
@@ -570,7 +570,7 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
                 // A busy USB-UART can miss one 5 ms slot: skip it instead of disarming.
                 write_stalls += 1;
             } else {
-                let mut s = shared.snapshot.lock().unwrap();
+                let mut s = crate::sync::lock(&shared.snapshot);
                 s.stage = Stage::Error;
                 s.status_text = "CRSF · error de escritura".into();
                 s.error = s.status_text.clone();
@@ -583,7 +583,7 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
                 .unwrap_or(t0.elapsed() > LINK_GONE);
             if silent {
                 stop.store(true, Ordering::SeqCst);
-                let mut s = shared.snapshot.lock().unwrap();
+                let mut s = crate::sync::lock(&shared.snapshot);
                 s.stage = Stage::Error;
                 s.status_text = "El módulo CRSF no responde (¿USB desconectado?)".into();
                 s.error = s.status_text.clone();
@@ -626,7 +626,7 @@ fn neutral_osd() -> crate::flight::Osd {
 
 /// Aplica una trama recibida al snapshot.
 fn ingest(shared: &Arc<Shared>, pkt: &crsf::Packet) -> bool {
-    let mut s = shared.snapshot.lock().unwrap();
+    let mut s = crate::sync::lock(&shared.snapshot);
     match pkt.ftype {
         crsf::TYPE_ATTITUDE => {
             let Some((pitch, roll, yaw)) = crsf::decode_attitude(&pkt.payload) else {
@@ -728,7 +728,7 @@ fn publish_crsf(
     last_rx: Option<Instant>,
     (stats, telemetry): (Option<crsf::LinkStats>, &TelemetryAge),
 ) {
-    let mut s = shared.snapshot.lock().unwrap();
+    let mut s = crate::sync::lock(&shared.snapshot);
     telemetry.expire(&mut s, now);
     s.link_health = None;
     if s.stage == Stage::Error {

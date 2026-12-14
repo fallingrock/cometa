@@ -353,7 +353,7 @@ impl MavlinkSession {
 
     /// Encola un comando para el engine (thread-safe, callable desde la UI).
     pub fn push(&self, cmd: Command) {
-        self.pending.lock().unwrap().push_back(cmd);
+        crate::sync::lock(&self.pending).push_back(cmd);
         self.shared
             .log
             .info(&format!("[mavlink] comando {cmd:?} encolado"));
@@ -368,7 +368,7 @@ impl MavlinkSession {
 
 impl DriverSession for MavlinkSession {
     fn snapshot(&self) -> Snapshot {
-        self.shared.snapshot.lock().unwrap().clone()
+        crate::sync::lock(&self.shared.snapshot).clone()
     }
 
     fn shared(&self) -> Arc<Shared> {
@@ -395,12 +395,18 @@ impl DriverSession for MavlinkSession {
         let pending = self.pending.clone();
         let tx = self.tx_packets.clone();
         let rx = self.rx_packets.clone();
-        self.handle = Some(
-            std::thread::Builder::new()
-                .name("cometa-mavlink".into())
-                .spawn(move || run_engine(shared, stop, endpoint, pending, tx, rx))
-                .expect("spawn mavlink thread"),
-        );
+        match std::thread::Builder::new()
+            .name("cometa-mavlink".into())
+            .spawn(move || run_engine(shared, stop, endpoint, pending, tx, rx))
+        {
+            Ok(handle) => self.handle = Some(handle),
+            Err(e) => {
+                eprintln!("[mavlink] no se pudo arrancar el hilo de MAVLink: {e}");
+                let mut snap = crate::sync::lock(&self.shared.snapshot);
+                snap.stage = Stage::Error;
+                snap.status_text = format!("no se pudo arrancar el enlace MAVLink: {e}");
+            }
+        }
     }
 
     fn stop(&mut self) {
@@ -408,7 +414,7 @@ impl DriverSession for MavlinkSession {
         if let Some(h) = self.handle.take() {
             let _ = h.join();
         }
-        let mut snap = self.shared.snapshot.lock().unwrap();
+        let mut snap = crate::sync::lock(&self.shared.snapshot);
         if snap.stage != Stage::Error {
             snap.stage = Stage::Disconnected;
             snap.status_text = "Desconectado".into();
@@ -431,7 +437,7 @@ impl DriverSession for MavlinkSession {
         } else if !snap.control_ready() {
             Some("Despegue bloqueado: sin telemetría MAVLink fresca".to_string())
         } else if let Some(b) = &snap.batt {
-            let soc_limit = self.shared.controls.lock().unwrap().batt_land_soc;
+            let soc_limit = crate::sync::lock(&self.shared.controls).batt_land_soc;
             if b.soc <= soc_limit {
                 Some(format!(
                     "Despegue bloqueado: batería insuficiente ({}% ≤ {}%)",
@@ -445,17 +451,19 @@ impl DriverSession for MavlinkSession {
         };
         if refusal.is_none() {
             let sats = snap.osd.as_ref().map(|osd| osd.sats);
-            let min_sats = self.shared.controls.lock().unwrap().gps_takeoff_min;
+            let min_sats = crate::sync::lock(&self.shared.controls).gps_takeoff_min;
             refusal = betaflight::gps_refusal(sats, min_sats);
         }
         if let Some(why) = refusal {
-            let mut s = self.shared.snapshot.lock().unwrap();
+            let mut s = crate::sync::lock(&self.shared.snapshot);
             s.status_text = why.clone();
             s.takeoff_refusal = why;
             self.shared.log.info("[vuelo] despegue bloqueado");
             return false;
         }
-        self.shared.snapshot.lock().unwrap().takeoff_refusal.clear();
+        crate::sync::lock(&self.shared.snapshot)
+            .takeoff_refusal
+            .clear();
         self.arm_then()
     }
 
@@ -537,7 +545,7 @@ fn run_engine(
     let conn = match mavlink::connect::<apm::MavMessage>(&endpoint) {
         Ok(c) => c,
         Err(e) => {
-            let mut s = shared.snapshot.lock().unwrap();
+            let mut s = crate::sync::lock(&shared.snapshot);
             s.stage = Stage::Error;
             s.error = format!("mavlink connect: {e}");
             s.status_text = format!("Error MAVLink: {e}");
@@ -546,7 +554,7 @@ fn run_engine(
         }
     };
     {
-        let mut s = shared.snapshot.lock().unwrap();
+        let mut s = crate::sync::lock(&shared.snapshot);
         s.stage = Stage::Connecting;
         s.status_text = "Esperando HEARTBEAT del vehículo…".into();
     }
@@ -626,7 +634,7 @@ fn run_engine(
         }
 
         // --- Comandos pendientes ----------------------------------------------
-        while let Some(cmd) = pending.lock().unwrap().pop_front() {
+        while let Some(cmd) = crate::sync::lock(&pending).pop_front() {
             match cmd {
                 Command::Arm => {
                     // param1=1 arm; param2=21196 desactiva los checks (SITL banco).
@@ -778,7 +786,7 @@ fn publish(
     } else {
         "Esperando HEARTBEAT del vehículo…".into()
     };
-    let mut s = shared.snapshot.lock().unwrap();
+    let mut s = crate::sync::lock(&shared.snapshot);
     s.stage = if live { Stage::Live } else { Stage::Connecting };
     s.status_text = status;
     // Autoridad de control: el gate del HUD (control_ready) exige Granted.

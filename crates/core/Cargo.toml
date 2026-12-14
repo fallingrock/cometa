@@ -21,6 +21,7 @@ btleplug.workspace = true
 gilrs.workspace = true
 ffmpeg-next = { workspace = true, optional = true }
 tokio.workspace = true
+ab_glyph.workspace = true
 chrono.workspace = true
 ort.workspace = true
 image.workspace = true
@@ -32,7 +33,6 @@ reqwest = { version = "0.13.5", default-features = false, features = ["json", "r
 # Actualizaciones: sha256 del exe descargado contra el de la release + Ed25519.
 sha2 = "0.10"
 ring = "0.17"
-ab_glyph.workspace = true
 # Regional, offline Protomaps extracts and their local vector renderer.
 pmtiles = { version = "0.28.1", default-features = false, features = ["write"] }
 fast-mvt = { version = "0.8.1", default-features = false, features = ["reader"] }

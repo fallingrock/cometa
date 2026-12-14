@@ -452,7 +452,7 @@ impl VideoWorker {
     }
 
     pub fn start(&self) {
-        let mut threads = self.threads.lock().unwrap();
+        let mut threads = crate::sync::lock(&self.threads);
         if threads
             .decode
             .as_ref()
@@ -483,11 +483,11 @@ impl VideoWorker {
                                 break;
                             }
                             // Foto nativa pedida por la UI: se convierte entre frames.
-                            if let Some(reply) = photo.lock().unwrap().take() {
+                            if let Some(reply) = crate::sync::lock(&photo).take() {
                                 let _ = reply.send(decoder.last_full_frame());
                             }
                             let item = {
-                                let mut q = queue.lock().unwrap();
+                                let mut q = crate::sync::lock(&queue);
                                 if q.is_empty() {
                                     let (guard, _) =
                                         cond.wait_timeout(q, Duration::from_millis(100)).unwrap();
@@ -500,9 +500,9 @@ impl VideoWorker {
                             // parser de FFmpeg y que suelte la última imagen de la ráfaga ya.
                             let mut data = es;
                             data.extend_from_slice(&HEVC_AUD);
-                            let target = *size.lock().unwrap();
+                            let target = *crate::sync::lock(&size);
                             if let Some(frame) = decoder.decode_latest(&data, target) {
-                                *slot.lock().unwrap() = Some(frame);
+                                *crate::sync::lock(&slot) = Some(frame);
                             }
                         }
                     })
@@ -522,7 +522,7 @@ impl VideoWorker {
             return;
         }
         let (tx, rx) = mpsc::channel::<RecItem>();
-        *self.rec_tx.lock().unwrap() = Some(tx);
+        *crate::sync::lock(&self.rec_tx) = Some(tx);
         let pending = self.rec_pending.clone();
         let recording = self.recording.clone();
         let rec_closed = self.rec_closed.clone();
@@ -539,7 +539,7 @@ impl VideoWorker {
                                     use std::io::Write;
                                     if let Err(e) = f.write_all(&es) {
                                         // Disco lleno o USB fuera: parar la grabación para que la UI no siga marcando REC.
-                                        *rec_error.lock().unwrap() =
+                                        *crate::sync::lock(&rec_error) =
                                             format!("grabación detenida: {e}");
                                         file = None;
                                         recording.store(false, Ordering::SeqCst);
@@ -581,7 +581,7 @@ impl VideoWorker {
             Some(p) => {
                 if let Some(parent) = p.parent() {
                     if let Err(e) = std::fs::create_dir_all(parent) {
-                        *self.rec_error.lock().unwrap() = format!("{}: {e}", p.display());
+                        *crate::sync::lock(&self.rec_error) = format!("{}: {e}", p.display());
                         return false;
                     }
                 }
@@ -593,13 +593,13 @@ impl VideoWorker {
                 {
                     Ok(f) => Some(f),
                     Err(e) => {
-                        *self.rec_error.lock().unwrap() = format!("{}: {e}", p.display());
+                        *crate::sync::lock(&self.rec_error) = format!("{}: {e}", p.display());
                         return false;
                     }
                 }
             }
         };
-        let tx = self.rec_tx.lock().unwrap();
+        let tx = crate::sync::lock(&self.rec_tx);
         let Some(tx) = tx.as_ref() else {
             if new.is_none() {
                 self.recording.store(false, Ordering::SeqCst);
@@ -624,7 +624,7 @@ impl VideoWorker {
     /// Foto a resolución nativa: la convierte el hilo de decode (≤ un frame de espera).
     pub fn request_photo(&self, timeout: Duration) -> Option<RgbFrame> {
         let (tx, rx) = mpsc::channel();
-        *self.photo_req.lock().unwrap() = Some(tx);
+        *crate::sync::lock(&self.photo_req) = Some(tx);
         self.cond.notify_one();
         rx.recv_timeout(timeout).ok().flatten()
     }
@@ -640,7 +640,7 @@ impl VideoWorker {
             if self.rec_pending.fetch_add(len, Ordering::SeqCst) + len > REC_MAX_PENDING_BYTES {
                 self.rec_pending.fetch_sub(len, Ordering::SeqCst);
                 self.rec_drops.fetch_add(1, Ordering::SeqCst);
-            } else if let Some(tx) = self.rec_tx.lock().unwrap().as_ref() {
+            } else if let Some(tx) = crate::sync::lock(&self.rec_tx).as_ref() {
                 if tx.send(RecItem::Data(es.clone())).is_err() {
                     self.rec_pending.fetch_sub(len, Ordering::SeqCst);
                 }
@@ -648,7 +648,7 @@ impl VideoWorker {
                 self.rec_pending.fetch_sub(len, Ordering::SeqCst);
             }
         }
-        let mut q = self.queue.lock().unwrap();
+        let mut q = crate::sync::lock(&self.queue);
         if q.len() >= self.max_queue {
             // Descartar UN chunk intermedio rompe la cadena de referencias HEVC:
             // el decoder sigue produciendo frames marcados como corruptos (4.056
@@ -674,11 +674,11 @@ impl VideoWorker {
     pub fn stop(&self) {
         self.stop.store(true, Ordering::SeqCst);
         self.cond.notify_all();
-        let mut threads = self.threads.lock().unwrap();
+        let mut threads = crate::sync::lock(&self.threads);
         if let Some(t) = threads.decode.take() {
             let _ = t.join();
         }
-        if let Some(tx) = self.rec_tx.lock().unwrap().take() {
+        if let Some(tx) = crate::sync::lock(&self.rec_tx).take() {
             let _ = tx.send(RecItem::Quit);
         }
         if let Some(t) = threads.rec.take() {

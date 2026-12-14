@@ -6,7 +6,7 @@ use crate::{
     mission::{self, Mission},
     report,
     theme::*,
-    widgets,
+    widgets::{self, Kind},
 };
 use cometa_core::atlas::{
     cartography::View,
@@ -31,26 +31,27 @@ type SheetJob = (
 );
 type Thumb = Option<(PathBuf, egui::ColorImage)>;
 #[derive(Default, PartialEq, Eq, Clone, Copy)]
-enum Page {
+pub enum Page {
     #[default]
     History,
     Map,
+    Player,
     Charts,
 }
 #[derive(Default)]
 pub struct Center {
-    page: Page,
+    pub page: Page,
     pub refresh: bool,
     pub report: Option<PathBuf>,
-    history: Vec<Mission>,
-    chosen: Option<Mission>,
+    pub history: Vec<Mission>,
+    pub chosen: Option<Mission>,
     loading: Option<JoinHandle<Vec<Mission>>>,
     selecting: Option<JoinHandle<(Mission, Vec<Thumb>)>>,
-    photos: Vec<(PathBuf, TextureHandle)>,
-    message: String,
-    map: Map,
-    following: bool,
-    imported: Option<Mission>,
+    pub photos: Vec<(PathBuf, TextureHandle)>,
+    pub message: String,
+    pub map: Map,
+    pub following: bool,
+    pub imported: Option<Mission>,
 }
 impl Center {
     pub fn new() -> Self {
@@ -65,6 +66,9 @@ impl Center {
             ..Default::default()
         }
     }
+    pub fn is_loading(&self) -> bool {
+        self.loading.is_some() || self.selecting.is_some()
+    }
     pub fn select_csv(&mut self, path: &Path) {
         self.page = Page::Charts;
         self.refresh = true;
@@ -73,7 +77,7 @@ impl Center {
             self.choose(m);
         }
     }
-    fn choose(&mut self, mut m: Mission) {
+    pub fn choose(&mut self, mut m: Mission) {
         self.following = false;
         self.chosen = None;
         self.photos.clear();
@@ -157,254 +161,44 @@ impl Center {
 }
 
 pub fn show(app: &mut CometaApp, ui: &mut Ui) -> bool {
+    // Descargas/borrados de extractos en otras páginas refrescan el visor de
+    // packs solo cuando la revisión de mapas avanza (sin re-escanear disco).
+    let revisions = app.revisions.clone();
     let marks = crate::minimap::marks(app);
     let center = &mut app.missions;
+    center
+        .map
+        .offline
+        .refresh_packs(&center.map.root, &revisions);
     center.map.marks = marks;
-    if let Some(page) = widgets::segmented_sized(
-        ui,
-        &[
-            ("Historial".into(), Page::History),
-            ("Mapa".into(), Page::Map),
-            ("Gráficas".into(), Page::Charts),
-        ],
-        center.page,
-        ((ui.available_width() - 20.) / 3.).min(170.),
-        CONTROL_H_SM,
-    ) {
-        center.page = page;
-    }
-    if center.page == Page::Charts {
-        return false;
-    }
     center.poll(ui);
     ui.spacing_mut().interact_size.y = CONTROL_H_SM;
-    if center.page == Page::Map {
-        let selected = if center.following {
-            app.journal.live.as_ref()
-        } else {
-            center.chosen.as_ref()
-        };
-        center.map.show(ui, selected);
-        return true;
-    }
-    let mut choice = None;
-    if app.journal.live.is_none() {
-        center.following = false;
-    }
-    ui.horizontal_wrapped(|ui| {
-        if let Some(live) = &app.journal.live {
-            if ui
-                .selectable_label(center.following, RichText::new(t("En directo")).color(GRN))
-                .clicked()
-            {
-                center.following = true;
-                center.map.fit(live);
-            }
+    match center.page {
+        Page::Charts => false,
+        Page::Map => {
+            let selected = if center.following {
+                app.journal.live.as_ref()
+            } else {
+                center.chosen.as_ref()
+            };
+            center.map.show(ui, selected)
         }
-        if center.loading.is_some() || center.selecting.is_some() {
-            ui.spinner();
+        Page::Player => {
+            crate::missions_ui::player_placeholder(ui);
+            true
         }
-        let label = center.chosen.as_ref().map_or_else(
-            || t("Elegir misión").to_owned(),
-            |m| format!("{}   ·   {}", mission::display(m.first()), m.source),
-        );
-        egui::ComboBox::from_id_salt("saved-missions")
-            .width(275.)
-            .selected_text(label)
-            .show_ui(ui, |ui| {
-                for m in &center.history {
-                    let selected =
-                        !center.following && center.chosen.as_ref().is_some_and(|c| c.id == m.id);
-                    if ui
-                        .selectable_label(
-                            selected,
-                            format!(
-                                "{}     {}   /   {}",
-                                mission::display(m.first()),
-                                m.source,
-                                m.duration()
-                            ),
-                        )
-                        .clicked()
-                    {
-                        choice = Some(m.clone());
-                    }
-                }
-            });
-        if ui.button(t("Actualizar")).clicked() {
-            center.refresh = true;
-            if !center.following {
-                choice = center.chosen.clone();
-            }
-        }
-        if ui.button(t("Abrir CSV…")).clicked() {
-            center.page = Page::Charts;
-        }
-        // The report folder is named after its mission: hide it for any other one.
-        let report = center.report.as_ref().filter(|p| {
-            center
-                .chosen
-                .as_ref()
-                .is_none_or(|m| p.file_name() == Some(m.id.as_ref()))
-        });
-        if let Some(path) = report {
-            if ui.button(t("Abrir informe")).clicked() {
-                open_path(&path.join("report.pdf"));
-            }
-            if ui.button("GeoJSON").clicked() {
-                open_path(path);
-            }
-        }
-    });
-    if center.page == Page::Charts {
-        app.pick_replay();
-        return true;
-    }
-    if let Some(m) = choice {
-        center.choose(m);
-    }
-    let mut export = None;
-    let selected = if center.following {
-        app.journal.live.as_ref()
-    } else {
-        center.chosen.as_ref()
-    };
-
-    if let Some(m) = selected {
-        let number =
-            |n: Option<f64>, unit: &str| n.map_or("—".into(), |v| format!("{v:.1} {unit}"));
-        let metrics = [
-            ("Duración", m.duration()),
-            ("Recorrido", number(m.distance(), "m")),
-            ("Altura máxima", number(m.max_alt(), "m")),
-            ("Batería mínima", number(m.min_battery(), "%")),
-            ("Avistamientos", m.sightings().to_string()),
-        ];
-        egui::Frame::new()
-            .fill(G3)
-            .corner_radius(RADIUS)
-            .inner_margin(14.)
-            .show(ui, |ui| {
-                let cols = if ui.available_width() > 660. { 5 } else { 3 };
-                let w = (ui.available_width() - ui.spacing().item_spacing.x * (cols - 1) as f32)
-                    / cols as f32;
-                ui.horizontal_wrapped(|ui| {
-                    for (idx, (key, value)) in metrics.iter().enumerate() {
-                        ui.allocate_ui_with_layout(
-                            Vec2::new(w, 48.),
-                            egui::Layout::top_down(egui::Align::Min),
-                            |ui| {
-                                ui.set_width(w);
-                                ui.spacing_mut().item_spacing.y = 4.;
-                                ui.label(RichText::new(t(key)).font(medium(FONT_SMALL)).color(MUT));
-                                ui.label(
-                                    RichText::new(value)
-                                        .font(mono_bold(18.))
-                                        .color(if idx == 1 { GRN } else { TXT }),
-                                );
-                            },
-                        );
-                    }
-                });
-            });
-        ui.horizontal_wrapped(|ui| {
-            if ui.button(t("Ver en el mapa")).clicked() {
-                center.page = Page::Map;
-                center.map.fit(m);
-            }
-            if ui
-                .add_enabled(
-                    !center.following,
-                    egui::Button::new(t("Exportar PDF y GeoJSON")),
-                )
-                .clicked()
-            {
-                export = Some(m.clone());
-            }
-            for (i, path) in m.videos.iter().enumerate() {
-                if ui.button(format!("MP4 · {:02}", i + 1)).clicked() {
-                    open_path(path);
-                }
-            }
-            if m.points().next().is_none() {
-                ui.colored_label(AMB, t("Sin posición GPS"));
-            }
-        });
-        center.map.poll(ui);
-        if m.points().next().is_some() {
-            center.map.draw(ui, Some(m), 200., false);
-        }
-        if !center.following {
-            ui.horizontal_wrapped(|ui| {
-                for (path, tex) in &center.photos {
-                    if ui
-                        .add(egui::Button::image(
-                            egui::Image::new(tex)
-                                .fit_to_exact_size(Vec2::new(149., 84.))
-                                .corner_radius(5.),
-                        ))
-                        .clicked()
-                    {
-                        open_path(path);
-                    }
-                }
-            });
-            if !m.photos.is_empty() {
-                egui::CollapsingHeader::new(format!("{}  ·  {}", t("Fotografías"), m.photos.len()))
-                    .show(ui, |ui| {
-                        for f in &m.photos {
-                            ui.horizontal_wrapped(|ui| {
-                                if ui.button(mission::display(f.time)).clicked() {
-                                    open_path(&f.path);
-                                }
-                                ui.label(&f.model);
-                                if let Some([a, b]) = f.gps {
-                                    if ui.button(format!("{a:.5}  {b:.5}")).clicked() {
-                                        center.map.center = atlas::project([a, b]);
-                                        center.map.frame_track = false;
-                                        center.map.span = 480.;
-                                        center.page = Page::Map;
-                                    }
-                                }
-                            });
-                        }
-                    });
-            }
-        }
-    } else if center.loading.is_none() && center.selecting.is_none() {
-        widgets::section(ui, "Historial de misiones", |ui| {
-            ui.label(t(
-                "Abre un CSV o conecta una fuente de vídeo para registrar tu primera sesión.",
-            ));
-            if ui.button(t("Preparar mapas sin conexión")).clicked() {
-                center.page = Page::Map;
-            }
-        });
-    }
-    if let Some(m) = export {
-        app.journal.export(m);
-    }
-    if let Some(on) = widgets::switch(
-        ui,
-        "Registro local de misiones",
-        "Guarda recorrido GPS, estadísticas e informes al cerrar cada sesión.",
-        app.journal.enabled,
-    ) {
-        if let Err(e) = app.journal.set(on) {
-            center.message = e.to_string();
+        Page::History => {
+            crate::missions_ui::history(app, ui);
+            true
         }
     }
-    if !center.message.is_empty() {
-        ui.colored_label(AMB, &center.message);
-    }
-    true
 }
 
 #[derive(Default)]
-struct Map {
-    center: Point,
-    frame_track: bool,
-    span: f64,
+pub struct Map {
+    pub center: Point,
+    pub frame_track: bool,
+    pub span: f64,
     sheet: Option<(Sheet, TextureHandle)>,
     cache: Vec<Sheet>,
     layer: Layer,
@@ -416,12 +210,14 @@ struct Map {
     loading: Option<SheetJob>,
     error: String,
     export_note: String,
+    /// Export running off the UI thread (8K PNG must never freeze the frame).
+    exporting: Option<JoinHandle<Result<(String, u64), String>>>,
     confirm_delete: Option<String>,
     location: Option<Point>,
     lat: String,
     lon: String,
-    root: PathBuf,
-    offline: Offline,
+    pub root: PathBuf,
+    pub offline: Offline,
     frame_area: Option<Area>,
     /// Drone, pilot and take-off point (latitude, longitude).
     marks: Vec<(Point, String, egui::Color32)>,
@@ -431,17 +227,32 @@ impl Map {
         let root = cred::config_dir().join("maps");
         let cache = atlas::list(&root);
         let layer = Layer::default();
+        // Sin `..Default::default()`: con Drop implementado el compilador no
+        // permite mover fuera de los campos.
         Self {
-            cache,
-            offline: Offline::new(&root),
-            root,
-            span: 2_350_000.,
             center: offline::spain().center(),
-            frame_area: Some(offline::spain()),
+            frame_track: false,
+            span: 2_350_000.,
+            sheet: None,
+            cache,
             layer,
             px: layer.default_px(),
             format: layer.default_format(),
-            ..Default::default()
+            visible_zone: false,
+            wms_open: false,
+            load_gen: 0,
+            loading: None,
+            error: String::new(),
+            export_note: String::new(),
+            exporting: None,
+            confirm_delete: None,
+            location: None,
+            lat: String::new(),
+            lon: String::new(),
+            root: root.clone(),
+            offline: Offline::new(&root),
+            frame_area: Some(offline::spain()),
+            marks: Vec::new(),
         }
     }
     fn select_layer(&mut self, layer: Layer) {
@@ -458,7 +269,7 @@ impl Map {
         self.center = area.center();
         self.frame_area = Some(area);
     }
-    fn fit(&mut self, m: &Mission) {
+    pub fn fit(&mut self, m: &Mission) {
         self.frame_area = None;
         self.frame_track = true;
         if let Some((lo, hi)) = report::bounds(m) {
@@ -495,11 +306,8 @@ impl Map {
         let job_tx = tx.clone();
         let handle = std::thread::spawn(move || {
             let rgb = if online {
-                tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()
-                    .map_err(|e| e.to_string())?
-                    .block_on(sheet.fetch_with(&root, Some(&job_tx)))?
+                let rt = cometa_core::runtime::io()?;
+                rt.block_on(sheet.fetch_with(&root, Some(&job_tx)))?
             } else {
                 sheet.cached(&root)?
             };
@@ -507,7 +315,27 @@ impl Map {
         });
         self.loading = Some((gen, tx, handle));
     }
-    fn poll(&mut self, ui: &Ui) {
+    /// Polls jobs; `true` when anything changed (cache, sheet, export) and the
+    /// caller should bump its revision counter.
+    fn poll(&mut self, ui: &Ui) -> bool {
+        let mut revised = false;
+        if self.exporting.as_ref().is_some_and(|j| j.is_finished()) {
+            let job = self.exporting.take().unwrap();
+            match job
+                .join()
+                .unwrap_or_else(|_| Err("Error de exportación".into()))
+            {
+                Ok((note, _)) => {
+                    self.error.clear();
+                    self.export_note = note;
+                    revised = true;
+                }
+                Err(e) => {
+                    self.export_note.clear();
+                    self.error = e;
+                }
+            }
+        }
         if self
             .loading
             .as_ref()
@@ -515,7 +343,7 @@ impl Map {
         {
             let (gen, _, handle) = self.loading.take().unwrap();
             if gen != self.load_gen {
-                return;
+                return revised;
             }
             match handle
                 .join()
@@ -535,52 +363,20 @@ impl Map {
                         ),
                     ));
                     self.cache = atlas::list(&self.root);
+                    revised = true;
                 }
                 Err(e) => self.error = e,
             }
         }
-        if self.loading.is_some() {
+        if self.loading.is_some() || self.exporting.is_some() {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(80));
         }
+        revised
     }
-    fn show(&mut self, ui: &mut Ui, m: Option<&Mission>) {
-        self.poll(ui);
-        ui.horizontal_wrapped(|ui| {
-            if let Some(area) = self.offline.toolbar(ui) {
-                self.go(area);
-            }
-            for (name, factor) in [("−", 1.65), ("+", 1. / 1.65)] {
-                if ui.button(name).clicked() {
-                    self.frame_track = false;
-                    self.frame_area = None;
-                    self.span *= factor;
-                }
-            }
-            if let Some(m) = m.filter(|m| report::bounds(m).is_some()) {
-                if ui.button(t("Encuadrar ruta")).clicked() {
-                    self.fit(m);
-                }
-            }
-            if self.sheet.is_some() && ui.button(t("Mapa")).clicked() {
-                self.sheet = None;
-            }
-            if !self.marks.is_empty() && ui.button(t("Ir al dron")).clicked() {
-                let pts: Vec<Point> = self.marks.iter().map(|m| atlas::project(m.0)).collect();
-                let lo = pts
-                    .iter()
-                    .fold([f64::MAX; 2], |a, p| [a[0].min(p[0]), a[1].min(p[1])]);
-                let hi = pts
-                    .iter()
-                    .fold([f64::MIN; 2], |a, p| [a[0].max(p[0]), a[1].max(p[1])]);
-                let side = ((hi[0] - lo[0]).max(hi[1] - lo[1]) * 1.6).max(800.);
-                self.go(Area::from_view(
-                    [(lo[0] + hi[0]) / 2., (lo[1] + hi[1]) / 2.],
-                    side,
-                    side,
-                ));
-            }
-        });
+    fn show(&mut self, ui: &mut Ui, m: Option<&Mission>) -> bool {
+        let revised = self.poll(ui);
+        self.toolbar(ui, m);
         let height =
             responsive_map_height(ui.available_width(), ui.available_height(), self.wms_open);
         self.draw(ui, m, height, true);
@@ -604,67 +400,121 @@ impl Map {
         if !self.error.is_empty() {
             ui.colored_label(AMB, crate::i18n::text(&self.error));
         }
+        revised
     }
+    /// Zoom, encuadre y acciones rápidas sobre el mapa activo.
+    fn toolbar(&mut self, ui: &mut Ui, m: Option<&Mission>) {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+            if let Some(area) = self.offline.toolbar(ui) {
+                self.go(area);
+            }
+            for (name, factor) in [("−", 1.65), ("+", 1. / 1.65)] {
+                if widgets::toolbar_button(ui, name, Kind::Normal, true).clicked() {
+                    self.frame_track = false;
+                    self.frame_area = None;
+                    self.span *= factor;
+                }
+            }
+            if let Some(m) = m.filter(|m| report::bounds(m).is_some()) {
+                if widgets::toolbar_button(ui, "Encuadrar ruta", Kind::Normal, true).clicked() {
+                    self.fit(m);
+                }
+            }
+            if self.sheet.is_some()
+                && widgets::toolbar_button(ui, "Mapa", Kind::Normal, true).clicked()
+            {
+                self.sheet = None;
+            }
+            if !self.marks.is_empty()
+                && widgets::toolbar_button(ui, "Ir al dron", Kind::Normal, true).clicked()
+            {
+                let pts: Vec<Point> = self.marks.iter().map(|m| atlas::project(m.0)).collect();
+                let lo = pts
+                    .iter()
+                    .fold([f64::MAX; 2], |a, p| [a[0].min(p[0]), a[1].min(p[1])]);
+                let hi = pts
+                    .iter()
+                    .fold([f64::MIN; 2], |a, p| [a[0].max(p[0]), a[1].max(p[1])]);
+                let side = ((hi[0] - lo[0]).max(hi[1] - lo[1]) * 1.6).max(800.);
+                self.go(Area::from_view(
+                    [(lo[0] + hi[0]) / 2., (lo[1] + hi[1]) / 2.],
+                    side,
+                    side,
+                ));
+            }
+        });
+    }
+
     fn wms_section(&mut self, ui: &mut Ui) {
         if let Some((_, tx, _)) = &self.loading {
             let tx = tx.clone();
             offline::progress(ui, &tx);
         }
-        egui::Frame::new()
-            .fill(G3)
-            .corner_radius(RADIUS)
-            .inner_margin(12.)
-            .show(ui, |ui| {
-                ui.set_min_width(ui.available_width());
-                ui.spacing_mut().item_spacing.y = 6.;
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new(t("Descargar zona")).font(head(FONT_SUB)));
-                    for layer in Layer::ALL {
-                        if ui
-                            .selectable_label(self.layer == layer, t(layer.label()))
-                            .clicked()
-                        {
-                            self.select_layer(layer);
-                        }
-                    }
-                });
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new(t("Resolución")).color(MUT));
-                    for &(px, label) in [
-                        (atlas::PX, "1K (1280)"),
-                        (atlas::PX_2K, "2K (2048)"),
-                        (atlas::PX_4K, "4K (4096)"),
-                        (atlas::PX_8K, "8K cosido (8192)"),
-                    ]
-                    .iter()
+        widgets::card(ui, G3, G2, |ui| {
+            ui.spacing_mut().item_spacing.y = SPACE_2;
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+                ui.label(RichText::new(t("Descargar zona")).font(head(FONT_SUB)));
+                for layer in Layer::ALL {
+                    if widgets::pill_button(
+                        ui,
+                        t(layer.label()),
+                        if self.layer == layer {
+                            Kind::Selected
+                        } else {
+                            Kind::Normal
+                        },
+                        true,
+                    )
+                    .clicked()
                     {
-                        ui.selectable_value(&mut self.px, px, t(label));
+                        self.select_layer(layer);
                     }
-                    ui.separator();
-                    ui.label(RichText::new(t("Formato")).color(MUT));
-                    for fmt in [SheetFormat::Jpeg, SheetFormat::Png] {
-                        ui.selectable_value(&mut self.format, fmt, fmt.label());
-                    }
-                });
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new(t("Cobertura")).color(MUT));
-                    ui.selectable_value(&mut self.visible_zone, false, t("Área estándar"));
-                    ui.selectable_value(&mut self.visible_zone, true, t("Zona visible"));
-                });
-                ui.horizontal_wrapped(|ui| self.download_controls(ui));
-                ui.label(
-                    RichText::new(self.layer.credit())
-                        .font(medium(FONT_SMALL))
-                        .color(TXT),
-                );
-                let note = t("Al descargar, el proveedor recibe el área centrada en el mapa. El resto funciona sin conexión.");
-                ui.colored_label(MUT, note);
+                }
             });
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+                ui.label(RichText::new(t("Resolución")).color(MUT));
+                for &(px, label) in [
+                    (atlas::PX, "1K (1280)"),
+                    (atlas::PX_2K, "2K (2048)"),
+                    (atlas::PX_4K, "4K (4096)"),
+                    (atlas::PX_8K, "8K cosido (8192)"),
+                ]
+                .iter()
+                {
+                    ui.selectable_value(&mut self.px, px, t(label));
+                }
+                ui.separator();
+                ui.label(RichText::new(t("Formato")).color(MUT));
+                for fmt in [SheetFormat::Jpeg, SheetFormat::Png] {
+                    ui.selectable_value(&mut self.format, fmt, fmt.label());
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+                ui.label(RichText::new(t("Cobertura")).color(MUT));
+                ui.selectable_value(&mut self.visible_zone, false, t("Área estándar"));
+                ui.selectable_value(&mut self.visible_zone, true, t("Zona visible"));
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+                self.download_controls(ui)
+            });
+            ui.label(
+                RichText::new(self.layer.credit())
+                    .font(medium(FONT_SMALL))
+                    .color(TXT),
+            );
+            let note = t("Al descargar, el proveedor recibe el área centrada en el mapa. El resto funciona sin conexión.");
+            ui.colored_label(MUT, note);
+        });
         self.saved_sheets_ui(ui);
     }
     fn saved_sheets_ui(&mut self, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().interact_size.y = 22.0;
+            ui.spacing_mut().interact_size.y = 18.0;
             ui.label(
                 RichText::new(format!("{} · {}", t("Mapas guardados"), self.cache.len()))
                     .font(medium(FONT_CAPTION))
@@ -672,7 +522,7 @@ impl Map {
             );
             if !self.export_note.is_empty() {
                 ui.colored_label(HUD_MINT, crate::i18n::text(&self.export_note));
-                if ui.button(t("Abrir carpeta")).clicked() {
+                if widgets::pill_button(ui, "Abrir carpeta", Kind::Ghost, true).clicked() {
                     open_path(&atlas::default_exports_dir(&self.root));
                 }
             }
@@ -687,63 +537,49 @@ impl Map {
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0);
-        egui::ScrollArea::vertical()
-            .id_salt("saved-wms-list")
-            .max_height(210.)
-            .auto_shrink([false, true])
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 6.;
-                for sheet in &self.cache {
-                    let key = sheet.cache_key();
-                    let w = sheet.width.max(atlas::PX);
-                    let meta = sheet_summary(sheet, now_s);
-                    egui::Frame::new()
-                        .fill(G2)
-                        .corner_radius(RADIUS_SM)
-                        .inner_margin(8.)
-                        .show(ui, |ui| {
-                            ui.set_min_width(ui.available_width());
-                            ui.horizontal_wrapped(|ui| {
-                                ui.label(
-                                    RichText::new(format!(
-                                        "{} · {}×{}",
-                                        t(sheet.layer.label()),
-                                        w,
-                                        w
-                                    ))
-                                    .font(medium(FONT_CAPTION))
-                                    .color(TXT),
-                                );
-                                ui.label(RichText::new(meta).font(mono(FONT_LABEL)).color(MUT));
-                            });
-                            ui.horizontal_wrapped(|ui| {
-                                if ui.button(t("Abrir")).clicked() {
-                                    open_sheet = Some(sheet.clone());
-                                }
-                                if ui.button(t("Exportar PNG")).clicked() {
-                                    export_req = Some((sheet.clone(), SheetFormat::Png));
-                                }
-                                if ui.button(t("Exportar JPEG")).clicked() {
-                                    export_req = Some((sheet.clone(), SheetFormat::Jpeg));
-                                }
-                                if self.confirm_delete.as_deref() == Some(&key) {
-                                    if ui
-                                        .button(RichText::new(t("Confirmar")).color(AMB))
-                                        .clicked()
-                                    {
-                                        delete_req = Some(sheet.clone());
-                                        self.confirm_delete = None;
-                                    }
-                                    if ui.button(t("Cancelar")).clicked() {
-                                        self.confirm_delete = None;
-                                    }
-                                } else if ui.button(t("Eliminar")).clicked() {
-                                    self.confirm_delete = Some(key.clone());
-                                }
-                            });
-                        });
-                }
+        // Lista acotada a su contenido dentro del scroll exterior (CLIP-5): sin
+        // ScrollArea propia que atrape el dedo; las hojas caben y el hueco sobra.
+        ui.spacing_mut().item_spacing.y = SPACE_2;
+        for sheet in &self.cache {
+            let key = sheet.cache_key();
+            let w = sheet.width.max(atlas::PX);
+            let meta = sheet_summary(sheet, now_s);
+            widgets::card(ui, G2, G2, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().interact_size.y = 18.0;
+                    ui.label(
+                        RichText::new(format!("{} · {}×{}", t(sheet.layer.label()), w, w))
+                            .font(medium(FONT_CAPTION))
+                            .color(TXT),
+                    );
+                    ui.label(RichText::new(meta).font(mono(FONT_LABEL)).color(MUT));
+                });
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+                    if widgets::toolbar_button(ui, "Abrir", Kind::Normal, true).clicked() {
+                        open_sheet = Some(sheet.clone());
+                    }
+                    if widgets::toolbar_button(ui, "Exportar PNG", Kind::Normal, true).clicked() {
+                        export_req = Some((sheet.clone(), SheetFormat::Png));
+                    }
+                    if widgets::toolbar_button(ui, "Exportar JPEG", Kind::Normal, true).clicked() {
+                        export_req = Some((sheet.clone(), SheetFormat::Jpeg));
+                    }
+                    if self.confirm_delete.as_deref() == Some(&key) {
+                        if widgets::pill_button(ui, "Confirmar", Kind::Warn, true).clicked() {
+                            delete_req = Some(sheet.clone());
+                            self.confirm_delete = None;
+                        }
+                        if widgets::pill_button(ui, "Cancelar", Kind::Ghost, true).clicked() {
+                            self.confirm_delete = None;
+                        }
+                    } else if widgets::toolbar_button(ui, "Eliminar", Kind::Danger, true).clicked()
+                    {
+                        self.confirm_delete = Some(key.clone());
+                    }
+                });
             });
+        }
         if let Some(sheet) = open_sheet {
             self.confirm_delete = None;
             self.frame_track = false;
@@ -759,22 +595,23 @@ impl Map {
         }
     }
     fn export_sheet_to_disk(&mut self, sheet: &Sheet, fmt: SheetFormat) {
+        // 8K PNG en hilo de fondo: la UI no se congela (antes, bloqueo de frames).
+        if self.exporting.is_some() {
+            self.export_note = t("Exportación en curso…").into();
+            return;
+        }
         let dir = atlas::default_exports_dir(&self.root);
         let path = export_output_path(&dir, sheet, fmt);
-        match atlas::export_sheet(&self.root, sheet, &path, fmt) {
-            Ok(bytes) => {
-                self.error.clear();
-                self.export_note = format!(
-                    "{} ({})",
-                    path.file_name().and_then(|n| n.to_str()).unwrap_or(""),
-                    format_bytes(bytes)
-                );
-            }
-            Err(e) => {
-                self.export_note.clear();
-                self.error = e;
-            }
-        }
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_string();
+        self.export_note = t("Exportando…").into();
+        let owned = sheet.clone();
+        self.exporting = Some(std::thread::spawn(move || {
+            atlas::export_sheet(&sheet_dir(&path), &owned, &path, fmt).map(|bytes| (name, bytes))
+        }));
     }
     fn remove_saved_sheet(&mut self, sheet: &Sheet) {
         match atlas::delete_sheet(&self.root, sheet) {
@@ -810,7 +647,7 @@ impl Map {
                     .hint_text(t(title)),
             );
         }
-        if ui.button(t("Centrar")).clicked() {
+        if widgets::pill_button(ui, "Centrar", Kind::Normal, true).clicked() {
             let number = |s: &str| s.trim().replace(',', ".").parse::<f64>().ok();
             let pair = number(&self.lat).zip(number(&self.lon));
             if let Some((a, b)) =
@@ -838,7 +675,7 @@ impl Map {
             sheet.effective_format().label(),
         );
         let enabled = available && self.loading.is_none();
-        if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
+        if widgets::pill_button(ui, &label, Kind::Primary, ui.is_enabled() && enabled).clicked() {
             self.frame_track = false;
             self.span = sheet.span;
             self.load(sheet, true);
@@ -851,7 +688,7 @@ impl Map {
     fn center_lat_cos(&self) -> f64 {
         atlas::unproject(self.center)[0].to_radians().cos()
     }
-    fn draw(&mut self, ui: &mut Ui, m: Option<&Mission>, height: f32, interactive: bool) {
+    pub fn draw(&mut self, ui: &mut Ui, m: Option<&Mission>, height: f32, interactive: bool) {
         let (r, response) = ui.allocate_exact_size(
             Vec2::new(ui.available_width(), height),
             if interactive {
@@ -1051,6 +888,16 @@ impl Map {
     }
 }
 
+/// Al soltar el mapa se cancela la descarga activa; la exportación en curso
+/// termina sola (es disco local) y su hilo muere con el resultado ya escrito.
+impl Drop for Map {
+    fn drop(&mut self) {
+        if let Some((_, tx, _)) = self.loading.take() {
+            tx.cancel();
+        }
+    }
+}
+
 fn responsive_map_height(avail_width: f32, avail_height: f32, wms_open: bool) -> f32 {
     let max_h = if wms_open {
         (avail_height * 0.34).clamp(195., 420.)
@@ -1075,6 +922,11 @@ fn planned_sheet(
     }
     .clamp(layer.min_span(), layer.max_span());
     Sheet::from_center(layer, center, span, px, format)
+}
+
+/// Carpeta contenedora de una ruta de exportación (los hilos no capturan &self).
+fn sheet_dir(path: &Path) -> PathBuf {
+    path.parent().map(Path::to_path_buf).unwrap_or_default()
 }
 
 fn fit_rgb_for_texture(img: image::RgbImage, max_side: u32) -> (usize, usize, Vec<u8>) {

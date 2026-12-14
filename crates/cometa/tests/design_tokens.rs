@@ -3,13 +3,48 @@
 //! (se vieron 22 tamaños ad-hoc distintos), así que este test lo caza en vez de
 //! confiar en que nadie lo repita.
 
-const SOURCES: &[(&str, &str)] = &[
-    ("menu", include_str!("../src/menu.rs")),
-    ("deck", include_str!("../src/deck.rs")),
-    ("app", include_str!("../src/app.rs")),
-    ("hud", include_str!("../src/hud.rs")),
-    ("widgets", include_str!("../src/widgets.rs")),
+/// Toda la UI comprable excepto `theme.rs` (la escala vive ahí) y los
+/// binarios CLI que no pintan nada.
+const SCAN: &[&str] = &[
+    "menu.rs",
+    "app.rs",
+    "widgets.rs",
+    "models.rs",
+    "missions_ui.rs",
+    "atlas_ui.rs",
+    "offline.rs",
+    "banco.rs",
+    "minimap.rs",
+    "layout.rs",
+    "lab.rs",
+    "pad_wizard.rs",
+    "chat.rs",
+    "field.rs",
+    "record.rs",
+    "report.rs",
+    "hud.rs",
+    "deck.rs",
+    "mission.rs",
+    "format.rs",
+    "gpu_world.rs",
+    "i18n.rs",
 ];
+
+fn sources() -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
+    for name in SCAN {
+        let path = std::path::Path::new(dir).join(name);
+        match std::fs::read_to_string(&path) {
+            Ok(src) => out.push((name.to_string(), src)),
+            Err(_) => {
+                // El fichero de por vida puede aún no existir en ramas antiguas:
+                // solo el main binario no pinta, así que se ignora si falta.
+            }
+        }
+    }
+    out
+}
 
 /// Busca `proportional(12.0)`, `mono(9.0)`, `head(18.0)`, `medium(11.5)`…
 fn font_literals(src: &str) -> Vec<String> {
@@ -32,11 +67,25 @@ fn font_literals(src: &str) -> Vec<String> {
     out
 }
 
+/// Botones crudos de egui fuera de `widgets.rs`: toda la app toca con las
+/// primitivas de la casa (`touch`, `pill_button`, `selectable_row`…), o el
+/// estado de hover/foco/disabled deja de comportarse igual en cada pantalla.
+fn raw_buttons(src: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for needle in ["ui.button(", "ui.small_button(", "egui::Button::"] {
+        for (idx, _) in src.match_indices(needle) {
+            let line = src[..idx].matches('\n').count() + 1;
+            out.push(format!("{needle} línea {line}"));
+        }
+    }
+    out
+}
+
 #[test]
 fn no_magic_font_sizes_outside_theme() {
     let mut offenders = Vec::new();
-    for (name, src) in SOURCES {
-        for lit in font_literals(src) {
+    for (name, src) in sources() {
+        for lit in font_literals(&src) {
             offenders.push(format!("{name}: {lit}"));
         }
     }
@@ -63,7 +112,7 @@ fn detector_catches_a_literal() {
 #[test]
 fn no_magic_corner_radii() {
     let mut offenders = Vec::new();
-    for (name, src) in SOURCES {
+    for (name, src) in sources() {
         for (idx, _) in src.match_indices("CornerRadius::same(") {
             let rest = &src[idx + "CornerRadius::same(".len()..];
             if rest.starts_with(|c: char| c.is_ascii_digit()) {
@@ -92,8 +141,8 @@ fn color_literals(src: &str) -> Vec<usize> {
 #[test]
 fn no_magic_colors_outside_theme() {
     let mut offenders = Vec::new();
-    for (name, src) in SOURCES {
-        for line in color_literals(src) {
+    for (name, src) in sources() {
+        for line in color_literals(&src) {
             offenders.push(format!("{name}:{line}"));
         }
     }
@@ -108,4 +157,30 @@ fn color_detector_catches_a_literal() {
     // El detector debe fallar de verdad, no pasar por vacío.
     assert_eq!(color_literals("a\nb(Color32::from_rgb(1,2,3));"), vec![2]);
     assert!(color_literals("color(ACCENT)").is_empty());
+}
+
+/// Los botones crudos egui no pueden volver: quedan solo en `widgets.rs` donde
+/// se envuelven (y ahí ni eso: `egui::Button::` no se usa ni en widgets.rs).
+#[test]
+fn no_raw_egui_buttons_outside_widgets() {
+    let mut offenders = Vec::new();
+    for (name, src) in sources() {
+        if name == "widgets.rs" {
+            continue;
+        }
+        for hit in raw_buttons(&src) {
+            offenders.push(format!("{name}: {hit}"));
+        }
+    }
+    assert!(
+        offenders.is_empty(),
+        "usa widgets::touch/pill_button/selectable_row/image_tile; botones crudos: {offenders:?}"
+    );
+}
+
+#[test]
+fn button_detector_catches_a_raw_button() {
+    assert_eq!(raw_buttons("let r = ui.button(\"x\");").len(), 1);
+    assert_eq!(raw_buttons("let r = egui::Button::new(x);").len(), 1);
+    assert!(raw_buttons("widgets::pill_button(ui, \"x\", Kind::Normal, true)").is_empty());
 }

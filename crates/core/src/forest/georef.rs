@@ -120,6 +120,108 @@ pub fn crs_is_wgs84(image_path: &Path) -> Option<bool> {
     Some(text.contains("WGS 84") || text.contains("4326"))
 }
 
+/// Sistema de coordenadas de un world file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Crs {
+    /// Grados WGS84 (EPSG:4326).
+    Wgs84,
+    /// Metros Web Mercator (EPSG:3857).
+    WebMercator,
+}
+
+/// Detecta el CRS del world file: primero el .prj hermano (3857/Pseudo-Mercator
+/// antes que WGS84, porque el WKT de 3857 también menciona WGS 84/4326), y si
+/// no hay .prj reconocible, la magnitud de las coordenadas (>180 ⇒ metros).
+pub fn detect_crs(image_path: &Path, world: &WorldFile) -> Crs {
+    if let Ok(text) = std::fs::read_to_string(image_path.with_extension("prj")) {
+        let upper = text.to_uppercase();
+        if upper.contains("3857")
+            || upper.contains("PSEUDO-MERCATOR")
+            || upper.contains("PSEUDO_MERCATOR")
+        {
+            return Crs::WebMercator;
+        }
+        if upper.contains("WGS 84") || upper.contains("4326") {
+            return Crs::Wgs84;
+        }
+        // .prj desconocido (p. ej. UTM): se asume WGS84 y analyze_flight avisa.
+        return Crs::Wgs84;
+    }
+    if world.origin_x.abs() > 180.0 || world.origin_y.abs() > 180.0 {
+        Crs::WebMercator
+    } else {
+        Crs::Wgs84
+    }
+}
+
+/// World file + CRS detectado, con la geometría siempre salida en WGS84.
+#[derive(Debug, Clone)]
+pub struct Georef {
+    world: WorldFile,
+    crs: Crs,
+}
+
+impl Georef {
+    pub fn new(image_path: &Path, world: WorldFile) -> Self {
+        let crs = detect_crs(image_path, &world);
+        Self { world, crs }
+    }
+
+    pub fn crs(&self) -> Crs {
+        self.crs
+    }
+
+    pub fn world(&self) -> &WorldFile {
+        &self.world
+    }
+
+    /// Reproyecta un punto del world file a WGS84; en 3857 usa
+    /// `crate::atlas::unproject`, que devuelve [lat, lon], y sale [lon, lat].
+    fn to_wgs84(&self, x: f64, y: f64) -> (f64, f64) {
+        match self.crs {
+            Crs::Wgs84 => (x, y),
+            Crs::WebMercator => {
+                let [lat, lon] = crate::atlas::unproject([x, y]);
+                (lon, lat)
+            }
+        }
+    }
+
+    /// Esquina de la caja como polígono cerrado en WGS84 (lon, lat).
+    pub fn polygon(&self, bbox: (f64, f64, f64, f64)) -> Vec<[f64; 2]> {
+        self.world
+            .bbox_to_polygon(bbox.0, bbox.1, bbox.2, bbox.3)
+            .iter()
+            .map(|[x, y]| {
+                let (lon, lat) = self.to_wgs84(*x, *y);
+                [lon, lat]
+            })
+            .collect()
+    }
+
+    /// Centro de la caja en WGS84 (lon, lat).
+    pub fn center(&self, bbox: (f64, f64, f64, f64)) -> (f64, f64) {
+        let (x, y) = self.world.bbox_center(bbox.0, bbox.1, bbox.2, bbox.3);
+        self.to_wgs84(x, y)
+    }
+
+    /// Área de la caja en m² corregida por el CRS: en Web Mercator los metros
+    /// proyectados se multiplican por cos(lat) para pasar a metros de terreno.
+    pub fn area_m2(&self, bbox: (f64, f64, f64, f64)) -> f64 {
+        let (xmin, ymin, xmax, ymax) = bbox;
+        match self.crs {
+            Crs::Wgs84 => self.world.bbox_area_m2(xmin, ymin, xmax, ymax),
+            Crs::WebMercator => {
+                let (x0, y0) = self.world.pixel_to_world(xmin, ymin);
+                let (x1, y1) = self.world.pixel_to_world(xmax, ymax);
+                let [lat_c, _] = crate::atlas::unproject([(x0 + x1) / 2., (y0 + y1) / 2.]);
+                let cos = lat_c.to_radians().cos().abs().max(0.01);
+                ((x1 - x0).abs() * cos * (y1 - y0).abs() * cos).abs()
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -148,6 +250,70 @@ mod tests {
         assert_eq!(find_world_file(&image), Some(pgw));
         std::fs::write(dir.join("zona-a-color.prj"), b"GEOGCS[\"WGS 84\"]").unwrap();
         assert_eq!(crs_is_wgs84(&image), Some(true));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn web_mercator_worldfile_reprojects_to_wgs84() {
+        let dir = std::env::temp_dir().join(format!("cometa-geo3857-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Ortofoto EPSG:3857 sobre Barcelona: 0.5 m/px proyectados.
+        let gps = [41.38, 2.17];
+        let [cx, cy] = crate::atlas::project(gps);
+        let px_m = 0.5;
+        let pgw = dir.join("ortho-3857.pgw");
+        std::fs::write(
+            &pgw,
+            format!(
+                "{px_m}\n0.0\n0.0\n-{px_m}\n{:.6}\n{:.6}\n",
+                cx + px_m / 2.,
+                cy + px_m / 2.
+            ),
+        )
+        .unwrap();
+        let world = WorldFile::from_path(&pgw).unwrap();
+        // Sin .prj: la magnitud (>180 m) delata Web Mercator.
+        assert_eq!(
+            detect_crs(&dir.join("ortho-3857.png"), &world),
+            Crs::WebMercator
+        );
+        // El WKT oficial de 3857 también se detecta (aunque mencione WGS 84).
+        std::fs::write(dir.join("ortho-3857.prj"), crate::atlas::PRJ_3857).unwrap();
+        let geo = Georef::new(&dir.join("ortho-3857.png"), world);
+        assert_eq!(geo.crs(), Crs::WebMercator);
+        // Centro de una caja de 100×100 px ≈ el origen del world file.
+        let (lon, lat) = geo.center((0.0, 0.0, 100.0, 100.0));
+        assert!(
+            (lat - gps[0]).abs() < 0.01 && (lon - gps[1]).abs() < 0.01,
+            "got {lat}, {lon}"
+        );
+        // Polígono cerrado en WGS84 (lon, lat).
+        let polygon = geo.polygon((0.0, 0.0, 100.0, 100.0));
+        assert_eq!(polygon.len(), 5);
+        assert_eq!(polygon[0], polygon[4]);
+        assert!(polygon
+            .iter()
+            .all(|[lon, lat]| (-180.0..=180.0).contains(lon) && (-90.0..=90.0).contains(lat)));
+        // Área corregida: 50×50 m proyectados → (50·cos lat)² de terreno.
+        let area = geo.area_m2((0.0, 0.0, 100.0, 100.0));
+        let cos2 = gps[0].to_radians().cos().powi(2);
+        assert!((area - 2_500.0 * cos2).abs() < 1.0, "got {area}");
+        // WGS84 se comporta como antes: identidad + área original.
+        let wgs = dir.join("wgs.pgw");
+        std::fs::write(&wgs, "0.00001\n0.0\n0.0\n-0.00001\n2.17\n41.38\n").unwrap();
+        let wgs_world = WorldFile::from_path(&wgs).unwrap();
+        let geo_wgs = Georef::new(&dir.join("no-prj.png"), wgs_world);
+        assert_eq!(geo_wgs.crs(), Crs::Wgs84);
+        assert_eq!(
+            geo_wgs.polygon((0.0, 0.0, 10.0, 10.0)),
+            wgs_world.bbox_to_polygon(0.0, 0.0, 10.0, 10.0)
+        );
+        assert!(
+            (geo_wgs.area_m2((0.0, 0.0, 10.0, 10.0))
+                - wgs_world.bbox_area_m2(0.0, 0.0, 10.0, 10.0))
+            .abs()
+                < 1e-9
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 }

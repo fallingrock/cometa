@@ -30,6 +30,10 @@ pub struct StreamState {
 /// que cualquier proveedor de la lista acepta con margen.
 const MAX_TURNS: usize = 40;
 const MAX_CHARS: usize = 24_000;
+/// Tope duro de filas que se guardan en la vista (recortando lo más antiguo):
+/// `trim_history` recorta lo que se manda al proveedor, pero el historial que
+/// se pinta no puede crecer sin límite durante una sesión larga.
+const MAX_CHAT_HISTORY: usize = 200;
 /// Marcador interno de error del stream: un carácter de control que jamás
 /// aparece en una respuesta. Antes era «⚠» y, al cambiarlo por «Aviso: », una
 /// respuesta que empezara así se habría tomado por error y descartado.
@@ -87,7 +91,7 @@ impl ChatState {
         }
         self.draft.clear();
         self.stopped = false;
-        self.history.push(ChatLine {
+        self.push_line(ChatLine {
             role: ChatRole::User,
             text,
         });
@@ -118,10 +122,7 @@ impl ChatState {
         std::thread::Builder::new()
             .name("cometa-chat".into())
             .spawn(move || {
-                let rt = match tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()
-                {
+                let rt = match cometa_core::runtime::io() {
                     Ok(rt) => rt,
                     Err(e) => {
                         running.store(false, std::sync::atomic::Ordering::Relaxed);
@@ -159,6 +160,15 @@ impl ChatState {
                 *lock(&partial_err) = format!("{ERROR_MARK}no pude arrancar el chat: {e}");
             })
             .ok();
+    }
+
+    /// Pega una línea y recorta lo más antiguo por encima de `MAX_CHAT_HISTORY`.
+    fn push_line(&mut self, line: ChatLine) {
+        self.history.push(line);
+        if self.history.len() > MAX_CHAT_HISTORY {
+            let sobra = self.history.len() - MAX_CHAT_HISTORY;
+            self.history.drain(..sobra);
+        }
     }
 
     /// Recorta el historial para no pasarse del contexto del proveedor:
@@ -202,7 +212,7 @@ impl ChatState {
         // hilo siga escribiendo después se descarta sin partir la respuesta.
         let p = self.partial();
         if !p.is_empty() && !p.starts_with(ERROR_MARK) {
-            self.history.push(ChatLine {
+            self.push_line(ChatLine {
                 role: ChatRole::Assistant,
                 text: p,
             });
@@ -249,7 +259,7 @@ impl ChatState {
                     // SIEMPRE un mensaje nuevo. Antes, si el último era del
                     // asistente, se SOBRESCRIBÍA: la respuesta anterior se
                     // perdía del historial sin dejar rastro.
-                    self.history.push(ChatLine {
+                    self.push_line(ChatLine {
                         role: ChatRole::Assistant,
                         text: p,
                     });
@@ -395,6 +405,25 @@ mod tests {
         st.tick();
         assert_eq!(st.history.len(), 3);
         assert_eq!(st.history[2].text, "respuesta nueva");
+    }
+
+    /// El historial pintado no crece sin límite: por encima de `MAX_CHAT_HISTORY`
+    /// se tiran las filas más antiguas y quedan las recientes.
+    #[test]
+    fn history_is_capped_at_max_chat_history() {
+        let mut st = ChatState::default();
+        for i in 0..(MAX_CHAT_HISTORY + 25) {
+            st.push_line(ChatLine {
+                role: ChatRole::User,
+                text: format!("m{i}"),
+            });
+        }
+        assert_eq!(st.history.len(), MAX_CHAT_HISTORY);
+        assert_eq!(st.history[0].text, "m25");
+        assert_eq!(
+            st.history[MAX_CHAT_HISTORY - 1].text,
+            format!("m{}", MAX_CHAT_HISTORY + 24)
+        );
     }
 
     #[test]
