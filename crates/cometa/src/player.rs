@@ -8,10 +8,7 @@ use crate::{
     theme::*,
     widgets::{self, Kind},
 };
-use cometa_core::{
-    mp4_reader::{VideoFrame, VideoReader},
-    replay,
-};
+use cometa_core::mp4_reader::{VideoFrame, VideoReader};
 use egui::{ColorImage, CornerRadius, Rect, RichText, Stroke, TextureHandle, Ui, Vec2};
 use std::{
     path::{Path, PathBuf},
@@ -209,10 +206,15 @@ impl MissionPlayer {
                 if let Some(frame) = clip.frame_data(pts) {
                     return (Some(frame), true);
                 }
-                return (replay::sample_at(&m.samples, clip.offset + pts), false);
+                // Only an independent journal/CSV can fill in for a missing
+                // frame record. Never invent per-frame data from its neighbours.
+                if m.standalone.is_some() {
+                    return (None, false);
+                }
+                return (m.reading_at(clip.offset + pts), false);
             }
         }
-        (replay::sample_at(&m.samples, at), false)
+        (m.reading_at(at), false)
     }
 }
 

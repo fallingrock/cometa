@@ -139,6 +139,44 @@ fn paired_clips_use_presentation_time_and_clear_late_frames() {
 }
 
 #[test]
+fn no_csv_and_late_first_sample_never_shift_values_to_the_start() {
+    let (dir, m) = fixture("late-start");
+    let folder = m.videos[0].primary().unwrap().path.parent().unwrap();
+    fs::remove_file(m.csv_path.as_ref().unwrap()).unwrap();
+    let data = [1, 3].map(|s| {
+        serde_json::json!({"pts_ms":s*1000,"received_unix_ms":(EPOCH+s)*1000,"battery":80-s})
+            .to_string()
+    });
+    fs::write(
+        folder.join("timeline.jsonl"),
+        format!("{{\"broken\"\n{}", data.join("\n")),
+    )
+    .unwrap();
+    let mut m = history(&dir)
+        .into_iter()
+        .find(|m| m.first() == EPOCH as f64)
+        .unwrap();
+    m.attach(&dir);
+    let mut p = MissionPlayer::default();
+    let start = p.reading(&m, 0.).0;
+    let first = p.reading(&m, 1.).0;
+    p.shown_pts = Some(2.);
+    let missing_frame = p.reading(&m, 2.).0;
+    fs::remove_dir_all(dir).unwrap();
+    assert!(
+        start.is_none(),
+        "late sample displayed on first frame: {start:?}"
+    );
+    assert_eq!(first.unwrap().battery, Some(79.));
+    assert!(m.videos[0].partial && !m.videos[0].estimated);
+    assert_eq!(m.samples.len(), 2);
+    assert!(
+        missing_frame.is_none(),
+        "missing frame has no independent telemetry"
+    );
+}
+
+#[test]
 fn partial_and_legacy_tracks_work_without_a_csv_or_complete_metadata() {
     let (dir, mut m) = fixture("legacy");
     let folder = m.videos[0]

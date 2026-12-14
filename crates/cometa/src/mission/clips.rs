@@ -93,7 +93,9 @@ impl Recording {
         {
             return None;
         }
-        let first = rows(&folder).and_then(|mut lines| lines.next().flatten());
+        // The first complete record may follow a torn line. Keep discovery
+        // bounded, even for an archive full of malformed metadata files.
+        let first = rows(&folder).and_then(|lines| lines.take(8).flatten().next());
         let anchor = first
             .as_ref()
             .and_then(|r| r.received_unix_ms?.checked_sub(r.pts_ms))
@@ -179,6 +181,7 @@ impl Recording {
             .chain(&hud)
             .map(|t| t.duration)
             .fold(0., f64::max);
+        partial |= samples.first().is_some_and(|s| s.time > 0.001);
         if let Some(last) = samples.last() {
             partial |= (last.time - duration).abs() > 0.5;
         }
@@ -247,11 +250,18 @@ impl Clip {
 }
 
 impl Mission {
+    /// A video-only timeline can start before its first surviving row.
+    /// Keep that gap on the clock used by both the charts and the player.
+    pub fn reading_at(&self, elapsed: f64) -> Option<Sample> {
+        let delay = self.samples.first()?.time - self.first();
+        cometa_core::replay::sample_at(&self.samples, elapsed - delay)
+    }
+
     pub fn playback_duration(&self) -> f64 {
         self.videos
             .iter()
             .map(Clip::end)
-            .fold(cometa_core::replay::duration(&self.samples), f64::max)
+            .fold((self.last() - self.first()).max(0.), f64::max)
     }
     pub fn clip_at(&self, time: f64, hud: bool) -> Option<(&Clip, &Track)> {
         self.videos

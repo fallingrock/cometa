@@ -3072,7 +3072,7 @@ fn replay(app: &mut CometaApp, ui: &mut Ui) {
             ui.colored_label(GRN, t("En directo"));
         }
     });
-    let cursor = replay::sample_at(&m.samples, *at);
+    let cursor = m.reading_at(*at);
     center.charts.update(m, center.selection);
     // The title, navigation and CSV row use different heights at each width.
     // Reserve a label and both item gaps for every plot, plus the bottom inset.
@@ -3107,7 +3107,7 @@ impl Charts {
     fn update(&mut self, m: &crate::mission::Mission, revision: u64) {
         let key = (m.id.clone(), m.samples.len(), revision);
         if self.key.as_ref() != Some(&key) {
-            self.series = SERIES.map(|(_, field)| Series::new(&m.samples, field));
+            self.series = SERIES.map(|(_, field)| Series::new(&m.samples, m.first(), field));
             self.key = Some(key);
         }
     }
@@ -3119,7 +3119,7 @@ struct Series {
     range: Option<(f64, f64)>,
 }
 impl Series {
-    fn new(samples: &[ReplaySample], field: Field) -> Self {
+    fn new(samples: &[ReplaySample], origin: f64, field: Field) -> Self {
         let mut series = Self::default();
         let Some(first) = samples.first() else {
             return series;
@@ -3134,7 +3134,7 @@ impl Series {
             if let Some(y) = value {
                 let (lo, hi) = series.range.unwrap_or((y, y));
                 series.range = Some((lo.min(y), hi.max(y)));
-                run.push(egui_plot::PlotPoint::new(s.time - first.time, y));
+                run.push(egui_plot::PlotPoint::new(s.time - origin, y));
             }
             prev = s.time;
         }
@@ -4755,6 +4755,7 @@ mod tests {
                         ..Default::default()
                     })
                     .collect::<Vec<_>>(),
+                1791794520.,
                 |s| s.battery,
             )
         };
@@ -4769,8 +4770,10 @@ mod tests {
             altitude: Some(0.),
             ..Default::default()
         });
-        assert_eq!(Series::new(&gap, |s| s.altitude).runs.len(), 2);
-        assert!(Series::new(&gap, |s| s.link_age_ms).runs.is_empty());
+        assert_eq!(Series::new(&gap, 0., |s| s.altitude).runs.len(), 2);
+        let late = Series::new(&gap[1..], 0., |s| s.altitude);
+        assert_eq!(late.runs[0][0].x, 1.);
+        assert!(Series::new(&gap, 0., |s| s.link_age_ms).runs.is_empty());
     }
 
     #[test]
