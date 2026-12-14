@@ -1,6 +1,18 @@
 # Changelog
 
-Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 1.1.0.
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 1.1.1.
+
+## [1.1.1] — 2026-12-14
+
+### Cometa for Windows
+
+Live 1-click map style switching without leaving the map: both **Map Studio** (`Shift+M`) and **F4 → Map** now feature a unified **Map | Satellite | Orthophoto | Topo | Relief** switcher that filters cached sheets by layer and offers 1-click zoom or 4K fetch whenever the current view has no cached imagery yet. Also adds city search directly inside Map Studio, trims the coordinates status pill to its exact text width, tightens the floating control stack height, and removes noisy `0.0 GB` / `No estimate` chips from the **Model Store**.
+
+### Mejoras UX/UI
+
+- **Cambio de capa en vivo sin salir del mapa (`Mapa | Satélite | Ortofoto | Topo | Relieve`):** píldora flotante en 1 clic tanto en el Estudio de Mapas como en `F4 → Mapa`; filtra las hojas cacheadas por capa y, si no hay cobertura en la vista actual, ofrece un toque para acercar o cargar en 4K sin abrir el dock.
+- **Buscador de lugar y acabados en el Estudio:** campo `Buscar lugar` integrado en el dock `Explorar`, tira de coordenadas ajustada exactamente al texto y pila flotante inferior derecha sin hueco sobrante.
+- **Tienda de modelos más limpia:** oculta el aviso de RAM salvo cuando la lectura es real y `< 2 GB`, y elimina los chips repetidos de «Sin estimación» en las tarjetas.
 
 ## [1.1.0] — 2026-12-14
 

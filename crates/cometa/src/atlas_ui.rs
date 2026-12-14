@@ -286,7 +286,7 @@ impl Map {
     pub fn set_format_choice(&mut self, fmt: SheetFormat) {
         self.format = fmt;
     }
-    fn select_layer(&mut self, layer: Layer) {
+    pub fn select_layer(&mut self, layer: Layer) {
         if self.layer != layer {
             self.layer = layer;
             self.px = layer.default_px();
@@ -453,10 +453,60 @@ impl Map {
                     self.fit(m);
                 }
             }
-            if self.sheet.is_some()
-                && widgets::toolbar_button(ui, "Mapa", Kind::Normal, true).clicked()
+            ui.separator();
+            // Selector directo de vista sin salir del mapa (Cartografía / Satélite / Ortofoto / Topo).
+            let vector_active = self.sheet.is_none();
+            if widgets::pill_button(
+                ui,
+                "Mapa",
+                if vector_active {
+                    Kind::Selected
+                } else {
+                    Kind::Normal
+                },
+                true,
+            )
+            .clicked()
             {
                 self.sheet = None;
+            }
+            for (lbl, layer) in [
+                ("Satélite", Layer::Satellite),
+                ("Ortofoto", Layer::Aerial),
+                ("Topo", Layer::Topo),
+            ] {
+                let active = self.sheet.as_ref().is_some_and(|(s, _)| s.layer == layer);
+                if widgets::pill_button(
+                    ui,
+                    lbl,
+                    if active { Kind::Selected } else { Kind::Normal },
+                    true,
+                )
+                .clicked()
+                {
+                    self.select_layer(layer);
+                    if let Some(hit) = self
+                        .cache
+                        .iter()
+                        .filter(|s| s.layer == layer && s.inside(self.center))
+                        .min_by(|a, b| a.resolution_m_per_px().total_cmp(&b.resolution_m_per_px()))
+                        .cloned()
+                    {
+                        self.load(hit, false);
+                    } else {
+                        if self.span > layer.max_span() {
+                            self.span = layer.span();
+                        }
+                        let s = Sheet::from_center(
+                            layer,
+                            self.center,
+                            self.span.clamp(layer.min_span(), layer.max_span()),
+                            layer.default_px(),
+                            layer.default_format(),
+                        );
+                        self.load(s, true);
+                    }
+                }
             }
             if !self.marks.is_empty()
                 && widgets::toolbar_button(ui, "Ir al dron", Kind::Normal, true).clicked()

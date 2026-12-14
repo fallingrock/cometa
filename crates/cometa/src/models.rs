@@ -530,13 +530,19 @@ pub fn store(app: &mut CometaApp, ui: &mut Ui) {
             .font(head(FONT_TITLE))
             .color(TXT),
         );
+        // El chip de RAM solo avisa si de verdad va justo: «CPU 11 · libre 0.0 GB»
+        // no le decía nada útil al piloto y ocupaba sitio en todas las pantallas.
         if let Some(cap) = app.library.capacity {
-            let hw = format!(
-                "CPU {} · libre {:.1} GB",
-                cap.threads,
-                cap.free as f64 / 1e9
-            );
-            widgets::chip(ui, &hw, Tone::Quiet, 24.0, mono(FONT_LABEL));
+            let free_gb = cap.free as f64 / 1e9;
+            if cap.free > 0 && free_gb < 2.0 {
+                widgets::chip(
+                    ui,
+                    &crate::i18n::text(format!("Poca RAM libre: {:.1} GB", free_gb)),
+                    Tone::Warn,
+                    24.0,
+                    mono(FONT_LABEL),
+                );
+            }
         }
         if app.library.job.is_some() && app.library.pending.is_none() {
             ui.spinner();
@@ -760,27 +766,21 @@ fn card(app: &mut CometaApp, ui: &mut Ui, id: &'static str, model: &Discovered, 
                         }
                     });
             }
-            match advice {
-                Some(a) => {
-                    let chip_tone = if a.starts_with("Recomendado") {
-                        Tone::Ok
-                    } else if a.starts_with("Poca") {
-                        Tone::Warn
-                    } else {
-                        Tone::Quiet
-                    };
-                    widgets::chip(
-                        ui,
-                        &crate::i18n::text(format!("Este equipo · {a}")),
-                        chip_tone,
-                        22.0,
-                        medium(FONT_LABEL),
-                    );
-                }
-                None => {
-                    ui.spinner();
-                    ui.label(t("Calculando si va en este equipo…"));
-                }
+            if let Some(a) = advice.filter(|a| !a.starts_with("Sin estimación")) {
+                let chip_tone = if a.starts_with("Recomendado") {
+                    Tone::Ok
+                } else if a.starts_with("Poca") {
+                    Tone::Warn
+                } else {
+                    Tone::Quiet
+                };
+                widgets::chip(
+                    ui,
+                    &crate::i18n::text(format!("Este equipo · {a}")),
+                    chip_tone,
+                    22.0,
+                    medium(FONT_LABEL),
+                );
             }
         });
         // ---- Progreso o acciones principales ----

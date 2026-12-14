@@ -9,7 +9,7 @@ use crate::theme::*;
 use crate::widgets::{self, Kind};
 use cometa_core::atlas::{
     self,
-    cartography::View,
+    cartography::{self, View},
     dem::{self, DemStore, ProfilePoint},
     mosaic::{self, MosaicPlan},
     packs::{Area, WORLD},
@@ -185,7 +185,40 @@ impl SheetTextureCache {
     }
 }
 
+/// Estilo visual activo del mapa (cambio directo en 1 clic, estilo Apple Maps).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BaseStyle {
+    #[default]
+    Vector,
+    Satellite,
+    Aerial,
+    Topo,
+}
+
+impl BaseStyle {
+    pub const ALL: [Self; 4] = [Self::Vector, Self::Satellite, Self::Aerial, Self::Topo];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Vector => "Mapa",
+            Self::Satellite => "Satélite",
+            Self::Aerial => "Ortofoto",
+            Self::Topo => "Topo",
+        }
+    }
+
+    pub fn layer(self) -> Option<Layer> {
+        match self {
+            Self::Vector => None,
+            Self::Satellite => Some(Layer::Satellite),
+            Self::Aerial => Some(Layer::Aerial),
+            Self::Topo => Some(Layer::Topo),
+        }
+    }
+}
+
 type MosaicJob = (Arc<Transfer>, JoinHandle<Result<usize, String>>);
+type QuickSheetJob = (Arc<Transfer>, JoinHandle<Result<Sheet, String>>);
 type DemJob = (Arc<Transfer>, JoinHandle<Result<PathBuf, String>>);
 type ReliefJob = JoinHandle<(View, Result<image::RgbaImage, String>)>;
 type ForestJob = JoinHandle<Result<(FlightAnalysis, PathBuf, image::RgbImage), String>>;
@@ -194,6 +227,7 @@ type ForestJob = JoinHandle<Result<(FlightAnalysis, PathBuf, image::RgbImage), S
 pub struct MapStudio {
     pub open: bool,
     pub mode: StudioMode,
+    pub base_style: BaseStyle,
     pub dock_open: bool,
     pub show_mosaic: bool,
     pub show_relief: bool,
@@ -201,6 +235,10 @@ pub struct MapStudio {
     pub split_x: f32,
     pub compare_a: Option<String>,
     pub compare_b: Option<String>,
+    /// Búsqueda rápida de ciudad/lugar dentro del estudio.
+    pub city_query: String,
+    /// Descarga rápida de 1 clic para la capa activa desde el propio mapa.
+    quick_job: Option<QuickSheetJob>,
     /// Cursor en WGS84 [lat, lon] para la barra de estado inferior.
     cursor_wgs: Option<Point>,
     /// Plan de misión activo (compartido con el minimapa del HUD).
@@ -266,6 +304,7 @@ impl Default for MapStudio {
         Self {
             open,
             mode: initial_mode,
+            base_style: BaseStyle::Vector,
             dock_open: true,
             show_mosaic: true,
             show_relief: false,
@@ -273,6 +312,8 @@ impl Default for MapStudio {
             split_x: 0.5,
             compare_a: None,
             compare_b: None,
+            city_query: String::new(),
+            quick_job: None,
             cursor_wgs: None,
             active_plan,
             saved_plans,
@@ -309,6 +350,9 @@ impl Default for MapStudio {
 
 impl Drop for MapStudio {
     fn drop(&mut self) {
+        if let Some((tx, _)) = self.quick_job.take() {
+            tx.cancel();
+        }
         if let Some((tx, _)) = self.mosaic_job.take() {
             tx.cancel();
         }
@@ -434,6 +478,10 @@ pub fn show(app: &mut CometaApp, ctx: &egui::Context, rect: Rect) {
             // 2b. Pila vertical flotante estilo Apple Maps (abajo a la derecha del lienzo).
             draw_floating_controls(app, ui, canvas_rect, selected_mission.as_ref(), &marks);
 
+            // 2c. Selector de estilo de mapa en 1 clic (Mapa | Satélite | Ortofoto | Topo | Relieve)
+            // + carga rápida contextual si no hay caché en la vista actual.
+            draw_style_switcher(app, ui, canvas_rect);
+
             // 3. Barra de estado inferior izquierda (WGS84, MSL, escala, resolución).
             draw_status_strip(app, ui, canvas_rect);
 
@@ -502,6 +550,34 @@ pub fn show(app: &mut CometaApp, ctx: &egui::Context, rect: Rect) {
 
 fn poll_studio(app: &mut CometaApp, ctx: &egui::Context, home_fix: Option<[f64; 2]>) {
     let mut revised = app.map_studio.tex_cache.poll(ctx);
+
+    if app
+        .map_studio
+        .quick_job
+        .as_ref()
+        .is_some_and(|(_, j)| j.is_finished())
+    {
+        if let Some((_, handle)) = app.map_studio.quick_job.take() {
+            match handle
+                .join()
+                .unwrap_or_else(|_| Err("Error cargando capa".into()))
+            {
+                Ok(sheet) => {
+                    app.map_studio.error.clear();
+                    app.map_studio.note =
+                        format!("{} cargado y guardado sin conexión", t(sheet.layer.label()));
+                    app.missions.map.reload_cache();
+                    let root = app.missions.map.root.clone();
+                    app.map_studio.tex_cache.request(&sheet, &root);
+                    revised = true;
+                }
+                Err(e) => {
+                    app.map_studio.note.clear();
+                    app.map_studio.error = e;
+                }
+            }
+        }
+    }
 
     if app
         .map_studio
@@ -637,7 +713,8 @@ fn poll_studio(app: &mut CometaApp, ctx: &egui::Context, home_fix: Option<[f64; 
         }
     }
 
-    if app.map_studio.mosaic_job.is_some()
+    if app.map_studio.quick_job.is_some()
+        || app.map_studio.mosaic_job.is_some()
         || app.map_studio.dem_job.is_some()
         || app.map_studio.relief_job.is_some()
         || app.map_studio.forest_job.is_some()
@@ -769,21 +846,26 @@ fn draw_canvas(
             span,
         );
     } else if app.map_studio.show_mosaic {
-        let mut visible = mosaic::sheets_intersecting(&all_sheets, area);
-        // Más gruesa primero, más nítida encima.
-        visible.sort_by(|a, b| b.resolution_m_per_px().total_cmp(&a.resolution_m_per_px()));
-        for sheet in visible.iter().take(MAX_TEX_SHEETS) {
-            app.map_studio.tex_cache.request(sheet, &root);
-            if let Some(entry) = app.map_studio.tex_cache.get(&sheet.cache_key()) {
-                paint_sheet(
-                    &painter,
-                    rect,
-                    center,
-                    span,
-                    &entry.sheet,
-                    &entry.tex,
-                    Color32::WHITE,
-                );
+        if let Some(active_layer) = app.map_studio.base_style.layer() {
+            let mut visible: Vec<&Sheet> = mosaic::sheets_intersecting(&all_sheets, area)
+                .into_iter()
+                .filter(|s| s.layer == active_layer)
+                .collect();
+            // Más gruesa primero, más nítida encima.
+            visible.sort_by(|a, b| b.resolution_m_per_px().total_cmp(&a.resolution_m_per_px()));
+            for sheet in visible.iter().take(MAX_TEX_SHEETS) {
+                app.map_studio.tex_cache.request(sheet, &root);
+                if let Some(entry) = app.map_studio.tex_cache.get(&sheet.cache_key()) {
+                    paint_sheet(
+                        &painter,
+                        rect,
+                        center,
+                        span,
+                        &entry.sheet,
+                        &entry.tex,
+                        Color32::WHITE,
+                    );
+                }
             }
         }
     }
@@ -1078,6 +1160,151 @@ fn draw_top_bar(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
     });
 }
 
+/// Selector de estilo de mapa en 1 clic (Mapa | Satélite | Ortofoto | Topo | Relieve),
+/// estilo Apple Maps, situado abajo-centro del lienzo sin tapar el mapa.
+/// Cuando el estilo elegido es satelital/ortofoto/topo y no hay hoja cacheada en el
+/// centro actual, muestra justo encima un botón de 1 clic para acercar o cargar 4K.
+fn draw_style_switcher(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect) {
+    let pill_h = CONTROL_H_SM + SPACE_1 * 2.0 + 2.0;
+    let bar_w = (canvas_rect.width() - SPACE_6 * 2.0).clamp(260.0, 384.0);
+    let y_bottom = canvas_rect.max.y - pill_h - SPACE_3;
+    // Centrada en el espacio libre entre las coordenadas (izq.) y la pila (der.).
+    let x_left = if canvas_rect.width() >= 760.0 {
+        (canvas_rect.center().x - bar_w * 0.5 + 48.0).min(canvas_rect.max.x - bar_w - 64.0)
+    } else {
+        (canvas_rect.max.x - bar_w - 64.0).max(canvas_rect.min.x + SPACE_3)
+    };
+    let bar_rect = Rect::from_min_size(Pos2::new(x_left, y_bottom), Vec2::new(bar_w, pill_h));
+
+    // Píldora de acción rápida si el estilo elegido no está en caché en esta zona.
+    if let Some(layer) = app.map_studio.base_style.layer() {
+        let center = app.missions.map.center;
+        let span = app.missions.map.span;
+        let has_here = app
+            .missions
+            .map
+            .cached_sheets()
+            .iter()
+            .any(|s| s.layer == layer && s.inside(center));
+        if !has_here || app.map_studio.quick_job.is_some() {
+            let prompt_w = bar_w.min(340.0);
+            let prompt_rect = Rect::from_min_size(
+                Pos2::new(
+                    bar_rect.center().x - prompt_w * 0.5,
+                    y_bottom - pill_h - SPACE_2,
+                ),
+                Vec2::new(prompt_w, pill_h),
+            );
+            ui.scope_builder(UiBuilder::new().max_rect(prompt_rect), |ui| {
+                egui::Frame::new()
+                    .fill(HUD_PANEL)
+                    .stroke(Stroke::new(1.0, LINE))
+                    .corner_radius(CornerRadius::same(RADIUS_PANEL))
+                    .inner_margin(egui::Margin::symmetric(SPACE_2 as i8, SPACE_1 as i8))
+                    .show(ui, |ui| {
+                        if let Some((tx, _)) = &app.map_studio.quick_job {
+                            let tx = tx.clone();
+                            offline::progress(ui, &tx);
+                        } else if span > layer.max_span() {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+                                ui.label(
+                                    RichText::new(crate::i18n::text(format!(
+                                        "Acerca para ver {}",
+                                        t(layer.label())
+                                    )))
+                                    .font(proportional(FONT_SMALL))
+                                    .color(HUD_TXT),
+                                );
+                                if widgets::pill_button(ui, "Acercar", Kind::Primary, true)
+                                    .clicked()
+                                {
+                                    app.missions.map.span = layer.span();
+                                }
+                            });
+                        } else {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+                                ui.label(
+                                    RichText::new(crate::i18n::text(format!(
+                                        "Sin {} aquí",
+                                        t(layer.label())
+                                    )))
+                                    .font(proportional(FONT_SMALL))
+                                    .color(HUD_MUT),
+                                );
+                                if widgets::pill_button(ui, "Cargar 4K", Kind::Primary, true)
+                                    .clicked()
+                                {
+                                    let req_span = span.clamp(layer.min_span(), layer.max_span());
+                                    let sheet = Sheet::from_center(
+                                        layer,
+                                        center,
+                                        req_span,
+                                        layer.default_px(),
+                                        layer.default_format(),
+                                    );
+                                    let root = app.missions.map.root.clone();
+                                    let tx = Arc::new(Transfer::default());
+                                    let job_tx = tx.clone();
+                                    let handle = std::thread::spawn(move || {
+                                        let rt = cometa_core::runtime::io()?;
+                                        rt.block_on(sheet.fetch_with(&root, Some(&job_tx)))?;
+                                        Ok(sheet)
+                                    });
+                                    app.map_studio.quick_job = Some((tx, handle));
+                                }
+                            });
+                        }
+                    });
+            });
+        }
+    }
+
+    ui.scope_builder(UiBuilder::new().max_rect(bar_rect), |ui| {
+        egui::Frame::new()
+            .fill(HUD_PANEL)
+            .stroke(Stroke::new(1.0, LINE))
+            .corner_radius(CornerRadius::same(RADIUS_PANEL))
+            .inner_margin(egui::Margin::symmetric(SPACE_2 as i8, SPACE_1 as i8))
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+                    for style in BaseStyle::ALL {
+                        let kind = if app.map_studio.base_style == style {
+                            Kind::Selected
+                        } else {
+                            Kind::Normal
+                        };
+                        if widgets::pill_button(ui, style.label(), kind, true).clicked() {
+                            app.map_studio.base_style = style;
+                            if let Some(layer) = style.layer() {
+                                app.missions.map.select_layer(layer);
+                                app.map_studio.show_mosaic = true;
+                            }
+                        }
+                    }
+                    let relief_kind = if app.map_studio.show_relief {
+                        Kind::Selected
+                    } else {
+                        Kind::Ghost
+                    };
+                    if widgets::pill_button(ui, "Relieve", relief_kind, true).clicked() {
+                        if app.map_studio.dem_packs.is_empty() {
+                            app.map_studio.mode = StudioMode::Download;
+                            app.map_studio.dock_open = true;
+                            app.map_studio.note =
+                                "Descarga un paquete DEM de esta zona para activar el relieve."
+                                    .into();
+                        } else {
+                            app.map_studio.show_relief = !app.map_studio.show_relief;
+                        }
+                    }
+                });
+            });
+    });
+}
+
 /// Pila vertical flotante estilo Apple Maps en la esquina inferior derecha del lienzo.
 fn draw_floating_controls(
     app: &mut CometaApp,
@@ -1086,12 +1313,15 @@ fn draw_floating_controls(
     mission: Option<&Mission>,
     marks: &[(Point, String, Color32)],
 ) {
+    let has_center =
+        !marks.is_empty() || mission.is_some_and(|m| crate::report::bounds(m).is_some());
+    let btn_count = if has_center { 4.0 } else { 3.0 };
     let stack_w = 46.0;
-    let stack_h = 200.0;
+    let stack_h = btn_count * CONTROL_H_SM + (btn_count - 1.0) * SPACE_1 + SPACE_1 * 2.0 + 4.0;
     let stack_rect = Rect::from_min_size(
         Pos2::new(
             canvas_rect.max.x - stack_w - SPACE_3,
-            canvas_rect.max.y - stack_h - SPACE_5 - SPACE_3,
+            canvas_rect.max.y - stack_h - SPACE_3,
         ),
         Vec2::new(stack_w, stack_h),
     );
@@ -1148,24 +1378,6 @@ fn draw_floating_controls(
 }
 
 fn draw_status_strip(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect) {
-    let strip_h = 30.0;
-    let strip_w = (canvas_rect.width() - SPACE_4 * 2.0).clamp(240.0, 560.0);
-    let strip_rect = Rect::from_min_size(
-        Pos2::new(
-            canvas_rect.min.x + SPACE_3,
-            canvas_rect.max.y - strip_h - SPACE_3,
-        ),
-        Vec2::new(strip_w, strip_h),
-    );
-    let painter = ui.painter_at(strip_rect);
-    painter.rect(
-        strip_rect,
-        CornerRadius::same(RADIUS),
-        HUD_PANEL,
-        Stroke::new(1.0, EDGE),
-        egui::StrokeKind::Inside,
-    );
-
     let coords_text = if let Some([lat, lon]) = app.map_studio.cursor_wgs {
         if let Some(msl) = app.map_studio.elevation_m(lat, lon) {
             format!("{lat:.5}, {lon:.5}  ·  {msl:.0} m MSL")
@@ -1184,17 +1396,31 @@ fn draw_status_strip(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect) {
     } else {
         format!("{bar_m:.0} m")
     };
-    let res_label = if m_per_px < 1.0 {
-        format!("{:.0} cm/px", m_per_px * 100.0)
-    } else {
-        format!("{m_per_px:.1} m/px")
-    };
-
-    painter.text(
-        Pos2::new(strip_rect.min.x + SPACE_3, strip_rect.center().y),
-        Align2::LEFT_CENTER,
-        format!("{coords_text}  ·  {scale_label}  ·  {res_label}"),
-        mono(FONT_MONO_DATA),
+    let text = format!("{coords_text}  ·  {scale_label}");
+    let painter = ui.painter_at(canvas_rect);
+    let galley = painter.layout_no_wrap(text, mono(FONT_MONO_DATA), HUD_TXT);
+    let strip_h = 30.0;
+    let strip_w = (galley.size().x + SPACE_3 * 2.0).min((canvas_rect.width() * 0.45).max(160.0));
+    let strip_rect = Rect::from_min_size(
+        Pos2::new(
+            canvas_rect.min.x + SPACE_3,
+            canvas_rect.max.y - strip_h - SPACE_3,
+        ),
+        Vec2::new(strip_w, strip_h),
+    );
+    painter.rect(
+        strip_rect,
+        CornerRadius::same(RADIUS),
+        HUD_PANEL,
+        Stroke::new(1.0, EDGE),
+        egui::StrokeKind::Inside,
+    );
+    painter.galley(
+        Pos2::new(
+            strip_rect.min.x + SPACE_3,
+            strip_rect.center().y - galley.size().y * 0.5,
+        ),
+        galley,
         HUD_TXT,
     );
 }
@@ -1249,6 +1475,28 @@ fn draw_dock(
 }
 
 fn dock_explore(app: &mut CometaApp, ui: &mut Ui) {
+    ui.label(
+        RichText::new(t("Buscar lugar"))
+            .font(head(FONT_SUB))
+            .color(TXT),
+    );
+    widgets::text_field(
+        ui,
+        &mut app.map_studio.city_query,
+        "Buscar ciudad o zona…",
+        f32::INFINITY,
+    );
+    if !app.map_studio.city_query.trim().is_empty() {
+        let matches = cartography::search(&app.map_studio.city_query);
+        for (name, xy, place_span) in matches.into_iter().take(6) {
+            if widgets::selectable_row(ui, &name, false, false, true).clicked() {
+                app.missions.map.center = xy;
+                app.missions.map.span = place_span.max(6_000.0);
+                app.map_studio.city_query.clear();
+            }
+        }
+    }
+    ui.add_space(SPACE_2);
     ui.label(
         RichText::new(t("Capas y ortofotos locales"))
             .font(head(FONT_SUB))
