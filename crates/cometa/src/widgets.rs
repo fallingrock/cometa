@@ -1448,7 +1448,14 @@ pub fn pill_button_sized(
         .layout_no_wrap(label.to_string(), font.clone(), TXT)
         .size()
         .x;
-    let width = (text_w + 24.0).min(ui.available_width()).max(48.0);
+    // A wrapped row must reserve the full button before asking egui to
+    // allocate it. The unused tail of the current row may be only a few px.
+    let room = if ui.layout().main_wrap() && ui.layout().main_dir().is_horizontal() {
+        ui.max_rect().width()
+    } else {
+        ui.available_width()
+    };
+    let width = (text_w + 24.0).min(room).max(48.0);
     let size = Vec2::new(width, height);
     let sense = if enabled {
         Sense::click()

@@ -1689,3 +1689,15 @@ Edad telemetría	Telemetry age	Âge télémétrie	Datenalter	Давность д
 Sin telemetría en este instante	No telemetry at this time	Pas de télémétrie à cet instant	Keine Telemetrie zu diesem Zeitpunkt	В этот момент нет телеметрии	Sense telemetria en aquest instant	此刻没有遥测数据
 Ninguna misión coincide con la búsqueda.	No matching missions.	Aucune mission ne correspond à la recherche.	Keine passende Mission gefunden.	Подходящих полётов нет.	Cap missió coincideix amb la cerca.	没有符合搜索条件的任务。
 Misión 1	Mission 1	Mission 1	Mission 1	Миссия 1	Missió 1	任务 1
+Planes	Plans	Plans	Pläne	Планы	Plans	计划
+Misión ~	Mission ~	Mission ~	Mission ~	Миссия ~	Missió ~	任务 ~
+Guardar copia	Save copy	Copier le plan	Kopie speichern	Сохранить копию	Desa una còpia	另存副本
+Copia	Copy	Copie	Kopie	Копия	Còpia	副本
+¿Quitar todos los puntos del plan?	Remove all points from the plan?	Supprimer tous les points du plan ?	Alle Punkte aus dem Plan entfernen?	Убрать все точки из плана?	Vols treure tots els punts del pla?	移除计划中的所有航点？
+¿Sustituir los puntos por la rejilla?	Replace the points with the grid?	Remplacer les points par la grille ?	Punkte durch das Raster ersetzen?	Заменить точки сеткой?	Vols substituir els punts per la quadrícula?	用网格替换现有航点？
+¿Descartar los cambios sin guardar?	Discard unsaved changes?	Abandonner les modifications non enregistrées ?	Ungespeicherte Änderungen verwerfen?	Отменить несохранённые изменения?	Vols descartar els canvis sense desar?	放弃未保存的更改？
+El archivo ha cambiado. Guarda una copia.	File changed. Save a copy.	Fichier modifié. Enregistrez une copie.	Datei geändert. Speichere eine Kopie.	Файл изменён. Сохраните копию.	El fitxer ha canviat. Desa una còpia.	文件已更改。请另存副本。
+Rejilla demasiado grande. Acerca el mapa o aumenta la separación.	Grid too large. Zoom in or increase the spacing.	Grille trop grande. Zoomez ou augmentez l’espacement.	Raster zu groß. Heranzoomen oder Abstand erhöhen.	Сетка слишком большая. Приблизьте карту или увеличьте интервал.	Quadrícula massa gran. Apropa el mapa o augmenta la separació.	网格过大。请放大地图或增加间距。
+‹	‹	‹	‹	‹	‹	‹
+›	›	›	›	›	›	›
+Altura de nuevos puntos (m)	New point height (m)	Hauteur des futurs points (m)	Höhe neuer Punkte (m)	Высота новых точек (м)	Altura dels punts nous (m)	新航点高度（米）

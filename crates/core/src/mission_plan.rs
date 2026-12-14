@@ -99,6 +99,7 @@ impl MissionPlan {
 
     /// Guarda el plan de forma atómica en `<flights>/plans/<id>.json`.
     pub fn save(&self, flights_dir: &Path) -> Result<PathBuf, String> {
+        self.validate()?;
         let path = plans_dir(flights_dir).join(format!("{}.json", self.id));
         let text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
         crate::cred::atomic_write_text(&path, &text).map_err(|e| e.to_string())?;
@@ -108,21 +109,26 @@ impl MissionPlan {
     pub fn load(path: &Path) -> Result<Self, String> {
         let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
         let plan: Self = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-        if plan.id.is_empty()
-            || plan.id.len() > 128
-            || !plan
+        plan.validate()?;
+        Ok(plan)
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        if self.id.is_empty()
+            || self.id.len() > 128
+            || !self
                 .id
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-            || plan.waypoints.len() > MAX_WAYPOINTS
-            || plan
+            || self.waypoints.len() > MAX_WAYPOINTS
+            || self
                 .waypoints
                 .iter()
                 .any(|p| !(-90.0..=90.0).contains(&p.lat) || !(-180.0..=180.0).contains(&p.lon))
         {
             return Err("Plan no válido".into());
         }
-        Ok(plan)
+        Ok(())
     }
 
     /// Todos los planes guardados en `<flights>/plans/*.json`, más antiguos
@@ -349,7 +355,14 @@ pub fn generate_survey_grid(
     angle_deg: f64,
     alt_m: f64,
 ) -> Result<Vec<Waypoint>, String> {
-    if !(1.0..=50_000.0).contains(&spacing_m) || !alt_m.is_finite() || alt_m < 0.0 {
+    if !(1.0..=50_000.0).contains(&spacing_m)
+        || !alt_m.is_finite()
+        || alt_m < 0.0
+        || !angle_deg.is_finite()
+        || polygon
+            .iter()
+            .any(|[lat, lon]| !(-90.0..=90.0).contains(lat) || !(-180.0..=180.0).contains(lon))
+    {
         return Err("Separación o altitud no válidas".into());
     }
     let mut ring: Vec<[f64; 2]> = polygon.to_vec();
@@ -381,6 +394,12 @@ pub fn generate_survey_grid(
     let mut out: Vec<Waypoint> = Vec::new();
     let mut line = 0usize;
     let mut y = min_y + spacing * 0.5;
+    let limit = || "Rejilla demasiado grande. Acerca el mapa o aumenta la separación.".to_string();
+    // Bound the work before sampling. The world view may span millions of
+    // positions in a single row, even when there are only four corners.
+    if ((max_y - y) / spacing).ceil() > MAX_WAYPOINTS as f64 {
+        return Err(limit());
+    }
     while y < max_y {
         // Intersecciones de la horizontal con las aristas del polígono.
         let mut xs: Vec<f64> = Vec::new();
@@ -405,6 +424,9 @@ pub fn generate_survey_grid(
             };
             let len = (x_to - x_from).abs();
             let steps = ((len / spacing).ceil() as usize).max(1);
+            if steps > MAX_WAYPOINTS.saturating_sub(out.len()) {
+                return Err(limit());
+            }
             for step in 0..=steps {
                 let x = x_from + (x_to - x_from) * step as f64 / steps as f64;
                 let mut local = [x, y];
@@ -426,9 +448,7 @@ pub fn generate_survey_grid(
             }
         }
         if out.len() > MAX_WAYPOINTS {
-            return Err(format!(
-                "Rejilla demasiado grande: máx. {MAX_WAYPOINTS} waypoints. Aumenta la separación."
-            ));
+            return Err(limit());
         }
         y += spacing;
         line += 1;
@@ -472,6 +492,21 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("cometa-plan-{tag}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn rejects_oversized_grids_and_invalid_plan_paths_before_writing() {
+        let wide = [[40., -110.], [40., 110.], [40.001, 110.], [40.001, -110.]];
+        for angle in [0., 90.] {
+            assert!(generate_survey_grid(&wide, 1., angle, 25.)
+                .unwrap_err()
+                .contains("Rejilla"));
+        }
+        let root = tempfile::tempdir().unwrap();
+        let mut plan = MissionPlan::new("one", vec![], 5.0, 40.0);
+        plan.id = "../bad".into();
+        assert!(plan.save(root.path()).is_err());
+        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
     }
 
     /// Cuadrado de 300×300 m proyectados centrado en Barcelona.

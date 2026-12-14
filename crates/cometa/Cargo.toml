@@ -38,4 +38,5 @@ winresource = "0.1"
 core-ffmpeg = ["cometa-core/ffmpeg"]
 
 [dev-dependencies]
+tempfile = "3"
 sysinfo = { version = "0.37", default-features = false, features = ["system"] }

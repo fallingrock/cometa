@@ -1,6 +1,7 @@
 //! Estudio de Mapas a pantalla completa: visor 100 % viewport con mosaicos 4K/8K,
 //! caché LRU GPU (≤ 256 MB / 8 hojas), relieve DEM local, comparador A/B de cortina,
 //! planificador de misiones con perfil de elevación + subida MAVLink y análisis forestal.
+mod plans;
 use crate::app::{open_path, CometaApp};
 use crate::i18n::t;
 use crate::mission::Mission;
@@ -253,6 +254,9 @@ pub struct MapStudio {
     /// Plan de misión activo (compartido con el minimapa del HUD).
     pub active_plan: MissionPlan,
     pub saved_plans: Vec<MissionPlan>,
+    pending_plan: Option<plans::Change>,
+    focus_plan: bool,
+    plan_page: usize,
     pub default_wp_alt: f64,
     pub grid_spacing_m: f64,
     pub grid_heading_deg: f64,
@@ -334,6 +338,9 @@ impl Default for MapStudio {
             cursor_wgs: None,
             active_plan,
             saved_plans,
+            pending_plan: None,
+            plan_page: 0,
+            focus_plan: crate::preview_panel("map-plan"),
             default_wp_alt: 35.0,
             grid_spacing_m: 40.0,
             grid_heading_deg: 0.0,
@@ -818,6 +825,22 @@ fn draw_canvas(
     // Sincronizar span y centro con `app.missions.map`.
     let w = rect.width().max(1.0) as f64;
     let h = rect.height().max(1.0) as f64;
+    if std::mem::take(&mut app.map_studio.focus_plan) {
+        if let Some((center, span)) = plans::bounds(&app.map_studio.active_plan, w / h) {
+            app.missions.map.center = center;
+            app.missions.map.span = span;
+            app.missions.map.frame_track = false;
+            if app
+                .missions
+                .map
+                .cached_sheets()
+                .iter()
+                .any(|sheet| sheet.layer == Layer::Aerial && sheet.inside(center))
+            {
+                app.map_studio.base_style = BaseStyle::Aerial;
+            }
+        }
+    }
     let mut center = app.missions.map.center;
     let mut span = app.missions.map.span.clamp(60.0, WORLD);
     let m_per_px = span / w;
@@ -869,6 +892,7 @@ fn draw_canvas(
 
     // Clic en modo Planificar → añadir waypoint.
     if app.map_studio.mode == StudioMode::Plan
+        && app.map_studio.pending_plan.is_none()
         && app.map_studio.plan_add_on_click
         && resp.clicked()
         && !dragging_split
@@ -932,7 +956,7 @@ fn draw_canvas(
                 .collect();
             // Más gruesa primero, más nítida encima.
             visible.sort_by(|a, b| b.resolution_m_per_px().total_cmp(&a.resolution_m_per_px()));
-            for sheet in visible.iter().take(MAX_TEX_SHEETS) {
+            for sheet in visible.iter().rev().take(MAX_TEX_SHEETS).rev() {
                 app.map_studio.tex_cache.request(sheet, &root);
                 if let Some(entry) = app.map_studio.tex_cache.get(&sheet.cache_key()) {
                     paint_sheet(
@@ -2073,6 +2097,9 @@ fn dock_plan(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect, home_fix: Opti
             .font(head(FONT_SUB))
             .color(TXT),
     );
+    if !plans::controls(&mut app.map_studio, ui) {
+        return;
+    }
     widgets::text_field(
         ui,
         &mut app.map_studio.active_plan.name,
@@ -2087,18 +2114,29 @@ fn dock_plan(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect, home_fix: Opti
     ) {
         app.map_studio.plan_add_on_click = on;
     }
-    ui.add(
-        egui::Slider::new(&mut app.map_studio.default_wp_alt, 5.0..=120.0)
-            .text(t("Altura relativa (m)")),
-    );
-    ui.add(
-        egui::Slider::new(&mut app.map_studio.active_plan.cruise_speed_ms, 1.0..=15.0)
-            .text(t("Velocidad (m/s)")),
-    );
-    ui.add(
-        egui::Slider::new(&mut app.map_studio.grid_spacing_m, 15.0..=200.0)
-            .text(t("Separación rejilla (m)")),
-    );
+    for (value, range, label) in [
+        (
+            &mut app.map_studio.default_wp_alt,
+            5.0..=120.0,
+            t("Altura de nuevos puntos (m)"),
+        ),
+        (
+            &mut app.map_studio.active_plan.cruise_speed_ms,
+            1.0..=15.0,
+            t("Velocidad (m/s)"),
+        ),
+        (
+            &mut app.map_studio.grid_spacing_m,
+            15.0..=200.0,
+            t("Separación rejilla (m)"),
+        ),
+    ] {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().slider_width = (ui.available_width() * 0.32).clamp(72., 100.);
+            ui.add(egui::Slider::new(value, range)).on_hover_text(label);
+            ui.add(egui::Label::new(label).wrap());
+        });
+    }
 
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().interact_size.y = CONTROL_H_SM;
@@ -2121,8 +2159,7 @@ fn dock_plan(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect, home_fix: Opti
             ) {
                 Ok(wps) => {
                     app.map_studio.error.clear();
-                    app.map_studio.active_plan.waypoints = wps;
-                    app.map_studio.invalidate_profile();
+                    app.map_studio.request_plan(plans::Change::Replace(wps));
                 }
                 Err(e) => app.map_studio.error = e,
             }
@@ -2135,8 +2172,8 @@ fn dock_plan(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect, home_fix: Opti
         )
         .clicked()
         {
-            app.map_studio.active_plan.waypoints.clear();
-            app.map_studio.invalidate_profile();
+            app.map_studio
+                .request_plan(plans::Change::Replace(Vec::new()));
         }
     });
 
@@ -2159,14 +2196,18 @@ fn dock_plan(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect, home_fix: Opti
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().interact_size.y = CONTROL_H_SM;
         if widgets::pill_button(ui, "Guardar", Kind::Normal, has_wps).clicked() {
-            match app.map_studio.active_plan.save(&cred::flights_dir()) {
-                Ok(_) => {
-                    app.map_studio.saved_plans = MissionPlan::load_all(&cred::flights_dir());
-                    app.map_studio.note = "Plan guardado".into();
-                }
-                Err(e) => app.map_studio.error = e,
+            if let Err(e) = app.map_studio.save_plan(&cred::flights_dir()) {
+                app.map_studio.error = e;
             }
         }
+        if widgets::pill_button(ui, "Guardar copia", Kind::Ghost, has_wps).clicked() {
+            if let Err(e) = app.map_studio.save_copy(&cred::flights_dir()) {
+                app.map_studio.error = e;
+            }
+        }
+    });
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().interact_size.y = CONTROL_H_SM;
         if widgets::pill_button(ui, "GPX", Kind::Ghost, has_wps).clicked() {
             let out = atlas::default_exports_dir(&app.missions.map.root)
                 .join(format!("plan-{}.gpx", app.map_studio.active_plan.id));
@@ -2226,14 +2267,36 @@ fn dock_plan(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect, home_fix: Opti
         .font(head(FONT_SMALL))
         .color(MUT),
     );
+    const PER_PAGE: usize = 40;
+    let pages = app
+        .map_studio
+        .active_plan
+        .waypoints
+        .len()
+        .div_ceil(PER_PAGE);
+    let page = &mut app.map_studio.plan_page;
+    *page = (*page).min(pages.saturating_sub(1));
+    if pages > 1 {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+            if widgets::toolbar_button(ui, "‹", Kind::Ghost, *page > 0).clicked() {
+                *page = page.saturating_sub(1);
+            }
+            ui.label(format!("{} / {}", *page + 1, pages));
+            if widgets::toolbar_button(ui, "›", Kind::Ghost, *page + 1 < pages).clicked() {
+                *page += 1;
+            }
+        });
+    }
     let mut remove_idx = None;
     for (i, wp) in app
         .map_studio
         .active_plan
         .waypoints
         .iter()
-        .take(40)
         .enumerate()
+        .skip(*page * PER_PAGE)
+        .take(PER_PAGE)
     {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().interact_size.y = 26.0;

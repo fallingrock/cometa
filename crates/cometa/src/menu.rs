@@ -3074,10 +3074,17 @@ fn replay(app: &mut CometaApp, ui: &mut Ui) {
     });
     let cursor = replay::sample_at(&m.samples, *at);
     center.charts.update(m, center.selection);
+    // The title, navigation and CSV row use different heights at each width.
+    // Reserve a label and both item gaps for every plot, plus the bottom inset.
+    ui.spacing_mut().interact_size.y = 20.;
+    let room = ui.clip_rect().bottom() - ui.next_widget_position().y;
+    let height = ((room - SPACE_3) / SERIES.len() as f32 - 20. - 2. * ui.spacing().item_spacing.y)
+        .floor()
+        .clamp(72., 240.);
     for (i, (title, field)) in SERIES.iter().enumerate() {
         let series = &center.charts.series[i];
         let value = cursor.as_ref().and_then(*field);
-        if let Some(time) = series.show(ui, i, t(title), duration, *at, value) {
+        if let Some(time) = series.show(ui, i, t(title), (duration, *at), value, height) {
             *at = time;
             ui.ctx().request_repaint();
         }
@@ -3142,9 +3149,9 @@ impl Series {
         ui: &mut Ui,
         index: usize,
         title: &str,
-        duration: f64,
-        at: f64,
+        (duration, at): (f64, f64),
         value: Option<f64>,
+        height: f32,
     ) -> Option<f64> {
         use crate::i18n::{t, text};
         use egui_plot::{Line, Plot, PlotPoints, Points, VLine};
@@ -3171,7 +3178,7 @@ impl Series {
             );
         });
         Plot::new(("replay", index))
-            .height(((ui.ctx().content_rect().height() - 322.) / 3.).clamp(74., 185.))
+            .height(height)
             .include_x(0.)
             .include_x(duration.max(0.1))
             .y_axis_min_width(40.)
