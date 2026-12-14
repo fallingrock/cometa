@@ -309,7 +309,7 @@ pub async fn latest() -> Result<Release, String> {
     parse_release(&json)
 }
 
-pub async fn install(rel: &Release, exe: &Path) -> Result<(), String> {
+async fn download(rel: &Release) -> Result<(Vec<u8>, String), String> {
     if !cfg!(windows) || !is_newer(&rel.version, env!("CARGO_PKG_VERSION")) {
         return Err("la instalación requiere una versión posterior para Windows".into());
     }
@@ -318,6 +318,11 @@ pub async fn install(rel: &Release, exe: &Path) -> Result<(), String> {
     let sig = get_bytes_limit(&c, &rel.sig_url, 256).await?;
     let want = signed_checksum(&RELEASE_PUBKEY, &rel.version, &sha, &sig)?;
     let bytes = get_bytes_limit(&c, &rel.exe_url, MAX_BYTES).await?;
+    Ok((bytes, want))
+}
+
+pub async fn install(rel: &Release, exe: &Path) -> Result<(), String> {
+    let (bytes, want) = download(rel).await?;
     verified_swap(exe, &bytes, &want)
 }
 
@@ -325,9 +330,26 @@ pub async fn install(rel: &Release, exe: &Path) -> Result<(), String> {
 #[derive(Clone, Default)]
 pub struct Updater {
     state: Arc<Mutex<UpdateState>>,
+    // El hilo de descarga puede sobrevivir a la ventana. El cambio del exe
+    // y su posible reversión deben terminar antes del cierre del proceso.
+    closing: Arc<Mutex<bool>>,
 }
 
 impl Updater {
+    /// Si la descarga sigue en curso, impide que empiece a reemplazar el exe.
+    /// Si el reemplazo ya empezó, espera solo a la operación local.
+    pub fn shutdown(&self) {
+        *self.closing.lock().unwrap_or_else(|e| e.into_inner()) = true;
+    }
+
+    fn while_open(&self, replace: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+        let closing = self.closing.lock().unwrap_or_else(|e| e.into_inner());
+        if *closing {
+            return Err("actualización cancelada al cerrar Cometa".into());
+        }
+        replace()
+    }
+
     pub fn state(&self) -> UpdateState {
         self.state.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
@@ -385,7 +407,9 @@ impl Updater {
         };
         self.set(UpdateState::Installing(rel.version.clone()));
         self.spawn("cometa-update-install", move |me| {
-            let res = runtime().and_then(|rt| rt.block_on(install(&rel, &exe)));
+            let res = runtime()
+                .and_then(|rt| rt.block_on(download(&rel)))
+                .and_then(|(bytes, want)| me.while_open(|| verified_swap(&exe, &bytes, &want)));
             me.set(match res {
                 Ok(()) => UpdateState::Installed(rel.version),
                 Err(e) => UpdateState::Failed(e),
@@ -474,6 +498,51 @@ mod tests {
         );
         assert_eq!(parse_sha_line("abc  cometa.exe"), None);
         assert_eq!(parse_sha_line(""), None);
+    }
+
+    #[test]
+    fn closing_during_download_prevents_a_late_replacement() {
+        let updater = Updater::default();
+        let worker = updater.clone();
+        updater.shutdown();
+        assert!(worker
+            .while_open(|| panic!("replacement after shutdown"))
+            .is_err());
+    }
+
+    #[test]
+    fn closing_during_replacement_waits_for_rollback() {
+        use std::{fs, sync::mpsc, thread};
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join(ASSET);
+        fs::write(&exe, b"old").unwrap();
+        let updater = Updater::default();
+        let worker = updater.clone();
+        let (moved, wait) = mpsc::channel();
+        let (resume, locked) = mpsc::channel();
+        thread::scope(|s| {
+            let path = exe.clone();
+            let task = s.spawn(move || {
+                worker.while_open(|| {
+                    let old = sibling(&path, ".old");
+                    fs::rename(&path, &old).unwrap();
+                    moved.send(()).unwrap();
+                    locked.recv().unwrap();
+                    fs::rename(&old, &path).unwrap();
+                    Err("rollback".into())
+                })
+            });
+            wait.recv().unwrap();
+            assert!(!exe.exists());
+            assert!(updater.closing.try_lock().is_err());
+            let exit = s.spawn(|| {
+                updater.shutdown();
+                assert_eq!(fs::read(&exe).unwrap(), b"old");
+            });
+            resume.send(()).unwrap();
+            assert_eq!(task.join().unwrap().unwrap_err(), "rollback");
+            exit.join().unwrap();
+        });
     }
 
     #[test]

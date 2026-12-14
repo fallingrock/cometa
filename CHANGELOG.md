@@ -1,6 +1,23 @@
 # Changelog
 
-Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 1.0.4.
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.0.4.
+
+## [1.1.0-alpha.1] — Unreleased
+
+### Review a session
+
+- Select an event in Player to inspect a recording gap, a telemetry gap or samples older than one second. A gap alone does not establish a connection failure.
+- Move between Charts, Map and Player at the same point in time. Center the map on a recorded position when available.
+- Save a local JSON summary with relative times. Altitude, speed and battery are optional. Save SRT telemetry for the active MP4 track. Neither export includes coordinates, images, identifiers or absolute dates.
+- Reopen a changed CSV explicitly. Ambiguous recordings remain available separately. Incomplete recordings retain their original folders.
+
+### Reliability
+
+- The camera rejects stale frames. Sightings use the position associated with the image.
+- Terrain downloads check tile data and cancellation. The profile shows approximate DEM resolution. Map exports handle the antimeridian.
+- Model details open reliably. A normal shutdown waits for local executable replacement on Windows. The Mac update panel links to installation instructions.
+
+**En español** · Cronología, mapa y gráficas sincronizados. Exportación local de resumen JSON y subtítulos SRT. Versión de desarrollo.
 
 ## [1.0.4] — 2026-12-14
 

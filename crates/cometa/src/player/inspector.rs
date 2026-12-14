@@ -1,0 +1,246 @@
+use super::{
+    dt_text,
+    review::{Event, Review},
+    share::Share,
+    Mission,
+};
+use crate::{
+    i18n::t,
+    theme::*,
+    widgets::{self, Kind},
+};
+use egui::{RichText, Ui};
+use std::sync::Arc;
+
+#[derive(Default, Copy, Clone, PartialEq)]
+enum Panel {
+    #[default]
+    None,
+    Events,
+    Share,
+}
+
+#[derive(Default)]
+pub(super) struct Inspector {
+    review: Option<Arc<Review>>,
+    panel: Panel,
+    share: Share,
+}
+
+impl Inspector {
+    pub(super) fn expanded(&self) -> bool {
+        self.panel != Panel::None
+    }
+
+    pub(super) fn finish_export(&mut self) {
+        self.share.finish();
+    }
+
+    pub fn reset(&mut self) {
+        self.review = None;
+        self.panel = if crate::preview_panel("timeline") {
+            Panel::Events
+        } else if crate::preview_panel("share") {
+            Panel::Share
+        } else {
+            Panel::None
+        };
+        self.share.reset();
+    }
+
+    /// The catalog holds immutable snapshots. A live journal must never be
+    /// substituted here or exported while it is still changing.
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        mission: &Arc<Mission>,
+        time: f64,
+        hud: bool,
+    ) -> Option<f64> {
+        let r = self
+            .review
+            .get_or_insert_with(|| Arc::new(Review::new(mission)));
+        let mut seek = None;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+            let next = r.events.partition_point(|e| e.start_s <= time);
+            // Only the most recent event gets a shortcut. Keep the full
+            // timeline available without rescanning it on every frame.
+            let at = r.events[..next].last().filter(|e| e.active(time));
+            let name = format!("{} · {}", t("Cronología"), r.events.len());
+            for (panel, label) in [
+                (Panel::Events, name.as_str()),
+                (Panel::Share, t("Exportar")),
+            ] {
+                let active = self.panel == panel;
+                let kind = if active { Kind::Selected } else { Kind::Ghost };
+                if widgets::pill_button(ui, label, kind, true).clicked() {
+                    self.panel = if active { Panel::None } else { panel };
+                    if !active {
+                        // Pause on the exact instant whose track is being inspected.
+                        seek = Some(time);
+                    }
+                    self.share.reset();
+                }
+            }
+            if self.panel == Panel::None {
+                if let Some(e) = at {
+                    ui.colored_label(AMB, t(e.kind.label()));
+                } else if let Some(e) = r.events.get(next) {
+                    let label = format!("{}  {}  ›", dt_text(e.start_s), t(e.kind.label()));
+                    if widgets::pill_button(ui, &label, Kind::Ghost, true).clicked() {
+                        seek = Some(e.inspect());
+                    }
+                }
+            }
+        });
+        match self.panel {
+            Panel::Events => {
+                if let Some(target) = events(ui, r, time) {
+                    seek = Some(target);
+                }
+            }
+            Panel::Share => {
+                let track = mission.clip_at(time, hud).and_then(|(clip, track)| {
+                    let index = mission.videos.iter().position(|v| std::ptr::eq(v, clip))?;
+                    let hud = clip.hud.as_ref().is_some_and(|h| h.path == track.path);
+                    Some((index, hud))
+                });
+                self.share.show(ui, mission, r, track);
+            }
+            Panel::None => (),
+        }
+        seek
+    }
+}
+
+fn events(ui: &mut Ui, r: &Review, time: f64) -> Option<f64> {
+    let mut seek = None;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+        ui.label(RichText::new(t("Diagnóstico")).font(head(FONT_BODY)));
+        ui.colored_label(MUT, format!("MP4 · {}", r.readable_clips));
+        for (label, n) in [
+            ("Grabación parcial", r.partial_clips),
+            ("Hora aproximada", r.estimated_clocks),
+            ("No se puede leer esta grabación", r.unreadable_clips),
+        ] {
+            if n > 0 {
+                ui.colored_label(AMB, format!("{} · {n}", t(label)));
+            }
+        }
+        let age = r
+            .peak_age_ms
+            .map_or_else(|| t("Sin datos").to_owned(), |v| format!("{v:.0} ms"));
+        ui.colored_label(MUT, format!("{} · {age}", t("Edad máxima de telemetría")));
+    });
+    if r.events.is_empty() {
+        ui.colored_label(MUT, t("Sin incidencias registradas"));
+    } else {
+        ui.colored_label(
+            MUT,
+            t("Un tramo sin grabación no confirma un fallo de enlace."),
+        );
+        let row_height = CONTROL_H_SM;
+        egui::ScrollArea::vertical()
+            .id_salt("review-events")
+            .max_height(3.5 * row_height)
+            .auto_shrink([false, true])
+            .show_rows(ui, row_height, r.events.len(), |ui, rows| {
+                for i in rows {
+                    let e = r.events[i];
+                    ui.push_id(i, |ui| {
+                        if let Some(target) = event_row(ui, e, time) {
+                            seek = Some(target);
+                        }
+                    });
+                }
+            });
+    }
+    seek
+}
+
+fn event_row(ui: &mut Ui, e: Event, time: f64) -> Option<f64> {
+    let mut seek = None;
+    ui.horizontal(|ui| {
+        let stamp = |at: f64| format!("{}.{:03}", dt_text(at), (at * 1000.).floor() as u64 % 1000);
+        let point = e.start_s == e.end_s;
+        let active = e.active(time);
+        let kind = if active { Kind::Selected } else { Kind::Ghost };
+        if widgets::pill_button(ui, &stamp(e.start_s), kind, true).clicked() {
+            seek = Some(e.start_s);
+        }
+        if !point && widgets::pill_button(ui, &stamp(e.end_s), Kind::Ghost, true).clicked() {
+            seek = Some(e.end_s);
+        }
+        let mut label = t(e.kind.label()).to_owned();
+        if !point {
+            label.push_str(&format!(" · {:.2} s", e.end_s - e.start_s));
+        }
+        let name = elide(ui, &label, &head(FONT_BODY), ui.available_width() - SPACE_3);
+        if widgets::pill_button(ui, &name, kind, true)
+            .on_hover_text(label)
+            .clicked()
+        {
+            seek = Some(e.inspect());
+        }
+    });
+    seek
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mission::Sample;
+    use egui::{Event as Input, PointerButton, Pos2};
+
+    #[test]
+    fn opening_the_timeline_pauses_and_tapping_a_gap_inspects_its_interior() {
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        let mut panel = Inspector::default();
+        let m = Arc::new(Mission {
+            samples: (0..=4)
+                .map(|s| Sample {
+                    time: 100. + s as f64,
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        });
+        let mut frame = |events| {
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            let mut action = None;
+            let mut bounds = egui::Rect::NOTHING;
+            let mut output = ctx.run_ui(input, |ui| {
+                ui.set_width(660.);
+                let origin = ui.next_widget_position();
+                action = panel.show(ui, &m, 1., false);
+                bounds = egui::Rect::from_min_max(origin, ui.min_rect().max);
+            });
+            output.textures_delta.clear();
+            (action, bounds, panel.expanded())
+        };
+        let click = |pos: Pos2, pressed| Input::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        let (_, rect, expanded) = frame(vec![]);
+        assert!(!expanded);
+        let first = rect.left_top() + egui::vec2(20., CONTROL_H_SM / 2.);
+        frame(vec![Input::PointerMoved(first), click(first, true)]);
+        let (pause, _, expanded) = frame(vec![click(first, false)]);
+        assert!(expanded);
+        assert_eq!(pause, Some(1.));
+        let (_, rect, _) = frame(vec![]);
+        let middle = rect.left_bottom() + egui::vec2(262., -CONTROL_H_SM / 2.);
+        frame(vec![Input::PointerMoved(middle), click(middle, true)]);
+        let (seek, _, _) = frame(vec![click(middle, false)]);
+        assert_eq!(seek, Some(2.));
+    }
+}

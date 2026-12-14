@@ -293,6 +293,9 @@ pub struct CometaApp {
     bench: Option<DemoBench>,
     /// Último frame mostrado, para el fallback de la foto (Arc: sin copias por frame).
     pub last_rgb: Option<Arc<RgbFrame>>,
+    // Telemetría al recibir la imagen, antes de que el piloto pulse MARCAR.
+    frame_position: Option<(f64, f64)>,
+    frame_height: Option<f64>,
     /// FAUNA: detección YOLO + avistamientos (experimental).
     pub library: crate::models::Library,
     pub detection: Option<Arc<cometa_core::detect::DetectionService>>,
@@ -554,6 +557,8 @@ impl CometaApp {
             gpu_readback_once: false,
             bench,
             last_rgb: None,
+            frame_position: None,
+            frame_height: None,
             library: crate::models::Library::new(),
             detection: None,
             sightings: None,
@@ -697,7 +702,10 @@ impl CometaApp {
         }
         if let Some(csv) = opts.start_replay {
             app.missions.select_csv(&csv);
-            if crate::preview_panel("player") {
+            if crate::preview_panel("player")
+                || crate::preview_panel("timeline")
+                || crate::preview_panel("share")
+            {
                 app.missions.page = crate::atlas_ui::Page::Player;
             } else if crate::preview_panel("history") {
                 app.missions.page = crate::atlas_ui::Page::History;
@@ -789,7 +797,6 @@ impl CometaApp {
                 Err(reason) => self.toast(reason, Tone::Warn),
             }
         }
-        self.tick_detection();
         // Banner del hilo de conexión.
         let (stage, text) = self.controller.banner();
         if stage != self.banner_stage || text != self.banner_text {
@@ -917,27 +924,8 @@ impl CometaApp {
         {
             self.confirm = None;
         }
-        self.video_live = self
-            .last_frame_at
-            .map(|t| t.elapsed() < Duration::from_secs_f64(1.5))
-            .unwrap_or(false)
-            || (self.video_image().is_some()
-                && (self.demo_paused
-                    || self
-                        .demo
-                        .as_ref()
-                        .and_then(|d| d.video.as_ref())
-                        .is_some_and(|v| v.paused())));
-        if !self.video_live {
-            *lock(&self.detect_frame) = None;
-            if self.capture.is_some() {
-                self.video_tex = None;
-                self.gpu_video = None;
-                self.last_rgb = None;
-                self.video_src = None;
-                self.fps = 0.0;
-            }
-        }
+        self.refresh_video_status();
+        self.tick_detection();
         let typing = ctx.egui_wants_keyboard_input();
         self.drain_log();
         self.poll_gamepad(typing, ctx);
@@ -1745,6 +1733,7 @@ impl CometaApp {
             return;
         }
         self.controller.connect(kind, self.ip.clone(), self.port);
+        self.reset_detached_video();
         self.menu_open = true;
         self.menu_tab = Tab::Connection;
     }
@@ -1760,8 +1749,13 @@ impl CometaApp {
             );
             return;
         }
-        self.controller.disconnect(true);
+        self.disconnect_controller();
         self.toast("Desconectado", Tone::Quiet);
+    }
+
+    fn disconnect_controller(&mut self) {
+        self.controller.disconnect(true);
+        self.reset_detached_video();
     }
 
     pub fn repair_ble(&mut self) {
@@ -2274,9 +2268,8 @@ impl CometaApp {
             self.toast("La demo no guarda fotos", Tone::Info);
             return;
         }
-        let msg = self
-            .controller
-            .take_photo(self.last_rgb.clone(), self.capture.is_some());
+        let frame = self.camera_frame().cloned();
+        let msg = self.controller.take_photo(frame, self.capture.is_some());
         let tone = if msg.contains("no hay vídeo") {
             Tone::Warn
         } else {
@@ -2564,13 +2557,13 @@ impl CometaApp {
                 }
             }
             ConfirmAction::DisconnectInFlight => {
-                self.controller.disconnect(true);
+                self.disconnect_controller();
                 self.toast("Desconectado", Tone::Quiet);
             }
             ConfirmAction::Reconnect(kind) => self.start_connect(kind),
             ConfirmAction::RepairBle => self.do_repair_ble(),
             ConfirmAction::ExitInFlight => {
-                self.controller.disconnect(true);
+                self.disconnect_controller();
                 self.exit_ok = true;
                 if let Some(ctx) = self.pending_ctx.take() {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -2988,7 +2981,7 @@ impl CometaApp {
         let Some(det) = self.detection.clone() else {
             return;
         };
-        if self.demo.is_some() || !self.video_live {
+        if self.camera_frame().is_none() {
             *lock(&self.detect_position) = None;
             det.drain_events();
             return;
@@ -3203,6 +3196,57 @@ impl CometaApp {
         }
     }
 
+    fn recent_frame(&self) -> bool {
+        self.last_frame_at
+            .is_some_and(|t| t.elapsed() < Duration::from_millis(1500))
+    }
+
+    /// Una textura congelada puede seguir visible. No debe convertirse en una
+    /// foto nueva, tampoco si el botón se pulsa entre dos ticks del visor.
+    pub(crate) fn camera_frame(&self) -> Option<&Arc<RgbFrame>> {
+        if self.demo.is_some() || !self.video_live || !self.recent_frame() {
+            return None;
+        }
+        if self.capture.is_none() {
+            let worker = &self.controller.shared.as_ref()?.worker;
+            if self.snapshot.video_recovering || worker.stats.recovering.load(Ordering::Acquire) {
+                return None;
+            }
+        }
+        self.last_rgb.as_ref()
+    }
+
+    fn reset_detached_video(&mut self) {
+        // Desconectar la telemetría no interrumpe una capturadora independiente.
+        if self.last_frame_at.is_some() && self.video_worker().is_none() {
+            self.reset_video();
+        }
+    }
+
+    fn refresh_video_status(&mut self) {
+        self.reset_detached_video(); // También cubre los reintentos automáticos.
+        self.video_live = self.recent_frame()
+            || (self.video_image().is_some()
+                && (self.demo_paused
+                    || self
+                        .demo
+                        .as_ref()
+                        .and_then(|d| d.video.as_ref())
+                        .is_some_and(|v| v.paused())));
+        if !self.video_live || (self.demo.is_none() && self.camera_frame().is_none()) {
+            *lock(&self.detect_frame) = None;
+            self.last_rgb = None;
+            self.frame_position = None;
+            self.frame_height = None;
+            if self.capture.is_some() {
+                self.video_tex = None;
+                self.gpu_video = None;
+                self.video_src = None;
+                self.fps = 0.0;
+            }
+        }
+    }
+
     /// Al cambiar de fuente, descarta también las inferencias en curso.
     fn reset_video(&mut self) {
         self.stop_pair();
@@ -3213,6 +3257,8 @@ impl CometaApp {
         self.last_frame_at = None;
         self.video_live = false;
         self.last_rgb = None;
+        self.frame_position = None;
+        self.frame_height = None;
         self.fps_t0 = Instant::now();
         self.fps = 0.0;
         self.fps_counter = 0;
@@ -3403,8 +3449,22 @@ impl CometaApp {
 
     fn publish_rgb(&mut self, frame: RgbFrame, now: Instant) {
         self.last_rgb = Some(Arc::new(frame));
+        self.frame_position = crate::record::fix(&self.snapshot).map(|[a, b]| (a, b));
+        self.frame_height = self
+            .position_osd()
+            .filter(|_| !self.is_elrs())
+            .map(|o| o.height_m);
         crate::record::capture(self, now);
         *lock(&self.detect_frame) = self.last_rgb.clone();
+    }
+
+    fn resume_network_video(&mut self) {
+        // El decodificador de red pudo dejar una imagen en espera mientras se
+        // veía HDMI. Solo una nueva imagen puede reanudar el visor de red.
+        if let Some(shared) = &self.controller.shared {
+            *lock(&shared.worker.frame_slot) = None;
+        }
+        self.reset_video();
     }
 
     /// Abre o cierra la capturadora HDMI-USB del VRX externo.
@@ -3420,7 +3480,7 @@ impl CometaApp {
             if let Some(w) = self.capture_worker.take() {
                 w.stop();
             }
-            self.reset_video();
+            self.resume_network_video();
             self.toast("Capturadora cerrada", Tone::Quiet);
             return;
         }
@@ -3448,6 +3508,7 @@ impl CometaApp {
             }
             Err(e) => {
                 worker.stop();
+                self.resume_network_video();
                 self.toast(
                     format!("No se pudo abrir la capturadora: {e}"),
                     Tone::Danger,
@@ -6067,7 +6128,7 @@ impl CometaApp {
                 self.menu_tab = Tab::Connection;
             }
             Some(CardAction::Cancel) => {
-                self.controller.disconnect(true);
+                self.disconnect_controller();
                 self.toast("Conexión cancelada", Tone::Quiet);
             }
             Some(CardAction::RecoverVideo) => self.request_keyframe(),
@@ -6317,6 +6378,8 @@ impl eframe::App for CometaApp {
             store.close();
         }
         self.journal.close();
+        self.updater.shutdown();
+        self.player.finish_export();
     }
 }
 
@@ -6380,7 +6443,7 @@ impl CometaApp {
             self.toast("Sin almacén de avistamientos", Tone::Warn);
             return;
         };
-        let Some(frame) = self.last_rgb.clone() else {
+        let Some(frame) = self.camera_frame() else {
             self.toast("Aún no hay vídeo para fotografiar", Tone::Warn);
             return;
         };
@@ -6389,11 +6452,7 @@ impl CometaApp {
             .as_ref()
             .map(|d| d.latest())
             .unwrap_or_default();
-        let pos = crate::record::fix(&self.snapshot).map(|[a, b]| (a, b));
-        let height = self
-            .position_osd()
-            .filter(|_| !self.is_elrs())
-            .map(|o| o.height_m);
+        let pos = self.frame_position;
         let sid = store.save_with_model(
             frame.rgb.clone(),
             frame.width,
@@ -6402,7 +6461,7 @@ impl CometaApp {
             1.0,
             self.settings.detect_conf,
             pos,
-            height,
+            self.frame_height,
             "manual",
             "Manual",
         );
@@ -6641,6 +6700,134 @@ pub(crate) mod interaction {
             },
         );
         (app, ctx)
+    }
+
+    // Solo se inicia el worker de imagen. Sin socket, radio ni dispositivo físico.
+    fn attach_camera(app: &mut CometaApp) -> Arc<VideoWorker> {
+        use cometa_core::{
+            session::{Session, SessionConfig},
+            sticks::NullSticks,
+        };
+        let session = Session::new(SessionConfig::new(
+            app.controller.log.clone(),
+            Arc::new(NullSticks),
+        ));
+        let shared = session.shared();
+        shared.worker.start();
+        app.controller.shared = Some(shared.clone());
+        app.controller.session = Some(Box::new(session));
+        app.snapshot = cometa_core::demo::demo_snapshot();
+        let osd = app.snapshot.osd.as_mut().unwrap();
+        osd.motor_on = false;
+        osd.lat = 12.0;
+        osd.lon = -23.0;
+        osd.height_m = 4.0;
+        shared.worker.clone()
+    }
+
+    fn show_camera_frame(app: &mut CometaApp, ctx: &egui::Context, value: u8) {
+        *lock(&app.video_worker().unwrap().frame_slot) = Some(RgbFrame {
+            rgb: vec![value; 16 * 12 * 3],
+            width: 16,
+            height: 12,
+        });
+        let mut output = ctx.run_ui(RawInput::default(), |ui| {
+            app.take_frame(ui.ctx(), ui.max_rect())
+        });
+        output.textures_delta.clear();
+        assert_eq!(app.camera_frame().unwrap().rgb[0], value);
+    }
+
+    #[test]
+    fn camera_expired_or_recovering_frame_never_becomes_a_new_photo_or_sighting() {
+        let (mut app, ctx) = isolated_app();
+        let worker = attach_camera(&mut app);
+        let dir = tempfile::tempdir().unwrap();
+        let store = cometa_core::sightings::SightingStore::new(Some(dir.path()), None).unwrap();
+        app.sightings = Some(store.clone());
+        show_camera_frame(&mut app, &ctx, 11);
+        // El decoder conserva una imagen aunque el stream ya no avance.
+        worker.stats.recovering.store(true, Ordering::Release);
+        key(&mut app, &ctx, Key::P);
+        assert!(app.current_toast().unwrap().0.contains("no hay vídeo"));
+        app.mark_sighting();
+        app.refresh_video_status();
+        assert!(app.last_rgb.is_none() && app.video_tex.is_some());
+        worker.stats.recovering.store(false, Ordering::Release);
+        assert!(app.camera_frame().is_none());
+        show_camera_frame(&mut app, &ctx, 22);
+        app.snapshot.osd.as_mut().unwrap().lat = 45.0;
+        app.last_frame_at = Some(Instant::now() - Duration::from_secs(2));
+        // Pulsación entre ticks: video_live aún refleja el tick anterior.
+        assert!(app.video_live && app.camera_frame().is_none());
+        app.toasts.clear();
+        key(&mut app, &ctx, Key::P);
+        assert!(app.current_toast().unwrap().0.contains("no hay vídeo"));
+        app.mark_sighting();
+        app.refresh_video_status();
+        assert!(!app.video_live && app.last_rgb.is_none() && app.video_tex.is_some());
+        assert!(lock(&app.detect_frame).is_none());
+        store.close();
+        assert!(store.list().is_empty());
+    }
+
+    #[test]
+    fn camera_fresh_photo_and_sighting_use_the_displayed_frame_and_its_location() {
+        let (mut app, ctx) = isolated_app();
+        attach_camera(&mut app);
+        let dir = tempfile::tempdir().unwrap();
+        let store = cometa_core::sightings::SightingStore::new(Some(dir.path()), None).unwrap();
+        app.sightings = Some(store.clone());
+        show_camera_frame(&mut app, &ctx, 33);
+        let osd = app.snapshot.osd.as_mut().unwrap();
+        osd.lat = 45.0;
+        osd.height_m = 90.0;
+        app.mark_sighting();
+        key(&mut app, &ctx, Key::P);
+        assert!(app.current_toast().unwrap().0.contains("Guardando foto"));
+        store.close();
+        let saved = store.list();
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].lat, Some(12.0));
+        assert_eq!(saved[0].lon, Some(-23.0));
+        assert_eq!(saved[0].height_m, Some(4.0));
+        let start = Instant::now();
+        let notice = loop {
+            if let Some(msg) = app.controller.drain_notices().pop() {
+                break msg;
+            }
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        let name = notice
+            .strip_prefix("Foto guardada · ")
+            .unwrap()
+            .split(" · ")
+            .next()
+            .unwrap();
+        for path in [&saved[0].png, &cred::flights_dir().join(name)] {
+            let rgb = image::open(path).unwrap().to_rgb8();
+            assert_eq!(rgb.get_pixel(0, 0).0, [33; 3]);
+        }
+    }
+
+    #[test]
+    fn camera_disconnect_and_source_switch_require_a_new_frame() {
+        let (mut app, ctx) = isolated_app();
+        attach_camera(&mut app);
+        show_camera_frame(&mut app, &ctx, 44);
+        app.disconnect();
+        assert!(app.controller.shared.is_none());
+        assert!(!app.video_live && app.video_tex.is_none() && app.last_rgb.is_none());
+        let worker = attach_camera(&mut app);
+        assert!(app.camera_frame().is_none());
+        show_camera_frame(&mut app, &ctx, 55);
+        // Al volver de HDMI, el frame que esperaba oculto no cuenta como nuevo.
+        *lock(&worker.frame_slot) = Some(cometa_core::demo::gradient_frame(16, 12));
+        app.toggle_capture(String::new(), false);
+        assert!(lock(&worker.frame_slot).is_none());
+        assert!(!app.video_live && app.camera_frame().is_none());
+        show_camera_frame(&mut app, &ctx, 66);
     }
 
     #[test]

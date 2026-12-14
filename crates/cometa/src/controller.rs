@@ -777,16 +777,18 @@ impl Controller {
 
     /// Foto no bloqueante: pide el frame nativo al decoder (2 s) o cae al último mostrado,
     /// todo dentro de un hilo de fondo para no congelar jamás el HUD.
-    pub fn take_photo(&self, fallback: Option<Arc<RgbFrame>>, external: bool) -> String {
+    pub fn take_photo(&self, visible: Option<Arc<RgbFrame>>, external: bool) -> String {
+        // El decoder conserva su última imagen nativa incluso si deja de recibir
+        // paquetes. Solo se puede pedir si el visor sigue mostrando vídeo reciente.
+        let Some(visible) = visible else {
+            return "Aún no hay vídeo para fotografiar".into();
+        };
         // Si hay HDMI y sesión a la vez, la foto debe ser de la imagen visible.
         let worker = self
             .shared
             .as_ref()
             .filter(|_| !external)
             .map(|sh| sh.worker.clone());
-        if worker.is_none() && fallback.is_none() {
-            return "Aún no hay vídeo para fotografiar".into();
-        }
         let name = format!(
             "foto-{}.png",
             chrono::Local::now().format("%Y%m%d-%H%M%S-%3f")
@@ -798,17 +800,13 @@ impl Controller {
             .spawn(move || {
                 let native = worker.and_then(|w| w.request_photo(Duration::from_secs(2)));
                 let reduced = native.is_none();
-                let frame = native.or_else(|| fallback.map(|f| (*f).clone()));
-                let Some(frame) = frame else {
-                    let _ = tx.send("Aún no hay vídeo para fotografiar".into());
-                    return;
-                };
+                let frame = native.as_ref().unwrap_or(&visible);
                 let note = if reduced {
                     " · resolución de pantalla"
                 } else {
                     ""
                 };
-                match save_png(&frame, &target) {
+                match save_png(frame, &target) {
                     Ok(()) => {
                         let _ = tx.send(format!("Foto guardada · {name}{note}"));
                     }

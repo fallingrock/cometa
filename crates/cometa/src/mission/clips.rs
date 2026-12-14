@@ -117,12 +117,15 @@ impl Recording {
         if m.standalone.is_some() || m.first() < 946_684_800. {
             return false;
         }
-        if let Some(id) = &self.owner {
-            if m.csv_path.is_none() && id != &m.id {
-                return false;
-            }
+        // A recorded journal identity takes precedence over coincident wall
+        // clocks. In particular a CSV cannot claim another journal's video.
+        if self.owner.as_ref().is_some_and(|id| id != &m.id) {
+            return false;
         }
         self.start >= m.first() - 1. && self.start < m.last() + 1.
+    }
+    pub fn needs_time_match(&self) -> bool {
+        self.owner.is_none()
     }
     pub fn standalone(self) -> Mission {
         let hash = cometa_core::update::sha256_hex(
@@ -246,6 +249,10 @@ impl Clip {
             .get(index)
             .copied()
             .filter(|r| (r.time - pts).abs() <= 0.001)
+    }
+    /// Validated, ordered PTS rows. This slice is bounded when the clip opens.
+    pub fn frame_samples(&self) -> &[Sample] {
+        &self.timeline
     }
 }
 

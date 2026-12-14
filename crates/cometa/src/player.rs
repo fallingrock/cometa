@@ -16,6 +16,11 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod inspector;
+mod review;
+mod share;
+mod subtitles;
+
 struct Worker {
     path: PathBuf,
     tx: mpsc::SyncSender<f64>,
@@ -63,6 +68,7 @@ impl Worker {
 #[derive(Default)]
 pub struct MissionPlayer {
     identity: Option<(String, u64)>,
+    inspector: inspector::Inspector,
     playing: bool,
     speed_index: usize,
     hud: bool,
@@ -77,6 +83,10 @@ pub struct MissionPlayer {
 const SPEEDS: [(&str, f64); 3] = [("1×", 1.), ("0.5×", 0.5), ("2×", 2.)];
 
 impl MissionPlayer {
+    pub fn finish_export(&mut self) {
+        self.inspector.finish_export();
+    }
+
     fn clear(&mut self) {
         self.texture = None;
         self.shown_pts = None;
@@ -97,6 +107,7 @@ impl MissionPlayer {
         {
             self.suspend();
             self.identity = Some((mission.id.clone(), revision));
+            self.inspector.reset();
             self.hud = false;
         }
     }
@@ -297,7 +308,14 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
     let height = if m.videos.is_empty() {
         70.
     } else {
-        let max_h = (ui.ctx().content_rect().height() - 394.).clamp(154., 480.);
+        // Keep the save actions above the fold at 960 x 600. Reserve the extra
+        // row only while inspecting a recording, never in the live view.
+        let controls = if !center.following && p.inspector.expanded() {
+            480.
+        } else {
+            418.
+        };
+        let max_h = (ui.ctx().content_rect().height() - controls).clamp(140., 480.);
         (width * 9. / 16.).min(max_h)
     };
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), egui::Sense::hover());
@@ -383,6 +401,17 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
             .color(TXT),
         );
     });
+    if let Some(mission) = center.chosen.as_ref().filter(|_| !center.following) {
+        if let Some(at) = p.inspector.show(ui, mission, *time, p.hud) {
+            if at == *time {
+                p.playing = false;
+                p.last_tick = None;
+            } else {
+                p.seek(time, at);
+            }
+            ui.ctx().request_repaint();
+        }
+    }
     // The transport can move this frame. Resolve the file and texture after it.
     p.poll(m, *time, ui.ctx());
     let active = m.clip_at(*time, p.hud);

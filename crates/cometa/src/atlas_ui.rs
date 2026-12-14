@@ -30,6 +30,10 @@ type SheetJob = (
     JoinHandle<Result<(Sheet, egui::ColorImage), String>>,
 );
 type Selection = (Mission, Vec<Thumb>);
+struct CsvFailure {
+    path: PathBuf,
+    stale: bool,
+}
 type Thumb = Option<(PathBuf, egui::ColorImage)>;
 #[derive(Default, PartialEq, Eq, Clone, Copy)]
 pub enum Page {
@@ -39,6 +43,57 @@ pub enum Page {
     Player,
     Charts,
 }
+
+/// A point on the selected recording. Never add it to the live drone marks,
+/// which also drive navigation and flight planning.
+#[derive(Clone, Copy)]
+pub(crate) struct ReplayCursor {
+    projected: Point,
+    elapsed: f64,
+}
+
+impl ReplayCursor {
+    pub(crate) fn paint(self, painter: &egui::Painter, rect: Rect, center: Point, span: f64) {
+        let scale = rect.width() as f64 / span.max(1.);
+        let p = rect.center()
+            + Vec2::new(
+                ((self.projected[0] - center[0]) * scale) as f32,
+                ((center[1] - self.projected[1]) * scale) as f32,
+            );
+        if !rect.contains(p) {
+            return;
+        }
+        painter.circle_stroke(p, 9., Stroke::new(5., G0));
+        painter.circle_stroke(p, 9., Stroke::new(2., ACCENT));
+        let clock = painter.layout_no_wrap(mission::dt_text(self.elapsed), mono(FONT_LABEL), G0);
+        let size = clock.size() + Vec2::new(22., 8.);
+        if rect.width() < size.x + 8. || rect.height() < size.y * 2. + 36. {
+            return;
+        }
+        // Keep clear of the map credit and coordinate strips at either edge.
+        let x = (p.x - size.x / 2.).clamp(rect.left() + 4., rect.right() - size.x - 4.);
+        let y = if p.y - size.y - 16. < rect.top() + 35. {
+            p.y + 16.
+        } else {
+            p.y - size.y - 16.
+        };
+        let label = Rect::from_min_size(Pos2::new(x, y), size);
+        painter.rect_filled(label.expand(1.), 5., G0);
+        painter.rect_filled(label, 4., ACCENT);
+        let a = label.left_center() + Vec2::new(6., 0.);
+        painter.add(egui::Shape::convex_polygon(
+            vec![
+                a - Vec2::new(0., 4.),
+                a + Vec2::new(6., 0.),
+                a + Vec2::new(0., 4.),
+            ],
+            G0,
+            Stroke::NONE,
+        ));
+        painter.galley(label.min + Vec2::new(16., 4.), clock, G0);
+    }
+}
+
 #[derive(Default)]
 pub struct Center {
     pub page: Page,
@@ -47,13 +102,14 @@ pub struct Center {
     pub history: Vec<Arc<Mission>>,
     pub chosen: Option<Arc<Mission>>,
     loading: Option<JoinHandle<Vec<Mission>>>,
-    selecting: Option<JoinHandle<Option<Selection>>>,
+    selecting: Option<JoinHandle<Result<Selection, CsvFailure>>>,
     pub photos: Vec<(PathBuf, TextureHandle)>,
     pub message: String,
     pub map: Map,
     pub following: bool,
     imported: Vec<Arc<Mission>>,
     pub import_error: bool,
+    pub stale_csv: bool,
     cleared: bool,
     pub selection: u64,
     pub cursor_s: f64,
@@ -77,12 +133,98 @@ impl Center {
     pub fn is_loading(&self) -> bool {
         self.loading.is_some() || self.selecting.is_some()
     }
+
+    fn recording(&self) -> Option<&Mission> {
+        self.chosen
+            .as_deref()
+            .filter(|m| !self.following && !m.samples.is_empty())
+    }
+
+    pub(crate) fn replay_cursor(&self) -> Option<ReplayCursor> {
+        let mut sample = self.recording()?.reading_at(self.cursor_s)?;
+        sample.sanitize();
+        Some(ReplayCursor {
+            projected: atlas::project(sample.gps?),
+            elapsed: self.cursor_s,
+        })
+    }
+
+    pub(crate) fn center_replay_cursor(&mut self) -> bool {
+        let Some(cursor) = self.replay_cursor() else {
+            return false;
+        };
+        self.map.frame_area = None;
+        self.map.frame_track = false;
+        self.map.location = None;
+        self.map.center = cursor.projected;
+        self.map.span = self.map.span.clamp(60., 800.);
+        true
+    }
+
+    /// One clock shared by the player, charts and both map views.
+    pub(crate) fn replay_controls(&mut self, ui: &mut Ui) {
+        let Some(m) = self.recording() else { return };
+        let duration = m.playback_duration();
+        let compact = ui.available_width() < 500.;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+            ui.label(RichText::new(t("Reproductor")).font(medium(FONT_BODY)));
+            ui.label(
+                RichText::new(mission::dt_text(self.cursor_s))
+                    .font(mono(FONT_BODY))
+                    .color(ACCENT),
+            );
+            // A gap must not move the slider underneath a finger during a drag.
+            let located = self.replay_cursor().is_some();
+            if widgets::touch(
+                ui,
+                Vec2::new(116., CONTROL_H_SM),
+                if located { "Centrar" } else { "Sin GPS" },
+                "",
+                Kind::Normal,
+                FONT_BODY,
+                0.,
+                located,
+            )
+            .clicked()
+            {
+                self.center_replay_cursor();
+            }
+            if duration > 0. && !compact {
+                self.replay_slider(ui, duration);
+            }
+        });
+        if duration > 0. && compact {
+            self.replay_slider(ui, duration);
+        }
+    }
+
+    fn replay_slider(&mut self, ui: &mut Ui, duration: f64) {
+        ui.scope(|ui| {
+            ui.spacing_mut().slider_width = ui.available_width().max(48.);
+            ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+            let mut at = self.cursor_s;
+            if ui
+                .add(
+                    egui::Slider::new(&mut at, 0.0..=duration)
+                        .show_value(false)
+                        .smart_aim(false)
+                        .max_decimals(3),
+                )
+                .changed()
+            {
+                self.cursor_s = at;
+                ui.ctx().request_repaint();
+            }
+        });
+    }
     pub fn clear_selection(&mut self) {
         self.following = false;
         self.chosen = None;
         self.photos.clear();
         self.selecting = None;
         self.import_error = false;
+        self.stale_csv = false;
         self.cleared = true;
         self.selection = self.selection.wrapping_add(1);
         self.cursor_s = 0.;
@@ -90,13 +232,28 @@ impl Center {
     }
     pub fn select_csv(&mut self, path: &Path) {
         self.page = Page::Charts;
-        let path = path.to_owned();
-        self.select(move || Mission::csv(&path));
+        self.read_csv(path.to_owned(), None);
     }
     pub fn choose(&mut self, m: Arc<Mission>) {
-        self.select(move || Some(Arc::unwrap_or_clone(m)));
+        if let Some(path) = &m.csv_path {
+            // A history row identifies the imported contents, not whatever
+            // happens to occupy its old path when the row is selected again.
+            self.read_csv(path.clone(), Some(m.id.clone()));
+        } else {
+            self.select(move || Ok(Arc::unwrap_or_clone(m)));
+        }
     }
-    fn select(&mut self, read: impl FnOnce() -> Option<Mission> + Send + 'static) {
+    fn read_csv(&mut self, path: PathBuf, expected: Option<String>) {
+        self.select(move || {
+            Mission::csv(&path)
+                .filter(|m| expected.as_ref().is_none_or(|id| id == &m.id))
+                .ok_or(CsvFailure {
+                    path,
+                    stale: expected.is_some(),
+                })
+        });
+    }
+    fn select(&mut self, read: impl FnOnce() -> Result<Mission, CsvFailure> + Send + 'static) {
         self.clear_selection();
         self.selecting = Some(std::thread::spawn(move || {
             let mut m = read()?;
@@ -117,7 +274,7 @@ impl Center {
                     ))
                 })
                 .collect();
-            Some((m, thumbs))
+            Ok((m, thumbs))
         }));
     }
     fn poll(&mut self, ctx: &egui::Context) {
@@ -161,14 +318,15 @@ impl Center {
             }
         }
         if self.selecting.as_ref().is_some_and(|j| j.is_finished()) {
-            if let Ok(Some((m, thumbs))) = self.selecting.take().unwrap().join() {
+            let result = self.selecting.take().unwrap().join();
+            if let Ok(Ok((m, thumbs))) = result {
                 let m = Arc::new(m);
                 if let Some(path) = m.csv_path.as_ref() {
                     let same = |other: &Arc<Mission>| {
                         other.id == m.id || other.csv_path.as_ref() == Some(path)
                     };
+                    self.imported.retain(|other| !same(other));
                     if path.parent() != Some(cred::flights_dir().as_path()) {
-                        self.imported.retain(|other| !same(other));
                         self.imported.insert(0, m.clone());
                     }
                     if !self.history.iter().any(|other| {
@@ -193,6 +351,12 @@ impl Center {
                 self.chosen = Some(m);
             } else {
                 self.import_error = true;
+                if let Ok(Err(failed)) = result {
+                    self.stale_csv = failed.stale;
+                    let keep = |m: &Arc<Mission>| m.csv_path.as_ref() != Some(&failed.path);
+                    self.imported.retain(keep);
+                    self.history.retain(keep);
+                }
             }
         }
         if self.is_loading() {
@@ -217,12 +381,14 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) -> bool {
     match center.page {
         Page::Charts => false,
         Page::Map => {
+            center.replay_controls(ui);
+            let cursor = center.replay_cursor();
             let selected = if center.following {
                 app.journal.live.as_ref()
             } else {
                 center.chosen.as_deref()
             };
-            let (revised, open_studio) = center.map.show(ui, selected);
+            let (revised, open_studio) = center.map.show(ui, selected, cursor);
             if revised {
                 app.revisions.bump_maps();
             }
@@ -454,12 +620,20 @@ impl Map {
         }
         revised
     }
-    fn show(&mut self, ui: &mut Ui, m: Option<&Mission>) -> (bool, bool) {
+    fn show(
+        &mut self,
+        ui: &mut Ui,
+        m: Option<&Mission>,
+        cursor: Option<ReplayCursor>,
+    ) -> (bool, bool) {
         let revised = self.poll(ui);
         let open_studio = self.toolbar(ui, m);
         let height =
             responsive_map_height(ui.available_width(), ui.available_height(), self.wms_open);
-        self.draw(ui, m, height, true);
+        let map = self.draw(ui, m, height, true);
+        if let Some(cursor) = cursor {
+            cursor.paint(&ui.painter_at(map.rect), map.rect, self.center, self.span);
+        }
         let area = Area::from_view(
             self.center,
             self.span,
@@ -1195,18 +1369,190 @@ fn track_span(lo: Point, hi: Point, viewport: Vec2) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn replay_map() -> Center {
+        let mut center = Center::default();
+        let sample = |time, gps| cometa_core::replay::ReplaySample {
+            time,
+            gps,
+            ..Default::default()
+        };
+        center.chosen = Some(Arc::new(Mission {
+            samples: vec![
+                sample(100., Some([10., 20.])),
+                sample(102., Some([12., 22.])),
+                sample(103., None),
+                sample(104., Some([14., 24.])),
+                sample(112., Some([15., 25.])),
+            ],
+            ..Default::default()
+        }));
+        center.cursor_s = 1.;
+        center.map.span = 3_000.;
+        center.map.frame_track = true;
+        center
+    }
+
+    #[test]
+    fn replay_cursor_shares_the_timeline_without_bridging_missing_gps_or_following_live() {
+        let mut center = replay_map();
+        let cursor = center.replay_cursor().unwrap();
+        assert_eq!(cursor.elapsed, 1.);
+        assert_eq!(cursor.projected, atlas::project([11., 21.]));
+        assert!(center.center_replay_cursor());
+        assert_eq!(center.map.center, cursor.projected);
+        assert!(!center.map.frame_track);
+        assert_eq!(center.map.span, 800.);
+        for at in [-1., 2.5, 3., 3.5, 8., 13., f64::NAN] {
+            center.cursor_s = at;
+            assert!(center.replay_cursor().is_none());
+            assert!(!center.center_replay_cursor());
+            assert_eq!(center.map.center, cursor.projected);
+        }
+        center.cursor_s = 12.;
+        assert_eq!(
+            center.replay_cursor().unwrap().projected,
+            atlas::project([15., 25.])
+        );
+        center.following = true;
+        assert!(center.replay_cursor().is_none());
+        assert!(!center.center_replay_cursor());
+        center.clear_selection();
+        assert!(center.replay_cursor().is_none());
+    }
+
+    #[test]
+    fn replay_cursor_ignores_invalid_and_stale_fixes() {
+        let mut center = replay_map();
+        center.cursor_s = 0.;
+        for (gps, sats, age) in [
+            ([0., 0.], None, None),
+            ([91., 5.], None, None),
+            ([10., f64::NAN], None, None),
+            ([10., 20.], Some(0), None),
+            ([10., 20.], Some(8), Some(4_001.)),
+        ] {
+            let first = &mut Arc::make_mut(center.chosen.as_mut().unwrap()).samples[0];
+            first.gps = Some(gps);
+            first.sats = sats;
+            first.link_age_ms = age;
+            assert!(center.replay_cursor().is_none());
+        }
+    }
+
+    #[test]
+    fn replay_map_touch_controls_and_clock_work_at_compact_and_full_width() {
+        for width in [310., 900.] {
+            let mut center = replay_map();
+            let ctx = egui::Context::default();
+            crate::theme::install(&ctx);
+            let frame = |center: &mut Center, events| {
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(width, 420.))),
+                    events,
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(input, |ui| {
+                    center.replay_controls(ui);
+                    let map = Rect::from_min_size(Pos2::new(0., 180.), Vec2::new(width, 200.));
+                    if let Some(cursor) = center.replay_cursor() {
+                        cursor.paint(&ui.painter_at(map), map, center.map.center, center.map.span);
+                    }
+                });
+                out.textures_delta.clear();
+                out.shapes
+                    .iter()
+                    .filter_map(|s| match &s.shape {
+                        egui::Shape::Text(txt) => {
+                            Some((txt.galley.text().to_owned(), txt.visual_bounding_rect()))
+                        }
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let click = |center: &mut Center, pos| {
+                let press = |pressed| egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: Default::default(),
+                };
+                frame(center, vec![egui::Event::PointerMoved(pos), press(true)]);
+                frame(center, vec![press(false)])
+            };
+            let labels = frame(&mut center, vec![]);
+            let button = labels
+                .iter()
+                .find(|(text, _)| text == t("Centrar"))
+                .unwrap()
+                .1;
+            let labels = click(&mut center, button.center());
+            assert_eq!(center.map.center, atlas::project([11., 21.]));
+            assert!(labels
+                .iter()
+                .any(|(s, rect)| s == "00:01" && rect.top() > 180.));
+            let y = if width < 500. {
+                button.center().y + CONTROL_H_SM + 3.
+            } else {
+                button.center().y
+            };
+            click(&mut center, Pos2::new(width * 0.75, y));
+            assert!(
+                center.cursor_s > 4. && center.cursor_s < 12.,
+                "at {width}: {}",
+                center.cursor_s
+            );
+            let labels = frame(&mut center, vec![]);
+            assert!(labels.iter().any(|(s, _)| s == t("Sin GPS")));
+            assert!(labels.iter().all(|(_, rect)| rect.top() < 180.));
+        }
+    }
+
+    fn finish(c: &mut Center) {
+        let ctx = egui::Context::default();
+        let start = std::time::Instant::now();
+        while c.is_loading() {
+            assert!(start.elapsed().as_secs() < 5);
+            c.poll(&ctx);
+            std::thread::yield_now();
+        }
+    }
+
+    #[test]
+    fn selecting_changed_or_removed_csv_requires_explicit_reimport() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mismo nombre.csv");
+        let mut center = Center::default();
+        std::fs::write(&path, "ts,alt_m\n1791794520,10\n").unwrap();
+        center.select_csv(&path);
+        finish(&mut center);
+        let first = center.history[0].clone();
+        center.clear_selection();
+
+        // Same path, timestamps and byte length, different mission.
+        std::fs::write(&path, "ts,alt_m\n1791794520,99\n").unwrap();
+        center.choose(first.clone());
+        finish(&mut center);
+        assert!(center.stale_csv && center.chosen.is_none());
+        assert!(center.history.is_empty() && center.imported.is_empty());
+
+        center.select_csv(&path);
+        finish(&mut center);
+        let latest = center.chosen.as_ref().unwrap();
+        assert!(!center.stale_csv && !center.import_error);
+        assert_ne!(latest.id, first.id);
+        assert_eq!(latest.samples[0].altitude, Some(99.));
+        assert_eq!(center.history.len(), 1);
+        std::fs::remove_file(&path).unwrap();
+        center.choose(center.history[0].clone());
+        finish(&mut center);
+        assert!(center.stale_csv && center.chosen.is_none());
+        assert!(center.imported.is_empty() && center.history.is_empty());
+    }
+
     #[test]
     fn chart_history_imports_share_one_session_and_do_not_leak_a_previous_selection() {
-        let ctx = egui::Context::default();
         let mut center = Center::default();
-        let finish = |c: &mut Center| {
-            let start = std::time::Instant::now();
-            while c.is_loading() {
-                assert!(start.elapsed().as_secs() < 5);
-                c.poll(&ctx);
-                std::thread::yield_now();
-            }
-        };
         let root = std::env::temp_dir().join(format!("cometa-arch-{}", std::process::id()));
         let relative = Path::new("análisis").join("sesión 01.csv");
         let p = root.join(&relative);

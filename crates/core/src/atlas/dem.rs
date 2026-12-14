@@ -20,6 +20,9 @@ pub const TILE_PX: u32 = 256;
 pub const SOURCE: &str = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium";
 /// LRU size of [`DemStore`]: enough for a whole view without thrashing.
 const LRU_CAP: usize = 32;
+const MAX_TILE_BYTES: usize = 2 * 1024 * 1024;
+const INVALID_TILE: &str = "Tesela Terrarium no válida";
+type Tile = (u8, u32, u32, Vec<u8>);
 
 /// XYZ tile containing (lat, lon) at zoom z.
 pub fn tile_of(lat: f64, lon: f64, z: u8) -> (u32, u32) {
@@ -73,19 +76,48 @@ fn too_many_tiles() -> String {
     format!("Zona demasiado grande: máx. {MAX_TILES} teselas. Usa un zoom menor.")
 }
 
-/// Terrarium RGB → metres: `R*256 + G + B/256 - 32768` (resolution 1/256 m).
+/// Require a complete PNG even if the decoder can read all scanlines before IEND.
+fn tile_image(bytes: &[u8]) -> Result<image::DynamicImage, String> {
+    use image::{codecs::png::PngDecoder, ColorType, ImageDecoder};
+    if bytes.len() > MAX_TILE_BYTES || !bytes.ends_with(b"\0\0\0\0IEND\xae\x42\x60\x82") {
+        return Err(INVALID_TILE.into());
+    }
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(TILE_PX);
+    limits.max_image_height = Some(TILE_PX);
+    limits.max_alloc = Some(8 * 1024 * 1024);
+    let decoder =
+        PngDecoder::with_limits(std::io::Cursor::new(bytes), limits).map_err(|_| INVALID_TILE)?;
+    if decoder.dimensions() != (TILE_PX, TILE_PX)
+        || !matches!(decoder.color_type(), ColorType::Rgb8 | ColorType::Rgba8)
+    {
+        return Err(INVALID_TILE.into());
+    }
+    let img = image::DynamicImage::from_decoder(decoder).map_err(|_| INVALID_TILE)?;
+    if img
+        .as_rgba8()
+        .is_some_and(|rgba| rgba.pixels().all(|p| p[3] != 255))
+    {
+        return Err(INVALID_TILE.into());
+    }
+    Ok(img)
+}
+
+/// Terrarium RGB → metres. A masked pixel has no height, even at sea level.
 pub fn terrarium_decode(bytes: &[u8]) -> Result<Vec<f32>, String> {
-    let img = image::load_from_memory(bytes)
-        .map_err(|e| e.to_string())?
-        .to_rgb8();
-    if img.dimensions() != (TILE_PX, TILE_PX) {
-        return Err("Tesela Terrarium no válida".into());
-    }
-    let mut out = vec![0.0f32; (TILE_PX * TILE_PX) as usize];
-    for (i, px) in img.as_chunks::<3>().0.iter().enumerate() {
-        out[i] = px[0] as f32 * 256.0 + px[1] as f32 + px[2] as f32 / 256.0 - 32768.0;
-    }
-    Ok(out)
+    let img = tile_image(bytes)?;
+    let channels = usize::from(img.color().channel_count());
+    Ok(img
+        .as_bytes()
+        .chunks_exact(channels)
+        .map(|p| {
+            if channels == 3 || p[3] == 255 {
+                p[0] as f32 * 256.0 + p[1] as f32 + p[2] as f32 / 256.0 - 32768.0
+            } else {
+                f32::NAN
+            }
+        })
+        .collect())
 }
 
 /// A packed Terrarium archive with a 32-tile LRU of decoded grids.
@@ -109,6 +141,19 @@ impl DemStore {
         };
         if tile_type != TileType::Png || !(MIN_ZOOM..=MAX_ZOOM).contains(&max_zoom) {
             return Err("El paquete DEM no contiene teselas Terrarium PNG".into());
+        }
+        // A legacy archive can lack an encoding. Never reinterpret an explicit
+        // alternative (e.g. Terrain-RGB) as a Terrarium grid.
+        if reader.get_header().metadata_length() != 0 {
+            let json = reader.get_metadata().map_err(|_| "Paquete DEM no válido")?;
+            let meta: serde_json::Value =
+                serde_json::from_str(&json).map_err(|_| "Paquete DEM no válido")?;
+            if meta.get("encoding").is_some_and(|v| {
+                !v.as_str()
+                    .is_some_and(|s| s.eq_ignore_ascii_case("terrarium"))
+            }) {
+                return Err("Paquete DEM no válido".into());
+            }
         }
         Ok(Self {
             path: path.to_path_buf(),
@@ -136,6 +181,11 @@ impl DemStore {
 
     pub fn zoom(&self) -> u8 {
         self.zoom
+    }
+
+    /// Ground spacing of the DEM grid, independent of the profile sampling step.
+    pub fn resolution_m_per_px(&self, lat: f64) -> f64 {
+        super::packs::WORLD * lat.to_radians().cos() / f64::from(TILE_PX << self.zoom)
     }
 
     fn tile_grid(&mut self, z: u8, x: u32, y: u32) -> Option<&Vec<f32>> {
@@ -197,7 +247,8 @@ impl DemStore {
             let x = x.rem_euclid(world);
             let y = y.clamp(0, world - 1);
             let grid = self.tile_grid(self.zoom, (x / side) as u32, (y / side) as u32)?;
-            Some(grid[((y % side) * side + x % side) as usize] as f64)
+            let elevation = grid[((y % side) * side + x % side) as usize];
+            elevation.is_finite().then_some(f64::from(elevation))
         };
         let mut row = |j| {
             let left = sample(x, j)?;
@@ -333,7 +384,12 @@ pub fn dem_id(areas: &[Area], zoom: u8) -> String {
 }
 
 /// Packs downloaded Terrarium PNG tiles into a local PMTiles archive (atomic).
-pub fn write_pack(path: &Path, tiles: &[(u8, u32, u32, Vec<u8>)]) -> Result<(), String> {
+pub fn write_pack(path: &Path, tiles: &[Tile]) -> Result<(), String> {
+    write_pack_checked(path, tiles, &Transfer::default())
+}
+
+fn write_pack_checked(path: &Path, tiles: &[Tile], transfer: &Transfer) -> Result<(), String> {
+    transfer.check()?;
     if tiles.is_empty() {
         return Err("Sin teselas DEM".into());
     }
@@ -346,6 +402,9 @@ pub fn write_pack(path: &Path, tiles: &[(u8, u32, u32, Vec<u8>)]) -> Result<(), 
     let mut min_z = u8::MAX;
     let mut max_z = 0u8;
     for &(z, x, y, _) in tiles {
+        if !(MIN_ZOOM..=MAX_ZOOM).contains(&z) {
+            return Err(INVALID_TILE.into());
+        }
         let (lat_n, lon_w) = pixel_latlon(z, x, y, 0.0, 0.0);
         let (lat_s, lon_e) = pixel_latlon(z, x, y, TILE_PX as f64, TILE_PX as f64);
         min_lat = min_lat.min(lat_s);
@@ -355,10 +414,9 @@ pub fn write_pack(path: &Path, tiles: &[(u8, u32, u32, Vec<u8>)]) -> Result<(), 
         min_z = min_z.min(z);
         max_z = max_z.max(z);
     }
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    let tmp = path.with_extension("part");
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    let mut tmp = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
     let meta = serde_json::json!({"source": SOURCE, "encoding": "terrarium", "tiles": tiles.len()});
     let mut out = PmTilesWriter::new(TileType::Png)
         .bounds(min_lon, min_lat, max_lon, max_lat)
@@ -367,16 +425,26 @@ pub fn write_pack(path: &Path, tiles: &[(u8, u32, u32, Vec<u8>)]) -> Result<(), 
         .min_zoom(min_z)
         .max_zoom(max_z)
         .metadata(meta.to_string())
-        .create(std::fs::File::create(&tmp).map_err(|e| e.to_string())?)
+        .create(tmp.as_file_mut())
         .map_err(|e| e.to_string())?;
     for i in order {
+        transfer.check()?;
         let (z, x, y, bytes) = &tiles[i];
         let coord = TileCoord::new(*z, *x, *y).map_err(|e| e.to_string())?;
+        tile_image(bytes)?;
         out.add_tile(coord, bytes).map_err(|e| e.to_string())?;
     }
     out.finalize().map_err(|e| e.to_string())?;
-    crate::update::rename_retry(&tmp, path).map_err(|e| e.to_string())?;
-    Ok(())
+    tmp.as_file().sync_all().map_err(|e| e.to_string())?;
+    transfer.check()?;
+    // Close the writer first. On Windows tempfile's persist uses MoveFileEx,
+    // which fails if the map still has the old archive open for reading.
+    // keep() clears the temporary attribute before the same-directory rename.
+    let staging = tmp.into_temp_path().keep().map_err(|e| e.to_string())?;
+    std::fs::rename(&staging, path).map_err(|e| {
+        let _ = std::fs::remove_file(staging);
+        e.to_string()
+    })
 }
 
 /// Plans, downloads and packs the DEM for `areas` at `zoom` (capped at
@@ -399,22 +467,47 @@ pub async fn fetch_dem(
         return Err(too_many_tiles());
     }
     let path = pack_path(maps_dir, &dem_id(areas, zoom));
-    if DemStore::open(&path).is_ok() {
-        return Ok(path);
+    ensure_pack(&path, &tiles, transfer, download_tiles(&tiles, transfer)).await?;
+    Ok(path)
+}
+
+/// Only an explicit download checks all requested coordinates. The map opens
+/// archives lazily. A broken or incomplete cache stays in place until the
+/// entire replacement has been validated and written.
+async fn ensure_pack(
+    path: &Path,
+    tiles: &[(u8, u32, u32)],
+    transfer: &Transfer,
+    download: impl std::future::Future<Output = Result<Vec<Tile>, String>>,
+) -> Result<(), String> {
+    transfer.check()?;
+    if let Ok(store) = DemStore::open(path) {
+        let mut complete = true;
+        for &(z, x, y) in tiles {
+            transfer.check()?;
+            let coord = TileCoord::new(z, x, y).map_err(|e| e.to_string())?;
+            if !matches!(store.reader.get_tile(coord), Ok(Some(bytes)) if tile_image(&bytes).is_ok())
+            {
+                complete = false;
+                break;
+            }
+        }
+        if complete {
+            return transfer.check();
+        }
     }
     transfer
         .total
         .store((tiles.len() * 200_000) as u64, Relaxed);
-    let downloaded = download_tiles(&tiles, transfer).await?;
-    write_pack(&path, &downloaded)?;
-    Ok(path)
+    let downloaded = transfer.run(download).await?;
+    write_pack_checked(path, &downloaded, transfer)
 }
 
 /// Downloads Terrarium PNG tiles from [`SOURCE`], concurrency 4, cancellable.
 pub async fn download_tiles(
     tiles: &[(u8, u32, u32)],
     transfer: &Transfer,
-) -> Result<Vec<(u8, u32, u32, Vec<u8>)>, String> {
+) -> Result<Vec<Tile>, String> {
     let client = crate::transfer::client()?;
     let mut out = Vec::with_capacity(tiles.len());
     let mut stream = futures::stream::iter(tiles.iter().copied())
@@ -428,7 +521,8 @@ pub async fn download_tiles(
                     .send()
                     .await
                     .map_err(|e| e.without_url().to_string())?;
-                let bytes = crate::transfer::limited(response, 2 * 1024 * 1024).await?;
+                let bytes = crate::transfer::limited(response, MAX_TILE_BYTES).await?;
+                transfer.check()?;
                 transfer.received.fetch_add(bytes.len() as u64, Relaxed);
                 Ok::<_, String>((z, x, y, bytes))
             }
@@ -484,6 +578,148 @@ mod tests {
         // The full decoder rejects anything that is not a 256×256 Terrarium.
         assert!(terrarium_decode(b"<html>").is_err());
         assert!(terrarium_decode(&flat_tile(10.0)).is_ok());
+    }
+
+    #[test]
+    fn transparent_pixels_break_interpolation_but_keep_the_adjacent_coast() {
+        let mut img = image::RgbaImage::from_pixel(256, 256, image::Rgba([128, 0, 0, 255]));
+        img.put_pixel(128, 128, image::Rgba([0, 0, 0, 0]));
+        let mut png = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = pack_path(dir.path(), "mask");
+        write_pack(&path, &[(12, 2048, 2048, png.into_inner())]).unwrap();
+        let mut store = DemStore::open(&path).unwrap();
+        for (x, expected) in [(127.5, Some(0.0)), (128.0, None), (128.5, None)] {
+            let (lat, lon) = pixel_latlon(12, 2048, 2048, x, 128.5);
+            assert_eq!(store.sample_elevation(lat, lon), expected);
+        }
+        assert!((store.resolution_m_per_px(40.) - 29.278).abs() < 0.01);
+    }
+
+    #[test]
+    fn invalid_downloads_never_replace_a_working_pack_or_leave_temporary_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = pack_path(dir.path(), "keep");
+        write_pack(&path, &[(12, 2048, 2048, flat_tile(123.))]).unwrap();
+        let original = std::fs::read(&path).unwrap();
+        let mut truncated = flat_tile(44.);
+        truncated.truncate(truncated.len() - 12);
+        let mut corrupt = flat_tile(44.);
+        let last_crc_byte = corrupt.len() - 13;
+        corrupt[last_crc_byte] ^= 1;
+        let mut jpeg = std::io::Cursor::new(Vec::new());
+        image::RgbImage::new(256, 256)
+            .write_to(&mut jpeg, image::ImageFormat::Jpeg)
+            .unwrap();
+        let mut small = std::io::Cursor::new(Vec::new());
+        image::RgbImage::new(32, 32)
+            .write_to(&mut small, image::ImageFormat::Png)
+            .unwrap();
+        let mut blank = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::new(256, 256)
+            .write_to(&mut blank, image::ImageFormat::Png)
+            .unwrap();
+        for bad in [
+            b"<html>".to_vec(),
+            truncated,
+            corrupt,
+            jpeg.into_inner(),
+            small.into_inner(),
+            blank.into_inner(),
+        ] {
+            let tiles = [(12, 2048, 2048, flat_tile(44.)), (12, 2049, 2048, bad)];
+            assert_eq!(write_pack(&path, &tiles).unwrap_err(), INVALID_TILE);
+            assert_eq!(std::fs::read(&path).unwrap(), original);
+            assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+        }
+    }
+
+    #[test]
+    fn archive_declaring_another_elevation_encoding_is_not_a_terrarium_pack() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = pack_path(dir.path(), "other");
+        let mut writer = PmTilesWriter::new(TileType::Png)
+            .min_zoom(12)
+            .max_zoom(12)
+            .metadata(r#"{"encoding":"terrain-rgb"}"#)
+            .create(std::fs::File::create(&path).unwrap())
+            .unwrap();
+        writer
+            .add_tile(TileCoord::new(12, 2048, 2048).unwrap(), &flat_tile(42.))
+            .unwrap();
+        writer.finalize().unwrap();
+        assert!(DemStore::open(&path).is_err());
+    }
+
+    #[test]
+    fn explicit_download_repairs_broken_tiles_then_reuses_the_pack_offline() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = pack_path(dir.path(), "repair");
+        let mut writer = PmTilesWriter::new(TileType::Png)
+            .min_zoom(12)
+            .max_zoom(12)
+            .metadata("{}")
+            .create(std::fs::File::create(&path).unwrap())
+            .unwrap();
+        writer
+            .add_tile(TileCoord::new(12, 2048, 2048).unwrap(), b"broken")
+            .unwrap();
+        writer.finalize().unwrap();
+        let mut stale = DemStore::open(&path).unwrap();
+        assert_eq!(stale.sample_elevation(-0.01, 0.01), None);
+        let tx = Transfer::default();
+        let requested = [(12, 2048, 2048)];
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(async {
+                ensure_pack(&path, &requested, &tx, async {
+                    Ok(vec![(12, 2048, 2048, flat_tile(23.))])
+                })
+                .await
+                .unwrap();
+                ensure_pack(&path, &requested, &tx, async {
+                    panic!("a healthy cache must not open the network")
+                })
+                .await
+                .unwrap();
+            });
+        let mut repaired = DemStore::open(&path).unwrap();
+        assert_eq!(repaired.sample_elevation(-0.01, 0.01), Some(23.));
+    }
+
+    #[test]
+    fn cancelling_the_last_request_keeps_the_old_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = pack_path(dir.path(), "cancel");
+        write_pack(&path, &[(12, 2048, 2048, flat_tile(25.))]).unwrap();
+        let original = std::fs::read(&path).unwrap();
+        let requested = [(12, 2048, 2048), (12, 2049, 2048)];
+        tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap()
+            .block_on(async {
+                for pending in [true, false] {
+                    let tx = Transfer::default();
+                    let work = ensure_pack(&path, &requested, &tx, async {
+                        tx.cancel();
+                        if pending {
+                            std::future::pending::<()>().await;
+                        }
+                        Ok(vec![
+                            (12, 2048, 2048, flat_tile(42.)),
+                            (12, 2049, 2048, flat_tile(42.)),
+                        ])
+                    });
+                    let result = tokio::time::timeout(std::time::Duration::from_secs(2), work)
+                        .await
+                        .unwrap();
+                    assert_eq!(result.unwrap_err(), crate::transfer::CANCELLED);
+                    assert_eq!(std::fs::read(&path).unwrap(), original);
+                }
+            });
     }
 
     #[test]

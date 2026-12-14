@@ -816,11 +816,7 @@ fn card(app: &mut CometaApp, ui: &mut Ui, id: &'static str, model: &Discovered, 
             }
         }
         // ---- Cajón Detalles ----
-        if ui.memory_mut(|m| {
-            m.data
-                .get_temp::<bool>(ui.make_persistent_id(("store-drawer", id)))
-                .unwrap_or(false)
-        }) {
+        if details_open(ui, id) {
             ui.add_space(SPACE_1);
             ui.separator();
             ui.horizontal_wrapped(|ui| {
@@ -842,6 +838,25 @@ fn card(app: &mut CometaApp, ui: &mut Ui, id: &'static str, model: &Discovered, 
     }
 }
 
+// The actions run in a nested UI, while the parent card reads the state.
+// Keep the key stable across those scopes and across changes of column.
+fn details_key(id: &str) -> egui::Id {
+    egui::Id::unique(("store-drawer", id))
+}
+
+fn details_open(ui: &Ui, id: &str) -> bool {
+    ui.data(|data| data.get_temp(details_key(id)).unwrap_or(false))
+}
+
+fn details_button(ui: &mut Ui, id: &str) -> egui::Response {
+    let response = widgets::pill_button(ui, "Detalles", Kind::Ghost, true);
+    if response.clicked() {
+        let open = details_open(ui, id);
+        ui.data_mut(|data| data.insert_temp(details_key(id), !open));
+    }
+    response
+}
+
 #[allow(clippy::too_many_arguments)]
 fn store_actions(
     app: &mut CometaApp,
@@ -854,22 +869,12 @@ fn store_actions(
     bytes: &'static [u8],
 ) {
     let enabled = ui.is_enabled() && app.library.job.is_none();
-    let toggle_drawer = |ui: &mut Ui| {
-        // El cajón vive en memoria de egui: alternar desde aquí.
-        let key = ui.make_persistent_id(("store-drawer", id));
-        ui.memory_mut(|m| {
-            let open = m.data.get_temp::<bool>(key).unwrap_or(false);
-            m.data.insert_temp(key, !open);
-        });
-    };
     if !have {
         let label = crate::i18n::text(format!("Descargar · {}", mb(w.bytes)));
         if widgets::pill_button(ui, &label, Kind::Primary, enabled).clicked() {
             app.library.download(w, false);
         }
-        if widgets::pill_button(ui, "Detalles", Kind::Ghost, true).clicked() {
-            toggle_drawer(ui);
-        }
+        details_button(ui, id);
         return;
     }
     if !current {
@@ -881,9 +886,7 @@ fn store_actions(
         if widgets::pill_button(ui, "Buscar actualización", Kind::Normal, enabled).clicked() {
             app.library.download(w, false);
         }
-        if widgets::pill_button(ui, "Detalles", Kind::Ghost, true).clicked() {
-            toggle_drawer(ui);
-        }
+        details_button(ui, id);
         return;
     }
     if model.spec.task == detect::Task::Detect
@@ -908,8 +911,7 @@ fn store_actions(
         app.library.download(w, false);
         return;
     }
-    if widgets::pill_button(ui, "Detalles", Kind::Ghost, true).clicked() {
-        toggle_drawer(ui);
+    if details_button(ui, id).clicked() {
         return;
     }
     if app.library.removing.contains(id) {
@@ -944,6 +946,45 @@ fn store_actions(
         None if live => last.ok_or_else(|| "Sin señal".to_owned()),
         None => demo_frame(bytes),
     });
+}
+
+#[test]
+fn nested_details_button_toggles_only_its_own_model_card() {
+    let ctx = egui::Context::default();
+    crate::theme::install(&ctx);
+    let frame = |events| {
+        let mut button = Rect::NOTHING;
+        let mut open = false;
+        let input = egui::RawInput {
+            events,
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            ui.add_enabled_ui(true, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+                    button = details_button(ui, "forest-crowns").rect;
+                });
+            });
+            open = details_open(ui, "forest-crowns");
+            assert!(!details_open(ui, "forest-fire"));
+        });
+        output.textures_delta.clear();
+        (button.center(), open)
+    };
+    let (pos, initial) = frame(vec![]);
+    assert!(!initial);
+    let click = |pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Default::default(),
+    };
+    for expected in [true, false] {
+        frame(vec![egui::Event::PointerMoved(pos), click(true)]);
+        assert_eq!(frame(vec![click(false)]).1, expected);
+        assert_eq!(frame(vec![]).1, expected);
+    }
 }
 
 fn trial(model: &Discovered, frame: &cometa_core::video::RgbFrame) -> Result<Trial, String> {

@@ -99,6 +99,83 @@ fn check_recordings(m: &Mission) {
 }
 
 #[test]
+fn overlapping_csvs_leave_ambiguous_clips_playable_on_their_own() {
+    let (dir, mut m) = fixture("overlap");
+    let original = m.csv_path.as_ref().unwrap();
+    fs::copy(original, dir.join("copia.CSV")).unwrap();
+    m.attach(&dir);
+    assert_eq!(m.videos.len(), 2);
+    assert_eq!(history(&dir).len(), 1);
+
+    let sibling = dir.join("oaks.csv");
+    fs::write(
+        &sibling,
+        include_bytes!("../../../../docs/examples/oaks.csv"),
+    )
+    .unwrap();
+    let mut oaks = Mission::csv(&sibling).unwrap();
+    assert_eq!(oaks.first(), m.first());
+    oaks.attach(&dir);
+    m.attach(&dir);
+    assert!(oaks.videos.is_empty() && m.videos.is_empty());
+    assert_eq!(oaks.reading_at(5.).unwrap().altitude, Some(7.2));
+    assert_eq!(m.reading_at(5.).unwrap().altitude, Some(5.));
+    let mut archive = history(&dir);
+    assert_eq!(archive.len(), 4);
+    for session in &mut archive {
+        session.attach(&dir);
+        assert_eq!(
+            session.clip_at(5., false).is_some(),
+            session.standalone.is_some()
+        );
+    }
+
+    // A sibling covering only the first clip must not hide the second.
+    fs::write(&sibling, format!("ts,alt_m\n{EPOCH},11\n")).unwrap();
+    m.attach(&dir);
+    assert!(m.clip_at(5., false).is_none());
+    assert!(m.clip_at(18., false).is_some());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn explicit_owner_wins_and_orphan_is_not_claimed_by_a_csv() {
+    let (dir, mut m) = fixture("owners");
+    for (clip, owner) in m.videos.iter().zip(["flight-A", "flight-B"]) {
+        let path = clip
+            .primary()
+            .unwrap()
+            .path
+            .parent()
+            .unwrap()
+            .join("timeline.jsonl");
+        let rows = fs::read_to_string(&path).unwrap();
+        fs::write(
+            &path,
+            rows.replace("{", &format!("{{\"journal_id\":\"{owner}\",")),
+        )
+        .unwrap();
+    }
+    let journal = serde_json::json!({"id":"flight-A", "source":"TEST", "samples":m.samples});
+    fs::create_dir(dir.join("missions")).unwrap();
+    fs::write(dir.join("missions/flight-A.json"), journal.to_string()).unwrap();
+    m.attach(&dir);
+    assert!(m.videos.is_empty());
+    let mut archive = history(&dir);
+    assert_eq!(archive.len(), 3);
+    let owner = archive.iter_mut().find(|s| s.id == "flight-A").unwrap();
+    owner.attach(&dir);
+    assert_eq!(owner.videos.len(), 1);
+    assert!(owner.clip_at(5., false).is_some());
+    assert!(owner.clip_at(18., false).is_none());
+    let orphan = archive.iter_mut().find(|s| s.standalone.is_some()).unwrap();
+    orphan.attach(&dir);
+    assert_eq!(orphan.first(), (EPOCH + 15) as f64);
+    assert!(orphan.clip_at(3., false).is_some());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn paired_clips_use_presentation_time_and_clear_late_frames() {
     let (dir, m) = fixture("paired");
     check_recordings(&m);

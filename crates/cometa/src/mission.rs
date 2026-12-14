@@ -213,8 +213,22 @@ impl Mission {
         // sampled second, even when their timestamp crosses a second boundary.
         let between = |v: f64| v >= self.first().floor() && v < self.last() + 1.;
         let mut photos = vec![];
-        let mut videos: Vec<_> = Recording::all(root)
-            .filter(|v| v.belongs(self))
+        let mut recordings: Vec<_> = Recording::all(root).filter(|v| v.belongs(self)).collect();
+        // An older clip has no owner. Only use its clock if exactly one
+        // distinct session fits. Check siblings once, before probing any MP4.
+        // A normal recording with a journal ID needs no extra archive scan.
+        if recordings.iter().any(Recording::needs_time_match) {
+            for other in telemetry(root, self.csv_path.as_deref()) {
+                if other.id != self.id {
+                    recordings.retain(|v| !v.belongs(&other));
+                    if !recordings.iter().any(Recording::needs_time_match) {
+                        break;
+                    }
+                }
+            }
+        }
+        let mut videos: Vec<_> = recordings
+            .into_iter()
             .map(|r| r.open(self.first()))
             .collect();
         for entry in entries(root) {
@@ -285,35 +299,39 @@ fn read_json<T: serde::de::DeserializeOwned>(p: &Path) -> Option<T> {
     serde_json::from_slice(&std::fs::read(p).ok()?).ok()
 }
 
-pub fn history(root: &Path) -> Vec<Mission> {
-    let mut list = vec![];
-    for p in entries(&root.join("missions")) {
-        if p.extension().is_none_or(|ext| ext != "json") {
-            continue;
+// Stream sibling data during attachment so checking a folder does not
+// duplicate the full in-memory journal. Content-identical CSVs share an ID.
+fn telemetry(root: &Path, skip_csv: Option<&Path>) -> impl Iterator<Item = Mission> {
+    let journals = entries(&root.join("missions")).filter_map(|p| {
+        if p.extension().is_none_or(|ext| ext != "json") || !p.is_file() {
+            return None;
         }
-        if let Some(mut mission) = read_json::<Mission>(&p).filter(|m| {
+        let mut mission = read_json::<Mission>(&p).filter(|m| {
             !m.samples.is_empty()
                 && m.id.starts_with("flight-")
                 && p.file_stem().and_then(|s| s.to_str()) == Some(&m.id)
-        }) {
-            mission.skipped = replay::validate(&mut mission.samples);
-            if !mission.samples.is_empty() {
-                list.push(mission);
-            }
-        }
-    }
+        })?;
+        mission.skipped = replay::validate(&mut mission.samples);
+        (!mission.samples.is_empty()).then_some(mission)
+    });
     let mut files: Vec<_> = entries(root)
-        .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("csv")))
+        .filter(|p| Some(p.as_path()) != skip_csv)
+        .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("csv")) && p.is_file())
         .collect();
     files.sort();
+    journals.chain(files.into_iter().filter_map(|p| Mission::csv(&p)))
+}
+
+pub fn history(root: &Path) -> Vec<Mission> {
     let mut seen = std::collections::HashSet::new();
-    for p in files {
-        if let Some(m) = Mission::csv(&p).filter(|m| seen.insert(m.id.clone())) {
-            list.push(m);
-        }
-    }
+    let mut list: Vec<_> = telemetry(root, None)
+        .filter(|m| seen.insert(m.id.clone()))
+        .collect();
+    let sessions = list.len();
     for recording in Recording::all(root) {
-        if !list.iter().any(|m| recording.belongs(m)) {
+        // Keep ambiguous and orphaned recordings accessible independently.
+        let mut matches = list[..sessions].iter().filter(|m| recording.belongs(m));
+        if matches.next().is_none() || (recording.needs_time_match() && matches.next().is_some()) {
             list.push(recording.standalone());
         }
     }

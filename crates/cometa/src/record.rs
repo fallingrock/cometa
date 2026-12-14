@@ -215,7 +215,8 @@ fn encode(
         .format("video-%Y%m%d-%H%M%S-%3f")
         .to_string();
     std::fs::create_dir_all(&root)?;
-    recover_partials(&root);
+    // History reads .partial recordings directly. Only finalize the folder
+    // this encoder created, never a recovered or concurrently written clip.
     let dir = root.join(format!("{name}.partial"));
     std::fs::create_dir(&dir)?;
     let mut plain = Writer::new(&dir.join("clean.mp4"), w, h)?;
@@ -255,22 +256,6 @@ fn encode(
         return Err("Cambio de resolución · Se guardó el tramo anterior".into());
     }
     Ok((target, dropped))
-}
-
-/// A recording cut by a crash or a dead battery stays as `video-….partial`; its
-/// fragmented MP4s still play, so give it its final name and the flight lists it.
-fn recover_partials(root: &std::path::Path) {
-    let Ok(entries) = std::fs::read_dir(root) else {
-        return;
-    };
-    for e in entries.flatten() {
-        let name = e.file_name().to_string_lossy().into_owned();
-        if let Some(stem) = name.strip_suffix(".partial") {
-            if stem.starts_with("video-") && !root.join(stem).exists() {
-                let _ = std::fs::rename(e.path(), root.join(stem));
-            }
-        }
-    }
 }
 
 struct Painter<'a> {
@@ -415,12 +400,7 @@ mod tests {
         s.osd.as_mut().unwrap().sats = 0;
         assert_eq!(fix(&s), None);
     }
-    #[test]
-    fn mp4_tracks_share_a_single_clock_and_metadata() {
-        let dir = std::env::var_os("COMETA_PAIR_TEST").map(PathBuf::from);
-        let root = dir.clone().unwrap_or_else(|| {
-            std::env::temp_dir().join(format!("cometa-pair-{}", std::process::id()))
-        });
+    fn test_pairs() -> mpsc::Receiver<Pair> {
         let (tx, rx) = mpsc::channel();
         let f = Arc::new(cometa_core::demo::gradient_frame(640, 360));
         for n in 0..24 {
@@ -457,8 +437,37 @@ mod tests {
             })
             .unwrap();
         }
-        drop(tx);
-        let (path, _) = encode(root.clone(), rx).unwrap();
+        rx
+    }
+    #[test]
+    fn starting_a_recording_preserves_other_partial_folders_and_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let (first, _) = encode(root.to_owned(), test_pairs()).unwrap();
+        let partial = root.join("video-20261012-090115-000.partial");
+        std::fs::rename(first, &partial).unwrap();
+        let file = root.join("video-notes.partial");
+        std::fs::write(&file, "keep").unwrap();
+
+        let (next, _) = encode(root.to_owned(), test_pairs()).unwrap();
+        assert!(next.join("clean.mp4").is_file());
+        assert!(partial.join("clean.mp4").is_file());
+        assert_eq!(std::fs::read_to_string(file).unwrap(), "keep");
+        let mut archive = crate::mission::history(root);
+        assert_eq!(archive.len(), 2);
+        for session in &mut archive {
+            session.attach(root);
+            let (clip, track) = session.clip_at(0., false).unwrap();
+            assert_eq!(clip.partial, track.path.starts_with(&partial));
+        }
+    }
+    #[test]
+    fn mp4_tracks_share_a_single_clock_and_metadata() {
+        let dir = std::env::var_os("COMETA_PAIR_TEST").map(PathBuf::from);
+        let root = dir.clone().unwrap_or_else(|| {
+            std::env::temp_dir().join(format!("cometa-pair-{}", std::process::id()))
+        });
+        let (path, _) = encode(root.clone(), test_pairs()).unwrap();
         let lines = std::fs::read_to_string(path.join("timeline.jsonl")).unwrap();
         assert_eq!(lines.lines().count(), 24);
         assert!(lines.contains("\"pts_ms\":970"));

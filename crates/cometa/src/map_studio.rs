@@ -216,7 +216,7 @@ impl BaseStyle {
 type MosaicJob = (Arc<Transfer>, JoinHandle<Result<usize, String>>);
 type QuickSheetJob = (Arc<Transfer>, JoinHandle<Result<Sheet, String>>);
 type DemJob = (Arc<Transfer>, JoinHandle<Result<PathBuf, String>>);
-type ReliefJob = JoinHandle<(PathBuf, View, Result<image::RgbaImage, String>)>;
+type ReliefJob = JoinHandle<(u64, View, Result<image::RgbaImage, String>)>;
 type ProfileJob = JoinHandle<Result<TerrainProfile, String>>;
 struct DemPack {
     path: PathBuf,
@@ -282,6 +282,7 @@ pub struct MapStudio {
     dem_store: Option<DemStore>,
     dem_packs: Vec<DemPack>,
     dem_active_idx: usize,
+    dem_generation: u64,
     relief_tex: Option<(View, TextureHandle)>,
     relief_job: Option<ReliefJob>,
     /// Análisis forestal 1-clic
@@ -364,6 +365,7 @@ impl Default for MapStudio {
             dem_store,
             dem_packs,
             dem_active_idx,
+            dem_generation: 0,
             relief_tex: None,
             relief_job: None,
             forest_job: None,
@@ -464,6 +466,8 @@ impl MapStudio {
             return;
         };
         self.dem_active_idx = index;
+        // A repaired package can replace the active file at the very same path.
+        self.dem_generation = self.dem_generation.wrapping_add(1);
         self.relief_tex = None;
         self.dem_store = match DemStore::open(&pack.path) {
             Ok(store) => {
@@ -731,12 +735,7 @@ fn poll_studio(app: &mut CometaApp, ctx: &egui::Context, home_fix: Option<[f64; 
     {
         if let Some(handle) = app.map_studio.relief_job.take() {
             match handle.join() {
-                Ok((path, _, _))
-                    if app
-                        .map_studio
-                        .dem_store
-                        .as_ref()
-                        .is_none_or(|s| s.path() != path) => {}
+                Ok((generation, _, _)) if generation != app.map_studio.dem_generation => {}
                 Ok((_, view, Ok(rgba))) => {
                     let size = [rgba.width() as usize, rgba.height() as usize];
                     let tex = ctx.load_texture(
@@ -916,7 +915,9 @@ fn draw_canvas(
             let m = screen_to_merc(pos, rect, center, span);
             let [lat, lon] = atlas::unproject(m);
             let alt_m = app.map_studio.default_wp_alt;
-            if app.map_studio.active_plan.waypoints.len() < mission_plan::MAX_WAYPOINTS {
+            if !(-180.0..=180.0).contains(&lon) || !(-90.0..=90.0).contains(&lat) {
+                app.map_studio.error = "Fuera de cobertura".into();
+            } else if app.map_studio.active_plan.waypoints.len() < mission_plan::MAX_WAYPOINTS {
                 app.map_studio.active_plan.waypoints.push(Waypoint {
                     lat,
                     lon,
@@ -1017,10 +1018,11 @@ fn draw_canvas(
                     height: (view.height as f64 / ratio).round().max(1.) as u32,
                     ..view
                 };
+                let generation = app.map_studio.dem_generation;
                 app.map_studio.relief_job = Some(std::thread::spawn(move || {
                     let res = DemStore::open(&dem_path)
                         .and_then(|mut s| dem::render_relief(&rview, &mut s));
-                    (dem_path, rview, res)
+                    (generation, rview, res)
                 }));
             }
             if let Some((rv, tex)) = &app.map_studio.relief_tex {
@@ -1151,6 +1153,11 @@ fn draw_canvas(
             placed_labels.push(box_r);
             painter.rect_filled(box_r, CornerRadius::same(RADIUS_SM), HUD_PANEL);
             painter.galley(box_r.min + pad, galley, *color);
+        }
+    }
+    if app.map_studio.mode == StudioMode::Explore {
+        if let Some(cursor) = app.missions.replay_cursor() {
+            cursor.paint(&painter, rect, center, span);
         }
     }
 }
@@ -1667,6 +1674,7 @@ fn draw_dock(
 }
 
 fn dock_explore(app: &mut CometaApp, ui: &mut Ui) {
+    app.missions.replay_controls(ui);
     ui.label(
         RichText::new(t("Buscar lugar"))
             .font(head(FONT_SUB))
@@ -2103,6 +2111,14 @@ fn draw_profile(ui: &mut Ui, studio: &MapStudio, has_home: bool) {
             )))
             .font(head(FONT_SMALL))
             .color(RED),
+        );
+    }
+    if let (Some(store), Some(first)) = (&studio.dem_store, studio.active_plan.waypoints.first()) {
+        let resolution = store.resolution_m_per_px(first.lat);
+        ui.label(
+            RichText::new(format!("DEM · WP1 · ≈ {resolution:.1} m/px"))
+                .font(mono(FONT_LABEL))
+                .color(MUT),
         );
     }
     ui.label(

@@ -2042,9 +2042,12 @@ fn settings_update(app: &mut CometaApp, ui: &mut Ui) {
         );
         if let UpdateState::Available(r) = &state {
             if !r.notes.trim().is_empty() {
-                egui::CollapsingHeader::new(format!("Novedades de la {}", r.version))
-                    .default_open(true)
-                    .show(ui, |ui| markdown_lines(ui, &r.notes));
+                egui::CollapsingHeader::new(crate::i18n::text(format!(
+                    "Novedades de la {}",
+                    r.version
+                )))
+                .default_open(true)
+                .show(ui, |ui| markdown_lines(ui, &r.notes));
             }
         }
         let busy = matches!(
@@ -2095,7 +2098,12 @@ fn settings_update(app: &mut CometaApp, ui: &mut Ui) {
                 }
             }
         });
-        let note = if !cfg!(windows) {
+        #[cfg(target_os = "macos")]
+        ui.hyperlink_to(
+            crate::i18n::t("Cómo actualizar Cometa en Mac"),
+            "https://github.com/josete734/cometa/blob/main/docs/macos.md",
+        );
+        let note = if !cfg!(windows) && !cfg!(target_os = "macos") {
             Some("Las releases traen el exe de Windows; aquí se compila desde el repo.")
         } else if blocked && matches!(state, UpdateState::Available(_) | UpdateState::Installed(_))
         {
@@ -3833,7 +3841,7 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
                 Kind::Normal,
                 FONT_SMALL,
                 0.0,
-                app.last_rgb.is_some() && app.demo.is_none(),
+                app.camera_frame().is_some(),
             )
             .on_disabled_hover_text(crate::i18n::t("Requiere vídeo real"))
             .clicked()

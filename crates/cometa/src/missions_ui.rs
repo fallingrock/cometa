@@ -15,6 +15,12 @@ const MASTER_BREAK: f32 = 1020.0;
 
 /// Página Historial completa (maestro-detalle responsivo).
 pub fn history(app: &mut CometaApp, ui: &mut Ui) {
+    if app.missions.stale_csv {
+        ui.colored_label(
+            AMB,
+            t("El CSV cambió o ya no está disponible. Vuelve a abrirlo."),
+        );
+    }
     if app.journal.live.is_none() {
         app.missions.following = false;
     }

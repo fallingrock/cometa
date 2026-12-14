@@ -202,9 +202,30 @@ impl MissionPlan {
         profile
     }
 
+    // Export can run before saving a plan. Check the same geographic bounds
+    // and reject invalid XML or numeric data before replacing an older export.
+    fn export_origin(&self, origin_m: Option<f64>) -> Result<Option<f64>, String> {
+        self.validate()?;
+        let origin = origin_m.filter(|h| h.is_finite());
+        if self.waypoints.is_empty()
+            || self
+                .waypoints
+                .iter()
+                .any(|wp| !(origin.unwrap_or(0.) + wp.alt_m).is_finite())
+            || self.name.chars().any(|c| {
+                (c < ' ' && !matches!(c, '\t' | '\n' | '\r'))
+                    || matches!(c, '\u{fffe}' | '\u{ffff}')
+            })
+        {
+            return Err("Plan no válido".into());
+        }
+        Ok(origin)
+    }
+
     /// The GPX elevation field is optional. Always preserve the original
     /// relative height in a namespaced extension, including on 2D export.
     pub fn export_gpx(&self, path: &Path, origin_m: Option<f64>) -> Result<PathBuf, String> {
+        let origin_m = self.export_origin(origin_m)?;
         let mut out = String::from(
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
              <gpx version=\"1.1\" creator=\"Cometa\" xmlns=\"http://www.topografix.com/GPX/1/1\" xmlns:cometa=\"https://josete734.github.io/cometa/gpx/1\">\n",
@@ -215,12 +236,16 @@ impl MissionPlan {
         ));
         for (i, wp) in self.waypoints.iter().enumerate() {
             let ele = origin_m
-                .filter(|h| h.is_finite())
                 .map(|h| format!("<ele>{:.2}</ele>", h + wp.alt_m))
                 .unwrap_or_default();
+            // GPX 1.1 uses [-180, 180). Canonicalise *after* rounding.
+            let mut lon = format!("{:.7}", wp.lon);
+            if lon == "180.0000000" {
+                lon.insert(0, '-');
+            }
             out.push_str(&format!(
-                "    <rtept lat=\"{:.7}\" lon=\"{:.7}\">{ele}<name>WP{}</name><extensions><cometa:relativeHeightM>{}</cometa:relativeHeightM></extensions></rtept>\n",
-                wp.lat,wp.lon,i+1,wp.alt_m
+                "    <rtept lat=\"{:.7}\" lon=\"{lon}\">{ele}<name>WP{}</name><extensions><cometa:relativeHeightM>{}</cometa:relativeHeightM></extensions></rtept>\n",
+                wp.lat,i+1,wp.alt_m
             ));
         }
         out.push_str("  </rte>\n</gpx>\n");
@@ -230,7 +255,7 @@ impl MissionPlan {
 
     /// Export a ground track when the elevation at the origin is unknown.
     pub fn export_kml(&self, path: &Path, origin_m: Option<f64>) -> Result<PathBuf, String> {
-        let origin_m = origin_m.filter(|h| h.is_finite());
+        let origin_m = self.export_origin(origin_m)?;
         let mode = if origin_m.is_some() {
             "absolute"
         } else {
@@ -287,16 +312,21 @@ pub fn import_gpx(text: &str) -> Result<Vec<Waypoint>, String> {
         let mut rest = text;
         while let Some(pos) = rest.find(&format!("<{tag}")) {
             let head_start = pos + 1 + tag.len();
-            let Some(head_end) = rest[head_start..].find('>') else {
-                break;
-            };
+            let head_end = rest[head_start..]
+                .find('>')
+                .ok_or("Puntos GPX no válidos")?;
             let head = &rest[head_start..head_start + head_end];
+            // An empty point cannot borrow the relative height of its successor.
+            if head.trim_end().ends_with('/') {
+                return Err("Falta la altura relativa al origen".into());
+            }
             let body = &rest[head_start + head_end + 1..];
             let close = format!("</{tag}>");
-            let Some(close_pos) = body.find(&close) else {
-                break;
-            };
+            let close_pos = body.find(&close).ok_or("Puntos GPX no válidos")?;
             let element = &body[..close_pos];
+            if element.contains(&format!("<{tag}")) {
+                return Err("Puntos GPX no válidos".into());
+            }
             if let (Some(Ok(lat)), Some(Ok(lon))) = (attr(head, "lat"), attr(head, "lon")) {
                 let relative = element
                     .split_once("<cometa:relativeHeightM>")
@@ -317,6 +347,8 @@ pub fn import_gpx(text: &str) -> Result<Vec<Waypoint>, String> {
                     hold_s: 0.0,
                     photo: false,
                 });
+            } else {
+                return Err("Puntos GPX no válidos".into());
             }
             rest = &body[close_pos + close.len()..];
         }
@@ -560,6 +592,56 @@ mod tests {
         // Errores: polígono degenerado y separación imposible.
         assert!(generate_survey_grid(&[[41.5, 2.1], [41.501, 2.1]], 50., 0., 60.).is_err());
         assert!(generate_survey_grid(&square_300(), 0., 0., 60.).is_err());
+    }
+
+    #[test]
+    fn exports_validate_unsaved_plans_and_canonicalise_gpx_at_the_dateline() {
+        let dir = tempfile::tempdir().unwrap();
+        let gpx = dir.path().join("route.gpx");
+        let kml = dir.path().join("route.kml");
+        let waypoints = [180., 179.99999999, -180., 179.9999999]
+            .into_iter()
+            .map(|lon| Waypoint {
+                lat: 1.,
+                lon,
+                alt_m: 25.,
+                hold_s: 0.,
+                photo: false,
+            })
+            .collect();
+        let mut plan = MissionPlan::new("Dateline", waypoints, 5., 40.);
+        plan.export_gpx(&gpx, None).unwrap();
+        plan.export_kml(&kml, None).unwrap();
+        let original = std::fs::read_to_string(&gpx).unwrap();
+        let original_kml = std::fs::read_to_string(&kml).unwrap();
+        let parsed = import_gpx(&original).unwrap();
+        assert_eq!(
+            parsed.iter().map(|p| p.lon).collect::<Vec<_>>(),
+            [-180., -180., -180., 179.9999999]
+        );
+        assert_eq!(plan.waypoints[0].lon, 180.);
+        for (lat, lon, alt) in [(0., 180.1, 25.), (-91., 10., 25.), (0., 0., f64::NAN)] {
+            plan.waypoints[0].lat = lat;
+            plan.waypoints[0].lon = lon;
+            plan.waypoints[0].alt_m = alt;
+            assert!(plan.export_gpx(&gpx, None).is_err());
+            assert!(plan.export_kml(&kml, None).is_err());
+        }
+        plan.waypoints[0].alt_m = 25.;
+        plan.name.push('\0');
+        assert!(plan.export_gpx(&gpx, None).is_err());
+        assert!(plan.export_kml(&kml, None).is_err());
+        assert_eq!(std::fs::read_to_string(gpx).unwrap(), original);
+        assert_eq!(std::fs::read_to_string(kml).unwrap(), original_kml);
+    }
+
+    #[test]
+    fn gpx_never_pairs_a_missing_height_with_the_next_point() {
+        let second = r#"<rtept lat="3" lon="4"><extensions><cometa:relativeHeightM>35</cometa:relativeHeightM></extensions></rtept>"#;
+        assert_eq!(import_gpx(second).unwrap()[0].alt_m, 35.);
+        for first in [r#"<rtept lat="1" lon="2"/>"#, r#"<rtept lat="1" lon="2">"#] {
+            assert!(import_gpx(&format!("{first}{second}")).is_err());
+        }
     }
 
     #[test]
