@@ -409,8 +409,10 @@ pub fn pair_and_get_wifi(
                     out = Err(e.msg().to_string());
                     // Se cierra ESTA sesión ya, no cuando la sustituya la siguiente:
                     // si no, el Neo queda con un GATT abierto durante el reintento.
-                    if let Ok(l) = link.lock() {
-                        l.stop();
+                    if let Some(link) = link_holder.take() {
+                        if let Ok(l) = link.lock() {
+                            l.stop();
+                        }
                     }
                     if idx + 1 < candidates.len() {
                         emit(&on_status, "ble_retry", "BLE: probando otro candidato...");
