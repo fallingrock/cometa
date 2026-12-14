@@ -104,6 +104,7 @@ impl DroneDriver for CrsfDriver {
             rth: false,
             gimbal: false,
             recording: false,
+            mission_upload: false,
         }
     }
 

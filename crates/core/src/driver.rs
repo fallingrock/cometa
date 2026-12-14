@@ -34,6 +34,8 @@ pub struct Capabilities {
     pub gimbal: bool,
     /// Grabación de vídeo desde el stream crudo (REC).
     pub recording: bool,
+    /// Subida de misiones de waypoints (MAVLink MISSION_ITEM_INT).
+    pub mission_upload: bool,
 }
 
 /// Un driver de dron: fábrica de sesiones de vuelo con la misma forma que
@@ -146,6 +148,16 @@ pub trait DriverSession: Send {
     /// Eventos del D-pad acumulados por el mando.
     fn drain_dpad(&self) -> Vec<String> {
         Vec::new()
+    }
+
+    /// Sube una misión de waypoints al autopiloto (solo en tierra y desarmado).
+    /// Devuelve un canal que entrega `Ok(cantidad)` al recibir `MISSION_ACK`
+    /// aceptado, o `Err(motivo)` si falla o expira.
+    fn upload_mission(
+        &self,
+        _waypoints: &[crate::mission_plan::Waypoint],
+    ) -> Result<std::sync::mpsc::Receiver<Result<usize, String>>, String> {
+        Err("Este dron no soporta subida de misiones".into())
     }
 }
 

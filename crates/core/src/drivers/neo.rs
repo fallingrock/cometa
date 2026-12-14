@@ -1111,6 +1111,7 @@ impl crate::driver::DroneDriver for NeoDriver {
             rth: true,
             gimbal: true,
             recording: true,
+            mission_upload: false,
         }
     }
 

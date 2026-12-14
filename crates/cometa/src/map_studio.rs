@@ -1,0 +1,1949 @@
+//! Estudio de Mapas a pantalla completa: visor 100 % viewport con mosaicos 4K/8K,
+//! caché LRU GPU (≤ 256 MB / 8 hojas), relieve DEM local, comparador A/B de cortina,
+//! planificador de misiones con perfil de elevación + subida MAVLink y análisis forestal.
+use crate::app::{open_path, CometaApp};
+use crate::i18n::t;
+use crate::mission::Mission;
+use crate::offline;
+use crate::theme::*;
+use crate::widgets::{self, Kind};
+use cometa_core::atlas::{
+    self,
+    cartography::View,
+    dem::{self, DemStore, ProfilePoint},
+    mosaic::{self, MosaicPlan},
+    packs::{Area, WORLD},
+    Layer, Point, Sheet, SheetFormat,
+};
+use cometa_core::cred;
+use cometa_core::forest::{self, report as forest_report, FlightAnalysis, TileBoxes};
+use cometa_core::mission_plan::{self, ClearanceWarning, MissionPlan, Waypoint};
+use cometa_core::transfer::Transfer;
+use egui::{
+    Align2, Color32, CornerRadius, Pos2, Rect, RichText, ScrollArea, Sense, Stroke, TextureHandle,
+    Ui, UiBuilder, Vec2,
+};
+use egui_plot::{Line, Plot, PlotPoints};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::{Path, PathBuf};
+use std::sync::{mpsc, Arc};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+const DOCK_W: f32 = 340.0;
+const TOP_BAR_H: f32 = 54.0;
+const MAX_TEX_BYTES: usize = 256 * 1024 * 1024;
+const MAX_TEX_SHEETS: usize = 8;
+
+/// Fuente mono embebida para etiquetar copas y leyenda en el PNG de vigor forestal.
+const FOREST_FONT: &[u8] = include_bytes!("../assets/fonts/GeistMono-SemiBold.ttf");
+
+/// Modos del dock derecho del Estudio de Mapas.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum StudioMode {
+    #[default]
+    Explore,
+    Download,
+    Plan,
+    Compare,
+    Forest,
+}
+
+impl StudioMode {
+    pub const ALL: [Self; 5] = [
+        Self::Explore,
+        Self::Download,
+        Self::Plan,
+        Self::Compare,
+        Self::Forest,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Explore => "Explorar",
+            Self::Download => "Descargar",
+            Self::Plan => "Planificar",
+            Self::Compare => "Comparar",
+            Self::Forest => "Bosque",
+        }
+    }
+}
+
+struct CachedTex {
+    sheet: Sheet,
+    tex: TextureHandle,
+    bytes: usize,
+}
+
+type SheetLoadMsg = (String, Result<(Sheet, image::RgbImage), String>);
+
+/// Caché LRU de texturas de hojas ortofoto en GPU (máx. 8 hojas y ≤ 256 MB).
+struct SheetTextureCache {
+    entries: HashMap<String, CachedTex>,
+    order: VecDeque<String>,
+    total_bytes: usize,
+    inflight: HashSet<String>,
+    tx: mpsc::Sender<SheetLoadMsg>,
+    rx: mpsc::Receiver<SheetLoadMsg>,
+}
+
+impl Default for SheetTextureCache {
+    fn default() -> Self {
+        let (tx, rx) = mpsc::channel();
+        Self {
+            entries: HashMap::new(),
+            order: VecDeque::new(),
+            total_bytes: 0,
+            inflight: HashSet::new(),
+            tx,
+            rx,
+        }
+    }
+}
+
+impl SheetTextureCache {
+    fn poll(&mut self, ctx: &egui::Context) -> bool {
+        let mut changed = false;
+        let max_side = ctx.input(|i| i.max_texture_side).max(1024) as u32;
+        while let Ok((key, res)) = self.rx.try_recv() {
+            self.inflight.remove(&key);
+            if let Ok((sheet, img)) = res {
+                let (w, h, raw) = fit_rgb(img, max_side);
+                let bytes = w * h * 4;
+                let opts = egui::TextureOptions::LINEAR
+                    .with_mipmap_mode(Some(egui::TextureFilter::Linear));
+                let tex = ctx.load_texture(
+                    format!("studio-sheet-{key}"),
+                    egui::ColorImage::from_rgb([w, h], &raw),
+                    opts,
+                );
+                self.insert(key, CachedTex { sheet, tex, bytes });
+                changed = true;
+            }
+        }
+        if !self.inflight.is_empty() {
+            ctx.request_repaint_after(Duration::from_millis(60));
+        }
+        changed
+    }
+
+    fn insert(&mut self, key: String, item: CachedTex) {
+        if let Some(prev) = self.entries.remove(&key) {
+            self.total_bytes = self.total_bytes.saturating_sub(prev.bytes);
+            self.order.retain(|k| k != &key);
+        }
+        while (self.entries.len() >= MAX_TEX_SHEETS
+            || self.total_bytes + item.bytes > MAX_TEX_BYTES)
+            && !self.order.is_empty()
+        {
+            if let Some(old) = self.order.pop_front() {
+                if let Some(removed) = self.entries.remove(&old) {
+                    self.total_bytes = self.total_bytes.saturating_sub(removed.bytes);
+                }
+            }
+        }
+        self.total_bytes += item.bytes;
+        self.order.push_back(key.clone());
+        self.entries.insert(key, item);
+    }
+
+    fn request(&mut self, sheet: &Sheet, root: &Path) {
+        let key = sheet.cache_key();
+        if self.entries.contains_key(&key) {
+            self.touch(&key);
+            return;
+        }
+        if self.inflight.contains(&key) || self.inflight.len() >= 3 {
+            return;
+        }
+        self.inflight.insert(key.clone());
+        let s = sheet.clone();
+        let dir = root.to_path_buf();
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let res = s.cached(&dir).map(|rgb| (s, rgb));
+            let _ = tx.send((key, res));
+        });
+    }
+
+    fn touch(&mut self, key: &str) {
+        if let Some(pos) = self.order.iter().position(|k| k == key) {
+            if let Some(k) = self.order.remove(pos) {
+                self.order.push_back(k);
+            }
+        }
+    }
+
+    fn get(&self, key: &str) -> Option<&CachedTex> {
+        self.entries.get(key)
+    }
+
+    fn evict(&mut self, key: &str) {
+        if let Some(prev) = self.entries.remove(key) {
+            self.total_bytes = self.total_bytes.saturating_sub(prev.bytes);
+            self.order.retain(|k| k != key);
+        }
+    }
+}
+
+type MosaicJob = (Arc<Transfer>, JoinHandle<Result<usize, String>>);
+type DemJob = (Arc<Transfer>, JoinHandle<Result<PathBuf, String>>);
+type ReliefJob = JoinHandle<(View, Result<image::RgbaImage, String>)>;
+type ForestJob = JoinHandle<Result<(FlightAnalysis, PathBuf, image::RgbImage), String>>;
+
+/// Estado completo del Estudio de Mapas a pantalla completa.
+pub struct MapStudio {
+    pub open: bool,
+    pub mode: StudioMode,
+    pub dock_open: bool,
+    pub show_mosaic: bool,
+    pub show_relief: bool,
+    pub relief_opacity: f32,
+    pub split_x: f32,
+    pub compare_a: Option<String>,
+    pub compare_b: Option<String>,
+    /// Cursor en WGS84 [lat, lon] para la barra de estado inferior.
+    cursor_wgs: Option<Point>,
+    /// Plan de misión activo (compartido con el minimapa del HUD).
+    pub active_plan: MissionPlan,
+    pub saved_plans: Vec<MissionPlan>,
+    pub default_wp_alt: f64,
+    pub grid_spacing_m: f64,
+    pub grid_heading_deg: f64,
+    pub clearance_margin_m: f64,
+    pub clearance_warnings: Vec<ClearanceWarning>,
+    pub profile: Vec<ProfilePoint>,
+    pub plan_add_on_click: bool,
+    pub confirm_mavlink_upload: bool,
+    pub upload_rx: Option<mpsc::Receiver<Result<usize, String>>>,
+    /// Mosaico multi-hoja
+    pub mosaic_cell_span: f64,
+    pub mosaic_plan: Option<MosaicPlan>,
+    mosaic_job: Option<MosaicJob>,
+    /// DEM local
+    pub dem_zoom: u8,
+    dem_job: Option<DemJob>,
+    dem_store: Option<DemStore>,
+    dem_packs: Vec<PathBuf>,
+    dem_active_idx: usize,
+    relief_tex: Option<(View, TextureHandle)>,
+    relief_job: Option<ReliefJob>,
+    /// Análisis forestal 1-clic
+    forest_job: Option<ForestJob>,
+    forest_result: Option<(FlightAnalysis, PathBuf)>,
+    forest_tex: Option<(Sheet, TextureHandle)>,
+    /// Caché GPU LRU de hojas
+    tex_cache: SheetTextureCache,
+    /// Notificaciones locales del estudio
+    pub note: String,
+    pub error: String,
+    confirm_delete: Option<String>,
+}
+
+impl Default for MapStudio {
+    fn default() -> Self {
+        let initial_mode = if crate::preview_panel("map-compare") {
+            StudioMode::Compare
+        } else if crate::preview_panel("map-plan") {
+            StudioMode::Plan
+        } else if crate::preview_panel("map-forest") {
+            StudioMode::Forest
+        } else {
+            StudioMode::Explore
+        };
+        let open = crate::preview_panel("map-full")
+            || crate::preview_panel("map-compare")
+            || crate::preview_panel("map-plan")
+            || crate::preview_panel("map-forest");
+        let saved_plans = MissionPlan::load_all(&cred::flights_dir());
+        let active_plan = saved_plans
+            .last()
+            .cloned()
+            .unwrap_or_else(|| MissionPlan::new("Misión 1", Vec::new(), 5.0, 40.0));
+        let maps_dir = cred::config_dir().join("maps");
+        let dem_packs = list_dem_packs(&maps_dir);
+        let dem_store = dem_packs.first().and_then(|p| DemStore::open(p).ok());
+        Self {
+            open,
+            mode: initial_mode,
+            dock_open: true,
+            show_mosaic: true,
+            show_relief: false,
+            relief_opacity: 0.45,
+            split_x: 0.5,
+            compare_a: None,
+            compare_b: None,
+            cursor_wgs: None,
+            active_plan,
+            saved_plans,
+            default_wp_alt: 35.0,
+            grid_spacing_m: 40.0,
+            grid_heading_deg: 0.0,
+            clearance_margin_m: 15.0,
+            clearance_warnings: Vec::new(),
+            profile: Vec::new(),
+            plan_add_on_click: true,
+            confirm_mavlink_upload: false,
+            upload_rx: None,
+            mosaic_cell_span: 1500.0,
+            mosaic_plan: None,
+            mosaic_job: None,
+            dem_zoom: 11,
+            dem_job: None,
+            dem_store,
+            dem_packs,
+            dem_active_idx: 0,
+            relief_tex: None,
+            relief_job: None,
+            forest_job: None,
+            forest_result: None,
+            forest_tex: None,
+            tex_cache: SheetTextureCache::default(),
+            note: String::new(),
+            error: String::new(),
+            confirm_delete: None,
+        }
+    }
+}
+
+impl Drop for MapStudio {
+    fn drop(&mut self) {
+        if let Some((tx, _)) = self.mosaic_job.take() {
+            tx.cancel();
+        }
+        if let Some((tx, _)) = self.dem_job.take() {
+            tx.cancel();
+        }
+    }
+}
+
+impl MapStudio {
+    pub fn open_with(&mut self, mode: StudioMode) {
+        self.open = true;
+        self.mode = mode;
+        self.dock_open = true;
+    }
+
+    pub fn toggle(&mut self) {
+        self.open = !self.open;
+    }
+
+    /// Elevación MSL en (lat, lon) si hay DEM local cargado.
+    pub fn elevation_m(&mut self, lat: f64, lon: f64) -> Option<f64> {
+        let store = self.dem_store.as_mut()?;
+        let e = store.elevation_m(lat, lon);
+        (e.is_finite() && e != 0.0).then_some(e)
+    }
+
+    /// Recalcula perfil de elevación y avisos de despeje sobre el DEM local.
+    pub fn recompute_profile(&mut self, home: Option<[f64; 2]>) {
+        self.profile.clear();
+        self.clearance_warnings.clear();
+        let Some(store) = self.dem_store.as_mut() else {
+            return;
+        };
+        if self.active_plan.waypoints.len() >= 2 {
+            let pts: Vec<Point> = self
+                .active_plan
+                .waypoints
+                .iter()
+                .map(|w| [w.lat, w.lon])
+                .collect();
+            self.profile = store.profile(&pts, 25.0);
+        }
+        if let Some(h) = home.or_else(|| self.active_plan.waypoints.first().map(|w| [w.lat, w.lon]))
+        {
+            self.clearance_warnings =
+                self.active_plan
+                    .terrain_clearance(store, h, self.clearance_margin_m);
+        }
+    }
+
+    fn reload_dems(&mut self, maps_dir: &Path) {
+        self.dem_packs = list_dem_packs(maps_dir);
+        if self.dem_active_idx >= self.dem_packs.len() {
+            self.dem_active_idx = 0;
+        }
+        self.dem_store = self
+            .dem_packs
+            .get(self.dem_active_idx)
+            .and_then(|p| DemStore::open(p).ok());
+        self.relief_tex = None;
+    }
+}
+
+/// Dibuja el Estudio de Mapas ocupando todo el `rect` disponible (100 % viewport).
+pub fn show(app: &mut CometaApp, ctx: &egui::Context, rect: Rect) {
+    let revisions = app.revisions.clone();
+    let marks = crate::minimap::marks(app);
+    let selected_mission: Option<Mission> = if app.missions.following {
+        app.journal.live.clone()
+    } else {
+        app.missions.chosen.clone()
+    };
+    let home_fix: Option<[f64; 2]> = app
+        .snapshot
+        .home
+        .filter(|h| h.homepoint_set && (h.lat != 0.0 || h.lon != 0.0))
+        .map(|h| [h.lat, h.lon]);
+
+    app.missions
+        .map
+        .offline
+        .refresh_packs(&app.missions.map.root, &revisions);
+
+    // Poll de trabajos en segundo plano del estudio y de atlas_ui::Map.
+    poll_studio(app, ctx, home_fix);
+
+    let dock_visible = app.map_studio.dock_open && rect.width() >= 640.0;
+    let dock_w = if dock_visible {
+        DOCK_W.min((rect.width() * 0.42).max(260.0))
+    } else {
+        0.0
+    };
+    let canvas_rect = Rect::from_min_max(
+        rect.min,
+        Pos2::new((rect.max.x - dock_w).max(rect.min.x + 200.0), rect.max.y),
+    );
+
+    egui::Area::new(egui::Id::unique("cometa-map-studio"))
+        .fixed_pos(rect.min)
+        .order(egui::Order::Middle)
+        .show(ctx, |ui| {
+            ui.set_min_size(rect.size());
+            ui.set_max_size(rect.size());
+
+            // 1. Lienzo interactivo 100 % viewport (lado izquierdo / completo).
+            draw_canvas(
+                app,
+                ui,
+                canvas_rect,
+                selected_mission.as_ref(),
+                &marks,
+                home_fix,
+            );
+
+            // 2. Barra flotante superior translúcida sobre el lienzo.
+            let top_rect = Rect::from_min_size(
+                Pos2::new(canvas_rect.min.x + SPACE_3, canvas_rect.min.y + SPACE_3),
+                Vec2::new((canvas_rect.width() - SPACE_3 * 2.0).max(200.0), TOP_BAR_H),
+            );
+            draw_top_bar(app, ui, top_rect, selected_mission.as_ref(), &marks);
+
+            // 3. Barra de estado inferior izquierda (WGS84, MSL, escala, resolución).
+            draw_status_strip(app, ui, canvas_rect);
+
+            // 4. Dock lateral derecho (340 px, ScrollArea único).
+            if dock_visible {
+                let dock_rect =
+                    Rect::from_min_max(Pos2::new(canvas_rect.max.x, rect.min.y), rect.max);
+                draw_dock(
+                    app,
+                    ui,
+                    dock_rect,
+                    canvas_rect,
+                    selected_mission.as_ref(),
+                    home_fix,
+                );
+            }
+        });
+
+    // Atajos propios del estudio: Esc cierra, F11 / Shift+M ya lo conmuta app.rs.
+    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        app.map_studio.open = false;
+    }
+}
+
+fn poll_studio(app: &mut CometaApp, ctx: &egui::Context, home_fix: Option<[f64; 2]>) {
+    let mut revised = app.map_studio.tex_cache.poll(ctx);
+
+    if app
+        .map_studio
+        .mosaic_job
+        .as_ref()
+        .is_some_and(|(_, j)| j.is_finished())
+    {
+        if let Some((_, handle)) = app.map_studio.mosaic_job.take() {
+            match handle
+                .join()
+                .unwrap_or_else(|_| Err("Error descargando mosaico".into()))
+            {
+                Ok(count) => {
+                    app.map_studio.error.clear();
+                    app.map_studio.note = format!("Mosaico descargado: {count} hojas");
+                    app.missions.map.reload_cache();
+                    revised = true;
+                }
+                Err(e) => {
+                    app.map_studio.note.clear();
+                    app.map_studio.error = e;
+                }
+            }
+        }
+    }
+
+    if app
+        .map_studio
+        .dem_job
+        .as_ref()
+        .is_some_and(|(_, j)| j.is_finished())
+    {
+        if let Some((_, handle)) = app.map_studio.dem_job.take() {
+            match handle
+                .join()
+                .unwrap_or_else(|_| Err("Error descargando DEM".into()))
+            {
+                Ok(path) => {
+                    app.map_studio.error.clear();
+                    let name = path
+                        .file_name()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("dem.pmtiles");
+                    app.map_studio.note = format!("Relieve DEM guardado: {name}");
+                    let maps_dir = app.missions.map.root.clone();
+                    app.map_studio.reload_dems(&maps_dir);
+                    app.map_studio.show_relief = true;
+                    app.map_studio.recompute_profile(home_fix);
+                    revised = true;
+                }
+                Err(e) => {
+                    app.map_studio.note.clear();
+                    app.map_studio.error = e;
+                }
+            }
+        }
+    }
+
+    if app
+        .map_studio
+        .relief_job
+        .as_ref()
+        .is_some_and(JoinHandle::is_finished)
+    {
+        if let Some(handle) = app.map_studio.relief_job.take() {
+            if let Ok((view, Ok(rgba))) = handle.join() {
+                let size = [rgba.width() as usize, rgba.height() as usize];
+                let tex = ctx.load_texture(
+                    "studio-dem-relief",
+                    egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw()),
+                    egui::TextureOptions::LINEAR,
+                );
+                app.map_studio.relief_tex = Some((view, tex));
+            }
+        }
+    }
+
+    if app
+        .map_studio
+        .forest_job
+        .as_ref()
+        .is_some_and(JoinHandle::is_finished)
+    {
+        if let Some(handle) = app.map_studio.forest_job.take() {
+            match handle
+                .join()
+                .unwrap_or_else(|_| Err("Error en análisis forestal".into()))
+            {
+                Ok((analysis, png_path, rgb)) => {
+                    let max_side = ctx.input(|i| i.max_texture_side).max(1024) as u32;
+                    let (w, h, raw) = fit_rgb(rgb, max_side);
+                    let tex = ctx.load_texture(
+                        "studio-forest-vigor",
+                        egui::ColorImage::from_rgb([w, h], &raw),
+                        egui::TextureOptions::LINEAR,
+                    );
+                    let (bajo, medio, alto) = analysis.vigor_counts;
+                    let summary = format!(
+                        "Bosque: {} copas (alto {alto}, medio {medio}, bajo {bajo})",
+                        analysis.crowns_count
+                    );
+                    if let Some(sheet) = app.missions.map.cached_sheets().first().cloned() {
+                        app.map_studio.forest_tex = Some((sheet, tex));
+                    }
+                    app.map_studio.forest_result = Some((analysis, png_path));
+                    app.map_studio.error.clear();
+                    app.map_studio.note = summary;
+                }
+                Err(e) => {
+                    app.map_studio.note.clear();
+                    app.map_studio.error = e;
+                }
+            }
+        }
+    }
+
+    if let Some(rx) = &app.map_studio.upload_rx {
+        if let Ok(res) = rx.try_recv() {
+            app.map_studio.upload_rx = None;
+            app.map_studio.confirm_mavlink_upload = false;
+            match res {
+                Ok(n) => {
+                    app.map_studio.error.clear();
+                    app.map_studio.note = format!("Misión subida al autopiloto: {n} waypoints");
+                }
+                Err(e) => {
+                    app.map_studio.note.clear();
+                    app.map_studio.error = e;
+                }
+            }
+        } else {
+            ctx.request_repaint_after(Duration::from_millis(80));
+        }
+    }
+
+    if app.map_studio.mosaic_job.is_some()
+        || app.map_studio.dem_job.is_some()
+        || app.map_studio.relief_job.is_some()
+        || app.map_studio.forest_job.is_some()
+    {
+        ctx.request_repaint_after(Duration::from_millis(80));
+    }
+
+    if revised {
+        app.revisions.bump_maps();
+        crate::minimap::revisions().bump_maps();
+    }
+}
+
+fn draw_canvas(
+    app: &mut CometaApp,
+    ui: &mut Ui,
+    rect: Rect,
+    mission: Option<&Mission>,
+    marks: &[(Point, String, Color32)],
+    home_fix: Option<[f64; 2]>,
+) {
+    let resp = ui.allocate_rect(rect, Sense::click_and_drag());
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, CornerRadius::ZERO, G0);
+
+    // Sincronizar span y centro con `app.missions.map`.
+    let w = rect.width().max(1.0) as f64;
+    let h = rect.height().max(1.0) as f64;
+    let mut center = app.missions.map.center;
+    let mut span = app.missions.map.span.clamp(60.0, WORLD);
+    let m_per_px = span / w;
+
+    // Interacción: pan con arrastre, zoom centrado en el cursor.
+    let split_handle_x = rect.min.x + rect.width() * app.map_studio.split_x;
+    let dragging_split = app.map_studio.mode == StudioMode::Compare
+        && resp.dragged()
+        && resp
+            .interact_pointer_pos()
+            .is_some_and(|p| (p.x - split_handle_x).abs() < 28.0);
+
+    if dragging_split {
+        if let Some(p) = resp.interact_pointer_pos() {
+            app.map_studio.split_x = ((p.x - rect.min.x) / rect.width()).clamp(0.05, 0.95);
+        }
+    } else if resp.dragged() {
+        let d = resp.drag_delta();
+        center[0] = (center[0] - d.x as f64 * m_per_px).clamp(-WORLD / 2.0, WORLD / 2.0);
+        center[1] = (center[1] + d.y as f64 * m_per_px).clamp(-WORLD / 2.0, WORLD / 2.0);
+        app.missions.map.frame_track = false;
+    }
+
+    if resp.hovered() {
+        let scroll = ui.ctx().input(|i| i.smooth_scroll_delta.y);
+        if scroll.abs() > 0.1 {
+            let factor = if scroll > 0.0 { 0.84 } else { 1.19 };
+            if let Some(pos) = resp.hover_pos() {
+                let before = screen_to_merc(pos, rect, center, span);
+                span = (span * factor).clamp(60.0, WORLD);
+                let after = screen_to_merc(pos, rect, center, span);
+                center[0] += before[0] - after[0];
+                center[1] += before[1] - after[1];
+            } else {
+                span = (span * factor).clamp(60.0, WORLD);
+            }
+            app.missions.map.frame_track = false;
+        }
+    }
+
+    app.missions.map.center = center;
+    app.missions.map.span = span;
+
+    // Actualizar cursor WGS84 para la barra inferior.
+    app.map_studio.cursor_wgs = resp.hover_pos().map(|pos| {
+        let m = screen_to_merc(pos, rect, center, span);
+        atlas::unproject(m)
+    });
+
+    // Clic en modo Planificar → añadir waypoint.
+    if app.map_studio.mode == StudioMode::Plan
+        && app.map_studio.plan_add_on_click
+        && resp.clicked()
+        && !dragging_split
+    {
+        if let Some(pos) = resp.interact_pointer_pos() {
+            let m = screen_to_merc(pos, rect, center, span);
+            let [lat, lon] = atlas::unproject(m);
+            let alt_m = app.map_studio.default_wp_alt;
+            app.map_studio.active_plan.waypoints.push(Waypoint {
+                lat,
+                lon,
+                alt_m,
+                hold_s: 0.0,
+                photo: false,
+            });
+            app.map_studio.recompute_profile(home_fix);
+        }
+    }
+
+    let area = Area::from_view(center, span, span * h / w);
+
+    // 1. Capa base vectorial offline.
+    let view = View {
+        center,
+        span,
+        width: (rect.width() * ui.ctx().pixels_per_point())
+            .round()
+            .clamp(64.0, 4096.0) as u32,
+        height: (rect.height() * ui.ctx().pixels_per_point())
+            .round()
+            .clamp(64.0, 2560.0) as u32,
+    };
+    let screen_fn = |pt: Point| merc_to_screen(pt, rect, center, span);
+    app.missions
+        .map
+        .offline
+        .paint(ui, rect, view, &screen_fn, true);
+
+    // 2. Ortofotos cacheadas (modo normal mosaico vs modo Comparar A/B).
+    let root = app.missions.map.root.clone();
+    let all_sheets = app.missions.map.cached_sheets().to_vec();
+    if app.map_studio.mode == StudioMode::Compare {
+        paint_compare_sheets(
+            &mut app.map_studio,
+            &all_sheets,
+            &root,
+            &painter,
+            rect,
+            center,
+            span,
+        );
+    } else if app.map_studio.show_mosaic {
+        let mut visible = mosaic::sheets_intersecting(&all_sheets, area);
+        // Más gruesa primero, más nítida encima.
+        visible.sort_by(|a, b| b.resolution_m_per_px().total_cmp(&a.resolution_m_per_px()));
+        for sheet in visible.iter().take(MAX_TEX_SHEETS) {
+            app.map_studio.tex_cache.request(sheet, &root);
+            if let Some(entry) = app.map_studio.tex_cache.get(&sheet.cache_key()) {
+                paint_sheet(
+                    &painter,
+                    rect,
+                    center,
+                    span,
+                    &entry.sheet,
+                    &entry.tex,
+                    Color32::WHITE,
+                );
+            }
+        }
+    }
+
+    // 3. Relieve DEM hillshade opcional.
+    if app.map_studio.show_relief {
+        if let Some(dem_path) = app
+            .map_studio
+            .dem_packs
+            .get(app.map_studio.dem_active_idx)
+            .cloned()
+        {
+            let need_render = app.map_studio.relief_tex.as_ref().is_none_or(|(v, _)| {
+                (v.span - view.span).abs() > view.span * 0.05
+                    || (v.center[0] - view.center[0]).abs() > view.span * 0.1
+                    || (v.center[1] - view.center[1]).abs() > view.span * 0.1
+            });
+            if need_render && app.map_studio.relief_job.is_none() {
+                let rview = View {
+                    width: view.width.min(1024),
+                    height: view.height.min(768),
+                    ..view
+                };
+                app.map_studio.relief_job = Some(std::thread::spawn(move || {
+                    let res = DemStore::open(&dem_path)
+                        .and_then(|mut s| dem::render_relief(&rview, &mut s));
+                    (rview, res)
+                }));
+            }
+            if let Some((rv, tex)) = &app.map_studio.relief_tex {
+                let half_w = rv.span / 2.0;
+                let half_h = rv.span * (rv.height as f64 / rv.width.max(1) as f64) / 2.0;
+                let p0 = merc_to_screen(
+                    [rv.center[0] - half_w, rv.center[1] + half_h],
+                    rect,
+                    center,
+                    span,
+                );
+                let p1 = merc_to_screen(
+                    [rv.center[0] + half_w, rv.center[1] - half_h],
+                    rect,
+                    center,
+                    span,
+                );
+                let tint = Color32::from_white_alpha((app.map_studio.relief_opacity * 255.0) as u8);
+                painter.image(
+                    tex.id(),
+                    Rect::from_two_pos(p0, p1),
+                    Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                    tint,
+                );
+            }
+        }
+    }
+
+    // 4. Overlay forestal si hay análisis activo en modo Bosque.
+    if app.map_studio.mode == StudioMode::Forest {
+        if let Some((sheet, tex)) = &app.map_studio.forest_tex {
+            paint_sheet(&painter, rect, center, span, sheet, tex, Color32::WHITE);
+        }
+    }
+
+    // 5. Vista previa de rejilla de mosaico planificado (modo Descargar).
+    if app.map_studio.mode == StudioMode::Download {
+        if let Some(plan) = &app.map_studio.mosaic_plan {
+            for s in &plan.sheets {
+                let half = s.span / 2.0;
+                let p0 =
+                    merc_to_screen([s.center[0] - half, s.center[1] + half], rect, center, span);
+                let p1 =
+                    merc_to_screen([s.center[0] + half, s.center[1] - half], rect, center, span);
+                painter.rect_stroke(
+                    Rect::from_two_pos(p0, p1),
+                    CornerRadius::ZERO,
+                    Stroke::new(1.0, AMB),
+                    egui::StrokeKind::Inside,
+                );
+            }
+        }
+    }
+
+    // 6. Trayectoria de la misión seleccionada.
+    if let Some(m) = mission {
+        let pts: Vec<Pos2> = m
+            .samples
+            .iter()
+            .filter_map(|p| p.gps)
+            .map(|gps| merc_to_screen(atlas::project(gps), rect, center, span))
+            .collect();
+        if pts.len() >= 2 {
+            painter.add(egui::Shape::line(pts, Stroke::new(2.0, GRN)));
+        }
+    }
+
+    // 7. Ruta del planificador de misiones (waypoints + avisos de despeje).
+    if !app.map_studio.active_plan.waypoints.is_empty() {
+        let wp_pts: Vec<Pos2> = app
+            .map_studio
+            .active_plan
+            .waypoints
+            .iter()
+            .map(|wp| merc_to_screen(atlas::project([wp.lat, wp.lon]), rect, center, span))
+            .collect();
+        if wp_pts.len() >= 2 {
+            painter.add(egui::Shape::line(wp_pts.clone(), Stroke::new(2.0, ACCENT)));
+        }
+        let warn_idx: HashSet<usize> = app
+            .map_studio
+            .clearance_warnings
+            .iter()
+            .map(|w| w.index)
+            .collect();
+        for (i, p) in wp_pts.iter().enumerate() {
+            if !rect.contains(*p) {
+                continue;
+            }
+            let color = if warn_idx.contains(&i) { RED } else { ACCENT };
+            painter.circle_filled(*p, 9.0, G0);
+            painter.circle_stroke(*p, 9.0, Stroke::new(2.0, color));
+            painter.text(
+                *p,
+                Align2::CENTER_CENTER,
+                format!("{}", i + 1),
+                mono(FONT_LABEL),
+                color,
+            );
+        }
+    }
+
+    // 8. Marcadores en vivo (dron, piloto, despegue).
+    for (pt, label, color) in marks {
+        let pos = merc_to_screen(atlas::project(*pt), rect, center, span);
+        if rect.contains(pos) {
+            painter.circle_filled(pos, 6.0, *color);
+            painter.circle_stroke(pos, 6.0, Stroke::new(1.5, G0));
+            painter.text(
+                pos + Vec2::new(10.0, 0.0),
+                Align2::LEFT_CENTER,
+                label,
+                head(FONT_SMALL),
+                *color,
+            );
+        }
+    }
+}
+
+fn paint_compare_sheets(
+    studio: &mut MapStudio,
+    all_sheets: &[Sheet],
+    root: &Path,
+    painter: &egui::Painter,
+    rect: Rect,
+    center: Point,
+    span: f64,
+) {
+    // Auto-selección inicial de 2 hojas si hay al menos 2 cacheadas.
+    if studio.compare_a.is_none() && !all_sheets.is_empty() {
+        studio.compare_a = Some(all_sheets[0].cache_key());
+    }
+    if studio.compare_b.is_none() && all_sheets.len() >= 2 {
+        studio.compare_b = Some(all_sheets[1].cache_key());
+    }
+    let sheet_a = studio
+        .compare_a
+        .as_deref()
+        .and_then(|k| all_sheets.iter().find(|s| s.cache_key() == k));
+    let sheet_b = studio
+        .compare_b
+        .as_deref()
+        .and_then(|k| all_sheets.iter().find(|s| s.cache_key() == k));
+
+    let split_px = rect.min.x + rect.width() * studio.split_x;
+    let left_clip = Rect::from_min_max(rect.min, Pos2::new(split_px, rect.max.y));
+    let right_clip = Rect::from_min_max(Pos2::new(split_px, rect.min.y), rect.max);
+
+    if let Some(sa) = sheet_a {
+        studio.tex_cache.request(sa, root);
+        if let Some(entry) = studio.tex_cache.get(&sa.cache_key()) {
+            let lp = painter.with_clip_rect(left_clip);
+            paint_sheet(
+                &lp,
+                rect,
+                center,
+                span,
+                &entry.sheet,
+                &entry.tex,
+                Color32::WHITE,
+            );
+        }
+    }
+    if let Some(sb) = sheet_b {
+        studio.tex_cache.request(sb, root);
+        if let Some(entry) = studio.tex_cache.get(&sb.cache_key()) {
+            let rp = painter.with_clip_rect(right_clip);
+            paint_sheet(
+                &rp,
+                rect,
+                center,
+                span,
+                &entry.sheet,
+                &entry.tex,
+                Color32::WHITE,
+            );
+        }
+    }
+
+    // Divisor vertical de cortina A/B + tirador central.
+    painter.line_segment(
+        [
+            Pos2::new(split_px, rect.min.y),
+            Pos2::new(split_px, rect.max.y),
+        ],
+        Stroke::new(2.0, ACCENT),
+    );
+    let handle_c = Pos2::new(split_px, rect.center().y);
+    painter.circle_filled(handle_c, 16.0, HUD_PANEL);
+    painter.circle_stroke(handle_c, 16.0, Stroke::new(1.5, ACCENT));
+    painter.text(
+        handle_c,
+        Align2::CENTER_CENTER,
+        "◀ ▶",
+        mono(FONT_LABEL),
+        HUD_TXT,
+    );
+}
+
+fn paint_sheet(
+    painter: &egui::Painter,
+    rect: Rect,
+    center: Point,
+    span: f64,
+    sheet: &Sheet,
+    tex: &TextureHandle,
+    tint: Color32,
+) {
+    let half = sheet.span / 2.0;
+    let p0 = merc_to_screen(
+        [sheet.center[0] - half, sheet.center[1] + half],
+        rect,
+        center,
+        span,
+    );
+    let p1 = merc_to_screen(
+        [sheet.center[0] + half, sheet.center[1] - half],
+        rect,
+        center,
+        span,
+    );
+    painter.image(
+        tex.id(),
+        Rect::from_two_pos(p0, p1),
+        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+        tint,
+    );
+}
+
+fn draw_top_bar(
+    app: &mut CometaApp,
+    ui: &mut Ui,
+    rect: Rect,
+    mission: Option<&Mission>,
+    marks: &[(Point, String, Color32)],
+) {
+    let painter = ui.painter_at(rect);
+    painter.rect(
+        rect,
+        CornerRadius::same(RADIUS_PANEL),
+        HUD_PANEL,
+        Stroke::new(1.0, LINE),
+        egui::StrokeKind::Inside,
+    );
+    ui.scope_builder(
+        UiBuilder::new().max_rect(rect.shrink2(Vec2::new(SPACE_2, SPACE_1))),
+        |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+                if widgets::toolbar_button(ui, "← Cerrar", Kind::Ghost, true).clicked() {
+                    app.map_studio.open = false;
+                }
+                for mode in StudioMode::ALL {
+                    let kind = if app.map_studio.mode == mode {
+                        Kind::Selected
+                    } else {
+                        Kind::Normal
+                    };
+                    if widgets::pill_button(ui, mode.label(), kind, true).clicked() {
+                        app.map_studio.mode = mode;
+                        app.map_studio.dock_open = true;
+                    }
+                }
+                if widgets::toolbar_button(ui, "−", Kind::Normal, true).clicked() {
+                    app.missions.map.span = (app.missions.map.span * 1.5).min(WORLD);
+                }
+                if widgets::toolbar_button(ui, "+", Kind::Normal, true).clicked() {
+                    app.missions.map.span = (app.missions.map.span / 1.5).max(60.0);
+                }
+                if !marks.is_empty()
+                    && widgets::toolbar_button(ui, "Ir al dron", Kind::Normal, true).clicked()
+                {
+                    app.missions.map.center = atlas::project(marks[0].0);
+                    app.missions.map.span = 800.0;
+                }
+                if let Some(m) = mission.filter(|m| crate::report::bounds(m).is_some()) {
+                    if widgets::toolbar_button(ui, "Encuadrar ruta", Kind::Normal, true).clicked() {
+                        app.missions.map.fit(m);
+                    }
+                }
+                let dock_label = if app.map_studio.dock_open {
+                    "Ocultar panel"
+                } else {
+                    "Panel"
+                };
+                if widgets::toolbar_button(ui, dock_label, Kind::Ghost, true).clicked() {
+                    app.map_studio.dock_open = !app.map_studio.dock_open;
+                }
+            });
+        },
+    );
+}
+
+fn draw_status_strip(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect) {
+    let strip_h = 30.0;
+    let strip_w = (canvas_rect.width() - SPACE_4 * 2.0).clamp(240.0, 560.0);
+    let strip_rect = Rect::from_min_size(
+        Pos2::new(
+            canvas_rect.min.x + SPACE_3,
+            canvas_rect.max.y - strip_h - SPACE_3,
+        ),
+        Vec2::new(strip_w, strip_h),
+    );
+    let painter = ui.painter_at(strip_rect);
+    painter.rect(
+        strip_rect,
+        CornerRadius::same(RADIUS),
+        HUD_PANEL,
+        Stroke::new(1.0, EDGE),
+        egui::StrokeKind::Inside,
+    );
+
+    let coords_text = if let Some([lat, lon]) = app.map_studio.cursor_wgs {
+        if let Some(msl) = app.map_studio.elevation_m(lat, lon) {
+            format!("{lat:.5}, {lon:.5}  ·  {msl:.0} m MSL")
+        } else {
+            format!("{lat:.5}, {lon:.5}")
+        }
+    } else {
+        let [lat, lon] = atlas::unproject(app.missions.map.center);
+        format!("{lat:.5}, {lon:.5}")
+    };
+
+    let m_per_px = app.missions.map.span / canvas_rect.width().max(1.0) as f64;
+    let bar_m = nice_scale_m(m_per_px * 80.0);
+    let scale_label = if bar_m >= 1000.0 {
+        format!("{:.1} km", bar_m / 1000.0)
+    } else {
+        format!("{bar_m:.0} m")
+    };
+    let res_label = if m_per_px < 1.0 {
+        format!("{:.0} cm/px", m_per_px * 100.0)
+    } else {
+        format!("{m_per_px:.1} m/px")
+    };
+
+    painter.text(
+        Pos2::new(strip_rect.min.x + SPACE_3, strip_rect.center().y),
+        Align2::LEFT_CENTER,
+        format!("{coords_text}  ·  {scale_label}  ·  {res_label}"),
+        mono(FONT_MONO_DATA),
+        HUD_TXT,
+    );
+}
+
+fn draw_dock(
+    app: &mut CometaApp,
+    ui: &mut Ui,
+    dock_rect: Rect,
+    canvas_rect: Rect,
+    mission: Option<&Mission>,
+    home_fix: Option<[f64; 2]>,
+) {
+    let painter = ui.painter_at(dock_rect);
+    painter.rect_filled(dock_rect, CornerRadius::ZERO, G1);
+    painter.line_segment(
+        [dock_rect.left_top(), dock_rect.left_bottom()],
+        Stroke::new(1.0, G2),
+    );
+
+    ui.scope_builder(
+        UiBuilder::new().max_rect(dock_rect.shrink2(Vec2::new(SPACE_3, SPACE_3))),
+        |ui| {
+            ScrollArea::vertical()
+                .id_salt("map-studio-dock")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = SPACE_2;
+                    if !app.map_studio.note.is_empty() {
+                        ui.label(
+                            RichText::new(crate::i18n::text(&app.map_studio.note))
+                                .font(proportional(FONT_SMALL))
+                                .color(GRN),
+                        );
+                    }
+                    if !app.map_studio.error.is_empty() {
+                        ui.label(
+                            RichText::new(crate::i18n::text(&app.map_studio.error))
+                                .font(proportional(FONT_SMALL))
+                                .color(AMB),
+                        );
+                    }
+                    match app.map_studio.mode {
+                        StudioMode::Explore => dock_explore(app, ui),
+                        StudioMode::Download => dock_download(app, ui, canvas_rect, mission),
+                        StudioMode::Plan => dock_plan(app, ui, canvas_rect, home_fix),
+                        StudioMode::Compare => dock_compare(app, ui),
+                        StudioMode::Forest => dock_forest(app, ui),
+                    }
+                });
+        },
+    );
+}
+
+fn dock_explore(app: &mut CometaApp, ui: &mut Ui) {
+    ui.label(
+        RichText::new(t("Capas y ortofotos locales"))
+            .font(head(FONT_SUB))
+            .color(TXT),
+    );
+    if let Some(on) = widgets::switch(
+        ui,
+        "Mosaico ortofoto",
+        "Compone automáticamente las hojas descargadas visibles.",
+        app.map_studio.show_mosaic,
+    ) {
+        app.map_studio.show_mosaic = on;
+    }
+    if let Some(on) = widgets::switch(
+        ui,
+        "Relieve DEM",
+        "Sombreado topográfico desde los paquetes de elevación locales.",
+        app.map_studio.show_relief,
+    ) {
+        app.map_studio.show_relief = on;
+    }
+    if app.map_studio.show_relief {
+        ui.add(
+            egui::Slider::new(&mut app.map_studio.relief_opacity, 0.1..=0.9)
+                .text(t("Opacidad relieve")),
+        );
+    }
+
+    let sheets = app.missions.map.cached_sheets().to_vec();
+    ui.add_space(SPACE_2);
+    ui.label(
+        RichText::new(format!("{} ({})", t("Hojas guardadas"), sheets.len()))
+            .font(head(FONT_SMALL))
+            .color(MUT),
+    );
+    if sheets.is_empty() {
+        ui.label(
+            RichText::new(t("Aún no hay hojas descargadas. Usa la pestaña Descargar."))
+                .font(proportional(FONT_SMALL))
+                .color(DIM),
+        );
+        return;
+    }
+
+    let root = app.missions.map.root.clone();
+    for s in sheets {
+        let key = s.cache_key();
+        let res = s.resolution_m_per_px();
+        let res_txt = if res < 1.0 {
+            format!("{:.0} cm/px", res * 100.0)
+        } else {
+            format!("{res:.1} m/px")
+        };
+        widgets::card(ui, G3, G2, |ui| {
+            ui.label(
+                RichText::new(format!(
+                    "{} · {} px · {res_txt}",
+                    t(s.layer.label()),
+                    s.width
+                ))
+                .font(head(FONT_SMALL))
+                .color(TXT),
+            );
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+                if widgets::pill_button(ui, "Centrar", Kind::Normal, true).clicked() {
+                    app.missions.map.center = s.center;
+                    app.missions.map.span = s.span * 1.15;
+                }
+                if widgets::pill_button(ui, "Exportar", Kind::Ghost, true).clicked() {
+                    let fmt = s.effective_format();
+                    let out_path = atlas::default_exports_dir(&root).join(format!(
+                        "{}.{}",
+                        s.cache_key(),
+                        fmt.ext()
+                    ));
+                    match atlas::export_sheet(&root, &s, &out_path, fmt) {
+                        Ok(_) => {
+                            app.map_studio.error.clear();
+                            app.map_studio.note =
+                                format!("Exportado con world file: {}", out_path.display());
+                        }
+                        Err(e) => app.map_studio.error = e,
+                    }
+                }
+                if app.map_studio.confirm_delete.as_deref() == Some(&key) {
+                    if widgets::pill_button(ui, "Confirmar borrado", Kind::Danger, true).clicked() {
+                        if let Err(e) = atlas::delete_sheet(&root, &s) {
+                            app.map_studio.error = e;
+                        } else {
+                            app.map_studio.tex_cache.evict(&key);
+                            app.missions.map.reload_cache();
+                            app.revisions.bump_maps();
+                            app.map_studio.note = "Hoja eliminada".into();
+                        }
+                        app.map_studio.confirm_delete = None;
+                    }
+                } else if widgets::pill_button(ui, "Borrar", Kind::Ghost, true).clicked() {
+                    app.map_studio.confirm_delete = Some(key.clone());
+                }
+            });
+        });
+    }
+}
+
+fn dock_download(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect, mission: Option<&Mission>) {
+    ui.label(
+        RichText::new(t("Descargador 4K / 8K y Mosaicos"))
+            .font(head(FONT_SUB))
+            .color(TXT),
+    );
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+        for layer in Layer::ALL {
+            let kind = if app.missions.map.selected_layer() == layer {
+                Kind::Selected
+            } else {
+                Kind::Normal
+            };
+            if widgets::pill_button(ui, layer.label(), kind, true).clicked() {
+                app.missions.map.set_layer_choice(layer);
+            }
+        }
+    });
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+        for (px, lbl) in [
+            (atlas::PX, "1K"),
+            (atlas::PX_2K, "2K"),
+            (atlas::PX_4K, "4K"),
+            (atlas::PX_8K, "8K"),
+        ] {
+            let kind = if app.missions.map.selected_px() == px {
+                Kind::Selected
+            } else {
+                Kind::Normal
+            };
+            if widgets::pill_button(ui, lbl, kind, true).clicked() {
+                app.missions.map.set_px_choice(px);
+            }
+        }
+        for fmt in [SheetFormat::Jpeg, SheetFormat::Png] {
+            let kind = if app.missions.map.selected_format() == fmt {
+                Kind::Selected
+            } else {
+                Kind::Normal
+            };
+            if widgets::pill_button(ui, fmt.label(), kind, true).clicked() {
+                app.missions.map.set_format_choice(fmt);
+            }
+        }
+    });
+
+    let w = canvas_rect.width().max(1.0) as f64;
+    let h = canvas_rect.height().max(1.0) as f64;
+    let area = Area::from_view(
+        app.missions.map.center,
+        app.missions.map.span,
+        app.missions.map.span * h / w,
+    );
+
+    if let Some((tx, _)) = &app.map_studio.mosaic_job {
+        let tx = tx.clone();
+        offline::progress(ui, &tx);
+    }
+
+    widgets::card(ui, G3, G2, |ui| {
+        ui.label(
+            RichText::new(t("Plan de mosaico multi-hoja"))
+                .font(head(FONT_SMALL))
+                .color(TXT),
+        );
+        ui.add(
+            egui::Slider::new(&mut app.map_studio.mosaic_cell_span, 250.0..=10_000.0)
+                .logarithmic(true)
+                .text(t("Celda (m)")),
+        );
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+            if widgets::pill_button(ui, "Planificar área visible", Kind::Normal, true).clicked() {
+                let res = mosaic::plan_area(
+                    area,
+                    app.missions.map.selected_layer(),
+                    app.map_studio.mosaic_cell_span,
+                    app.missions.map.selected_px(),
+                    app.missions.map.selected_format(),
+                    &app.missions.map.root,
+                );
+                match res {
+                    Ok(plan) => {
+                        app.map_studio.error.clear();
+                        app.map_studio.mosaic_plan = Some(plan);
+                    }
+                    Err(e) => app.map_studio.error = e,
+                }
+            }
+            let route_pts: Vec<Point> = if !app.map_studio.active_plan.waypoints.is_empty() {
+                app.map_studio
+                    .active_plan
+                    .waypoints
+                    .iter()
+                    .map(|w| [w.lat, w.lon])
+                    .collect()
+            } else if let Some(m) = mission {
+                m.samples.iter().filter_map(|p| p.gps).collect()
+            } else {
+                Vec::new()
+            };
+            if route_pts.len() >= 2
+                && widgets::pill_button(ui, "Corredor de ruta", Kind::Normal, true).clicked()
+            {
+                let res = mosaic::plan_corridor(
+                    &route_pts,
+                    300.0,
+                    app.missions.map.selected_layer(),
+                    app.map_studio.mosaic_cell_span,
+                    app.missions.map.selected_px(),
+                    app.missions.map.selected_format(),
+                    &app.missions.map.root,
+                );
+                match res {
+                    Ok(plan) => {
+                        app.map_studio.error.clear();
+                        app.map_studio.mosaic_plan = Some(plan);
+                    }
+                    Err(e) => app.map_studio.error = e,
+                }
+            }
+        });
+
+        if let Some(plan) = app.map_studio.mosaic_plan.clone() {
+            let est_mb = plan.est_bytes as f64 / (1024.0 * 1024.0);
+            ui.label(
+                RichText::new(format!(
+                    "{} hojas ({} en caché) · ~{est_mb:.1} MB",
+                    plan.sheets.len(),
+                    plan.cached_count
+                ))
+                .font(mono(FONT_MONO_DATA))
+                .color(MUT),
+            );
+            let busy = app.map_studio.mosaic_job.is_some();
+            if widgets::pill_button(ui, "Descargar mosaico", Kind::Primary, !busy).clicked() {
+                let tx = Arc::new(Transfer::default());
+                let job_tx = tx.clone();
+                let root = app.missions.map.root.clone();
+                let handle = std::thread::spawn(move || {
+                    let rt = cometa_core::runtime::io()?;
+                    rt.block_on(mosaic::fetch_mosaic(&plan, &root, &job_tx))
+                });
+                app.map_studio.mosaic_job = Some((tx, handle));
+            }
+        }
+    });
+
+    // Descargador de relieve DEM Terrarium local.
+    widgets::card(ui, G3, G2, |ui| {
+        ui.label(
+            RichText::new(t("Relieve y elevaciones (DEM sin conexión)"))
+                .font(head(FONT_SMALL))
+                .color(TXT),
+        );
+        if let Some((tx, _)) = &app.map_studio.dem_job {
+            let tx = tx.clone();
+            offline::progress(ui, &tx);
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+            for z in dem::MIN_ZOOM..=dem::MAX_ZOOM {
+                let kind = if app.map_studio.dem_zoom == z {
+                    Kind::Selected
+                } else {
+                    Kind::Normal
+                };
+                if widgets::pill_button(ui, &format!("z{z}"), kind, true).clicked() {
+                    app.map_studio.dem_zoom = z;
+                }
+            }
+        });
+        let tile_est = dem::area_tiles(area, app.map_studio.dem_zoom);
+        match &tile_est {
+            Ok(tiles) => {
+                ui.label(
+                    RichText::new(format!("{} teselas Terrarium", tiles.len()))
+                        .font(mono(FONT_MONO_DATA))
+                        .color(MUT),
+                );
+            }
+            Err(e) => {
+                ui.label(
+                    RichText::new(crate::i18n::text(e))
+                        .font(proportional(FONT_SMALL))
+                        .color(AMB),
+                );
+            }
+        }
+        let can_dem = tile_est.is_ok() && app.map_studio.dem_job.is_none();
+        if widgets::pill_button(ui, "Descargar DEM zona visible", Kind::Normal, can_dem).clicked() {
+            let tx = Arc::new(Transfer::default());
+            let job_tx = tx.clone();
+            let root = app.missions.map.root.clone();
+            let zoom = app.map_studio.dem_zoom;
+            let handle = std::thread::spawn(move || {
+                let rt = cometa_core::runtime::io()?;
+                rt.block_on(dem::fetch_dem(&[area], zoom, &root, &job_tx))
+            });
+            app.map_studio.dem_job = Some((tx, handle));
+        }
+    });
+}
+
+fn dock_plan(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect, home_fix: Option<[f64; 2]>) {
+    ui.label(
+        RichText::new(t("Planificador de misiones"))
+            .font(head(FONT_SUB))
+            .color(TXT),
+    );
+    widgets::text_field(
+        ui,
+        &mut app.map_studio.active_plan.name,
+        "Nombre del plan",
+        f32::INFINITY,
+    );
+    if let Some(on) = widgets::switch(
+        ui,
+        "Clic en mapa añade waypoint",
+        "Toca cualquier punto del lienzo para añadir un waypoint.",
+        app.map_studio.plan_add_on_click,
+    ) {
+        app.map_studio.plan_add_on_click = on;
+    }
+    ui.add(
+        egui::Slider::new(&mut app.map_studio.default_wp_alt, 5.0..=120.0)
+            .text(t("Altitud AGL (m)")),
+    );
+    ui.add(
+        egui::Slider::new(&mut app.map_studio.active_plan.cruise_speed_ms, 1.0..=15.0)
+            .text(t("Velocidad (m/s)")),
+    );
+    ui.add(
+        egui::Slider::new(&mut app.map_studio.grid_spacing_m, 15.0..=200.0)
+            .text(t("Separación rejilla (m)")),
+    );
+
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+        if widgets::pill_button(ui, "Generar rejilla", Kind::Normal, true).clicked() {
+            let half_w = app.missions.map.span * 0.25;
+            let half_h =
+                half_w * (canvas_rect.height().max(1.0) / canvas_rect.width().max(1.0)) as f64;
+            let c = app.missions.map.center;
+            let poly = [
+                atlas::unproject([c[0] - half_w, c[1] - half_h]),
+                atlas::unproject([c[0] + half_w, c[1] - half_h]),
+                atlas::unproject([c[0] + half_w, c[1] + half_h]),
+                atlas::unproject([c[0] - half_w, c[1] + half_h]),
+            ];
+            match mission_plan::generate_survey_grid(
+                &poly,
+                app.map_studio.grid_spacing_m,
+                app.map_studio.grid_heading_deg,
+                app.map_studio.default_wp_alt,
+            ) {
+                Ok(wps) => {
+                    app.map_studio.error.clear();
+                    app.map_studio.active_plan.waypoints = wps;
+                    app.map_studio.recompute_profile(home_fix);
+                }
+                Err(e) => app.map_studio.error = e,
+            }
+        }
+        if widgets::pill_button(
+            ui,
+            "Limpiar",
+            Kind::Ghost,
+            !app.map_studio.active_plan.waypoints.is_empty(),
+        )
+        .clicked()
+        {
+            app.map_studio.active_plan.waypoints.clear();
+            app.map_studio.profile.clear();
+            app.map_studio.clearance_warnings.clear();
+        }
+    });
+
+    // Perfil de elevación con egui_plot si hay DEM local.
+    if !app.map_studio.profile.is_empty() {
+        let ground_pts: PlotPoints<'_> = app
+            .map_studio
+            .profile
+            .iter()
+            .map(|p| [p.dist_m, p.ground_m])
+            .collect();
+        let home_g = app
+            .map_studio
+            .profile
+            .first()
+            .map(|p| p.ground_m)
+            .unwrap_or(0.0);
+        let alt_m = app.map_studio.default_wp_alt;
+        let flight_pts: PlotPoints<'_> = app
+            .map_studio
+            .profile
+            .iter()
+            .map(|p| [p.dist_m, home_g + alt_m])
+            .collect();
+        Plot::new("studio-elev-profile")
+            .height(130.0)
+            .show_axes(true)
+            .allow_drag(false)
+            .allow_zoom(false)
+            .show(ui, |plot_ui| {
+                plot_ui.line(Line::new(t("Terreno MSL"), ground_pts).color(AMB));
+                plot_ui.line(Line::new(t("Vuelo MSL"), flight_pts).color(GRN));
+            });
+    }
+    if !app.map_studio.clearance_warnings.is_empty() {
+        ui.label(
+            RichText::new(format!(
+                "Aviso de terreno: {} waypoints bajo el margen de {:.0} m",
+                app.map_studio.clearance_warnings.len(),
+                app.map_studio.clearance_margin_m
+            ))
+            .font(head(FONT_SMALL))
+            .color(RED),
+        );
+    }
+
+    // Guardar, exportar GPX/KML y subir a MAVLink (doble confirmación en tierra).
+    let has_wps = !app.map_studio.active_plan.waypoints.is_empty();
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+        if widgets::pill_button(ui, "Guardar", Kind::Normal, has_wps).clicked() {
+            match app.map_studio.active_plan.save(&cred::flights_dir()) {
+                Ok(_) => {
+                    app.map_studio.saved_plans = MissionPlan::load_all(&cred::flights_dir());
+                    app.map_studio.note = "Plan guardado".into();
+                }
+                Err(e) => app.map_studio.error = e,
+            }
+        }
+        if widgets::pill_button(ui, "GPX", Kind::Ghost, has_wps).clicked() {
+            let out = atlas::default_exports_dir(&app.missions.map.root)
+                .join(format!("plan-{}.gpx", app.map_studio.active_plan.id));
+            match app.map_studio.active_plan.export_gpx(&out) {
+                Ok(p) => app.map_studio.note = format!("GPX: {}", p.display()),
+                Err(e) => app.map_studio.error = e,
+            }
+        }
+        if widgets::pill_button(ui, "KML", Kind::Ghost, has_wps).clicked() {
+            let out = atlas::default_exports_dir(&app.missions.map.root)
+                .join(format!("plan-{}.kml", app.map_studio.active_plan.id));
+            match app.map_studio.active_plan.export_kml(&out) {
+                Ok(p) => app.map_studio.note = format!("KML: {}", p.display()),
+                Err(e) => app.map_studio.error = e,
+            }
+        }
+    });
+
+    // Subida MAVLink (solo cuando hay sesión MAVLink en tierra y desarmada).
+    let can_mavlink = has_wps
+        && app.controller.session.is_some()
+        && app.snapshot.method == "mavlink"
+        && !app.maybe_flying()
+        && app.map_studio.upload_rx.is_none();
+    if app.map_studio.confirm_mavlink_upload {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+            if widgets::pill_button(ui, "Confirmar subida MAVLink", Kind::Primary, can_mavlink)
+                .clicked()
+            {
+                if let Some(sess) = &app.controller.session {
+                    match sess.upload_mission(&app.map_studio.active_plan.waypoints) {
+                        Ok(rx) => {
+                            app.map_studio.upload_rx = Some(rx);
+                            app.map_studio.note = "Subiendo misión al autopiloto…".into();
+                        }
+                        Err(e) => app.map_studio.error = e,
+                    }
+                }
+                app.map_studio.confirm_mavlink_upload = false;
+            }
+            if widgets::pill_button(ui, "Cancelar", Kind::Ghost, true).clicked() {
+                app.map_studio.confirm_mavlink_upload = false;
+            }
+        });
+    } else if widgets::pill_button(ui, "Subir a MAVLink", Kind::Normal, can_mavlink).clicked() {
+        app.map_studio.confirm_mavlink_upload = true;
+    }
+
+    // Lista resumida de waypoints.
+    ui.label(
+        RichText::new(format!(
+            "{} ({})",
+            t("Waypoints"),
+            app.map_studio.active_plan.waypoints.len()
+        ))
+        .font(head(FONT_SMALL))
+        .color(MUT),
+    );
+    let mut remove_idx = None;
+    for (i, wp) in app
+        .map_studio
+        .active_plan
+        .waypoints
+        .iter()
+        .take(40)
+        .enumerate()
+    {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = 26.0;
+            ui.label(
+                RichText::new(format!(
+                    "#{}  {:.5}, {:.5} · {:.0} m",
+                    i + 1,
+                    wp.lat,
+                    wp.lon,
+                    wp.alt_m
+                ))
+                .font(mono(FONT_LABEL))
+                .color(TXT),
+            );
+            if widgets::toolbar_button(ui, "×", Kind::Ghost, true).clicked() {
+                remove_idx = Some(i);
+            }
+        });
+    }
+    if let Some(i) = remove_idx {
+        app.map_studio.active_plan.waypoints.remove(i);
+        app.map_studio.recompute_profile(home_fix);
+    }
+}
+
+fn dock_compare(app: &mut CometaApp, ui: &mut Ui) {
+    ui.label(
+        RichText::new(t("Comparador A / B con cortina"))
+            .font(head(FONT_SUB))
+            .color(TXT),
+    );
+    ui.add(egui::Slider::new(&mut app.map_studio.split_x, 0.05..=0.95).text(t("Cortina")));
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+        for (lbl, val) in [("A", 0.95), ("50/50", 0.5), ("B", 0.05)] {
+            if widgets::pill_button(ui, lbl, Kind::Normal, true).clicked() {
+                app.map_studio.split_x = val;
+            }
+        }
+    });
+
+    let sheets = app.missions.map.cached_sheets().to_vec();
+    if sheets.is_empty() {
+        ui.label(
+            RichText::new(t("Descarga al menos dos hojas para compararlas."))
+                .font(proportional(FONT_SMALL))
+                .color(DIM),
+        );
+        return;
+    }
+    ui.label(
+        RichText::new(t("Izquierda (A)"))
+            .font(head(FONT_SMALL))
+            .color(MUT),
+    );
+    for s in &sheets {
+        let key = s.cache_key();
+        let selected = app.map_studio.compare_a.as_deref() == Some(&key);
+        let lbl = format!("{} · {} px", t(s.layer.label()), s.width);
+        if widgets::selectable_row(ui, &lbl, false, selected, true).clicked() {
+            app.map_studio.compare_a = Some(key);
+        }
+    }
+    ui.label(
+        RichText::new(t("Derecha (B)"))
+            .font(head(FONT_SMALL))
+            .color(MUT),
+    );
+    for s in &sheets {
+        let key = s.cache_key();
+        let selected = app.map_studio.compare_b.as_deref() == Some(&key);
+        let lbl = format!("{} · {} px", t(s.layer.label()), s.width);
+        if widgets::selectable_row(ui, &lbl, false, selected, true).clicked() {
+            app.map_studio.compare_b = Some(key);
+        }
+    }
+}
+
+fn dock_forest(app: &mut CometaApp, ui: &mut Ui) {
+    ui.label(
+        RichText::new(t("Análisis forestal en 1 clic"))
+            .font(head(FONT_SUB))
+            .color(TXT),
+    );
+    ui.label(
+        RichText::new(t(
+            "Segmenta copas sobre la hoja activa, calcula vigor relativo (ExG) y genera mapa PNG con leyenda.",
+        ))
+        .font(proportional(FONT_SMALL))
+        .color(MUT),
+    );
+
+    let first_sheet = app.missions.map.cached_sheets().first().cloned();
+    let busy = app.map_studio.forest_job.is_some();
+    if widgets::pill_button(
+        ui,
+        if busy {
+            "Analizando…"
+        } else {
+            "Analizar hoja activa"
+        },
+        Kind::Primary,
+        first_sheet.is_some() && !busy,
+    )
+    .clicked()
+    {
+        if let Some(sheet) = first_sheet {
+            let root = app.missions.map.root.clone();
+            app.map_studio.forest_job = Some(std::thread::spawn(move || {
+                run_forest_analysis(&sheet, &root)
+            }));
+        }
+    }
+
+    if let Some((analysis, png_path)) = &app.map_studio.forest_result {
+        let (bajo, medio, alto) = analysis.vigor_counts;
+        widgets::card(ui, G3, G2, |ui| {
+            ui.label(
+                RichText::new(format!("{} copas detectadas", analysis.crowns_count))
+                    .font(head(FONT_TITLE))
+                    .color(TXT),
+            );
+            ui.label(
+                RichText::new(format!("Alto: {alto} · Medio: {medio} · Bajo: {bajo}"))
+                    .font(mono(FONT_MONO_DATA))
+                    .color(GRN),
+            );
+            if widgets::pill_button(ui, "Abrir mapa PNG", Kind::Normal, true).clicked() {
+                open_path(png_path);
+            }
+        });
+    }
+}
+
+/// Ejecuta el análisis forestal sobre una hoja cacheada: genera parches de copa,
+/// aplica `analyze_sheet_tiled`, calcula vigor ExG + georreferenciación EPSG:3857→WGS84
+/// y renderiza el PNG etiquetado con `GeistMono-SemiBold.ttf`.
+fn run_forest_analysis(
+    sheet: &Sheet,
+    root: &Path,
+) -> Result<(FlightAnalysis, PathBuf, image::RgbImage), String> {
+    let out_dir = atlas::default_exports_dir(root).join("forest");
+    std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
+    let fmt = sheet.effective_format();
+    let exported = out_dir.join(format!("{}.{}", sheet.cache_key(), fmt.ext()));
+    atlas::export_sheet(root, sheet, &exported, fmt)?;
+    let rgb = image::open(&exported).map_err(|e| e.to_string())?.to_rgb8();
+    let (w, h) = rgb.dimensions();
+
+    // Rejilla de teselas 64×64 para extraer candidatos de copa vegetal (ExG > umbral)
+    // y fusionarlos con `analyze_sheet_tiled` (NMS entre teselas).
+    let cell = 64u32;
+    let mut tile_boxes = Vec::new();
+    for y0 in (0..h).step_by(cell as usize) {
+        for x0 in (0..w).step_by(cell as usize) {
+            let x1 = (x0 + cell).min(w);
+            let y1 = (y0 + cell).min(h);
+            let mut green_sum = 0.0f64;
+            let mut n = 0.0f64;
+            for y in (y0..y1).step_by(4) {
+                for x in (x0..x1).step_by(4) {
+                    let p = rgb.get_pixel(x, y).0;
+                    let exg = 2.0 * p[1] as f64 - p[0] as f64 - p[2] as f64;
+                    green_sum += exg;
+                    n += 1.0;
+                }
+            }
+            let mean_exg = if n > 0.0 { green_sum / n } else { 0.0 };
+            if mean_exg > 18.0 {
+                let score = ((mean_exg - 18.0) / 80.0).clamp(0.35, 0.99);
+                tile_boxes.push(TileBoxes {
+                    x0,
+                    y0,
+                    boxes: vec![(
+                        2.0,
+                        2.0,
+                        (x1 - x0).saturating_sub(2) as f64,
+                        (y1 - y0).saturating_sub(2) as f64,
+                        score,
+                    )],
+                });
+            }
+        }
+    }
+
+    let crowns = forest::analyze_sheet_tiled(&tile_boxes, 0.30, 0.45);
+    if crowns.is_empty() {
+        return Err("No se detectaron copas vegetales claras en esta hoja".into());
+    }
+    let preds_path = out_dir.join(format!("preds-{}.json", sheet.cache_key()));
+    let preds_json: Vec<_> = crowns
+        .iter()
+        .map(|c| {
+            serde_json::json!({
+                "xmin": c.bbox_px.0,
+                "ymin": c.bbox_px.1,
+                "xmax": c.bbox_px.2,
+                "ymax": c.bbox_px.3,
+                "score": c.score,
+            })
+        })
+        .collect();
+    std::fs::write(
+        &preds_path,
+        serde_json::to_string(&preds_json).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
+
+    let analysis = forest::analyze_flight(
+        &exported,
+        None,
+        None,
+        &preds_path,
+        0.30,
+        Some(sheet.layer.label()),
+    )?;
+    let png_path = out_dir.join(format!("vigor-{}.png", sheet.cache_key()));
+    forest_report::render_vigor_png_with_font(&analysis, &png_path, Some(FOREST_FONT))
+        .map_err(|e| e.to_string())?;
+    let out_rgb = image::open(&png_path).map_err(|e| e.to_string())?.to_rgb8();
+    Ok((analysis, png_path, out_rgb))
+}
+
+fn list_dem_packs(maps_dir: &Path) -> Vec<PathBuf> {
+    let Ok(rd) = std::fs::read_dir(maps_dir) else {
+        return Vec::new();
+    };
+    let mut out: Vec<PathBuf> = rd
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name()
+                .and_then(|s| s.to_str())
+                .is_some_and(|n| n.starts_with("dem-") && n.ends_with(".pmtiles"))
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+fn fit_rgb(img: image::RgbImage, max_side: u32) -> (usize, usize, Vec<u8>) {
+    let (w, h) = img.dimensions();
+    if w <= max_side && h <= max_side {
+        return (w as usize, h as usize, img.into_raw());
+    }
+    let scale = (max_side as f64 / w.max(h) as f64).min(1.0);
+    let nw = ((w as f64 * scale).round() as u32).max(1);
+    let nh = ((h as f64 * scale).round() as u32).max(1);
+    let resized = image::DynamicImage::ImageRgb8(img)
+        .resize_exact(nw, nh, image::imageops::FilterType::Triangle)
+        .into_rgb8();
+    (nw as usize, nh as usize, resized.into_raw())
+}
+
+fn screen_to_merc(pos: Pos2, rect: Rect, center: Point, span: f64) -> Point {
+    let m_per_px = span / rect.width().max(1.0) as f64;
+    let dx = (pos.x - rect.center().x) as f64 * m_per_px;
+    let dy = (rect.center().y - pos.y) as f64 * m_per_px;
+    [center[0] + dx, center[1] + dy]
+}
+
+fn merc_to_screen(pt: Point, rect: Rect, center: Point, span: f64) -> Pos2 {
+    let px_per_m = rect.width().max(1.0) as f64 / span.max(1.0);
+    let x = rect.center().x + ((pt[0] - center[0]) * px_per_m) as f32;
+    let y = rect.center().y - ((pt[1] - center[1]) * px_per_m) as f32;
+    Pos2::new(x, y)
+}
+
+fn nice_scale_m(raw: f64) -> f64 {
+    let steps = [
+        10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10_000.0, 25_000.0,
+        50_000.0, 100_000.0, 250_000.0,
+    ];
+    steps
+        .iter()
+        .copied()
+        .find(|&s| s >= raw)
+        .unwrap_or(500_000.0)
+}

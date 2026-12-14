@@ -31,6 +31,7 @@ fn preview_panel(panel: &str) -> bool {
         && std::env::var("COMETA_PANEL").as_deref() == Ok(panel)
 }
 mod atlas_ui;
+mod map_studio;
 mod mission;
 mod missions_ui;
 mod models;

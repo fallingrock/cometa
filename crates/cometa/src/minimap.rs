@@ -369,6 +369,25 @@ pub fn draw(app: &mut CometaApp, ui: &Ui, r: Rect, floor: f32) {
             )
     };
     let outline = Stroke::new(2.5 * k, Color32::from_black_alpha(200));
+    // Guía pasiva del plan de misión activo (waypoints en blanco + línea discontinua visual).
+    if app.map_studio.active_plan.waypoints.len() >= 2 {
+        let wpts: Vec<egui::Pos2> = app
+            .map_studio
+            .active_plan
+            .waypoints
+            .iter()
+            .map(|w| screen([w.lat, w.lon]))
+            .collect();
+        p.add(egui::Shape::line(
+            wpts.clone(),
+            Stroke::new(1.5 * k, ACCENT),
+        ));
+        for pt in wpts {
+            if area.contains(pt) {
+                p.circle_filled(pt, 2.5 * k, ACCENT);
+            }
+        }
+    }
     if let (Some(d), Some(q)) = (drone, pilot) {
         let (a, b) = (screen(q), screen(d));
         p.line_segment([a, b], Stroke::new(1.4 * k, HUD_MUT));

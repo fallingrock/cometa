@@ -181,7 +181,12 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) -> bool {
             } else {
                 center.chosen.as_ref()
             };
-            center.map.show(ui, selected)
+            let (revised, open_studio) = center.map.show(ui, selected);
+            if open_studio {
+                app.map_studio
+                    .open_with(crate::map_studio::StudioMode::Explore);
+            }
+            revised
         }
         Page::Player => {
             crate::missions_ui::player_placeholder(ui);
@@ -254,6 +259,30 @@ impl Map {
             frame_area: Some(offline::spain()),
             marks: Vec::new(),
         }
+    }
+    pub fn cached_sheets(&self) -> &[Sheet] {
+        &self.cache
+    }
+    pub fn reload_cache(&mut self) {
+        self.cache = atlas::list(&self.root);
+    }
+    pub fn selected_layer(&self) -> Layer {
+        self.layer
+    }
+    pub fn selected_px(&self) -> u32 {
+        self.px
+    }
+    pub fn selected_format(&self) -> SheetFormat {
+        self.format
+    }
+    pub fn set_layer_choice(&mut self, layer: Layer) {
+        self.select_layer(layer);
+    }
+    pub fn set_px_choice(&mut self, px: u32) {
+        self.px = px;
+    }
+    pub fn set_format_choice(&mut self, fmt: SheetFormat) {
+        self.format = fmt;
     }
     fn select_layer(&mut self, layer: Layer) {
         if self.layer != layer {
@@ -374,9 +403,9 @@ impl Map {
         }
         revised
     }
-    fn show(&mut self, ui: &mut Ui, m: Option<&Mission>) -> bool {
+    fn show(&mut self, ui: &mut Ui, m: Option<&Mission>) -> (bool, bool) {
         let revised = self.poll(ui);
-        self.toolbar(ui, m);
+        let open_studio = self.toolbar(ui, m);
         let height =
             responsive_map_height(ui.available_width(), ui.available_height(), self.wms_open);
         self.draw(ui, m, height, true);
@@ -400,10 +429,11 @@ impl Map {
         if !self.error.is_empty() {
             ui.colored_label(AMB, crate::i18n::text(&self.error));
         }
-        revised
+        (revised, open_studio)
     }
     /// Zoom, encuadre y acciones rápidas sobre el mapa activo.
-    fn toolbar(&mut self, ui: &mut Ui, m: Option<&Mission>) {
+    fn toolbar(&mut self, ui: &mut Ui, m: Option<&Mission>) -> bool {
+        let mut open_studio = false;
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().interact_size.y = CONTROL_H_SM;
             if let Some(area) = self.offline.toolbar(ui) {
@@ -443,7 +473,11 @@ impl Map {
                     side,
                 ));
             }
+            if widgets::toolbar_button(ui, "Pantalla completa", Kind::Primary, true).clicked() {
+                open_studio = true;
+            }
         });
+        open_studio
     }
 
     fn wms_section(&mut self, ui: &mut Ui) {

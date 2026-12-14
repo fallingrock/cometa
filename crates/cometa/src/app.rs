@@ -345,6 +345,7 @@ pub struct CometaApp {
     pub psk: String,
     pub journal: crate::mission::Journal,
     pub missions: crate::atlas_ui::Center,
+    pub map_studio: crate::map_studio::MapStudio,
     pub recorder: crate::record::Recorder,
     pub layout: crate::layout::Editor,
     /// Pilot position, the drone's last known one and the HUD minimap.
@@ -604,6 +605,7 @@ impl CometaApp {
             crsf_arm_channel: 5,
             journal: crate::mission::Journal::new(),
             missions: crate::atlas_ui::Center::new(),
+            map_studio: crate::map_studio::MapStudio::default(),
             recorder: crate::record::Recorder::default(),
             layout: crate::layout::Editor::load(),
             tracker,
@@ -1481,7 +1483,7 @@ impl CometaApp {
     }
 
     /// Real flight only: the demo's simulated drone needs no in-flight confirmations.
-    fn maybe_flying(&self) -> bool {
+    pub(crate) fn maybe_flying(&self) -> bool {
         self.demo.is_none()
             && ((self.is_elrs() && !self.snapshot.dry)
                 || self.flying()
@@ -2580,6 +2582,13 @@ impl CometaApp {
                 }
                 _ => {}
             }
+        }
+        // Shift+M abre/cierra el Estudio de Mapas a pantalla completa.
+        if !typing
+            && self.confirm.is_none()
+            && ctx.input(|i| i.modifiers.shift && i.key_pressed(egui::Key::M))
+        {
+            self.map_studio.toggle();
         }
         // ATERRIZAR YA con F: mantener 1 s.
         if down.contains(&egui::Key::F) {
@@ -5995,12 +6004,11 @@ impl eframe::App for CometaApp {
         // El mando no debe ejecutar Y/B/Vista mientras haya un diálogo o el
         // menú abierto: el piloto está respondiendo a algo.
         self.controller
-            .set_ui_modal(self.confirm.is_some() || self.menu_open);
+            .set_ui_modal(self.confirm.is_some() || self.menu_open || self.map_studio.open);
         self.handle_keys(&ctx);
         self.write_keyboard(&ctx);
-        // El menú y el visor son superficies completas. No reservar espacio
-        // para paneles ocultos ni dejar controles interactivos debajo.
-        if !self.menu_open && !self.immersive {
+        // El menú, el estudio de mapas y el visor son superficies completas.
+        if !self.menu_open && !self.immersive && !self.map_studio.open {
             egui::Panel::top("topbar")
                 .exact_size(TOPBAR_H)
                 .resizable(false)
@@ -6038,7 +6046,11 @@ impl eframe::App for CometaApp {
             .frame(egui::Frame::new().fill(G0))
             .show(ui, |ui| {
                 let rect = ui.max_rect();
-                self.draw_center(ui, frame, rect);
+                if self.map_studio.open {
+                    crate::map_studio::show(self, &ctx, rect);
+                } else {
+                    self.draw_center(ui, frame, rect);
+                }
             });
         if self.bench.is_some() || self.demo_uses_gpu() {
             ctx.request_repaint();

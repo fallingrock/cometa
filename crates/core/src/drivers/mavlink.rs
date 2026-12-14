@@ -33,6 +33,8 @@ const ENGINE_TICK_MS: u64 = 50;
 const LINK_LOST_TIMEOUT_S: f64 = 4.0;
 /// Timeout al esperar COMMAND_ACK.
 const COMMAND_ACK_TIMEOUT: Duration = Duration::from_secs(3);
+/// Timeout total de subida de misión (MISSION_COUNT → MISSION_ACK).
+const MISSION_UPLOAD_TIMEOUT: Duration = Duration::from_secs(10);
 /// System id del cockpit (GCS convencional: 255).
 const GCS_SYSID: u8 = 255;
 /// Gain moderado por defecto para MANUAL_CONTROL (eje 0..1000).
@@ -217,11 +219,11 @@ impl DroneDriver for MavlinkDriver {
     }
 
     fn capabilities(&self) -> Capabilities {
-        // Plan sección 4: telemetría + arm/disarm + land; misión en v0.4.
         Capabilities {
             telemetry: true,
             sticks: true,
             commands: true,
+            mission_upload: true,
             ..Capabilities::default()
         }
     }
@@ -267,11 +269,15 @@ impl DroneDriver for MavlinkDriver {
 type PendingQueue = Arc<Mutex<VecDeque<Command>>>;
 
 /// Acciones de vuelo que la MAVLink UI puede encolar en caliente.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug)]
 pub enum Command {
     Arm,
     Disarm,
     Land,
+    UploadMission(
+        Vec<crate::mission_plan::Waypoint>,
+        std::sync::mpsc::SyncSender<Result<usize, String>>,
+    ),
 }
 
 /// Sesión MAVLink: hilo propio con `Shared` (contrato idéntico al driver Neo).
@@ -353,10 +359,11 @@ impl MavlinkSession {
 
     /// Encola un comando para el engine (thread-safe, callable desde la UI).
     pub fn push(&self, cmd: Command) {
+        let label = format!("{cmd:?}");
         crate::sync::lock(&self.pending).push_back(cmd);
         self.shared
             .log
-            .info(&format!("[mavlink] comando {cmd:?} encolado"));
+            .info(&format!("[mavlink] comando {label} encolado"));
     }
 
     /// Encola ARM (param2 21196: skip checker, imprescindible en SITL de banco).
@@ -470,6 +477,34 @@ impl DriverSession for MavlinkSession {
     /// Aterrizaje: MAV_CMD_NAV_LAND (braza del modo actual al LAND de ArduPilot).
     fn request_land(&self) {
         self.push(Command::Land);
+    }
+
+    /// Sube una misión de waypoints por protocolo MAVLink (`MISSION_COUNT` →
+    /// `MISSION_REQUEST_INT` → `MISSION_ITEM_INT` → `MISSION_ACK`).
+    /// Bloqueado si el vehículo está armado o en vuelo.
+    fn upload_mission(
+        &self,
+        waypoints: &[crate::mission_plan::Waypoint],
+    ) -> Result<std::sync::mpsc::Receiver<Result<usize, String>>, String> {
+        if waypoints.is_empty() {
+            return Err("La misión no tiene waypoints".into());
+        }
+        if waypoints.len() > u16::MAX as usize {
+            return Err("Demasiados waypoints para MAVLink".into());
+        }
+        let snap = self.snapshot();
+        if snap.stage != Stage::Live {
+            return Err("Sin enlace MAVLink activo".into());
+        }
+        if snap.osd.as_ref().is_some_and(|o| o.motor_on || o.in_air) {
+            return Err(
+                "Subida bloqueada en vuelo: aterriza y desarma el dron antes de subir la misión"
+                    .into(),
+            );
+        }
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        self.push(Command::UploadMission(waypoints.to_vec(), tx));
+        Ok(rx)
     }
 }
 
@@ -665,6 +700,10 @@ fn run_engine(
                         [0.0, 0.0, 0.0, f32::NAN, 0.0, 0.0, 0.0],
                     );
                 }
+                Command::UploadMission(wps, reply) => {
+                    let res = upload_mission_protocol(&conn, &mut tele, log, &tx_packets, &wps);
+                    let _ = reply.send(res);
+                }
             }
         }
 
@@ -740,6 +779,120 @@ fn ingest(tele: &mut TeleState, header: mavlink::MavHeader, msg: apm::MavMessage
         }
         _ => {}
     }
+}
+
+/// Protocolo MAVLink de subida de misión:
+/// `MISSION_COUNT` → `MISSION_REQUEST_INT` (o `MISSION_REQUEST`) → `MISSION_ITEM_INT` → `MISSION_ACK`.
+/// Comprueba en el hilo del engine que el vehículo siga desarmado antes de transmitir.
+fn upload_mission_protocol(
+    conn: &dyn MavConnection<apm::MavMessage>,
+    tele: &mut TeleState,
+    log: &LogSink,
+    tx_packets: &Arc<AtomicU64>,
+    waypoints: &[crate::mission_plan::Waypoint],
+) -> Result<usize, String> {
+    if waypoints.is_empty() {
+        return Err("La misión no tiene waypoints".into());
+    }
+    if tele.armed {
+        return Err(
+            "Subida bloqueada: el vehículo está armado; desarma antes de subir la misión".into(),
+        );
+    }
+    let target_system = if tele.sysid != 0 { tele.sysid } else { 1 };
+    let target_component = 1u8;
+    let count = u16::try_from(waypoints.len())
+        .map_err(|_| "Demasiados waypoints para MAVLink".to_string())?;
+    let count_msg = apm::MavMessage::MISSION_COUNT(apm::MISSION_COUNT_DATA {
+        count,
+        target_system,
+        target_component,
+    });
+    conn.send(&gcs_header(), &count_msg)
+        .map_err(|e| format!("Error enviando MISSION_COUNT: {e}"))?;
+    tx_packets.fetch_add(1, Ordering::Relaxed);
+    log.info(&format!(
+        "[mavlink] MISSION_COUNT ({count} waypoints) enviado a sysid {target_system}"
+    ));
+
+    let t0 = Instant::now();
+    while t0.elapsed() < MISSION_UPLOAD_TIMEOUT {
+        match conn.try_recv() {
+            Ok((h, msg)) => match msg {
+                apm::MavMessage::MISSION_REQUEST_INT(req) => {
+                    send_mission_item(
+                        conn,
+                        tx_packets,
+                        target_system,
+                        target_component,
+                        req.seq,
+                        waypoints,
+                    )?;
+                }
+                #[allow(deprecated)]
+                apm::MavMessage::MISSION_REQUEST(req) => {
+                    send_mission_item(
+                        conn,
+                        tx_packets,
+                        target_system,
+                        target_component,
+                        req.seq,
+                        waypoints,
+                    )?;
+                }
+                apm::MavMessage::MISSION_ACK(ack) => {
+                    if ack.mavtype == apm::MavMissionResult::MAV_MISSION_ACCEPTED {
+                        log.info(&format!(
+                            "[mavlink] misión aceptada ({count} waypoints) por sysid {target_system}"
+                        ));
+                        return Ok(waypoints.len());
+                    }
+                    let msg = format!("Misión rechazada por el autopiloto: {:?}", ack.mavtype);
+                    log.info(&format!("[mavlink] {msg}"));
+                    return Err(msg);
+                }
+                other => ingest(tele, h, other, Instant::now()),
+            },
+            Err(MessageReadError::Io(e)) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_millis(15));
+            }
+            Err(e) => return Err(format!("Error recibiendo protocolo de misión: {e}")),
+        }
+    }
+    Err("Tiempo agotado subiendo la misión (10 s)".into())
+}
+
+fn send_mission_item(
+    conn: &dyn MavConnection<apm::MavMessage>,
+    tx_packets: &Arc<AtomicU64>,
+    target_system: u8,
+    target_component: u8,
+    seq: u16,
+    waypoints: &[crate::mission_plan::Waypoint],
+) -> Result<(), String> {
+    let wp = waypoints
+        .get(seq as usize)
+        .ok_or_else(|| format!("El autopiloto pidió el waypoint fuera de rango #{seq}"))?;
+    let item = apm::MavMessage::MISSION_ITEM_INT(apm::MISSION_ITEM_INT_DATA {
+        param1: wp.hold_s.max(0.0) as f32,
+        param2: 0.0,
+        param3: 0.0,
+        param4: f32::NAN,
+        x: (wp.lat * 1e7).round() as i32,
+        y: (wp.lon * 1e7).round() as i32,
+        z: wp.alt_m as f32,
+        seq,
+        command: apm::MavCmd::MAV_CMD_NAV_WAYPOINT,
+        target_system,
+        target_component,
+        frame: apm::MavFrame::MAV_FRAME_GLOBAL_RELATIVE_ALT,
+        current: u8::from(seq == 0),
+        autocontinue: 1,
+    });
+    conn.send(&gcs_header(), &item)
+        .map_err(|e| format!("Error enviando MISSION_ITEM_INT #{seq}: {e}"))?;
+    tx_packets.fetch_add(1, Ordering::Relaxed);
+    Ok(())
 }
 
 /// Construye el Snapshot desde TeleState (publicación en el Shared, sin locks vivos).
@@ -861,6 +1014,10 @@ mod tests {
 
     impl MockVehicle {
         fn spawn(reply_ack: bool) -> Self {
+            Self::spawn_with(reply_ack, true)
+        }
+
+        fn spawn_with(reply_ack: bool, armed: bool) -> Self {
             // Puerto LIBRE elegido y soltado: el driver hace udpin ahí. El mock
             // envía desde un socket propio efímero hacia ese puerto.
             let port = {
@@ -880,16 +1037,27 @@ mod tests {
                     sock.set_nonblocking(true).unwrap();
                     let dst: std::net::SocketAddr = format!("127.0.0.1:{}", port).parse().unwrap();
                     let mut seq: u8 = 0;
+                    let mut mission_expected: u16 = 0;
+                    let mut mission_received: u16 = 0;
                     let t0 = Instant::now();
                     while !shutdown2.load(Ordering::SeqCst) {
                         // HEARTBEAT + telemetría a ~20 Hz al puerto del driver.
+                        let base_mode = if armed {
+                            apm::MavModeFlag::MAV_MODE_FLAG_SAFETY_ARMED
+                                | apm::MavModeFlag::MAV_MODE_FLAG_CUSTOM_MODE_ENABLED
+                        } else {
+                            apm::MavModeFlag::MAV_MODE_FLAG_CUSTOM_MODE_ENABLED
+                        };
                         let hb = apm::MavMessage::HEARTBEAT(apm::HEARTBEAT_DATA {
                             custom_mode: 2, // ALT_HOLD
                             mavtype: apm::MavType::MAV_TYPE_QUADROTOR,
                             autopilot: apm::MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA,
-                            base_mode: apm::MavModeFlag::MAV_MODE_FLAG_SAFETY_ARMED
-                                | apm::MavModeFlag::MAV_MODE_FLAG_CUSTOM_MODE_ENABLED,
-                            system_status: apm::MavState::MAV_STATE_ACTIVE,
+                            base_mode,
+                            system_status: if armed {
+                                apm::MavState::MAV_STATE_ACTIVE
+                            } else {
+                                apm::MavState::MAV_STATE_STANDBY
+                            },
                             mavlink_version: 3,
                         });
                         let header = mavlink::MavHeader {
@@ -912,14 +1080,14 @@ mod tests {
                         let pos =
                             apm::MavMessage::GLOBAL_POSITION_INT(apm::GLOBAL_POSITION_INT_DATA {
                                 time_boot_ms: t0.elapsed().as_millis() as u32,
-                                lat: 404_167_750,     // 40.416775 * 1e7
-                                lon: -37_037_920,     // -3.703792 * 1e7
-                                alt: 65_000,          // 65 m MSL
-                                relative_alt: 12_345, // 12.345 m sobre home
-                                vx: 150,              // 1.5 m/s este
-                                vy: -50,              // -0.5 m/s norte
-                                vz: -100,             // -1.0 m/s (NED: subiendo)
-                                hdg: 12_000,          // 120.00 deg
+                                lat: 404_167_750, // 40.416775 * 1e7
+                                lon: -37_037_920, // -3.703792 * 1e7
+                                alt: 65_000,      // 65 m MSL
+                                relative_alt: if armed { 12_345 } else { 0 },
+                                vx: 150,     // 1.5 m/s este
+                                vy: -50,     // -0.5 m/s norte
+                                vz: -100,    // -1.0 m/s (NED: subiendo)
+                                hdg: 12_000, // 120.00 deg
                             });
                         send_raw(&sock, dst, &header, &pos);
                         let sys = apm::MavMessage::SYS_STATUS(apm::SYS_STATUS_DATA {
@@ -954,10 +1122,18 @@ mod tests {
                             satellites_visible: 14,
                         });
                         send_raw(&sock, dst, &header, &gps);
-                        // Drain no bloqueante: COMMAND_LONG del driver → ACK.
+                        // Drain no bloqueante: COMMAND_LONG y protocolo de misión.
                         let mut dgram = [0u8; 512];
                         while let Ok((n, _src)) = sock.recv_from(&mut dgram) {
-                            parse_and_ack(&dgram[..n], &sock, dst, &last_cmd2, reply_ack);
+                            parse_and_ack(
+                                &dgram[..n],
+                                &sock,
+                                dst,
+                                &last_cmd2,
+                                reply_ack,
+                                &mut mission_expected,
+                                &mut mission_received,
+                            );
                         }
                         std::thread::sleep(Duration::from_millis(50));
                     }
@@ -988,42 +1164,76 @@ mod tests {
         }
     }
 
-    /// Parsea COMMAND_LONG de un datagrama crudo (v2) y contesta COMMAND_ACK.
+    /// Parsea COMMAND_LONG / MISSION_COUNT / MISSION_ITEM_INT de un datagrama v2.
     fn parse_and_ack(
         frame: &[u8],
         socket: &UdpSocket,
         dst: std::net::SocketAddr,
         last_cmd: &Arc<Mutex<Option<(apm::MavCmd, f32)>>>,
         reply_ack: bool,
+        mission_expected: &mut u16,
+        mission_received: &mut u16,
     ) {
-        if !reply_ack || frame.len() < 43 || frame[0] != 0xFD {
+        if !reply_ack || frame.len() < 12 || frame[0] != 0xFD {
             return;
         }
-        let msgid = u32::from_le_bytes([frame[7], frame[8], frame[9], 0]);
-        if msgid != 76 {
-            return; // COMMAND_LONG
-        }
-        // Payload v2 empieza en el byte 10 (STX+len+inc+cmp+seq+sys+comp+msg3):
-        // 7×f32 (28) + MavCmd (2, LE) + tsys + tcomp + conf (3) = 33 B.
-        let p = &frame[10..];
-        let cmd_raw = u16::from_le_bytes([p[28], p[29]]);
-        let param1 = f32::from_le_bytes([p[0], p[1], p[2], p[3]]);
-        let cmd = if cmd_raw == 400 {
-            apm::MavCmd::MAV_CMD_COMPONENT_ARM_DISARM
-        } else {
-            apm::MavCmd::MAV_CMD_NAV_LAND
-        };
-        *last_cmd.lock().unwrap() = Some((cmd, param1));
-        let ack = apm::MavMessage::COMMAND_ACK(apm::COMMAND_ACK_DATA {
-            command: cmd,
-            result: apm::MavResult::MAV_RESULT_ACCEPTED,
-        });
         let header = mavlink::MavHeader {
             system_id: 1,
             component_id: 1,
             sequence: 0,
         };
-        send_raw(socket, dst, &header, &ack);
+        let msgid = u32::from_le_bytes([frame[7], frame[8], frame[9], 0]);
+        let p = &frame[10..];
+        match msgid {
+            76 if frame.len() >= 43 => {
+                let cmd_raw = u16::from_le_bytes([p[28], p[29]]);
+                let param1 = f32::from_le_bytes([p[0], p[1], p[2], p[3]]);
+                let cmd = if cmd_raw == 400 {
+                    apm::MavCmd::MAV_CMD_COMPONENT_ARM_DISARM
+                } else {
+                    apm::MavCmd::MAV_CMD_NAV_LAND
+                };
+                *last_cmd.lock().unwrap() = Some((cmd, param1));
+                let ack = apm::MavMessage::COMMAND_ACK(apm::COMMAND_ACK_DATA {
+                    command: cmd,
+                    result: apm::MavResult::MAV_RESULT_ACCEPTED,
+                });
+                send_raw(socket, dst, &header, &ack);
+            }
+            44 if p.len() >= 2 => {
+                // MISSION_COUNT: count (u16 LE)
+                *mission_expected = u16::from_le_bytes([p[0], p[1]]);
+                *mission_received = 0;
+                if *mission_expected > 0 {
+                    let req = apm::MavMessage::MISSION_REQUEST_INT(apm::MISSION_REQUEST_INT_DATA {
+                        seq: 0,
+                        target_system: GCS_SYSID,
+                        target_component: 0,
+                    });
+                    send_raw(socket, dst, &header, &req);
+                }
+            }
+            73 => {
+                // MISSION_ITEM_INT recibido → pedir siguiente o enviar MISSION_ACK.
+                *mission_received += 1;
+                if *mission_received < *mission_expected {
+                    let req = apm::MavMessage::MISSION_REQUEST_INT(apm::MISSION_REQUEST_INT_DATA {
+                        seq: *mission_received,
+                        target_system: GCS_SYSID,
+                        target_component: 0,
+                    });
+                    send_raw(socket, dst, &header, &req);
+                } else if *mission_expected > 0 {
+                    let ack = apm::MavMessage::MISSION_ACK(apm::MISSION_ACK_DATA {
+                        target_system: GCS_SYSID,
+                        target_component: 0,
+                        mavtype: apm::MavMissionResult::MAV_MISSION_ACCEPTED,
+                    });
+                    send_raw(socket, dst, &header, &ack);
+                }
+            }
+            _ => {}
+        }
     }
 
     impl Drop for MockVehicle {
@@ -1160,5 +1370,61 @@ mod tests {
         assert_eq!(ApmMode(6).label(), "VOLVIENDO");
         assert_eq!(ApmMode(16).label(), "POS FIJO");
         assert_eq!(ApmMode(99).label(), "OTRO");
+    }
+
+    /// Subida de misión MAVLink bloqueada en vuelo (armado) y aceptada en tierra.
+    #[test]
+    fn mavlink_mission_upload_ground_only_and_roundtrip() {
+        use crate::mission_plan::Waypoint;
+        let wps = vec![
+            Waypoint {
+                lat: 40.4167,
+                lon: -3.7037,
+                alt_m: 35.0,
+                hold_s: 2.0,
+                photo: true,
+            },
+            Waypoint {
+                lat: 40.4172,
+                lon: -3.7031,
+                alt_m: 40.0,
+                hold_s: 0.0,
+                photo: false,
+            },
+        ];
+
+        // 1. Vehículo armado en vuelo → bloqueado inmediatamente.
+        let armed = MockVehicle::spawn_with(true, true);
+        let mut s_armed = MavlinkSession::new(armed.endpoint(), test_cfg("mission-armed"));
+        s_armed.start();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            if s_armed.snapshot().stage == Stage::Live && s_armed.snapshot().osd.is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(s_armed.upload_mission(&wps).is_err());
+        s_armed.stop();
+
+        // 2. Vehículo en tierra y desarmado → handshake completo hasta MISSION_ACK.
+        let ground = MockVehicle::spawn_with(true, false);
+        let mut s_ground = MavlinkSession::new(ground.endpoint(), test_cfg("mission-ground"));
+        s_ground.start();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            if s_ground.snapshot().stage == Stage::Live && s_ground.snapshot().osd.is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let rx = s_ground
+            .upload_mission(&wps)
+            .expect("en tierra debe encolar subida");
+        let res = rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("debe llegar respuesta de subida");
+        assert_eq!(res, Ok(2));
+        s_ground.stop();
     }
 }

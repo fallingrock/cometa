@@ -40,20 +40,22 @@ pub fn history(app: &mut CometaApp, ui: &mut Ui) {
     }
     let wide = ui.available_width() >= MASTER_BREAK;
     if wide {
-        // Maestro a la izquierda (columna fija) y detalle a la derecha.
+        // Maestro a la izquierda (columna fija) y detalle a la derecha con horizontal_top.
         let total = ui.available_width();
-        ui.allocate_ui_with_layout(
-            Vec2::new(MASTER_W, ui.available_height()),
-            egui::Layout::top_down(egui::Align::Min),
-            |ui| master(app, ui),
-        );
-        ui.scope_builder(
-            UiBuilder::new().max_rect(Rect::from_min_size(
-                ui.min_rect().right_top(),
-                Vec2::new((total - MASTER_W).max(120.0), ui.available_height()),
-            )),
-            |ui| detail(app, ui),
-        );
+        let avail_h = ui.available_height();
+        ui.horizontal_top(|ui| {
+            ui.allocate_ui_with_layout(
+                Vec2::new(MASTER_W, avail_h),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| master(app, ui),
+            );
+            ui.add_space(SPACE_3);
+            ui.allocate_ui_with_layout(
+                Vec2::new((total - MASTER_W - SPACE_3).max(240.0), avail_h),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| detail(app, ui),
+            );
+        });
     } else {
         master(app, ui);
         ui.add_space(SPACE_2);
@@ -255,6 +257,11 @@ fn detail(app: &mut CometaApp, ui: &mut Ui) {
                 if widgets::pill_button(ui, "Abrir en Mapa", Kind::Normal, true).clicked() {
                     app.missions.page = crate::atlas_ui::Page::Map;
                     app.missions.map.fit(&m);
+                }
+                if widgets::pill_button(ui, "Estudio de mapas", Kind::Primary, true).clicked() {
+                    app.missions.map.fit(&m);
+                    app.map_studio
+                        .open_with(crate::map_studio::StudioMode::Explore);
                 }
                 if widgets::pill_button(ui, "Ver en Reproductor", Kind::Normal, true).clicked() {
                     app.missions.page = crate::atlas_ui::Page::Player;
