@@ -53,7 +53,12 @@ impl MediaSession {
 #[cfg(feature = "ffmpeg")]
 mod decoder;
 #[cfg(feature = "ffmpeg")]
-pub use decoder::{probe_duration_s, VideoReader};
+pub use decoder::{last_video_pts_s, probe_duration_s, VideoReader};
+
+#[cfg(not(feature = "ffmpeg"))]
+pub fn last_video_pts_s(_path: &Path) -> Option<f64> {
+    None
+}
 
 #[cfg(not(feature = "ffmpeg"))]
 pub fn probe_duration_s(_path: &Path) -> Option<f64> {

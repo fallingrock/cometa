@@ -1,21 +1,27 @@
 #!/bin/bash
 # Local build only. A distribution build requires a Developer ID and notarization.
 set -euo pipefail
+if [[ $# -eq 1 && "${1-}" == --help ]]; then
+    echo "Usage: bash scripts/install-macos.sh [--allow-downgrade]"
+    exit 0
+fi
 cd "$(dirname "$0")/.."
 if [[ "$(uname -sm)" != "Darwin arm64" ]]; then
     echo "This installer requires Apple Silicon and a native macOS terminal." >&2
     exit 1
 fi
-for tool in cargo pkg-config ffmpeg python3 iconutil codesign; do
+python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' || { echo "Python 3.9 or later is required." >&2; exit 1; }
+version=$(awk -F '"' '/^version = /{print $2; exit}' Cargo.toml)
+dest="${COMETA_INSTALL_DIR:-$HOME/Applications}"
+python3 -B scripts/macos/check_install.py "$dest/Cometa.app" "$version" "$@"
+for tool in cargo pkg-config ffmpeg iconutil codesign; do
     command -v "$tool" >/dev/null || { echo "Missing $tool. See docs/macos.md" >&2; exit 1; }
 done
 xcode-select -p >/dev/null
-python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' || { echo "Python 3.9 or later is required." >&2; exit 1; }
 pkg-config --exists libavcodec libavdevice || { echo 'Missing FFmpeg development libraries.' >&2; exit 1; }
 export CARGO_TARGET_DIR="$PWD/target/macos"
 export RUSTFLAGS="--remap-path-prefix=$HOME=/local -C link-arg=-Wl,-headerpad_max_install_names"
 cargo build --release --locked -p cometa
-dest="${COMETA_INSTALL_DIR:-$HOME/Applications}"
 mkdir -p "$dest"
 dest=$(cd "$dest" && pwd)
 work=$(mktemp -d "$dest/.cometa-build.XXXXXXXX")
@@ -32,7 +38,6 @@ unzip -p ort.whl 'onnxruntime/ThirdPartyNotices.txt' > ort/ThirdPartyNotices.txt
 python3 scripts/macos/package.py "$work" "$(command -v ffmpeg)"
 app="$work/Cometa.app"
 unset ORT_DYLIB_PATH FFMPEG_BIN
-version=$(awk -F '"' '/^version = /{print $2; exit}' Cargo.toml)
 check_version() {
     local reported
     reported=$("$1/Contents/MacOS/Cometa" --version) || return 1
@@ -48,11 +53,9 @@ grep -q 'OK LOCAL' "$work/selftest.txt"
 codesign --verify --deep --strict "$app"
 backup=
 target="$dest/Cometa.app"
+# The destination could have changed while building. Never run the old app.
+python3 -B scripts/macos/check_install.py "$target" "$version" "$@"
 if [[ -e "$target" || -L "$target" ]]; then
-    [[ ! -L "$target" && "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$target/Contents/Info.plist")" == io.github.josete734.cometa ]] || {
-        echo "Existing app is not a Cometa install. Leaving it unchanged." >&2
-        exit 1
-    }
     backup=$(mktemp -d "$dest/Cometa-backup.XXXXXXXX")
     mv "$target" "$backup/"
     echo "Previous app saved in $backup"

@@ -102,12 +102,7 @@ fn visible_reading(s: Sample) -> Option<Sample> {
         time: s.time,
         ..Default::default()
     };
-    if let Some(age) = stale_age(&s) {
-        return Some(Sample {
-            link_age_ms: Some(age),
-            ..empty
-        });
-    }
+    let s = s.for_review();
     (s != empty).then_some(s)
 }
 

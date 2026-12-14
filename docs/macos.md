@@ -28,17 +28,35 @@ The installer builds from the locked dependencies, bundles your FFmpeg libraries
 
 Choose **Fly in simulator** for an offline session. **F9** exits the demo. **F6 → System → Language** follows the system by default. You may need to hold Fn to use the function keys.
 
+## Update or roll back
+
+Check the installed version in **F6 → System → About**, quit Cometa and use a fresh checkout of the version you want. Each tag contains its own script. The installer in v1.0.4 predates the downgrade check and ignores arguments, including `--help`. To check for protection without running an installer, use `grep -F -- --allow-downgrade scripts/install-macos.sh`.
+
+Installers with this option read the existing app’s `Info.plist` before building and again before replacement. They allow reinstalls and upgrades. For the same base version, the order is alpha → beta → rc → stable. To intentionally install an earlier version with a compatible script, run `bash scripts/install-macos.sh --allow-downgrade` from that checkout.
+
+The override still rejects unknown or inconsistent versions, other apps and linked bundles. To keep the current app in place, install separately with `COMETA_INSTALL_DIR="$HOME/Applications/Cometa-test" bash scripts/install-macos.sh`. Both copies use the same user data by default. Restoring a previous app from its `Cometa-backup.*` folder restores only the app. Keep a separate backup of your data.
+
 ## Check the connection on the ground
 
 - Quit demo mode before connecting. Allow Bluetooth, local network or camera access when macOS asks for a feature you selected.
 - If Cometa requests confirmation on the Neo, follow the prompt once. Wait for the app to confirm or report a timeout. Press **Cancel** to end a pending attempt. Bluetooth discovery, button confirmation, Wi-Fi association, telemetry and live video are separate steps.
 - An **OK LOCAL** self-test cannot confirm the radio or camera. A physical Neo retest on macOS is pending. To report a problem, include the last stage and the exact message after removing personal information. Use **F3 → Copy** for a filtered summary. Keep raw logs private.
-- To update, quit Cometa and run the installer from a fresh checkout of the desired tag. If installation fails, keep the previous app and report the failed step. Do not disable macOS security controls.
+- If installation fails, keep the previous app and report the failed step. Do not disable macOS security controls.
 
 ## Instalación en Mac
 
 En un Mac con Apple Silicon, instala las herramientas de Xcode y Homebrew, y sigue los comandos anteriores. Si ya tienes Rust con rustup, omite `rust` en la orden de Homebrew. También puedes descomprimir el [código fuente](https://github.com/josete734/cometa/archive/refs/tags/v1.0.4.zip), abrir Terminal en esa carpeta y ejecutar las dos últimas órdenes. Esta versión se compila y se firma localmente. Falta la notarización para distribuir un binario de Mac. No se ha probado en Intel.
 
 La app queda en `~/Applications/Cometa.app`. Al actualizar, el instalador guarda la versión anterior en una carpeta de respaldo y conserva la configuración y los modelos en `~/.cometa-rs`. Los pesos se descargan desde **F2 → Tienda de modelos**. Pulsa **F9** para salir de la demo y **F6 → Sistema → Idioma** para cambiar el idioma.
+
+### Actualizar o volver a una versión anterior
+
+Comprueba la versión instalada en **F6 → Sistema → Acerca de**, cierra Cometa y usa una copia nueva del código de la versión elegida. Cada etiqueta incluye su propio instalador. El de v1.0.4 carece de esta protección e ignora los argumentos, incluso `--help`. Puedes comprobar si el instalador ofrece la protección sin ejecutarlo con `grep -F -- --allow-downgrade scripts/install-macos.sh`.
+
+Los instaladores que admiten `--allow-downgrade` consultan el archivo `Info.plist` antes de compilar y justo antes de sustituir la app. Permiten reinstalar la misma versión o avanzar a otra posterior. Para una misma versión base, el orden es alpha → beta → rc → estable. Si quieres volver atrás con un instalador compatible, ejecuta `bash scripts/install-macos.sh --allow-downgrade` desde esa versión del código.
+
+La opción sigue rechazando versiones desconocidas o contradictorias, otras aplicaciones y paquetes enlazados. Para conservar la app actual, instala otra copia con `COMETA_INSTALL_DIR="$HOME/Applications/Cometa-test" bash scripts/install-macos.sh`. Ambas usan los mismos datos de usuario por defecto. Recuperar la app desde la carpeta `Cometa-backup.*` solo restaura la aplicación. Guarda los datos por separado.
+
+### Comprobar la conexión en tierra
 
 Para comprobar el enlace en tierra, sal de la demo y concede los permisos que solicite macOS para la función elegida. Si aparece el aviso de confirmación, sigue la indicación de Cometa y espera el resultado. **Cancelar** interrumpe el intento en curso. El autodiagnóstico local no prueba el enlace real ni la capturadora. Queda pendiente repetir el emparejamiento con un Neo físico en Mac. Si falla, indica la fase y el mensaje de error sin datos privados. **F3 → Copiar** genera un resumen filtrado.

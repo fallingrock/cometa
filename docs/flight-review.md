@@ -1,6 +1,6 @@
 # Review a recorded flight
 
-**1.1.0-alpha.4 · Local preview · Unpublished** · [Español](#revisar-un-vuelo-grabado)
+**1.1.0-alpha.5 · Local preview · Unpublished** · [Español](#revisar-un-vuelo-grabado)
 
 Open **F4 → Missions**. Select a saved flight in **History** or use **Charts → Open CSV…**, then choose **Player**. Finish live sessions first. Keep each flight’s CSV and video folders together in their own directory.
 
@@ -17,6 +17,12 @@ Open **F4 → Missions**. Select a saved flight in **History** or use **Charts �
 At the end of a flight that ends on video, Player holds the last picture and still offers SRT for that track. A gap or a later telemetry-only segment has no picture. Times in the player use rounded milliseconds.
 
 Choose **Export** to save a report or subtitles. The selected folder may sync with another device. SRT includes telemetry. Canceling the chooser leaves the destination unchanged. Switching flights discards a pending choice. A confirmed export can finish in the background.
+
+### Older recordings and missing measurements
+
+A linked clip can start just before its CSV. The clock then starts at the first playable frame, leaving the early interval without journal readings. A standalone MP4 keeps its last reading on the map and charts only when the final video timestamp confirms it. If that check is unavailable, the cursor shows a gap.
+
+Cometa excludes measurements over one second old from the route, chart values and peaks. You can still inspect their age. Photos and sightings need a matching clock. If two different sessions could own the same photo, the file stays in its original folder and is omitted from both. This can happen when a CSV and a journal cover the same flight without a common ID.
 
 ## Why can a recording skip frames with zero MP4 drops?
 
@@ -58,7 +64,7 @@ Open `review-demo/test flight.csv`. The 25-second example has no GPS.
 
 # Revisar un vuelo grabado
 
-**1.1.0-alpha.4 · Versión local de prueba · Sin publicar**
+**1.1.0-alpha.5 · Versión local de prueba · Sin publicar**
 
 Abre **F4 → Misiones**. Elige un vuelo guardado en **Historial** o usa **Gráficas → Abrir CSV…**. Entra en **Reproductor**. Si estás grabando, termina la sesión primero. Agrupa el CSV y los vídeos de cada vuelo en una carpeta propia.
 
@@ -75,6 +81,12 @@ Abre **F4 → Misiones**. Elige un vuelo guardado en **Historial** o usa **Gráf
 Si la sesión termina con vídeo, el reproductor conserva la última imagen y sigue ofreciendo subtítulos para esa pista. Un hueco o un tramo final con solo telemetría se muestra sin imagen. Los tiempos se redondean al milisegundo.
 
 Elige **Exportar** para guardar un informe o subtítulos. La carpeta que elijas podría sincronizarse con otro dispositivo. El SRT incluye telemetría. Cancelar deja el destino intacto. Cambiar de vuelo descarta la elección pendiente. Una exportación confirmada puede terminar en segundo plano.
+
+### Grabaciones antiguas y lecturas ausentes
+
+Si el vídeo empieza justo antes que su CSV, el reloj comienza en el primer fotograma reproducible. Las lecturas del CSV aparecen cuando les corresponde. En un MP4 independiente, el mapa y las gráficas conservan la última lectura si su hora coincide con la del último fotograma. Si no se puede comprobar, se muestra un hueco.
+
+Las muestras de más de un segundo de antigüedad quedan fuera de la ruta, los valores y los extremos de las gráficas. Se puede consultar su antigüedad. Cuando dos sesiones coinciden en la hora de una foto o un avistamiento, el archivo se conserva en su carpeta y se omite en ambas. Puede ocurrir con un CSV y un diario del mismo vuelo sin un identificador común.
 
 ## ¿Por qué puede haber saltos si el grabador MP4 marca cero descartes?
 

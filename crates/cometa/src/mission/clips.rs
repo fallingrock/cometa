@@ -123,7 +123,20 @@ impl Recording {
         if self.owner.as_ref().is_some_and(|id| id != &m.id) {
             return false;
         }
-        self.start >= m.first() - 1. && self.start < m.last() + 1.
+        if self.start < m.first() - 1. || self.start >= m.last() + 1. {
+            return false;
+        }
+        // Keep an ownerless clip in History when its timestamp is deep
+        // inside a telemetry gap. Preserve one journal tick at the edges.
+        if self.needs_time_match() {
+            let i = m.samples.partition_point(|s| s.time < self.start);
+            if let (Some(prev), Some(next)) = (m.samples[..i].last(), m.samples.get(i)) {
+                return next.time - prev.time <= cometa_core::replay::MAX_GAP_S
+                    || self.start - prev.time < 1.
+                    || next.time - self.start <= 1.;
+            }
+        }
+        true
     }
     pub fn needs_time_match(&self) -> bool {
         self.owner.is_none()
@@ -216,6 +229,7 @@ impl Recording {
             dropped_pairs,
             drop_rows: drop_rows.into(),
             timeline: samples.into(),
+            verified_tail: false,
         }
     }
 }
@@ -284,6 +298,7 @@ pub struct Clip {
     // Sparse indices into the bounded timeline, shared across clip clones.
     drop_rows: Arc<[u32]>,
     timeline: Arc<[Sample]>,
+    verified_tail: bool,
 }
 impl Clip {
     pub fn end(&self) -> f64 {
@@ -328,6 +343,33 @@ impl Clip {
         &self.timeline
     }
 
+    /// One local frame at most, including the writer's 33 ms default.
+    pub(crate) fn tail_limit(&self) -> f64 {
+        match self.frame_samples() {
+            [.., a, b] => ((b.time - a.time) * 1.25).clamp(0.034, 0.250),
+            _ => 0.034,
+        }
+    }
+
+    fn check_tail(&self) -> bool {
+        let Some(row) = self.timeline.last() else {
+            return false;
+        };
+        let duration = self.end() - self.offset;
+        if duration - row.time > self.tail_limit() + 1e-6 {
+            return false;
+        }
+        // Both views must agree if both extend to this same end time.
+        self.clean
+            .iter()
+            .chain(&self.hud)
+            .filter(|t| t.duration == duration)
+            .all(|t| {
+                cometa_core::mp4_reader::last_video_pts_s(&t.path)
+                    .is_some_and(|pts| (pts - row.time).abs() <= 0.000_501)
+            })
+    }
+
     pub fn recorder_drop_times(&self) -> impl Iterator<Item = f64> + '_ {
         self.drop_rows
             .iter()
@@ -340,7 +382,16 @@ impl Mission {
     /// Keep that gap on the clock used by both the charts and the player.
     pub fn reading_at(&self, elapsed: f64) -> Option<Sample> {
         let delay = self.samples.first()?.time - self.first();
-        cometa_core::replay::sample_at(&self.samples, elapsed - delay)
+        cometa_core::replay::sample_at(&self.samples, elapsed - delay).or_else(|| {
+            // A standalone row is the start of its frame. Do not extend
+            // journals or a truncated timeline to fill a recording gap.
+            let clip = self.videos.first()?;
+            if !clip.verified_tail || !(clip.timeline.last()?.time..=clip.end()).contains(&elapsed)
+            {
+                return None;
+            }
+            Some(self.samples.last()?.for_review())
+        })
     }
 
     fn video_end(&self) -> f64 {
@@ -368,7 +419,8 @@ impl Mission {
         })
     }
     pub(super) fn open_standalone(&mut self, recording: &Recording) {
-        let clip = recording.open(recording.start);
+        let mut clip = recording.open(recording.start);
+        clip.verified_tail = clip.check_tail();
         self.samples = clip
             .timeline
             .iter()

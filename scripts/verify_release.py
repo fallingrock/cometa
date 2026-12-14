@@ -13,6 +13,10 @@ ROOT = Path(__file__).resolve().parents[1]
 PUBLIC_KEY = bytes.fromhex("8fb57eec8bdb595ce136402c2b8de49e3bee1017499537502343783159235854")
 EXE = "cometa.exe"
 ZIP = "Cometa-Windows-x64.zip"
+# Keep the update artifacts within the download limits in core/src/update.rs.
+# The portable ZIP itself is installed separately.
+MAX_EXE_BYTES = 150 * 1024 * 1024
+MAX_CHECKSUM_BYTES = 1024
 # Deliberately strict. Review all runtime changes for compatibility with the
 # older ZIP before allowing them to ship via the EXE-only updater.
 MEMBERS = {
@@ -51,18 +55,29 @@ def check_tag(tag):
         raise ValueError("Release tag must match the stable workspace version")
 
 
+def check_exe_size(size):
+    if size > MAX_EXE_BYTES:
+        raise ValueError(f"{EXE} exceeds the updater limit of {MAX_EXE_BYTES} bytes")
+
+
 def checksum(path):
+    if path.name == EXE:
+        check_exe_size(path.stat().st_size)
     digest = sha256(path.read_bytes()).hexdigest()
     return f"{digest}  {path.name}\n# cometa v{version()}\n".encode("ascii")
 
 
 def verify_package(dist):
     for name in (EXE, ZIP):
-        if (dist / (name + ".sha256")).read_bytes() != checksum(dist / name):
+        sha = dist / (name + ".sha256")
+        if sha.stat().st_size > MAX_CHECKSUM_BYTES:
+            raise ValueError(f"{sha.name} exceeds the checksum size limit")
+        if sha.read_bytes() != checksum(dist / name):
             raise ValueError(f"{name} checksum, file name or version mismatch")
     with ZipFile(dist / ZIP) as z:
         if set(z.namelist()) != MEMBERS or len(z.namelist()) != len(MEMBERS):
             raise ValueError(f"Unexpected ZIP contents: {z.namelist()}")
+        check_exe_size(z.getinfo(EXE).file_size)
         if (any(i.file_size <= 0 for i in z.infolist())
                 or sum(i.file_size for i in z.infolist()) > 512 * 1024 * 1024
                 or z.testzip() is not None):
@@ -81,6 +96,7 @@ def verify_signed(dist):
         p.is_symlink() or not p.is_file() for p in dist.iterdir()
     ):
         raise ValueError("Expected exactly two assets with checksums and signatures")
+    check_exe_size((dist / EXE).stat().st_size)
     with TemporaryDirectory() as work:
         key = Path(work) / "release.der"
         # DER SubjectPublicKeyInfo header for Ed25519.
@@ -88,7 +104,7 @@ def verify_signed(dist):
         for name in (EXE, ZIP):
             sha = dist / (name + ".sha256")
             sig = dist / (name + ".sha256.sig")
-            if sig.stat().st_size != 64 or sha.stat().st_size > 1024:
+            if sig.stat().st_size != 64 or sha.stat().st_size > MAX_CHECKSUM_BYTES:
                 raise ValueError("Invalid signature or checksum size")
             subprocess.run(
                 [os.environ.get("OPENSSL", "openssl"), "pkeyutl", "-verify", "-rawin",

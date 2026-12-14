@@ -7,6 +7,9 @@ use std::{io::Read, path::Path};
 /// The archive also uses this boundary when drawing GPS tracks.
 pub const MAX_GAP_S: f64 = 5.;
 
+/// Preserve the recorded age as a diagnostic even when measurements expire.
+pub const STALE_MS: f64 = 1000.;
+
 #[derive(Debug, Default, Clone)]
 pub struct ReplayData {
     pub samples: Vec<ReplaySample>,
@@ -33,6 +36,23 @@ pub struct ReplaySample {
 }
 
 impl ReplaySample {
+    pub fn stale(&self) -> bool {
+        self.link_age_ms.is_some_and(|age| age > STALE_MS)
+    }
+
+    /// Leave the journal untouched. Missing age in legacy files is allowed.
+    pub fn for_review(&self) -> Self {
+        if self.stale() {
+            Self {
+                time: self.time,
+                link_age_ms: self.link_age_ms,
+                ..Self::default()
+            }
+        } else {
+            *self
+        }
+    }
+
     pub fn sanitize(&mut self) {
         self.battery = self.battery.filter(|v| (0.0..=100.0).contains(v));
         self.batt_mv = self.batt_mv.filter(|v| v.is_finite() && *v >= 0.);
@@ -89,13 +109,16 @@ pub fn sample_at(samples: &[ReplaySample], elapsed_s: f64) -> Option<ReplaySampl
     let hi = samples.partition_point(|s| s.time < time);
     let b = samples.get(hi)?;
     if b.time == time {
-        return Some(*b);
+        return Some(b.for_review());
     }
     let a = samples.get(hi.checked_sub(1)?)?;
     let span = b.time - a.time;
     if span <= 0. || span > MAX_GAP_S {
         return None;
     }
+    // Reject stale endpoints *before* interpolation. Their average age
+    // can look fresh enough to plot an entirely invented position.
+    let (a, b) = (a.for_review(), b.for_review());
     let f = (time - a.time) / span;
     let lerp = |a: f64, b: f64| (1. - f) * a + f * b;
     let field = |x: Option<f64>, y: Option<f64>| x.zip(y).map(|(x, y)| lerp(x, y));

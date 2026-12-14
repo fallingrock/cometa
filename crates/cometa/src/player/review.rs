@@ -5,7 +5,7 @@ use serde::Serialize;
 use std::collections::{BTreeSet, BinaryHeap};
 
 // Same age boundary as the live link indicator. It describes sample age, not RTT.
-pub(super) const STALE_MS: f64 = 1000.;
+pub(super) use cometa_core::replay::STALE_MS;
 const MAX_EVENTS: usize = 10_000;
 // Subtracting two Unix timestamps can lose a fraction of a microsecond.
 const EPS: f64 = 0.000_001;
@@ -122,13 +122,7 @@ fn readings(m: &Mission, spans: Vec<Span>) -> impl Iterator<Item = Reading<'_>> 
             let start = rows.partition_point(|s| s.time + clip.offset < span.start);
             let end = rows.partition_point(|s| s.time + clip.offset < span.end);
             let last = rows.last().map(|s| s.time);
-            // The last PTS is the start of the displayed image. Cometa's writer
-            // uses 33 ms if the packet has no duration. Allow one local frame,
-            // never the entire tail of a truncated metadata file.
-            let tail = match rows {
-                [.., a, b] => ((b.time - a.time) * 1.25).clamp(0.034, 0.250),
-                _ => 0.034,
-            };
+            let tail = clip.tail_limit();
             rows[start..end].iter().map(move |row| {
                 let mut item = Reading::new(row, clip.offset + row.time);
                 if Some(row.time) == last && span.end - item.at <= tail + EPS {

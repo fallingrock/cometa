@@ -2,6 +2,16 @@
 
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.0.4.
 
+## [1.1.0-alpha.5] — Unreleased
+
+### Reviewing older flights and installing updates
+
+- Keep the start of older recordings when video begins just before the journal. Keep unmatched clips in History. Omit photographs and sightings that cannot be attributed to one session.
+- Show a standalone clip’s final reading on the map and charts when its timestamp matches the last video frame. Break the route and measurement lines at stale observations. Keep the recorded age available for diagnosis.
+- Check for unintended downgrades in the local Mac installer. Enforce the Windows updater’s size limits before release and clean up the previous executable when restarting into the demo.
+
+**En español** · Los vídeos antiguos conservan el inicio. La última lectura verificada sigue visible al terminar el vídeo. Las muestras caducadas interrumpen la ruta y las gráficas. Las fotos ambiguas se quedan en su carpeta. El instalador local de Mac comprueba la versión y Windows prepara la siguiente actualización también al reiniciar en la demo.
+
 ## [1.1.0-alpha.4] — Unreleased
 
 ### Reviewing the last frame and saving reports

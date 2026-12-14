@@ -30,6 +30,8 @@ jobs:
         run: cargo test --workspace --locked
       - name: Test without video dependencies
         run: cargo test -p cometa-core --no-default-features --locked
+      - name: Check upgrades and rollback policy
+        run: python3 -B -m unittest discover -s scripts/macos -p 'test_check_install.py'
       - name: Verify the local installer and the resulting bundle
         run: |
           export COMETA_INSTALL_DIR="$RUNNER_TEMP/Local Applications"

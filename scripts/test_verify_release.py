@@ -75,6 +75,43 @@ class ReleaseTests(unittest.TestCase):
                         f"{digest}  {name}\n# cometa v{v}\n".encode("ascii"),
                     )
 
+    def test_updater_accepts_exact_exe_limit_and_rejects_one_byte_over(self):
+        self.package("1.1.0")
+        # Use the real package and hashes, shrinking the limit to the fixture.
+        # The portable ZIP is larger and never goes through the EXE updater.
+        size = (self.dist / release.EXE).stat().st_size
+        self.assertGreater((self.dist / release.ZIP).stat().st_size, size)
+        with patch.object(release, "MAX_EXE_BYTES", size):
+            release.verify_package(self.dist)
+        with patch.object(release, "MAX_EXE_BYTES", size - 1):
+            with self.assertRaisesRegex(ValueError, "exceeds the updater limit"):
+                release.verify_package(self.dist)
+            for name in (release.EXE, release.ZIP):
+                (self.dist / (name + ".sha256.sig")).write_bytes(bytes(64))
+            with patch.object(release, "TemporaryDirectory", side_effect=AssertionError):
+                with self.assertRaisesRegex(ValueError, "exceeds the updater limit"):
+                    release.verify_signed(self.dist)
+        self.assertEqual(release.MAX_EXE_BYTES, 150 * 1024 * 1024)
+
+    def test_size_checks_cover_the_zipped_exe_and_checksum_files(self):
+        self.package("1.1.0-alpha.4")
+        archive = self.dist / release.ZIP
+        with ZipFile(archive) as source:
+            members = {name: source.read(name) for name in source.namelist()}
+        size = len(members[release.EXE])
+        members[release.EXE] += b"!"
+        with ZipFile(archive, "w") as target:
+            for name, payload in members.items():
+                target.writestr(name, payload)
+        (self.dist / (release.ZIP + ".sha256")).write_bytes(release.checksum(archive))
+        with patch.object(release, "MAX_EXE_BYTES", size):
+            with self.assertRaisesRegex(ValueError, "exceeds the updater limit"):
+                release.verify_package(self.dist)
+        self.package("1.1.0")
+        (self.dist / (release.EXE + ".sha256")).write_bytes(bytes(1025))
+        with self.assertRaisesRegex(ValueError, "checksum size limit"):
+            release.verify_package(self.dist)
+
     def test_unsigned_preview_never_passes_the_stable_tag_or_signature_gate(self):
         self.workspace("1.1.0-alpha.2")
         for tag in ("v1.1.0-alpha.2", "v1.1.0", "v9.9.9"):

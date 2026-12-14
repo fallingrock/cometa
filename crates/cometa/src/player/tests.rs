@@ -99,6 +99,35 @@ fn check_recordings(m: &Mission) {
 }
 
 #[test]
+fn review_does_not_interpolate_a_stale_fix_or_use_it_for_the_route() {
+    let m = Mission {
+        samples: [1000., 1001., 40.]
+            .into_iter()
+            .enumerate()
+            .map(|(i, age)| Sample {
+                time: 20. + i as f64,
+                link_age_ms: Some(age),
+                gps: Some([10., 20. + i as f64]),
+                altitude: Some(if i == 1 { 999. } else { 5. }),
+                ..Default::default()
+            })
+            .collect(),
+        ..Default::default()
+    };
+    assert!(m.reading_at(0.).unwrap().gps.is_some());
+    for at in [0.5, 1., 1.5] {
+        let row = m.reading_at(at).unwrap();
+        assert_eq!((row.gps, row.altitude), (None, None));
+        assert!(row.link_age_ms.is_some());
+    }
+    assert_eq!(m.max_alt(), Some(5.));
+    assert_eq!(m.segments().len(), 2);
+    assert_eq!(m.points().count(), 2);
+    assert!(m.distance().is_none());
+    assert_eq!(m.samples[1].altitude, Some(999.));
+}
+
+#[test]
 fn playback_clocks_round_milliseconds_before_formatting() {
     for (seconds, fixed, compact) in [
         (1.001, "00:01.001", "00:01.001"),
@@ -124,7 +153,7 @@ fn final_stop_holds_the_last_image_and_offers_subtitles_on_the_actual_track() {
         writeln!(
             meta,
             "{}",
-            serde_json::json!({"pts_ms": ms, "battery": battery})
+            serde_json::json!({"pts_ms": ms, "battery": battery, "sats": 8, "gps_lat_lon": [11., 21.]})
         )
         .unwrap();
     }
@@ -156,6 +185,21 @@ fn final_stop_holds_the_last_image_and_offers_subtitles_on_the_actual_track() {
     assert_eq!((index, hud), (0, false));
     assert!(subtitles::srt(&m, index, hud).is_ok());
     p.suspend();
+    for cursor in [end - 0.02, end] {
+        let reading = m
+            .reading_at(cursor)
+            .expect("chart and map follow final frame");
+        assert_eq!(reading.battery, Some(81.));
+        assert_eq!(reading.gps, Some([11., 21.]));
+    }
+    assert!(m.reading_at(end + 0.01).is_none());
+    // Clip duration alone is ambiguous: an earlier metadata row may be
+    // less than a frame from the end if the final packet was very short.
+    let path = folder.join("timeline.jsonl");
+    let rows = fs::read_to_string(&path).unwrap();
+    fs::write(&path, rows.lines().take(4).collect::<Vec<_>>().join("\n")).unwrap();
+    m.attach(dir.path());
+    assert!(m.reading_at(end).is_none());
 }
 
 #[test]
@@ -636,4 +680,78 @@ fn review_soak() {
     }
     assert_eq!(original, fs::read(&path).unwrap());
     println!("review soak complete: {views} UI passes, {frames} displayed, no decoder errors");
+}
+
+/// Exercise local copies only. Never log paths, timestamps, positions or pictures.
+/// The media and journal may be independent, so validate the MP4 rows against
+/// the decoded frame clock without inventing a relationship to another flight.
+#[test]
+#[ignore = "isolated COMETA_REVIEW_ARCHIVE containing standalone recordings and a separate journal"]
+fn review_external_archive() {
+    let dir = PathBuf::from(std::env::var_os("COMETA_REVIEW_ARCHIVE").unwrap());
+    let mut movies = 0;
+    let mut journals = 0;
+    let mut total = 0;
+    let mut seeks = 0;
+    for mut m in history(&dir) {
+        m.attach(&dir);
+        let review = Review::new(&m);
+        assert!(review.duration_s > 0.);
+        if m.standalone.is_none() {
+            assert!(m.videos.is_empty());
+            assert!(m.reading_at(0.).is_some());
+            assert!(m.reading_at(m.playback_duration()).is_some());
+            assert!(m.reading_at(m.playback_duration() + 0.1).is_none());
+            println!(
+                "COMETA_ARCHIVE journal rows={} events={}",
+                m.samples.len(),
+                review.events.len()
+            );
+            journals += 1;
+            continue;
+        }
+        let clip = &m.videos[0];
+        let track = clip.primary().unwrap();
+        let mut reader = VideoReader::open(&track.path).unwrap();
+        let rows = clip.frame_samples();
+        assert!(rows.len() > 1);
+        let end = m.playback_duration();
+        // Inspect the middle of every display interval, including B frames.
+        let at = |i: usize| {
+            rows[i]
+                .time
+                .midpoint(rows.get(i + 1).map_or(end, |r| r.time))
+        };
+        for (i, row) in rows.iter().enumerate() {
+            let frame = reader.frame_at(at(i)).unwrap();
+            assert!((frame.time_s - row.time).abs() <= 0.001);
+            total += 1;
+        }
+        for i in [
+            0,
+            rows.len() - 1,
+            rows.len() / 3,
+            1,
+            rows.len() / 2,
+            0,
+            rows.len() - 1,
+        ] {
+            let frame = reader.frame_at(at(i)).unwrap();
+            assert!((frame.time_s - rows[i].time).abs() <= 0.001);
+            seeks += 1;
+        }
+        assert!(subtitles::srt(&m, 0, false).is_ok());
+        let final_row = m.reading_at(end);
+        println!(
+            "COMETA_ARCHIVE movie frames={} final_reading={}",
+            rows.len(),
+            final_row.is_some()
+        );
+        assert_eq!(final_row.unwrap().altitude, rows.last().unwrap().altitude);
+        movies += 1;
+    }
+    assert!(movies > 0 && journals > 0);
+    println!(
+        "COMETA_ARCHIVE summary movies={movies} journals={journals} frames={total} seeks={seeks}"
+    );
 }

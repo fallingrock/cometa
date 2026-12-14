@@ -213,12 +213,18 @@ fn run() -> i32 {
             return 3;
         }
     };
-    if args.demo {
-        return run_gui(args, controller, settings, settings_path);
-    }
+    // Updates preserve the command line. A demo launched after a swap
+    // must release the previous executable too, before F9 can resume.
     #[cfg(windows)]
     if let Ok(exe) = std::env::current_exe() {
-        cometa_core::update::cleanup_old(&exe);
+        if let Err(err) = cometa_core::update::cleanup_old(&exe) {
+            log.info(&format!(
+                "[update] no se pudo retirar la copia anterior: {err}"
+            ));
+        }
+    }
+    if args.demo {
+        return run_gui(args, controller, settings, settings_path);
     }
     cleanup_orphan_parts(&config.join("maps"), PartialFile::Map);
     cleanup_orphan_parts(

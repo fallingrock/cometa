@@ -18,9 +18,13 @@ use std::{
 
 use cometa_core::replay;
 mod clips;
+#[cfg(test)]
+mod playback_tests;
 pub(crate) use clips::Track;
 use clips::{Clip, Recording};
 pub use cometa_core::replay::ReplaySample as Sample;
+
+const FIRST_DATE_S: f64 = 946_684_800.;
 
 #[derive(Clone)]
 pub struct Photo {
@@ -39,6 +43,10 @@ pub struct Mission {
     pub photos: Vec<Photo>,
     #[serde(skip)]
     pub videos: Vec<Clip>,
+    /// A playable recording can precede the journal's first 1 Hz sample.
+    /// Recompute this clock from the available media on every attachment.
+    #[serde(skip)]
+    pub(crate) playback_origin: Option<f64>,
     #[serde(skip)]
     pub standalone: Option<Recording>,
     #[serde(skip)]
@@ -65,7 +73,7 @@ fn local_time(s: &str, fmt: &str) -> Option<f64> {
     )
 }
 pub fn display(time: f64) -> String {
-    if time < 946_684_800. {
+    if time < FIRST_DATE_S {
         return cometa_core::telemetry::fmt_clock(Some(time));
     }
     DateTime::from_timestamp_millis((time * 1000.) as i64)
@@ -105,6 +113,9 @@ impl Mission {
             .unwrap_or_else(|| display(self.first()))
     }
     pub fn first(&self) -> f64 {
+        if let Some(start) = self.playback_origin {
+            return start;
+        }
         self.standalone
             .as_ref()
             .map_or_else(|| self.samples.first().map_or(0., |s| s.time), |r| r.start)
@@ -121,17 +132,23 @@ impl Mission {
     pub fn max_alt(&self) -> Option<f64> {
         self.samples
             .iter()
+            .filter(|s| !s.stale())
             .filter_map(|s| s.altitude)
             .reduce(f64::max)
     }
     pub fn min_battery(&self) -> Option<f64> {
         self.samples
             .iter()
+            .filter(|s| !s.stale())
             .filter_map(|s| s.battery)
             .reduce(f64::min)
     }
     pub fn max_speed(&self) -> Option<f64> {
-        self.samples.iter().filter_map(|s| s.speed).reduce(f64::max)
+        self.samples
+            .iter()
+            .filter(|s| !s.stale())
+            .filter_map(|s| s.speed)
+            .reduce(f64::max)
     }
     pub fn duration(&self) -> String {
         if self.standalone.is_some() && self.videos.is_empty() {
@@ -144,6 +161,7 @@ impl Mission {
         let mut line = Vec::new();
         let mut last = None;
         for s in &self.samples {
+            let s = s.for_review();
             if (s.gps.is_none() || last.is_some_and(|t| s.time - t > replay::MAX_GAP_S))
                 && !line.is_empty()
             {
@@ -162,6 +180,7 @@ impl Mission {
     pub fn points(&self) -> impl Iterator<Item = Point> + '_ {
         self.samples
             .iter()
+            .filter(|s| !s.stale())
             .filter_map(|s| s.gps)
             .chain(self.photos.iter().filter_map(|p| p.gps))
     }
@@ -213,41 +232,39 @@ impl Mission {
         )
         .map_err(|e| e.to_string())
     }
-    pub fn attach(&mut self, root: &Path) {
-        // Never pair an external CSV with unrelated files from the user's archive.
-        let root = self
-            .csv_path
-            .as_deref()
-            .and_then(Path::parent)
-            .unwrap_or(root);
-        self.photos.clear();
-        self.videos.clear();
-        if let Some(recording) = self.standalone.clone() {
-            self.open_standalone(&recording);
-            return;
+    /// Camera filenames have milliseconds. A sighting records only the local
+    /// second, which can start just before its first matching sample.
+    fn photo_sample(&self, ts: f64, whole_second: bool) -> Option<&Sample> {
+        let first = self.samples.first()?.time;
+        let last = self.samples.last()?;
+        if first < FIRST_DATE_S || ts < first.floor() || ts >= last.time + 1. {
+            return None;
         }
-        // The journal samples at 1 Hz. Include photos taken after the last
-        // sampled second, even when their timestamp crosses a second boundary.
-        let between = |v: f64| v >= self.first().floor() && v < self.last() + 1.;
+        let i = self.samples.partition_point(|s| s.time < ts);
+        let Some(next) = self.samples.get(i) else {
+            // A 1 Hz journal can finish in the second before the photo.
+            return Some(last);
+        };
+        if next.time == ts || (whole_second && next.time.floor() == ts) {
+            return Some(next);
+        }
+        let prev = self.samples.get(i.checked_sub(1)?)?;
+        if next.time - prev.time > replay::MAX_GAP_S {
+            return None;
+        }
+        Some(if ts - prev.time <= next.time - ts {
+            prev
+        } else {
+            next
+        })
+    }
+
+    fn photo_candidates(&self, root: &Path) -> Vec<Photo> {
         let mut photos = vec![];
-        let mut recordings: Vec<_> = Recording::all(root).filter(|v| v.belongs(self)).collect();
-        // An older clip has no owner. Only use its clock if exactly one
-        // distinct session fits. Check siblings once, before probing any MP4.
-        // A normal recording with a journal ID needs no extra archive scan.
-        if recordings.iter().any(Recording::needs_time_match) {
-            for other in telemetry(root, self.csv_path.as_deref()) {
-                if other.id != self.id {
-                    recordings.retain(|v| !v.belongs(&other));
-                    if !recordings.iter().any(Recording::needs_time_match) {
-                        break;
-                    }
-                }
-            }
+        // A relative or mixed clock cannot establish ownership of dated media.
+        if self.samples.first().is_none_or(|s| s.time < FIRST_DATE_S) {
+            return photos;
         }
-        let mut videos: Vec<_> = recordings
-            .into_iter()
-            .map(|r| r.open(self.first()))
-            .collect();
         for entry in entries(root) {
             let Some(file) = entry.file_name().and_then(|n| n.to_str()) else {
                 continue;
@@ -256,18 +273,17 @@ impl Mission {
                 .strip_prefix("foto-")
                 .and_then(|n| n.strip_suffix(".png"))
                 .and_then(|v| local_time(v, "%Y%m%d-%H%M%S-%3f"))
-                .filter(|v| between(*v))
             {
-                let gps = self
-                    .samples
-                    .iter()
-                    .min_by(|a, b| (a.time - ts).abs().total_cmp(&(b.time - ts).abs()))
-                    .filter(|s| (s.time - ts).abs() < 1.5)
-                    .and_then(|s| s.gps);
+                let Some(sample) = self.photo_sample(ts, false) else {
+                    continue;
+                };
                 photos.push(Photo {
                     time: ts,
-                    gps,
-                    path: entry.clone(),
+                    gps: sample
+                        .for_review()
+                        .gps
+                        .filter(|_| (sample.time - ts).abs() < 1.5),
+                    path: entry,
                     model: String::new(),
                     confidence: None,
                 });
@@ -281,7 +297,8 @@ impl Mission {
                 let Some(event) = read_json::<Sighting>(&path) else {
                     continue;
                 };
-                let Some(ts) = local_time(&event.ts, "%Y-%m-%d %H:%M:%S").filter(|v| between(*v))
+                let Some(ts) = local_time(&event.ts, "%Y-%m-%d %H:%M:%S")
+                    .filter(|v| self.photo_sample(*v, true).is_some())
                 else {
                     continue;
                 };
@@ -294,9 +311,58 @@ impl Mission {
                 });
             }
         }
+        photos
+    }
+
+    pub fn attach(&mut self, root: &Path) {
+        // Never pair an external CSV with unrelated files from the user's archive.
+        let root = self
+            .csv_path
+            .as_deref()
+            .and_then(Path::parent)
+            .unwrap_or(root);
+        self.photos.clear();
+        self.videos.clear();
+        self.playback_origin = None;
+        if let Some(recording) = self.standalone.clone() {
+            self.open_standalone(&recording);
+            return;
+        }
+        let mut photos = self.photo_candidates(root);
+        let mut recordings: Vec<_> = Recording::all(root).filter(|v| v.belongs(self)).collect();
+        // The sighting store's session names a folder, not a flight. Check
+        // time-based matches per item, scanning sibling missions at most once.
+        if !photos.is_empty() || recordings.iter().any(Recording::needs_time_match) {
+            for other in telemetry(root, self.csv_path.as_deref()) {
+                if other.id != self.id {
+                    photos.retain(|p| other.photo_sample(p.time, p.confidence.is_some()).is_none());
+                    recordings.retain(|v| !v.belongs(&other));
+                    if photos.is_empty() && !recordings.iter().any(Recording::needs_time_match) {
+                        break;
+                    }
+                }
+            }
+        }
+        let mut videos: Vec<_> = recordings
+            .into_iter()
+            .map(|r| r.open(self.first()))
+            .collect();
         photos.sort_by(|a, b| a.time.total_cmp(&b.time));
         self.photos = photos;
         videos.sort_by(|a, b| a.offset.total_cmp(&b.offset));
+        // Keep ownership and photo matching on the original journal clock.
+        // Shift all clips together, preserving their gaps and overlaps.
+        if let Some(offset) = videos
+            .iter()
+            .take_while(|clip| clip.offset < 0.)
+            .find(|clip| clip.primary().is_some())
+            .map(|clip| clip.offset)
+        {
+            self.playback_origin = Some(self.first() + offset);
+            for clip in &mut videos {
+                clip.offset -= offset;
+            }
+        }
         self.videos = videos;
     }
 }
@@ -577,6 +643,101 @@ mod tests {
         assert!(m.distance().unwrap() < 12000.);
         std::fs::remove_file(path).unwrap();
     }
+    fn add_sighting(root: &Path, second: u8) {
+        let folder = root.join("avistamientos/test");
+        std::fs::create_dir_all(&folder).unwrap();
+        let data = json!({
+            "id":second, "session":"test", "ts":format!("2026-01-21 11:24:{second:02}"),
+            "lat":41., "lon":2., "height_m":14., "conf":0.84, "threshold":0.3,
+            "source":"test", "model":"test"
+        });
+        std::fs::write(folder.join(format!("{second}.json")), data.to_string()).unwrap();
+    }
+
+    #[test]
+    fn mixed_clocks_cannot_claim_dated_media_or_export_its_location() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let end = local_time("2026-01-21 11:24:25", "%Y-%m-%d %H:%M:%S").unwrap();
+        let path = root.join("mixed.csv");
+        std::fs::write(&path, format!("ts,alt_m\n0,10\n{end},20\n")).unwrap();
+        add_sighting(root, 18);
+        add_sighting(root, 25);
+        std::fs::write(root.join("foto-20260121-112425-000.png"), []).unwrap();
+        let mut m = Mission::csv(&path).unwrap();
+        assert_eq!(m.samples.len(), 2);
+        m.attach(root);
+        assert!(m.photos.is_empty());
+        assert_eq!(m.geojson()["features"], json!([]));
+    }
+
+    #[test]
+    fn photo_matches_respect_gaps_timestamp_precision_and_final_second() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let t = local_time("2026-01-21 11:24:00", "%Y-%m-%d %H:%M:%S").unwrap();
+        let mut m = Mission {
+            samples: [10.5, 11.5, 24.5, 25.5]
+                .map(|s| Sample {
+                    time: t + s,
+                    gps: Some([42., 1.]),
+                    ..Default::default()
+                })
+                .into(),
+            ..Default::default()
+        };
+        for second in [10, 18, 24, 26, 27] {
+            add_sighting(root, second);
+        }
+        for stamp in ["10-499", "10-500", "18-000", "26-499", "26-500"] {
+            std::fs::write(root.join(format!("foto-20260121-1124{stamp}.png")), []).unwrap();
+        }
+        m.attach(root);
+        assert_eq!(m.sightings(), 3);
+        assert_eq!(
+            m.photos.iter().map(|p| p.time).collect::<Vec<_>>(),
+            [t + 10., t + 10.5, t + 24., t + 26., t + 26.499]
+        );
+        assert_eq!(m.photos[0].gps, Some([41., 2.]));
+        assert_eq!(m.photos[4].gps, Some([42., 1.]));
+    }
+
+    #[test]
+    fn only_overlapping_distinct_sessions_make_a_photo_ambiguous() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let t = local_time("2026-01-21 11:24:10", "%Y-%m-%d %H:%M:%S").unwrap();
+        let csv = root.join("one.csv");
+        std::fs::write(&csv, format!("ts,alt_m\n{t},10\n{},20\n", t + 4.)).unwrap();
+        std::fs::copy(&csv, root.join("copy.csv")).unwrap();
+        let photo = root.join("foto-20260121-112410-600.png");
+        std::fs::write(&photo, []).unwrap();
+        add_sighting(root, 10);
+        add_sighting(root, 13);
+        let mut m = Mission::csv(&csv).unwrap();
+        m.attach(root);
+        assert_eq!(m.photos.len(), 3);
+
+        let mut sibling = Mission {
+            id: "flight-other".into(),
+            samples: [t + 0.5, t + 1.5, t + 12.]
+                .map(|time| Sample {
+                    time,
+                    ..Default::default()
+                })
+                .into(),
+            ..Default::default()
+        };
+        sibling.save(root).unwrap();
+        m.attach(root);
+        sibling.attach(root);
+        assert!(sibling.photos.is_empty());
+        assert!(photo.exists());
+        // Second 13 is in a gap of the other flight and still belongs to this CSV.
+        assert_eq!(m.photos.len(), 1);
+        assert_eq!(m.photos[0].time, t + 3.);
+    }
+
     #[test]
     fn mission_report_roundtrip() {
         let output = std::env::var_os("COMETA_REPORT_TEST").map(PathBuf::from);

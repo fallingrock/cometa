@@ -1436,6 +1436,7 @@ mod tests {
             ([91., 5.], None, None),
             ([10., f64::NAN], None, None),
             ([10., 20.], Some(0), None),
+            ([10., 20.], Some(8), Some(1_001.)),
             ([10., 20.], Some(8), Some(4_001.)),
         ] {
             let first = &mut Arc::make_mut(center.chosen.as_mut().unwrap()).samples[0];

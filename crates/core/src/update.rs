@@ -266,11 +266,35 @@ fn swap_in(exe: &Path, bytes: &[u8]) -> Result<(), String> {
 }
 
 /// Borra el `.old` que deja una actualización (al arrancar ya no está en uso).
-pub fn cleanup_old(exe: &Path) {
+pub fn cleanup_old(exe: &Path) -> std::io::Result<()> {
     let old = sibling(exe, ".old");
-    if exe.is_file() && old.symlink_metadata().is_ok_and(|m| m.is_file()) {
-        let _ = std::fs::remove_file(old);
+    if !exe.symlink_metadata()?.is_file() {
+        return Err(std::io::ErrorKind::InvalidInput.into());
     }
+    // A previous Windows process can still hold an image handle just
+    // after it releases the instance lock. Bound retries to 300 ms.
+    for attempt in 0..=3 {
+        let result = old.symlink_metadata().and_then(|meta| {
+            if !meta.is_file() {
+                return Err(std::io::ErrorKind::InvalidInput.into());
+            }
+            std::fs::remove_file(&old)
+        });
+        match result {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e)
+                if attempt < 3
+                    && matches!(
+                        e.kind(),
+                        std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::ResourceBusy
+                    ) =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            other => return other,
+        }
+    }
+    unreachable!()
 }
 
 fn client() -> Result<reqwest::Client, String> {
@@ -620,6 +644,22 @@ mod tests {
     }
 
     #[test]
+    fn cleanup_requires_a_replacement_and_preserves_non_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let exe = tmp.path().join("cometa.exe");
+        let old = sibling(&exe, ".old");
+        std::fs::write(&old, b"original").unwrap();
+        assert!(cleanup_old(&exe).is_err());
+        assert_eq!(std::fs::read(&old).unwrap(), b"original");
+        std::fs::write(&exe, b"replacement").unwrap();
+        cleanup_old(&exe).unwrap();
+        cleanup_old(&exe).unwrap();
+        std::fs::create_dir(&old).unwrap();
+        assert!(cleanup_old(&exe).is_err());
+        assert!(old.is_dir());
+    }
+
+    #[test]
     fn swap_replaces_exe_and_keeps_old_until_cleanup() {
         let dir = std::env::temp_dir().join(format!("cometa-swap-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -631,10 +671,10 @@ mod tests {
         assert!(!dir.join("cometa.exe.new").exists());
         assert!(swap_in(&exe, b"otra").is_err());
         assert_eq!(std::fs::read(&exe).unwrap(), b"nuevo");
-        cleanup_old(&exe);
+        cleanup_old(&exe).unwrap();
         swap_in(&exe, b"otra").unwrap();
         assert_eq!(std::fs::read(dir.join("cometa.exe.old")).unwrap(), b"nuevo");
-        cleanup_old(&exe);
+        cleanup_old(&exe).unwrap();
         assert!(!dir.join("cometa.exe.old").exists());
         // Sin exe que apartar, falla sin dejar el .new suelto.
         let missing = dir.join("no-existe.exe");

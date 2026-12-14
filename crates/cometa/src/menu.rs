@@ -3156,7 +3156,7 @@ impl Series {
         let mut run = Vec::new();
         let mut prev = first.time;
         for s in samples {
-            let value = field(s).filter(|v| v.is_finite());
+            let value = field(&s.for_review()).filter(|v| v.is_finite());
             if (value.is_none() || s.time - prev > replay::MAX_GAP_S) && !run.is_empty() {
                 series.runs.push(std::mem::take(&mut run));
             }
@@ -4769,6 +4769,26 @@ mod tests {
         assert_eq!(matches("whoop meteor75"), [SettingsPage::Practice]);
         assert_eq!(matches("calidad gpu"), [SettingsPage::Practice]);
         assert!(matches("csv batería").is_empty());
+    }
+
+    #[test]
+    fn chart_displays_stale_age_but_breaks_the_measurement_line() {
+        let rows = [1000., 1001., 20.]
+            .into_iter()
+            .enumerate()
+            .map(|(i, age)| ReplaySample {
+                time: i as f64,
+                altitude: Some(if i == 1 { 999. } else { 5. }),
+                link_age_ms: Some(age),
+                ..Default::default()
+            })
+            .collect::<Vec<_>>();
+        let alt = Series::new(&rows, 0., |s| s.altitude);
+        assert_eq!(alt.range, Some((5., 5.)));
+        assert_eq!(alt.runs.len(), 2);
+        let ages = Series::new(&rows, 0., |s| s.link_age_ms);
+        assert_eq!(ages.range, Some((20., 1001.)));
+        assert_eq!(ages.runs.len(), 1);
     }
 
     #[test]

@@ -17,6 +17,13 @@ struct Track {
     frame_period: f64,
 }
 impl Track {
+    fn seek(&mut self, time: f64) -> Result<(), String> {
+        let ts = ((time + self.origin as f64 * self.scale) * f64::from(ff::ffi::AV_TIME_BASE))
+            .floor() as i64;
+        self.input.seek(ts, ..ts).map_err(|_| BAD_FILE)?;
+        Ok(())
+    }
+
     fn open(path: &Path) -> Result<Self, String> {
         crate::decode::init_ffmpeg_public();
         if path.to_str().is_none_or(|s| s.contains('\0'))
@@ -72,6 +79,32 @@ pub fn probe_duration_s(path: &Path) -> Option<f64> {
     Track::open(path).ok().map(|t| t.duration)
 }
 
+/// Confirm the last presentation timestamp, not the last packet in decode
+/// order. Only used when opening a standalone clip with a candidate final
+/// reading. Never decode the entire recording just to position the map.
+pub fn last_video_pts_s(path: &Path) -> Option<f64> {
+    let mut track = Track::open(path).ok()?;
+    if track.duration > 1. {
+        track.seek(track.duration.next_down()).ok()?;
+    }
+    let mut last: Option<i64> = None;
+    for _ in 0..1024 {
+        let mut packet = Packet::empty();
+        match packet.read(&mut track.input) {
+            Ok(()) if packet.stream() != track.stream => continue,
+            Ok(()) if !packet.is_corrupt() => {
+                let pts = packet.pts()?.checked_sub(track.origin)?;
+                if (0.0..track.duration).contains(&(pts as f64 * track.scale)) {
+                    last = Some(last.map_or(pts, |prev| prev.max(pts)));
+                }
+            }
+            Err(ff::Error::Eof) => return Some(last? as f64 * track.scale),
+            _ => return None,
+        }
+    }
+    None
+}
+
 struct Timed {
     pts: f64,
     frame: Video,
@@ -104,12 +137,9 @@ impl VideoReader {
     }
 
     fn seek(&mut self, time: f64) -> Result<(), String> {
-        let ts = ((time + self.track.origin as f64 * self.track.scale)
-            * f64::from(ff::ffi::AV_TIME_BASE))
-        .floor() as i64;
         self.current = None;
         self.next = None;
-        self.track.input.seek(ts, ..ts).map_err(|_| BAD_FILE)?;
+        self.track.seek(time)?;
         self.decoder.flush();
         self.draining = false;
         Ok(())
