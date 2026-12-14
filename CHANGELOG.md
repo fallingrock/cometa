@@ -3,6 +3,21 @@
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 0.x
 (siguiendo semver, cambios no compatibles suben el minor).
 
+## [0.12.0] — 2026-12-14
+
+### Cometa for Windows
+
+Maps and orthophotos step up to native 4K and stitched 8K. In **F4 → Map**, you can now download 1K, 2K, 4K (default) or stitched 8K (2×2) WMS sheets in JPEG or PNG for the standard layer span or the visible area, preview the exact capture frame on the canvas, track or cancel transfers live, and reopen, export (PNG/JPEG) or delete saved sheets directly. Offline vector cartography and the HUD minimap now render at HiDPI with trilinear mipmaps, zone extracts reach **House (z15)**, and PDF reports fall back to offline vector maps when no orthophoto covers the track. Under the hood, this release removes Wi-Fi probe lock stalls during disconnect, closes WinRT BLE devices and sessions cleanly, aligns GPS takeoff and Neo landing gates, hardens the USB bench UART parser, and clears up five confusing menu states across all seven languages.
+
+### Cambios
+
+- **Descargador de mapas WMS en 4K y 8K cosido (`F4 → Mapa`).** Nuevo selector de resolución (**1K · 1280**, **2K · 2048**, **4K · 4096** por defecto y **8K cosido · 8192** en mosaico 2×2), formato (**JPEG** o **PNG**), cobertura (**Área estándar** o **Zona visible** con marco punteado en el mapa), lectura previa en `m/px` corregida por latitud y progreso cancelable con `Transfer`. Las texturas se suben con mipmaps y se adaptan al límite `max_texture_side` de la GPU.
+- **Gestión de mapas guardados.** Las tarjetas de **Mapas guardados** muestran capa, dimensiones, formato, resolución, tamaño y antigüedad, y permiten abrir, exportar a **PNG** o **JPEG** (en `exports/`) y borrar con confirmación en dos clics.
+- **Cartografía HiDPI, minimapa nítido y nivel Casa (`z15`).** La cartografía vectorial sin conexión escala con el factor de pantalla (`render_scaled` hasta `4096×2560`, minimapa hasta `2048 px`) con mipmaps trilineales, añade el nivel **Casa (`z15`)** para zona visible y evita relanzar hilos cuando una vista no es renderizable.
+- **Informe PDF con respaldo vectorial sin conexión.** `report.pdf` elige la hoja WMS más nítida disponible y, si ninguna cubre la ruta, genera un fondo vectorial local con Protomaps / Natural Earth, además de plegar comillas y guiones tipográficos a WinAnsi.
+- **Radio, BLE, control y banco USB.** La sonda RF y `disconnect()` ya no compiten por el mutex de Wi-Fi durante `netsh` y se enmascaran los perfiles posicionales; WinRT BLE cierra `GattSession` y `BluetoothLEDevice` al parar o reintentar y reconoce UUID `0xFFF0`; el umbral GPS muestra el mismo tope de 6 satélites que aplica; Neo unifica las precondiciones de aterrizaje; el banco USB reinicia el parser MSP antes de escribir y detecta mejor puertos ocupados en Windows.
+- **Menús más claros y traducciones al día.** Perfiles de vuelo etiquetados como valores guardados, explicación del Asistente arriba sin duplicados, botones de desconectar/reemparejar coherentes sin enlace, nota de ubicación local corregida en las 7 lenguas, contador de errores `99+`, diálogo de confirmación con scroll y 19 nuevas cadenas en los 7 idiomas.
+
 ## [0.11.2] — 2026-12-13
 
 ### Cometa for Windows

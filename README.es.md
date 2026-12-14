@@ -14,11 +14,11 @@ Cometa es una estación de tierra de código abierto para PC con Windows y conso
 
 _Cabina, Ajustes y Replay en Cometa. La demo usa telemetría simulada sobre la ortofoto PNOA del IGN, incluida en Cometa. [Ver el vídeo](https://josete734.github.io/cometa/es/#flight-deck) · [WebP animado](docs/img/demo.webp)._
 
-**Novedades de la 0.11.2** — [El banco USB ya lee una controladora Betaflight de principio a fin, descarga su caja negra con SHA-256 y te guía en un test de ejes, todo en solo lectura; el simulador gana un perfil Meteor75 Pro con las tasas reales de Betaflight](CHANGELOG.md#0112--2026-12-13). Desde la [0.9.0](CHANGELOG.md#090--2026-12-13), cualquier mando o radio en modo joystick puede pilotar Cometa tras configurarlo una vez con el asistente.
+**Novedades de la 0.12.0** — [Descargador de mapas WMS en 4K y 8K cosido (JPEG/PNG, zona visible, progreso cancelable, exportación PNG/JPEG y borrado), cartografía y minimapa HiDPI con mipmaps, nivel Casa (z15), respaldo vectorial offline en informes PDF, mejoras de Wi-Fi/BLE/UART y menús más claros](CHANGELOG.md#0120--2026-12-14). Desde la [0.9.0](CHANGELOG.md#090--2026-12-13), cualquier mando o radio en modo joystick puede pilotar Cometa tras configurarlo una vez con el asistente.
 
-<img src="docs/img/demo-vuelo.jpg" alt="Vuelo simulado en Cometa 0.11.2: la cámara sobre la ortofoto de una dehesa con encinas y un camino de tierra, con el HUD de vuelo" width="100%">
+<img src="docs/img/demo-vuelo.jpg" alt="Vuelo simulado en Cometa 0.12.0: la cámara sobre la ortofoto de una dehesa con encinas y un camino de tierra, con el HUD de vuelo" width="100%">
 
-_Vuelo simulado en Cometa 0.11.2: la cámara y la telemetría siguen a los sticks. Ortofoto: PNOA · IGN / CNIG · CC BY 4.0 scne.es._
+_Vuelo simulado en Cometa 0.12.0: la cámara y la telemetría siguen a los sticks. Ortofoto: PNOA · IGN / CNIG · CC BY 4.0 scne.es._
 
 ## Compatibilidad de drones
 
