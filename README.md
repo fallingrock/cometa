@@ -14,7 +14,7 @@ Cometa is an open-source drone ground station for Windows PCs and handhelds such
 
 _Flight deck, Settings and Replay in Cometa. The demo uses simulated telemetry over IGN's real PNOA aerial photo, bundled with Cometa. [Watch the video](https://josete734.github.io/cometa/#flight-deck) · [Animated WebP](docs/img/demo.webp)._
 
-**New in 0.12.0** — [Native 4K and stitched 8K WMS map downloads (JPEG/PNG, visible area, live progress, PNG/JPEG export and delete), HiDPI vector cartography and minimap with mipmaps, z15 zone extracts, offline vector fallback in PDF reports, plus Wi-Fi/BLE/UART hardening and clearer menus](CHANGELOG.md#0120--2026-12-14). Since [0.9.0](CHANGELOG.md#090--2026-12-13), any controller or RC radio in joystick mode can fly Cometa after a one-time setup wizard.
+**[What’s new in 1.0.1](CHANGELOG.md#101--2026-12-14)** · Cometa opens in your system language. You can pick a different language in **F6 → System → Language** or choose **System** to switch back. This update also fixes Bluetooth pairing notifications on macOS and keeps MAVLink stick input off in safe mode.
 
 <img src="docs/img/demo-flight.jpg" alt="Simulated flight in Cometa 0.12.0: the camera over the aerial photo of a dehesa with holm oaks and a dirt track, with the flight HUD" width="100%">
 
@@ -25,8 +25,8 @@ _Simulated flight in Cometa 0.12.0: the camera and the telemetry follow the stic
 | Drone or ecosystem | Status in the Windows app | Test coverage |
 |---|---|---|
 | **DJI Neo (first generation)** | **Compatible and hardware-tested** | Bluetooth/Wi-Fi connection, live video, telemetry, photos and recording checked on the ground. In-flight failsafes remain unvalidated. |
-| **Betaflight FPV (MSP)**, including BETAFPV models that run Betaflight | **In development** | Driver tests use a simulated flight controller. The app cannot connect through MSP yet. Individual aircraft are untested. |
-| **MAVLink (ArduPilot / PX4)** | **In development** | Driver tests use a simulated vehicle. The app cannot connect through MAVLink yet. |
+| **Betaflight FPV (MSP)**, including BETAFPV models running Betaflight | [Read-only USB bench](docs/en/bench.md) | Tested with recorded data and a simulated controller. Flight control over MSP is unavailable. |
+| **MAVLink (ArduPilot / PX4)** | Experimental UDP telemetry and missions | Tested with a simulated vehicle. Manual piloting is disabled in the app. Hardware validation is pending. |
 | **ExpressLRS (CRSF)** | **Experimental serial connection** | Tested with a simulated module. Hardware validation is pending. |
 
 [Read the compatibility guide](docs/COMPATIBILITY.md) for model examples, video inputs and the scope of each test.
@@ -35,8 +35,8 @@ _Simulated flight in Cometa 0.12.0: the camera and the telemetry follow the stic
 
 - **Live video and HUD.** Read heading, attitude, altitude, speed, GPS and battery over the feed. Cometa decodes supported HEVC video on the GPU with a software fallback.
 - **Camera and flight records.** Use the camera controls and save video, stills and CSV telemetry where the driver supports them. **F4 → Missions → Charts** graphs altitude, battery and link quality from a saved log.
-- **Safe startup.** Cometa starts in **SEGURO**, the video-only mode. The `--firefight` bench exercises the failsafe logic without an aircraft. Read the [safety notes](docs/en/first-session.md) before connecting hardware.
-- **Any controller or RC radio.** XInput controllers work out of the box. Other gamepads and EdgeTX or Radiomaster radios in USB joystick mode are set up once with the wizard in **Mando** (F5), which saves a mapping per controller.
+- **Safe startup.** Cometa starts in **SAFE**, the video-only mode. The `--firefight` bench exercises the failsafe logic without an aircraft. Read the [safety notes](docs/en/first-session.md) before connecting hardware.
+- **Any controller or RC radio.** XInput controllers work out of the box. Other gamepads and EdgeTX or Radiomaster radios in USB joystick mode are set up once with the wizard in **Controller** (F5), which saves a mapping per controller.
 - **Local detection.** The experimental Vision panel runs ONNX models locally and overlays detections on the video. Cometa ships without models: download one from the **Model store** (F2) and enable Vision to try it.
 
 ## Install or try the demo
@@ -45,7 +45,7 @@ _Simulated flight in Cometa 0.12.0: the camera and the telemetry follow the stic
 2. Verify the checksum and copy the matching FFmpeg DLLs alongside the executable. The [installation guide](docs/en/install.md) explains which build to use.
 3. Run `cometa.exe --demo` to fly a simulated drone: the demo starts in a stable hover, you move the sticks (or WASD and the arrow keys) to fly and **B** lands. You can also enter from the home screen with **Fly in simulator** or **F9**. No drone or Bluetooth connection is needed.
 
-Press **F6** to open [**Ajustes**](docs/en/use.md) and select **Sistema**. Choose **Actualizaciones** to check for a new version of Cometa or **Acerca de** for version details and diagnostics.
+Press **F6** to open [**Settings**](docs/en/use.md) and select **System**. Choose **Updates** to check for a new version or **About** for version details and diagnostics. Press **F9** to exit the demo.
 
 ## Documentation
 

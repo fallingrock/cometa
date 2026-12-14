@@ -39,7 +39,7 @@ pub enum ConnectKind {
         arm_channel: u8,
     },
     /// Vehículo MAVLink (ArduPilot/PX4) por un endpoint del crate `mavlink`
-    /// (`udpin:0.0.0.0:14550`, `tcpout:…`). Tampoco pasa por Wi-Fi ni UDP
+    /// (`udpin:0.0.0.0:14550`, `udpout:…`). Tampoco pasa por Wi-Fi ni UDP
     /// propios: el endpoint es de la telemetría.
     Mavlink { endpoint: String },
 }
@@ -398,7 +398,7 @@ impl Controller {
         );
     }
 
-    /// Abre una sesión MAVLink (ArduPilot/PX4 por UDP o TCP). Como CRSF, el
+    /// Abre una sesión MAVLink (ArduPilot/PX4 por UDP). Como CRSF, el
     /// enlace es el propio endpoint: no toca Wi-Fi, UDP del Neo ni vídeo.
     pub fn start_mavlink_session(&mut self, endpoint: String, gain: f64, settings: &Settings) {
         if let Some(mut prev) = self.session.take() {

@@ -16,8 +16,8 @@ Validation covers the first-generation model and the functions listed above. See
 
 | Ecosystem | Intended link | State |
 |---|---|---|
-| **Betaflight FPV**, including BETAFPV models running Betaflight | MSP over serial USB | The core driver has automated tests against a simulated flight controller. The app shows it as “En desarrollo” and offers no MSP connection yet. |
-| **MAVLink**, targeting ArduPilot and PX4 | UDP | The core driver has automated tests against a simulated vehicle. The app shows it as “En desarrollo” and offers no MAVLink connection yet. |
+| **Betaflight FPV**, including BETAFPV models running Betaflight | MSP over serial USB | **F1 → Betaflight** opens the [read-only USB bench](en/bench.md). The flight driver is tested in simulation only. |
+| **MAVLink**, targeting ArduPilot and PX4 | UDP | **F1 → MAVLink** offers experimental telemetry and mission transfer. The app keeps manual control disabled. Tests use a simulated vehicle. |
 
 BETAFPV is a manufacturer and Betaflight is flight-controller firmware. The [BETAFPV Air65 Racing firmware page](https://support.betafpv.com/hc/en-us/articles/32980449219865-CLI-and-Firmware-for-Air65-Racing) is one example of a model using Betaflight. Cometa has yet to validate this aircraft or other individual Betaflight models.
 

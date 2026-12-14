@@ -8,10 +8,11 @@ Esta guía corresponde a la versión actual de Cometa. Consulta las [novedades d
 
 ### 1. Descargar
 
-En la página de [releases](https://github.com/josete734/cometa/releases) de la última versión descarga solo dos ficheros:
+En la [última versión](https://github.com/josete734/cometa/releases/latest) están disponibles estos archivos.
 
 - `cometa.exe`
 - `cometa.exe.sha256`
+- `cometa.exe.sha256.sig` (firma Ed25519 del archivo de sumas)
 
 ### 2. Verificar el SHA-256
 
@@ -23,7 +24,7 @@ $real = (Get-FileHash .\cometa.exe -Algorithm SHA256).Hash.ToLower()
 if ($real -eq $esperado) { "OK: coincide" } else { "NO COINCIDE: no lo ejecutes" }
 ```
 
-Qué garantiza y qué no: detecta una descarga corrupta o cortada. El `.sha256` sale de la misma release que el exe, así que no protege frente a una cuenta de GitHub comprometida, y el exe no está firmado.
+La comparación manual detecta una descarga dañada. Desde la versión 1.0.0, el actualizador también comprueba la firma Ed25519 del archivo de sumas con la clave pública integrada en Cometa. Esta firma es independiente de Authenticode de Windows.
 
 ### 3. Dejar las librerías junto al exe
 
@@ -76,7 +77,7 @@ Abre **Ajustes (F6) › Sistema › Actualizaciones**. Si actualizas desde la 0.
 
 1. **BUSCAR** consulta la última release en GitHub. Con el interruptor «Buscar al arrancar» (activo por defecto) lo hace al abrir; GitHub ve tu IP. Puedes desactivarlo. En demo no consulta.
 2. Si hay una versión nueva, pulsa **Novedad** en la barra superior para ver sus notas en **Ajustes › Sistema**.
-3. **ACTUALIZAR A X.Y.Z** (solo en Windows) descarga primero `cometa.exe.sha256`, luego `cometa.exe`, y aborta si el hash no coincide. Solo acepta descargas de `github.com/josete734/cometa/releases/download/`.
+3. **ACTUALIZAR A X.Y.Z** (solo en Windows) comprueba primero la firma de `cometa.exe.sha256` y después el SHA-256 de `cometa.exe`. Si falla alguna comprobación, se cancela la instalación.
 4. Al terminar aparece **REINICIAR AHORA**: Cometa se relanza con los mismos argumentos.
 
 Qué sustituye: solo `cometa.exe`. El exe anterior queda como `cometa.exe.old` (se borra en el siguiente arranque). Las DLL de FFmpeg, ONNX Runtime, DirectML y los modelos no se actualizan: si una versión nueva exigiera otras DLL, hay que reponerlas a mano.

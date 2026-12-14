@@ -28,7 +28,7 @@ Guía de la versión actual. [Primer vuelo](primer-vuelo.md) · [Instalación](i
 
 - **DJI Neo (Wi-Fi):** el único verificado en campo, con el dron en el suelo según el autor. El vuelo libre no está validado.
 - **ELRS / CRSF** se conecta por una interfaz serie compatible. Solo se ha probado con simulación. El perfil BETAFPV separa la entrada de vídeo y la de radio. No permite despegue, aterrizaje automático ni retorno.
-- **Betaflight y MAVLink:** los drivers existen en el código, pero la app los muestra como «En desarrollo» y no se pueden conectar.
+- **F1 → Betaflight** abre el banco USB de solo lectura. **F1 → MAVLink** ofrece telemetría y misiones por UDP en fase experimental. Ninguno de estos dos paneles habilita el pilotaje manual.
 
 Más detalle en [DRIVERS.md](DRIVERS.md).
 
@@ -47,7 +47,7 @@ Las novedades y las licencias de Ajustes › Sistema › Acerca de van dentro de
 
 ## 3. Windows SmartScreen bloquea el ejecutable
 
-`cometa.exe` **no está firmado**, así que SmartScreen puede avisar. Comprueba que lo descargaste de la página de releases del repositorio y compara su SHA-256 con el fichero `cometa.exe.sha256` de la misma release. Ese hash protege la descarga, pero no sustituye una firma: si la cuenta de GitHub estuviera comprometida, ambos ficheros lo estarían. Si confías en el origen, «Más información» › «Ejecutar de todas formas».
+El ejecutable no lleva firma Authenticode de Windows. Desde la versión 1.0.0, el actualizador de Cometa comprueba la firma Ed25519 del archivo de sumas y el SHA-256 del ejecutable. Para una descarga manual, sigue la [guía de verificación](instalar.md#2-verificar-el-sha-256).
 
 ## 4. ¿Por qué arranca siempre en SEGURO?
 

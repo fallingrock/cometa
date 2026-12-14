@@ -36,7 +36,7 @@ docs/                 documentación
 | `drivers/neo_firefight` | Banco `--firefight`: casos de failsafe contra el motor real |
 | `drivers/neo_flight_report` | Informe de vuelo `informe-*.md` al parar la sesión |
 | `drivers/crsf`, `crsf` | ELRS/CRSF por puerto serie (sticks por canales, telemetría) |
-| `drivers/betaflight*`, `drivers/mavlink` | Drivers MSP y MAVLink: existen y se prueban contra mocks, pero la UI los marca «En desarrollo» |
+| `drivers/betaflight*`, `drivers/mavlink` | Controladoras simuladas en pruebas. La app ofrece banco USB de lectura y telemetría y misiones MAVLink por UDP. |
 | `drivers/capture` | Vídeo externo por capturadora HDMI-USB (ffmpeg) |
 | `drivers/test_driver` | Driver de banca sobre la sesión real con loopback UDP |
 | `driver` | Traits `DroneDriver` / `DriverSession` y `Capabilities` |
@@ -152,7 +152,7 @@ Variantes:
 - **Conexión manual** («WI-FI + UDP» con SSID y clave, o «SOLO UDP»), y `--no-wifi` para gestionar la red a mano.
 - **Reintento en frío** (hasta 2 veces, con 2 s de espera) si el dron arranca en modo SDR sin vídeo ni telemetría. El motor intenta negociar la conmutación Wi-Fi WLM paso a paso (`0x07/0x93`, `0x51/0x1C`, `0x51/0x41`, `0x51/02→08→06`). **Experimental:** no se ha probado con el dron real.
 - **ELRS/CRSF** no usa BLE ni Wi-Fi: `ConnectKind::Crsf` abre el puerto serie y crea un `CrsfDriver`. Sin reintento en frío.
-- **Betaflight y MAVLink**: los drivers existen en `core`, pero no hay ruta de conexión desde la app (la UI muestra «En desarrollo»). Los ajustes `mavlink_endpoint` y `betaflight_serial` se guardan, pero ningún código de conexión los usa.
+- **F1 → Betaflight** abre el banco USB de solo lectura. **F1 → MAVLink** ofrece telemetría y misiones por UDP en fase experimental. Ninguno de estos dos paneles habilita el pilotaje manual.
 
 ## 6. Ruta de decodificación
 

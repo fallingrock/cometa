@@ -291,6 +291,9 @@ fn run_gui(
     settings: Settings,
     settings_path: PathBuf,
 ) -> i32 {
+    // Resolve the process-wide language once, before building any windows.
+    // Constructing a view must not reset other views to the host's locale.
+    i18n::init();
     let screenshot = std::env::var_os("COMETA_SCREENSHOT").map(PathBuf::from);
     let start_menu = std::env::var("COMETA_MENU")
         .ok()

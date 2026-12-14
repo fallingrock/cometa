@@ -8,11 +8,13 @@ Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 
 
 - Cometa follows the system display language on startup and falls back to English for unsupported languages. Saved choices still take priority. Select **System** in **F6 → System → Language** to follow the device again.
 - On macOS, Cometa now subscribes to Bluetooth notifications from the DJI Neo before pairing. The button prompt and connection messages are available in all seven interface languages.
+- MAVLink safe mode blocks joystick transmission and arming while keeping telemetry available. The driver respects the autopilot’s preflight checks.
 
 ### Arreglos
 
 - Cometa arranca en el idioma del sistema y usa inglés si ese idioma no está disponible. Conserva tu elección si ya habías guardado una. En **F6 → Sistema → Idioma**, elige **Sistema** para volver al modo automático.
 - En macOS, Cometa se suscribe a las notificaciones Bluetooth del DJI Neo antes de emparejarlo. El aviso del botón y los mensajes de conexión están disponibles en los siete idiomas de la interfaz.
+- En modo SEGURO, MAVLink mantiene la telemetría y bloquea el envío de los ejes del mando y las órdenes de armado. El controlador respeta las comprobaciones previas del autopiloto.
 
 ## [1.0.0] — 2026-12-14
 

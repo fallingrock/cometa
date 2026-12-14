@@ -95,7 +95,7 @@ El selector distingue cuatro enlaces. En la demo verás una lista de comprobaci�
 
 - **DJI Neo (Wi-Fi)**: la única verificada en campo. Botón principal **CONECTAR POR BLUETOOTH**, más DESCONECTAR, REEMPAREJAR y una lista de comprobación. Un bloque plegado «Conexión manual (Wi-Fi)» ofrece SSID y CLAVE y los botones **WI-FI + UDP** y **SOLO UDP**.
 - **BETAFPV** agrupa la capturadora HDMI y el puerto serie CRSF. La radio y la imagen se comprueban por separado. [Límites del perfil Meteor75 Pro P1](field-preview.md#vídeo-y-mando-por-separado).
-- **Betaflight** y **MAVLink**: marcados «En desarrollo». Los drivers existen en el código, pero no se pueden conectar desde la aplicación.
+- **F1 → Betaflight** abre el banco USB de solo lectura. **F1 → MAVLink** ofrece telemetría y misiones por UDP en fase experimental. Ninguno de estos dos paneles habilita el pilotaje manual.
 
 En **Ajustes › Enlaces** y en la ficha BETAFPV, Cometa busca puertos y capturadoras en segundo plano. Si hay varios puertos, selecciona el del módulo. Pulsa **Buscar** para actualizar la lista después de conectar un dispositivo.
 

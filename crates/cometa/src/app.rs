@@ -319,7 +319,7 @@ pub struct CometaApp {
     /// MISIÓN → Historial: búsqueda y filtro de galería.
     pub mission_query: String,
     pub mission_filter: String,
-    /// Endpoint MAVLink del panel de conexión (udpin/udpout/serial).
+    /// Endpoint MAVLink del panel de conexión (udpin/udpout).
     pub mavlink_endpoint: String,
     /// Revisions of shared collections (maps, models, missions, plans). El
     /// hermano de Wave 1 la consulta; mientras tanto el campo inactivo es de
@@ -440,7 +440,6 @@ enum AutoConnect {
 
 impl CometaApp {
     pub fn new(cc: &eframe::CreationContext<'_>, opts: AppOptions) -> Self {
-        crate::i18n::init();
         install(&cc.egui_ctx);
         // Siempre arranca en SEGURO (decisión de José, 11-dic-2026): ningún mando
         // llega al dron hasta que el piloto lo quite a mano en esta sesión.
@@ -1547,6 +1546,10 @@ impl CometaApp {
         self.snapshot.method == "crsf"
     }
 
+    pub fn is_mavlink(&self) -> bool {
+        self.snapshot.method == "mavlink"
+    }
+
     pub fn elrs_control_label(&self) -> &'static str {
         if self.snapshot.dry {
             "SEGURO"
@@ -1808,7 +1811,7 @@ impl CometaApp {
     }
 
     pub fn request_dry(&mut self, dry: bool) {
-        if self.is_elrs() {
+        if self.is_elrs() || self.is_mavlink() {
             return;
         }
         if dry && !self.dry && self.flying() {
@@ -4181,6 +4184,8 @@ impl CometaApp {
             } else {
                 ("ARMADO", Kind::Ghost, "Simulación")
             }
+        } else if self.is_mavlink() {
+            ("SEGURO", Kind::Selected, "MAVLink")
         } else if self.dry {
             ("SEGURO", Kind::Selected, "toca para armar")
         } else if link {
@@ -4196,7 +4201,7 @@ impl CometaApp {
             safe_kind,
             FONT_SUB,
             0.0,
-            true,
+            !self.is_mavlink(),
         )
         .clicked()
         {
@@ -6808,6 +6813,14 @@ mod interaction {
         key(&mut app, &ctx, Key::F9);
         assert!(app.demo.is_none());
         assert!(run_escape(&mut app, &ctx), "fuera de la demo Esc cierra");
+    }
+
+    #[test]
+    fn mavlink_keeps_safe_mode_when_the_ui_requests_control() {
+        let (mut app, _ctx) = isolated_app();
+        app.snapshot.method = "mavlink".into();
+        app.request_dry(false);
+        assert!(app.dry && app.snapshot.dry);
     }
 
     #[test]

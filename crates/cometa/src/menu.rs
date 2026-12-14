@@ -820,9 +820,6 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
                 if widgets::pill_button(ui, "SITL UDP · 14550", Kind::Normal, true).clicked() {
                     app.mavlink_endpoint = "udpin:0.0.0.0:14550".into();
                 }
-                if widgets::pill_button(ui, "Serie", Kind::Normal, true).clicked() {
-                    app.mavlink_endpoint = "serial:/dev/ttyUSB0:57600".into();
-                }
             });
             let linked = matches!(
                 app.snapshot.stage,
@@ -1461,6 +1458,8 @@ fn settings_safety(app: &mut CometaApp, ui: &mut Ui) {
                 .font(medium(FONT_BODY))
                 .color(AMB),
             );
+        } else if app.is_mavlink() {
+            ui.label(format!("MAVLink · {}", crate::i18n::t("SEGURO")));
         } else if let Some(v) = widgets::switch(
             ui,
             "Modo seguro (solo vídeo)",

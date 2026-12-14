@@ -7,7 +7,7 @@ Guía de seguridad y de primer vuelo de Cometa. Describe lo que hace el código,
 - El único verificado en campo es el DJI Neo, y solo en banca (dron en el suelo: enlace, vídeo, telemetría); no hay vuelo libre validado.
 - **Todavía no hay un vuelo libre validado con Cometa.** Ningún failsafe se ha comprobado en el aire. Los descensos automáticos se han probado en el banco simulado (`--firefight`) y en tests de loopback, no volando.
 - ATERRIZAR YA (aterrizaje forzado) está marcado en el código como no probado en vuelo, y la propia app lo dice al soltar el botón antes de tiempo: «no probado en vuelo».
-- ELRS/CRSF se puede conectar, pero nunca ha corrido con hardware real. Betaflight y MAVLink figuran como «En desarrollo» en CONEXIÓN y no se pueden conectar desde la app (los drivers existen en el código, sin cablear). Ver [DRIVERS.md](DRIVERS.md).
+- ELRS/CRSF sigue pendiente de pruebas físicas. **F1 → Betaflight** abre el banco USB de solo lectura. **F1 → MAVLink** ofrece telemetría y misiones por UDP en fase experimental. Ninguno de estos dos paneles habilita el pilotaje manual. Consulta los [límites de cada integración](DRIVERS.md).
 - Los failsafes de Cometa son una ayuda, no una garantía. Cuando el enlace se pierde, la propia pantalla avisa: «el dron aplicará su propia acción (sin verificar)».
 
 Si esto no te vale para tu caso, no vueles con Cometa: usa la app oficial del fabricante.

@@ -12,7 +12,7 @@ Qué drones y enlaces sabe manejar Cometa, en qué estado está cada uno y cómo
 | ELRS / CRSF | Interfaz serie CRSF | Módulo simulado, pendiente de hardware | Sí (F1 → BETAFPV) |
 | Capturadora HDMI | Dispositivo de vídeo de Windows | Conversión de imagen y negociación simulada, pendiente de hardware | Sí (F1 → BETAFPV y F6 → Enlaces) |
 | FPV con Betaflight (MSP), incluidos modelos BETAFPV con ese firmware | USB serie | En desarrollo. Banco USB de solo lectura completo (estado, sensores, ejes, configuración, caja negra), probado contra capturas y mock; pendiente de hardware. Driver de vuelo probado en simulación | Banco USB en CONEXIÓN › Betaflight (vuelo: aún no) |
-| MAVLink (ArduPilot / PX4) | UDP | En desarrollo. Driver probado con un vehículo simulado en proceso | Aún no |
+| MAVLink (ArduPilot / PX4) | UDP | Telemetría y misiones en fase experimental, con pruebas simuladas | Sí (F1 → MAVLink) |
 
 BETAFPV es un fabricante. Betaflight es el firmware que usan algunos de sus modelos, como el [Air65 Racing](https://support.betafpv.com/hc/en-us/articles/32980449219865-CLI-and-Firmware-for-Air65-Racing). Cometa aún no ha validado ese dron ni otros modelos Betaflight con hardware.
 
@@ -34,7 +34,7 @@ El controlador (`crates/cometa/src/controller.rs`) elige el camino según `Conne
 
 - **DJI Neo**: el controlador abre la sesión del motor del Neo directamente (`drivers/neo.rs`), con reintento en frío (2 reintentos, 2 s de pausa). El tipo `NeoDriver` existe, pero la app no pasa por él.
 - **ELRS / CRSF**. `start_crsf_session` interrumpe la sesión anterior e inicia el driver en modo SEGURO. Los datos válidos del módulo y la controladora se procesan por separado.
-- **Betaflight y MAVLink**: no hay variante de `ConnectKind`, ni indicador de línea de órdenes, ni ruta en el controlador. Los ajustes `betaflight_serial` y `mavlink_endpoint` existen en `settings.json` (se cargan y se guardan en `settings.rs`), pero ningún driver ni pantalla los usa.
+- **F1 → Betaflight** abre el banco USB de solo lectura. **F1 → MAVLink** ofrece telemetría y misiones por UDP en fase experimental. Ninguno de estos dos paneles habilita el pilotaje manual.
 - La barra superior identifica la sesión activa. Muestra DEMO en sesiones simuladas, ELRS para CRSF y el driver correspondiente para BLE, Wi-Fi, UDP, MSP y MAVLink. Sin sesión muestra SIN DRON.
 
 Para añadir un driver nuevo: implementar `DroneDriver` y `DriverSession`, añadir una variante a `ConnectKind`, una rama en el controlador y un panel en CONEXIÓN. Los gates de despegue de la UI (`format.rs`) saltan las comprobaciones de home y GPS cuando el método es `msp` o `mavlink`.
@@ -112,24 +112,12 @@ El driver de vuelo antiguo sigue en `crates/core/src/drivers/betaflight.rs`, per
 - **Capacidades**: telemetría, sticks y comandos.
 - **Tests**: 12: 4 contra un FC simulado por UDP (`MockFc`), 7 de decoders, mapeo de sticks, capacidades y watchdog sin FC, y `never_disarms_while_flying`.
 
-## MAVLink (ArduPilot / PX4) — no cableado a la UI
+## MAVLink (ArduPilot / PX4)
 
-El driver existe (`drivers/mavlink.rs`), pero la ficha de CONEXIÓN dice «En desarrollo» y no hay camino para conectarlo: ni variante en el controlador, ni indicador de línea de órdenes. El ajuste `mavlink_endpoint` (`udpin:127.0.0.1:14550` por defecto) no lo lee nadie.
+La interfaz abre una sesión UDP mediante `ConnectKind::Mavlink`. La sesión de la app se mantiene en **SEGURO**. Recibe telemetría y conserva el intercambio de mensajes de presencia. El transmisor bloquea las órdenes de armado y los ejes del mando en ese estado. La transferencia de misiones tiene sus propias comprobaciones y requiere que el vehículo esté en tierra y desarmado.
 
-- **Enlace**: UDP, endpoint configurable en el driver.
-- **Lazo**: tick de 50 ms; HEARTBEAT de la estación a 1 Hz, solo con el enlace vivo; `MANUAL_CONTROL` con intervalo mínimo de 50 ms (hasta ~20 Hz; el comentario del código dice ~10 Hz y está desfasado); enlace perdido a los 4 s sin telemetría; espera de `COMMAND_ACK` de 3 s.
-- **Comandos**: ARM siempre envía `param2 = 21196` (salta las comprobaciones previas del piloto automático); aterrizar es `MAV_CMD_NAV_LAND` en la posición actual. Desarmar no es alcanzable desde las acciones de la UI.
-- **Pendiente antes de exponerlo**: el motor envía `MANUAL_CONTROL` aunque SEGURO esté activo (hoy es latente porque el driver no se conecta); `target_system` está fijado a 1.
-- **Capacidades**: telemetría, sticks y comandos.
-- **Tests**: 5: 3 contra un vehículo simulado por UDP (telemetría, ida y vuelta de COMMAND_ACK, parada con streaming), uno sin vehículo (`fly()` es false) y uno de etiquetas de modo. No hay ejecución contra ArduPilot SITL en el repo; la guía de [SITL.md](SITL.md) describe una ruta que la app aún no puede recorrer.
+Las [pruebas locales](SITL.md) usan un vehículo simulado. Queda pendiente validar la integración con ArduPilot SITL y con hardware. El vídeo externo se gestiona por separado.
 
-## Hoja de ruta
-
-Betaflight y MAVLink en la interfaz son una fase planificada, no una promesa de fecha. El orden previsto:
-
-1. Pruebas en banco con hardware real (controladora de vuelo por USB con las hélices quitadas; ArduPilot SITL), antes de tocar la UI.
-2. Corregir lo anotado arriba: SEGURO y ganancia en las sesiones que no son del Neo, y el comportamiento de `MANUAL_CONTROL` en SEGURO.
-3. Cablear `ConnectKind`, el controlador y el panel de CONEXIÓN, y solo entonces retirar el «En desarrollo».
-4. Verificar ELRS con un módulo real antes de llamarlo verificado.
+## Validación pendiente
 
 Las pruebas con hardware del DJI Neo se hicieron en tierra. El perfil ELRS aún no se ha probado con un módulo real. Consulta las [limitaciones de la prueba de banco](field-preview.md#vídeo-y-mando-por-separado) y el [historial de cambios](../CHANGELOG.md).

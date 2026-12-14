@@ -7,10 +7,10 @@
 //! Transporte: crate `mavlink` 0.21, dialecto ardupilotmega, UDP bloqueante en
 //! un hilo propio (mismo patrón que el engine del Neo: hilo + Shared + Snapshot).
 //!
-//! - `fly()` hace un handshake rápido a HEARTBEAT: solo十一条 con autopiloto
+//! - `fly()` hace un handshake rápido a HEARTBEAT: solo con autopiloto
 //!   (ArduPilot/PX4/generico) detrás del endpoint; sin SITL/hardware → false y la UI
 //!   no habilita vuelo.
-//! - Sticks en vivo: MANUAL_CONTROL a 10 Hz (ejes [-1000,1000], NED) desde el
+//! - Sticks solo con control habilitado: MANUAL_CONTROL (ejes [-1000,1000], NED) desde el
 //!   gamepad/teclado del mismo `Shared` que ya monta la UI.
 //! - Telemetría: mapping 1e7 deg / mm / cm·s⁻¹ → unidades del Snapshot cometa.
 
@@ -366,7 +366,7 @@ impl MavlinkSession {
             .info(&format!("[mavlink] comando {label} encolado"));
     }
 
-    /// Encola ARM (param2 21196: skip checker, imprescindible en SITL de banco).
+    /// Solicita armado normal, sujeto a las comprobaciones del autopiloto.
     fn arm_then(&self) -> bool {
         self.push(Command::Arm);
         true
@@ -641,8 +641,11 @@ fn run_engine(
             }
         }
 
-        // --- Sticks: MANUAL_CONTROL a ~10 Hz estando en vivo y no en seco -----
-        let want_sticks = live && now.duration_since(last_mc).as_millis() >= ENGINE_TICK_MS as u128;
+        // SEGURO también se aplica en el hilo que transmite. Un paquete con
+        // ejes centrados sigue siendo una orden para el autopiloto.
+        let want_sticks = live
+            && !crate::sync::lock(&shared.controls).dry
+            && now.duration_since(last_mc).as_millis() >= ENGINE_TICK_MS as u128;
         if want_sticks {
             last_mc = now;
             let pad = shared.gamepad.read_full();
@@ -672,13 +675,16 @@ fn run_engine(
         while let Some(cmd) = crate::sync::lock(&pending).pop_front() {
             match cmd {
                 Command::Arm => {
-                    // param1=1 arm; param2=21196 desactiva los checks (SITL banco).
+                    if !live || crate::sync::lock(&shared.controls).dry {
+                        continue;
+                    }
+                    // Respetar siempre las comprobaciones previas del autopiloto.
                     send_command_and_wait(
                         &conn,
                         &mut tele,
                         log,
                         apm::MavCmd::MAV_CMD_COMPONENT_ARM_DISARM,
-                        [1.0, 21196.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+                        [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
                     );
                 }
                 Command::Disarm => {
@@ -1003,9 +1009,18 @@ mod tests {
         cfg
     }
 
+    #[derive(Default)]
+    struct Observed {
+        heartbeats: AtomicU64,
+        manual: AtomicU64,
+        commands: AtomicU64,
+        forced: AtomicBool,
+    }
+
     /// Vehículo mock: escucha en un puerto efímero, manda HEARTBEAT+telemetría,
     /// responde COMMAND_ACK a todo COMMAND_LONG. Devuelve el endpoint udpin del driver.
     struct MockVehicle {
+        observed: Arc<Observed>,
         shutdown: Arc<AtomicBool>,
         handle: Option<std::thread::JoinHandle<()>>,
         /// Puerto libre elegido por el SO (el driver hace udpin ahí).
@@ -1026,7 +1041,8 @@ mod tests {
             };
             let shutdown = Arc::new(AtomicBool::new(false));
             let shutdown2 = shutdown.clone();
-            let last_cmd2 = Arc::new(Mutex::new(None));
+            let observed = Arc::new(Observed::default());
+            let received = observed.clone();
             let handle = std::thread::Builder::new()
                 .name("mock-vehicle".into())
                 .spawn(move || {
@@ -1129,7 +1145,7 @@ mod tests {
                                 &dgram[..n],
                                 &sock,
                                 dst,
-                                &last_cmd2,
+                                &received,
                                 reply_ack,
                                 &mut mission_expected,
                                 &mut mission_received,
@@ -1141,6 +1157,7 @@ mod tests {
                 .unwrap();
             Self {
                 shutdown,
+                observed,
                 handle: Some(handle),
                 port,
             }
@@ -1169,7 +1186,7 @@ mod tests {
         frame: &[u8],
         socket: &UdpSocket,
         dst: std::net::SocketAddr,
-        last_cmd: &Arc<Mutex<Option<(apm::MavCmd, f32)>>>,
+        observed: &Observed,
         reply_ack: bool,
         mission_expected: &mut u16,
         mission_received: &mut u16,
@@ -1185,15 +1202,23 @@ mod tests {
         let msgid = u32::from_le_bytes([frame[7], frame[8], frame[9], 0]);
         let p = &frame[10..];
         match msgid {
+            0 => {
+                observed.heartbeats.fetch_add(1, Ordering::SeqCst);
+            }
+            69 => {
+                observed.manual.fetch_add(1, Ordering::SeqCst);
+            }
             76 if frame.len() >= 43 => {
+                observed.commands.fetch_add(1, Ordering::SeqCst);
                 let cmd_raw = u16::from_le_bytes([p[28], p[29]]);
-                let param1 = f32::from_le_bytes([p[0], p[1], p[2], p[3]]);
+                if cmd_raw == 400 && p[4..8] != [0; 4] {
+                    observed.forced.store(true, Ordering::SeqCst);
+                }
                 let cmd = if cmd_raw == 400 {
                     apm::MavCmd::MAV_CMD_COMPONENT_ARM_DISARM
                 } else {
                     apm::MavCmd::MAV_CMD_NAV_LAND
                 };
-                *last_cmd.lock().unwrap() = Some((cmd, param1));
                 let ack = apm::MavMessage::COMMAND_ACK(apm::COMMAND_ACK_DATA {
                     command: cmd,
                     result: apm::MavResult::MAV_RESULT_ACCEPTED,
@@ -1298,6 +1323,33 @@ mod tests {
         assert!(!session.is_running());
     }
 
+    #[test]
+    fn safe_session_receives_telemetry_without_sending_sticks_or_arming() {
+        let vehicle = MockVehicle::spawn_with(true, false);
+        let mut cfg = test_cfg("safe");
+        cfg.dry = true;
+        let mut session = MavlinkSession::new(vehicle.endpoint(), cfg);
+        session.start();
+        let seen = &vehicle.observed;
+        let deadline = Instant::now() + Duration::from_secs(8);
+        while seen.heartbeats.load(Ordering::SeqCst) == 0 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let snap = session.snapshot();
+        assert!(snap.dry && snap.stage == Stage::Live && snap.osd.is_some());
+        assert!(!session.request_takeoff());
+        // Incluso si se saltara la UI, el transmisor debe rechazar la orden.
+        session.push(Command::Arm);
+        let before = seen.heartbeats.load(Ordering::SeqCst);
+        while seen.heartbeats.load(Ordering::SeqCst) == before && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        session.stop();
+        assert!(before > 0 && seen.heartbeats.load(Ordering::SeqCst) > before);
+        assert_eq!(seen.manual.load(Ordering::SeqCst), 0);
+        assert_eq!(seen.commands.load(Ordering::SeqCst), 0);
+    }
+
     /// La cola de comandos llega al engine: el mock responde COMMAND_ACK y el
     /// snapshot lo refleja en fc_ack. (regresión del flujo ARM del driver)
     #[test]
@@ -1328,6 +1380,8 @@ mod tests {
         }
         // MAV_RESULT_ACCEPTED = 0
         assert_eq!(got, Some(0), "ACK del mock debe ser ACCEPTED");
+        assert!(!vehicle.observed.forced.load(Ordering::SeqCst));
+        assert!(vehicle.observed.manual.load(Ordering::SeqCst) > 0);
         session.stop();
     }
 
