@@ -11,12 +11,12 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from verify_release import (
     BASE_VERSION, EXE, ROOT, SETUP, ZIP, check_upgrade_version, checksum,
-    verify_package, verify_portable, version,
+    ui_licenses, verify_package, verify_portable, version,
 )
 
 # SHA-256 from the signed ZIP checksum in the previous stable release.
 # Check the archive before extracting or executing any of its contents.
-BASE_SHA256 = "21adbf461ec892afb0e70a022afe3d4953e77ddeccafa3f464b1e97e384e6024"
+BASE_SHA256 = "cb74dd3f189346351a07409d13f48963206310c5e660863639cb0cd1bf79bf65"
 
 WHEEL_URL = (
     "https://files.pythonhosted.org/packages/a9/3e/"
@@ -48,6 +48,8 @@ def package(dist, ffmpeg, wheel):
             out.writestr(dst, ort.read(src))
         for name in ("LICENSE", "THIRD-PARTY.md", "CHANGELOG.md"):
             out.write(ROOT / name, "licenses/" + name)
+        for name, source in ui_licenses().items():
+            out.write(source, name)
         for file in ffmpeg.iterdir():
             if file.is_file() and file.name.lower().startswith(("license", "copying")):
                 out.write(file, "licenses/ffmpeg-" + file.name)

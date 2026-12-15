@@ -12,7 +12,7 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 # Keep in sync with the pinned ZIP in windows-portable.py and build-artifact.yml.
-BASE_VERSION = "1.1.0"
+BASE_VERSION = "1.1.1"
 PUBLIC_KEY = bytes.fromhex("8fb57eec8bdb595ce136402c2b8de49e3bee1017499537502343783159235854")
 EXE = "cometa.exe"
 ZIP = "Cometa-Windows-x64.zip"
@@ -158,10 +158,21 @@ def verify_checksums(dist, names):
             raise ValueError(f"{name} checksum, file name or version mismatch")
 
 
+def ui_licenses():
+    """Additional standalone notices for Grafito. Keep historical packages verifiable."""
+    if version_numbers(version(), stable=False) < (1, 2, 0):
+        return {}
+    assets = ROOT / "crates/cometa/assets"
+    sources = ["fonts/OFL.txt", "fonts/OFL-SC.txt", "fonts/OFL-Inter.txt", "grafito/Lucide.txt"]
+    return {"licenses/" + Path(s).name: assets / s for s in sources}
+
+
 def verify_portable(dist):
     verify_checksums(dist, (EXE, ZIP))
     with ZipFile(dist / ZIP) as z:
-        if set(z.namelist()) != MEMBERS or len(z.namelist()) != len(MEMBERS):
+        notices = ui_licenses()
+        expected = MEMBERS.union(notices)
+        if set(z.namelist()) != expected or len(z.namelist()) != len(expected):
             raise ValueError(f"Unexpected ZIP contents: {z.namelist()}")
         check_exe_size(z.getinfo(EXE).file_size)
         if (any(i.file_size <= 0 for i in z.infolist())
@@ -170,6 +181,9 @@ def verify_portable(dist):
             raise ValueError("Invalid archive")
         if not z.read(EXE).startswith(b"MZ") or z.read(EXE) != (dist / EXE).read_bytes():
             raise ValueError("Portable executable must be the same binary as the update")
+        for name, source in notices.items():
+            if z.read(name).replace(b"\r\n", b"\n") != source.read_bytes().replace(b"\r\n", b"\n"):
+                raise ValueError(f"Portable {name} differs from the release checkout")
         # Windows can check out CRLF while the signing job checks out LF.
         # A matching version heading alone does not identify the release notes.
         for doc in ("CHANGELOG.md", "LICENSE", "THIRD-PARTY.md"):

@@ -1,6 +1,29 @@
 # Changelog
 
-Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.1.1.
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.2.0.
+
+## [1.2.0] — 2026-12-15
+
+### Cometa Grafito
+
+The cockpit now gives the centre of the screen to the video. Flight controls stay on the left, camera controls on the right, and the compass, horizon and vertical speed share one axis. Open the clock for the log, press **F8** for the full-screen viewer or **F9** to try the simulator offline.
+
+**Windows 10/11 x64** · [Download Setup](https://github.com/josete734/cometa/releases/download/v1.2.0/Cometa-Setup-x64.exe) or [download the portable ZIP](https://github.com/josete734/cometa/releases/download/v1.2.0/Cometa-Windows-x64.zip). Close Cometa before installing. Setup includes the matching video and inference libraries and asks before fetching a missing Microsoft runtime. Extract the entire portable ZIP before launching. The separate `cometa.exe` updates an existing installation. Windows may show an unknown publisher. The three Windows checksums carry Ed25519 signatures.
+
+**Mac with Apple Silicon · macOS 14 or later** · [Download Cometa](https://github.com/josete734/cometa/releases/download/v1.2.0/Cometa-macOS-arm64.zip) · [SHA-256](https://github.com/josete734/cometa/releases/download/v1.2.0/Cometa-macOS-arm64.zip.sha256). Quit Cometa, unzip and replace the app in Applications. The app is signed with Developer ID and notarized by Apple. [Mac guide](https://github.com/josete734/cometa/blob/v1.2.0/docs/macos.md).
+
+### Explore the new interface
+
+- **F4 · Missions** keeps history, the map, playback and charts on the same timeline. Compare imagery and relief on the map, edit a plan or jump from a chart to a sample. Try [the example flight](https://raw.githubusercontent.com/josete734/cometa/v1.2.0/docs/examples/oaks.csv) with the included El Encinar terrain.
+- **F2 · Vision** groups model variants by use and download size. Check the estimated fit for your device before choosing a download. Weights remain optional.
+- **F7 · Settings** brings controls, camera, shortcuts and system into one workspace. Choose your language at the foot of the menu. Compact layouts support 960 × 600.
+- **F10 · Autopilot** is a local walkthrough with sample observations. The DJI Neo remains manually controlled. **Stream** rehearses RTMP and RTMPS settings, interruption, reconnection and stop in the simulator. Use dummy data. No video is broadcast. Local recording remains independent.
+
+[User guide](https://josete734.github.io/cometa/manual/) · [Manual en castellano](https://josete734.github.io/cometa/es/manual/) · [Compatibility](https://github.com/josete734/cometa/blob/v1.2.0/docs/COMPATIBILITY.md)
+
+### En castellano
+
+Grafito reorganiza la cabina, el visor, los ajustes y la revisión de vuelos. Prueba el simulador con **F9**, pausa con **Esc** y amplía el vídeo con **F8**. En **F4** puedes comparar capas y revisar una muestra junto al mapa. Autopilot y la emisión son ensayos locales. El piloto conserva el control y la grabación funciona por separado.
 
 ## [1.1.1] — 2026-12-15
 

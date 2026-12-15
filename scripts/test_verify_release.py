@@ -60,6 +60,9 @@ class ReleaseTests(unittest.TestCase):
         (self.root / "CHANGELOG.md").write_text("# Changelog\n\n" + notes, encoding="utf-8")
         ffmpeg = self.root / "ffmpeg"
         (ffmpeg / "bin").mkdir(parents=True, exist_ok=True)
+        for name, source in release.ui_licenses().items():
+            source.parent.mkdir(parents=True, exist_ok=True)
+            source.write_text(name, encoding="utf-8")
         for name in release.MEMBERS:
             if name.endswith(".dll") and not name.startswith("onnx"):
                 (ffmpeg / "bin" / name).write_bytes(b"fixture")
@@ -98,7 +101,7 @@ class ReleaseTests(unittest.TestCase):
                                 if arg.startswith("/DPayloadDir=")))
             output = Path(next(arg[2:] for arg in command[1:-1] if arg.startswith("/O")))
             self.assertEqual({p.relative_to(payload).as_posix() for p in payload.rglob("*")
-                              if p.is_file()}, release.MEMBERS)
+                              if p.is_file()}, release.MEMBERS.union(release.ui_licenses()))
             portable.compare_payload(self.dist / release.ZIP, payload)
             # Synthetic DOS + PE/COFF headers only. Never run this fixture.
             header = b"MZ".ljust(60, b"\0") + (64).to_bytes(4, "little")
@@ -179,6 +182,23 @@ class ReleaseTests(unittest.TestCase):
         with patch.dict(portable.os.environ, {"COMETA_RUNNER_ENVIRONMENT": "self-hosted"}):
             with self.assertRaisesRegex(RuntimeError, "disposable"):
                 portable.test_installer(self.dist, Path("ISCC.exe"))
+
+    def test_grafito_includes_matching_notices_and_upgrades_from_1_1_1(self):
+        with patch.object(release, "BASE_VERSION", "1.1.1"):
+            portable = load_packager()
+            previous = self.previous_package(portable)
+            self.installer("1.2.0")
+            release.verify_package(self.dist)
+            with ZipFile(self.dist / release.ZIP) as z:
+                for name in ("OFL.txt", "OFL-SC.txt", "OFL-Inter.txt", "Lucide.txt"):
+                    self.assertIn("licenses/" + name, z.namelist())
+            with patch.object(portable, "exercise") as launch:
+                portable.check_upgrade(previous, self.dist, self.root)
+                self.assertEqual([call.args[2] for call in launch.call_args_list],
+                                 ["1.1.1", "1.2.0", "1.1.1"])
+            release.ui_licenses()["licenses/OFL-Inter.txt"].write_bytes(b"mismatch")
+            with self.assertRaisesRegex(ValueError, "OFL-Inter"):
+                release.verify_portable(self.dist)
 
     def test_updated_baseline_rehearses_1_1_0_to_1_1_1_and_rollback(self):
         with patch.object(release, "BASE_VERSION", "1.1.0"):
