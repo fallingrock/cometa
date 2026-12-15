@@ -1,6 +1,26 @@
 # Changelog
 
-Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.2.0.
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.3.0.
+
+## [1.3.0] — 2026-12-15
+
+### Pinch to zoom and a bigger model store
+
+[Windows x64 installer](https://github.com/josete734/cometa/releases/download/v1.3.0/Cometa-Setup-x64.exe) · [Windows portable ZIP](https://github.com/josete734/cometa/releases/download/v1.3.0/Cometa-Windows-x64.zip) · [Apple Silicon Mac](https://github.com/josete734/cometa/releases/download/v1.3.0/Cometa-macOS-arm64.zip) · [Mac SHA-256](https://github.com/josete734/cometa/releases/download/v1.3.0/Cometa-macOS-arm64.zip.sha256)
+
+- **Missions and Map Studio** share one gesture system. Pinch around the pointer on a trackpad or between your fingers on a touchscreen. Pan with two fingers. The mouse wheel zooms at the cursor. [Watch the map](https://github.com/josete734/cometa/blob/v1.3.0/docs/img/grafito/map-zoom.gif).
+- **F2 → Model store** offers 23 files across 12 downloadable families. Get MegaDetector V6 MIT and RF-DETR Medium in one click. Try two wildfire smoke detectors, a thermal fire detector, North American wildlife and European birds. The original BAMBI experiment still needs a local file. [Watch the store](https://github.com/josete734/cometa/blob/v1.3.0/docs/img/grafito/model-store.gif).
+- **Verify files** checks inactive weights too. Repair a damaged file without deleting your library. Windows now waits for recordings and active video sessions to end before restarting for an update.
+- [Windows 10/11](https://github.com/josete734/cometa/blob/v1.3.0/docs/en/install.md) users should run Setup or extract the full ZIP. The separate cometa.exe updates an existing install. [macOS 14+](https://github.com/josete734/cometa/blob/v1.3.0/docs/macos.md) users can unzip the signed, notarized app and drag it to Applications.
+
+### Zoom con dos dedos y más modelos
+
+- En **Misiones y Estudio de mapas**, haz la pinza para ampliar un punto y mueve dos dedos para desplazar el mapa. Puedes acercarte a la ruta sin añadir puntos al plan.
+- En **F2 → Tienda de modelos**, busca por tarea, especie o variante. Hay 23 pesos descargables. MegaDetector y RF-DETR ya se descargan directamente. Se suman dos detectores de humo, uno de fuego en imágenes térmicas, fauna norteamericana y aves europeas.
+- **Verificar archivos** incluye los pesos inactivos. Si uno falla, abre **Reparar** y vuelve a descargarlo. Windows protege las sesiones de vídeo y grabación durante la actualización.
+- [Instalar en Windows](https://github.com/josete734/cometa/blob/v1.3.0/docs/instalar.md) · [Instalar en Mac](https://github.com/josete734/cometa/blob/v1.3.0/docs/macos.md) · [Guía de modelos](https://github.com/josete734/cometa/blob/v1.3.0/docs/vision.md).
+
+Model downloads are optional. Vision results are experimental. Autopilot and streaming remain local rehearsals. Los modelos son opcionales y sus resultados requieren revisión. Autopilot y emisión siguen siendo ensayos locales.
 
 ## [1.2.0] — 2026-12-15
 

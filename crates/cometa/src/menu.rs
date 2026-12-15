@@ -2060,7 +2060,7 @@ fn settings_update(app: &mut CometaApp, ui: &mut Ui) {
             state,
             UpdateState::Checking | UpdateState::Installing(_) | UpdateState::Installed(_)
         );
-        let blocked = app.update_blocked();
+        let blocker = app.update_action_blocker();
         ui.horizontal(|ui| {
             if widgets::touch(
                 ui,
@@ -2093,9 +2093,10 @@ fn settings_update(app: &mut CometaApp, ui: &mut Ui) {
                     Kind::Primary,
                     FONT_LABEL,
                     0.0,
-                    !blocked,
+                    blocker.is_none(),
                 )
                 .clicked()
+                    && app.update_action_blocker().is_none()
                 {
                     match rel {
                         Some(r) => app.updater.install(r),
@@ -2115,9 +2116,8 @@ fn settings_update(app: &mut CometaApp, ui: &mut Ui) {
         }
         let note = if !cfg!(windows) && !cfg!(target_os = "macos") {
             Some("En este sistema, compila Cometa desde el código fuente.")
-        } else if blocked && matches!(state, UpdateState::Available(_) | UpdateState::Installed(_))
-        {
-            Some("Desconecta el dron para actualizar: el reinicio corta el enlace.")
+        } else if matches!(state, UpdateState::Available(_) | UpdateState::Installed(_)) {
+            blocker
         } else {
             None
         };

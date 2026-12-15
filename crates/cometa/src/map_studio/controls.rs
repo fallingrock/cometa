@@ -8,7 +8,7 @@ pub(super) fn segment(
     label: &str,
     icon: Option<&str>,
     selected: bool,
-) -> egui::Response {
+) -> bool {
     let response = ui.interact(
         rect,
         ui.scope_id().with(("cartography", label)),
@@ -61,11 +61,11 @@ pub(super) fn segment(
         color,
     );
     let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    let clicked = response.clicked();
     if display != text {
-        response.on_hover_text(text)
-    } else {
-        response
+        response.on_hover_text(text);
     }
+    clicked && gestures::allow_control_click(ui)
 }
 
 pub(super) fn icon(ui: &mut Ui, rect: Rect, label: &str, name: &str) -> bool {
@@ -103,15 +103,21 @@ pub(super) fn icon(ui: &mut Ui, rect: Rect, label: &str, name: &str) -> bool {
         .on_hover_text(t(label))
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .clicked()
+        && gestures::allow_control_click(ui)
 }
 
 /// Keep navigation local to the focused canvas, including while a popup
 /// or an editable text field owns the keyboard elsewhere in the studio.
-pub(crate) fn navigate(response: &egui::Response, center: &mut Point, span: &mut f64) -> bool {
+pub(super) fn keyboard(
+    response: &egui::Response,
+    center: &mut Point,
+    span: &mut f64,
+    minimum: f64,
+) {
     use egui::{Key, Modifiers};
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, t("Mapa")));
     if !response.has_focus() || !response.enabled() {
-        return false;
+        return;
     }
     response.ctx.memory_mut(|m| {
         m.set_focus_lock_filter(
@@ -124,7 +130,6 @@ pub(crate) fn navigate(response: &egui::Response, center: &mut Point, span: &mut
         )
     });
     response.ctx.input_mut(|input| {
-        let old = (*center, *span);
         for (modifiers, step) in [(Modifiers::SHIFT, 0.01), (Modifiers::NONE, 0.08)] {
             for (key, axis, dir) in [
                 (Key::ArrowUp, 1, 1.),
@@ -141,12 +146,11 @@ pub(crate) fn navigate(response: &egui::Response, center: &mut Point, span: &mut
         if input.consume_key(Modifiers::NONE, Key::Plus)
             || input.consume_key(Modifiers::NONE, Key::Equals)
         {
-            *span = (*span / 1.5).max(60.);
+            *span = (*span / 1.5).max(minimum);
         }
         if input.consume_key(Modifiers::NONE, Key::Minus) {
             *span = (*span * 1.5).min(WORLD);
         }
-        old != (*center, *span)
     })
 }
 
@@ -171,7 +175,7 @@ fn step_split(split: f32, dir: f32, coarse: bool) -> f32 {
 
 /// A persistent widget ID owns the drag even when the pointer leaves the
 /// handle in a single frame. A drag begun on the map never moves the split.
-pub(super) fn split(ui: &mut Ui, rect: Rect, ratio: &mut f32) -> bool {
+pub(super) fn split(ui: &mut Ui, rect: Rect, ratio: &mut f32, suppress_pointer: bool) -> bool {
     let x = rect.left() + *ratio * rect.width();
     let grip = Rect::from_center_size(Pos2::new(x, rect.center().y), Vec2::new(48., rect.height()));
     let response = ui.interact(
@@ -182,10 +186,10 @@ pub(super) fn split(ui: &mut Ui, rect: Rect, ratio: &mut f32) -> bool {
     response.widget_info(|| {
         egui::WidgetInfo::slider(true, (*ratio * 100.).round().into(), t("Cortina"))
     });
-    if response.drag_started() || response.clicked() {
+    if !suppress_pointer && (response.drag_started() || response.clicked()) {
         response.request_focus();
     }
-    if response.dragged() {
+    if !suppress_pointer && response.dragged() {
         if let Some(pos) = response.interact_pointer_pos() {
             *ratio = ((pos.x - rect.left()) / rect.width()).clamp(0.05, 0.95);
         }
@@ -277,8 +281,8 @@ mod tests {
                     let id = ui.scope_id().with("compare-split");
                     ui.memory_mut(|m| m.request_focus(id));
                 }
-                navigate(&canvas, &mut center, &mut span);
-                split(ui, rect, &mut split_at);
+                keyboard(&canvas, &mut center, &mut span, MIN_SPAN);
+                split(ui, rect, &mut split_at, false);
             });
             output.textures_delta.clear();
             (center, span, split_at)

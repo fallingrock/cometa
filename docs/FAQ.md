@@ -1,6 +1,6 @@
 # Preguntas frecuentes y solución de problemas
 
-Guía de la versión actual. [Primer vuelo](primer-vuelo.md) · [Instalación](instalar.md) · [Guía de campo](field-preview.md#guía-de-campo).
+Guía de Cometa 1.3.0. [Primer vuelo](primer-vuelo.md) · [Instalación](instalar.md) · [Guía de campo](field-preview.md#guía-de-campo).
 
 ## Índice
 
@@ -21,6 +21,9 @@ Guía de la versión actual. [Primer vuelo](primer-vuelo.md) · [Instalación](i
 15. [¿Dónde se guardan vídeos, fotos y telemetría?](#15-dónde-se-guardan-vídeos-fotos-y-telemetría)
 16. [La pestaña VISIÓN dice «no disponible»](#16-la-pestaña-visión-dice-no-disponible)
 17. [¿Cómo pruebo Cometa sin dron?](#17-cómo-pruebo-cometa-sin-dron)
+18. [¿Autopilot pilota el dron?](#18-autopilot-pilota-el-dron)
+19. [¿Por qué la emisión no llega a mi servidor?](#19-por-qué-la-emisión-no-llega-a-mi-servidor)
+20. [¿Cómo hago zoom con dos dedos?](#20-cómo-hago-zoom-con-dos-dedos)
 
 ---
 
@@ -36,7 +39,7 @@ Más detalle en [DRIVERS.md](DRIVERS.md).
 
 La demo integrada, la inferencia local y el enlace directo no requieren internet. Sí lo usan estas funciones.
 
-- **F2 → Tienda de modelos** consulta Hugging Face al pulsar **Descargar** o **Buscar actualización**. La verificación y el análisis se realizan en local.
+- **F2 → Tienda de modelos** consulta Hugging Face o GitHub al descargar o buscar actualizaciones. Cometa publica en GitHub sus conversiones de MegaDetector V6 MIT y RF-DETR Medium. La verificación y el análisis se realizan en local.
 - En **F4 → Mapa**, **Calcular tamaño** y **Descargar** consultan el índice y los archivos de Protomaps para los mapas sin conexión (hasta `z15` en **Zona visible**). En **Ortofotos, capas y coordenadas**, **Descargar** solicita al IGN o al ICGC el área elegida (hasta **8K cosido** en mosaico 2×2, JPEG o PNG, con progreso cancelable). Los mapas guardados se abren sin conexión y se pueden exportar a PNG/JPEG o borrar.
 - **Usar la ubicación de Windows** está desactivada por defecto. Si la activas, Windows puede utilizar sus servicios de localización para estimar la posición del piloto.
 
@@ -76,7 +79,7 @@ Si ves mosaicos grises y el mensaje `Could not find ref with POC`, FFmpeg no tie
 
 ## 7. ¿D3D11VA o software? ¿Cómo lo fuerzo?
 
-En Cometa 1.2.0, el vídeo HEVC de red empieza por CPU. Mientras tanto, Windows prueba la GPU con el mismo vídeo. Solo pasa a D3D11VA si consigue procesar las imágenes pendientes. Si el equipo tarda demasiado o el flujo no trae las cabeceras necesarias, sigue por CPU. En macOS y Linux se usa la CPU.
+En Cometa 1.3.0, el vídeo HEVC de red empieza por CPU. Mientras tanto, Windows prueba la GPU con el mismo vídeo. Solo pasa a D3D11VA si consigue procesar las imágenes pendientes. Si el equipo tarda demasiado o el flujo no trae las cabeceras necesarias, sigue por CPU. En macOS y Linux se usa la CPU.
 
 En el diagnóstico de una sesión de red, `frames_gpu` cuenta imágenes que la GPU ha transferido y Cometa ha convertido a RGB. Un valor positivo confirma que se usó la GPU en algún momento de la sesión. [Cómo interpretar los descartes](flight-review.md#revisar-un-vuelo-grabado).
 
@@ -104,11 +107,11 @@ GitHub responde 403 o 429 cuando una IP hace demasiadas consultas anónimas (en 
 
 ## 11. No puedo actualizar con el dron conectado
 
-Es intencionado: el reinicio cortaría el enlace. El botón «ACTUALIZAR A X.Y.Z» (solo Windows) queda desactivado mientras haya conexión o el dron pueda estar volando; BUSCAR sigue funcionando. Desconecta y actualiza.
+El reinicio cortaría el enlace. En Windows, **Actualizar** y **Reiniciar ahora** también se desactivan al grabar, usar vídeo externo, trabajar en el banco USB, iniciar una conexión o practicar en la demo. El aviso bajo el botón indica qué actividad debes terminar.
 
 El actualizador de Windows comprueba la firma Ed25519 del archivo de sumas y el SHA-256 del ejecutable. Sustituye solo `cometa.exe`. Si una versión necesita otras bibliotecas, usa el [instalador completo](instalar.md). Los modelos se gestionan desde **F2 → Tienda de modelos**.
 
-En Mac con Apple Silicon y macOS 14 o posterior, la actualización es manual. Descarga el [ZIP para Mac de la versión 1.2.0](https://github.com/josete734/cometa/releases/download/v1.2.0/Cometa-macOS-arm64.zip) o el de la [versión que quieras instalar](https://github.com/josete734/cometa/releases). Desconecta el equipo, cierra Cometa, descomprime el ZIP y sustituye `Cometa.app` en **Aplicaciones** o en `~/Applications`, donde la instalaste. Consulta la [guía de Mac](macos.md#instalación-en-mac). En Linux se compila desde el repositorio.
+En Mac con Apple Silicon y macOS 14 o posterior, la actualización es manual. Descarga el [ZIP para Mac de la versión 1.3.0](https://github.com/josete734/cometa/releases/download/v1.3.0/Cometa-macOS-arm64.zip) o el de la [versión que quieras instalar](https://github.com/josete734/cometa/releases). Desconecta el equipo, cierra Cometa, descomprime el ZIP y sustituye `Cometa.app` en **Aplicaciones** o en `~/Applications`, donde la instalaste. Consulta la [guía de Mac](macos.md#instalación-en-mac). En Linux se compila desde el repositorio.
 
 ## 12. ¿Por qué la carpeta de datos se llama «cometa-rs»?
 
@@ -147,17 +150,21 @@ En **F4 → Misiones** puedes revisar fotos, avistamientos y recorridos con GPS 
 
 ### ¿Por qué me pide otro nombre al exportar?
 
-En Cometa 1.2.0, [**Reproductor → Exportar**](flight-review.md#guardar-un-json-o-srt-nuevo) siempre crea un JSON o SRT nuevo. El archivo anterior se conserva aunque el sistema añada la extensión o confirmes la sustitución. Vuelve a pulsar **Exportar** y elige otro nombre. Los informes PDF y GeoJSON siguen igual.
+En Cometa 1.3.0, [**Reproductor → Exportar**](flight-review.md#guardar-un-json-o-srt-nuevo) siempre crea un JSON o SRT nuevo. El archivo anterior se conserva aunque el sistema añada la extensión o confirmes la sustitución. Vuelve a pulsar **Exportar** y elige otro nombre. Los informes PDF y GeoJSON siguen igual.
 
 Cambiar de vuelo descarta la selección pendiente del anterior, incluso si cierras Cometa inmediatamente después. Las escrituras iniciadas se completan antes de salir.
 
 ## 16. La pestaña VISIÓN dice «no disponible»
 
-El instalador y el ZIP portátil de Windows y la aplicación de Mac incluyen ONNX Runtime. Los pesos se descargan por separado. Abre **F2 → Tienda de modelos** y pulsa **Verificar archivos**. Si falta un peso, pulsa **Descargar**. Cuando aparezca verificado, usa **Probar** para comprobar el motor.
+El instalador y el ZIP portátil de Windows y la aplicación de Mac incluyen ONNX Runtime. Los pesos se descargan por separado. Abre **F2 → Tienda de modelos** y busca por nombre o variante.
+
+- **Falta un modelo.** Hay 23 pesos descargables para 12 modelos. Pulsa **Descargar** en la lista si el modelo tiene un solo peso o **Ver opciones** para elegir una variante. La decimotercera ficha, BAMBI, requiere **Importar ONNX** con el archivo térmico correspondiente.
+- **El archivo está dañado.** Pulsa **Verificar archivos** para revisar también los pesos inactivos. Abre el modelo y vuelve a descargar el peso que falló. Para BAMBI, importa de nuevo el archivo correcto.
+- **Está verificado pero no funciona.** Pulsa **Probar** para comprobar el motor. La verificación comprueba la integridad del archivo y la prueba ejecuta el modelo en tu equipo.
 
 En Windows, busca la carpeta `models` junto a `cometa.exe`. En Mac, abre **Finder → Ir → Ir a la carpeta…** e introduce `~/.cometa-rs/models`. Si definiste `COMETA_MODELS_DIR`, revisa esa ruta. Consulta [Visión](vision.md) para comprobar las bibliotecas y el proveedor de ejecución.
 
-Elige YOLO26 para **Vigilancia** (la línea **Este equipo** indica si el tamaño elegido debería ir en tu equipo), Fire & Smoke para **Incendio** y DeepForest para **Censo**. La ficha M1 sigue sin pesos verificados y las fichas antiguas M2, M3 y M4, sin motor. French Trees y PlantVillage trabajan con una imagen cada vez. Las predicciones requieren revisión.
+Elige YOLO26 para **Vigilancia**, Fire & Smoke para **Incendio** y DeepForest para **Censo**. **Este equipo** estima cómo funcionará cada variante. French Trees, PlantVillage y European Birds analizan fotografías. Revisa las predicciones antes de interpretarlas. [Ejemplos de uso](field-preview.md#comprobación-de-visión).
 
 ## 17. ¿Cómo pruebo Cometa sin dron?
 
@@ -176,3 +183,7 @@ En la release de Windows el ejecutable es de subsistema GUI: `--version`, `--sel
 ---
 
 ¿No encuentras tu caso? Revisa [uso.md](uso.md), el [CHANGELOG](../CHANGELOG.md) o abre una incidencia en el repositorio con el diagnóstico copiado.
+
+## 20. ¿Cómo hago zoom con dos dedos?
+
+En **F4 → Misiones → Mapa** o en el **Estudio de mapas** (**Mayús+M**), separa los dedos para acercarte y júntalos para alejarte. Si usas un trackpad, coloca primero el puntero sobre el mapa. En una pantalla táctil, inicia el gesto con los dos dedos dentro del mapa. [Ver el zoom en Cometa (GIF)](img/grafito/map-zoom.gif).

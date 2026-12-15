@@ -4,7 +4,7 @@
 
 Cometa follows your system language at startup and uses English if that language is unavailable. To save a different language, open **F7 → System → Language** or use the selector at the bottom of the **M** menu. Choose **System** to follow your device again.
 
-This guide covers Cometa 1.2.0 Grafito. The startup and settings screenshots show the Spanish interface. The [field guide](../field-preview.md) covers the viewer and cockpit views, the model store, offline maps and the minimap.
+This guide covers Cometa 1.3.0 Grafito. The startup and settings screenshots show the Spanish interface. The [field guide](../field-preview.md) covers the viewer and cockpit views, the model store, offline maps and the minimap.
 
 ## Flight deck
 
@@ -98,9 +98,11 @@ With an HDMI input, **R** or controller **X** captures clean and annotated video
 
 **F4 → Missions** shows session history, photographs, HiDPI offline vector maps (up to **House · z15** for the visible area), 1K–8K stitched WMS orthophotos (JPEG/PNG, exportable and deletable from **Saved maps**), and local PDF (with sharpest WMS or offline vector fallback) and GeoJSON exports. You can download the whole of Spain or the visible area for use without a connection. [Coverage and data locations](../field-preview.md#review-a-mission-offline).
 
-Switch layers directly on the map. Press **Shift+M** to open Map Studio. Under **Explore**, choose **El Encinar · Simulator** and then **Compare** to inspect the included orthophoto and terrain offline. Drag the divider or focus it and press the arrow keys. Press **Enter** to center it and **Esc** to return. The example terrain is for practice. It does not supply elevation data for an exported route.
+In **Missions → Map** and **Map Studio** (**Shift+M**), spread two fingers to zoom in or pinch to zoom out. On a trackpad, move the pointer over the area first. On a touchscreen, start with both fingers inside the map. [Watch the map zoom (GIF)](../img/grafito/map-zoom.gif).
 
-![Map Studio comparing terrain and orthophoto at the same time and position](../../site/grafito/map-compare-en.webp)
+Switch layers directly on the map. Under **Explore**, choose **El Encinar · Simulator** and then **Compare** to inspect the included orthophoto and terrain offline. Drag the divider or focus it and press the arrow keys. Press **Enter** to center it and **Esc** to return. The example terrain is for practice. It does not supply elevation data for an exported route.
+
+![Map Studio replay with the route over aerial imagery and contour lines](../../site/grafito/map-compare-en.webp)
 
 History, Player and Charts share the selected mission. In **Saved maps**, export a sheet as PNG or JPEG. The preview adapts to your GPU. The file keeps the original resolution. Keep the image, its matching world file (`.pgw` for PNG or `.jgw` for JPEG) and the `.prj` file together when importing them into a GIS.
 
@@ -114,7 +116,11 @@ In **Log** (F3), search by severity, time or message. **Copy** and **Save** expo
 
 ## Local Vision
 
-**Vision** runs experimental ONNX detection on this device. Open **F2 → Model store → View options**, select a variant and choose **Download**. Opening a model page downloads nothing. The **Examples** tab contains sample images. Run a test for detection results. Cometa checks the size and SHA-256 against the publisher’s latest revision on Hugging Face. If the hash is new to Cometa’s built-in catalogue, it tests the file locally before saving it.
+**Vision** runs experimental ONNX detection on this device. Open **F2 → Model store**. The store lists 13 models. You can download **23 weights across 12 models** and import BAMBI from a local ONNX file. Opening a model page downloads nothing. [Tour the Model store (GIF)](../img/grafito/model-store.gif).
+
+1. Search by model or variant. For a model with a single weight, select **Download** directly in the list. For a model with several weights, choose **View options**, select a variant and then **Download**.
+2. Cometa checks the file size and SHA-256. Cometa publishes its ONNX conversions of MegaDetector V6 MIT and RF-DETR Medium on GitHub. Other downloads come from Hugging Face.
+3. Choose **Verify files** to check installed weights, including inactive ones. If a download is damaged, open its model and download the affected variant again. For BAMBI, use **Import ONNX** with the matching file. Run **Test** to check the model on this computer.
 
 Windows Setup, the portable Windows ZIP and the Mac app include ONNX Runtime for CPU. Model weights are separate downloads.
 
@@ -123,7 +129,9 @@ Windows Setup, the portable Windows ZIP and the Mac app include ONNX Runtime for
 
 Set `COMETA_MODELS_DIR` to use another folder. See the [Vision reference](../vision.md) and [model registry](../MODELO-REGISTRO.md) for model formats and limits.
 
-For YOLO26, choose a size from n (5 MB) to x (223 MB). The **This device** line tells you whether it is **Recommended** for this computer. Test an example locally, then choose **Use live** for wildlife, smoke and fire, or crowns. Species and leaf analysis require close-ups. The demo displays scene annotations as **GUIDE** only while detection is off. [Compare the guide and the actual model output](../field-preview.md#tell-a-guide-from-a-detection).
+For YOLO26, choose a size from n to x and FP16 or FP32 precision. **This device** estimates how well the variant will run. To try it on video, choose **Use live**. Select a model suited to your scene. Fire & Smoke looks for possible smoke and flames, DeepForest locates tree crowns and European Birds classifies close-up photos.
+
+In the demo, **GUIDE** marks scene annotations while detection is off. [Compare the guide and the actual model output](../field-preview.md#tell-a-guide-from-a-detection).
 
 ## Assistant
 

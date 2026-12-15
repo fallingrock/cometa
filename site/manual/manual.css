@@ -136,7 +136,8 @@ article a:hover { color: var(--ink); }
     --tested: #252525;
     --pending: #555;
   }
-  .skip, .site-header, .site-footer, .contents, .return, .actions, .cover figure { display: none; }
+  .skip, .site-header, .site-footer, .contents, .return, .actions, .cover figure,
+  a[type="image/gif"] { display: none; }
   .frame { width: 100%; }
   .cover, .reading { display: block; }
   .cover, article section { padding-block: 10pt; }

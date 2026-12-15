@@ -206,7 +206,7 @@ Al cambiar la estable de referencia, comprueba todos los archivos desde su etiqu
 Para comprobar la recuperación con archivos firmados de la estable anterior, deja todos sus archivos en una misma carpeta. Desde la candidata, en una terminal compatible con Bash, ejecuta lo siguiente.
 
 ```sh
-COMETA_BASELINE_DIR="$PWD/previous" COMETA_BASELINE_VERSION=1.1.1 \
+COMETA_BASELINE_DIR="$PWD/previous" COMETA_BASELINE_VERSION=1.2.0 \
   cargo test --locked -p cometa-core --lib -- --ignored --exact update::tests::verify_signed_baseline_and_rehearse_rollback
 ```
 

@@ -28,7 +28,7 @@
   <main class="frame">
     <div class="cover">
       <div>
-        <p class="edition">Version 1.2.0 · Grafito</p>
+        <p class="edition">Version 1.3.0 · Grafito</p>
         <h1>Cometa manual</h1>
         <p class="lead">Install the app, try the simulator and follow a sample flight from the charts to the map. All three exercises work without a drone.</p>
         <div class="actions">
@@ -71,15 +71,15 @@
           <h2 id="install-heading">Install Cometa</h2>
           <h3>Windows x64</h3>
           <ol>
-            <li>Download <a href="https://github.com/josete734/cometa/releases/download/v1.2.0/Cometa-Setup-x64.exe">Cometa-Setup-x64.exe</a>. Close Cometa if it is already running.</li>
+            <li>Download <a href="https://github.com/josete734/cometa/releases/download/v1.3.0/Cometa-Setup-x64.exe">Cometa-Setup-x64.exe</a>. Close Cometa if it is already running.</li>
             <li>Run the installer. It puts the app and its libraries in <code>%LOCALAPPDATA%\Programs\Cometa</code> for your account. If <a href="https://aka.ms/vc14/vc_redist.x64.exe">Microsoft Visual C++ x64</a> is missing, Setup asks before downloading it from Microsoft. Windows may require administrator approval for this component.</li>
             <li>Open <strong>Cometa</strong> from Start. To remove the app, use <strong>Installed apps</strong> in Windows. Your settings, models and flights stay on disk.</li>
           </ol>
-          <p><strong>Prefer a portable copy?</strong> Download <a href="https://github.com/josete734/cometa/releases/download/v1.2.0/Cometa-Windows-x64.zip">Cometa-Windows-x64.zip</a>, extract everything to a new writable folder and launch <code>cometa.exe</code> there. Keep the DLLs beside it. The standalone EXE on the release page is for the updater.</p>
+          <p><strong>Prefer a portable copy?</strong> Download <a href="https://github.com/josete734/cometa/releases/download/v1.3.0/Cometa-Windows-x64.zip">Cometa-Windows-x64.zip</a>, extract everything to a new writable folder and launch <code>cometa.exe</code> there. Keep the DLLs beside it. The standalone EXE on the release page is for the updater.</p>
           <h3>Mac with Apple Silicon</h3>
           <p>You need <strong>macOS 14 or later</strong>. The app is signed with Developer ID and notarized by Apple. You don’t need Rust or Homebrew.</p>
           <ol>
-            <li>Download <a href="https://github.com/josete734/cometa/releases/download/v1.2.0/Cometa-macOS-arm64.zip">Cometa-macOS-arm64.zip</a>. Double-click the ZIP in Finder if it hasn’t already expanded.</li>
+            <li>Download <a href="https://github.com/josete734/cometa/releases/download/v1.3.0/Cometa-macOS-arm64.zip">Cometa-macOS-arm64.zip</a>. Double-click the ZIP in Finder if it hasn’t already expanded.</li>
             <li>If you’re updating, quit Cometa and replace the app in the same folder. For a first installation, drag <code>Cometa.app</code> to <strong>Applications</strong> or to <code>~/Applications</code> for your account only.</li>
             <li>Open Cometa from the folder you chose.</li>
           </ol>
@@ -115,13 +115,23 @@
 
         <section id="vision" aria-labelledby="vision-heading">
           <h2 id="vision-heading">Vision & models <kbd>F2</kbd></h2>
-          <p>Cometa starts with detection off and no model weights installed. Go to <strong>Vision → Model store</strong>. The catalogue offers <strong>15 downloadable weights</strong> across five families, plus three local ONNX imports.</p>
+          <p>On first launch, detection is off and no models are installed. Open <strong>Vision → Model store</strong>. Of the 13 models, 12 offer downloads with <strong>23 weights</strong> to choose from. Each weight is a variant stored in a separate file. BAMBI requires a local ONNX file.</p>
+          <a class="text-link" href="/cometa/img/grafito/model-store.gif" type="image/gif">Tour the Model store (GIF)</a>
+          <h3>Download and test a model</h3>
           <ol>
-            <li>Select <strong>View options</strong> on the YOLO26 card. Choose <strong>YOLO26n · RGB</strong> for an initial test of about 5 MB. <strong>This device</strong> estimates whether a size suits your computer. You can try another size.</li>
-            <li>Select <strong>Download</strong>. Cometa checks the latest published file on Hugging Face, its size and SHA-256. It tests unfamiliar revisions before saving them.</li>
+            <li>Search by name or variant. For a model with a single weight, select <strong>Download</strong> directly in the list.</li>
+            <li>For models with several weights, select <strong>View options</strong>. Try <strong>YOLO26n · RGB</strong> for a small first download of about 5 MB. <strong>This device</strong> estimates how well a variant will run. Pick a weight and select <strong>Download</strong>.</li>
             <li>Check <strong>Installed</strong>, run <strong>Test</strong> and choose <strong>Use live</strong> for a detector. In the demo, compare the wildlife chapter before and after turning on detection.</li>
           </ol>
-          <p>YOLO26 has ten size and precision options. Fire &amp; Smoke and DeepForest analyse scenes. DINOv2 and two PlantVillage weights work on close-up photos. <strong>Import ONNX</strong> accepts matching BAMBI, MegaDetector V6 MIT and RF-DETR Medium files.</p>
+          <h3>Choose a model for your footage</h3>
+          <ul>
+            <li><strong>Wildlife, people and vehicles.</strong> Try YOLO26, MegaDetector V6 MIT or RF-DETR Medium. UWyo Wildlife focuses on North American wildlife.</li>
+            <li><strong>Fire and smoke.</strong> Fire &amp; Smoke covers both. Wildfire Smoke and FireSmockDetect look for smoke. Thermal Fire needs thermal imagery, as does BAMBI for wildlife.</li>
+            <li><strong>Trees and photos.</strong> DeepForest locates tree crowns. Use DINOv2 for tree photos or PlantVillage for leaf damage. For bird photos, ConvNeXt European Birds offers INT8 and FP32 variants.</li>
+          </ul>
+          <h3>Check and repair files</h3>
+          <p>Cometa publishes its ONNX conversions of MegaDetector V6 MIT and RF-DETR Medium on GitHub. The other downloads come from Hugging Face. Cometa checks file size and SHA-256 on download. For BAMBI, choose <strong>Import ONNX</strong> and select the matching thermal model.</p>
+          <p>Choose <strong>Verify files</strong> to check installed weights, including inactive ones. If a file fails the check, open its model, select the affected variant and download it again. Run the check again before switching to it.</p>
           <p class="note"><strong>GUIDE</strong> marks an example added to the demo. These annotations disappear when detection starts. Review model predictions yourself. A blank image does not rule out a hazard.</p>
           <a class="return" href="#contents">Back to topics ↑</a>
         </section>
@@ -156,12 +166,15 @@
         <section id="map" aria-labelledby="map-heading">
           <h2 id="map-heading">Maps & GPS <kbd>F4</kbd></h2>
           <p>Choose an instant in <strong>Player</strong> or <strong>Charts</strong>, then open <strong>Map</strong>. One time selection drives all three views. The map shows a marker only when that reading has a valid, recent position. To change the time, go back to either view.</p>
+          <h3>Zoom and save an area</h3>
+          <p>In <strong>Missions → Map</strong> or <strong>Map Studio</strong>, spread two fingers to zoom in and pinch to zoom out. On a trackpad, move the pointer over the part of the map you want to inspect first. On a touchscreen, place both fingers on the map.</p>
+          <a class="text-link" href="/cometa/img/grafito/map-zoom.gif" type="image/gif">Watch the map zoom (GIF)</a>
           <p>Before going offline, frame the area and choose <strong>Prepare offline maps</strong>. Select <strong>All of Spain</strong> or the <strong>Visible area</strong> anywhere in the world. Calculate the size, check free space and download. The whole-country option goes to zoom 12. Smaller areas can reach zoom 15.</p>
           <h3>Compare layers and plan a route</h3>
           <p>Use <kbd>Shift</kbd> + <kbd>M</kbd> for Map Studio. Choose <strong>Explore → El Encinar · Simulator</strong> to use the included area offline. In <strong>Compare</strong>, choose the two layers and drag the divider. With the divider focused, press the arrow keys to move it or <kbd>Enter</kbd> to center it.</p>
           <p>Open <strong>Plan</strong> and select a waypoint to find it on the profile. Use <strong>Save copy</strong> to keep the original plan. The sample terrain profile illustrates the route. It cannot verify clearance. Press <kbd>Esc</kbd> to return.</p>
           <figure>
-            <a href="/cometa/grafito/map-plan-en.webp"><img src="/cometa/grafito/map-plan-en.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Map Studio with a route across the oak grove"></a>
+            <a href="/cometa/grafito/map-plan-en.webp"><img src="/cometa/grafito/map-plan-en.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Map Studio in planning mode with a route and its terrain profile"></a>
             <figcaption class="media-caption">Map Studio · Simulated route · PNOA / MDT05 © IGN / CNIG · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · scne.es</figcaption>
           </figure>
           <p>In <strong>F7 → Safety → Pilot position</strong>, check your GNSS receiver or optional Windows location. In the viewer, the minimap distinguishes you, the drone and home when available. The pilot’s position cannot fill in missing aircraft GPS. After a signal loss, check the age of the last known position.</p>
@@ -190,7 +203,11 @@
           <p>After an interrupted conversion, disconnect the aircraft and capture device. Choose <strong>Video → Recover MP4</strong> and open the closed original <code>.hevc</code> file. Look beside it for <code>.recovered.mp4</code>. This preserves the source and cannot rebuild missing frames.</p>
           <h3>Language and updates</h3>
           <p>Cometa follows your system language. Change it at the bottom of the menu or under <strong>System → Language</strong>. Choose <strong>System</strong> to follow the device again.</p>
-          <p>With <strong>Check at startup</strong> enabled, Cometa can notify you of a newer stable release. To ignore that release, choose <strong>Skip this version</strong>. To update, finish the session and disconnect first. On Windows choose <strong>Download and install</strong>. Cometa checks the signature before replacing the EXE. Restart when ready. On Mac, updates are manual. Download the new Mac ZIP from <a href="https://github.com/josete734/cometa/releases">GitHub Releases</a>. Quit Cometa, extract the ZIP and replace <code>Cometa.app</code> in the same folder.</p>
+          <p>With <strong>Check at startup</strong> enabled, Cometa can notify you of a newer stable release. To ignore that release, choose <strong>Skip this version</strong>.</p>
+          <ul>
+            <li><strong>Windows.</strong> Choose <strong>Download and install</strong>. Cometa checks the signature before replacing the EXE. If the update or restart button is disabled, read the message below it. Stop any recording, close external video or the USB bench, exit the demo and disconnect any active link.</li>
+            <li><strong>Mac.</strong> Download the new Mac ZIP from <a href="https://github.com/josete734/cometa/releases">GitHub Releases</a>. Finish your session, quit Cometa, extract the ZIP and replace <code>Cometa.app</code> in the same folder.</li>
+          </ul>
           <a class="return" href="#contents">Back to topics ↑</a>
         </section>
 

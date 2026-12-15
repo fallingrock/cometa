@@ -1,5 +1,5 @@
-//! Only these repositories and ONNX files can be queried. The branch head, LFS
-//! digest and length are resolved together, then the immutable revision is used.
+//! Hugging Face exports use a single response for commit, LFS digest and length.
+//! For the two Cometa conversions, all three are pinned in the application.
 //! A receipt never supplies a URL, a file path, classes or preprocessing rules.
 use super::{manifest, ModelSpec, RGB};
 use crate::transfer::{self, Transfer, NETWORK};
@@ -12,11 +12,20 @@ pub const SOURCES: &[&str] = &[
     "forest-crowns",
     "tree-photo",
     "leaf-photo",
+    "megadetector-mit",
+    "rfdetr-medium",
+    "wildlife-na",
+    "forest-smoke",
+    "forest-smoke-nano",
+    "thermal-fire",
+    "bird-photo",
 ];
 const MAX_BYTES: u64 = 512_000_000;
 const INVALID: &str = "El repositorio no publica un ONNX verificable";
 const MISMATCH: &str = "El archivo no coincide con el publicado. Descarga descartada.";
 const LEAF: &str = "baovm/plantvillage-efficientnetv2s";
+const BIRDS: &str = "lakhaniabhi/convnext-tiny-european-birds";
+const MODELS_TAG: &str = "models-2026.12.1";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Weight {
     pub id: &'static str,
@@ -38,8 +47,67 @@ impl Weight {
             "FP32"
         })
     }
+    pub fn publisher(self) -> &'static str {
+        match self.id {
+            "megadetector-mit" => "Zenodo",
+            "rfdetr-medium" => "GitHub",
+            _ => "Hugging Face",
+        }
+    }
+    /// Attribution always points at the authors, even for Cometa's ONNX exports.
     pub fn page(self) -> String {
-        format!("https://huggingface.co/{}", self.repo)
+        match self.id {
+            "megadetector-mit" => "https://zenodo.org/records/15398270".into(),
+            "rfdetr-medium" => format!("https://github.com/{}/releases/tag/v1.1", self.repo),
+            _ => format!("https://huggingface.co/{}", self.repo),
+        }
+    }
+    fn asset_url(self, r: &Receipt) -> String {
+        if self.is_export() {
+            format!(
+                "https://github.com/josete734/cometa/releases/download/{MODELS_TAG}/{}",
+                self.file
+            )
+        } else {
+            format!("{}/resolve/{}/{}", self.page(), r.revision, self.path())
+        }
+    }
+    fn is_export(self) -> bool {
+        matches!(self.id, "megadetector-mit" | "rfdetr-medium")
+    }
+    /// Additional importable weights. The manifest retains the original
+    /// MegaDetector files so pre-store installations keep working offline.
+    fn reference(self) -> Option<Receipt> {
+        let (revision, sha256) = match (self.id, self.key) {
+            ("megadetector-mit", "mit") => (
+                MODELS_TAG,
+                "9ae7cbc6e9ee8f39cbb1b3427ffa375afd1e6b15fae49f7c327f04f02620aa7a",
+            ),
+            ("rfdetr-medium", "medium") => (
+                MODELS_TAG,
+                "4b6d42ad326636e00bfb85ac179258d93845c38e722580bdbf81771fdfffb27a",
+            ),
+            ("bird-photo", "fp32") => (
+                "7f9423b886b6c68dcb148388e42658aa3609fa88",
+                "b1754f17ecbfab6579570a57d6d793afea3e99778f2e4e1c188f6957a7a210d1",
+            ),
+            _ => return None,
+        };
+        Some(Receipt {
+            key: self.key.into(),
+            revision: revision.into(),
+            sha256: sha256.into(),
+            size: self.bytes,
+        })
+    }
+    fn accepts(self, r: &Receipt) -> bool {
+        self.key == r.key
+            && r.valid()
+            && if self.is_export() {
+                self.reference().as_ref() == Some(r)
+            } else {
+                hex(&r.revision, 40)
+            }
     }
     fn path(self) -> String {
         self.file
@@ -48,7 +116,7 @@ impl Weight {
             .replace(')', "%29")
     }
     fn spec(self, receipt: &Receipt) -> Option<ModelSpec> {
-        if self.key != receipt.key || !receipt.valid() {
+        if !self.accepts(receipt) {
             return None;
         }
         let mut s = manifest::builtin_manifest()
@@ -59,6 +127,8 @@ impl Weight {
             s.file = format!("{}-{}-{}.onnx", self.id, self.key, &receipt.sha256[..20]);
             s.size_bytes = Some(receipt.size);
             s.sha256 = Some(receipt.sha256.clone());
+        } else if s.size_bytes != Some(receipt.size) {
+            return None;
         }
         if self.detr {
             s.output_format = "detr-coco80".into();
@@ -161,7 +231,82 @@ const WEIGHTS: &[Weight] = &[
         bytes: 21075890,
         detr: false,
     },
+    Weight {
+        id: "megadetector-mit",
+        key: "mit",
+        name: "MegaDetector V6 MIT",
+        repo: "PyTorchWildlife",
+        file: "megadetector-mit.onnx",
+        bytes: 29_205_894,
+        detr: false,
+    },
+    Weight {
+        id: "rfdetr-medium",
+        key: "medium",
+        name: "RF-DETR Medium",
+        repo: "ConservationDronesAI/DroneMegaDetector",
+        file: "rfdetr-medium.onnx",
+        bytes: 131_947_886,
+        detr: false,
+    },
+    Weight {
+        id: "wildlife-na",
+        key: "rgb",
+        name: "UWyo · Wildlife",
+        repo: "UWyo/wildlife-north-american-wildlife",
+        file: "yolo26s_finetuned_26-wildlife-class_by_J.Gong_uwyo_2026-05-28.onnx",
+        bytes: 38_159_204,
+        detr: false,
+    },
+    Weight {
+        id: "forest-smoke",
+        key: "rgb",
+        name: "YOLO26s · Wildfire Smoke",
+        repo: "kenantabak/yolo26s-wildfire-smoke-early-detection-tr",
+        file: "best.onnx",
+        bytes: 38_054_802,
+        detr: false,
+    },
+    Weight {
+        id: "forest-smoke-nano",
+        key: "rgb",
+        name: "YOLO11n · FireSmockDetect",
+        repo: "TianchenGuan/FireSmockDetect-models",
+        file: "v6A_y11n/v6A_y11n.onnx",
+        bytes: 11_108_812,
+        detr: false,
+    },
+    Weight {
+        id: "thermal-fire",
+        key: "thermal",
+        name: "YOLO26 · Thermal Fire",
+        repo: "lukasiktar11/thremal-fire-detector",
+        file: "best.onnx",
+        bytes: 38_167_504,
+        detr: false,
+    },
+    Weight {
+        id: "bird-photo",
+        key: "int8",
+        name: "ConvNeXt INT8",
+        repo: BIRDS,
+        file: "onnx/model_int8.onnx",
+        bytes: 33_842_006,
+        detr: false,
+    },
+    Weight {
+        id: "bird-photo",
+        key: "fp32",
+        name: "ConvNeXt FP32",
+        repo: BIRDS,
+        file: HF,
+        bytes: 111_512_129,
+        detr: false,
+    },
 ];
+pub(super) fn reference_specs() -> impl Iterator<Item = ModelSpec> {
+    WEIGHTS.iter().filter_map(|w| w.spec(&w.reference()?))
+}
 pub fn weights(id: &str) -> impl Iterator<Item = Weight> + '_ {
     WEIGHTS.iter().copied().filter(move |w| w.id == id)
 }
@@ -171,7 +316,7 @@ pub fn source(id: &str) -> Option<Weight> {
 fn hex(s: &str, n: usize) -> bool {
     s.len() == n && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 struct Receipt {
     key: String,
     revision: String,
@@ -180,7 +325,9 @@ struct Receipt {
 }
 impl Receipt {
     fn valid(&self) -> bool {
-        hex(&self.revision, 40) && hex(&self.sha256, 64) && (1..=MAX_BYTES).contains(&self.size)
+        (self.revision == MODELS_TAG || hex(&self.revision, 40))
+            && hex(&self.sha256, 64)
+            && (1..=MAX_BYTES).contains(&self.size)
     }
 }
 #[derive(Default, Serialize, Deserialize)]
@@ -197,8 +344,7 @@ impl Local {
                 return None;
             }
             let mut l: Self = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
-            l.entries
-                .retain(|r| r.valid() && weights(id).any(|w| w.key == r.key));
+            l.entries.retain(|r| weights(id).any(|w| w.accepts(r)));
             Some(l)
         };
         read().unwrap_or_default()
@@ -230,10 +376,10 @@ impl Local {
 fn err(e: impl ToString) -> String {
     e.to_string()
 }
-pub(in crate::detect) fn resolve(dir: &Path, spec: &ModelSpec) -> Option<ModelSpec> {
-    source(&spec.id)?;
-    let local = Local::read(dir, &spec.id);
-    let active = weights(&spec.id).find(|w| w.key == local.active)?;
+pub(in crate::detect) fn resolve(dir: &Path, id: &str) -> Option<ModelSpec> {
+    source(id)?;
+    let local = Local::read(dir, id);
+    let active = weights(id).find(|w| w.key == local.active)?;
     active.spec(local.entry(active)?)
 }
 pub struct Installed {
@@ -243,10 +389,22 @@ pub struct Installed {
     pub bytes: u64,
     /// Local file name: it changes exactly when the published ONNX changes.
     pub file: String,
+    /// Only `audit` reads the entire file. A fast inventory never claims a hash check.
+    pub availability: Option<manifest::Availability>,
 }
 /// Collected on discovery, never per repaint. Inactive files are verified
 /// again before they can replace the selected model.
 pub fn inventory(dir: &Path) -> Vec<Installed> {
+    scan(dir, false)
+}
+
+/// Check every installed variant, including inactive weights and stale receipts.
+/// A library with every model can exceed a gigabyte. Run on a worker thread.
+pub fn audit(dir: &Path) -> Vec<Installed> {
+    scan(dir, true)
+}
+
+fn scan(dir: &Path, verify: bool) -> Vec<Installed> {
     let mut result = Vec::new();
     for &id in SOURCES {
         let local = Local::read(dir, id);
@@ -255,18 +413,24 @@ pub fn inventory(dir: &Path) -> Vec<Installed> {
             .or_else(|| source(id));
         for w in weights(id) {
             let Some(s) = local.spec(w) else { continue };
-            let Ok(m) = dir.join(&s.file).symlink_metadata() else {
+            let path = dir.join(&s.file);
+            let metadata = path.symlink_metadata().ok();
+            let bytes = metadata.as_ref().filter(|m| m.is_file()).map(|m| m.len());
+            if verify {
+                if metadata.is_none() && local.entry(w).is_none() {
+                    continue;
+                }
+            } else if !bytes.is_some_and(|len| len > 0 && s.size_bytes.is_none_or(|n| n == len)) {
                 continue;
-            };
-            if m.is_file() && Some(m.len()) == s.size_bytes {
-                result.push(Installed {
-                    weight: w,
-                    active: Some(w) == selected,
-                    revision: local.entry(w).map(|r| r.revision.clone()),
-                    bytes: m.len(),
-                    file: s.file,
-                });
             }
+            result.push(Installed {
+                weight: w,
+                active: Some(w) == selected,
+                revision: local.entry(w).map(|r| r.revision.clone()),
+                bytes: bytes.unwrap_or_default(),
+                availability: verify.then(|| manifest::verify(&path, &s)),
+                file: s.file,
+            });
         }
     }
     result
@@ -326,11 +490,19 @@ pub fn remove_in(dir: &Path, w: Weight) -> Result<(), String> {
     local.save(dir, w.id)
 }
 pub(super) fn select_import(dir: &Path, s: &ModelSpec) -> Result<(), String> {
-    let Some(w) = source(&s.id) else {
+    let Some(default) = source(&s.id) else {
         return Ok(());
     };
+    let reference = weights(&s.id).find_map(|w| {
+        let r = w.reference()?;
+        (s.sha256.as_ref() == Some(&r.sha256)).then_some((w, r))
+    });
+    let w = reference.as_ref().map_or(default, |(w, _)| *w);
     let mut local = Local::read(dir, w.id);
     local.entries.retain(|r| r.key != w.key);
+    if let Some((_, r)) = reference {
+        local.entries.push(r);
+    }
     local.active = w.key.into();
     local.save(dir, w.id)
 }
@@ -365,7 +537,7 @@ fn resolve_head(w: Weight, bytes: &[u8]) -> Result<Receipt, String> {
         sha256: blob.sha256,
         size: blob.size,
     };
-    if files.next().is_some() || !r.valid() || file.size != Some(r.size) {
+    if files.next().is_some() || w.is_export() || !w.accepts(&r) || file.size != Some(r.size) {
         return Err(INVALID.into());
     }
     Ok(r)
@@ -405,7 +577,9 @@ fn install_staged(
     tmp.persist(dest).map_err(err)
 }
 
-/// Query the publisher on each click. Keep the previous receipt in place
+/// Query the publisher on each click for upstream ONNX models. For conversions
+/// use only the immutable digest and length compiled into the application.
+/// Keep the previous receipt in place
 /// throughout transfer, hashing and local inference for a new revision.
 pub async fn download(w: Weight, progress: &Transfer) -> Result<(), String> {
     progress
@@ -414,19 +588,28 @@ pub async fn download(w: Weight, progress: &Transfer) -> Result<(), String> {
 }
 
 async fn download_in(w: Weight, progress: &Transfer, dir: &Path) -> Result<(), String> {
+    if !weights(w.id).any(|item| item == w) {
+        return Err(INVALID.into());
+    }
     let client = transfer::client()?;
-    let url = format!("https://huggingface.co/api/models/{}?blobs=true", w.repo);
-    let res = client
-        .get(url)
-        .header("Cache-Control", "no-cache")
-        .send()
-        .await
-        .map_err(|_| NETWORK)?;
-    let r = resolve_head(w, &transfer::limited(res, 4_000_000).await?)?;
+    let r = if w.is_export() {
+        w.reference().ok_or(INVALID)?
+    } else {
+        let url = format!("https://huggingface.co/api/models/{}?blobs=true", w.repo);
+        let res = client
+            .get(url)
+            .header("Cache-Control", "no-cache")
+            .send()
+            .await
+            .map_err(|_| NETWORK)?;
+        resolve_head(w, &transfer::limited(res, 4_000_000).await?)?
+    };
     let spec = w.spec(&r).ok_or(INVALID)?;
     let final_path = dir.join(&spec.file);
     let mut local = Local::read(dir, w.id);
-    let previous = local.spec(w).map(|s| s.file);
+    // Files imported before store support have no receipt. Do not remove them
+    // when installing a newer, separately named conversion.
+    let previous = local.entry(w).and_then(|r| w.spec(r)).map(|s| s.file);
     // A second size stays inactive until the user explicitly selects it.
     let first = !inventory(dir)
         .iter()
@@ -437,7 +620,7 @@ async fn download_in(w: Weight, progress: &Transfer, dir: &Path) -> Result<(), S
         if fs2::available_space(dir).is_ok_and(|n| n < r.size + 100_000) {
             return Err("Espacio insuficiente".into());
         }
-        let url = format!("{}/resolve/{}/{}", w.page(), r.revision, w.path());
+        let url = w.asset_url(&r);
         let mut res = client
             .get(url)
             .send()
@@ -650,13 +833,110 @@ mod tests {
     }
 
     #[test]
+    fn audit_reports_inactive_corruption_truncation_and_missing_files() {
+        use manifest::Availability::*;
+        let dir = tempfile::tempdir().unwrap();
+        let (_, s) = install_two(dir.path(), "n");
+        let all = inventory(dir.path());
+        assert!(all.iter().all(|i| i.availability.is_none()));
+        let inactive = all.iter().find(|i| i.weight == s).unwrap();
+        let path = dir.path().join(&inactive.file);
+        let check = || {
+            let mut rows = audit(dir.path());
+            assert_eq!(rows.len(), 2);
+            let row = rows.pop().unwrap();
+            assert!(!row.active);
+            assert_eq!(row.weight, s);
+            row.availability.unwrap()
+        };
+        assert!(matches!(check(), BadHash { .. }));
+        std::fs::write(&path, b"abc").unwrap();
+        assert_eq!(
+            check(),
+            BadSize {
+                expected: 10,
+                actual: 3
+            }
+        );
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(check(), Missing);
+    }
+
+    #[test]
+    fn conversions_have_a_fixed_download_and_keep_legacy_imports() {
+        let dir = tempfile::tempdir().unwrap();
+        for id in ["megadetector-mit", "rfdetr-medium"] {
+            let w = source(id).unwrap();
+            let mut r = w.reference().unwrap();
+            assert_eq!(
+                w.asset_url(&r),
+                format!(
+                    "https://github.com/josete734/cometa/releases/download/{MODELS_TAG}/{id}.onnx"
+                )
+            );
+            let default = Local::default().spec(w).unwrap();
+            let new = w.spec(&r).unwrap();
+            assert_ne!(default.file, new.file);
+            assert_ne!(default.sha256, new.sha256);
+            assert_eq!(new.size_bytes, Some(w.bytes));
+            assert!(super::super::can_import(&default));
+            assert!(super::super::can_import(&new));
+            select_import(dir.path(), &new).unwrap();
+            assert_eq!(resolve(dir.path(), id).unwrap().file, new.file);
+            select_import(dir.path(), &default).unwrap();
+            assert!(resolve(dir.path(), id).is_none());
+            r.sha256 = "f".repeat(64);
+            assert!(w.spec(&r).is_none(), "local receipt cannot change digest");
+        }
+    }
+
+    #[test]
+    fn every_weight_has_a_unique_source_and_handled_task() {
+        use crate::detect::{DetectMode, Task};
+        let mut keys = std::collections::BTreeSet::new();
+        for &w in WEIGHTS {
+            assert!(keys.insert((w.id, w.key)));
+            assert!(SOURCES.contains(&w.id));
+            assert!(w.page().starts_with("https://"));
+            assert!((1..=MAX_BYTES).contains(&w.bytes));
+        }
+        for &id in SOURCES {
+            let w = source(id).unwrap();
+            let spec = Local::default().spec(w).unwrap();
+            assert!(super::super::can_import(&spec));
+            if w.is_export() {
+                assert!(w.reference().is_some());
+            } else {
+                assert_eq!(spec.size_bytes, Some(w.bytes));
+            }
+            if spec.task == Task::Detect {
+                let expected = match id {
+                    "forest-smoke" | "forest-smoke-nano" | "forest-fire" | "thermal-fire" => {
+                        DetectMode::Fire
+                    }
+                    "forest-crowns" => DetectMode::Census,
+                    _ => DetectMode::Surveillance,
+                };
+                for mode in DetectMode::ALL {
+                    let mut classes = Vec::new();
+                    super::super::class_map(&spec, mode, &mut classes);
+                    assert_eq!(!classes.is_empty(), mode == expected, "{id} in {mode:?}");
+                }
+            } else {
+                assert_eq!(spec.task, Task::Classify);
+                assert_eq!(spec.preprocess, manifest::Preprocess::CenterImagenet);
+            }
+        }
+    }
+
+    #[test]
     fn removing_the_active_weight_falls_back_to_another_installed_one() {
         let dir = tempfile::tempdir().unwrap();
         let (n, s) = install_two(dir.path(), "s");
         remove_in(dir.path(), s).unwrap();
         let local = Local::read(dir.path(), RGB);
         assert_eq!(local.active, n.key, "el testigo pasa al peso que queda");
-        let resolved = resolve(dir.path(), &super::super::rgb_spec());
+        let resolved = resolve(dir.path(), RGB);
         assert_eq!(resolved.and_then(|m| m.sha256), Some("a".repeat(64)));
     }
 
@@ -719,7 +999,7 @@ mod tests {
     fn empty_install_and_optimistic_advice() {
         let dir = tempfile::tempdir().unwrap();
         assert!(inventory(dir.path()).is_empty());
-        assert!(resolve(dir.path(), &super::super::rgb_spec()).is_none());
+        assert!(resolve(dir.path(), RGB).is_none());
         for &w in WEIGHTS {
             assert!(Capacity {
                 free: 0,
@@ -735,27 +1015,127 @@ mod tests {
             .starts_with("Recomendado"));
         }
     }
+    fn frame(file: &str) -> crate::video::RgbFrame {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../cometa/assets/demo")
+            .join(file);
+        let img = image::open(path).unwrap().into_rgb8();
+        crate::video::RgbFrame {
+            width: img.width(),
+            height: img.height(),
+            rgb: img.into_raw(),
+        }
+    }
+
+    /// Check the live detector and class mapping, not just the raw ONNX tensors.
+    /// Prepend a class to simulate simultaneous operation with the RGB model.
+    fn example(model: &manifest::Discovered) {
+        use crate::detect::{DetectMode, Detector, SafeDetector};
+        let (mode, image, expected) = match model.spec.id.as_str() {
+            "wildlife-na" => (DetectMode::Surveillance, "frame-13.jpg", "Bison"),
+            "forest-smoke" | "forest-smoke-nano" => (DetectMode::Fire, "frame-27.jpg", "humo"),
+            "bird-photo" => {
+                let result = super::super::measure(model, &frame("great-tit.jpg")).unwrap();
+                println!("  {:?}", result.predictions);
+                assert_eq!(result.predictions[0].0, "Great tit");
+                return;
+            }
+            _ => return,
+        };
+        let image = frame(image);
+        let mut classes = vec!["animal".into()];
+        let detector =
+            SafeDetector::configured(&model.spec, model.path.clone(), mode, &mut classes);
+        assert!(detector.load(), "{}", detector.reason());
+        let boxes = detector
+            .detect(
+                &image.rgb,
+                image.width,
+                image.height,
+                model.spec.conf_threshold,
+            )
+            .unwrap();
+        println!(
+            "  {} {:?}",
+            model.spec.id,
+            boxes
+                .iter()
+                .map(|b| (&classes[b[5] as usize], b[4]))
+                .collect::<Vec<_>>()
+        );
+        assert!(boxes.iter().any(|b| classes[b[5] as usize] == expected));
+    }
+
     #[test]
-    #[ignore = "explicit network test for every supported ONNX export in a scratch directory"]
+    #[ignore = "local check using previously installed detection and classification models"]
+    fn store_offline_examples() {
+        let catalog = crate::detect::Catalog::load();
+        for id in [
+            "wildlife-na",
+            "forest-smoke",
+            "forest-smoke-nano",
+            "bird-photo",
+        ] {
+            let model = catalog.by_id(id).unwrap();
+            assert!(model.is_available(), "{id} not installed");
+            example(model);
+        }
+    }
+
+    #[test]
+    #[ignore = "local release verification: COMETA_TEST_ONNX_DIR contains the ONNX files to import"]
+    fn store_offline_imports() {
+        let input = std::env::var_os("COMETA_TEST_ONNX_DIR").unwrap();
+        let dir = manifest::models_dir();
+        assert!(dir.ends_with("store-imports"));
+        let mut count = 0;
+        for file in std::fs::read_dir(input).unwrap() {
+            let file = file.unwrap().path();
+            if file.extension().is_none_or(|ext| ext != "onnx") {
+                continue;
+            }
+            let id = super::super::import(&file).unwrap();
+            let cat = crate::detect::Catalog::load();
+            let model = cat.by_id(&id).unwrap();
+            assert!(model.is_available());
+            assert_eq!(manifest::sha256_file(&file), model.spec.sha256);
+            let result =
+                super::super::measure(model, &crate::demo::gradient_frame(320, 192)).unwrap();
+            if model.spec.task == crate::detect::Task::Classify {
+                assert_eq!(result.predictions.len(), 3);
+            }
+            println!(
+                "{id} {} {:.1} ms {}",
+                model.spec.file, result.ms, result.provider
+            );
+            count += 1;
+        }
+        assert!(count > 0);
+        assert!(audit(&dir)
+            .iter()
+            .all(|i| i.availability.as_ref().is_some_and(|s| s.is_available())));
+    }
+
+    #[test]
+    #[ignore = "explicit network test for ONNX exports in a scratch directory"]
     fn store_round_trip() {
         let dir = manifest::models_dir();
-        assert!(dir.ends_with("store-round-trip"));
+        assert!(dir.ends_with("store-round-trip") || dir.ends_with("e2e-models"));
+        let filter = std::env::var("COMETA_TEST_MODELS").ok();
+        let include = |id: &str| {
+            filter
+                .as_ref()
+                .is_none_or(|ids| ids.split(',').any(|v| v == id))
+        };
+        let selected_weights: Vec<_> = WEIGHTS.iter().copied().filter(|w| include(w.id)).collect();
+        assert!(!selected_weights.is_empty());
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .unwrap();
         // Real aerial frame with bison: every RGB weight must find the animals the
         // validated end-to-end YOLO26n finds, at the same place (detr decode check).
-        let img = image::load_from_memory(include_bytes!(
-            "../../../../cometa/assets/demo/frame-13.jpg"
-        ))
-        .unwrap()
-        .into_rgb8();
-        let bison = crate::video::RgbFrame {
-            width: img.width(),
-            height: img.height(),
-            rgb: img.into_raw(),
-        };
+        let bison = frame("frame-13.jpg");
         let animals = |b: &Vec<[f64; 6]>| {
             b.iter()
                 .filter(|r| (14..=23).contains(&(r[5] as i64)))
@@ -768,7 +1148,7 @@ mod tests {
             i / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - i)
         };
         let mut reference: Vec<[f64; 6]> = Vec::new();
-        for &w in WEIGHTS {
+        for &w in &selected_weights {
             let progress = Transfer::default();
             rt.block_on(download(w, &progress))
                 .unwrap_or_else(|e| panic!("{} {e}", w.name));
@@ -787,6 +1167,7 @@ mod tests {
                 "{} {} bytes {:.1} ms {}",
                 w.name, done, result.ms, result.provider
             );
+            example(m);
             if w.id == RGB {
                 let found = animals(&super::super::measure(m, &bison).unwrap().boxes);
                 println!(
@@ -811,9 +1192,12 @@ mod tests {
                 }
             }
         }
-        for &id in SOURCES {
+        for &id in SOURCES.iter().filter(|id| include(id)) {
             activate(source(id).unwrap()).unwrap();
         }
-        assert_eq!(inventory(&dir).len(), WEIGHTS.len());
+        assert_eq!(inventory(&dir).len(), selected_weights.len());
+        assert!(audit(&dir)
+            .iter()
+            .all(|i| i.availability.as_ref().is_some_and(|s| s.is_available())));
     }
 }

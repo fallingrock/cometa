@@ -140,18 +140,35 @@ fn backdrop(image: &egui::ColorImage) -> Option<egui::ColorImage> {
 }
 
 impl CometaApp {
+    /// Settings can be open during local REC, a USB session or a pending
+    /// connection. None of those necessarily has a live flight link.
+    pub(crate) fn update_action_blocker(&self) -> Option<&'static str> {
+        if self.demo.is_some() {
+            return Some("Salir de la demo");
+        }
+        if self.snapshot.recording
+            || self.recorder.active()
+            || self.controller.record_path.is_some()
+        {
+            return Some("Detén la grabación antes de actualizar.");
+        }
+        if self.auto_connect.is_some() || !self.controller.idle_for_demo() || self.update_blocked()
+        {
+            return Some("Desconecta el dron para actualizar: el reinicio corta el enlace.");
+        }
+        if self.capture.is_some() || self.video_live {
+            return Some("Cierra el vídeo externo antes de actualizar.");
+        }
+        if self.banco.bench.active() {
+            return Some("Cierra el banco USB antes de actualizar.");
+        }
+        None
+    }
+
     pub(super) fn update_prompt_safe(&self) -> bool {
-        self.demo.is_none()
-            && self.auto_connect.is_none()
-            && self.controller.idle_for_demo()
+        self.update_action_blocker().is_none()
             && self.snapshot.stage == Stage::Idle
             && self.banner_stage == "idle"
-            && !self.update_blocked()
-            && self.capture.is_none()
-            && !self.video_live
-            && !self.snapshot.recording
-            && !self.recorder.active()
-            && !self.banco.bench.active()
             && !self.menu_open
             && !self.map_studio.open
             && !self.immersive
@@ -504,6 +521,51 @@ mod tests {
         assert!(!app.update_prompt_safe());
         app.snapshot.recording = false;
         app.auto_connect = Some(AutoConnect::Wifi);
+        assert!(!app.update_prompt_safe());
+    }
+
+    #[test]
+    fn settings_can_update_only_after_local_recording_and_video_stop() {
+        let (mut app, _ctx) = isolated_app();
+        let folder = tempfile::tempdir().unwrap();
+        app.show_settings(menu::SettingsPage::System);
+        assert!(app.menu_open && !app.update_prompt_safe());
+        assert_eq!(app.update_action_blocker(), None);
+
+        app.recorder.start(folder.path().to_owned(), None).unwrap();
+        assert!(!app.update_blocked()); // no flight link
+        let recording = Some("Detén la grabación antes de actualizar.");
+        assert_eq!(app.update_action_blocker(), recording);
+        app.video_live = true;
+        app.recorder.close();
+        assert_eq!(
+            app.update_action_blocker(),
+            Some("Cierra el vídeo externo antes de actualizar.")
+        );
+        app.video_live = false;
+        app.snapshot.recording = true;
+        assert_eq!(app.update_action_blocker(), recording);
+        app.snapshot.recording = false;
+        app.controller.record_path = Some(folder.path().join("test.hevc"));
+        assert_eq!(app.update_action_blocker(), recording);
+        app.controller.record_path = None;
+        assert_eq!(app.update_action_blocker(), None);
+    }
+
+    #[test]
+    fn manual_update_protects_pending_connections_but_recovers_after_failure() {
+        let (mut app, _ctx) = isolated_app();
+        app.auto_connect = Some(AutoConnect::Wifi);
+        assert!(app.update_action_blocker().is_some());
+        app.auto_connect = None;
+        app.controller.connecting.store(true, Ordering::SeqCst);
+        assert!(app.update_action_blocker().is_some());
+        app.controller.connecting.store(false, Ordering::SeqCst);
+        app.snapshot.stage = Stage::Live;
+        assert!(app.update_action_blocker().is_some());
+        app.snapshot.stage = Stage::Error;
+        app.banner_stage = "error".into();
+        assert_eq!(app.update_action_blocker(), None);
         assert!(!app.update_prompt_safe());
     }
 

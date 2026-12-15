@@ -98,6 +98,7 @@ fn import_catalog() -> &'static [ModelSpec] {
         manifest::builtin_manifest()
             .models
             .into_iter()
+            .chain(reference_specs())
             .filter(|s| s.sha256.is_some())
             .collect()
     })

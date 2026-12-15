@@ -1,6 +1,6 @@
 # Review a recorded flight
 
-**Cometa 1.2.0 Grafito** · [Español](#revisar-un-vuelo-grabado)
+**Cometa 1.3.0 Grafito** · [Español](#revisar-un-vuelo-grabado)
 
 Open **F4 → Missions**. Select a saved flight in **History** or use **History → Open CSV…**, then choose **Player**. Finish live sessions first. Keep each flight’s CSV and video folders together in their own directory.
 
@@ -14,7 +14,7 @@ Open **F4 → Missions**. Select a saved flight in **History** or use **History 
 
 **Privacy.** Cometa saves JSON and SRT locally without uploading them. Both omit coordinates, absolute dates, identifiers, paths and images. Check filenames and contents before sharing. Original files may reveal your location.
 
-For a flight with only telemetry, **Play** follows the GPS route alongside the readings. Click the route to open **Map**. Without positions, the player shows the available traces. Choose **Charts → View table** to inspect the nearest sample. Gaps indicate missing readings.
+For a flight with only telemetry, **Play** follows the GPS route alongside the readings. Click the route to open **Map**. Spread two fingers over the map to inspect a turn, then pinch to see more of the route. The same gesture works in Map Studio. Without positions, the player shows the available traces. Choose **Charts → View table** to inspect the nearest sample. Gaps indicate missing readings.
 
 At the end of a flight that ends on video, Player holds the last picture and still offers SRT for that track. A gap or a later telemetry-only segment has no picture. Times in the player use rounded milliseconds.
 
@@ -122,7 +122,7 @@ Use `--seconds 300` for ten playback cycles long enough to cross the gap at norm
 
 # Revisar un vuelo grabado
 
-**Cometa 1.2.0 Grafito**
+**Cometa 1.3.0 Grafito**
 
 Abre **F4 → Misiones**. Elige un vuelo guardado en **Historial** o usa **Historial → Abrir CSV…**. Entra en **Reproductor**. Si estás grabando, termina la sesión primero. Agrupa el CSV y los vídeos de cada vuelo en una carpeta propia.
 
@@ -136,7 +136,7 @@ Abre **F4 → Misiones**. Elige un vuelo guardado en **Historial** o usa **Histo
 
 **Privacidad.** Cometa guarda el JSON y el SRT en el equipo sin enviarlos. Ambos omiten coordenadas, fechas absolutas, identificadores, rutas e imágenes. Revisa nombres y contenidos antes de compartirlos. Los originales pueden revelar tu ubicación.
 
-Si el vuelo solo tiene telemetría, pulsa **Reproducir** para seguir la ruta GPS junto a las lecturas. Toca el recorrido para abrir **Mapa**. Sin posiciones, el reproductor muestra las curvas disponibles. Elige **Gráficas → Ver tabla** para inspeccionar la muestra más cercana. Los cortes de la línea indican que faltan muestras.
+Si el vuelo solo tiene telemetría, pulsa **Reproducir** para seguir la ruta GPS junto a las lecturas. Toca el recorrido para abrir **Mapa**. Separa dos dedos para examinar una curva y júntalos para volver a ver más recorrido. El gesto también funciona en el Estudio de mapas. Sin posiciones, el reproductor muestra las curvas disponibles. Elige **Gráficas → Ver tabla** para inspeccionar la muestra más cercana. Los cortes de la línea indican que faltan muestras.
 
 Si la sesión termina con vídeo, el reproductor conserva la última imagen y sigue ofreciendo subtítulos para esa pista. Un hueco o un tramo final con solo telemetría se muestra sin imagen. Los tiempos se redondean al milisegundo.
 

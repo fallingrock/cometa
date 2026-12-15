@@ -1,52 +1,75 @@
 # Visión y tienda de modelos
 
-La pestaña **VISIÓN** (atajo **F2**) ejecuta un detector ONNX sobre el vídeo en vivo y guarda foto, posición y JSON de cada avistamiento. En el código y en documentos antiguos se sigue llamando FAUNA.
+En **Cometa 1.3.0**, pulsa **F2** para abrir Visión. Puedes analizar vídeo, probar el motor con una imagen o clasificar una foto. La detección es experimental y empieza apagada. La instalación incluye ONNX Runtime y las imágenes de ejemplo. Tú eliges qué pesos descargar.
 
 ## Model store · Quick start
 
-Open **F2 → Model store**. A clean installation lists eight models. Five have **15 downloadable variants** in total. The **Local ONNX** filter lists three additional models for which you supply a matching file. No model is bundled. Browsing the store and changing a selection do not start a download.
+Go to **F2 → Model store**. A clean installation shows **13 cards**. Twelve offer **23 downloadable variants**. BAMBI requires a local thermal ONNX file. No model weights ship with the app.
 
-1. Select **View options** for a model to see the variants. For live RGB detection, start with **YOLO26n · N FP16** (about 5 MB). Each button shows a file size. Check **This device**, then press **Download**. Cometa checks the latest publisher revision and verifies the file size and SHA-256.
-2. **Active variant** identifies the file selected for that model. A second download keeps the current choice. Use **Use this variant** to switch, **Test** to run a sample on your computer, and **Use live** to enable detection. **Installed** includes inactive variants you can switch to or delete.
-3. **Photo** lists the two close-up classifiers. For a local ONNX import, use the matching card and check the [reference hashes](MODELO-REGISTRO.md). A file with the same name but different contents will be rejected.
+1. For a first RGB test, choose **YOLO26 → View options → N FP16** (about 5 MB). **This device** estimates how the variant will run. Press **Download** when ready. Cards with a single variant also offer a direct download from the list.
+2. **Active variant** marks the file selected for that family. Downloading another size keeps the current selection. Choose **Use this variant** to switch, **Test** to run a sample where available, or **Use live** for a compatible detector. The three **Photo** classifiers run on individual images. Try **ConvNeXt** on the supplied great tit photo.
+3. **Verify files** checks active and inactive variants. If you see **Integrity failure**, choose **Repair** and then **Download again** for the affected file. Test thermal models with your own thermal imagery. They have no RGB sample.
 
-> **Experimental**. La detección empieza apagada. Desde la 0.8.0 los modelos se descargan en la **Tienda de modelos** (F2). Consulta la [guía de campo](field-preview.md#comprobación-de-visión).
+The store checks 21 variants against the publisher’s current Hugging Face revision. The two [Cometa ONNX conversions](model-exports.md) come from a separate GitHub model pack with fixed sizes and SHA-256 hashes. Opening a card or changing a selection starts no transfer.
+
+[Watch the model store in action](img/grafito/model-store.gif) · [Source and conversion notes](model-exports.md)
 
 ## Qué hace y qué no
 
-- **Informa, nunca toca el vuelo.** La detección solo dibuja cajas, avisa y guarda avistamientos. No envía órdenes al dron ni cambia sticks, modos o seguridad.
+- **Visión informa y registra avistamientos.** Dibuja cajas sobre el vídeo y muestra avisos. La detección no envía órdenes al dron.
 - Funciona sobre el vídeo en vivo del dron y también sobre una capturadora HDMI (vídeo externo).
-- Si el modelo o la biblioteca no cargan, Cometa sigue funcionando sin cajas. El motivo aparece en un chip «no disponible: …» (por ejemplo «modelo no encontrado» u «onnxruntime no carga»).
-- No hay aviso sonoro. El ajuste `detect_sound` existe en `settings.json`, pero ningún código lo usa.
-- El asistente (F6) no ve imágenes ni controla nada, pero si lo activas recibe en su contexto un resumen en texto de los últimos 10 avistamientos (con posición aproximada) y lo envía a tu proveedor LLM.
+- Si el modelo o ONNX Runtime no cargan, Cometa sigue funcionando sin cajas. Consulta el motivo en **Motor de detección**.
+- Para ajustar el aviso de nuevos avistamientos, abre **Ajustes → Seguridad → Alertas sonoras**. **Probar sonido** reproduce el tono con el volumen elegido. La vibración se configura por separado en Visión.
+- Al enviar una pregunta al **Asistente (F6)**, el proveedor seleccionado recibe un resumen de hasta 10 avistamientos recientes. Incluye la hora, la confianza y las coordenadas redondeadas a tres decimales cuando hay posición. Las fotos quedan en el equipo.
 
-## Qué necesitas y dónde ponerlo
+## Qué modelo elegir
 
-Los paquetes de Windows y el instalador local de macOS incluyen ONNX Runtime. **Los pesos se descargan por separado**. En una instalación sin modelos, abre **F2 → Tienda de modelos**. Puedes elegir entre ocho fichas. Cinco ofrecen descarga directa y tres permiten importar archivos ONNX verificados.
+En **F2 → Tienda de modelos** hay **13 fichas** en una instalación limpia. Doce ofrecen **23 variantes descargables**. BAMBI solo admite la importación de un archivo térmico verificado. Los filtros **En directo**, **Foto** y **ONNX local** separan los usos y las fuentes. **Instalados** incluye los pesos inactivos.
 
-| Modelo | Uso | Pesos disponibles |
+| Modelo | Imagen y tarea | Variantes |
 |---|---|---|
-| YOLO26 | Fauna, personas y vehículos | N, S, M, L y X, cada uno en FP16 y FP32 |
-| Fire & Smoke | Fuego y humo | RGB |
-| DeepForest | Copas de árboles | RGB |
-| French Trees · DINOv2 | Foto cercana de un árbol | ViT |
-| PlantVillage · EfficientNetV2 | Foto cercana de una hoja | FP32 e INT8 |
-| BAMBI | Imagen térmica | Archivo ONNX local |
-| MegaDetector V6 MIT | Fauna, personas y vehículos | Archivo ONNX local |
-| RF-DETR Medium | Fauna, personas y vehículos | Archivo ONNX local |
+| YOLO26 | Vídeo RGB de fauna, personas y vehículos | N, S, M, L y X en FP16 y FP32 |
+| MegaDetector V6 MIT | Vídeo RGB de fauna, personas y vehículos | ONNX de Cometa · 29 MB |
+| RF-DETR Medium | Vídeo RGB de fauna, personas y vehículos | ONNX de Cometa · 132 MB |
+| UWyo · Wildlife | Fauna de Norteamérica en vídeo RGB | 26 clases · 38 MB |
+| Fire & Smoke | Fuego y humo en vídeo RGB | 9,8 MB |
+| YOLO26s · Wildfire Smoke | Humo en vídeo RGB | 38 MB |
+| YOLO11n · FireSmockDetect | Humo en vídeo RGB | 11 MB |
+| YOLO26 · Thermal Fire | Fuego en imágenes térmicas | 38 MB |
+| DeepForest | Copas de árboles en vistas aéreas | 129 MB |
+| DINOv2 · French Trees | Foto cercana de un árbol, 71 especies y otra categoría | 43 MB |
+| PlantVillage · EfficientNetV2 | Foto de una hoja, 38 combinaciones de cultivo y estado | INT8 · 21 MB y FP32 · 81 MB |
+| ConvNeXt · European Birds | Foto de un ave, 50 especies europeas | INT8 · 34 MB y FP32 · 112 MB |
+| BAMBI | Fauna en imágenes térmicas | Solo **Importar ONNX** |
 
 ### Elegir y descargar
 
-En **F2 → Tienda de modelos**, elige una familia y pulsa **Ver opciones**. **Volver a la tienda** mantiene la búsqueda. La pestaña **Ejemplos** contiene imágenes de referencia. Para ver mediciones, ejecuta la prueba con un modelo instalado.
-
 ![Visión con las pestañas de vídeo, tienda y ejemplos](img/grafito/vision.webp)
 
-- **Todos** muestra el catálogo completo. **En directo** reúne los detectores y **Foto** los clasificadores. **ONNX local** muestra las importaciones admitidas y los modelos compatibles que hayas incorporado al catálogo local.
-- Para empezar con vídeo RGB, elige **N FP16** de [YOLO26n](https://huggingface.co/flotek/yolo26n-onnx) (unos 5 MB). También puedes usar **F2 → En directo → Descargar RGB**. Elegir un tamaño solo cambia la ficha. Cada botón indica el tamaño del archivo, no la memoria que necesitará al ejecutarse.
-- **Este equipo** estima la viabilidad según la memoria libre y los núcleos. **Descargar** consulta la última revisión en Hugging Face y comprueba el tamaño y el SHA-256. Si el catálogo integrado desconoce el hash, Cometa prueba el peso con ONNX Runtime antes de instalarlo. Puedes cancelar durante la transferencia.
-- El primer peso de cada modelo queda seleccionado. Al descargar otro, pulsa **Usar este peso** para cambiar. **Instalados** muestra también los pesos inactivos. Puedes eliminarlos por separado. **Peso activo** identifica el archivo seleccionado para ese modelo. La detección se inicia con **Usar en directo**.
-- **Probar** usa la imagen de ejemplo. **Analizar foto** abre una imagen local y **Fotograma** toma la imagen de vídeo actual. La prueba muestra las predicciones, el proveedor y la mediana de tres ejecuciones en este equipo.
-- **Importar ONNX** admite archivos cuyo SHA-256 coincide con una referencia incluida. En la ficha de un modelo concreto se exige además que el archivo corresponda a esa ficha. **Verificar archivos** vuelve a leer la carpeta y prepara los motores.
+1. Para empezar con una cámara RGB, abre **YOLO26 → Ver opciones** y selecciona **N FP16** (unos 5 MB). También puedes usar **F2 → En directo → Descargar RGB**. Cuando solo existe una variante, puedes pulsar **Descargar** directamente en la lista. **Volver a la tienda** conserva la búsqueda.
+2. Consulta **Este equipo**. La recomendación se calcula en segundo plano a partir de la memoria libre y los núcleos del procesador. Puedes probar un peso aunque la estimación sea desfavorable. El tamaño mostrado corresponde al archivo en disco.
+3. Pulsa **Descargar**. Puedes cancelar durante la transferencia. Si el primer peso queda activo y tiene imagen de ejemplo, Cometa lanza automáticamente una prueba local. **Peso activo** identifica la variante elegida dentro de esa familia. Descargar otra deja la anterior seleccionada. Cambia con **Usar este peso**.
+4. Si necesitas detección en vídeo, elige **Usar en directo** en la ficha de un detector compatible. Para una foto, pulsa **Analizar foto** y elige un JPG o PNG. **Fotograma** utiliza la imagen actual del vídeo. Los clasificadores de foto proponen hasta tres etiquetas para la imagen.
+
+### Probar con imágenes
+
+**Ejemplos** contiene imágenes de referencia. **Probar** ejecuta el modelo activo en este equipo. El resultado incluye el proveedor de ejecución y la mediana de tres mediciones. Esa cifra mide tiempo de cálculo. La calidad de las predicciones se evalúa aparte con imágenes representativas.
+
+Para comparar las dos variantes de **Aves europeas**, abre **Foto → ConvNeXt**. Descarga INT8, prueba la [foto de carbonero común](../crates/cometa/assets/demo/great-tit.jpg) y anota el resultado. Descarga FP32, pulsa **Usar este peso** y repite la prueba con la misma imagen. La etiqueta de referencia es `Great tit`. Centra el ave en las fotos propias porque el clasificador usa un recorte central.
+
+**Thermal Fire** y **BAMBI** requieren imágenes térmicas. Sus fichas omiten **Probar** con una foto RGB. Usa **Analizar foto** con una captura térmica compatible o **Fotograma** con la fuente térmica conectada.
+
+[![Resultado de una prueba local con la fotografía de un carbonero común](img/grafito/bird-trial.webp)](img/grafito/model-store.gif)
+
+La imagen muestra una ejecución real de INT8 con el ejemplo incluido. A la derecha aparecen las tres primeras predicciones para el recorte central. Los porcentajes corresponden a esta foto. La mediana de tiempo depende del equipo. [Ver la secuencia completa](img/grafito/model-store.gif).
+
+### Verificar, reparar y actualizar
+
+- **Verificar archivos** vuelve a comprobar los pesos activos e inactivos en segundo plano, incluidos los que faltan pero conservan su registro de descarga. En la vista **En directo** la acción se llama **Verificar**.
+- Si aparece **Integridad incorrecta**, pulsa **Reparar**. Comprueba qué variante se ha marcado y elige **Volver a descargar**. Repite la verificación si hay varios archivos afectados. Cometa comprueba el sustituto antes de reemplazar la copia local. **Eliminar peso** permite quitar una variante por separado.
+- **Buscar actualización** comprueba la variante elegida y puede descargar una revisión nueva. Para 21 variantes, Cometa consulta la revisión actual en Hugging Face y comprueba su tamaño y SHA-256. Para MegaDetector V6 MIT y RF-DETR Medium, usa las [conversiones de Cometa](model-exports.md) en un paquete de GitHub con versión, tamaño y SHA-256 fijados en la aplicación.
+- **Importar ONNX** reconoce los [archivos de referencia](MODELO-REGISTRO.md) por su SHA-256. Si lo haces desde una ficha, el archivo debe corresponder a esa familia. Para BAMBI se necesita la copia local correcta. Si la carpeta contiene una copia dañada con el mismo nombre, retírala antes de importar.
+- Si las acciones de archivos aparecen deshabilitadas durante una conexión real, termina la sesión y desconecta el dron antes de cambiar los pesos.
 
 ### Carpetas y motores
 
@@ -64,42 +87,44 @@ En **F2 → Tienda de modelos**, elige una familia y pulsa **Ver opciones**. **V
 ### Formato del modelo
 
 - Una entrada ONNX RGB en orden de canales, altura y anchura, con forma `[1, 3, imgsz, imgsz]`.
-- El export de YOLO26n de flotek y el RF-DETR local usan seis columnas. Los pesos YOLO26 de ONNX Community entregan `logits` y `pred_boxes`. DeepForest entrega cajas y puntuaciones en tensores separados.
+- YOLO26n de flotek y las conversiones de MegaDetector y RF-DETR usan seis columnas. Los pesos YOLO26 de ONNX Community entregan `logits` y `pred_boxes`. DeepForest entrega cajas y puntuaciones por separado. Los dos detectores de humo de una clase usan el adaptador `yolo-single-raw`.
 - Los detectores admiten `letterbox114` o `stretch_imagenet_in_graph`. Las fichas de foto con `center_imagenet` usan un recorte central y normalización ImageNet. El motor calcula las tres sugerencias con mayor puntuación.
-- El manifest rechaza campos desconocidos. Si `manifest.json` existe pero es inválido, se ignora y el aviso «manifest ignorado: …» aparece en VISIÓN › Avanzado · umbral (plegado por defecto). Los cambios del manifest exigen reiniciar.
-- Ocho fichas incluyen SHA-256. Las cinco descargables comprueban también el tamaño y el SHA-256 que publica Hugging Face para la última revisión. Cometa guarda esa revisión junto al archivo.
+- El manifiesto rechaza campos desconocidos en las fichas. Si `manifest.json` es inválido, Cometa usa el catálogo integrado. Consulta el aviso en **Visión → Avanzado · umbral**. Reinicia la aplicación después de editar el manifiesto.
+- Cada descarga guarda su revisión y SHA-256 en un registro junto al archivo. Las revisiones que difieren del manifiesto integrado pasan además una comprobación local con ONNX Runtime antes de instalarse.
 
-El esquema completo del manifest, cómo añadir un modelo y las consideraciones de licencia están en [MODELO-REGISTRO.md](MODELO-REGISTRO.md).
+El [registro de modelos](MODELO-REGISTRO.md) describe el esquema completo del manifiesto, la incorporación de un modelo y las licencias declaradas.
 
 ## Ajustes
 
 | Ajuste | Dónde | Por defecto |
 |---|---|---|
-| Activar detección | VISIÓN (o el cubo VISIÓN del raíl izquierdo) | apagada |
-| Umbral de confianza | VISIÓN › Avanzado · umbral (rango 0,05–0,95, paso 0,05) | 0,25 |
-| Vibración del mando al avistar | VISIÓN | activada (depende de que el mando la soporte) |
-| Modo de detección | VISIÓN | Vigilancia |
-| Modelos activos | VISIÓN, tarjetas seleccionadas con un punto | Según el catálogo disponible y la selección guardada |
+| Activar detección | F2 → En directo | apagada |
+| Umbral de confianza | Visión → Avanzado · umbral (rango 0,05–0,95, paso 0,05) | 0,25 |
+| Vibración del mando al avistar | Visión | activada (depende de que el mando la soporte) |
+| Modo de detección | Visión | Vigilancia |
+| Modelos activos | Visión → En directo | Según el catálogo disponible y la selección guardada |
 
-**Vigilancia** puede usar cualquiera de los diez pesos YOLO26 para agrupar personas, animales y vehículos. **Censo** utiliza DeepForest para detectar copas. **Incendio** utiliza Fire & Smoke. Los modos seleccionan un detector compatible cuando está instalado. Desde la tienda, **Usar en directo** activa el detector y su modo.
+- **Vigilancia** admite YOLO26 RGB, MegaDetector V6 MIT y RF-DETR Medium para fauna, personas y vehículos. UWyo proporciona etiquetas de fauna norteamericana. BAMBI requiere una fuente térmica.
+- **Censo** utiliza DeepForest para localizar posibles copas.
+- **Incendio** admite Fire & Smoke para fuego y humo, Wildfire Smoke y FireSmockDetect para humo, y Thermal Fire para fuego en termografía. Revisa cada aviso y ten en cuenta que el modelo puede omitir eventos.
 
-Con varios modelos marcados, las cajas se suman en el mismo lienzo. Cada uno recibe menos análisis por segundo, no más.
+Con varios modelos marcados, las cajas se suman en el mismo lienzo. La frecuencia de análisis se reparte entre los modelos.
 
 También hay un botón **MARCAR AVISTAMIENTO**, que guarda la foto del fotograma actual con las cajas vigentes (origen `manual`, confianza 1,0). Está desactivado sin vídeo.
 
-## Pipeline
+## Cómo se confirma un avistamiento
 
-1. **Fotograma.** Se toma siempre el fotograma vigente, sin cola, a unos 12 Hz como objetivo. El chip muestra los fps reales.
-2. **Letterbox.** Se reescala al `imgsz` del modelo (o se estira, según su preprocesado).
-3. **ONNX.** Inferencia con DirectML o CPU. Las inferencias del proceso se serializan con un cerrojo global. Si ningún modelo carga al activar la detección, queda «no disponible: motivo». Un fallo de inferencia en marcha no se avisa: ese modelo devuelve cero cajas.
-4. **Filtro.** Se descartan las cajas por debajo del umbral y se recortan al fotograma.
-5. **Confirmación N de M.** Una detección se confirma cuando aparece en **3 de las últimas 5 inferencias**. Las cajas se asocian por IoU ≥ 0,3 o, si no, por distancia entre centros. Un encuentro sin verse durante 8 s se cierra, y uno confirmado que reaparece dentro de esa gracia no genera aviso nuevo.
-6. **Fusión por distancia.** Un encuentro nuevo con GPS se fusiona con uno cerrado a ≤ 15 m (haversine) y ≤ 90 s. Sin posición no hay fusión por distancia.
-7. **Registro.** Al confirmar, Cometa guarda foto con cajas, miniatura y JSON, muestra el aviso «VISIÓN: N avistamiento(s) · foto guardada» y hace vibrar el mando. En una fusión, solo se reemplaza la foto si la confianza nueva es mayor.
+1. Cometa toma la imagen más reciente, sin cola. El objetivo es analizar 12 imágenes por segundo. El indicador muestra la frecuencia real.
+2. Adapta la imagen al tamaño de entrada del modelo. Según la ficha, añade márgenes o estira la imagen.
+3. ONNX Runtime ejecuta los modelos por turnos. Si falla una inferencia, el detector puede devolver cero cajas sin emitir un aviso.
+4. Cometa descarta las cajas por debajo del umbral y recorta las restantes a los límites del fotograma.
+5. Una detección se confirma cuando aparece en **3 de las últimas 5 inferencias**. Las cajas se asocian por IoU ≥ 0,3 o, si no, por distancia entre centros. Un encuentro sin verse durante 8 s se cierra, y uno confirmado que reaparece dentro de esa gracia no genera aviso nuevo.
+6. Un encuentro nuevo con GPS se fusiona con uno cerrado a ≤ 15 m (haversine) y ≤ 90 s. Sin posición no hay fusión por distancia.
+7. Al confirmar un avistamiento, Cometa muestra el aviso y pone en cola la foto con cajas, la miniatura y el JSON. En una fusión, solo reemplaza la foto si mejora la confianza. Si falla la escritura, revisa el Registro.
 
 ## Dónde se guarda
 
-Todo cuelga de la carpeta de datos de vuelo. Su prioridad es: ajuste manual (`flights_dir_override`) → variable `COMETA_FLIGHTS` → primera unidad extraíble (`<unidad>\cometa`) → `Documentos\cometa-rs` (Windows) o `~/.cometa-rs` (o `COMETA_HOME` si está definida). `<unidad>\cometa` es solo Windows.
+Cometa guarda los avistamientos en la carpeta de vuelos. Tiene prioridad la carpeta elegida en Ajustes, seguida de `COMETA_FLIGHTS` y de la carpeta `cometa` de la primera unidad extraíble. Si no encuentra una unidad o no puede crear la carpeta, usa la ubicación local. Consulta las [rutas por plataforma](instalar.md).
 
 ```
 <carpeta de vuelo>/
@@ -118,18 +143,17 @@ Todo cuelga de la carpeta de datos de vuelo. Su prioridad es: ajuste manual (`fl
 
 ## Límites
 
-- **Experimental.** El repositorio no incluye pesos ni métricas de ningún modelo; no hay validación de aciertos con el dron real. No cuentes con una tasa de aciertos concreta.
+- **Experimental.** Las pruebas de ejemplo no miden aciertos en vuelo real. Verifica las predicciones antes de utilizarlas.
 - Las cajas se filtran por clase antes del seguimiento. Las clases de cada detector se convierten al vocabulario compartido. Un mapeo incorrecto en el catálogo puede producir etiquetas erróneas.
-- El verdor relativo de DeepForest depende de la luz. French Trees y PlantVillage requieren primeros planos de árboles u hojas de cultivo. Sus sugerencias deben verificarse. La ficha M1 y las fichas antiguas M2, M3 y M4 siguen sin una versión de pesos verificada aquí; M2, M3 y M4 además no tienen motor compatible.
-- **Sin sonido.** Solo toast y vibración.
-- **Licencias de los pesos.** Cada modelo trae la suya (por ejemplo YOLO de Ultralytics es AGPL-3.0; MegaDetector, MIT). Cometa es GPL-3.0-only y no distribuye pesos. Consulta [MODELO-REGISTRO.md](MODELO-REGISTRO.md) y [THIRD-PARTY.md](../THIRD-PARTY.md) antes de redistribuir ninguno.
+- El verdor relativo de DeepForest depende de la luz. French Trees, PlantVillage y European Birds requieren primeros planos. Los clasificadores pueden proponer una de sus etiquetas aunque la especie esté fuera del catálogo.
+- **Licencias de los pesos.** Cada modelo tiene sus propias condiciones. Consulta el [registro](MODELO-REGISTRO.md), los [avisos de las conversiones](model-notices.txt) y [los créditos de terceros](../THIRD-PARTY.md).
 
 ## Demo
 
-Con **F9** o `cometa.exe --demo` se vuela un dron simulado que arranca en vuelo estacionario, sobre la ortofoto PNOA del IGN. **Ver ejemplos de visión** abre los capítulos **Bosque**, **Fauna** e **Incendio**; sobre esos clips se ocultan los instrumentos de vuelo. **GUÍA** identifica las anotaciones sincronizadas, que se ocultan al activar la detección. Las cajas de Visión se calculan sobre la imagen mediante ONNX. La demo no registra avistamientos ni activa la vibración por detección. Prueba **Fauna** con YOLO26n para comparar ambos modos.
+Con **F9** o `cometa.exe --demo` se vuela un dron simulado que arranca en vuelo estacionario, sobre la ortofoto PNOA del IGN. **Ver ejemplos de visión** abre los capítulos **Bosque**, **Fauna** e **Incendio**. Durante esos clips se ocultan los instrumentos de vuelo. **GUÍA** identifica las anotaciones sincronizadas, que se ocultan al activar la detección. Las cajas de Visión se calculan sobre la imagen mediante ONNX. La demo no registra avistamientos ni activa la vibración por detección. Prueba **Fauna** con YOLO26n para comparar ambos modos.
 
 ## Más información
 
-- [uso.md](uso.md): recorrido de la interfaz.
-- [MODELO-REGISTRO.md](MODELO-REGISTRO.md): manifest, modelos y licencias.
-- [instalar.md](instalar.md): qué archivos van junto al exe.
+- [Recorrido de la interfaz](uso.md)
+- [Manifiesto, modelos y licencias](MODELO-REGISTRO.md)
+- [Instalación y rutas de los archivos](instalar.md)

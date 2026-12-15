@@ -4,13 +4,13 @@
 
 <img src="crates/cometa/assets/grafito/Icono.svg" width="72" height="72" alt="">
 
-# Cometa 1.2.0 · Grafito
+# Cometa 1.3.0 · Grafito
 
 **An open-source drone ground station for Windows PCs, handhelds and Apple Silicon Macs.**
 
-[**Windows x64**](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v1.2.0/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/manual/) · [Simulator](#try-it-without-a-drone) · [Compatibility](#drone-compatibility)
+[**Windows x64**](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v1.3.0/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/manual/) · [Simulator](#try-it-without-a-drone) · [Compatibility](#drone-compatibility)
 
-[Release notes](https://github.com/josete734/cometa/releases/tag/v1.2.0) · [Explore the flight deck](https://josete734.github.io/cometa/#flight-deck)
+[Release notes](https://github.com/josete734/cometa/releases/tag/v1.3.0) · [Explore the flight deck](https://josete734.github.io/cometa/#flight-deck)
 
 </div>
 
@@ -20,13 +20,19 @@
 
 Fly through the oak grove in the simulator, [inspect a sample flight at 03:14](#read-the-flight-log) and compare the terrain with the aerial image. All three examples work without a drone.
 
-**New in Grafito** · Press **F8** to give the video more space. The clock opens the log, and **F7** groups settings by task. In **Missions**, the player, charts and sample table follow the same point in time. [See the controls](docs/en/use.md).
+### New in 1.3
+
+**Zoom around a point.** Pinch in Missions or Map Studio. The map stays anchored at the pointer on a trackpad and between your fingers on a touchscreen. [Watch the gesture](docs/img/grafito/map-zoom.gif).
+
+**Pick a model for your footage.** The [model store](docs/vision.md) offers 23 weights across 12 downloadable families, including MegaDetector V6 MIT, RF-DETR Medium, smoke detection, wildlife and European birds. The original BAMBI experiment requires a local file. Verify downloaded variants before going offline, including inactive ones. [Watch the bird classifier](docs/img/grafito/model-store.gif).
+
+[![Cometa’s model store showing a download size or a choice of variants for each model](site/grafito/vision-en.webp)](docs/vision.md)
 
 ## Try it without a drone
 
 1. Run the [Windows installer](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) and launch Cometa from Start. For a portable copy, [extract the full ZIP](docs/en/install.md). The separate `cometa.exe` is for the updater.
 
-   On **Apple Silicon with macOS 14 or later**, unzip the [Mac download](https://github.com/josete734/cometa/releases/download/v1.2.0/Cometa-macOS-arm64.zip), drag `Cometa.app` to **Applications** or `~/Applications` and open it there. The app is signed with Developer ID and notarized by Apple. You don’t need Rust or Homebrew.
+   On **Apple Silicon with macOS 14 or later**, unzip the [Mac download](https://github.com/josete734/cometa/releases/download/v1.3.0/Cometa-macOS-arm64.zip), drag `Cometa.app` to **Applications** or `~/Applications` and open it there. The app is signed with Developer ID and notarized by Apple. You don’t need Rust or Homebrew.
 
 2. Choose **Fly in simulator** on the home screen or run `.\cometa.exe --demo` in PowerShell. The simulator starts in a hover and works offline.
 3. Use **WASD** and the **arrow keys**, a gamepad or the built-in controls on a Legion Go. **F8** switches views, **Esc** pauses and **F9** exits the demo.
@@ -41,7 +47,7 @@ The **cockpit** puts live video and telemetry on the same screen. On supported i
 
 ## Read the flight log
 
-[Review a recording in Cometa 1.2.0](docs/flight-review.md). Jump to a gap in the timeline, compare video with sensor readings and export subtitles or a JSON summary without coordinates.
+[Review a recording in Cometa 1.3.0](docs/flight-review.md). Jump to a gap in the timeline, compare video with sensor readings and export subtitles or a JSON summary without coordinates.
 
 [Download the sample log](docs/examples/oaks.csv?raw=true) and open it in **F4 → History → Open CSV…**. In **Charts**, find the spike at **3:14**. The last telemetry update was 74 ms old. At that point the simulated drone was 26.8 m up with 74% battery left.
 

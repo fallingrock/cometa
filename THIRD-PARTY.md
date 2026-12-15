@@ -59,17 +59,20 @@ Los créditos no implican respaldo de los autores a Cometa.
 
 ## Modelos de detección (VISIÓN)
 
-Cometa no incluye modelos. La **Tienda de modelos** descarga cada uno al pulsar,
-desde la última revisión publicada en Hugging Face, y comprueba el tamaño y el
-SHA-256 que el repositorio publica para esa revisión.
+Los instaladores de Cometa no incluyen pesos. La tienda ofrece 21 archivos desde la última revisión del repositorio de Hugging Face correspondiente y [dos conversiones ONNX](docs/model-exports.md) alojadas en una publicación opcional de GitHub. En ambos casos comprueba el tamaño y el SHA-256. Para las conversiones, los valores de referencia están fijados en Cometa.
+
 [YOLO26n de flotek](https://huggingface.co/flotek/yolo26n-onnx) declara AGPL-3.0.
 [YOLO26 s, m, l y x de onnx-community](https://huggingface.co/onnx-community/yolo26s-ONNX)
 no declaran licencia. Son conversiones de Ultralytics YOLO26, que es AGPL-3.0.
 
-Cada modelo declara su licencia en `models/manifest.json` y se muestra en
-VISIÓN. Los pesos YOLO de Ultralytics son AGPL-3.0; MegaDetector, MIT;
-[DroneMegaDetector RF-DETR](https://github.com/ConservationDronesAI/DroneMegaDetector), MIT. Los modelos no van en el exe ni en las releases de Cometa.
+Las conversiones de [MegaDetector V6 MIT](https://github.com/microsoft/MegaDetector) y [DroneMegaDetector RF-DETR](https://github.com/ConservationDronesAI/DroneMegaDetector) incluyen sus [avisos de licencia y atribución](docs/model-notices.txt) en el paquete de modelos. El registro de [PyTorch Wildlife](https://zenodo.org/records/15398270) utiliza CC BY 4.0.
 
+## Wildlife and fire models in 1.3
+
+- [UWyo Wildlife](https://huggingface.co/UWyo/wildlife-north-american-wildlife) and [Wildfire Smoke](https://huggingface.co/kenantabak/yolo26s-wildfire-smoke-early-detection-tr) list CC BY 4.0 in their model cards and AGPL-3.0 in the ONNX metadata. Cometa fetches them from the authors. Consult the authors before redistribution.
+- [FireSmockDetect v6A](https://huggingface.co/TianchenGuan/FireSmockDetect-models) and [Thermal Fire](https://huggingface.co/lukasiktar11/thremal-fire-detector) list AGPL-3.0.
+- [ConvNeXt European Birds](https://huggingface.co/lakhaniabhi/convnext-tiny-european-birds) lists MIT. Both variants use the same 50 labels.
+- [Great tit](https://commons.wikimedia.org/wiki/File:20220713-great-tit.jpg) by Jethro Busby, [CC0](https://creativecommons.org/publicdomain/zero/1.0/). The 960-pixel Wikimedia preview is included as `great-tit.jpg` for offline tests.
 
 ## Field catalogue in 0.8
 
@@ -79,7 +82,7 @@ comes from PlantVillage, Mohanty, Hughes & Salathé. The
 [dataset card](https://huggingface.co/datasets/mohanty/PlantVillage)
 lists [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) for the photo.
 
-Weights are separate, optional user downloads. When you press Download, the app reads the latest revision, byte count and SHA-256 from Hugging Face, verifies the file and keeps those values in a receipt next to it.
+Weights are separate, optional user downloads. For the models below, pressing Download reads the latest revision, byte count and SHA-256 from Hugging Face. Cometa verifies the file and keeps those values in a receipt next to it.
 
 - [Fire & Smoke](https://huggingface.co/DarshanM0di/fireandsmoke) has conflicting metadata. The graph identifies AGPL-3.0 and the repository lists MIT. Review before redistribution.
 - [DeepForest ONNX](https://huggingface.co/lambdaz2404/aerial-tree-detection-and-counting-deepforest) lists MIT.

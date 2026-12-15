@@ -17,6 +17,7 @@ pub mod library;
 /// Manifest declarativo de detectores (fuente de verdad desde 9-dic-2026).
 pub mod manifest;
 pub mod modes;
+mod single;
 pub use manifest::{Discovered, Manifest, ModelSpec, Preprocess, Task};
 pub use modes::DetectMode;
 
@@ -52,8 +53,17 @@ pub enum FaunaModel {
 }
 
 impl FaunaModel {
+    /// Persistent identifier, independent of the selected ONNX revision.
+    pub fn catalog_id(self) -> &'static str {
+        match self {
+            Self::Own => "yolo26m-bambi",
+            Self::MegaDetectorMit => "megadetector-mit",
+            Self::DroneMegaDetector => "rfdetr-medium",
+        }
+    }
+
     /// Nombre del archivo ONNX en `models/` junto al exe (o COMETA_MODEL_<variante>).
-    /// La exportación ONNX es manual: ver docs/MODELO-REGISTRO.md.
+    /// Nombres de los primeros exports locales, anteriores a la tienda.
     pub fn file_name(self) -> &'static str {
         match self {
             FaunaModel::Own => MODEL_NAME,
@@ -280,7 +290,11 @@ pub fn model_path_for(kind: FaunaModel) -> PathBuf {
     )) {
         return PathBuf::from(p);
     }
-    manifest::models_dir().join(kind.file_name())
+    let dir = manifest::models_dir();
+    if let Some(selected) = library::resolve(&dir, kind.catalog_id()) {
+        return dir.join(selected.file);
+    }
+    dir.join(kind.file_name())
 }
 
 /// Ruta del modelo: COMETA_MODEL (o ALLY_NEO_MODEL, por compatibilidad) o `models/` junto al exe.
@@ -436,14 +450,20 @@ pub trait Detector: Send + Sync {
     fn detect(&self, data: &[u8], w: u32, h: u32, conf: f64) -> Result<Vec<Box>, String>;
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Output {
+    EndToEnd,
+    DeepForest,
+    Detr,
+    SingleRaw,
+}
+
 /// Detector ONNX: carga perezosa, DirectML con degradación a CPU (como el original).
 pub struct OnnxDetector {
     pub path: PathBuf,
+    output: Output,
     /// Preproceso declarado en el manifest. `None` = comportamiento antiguo
     /// (heurístico por prefijo del nombre, solo para compatibilidad).
-    deepforest: bool,
-    /// Hugging Face export: `logits` and normalised `pred_boxes` (detr-coco80).
-    detr: bool,
     preprocess: Option<Preprocess>,
     /// Solo para la API FAUNA anterior. La biblioteca usa el mapa de clases.
     only_class: Option<usize>,
@@ -467,8 +487,7 @@ impl OnnxDetector {
     pub fn with_imgsz(path: Option<PathBuf>, imgsz: u32) -> Self {
         let path = path.unwrap_or_else(model_path);
         Self {
-            deepforest: false,
-            detr: false,
+            output: Output::EndToEnd,
             preprocess: None,
             only_class: if is_stretch_model(&path) {
                 Some(1)
@@ -496,8 +515,12 @@ impl OnnxDetector {
     pub fn from_spec(spec: &ModelSpec, path: PathBuf) -> Self {
         // El manifest filtra y reasigna todas las clases en SafeDetector.
         Self {
-            deepforest: spec.output_format == "deepforest",
-            detr: spec.output_format == "detr-coco80",
+            output: match spec.output_format.as_str() {
+                "deepforest" => Output::DeepForest,
+                "detr-coco80" => Output::Detr,
+                "yolo-single-raw" => Output::SingleRaw,
+                _ => Output::EndToEnd,
+            },
             preprocess: Some(spec.preprocess),
             only_class: None,
             imgsz: spec.imgsz.max(16),
@@ -580,10 +603,12 @@ impl OnnxDetector {
                 let outputs = session
                     .run(ort::inputs![blank.view()])
                     .map_err(|e| e.to_string())?;
-                if self.deepforest {
+                if self.output == Output::DeepForest {
                     crown_rows(&outputs)?;
-                } else if self.detr {
+                } else if self.output == Output::Detr {
                     detr_rows(&outputs, side as f32)?;
+                } else if self.output == Output::SingleRaw {
+                    single::rows(&outputs, 1.)?;
                 } else if outputs.len() != 1
                     || !matches!(
                         outputs[0]
@@ -793,9 +818,9 @@ impl Detector for OnnxDetector {
                 sess.run(ort::inputs![tensor.view()])
                     .map_err(|e| self.run_failed(e))?
             };
-            let flat = if self.deepforest {
+            let flat = if self.output == Output::DeepForest {
                 crown_rows(&outputs)?
-            } else if self.detr {
+            } else if self.output == Output::Detr {
                 detr_rows(&outputs, self.imgsz as f32)?
             } else {
                 outputs[0]
@@ -827,10 +852,16 @@ impl Detector for OnnxDetector {
             sess.run(ort::inputs![tensor.view()])
                 .map_err(|e| self.run_failed(e))?
         };
-        let arr = outputs[0]
-            .try_extract_array::<f32>()
-            .map_err(|e| e.to_string())?;
-        let flat: Vec<f32> = arr.iter().copied().collect();
+        let flat = if self.output == Output::SingleRaw {
+            single::rows(&outputs, conf)?
+        } else {
+            outputs[0]
+                .try_extract_array::<f32>()
+                .map_err(|e| e.to_string())?
+                .iter()
+                .copied()
+                .collect()
+        };
         Ok(postprocess(&flat, r, dw, dh, w, h, conf, self.only_class))
     }
 }

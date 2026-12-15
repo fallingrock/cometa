@@ -814,7 +814,14 @@ impl CometaApp {
                     } else {
                         self.reload_vision();
                     }
-                    self.toast(note, Tone::Info);
+                    self.toast(
+                        note,
+                        if note == crate::models::INTEGRITY_ERROR {
+                            Tone::Warn
+                        } else {
+                            Tone::Info
+                        },
+                    );
                 }
                 Err(reason) => self.toast(reason, Tone::Warn),
             }

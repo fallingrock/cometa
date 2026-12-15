@@ -36,12 +36,12 @@
   <main id="main">
     <section class="frame hero" aria-labelledby="headline">
       <div class="hero-copy">
-        <a class="release-link" href="https://github.com/josete734/cometa/releases/tag/v1.2.0">Cometa 1.2.0 · Grafito ↗</a>
+        <a class="release-link" href="https://github.com/josete734/cometa/releases/tag/v1.3.0">Cometa 1.3.0 · Grafito ↗</a>
         <h1 id="headline">Estación de tierra para drones</h1>
         <p class="lead">Vídeo en directo, telemetría y mando en una aplicación de código abierto. Practica sin internet y revisa la ruta junto a tus grabaciones.</p>
         <div class="actions">
-          <a class="button primary" href="https://github.com/josete734/cometa/releases/download/v1.2.0/Cometa-Setup-x64.exe">Instalador Windows x64</a>
-          <a class="button secondary" href="https://github.com/josete734/cometa/releases/download/v1.2.0/Cometa-macOS-arm64.zip">Mac · Apple Silicon ZIP</a>
+          <a class="button primary" href="https://github.com/josete734/cometa/releases/download/v1.3.0/Cometa-Setup-x64.exe">Instalador Windows x64</a>
+          <a class="button secondary" href="https://github.com/josete734/cometa/releases/download/v1.3.0/Cometa-macOS-arm64.zip">Mac · Apple Silicon ZIP</a>
         </div>
         <p class="media-caption">Para Mac necesitas macOS 14 o posterior. <a href="manual/#install">Guía de instalación</a></p>
         <a class="text-link" href="#compatibility">Consultar drones compatibles</a>
@@ -62,12 +62,18 @@
           <input class="sr-only" type="radio" name="view" id="view-2">
           <label for="view-2">Comparar mapas</label>
           <a href="../img/grafito/map-compare.webp">
-            <img src="../img/grafito/map-compare.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Ruta del ejemplo en 03:14 con ortofoto a la izquierda y curvas de nivel a la derecha">
+            <img src="../img/grafito/map-compare.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Comparación de mapas durante la reproducción, con la ruta sobre ortofoto y curvas de nivel">
           </a>
         </div>
         <p class="media-caption">Simulador · Pulsa la imagen para ampliarla. PNOA / MDT05 · IGN/CNIG · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · scne.es</p>
       </fieldset>
     </section>
+
+    <nav class="frame demos" aria-labelledby="demos-title">
+      <strong id="demos-title">Novedades de la 1.3.0</strong>
+      <a class="text-link" href="/cometa/img/grafito/map-zoom.gif" type="image/gif">Ver el zoom del mapa (GIF)</a>
+      <a class="text-link" href="/cometa/img/grafito/model-store.gif" type="image/gif">Recorrer la tienda de modelos (GIF)</a>
+    </nav>
 
     <section class="frame deck-section" aria-label="Funciones de la cabina">
       <div class="features">
@@ -88,8 +94,8 @@
           <p>Consulta los sensores, la batería, los modos y los bloqueos de armado. Descarga la caja negra con su suma SHA-256 o sigue la prueba de ejes. El banco nunca escribe en la controladora.</p>
         </article>
         <article>
-          <h2>Compara capas del mapa</h2>
-          <p>Desliza la separación sobre la ruta para comparar una ortofoto con las curvas de nivel. Abre la zona de ejemplo sin conexión en <a href="manual/#map">Estudio de mapas</a>.</p>
+          <h2>Amplía la ruta con dos dedos</h2>
+          <p>Usa el gesto de pinza en el <a href="manual/#map">Estudio de mapas</a> y en Misiones. Abre la zona de ejemplo sin conexión y arrastra el separador para comparar la ortofoto con las curvas de nivel.</p>
         </article>
         <article>
           <h2>Dos ensayos sin conexión</h2>
@@ -148,15 +154,15 @@
       <div class="split-copy">
         <h2 id="vision-title">Detección en tu equipo</h2>
         <p>Visión ejecuta modelos ONNX de forma local y muestra las detecciones sobre el vídeo. Puedes guardar una imagen y la posición, si está disponible, para revisar cada avistamiento.</p>
-        <p>Visión es experimental y empieza apagada. En <strong>F2 → Tienda de modelos</strong>, elige un tamaño y consulta la recomendación para tu equipo. Los modelos se descargan cuando tú lo decides.</p>
+        <p>Visión es experimental y empieza apagada. En <strong>F2 → Tienda de modelos</strong>, busca por nombre o variante. Si un modelo tiene una sola variante, puedes descargarla desde la lista.</p>
         <a class="text-link" href="manual/#vision">Configurar Visión</a>
       </div>
       <figure class="feature-media">
         <a href="../img/grafito/vision.webp">
-          <img src="../img/grafito/vision.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Panel de Visión con detección desactivada y acceso a la tienda de modelos">
+          <img src="../img/grafito/vision.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Tienda de modelos con buscador, variantes y botones de descarga">
           <span>Ampliar captura</span>
         </a>
-        <figcaption class="media-caption">Tienda de modelos · 15 pesos descargables y 3 modelos ONNX para importar</figcaption>
+        <figcaption class="media-caption">Tienda de modelos · 12 modelos con 23 pesos descargables · Importación ONNX local para BAMBI</figcaption>
       </figure>
     </section>
 
@@ -173,8 +179,8 @@
         <p>Elige <strong>Volar en simulador</strong> para empezar en vuelo estacionario sobre un encinar al norte de Madrid. El escenario funciona sin internet. Sigue un camino con las palancas y pulsa <strong>B</strong> para aterrizar.</p>
         <p>Configura un mando compatible o un joystick USB en <strong>F5</strong>. Pulsa <strong>Esc</strong> para pausar o <strong>F9</strong> para salir.</p>
         <div class="actions">
-          <a class="button primary" href="https://github.com/josete734/cometa/releases/download/v1.2.0/Cometa-Setup-x64.exe">Windows x64</a>
-          <a class="button secondary" href="https://github.com/josete734/cometa/releases/download/v1.2.0/Cometa-macOS-arm64.zip">Mac · Apple Silicon</a>
+          <a class="button primary" href="https://github.com/josete734/cometa/releases/download/v1.3.0/Cometa-Setup-x64.exe">Windows x64</a>
+          <a class="button secondary" href="https://github.com/josete734/cometa/releases/download/v1.3.0/Cometa-macOS-arm64.zip">Mac · Apple Silicon</a>
           <a class="button secondary" href="manual/#install">Guía de instalación</a>
         </div>
       </div>

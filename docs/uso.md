@@ -1,6 +1,6 @@
 # Guía de uso de la interfaz
 
-Esta guía describe [Cometa 1.2.0 Grafito](grafito.md). Las capturas proceden de la aplicación compilada. La [guía de campo](field-preview.md#guía-de-campo) incluye ejercicios para practicar sin dron.
+Esta guía describe [Cometa 1.3.0 Grafito](grafito.md). Las capturas proceden de la aplicación compilada. La [guía de campo](field-preview.md#guía-de-campo) incluye ejercicios para practicar sin dron.
 
 En algunos teclados de Mac hay que mantener pulsada **Fn** al usar las teclas de función. Cometa usa el idioma del sistema al arrancar. Si no está disponible, se abre en inglés. Puedes guardar otro idioma en **F7 → Sistema → Idioma** o al pie del menú **M**. Elige **Sistema** para volver a usar el idioma del dispositivo.
 
@@ -107,7 +107,7 @@ En ELRS cada conexión arranca en **SEGURO**. El control requiere confirmación,
 
 ### Visión (F2)
 
-![Selección de modos y motores de Visión](img/grafito/vision.webp)
+![Tienda de modelos con buscador, variantes y opciones de descarga](img/grafito/vision.webp)
 
 Detección en directo sobre el vídeo. Es experimental y está apagada por defecto. No interviene en el control de vuelo.
 
@@ -117,9 +117,13 @@ Detección en directo sobre el vídeo. Es experimental y está apagada por defec
 - **MARCAR AVISTAMIENTO**: guarda una foto del fotograma con las cajas y el GPS si lo hay.
 - «Avanzado · umbral»: confianza mínima (0,25 por defecto, de 0,05 a 0,95).
 
-En **F2 → Tienda de modelos**, pulsa **Ver opciones**, elige una variante y pulsa **Descargar**. Abrir la ficha no instala archivos. En **Ejemplos** verás imágenes de muestra. Para obtener resultados de detección, ejecuta la prueba. Cometa comprueba el tamaño y el SHA-256 de la última revisión publicada en Hugging Face. Si el catálogo integrado aún no reconoce la suma, la app prueba el archivo en el equipo antes de guardarlo.
+En **F2 → Tienda de modelos** hay 13 fichas. De ellas, 12 ofrecen **23 pesos descargables**. BAMBI requiere un archivo ONNX local. Abrir la tienda o consultar una ficha no inicia la descarga. [Recorrer la tienda de modelos (GIF)](img/grafito/model-store.gif).
 
-Para YOLO26 puedes elegir entre cinco tamaños. **Este equipo** estima si la variante encaja con los recursos disponibles. Usa **Probar**, **Analizar foto** o **Fotograma**. Para vídeo, **Usar en directo** activa el detector y su modo.
+1. Busca por modelo o variante. Si solo tiene un peso, pulsa **Descargar** desde la lista. Si tiene varios, pulsa **Ver opciones**, elige una variante y selecciona **Descargar**.
+2. Cometa comprueba el tamaño y el SHA-256 del archivo. Las conversiones a ONNX de MegaDetector V6 MIT y RF-DETR Medium las publica Cometa en GitHub. Los demás modelos descargables proceden de Hugging Face.
+3. Pulsa **Verificar archivos** para comprobar los pesos instalados, incluidos los inactivos. Si una descarga está dañada, abre la ficha y vuelve a descargar la variante afectada. Para BAMBI, usa **Importar ONNX** con el archivo correspondiente.
+
+Para YOLO26 puedes elegir entre cinco tamaños y precisión FP16 o FP32. **Este equipo** estima si la variante encaja con los recursos disponibles. Usa **Probar**, **Analizar foto** o **Fotograma**. Para vídeo, **Usar en directo** activa el detector y su modo. Prueba Fire & Smoke para humo y llamas o DeepForest para copas de árboles. European Birds clasifica fotografías de aves. Los ejemplos ilustran cada uso y las predicciones requieren revisión.
 
 El instalador de Windows, el ZIP portátil y la aplicación de Mac incluyen ONNX Runtime para CPU. Los pesos se descargan por separado.
 
@@ -142,6 +146,8 @@ Selecciona el nivel mínimo y escribe una hora o parte del mensaje para acotar l
 - **LIMPIAR**: vacía solo la vista.
 
 ### Misiones (F4)
+
+En **Misiones → Mapa** y en el **Estudio de mapas**, separa dos dedos para acercarte y júntalos para alejarte. En el trackpad, sitúa primero el puntero sobre la zona que te interesa. En una pantalla táctil, inicia el gesto con ambos dedos dentro del mapa. [Ver el zoom del mapa (GIF)](img/grafito/map-zoom.gif).
 
 En **Mapa** se cambia la cartografía sobre la propia vista. Usa **Mayús + M** para abrir el estudio y **Esc** para volver al origen. **Reproductor**, **Gráficas** y la tabla comparten el instante seleccionado. [Ejercicio de revisión con el recorrido incluido](grafito-mapas.md).
 
@@ -203,7 +209,7 @@ La geocerca solo **registra** el aviso salvo que actives «Descender fuera de la
 
 En **F7 → Sistema → Actualizaciones**, pulsa **Buscar**. **Buscar al arrancar** está activo por defecto. GitHub recibe tu IP durante la consulta. La app omite la comprobación al arrancar con `--demo`.
 
-- **Windows** · Al terminar la sesión y desconectar, puedes actualizar el ejecutable y reiniciar. Las bibliotecas y los modelos se conservan. Si la nueva versión necesita otras bibliotecas, utiliza el [instalador completo](instalar.md).
+- **Windows** · Para actualizar el ejecutable y reiniciar, termina la sesión y desconecta. Si el botón sigue desactivado, revisa el aviso sobre grabación, vídeo externo, banco USB o demo. Las bibliotecas y los modelos se conservan. Si la nueva versión necesita otras bibliotecas, utiliza el [instalador completo](instalar.md).
 - **Mac** · La [actualización es manual](macos.md#instalación-en-mac). Cierra Cometa, descomprime el ZIP de la nueva versión y sustituye `Cometa.app` en la misma carpeta.
 
 **Acerca de** muestra versión y entorno, y ofrece **COPIAR DIAGNÓSTICO**, **CARPETA DE DATOS**, las novedades de cada versión y las licencias, todo sin conexión.

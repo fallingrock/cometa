@@ -10,11 +10,24 @@ En **Misiones → Historial → Abrir CSV** selecciona el [recorrido de ejemplo]
 4. Con la barra de tiempo enfocada, pulsa **Espacio** para reproducir o pausar, las flechas para buscar e **Intro** para volver a las gráficas. Una interrupción deja una discontinuidad. Las muestras caducadas no añaden distancia al recorrido.
 5. Pulsa la imagen del recorrido para abrir **Mapa**. El círculo y su hora pertenecen a la reproducción. El dron, el piloto y el origen en vivo tienen marcas independientes.
 
+## Ampliar y desplazar el mapa
+
+Abre **Misiones → Mapa** o entra en **Pantalla completa**. La miniatura del historial y la del reproductor sirven para abrir el mapa de trabajo.
+
+| Dispositivo | Acercar y alejar | Desplazar |
+|---|---|---|
+| Trackpad de Mac | Coloca el puntero sobre el lugar que quieres conservar a la vista. Separa dos dedos para acercarte y júntalos para alejarte. | Desliza dos dedos en la misma dirección. |
+| Pantalla táctil | Inicia la pinza con ambos dedos sobre el terreno. El punto entre los dedos sigue su movimiento mientras cambia la escala. | Arrastra con un dedo o mueve ambos juntos. |
+| Ratón | Gira la rueda sobre el lugar que quieres ampliar. | Arrastra con el botón izquierdo. |
+| Teclado | Con el mapa enfocado, pulsa **+** o **−**. | Usa las flechas. Mantén **Mayús** para ajustar con pasos más pequeños. |
+
+En **Comparar**, arrastra el separador con un dedo para moverlo. Con dos dedos puedes ampliar las dos capas a la vez sin mover el separador. En **Planificar**, levanta ambos dedos al terminar la pinza. Para añadir un punto, da después un toque independiente con la opción de añadir puntos activa. Empieza el gesto fuera de los botones y las barras flotantes.
+
 ## Comparar el terreno y preparar un plan
 
 En **Mapa** puedes cambiar de cartografía sin salir de la vista. España, Canarias y Mundo cambian el encuadre. El cálculo de una descarga y la obtención de cartografía externa requieren conexión. Para revisar una zona local abre **Pantalla completa → Explorar → El Encinar · Simulador**. Si no ves el panel, pulsa la pestaña activa o la flecha lateral.
 
-- **Lienzo**. Al recibir el foco, las flechas desplazan el mapa. Mayús reduce el paso y las teclas más y menos cambian el zoom. En el Estudio, **Esc** vuelve al lugar de entrada.
+- **Estudio**. Pulsa **Esc** para volver al lugar de entrada.
 - **Comparar**. Elige A y B en el propio mapa. Arrastra la separación, o enfócala y usa las flechas para moverla un punto porcentual. Con Mayús avanza diez puntos. Intro la centra. Cada capa identifica su procedencia y señala si falta cobertura.
 - **Planificar**. Selecciona un punto existente en la lista o en el mapa. Con la opción de añadir puntos activa, pulsa en un lugar libre o usa Intro sobre el centro del lienzo. La tabla distingue la distancia acumulada y la cota del terreno. La altura sobre el origen es un valor distinto. El perfil inferior identifica el punto seleccionado. Sustituir puntos por una rejilla, limpiar una ruta o descartar cambios requiere confirmación cuando hay datos en riesgo. **Guardar copia** crea otro plan.
 - **Bosque**. El interruptor de encinas y pinos muestra el inventario del simulador. El análisis ExG trabaja con ortofotos descargadas y mide celdas según el color. No proporciona un recuento de árboles.
@@ -23,6 +36,8 @@ En **Mapa** puedes cambiar de cartografía sin salir de la vista. España, Canar
 Las imágenes del ejemplo proceden de los mosaicos PNOA del simulador a niveles de zoom 19 y 17. El relieve utiliza su MDT05 suavizado. Las curvas de nivel se trazan cada 2 m por interpolación sobre la cuadrícula de 5 m. Al ampliar la vista conservan el grosor. Ambos proceden del IGN/CNIG, CC BY 4.0, scne.es. El perfil del simulador es ilustrativo. No determina el origen, los avisos de despeje ni la elevación exportada. El cálculo operativo sigue necesitando el paquete de elevación local y una referencia válida. Los archivos GPX y KML se mantienen en dos dimensiones si falta la cota del origen.
 
 ## Revisión local
+
+Las pruebas de `map_studio::gestures` inyectan eventos de egui en el mapa de Misiones y en el Estudio. Comprueban el anclaje del zoom, la inercia del trackpad, los límites del mapa y el desplazamiento del panel. También simulan ambos órdenes de retirada de los dedos para detectar pulsaciones involuntarias en el planificador y prueban la pinza sobre el separador y los controles flotantes.
 
 | Recorrido | Estado, recuperación y evidencia |
 |---|---|

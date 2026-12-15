@@ -2,7 +2,7 @@
 
 [Castellano](#guía-de-campo) · [Compatibility](COMPATIBILITY.md) · [Model registry](MODELO-REGISTRO.md)
 
-For Cometa 1.2.0 Grafito on [Windows x64](en/install.md) and [Apple Silicon Macs](macos.md). On some Mac keyboards, hold **Fn** when using a function key.
+For Cometa 1.3.0 Grafito on [Windows x64](en/install.md) and [Apple Silicon Macs](macos.md). On some Mac keyboards, hold **Fn** when using a function key.
 
 | Key | Start here |
 |---|---|
@@ -25,7 +25,7 @@ Open **Fly in simulator** on the home screen or press **F9**. The demo starts in
 - Cometa follows your system language by default. In **F7 → System → Language** or at the bottom of the left column, choose **System** or select Spanish, English, French, German, Russian, Catalan or Simplified Chinese. The choice is saved locally. Technical log messages and release notes may still use Spanish.
 - **F9** ends the demo. Demo telemetry is simulated. The app blocks new hardware connections and sighting records in this mode. Exit the demo before trying the capture device.
 
-### Check the simulator in Cometa 1.2.0
+### Check the simulator in Cometa 1.3.0
 
 For a 30-second scripted route, quit Cometa and run `.\cometa.exe --demo-bench 30` in PowerShell from the Windows app folder. On Mac, open Terminal and run `/Applications/Cometa.app/Contents/MacOS/Cometa --demo-bench 30`. If you installed it for your account only, start the path with `~/Applications/`. The app closes when the test ends. Set `COMETA_RENDERER=cpu` to test the CPU camera explicitly.
 
@@ -35,27 +35,37 @@ In the settings folder, `demo-bench.json` reports route time (`simulated_s`), ti
 
 The **GUIDE** tag marks a timed annotation. Turn on **Vision** to hide all guide boxes. Cometa ships without models. Without one, **F2 → Live** offers **Download RGB** ([YOLO26n](https://huggingface.co/flotek/yolo26n-onnx), about 5 MB) and **Open the Model store**. The first download needs internet. The video and inference stay local.
 
-![Vision with the model store and examples tabs, before opening a video source](../site/grafito/vision-en.webp)
+![Model store with search, variants and download controls](../site/grafito/vision-en.webp)
 
 The Windows installer, portable Windows ZIP and Mac app include ONNX Runtime. After downloading a model, look for it in `models` beside `cometa.exe` on Windows or in `~/.cometa-rs/models` on Mac. `COMETA_MODELS_DIR` overrides this location.
 
-**F2 → Model store** offers 15 variants across five model families. Three other entries accept local ONNX files. Nothing downloads until you select **Download**. Cometa then asks Hugging Face for the latest published revision, checks the file size and the SHA-256 the repository publishes for it. If the file's hash is not already in the catalogue built into Cometa, it also runs a test inference on this computer. Only then does it save the file. If any step fails, it discards the download and keeps the previous model.
+**F2 → Model store** lists 13 models. You can download **23 weights across 12 models**. Each weight is a variant stored in a separate file. BAMBI requires a local thermal model file through **Import ONNX**. [Tour the Model store (GIF)](img/grafito/model-store.gif).
 
-Choose **View options** to open a model. For YOLO26, choose a size from N through X and a precision of FP16 or FP32 (5 to 223 MB). The **This device** line estimates in the background, from free memory and processor cores, whether that size is **Recommended**, **Feasible** or short of memory (**Low free memory**). The estimate is optimistic: you can try any size. **Use this variant** switches between downloaded sizes. **Check for update** looks for a newer revision. If there is one, Cometa downloads and verifies it and deletes the file it replaces.
+Search by model or variant. A model with one weight has a **Download** button in the list. For models with several weights, choose **View options**, select a variant and then **Download**. Cometa checks the file size and SHA-256. The ONNX conversions of MegaDetector V6 MIT and RF-DETR Medium come from Cometa on GitHub. For the other downloadable models, Cometa checks the latest revision on Hugging Face and tests unfamiliar revisions on this computer before saving them.
 
-Choose **Test** to run the example on this computer. **Analyze photo** accepts JPEG and PNG. **Frame** uses the displayed image. The test also runs by itself after each download. Check the execution provider and median time of three runs before choosing **Use live**. Windows tries DirectML with a CPU fallback. macOS uses the CPU. The measured time covers the model test, excluding the camera and display.
+For YOLO26, choose a size from N through X and FP16 or FP32 precision (5 to 223 MB). The **This device** estimate uses free memory and processor cores. You can still try a variant if free memory is low. **Use this variant** switches between downloaded sizes. **Check for update** checks the source for a new version.
+
+Use **Verify files** before going offline. It also checks inactive weights. If a file fails the check, open its model and download the affected variant again. For BAMBI, import a matching ONNX file. Verify the library again before using that model.
+
+Choose **Test** to run the example on this computer. **Analyze photo** accepts JPEG and PNG. **Frame** uses the displayed image. Check the execution provider and median time of three runs before choosing **Use live**. Windows tries DirectML with a CPU fallback. macOS uses the CPU. The measured time covers the model test, excluding the camera and display.
 
 | Model | Input | How to interpret it |
 |---|---|---|
 | YOLO26 (n to x) | Live RGB or photo | People, vehicles and animals grouped into three categories |
+| MegaDetector V6 MIT and RF-DETR Medium | Live RGB or photo | Alternatives for people, vehicles and wildlife |
+| UWyo Wildlife | Live RGB or photo | North American wildlife categories |
+| BAMBI | Thermal image | Animal detections using a locally imported model |
 | Fire & Smoke | Live RGB or photo | Possible smoke or flame. Review the image before drawing conclusions. |
+| Wildfire Smoke and FireSmockDetect | Live RGB or photo | Possible smoke |
+| Thermal Fire | Thermal image | Possible fire in thermal imagery |
 | DeepForest | Aerial RGB or photo | Candidate crowns. The still-image test also measures relative greenness (ExG). Light and shadow affect it. |
 | French Trees | Close-up | Three candidate labels from 71 species and an “other” class. A wide forest scene may be unrecognisable. |
 | PlantVillage | Close-up of a crop leaf | Three suggestions from 38 crop and condition classes. The sample comes from the source dataset. |
+| ConvNeXt European Birds | Bird photo | 50 categories, with INT8 and FP32 variants |
 
-A test score describes that image. It cannot establish field accuracy or diagnose tree health. **Import ONNX** accepts only files that the built-in catalogue recognises by their hash. Check [model origins and individual terms](../THIRD-PARTY.md#field-catalogue-in-08) before redistribution.
+A test score describes that image. It cannot establish field accuracy or diagnose tree health. **Import ONNX** accepts only files that the built-in catalogue recognises by their hash. Check [model origins and individual terms](../THIRD-PARTY.md) before redistribution.
 
-**Verified** confirms that the file matches the published checksum. An execution provider such as DirectML or CPU shows the engine loaded. Enable detection, pick **Monitoring** and play the wildlife chapter to check the running inference rate. This RGB model groups people, animals and vehicles. It does not identify species, fire, smoke or trees. The demonstration is not a wildfire warning system.
+**Verified** confirms that the file matches the published checksum. An execution provider such as DirectML or CPU shows the engine loaded. Select **YOLO26n · RGB**, enable detection, pick **Monitoring** and play the wildlife chapter to check the running inference rate. This RGB model groups people, animals and vehicles. It does not identify species, fire, smoke or trees. The demonstration is not a wildfire warning system.
 
 ## Two independent connections
 
@@ -85,6 +95,8 @@ With a live HDMI input, **R** or controller **X** writes a pair of silent MP4 fi
 Download the [simulated flight log](examples/oaks.csv?raw=true), then select **F4 → History → Open CSV…**. In **Charts**, click the spike at **03:14**. The aircraft is at 26.8 m with 74% battery. The last telemetry update was 74 ms ago. This sample has no video.
 
 ![Charts for oaks.csv with altitude, battery and telemetry age selected at 03:14](../site/grafito/charts-en.webp)
+
+In **Missions → Map** or **Map Studio** (**Shift+M**), spread two fingers to zoom in and pinch to zoom out. On a trackpad, move the pointer over the route first. On a touchscreen, start with both fingers inside the map. [Watch the map zoom (GIF)](img/grafito/map-zoom.gif).
 
 1. **F4 → Map** opens over Spain. **Spain**, **Canary Islands** and **World** frame each area, and **Search city…** works without internet. **Prepare offline maps** downloads **All of Spain** (mainland, Balearic and Canary Islands, Ceuta and Melilla) up to `z12`, or the **Visible area** up to **House** (`z15`), previewing the target outline on the map. **Calculate size** reads the Protomaps index and shows the download size, the space it needs and the free space. **Download** fetches only the tiles of that area. The map then works offline. The data come from OpenStreetMap, and the world overview ships with Cometa.
 2. Under **Orthophotos, layers and coordinates**, enter a latitude and longitude or pan the map, choose a layer, pick resolution (**1K (1280)**, **2K (2048)**, **4K (4096)** or **8K stitched (8192)** in a 2×2 tile mosaic), format (**JPEG** or **PNG**) and coverage (**Standard area** or **Visible area** — with a dashed preview frame on the canvas), then select **Download**. Downloads show live byte progress and can be cancelled at any time. Each sheet is saved in `maps/` under **Saved maps** with its size, ground resolution (`m/px`) and age, and can be reopened, exported to **PNG** or **JPEG**, or deleted cleanly.
@@ -116,7 +128,7 @@ While a real drone with GPS is connected, Cometa saves its position every second
 
 ## Guía de campo
 
-Guía de Cometa 1.2.0 Grafito para [Windows x64](instalar.md) y [Mac con Apple Silicon](macos.md#instalación-en-mac). En algunos teclados de Mac hay que mantener pulsada **Fn** al usar las teclas de función.
+Guía de Cometa 1.3.0 Grafito para [Windows x64](instalar.md) y [Mac con Apple Silicon](macos.md#instalación-en-mac). En algunos teclados de Mac hay que mantener pulsada **Fn** al usar las teclas de función.
 
 Abre **F1** para revisar el equipo, **F2** para probar los modelos y **F4** para ver las misiones. En **F7 → Vídeo** puedes configurar los instrumentos y la grabación. **F8** alterna entre el visor y la cabina.
 
@@ -131,7 +143,7 @@ Abre **F1** para revisar el equipo, **F2** para probar los modelos y **F4** para
 
 **F10** abre un recuento de vehículos con datos fijos en Autopilot. **Mayús+E** abre el ensayo de emisión. Ambos funcionan en local y permiten practicar sin enviar órdenes al dron ni publicar vídeo. [Cómo ensayar los dos recorridos](grafito-salida.md).
 
-### Medir el simulador en Cometa 1.2.0
+### Medir el simulador en Cometa 1.3.0
 
 Cierra Cometa. En Windows, abre PowerShell en la carpeta de la aplicación y ejecuta `.\cometa.exe --demo-bench 30`. En Mac, abre Terminal y ejecuta `/Applications/Cometa.app/Contents/MacOS/Cometa --demo-bench 30`. Si la instalaste solo para tu usuario, empieza la ruta por `~/Applications/`. La aplicación sigue un recorrido de 30 segundos y se cierra al terminar. Para probar la cámara por CPU, usa la variable de entorno `COMETA_RENDERER=cpu`.
 
@@ -139,20 +151,39 @@ El archivo `demo-bench.json` de la carpeta de ajustes indica la duración del re
 
 ### Comprobación de visión
 
-Cometa no incluye modelos. **F2 → Tienda de modelos** ofrece 15 variantes de cinco familias y tres opciones de importación de archivos ONNX locales. La descarga solo empieza al pulsar **Descargar**. En ese momento Cometa consulta a Hugging Face la última revisión publicada del archivo, comprueba el tamaño y el SHA-256 que el repositorio publica para ella. Si el hash del archivo no está ya en el catálogo incluido en Cometa, hace además una inferencia de prueba en tu equipo. Solo entonces lo guarda. Si algo falla, descarta la descarga y conserva el modelo anterior.
+Cometa se instala sin modelos. **F2 → Tienda de modelos** reúne 13 fichas. De ellas, 12 ofrecen **23 pesos descargables**. Cada peso es una variante que se guarda en un archivo independiente. Para BAMBI, selecciona **Importar ONNX** y elige el archivo térmico correspondiente. [Recorrer la tienda de modelos (GIF)](img/grafito/model-store.gif).
 
-Pulsa **Ver opciones** para abrir la ficha de un modelo. Para YOLO26 elige un tamaño de N a X y precisión FP16 o FP32 (de 5 a 223 MB). La línea **Este equipo** calcula en segundo plano la memoria libre y los núcleos y te dice si ese tamaño es **Recomendado**, **Viable** o si hay **Poca memoria libre**. Es una estimación optimista: puedes probar cualquier tamaño. **Usar este peso** cambia entre los tamaños descargados y **Buscar actualización** vuelve a consultar la última revisión. Si hay una nueva, la descarga, la verifica y borra la que sustituye.
+Busca por modelo o variante. Si un modelo tiene un solo peso, pulsa **Descargar** en la lista. Si hay varios, pulsa **Ver opciones**, elige una variante y selecciona **Descargar**. Cometa comprueba el tamaño y el SHA-256. Las conversiones a ONNX de MegaDetector V6 MIT y RF-DETR Medium las publica Cometa en GitHub. Para los demás modelos descargables, Cometa consulta la última revisión en Hugging Face y prueba las revisiones desconocidas en tu equipo antes de guardarlas.
 
-Pulsa **Probar** para analizar la imagen de ejemplo, **Analizar foto** para abrir un JPG o PNG y **Fotograma** para comprobar la imagen actual. El resultado incluye el motor y la mediana de tres mediciones en tu equipo. Tras cada descarga la prueba se lanza sola.
+Para YOLO26 elige un tamaño de N a X y precisión FP16 o FP32 (de 5 a 223 MB). **Este equipo** calcula la recomendación a partir de la memoria libre y los núcleos del procesador. Puedes probar una variante aunque quede poca memoria. **Usar este peso** cambia entre las variantes descargadas y **Buscar actualización** comprueba si hay una nueva revisión.
+
+Antes de salir sin conexión, pulsa **Verificar archivos**. La comprobación incluye los pesos inactivos. Si una descarga está dañada, abre el modelo y vuelve a descargar la variante afectada. Para BAMBI, importa el ONNX correspondiente. Repite la verificación antes de usarlo.
+
+Pulsa **Probar** para analizar la imagen de ejemplo, **Analizar foto** para abrir un JPG o PNG y **Fotograma** para comprobar la imagen actual. El resultado incluye el motor y la mediana de tres mediciones en tu equipo.
 
 - Sin modelos, **F2 → En directo** ofrece **Descargar RGB** (YOLO26n, unos 5 MB) y **Abrir la Tienda de modelos**. **Importar ONNX** reconoce los archivos del catálogo por su hash. **Verificar** vuelve a comprobar la carpeta.
 - **Verificado** confirma que el archivo coincide con la referencia. **DmlExecutionProvider** o **CPUExecutionProvider** indican que el motor se ha cargado. La frecuencia de inferencia aparece al activar la detección con vídeo.
 - Elige **Vigilancia** y **YOLO26n · RGB**. Activa la detección en el capítulo **Fauna**. Al hacerlo desaparecen todas las anotaciones **GUÍA**. Si no hay detecciones, la app deja la imagen sin cajas. El modelo agrupa personas, vehículos y animales. Las guías de fuego, humo y copas son ejemplos sincronizados con el vídeo.
 - El instalador y el ZIP portátil de Windows y la aplicación de Mac incluyen ONNX Runtime. Los pesos se guardan en `models` junto a `cometa.exe` en Windows y en `~/.cometa-rs/models` en Mac. La variable `COMETA_MODELS_DIR` permite elegir otra carpeta. Consulta [Visión](vision.md) para verificar las bibliotecas y los pesos.
 
-![Visión antes de abrir una fuente de vídeo, con las pestañas de Tienda de modelos y Ejemplos](img/grafito/vision.webp)
+![Tienda de modelos con buscador, variantes y opciones de descarga](img/grafito/vision.webp)
 
-**Usar en directo** selecciona el detector y su modo. Prueba **Incendio** con Fire & Smoke y **Censo** con DeepForest. El análisis de una foto de copas añade un índice de verdor relativo (ExG) que depende de la iluminación. French Trees propone especies de árbol a partir de primeros planos. PlantVillage distingue 38 combinaciones de cultivo y estado de la hoja. Las propuestas requieren revisión. Una vista aérea amplia no basta para diagnosticar daños ni identificar una especie.
+**Usar en directo** selecciona el detector y su modo. Elige el modelo según el tipo de imagen.
+
+| Modelo | Entrada | Qué indica |
+|---|---|---|
+| YOLO26, MegaDetector V6 MIT y RF-DETR Medium | Vídeo RGB o foto | Personas, vehículos y animales |
+| UWyo Wildlife | Vídeo RGB o foto | Categorías de fauna de Norteamérica |
+| BAMBI | Imagen térmica | Animales, con un modelo que se importa en local |
+| Fire & Smoke | Vídeo RGB o foto | Posible humo o llama |
+| Wildfire Smoke y FireSmockDetect | Vídeo RGB o foto | Posible humo |
+| Thermal Fire | Imagen térmica | Posible fuego |
+| DeepForest | Imagen aérea | Copas de árboles. En fotos, el índice de verdor relativo (ExG) depende de la iluminación. |
+| French Trees | Primer plano | Tres propuestas entre 71 especies y la categoría «otra» |
+| PlantVillage | Primer plano de una hoja | Tres propuestas entre 38 combinaciones de cultivo y estado |
+| ConvNeXt European Birds | Foto de un ave | 50 categorías, con variantes INT8 y FP32 |
+
+Las propuestas requieren revisión. Una vista aérea amplia no basta para diagnosticar daños ni identificar una especie. Las detecciones de humo y fuego son experimentales.
 
 La confianza pertenece a cada caja. Varias cajas pueden corresponder al mismo animal. El vídeo de prueba no sirve para estimar la precisión ni para contar ejemplares.
 
@@ -183,6 +214,8 @@ En la carpeta de vuelos, `video-<fecha y hora>/` contiene dos MP4 sin audio y `t
 Descarga el [registro de vuelo simulado](examples/oaks.csv?raw=true) y elige **F4 → Historial → Abrir CSV…**. En **Gráficas**, pulsa en el pico de **03:14**. El dron está a 26,8 m con un 74 % de batería. Han pasado 74 ms desde la última lectura de telemetría. Este ejemplo no incluye vídeo.
 
 ![Gráficas de oaks.csv con la altitud, la batería y la antigüedad de la telemetría en 03:14](img/grafito/charts.webp)
+
+En **Misiones → Mapa** o en el **Estudio de mapas** (**Mayús+M**), separa los dedos para acercarte y júntalos para alejarte. En el trackpad, coloca primero el puntero sobre la ruta. En la pantalla táctil, inicia el gesto con ambos dedos dentro del mapa. [Ver el zoom del mapa (GIF)](img/grafito/map-zoom.gif).
 
 1. **F4 → Mapa** abre el mapa sobre España. **España**, **Canarias** y **Mundo** encuadran cada zona y **Buscar ciudad…** funciona sin internet. **Preparar mapas sin conexión** descarga **España completa** (península, Baleares, Canarias, Ceuta y Melilla) hasta `z12`, o la **Zona visible** hasta **Casa** (`z15`), mostrando el encuadre previsto sobre el mapa. **Calcular tamaño** consulta el índice de Protomaps e indica el espacio en disco, el necesario y el libre. **Descargar** baja solo las teselas de esa zona. Después el mapa funciona sin conexión. Los datos son de OpenStreetMap y la vista general del mundo va incluida en Cometa.
 2. En **Ortofotos, capas y coordenadas** escribe la latitud y la longitud o centra el mapa, elige capa, resolución (**1K (1280)**, **2K (2048)**, **4K (4096)** o **8K cosido (8192)** en mosaico 2×2), formato (**JPEG** o **PNG**) y cobertura (**Área estándar** o **Zona visible**, con vista previa punteada sobre el lienzo), y pulsa **Descargar**. La descarga muestra progreso en directo y se puede cancelar en cualquier momento. Cada hoja queda en `maps/` bajo **Mapas guardados** con su tamaño, resolución (`m/px`) y antigüedad, para abrirla sin conexión, exportarla como **PNG** o **JPEG**, o eliminarla con confirmación.

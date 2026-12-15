@@ -50,7 +50,7 @@ docs/                 documentación
 | `mp4` | Codificador MPEG-4 con tiempos variables compartidos por ambas pistas |
 | `decode` | Decodificación FFmpeg (D3D11VA con fallback a software), escalado y remux a MP4 |
 | `detect`, `detect/manifest`, `detect/modes` | Detección ONNX Runtime, catálogo de modelos, modos de visión |
-| `detect/library`, `detect/library/weights` | Biblioteca local de modelos y descarga de los cinco orígenes de la Tienda desde Hugging Face, con comprobación de tamaño y SHA-256 |
+| `detect/library`, `detect/library/weights` | Biblioteca local de modelos. Descarga desde Hugging Face y desde GitHub para las conversiones de MegaDetector V6 MIT y RF-DETR Medium que publica Cometa. Comprueba el tamaño y el SHA-256. |
 | `encounters`, `sightings` | Confirmación de avistamientos (3 de 5) y guardado de foto + JSON |
 | `forest` | Análisis forestal offline (subcomando `cometa forest`) |
 | `gamepad`, `sticks` | Mando vía `gilrs` en hilo propio; máscaras de botones y `GamepadReading` |
@@ -71,9 +71,9 @@ docs/                 documentación
 | `controller` | Hilo de conexión y acciones: BLE, Wi-Fi, UDP, CRSF, REC, foto, remux |
 | `app` | Estado de la UI, bucle de pintado, teclado y mando, raíles y barra superior |
 | `lab`, `layout` | Descubrimiento pasivo, diagnóstico de entradas y editor del HUD |
-| `models`, `field` | `models`: Tienda de modelos (consulta, descarga, verificación y pruebas fuera del render). `field`: demostración local con el vídeo incluido en el ejecutable |
+| `models`, `field` | Tienda de modelos con búsqueda de variantes, descarga a petición y verificación de pesos activos e inactivos. La demostración local usa el vídeo incluido en el ejecutable. |
 | `record` | Cola acotada para vídeo limpio, HUD y telemetría JSONL |
-| `mission`, `atlas_ui`, `report` | Diario, mapas, fotos y exportaciones PDF y GeoJSON |
+| `mission`, `atlas_ui`, `map_studio`, `report` | Diario, mapas, fotos y exportaciones PDF y GeoJSON. Misiones y el Estudio de mapas reconocen el gesto de pinza para cambiar la escala. |
 | `offline`, `minimap` | `offline`: visor HiDPI con mipmaps, almacenamiento y descarga cancelable de mapas sin conexión (hasta Casa · z15). `minimap`: minimapa HiDPI (hasta 2048 px) del HUD inmersivo y ajustes de «Posición del piloto» |
 | `i18n` | Idioma de la interfaz: el texto se traduce al pintar |
 | `deck` | Distribución de la barra superior, instrumentos de la cabina y curvas de nivel de la pantalla inicial |
@@ -179,7 +179,7 @@ El comportamiento que protege el vuelo está en el **motor de sesión** (`crates
 | Pérdida de mando | `neo.rs`, aviso en `app.rs` | Sticks a neutro; el teclado queda como respaldo |
 | ATERRIZAR YA | `neo.rs` | Mantener 1 s (botón, tecla `F` o Vista del mando); envía FORCE_LANDING + CONFIRM_LANDING y desciende |
 | Puerta de despegue | `format.rs` (UI) y `neo.rs` (motor) | Ver sección 4 |
-| Bloqueo de actualización | `app.rs`, `format.rs` | No se instala una versión mientras hay enlace o posible vuelo |
+| Bloqueo de actualización | `app/update_prompt.rs`, `menu.rs`, `app.rs` | El aviso inicial y los botones de Ajustes comprueban enlaces, grabación, vídeo, banco USB y demo antes de instalar o reiniciar. |
 
 El descenso automático es un stick de throttle mínimo sostenido, no un comando de aterrizaje del dron; el piloto puede cancelarlo subiendo gas. Ni el descenso por pérdida de enlace ni ATERRIZAR YA se han validado en vuelo: solo en el banco `--firefight` y en tests de loopback.
 
@@ -228,6 +228,6 @@ En Mac, `scripts/verify.sh` ejecuta formato, clippy, pruebas con dependencias bl
 3. En [el flujo de publicación](../.github/workflows/release.yml), otro trabajo comprueba que la etiqueta y Cargo coinciden, firma las tres sumas de Windows con Ed25519 y verifica las firmas. Solo el último trabajo tiene permiso de escritura. Crea un borrador de nueve archivos con las notas del registro de cambios.
 4. Antes de promover el borrador se descargan y comprueban los archivos finales, el arranque en limpio y la actualización sobre las bibliotecas de la versión anterior. Consulta el [procedimiento de entrega](../CONTRIBUTING.md#proceso-de-release).
 
-El actualizador integrado (`update.rs`) consulta `releases/latest`, verifica la firma Ed25519 de la suma, el nombre y la versión, descarga `cometa.exe` y comprueba su SHA-256 antes de sustituirlo. Conserva el anterior en `.old` hasta el siguiente inicio. La instalación solo se ofrece en Windows y se bloquea con el dron conectado. Las bibliotecas se distribuyen en el ZIP completo.
+El actualizador integrado (`update.rs`) consulta `releases/latest`, verifica la firma Ed25519 de la suma, el nombre y la versión, descarga `cometa.exe` y comprueba su SHA-256 antes de sustituirlo. Conserva el anterior en `.old` hasta el siguiente inicio. En Windows, el aviso inicial y los botones de instalación y reinicio en Ajustes comprueban si hay grabación, vídeo, banco USB, una conexión en curso o una simulación activa. Las bibliotecas se distribuyen en el ZIP completo.
 
 Windows ejecuta la versión publicada como aplicación gráfica. Redirige la salida de `--version` y `--selftest` para leer el diagnóstico. En Mac con Apple Silicon se distribuye [Cometa.app](macos.md#instalación-en-mac) en un ZIP. Un Mac de distribución firma el paquete con Developer ID, lo envía a Apple por Xcode y valida la aplicación extraída. El certificado y la clave privada se gestionan en el llavero del Mac.

@@ -25,6 +25,8 @@ use std::{
     thread::JoinHandle,
     time::{SystemTime, UNIX_EPOCH},
 };
+const MIN_SPAN: f64 = 40.;
+
 type SheetJob = (
     String,
     Arc<Transfer>,
@@ -1216,28 +1218,24 @@ impl Map {
                 self.span = track_span(lo, hi, r.size());
             }
         }
-        self.span = self.span.clamp(40., WORLD);
+        self.span = self.span.clamp(MIN_SPAN, WORLD);
+        let mut suppress_click = false;
         if interactive {
-            if crate::map_studio::controls::navigate(&response, &mut self.center, &mut self.span) {
+            let navigation = crate::map_studio::gestures::navigate(
+                ui,
+                &response,
+                &mut self.center,
+                &mut self.span,
+                MIN_SPAN,
+            );
+            suppress_click = navigation.suppress_click;
+            if navigation.changed {
                 self.frame_track = false;
                 self.frame_area = None;
             }
-            let delta = response.drag_delta() * (self.span as f32 / r.width());
-            if delta != Vec2::ZERO {
-                self.frame_track = false;
-            }
-            self.center[0] -= delta.x as f64;
-            self.center[1] += delta.y as f64;
-            if response.hovered() {
-                let zoom = ui.input(|s| s.zoom_delta());
-                if zoom != 1. {
-                    self.frame_track = false;
-                }
-                self.span = (self.span / zoom as f64).clamp(40., WORLD);
-            }
             if let Some(p) = response
                 .interact_pointer_pos()
-                .filter(|_| response.clicked() || response.double_clicked())
+                .filter(|_| !suppress_click && (response.clicked() || response.double_clicked()))
             {
                 let delta = (p - r.center()) * (self.span as f32 / r.width());
                 let point = [
@@ -1248,14 +1246,14 @@ impl Map {
                 if response.double_clicked() {
                     self.frame_track = false;
                     self.center = point;
-                    self.span *= 0.5;
+                    self.span = (self.span * 0.5).max(MIN_SPAN);
                 }
             }
         }
         let painter = ui.painter_at(r);
         painter.rect_filled(r, 5., G0);
-        self.center[0] = self.center[0].clamp(-20_037_508.34, 20_037_508.34);
-        self.center[1] = self.center[1].clamp(-20_037_508.34, 20_037_508.34);
+        self.center[0] = self.center[0].clamp(-WORLD / 2., WORLD / 2.);
+        self.center[1] = self.center[1].clamp(-WORLD / 2., WORLD / 2.);
         let scale = r.width() as f64 / self.span;
         let screen = |[x, y]: Point| {
             r.center()
@@ -1341,6 +1339,7 @@ impl Map {
                             )
                             .on_hover_text(&photo.model)
                             .clicked()
+                        && !suppress_click
                     {
                         open_path(&photo.path);
                     }

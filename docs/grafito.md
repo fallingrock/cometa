@@ -1,6 +1,6 @@
-# Cometa 1.2.0 · Grafito
+# Cometa 1.3.0 · Grafito
 
-Cometa 1.2.0 utiliza el sistema de diseño Grafito 1.0. Esta guía describe los recorridos comprobados con el simulador y archivos locales.
+Cometa 1.3.0 utiliza el sistema de diseño Grafito 1.0. Esta guía describe los recorridos comprobados con el simulador y archivos locales.
 
 [Guía de uso](uso.md) · [English guide](en/use.md) · [Menú y conexión](grafito-menu.md) · [Misiones y mapas](grafito-mapas.md) · [Autopilot y emisión](grafito-salida.md) · [Recursos y licencias](../crates/cometa/assets/grafito/README.md)
 
@@ -26,8 +26,8 @@ Las capturas proceden de la app compilada. Las referencias de diseño son estado
 | Fotografiar, grabar o ensayar la salida | Foto, REC y Emitir son acciones independientes. El tiempo de REC y el estado del ensayo se distinguen. Una interrupción permite reintentar o terminar. Esc cancela el cierre pendiente. | [Vídeo y emisión](grafito-salida.md), comprobaciones del reproductor y recuperación HEVC |
 | Abrir el menú y ajustar controles | El idioma permanece al pie. Ajustes sigue a Asistente. Sistema es la última pestaña. Una ficha vuelve a la lista, y cerrar el menú recupera la sesión. | [Ajustes](img/grafito/ajustes.webp) y [revisión de menú](grafito-menu.md) |
 | Configurar enlace, mando, calibración o banco USB | Sin mando hay un esquema y atajos. La calibración admite cancelar y se interrumpe al cambiar de dispositivo. El banco conserva su alcance de lectura. | [Mando](img/grafito/mando.webp) y pruebas de entradas sintéticas |
-| Consultar visión, tienda, ejemplos, registro y asistente | Se diferencian falta de modelo, falta de imagen, motores disponibles y consultas externas. La tienda conserva el filtro al volver. Los ejemplos no se presentan como detecciones. | [Visión](img/grafito/vision.webp), [Asistente](img/grafito/asistente.webp) y [revisión de menú](grafito-menu.md) |
-| Explorar el mapa, comparar capas y editar un plan | La fuente se cambia en el mapa. La comparación conserva el encuadre. Sustituir puntos requiere confirmar. Si falta relieve operativo se indica y se limita la exportación. | [Comparador](img/grafito/map-compare.webp), [plan](img/grafito/map-plan.webp) y [revisión de mapas](grafito-mapas.md) |
+| Consultar visión, tienda, ejemplos, registro y asistente | Se diferencian falta de modelo, falta de imagen, motores disponibles y consultas externas. La tienda admite búsquedas por variante y conserva el filtro al volver. Los ejemplos no se presentan como detecciones. | [Tienda de modelos](img/grafito/vision.webp), [Asistente](img/grafito/asistente.webp) y [revisión de menú](grafito-menu.md) |
+| Explorar el mapa, comparar capas y editar un plan | La fuente se cambia en el mapa. El gesto de pinza ajusta el zoom en Misiones y en el Estudio. La comparación conserva el encuadre. Sustituir puntos requiere confirmar. Si falta relieve operativo se indica y se limita la exportación. | [Comparador](img/grafito/map-compare.webp), [plan](img/grafito/map-plan.webp) y [revisión de mapas](grafito-mapas.md) |
 | Revisar una sesión, sus gráficas y muestras | El historial conserva la selección. Al abrir el reproductor sin vídeo se ofrece el recorrido si hay posiciones. La cronología conserva huecos. La tabla y las gráficas comparten el instante. | [Gráficas](img/grafito/charts.webp), [CSV reproducible](examples/oaks.csv) y pruebas de saltos entre clips |
 | Ensayar Autopilot | Misión, Voz y lenguaje, Visión y seguimiento, Memoria y Límites mantienen borradores por pestaña. La revisión de un cruce muestra un ejemplo fijo y devuelve a la pestaña de origen. El DJI Neo sigue bajo control manual. | [Autopilot](img/grafito/autopilot.webp) y [revisión de preferencias](grafito-salida.md) |
 | Revisar confirmaciones, fallos y espera | El cierre de un ensayo requiere confirmación. Se conserva el estado al cancelar. Los avisos de vuelo y la confirmación de salida de una sesión activa siguen sujetos a las restricciones de la aplicación. | [Ensayo de cámara](img/grafito/emision.webp), pruebas de foco, cancelación y retorno |
@@ -57,7 +57,7 @@ Inter se incluye en cuatro pesos. En macOS se utiliza Menlo del sistema para las
 
 ## Datos y límites
 
-![Comparación de dos capas a la misma hora del recorrido de ejemplo](img/grafito/map-compare.webp)
+![Comparación de dos capas durante la reproducción de la ruta de ejemplo](img/grafito/map-compare.webp)
 
 El mapa de El Encinar utiliza la ortofoto PNOA y el terreno MDT05 incluidos, del IGN/CNIG, CC BY 4.0, scne.es. Su inventario y perfil de muestra pertenecen a la simulación. Las capturas de revisión se hicieron sin enlaces físicos. Faltan la prueba nativa de Windows y Legion Go, la interacción táctil y con mando físico, el lector de pantalla y la verificación exhaustiva de ampliación al 200 %, contraste y foco en cada combinación de idioma y estado.
 

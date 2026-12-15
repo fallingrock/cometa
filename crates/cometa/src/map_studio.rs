@@ -3,6 +3,7 @@
 //! planificador de misiones con perfil de elevación + subida MAVLink y análisis forestal.
 pub(crate) mod bundled;
 pub(crate) mod controls;
+pub(crate) mod gestures;
 mod plans;
 use crate::app::{open_path, CometaApp};
 use crate::atlas_ui::{map_preview, preview_limit};
@@ -34,6 +35,7 @@ use std::sync::{mpsc, Arc};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+const MIN_SPAN: f64 = 60.;
 const DOCK_W: f32 = 352.0;
 const MAX_TEX_BYTES: usize = 256 * 1024 * 1024;
 const MAX_TEX_SHEETS: usize = 8;
@@ -634,7 +636,7 @@ pub fn show(app: &mut CometaApp, ctx: &egui::Context, rect: Rect) {
                 }
                 if input.zoom_delta.abs() > 0.0 {
                     let factor = 1.0 - input.zoom_delta * 0.04;
-                    app.missions.map.span = (app.missions.map.span * factor).clamp(60.0, WORLD);
+                    app.missions.map.span = (app.missions.map.span * factor).clamp(MIN_SPAN, WORLD);
                 }
                 crate::pad_nav::draw_legend(
                     ui,
@@ -939,38 +941,19 @@ fn draw_canvas(
         }
     }
     let mut center = app.missions.map.center;
-    let mut span = app.missions.map.span.clamp(60.0, WORLD);
-    if controls::navigate(&resp, &mut center, &mut span) {
+    let mut span = app.missions.map.span.clamp(MIN_SPAN, WORLD);
+    let navigation = gestures::navigate(ui, &resp, &mut center, &mut span, MIN_SPAN);
+    if navigation.changed {
         app.missions.map.frame_track = false;
     }
-    let m_per_px = span / w;
-
-    // Interacción: pan con arrastre, zoom centrado en el cursor.
     let comparing = app.map_studio.mode == StudioMode::Compare;
-    let split_focus = comparing && controls::split(ui, rect, &mut app.map_studio.split_x);
-    if resp.dragged() {
-        let d = resp.drag_delta();
-        center[0] = (center[0] - d.x as f64 * m_per_px).clamp(-WORLD / 2.0, WORLD / 2.0);
-        center[1] = (center[1] + d.y as f64 * m_per_px).clamp(-WORLD / 2.0, WORLD / 2.0);
-        app.missions.map.frame_track = false;
-    }
-
-    if resp.hovered() {
-        let scroll = ui.ctx().input(|i| i.smooth_scroll_delta.y);
-        if scroll.abs() > 0.1 {
-            let factor = if scroll > 0.0 { 0.84 } else { 1.19 };
-            if let Some(pos) = resp.hover_pos() {
-                let before = screen_to_merc(pos, rect, center, span);
-                span = (span * factor).clamp(60.0, WORLD);
-                let after = screen_to_merc(pos, rect, center, span);
-                center[0] += before[0] - after[0];
-                center[1] += before[1] - after[1];
-            } else {
-                span = (span * factor).clamp(60.0, WORLD);
-            }
-            app.missions.map.frame_track = false;
-        }
-    }
+    let split_focus = comparing
+        && controls::split(
+            ui,
+            rect,
+            &mut app.map_studio.split_x,
+            navigation.suppress_click,
+        );
 
     app.missions.map.center = center;
     app.missions.map.span = span;
@@ -984,6 +967,7 @@ fn draw_canvas(
     // Clic en modo Planificar → añadir waypoint.
     if app.map_studio.mode == StudioMode::Plan
         && app.map_studio.pending_plan.is_none()
+        && !navigation.suppress_click
         && resp.clicked()
     {
         let keyboard = resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
@@ -1395,7 +1379,11 @@ fn compare_labels(studio: &mut MapStudio, ui: &mut Ui, rect: Rect, keys: &[(Stri
         };
         let field =
             Rect::from_min_size(Pos2::new(x, rect.top() + 78.), Vec2::new(width, TOUCH_MIN));
+        gestures::cover(ui, field);
         ui.scope_builder(UiBuilder::new().max_rect(field), |ui| {
+            if !gestures::allow_control_click(ui) {
+                ui.disable();
+            }
             ui.spacing_mut().interact_size.y = TOUCH_MIN;
             let name = if left { "A" } else { "B" };
             let label = format!("{name}  ·  {description}");
@@ -1421,8 +1409,9 @@ fn compare_labels(studio: &mut MapStudio, ui: &mut Ui, rect: Rect, keys: &[(Stri
             rect.left_top() + Vec2::new(SPACE_3, 130.),
             Vec2::new((rect.width() * 0.4).min(312.), TOUCH_MIN),
         );
+        gestures::cover(ui, chip);
         ui.painter().rect_filled(chip, RADIUS, HUD_PANEL);
-        if controls::segment(ui, chip, "Descargar zona", Some("down"), false).clicked() {
+        if controls::segment(ui, chip, "Descargar zona", Some("down"), false) {
             studio.mode = StudioMode::Download;
             studio.dock_open = true;
         }
@@ -1462,6 +1451,7 @@ fn draw_top_bar(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
     let n = StudioMode::ALL.len() as f32;
     let tab = ((rect.width() - 56.) / n).clamp(TOUCH_MIN, 124.);
     let frame = Rect::from_min_size(rect.min, Vec2::new(tab * n + 56., TOUCH_MIN + 8.));
+    gestures::cover(ui, frame);
     ui.painter().rect(
         frame,
         RADIUS_PANEL,
@@ -1488,7 +1478,7 @@ fn draw_top_bar(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
             Vec2::new(tab, TOUCH_MIN),
         );
         let active = app.map_studio.mode == mode;
-        if controls::segment(ui, hit, mode.label(), Some(icon), active).clicked() {
+        if controls::segment(ui, hit, mode.label(), Some(icon), active) {
             app.map_studio.mode = mode;
             app.map_studio.dock_open = if active {
                 !app.map_studio.dock_open
@@ -1544,6 +1534,7 @@ fn draw_style_switcher(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect) {
         .fold(0., f32::max);
     let needed_w = (max_label + 18.).max(87.) * 5. + 8.;
     let bar_rect = style_bar(canvas_rect, needed_w, pill_h);
+    gestures::cover(ui, bar_rect);
     let bar_w = bar_rect.width();
     let y_bottom = bar_rect.top();
 
@@ -1569,7 +1560,11 @@ fn draw_style_switcher(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect) {
                 ),
                 Vec2::new(prompt_w, pill_h),
             );
+            gestures::cover(ui, prompt_rect);
             ui.scope_builder(UiBuilder::new().max_rect(prompt_rect), |ui| {
+                if !gestures::allow_control_click(ui) {
+                    ui.disable();
+                }
                 egui::Frame::new()
                     .fill(HUD_PANEL)
                     .stroke(Stroke::new(1.0, LINE))
@@ -1653,7 +1648,7 @@ fn draw_style_switcher(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect) {
         let selected = style.map_or(app.map_studio.show_relief, |s| {
             app.map_studio.base_style == s
         });
-        if !controls::segment(ui, rect, label, None, selected).clicked() {
+        if !controls::segment(ui, rect, label, None, selected) {
             continue;
         }
         if app.map_studio.mode == StudioMode::Compare {
@@ -1694,6 +1689,7 @@ fn draw_floating_controls(
         bottom - Vec2::new(TOUCH_MIN + 6., TOUCH_MIN * n as f32 + 6.),
         bottom,
     );
+    gestures::cover(ui, frame);
     let painter = ui.painter_at(canvas_rect);
     painter.rect(
         frame,
@@ -1716,7 +1712,7 @@ fn draw_floating_controls(
         );
     }
     if controls::icon(ui, hit(0), "Acercar", "+") {
-        app.missions.map.span = (app.missions.map.span / 1.5).max(60.);
+        app.missions.map.span = (app.missions.map.span / 1.5).max(MIN_SPAN);
     }
     if controls::icon(ui, hit(1), "Alejar", "−") {
         app.missions.map.span = (app.missions.map.span * 1.5).min(WORLD);
@@ -1744,6 +1740,7 @@ fn draw_floating_controls(
         app.map_studio.dock_open = !app.map_studio.dock_open;
     }
     let north = Pos2::new(frame.center().x, canvas_rect.top() + 100.);
+    gestures::cover(ui, Rect::from_center_size(north, Vec2::splat(44.)));
     painter.circle(north, 22., HUD_PANEL, Stroke::new(1., EDGE));
     painter.text(
         north - Vec2::new(0., 8.),
@@ -1848,6 +1845,7 @@ fn draw_status_strip(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect) {
         canvas_rect.left_bottom() + Vec2::new(SPACE_3, -SPACE_3 - STATUS_HEIGHT),
         Vec2::new(strip_w, STATUS_HEIGHT),
     );
+    gestures::cover(ui, strip);
     ui.interact(strip, ui.scope_id().with("status-location"), Sense::hover())
         .on_hover_text(format!("{text}\n{credit}"));
     painter.rect(

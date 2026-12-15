@@ -289,7 +289,7 @@ pub fn discover(manifest: &Manifest, dir: &Path) -> Vec<Discovered> {
         .models
         .iter()
         .map(|spec| {
-            let spec = super::library::resolve(dir, spec).unwrap_or_else(|| spec.clone());
+            let spec = super::library::resolve(dir, &spec.id).unwrap_or_else(|| spec.clone());
             let path = dir.join(&spec.file);
             let available = verify(&path, &spec);
             Discovered {
@@ -303,25 +303,29 @@ pub fn discover(manifest: &Manifest, dir: &Path) -> Vec<Discovered> {
 
 pub fn verify(path: &Path, spec: &ModelSpec) -> Availability {
     if !valid_file_name(&spec.file)
+        || (spec.output_format == "yolo-single-raw" && spec.classes.len() != 1)
         || !matches!(
             (spec.task, spec.output_format.as_str(), spec.preprocess),
             (
                 Task::Detect,
                 "yolo-end2end" | "rfdetr" | "yolo-coco80",
                 Preprocess::Letterbox114 | Preprocess::StretchImagenetInGraph
-            ) | (
-                Task::Detect,
-                "detr-coco80",
-                Preprocess::StretchImagenetInGraph
-            ) | (
-                Task::Detect,
-                "deepforest",
-                Preprocess::StretchImagenetInGraph
-            ) | (
-                Task::Classify,
-                "tree-logits" | "leaf-logits",
-                Preprocess::CenterImagenet
-            )
+            ) | (Task::Detect, "yolo-single-raw", Preprocess::Letterbox114)
+                | (
+                    Task::Detect,
+                    "detr-coco80",
+                    Preprocess::StretchImagenetInGraph
+                )
+                | (
+                    Task::Detect,
+                    "deepforest",
+                    Preprocess::StretchImagenetInGraph
+                )
+                | (
+                    Task::Classify,
+                    "tree-logits" | "leaf-logits" | "bird-logits",
+                    Preprocess::CenterImagenet
+                )
         )
     {
         return Availability::Unsupported;

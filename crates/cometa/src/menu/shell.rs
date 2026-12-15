@@ -957,13 +957,14 @@ mod tests {
             assert_eq!(app.settings.flight_profile().fields, initial);
             app.menu_tab = Tab::Fauna;
             app.library.open = true;
-            let options = find(&mut app, "Ver opciones", 8);
+            find(&mut app, "Descargar", 9);
+            let options = find(&mut app, "Ver opciones", 4);
             click(&mut app, options);
             assert!(app.library.detail.is_some());
             let back = find(&mut app, "Volver a la tienda", 1);
             click(&mut app, back);
             assert!(app.library.detail.is_none());
-            find(&mut app, "Ver opciones", 8);
+            find(&mut app, "Ver opciones", 4);
         }
     }
 

@@ -183,6 +183,17 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "disposable"):
                 portable.test_installer(self.dist, Path("ISCC.exe"))
 
+    def test_upgrade_from_grafito_preserves_the_installed_runtime_and_rolls_back(self):
+        with patch.object(release, "BASE_VERSION", "1.2.0"):
+            portable = load_packager()
+            previous = self.previous_package(portable)
+            self.installer("1.3.0")
+            release.verify_package(self.dist)
+            with patch.object(portable, "exercise") as launch:
+                portable.check_upgrade(previous, self.dist, self.root)
+                self.assertEqual([call.args[2] for call in launch.call_args_list],
+                                 ["1.2.0", "1.3.0", "1.2.0"])
+
     def test_grafito_includes_matching_notices_and_upgrades_from_1_1_1(self):
         with patch.object(release, "BASE_VERSION", "1.1.1"):
             portable = load_packager()

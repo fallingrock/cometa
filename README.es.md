@@ -4,13 +4,13 @@
 
 <img src="crates/cometa/assets/grafito/Icono.svg" width="72" height="72" alt="">
 
-# Cometa 1.2.0 · Grafito
+# Cometa 1.3.0 · Grafito
 
 **Estación de tierra de código abierto para Windows y Mac con Apple Silicon.**
 
-[**Descargar para Windows**](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v1.2.0/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/es/manual/) · [Demo](#prueba-cometa-sin-dron) · [Compatibilidad](#compatibilidad-de-drones)
+[**Descargar para Windows**](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v1.3.0/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/es/manual/) · [Demo](#prueba-cometa-sin-dron) · [Compatibilidad](#compatibilidad-de-drones)
 
-[Novedades](https://github.com/josete734/cometa/releases/tag/v1.2.0) · [Explorar la cabina](https://josete734.github.io/cometa/es/#flight-deck)
+[Novedades](https://github.com/josete734/cometa/releases/tag/v1.3.0) · [Explorar la cabina](https://josete734.github.io/cometa/es/#flight-deck)
 
 </div>
 
@@ -20,13 +20,19 @@
 
 Recorre el encinar en el simulador, [revisa el vuelo de ejemplo en el minuto 03:14](#cómo-leer-el-registro-de-vuelo) y compara el relieve con la ortofoto. Puedes probar las tres cosas sin dron.
 
-**Novedades de Grafito** · Pulsa **F8** para ampliar el vídeo. El reloj abre el registro y **F7** agrupa los ajustes por tarea. En **Misiones**, el reproductor, las gráficas y la tabla de muestras comparten el mismo instante. [Ver los controles](docs/uso.md).
+### Novedades de la 1.3
+
+**Amplía un punto concreto.** Haz la pinza en Misiones o en el Estudio de mapas. Con el trackpad se mantiene el punto bajo el cursor. En pantalla táctil se conserva el punto entre los dedos. [Ver el gesto](docs/img/grafito/map-zoom.gif).
+
+**Elige un modelo para tus imágenes.** La [tienda](docs/vision.md) ofrece 23 pesos de 12 familias descargables, incluidos MegaDetector V6 MIT, RF-DETR Medium y modelos para humo, fauna y aves europeas. El experimento BAMBI original requiere un archivo local. Antes de salir sin conexión puedes verificar todos los pesos, incluidos los inactivos. [Ver el clasificador de aves](docs/img/grafito/model-store.gif).
+
+[![Tienda de modelos con el tamaño de cada descarga o el número de variantes disponibles](docs/img/grafito/vision.webp)](docs/vision.md)
 
 ## Prueba Cometa sin dron
 
 1. Ejecuta el [instalador de Windows](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) y abre Cometa desde Inicio. Para una copia portátil, [extrae el ZIP entero](docs/instalar.md). El archivo `cometa.exe` suelto es para el actualizador.
 
-   En **Mac con Apple Silicon y macOS 14 o posterior**, descomprime el [ZIP para Mac](https://github.com/josete734/cometa/releases/download/v1.2.0/Cometa-macOS-arm64.zip), arrastra `Cometa.app` a **Aplicaciones** o a `~/Applications` y ábrela allí. La app está firmada con Developer ID y Apple la ha notarizado. No necesitas Rust ni Homebrew.
+   En **Mac con Apple Silicon y macOS 14 o posterior**, descomprime el [ZIP para Mac](https://github.com/josete734/cometa/releases/download/v1.3.0/Cometa-macOS-arm64.zip), arrastra `Cometa.app` a **Aplicaciones** o a `~/Applications` y ábrela allí. La app está firmada con Developer ID y Apple la ha notarizado. No necesitas Rust ni Homebrew.
 
 2. Elige **Volar en simulador** en la pantalla de inicio o ejecuta `.\cometa.exe --demo` en PowerShell. El simulador arranca en vuelo estacionario y funciona sin conexión.
 3. Pilota con **WASD** y las **flechas**, con un mando o con los controles de una Legion Go. **F8** cambia de vista, **Esc** pone la simulación en pausa y **F9** cierra la demo.
@@ -41,7 +47,7 @@ Recorre el encinar en el simulador, [revisa el vuelo de ejemplo en el minuto 03:
 
 ## Cómo leer el registro de vuelo
 
-[Revisa una grabación en Cometa 1.2.0](docs/flight-review.md#revisar-un-vuelo-grabado). Salta a un corte en la cronología, compara el vídeo con las lecturas y exporta subtítulos o un resumen JSON sin coordenadas.
+[Revisa una grabación en Cometa 1.3.0](docs/flight-review.md#revisar-un-vuelo-grabado). Salta a un corte en la cronología, compara el vídeo con las lecturas y exporta subtítulos o un resumen JSON sin coordenadas.
 
 [Descarga el registro de ejemplo](docs/examples/oaks.csv?raw=true) y ábrelo en **F4 → Historial → Abrir CSV…**. En **Gráficas**, busca el pico del minuto **3:14**. Habían pasado 74 ms desde el último dato de telemetría. En ese instante, el dron estaba a 26,8 m de altura y le quedaba un 74 % de batería.
 
