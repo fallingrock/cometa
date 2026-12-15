@@ -6,18 +6,26 @@ Salida   "output0" [1,300,6] float32 filas x1,y1,x2,y2,conf,cls en píxeles del
          canvas 640 (cls: 0 animal, 1 person, 2 vehicle). NMS class-aware
          (iou 0.5) y top-k 300 dentro del grafo: el post-proceso de Cometa no cambia.
 
-Requisito: la primera carga de PytorchWildlife descarga los pesos desde Zenodo
-(registro 15398270) a ~/.cache/torch/hub/checkpoints/.
+Requisito: pesos y configuración verificados en $TORCH_HOME/hub/checkpoints/.
+Ver docs/model-exports.md.
 """
 
 import warnings
+from export_verified import finish, verify
 
 warnings.filterwarnings("ignore")
 
 import torch
-from PytorchWildlife.models.detection.yolo_mit.megadetectorv6_mit import (
-    MegaDetectorV6MIT,
-)
+import sys
+import importlib.util
+import yaml
+from omegaconf import OmegaConf
+
+# Use the same model builder as MegaDetectorV6MIT._load_model, without
+# importing unrelated model families or triggering automatic downloads.
+pkg = importlib.util.find_spec("PytorchWildlife")
+sys.path.insert(0, str(next(iter(pkg.submodule_search_locations))) + "/models/detection/yolo_mit")
+from yolo import create_model, create_converter
 
 OUT = "cometa-rs/models/megadetector-mit.onnx"
 TOP_K = 300
@@ -66,12 +74,14 @@ class ExportWrapper(torch.nn.Module):
 
 
 def main():
-    det = MegaDetectorV6MIT(device="cpu", pretrained=True, version="MDV6-mit-yolov9-c")
-    det._load_model(weights=det.weights, device=det.device, url=det.url)
-    n_params = sum(p.numel() for p in det.model.parameters())
-    print(f"params: {n_params:,}")
-
-    wrapper = ExportWrapper(det.model.eval().cpu(), det.converter).eval()
+    from pathlib import Path
+    files = Path(torch.hub.get_dir()) / "checkpoints"
+    verify(files / "config_v9s.yaml", "60822f35c1ec879811ad54a22b03d46f2e8ccd998f86bc97ab4ec6963e588477")
+    verify(files / "MDV6-mit-yolov9-c.ckpt", "de7b33c5ae5e974b7ed79484b04ca67d412e9aa4e17a9f046076c48804a2f214")
+    cfg = OmegaConf.create(yaml.safe_load((files / "config_v9s.yaml").read_text()))
+    model = create_model(cfg.model, weight_path=str(files / "MDV6-mit-yolov9-c.ckpt"), class_num=3)
+    converter = create_converter(cfg.model.name, model, cfg.model.anchor, [640, 640], "cpu")
+    wrapper = ExportWrapper(model.eval().cpu(), converter).eval()
     dummy = torch.zeros(1, 3, 640, 640)
     with torch.no_grad():
         rows = wrapper(dummy)
@@ -82,10 +92,11 @@ def main():
             OUT,
             input_names=["images"],
             output_names=["output0"],
-            opset_version=17,
+            opset_version=18,
+            external_data=False,
             do_constant_folding=True,
         )
-    print("export ok:", OUT)
+    finish(OUT)
 
 
 if __name__ == "__main__":

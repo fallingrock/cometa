@@ -8,10 +8,11 @@ Salida   "output0" [1,300,6] float32 filas x1,y1,x2,y2,conf,cls en píxeles del
          300 dentro del grafo, igual que PostProcess de rfdetr.
 
 Requisito: pesos DroneMegaDetector_RFDETRMedium_2026.10.04.pth (release v1.1 de
-https://github.com/ConservationDronesAI/DroneMegaDetector) en ../models_src/.
+https://github.com/ConservationDronesAI/DroneMegaDetector) en models_src/.
 """
 
 import warnings
+from export_verified import finish, verify
 
 warnings.filterwarnings("ignore")
 
@@ -24,7 +25,8 @@ SIZE = 640
 
 
 def main():
-    m = RFDETRMedium.from_checkpoint(PTH, trust_checkpoint=True)
+    verify(PTH, "a50d654c2c5b2739bf0874450a834bcc2a6190eb72eba31f926294e3d2f44c01")
+    m = RFDETRMedium.from_checkpoint(PTH, trust_checkpoint=False)
     net = m.model.model.eval()
     n_params = sum(p.numel() for p in net.parameters())
     print(
@@ -73,11 +75,12 @@ def main():
             OUT,
             input_names=["images"],
             output_names=["output0"],
-            opset_version=17,
+            opset_version=18,
+            external_data=False,
             dynamo=True,
             do_constant_folding=True,
         )
-    print("export ok:", OUT)
+    finish(OUT)
 
 
 if __name__ == "__main__":
