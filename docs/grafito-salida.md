@@ -1,4 +1,4 @@
-# Grafito · Autopilot y emisión de prueba
+# Autopilot y emisión de prueba en Cometa
 
 Los dos recorridos son **simulaciones locales**. El DJI Neo sigue bajo control manual. Ninguna de estas pantallas envía órdenes al dron, habilita un micrófono, abre una cámara, ejecuta modelos ni publica vídeo.
 

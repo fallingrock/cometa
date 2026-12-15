@@ -4,17 +4,17 @@
 
 <img src="crates/cometa/assets/grafito/Icono.svg" width="72" height="72" alt="">
 
-# Cometa 1.3.0 · Grafito
+# Cometa
 
 **Estación de tierra de código abierto para Windows y Mac con Apple Silicon.**
 
 [**Descargar para Windows**](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v1.3.0/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/es/manual/) · [Demo](#prueba-cometa-sin-dron) · [Compatibilidad](#compatibilidad-de-drones)
 
-[Novedades](https://github.com/josete734/cometa/releases/tag/v1.3.0) · [Explorar la cabina](https://josete734.github.io/cometa/es/#flight-deck)
+[Novedades de la 1.3.0](https://github.com/josete734/cometa/releases/tag/v1.3.0) · [Explorar la cabina](https://josete734.github.io/cometa/es/#flight-deck)
 
 </div>
 
-![Cabina de Cometa Grafito en el simulador con controles de vuelo a la izquierda, instrumentos al pie y cámara a la derecha](docs/img/grafito/cabina.webp)
+![Cabina de Cometa en el simulador con controles de vuelo a la izquierda, instrumentos al pie y cámara a la derecha](docs/img/grafito/cabina.webp)
 
 *Cabina del simulador sin conexión. Cometa se inicia en el idioma de tu sistema.*
 
@@ -74,7 +74,7 @@ Abre el Estudio de mapas con **Mayús+M**. Elige **Explorar → El Encinar · Si
 
 Antes de conectar el equipo, consulta la [guía de compatibilidad](docs/DRIVERS.md#estado-de-un-vistazo) y las [comprobaciones previas](docs/primer-vuelo.md).
 
-La interfaz Grafito se comprobó en el simulador. Queda pendiente la prueba de esta versión con mando físico, pantalla táctil y Legion Go.
+La interfaz se comprobó en el simulador. Queda pendiente la prueba de esta versión con mando físico, pantalla táctil y Legion Go.
 
 <details>
 <summary><strong>Un pequeño adelanto desde el taller</strong></summary>

@@ -1,4 +1,4 @@
-# Grafito · Guía y revisión del menú
+# Guía y revisión del menú de Cometa
 
 Abre **Menú** en la cabina. La columna izquierda permite cambiar de sección sin perder la vista de la sesión. La cruceta vertical sigue el mismo orden que las teclas de función. Con el teclado, Tab mueve el foco e Intro activa el control. **Cerrar** devuelve a la cabina. El nombre Cometa abre Inicio cuando el estado de la sesión lo permite.
 

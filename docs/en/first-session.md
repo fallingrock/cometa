@@ -10,7 +10,7 @@ The simulator combines PNOA aerial imagery with terrain data from IGN and render
 
 Open the menu with **M**, try the input panel with **F5** and review the log with **F3**. Press **F8** to switch between cockpit and viewer. **F11** toggles the application window between full screen and windowed mode. **Esc** opens **Pause**, where you can restart, try the vision examples or exit. **F9** also exits the demo.
 
-The [Autopilot example and broadcast rehearsal](use.md#try-the-simulator) use simulated data only. The physical controller and Legion Go touch interface have yet to be retested with Grafito.
+The [Autopilot example and broadcast rehearsal](use.md#try-the-simulator) use simulated data only. The physical controller and Legion Go touch interface have yet to be retested with this version of Cometa.
 
 ## Check the connection on the ground
 

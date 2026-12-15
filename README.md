@@ -4,17 +4,17 @@
 
 <img src="crates/cometa/assets/grafito/Icono.svg" width="72" height="72" alt="">
 
-# Cometa 1.3.0 · Grafito
+# Cometa
 
 **An open-source drone ground station for Windows PCs, handhelds and Apple Silicon Macs.**
 
 [**Windows x64**](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v1.3.0/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/manual/) · [Simulator](#try-it-without-a-drone) · [Compatibility](#drone-compatibility)
 
-[Release notes](https://github.com/josete734/cometa/releases/tag/v1.3.0) · [Explore the flight deck](https://josete734.github.io/cometa/#flight-deck)
+[What’s new in 1.3.0](https://github.com/josete734/cometa/releases/tag/v1.3.0) · [Explore the flight deck](https://josete734.github.io/cometa/#flight-deck)
 
 </div>
 
-![Cometa Grafito in the simulator, with flight controls on the left, live instruments below and camera controls on the right](site/grafito/cabina-en.webp)
+![Cometa in the simulator, with flight controls on the left, live instruments below and camera controls on the right](site/grafito/cabina-en.webp)
 
 *The flight deck in the offline simulator. Cometa follows your system language.*
 
@@ -74,7 +74,7 @@ Press **Shift+M** to open Map Studio. Choose **Explore → El Encinar · Simulat
 
 Before connecting hardware, check the [compatibility guide](docs/COMPATIBILITY.md) and [first-session checklist](docs/en/first-session.md).
 
-The Grafito interface was checked in the simulator. Physical testing with controllers, touch input and Legion Go is still pending for this release.
+The interface was checked in the simulator. Physical testing with controllers, touch input and Legion Go is still pending for this release.
 
 <details>
 <summary><strong>A small spoiler from the workshop</strong></summary>

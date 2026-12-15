@@ -1,4 +1,4 @@
-# Cometa 1.3.0 · Grafito
+# Guía de la interfaz de Cometa
 
 Cometa 1.3.0 utiliza el sistema de diseño Grafito 1.0. Esta guía describe los recorridos comprobados con el simulador y archivos locales.
 

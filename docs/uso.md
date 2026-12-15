@@ -1,6 +1,6 @@
 # Guía de uso de la interfaz
 
-Esta guía describe [Cometa 1.3.0 Grafito](grafito.md). Las capturas proceden de la aplicación compilada. La [guía de campo](field-preview.md#guía-de-campo) incluye ejercicios para practicar sin dron.
+Esta guía describe [Cometa 1.3.0](grafito.md). Las capturas proceden de la aplicación compilada. La [guía de campo](field-preview.md#guía-de-campo) incluye ejercicios para practicar sin dron.
 
 En algunos teclados de Mac hay que mantener pulsada **Fn** al usar las teclas de función. Cometa usa el idioma del sistema al arrancar. Si no está disponible, se abre en inglés. Puedes guardar otro idioma en **F7 → Sistema → Idioma** o al pie del menú **M**. Elige **Sistema** para volver a usar el idioma del dispositivo.
 
@@ -22,7 +22,7 @@ Cometa arranca en **SEGURO** y espera a que lo armes en cada sesión. La excepci
 - A la derecha aparecen la antigüedad de la telemetría y la carga. El voltaje se consulta sobre la batería. Las medidas ausentes se indican con una raya.
 - **Menú** (M) abre las secciones. **Novedad** lleva a **Ajustes → Sistema** si hay una actualización disponible.
 
-![Simulación en la cabina Grafito con vídeo central y telemetría inferior](img/grafito/cabina.webp)
+![Simulación en la cabina de Cometa con vídeo central y telemetría inferior](img/grafito/cabina.webp)
 
 ### Raíl izquierdo: VUELO
 
@@ -261,7 +261,7 @@ Sin mando, **W/S** y **A/D** actúan sobre los ejes vertical y horizontal del st
 
 ## Mando
 
-Asignación para un mando XInput en Modo 2. El Modo 1 se elige en Ajustes. La asignación se probó en una Legion Go en versiones anteriores. Falta repetir la prueba con un mando físico y la interfaz Grafito.
+Asignación para un mando XInput en Modo 2. El Modo 1 se elige en Ajustes. La asignación se probó en una Legion Go en versiones anteriores. Falta repetir la prueba con un mando físico en esta versión de Cometa.
 
 | Control | Acción |
 |---|---|

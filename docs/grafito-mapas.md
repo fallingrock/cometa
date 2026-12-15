@@ -1,4 +1,4 @@
-# Grafito · Mapas y revisión de misiones
+# Mapas y revisión de misiones en Cometa
 
 ## Investigar un instante del vuelo
 
