@@ -1542,8 +1542,12 @@ fn settings_safety(app: &mut CometaApp, ui: &mut Ui) {
                         ui.spacing_mut().interact_size.y = CONTROL_H_SM;
                         ui.label(
                             egui::RichText::new(format!(
-                                "{} · {}S {} mAh · {} ciclos",
-                                p.name, p.cells, p.capacity_mah, p.cycles
+                                "{} · {}S {} mAh · {} {}",
+                                p.name,
+                                p.cells,
+                                p.capacity_mah,
+                                crate::i18n::t("Ciclos"),
+                                p.cycles
                             ))
                             .font(head(FONT_SMALL))
                             .color(TXT),

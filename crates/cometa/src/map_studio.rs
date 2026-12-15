@@ -1672,8 +1672,7 @@ fn draw_style_switcher(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect) {
         {
             app.map_studio.mode = StudioMode::Download;
             app.map_studio.dock_open = true;
-            app.map_studio.note =
-                "Descarga un paquete DEM de esta zona para activar el relieve.".into();
+            app.map_studio.note = crate::i18n::t("Descarga el relieve de la zona").into();
         } else {
             app.map_studio.show_relief = !app.map_studio.show_relief;
         }

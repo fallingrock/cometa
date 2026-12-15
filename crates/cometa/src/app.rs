@@ -1550,6 +1550,11 @@ impl CometaApp {
     }
 
     fn tick_force_hold(&mut self) {
+        if self.demo.is_some() && self.demo_paused {
+            self.f_hold = None;
+            self.force_btn_hold = None;
+            return;
+        }
         let now = Instant::now();
         let can_land = self.can_land();
         let mut progress = 0.0f64;
@@ -2680,7 +2685,29 @@ impl CometaApp {
             && !self.map_studio.open
     }
 
+    fn toggle_window_fullscreen(&mut self, ctx: &egui::Context) {
+        self.restore_window = false;
+        self.fullscreen = !self.fullscreen;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.fullscreen));
+    }
+
     fn handle_keys(&mut self, ctx: &egui::Context) {
+        // The pause panel owns input, including Tab for focus traversal.
+        // Handle its shortcuts even if a button already has keyboard focus.
+        if self.demo.is_some() && self.demo_paused && !self.menu_open && self.confirm.is_none() {
+            self.key_axes = [0.0; 5];
+            self.f_hold = None;
+            self.force_btn_hold = None;
+            let pressed = |key| ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key));
+            if pressed(egui::Key::Escape) {
+                self.demo_paused = false;
+            } else if pressed(egui::Key::F9) {
+                self.toggle_demo(ctx);
+            } else if pressed(egui::Key::F11) {
+                self.toggle_window_fullscreen(ctx);
+            }
+            return;
+        }
         if self.confirm.is_none() && self.in_stream_settings() && self.stream.confirming() {
             self.key_axes = [0.0; 5];
             if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
@@ -2756,6 +2783,10 @@ impl CometaApp {
                     } else if self.demo.is_some() {
                         // En la demo Esc abre la Pausa: cerrar Cometa tiraría la partida.
                         self.demo_paused = true;
+                        self.key_axes = [0.0; 5];
+                        self.f_hold = None;
+                        self.force_btn_hold = None;
+                        return;
                     } else if self.maybe_flying() {
                         self.open_confirm(
                             "¿SALIR EN VUELO?",
@@ -2867,11 +2898,7 @@ impl CometaApp {
                 egui::Key::F8 if self.confirm.is_none() => {
                     self.set_immersive(ctx, !self.immersive || self.menu_open);
                 }
-                egui::Key::F11 => {
-                    self.restore_window = false;
-                    self.fullscreen = !self.fullscreen;
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.fullscreen));
-                }
+                egui::Key::F11 => self.toggle_window_fullscreen(ctx),
                 _ => {}
             }
         }
@@ -7711,6 +7738,34 @@ pub(crate) mod interaction {
         key(&mut app, &ctx, Key::F9);
         assert!(app.demo.is_none());
         assert!(run_escape(&mut app, &ctx), "fuera de la demo Esc cierra");
+    }
+
+    #[test]
+    fn paused_simulator_keeps_keyboard_shortcuts_out_of_the_cockpit() {
+        let (mut app, ctx, _dir) = demo_app("pause-keys");
+        let sim = &app.demo.as_ref().unwrap().sim;
+        let (phase, sport, hud) = (sim.phase(), sim.sport, app.settings.hud);
+        app.f_hold = Some(Instant::now() - Duration::from_secs(2));
+        key(&mut app, &ctx, Key::Escape);
+        app.tick_force_hold();
+        assert!(app.f_hold.is_none());
+        for k in [Key::Tab, Key::L, Key::T, Key::H, Key::F8, Key::F10] {
+            key(&mut app, &ctx, k);
+        }
+        press(&mut app, &ctx, Key::E, Modifiers::SHIFT);
+        press(&mut app, &ctx, Key::M, Modifiers::SHIFT);
+        let sim = &app.demo.as_ref().unwrap().sim;
+        assert_eq!(
+            (sim.phase(), sim.sport, app.settings.hud),
+            (phase, sport, hud)
+        );
+        assert!(app.demo_paused && !app.menu_open && !app.map_studio.open && !app.immersive);
+        assert_eq!(app.key_axes, [0.0; 5]);
+        key(&mut app, &ctx, Key::Escape);
+        assert!(!app.demo_paused);
+        key(&mut app, &ctx, Key::Escape);
+        key(&mut app, &ctx, Key::F9);
+        assert!(app.demo.is_none());
     }
 
     #[test]
