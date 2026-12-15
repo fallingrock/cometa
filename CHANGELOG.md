@@ -2,6 +2,16 @@
 
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.0.4.
 
+## [1.1.0-alpha.20] — Unreleased
+
+### Exporting a flight
+
+- Recheck the recorded telemetry before saving a review or subtitles. If files changed while the session was open, Cometa asks you to reopen it. The original files stay intact.
+- Release the folder lock as soon as a report or sighting finishes saving, even if another process still holds a copy of the file descriptor.
+- Identify a failed export from the previous flight if you have already switched sessions.
+
+**En español** · Cometa vuelve a comprobar la telemetría antes de guardar el informe o los subtítulos. Si cambió mientras la sesión estaba abierta, pide que la vuelvas a abrir y conserva los originales. Si cambias de sesión y falla un guardado en curso, el aviso identifica el vuelo anterior. Al terminar de guardar un informe o avistamiento se libera el bloqueo de la carpeta aunque siga abierto un duplicado del descriptor.
+
 ## [1.1.0-alpha.19] — Unreleased
 
 ### Flight review

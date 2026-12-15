@@ -19,6 +19,7 @@ use std::{
     time::Duration,
 };
 
+const SOURCE_CHANGED: &str = "Los datos del vuelo han cambiado. Vuelve a abrir la sesión.";
 const FAILED: &str = "No se pudo guardar el informe";
 const BAD_CLOCK: &str = "Los tiempos de la sesión son incompatibles. Revisa el archivo original.";
 const TOO_LARGE: &str = "El informe supera el tamaño permitido.";
@@ -191,6 +192,10 @@ fn journal_path(path: &Path) -> bool {
     protected
 }
 
+fn selected_path(selection: Option<rfd::FileHandle>) -> Option<PathBuf> {
+    selection.map(|file| file.path().to_owned())
+}
+
 struct Choice {
     path: BoxFuture<'static, Option<PathBuf>>,
     what: Export,
@@ -267,9 +272,12 @@ impl Share {
     fn complete_write(&mut self) -> Option<&'static str> {
         let job = self.job.take()?;
         let result = job.join().unwrap_or(Err(FAILED));
-        self.result = (!self.discard_result).then_some(result);
-        self.discard_result = false;
-        result.err()
+        let previous = std::mem::take(&mut self.discard_result);
+        self.result = (!previous).then_some(result);
+        match result {
+            Err(_) if previous => Some("Falló la exportación del vuelo anterior."),
+            _ => result.err(),
+        }
     }
 
     pub fn finish(&mut self) {
@@ -313,7 +321,7 @@ impl Share {
                 .set_file_name(file)
                 .add_filter(ext, &[ext])
                 .save_file()
-                .map(|selection| selection.map(|file| file.path().to_owned()))
+                .map(selected_path)
         });
     }
 
@@ -400,6 +408,19 @@ impl Share {
                     Export::Summary { details } => json(&m, &review, details)?,
                     Export::Subtitles { index, hud } => subtitles::srt(&m, index, hud)?,
                 };
+                // A copy can finish while the native picker is open. An
+                // appended journal ID may disown an otherwise matching clip.
+                // The summary draws on every clip, an SRT only on its own.
+                let current = match what {
+                    Export::Summary { .. } => m.videos.iter().all(|c| c.timeline_file.is_current()),
+                    Export::Subtitles { index, .. } => m
+                        .videos
+                        .get(index)
+                        .is_some_and(|c| c.timeline_file.is_current()),
+                };
+                if !current || m.telemetry_file.as_ref().is_some_and(|f| !f.is_current()) {
+                    return Err(SOURCE_CHANGED);
+                }
                 cometa_core::cred::create_text_exclusive(&path, &content).map_err(|e| {
                     if e.kind() == std::io::ErrorKind::AlreadyExists
                         || path.symlink_metadata().is_ok()
@@ -686,7 +707,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let blocked = dir.path().join("not-a-directory");
         std::fs::write(&blocked, b"sentinel").unwrap();
-        for same in [false, true] {
+        for (same, expected) in [
+            (false, "Falló la exportación del vuelo anterior."),
+            (true, FAILED),
+        ] {
             let mut panel = Share::default();
             panel.write(
                 Export::Summary { details: false },
@@ -698,15 +722,13 @@ mod tests {
             panel.close_panel();
             let end = std::time::Instant::now() + Duration::from_secs(5);
             let ctx = egui::Context::default();
+            let mut alert = None;
             while panel.job.is_some() {
                 assert!(std::time::Instant::now() < end);
-                if let Some(reason) = panel.poll(&ctx, same) {
-                    assert_eq!(reason, FAILED);
-                    break;
-                }
+                alert = panel.poll(&ctx, same);
                 std::thread::yield_now();
             }
-            assert!(panel.job.is_none());
+            assert_eq!(alert, Some(expected));
             assert_eq!(panel.result, same.then_some(Err(FAILED)));
         }
         assert_eq!(std::fs::read(&blocked).unwrap(), b"sentinel");
@@ -898,6 +920,136 @@ mod tests {
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
+    fn confirm_after_change(
+        m: &Mission,
+        what: Export,
+        destination: &Path,
+        change: impl FnOnce(),
+    ) -> ResultText {
+        let mut panel = Share::default();
+        let (tx, rx) = futures::channel::oneshot::channel();
+        panel.save_with(
+            what,
+            Arc::new(m.clone()),
+            Arc::new(Review::new(m)),
+            |_, _| rx.map(|v| v.unwrap()),
+        );
+        assert!(panel.choosing.is_some());
+        change();
+        tx.send(Some(destination.to_owned())).unwrap();
+        panel.finish();
+        let result = panel.result.unwrap();
+        assert_eq!(destination.exists(), result.is_ok());
+        result
+    }
+
+    #[test]
+    fn changing_telemetry_while_choosing_a_name_requires_reopening() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let csv = root.join("original.csv");
+        let text = "\u{feff}ts,alt_m\n1791794520,10\n1791794522,12\n";
+        std::fs::write(&csv, text).unwrap();
+        let m = Mission::csv(&csv).unwrap();
+        let output = root.join("result.json");
+        let save = |m: &Mission, edit: &str| {
+            confirm_after_change(m, Export::Summary { details: true }, &output, || {
+                std::fs::write(&csv, edit).unwrap();
+            })
+        };
+        assert_eq!(save(&m, &text.replace(",12", ",34")), Err(SOURCE_CHANGED));
+        let m = Mission::csv(&csv).unwrap();
+        assert_eq!(save(&m, &text.replace(",12", ",34")), Ok(()));
+        assert!(std::fs::read_to_string(&output).unwrap().contains("34.0"));
+
+        std::fs::remove_file(csv).unwrap();
+        let folder = root.join("missions");
+        std::fs::create_dir(&folder).unwrap();
+        let journal = folder.join("flight-original.json");
+        let mut recorded = m;
+        recorded.id = "flight-original".into();
+        std::fs::write(&journal, serde_json::to_vec(&recorded).unwrap()).unwrap();
+        let flight = crate::mission::history(root).pop().unwrap();
+        let path = root.join("summary.json");
+        assert_eq!(
+            confirm_after_change(&flight, Export::Summary { details: false }, &path, || {
+                std::fs::remove_file(journal).unwrap();
+            }),
+            Err(SOURCE_CHANGED)
+        );
+    }
+
+    #[test]
+    fn new_missing_or_edited_frame_rows_invalidate_only_dependent_exports() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let a = root.join("video-20261012-090100-000");
+        let b = root.join("video-20261012-090102-000");
+        std::fs::create_dir(&a).unwrap();
+        std::fs::create_dir(&b).unwrap();
+        let mut writer = cometa_core::mp4::Writer::new(&a.join("clean.mp4"), 96, 64).unwrap();
+        for pts in [0, 1000, 1100] {
+            writer.append(&[14; 96 * 64 * 3], pts).unwrap();
+        }
+        writer.finish().unwrap();
+        let timeline = a.join("timeline.jsonl");
+        let mut legacy = crate::mission::history(root).pop().unwrap();
+        legacy.attach(root);
+        assert!(legacy.videos[0].timeline_file.is_current());
+        let row = |t| format!("{{\"pts_ms\":0,\"received_unix_ms\":{t},\"altitude_m\":12}}\n");
+        let summary = || Export::Summary { details: false };
+        let report = root.join("summary.json");
+        assert_eq!(
+            confirm_after_change(&legacy, summary(), &report, || {
+                std::fs::write(&timeline, row(1791794520000_u64)).unwrap();
+            }),
+            Err(SOURCE_CHANGED)
+        );
+        std::fs::copy(a.join("clean.mp4"), b.join("clean.mp4")).unwrap();
+        let other = b.join("timeline.jsonl");
+        let original = row(1791794522000_u64);
+        std::fs::write(&other, &original).unwrap();
+        let csv = root.join("flight.csv");
+        std::fs::write(
+            &csv,
+            "ts,alt_m\n1791794520,10\n1791794522,12\n1791794524,14\n",
+        )
+        .unwrap();
+        let mut m = Mission::csv(&csv).unwrap();
+        m.attach(root);
+        assert_eq!(m.videos.len(), 2);
+        // Same length and modification time. A metadata-only check would pass.
+        let modified = other.metadata().unwrap().modified().unwrap();
+        assert_eq!(
+            confirm_after_change(&m, summary(), &report, || {
+                std::fs::write(&other, original.replace(":12}", ":99}")).unwrap();
+                std::fs::File::options()
+                    .write(true)
+                    .open(&other)
+                    .unwrap()
+                    .set_modified(modified)
+                    .unwrap();
+            }),
+            Err(SOURCE_CHANGED)
+        );
+        let srt = |index| Export::Subtitles { index, hud: false };
+        assert_eq!(
+            confirm_after_change(&m, srt(0), &root.join("first.srt"), || {}),
+            Ok(())
+        );
+        assert_eq!(
+            confirm_after_change(&m, srt(1), &root.join("second.srt"), || {}),
+            Err(SOURCE_CHANGED)
+        );
+        std::fs::write(&other, original).unwrap();
+        assert_eq!(
+            confirm_after_change(&m, summary(), &report, || {
+                std::fs::remove_file(&timeline).unwrap();
+            }),
+            Err(SOURCE_CHANGED)
+        );
+    }
+
     #[test]
     fn a_late_journal_claim_keeps_other_flights_out_of_json_and_subtitles() {
         let dir = tempfile::tempdir().unwrap();
@@ -921,7 +1073,26 @@ mod tests {
         assert!(json(&m, &Review::new(&m), true).unwrap().contains("777.7"));
         assert!(subtitles::srt(&m, 0, true).unwrap().contains("777.7"));
         let later = r#"{"pts_ms":1000,"journal_id":"flight-other","altitude_m":777.7}"#;
-        std::fs::write(&sidecar, format!("{first}\n{later}\n")).unwrap();
+        let initial = std::fs::read(&sidecar).unwrap();
+        for (export, name) in [
+            (Export::Summary { details: false }, "summary.json"),
+            (Export::Summary { details: true }, "detailed.json"),
+            (
+                Export::Subtitles {
+                    index: 0,
+                    hud: true,
+                },
+                "hud.srt",
+            ),
+        ] {
+            std::fs::write(&sidecar, &initial).unwrap();
+            assert_eq!(
+                confirm_after_change(&m, export, &root.join(name), || {
+                    std::fs::write(&sidecar, format!("{first}\n{later}\n")).unwrap();
+                }),
+                Err(SOURCE_CHANGED)
+            );
+        }
         m.attach(root);
         assert!(m.videos.is_empty());
         assert!(subtitles::srt(&m, 0, true).is_err());
@@ -1164,5 +1335,59 @@ mod tests {
         };
         panel.reset();
         assert!(!panel.include_readings);
+    }
+
+    #[test]
+    fn rfd_handles_respect_volume_aliases_and_retry_without_clobbering() {
+        assert!(selected_path(None).is_none());
+        // APFS and NTFS volumes can differ in case and Unicode equivalence.
+        // Ask this directory which names denote the existing file.
+        for (picked, resolved) in [
+            ("Café 演示", "Café 演示.json"),
+            ("Cafe\u{301} 演示", "Cafe\u{301} 演示.json"),
+            ("CAFÉ 演示.JSON", "CAFÉ 演示.JSON"),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let original = dir.path().join("Café 演示.json");
+            std::fs::write(&original, b"sentinel").unwrap();
+            let before = original.metadata().unwrap();
+            let destination = dir.path().join(resolved);
+            let alias = destination.try_exists().unwrap();
+            let mut panel = Share::default();
+            let mut save = |name: &str| {
+                let handle = rfd::FileHandle::from(dir.path().join(name));
+                panel.save_with(
+                    Export::Summary { details: false },
+                    Arc::default(),
+                    Arc::default(),
+                    |_, _| std::future::ready(Some(handle)).map(selected_path),
+                );
+                panel.finish();
+                panel.result.unwrap()
+            };
+            if !alias {
+                assert_eq!(save(picked), Ok(()));
+                let text = std::fs::read_to_string(&destination).unwrap();
+                assert!(text.contains("cometa.review.v1"));
+            }
+            assert_eq!(save(picked), Err(CONFLICT));
+            assert_eq!(save("Café 演示 2"), Ok(()));
+            let retry = dir.path().join("Café 演示 2.json");
+            assert!(std::fs::read_to_string(retry)
+                .unwrap()
+                .contains("cometa.review.v1"));
+            assert_eq!(std::fs::read(&original).unwrap(), b"sentinel");
+            let after = original.metadata().unwrap();
+            assert_eq!(after.modified().unwrap(), before.modified().unwrap());
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                assert_eq!(after.ino(), before.ino());
+            }
+            assert_eq!(
+                dir.path().read_dir().unwrap().count(),
+                if alias { 2 } else { 3 }
+            );
+        }
     }
 }

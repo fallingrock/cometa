@@ -1,8 +1,9 @@
 //! Resolve Cometa's paired recordings from their local folders. Paths supplied
 //! by a recording's metadata are never opened.
-use super::{entries, local_time, Mission, Sample};
+use super::{entries, local_time, Mission, Sample, SourceFile};
 use cometa_core::mp4_reader::{indexed_video_pts_s, probe_duration_s, MAX_TIMELINE_ROWS};
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 use std::{
     io::{BufRead, BufReader, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
@@ -70,10 +71,26 @@ enum RowIssue {
 }
 
 fn rows(folder: &Path) -> impl Iterator<Item = Result<Row, RowIssue>> {
+    read_rows(folder, None)
+}
+
+// Only the selected recording needs a fingerprint. Hash the bytes already
+// being parsed, including malformed rows and claims after the sample limit.
+fn read_rows<'a>(
+    folder: &Path,
+    mut snapshot: Option<&'a mut SourceFile>,
+) -> impl Iterator<Item = Result<Row, RowIssue>> + 'a {
     let path = folder.join("timeline.jsonl");
+    let mut hash = snapshot.as_ref().map(|_| Sha256::new());
+    let mut len = 0u64;
     let mut reader = match path.symlink_metadata() {
-        Ok(meta) if meta.is_file() => std::fs::File::open(path).map(BufReader::new).map(Some),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None), // Legacy MP4.
+        Ok(meta) if meta.is_file() => std::fs::File::open(&path).map(BufReader::new).map(Some),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            if let Some(out) = snapshot.take() {
+                *out = SourceFile::Missing(path.clone());
+            }
+            Ok(None)
+        }
         _ => Err(std::io::ErrorKind::InvalidData.into()),
     };
     let mut line = Vec::new();
@@ -87,8 +104,18 @@ fn rows(folder: &Path) -> impl Iterator<Item = Result<Row, RowIssue>> {
             Err(_) => Err(std::io::ErrorKind::InvalidData.into()),
         };
         match n {
-            Ok(0) => return None,
-            Ok(size) if size < 1_048_576 || line.last() == Some(&b'\n') => (),
+            Ok(0) => {
+                if let (Some(out), Some(digest)) = (snapshot.take(), hash.take()) {
+                    *out = SourceFile::recorded(&path, len, format!("{:x}", digest.finalize()));
+                }
+                return None;
+            }
+            Ok(size) if size < 1_048_576 || line.last() == Some(&b'\n') => {
+                if let Some(hash) = &mut hash {
+                    hash.update(&line);
+                    len += size as u64;
+                }
+            }
             _ => {
                 // A failed read or oversized line can hide further journal IDs.
                 reader = Ok(None);
@@ -323,7 +350,8 @@ impl Recording {
         let mut interrupted = Vec::new();
         let mut bad_row = false;
         let mut owner = Owner::Unknown;
-        for entry in rows(&self.folder) {
+        let mut timeline_file = SourceFile::Unreadable;
+        for entry in read_rows(&self.folder, Some(&mut timeline_file)) {
             let Some(row) = owner.observe(entry) else {
                 partial = true;
                 bad_row = true;
@@ -408,6 +436,7 @@ impl Recording {
             recovered_rows: recovered_rows.into(),
             interrupted: interrupted.into(),
             timeline: samples.into(),
+            timeline_file,
             verified_tail: false,
         };
         (clip, owner)
@@ -481,6 +510,7 @@ pub struct Clip {
     // True before the row at this index. No synthetic rows or drop events.
     interrupted: Arc<[bool]>,
     timeline: Arc<[Sample]>,
+    pub(crate) timeline_file: SourceFile,
     pub(crate) verified_tail: bool,
 }
 impl Clip {

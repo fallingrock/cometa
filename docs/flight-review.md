@@ -28,6 +28,8 @@ Use elapsed time from the start of the session. A clip starting at 15 s shows it
 
 Canceling leaves the destination untouched. If you switch flights with a save dialog open, dismiss it before exporting the new flight. Cometa discards the previous choice, even if you click Save. On exit, Cometa collects a confirmed choice for the current flight and waits for any write already in progress. It does not wait for an open dialog.
 
+**If flight data changed**, wait for the copy or recording to finish, refresh History and reopen the flight. For an external CSV, open the file again. Check the timeline before retrying. Cometa compares the contents of the CSV or journal and the video telemetry files (`timeline.jsonl`) with the data it loaded. JSON covers all attached clips. SRT checks the selected clip. If the check fails, Cometa creates no file.
+
 The selected folder may sync with another device. SRT includes telemetry.
 
 ### Recover an interrupted MP4 conversion
@@ -141,6 +143,8 @@ Usa el tiempo transcurrido desde el inicio de la sesión. Si el segundo vídeo e
 **Reproductor → Exportar** siempre crea un archivo nuevo. Si el sistema devuelve un nombre sin extensión, Cometa añade `.json` o `.srt`. Los archivos existentes se conservan aunque el sistema añada la extensión o confirmes **Reemplazar**. Si el nombre ya existe, vuelve a pulsar **Exportar** y elige otro nombre. El PDF y el GeoJSON se guardan en una carpeta de informes separada.
 
 Cancelar deja el destino intacto. Si cambias de vuelo con el diálogo de guardado abierto, ciérralo antes de exportar el nuevo vuelo. Cometa descarta la elección anterior aunque pulses Guardar. Al salir, Cometa recoge la elección ya confirmada del vuelo actual y espera a que terminen las escrituras iniciadas. Si el diálogo sigue abierto, se cierra sin guardar.
+
+**Si han cambiado los datos del vuelo**, espera a que termine la copia o grabación, actualiza el historial y vuelve a abrir el vuelo. Si usas un CSV externo, ábrelo de nuevo. Revisa la cronología antes de repetir la exportación. Cometa compara el contenido del CSV o diario y de la telemetría de los vídeos (`timeline.jsonl`) con los datos que cargó. Para el JSON revisa todos los clips asociados. Para el SRT revisa el clip seleccionado. Si falla la comprobación, no crea el archivo.
 
 La carpeta que elijas podría sincronizarse con otro dispositivo. El SRT incluye telemetría.
 

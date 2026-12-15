@@ -16,6 +16,7 @@ pub struct ReplayData {
     pub skipped: usize,
     /// Content identity, independent of the file name and its parent folder.
     pub digest: String,
+    pub source_bytes: u64,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -241,6 +242,7 @@ fn parse_csv(text: &str) -> ReplayData {
         });
     }
     data.skipped += validate(&mut data.samples);
+    data.source_bytes = text.len() as u64;
     data.digest = crate::update::sha256_hex(text.as_bytes());
     data
 }

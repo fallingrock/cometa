@@ -19,6 +19,8 @@ use std::{
 
 use cometa_core::replay;
 mod clips;
+mod source;
+use source::SourceFile;
 #[cfg(test)]
 mod playback_tests;
 pub(crate) use clips::Track;
@@ -52,6 +54,8 @@ pub struct Mission {
     pub standalone: Option<Recording>,
     #[serde(skip)]
     pub csv_path: Option<PathBuf>,
+    #[serde(skip)]
+    pub(crate) telemetry_file: Option<SourceFile>,
     #[serde(skip)]
     pub skipped: usize,
 }
@@ -223,6 +227,7 @@ impl Mission {
             id: format!("csv-{}", &data.digest[..32]),
             source: "CSV".into(),
             csv_path: Some(path.to_owned()),
+            telemetry_file: Some(SourceFile::recorded(path, data.source_bytes, data.digest)),
             samples: data.samples,
             skipped: data.skipped,
             ..Default::default()
@@ -300,7 +305,9 @@ impl Mission {
                 if path.extension().is_none_or(|e| e != "json") {
                     continue;
                 }
-                let Some(event) = read_json::<Sighting>(&path) else {
+                let Some(event) =
+                    read_json(&path).and_then(|b| serde_json::from_slice::<Sighting>(&b).ok())
+                else {
                     continue;
                 };
                 let Some(ts) = local_time(&event.ts, "%Y-%m-%d %H:%M:%S")
@@ -381,11 +388,11 @@ fn entries(root: &Path) -> impl Iterator<Item = PathBuf> {
         .filter(|e| e.file_type().is_ok_and(|t| !t.is_symlink()))
         .map(|e| e.path())
 }
-fn read_json<T: serde::de::DeserializeOwned>(p: &Path) -> Option<T> {
+fn read_json(p: &Path) -> Option<Vec<u8>> {
     if p.metadata().ok()?.len() > 32_000_000 {
         return None;
     }
-    serde_json::from_slice(&std::fs::read(p).ok()?).ok()
+    std::fs::read(p).ok()
 }
 
 // Stream sibling data during attachment so checking a folder does not
@@ -395,11 +402,17 @@ fn telemetry(root: &Path, skip_csv: Option<&Path>) -> impl Iterator<Item = Missi
         if p.extension().is_none_or(|ext| ext != "json") || !p.is_file() {
             return None;
         }
-        let mut mission = read_json::<Mission>(&p).filter(|m| {
+        let bytes = read_json(&p)?;
+        let mut mission = serde_json::from_slice::<Mission>(&bytes).ok().filter(|m| {
             !m.samples.is_empty()
                 && m.id.starts_with("flight-")
                 && p.file_stem().and_then(|s| s.to_str()) == Some(&m.id)
         })?;
+        mission.telemetry_file = Some(SourceFile::recorded(
+            &p,
+            bytes.len() as u64,
+            cometa_core::update::sha256_hex(&bytes),
+        ));
         mission.skipped = replay::validate(&mut mission.samples);
         (!mission.samples.is_empty()).then_some(mission)
     });

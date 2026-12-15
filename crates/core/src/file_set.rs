@@ -70,7 +70,18 @@ pub fn pending(folder: &Path) -> io::Result<bool> {
     present(&folder.join(PENDING), true)
 }
 
-fn lock(folder: &Path) -> io::Result<File> {
+struct WriteLock(File);
+
+impl Drop for WriteLock {
+    fn drop(&mut self) {
+        // Closing this descriptor alone may leave the lock held by a copy
+        // inherited during a concurrent process launch. Finish the lock
+        // explicitly at the end of the critical section, also on unwind.
+        let _ = fs2::FileExt::unlock(&self.0);
+    }
+}
+
+fn lock(folder: &Path) -> io::Result<WriteLock> {
     check_path(folder, true)?;
     let path = folder.join(LOCK);
     present(&path, false)?;
@@ -82,7 +93,7 @@ fn lock(folder: &Path) -> io::Result<File> {
         .write(true)
         .open(path)?;
     fs2::FileExt::try_lock_exclusive(&f)?;
-    Ok(f)
+    Ok(WriteLock(f))
 }
 
 #[derive(Serialize, Deserialize)]
@@ -311,7 +322,10 @@ mod tests {
                             },
                         )
                     }));
-                    assert_eq!(i, cut);
+                    assert_eq!(
+                        i, cut,
+                        "first_save={first_save}, interrupted={interrupted}, result={result:?}"
+                    );
                     if interrupted {
                         assert!(result.is_err());
                         assert!(pending(root).unwrap());
@@ -362,6 +376,21 @@ mod tests {
     #[test]
     fn sighting_recovers_at_every_rename() {
         transitions(["001.png", "001-mini.png", "001.json"], Group::Sighting);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn writer_releases_its_lock_even_if_a_descriptor_copy_is_still_open() {
+        let tmp = tempfile::tempdir().unwrap();
+        let held = lock(tmp.path()).unwrap();
+        // A fork can retain an open file description until exec.
+        let _copy = held.0.try_clone().unwrap();
+        assert_eq!(
+            lock(tmp.path()).err().unwrap().kind(),
+            ErrorKind::WouldBlock
+        );
+        drop(held);
+        let _next = lock(tmp.path()).unwrap();
     }
 
     #[test]
