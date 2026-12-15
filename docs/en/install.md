@@ -2,14 +2,22 @@
 
 [Documentation](README.md) · [Castellano](../instalar.md)
 
-**New Windows installation** · Get `Cometa-Windows-x64.zip` and its `.sha256` file from the [latest release](https://github.com/josete734/cometa/releases/latest). Run the following in PowerShell in your Downloads folder.
+**New Windows installation** · Download `Cometa-Windows-x64.zip` and `Cometa-Windows-x64.zip.sha256` from the [same release](https://github.com/josete734/cometa/releases/latest). Keep their original names. Open PowerShell in the folder containing both files and paste the whole block at once.
 
 ```powershell
-$expected = (Get-Content .\Cometa-Windows-x64.zip.sha256 -TotalCount 1).Split(' ')[0]
-if ((Get-FileHash .\Cometa-Windows-x64.zip).Hash -ne $expected) { throw "Checksum mismatch" }
-Expand-Archive .\Cometa-Windows-x64.zip -DestinationPath .\Cometa
-Start-Process .\Cometa\cometa.exe
+& {
+    $ErrorActionPreference = 'Stop'
+    $folder = '.\Cometa'
+    $zip = '.\Cometa-Windows-x64.zip'
+    $expected = (Get-Content -LiteralPath "$zip.sha256" -TotalCount 1).Split(' ')[0]
+    if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) { throw 'Checksum mismatch' }
+    $dest = New-Item -ItemType Directory -Path $folder -ErrorAction Stop
+    Expand-Archive -LiteralPath $zip -DestinationPath $dest.FullName -ErrorAction Stop
+    Start-Process -FilePath (Join-Path $dest.FullName 'cometa.exe') -WorkingDirectory $dest.FullName
+}
 ```
+
+The block creates a new `Cometa` folder. If it already exists or extraction fails, the block stops before launching the app. For another copy or a retry, change `$folder` to an unused name such as `'.\Cometa-2'` and run the whole block again. Leave your existing installation intact.
 
 The portable ZIP contains the matching FFmpeg libraries and ONNX Runtime for CPU. Model weights are optional downloads inside the app. Keep the files together in a writable folder.
 
@@ -17,7 +25,7 @@ The portable ZIP contains the matching FFmpeg libraries and ONNX Runtime for CPU
 
 ## Standalone executable for existing Windows installations
 
-The Windows release includes `cometa.exe`, its SHA-256 file and a detached Ed25519 signature (`cometa.exe.sha256.sig`). Put the executable and its matching FFmpeg DLLs in the same folder.
+The Windows release includes `cometa.exe`, its SHA-256 file and a detached Ed25519 signature (`cometa.exe.sha256.sig`). For manual setup, put the executable and its matching FFmpeg DLLs together in a new folder.
 
 ### Manual setup
 
@@ -25,13 +33,17 @@ The Windows release includes `cometa.exe`, its SHA-256 file and a detached Ed255
 2. Verify the checksum in PowerShell before running the executable.
 
    ```powershell
-   $expected = ((Get-Content .\cometa.exe.sha256 -TotalCount 1) -split '\s+')[0]
-   $actual = (Get-FileHash .\cometa.exe -Algorithm SHA256).Hash
-   if ($actual -ne $expected) { throw "Checksum mismatch" }
+   & {
+       $ErrorActionPreference = 'Stop'
+       $expected = (Get-Content -LiteralPath .\cometa.exe.sha256 -TotalCount 1).Split(' ')[0]
+       $actual = (Get-FileHash -LiteralPath .\cometa.exe -Algorithm SHA256).Hash
+       if ($actual -ne $expected) { throw 'Checksum mismatch' }
+       'SHA-256 OK'
+   }
    ```
 
 3. Use the Windows x64 shared GPL build of FFmpeg pinned for the current release: the [BtbN FFmpeg 9.1 archive](https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-10-15-30/ffmpeg-n9.1-34-g0cad0744d7-win64-gpl-shared-9.1.zip). Copy the DLLs from its `bin` folder next to `cometa.exe`. The [release workflow](https://github.com/josete734/cometa/blob/main/.github/workflows/build-artifact.yml) records the archive's checksum.
-4. Run `cometa.exe --demo` to try the flight deck without hardware. The app opens fullscreen on Windows. Press **F11** to switch to a window.
+4. Run `.\cometa.exe --demo` in PowerShell from the new folder to try the flight deck without hardware. The app opens fullscreen on Windows. Press **F11** to switch to a window.
 
 Windows SmartScreen may show a prompt because the executable lacks an Authenticode signature. Both the ZIP and the EXE have an Ed25519 signature over their checksum file. Since 1.0.4 its second line identifies the release version. The updater verifies the signature and the expected file and version before replacing the EXE.
 
@@ -39,7 +51,7 @@ For a manual installation, add ONNX Runtime for CPU or its DirectML build with t
 
 ## Check the installation
 
-The release is a Windows GUI executable. Use this PowerShell command to wait for the self-test and capture its output:
+The release is a Windows GUI executable. Open PowerShell in the new folder containing `cometa.exe` and run this block to wait for the self-test and capture its output.
 
 ```powershell
 Start-Process .\cometa.exe -ArgumentList '--selftest' -Wait -NoNewWindow `
@@ -52,6 +64,8 @@ Read the individual results for video, Wi-Fi, Vision and other components. The e
 ## Update from the app
 
 Open **Settings › System › Updates** to check GitHub for a new build. If you are upgrading from 0.5.0, whose interface is in Spanish, **Actualizaciones** and **Acerca de** are directly under **Ajustes**. Since 1.0.0, the updater verifies the Ed25519 signature of the checksum file before comparing the executable with its SHA-256. A manual hash comparison alone checks file integrity. Updating and restarting are blocked during a connected flight session. The updater replaces the executable only. Use the matching DLLs if a release changes them.
+
+If the update fails, follow the ZIP instructions above with a new folder name. Keep the previous folder until you have checked the new copy.
 
 **Settings › System › About** shows the installed version, detected libraries and models, and data directories. GitHub builds also show the commit. You can turn off checks at startup under **Check at startup**.
 

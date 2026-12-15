@@ -23,6 +23,12 @@ Open **Fly in simulator** on the home screen or press **F9**. The demo starts in
 - Cometa follows your system language by default. In **F6 → System → Language** or at the bottom of the left column, choose **System** or select Spanish, English, French, German, Russian, Catalan or Simplified Chinese. The choice is saved locally. Technical log messages and release notes may still use Spanish.
 - **F9** ends the demo. Demo telemetry is simulated. The app blocks new hardware connections and sighting records in this mode. Exit the demo before trying the capture device.
 
+### Check the simulator in the 1.1.0 preview
+
+Run `cometa.exe --demo-bench 30` from the app folder for a 30-second scripted route. On Mac use `./Cometa.app/Contents/MacOS/Cometa --demo-bench 30`. The app closes when the test ends. Set `COMETA_RENDERER=cpu` to test the CPU camera explicitly.
+
+In the settings folder, `demo-bench.json` reports route time (`simulated_s`), time between the first and last images excluding pauses (`active_wall_s`) and the frame rate received by the interface (`observed_fps`). `sample_kind` tells you whether `p95_ms` measures GPU drawing or the interval between CPU images. To compare both modes, use `frame_interval_p95_ms`. A long stall advances the route by at most 250 ms. The remainder appears in `dropped_time_s`.
+
 ## Tell a guide from a detection
 
 The **GUIDE** tag marks a timed annotation. Turn on **Vision** to hide all guide boxes. Cometa ships without models. Without one, **F2 → Live** offers **Download RGB** ([YOLO26n](https://huggingface.co/flotek/yolo26n-onnx), about 5 MB) and **Open the Model store**. The first download needs internet. The video and inference stay local.
@@ -112,6 +118,12 @@ Abre **F1** para revisar el equipo, **F2** para probar los modelos y **F4** para
 4. **Esc** cierra primero el diálogo abierto; sin diálogo, abre **Pausa**: **Continuar** · **Reiniciar** · **En tierra** · **Ejemplos de visión** · **Salir de la demo**. **F9** también sale de la demo. La demo ensaya con tu geocerca real y tu configuración de mandos; lo que cambies en Ajustes durante la demo no se guarda (solo el idioma). Los avistamientos de la demo nunca se añaden al registro.
 
 ![Vídeo de humo con la etiqueta GUÍA, el minimapa y los controles de reproducción](img/field-demo.jpg)
+
+### Medir el simulador en la versión de prueba 1.1.0
+
+Desde la carpeta de la aplicación, ejecuta `cometa.exe --demo-bench 30` en Windows o `./Cometa.app/Contents/MacOS/Cometa --demo-bench 30` en Mac. La aplicación sigue un recorrido de 30 segundos y se cierra al terminar. Para probar la cámara por CPU, usa la variable de entorno `COMETA_RENDERER=cpu`.
+
+El archivo `demo-bench.json` de la carpeta de ajustes indica la duración del recorrido (`simulated_s`), el tiempo entre la primera y la última imagen sin contar pausas (`active_wall_s`) y las imágenes por segundo que recibe la interfaz (`observed_fps`). Según `sample_kind`, el percentil 95 de `p95_ms` mide el dibujo de la GPU o el intervalo entre imágenes de la CPU. Para comparar ambos modos, usa `frame_interval_p95_ms`. Si la ventana se bloquea, la ruta avanza como máximo 250 ms y el exceso se registra en `dropped_time_s`.
 
 ### Comprobación de visión
 

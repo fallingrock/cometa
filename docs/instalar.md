@@ -6,14 +6,22 @@ Esta guía corresponde a la versión actual de Cometa. Consulta las [novedades d
 
 ## Windows (Legion Go o PC)
 
-Para una primera instalación descarga `Cometa-Windows-x64.zip` y `Cometa-Windows-x64.zip.sha256` de la [última versión](https://github.com/josete734/cometa/releases/latest). Abre PowerShell en Descargas y ejecuta lo siguiente.
+Para una primera instalación descarga `Cometa-Windows-x64.zip` y `Cometa-Windows-x64.zip.sha256` de la [misma versión](https://github.com/josete734/cometa/releases/latest). Conserva sus nombres originales. Abre PowerShell en la carpeta que contiene ambos archivos y pega el bloque completo de una vez.
 
 ```powershell
-$esperado = (Get-Content .\Cometa-Windows-x64.zip.sha256 -TotalCount 1).Split(' ')[0]
-if ((Get-FileHash .\Cometa-Windows-x64.zip).Hash -ne $esperado) { throw "El SHA-256 no coincide" }
-Expand-Archive .\Cometa-Windows-x64.zip -DestinationPath .\Cometa
-Start-Process .\Cometa\cometa.exe
+& {
+    $ErrorActionPreference = 'Stop'
+    $folder = '.\Cometa'
+    $zip = '.\Cometa-Windows-x64.zip'
+    $expected = (Get-Content -LiteralPath "$zip.sha256" -TotalCount 1).Split(' ')[0]
+    if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) { throw 'El SHA-256 no coincide' }
+    $dest = New-Item -ItemType Directory -Path $folder -ErrorAction Stop
+    Expand-Archive -LiteralPath $zip -DestinationPath $dest.FullName -ErrorAction Stop
+    Start-Process -FilePath (Join-Path $dest.FullName 'cometa.exe') -WorkingDirectory $dest.FullName
+}
 ```
+
+El bloque crea una carpeta nueva llamada `Cometa`. Si ya existe o falla la extracción, el bloque se detiene antes de abrir la aplicación. Para crear otra copia o repetir el intento, cambia `$folder` por un nombre libre como `'.\Cometa-2'` y vuelve a ejecutar el bloque completo. Conserva intacta la instalación anterior.
 
 El ZIP incluye FFmpeg y ONNX Runtime para CPU. Conserva los archivos juntos en una carpeta con permiso de escritura. Puedes pasar directamente al primer arranque.
 
@@ -32,16 +40,20 @@ En la [última versión](https://github.com/josete734/cometa/releases/latest) es
 La primera línea de `.sha256` contiene `<hash>  cometa.exe`. Desde la versión 1.0.4, la segunda identifica la versión y también forma parte de la firma. Puedes comparar el hash en PowerShell desde la carpeta de la descarga.
 
 ```powershell
-$esperado = (Get-Content .\cometa.exe.sha256 -TotalCount 1).Split(' ')[0]
-$real = (Get-FileHash .\cometa.exe -Algorithm SHA256).Hash.ToLower()
-if ($real -eq $esperado) { "OK: coincide" } else { "NO COINCIDE: no lo ejecutes" }
+& {
+    $ErrorActionPreference = 'Stop'
+    $expected = (Get-Content -LiteralPath .\cometa.exe.sha256 -TotalCount 1).Split(' ')[0]
+    $actual = (Get-FileHash -LiteralPath .\cometa.exe -Algorithm SHA256).Hash
+    if ($actual -ne $expected) { throw 'El SHA-256 no coincide' }
+    'SHA-256 OK'
+}
 ```
 
 La comparación manual detecta una descarga dañada. Desde la versión 1.0.0, el actualizador también comprueba la firma Ed25519 del archivo de sumas con la clave pública integrada en Cometa. Esta firma es independiente de Authenticode de Windows.
 
 ### 3. Dejar las librerías junto al exe
 
-Si descargas solo el ejecutable necesitas estas bibliotecas junto a `cometa.exe`.
+Para la instalación manual, coloca el ejecutable y estas bibliotecas en una carpeta nueva.
 
 | Qué | Para qué | Obligatorio |
 | --- | --- | --- |
@@ -66,13 +78,13 @@ El exe no está firmado, así que Windows SmartScreen puede mostrar «Windows pr
 1. Ejecuta `cometa.exe`. En Windows abre a pantalla completa; F11 alterna.
 2. Cometa arranca en SEGURO (los sticks no llegan al dron) hasta que lo quitas a mano en esa sesión. Es el estado esperado; la única excepción es `--demo`, que no tiene dron.
 3. Si es la primera vez, sigue con [primer-vuelo.md](primer-vuelo.md) para conectar el dron.
-4. Para probar la interfaz sin dron: `cometa.exe --demo` (sesión simulada).
+4. Para probar la interfaz sin dron, ejecuta `.\cometa.exe --demo` en PowerShell desde la carpeta nueva.
 
 Cometa solo admite una instancia de la interfaz, también en `--demo` porque F9 permite volver a inicio. Una segunda copia sale con un aviso (código 3). Los modos de diagnóstico siguen disponibles.
 
 ### 6. Comprobar la instalación con `--selftest`
 
-El exe de release es de subsistema GUI: no escribe en consola salvo que redirijas la salida, y `&` en PowerShell no lo espera. Usa:
+El ejecutable de Windows usa una interfaz gráfica. Abre PowerShell en la nueva carpeta que contiene `cometa.exe` y ejecuta este bloque para esperar a que termine el autodiagnóstico y leer su salida.
 
 ```powershell
 Start-Process .\cometa.exe -ArgumentList '--selftest' -Wait -NoNewWindow `
@@ -99,7 +111,7 @@ Cuándo se bloquea: con el dron conectado o posiblemente en vuelo, los botones A
 
 Errores habituales: «GitHub limita las consultas» (espera un rato), «sin conexión con GitHub», o el hash no coincide (no se instala nada).
 
-Si la actualización no es posible, descarga el exe nuevo, verifica su SHA-256 y sustituye el anterior a mano.
+Si falla la actualización, sigue las instrucciones del ZIP con un nombre de carpeta nuevo. Conserva la carpeta anterior hasta comprobar que la nueva copia funciona.
 
 ## Compilar en macOS y Linux
 

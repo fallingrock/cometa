@@ -199,6 +199,12 @@ struct Choice {
     ext: &'static str,
 }
 
+#[cfg(test)]
+type TestDialog = (
+    &'static str,
+    futures::channel::oneshot::Receiver<Option<PathBuf>>,
+);
+
 #[derive(Default)]
 pub(super) struct Share {
     include_readings: bool,
@@ -206,6 +212,8 @@ pub(super) struct Share {
     job: Option<JoinHandle<ResultText>>,
     discard_result: bool,
     result: Option<ResultText>,
+    #[cfg(test)]
+    test_dialog: Option<TestDialog>,
 }
 
 impl Share {
@@ -272,6 +280,15 @@ impl Share {
     }
 
     fn save(&mut self, what: Export, m: Arc<Mission>, review: Arc<Review>) {
+        #[cfg(test)]
+        if let Some((expected, response)) = self.test_dialog.take() {
+            self.save_with(what, m, review, |file, ext| {
+                assert_eq!(file, expected);
+                assert_eq!(ext, expected.rsplit_once('.').unwrap().1);
+                response.map(|answer| answer.unwrap())
+            });
+            return;
+        }
         self.save_with(what, m, review, |file, ext| {
             // Start the native sheet on the UI thread. Polling its result
             // must not stall live video or the paired recorder.
@@ -884,6 +901,9 @@ mod tests {
     #[test]
     #[ignore = "requires scripts/replay-fixture.py via COMETA_REPLAY"]
     fn export_fixture() {
+        use crate::player::inspector::subtitle_track;
+        use egui::{Event, PointerButton};
+
         let input = std::path::PathBuf::from(std::env::var_os("COMETA_REPLAY").unwrap());
         let mut m = Mission::csv(&input).unwrap();
         m.attach(input.parent().unwrap());
@@ -912,28 +932,98 @@ mod tests {
             .unwrap_or_else(|| dir.path().join("review"));
         std::fs::create_dir(&out).unwrap();
         let mut panel = Share::default();
-        for (export, name, ext) in [
-            (Export::Summary { details: false }, "review", "json"),
-            (Export::Summary { details: true }, "readings", "json"),
-            (
-                Export::Subtitles {
-                    index: 0,
-                    hud: false,
-                },
-                "clean-01",
-                "srt",
-            ),
-            (
-                Export::Subtitles {
-                    index: 1,
-                    hud: true,
-                },
-                "hud-02",
-                "srt",
-            ),
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        // Drive the real controls without a window. Only the asynchronous
+        // answer from the operating system is supplied by the test.
+        let click = |panel: &mut Share, track, label: &str| {
+            let mut frame = |events| {
+                let mut output = ctx.run_ui(
+                    egui::RawInput {
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| {
+                        ui.set_width(850.);
+                        panel.show(ui, &m, &r, track);
+                    },
+                );
+                output.textures_delta.clear();
+                output.shapes.iter().find_map(|s| match &s.shape {
+                    egui::Shape::Text(txt) if txt.galley.text() == label => {
+                        Some(txt.visual_bounding_rect().center())
+                    }
+                    _ => None,
+                })
+            };
+            let pos = frame(vec![]).unwrap_or_else(|| panic!("missing control: {label}"));
+            let press = |pressed| Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            frame(vec![Event::PointerMoved(pos), press(true)]);
+            frame(vec![press(false)]);
+        };
+        let choose = |panel: &mut Share, track: Option<(usize, bool)>, expected: &'static str| {
+            let (tx, rx) = futures::channel::oneshot::channel();
+            panel.test_dialog = Some((expected, rx));
+            let label = match track {
+                None => t("Guardar JSON").to_owned(),
+                Some((index, hud)) => format!(
+                    "{} · MP4 {:02} · {}",
+                    t("Subtítulos SRT"),
+                    index + 1,
+                    if hud { "HUD" } else { t("Limpia") },
+                ),
+            };
+            click(panel, track, &label);
+            assert_eq!(panel.poll(&ctx, true), None);
+            assert!(panel.choosing.is_some() && panel.job.is_none() && panel.result.is_none());
+            tx
+        };
+        let clean = subtitle_track(&m, 3., false);
+        let gap = subtitle_track(&m, r.events[0].inspect(), true);
+        let hud = subtitle_track(&m, 18., true);
+        assert_eq!((clean, gap, hud), (Some((0, false)), None, Some((1, true))));
+        let summary = "cometa-review.json";
+        let first = "cometa-01-clean.srt";
+        let second = "cometa-02-hud.srt";
+
+        choose(&mut panel, hud, second).send(None).unwrap();
+        assert_eq!(panel.poll(&ctx, true), None);
+        assert!(panel.choosing.is_none() && panel.job.is_none() && panel.result.is_none());
+        choose(&mut panel, hud, second)
+            .send(Some(out.join("previous.srt")))
+            .unwrap();
+        assert_eq!(panel.poll(&ctx, false), None);
+        panel.finish();
+        assert!(panel.result.is_none() && std::fs::read_dir(&out).unwrap().next().is_none());
+
+        // Keep the four canonical outputs for verify_flight_review.py.
+        for (track, suggested, name, ext) in [
+            (gap, summary, "review", "json"),
+            (gap, summary, "readings", "json"),
+            (clean, first, "clean-01", "srt"),
+            (hud, second, "hud-02", "srt"),
         ] {
+            if name == "readings" {
+                click(
+                    &mut panel,
+                    gap,
+                    t("Incluir altitud, velocidad y batería en el JSON"),
+                );
+                assert!(panel.include_readings);
+            }
             let path = out.join(format!("{name}.{ext}"));
-            panel.write(export, m.clone(), r.clone(), path.clone(), ext);
+            let choice = choose(&mut panel, track, suggested);
+            choice.send(Some(out.join(name))).unwrap();
+            // For HUD close immediately after confirmation, before the next UI tick.
+            if track != hud {
+                assert_eq!(panel.poll(&ctx, true), None);
+                assert!(panel.choosing.is_none());
+            }
             panel.finish();
             assert_eq!(panel.result, Some(Ok(())));
             let s = std::fs::read_to_string(path).unwrap();
@@ -947,6 +1037,29 @@ mod tests {
                 assert_eq!(v.get("readings").is_some(), name == "readings");
             }
         }
+
+        // A Unicode choice without an extension can race another writer.
+        // Retrying with a free name must keep the original and the chosen track.
+        let stem = dir.path().join("Vídeo de prova 演示");
+        let occupied = stem.with_extension("srt");
+        choose(&mut panel, clean, first)
+            .send(Some(stem.clone()))
+            .unwrap();
+        std::fs::write(&occupied, b"keep").unwrap();
+        panel.finish();
+        assert_eq!(panel.result, Some(Err(CONFLICT)));
+        assert!(!stem.exists());
+        let retry = dir.path().join("Vídeo de prova 演示 2");
+        choose(&mut panel, hud, second)
+            .send(Some(retry.clone()))
+            .unwrap();
+        panel.finish();
+        assert_eq!(panel.result, Some(Ok(())));
+        assert_eq!(std::fs::read(&occupied).unwrap(), b"keep");
+        assert_eq!(
+            std::fs::read(retry.with_extension("srt")).unwrap(),
+            std::fs::read(out.join("hud-02.srt")).unwrap()
+        );
     }
 
     #[test]

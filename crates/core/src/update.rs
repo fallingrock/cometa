@@ -92,14 +92,21 @@ fn checked_release(release: Release, current: &str) -> UpdateState {
     }
 }
 
-/// An available release has a versioned guide in the same tag as the
-/// installer. The default guide works without a network check on startup.
-pub fn mac_install_guide(state: &UpdateState) -> String {
-    let branch = match state {
-        UpdateState::Available(release) => format!("v{}", release.version),
-        _ => "main".to_owned(),
+/// The guide on main may still install an older release. Only link to a
+/// stable tag matching the installation or an applicable update.
+pub fn mac_install_guide(state: &UpdateState) -> Option<String> {
+    mac_install_guide_for(state, crate::VERSION)
+}
+
+fn mac_install_guide_for(state: &UpdateState, installed: &str) -> Option<String> {
+    let version = match state {
+        UpdateState::Available(r) if is_newer(&r.version, installed) => r.version.as_str(),
+        _ => installed,
     };
-    format!("https://github.com/{REPO}/blob/{branch}/docs/macos.md")
+    let (major, minor, patch) = parse_version(version)?;
+    Some(format!(
+        "https://github.com/{REPO}/blob/v{major}.{minor}.{patch}/docs/macos.md"
+    ))
 }
 
 /// Respuesta de GET /repos/{REPO}/releases/latest. Nunca mezclar versiones.
@@ -815,14 +822,50 @@ mod tests {
     #[test]
     fn mac_instructions_follow_the_release_offered_in_settings() {
         let release = parse_release(&tagged_release("1.1.0")).unwrap();
+        let guide = "https://github.com/josete734/cometa/blob/v1.1.0/docs/macos.md";
+        for installed in ["1.0.4", "1.1.0-alpha.15", "1.1.0-beta.1", "1.1.0-rc.2"] {
+            let state = checked_release(release.clone(), installed);
+            assert_eq!(
+                mac_install_guide_for(&state, installed).as_deref(),
+                Some(guide)
+            );
+        }
+        let older = parse_release(&tagged_release("1.0.4")).unwrap();
+        let preview = "1.1.0-alpha.15";
+        let state = checked_release(older.clone(), preview);
+        assert_eq!(state, UpdateState::UpToDate);
+        assert_eq!(mac_install_guide_for(&state, preview), None);
+        // Even a stale offer must never point to a downgrade.
+        let stale = UpdateState::Available(older);
+        assert_eq!(mac_install_guide_for(&stale, preview), None);
         assert_eq!(
-            mac_install_guide(&UpdateState::Available(release)),
-            "https://github.com/josete734/cometa/blob/v1.1.0/docs/macos.md"
+            mac_install_guide_for(&stale, "1.1.0").as_deref(),
+            Some(guide)
         );
         assert_eq!(
-            mac_install_guide(&UpdateState::Idle),
-            "https://github.com/josete734/cometa/blob/main/docs/macos.md"
+            mac_install_guide_for(&UpdateState::Available(release), "unknown"),
+            None
         );
+    }
+
+    #[test]
+    fn mac_instructions_without_an_offer_require_an_installed_stable_tag() {
+        for state in [
+            UpdateState::Idle,
+            UpdateState::Checking,
+            UpdateState::UpToDate,
+            UpdateState::Failed("offline".into()),
+            UpdateState::Installing("1.1.0".into()),
+            UpdateState::Installed("1.1.0".into()),
+        ] {
+            assert_eq!(
+                mac_install_guide_for(&state, "1.0.4").as_deref(),
+                Some("https://github.com/josete734/cometa/blob/v1.0.4/docs/macos.md")
+            );
+            for installed in ["1.1.0-alpha.15", "1.1.0-beta.1", "1.1.0-rc.2", "unknown"] {
+                assert_eq!(mac_install_guide_for(&state, installed), None);
+            }
+        }
     }
 
     /// Offline recovery drill. Only the EXE and the two signed checksum

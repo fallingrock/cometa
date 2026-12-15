@@ -2,6 +2,16 @@
 
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.0.4.
 
+## [1.1.0-alpha.16] — Unreleased
+
+### Simulator, installation and review
+
+- The automated demo now flies the same route at different refresh rates. Its report separates GPU draw time from the rate at which the interface receives frames.
+- Mac previews only link to the installation guide for a newer stable release. The Windows installation instructions stop when the destination already exists.
+- The flight review test now uses the export buttons to check subtitle timing, cancellation and retries after a filename conflict.
+
+**En español** · El recorrido automático de la demo se mantiene al cambiar la frecuencia de refresco. El informe separa el coste de dibujo de la GPU del ritmo al que la interfaz recibe las imágenes. Las versiones de prueba de Mac solo enlazan a la guía de una estable más reciente. La instalación guiada en Windows se detiene si la carpeta ya existe. Las pruebas del reproductor usan los botones de exportación para comprobar los tiempos de los subtítulos, la cancelación y los reintentos.
+
 ## [1.1.0-alpha.15] — Unreleased
 
 ### 3D demo

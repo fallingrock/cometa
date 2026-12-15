@@ -36,14 +36,13 @@ const SHADOW_HALF_M: f32 = 260.0;
 pub const READBACK_SIZE: (u32, u32) = (960, 540);
 const READBACK_RGBA_BYTES: i32 = (READBACK_SIZE.0 * READBACK_SIZE.1 * 4) as i32;
 
-/// ¿Debe activarse el renderizador GPU? Solo con `COMETA_RENDERER=gpu` o `--demo-bench`.
+/// El banco prefiere GPU. COMETA_RENDERER=cpu permite medir la cámara alternativa.
 pub fn gpu_requested(demo_bench: bool) -> bool {
-    if demo_bench {
-        return true;
+    match std::env::var("COMETA_RENDERER").as_deref().map(str::trim) {
+        Ok(v) if v.eq_ignore_ascii_case("cpu") => false,
+        Ok(v) if v.eq_ignore_ascii_case("gpu") => true,
+        _ => demo_bench,
     }
-    std::env::var("COMETA_RENDERER")
-        .map(|v| v.trim().eq_ignore_ascii_case("gpu"))
-        .unwrap_or(false)
 }
 
 /// Escala de calidad por defecto: 75 % en Windows (Legion Go) y 100 % en macOS/Linux.
@@ -695,6 +694,12 @@ pub struct BenchReport {
     pub gpu: String,
     pub renderer: String,
     pub resolution: [u32; 2],
+    pub sample_kind: &'static str,
+    pub simulated_s: f64,
+    pub dropped_time_s: f64,
+    pub active_wall_s: f64,
+    pub observed_fps: f64,
+    pub frame_interval_p95_ms: f64,
     pub frames: usize,
     pub p50_ms: f64,
     pub p95_ms: f64,
@@ -707,33 +712,51 @@ impl BenchReport {
         gpu: String,
         renderer: String,
         resolution: [u32; 2],
-        samples_ms: &[f64],
+        render_ms: Option<&[f64]>,
+        intervals_ms: &[f64],
+        simulated_s: f64,
+        dropped_time_s: f64,
     ) -> Self {
-        let mut sorted: Vec<f64> = samples_ms
-            .iter()
-            .copied()
-            .filter(|v| v.is_finite() && *v >= 0.0)
-            .collect();
-        sorted.sort_by(f64::total_cmp);
-        let pct = |p: f64| -> f64 {
-            if sorted.is_empty() {
-                return 0.0;
-            }
-            let idx = (((sorted.len() - 1) as f64) * p).round() as usize;
-            (sorted[idx.min(sorted.len() - 1)] * 100.0).round() / 100.0
-        };
-        let max_ms = sorted
-            .last()
-            .copied()
-            .map_or(0.0, |v| (v * 100.0).round() / 100.0);
+        fn ordered(samples: &[f64]) -> Vec<f64> {
+            let mut sorted: Vec<_> = samples
+                .iter()
+                .copied()
+                .filter(|v| v.is_finite() && *v >= 0.0)
+                .collect();
+            sorted.sort_by(f64::total_cmp);
+            sorted
+        }
+        fn pct(sorted: &[f64], p: f64) -> f64 {
+            let idx = (sorted.len().saturating_sub(1) as f64 * p).round() as usize;
+            sorted.get(idx).map_or(0.0, |v| (v * 100.0).round() / 100.0)
+        }
+        let intervals = ordered(intervals_ms);
+        let render = render_ms.map(ordered);
+        let sorted = render.as_deref().unwrap_or(&intervals);
+        let active_wall_s = intervals.iter().sum::<f64>() / 1000.;
+        let max_ms = pct(sorted, 1.);
         let stalls_over_50ms = sorted.iter().filter(|&&v| v > 50.0).count();
         Self {
             gpu,
             renderer,
             resolution,
+            sample_kind: if render.is_some() {
+                "gpu_render"
+            } else {
+                "cpu_frame_interval"
+            },
+            simulated_s,
+            dropped_time_s,
+            active_wall_s,
+            observed_fps: if active_wall_s > 0. {
+                intervals.len() as f64 / active_wall_s
+            } else {
+                0.
+            },
+            frame_interval_p95_ms: pct(&intervals, 0.95),
             frames: sorted.len(),
-            p50_ms: pct(0.50),
-            p95_ms: pct(0.95),
+            p50_ms: pct(sorted, 0.50),
+            p95_ms: pct(sorted, 0.95),
             max_ms,
             stalls_over_50ms,
         }
@@ -2710,9 +2733,15 @@ mod tests {
             "AMD Radeon 780M".into(),
             "glow-msaa4x".into(),
             [1440, 900],
-            &samples,
+            Some(&samples),
+            &[100.; 10],
+            1.,
+            0.,
         );
         assert_eq!(r.frames, 10);
+        assert_eq!(r.observed_fps, 10.);
+        assert_eq!(r.frame_interval_p95_ms, 100.);
+        assert_eq!(r.sample_kind, "gpu_render");
         assert_eq!(r.stalls_over_50ms, 2);
         assert!((r.max_ms - 62.5).abs() < 1e-6);
         assert!(r.p95_ms >= 55.0);

@@ -2114,10 +2114,9 @@ fn settings_update(app: &mut CometaApp, ui: &mut Ui) {
             }
         });
         #[cfg(target_os = "macos")]
-        ui.hyperlink_to(
-            crate::i18n::t("Cómo actualizar Cometa en Mac"),
-            cometa_core::update::mac_install_guide(&state),
-        );
+        if let Some(guide) = cometa_core::update::mac_install_guide(&state) {
+            ui.hyperlink_to(crate::i18n::t("Cómo actualizar Cometa en Mac"), guide);
+        }
         let note = if !cfg!(windows) && !cfg!(target_os = "macos") {
             Some("Las releases traen el exe de Windows; aquí se compila desde el repo.")
         } else if blocked && matches!(state, UpdateState::Available(_) | UpdateState::Installed(_))
