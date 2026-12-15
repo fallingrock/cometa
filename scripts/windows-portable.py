@@ -268,20 +268,29 @@ def check_upgrade(baseline, dist, root):
         return {p.relative_to(installed): sha256(p.read_bytes()).digest()
                 for p in installed.rglob("*") if p.is_file()}
 
-    original = snapshot()
     home = root / "home"
     home.mkdir()
+    # Windows stores user models beside the executable. Use a binary marker,
+    # not an ONNX file, so the no-bundled-weights assertion remains strict.
+    models = installed / "models"
+    models.mkdir(exist_ok=True)
     profile = {
         home / "settings.json": b'{"check_updates":false,"fast_render":true}\n',
         home / "language": b"ca",
+        models / "preserve-test.bin": b"\x00Cometa model marker\xff",
     }
     for path, data in profile.items():
-        path.write_bytes(data)
+        with path.open("xb") as f:
+            f.write(data)
+    original = snapshot()
 
     def profile_intact():
-        return all(path.read_bytes() == data for path, data in profile.items())
+        return all(path.is_file() and not path.is_symlink() and path.read_bytes() == data
+                   for path, data in profile.items())
 
     exercise(installed, root, BASE_VERSION)
+    if not profile_intact():
+        raise RuntimeError("The previous version modified the test profile or models")
     # Keep the rollback copy outside the app folder. Startup can remove .old.
     backup = root / "original.exe"
     exe.rename(backup)
@@ -290,13 +299,14 @@ def check_upgrade(baseline, dist, root):
         exe.write_bytes((dist / EXE).read_bytes())
         exercise(installed, root, candidate, check_profile=True)
         if not profile_intact():
-            raise RuntimeError("The upgrade modified the test profile")
+            raise RuntimeError("The upgrade modified the test profile or models")
     finally:
         backup.replace(exe)
     exercise(installed, root, BASE_VERSION)
     if snapshot() != original or not profile_intact():
-        raise RuntimeError("Rollback failed to restore the previous package and profile")
-    print(f"EXE-only rehearsal {BASE_VERSION} -> {candidate} passed with {len(original)} restored files.")
+        raise RuntimeError("Rollback failed to restore the previous package, profile or models")
+    print(f"EXE-only rehearsal {BASE_VERSION} -> {candidate} passed with "
+          f"{len(original)} restored files including the user model marker.")
 
 
 def main():

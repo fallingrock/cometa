@@ -270,6 +270,32 @@ class ReleaseTests(unittest.TestCase):
                 exe = Path(work) / "Previous install" / release.EXE
                 self.assertEqual(exe.read_bytes(), b"MZ original")
 
+    def test_model_marker_must_survive_every_upgrade_stage(self):
+        portable = load_packager()
+        previous = self.previous_package(portable)
+        self.package("1.1.0")
+        for stage, message in [(1, "previous version"), (2, "upgrade modified"), (3, "Rollback")]:
+            for delete in (False, True):
+                with self.subTest(stage=stage, delete=delete), TemporaryDirectory() as work:
+                    seen = []
+
+                    def exercise(install, root, expected, *, check_profile=False):
+                        seen.append(expected)
+                        marker = install / "models" / "preserve-test.bin"
+                        self.assertEqual(marker.read_bytes(), b"\x00Cometa model marker\xff")
+                        if len(seen) == stage:
+                            if delete:
+                                marker.unlink()
+                            else:
+                                marker.write_bytes(b"corrupt")
+
+                    with patch.object(portable, "exercise", side_effect=exercise):
+                        with self.assertRaisesRegex(RuntimeError, message):
+                            portable.check_upgrade(previous, self.dist, Path(work))
+                    self.assertEqual(len(seen), stage)
+                    exe = Path(work) / "Previous install" / release.EXE
+                    self.assertEqual(exe.read_bytes(), b"MZ original")
+
     def test_equal_or_older_candidate_never_reaches_extraction_or_launch(self):
         portable = load_packager()
         previous = self.previous_package(portable)
