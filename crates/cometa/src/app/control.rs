@@ -202,10 +202,13 @@ impl CometaApp {
     }
 
     pub(super) fn sync_modal(&self, ctx: &egui::Context) {
-        self.controller.set_ui_modal(matches!(
-            self.input_gate(ctx),
-            Gate::Menu | Gate::Dialog | Gate::Map | Gate::Text | Gate::Window
-        ));
+        let gate = self.input_gate(ctx);
+        self.controller.set_ui_modal(
+            matches!(
+                gate,
+                Gate::Menu | Gate::Dialog | Gate::Map | Gate::Text | Gate::Window
+            ) || (gate == Gate::Modifier && !self.snapshot.pad_connected),
+        );
     }
 
     // Sample before processing shortcuts as well as when committing the result.

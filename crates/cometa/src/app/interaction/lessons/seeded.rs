@@ -1,0 +1,170 @@
+//! Headless app-level fault combinations, independent of flight drivers.
+use super::*;
+use cometa_core::sticks::NullSticks;
+
+#[test]
+fn fresh_picture_cannot_mask_expired_simulator_telemetry() {
+    let (mut app, ctx, _) = demo_app("lesson-stale-telemetry");
+    for age in [
+        None,
+        Some(30.),
+        Some(f64::NAN),
+        Some(-0.1),
+        Some(f64::INFINITY),
+    ] {
+        app.prepare_lesson(&ctx, Task::Follow);
+        advance(&mut app);
+        app.start_lesson();
+        assert!(app.guiding());
+        app.demo.as_mut().unwrap().snapshot.osd_age_s = age;
+        advance(&mut app);
+        assert!(
+            !app.guiding() && app.has_lesson(),
+            "new image, invalid telemetry age={age:?}"
+        );
+        app.prepare_lesson(&ctx, Task::Search);
+        assert!(!app.prepared_lesson(), "invalid age accepted: {age:?}");
+        app.demo.as_mut().unwrap().snapshot.osd_age_s = Some(0.);
+        advance(&mut app);
+        assert!(!app.guiding());
+    }
+}
+
+#[test]
+fn future_frame_cannot_keep_a_rehearsal_alive() {
+    let (mut app, ctx, _) = demo_app("lesson-future-frame");
+    app.prepare_lesson(&ctx, Task::Watch);
+    advance(&mut app);
+    app.start_lesson();
+    assert!(app.guiding());
+    app.last_frame_at = Some(Instant::now() + Duration::from_secs(30));
+    let now = app.demo.as_ref().unwrap().sim_at + Duration::from_millis(50);
+    app.tick_demo_at(now);
+    assert!(!app.guiding() && app.has_lesson(), "future image");
+    advance(&mut app);
+    assert!(!app.guiding());
+}
+
+// Enumerate all 511 nonempty subsets of the nine failures before changing the
+// exercise and timing. Every seed is independent of the preceding flight.
+#[test]
+fn ten_thousand_combined_app_interruptions_never_rearm() {
+    let (mut app, ctx, dir) = demo_app("lesson-combined");
+    app.controller.gamepad = Arc::new(NullSticks);
+    let mut failures = Vec::new();
+    for seed in 0..10_000_u32 {
+        let mask = seed % 511 + 1;
+        let task = [Task::Follow, Task::Watch, Task::Search][(seed / 511 % 3) as usize];
+        let jitter = [0, 5, 50, 175, 500, 1300][(seed / (511 * 3) % 6) as usize];
+        app.restart_demo(false);
+        app.prepare_lesson(&ctx, task);
+        advance(&mut app);
+        app.start_lesson();
+        assert!(app.guiding(), "invalid precondition seed={seed}");
+        for _ in 0..=(seed.wrapping_mul(2_654_435_761) >> 30) {
+            advance(&mut app);
+        }
+        assert!(app.guiding(), "stopped before fault seed={seed}");
+        app.window_focused = mask & 1 == 0;
+        if mask & 2 != 0 {
+            app.apply_pad_reading(Some(pad_reading(Some(1), 0., XINPUT_A)), false, &ctx);
+        }
+        if mask & 4 != 0 {
+            app.last_frame_at = Some(Instant::now() - Duration::from_secs(2));
+        }
+        if mask & 8 != 0 {
+            app.demo.as_mut().unwrap().snapshot.home = None;
+        }
+        if mask & 16 != 0 {
+            app.key_axes[2] = 0.7;
+        }
+        app.demo_paused = mask & 32 != 0;
+        app.menu_open = mask & 64 != 0;
+        let demo = app.demo.as_mut().unwrap();
+        if mask & 128 != 0 {
+            demo.snapshot.osd_age_s = Some(30.);
+        }
+        let now = if mask & 256 != 0 {
+            demo.sim_at - Duration::from_millis(jitter + 1)
+        } else {
+            demo.sim_at + Duration::from_millis(jitter)
+        };
+        app.tick_demo_at(now);
+        let stopped = !app.guiding() && app.has_lesson() && !app.prepared_lesson();
+
+        app.window_focused = true;
+        app.menu_open = false;
+        app.demo_paused = false;
+        app.key_axes = [0.; 5];
+        app.demo.as_mut().unwrap().snapshot.home = app.snapshot.home;
+        app.demo.as_mut().unwrap().snapshot.osd_age_s = Some(0.);
+        if mask & 2 != 0 {
+            app.apply_pad_reading(None, false, &ctx);
+        }
+        advance(&mut app);
+        advance(&mut app);
+        // Replay an old confirmation after all sources recovered.
+        key(&mut app, &ctx, Key::Enter);
+        advance(&mut app);
+        if !stopped
+            || app.guiding()
+            || app.prepared_lesson()
+            || !app.has_lesson()
+            || app.controller.shared().is_some()
+        {
+            failures.push((seed, mask, task, jitter));
+        }
+    }
+    drop(app);
+    let _ = std::fs::remove_dir_all(dir);
+    assert!(failures.is_empty(), "seed,mask,task,dt_ms: {failures:?}");
+}
+
+#[test]
+fn dropping_one_simulator_cannot_carry_its_pending_start_or_replay_into_another() {
+    let (mut first, ctx, dir) = demo_app("lesson-drop");
+    let (mut other, second_ctx, other_dir) = demo_app("lesson-independent");
+    other.prepare_lesson(&second_ctx, Task::Watch);
+    advance(&mut other);
+    other.start_lesson();
+    assert_eq!(other.guide_label(), Some("Vigilar"));
+    let other_pose = other.demo.as_ref().unwrap().sim.pose();
+    first.prepare_lesson(&ctx, Task::Follow);
+    advance(&mut first);
+    first.start_lesson();
+    advance(&mut first);
+    assert_eq!(first.guide_label(), Some("Sígueme"));
+    first.stop_lesson(LessonEnd::Manual);
+    first.prepare_lesson(&ctx, Task::Search);
+    assert!(first.has_lesson() && first.prepared_lesson());
+    // Drop without sending F9, then recreate the app with the same settings.
+    drop(first);
+    drop(ctx);
+    let (mut fresh, new_ctx, same_dir) = demo_app("lesson-drop");
+    assert_eq!(dir, same_dir);
+    key(&mut fresh, &new_ctx, Key::Enter);
+    advance(&mut fresh);
+    assert!(!fresh.guiding() && !fresh.prepared_lesson() && !fresh.has_lesson());
+    assert!(fresh.controller.shared().is_none() && other.controller.shared().is_none());
+    fresh.prepare_lesson(&new_ctx, Task::Search);
+    advance(&mut fresh);
+    fresh.start_lesson();
+    assert!(fresh.guiding());
+    drop(fresh);
+    drop(new_ctx);
+    let (mut reopened, reopened_ctx, _) = demo_app("lesson-drop");
+    key(&mut reopened, &reopened_ctx, Key::Enter);
+    advance(&mut reopened);
+    assert!(!reopened.guiding() && !reopened.prepared_lesson() && !reopened.has_lesson());
+    assert!(reopened.controller.shared().is_none());
+    assert_eq!(
+        other.demo.as_ref().unwrap().sim.pose().time,
+        other_pose.time
+    );
+    advance(&mut other);
+    assert_eq!(other.guide_label(), Some("Vigilar"));
+    drop((reopened, other));
+    for d in [dir, other_dir] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}

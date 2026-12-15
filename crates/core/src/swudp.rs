@@ -171,6 +171,13 @@ struct Retained {
     neutralized: bool,
 }
 
+/// Lo único que el transporte puede volver a enviar para una secuencia.
+enum Retry<'a> {
+    Original,
+    NeutralSticks(&'a [u8]),
+    Keepalive(&'a [u8]),
+}
+
 /// Sesión SWUDP fiable con ventana de 16 bits segura ante wrap.
 /// Un solo hilo dueño (el de sesión); la UI habla con la sesión, no con el Link.
 pub struct Link {
@@ -575,21 +582,22 @@ impl Link {
 
     /// Envía una trama DUML en un type-5 respetando la ventana RX del dron.
     pub fn send(&mut self, duml: &[u8], critical: bool) -> Option<u16> {
-        self.send_with_retry(duml, critical, None)
+        self.send_with_retry(duml, critical, Retry::Original)
     }
 
-    /// Keep a safe replacement for a transient sample. Discrete and critical
-    /// commands use send() and retain their original bytes for retransmission.
+    /// Una muestra de sticks atrasada se sustituye por neutro.
     pub(crate) fn send_sample(&mut self, duml: &[u8], neutral: &[u8]) -> Option<u16> {
-        self.send_with_retry(duml, false, Some(neutral))
+        self.send_with_retry(duml, false, Retry::NeutralSticks(neutral))
     }
 
-    fn send_with_retry(
-        &mut self,
-        duml: &[u8],
-        critical: bool,
-        retry: Option<&[u8]>,
-    ) -> Option<u16> {
+    /// Si la orden requiere revalidación, el motor es el único que puede
+    /// repetirla. Con la ventana llena debe revalidar antes de enviar. Para
+    /// reparar un hueco de secuencia solo conservamos el keepalive.
+    pub(crate) fn send_once(&mut self, duml: &[u8], keepalive: &[u8]) -> Option<u16> {
+        self.send_with_retry(duml, false, Retry::Keepalive(keepalive))
+    }
+
+    fn send_with_retry(&mut self, duml: &[u8], critical: bool, retry: Retry<'_>) -> Option<u16> {
         self.sock.as_ref()?;
         if self.ahead() > Self::WINDOW {
             if !critical {
@@ -619,13 +627,15 @@ impl Link {
         let seq = self.seq;
         let packet_len = pkt.len();
         let retained = match retry {
-            Some(frame) => type5(self.session, seq, self.send_start, self.ctr, frame),
-            None => pkt,
+            Retry::Original => pkt,
+            Retry::NeutralSticks(frame) | Retry::Keepalive(frame) => {
+                type5(self.session, seq, self.send_start, self.ctr, frame)
+            }
         };
         self.sent.push_back(Retained {
             seq,
             packet: retained,
-            neutralized: retry.is_some(),
+            neutralized: matches!(retry, Retry::NeutralSticks(_)),
         });
         self.seq = self.seq.wrapping_add(8);
         self.ctr = self.ctr.wrapping_add(1);
@@ -1046,8 +1056,11 @@ mod tests {
         let original = recv();
         let second = link.send(b"command", true).unwrap();
         let command = recv();
-        assert_eq!((first, second), (0xfff8, 0));
-        // Receiver loses both outgoing samples and expects the first real
+        let third = link.send_once(b"once", b"keepalive").unwrap();
+        let single = recv();
+        assert_eq!(&single[20..], b"once");
+        assert_eq!((first, second, third), (0xfff8, 0, 8));
+        // Receiver loses all three outgoing packets and expects the first real
         // sequence after the SYN. No one has moved the cursor by hand.
         assert!(!link.retransmit_if_stuck(0.));
         assert!(link.retransmit_if_stuck(0.));
@@ -1066,8 +1079,14 @@ mod tests {
         assert!(link.retransmit_if_stuck(0.));
         assert_eq!(recv(), command);
         link.note(&ack(second));
+        assert!(!link.retransmit_if_stuck(0.));
+        assert!(link.retransmit_if_stuck(0.));
+        let filler = recv();
+        assert_eq!(parse_datagram(&filler).unwrap().seq, third);
+        assert_eq!(&filler[20..], b"keepalive");
+        link.note(&ack(third));
         assert_eq!(link.ahead(), 0);
-        assert_eq!((link.retransmits, link.neutral_retries), (2, 1));
+        assert_eq!((link.retransmits, link.neutral_retries), (3, 1));
         assert!(!link.retransmit_if_stuck(0.));
         assert!(!link.retransmit_if_stuck(0.));
     }

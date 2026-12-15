@@ -688,6 +688,9 @@ pub fn preflight_block_with_options(
     if snap.dry {
         return Some("SEGURO activo: quítalo para despegar".into());
     }
+    if snap.landing_active {
+        return Some("Despegue bloqueado: aterrizaje en curso".into());
+    }
     if snap.awaiting_neutral {
         return Some("Centra sticks y suelta botones (0,25 s de neutro)".into());
     }
@@ -1052,6 +1055,11 @@ mod tests {
     fn preflight_blocks_without_essentials() {
         let mut s = demo_snapshot();
         assert_eq!(preflight_block(&s), None);
+        s.landing_active = true;
+        assert!(
+            matches!(takeoff_gate(&s,&Settings::default()), TakeoffGate::Blocked(why) if why.contains("aterrizaje"))
+        );
+        s.landing_active = false;
         s.dry = true;
         assert!(preflight_block(&s).unwrap().contains("SEGURO"));
         s.dry = false;

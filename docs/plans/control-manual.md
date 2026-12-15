@@ -13,11 +13,15 @@
 | Entrada del teclado caducada o cambio de fuente | Podía continuar una intención anterior. | Al caducar la muestra de teclado a los 250 ms se invalida la dirección anterior. Dos direcciones opuestas no cuentan como soltar todas las teclas. |
 | Vídeo entrante mientras se detiene el progreso del envío | Se fuerza la saturación de la cola del emisor local. | Llegan seis paquetes de vídeo sintético. De siete intentos de control, seis salen y uno se descarta. El indicador registra la cola llena. Recuperar el progreso no reactiva la dirección mantenida. |
 | Indicador de mandos tras un error | El pie trataba la última muestra como un envío válido incluso al rechazarla. | El pie y el visor comparten el motivo. Durante un fallo o una muestra vencida se dejan de dibujar ejes antiguos. Abrir F3 conserva tanto el motivo como el contexto del menú. |
-| Retransmisión pendiente | Una muestra de control anterior podía repetirse después de soltar. | El receptor local recibe una muestra neutra en el reintento. Los reintentos de órdenes discretas, incluido aterrizaje, conservan su contenido. |
+| Retransmisión pendiente | Una muestra de control anterior podía repetirse después de soltar. | El receptor local recibe una muestra neutra en el reintento. El aterrizaje conserva su contenido. El despegue tiene un tratamiento específico. |
+| Esc y otra tecla en el mismo ciclo | Al cerrar un diálogo con Esc y L, se encolaba también un aterrizaje. | Esc consume la acción de cierre en ambos órdenes. Se comprueban también F, T y Tab en capas distintas. |
+| Despegue con origen ausente o GPS inestable | Algunas rutas del motor aceptaban el umbral mínimo aunque faltase el configurado. | Se comprueban origen, número de satélites y tiempo estable al encolar, al procesar y en los reintentos. La excepción sin GPS requiere confirmación específica en pantalla. El mando por sí solo no la concede. |
+| Permiso de teclado interrumpido | El despegue podía seguir pendiente después de perder el foco. | En 14 casos se comprueban la muestra reciente, la ventana, las teclas físicas y su liberación antes del primer envío y durante los reintentos. Una interrupción exige repetir la confirmación. |
+| Cancelación con una entrega aún pendiente en UDP | Un receptor sintético recibió otra orden de despegue después de perder el origen. | En el mismo escenario pasa de una repetición a cero. Si la ventana está llena se vuelve a revisar el estado antes de enviar. Para reparar el hueco de secuencia se usa una consulta de vídeo. |
 | Datos de otra sesión o progreso antiguo | Un paquete ajeno podía renovar la antigüedad del enlace. | Se ignora sin modificar el reloj de recepción. Se prueban la primera secuencia, el desbordamiento del contador y las colas mixtas. |
 | Calidad oscilante y pitidos | El vídeo podía degradar el indicador combinado de enlace. | Se registran motivos distintos para vídeo, enlace degradado y falta de respuesta. Las oscilaciones breves no reinician el sonido de forma continua. La pérdida de respuesta tiene prioridad. |
 
-La prueba de transporte comprueba los datagramas en el receptor de ensayo. Sigue pendiente determinar cómo trata cada firmware las retransmisiones con la misma secuencia. Ni el progreso del transporte ni un envío local demuestran ejecución física.
+Las pruebas de transporte inspeccionan los datagramas en el receptor local. Cancelar un intento impide envíos posteriores de la aplicación. Un datagrama que ya ha salido puede estar en tránsito. Sigue pendiente determinar cómo trata cada firmware las retransmisiones con la misma secuencia. Ni el progreso del transporte ni un envío local demuestran ejecución física.
 
 ## Cómo interpretar F3
 
@@ -34,7 +38,9 @@ Desde la raíz del proyecto, con las dependencias de desarrollo instaladas, ejec
 
 ```sh
 cargo test --locked -p cometa --bin cometa -- app::interaction::controls:: app::alerts::
-cargo test --locked -p cometa-core --lib -- p0_ swudp::tests::
+cargo test --locked -p cometa --bin cometa -- neo_keyboard_takeoff sighting_feedback sightings_require_fresh
+cargo test --locked -p cometa-core --lib -- drivers::neo::tests:: swudp::tests::
+cargo test --locked -p cometa-core --test e2e_loopback
 cargo test --locked -p cometa-core --lib -- encounters:: frozen_capture
 cargo test --locked -p cometa --bin cometa -- lessons:: guide_replay:: hiker_uses
 cargo test --locked -p cometa-core --lib -- demo_guide::
@@ -44,14 +50,48 @@ cargo test --locked -p cometa-core --lib -- demo_guide::
 
 ## Interrupción del simulador
 
-La prueba de interfaz entregó 300 pulsaciones sintéticas de Espacio a egui, 100 por maniobra. En las 300, la guía se detuvo durante el mismo ciclo de entrada y siguió detenida al avanzar el simulador. Se comprobó que no existía sesión de control de hardware.
+Se entregaron 600 pulsaciones de Espacio a egui, 100 por maniobra en dos condiciones. En todos los casos la guía se detuvo durante el mismo ciclo de entrada. Mantener o soltar la tecla no reactivó el ejercicio. Ninguna instancia tenía sesión de control de hardware.
 
-En una ejecución de depuración aislada en macOS, el tiempo desde la entrega del evento hasta la comprobación de parada fue de 0,026 ms en el percentil 50, 0,029 ms en el 95 y 0,039 ms en el 99. El máximo fue 0,154 ms. Faltan la cola del sistema operativo, la presentación del fotograma, las pruebas bajo carga sostenida y cualquier tramo de radio. Esta medición solo cubre la función local.
+| Condición en macOS, compilación de depuración | p50 | p95 | p99 | Máximo | Sin respuesta |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Simulador CPU | 0,028 ms | 0,040 ms | 0,058 ms | 0,120 ms | 0 de 300 |
+| Simulador CPU con preprocesado concurrente de Visión | 0,028 ms | 0,052 ms | 0,105 ms | 0,139 ms | 0 de 300 |
+
+El intervalo empieza al entregar el evento a egui y termina al comprobar la retirada de la guía. La segunda ejecución hizo cuatro pasadas de preprocesado sobre imágenes sintéticas RGB de 640 × 360 a 320 × 320. Quedan fuera la cola del sistema operativo, la presentación en pantalla, la inferencia completa, el rendimiento sostenido, la radio y la respuesta física.
+
+### Fallos combinados
+
+Las [pruebas de sesión](../../crates/cometa/src/app/interaction/lessons/seeded.rs) recorren 10.000 secuencias reproducibles en la interfaz, además de las del motor de simulación. Se cubren las 511 combinaciones no vacías de nueve interrupciones, tres ejercicios y seis intervalos. Los fallos incluyen pérdida de foco, cambio de mando, imagen caducada, falta de origen, intervención manual, pausa, menú, telemetría antigua y reloj regresivo.
+
+Dos casos fallaron al incorporarlos. Una imagen reciente podía ocultar la caducidad de la telemetría, y una fecha futura se interpretaba como imagen reciente. Ambos interrumpen la guía. En la repetición de los 10.000 casos hubo cero reanudaciones espontáneas. Pruebas separadas cubren dos sesiones independientes, la recreación de la aplicación y telemetría ausente, negativa o no finita. Siguen fuera el cierre forzoso del proceso, el firmware y las colas de radio.
 
 ```sh
-cargo test --locked -p cometa --bin cometa repeated_space_takeovers -- --nocapture
+cargo test --locked -p cometa --bin cometa repeated_space_takeovers -- --nocapture --test-threads=1
+cargo test --locked -p cometa --bin cometa lessons::seeded:: -- --test-threads=1
 ```
 
-## Límites de la revisión
+## Vídeo y Visión
 
-Se comprobó la aplicación compilada en macOS Apple Silicon, en una carpeta de prueba con firma local. Para Windows se comprobó la compilación de los módulos de audio, transporte SWUDP, encuentros y calidad del enlace para x86-64 MSVC. La compilación completa quedó bloqueada por la falta del SDK de Windows. Faltan la ejecución en Windows y Legion Go, la validación con los periféricos de destino y la comparación con el diagnóstico original si está disponible. Conservar el bloqueo de publicación de este recorrido hasta revisar esa evidencia. No pedir al piloto que repita el incidente en vuelo.
+Se generaron dos secuencias HEVC de 4 s a 20 imágenes por segundo con el clip de fauna incluido y el modelo YOLO26n RGB verificado. La compilación optimizada para Apple Silicon usó CPU. En los dos casos se preservó el flujo original y se grabaron los 80 pares de imágenes, sin errores de decodificación ni descartes. Los dos ensayos tienen distinta frecuencia de lectura del visor.
+
+| Inicio y lectura del visor | Primera imagen durante la grabación | Pares sin instantánea del visor | Pares con marcas |
+| --- | ---: | ---: | ---: |
+| En frío, cada 50 ms | 60 ms | 68 de 80 | 10 de 80 |
+| Vídeo ya en marcha, cada 16 ms | 24 ms | 0 de 80 | 78 de 80 |
+
+Las imágenes recuperadas sin instantánea del visor no reciben telemetría ni detecciones inventadas. La diferencia entre ambas series no permite atribuirla solo al arranque. Estas comprobaciones son independientes del [ensayo de avisos por escena](../vision.md#ensayo-local-con-el-vídeo-incluido). No reproducen la sesión de campo.
+
+Con el modelo de referencia en una carpeta temporal de modelos y ONNX Runtime disponible, las pruebas se pueden repetir en un entorno aislado.
+
+```sh
+(
+  set -e
+  base=$(mktemp -d)
+  export COMETA_NO_AUDIO=1 COMETA_HOME="$base/home" COMETA_FLIGHTS="$base/flights"
+  export COMETA_MODELS_DIR="$base/models" ORT_DYLIB_PATH="/ruta/a/onnxruntime"
+  mkdir -p "$COMETA_HOME" "$COMETA_FLIGHTS" "$COMETA_MODELS_DIR"
+  cp /ruta/a/yolo26n-coco.onnx "$COMETA_MODELS_DIR/"
+  cargo test --release --locked -p cometa --bin cometa -- --ignored --nocapture --test-threads=1 rgb_model_on_bison_clip local_hevc_dual_recording
+  python3 -B scripts/verify_flight_review.py --seconds 45
+)
+```

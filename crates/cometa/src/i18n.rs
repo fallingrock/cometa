@@ -341,6 +341,30 @@ mod tests {
     }
 
     #[test]
+    fn preflight_and_vision_feedback_translate_each_component() {
+        for (lang, (tag, _)) in LANGS.iter().enumerate().skip(1) {
+            for source in [
+                "Despegue bloqueado: aterrizaje en curso",
+                "Despegue cancelado: se ha perdido el enlace",
+                "GPS débil: 7 sats (necesarios 12 estables 10 s)",
+                "sin GPS se despega desde la pantalla",
+                "Despegue bloqueado: batería insuficiente (8% ≤ 12%)",
+                "VISIÓN: 2 avistamientos",
+                "Sin almacén de avistamientos",
+                "No se pudo guardar el avistamiento",
+                "Telemetría del simulador no disponible",
+            ] {
+                assert_ne!(translate(source, lang), source, "{tag} {source}");
+            }
+            let gps = translate("GPS débil: 7 sats (necesarios 12 estables 10 s)", lang);
+            assert!(
+                ["7", "12", "10"].iter().all(|field| gps.contains(field)),
+                "{tag} {gps}"
+            );
+        }
+    }
+
+    #[test]
     fn all_rows_are_complete_and_keep_fields() {
         let mut seen = std::collections::HashSet::new();
         for row in UI.lines().skip(1) {

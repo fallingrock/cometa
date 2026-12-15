@@ -23,6 +23,7 @@ pub const CONFIRM_HITS: usize = 3;
 pub struct FrameMetadata {
     pub pos: Option<(f64, f64)>,
     pub height_m: Option<f64>,
+    pub captured_at: std::time::Instant,
     pub received_at: SystemTime,
 }
 
@@ -36,6 +37,7 @@ pub struct EncounterEvent {
     pub best_conf: f64,
     pub pos: Option<(f64, f64)>,
     pub height_m: Option<f64>,
+    pub captured_at: std::time::Instant,
     pub received_at: SystemTime,
     pub ts: f64,
     /// El frame que confirmó el avistamiento (RGB24, w×h×3).
@@ -57,7 +59,7 @@ struct Track {
 #[derive(Debug)]
 struct Closed {
     id: u64,
-    class: f64,
+    last_box: Box,
     pos: Option<(f64, f64)>,
     ts: f64,
 }
@@ -72,22 +74,36 @@ pub fn haversine_m(a: (f64, f64), b: (f64, f64)) -> f64 {
 }
 
 fn iou(a: Box, b: Box) -> f64 {
+    overlap(a, b).0
+}
+
+/// Intersection over union, then intersection over the smaller area.
+fn overlap(a: Box, b: Box) -> (f64, f64) {
     let (ax1, ay1, ax2, ay2) = (a[0], a[1], a[2], a[3]);
     let (bx1, by1, bx2, by2) = (b[0], b[1], b[2], b[3]);
     let (ix1, iy1) = (ax1.max(bx1), ay1.max(by1));
     let (ix2, iy2) = (ax2.min(bx2), ay2.min(by2));
     if ix2 <= ix1 || iy2 <= iy1 {
-        return 0.0;
+        return (0., 0.);
     }
     let inter = (ix2 - ix1) * (iy2 - iy1);
     let area_a = (ax2 - ax1) * (ay2 - ay1);
     let area_b = (bx2 - bx1) * (by2 - by1);
     let union = area_a + area_b - inter;
-    if union > 0.0 {
-        inter / union
+    if union > 0.0 && area_a.min(area_b) > 0. {
+        (inter / union, inter / area_a.min(area_b))
     } else {
-        0.0
+        (0., 0.)
     }
+}
+
+fn duplicate(a: Box, b: Box) -> bool {
+    if a[5] != b[5] {
+        return false;
+    }
+    let (iou, inside) = overlap(a, b);
+    // A close pair of neighbours can overlap without one enclosing the other.
+    iou >= 0.80 || (iou >= 0.50 && inside >= 0.85)
 }
 
 fn center(box_: Box) -> (f64, f64) {
@@ -104,7 +120,7 @@ fn diag(box_: Box) -> f64 {
     (box_[2] - box_[0]).hypot(box_[3] - box_[1])
 }
 
-/// 3 de 5 por `seq`, gracia 8 s y fusión a < 15 m y < 90 s de un encuentro cerrado.
+/// 3 de 5 por `seq`, gracia 8 s y fusión a ≤ 15 m y ≤ 90 s de un encuentro cerrado.
 #[derive(Debug)]
 pub struct EncounterTracker {
     pub grace_s: f64,
@@ -151,6 +167,7 @@ impl EncounterTracker {
         let metadata = FrameMetadata {
             pos,
             height_m: None,
+            captured_at: std::time::Instant::now(),
             received_at: SystemTime::now(),
         };
         self.update_frame(seq, boxes, metadata, rgb, w, h, now)
@@ -179,7 +196,7 @@ impl EncounterTracker {
                 if track.confirmed {
                     self.closed.push(Closed {
                         id: track.id,
-                        class: track.last_box[5],
+                        last_box: track.last_box,
                         pos: track.pos,
                         ts: track.last_ts,
                     });
@@ -190,11 +207,16 @@ impl EncounterTracker {
         }
         self.tracks = alive;
         let merge_s = self.merge_s;
-        self.closed.retain(|c| now - c.ts <= merge_s * 2.0);
+        self.closed.retain(|c| now - c.ts <= merge_s);
         let pos = metadata.pos;
         let mut used: Vec<u64> = Vec::new();
         let mut matched: Vec<(usize, usize)> = Vec::new(); // (índice de caja, índice de track)
-        for (bi, &box_) in boxes.iter().enumerate() {
+                                                           // Preserve the caller's indices while making the best candidate win,
+                                                           // even when a weaker duplicate comes first from another model.
+        let mut order: Vec<_> = (0..boxes.len()).collect();
+        order.sort_by(|&a, &b| boxes[b][4].total_cmp(&boxes[a][4]));
+        for bi in order {
+            let box_ = boxes[bi];
             if !box_.iter().all(|v| v.is_finite())
                 || box_[0] >= box_[2]
                 || box_[1] >= box_[3]
@@ -205,10 +227,7 @@ impl EncounterTracker {
                 continue;
             }
             // Two models may emit the very same box for a single animal.
-            if matched
-                .iter()
-                .any(|&(idx, _)| boxes[idx][5] == box_[5] && iou(boxes[idx], box_) >= 0.95)
-            {
+            if matched.iter().any(|&(idx, _)| duplicate(boxes[idx], box_)) {
                 continue;
             }
             let ti = match self.associate(box_, &used) {
@@ -242,39 +261,26 @@ impl EncounterTracker {
             matched.push((bi, ti));
         }
 
+        let reopened = self.reopen(&matched, seq, pos);
         let mut events: Vec<EncounterEvent> = Vec::new();
         let mut confirmed_idx: BTreeSet<usize> = BTreeSet::new();
         for (bi, ti) in matched {
             let track = &mut self.tracks[ti];
             if !track.confirmed && hits(track, seq) >= CONFIRM_HITS {
                 track.confirmed = true;
-                let mut kind = "new";
-                let mut encounter_id = track.id;
-                // A previous fix may help track an encounter, but it does not
-                // locate the image that confirmed this sighting.
-                if let Some(p) = pos {
-                    for closed in self.closed.iter_mut() {
-                        let Some(cp) = closed.pos else { continue };
-                        if closed.class == track.last_box[5]
-                            && now - closed.ts <= self.merge_s
-                            && haversine_m(p, cp) <= self.merge_m
-                        {
-                            kind = "merge";
-                            encounter_id = closed.id;
-                            closed.ts = now;
-                            closed.pos = Some(p);
-                            break;
-                        }
-                    }
-                }
                 events.push(EncounterEvent {
-                    kind,
-                    encounter_id,
+                    kind: if reopened.contains(&track.id) {
+                        "merge"
+                    } else {
+                        "new"
+                    },
+                    encounter_id: track.id,
                     seq,
                     boxes: vec![boxes[bi]],
                     best_conf: boxes[bi][4],
                     pos,
                     height_m: metadata.height_m,
+                    captured_at: metadata.captured_at,
                     received_at: metadata.received_at,
                     ts: now,
                     rgb: rgb.clone(),
@@ -305,6 +311,72 @@ fn hits(track: &Track, seq: u64) -> usize {
 }
 
 impl EncounterTracker {
+    // The GPS fix belongs to the camera and is common to every box in this
+    // frame. Match each closed encounter at most once and return its ID to
+    // the live track until that track closes again.
+    fn reopen(
+        &mut self,
+        matched: &[(usize, usize)],
+        seq: u64,
+        pos: Option<(f64, f64)>,
+    ) -> BTreeSet<u64> {
+        let mut reopened = BTreeSet::new();
+        let Some(p) = pos else { return reopened };
+        if self.closed.is_empty() {
+            return reopened;
+        }
+        let mut pending = matched
+            .iter()
+            .map(|&(_, ti)| ti)
+            .filter(|&ti| {
+                let t = &self.tracks[ti];
+                !t.confirmed && hits(t, seq) >= CONFIRM_HITS
+            })
+            .collect::<Vec<_>>();
+        if pending.is_empty() {
+            return reopened;
+        }
+        // Prefer the closest available fix. Break ties using box proximity
+        // rather than the order in which the detector returned the boxes.
+        let closest = |old: &Closed, tracks: &[Track], pending: &[usize]| {
+            pending
+                .iter()
+                .enumerate()
+                .filter_map(|(i, &ti)| {
+                    let b = tracks[ti].last_box;
+                    (b[5] == old.last_box[5]).then(|| (i, center_dist(b, old.last_box)))
+                })
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+        };
+        let mut candidates = self
+            .closed
+            .iter()
+            .filter_map(|old| {
+                let distance = haversine_m(p, old.pos?);
+                if distance > self.merge_m || !distance.is_finite() {
+                    return None;
+                }
+                Some((old, distance, closest(old, &self.tracks, &pending)?.1))
+            })
+            .collect::<Vec<_>>();
+        candidates.sort_by(|a, b| {
+            a.1.total_cmp(&b.1)
+                .then_with(|| a.2.total_cmp(&b.2))
+                .then_with(|| b.0.ts.total_cmp(&a.0.ts))
+        });
+        for (old, _, _) in candidates {
+            if let Some((i, _)) = closest(old, &self.tracks, &pending) {
+                self.tracks[pending.swap_remove(i)].id = old.id;
+                reopened.insert(old.id);
+                if pending.is_empty() {
+                    break;
+                }
+            }
+        }
+        self.closed.retain(|old| !reopened.contains(&old.id));
+        reopened
+    }
+
     fn associate(&mut self, box_: Box, used: &[u64]) -> Option<usize> {
         let mut best: Option<usize> = None;
         let mut best_iou = 0.3;
@@ -326,8 +398,15 @@ impl EncounterTracker {
             if track.last_box[5] != box_[5] || used.contains(&track.id) {
                 continue;
             }
+            // After a cut, an unrelated detection can share the previous
+            // center. A large change of scale needs its own confirmation.
+            let (old, new) = (diag(track.last_box), diag(box_));
+            let smaller = old.min(new);
+            if smaller * 2. < old.max(new) {
+                continue;
+            }
             let dist = center_dist(box_, track.last_box);
-            if dist <= 0.75 * diag(track.last_box) && dist < best_dist {
+            if dist <= 0.75 * smaller && dist < best_dist {
                 best = Some(ti);
                 best_dist = dist;
             }
@@ -354,6 +433,76 @@ mod tests {
         now: f64,
     ) -> (Vec<EncounterEvent>, BTreeSet<usize>) {
         t.update(seq, boxes, pos, Arc::new(vec![b'A']), 100, 100, now)
+    }
+
+    #[test]
+    fn nested_and_nearly_identical_boxes_keep_the_strongest_vote_and_original_index() {
+        for duplicate in [[32., 1., 99., 100., 0.6, 0.], [2., 2., 102., 102., 0.6, 0.]] {
+            let mut tracker = EncounterTracker::new();
+            for seq in 1..=3 {
+                let whole = box_(0., 0., 0.9, 100.);
+                let (events, indices) = feed(
+                    &mut tracker,
+                    seq,
+                    &[duplicate, whole],
+                    None,
+                    seq as f64 / 12.,
+                );
+                if seq == 3 {
+                    assert_eq!(events.len(), 1);
+                    assert_eq!(events[0].boxes, [whole]);
+                    assert_eq!(indices, BTreeSet::from([1]));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn overlapping_neighbors_and_different_classes_still_confirm_separately() {
+        let mut tracker = EncounterTracker::new();
+        let a = box_(0., 0., 0.9, 100.);
+        let b = box_(22., 0., 0.7, 100.);
+        let mut c = a;
+        c[5] = 1.;
+        for seq in 1..=3 {
+            let (events, indices) = feed(&mut tracker, seq, &[a, b, c], None, seq as f64 / 12.);
+            if seq == 3 {
+                assert_eq!(events.len(), 3);
+                assert_eq!(indices, BTreeSet::from([0, 1, 2]));
+            }
+        }
+    }
+
+    #[test]
+    fn a_new_scale_after_a_gap_cannot_inherit_a_previous_confirmation() {
+        let mut tracker = EncounterTracker::new();
+        for seq in 1..=3 {
+            feed(
+                &mut tracker,
+                seq,
+                &[box_(35., 35., 0.6, 30.)],
+                None,
+                seq as f64 / 12.,
+            );
+        }
+        for seq in 4..=8 {
+            feed(&mut tracker, seq, &[], None, seq as f64 / 12.);
+        }
+        for seq in 9..=11 {
+            let (events, idx) = feed(
+                &mut tracker,
+                seq,
+                &[box_(0., 0., 0.85, 100.)],
+                None,
+                seq as f64 / 12.,
+            );
+            if seq < 11 {
+                assert!(events.is_empty() && idx.is_empty());
+            } else {
+                assert_eq!(events.len(), 1);
+                assert_eq!(events[0].kind, "new");
+            }
+        }
     }
 
     #[test]
@@ -570,6 +719,98 @@ mod tests {
         }
         assert_eq!(events.len(), 2);
         assert_ne!(events[0].encounter_id, events[1].encounter_id);
+    }
+
+    fn confirm_at(
+        t: &mut EncounterTracker,
+        boxes: &[Box],
+        lat: f64,
+        start: f64,
+    ) -> Vec<EncounterEvent> {
+        let seq = t.last_seq.unwrap_or(0);
+        let mut events = Vec::new();
+        for i in 1..=3 {
+            events.extend(feed(t, seq + i, boxes, Some((lat, -3.0)), start + i as f64 * 0.1).0);
+        }
+        events
+    }
+
+    #[test]
+    fn one_closed_encounter_can_only_reopen_once_for_simultaneous_subjects() {
+        let a = b100();
+        let b = box_(500., 100., 0.8, 20.);
+        for pair in [[a, b], [b, a]] {
+            let mut t = EncounterTracker::new();
+            let original = confirm_at(&mut t, &[a], 40., 0.)[0].encounter_id;
+            let events = confirm_at(&mut t, &pair, 40., 10.);
+            assert_eq!(events.len(), 2);
+            assert_ne!(events[0].encounter_id, events[1].encounter_id);
+            for event in &events {
+                if event.boxes == [a] {
+                    assert_eq!((event.kind, event.encounter_id), ("merge", original));
+                } else {
+                    assert_eq!(event.kind, "new");
+                }
+            }
+            assert!(confirm_at(&mut t, &pair, 40., 11.).is_empty());
+            let again = confirm_at(&mut t, &[pair[1], pair[0]], 40., 21.);
+            assert_eq!(again.len(), 2);
+            for event in again {
+                let prev = events.iter().find(|e| e.boxes == event.boxes).unwrap();
+                assert_eq!(
+                    (event.kind, event.encounter_id),
+                    ("merge", prev.encounter_id)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn reopened_track_keeps_its_id_after_long_continuation_and_another_gap() {
+        let mut t = EncounterTracker::new();
+        let original = confirm_at(&mut t, &[b100()], 40., 0.)[0].encounter_id;
+        let reopened = confirm_at(&mut t, &[b100()], 40., 10.);
+        assert_eq!(reopened[0].encounter_id, original);
+        for n in 1..=13 {
+            assert!(confirm_at(&mut t, &[b100()], 40., 10. + n as f64 * 7.).is_empty());
+        }
+        let again = confirm_at(&mut t, &[b100()], 40., 111.);
+        assert_eq!((again[0].kind, again[0].encounter_id), ("merge", original));
+        let expired = confirm_at(&mut t, &[b100()], 40., 205.);
+        assert_eq!(expired[0].kind, "new");
+        assert_ne!(expired[0].encounter_id, original);
+    }
+
+    #[test]
+    fn a_later_confirmation_cannot_reuse_an_active_encounter_id() {
+        let mut t = EncounterTracker::new();
+        let a = b100();
+        let b = box_(500., 100., 0.8, 20.);
+        let original = confirm_at(&mut t, &[a], 40., 0.)[0].encounter_id;
+        assert_eq!(confirm_at(&mut t, &[a], 40., 10.)[0].encounter_id, original);
+        let additional = confirm_at(&mut t, &[a, b], 40., 12.);
+        assert_eq!(additional.len(), 1);
+        assert_eq!(additional[0].kind, "new");
+        assert_ne!(additional[0].encounter_id, original);
+    }
+
+    #[test]
+    fn nearby_reappearances_use_the_closest_free_id_then_leave_the_zone() {
+        let mut t = EncounterTracker::new();
+        let a = b100();
+        let b = box_(500., 100., 0.8, 20.);
+        // A and B started 22 m apart. Both fixes are within 15 m of the
+        // third fix, which is closer to B even though A closed first.
+        let first = confirm_at(&mut t, &[a], 40., 0.)[0].encounter_id;
+        let second = confirm_at(&mut t, &[b], 40.00020, 10.)[0].encounter_id;
+        assert_ne!(first, second);
+        let back = confirm_at(&mut t, &[b], 40.00012, 20.);
+        assert_eq!((back[0].kind, back[0].encounter_id), ("merge", second));
+        let other = confirm_at(&mut t, &[a, b], 40.00012, 22.);
+        assert_eq!((other[0].kind, other[0].encounter_id), ("merge", first));
+        let away = confirm_at(&mut t, &[a], 40.001, 32.);
+        assert_eq!(away[0].kind, "new");
+        assert!(![first, second].contains(&away[0].encounter_id));
     }
 
     #[test]

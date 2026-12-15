@@ -333,45 +333,125 @@ fn observation_with_an_empty_installation_opens_live_models_without_starting_any
     }
 }
 
-/// Local event delivery only. The driver, OS event queue and display are not
-/// timed here. Do not use CI machine speed as a physical safety threshold.
-#[test]
-fn repeated_space_takeovers_stop_the_exercise_in_the_input_frame() {
-    let (mut app, ctx, dir) = demo_app("lesson-intervention");
-    let mut elapsed = Vec::new();
+fn space_frame(app: &mut CometaApp, ctx: &egui::Context, pressed: bool, repeat: bool) {
+    let input = RawInput {
+        events: vec![Event::Key {
+            key: Key::Space,
+            physical_key: Some(Key::Space),
+            pressed,
+            repeat,
+            modifiers: Modifiers::NONE,
+        }],
+        ..Default::default()
+    };
+    let mut output = ctx.run_ui(input, |ui| app.handle_keys(ui.ctx()));
+    output.textures_delta.clear();
+}
+
+/// Time local event delivery through egui and the application handler. This
+/// excludes the OS queue, frame presentation, transport and physical devices.
+/// Only the functional checks gate CI, never the speed of the test host.
+fn measure_takeovers(
+    app: &mut CometaApp,
+    ctx: &egui::Context,
+    load: &str,
+    mut before_batch: impl FnMut(),
+) {
+    let mut elapsed = Vec::with_capacity(300);
     let mut missed = 0;
-    for _ in 0..100 {
+    for round in 0..100 {
+        // Five batches of sixty inputs. Synchronization is outside the timer.
+        if round % 20 == 0 {
+            before_batch();
+        }
         for task in [Task::Follow, Task::Watch, Task::Search] {
-            app.prepare_lesson(&ctx, task);
-            advance(&mut app);
+            app.prepare_lesson(ctx, task);
+            advance(app);
             app.start_lesson();
             assert!(app.guiding());
-            advance(&mut app);
+            advance(app);
             assert!(app.guiding());
             let start = Instant::now();
-            key(&mut app, &ctx, Key::Space);
+            space_frame(app, ctx, true, false);
+            let stopped = !app.guiding();
             let delay = start.elapsed();
-            if app.guiding() {
-                missed += 1;
-            } else {
+            if stopped {
                 elapsed.push(delay.as_secs_f64() * 1000.);
+            } else {
+                missed += 1;
+                // Keep counting any further misses, then fail the whole run.
+                app.stop_lesson(LessonEnd::Manual);
             }
-            advance(&mut app);
-            assert!(!app.guiding() && app.has_lesson());
-            assert!(app.controller.shared().is_none());
+            // Auto-repeat and key-up arrive in separate frames. Neither can
+            // resume a finished exercise, even as the virtual clock advances.
+            for pressed in [true, false] {
+                space_frame(app, ctx, pressed, pressed);
+                assert!(!app.guiding() && !app.prepared_lesson());
+                advance(app);
+                assert!(!app.guiding() && app.has_lesson());
+                assert!(app.controller.shared().is_none());
+            }
         }
     }
-    assert_eq!(missed, 0);
+    assert!(!elapsed.is_empty(), "all {missed} interruptions missed");
     elapsed.sort_by(f64::total_cmp);
     let percentile = |pct: usize| elapsed[(elapsed.len() * pct).div_ceil(100) - 1];
     eprintln!(
-        "simulated Space to stop: n={} p50={:.3} p95={:.3} p99={:.3} max={:.3} ms missed={missed}",
+        "simulated Space to stop: {load} n={} p50={:.3} p95={:.3} p99={:.3} max={:.3} ms missed={missed}",
         elapsed.len(),
         percentile(50),
         percentile(95),
         percentile(99),
         percentile(100)
     );
+    assert_eq!(missed, 0);
+}
+
+#[test]
+fn repeated_space_takeovers_stop_the_exercise_in_the_input_frame() {
+    let (mut app, ctx, dir) = demo_app("lesson-intervention");
+    measure_takeovers(&mut app, &ctx, "demo", || {});
+    key(&mut app, &ctx, Key::F9);
+    drop(app);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn repeated_space_takeovers_under_vision_load() {
+    use std::sync::mpsc::{sync_channel, TrySendError};
+
+    let (mut app, ctx, dir) = demo_app("lesson-intervention-vision");
+    assert!(matches!(
+        app.demo.as_ref().unwrap().fpv,
+        Some(DemoFeed::Cpu(_))
+    ));
+    // Exercise the real resize, letterbox and RGB normalization path. No
+    // weights, inference, camera, audio or network are needed for this load.
+    std::thread::scope(|scope| {
+        let (ready, progress) = sync_channel(0);
+        let worker = scope.spawn(move || {
+            let rgb: Vec<u8> = (0..640 * 360 * 3).map(|i| (i % 251) as u8).collect();
+            let mut frames = 0usize;
+            loop {
+                std::hint::black_box(cometa_core::detect::preprocess_sized(&rgb, 640, 360, 320));
+                frames += 1;
+                // The worker never waits for the UI. A full rendezvous channel
+                // means it can immediately start processing the next frame.
+                if matches!(ready.try_send(frames), Err(TrySendError::Disconnected(_))) {
+                    break frames;
+                }
+            }
+        });
+        let mut warmup = None;
+        measure_takeovers(&mut app, &ctx, "demo+vision", || {
+            let completed = progress.recv().unwrap();
+            warmup.get_or_insert(completed);
+        });
+        // Dropping the receiver also stops the worker if the test panics.
+        drop(progress);
+        let frames = worker.join().unwrap() - warmup.unwrap() - 1;
+        eprintln!("synthetic RGB 640x360 to 320x320: {frames} passes between warmup and stop");
+    });
     key(&mut app, &ctx, Key::F9);
     drop(app);
     let _ = std::fs::remove_dir_all(dir);
@@ -412,3 +492,5 @@ fn resizing_a_replayed_area_changes_only_the_draft_until_confirmed() {
         assert!(app.controller.shared().is_none());
     }
 }
+
+mod seeded;

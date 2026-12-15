@@ -606,6 +606,12 @@ impl Controller {
         self.session.as_ref().map(|s| s.request_takeoff())
     }
 
+    pub fn request_confirmed_neo_takeoff(&self, keyboard: bool, no_gps: bool) -> Option<bool> {
+        self.session
+            .as_ref()
+            .map(|s| s.request_confirmed_neo_takeoff(keyboard, no_gps))
+    }
+
     pub fn request_land(&self) {
         if let Some(s) = &self.session {
             s.request_land();

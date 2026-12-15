@@ -114,13 +114,37 @@ También hay un botón **MARCAR AVISTAMIENTO**, que guarda la foto del fotograma
 
 ## Cómo se confirma un avistamiento
 
-1. Cometa toma la imagen más reciente, sin cola. El objetivo es analizar 12 imágenes por segundo. El indicador muestra la frecuencia real.
+En la revisión de desarrollo, un aviso de Visión indica una posible detección. Puede haber errores incluso si la caja se mantiene durante varios fotogramas. Una caja confirmada significa que el algoritmo la ha visto varias veces. La foto y el GPS describen la cámara. No se conoce la posición del objeto.
+
+1. Cometa toma la imagen más reciente, sin cola. El objetivo es analizar 12 imágenes por segundo. El indicador muestra la frecuencia real. Una imagen congelada no aporta más votos. Se descartan resultados y avisos que llegan más de 500 ms después de la captura o que no corresponden a la resolución actual. Una interrupción del vídeo o un cambio de fuente reinicia el seguimiento.
 2. Adapta la imagen al tamaño de entrada del modelo. Según la ficha, añade márgenes o estira la imagen.
 3. ONNX Runtime ejecuta los modelos por turnos. Si falla una inferencia, el detector puede devolver cero cajas sin emitir un aviso.
-4. Cometa descarta las cajas por debajo del umbral y recorta las restantes a los límites del fotograma.
-5. Una detección se confirma cuando aparece en **3 de las últimas 5 inferencias**. Las cajas se asocian por IoU ≥ 0,3 o, si no, por distancia entre centros. Un encuentro sin verse durante 8 s se cierra, y uno confirmado que reaparece dentro de esa gracia no genera aviso nuevo.
-6. Un encuentro nuevo con GPS se fusiona con uno cerrado a ≤ 15 m (haversine) y ≤ 90 s. Sin posición no hay fusión por distancia.
-7. Al confirmar un avistamiento, Cometa muestra el aviso y pone en cola la foto con cajas, la miniatura y el JSON. En una fusión, solo reemplaza la foto si mejora la confianza. Si falla la escritura, revisa el Registro.
+4. Cometa descarta las cajas por debajo del umbral y recorta las restantes a los límites del fotograma. Para contar votos de la misma clase conserva la caja de mayor confianza si el solapamiento es muy alto o una está casi contenida en la otra. Dos objetos muy juntos pueden confundirse.
+5. Una detección se confirma cuando aparece en **3 de las últimas 5 inferencias**. Las cajas se asocian por IoU ≥ 0,3. Si no se alcanza ese solapamiento se comprueban la distancia entre centros y la escala. Un cambio de diagonal superior al doble impide la asociación por centro. Un encuentro sin verse durante 8 s se cierra, y uno confirmado que reaparece dentro de esa gracia no genera aviso nuevo.
+6. Un encuentro nuevo con GPS se fusiona con uno cerrado a ≤ 15 m (haversine) y ≤ 90 s. Cada registro cerrado solo se puede asignar a una pista a la vez. Sin posición no hay fusión por distancia.
+7. Al confirmar un avistamiento, Cometa muestra el aviso y pone en cola la foto con cajas, la miniatura y el JSON. En una fusión, solo reemplaza la foto si mejora la confianza. La detección se avisa aunque no haya almacenamiento. Al marcar una foto aparece **Guardando foto…** hasta que termine la escritura. Si falla, aparece **No se pudo guardar el avistamiento** y se registra el error sin incluir rutas privadas.
+
+### Ensayo local con el vídeo incluido
+
+Se compararon cuatro pesos del catálogo sobre el mismo vídeo de 30 segundos. Se revisaron las escenas a mano y se analizaron 360 imágenes por modelo, a 12 muestras por segundo de vídeo, con umbral 0,25 y ONNX Runtime en CPU. El seguimiento se mantuvo entre escenas. Se ejecutó sin cámara, sin conexión a una aeronave y sin usar la guía del vídeo. Se ajustó la asociación de cajas al observar duplicados en este material. **Es una prueba de regresión sobre el mismo clip, sin validación independiente de precisión.**
+
+Cada celda indica fotogramas con la clase confirmada sobre el total del tramo. En negativos se cuenta cualquier clase confirmada por el modelo. Un aviso nuevo se cuenta al abrir una pista, una sola vez aunque siga siendo visible.
+
+| Modelo | Bosque sin humo ni fauna, 0–10 s | Bisonte, 10–20 s | Humo, 20–24 s | Humo y fuego, 24–30 s | Avisos fuera de su escena |
+| --- | ---: | --- | --- | --- | ---: |
+| YOLO26n RGB | 0/120 | Animal 117/120 | 0/48 | 0/72 | 0 |
+| Fire & Smoke | 0/120 | Humo 8/120 | Humo 46/48 | Humo 72/72, fuego 70/72 | 1 |
+| YOLO11n FireSmockDetect | 1/120 | Humo 49/120 | Humo 48/48 | Humo 72/72 | 2 |
+| YOLO26s Wildfire Smoke | 24/120 | Humo 1/120 | Humo 3/48 | Humo 72/72 | 3 |
+
+YOLO26n contó al bisonte una vez en vez de dos. Fire & Smoke marcó humo erróneamente a los 18,417 s y abrió otra pista al aparecer el humo real a los 20,167 s. Antes del ajuste, esa segunda pista heredaba la confirmación del falso positivo. A los 24,167 s hubo dos avisos de fuego en zonas distintas. Los instantes son posiciones dentro del vídeo, sin medición de latencia de extremo a extremo. El ensayo cuenta eventos del detector. La demo conserva desactivados el guardado y la vibración.
+
+Para repetir la [prueba de vídeo](../crates/core/tests/vision_field.rs) se necesita FFmpeg en el PATH, ONNX Runtime y los cuatro archivos exactos de [models/manifest.json](../models/manifest.json). El ensayo verifica los SHA-256 antes de cargar cada uno. No descarga modelos ni utiliza credenciales.
+
+```sh
+COMETA_QA_MODELS="/ruta/a/los/cuatro/pesos" ORT_DYLIB_PATH="/ruta/a/la/biblioteca/onnxruntime" \
+  cargo test --release --locked -p cometa-core --test vision_field -- --ignored --nocapture
+```
 
 ## Dónde se guarda
 

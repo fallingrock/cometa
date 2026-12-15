@@ -314,6 +314,9 @@ pub struct CometaApp {
     pub library: crate::models::Library,
     pub detection: Option<Arc<cometa_core::detect::DetectionService>>,
     pub sightings: Option<Arc<cometa_core::sightings::SightingStore>>,
+    // Only confirmed writes can be updated by a later merge. Pending IDs
+    // are scoped to this source, even if a disk write outlives the camera.
+    pending_sightings: std::collections::HashMap<u64, u64>,
     encounter_saved: std::collections::HashMap<u64, u64>,
     detect_frame: cometa_core::detect::FrameSlot,
     /// ASISTENTE: chat LLM (historial, borrador, streaming en curso).
@@ -576,6 +579,7 @@ impl CometaApp {
             library: crate::models::Library::new(),
             detection: None,
             sightings: None,
+            pending_sightings: std::collections::HashMap::new(),
             encounter_saved: std::collections::HashMap::new(),
             detect_frame: Arc::new(Mutex::new(None)),
             chat: crate::chat::ChatState::default(),
@@ -1991,15 +1995,11 @@ impl CometaApp {
                 );
                 return;
             }
-            if consent.no_gps && !self.settings.allow_no_gps_flight {
-                self.settings.allow_no_gps_flight = true;
-                self.controller.apply_settings(&self.settings);
-            }
-            self.do_takeoff();
+            self.do_takeoff(Some(consent));
             return;
         }
         let format::TakeoffGate::Confirm(consent) = gate else {
-            self.do_takeoff();
+            self.do_takeoff(None);
             return;
         };
         if self.demo.is_none() {
@@ -2043,14 +2043,29 @@ impl CometaApp {
     }
 
     /// Despegue ya validado: lo usa el botón y la confirmación sin GPS.
-    fn do_takeoff(&mut self) {
+    fn do_takeoff(&mut self, consent: Option<format::TakeoffConsent>) {
         if self.demo.is_some() {
             if self.sim_command(SimCommand::Takeoff) {
                 self.controller.gamepad.rumble(0.7, 150);
             }
             return;
         }
-        if self.controller.request_takeoff() != Some(true) {
+        let enable_no_gps = consent.is_some_and(|c| c.no_gps) && !self.settings.allow_no_gps_flight;
+        if enable_no_gps {
+            self.settings.allow_no_gps_flight = true;
+            self.controller.apply_settings(&self.settings);
+        }
+        let accepted = match consent {
+            Some(c) => self
+                .controller
+                .request_confirmed_neo_takeoff(c.keyboard, c.no_gps),
+            None => self.controller.request_takeoff(),
+        };
+        if accepted != Some(true) {
+            if enable_no_gps {
+                self.settings.allow_no_gps_flight = false;
+                self.controller.apply_settings(&self.settings);
+            }
             let why = self
                 .controller
                 .snapshot()
@@ -2241,9 +2256,10 @@ impl CometaApp {
         // Pausada o con un clip delante, la simulación no avanza: cada
         // experiencia tiene su propia fuente y su propio reloj.
         let back = !modal && pad.is_some_and(|p| p.buttons & XINPUT_BACK != 0);
-        let lost_picture = d.lesson.active() && !self.lesson_frame_ready();
+        let lost_input = d.lesson.active()
+            && (!self.lesson_frame_ready() || !d.snapshot.control_ready() || now < d.sim_at);
         let Some(d) = &mut self.demo else { return };
-        if lost_picture {
+        if lost_input {
             d.lesson.finish(LessonEnd::Unavailable);
         }
         d.sim_at = now;
@@ -2652,7 +2668,7 @@ impl CometaApp {
         });
     }
 
-    fn run_confirm(&mut self, action: ConfirmAction) {
+    fn run_confirm(&mut self, ctx: &egui::Context, action: ConfirmAction) {
         match action {
             ConfirmAction::GoHome if self.demo.is_some() => {
                 self.sim_command(SimCommand::GoHome);
@@ -2663,6 +2679,16 @@ impl CometaApp {
                 keyboard_verified,
             } => {
                 if !consent.keyboard || keyboard_verified {
+                    // The dialog has just closed. Sample the actual window and
+                    // physical keys before the engine validates this attempt.
+                    self.write_keyboard(ctx);
+                    if !ctx.input(|i| i.focused && (!consent.keyboard || i.modifiers.is_none())) {
+                        self.toast(
+                            "El prevuelo ha cambiado · Vuelve a pulsar DESPEGAR",
+                            Tone::Warn,
+                        );
+                        return;
+                    }
                     self.check_takeoff(Some(consent));
                 }
             }
@@ -2773,13 +2799,6 @@ impl CometaApp {
             }
             return;
         }
-        if self.prepared_lesson() && ctx.input(|i|i.events.iter().any(|e|matches!(e,
-            egui::Event::Key{key:egui::Key::Enter,pressed:true,repeat:false,modifiers,..} if modifiers.is_none()
-        ))) {
-            ctx.input_mut(|i|i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
-            self.start_lesson();
-            return;
-        }
         // Escape can remove egui focus before this pass. Let the clock cancel
         // its draft without also closing Missions or triggering other shortcuts.
         if self.confirm.is_none() && self.player_visible() && self.player.editing_time() {
@@ -2802,10 +2821,53 @@ impl CometaApp {
             egui::Event::Key{key:k,pressed:true,repeat:false,modifiers,..} if *k==key && *modifiers==mods
         )))
         };
+        // A dismissal owns this input frame. An action delivered alongside
+        // Escape belongs to the old layer, even when it came before Escape.
+        // Consume widget activations too, so the newly exposed layer can't
+        // accept a confirmation or a button press in the same pass.
+        if fresh(egui::Key::Escape, egui::Modifiers::NONE) {
+            self.key_axes = [0.; 5];
+            self.f_hold = None;
+            self.force_btn_hold = None;
+            ctx.input_mut(|i| {
+                i.events
+                    .retain(|e| !matches!(e, egui::Event::Key { pressed: true, .. }))
+            });
+            if self.confirm.is_some() {
+                self.confirm = None;
+            } else if self.map_studio.open {
+                self.map_studio.open = false;
+            } else if self.menu_open {
+                self.menu_open = false;
+            } else if self.demo_paused {
+                self.demo_paused = false;
+            } else if self.immersive {
+                self.set_immersive(ctx, false);
+            } else if self.demo.is_some() {
+                // En la demo Esc abre la Pausa: cerrar Cometa tiraría la partida.
+                self.demo_paused = true;
+            } else if self.maybe_flying() {
+                self.open_confirm(
+                    "¿SALIR EN VUELO?",
+                    "Al salir se cierra el enlace de control. Si estás volando, aterriza antes de salir.",
+                    "SALIR",
+                    true,
+                    ConfirmAction::ExitInFlight,
+                );
+            } else {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            return;
+        }
+        if self.prepared_lesson() && fresh(egui::Key::Enter, egui::Modifiers::NONE) {
+            ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+            self.start_lesson();
+            return;
+        }
+        let cockpit_at_start = !self.menu_open && self.confirm.is_none() && !self.map_studio.open;
         let (down, actions) = ctx.input(|i| {
             let mut actions: Vec<egui::Key> = Vec::new();
             for k in [
-                egui::Key::Escape,
                 egui::Key::T,
                 egui::Key::L,
                 egui::Key::R,
@@ -2870,36 +2932,6 @@ impl CometaApp {
         }
         for key in actions {
             match key {
-                egui::Key::Escape => {
-                    if self.confirm.is_some() {
-                        self.confirm = None;
-                    } else if self.map_studio.open {
-                        self.map_studio.open = false;
-                    } else if self.menu_open {
-                        self.menu_open = false;
-                    } else if self.demo_paused {
-                        self.demo_paused = false;
-                    } else if self.immersive {
-                        self.set_immersive(ctx, false);
-                    } else if self.demo.is_some() {
-                        // En la demo Esc abre la Pausa: cerrar Cometa tiraría la partida.
-                        self.demo_paused = true;
-                        self.key_axes = [0.0; 5];
-                        self.f_hold = None;
-                        self.force_btn_hold = None;
-                        return;
-                    } else if self.maybe_flying() {
-                        self.open_confirm(
-                            "¿SALIR EN VUELO?",
-                            "Al salir se cierra el enlace de control. Si estás volando, aterriza antes de salir.",
-                            "SALIR",
-                            true,
-                            ConfirmAction::ExitInFlight,
-                        );
-                    } else {
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                    }
-                }
                 // Con el menú abierto, T y Tab no actúan: se navega o se escribe
                 // ahí, y un despegue o un cambio de SPORT no deben salir de un
                 // toque perdido. L y mantener F (aterrizar) siguen activas.
@@ -2997,7 +3029,10 @@ impl CometaApp {
                     }
                 }
                 egui::Key::Tab
-                    if self.confirm.is_none() && !self.menu_open && !self.map_studio.open =>
+                    if cockpit_at_start
+                        && self.confirm.is_none()
+                        && !self.menu_open
+                        && !self.map_studio.open =>
                 {
                     self.toggle_sport()
                 }
@@ -3085,6 +3120,7 @@ impl CometaApp {
         };
         det.apply(false, 0.0);
         det.drain_events();
+        self.pending_sightings.clear();
         self.encounter_saved.clear();
         *lock(&self.hold_state) = None;
         // `engines(self)` consulta la app: con el servicio clonado (Arc) el
@@ -3203,22 +3239,76 @@ impl CometaApp {
             .map(|t| t.lines().take(40).collect::<Vec<_>>().join("\n"))
     }
 
-    /// Drena eventos del tracker: nuevos → avistamiento con SU frame; merge → mejor foto.
-    fn tick_detection(&mut self) {
-        let Some(det) = self.detection.clone() else {
+    fn poll_sighting_saves(&mut self) {
+        use cometa_core::sightings::SightingResult;
+        let Some(store) = &self.sightings else {
             return;
         };
-        if self.camera_frame().is_none() {
-            det.drain_events();
+        let mut failed = false;
+        for result in store.drain_results() {
+            match result {
+                SightingResult::Saved(saved) if saved.source == "manual" => {
+                    let detail = if saved.lat.is_some() && saved.lon.is_some() {
+                        "foto y GPS guardados"
+                    } else {
+                        "foto guardada · sin GPS"
+                    };
+                    self.toast(format!("#{:03} marcado · {detail}", saved.id), Tone::Info);
+                }
+                SightingResult::Saved(saved) => {
+                    if let Some(encounter) = self.pending_sightings.remove(&saved.id) {
+                        self.encounter_saved.insert(encounter, saved.id);
+                        self.controller.log.info(&format!(
+                            "[fauna] avistamiento #{:03} · conf {:.2} · {}",
+                            saved.id,
+                            saved.conf,
+                            if saved.lat.is_some() {
+                                "con GPS"
+                            } else {
+                                "sin GPS"
+                            }
+                        ));
+                    }
+                }
+                SightingResult::Error(error) => {
+                    if let Some(id) = error.id {
+                        self.pending_sightings.remove(&id);
+                    }
+                    // A storage error can contain a private path.
+                    failed = true;
+                }
+            }
+        }
+        if failed {
+            self.toast("No se pudo guardar el avistamiento", Tone::Warn);
+        }
+    }
+
+    fn tick_detection(&mut self) {
+        // The disk queue still completes after the camera or Vision is closed.
+        self.poll_sighting_saves();
+        if let Some(det) = &self.detection {
+            self.process_sightings(det.drain_events());
+        }
+    }
+
+    fn process_sightings(&mut self, events: Vec<cometa_core::encounters::EncounterEvent>) {
+        if events.is_empty() || !self.settings.detect {
             return;
         }
-        let conf = self.settings.detect_conf;
+        let Some(frame) = self.camera_frame() else {
+            return;
+        };
+        let size = (frame.width, frame.height);
         let mut new_count = 0usize;
-        for event in det.drain_events() {
-            let Some(store) = &self.sightings else {
+        for event in events {
+            if size != (event.w, event.h)
+                || !cometa_core::detect::fresh_capture(event.captured_at, Instant::now())
+            {
                 continue;
-            };
+            }
             let previous = if event.kind == "new" {
+                new_count += 1;
                 None
             } else {
                 let Some(&sid) = self.encounter_saved.get(&event.encounter_id) else {
@@ -3226,52 +3316,36 @@ impl CometaApp {
                 };
                 Some(sid)
             };
+            let Some(store) = &self.sightings else {
+                continue;
+            };
             let sid = store.save_event(
                 previous,
                 &event,
-                conf,
+                self.settings.detect_conf,
                 &crate::models::active(self).join("+"),
             );
-            if event.kind == "new" {
-                self.encounter_saved.insert(event.encounter_id, sid);
-                new_count += 1;
-                self.controller.log.info(&format!(
-                    "[fauna] avistamiento #{sid:03} · conf {:.2} · {}",
-                    event.best_conf,
-                    if event.pos.is_some() {
-                        "con GPS"
-                    } else {
-                        "sin GPS"
-                    }
-                ));
+            if previous.is_none() {
+                self.pending_sightings.insert(sid, event.encounter_id);
             }
         }
         if new_count > 0 {
             self.alerts.fauna(Instant::now(), &self.settings);
-            self.toast(
-                format!(
-                    "VISIÓN: {new_count} {} · foto guardada",
-                    if new_count == 1 {
-                        "avistamiento"
-                    } else {
-                        "avistamientos"
-                    }
-                ),
-                Tone::Warn,
-            );
+            let noun = if new_count == 1 {
+                "avistamiento"
+            } else {
+                "avistamientos"
+            };
+            let storage = if self.sightings.is_none() {
+                " · Sin almacén de avistamientos"
+            } else {
+                ""
+            };
+            self.toast(format!("VISIÓN: {new_count} {noun}{storage}"), Tone::Warn);
             if self.settings.detect_vibration {
                 self.controller
                     .gamepad
                     .rumble_pattern(&[(0.6, 120), (0.0, 80), (0.6, 120)]);
-            }
-        }
-        if let Some(store) = &self.sightings {
-            for r in store.drain_results() {
-                if let cometa_core::sightings::SightingResult::Error(e) = r {
-                    self.controller
-                        .log
-                        .info(&format!("[warn] avistamiento: {}", e.message));
-                }
             }
         }
     }
@@ -3284,9 +3358,7 @@ impl CometaApp {
         sample.w > 0
             && sample.h > 0
             && size == (sample.w, sample.h)
-            && now
-                .checked_duration_since(sample.sampled_at)
-                .is_some_and(|age| age <= Duration::from_millis(500))
+            && cometa_core::detect::fresh_capture(sample.sampled_at, now)
     }
 
     /// One atomic sample per overlay. Rendering the same result a second time
@@ -3452,7 +3524,9 @@ impl CometaApp {
 
     fn recent_frame(&self) -> bool {
         self.last_frame_at.is_some_and(|at| {
-            at.elapsed() < Self::FRAME_MAX_AGE
+            Instant::now()
+                .checked_duration_since(at)
+                .is_some_and(|age| age < Self::FRAME_MAX_AGE)
                 && self
                     .capture_worker
                     .as_ref()
@@ -3493,7 +3567,10 @@ impl CometaApp {
                         .and_then(|d| d.video.as_ref())
                         .is_some_and(|v| v.paused())));
         if !self.video_live || (self.demo.is_none() && self.camera_frame().is_none()) {
-            *lock(&self.detect_frame) = None;
+            let was_active = lock(&self.detect_frame).take().is_some();
+            if was_active {
+                self.reset_detection_tracking();
+            }
             self.last_rgb = None;
             self.frame_position = None;
             self.frame_height = None;
@@ -3526,7 +3603,12 @@ impl CometaApp {
         self.fps = 0.0;
         self.fps_counter = 0;
         *lock(&self.detect_frame) = None;
+        self.reset_detection_tracking();
+    }
+
+    pub(crate) fn reset_detection_tracking(&mut self) {
         *lock(&self.hold_state) = None;
+        self.pending_sightings.clear();
         self.encounter_saved.clear();
         if let Some(det) = &self.detection {
             det.apply(false, 0.0);
@@ -3714,6 +3796,14 @@ impl CometaApp {
     }
 
     fn publish_rgb(&mut self, frame: RgbFrame, now: Instant) {
+        if self
+            .last_rgb
+            .as_ref()
+            .is_some_and(|prev| (prev.width, prev.height) != (frame.width, frame.height))
+        {
+            *lock(&self.detect_frame) = None;
+            self.reset_detection_tracking();
+        }
         self.last_rgb = Some(Arc::new(frame));
         let reading = crate::record::frame_reading(self, now);
         self.frame_position = reading.and_then(|r| r.sample.gps).map(|[a, b]| (a, b));
@@ -3723,6 +3813,7 @@ impl CometaApp {
             let metadata = cometa_core::encounters::FrameMetadata {
                 pos: self.frame_position,
                 height_m: self.frame_height,
+                captured_at: now,
                 received_at: std::time::SystemTime::now() - now.elapsed(),
             };
             (frame, metadata)
@@ -4258,10 +4349,7 @@ impl CometaApp {
             return;
         }
         self.edit_settings(|s| s.detect = on);
-        if let Some(det) = &self.detection {
-            det.apply(on, self.settings.detect_conf);
-        }
-        *lock(&self.hold_state) = None;
+        self.reset_detection_tracking();
         if on {
             self.toast("Visión experimental. Revisa cada aviso.", Tone::Warn);
         } else {
@@ -6266,7 +6354,7 @@ impl CometaApp {
             if matches!(&c.action, ConfirmAction::Takeoff { consent, .. } if consent.keyboard) {
                 ui.ctx().memory_mut(|memory| memory.stop_text_input());
             }
-            self.run_confirm(c.action);
+            self.run_confirm(ui.ctx(), c.action);
         }
     }
 }
@@ -6484,7 +6572,7 @@ impl CometaApp {
             .map(|result| result.boxes)
             .unwrap_or_default();
         let pos = self.frame_position;
-        let sid = store.save_with_model(
+        store.save_with_model(
             frame.rgb.clone(),
             frame.width,
             frame.height,
@@ -6496,17 +6584,7 @@ impl CometaApp {
             "manual",
             "Manual",
         );
-        self.toast(
-            format!(
-                "#{sid:03} marcado · {}",
-                if pos.is_some() {
-                    "foto y GPS guardados"
-                } else {
-                    "sin GPS"
-                }
-            ),
-            Tone::Info,
-        );
+        self.toast("Guardando foto…", Tone::Info);
     }
 }
 
@@ -6857,6 +6935,103 @@ pub(crate) mod interaction {
         assert_eq!(original.height_m, Some(4.));
         assert_eq!((delayed.pos, delayed.height_m), (None, None));
         assert!(delayed.received_at + Duration::from_secs(1) < first_possible_processing);
+    }
+
+    #[test]
+    fn sighting_feedback_waits_for_disk_even_after_video_closes() {
+        for failed in [false, true] {
+            let (mut app, ctx) = isolated_app();
+            attach_camera(&mut app);
+            let dir = tempfile::tempdir().unwrap();
+            let store = cometa_core::sightings::SightingStore::new(Some(dir.path()), None).unwrap();
+            app.sightings = Some(store.clone());
+            app.detection = None;
+            if failed {
+                store.close();
+            }
+            show_camera_frame(&mut app, &ctx, 33);
+            app.mark_sighting();
+            assert_eq!(app.current_toast().unwrap().0, "Guardando foto…");
+            store.close();
+            app.reset_video();
+            app.tick_detection();
+            let message = app.current_toast().unwrap().0;
+            if failed {
+                assert_eq!(message, "No se pudo guardar el avistamiento");
+                assert!(store.list().is_empty());
+            } else {
+                assert!(message.contains("foto y GPS guardados"));
+                assert_eq!(store.list().len(), 1);
+            }
+        }
+    }
+
+    #[test]
+    fn sightings_require_fresh_camera_and_separate_notice_from_save_result() {
+        use cometa_core::encounters::EncounterTracker;
+        let (mut app, ctx) = isolated_app();
+        let worker = attach_camera(&mut app);
+        app.sightings = None;
+        app.settings.detect = true;
+        app.settings.detect_sound = false;
+        app.settings.detect_vibration = false;
+        show_camera_frame(&mut app, &ctx, 11);
+        let mut tracker = EncounterTracker::new();
+        let mut events = vec![];
+        for seq in 1..=3 {
+            events.extend(
+                tracker
+                    .update(
+                        seq,
+                        &[[1., 1., 6., 6., 0.9, 0.]],
+                        None,
+                        Arc::new(vec![11; 16 * 12 * 3]),
+                        16,
+                        12,
+                        seq as f64 / 12.,
+                    )
+                    .0,
+            );
+        }
+        let event = events.pop().unwrap();
+        let mut expired = event.clone();
+        expired.captured_at = Instant::now() - Duration::from_secs(2);
+        let mut wrong_size = event.clone();
+        wrong_size.w = 17;
+        let before = app.alerts.history().count();
+        app.process_sightings(vec![expired, wrong_size]);
+        app.settings.detect = false;
+        app.process_sightings(vec![event.clone()]);
+        assert_eq!(app.alerts.history().count(), before);
+        app.settings.detect = true;
+        app.process_sightings(vec![event.clone()]);
+        assert_eq!(app.alerts.history().count(), before + 1);
+        assert!(app.current_toast().unwrap().0.contains("Sin almacén"));
+        let dir = tempfile::tempdir().unwrap();
+        let store = cometa_core::sightings::SightingStore::new(Some(dir.path()), None).unwrap();
+        app.sightings = Some(store.clone());
+        app.process_sightings(vec![event.clone()]);
+        assert_eq!(app.current_toast().unwrap().0, "VISIÓN: 1 avistamiento");
+        assert!(app.encounter_saved.is_empty());
+        assert_eq!(app.pending_sightings.len(), 1);
+        store.close();
+        app.poll_sighting_saves();
+        assert_eq!(app.encounter_saved[&event.encounter_id], 1);
+        assert!(app.pending_sightings.is_empty());
+        worker.stats.recovering.store(true, Ordering::Release);
+        app.refresh_video_status();
+        assert!(app.encounter_saved.is_empty());
+        worker.stats.recovering.store(false, Ordering::Release);
+        show_camera_frame(&mut app, &ctx, 12);
+        let mut next = event;
+        next.captured_at = Instant::now();
+        app.process_sightings(vec![next]);
+        app.poll_sighting_saves();
+        assert!(app.encounter_saved.is_empty() && app.pending_sightings.is_empty());
+        assert_eq!(
+            app.current_toast().unwrap().0,
+            "No se pudo guardar el avistamiento"
+        );
     }
 
     #[test]
@@ -7358,7 +7533,7 @@ pub(crate) mod interaction {
         app.takeoff();
         let dialog = app.confirm.take().unwrap();
         assert!(dialog.text.contains("punto de retorno") && dialog.text.contains("Pulsa T"));
-        app.run_confirm(dialog.action);
+        app.run_confirm(&ctx, dialog.action);
         assert_eq!(pending(), 0);
         assert!(!app.settings.allow_no_gps_flight);
 
@@ -7367,14 +7542,14 @@ pub(crate) mod interaction {
         app.takeoff();
         let dialog = app.confirm.take().unwrap();
         app.snapshot.pad_connected = false;
-        app.run_confirm(dialog.action);
+        app.run_confirm(&ctx, dialog.action);
         assert_eq!(pending(), 0);
         assert!(app.current_toast().unwrap().0.contains("cambiado"));
 
         key(&mut app, &ctx, Key::T);
         let dialog = app.confirm.take().unwrap();
         app.snapshot.batt.as_mut().unwrap().soc = 1;
-        app.run_confirm(dialog.action);
+        app.run_confirm(&ctx, dialog.action);
         assert!(!app.settings.allow_no_gps_flight);
         assert!(app.current_toast().unwrap().0.contains("Batería"));
 
@@ -7382,7 +7557,7 @@ pub(crate) mod interaction {
         key(&mut app, &ctx, Key::T);
         let dialog = app.confirm.take().unwrap();
         app.key_axes[1] = 1.0;
-        app.run_confirm(dialog.action);
+        app.run_confirm(&ctx, dialog.action);
         assert_eq!(pending(), 0);
         assert!(!app.settings.allow_no_gps_flight);
 
@@ -7393,11 +7568,17 @@ pub(crate) mod interaction {
         assert_eq!(pending(), 0);
         let dialog = app.confirm.take().unwrap();
         assert!(dialog.text.contains("Teclado verificado"));
-        app.run_confirm(dialog.action);
+        // A click arriving with a modifier cannot approve keyboard control.
+        ctx.input_mut(|i| i.modifiers = Modifiers::SHIFT);
+        app.run_confirm(&ctx, dialog.action.clone());
+        assert_eq!(pending(), 0);
+        assert!(!app.settings.allow_no_gps_flight);
+        ctx.input_mut(|i| i.modifiers = Modifiers::NONE);
+        app.run_confirm(&ctx, dialog.action);
         assert!(app.settings.allow_no_gps_flight);
         assert!(matches!(
             shared.controls.lock().unwrap().pending.as_slice(),
-            [Action::Takeoff]
+            [Action::Takeoff { .. }]
         ));
         key(&mut app, &ctx, Key::T);
         key(&mut app, &ctx, Key::Escape);

@@ -42,7 +42,7 @@ Con poco espacio se ocultan algunos subtítulos. Si un mensaje de prevuelo ocupa
 
 **DESPEGAR** comprueba el seguro, los mandos en neutro, la telemetría reciente, la batería y la calidad del enlace. Si falta el punto de retorno o el GPS es insuficiente, Cometa pide confirmación en pantalla en cada intento. Sin posición fiable no cuentes con el regreso automático ni con la geocerca de distancia.
 
-**DJI Neo con teclado.** Si Cometa no detecta un mando, pulsa **T** con la ventana activa y las teclas de vuelo sueltas. Comprueba el aviso y confirma en pantalla o cancela con **Esc**. La tecla **T** por sí sola no inicia el despegue con teclado. El diálogo se cancela si la ventana pierde el foco. Si conectas o desconectas el mando antes de confirmar, vuelve a iniciar el prevuelo.
+**DJI Neo con teclado.** Si Cometa no detecta un mando, pulsa **T** con la ventana activa y las teclas de vuelo sueltas. Comprueba el aviso y confirma en pantalla o cancela con **Esc**. La tecla **T** por sí sola no inicia el despegue con teclado. El diálogo se cancela si la ventana pierde el foco. Si el teclado deja de estar disponible, la muestra caduca o se pulsa una dirección, se anulan los intentos de envío pendientes. Recuperar el foco o soltar las teclas no vuelve a autorizarlos. Si conectas o desconectas el mando antes de confirmar, vuelve a iniciar el prevuelo. El botón del mando requiere un origen fijado y GPS estable según los ajustes. El estado se vuelve a comprobar al enviar la solicitud y antes de cada reintento. El registro de envío local no acredita que el dron haya aceptado la orden.
 
 **VOLVER A CASA** se niega con SEGURO puesto, sin enlace o sin punto de casa.
 

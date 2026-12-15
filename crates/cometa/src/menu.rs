@@ -1129,9 +1129,7 @@ fn settings_profiles(app: &mut CometaApp, ui: &mut Ui) {
                 app.edit_settings(|s| s.apply_flight_profile(&p));
                 // El perfil puede encender/apagar FAUNA: aplicar al detector real
                 // (antes el switch decía ON y no detectaba nada — B5).
-                if let Some(det) = &app.detection {
-                    det.apply(app.settings.detect, app.settings.detect_conf);
-                }
+                app.reset_detection_tracking();
                 app.toast(
                     format!("Perfil «{}» aplicado", crate::i18n::t(&p.name)),
                     Tone::Ok,

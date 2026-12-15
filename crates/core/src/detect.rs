@@ -21,6 +21,12 @@ mod single;
 pub use manifest::{Discovered, Manifest, ModelSpec, Preprocess, Task};
 pub use modes::DetectMode;
 
+/// HUD boxes, tracker votes and audible alerts share the same capture deadline.
+pub fn fresh_capture(captured_at: Instant, now: Instant) -> bool {
+    now.checked_duration_since(captured_at)
+        .is_some_and(|age| age <= Duration::from_millis(500))
+}
+
 pub const SIZE: u32 = 640;
 pub const RATE_HZ: f64 = 12.0;
 pub const MODEL_NAME: &str = "poc-m640-fp16.onnx";
@@ -1130,13 +1136,15 @@ impl DetectionWorker {
 
     /// Un ciclo: detecta el frame vigente y publica. Devuelve si hubo inferencia.
     fn cycle(&self, base: Instant) -> Result<bool, String> {
-        let sampled_at = Instant::now();
         let (data, w, h, metadata) = match &self.frame_provider {
             FrameSource::Captured(slot) => {
                 // Release the UI lock before copying pixels or running inference.
                 let Some((frame, metadata)) = crate::sync::lock(slot).clone() else {
                     return Ok(false);
                 };
+                if !fresh_capture(metadata.captured_at, Instant::now()) {
+                    return Ok(false);
+                }
                 // The worker can run faster than the camera. One captured
                 // image is one observation even if the decoder has stalled.
                 // Weak identity neither retains pixels nor rejects identical
@@ -1162,6 +1170,7 @@ impl DetectionWorker {
                 let metadata = FrameMetadata {
                     pos: self.position_provider.as_ref().and_then(|p| p()),
                     height_m: None,
+                    captured_at: std::time::Instant::now(),
                     received_at: std::time::SystemTime::now(),
                 };
                 (rgb, w, h, metadata)
@@ -1190,8 +1199,10 @@ impl DetectionWorker {
         if !ran {
             return Err("fallaron todos los motores de visión".into());
         }
-        if self.stop_flag.load(Ordering::Relaxed) {
-            return Ok(false); // FAUNA apagada durante la inferencia: no publicar ni avisar
+        if self.stop_flag.load(Ordering::Relaxed)
+            || !fresh_capture(metadata.captured_at, Instant::now())
+        {
+            return Ok(false); // A stopped or late inference cannot vote for a new alert.
         }
         let seq = self.seq.fetch_add(1, Ordering::Relaxed) + 1;
         let now = base.elapsed().as_secs_f64();
@@ -1214,7 +1225,7 @@ impl DetectionWorker {
             fps: 0.0,
         });
         *crate::sync::lock(&self.latest_result) = Some(DetectionResult {
-            sampled_at,
+            sampled_at: metadata.captured_at,
             seq,
             boxes,
             confirmed,
@@ -1701,6 +1712,7 @@ mod tests {
                     height: 64,
                 }),
                 FrameMetadata {
+                    captured_at: std::time::Instant::now(),
                     received_at: std::time::SystemTime::now(),
                     pos: None,
                     height_m: None,
@@ -1720,8 +1732,19 @@ mod tests {
             Arc::new(AtomicBool::new(false)),
         );
         let base = Instant::now();
+        for captured in [base - Duration::from_secs(2), base + Duration::from_secs(2)] {
+            let mut stale = source();
+            stale.1.captured_at = captured;
+            *crate::sync::lock(&slot) = Some(stale);
+            assert!(!worker.cycle(base).unwrap());
+            assert!(worker.latest_result().is_none());
+        }
+        let mut valid = source();
+        valid.1.captured_at = base - Duration::from_millis(125);
+        *crate::sync::lock(&slot) = Some(valid);
         assert!(worker.cycle(base).unwrap());
         let at = worker.latest_result().unwrap().sampled_at;
+        assert_eq!(at, base - Duration::from_millis(125));
         for _ in 0..6 {
             assert!(!worker.cycle(base).unwrap());
         }
@@ -1746,6 +1769,7 @@ mod tests {
                 FrameMetadata {
                     pos: Some((f64::from(n), -1.)),
                     height_m: Some(f64::from(n) * 10.),
+                    captured_at: std::time::Instant::now(),
                     received_at: std::time::UNIX_EPOCH + Duration::from_secs(u64::from(n)),
                 },
             )

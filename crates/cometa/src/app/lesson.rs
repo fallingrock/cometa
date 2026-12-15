@@ -74,6 +74,8 @@ impl DemoState {
             Some("Vuelve a la cámara del simulador para practicar.")
         } else if self.sim.profile().is_whoop() {
             Some("Selecciona el perfil asistido en Práctica.")
+        } else if !self.snapshot.control_ready() {
+            Some("Telemetría del simulador no disponible")
         } else if self.snapshot.dry
             || self.sim.phase() != Phase::Flying
             || self.sim.collided_recently()

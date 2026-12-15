@@ -84,6 +84,12 @@ pub trait DriverSession: Send {
     /// Despegue (valida y devuelve false con el motivo en el snapshot), si `commands`.
     fn request_takeoff(&self) -> bool;
 
+    /// La UI confirmó este intento del Neo con la fuente y el estado de GPS
+    /// indicados. Ningún otro driver hereda esa autorización.
+    fn request_confirmed_neo_takeoff(&self, _keyboard: bool, _no_gps: bool) -> bool {
+        false
+    }
+
     /// Aterrizaje seguro por throttle mínimo, si `commands`.
     fn request_land(&self) {}
 

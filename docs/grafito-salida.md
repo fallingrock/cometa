@@ -24,7 +24,7 @@
 | Vigilar | Zona circular alrededor de un punto fijo | Un caminante virtual atraviesa la zona. La cámara mantiene la referencia fija. El cruce está programado y no evalúa un detector real. |
 | Buscar | Entre dos y cinco franjas según el tamaño elegido | Solo se cuentan los tramos completos. El contador no acredita visibilidad ni detección de objetos. |
 
-Cada ensayo dura como máximo 45 segundos simulados y requiere el perfil asistido en vuelo. Si estás viendo un clip o usando un perfil Whoop, vuelve a la cámara de práctica y selecciona el perfil asistido. Abrir el menú, perder el foco, cambiar de mando o perder la imagen durante la maniobra interrumpe la guía. Recuperar la imagen o el mando no la reactiva.
+Cada ensayo dura como máximo 45 segundos simulados y requiere el perfil asistido en vuelo. Si estás viendo un clip o usando un perfil Whoop, vuelve a la cámara de práctica y selecciona el perfil asistido. La guía se interrumpe si abres el menú, pierdes el foco, cambias de mando o falta una imagen o telemetría válida. Si el reloj retrocede, la práctica se detiene. Para retomarla debes iniciar otro ensayo. [Ver pruebas de interrupción](plans/control-manual.md#interrupción-del-simulador).
 
 ### Revisar un cruce y una zona incompleta
 

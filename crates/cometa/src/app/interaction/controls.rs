@@ -319,3 +319,39 @@ fn opening_f3_keeps_the_send_failure_and_the_menu_gate_visible_together() {
         });
     }
 }
+
+#[test]
+fn closing_one_layer_cannot_unlock_another_shortcut_in_the_same_frame() {
+    for (layer, exit, other) in [
+        ("dialog", Key::Escape, Key::L),
+        ("dialog", Key::Escape, Key::F),
+        ("menu", Key::M, Key::Tab),
+        ("menu", Key::Escape, Key::T),
+        ("map", Key::Escape, Key::Tab),
+    ] {
+        for reversed in [false, true] {
+            let (mut app, ctx) = manual();
+            frame(&mut app, &ctx, &[], None);
+            match layer {
+                "menu" => app.menu_open = true,
+                "dialog" => app.open_confirm("Close", "", "", true, ConfirmAction::ExitInFlight),
+                _ => app.map_studio.open = true,
+            }
+            let shared = app.controller.shared().unwrap();
+            let sport = lock(&shared.controls).sport_mode;
+            let mut keys = [(exit, true), (other, true)];
+            if reversed {
+                keys.reverse();
+            }
+            frame(&mut app, &ctx, &keys, None);
+            assert!(
+                app.confirm.is_none() && !app.menu_open && !app.map_studio.open,
+                "reopened via {keys:?}"
+            );
+            assert!(app.f_hold.is_none(), "started a hold via {keys:?}");
+            let state = lock(&shared.controls);
+            assert!(state.pending.is_empty(), "queued an action via {keys:?}");
+            assert_eq!(sport, state.sport_mode, "changed mode via {keys:?}");
+        }
+    }
+}

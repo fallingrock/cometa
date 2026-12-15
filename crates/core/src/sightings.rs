@@ -162,6 +162,7 @@ impl SightingStore {
         let metadata = FrameMetadata {
             pos,
             height_m,
+            captured_at: std::time::Instant::now(),
             received_at: std::time::SystemTime::now(),
         };
         self.enqueue(
@@ -187,6 +188,7 @@ impl SightingStore {
         let metadata = FrameMetadata {
             pos: event.pos,
             height_m: event.height_m,
+            captured_at: event.captured_at,
             received_at: event.received_at,
         };
         self.enqueue(
@@ -243,14 +245,14 @@ impl SightingStore {
             h,
             boxes,
         };
-        if self
-            .jobs
-            .try_send(Job::Save(std::boxed::Box::new(job)))
-            .is_err()
-        {
+        if let Err(error) = self.jobs.try_send(Job::Save(std::boxed::Box::new(job))) {
             let _ = self.results_tx.send(SightingResult::Error(SightingError {
                 id: Some(sid),
-                message: "cola de guardado llena".into(),
+                message: match error {
+                    mpsc::TrySendError::Full(_) => "cola de guardado llena",
+                    mpsc::TrySendError::Disconnected(_) => "almacén de avistamientos cerrado",
+                }
+                .into(),
             }));
         }
         sid
@@ -263,6 +265,7 @@ impl SightingStore {
         let metadata = FrameMetadata {
             pos: None,
             height_m: None,
+            captured_at: std::time::Instant::now(),
             received_at: std::time::SystemTime::now(),
         };
         self.enqueue(Some(sid), Arc::new(rgb), w, h, boxes, conf, metadata, None);
@@ -530,6 +533,7 @@ mod tests {
             best_conf: 0.65,
             pos: Some((3., 4.)),
             height_m: Some(23.),
+            captured_at: std::time::Instant::now(),
             received_at: std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000),
             ts: 0.,
             rgb: Arc::new(vec![10; 16 * 12 * 3]),

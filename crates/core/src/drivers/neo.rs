@@ -288,9 +288,35 @@ impl Snapshot {
     }
 }
 
+/// Una sola orden del piloto. La cola y la ventana de reintentos se pasan
+/// este valor por movimiento, sin recrear el permiso ni alargar el plazo.
+pub struct TakeoffPermit {
+    /// Con teclado, identifica el tramo de muestras neutras que se confirmó.
+    /// Una interrupción lo invalida aunque ya se haya recuperado al leerlo.
+    keyboard_epoch: Option<u64>,
+    no_gps: bool,
+    deadline: Instant,
+}
+
+impl TakeoffPermit {
+    fn new(keyboard: Option<&Keyboard>, no_gps: bool) -> Self {
+        Self {
+            keyboard_epoch: keyboard.map(|k| crate::sync::lock(&k.meta).epoch),
+            no_gps,
+            deadline: Instant::now() + Duration::from_secs_f64(TAKEOFF_RETRY_WINDOW_S),
+        }
+    }
+
+    fn from_pad() -> Self {
+        Self::new(None, false)
+    }
+}
+
 /// Acción discreta empujada desde la UI/teclado al hilo de sesión.
 pub enum Action {
-    Takeoff,
+    Takeoff {
+        permit: TakeoffPermit,
+    },
     Land,
     ForceLand,
     GoHome,
@@ -321,7 +347,7 @@ pub struct Controls {
     /// Gate F1.9: sats mínimos y ventana de estabilidad para despegar.
     pub gps_takeoff_min: u8,
     pub gps_stable_s: f64,
-    /// Permite despegar sin GPS/home tras confirmación del piloto.
+    /// Habilita la opción sin GPS. El consentimiento viaja en cada orden.
     pub allow_no_gps_flight: bool,
     /// La UI tiene un diálogo de confirmación o el menú abierto: las acciones
     /// de vuelo del mando (Y/B/Vista) no deben dispararse «detrás» del modal.
@@ -447,6 +473,7 @@ struct KeyboardMeta {
     at: Option<Instant>,
     held: bool,
     await_release: bool,
+    epoch: u64,
 }
 
 /// Maximum age of UI input before the engine discards it.
@@ -465,13 +492,15 @@ impl Keyboard {
         let mut current = crate::sync::lock(&self.axes);
         let mut meta = crate::sync::lock(&self.meta);
         let now = Instant::now();
+        let stale = meta
+            .at
+            .is_some_and(|t| now.duration_since(t) > KEYBOARD_STALE);
+        if stale || held {
+            meta.epoch = meta.epoch.wrapping_add(1);
+        }
         if !held {
             meta.await_release = false;
-        } else if meta.held
-            && meta
-                .at
-                .is_some_and(|t| now.duration_since(t) > KEYBOARD_STALE)
-        {
+        } else if meta.held && stale {
             // Even when the engine was stalled alongside the UI, the next
             // refresh cannot renew an expired held key.
             meta.await_release = true;
@@ -479,6 +508,23 @@ impl Keyboard {
         *current = axes;
         meta.held = held;
         meta.at = Some(now);
+    }
+
+    /// Una lectura neutra sintetizada por el motor no acredita que la UI esté
+    /// viva. Comprueba la muestra original, también si dos teclas se compensan.
+    fn takeoff_refusal(&self, epoch: u64) -> Option<&'static str> {
+        let axes = crate::sync::lock(&self.axes);
+        let meta = crate::sync::lock(&self.meta);
+        if !meta.at.is_some_and(|at| at.elapsed() <= KEYBOARD_STALE) {
+            return Some("Teclado · Sin muestra reciente");
+        }
+        if meta.held || meta.await_release || *axes != [0.; 5] {
+            return Some("Suelta las teclas de vuelo y vuelve a intentarlo");
+        }
+        if meta.epoch != epoch {
+            return Some("El prevuelo ha cambiado · Vuelve a pulsar DESPEGAR");
+        }
+        None
     }
 
     /// For other engines: the last axes, or neutral once the UI stopped refreshing them.
@@ -798,62 +844,99 @@ impl Session {
         ));
     }
 
-    /// Gate GPS único para UI, hilo de sesión y reintentos. Con el modo explícito
-    /// solo se omite esto; batería, enlace, neutral y SEGURO no entran aquí.
-    pub(crate) fn gps_takeoff_refusal(c: &Controls, sats: u8, streak_s: u32) -> Option<String> {
-        if c.allow_no_gps_flight {
+    /// Misma regla de posición en la cola, el botón Y y cada reintento.
+    fn position_refusal(c: &Controls, snap: &Snapshot) -> Option<String> {
+        if !snap.home.is_some_and(|home| home.homepoint_set) {
+            return Some("Sin punto de retorno · RTH no disponible".into());
+        }
+        let min_sats = c.gps_takeoff_min.max(6);
+        let need = c.gps_stable_s.ceil() as u32;
+        let sats = snap.osd.as_ref().map_or(0, |osd| osd.sats);
+        if sats < min_sats || snap.gps_streak_s < need {
+            return Some(format!(
+                "GPS débil: {sats} sats (necesarios {min_sats} estables {need} s)"
+            ));
+        }
+        None
+    }
+
+    fn takeoff_refusal(
+        c: &Controls,
+        snap: &Snapshot,
+        permit: &TakeoffPermit,
+        keyboard: &Keyboard,
+    ) -> Option<String> {
+        if c.dry || snap.dry {
+            return Some("SEGURO activo: quítalo para despegar".into());
+        }
+        if snap.landing_active {
+            return Some("Despegue bloqueado: aterrizaje en curso".into());
+        }
+        if snap.awaiting_neutral {
+            return Some("Despegue bloqueado: centra sticks y suelta botones 0,25 s".into());
+        }
+        if !snap.control_ready() {
+            return Some(
+                "Despegue bloqueado: falta el enlace Wi-Fi del dron o telemetría reciente".into(),
+            );
+        }
+        if snap.motors_running() {
+            return Some("En vuelo".into());
+        }
+        if let Some(b) = &snap.batt {
+            if b.soc <= c.batt_land_soc {
+                return Some(format!(
+                    "Despegue bloqueado: batería insuficiente ({}% ≤ {}%)",
+                    b.soc, c.batt_land_soc
+                ));
+            }
+        }
+        if snap.video_recovering {
+            return Some("Recuperando vídeo · Espera una imagen estable".into());
+        }
+        if snap
+            .link_health
+            .is_some_and(|h| h.quality == crate::link_health::LinkQuality::Poor)
+        {
+            return Some("Enlace degradado: espera a que se estabilice".into());
+        }
+        if let Some(epoch) = permit.keyboard_epoch {
+            if snap.pad_connected
+                || c.ui_modal
+                || crate::logbuf::MAIN_PANICKED.load(Ordering::Relaxed)
+                || !matches!(snap.method.as_str(), "ble" | "wifi" | "udp")
+            {
+                return Some("El prevuelo ha cambiado · Vuelve a pulsar DESPEGAR".into());
+            }
+            if let Some(why) = keyboard.takeoff_refusal(epoch) {
+                return Some(why.into());
+            }
+        } else if !snap.pad_connected {
+            return Some("El prevuelo ha cambiado · Vuelve a pulsar DESPEGAR".into());
+        }
+        let position = Self::position_refusal(c, snap);
+        if permit.no_gps {
+            // Si el piloto deshabilitó la opción o el GPS se recuperó, la
+            // confirmación ya no describe este intento.
+            if !c.allow_no_gps_flight || position.is_none() {
+                return Some("El prevuelo ha cambiado · Vuelve a pulsar DESPEGAR".into());
+            }
             return None;
         }
-        Self::gps_refusal_ignoring_mode(c, sats, streak_s)
+        position.map(|why| format!("{why} · sin GPS se despega desde la pantalla"))
     }
 
-    /// El gate GPS sin el modo explícito: lo usa el botón Y del mando, que no
-    /// tiene diálogo de confirmación y nunca debe despegar sin GPS.
-    fn gps_refusal_ignoring_mode(c: &Controls, sats: u8, streak_s: u32) -> Option<String> {
-        let min_sats = c.gps_takeoff_min;
-        let window_s = c.gps_stable_s;
-        let need = window_s.ceil() as u32;
-        if sats < 6 || (sats >= min_sats && streak_s < need) {
-            Some(format!(
-                "GPS débil: {sats} sats (necesarios {min_sats} estables {window_s:.0} s)"
-            ))
-        } else {
-            None
-        }
-    }
-
-    /// Despegue: valida contra el snapshot (feedback inmediato) y encola la acción;
-    /// el hilo revalida y reintenta AUTO_FLY hasta que el FC actúe (ventana 4 s).
+    /// La ruta ordinaria no acredita una confirmación de teclado ni de GPS.
     pub fn request_takeoff(&self) -> bool {
+        self.queue_takeoff(TakeoffPermit::from_pad())
+    }
+
+    fn queue_takeoff(&self, permit: TakeoffPermit) -> bool {
         let snap = self.snapshot();
-        let mut refusal = if snap.dry {
-            Some("SEGURO activo: quítalo para despegar".to_string())
-        } else if snap.awaiting_neutral {
-            Some("Despegue bloqueado: centra sticks y suelta botones 0,25 s".to_string())
-        } else if !snap.control_ready() {
-            Some(
-                "Despegue bloqueado: falta el enlace Wi-Fi del dron o telemetría reciente"
-                    .to_string(),
-            )
-        } else if let Some(b) = &snap.batt {
-            let soc_limit = crate::sync::lock(&self.shared.controls).batt_land_soc;
-            if b.soc <= soc_limit {
-                Some(format!(
-                    "Despegue bloqueado: batería insuficiente ({}% ≤ {}%)",
-                    b.soc, soc_limit
-                ))
-            } else {
-                None
-            }
-        } else {
-            None
+        let refusal = {
+            let c = crate::sync::lock(&self.shared.controls);
+            Self::takeoff_refusal(&c, &snap, &permit, &self.shared.keyboard)
         };
-        if refusal.is_none() {
-            if let Some(osd) = &snap.osd {
-                let c = crate::sync::lock(&self.shared.controls);
-                refusal = Self::gps_takeoff_refusal(&c, osd.sats, snap.gps_streak_s);
-            }
-        }
         if let Some(why) = refusal {
             let mut s = crate::sync::lock(&self.shared.snapshot);
             s.status_text = why.clone();
@@ -864,7 +947,7 @@ impl Session {
         crate::sync::lock(&self.shared.snapshot)
             .takeoff_refusal
             .clear();
-        self.push(Action::Takeoff);
+        self.push(Action::Takeoff { permit });
         true
     }
 
@@ -991,8 +1074,7 @@ impl Session {
         c.gps_stable_s = stable_s;
     }
 
-    /// VUELO SIN GPS en caliente: el gate de posición se salta (RTH y geocerca
-    /// quedan inoperativos sin home point).
+    /// Habilita el modo sin GPS. Por sí solo nunca autoriza un despegue.
     pub fn set_allow_no_gps_flight(&self, allow: bool) {
         crate::sync::lock(&self.shared.controls).allow_no_gps_flight = allow;
     }
@@ -1000,7 +1082,13 @@ impl Session {
     /// La UI tiene un diálogo o el menú abierto: el mando no debe ejecutar
     /// acciones de vuelo (Y/B/Vista) mientras el piloto responde a algo.
     pub fn set_ui_modal(&self, modal: bool) {
-        crate::sync::lock(&self.shared.controls).ui_modal = modal;
+        let mut c = crate::sync::lock(&self.shared.controls);
+        if modal && !c.ui_modal {
+            // Una pérdida y recuperación del foco puede caber entre dos ticks.
+            let mut meta = crate::sync::lock(&self.shared.keyboard.meta);
+            meta.epoch = meta.epoch.wrapping_add(1);
+        }
+        c.ui_modal = modal;
     }
 
     pub fn set_control_profile(&self, expo: f64, invert: [bool; 4], mode: u8, deadzone: f64) {
@@ -1118,6 +1206,11 @@ impl crate::driver::DriverSession for Session {
 
     fn request_takeoff(&self) -> bool {
         Session::request_takeoff(self)
+    }
+
+    fn request_confirmed_neo_takeoff(&self, keyboard: bool, no_gps: bool) -> bool {
+        let source = keyboard.then_some(&self.shared.keyboard);
+        self.queue_takeoff(TakeoffPermit::new(source, no_gps))
     }
 
     fn request_land(&self) {
@@ -1362,7 +1455,7 @@ struct State {
     control_tx: ControlTx,
     last_sticks: [u16; 4],
 
-    takeoff_deadline: Option<Instant>,
+    takeoff_permit: Option<TakeoffPermit>,
     next_takeoff: Option<Instant>,
     takeoff_tries: u32,
     flight_t0: Option<Instant>,
@@ -1376,6 +1469,7 @@ struct State {
     gps_ok: Option<bool>,
     /// Segundos estables con sats >= gps_takeoff_min (medidos con reloj, no por frame).
     gps_good_streak: u32,
+    gps_streak_min: u8,
     /// Inicio de la racha GPS estable; se reinicia al caer por debajo del mínimo.
     gps_good_since: Option<Instant>,
     /// El FC rechazó el último despegue: no se insiste hasta una nueva orden.
@@ -1463,7 +1557,7 @@ impl State {
             gimbal_seek: None,
             control_tx: ControlTx::default(),
             last_sticks: NEUTRAL_STICKS,
-            takeoff_deadline: None,
+            takeoff_permit: None,
             next_takeoff: None,
             takeoff_tries: 0,
             flight_t0: None,
@@ -1476,6 +1570,7 @@ impl State {
             soc_step: None,
             gps_ok: None,
             gps_good_streak: 0,
+            gps_streak_min: 0,
             gps_good_since: None,
             takeoff_refused: false,
             osd_prev: None,
@@ -1752,6 +1847,9 @@ impl Engine {
                 // A loss and recovery can both fit inside one UI frame. Consume
                 // any held keyboard input on either edge, before the next tick.
                 self.sh.keyboard.sample_neo(&mut self.st.control_tx, true);
+                if prev == Some(LinkState::Granted) {
+                    self.invalidate_takeoff_on_link_loss();
+                }
                 self.st.authority = auth;
                 if auth == Some(LinkState::Denied) && !self.st.wlm.cold {
                     self.st.wlm.cold = true;
@@ -1890,7 +1988,7 @@ impl Engine {
                 // se corta aquí y no se reintenta. Antes solo se cerraba la
                 // ventana y el reintento siguiente la reabría: 11 AUTO_FLY
                 // seguidos contra un FC que decía que no.
-                self.st.takeoff_deadline = None;
+                self.st.takeoff_permit = None;
                 self.st.takeoff_refused = true;
                 let why = takeoff_reject_reason(code);
                 self.st.takeoff_refusal = why.clone();
@@ -1910,9 +2008,9 @@ impl Engine {
             ));
         } else if f.cmd_set == 0x03 && f.cmd_id == 0x43 {
             if let Some(parsed) = decode_osd(&f.payload) {
-                self.st.osd_at = Some(Instant::now());
                 self.st.flew_this_session |= parsed.motors_running();
                 self.track_gps(&parsed);
+                self.st.osd_at = Some(Instant::now());
                 self.track_osd(&parsed);
                 self.update_flight_stats();
                 self.once(
@@ -2102,16 +2200,27 @@ impl Engine {
 
     fn track_gps(&mut self, osd: &Osd) {
         let c = crate::sync::lock(&self.sh.controls);
-        let (min_sats, window_s) = (c.gps_takeoff_min, c.gps_stable_s);
+        let (min_sats, window_s) = (c.gps_takeoff_min.max(6), c.gps_stable_s.ceil());
         drop(c);
-        let ok = osd.sats >= 6;
+        // Un umbral distinto o una interrupción de telemetría rompe la racha.
+        if self.st.gps_streak_min != min_sats
+            || !self
+                .st
+                .osd_at
+                .is_some_and(|t| t.elapsed().as_secs_f64() <= LINK_LOST_TIMEOUT_S)
+        {
+            self.st.gps_good_since = None;
+            self.st.gps_good_streak = 0;
+            self.st.gps_streak_min = min_sats;
+        }
+        let ok = osd.sats >= min_sats;
         if Some(ok) != self.st.gps_ok {
             if self.st.gps_ok.is_some() || !ok {
                 self.log(&format!(
                     "[gps] {} satélites: {}",
                     osd.sats,
                     if ok {
-                        "señal suficiente para home point/RTH"
+                        "mínimo de satélites alcanzado"
                     } else {
                         "señal débil, sin RTH fiable"
                     }
@@ -2137,10 +2246,9 @@ impl Engine {
                 .map(|t| t.elapsed().as_secs() as u32)
                 .unwrap_or(0);
         } else {
-            if self.st.gps_good_since.is_some() && osd.sats < min_sats {
-                // Muestras por debajo del mínimo: aviso suave, no bloquea.
+            if self.st.gps_good_since.is_some() {
                 self.log(&format!(
-                    "[gps] {}/{} sat: aviso de GPS débil, sin bloqueo de despegue",
+                    "[gps] {}/{} sat: se ha interrumpido la racha de GPS estable",
                     osd.sats, min_sats
                 ));
             }
@@ -2633,13 +2741,13 @@ impl Engine {
             if !keep {
                 self.st.landing_active = false;
             }
-            self.st.takeoff_deadline = None;
+            self.st.takeoff_permit = None;
             self.st.awaiting_neutral = false;
             self.reset_back_hold();
             crate::sync::lock(&self.sh.dpad).clear();
             let mut c = crate::sync::lock(&self.sh.controls);
             c.pending.retain(|a| match a {
-                Action::GoHome => false,
+                Action::Takeoff { .. } | Action::GoHome => false,
                 Action::Land | Action::ForceLand => keep,
                 _ => true,
             });
@@ -3028,100 +3136,48 @@ impl Engine {
         (chans, gimbal_v)
     }
 
-    /// Versión interna de request_takeoff (mismo hilo que el lazo): valida y arma la ventana.
-    /// Y del mando: igual que DESPEGAR, pero sin GPS no despega aunque el modo
-    /// sin GPS esté activo en la sesión (ese despegue exige la confirmación en
-    /// pantalla, y el mando no la tiene).
+    /// Y no pasa por la confirmación de pantalla. No puede heredar el permiso
+    /// de un intento anterior, ni aunque siga activo el modo sin GPS.
     fn request_takeoff_from_pad(&mut self) {
-        if let Some(osd) = &self.st.osd {
-            let streak_s = self
-                .st
-                .gps_good_since
-                .map(|t| t.elapsed().as_secs() as u32)
-                .unwrap_or(0);
-            let why = {
-                let c = crate::sync::lock(&self.sh.controls);
-                Session::gps_refusal_ignoring_mode(&c, osd.sats, streak_s)
-            };
-            if let Some(why) = why {
-                self.st.takeoff_refused = false;
-                self.st.status_text = format!("{why} · sin GPS se despega desde la pantalla");
-                self.st.takeoff_refusal = self.st.status_text.clone();
-                self.log(&format!("[mando] despegue sin GPS rechazado: {why}"));
-                return;
-            }
-        }
-        self.request_takeoff_internal();
+        self.request_takeoff_internal(TakeoffPermit::from_pad());
     }
 
-    fn request_takeoff_internal(&mut self) {
-        // Orden nueva del piloto: se olvida el rechazo anterior y se reintenta.
-        self.st.takeoff_refused = false;
+    fn invalidate_takeoff_on_link_loss(&mut self) {
+        self.st.gps_good_since = None;
+        self.st.gps_good_streak = 0;
+        let queued = {
+            let mut c = crate::sync::lock(&self.sh.controls);
+            let before = c.pending.len();
+            c.pending.retain(|a| !matches!(a, Action::Takeoff { .. }));
+            c.pending.len() != before
+        };
+        if self.st.takeoff_permit.take().is_some() || queued {
+            self.st.takeoff_refusal = "Despegue cancelado: se ha perdido el enlace".into();
+            self.st.status_text = self.st.takeoff_refusal.clone();
+            self.log("[vuelo] despegue cancelado: se ha perdido el enlace");
+        }
+    }
+
+    fn request_takeoff_internal(&mut self, permit: TakeoffPermit) {
+        self.st.takeoff_permit = None;
         let snap = self.snapshot_now();
-        let dry = crate::sync::lock(&self.sh.controls).dry;
-        if dry {
-            self.st.status_text = "SEGURO activo: quítalo para despegar".into();
-            self.st.takeoff_refusal = self.st.status_text.clone();
-            self.log("[vuelo] despegue bloqueado en modo DRY");
+        let refusal = {
+            let c = crate::sync::lock(&self.sh.controls);
+            Session::takeoff_refusal(&c, &snap, &permit, &self.sh.keyboard)
+        };
+        if let Some(why) = refusal {
+            self.st.status_text = why.clone();
+            self.st.takeoff_refusal = why;
+            self.log(&format!(
+                "[vuelo] despegue bloqueado: {}",
+                self.st.status_text
+            ));
             return;
-        }
-        if self.st.awaiting_neutral {
-            self.st.status_text =
-                "Despegue bloqueado: centra sticks y suelta botones 0,25 s".into();
-            self.st.takeoff_refusal = self.st.status_text.clone();
-            self.log("[mando] armado bloqueado hasta confirmar neutral 0,25 s");
-            return;
-        }
-        if !snap.control_ready() {
-            self.st.status_text =
-                "Despegue bloqueado: falta el enlace Wi-Fi del dron o telemetría reciente".into();
-            self.st.takeoff_refusal = self.st.status_text.clone();
-            self.log("[vuelo] despegue bloqueado: sin enlace Wi-Fi del dron u OSD reciente");
-            return;
-        }
-        if let Some(b) = &self.st.batt {
-            let batt_land_soc = crate::sync::lock(&self.sh.controls).batt_land_soc;
-            if b.soc <= batt_land_soc {
-                self.st.status_text = format!(
-                    "Despegue bloqueado: batería insuficiente ({}% ≤ {}%)",
-                    b.soc, batt_land_soc
-                );
-                self.st.takeoff_refusal = self.st.status_text.clone();
-                self.log(&format!(
-                    "[vuelo] despegue bloqueado: {}",
-                    self.st.status_text
-                ));
-                return;
-            }
-        }
-        if let Some(osd) = &self.st.osd {
-            let streak_s = self
-                .st
-                .gps_good_since
-                .map(|t| t.elapsed().as_secs() as u32)
-                .unwrap_or(0);
-            let why = {
-                let c = crate::sync::lock(&self.sh.controls);
-                Session::gps_takeoff_refusal(&c, osd.sats, streak_s)
-            };
-            if let Some(why) = why {
-                self.st.status_text = why;
-                self.st.takeoff_refusal = self.st.status_text.clone();
-                self.log(&format!(
-                    "[vuelo] despegue bloqueado: {} (racha {streak_s} s)",
-                    self.st.status_text
-                ));
-                return;
-            }
         }
         self.st.takeoff_refusal.clear();
         self.st.takeoff_refused = false;
-        self.st.landing_active = false;
-        // La ventana empieza cuando lo pide el piloto: una reconexión lenta no debe
-        // ejecutar un despegue que ya habría caducado.
         self.st.fc_ack = None;
-        self.st.takeoff_deadline =
-            Some(Instant::now() + Duration::from_secs_f64(TAKEOFF_RETRY_WINDOW_S));
+        self.st.takeoff_permit = Some(permit);
         self.st.next_takeoff = None;
         self.st.takeoff_tries = 0;
     }
@@ -3133,7 +3189,7 @@ impl Engine {
             self.log("[vuelo] aterrizaje bloqueado: SEGURO sin motores en marcha en el OSD");
             return;
         }
-        self.st.takeoff_deadline = None;
+        self.st.takeoff_permit = None;
         self.st.pilot_descent_at = Some(Instant::now());
         crate::sync::lock(&self.sh.controls)
             .pending
@@ -3168,7 +3224,7 @@ impl Engine {
                     let dseq = self.next_dseq();
                     self.send_wrapped(&funcctrl_frame(dseq, GOHOME), 0xFFFF_FFFF, true);
                     self.st.landing_active = false;
-                    self.st.takeoff_deadline = None;
+                    self.st.takeoff_permit = None;
                     self.st.pilot_descent_at = Some(now);
                     self.log("[vuelo] → RTH (0x03/0x2a:06)");
                 }
@@ -3186,7 +3242,7 @@ impl Engine {
                     self.st.landing_deadline = Some(now + Duration::from_secs_f64(LAND_MAX_SECS));
                     self.st.landing_saw_motors =
                         self.st.osd.as_ref().map(|o| o.motor_on).unwrap_or(false);
-                    self.st.takeoff_deadline = None;
+                    self.st.takeoff_permit = None;
                     self.st.pilot_descent_at = Some(now);
                     if matches!(act, Action::ForceLand) {
                         let dseq = self.next_dseq();
@@ -3210,7 +3266,7 @@ impl Engine {
                     self.st.status_text = msg.clone();
                     self.st.takeoff_refusal = msg;
                 }
-                Action::Takeoff => self.request_takeoff_internal(),
+                Action::Takeoff { permit } => self.request_takeoff_internal(permit),
                 Action::MediaList { reply, .. } => {
                     // apply_control_requests (mismo tick, después de las acciones) envía
                     // la consulta con el seq que asigna el hilo: devolverla a la cola.
@@ -3281,85 +3337,59 @@ impl Engine {
     }
 
     fn update_takeoff(&mut self, now: Instant) {
-        let Some(deadline) = self.st.takeoff_deadline else {
+        let Some(permit) = self.st.takeoff_permit.take() else {
             return;
         };
         // Un rechazo del FC manda: no se insiste hasta una orden nueva.
         if self.st.takeoff_refused {
-            self.st.takeoff_deadline = None;
-            return;
-        }
-        let snap = self.snapshot_now();
-        let dry = crate::sync::lock(&self.sh.controls).dry;
-        let streak_s = self
-            .st
-            .gps_good_since
-            .map(|t| t.elapsed().as_secs() as u32)
-            .unwrap_or(0);
-        // Revalida con la MISMA regla que el inicio: si el piloto sube el mínimo
-        // o los sats caen, los reintentos se cortan igual que al principio.
-        let gps_why = snap.osd.as_ref().and_then(|o| {
-            let c = crate::sync::lock(&self.sh.controls);
-            Session::gps_takeoff_refusal(&c, o.sats, streak_s)
-        });
-        if dry {
-            self.st.takeoff_deadline = None;
-            self.log("[vuelo] reintentos de despegue cancelados: SEGURO activo");
-            return;
-        }
-        if self.st.awaiting_neutral {
-            self.st.takeoff_deadline = None;
-            self.log("[vuelo] reintentos de despegue cancelados: neutral pendiente");
-            return;
-        }
-        if self.st.landing_active {
-            self.st.takeoff_deadline = None;
-            self.log("[vuelo] reintentos de despegue cancelados: aterrizaje en curso");
-            return;
-        }
-        if !snap.control_ready() {
-            self.st.takeoff_deadline = None;
-            self.log("[vuelo] reintentos de despegue cancelados: sin enlace u OSD viejo");
-            return;
-        }
-        if let Some(why) = gps_why {
-            self.st.takeoff_deadline = None;
-            self.st.takeoff_refusal = why.clone();
-            self.log(&format!("[vuelo] reintentos de despegue cancelados: {why}"));
             return;
         }
         if self.st.takeoff_tries == 0 {
             // Aún no ha salido ningún AUTO_FLY: un ACK anterior no es de este despegue.
             self.st.fc_ack = None;
         }
-        let motors_on = self
-            .st
-            .osd
-            .as_ref()
-            .map(|o| o.motors_running())
-            .unwrap_or(false);
-        if now >= deadline || self.st.fc_ack.is_some() || motors_on {
+        let motors_on = self.motors_running();
+        if now >= permit.deadline || self.st.fc_ack.is_some() || motors_on {
             if self.st.fc_ack.is_some() {
                 self.log("[vuelo] AUTO_FLY respondido; fin de reintentos");
             } else if motors_on {
                 self.log("[vuelo] motor en marcha; fin de reintentos");
             } else if self.st.takeoff_tries == 0 {
-                self.log("[vuelo] AUTO_FLY no pudo salir en 4 s (ventana de envío llena)");
+                self.log("[vuelo] AUTO_FLY no pudo salir en 4 s");
             } else {
                 self.log("[vuelo] FC sin respuesta en 4 s; fin de reintentos");
             }
-            self.st.takeoff_deadline = None;
-        } else if self.st.next_takeoff.map(|t| now >= t).unwrap_or(true) {
-            // Sin espera de ventana: con la ventana llena no sale y se reintenta a los 50 ms.
+            return;
+        }
+        let snap = self.snapshot_now();
+        let refusal = {
+            let c = crate::sync::lock(&self.sh.controls);
+            Session::takeoff_refusal(&c, &snap, &permit, &self.sh.keyboard)
+        };
+        if let Some(why) = refusal {
+            self.st.takeoff_refusal = why.clone();
+            self.st.status_text = why.clone();
+            self.log(&format!("[vuelo] reintentos de despegue cancelados: {why}"));
+            return;
+        }
+        self.st.takeoff_permit = Some(permit);
+        // El motor revisa la ventana en cada tick antes de los envíos
+        // periódicos. La espera crítica normal (hasta 500 ms) enviaría la
+        // orden sin procesar antes la telemetría recibida durante esa espera.
+        if self.link.ahead() > Link::WINDOW {
+            return;
+        }
+        if self.st.next_takeoff.map(|t| now >= t).unwrap_or(true) {
+            // Una nueva emisión de AUTO_FLY exige otro prevuelo. El reenvío
+            // automático de SWUDP solo puede reparar el hueco con la consulta
+            // sin parámetros del keepalive de vídeo, nunca con el despegue.
             let dseq = self.next_dseq();
-            // `critical = true`: con la ventana SWUDP llena, un envío no crítico
-            // se DESCARTA en silencio y el despegue no salía hasta agotar los 4 s
-            // (visto en el e2e con tráfico de vídeo). Un despegue no puede
-            // perderse por saturación del enlace.
-            if self
-                .send_wrapped(&funcctrl_frame(dseq, AUTO_FLY), 0xFFFF_FFFF, true)
-                .is_none()
-            {
+            let seq = self.st.wdseq;
+            self.st.wdseq = seq.wrapping_add(1);
+            let wrap = |inner: &[u8]| wrap_5101(seq, inner, default_wlm_hash(), 0xFFFF_FFFF);
+            let takeoff = wrap(&funcctrl_frame(dseq, AUTO_FLY));
+            let keepalive = wrap(&cam_e8());
+            if self.link.send_once(&takeoff, &keepalive).is_none() {
                 self.st.next_takeoff = Some(now + Duration::from_millis(50));
                 return;
             }
@@ -3919,6 +3949,7 @@ impl Engine {
         self.st.control_tx.last = StickSend::Idle;
         self.st.stat_rate_sample = None;
         self.st.stat_hz = None;
+        self.invalidate_takeoff_on_link_loss();
         if !self.link.resync(4, Duration::from_millis(250)) {
             if self.st.resync_fails.is_multiple_of(5) {
                 self.log(&format!(
@@ -4012,7 +4043,11 @@ impl Engine {
             sport_mode: c.sport_mode,
             gain,
             pad_connected: self.st.pad_connected,
-            gps_streak_s: self.st.gps_good_streak,
+            gps_streak_s: if self.st.gps_streak_min == c.gps_takeoff_min.max(6) {
+                self.st.gps_good_streak
+            } else {
+                0
+            },
             back_hold: self.st.back_hold,
             osd: osd.clone(),
             batt: self.st.batt,
@@ -4161,7 +4196,7 @@ mod tests {
         assert_eq!(texts[3], "[ble] identidad apartada");
     }
 
-    fn test_session(dry: bool) -> Session {
+    pub(super) fn test_session(dry: bool) -> Session {
         let mut cfg = SessionConfig::new(test_log(), Arc::new(NullSticks));
         cfg.dry = dry;
         Session::new(cfg)
@@ -4417,6 +4452,7 @@ mod safety_tests {
     fn feed_gps(st: &mut State, sats: u8, n: u32, min: u8) {
         // Fixture de tiempo: `n` equivale a `n` segundos estables ACUMULADOS,
         // no a `n` frames (el bug original confundía ambos).
+        st.gps_streak_min = min;
         if sats < min || n == 0 {
             st.gps_good_since = None;
             st.gps_good_streak = 0;
@@ -4479,6 +4515,14 @@ mod safety_tests {
         st.authority = Some(LinkState::Granted);
         st.osd = Some(osd_with(false, 0, 12));
         st.osd_at = Some(Instant::now());
+        st.home = Some(HomePoint {
+            lat: 0.0,
+            lon: 0.0,
+            alt: 0.0,
+            homepoint_set: true,
+            has_go_home: true,
+            go_home_height: 30,
+        });
         st.session_t0 = Instant::now() - Duration::from_secs(5);
         st.awaiting_neutral = false;
         st.pad_connected = true;
@@ -4570,6 +4614,17 @@ mod safety_tests {
     fn p0_link_mode_loss_between_snapshots_invalidates_held_key() {
         let mut eng = ready_engine(Arc::new(NullSticks));
         eng.st.pad_connected = false;
+        eng.sh.keyboard.set([0.; 5]);
+        eng.request_takeoff_internal(TakeoffPermit::new(Some(&eng.sh.keyboard), false));
+        assert!(eng.st.takeoff_permit.is_some());
+        eng.sh
+            .controls
+            .lock()
+            .unwrap()
+            .pending
+            .push(Action::Takeoff {
+                permit: TakeoffPermit::new(Some(&eng.sh.keyboard), false),
+            });
         let right = [0., 0., 1., 0., 0.];
         eng.sh.keyboard.set_input(right, true);
         let chans = eng.compute_controls().0;
@@ -4596,6 +4651,9 @@ mod safety_tests {
             );
         }
         // Both beacons arrived without an intervening render or control tick.
+        assert!(eng.st.takeoff_permit.is_none());
+        assert!(eng.sh.controls.lock().unwrap().pending.is_empty());
+        assert_eq!(eng.st.gps_good_streak, 0);
         eng.sh.keyboard.set_input(right, true);
         assert_eq!(eng.compute_controls().0, NEUTRAL_STICKS);
         assert!(eng.st.control_tx.await_release);
@@ -4829,29 +4887,29 @@ mod safety_tests {
     #[test]
     fn fc_rejection_stops_the_retries() {
         let mut eng = ready_engine(Arc::new(NullSticks));
-        eng.request_takeoff_internal();
-        assert!(eng.st.takeoff_deadline.is_some());
+        eng.request_takeoff_from_pad();
+        assert!(eng.st.takeoff_permit.is_some());
 
         // El FC rechaza: se marca y se cierra la ventana.
         eng.st.takeoff_refused = true;
-        eng.st.takeoff_deadline = None;
+        eng.st.takeoff_permit = None;
 
         let now = Instant::now();
         eng.st.next_takeoff = Some(now - Duration::from_secs(1));
         eng.update_takeoff(now);
         assert!(
-            eng.st.takeoff_deadline.is_none(),
+            eng.st.takeoff_permit.is_none(),
             "no puede reabrir la ventana tras un rechazo"
         );
         assert!(eng.st.takeoff_tries == 0, "no debe haber enviado AUTO_FLY");
 
         // Una orden nueva del piloto sí vuelve a permitirlo.
-        eng.request_takeoff_internal();
+        eng.request_takeoff_from_pad();
         assert!(
             !eng.st.takeoff_refused,
             "pedirlo de nuevo limpia el rechazo"
         );
-        assert!(eng.st.takeoff_deadline.is_some());
+        assert!(eng.st.takeoff_permit.is_some());
     }
 
     /// El motivo que se le enseña al piloto: en castellano y con el código.
@@ -4866,21 +4924,73 @@ mod safety_tests {
     }
 
     #[test]
+    fn full_window_requires_fresh_preflight_when_space_returns() {
+        for home_lost in [false, true] {
+            let (mut eng, drone) = linked_engine(Arc::new(NullSticks));
+            eng.link.drone_next = eng.link.seq.wrapping_sub(Link::WINDOW + 8);
+            eng.request_takeoff_from_pad();
+            eng.update_takeoff(Instant::now());
+            assert_eq!(eng.st.takeoff_tries, 0);
+            assert!(eng.st.takeoff_permit.is_some());
+            assert!(drain_sent(&drone).is_empty());
+            if home_lost {
+                eng.st.home = None;
+            }
+            eng.link.drone_next = eng.link.seq;
+            eng.update_takeoff(Instant::now());
+            assert_eq!(eng.st.takeoff_permit.is_none(), home_lost);
+            assert_eq!(
+                count_cmd(&drain_sent(&drone), 0x03, 0x2A, Some(AUTO_FLY)),
+                usize::from(!home_lost)
+            );
+        }
+    }
+
+    #[test]
+    fn transport_gap_cannot_replay_takeoff_after_a_cancellation() {
+        let (mut eng, drone) = linked_engine(Arc::new(NullSticks));
+        eng.link.drone_next = eng.link.seq;
+        eng.request_takeoff_from_pad();
+        eng.update_takeoff(Instant::now());
+        let sent = drain_sent(&drone);
+        assert_eq!(count_cmd(&sent, 0x03, 0x2A, Some(AUTO_FLY)), 1);
+        eng.st.home = None;
+        eng.update_takeoff(Instant::now());
+        assert!(eng.st.takeoff_permit.is_none());
+
+        assert!(!eng.link.retransmit_if_stuck(0.));
+        assert!(eng.link.retransmit_if_stuck(0.));
+        let retry = drain_sent(&drone);
+        assert_eq!(retry.len(), 1);
+        assert_eq!(count_cmd(&retry, 0x03, 0x2A, Some(AUTO_FLY)), 0);
+        assert_eq!(count_cmd(&retry, 0x02, 0xE8, None), 1);
+        // Mismo hueco SWUDP y envoltura DUML. No falsea el contador de sticks.
+        assert_eq!(sent[0][2..7], retry[0][2..7]);
+        assert_eq!(sent[0][8..20], retry[0][8..20]);
+        assert_eq!(
+            parse_frames(&sent[0], true)[0].seq,
+            parse_frames(&retry[0], true)[0].seq
+        );
+        assert_eq!(eng.link.neutral_retries, 0);
+    }
+
+    #[test]
     fn takeoff_retries_until_fc_ack() {
         let (mut eng, drone) = linked_engine(Arc::new(NullSticks));
-        eng.request_takeoff_internal();
-        assert!(eng.st.takeoff_deadline.is_some());
+        eng.request_takeoff_from_pad();
+        assert!(eng.st.takeoff_permit.is_some());
         let now = Instant::now();
         eng.update_takeoff(now); // primer AUTO_FLY
-        eng.st.next_takeoff = Some(now - Duration::from_millis(1)); // simula 0,6 s después
-        eng.update_takeoff(now); // reintento
+        assert_eq!(eng.st.takeoff_tries, 1);
+        eng.update_takeoff(now + Duration::from_millis(599));
+        assert_eq!(eng.st.takeoff_tries, 1);
+        eng.update_takeoff(now + Duration::from_millis(600));
         let sent = drain_sent(&drone);
         assert_eq!(count_cmd(&sent, 0x03, 0x2A, Some(AUTO_FLY)), 2);
         // ACK del FC: fin de reintentos.
         eng.st.fc_ack = Some((0x00, now));
-        eng.st.next_takeoff = Some(now - Duration::from_millis(1));
-        eng.update_takeoff(now);
-        assert!(eng.st.takeoff_deadline.is_none());
+        eng.update_takeoff(now + Duration::from_millis(1200));
+        assert!(eng.st.takeoff_permit.is_none());
         assert_eq!(
             count_cmd(&drain_sent(&drone), 0x03, 0x2A, Some(AUTO_FLY)),
             0
@@ -4899,8 +5009,8 @@ mod safety_tests {
             cells: 2,
             soc: 10,
         });
-        eng.request_takeoff_internal();
-        assert!(eng.st.takeoff_deadline.is_none());
+        eng.request_takeoff_from_pad();
+        assert!(eng.st.takeoff_permit.is_none());
         assert!(eng.st.takeoff_refusal.contains("batería insuficiente"));
     }
 
@@ -4910,8 +5020,8 @@ mod safety_tests {
         eng.st.gps_good_streak = 0; // el fixture trae GPS estable: medimos el gate desde cero
                                     // Racha corta (3 muestras): bloquea con el motivo del checklist.
         feed_gps(&mut eng.st, 12, 3, 12);
-        eng.request_takeoff_internal();
-        assert!(eng.st.takeoff_deadline.is_none());
+        eng.request_takeoff_from_pad();
+        assert!(eng.st.takeoff_permit.is_none());
         assert!(
             eng.st
                 .takeoff_refusal
@@ -4919,17 +5029,17 @@ mod safety_tests {
             "refusal: {}",
             eng.st.takeoff_refusal
         );
-        // El tramo final también bloquea: sin home point el aviso sigue y el gate corta.
+        // El tramo final también bloquea hasta completar la ventana.
         feed_gps(&mut eng.st, 11, 1, 12); // racha rota con 11 sats
         assert_eq!(eng.st.gps_good_streak, 0);
         feed_gps(&mut eng.st, 12, 9, 12); // 9 s: aún insuficiente
-        eng.request_takeoff_internal();
-        assert!(eng.st.takeoff_deadline.is_none());
+        eng.request_takeoff_from_pad();
+        assert!(eng.st.takeoff_permit.is_none());
         assert!(eng.st.takeoff_refusal.contains("GPS débil"));
         // Con la racha completa (11 muestras ~ 10 s): despega.
         feed_gps(&mut eng.st, 12, 1, 12);
-        eng.request_takeoff_internal();
-        assert!(eng.st.takeoff_deadline.is_some());
+        eng.request_takeoff_from_pad();
+        assert!(eng.st.takeoff_permit.is_some());
         assert!(eng.st.takeoff_refusal.is_empty());
     }
 
@@ -4943,50 +5053,78 @@ mod safety_tests {
         eng.st.gps_good_streak = 0; // el fixture trae racha 11: medimos el gate desde cero
         eng.st.gps_good_since = None;
         eng.st.osd = Some(osd_with(false, 0, 7));
-        eng.request_takeoff_internal();
-        assert!(eng.st.takeoff_deadline.is_none(), "racha 0 < ventana 2");
+        eng.request_takeoff_from_pad();
+        assert!(eng.st.takeoff_permit.is_none(), "racha 0 < ventana 2");
         assert!(eng.st.takeoff_refusal.contains("GPS débil: 7 sats"));
         feed_gps(&mut eng.st, 7, 3, 6); // 3 muestras >= 6: supera la ventana de 2 s
-        eng.request_takeoff_internal();
-        assert!(eng.st.takeoff_deadline.is_some());
+        eng.request_takeoff_from_pad();
+        assert!(eng.st.takeoff_permit.is_some());
     }
 
     #[test]
-    fn takeoff_warns_below_min_but_only_blocks_hard_below_six() {
-        // 8 sats (entre 6 y min-1): WARN en track_gps y despegue permitido (no bloquea).
+    fn pad_requires_configured_minimum_even_with_no_gps_enabled() {
         let mut eng = ready_engine(Arc::new(NullSticks));
-        feed_gps(&mut eng.st, 8, 1, 12); // el OSD de 8 rompe la racha del fixture
-        assert_eq!(eng.st.gps_good_streak, 0, "8 < 12: racha a 0");
-        eng.st.osd = Some(osd_with(false, 0, 8));
-        eng.request_takeoff_internal();
-        assert!(
-            eng.st.takeoff_deadline.is_some(),
-            "8 sats avisan pero NO bloquean el despegue (política checklist <6 duro)"
-        );
-        // <6 sats: bloqueo duro como hoy (window de retry ya armada por el WARN de 8: se cancela).
-        eng.st.takeoff_deadline = None;
-        eng.st.osd = Some(osd_with(false, 0, 4));
-        eng.request_takeoff_internal();
-        assert!(eng.st.takeoff_deadline.is_none());
-        assert!(
-            eng.st.takeoff_refusal.contains("GPS débil: 4 sats"),
-            "refusal: '{}'",
-            eng.st.takeoff_refusal
-        );
-        // La racha del fixture (11 × 12 sats) tampoco debió bastar tras el corte.
-        feed_gps(&mut eng.st, 8, 12, 12);
-        assert_eq!(
-            eng.st.gps_good_streak, 0,
-            "8 sats < 12: la racha sigue en 0"
-        );
+        eng.sh.controls.lock().unwrap().allow_no_gps_flight = true;
+        for sats in 6..12 {
+            let osd = osd_with(false, 0, sats);
+            eng.track_gps(&osd);
+            eng.st.osd = Some(osd);
+            assert_eq!(eng.st.gps_good_streak, 0);
+            eng.request_takeoff_from_pad();
+            assert!(eng.st.takeoff_permit.is_none(), "{sats} sat");
+            assert!(eng.st.takeoff_refusal.contains("necesarios 12"));
+        }
+        // Un mínimo configurado por debajo de seis no anula el suelo del Neo.
+        eng.sh.controls.lock().unwrap().gps_takeoff_min = 0;
+        eng.sh.controls.lock().unwrap().gps_stable_s = 0.0;
+        eng.st.osd = Some(osd_with(false, 0, 5));
+        eng.request_takeoff_from_pad();
+        assert!(eng.st.takeoff_permit.is_none());
+        assert!(eng.st.takeoff_refusal.contains("necesarios 6"));
+    }
+
+    #[test]
+    fn pad_requires_a_set_home_point_even_with_no_gps_enabled() {
+        let mut eng = ready_engine(Arc::new(NullSticks));
+        eng.sh.controls.lock().unwrap().allow_no_gps_flight = true;
+        eng.st.home.as_mut().unwrap().homepoint_set = false;
+        for home in [eng.st.home, None] {
+            eng.st.home = home;
+            eng.request_takeoff_from_pad();
+            assert!(eng.st.takeoff_permit.is_none());
+            assert!(eng.st.takeoff_refusal.contains("punto de retorno"));
+        }
+    }
+
+    #[test]
+    fn gps_streak_cannot_span_a_higher_minimum_or_an_osd_gap() {
+        let mut eng = ready_engine(Arc::new(NullSticks));
+        eng.st.osd = Some(osd_with(false, 0, 14));
+        eng.sh.controls.lock().unwrap().gps_takeoff_min = 14;
+        assert_eq!(eng.snapshot_now().gps_streak_s, 0);
+        eng.request_takeoff_from_pad();
+        assert!(eng.st.takeoff_permit.is_none());
+        eng.track_gps(&osd_with(false, 0, 14));
+        assert_eq!(eng.st.gps_good_streak, 0);
+
+        feed_gps(&mut eng.st, 14, 10, 14);
+        eng.sh.controls.lock().unwrap().gps_stable_s = 10.1;
+        eng.request_takeoff_from_pad();
+        assert!(eng.st.takeoff_permit.is_none());
+        feed_gps(&mut eng.st, 14, 1, 14);
+        eng.request_takeoff_from_pad();
+        assert!(eng.st.takeoff_permit.is_some());
+        eng.st.osd_at = Some(Instant::now() - Duration::from_secs(5));
+        eng.track_gps(&osd_with(false, 0, 14));
+        assert_eq!(eng.st.gps_good_streak, 0);
     }
 
     #[test]
     fn stale_osd_blocks_takeoff() {
         let mut eng = ready_engine(Arc::new(NullSticks));
         eng.st.osd_at = Some(Instant::now() - Duration::from_secs(5));
-        eng.request_takeoff_internal();
-        assert!(eng.st.takeoff_deadline.is_none());
+        eng.request_takeoff_from_pad();
+        assert!(eng.st.takeoff_permit.is_none());
         assert!(eng.st.takeoff_refusal.contains("enlace"));
     }
 
@@ -4994,8 +5132,8 @@ mod safety_tests {
     fn takeoff_blocked_below_six_sats() {
         let mut eng = ready_engine(Arc::new(NullSticks));
         eng.st.osd = Some(osd_with(false, 0, 5));
-        eng.request_takeoff_internal();
-        assert!(eng.st.takeoff_deadline.is_none());
+        eng.request_takeoff_from_pad();
+        assert!(eng.st.takeoff_permit.is_none());
         assert!(eng.st.takeoff_refusal.contains("GPS débil"));
         assert!(eng.st.takeoff_refusal.contains("necesarios 12"));
     }
@@ -5005,31 +5143,31 @@ mod safety_tests {
         let mut eng = ready_engine(Arc::new(NullSticks));
         eng.st.osd = Some(osd_with(false, 0, 0));
         eng.st.gps_good_streak = 0;
-        eng.request_takeoff_internal();
+        eng.request_takeoff_from_pad();
         assert!(
-            eng.st.takeoff_deadline.is_none(),
+            eng.st.takeoff_permit.is_none(),
             "por defecto 0 sats bloquea"
         );
 
         eng.sh.controls.lock().unwrap().allow_no_gps_flight = true;
         eng.request_takeoff_from_pad();
         assert!(
-            eng.st.takeoff_deadline.is_none(),
+            eng.st.takeoff_permit.is_none(),
             "el mando no despega sin GPS ni con el modo activo: no tiene confirmación"
         );
         assert!(eng.st.takeoff_refusal.contains("pantalla"));
-        eng.request_takeoff_internal();
+        eng.request_takeoff_internal(TakeoffPermit::new(None, true));
         assert!(
-            eng.st.takeoff_deadline.is_some(),
+            eng.st.takeoff_permit.is_some(),
             "el modo explícito permite el despegue sin GPS"
         );
         assert!(eng.st.takeoff_refusal.is_empty());
 
         // El modo solo quita GPS/home: SEGURO y batería siguen siendo duros.
-        eng.st.takeoff_deadline = None;
+        eng.st.takeoff_permit = None;
         eng.sh.controls.lock().unwrap().dry = true;
-        eng.request_takeoff_internal();
-        assert!(eng.st.takeoff_deadline.is_none());
+        eng.request_takeoff_internal(TakeoffPermit::new(None, true));
+        assert!(eng.st.takeoff_permit.is_none());
         assert!(eng.st.takeoff_refusal.contains("SEGURO"));
         eng.sh.controls.lock().unwrap().dry = false;
         eng.st.batt = Some(Battery {
@@ -5041,19 +5179,219 @@ mod safety_tests {
             temp_raw: 0,
             cells: 1,
         });
-        eng.request_takeoff_internal();
-        assert!(eng.st.takeoff_deadline.is_none());
+        eng.request_takeoff_internal(TakeoffPermit::new(None, true));
+        assert!(eng.st.takeoff_permit.is_none());
         assert!(eng.st.takeoff_refusal.contains("batería"));
     }
 
     #[test]
-    fn takeoff_allowed_with_six_to_eleven_sats() {
-        // 6-11 sats: aviso (log) pero sin bloqueo.
+    fn queued_takeoff_rechecks_home_and_source_before_dispatch() {
+        use crate::driver::DriverSession;
         let mut eng = ready_engine(Arc::new(NullSticks));
-        eng.st.osd = Some(osd_with(false, 0, 8));
-        eng.request_takeoff_internal();
-        assert!(eng.st.takeoff_deadline.is_some());
-        assert!(eng.st.takeoff_refusal.is_empty());
+        let mut session = super::tests::test_session(false);
+        session.shared = eng.sh.clone();
+        let initial = eng.snapshot_now();
+        *eng.sh.snapshot.lock().unwrap() = initial;
+        session.set_allow_no_gps_flight(true);
+        assert!(session.request_takeoff());
+        eng.st.home = None;
+        eng.process_pending_actions(Instant::now());
+        assert!(eng.st.takeoff_permit.is_none());
+        assert!(eng.st.takeoff_refusal.contains("punto de retorno"));
+
+        eng.st.pad_connected = false;
+        let changed = eng.snapshot_now();
+        *eng.sh.snapshot.lock().unwrap() = changed;
+        eng.sh.keyboard.set_input([0.; 5], false);
+        assert!(!session.request_takeoff());
+        assert!(!session.request_confirmed_neo_takeoff(false, true));
+        assert!(!session.request_confirmed_neo_takeoff(true, false));
+        assert!(session.request_confirmed_neo_takeoff(true, true));
+        assert_eq!(eng.sh.controls.lock().unwrap().pending.len(), 1);
+        eng.st.pad_connected = true;
+        eng.process_pending_actions(Instant::now());
+        assert!(eng.st.takeoff_permit.is_none());
+        assert!(eng.st.takeoff_refusal.contains("prevuelo ha cambiado"));
+    }
+
+    #[test]
+    fn keyboard_takeoff_requires_continuous_live_neutral_until_every_send() {
+        use crate::driver::DriverSession;
+        // A fresh neutral report after an interruption cannot revive a previous
+        // confirmation, even when both UI frames fit between two engine ticks.
+        for retry in [false, true] {
+            for change in [
+                "stale",
+                "resumed",
+                "deflected",
+                "opposite",
+                "released",
+                "modal",
+                "refocused",
+            ] {
+                let (mut eng, drone) = linked_engine(Arc::new(NullSticks));
+                let mut session = super::tests::test_session(false);
+                session.shared = eng.sh.clone();
+                eng.st.pad_connected = false;
+                let initial = eng.snapshot_now();
+                *eng.sh.snapshot.lock().unwrap() = initial;
+                let keys = &session.shared.keyboard;
+                assert!(!session.request_confirmed_neo_takeoff(true, false));
+                keys.set_input([0.; 5], false);
+                assert!(session.request_confirmed_neo_takeoff(true, false));
+                eng.process_pending_actions(Instant::now());
+                assert!(eng.st.takeoff_permit.is_some());
+                if retry {
+                    eng.update_takeoff(Instant::now());
+                    assert_eq!(eng.st.takeoff_tries, 1);
+                    eng.st.next_takeoff = None;
+                }
+                match change {
+                    "stale" | "resumed" => {
+                        keys.meta.lock().unwrap().at =
+                            Some(Instant::now() - KEYBOARD_STALE - Duration::from_millis(1));
+                        if change == "resumed" {
+                            keys.set_input([0.; 5], false);
+                        }
+                    }
+                    "deflected" => keys.set_input([0., 0., 0., 1., 0.], false),
+                    "opposite" => keys.set_input([0.; 5], true),
+                    "released" => {
+                        keys.set_input([0.; 5], true);
+                        keys.set_input([0.; 5], false);
+                    }
+                    "modal" | "refocused" => {
+                        session.set_ui_modal(true);
+                        if change == "refocused" {
+                            session.set_ui_modal(false);
+                            keys.set_input([0.; 5], false);
+                        }
+                    }
+                    _ => unreachable!(),
+                }
+                eng.update_takeoff(Instant::now());
+                assert!(eng.st.takeoff_permit.is_none(), "{change}, retry={retry}");
+                assert!(
+                    !eng.st.takeoff_refusal.is_empty(),
+                    "{change}, retry={retry}"
+                );
+                session.set_ui_modal(false);
+                keys.set_input([0.; 5], false);
+                eng.update_takeoff(Instant::now());
+                assert_eq!(
+                    count_cmd(&drain_sent(&drone), 0x03, 0x2A, Some(AUTO_FLY)),
+                    usize::from(retry),
+                    "{change}, retry={retry}"
+                );
+                assert!(session.request_confirmed_neo_takeoff(true, false));
+            }
+        }
+    }
+
+    #[test]
+    fn confirmed_keyboard_without_gps_is_limited_to_one_attempt() {
+        use crate::driver::DriverSession;
+        let (mut eng, drone) = linked_engine(Arc::new(NullSticks));
+        let mut session = super::tests::test_session(false);
+        session.shared = eng.sh.clone();
+        eng.st.pad_connected = false;
+        eng.st.home = None;
+        eng.st.osd = Some(osd_with(false, 0, 0));
+        eng.st.gps_good_streak = 0;
+        let initial = eng.snapshot_now();
+        *eng.sh.snapshot.lock().unwrap() = initial;
+        session.set_allow_no_gps_flight(true);
+        eng.sh.keyboard.set_input([0.; 5], false);
+        assert!(session.request_confirmed_neo_takeoff(true, true));
+        eng.process_pending_actions(Instant::now());
+        eng.update_takeoff(Instant::now());
+        eng.st.next_takeoff = None;
+        eng.sh.keyboard.set_input([0.; 5], false);
+        eng.update_takeoff(Instant::now());
+        assert_eq!(
+            count_cmd(&drain_sent(&drone), 0x03, 0x2A, Some(AUTO_FLY)),
+            2
+        );
+        // Retirar el modo cancela los reintentos. Reactivarlo no revive ninguno.
+        session.set_allow_no_gps_flight(false);
+        eng.st.next_takeoff = None;
+        eng.update_takeoff(Instant::now());
+        assert!(eng.st.takeoff_permit.is_none());
+        session.set_allow_no_gps_flight(true);
+        eng.update_takeoff(Instant::now());
+        assert!(!session.request_confirmed_neo_takeoff(true, false));
+        assert!(eng.sh.controls.lock().unwrap().pending.is_empty());
+        assert_eq!(
+            count_cmd(&drain_sent(&drone), 0x03, 0x2A, Some(AUTO_FLY)),
+            0
+        );
+    }
+
+    #[test]
+    fn pad_retries_stop_when_preflight_changes_despite_prior_consent() {
+        for condition in [
+            "sats", "streak", "home", "source", "battery", "landing", "video",
+        ] {
+            let (mut eng, drone) = linked_engine(Arc::new(NullSticks));
+            eng.sh.controls.lock().unwrap().allow_no_gps_flight = true;
+            eng.request_takeoff_from_pad();
+            eng.update_takeoff(Instant::now());
+            assert_eq!(eng.st.takeoff_tries, 1);
+            match condition {
+                "sats" => eng.st.osd = Some(osd_with(false, 0, 11)),
+                "streak" => eng.st.gps_good_streak = 9,
+                "home" => eng.st.home.as_mut().unwrap().homepoint_set = false,
+                "source" => eng.st.pad_connected = false,
+                "battery" => {
+                    eng.st.batt = Some(Battery {
+                        soc: 5,
+                        voltage_mv: 7000,
+                        current_ma: 0,
+                        full_mah: 1000,
+                        remain_mah: 50,
+                        temp_raw: 0,
+                        cells: 2,
+                    })
+                }
+                "landing" => eng.st.landing_active = true,
+                "video" => eng
+                    .sh
+                    .worker
+                    .stats
+                    .recovering
+                    .store(true, Ordering::Release),
+                _ => unreachable!(),
+            }
+            eng.st.next_takeoff = None;
+            eng.update_takeoff(Instant::now());
+            assert!(eng.st.takeoff_permit.is_none(), "{condition}");
+            assert!(!eng.st.takeoff_refusal.is_empty(), "{condition}");
+            assert_eq!(
+                count_cmd(&drain_sent(&drone), 0x03, 0x2A, Some(AUTO_FLY)),
+                1,
+                "{condition}"
+            );
+        }
+    }
+
+    #[test]
+    fn delayed_queue_cannot_extend_the_takeoff_window() {
+        let (mut eng, drone) = linked_engine(Arc::new(NullSticks));
+        let mut permit = TakeoffPermit::from_pad();
+        permit.deadline = Instant::now() - Duration::from_millis(1);
+        eng.sh
+            .controls
+            .lock()
+            .unwrap()
+            .pending
+            .push(Action::Takeoff { permit });
+        eng.process_pending_actions(Instant::now());
+        eng.update_takeoff(Instant::now());
+        assert!(eng.st.takeoff_permit.is_none());
+        assert_eq!(
+            count_cmd(&drain_sent(&drone), 0x03, 0x2A, Some(AUTO_FLY)),
+            0
+        );
     }
 
     #[test]
@@ -5262,21 +5600,18 @@ mod safety_tests {
         eng.st.pad_connected = false; // reaparece con Y ya pulsado
         eng.compute_controls(); // reconecta: arma neutral, prev_buttons = Y
         assert!(eng.st.awaiting_neutral);
-        assert!(
-            eng.st.takeoff_deadline.is_none(),
-            "Y mantenido no es flanco"
-        );
+        assert!(eng.st.takeoff_permit.is_none(), "Y mantenido no es flanco");
         // Suelta Y: la puerta empieza a contar.
         *pad.0.lock().unwrap() = Some(reading(0));
         eng.compute_controls();
         eng.st.neutral_since = Some(Instant::now() - Duration::from_millis(300));
         eng.compute_controls(); // puerta abierta, Y ya suelto: sin flanco
         assert!(!eng.st.awaiting_neutral);
-        assert!(eng.st.takeoff_deadline.is_none());
+        assert!(eng.st.takeoff_permit.is_none());
         // Pulsa Y de nuevo: flanco real -> despegue.
         *pad.0.lock().unwrap() = Some(reading(XINPUT_Y));
         eng.compute_controls();
-        assert!(eng.st.takeoff_deadline.is_some());
+        assert!(eng.st.takeoff_permit.is_some());
     }
 
     #[test]
@@ -5394,17 +5729,25 @@ mod safety_tests {
 
         // Con motores en el OSD sí encola el aterrizaje y limpia el despegue.
         eng.st.osd = Some(osd_with(true, 0, 12));
-        eng.st.takeoff_deadline = Some(Instant::now());
+        eng.st.takeoff_permit = Some(TakeoffPermit::from_pad());
         eng.request_land_internal();
         let pending = eng.sh.controls.lock().unwrap().pending.len();
         assert_eq!(pending, 1);
         assert!(eng.st.pilot_descent_at.is_some());
-        assert!(eng.st.takeoff_deadline.is_none());
+        assert!(eng.st.takeoff_permit.is_none());
     }
 
     #[test]
     fn dry_transition_discards_pending_flight_actions() {
         let mut eng = ready_engine(Arc::new(NullSticks));
+        eng.sh
+            .controls
+            .lock()
+            .unwrap()
+            .pending
+            .push(Action::Takeoff {
+                permit: TakeoffPermit::from_pad(),
+            });
         eng.sh.controls.lock().unwrap().pending.push(Action::Land);
         eng.sh.controls.lock().unwrap().pending.push(Action::GoHome);
         eng.sh.controls.lock().unwrap().dry = true;
