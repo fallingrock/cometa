@@ -357,6 +357,14 @@ impl Share {
                     Export::Summary { details } => json(&m, &review, details)?,
                     Export::Subtitles { index, hud } => subtitles::srt(&m, index, hud)?,
                 };
+                // A disconnected volume or a file in place of the chosen
+                // folder is not a name collision. Do not recreate that folder.
+                if path
+                    .parent()
+                    .is_some_and(|p| !p.as_os_str().is_empty() && !p.is_dir())
+                {
+                    return Err(FAILED);
+                }
                 if previous.is_some() {
                     // The native overwrite prompt applied to the selected file.
                     // Recheck after a potentially lengthy export.
@@ -366,7 +374,9 @@ impl Share {
                     cometa_core::cred::atomic_write_text(&path, &content).map_err(|_| FAILED)
                 } else {
                     cometa_core::cred::create_text_exclusive(&path, &content).map_err(|e| {
-                        if e.kind() == std::io::ErrorKind::AlreadyExists {
+                        if e.kind() == std::io::ErrorKind::AlreadyExists
+                            && path.symlink_metadata().is_ok()
+                        {
                             CONFLICT
                         } else {
                             FAILED
@@ -721,6 +731,23 @@ mod tests {
         );
         assert_eq!(std::fs::read_to_string(path).unwrap(), "original");
         assert!(!journal_path(&folder.join("cometa-review.json")));
+    }
+
+    #[test]
+    fn a_missing_export_folder_is_not_recreated_after_selection() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("unmounted");
+        let mut panel = Share::default();
+        panel.write(
+            Export::Summary { details: false },
+            Arc::default(),
+            Arc::default(),
+            folder.join("flight.json"),
+            "json",
+        );
+        panel.finish();
+        assert_eq!(panel.result, Some(Err(FAILED)));
+        assert!(!folder.exists());
     }
 
     #[test]
