@@ -8,6 +8,8 @@
 
 [**Windows x64**](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v1.1.1/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/manual/) · [Simulator](#try-it-without-a-drone) · [Compatibility](#drone-compatibility)
 
+[Cometa 1.1.1 · Release notes](https://github.com/josete734/cometa/releases/tag/v1.1.1) · [Watch the 24-second demo](https://josete734.github.io/cometa/#flight-deck)
+
 </div>
 
 ![Map Studio showing a 13-waypoint route over an oak grove, with the mission planner open](docs/img/readme/map-studio-en.webp)

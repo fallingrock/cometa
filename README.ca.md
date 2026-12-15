@@ -4,9 +4,11 @@
 
 ![Cometa](docs/img/readme/cometa.svg)
 
-**Una estació de terra de codi obert per a drons.**
+**Estació de terra de codi obert per a Windows i Mac amb Apple Silicon.**
 
 [**Baixa’l per a Windows**](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v1.1.1/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/es/manual/) · [Demo](#prova-el-cometa-sense-dron) · [Compatibilitat](#compatibilitat-dels-drons)
+
+[Cometa 1.1.1 · Novetats](https://github.com/josete734/cometa/releases/tag/v1.1.1) · [Demo de 24 segons en castellà](https://josete734.github.io/cometa/es/#flight-deck)
 
 </div>
 

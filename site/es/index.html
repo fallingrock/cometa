@@ -35,6 +35,7 @@
 
   <main id="main">
     <section class="frame hero" aria-labelledby="headline">
+      <a class="release-link" href="https://github.com/josete734/cometa/releases/tag/v1.1.1">Novedades de la 1.1.1</a>
       <h1 id="headline">Estación de tierra para drones</h1>
       <p class="lead">Vídeo en directo, telemetría y mando en una cabina de código abierto. Disponible para Windows x64 y Mac con Apple Silicon y macOS 14 o posterior.</p>
       <div class="actions">
@@ -46,21 +47,21 @@
 
     <section class="frame deck-section" id="flight-deck" aria-label="Demo de Cometa">
       <figure class="deck">
-        <video width="1440" height="900" controls muted loop playsinline preload="none" poster="../img/demo-poster.jpg" aria-label="Cabina de Cometa en modo demo">
-          <source src="../img/demo.mp4" type="video/mp4">
-          <a href="../img/demo.mp4">Descargar el vídeo de la demo</a>
+        <video width="1408" height="836" controls muted loop playsinline preload="none" poster="../img/readme/simulator-es.webp" aria-label="Cabina de Cometa en modo demo">
+          <source src="../img/demo-es.mp4" type="video/mp4">
+          <a href="../img/demo-es.mp4">Descargar el vídeo de la demo</a>
         </video>
-        <figcaption class="media-caption">Cometa en modo demo. Telemetría simulada sobre la ortofoto PNOA del IGN, incluida en Cometa.</figcaption>
+        <figcaption class="media-caption">24 segundos en Cometa 1.1.1 · Vuelo simulado sobre un encinar, ruta de 13 puntos, gráficas de vuelo y tienda de modelos. Relieve y ortofoto del IGN/CNIG.</figcaption>
       </figure>
 
       <div class="features">
         <article>
           <h2 id="video-en-vivo">Vídeo en directo e instrumentos</h2>
-          <p>Consulta rumbo, altitud, velocidad, GPS y batería sobre la imagen. Cometa decodifica vídeo HEVC por hardware cuando está disponible.</p>
+          <p>Consulta rumbo, altitud, velocidad, GPS y batería sobre la imagen. En Windows, Cometa prueba la aceleración de vídeo HEVC y usa la CPU si es necesario. En Mac utiliza la CPU.</p>
         </article>
         <article>
           <h2>Graba y revisa</h2>
-          <p>Elige un instante en Gráficas y ábrelo en Reproductor. Alterna entre el vídeo limpio y la grabación con instrumentos. Los huecos aparecen marcados.</p>
+          <p>Elige un instante en Gráficas y ábrelo en Reproductor. Alterna entre el vídeo limpio y la grabación con instrumentos. Los huecos aparecen marcados. <a href="https://github.com/josete734/cometa/blob/main/docs/flight-review.md#revisar-un-vuelo-grabado">Exporta subtítulos o un resumen JSON</a> sin coordenadas.</p>
         </article>
         <article>
           <h2 id="seguridad">Arranque en SEGURO</h2>
@@ -68,7 +69,7 @@
         </article>
         <article>
           <h2 id="banco-usb">Banco USB de Betaflight, solo lectura</h2>
-          <p>Enchufa una controladora Betaflight y Cometa lee su estado, sensores, banderas de armado, batería, uso de flash, modos y failsafe, descarga la caja negra con SHA-256 y te guía en un test de ejes. Nunca escribe en el controlador de vuelo.</p>
+          <p>Consulta los sensores, la batería, los modos y los bloqueos de armado. Descarga la caja negra con su suma SHA-256 o sigue la prueba de ejes. El banco nunca escribe en la controladora.</p>
         </article>
       </div>
     </section>

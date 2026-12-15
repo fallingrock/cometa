@@ -130,6 +130,16 @@ code {
   padding-block: clamp(2.5rem, 6.5vw, 4.75rem) clamp(2.2rem, 4.5vw, 3rem);
 }
 
+.release-link {
+  display: inline-block;
+  margin-bottom: .75rem;
+  color: var(--accent);
+  font: .85rem/1.6 var(--mono);
+  text-underline-offset: .24em;
+}
+
+.release-link:hover { color: var(--ink); }
+
 .hero h1 {
   max-width: 15ch;
   font-size: clamp(2.65rem, 6.7vw, 5.75rem);
@@ -186,7 +196,7 @@ code {
   background: var(--panel);
 }
 
-.deck video { aspect-ratio: 8 / 5; }
+.deck video { aspect-ratio: 32 / 19; }
 
 .feature-media > a {
   display: block;
@@ -215,7 +225,8 @@ code {
 
 .features {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  row-gap: 2rem;
   column-gap: clamp(1rem, 3vw, 2.75rem);
   margin-top: clamp(2.5rem, 6vw, 4.5rem);
 }
