@@ -2,6 +2,17 @@
 
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.0.4.
 
+## [1.1.0-alpha.21] — Unreleased
+
+### Video and telemetry
+
+- Keep the original HDMI receipt time through decoding and display. Discard pending images on disconnect and keep delayed frames linked to their flight, even when sensor data is missing.
+- Share one clock between both MP4 tracks and the journal. Check GPS, battery and attitude separately when a frame or a sensor update arrives late.
+- Restore readings at the exact end of a gap and align drop markers with the playback clock.
+- Reject attempts to rehearse or publish a Windows update at or below the reference stable version.
+
+**En español** · Las dos pistas MP4 y el diario comparten reloj. El vídeo HDMI conserva la hora de recepción y su vínculo con el vuelo aunque falten lecturas. Cometa comprueba por separado la antigüedad del GPS, la batería y la orientación, y descarta las imágenes pendientes al desconectar. Al revisar el vuelo, los avisos y la primera lectura tras un corte aparecen en el instante correcto. La comprobación de actualizaciones de Windows rechaza una versión igual o anterior a la estable de referencia.
+
 ## [1.1.0-alpha.20] — Unreleased
 
 ### Exporting a flight

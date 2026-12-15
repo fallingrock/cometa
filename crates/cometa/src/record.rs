@@ -103,11 +103,107 @@ pub(crate) fn reading(s: &Snapshot, external: bool, time: f64) -> crate::mission
     sample
 }
 
-/// Frames arriving after the review freshness window have no trusted
-/// simultaneous reading. Treat them like queued, undisplayed pictures.
-pub(crate) fn frame_reading(app: &CometaApp, received: Instant) -> Option<crate::mission::Sample> {
-    current_measurement(Some(received.elapsed().as_secs_f64()))
-        .then(|| reading(&app.snapshot, app.capture.is_some(), 0.))
+// Keep a sensor that predates a delayed picture. Never attach a newer fix
+// just because the UI consumed both at the same time. Allow one nominal
+// 30 Hz frame for the unsynchronised video and sensor polling loops.
+const FRAME_SKEW_S: f64 = 1. / 30.;
+
+#[derive(Clone, Copy)]
+pub(crate) struct FrameReading {
+    pub sample: crate::mission::Sample,
+    rx_age_s: Option<f64>,
+    osd_age_s: Option<f64>,
+    attitude: Option<(f64, f64)>,
+}
+
+fn picture_reading(s: &Snapshot, external: bool, lag_s: f64) -> Option<FrameReading> {
+    let mut sample = reading(s, external, 0.);
+    let crsf = s.method == "crsf";
+    let related = s.stage == Stage::Live && (!external || crsf);
+    let known_at_frame = |age: Option<f64>| {
+        lag_s <= FRAME_SKEW_S
+            || age.is_some_and(|age| age.is_finite() && age + FRAME_SKEW_S >= lag_s)
+    };
+    let osd_known = known_at_frame(s.osd_age_s);
+    // The Neo carries GPS with its OSD. CRSF has separate sensors.
+    if !known_at_frame(s.gps_age_s.or(if crsf { None } else { s.osd_age_s })) {
+        sample.gps = None;
+        sample.sats = None;
+    }
+    if !known_at_frame(s.battery_age_s) {
+        sample.battery = None;
+        sample.batt_mv = None;
+    }
+    if !osd_known {
+        sample.yaw = None;
+        sample.altitude = None;
+        sample.speed = None;
+    }
+    let rx_age_s = s
+        .link_age_s
+        .filter(|_| sample.link_age_ms.is_some() && known_at_frame(s.link_age_s));
+    let osd_age_s = s
+        .osd_age_s
+        .filter(|_| !crsf && sample.link_age_ms.is_some() && osd_known);
+    let attitude = s
+        .osd
+        .as_ref()
+        .filter(|_| {
+            related
+                && osd_known
+                && !sample.stale()
+                && (!crsf
+                    || s.osd_age_s
+                        .is_some_and(|age| current_measurement(Some(age))))
+        })
+        .map(|o| (o.roll, o.pitch));
+    sample.link_age_ms = rx_age_s
+        .into_iter()
+        .chain(osd_age_s)
+        .reduce(f64::max)
+        .map(|age| age * 1000.);
+    if lag_s > FRAME_SKEW_S && sample == crate::mission::Sample::default() && attitude.is_none() {
+        return None;
+    }
+    Some(FrameReading {
+        sample,
+        rx_age_s,
+        osd_age_s,
+        attitude,
+    })
+}
+
+pub(crate) fn frame_reading(app: &CometaApp, received: Instant) -> Option<FrameReading> {
+    if !current_measurement(Some(received.elapsed().as_secs_f64())) {
+        return None;
+    }
+    let observed = app.snapshot_at.unwrap_or_else(Instant::now);
+    if received > observed {
+        // A stall can also happen between polling the sensors and picking
+        // up a newer frame. Advance each known age without mutating the UI.
+        let elapsed = received.duration_since(observed).as_secs_f64();
+        if !current_measurement(Some(elapsed)) {
+            return None;
+        }
+        let mut s = app.snapshot.clone();
+        for age in [
+            &mut s.link_age_s,
+            &mut s.osd_age_s,
+            &mut s.gps_age_s,
+            &mut s.battery_age_s,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            *age += elapsed;
+        }
+        return picture_reading(&s, app.capture_worker.is_some(), 0.);
+    }
+    picture_reading(
+        &app.snapshot,
+        app.capture_worker.is_some(),
+        observed.saturating_duration_since(received).as_secs_f64(),
+    )
 }
 struct Pair {
     frame: Arc<RgbFrame>,
@@ -132,8 +228,44 @@ struct NetworkPair {
     max_age: Duration,
 }
 
+/// One UTC anchor per active session. System clock adjustments after that
+/// anchor must not shift the journal relative to either MP4 track.
+#[derive(Clone, Copy)]
+pub(crate) struct SessionClock {
+    origin: Instant,
+    unix_ms: i64,
+}
+
+impl Default for SessionClock {
+    fn default() -> Self {
+        Self {
+            origin: Instant::now(),
+            unix_ms: chrono::Utc::now().timestamp_millis(),
+        }
+    }
+}
+
+impl SessionClock {
+    pub(crate) fn at(self, instant: Instant) -> i64 {
+        // A pending picture may predate the first journal tick.
+        if instant < self.origin {
+            // Floor signed time on both sides. Truncating a negative offset
+            // towards zero shortens intervals crossing the anchor by 1 ms.
+            self.unix_ms
+                - self
+                    .origin
+                    .duration_since(instant)
+                    .as_nanos()
+                    .div_ceil(1_000_000) as i64
+        } else {
+            self.unix_ms + instant.duration_since(self.origin).as_millis() as i64
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Recorder {
+    clock: SessionClock,
     network: Option<NetworkPair>,
     // Only the native stream we started alongside this pair can be stopped with it.
     pub native: Option<PathBuf>,
@@ -148,7 +280,15 @@ impl Recorder {
     pub fn active(&self) -> bool {
         self.tx.is_some()
     }
-    pub fn start(&mut self, root: PathBuf) -> Result<(), String> {
+    pub fn clock(&self) -> Option<SessionClock> {
+        self.active().then_some(self.clock)
+    }
+
+    pub fn start(
+        &mut self,
+        root: PathBuf,
+        journal_clock: Option<SessionClock>,
+    ) -> Result<(), String> {
         if self.worker.is_some() {
             return Err("Finalizando la grabación anterior".into());
         }
@@ -163,11 +303,12 @@ impl Recorder {
                 .spawn(move || encode(root, frames).map_err(|e| e.to_string()))
                 .map_err(|e| e.to_string())?,
         );
-        self.begin(tx);
+        self.begin(tx, journal_clock.unwrap_or_default());
         Ok(())
     }
 
-    fn begin(&mut self, tx: mpsc::SyncSender<Pair>) {
+    fn begin(&mut self, tx: mpsc::SyncSender<Pair>, clock: SessionClock) {
+        self.clock = clock;
         self.pending.store(0, Ordering::Relaxed);
         self.epoch = None;
         self.pts = -1;
@@ -221,8 +362,6 @@ impl Recorder {
             let Some(net) = &self.network else { return };
             let data = Sample {
                 recovered_without_snapshot: true,
-                received_unix_ms: chrono::Utc::now().timestamp_millis()
-                    - at.elapsed().as_millis() as i64,
                 journal_id: net.journal_id.clone(),
                 source: net.source,
                 ..Default::default()
@@ -260,7 +399,8 @@ impl Recorder {
     fn submit(&mut self, frame: Arc<RgbFrame>, mut data: Sample, now: Instant) {
         let Some(tx) = &self.tx else { return };
         let base = *self.epoch.get_or_insert(now);
-        self.pts = (now.duration_since(base).as_millis() as i64).max(self.pts + 1);
+        data.received_unix_ms = self.clock.at(now);
+        self.pts = (data.received_unix_ms - self.clock.at(base)).max(self.pts + 1);
         data.pts_ms = self.pts;
         data.dropped_pairs = self.lost;
         let cost = slots(&frame);
@@ -277,7 +417,7 @@ impl Drop for Recorder {
     }
 }
 
-pub fn capture(app: &mut CometaApp, now: Instant, reading: Option<crate::mission::Sample>) {
+pub fn capture(app: &mut CometaApp, now: Instant, reading: Option<FrameReading>) {
     if !app.recorder.active() {
         return;
     }
@@ -285,20 +425,18 @@ pub fn capture(app: &mut CometaApp, now: Instant, reading: Option<crate::mission
         return;
     };
     let s = &app.snapshot;
-    let crsf = s.method == "crsf";
-    let external = app.capture.is_some();
+    let external = app.capture_worker.is_some();
     let source = match (external, s.method.as_str()) {
         (true, _) => "HDMI",
         (false, "test") => "TEST",
         _ => "LIVE",
     };
-    let received_unix_ms = chrono::Utc::now().timestamp_millis() - now.elapsed().as_millis() as i64;
-    let Some(reading) = reading else {
+    let Some(frame) = reading else {
         app.recorder.submit(
             f,
             Sample {
                 recovered_without_snapshot: true,
-                received_unix_ms,
+                journal_id: app.journal.live.as_ref().map(|m| m.id.clone()),
                 source,
                 ..Default::default()
             },
@@ -306,18 +444,11 @@ pub fn capture(app: &mut CometaApp, now: Instant, reading: Option<crate::mission
         );
         return;
     };
-    let osd = s.osd.as_ref().filter(|_| {
-        s.stage == Stage::Live
-            && (!external || crsf)
-            && !reading.stale()
-            && (!crsf
-                || s.osd_age_s
-                    .is_some_and(|age| current_measurement(Some(age))))
-    });
+    let reading = frame.sample;
     let mut data = Sample {
         recovered_without_snapshot: false,
         pts_ms: 0,
-        received_unix_ms,
+        received_unix_ms: 0, // filled from the recording clock on submission
         journal_id: app.journal.live.as_ref().map(|m| m.id.clone()),
         sats: reading.sats,
         dropped_pairs: 0,
@@ -326,13 +457,11 @@ pub fn capture(app: &mut CometaApp, now: Instant, reading: Option<crate::mission
         speed_ms: reading.speed,
         altitude_m: reading.altitude,
         battery: reading.battery.map(|b| b as u8),
-        roll: osd.map(|o| o.roll),
-        pitch: osd.map(|o| o.pitch),
+        roll: frame.attitude.map(|a| a.0),
+        pitch: frame.attitude.map(|a| a.1),
         gps_lat_lon: reading.gps,
-        rx_age_s: s.link_age_s.filter(|_| reading.link_age_ms.is_some()),
-        osd_age_s: s
-            .osd_age_s
-            .filter(|_| !crsf && reading.link_age_ms.is_some()),
+        rx_age_s: frame.rx_age_s,
+        osd_age_s: frame.osd_age_s,
         marks: vec![],
         models: vec![],
         vision_age_ms: None,
@@ -347,7 +476,9 @@ pub fn capture(app: &mut CometaApp, now: Instant, reading: Option<crate::mission
             .as_ref()
             .and_then(|d| d.latest_result())
             .filter(|r| {
-                r.sampled_at.elapsed().as_millis() <= 500 && (r.w, r.h) == (f.width, f.height)
+                r.sampled_at.elapsed().as_millis() <= 500
+                    && r.sampled_at.saturating_duration_since(now).as_secs_f64() <= FRAME_SKEW_S
+                    && (r.w, r.h) == (f.width, f.height)
             })
         {
             let names = cometa_core::detect::DetectorClasses::shared();
@@ -584,6 +715,61 @@ mod tests {
     }
 
     #[test]
+    fn delayed_frame_uses_only_sensors_known_when_it_arrived() {
+        let mut s = cometa_core::demo::demo_snapshot();
+        s.method = "crsf".into();
+        s.link_age_s = Some(0.01);
+        s.gps_age_s = Some(0.85);
+        s.osd_age_s = Some(0.02);
+        s.battery_age_s = Some(0.02);
+        let gps_only = picture_reading(&s, true, 0.8).unwrap();
+        assert_eq!(gps_only.sample.gps, Some(cometa_core::demo::START));
+        assert_eq!(gps_only.sample.sats, Some(14));
+        assert_eq!(gps_only.sample.battery, None);
+        assert_eq!(gps_only.attitude, None);
+        assert_eq!(gps_only.rx_age_s, None);
+
+        s.gps_age_s = Some(0.);
+        s.osd_age_s = Some(0.85);
+        s.battery_age_s = Some(0.82);
+        let other = picture_reading(&s, true, 0.8).unwrap();
+        assert_eq!(other.sample.gps, None);
+        assert_eq!(other.sample.sats, None);
+        assert_eq!(other.sample.battery, Some(100.));
+        assert!(other.attitude.is_some());
+
+        let boundary = |lag| picture_reading(&s, true, lag).unwrap().sample.gps;
+        assert!(boundary(FRAME_SKEW_S).is_some());
+        assert_eq!(boundary(FRAME_SKEW_S.next_up()), None);
+    }
+
+    #[test]
+    fn recorder_keeps_one_utc_anchor_across_delays_and_clock_corrections() {
+        let origin = Instant::now();
+        let unix_ms = 1_791_794_520_000;
+        let clock = SessionClock { origin, unix_ms };
+        let mut rec = Recorder::default();
+        let (tx, rx) = mpsc::sync_channel(4);
+        rec.begin(tx, clock);
+        let first = origin - Duration::from_micros(80_250);
+        let frame = Arc::new(cometa_core::demo::gradient_frame(32, 24));
+        for (elapsed, wall_shift) in [(0, 0), (80, 60_000), (800, -60_000), (6_200, 0)] {
+            let at = first + Duration::from_millis(elapsed);
+            rec.submit(
+                frame.clone(),
+                Sample {
+                    received_unix_ms: clock.at(at) + wall_shift,
+                    ..Default::default()
+                },
+                at,
+            );
+            let row = rx.recv().unwrap().data;
+            assert_eq!(row.pts_ms, elapsed as i64);
+            assert_eq!(row.received_unix_ms, unix_ms - 81 + elapsed as i64);
+        }
+    }
+
+    #[test]
     fn recording_expires_on_either_clock_only_after_the_boundary() {
         for (link, osd) in [(1.0, 0.02), (0.02, 1.0), (1.001, 0.02), (0.02, 1.001)] {
             let mut s = cometa_core::demo::demo_snapshot();
@@ -614,7 +800,7 @@ mod tests {
     fn recovered_frames_share_the_clock_but_never_borrow_a_snapshot() {
         let (tx, rx) = mpsc::sync_channel(3);
         let mut rec = Recorder::default();
-        rec.begin(tx);
+        rec.begin(tx, SessionClock::default());
         let worker = Arc::new(VideoWorker::new(|_| unreachable!(), 2));
         rec.buffer_network(&worker, true, Some("flight".into()), Duration::from_secs(1));
         let base = Instant::now() - Duration::from_millis(300);
@@ -662,7 +848,7 @@ mod tests {
             });
             let (tx, rx) = mpsc::sync_channel(8);
             let mut recorder = Recorder::default();
-            recorder.begin(tx);
+            recorder.begin(tx, SessionClock::default());
             for _ in 0..10 {
                 recorder.submit(frame.clone(), Sample::default(), Instant::now());
             }

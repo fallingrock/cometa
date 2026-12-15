@@ -95,6 +95,7 @@ pub fn device_url(device: &str) -> String {
 
 /// Hilo que lee la capturadora y publica cada frame en el worker.
 pub struct CaptureSource {
+    worker: Arc<VideoWorker>,
     stop: Arc<AtomicBool>,
     frames: Arc<AtomicU64>,
     errors: Arc<AtomicU64>,
@@ -122,10 +123,12 @@ impl CaptureSource {
             last_error.clone(),
         );
         #[cfg(feature = "ffmpeg")]
+        let output = worker.clone();
+        #[cfg(feature = "ffmpeg")]
         let handle = Some(
             std::thread::Builder::new()
                 .name("cometa-capture".into())
-                .spawn(move || engine::capture_loop(device, worker, s, f, e, le))
+                .spawn(move || engine::capture_loop(device, output, s, f, e, le))
                 .map_err(|err| format!("no se pudo arrancar la captura: {err}"))?,
         );
         #[cfg(not(feature = "ffmpeg"))]
@@ -135,6 +138,7 @@ impl CaptureSource {
         }
         #[cfg(feature = "ffmpeg")]
         Ok(Self {
+            worker,
             stop,
             frames,
             errors,
@@ -157,7 +161,9 @@ impl CaptureSource {
     }
 
     pub fn stop(&mut self) {
-        self.stop.store(true, Ordering::SeqCst);
+        if !self.stop.swap(true, Ordering::SeqCst) {
+            self.worker.disconnect_capture();
+        }
         // Algunos controladores bloquean incluso al enumerar formatos. El hilo
         // conserva la propiedad de su contexto y de un buzón exclusivo de la fuente.
         if let Some(h) = self.handle.take().filter(|h| h.is_finished()) {
@@ -211,14 +217,15 @@ mod engine {
                         return Err("sin fotogramas de vídeo".into());
                     }
                     let mut packet = ffmpeg::Packet::empty();
-                    match packet.read(&mut ictx) {
-                        Ok(()) => {}
+                    // Hora de recepción en el equipo, antes del decoder y de la conversión RGB.
+                    let received_at = match packet.read(&mut ictx) {
+                        Ok(()) => std::time::Instant::now(),
                         Err(ffmpeg::Error::Other { errno }) if errno == ffmpeg::error::EAGAIN => {
                             std::thread::sleep(Duration::from_millis(2));
                             continue;
                         }
                         Err(e) => return Err(format!("captura interrumpida · {e}")),
-                    }
+                    };
                     if packet.stream() != idx || decoder.send_packet(&packet).is_err() {
                         continue;
                     }
@@ -228,8 +235,8 @@ mod engine {
                             return Ok(());
                         }
                         if let Some(rgb) = to_rgb(&mut scaler, &frame) {
-                            *crate::sync::lock(&worker.frame_slot) = Some(rgb);
-                            last_frame = std::time::Instant::now();
+                            worker.publish_capture_frame(rgb, received_at);
+                            last_frame = received_at;
                             crate::sync::lock(&last_error).clear();
                             frames.fetch_add(1, Ordering::Relaxed);
                         }
@@ -238,6 +245,7 @@ mod engine {
                 Ok(())
             });
             if let Err(e) = result {
+                worker.disconnect_capture();
                 *crate::sync::lock(&last_error) = e;
                 errors.fetch_add(1, Ordering::Relaxed);
                 for _ in 0..40 {
@@ -548,6 +556,38 @@ mod engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn capture_disconnect_clears_unread_frames_and_rejects_late_conversion() {
+        use std::time::{Duration, Instant};
+        let worker = Arc::new(VideoWorker::new(|_| unreachable!(), 1));
+        let mut source = CaptureSource {
+            worker: worker.clone(),
+            stop: Arc::default(),
+            frames: Arc::default(),
+            errors: Arc::default(),
+            last_error: Arc::default(),
+            handle: None,
+        };
+        let frame = || crate::demo::gradient_frame(32, 24);
+        let received = Instant::now();
+        worker.publish_capture_frame(frame(), received);
+        assert!(worker.capture_frame_current(received));
+        source.stop();
+        assert!(!worker.capture_frame_current(received));
+        assert!(worker.take_recent_frame(Duration::MAX).is_none());
+        worker.publish_capture_frame(frame(), received);
+        assert!(worker.take_recent_frame(Duration::MAX).is_none());
+        // A later input packet after reopening the device is independent.
+        let next = Instant::now() + Duration::from_millis(1);
+        worker.publish_capture_frame(frame(), next);
+        assert!(!worker.capture_frame_current(received));
+        assert!(worker.capture_frame_current(next));
+        assert_eq!(worker.take_recent_frame(Duration::MAX).unwrap().1, next);
+        worker.stop();
+        worker.publish_capture_frame(frame(), next);
+        assert!(worker.take_recent_frame(Duration::MAX).is_none());
+    }
 
     #[test]
     fn the_format_matches_the_platform() {

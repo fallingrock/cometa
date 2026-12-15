@@ -1,5 +1,6 @@
 //! Observations on the mission clock. Missing media is not proof of a link failure.
 use super::{Mission, Sample};
+use crate::mission::clock_sum;
 use cometa_core::replay::MAX_GAP_S;
 use serde::Serialize;
 use std::collections::{BTreeSet, BinaryHeap};
@@ -125,12 +126,12 @@ fn readings(m: &Mission, spans: Vec<Span>) -> impl Iterator<Item = Reading<'_>> 
         .flat_map(move |span| {
             let clip = &m.videos[span.clip];
             let rows = clip.frame_samples();
-            let start = rows.partition_point(|s| s.time + clip.offset < span.start);
-            let end = rows.partition_point(|s| s.time + clip.offset < span.end);
+            let start = rows.partition_point(|s| clock_sum(clip.offset, s.time) < span.start);
+            let end = rows.partition_point(|s| clock_sum(clip.offset, s.time) < span.end);
             let last = rows.last().map(|s| s.time);
             let tail = clip.tail_limit();
             rows[start..end].iter().enumerate().map(move |(i, row)| {
-                let mut item = Reading::new(row, clip.offset + row.time);
+                let mut item = Reading::new(row, clock_sum(clip.offset, row.time));
                 item.timing_only = !item.present && clip.recovered_without_snapshot(start + i);
                 item.gap_before = breaks.get(start + i) == Some(&true);
                 // A short final interval alone cannot prove that the last
@@ -150,7 +151,7 @@ fn readings(m: &Mission, spans: Vec<Span>) -> impl Iterator<Item = Reading<'_>> 
     let rows = if standalone { &[][..] } else { &m.samples };
     let mut journal = rows
         .iter()
-        .map(move |s| Reading::new(s, s.time - base))
+        .map(move |s| Reading::new(s, clock_sum(s.time, -base)))
         .peekable();
     std::iter::from_fn(move || match (frames.peek(), journal.peek()) {
         (Some(f), Some(j)) if (f.at - j.at).abs() <= EPS => {
@@ -806,6 +807,91 @@ mod tests {
         let r = Review::new(&m);
         assert_eq!(r.age_samples, 30 + 9 - 1);
         assert_eq!(r.peak_age_ms, Some(1600.));
+    }
+
+    #[test]
+    fn fractional_journal_origin_keeps_gap_edges_and_export_on_the_same_clock() {
+        let m = Mission {
+            samples: [123, 923, 6323, 7723]
+                .map(|ms| Sample {
+                    time: (BASE * 1000 + ms) as f64 / 1000.,
+                    altitude: Some(12.),
+                    ..Default::default()
+                })
+                .to_vec(),
+            ..Default::default()
+        };
+        let r = Review::new(&m);
+        assert_eq!(r.duration_s, 7.6);
+        assert_eq!(
+            merged_samples(&m).map(|(at, _)| at).collect::<Vec<_>>(),
+            [0., 0.8, 6.2, 7.6]
+        );
+        for at in [0.8, 6.2, 7.6] {
+            assert!(r.current_event(at).is_none());
+            assert!(m.reading_at(at).is_some());
+        }
+        for at in [0.8_f64.next_up(), 6.2_f64.next_down()] {
+            assert_eq!(r.current_event(at).unwrap().kind, Cause::NoTelemetry);
+            assert!(m.reading_at(at).is_none());
+        }
+    }
+
+    #[test]
+    fn fractional_clip_start_preserves_exact_drop_stale_and_whole_second_ticks() {
+        use crate::player::{subtitles, MissionPlayer};
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let folder = root.join("video-20261012-090100-000");
+        fs::create_dir(&folder).unwrap();
+        let mut writer = Writer::new(&folder.join("clean.mp4"), 96, 64).unwrap();
+        let mut meta = String::new();
+        for pts in [0, 33, 200, 400, 700, 900] {
+            writer.append(&[80; 96 * 64 * 3], pts).unwrap();
+            let mut row = serde_json::json!({
+                "pts_ms": pts, "received_unix_ms": BASE * 1000 + 100 + pts,
+                "dropped_pairs": u64::from(pts >= 200)
+            });
+            if pts != 33 && pts != 900 {
+                row["rx_age_s"] = if pts == 700 { 1.7 } else { 0.1 }.into();
+            }
+            meta.push_str(&format!("{row}\n"));
+        }
+        writer.finish().unwrap();
+        fs::write(folder.join("timeline.jsonl"), meta).unwrap();
+        let csv = root.join("ticks.csv");
+        fs::write(
+            &csv,
+            format!(
+                "ts_ms,alt_m\n{},10\n{},12\n{},30\n",
+                BASE * 1000,
+                BASE * 1000 + 133,
+                BASE * 1000 + 1000
+            ),
+        )
+        .unwrap();
+        let mut m = Mission::csv(&csv).unwrap();
+        m.attach(root);
+        assert_eq!(m.videos[0].offset, 0.1);
+        let r = Review::new(&m);
+        for (tick, kind) in [(0.3_f64, Cause::RecorderDrop), (0.8, Cause::StaleTelemetry)] {
+            assert_eq!(r.events.iter().filter(|e| e.kind == kind).count(), 1);
+            assert_eq!(r.current_event(tick).unwrap().kind, kind);
+            assert!(r.current_event(tick.next_down()).is_none());
+            assert!(r.current_event(tick.next_up()).is_none());
+        }
+        let captions = subtitles::srt(&m, 0, false).unwrap();
+        for (pts, tick, altitude) in [(1. / 30., 0.133, 12.), (0.9, 1., 30.)] {
+            let p = MissionPlayer {
+                shown_pts: Some(pts),
+                ..Default::default()
+            };
+            let reading = p.reading(&m, tick).0.unwrap();
+            assert_eq!(reading.altitude, Some(altitude));
+            assert_eq!(m.reading_at(tick), Some(reading));
+            assert!(captions.contains(&format!("{altitude:.1} m")), "{captions}");
+        }
+        assert!(merged_samples(&m).any(|(t, row)| t == 1. && row.altitude == Some(30.)));
     }
 
     #[test]

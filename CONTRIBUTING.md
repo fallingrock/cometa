@@ -188,7 +188,7 @@ El ZIP de Windows contiene FFmpeg y ONNX Runtime para CPU. Los modelos se descar
 
 En Windows, prepara el ZIP con `python scripts/windows-portable.py`. En el mismo checkout ejecuta `python scripts/windows-portable.py --check-upgrade-from RUTA_AL_ZIP_ESTABLE`. El ensayo comprueba la huella del ZIP oficial antes de extraerlo, inicia la estable, cambia solo el EXE por el de `dist` y restaura la estable en una carpeta temporal. Verifica los tres arranques, las bibliotecas, los ajustes de prueba y la integridad de la carpeta restaurada. El flujo `build-artifact` lo ejecuta antes de subir el paquete.
 
-Al cambiar la estable de referencia, comprueba los seis archivos desde su etiqueta. Actualiza `BASE_VERSION` y `BASE_SHA256` en `scripts/windows-portable.py` con la versión y el SHA-256 verificado del ZIP. Cambia también la URL de `build-artifact.yml`.
+Al cambiar la estable de referencia, comprueba los seis archivos desde su etiqueta. Actualiza `BASE_VERSION` en `scripts/verify_release.py` y `BASE_SHA256` en `scripts/windows-portable.py` con la versión y el SHA-256 verificado del ZIP. Cambia también la URL de `build-artifact.yml`.
 
 Para comprobar la recuperación con archivos firmados de la estable anterior, deja los seis archivos en una misma carpeta. Desde la candidata, en una terminal compatible con Bash, ejecuta lo siguiente.
 

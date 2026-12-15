@@ -9,11 +9,10 @@ from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from verify_release import EXE, ROOT, checksum, verify_package, version
+from verify_release import BASE_VERSION, EXE, ROOT, check_upgrade_version, checksum, verify_package, version
 
 # SHA-256 from the signed ZIP checksum in the previous stable release.
 # Check the archive before extracting or executing any of its contents.
-BASE_VERSION = "1.0.4"
 BASE_SHA256 = "e7c3e594fbfb92526975c5ae984f426e8c26e4c693e63e2b81d58682ea5f8307"
 
 WHEEL_URL = (
@@ -105,6 +104,8 @@ def exercise(fresh, root, expected_version, *, check_profile=False):
 
 def check_upgrade(baseline, dist, root):
     """Run the actual candidate EXE with the old ZIP's DLLs, then restore it."""
+    candidate = version()
+    check_upgrade_version(candidate, BASE_VERSION, rehearsal=True)
     verify_package(dist)
     if sha256(baseline.read_bytes()).hexdigest() != BASE_SHA256:
         raise ValueError(f"Expected the official Cometa {BASE_VERSION} ZIP")
@@ -138,7 +139,7 @@ def check_upgrade(baseline, dist, root):
     try:
         # Keep every other file from the baseline, including its runtime DLLs.
         exe.write_bytes((dist / EXE).read_bytes())
-        exercise(installed, root, version(), check_profile=True)
+        exercise(installed, root, candidate, check_profile=True)
         if not profile_intact():
             raise RuntimeError("The upgrade modified the test profile")
     finally:
@@ -146,7 +147,7 @@ def check_upgrade(baseline, dist, root):
     exercise(installed, root, BASE_VERSION)
     if snapshot() != original or not profile_intact():
         raise RuntimeError("Rollback failed to restore the previous package and profile")
-    print(f"EXE-only upgrade and rollback passed with {len(original)} restored files.")
+    print(f"EXE-only rehearsal {BASE_VERSION} -> {candidate} passed with {len(original)} restored files.")
 
 
 def main():

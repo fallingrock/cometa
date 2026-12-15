@@ -331,6 +331,7 @@ fn discard_expired(frames: &mut Vec<(RgbFrame, Instant)>, now: Instant, max_age:
 #[derive(Default)]
 struct FrameState {
     received_at: Option<Instant>,
+    capture_cutoff: Option<Instant>,
     pair_since: Option<Instant>,
     earlier: Vec<(RgbFrame, Instant)>,
     dropped: u64,
@@ -519,7 +520,7 @@ pub struct VideoWorker {
     /// Último frame listo para pintar (la UI lo toma; si no hay, None).
     pub frame_slot: Arc<Mutex<Option<RgbFrame>>>,
     // Always hold frame_slot while accessing its state, in that order.
-    // Direct writers (demo/capture) have independent workers without a stamp.
+    // Only demo workers write directly to the slot without a stamp.
     frame_state: Arc<Mutex<FrameState>>,
     // A gap can arrive while a previous block is still inside FFmpeg.
     generation: Arc<AtomicU64>,
@@ -817,7 +818,41 @@ impl VideoWorker {
         crate::sync::lock(&self.frame_state).invalidate(&mut slot);
     }
 
-    /// Consume the newest frame. Network age includes time spent in the decoder queue.
+    /// HDMI has its own worker. Keep the input timestamp and pixels together,
+    /// without feeding the network recorder's backlog or replacement counters.
+    pub fn publish_capture_frame(&self, frame: RgbFrame, received_at: Instant) {
+        let mut slot = crate::sync::lock(&self.frame_slot);
+        let mut state = crate::sync::lock(&self.frame_state);
+        if self.stop.load(Ordering::Acquire)
+            || state.pair_since.is_some()
+            || state.capture_cutoff.is_some_and(|cut| received_at <= cut)
+        {
+            return;
+        }
+        state.received_at = Some(received_at);
+        *slot = Some(frame);
+    }
+
+    /// Forget the last picture on disconnect, including an RGB conversion
+    /// which started before the user stopped the source but finishes later.
+    pub(crate) fn disconnect_capture(&self) {
+        let mut slot = crate::sync::lock(&self.frame_slot);
+        let mut state = crate::sync::lock(&self.frame_state);
+        state.capture_cutoff = Some(Instant::now());
+        state.invalidate(&mut slot);
+    }
+
+    /// A frame already handed to the UI also expires on a capture error.
+    /// The cutoff survives reconnection, until a newer picture is consumed.
+    pub fn capture_frame_current(&self, received_at: Instant) -> bool {
+        let _slot = crate::sync::lock(&self.frame_slot);
+        !self.stop.load(Ordering::Acquire)
+            && crate::sync::lock(&self.frame_state)
+                .capture_cutoff
+                .is_none_or(|cut| received_at > cut)
+    }
+
+    /// Consume the newest frame. Age includes decoding and waiting for the UI.
     pub fn take_recent_frame(&self, max_age: Duration) -> Option<(RgbFrame, Instant)> {
         let mut slot = crate::sync::lock(&self.frame_slot);
         let frame = slot.take()?;
@@ -1532,6 +1567,37 @@ mod tests {
         burst(&w, &rx, &[6]);
         assert_eq!(w.request_photo(TIMEOUT).unwrap().rgb, [6; 3]);
         w.stop();
+    }
+
+    #[test]
+    fn capture_keeps_arrival_time_across_slow_reads_and_discards_expired_rgb() {
+        let w = VideoWorker::new(|_| unreachable!(), 2);
+        let frame = |value| RgbFrame {
+            width: 1,
+            height: 1,
+            rgb: vec![value; 3],
+        };
+        let now = Instant::now();
+        w.publish_capture_frame(frame(1), now - Duration::from_secs(2));
+        assert!(w.take_recent_frame(Duration::from_millis(1500)).is_none());
+        assert!(w.take_recent_frame(Duration::MAX).is_none());
+
+        let first = now - Duration::from_millis(200);
+        w.publish_capture_frame(frame(2), first);
+        let (_, start) = w.take_recent_frame(Duration::MAX).unwrap();
+        assert_eq!(start, first);
+        w.publish_capture_frame(frame(3), first + Duration::from_millis(40));
+        w.publish_capture_frame(frame(4), first + Duration::from_millis(80));
+        let (latest, end) = w.take_recent_frame(Duration::MAX).unwrap();
+        assert_eq!(latest.rgb, [4; 3]);
+        assert_eq!(end.duration_since(start), Duration::from_millis(80));
+        assert_eq!(w.stats.frames_replaced.load(Ordering::Relaxed), 0);
+
+        w.set_pair_buffering(true);
+        w.publish_capture_frame(frame(5), Instant::now());
+        assert!(w.take_recent_for_pair(Duration::MAX).is_none());
+        let (frames, lost) = w.finish_pair_buffering(Duration::MAX);
+        assert!(frames.is_empty() && lost == 0);
     }
 
     #[test]

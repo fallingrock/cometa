@@ -184,7 +184,7 @@ impl Owner {
 /// on that grid. Unix subtraction would put a 200 ms clip at 0.200000047…,
 /// excluding its first frame and extending its end into a gap. No tolerance
 /// is applied to user positions, higher-resolution journals or partial frames.
-pub(super) fn clock_sum(a: f64, b: f64) -> f64 {
+pub(crate) fn clock_sum(a: f64, b: f64) -> f64 {
     let a_ms = (a * 1000.).round();
     let b_ms = (b * 1000.).round();
     if a == a_ms / 1000. && b == b_ms / 1000. {
@@ -313,7 +313,7 @@ impl Recording {
             return None;
         }
         // Only a clip outlasting the journal can supply its final coverage.
-        if clip.end() > mission.last() - mission.first() {
+        if clip.end() > clock_sum(mission.last(), -mission.first()) {
             clip.verified_tail = clip.check_tail();
         }
         Some(clip)
@@ -591,7 +591,7 @@ impl Clip {
     pub fn recorder_drop_times(&self) -> impl Iterator<Item = f64> + '_ {
         self.drop_rows
             .iter()
-            .map(|&i| self.offset + self.timeline[i as usize].time)
+            .map(|&i| clock_sum(self.offset, self.timeline[i as usize].time))
     }
 }
 
@@ -608,38 +608,23 @@ impl Mission {
     /// A video-only timeline can start before its first surviving row.
     /// Keep that gap on the clock used by both the charts and the player.
     pub fn reading_at(&self, elapsed: f64) -> Option<Sample> {
-        let first = self.samples.first()?.time;
+        if !elapsed.is_finite() || elapsed < 0. {
+            return None;
+        }
         let origin = self.first();
-        if self.standalone.is_some() {
-            let clip = self.videos.first()?;
-            // The MP4 clock is relative. A chart point is also addressable by
-            // its Unix-derived offset, which may differ by a rounding step.
-            let i = clip.timeline.partition_point(|s| s.time < elapsed);
-            if clip.interrupted.get(i) == Some(&true) {
-                for j in [i - 1, i] {
-                    if elapsed == clip.timeline[j].time || elapsed == self.samples[j].time - origin
-                    {
-                        return Some(self.samples[j].for_review());
-                    }
-                }
-                return None;
-            }
+        let at = |s: &Sample| clock_sum(s.time, -origin);
+        let hi = self.samples.partition_point(|s| at(s) < elapsed);
+        let neighbors = &self.samples[hi.saturating_sub(1)..(hi + 1).min(self.samples.len())];
+        // Charts can still supply the original Unix subtraction. Accept both
+        // exact representations, never a tolerance around the edge of a gap.
+        if let Some(row) = neighbors
+            .iter()
+            .find(|r| at(r) == elapsed || r.time - origin == elapsed)
+        {
+            return Some(row.for_review());
         }
-        let mut offset = elapsed - (first - origin);
-        // When REC precedes the journal, a video tick and the first sample
-        // can mean the same millisecond but differ after Unix subtraction.
-        // Match the recorder's integer clock only on that grid. Never snap
-        // nearby sub-millisecond positions across a gap.
-        if origin < first && elapsed >= 0. && elapsed.is_finite() {
-            let start_ms = (origin * 1000.).round();
-            let tick_ms = (elapsed * 1000.).round();
-            if origin == start_ms / 1000. && elapsed == tick_ms / 1000. {
-                offset = (start_ms + tick_ms) / 1000. - first;
-            }
-        }
-        cometa_core::replay::sample_at(&self.samples, offset).or_else(|| {
-            // A standalone row is the start of its frame. Do not extend
-            // journals or a truncated timeline to fill a recording gap.
+        if hi == self.samples.len() {
+            // Only a verified standalone frame can outlast the last row.
             let clip = self.videos.first()?;
             if self.standalone.is_none()
                 || !clip.verified_tail
@@ -647,15 +632,25 @@ impl Mission {
             {
                 return None;
             }
-            Some(self.samples.last()?.for_review())
-        })
+            return Some(self.samples.last()?.for_review());
+        }
+        let [a, b] = neighbors else {
+            return None;
+        };
+        if self.frame_breaks().get(hi) == Some(&true) {
+            return None;
+        }
+        // Keep the search on the same pair even when the raw Unix span
+        // rounds down. Replay still applies its own gap and age checks.
+        let delta = clock_sum(elapsed, -at(a)).min((b.time - a.time).next_down());
+        cometa_core::replay::sample_at(neighbors, delta)
     }
 
     fn video_end(&self) -> f64 {
         self.videos.iter().map(Clip::end).fold(0., f64::max)
     }
     pub fn playback_duration(&self) -> f64 {
-        self.video_end().max(self.last() - self.first())
+        self.video_end().max(clock_sum(self.last(), -self.first()))
     }
     pub fn clip_at(&self, time: f64, hud: bool) -> Option<(&Clip, &Track)> {
         self.videos
@@ -669,7 +664,10 @@ impl Mission {
     pub fn playback_clip_at(&self, time: f64, hud: bool) -> Option<(&Clip, &Track)> {
         self.clip_at(time, hud).or_else(|| {
             let end = self.video_end();
-            if end <= 0. || time != end.max(self.last() - self.first()) || time - end > 0.000_001 {
+            if end <= 0.
+                || time != end.max(clock_sum(self.last(), -self.first()))
+                || time - end > 0.000_001
+            {
                 return None;
             }
             self.clip_at(end.next_down(), hud)
@@ -694,7 +692,7 @@ impl Mission {
             .timeline
             .iter()
             .map(|s| Sample {
-                time: recording.start + s.time,
+                time: clock_sum(recording.start, s.time),
                 ..*s
             })
             .collect();
@@ -758,6 +756,31 @@ mod tests {
             rows.push_str(&format!("{row}\n"));
         }
         fs::write(folder.join("timeline.jsonl"), rows).unwrap();
+    }
+
+    #[test]
+    fn exact_journal_ticks_on_both_sides_of_a_gap_keep_legacy_chart_positions() {
+        let m = Mission {
+            samples: [0, 800, 6200, 7600]
+                .map(|ms| Sample {
+                    time: (BASE * 1000 + ms) as f64 / 1000.,
+                    altitude: Some(ms as f64),
+                    gps: Some([41., 2.]),
+                    ..Default::default()
+                })
+                .to_vec(),
+            ..Default::default()
+        };
+        for (row, t) in m.samples.iter().zip([0., 0.8, 6.2, 7.6]) {
+            assert_eq!(m.reading_at(t), Some(*row));
+            assert_eq!(m.reading_at(row.time - m.first()), Some(*row));
+        }
+        assert!(m.reading_at(0.8_f64.next_up()).is_none());
+        assert!(m.reading_at(6.2_f64.next_down()).is_none());
+        assert!(m.reading_at(0.8_f64.next_down()).is_some());
+        assert!(m.reading_at(6.2_f64.next_up()).is_some());
+        assert_eq!(m.playback_duration(), 7.6);
+        assert!(m.reading_at(m.playback_duration().next_up()).is_none());
     }
 
     #[test]

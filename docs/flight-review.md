@@ -60,6 +60,8 @@ Cometa excludes measurements over one second old from the route, chart values an
 
 For new Neo recordings, a recent video packet cannot refresh an older sensor reading. Cometa checks both the last packet and the latest aircraft data. New CSV logs append `osd_age_ms` after the existing columns. Older logs retain their original format. A picture delivered more than one second late keeps its timestamp without borrowing current readings. With an external capture card, only linked CRSF telemetry can supply a position. Its GPS, attitude and battery expire separately.
 
+Cometa timestamps HDMI packets when the computer receives them. This excludes delays inside the camera or capture card. The journal and both MP4s share one clock, so adjusting the computer’s date during recording does not shift the tracks. If the viewer falls behind, Cometa omits readings that arrived more than 33 ms after the image. This allowance covers one polling cycle at 30 Hz. A missing reading does not remove the frame from its flight.
+
 An automatic sighting keeps the time, location and altitude of the selected picture, even when a better image replaces it. PDF and GeoJSON links are available for the selected saved flight after export. They can contain precise locations.
 
 **If saving fails**, close any viewer holding the PDF or photos open and retry. Cometa prepares the report and track together. It does the same for each photo, thumbnail and sighting record. If the app closes during a replacement, reopen **Missions → History**. Cometa checks the pending files in the configured flight directory, keeps a complete replacement, finishes a first save or restores the previous set. It leaves conflicting edits in place. Keep the whole folder, including hidden files, if recovery cannot finish. Opening an external CSV leaves the files beside it untouched.
@@ -175,6 +177,8 @@ En una grabación independiente, Mapa y Gráficas dejan un corte cuando Cometa p
 Las muestras de más de un segundo de antigüedad quedan fuera de la ruta, los valores y los extremos de las gráficas. Se puede consultar su antigüedad. Cuando dos sesiones coinciden en la hora de una foto o un avistamiento, el archivo se conserva en su carpeta y se omite en ambas. Puede ocurrir con un CSV y un diario del mismo vuelo sin un identificador común.
 
 En las nuevas grabaciones del Neo, Cometa comprueba tanto la edad del último paquete como la de los datos del dron. Los nuevos CSV añaden `osd_age_ms` al final. Los antiguos conservan su formato. Una imagen que llega con más de un segundo de retraso conserva su hora y queda sin lecturas actuales. Con capturadora externa, solo la telemetría CRSF puede aportar una posición. El GPS, la actitud y la batería caducan por separado.
+
+Cometa registra la hora de recepción de cada paquete HDMI en el equipo. El retraso interno de la cámara o la capturadora queda fuera de esa medición. El diario y ambos MP4 comparten un reloj. Si cambia la hora del sistema durante la grabación, las pistas mantienen su sincronización. Cuando el visor se retrasa, se omiten las lecturas que llegaron más de 33 ms después de la imagen. Ese margen corresponde a un ciclo a 30 Hz. Si falta una lectura, el fotograma sigue vinculado a su vuelo.
 
 Un avistamiento automático conserva la hora, la posición y la altura de la imagen elegida, incluso cuando otra mejor la sustituye. Los enlaces a PDF y GeoJSON aparecen tras exportar el vuelo guardado seleccionado. Ambos archivos pueden incluir ubicaciones precisas.
 

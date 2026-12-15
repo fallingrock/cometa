@@ -282,6 +282,7 @@ pub struct CometaApp {
     pub settings: Settings,
     pub settings_path: PathBuf,
     pub snapshot: Snapshot,
+    pub(crate) snapshot_at: Option<Instant>,
     pub banner_stage: String,
     pub banner_text: String,
     pub video_live: bool,
@@ -539,6 +540,7 @@ impl CometaApp {
             settings,
             settings_path: opts.settings_path.clone(),
             snapshot,
+            snapshot_at: None,
             banner_stage: if opts.args.demo {
                 "demo".into()
             } else {
@@ -892,6 +894,7 @@ impl CometaApp {
         }
         // Snapshot de la sesión (o de la demo).
         self.tick_demo();
+        self.snapshot_at = Some(Instant::now());
         if let Some(d) = &self.demo {
             self.snapshot = d.snapshot.clone();
             d.sim
@@ -2224,7 +2227,7 @@ impl CometaApp {
                 self.toast("Sin señal", Tone::Warn);
                 return;
             }
-            match self.recorder.start(cred::flights_dir()) {
+            match self.recorder.start(cred::flights_dir(), self.journal.clock) {
                 Ok(()) => {
                     // Neo exposes the original HEVC packets in addition to RGB.
                     // Keep them even if the bounded display encoder drops frames.
@@ -3238,8 +3241,13 @@ impl CometaApp {
     const FRAME_MAX_AGE: Duration = Duration::from_millis(1500);
 
     fn recent_frame(&self) -> bool {
-        self.last_frame_at
-            .is_some_and(|t| t.elapsed() < Self::FRAME_MAX_AGE)
+        self.last_frame_at.is_some_and(|at| {
+            at.elapsed() < Self::FRAME_MAX_AGE
+                && self
+                    .capture_worker
+                    .as_ref()
+                    .is_none_or(|w| w.capture_frame_current(at))
+        })
     }
 
     /// Una textura congelada puede seguir visible. No debe convertirse en una
@@ -3494,8 +3502,8 @@ impl CometaApp {
     fn publish_rgb(&mut self, frame: RgbFrame, now: Instant) {
         self.last_rgb = Some(Arc::new(frame));
         let reading = crate::record::frame_reading(self, now);
-        self.frame_position = reading.and_then(|r| r.gps).map(|[a, b]| (a, b));
-        self.frame_height = reading.and_then(|r| r.altitude);
+        self.frame_position = reading.and_then(|r| r.sample.gps).map(|[a, b]| (a, b));
+        self.frame_height = reading.and_then(|r| r.sample.altitude);
         crate::record::capture(self, now, reading);
         *lock(&self.detect_frame) = self.last_rgb.clone().map(|frame| {
             let metadata = cometa_core::encounters::FrameMetadata {
@@ -3775,6 +3783,10 @@ impl CometaApp {
         match &mut self.video_tex {
             Some(t) => t.set(image, opts),
             None => self.video_tex = Some(ctx.load_texture("cometa-video", image, opts)),
+        }
+        // The driver can disconnect while we upload the texture.
+        if self.capture_worker.is_some() && !worker.capture_frame_current(now) {
+            return;
         }
         self.publish_rgb(frame, now);
         let bench_done = self.bench.as_mut().and_then(|b| {
@@ -6705,6 +6717,7 @@ pub(crate) fn isolated_home() -> PathBuf {
 #[cfg(test)]
 pub(crate) mod interaction {
     use super::*;
+    use crate::record;
     use egui::{Event, Key, Modifiers, RawInput};
 
     fn key(app: &mut CometaApp, ctx: &egui::Context, key: Key) {
@@ -6927,7 +6940,9 @@ pub(crate) mod interaction {
         Arc::get_mut(&mut shared).unwrap().worker = worker.clone();
         app.controller.shared = Some(shared);
         worker.start();
-        app.recorder.start(root.to_owned()).unwrap();
+        app.recorder
+            .start(root.to_owned(), app.journal.clock)
+            .unwrap();
         app.recorder
             .buffer_network(&worker, true, None, CometaApp::FRAME_MAX_AGE);
         app.snapshot.method = "test".into();
@@ -7010,7 +7025,9 @@ pub(crate) mod interaction {
             .unwrap()
             .save(root.path())
             .unwrap();
-        app.recorder.start(root.path().to_owned()).unwrap();
+        app.recorder
+            .start(root.path().to_owned(), app.journal.clock)
+            .unwrap();
         let frame = || cometa_core::demo::gradient_frame(320, 180);
         app.publish_rgb(frame(), Instant::now());
         let stale_position = (app.frame_position, app.frame_height);
@@ -7058,11 +7075,152 @@ pub(crate) mod interaction {
     }
 
     #[test]
+    fn delayed_capture_keeps_its_clock_and_never_borrows_a_new_fix() {
+        use cometa_core::mp4_reader::VideoReader;
+        let (mut app, ctx) = isolated_app();
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let worker = Arc::new(VideoWorker::new(|_| unreachable!(), 1));
+        app.capture_worker = Some(worker.clone());
+        app.snapshot = cometa_core::demo::demo_snapshot();
+        app.snapshot.method = "crsf".into();
+        app.snapshot.link_age_s = Some(0.010);
+        app.snapshot.osd_age_s = Some(0.020);
+        app.snapshot.gps_age_s = Some(0.020);
+        app.snapshot.battery_age_s = Some(0.020);
+        let clock = record::SessionClock::default();
+        app.journal.clock = Some(clock);
+        app.recorder
+            .start(root.to_owned(), app.journal.clock)
+            .unwrap();
+        let show = |app: &mut CometaApp, received, intensity| {
+            worker.publish_capture_frame(
+                RgbFrame {
+                    width: 320,
+                    height: 180,
+                    rgb: vec![intensity; 320 * 180 * 3],
+                },
+                received,
+            );
+            let mut out = ctx.run_ui(RawInput::default(), |ui| {
+                app.take_frame(ui.ctx(), ui.max_rect())
+            });
+            out.textures_delta.clear();
+        };
+        let newest = Instant::now();
+        let first = newest - Duration::from_millis(800);
+        let journal = crate::mission::Mission {
+            id: "flight-delayed-hdmi".into(),
+            source: "ELRS".into(),
+            samples: [0, 800, 6200]
+                .map(|ms| crate::mission::Sample {
+                    time: clock.at(first + Duration::from_millis(ms)) as f64 / 1000.,
+                    battery: Some(90.),
+                    ..Default::default()
+                })
+                .to_vec(),
+            ..Default::default()
+        };
+        journal.save(root).unwrap();
+        app.journal.live = Some(journal);
+        app.snapshot_at = Some(newest);
+        show(&mut app, newest - Duration::from_secs(2), 8);
+        assert!(app.last_frame_at.is_none());
+        for (lag_ms, value) in [(800, 42), (720, 104)] {
+            let at = newest - Duration::from_millis(lag_ms);
+            show(&mut app, at, value);
+            assert_eq!(app.last_frame_at, Some(at));
+            assert_eq!(app.frame_position, None);
+            assert_eq!(lock(&app.detect_frame).as_ref().unwrap().1.pos, None);
+        }
+        show(&mut app, newest, 210);
+        assert!(app.frame_position.is_some());
+        assert!(app.recent_frame());
+        worker.stop();
+        assert!(!app.recent_frame());
+        app.journal.live = None;
+        app.recorder.stop();
+        let (video, lost) = finished_recording(&mut app);
+        assert_eq!(lost, 0);
+        let rows: Vec<serde_json::Value> = std::fs::read_to_string(video.join("timeline.jsonl"))
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(rows.len(), 3);
+        for (row, pts) in rows.iter().zip([0, 80, 800]) {
+            assert_eq!(row["pts_ms"], pts);
+            assert_eq!(row["source"], "HDMI");
+            assert_eq!(row["received_unix_ms"], clock.at(first) + pts);
+            assert_eq!(row["journal_id"], "flight-delayed-hdmi");
+            if pts < 800 {
+                assert_eq!(row["recovered_without_snapshot"], true);
+                for key in [
+                    "gps_lat_lon",
+                    "battery",
+                    "heading_deg",
+                    "roll",
+                    "pitch",
+                    "rx_age_s",
+                ] {
+                    assert!(row[key].is_null(), "{key}");
+                }
+            }
+        }
+        assert!(rows[2]["gps_lat_lon"].is_array());
+        let mut archive = crate::mission::history(root);
+        assert_eq!(archive.len(), 1);
+        let mut mission = archive.pop().unwrap();
+        mission.attach(root);
+        assert_eq!(mission.id, "flight-delayed-hdmi");
+        assert!(mission.reading_at(6.2_f64.next_down()).is_none());
+        assert_eq!(mission.reading_at(6.2).unwrap().battery, Some(90.));
+        assert_eq!(mission.videos.len(), 1);
+        let clip = &mission.videos[0];
+        for track in [&clip.clean, &clip.hud] {
+            let mut reader = VideoReader::open(&track.as_ref().unwrap().path).unwrap();
+            for (at, expected) in [(0.8, 210u8), (0., 42), (0.08, 104), (0.8, 210)] {
+                let frame = reader.frame_at(at).unwrap();
+                assert!((frame.time_s - at).abs() < 0.000001);
+                assert!(
+                    frame.rgb[0].abs_diff(expected) <= 5,
+                    "{at}: {}",
+                    frame.rgb[0]
+                );
+                assert_eq!(
+                    clip.frame_data(frame.time_s).unwrap().gps.is_some(),
+                    at == 0.8
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn new_frame_after_ui_stall_expires_old_sensor_readings() {
+        let (mut app, _) = isolated_app();
+        app.snapshot = cometa_core::demo::demo_snapshot();
+        app.snapshot.method = "crsf".into();
+        app.snapshot.link_age_s = Some(0.01);
+        app.snapshot.gps_age_s = Some(0.5);
+        app.snapshot.battery_age_s = Some(0.01);
+        let now = Instant::now();
+        app.snapshot_at = Some(now - Duration::from_millis(800));
+        let reading = record::frame_reading(&app, now).unwrap().sample;
+        assert_eq!(reading.gps, None);
+        assert_eq!(reading.battery, Some(100.));
+        assert_eq!(app.snapshot.gps_age_s, Some(0.5));
+        app.snapshot_at = Some(now - Duration::from_millis(1200));
+        assert!(record::frame_reading(&app, now).is_none());
+    }
+
+    #[test]
     fn delayed_picture_is_not_assigned_a_later_position() {
         let (mut app, _) = isolated_app();
         app.snapshot = cometa_core::demo::demo_snapshot();
         let root = tempfile::tempdir().unwrap();
-        app.recorder.start(root.path().to_owned()).unwrap();
+        app.recorder
+            .start(root.path().to_owned(), app.journal.clock)
+            .unwrap();
         app.publish_rgb(
             cometa_core::demo::gradient_frame(320, 180),
             Instant::now() - Duration::from_millis(1200),

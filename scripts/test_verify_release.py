@@ -34,6 +34,10 @@ class ReleaseTests(unittest.TestCase):
         workspace = patch.object(release, "ROOT", self.root)
         workspace.start()
         self.addCleanup(workspace.stop)
+        # Preserve these upgrade scenarios when the public baseline advances.
+        baseline = patch.object(release, "BASE_VERSION", "1.0.4")
+        baseline.start()
+        self.addCleanup(baseline.stop)
         self.dist = self.root / "dist"
         self.dist.mkdir()
 
@@ -80,16 +84,22 @@ class ReleaseTests(unittest.TestCase):
                         f"{digest}  {name}\n# cometa v{v}\n".encode("ascii"),
                     )
 
-    def test_upgrade_uses_installed_dlls_and_restores_the_original_even_on_error(self):
-        self.package("1.1.0-alpha.7")
-        portable = load_packager()
+    def previous_package(self, portable):
         previous = self.root / "previous.zip"
         with ZipFile(previous, "w") as archive:
             archive.writestr(release.EXE, b"MZ original")
             archive.writestr("avcodec-63.dll", b"previous FFmpeg")
         portable.BASE_SHA256 = sha256(previous.read_bytes()).hexdigest()
-        for fail in (None, "launch", "settings.json", "language"):
-            with self.subTest(fail=fail), TemporaryDirectory() as work:
+        return previous
+
+    def test_upgrade_uses_installed_dlls_and_restores_the_original_even_on_error(self):
+        portable = load_packager()
+        previous = self.previous_package(portable)
+        cases = [("1.1.0-alpha.7", fail) for fail in (None, "launch", "settings.json", "language")]
+        cases.extend([("1.1.0-alpha.21", None), ("1.1.0", None)])
+        for candidate, fail in cases:
+            with self.subTest(candidate=candidate, fail=fail), TemporaryDirectory() as work:
+                self.package(candidate)
                 seen = []
 
                 def exercise(install, root, expected, *, check_profile=False):
@@ -115,12 +125,50 @@ class ReleaseTests(unittest.TestCase):
                             portable.check_upgrade(previous, self.dist, Path(work))
                     else:
                         portable.check_upgrade(previous, self.dist, Path(work))
-                expected = [portable.BASE_VERSION, "1.1.0-alpha.7"]
+                expected = [portable.BASE_VERSION, candidate]
                 if not fail:
                     expected.append(portable.BASE_VERSION)
                 self.assertEqual(seen, expected)
                 exe = Path(work) / "Previous install" / release.EXE
                 self.assertEqual(exe.read_bytes(), b"MZ original")
+
+    def test_equal_or_older_candidate_never_reaches_extraction_or_launch(self):
+        portable = load_packager()
+        previous = self.previous_package(portable)
+        with patch.object(portable, "exercise", side_effect=AssertionError):
+            for candidate in ("1.0.3", "1.0.4-alpha.21", "1.0.4-rc.1", "1.0.4"):
+                with self.subTest(candidate=candidate), TemporaryDirectory() as work:
+                    self.package(candidate)
+                    with self.assertRaisesRegex(ValueError, "newer than"):
+                        portable.check_upgrade(previous, self.dist, Path(work))
+                    self.assertFalse((Path(work) / "Previous install").exists())
+
+    def test_upgrade_compares_numbers_and_requires_a_stable_baseline(self):
+        for suffix in ("", "-alpha.21", "-beta.1", "-rc.2"):
+            release.check_upgrade_version("1.0.10" + suffix, "1.0.9", rehearsal=True)
+            with self.assertRaisesRegex(ValueError, "newer than"):
+                release.check_upgrade_version("1.0.9" + suffix, "1.0.10", rehearsal=True)
+        for baseline in ("1.0.4-alpha.1", "1.00.4", "1.0.18446744073709551616"):
+            with self.assertRaisesRegex(ValueError, "stable"):
+                release.check_upgrade_version("1.1.0", baseline, rehearsal=True)
+
+    def test_publication_requires_a_newer_stable_but_archives_remain_verifiable(self):
+        (self.root / "docs").mkdir()
+        for candidate in ("1.0.3", "1.0.4", "1.0.10", "1.1.0-alpha.21", "1.1.0"):
+            with self.subTest(candidate=candidate):
+                self.package(candidate)
+                tag = "v" + candidate
+                (self.root / "docs/macos.md").write_text(self.mac_guide(candidate), encoding="utf-8")
+                if "-" in candidate:
+                    with self.assertRaisesRegex(ValueError, "stable"):
+                        release.main(["--check-tag", tag])
+                elif candidate in ("1.0.3", "1.0.4"):
+                    release.main(["--check-historical-tag", tag])
+                    release.verify_package(self.dist)
+                    with self.assertRaisesRegex(ValueError, "newer than"):
+                        release.main(["--check-tag", tag])
+                else:
+                    release.main(["--check-tag", tag])
 
     def test_candidate_must_confirm_profile_loading_before_selftest(self):
         portable = load_packager()

@@ -4,7 +4,7 @@
 use crate::{
     app::CometaApp,
     i18n::t,
-    mission::{dt_text, dt_text_ms, Mission, Sample, Track},
+    mission::{clock_sum, dt_text, dt_text_ms, Mission, Sample, Track},
     theme::*,
     widgets::{self, Kind},
 };
@@ -112,7 +112,7 @@ fn visible_reading(s: Sample) -> Option<Sample> {
 /// same instant. Subtracting a Unix origin loses a fraction of a microsecond.
 fn simultaneous_reading(m: &Mission, elapsed: f64) -> Option<Sample> {
     const EPS: f64 = 0.000_001;
-    let at = m.first() + elapsed;
+    let at = clock_sum(m.first(), elapsed);
     let i = m.samples.partition_point(|s| s.time < at - EPS);
     m.samples
         .get(i)
@@ -255,7 +255,7 @@ impl MissionPlayer {
         };
         // The transport can stop exactly at the end. FFmpeg needs the
         // presentation time inside the selected track's half-open interval.
-        let local = (at - clip.offset).min(track.duration.next_down());
+        let local = clock_sum(at, -clip.offset).min(track.duration.next_down());
         if let Err(message) = self.load(track, local, ctx) {
             self.clear();
             self.completed = Some(local);
@@ -268,7 +268,8 @@ impl MissionPlayer {
                 // Standalone samples are copies of the frame rows. They can
                 // never fill gaps, even while the decoder is catching up.
                 let pts = self.shown_pts.or_else(|| {
-                    (self.worker.is_none() && self.error.is_none()).then_some(at - clip.offset)
+                    (self.worker.is_none() && self.error.is_none())
+                        .then_some(clock_sum(at, -clip.offset))
                 });
                 let frame = pts
                     .and_then(|t| clip.frame_data(t))
@@ -276,8 +277,10 @@ impl MissionPlayer {
                 return (frame, frame.is_some());
             }
             if let Some(pts) = self.shown_pts {
-                let elapsed = clip.offset + pts;
                 if let Some(row) = clip.frame_data(pts) {
+                    // A decoded frame can use a finer time base than its
+                    // metadata. Compare the matched row on the review clock.
+                    let elapsed = clock_sum(clip.offset, row.time);
                     let Some(frame) = visible_reading(row) else {
                         return (simultaneous_reading(m, elapsed), false);
                     };
@@ -292,7 +295,11 @@ impl MissionPlayer {
                     }
                     return (Some(frame), true);
                 }
-                return (m.reading_at(elapsed).and_then(visible_reading), false);
+                return (
+                    m.reading_at(clock_sum(clip.offset, pts))
+                        .and_then(visible_reading),
+                    false,
+                );
             }
         }
         if m.standalone.is_some() {

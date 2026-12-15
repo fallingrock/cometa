@@ -11,6 +11,8 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
+# Keep in sync with the pinned ZIP in windows-portable.py and build-artifact.yml.
+BASE_VERSION = "1.0.4"
 PUBLIC_KEY = bytes.fromhex("8fb57eec8bdb595ce136402c2b8de49e3bee1017499537502343783159235854")
 EXE = "cometa.exe"
 ZIP = "Cometa-Windows-x64.zip"
@@ -35,6 +37,20 @@ STABLE = rf"{NUMBER}\.{NUMBER}\.{NUMBER}"
 PREVIEW = rf"-(?:alpha|beta|rc)\.{NUMBER}"
 
 
+def version_numbers(value, *, stable):
+    match = re.fullmatch(STABLE if stable else rf"{STABLE}(?:{PREVIEW})?", value)
+    if not match or any(int(n) >= 2**64 for n in match.groups("0")):
+        raise ValueError("Expected stable X.Y.Z" if stable else "Unsupported workspace version")
+    return tuple(map(int, match.groups()[:3]))
+
+
+def check_upgrade_version(candidate, baseline, *, rehearsal=False):
+    """Only a local EXE rehearsal may use a preview of a newer base version."""
+    target = version_numbers(candidate, stable=not rehearsal)
+    if target <= version_numbers(baseline, stable=True):
+        raise ValueError(f"Cometa {candidate} must be newer than the stable baseline {baseline}")
+
+
 def version(*, stable=False):
     # Read only the canonical workspace.package field, never an unrelated
     # dependency version. Keep this usable on Python 3.9 without tomllib.
@@ -45,18 +61,22 @@ def version(*, stable=False):
     versions = re.findall(r'^version[ \t]*=[ \t]*"([^"\n]+)"[ \t]*$', tables[0], re.M)
     if len(versions) != 1:
         raise ValueError("Missing or duplicate workspace version")
-    match = re.fullmatch(STABLE if stable else rf"{STABLE}(?:{PREVIEW})?", versions[0])
-    if not match or any(int(n) >= 2**64 for n in match.groups("0")):
-        raise ValueError("Expected stable X.Y.Z" if stable else "Unsupported workspace version")
+    version_numbers(versions[0], stable=stable)
     return versions[0]
 
 
 def check_tag(tag):
+    """Check a tag against its checkout, including historical releases."""
     expected = version(stable=True)
     if tag != "v" + expected:
         raise ValueError("Release tag must match the stable workspace version")
     check_release_notes(expected, (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
     check_mac_guide(tag, (ROOT / "docs" / "macos.md").read_text(encoding="utf-8"))
+
+
+def check_publication_tag(tag):
+    check_tag(tag)
+    check_upgrade_version(tag[1:], BASE_VERSION)
 
 
 def check_release_notes(expected, notes):
@@ -153,17 +173,24 @@ def verify_signed(dist):
     print(f"Verified both signatures, digests and ZIP contents for Cometa {version()}")
 
 
-if __name__ == "__main__":
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--check-tag", metavar="TAG", help="Require a matching stable release tag")
+    mode.add_argument("--check-tag", metavar="TAG", help="Require a newer matching stable release tag")
+    mode.add_argument("--check-historical-tag", metavar="TAG", help="Check archived tag metadata only")
     mode.add_argument("--package-only", action="store_true", help="Verify an unsigned test build")
     parser.add_argument("dist", nargs="?", type=Path, default=Path("dist"))
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.check_tag is not None:
-        check_tag(args.check_tag)
+        check_publication_tag(args.check_tag)
+    elif args.check_historical_tag is not None:
+        check_tag(args.check_historical_tag)
     elif args.package_only:
         verify_package(args.dist)
         print(f"Verified package and digests for Cometa {version()} (signatures not checked)")
     else:
         verify_signed(args.dist)
+
+
+if __name__ == "__main__":
+    main()

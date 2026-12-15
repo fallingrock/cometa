@@ -23,7 +23,7 @@ mod source;
 use source::SourceFile;
 #[cfg(test)]
 mod playback_tests;
-pub(crate) use clips::Track;
+pub(crate) use clips::{clock_sum, Track};
 use clips::{Clip, Recording};
 pub use cometa_core::replay::ReplaySample as Sample;
 
@@ -60,9 +60,6 @@ pub struct Mission {
     pub skipped: usize,
 }
 
-fn timestamp() -> f64 {
-    Local::now().timestamp_millis() as f64 / 1000.
-}
 fn pos(a: Option<f64>, b: Option<f64>) -> Option<Point> {
     let (a, b) = clean_pos(a.zip(b));
     Some([a?, b?])
@@ -371,9 +368,9 @@ impl Mission {
             .find(|clip| clip.primary().is_some())
             .map(|clip| clip.offset)
         {
-            self.playback_origin = Some(clips::clock_sum(self.first(), offset));
+            self.playback_origin = Some(clock_sum(self.first(), offset));
             for clip in &mut videos {
-                clip.offset = clips::clock_sum(clip.offset, -offset);
+                clip.offset = clock_sum(clip.offset, -offset);
             }
         }
         self.videos = videos;
@@ -494,6 +491,7 @@ impl SavedReport {
 type ResultPath = Result<Option<SavedReport>, String>;
 #[derive(Default)]
 pub struct Journal {
+    pub(crate) clock: Option<record::SessionClock>,
     pub live: Option<Mission>,
     pub enabled: bool,
     session: Option<Weak<Shared>>,
@@ -505,6 +503,7 @@ pub struct Journal {
 impl Journal {
     pub fn new() -> Self {
         Self {
+            clock: None,
             enabled: !cred::config_dir().join("missions-off").exists(),
             live: None,
             last: None,
@@ -568,6 +567,7 @@ impl Journal {
         self.send(Action::Export(m, selection));
     }
     fn finish(&mut self) {
+        self.clock = None;
         self.session = None;
         if let Some(m) = self.live.take() {
             self.send(Action::Save(m, true));
@@ -644,7 +644,11 @@ pub fn tick(app: &mut CometaApp) {
     }
     app.journal.last = Some(now);
     let source = source(app);
-    let sample = record::reading(s, app.capture.is_some(), timestamp());
+    let clock = app
+        .journal
+        .clock
+        .get_or_insert_with(|| app.recorder.clock().unwrap_or_default());
+    let sample = record::reading(s, app.capture.is_some(), clock.at(now) as f64 / 1000.);
     let journal = &mut app.journal;
     if let Some(m) = journal.live.as_mut() {
         if source == "ELRS" && m.source == "HDMI" {
