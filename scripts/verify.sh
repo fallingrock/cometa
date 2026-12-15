@@ -15,6 +15,7 @@ export COMETA_HOME="$scratch/tests/home" COMETA_MODELS_DIR="$scratch/tests/model
 echo "== Pruebas =="
 cargo test --locked -p cometa-core --no-default-features
 cargo test --locked --workspace
+python3 -X utf8 -B scripts/verify_flight_review.py
 
 echo "== Compilación y diagnóstico local =="
 cargo build --locked --release -p cometa

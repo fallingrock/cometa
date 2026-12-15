@@ -12,8 +12,12 @@ Install stable Rust, rustfmt, Clippy, the FFmpeg development libraries and Clang
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
+python3 -X utf8 -B scripts/verify_flight_review.py
 cargo run -p cometa --release -- --demo
 ```
+
+The [offline flight check](docs/flight-review.md#run-the-automated-check) needs Python 3, FFprobe
+and FFmpeg with libx264 and libx265. On Windows use `py -3` instead of `python3`.
 
 In the PR, explain the behavior that changes and how you tested it. If you change a driver or flight logic, describe the simulated or bench tests and the affected models. Keep real credentials, flight positions and device identifiers out of public logs and captures. Send flight-safety and security reports through the [private reporting channel](SECURITY.md).
 
@@ -83,7 +87,11 @@ Antes de abrir un PR ejecuta en local las mismas comprobaciones que el CI de rel
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
+python3 -X utf8 -B scripts/verify_flight_review.py
 ```
+
+La [prueba de vuelo sin conexión](docs/flight-review.md#ejecutar-la-prueba-automática) requiere Python 3, FFprobe
+y FFmpeg con libx264 y libx265. En Windows usa `py -3` en lugar de `python3`.
 
 Sin warnings de clippy: se corrigen, no se silencian con `#[allow]` salvo con una razón escrita en el código.
 

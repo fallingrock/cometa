@@ -72,6 +72,14 @@ Open `review-demo/test flight.csv`. The 25-second example has no GPS.
 | Save the default JSON there. | One `no_video` event from 10 to 15 s. No `readings` field. |
 | Move to 18 s and export SRT. | Blue stripe. Session second 18 corresponds to second 3 of MP4 02. |
 
+### Run the automated check
+
+After `cargo test --workspace --locked`, run `python3 -X utf8 -B scripts/verify_flight_review.py`.
+This needs FFmpeg with libx264 and libx265, plus FFprobe. It generates a temporary flight,
+checks both video tracks, the gap, the private reports and subtitles, and compares decoded
+frames before and after HEVC recovery. It removes the temporary files on exit.
+Use `--seconds 300` for ten playback cycles long enough to cross the gap at normal speed.
+
 ---
 
 # Revisar un vuelo grabado
@@ -147,3 +155,11 @@ Abre `review-demo/test flight.csv`. La sesión dura 25 segundos y carece de GPS.
 | En Cronología, pulsa la descripción del corte de vídeo. | El cursor salta a 12,5 s. Sigue habiendo telemetría sin vídeo. |
 | Guarda el JSON sin marcar la casilla de lecturas. | Un evento `no_video` entre 10 y 15 s. No aparece el campo `readings`. |
 | Ve al segundo 18 y exporta el SRT. | Franja azul. El segundo 18 de la sesión es el segundo 3 del MP4 02. |
+
+### Ejecutar la prueba automática
+
+Después de `cargo test --workspace --locked`, ejecuta `python3 -X utf8 -B scripts/verify_flight_review.py`.
+Necesitas FFmpeg con libx264 y libx265, además de FFprobe. La prueba genera un vuelo temporal,
+comprueba ambas pistas de vídeo, el corte, la privacidad de los informes y los subtítulos,
+y compara los fotogramas antes y después de recuperar el HEVC. Al terminar borra los archivos de prueba.
+Usa `--seconds 300` para recorrer el corte a velocidad normal en diez ciclos de reproducción.

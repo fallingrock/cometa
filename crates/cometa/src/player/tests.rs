@@ -90,6 +90,16 @@ fn check_recordings(m: &Mission) {
                 if image.width == 96 {
                     assert_eq!(image.rgb[0] > 100, at < 10.);
                     assert_eq!(image.rgb[1] > 100, hud);
+                } else {
+                    // The external H.264 example has a red then blue stripe
+                    // above the test pattern and a white footer only on HUD.
+                    assert_eq!((image.width, image.height), (640, 360));
+                    let pixel = |y: usize| {
+                        let start = (y * 640 + 12) * 3;
+                        [0, 1, 2].map(|i| image.rgb[start + i] > 128)
+                    };
+                    assert_eq!(pixel(10), [at < 10., false, at >= 15.]);
+                    assert_eq!(pixel(349), [hud; 3]);
                 }
             }
             assert!(reader.frame_at(10.).is_err());
@@ -617,6 +627,7 @@ fn review_soak() {
     let original = fs::read(&path).unwrap();
     let mut views = 0;
     let mut frames = 0;
+    let mut transitions = [[false; 3]; 2];
     for cycle in 1..=10 {
         let start = Instant::now();
         let mut m = Mission::csv(&path).unwrap();
@@ -644,22 +655,48 @@ fn review_soak() {
         app.player.seek(&mut app.missions.cursor_s, 12.);
         draw(&mut app, Page::Player, wide);
         assert!(app.player.texture.is_none());
-        app.player.seek(&mut app.missions.cursor_s, 0.);
+        // A short CI cycle cannot play the entire flight. Approach each
+        // boundary on both tracks and let playback cross it without seeking.
+        let from = match (seconds, cycle) {
+            (30..300, 3 | 4) => 9.,
+            (30..300, 5 | 6) => 14.,
+            (30..300, 7 | 8) => 24.,
+            _ => 0.,
+        };
+        app.player.seek(&mut app.missions.cursor_s, from);
         app.player.playing = true;
+        let seen = &mut transitions[usize::from(wide)];
+        let mut first_clip = false;
+        let mut gap = false;
+        let mut previous_frame = None;
+        let mut advanced = false;
         let mut valid_frames = 0;
         let mut frame_times = vec![];
         while start.elapsed() < Duration::from_secs_f64(seconds as f64 / 10.) {
             let tick = Instant::now();
             draw(&mut app, Page::Player, wide);
             assert!(app.player.error.is_none(), "{:?}", app.player.error);
+            let at = app.missions.cursor_s;
+            if (10.0..15.0).contains(&at) {
+                assert!(app.player.texture.is_none() && app.player.shown_pts.is_none());
+                let (sample, from_frame) = app.player.reading(&mission, at);
+                assert!(!from_frame && (sample.unwrap().altitude.unwrap() - at).abs() < 0.001);
+                seen[0] |= first_clip;
+                gap = true;
+            }
             if let Some(pts) = app.player.shown_pts {
-                let (clip, _) = mission
-                    .clip_at(app.missions.cursor_s, app.player.hud)
-                    .unwrap();
-                assert!((clip.offset + pts - app.missions.cursor_s).abs() < 0.25);
+                let (clip, _) = mission.playback_clip_at(at, app.player.hud).unwrap();
+                assert!((clip.offset + pts - at).abs() < 0.25);
+                let frame_time = clip.offset + pts;
+                advanced |= previous_frame.is_some_and(|last| frame_time > last);
+                previous_frame = Some(frame_time);
+                first_clip |= at < 10.;
+                seen[1] |= gap && at >= 15.;
                 valid_frames += 1;
             }
             if !app.player.playing {
+                assert_eq!(at, mission.playback_duration());
+                seen[2] = true;
                 app.player.seek(&mut app.missions.cursor_s, 0.);
                 app.player.playing = true;
             }
@@ -668,6 +705,9 @@ fn review_soak() {
             std::thread::sleep(Duration::from_millis(33).saturating_sub(tick.elapsed()));
         }
         assert!(valid_frames > 0);
+        if seconds >= 30 {
+            assert!(advanced, "playback stalled during cycle {cycle}");
+        }
         frames += valid_frames;
         draw(&mut app, Page::Charts, wide);
         assert!(app.player.worker.is_none() && app.player.texture.is_none() && !app.player.playing);
@@ -679,6 +719,12 @@ fn review_soak() {
             process.memory()/1024,process.open_files(), frame_times[frame_times.len()*95/100],start.elapsed().as_secs_f64());
     }
     assert_eq!(original, fs::read(&path).unwrap());
+    if seconds >= 30 {
+        assert_eq!(
+            transitions, [[true; 3]; 2],
+            "expected gap entry, video resumption and end on both tracks"
+        );
+    }
     println!("review soak complete: {views} UI passes, {frames} displayed, no decoder errors");
 }
 

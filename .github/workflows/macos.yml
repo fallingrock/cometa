@@ -24,10 +24,14 @@ jobs:
           test "$(uname -m)" = arm64
           brew install ffmpeg pkgconf
           pkg-config --modversion libavcodec libavdevice
+          ffprobe -version
           ffmpeg -hide_banner -encoders > "$RUNNER_TEMP/encoders"
+          grep ' libx264 ' "$RUNNER_TEMP/encoders"
           grep libx265 "$RUNNER_TEMP/encoders"
       - name: Test the workspace including HEVC recovery
         run: cargo test --workspace --locked
+      - name: Review a synthetic flight and recover HEVC video
+        run: python3 -X utf8 -B scripts/verify_flight_review.py
       - name: Test without video dependencies
         run: cargo test -p cometa-core --no-default-features --locked
       - name: Check upgrades and rollback policy

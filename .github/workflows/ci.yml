@@ -90,3 +90,6 @@ jobs:
 
       - name: Tests
         run: cargo test --workspace --locked
+
+      - name: Revisar un vuelo de prueba y recuperar vídeo HEVC
+        run: python -X utf8 -B scripts/verify_flight_review.py

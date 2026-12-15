@@ -838,6 +838,13 @@ mod tests {
         let input = std::path::PathBuf::from(std::env::var_os("COMETA_REPLAY").unwrap());
         let mut m = Mission::csv(&input).unwrap();
         m.attach(input.parent().unwrap());
+        // Exercise the file writer with synthetic identifying data, including
+        // a position during the video gap where readings come from the CSV.
+        m.source = "private-test-source".into();
+        m.id = "private-test-id".into();
+        m.samples[12].gps = Some([41.12345, 2.56789]);
+        m.samples[12].sats = Some(9);
+        assert_eq!(m.reading_at(12.).unwrap().gps, Some([41.12345, 2.56789]));
         let r = Arc::new(Review::new(&m));
         assert_eq!(r.events.len(), 1);
         assert_eq!(r.events[0].inspect(), 12.5);

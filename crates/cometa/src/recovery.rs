@@ -198,6 +198,28 @@ mod tests {
         let out = task.result.unwrap().unwrap();
         assert_eq!(out, src.with_extension("recovered.mp4"));
         assert_eq!(std::fs::read(&src).unwrap(), raw);
+        // Equal frame counts alone miss replacements or reordering. Decode
+        // every frame without allowing ffmpeg to duplicate or discard any.
+        let decode = |path: &std::path::Path| {
+            let result = std::process::Command::new("ffmpeg")
+                .args(["-v", "error", "-xerror", "-i"])
+                .arg(path)
+                .args([
+                    "-fps_mode",
+                    "passthrough",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-f",
+                    "rawvideo",
+                    "-",
+                ])
+                .output()
+                .unwrap();
+            assert!(result.status.success() && result.stderr.is_empty());
+            assert_eq!(result.stdout.len(), 30 * 128 * 72 * 3 / 2);
+            result.stdout
+        };
+        assert!(decode(&src) == decode(&out), "recovered frames changed");
         let check = std::process::Command::new("ffprobe")
             .args([
                 "-v",
