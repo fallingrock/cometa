@@ -1,5 +1,7 @@
 # Revisión hostil del plan «Autopilot IA Universal» (rev. 3)
 
+> **Registro de riesgos.** El [plan vigente de Cometa Autopilot](README.md) relaciona cada P0 y P1 con la evidencia necesaria para cerrarlo.
+
 > Revisión independiente, solo lectura, sobre `cometa-rs` a 2026-12-15.
 > Objeto: `docs/plans/2026-12-15-autopilot-final.md` y la investigación previa
 > `docs/plans/2026-12-15-autopilot.md`.

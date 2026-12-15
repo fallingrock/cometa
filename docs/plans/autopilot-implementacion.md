@@ -1,4 +1,7 @@
 # Autopilot IA Universal — Implementación (fases 0–1 y diseño fase 2)
+
+> **Borrador técnico archivado.** El [plan vigente de Cometa Autopilot](README.md) fija las fases y exige separar la simulación de cualquier salida de vuelo.
+
 > Base: [`2026-12-15-autopilot-final.md`](2026-12-15-autopilot-final.md). Capas:
 > **IA → Piloto virtual → Supervisor**, con un **árbitro** como único punto de
 > inyección en `Shared`.

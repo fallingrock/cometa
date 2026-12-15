@@ -1,0 +1,182 @@
+# Cometa Autopilot · Plan de producto, diseño y verificación
+
+**Decisión del 15 de diciembre de 2026 · Base de producto 1.3.0 · Revisión de código y documentos en `fa09fa3`**
+
+Este documento fija el orden de ejecución y sustituye las recomendaciones incompatibles de las revisiones anteriores. Describe trabajo pendiente. La aplicación publicada mantiene su comportamiento.
+
+**Aprobar ahora el simulador interactivo y la asistencia visual de solo lectura. Mantener cerrado el control automático de aeronaves reales.** El primer recorrido debe permitir seguir al piloto virtual, interrumpir la maniobra en cualquier momento y explicar cada decisión en la repetición. Debe funcionar sin dron, red, micrófono ni descarga de modelos.
+
+La promesa común a todos los equipos es que Cometa explica **qué puede hacer, quién controla el vehículo y qué ocurre si se pierde una señal**. Reconocer una cámara, leer coordenadas y tener autoridad de vuelo son capacidades independientes. La autorización se demuestra por maniobra, vehículo, firmware, enlace, modo y fuente de mando.
+
+[Veredicto](#1-veredicto) · [Experiencia](#2-experiencia) · [Diseño](#3-dise%C3%B1o) · [Sistema](#4-sistema) · [Entrega](#5-entrega) · [Pruebas](#6-pruebas) · [Evidencia](#7-evidencia)
+
+## 1. Veredicto
+
+Valoración editorial sobre diez. Las notas orientan la inversión y carecen de valor como certificación de seguridad.
+
+| Área | Hoy | Qué merece conservarse | Qué exigiría para darle un diez |
+| --- | ---: | --- | --- |
+| Idea | 9 | Pedir una tarea con lenguaje cotidiano. Funcionar también sin aeronave. | Demostrar una tarea útil de principio a fin, incluida su interrupción, sin que el usuario tenga que conocer el protocolo. |
+| Diseño visual | 8 | Negro, tipografía sobria, dos columnas, cabina centrada y vídeo protagonista. | Una sola acción dominante, sin cifras decorativas ni controles esenciales fuera de pantalla en la Legion. |
+| Interacción | 4 | Preparación separada del visor, teclado y mando. | Cero inicios accidentales. Saber distinguir borrador, sesión activa y control incierto en segundos. |
+| Arquitectura | 6 | Controladores independientes, simulador, mapa, diario y visión local. | Una misma fuente de estado para cabina y ajustes, sesiones aisladas y reproducción determinista de errores. |
+| Preparación para vuelo automático | 2 | Existen mecanismos de bloqueo y ensayos locales. | Evidencia independiente por configuración de que el piloto puede intervenir y de qué hace el equipo cuando Cometa desaparece. |
+
+**La apuesta diferencial es la interrupción.** Una demo que sigue a alguien cuando todo funciona resulta convincente unos segundos. Una que explica «He perdido la posición del piloto», deja de perseguirlo, permite intervenir y reproduce lo ocurrido enseña por qué confiar en el producto.
+
+### Qué recibe cada usuario
+
+| Configuración | Situación comprobada o límite actual | Primera utilidad a construir |
+| --- | --- | --- |
+| Cualquier ordenador compatible | F10 contiene un [ensayo de sesión](../../crates/cometa/src/autopilot.rs#L1) independiente del [simulador](../../crates/core/src/demo_sim.rs). | Recorrido completo con piloto virtual, condiciones adversas y repetición. |
+| Meteor75 Pro P1 de José | Separar vídeo P1 por capturadora, radio ELRS/CRSF y [banco USB Betaflight](../banco-usb.md). La [ficha de BETAFPV](https://betafpv.com/products/meteor75-pro-p1-brushless-whoop-quadcopter) por sí sola no acredita posición, retorno ni control de altura. | Estado de cada enlace, diagnóstico y avisos visuales cuando haya imagen. Mostrar «Posición del dron desconocida» aunque se conozca la del piloto. Ensayo de seguimiento exclusivamente virtual. |
+| DJI Neo | Mantener el pilotaje manual. [DJI documenta las limitaciones de detección de obstáculos](https://www.dji.com/neo/faq). | Encuadre y avisos con vídeo válido. Nunca dibujar un pasillo «libre de obstáculos» inferido de una caja de detección. |
+| MAVLink | F1 ofrece telemetría y transferencia experimental de misiones. El [banco actual](../SITL.md) usa un interlocutor UDP simulado. | Primer candidato de investigación con un firmware y modo concretos en simulación real del controlador. Mantener bloqueados los ejes en la interfaz pública. |
+| Cámara UVC u otro equipo | La presencia de imagen solo acredita vídeo. | Ayuda visual y explicación de las capacidades ausentes. Ocultar acciones de movimiento incompatibles y ofrecer el ensayo. |
+
+**Decisión de arquitectura.** Sustituir siempre los sticks simplificaría la interfaz, pero el centro, la respuesta y la prioridad de las entradas cambian según el equipo. Usar solo modos de fábrica excluiría buena parte del parque. Elegimos una intención común y una ejecución explícita por perfil. Primero se evalúa el modo nativo documentado. Una alternativa de mando virtual requeriría su propia validación completa. Ningún fallo permite cambiar automáticamente entre ambos métodos.
+
+## 2. Experiencia
+
+### Los primeros treinta segundos
+
+1. **0–5 s.** En F10 se ve «Simulación · Tú pilotas», el objetivo «Sígueme» y una sola acción **Probar en simulador**. Con una sesión física abierta, explicar el cambio de contexto y conservar el mando manual. El ensayo se abre únicamente fuera de una sesión física activa.
+2. **5–12 s.** F9 muestra una escena ya en vuelo virtual. Una persona simulada avanza por un camino. El mapa distingue piloto virtual y dron, con su fuente y antigüedad. Una vista previa enseña la posición prevista y la zona permitida. **Iniciar seguimiento simulado** solicita confirmación explícita.
+3. **12–20 s.** El usuario ve la trayectoria y puede cambiar de rumbo manualmente. El guion ofrece **Simular pérdida de señal**. Si ya tomó el control, el guion se detiene y respeta su decisión.
+4. **20–30 s.** Al perder la referencia, cesa el seguimiento. La escena muestra la respuesta verificada del simulador y permite **Tomar control**. Al volver la señal, permanece desactivado. **Ver qué pasó** abre F4 en el instante del incidente, con motivo, fuente y respuesta. Repetir usa la misma semilla.
+
+| Tarea | Primera versión útil | Límite que debe verse |
+| --- | --- | --- |
+| **Sígueme** | Seguir una referencia propia, consentida e identificada. En la demo procede del escenario. | Si dos sujetos se cruzan, se pierde la fuente o cambia su identidad, interrumpir. Volver a seleccionar y confirmar. |
+| **Vigilar** | Observar una zona fija, avisar de un cambio y permitir revisarlo. | Mantener encuadre, mantener posición y orbitar son tres capacidades distintas. Una alerta nunca inicia una persecución. |
+| **Buscar** | Dibujar una zona en F4, elegir una clase disponible en F2, previsualizar y ensayar la cobertura. | Separar área prevista, recorrida, observada con imagen útil y pendiente. Si se desconoce la huella de cámara, mostrar solo recorrido. «Sin detecciones en lo observado» evita declarar una zona despejada. |
+
+**Posponer** la voz hasta que exista una tarea manual completa. F6 podrá convertir «busca humo en esta zona» en un borrador revisable. Con modelo ausente, ofrecer F2 y conservar el borrador al volver. Una transcripción, un texto de la imagen o una respuesta del asistente jamás activan vuelo ni modifican límites. Mantener fuera del primer lanzamiento armado, despegue, aterrizaje autónomo, evitación de obstáculos y seguimiento de terceros.
+
+## 3. Diseño
+
+### Una decisión por pantalla
+
+**Cabina y F8.** El vídeo conserva el centro. El indicador central de Autopilot muestra tarea, responsable y motivo en dos líneas como máximo. Al pulsarlo se abre el detalle. Mientras haya una maniobra, **Tomar control** permanece al alcance con un toque, teclado y mando, sin diálogos. Mantener grabación, emisión y aterrizaje en sus controles propios. El [minimapa actual](../../crates/cometa/src/minimap.rs#L1) deja pasar eventos. Cualquier acción futura en él debe consumir el gesto completo para evitar pulsaciones en el vídeo.
+
+**F10 siempre abre configuración.** Conservar las cinco páginas del [menú nativo](../grafito-salida.md) y el ejercicio de recuento en «Ejemplos». El prototipo de ocho pestañas aporta contenido, pero duplica herramientas que Cometa ya tiene. Esta es la distribución definitiva propuesta.
+
+| Página | A la vista | Detalle o destino |
+| --- | --- | --- |
+| Misión | Tarea, origen, objetivo y vista previa. | Conexión en F1, zona en F4. Conservar selección y foco al volver. |
+| Voz y lenguaje | Redacción y lectura de la intención. | Proveedor y permisos en F6. Indicar «Ejemplo» hasta disponer de una implementación. |
+| Visión y seguimiento | Fuente, modelo, estado de imagen y criterio de pérdida. | Pesos en F2. Una sola regla de pérdida para toda la operación. |
+| Memoria | Qué se conserva, durante cuánto tiempo y cómo borrarlo. | Diagnóstico en F3 y repetición en F4. |
+| Límites | Restricciones del perfil, energía y causa del primer bloqueo. | Calibración en F5. Explicar cada restricción y cuándo se verificó. |
+
+**Composición.** Preservar el [sistema de Cometa](../grafito-menu.md) con fondo `#050607`, cabina `#090B0E`, panel `#101317` y controles `#1D2025`. Inter para lectura y cifras tabulares para valores. Blanco para una única decisión principal, hielo para contexto simulado, menta para estados confirmados y rojo para alerta o interrupción. Acompañarlos siempre de texto o forma. Eliminar indicadores inventados de latencia, contadores «8/8», adornos repetidos y selectores de estados ficticios en la experiencia de usuario.
+
+- **1280 × 800.** Lateral de 218, columnas de 490 con separación de 18. Izquierda para la tarea, derecha para la consecuencia. Resumen y acción al pie, fuera del desplazamiento.
+- **960 × 600.** Lateral de 188, área útil de 732 × 476. Dos columnas solo donde quepan. Por debajo de 694 puntos útiles, apilar. Mantener visibles responsable, bloqueo y acción. En la cabina conservar laterales simétricos de 148 o 132 según tamaño y centro en x = 640 o 480.
+- **Ventana estrecha y texto ampliado.** Selector compacto de página, una columna, pie reservado y foco visible. Los anchos de 390 y 320 son pruebas de adaptación de la maqueta. No implican una versión móvil. Objetivos de al menos 44 × 44, texto 4,5:1 y símbolos esenciales 3:1. Verificar los siete idiomas, navegación en ambos sentidos, movimiento reducido y [redistribución del contenido](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html) al ampliar.
+
+### Contrato de interacción
+
+| Situación | Mensaje visible de ejemplo | Acción disponible |
+| --- | --- | --- |
+| Sin referencia válida | «Falta la posición del piloto» | Revisar fuente |
+| Borrador pendiente | «Hay cambios sin revisar en Límites» | Revisar cambios |
+| Simulación preparada | «Simulación · Tú pilotas» | Iniciar seguimiento simulado |
+| Solo observación | «Asistencia visual · Tú pilotas» | Ocultar avisos |
+| Maniobra virtual | «Simulación · Cometa sigue al piloto» | Tomar control |
+| Interrupción sin confirmación | «Orden automática cancelada · Control sin confirmar» | Mostrar la vía independiente verificada del perfil |
+| Intervención confirmada | «Tú pilotas · Seguimiento interrumpido» | Ver motivo |
+
+«Tú pilotas» exige evidencia de control. Si solo se recibe vídeo, decir «Solo vídeo · Control desconocido». El origen de la sesión y la autoridad deben seguir visibles al desplazarse. La pérdida de objetivo, la desconexión del mando y el rechazo de una orden requieren mensajes distintos. Quitar el permiso a Cometa, confirmar control manual, quedarse quieto, regresar y aterrizar son cinco hechos diferentes.
+
+**Flujo de inicio.** Editar crea un borrador global. Revisar valida todas las páginas y enseña los cambios efectivos, incluido el comportamiento ante pérdida. Guardar crea una revisión inmutable y jamás inicia movimiento. Iniciar exige revisar de nuevo estado, revisión y sesión en ese instante. Proponer mantener 1,2 s y confirmar al soltar dentro del control, con alternativa accesible en dos pasos. Salir del área, cambiar de foco, pulsar Esc, perder el dispositivo o recibir datos nuevos que invaliden la revisión cancela el gesto. Seguir el principio de [cancelación de puntero del W3C](https://www.w3.org/WAI/WCAG22/Understanding/pointer-cancellation.html). La solicitud de interrupción se procesa de inmediato y nunca requiere mantener pulsado.
+
+## 4. Sistema
+
+### Separar intención, permiso y ejecución
+
+1. **Contexto.** Una sesión identifica origen simulado o físico, vehículo, versión, perfil, modo y dispositivo. Al reconectar o cambiar cualquiera de ellos se invalida la autorización previa. Las [capacidades existentes](../../crates/core/src/driver.rs#L22) describen funciones generales. Añadir una evaluación específica por tarea con resultado, motivo y evidencia.
+2. **Datos.** Cada campo lleva fuente, unidad, referencia, instante de medida y recepción, incertidumbre y vigencia. Distinguir posición del piloto, vehículo, punto de retorno confirmado y punto dibujado en mapa, como hace [QGroundControl al planificar](https://docs.qgroundcontrol.com/master/en/qgc-user-guide/plan_view/plan_view.html). Una trama nueva no rejuvenece los demás campos. Un dato desconocido nunca equivale a cero.
+3. **Propuesta.** El planificador entrega una intención acotada y caducable. [EncounterTracker](../../crates/core/src/encounters.rs#L19) agrupa avistamientos y permite fusionarlos. La posición asociada al fotograma describe la captura. Identidad persistente, distancia y coordenadas del sujeto requieren evidencia independiente. Las cajas de visión se limitan a avisos.
+4. **Supervisor determinista.** Valida tarea, fuente, vigencia, energía para terminar con reserva, zona, altura y respuesta ante pérdida. Solo exige los datos necesarios para la tarea. Los valores propuestos de distancia, freno, batería y caducidad de los documentos previos son hipótesis. Si faltan mediciones necesarias, explicar el bloqueo.
+5. **Autoridad.** Un solo propietario por sesión. La intervención manual o la pérdida de un requisito revocan el permiso y descartan propuestas pendientes antes de procesar nuevas solicitudes. Una confirmación tardía se ignora. Una maniobra nativa puede continuar tras cerrar la aplicación. Exigir confirmación observable de su cese y de la nueva autoridad. Ante duda, mostrar «Control sin confirmar». Prohibida la reanudación automática.
+6. **Salida.** El ensayo solo puede escribir en el simulador. La asistencia solo genera interfaz y eventos. Ninguno obtiene una referencia a un transmisor de vuelo. Una futura vía real se evaluará aparte. Separar registro, descodificación, inferencia y red lenta del procesamiento de entrada manual. El equipo debe tener una respuesta comprobada si Cometa se bloquea, pierde alimentación o desaparece el enlace.
+
+### Correcciones prioritarias antes de discutir vuelo real
+
+- **MAVLink.** La [recepción](../../crates/core/src/drivers/mavlink.rs#L737) actualiza actividad antes de fijar la identidad. Revisar [destino y ejes](../../crates/core/src/drivers/mavlink.rs#L644) frente al [contrato MANUAL_CONTROL](https://mavlink.io/en/services/manual_control.html), y vincular cada respuesta a origen, sesión y operación. Dos vehículos simulados, un tercero enviando mensajes de presencia y respuestas retrasadas deben dejar intacto el estado del elegido. Un [acuse de transferencia](https://mavlink.io/en/services/mission.html) acredita la recepción de una misión. Su ejecución requiere otra comprobación. Resolver este frente por separado y conservar el bloqueo público.
+- **Radio y mando.** Auditar por separado [CRSF](../../crates/core/src/drivers/crsf.rs#L221), el [camino experimental de Betaflight](../../crates/core/src/drivers/betaflight.rs#L690) y el [tratamiento de foco de la app](../../crates/cometa/src/app.rs#L2944). El armado queda fuera de cualquier propuesta automática. Ni un mando USB conectado al mismo ordenador ni un botón en la pantalla acreditan recuperación independiente. Comprobar la [prioridad real de entradas en PX4](https://docs.px4.io/main/en/config/manual_control) y la [latencia en ArduPilot](https://ardupilot.org/dev/docs/mavlink-rcinput.html) por separado.
+- **Pérdidas.** Exigir una tabla por perfil para objetivo, posición, mando, energía, vídeo, proceso y enlace. Registrar condición, respuesta esperada, confirmación y plazo. Nunca imponer como salida universal centrar ejes, cortar mensajes de presencia, sostener altura o regresar. Incluso [Follow Me de PX4](https://docs.px4.io/main/en/flight_modes_mc/follow_me) tiene límites de evitación de obstáculos.
+
+## 5. Entrega
+
+Cada fase termina con una demostración reproducible, un responsable de validación distinto del autor para cambios de autoridad y un criterio explícito de parada. Se puede publicar la primera entrega aunque la investigación de vuelo permanezca cerrada.
+
+| Orden | Responsable y trabajo | Condición para avanzar |
+| --- | --- | --- |
+| A · Base | Calidad y núcleo. Congelar el comportamiento de 1.3.0 con capturas, pruebas de entradas y trazas sintéticas. Abrir en paralelo la auditoría MAVLink aislada. | Detectar cualquier nueva escritura de vuelo desde F10. Reproducir los cinco errores de interacción de la sección 7. |
+| B · Primer recorrido | Interfaz y simulación. Una misión, «Sígueme», desde F10 hasta F9 y F4. | Se completa sin red ni modelos, se puede interrumpir y se reproduce la causa de la interrupción. Ninguna salida al hardware. |
+| C · Utilidad sin pilotaje automático | Visión y mapas. Solo lectura, avisos de «Vigilar», «Buscar» en simulación, huecos de cobertura, almacenamiento y borrado. | Medir falsos avisos y pérdidas por escena con material etiquetado. Ninguna alerta genera movimiento. Datos ausentes y modelos sin instalar tienen una salida clara. |
+| D · Candidata pública | Calidad, diseño y distribución. Ensayar instalación limpia y actualización desde 1.3.0 en macOS y Windows, incluida Legion Go. | Superar la sección 6, actualizar manual y capturas reales, conservar preferencias y modelos. Las notas distinguen simulación y asistencia visual. |
+| E · Investigación independiente | Integraciones. Solo tras resolver los bloqueos relevantes. Elegir un perfil, versión y maniobra. Probar primero el firmware en simulación (SITL) y después, con autorización específica, un banco físico (HITL). | Evidencia separada por firmware. Verificar los mecanismos activos de cada simulador, pues [PX4 puede desactivar algunos en SITL](https://docs.px4.io/v1.18/en/simulation/failsafes). Un resultado en un equipo no habilita otro. |
+| F · Decisión posterior | Responsable de vuelo y revisión independiente. Evaluar pruebas controladas, emplazamiento, terceros, permisos y recuperación. | Decisión expresa por perfil. Un caso crítico abierto, ausencia de recuperación independiente o datos insuficientes mantienen cerrado el vuelo automático. |
+
+**Primer ciclo de trabajo, en orden de integración**
+
+1. Fijar pruebas de regresión de la cabina, el borrador y la separación de salidas. Mantener el ejercicio de recuento accesible.
+2. Implementar la sesión simulada, su reloj y el registro de transiciones. Probar interrupción y reconexión antes de dibujar controles.
+3. Construir F10 compacto, el indicador del visor y la acción manual persistente. Resolver primero 960 × 600 y después ampliar.
+4. Integrar el piloto virtual en F9 y la repetición en F4. Grabar el recorrido normal y el de pérdida con la misma semilla.
+5. Revisar con usuarios y corregir confusiones antes de añadir más tareas. Si alguien interpreta la demo como vuelo real, repetir el diseño.
+
+**Retirada.** Entregar el recorrido detrás de una opción reversible. Ante una regresión, deshabilitar la función nueva, conservar el modo manual y el acceso al diario, invalidar permisos temporales y volver al ensayo anterior. Nunca reactivar una maniobra al restaurar preferencias, iniciar la app o volver a conectar un mando.
+
+## 6. Pruebas
+
+Los siguientes números son **objetivos propuestos**, pendientes de medición. Ningún porcentaje compensa una orden indebida.
+
+| Comprobación | Criterio y evidencia |
+| --- | --- |
+| Aislamiento | Cero órdenes de movimiento, armado, cambio de modo o misión procedentes del ensayo o de la asistencia. Verificar con receptores sintéticos y comprobación de dependencias. |
+| Fallos combinados | Al menos 10 000 secuencias con semilla, incluyendo pérdida de foco, cambio de dispositivo, otro vehículo, reloj alterado, telemetría vieja, vídeo congelado, orden atrasada y cierre abrupto. Cero reanudaciones espontáneas, cruces de sesión o estados falsos de control confirmado. Archivar cada contraejemplo. |
+| Intervención | Medir desde la entrada observable hasta retirar la propuesta local. Objetivo p99 ≤ 100 ms bajo carga. Publicar p50, p95, p99, máximo y eventos sin respuesta. Medir aparte recepción por el controlador y recuperación física efectiva. El tiempo local jamás demuestra el segundo tramo. |
+| Movimiento simulado | Registrar separación, desviación máxima, tiempo de reacción, energía y salidas de zona con viento, latencia y pérdida de referencia. Fijar tolerancias del escenario antes de ejecutarlo. Cero violaciones de los límites definidos en los escenarios aceptados. |
+| Diseño y rendimiento | Comparar capturas nativas a 1280 × 800 y 960 × 600 en los siete idiomas. Sin recortes ni botones inaccesibles. Comparar vídeo idéntico con y sin asistencia durante 30 minutos por equipo. Presupuesto inicial de hasta un 10 % adicional en el p95 del tiempo por fotograma. Descartar análisis obsoleto antes de degradar los mandos. |
+| Comprensión | Diez usuarios, incluyendo principiantes y usuarios de mando. Los diez deben distinguir simulación de equipo real y poder interrumpir sin ayuda. Al menos nueve deben identificar quién controla en tres segundos. Una confusión peligrosa obliga a revisar el flujo. |
+
+**Trazabilidad de la [revisión de riesgos](autopilot-revision-hostil.md).** Todos los identificadores siguen pendientes de evidencia. La fase indica dónde exigirla, sin dar por cerrado un hallazgo por haberse documentado.
+
+| Riesgos | Evidencia mínima |
+| --- | --- |
+| P0-1, P0-2, P0-4, P0-5, P1-7, P1-8 | A y E. Contratos de ejes por perfil, identificación de origen y destino, aislamiento de armado y trazas independientes por adaptador. |
+| P0-3, P0-11, P1-1, P1-2, P1-5 | B y E. Dos mandos, entradas simultáneas, permiso revocado y confirmación de la fuente efectiva. |
+| P0-6, P0-7, P0-8, P1-3, P1-4, P1-6, P1-9, P1-12 | B y E. Ensayos de latencia, pérdida de proceso, respuesta del equipo y calibración. Mantener Neo manual. |
+| P0-9, P0-10, P0-12, P1-10 | C y E. Datos vencidos, energía insuficiente, discrepancia de alturas, terreno desconocido y cobertura incompleta. |
+| P1-11, P1-13, P1-14, P1-15 | C, D y F. Entradas maliciosas, límites de producto, privacidad, exportación depurada y revisión de la operación. |
+
+**Privacidad y alcance en España.** Conservar localmente los eventos imprescindibles de diagnóstico. Imágenes, audio y coordenadas precisas requieren una finalidad explícita, retención definida y borrado. Exportar sin secretos, identificadores ni ubicación precisa por defecto. Aplicar las recomendaciones de la [AEPD sobre drones](https://www.aepd.es/guias/guia-drones.pdf). Para cualquier futura evaluación real, mantener al piloto en disposición de intervenir y exigir contacto visual como criterio de producto. [EASA distingue vuelo automático y autónomo](https://www.easa.europa.eu/en/faq/116449). Comprobar categoría, zona y condiciones concretas. El límite general de 120 m en categoría abierta se refiere al punto más próximo de la superficie y admite condiciones específicas según [AESA](https://www.seguridadaerea.gob.es/es/ambitos/drones/operaciones-uas-drones/operaciones-con-uas-drones---categoria-abierta-subcategorias-a1-a2-y-a3). Un número relativo al despegue no acredita cumplimiento.
+
+## 7. Evidencia
+
+### Qué se comprobó en esta revisión
+
+El código de `crates` y los manifiestos de Rust no presentan diferencias entre `v1.3.0` y `fa09fa3`. Se revisó estáticamente su comportamiento. El ensayo interactivo siguiente corresponde **solo a la maqueta HTML externa** `cometa-diseno/Autopilot/index.html`, SHA-256 `b43e04e40020698782f363415b6d440bee459974e83936367cb74a0a952de6d8`. No acredita un fallo de pilotaje en la aplicación publicada.
+
+Playwright local en Chromium 159 y WebKit 27.2, ocho pestañas por cuatro tamaños en cada motor, 64 combinaciones. A 1280 × 800 la composición de dos columnas funciona. A 960 × 600 las ocho páginas exigen entre 213 y 370 px de desplazamiento adicional. «Aplicar cambios» es visible entre y = 199 y 243. El aviso «Maqueta local» empieza en y = 619, fuera de la vista. A 390 × 844 y 320 × 740 el aviso empieza en y = 853 y 749. Mantener el origen de la sesión junto al estado de control. Hay controles de 44 × 42 y pestañas que anuncian cambios al lector de pantalla incluso al abrir. Repetir en el motor nativo antes de publicar.
+
+| Reproducción desde una carga nueva | Resultado en ambos motores | Resultado requerido |
+| --- | --- | --- |
+| Elegir «Ninguno · sin dron», aplicar e intentar activar. | ACTIVO · HOVER | Sin permiso de vuelo. El simulador solo puede abrirse de forma explícita. |
+| Subir Techo a 125 m hasta deshabilitar Aplicar e intentar activar. | ACTIVO · HOVER | Bloqueo con acceso al campo inválido. |
+| Elegir Seguir y activar sin aplicar. | ACTIVO · SEGUIR | Revisar el borrador antes de iniciar. |
+| Mantener Espacio, cambiar de foco con Tab y soltar antes de tiempo. | ACTIVO · HOVER | Gesto cancelado. |
+| Mantener el puntero pulsado y salir del botón. | ACTIVO · HOVER | Gesto cancelado. |
+| Pulsar Esc durante la espera. | LISTO | Conservar la cancelación, sin iniciar. |
+
+Hay dos causas distintas. La maqueta selecciona «LISTO» como escenario, valida por pestaña y permite consumir un borrador durante la activación. Además, el temporizador puede completar el gesto tras salir del botón o cambiar el foco. La corrección debe estar en el estado compartido y en la validación final, además del componente visual.
+
+### Archivo de decisiones
+
+Se conservan la [investigación inicial](2026-12-15-autopilot.md), la [propuesta universal](2026-12-15-autopilot-final.md), la [revisión 4](2026-12-15-autopilot-plan-perfecto.md), el [mapa técnico](autopilot-implementacion.md) y las [hipótesis de montaje](autopilot-montaje.md). Sus ejemplos de configuración, tiempos, distancias y afirmaciones de validación requieren pruebas reproducibles. Para decidir qué construir y qué se puede anunciar, prevalece este documento.
+
+**El primer hito queda terminado cuando una persona puede ensayar «Sígueme», recuperar el control, explicar la interrupción y repetirla sin conectar un dron.** La publicación exige además superar las fases C y D. El vuelo real tiene su propia decisión de lanzamiento.

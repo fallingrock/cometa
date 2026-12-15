@@ -1,5 +1,7 @@
 # Autopilot IA Universal — cómo montarlo (guía de campo)
 
+> **Hipótesis de montaje pendientes de validación.** Evita usar este borrador como guía operativa. Consulta el [plan vigente de Cometa Autopilot](README.md).
+
 > **Estado real (2026-12-15):** esta guía acompaña al
 > [plan final](2026-12-15-autopilot-final.md) (rev. 3). El piloto virtual y el
 > árbitro de ejes **aún no están implementados** (`crates/core/src/pilot/` no

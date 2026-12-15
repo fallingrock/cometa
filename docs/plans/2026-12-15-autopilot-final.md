@@ -1,5 +1,7 @@
 # Autopilot IA Universal — PLAN FINAL (rev. 3)
 
+> **Propuesta histórica.** El [plan vigente de Cometa Autopilot](README.md) sustituye la premisa de control universal por una evaluación por maniobra y equipo.
+
 > **Sustituido por el plan perfecto (rev. 4):**
 > [`2026-12-15-autopilot-plan-perfecto.md`](2026-12-15-autopilot-plan-perfecto.md).
 > Este documento se conserva como borrador de arquitectura; el plan perfecto

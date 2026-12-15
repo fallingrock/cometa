@@ -1,5 +1,7 @@
 # Autopilot IA Universal — PLAN PERFECTO (rev. 4, 2026-12-15)
 
+> **Revisión histórica.** Prevalece el [plan vigente de Cometa Autopilot](README.md). Las correcciones propuestas aquí siguen pendientes de evidencia.
+
 > **Sustituye a** [`2026-12-15-autopilot-final.md`](2026-12-15-autopilot-final.md) (rev. 3).
 > Incorpora **todas** las correcciones P0 y P1 de la
 > [`autopilot-revision-hostil.md`](autopilot-revision-hostil.md), la guía de campo

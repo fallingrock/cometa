@@ -1,5 +1,7 @@
 # Autopilot Cometa — plan maestro para pilotar el dron (2026-12-15, rev. 2 con investigación ampliada)
 
+> **Investigación de referencia.** Para el alcance y las decisiones actuales, consultar el [plan vigente de Cometa Autopilot](README.md).
+
 > **Sustituido por el plan final:** [`2026-12-15-autopilot-final.md`](2026-12-15-autopilot-final.md)
 > (rev. 3). Este documento se conserva como investigación de base (MAVLink, failsafes,
 > regulación, anexos y fuentes).
