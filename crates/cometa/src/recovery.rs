@@ -3,7 +3,7 @@
 use crate::{
     app::{open_path, CometaApp},
     i18n::t,
-    theme::{Tone, AMB, GRN, MUT},
+    theme::{Tone, AMB, CONTROL_H_SM, GRN, MUT},
     widgets::{self, Kind},
 };
 use futures::{future::BoxFuture, FutureExt};
@@ -107,6 +107,7 @@ pub fn settings(app: &mut CometaApp, ui: &mut egui::Ui) {
         }
         ui.label(t("Elige un .hevc de Cometa. Se guardará una copia .recovered.mp4 a 30 fps en la misma carpeta."));
         ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = CONTROL_H_SM;
             if widgets::pill_button(ui, "Elegir .hevc…", Kind::Normal, task.picker.is_none())
                 .clicked()
             {
