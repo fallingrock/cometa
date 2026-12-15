@@ -77,7 +77,7 @@ Use **F9** to start a local session and **F8** for the viewer. In **Settings →
 
 ### Autopilot example
 
-**Development build only.** With no equipment connected, open **F10 → Mission**. Select **Follow me**, **Watch** or **Scan** and check the route. Choose **Prepare simulation**, wait for the viewer and confirm with **Start simulation**. Press Space or select **Take control** to interrupt. Try **Simulate loss → Review event** to inspect the last trace in F4. It stays in memory until a new exercise starts, the scene resets or you leave with F9. Scan counts completed strips. It makes no claim about objects present. These exercises run in the assisted simulator only.
+**Development build only.** With no equipment connected, open **F10 → Mission**. Select **Follow me**, **Watch** or **Scan** and check the route. Choose **Prepare simulation**, wait for the viewer and confirm with **Start simulation**. Press Space or select **Take control** to interrupt. Try **Simulate loss → Review event** to inspect the last trace in F4. It stays in memory until a new exercise starts, the scene resets or you leave with F9. In **Watch**, a virtual walker crosses a fixed area. Select **View crossing** in F4 to pause at entry. This is a scripted event. In **Scan**, choose a 6 × 12, 8 × 16 or 9 × 20 metre area. F4 shows completed and unfinished strips at the selected time. A strip counts only when the simulated drone reaches its end. The count says nothing about which objects were visible. **Delete replay** asks for confirmation and leaves recorded flights intact. These exercises run in the assisted simulator only.
 
 In 1.3.0, press **F10 → Mission → Review sample crossing**. In the development build, select **Counting example** first. The example shows how four vehicles were counted and one was excluded. Switch between the two sample tracks and return to Mission. The five tabs let you rehearse changes to the task, language, vision, memory and limits. Each tab keeps its own draft. **Apply changes** affects only the current tab for this session. The example uses fixed data. It does not start a microphone, run a model or move an aircraft. The DJI Neo remains under manual control.
 
@@ -115,6 +115,8 @@ Download the [example log](../examples/oaks.csv?raw=true) and choose **F4 → Mi
 Choose **Player** for the selected session. Where available, switch between the clean image and the HUD. A gap between clips clears the picture. Older recordings without per-frame times show an approximate alignment. The example log includes telemetry only. Press **Play** to follow the route on the map. Select the route preview to open **Map**. [Review a recorded flight](../flight-review.md) to compare tracks, find missing readings and export SRT or JSON.
 
 In **Log** (F3), search by severity, time or message. **Copy** and **Save** export a summary of connection stages and counters. Raw log messages stay on the device.
+
+**Development build only.** Open **Controls and alerts** in F3 to check recent input changes and sound requests. For Neo sessions, the log distinguishes keyboard or controller input, local sends and link activity. A local send only confirms that the operating system accepted a packet. Video may continue while control traffic stalls. If prompted to **Release the flight keys**, release all direction keys before pressing a new one. This prevents a held key from resuming after a menu, focus change or controller switch. Save the summary to investigate a problem without repeating the flight.
 
 ## Local Vision
 

@@ -16,6 +16,7 @@ const UI: &str = concat!(
     include_str!("../assets/i18n/maps.tsv"),
     include_str!("../assets/i18n/guide.tsv"),
     include_str!("../assets/i18n/guide_replay.tsv"),
+    include_str!("../assets/i18n/control.tsv"),
 );
 const ZH_FONT: &[u8] = include_bytes!("../assets/fonts/NotoSansSC-UI.ttf");
 

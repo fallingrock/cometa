@@ -2,7 +2,7 @@ use crate::i18n::t;
 use crate::studio::{self, button, compact, gap};
 use crate::theme::*;
 use crate::widgets::{self, Kind};
-use cometa_core::demo_guide::{preview, Task};
+use cometa_core::demo_guide::{orient, preview, SearchArea, Task};
 use egui::{vec2, Align2, Color32, Pos2, Rect, Sense, Stroke, StrokeKind, Ui};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -10,8 +10,32 @@ pub(crate) enum Action {
     Prepare(Task),
     Example,
     Vision,
+    Store,
     Review,
 }
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Observation {
+    NeedsModel,
+    Off,
+    NoFrame,
+    Waiting,
+    Error,
+    Live(usize),
+}
+
+impl Observation {
+    fn label(self) -> &'static str {
+        match self {
+            Self::NeedsModel => "Falta un modelo",
+            Self::Off => "Desactivada",
+            Self::NoFrame => "Sin vídeo",
+            Self::Waiting => "Sin muestra reciente",
+            Self::Error => "Revisar modelo",
+            Self::Live(_) => "Activa",
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum Source {
     Offline,
@@ -23,7 +47,7 @@ pub(crate) enum Source {
     },
     Connected {
         frame: Option<(egui::TextureId, egui::Vec2)>,
-        detecting: bool,
+        vision: Observation,
         position: bool,
     },
     Blocked(&'static str),
@@ -31,7 +55,8 @@ pub(crate) enum Source {
 
 #[derive(Default)]
 pub(super) struct Planner {
-    task: Task,
+    pub(super) task: Task,
+    pub(super) area: SearchArea,
     ortho: Option<std::thread::JoinHandle<Option<(egui::ColorImage, f32)>>>,
     texture: Option<(egui::TextureHandle, f32)>,
     attempted: bool,
@@ -72,11 +97,11 @@ impl Planner {
     pub(super) fn show(&mut self, ui: &mut Ui, source: Source) -> Option<Action> {
         if let Source::Connected {
             frame,
-            detecting,
+            vision,
             position,
         } = source
         {
-            return observe(ui, frame, detecting, position);
+            return observe(ui, frame, vision, position);
         }
         self.load(ui);
         let mut action = None;
@@ -113,7 +138,18 @@ impl Planner {
         ];
         studio::columns(ui, 0.46, |ui, left| {
             if !left {
-                self.plot(ui, h, source);
+                if self.task == Task::Search {
+                    let options = SearchArea::ALL.map(|a| (a.to_string(), a));
+                    let item = (ui.available_width() - 2. * ui.spacing().item_spacing.x - 1.) / 3.;
+                    if let Some(area) =
+                        widgets::segmented_sized(ui, &options, self.area, item, TOUCH_MIN)
+                    {
+                        self.area = area;
+                    }
+                    self.plot(ui, h - TOUCH_MIN - SPACE_2, source);
+                } else {
+                    self.plot(ui, h, source);
+                }
                 return;
             }
             ui.spacing_mut().item_spacing.y = if small { 8. } else { 10. };
@@ -231,9 +267,13 @@ impl Planner {
 
     fn plot(&self, ui: &mut Ui, h: f32, source: Source) {
         let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
-        resp.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::Role::Image, true, t("Recorrido previsto"))
-        });
+        let search = self.task == Task::Search;
+        let label = if search {
+            format!("{} · {}", t("Zona de búsqueda"), self.area)
+        } else {
+            t("Recorrido previsto").into()
+        };
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, &label));
         let p = ui.painter_at(r);
         p.rect_filled(r, 9., G1);
         let (start, rotation) = match source {
@@ -242,14 +282,20 @@ impl Planner {
             } => (start, rotation),
             _ => ([0.; 2], 0.),
         };
-        let mut points = preview(self.task);
+        let mut points = if search {
+            self.area.strips().flatten().collect()
+        } else {
+            preview(self.task)
+        };
         for pt in &mut points {
-            *pt = cometa_core::demo_guide::orient(*pt, rotation);
+            *pt = orient(*pt, rotation);
         }
-        let min = points.iter().fold([0f32; 2], |a, b| {
+        let outline = search.then(|| self.area.corners().map(|pt| orient(pt, rotation)));
+        let bounds = points.iter().chain(outline.iter().flatten());
+        let min = bounds.clone().fold([0f32; 2], |a, b| {
             [a[0].min(b[0] as f32), a[1].min(b[1] as f32)]
         });
-        let max = points.iter().fold([0f32; 2], |a, b| {
+        let max = bounds.fold([0f32; 2], |a, b| {
             [a[0].max(b[0] as f32), a[1].max(b[1] as f32)]
         });
         let k = ((r.height() - 94.) / (max[1] - min[1]).max(24.))
@@ -271,6 +317,13 @@ impl Planner {
             }
         }
         let pos = |v: &[f64; 2]| origin + vec2(v[0] as f32, -v[1] as f32) * k;
+        if let Some(outline) = outline {
+            p.add(egui::Shape::convex_polygon(
+                outline.iter().map(pos).collect(),
+                ICE.linear_multiply(0.10),
+                Stroke::new(1.5, TXT),
+            ));
+        }
         let path: Vec<_> = std::iter::once(origin)
             .chain(points.iter().map(pos))
             .collect();
@@ -302,11 +355,7 @@ impl Planner {
             );
             p.galley(at + vec2(8., 5.), text, TXT);
         };
-        badge(
-            r.min + vec2(10., 10.),
-            t("Recorrido previsto"),
-            medium(FONT_BADGE),
-        );
+        badge(r.min + vec2(10., 10.), &label, medium(FONT_BADGE));
         badge(
             r.left_bottom() + vec2(10., -32.),
             "PNOA · IGN/CNIG · CC BY 4.0 scne.es",
@@ -332,7 +381,7 @@ impl Planner {
 fn observe(
     ui: &mut Ui,
     frame: Option<(egui::TextureId, egui::Vec2)>,
-    detecting: bool,
+    vision: Observation,
     position: bool,
 ) -> Option<Action> {
     let help = if frame.is_some() {
@@ -389,8 +438,8 @@ fn observe(
             ),
             (
                 "Visión",
-                if detecting { "Activa" } else { "Sin datos" },
-                detecting,
+                vision.label(),
+                matches!(vision, Observation::Live(_)),
             ),
         ] {
             let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 44.), Sense::hover());
@@ -402,17 +451,50 @@ fn observe(
                 medium(FONT_SUB),
                 MUT,
             );
+            let font = head(FONT_SUB);
+            let width = row.width()
+                - ui.painter()
+                    .layout_no_wrap(t(label).into(), medium(FONT_SUB), MUT)
+                    .size()
+                    .x
+                - SPACE_3;
             p.text(
                 row.right_center(),
                 Align2::RIGHT_CENTER,
-                t(state),
+                elide(ui, t(state), &font, width),
                 head(FONT_SUB),
                 if ok { GRN } else { TXT },
             );
             p.hline(row.x_range(), row.bottom() - 0.5, Stroke::new(1., G2));
         }
+        if let Observation::Live(n) = vision {
+            ui.label(
+                egui::RichText::new(format!(
+                    "{}  {n}",
+                    t("Detecciones confirmadas en la imagen")
+                ))
+                .font(medium(FONT_BODY))
+                .color(TXT),
+            );
+        }
         gap(ui, 14.);
-        if button(ui, "Abrir Visión", Kind::Primary, ui.available_width()).clicked() {
+        if vision == Observation::NeedsModel
+            && button(ui, "Tienda de modelos", Kind::Primary, ui.available_width()).clicked()
+        {
+            action = Some(Action::Store);
+        }
+        if button(
+            ui,
+            "Abrir Visión",
+            if vision == Observation::NeedsModel {
+                Kind::Normal
+            } else {
+                Kind::Primary
+            },
+            ui.available_width(),
+        )
+        .clicked()
+        {
             action = Some(Action::Vision);
         }
     });

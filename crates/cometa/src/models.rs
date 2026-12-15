@@ -124,6 +124,15 @@ fn installed_file(w: Weight) -> Option<String> {
 }
 
 impl Library {
+    pub(crate) fn open_live_store(&mut self) {
+        self.open = true;
+        self.examples_open = false;
+        self.detail = None;
+        self.query.clear();
+        self.filter = StoreFilter::Live;
+        self.removing = None;
+    }
+
     pub fn new() -> Self {
         Self {
             catalog: Arc::new(Catalog::load()),

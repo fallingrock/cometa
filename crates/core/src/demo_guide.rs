@@ -7,7 +7,14 @@ use crate::demo_sim::{Phase, Pose, Sim, SimInput, SimProfile, START_YAW};
 const DURATION: f64 = 45.0;
 const WALK_SPEED: f64 = 1.2;
 const LEAD: f64 = 8.0;
-const ROWS: usize = 5;
+/// A scripted walker crosses the fixed watch point once. The observation
+/// never feeds the controller, uses pixels or represents a real detection.
+const CROSSING_CENTER: f64 = 7.;
+const CROSSING_HALF_TIME: f64 = 2.;
+pub const WATCH_RADIUS: f64 = WALK_SPEED * CROSSING_HALF_TIME;
+
+const STRIP_M: usize = 4;
+const SCAN_OFFSET_M: f64 = 2.5;
 const SAMPLE_INTERVAL: f64 = 0.1;
 // One extra point for an interruption between regular samples.
 const MAX_SAMPLES: usize = (DURATION / SAMPLE_INTERVAL) as usize + 2;
@@ -43,11 +50,66 @@ fn trail(n: f64) -> [f64; 2] {
     [-5.0 * (1.0 - (-n / 12.0).exp()) + 0.7 * (n * 0.27).sin(), n]
 }
 
-// Alternating endpoints of each sweep. Even legs reposition at the beginning
-// of a row and odd legs traverse it. Only a completed traversal counts.
-fn endpoint(leg: usize) -> [f64; 2] {
-    let east = if matches!(leg % 4, 0 | 3) { -4.5 } else { 4.5 };
-    [east, (leg / 2) as f64 * 4.0]
+/// Local practice rectangles. The strip spacing defines the planned extent,
+/// not the camera footprint. The largest preset preserves the original route.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub enum SearchArea {
+    Small,
+    Medium,
+    #[default]
+    Full,
+}
+
+impl SearchArea {
+    pub const ALL: [Self; 3] = [Self::Small, Self::Medium, Self::Full];
+
+    fn dimensions(self) -> (usize, usize) {
+        match self {
+            Self::Small => (6, 12),
+            Self::Medium => (8, 16),
+            Self::Full => (9, 20),
+        }
+    }
+
+    pub fn rows(self) -> usize {
+        self.dimensions().1 / STRIP_M
+    }
+
+    pub fn corners(self) -> [[f64; 2]; 4] {
+        let (width, depth) = self.dimensions();
+        let half = width as f64 / 2.;
+        let start = SCAN_OFFSET_M - STRIP_M as f64 / 2.;
+        let end = start + depth as f64;
+        [[-half, start], [half, start], [half, end], [-half, end]]
+    }
+
+    // Even legs reposition at the beginning of a row, odd legs traverse it.
+    fn endpoint(self, leg: usize) -> [f64; 2] {
+        let half = self.dimensions().0 as f64 / 2.;
+        let east = if matches!(leg % 4, 0 | 3) {
+            -half
+        } else {
+            half
+        };
+        [east, (leg / 2 * STRIP_M) as f64]
+    }
+
+    /// Ordered endpoints of the scan centre in the local practice rectangle.
+    pub fn strips(self) -> impl Iterator<Item = [[f64; 2]; 2]> {
+        (0..self.rows()).map(move |row| {
+            [row * 2, row * 2 + 1].map(|leg| {
+                let [e, n] = self.endpoint(leg);
+                [e, n + SCAN_OFFSET_M]
+            })
+        })
+    }
+}
+
+impl std::fmt::Display for SearchArea {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (width, depth) = self.dimensions();
+        write!(f, "{width} × {depth} m")
+    }
 }
 
 /// Reference geometry from the clearing, with the simulator's default heading.
@@ -58,12 +120,7 @@ pub fn preview(task: Task) -> Vec<[f64; 2]> {
             .map(|s| trail(LEAD + s as f64 * WALK_SPEED))
             .collect(),
         Task::Watch => vec![trail(LEAD)],
-        Task::Search => (0..ROWS * 2)
-            .map(|leg| {
-                let [e, n] = endpoint(leg);
-                [e, n + 2.5]
-            })
-            .collect(),
+        Task::Search => SearchArea::default().strips().flatten().collect(),
     }
 }
 
@@ -76,6 +133,8 @@ pub struct Guide {
     engaged: bool,
     end: Option<End>,
     leg: usize,
+    area: SearchArea,
+    completed_at: Vec<f64>,
     samples: Vec<Sample>,
 }
 
@@ -87,6 +146,10 @@ pub fn orient([x, y]: [f64; 2], heading: f64) -> [f64; 2] {
 
 impl Guide {
     pub fn new(task: Task, sim: &Sim) -> Self {
+        Self::with_area(task, sim, SearchArea::default())
+    }
+
+    pub fn with_area(task: Task, sim: &Sim, area: SearchArea) -> Self {
         let p = sim.pose();
         let mut guide = Self {
             task,
@@ -96,6 +159,8 @@ impl Guide {
             engaged: sim.engaged(),
             end: None,
             leg: 0,
+            area,
+            completed_at: Vec::new(),
             samples: Vec::with_capacity(MAX_SAMPLES),
         };
         if available(sim, &p) {
@@ -131,9 +196,52 @@ impl Guide {
         &self.samples
     }
 
+    /// Local scene coordinates at a recorded instant. Do not extrapolate
+    /// into a future frame or show this visitor in a different exercise.
+    pub fn visitor_at(&self, at: f64) -> Option<[f64; 2]> {
+        if self.task != Task::Watch
+            || !(0.0..=self.elapsed).contains(&at)
+            || at > 2. * CROSSING_CENTER
+        {
+            return None;
+        }
+        let [e, n] = trail(LEAD);
+        Some(self.point([e + (at - CROSSING_CENTER) * WALK_SPEED, n]))
+    }
+
+    pub fn watch_entry(&self) -> Option<f64> {
+        let entry = CROSSING_CENTER - CROSSING_HALF_TIME;
+        (self.task == Task::Watch && self.elapsed >= entry).then_some(entry)
+    }
+
+    pub fn visitor_inside(&self, at: f64) -> bool {
+        self.visitor_at(at).is_some() && (at - CROSSING_CENTER).abs() <= CROSSING_HALF_TIME
+    }
+
     /// Simulated rows traversed, never an assertion of image quality or detections.
     pub fn coverage(&self) -> Option<(usize, usize)> {
-        (self.task == Task::Search).then_some((self.leg / 2, ROWS))
+        self.coverage_at(self.elapsed)
+    }
+
+    /// Replay uses actual end-of-strip events, independent of sample decimation.
+    pub fn coverage_at(&self, at: f64) -> Option<(usize, usize)> {
+        let area = self.search_area()?;
+        Some((self.completed_at.partition_point(|&t| t <= at), area.rows()))
+    }
+
+    pub fn search_area(&self) -> Option<SearchArea> {
+        (self.task == Task::Search).then_some(self.area)
+    }
+
+    pub fn search_outline(&self) -> Option<[[f64; 2]; 4]> {
+        Some(self.search_area()?.corners().map(|p| self.point(p)))
+    }
+
+    pub fn search_strips(&self) -> impl Iterator<Item = [[f64; 2]; 2]> + '_ {
+        self.search_area()
+            .into_iter()
+            .flat_map(SearchArea::strips)
+            .map(|ends| ends.map(|p| self.point(p)))
     }
 
     /// Rotate the local scene if the pilot has turned before opening a rehearsal.
@@ -148,7 +256,7 @@ impl Guide {
             Task::Watch => self.point(trail(LEAD)),
             Task::Search => {
                 let (s, c) = self.heading.sin_cos();
-                [p.e + 2.5 * s, p.n + 2.5 * c]
+                [p.e + SCAN_OFFSET_M * s, p.n + SCAN_OFFSET_M * c]
             }
         };
         let sample = Sample {
@@ -228,15 +336,18 @@ impl Guide {
             }
             Task::Watch => (self.origin, 4.0),
             Task::Search => {
-                let [e, n] = self.point(endpoint(self.leg));
+                let [e, n] = self.point(self.area.endpoint(self.leg));
                 if agl >= 8.5 && (e - p.e).hypot(n - p.n) < 0.6 {
+                    if self.leg % 2 == 1 {
+                        self.completed_at.push(self.elapsed);
+                    }
                     self.leg += 1;
-                    if self.leg == ROWS * 2 {
+                    if self.leg == self.area.rows() * 2 {
                         self.finish(End::Complete);
                         return SimInput::neutral();
                     }
                 }
-                (self.point(endpoint(self.leg)), 9.5)
+                (self.point(self.area.endpoint(self.leg)), 9.5)
             }
         };
         let [e, n] = self.target();
@@ -312,8 +423,12 @@ mod tests {
     }
 
     fn run(task: Task, dt: f64) -> Guide {
+        run_area(task, dt, SearchArea::default())
+    }
+
+    fn run_area(task: Task, dt: f64, area: SearchArea) -> Guide {
         let mut sim = scene();
-        let mut guide = Guide::new(task, &sim);
+        let mut guide = Guide::with_area(task, &sim, area);
         assert_eq!(guide.task(), task);
         assert_eq!(guide.end(), None);
         for _ in 0..=(DURATION / dt).ceil() as usize + 1 {
@@ -366,20 +481,78 @@ mod tests {
     }
 
     #[test]
+    fn watch_event_has_one_timeline_and_never_steers_towards_the_visitor() {
+        for dt in [0.1, 0.025] {
+            let g = run(Task::Watch, dt);
+            assert_eq!(g.watch_entry(), Some(5.));
+            for (at, inside) in [
+                (0., false),
+                (4.99, false),
+                (5., true),
+                (7., true),
+                (9., true),
+                (9.01, false),
+                (14., false),
+            ] {
+                let [vx, vy] = g.visitor_at(at).unwrap();
+                let [x, y] = g.target();
+                assert_eq!(g.visitor_inside(at), inside);
+                assert_eq!((vx - x).hypot(vy - y) <= WATCH_RADIUS + 1e-8, inside);
+            }
+            assert!(g.samples().iter().all(|s| s.target == g.target()));
+            assert_eq!(g.visitor_at(15.), None);
+        }
+        let sim = scene();
+        let mut short = Guide::new(Task::Watch, &sim);
+        short.finish(End::Stopped);
+        assert!(short.watch_entry().is_none() && short.visitor_at(5.).is_none());
+        for task in [Task::Search, Task::Follow] {
+            assert!(Guide::new(task, &sim).visitor_at(0.).is_none());
+        }
+    }
+
+    #[test]
     fn watch_observes_one_fixed_point_and_search_completes_each_sweep() {
         let watch = run(Task::Watch, 1.0 / 30.0);
         let point = preview(Task::Watch)[0];
         assert!(watch.samples().iter().all(|s| s.target == point));
         for dt in [0.1, 1.0 / 60.0] {
-            let search = run(Task::Search, dt);
-            assert_eq!(search.coverage(), Some((ROWS, ROWS)));
-            for [e, n] in preview(Task::Search) {
-                assert!(search
-                    .samples()
-                    .iter()
-                    .any(|s| { (s.target[0] - e).hypot(s.target[1] - n) < 0.8 }));
+            for area in SearchArea::ALL {
+                let search = run_area(Task::Search, dt, area);
+                let total = area.rows();
+                assert_eq!(search.coverage(), Some((total, total)));
+                assert_eq!(search.coverage_at(0.), Some((0, total)));
+                assert_eq!(search.search_outline(), Some(area.corners()));
+                assert_eq!(search.search_strips().count(), total);
+                for (i, &t) in search.completed_at.iter().enumerate() {
+                    assert_eq!(search.coverage_at(t - 0.001), Some((i, total)));
+                    assert_eq!(search.coverage_at(t), Some((i + 1, total)));
+                }
+                for [e, n] in area.strips().flatten() {
+                    assert!(search
+                        .samples()
+                        .iter()
+                        .any(|s| { (s.target[0] - e).hypot(s.target[1] - n) < 0.8 }));
+                }
             }
         }
+    }
+
+    #[test]
+    fn a_partial_pass_remains_pending_even_if_the_review_skips_to_the_end() {
+        let mut sim = scene();
+        let area = SearchArea::Medium;
+        let mut guide = Guide::with_area(Task::Search, &sim, area);
+        while guide.leg < 3 && guide.end().is_none() {
+            let input = guide.step(&sim, 0.05);
+            sim.step(0.05, &input, &CFG);
+            guide.after_step(&sim);
+        }
+        guide.finish(End::Manual);
+        assert_eq!(guide.coverage_at(0.), Some((0, 4)));
+        assert_eq!(guide.coverage_at(guide.elapsed()), Some((1, 4)));
+        assert_eq!(guide.coverage_at(1_000.), Some((1, 4)));
+        assert_eq!(guide.search_strips().count(), 4);
     }
 
     #[test]
@@ -389,7 +562,7 @@ mod tests {
         for _ in 0..500 {
             guide.step(&sim, 0.1);
         }
-        assert_eq!(guide.coverage(), Some((0, ROWS)));
+        assert_eq!(guide.coverage(), Some((0, 5)));
         assert_eq!(guide.end(), Some(End::Unavailable));
     }
 

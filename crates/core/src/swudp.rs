@@ -112,6 +112,18 @@ pub struct SwudpPacket {
 
 /// Valida y parsea un datagrama SWUDP entrante (len + bit15 + checksum XOR).
 pub fn parse_datagram(data: &[u8]) -> Option<SwudpPacket> {
+    let length = checked_length(data)?;
+    Some(SwudpPacket {
+        length,
+        session: data[2] as u16 | ((data[3] as u16) << 8),
+        seq: data[4] as u16 | ((data[5] as u16) << 8),
+        ptype: data[6],
+        payload: data[8..length as usize].to_vec(),
+    })
+}
+
+// Validate high-rate video in place, without allocating a second copy.
+fn checked_length(data: &[u8]) -> Option<u16> {
     if data.len() < 8 || data[1] & 0x80 == 0 {
         return None;
     }
@@ -123,13 +135,7 @@ pub fn parse_datagram(data: &[u8]) -> Option<SwudpPacket> {
     if x != data[7] {
         return None;
     }
-    Some(SwudpPacket {
-        length,
-        session: data[2] as u16 | ((data[3] as u16) << 8),
-        seq: data[4] as u16 | ((data[5] as u16) << 8),
-        ptype: data[6],
-        payload: data[8..length as usize].to_vec(),
-    })
+    Some(length)
 }
 
 /// True para los SYN ACK del Neo 1 (9 B: 09 80 ...) y del Neo 2 (15 B: 0f 80 ...).
@@ -159,6 +165,12 @@ pub fn stat_video_cursor(datagram: &[u8]) -> Option<u16> {
     Some(u16::from_le_bytes([datagram[0x0A], datagram[0x0B]]))
 }
 
+struct Retained {
+    seq: u16,
+    packet: Vec<u8>,
+    neutralized: bool,
+}
+
 /// Sesión SWUDP fiable con ventana de 16 bits segura ante wrap.
 /// Un solo hilo dueño (el de sesión); la UI habla con la sesión, no con el Link.
 pub struct Link {
@@ -171,7 +183,7 @@ pub struct Link {
     pub send_start: u16,
     pub drone_next: u16,
     /// FIFO para que la poda tire lo más viejo incluso con wrap de seq de 16 bits.
-    sent: VecDeque<(u16, Vec<u8>)>,
+    sent: VecDeque<Retained>,
     sock: Option<UdpSocket>,
     rx_queue: VecDeque<Vec<u8>>,
 
@@ -182,6 +194,7 @@ pub struct Link {
     pub rx_bytes: u64,
     pub dropped_tx: u64,
     pub retransmits: u64,
+    pub(crate) neutral_retries: u64,
     pub hellos: u64,
     pub tx_errors: u64,
     pub rx_errors: u64,
@@ -189,6 +202,8 @@ pub struct Link {
     /// anterior aflora en el siguiente recvfrom; no es un error de envío.
     pub rx_resets: u64,
     pub last_rx_at: Option<Instant>,
+    /// Last forward movement of this session's uplink window, independent of video.
+    pub(crate) progress_at: Option<Instant>,
     ack_video: u16,
     ack_telemetry: u16,
     pub stat_windows: u64,
@@ -247,11 +262,13 @@ impl Link {
             rx_bytes: 0,
             dropped_tx: 0,
             retransmits: 0,
+            neutral_retries: 0,
             hellos: 0,
             tx_errors: 0,
             rx_errors: 0,
             rx_resets: 0,
             last_rx_at: None,
+            progress_at: None,
             ack_video: 0,
             ack_telemetry: 0,
             stat_windows: 0,
@@ -318,7 +335,10 @@ impl Link {
                 }
                 match self.sock.as_ref().unwrap().recv_from(&mut buf) {
                     Ok((n, from)) => {
-                        if from.ip() == self.addr.ip() && is_syn_ack(&buf[..n]) {
+                        if from.ip() == self.addr.ip()
+                            && is_syn_ack(&buf[..n])
+                            && buf[2..4] == self.session.to_le_bytes()
+                        {
                             self.cap(&buf[..n], false);
                             self.last_rx_at = Some(Instant::now());
                             return true;
@@ -351,6 +371,9 @@ impl Link {
         self.rx_window = None;
         self.ack_video = 0;
         self.ack_telemetry = 0;
+        self.progress_at = None;
+        self.stat_at = None;
+        self.stat_gap_max = 0.;
         self.next_seen = None;
         self.next_since = None;
         self.rtx_chain = false;
@@ -395,6 +418,18 @@ impl Link {
     }
 
     fn note(&mut self, datagram: &[u8]) {
+        // Old-session datagrams may still be in the socket after reconnect.
+        // Do not renew liveness, feed the decoder or dispatch a stale beacon.
+        let Some(length) = checked_length(datagram) else {
+            return;
+        };
+        if datagram[2..4] != self.session.to_le_bytes() {
+            return;
+        }
+        let datagram = &datagram[..length as usize];
+        if datagram[6] == T_STAT && length < 28 {
+            return;
+        }
         self.cap(datagram, false);
         self.rx_packets += 1;
         self.rx_bytes += datagram.len() as u64;
@@ -414,7 +449,16 @@ impl Link {
                 _ => {}
             }
         }
-        if let Some((start, end)) = stat_rx_window(datagram) {
+        // A delayed STAT must not rewind the transmit window. A cursor beyond
+        // the next unsent packet would also turn an empty queue into a full one
+        // through u16 wrap. Only accept aligned cursors for this session.
+        if let Some((start, end)) = stat_rx_window(datagram).filter(|&(_, end)| {
+            let advance = end.wrapping_sub(self.drone_next);
+            advance <= self.ahead() && advance.is_multiple_of(8)
+        }) {
+            if end != self.drone_next {
+                self.progress_at = Some(now);
+            }
             let delta = start.wrapping_sub(self.send_start);
             if delta > 0 && delta < 0x8000 {
                 self.send_start = start;
@@ -505,13 +549,23 @@ impl Link {
         self.rtx_fast = false;
         let gap = self.ahead();
         if gap > 0 && gap <= 0x8000 {
-            if let Some((_, pkt)) = self.sent.iter().find(|(s, _)| *s == self.drone_next) {
-                let pkt = pkt.clone();
+            // The SYN consumes seed. A lost first data packet has sequence
+            // seed + 8, even before a STAT advertises that initial cursor.
+            // After any progress (including a wrap), use the exact cursor.
+            let expected = if self.progress_at.is_none() && self.drone_next == self.seed {
+                self.seed.wrapping_add(8)
+            } else {
+                self.drone_next
+            };
+            if let Some(retained) = self.sent.iter().find(|p| p.seq == expected) {
+                let pkt = retained.packet.clone();
+                let neutralized = retained.neutralized;
                 if self.send_raw(&pkt).is_err() {
                     self.tx_errors += 1;
                     return false;
                 }
                 self.retransmits += 1;
+                self.neutral_retries += u64::from(neutralized);
                 self.rtx_chain = true;
                 return true;
             }
@@ -521,6 +575,21 @@ impl Link {
 
     /// Envía una trama DUML en un type-5 respetando la ventana RX del dron.
     pub fn send(&mut self, duml: &[u8], critical: bool) -> Option<u16> {
+        self.send_with_retry(duml, critical, None)
+    }
+
+    /// Keep a safe replacement for a transient sample. Discrete and critical
+    /// commands use send() and retain their original bytes for retransmission.
+    pub(crate) fn send_sample(&mut self, duml: &[u8], neutral: &[u8]) -> Option<u16> {
+        self.send_with_retry(duml, false, Some(neutral))
+    }
+
+    fn send_with_retry(
+        &mut self,
+        duml: &[u8],
+        critical: bool,
+        retry: Option<&[u8]>,
+    ) -> Option<u16> {
         self.sock.as_ref()?;
         if self.ahead() > Self::WINDOW {
             if !critical {
@@ -548,14 +617,23 @@ impl Link {
             return None;
         }
         let seq = self.seq;
-        self.sent.push_back((seq, pkt.clone()));
+        let packet_len = pkt.len();
+        let retained = match retry {
+            Some(frame) => type5(self.session, seq, self.send_start, self.ctr, frame),
+            None => pkt,
+        };
+        self.sent.push_back(Retained {
+            seq,
+            packet: retained,
+            neutralized: retry.is_some(),
+        });
         self.seq = self.seq.wrapping_add(8);
         self.ctr = self.ctr.wrapping_add(1);
         while self.sent.len() > Self::MAX_UNACKED {
             self.sent.pop_front();
         }
         self.tx_packets += 1;
-        self.tx_bytes += pkt.len() as u64;
+        self.tx_bytes += packet_len as u64;
         Some(seq)
     }
 
@@ -744,11 +822,14 @@ pub fn udp_loopback_check() -> Result<String, String> {
         .send_to(b"x", ("127.0.0.1", closed_port))
         .map_err(|e| e.to_string())?;
     std::thread::sleep(Duration::from_millis(50));
-    peer.send_to(&[0u8; 20], ("127.0.0.1", sock_port))
-        .map_err(|e| e.to_string())?;
+    peer.send_to(
+        &udp_header(8, link.session, 1, T_DATA),
+        ("127.0.0.1", sock_port),
+    )
+    .map_err(|e| e.to_string())?;
     std::thread::sleep(Duration::from_millis(50));
     let got = link.pump(8);
-    if got != 1 {
+    if got != 1 || link.pop_rx().is_none() {
         return Err(format!(
             "udp loopback: {got} datagramas (esperado 1), resets={}",
             link.rx_resets
@@ -884,6 +965,111 @@ mod tests {
         assert_eq!(link.rx_queue.len(), 1);
         assert!(link.pop_rx().is_some());
         assert!(link.pop_rx().is_none());
+    }
+
+    #[test]
+    fn p0_only_valid_forward_stat_advances_uplink_progress() {
+        let mut link = Link::new("127.0.0.1", 9003, Some(0x4444), Some(0x1000), None);
+        let stat = |session, end: u16| {
+            let mut d = udp_header(34, session, 0x40, T_STAT).to_vec();
+            d.resize(34, 0);
+            d[24..26].copy_from_slice(&end.wrapping_sub(8).to_le_bytes());
+            d[26..28].copy_from_slice(&end.to_le_bytes());
+            d
+        };
+        link.seq = 0x1030;
+        link.note(&stat(0x4444, 0x1010));
+        assert!(link.progress_at.is_some());
+        // Make an erroneous refresh detectable even on coarse system clocks.
+        let previous = Instant::now() - Duration::from_secs(3);
+        link.progress_at = Some(previous);
+        link.note(&stat(0x4444, 0x1010)); // duplicate
+        link.note(&stat(0x4444, 0x1008)); // delayed
+        link.note(&stat(0x4444, 0x1038)); // unsent
+        link.note(&stat(0x4444, 0x1011)); // misaligned
+        link.note(&stat(0x1234, 0x1020)); // previous session
+        let mut corrupt = stat(0x4444, 0x1020);
+        corrupt[7] ^= 1;
+        link.note(&corrupt);
+        assert_eq!(link.drone_next, 0x1010);
+        assert_eq!(link.progress_at, Some(previous));
+        assert_eq!(link.ahead(), 32);
+        link.note(&stat(0x4444, 0x1030));
+        assert_eq!(link.ahead(), 0);
+        assert!(link.progress_at.unwrap() > previous);
+    }
+
+    #[test]
+    fn rejected_packets_do_not_reach_telemetry_or_refresh_a_connection() {
+        let mut link = Link::new("127.0.0.1", 9003, Some(0x4444), Some(0x1000), None);
+        let mut stat = udp_header(34, 0x4444, 0x28, T_STAT).to_vec();
+        stat.resize(34, 0);
+        stat[24..26].copy_from_slice(&0x1000u16.to_le_bytes());
+        stat[26..28].copy_from_slice(&0x1008u16.to_le_bytes());
+        let mut wrong = stat.clone();
+        wrong[..8].copy_from_slice(&udp_header(34, 0x4455, 0x28, T_STAT));
+        link.note(&wrong);
+        let mut bad = stat.clone();
+        bad[7] ^= 1;
+        link.note(&bad);
+        link.note(&stat[..27]);
+        link.note(&udp_header(8, 0x1234, 0x18, T_VIDEO));
+        assert_eq!(
+            (link.rx_packets, link.ack_telemetry, link.ack_video),
+            (0, 0, 0)
+        );
+        assert!(link.last_rx_at.is_none() && link.pop_rx().is_none());
+        link.note(&stat);
+        assert_eq!(link.pop_rx(), Some(stat));
+        assert_eq!(link.ack_telemetry, 0x28);
+        assert!(link.last_rx_at.is_some());
+    }
+
+    #[test]
+    fn initial_gap_then_mixed_sample_and_command_retry_in_order() {
+        let rx = UdpSocket::bind("127.0.0.1:0").unwrap();
+        rx.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        let mut link = Link::new(
+            "127.0.0.1",
+            rx.local_addr().unwrap().port(),
+            Some(0x4444),
+            Some(0xfff0),
+            None,
+        );
+        link.attach_socket(UdpSocket::bind("127.0.0.1:0").unwrap());
+        let mut buf = [0; 256];
+        let mut recv = || {
+            let (n, _) = rx.recv_from(&mut buf).unwrap();
+            buf[..n].to_vec()
+        };
+        let first = link.send_sample(b"live", b"idle").unwrap();
+        let original = recv();
+        let second = link.send(b"command", true).unwrap();
+        let command = recv();
+        assert_eq!((first, second), (0xfff8, 0));
+        // Receiver loses both outgoing samples and expects the first real
+        // sequence after the SYN. No one has moved the cursor by hand.
+        assert!(!link.retransmit_if_stuck(0.));
+        assert!(link.retransmit_if_stuck(0.));
+        let retry = recv();
+        assert_eq!(&retry[..20], &original[..20]);
+        assert_eq!(&retry[20..], b"idle");
+        let ack = |last: u16| {
+            let mut d = udp_header(34, 0x4444, 0x10, T_STAT).to_vec();
+            d.resize(34, 0);
+            d[24..26].copy_from_slice(&last.to_le_bytes());
+            d[26..28].copy_from_slice(&last.wrapping_add(8).to_le_bytes());
+            d
+        };
+        link.note(&ack(first));
+        assert!(!link.retransmit_if_stuck(0.));
+        assert!(link.retransmit_if_stuck(0.));
+        assert_eq!(recv(), command);
+        link.note(&ack(second));
+        assert_eq!(link.ahead(), 0);
+        assert_eq!((link.retransmits, link.neutral_retries), (2, 1));
+        assert!(!link.retransmit_if_stuck(0.));
+        assert!(!link.retransmit_if_stuck(0.));
     }
 
     #[test]

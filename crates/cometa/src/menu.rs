@@ -1494,7 +1494,8 @@ fn settings_safety(app: &mut CometaApp, ui: &mut Ui) {
                 }
                 if widgets::pill_button(ui, "Probar sonido", Kind::Normal, s.alert_sound).clicked()
                 {
-                    cometa_core::audio::play(cometa_core::audio::AlertCue::Fauna, vol);
+                    app.alerts
+                        .test(std::time::Instant::now(), s.alert_sound, vol);
                 }
             });
         });
@@ -3013,6 +3014,9 @@ fn log(app: &mut CometaApp, ui: &mut Ui) {
             }
         }
     });
+    if app.draw_control_history(ui) {
+        return;
+    }
     let old = (app.log_filter, app.log_query.clone());
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().interact_size.y = TOUCH_MIN;

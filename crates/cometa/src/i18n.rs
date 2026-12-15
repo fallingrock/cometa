@@ -23,6 +23,7 @@ const UI: &str = concat!(
     include_str!("../assets/i18n/maps.tsv"),
     include_str!("../assets/i18n/guide.tsv"),
     include_str!("../assets/i18n/guide_replay.tsv"),
+    include_str!("../assets/i18n/control.tsv"),
 );
 static LANGUAGE: AtomicUsize = AtomicUsize::new(0);
 const SYSTEM: usize = LANGS.len();

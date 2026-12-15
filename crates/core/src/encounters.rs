@@ -2,7 +2,7 @@
 //!
 //! Puro y sin UI: recibe cajas por inferencia y devuelve eventos (`new`/`merge`) y los
 //! índices de cajas confirmadas en la misma llamada. El servicio de detección lo posee
-//! (apagar FAUNA no pierde la fusión) y el worker lo llama fuera del hilo de la UI.
+//! y lo reinicia al desactivar la detección. El worker lo llama fuera del hilo de la UI.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -57,6 +57,7 @@ struct Track {
 #[derive(Debug)]
 struct Closed {
     id: u64,
+    class: f64,
     pos: Option<(f64, f64)>,
     ts: f64,
 }
@@ -112,6 +113,7 @@ pub struct EncounterTracker {
     tracks: Vec<Track>,
     closed: Vec<Closed>,
     next_id: u64,
+    last_seq: Option<u64>,
 }
 
 impl Default for EncounterTracker {
@@ -129,6 +131,7 @@ impl EncounterTracker {
             tracks: Vec::new(),
             closed: Vec::new(),
             next_id: 1,
+            last_seq: None,
         }
     }
 
@@ -164,14 +167,53 @@ impl EncounterTracker {
         h: u32,
         now: f64,
     ) -> (Vec<EncounterEvent>, BTreeSet<usize>) {
+        if self.last_seq.is_some_and(|last| seq <= last) || !now.is_finite() {
+            return (vec![], BTreeSet::new());
+        }
+        self.last_seq = Some(seq);
+        // A camera outage can have no intervening empty frames. Expire
+        // tracks before association so a new subject cannot revive one.
+        let mut alive: Vec<Track> = Vec::new();
+        for track in self.tracks.drain(..) {
+            if now - track.last_ts > self.grace_s {
+                if track.confirmed {
+                    self.closed.push(Closed {
+                        id: track.id,
+                        class: track.last_box[5],
+                        pos: track.pos,
+                        ts: track.last_ts,
+                    });
+                }
+            } else {
+                alive.push(track);
+            }
+        }
+        self.tracks = alive;
+        let merge_s = self.merge_s;
+        self.closed.retain(|c| now - c.ts <= merge_s * 2.0);
         let pos = metadata.pos;
         let mut used: Vec<u64> = Vec::new();
         let mut matched: Vec<(usize, usize)> = Vec::new(); // (índice de caja, índice de track)
         for (bi, &box_) in boxes.iter().enumerate() {
+            if !box_.iter().all(|v| v.is_finite())
+                || box_[0] >= box_[2]
+                || box_[1] >= box_[3]
+                || !(0.0..=1.0).contains(&box_[4])
+                || box_[5] < 0.0
+                || box_[5].fract() != 0.0
+            {
+                continue;
+            }
+            // Two models may emit the very same box for a single animal.
+            if matched
+                .iter()
+                .any(|&(idx, _)| boxes[idx][5] == box_[5] && iou(boxes[idx], box_) >= 0.95)
+            {
+                continue;
+            }
             let ti = match self.associate(box_, &used) {
                 Some(ti) => {
                     let track = &mut self.tracks[ti];
-                    used.push(track.id);
                     track.last_box = box_;
                     track.seqs.push(seq);
                     if track.seqs.len() > CONFIRM_WINDOW as usize {
@@ -196,6 +238,7 @@ impl EncounterTracker {
                     self.tracks.len() - 1
                 }
             };
+            used.push(self.tracks[ti].id);
             matched.push((bi, ti));
         }
 
@@ -212,7 +255,10 @@ impl EncounterTracker {
                 if let Some(p) = pos {
                     for closed in self.closed.iter_mut() {
                         let Some(cp) = closed.pos else { continue };
-                        if now - closed.ts <= self.merge_s && haversine_m(p, cp) <= self.merge_m {
+                        if closed.class == track.last_box[5]
+                            && now - closed.ts <= self.merge_s
+                            && haversine_m(p, cp) <= self.merge_m
+                        {
                             kind = "merge";
                             encounter_id = closed.id;
                             closed.ts = now;
@@ -241,23 +287,6 @@ impl EncounterTracker {
             }
         }
 
-        let mut alive: Vec<Track> = Vec::new();
-        for track in self.tracks.drain(..) {
-            if now - track.last_ts > self.grace_s {
-                if track.confirmed {
-                    self.closed.push(Closed {
-                        id: track.id,
-                        pos: track.pos,
-                        ts: track.last_ts,
-                    });
-                }
-            } else {
-                alive.push(track);
-            }
-        }
-        self.tracks = alive;
-        let merge_s = self.merge_s;
-        self.closed.retain(|c| now - c.ts <= merge_s * 2.0);
         (events, confirmed_idx)
     }
 
@@ -271,7 +300,7 @@ fn hits(track: &Track, seq: u64) -> usize {
     track
         .seqs
         .iter()
-        .filter(|&&s| s + (CONFIRM_WINDOW - 1) >= seq)
+        .filter(|&&s| seq.saturating_sub(s) < CONFIRM_WINDOW)
         .count()
 }
 
@@ -280,7 +309,7 @@ impl EncounterTracker {
         let mut best: Option<usize> = None;
         let mut best_iou = 0.3;
         for (ti, track) in self.tracks.iter().enumerate() {
-            if used.contains(&track.id) {
+            if track.last_box[5] != box_[5] || used.contains(&track.id) {
                 continue;
             }
             let v = iou(box_, track.last_box);
@@ -294,7 +323,7 @@ impl EncounterTracker {
         }
         let mut best_dist = f64::INFINITY;
         for (ti, track) in self.tracks.iter().enumerate() {
-            if used.contains(&track.id) {
+            if track.last_box[5] != box_[5] || used.contains(&track.id) {
                 continue;
             }
             let dist = center_dist(box_, track.last_box);
@@ -325,6 +354,59 @@ mod tests {
         now: f64,
     ) -> (Vec<EncounterEvent>, BTreeSet<usize>) {
         t.update(seq, boxes, pos, Arc::new(vec![b'A']), 100, 100, now)
+    }
+
+    #[test]
+    fn one_picture_is_not_three_sightings_and_classes_stay_separate() {
+        let mut t = EncounterTracker::new();
+        let a = b100();
+        let mut b = a;
+        b[5] = 1.;
+        for _ in 0..3 {
+            assert!(feed(&mut t, 1, &[a, a, a], None, 0.1).0.is_empty());
+        }
+        assert!(feed(&mut t, 2, &[b], None, 0.2).0.is_empty());
+        assert!(feed(&mut t, 3, &[a], None, 0.3).0.is_empty());
+        assert!(feed(&mut t, 4, &[b], None, 0.4).0.is_empty());
+        assert_eq!(feed(&mut t, 5, &[b], None, 0.5).0[0].boxes, [b]);
+    }
+
+    #[test]
+    fn camera_gap_without_empty_frames_cannot_complete_a_detection() {
+        let mut t = EncounterTracker::new();
+        for (i, at) in [0., 0.1, 10., 10.1].into_iter().enumerate() {
+            assert!(feed(&mut t, i as u64 + 1, &[b100()], None, at).0.is_empty());
+        }
+        assert_eq!(feed(&mut t, 5, &[b100()], None, 10.2).0.len(), 1);
+    }
+
+    #[test]
+    fn same_location_does_not_merge_different_classes() {
+        let mut t = EncounterTracker::new();
+        let mut events = vec![];
+        let p = Some((40., -3.));
+        for n in 1..=7 {
+            let mut a = b100();
+            if n == 4 {
+                feed(&mut t, n, &[], p, 10.);
+                continue;
+            }
+            if n > 4 {
+                a[5] = 1.;
+            }
+            events.extend(
+                feed(
+                    &mut t,
+                    n,
+                    &[a],
+                    p,
+                    (n as f64) * 0.1 + if n > 4 { 10. } else { 0. },
+                )
+                .0,
+            );
+        }
+        assert_eq!(events.len(), 2);
+        assert!(events.iter().all(|e| e.kind == "new"));
     }
 
     #[test]

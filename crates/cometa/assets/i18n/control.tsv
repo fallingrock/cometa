@@ -1,0 +1,42 @@
+Teclado	Keyboard	Clavier	Tastatur	Клавиатура	Teclat	键盘
+Atajo de teclado	Keyboard shortcut	Raccourci clavier	Tastenkürzel	Сочетание клавиш	Drecera de teclat	快捷键
+Cola de envío llena	Send queue full	File d’envoi pleine	Sendewarteschlange voll	Очередь отправки заполнена	Cua d’enviament plena	发送队列已满
+Control sin confirmar	Control unconfirmed	Contrôle non confirmé	Steuerung unbestätigt	Управление не подтверждено	Control sense confirmar	控制未确认
+Control y avisos	Controls and alerts	Commandes et alertes	Steuerung und Hinweise	Управление и сигналы	Control i avisos	控制与提醒
+Diálogo abierto	Dialog open	Boîte de dialogue ouverte	Dialog geöffnet	Открыто диалоговое окно	Diàleg obert	对话框已打开
+El envío local no confirma la respuesta del dron.	A local send does not confirm the drone responded.	Un envoi local ne confirme pas la réponse du drone.	Lokaler Versand bestätigt keine Reaktion der Drohne.	Локальная отправка не подтверждает отклик дрона.	L’enviament local no confirma la resposta del dron.	本地发送不代表无人机已响应。
+Entrada activa	Active input	Commande active	Eingabe aktiv	Ввод активен	Entrada activa	输入有效
+Entrada caducada	Input expired	Commande expirée	Eingabe abgelaufen	Ввод устарел	Entrada caducada	输入超时
+Entrada neutra	Neutral input	Commande au neutre	Eingabe neutral	Нейтральный ввод	Entrada neutra	输入回中
+Envío local	Sent locally	Envoi local	Lokal gesendet	Отправлено локально	Enviament local	已在本地发送
+Envíos	Sent	Envois	Gesendet	Отправлено	Enviaments	已发送
+Error de envío	Send failed	Échec de l’envoi	Sendefehler	Ошибка отправки	Error d’enviament	发送失败
+Escribiendo	Typing	Saisie en cours	Texteingabe	Ввод текста	Escrivint	正在输入
+Intentos	Attempts	Tentatives	Versuche	Попытки	Intents	尝试
+Mapa abierto	Map open	Carte ouverte	Karte geöffnet	Открыта карта	Mapa obert	地图已打开
+Menú abierto	Menu open	Menu ouvert	Menü geöffnet	Открыто меню	Menú obert	菜单已打开
+Sin envío	No send	Aucun envoi	Nichts gesendet	Нет отправки	Sense enviament	未发送
+Sin eventos de control ni avisos	No control events or alerts	Aucune commande ni alerte	Keine Steuerereignisse oder Hinweise	Нет событий управления и сигналов	Sense esdeveniments de control ni avisos	暂无控制事件或提醒
+Sonido	Sound	Son	Ton	Звук	So	声音
+Suelta las teclas de vuelo	Release the flight keys	Relâchez les touches de vol	Flugtasten loslassen	Отпустите клавиши управления	Solta les tecles de vol	请松开飞行按键
+Ventana sin foco	Window out of focus	Fenêtre inactive	Fenster nicht aktiv	Окно не в фокусе	Finestra sense focus	窗口失去焦点
+Volver al registro	Back to log	Retour au journal	Zurück zum Protokoll	К журналу	Torna al registre	返回日志
+Aviso de terreno	Terrain warning	Alerte de relief	Geländewarnung	Предупреждение о рельефе	Avís de terreny	地形警告
+Avistamiento	Sighting	Observation	Sichtung	Обнаружение	Albirament	发现目标
+Batería baja	Low battery	Batterie faible	Akku schwach	Низкий заряд	Bateria baixa	电量低
+Enlace degradado	Weak link	Liaison dégradée	Schwache Verbindung	Слабая связь	Enllaç degradat	链路质量下降
+Enviado al sistema	Sent to system	Transmis au système	An System gesendet	Передано системе	Enviat al sistema	已提交给系统
+Error de audio	Audio error	Erreur audio	Audiofehler	Ошибка звука	Error d’àudio	音频错误
+Motores activos	Motors running	Moteurs en marche	Motoren laufen	Двигатели работают	Motors en marxa	电机运行中
+Prueba de sonido	Sound test	Test audio	Tontest	Проверка звука	Prova de so	声音测试
+Repetición omitida	Repeat skipped	Répétition ignorée	Wiederholung übersprungen	Повтор пропущен	Repetició omesa	已跳过重复提醒
+Silenciado	Muted	Son coupé	Stumm	Звук выключен	Silenciat	已静音
+Sin respuesta del enlace	Link not responding	Liaison sans réponse	Verbindung reagiert nicht	Нет ответа по каналу связи	Enllaç sense resposta	链路无响应
+Solicitado	Requested	Demandé	Angefordert	Запрошено	Sol·licitat	已请求
+Vídeo degradado	Degraded video	Vidéo dégradée	Videostörung	Ухудшение видео	Vídeo degradat	视频质量下降
+Mando reservado al vuelo · Usa el ratón o la pantalla táctil	Controller reserved for flight · Use the mouse or touchscreen	Manette réservée au vol · Utilisez la souris ou l’écran tactile	Controller für Flug reserviert · Maus oder Touchscreen nutzen	Геймпад управляет полётом · Используйте мышь или сенсорный экран	Comandament reservat al vol · Fes servir el ratolí o la pantalla tàctil	手柄仅用于飞行 · 请用鼠标或触摸屏操作
+Falta un modelo	Model needed	Modèle requis	Modell fehlt	Нужна модель	Cal un model	需要模型
+Desactivada	Off	Désactivée	Aus	Выкл.	Desactivada	已关闭
+Revisar modelo	Check model	Vérifier le modèle	Modell prüfen	Проверьте модель	Revisa el model	检查模型
+Sin muestra reciente	No recent sample	Pas de mesure récente	Keine neuen Daten	Нет новых данных	Sense mostra recent	暂无新数据
+Detecciones confirmadas en la imagen	Confirmed detections in frame	Détections confirmées dans l’image	Bestätigte Erkennungen im Bild	Подтверждённые объекты в кадре	Deteccions confirmades a la imatge	当前画面中已确认的检测结果

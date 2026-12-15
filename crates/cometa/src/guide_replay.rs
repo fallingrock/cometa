@@ -10,7 +10,44 @@ use crate::{
 use cometa_core::demo_guide::{End, Guide, Sample, Task};
 use egui::{pos2, vec2, Align2, Painter, Pos2, Rect, RichText, Sense, Shape, Stroke, Ui};
 
-pub(crate) fn show(ui: &mut Ui, guide: &Guide, cursor: &mut Option<f64>) -> bool {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ReviewAction {
+    Stay,
+    Back,
+    Confirm,
+    Delete,
+}
+
+fn confirm_delete(ui: &mut Ui) -> ReviewAction {
+    crate::studio::heading(
+        ui,
+        "¿Borrar esta repetición?",
+        "Se borrará el recorrido del simulador guardado en memoria. Tus vuelos se conservarán.",
+        "Simulación local",
+        Tone::Info,
+    );
+    let mut action = ReviewAction::Confirm;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().interact_size.y = TOUCH_MIN;
+        if widgets::pill_button(ui, "Cancelar", Kind::Normal, true).clicked() {
+            action = ReviewAction::Stay;
+        }
+        if widgets::pill_button(ui, "Confirmar borrado", Kind::Danger, true).clicked() {
+            action = ReviewAction::Delete;
+        }
+    });
+    action
+}
+
+pub(crate) fn show(
+    ui: &mut Ui,
+    guide: &Guide,
+    cursor: &mut Option<f64>,
+    confirm: bool,
+) -> ReviewAction {
+    if confirm {
+        return ui.push_id("delete_simulation_replay", confirm_delete).inner;
+    }
     let (name, reference) = match guide.task() {
         Task::Follow => ("Sígueme", "Piloto virtual"),
         Task::Watch => ("Vigilar", "Punto de observación"),
@@ -61,7 +98,7 @@ pub(crate) fn show(ui: &mut Ui, guide: &Guide, cursor: &mut Option<f64>) -> bool
     let height = if stacked {
         238.
     } else {
-        (remaining - TOUCH_MIN - SPACE_3 - SPACE_2).clamp(336., max_height)
+        (remaining - TOUCH_MIN - SPACE_3 - SPACE_2).clamp(300., max_height)
     };
     let w = if stacked {
         width
@@ -72,16 +109,12 @@ pub(crate) fn show(ui: &mut Ui, guide: &Guide, cursor: &mut Option<f64>) -> bool
     chart.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, t("Recorrido")));
 
     transport(ui, &mut at, duration, &mut playing);
-    if playing && !back {
-        ui.data_mut(|d| d.insert_temp(clock, (frame, now)));
-        ui.ctx().request_repaint();
-    }
     *cursor = Some(at);
 
     let samples = guide.samples();
     let sample = interpolate(samples, at);
     if let Some(sample) = sample {
-        plot(&ui.painter_at(map), map, samples, sample);
+        plot(&ui.painter_at(map), map, guide, sample);
     } else {
         ui.painter().text(
             map.center(),
@@ -91,17 +124,33 @@ pub(crate) fn show(ui: &mut Ui, guide: &Guide, cursor: &mut Option<f64>) -> bool
             MUT,
         );
     }
-    if stacked {
-        details(ui, reference, sample, guide);
+    let mut jump = false;
+    let delete = if stacked {
+        details(ui, reference, sample, guide, &mut jump)
     } else {
         let rect = Rect::from_min_size(
             map.right_top() + vec2(SPACE_5, SPACE_3),
             vec2(side, height - SPACE_3),
         );
         let mut rail = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-        details(&mut rail, reference, sample, guide);
+        details(&mut rail, reference, sample, guide, &mut jump)
+    };
+    if jump {
+        *cursor = guide.watch_entry();
+        playing = false;
+        ui.ctx().request_repaint();
     }
-    back
+    if back {
+        return ReviewAction::Back;
+    }
+    if delete {
+        return ReviewAction::Confirm;
+    }
+    if playing {
+        ui.data_mut(|d| d.insert_temp(clock, (frame, now)));
+        ui.ctx().request_repaint();
+    }
+    ReviewAction::Stay
 }
 
 fn transport(ui: &mut Ui, at: &mut f64, duration: f64, playing: &mut bool) {
@@ -182,7 +231,13 @@ fn transport(ui: &mut Ui, at: &mut f64, duration: f64, playing: &mut bool) {
     });
 }
 
-fn details(ui: &mut Ui, reference: &str, sample: Option<Sample>, guide: &Guide) {
+fn details(
+    ui: &mut Ui,
+    reference: &str,
+    sample: Option<Sample>,
+    guide: &Guide,
+    jump: &mut bool,
+) -> bool {
     let end = guide.end();
     let duration = guide.elapsed();
     let reason = match end {
@@ -195,7 +250,11 @@ fn details(ui: &mut Ui, reference: &str, sample: Option<Sample>, guide: &Guide) 
     };
     let problem = matches!(end, Some(End::Lost | End::Unavailable));
     ui.spacing_mut().interact_size.y = 18.;
-    ui.spacing_mut().item_spacing.y = SPACE_2;
+    ui.spacing_mut().item_spacing.y = if guide.task() != Task::Follow {
+        4.
+    } else {
+        SPACE_2
+    };
     ui.label(
         RichText::new(t(if end.is_some() {
             "Fin de la maniobra"
@@ -215,14 +274,7 @@ fn details(ui: &mut Ui, reference: &str, sample: Option<Sample>, guide: &Guide) 
             .font(head(FONT_SUB))
             .color(if problem { RED } else { TXT }),
     );
-    if let Some((rows, total)) = guide.coverage() {
-        ui.label(
-            RichText::new(format!("{}  {rows}/{total}", t("Franjas recorridas")))
-                .font(medium(FONT_SUB))
-                .color(MUT),
-        );
-    }
-    let Some(sample) = sample else { return };
+    let Some(sample) = sample else { return false };
     ui.add_space(SPACE_2);
     ui.separator();
     ui.add_space(SPACE_2);
@@ -233,18 +285,71 @@ fn details(ui: &mut Ui, reference: &str, sample: Option<Sample>, guide: &Guide) 
             ui.label(RichText::new(t(name)).font(medium(FONT_SUB)).color(TXT));
         });
     }
-    let distance = (sample.drone[0] - sample.target[0]).hypot(sample.drone[1] - sample.target[1]);
     ui.add_space(SPACE_2);
-    ui.label(
-        RichText::new(t("Distancia horizontal"))
-            .font(medium(FONT_SUB))
-            .color(MUT),
-    );
-    ui.label(
-        RichText::new(quantity(Some(distance), 1, "m"))
-            .font(mono_bold(FONT_KPI))
-            .color(TXT),
-    );
+    if let (Some(area), Some((rows, total))) = (guide.search_area(), guide.coverage_at(sample.t)) {
+        ui.label(
+            RichText::new(format!("{} · {area}", t("Zona de búsqueda")))
+                .font(medium(FONT_SUB))
+                .color(TXT),
+        );
+        for (complete, label, count) in [
+            (true, "Franjas recorridas", format!("{rows}/{total}")),
+            (false, "Franjas pendientes", (total - rows).to_string()),
+        ] {
+            ui.horizontal(|ui| {
+                let (r, _) = ui.allocate_exact_size(vec2(18., 18.), Sense::hover());
+                strip_mark(ui.painter(), r.center(), complete);
+                ui.label(
+                    RichText::new(format!("{}  {count}", t(label)))
+                        .font(medium(FONT_SUB))
+                        .color(TXT),
+                );
+            });
+        }
+        ui.label(
+            RichText::new(t("Se mide el recorrido. La simulación no detecta objetos."))
+                .font(proportional(FONT_SMALL))
+                .color(MUT),
+        );
+    } else if let Some(entry) = guide.watch_entry() {
+        ui.horizontal(|ui| {
+            let (r, _) = ui.allocate_exact_size(vec2(18., 18.), Sense::hover());
+            ui.painter().circle_filled(r.center(), 4., TXT);
+            ui.label(
+                RichText::new(t("Cruce simulado"))
+                    .font(medium(FONT_SUB))
+                    .color(TXT),
+            );
+        });
+        ui.label(
+            RichText::new(dt_text_ms(entry))
+                .font(mono_bold(FONT_BODY))
+                .color(ICE),
+        );
+        *jump =
+            widgets::pill_button_sized(ui, "Ver cruce", Kind::Normal, TOUCH_MIN, true).clicked();
+    } else {
+        let distance =
+            (sample.drone[0] - sample.target[0]).hypot(sample.drone[1] - sample.target[1]);
+        ui.label(
+            RichText::new(t("Distancia horizontal"))
+                .font(medium(FONT_SUB))
+                .color(MUT),
+        );
+        ui.label(
+            RichText::new(quantity(Some(distance), 1, "m"))
+                .font(mono_bold(FONT_KPI))
+                .color(TXT),
+        );
+    }
+    widgets::pill_button_sized(
+        ui,
+        "Borrar repetición",
+        Kind::Ghost,
+        TOUCH_MIN,
+        end.is_some(),
+    )
+    .clicked()
 }
 
 /// Clamp at the last actual observation. Never extrapolate a lost reference.
@@ -267,12 +372,19 @@ fn interpolate(samples: &[Sample], at: f64) -> Option<Sample> {
 }
 
 /// Keep equal east and north scales and a stable frame when seeking.
-fn projection(rect: Rect, samples: &[Sample]) -> (impl Fn([f64; 2]) -> Pos2, f32) {
+fn projection(
+    rect: Rect,
+    samples: &[Sample],
+    outline: Option<[[f64; 2]; 4]>,
+) -> (impl Fn([f64; 2]) -> Pos2, f32) {
     let mut bounds = Rect::NOTHING;
     for s in samples {
         for p in [s.drone, s.target] {
             bounds.extend_with(pos2(p[0] as f32, -p[1] as f32));
         }
+    }
+    for p in outline.into_iter().flatten() {
+        bounds.extend_with(pos2(p[0] as f32, -p[1] as f32));
     }
     let scale =
         (rect.width() / bounds.width().max(20.)).min(rect.height() / bounds.height().max(20.));
@@ -299,11 +411,25 @@ fn marker(p: &Painter, c: Pos2, drone: bool) {
     }
 }
 
-fn plot(p: &Painter, rect: Rect, samples: &[Sample], sample: Sample) {
+fn strip_mark(p: &Painter, c: Pos2, complete: bool) {
+    if complete {
+        p.circle_filled(c, 7., G0);
+        p.add(Shape::line(
+            vec![c + vec2(-4., 0.), c + vec2(-1., 3.), c + vec2(5., -4.)],
+            Stroke::new(2., GRN),
+        ));
+    } else {
+        p.circle(c, 4., G0, Stroke::new(2., TXT));
+    }
+}
+
+fn plot(p: &Painter, rect: Rect, guide: &Guide, sample: Sample) {
     if rect.width() < 80. || rect.height() < 100. {
         return;
     }
-    let (project, scale) = projection(rect.shrink2(vec2(34., 46.)), samples);
+    let samples = guide.samples();
+    let outline = guide.search_outline();
+    let (project, scale) = projection(rect.shrink2(vec2(34., 46.)), samples, outline);
     p.rect_filled(rect, RADIUS_PANEL, G1);
     // A grid cell and the drawn scale bar represent the same round distance.
     let metres = 60. / scale;
@@ -391,6 +517,21 @@ fn plot(p: &Painter, rect: Rect, samples: &[Sample], sample: Sample) {
         MUT,
     );
     let split = samples.partition_point(|s| s.t <= sample.t);
+    // The full footprint stays visible even when the exercise ended early.
+    // Only the recorded route is solid. Dashes mark unfinished passes.
+    if let (Some(corners), Some((rows, _))) = (outline, guide.coverage_at(sample.t)) {
+        p.add(Shape::closed_line(
+            corners.map(&project).to_vec(),
+            Stroke::new(1.5, MUT),
+        ));
+        for (i, strip) in guide.search_strips().enumerate() {
+            let points = strip.map(&project);
+            if i >= rows {
+                p.extend(Shape::dashed_line(&points, Stroke::new(2., TXT), 6., 4.));
+            }
+            strip_mark(p, points[1], i < rows);
+        }
+    }
     for (drone, color) in [(false, ICE), (true, ACCENT)] {
         let point = |s: &Sample| project(if drone { s.drone } else { s.target });
         let mut path: Vec<_> = samples[..split]
@@ -404,7 +545,7 @@ fn plot(p: &Painter, rect: Rect, samples: &[Sample], sample: Sample) {
             .collect();
         path.dedup();
         future.dedup();
-        if future.len() > 1 {
+        if outline.is_none() && future.len() > 1 {
             p.add(Shape::line(future, Stroke::new(1.5, DIM)));
         }
         if path.len() > 1 {
@@ -419,6 +560,18 @@ fn plot(p: &Painter, rect: Rect, samples: &[Sample], sample: Sample) {
     let target = project(sample.target);
     p.line_segment([drone, target], Stroke::new(1., MUT));
     marker(p, target, false);
+    if guide.task() == Task::Watch {
+        p.circle_stroke(
+            target,
+            scale * cometa_core::demo_guide::WATCH_RADIUS as f32,
+            Stroke::new(1.5, ICE),
+        );
+        if let Some(xy) = guide.visitor_at(sample.t) {
+            let pos = project(xy);
+            p.circle_filled(pos, 6., INK);
+            p.circle_filled(pos, 4., TXT);
+        }
+    }
     marker(p, drone, true);
 }
 
@@ -448,7 +601,7 @@ mod tests {
         assert_eq!(middle.drone, [2., 3.]);
         assert_eq!(interpolate(&samples, 3.), Some(last));
         let rect = Rect::from_min_size(pos2(0., 0.), vec2(430., 280.));
-        let (project, scale) = projection(rect, &samples);
+        let (project, scale) = projection(rect, &samples, None);
         assert_eq!(project([5., 5.]) - project([4., 4.]), vec2(scale, -scale));
         assert!(rect.contains(project(first.drone)));
         assert!(rect.contains(project(last.target)));
@@ -497,6 +650,35 @@ mod tests {
     }
 
     #[test]
+    fn crossing_link_only_seeks_if_the_exercise_reached_the_event() {
+        let sim = Sim::new(&demo_snapshot());
+        for width in [732., 998.] {
+            let mut guide = Guide::new(Task::Watch, &sim);
+            let mut cursor = None;
+            let canvas = Canvas::new(width);
+            let text = canvas.render(vec![], |ui| {
+                show(ui, &guide, &mut cursor, false);
+            });
+            assert!(!text.iter().any(|(s, _)| s == t("Ver cruce")));
+            for _ in 0..140 {
+                guide.step(&sim, 0.05);
+            }
+            guide.finish(End::Stopped);
+            let end = guide.elapsed();
+            cursor = None;
+            canvas.click("Ver cruce", |ui| {
+                show(ui, &guide, &mut cursor, false);
+            });
+            assert_eq!(cursor, Some(5.));
+            canvas.render(vec![], |ui| {
+                show(ui, &guide, &mut cursor, false);
+            });
+            assert_eq!(cursor, Some(5.));
+            assert_eq!(guide.elapsed(), end);
+        }
+    }
+
+    #[test]
     fn replay_starts_at_the_event_and_only_moves_the_review_cursor() {
         let sim = Sim::new(&demo_snapshot());
         for width in [732., 998.] {
@@ -509,7 +691,8 @@ mod tests {
                 let mut cursor = None;
                 let canvas = Canvas::new(width);
                 let mut back = false;
-                let render = |ui: &mut Ui, cursor: &mut Option<f64>| show(ui, &guide, cursor);
+                let render =
+                    |ui: &mut Ui, cursor: &mut Option<f64>| show(ui, &guide, cursor, false);
                 let text = canvas.render(vec![], |ui| {
                     render(ui, &mut cursor);
                 });
@@ -529,7 +712,7 @@ mod tests {
                 });
                 let paused = cursor;
                 canvas.click("Volver al simulador", |ui| {
-                    back |= render(ui, &mut cursor);
+                    back |= render(ui, &mut cursor) == ReviewAction::Back;
                 });
                 assert!(back);
                 assert_eq!(cursor, paused);

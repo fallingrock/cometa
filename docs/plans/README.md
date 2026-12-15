@@ -4,15 +4,20 @@
 
 Este documento fija el orden de ejecución y sustituye las recomendaciones incompatibles de las revisiones anteriores. Las valoraciones y referencias de línea corresponden a la revisión inicial. La aplicación publicada conserva su comportamiento.
 
-**Prioridad inmediata · [P0 de control manual por teclado](#p0-control-manual-por-teclado).** Incidencia abierta, pendiente de reproducción. Investigar antes de ampliar Autopilot. La próxima candidata pública requiere una resolución o una mitigación verificada para el recorrido afectado.
+**Prioridad inmediata · [P0 de control manual por teclado](#p0-control-manual-por-teclado).** Se reprodujeron y corrigieron fallos de entrada y transporte en local. El incidente comunicado sigue abierto. Falta contrastar la compilación, el entorno y los registros originales. [Evidencia, límites y pruebas repetibles](control-manual.md).
 
 ### Seguimiento de la implementación local
 
+- **Control manual.** F3 → Control y avisos distingue entrada, bloqueo, envío local y solicitud de sonido. Se han verificado interrupciones y recuperación con un receptor UDP local. La respuesta física sigue sin confirmar.
 - **Recorrido disponible en desarrollo.** [Preparación, visor y repetición](../grafito-salida.md) comparten el estado de la sesión simulada. La confirmación usa dos acciones. La traza se conserva en memoria y se descarta al salir. F10 con equipo conectado ofrece observación y acceso a F2.
-- **Pruebas de núcleo.** El [simulador](../../crates/core/src/demo_guide.rs) ensaya seguimiento, punto fijo y barrido. El [banco de UDP local](../SITL.md) comprueba el aislamiento de vehículos. Estas comprobaciones cubren parte de A–C.
+- **Pruebas de núcleo.** El [simulador](../../crates/core/src/demo_guide.rs) ensaya seguimiento, punto fijo y barrido. En Vigilar, un caminante cruza la zona durante el ensayo. En Buscar, F4 reconstruye las franjas recorridas en cada instante para tres tamaños de zona. El [banco de UDP local](../SITL.md) comprueba el aislamiento de vehículos. Estas comprobaciones cubren parte de A–C.
 - **Pendiente de evidencia.** Avisos evaluados con material etiquetado, áreas de búsqueda dibujadas por el usuario, validación de accesibilidad y de actualización en ambos sistemas, pruebas con firmware simulado y revisión independiente. El vuelo automático real continúa bloqueado.
 
-### Comprobaciones de esta revisión en macOS
+### Comprobaciones locales de la revisión de control manual
+
+La ejecución general superó 1.011 pruebas de Rust, con 23 excluidas por defecto. El núcleo con funciones reducidas superó 591, con 10 excluidas. Ambas configuraciones comparten pruebas. Las [300 interrupciones con Espacio](control-manual.md#interrupción-del-simulador) detuvieron la guía en el mismo ciclo de entrada. Se verificaron también seis pruebas de reproducción con material sintético, cinco escenarios de fallos, 25 pruebas de distribución y cinco del instalador local de Mac. Formato y Clippy sin errores. Se comprobó la instalación, la sustitución con copia de respaldo y el arranque en demo del paquete optimizado de Apple Silicon en una carpeta aislada. Ambas compilaciones locales mantienen la numeración de la base. La prueba cruzada de cuatro módulos para Windows no cubre la aplicación completa.
+
+### Referencia anterior en macOS, antes de la revisión de control manual
 
 | Comprobación | Resultado local |
 | --- | --- |
@@ -120,7 +125,9 @@ Valoración editorial sobre diez. Las notas orientan la inversión y carecen de 
 
 **Qué recuperar sin repetir el vuelo.** Si existen, solicitar el diagnóstico de F3 guardado en esa sesión, versión exacta y procedencia de la descarga, sistema, modelo y firmware, tipo de enlace, mandos conectados, momento aproximado del último movimiento y avisos visibles. Preguntar por la cadencia del sonido y cómo se recuperó el control. Conservar solo datos depurados. Excluir la captura personal, el nombre de usuario y el registro completo.
 
-**Qué comprobar en el código.** En la ruta del Neo, si resulta ser el modelo afectado, [el visor](../../crates/cometa/src/format.rs#L549) puede representar entradas locales o `last_sticks`. El [motor](../../crates/core/src/drivers/neo.rs#L2294) actualiza ese valor antes de intentar el envío. El movimiento de un indicador no acredita recepción ni ejecución. El [aviso de enlace](../../crates/cometa/src/app.rs#L1172) se solicita al entrar en calidad deficiente, un estado que también puede provocar la [degradación de vídeo](../../crates/core/src/link_health.rs#L104). Investigar los pitidos por separado hasta poder correlacionarlos.
+**Resultado de la investigación local.** La [interfaz](../../crates/cometa/src/app/control.rs) distinguía mal un botón enfocado de un campo de texto. También se podía recuperar una dirección anterior al salir del menú. El [motor](../../crates/core/src/drivers/neo.rs) podía presentar ejes como enviados antes de conocer el resultado. Se corrigieron esas rutas y se añadieron pruebas con vídeo activo y envíos detenidos. Los [avisos](../../crates/cometa/src/app/alerts.rs) permiten investigar por separado vídeo, enlace, batería y otras causas. El movimiento de un indicador sigue sin acreditar la ejecución de la orden.
+
+**Criterios del plan y comprobaciones pendientes**
 
 1. **Diagnóstico.** Ampliar el [resumen de F3](../../crates/cometa/src/app.rs#L2513) con una cronología circular local de eventos y tiempo monotónico relativo. Distinguir entrada de vuelo activa o neutra, foco, menú o diálogo, fuente elegida, antigüedad de la muestra, motivo de bloqueo, autoridad, intento y resultado local del envío. Separar respuesta verificable del equipo, antigüedad de telemetría y último fotograma nuevo. Registrar solo transiciones y contadores, sin pulsaciones literales, texto, identificadores ni coordenadas.
 2. **Avisos.** Anotar tipo, causa y momento de cada aviso solicitado, suprimido o entregado al sistema de audio. Mostrar el motivo en cabina y F8, con acceso al evento en F3. Comparar la cadencia con cambios de enlace, batería, terreno y avisos de visión. Si no coincide ninguna solicitud, comprobar otras fuentes de sonido. Conservar las alertas críticas.
@@ -181,7 +188,7 @@ Los siguientes números son **objetivos propuestos**, pendientes de medición. N
 | Diseño y rendimiento | Comparar capturas nativas a 1280 × 800 y 960 × 600 en los siete idiomas. Sin recortes ni botones inaccesibles. Comparar vídeo idéntico con y sin asistencia durante 30 minutos por equipo. Presupuesto inicial de hasta un 10 % adicional en el p95 del tiempo por fotograma. Descartar análisis obsoleto antes de degradar los mandos. |
 | Comprensión | Diez usuarios, incluyendo principiantes y usuarios de mando. Los diez deben distinguir simulación de equipo real y poder interrumpir sin ayuda. Al menos nueve deben identificar quién controla en tres segundos. Una confusión peligrosa obliga a revisar el flujo. |
 
-**Trazabilidad de la [revisión de riesgos](autopilot-revision-hostil.md).** Todos los identificadores siguen pendientes de evidencia. La fase indica dónde exigirla, sin dar por cerrado un hallazgo por haberse documentado.
+**Trazabilidad de la [revisión de riesgos](autopilot-revision-hostil.md).** Las verificaciones de desarrollo aportan evidencia parcial. El cierre de cada riesgo exige pruebas del perfil y la plataforma de destino. La fase indica dónde exigirla, sin dar por cerrado un hallazgo por haberse documentado.
 
 | Riesgos | Evidencia mínima |
 | --- | --- |

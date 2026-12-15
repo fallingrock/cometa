@@ -146,6 +146,44 @@ fn mission_choices_can_be_reviewed_at_both_widths() {
 }
 
 #[test]
+fn selected_search_area_survives_review_and_only_a_confirmed_delete_clears_the_trace() {
+    use crate::i18n::t;
+    for (width, size, total) in [(732., "6 × 12 m", 3), (998., "8 × 16 m", 4)] {
+        let (mut app, ctx, _) = demo_app(&format!("lesson-search-{total}"));
+        let canvas = Canvas::new(width);
+        key(&mut app, &ctx, Key::F10);
+        canvas.click("Buscar", |ui| app.lesson_menu(ui));
+        canvas.click(size, |ui| app.lesson_menu(ui));
+        canvas.click("Preparar simulación", |ui| app.lesson_menu(ui));
+        assert!(app.prepared_lesson() && !app.guiding());
+        advance(&mut app);
+        app.start_lesson();
+        assert_eq!(app.guide_label(), Some("Buscar"));
+        advance(&mut app);
+        app.stop_lesson(LessonEnd::Manual);
+        let page = app.missions.page;
+        key(&mut app, &ctx, Key::F4);
+        let labels = canvas.render(vec![], |ui| app.draw_lesson_review(ui));
+        for expected in [
+            format!("{} · {size}", t("Zona de búsqueda")),
+            format!("{}  0/{total}", t("Franjas recorridas")),
+            format!("{}  {total}", t("Franjas pendientes")),
+        ] {
+            assert!(labels.iter().any(|(s, _)| *s == expected), "{expected}");
+        }
+        canvas.click("Borrar repetición", |ui| app.draw_lesson_review(ui));
+        assert!(app.reviewing_lesson());
+        canvas.click("Cancelar", |ui| app.draw_lesson_review(ui));
+        assert!(app.reviewing_lesson());
+        canvas.click("Borrar repetición", |ui| app.draw_lesson_review(ui));
+        canvas.click("Confirmar borrado", |ui| app.draw_lesson_review(ui));
+        assert!(!app.has_lesson() && !app.reviewing_lesson() && !app.guiding());
+        assert!(app.demo.is_some() && app.controller.shared().is_none());
+        assert!(app.missions.page == page && !app.menu_open);
+    }
+}
+
+#[test]
 fn connected_equipment_shows_only_observation_without_virtual_data() {
     let (mut app, ctx, _) = demo_app("lesson-observe");
     key(&mut app, &ctx, Key::F9);
@@ -268,4 +306,73 @@ fn overlay_accepts_only_recent_detections_at_the_displayed_resolution() {
     assert!(!fits((16, 12), at + Duration::from_millis(501)));
     assert!(!fits((12, 16), at));
     assert!(!fits((16, 12), at - Duration::from_millis(1)));
+}
+
+#[test]
+fn observation_with_an_empty_installation_opens_live_models_without_starting_anything() {
+    let (mut app, ctx) = isolated_app();
+    app.library.catalog = Arc::new(cometa_core::detect::Catalog {
+        models: vec![],
+        warning: String::new(),
+    });
+    app.library.detail = Some("previous".to_string());
+    app.snapshot.stage = Stage::Live;
+    app.settings.detect = false;
+    for width in [732., 998.] {
+        key(&mut app, &ctx, Key::F10);
+        let canvas = Canvas::new(width);
+        let labels = canvas.render(vec![], |ui| app.lesson_menu(ui));
+        assert!(labels
+            .iter()
+            .any(|(s, _)| s == crate::i18n::t("Falta un modelo")));
+        canvas.click("Tienda de modelos", |ui| app.lesson_menu(ui));
+        assert_eq!(app.menu_tab, Tab::Fauna);
+        assert!(app.library.open && !app.library.examples_open && app.library.detail.is_none());
+        assert_eq!(app.library.filter, crate::models::StoreFilter::Live);
+        assert!(!app.settings.detect && app.demo.is_none() && app.controller.shared().is_none());
+    }
+}
+
+/// Local event delivery only. The driver, OS event queue and display are not
+/// timed here. Do not use CI machine speed as a physical safety threshold.
+#[test]
+fn repeated_space_takeovers_stop_the_exercise_in_the_input_frame() {
+    let (mut app, ctx, dir) = demo_app("lesson-intervention");
+    let mut elapsed = Vec::new();
+    let mut missed = 0;
+    for _ in 0..100 {
+        for task in [Task::Follow, Task::Watch, Task::Search] {
+            app.prepare_lesson(&ctx, task);
+            advance(&mut app);
+            app.start_lesson();
+            assert!(app.guiding());
+            advance(&mut app);
+            assert!(app.guiding());
+            let start = Instant::now();
+            key(&mut app, &ctx, Key::Space);
+            let delay = start.elapsed();
+            if app.guiding() {
+                missed += 1;
+            } else {
+                elapsed.push(delay.as_secs_f64() * 1000.);
+            }
+            advance(&mut app);
+            assert!(!app.guiding() && app.has_lesson());
+            assert!(app.controller.shared().is_none());
+        }
+    }
+    assert_eq!(missed, 0);
+    elapsed.sort_by(f64::total_cmp);
+    let percentile = |pct: usize| elapsed[(elapsed.len() * pct).div_ceil(100) - 1];
+    eprintln!(
+        "simulated Space to stop: n={} p50={:.3} p95={:.3} p99={:.3} max={:.3} ms missed={missed}",
+        elapsed.len(),
+        percentile(50),
+        percentile(95),
+        percentile(99),
+        percentile(100)
+    );
+    key(&mut app, &ctx, Key::F9);
+    drop(app);
+    let _ = std::fs::remove_dir_all(dir);
 }

@@ -305,7 +305,8 @@ pub struct MapStudio {
     pub note: String,
     pub error: String,
     confirm_delete: Option<String>,
-    pad_prev_buttons: u16,
+    // Only keep edges for the same, already centered controller.
+    pad_previous: Option<(Option<u8>, u16)>,
 }
 
 impl Default for MapStudio {
@@ -392,7 +393,7 @@ impl Default for MapStudio {
             note: String::new(),
             error: String::new(),
             confirm_delete: None,
-            pad_prev_buttons: 0,
+            pad_previous: None,
         }
     }
 }
@@ -414,6 +415,7 @@ impl Drop for MapStudio {
 impl MapStudio {
     pub fn open_with(&mut self, mode: StudioMode) {
         self.open = true;
+        self.pad_previous = None;
         self.tex_cache.failed.clear();
         self.mode = mode;
         self.dock_open = !matches!(mode, StudioMode::Explore | StudioMode::Compare);
@@ -421,6 +423,7 @@ impl MapStudio {
 
     pub fn toggle(&mut self) {
         self.open = !self.open;
+        self.pad_previous = None;
         self.tex_cache.failed.clear();
     }
 
@@ -516,6 +519,43 @@ impl MapStudio {
     }
 }
 
+enum StudioPad {
+    Idle,
+    ReservedForFlight,
+    Navigate(crate::pad_nav::StudioPadInput),
+}
+
+fn studio_pad(app: &mut CometaApp, ctx: &egui::Context) -> StudioPad {
+    // A physical session reads the axes even with the menu open. Never offer
+    // pan/zoom on those same sticks, including during connection and retry.
+    let previous = app.map_studio.pad_previous.take();
+    let Some(pad) = app.pad_reading else {
+        return StudioPad::Idle;
+    };
+    if !app.controller.idle_for_demo()
+        || (app.demo.is_none() && crate::format::in_link(app.snapshot.stage))
+    {
+        return StudioPad::ReservedForFlight;
+    }
+    if app.confirm.is_some()
+        || !ctx.input(|i| i.focused && i.viewport().focused.unwrap_or(true))
+        || ctx.text_edit_focused()
+    {
+        return StudioPad::Idle;
+    }
+    let previous = previous.filter(|(slot, _)| *slot == pad.slot);
+    let input = crate::pad_nav::decode_studio_pad(&pad, previous.map_or(0, |(_, b)| b));
+    // Opening the map, reconnecting or returning from flight must not reuse
+    // a held command. Wait for neutral before accepting a new gesture.
+    if previous.is_none()
+        && (pad.buttons != 0 || input.pan_x != 0. || input.pan_y != 0. || input.zoom_delta != 0.)
+    {
+        return StudioPad::Idle;
+    }
+    app.map_studio.pad_previous = Some((pad.slot, pad.buttons));
+    StudioPad::Navigate(input)
+}
+
 /// Dibuja el Estudio de Mapas ocupando todo el `rect` disponible (100 % viewport).
 pub fn show(app: &mut CometaApp, ctx: &egui::Context, rect: Rect) {
     let revisions = app.revisions.clone();
@@ -558,7 +598,8 @@ pub fn show(app: &mut CometaApp, ctx: &egui::Context, rect: Rect) {
     } else {
         0.
     };
-    let canvas_rect = Rect::from_min_max(
+    let pad = studio_pad(app, ctx);
+    let mut canvas_rect = Rect::from_min_max(
         rect.min,
         Pos2::new(
             (rect.max.x - dock_w).max(rect.min.x + 200.0),
@@ -572,6 +613,25 @@ pub fn show(app: &mut CometaApp, ctx: &egui::Context, rect: Rect) {
         .show(ctx, |ui| {
             ui.set_min_size(rect.size());
             ui.set_max_size(rect.size());
+
+            if matches!(pad, StudioPad::ReservedForFlight) {
+                // Reserve space above the canvas. The notice cannot cover map
+                // controls or disappear when the dock is expanded on a handheld.
+                let painter = ui.painter_at(canvas_rect);
+                let text = painter.layout(
+                    t("Mando reservado al vuelo · Usa el ratón o la pantalla táctil").into(),
+                    medium(FONT_BODY),
+                    ICE,
+                    canvas_rect.width() - 2. * SPACE_3,
+                );
+                let strip = Rect::from_min_size(
+                    canvas_rect.min,
+                    Vec2::new(canvas_rect.width(), text.size().y + 2. * SPACE_2),
+                );
+                painter.rect_filled(strip, 0., CHROME);
+                painter.galley(strip.center() - text.size() * 0.5, text, ICE);
+                canvas_rect.min.y = strip.bottom();
+            }
 
             // 1. Lienzo interactivo 100 % viewport (lado izquierdo / completo).
             draw_canvas(app, ui, canvas_rect, selected_mission.as_deref(), &marks);
@@ -610,10 +670,7 @@ pub fn show(app: &mut CometaApp, ctx: &egui::Context, rect: Rect) {
             }
 
             // 3b. Navegación con mando (Legion Go) y leyenda contextual en el estudio.
-            if let Some(pad) = app.controller.gamepad.read_full() {
-                let input =
-                    crate::pad_nav::decode_studio_pad(&pad, app.map_studio.pad_prev_buttons);
-                app.map_studio.pad_prev_buttons = pad.buttons;
+            if let StudioPad::Navigate(input) = pad {
                 if input.close {
                     app.map_studio.open = false;
                 }
@@ -2943,6 +3000,112 @@ fn nice_scale_m(raw: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cometa_core::sticks::{GamepadReading, XINPUT_B, XINPUT_RIGHT_SHOULDER, XINPUT_Y};
+
+    fn studio_reading(active: bool) -> GamepadReading {
+        GamepadReading {
+            lx: if active { 0.6 } else { 0. },
+            ly: if active { -0.5 } else { 0. },
+            rx: 0.,
+            ry: if active { 0.8 } else { 0. },
+            lt: 0.,
+            rt: 0.,
+            buttons: if active {
+                XINPUT_B | XINPUT_Y | XINPUT_RIGHT_SHOULDER
+            } else {
+                0
+            },
+            packet: 1,
+            slot: Some(0),
+        }
+    }
+
+    #[test]
+    fn studio_pad_never_shares_axes_or_buttons_with_a_physical_session() {
+        use cometa_core::session::{Session, SessionConfig, Stage};
+        use cometa_core::sticks::NullSticks;
+        use std::sync::atomic::Ordering;
+
+        let (mut app, ctx) = crate::app::interaction::isolated_app();
+        app.map_studio.open_with(StudioMode::Explore);
+        app.map_studio.dock_open = true;
+        app.missions.map.center = [0., 0.];
+        app.missions.map.span = 960.;
+        let render = |app: &mut CometaApp| {
+            let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(960., 600.));
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(rect),
+                    ..Default::default()
+                },
+                |ui| show(app, ui.ctx(), rect),
+            );
+            out.textures_delta.clear();
+            assert!(app.map_studio.open && app.map_studio.dock_open);
+            assert_eq!(app.map_studio.mode, StudioMode::Explore);
+            assert_eq!(app.missions.map.center, [0., 0.]);
+            assert_eq!(app.missions.map.span, 960.);
+            out.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(text)
+                if text.galley.text() == t("Mando reservado al vuelo · Usa el ratón o la pantalla táctil")))
+        };
+        app.pad_reading = Some(studio_reading(false));
+        assert!(!render(&mut app));
+        app.pad_reading = Some(studio_reading(true));
+        app.controller.connecting.store(true, Ordering::SeqCst);
+        assert!(render(&mut app));
+        app.controller.connecting.store(false, Ordering::SeqCst);
+        // A session without a worker or transport, before the first snapshot.
+        app.controller.session = Some(Box::new(Session::new(SessionConfig::new(
+            app.controller.log.clone(),
+            Arc::new(NullSticks),
+        ))));
+        assert!(render(&mut app));
+        app.controller.session = None;
+        app.snapshot.stage = Stage::Live;
+        assert!(render(&mut app));
+        app.snapshot.stage = Stage::Idle;
+        assert!(!render(&mut app));
+        app.pad_reading = Some(studio_reading(false));
+        assert!(!render(&mut app));
+        app.pad_reading = Some(studio_reading(true));
+        let StudioPad::Navigate(input) = studio_pad(&mut app, &ctx) else {
+            panic!("offline navigation")
+        };
+        assert!(input.close && input.toggle_dock && input.next_mode);
+        assert_eq!(
+            (input.pan_x, input.pan_y, input.zoom_delta),
+            (0.6, -0.5, 0.8)
+        );
+    }
+
+    #[test]
+    fn studio_pad_waits_for_neutral_on_reopen_and_controller_change() {
+        let (mut app, ctx) = crate::app::interaction::isolated_app();
+        ctx.input_mut(|i| i.focused = true);
+        for transition in 0..4 {
+            app.map_studio.open_with(StudioMode::Explore);
+            app.pad_reading = Some(studio_reading(false));
+            assert!(matches!(studio_pad(&mut app, &ctx), StudioPad::Navigate(_)));
+            let mut held = studio_reading(true);
+            held.buttons = 0;
+            match transition {
+                0 => app.map_studio.open_with(StudioMode::Plan),
+                1 => held.slot = Some(1),
+                2 => {
+                    ctx.input_mut(|i| i.focused = false);
+                    assert!(matches!(studio_pad(&mut app, &ctx), StudioPad::Idle));
+                    ctx.input_mut(|i| i.focused = true);
+                }
+                _ => {
+                    app.pad_reading = None;
+                    assert!(matches!(studio_pad(&mut app, &ctx), StudioPad::Idle));
+                }
+            }
+            app.pad_reading = Some(held);
+            assert!(matches!(studio_pad(&mut app, &ctx), StudioPad::Idle));
+            assert!(matches!(studio_pad(&mut app, &ctx), StudioPad::Idle));
+        }
+    }
 
     #[test]
     fn even_eight_full_size_previews_fit_the_cache_including_mipmaps() {

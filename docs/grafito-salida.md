@@ -8,7 +8,7 @@
 2. Pulsa **Preparar simulación**. Ya en el visor, espera a ver la escena y centra los controles. **Iniciar simulación**, Intro o una pulsación nueva de A confirman la maniobra. Puedes cancelar antes de empezar. F8 amplía el visor.
 3. Observa al piloto virtual. Prueba **Tomar control**, Espacio, A o mueve los mandos. Para ensayar una interrupción distinta, vuelve a preparar la maniobra y pulsa **Simular pérdida**. La referencia desaparece y el seguimiento queda detenido. Al volver al visor tendrás que iniciar otra maniobra para repetirlo.
 4. Abre **Ver qué pasó** o pulsa **F4** al terminar. La repetición empieza en el último instante registrado. Arrastra la línea de tiempo o pulsa **Reproducir** para comparar la trayectoria del dron y la referencia. **Volver al simulador** cierra la revisión.
-5. **F9** sale del simulador. La última traza se conserva en memoria hasta iniciar otro ejercicio, reiniciar la escena o salir. No se guarda vídeo ni se añade un vuelo al historial real.
+5. **F9** sale del simulador. La última traza se conserva en memoria hasta iniciar otro ejercicio, reiniciar la escena, salir o confirmar **Borrar repetición** en F4. El borrado afecta solo al ensayo. No se guarda vídeo ni se añade un vuelo al historial real.
 
 ![Tres maniobras y trazado sobre el escenario de práctica](img/grafito/guia-mision.webp)
 
@@ -21,14 +21,26 @@
 | Maniobra | Referencia | Cómo interpretar el resultado |
 | --- | --- | --- |
 | Sígueme | Piloto virtual que avanza por el camino | El simulador conoce su posición. La distancia indicada es horizontal. El seguimiento no usa reconocimiento de personas. |
-| Vigilar | Punto fijo del escenario | Ensaya el encuadre. No genera avisos de intrusión. |
-| Buscar | Cinco franjas de un recorrido de práctica | Solo se cuentan los tramos completos. El contador no acredita visibilidad ni detección de objetos. |
+| Vigilar | Zona circular alrededor de un punto fijo | Un caminante virtual atraviesa la zona. La cámara mantiene la referencia fija. El cruce está programado y no evalúa un detector real. |
+| Buscar | Tres, cuatro o cinco franjas según el tamaño elegido | Solo se cuentan los tramos completos. El contador no acredita visibilidad ni detección de objetos. |
 
 Cada ensayo dura como máximo 45 segundos simulados y requiere el perfil asistido en vuelo. Si estás viendo un clip o usando un perfil Whoop, vuelve a la cámara de práctica y selecciona el perfil asistido. Abrir el menú, perder el foco, cambiar de mando o perder la imagen durante la maniobra interrumpe la guía. Recuperar la imagen o el mando no la reactiva.
 
+### Revisar un cruce y una zona incompleta
+
+En **Vigilar**, observa cómo el caminante entra en el círculo a los cinco segundos. Mientras está dentro, el visor muestra **Cruce simulado**. Al terminar el ensayo, selecciona **Ver cruce** en F4. La reproducción se detiene justo en la entrada. Si interrumpiste antes de ese instante, el botón no aparece.
+
+![El caminante entra en la zona de práctica](img/grafito/guia-vigilar.webp)
+
+![Revisión del cruce en F4 con su hora y el acceso al instante de entrada](img/grafito/guia-cruce.webp)
+
+En **Buscar**, elige una zona de 6 × 12, 8 × 16 o 9 × 20 metros. Comprueba el trazado antes de iniciar la simulación. Interrumpe el recorrido a mitad de una franja. Arrastra la línea de tiempo en F4 para consultar los tramos recorridos y pendientes en cada instante. Cada franja cuenta al llegar a su extremo.
+
+![Revisión de una búsqueda parcial con franjas recorridas y pendientes](img/grafito/guia-busqueda.webp)
+
 ### Con equipo conectado
 
-F10 separa imagen, posición y visión. **Abrir Visión** lleva a F2. La falta de datos de una fuente no se suple con la posición de otra. Autopilot no envía órdenes al dispositivo. El piloto conserva el control del DJI Neo. Cierra la sesión de equipo antes de preparar una simulación.
+F10 separa imagen, posición y visión. **Abrir Visión** lleva a F2. Si falta un modelo, **Tienda de modelos** abre el catálogo de modelos para directo. La descarga requiere una acción del usuario. La vista distingue el análisis en pausa, la carga, los errores y los resultados recientes. Una captura congelada no aporta nuevas observaciones por mucho tiempo que pase. La falta de datos de una fuente no se suple con la posición de otra. Autopilot no envía órdenes al dispositivo. El piloto conserva el control del DJI Neo. Cierra la sesión de equipo antes de preparar una simulación.
 
 ## Ensayar una regla de observación
 
@@ -58,6 +70,8 @@ La comprobación automática usa los controles nativos de egui con datos fictici
 |---|---|---|
 | Misión → visor | La preparación requiere una segunda acción con imagen reciente. | Preparar, soltar fuera del botón, confirmar y probar una imagen caducada. |
 | Visor → interrupción → F4 | El motivo permanece al volver y la guía queda desactivada. | Ratón, teclado y eventos de mando sintéticos. Cambio de foco, pérdida, retorno y borrado al salir con F9. |
+| Vigilar → Ver cruce | La repetición usa el mismo reloj y la misma referencia fija que el visor. | Interrupción anterior al cruce, entrada, salida, salto y pausa en F4. |
+| Buscar → F4 | El área elegida se conserva. Las franjas futuras siguen pendientes. | Tres tamaños, reproducción parcial, borrado cancelado y confirmado. |
 | Equipo conectado → F2 | Solo observación. | Comprobar la ausencia de acciones de movimiento y de datos ficticios con una sesión sintética. |
 | Autopilot → preferencias | La pestaña indica los cambios pendientes y la aplicación a la sesión. Al restablecer se conserva el resto del perfil. | Clic en Aplicar y Restablecer, cinco pestañas y límites del texto en ambos tamaños. |
 | Misión o Memoria → revisión | La ficha distingue contado y descartado con texto y contorno. Volver conserva la pestaña y los valores. | Selección de ambas pistas desde los dos orígenes y regreso. |
@@ -90,7 +104,7 @@ cargo build --locked -p cometa
   for size in 960x600 1280x800; do
     export COMETA_SIZE="$size"
     COMETA_MENU=autopilot COMETA_SCREENSHOT="$temp_dir/mission-$size.png" target/debug/cometa --demo
-    for panel in guided-ready guided guided-search guided-end guided-replay; do
+    for panel in guided-ready guided guided-watch guided-watch-replay guided-search guided-search-replay guided-end guided-replay; do
       COMETA_PANEL="$panel" COMETA_SCREENSHOT="$temp_dir/$panel-$size.png" target/debug/cometa --demo
     done
     COMETA_IMMERSIVE=1 COMETA_PANEL=guided-wide COMETA_SCREENSHOT="$temp_dir/wide-$size.png" target/debug/cometa --demo

@@ -944,6 +944,7 @@ pub struct DetectionWorker {
     /// Uno o varios modelos. Con varios, las cajas se suman en el mismo lienzo.
     detectors: Mutex<Vec<Arc<dyn Detector>>>,
     frame_provider: FrameSource,
+    last_capture: Mutex<std::sync::Weak<crate::video::RgbFrame>>,
     position_provider: Option<PositionProvider>,
     pub conf: Mutex<f64>,
     period: f64,
@@ -997,6 +998,7 @@ impl DetectionWorker {
         Arc::new(Self {
             detectors: Mutex::new(detectors),
             frame_provider,
+            last_capture: Mutex::new(std::sync::Weak::new()),
             position_provider,
             conf: Mutex::new(conf),
             period: 1.0 / hz,
@@ -1135,6 +1137,17 @@ impl DetectionWorker {
                 let Some((frame, metadata)) = crate::sync::lock(slot).clone() else {
                     return Ok(false);
                 };
+                // The worker can run faster than the camera. One captured
+                // image is one observation even if the decoder has stalled.
+                // Weak identity neither retains pixels nor rejects identical
+                // imagery delivered by a new capture.
+                let current = Arc::downgrade(&frame);
+                let mut last = crate::sync::lock(&self.last_capture);
+                if current.ptr_eq(&last) {
+                    return Ok(false);
+                }
+                *last = current;
+                drop(last);
                 (
                     Arc::new(frame.rgb.clone()),
                     frame.width,
@@ -1182,7 +1195,6 @@ impl DetectionWorker {
         }
         let seq = self.seq.fetch_add(1, Ordering::Relaxed) + 1;
         let now = base.elapsed().as_secs_f64();
-        let mut events = Vec::new();
         let mut confirmed = BTreeSet::new();
         if let Ok(mut tracker) = self.tracker.lock() {
             // Checked again under the lock: apply(false) resets the tracker after
@@ -1191,7 +1203,9 @@ impl DetectionWorker {
                 return Ok(false);
             }
             let (ev, cf) = tracker.update_frame(seq, &boxes, metadata, data.clone(), w, h, now);
-            events = ev;
+            for event in ev {
+                let _ = self.events.send(event);
+            }
             confirmed = cf;
         }
         *crate::sync::lock(&self.latest) = Some(Latest {
@@ -1211,9 +1225,6 @@ impl DetectionWorker {
             h,
         });
         *crate::sync::lock(&self.frame_wh) = (w, h);
-        for event in events {
-            let _ = self.events.send(event);
-        }
         Ok(true)
     }
 }
@@ -1354,6 +1365,8 @@ impl DetectionService {
                 }
                 // The worker checks its flag under this lock, so nothing stale lands here.
                 *crate::sync::lock(&self.tracker) = EncounterTracker::new();
+                // No sighting from the previous source/model may cross a reset.
+                self.drain_events();
             }
             _ => {}
         }
@@ -1676,6 +1689,49 @@ mod tests {
         for b in boxes {
             assert!(b[0] >= 0.0 && b[2] <= 1920.0 && b[1] >= 0.0 && b[3] <= 1080.0);
         }
+    }
+
+    #[test]
+    fn frozen_capture_never_confirms_or_refreshes_a_sighting() {
+        let source = || {
+            (
+                Arc::new(crate::video::RgbFrame {
+                    rgb: vec![0; 64 * 64 * 3],
+                    width: 64,
+                    height: 64,
+                }),
+                FrameMetadata {
+                    received_at: std::time::SystemTime::now(),
+                    pos: None,
+                    height_m: None,
+                },
+            )
+        };
+        let slot: FrameSlot = Arc::new(Mutex::new(Some(source())));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let worker = DetectionWorker::from_source(
+            vec![Arc::new(FakeDetector::default())],
+            FrameSource::Captured(slot.clone()),
+            RATE_HZ,
+            0.25,
+            Arc::new(Mutex::new(EncounterTracker::new())),
+            tx,
+            None,
+            Arc::new(AtomicBool::new(false)),
+        );
+        let base = Instant::now();
+        assert!(worker.cycle(base).unwrap());
+        let at = worker.latest_result().unwrap().sampled_at;
+        for _ in 0..6 {
+            assert!(!worker.cycle(base).unwrap());
+        }
+        assert_eq!(worker.latest_result().unwrap().sampled_at, at);
+        assert!(rx.try_recv().is_err());
+        for _ in 0..2 {
+            *crate::sync::lock(&slot) = Some(source());
+            assert!(worker.cycle(base).unwrap());
+        }
+        assert_eq!(rx.try_recv().unwrap().seq, 3);
     }
 
     #[test]

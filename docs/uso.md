@@ -136,6 +136,10 @@ La variable `COMETA_MODELS_DIR` permite elegir otra carpeta. Consulta [Visión](
 
 Al pulsar una fila se abre el mensaje completo. El reloj de la cabina permite volver a esta sección.
 
+En la versión de desarrollo, **Control y avisos** reúne los cambios de control y los avisos sonoros recientes. En sesiones Neo puedes distinguir la entrada del teclado o mando, el estado del envío local y la actividad del enlace. **Envío local** indica que el sistema aceptó el envío. La recepción y el movimiento del dron siguen sin confirmar. El vídeo puede seguir llegando aunque se detengan los envíos.
+
+Si ves **Suelta las teclas de vuelo**, libera todas las teclas de dirección antes de una nueva pulsación. Así se descartan las teclas que quedaron mantenidas al abrir un menú, cambiar de ventana o desconectar un mando. Si oyes un pitido, consulta la causa y el estado del audio en F3. **Guardar** conserva el resumen para estudiar la incidencia sin repetir la maniobra.
+
 Selecciona el nivel mínimo y escribe una hora o parte del mensaje para acotar la lista. **Avisos** incluye también los errores. **Restablecer filtros** borra la búsqueda y devuelve el filtro a **Todos**.
 
 **Copiar** y **Guardar** incluyen las fases y los contadores de sesión. El texto libre de los registros se queda en el equipo.
@@ -216,7 +220,7 @@ En **F7 → Sistema → Actualizaciones**, pulsa **Buscar**. **Buscar al arranca
 
 ### Ensayos de Autopilot y emisión
 
-En la **versión de desarrollo**, abre **F10 → Misión** sin equipo conectado. Elige **Sígueme**, **Vigilar** o **Buscar**, revisa el mapa y pulsa **Preparar simulación**. Confirma en el visor. Para interrumpir, pulsa **Tomar control** o Espacio. Prueba también **Simular pérdida → Ver qué pasó**. F4 permite volver a la repetición y F9 borra la traza al salir. Consulta la [guía de práctica con capturas](grafito-salida.md).
+En la **versión de desarrollo**, abre **F10 → Misión** sin equipo conectado. Elige **Sígueme**, **Vigilar** o **Buscar**, revisa el mapa y pulsa **Preparar simulación**. Confirma en el visor. Para interrumpir, pulsa **Tomar control** o Espacio. Prueba también **Simular pérdida → Ver qué pasó**. F4 permite volver a la repetición y F9 borra la traza al salir. En **Vigilar**, F4 permite volver al cruce simulado. En **Buscar**, elige el tamaño de la zona y revisa las franjas pendientes. **Borrar repetición** pide confirmación y conserva tus vuelos guardados. Consulta la [guía de práctica con capturas](grafito-salida.md).
 
 En 1.3.0, desde **F10 → Misión → Revisar el cruce de ejemplo** (en desarrollo, abre primero **Ejemplo de recuento**), puedes comparar un vehículo contado y otro descartado. Los datos son fijos y las preferencias solo se conservan durante esta sesión. El ejercicio mantiene el control manual del DJI Neo.
 

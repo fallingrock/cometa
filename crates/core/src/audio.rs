@@ -3,6 +3,7 @@
 //! en macOS usa `afplay`; en tests o con `COMETA_NO_AUDIO=1` es silencioso.
 
 use std::f32::consts::TAU;
+use std::sync::{Arc, OnceLock};
 
 const SAMPLE_RATE: u32 = 22_050;
 
@@ -14,16 +15,20 @@ pub enum AlertCue {
     Fauna,
     LowBattery,
     LinkLost,
+    LinkPoor,
+    VideoPoor,
     Terrain,
 }
 
 impl AlertCue {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 8] = [
         Self::Takeoff,
         Self::Landing,
         Self::Fauna,
         Self::LowBattery,
         Self::LinkLost,
+        Self::LinkPoor,
+        Self::VideoPoor,
         Self::Terrain,
     ];
 
@@ -34,6 +39,8 @@ impl AlertCue {
             Self::Landing => &[(783.99, 80), (659.25, 80), (523.25, 160)],
             Self::Fauna => &[(880.0, 70), (0.0, 45), (1174.66, 110)],
             Self::LowBattery => &[(440.0, 140), (0.0, 80), (440.0, 140)],
+            Self::LinkPoor => &[(392.0, 100), (0.0, 55), (349.23, 100)],
+            Self::VideoPoor => &[(587.33, 100)],
             Self::LinkLost => &[
                 (349.23, 120),
                 (0.0, 60),
@@ -52,6 +59,8 @@ impl AlertCue {
             Self::Fauna => "cometa-fauna.wav",
             Self::LowBattery => "cometa-lowbatt.wav",
             Self::LinkLost => "cometa-linklost.wav",
+            Self::LinkPoor => "cometa-linkpoor.wav",
+            Self::VideoPoor => "cometa-videopoor.wav",
             Self::Terrain => "cometa-terrain.wav",
         }
     }
@@ -104,23 +113,43 @@ pub fn synthesize_wav(cue: AlertCue, volume: f32) -> Vec<u8> {
     wav
 }
 
-/// Reproduce un aviso sin bloquear la UI. Silencioso en tests o si `COMETA_NO_AUDIO=1`.
-pub fn play(cue: AlertCue, volume: f32) {
+/// The OS accepting a sound does not prove it was audible. The result cell is
+/// set off the UI thread, after the platform routine reports success or failure.
+#[derive(Debug)]
+pub enum Dispatch {
+    Suppressed,
+    Submitted(Arc<OnceLock<bool>>),
+    Failed,
+}
+
+pub fn dispatch(cue: AlertCue, volume: f32) -> Dispatch {
     if cfg!(test)
+        || !volume.is_finite()
         || volume <= 0.01
         || std::env::var("COMETA_NO_AUDIO").as_deref() == Ok("1")
         || std::env::var_os("COMETA_SCREENSHOT").is_some()
     {
-        return;
+        return Dispatch::Suppressed;
     }
-    let wav = synthesize_wav(cue, volume);
-    let _ = std::thread::Builder::new()
+    let result = Arc::new(OnceLock::new());
+    let done = result.clone();
+    match std::thread::Builder::new()
         .name("cometa-audio".into())
-        .spawn(move || play_blocking(cue, &wav));
+        .spawn(move || {
+            let _ = done.set(play_blocking(&synthesize_wav(cue, volume)));
+        }) {
+        Ok(_) => Dispatch::Submitted(result),
+        Err(_) => Dispatch::Failed,
+    }
+}
+
+/// Reproduce un aviso sin bloquear la UI. Silencioso en tests o si `COMETA_NO_AUDIO=1`.
+pub fn play(cue: AlertCue, volume: f32) {
+    let _ = dispatch(cue, volume);
 }
 
 #[cfg(windows)]
-fn play_blocking(_cue: AlertCue, wav: &[u8]) {
+fn play_blocking(wav: &[u8]) -> bool {
     use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_MEMORY, SND_NODEFAULT, SND_SYNC};
     // SAFETY: `wav` es un búfer RIFF/WAVE válido y permanece vivo durante `SND_SYNC`.
     unsafe {
@@ -128,20 +157,28 @@ fn play_blocking(_cue: AlertCue, wav: &[u8]) {
             wav.as_ptr() as *const u16,
             std::ptr::null_mut(),
             SND_MEMORY | SND_SYNC | SND_NODEFAULT,
-        );
+        ) != 0
     }
 }
 
 #[cfg(target_os = "macos")]
-fn play_blocking(cue: AlertCue, wav: &[u8]) {
-    let path = std::env::temp_dir().join(cue.filename());
-    if std::fs::write(&path, wav).is_ok() {
-        let _ = std::process::Command::new("afplay").arg(&path).status();
-    }
+fn play_blocking(wav: &[u8]) -> bool {
+    use std::io::Write;
+    // Two simultaneous requests must never overwrite each other's sound.
+    let Ok(mut file) = tempfile::Builder::new().suffix(".wav").tempfile() else {
+        return false;
+    };
+    file.write_all(wav).is_ok()
+        && std::process::Command::new("/usr/bin/afplay")
+            .arg(file.path())
+            .status()
+            .is_ok_and(|s| s.success())
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
-fn play_blocking(_cue: AlertCue, _wav: &[u8]) {}
+fn play_blocking(_wav: &[u8]) -> bool {
+    false
+}
 
 #[cfg(test)]
 mod tests {

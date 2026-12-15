@@ -99,6 +99,38 @@ impl Stage {
     }
 }
 
+/// Local disposition of a single pilot sample. Even Sent is not proof of motion.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StickSend {
+    #[default]
+    Idle,
+    Sent,
+    WindowFull,
+    IoError,
+}
+
+/// The control path has separate input, local send and remote transport clocks.
+/// A moving SWUDP window can include unrelated commands. Nothing here confirms
+/// that the aircraft applied an individual sample.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ControlTx {
+    pub last: StickSend,
+    pub attempts: u64,
+    pub sent: u64,
+    pub dropped: u64,
+    pub errors: u64,
+    /// SWUDP retries where a superseded pilot direction was replaced with neutral.
+    pub neutral_retries: u64,
+    pub attempted_at: Option<Instant>,
+    pub sent_at: Option<Instant>,
+    pub progress_at: Option<Instant>,
+    pub keyboard_at: Option<Instant>,
+    pub keyboard_stale: bool,
+    pub keyboard_active: bool,
+    pub pad_active: bool,
+    pub await_release: bool,
+}
+
 /// Foto instantánea del estado de la sesión para la UI (sin locks del hilo de vuelo).
 #[derive(Debug, Clone)]
 pub struct Snapshot {
@@ -147,6 +179,9 @@ pub struct Snapshot {
     pub video_decoded: u64,
     pub video_decode_errors: u64,
     pub link_health: Option<LinkHealth>,
+    /// Available for the Neo engine. Other transports report None.
+    pub control_tx: Option<ControlTx>,
+    /// On Neo, locally submitted channels or neutral after a refused sample.
     pub last_sticks: [u16; 4],
     pub speed_ms: Option<f64>,
     pub vspeed_ms: Option<f64>,
@@ -203,6 +238,7 @@ impl Default for Snapshot {
             video_decoded: 0,
             video_decode_errors: 0,
             link_health: None,
+            control_tx: None,
             last_sticks: NEUTRAL_STICKS,
             speed_ms: None,
             vspeed_ms: None,
@@ -217,16 +253,31 @@ impl Default for Snapshot {
     }
 }
 
+/// One readiness rule for the UI and the engine. A fresh WLM mode and OSD
+/// are prerequisites, not acknowledgement of a specific command.
+fn control_link_ready(
+    stage: Stage,
+    identified: bool,
+    mode: Option<LinkState>,
+    osd: Option<&Osd>,
+    osd_age_s: Option<f64>,
+) -> bool {
+    stage == Stage::Live
+        && identified
+        && mode == Some(LinkState::Granted)
+        && osd.is_some()
+        && osd_age_s.is_some_and(|age| (0.0..=LINK_LOST_TIMEOUT_S).contains(&age))
+}
+
 impl Snapshot {
     pub fn control_ready(&self) -> bool {
-        self.stage == Stage::Live
-            && !self.serial_hex.is_empty()
-            && self.authority == Some(LinkState::Granted)
-            && self.osd.is_some()
-            && self
-                .osd_age_s
-                .map(|a| (0.0..=LINK_LOST_TIMEOUT_S).contains(&a))
-                .unwrap_or(false)
+        control_link_ready(
+            self.stage,
+            !self.serial_hex.is_empty(),
+            self.authority,
+            self.osd.as_ref(),
+            self.osd_age_s,
+        )
     }
 
     pub fn motors_running(&self) -> bool {
@@ -386,23 +437,79 @@ pub type RfSample = (Instant, Option<u8>, Option<u16>);
 #[derive(Default)]
 pub struct Keyboard {
     axes: Mutex<[f64; 5]>,
-    at: Mutex<Option<Instant>>,
+    // Writers and readers always lock axes first, then metadata, so an old
+    // direction cannot acquire the timestamp of a newer UI sample.
+    meta: Mutex<KeyboardMeta>,
 }
 
-const KEYBOARD_STALE: Duration = Duration::from_millis(250);
+#[derive(Default)]
+struct KeyboardMeta {
+    at: Option<Instant>,
+    held: bool,
+    await_release: bool,
+}
+
+/// Maximum age of UI input before the engine discards it.
+pub const KEYBOARD_STALE: Duration = Duration::from_millis(250);
 
 impl Keyboard {
-    /// From the UI: the axes held right now.
+    /// Axis-only writers use a centered sample to signal release.
     pub fn set(&self, axes: [f64; 5]) {
-        *crate::sync::lock(&self.axes) = axes;
-        *crate::sync::lock(&self.at) = Some(Instant::now());
+        self.set_input(axes, axes != [0.; 5]);
     }
 
-    /// For the engines: the last axes, or neutral once the UI stopped refreshing them.
+    /// The physical key state matters: left + right cancel out to zero but are
+    /// not a release. Never clear a latch based on the synthesized axes alone.
+    pub fn set_input(&self, axes: [f64; 5], held: bool) {
+        let held = held || axes != [0.; 5];
+        let mut current = crate::sync::lock(&self.axes);
+        let mut meta = crate::sync::lock(&self.meta);
+        let now = Instant::now();
+        if !held {
+            meta.await_release = false;
+        } else if meta.held
+            && meta
+                .at
+                .is_some_and(|t| now.duration_since(t) > KEYBOARD_STALE)
+        {
+            // Even when the engine was stalled alongside the UI, the next
+            // refresh cannot renew an expired held key.
+            meta.await_release = true;
+        }
+        *current = axes;
+        meta.held = held;
+        meta.at = Some(now);
+    }
+
+    /// For other engines: the last axes, or neutral once the UI stopped refreshing them.
     pub fn read(&self) -> [f64; 5] {
-        match *crate::sync::lock(&self.at) {
-            Some(at) if at.elapsed() > KEYBOARD_STALE => [0.0; 5],
-            _ => *crate::sync::lock(&self.axes),
+        let axes = crate::sync::lock(&self.axes);
+        if crate::sync::lock(&self.meta)
+            .at
+            .is_some_and(|t| t.elapsed() > KEYBOARD_STALE)
+        {
+            [0.; 5]
+        } else {
+            *axes
+        }
+    }
+
+    /// A pad owns input exclusively. A held key cannot unexpectedly take over
+    /// once the pad disconnects. Keep observing neutral releases between ticks.
+    fn sample_neo(&self, tx: &mut ControlTx, inhibit: bool) -> [f64; 5] {
+        let axes = crate::sync::lock(&self.axes);
+        let mut meta = crate::sync::lock(&self.meta);
+        tx.keyboard_at = meta.at;
+        tx.keyboard_stale = meta.at.is_some_and(|t| t.elapsed() > KEYBOARD_STALE);
+        tx.keyboard_active = *axes != [0.; 5] && !tx.keyboard_stale;
+        if (inhibit || tx.keyboard_stale) && meta.held {
+            meta.await_release = true;
+        }
+        tx.await_release = meta.await_release;
+        if inhibit || tx.await_release || tx.keyboard_stale {
+            [0.; 5]
+        } else {
+            *axes
         }
     }
 
@@ -1177,6 +1284,33 @@ struct FlightStats {
     soc0: Option<u8>,
 }
 
+/// A short incident must not bias link quality for the rest of the session.
+/// Preserve lifetime totals while scoring only a burst with < 2 s between events.
+#[derive(Default)]
+struct RecentEvents {
+    total: u64,
+    count: u64,
+    last: Option<Instant>,
+}
+
+impl RecentEvents {
+    fn observe(&mut self, now: Instant, total: u64) -> u64 {
+        if self
+            .last
+            .is_some_and(|t| now.duration_since(t) >= Duration::from_secs(2))
+        {
+            self.count = 0;
+            self.last = None;
+        }
+        if total > self.total {
+            self.count += total - self.total;
+            self.last = Some(now);
+            self.total = total;
+        }
+        self.count
+    }
+}
+
 struct State {
     stage: Stage,
     status_text: String,
@@ -1225,6 +1359,7 @@ struct State {
     neutral_since: Option<Instant>,
     gimbal_was_moving: bool,
     gimbal_seek: Option<(f64, Instant, Option<f64>, Instant)>,
+    control_tx: ControlTx,
     last_sticks: [u16; 4],
 
     takeoff_deadline: Option<Instant>,
@@ -1257,9 +1392,9 @@ struct State {
     kf_loss_times: Vec<Instant>,
     drop_mark: u64,
     drop_mark_t: Option<Instant>,
-    qdrop_mark: u64,
-    recent_qdrops: u64,
-    last_qdrop_at: Option<Instant>,
+    qdrops: RecentEvents,
+    tx_drops: RecentEvents,
+    retransmits: RecentEvents,
     decoder_drop_mark: u64,
     last_rx_resets: u64,
     stick_fails: u32,
@@ -1271,6 +1406,7 @@ struct State {
     next_hb: Instant,
     hb_stat: Option<(u64, Instant)>,
     stat_rate_sample: Option<(u64, Instant)>,
+    stat_hz: Option<f32>,
     csv_next: Instant,
     prev_dry: bool,
     last_geo_warn: Option<Instant>,
@@ -1325,6 +1461,7 @@ impl State {
             neutral_since: None,
             gimbal_was_moving: false,
             gimbal_seek: None,
+            control_tx: ControlTx::default(),
             last_sticks: NEUTRAL_STICKS,
             takeoff_deadline: None,
             next_takeoff: None,
@@ -1352,9 +1489,9 @@ impl State {
             kf_loss_times: Vec::new(),
             drop_mark: 0,
             drop_mark_t: None,
-            qdrop_mark: 0,
-            recent_qdrops: 0,
-            last_qdrop_at: None,
+            qdrops: RecentEvents::default(),
+            tx_drops: RecentEvents::default(),
+            retransmits: RecentEvents::default(),
             decoder_drop_mark: 0,
             last_rx_resets: 0,
             stick_fails: 0,
@@ -1366,6 +1503,7 @@ impl State {
             next_hb: now,
             hb_stat: None,
             stat_rate_sample: None,
+            stat_hz: None,
             csv_next: now,
             prev_dry: dry,
             last_geo_warn: None,
@@ -1611,6 +1749,9 @@ impl Engine {
                         None => "desconocido",
                     }
                 ));
+                // A loss and recovery can both fit inside one UI frame. Consume
+                // any held keyboard input on either edge, before the next tick.
+                self.sh.keyboard.sample_neo(&mut self.st.control_tx, true);
                 self.st.authority = auth;
                 if auth == Some(LinkState::Denied) && !self.st.wlm.cold {
                     self.st.wlm.cold = true;
@@ -2293,10 +2434,7 @@ impl Engine {
             }
             if now >= next_stick {
                 let (chans, gimbal_v) = self.safe_controls();
-                self.st.last_sticks = chans;
-                let dseq = self.next_dseq();
-                self.link
-                    .send(&stick_frame(dseq, chans, unix_now_ms()), false);
+                self.send_sticks(chans);
                 next_stick = now + Duration::from_millis(50); // 20 Hz
 
                 if now >= next_gimbal {
@@ -2580,6 +2718,42 @@ impl Engine {
         }
     }
 
+    /// Never label requested axes as delivered. One outcome per local attempt,
+    /// counted separately from other commands, acknowledgements and retries.
+    fn send_sticks(&mut self, chans: [u16; 4]) {
+        let dseq = self.next_dseq();
+        let ms = unix_now_ms();
+        let frame = stick_frame(dseq, chans, ms);
+        let dropped = self.link.dropped_tx;
+        let tx = &mut self.st.control_tx;
+        tx.attempts += 1;
+        tx.attempted_at = Some(Instant::now());
+        let seq = if chans == NEUTRAL_STICKS || self.st.landing_active {
+            // Do not change the existing landing/failsafe protocol.
+            self.link.send(&frame, false)
+        } else {
+            // A delayed retry must never replay a previous pilot direction.
+            self.link
+                .send_sample(&frame, &stick_frame(dseq, NEUTRAL_STICKS, ms))
+        };
+        if seq.is_some() {
+            self.st.last_sticks = chans;
+            tx.last = StickSend::Sent;
+            tx.sent += 1;
+            tx.sent_at = Some(Instant::now());
+        } else {
+            self.st.last_sticks = NEUTRAL_STICKS;
+            if self.link.dropped_tx > dropped {
+                tx.last = StickSend::WindowFull;
+                tx.dropped += 1;
+            } else {
+                tx.last = StickSend::IoError;
+                tx.errors += 1;
+            }
+            self.sh.keyboard.sample_neo(tx, true);
+        }
+    }
+
     fn safe_controls(&mut self) -> ([u16; 4], f64) {
         let result =
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.compute_controls()));
@@ -2625,6 +2799,17 @@ impl Engine {
         self.st.pad_connected = pad.is_some();
         self.st.pad_slot = slot;
 
+        let ready = control_link_ready(
+            self.st.stage,
+            self.st.serial.as_ref().is_some_and(|sn| !sn.is_empty()),
+            self.st.authority,
+            self.st.osd.as_ref(),
+            self.st.osd_at.map(|t| t.elapsed().as_secs_f64()),
+        );
+        let k = self
+            .sh
+            .keyboard
+            .sample_neo(&mut self.st.control_tx, pad.is_some() || !ready);
         let (mut lx, mut ly, mut rx, mut ry, mut gimbal_v) = match &pad {
             Some(p) => {
                 // La rueda (R3) tiene prioridad si se está moviendo: es el gesto
@@ -2633,11 +2818,10 @@ impl Engine {
                 let axis = if wheel != 0.0 { wheel } else { p.gimbal_axis() };
                 (p.lx, p.ly, p.rx, p.ry, axis)
             }
-            None => {
-                let k = self.sh.keyboard.read();
-                (k[0], k[1], k[2], k[3], k[4])
-            }
+            None => (k[0], k[1], k[2], k[3], k[4]),
         };
+        let raw_axes = [lx, ly, rx, ry];
+        let raw_gimbal = gimbal_v;
 
         let now = Instant::now();
         let mut blocked = false;
@@ -2681,7 +2865,8 @@ impl Engine {
             if !blocked {
                 let pressed = p.buttons & !self.st.prev_buttons;
                 self.st.prev_buttons = p.buttons;
-                if pressed & XINPUT_START != 0 {
+                let ui_modal = crate::sync::lock(&self.sh.controls).ui_modal;
+                if !ui_modal && pressed & XINPUT_START != 0 {
                     self.log("[mando] Menú (Start) → sport");
                     let mut c = crate::sync::lock(&self.sh.controls);
                     c.sport_mode = !c.sport_mode;
@@ -2698,7 +2883,6 @@ impl Engine {
                         (g * 100.0) as i64
                     ));
                 }
-                let ui_modal = crate::sync::lock(&self.sh.controls).ui_modal;
                 if ui_modal {
                     // El piloto está respondiendo a un diálogo: los botones de
                     // vuelo no pueden actuar a ciegas.
@@ -2715,7 +2899,11 @@ impl Engine {
                     if pressed & XINPUT_BACK != 0 {
                         self.log("[mando] Vista (Back): mantén 1 s para aterrizar ya");
                     }
-                    self.update_back_hold(p.buttons & XINPUT_BACK != 0);
+                    // A hold must start with an eligible rising edge. A modal
+                    // cancels the gesture, even if Back is still held on exit.
+                    if pressed & XINPUT_BACK != 0 || self.st.back_since.is_some() {
+                        self.update_back_hold(p.buttons & XINPUT_BACK != 0);
+                    }
                 }
                 self.pad_edges(pressed);
             } else {
@@ -2751,6 +2939,8 @@ impl Engine {
                 c.batt_land_soc,
             )
         };
+        self.st.control_tx.pad_active = pad.is_some()
+            && (raw_axes.iter().any(|v| v.abs() > deadzone) || raw_gimbal.abs() >= 0.08);
         if !dry
             && !landing_active
             && !grounded
@@ -2830,6 +3020,7 @@ impl Engine {
             .map(|t| Instant::now().duration_since(t).as_secs_f64() > LINK_LOST_TIMEOUT_S)
             .unwrap_or(false)
         {
+            self.sh.keyboard.sample_neo(&mut self.st.control_tx, true);
             return (NEUTRAL_STICKS, 0.0);
         }
 
@@ -3723,6 +3914,11 @@ impl Engine {
             return false;
         }
         self.st.next_resync = Some(now + Duration::from_secs_f64(RESYNC_RETRY_S));
+        self.sh.keyboard.sample_neo(&mut self.st.control_tx, true);
+        self.st.last_sticks = NEUTRAL_STICKS;
+        self.st.control_tx.last = StickSend::Idle;
+        self.st.stat_rate_sample = None;
+        self.st.stat_hz = None;
         if !self.link.resync(4, Duration::from_millis(250)) {
             if self.st.resync_fails.is_multiple_of(5) {
                 self.log(&format!(
@@ -3838,10 +4034,15 @@ impl Engine {
             video_skipped: self.vs.skipped,
             video_synced: self.vs.synced && !video_recovering,
             video_recovering,
-            video_queue_drops: self.st.qdrop_mark,
+            video_queue_drops: self.st.qdrops.total,
             video_decoded: self.sh.worker.stats.frames_decoded.load(Ordering::Relaxed),
             video_decode_errors: self.sh.worker.stats.decode_errors.load(Ordering::Relaxed),
             link_health: Some(link_health),
+            control_tx: Some(ControlTx {
+                neutral_retries: self.link.neutral_retries,
+                progress_at: self.link.progress_at,
+                ..self.st.control_tx
+            }),
             last_sticks: self.st.last_sticks,
             speed_ms: horizontal_speed_ms(osd.as_ref()),
             vspeed_ms: vertical_speed_ms(osd.as_ref()),
@@ -3864,29 +4065,25 @@ impl Engine {
         }
     }
 
-    /// Métricas del transporte para el HUD. `stat_rate_sample` se actualiza por tick
-    /// para que el Hz de STAT sea real, no una media de toda la sesión.
+    /// Métricas recientes del transporte para el HUD.
     fn link_health(&mut self, now: Instant) -> LinkHealth {
         let age_s = self
             .link
             .last_rx_at
             .map(|t| now.duration_since(t).as_secs_f64());
-        let stat_hz = match self.st.stat_rate_sample {
-            Some((n0, t0)) if now > t0 => {
-                let dt = now.duration_since(t0).as_secs_f64();
-                let hz = if dt > 0.05 {
-                    Some(((self.link.stat_windows.saturating_sub(n0)) as f64 / dt) as f32)
-                } else {
-                    None
-                };
-                self.st.stat_rate_sample = Some((self.link.stat_windows, now));
-                hz
-            }
-            _ => {
-                self.st.stat_rate_sample = Some((self.link.stat_windows, now));
-                None
-            }
-        };
+        // A snapshot can be taken every few milliseconds. Preserve the baseline
+        // for one second, and the last result between measurement windows.
+        let (initial, since) = *self
+            .st
+            .stat_rate_sample
+            .get_or_insert((self.link.stat_windows, now));
+        let dt = now.duration_since(since);
+        if dt >= Duration::from_secs(1) {
+            let count = self.link.stat_windows.saturating_sub(initial);
+            self.st.stat_hz = Some(count as f32 / dt.as_secs_f32());
+            self.st.stat_rate_sample = Some((self.link.stat_windows, now));
+        }
+        let stat_hz = self.st.stat_hz;
         let decoded = self.sh.worker.stats.frames_decoded.load(Ordering::Relaxed);
         let video_stall_s = if decoded == 0 {
             None
@@ -3897,22 +4094,7 @@ impl Engine {
             .st
             .last_keyframe_req
             .map(|t| now.duration_since(t).as_secs_f64());
-        // Conservamos el contador acumulado en diagnóstico. Para el estado
-        // actual solo cuentan las pérdidas recientes, hasta 2 s sin desbordes.
         let qd = self.sh.worker.queue_drops.load(Ordering::Relaxed);
-        if self
-            .st
-            .last_qdrop_at
-            .is_some_and(|t| now.duration_since(t) >= Duration::from_secs(2))
-        {
-            self.st.recent_qdrops = 0;
-            self.st.last_qdrop_at = None;
-        }
-        if qd > self.st.qdrop_mark {
-            self.st.recent_qdrops += qd - self.st.qdrop_mark;
-            self.st.last_qdrop_at = Some(now);
-            self.st.qdrop_mark = qd;
-        }
         LinkHealth::evaluate(
             age_s,
             stat_hz,
@@ -3923,9 +4105,9 @@ impl Engine {
             },
             self.vs.packets,
             self.vs.dropped,
-            self.st.recent_qdrops,
-            self.link.retransmits,
-            self.link.dropped_tx,
+            self.st.qdrops.observe(now, qd),
+            self.st.retransmits.observe(now, self.link.retransmits),
+            self.st.tx_drops.observe(now, self.link.dropped_tx),
             video_stall_s,
             kf_age,
         )
@@ -4043,7 +4225,12 @@ mod tests {
 
     #[test]
     fn neutral_gate_opens_after_250ms() {
-        let eng_state = State::new(false);
+        let mut eng_state = State::new(false);
+        eng_state.stage = Stage::Live;
+        eng_state.authority = Some(LinkState::Granted);
+        eng_state.serial = Some(vec![1; 20]);
+        eng_state.osd = decode_osd(&[0; 39]);
+        eng_state.osd_at = Some(Instant::now());
         assert!(eng_state.awaiting_neutral);
         // Simula la puerta con un Engine mínimo (sin enlace): solo la lógica de neutral.
         let sh = Arc::new(Shared {
@@ -4115,6 +4302,10 @@ mod tests {
     fn landing_machine_sustains_throttle_min() {
         // Estado de aterrizaje activo con motores en marcha: sale THROTTLE_MIN_STICKS.
         let mut st = State::new(false);
+        st.stage = Stage::Live;
+        st.authority = Some(LinkState::Granted);
+        st.serial = Some(vec![1; 20]);
+        st.osd_at = Some(Instant::now());
         st.awaiting_neutral = false; // puerta ya abierta: el gas del piloto cuenta
         st.landing_active = true;
         st.landing_deadline = Some(Instant::now() + Duration::from_secs(15));
@@ -4318,6 +4509,292 @@ mod safety_tests {
         eng.link
             .attach_socket(UdpSocket::bind("127.0.0.1:0").unwrap());
         (eng, drone)
+    }
+
+    #[test]
+    fn p0_pad_disconnect_does_not_inherit_held_keys() {
+        let pad = Arc::new(FakePad(Mutex::new(Some(reading(0)))));
+        let mut eng = ready_engine(pad.clone());
+        eng.st.pad_slot = Some(0);
+        let right = [0., 0., 1., 0., 0.];
+        eng.sh.keyboard.set(right);
+        assert_eq!(eng.compute_controls().0, NEUTRAL_STICKS);
+        *pad.0.lock().unwrap() = None;
+        assert_eq!(eng.compute_controls().0, NEUTRAL_STICKS);
+        eng.sh.keyboard.set([0.; 5]);
+        eng.sh.keyboard.set(right);
+        assert_ne!(eng.compute_controls().0, NEUTRAL_STICKS);
+    }
+
+    #[test]
+    fn p0_stale_keys_require_release_after_ui_resumes() {
+        let mut eng = ready_engine(Arc::new(NullSticks));
+        eng.st.pad_connected = false;
+        let right = [0., 0., 1., 0., 0.];
+        eng.sh.keyboard.set(right);
+        assert_ne!(eng.compute_controls().0, NEUTRAL_STICKS);
+        std::thread::sleep(KEYBOARD_STALE + Duration::from_millis(20));
+        assert_eq!(eng.compute_controls().0, NEUTRAL_STICKS);
+        eng.sh.keyboard.set(right);
+        assert_eq!(eng.compute_controls().0, NEUTRAL_STICKS);
+        eng.sh.keyboard.set([0.; 5]);
+        eng.sh.keyboard.set(right);
+        assert_ne!(eng.compute_controls().0, NEUTRAL_STICKS);
+    }
+
+    #[test]
+    fn p0_modal_consumes_start_and_back_until_release() {
+        let pad = Arc::new(FakePad(Mutex::new(Some(reading(XINPUT_BACK)))));
+        let mut eng = ready_engine(pad.clone());
+        eng.st.pad_slot = Some(0);
+        eng.compute_controls();
+        assert!(eng.st.back_since.is_some());
+        *pad.0.lock().unwrap() = Some(reading(XINPUT_START | XINPUT_BACK));
+        eng.sh.controls.lock().unwrap().ui_modal = true;
+        eng.compute_controls();
+        assert!(!eng.sh.controls.lock().unwrap().sport_mode);
+        assert!(eng.st.back_since.is_none());
+        eng.sh.controls.lock().unwrap().ui_modal = false;
+        eng.compute_controls();
+        assert!(!eng.sh.controls.lock().unwrap().sport_mode);
+        assert!(eng.st.back_since.is_none());
+        *pad.0.lock().unwrap() = Some(reading(0));
+        eng.compute_controls();
+        *pad.0.lock().unwrap() = Some(reading(XINPUT_START | XINPUT_BACK));
+        eng.compute_controls();
+        assert!(eng.sh.controls.lock().unwrap().sport_mode);
+        assert!(eng.st.back_since.is_some());
+    }
+
+    #[test]
+    fn p0_link_mode_loss_between_snapshots_invalidates_held_key() {
+        let mut eng = ready_engine(Arc::new(NullSticks));
+        eng.st.pad_connected = false;
+        let right = [0., 0., 1., 0., 0.];
+        eng.sh.keyboard.set_input(right, true);
+        let chans = eng.compute_controls().0;
+        assert_ne!(chans, NEUTRAL_STICKS);
+        for mode in [1, 4] {
+            let mut payload = vec![0; 55];
+            payload[24..27].fill(mode);
+            let beacon = crate::duml::DumlPacket::new(0xE9, 0xEE, 1, 0, 0x51, 0x13, payload)
+                .encode()
+                .unwrap();
+            let mut stat =
+                crate::swudp::udp_header(34 + beacon.len() as u16, eng.link.session, 8, T_STAT)
+                    .to_vec();
+            stat.resize(34, 0);
+            stat.extend_from_slice(&beacon);
+            eng.on_packet(&stat);
+            assert_eq!(
+                eng.st.authority,
+                Some(if mode == 1 {
+                    LinkState::Denied
+                } else {
+                    LinkState::Granted
+                })
+            );
+        }
+        // Both beacons arrived without an intervening render or control tick.
+        eng.sh.keyboard.set_input(right, true);
+        assert_eq!(eng.compute_controls().0, NEUTRAL_STICKS);
+        assert!(eng.st.control_tx.await_release);
+        eng.sh.keyboard.set([0.; 5]);
+        eng.sh.keyboard.set_input(right, true);
+        assert_eq!(eng.compute_controls().0, chans);
+        eng.st.osd_at = Some(Instant::now() - Duration::from_secs(8));
+        assert_eq!(eng.compute_controls().0, NEUTRAL_STICKS);
+        eng.st.osd_at = Some(Instant::now());
+        assert_eq!(eng.compute_controls().0, NEUTRAL_STICKS);
+        eng.st.authority = None;
+        eng.st.landing_active = true;
+        eng.sh.keyboard.set([0.; 5]);
+        eng.sh.keyboard.set([0., 1., 0., 0., 0.]);
+        assert_eq!(eng.compute_controls().0, THROTTLE_MIN_STICKS);
+        assert!(eng.st.landing_active);
+    }
+
+    #[test]
+    fn p0_opposite_keys_are_not_a_physical_release() {
+        let right = [0., 0., 1., 0., 0.];
+        for expired in [true, false] {
+            let mut eng = ready_engine(Arc::new(NullSticks));
+            eng.st.pad_connected = false;
+            eng.sh.keyboard.set_input(right, true);
+            let chans = eng.compute_controls().0;
+            assert_ne!(chans, NEUTRAL_STICKS);
+            if expired {
+                eng.sh.keyboard.meta.lock().unwrap().at =
+                    Some(Instant::now() - KEYBOARD_STALE - Duration::from_millis(1));
+                assert_eq!(eng.compute_controls().0, NEUTRAL_STICKS);
+            } else {
+                eng.send_sticks(chans); // closed local socket
+                assert_eq!(eng.st.control_tx.last, StickSend::IoError);
+            }
+            eng.sh.keyboard.set_input([0.; 5], true); // right + left
+            assert_eq!(eng.compute_controls().0, NEUTRAL_STICKS);
+            eng.sh.keyboard.set_input(right, true); // released only left
+            assert_eq!(eng.compute_controls().0, NEUTRAL_STICKS);
+            assert!(eng.st.control_tx.await_release);
+            eng.sh.keyboard.set_input([0.; 5], false);
+            eng.sh.keyboard.set_input(right, true);
+            assert_eq!(eng.compute_controls().0, chans);
+            assert!(!eng.st.control_tx.await_release);
+        }
+    }
+
+    #[test]
+    fn p0_old_tx_pressure_does_not_keep_link_degraded() {
+        let mut eng = ready_engine(Arc::new(NullSticks));
+        let base = Instant::now();
+        eng.link.last_rx_at = Some(base);
+        eng.link.retransmits = 7;
+        eng.link.dropped_tx = 1;
+        eng.link_health(base);
+        let now = base + Duration::from_secs(3);
+        eng.link.last_rx_at = Some(now);
+        eng.link.stat_windows = 90;
+        let snap = eng.build_snapshot(now);
+        assert_eq!(snap.retransmits, 7); // lifetime diagnostics
+        let live = snap.link_health.unwrap();
+        assert_eq!((live.retransmits, live.dropped_tx), (0, 0));
+        assert_eq!(live.quality, crate::link_health::LinkQuality::Good);
+    }
+
+    #[test]
+    fn p0_stat_rate_survives_frequent_snapshots() {
+        let mut eng = ready_engine(Arc::new(NullSticks));
+        let base = Instant::now();
+        for n in 0..=1000 {
+            eng.link.stat_windows = n / 33;
+            eng.link_health(base + Duration::from_millis(n));
+        }
+        let hz = eng.link_health(base + Duration::from_millis(1002)).stat_hz;
+        assert_eq!(hz, Some(30.));
+        assert_eq!(
+            eng.link_health(base + Duration::from_secs(2)).stat_hz,
+            Some(0.)
+        );
+    }
+
+    fn receive_stick(drone: &UdpSocket, expected: [u16; 4]) -> (std::net::SocketAddr, Vec<u8>) {
+        let mut buf = [0; 256];
+        let (size, from) = drone.recv_from(&mut buf).unwrap();
+        let data = &buf[..size];
+        let frames = parse_frames(data, true);
+        assert_eq!(frames.len(), 1);
+        let frame = &frames[0];
+        let counter = u16::from_le_bytes(frame.payload[20..22].try_into().unwrap());
+        assert_eq!(&data[20..], stick_frame(frame.seq, expected, counter));
+        (from, data.to_vec())
+    }
+
+    fn inject(eng: &mut Engine, drone: &UdpSocket, to: std::net::SocketAddr, packet: &[u8]) {
+        drone.send_to(packet, to).unwrap();
+        let until = Instant::now() + Duration::from_secs(1);
+        while eng.link.pump(8) == 0 {
+            assert!(Instant::now() < until, "no local datagram");
+            std::thread::yield_now();
+        }
+        eng.drain_rx();
+    }
+
+    fn send_keyboard(eng: &mut Engine, right: f64) -> [u16; 4] {
+        eng.sh.keyboard.set([0., 0., right, 0., 0.]);
+        let (chans, _) = eng.safe_controls();
+        eng.send_sticks(chans);
+        chans
+    }
+
+    #[test]
+    fn p0_video_continues_when_control_window_stalls_and_recovers() {
+        let (mut eng, drone) = linked_engine(Arc::new(NullSticks));
+        eng.st.pad_connected = false;
+        let right = send_keyboard(&mut eng, 1.);
+        assert_ne!(right, NEUTRAL_STICKS);
+        let (from, _) = receive_stick(&drone, right);
+        // No STAT. Receive video traffic, including after releasing and repeating.
+        for n in 1..=6 {
+            let mut video = crate::swudp::udp_header(64, eng.link.session, n, T_VIDEO).to_vec();
+            video.resize(64, 0);
+            video[16] = n as u8;
+            inject(&mut eng, &drone, from, &video);
+            let chans = send_keyboard(&mut eng, if n == 1 { 0. } else { 1. });
+            assert_eq!(chans, if n == 1 { NEUTRAL_STICKS } else { right });
+            if n < 6 {
+                receive_stick(&drone, chans);
+            }
+        }
+        let snap = eng.snapshot_now();
+        assert_eq!(snap.video_packets, 6);
+        assert!(snap.link_age_s.is_some());
+        assert_eq!(snap.last_sticks, NEUTRAL_STICKS);
+        let tx = snap.control_tx.unwrap();
+        assert_eq!(tx.last, StickSend::WindowFull);
+        assert_eq!((tx.attempts, tx.sent, tx.dropped, tx.errors), (7, 6, 1, 0));
+        assert!(tx.keyboard_active && tx.await_release);
+        assert!(tx.attempted_at >= tx.sent_at && tx.sent_at.is_some());
+        assert_eq!(tx.progress_at, None);
+        let end = eng.link.seq;
+        let mut stat = crate::swudp::udp_header(34, eng.link.session, 8, T_STAT).to_vec();
+        stat.resize(34, 0);
+        stat[24..26].copy_from_slice(&end.wrapping_sub(8).to_le_bytes());
+        stat[26..28].copy_from_slice(&end.to_le_bytes());
+        inject(&mut eng, &drone, from, &stat);
+        assert_eq!(send_keyboard(&mut eng, 1.), NEUTRAL_STICKS);
+        receive_stick(&drone, NEUTRAL_STICKS);
+        let resumed = eng.snapshot_now().control_tx.unwrap();
+        assert_eq!(resumed.last, StickSend::Sent);
+        assert!(resumed.progress_at.is_some() && resumed.await_release);
+        eng.sh.keyboard.set([0.; 5]);
+        assert_eq!(send_keyboard(&mut eng, 1.), right);
+        receive_stick(&drone, right);
+        let sent = eng.snapshot_now().control_tx.unwrap();
+        assert!(!sent.await_release);
+        eng.link.close();
+        send_keyboard(&mut eng, 1.);
+        let snap = eng.snapshot_now();
+        let tx = snap.control_tx.unwrap();
+        assert_eq!(snap.last_sticks, NEUTRAL_STICKS);
+        assert_eq!(tx.last, StickSend::IoError);
+        assert_eq!(tx.sent_at, sent.sent_at);
+        assert_eq!((tx.attempts, tx.sent, tx.dropped, tx.errors), (10, 8, 1, 1));
+    }
+
+    #[test]
+    fn p0_retransmit_does_not_repeat_old_pilot_direction() {
+        let (mut eng, drone) = linked_engine(Arc::new(NullSticks));
+        eng.st.pad_connected = false;
+        eng.link.drone_next = eng.link.seq;
+        let right = send_keyboard(&mut eng, 1.);
+        assert_ne!(right, NEUTRAL_STICKS);
+        let (_, initial) = receive_stick(&drone, right);
+        assert_eq!(send_keyboard(&mut eng, 0.), NEUTRAL_STICKS);
+        receive_stick(&drone, NEUTRAL_STICKS);
+        assert!(!eng.link.retransmit_if_stuck(0.));
+        assert!(eng.link.retransmit_if_stuck(0.));
+        let (_, retry) = receive_stick(&drone, NEUTRAL_STICKS);
+        assert_eq!(initial[..20], retry[..20]);
+        assert_eq!(
+            parse_frames(&initial, true)[0].seq,
+            parse_frames(&retry, true)[0].seq
+        );
+        let tx = eng.snapshot_now().control_tx.unwrap();
+        assert_eq!((tx.attempts, tx.sent, tx.neutral_retries), (2, 2, 1));
+    }
+
+    #[test]
+    fn p0_landing_retries_are_unchanged() {
+        let (mut eng, drone) = linked_engine(Arc::new(NullSticks));
+        eng.link.drone_next = eng.link.seq;
+        eng.st.landing_active = true;
+        eng.send_sticks(THROTTLE_MIN_STICKS);
+        let (_, initial) = receive_stick(&drone, THROTTLE_MIN_STICKS);
+        assert!(!eng.link.retransmit_if_stuck(0.));
+        assert!(eng.link.retransmit_if_stuck(0.));
+        let (_, retry) = receive_stick(&drone, THROTTLE_MIN_STICKS);
+        assert_eq!(initial, retry);
+        assert_eq!(eng.snapshot_now().control_tx.unwrap().neutral_retries, 0);
     }
 
     fn drain_sent(drone: &UdpSocket) -> Vec<Vec<u8>> {

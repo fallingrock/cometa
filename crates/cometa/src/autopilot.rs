@@ -7,7 +7,7 @@ use crate::studio::*;
 use crate::theme::*;
 use crate::widgets::Kind;
 use egui::{vec2, Align2, Rect, RichText, Sense, Stroke, StrokeKind, Ui};
-pub(crate) use planner::{Action, Source};
+pub(crate) use planner::{Action, Observation, Source};
 
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 enum Page {
@@ -105,6 +105,10 @@ impl Autopilot {
     #[cfg(debug_assertions)]
     pub(crate) fn preview(&mut self, panel: &str) {
         self.page = match panel {
+            "ap-search" => {
+                self.planner.task = cometa_core::demo_guide::Task::Search;
+                Page::Mission
+            }
             "ap-voice" => Page::Voice,
             "ap-vision" => Page::Vision,
             "ap-memory" => Page::Memory,
@@ -133,6 +137,10 @@ impl Autopilot {
 
     pub(crate) fn preload_map(&mut self, ui: &Ui) {
         self.planner.load(ui);
+    }
+
+    pub(crate) fn search_area(&self) -> cometa_core::demo_guide::SearchArea {
+        self.planner.area
     }
 
     pub(crate) fn workspace(&mut self, ui: &mut Ui, source: Source) -> Option<Action> {

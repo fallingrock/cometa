@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 
 use cometa_core::flight::CH_CENTER;
-use cometa_core::session::{Snapshot, Stage};
+use cometa_core::session::{Snapshot, Stage, StickSend, KEYBOARD_STALE};
 use cometa_core::settings::Settings;
 use cometa_core::sticks::GamepadReading;
 use egui::Key;
@@ -545,6 +545,23 @@ pub fn keyboard_axes(keys: &HashSet<Key>) -> [f64; 5] {
     [lx, ly, rx, ry, gimbal]
 }
 
+/// The cockpit and full-screen visor must agree about the last local send.
+/// A healthy video feed cannot make a rejected or expired sample fresh.
+pub(crate) fn send_problem(s: &Snapshot) -> Option<&'static str> {
+    let tx = s.control_tx?;
+    match tx.last {
+        StickSend::IoError => Some("Error de envío"),
+        StickSend::WindowFull => Some("Cola de envío llena"),
+        _ if !s.control_ready()
+            || tx.sent_at.is_some_and(|at| at.elapsed() > KEYBOARD_STALE)
+            || (tx.last == StickSend::Sent && tx.sent_at.is_none()) =>
+        {
+            Some("Control sin confirmar")
+        }
+        _ => None,
+    }
+}
+
 /// Qué pinta el bloque MANDO: (lx, ly, rx, ry), (título, tono) y (detalle, tono).
 pub fn sticks_view(
     snap: Option<&Snapshot>,
@@ -563,7 +580,9 @@ pub fn sticks_view(
             ("mira MENÚ → MANDO".into(), Tone::Warn),
         );
     }
-    let head = if pad.is_some() {
+    let head = if snap.is_some_and(|s| in_link(s.stage) && neo_keyboard(s)) {
+        ("Teclado".to_string(), Tone::Info)
+    } else if pad.is_some() {
         ("MANDO".to_string(), Tone::Quiet)
     } else {
         ("SIN MANDO".to_string(), Tone::Warn)
@@ -576,9 +595,15 @@ pub fn sticks_view(
             if s.awaiting_neutral {
                 return (phys, head, ("centra los sticks".into(), Tone::Warn));
             }
+            if let Some(problem) = send_problem(s) {
+                return ([0.; 4], head, (problem.into(), Tone::Warn));
+            }
+            if s.control_tx.is_some_and(|tx| tx.last == StickSend::Idle) {
+                return ([0.; 4], head, ("Sin envío".into(), Tone::Warn));
+            }
             let [roll, pitch, throttle, yaw] = s.last_sticks;
             let sent = [yaw, throttle, roll, pitch].map(|v| (v as f64 - CH_CENTER as f64) / 660.0);
-            return (sent, head, ("sticks al dron".into(), Tone::Quiet));
+            return (sent, head, ("Envío local".into(), Tone::Quiet));
         }
     }
     (
@@ -962,11 +987,10 @@ mod tests {
     fn sticks_view_sent_channels_when_linked() {
         let snap = demo_snapshot();
         let (vals, (_head, _), (detail, _)) = sticks_view(Some(&snap), None, [0.0; 5], false);
-        // El arranque es estacionario: los cuatro sticks al centro y la pista
-        // dice a quién van.
+        // El visor no puede acreditar ejecución por parte del dron.
         assert_eq!(snap.last_sticks, cometa_core::flight::NEUTRAL_STICKS);
         assert!(vals.iter().all(|v| v.abs() < 1e-9), "{vals:?}");
-        assert_eq!(detail, "sticks al dron");
+        assert_eq!(detail, "Envío local");
     }
 
     #[test]

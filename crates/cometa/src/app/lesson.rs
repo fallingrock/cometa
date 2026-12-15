@@ -2,22 +2,23 @@
 //! SimInput consumed by Sim::step. No controller, device or flight recorder.
 use super::*;
 use crate::{
-    autopilot::{Action, Source},
+    autopilot::{Action, Observation, Source},
     i18n::t,
     missions_ui::charts::quantity,
 };
-use cometa_core::demo_guide::{End, Guide, Task};
+use cometa_core::demo_guide::{End, Guide, SearchArea, Task};
 use cometa_core::demo_sim::{Phase, View};
 
 #[derive(Default)]
 pub(super) struct Lesson {
     #[cfg(debug_assertions)]
     pub(super) still: bool,
-    pending: Option<Task>,
+    pending: Option<(Task, SearchArea)>,
     run: Option<Guide>,
     banner: bool,
     review: bool,
     cursor: Option<f64>,
+    delete_frame: Option<u64>,
 }
 
 fn name(task: Task) -> &'static str {
@@ -129,16 +130,39 @@ impl CometaApp {
             )
             || !matches!(self.banner_stage.as_str(), "idle" | "error")
         {
-            let frame = self
-                .video_image()
-                .filter(|_| self.video_live && self.recent_frame());
-            let detecting = frame.is_some() && self.current_detection().is_some();
+            let frame = self.video_image().filter(|_| {
+                self.video_live && self.recent_frame() && !self.snapshot.video_recovering
+            });
+            let vision = if !self
+                .library
+                .catalog
+                .models
+                .iter()
+                .any(|d| crate::models::supports(d, self.settings.detect_mode))
+            {
+                Observation::NeedsModel
+            } else if !self.settings.detect {
+                Observation::Off
+            } else if crate::models::active(self).is_empty()
+                || self
+                    .detection
+                    .as_ref()
+                    .is_some_and(|d| !d.unavailable_reason().is_empty())
+            {
+                Observation::Error
+            } else if frame.is_none() {
+                Observation::NoFrame
+            } else if let Some(result) = self.current_detection() {
+                Observation::Live(result.confirmed.len())
+            } else {
+                Observation::Waiting
+            };
             let position = crate::record::reading(&self.snapshot, self.capture.is_some(), 0.)
                 .gps
                 .is_some();
             return Source::Connected {
                 frame,
-                detecting,
+                vision,
                 position,
             };
         }
@@ -150,6 +174,10 @@ impl CometaApp {
         match self.autopilot.workspace(ui, source) {
             Some(Action::Prepare(task)) => self.prepare_lesson(ui.ctx(), task),
             Some(Action::Review) => self.open_lesson_review(),
+            Some(Action::Store) => {
+                self.library.open_live_store();
+                self.show_tab(Tab::Fauna);
+            }
             Some(Action::Vision) => {
                 self.library.open = false;
                 self.library.examples_open = false;
@@ -163,6 +191,7 @@ impl CometaApp {
         if self.confirm.is_some() || self.bench.is_some() || !self.window_focused {
             return;
         }
+        let area = self.autopilot.search_area();
         if matches!(self.lesson_source(), Source::Offline) {
             self.toggle_demo(ctx);
         }
@@ -172,7 +201,7 @@ impl CometaApp {
             return;
         }
         d.lesson.finish(End::Stopped);
-        d.lesson.pending = Some(task);
+        d.lesson.pending = Some((task, area));
         d.lesson.review = false;
         d.lesson.banner = false;
         self.menu_open = false;
@@ -211,14 +240,14 @@ impl CometaApp {
             return;
         }
         let Some(d) = &mut self.demo else { return };
-        let Some(task) = d.lesson.pending.take() else {
+        let Some((task, area)) = d.lesson.pending.take() else {
             return;
         };
         if d.reason().is_some() {
             return;
         }
         d.lesson = Lesson {
-            run: Some(Guide::new(task, &d.sim)),
+            run: Some(Guide::with_area(task, &d.sim, area)),
             banner: true,
             ..Default::default()
         };
@@ -254,6 +283,7 @@ impl CometaApp {
         if let Some(d) = &mut self.demo {
             d.lesson.review = open && d.lesson.recorded();
             d.lesson.cursor = None;
+            d.lesson.delete_frame = None;
         }
     }
     pub(super) fn open_lesson_review(&mut self) {
@@ -264,15 +294,35 @@ impl CometaApp {
         self.show_tab(Tab::Replay);
     }
     pub(crate) fn draw_lesson_review(&mut self, ui: &mut Ui) {
+        use crate::guide_replay::{self, ReviewAction};
         self.autopilot.preload_map(ui);
         let Some(lesson) = self.demo.as_mut().map(|d| &mut d.lesson) else {
             return;
         };
+        if !lesson.review || !lesson.recorded() {
+            return;
+        }
+        let frame = ui.ctx().cumulative_frame_nr();
+        // A confirmation cannot carry over to another tab or another recording.
+        let confirm = lesson
+            .delete_frame
+            .take()
+            .is_some_and(|last| frame.abs_diff(last) <= 1 && ui.input(|i| i.focused));
         if let Some(run) = &lesson.run {
-            if crate::guide_replay::show(ui, run, &mut lesson.cursor) {
-                self.menu_open = false;
-                lesson.cursor = None;
+            match guide_replay::show(ui, run, &mut lesson.cursor, confirm) {
+                ReviewAction::Stay => return,
+                ReviewAction::Confirm => {
+                    lesson.delete_frame = Some(frame);
+                    return;
+                }
+                ReviewAction::Delete => {
+                    *lesson = Lesson::default();
+                }
+                ReviewAction::Back => {
+                    lesson.cursor = None;
+                }
             }
+            self.menu_open = false;
         }
     }
 
@@ -300,7 +350,45 @@ impl CometaApp {
         }
         let p = ui.painter_at(video);
         let follow = g.task() == Task::Follow;
-        if follow {
+        let watching = g.task() == Task::Watch;
+        if watching {
+            // Project the zone on the same terrain as the simulated walker.
+            let ring = (0..48)
+                .filter_map(|i| {
+                    let a = std::f64::consts::TAU * f64::from(i) / 48.;
+                    let east = e + a.cos() * cometa_core::demo_guide::WATCH_RADIUS;
+                    let north = n + a.sin() * cometa_core::demo_guide::WATCH_RADIUS;
+                    let up = cometa_core::demo_world::World::bundled().ground_h(east, north);
+                    let offset = [east - cam.pos[0], north - cam.pos[1], up - cam.pos[2]];
+                    let project =
+                        |axis: [f64; 3]| axis.iter().zip(offset).map(|(a, b)| a * b).sum::<f64>();
+                    let depth = project(cam.f);
+                    if depth < 0.2 {
+                        return None;
+                    }
+                    let scale = video.width() * 0.5 / (depth * pose.hfov_tan()) as f32;
+                    Some(
+                        video.center()
+                            + Vec2::new(project(cam.r) as f32, -project(cam.u) as f32) * scale,
+                    )
+                })
+                .collect::<Vec<_>>();
+            if ring.len() == 48 {
+                p.add(egui::Shape::closed_line(ring.clone(), Stroke::new(4., INK)));
+                p.add(egui::Shape::closed_line(
+                    ring,
+                    Stroke::new(
+                        2.,
+                        if g.visitor_inside(g.elapsed()) {
+                            AMB
+                        } else {
+                            ICE
+                        },
+                    ),
+                ));
+            }
+        }
+        if follow || watching {
             super::walker::draw(ui, video, &pose, g);
         } else {
             for (w, color) in [(4., INK), (2., ICE)] {
@@ -310,6 +398,7 @@ impl CometaApp {
         }
         let what = match g.task() {
             Task::Follow => "Piloto virtual",
+            Task::Watch if g.visitor_inside(g.elapsed()) => "Cruce simulado",
             Task::Watch => "Punto de observación",
             Task::Search => "Centro del barrido",
         };
@@ -321,7 +410,16 @@ impl CometaApp {
         );
         let size = label.size() + Vec2::new(16., 8.);
         let at = Rect::from_center_size(
-            c - Vec2::new(0., if follow { 0.72 * scale + 24. } else { 35. }),
+            c - Vec2::new(
+                0.,
+                if follow {
+                    0.72 * scale + 24.
+                } else if watching {
+                    1.9 * scale + 18.
+                } else {
+                    35.
+                },
+            ),
             size,
         );
         p.rect_filled(at, 5., HUD_PANEL);
@@ -341,7 +439,10 @@ impl CometaApp {
         let running = d.lesson.active();
         let run = d.lesson.run.as_ref();
         let ended = run.and_then(Guide::end);
-        let Some(task) = pending.or_else(|| run.map(Guide::task)) else {
+        let Some(task) = pending
+            .map(|(task, _)| task)
+            .or_else(|| run.map(Guide::task))
+        else {
             return;
         };
         if running {
@@ -365,7 +466,9 @@ impl CometaApp {
                 None => "Simulación local",
             }
         };
-        let detail = if pending.is_some() {
+        let detail = if let Some((Task::Search, area)) = pending {
+            format!("{} · {area}", t(name(task)))
+        } else if pending.is_some() {
             t(name(task)).to_owned()
         } else {
             let at = run.map_or(0., Guide::elapsed);
@@ -489,6 +592,9 @@ impl CometaApp {
                 | "guided-end"
                 | "guided-replay"
                 | "guided-search"
+                | "guided-search-replay"
+                | "guided-watch"
+                | "guided-watch-replay"
         ) {
             return;
         }
@@ -496,19 +602,28 @@ impl CometaApp {
         if d.reason().is_some() {
             return;
         }
-        let task = if panel == "guided-search" {
+        let task = if matches!(panel, "guided-search" | "guided-search-replay") {
             Task::Search
+        } else if panel.starts_with("guided-watch") {
+            Task::Watch
         } else {
             Task::Follow
         };
-        d.lesson.pending = Some(task);
+        d.lesson.pending = Some((task, SearchArea::default()));
         d.lesson.still = true;
         if panel == "guided-ready" {
             return;
         }
         let mut g = Guide::new(task, &d.sim);
         let cfg = DemoState::sim_config(&self.settings);
-        for _ in 0..400 {
+        let frames = if panel == "guided-search-replay" {
+            820
+        } else if panel.starts_with("guided-watch") {
+            245
+        } else {
+            400
+        };
+        for _ in 0..frames {
             let input = g.step(&d.sim, 0.025);
             d.sim.step(0.025, &input, &cfg);
             g.after_step(&d.sim);
@@ -516,6 +631,8 @@ impl CometaApp {
         *lock(&d.pose) = d.sim.pose();
         if matches!(panel, "guided-end" | "guided-replay") {
             g.finish(End::Lost);
+        } else if matches!(panel, "guided-search-replay" | "guided-watch-replay") {
+            g.finish(End::Manual);
         }
         d.lesson = Lesson {
             run: Some(g),
@@ -523,7 +640,10 @@ impl CometaApp {
             still: true,
             ..Default::default()
         };
-        if panel == "guided-replay" {
+        if matches!(
+            panel,
+            "guided-replay" | "guided-search-replay" | "guided-watch-replay"
+        ) {
             self.open_lesson_review();
         }
     }

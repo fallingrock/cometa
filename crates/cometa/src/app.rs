@@ -33,6 +33,8 @@ use crate::menu::{self, LogFilter, Tab};
 use crate::theme::{self, space, *};
 use crate::widgets::{self, lock, Kind};
 
+pub(crate) mod alerts;
+mod control;
 mod flight_deck;
 mod lesson;
 mod walker;
@@ -369,9 +371,8 @@ pub struct CometaApp {
     pub batt_new_cells: u8,
     pub batt_new_mah: u32,
     prev_airborne: bool,
-    prev_link_lost: bool,
-    prev_low_batt: bool,
-    prev_terrain_warn: bool,
+    pub(crate) alerts: alerts::AlertManager,
+    controls: control::ManualControl,
     real_flight_started: Option<Instant>,
     real_flight_min_cell_mv: Option<u32>,
     pub recorder: crate::record::Recorder,
@@ -642,9 +643,8 @@ impl CometaApp {
             batt_new_cells: 2,
             batt_new_mah: 1435,
             prev_airborne: false,
-            prev_link_lost: false,
-            prev_low_batt: false,
-            prev_terrain_warn: false,
+            alerts: Default::default(),
+            controls: Default::default(),
             real_flight_started: None,
             real_flight_min_cell_mv: None,
             recorder: crate::record::Recorder::default(),
@@ -795,7 +795,15 @@ impl CometaApp {
 
     fn pre_frame(&mut self, ctx: &egui::Context) {
         // Una confirmación de despegue no sobrevive al cambio de ventana.
-        self.window_focused = ctx.input(|i| i.viewport().focused.unwrap_or(true));
+        self.window_focused = ctx.input(|i| {
+            i.focused
+                && i.viewport().focused.unwrap_or(true)
+                && !i
+                    .events
+                    .iter()
+                    .any(|e| matches!(e, egui::Event::WindowFocused(false)))
+        });
+        self.sync_modal(ctx);
         // En la Legion, asegurar pantalla completa en el primer tick: el builder a
         // veces llega a Windows como ventana normal (recuerdo del estado anterior).
         if self.fullscreen && !self.fullscreen_applied {
@@ -986,7 +994,7 @@ impl CometaApp {
         }
         self.refresh_video_status();
         self.tick_detection();
-        let typing = ctx.egui_wants_keyboard_input();
+        let typing = ctx.text_edit_focused();
         self.drain_log();
         self.poll_gamepad(typing, ctx);
         crate::lab::discover(self);
@@ -1031,7 +1039,6 @@ impl CometaApp {
             self.rec_since = None;
         }
         self.was_recording = recording;
-        self.tick_force_hold();
         self.tick_flight_alerts_and_batteries();
         // Cierre pedido por la ventana: en vuelo se confirma.
         if ctx.input(|i| i.viewport().close_requested()) && !self.exit_ok {
@@ -1111,27 +1118,22 @@ impl CometaApp {
         }
     }
 
-    fn play_cue(&self, cue: cometa_core::audio::AlertCue) {
-        if self.settings.alert_sound {
-            cometa_core::audio::play(cue, self.settings.sound_volume);
-        }
-    }
-
     /// Dispara alertas sonoras por flanco (sin repetir) y anota automáticamente
     /// un ciclo de batería (con mínima por celda) al terminar cada vuelo real.
     fn tick_flight_alerts_and_batteries(&mut self) {
-        use cometa_core::audio::AlertCue;
-        use cometa_core::link_health::LinkQuality;
-
         let airborne = self.flying();
         let is_real = self.demo.is_none() && !self.dry;
-
-        if airborne && !self.prev_airborne {
-            self.play_cue(AlertCue::Takeoff);
-            if is_real {
-                self.real_flight_started = Some(Instant::now());
-                self.real_flight_min_cell_mv = None;
-            }
+        self.alerts.tick(
+            Instant::now(),
+            &self.snapshot,
+            &self.settings,
+            airborne,
+            self.demo.is_some(),
+            !self.map_studio.profile.warnings.is_empty(),
+        );
+        if airborne && !self.prev_airborne && is_real {
+            self.real_flight_started = Some(Instant::now());
+            self.real_flight_min_cell_mv = None;
         }
         if airborne && is_real && self.real_flight_started.is_some() {
             if let Some(b) = self.snapshot.batt {
@@ -1154,7 +1156,6 @@ impl CometaApp {
             }
         }
         if !airborne && self.prev_airborne {
-            self.play_cue(AlertCue::Landing);
             if let Some(started) = self.real_flight_started.take() {
                 let min_mv = self.real_flight_min_cell_mv.take();
                 if started.elapsed() >= Duration::from_secs(5) {
@@ -1168,33 +1169,6 @@ impl CometaApp {
             }
         }
         self.prev_airborne = airborne;
-
-        let link_lost = self.demo.is_none()
-            && matches!(self.snapshot.stage, Stage::Live | Stage::Error)
-            && self
-                .snapshot
-                .link_health
-                .as_ref()
-                .is_some_and(|h| h.quality == LinkQuality::Poor);
-        if link_lost && !self.prev_link_lost {
-            self.play_cue(AlertCue::LinkLost);
-        }
-        self.prev_link_lost = link_lost;
-
-        let low_batt = self
-            .snapshot
-            .batt
-            .is_some_and(|b| b.soc > 0 && b.soc <= self.settings.batt_land_soc.saturating_add(5));
-        if low_batt && !self.prev_low_batt {
-            self.play_cue(AlertCue::LowBattery);
-        }
-        self.prev_low_batt = low_batt;
-
-        let terrain_warn = !self.map_studio.profile.warnings.is_empty();
-        if terrain_warn && !self.prev_terrain_warn {
-            self.play_cue(AlertCue::Terrain);
-        }
-        self.prev_terrain_warn = terrain_warn;
     }
 
     fn drain_log(&mut self) {
@@ -1365,6 +1339,12 @@ impl CometaApp {
             if pressed & XINPUT_B != 0 {
                 inject_key(ctx, egui::Key::Escape);
             }
+            return;
+        }
+        // Map Studio owns its navigation. Do not replay D-pad events or
+        // interpret a map button as a camera or flight action on return.
+        if self.map_studio.open || !self.window_focused {
+            let _ = self.controller.drain_dpad();
             return;
         }
         // Con el banco a la vista o conectado, el mando es del banco: ningún
@@ -1607,7 +1587,11 @@ impl CometaApp {
                 progress = progress.max((now - t0).as_secs_f64());
             }
         }
-        progress = progress.max(self.snapshot.back_hold.clamp(0.0, 1.0));
+        // The real driver executes Back itself. Only the simulator needs
+        // the UI to perform it. The HUD still shows the physical hold.
+        if self.demo.is_some() {
+            progress = progress.max(self.snapshot.back_hold.clamp(0.0, 1.0));
+        }
         if progress >= 1.0 && !self.f_fired {
             self.f_fired = true;
             self.force_btn_hold = None;
@@ -2000,7 +1984,7 @@ impl CometaApp {
                 );
                 return;
             }
-            if consent.keyboard && self.key_axes != [0.0; 5] {
+            if consent.keyboard && (self.controls.held || self.key_axes != [0.0; 5]) {
                 self.toast(
                     "Suelta las teclas de vuelo y vuelve a intentarlo",
                     Tone::Warn,
@@ -2585,10 +2569,18 @@ impl CometaApp {
                 }
             }
         }
+        if let Some(tx) = s.control_tx {
+            out.push(format!("manual_now local={:?} attempts={} sent={} dropped={} errors={} neutral_retries={} execution=unknown",
+                tx.last,tx.attempts,tx.sent,tx.dropped,tx.errors,tx.neutral_retries));
+        }
+        out.extend(self.controls.diagnostics(self.started));
+        out.extend(self.alerts.diagnostics(self.started));
         out.join("\n")
     }
 
     pub fn clear_log(&mut self) {
+        self.controls.clear_history();
+        self.alerts.clear_history();
         self.controller.log.buffer.clear();
         self.log_lines.clear();
         self.log_counts = (0, 0);
@@ -2647,6 +2639,10 @@ impl CometaApp {
         danger: bool,
         action: ConfirmAction,
     ) {
+        // The map takes over the central panel and cannot render confirmations.
+        self.map_studio.open = false;
+        self.f_hold = None;
+        self.force_btn_hold = None;
         self.confirm = Some(Confirm {
             title: title.into(),
             text: text.into(),
@@ -2749,6 +2745,11 @@ impl CometaApp {
     }
 
     fn handle_keys(&mut self, ctx: &egui::Context) {
+        self.sample_keys(ctx);
+        if !self.window_focused || ctx.input(|i| !i.focused) {
+            self.key_axes = [0.; 5];
+            return;
+        }
         // The pause panel owns input, including Tab for focus traversal.
         // Handle its shortcuts even if a button already has keyboard focus.
         if self.demo.is_some() && self.demo_paused && !self.menu_open && self.confirm.is_none() {
@@ -2787,7 +2788,7 @@ impl CometaApp {
         }
         // El diálogo de despegue no tiene campos de texto. Un botón con
         // foco no debe impedir verificar el teclado ni cancelar con Esc.
-        let typing = ctx.egui_wants_keyboard_input()
+        let typing = ctx.text_edit_focused()
             && !matches!(
                 self.confirm.as_ref().map(|c| &c.action),
                 Some(ConfirmAction::Takeoff { .. })
@@ -2796,6 +2797,11 @@ impl CometaApp {
             self.key_axes = [0.0; 5];
             return;
         }
+        let fresh = |key, mods| {
+            ctx.input(|i|i.events.iter().any(|e|matches!(e,
+            egui::Event::Key{key:k,pressed:true,repeat:false,modifiers,..} if *k==key && *modifiers==mods
+        )))
+        };
         let (down, actions) = ctx.input(|i| {
             let mut actions: Vec<egui::Key> = Vec::new();
             for k in [
@@ -2824,13 +2830,44 @@ impl CometaApp {
                 egui::Key::Num2,
                 egui::Key::Num3,
             ] {
-                if i.key_pressed(k) {
+                if i.events.iter().any(|e|matches!(e,
+                    egui::Event::Key{key,pressed:true,repeat:false,modifiers,..} if *key==k && modifiers.is_none()
+                )) {
                     actions.push(k);
                 }
             }
             (i.keys_down.clone(), actions)
         });
-        self.key_axes = format::keyboard_axes(&down);
+        self.key_axes = if ctx.input(|i| i.modifiers.is_none()) {
+            format::keyboard_axes(&down)
+        } else {
+            [0.; 5]
+        };
+        // In the cockpit these keys already belong to the pilot. Let Tab and
+        // the cursor keys navigate normally in menus, dialogs and editors.
+        if !self.menu_open
+            && self.confirm.is_none()
+            && !self.map_studio.open
+            && (self.demo.is_some() || format::in_link(self.snapshot.stage))
+        {
+            let navigation = ctx.input_mut(|i| {
+                let mut consumed = i.consume_key(egui::Modifiers::NONE, egui::Key::Tab);
+                if self.demo.is_some() || format::neo_keyboard(&self.snapshot) {
+                    for key in [
+                        egui::Key::ArrowUp,
+                        egui::Key::ArrowDown,
+                        egui::Key::ArrowRight,
+                        egui::Key::ArrowLeft,
+                    ] {
+                        consumed |= i.consume_key(egui::Modifiers::NONE, key);
+                    }
+                }
+                consumed
+            });
+            if navigation {
+                ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+            }
+        }
         for key in actions {
             match key {
                 egui::Key::Escape => {
@@ -2867,13 +2904,6 @@ impl CometaApp {
                 // ahí, y un despegue o un cambio de SPORT no deben salir de un
                 // toque perdido. L y mantener F (aterrizar) siguen activas.
                 egui::Key::T if self.window_focused && !self.menu_open && !self.map_studio.open => {
-                    let fresh = ctx.input(|i| i.events.iter().any(|e| matches!(e,
-                        egui::Event::Key { key: egui::Key::T, pressed: true, repeat: false, modifiers, .. }
-                        if modifiers.is_none()
-                    )));
-                    if !fresh {
-                        continue;
-                    }
                     if self.confirm.is_none() {
                         self.takeoff();
                     }
@@ -2887,7 +2917,7 @@ impl CometaApp {
                         ..
                     }) = &mut self.confirm
                     {
-                        if consent.keyboard && self.key_axes == [0.0; 5] {
+                        if consent.keyboard && !self.controls.held && self.key_axes == [0.0; 5] {
                             *keyboard_verified = true;
                             *text = text.replace(KEYBOARD_CHECK, "Teclado verificado");
                         }
@@ -2966,7 +2996,11 @@ impl CometaApp {
                         self.settings_query.clear();
                     }
                 }
-                egui::Key::Tab if self.confirm.is_none() && !self.menu_open => self.toggle_sport(),
+                egui::Key::Tab
+                    if self.confirm.is_none() && !self.menu_open && !self.map_studio.open =>
+                {
+                    self.toggle_sport()
+                }
                 egui::Key::F9 if self.confirm.is_none() => self.toggle_demo(ctx),
                 egui::Key::F8 if self.confirm.is_none() => {
                     self.set_immersive(ctx, !self.immersive || self.menu_open);
@@ -2977,21 +3011,22 @@ impl CometaApp {
         }
         if self.confirm.is_none()
             && !self.map_studio.open
-            && ctx.input(|i| i.modifiers.shift_only() && i.key_pressed(egui::Key::E))
+            && fresh(egui::Key::E, egui::Modifiers::SHIFT)
         {
             self.show_settings(menu::SettingsPage::Stream);
             self.key_axes = [0.; 5];
         }
         // Shift+M abre/cierra el Estudio de Mapas a pantalla completa.
-        if !typing
-            && self.confirm.is_none()
-            && ctx.input(|i| i.modifiers.shift && i.key_pressed(egui::Key::M))
-        {
+        if !typing && self.confirm.is_none() && fresh(egui::Key::M, egui::Modifiers::SHIFT) {
             self.map_studio.toggle();
         }
         // ATERRIZAR YA con F: mantener 1 s.
-        if down.contains(&egui::Key::F) {
-            if self.f_hold.is_none() && !self.f_fired {
+        if down.contains(&egui::Key::F)
+            && self.confirm.is_none()
+            && self.can_land()
+            && ctx.input(|i| i.modifiers.is_none())
+        {
+            if !self.f_fired && fresh(egui::Key::F, egui::Modifiers::NONE) {
                 self.f_hold = Some(Instant::now());
             }
         } else {
@@ -3004,23 +3039,6 @@ impl CometaApp {
             if self.snapshot.back_hold <= 0.0 && !ctx.input(|i| i.pointer.any_down()) {
                 self.f_fired = false;
             }
-        }
-    }
-
-    fn write_keyboard(&mut self, ctx: &egui::Context) {
-        let typing = ctx.egui_wants_keyboard_input();
-        let axes = if typing
-            || !self.window_focused
-            || self.menu_open
-            || self.map_studio.open
-            || self.confirm.is_some()
-        {
-            [0.0; 5]
-        } else {
-            ctx.input(|i| format::keyboard_axes(&i.keys_down))
-        };
-        if let Some(shared) = self.controller.shared() {
-            shared.keyboard.set(axes);
         }
     }
 
@@ -3229,7 +3247,7 @@ impl CometaApp {
             }
         }
         if new_count > 0 {
-            self.play_cue(cometa_core::audio::AlertCue::Fauna);
+            self.alerts.fauna(Instant::now(), &self.settings);
             self.toast(
                 format!(
                     "VISIÓN: {new_count} {} · foto guardada",
@@ -5617,6 +5635,13 @@ impl CometaApp {
             warning.clone_from(&self.snapshot.takeoff_refusal);
             tone = Tone::Warn;
         }
+        let control_alert = self.control_warning();
+        if warning.is_empty() || warning == "TECLADO · WASD y flechas · L para aterrizar" {
+            if let Some((reason, level)) = control_alert {
+                warning = format!("{} · F3", crate::i18n::t(reason));
+                tone = level;
+            }
+        }
         if lost {
             if let Some(line) = crate::minimap::lost_line(self) {
                 warning.push('\n');
@@ -5636,7 +5661,20 @@ impl CometaApp {
                 content.min.y = band.bottom() + SPACE_1;
             }
         }
-        if let Some((text, tone)) = self.current_toast() {
+        // Sound receipts live in F3. Do not shrink an open panel or
+        // cover the simulator controls with a second, transient label.
+        let cue = if self.menu_open || self.demo.is_some() || self.confirm.is_some() {
+            None
+        } else {
+            self.alerts.recent(Instant::now())
+        };
+        let secondary =
+            control_alert.filter(|(reason, _)| !warning.contains(crate::i18n::t(reason)));
+        let notice = self.current_toast().or_else(|| {
+            let (label, level) = secondary.or_else(|| cue.map(|label| (label, Tone::Info)))?;
+            Some((format!("{} · F3", crate::i18n::t(label)), level))
+        });
+        if let Some((text, tone)) = notice {
             let mut zone = content;
             if !wide && !overlay {
                 zone.max.y -= CONTROL_H + SPACE_2;
@@ -6274,6 +6312,7 @@ impl eframe::App for CometaApp {
             self.toast(crate::i18n::t(error).to_owned(), Tone::Warn);
         }
         if self.show_startup_update(ui) {
+            self.write_keyboard(&ctx);
             self.controller.set_ui_modal(true);
             self.key_axes = [0.0; 5];
             // The updater runs on a worker without an egui wakeup handle.
@@ -6282,10 +6321,10 @@ impl eframe::App for CometaApp {
         }
         // El mando no debe ejecutar Y/B/Vista mientras haya un diálogo o el
         // menú abierto: el piloto está respondiendo a algo.
-        self.controller
-            .set_ui_modal(self.confirm.is_some() || self.menu_open || self.map_studio.open);
+        self.sync_modal(&ctx);
         let stream_was_open = self.in_stream_settings();
         self.handle_keys(&ctx);
+        self.sync_modal(&ctx);
         if self.menu_open || self.demo_paused || self.map_studio.open || self.confirm.is_some() {
             self.stop_lesson(LessonEnd::Stopped);
         }
@@ -6295,7 +6334,6 @@ impl eframe::App for CometaApp {
         if !self.player_visible() {
             self.player.suspend();
         }
-        self.write_keyboard(&ctx);
         let deck_visible =
             !self.menu_open && !self.immersive && !self.map_studio.open && !self.at_start();
         egui::CentralPanel::default()
@@ -6338,6 +6376,13 @@ impl eframe::App for CometaApp {
                 video.painter().rect_filled(deck.video, 0., G0);
                 self.draw_center(&mut video, frame, deck.video);
             });
+        // Commit once, after pointer-driven dialogs and editor focus have
+        // settled. A released F must never fire from the preceding pass.
+        self.write_keyboard(&ctx);
+        if self.map_studio.open || self.menu_open || !ctx.input(|i| i.pointer.primary_down()) {
+            self.force_btn_hold = None;
+        }
+        self.tick_force_hold();
         if stream_was_open && !self.in_stream_settings() {
             self.stream.leave();
         }
@@ -6643,6 +6688,7 @@ pub(crate) fn isolated_home() -> PathBuf {
 
 #[cfg(test)]
 pub(crate) mod interaction {
+    mod controls;
     mod lessons;
     use super::*;
     use crate::record;

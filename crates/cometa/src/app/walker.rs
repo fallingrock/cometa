@@ -91,11 +91,18 @@ fn garment(mesh: &mut Mesh, project: &impl Fn(Point) -> Pos2, rgb: [u8; 3], ring
 }
 
 pub(super) fn draw(ui: &Ui, video: Rect, pose: &Pose, guide: &Guide) {
-    if guide.task() != Task::Follow || guide.end().is_some() || !ui.is_rect_visible(video) {
+    if guide.end().is_some() || !ui.is_rect_visible(video) {
         return;
     }
     let world = World::bundled();
-    let [e, n] = guide.target();
+    let [e, n] = match guide.task() {
+        Task::Follow => guide.target(),
+        Task::Watch => match guide.visitor_at(guide.elapsed()) {
+            Some(v) => v,
+            None => return,
+        },
+        Task::Search => return,
+    };
     let ground = world.ground_h(e, n);
     let cam = Camera {
         view: View::new(pose),
@@ -116,7 +123,7 @@ pub(super) fn draw(ui: &Ui, video: Rect, pose: &Pose, guide: &Guide) {
     let painter = ui.painter_at(video);
     let samples = guide.samples();
     let prev = match samples {
-        [.., previous, _] => previous.target,
+        [.., previous, _] => guide.visitor_at(previous.t).unwrap_or(previous.target),
         _ => [pose.e, pose.n],
     };
     let (s, c) = (e - prev[0]).atan2(n - prev[1]).sin_cos();
@@ -289,7 +296,7 @@ pub(super) fn draw(ui: &Ui, video: Rect, pose: &Pose, guide: &Guide) {
 }
 
 #[test]
-fn hiker_uses_the_scene_camera_only_during_follow() {
+fn hiker_uses_the_scene_camera_during_follow_and_the_scripted_crossing() {
     use cometa_core::{demo::demo_snapshot, demo_guide::End, demo_sim::Sim};
 
     let mut sim = Sim::with_world(&demo_snapshot(), World::bundled());
@@ -316,7 +323,25 @@ fn hiker_uses_the_scene_camera_only_during_follow() {
     assert!(!painted(&guide, &behind));
     guide.finish(End::Lost);
     assert!(!painted(&guide, &pose));
-    for task in [Task::Watch, Task::Search] {
-        assert!(!painted(&Guide::new(task, &sim), &pose));
+    assert!(!painted(&Guide::new(Task::Search, &sim), &pose));
+    let mut watch = Guide::new(Task::Watch, &sim);
+    for _ in 0..280 {
+        let input = watch.step(&sim, 0.025);
+        sim.step(
+            0.025,
+            &input,
+            &cometa_core::demo_sim::SimConfig {
+                gain: 0.6,
+                batt_land_soc: 20,
+                geofence_alt_m: 60.,
+                geofence_dist_m: 60.,
+                geofence_land: false,
+            },
+        );
+        watch.after_step(&sim);
     }
+    assert!(watch.visitor_inside(watch.elapsed()));
+    assert!(painted(&watch, &sim.pose()));
+    watch.finish(End::Manual);
+    assert!(!painted(&watch, &sim.pose()));
 }

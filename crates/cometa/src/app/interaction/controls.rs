@@ -1,0 +1,321 @@
+//! Exercise the real egui focus manager and the local keyboard mailbox.
+//! The session has no worker, radio, controller or transport.
+use super::*;
+
+fn manual() -> (CometaApp, egui::Context) {
+    use cometa_core::{
+        session::{Session, SessionConfig},
+        sticks::NullSticks,
+    };
+    let (mut app, ctx) = isolated_app();
+    let session = Session::new(SessionConfig::new(
+        app.controller.log.clone(),
+        Arc::new(NullSticks),
+    ));
+    let shared = session.shared();
+    app.controller.shared = Some(shared.clone());
+    app.controller.session = Some(Box::new(session));
+    app.snapshot = cometa_core::demo::demo_snapshot();
+    app.snapshot.pad_connected = false;
+    app.set_dry(false);
+    *lock(&shared.snapshot) = app.snapshot.clone();
+    (app, ctx)
+}
+
+fn frame(
+    app: &mut CometaApp,
+    ctx: &egui::Context,
+    events: &[(Key, bool)],
+    focus: Option<bool>,
+) -> f64 {
+    let events = events
+        .iter()
+        .map(|&(key, pressed)| Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        })
+        .collect();
+    let mut output = ctx.run_ui(
+        RawInput {
+            events,
+            ..Default::default()
+        },
+        |ui| {
+            app.handle_keys(ui.ctx());
+            let button = widgets::pill_button(ui, "Registro", Kind::Normal, true);
+            let text = ui.text_edit_singleline(&mut String::new());
+            match focus {
+                Some(true) => text.request_focus(),
+                Some(false) => button.request_focus(),
+                None => {}
+            }
+            app.write_keyboard(ui.ctx());
+        },
+    );
+    output.textures_delta.clear();
+    app.controller.shared().unwrap().keyboard.read()[2]
+}
+
+#[test]
+fn same_direction_after_a_button_takes_focus() {
+    let (mut app, ctx) = manual();
+    frame(&mut app, &ctx, &[], None);
+    assert_eq!(frame(&mut app, &ctx, &[(Key::ArrowRight, true)], None), 1.);
+    assert_eq!(
+        frame(&mut app, &ctx, &[(Key::ArrowRight, false)], Some(false)),
+        0.
+    );
+    assert!(ctx.egui_wants_keyboard_input());
+    assert_eq!(frame(&mut app, &ctx, &[(Key::ArrowRight, true)], None), 1.);
+    assert_eq!(frame(&mut app, &ctx, &[], None), 1.);
+}
+
+#[test]
+fn held_direction_never_restarts_on_return() {
+    for case in 0..6 {
+        let (mut app, ctx) = manual();
+        frame(&mut app, &ctx, &[], None);
+        assert_eq!(frame(&mut app, &ctx, &[(Key::ArrowRight, true)], None), 1.);
+        match case {
+            0 => app.menu_open = true,
+            1 => app.window_focused = false,
+            2 => app.map_studio.open = true,
+            3 => app.snapshot.pad_connected = true,
+            4 => app.snapshot.authority = None,
+            _ => {
+                frame(&mut app, &ctx, &[], Some(true));
+            }
+        }
+        assert_eq!(frame(&mut app, &ctx, &[], None), 0., "during {case}");
+        app.menu_open = false;
+        app.map_studio.open = false;
+        app.window_focused = true;
+        app.snapshot.pad_connected = false;
+        app.snapshot.authority = cometa_core::demo::demo_snapshot().authority;
+        ctx.memory_mut(|m| m.stop_text_input());
+        assert_eq!(frame(&mut app, &ctx, &[], None), 0., "after {case}");
+        assert_eq!(frame(&mut app, &ctx, &[(Key::ArrowRight, false)], None), 0.);
+        assert_eq!(frame(&mut app, &ctx, &[(Key::ArrowRight, true)], None), 1.);
+    }
+}
+
+#[test]
+fn tab_is_one_action_and_does_not_steal_the_next_flight_key() {
+    let (mut app, ctx) = manual();
+    frame(&mut app, &ctx, &[], None);
+    let shared = app.controller.shared().unwrap();
+    let sport = || lock(&shared.controls).sport_mode;
+    let before = sport();
+    frame(&mut app, &ctx, &[(Key::Tab, true)], None);
+    assert_ne!(before, sport());
+    frame(&mut app, &ctx, &[(Key::Tab, true)], None);
+    assert_ne!(before, sport(), "auto-repeat toggled SPORT");
+    assert_eq!(
+        frame(
+            &mut app,
+            &ctx,
+            &[(Key::Tab, false), (Key::ArrowRight, true)],
+            None
+        ),
+        1.
+    );
+    app.map_studio.open = true;
+    frame(&mut app, &ctx, &[(Key::Tab, true)], None);
+    assert_ne!(before, sport(), "Tab changed SPORT on the map");
+    assert!(lock(&shared.controls).ui_modal);
+    app.open_confirm("Exit", "", "", true, ConfirmAction::ExitInFlight);
+    assert!(!app.map_studio.open);
+    assert_eq!(frame(&mut app, &ctx, &[(Key::Escape, true)], None), 0.);
+    assert!(app.confirm.is_none());
+}
+
+#[test]
+fn held_force_key_cannot_outlive_focus_release_or_a_dialog() {
+    for case in 0..4 {
+        let (mut app, ctx) = manual();
+        frame(&mut app, &ctx, &[], None);
+        frame(&mut app, &ctx, &[(Key::F, true)], None);
+        assert!(app.f_hold.is_some());
+        app.f_hold = Some(Instant::now() - Duration::from_secs(2));
+        match case {
+            0 => app.window_focused = false,
+            1 => app.open_confirm("Exit", "", "", true, ConfirmAction::ExitInFlight),
+            2 => {
+                frame(&mut app, &ctx, &[(Key::F, false)], None);
+            }
+            _ => {
+                app.snapshot.back_hold = 1.;
+                frame(&mut app, &ctx, &[(Key::F, false)], None);
+            }
+        }
+        frame(&mut app, &ctx, &[], None);
+        app.tick_force_hold();
+        assert!(app.f_hold.is_none() && !app.f_fired);
+        app.window_focused = true;
+        app.confirm = None;
+        frame(&mut app, &ctx, &[], None);
+        assert!(app.f_hold.is_none());
+        assert!(lock(&app.controller.shared().unwrap().controls)
+            .pending
+            .is_empty());
+    }
+}
+
+#[test]
+fn opposing_keys_are_not_equivalent_to_releasing_the_controls() {
+    let (mut app, ctx) = manual();
+    let osd = app.snapshot.osd.as_mut().unwrap();
+    osd.motor_on = false;
+    osd.in_air = false;
+    app.snapshot.batt.as_mut().unwrap().soc = 75;
+    frame(&mut app, &ctx, &[], None);
+    frame(
+        &mut app,
+        &ctx,
+        &[(Key::W, true), (Key::S, true), (Key::T, true)],
+        None,
+    );
+    assert_eq!(app.key_axes, [0.; 5]);
+    assert!(app.controls.held);
+    assert!(!matches!(
+        app.confirm.as_ref().map(|c| &c.action),
+        Some(ConfirmAction::Takeoff {
+            keyboard_verified: true,
+            ..
+        })
+    ));
+    assert!(lock(&app.controller.shared().unwrap().controls)
+        .pending
+        .is_empty());
+}
+
+#[test]
+fn trace_is_bounded_redacted_and_distinguishes_video_from_a_send() {
+    use cometa_core::session::{ControlTx, StickSend};
+    let (mut app, ctx) = manual();
+    app.snapshot.serial_hex = "PRIVATE_SERIAL".into();
+    app.psk = "PRIVATE_KEY".into();
+    app.snapshot.status_text = "sensitive text".into();
+    app.last_frame_at = Some(Instant::now());
+    app.snapshot.control_tx = Some(ControlTx {
+        attempts: 7,
+        sent: 6,
+        dropped: 1,
+        last: StickSend::WindowFull,
+        ..Default::default()
+    });
+    frame(&mut app, &ctx, &[], None);
+    frame(&mut app, &ctx, &[], None);
+    assert_eq!(app.control_warning().unwrap().0, "Cola de envío llena");
+    app.alerts.test(Instant::now(), false, 0.);
+    let text = app.diagnostics_text();
+    assert_eq!(
+        text.lines().filter(|l| l.starts_with("control +")).count(),
+        1
+    );
+    for expected in [
+        "audio +",
+        "local=WindowFull",
+        "attempts=7 sent=6 dropped=1",
+        "execution=unknown",
+        "frame_ms=",
+        "osd_ms=",
+        "transport_progress_ms=-",
+    ] {
+        assert!(text.contains(expected), "{expected}");
+    }
+    for secret in ["PRIVATE", "sensitive", "ArrowRight"] {
+        assert!(!text.contains(secret));
+    }
+    app.snapshot.control_tx.as_mut().unwrap().last = StickSend::Sent;
+    app.snapshot.authority = None;
+    assert_eq!(app.control_warning().unwrap().0, "Control sin confirmar");
+    for i in 0..150 {
+        app.window_focused = i % 2 == 0;
+        app.write_keyboard(&ctx);
+    }
+    assert_eq!(app.controls.diagnostics(app.started).len(), 128);
+    app.clear_log();
+    assert!(
+        app.controls.diagnostics(app.started).is_empty() && app.alerts.history().next().is_none()
+    );
+}
+
+#[test]
+fn footer_and_visor_never_display_old_axes_as_a_fresh_send() {
+    use cometa_core::session::{ControlTx, StickSend, KEYBOARD_STALE};
+    let (mut app, ctx) = manual();
+    frame(&mut app, &ctx, &[], None);
+    app.snapshot.last_sticks[0] += 330;
+    let now = Instant::now();
+    for (last, sent_at, expected) in [
+        (StickSend::WindowFull, Some(now), "Cola de envío llena"),
+        (StickSend::IoError, Some(now), "Error de envío"),
+        (StickSend::Idle, None, "Sin envío"),
+        (
+            StickSend::Sent,
+            Some(now - KEYBOARD_STALE - Duration::from_millis(1)),
+            "Control sin confirmar",
+        ),
+        (StickSend::Sent, Some(now), "Envío local"),
+    ] {
+        app.snapshot.control_tx = Some(ControlTx {
+            last,
+            sent_at,
+            ..Default::default()
+        });
+        let (axes, _, (label, tone)) =
+            format::sticks_view(Some(&app.snapshot), None, [1.; 5], false);
+        assert_eq!(label, expected);
+        if label == "Envío local" {
+            assert_eq!(axes[2], 0.5);
+            assert!(app.control_warning().is_none());
+        } else {
+            assert_eq!(tone, Tone::Warn);
+            assert_eq!(axes, [0.; 4]);
+            if last != StickSend::Idle {
+                assert_eq!(app.control_warning().unwrap().0, label);
+            }
+        }
+    }
+}
+
+#[test]
+fn opening_f3_keeps_the_send_failure_and_the_menu_gate_visible_together() {
+    use crate::{i18n::t, studio::checks::Canvas};
+    use cometa_core::session::{ControlTx, StickSend};
+    let (mut app, ctx) = manual();
+    app.menu_open = true;
+    app.snapshot.control_tx = Some(ControlTx {
+        attempts: 7,
+        sent: 6,
+        dropped: 1,
+        last: StickSend::WindowFull,
+        ..Default::default()
+    });
+    frame(&mut app, &ctx, &[], None);
+    for width in [732., 998.] {
+        let canvas = Canvas::new(width);
+        canvas.click("Control y avisos", |ui| {
+            app.draw_control_history(ui);
+        });
+        let rows = canvas.render(vec![], |ui| {
+            assert!(app.draw_control_history(ui));
+        });
+        assert!(rows
+            .iter()
+            .any(|(s, _)| s.contains(t("Cola de envío llena")) && s.contains(t("Menú abierto"))));
+        assert!(rows
+            .iter()
+            .any(|(s, _)| s.contains(t("El envío local no confirma la respuesta del dron."))));
+        canvas.click("Volver al registro", |ui| {
+            app.draw_control_history(ui);
+        });
+        canvas.render(vec![], |ui| {
+            assert!(!app.draw_control_history(ui));
+        });
+    }
+}
