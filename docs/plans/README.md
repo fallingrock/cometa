@@ -4,6 +4,8 @@
 
 Este documento fija el orden de ejecución y sustituye las recomendaciones incompatibles de las revisiones anteriores. Las valoraciones y referencias de línea corresponden a la revisión inicial. La aplicación publicada conserva su comportamiento.
 
+**Prioridad inmediata · [P0 de control manual por teclado](#p0-control-manual-por-teclado).** Incidencia abierta, pendiente de reproducción. Investigar antes de ampliar Autopilot. La próxima candidata pública requiere una resolución o una mitigación verificada para el recorrido afectado.
+
 ### Seguimiento de la implementación local
 
 - **Recorrido disponible en desarrollo.** [Preparación, visor y repetición](../grafito-salida.md) comparten el estado de la sesión simulada. La confirmación usa dos acciones. La traza se conserva en memoria y se descarta al salir. F10 con equipo conectado ofrece observación y acceso a F2.
@@ -112,6 +114,19 @@ Valoración editorial sobre diez. Las notas orientan la inversión y carecen de 
 
 ## 4. Sistema
 
+### P0 Control manual por teclado
+
+**Informe de campo del 15 de diciembre de 2026.** Según el piloto, la conexión y el vídeo funcionaron al principio. Despegó y pudo desplazarse a la derecha con el teclado. Después, la interfaz seguía reaccionando a las teclas, pero el dron dejó de responder. También oyó pitidos periódicos que atribuyó a la aplicación. Se desconoce si coincidieron con el fallo, si el vídeo siguió en directo o cómo terminó la sesión. La expresión «última versión» no identifica la compilación, el equipo ni el sistema operativo. No hay evidencia que vincule este caso a Autopilot o al incidente anterior de vídeo HEVC.
+
+**Qué recuperar sin repetir el vuelo.** Si existen, solicitar el diagnóstico de F3 guardado en esa sesión, versión exacta y procedencia de la descarga, sistema, modelo y firmware, tipo de enlace, mandos conectados, momento aproximado del último movimiento y avisos visibles. Preguntar por la cadencia del sonido y cómo se recuperó el control. Conservar solo datos depurados. Excluir la captura personal, el nombre de usuario y el registro completo.
+
+**Qué comprobar en el código.** En la ruta del Neo, si resulta ser el modelo afectado, [el visor](../../crates/cometa/src/format.rs#L549) puede representar entradas locales o `last_sticks`. El [motor](../../crates/core/src/drivers/neo.rs#L2294) actualiza ese valor antes de intentar el envío. El movimiento de un indicador no acredita recepción ni ejecución. El [aviso de enlace](../../crates/cometa/src/app.rs#L1172) se solicita al entrar en calidad deficiente, un estado que también puede provocar la [degradación de vídeo](../../crates/core/src/link_health.rs#L104). Investigar los pitidos por separado hasta poder correlacionarlos.
+
+1. **Diagnóstico.** Ampliar el [resumen de F3](../../crates/cometa/src/app.rs#L2513) con una cronología circular local de eventos y tiempo monotónico relativo. Distinguir entrada de vuelo activa o neutra, foco, menú o diálogo, fuente elegida, antigüedad de la muestra, motivo de bloqueo, autoridad, intento y resultado local del envío. Separar respuesta verificable del equipo, antigüedad de telemetría y último fotograma nuevo. Registrar solo transiciones y contadores, sin pulsaciones literales, texto, identificadores ni coordenadas.
+2. **Avisos.** Anotar tipo, causa y momento de cada aviso solicitado, suprimido o entregado al sistema de audio. Mostrar el motivo en cabina y F8, con acceso al evento en F3. Comparar la cadencia con cambios de enlace, batería, terreno y avisos de visión. Si no coincide ninguna solicitud, comprobar otras fuentes de sonido. Conservar las alertas críticas.
+3. **Reproducción local.** Usar un receptor simulado y un emisor de audio de prueba. Empezar con una entrada lateral aceptada, soltarla y repetirla. Variar por separado pérdida y retorno del foco, captura de texto, menús, cambio de mando, entrada caducada, saturación del vídeo y pérdida de autoridad o de respuesta con vídeo fluido. Comparar un estado de alerta continuo con uno intermitente. Repetir en macOS y Windows con la compilación afectada y la candidata. La demo 3D por sí sola no recorre el transporte real ni reproduce todos los avisos.
+4. **Criterio de cierre.** Identificar el primer punto de divergencia o documentar el alcance incierto y una mitigación verificada. Exigir una prueba de regresión que falle antes del arreglo, trazas comparables y revisión independiente. Ante una interrupción verificable, indicar el motivo y la fuente efectiva. Si falta evidencia, mostrar «Control sin confirmar». Cero órdenes antiguas al recuperar foco o enlace y cero indicaciones falsas de control recuperado. Mantener el caso abierto si solo se logra reproducir el pitido.
+
 ### Separar intención, permiso y ejecución
 
 1. **Contexto.** Una sesión identifica origen simulado o físico, vehículo, versión, perfil, modo y dispositivo. Al reconectar o cambiar cualquiera de ellos se invalida la autorización previa. Las [capacidades existentes](../../crates/core/src/driver.rs#L22) describen funciones generales. Añadir una evaluación específica por tarea con resultado, motivo y evidencia.
@@ -133,6 +148,7 @@ Cada fase termina con una demostración reproducible, un responsable de validaci
 
 | Orden | Responsable y trabajo | Condición para avanzar |
 | --- | --- | --- |
+| A0 · Control manual | Interfaz, núcleo y calidad. Investigar el [informe del teclado](#p0-control-manual-por-teclado) y correlacionar el audio por separado. | Reproducción local documentada o incertidumbre acotada. Exigir corrección o mitigación verificada antes de D. |
 | A · Base | Calidad y núcleo. Congelar el comportamiento de 1.3.0 con capturas, pruebas de entradas y trazas sintéticas. Abrir en paralelo la auditoría MAVLink aislada. | Detectar cualquier nueva escritura de vuelo desde F10. Reproducir los cinco errores de interacción de la sección 7. |
 | B · Primer recorrido | Interfaz y simulación. Una misión, «Sígueme», desde F10 hasta F9 y F4. | Se completa sin red ni modelos, se puede interrumpir y se reproduce la causa de la interrupción. Ninguna salida al hardware. |
 | C · Utilidad sin pilotaje automático | Visión y mapas. Solo lectura, avisos de «Vigilar», «Buscar» en simulación, huecos de cobertura, almacenamiento y borrado. | Medir falsos avisos y pérdidas por escena con material etiquetado. Ninguna alerta genera movimiento. Datos ausentes y modelos sin instalar tienen una salida clara. |
@@ -156,6 +172,8 @@ Los siguientes números son **objetivos propuestos**, pendientes de medición. N
 
 | Comprobación | Criterio y evidencia |
 | --- | --- |
+| Teclado y vídeo independientes | Comparar vídeo fluido sin respuesta del receptor simulado y vídeo congelado con recepción intacta. Contrastar cabina, F8 y F3 con la traza del receptor. Los indicadores deben distinguir entrada, envío local y respuesta desconocida. |
+| Pitidos periódicos | Con reloj y audio simulados, verificar que una alerta de enlace sostenida no se repite en cada fotograma. Correlacionar cada reaparición con su transición y motivo. Probar también el fallo de teclado sin sonido y el sonido con control intacto. |
 | Aislamiento | Cero órdenes de movimiento, armado, cambio de modo o misión procedentes del ensayo o de la asistencia. Verificar con receptores sintéticos y comprobación de dependencias. |
 | Fallos combinados | Al menos 10 000 secuencias con semilla, incluyendo pérdida de foco, cambio de dispositivo, otro vehículo, reloj alterado, telemetría vieja, vídeo congelado, orden atrasada y cierre abrupto. Cero reanudaciones espontáneas, cruces de sesión o estados falsos de control confirmado. Archivar cada contraejemplo. |
 | Intervención | Medir desde la entrada observable hasta retirar la propuesta local. Objetivo p99 ≤ 100 ms bajo carga. Publicar p50, p95, p99, máximo y eventos sin respuesta. Medir aparte recepción por el controlador y recuperación física efectiva. El tiempo local jamás demuestra el segundo tramo. |
