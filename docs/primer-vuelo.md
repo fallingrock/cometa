@@ -1,6 +1,6 @@
 # Primer vuelo y seguridad
 
-Guía de seguridad y de primer vuelo de Cometa. Describe lo que hace el código, no lo que se desearía que hiciera.
+Antes de conectar un equipo, elige **Volar en simulador** o pulsa **F9**. **F8** alterna entre cabina y visor, **Esc** abre la pausa y **F9** cierra la demo. Los [ensayos de Autopilot y emisión](grafito-salida.md) usan datos ficticios. El control manual del DJI Neo sigue siendo responsabilidad del piloto.
 
 ## Estado real, sin adornos
 

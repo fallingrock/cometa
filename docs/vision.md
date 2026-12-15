@@ -1,4 +1,4 @@
-# Visión (FAUNA)
+# Visión y tienda de modelos
 
 La pestaña **VISIÓN** (atajo **F2**) ejecuta un detector ONNX sobre el vídeo en vivo y guarda foto, posición y JSON de cada avistamiento. En el código y en documentos antiguos se sigue llamando FAUNA.
 
@@ -6,7 +6,7 @@ La pestaña **VISIÓN** (atajo **F2**) ejecuta un detector ONNX sobre el vídeo 
 
 Open **F2 → Model store**. A clean installation lists eight models. Five have **15 downloadable variants** in total. The **Local ONNX** filter lists three additional models for which you supply a matching file. No model is bundled. Browsing the store and changing a selection do not start a download.
 
-1. For live RGB detection, start with **YOLO26n · N FP16** (about 5 MB). Each button shows a file size. Check **This device**, then press **Download**. Cometa checks the latest publisher revision and verifies the file size and SHA-256.
+1. Select **View options** for a model to see the variants. For live RGB detection, start with **YOLO26n · N FP16** (about 5 MB). Each button shows a file size. Check **This device**, then press **Download**. Cometa checks the latest publisher revision and verifies the file size and SHA-256.
 2. **Active variant** identifies the file selected for that model. A second download keeps the current choice. Use **Use this variant** to switch, **Test** to run a sample on your computer, and **Use live** to enable detection. **Installed** includes inactive variants you can switch to or delete.
 3. **Photo** lists the two close-up classifiers. For a local ONNX import, use the matching card and check the [reference hashes](MODELO-REGISTRO.md). A file with the same name but different contents will be rejected.
 
@@ -36,6 +36,10 @@ Los paquetes de Windows y el instalador local de macOS incluyen ONNX Runtime. **
 | RF-DETR Medium | Fauna, personas y vehículos | Archivo ONNX local |
 
 ### Elegir y descargar
+
+En **F2 → Tienda de modelos**, elige una familia y pulsa **Ver opciones**. **Volver a la tienda** mantiene la búsqueda. La pestaña **Ejemplos** contiene imágenes de referencia. Para ver mediciones, ejecuta la prueba con un modelo instalado.
+
+![Visión con las pestañas de vídeo, tienda y ejemplos](img/grafito/vision.webp)
 
 - **Todos** muestra el catálogo completo. **En directo** reúne los detectores y **Foto** los clasificadores. **ONNX local** muestra las importaciones admitidas y los modelos compatibles que hayas incorporado al catálogo local.
 - Para empezar con vídeo RGB, elige **N FP16** de [YOLO26n](https://huggingface.co/flotek/yolo26n-onnx) (unos 5 MB). También puedes usar **F2 → En directo → Descargar RGB**. Elegir un tamaño solo cambia la ficha. Cada botón indica el tamaño del archivo, no la memoria que necesitará al ejecutarse.

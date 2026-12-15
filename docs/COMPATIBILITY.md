@@ -4,6 +4,8 @@
 
 Cometa uses separate drivers for different flight controllers and links. Hardware, firmware and the selected connection affect which features are available. See the [Mac guide](macos.md#check-the-connection-on-the-ground) for the checks still pending on macOS.
 
+The hardware checks below describe previous ground tests. Cometa 1.2.0 Grafito adds simulator exercises for Autopilot and broadcasting. These exercises do not control an aircraft or transmit video. A physical gamepad and the Legion Go touch interface still need validation with this version.
+
 ## Compatible and hardware-tested
 
 | Aircraft | Connection | Checked with hardware |

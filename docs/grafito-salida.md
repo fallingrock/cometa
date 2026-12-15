@@ -8,6 +8,8 @@ Abre **Autopilot** con F10. En **Misión** elige qué contar y cómo tratar los 
 
 Desde Misión o Memoria abre **Revisar el cruce de ejemplo**. Alterna entre el coche 20 y la furgoneta 07 y vuelve a la pestaña de origen. El recuento de la toma 339 es fijo, con cuatro vehículos contados y un descarte en el fotograma 57. Un esquema dibujado en la app sustituye las fotografías de evaluación, cuyo permiso de redistribución no está confirmado. El esquema conserva las pistas y la regla de la prueba.
 
+![Misión de ejemplo con un esquema del cruce y la regla de recuento](img/grafito/autopilot.webp)
+
 ## Ensayar la salida de cámara
 
 1. Abre **Ajustes → Emisión** o usa **Mayús + E** desde la cabina. Con el simulador activo verás su imagen disponible. La alternativa identificada como **Imagen de ejemplo** es una ilustración sintética del embalse procedente de la entrega de Grafito, incluida en [Embalse.jpg](../crates/cometa/assets/grafito/Embalse.jpg).
@@ -17,6 +19,8 @@ Desde Misión o Memoria abre **Revisar el cruce de ejemplo**. Alterna entre el c
 5. **Detener emisión** requiere confirmación. Cancelarla conserva el estado anterior. Terminar deja intacta la grabación. Salir del panel borra el destino y la clave de la interfaz. Si el ensayo ya empezó, se conserva hasta que termine o salgas del simulador.
 
 La clave está siempre enmascarada y se descarta al iniciar la simulación. El formulario no guarda el historial de deshacer de esos campos. No introduzcas credenciales reales. El programa independiente de emisión del paquete de diseño es una herramienta aparte. Si sigue una grabación HEVC necesita que REC continúe escribiendo el archivo.
+
+![Ajustes de emisión con el destino de ejemplo, la señal, la resolución y la tasa](img/grafito/emision.webp)
 
 ## Revisión de los recorridos
 

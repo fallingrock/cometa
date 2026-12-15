@@ -2,7 +2,7 @@
 
 [Castellano](#guía-de-campo) · [Compatibility](COMPATIBILITY.md) · [Model registry](MODELO-REGISTRO.md)
 
-For Cometa 1.1.1 on [Windows x64](en/install.md) and [Apple Silicon Macs](macos.md). On some Mac keyboards, hold **Fn** when using a function key.
+For Cometa 1.2.0 Grafito on [Windows x64](en/install.md) and [Apple Silicon Macs](macos.md). On some Mac keyboards, hold **Fn** when using a function key.
 
 | Key | Start here |
 |---|---|
@@ -12,18 +12,20 @@ For Cometa 1.1.1 on [Windows x64](en/install.md) and [Apple Silicon Macs](macos.
 | **F7** | Under **Video**, arrange the HUD and choose a recording mode. Under **Safety**, set up the pilot position. |
 | **F8** | Switch between the Viewer and the Cockpit. |
 | **R** | Start or stop recording. The offline demo simulates this action. |
+| **F10** | Inspect a simulated count in Autopilot. The example uses fixed data. |
+| **Shift+E** | [Rehearse a broadcast](en/use.md#broadcast-rehearsal) using a dummy destination. No video is sent. |
 
 ## Try it without hardware
 
 Open **Fly in simulator** on the home screen or press **F9**. The demo starts in a stable hover and runs offline: move the sticks to fly and **B** lands. **Vision examples** opens the **Forest**, **Wildlife** and **Wildfire** chapters — smoke begins at 20 seconds and flames at 24 seconds — and hides the flight instruments over those clips. **Esc** opens **Pause**: **Continue**, **Restart**, **On ground**, **Vision examples** and **Exit demo**. **F9** also exits the demo. Settings changed inside the demo are not saved, except the language; the demo rehearses with your real geofence and stick setup. **F7 → Video** lets you disable the guide or open your own local file.
 
-![Bison footage with the guide label, the essential HUD and the minimap](img/field-hud.jpg)
+![Viewer with the minimap, instruments, pause and exit controls in the simulator](../site/grafito/visor-en.webp)
 
 - **F8** switches between the Viewer and the Cockpit; in the demo, the Viewer shows **LAND** and **Exit demo**. **M** opens the full menu. In the demo, **Esc** opens **Pause**; outside it, **Esc** dismisses the active dialog, then the menu, then the immersive view, and the previous window mode is restored. **F11** toggles full screen.
 - Cometa follows your system language by default. In **F7 → System → Language** or at the bottom of the left column, choose **System** or select Spanish, English, French, German, Russian, Catalan or Simplified Chinese. The choice is saved locally. Technical log messages and release notes may still use Spanish.
 - **F9** ends the demo. Demo telemetry is simulated. The app blocks new hardware connections and sighting records in this mode. Exit the demo before trying the capture device.
 
-### Check the simulator in Cometa 1.1.1
+### Check the simulator in Cometa 1.2.0
 
 For a 30-second scripted route, quit Cometa and run `.\cometa.exe --demo-bench 30` in PowerShell from the Windows app folder. On Mac, open Terminal and run `/Applications/Cometa.app/Contents/MacOS/Cometa --demo-bench 30`. If you installed it for your account only, start the path with `~/Applications/`. The app closes when the test ends. Set `COMETA_RENDERER=cpu` to test the CPU camera explicitly.
 
@@ -33,13 +35,13 @@ In the settings folder, `demo-bench.json` reports route time (`simulated_s`), ti
 
 The **GUIDE** tag marks a timed annotation. Turn on **Vision** to hide all guide boxes. Cometa ships without models. Without one, **F2 → Live** offers **Download RGB** ([YOLO26n](https://huggingface.co/flotek/yolo26n-onnx), about 5 MB) and **Open the Model store**. The first download needs internet. The video and inference stay local.
 
-![Model store on first run with ten YOLO26 variants, the estimate for this device and no installed models](img/field-store.jpg)
+![Vision with the model store and examples tabs, before opening a video source](../site/grafito/vision-en.webp)
 
 The Windows installer, portable Windows ZIP and Mac app include ONNX Runtime. After downloading a model, look for it in `models` beside `cometa.exe` on Windows or in `~/.cometa-rs/models` on Mac. `COMETA_MODELS_DIR` overrides this location.
 
 **F2 → Model store** offers 15 variants across five model families. Three other entries accept local ONNX files. Nothing downloads until you select **Download**. Cometa then asks Hugging Face for the latest published revision, checks the file size and the SHA-256 the repository publishes for it. If the file's hash is not already in the catalogue built into Cometa, it also runs a test inference on this computer. Only then does it save the file. If any step fails, it discards the download and keeps the previous model.
 
-For YOLO26, choose a size from N through X and a precision of FP16 or FP32 (5 to 223 MB). The **This device** line estimates in the background, from free memory and processor cores, whether that size is **Recommended**, **Feasible** or short of memory (**Low free memory**). The estimate is optimistic: you can try any size. **Use this variant** switches between downloaded sizes. **Check for update** looks for a newer revision. If there is one, Cometa downloads and verifies it and deletes the file it replaces.
+Choose **View options** to open a model. For YOLO26, choose a size from N through X and a precision of FP16 or FP32 (5 to 223 MB). The **This device** line estimates in the background, from free memory and processor cores, whether that size is **Recommended**, **Feasible** or short of memory (**Low free memory**). The estimate is optimistic: you can try any size. **Use this variant** switches between downloaded sizes. **Check for update** looks for a newer revision. If there is one, Cometa downloads and verifies it and deletes the file it replaces.
 
 Choose **Test** to run the example on this computer. **Analyze photo** accepts JPEG and PNG. **Frame** uses the displayed image. The test also runs by itself after each download. Check the execution provider and median time of three runs before choosing **Use live**. Windows tries DirectML with a CPU fallback. macOS uses the CPU. The measured time covers the model test, excluding the camera and display.
 
@@ -80,9 +82,9 @@ With a live HDMI input, **R** or controller **X** writes a pair of silent MP4 fi
 
 ## Review a mission offline
 
-Download the [simulated flight log](examples/oaks.csv?raw=true), then select **F4 → Charts → Open CSV…**. Click the spike at **03:14**. The aircraft is at 26.8 m with 74% battery. The last telemetry update was 74 ms ago. This sample has no video.
+Download the [simulated flight log](examples/oaks.csv?raw=true), then select **F4 → History → Open CSV…**. In **Charts**, click the spike at **03:14**. The aircraft is at 26.8 m with 74% battery. The last telemetry update was 74 ms ago. This sample has no video.
 
-![Charts for oaks.csv with altitude, battery and telemetry age selected at 03:14](img/readme/charts-en.webp)
+![Charts for oaks.csv with altitude, battery and telemetry age selected at 03:14](../site/grafito/charts-en.webp)
 
 1. **F4 → Map** opens over Spain. **Spain**, **Canary Islands** and **World** frame each area, and **Search city…** works without internet. **Prepare offline maps** downloads **All of Spain** (mainland, Balearic and Canary Islands, Ceuta and Melilla) up to `z12`, or the **Visible area** up to **House** (`z15`), previewing the target outline on the map. **Calculate size** reads the Protomaps index and shows the download size, the space it needs and the free space. **Download** fetches only the tiles of that area. The map then works offline. The data come from OpenStreetMap, and the world overview ships with Cometa.
 2. Under **Orthophotos, layers and coordinates**, enter a latitude and longitude or pan the map, choose a layer, pick resolution (**1K (1280)**, **2K (2048)**, **4K (4096)** or **8K stitched (8192)** in a 2×2 tile mosaic), format (**JPEG** or **PNG**) and coverage (**Standard area** or **Visible area** — with a dashed preview frame on the canvas), then select **Download**. Downloads show live byte progress and can be cancelled at any time. Each sheet is saved in `maps/` under **Saved maps** with its size, ground resolution (`m/px`) and age, and can be reopened, exported to **PNG** or **JPEG**, or deleted cleanly.
@@ -91,6 +93,10 @@ Download the [simulated flight log](examples/oaks.csv?raw=true), then select **F
 5. **Local mission log** is enabled by default and can be disabled in **History**. Outside the demo it samples a live session about once per second. When the session ends, look in the flight directory for `missions/<id>.json` and `reports/<id>/`. **Export PDF and GeoJSON** rebuilds the English one-page report and `track.geojson` from local data, choosing the sharpest matching cached WMS sheet — or falling back to local offline Protomaps / Natural Earth vector cartography if no sheet covers the track. GeoJSON stores longitude first. With no valid fixes, the report can still show photos and statistics.
 
 ### Read a route and its terrain
+
+Press **Shift+M** and choose **Explore → El Encinar · Simulator**. In **Compare**, choose an orthophoto and relief. Drag the divider or focus it and use the arrow keys. Press **Enter** to center it. The example uses local imagery and elevation data. Its profile is for practice only. Exported heights require a separate elevation source and a known origin.
+
+![Map Studio with a route over aerial imagery and a separate terrain profile](../site/grafito/map-plan-en.webp)
 
 In **Shift+M → Plan**, use **Plans** to reopen a saved route and **Center** to frame it. **New** starts a separate plan. **Save copy** preserves the original. The height control applies to new points. A terrain profile and its warnings use the same samples along each leg, up to 25 m apart. The elevation grid can be coarser. Missing coverage creates a gap. The first point can serve as an estimate for the preview. Without a known origin elevation GPX and KML omit absolute height. Keep the original plan for its relative heights.
 
@@ -104,13 +110,13 @@ In **Settings › Safety › Pilot position**, Cometa looks for a USB GNSS recei
 
 In **F8**, the minimap shows the drone, your position and the take-off point (H), with the distance and bearing from you to the drone. It uses the downloaded maps, or the world overview included with Cometa. Place or hide it under **F7 → Video** like any other instrument. It is never recorded in `hud.mp4`. **F4 → Map → Go to drone** frames the same markers.
 
-While a real drone with GPS is connected, Cometa saves its position every second to `ultima-posicion.json` and appends a line to `posiciones-YYYY-MM-DD.csv`, both in the flight directory. If the link drops, the minimap keeps the drone in amber at its last position. The warning strip shows how long ago that was, the distance and direction from you or from the take-off point, and the coordinates. **Copy coordinates**, on the same settings page, copies them even after Cometa restarts. The demo writes none of these files.
+While a real drone with GPS is connected, Cometa saves its position every second to `ultima-posicion.json` and appends a line to `posiciones-YYYY-MM-DD.csv`, both in the flight directory. If the link drops, the minimap marks the last known position. The warning strip shows how long ago that was, the distance and direction from you or from the take-off point, and the coordinates. **Copy coordinates**, on the same settings page, copies them even after Cometa restarts. The demo writes none of these files.
 
 ---
 
 ## Guía de campo
 
-Guía de Cometa 1.1.1 para [Windows x64](instalar.md) y [Mac con Apple Silicon](macos.md#instalación-en-mac). En algunos teclados de Mac hay que mantener pulsada **Fn** al usar las teclas de función.
+Guía de Cometa 1.2.0 Grafito para [Windows x64](instalar.md) y [Mac con Apple Silicon](macos.md#instalación-en-mac). En algunos teclados de Mac hay que mantener pulsada **Fn** al usar las teclas de función.
 
 Abre **F1** para revisar el equipo, **F2** para probar los modelos y **F4** para ver las misiones. En **F7 → Vídeo** puedes configurar los instrumentos y la grabación. **F8** alterna entre el visor y la cabina.
 
@@ -121,9 +127,11 @@ Abre **F1** para revisar el equipo, **F2** para probar los modelos y **F4** para
 3. Abre **M**. Cometa sigue el idioma del sistema. Puedes cambiarlo al pie de la columna izquierda o en **F7 → Sistema → Idioma** y volver al modo automático con **Sistema**. Ofrece español, inglés, francés, alemán, ruso, catalán y chino simplificado. Los mensajes técnicos del registro pueden seguir en español. En **F7 → Vídeo** puedes desactivar la guía y abrir un vídeo propio.
 4. **Esc** cierra primero el diálogo abierto; sin diálogo, abre **Pausa**: **Continuar** · **Reiniciar** · **En tierra** · **Ejemplos de visión** · **Salir de la demo**. **F9** también sale de la demo. La demo ensaya con tu geocerca real y tu configuración de mandos; lo que cambies en Ajustes durante la demo no se guarda (solo el idioma). Los avistamientos de la demo nunca se añaden al registro.
 
-![Vídeo de humo con la etiqueta GUÍA, el minimapa y los controles de reproducción](img/field-demo.jpg)
+![Visor del simulador con minimapa, instrumentos y botones de pausa y salida](img/grafito/visor.webp)
 
-### Medir el simulador en Cometa 1.1.1
+**F10** abre un recuento de vehículos con datos fijos en Autopilot. **Mayús+E** abre el ensayo de emisión. Ambos funcionan en local y permiten practicar sin enviar órdenes al dron ni publicar vídeo. [Cómo ensayar los dos recorridos](grafito-salida.md).
+
+### Medir el simulador en Cometa 1.2.0
 
 Cierra Cometa. En Windows, abre PowerShell en la carpeta de la aplicación y ejecuta `.\cometa.exe --demo-bench 30`. En Mac, abre Terminal y ejecuta `/Applications/Cometa.app/Contents/MacOS/Cometa --demo-bench 30`. Si la instalaste solo para tu usuario, empieza la ruta por `~/Applications/`. La aplicación sigue un recorrido de 30 segundos y se cierra al terminar. Para probar la cámara por CPU, usa la variable de entorno `COMETA_RENDERER=cpu`.
 
@@ -133,7 +141,7 @@ El archivo `demo-bench.json` de la carpeta de ajustes indica la duración del re
 
 Cometa no incluye modelos. **F2 → Tienda de modelos** ofrece 15 variantes de cinco familias y tres opciones de importación de archivos ONNX locales. La descarga solo empieza al pulsar **Descargar**. En ese momento Cometa consulta a Hugging Face la última revisión publicada del archivo, comprueba el tamaño y el SHA-256 que el repositorio publica para ella. Si el hash del archivo no está ya en el catálogo incluido en Cometa, hace además una inferencia de prueba en tu equipo. Solo entonces lo guarda. Si algo falla, descarta la descarga y conserva el modelo anterior.
 
-Para YOLO26 elige un tamaño de N a X y precisión FP16 o FP32 (de 5 a 223 MB). La línea **Este equipo** calcula en segundo plano la memoria libre y los núcleos y te dice si ese tamaño es **Recomendado**, **Viable** o si hay **Poca memoria libre**. Es una estimación optimista: puedes probar cualquier tamaño. **Usar este peso** cambia entre los tamaños descargados y **Buscar actualización** vuelve a consultar la última revisión. Si hay una nueva, la descarga, la verifica y borra la que sustituye.
+Pulsa **Ver opciones** para abrir la ficha de un modelo. Para YOLO26 elige un tamaño de N a X y precisión FP16 o FP32 (de 5 a 223 MB). La línea **Este equipo** calcula en segundo plano la memoria libre y los núcleos y te dice si ese tamaño es **Recomendado**, **Viable** o si hay **Poca memoria libre**. Es una estimación optimista: puedes probar cualquier tamaño. **Usar este peso** cambia entre los tamaños descargados y **Buscar actualización** vuelve a consultar la última revisión. Si hay una nueva, la descarga, la verifica y borra la que sustituye.
 
 Pulsa **Probar** para analizar la imagen de ejemplo, **Analizar foto** para abrir un JPG o PNG y **Fotograma** para comprobar la imagen actual. El resultado incluye el motor y la mediana de tres mediciones en tu equipo. Tras cada descarga la prueba se lanza sola.
 
@@ -142,7 +150,7 @@ Pulsa **Probar** para analizar la imagen de ejemplo, **Analizar foto** para abri
 - Elige **Vigilancia** y **YOLO26n · RGB**. Activa la detección en el capítulo **Fauna**. Al hacerlo desaparecen todas las anotaciones **GUÍA**. Si no hay detecciones, la app deja la imagen sin cajas. El modelo agrupa personas, vehículos y animales. Las guías de fuego, humo y copas son ejemplos sincronizados con el vídeo.
 - El instalador y el ZIP portátil de Windows y la aplicación de Mac incluyen ONNX Runtime. Los pesos se guardan en `models` junto a `cometa.exe` en Windows y en `~/.cometa-rs/models` en Mac. La variable `COMETA_MODELS_DIR` permite elegir otra carpeta. Consulta [Visión](vision.md) para verificar las bibliotecas y los pesos.
 
-![Análisis local del capítulo de fauna con YOLO26n, con la etiqueta ONNX y la confianza de cada caja](img/field-onnx.jpg)
+![Visión antes de abrir una fuente de vídeo, con las pestañas de Tienda de modelos y Ejemplos](img/grafito/vision.webp)
 
 **Usar en directo** selecciona el detector y su modo. Prueba **Incendio** con Fire & Smoke y **Censo** con DeepForest. El análisis de una foto de copas añade un índice de verdor relativo (ExG) que depende de la iluminación. French Trees propone especies de árbol a partir de primeros planos. PlantVillage distingue 38 combinaciones de cultivo y estado de la hoja. Las propuestas requieren revisión. Una vista aérea amplia no basta para diagnosticar daños ni identificar una especie.
 
@@ -172,9 +180,9 @@ En la carpeta de vuelos, `video-<fecha y hora>/` contiene dos MP4 sin audio y `t
 
 ### Misiones y mapas sin conexión
 
-Descarga el [registro de vuelo simulado](examples/oaks.csv?raw=true) y elige **F4 → Gráficas → Abrir CSV…**. Pulsa en el pico de **03:14**. El dron está a 26,8 m con un 74 % de batería. Han pasado 74 ms desde la última lectura de telemetría. Este ejemplo no incluye vídeo.
+Descarga el [registro de vuelo simulado](examples/oaks.csv?raw=true) y elige **F4 → Historial → Abrir CSV…**. En **Gráficas**, pulsa en el pico de **03:14**. El dron está a 26,8 m con un 74 % de batería. Han pasado 74 ms desde la última lectura de telemetría. Este ejemplo no incluye vídeo.
 
-![Gráficas de oaks.csv con la altitud, la batería y la antigüedad de la telemetría en 03:14](img/readme/charts-es.webp)
+![Gráficas de oaks.csv con la altitud, la batería y la antigüedad de la telemetría en 03:14](img/grafito/charts.webp)
 
 1. **F4 → Mapa** abre el mapa sobre España. **España**, **Canarias** y **Mundo** encuadran cada zona y **Buscar ciudad…** funciona sin internet. **Preparar mapas sin conexión** descarga **España completa** (península, Baleares, Canarias, Ceuta y Melilla) hasta `z12`, o la **Zona visible** hasta **Casa** (`z15`), mostrando el encuadre previsto sobre el mapa. **Calcular tamaño** consulta el índice de Protomaps e indica el espacio en disco, el necesario y el libre. **Descargar** baja solo las teselas de esa zona. Después el mapa funciona sin conexión. Los datos son de OpenStreetMap y la vista general del mundo va incluida en Cometa.
 2. En **Ortofotos, capas y coordenadas** escribe la latitud y la longitud o centra el mapa, elige capa, resolución (**1K (1280)**, **2K (2048)**, **4K (4096)** o **8K cosido (8192)** en mosaico 2×2), formato (**JPEG** o **PNG**) y cobertura (**Área estándar** o **Zona visible**, con vista previa punteada sobre el lienzo), y pulsa **Descargar**. La descarga muestra progreso en directo y se puede cancelar en cualquier momento. Cada hoja queda en `maps/` bajo **Mapas guardados** con su tamaño, resolución (`m/px`) y antigüedad, para abrirla sin conexión, exportarla como **PNG** o **JPEG**, o eliminarla con confirmación.
@@ -183,6 +191,10 @@ Descarga el [registro de vuelo simulado](examples/oaks.csv?raw=true) y elige **F
 5. El **Registro local de misiones** está activo por defecto y se puede desactivar en **Historial**. Guarda una muestra por segundo durante las sesiones reales, también con vídeo externo. Al terminar crea `missions/<id>.json` y `reports/<id>/` en la carpeta de vuelos. **Exportar PDF y GeoJSON** regenera `report.pdf` (eligiendo la hoja WMS de mayor resolución o la cartografía vectorial local de Protomaps / Natural Earth si no hay ortofoto descargada) y `track.geojson`. El informe de una página está en inglés y puede incluir hasta tres fotos. El GeoJSON guarda primero la longitud. Revisa las coordenadas, las horas y las imágenes antes de compartir los archivos.
 
 ### Leer una ruta y su relieve
+
+Pulsa **Mayús+M** y elige **Explorar → El Encinar · Simulador**. En **Comparar**, selecciona una ortofoto y el relieve. Arrastra la división o enfócala y muévela con las flechas. **Intro** la centra. El perfil del ejemplo utiliza datos locales y solo sirve para practicar. Para exportar alturas necesitas una fuente de elevación independiente y una cota de origen conocida. [Ver el recorrido completo](grafito-mapas.md).
+
+![Plan de misión sobre ortofoto con el perfil del terreno al pie](img/grafito/map-plan.webp)
 
 En **Mayús+M → Planificar**, usa **Planes** para abrir una ruta y **Centrar** para encuadrarla. **Nuevo** crea otro plan. **Guardar copia** conserva el original. La altura elegida se aplica a los puntos nuevos. El perfil y sus avisos se calculan con las mismas muestras de cada tramo, separadas como máximo 25 m. La resolución del terreno puede ser inferior. Sin cobertura queda un hueco. El primer punto puede servir de referencia provisional. Si se desconoce la cota de origen, los archivos GPX y KML omiten la altitud absoluta. Conserva el plan para mantener las alturas relativas.
 
@@ -194,6 +206,6 @@ En **Ajustes › Seguridad › Posición del piloto**, Cometa busca un receptor 
 
 Con **F8**, el minimapa muestra el dron, tu posición y el despegue (H), con la distancia y el rumbo entre tú y el dron. Usa los mapas descargados. Sin ellos se ve la vista general del mundo que incluye Cometa. En **F7 → Vídeo** se coloca y se oculta como cualquier otro instrumento. Nunca se graba en `hud.mp4`. **F4 → Mapa → Ir al dron** encuadra las mismas marcas.
 
-Mientras hay un dron real conectado con GPS, Cometa guarda su posición cada segundo en `ultima-posicion.json` y añade una línea a `posiciones-AAAA-MM-DD.csv`, ambos en la carpeta de vuelos. Si se corta el enlace, el minimapa deja el dron en ámbar en su última posición. La franja de aviso indica cuánto hace, la distancia y la dirección desde ti o desde el despegue y las coordenadas. **Copiar coordenadas**, en la misma página de ajustes, las copia aunque hayas cerrado y abierto Cometa. La demo no escribe estos archivos.
+Mientras hay un dron real conectado con GPS, Cometa guarda su posición cada segundo en `ultima-posicion.json` y añade una línea a `posiciones-AAAA-MM-DD.csv`, ambos en la carpeta de vuelos. Si se corta el enlace, el minimapa marca la última posición conocida. La franja de aviso indica cuánto hace, la distancia y la dirección desde ti o desde el despegue y las coordenadas. **Copiar coordenadas**, en la misma página de ajustes, las copia aunque hayas cerrado y abierto Cometa. La demo no escribe estos archivos.
 
 [Créditos del vídeo y licencias](../THIRD-PARTY.md) · [Detalles de los controladores](DRIVERS.md)

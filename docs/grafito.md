@@ -1,6 +1,6 @@
-# Cometa Grafito 1.0 · Revisión local
+# Cometa 1.2.0 · Grafito
 
-Grafito es la revisión de la interfaz de Cometa. El número del sistema de diseño es independiente de la versión de la aplicación. Esta revisión se ha probado con el simulador y con archivos locales.
+Cometa 1.2.0 utiliza el sistema de diseño Grafito 1.0. Esta guía describe los recorridos comprobados con el simulador y archivos locales.
 
 [Guía de uso](uso.md) · [English guide](en/use.md) · [Menú y conexión](grafito-menu.md) · [Misiones y mapas](grafito-mapas.md) · [Autopilot y emisión](grafito-salida.md) · [Recursos y licencias](../crates/cometa/assets/grafito/README.md)
 
@@ -15,7 +15,7 @@ Grafito es la revisión de la interfaz de Cometa. El número del sistema de dise
 
 ## Revisión por recorrido
 
-Los identificadores corresponden a capturas de la app compilada. Las referencias de diseño son estados de un recorrido. Por ejemplo, el visor cambia de composición con el tamaño, el HUD y el estado de la cámara. Las pruebas de interacción cubren también estados que requieren una acción previa o entradas sintéticas.
+Las capturas proceden de la app compilada. Las referencias de diseño son estados de un recorrido. Por ejemplo, el visor cambia de composición con el tamaño, el HUD y el estado de la cámara. Las pruebas de interacción cubren también estados que requieren una acción previa o entradas sintéticas.
 
 | Tarea y entrada | Estado, recuperación y vuelta | Evidencia |
 |---|---|---|

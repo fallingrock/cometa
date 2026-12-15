@@ -1,8 +1,8 @@
 # Review a recorded flight
 
-**Cometa 1.1.1** · [Español](#revisar-un-vuelo-grabado)
+**Cometa 1.2.0 Grafito** · [Español](#revisar-un-vuelo-grabado)
 
-Open **F4 → Missions**. Select a saved flight in **History** or use **Charts → Open CSV…**, then choose **Player**. Finish live sessions first. Keep each flight’s CSV and video folders together in their own directory.
+Open **F4 → Missions**. Select a saved flight in **History** or use **History → Open CSV…**, then choose **Player**. Finish live sessions first. Keep each flight’s CSV and video folders together in their own directory.
 
 ## Five things to check
 
@@ -14,9 +14,11 @@ Open **F4 → Missions**. Select a saved flight in **History** or use **Charts �
 
 **Privacy.** Cometa saves JSON and SRT locally without uploading them. Both omit coordinates, absolute dates, identifiers, paths and images. Check filenames and contents before sharing. Original files may reveal your location.
 
-If the flight has telemetry and no recording, press **Play** to follow the traces next to the readings. Click a trace to seek. Missing samples appear as breaks.
+For a flight with only telemetry, **Play** follows the GPS route alongside the readings. Click the route to open **Map**. Without positions, the player shows the available traces. Choose **Charts → View table** to inspect the nearest sample. Gaps indicate missing readings.
 
 At the end of a flight that ends on video, Player holds the last picture and still offers SRT for that track. A gap or a later telemetry-only segment has no picture. Times in the player use rounded milliseconds.
+
+![Charts with a shared cursor for altitude, battery and telemetry age in the sample log](../site/grafito/charts-en.webp)
 
 ### Go to a precise time
 
@@ -89,7 +91,7 @@ These are session totals. A chunk can contain several pictures, so keep the coun
 
 ## Try it without hardware
 
-Download [oaks.csv](examples/oaks.csv?raw=true) and open it in **F4 → Charts → Open CSV…**. This simulated session has telemetry only. Select **03:14** in Charts. Expect **26.8 m**, **74%** battery and **74 ms** telemetry age. Tap Map → Center. Return to Charts at the same time.
+Download [oaks.csv](examples/oaks.csv?raw=true) and open it in **F4 → History → Open CSV…**. This simulated session has telemetry only. Select **03:14** in Charts. Expect **26.8 m**, **74%** battery and **74 ms** telemetry age. Tap Map → Center. Return to Charts at the same time.
 
 Run the [video example generator](../scripts/replay-fixture.py) from the repository root. It needs Python 3, FFmpeg with `libx264` and a new folder. On Windows use `py -3` for `python3`. On Mac the generator needs a separate FFmpeg build with `libx264`. The bundled copy in `Cometa.app` can play the examples but lacks that encoder.
 
@@ -120,9 +122,9 @@ Use `--seconds 300` for ten playback cycles long enough to cross the gap at norm
 
 # Revisar un vuelo grabado
 
-**Cometa 1.1.1**
+**Cometa 1.2.0 Grafito**
 
-Abre **F4 → Misiones**. Elige un vuelo guardado en **Historial** o usa **Gráficas → Abrir CSV…**. Entra en **Reproductor**. Si estás grabando, termina la sesión primero. Agrupa el CSV y los vídeos de cada vuelo en una carpeta propia.
+Abre **F4 → Misiones**. Elige un vuelo guardado en **Historial** o usa **Historial → Abrir CSV…**. Entra en **Reproductor**. Si estás grabando, termina la sesión primero. Agrupa el CSV y los vídeos de cada vuelo en una carpeta propia.
 
 ## Cinco comprobaciones
 
@@ -134,9 +136,11 @@ Abre **F4 → Misiones**. Elige un vuelo guardado en **Historial** o usa **Gráf
 
 **Privacidad.** Cometa guarda el JSON y el SRT en el equipo sin enviarlos. Ambos omiten coordenadas, fechas absolutas, identificadores, rutas e imágenes. Revisa nombres y contenidos antes de compartirlos. Los originales pueden revelar tu ubicación.
 
-Si el vuelo solo tiene telemetría, pulsa **Reproducir** para seguir las curvas junto a las lecturas. Pulsa una curva para saltar a ese instante. Los cortes de la línea indican que faltan muestras.
+Si el vuelo solo tiene telemetría, pulsa **Reproducir** para seguir la ruta GPS junto a las lecturas. Toca el recorrido para abrir **Mapa**. Sin posiciones, el reproductor muestra las curvas disponibles. Elige **Gráficas → Ver tabla** para inspeccionar la muestra más cercana. Los cortes de la línea indican que faltan muestras.
 
 Si la sesión termina con vídeo, el reproductor conserva la última imagen y sigue ofreciendo subtítulos para esa pista. Un hueco o un tramo final con solo telemetría se muestra sin imagen. Los tiempos se redondean al milisegundo.
+
+![Gráficas con un cursor común para altitud, batería y antigüedad de la telemetría del ejemplo](img/grafito/charts.webp)
 
 ### Ir a un instante exacto
 
@@ -209,7 +213,7 @@ Los contadores acumulan datos de toda la sesión. Evita sumarlos porque un bloqu
 
 ## Prueba sin hardware
 
-Descarga [oaks.csv](examples/oaks.csv?raw=true) y ábrelo en **F4 → Gráficas → Abrir CSV…**. Esta sesión simulada solo contiene telemetría. Selecciona **03:14** en Gráficas. Deberías ver **26,8 m**, **74 %** de batería y **74 ms** de antigüedad de telemetría. Pulsa Mapa → Centrar y vuelve a Gráficas en el mismo instante.
+Descarga [oaks.csv](examples/oaks.csv?raw=true) y ábrelo en **F4 → Historial → Abrir CSV…**. Esta sesión simulada solo contiene telemetría. Selecciona **03:14** en Gráficas. Deberías ver **26,8 m**, **74 %** de batería y **74 ms** de antigüedad de telemetría. Pulsa Mapa → Centrar y vuelve a Gráficas en el mismo instante.
 
 Ejecuta el [generador de vídeo de ejemplo](../scripts/replay-fixture.py) desde la raíz del repositorio. Requiere Python 3, FFmpeg con `libx264` y una carpeta nueva. En Windows usa `py -3` en lugar de `python3`. En Mac, el generador necesita una instalación aparte de FFmpeg con `libx264`. La copia incluida en `Cometa.app` reproduce los ejemplos pero carece de ese codificador.
 

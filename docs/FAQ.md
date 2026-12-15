@@ -76,7 +76,7 @@ Si ves mosaicos grises y el mensaje `Could not find ref with POC`, FFmpeg no tie
 
 ## 7. ¿D3D11VA o software? ¿Cómo lo fuerzo?
 
-En Cometa 1.1.1, el vídeo HEVC de red empieza por CPU. Mientras tanto, Windows prueba la GPU con el mismo vídeo. Solo pasa a D3D11VA si consigue procesar las imágenes pendientes. Si el equipo tarda demasiado o el flujo no trae las cabeceras necesarias, sigue por CPU. En macOS y Linux se usa la CPU.
+En Cometa 1.2.0, el vídeo HEVC de red empieza por CPU. Mientras tanto, Windows prueba la GPU con el mismo vídeo. Solo pasa a D3D11VA si consigue procesar las imágenes pendientes. Si el equipo tarda demasiado o el flujo no trae las cabeceras necesarias, sigue por CPU. En macOS y Linux se usa la CPU.
 
 En el diagnóstico de una sesión de red, `frames_gpu` cuenta imágenes que la GPU ha transferido y Cometa ha convertido a RGB. Un valor positivo confirma que se usó la GPU en algún momento de la sesión. [Cómo interpretar los descartes](flight-review.md#revisar-un-vuelo-grabado).
 
@@ -108,7 +108,7 @@ Es intencionado: el reinicio cortaría el enlace. El botón «ACTUALIZAR A X.Y.Z
 
 El actualizador de Windows comprueba la firma Ed25519 del archivo de sumas y el SHA-256 del ejecutable. Sustituye solo `cometa.exe`. Si una versión necesita otras bibliotecas, usa el [instalador completo](instalar.md). Los modelos se gestionan desde **F2 → Tienda de modelos**.
 
-En Mac con Apple Silicon y macOS 14 o posterior, la actualización es manual. Descarga el [ZIP para Mac de la versión 1.1.1](https://github.com/josete734/cometa/releases/download/v1.1.1/Cometa-macOS-arm64.zip) o el de la [versión que quieras instalar](https://github.com/josete734/cometa/releases). Desconecta el equipo, cierra Cometa, descomprime el ZIP y sustituye `Cometa.app` en **Aplicaciones** o en `~/Applications`, donde la instalaste. Consulta la [guía de Mac](macos.md#instalación-en-mac). En Linux se compila desde el repositorio.
+En Mac con Apple Silicon y macOS 14 o posterior, la actualización es manual. Descarga el [ZIP para Mac de la versión 1.2.0](https://github.com/josete734/cometa/releases/download/v1.2.0/Cometa-macOS-arm64.zip) o el de la [versión que quieras instalar](https://github.com/josete734/cometa/releases). Desconecta el equipo, cierra Cometa, descomprime el ZIP y sustituye `Cometa.app` en **Aplicaciones** o en `~/Applications`, donde la instalaste. Consulta la [guía de Mac](macos.md#instalación-en-mac). En Linux se compila desde el repositorio.
 
 ## 12. ¿Por qué la carpeta de datos se llama «cometa-rs»?
 
@@ -147,7 +147,7 @@ En **F4 → Misiones** puedes revisar fotos, avistamientos y recorridos con GPS 
 
 ### ¿Por qué me pide otro nombre al exportar?
 
-En Cometa 1.1.1, [**Reproductor → Exportar**](flight-review.md#guardar-un-json-o-srt-nuevo) siempre crea un JSON o SRT nuevo. El archivo anterior se conserva aunque el sistema añada la extensión o confirmes la sustitución. Vuelve a pulsar **Exportar** y elige otro nombre. Los informes PDF y GeoJSON siguen igual.
+En Cometa 1.2.0, [**Reproductor → Exportar**](flight-review.md#guardar-un-json-o-srt-nuevo) siempre crea un JSON o SRT nuevo. El archivo anterior se conserva aunque el sistema añada la extensión o confirmes la sustitución. Vuelve a pulsar **Exportar** y elige otro nombre. Los informes PDF y GeoJSON siguen igual.
 
 Cambiar de vuelo descarta la selección pendiente del anterior, incluso si cierras Cometa inmediatamente después. Las escrituras iniciadas se completan antes de salir.
 
@@ -164,6 +164,14 @@ Elige YOLO26 para **Vigilancia** (la línea **Este equipo** indica si el tamaño
 En Windows y Mac, elige **Volar en simulador** o pulsa **F9** desde el inicio. La [demo de campo](field-preview.md#presentación-sin-dron) empieza en vuelo estacionario y funciona sin conexión. **Esc** abre la pausa y **F9** permite salir. Los ejemplos de visión distinguen las anotaciones **GUÍA** de las detecciones del modelo.
 
 En la release de Windows el ejecutable es de subsistema GUI: `--version`, `--selftest` y `--firefight` solo muestran salida si la rediriges, por ejemplo con `Start-Process -Wait -RedirectStandardOutput`.
+
+## 18. ¿Autopilot pilota el dron?
+
+**F10** abre un [recuento de ejemplo](grafito-salida.md#ensayar-una-regla-de-observación). Puedes comparar dos pistas, cambiar las preferencias y volver a la misión. Los datos son fijos y las preferencias duran una sesión. El DJI Neo sigue bajo control manual.
+
+## 19. ¿Por qué la emisión no llega a mi servidor?
+
+**F7 → Emisión** y **Mayús+E** abren un [ensayo local](grafito-salida.md#ensayar-la-salida-de-cámara). Prueba el ejemplo con el simulador activo. Solo se admiten destinos ficticios terminados en `.example`. La prueba verifica el formato de los datos. No abre conexiones RTMP ni RTMPS. Usa una clave ficticia. La grabación local **REC** es independiente.
 
 ---
 

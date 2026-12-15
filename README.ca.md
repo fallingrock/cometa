@@ -2,61 +2,73 @@
 
 [English](README.md) · [Castellano](README.es.md) · **Català**
 
-![Cometa](docs/img/readme/cometa.svg)
+<img src="crates/cometa/assets/grafito/Icono.svg" width="72" height="72" alt="">
+
+# Cometa 1.2.0 · Grafito
 
 **Estació de terra de codi obert per a Windows i Mac amb Apple Silicon.**
 
-[**Baixa’l per a Windows**](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v1.1.1/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/es/manual/) · [Demo](#prova-el-cometa-sense-dron) · [Compatibilitat](#compatibilitat-dels-drons)
+[**Baixa’l per a Windows**](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v1.2.0/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/es/manual/) · [Demo](#prova-el-cometa-sense-dron) · [Compatibilitat](#compatibilitat-dels-drons)
 
-[Cometa 1.1.1 · Novetats](https://github.com/josete734/cometa/releases/tag/v1.1.1) · [Demo de 24 segons en castellà](https://josete734.github.io/cometa/es/#flight-deck)
+[Novetats](https://github.com/josete734/cometa/releases/tag/v1.2.0) · [Explora la cabina en castellà](https://josete734.github.io/cometa/es/#flight-deck)
 
 </div>
 
-![L’Estudi de mapes amb una ruta de 13 punts sobre un alzinar i el planificador de missions obert](docs/img/readme/map-studio-ca.webp)
+![Cabina del Cometa Grafito al simulador amb els controls de vol a l’esquerra, els instruments a baix i la càmera a la dreta](docs/img/grafito/cabina.webp)
 
-*Ruta del registre simulat sobre ortofoto PNOA · IGN / CNIG · CC BY 4.0 scne.es*
+*Cabina del simulador sense connexió. Les captures mostren la interfície en castellà. El Cometa s’obre en l’idioma del sistema.*
 
-Els 13 punts del mapa dibuixen una ruta d’exemple per un alzinar al nord de Madrid. Amb el Cometa pots planificar-la sobre l’ortofoto, recórrer el mateix terreny amb el simulador i [explorar el registre de vol simulat](#com-es-llegeix-el-registre-de-vol).
+Recorre l’alzinar amb el simulador, [revisa el vol d’exemple al minut 03:14](#com-es-llegeix-el-registre-de-vol) i compara el relleu amb l’ortofoto. Pots provar les tres coses sense dron.
 
-Obre l’**Estudi de mapes** amb **Maj+M**. Desa mapes per consultar-los sense connexió, compara dues capes amb el lliscador i revisa el perfil d’elevació abans d’exportar la ruta en GPX o KML. A Espanya pots baixar ortofotos en 4K o unir quatre tessel·les en una imatge de 8K.
+**Novetats de Grafito** · Prem **F8** per ampliar el vídeo. El rellotge obre el registre i **F7** agrupa els ajustos per tasca. A **Missions**, el reproductor, els gràfics i la taula de mostres comparteixen el mateix instant. [Consulta els controls en castellà](docs/uso.md).
 
 ## Prova el Cometa sense dron
 
 1. Executa l’[instal·lador de Windows](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) i obre el Cometa des d’Inici. Per fer servir la versió portàtil, [extreu el ZIP sencer](docs/instalar.md). El fitxer `cometa.exe` tot sol és per a l’actualitzador.
 
-   En un **Mac amb Apple Silicon i macOS 14 o posterior**, descomprimeix el [ZIP per a Mac](https://github.com/josete734/cometa/releases/download/v1.1.1/Cometa-macOS-arm64.zip), arrossega `Cometa.app` a **Aplicacions** o a `~/Applications` i obre-la des d’allà. L’aplicació està signada amb Developer ID i Apple l’ha notaritzada. No cal instal·lar Rust ni Homebrew.
+   En un **Mac amb Apple Silicon i macOS 14 o posterior**, descomprimeix el [ZIP per a Mac](https://github.com/josete734/cometa/releases/download/v1.2.0/Cometa-macOS-arm64.zip), arrossega `Cometa.app` a **Aplicacions** o a `~/Applications` i obre-la des d’allà. L’aplicació està signada amb Developer ID i Apple l’ha notaritzada. No cal instal·lar Rust ni Homebrew.
 
 2. Tria **Volar en el simulador** a la pantalla d’inici o executa `.\cometa.exe --demo` al PowerShell. El simulador s’inicia en vol estacionari i funciona sense connexió.
 3. Pilota amb **WASD** i les **fletxes**, amb un comandament o amb els controls d’una Legion Go. **F8** canvia la vista, **Esc** posa la simulació en pausa i **F9** tanca la demostració.
 
-![Cabina del simulador sobre el camí entre les alzines, amb el rumb, l’altitud, la velocitat i la bateria a la vista](docs/img/readme/simulator-ca.webp)
+![Visor amb el rumb, l’altitud, la velocitat, el minimapa i el botó de sortida sobre el terreny simulat](docs/img/grafito/visor.webp)
 
 **A la cabina** veus el vídeo en directe i la telemetria alhora. Amb una font compatible, l’[enregistrament doble](docs/field-preview.md#hud-y-grabación-doble) desa dos fitxers MP4, un de net i un altre amb els instruments superposats. A **F5** pots configurar un comandament o una emissora en mode de palanca de control USB.
 
 **Visió** és una funció experimental que executa models ONNX al teu equip. A **F2 → Botiga de models** pots baixar models per detectar fauna o delimitar les capçades dels arbres en una foto aèria. La [guia de camp](docs/field-preview.md#comprobación-de-visión) explica com distingir les anotacions de la demostració de les prediccions d’un model.
 
+**Dos assajos locals** · **F10** obre un exemple de recompte de vehicles a Autopilot. **Maj+E** permet assajar una emissió RTMP o RTMPS amb un servidor i una clau ficticis. Cap de les dues funcions envia ordres de vol ni publica vídeo. La gravació és independent. [Guia dels dos assajos en castellà](docs/grafito-salida.md).
+
 ## Com es llegeix el registre de vol
 
-[Revisa una gravació al Cometa 1.1.1](docs/flight-review.md#revisar-un-vuelo-grabado). Ves a un tall de la cronologia, compara el vídeo amb les lectures i exporta subtítols o un resum JSON sense coordenades.
+[Revisa una gravació al Cometa 1.2.0](docs/flight-review.md#revisar-un-vuelo-grabado). Ves a un tall de la cronologia, compara el vídeo amb les lectures i exporta subtítols o un resum JSON sense coordenades.
 
-[Baixa el registre d’exemple](docs/examples/oaks.csv?raw=true) i obre’l a **F4 → Gràfics → Obrir CSV**. Busca el pic del minut **3:14**. Havien passat 74 ms des de l’última dada de telemetria. En aquell instant, el dron era a 26,8 m d’altitud i li quedava un 74 % de bateria.
+[Baixa el registre d’exemple](docs/examples/oaks.csv?raw=true) i obre’l a **F4 → Historial → Obrir CSV…**. A **Gràfics**, busca el pic del minut **3:14**. Havien passat 74 ms des de l’última dada de telemetria. En aquell instant, el dron era a 26,8 m d’altitud i li quedava un 74 % de bateria.
 
-![Gràfics d’altitud, bateria i enllaç d’un vol simulat de 4 min 32 s. L’enllaç mostra un pic just abans dels 200 segons.](docs/img/readme/charts-ca.webp)
+![Gràfics d’altitud, bateria i enllaç d’un vol simulat de 4 min 32 s. L’enllaç mostra un pic just abans dels 200 segons.](docs/img/grafito/charts.webp)
 
-Prem qualsevol gràfic per triar un instant. El **Reproductor** conserva la posició i indica si falta vídeo en aquell tram. L’exemple no té vídeo. Prem **Reprodueix** per seguir les tres corbes i les dades de cada instant.
+Prem un gràfic i tria **Veure taula** per consultar la mostra més propera. El **Reproductor** conserva la posició i indica si falta vídeo en aquell tram. L’exemple no té vídeo. Prem **Reprodueix** per seguir la ruta i les dades de cada instant.
 
 A **F4 → Historial** trobaràs el recorregut GPS i les fotos de cada missió desada. Pots revisar el vídeo amb la telemetria al reproductor, exportar un informe en PDF o obrir la ruta en una altra aplicació de mapes en format GeoJSON.
+
+### Compara el terreny
+
+Obre l’Estudi de mapes amb **Maj+M**. Tria **Explorar → El Encinar · Simulador** i després **Comparar**. Selecciona l’ortofoto en un costat i el relleu a l’altre. Arrossega la divisió sobre la ruta. Les dues capes de l’exemple estan incloses. Per a altres zones, [prepara els mapes sense connexió](docs/field-preview.md#misiones-y-mapas-sin-conexión) mentre tinguis internet.
+
+![Ortofoto al costat de les corbes de nivell amb el mateix traçat i instant de reproducció](docs/img/grafito/map-compare.webp)
 
 ## Compatibilitat dels drons
 
 | Equip o enllaç | Què s’ha provat |
 | --- | --- |
 | **DJI Neo** (primera generació) | Amb el dron real a terra s’han provat l’aparellament, la connexió Wi-Fi, el vídeo, la telemetria, les fotos i l’enregistrament. Falta validar la resposta davant de fallades en vol. |
-| **Betaflight** (MSP) | [Banc USB només de lectura](docs/banco-usb.md) provat amb dades enregistrades i una controladora simulada. El pilotatge per MSP no està disponible. |
+| **Betaflight** (MSP), incloses les controladores BETAFPV compatibles | [Banc USB només de lectura](docs/banco-usb.md) provat amb dades enregistrades i una controladora simulada. El pilotatge per MSP no està disponible. |
 | **MAVLink** (ArduPilot / PX4) | Telemetria i transferència de missions per UDP en fase experimental, amb un vehicle simulat. El pilotatge manual per aquest enllaç està desactivat al Cometa. |
 | **ExpressLRS** (CRSF) | Enllaç sèrie experimental provat amb un mòdul simulat. Falta validar-lo amb maquinari real. |
 
 Abans de connectar l’equip, consulta la [guia de compatibilitat](docs/DRIVERS.md#estado-de-un-vistazo) i les [comprovacions prèvies](docs/primer-vuelo.md).
+
+La interfície Grafito s’ha comprovat al simulador. Queda pendent la prova d’aquesta versió amb comandament físic, pantalla tàctil i Legion Go.
 
 <details>
 <summary><strong>Un petit avanç des del taller</strong></summary>
@@ -90,4 +102,4 @@ Les descàrregues per a Windows i Mac inclouen FFmpeg i ONNX Runtime per a CPU. 
 
 [GPL-3.0-only](LICENSE) · [Llicències dels models i crèdits de tercers](THIRD-PARTY.md)
 
-*Ruta i registre simulats. El mapa i el simulador fan servir ortofotos PNOA. Les corbes de nivell de la capçalera i el relleu del simulador provenen del MDT05. IGN/CNIG · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) a través de [scne.es](https://www.scne.es/).*
+*Ruta i registre simulats. El mapa i el simulador fan servir ortofotos PNOA. Les corbes de nivell del mapa i el relleu del simulador provenen del MDT05. IGN/CNIG · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) a través de [scne.es](https://www.scne.es/).*

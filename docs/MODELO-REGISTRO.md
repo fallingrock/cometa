@@ -4,7 +4,7 @@ Qué modelos de detección conoce Cometa, de dónde vienen, con qué licencia y 
 
 ## Lo que hay que saber antes
 
-- En la versión 1.1.1, **F2 → Tienda de modelos** ofrece 15 pesos descargables para cinco familias y tres importaciones ONNX con hash de referencia. Los archivos se descargan al pulsar desde el repositorio de cada publicador. **Probar** ejecuta el modelo en este equipo y muestra la mediana de tres mediciones.
+- En la versión 1.2.0, **F2 → Tienda de modelos** ofrece 15 pesos descargables para cinco familias y tres importaciones ONNX con hash de referencia. Los archivos se descargan al pulsar desde el repositorio de cada publicador. **Probar** ejecuta el modelo en este equipo y muestra la mediana de tres mediciones.
 - Los modelos viven en `models/` junto al ejecutable o en la carpeta de configuración si usas la app de macOS. `COMETA_MODELS_DIR` permite cambiar el destino. El repositorio incluye `models/manifest.json` y las versiones se distribuyen sin pesos.
 - Si el modelo o la DLL de ONNX Runtime no cargan, la app sigue funcionando y no se dibuja ninguna caja. Con la detección activada, el chip de VISIÓN muestra «no disponible: <motivo>»; una tarjeta de modelo con fichero ausente o hash distinto aparece deshabilitada con el motivo en su subtítulo.
 - El motor es ONNX Runtime: DirectML en Windows, con CPU como alternativa si falla; fuera de Windows, solo CPU.

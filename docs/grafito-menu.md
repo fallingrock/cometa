@@ -2,6 +2,8 @@
 
 Abre **Menú** en la cabina. La columna izquierda permite cambiar de sección sin perder la vista de la sesión. La cruceta vertical sigue el mismo orden que las teclas de función. Con el teclado, Tab mueve el foco e Intro activa el control. **Cerrar** devuelve a la cabina. El nombre Cometa abre Inicio cuando el estado de la sesión lo permite.
 
+![Ajustes de vuelo con dos columnas y el idioma al pie del menú](img/grafito/ajustes.webp)
+
 El idioma se cambia al pie de la columna izquierda o en **Ajustes → Sistema**. El **Manual de Cometa** está en Sistema y Atajos. F8 pertenece al visor y F9 al simulador. Durante la demo, el pie muestra su estado y ofrece una única salida con F9, incluso si se ha desplazado la página.
 
 ## Recorridos de revisión

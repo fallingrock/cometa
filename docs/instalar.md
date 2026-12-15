@@ -6,7 +6,7 @@ Esta guía corresponde a la versión actual de Cometa. Consulta las [novedades d
 
 ## Mac con Apple Silicon
 
-Con **macOS 14 o posterior**, descarga [Cometa-macOS-arm64.zip](https://github.com/josete734/cometa/releases/download/v1.1.1/Cometa-macOS-arm64.zip). Descomprime el ZIP, arrastra `Cometa.app` a **Aplicaciones** o a `~/Applications` y ábrela desde allí. La app está firmada con Developer ID y Apple la ha notarizado. No necesitas Rust ni Homebrew. Consulta la [guía de Mac](macos.md#instalación-en-mac) o el [manual](https://josete734.github.io/cometa/es/manual/#install).
+Con **macOS 14 o posterior**, descarga [Cometa-macOS-arm64.zip](https://github.com/josete734/cometa/releases/download/v1.2.0/Cometa-macOS-arm64.zip). Descomprime el ZIP, arrastra `Cometa.app` a **Aplicaciones** o a `~/Applications` y ábrela desde allí. La app está firmada con Developer ID y Apple la ha notarizado. No necesitas Rust ni Homebrew. Consulta la [guía de Mac](macos.md#instalación-en-mac) o el [manual](https://josete734.github.io/cometa/es/manual/#install).
 
 ## Windows (Legion Go o PC)
 
@@ -164,7 +164,7 @@ En Windows hay dos carpetas distintas. En macOS y Linux, sin otra unidad ni ruta
 
 La carpeta de vuelo se elige una vez por arranque, por este orden: carpeta fijada en los ajustes, variable `COMETA_FLIGHTS`, unidad extraíble, carpeta de usuario. En Windows solo cuentan las unidades marcadas como extraíbles; un disco USB que Windows declara fijo no se detecta. El registro de arranque indica cuál se usó. Detalle de los ficheros: [uso.md](uso.md).
 
-**Mac con volúmenes compartidos.** La selección automática de la 1.1.1 puede elegir un volumen de red montado en `/Volumes`. Antes de registrar ubicaciones o grabar vídeo, comprueba el destino en **F7 → Sistema → Acerca de**. Para guardar los vuelos en el Mac, fija `flights_dir_override` en `settings.json` a una ruta local absoluta con la app cerrada. Esa elección tiene prioridad sobre `COMETA_FLIGHTS`.
+**Mac con volúmenes compartidos.** La selección automática de la 1.2.0 puede elegir un volumen de red montado en `/Volumes`. Antes de registrar ubicaciones o grabar vídeo, comprueba el destino en **F7 → Sistema → Acerca de**. Para guardar los vuelos en el Mac, fija `flights_dir_override` en `settings.json` a una ruta local absoluta con la app cerrada. Esa elección tiene prioridad sobre `COMETA_FLIGHTS`.
 
 - Windows protege las credenciales de Wi-Fi, la identidad Bluetooth y las claves del asistente mediante DPAPI. En macOS estos archivos tienen permisos privados de usuario y se almacenan sin cifrado. No compartas la carpeta.
 - En **F3 → Copiar** obtendrás un resumen de fases y contadores. Los registros completos pueden contener datos personales y se quedan en el equipo.

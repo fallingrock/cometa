@@ -4,7 +4,7 @@
 
 Cometa follows your system language at startup and uses English if that language is unavailable. To save a different language, open **F7 → System → Language** or use the selector at the bottom of the **M** menu. Choose **System** to follow your device again.
 
-This guide covers the local Grafito redesign. The screenshots show the Spanish interface. The [field guide](../field-preview.md) covers the viewer and cockpit views, the model store, offline maps and the minimap.
+This guide covers Cometa 1.2.0 Grafito. The startup and settings screenshots show the Spanish interface. The [field guide](../field-preview.md) covers the viewer and cockpit views, the model store, offline maps and the minimap.
 
 ## Flight deck
 
@@ -20,7 +20,7 @@ The **Flight** and **Camera** rails flank the camera feed. Flight mode is on the
 
 The bottom strip pairs each reading with its unit and shows a dash for missing values. **GPS · HOME** indicates that the home point is set. The example uses simulated telemetry, IGN aerial imagery and a 3D terrain model.
 
-![Simulated camera feed, heading, artificial horizon and telemetry](../img/grafito/cabina.webp)
+![Simulated camera feed, heading, artificial horizon and telemetry](../../site/grafito/cabina-en.webp)
 
 | Key | Panel or action |
 |---|---|
@@ -43,6 +43,8 @@ The bottom strip pairs each reading with its unit and shows a dash for missing v
 
 For connection controls, gamepad mappings and flight commands, see the [detailed controls reference](../uso.md) and [safety guide](first-session.md).
 
+![Viewer with flight instruments over the simulator](../../site/grafito/visor-en.webp)
+
 ## Find a setting
 
 Open **Settings** (F7). Type one or more words to search all categories, in any order and with or without accents. For example, `version diagnostics` finds **About**. Select **Clear** to clear the search or choose a category to go there directly.
@@ -56,7 +58,7 @@ Open **Settings** (F7). Type one or more words to search all categories, in any 
 | **Links** | ELRS serial link and HDMI capture |
 | **Shortcuts** | Keyboard, D-pad and session actions |
 | **Autopilot** | Simulated mission, voice and language, tracking, memory and limits |
-| **Streaming** | Local RTMP and RTMPS rehearsal |
+| **Broadcast** | Local RTMP and RTMPS rehearsal |
 | **System** | Updates, version, diagnostics, release notes and licenses |
 
 ![Settings showing flight profiles and stick response controls](../img/grafito/ajustes.webp)
@@ -73,9 +75,20 @@ With several controllers connected, choose the one that flies with **USE THIS ON
 
 Use **F9** to start a local session and **F8** for the viewer. In **Settings → Video**, drag an indicator or focus it with Tab and move it with the arrow keys. Hold Shift for one-point steps. **Shortcuts** and **System** include the manual.
 
-**F10** opens five panels for an example counting task. Their settings remain in memory for the current session. The example uses fixed data. The DJI Neo remains under manual control.
+### Autopilot example
 
-**Shift+E** opens a rehearsal. Use a fictitious server such as `rtmps://directo.example/live` and a separate dummy key. Choose the output, resolution and bitrate, then check the format. Start the simulator before rehearsing a stream. Try an interruption and reconnect. Stopping requires confirmation. Esc cancels that confirmation. Leaving the panel discards the destination and key. No video leaves the computer. REC remains independent.
+Press **F10 → Mission → Review sample crossing**. The example shows how four vehicles were counted and one was excluded. Switch between the two sample tracks and return to Mission. The five tabs let you rehearse changes to the task, language, vision, memory and limits. Each tab keeps its own draft. **Apply changes** affects only the current tab for this session. The example uses fixed data. It does not start a microphone, run a model or move an aircraft. The DJI Neo remains under manual control.
+
+![Autopilot mission preferences and the sample crossing](../../site/grafito/autopilot-en.webp)
+
+### Broadcast rehearsal
+
+1. Start the simulator with **F9**. Open **Settings → Broadcast** or press **Shift+E**. Select the sample destination or enter a fictitious server such as `rtmps://directo.example/live` and a separate dummy key. Only hosts ending in `.example` are accepted. Never enter real credentials.
+2. Choose a clean picture or overlays, resolution and bitrate. The test only checks the format locally. It cannot confirm that a server accepts the stream.
+3. Start the simulation. The cockpit and viewer show the rehearsal separately from **REC**. Try **Simulate outage**, then reconnect. Stopping the rehearsal requires confirmation. **Esc** cancels the confirmation.
+4. Starting the simulation or leaving the panel clears the destination and key. No video leaves the computer. Recording works independently.
+
+![Camera streaming rehearsal with dummy destination, sample image, resolution and bitrate](../../site/grafito/emision-en.webp)
 
 ## Record and review
 
@@ -85,19 +98,23 @@ With an HDMI input, **R** or controller **X** captures clean and annotated video
 
 **F4 → Missions** shows session history, photographs, HiDPI offline vector maps (up to **House · z15** for the visible area), 1K–8K stitched WMS orthophotos (JPEG/PNG, exportable and deletable from **Saved maps**), and local PDF (with sharpest WMS or offline vector fallback) and GeoJSON exports. You can download the whole of Spain or the visible area for use without a connection. [Coverage and data locations](../field-preview.md#review-a-mission-offline).
 
-Switch layers directly on the map. Press **Shift+M** to open Map Studio and **Esc** to return. History, Player and Charts share the selected mission. In **Saved maps**, export a sheet as PNG or JPEG. The preview adapts to your GPU. The file keeps the original resolution. Keep the image, its matching world file (`.pgw` for PNG or `.jgw` for JPEG) and the `.prj` file together when importing them into a GIS.
+Switch layers directly on the map. Press **Shift+M** to open Map Studio. Under **Explore**, choose **El Encinar · Simulator** and then **Compare** to inspect the included orthophoto and terrain offline. Drag the divider or focus it and press the arrow keys. Press **Enter** to center it and **Esc** to return. The example terrain is for practice. It does not supply elevation data for an exported route.
 
-Download the [example log](../examples/oaks.csv?raw=true) and choose **F4 → Missions → History → Open CSV…**. Open **Charts**. Click the spike at **03:14**. The aircraft is at 26.8 m with 74% battery. The last telemetry sample is 74 ms old. Video latency is a separate measurement. Missing readings leave gaps.
+![Map Studio comparing terrain and orthophoto at the same time and position](../../site/grafito/map-compare-en.webp)
 
-![Charts at the same instant in a 4 minute 32 second session](../img/grafito/charts.webp)
+History, Player and Charts share the selected mission. In **Saved maps**, export a sheet as PNG or JPEG. The preview adapts to your GPU. The file keeps the original resolution. Keep the image, its matching world file (`.pgw` for PNG or `.jgw` for JPEG) and the `.prj` file together when importing them into a GIS.
 
-Choose **Player** for the selected session. Where available, switch between the clean image and the HUD. A gap between clips clears the picture. Older recordings without per-frame times show an approximate alignment. The example log includes telemetry only. [Review a recorded flight](../flight-review.md) to compare tracks, find missing readings and export SRT or JSON.
+Download the [example log](../examples/oaks.csv?raw=true) and choose **F4 → Missions → History → Open CSV…**. In **Charts**, click the spike at **03:14**. Choose **View table** to inspect the nearest sample, then **Back to charts** to return to the same instant. The aircraft is at 26.8 m with 74% battery. The last telemetry sample is 74 ms old. Video latency is a separate measurement. Missing readings leave gaps.
+
+![Charts at the same instant in a 4 minute 32 second session](../../site/grafito/charts-en.webp)
+
+Choose **Player** for the selected session. Where available, switch between the clean image and the HUD. A gap between clips clears the picture. Older recordings without per-frame times show an approximate alignment. The example log includes telemetry only. Press **Play** to follow the route on the map. Select the route preview to open **Map**. [Review a recorded flight](../flight-review.md) to compare tracks, find missing readings and export SRT or JSON.
 
 In **Log** (F3), search by severity, time or message. **Copy** and **Save** export a summary of connection stages and counters. Raw log messages stay on the device.
 
 ## Local Vision
 
-**Vision** runs experimental ONNX detection on this device. Open **F2 → Model store**, select a variant and choose **Download**. Cometa checks the size and SHA-256 against the publisher’s latest revision on Hugging Face. If the hash is new to Cometa’s built-in catalogue, it tests the file locally before saving it.
+**Vision** runs experimental ONNX detection on this device. Open **F2 → Model store → View options**, select a variant and choose **Download**. Opening a model page downloads nothing. The **Examples** tab contains sample images. Run a test for detection results. Cometa checks the size and SHA-256 against the publisher’s latest revision on Hugging Face. If the hash is new to Cometa’s built-in catalogue, it tests the file locally before saving it.
 
 Windows Setup, the portable Windows ZIP and the Mac app include ONNX Runtime for CPU. Model weights are separate downloads.
 

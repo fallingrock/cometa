@@ -1,6 +1,6 @@
 # Guía de uso de la interfaz
 
-Esta guía describe [Grafito, la revisión local de la interfaz](grafito.md). Las capturas nuevas proceden de la aplicación compilada. La [guía de campo](field-preview.md#guía-de-campo) conserva ejemplos de la versión publicada.
+Esta guía describe [Cometa 1.2.0 Grafito](grafito.md). Las capturas proceden de la aplicación compilada. La [guía de campo](field-preview.md#guía-de-campo) incluye ejercicios para practicar sin dron.
 
 En algunos teclados de Mac hay que mantener pulsada **Fn** al usar las teclas de función. Cometa usa el idioma del sistema al arrancar. Si no está disponible, se abre en inglés. Puedes guardar otro idioma en **F7 → Sistema → Idioma** o al pie del menú **M**. Elige **Sistema** para volver a usar el idioma del dispositivo.
 
@@ -72,6 +72,8 @@ Junto al indicador de los sticks aparecen altitud, velocidad, velocidad vertical
 
 La tecla **H** y el interruptor «HUD sobre el vídeo» ocultan **solo** la cinta de rumbo y el horizonte de la cabina; los chips de REC, VISIÓN y enlace, y las alertas, siguen visibles. En la vista **F8** ocultan además el minimapa, la velocidad, la altitud, la resolución del vídeo, el chip de VISIÓN, el pie de información y la batería (salvo con un 30 % o menos). REC, el estado del enlace y las alertas siguen visibles.
 
+![Visor del simulador con instrumentos de vuelo, minimapa y salida visible](img/grafito/visor.webp)
+
 ## El menú
 
 Usa **M**, **Menú** o la tecla indicada para abrir una sección. La ayuda está en **Ajustes → Atajos** y **Ajustes → Sistema**.
@@ -115,7 +117,7 @@ Detección en directo sobre el vídeo. Es experimental y está apagada por defec
 - **MARCAR AVISTAMIENTO**: guarda una foto del fotograma con las cajas y el GPS si lo hay.
 - «Avanzado · umbral»: confianza mínima (0,25 por defecto, de 0,05 a 0,95).
 
-En **F2 → Tienda de modelos**, elige una variante y pulsa **Descargar**. Cometa comprueba el tamaño y el SHA-256 de la última revisión publicada en Hugging Face. Si el catálogo integrado aún no reconoce la suma, la app prueba el archivo en el equipo antes de guardarlo.
+En **F2 → Tienda de modelos**, pulsa **Ver opciones**, elige una variante y pulsa **Descargar**. Abrir la ficha no instala archivos. En **Ejemplos** verás imágenes de muestra. Para obtener resultados de detección, ejecuta la prueba. Cometa comprueba el tamaño y el SHA-256 de la última revisión publicada en Hugging Face. Si el catálogo integrado aún no reconoce la suma, la app prueba el archivo en el equipo antes de guardarlo.
 
 Para YOLO26 puedes elegir entre cinco tamaños. **Este equipo** estima si la variante encaja con los recursos disponibles. Usa **Probar**, **Analizar foto** o **Fotograma**. Para vídeo, **Usar en directo** activa el detector y su modo.
 
@@ -130,7 +132,7 @@ La variable `COMETA_MODELS_DIR` permite elegir otra carpeta. Consulta [Visión](
 
 Al pulsar una fila se abre el mensaje completo. El reloj de la cabina permite volver a esta sección.
 
-Selecciona el nivel mínimo y escribe una hora o parte del mensaje para acotar la lista. **Avisos** incluye también los errores. **Restablecer** borra la búsqueda y devuelve el filtro a **Todos**.
+Selecciona el nivel mínimo y escribe una hora o parte del mensaje para acotar la lista. **Avisos** incluye también los errores. **Restablecer filtros** borra la búsqueda y devuelve el filtro a **Todos**.
 
 **Copiar** y **Guardar** incluyen las fases y los contadores de sesión. El texto libre de los registros se queda en el equipo.
 
@@ -147,11 +149,11 @@ En **Mapa** se cambia la cartografía sobre la propia vista. Usa **Mayús + M** 
 
 En **Mapas guardados** puedes exportar una hoja como PNG o JPEG. La vista previa se ajusta a la tarjeta gráfica y el archivo conserva la resolución original. Para abrirlo en un SIG, conserva juntos la imagen, su fichero de georreferencia (`.pgw` para PNG o `.jgw` para JPEG) y el `.prj`.
 
-Descarga el [registro de ejemplo](examples/oaks.csv?raw=true) y ábrelo en **F4 → Misiones → Historial → Abrir CSV…**. Abre **Gráficas**. Pulsa en el pico de **03:14**. En ese instante se ven 26,8 m de altitud, 74 % de batería y 74 ms desde el último dato de telemetría. La latencia del vídeo es otra medida. Los tramos sin datos quedan en blanco.
+Descarga el [registro de ejemplo](examples/oaks.csv?raw=true) y ábrelo en **F4 → Misiones → Historial → Abrir CSV…**. En **Gráficas**, pulsa en el pico de **03:14**. Selecciona **Ver tabla** para inspeccionar la muestra más cercana. **Volver a gráficas** conserva el instante seleccionado. En ese instante se ven 26,8 m de altitud, 74 % de batería y 74 ms desde el último dato de telemetría. La latencia del vídeo es otra medida. Los tramos sin datos quedan en blanco.
 
 ![Gráficas en el minuto 3:14 de una sesión de 4:32](img/grafito/charts.webp)
 
-Abre **Reproductor** para revisar el mismo instante. Si hay vídeo, alterna entre la imagen limpia y la grabación con instrumentos. En los huecos entre clips desaparece la imagen. Si falta la pista de tiempos, se indica que el ajuste es aproximado. El CSV de ejemplo solo incluye telemetría. [Revisa un vuelo grabado](flight-review.md#revisar-un-vuelo-grabado) para comparar pistas, localizar lecturas ausentes y exportar SRT o JSON.
+Abre **Reproductor** para revisar el mismo instante. Si hay vídeo, alterna entre la imagen limpia y la grabación con instrumentos. En los huecos entre clips desaparece la imagen. Si falta la pista de tiempos, se indica que el ajuste es aproximado. El CSV de ejemplo solo incluye telemetría. Pulsa **Reproducir** para seguir la ruta y toca la imagen del recorrido para abrir **Mapa**. [Revisa un vuelo grabado](flight-review.md#revisar-un-vuelo-grabado) para comparar pistas, localizar lecturas ausentes y exportar SRT o JSON.
 
 Para registrar el próximo vuelo, activa **Telemetría CSV** en **Ajustes › Vídeo**. Cuando la lista está vacía, **Configurar CSV** te lleva a esa categoría.
 
@@ -206,6 +208,12 @@ En **F7 → Sistema → Actualizaciones**, pulsa **Buscar**. **Buscar al arranca
 
 **Acerca de** muestra versión y entorno, y ofrece **COPIAR DIAGNÓSTICO**, **CARPETA DE DATOS**, las novedades de cada versión y las licencias, todo sin conexión.
 
+### Ensayos de Autopilot y emisión
+
+En **F10 → Misión → Revisar el cruce de ejemplo** puedes comparar un vehículo contado y otro descartado. Los datos son fijos y las preferencias solo se conservan durante esta sesión. El ejercicio mantiene el control manual del DJI Neo.
+
+En la demo, abre **F7 → Emisión** o pulsa **Mayús + E**. Elige el ejemplo, comprueba los datos ficticios, inicia el ensayo y prueba la reconexión. La app no publica vídeo. Al finalizar, REC conserva su estado. [Guía de ambos ensayos](grafito-salida.md).
+
 ### Asistente (F6)
 
 ![Selección de proveedor local y servicios externos del Asistente](img/grafito/asistente.webp)
@@ -247,7 +255,7 @@ Sin mando, **W/S** y **A/D** actúan sobre los ejes vertical y horizontal del st
 
 ## Mando
 
-Mapa para un mando XInput (probado en la Legion Go). Sticks en Modo 2; el Modo 1 se elige en AJUSTES.
+Asignación para un mando XInput en Modo 2. El Modo 1 se elige en Ajustes. La asignación se probó en una Legion Go en versiones anteriores. Falta repetir la prueba con un mando físico y la interfaz Grafito.
 
 | Control | Acción |
 |---|---|

@@ -4,7 +4,7 @@
 
 En **Misiones → Historial → Abrir CSV** selecciona el [recorrido de ejemplo](examples/oaks.csv). La biblioteca conserva el archivo seleccionado junto a su vista previa. La miniatura encuadra la ruta sin cambiar la posición ni el zoom del mapa de trabajo.
 
-1. Abre **Ver gráficas**. Las tres curvas comparten un reloj. Pulsa **G** para enfocar una serie. Las flechas izquierda y derecha cambian un segundo, o diez con Mayús.
+1. Al abrir el CSV aparece **Gráficas**. Desde la ficha del historial también puedes pulsar **Ver gráficas**. Las tres curvas comparten un reloj. Pulsa **G** para enfocar una serie. Las flechas izquierda y derecha cambian un segundo, o diez con Mayús.
 2. **Ver tabla** sitúa la fila más cercana en el centro. Al tocar otra muestra cambia el instante compartido. **Volver a gráficas** conserva el cursor.
 3. En **Reproductor** prueba **Ir a** con `03:14.000`. En el ejemplo se ven 26,8 m de altitud, 74 % de batería y 74 ms desde la lectura. Si falta vídeo se muestra la posición sobre el mapa. Si además faltan posiciones se mantienen las curvas disponibles.
 4. Con la barra de tiempo enfocada, pulsa **Espacio** para reproducir o pausar, las flechas para buscar e **Intro** para volver a las gráficas. Una interrupción deja una discontinuidad. Las muestras caducadas no añaden distancia al recorrido.
