@@ -49,7 +49,9 @@ archive)
         COMETA_INSTALL_DIR="$work/build" bash "$work/source/scripts/install-macos.sh"
     app="$work/build/Cometa.app"
     lic="$app/Contents/Resources/Licenses"
-    cp "$work/ffmpeg-9.1.tar.xz" "$work/ffmpeg-9.1/COPYING.LGPLv2.1" "$work/ffmpeg-9.1/LICENSE.md" "$lic/"
+    ffmpeg_series=9.1
+    cp "$work/ffmpeg-$ffmpeg_series.tar.xz" "$work/ffmpeg-$ffmpeg_series/COPYING.LGPLv2.1" \
+       "$work/ffmpeg-$ffmpeg_series/LICENSE.md" "$lic/"
     cp scripts/macos/build-video.sh "$lic/FFmpeg-build.txt"
     cat > "$lic/FFmpeg-macOS.txt" <<'NOTICE'
 Cometa includes FFmpeg 9.1, dynamically linked under LGPL 2.1 or later.
