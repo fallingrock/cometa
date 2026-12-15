@@ -4,6 +4,7 @@ import argparse
 import os
 import re
 import subprocess
+from datetime import date
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -51,9 +52,33 @@ def version(*, stable=False):
 
 
 def check_tag(tag):
-    if tag != "v" + version(stable=True):
+    expected = version(stable=True)
+    if tag != "v" + expected:
         raise ValueError("Release tag must match the stable workspace version")
+    check_release_notes(expected, (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
     check_mac_guide(tag, (ROOT / "docs" / "macos.md").read_text(encoding="utf-8"))
+
+
+def check_release_notes(expected, notes):
+    # About opens the first section. The draft extracts the section for the
+    # exact tag. Both must show the same notes, even with earlier alphas below.
+    sections = re.split(r"^## ", notes, flags=re.M)[1:]
+    label = f"[{expected}]"
+    prefix = label + " — "
+    if (not sections or not sections[0].startswith(prefix)
+            or any(section.startswith(label) for section in sections[1:])):
+        raise ValueError(f"Expected unique release notes for {expected} in first position")
+    heading, _, body = sections[0].partition("\n")
+    if not body.strip():
+        raise ValueError(f"Empty release notes for {expected}")
+    stamp = heading[len(prefix):].rstrip()
+    if "-" in expected and stamp == "Unreleased":
+        return
+    try:
+        if date.fromisoformat(stamp).isoformat() != stamp:
+            raise ValueError
+    except ValueError:
+        raise ValueError(f"Expected YYYY-MM-DD in release notes for {expected}") from None
 
 
 def check_mac_guide(tag, guide):
@@ -99,9 +124,7 @@ def verify_package(dist):
             raise ValueError("Invalid archive")
         if not z.read(EXE).startswith(b"MZ") or z.read(EXE) != (dist / EXE).read_bytes():
             raise ValueError("Portable executable must be the same binary as the update")
-        notes = z.read("licenses/CHANGELOG.md").decode("utf-8")
-        if not re.search(rf"^## \[{re.escape(version())}\](?:\s|$)", notes, re.M):
-            raise ValueError("Missing release notes in ZIP")
+        check_release_notes(version(), z.read("licenses/CHANGELOG.md").decode("utf-8"))
 
 
 def verify_signed(dist):

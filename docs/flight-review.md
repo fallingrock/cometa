@@ -1,6 +1,6 @@
 # Review a recorded flight
 
-**1.1.0-alpha.9 · Local preview · Unpublished** · [Español](#revisar-un-vuelo-grabado)
+**1.1.0-alpha.10 · Local preview · Unpublished** · [Español](#revisar-un-vuelo-grabado)
 
 Open **F4 → Missions**. Select a saved flight in **History** or use **Charts → Open CSV…**, then choose **Player**. Finish live sessions first. Keep each flight’s CSV and video folders together in their own directory.
 
@@ -37,6 +37,8 @@ Cometa excludes measurements over one second old from the route, chart values an
 For new Neo recordings, a recent video packet cannot refresh an older sensor reading. Cometa checks both the last packet and the latest aircraft data. New CSV logs append `osd_age_ms` after the existing columns. Older logs retain their original format. A picture delivered more than one second late keeps its timestamp without borrowing current readings. With an external capture card, only linked CRSF telemetry can supply a position. Its GPS, attitude and battery expire separately.
 
 An automatic sighting keeps the time, location and altitude of the selected picture, even when a better image replaces it. PDF and GeoJSON links are available for the selected saved flight after export. They can contain precise locations.
+
+**If saving fails**, close any viewer holding the PDF or photos open and retry. Cometa prepares the report and track together. It does the same for each photo, thumbnail and sighting record. If the app closes during a replacement, reopen **Missions → History**. Cometa checks the pending files in the configured flight directory, keeps a complete replacement, finishes a first save or restores the previous set. It leaves conflicting edits in place. Keep the whole folder, including hidden files, if recovery cannot finish. Opening an external CSV leaves the files beside it untouched.
 
 ## Why can a recording skip frames with zero MP4 drops?
 
@@ -88,7 +90,7 @@ Use `--seconds 300` for ten playback cycles long enough to cross the gap at norm
 
 # Revisar un vuelo grabado
 
-**1.1.0-alpha.9 · Versión local de prueba · Sin publicar**
+**1.1.0-alpha.10 · Versión local de prueba · Sin publicar**
 
 Abre **F4 → Misiones**. Elige un vuelo guardado en **Historial** o usa **Gráficas → Abrir CSV…**. Entra en **Reproductor**. Si estás grabando, termina la sesión primero. Agrupa el CSV y los vídeos de cada vuelo en una carpeta propia.
 
@@ -125,6 +127,8 @@ Las muestras de más de un segundo de antigüedad quedan fuera de la ruta, los v
 En las nuevas grabaciones del Neo, Cometa comprueba tanto la edad del último paquete como la de los datos del dron. Los nuevos CSV añaden `osd_age_ms` al final. Los antiguos conservan su formato. Una imagen que llega con más de un segundo de retraso conserva su hora y queda sin lecturas actuales. Con capturadora externa, solo la telemetría CRSF puede aportar una posición. El GPS, la actitud y la batería caducan por separado.
 
 Un avistamiento automático conserva la hora, la posición y la altura de la imagen elegida, incluso cuando otra mejor la sustituye. Los enlaces a PDF y GeoJSON aparecen tras exportar el vuelo guardado seleccionado. Ambos archivos pueden incluir ubicaciones precisas.
+
+**Si falla el guardado**, cierra el visor que tenga abierto el PDF o las fotos y vuelve a intentarlo. Cometa prepara juntos el informe y el recorrido. Hace lo mismo con cada foto, su miniatura y su ficha. Si la aplicación se cierra durante una sustitución, vuelve a **Misiones → Historial**. Cometa verifica los archivos pendientes de la carpeta de vuelos configurada. Conserva una sustitución completa, termina un primer guardado o restaura el grupo anterior. Si detecta cambios que impiden la recuperación, conserva la carpeta completa, incluidos los archivos ocultos. Al abrir un CSV externo, los archivos que lo acompañan quedan intactos.
 
 ## ¿Por qué puede haber saltos si el grabador MP4 marca cero descartes?
 

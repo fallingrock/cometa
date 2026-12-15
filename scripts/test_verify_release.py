@@ -45,12 +45,15 @@ class ReleaseTests(unittest.TestCase):
             encoding="utf-8",
         )
 
-    def package(self, version):
+    def package(self, version, notes=None):
         self.workspace(version)
         (self.dist / release.EXE).write_bytes(b"MZ test fixture")
         for name in ("LICENSE", "THIRD-PARTY.md"):
             (self.root / name).write_bytes(b"fixture")
-        (self.root / "CHANGELOG.md").write_text(f"## [{version}]\n\nTest\n", encoding="utf-8")
+        if notes is None:
+            stamp = "Unreleased" if "-" in version else "2026-12-14"
+            notes = f"## [{version}] — {stamp}\n\nTest\n"
+        (self.root / "CHANGELOG.md").write_text("# Changelog\n\n" + notes, encoding="utf-8")
         ffmpeg = self.root / "ffmpeg"
         (ffmpeg / "bin").mkdir(parents=True, exist_ok=True)
         for name in release.MEMBERS:
@@ -194,7 +197,7 @@ class ReleaseTests(unittest.TestCase):
                 release.check_tag(tag)
         with self.assertRaisesRegex(ValueError, "stable"):
             release.verify_signed(self.dist)
-        self.workspace("1.1.0")
+        self.package("1.1.0")
         (self.root / "docs").mkdir()
         (self.root / "docs/macos.md").write_text(self.mac_guide("1.1.0"), encoding="utf-8")
         release.check_tag("v1.1.0")
@@ -229,6 +232,37 @@ class ReleaseTests(unittest.TestCase):
             (self.dist / (name + ".sha256")).write_bytes(release.checksum(self.dist / name))
         with self.assertRaisesRegex(ValueError, "release notes"):
             release.verify_package(self.dist)
+
+    def test_release_notes_support_local_previews_and_keep_prior_sections(self):
+        old = "## [1.0.4] — 2026-12-14\n\n**Windows x64** · Extract the ZIP.\n"
+        preview = "## [1.1.0-alpha.10] — Unreleased\n\n### Review\n\nNew feature.\n"
+        stable = "## [1.1.0] — 2026-12-15\n\nRelease notes.\n"
+        (self.root / "docs").mkdir()
+        for v, notes in (("1.0.4", old), ("1.1.0-alpha.10", preview + old),
+                         ("1.1.0", stable + preview + old)):
+            with self.subTest(version=v):
+                self.package(v, notes)
+                if "-" not in v:
+                    (self.root / "docs/macos.md").write_text(self.mac_guide(v), encoding="utf-8")
+                    release.check_tag("v" + v)
+
+    def test_tag_and_zip_reject_conflicting_or_unfinished_release_notes(self):
+        (self.root / "docs").mkdir()
+        (self.root / "docs/macos.md").write_text(self.mac_guide("1.1.0"), encoding="utf-8")
+        stable = "## [1.1.0] — 2026-12-15\n\nFinal.\n"
+        preview = "## [1.1.0-alpha.10] — Unreleased\n\nPreview.\n"
+        for notes in ("", preview + stable, stable + preview + stable,
+                      stable.replace("Final.", "   ") + preview,
+                      stable.replace("2026-12-15", "Unreleased"),
+                      stable.replace("2026-12-15", "2026-02-31"),
+                      stable.replace(" — 2026-12-15", "")):
+            with self.subTest(notes=notes):
+                with self.assertRaisesRegex(ValueError, "release notes"):
+                    self.package("1.1.0", notes)
+                with self.assertRaisesRegex(ValueError, "release notes"):
+                    release.check_tag("v1.1.0")
+        with self.assertRaisesRegex(ValueError, "release notes"):
+            self.package("1.1.0-alpha.1", preview + preview.replace("alpha.10", "alpha.1"))
 
     def test_malformed_version_cannot_fall_back_to_a_dependency_version(self):
         for v in ("1.1", "1.01.0", "1.1.0-nightly.1", "1.1.0-beta", "1.1.0-rc.01",

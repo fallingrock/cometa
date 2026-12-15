@@ -4,6 +4,7 @@ use chrono::{DateTime, Local, NaiveDateTime};
 use cometa_core::{
     atlas::{self, Point},
     cred,
+    file_set::{self, Group},
     session::{Shared, Stage},
     sightings::{clean_pos, Sighting},
 };
@@ -290,6 +291,8 @@ impl Mission {
             }
         }
         for folder in entries(&root.join("avistamientos")) {
+            // JSON is published last. A transaction for one sighting
+            // must not hide all other observations in the same folder.
             for path in entries(&folder) {
                 if path.extension().is_none_or(|e| e != "json") {
                     continue;
@@ -405,7 +408,31 @@ fn telemetry(root: &Path, skip_csv: Option<&Path>) -> impl Iterator<Item = Missi
     journals.chain(files.into_iter().filter_map(|p| Mission::csv(&p)))
 }
 
+// This worker lists the configured flight directory only. Never repair files
+// beside a CSV opened from another directory.
+fn recover_local_files(root: &Path) {
+    if file_set::check_path(root, true).is_err() {
+        return;
+    }
+    for (name, group) in [
+        ("reports", Group::Report),
+        ("avistamientos", Group::Sighting),
+    ] {
+        let base = root.join(name);
+        if file_set::check_path(&base, true).is_err() {
+            continue;
+        }
+        for folder in entries(&base) {
+            if file_set::check_path(&folder, true).is_ok() {
+                // In-use or modified sets stay intact for retry on refresh.
+                let _ = file_set::recover(&folder, group);
+            }
+        }
+    }
+}
+
 pub fn history(root: &Path) -> Vec<Mission> {
+    recover_local_files(root);
     let mut seen = std::collections::HashSet::new();
     let mut list: Vec<_> = telemetry(root, None)
         .filter(|m| seen.insert(m.id.clone()))
@@ -623,6 +650,57 @@ pub fn tick(app: &mut CometaApp) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn history_recovers_local_files_while_external_csv_attachment_is_read_only() {
+        use cometa_core::update::sha256_hex;
+        use std::fs;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let track = root.join("reports/flight-A");
+        let photo = root.join("avistamientos/session");
+        // Simulate exit after the first payload of a new set was installed.
+        for (dir, names) in [
+            (&track, &["track.geojson", "report.pdf"][..]),
+            (&photo, &["001.png", "001-mini.png", "001.json"][..]),
+        ] {
+            let txn = dir.join(".cometa-pending");
+            fs::create_dir_all(&txn).unwrap();
+            let mut manifest = vec![];
+            for (index, name) in names.iter().enumerate() {
+                let dst = if index == 0 {
+                    dir.join(name)
+                } else {
+                    txn.join(format!("new-{index}"))
+                };
+                fs::write(dst, name.as_bytes()).unwrap();
+                manifest.push(
+                    json!({"name": name, "next": sha256_hex(name.as_bytes()), "previous": null}),
+                );
+            }
+            fs::write(txn.join("set-v1"), serde_json::to_vec(&manifest).unwrap()).unwrap();
+        }
+        let mut external = Mission {
+            csv_path: Some(root.join("external.csv")),
+            samples: vec![Sample {
+                time: FIRST_DATE_S + 1.,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        external.attach(&root.join("different-root"));
+        assert!(file_set::pending(&photo).unwrap());
+        assert!(file_set::pending(&track).unwrap());
+        let _ = history(root);
+        assert_eq!(fs::read(track.join("report.pdf")).unwrap(), b"report.pdf");
+        assert_eq!(
+            fs::read(photo.join("001-mini.png")).unwrap(),
+            b"001-mini.png"
+        );
+        assert_eq!(fs::read(photo.join("001.json")).unwrap(), b"001.json");
+        assert!(!file_set::pending(&photo).unwrap());
+        assert!(!file_set::pending(&track).unwrap());
+    }
 
     #[test]
     fn reconnect_within_one_tick_finishes_the_previous_journal() {

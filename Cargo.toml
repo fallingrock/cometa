@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/core", "crates/cometa"]
 
 [workspace.package]
-version = "1.1.0-alpha.9"
+version = "1.1.0-alpha.10"
 edition = "2021"
 license = "GPL-3.0-only"
 repository = "https://github.com/josete734/cometa"

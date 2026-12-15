@@ -25,6 +25,7 @@ pub mod driver;
 pub mod drivers;
 pub mod duml;
 pub mod encounters;
+pub mod file_set;
 pub mod flight;
 #[cfg(any(test, feature = "firefight"))]
 pub use drivers::neo::firefight;

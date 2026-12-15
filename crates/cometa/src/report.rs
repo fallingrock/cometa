@@ -4,6 +4,7 @@ use crate::mission::{display, Mission};
 use cometa_core::{
     atlas::{self, cartography, packs, Point},
     cred,
+    file_set::{self, check_path},
 };
 use std::fmt::Write as _;
 use std::io;
@@ -337,29 +338,17 @@ impl ReportFile {
             return None;
         }
         let file = folder.join(self.name());
-        check_path(&file, false).ok()?;
+        if file_set::pending(folder).ok()? {
+            return None;
+        }
+        for item in [Self::Pdf, Self::GeoJson] {
+            check_path(&folder.join(item.name()), false).ok()?;
+        }
         std::path::absolute(match self {
             Self::Pdf => &file,
             Self::GeoJson => folder,
         })
         .ok()
-    }
-}
-
-fn check_path(path: &Path, directory: bool) -> io::Result<()> {
-    let meta = path.symlink_metadata()?;
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
-        if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
-    }
-    if (directory && meta.is_dir()) || (!directory && meta.is_file()) {
-        Ok(())
-    } else {
-        Err(io::ErrorKind::InvalidInput.into())
     }
 }
 
@@ -402,16 +391,7 @@ fn save_report(root: &Path, id: &str, geo: &str, pdf: &[u8]) -> io::Result<PathB
     let folder = report_dir(root, id, true)?;
     let track = folder.join(ReportFile::GeoJson.name());
     let document = folder.join(ReportFile::Pdf.name());
-    // Validate both destinations before replacing either previous output.
-    for file in [&track, &document] {
-        match check_path(file, false) {
-            Ok(()) => (),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
-            Err(e) => return Err(e),
-        }
-    }
-    cred::atomic_write_text(&track, geo)?;
-    cred::atomic_write(&document, pdf)?;
+    file_set::publish([(&track, geo.as_bytes()), (&document, pdf)])?;
     Ok(folder)
 }
 
@@ -538,6 +518,7 @@ mod tests {
         assert_eq!(std::fs::read(&note).unwrap(), b"unchanged");
         std::fs::remove_file(&pdf).unwrap();
         assert!(ReportFile::Pdf.open_target(root, &dir).is_none());
+        assert!(ReportFile::GeoJson.open_target(root, &dir).is_none());
         std::fs::create_dir(&pdf).unwrap();
         assert!(save_report(root, id, "blocked", b"blocked").is_err());
         assert_eq!(std::fs::read(&geo).unwrap(), b"new track");
@@ -597,6 +578,31 @@ mod tests {
         assert_eq!(fs::read(&other).unwrap(), b"private");
         assert!(partial.is_symlink());
         assert_eq!(fs::read(folder.join("report.pdf")).unwrap(), b"new report");
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_pdf_open_without_delete_sharing_cannot_leave_a_new_track() {
+        use std::{fs, os::windows::fs::OpenOptionsExt};
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let dir = save_report(root, "flight-A", "old track", b"old report").unwrap();
+        let pdf = dir.join("report.pdf");
+        let geo = dir.join("track.geojson");
+        // FILE_SHARE_READ allows validation but prevents moving the open file.
+        let viewer = fs::File::options()
+            .read(true)
+            .share_mode(1)
+            .open(&pdf)
+            .unwrap();
+        assert!(save_report(root, "flight-A", "new track", b"new report").is_err());
+        assert_eq!(fs::read(&pdf).unwrap(), b"old report");
+        assert_eq!(fs::read(&geo).unwrap(), b"old track");
+        assert!(!file_set::pending(&dir).unwrap());
+        drop(viewer);
+        save_report(root, "flight-A", "new track", b"new report").unwrap();
+        assert_eq!(fs::read(&pdf).unwrap(), b"new report");
+        assert_eq!(fs::read(&geo).unwrap(), b"new track");
     }
 
     #[test]

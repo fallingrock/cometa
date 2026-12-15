@@ -2,6 +2,15 @@
 
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.0.4.
 
+## [1.1.0-alpha.10] — Unreleased
+
+### Keep related files together
+
+- Prepare each report and track together before replacing the previous pair. Apply the same rule to a sighting's image, thumbnail and details. Restore the previous set on a failed replacement.
+- Check that the first entry in the release notes matches the full application version, including any prerelease suffix.
+
+**En español** · Los informes y recorridos se preparan juntos. También se agrupan la foto, la miniatura y la ficha de cada avistamiento. Si falla la sustitución, se intenta restaurar el grupo anterior. Se comprueba que la primera entrada del historial coincida con la versión completa.
+
 ## [1.1.0-alpha.9] — Unreleased
 
 ### Flight readings, sightings and reports

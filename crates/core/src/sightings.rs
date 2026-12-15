@@ -1,7 +1,7 @@
 //! Almacén de avistamientos en hilo aparte (port de `ally_neo/sightings.py`).
 //!
 //! Nunca bloquea la UI: `save` devuelve un id al instante, un hilo escribe PNG/miniatura/JSON
-//! con ficheros temporales + `rename` y publica el resultado en `results`. Cola acotada a 8.
+//! como un grupo con el JSON al final y publica el resultado en `results`. Cola acotada a 8.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -379,7 +379,7 @@ fn run_store(
                 job.sighting.model = current.model;
             }
         }
-        match write_sighting(&job.sighting, &job.rgb, job.w, job.h, &job.boxes) {
+        match write_sighting(&job.sighting, job.rgb, job.w, job.h, &job.boxes) {
             Ok(()) => {
                 crate::sync::lock(&known).insert(sid, job.sighting.clone());
                 let _ = results.send(SightingResult::Saved(job.sighting));
@@ -396,12 +396,20 @@ fn run_store(
 
 fn write_sighting(
     sighting: &Sighting,
-    rgb: &[u8],
+    rgb: Arc<Vec<u8>>,
     w: u32,
     h: u32,
     boxes: &[Box],
 ) -> Result<(), String> {
-    let mut img = image::RgbImage::from_raw(w, h, rgb.to_vec())
+    if rgb.is_empty()
+        || (w as usize)
+            .checked_mul(h as usize)
+            .and_then(|n| n.checked_mul(3))
+            != Some(rgb.len())
+    {
+        return Err("frame RGB inconsistente".into());
+    }
+    let mut img = image::RgbImage::from_raw(w, h, Arc::unwrap_or_clone(rgb))
         .ok_or_else(|| "frame RGB inconsistente".to_string())?;
     let color = if sighting.source == "auto" {
         image::Rgb([0xFF, 0xB2, 0x00]) // ámbar
@@ -411,7 +419,6 @@ fn write_sighting(
     for b in boxes {
         draw_rect(&mut img, *b, color);
     }
-    atomic_image(&img, &sighting.png)?;
     // Miniatura letterbox 176×112 sobre fondo oscuro.
     let thumb = image::imageops::resize(
         &img,
@@ -438,8 +445,6 @@ fn write_sighting(
         (MINI_SIZE.1 - thumb.height()) / 2,
     );
     image::imageops::overlay(&mut mini, &thumb, dx as i64, dy as i64);
-    atomic_image(&mini, &sighting.mini)?;
-
     let payload = serde_json::json!({
         "id": sighting.id,
         "session": sighting.session,
@@ -455,14 +460,19 @@ fn write_sighting(
         "frame": [w, h],
         "boxes": boxes.iter().map(|b| b.iter().map(|v| (v * 1e4).round() / 1e4).collect::<Vec<_>>()).collect::<Vec<_>>(),
     });
-    let tmp = sighting.json.with_extension("json.tmp");
-    std::fs::write(
-        &tmp,
-        serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())? + "\n",
-    )
-    .map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, &sighting.json).map_err(|e| e.to_string())?;
-    Ok(())
+    let mut json = serde_json::to_vec_pretty(&payload).map_err(|e| e.to_string())?;
+    json.push(b'\n');
+    let png = encode_png(&img)?;
+    drop(img);
+    let mini = encode_png(&mini)?;
+    // Tanto Misiones como list() descubren el conjunto por su JSON. Debe ser
+    // el primero en retirarse y el último en publicarse al mejorar una foto.
+    crate::file_set::publish([
+        (&sighting.png, png.as_slice()),
+        (&sighting.mini, mini.as_slice()),
+        (&sighting.json, json.as_slice()),
+    ])
+    .map_err(|e| e.to_string())
 }
 
 fn draw_rect(img: &mut image::RgbImage, b: Box, color: image::Rgb<u8>) {
@@ -487,12 +497,11 @@ fn draw_rect(img: &mut image::RgbImage, b: Box, color: image::Rgb<u8>) {
     }
 }
 
-fn atomic_image(img: &image::RgbImage, target: &Path) -> Result<(), String> {
-    let tmp = target.with_extension("png.tmp");
-    img.save_with_format(&tmp, image::ImageFormat::Png)
+fn encode_png(img: &image::RgbImage) -> Result<Vec<u8>, String> {
+    let mut buffer = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut buffer, image::ImageFormat::Png)
         .map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, target).map_err(|e| e.to_string())?;
-    Ok(())
+    Ok(buffer.into_inner())
 }
 
 #[cfg(test)]
@@ -512,11 +521,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn better_event_replaces_pixels_and_measurements_together() {
-        let root = tempfile::tempdir().unwrap();
-        let store = SightingStore::new(Some(root.path()), Some("test".into())).unwrap();
-        let mut event = EncounterEvent {
+    fn sample_event() -> EncounterEvent {
+        EncounterEvent {
             kind: "new",
             encounter_id: 1,
             seq: 3,
@@ -529,7 +535,20 @@ mod tests {
             rgb: Arc::new(vec![10; 16 * 12 * 3]),
             w: 16,
             h: 12,
-        };
+        }
+    }
+
+    fn next_result(store: &SightingStore) -> SightingResult {
+        crate::sync::lock(&store.results)
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("respuesta del almacén")
+    }
+
+    #[test]
+    fn better_event_replaces_pixels_and_measurements_together() {
+        let root = tempfile::tempdir().unwrap();
+        let store = SightingStore::new(Some(root.path()), Some("test".into())).unwrap();
+        let mut event = sample_event();
         let sid = store.save_event(None, &event, 0.25, "first");
         event.kind = "merge";
         event.best_conf = 0.95;
@@ -562,15 +581,70 @@ mod tests {
                 .format("%Y-%m-%d %H:%M:%S")
                 .to_string()
         );
+        assert_eq!(item.json, store.folder.join("001.json"));
+        assert_eq!(item.png, item.json.with_extension("png"));
+        assert_eq!(item.mini, store.folder.join("001-mini.png"));
         let pixels = image::open(item.png).unwrap().to_rgb8();
         assert_eq!(pixels.get_pixel(0, 0).0, [90; 3]);
+        let mini = image::open(item.mini).unwrap().to_rgb8();
+        assert_eq!(mini.get_pixel(88, 56).0, [90; 3]);
+    }
+
+    #[test]
+    fn failed_replacement_preserves_other_files_and_allows_retry() {
+        let root = tempfile::tempdir().unwrap();
+        let store = SightingStore::new(Some(root.path()), Some("test".into())).unwrap();
+        let mut event = sample_event();
+        let sid = store.save_event(None, &event, 0.25, "first");
+        let SightingResult::Saved(saved) = next_result(&store) else {
+            panic!("falta el primer avistamiento");
+        };
+        let contents = || [&saved.png, &saved.mini, &saved.json].map(|p| std::fs::read(p).unwrap());
+        let original = contents();
+        event.kind = "merge";
+        event.best_conf = 0.95;
+        event.pos = None;
+        event.height_m = None;
+        event.rgb = Arc::new(vec![90; 16 * 12 * 3]);
+
+        let mut malformed = event.clone();
+        malformed.w = 0;
+        store.save_event(Some(sid), &malformed, 0.4, "incomplete");
+        assert!(matches!(next_result(&store), SightingResult::Error(e) if e.id == Some(sid)));
+        assert_eq!(contents(), original);
+
+        for blocked in [&saved.mini, &saved.json] {
+            let backup = root.path().join("original");
+            std::fs::rename(blocked, &backup).unwrap();
+            std::fs::create_dir(blocked).unwrap();
+            let other = blocked.join("other");
+            std::fs::write(&other, b"keep").unwrap();
+            store.save_event(Some(sid), &event, 0.4, "failed");
+            assert!(matches!(next_result(&store), SightingResult::Error(e) if e.id == Some(sid)));
+            assert_eq!(std::fs::read(&other).unwrap(), b"keep");
+            std::fs::remove_file(other).unwrap();
+            std::fs::remove_dir(blocked).unwrap();
+            std::fs::rename(backup, blocked).unwrap();
+            assert_eq!(contents(), original);
+        }
+
+        // La confianza de una sustitución fallida no debe impedir otra válida.
+        event.best_conf = 0.8;
+        store.save_event(Some(sid), &event, 0.4, "retry");
+        store.close();
+        assert!(matches!(next_result(&store), SightingResult::Saved(s) if s.id == sid));
+        let items = store.list();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].model, "retry");
+        assert_eq!(items[0].conf, 0.8);
+        assert_eq!((items[0].lat, items[0].height_m), (None, None));
+        assert!(contents().iter().zip(&original).all(|(a, b)| a != b));
     }
 
     #[test]
     fn save_writes_png_mini_and_json_and_list_reads_them_back() {
-        let root =
-            std::env::temp_dir().join(format!("cometa-sightings-test-{}", std::process::id()));
-        let store = SightingStore::new(Some(&root), Some("test".into())).unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let store = SightingStore::new(Some(root.path()), Some("test".into())).unwrap();
         let boxes = vec![[10.0, 10.0, 50.0, 40.0, 0.9, 0.0]];
         let sid = store.save(
             vec![128u8; 64 * 48 * 3],
@@ -584,20 +658,9 @@ mod tests {
             "auto",
         );
         assert_eq!(sid, 1);
-        // Esperar al hilo.
-        let mut saved = None;
-        for _ in 0..50 {
-            for r in store.drain_results() {
-                if let SightingResult::Saved(s) = r {
-                    saved = Some(s);
-                }
-            }
-            if saved.is_some() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
-        let saved = saved.expect("guardado");
+        let SightingResult::Saved(saved) = next_result(&store) else {
+            panic!("falta el avistamiento");
+        };
         assert!(saved.png.exists());
         assert!(saved.mini.exists());
         assert!(saved.json.exists());
@@ -622,6 +685,5 @@ mod tests {
             (None, None, None)
         );
         assert_eq!(list[0].source, "auto");
-        std::fs::remove_dir_all(&root).ok();
     }
 }

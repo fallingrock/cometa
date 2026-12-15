@@ -4833,14 +4833,28 @@ mod tests {
 
     #[test]
     fn changelog_starts_with_this_version() {
+        fn version(title: &str) -> &str {
+            title.split_once(" · ").map_or(title, |(v, _)| v)
+        }
         let secs = changelog_sections(CHANGELOG);
         assert!(secs.len() >= 5, "una sección por versión");
-        assert!(
-            secs[0].0.starts_with(cometa_core::VERSION),
+        assert_eq!(
+            version(&secs[0].0),
+            cometa_core::VERSION,
             "falta la entrada de {} en CHANGELOG.md: {}",
             cometa_core::VERSION,
             secs[0].0
         );
+        assert_eq!(
+            secs.iter()
+                .filter(|(title, _)| version(title) == cometa_core::VERSION)
+                .count(),
+            1
+        );
+        let preview = changelog_sections("# C\n\n## [1.1.0-alpha.10] — Unreleased\r\n- a\r\n");
+        assert_eq!(version(&preview[0].0), "1.1.0-alpha.10");
+        assert_ne!(version(&preview[0].0), "1.1.0-alpha.1");
+        assert_ne!(version(&preview[0].0), "1.1.0");
         assert!(secs.iter().all(|(t, b)| !t.contains('[') && !b.is_empty()));
         let two = changelog_sections("# C\n\n## [0.2.0] — hoy\n- b\n\n## [0.1.0]\n- a\n");
         assert_eq!(
