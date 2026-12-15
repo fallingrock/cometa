@@ -43,7 +43,9 @@ Recorre l’alzinar amb el simulador, [revisa el vol d’exemple al minut 03:14]
 
 **Visió** és una funció experimental que executa models ONNX al teu equip. A **F2 → Botiga de models** pots baixar models per detectar fauna o delimitar les capçades dels arbres en una foto aèria. La [guia de camp](docs/field-preview.md#comprobación-de-visión) explica com distingir les anotacions de la demostració de les prediccions d’un model.
 
-**Dos assajos locals** · **F10** obre un exemple de recompte de vehicles a Autopilot. **Maj+E** permet assajar una emissió RTMP o RTMPS amb un servidor i una clau ficticis. Cap de les dues funcions envia ordres de vol ni publica vídeo. La gravació és independent. [Guia dels dos assajos en castellà](docs/grafito-salida.md).
+**Versió de desenvolupament** · Practica el seguiment, la vigilància o la cerca al simulador assistit. Prepara la maniobra amb F10, confirma-la al visor i prem Espai per recuperar el control. Revisa-la amb F4 abans de sortir amb F9. L’exercici és local i no mou cap dron connectat. [Guia amb captures en castellà](docs/grafito-salida.md).
+
+**Dos assajos locals · 1.3.0** · **F10** obre un exemple de recompte de vehicles a Autopilot. **Maj+E** permet assajar una emissió RTMP o RTMPS amb un servidor i una clau ficticis. Cap de les dues funcions envia ordres de vol ni publica vídeo. La gravació és independent. [Guia dels dos assajos en castellà](docs/grafito-salida.md).
 
 ## Com es llegeix el registre de vol
 

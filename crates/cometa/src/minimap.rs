@@ -155,7 +155,13 @@ fn home(s: &Snapshot) -> Option<[f64; 2]> {
 /// The pilot on the map. In the demo they stand a few metres from its take-off
 /// point, not at their real position, which may be kilometres away.
 fn pilot_point(app: &CometaApp) -> Option<Point> {
-    if app.demo.is_some() {
+    if let Some(d) = &app.demo {
+        if d.reference_lost() {
+            return None;
+        }
+        if let Some(point) = d.virtual_pilot() {
+            return Some(point);
+        }
         return home(&app.snapshot).map(|[lat, lon]| [lat - 4e-5, lon - 4e-5]);
     }
     app.tracker.pilot_fix().map(|f| f.point())
@@ -259,7 +265,12 @@ pub fn marks(app: &CometaApp) -> Vec<(Point, String, Color32)> {
         }
     }
     if let Some(q) = pilot_point(app) {
-        out.push((q, "Tú".into(), TXT));
+        let label = if app.demo.is_some() {
+            "Piloto virtual"
+        } else {
+            "Tú"
+        };
+        out.push((q, label.into(), TXT));
     }
     if let Some(h) = home(&app.snapshot) {
         out.push((h, "Despegue".into(), TXT));
@@ -388,7 +399,18 @@ pub fn draw(app: &mut CometaApp, ui: &Ui, r: Rect, floor: f32) {
         .flatten()
         .map(|q| atlas::distance(focus, q))
         .fold(0., f64::max);
-    let ground = scale(far * 2.5);
+    // During Follow, frame the two moving markers. At the normal 200 m
+    // minimum the 8 m gap between them would occupy only five pixels.
+    let ground = if app.demo.as_ref().and_then(|d| d.virtual_pilot()).is_some() {
+        let gap = pilot.map_or(0., |q| atlas::distance(focus, q));
+        if gap <= 16. {
+            40.
+        } else {
+            scale(far * 2.5)
+        }
+    } else {
+        scale(far * 2.5)
+    };
     // Web Mercator stretches by 1/cos(latitude).
     let span = ground / focus[0].to_radians().cos().max(0.05);
     let c = atlas::project(focus);

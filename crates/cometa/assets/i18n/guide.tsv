@@ -1,0 +1,32 @@
+Sígueme	Follow me	Suis-moi	Folge mir	Следуй за мной	Segueix-me	跟随我
+Vigilar	Watch	Observer	Beobachten	Наблюдать	Vigilar	观察
+Piloto virtual	Virtual pilot	Pilote virtuel	Virtueller Pilot	Виртуальный пилот	Pilot virtual	虚拟飞手
+Repetición	Replay	Relecture	Wiedergabe	Повтор	Repetició	回放
+Ejemplo de recuento	Counting example	Exemple de comptage	Zählbeispiel	Пример подсчёта	Exemple de recompte	计数示例
+Volver a la misión	Back to mission	Retour à la mission	Zurück zur Mission	Назад к заданию	Torna a la missió	返回任务
+Vídeo disponible. Abre Visión para configurar avisos sin mover el dron.	Video available. Open Vision to set up alerts without moving the drone.	Vidéo disponible. Ouvrez Vision pour configurer des alertes sans déplacer le drone.	Video verfügbar. Unter Bildanalyse kannst du Hinweise einrichten, ohne die Drohne zu bewegen.	Есть видео. Откройте раздел «Анализ видео» для настройки оповещений без движения дрона.	Vídeo disponible. Obre Visió per configurar avisos sense moure el dron.	视频可用。打开视觉功能即可设置提示，无需移动无人机。
+La simulación requiere desconectar el equipo.	Disconnect your equipment to use the simulator.	Déconnectez le matériel pour utiliser le simulateur.	Trenne das Gerät, um den Simulator zu nutzen.	Для запуска симулятора отключите оборудование.	Desconnecta l'equip per fer servir el simulador.	请先断开设备连接再使用模拟器。
+Elige una maniobra y confírmala en el visor. No hace falta conectar un dron.	Choose a maneuver and confirm it in the viewer. No drone required.	Choisissez une manœuvre et confirmez-la dans le viseur. Aucun drone requis.	Wähle ein Manöver und bestätige es in der Videoansicht. Keine Drohne erforderlich.	Выберите манёвр и подтвердите его в окне видео. Дрон не нужен.	Tria una maniobra i confirma-la al visor. No cal connectar cap dron.	选择动作并在画面中确认，无需连接无人机。
+Sigue la posición de un piloto virtual.	Follow a virtual pilot’s position.	Suivre la position d’un pilote virtuel.	Der Position eines virtuellen Piloten folgen.	Следовать за виртуальным пилотом.	Segueix la posició d'un pilot virtual.	跟随虚拟飞手的位置。
+Mantén un punto fijo a la vista.	Keep a fixed point in view.	Garder un point fixe en vue.	Einen festen Punkt im Blick behalten.	Удерживать точку в поле зрения.	Mantén un punt fix a la vista.	保持固定点在视野中。
+Recorre una zona por franjas.	Sweep an area in strips.	Parcourir une zone par bandes.	Ein Gebiet in Bahnen abfliegen.	Облететь участок полосами.	Recorre una zona per franges.	分段飞过区域。
+Abrir Visión	Open Vision	Ouvrir Vision	Bildanalyse öffnen	Открыть анализ видео	Obre Visió	打开视觉
+Preparar simulación	Prepare simulation	Préparer la simulation	Simulation vorbereiten	Подготовить симуляцию	Prepara la simulació	准备模拟
+Si se pierde la referencia, el seguimiento se interrumpe.	Tracking stops if the reference is lost.	Le suivi s’arrête si le repère est perdu.	Bei Verlust des Bezugspunkts endet die Verfolgung.	При потере ориентира слежение прекращается.	Si es perd la referència, el seguiment s'atura.	失去参考点时停止跟随。
+El punto de observación es simulado. No se identifica a personas.	The observation point is simulated. People are not identified.	Le point d’observation est simulé. Aucune personne n’est identifiée.	Der Beobachtungspunkt ist simuliert. Personen werden nicht identifiziert.	Точка наблюдения виртуальная. Люди не распознаются.	El punt d'observació és simulat. No s'identifiquen persones.	观察点为模拟数据，不识别个人。
+Se mide el recorrido. La simulación no detecta objetos.	Only the route is measured. The simulation does not detect objects.	Seul le trajet est mesuré. La simulation ne détecte pas d’objets.	Es wird nur der Flugweg gemessen. Die Simulation erkennt keine Objekte.	Измеряется только маршрут. Симуляция не обнаруживает объекты.	Es mesura el recorregut. La simulació no detecta objectes.	仅测量路线。模拟器不检测物体。
+Recorrido previsto	Planned route	Trajet prévu	Geplante Route	План маршрута	Recorregut previst	计划路线
+Vuelve a la cámara del simulador para practicar.	Return to the simulator camera to practice.	Revenez à la caméra du simulateur pour vous entraîner.	Wechsle zum Üben zur Simulatorkamera.	Для тренировки вернитесь к камере симулятора.	Torna a la càmera del simulador per practicar.	返回模拟器相机进行试飞。
+Selecciona el perfil asistido en Práctica.	Select Assisted in Practice.	Sélectionnez le profil assisté dans Pratique.	Wähle in der Übung das assistierte Profil.	В разделе «Практика» выберите «Стабилизация».	Selecciona el perfil assistit a Pràctica.	请在试飞中选择自稳模式。
+Reinicia la demo en el aire desde Pausa.	Open Pause and restart the demo in flight.	Depuis Pause, redémarrez la démo en vol.	Starte die Demo im Pausenmenü in der Luft neu.	В меню паузы перезапустите демо в воздухе.	Des de Pausa, reinicia la demo en vol.	在暂停菜单中重新开始空中演示。
+Centra los mandos	Center the controls	Centrez les commandes	Sticks zentrieren	Стики в центр	Centra els controls	摇杆回中
+Referencia perdida	Reference lost	Repère perdu	Bezugspunkt verloren	Ориентир потерян	Referència perduda	参考点丢失
+Control manual	Manual control	Pilotage manuel	Manuelle Steuerung	Ручное управление	Control manual	手动控制
+Maniobra detenida	Maneuver stopped	Manœuvre arrêtée	Manöver gestoppt	Манёвр остановлен	Maniobra aturada	动作已停止
+Simulación interrumpida	Simulation interrupted	Simulation interrompue	Simulation unterbrochen	Симуляция прервана	Simulació interrompuda	模拟中断
+Iniciar simulación	Start simulation	Démarrer la simulation	Simulation starten	Начать симуляцию	Inicia la simulació	开始模拟
+Simular pérdida	Simulate loss	Simuler une perte	Verlust simulieren	Потерять ориентир	Simula una pèrdua	模拟丢失
+Tomar control	Take control	Reprendre la main	Übernehmen	Взять управление	Pren el control	接管控制
+Ver qué pasó	Review event	Revoir l’événement	Ablauf ansehen	Смотреть событие	Revisa què ha passat	查看事件
+Posición disponible	Position available	Position disponible	Position verfügbar	Позиция известна	Posició disponible	位置可用
+Autopilot no envía órdenes al equipo conectado.	Autopilot sends no commands to the connected device.	Autopilot n’envoie aucune commande à l’appareil connecté.	Autopilot sendet keine Befehle an das verbundene Gerät.	Autopilot не отправляет команды подключённому устройству.	Autopilot no envia ordres a l'equip connectat.	Autopilot 不向已连接的设备发送指令。

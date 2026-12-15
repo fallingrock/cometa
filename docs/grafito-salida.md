@@ -1,10 +1,38 @@
 # Autopilot y emisión de prueba en Cometa
 
-Los dos recorridos son **simulaciones locales**. El DJI Neo sigue bajo control manual. Ninguna de estas pantallas envía órdenes al dron, habilita un micrófono, abre una cámara, ejecuta modelos ni publica vídeo.
+**Versión de desarrollo.** La descarga 1.3.0 conserva el recuento de ejemplo. Las tres maniobras y su repetición están disponibles al compilar esta revisión. Funcionan con el escenario incluido, sin dron, conexión a Internet ni modelos instalados.
+
+## Probar el seguimiento en un minuto
+
+1. Sin una sesión de equipo abierta, entra en **F10 → Misión**. Selecciona **Sígueme** y revisa el recorrido previsto. La ortofoto corresponde al escenario de práctica.
+2. Pulsa **Preparar simulación**. Ya en el visor, espera a ver la escena y centra los controles. **Iniciar simulación**, Intro o una pulsación nueva de A confirman la maniobra. Puedes cancelar antes de empezar. F8 amplía el visor.
+3. Observa al piloto virtual. Prueba **Tomar control**, Espacio, A o mueve los mandos. Para ensayar una interrupción distinta, vuelve a preparar la maniobra y pulsa **Simular pérdida**. La referencia desaparece y el seguimiento queda detenido. Al volver al visor tendrás que iniciar otra maniobra para repetirlo.
+4. Abre **Ver qué pasó** o pulsa **F4** al terminar. La repetición empieza en el último instante registrado. Arrastra la línea de tiempo o pulsa **Reproducir** para comparar la trayectoria del dron y la referencia. **Volver al simulador** cierra la revisión.
+5. **F9** sale del simulador. La última traza se conserva en memoria hasta iniciar otro ejercicio, reiniciar la escena o salir. No se guarda vídeo ni se añade un vuelo al historial real.
+
+![Tres maniobras y trazado sobre el escenario de práctica](img/grafito/guia-mision.webp)
+
+![Sígueme con el piloto virtual y la acción para recuperar el control](img/grafito/guia-visor.webp)
+
+![Repetición local en el instante de perder la referencia](img/grafito/guia-repeticion.webp)
+
+### Qué mide cada ejercicio
+
+| Maniobra | Referencia | Cómo interpretar el resultado |
+| --- | --- | --- |
+| Sígueme | Piloto virtual que avanza por el camino | El simulador conoce su posición. La distancia indicada es horizontal. El seguimiento no usa reconocimiento de personas. |
+| Vigilar | Punto fijo del escenario | Ensaya el encuadre. No genera avisos de intrusión. |
+| Buscar | Cinco franjas de un recorrido de práctica | Solo se cuentan los tramos completos. El contador no acredita visibilidad ni detección de objetos. |
+
+Cada ensayo dura como máximo 45 segundos simulados y requiere el perfil asistido en vuelo. Si estás viendo un clip o usando un perfil Whoop, vuelve a la cámara de práctica y selecciona el perfil asistido. Abrir el menú, perder el foco, cambiar de mando o perder la imagen durante la maniobra interrumpe la guía. Recuperar la imagen o el mando no la reactiva.
+
+### Con equipo conectado
+
+F10 separa imagen, posición y visión. **Abrir Visión** lleva a F2. La falta de datos de una fuente no se suple con la posición de otra. Autopilot no envía órdenes al dispositivo. El piloto conserva el control del DJI Neo. Cierra la sesión de equipo antes de preparar una simulación.
 
 ## Ensayar una regla de observación
 
-Abre **Autopilot** con F10. En **Misión** elige qué contar y cómo tratar los casos dudosos. El sentido del cruce solo afecta al recuento por cruces. **Voz y lenguaje**, **Visión y seguimiento**, **Memoria** y **Límites** completan las 17 preferencias del ejemplo. Cada pestaña conserva su borrador en memoria. **Aplicar cambios** aplica solo la pestaña actual al ejemplo de esta sesión. **Restablecer** recupera los valores iniciales de esa pestaña. Al cerrar Cometa se descartan los ajustes de prueba.
+En la versión de desarrollo abre **F10 → Misión → Ejemplo de recuento**. En 1.3.0 basta con **F10 → Misión**. Elige qué contar y cómo tratar los casos dudosos. El sentido del cruce solo afecta al recuento por cruces. **Voz y lenguaje**, **Visión y seguimiento**, **Memoria** y **Límites** completan las 17 preferencias del ejemplo. Cada pestaña conserva su borrador en memoria. **Aplicar cambios** aplica solo la pestaña actual al ejemplo de esta sesión. **Restablecer** recupera los valores iniciales de esa pestaña. Al cerrar Cometa se descartan los ajustes de prueba.
 
 Desde Misión o Memoria abre **Revisar el cruce de ejemplo**. Alterna entre el coche 20 y la furgoneta 07 y vuelve a la pestaña de origen. El recuento de la toma 339 es fijo, con cuatro vehículos contados y un descarte en el fotograma 57. Un esquema dibujado en la app sustituye las fotografías de evaluación, cuyo permiso de redistribución no está confirmado. El esquema conserva las pistas y la regla de la prueba.
 
@@ -28,6 +56,9 @@ La comprobación automática usa los controles nativos de egui con datos fictici
 
 | Recorrido | Estado y vuelta | Comprobación |
 |---|---|---|
+| Misión → visor | La preparación requiere una segunda acción con imagen reciente. | Preparar, soltar fuera del botón, confirmar y probar una imagen caducada. |
+| Visor → interrupción → F4 | El motivo permanece al volver y la guía queda desactivada. | Ratón, teclado y eventos de mando sintéticos. Cambio de foco, pérdida, retorno y borrado al salir con F9. |
+| Equipo conectado → F2 | Solo observación. | Comprobar la ausencia de acciones de movimiento y de datos ficticios con una sesión sintética. |
 | Autopilot → preferencias | La pestaña indica los cambios pendientes y la aplicación a la sesión. Al restablecer se conserva el resto del perfil. | Clic en Aplicar y Restablecer, cinco pestañas y límites del texto en ambos tamaños. |
 | Misión o Memoria → revisión | La ficha distingue contado y descartado con texto y contorno. Volver conserva la pestaña y los valores. | Selección de ambas pistas desde los dos orígenes y regreso. |
 | Emisión → comprobar | Sin emitir, comprobación local, formato correcto o error con motivo. Revisar datos recupera el formulario. | Rechazo de ruta con clave, usuario, protocolo distinto, puerto imposible y clave vacía. La clave no aparece en los textos dibujados ni queda en el historial de deshacer. |
@@ -35,12 +66,37 @@ La comprobación automática usa los controles nativos de egui con datos fictici
 | Directo → corte → reconexión | Se puede reconectar o pasar a confirmar el fin. Cancelar mantiene el estado anterior. | Clics en interrupción y reconexión, confirmación y regreso. |
 | Directo → terminar | El foco de teclado entra en Seguir emitiendo. La confirmación final permite volver a la cabina o configurar otra salida. | Tab, Mayús + Tab, Intro mantenido, pulsación nueva y cierre confirmado. |
 
-También se cotejaron las capturas nativas de **Misión** y **Emisión de cámara** con las referencias del manual de Grafito. Los controles usan los roles de tema, el juego de iconos y las tipografías compartidas. [El catálogo](../crates/cometa/assets/i18n/studio.tsv) contiene los textos de ambos recorridos en siete idiomas.
+También se cotejaron las capturas nativas de **Misión** y **Emisión de cámara** con las referencias del manual de Grafito. Los controles usan los roles de tema, el juego de iconos y las tipografías compartidas. Los catálogos de [preferencias](../crates/cometa/assets/i18n/studio.tsv), [maniobras](../crates/cometa/assets/i18n/guide.tsv) y [repetición](../crates/cometa/assets/i18n/guide_replay.tsv) contienen los textos en siete idiomas.
 
-Este comando repite las comprobaciones locales de ambos paneles.
+Para repetir las comprobaciones locales, ejecuta los siguientes comandos desde el repositorio.
 
 ```sh
-cargo test --locked -p cometa -- stream::tests autopilot::tests
+cargo test --locked -p cometa -- stream::tests autopilot::tests lessons:: guide_replay::
+cargo test --locked -p cometa-core -- demo_guide:: mavlink::
+```
+
+### Cómo se obtuvieron las capturas
+
+La compilación de depuración admite escenas reproducibles con `--demo` y `COMETA_SCREENSHOT`. Para la cabina y la repetición se simulan 400 pasos de 25 ms con el mismo escenario. La escena se detiene a los diez segundos. La repetición incluye una pérdida de referencia inyectada en ese instante. El menú, el visor, el minimapa y los controles son los de la aplicación. Estas imágenes no miden el rendimiento en tiempo real.
+
+Para reproducir el recorrido en macOS, usa un perfil temporal y deja que cada ventana se cierre antes de abrir la siguiente.
+
+```sh
+cargo build --locked -p cometa
+(
+  temp_dir=$(mktemp -d)
+  export COMETA_HOME="$temp_dir/home" COMETA_MODELS_DIR="$temp_dir/models"
+  export COMETA_FLIGHTS="$temp_dir/flights" COMETA_LANG=es COMETA_DEMO_CLOSE=6
+  for size in 960x600 1280x800; do
+    export COMETA_SIZE="$size"
+    COMETA_MENU=autopilot COMETA_SCREENSHOT="$temp_dir/mission-$size.png" target/debug/cometa --demo
+    for panel in guided-ready guided guided-search guided-end guided-replay; do
+      COMETA_PANEL="$panel" COMETA_SCREENSHOT="$temp_dir/$panel-$size.png" target/debug/cometa --demo
+    done
+    COMETA_IMMERSIVE=1 COMETA_PANEL=guided-wide COMETA_SCREENSHOT="$temp_dir/wide-$size.png" target/debug/cometa --demo
+  done
+  echo "$temp_dir"
+)
 ```
 
 Quedan pendientes la prueba con lector de pantalla, el mando y el tacto físicos, así como una revisión manual de todas las traducciones con ampliación al 200 %. Este recorrido no ejecuta el emisor independiente ni comprueba el transporte RTMP real.

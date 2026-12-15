@@ -128,6 +128,25 @@ fn geo_for(zoom: u8, col: u32, row: u32, home: [f64; 2]) -> Geo {
     }
 }
 
+/// A north-up crop of the simulator's actual orthoimage, for mission preview.
+/// Returns RGB, side in pixels, and metres per side. Decode on a worker only.
+pub fn mission_overview() -> Option<(Vec<u8>, usize, f64)> {
+    let (zoom, col, row, jpeg) = LEVELS[0];
+    let geo = geo_for(zoom, col, row, crate::demo::HOME);
+    let side = (210.0 * geo.k).round() as u32;
+    let x = (geo.x - f64::from(side) / 2.).round() as u32;
+    let y = (geo.y - f64::from(side) / 2.).round() as u32;
+    let img = image::load_from_memory_with_format(jpeg, image::ImageFormat::Jpeg).ok()?;
+    if x + side > img.width() || y + side > img.height() {
+        return None;
+    }
+    Some((
+        img.crop_imm(x, y, side, side).into_rgb8().into_raw(),
+        side as usize,
+        f64::from(side) / geo.k,
+    ))
+}
+
 /// Decodifica los mosaicos embebidos (más fino primero) para la GPU, sin construir
 /// mipmaps en CPU, junto al color medio del mosaico más ancho (en 0..1).
 /// El nivel L0 (z19) usa la ortofoto limpia (`demo-ortho-z19-clean.jpg`) para evitar

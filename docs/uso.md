@@ -18,7 +18,7 @@ Cometa arranca en **SEGURO** y espera a que lo armes en cada sesión. La excepci
 
 - El nombre **Cometa** sale del simulador y vuelve a Inicio. Durante una conexión activa abre Conexión sin cortar el enlace.
 - La fuente identifica la sesión. En la demo verás **Simulador**. Pulsa la fuente para consultar el enlace y el reloj para abrir **Registro** (F3).
-- **Autopilot** (F10) abre el ensayo local de recuento en cinco pestañas. El piloto conserva el control del DJI Neo.
+- **Autopilot** (F10) abre el ensayo local. En la versión de desarrollo permite elegir entre tres maniobras y revisar la última en F4. El piloto conserva el control del DJI Neo.
 - A la derecha aparecen la antigüedad de la telemetría y la carga. El voltaje se consulta sobre la batería. Las medidas ausentes se indican con una raya.
 - **Menú** (M) abre las secciones. **Novedad** lleva a **Ajustes → Sistema** si hay una actualización disponible.
 
@@ -216,7 +216,9 @@ En **F7 → Sistema → Actualizaciones**, pulsa **Buscar**. **Buscar al arranca
 
 ### Ensayos de Autopilot y emisión
 
-En **F10 → Misión → Revisar el cruce de ejemplo** puedes comparar un vehículo contado y otro descartado. Los datos son fijos y las preferencias solo se conservan durante esta sesión. El ejercicio mantiene el control manual del DJI Neo.
+En la **versión de desarrollo**, abre **F10 → Misión** sin equipo conectado. Elige **Sígueme**, **Vigilar** o **Buscar**, revisa el mapa y pulsa **Preparar simulación**. Confirma en el visor. Para interrumpir, pulsa **Tomar control** o Espacio. Prueba también **Simular pérdida → Ver qué pasó**. F4 permite volver a la repetición y F9 borra la traza al salir. Consulta la [guía de práctica con capturas](grafito-salida.md).
+
+En 1.3.0, desde **F10 → Misión → Revisar el cruce de ejemplo** (en desarrollo, abre primero **Ejemplo de recuento**), puedes comparar un vehículo contado y otro descartado. Los datos son fijos y las preferencias solo se conservan durante esta sesión. El ejercicio mantiene el control manual del DJI Neo.
 
 En la demo, abre **F7 → Emisión** o pulsa **Mayús + E**. Elige el ejemplo, comprueba los datos ficticios, inicia el ensayo y prueba la reconexión. La app no publica vídeo. Al finalizar, REC conserva su estado. [Guía de ambos ensayos](grafito-salida.md).
 
@@ -251,7 +253,7 @@ La tabla corresponde al enlace Wi-Fi. En ELRS, revisa **Ajustes › Atajos** par
 | F9 | Entrar o salir de la demo de campo |
 | F11 | Pantalla completa (Windows arranca así) |
 | F1…F7 | Abrir el menú en esa pestaña |
-| F10 | Abrir el ejemplo de Autopilot |
+| F10 | Abrir Autopilot |
 | Mayús + E | Abrir el ensayo de emisión |
 | Esc | Cierra el diálogo de confirmación, luego el menú, luego el visor F8; en la demo, sin diálogo abierto, abre Pausa; en vuelo pregunta «¿SALIR EN VUELO?»; en cualquier otro caso cierra Cometa |
 

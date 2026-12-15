@@ -43,7 +43,9 @@ Recorre el encinar en el simulador, [revisa el vuelo de ejemplo en el minuto 03:
 
 **Visión** es una función experimental que ejecuta modelos ONNX en tu equipo. En **F2 → Tienda de modelos** puedes descargar modelos para detectar fauna o delimitar copas de árboles en una foto aérea. La [guía de campo](docs/field-preview.md#comprobación-de-visión) explica cómo distinguir las anotaciones de la demo de las predicciones de un modelo.
 
-**Dos ensayos locales** · **F10** abre un ejemplo de recuento de vehículos en Autopilot. **Mayús+E** permite ensayar una emisión RTMP o RTMPS con un servidor y una clave ficticios. Ninguna de las dos funciones envía órdenes de vuelo ni publica vídeo. La grabación es independiente. [Probar ambos recorridos](docs/grafito-salida.md).
+**Versión de desarrollo** · Ensaya Sígueme, Vigilar o Buscar en el simulador asistido. Prepara la maniobra en F10, confirma en el visor y pulsa Espacio para recuperar el control. Revísala en F4 antes de salir con F9. El ejercicio es local y no mueve equipos conectados. [Guía con capturas](docs/grafito-salida.md).
+
+**Dos ensayos locales · 1.3.0** · **F10** abre un ejemplo de recuento de vehículos en Autopilot. **Mayús+E** permite ensayar una emisión RTMP o RTMPS con un servidor y una clave ficticios. Ninguna de las dos funciones envía órdenes de vuelo ni publica vídeo. La grabación es independiente. [Probar ambos recorridos](docs/grafito-salida.md).
 
 ## Cómo leer el registro de vuelo
 

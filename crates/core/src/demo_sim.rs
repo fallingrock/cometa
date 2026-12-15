@@ -1282,7 +1282,8 @@ impl Sim {
         s.speed_ms = Some(speed);
         s.vspeed_ms = Some(self.vel[2]);
         s.heading_deg = Some(self.yaw);
-        s.flight_time_s = Some(self.flight_s);
+        // Avoid displaying 00:09 for 10 s after repeated 20 ms integration steps.
+        s.flight_time_s = Some((self.flight_s * 1e9).round() / 1e9);
         s.session_age_s = Some(self.session_s);
         s.last_sticks = self.channels;
         s.sport_mode = self.sport;

@@ -43,7 +43,9 @@ The **cockpit** puts live video and telemetry on the same screen. On supported i
 
 **Vision** is an experimental tool that runs ONNX models on your device. Download a model from **F2 → Model store** to detect wildlife or outline tree crowns in an aerial photo. The [field guide](docs/field-preview.md#tell-a-guide-from-a-detection) explains how to distinguish a demo annotation from a model prediction.
 
-**Two local rehearsals** · **F10** opens a sample vehicle count in Autopilot. **Shift+E** lets you rehearse an RTMP or RTMPS stream with a dummy server and key. Neither feature sends flight commands or publishes video. Recording works independently. [Try both in the simulator](docs/en/use.md#try-the-simulator).
+**Development build** · Try Follow me, Watch or Scan in the assisted simulator. Prepare in F10, confirm in the viewer, then press Space to take control. Review the event in F4 before leaving with F9. These exercises are local and do not control connected aircraft. [Simulator guide](docs/en/use.md#autopilot-example).
+
+**Two local rehearsals · 1.3.0** · **F10** opens a sample vehicle count in Autopilot. **Shift+E** lets you rehearse an RTMP or RTMPS stream with a dummy server and key. Neither feature sends flight commands or publishes video. Recording works independently. [Try both in the simulator](docs/en/use.md#try-the-simulator).
 
 ## Read the flight log
 

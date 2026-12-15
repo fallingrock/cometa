@@ -12,7 +12,7 @@ This guide covers Cometa 1.3.0. The startup and settings screenshots show the Sp
 
 ![Cometa at startup with the two connection options and no telemetry](../img/grafito/inicio.webp)
 
-Select the source to inspect the connection or the clock to open the log. **Autopilot** opens an offline example. The right side shows telemetry age, battery and the menu. Select the Cometa name to leave the simulator. With an active link the same control opens Connection and keeps the link open.
+Select the source to inspect the connection or the clock to open the log. **Autopilot** opens an offline exercise. In the development build, it shows observation status when equipment is connected. The right side shows telemetry age, battery and the menu. Select the Cometa name to leave the simulator. With an active link the same control opens Connection and keeps the link open.
 
 The **Flight** and **Camera** rails flank the camera feed. Flight mode is on the left. The landing controls stay in place when a message in that rail needs scrolling. Flight alerts remain visible above the menu.
 
@@ -37,7 +37,7 @@ The bottom strip pairs each reading with its unit and shows a dash for missing v
 | **P** / **R** | Photo / start or stop recording when supported |
 | **F8** | Switch between the Viewer and the Cockpit; the viewer shows video with a configurable HUD and minimap |
 | **F9** | Start or end the offline field demo |
-| **F10** | Open the Autopilot example |
+| **F10** | Open Autopilot |
 | **Shift+E** | Open the local streaming rehearsal |
 | **F11** | Toggle fullscreen |
 
@@ -77,7 +77,9 @@ Use **F9** to start a local session and **F8** for the viewer. In **Settings →
 
 ### Autopilot example
 
-Press **F10 → Mission → Review sample crossing**. The example shows how four vehicles were counted and one was excluded. Switch between the two sample tracks and return to Mission. The five tabs let you rehearse changes to the task, language, vision, memory and limits. Each tab keeps its own draft. **Apply changes** affects only the current tab for this session. The example uses fixed data. It does not start a microphone, run a model or move an aircraft. The DJI Neo remains under manual control.
+**Development build only.** With no equipment connected, open **F10 → Mission**. Select **Follow me**, **Watch** or **Scan** and check the route. Choose **Prepare simulation**, wait for the viewer and confirm with **Start simulation**. Press Space or select **Take control** to interrupt. Try **Simulate loss → Review event** to inspect the last trace in F4. It stays in memory until a new exercise starts, the scene resets or you leave with F9. Scan counts completed strips. It makes no claim about objects present. These exercises run in the assisted simulator only.
+
+In 1.3.0, press **F10 → Mission → Review sample crossing**. In the development build, select **Counting example** first. The example shows how four vehicles were counted and one was excluded. Switch between the two sample tracks and return to Mission. The five tabs let you rehearse changes to the task, language, vision, memory and limits. Each tab keeps its own draft. **Apply changes** affects only the current tab for this session. The example uses fixed data. It does not start a microphone, run a model or move an aircraft. The DJI Neo remains under manual control.
 
 ![Autopilot mission preferences and the sample crossing](../../site/grafito/autopilot-en.webp)
 

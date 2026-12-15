@@ -34,6 +34,9 @@ use crate::theme::{self, space, *};
 use crate::widgets::{self, lock, Kind};
 
 mod flight_deck;
+mod lesson;
+mod walker;
+use cometa_core::demo_guide::End as LessonEnd;
 /// Strip of bottom controls over the full-screen video and the menu.
 const CONTROLS_H: f32 = CONTROL_H + 2.0 * SPACE_3;
 
@@ -100,6 +103,7 @@ mod update_prompt;
 use demo_bench::DemoBench;
 
 pub struct DemoState {
+    lesson: lesson::Lesson,
     pub builtin: bool,
     pub guide: bool,
     pub snapshot: Snapshot,
@@ -214,6 +218,7 @@ impl DemoState {
             video,
             builtin,
             guide: true,
+            lesson: Default::default(),
             last_push: Instant::now(),
             sim,
             pose,
@@ -713,6 +718,7 @@ impl CometaApp {
                 if app.demo.is_some() {
                     app.demo_paused = panel == "pause";
                     app.stream.preview(&panel);
+                    app.preview_lesson(&panel);
                 }
             }
         }
@@ -912,6 +918,16 @@ impl CometaApp {
                     }),
                 }
             }
+        }
+        // Intervene before the simulator consumes this frame, including a
+        // keyboard gesture when a different input device is connected.
+        if self.guiding()
+            && ctx.input(|i| {
+                i.key_pressed(egui::Key::Space)
+                    || format::keyboard_axes(&i.keys_down).iter().any(|a| *a != 0.)
+            })
+        {
+            self.stop_lesson(LessonEnd::Manual);
         }
         // Snapshot de la sesión (o de la demo).
         self.tick_demo();
@@ -1367,6 +1383,20 @@ impl CometaApp {
             }
         }
         let pressed = crate::banco::flight_buttons(pressed, self.banco.holds_pad(banco_visible));
+        if self.prepared_lesson() && pressed & XINPUT_A != 0 && !fresh && !lost_pad {
+            self.start_lesson();
+        } else if self.guiding()
+            && (fresh
+                || lost_pad
+                || pressed & XINPUT_A != 0
+                || pad.is_some_and(|p| [p.lx, p.ly, p.rx, p.ry].iter().any(|v| v.abs() >= 0.06)))
+        {
+            self.stop_lesson(if fresh || lost_pad {
+                LessonEnd::Stopped
+            } else {
+                LessonEnd::Manual
+            });
+        }
 
         // Con el menú abierto, A y X son navegación, no cámara: pulsar A para
         // "elegir algo" disparaba una foto sin querer. En la demo tampoco hacen
@@ -2127,6 +2157,7 @@ impl CometaApp {
     }
 
     pub fn toggle_sport(&mut self) {
+        self.stop_lesson(LessonEnd::Stopped);
         if let Some(d) = &mut self.demo {
             d.sim.set_sport(!d.sim.sport);
             return;
@@ -2136,6 +2167,7 @@ impl CometaApp {
 
     /// Demo: the flight buttons drive the simulator. False when it refused (and said why).
     fn sim_command(&mut self, cmd: SimCommand) -> bool {
+        self.stop_lesson(LessonEnd::Stopped);
         let cfg = DemoState::sim_config(&self.settings);
         let Some(d) = &mut self.demo else {
             return false;
@@ -2160,6 +2192,12 @@ impl CometaApp {
 
     fn tick_demo_at(&mut self, now: Instant) {
         let Some(d) = &self.demo else { return };
+        // The deterministic screenshot fixture is a still frame, like the
+        // prerecorded example. A live lesson always checks window focus.
+        #[cfg(debug_assertions)]
+        if d.lesson.still {
+            return;
+        }
         let dt = now.duration_since(d.sim_at).as_secs_f64();
         let keys = self.key_axes;
         let pad = self.pad_reading;
@@ -2178,7 +2216,8 @@ impl CometaApp {
         let idle = raw.iter().all(|v| v.abs() < 0.06) && gimbal.abs() < 0.06;
         // Pausa, menú, diálogo, clip, ventana sin foco o cambio de mando: los
         // sticks no llegan al simulador. Al volver, se ignoran hasta centrarlos.
-        let modal = self.demo_paused
+        let modal = self.map_studio.open
+            || self.demo_paused
             || self.menu_open
             || self.confirm.is_some()
             || d.video.is_some()
@@ -2186,7 +2225,9 @@ impl CometaApp {
             || std::mem::take(&mut self.pad_hold_frame);
         self.sticks_hold = modal || (self.sticks_hold && !idle);
         let s = &self.settings;
-        let frozen = self.demo_paused || d.video.is_some();
+        let frozen = self.demo_paused
+            || d.video.is_some()
+            || (self.menu_open && self.menu_tab == Tab::Replay && self.reviewing_lesson());
         let input = if self.bench.is_some() || self.sticks_hold || self.dry || d.snapshot.dry {
             SimInput::neutral()
         } else {
@@ -2216,8 +2257,14 @@ impl CometaApp {
         // Pausada o con un clip delante, la simulación no avanza: cada
         // experiencia tiene su propia fuente y su propio reloj.
         let back = !modal && pad.is_some_and(|p| p.buttons & XINPUT_BACK != 0);
+        let lost_picture = d.lesson.active() && !self.lesson_frame_ready();
         let Some(d) = &mut self.demo else { return };
+        if lost_picture {
+            d.lesson.finish(LessonEnd::Unavailable);
+        }
         d.sim_at = now;
+        let blocked = modal || self.dry || d.reason().is_some() || self.bench.is_some();
+        let input = d.lesson.input(&d.sim, dt, input, blocked, idle);
         let notes = if let Some(bench) = &mut self.bench {
             bench.advance(
                 now,
@@ -2228,7 +2275,9 @@ impl CometaApp {
         } else if frozen {
             Vec::new()
         } else {
-            d.sim.step(dt, &input, &cfg)
+            let notes = d.sim.step(dt, &input, &cfg);
+            d.lesson.after_step(&d.sim);
+            notes
         };
         *lock(&d.pose) = d.sim.pose();
         d.back_since = back.then(|| d.back_since.unwrap_or(now));
@@ -2681,6 +2730,7 @@ impl CometaApp {
     fn player_visible(&self) -> bool {
         self.menu_open
             && self.menu_tab == Tab::Replay
+            && !self.reviewing_lesson()
             && self.missions.page == crate::atlas_ui::Page::Player
             && !self.map_studio.open
     }
@@ -2720,6 +2770,13 @@ impl CometaApp {
             if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
                 self.stream.cancel_confirmation();
             }
+            return;
+        }
+        if self.prepared_lesson() && ctx.input(|i|i.events.iter().any(|e|matches!(e,
+            egui::Event::Key{key:egui::Key::Enter,pressed:true,repeat:false,modifiers,..} if modifiers.is_none()
+        ))) {
+            ctx.input_mut(|i|i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+            self.start_lesson();
             return;
         }
         // Escape can remove egui focus before this pass. Let the clock cancel
@@ -2851,6 +2908,7 @@ impl CometaApp {
                     self.show_tab(Tab::Autopilot)
                 }
                 // Capítulos: Espacio pausa y 1/2/3 eligen escena, sin menú ni Pausa.
+                egui::Key::Space if self.guiding() => self.stop_lesson(LessonEnd::Manual),
                 egui::Key::Space
                     if self.confirm.is_none() && !self.menu_open && !self.demo_paused =>
                 {
@@ -2874,6 +2932,14 @@ impl CometaApp {
                             self.toast("Los capítulos son del vídeo de demo", Tone::Info);
                         }
                     }
+                }
+                egui::Key::F4
+                    if self.confirm.is_none()
+                        && self.lesson_visible()
+                        && !self.prepared_lesson() =>
+                {
+                    self.stop_lesson(LessonEnd::Stopped);
+                    self.open_lesson_review();
                 }
                 egui::Key::F1
                 | egui::Key::F2
@@ -3192,27 +3258,51 @@ impl CometaApp {
         }
     }
 
-    /// Las detecciones confirmadas se marcan también con un signo +.
-    /// Hold 0,5 s (port de `DET_HOLD_S` en display.py:78): la inferencia va a
-    /// 12 Hz y la UI a 60, sin hold las cajas parpadean.
-    fn paint_detections(&self, ui: &Ui, rect: Rect) {
-        if !self.settings.detect || !self.video_live {
-            return;
+    fn detection_fits(
+        sample: &cometa_core::detect::DetectionResult,
+        size: (u32, u32),
+        now: Instant,
+    ) -> bool {
+        sample.w > 0
+            && sample.h > 0
+            && size == (sample.w, sample.h)
+            && now
+                .checked_duration_since(sample.sampled_at)
+                .is_some_and(|age| age <= Duration::from_millis(500))
+    }
+
+    /// One atomic sample per overlay. Rendering the same result a second time
+    /// must never extend its lifetime or pair old boxes with a new classification.
+    pub(crate) fn current_detection(&self) -> Option<cometa_core::detect::DetectionResult> {
+        if !self.settings.detect || !self.video_live || !self.recent_frame() {
+            return None;
         }
-        let Some(det) = &self.detection else { return };
+        let det = self.detection.as_ref()?;
+        if !det.unavailable_reason().is_empty() {
+            return None;
+        }
+        let size = self
+            .last_rgb
+            .as_ref()
+            .map(|f| (f.width, f.height))
+            .or(self.video_src)?;
+        det.latest_result()
+            .filter(|sample| Self::detection_fits(sample, size, Instant::now()))
+    }
+
+    fn paint_detections(&self, ui: &Ui, rect: Rect, fresh: cometa_core::detect::DetectionResult) {
         let now = Instant::now();
-        let (fw, fh) = det.frame_wh();
-        if fw == 0 || fh == 0 {
-            return;
-        }
-        // Leer lo fresco y, si está vacío, poner el hold de 0,5 s.
-        let fresh = det.latest();
-        let (boxes, confirmed) = if !fresh.0.is_empty() {
-            let c = det.latest_result().map(|r| r.confirmed).unwrap_or_default();
+        let (fw, fh) = (fresh.w, fresh.h);
+        let (boxes, confirmed) = if !fresh.boxes.is_empty() {
             if let Ok(mut h) = self.hold_state.lock() {
-                *h = Some((fresh.0.clone(), c.clone(), now, (fw, fh)));
+                *h = Some((
+                    fresh.boxes.clone(),
+                    fresh.confirmed.clone(),
+                    fresh.sampled_at,
+                    (fw, fh),
+                ));
             }
-            (fresh.0, c)
+            (fresh.boxes, fresh.confirmed)
         } else {
             match self.hold_state.lock().ok().and_then(|h| h.clone()).filter(
                 |(_, _, t, (hw, hh))| {
@@ -3507,6 +3597,7 @@ impl CometaApp {
         let cfg = DemoState::sim_config(&self.settings);
         let need_fpv = {
             let Some(demo) = &mut self.demo else { return };
+            demo.lesson = Default::default();
             let mut snap = cometa_core::demo::demo_snapshot();
             if landed {
                 if let Some(o) = snap.osd.as_mut() {
@@ -3551,6 +3642,7 @@ impl CometaApp {
     /// Devuelve el dron simulado al claro de despegue limpio (sin árboles y nivelado),
     /// conservando el perfil y ajustes de cámara elegidos en Práctica.
     pub fn return_to_clearing(&mut self) {
+        self.stop_lesson(LessonEnd::Stopped);
         let cfg = DemoState::sim_config(&self.settings);
         let Some(demo) = &mut self.demo else { return };
         demo.sim.return_to_clearing();
@@ -3565,6 +3657,7 @@ impl CometaApp {
 
     /// Cambia el perfil del simulador (solo en sesión demo; nunca afecta a vuelo real).
     pub fn set_demo_profile(&mut self, profile: cometa_core::demo_sim::SimProfile) {
+        self.stop_lesson(LessonEnd::Stopped);
         let Some(demo) = &mut self.demo else { return };
         demo.sim.set_profile(profile);
         *lock(&demo.pose) = demo.sim.pose();
@@ -3679,6 +3772,7 @@ impl CometaApp {
 
     /// Cambia el vídeo de la demo sin reiniciar la app.
     pub fn set_demo_video(&mut self, path: String) {
+        self.stop_lesson(LessonEnd::Stopped);
         let Some(demo) = &mut self.demo else { return };
         demo.fpv = None;
         if let Some(mut v) = demo.video.take() {
@@ -5297,9 +5391,13 @@ impl CometaApp {
         self.render_gpu_demo(&ctx, frame, rect);
         self.take_frame(&ctx, rect);
         let mut vrect = rect;
+        let detection = self.current_detection();
+        let vision_current = detection.is_some();
         if let Some((tex_id, size)) = self.video_image() {
             paint_video(&ui.painter_at(rect), tex_id, size, rect, self.fill_video());
-            self.paint_detections(ui, rect);
+            if let Some(sample) = detection {
+                self.paint_detections(ui, rect, sample);
+            }
             vrect = video_display_rect(rect, size, self.fill_video());
         }
         if let Some(d) = &self.demo {
@@ -5345,16 +5443,10 @@ impl CometaApp {
             fps: self.fps,
             video_res: self.video_src.unwrap_or((0, 0)),
             rec_secs: self.rec_since.map(|t| t.elapsed().as_secs_f64()),
-            fauna_model: self.settings.detect.then(|| {
-                if self
-                    .detection
-                    .as_ref()
-                    .is_some_and(|d| d.unavailable_reason().is_empty() && d.latest().1 > 0.0)
-                {
-                    "ONNX"
-                } else {
-                    "ONNX —"
-                }
+            fauna_model: self.settings.detect.then_some(if vision_current {
+                "ONNX"
+            } else {
+                "ONNX —"
             }),
             hud_on: self.settings.hud,
             flight_data: !self.clip_hides_instruments(),
@@ -5455,30 +5547,34 @@ impl CometaApp {
             && self.confirm.is_none()
             && !self.demo_paused
         {
-            crate::field::transport(
-                self,
-                ui,
-                Rect::from_min_size(
-                    Pos2::new(
-                        rect.left(),
-                        rect.bottom()
-                            - CONTROL_H
-                            - SPACE_3
-                            - if self.clip_hides_instruments() {
-                                if self.immersive {
-                                    60.
+            if self.lesson_visible() {
+                self.lesson_hud(ui, rect, vrect);
+            } else {
+                crate::field::transport(
+                    self,
+                    ui,
+                    Rect::from_min_size(
+                        Pos2::new(
+                            rect.left(),
+                            rect.bottom()
+                                - CONTROL_H
+                                - SPACE_3
+                                - if self.clip_hides_instruments() {
+                                    if self.immersive {
+                                        60.
+                                    } else {
+                                        0.
+                                    }
+                                } else if self.immersive {
+                                    124.
                                 } else {
-                                    0.
-                                }
-                            } else if self.immersive {
-                                124.
-                            } else {
-                                88.
-                            },
+                                    88.
+                                },
+                        ),
+                        Vec2::new(rect.width(), CONTROL_H),
                     ),
-                    Vec2::new(rect.width(), CONTROL_H),
-                ),
-            );
+                );
+            }
             // Tras un choque con un árbol, ofrecer «Volver al claro» a un toque.
             let collided = !self.demo_paused
                 && self
@@ -6190,6 +6286,9 @@ impl eframe::App for CometaApp {
             .set_ui_modal(self.confirm.is_some() || self.menu_open || self.map_studio.open);
         let stream_was_open = self.in_stream_settings();
         self.handle_keys(&ctx);
+        if self.menu_open || self.demo_paused || self.map_studio.open || self.confirm.is_some() {
+            self.stop_lesson(LessonEnd::Stopped);
+        }
         if !self.in_stream_settings() {
             self.stream.leave();
         }
@@ -6332,10 +6431,12 @@ impl CometaApp {
             self.toast("Aún no hay vídeo para fotografiar", Tone::Warn);
             return;
         };
-        let (boxes, _, _) = self
-            .detection
-            .as_ref()
-            .map(|d| d.latest())
+        // A manual photograph can be newer than the async inference. Never
+        // attach boxes from another frame, even within the overlay's hold time.
+        let boxes = self
+            .current_detection()
+            .filter(|result| result.rgb.as_slice() == frame.rgb.as_slice())
+            .map(|result| result.boxes)
             .unwrap_or_default();
         let pos = self.frame_position;
         let sid = store.save_with_model(
@@ -6542,6 +6643,7 @@ pub(crate) fn isolated_home() -> PathBuf {
 
 #[cfg(test)]
 pub(crate) mod interaction {
+    mod lessons;
     use super::*;
     use crate::record;
     use egui::{Event, Key, Modifiers, RawInput};

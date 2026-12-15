@@ -3799,19 +3799,20 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
                 ui.spacing_mut().interact_size.y = 18.0;
                 if let Some(det) = &app.detection {
                     let reason = det.unavailable_reason();
+                    let current = app.current_detection().is_some();
                     let estado = if !app.settings.detect {
                         "apagada".to_string()
                     } else if !has_engine {
                         "sin modelo".into()
                     } else if !reason.is_empty() {
                         format!("no disponible: {reason}")
+                    } else if current {
+                        let (_, _, fps) = det.latest();
+                        format!("activa · {fps:.1} por segundo")
+                    } else if app.video_live {
+                        "Sin datos".into()
                     } else {
-                        let (_, ts, fps) = det.latest();
-                        if ts > 0.0 {
-                            format!("activa · {fps:.1} por segundo")
-                        } else {
-                            "activa · esperando vídeo".into()
-                        }
+                        "activa · esperando vídeo".into()
                     };
                     let nombres: Vec<&str> = cat
                         .models
@@ -3832,11 +3833,7 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
                             crate::i18n::t("Umbral"),
                             app.settings.detect_conf
                         ),
-                        if app.settings.detect
-                            && has_engine
-                            && reason.is_empty()
-                            && det.latest().1 > 0.0
-                        {
+                        if has_engine && current {
                             Tone::Ok
                         } else {
                             Tone::Quiet

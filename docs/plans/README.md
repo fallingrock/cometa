@@ -2,7 +2,26 @@
 
 **Decisión del 15 de diciembre de 2026 · Base de producto 1.3.0 · Revisión de código y documentos en `fa09fa3`**
 
-Este documento fija el orden de ejecución y sustituye las recomendaciones incompatibles de las revisiones anteriores. Describe trabajo pendiente. La aplicación publicada mantiene su comportamiento.
+Este documento fija el orden de ejecución y sustituye las recomendaciones incompatibles de las revisiones anteriores. Las valoraciones y referencias de línea corresponden a la revisión inicial. La aplicación publicada conserva su comportamiento.
+
+### Seguimiento de la implementación local
+
+- **Recorrido disponible en desarrollo.** [Preparación, visor y repetición](../grafito-salida.md) comparten el estado de la sesión simulada. La confirmación usa dos acciones. La traza se conserva en memoria y se descarta al salir. F10 con equipo conectado ofrece observación y acceso a F2.
+- **Pruebas de núcleo.** El [simulador](../../crates/core/src/demo_guide.rs) ensaya seguimiento, punto fijo y barrido. El [banco de UDP local](../SITL.md) comprueba el aislamiento de vehículos. Estas comprobaciones cubren parte de A–C.
+- **Pendiente de evidencia.** Avisos evaluados con material etiquetado, áreas de búsqueda dibujadas por el usuario, validación de accesibilidad y de actualización en ambos sistemas, pruebas con firmware simulado y revisión independiente. El vuelo automático real continúa bloqueado.
+
+### Comprobaciones de esta revisión en macOS
+
+| Comprobación | Resultado local |
+| --- | --- |
+| Aplicación | Compilación optimizada y paquete Apple Silicon en una carpeta aislada. Firma local verificada, arranque en demo, ONNX Runtime y conversión de vídeo correctos. Sin pesos preinstalados. |
+| Interfaz | Capturas nativas a 960 × 600 y 1280 × 800. Revisión de la página Misión en los siete idiomas a 960 × 600. [Guía y reproducción de las capturas](../grafito-salida.md). |
+| Pruebas | 972 pruebas de Rust superadas en la ejecución general, 23 excluidas por defecto. Se ejecutaron aparte siete de esas 23 con material sintético. Se superaron además 572 en la configuración reducida del núcleo, que comparte pruebas con la general. Formato y Clippy sin errores. |
+| Interrupciones | 10 000 secuencias sintéticas con semilla y pruebas de toma de control, cambio de mando, pérdida de imagen, foco, F4 y salida. Sin vuelos físicos. |
+| Reproducción | Cuatro MP4 de prueba, un corte de vídeo, 26 lecturas y 20 subtítulos. La prueba HEVC de 14 710 imágenes elimina la referencia 14695 y verifica que no se entreguen las cuatro imágenes afectadas antes de recuperar una imagen íntegra. El archivo original de la incidencia sigue sin estar disponible. |
+| Rendimiento | Recorrido estándar de 30 s del simulador en Apple M3 Pro a 1660 × 1080 de renderizado. Percentil 95 de renderizado de 4,03 ms, cero pausas de más de 50 ms y cero tiempo simulado perdido. Esta medición es del banco 3D de Cometa. No mide la latencia de vídeo real ni la de inferencia. |
+
+La verificación del paquete y las pruebas de actualización se hicieron en carpetas aisladas. Quedan fuera de esta revisión la notarización, Windows y Legion Go, los mandos físicos y las pruebas con aeronaves.
 
 **Aprobar ahora el simulador interactivo y la asistencia visual de solo lectura. Mantener cerrado el control automático de aeronaves reales.** El primer recorrido debe permitir seguir al piloto virtual, interrumpir la maniobra en cualquier momento y explicar cada decisión en la repetición. Debe funcionar sin dron, red, micrófono ni descarga de modelos.
 

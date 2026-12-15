@@ -1,11 +1,13 @@
-//! Interactive, session-only preview. No driver, speech input, model, persistence
-//! or flight-control interface is available to this module.
+//! Local mission planner and independent observation examples. A request to
+//! rehearse opens a second confirmation in the simulator, never a flight driver.
+mod planner;
 use crate::grafito::typography as face;
 use crate::i18n::t;
 use crate::studio::*;
 use crate::theme::*;
 use crate::widgets::Kind;
 use egui::{vec2, Align2, Rect, RichText, Sense, Stroke, StrokeKind, Ui};
+pub(crate) use planner::{Action, Source};
 
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 enum Page {
@@ -87,6 +89,8 @@ impl Profile {
 
 #[derive(Default)]
 pub struct Autopilot {
+    planner: planner::Planner,
+    example_open: bool,
     page: Page,
     draft: Profile,
     applied: Profile,
@@ -107,6 +111,7 @@ impl Autopilot {
             "ap-limits" => Page::Limits,
             "ap-evidence" | "ap-discard" => {
                 self.review = true;
+                self.example_open = true;
                 self.example = usize::from(panel == "ap-discard");
                 Page::Mission
             }
@@ -119,13 +124,38 @@ impl Autopilot {
             self.review = false;
             self.focus_back = false;
             self.page = page;
+            self.example_open = false;
             self.saved = false;
             return true;
         }
         false
     }
 
-    pub fn show(&mut self, ui: &mut Ui) {
+    pub(crate) fn preload_map(&mut self, ui: &Ui) {
+        self.planner.load(ui);
+    }
+
+    pub(crate) fn workspace(&mut self, ui: &mut Ui, source: Source) -> Option<Action> {
+        if self.page == Page::Mission && !self.example_open && !self.review {
+            let action = self.planner.show(ui, source);
+            if action == Some(Action::Example) {
+                self.example_open = true;
+                self.scroll_home = true;
+                return None;
+            }
+            return action;
+        }
+        if self.page == Page::Mission && !self.review {
+            if button(ui, "Volver a la misión", Kind::Ghost, 216.).clicked() {
+                self.example_open = false;
+            }
+            gap(ui, 8.);
+        }
+        self.show(ui);
+        None
+    }
+
+    fn show(&mut self, ui: &mut Ui) {
         if self.scroll_home {
             ui.scroll_to_cursor(Some(egui::Align::Min));
             self.scroll_home = false;
@@ -190,7 +220,7 @@ impl Autopilot {
         } else if self.saved {
             ("Ajustes aplicados a esta sesión de ejemplo", GRN)
         } else {
-            ("DJI Neo · Vuelo manual", MUT)
+            ("Ejemplo de recuento", MUT)
         };
         match actions(
             ui,

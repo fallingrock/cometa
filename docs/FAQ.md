@@ -174,7 +174,9 @@ En la release de Windows el ejecutable es de subsistema GUI: `--version`, `--sel
 
 ## 18. ¿Autopilot pilota el dron?
 
-**F10** abre un [recuento de ejemplo](grafito-salida.md#ensayar-una-regla-de-observación). Puedes comparar dos pistas, cambiar las preferencias y volver a la misión. Los datos son fijos y las preferencias duran una sesión. El DJI Neo sigue bajo control manual.
+No. En la versión de desarrollo, **Sígueme**, **Vigilar** y **Buscar** solo mueven el dron del [simulador local](grafito-salida.md). Con equipo conectado, F10 muestra la información disponible y permite abrir Visión. El cambio de modo requiere una acción del usuario.
+
+En 1.3.0, **F10** abre un [recuento de ejemplo](grafito-salida.md#ensayar-una-regla-de-observación). Puedes comparar dos pistas, cambiar las preferencias y volver a la misión. Los datos son fijos y las preferencias duran una sesión. El DJI Neo sigue bajo control manual.
 
 ## 19. ¿Por qué la emisión no llega a mi servidor?
 

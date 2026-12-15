@@ -11,6 +11,7 @@
 mod app;
 mod autopilot;
 mod brand;
+mod guide_replay;
 #[allow(dead_code)]
 #[rustfmt::skip]
 #[path = "../assets/grafito/cometa.rs"]

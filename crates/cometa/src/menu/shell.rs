@@ -447,17 +447,21 @@ fn menu_header(app: &mut CometaApp, ui: &mut Ui) -> bool {
         }
         Tab::Replay => {
             use crate::atlas_ui::Page;
-            if let Some(page) = tabs(
-                ui,
-                &[
-                    ("Historial", Page::History),
-                    ("Mapa", Page::Map),
-                    ("Reproductor", Page::Player),
-                    ("Gráficas", Page::Charts),
-                ],
-                app.missions.page,
-            ) {
-                app.missions.page = page;
+            let mut pages = vec![
+                ("Historial", Some(Page::History)),
+                ("Mapa", Some(Page::Map)),
+                ("Reproductor", Some(Page::Player)),
+                ("Gráficas", Some(Page::Charts)),
+            ];
+            if app.has_lesson() {
+                pages.push(("Simulación local", None));
+            }
+            let current = (!app.reviewing_lesson()).then_some(app.missions.page);
+            if let Some(choice) = tabs(ui, &pages, current) {
+                app.set_lesson_review(choice.is_none());
+                if let Some(page) = choice {
+                    app.missions.page = page;
+                }
                 return true;
             }
         }
@@ -733,6 +737,7 @@ pub(crate) fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
     let tab = app.menu_tab;
     ui.data_mut(|d| d.insert_temp(prev_id, tab));
     let content_id = match tab {
+        Tab::Replay if app.reviewing_lesson() => u8::MAX,
         Tab::Replay => app.missions.page as u8,
         Tab::Settings => app.settings_page as u8,
         Tab::Fauna => {
@@ -771,11 +776,12 @@ pub(crate) fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
             }
             Tab::Settings => settings(app, ui),
             Tab::Log => log(app, ui),
+            Tab::Replay if app.reviewing_lesson() => app.draw_lesson_review(ui),
             Tab::Replay => replay(app, ui),
             Tab::Pad => pad(app, ui),
             Tab::Fauna => fauna(app, ui),
             Tab::Assistant => assistant(app, ui),
-            Tab::Autopilot => app.autopilot.show(ui),
+            Tab::Autopilot => app.lesson_menu(ui),
         });
     });
     session(app, ui, &grid);

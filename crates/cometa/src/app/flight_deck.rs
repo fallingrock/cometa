@@ -249,9 +249,18 @@ impl CometaApp {
             self.show_tab(Tab::Log);
         }
         let ap = ap.shrink2(Vec2::new(0., 11.));
-        if action(ui, ap, "orbit", "Autopilot", "", Ice, 16.)
-            .on_hover_text("Autopilot · F10")
-            .clicked()
+        let guide = self.guide_label();
+        if action(
+            ui,
+            ap,
+            "orbit",
+            guide.unwrap_or("Autopilot"),
+            "",
+            if guide.is_some() { Live } else { Ice },
+            16.,
+        )
+        .on_hover_text("Autopilot · F10")
+        .clicked()
         {
             self.show_tab(Tab::Autopilot);
         }
