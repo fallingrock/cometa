@@ -37,3 +37,8 @@ Borrar repetición	Delete replay	Effacer la relecture	Wiedergabe löschen	Уда
 Se borrará el recorrido del simulador guardado en memoria. Tus vuelos se conservarán.	This clears the simulator route from memory. Your flights will be kept.	Le trajet du simulateur sera effacé de la mémoire. Vos vols seront conservés.	Die simulierte Route wird aus dem Speicher gelöscht. Deine Flüge bleiben erhalten.	Из памяти будет удалён маршрут симуляции. Ваши полёты сохранятся.	S’esborrarà el recorregut del simulador desat a la memòria. Es conservaran els teus vols.	只删除内存中的模拟飞行轨迹。飞行记录将保留。
 Cruce simulado	Simulated crossing	Passage simulé	Simulierter Durchgang	Симуляция прохода	Pas simulat	模拟穿越
 Ver cruce	View crossing	Voir le passage	Durchgang ansehen	Показать проход	Mostra el pas	查看穿越
+Ajustar zona	Resize area	Redimensionner	Größe ändern	Изменить зону	Ajusta la zona	调整区域
+Ancho de zona	Area width	Largeur de la zone	Gebietsbreite	Ширина зоны	Amplada de la zona	区域宽度
+Fondo de zona	Area depth	Profondeur de la zone	Gebietstiefe	Глубина зоны	Fondària de la zona	区域纵深
+Arrastra el punto blanco o usa los botones. La zona empieza delante del dron virtual.	Drag the white handle or use the buttons. The area starts ahead of the virtual drone.	Déplacez le point blanc ou utilisez les boutons. La zone commence devant le drone virtuel.	Zieh den weißen Punkt oder nutze die Tasten. Das Gebiet beginnt vor der virtuellen Drohne.	Перетащите белую точку или нажмите кнопки. Зона начинается перед виртуальным дроном.	Arrossega el punt blanc o fes servir els botons. La zona comença davant del dron virtual.	拖动白点或使用按钮。区域从虚拟无人机前方开始。
+Franjas previstas	Planned strips	Bandes prévues	Geplante Bahnen	Планируемые полосы	Franges previstes	计划条带

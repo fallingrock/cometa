@@ -52,27 +52,46 @@ fn trail(n: f64) -> [f64; 2] {
 
 /// Local practice rectangles. The strip spacing defines the planned extent,
 /// not the camera footprint. The largest preset preserves the original route.
-#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
-pub enum SearchArea {
-    Small,
-    Medium,
-    #[default]
-    Full,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SearchArea {
+    width: u8,
+    rows: u8,
+}
+
+impl Default for SearchArea {
+    fn default() -> Self {
+        Self::FULL
+    }
 }
 
 impl SearchArea {
-    pub const ALL: [Self; 3] = [Self::Small, Self::Medium, Self::Full];
+    pub const FULL: Self = Self { width: 9, rows: 5 };
+    pub const ALL: [Self; 3] = [
+        Self { width: 6, rows: 3 },
+        Self { width: 8, rows: 4 },
+        Self::FULL,
+    ];
 
-    fn dimensions(self) -> (usize, usize) {
-        match self {
-            Self::Small => (6, 12),
-            Self::Medium => (8, 16),
-            Self::Full => (9, 20),
+    /// Snap edits to whole strips inside the bounds of the included local scene.
+    /// The dimensions never encode a real position or a route on a device.
+    pub fn resized(self, width_m: f64, depth_m: f64) -> Self {
+        if !width_m.is_finite() || !depth_m.is_finite() {
+            return self;
+        }
+        Self {
+            width: width_m.round().clamp(4., f64::from(Self::FULL.width)) as u8,
+            rows: (depth_m / STRIP_M as f64)
+                .round()
+                .clamp(2., f64::from(Self::FULL.rows)) as u8,
         }
     }
 
+    pub fn dimensions(self) -> (usize, usize) {
+        (usize::from(self.width), self.rows() * STRIP_M)
+    }
+
     pub fn rows(self) -> usize {
-        self.dimensions().1 / STRIP_M
+        usize::from(self.rows)
     }
 
     pub fn corners(self) -> [[f64; 2]; 4] {
@@ -539,9 +558,27 @@ mod tests {
     }
 
     #[test]
+    fn every_resized_rectangle_fits_the_rehearsal_and_finishes() {
+        let start = SearchArea::FULL;
+        assert_eq!(start.resized(1., -5.).dimensions(), (4, 8));
+        assert_eq!(start.resized(200., 1200.), start);
+        assert_eq!(start.resized(f64::NAN, 8.), start);
+        assert_eq!(start.resized(4., f64::INFINITY), start);
+        for w in 4..=9 {
+            for depth in (8..=20).step_by(4) {
+                let area = start.resized(w as f64 + 0.1, depth as f64 - 0.1);
+                assert_eq!(area.dimensions(), (w, depth));
+                let g = run_area(Task::Search, 0.05, area);
+                assert_eq!(g.coverage(), Some((depth / 4, depth / 4)));
+                assert_eq!(g.search_outline(), Some(area.corners()));
+            }
+        }
+    }
+
+    #[test]
     fn a_partial_pass_remains_pending_even_if_the_review_skips_to_the_end() {
         let mut sim = scene();
-        let area = SearchArea::Medium;
+        let area = SearchArea::ALL[1];
         let mut guide = Guide::with_area(Task::Search, &sim, area);
         while guide.leg < 3 && guide.end().is_none() {
             let input = guide.step(&sim, 0.05);

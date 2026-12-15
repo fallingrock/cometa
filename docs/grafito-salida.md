@@ -22,7 +22,7 @@
 | --- | --- | --- |
 | Sígueme | Piloto virtual que avanza por el camino | El simulador conoce su posición. La distancia indicada es horizontal. El seguimiento no usa reconocimiento de personas. |
 | Vigilar | Zona circular alrededor de un punto fijo | Un caminante virtual atraviesa la zona. La cámara mantiene la referencia fija. El cruce está programado y no evalúa un detector real. |
-| Buscar | Tres, cuatro o cinco franjas según el tamaño elegido | Solo se cuentan los tramos completos. El contador no acredita visibilidad ni detección de objetos. |
+| Buscar | Entre dos y cinco franjas según el tamaño elegido | Solo se cuentan los tramos completos. El contador no acredita visibilidad ni detección de objetos. |
 
 Cada ensayo dura como máximo 45 segundos simulados y requiere el perfil asistido en vuelo. Si estás viendo un clip o usando un perfil Whoop, vuelve a la cámara de práctica y selecciona el perfil asistido. Abrir el menú, perder el foco, cambiar de mando o perder la imagen durante la maniobra interrumpe la guía. Recuperar la imagen o el mando no la reactiva.
 
@@ -34,7 +34,13 @@ En **Vigilar**, observa cómo el caminante entra en el círculo a los cinco segu
 
 ![Revisión del cruce en F4 con su hora y el acceso al instante de entrada](img/grafito/guia-cruce.webp)
 
-En **Buscar**, elige una zona de 6 × 12, 8 × 16 o 9 × 20 metros. Comprueba el trazado antes de iniciar la simulación. Interrumpe el recorrido a mitad de una franja. Arrastra la línea de tiempo en F4 para consultar los tramos recorridos y pendientes en cada instante. Cada franja cuenta al llegar a su extremo.
+En **Buscar**, elige 6 × 12, 8 × 16 o 9 × 20 metros para empezar. Para personalizar la zona, abre **Ajustar zona**. Arrastra el punto blanco o usa los botones de ancho y fondo. El ancho admite de 4 a 9 metros y el fondo de 8 a 20 metros en pasos de 4. La zona se orienta con el dron virtual y empieza delante de él. El mapa mantiene la escala mientras ajustas la esquina.
+
+![Editor de la zona local con el punto de arrastre, dimensiones y número de franjas](img/grafito/guia-zona.webp)
+
+**Aplicar** conserva el tamaño para el próximo ensayo. **Cancelar** descarta la edición. Comprueba el trazado antes de preparar y confirmar la simulación. Interrumpe el recorrido a mitad de una franja. Arrastra la línea de tiempo en F4 para consultar los tramos recorridos y pendientes en cada instante. Cada franja cuenta al llegar a su extremo.
+
+En F4, **Ajustar zona** abre el editor de F10 con las dimensiones de esa repetición. El nuevo rectángulo se coloca en relación con la posición y orientación actuales del dron virtual. La repetición original permanece disponible hasta que empiece otro ejercicio, la borres o salgas del simulador. Los mapas y las misiones guardadas no se modifican.
 
 ![Revisión de una búsqueda parcial con franjas recorridas y pendientes](img/grafito/guia-busqueda.webp)
 
@@ -71,7 +77,7 @@ La comprobación automática usa los controles nativos de egui con datos fictici
 | Misión → visor | La preparación requiere una segunda acción con imagen reciente. | Preparar, soltar fuera del botón, confirmar y probar una imagen caducada. |
 | Visor → interrupción → F4 | El motivo permanece al volver y la guía queda desactivada. | Ratón, teclado y eventos de mando sintéticos. Cambio de foco, pérdida, retorno y borrado al salir con F9. |
 | Vigilar → Ver cruce | La repetición usa el mismo reloj y la misma referencia fija que el visor. | Interrupción anterior al cruce, entrada, salida, salto y pausa en F4. |
-| Buscar → F4 | El área elegida se conserva. Las franjas futuras siguen pendientes. | Tres tamaños, reproducción parcial, borrado cancelado y confirmado. |
+| Buscar → F4 | El área elegida se conserva. Las franjas futuras siguen pendientes. | 24 tamaños, arrastre con tres orientaciones, botones, cancelación, edición desde F4 y borrado en dos pasos. |
 | Equipo conectado → F2 | Solo observación. | Comprobar la ausencia de acciones de movimiento y de datos ficticios con una sesión sintética. |
 | Autopilot → preferencias | La pestaña indica los cambios pendientes y la aplicación a la sesión. Al restablecer se conserva el resto del perfil. | Clic en Aplicar y Restablecer, cinco pestañas y límites del texto en ambos tamaños. |
 | Misión o Memoria → revisión | La ficha distingue contado y descartado con texto y contorno. Volver conserva la pestaña y los valores. | Selección de ambas pistas desde los dos orígenes y regreso. |
@@ -85,13 +91,13 @@ También se cotejaron las capturas nativas de **Misión** y **Emisión de cámar
 Para repetir las comprobaciones locales, ejecuta los siguientes comandos desde el repositorio.
 
 ```sh
-cargo test --locked -p cometa -- stream::tests autopilot::tests lessons:: guide_replay::
+cargo test --locked -p cometa -- stream::tests autopilot::tests lessons:: guide_replay:: dragging_the_corner
 cargo test --locked -p cometa-core -- demo_guide:: mavlink::
 ```
 
 ### Cómo se obtuvieron las capturas
 
-La compilación de depuración admite escenas reproducibles con `--demo` y `COMETA_SCREENSHOT`. Para la cabina y la repetición se simulan 400 pasos de 25 ms con el mismo escenario. La escena se detiene a los diez segundos. La repetición incluye una pérdida de referencia inyectada en ese instante. El menú, el visor, el minimapa y los controles son los de la aplicación. Estas imágenes no miden el rendimiento en tiempo real.
+La compilación de depuración admite escenas reproducibles con `--demo` y `COMETA_SCREENSHOT`. Las escenas avanzan en pasos de 25 ms. La repetición de Sígueme inyecta una pérdida de referencia a los diez segundos. Vigilar se detiene a los 6,125 segundos y la repetición de Buscar a los 20,5 segundos, ambas con una interrupción manual simulada. El menú, el visor, el minimapa y los controles son los de la aplicación. Estas imágenes no miden el rendimiento en tiempo real.
 
 Para reproducir el recorrido en macOS, usa un perfil temporal y deja que cada ventana se cierre antes de abrir la siguiente.
 
@@ -104,6 +110,7 @@ cargo build --locked -p cometa
   for size in 960x600 1280x800; do
     export COMETA_SIZE="$size"
     COMETA_MENU=autopilot COMETA_SCREENSHOT="$temp_dir/mission-$size.png" target/debug/cometa --demo
+    COMETA_MENU=autopilot COMETA_PANEL=ap-area COMETA_SCREENSHOT="$temp_dir/area-$size.png" target/debug/cometa --demo
     for panel in guided-ready guided guided-watch guided-watch-replay guided-search guided-search-replay guided-end guided-replay; do
       COMETA_PANEL="$panel" COMETA_SCREENSHOT="$temp_dir/$panel-$size.png" target/debug/cometa --demo
     done

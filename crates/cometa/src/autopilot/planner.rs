@@ -57,6 +57,7 @@ pub(crate) enum Source {
 pub(super) struct Planner {
     pub(super) task: Task,
     pub(super) area: SearchArea,
+    pub(super) editing: Option<SearchArea>,
     ortho: Option<std::thread::JoinHandle<Option<(egui::ColorImage, f32)>>>,
     texture: Option<(egui::TextureHandle, f32)>,
     attempted: bool,
@@ -95,6 +96,9 @@ impl Planner {
     }
 
     pub(super) fn show(&mut self, ui: &mut Ui, source: Source) -> Option<Action> {
+        if matches!(source, Source::Connected { .. } | Source::Blocked(_)) {
+            self.editing = None;
+        }
         if let Source::Connected {
             frame,
             vision,
@@ -104,6 +108,10 @@ impl Planner {
             return observe(ui, frame, vision, position);
         }
         self.load(ui);
+        if let Some(area) = self.editing {
+            ui.push_id("area_editor", |ui| self.edit_area(ui, area, source));
+            return None;
+        }
         let mut action = None;
         let small = compact(ui);
         let (title, desc, icon) = match source {
@@ -146,9 +154,9 @@ impl Planner {
                     {
                         self.area = area;
                     }
-                    self.plot(ui, h - TOUCH_MIN - SPACE_2, source);
+                    self.plot(ui, h - TOUCH_MIN - SPACE_2, source, None);
                 } else {
-                    self.plot(ui, h, source);
+                    self.plot(ui, h, source, None);
                 }
                 return;
             }
@@ -226,8 +234,11 @@ impl Planner {
         };
         let review = matches!(source, Source::Simulator { recorded: true, .. });
         let width = ui.available_width();
+        let resize = self.task == Task::Search && !matches!(source, Source::Blocked(_));
         let col = if width < 620. {
             width
+        } else if review && resize {
+            (width - 31.) / 4.
         } else {
             (width - 20.) / 3.
         };
@@ -237,11 +248,14 @@ impl Planner {
             if button(ui, "Ejemplo de recuento", Kind::Normal, col).clicked() {
                 action = Some(Action::Example);
             }
+            if resize && button(ui, "Ajustar zona", Kind::Normal, col).clicked() {
+                self.editing = Some(self.area);
+            }
             if review {
                 if button(ui, "Repetición", Kind::Normal, col).clicked() {
                     action = Some(Action::Review);
                 }
-            } else if width >= 620. {
+            } else if width >= 620. && !resize {
                 ui.add_space(col + 10.);
             }
             let response = ui
@@ -265,11 +279,106 @@ impl Planner {
         action
     }
 
-    fn plot(&self, ui: &mut Ui, h: f32, source: Source) {
+    fn edit_area(&mut self, ui: &mut Ui, mut area: SearchArea, source: Source) {
+        let small = compact(ui);
+        studio::heading(
+            ui,
+            "Zona de búsqueda",
+            "Arrastra el punto blanco o usa los botones. La zona empieza delante del dron virtual.",
+            "Simulación local",
+            Tone::Info,
+        );
+        let mut apply = false;
+        let mut cancel = false;
+        studio::columns(ui, 0.65, |ui, map| {
+            if map {
+                self.plot(ui, if small { 330. } else { 440. }, source, Some(&mut area));
+                return;
+            }
+            ui.spacing_mut().item_spacing = vec2(8., 6.);
+            for (horizontal, label) in [(true, "Ancho de zona"), (false, "Fondo de zona")] {
+                let (w, h) = area.dimensions();
+                ui.label(
+                    egui::RichText::new(t(label))
+                        .font(medium(FONT_BODY))
+                        .color(TXT),
+                );
+                let step = |delta: f64| {
+                    if horizontal {
+                        area.resized(w as f64 + delta, h as f64)
+                    } else {
+                        area.resized(w as f64, h as f64 + delta * 4.)
+                    }
+                };
+                let (less, more) = (step(-1.), step(1.));
+                ui.horizontal(|ui| {
+                    let width = ui.available_width() - 2. * TOUCH_MIN - 17.;
+                    let control = |ui: &mut Ui, name: &str, enabled: bool| {
+                        let resp = widgets::touch(
+                            ui,
+                            vec2(TOUCH_MIN, TOUCH_MIN),
+                            name,
+                            "",
+                            Kind::Normal,
+                            FONT_LEAD,
+                            0.,
+                            enabled,
+                        );
+                        resp.widget_info(|| {
+                            egui::WidgetInfo::labeled(
+                                egui::Role::Button,
+                                enabled,
+                                format!("{} {name}", t(label)),
+                            )
+                        });
+                        resp.clicked()
+                    };
+                    if control(ui, "−", less != area) {
+                        area = less;
+                    }
+                    let (r, _) = ui.allocate_exact_size(vec2(width, TOUCH_MIN), Sense::hover());
+                    ui.painter().text(
+                        r.center(),
+                        Align2::CENTER_CENTER,
+                        format!("{} m", if horizontal { w } else { h }),
+                        mono_bold(FONT_TITLE),
+                        TXT,
+                    );
+                    if control(ui, "+", more != area) {
+                        area = more;
+                    }
+                });
+                gap(ui, 8.);
+            }
+            ui.separator();
+            ui.label(
+                egui::RichText::new(format!("{}   {}", t("Franjas previstas"), area.rows()))
+                    .font(medium(FONT_SUB))
+                    .color(ICE),
+            );
+            studio::copy(
+                ui,
+                "Se mide el recorrido. La simulación no detecta objetos.",
+            );
+            gap(ui, 10.);
+            let width = (ui.available_width() - 9.) / 2.;
+            ui.horizontal(|ui| {
+                cancel = button(ui, "Cancelar", Kind::Normal, width).clicked();
+                apply = button(ui, "Aplicar", Kind::Primary, width).clicked();
+            });
+        });
+        if apply {
+            self.area = area;
+        }
+        self.editing = (!apply && !cancel).then_some(area);
+    }
+
+    fn plot(&self, ui: &mut Ui, h: f32, source: Source, edit: Option<&mut SearchArea>) {
+        let area = edit.as_deref().copied().unwrap_or(self.area);
         let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
         let search = self.task == Task::Search;
         let label = if search {
-            format!("{} · {}", t("Zona de búsqueda"), self.area)
+            format!("{} · {}", t("Zona de búsqueda"), area)
         } else {
             t("Recorrido previsto").into()
         };
@@ -283,15 +392,21 @@ impl Planner {
             _ => ([0.; 2], 0.),
         };
         let mut points = if search {
-            self.area.strips().flatten().collect()
+            area.strips().flatten().collect()
         } else {
             preview(self.task)
         };
         for pt in &mut points {
             *pt = orient(*pt, rotation);
         }
-        let outline = search.then(|| self.area.corners().map(|pt| orient(pt, rotation)));
-        let bounds = points.iter().chain(outline.iter().flatten());
+        let outline = search.then(|| area.corners().map(|pt| orient(pt, rotation)));
+        // A fixed transform while editing keeps the handle under the pointer.
+        let extent = if edit.is_some() {
+            Some(SearchArea::FULL.corners().map(|pt| orient(pt, rotation)))
+        } else {
+            outline
+        };
+        let bounds = points.iter().chain(extent.iter().flatten());
         let min = bounds.clone().fold([0f32; 2], |a, b| {
             [a[0].min(b[0] as f32), a[1].min(b[1] as f32)]
         });
@@ -346,6 +461,41 @@ impl Planner {
             TXT,
             Stroke::NONE,
         ));
+        if let (Some(draft), Some(outline)) = (edit, outline) {
+            let at = pos(&outline[2]);
+            let id = ui.make_persistent_id("practice_resize");
+            let grab = ui
+                .interact(
+                    Rect::from_center_size(at, vec2(TOUCH_MIN, TOUCH_MIN)),
+                    id,
+                    Sense::drag(),
+                )
+                .on_hover_cursor(egui::CursorIcon::Grab);
+            if grab.dragged() || grab.drag_stopped() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                if let Some((pointer, first)) =
+                    ui.input(|i| i.pointer.interact_pos().zip(i.pointer.press_origin()))
+                {
+                    let original = ui.data_mut(|d| *d.get_temp_mut_or_insert_with(id, || area));
+                    let delta = (pointer - first) / k;
+                    let [x, y] = orient([delta.x as f64, -delta.y as f64], -rotation);
+                    let (w, h) = original.dimensions();
+                    *draft = area.resized(w as f64 + 2. * x, h as f64 + y);
+                }
+            } else {
+                ui.data_mut(|d| d.remove::<SearchArea>(id));
+            }
+            p.circle(
+                at,
+                if grab.hovered() || grab.dragged() {
+                    10.
+                } else {
+                    8.
+                },
+                TXT,
+                Stroke::new(2., INK),
+            );
+        }
         let badge = |at: Pos2, label: &str, font: egui::FontId| {
             let text = p.layout_no_wrap(label.into(), font, TXT);
             p.rect_filled(
@@ -501,4 +651,64 @@ fn observe(
     gap(ui, 16.);
     studio::copy(ui, "Autopilot no envía órdenes al equipo conectado.");
     action
+}
+
+#[test]
+fn dragging_the_corner_resizes_in_local_space_even_when_turned() {
+    use egui::{Event, Modifiers, PointerButton, RawInput, Shape};
+    for rotation in [0., std::f64::consts::FRAC_PI_2, -0.5] {
+        let planner = Planner {
+            task: Task::Search,
+            ..Default::default()
+        };
+        let ctx = egui::Context::default();
+        let mut draft = SearchArea::FULL;
+        let mut render = |events: Vec<Event>| {
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(460., 400.))),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                planner.plot(
+                    ui,
+                    334.,
+                    Source::Simulator {
+                        recorded: false,
+                        start: [7., -4.],
+                        rotation,
+                    },
+                    Some(&mut draft),
+                );
+            });
+            out.textures_delta.clear();
+            let handle = out
+                .shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    Shape::Circle(c) if c.fill == TXT && c.radius >= 8. => Some(c.center),
+                    _ => None,
+                })
+                .expect("visible resize handle");
+            (handle, draft)
+        };
+        let (at, _) = render(vec![]);
+        let button = |pos, pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        render(vec![Event::PointerMoved(at), button(at, true)]);
+        let step = |f: f32| {
+            let [x, y] = orient([-2., -8.], rotation);
+            at + vec2(x as f32, -(y as f32)) * 10. * f
+        };
+        render(vec![Event::PointerMoved(step(0.5))]);
+        let (_, area) = render(vec![Event::PointerMoved(step(1.))]);
+        assert_eq!(area.dimensions(), (5, 12), "{rotation}");
+        let (_, saved) = render(vec![button(step(1.), false)]);
+        assert_eq!(saved, area);
+        assert_eq!(planner.area, SearchArea::FULL);
+    }
 }

@@ -105,6 +105,10 @@ impl Autopilot {
     #[cfg(debug_assertions)]
     pub(crate) fn preview(&mut self, panel: &str) {
         self.page = match panel {
+            "ap-area" => {
+                self.resize_area(cometa_core::demo_guide::SearchArea::FULL);
+                Page::Mission
+            }
             "ap-search" => {
                 self.planner.task = cometa_core::demo_guide::Task::Search;
                 Page::Mission
@@ -127,6 +131,7 @@ impl Autopilot {
         if let Some(page) = crate::menu::tabs(ui, &PAGES, self.page) {
             self.review = false;
             self.focus_back = false;
+            self.planner.editing = None;
             self.page = page;
             self.example_open = false;
             self.saved = false;
@@ -137,6 +142,15 @@ impl Autopilot {
 
     pub(crate) fn preload_map(&mut self, ui: &Ui) {
         self.planner.load(ui);
+    }
+
+    pub(crate) fn resize_area(&mut self, area: cometa_core::demo_guide::SearchArea) {
+        self.page = Page::Mission;
+        self.review = false;
+        self.example_open = false;
+        self.scroll_home = true;
+        self.planner.task = cometa_core::demo_guide::Task::Search;
+        self.planner.editing = Some(area);
     }
 
     pub(crate) fn search_area(&self) -> cometa_core::demo_guide::SearchArea {

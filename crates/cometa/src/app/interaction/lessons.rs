@@ -376,3 +376,39 @@ fn repeated_space_takeovers_stop_the_exercise_in_the_input_frame() {
     drop(app);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn resizing_a_replayed_area_changes_only_the_draft_until_confirmed() {
+    for width in [732., 998.] {
+        let (mut app, ctx, _) = demo_app(&format!("lesson-edit-{width}"));
+        let canvas = Canvas::new(width);
+        key(&mut app, &ctx, Key::F10);
+        canvas.click("Buscar", |ui| app.lesson_menu(ui));
+        canvas.click("Ajustar zona", |ui| app.lesson_menu(ui));
+        canvas.click("−", |ui| app.lesson_menu(ui));
+        canvas.click("Cancelar", |ui| app.lesson_menu(ui));
+        assert_eq!(app.autopilot.search_area().dimensions(), (9, 20));
+        canvas.click("Ajustar zona", |ui| app.lesson_menu(ui));
+        canvas.click("−", |ui| app.lesson_menu(ui));
+        canvas.click("Aplicar", |ui| app.lesson_menu(ui));
+        assert_eq!(app.autopilot.search_area().dimensions(), (8, 20));
+        assert!(!app.prepared_lesson() && !app.guiding());
+        canvas.click("Preparar simulación", |ui| app.lesson_menu(ui));
+        advance(&mut app);
+        app.start_lesson();
+        assert!(app.guiding());
+        advance(&mut app);
+        app.stop_lesson(LessonEnd::Manual);
+        key(&mut app, &ctx, Key::F4);
+        canvas.click("Ajustar zona", |ui| app.draw_lesson_review(ui));
+        assert!(app.menu_tab == Tab::Autopilot && !app.reviewing_lesson());
+        canvas.click("−", |ui| app.lesson_menu(ui));
+        canvas.click("Aplicar", |ui| app.lesson_menu(ui));
+        assert_eq!(app.autopilot.search_area().dimensions(), (7, 20));
+        assert!(app.has_lesson() && !app.prepared_lesson() && !app.guiding());
+        canvas.click("Repetición", |ui| app.lesson_menu(ui));
+        let labels = canvas.render(vec![], |ui| app.draw_lesson_review(ui));
+        assert!(labels.iter().any(|(s, _)| s.contains("8 × 20 m")));
+        assert!(app.controller.shared().is_none());
+    }
+}

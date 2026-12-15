@@ -315,6 +315,14 @@ impl CometaApp {
                     lesson.delete_frame = Some(frame);
                     return;
                 }
+                ReviewAction::Resize => {
+                    if let Some(area) = run.search_area() {
+                        self.autopilot.resize_area(area);
+                        self.set_lesson_review(false);
+                        self.show_tab(Tab::Autopilot);
+                    }
+                    return;
+                }
                 ReviewAction::Delete => {
                     *lesson = Lesson::default();
                 }

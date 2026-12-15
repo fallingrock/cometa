@@ -16,6 +16,7 @@ pub(crate) enum ReviewAction {
     Back,
     Confirm,
     Delete,
+    Resize,
 }
 
 fn confirm_delete(ui: &mut Ui) -> ReviewAction {
@@ -55,6 +56,7 @@ pub(crate) fn show(
     };
     let width = ui.available_width();
     let mut back = false;
+    let mut resize = false;
     ui.spacing_mut().item_spacing.y = SPACE_3;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().interact_size.y = TOUCH_MIN;
@@ -64,6 +66,9 @@ pub(crate) fn show(
                 .color(TXT),
         );
         widgets::chip(ui, "Simulación local", Tone::Info, 28., medium(FONT_SUB));
+        if guide.search_area().is_some() {
+            resize = widgets::pill_button(ui, "Ajustar zona", Kind::Normal, true).clicked();
+        }
         let button = "Volver al simulador";
         let button_w = ui
             .painter()
@@ -139,6 +144,9 @@ pub(crate) fn show(
         *cursor = guide.watch_entry();
         playing = false;
         ui.ctx().request_repaint();
+    }
+    if resize {
+        return ReviewAction::Resize;
     }
     if back {
         return ReviewAction::Back;
