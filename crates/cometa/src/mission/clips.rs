@@ -6,7 +6,7 @@ use serde::Deserialize;
 use std::{
     io::{BufRead, BufReader, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, OnceLock},
 };
 
 #[derive(Deserialize)]
@@ -78,11 +78,54 @@ fn rows(folder: &Path) -> Option<impl Iterator<Item = Option<Row>>> {
     }))
 }
 
+#[derive(Clone, Default, PartialEq)]
+enum Owner {
+    #[default]
+    Unknown,
+    Journal {
+        id: String,
+        first_ms: i64,
+    },
+    Mixed,
+}
+
+impl Owner {
+    fn observe(&mut self, row: &Row) {
+        let Some(id) = row.journal_id.as_deref() else {
+            return;
+        };
+        match self {
+            Self::Unknown => {
+                *self = Self::Journal {
+                    id: id.into(),
+                    first_ms: row.pts_ms,
+                }
+            }
+            Self::Journal { id: first, .. } if first != id => *self = Self::Mixed,
+            _ => {}
+        }
+    }
+
+    fn scan(folder: &Path) -> Self {
+        let mut owner = Self::Unknown;
+        if let Some(lines) = rows(folder) {
+            for row in lines.flatten() {
+                owner.observe(&row);
+                if owner == Self::Mixed {
+                    break;
+                }
+            }
+        }
+        owner
+    }
+}
+
 #[derive(Clone)]
 pub struct Recording {
     folder: PathBuf,
     pub start: f64,
-    owner: Option<String>,
+    first_owner: Option<String>,
+    owner: OnceLock<Owner>,
     estimated: bool,
     partial: bool,
 }
@@ -106,7 +149,8 @@ impl Recording {
         let start = anchor.or_else(|| local_time(timestamp, "%Y%m%d-%H%M%S-%3f"))?;
         Some(Self {
             start,
-            owner: first.and_then(|r| r.journal_id),
+            first_owner: first.and_then(|r| r.journal_id),
+            owner: OnceLock::new(),
             estimated: anchor.is_none(),
             partial,
             folder,
@@ -115,32 +159,45 @@ impl Recording {
     pub fn all(root: &Path) -> impl Iterator<Item = Self> {
         entries(root).filter_map(Self::find)
     }
+    // REC may start before the journal or span a journal restart. Missing
+    // IDs are neutral, but two distinct IDs rule out any automatic pairing.
+    // Scan only plausible candidates, once per recording, without opening MP4s.
+    fn owner(&self) -> &Owner {
+        self.owner.get_or_init(|| Owner::scan(&self.folder))
+    }
     pub fn belongs(&self, m: &Mission) -> bool {
-        if m.standalone.is_some() || m.first() < 946_684_800. {
+        if m.standalone.is_some() || m.first() < 946_684_800. || self.start >= m.last() + 1. {
             return false;
         }
-        // A recorded journal identity takes precedence over coincident wall
-        // clocks. In particular a CSV cannot claim another journal's video.
-        if self.owner.as_ref().is_some_and(|id| id != &m.id) {
+        let early = self.start < m.first() - 1.;
+        if self.first_owner.as_ref().is_some_and(|id| id != &m.id)
+            || (early && (self.first_owner.is_some() || m.csv_path.is_some()))
+        {
             return false;
         }
-        if self.start < m.first() - 1. || self.start >= m.last() + 1. {
-            return false;
+        match self.owner() {
+            Owner::Mixed => return false,
+            Owner::Journal { id, first_ms } => {
+                let first_claim = self.start + *first_ms as f64 / 1000.;
+                return m.csv_path.is_none()
+                    && id == &m.id
+                    && (!early || (m.first() - 1. ..m.last() + 1.).contains(&first_claim));
+            }
+            Owner::Unknown if early => return false,
+            Owner::Unknown => {}
         }
         // Keep an ownerless clip in History when its timestamp is deep
         // inside a telemetry gap. Preserve one journal tick at the edges.
-        if self.needs_time_match() {
-            let i = m.samples.partition_point(|s| s.time < self.start);
-            if let (Some(prev), Some(next)) = (m.samples[..i].last(), m.samples.get(i)) {
-                return next.time - prev.time <= cometa_core::replay::MAX_GAP_S
-                    || self.start - prev.time < 1.
-                    || next.time - self.start <= 1.;
-            }
+        let i = m.samples.partition_point(|s| s.time < self.start);
+        if let (Some(prev), Some(next)) = (m.samples[..i].last(), m.samples.get(i)) {
+            return next.time - prev.time <= cometa_core::replay::MAX_GAP_S
+                || self.start - prev.time < 1.
+                || next.time - self.start <= 1.;
         }
         true
     }
     pub fn needs_time_match(&self) -> bool {
-        self.owner.is_none()
+        *self.owner() == Owner::Unknown
     }
     pub fn standalone(self) -> Mission {
         let hash = cometa_core::update::sha256_hex(
@@ -156,7 +213,16 @@ impl Recording {
             ..Default::default()
         }
     }
-    pub fn open(&self, origin: f64) -> Clip {
+    pub(super) fn open_for(&self, mission: &Mission) -> Option<Clip> {
+        if !self.belongs(mission) {
+            return None;
+        }
+        let expected = self.owner();
+        let (clip, owner) = self.open(mission.first());
+        // A writer may have appended a different owner since discovery.
+        (owner != Owner::Mixed && &owner == expected).then_some(clip)
+    }
+    fn open(&self, origin: f64) -> (Clip, Owner) {
         let track = |name| {
             let path = self.folder.join(name);
             if !file(&path) {
@@ -185,6 +251,7 @@ impl Recording {
         let mut dropped_pairs = None;
         let mut drop_rows = Vec::new();
         let mut recovered_rows = Vec::new();
+        let mut owner = Owner::Unknown;
         if let Some(lines) = rows(&self.folder) {
             for row in lines {
                 if samples.len() >= 500_000 {
@@ -195,6 +262,7 @@ impl Recording {
                     partial = true;
                     continue;
                 };
+                owner.observe(&row);
                 let count = row.dropped_pairs;
                 let recovered = row.recovered_without_snapshot == Some(true);
                 let s = row.sample();
@@ -228,7 +296,7 @@ impl Recording {
         if duration > 0. {
             samples.retain(|row| row.time < duration);
         }
-        Clip {
+        let clip = Clip {
             offset: self.start - origin,
             estimated: self.estimated,
             partial,
@@ -239,7 +307,8 @@ impl Recording {
             recovered_rows: recovered_rows.into(),
             timeline: samples.into(),
             verified_tail: false,
-        }
+        };
+        (clip, owner)
     }
 }
 
@@ -433,7 +502,7 @@ impl Mission {
         })
     }
     pub(super) fn open_standalone(&mut self, recording: &Recording) {
-        let mut clip = recording.open(recording.start);
+        let (mut clip, _) = recording.open(recording.start);
         clip.verified_tail = clip.check_tail();
         self.samples = clip
             .timeline
@@ -444,5 +513,118 @@ impl Mission {
             })
             .collect();
         self.videos = vec![clip];
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mission::history;
+    use cometa_core::mp4::Writer;
+    use std::fs;
+
+    const BASE: i64 = 1_791_794_520;
+
+    fn fixture(root: &Path) -> PathBuf {
+        let folder = root.join("video-20261012-090100-000");
+        fs::create_dir(&folder).unwrap();
+        let mut writer = Writer::new(&folder.join("clean.mp4"), 96, 64).unwrap();
+        let pixels = vec![45; 96 * 64 * 3];
+        for n in 0..=90 {
+            writer.append(&pixels, (n * 1000 + 15) / 30).unwrap();
+        }
+        writer.finish().unwrap();
+        fs::write(
+            root.join("unrelated.csv"),
+            format!("ts,alt_m\n{BASE},1\n{},2\n", BASE + 3),
+        )
+        .unwrap();
+        folder
+    }
+
+    fn journal(root: &Path, id: &str, delay: i64) -> Mission {
+        let m = Mission {
+            id: id.into(),
+            samples: (delay..=3)
+                .map(|t| Sample {
+                    time: (BASE + t) as f64,
+                    altitude: Some(5.),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        };
+        m.save(root).unwrap();
+        m
+    }
+
+    fn write_rows(folder: &Path, id: impl Fn(i64) -> Option<&'static str>) {
+        let mut rows = String::new();
+        for n in 0..=90 {
+            let pts = (n * 1000 + 15) / 30;
+            let mut row = serde_json::json!({"pts_ms":pts,"received_unix_ms":BASE*1000+pts});
+            if let Some(owner) = id(n) {
+                row["journal_id"] = owner.into();
+                row["altitude_m"] = 777.7.into();
+            } else {
+                row["recovered_without_snapshot"] = true.into();
+            }
+            rows.push_str(&format!("{row}\n"));
+        }
+        fs::write(folder.join("timeline.jsonl"), rows).unwrap();
+    }
+
+    #[test]
+    fn late_owner_keeps_the_video_even_when_recovery_frames_lack_a_journal() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let folder = fixture(root);
+        write_rows(&folder, |i| (i >= 60 && i % 2 == 0).then_some("flight-A"));
+        let mut csv = Mission::csv(&root.join("unrelated.csv")).unwrap();
+        csv.attach(root);
+        assert!(csv.videos.is_empty());
+        let mut orphan = history(root)
+            .into_iter()
+            .find(|m| m.standalone.is_some())
+            .unwrap();
+        orphan.attach(root);
+        assert!(orphan.clip_at(2., false).is_some());
+
+        let mut m = journal(root, "flight-A", 2);
+        let mut other = journal(root, "flight-B", 0);
+        other.attach(root);
+        assert!(other.videos.is_empty());
+        m.attach(root);
+        assert_eq!(m.first(), BASE as f64);
+        assert!(m.clip_at(0., false).is_some());
+        assert_eq!(m.videos[0].frame_data(2.).unwrap().altitude, Some(777.7));
+        assert!(history(root).iter().all(|m| m.standalone.is_none()));
+    }
+
+    #[test]
+    fn a_second_owner_mid_recording_keeps_the_clip_standalone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let folder = fixture(root);
+        let mut a = journal(root, "flight-A", 0);
+        let mut b = journal(root, "flight-B", 0);
+        write_rows(&folder, |_| Some("flight-A"));
+        let previous = Recording::find(folder.clone()).unwrap();
+        assert!(previous.open_for(&b).is_none());
+        assert!(previous.owner.get().is_none());
+        assert!(previous.belongs(&a));
+        write_rows(&folder, |i| {
+            Some(if i == 30 { "flight-B" } else { "flight-A" })
+        });
+        assert!(previous.open_for(&a).is_none());
+        a.attach(root);
+        b.attach(root);
+        assert!(a.videos.is_empty() && b.videos.is_empty());
+        let mut list = history(root);
+        assert_eq!(list.len(), 4);
+        let solo = list.iter_mut().find(|m| m.standalone.is_some()).unwrap();
+        solo.attach(root);
+        assert!(solo.clip_at(1., false).is_some());
+        assert_eq!(solo.samples.len(), 91);
     }
 }

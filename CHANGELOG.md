@@ -2,6 +2,16 @@
 
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.0.4.
 
+## [1.1.0-alpha.8] — Unreleased
+
+### Recover recordings and keep flights separate
+
+- Recover a saved Cometa HEVC recording from Settings → Video. Publish a finished MP4 without overwriting existing files, including one that appears during conversion.
+- Check journal IDs throughout a recording before linking it to a flight. Keep recordings with conflicting IDs separate in History.
+- Handle missing export extensions without replacing an existing file. Check saved settings and language during the Windows upgrade rehearsal.
+
+**En español** · Ajustes → Vídeo permite recuperar una grabación HEVC sin sustituir el original ni otro MP4. Los vídeos que mencionan dos diarios se mantienen separados. Las exportaciones admiten nombres sin extensión. El ensayo de actualización en Windows comprueba que la app lee los ajustes y el idioma guardados.
+
 ## [1.1.0-alpha.7] — Unreleased
 
 ### Flight subtitles and upgrades

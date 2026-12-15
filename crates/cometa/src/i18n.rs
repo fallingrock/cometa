@@ -80,10 +80,22 @@ fn apply(choice: usize) {
     PREFERENCE.store(choice, Ordering::Relaxed);
 }
 
+fn read_choice(profile: &std::path::Path, override_tag: Option<&str>) -> usize {
+    let saved = std::fs::read_to_string(profile.join("language")).ok();
+    preference(override_tag, saved.as_deref())
+}
+
+/// Read the explicit preference without applying a process or OS override.
+pub(crate) fn saved_language(profile: &std::path::Path) -> Option<&'static str> {
+    LANGS.get(read_choice(profile, None)).map(|&(tag, _)| tag)
+}
+
 pub fn init() {
-    let saved = std::fs::read_to_string(cometa_core::cred::config_dir().join("language")).ok();
     let env = std::env::var("COMETA_LANG").ok();
-    apply(preference(env.as_deref(), saved.as_deref()));
+    apply(read_choice(
+        &cometa_core::cred::config_dir(),
+        env.as_deref(),
+    ));
 }
 
 /// Use the display language, independently of date and number formatting.

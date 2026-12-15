@@ -1,6 +1,8 @@
 """Offline tests for unsigned Windows packages and the stable release gate."""
 
 import importlib.util
+import json
+import subprocess
 import sys
 import unittest
 from hashlib import sha256
@@ -83,22 +85,30 @@ class ReleaseTests(unittest.TestCase):
             archive.writestr(release.EXE, b"MZ original")
             archive.writestr("avcodec-63.dll", b"previous FFmpeg")
         portable.BASE_SHA256 = sha256(previous.read_bytes()).hexdigest()
-        for fail in (False, True):
+        for fail in (None, "launch", "settings.json", "language"):
             with self.subTest(fail=fail), TemporaryDirectory() as work:
                 seen = []
 
-                def exercise(install, root, expected):
+                def exercise(install, root, expected, *, check_profile=False):
                     seen.append(expected)
                     self.assertEqual(root, Path(work))
+                    self.assertEqual(check_profile, len(seen) == 2)
                     self.assertEqual((install / "avcodec-63.dll").read_bytes(), b"previous FFmpeg")
                     binary = b"MZ test fixture" if len(seen) == 2 else b"MZ original"
                     self.assertEqual((install / release.EXE).read_bytes(), binary)
-                    if fail and len(seen) == 2:
+                    home = root / "home"
+                    self.assertEqual(json.loads((home / "settings.json").read_bytes()),
+                                     {"fast_render": True, "check_updates": False})
+                    self.assertEqual((home / "language").read_bytes(), b"ca")
+                    if check_profile and fail == "launch":
                         raise RuntimeError("Simulated launch failure")
+                    if check_profile and fail:
+                        (home / fail).write_bytes(b"changed")
 
                 with patch.object(portable, "exercise", side_effect=exercise):
                     if fail:
-                        with self.assertRaisesRegex(RuntimeError, "Simulated launch"):
+                        error = "Simulated launch" if fail == "launch" else "modified the test profile"
+                        with self.assertRaisesRegex(RuntimeError, error):
                             portable.check_upgrade(previous, self.dist, Path(work))
                     else:
                         portable.check_upgrade(previous, self.dist, Path(work))
@@ -108,6 +118,27 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual(seen, expected)
                 exe = Path(work) / "Previous install" / release.EXE
                 self.assertEqual(exe.read_bytes(), b"MZ original")
+
+    def test_candidate_must_confirm_profile_loading_before_selftest(self):
+        portable = load_packager()
+        for code, output in [(0, b"OK UPGRADE PROFILE\r\n"), (0, b""), (1, b"OK UPGRADE PROFILE")]:
+            with self.subTest(code=code, output=output):
+                probe = subprocess.CompletedProcess([], code, stdout=output)
+                selftest = subprocess.CompletedProcess([], 0, stdout=b"ONNX Runtime: OK\nOK LOCAL")
+                with patch.dict(portable.os.environ, SystemRoot="Windows", COMETA_LANG="es"), \
+                        patch.object(subprocess, "check_output", return_value=b"Cometa 1.1.0 (test)"), \
+                        patch.object(subprocess, "run", side_effect=[probe, selftest]) as run:
+                    if code or not output:
+                        with self.assertRaisesRegex(RuntimeError, "load the upgrade test profile"):
+                            portable.exercise(self.dist, self.root, "1.1.0", check_profile=True)
+                        self.assertEqual(run.call_count, 1)
+                    else:
+                        portable.exercise(self.dist, self.root, "1.1.0", check_profile=True)
+                        self.assertEqual(run.call_args_list[1].args[0][-1], "--selftest")
+                    call = run.call_args_list[0]
+                    self.assertEqual(call.args[0], [self.dist / release.EXE,
+                                                    "--check-upgrade-profile", self.root / "home"])
+                    self.assertNotIn("COMETA_LANG", call.kwargs["env"])
 
     def test_wrong_baseline_is_rejected_before_extraction_or_launch(self):
         self.package("1.1.0-alpha.7")

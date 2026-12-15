@@ -12,7 +12,7 @@
 //!     HD (>=1280 o >576): BT.709; si el stream la declara, se respeta.
 //!   - Escalado normal: BICUBIC | FULL_CHR_H_INT | ACCURATE_RND; rápido: FAST_BILINEAR.
 //!   - remux_to_mp4: copia el .hevc crudo a .mp4 sin recodificar, pts sintéticos a
-//!     ritmo fijo (90000/fps), escritura atómica (.part + rename).
+//!     ritmo fijo (90000/fps). Publica el MP4 terminado sin sustituir otro archivo.
 
 use std::path::{Path, PathBuf};
 #[cfg(feature = "ffmpeg")]
@@ -707,21 +707,75 @@ impl Decoder for HevcDecoder {
     }
 }
 
+/// FFmpeg reopens the staging file by name. Never use the final MP4 as
+/// a reservation or reuse a partial recording from an earlier process.
+#[cfg(feature = "ffmpeg")]
+fn stage_remux(
+    dst: PathBuf,
+    mux: impl FnOnce(&Path) -> Result<(), String>,
+) -> Result<PathBuf, String> {
+    // Older versions used a fixed .mp4.part. Its contents can be valuable.
+    for path in [&dst, &dst.with_extension("mp4.part")] {
+        match path.symlink_metadata() {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.to_string()),
+            Ok(_) => {
+                return Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists).to_string())
+            }
+        }
+    }
+    let dir = dst
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let part = tempfile::Builder::new()
+        .prefix(".cometa-")
+        .suffix(".mp4.part")
+        .tempfile_in(dir)
+        .map_err(|e| e.to_string())?
+        .into_temp_path();
+    mux(&part)?;
+    // All FFmpeg handles have closed. Another writer can have created dst
+    // during the conversion, even if it did not exist when we started.
+    part.persist_noclobber(&dst).map_err(|e| e.to_string())?;
+    Ok(dst)
+}
+
 /// Copia el HEVC crudo del REC a un .mp4 al lado, sin recodificar; el .hevc se conserva.
 /// pts sintéticos a ritmo fijo en orden de decodificación (sin B-frames), como el original.
 pub fn remux_to_mp4(src: &Path, fps: u32) -> Result<PathBuf, String> {
+    remux(src, src.with_extension("mp4"), fps)
+}
+
+/// Manual recovery leaves both the original and any older MP4 or partial
+/// output intact, including empty reservations from earlier releases.
+pub fn recover_hevc(src: &Path) -> Result<PathBuf, String> {
+    if !src
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("hevc"))
+    {
+        return Err("Se necesita una grabación .hevc".into());
+    }
+    remux(src, src.with_extension("recovered.mp4"), 30)
+}
+
+fn remux(src: &Path, dst: PathBuf, fps: u32) -> Result<PathBuf, String> {
     #[cfg(feature = "ffmpeg")]
     {
+        let stamp = || {
+            let m = src.symlink_metadata().map_err(|e| e.to_string())?;
+            if !m.is_file() || m.len() == 0 || src.to_str().is_none() {
+                return Err("El archivo HEVC no es válido".to_owned());
+            }
+            Ok((m.len(), m.modified().map_err(|e| e.to_string())?))
+        };
+        let original = stamp()?;
         init_ffmpeg();
-        let dst = src.with_extension("mp4");
-        let part = dst.with_file_name(format!(
-            "{}.part",
-            dst.file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default()
-        ));
-        let result = (|| -> Result<(), String> {
-            let mut ictx = ffmpeg::format::input(src)
+        stage_remux(dst, |part| {
+            let mut options = ffmpeg::Dictionary::new();
+            options.set("protocol_whitelist", "file");
+            options.set("format_whitelist", "hevc");
+            let mut ictx = ffmpeg::format::input_with_dictionary(src, options)
                 .map_err(|e| format!("abrir {}: {e:?}", src.display()))?;
             let (ist_index, params) = {
                 let ist = ictx
@@ -730,7 +784,7 @@ pub fn remux_to_mp4(src: &Path, fps: u32) -> Result<PathBuf, String> {
                     .ok_or("el .hevc no tiene stream de vídeo")?;
                 (ist.index(), ist.parameters())
             };
-            let mut octx = ffmpeg::format::output_as(&part, "mp4")
+            let mut octx = ffmpeg::format::output_as(part, "mp4")
                 .map_err(|e| format!("abrir {}: {e:?}", part.display()))?;
             let ost_index = {
                 let mut ost = octx
@@ -765,22 +819,19 @@ pub fn remux_to_mp4(src: &Path, fps: u32) -> Result<PathBuf, String> {
             if n == 0 {
                 return Err("el .hevc no contiene paquetes".into());
             }
+            drop(octx);
+            if crate::mp4_reader::probe_duration_s(part).is_none() {
+                return Err("No se pudo leer el MP4 convertido".into());
+            }
+            if original != stamp()? {
+                return Err("La grabación cambió durante la conversión".into());
+            }
             Ok(())
-        })();
-        match result {
-            Ok(()) => {
-                std::fs::rename(&part, &dst).map_err(|e| format!("rename: {e}"))?;
-                Ok(dst)
-            }
-            Err(e) => {
-                let _ = std::fs::remove_file(&part);
-                Err(e)
-            }
-        }
+        })
     }
     #[cfg(not(feature = "ffmpeg"))]
     {
-        let _ = (src, fps);
+        let _ = (src, dst, fps);
         Err("remux no disponible: compilado sin la feature ffmpeg".into())
     }
 }
@@ -1242,6 +1293,70 @@ mod tests {
     }
 
     #[test]
+    fn remux_never_replaces_a_file_that_appears_during_conversion() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("vuelo número 1.hevc");
+        let dst = src.with_extension("mp4");
+        std::fs::write(&src, b"recording").unwrap();
+        let result = stage_remux(dst.clone(), |part| {
+            assert!(!dst.exists());
+            std::fs::write(part, b"new video").unwrap();
+            std::fs::write(&dst, b"arrived from another device").unwrap();
+            Ok(())
+        });
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(&dst).unwrap(), b"arrived from another device");
+        assert_eq!(std::fs::read(&src).unwrap(), b"recording");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn remux_retries_after_interruption_without_publishing_a_partial_movie() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("sample.hevc");
+        let dst = src.with_extension("mp4");
+        let abandoned = dir.path().join(".cometa-old.mp4.part");
+        std::fs::write(&src, b"original").unwrap();
+        std::fs::write(&abandoned, b"interrupted").unwrap();
+        assert!(stage_remux(dst.clone(), |part| {
+            std::fs::write(part, b"incomplete").unwrap();
+            assert!(!dst.exists());
+            Err("conversion failed".into())
+        })
+        .is_err());
+        assert!(!dst.exists());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+        let published = stage_remux(dst.clone(), |part| {
+            assert!(!dst.exists());
+            std::fs::write(part, b"complete").unwrap();
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(dst, published);
+        assert_eq!(std::fs::read(published).unwrap(), b"complete");
+        assert_eq!(std::fs::read(abandoned).unwrap(), b"interrupted");
+        assert_eq!(std::fs::read(src).unwrap(), b"original");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 3);
+    }
+
+    #[test]
+    fn manual_recovery_rejects_non_hevc_and_empty_recordings() {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, data) in [
+            ("empty.hevc", ""),
+            ("not.hevc", "#EXTM3U\nlocal.ts\n"),
+            ("empty.mp4", "test"),
+        ] {
+            let src = dir.path().join(name);
+            std::fs::write(&src, data).unwrap();
+            assert!(recover_hevc(&src).is_err());
+            assert_eq!(std::fs::read_to_string(&src).unwrap(), data);
+            assert!(!src.with_extension("recovered.mp4").exists());
+        }
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 3);
+    }
+
+    #[test]
     fn remux_produces_playable_mp4() {
         let dir = tmp_dir("remux");
         let Some(path) = hevc_fixture(&dir, "rec.hevc") else {
@@ -1264,6 +1379,19 @@ mod tests {
             String::from_utf8_lossy(&check.stderr)
         );
         assert!(mp4.metadata().unwrap().len() > 1000);
+        let original = std::fs::read(&path).unwrap();
+        let valid = std::fs::read(&mp4).unwrap();
+        std::fs::write(&mp4, []).unwrap();
+        let legacy = path.with_extension("mp4.part");
+        std::fs::write(&legacy, b"unfinished").unwrap();
+        let recovered = recover_hevc(&path).unwrap();
+        assert_eq!(recovered, dir.join("rec.recovered.mp4"));
+        assert_eq!(std::fs::read(&recovered).unwrap(), valid);
+        assert!(recover_hevc(&path).is_err());
+        assert_eq!(std::fs::read(&recovered).unwrap(), valid);
+        assert_eq!(std::fs::read(path).unwrap(), original);
+        assert_eq!(std::fs::read(legacy).unwrap(), b"unfinished");
+        assert_eq!(mp4.metadata().unwrap().len(), 0);
         std::fs::remove_dir_all(&dir).ok();
     }
 

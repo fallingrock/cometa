@@ -22,6 +22,7 @@ use std::{
 const FAILED: &str = "No se pudo guardar el informe";
 const BAD_CLOCK: &str = "Los tiempos de la sesión son incompatibles. Revisa el archivo original.";
 const TOO_LARGE: &str = "El informe supera el tamaño permitido.";
+const CONFLICT: &str = "El archivo ya existe o ha cambiado. Elige otro nombre.";
 const MAX_JSON_BYTES: usize = 32 * 1024 * 1024;
 // This is the first Unix date recognised by mission::display. Check elapsed
 // times, not absolute timestamps: a short flight crossing that date is fine.
@@ -325,31 +326,53 @@ impl Share {
         ext: &str,
     ) {
         self.result = None;
-        if !path
-            .extension()
-            .is_some_and(|s| s.eq_ignore_ascii_case(ext))
-        {
-            self.result = Some(Err("La extensión del archivo no coincide."));
-            return;
-        }
+        // Some pickers can return only the typed stem. Adding the expected
+        // extension changes the destination, so it never authorizes replacement.
+        let (path, explicit) = match path.extension() {
+            Some(s) if s.eq_ignore_ascii_case(ext) => (path, true),
+            None if path.file_stem().is_some() => (path.with_extension(ext), false),
+            _ => {
+                self.result = Some(Err("La extensión del archivo no coincide."));
+                return;
+            }
+        };
         let job = std::thread::Builder::new()
             .name("cometa-review-export".into())
             .spawn(move || {
                 if journal_path(&path) {
                     return Err("Elige otro archivo para conservar el vuelo original.");
                 }
-                let replacing = path.try_exists().map_err(|_| FAILED)?;
+                let stamp = || match path.symlink_metadata() {
+                    Ok(m) if m.is_file() => {
+                        Ok(Some((m.len(), m.modified().ok(), m.created().ok())))
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                    _ => Err(FAILED),
+                };
+                let previous = stamp()?;
+                if !explicit && previous.is_some() {
+                    return Err(CONFLICT);
+                }
                 let content = match what {
                     Export::Summary { details } => json(&m, &review, details)?,
                     Export::Subtitles { index, hud } => subtitles::srt(&m, index, hud)?,
                 };
-                if replacing {
-                    // The native save panel handled the overwrite prompt.
-                    cometa_core::cred::atomic_write_text(&path, &content)
+                if previous.is_some() {
+                    // The native overwrite prompt applied to the selected file.
+                    // Recheck after a potentially lengthy export.
+                    if previous != stamp()? {
+                        return Err(CONFLICT);
+                    }
+                    cometa_core::cred::atomic_write_text(&path, &content).map_err(|_| FAILED)
                 } else {
-                    cometa_core::cred::create_text_exclusive(&path, &content)
+                    cometa_core::cred::create_text_exclusive(&path, &content).map_err(|e| {
+                        if e.kind() == std::io::ErrorKind::AlreadyExists {
+                            CONFLICT
+                        } else {
+                            FAILED
+                        }
+                    })
                 }
-                .map_err(|_| FAILED)
             });
         match job {
             Ok(j) => self.job = Some(j),
@@ -698,6 +721,67 @@ mod tests {
         );
         assert_eq!(std::fs::read_to_string(path).unwrap(), "original");
         assert!(!journal_path(&folder.join("cometa-review.json")));
+    }
+
+    #[test]
+    fn implicit_extension_never_grants_permission_to_replace_a_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let stem = dir.path().join("Resum de vol 演示");
+        let mut panel = Share::default();
+        let mut save = |path: PathBuf| {
+            panel.save_with(
+                Export::Summary { details: false },
+                Arc::default(),
+                Arc::default(),
+                |_, _| std::future::ready(Some(path)),
+            );
+            panel.finish();
+            panel.result.unwrap()
+        };
+        assert_eq!(save(stem.clone()), Ok(()));
+        let file = stem.with_extension("json");
+        assert!(!stem.exists());
+        assert!(std::fs::read_to_string(&file)
+            .unwrap()
+            .contains("cometa.review.v1"));
+        std::fs::write(&file, b"keep").unwrap();
+        assert_eq!(save(stem), Err(CONFLICT));
+        assert_eq!(std::fs::read(&file).unwrap(), b"keep");
+        assert_eq!(save(file.clone()), Ok(()));
+        assert_ne!(std::fs::read(&file).unwrap(), b"keep");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_late_journal_claim_keeps_other_flights_out_of_json_and_subtitles() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let folder = root.join("video-20261012-090100-000");
+        std::fs::create_dir(&folder).unwrap();
+        let mut writer = cometa_core::mp4::Writer::new(&folder.join("hud.mp4"), 96, 64).unwrap();
+        for pts in [0, 1000, 1100] {
+            writer.append(&[14; 96 * 64 * 3], pts).unwrap();
+        }
+        writer.finish().unwrap();
+        let csv = root.join("flight.csv");
+        std::fs::write(&csv, "ts,alt_m\n1791794520,10\n1791794522,12\n").unwrap();
+        let sidecar = folder.join("timeline.jsonl");
+        let first = r#"{"pts_ms":0,"received_unix_ms":1791794520000}"#;
+        let legacy = r#"{"pts_ms":1000,"altitude_m":777.7}"#;
+        std::fs::write(&sidecar, format!("{first}\n{legacy}\n")).unwrap();
+        let mut m = Mission::csv(&csv).unwrap();
+        m.attach(root);
+        assert_eq!(m.videos.len(), 1);
+        assert!(json(&m, &Review::new(&m), true).unwrap().contains("777.7"));
+        assert!(subtitles::srt(&m, 0, true).unwrap().contains("777.7"));
+        let later = r#"{"pts_ms":1000,"journal_id":"flight-other","altitude_m":777.7}"#;
+        std::fs::write(&sidecar, format!("{first}\n{later}\n")).unwrap();
+        m.attach(root);
+        assert!(m.videos.is_empty());
+        assert!(subtitles::srt(&m, 0, true).is_err());
+        let report = json(&m, &Review::new(&m), true).unwrap();
+        assert!(report.contains("12.0"));
+        assert!(!report.contains("777.7") && !report.contains("flight-other"));
     }
 
     #[test]

@@ -1093,6 +1093,7 @@ const SETTINGS: &[SettingsGroup] = &[
         "vídeo captura hud pcap telemetría csv grabar grabación render hevc fill pantalla completa pixelado rápido",
         settings_video,
     ),
+    (SettingsPage::Video, "Recuperar MP4", crate::recovery::settings),
     (
         SettingsPage::Practice,
         "práctica simulador whoop meteor75 angle acro fov cámara inclinación calidad gpu claro",
@@ -4759,6 +4760,7 @@ mod tests {
         assert_eq!(matches("SATELITES  batería"), [SettingsPage::Safety]);
         assert_eq!(matches("version diagnostico"), [SettingsPage::System]);
         assert_eq!(matches("CSV  vídeo"), [SettingsPage::Video]);
+        assert_eq!(matches("mp4 recuperar"), [SettingsPage::Video]);
         assert_eq!(matches("whoop meteor75"), [SettingsPage::Practice]);
         assert_eq!(matches("calidad gpu"), [SettingsPage::Practice]);
         assert!(matches("csv batería").is_empty());

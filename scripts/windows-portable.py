@@ -62,7 +62,7 @@ def check(archive, root):
     exercise(fresh, root, version())
 
 
-def exercise(fresh, root, expected_version):
+def exercise(fresh, root, expected_version, *, check_profile=False):
     # Remove the runner's FFmpeg and development tools from the loader search.
     env = dict(
         os.environ,
@@ -70,13 +70,21 @@ def exercise(fresh, root, expected_version):
         COMETA_HOME=str(root / "home"),
         COMETA_FLIGHTS=str(root / "flights"),
     )
-    for key in ("ORT_DYLIB_PATH", "COMETA_MODELS_DIR", "FFMPEG_BIN"):
+    for key in ("ORT_DYLIB_PATH", "COMETA_MODELS_DIR", "FFMPEG_BIN", "COMETA_LANG"):
         env.pop(key, None)
     output = subprocess.check_output(
         [fresh / "cometa.exe", "--version"], env=env, cwd=fresh, timeout=30
     )
     if not output.startswith(f"Cometa {expected_version} ".encode("ascii")):
         raise RuntimeError(f"Unexpected application version: {output!r}")
+    if check_profile:
+        # --selftest returns before normal settings and language handling.
+        probe = subprocess.run(
+            [fresh / EXE, "--check-upgrade-profile", root / "home"],
+            env=env, cwd=fresh, capture_output=True, timeout=30,
+        )
+        if probe.returncode or probe.stdout.strip() != b"OK UPGRADE PROFILE":
+            raise RuntimeError("Candidate could not load the upgrade test profile")
     result = subprocess.run(
         [fresh / "cometa.exe", "--selftest"],
         cwd=fresh,
@@ -111,10 +119,18 @@ def check_upgrade(baseline, dist, root):
                 for p in installed.rglob("*") if p.is_file()}
 
     original = snapshot()
-    profile = root / "home" / "settings.json"
-    profile.parent.mkdir()
-    data = b'{"language":"en","check_updates":false}\n'
-    profile.write_bytes(data)
+    home = root / "home"
+    home.mkdir()
+    profile = {
+        home / "settings.json": b'{"check_updates":false,"fast_render":true}\n',
+        home / "language": b"ca",
+    }
+    for path, data in profile.items():
+        path.write_bytes(data)
+
+    def profile_intact():
+        return all(path.read_bytes() == data for path, data in profile.items())
+
     exercise(installed, root, BASE_VERSION)
     # Keep the rollback copy outside the app folder. Startup can remove .old.
     backup = root / "original.exe"
@@ -122,13 +138,13 @@ def check_upgrade(baseline, dist, root):
     try:
         # Keep every other file from the baseline, including its runtime DLLs.
         exe.write_bytes((dist / EXE).read_bytes())
-        exercise(installed, root, version())
-        if profile.read_bytes() != data:
-            raise RuntimeError("The upgrade modified the test settings")
+        exercise(installed, root, version(), check_profile=True)
+        if not profile_intact():
+            raise RuntimeError("The upgrade modified the test profile")
     finally:
         backup.replace(exe)
     exercise(installed, root, BASE_VERSION)
-    if snapshot() != original or profile.read_bytes() != data:
+    if snapshot() != original or not profile_intact():
         raise RuntimeError("Rollback failed to restore the previous package and profile")
     print(f"EXE-only upgrade and rollback passed with {len(original)} restored files.")
 

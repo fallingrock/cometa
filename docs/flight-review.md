@@ -1,6 +1,6 @@
 # Review a recorded flight
 
-**1.1.0-alpha.7 · Local preview · Unpublished** · [Español](#revisar-un-vuelo-grabado)
+**1.1.0-alpha.8 · Local preview · Unpublished** · [Español](#revisar-un-vuelo-grabado)
 
 Open **F4 → Missions**. Select a saved flight in **History** or use **Charts → Open CSV…**, then choose **Player**. Finish live sessions first. Keep each flight’s CSV and video folders together in their own directory.
 
@@ -18,7 +18,17 @@ At the end of a flight that ends on video, Player holds the last picture and sti
 
 Choose **Export** to save a report or subtitles. The selected folder may sync with another device. SRT includes telemetry. Canceling the chooser leaves the destination unchanged. Switching flights discards a pending choice. A confirmed export can finish in the background.
 
+If the system returns a name without an extension, Cometa appends .json or .srt only for a new file. Give the file a different name if that destination already exists. The app checks whether an existing file changed while generating the report.
+
+### Recover an interrupted MP4 conversion
+
+Disconnect the drone and capture device. Go to **F6 → Settings → Video → Recover MP4** and choose a closed Cometa `.hevc` file. Cometa writes `name.recovered.mp4` next to it. The original, earlier MP4 and partial files are left untouched. If a recovered copy already exists, choose another source name by making a separate copy of the HEVC first.
+
+Recovery repackages the original stream at 30 fps. It cannot replace missing frames, reconstruct telemetry or repair damaged video. A forced quit may leave a temporary file ending in `.mp4.part`. Retry from the original HEVC.
+
 ### Older recordings and missing measurements
+
+A video that starts before the first journal entry can still belong to that journal. Cometa checks the identifiers throughout the recording before linking it. If two different journal IDs occur, find the recording separately in History. When no identifier exists, Cometa still requires a unique time match.
 
 A linked clip can start just before its CSV. The clock then starts at the first playable frame, leaving the early interval without journal readings. A standalone MP4 keeps its last reading on the map and charts only when the final video timestamp confirms it. If that check is unavailable, the cursor shows a gap.
 
@@ -66,7 +76,7 @@ Open `review-demo/test flight.csv`. The 25-second example has no GPS.
 
 # Revisar un vuelo grabado
 
-**1.1.0-alpha.7 · Versión local de prueba · Sin publicar**
+**1.1.0-alpha.8 · Versión local de prueba · Sin publicar**
 
 Abre **F4 → Misiones**. Elige un vuelo guardado en **Historial** o usa **Gráficas → Abrir CSV…**. Entra en **Reproductor**. Si estás grabando, termina la sesión primero. Agrupa el CSV y los vídeos de cada vuelo en una carpeta propia.
 
@@ -84,7 +94,17 @@ Si la sesión termina con vídeo, el reproductor conserva la última imagen y si
 
 Elige **Exportar** para guardar un informe o subtítulos. La carpeta que elijas podría sincronizarse con otro dispositivo. El SRT incluye telemetría. Cancelar deja el destino intacto. Cambiar de vuelo descarta la elección pendiente. Una exportación confirmada puede terminar en segundo plano.
 
+Si el sistema devuelve un nombre sin extensión, Cometa añade .json o .srt solo al crear un archivo nuevo. Elige otro nombre si el destino ya existe. Al sustituir un archivo, la aplicación comprueba si ha cambiado durante la generación del informe.
+
+### Recuperar una conversión interrumpida
+
+Desconecta el dron y la capturadora. En **F6 → Ajustes → Vídeo → Recuperar MP4**, elige una grabación `.hevc` de Cometa que ya esté cerrada. Se guarda `nombre.recovered.mp4` junto al original. Se conservan el HEVC, el MP4 anterior y los archivos parciales. Si ya hay una copia recuperada y quieres generar otra, duplica primero el HEVC con otro nombre.
+
+La recuperación guarda el flujo original en un MP4 a 30 fps. No repone fotogramas perdidos, reconstruye la telemetría ni repara imágenes dañadas. Un cierre forzado puede dejar un archivo temporal terminado en `.mp4.part`. Reintenta la conversión desde el HEVC original.
+
 ### Grabaciones antiguas y lecturas ausentes
+
+Un vídeo que empieza antes del diario puede pertenecer a ese vuelo. Cometa comprueba los identificadores a lo largo de la grabación. Si aparecen dos distintos, el vídeo queda por separado en Historial. Sin identificadores se sigue exigiendo una coincidencia horaria única.
 
 Si el vídeo empieza justo antes que su CSV, el reloj comienza en el primer fotograma reproducible. Las lecturas del CSV aparecen cuando les corresponde. En un MP4 independiente, el mapa y las gráficas conservan la última lectura si su hora coincide con la del último fotograma. Si no se puede comprobar, se muestra un hueco.
 

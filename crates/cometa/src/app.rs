@@ -374,6 +374,7 @@ pub struct CometaApp {
     real_flight_started: Option<Instant>,
     real_flight_min_cell_mv: Option<u32>,
     pub recorder: crate::record::Recorder,
+    pub recovery: crate::recovery::Recovery,
     pub layout: crate::layout::Editor,
     /// Pilot position, the drone's last known one and the HUD minimap.
     pub tracker: crate::minimap::Tracker,
@@ -645,6 +646,7 @@ impl CometaApp {
             real_flight_started: None,
             real_flight_min_cell_mv: None,
             recorder: crate::record::Recorder::default(),
+            recovery: crate::recovery::Recovery::default(),
             layout: crate::layout::Editor::load(),
             tracker,
             lab: crate::lab::Lab::new(),
@@ -6371,6 +6373,7 @@ impl eframe::App for CometaApp {
         let ctx = ui.ctx().clone();
         self.pending_ctx = Some(ctx.clone());
         self.pre_frame(&ctx);
+        crate::recovery::tick(self, &ctx);
         // A native sheet may still be open while a different panel is visible.
         if let Some(error) = self.player.poll_export(&ctx, self.missions.selection) {
             self.toast(crate::i18n::t(error).to_owned(), Tone::Warn);
@@ -6458,6 +6461,7 @@ impl eframe::App for CometaApp {
         self.journal.close();
         self.updater.shutdown();
         self.player.finish_export();
+        self.recovery.finish();
     }
 }
 

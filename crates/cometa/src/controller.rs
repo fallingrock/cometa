@@ -864,22 +864,9 @@ fn remove_empty_reservation(path: &Path) {
     }
 }
 
-/// El remux puede esperar hasta el aterrizaje. Antes de que FFmpeg abra
-/// el temporal y lo renombre, reserva ambos destinos de forma exclusiva.
+/// El conversor publica el MP4 una vez cerrado y protege los destinos existentes.
 fn remux_recording(path: &Path) -> Result<PathBuf, String> {
-    let dst = path.with_extension("mp4");
-    let part = path.with_extension("mp4.part");
-    File::create_new(&dst).map_err(|e| e.to_string())?;
-    if let Err(e) = File::create_new(&part) {
-        remove_empty_reservation(&dst);
-        return Err(e.to_string());
-    }
-    let result = decode::remux_to_mp4(path, 30);
-    if result.is_err() {
-        remove_empty_reservation(&dst);
-        remove_empty_reservation(&part);
-    }
-    result
+    decode::remux_to_mp4(path, 30)
 }
 
 /// PNG RGB24 en disco (fotos).

@@ -345,7 +345,7 @@ impl Mission {
         }
         let mut videos: Vec<_> = recordings
             .into_iter()
-            .map(|r| r.open(self.first()))
+            .filter_map(|r| r.open_for(self))
             .collect();
         photos.sort_by(|a, b| a.time.total_cmp(&b.time));
         self.photos = photos;

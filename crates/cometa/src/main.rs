@@ -39,6 +39,7 @@ mod models;
 mod offline;
 mod player;
 mod record;
+mod recovery;
 mod report;
 mod single_instance;
 mod theme;
@@ -75,8 +76,26 @@ fn window_icon() -> egui::IconData {
     }
 }
 
+/// Read the packaging fixture only. Never resolve a default user profile,
+/// start the GUI, or log the supplied path or any of its settings.
+fn check_upgrade_profile(profile: &std::path::Path) -> bool {
+    if !profile.is_absolute() {
+        return false;
+    }
+    let settings = Settings::load(profile.join("settings.json"));
+    settings.fast_render && !settings.check_updates && i18n::saved_language(profile) == Some("ca")
+}
+
 fn run() -> i32 {
     let raw: Vec<String> = std::env::args().skip(1).collect();
+    if raw.first().map(String::as_str) == Some("--check-upgrade-profile") {
+        if raw.len() == 2 && check_upgrade_profile(std::path::Path::new(&raw[1])) {
+            println!("OK UPGRADE PROFILE");
+            return 0;
+        }
+        eprintln!("Upgrade profile check failed.");
+        return 1;
+    }
     if raw.first().map(String::as_str) == Some("forest") {
         return forest_cli::run(&raw[1..]);
     }
@@ -520,6 +539,35 @@ fn cleanup_orphan_parts(dir: &std::path::Path, kind: PartialFile) {
             let _ = std::fs::remove_file(path);
         }
     }
+}
+
+#[test]
+fn upgrade_profile_requires_both_nondefault_settings_and_a_saved_language() {
+    let tmp = tempfile::tempdir().unwrap();
+    let profile = tmp.path();
+    let settings = profile.join("settings.json");
+    let language = profile.join("language");
+    let original = br#"{"check_updates":false,"fast_render":true}"#;
+    std::fs::write(&settings, original).unwrap();
+    assert!(!check_upgrade_profile(profile));
+    for tag in ["system", "en", "unknown"] {
+        std::fs::write(&language, tag).unwrap();
+        assert!(!check_upgrade_profile(profile));
+    }
+    std::fs::write(&language, "ca").unwrap();
+    assert!(check_upgrade_profile(profile));
+    assert_eq!(std::fs::read(&settings).unwrap(), original);
+    assert_eq!(std::fs::read(&language).unwrap(), b"ca");
+    for data in [
+        "malformed",
+        r#"{"check_updates":false}"#,
+        r#"{"fast_render":true}"#,
+    ] {
+        std::fs::write(&settings, data).unwrap();
+        assert!(!check_upgrade_profile(profile));
+    }
+    std::fs::remove_file(settings).unwrap();
+    assert!(!check_upgrade_profile(profile));
 }
 
 #[test]
