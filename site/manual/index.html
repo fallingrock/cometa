@@ -28,7 +28,7 @@
   <main class="frame">
     <div class="cover">
       <div>
-        <p class="edition">Version 1.3.0</p>
+        <p class="edition">Version 1.4.0</p>
         <h1>Cometa manual</h1>
         <p class="lead">Install the app, try the simulator and follow a sample flight from the charts to the map. All three exercises work without a drone.</p>
         <div class="actions">
@@ -71,15 +71,15 @@
           <h2 id="install-heading">Install Cometa</h2>
           <h3>Windows x64</h3>
           <ol>
-            <li>Download <a href="https://github.com/josete734/cometa/releases/download/v1.3.0/Cometa-Setup-x64.exe">Cometa-Setup-x64.exe</a>. Close Cometa if it is already running.</li>
+            <li>Download <a href="https://github.com/josete734/cometa/releases/download/v1.4.0/Cometa-Setup-x64.exe">Cometa-Setup-x64.exe</a>. Close Cometa if it is already running.</li>
             <li>Run the installer. It puts the app and its libraries in <code>%LOCALAPPDATA%\Programs\Cometa</code> for your account. If <a href="https://aka.ms/vc14/vc_redist.x64.exe">Microsoft Visual C++ x64</a> is missing, Setup asks before downloading it from Microsoft. Windows may require administrator approval for this component.</li>
             <li>Open <strong>Cometa</strong> from Start. To remove the app, use <strong>Installed apps</strong> in Windows. Your settings, models and flights stay on disk.</li>
           </ol>
-          <p><strong>Prefer a portable copy?</strong> Download <a href="https://github.com/josete734/cometa/releases/download/v1.3.0/Cometa-Windows-x64.zip">Cometa-Windows-x64.zip</a>, extract everything to a new writable folder and launch <code>cometa.exe</code> there. Keep the DLLs beside it. The standalone EXE on the release page is for the updater.</p>
+          <p><strong>Prefer a portable copy?</strong> Download <a href="https://github.com/josete734/cometa/releases/download/v1.4.0/Cometa-Windows-x64.zip">Cometa-Windows-x64.zip</a>, extract everything to a new writable folder and launch <code>cometa.exe</code> there. Keep the DLLs beside it. The standalone EXE on the release page is for the updater.</p>
           <h3>Mac with Apple Silicon</h3>
           <p>You need <strong>macOS 14 or later</strong>. The app is signed with Developer ID and notarized by Apple. You don’t need Rust or Homebrew.</p>
           <ol>
-            <li>Download <a href="https://github.com/josete734/cometa/releases/download/v1.3.0/Cometa-macOS-arm64.zip">Cometa-macOS-arm64.zip</a>. Double-click the ZIP in Finder if it hasn’t already expanded.</li>
+            <li>Download <a href="https://github.com/josete734/cometa/releases/download/v1.4.0/Cometa-macOS-arm64.zip">Cometa-macOS-arm64.zip</a>. Double-click the ZIP in Finder if it hasn’t already expanded.</li>
             <li>If you’re updating, quit Cometa and replace the app in the same folder. For a first installation, drag <code>Cometa.app</code> to <strong>Applications</strong> or to <code>~/Applications</code> for your account only.</li>
             <li>Open Cometa from the folder you chose.</li>
           </ol>
@@ -177,7 +177,8 @@
             <a href="/cometa/grafito/map-plan-en.webp"><img src="/cometa/grafito/map-plan-en.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Map Studio in planning mode with a route and its terrain profile"></a>
             <figcaption class="media-caption">Map Studio · Simulated route · PNOA / MDT05 © IGN / CNIG · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · scne.es</figcaption>
           </figure>
-          <p>In <strong>F7 → Safety → Pilot position</strong>, check your GNSS receiver or optional Windows location. In the viewer, the minimap distinguishes you, the drone and home when available. The pilot’s position cannot fill in missing aircraft GPS. After a signal loss, check the age of the last known position.</p>
+          <p>In <strong>F7 → Safety → Pilot position</strong>, check your GNSS receiver, optional Windows location or the approximate internet (IP) fallback. In the viewer, the minimap distinguishes you, the drone and home when available. The pilot’s position cannot fill in missing aircraft GPS. After a signal loss, check the age of the last known position.</p>
+          <p><strong>F7 → UAS zones</strong> downloads or updates the official ENAIRE geographical zones (aeronautical, urban and infrastructure) into a local cache. Toggle the layer and each category. Zones appear on the Missions map and Map Studio with names when zoomed in and a hover card with type, limits and contact. The page checks your position and the drone position against the loaded zones. <strong>My location</strong> on both maps centres on the pilot or falls back to the drone, home point or last known position. The layer is indicative: always check the official ENAIRE viewer and current regulations before flying.</p>
           <p>With aircraft GPS, Cometa saves the latest position to <code>ultima-posicion.json</code> in the flight folder about once a second. Treat this as a historical fix after a disconnect. The demo leaves that file alone. Automatic return depends on a confirmed home point and reliable positioning.</p>
           <a class="return" href="#contents">Back to topics ↑</a>
         </section>
@@ -213,7 +214,8 @@
 
         <section id="autopilot" aria-labelledby="autopilot-heading">
           <h2 id="autopilot-heading">Autopilot simulation <kbd>F10</kbd></h2>
-          <p class="note">This local exercise uses a fixed example. The pilot retains manual control of the DJI Neo. Autopilot sends no commands and does not activate a microphone or run detection.</p>
+          <p class="note">These local exercises use the included simulator. The pilot retains manual control of the DJI Neo. Autopilot sends no commands and does not activate a microphone or run detection.</p>
+          <p>Choose <strong>Follow me</strong>, <strong>Watch</strong> or <strong>Scan</strong>, prepare the simulation and confirm in the viewer. Press Space or <strong>Take control</strong> to interrupt; review the event in F4. Search areas can be resized and polygons have 3 to 8 vertices.</p>
           <ol>
             <li>In <strong>Mission</strong>, choose what to count. Explore <strong>Voice and language</strong>, <strong>Vision and tracking</strong>, <strong>Memory</strong> and <strong>Limits</strong>.</li>
             <li>Use <strong>Apply changes</strong> or <strong>Reset</strong> on the current tab. The sample settings last until you quit Cometa.</li>

@@ -1,6 +1,6 @@
 # Autopilot y emisión de prueba en Cometa
 
-**Versión de desarrollo.** La descarga 1.3.0 conserva el recuento de ejemplo. Las tres maniobras y su repetición están disponibles al compilar esta revisión. Funcionan con el escenario incluido, sin dron, conexión a Internet ni modelos instalados.
+**Incluido en Cometa 1.4.0.** Las tres maniobras, su repetición y el recuento de ejemplo funcionan con el escenario incluido, sin dron, conexión a Internet ni modelos instalados.
 
 ## Probar el seguimiento en un minuto
 
@@ -62,7 +62,7 @@ F10 separa imagen, posición y visión. **Abrir Visión** lleva a F2. Si falta u
 
 ## Ensayar una regla de observación
 
-En la versión de desarrollo abre **F10 → Misión → Ejemplo de recuento**. En 1.3.0 basta con **F10 → Misión**. Elige qué contar y cómo tratar los casos dudosos. El sentido del cruce solo afecta al recuento por cruces. **Voz y lenguaje**, **Visión y seguimiento**, **Memoria** y **Límites** completan las 17 preferencias del ejemplo. Cada pestaña conserva su borrador en memoria. **Aplicar cambios** aplica solo la pestaña actual al ejemplo de esta sesión. **Restablecer** recupera los valores iniciales de esa pestaña. Al cerrar Cometa se descartan los ajustes de prueba.
+Abre **F10 → Misión → Ejemplo de recuento**. Elige qué contar y cómo tratar los casos dudosos. El sentido del cruce solo afecta al recuento por cruces. **Voz y lenguaje**, **Visión y seguimiento**, **Memoria** y **Límites** completan las 17 preferencias del ejemplo. Cada pestaña conserva su borrador en memoria. **Aplicar cambios** aplica solo la pestaña actual al ejemplo de esta sesión. **Restablecer** recupera los valores iniciales de esa pestaña. Al cerrar Cometa se descartan los ajustes de prueba.
 
 Desde Misión o Memoria abre **Revisar el cruce de ejemplo**. Alterna entre el coche 20 y la furgoneta 07 y vuelve a la pestaña de origen. El recuento de la toma 339 es fijo, con cuatro vehículos contados y un descarte en el fotograma 57. Un esquema dibujado en la app sustituye las fotografías de evaluación, cuyo permiso de redistribución no está confirmado. El esquema conserva las pistas y la regla de la prueba.
 

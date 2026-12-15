@@ -1,26 +1,28 @@
 # Changelog
 
-Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.3.0.
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.4.0.
 
-## [1.3.1-alpha.1] — Unreleased
+## [1.4.0] — 2026-12-15
 
-### Unreleased development build
+### ENAIRE UAS zones, app location and safer manual control
 
-- **Manual keyboard control.** Fixes navigation/focus leaks, stale key input, pending neutral retries and takeoff revalidation after conditions change. F3 now separates input, local send and sound requests, and the cockpit, viewer and footer distinguish a rejected send from a local one.
-- **Autopilot local rehearsal.** F10 rehearses Follow, Watch and Search with a virtual pilot, manual interruption and F4 replay. Search areas can be edited in F4 as 24 rectangles or polygons from 3 to 8 vertices; replay separates completed strips from transit links. Vision settings no longer alter piloting settings.
-- **Vision and sessions.** Frozen frames cannot repeat sightings, overlapping subjects keep separate counts, and saved photos confirm the write. MAVLink sessions are isolated per vehicle and validate UDP transfers.
-- **macOS packaging.** Distribution and upgrade rehearsal share the FFmpeg 9.1 recipe pinned to macOS 14.0. No public release has been published for this version yet.
-- **ENAIRE UAS zones.** Settings → UAS zones downloads the official AIP UAS layers (aeronautical, urban and infrastructure) into a local cache and overlays them on the Missions map and Map Studio with names, limits and contact details on hover. The page checks the pilot and drone positions against the loaded zones. Data is indicative; always check the official ENAIRE viewer before flying.
-- **App location.** Pilot position prefers the USB GNSS receiver, then Windows location and an approximate internet (IP) fallback (two providers, about 5 km, off in demo and screenshots). Both maps gain a My location button that falls back to the drone, home point or last known position.
+[Windows x64 installer](https://github.com/josete734/cometa/releases/download/v1.4.0/Cometa-Setup-x64.exe) · [Windows portable ZIP](https://github.com/josete734/cometa/releases/download/v1.4.0/Cometa-Windows-x64.zip) · [Mac · Apple Silicon](https://github.com/josete734/cometa/releases/download/v1.4.0/Cometa-macOS-arm64.zip)
 
-### Compilación de desarrollo sin publicar
+- **ENAIRE UAS zones in Settings and on the map.** **F7 → UAS zones** downloads the official AIP UAS layers (aeronautical, urban and infrastructure; 15,837 zones) into a local cache. Toggle the layer and each category, update it at any time and open the official ENAIRE viewer. Zones appear on the Missions map and Map Studio with names on zoom and a card on hover showing type, limits, reason, notice and contact. The same page checks the drone and pilot positions against the loaded zones. The layer is indicative: always check the official viewer and current regulations before flying.
+- **App location for all services.** Pilot position prefers the USB GNSS receiver, then Windows location, then an approximate internet (IP) fallback from two providers (about 5 km, off in demo and screenshots). Both maps gain **My location**, falling back to the drone, home point or last known position. The assistant includes the rounded position when the drone has none.
+- **Manual control and local simulator.** Keyboard input now revalidates takeoff, expires stale observations and guards handover; F3 separates input, local send and sound requests. F10 rehearses Follow, Watch and Search with a virtual pilot, manual interruption and F4 replay. Search areas can be edited as 24 rectangles or polygons from 3 to 8 vertices; replay separates completed strips from transit links. Vision settings no longer alter piloting settings.
+- **Vision and sessions.** Frozen frames cannot repeat sightings, overlapping subjects keep separate counts and saved photos confirm the write. MAVLink sessions are isolated per vehicle and validate UDP transfers.
+- **macOS packaging.** Distribution and upgrade rehearsal share the FFmpeg 9.1 recipe pinned to macOS 14.0.
 
-- **Control manual por teclado.** Corrige fugas de foco y menú, entradas de teclado caducadas, reintentos neutros pendientes y la revalidación del despegue cuando cambian las condiciones. F3 separa la entrada, el envío local y las solicitudes de sonido; la cabina, el visor y el pie distinguen un envío rechazado de uno local.
-- **Ensayo local de Autopilot.** F10 ensaya Sígueme, Vigilar y Buscar con piloto virtual, interrupción manual y repetición en F4. Las zonas de búsqueda se editan en F4 como 24 rectángulos o polígonos de 3 a 8 vértices; la repetición separa las franjas completas de los enlaces. Los ajustes de Visión ya no cambian los de pilotaje.
+### Zonas UAS de ENAIRE, ubicación de la app y control manual más seguro
+
+**Windows 10/11 x64** · [Descargar instalador](https://github.com/josete734/cometa/releases/download/v1.4.0/Cometa-Setup-x64.exe) · [ZIP portátil](https://github.com/josete734/cometa/releases/download/v1.4.0/Cometa-Windows-x64.zip) · **Mac con Apple Silicon** · [Descargar Cometa](https://github.com/josete734/cometa/releases/download/v1.4.0/Cometa-macOS-arm64.zip)
+
+- **Zonas UAS de ENAIRE en Ajustes y en el mapa.** **F7 → Zonas UAS** descarga a una caché local las capas oficiales del AIP UAS (aeronáuticas, entorno urbano e infraestructuras; 15.837 zonas). Permite activar la capa y cada categoría, actualizarla y abrir el visor oficial de ENAIRE. Las zonas se superponen en el mapa de Misiones y en el Estudio de mapas, con nombre al acercarse y una tarjeta al pasar el cursor con tipo, límites, motivo, aviso y contacto. La misma página comprueba la posición del dron y del piloto frente a las zonas cargadas. La capa es orientativa: comprueba siempre el visor oficial y la normativa vigente antes de volar.
+- **Ubicación de la app para todos los servicios.** La posición del piloto prefiere el receptor GNSS USB, después la ubicación de Windows y, por último, un respaldo aproximado por internet (IP) con dos proveedores (unos 5 km; desactivado en demo y capturas). Ambos mapas añaden **Mi ubicación**, que recurre al dron, al despegue o a la última posición conocida. El asistente incluye la posición redondeada si el dron no la tiene.
+- **Control manual y simulador local.** El teclado revalida el despegue, caduca observaciones antiguas y protege la toma de control; F3 separa entrada, envío local y solicitudes de sonido. F10 ensaya Sígueme, Vigilar y Buscar con piloto virtual, interrupción manual y repetición en F4. Las zonas de búsqueda se editan como 24 rectángulos o polígonos de 3 a 8 vértices; la repetición separa las franjas completas de los enlaces. Los ajustes de Visión ya no cambian los de pilotaje.
 - **Visión y sesiones.** Una imagen congelada no repite avistamientos, los sujetos solapados conservan su recuento y las fotos confirman la escritura. Las sesiones MAVLink están aisladas por vehículo y validan las transferencias UDP.
-- **Empaquetado macOS.** La distribución y el ensayo de actualización comparten la receta de FFmpeg 9.1 fijada a macOS 14.0. Todavía no se ha publicado ninguna versión de esta compilación.
-- **Zonas UAS de ENAIRE.** Ajustes → Zonas UAS descarga las capas oficiales del AIP UAS (aeronáuticas, entorno urbano e infraestructuras) a una caché local y las superpone en el mapa de Misiones y en el Estudio de mapas, con nombres, límites y contacto al pasar el cursor. La página comprueba la posición del piloto y del dron frente a las zonas cargadas. Los datos son orientativos: comprueba siempre el visor oficial de ENAIRE antes de volar.
-- **Ubicación de la app.** La posición del piloto prefiere el receptor GNSS USB, después la ubicación de Windows y un respaldo aproximado por internet (IP, dos proveedores, unos 5 km; desactivado en demo y capturas). Ambos mapas añaden un botón Mi ubicación que recurre al dron, al despegue o a la última posición conocida.
+- **Empaquetado macOS.** La distribución y el ensayo de actualización comparten la receta de FFmpeg 9.1 fijada a macOS 14.0.
 
 ## [1.3.0] — 2026-12-15
 

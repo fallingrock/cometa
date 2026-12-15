@@ -2,7 +2,7 @@
 
 [Castellano](#guía-de-campo) · [Compatibility](COMPATIBILITY.md) · [Model registry](MODELO-REGISTRO.md)
 
-For Cometa 1.3.0 on [Windows x64](en/install.md) and [Apple Silicon Macs](macos.md). On some Mac keyboards, hold **Fn** when using a function key.
+For Cometa 1.4.0 on [Windows x64](en/install.md) and [Apple Silicon Macs](macos.md). On some Mac keyboards, hold **Fn** when using a function key.
 
 | Key | Start here |
 |---|---|
@@ -12,7 +12,7 @@ For Cometa 1.3.0 on [Windows x64](en/install.md) and [Apple Silicon Macs](macos.
 | **F7** | Under **Video**, arrange the HUD and choose a recording mode. Under **Safety**, set up the pilot position. |
 | **F8** | Switch between the Viewer and the Cockpit. |
 | **R** | Start or stop recording. The offline demo simulates this action. |
-| **F10** | Inspect a simulated count in Autopilot. The example uses fixed data. |
+| **F10** | Rehearse Follow me, Watch or Scan in the simulator; a fixed sample count is also available. |
 | **Shift+E** | [Rehearse a broadcast](en/use.md#broadcast-rehearsal) using a dummy destination. No video is sent. |
 
 ## Try it without hardware
@@ -25,7 +25,7 @@ Open **Fly in simulator** on the home screen or press **F9**. The demo starts in
 - Cometa follows your system language by default. In **F7 → System → Language** or at the bottom of the left column, choose **System** or select Spanish, English, French, German, Russian, Catalan or Simplified Chinese. The choice is saved locally. Technical log messages and release notes may still use Spanish.
 - **F9** ends the demo. Demo telemetry is simulated. The app blocks new hardware connections and sighting records in this mode. Exit the demo before trying the capture device.
 
-### Check the simulator in Cometa 1.3.0
+### Check the simulator in Cometa 1.4.0
 
 For a 30-second scripted route, quit Cometa and run `.\cometa.exe --demo-bench 30` in PowerShell from the Windows app folder. On Mac, open Terminal and run `/Applications/Cometa.app/Contents/MacOS/Cometa --demo-bench 30`. If you installed it for your account only, start the path with `~/Applications/`. The app closes when the test ends. Set `COMETA_RENDERER=cpu` to test the CPU camera explicitly.
 
@@ -128,7 +128,7 @@ While a real drone with GPS is connected, Cometa saves its position every second
 
 ## Guía de campo
 
-Guía de Cometa 1.3.0 para [Windows x64](instalar.md) y [Mac con Apple Silicon](macos.md#instalación-en-mac). En algunos teclados de Mac hay que mantener pulsada **Fn** al usar las teclas de función.
+Guía de Cometa 1.4.0 para [Windows x64](instalar.md) y [Mac con Apple Silicon](macos.md#instalación-en-mac). En algunos teclados de Mac hay que mantener pulsada **Fn** al usar las teclas de función.
 
 Abre **F1** para revisar el equipo, **F2** para probar los modelos y **F4** para ver las misiones. En **F7 → Vídeo** puedes configurar los instrumentos y la grabación. **F8** alterna entre el visor y la cabina.
 
@@ -141,9 +141,9 @@ Abre **F1** para revisar el equipo, **F2** para probar los modelos y **F4** para
 
 ![Visor del simulador con minimapa, instrumentos y botones de pausa y salida](img/grafito/visor.webp)
 
-**F10** abre un recuento de vehículos con datos fijos en Autopilot. **Mayús+E** abre el ensayo de emisión. Ambos funcionan en local y permiten practicar sin enviar órdenes al dron ni publicar vídeo. [Cómo ensayar los dos recorridos](grafito-salida.md).
+**F10** ensaya Sígueme, Vigilar o Buscar en el simulador; también incluye un recuento de vehículos con datos fijos. **Mayús+E** abre el ensayo de emisión. Ambos funcionan en local y permiten practicar sin enviar órdenes al dron ni publicar vídeo. [Cómo ensayar los dos recorridos](grafito-salida.md).
 
-### Medir el simulador en Cometa 1.3.0
+### Medir el simulador en Cometa 1.4.0
 
 Cierra Cometa. En Windows, abre PowerShell en la carpeta de la aplicación y ejecuta `.\cometa.exe --demo-bench 30`. En Mac, abre Terminal y ejecuta `/Applications/Cometa.app/Contents/MacOS/Cometa --demo-bench 30`. Si la instalaste solo para tu usuario, empieza la ruta por `~/Applications/`. La aplicación sigue un recorrido de 30 segundos y se cierra al terminar. Para probar la cámara por CPU, usa la variable de entorno `COMETA_RENDERER=cpu`.
 

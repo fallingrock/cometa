@@ -28,7 +28,7 @@
   <main class="frame">
     <div class="cover">
       <div>
-        <p class="edition">Versión 1.3.0</p>
+        <p class="edition">Versión 1.4.0</p>
         <h1>Manual de Cometa</h1>
         <p class="lead">Instala la aplicación, prueba el simulador y sigue un vuelo de ejemplo desde las gráficas hasta el mapa. Puedes hacerlo todo sin dron.</p>
         <div class="actions">
@@ -71,15 +71,15 @@
           <h2 id="install-heading">Instalación</h2>
           <h3>Windows x64</h3>
           <ol>
-            <li>Descarga <a href="https://github.com/josete734/cometa/releases/download/v1.3.0/Cometa-Setup-x64.exe">Cometa-Setup-x64.exe</a>. Si tienes Cometa abierto, ciérralo.</li>
+            <li>Descarga <a href="https://github.com/josete734/cometa/releases/download/v1.4.0/Cometa-Setup-x64.exe">Cometa-Setup-x64.exe</a>. Si tienes Cometa abierto, ciérralo.</li>
             <li>Ejecuta el instalador. Guardará la aplicación y sus bibliotecas en <code>%LOCALAPPDATA%\Programs\Cometa</code> para tu cuenta. Si falta <a href="https://aka.ms/vc14/vc_redist.x64.exe">Microsoft Visual C++ x64</a>, te pedirá permiso para descargarlo de Microsoft. Windows puede solicitar autorización de administrador para instalar ese componente.</li>
             <li>Abre <strong>Cometa</strong> desde Inicio. Para quitar la aplicación, usa <strong>Aplicaciones instaladas</strong> en Windows. Tus ajustes, modelos y vuelos se conservan.</li>
           </ol>
-          <p><strong>¿Prefieres una copia portátil?</strong> Descarga <a href="https://github.com/josete734/cometa/releases/download/v1.3.0/Cometa-Windows-x64.zip">Cometa-Windows-x64.zip</a>, extrae todo el contenido en una carpeta nueva donde puedas escribir y abre <code>cometa.exe</code> desde allí. Deja las DLL a su lado. El EXE suelto de la página de descargas sirve para el actualizador.</p>
+          <p><strong>¿Prefieres una copia portátil?</strong> Descarga <a href="https://github.com/josete734/cometa/releases/download/v1.4.0/Cometa-Windows-x64.zip">Cometa-Windows-x64.zip</a>, extrae todo el contenido en una carpeta nueva donde puedas escribir y abre <code>cometa.exe</code> desde allí. Deja las DLL a su lado. El EXE suelto de la página de descargas sirve para el actualizador.</p>
           <h3>Mac con Apple Silicon</h3>
           <p>Necesitas <strong>macOS 14 o posterior</strong>. La app está firmada con Developer ID y Apple la ha notarizado. No necesitas Rust ni Homebrew.</p>
           <ol>
-            <li>Descarga <a href="https://github.com/josete734/cometa/releases/download/v1.3.0/Cometa-macOS-arm64.zip">Cometa-macOS-arm64.zip</a>. Si el ZIP no se descomprime solo, haz doble clic en él en Finder.</li>
+            <li>Descarga <a href="https://github.com/josete734/cometa/releases/download/v1.4.0/Cometa-macOS-arm64.zip">Cometa-macOS-arm64.zip</a>. Si el ZIP no se descomprime solo, haz doble clic en él en Finder.</li>
             <li>Si vas a actualizar, cierra Cometa y sustituye la app en la misma carpeta. Para instalarla por primera vez, arrastra <code>Cometa.app</code> a <strong>Aplicaciones</strong> o a <code>~/Applications</code> para instalarla solo para tu usuario.</li>
             <li>Abre Cometa desde la carpeta que hayas elegido.</li>
           </ol>
@@ -177,7 +177,8 @@
             <a href="/cometa/img/grafito/map-plan.webp"><img src="/cometa/img/grafito/map-plan.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Estudio de mapas en modo de planificación con una ruta y su perfil del terreno"></a>
             <figcaption class="media-caption">Estudio de mapas · Ruta simulada · PNOA / MDT05 © IGN / CNIG · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · scne.es</figcaption>
           </figure>
-          <p>En <strong>F7 → Seguridad → Posición del piloto</strong>, comprueba el receptor GNSS o la ubicación opcional de Windows. En el visor, el minimapa distingue tu posición, la del dron y el origen cuando están disponibles. Tu posición no sustituye al GPS del dron. Si pierdes la señal, comprueba la antigüedad de la última posición conocida.</p>
+          <p>En <strong>F7 → Seguridad → Posición del piloto</strong>, comprueba el receptor GNSS, la ubicación opcional de Windows o el respaldo aproximado por internet (IP). En el visor, el minimapa distingue tu posición, la del dron y el origen cuando están disponibles. Tu posición no sustituye al GPS del dron. Si pierdes la señal, comprueba la antigüedad de la última posición conocida.</p>
+          <p><strong>F7 → Zonas UAS</strong> descarga o actualiza las zonas geográficas oficiales de ENAIRE (aeronáuticas, entorno urbano e infraestructuras) a una caché local. Activa la capa y cada categoría. Las zonas aparecen en el mapa de Misiones y en el Estudio de mapas con nombres al acercarte y una tarjeta al pasar el cursor con tipo, límites y contacto. La página comprueba tu posición y la del dron frente a las zonas cargadas. <strong>Mi ubicación</strong>, en ambos mapas, centra la vista en la posición del piloto o recurre al dron, al despegue o a la última posición conocida. La capa es orientativa: comprueba siempre el visor oficial de ENAIRE y la normativa vigente antes de volar.</p>
           <p>Si el dron tiene GPS, Cometa guarda su posición en <code>ultima-posicion.json</code> dentro de la carpeta de vuelos aproximadamente cada segundo. Tras perder el enlace, esa posición es histórica. La demo conserva el archivo intacto. El retorno automático depende de un punto de origen confirmado y una posición fiable.</p>
           <a class="return" href="#contents">Volver al índice ↑</a>
         </section>
@@ -213,7 +214,8 @@
 
         <section id="autopilot" aria-labelledby="autopilot-heading">
           <h2 id="autopilot-heading">Autopilot simulado <kbd>F10</kbd></h2>
-          <p class="note">Este ejercicio local utiliza un ejemplo fijo. El piloto conserva el control manual del DJI Neo. Autopilot no envía órdenes, activa el micrófono ni ejecuta detecciones.</p>
+          <p class="note">Estos ejercicios locales usan el simulador incluido. El piloto conserva el control manual del DJI Neo. Autopilot no envía órdenes, activa el micrófono ni ejecuta detecciones.</p>
+          <p>Elige <strong>Sígueme</strong>, <strong>Vigilar</strong> o <strong>Buscar</strong>, prepara la simulación y confirma en el visor. Pulsa Espacio o <strong>Tomar control</strong> para interrumpir; revisa el evento en F4. Las zonas de búsqueda se redimensionan y los polígonos admiten de 3 a 8 vértices.</p>
           <ol>
             <li>En <strong>Misión</strong>, elige qué contar. Explora <strong>Voz y lenguaje</strong>, <strong>Visión y seguimiento</strong>, <strong>Memoria</strong> y <strong>Límites</strong>.</li>
             <li>Pulsa <strong>Aplicar cambios</strong> o <strong>Restablecer</strong> en la pestaña actual. Los ajustes del ejemplo se conservan hasta que cierres Cometa.</li>

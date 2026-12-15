@@ -21,6 +21,8 @@ and FFmpeg with libx264 and libx265. On Windows use `py -3` instead of `python3`
 
 In the PR, explain the behavior that changes and how you tested it. If you change a driver or flight logic, describe the simulated or bench tests and the affected models. Keep real credentials, flight positions and device identifiers out of public logs and captures. Send flight-safety and security reports through the [private reporting channel](SECURITY.md).
 
+Versioning follows SemVer. Patch releases contain only fixes, documentation or packaging without new user-visible features; minor releases add backwards-compatible features; major releases break compatibility. Batch changes into one stable release instead of tagging every small fix: keep work under `Unreleased`, use alpha/beta/rc tags internally (the updater ignores them) and never renumber or reuse a published tag.
+
 Use English for code and commit messages. Put English first in public docs, with links to their Spanish counterparts. Keep in-app labels in Spanish until the interface supports language selection.
 
 ## En castellano
@@ -173,6 +175,10 @@ Los pesos de modelos no se suben al repositorio (solo se versiona `models/manife
 - El código manda. Si un documento contradice al código, se corrige el documento.
 - Si cambias algo visible para el usuario, actualiza la documentación afectada y la sección de la versión en curso de [CHANGELOG.md](CHANGELOG.md) (la primera debe coincidir con la versión de `Cargo.toml`; un test lo comprueba). El CHANGELOG se incrusta en el ejecutable y se muestra en **Ajustes › Sistema › Acerca de**.
 - Las capturas van en `docs/img/`.
+
+### Numeración de versiones
+
+Usa SemVer (`MAYOR.MENOR.PARCHE`): un parche solo corrige fallos, documentación o empaquetado sin funciones nuevas; una versión menor añade funciones compatibles; una mayor rompe compatibilidad. No publiques varias estables el mismo día ni etiquetes cada corrección pequeña: acumula los cambios en `Unreleased`, reserva `alpha`, `beta` y `rc` para pruebas internas (el actualizador ignora las versiones preliminares) y corta una estable cuando haya un bloque probado. Las etiquetas publicadas no se renumeran, reutilizan ni mueven.
 
 ## Proceso de release
 

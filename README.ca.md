@@ -8,9 +8,9 @@
 
 **Estació de terra de codi obert per a Windows i Mac amb Apple Silicon.**
 
-[**Baixa’l per a Windows**](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v1.3.0/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/es/manual/) · [Demo](#prova-el-cometa-sense-dron) · [Compatibilitat](#compatibilitat-dels-drons)
+[**Baixa’l per a Windows**](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v1.4.0/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/es/manual/) · [Demo](#prova-el-cometa-sense-dron) · [Compatibilitat](#compatibilitat-dels-drons)
 
-[Novetats de la 1.3.0](https://github.com/josete734/cometa/releases/tag/v1.3.0) · [Explora la cabina en castellà](https://josete734.github.io/cometa/es/#flight-deck)
+[Novetats de la 1.4.0](https://github.com/josete734/cometa/releases/tag/v1.4.0) · [Explora la cabina en castellà](https://josete734.github.io/cometa/es/#flight-deck)
 
 </div>
 
@@ -32,7 +32,7 @@ Recorre l’alzinar amb el simulador, [revisa el vol d’exemple al minut 03:14]
 
 1. Executa l’[instal·lador de Windows](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) i obre el Cometa des d’Inici. Per fer servir la versió portàtil, [extreu el ZIP sencer](docs/instalar.md). El fitxer `cometa.exe` tot sol és per a l’actualitzador.
 
-   En un **Mac amb Apple Silicon i macOS 14 o posterior**, descomprimeix el [ZIP per a Mac](https://github.com/josete734/cometa/releases/download/v1.3.0/Cometa-macOS-arm64.zip), arrossega `Cometa.app` a **Aplicacions** o a `~/Applications` i obre-la des d’allà. L’aplicació està signada amb Developer ID i Apple l’ha notaritzada. No cal instal·lar Rust ni Homebrew.
+   En un **Mac amb Apple Silicon i macOS 14 o posterior**, descomprimeix el [ZIP per a Mac](https://github.com/josete734/cometa/releases/download/v1.4.0/Cometa-macOS-arm64.zip), arrossega `Cometa.app` a **Aplicacions** o a `~/Applications` i obre-la des d’allà. L’aplicació està signada amb Developer ID i Apple l’ha notaritzada. No cal instal·lar Rust ni Homebrew.
 
 2. Tria **Volar en el simulador** a la pantalla d’inici o executa `.\cometa.exe --demo` al PowerShell. El simulador s’inicia en vol estacionari i funciona sense connexió.
 3. Pilota amb **WASD** i les **fletxes**, amb un comandament o amb els controls d’una Legion Go. **F8** canvia la vista, **Esc** posa la simulació en pausa i **F9** tanca la demostració.
@@ -43,13 +43,13 @@ Recorre l’alzinar amb el simulador, [revisa el vol d’exemple al minut 03:14]
 
 **Visió** és una funció experimental que executa models ONNX al teu equip. A **F2 → Botiga de models** pots baixar models per detectar fauna o delimitar les capçades dels arbres en una foto aèria. La [guia de camp](docs/field-preview.md#comprobación-de-visión) explica com distingir les anotacions de la demostració de les prediccions d’un model.
 
-**Versió de desenvolupament** · Practica el seguiment, la vigilància o la cerca al simulador assistit. Prepara la maniobra amb F10, confirma-la al visor i prem Espai per recuperar el control. Revisa-la amb F4 abans de sortir amb F9. L’exercici és local i no mou cap dron connectat. [Guia amb captures en castellà](docs/grafito-salida.md).
+**Assaig local · 1.4.0** · Practica el seguiment, la vigilància o la cerca al simulador assistit. Prepara la maniobra amb F10, confirma-la al visor i prem Espai per recuperar el control. Revisa-la amb F4 abans de sortir amb F9. L’exercici és local i no mou cap dron connectat. [Guia amb captures en castellà](docs/grafito-salida.md).
 
-**Dos assajos locals · 1.3.0** · **F10** obre un exemple de recompte de vehicles a Autopilot. **Maj+E** permet assajar una emissió RTMP o RTMPS amb un servidor i una clau ficticis. Cap de les dues funcions envia ordres de vol ni publica vídeo. La gravació és independent. [Guia dels dos assajos en castellà](docs/grafito-salida.md).
+**Zones UAS d'ENAIRE i ubicació · 1.4.0** · A **F7 → Zones UAS**, mostra al mapa les capes geogràfiques oficials d'ENAIRE i comprova la teva posició. Els dos mapes afegeixen **La meva ubicació**, que prefereix el receptor GNSS, després la ubicació de Windows i finalment un respatller aproximat per IP. **Maj+E** continua permetent assajar una emissió RTMP o RTMPS amb un servidor i una clau ficticis; les ordres de vol i el vídeo no surten de l'equip. [Prova-ho al simulador](docs/grafito-salida.md).
 
 ## Com es llegeix el registre de vol
 
-[Revisa una gravació al Cometa 1.3.0](docs/flight-review.md#revisar-un-vuelo-grabado). Ves a un tall de la cronologia, compara el vídeo amb les lectures i exporta subtítols o un resum JSON sense coordenades.
+[Revisa una gravació al Cometa 1.4.0](docs/flight-review.md#revisar-un-vuelo-grabado). Ves a un tall de la cronologia, compara el vídeo amb les lectures i exporta subtítols o un resum JSON sense coordenades.
 
 [Baixa el registre d’exemple](docs/examples/oaks.csv?raw=true) i obre’l a **F4 → Historial → Obrir CSV…**. A **Gràfics**, busca el pic del minut **3:14**. Havien passat 74 ms des de l’última dada de telemetria. En aquell instant, el dron era a 26,8 m d’altitud i li quedava un 74 % de bateria.
 

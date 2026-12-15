@@ -4,7 +4,7 @@
 
 Cometa follows your system language at startup and uses English if that language is unavailable. To save a different language, open **F7 → System → Language** or use the selector at the bottom of the **M** menu. Choose **System** to follow your device again.
 
-This guide covers Cometa 1.3.0. The startup and settings screenshots show the Spanish interface. The [field guide](../field-preview.md) covers the viewer and cockpit views, the model store, offline maps and the minimap.
+This guide covers Cometa 1.4.0. The startup and settings screenshots show the Spanish interface. The [field guide](../field-preview.md) covers the viewer and cockpit views, the model store, offline maps and the minimap.
 
 ## Flight deck
 
@@ -12,7 +12,7 @@ This guide covers Cometa 1.3.0. The startup and settings screenshots show the Sp
 
 ![Cometa at startup with the two connection options and no telemetry](../img/grafito/inicio.webp)
 
-Select the source to inspect the connection or the clock to open the log. **Autopilot** opens an offline exercise. In the development build, it shows observation status when equipment is connected. The right side shows telemetry age, battery and the menu. Select the Cometa name to leave the simulator. With an active link the same control opens Connection and keeps the link open.
+Select the source to inspect the connection or the clock to open the log. **Autopilot** opens an offline exercise and shows observation status when equipment is connected. The right side shows telemetry age, battery and the menu. Select the Cometa name to leave the simulator. With an active link the same control opens Connection and keeps the link open.
 
 The **Flight** and **Camera** rails flank the camera feed. Flight mode is on the left. The landing controls stay in place when a message in that rail needs scrolling. Flight alerts remain visible above the menu.
 
@@ -53,6 +53,7 @@ Open **Settings** (F7). Type one or more words to search all categories, in any 
 |---|---|
 | **Flight** | Profiles, stick response, mode and axis inversion |
 | **Safety** | Battery, geofence, GPS, video-only mode, pilot position and the drone's last position |
+| **UAS zones** | Official ENAIRE layers on the map and position check |
 | **Video** | HUD, recording, CSV telemetry and the demo video source in demo mode |
 | **Practice** | Simulator, controls and graphics quality |
 | **Links** | ELRS serial link and HDMI capture |
@@ -77,9 +78,9 @@ Use **F9** to start a local session and **F8** for the viewer. In **Settings →
 
 ### Autopilot example
 
-**Development build only.** With no equipment connected, open **F10 → Mission**. Select **Follow me**, **Watch** or **Scan** and check the route. Choose **Prepare simulation**, wait for the viewer and confirm with **Start simulation**. Press Space or select **Take control** to interrupt. Try **Simulate loss → Review event** to inspect the last trace in F4. It stays in memory until a new exercise starts, the scene resets or you leave with F9. In **Watch**, a virtual walker crosses a fixed area. Select **View crossing** in F4 to pause at entry. This is a scripted event. In **Scan**, choose a preset or open **Resize area**. Drag the white handle or use the buttons to adjust width (4–9 metres) and depth (8–20 metres in four-metre steps). **Apply** saves the size for the next rehearsal. F4 shows completed and unfinished strips at the selected time. **Resize area** in F4 reuses those dimensions in front of the virtual drone at its current position. Editing leaves the original replay intact. A strip counts only when the simulated drone reaches its end. The count says nothing about which objects were visible. **Delete replay** asks for confirmation and leaves recorded flights intact. These exercises run in the assisted simulator only.
+With no equipment connected, open **F10 → Mission**. Select **Follow me**, **Watch** or **Scan** and check the route. Choose **Prepare simulation**, wait for the viewer and confirm with **Start simulation**. Press Space or select **Take control** to interrupt. Try **Simulate loss → Review event** to inspect the last trace in F4. It stays in memory until a new exercise starts, the scene resets or you leave with F9. In **Watch**, a virtual walker crosses a fixed area. Select **View crossing** in F4 to pause at entry. This is a scripted event. In **Scan**, choose a preset or open **Resize area**. Drag the white handle or use the buttons to adjust width (4–9 metres) and depth (8–20 metres in four-metre steps). **Apply** saves the size for the next rehearsal. F4 shows completed and unfinished strips at the selected time. **Resize area** in F4 reuses those dimensions in front of the virtual drone at its current position. Editing leaves the original replay intact. A strip counts only when the simulated drone reaches its end. The count says nothing about which objects were visible. **Delete replay** asks for confirmation and leaves recorded flights intact. These exercises run in the assisted simulator only.
 
-In 1.3.0, press **F10 → Mission → Review sample crossing**. In the development build, select **Counting example** first. The example shows how four vehicles were counted and one was excluded. Switch between the two sample tracks and return to Mission. The five tabs let you rehearse changes to the task, language, vision, memory and limits. Each tab keeps its own draft. **Apply changes** affects only the current tab for this session. The example uses fixed data. It does not start a microphone, run a model or move an aircraft. The DJI Neo remains under manual control.
+Open **F10 → Mission → Counting example** and select **Review sample crossing**. The example shows how four vehicles were counted and one was excluded. Switch between the two sample tracks and return to Mission. The five tabs let you rehearse changes to the task, language, vision, memory and limits. Each tab keeps its own draft. **Apply changes** affects only the current tab for this session. The example uses fixed data. It does not start a microphone, run a model or move an aircraft. The DJI Neo remains under manual control.
 
 ![Autopilot mission preferences and the sample crossing](../../site/grafito/autopilot-en.webp)
 
@@ -114,9 +115,11 @@ Download the [example log](../examples/oaks.csv?raw=true) and choose **F4 → Mi
 
 Choose **Player** for the selected session. Where available, switch between the clean image and the HUD. A gap between clips clears the picture. Older recordings without per-frame times show an approximate alignment. The example log includes telemetry only. Press **Play** to follow the route on the map. Select the route preview to open **Map**. [Review a recorded flight](../flight-review.md) to compare tracks, find missing readings and export SRT or JSON.
 
+In **F7 → UAS zones**, download or update the official ENAIRE geographical zones (AIP UAS: aeronautical, urban and infrastructure). Toggle the layer and its categories; in the Missions map and Map Studio they show their colour, names when zoomed in and a hover card with type, limits and contact. The page checks your position and the drone position against the loaded zones. **My location**, on both maps, centres the view on the pilot position or falls back to the drone, the home point or the last known position. The layer is indicative and does not replace the official ENAIRE viewer or current regulations.
+
 In **Log** (F3), search by severity, time or message. **Copy** and **Save** export a summary of connection stages and counters. Raw log messages stay on the device.
 
-**Development build only.** Open **Controls and alerts** in F3 to check recent input changes and sound requests. For Neo sessions, the log distinguishes keyboard or controller input, local sends and link activity. A local send only confirms that the operating system accepted a packet. Video may continue while control traffic stalls. If prompted to **Release the flight keys**, release all direction keys before pressing a new one. This prevents a held key from resuming after a menu, focus change or controller switch. Save the summary to investigate a problem without repeating the flight.
+Open **Controls and alerts** in F3 to check recent input changes and sound requests. For Neo sessions, the log distinguishes keyboard or controller input, local sends and link activity. A local send only confirms that the operating system accepted a packet. Video may continue while control traffic stalls. If prompted to **Release the flight keys**, release all direction keys before pressing a new one. This prevents a held key from resuming after a menu, focus change or controller switch. Save the summary to investigate a problem without repeating the flight.
 
 ## Local Vision
 

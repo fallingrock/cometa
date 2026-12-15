@@ -1,6 +1,6 @@
 # Guía de uso de la interfaz
 
-Esta guía describe [Cometa 1.3.0](grafito.md). Las capturas proceden de la aplicación compilada. La [guía de campo](field-preview.md#guía-de-campo) incluye ejercicios para practicar sin dron.
+Esta guía describe [Cometa 1.4.0](grafito.md). Las capturas proceden de la aplicación compilada. La [guía de campo](field-preview.md#guía-de-campo) incluye ejercicios para practicar sin dron.
 
 En algunos teclados de Mac hay que mantener pulsada **Fn** al usar las teclas de función. Cometa usa el idioma del sistema al arrancar. Si no está disponible, se abre en inglés. Puedes guardar otro idioma en **F7 → Sistema → Idioma** o al pie del menú **M**. Elige **Sistema** para volver a usar el idioma del dispositivo.
 
@@ -18,7 +18,7 @@ Cometa arranca en **SEGURO** y espera a que lo armes en cada sesión. La excepci
 
 - El nombre **Cometa** sale del simulador y vuelve a Inicio. Durante una conexión activa abre Conexión sin cortar el enlace.
 - La fuente identifica la sesión. En la demo verás **Simulador**. Pulsa la fuente para consultar el enlace y el reloj para abrir **Registro** (F3).
-- **Autopilot** (F10) abre el ensayo local. En la versión de desarrollo permite elegir entre tres maniobras y revisar la última en F4. El piloto conserva el control del DJI Neo.
+- **Autopilot** (F10) abre el ensayo local. Permite elegir entre tres maniobras y revisar la última en F4. El piloto conserva el control del DJI Neo.
 - A la derecha aparecen la antigüedad de la telemetría y la carga. El voltaje se consulta sobre la batería. Las medidas ausentes se indican con una raya.
 - **Menú** (M) abre las secciones. **Novedad** lleva a **Ajustes → Sistema** si hay una actualización disponible.
 
@@ -136,7 +136,7 @@ La variable `COMETA_MODELS_DIR` permite elegir otra carpeta. Consulta [Visión](
 
 Al pulsar una fila se abre el mensaje completo. El reloj de la cabina permite volver a esta sección.
 
-En la versión de desarrollo, **Control y avisos** reúne los cambios de control y los avisos sonoros recientes. En sesiones Neo puedes distinguir la entrada del teclado o mando, el estado del envío local y la actividad del enlace. **Envío local** indica que el sistema aceptó el envío. La recepción y el movimiento del dron siguen sin confirmar. El vídeo puede seguir llegando aunque se detengan los envíos.
+**Control y avisos** reúne los cambios de control y los avisos sonoros recientes. En sesiones Neo puedes distinguir la entrada del teclado o mando, el estado del envío local y la actividad del enlace. **Envío local** indica que el sistema aceptó el envío. La recepción y el movimiento del dron siguen sin confirmar. El vídeo puede seguir llegando aunque se detengan los envíos.
 
 Si ves **Suelta las teclas de vuelo**, libera todas las teclas de dirección antes de una nueva pulsación. Así se descartan las teclas que quedaron mantenidas al abrir un menú, cambiar de ventana o desconectar un mando. Si oyes un pitido, consulta la causa y el estado del audio en F3. **Guardar** conserva el resumen para estudiar la incidencia sin repetir la maniobra.
 
@@ -185,6 +185,7 @@ Muestra «Mando conectado · <nombre del mando>» o «Sin mando», la lista de m
 |---|---|
 | **Vuelo** | Perfiles, ganancia, expo, zona muerta, modo de sticks e inversión de ejes |
 | **Seguridad** | Batería, geocerca, GPS, modo seguro y posición del piloto |
+| **Zonas UAS** | Capas oficiales de ENAIRE en el mapa y comprobación de posición |
 | **Vídeo** | HUD, grabación, telemetría CSV y fuente de vídeo si se inició con `--demo` |
 | **Práctica** | Simulador, controles y calidad gráfica |
 | **Enlaces** | Puerto serie ELRS/CRSF y capturadora HDMI |
@@ -207,7 +208,9 @@ Valores por defecto de **Seguridad** (los rangos son los que admite el menú):
 
 La geocerca solo **registra** el aviso salvo que actives «Descender fuera de la geocerca»; entonces inicia el descenso al superar el 120 % del límite.
 
-**Posición del piloto** (también en **Seguridad**) usa un receptor GNSS NMEA por puerto serie o, si activas «Usar la ubicación de Windows», la ubicación de Windows como respaldo. Muestra además la última posición del dron, con **Copiar coordenadas**. Mientras se conoce la posición del dron, Cometa sobrescribe `ultima-posicion.json` y añade una línea a `posiciones-AAAA-MM-DD.csv` en la carpeta de vuelos, cada segundo aproximadamente.
+**Posición del piloto** (también en **Seguridad**) usa un receptor GNSS NMEA por puerto serie, la ubicación de Windows como respaldo y, por último, una ubicación aproximada por internet (IP, dos proveedores, unos 5 km) si las demás no responden. El respaldo por IP se desactiva en la demo y las capturas. Muestra además la última posición del dron, con **Copiar coordenadas**. Mientras se conoce la posición del dron, Cometa sobrescribe `ultima-posicion.json` y añade una línea a `posiciones-AAAA-MM-DD.csv` en la carpeta de vuelos, cada segundo aproximadamente.
+
+En **F7 → Zonas UAS**, descarga o actualiza las zonas geográficas oficiales de ENAIRE (AIP UAS: aeronáuticas, entorno urbano e infraestructuras). Activa la capa y sus categorías; en el mapa de Misiones y en el Estudio de mapas aparecen con su color, nombres al acercarte y una tarjeta al pasar el cursor con tipo, límites y contacto. La página comprueba tu posición y la del dron frente a las zonas cargadas. **Mi ubicación**, en ambos mapas, centra la vista en la posición del piloto o, si no la hay, en el dron, el despegue o la última posición conocida. La capa es orientativa y no sustituye al visor oficial de ENAIRE ni a la normativa vigente.
 
 **Vídeo y grabación** incluye el editor del HUD. Elige Minimalista, Instrumental o Cinemático, arrastra los indicadores o enfócalos con Tab y muévelos con las flechas. Mantén Mayús para afinar la posición. Comprueba el resultado en **F8**. También puedes configurar el recorte, el render, la grabación y los registros de red y telemetría CSV de los enlaces compatibles.
 
@@ -220,9 +223,9 @@ En **F7 → Sistema → Actualizaciones**, pulsa **Buscar**. **Buscar al arranca
 
 ### Ensayos de Autopilot y emisión
 
-En la **versión de desarrollo**, abre **F10 → Misión** sin equipo conectado. Elige **Sígueme**, **Vigilar** o **Buscar**, revisa el mapa y pulsa **Preparar simulación**. Confirma en el visor. Para interrumpir, pulsa **Tomar control** o Espacio. Prueba también **Simular pérdida → Ver qué pasó**. F4 permite volver a la repetición y F9 borra la traza al salir. En **Vigilar**, F4 permite volver al cruce simulado. En **Buscar → Ajustar zona**, arrastra el punto blanco o usa los botones de ancho y fondo. F4 muestra las franjas pendientes y permite reutilizar las dimensiones para el siguiente ensayo. **Borrar repetición** pide confirmación y conserva tus vuelos guardados. Consulta la [guía de práctica con capturas](grafito-salida.md).
+Abre **F10 → Misión** sin equipo conectado. Elige **Sígueme**, **Vigilar** o **Buscar**, revisa el mapa y pulsa **Preparar simulación**. Confirma en el visor. Para interrumpir, pulsa **Tomar control** o Espacio. Prueba también **Simular pérdida → Ver qué pasó**. F4 permite volver a la repetición y F9 borra la traza al salir. En **Vigilar**, F4 permite volver al cruce simulado. En **Buscar → Ajustar zona**, arrastra el punto blanco o usa los botones de ancho y fondo. F4 muestra las franjas pendientes y permite reutilizar las dimensiones para el siguiente ensayo. **Borrar repetición** pide confirmación y conserva tus vuelos guardados. Consulta la [guía de práctica con capturas](grafito-salida.md).
 
-En 1.3.0, desde **F10 → Misión → Revisar el cruce de ejemplo** (en desarrollo, abre primero **Ejemplo de recuento**), puedes comparar un vehículo contado y otro descartado. Los datos son fijos y las preferencias solo se conservan durante esta sesión. El ejercicio mantiene el control manual del DJI Neo.
+En **F10 → Misión → Ejemplo de recuento**, abre **Revisar el cruce de ejemplo** para comparar un vehículo contado y otro descartado. Los datos son fijos y las preferencias solo se conservan durante esta sesión. El ejercicio mantiene el control manual del DJI Neo.
 
 En la demo, abre **F7 → Emisión** o pulsa **Mayús + E**. Elige el ejemplo, comprueba los datos ficticios, inicia el ensayo y prueba la reconexión. La app no publica vídeo. Al finalizar, REC conserva su estado. [Guía de ambos ensayos](grafito-salida.md).
 

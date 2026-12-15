@@ -8,9 +8,9 @@
 
 **An open-source drone ground station for Windows PCs, handhelds and Apple Silicon Macs.**
 
-[**Windows x64**](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v1.3.0/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/manual/) · [Simulator](#try-it-without-a-drone) · [Compatibility](#drone-compatibility)
+[**Windows x64**](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v1.4.0/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/manual/) · [Simulator](#try-it-without-a-drone) · [Compatibility](#drone-compatibility)
 
-[What’s new in 1.3.0](https://github.com/josete734/cometa/releases/tag/v1.3.0) · [Explore the flight deck](https://josete734.github.io/cometa/#flight-deck)
+[What’s new in 1.4.0](https://github.com/josete734/cometa/releases/tag/v1.4.0) · [Explore the flight deck](https://josete734.github.io/cometa/#flight-deck)
 
 </div>
 
@@ -32,7 +32,7 @@ Fly through the oak grove in the simulator, [inspect a sample flight at 03:14](#
 
 1. Run the [Windows installer](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) and launch Cometa from Start. For a portable copy, [extract the full ZIP](docs/en/install.md). The separate `cometa.exe` is for the updater.
 
-   On **Apple Silicon with macOS 14 or later**, unzip the [Mac download](https://github.com/josete734/cometa/releases/download/v1.3.0/Cometa-macOS-arm64.zip), drag `Cometa.app` to **Applications** or `~/Applications` and open it there. The app is signed with Developer ID and notarized by Apple. You don’t need Rust or Homebrew.
+   On **Apple Silicon with macOS 14 or later**, unzip the [Mac download](https://github.com/josete734/cometa/releases/download/v1.4.0/Cometa-macOS-arm64.zip), drag `Cometa.app` to **Applications** or `~/Applications` and open it there. The app is signed with Developer ID and notarized by Apple. You don’t need Rust or Homebrew.
 
 2. Choose **Fly in simulator** on the home screen or run `.\cometa.exe --demo` in PowerShell. The simulator starts in a hover and works offline.
 3. Use **WASD** and the **arrow keys**, a gamepad or the built-in controls on a Legion Go. **F8** switches views, **Esc** pauses and **F9** exits the demo.
@@ -43,13 +43,13 @@ The **cockpit** puts live video and telemetry on the same screen. On supported i
 
 **Vision** is an experimental tool that runs ONNX models on your device. Download a model from **F2 → Model store** to detect wildlife or outline tree crowns in an aerial photo. The [field guide](docs/field-preview.md#tell-a-guide-from-a-detection) explains how to distinguish a demo annotation from a model prediction.
 
-**Development build** · Try Follow me, Watch or Scan in the assisted simulator. Prepare in F10, confirm in the viewer, then press Space to take control. Review the event in F4 before leaving with F9. These exercises are local and do not control connected aircraft. [Simulator guide](docs/en/use.md#autopilot-example).
+**Local rehearsal · 1.4.0** · Try Follow me, Watch or Scan in the assisted simulator. Prepare in F10, confirm in the viewer, then press Space to take control. Review the event in F4 before leaving with F9. These exercises are local and do not control connected aircraft. [Simulator guide](docs/en/use.md#autopilot-example).
 
-**Two local rehearsals · 1.3.0** · **F10** opens a sample vehicle count in Autopilot. **Shift+E** lets you rehearse an RTMP or RTMPS stream with a dummy server and key. Neither feature sends flight commands or publishes video. Recording works independently. [Try both in the simulator](docs/en/use.md#try-the-simulator).
+**ENAIRE UAS zones and location · 1.4.0** · Under **F7 → UAS zones**, show the official ENAIRE geographical layers on the map and check your position. Both maps add **My location**, preferring the GNSS receiver, then Windows location, then an approximate IP fallback. **Shift+E** still rehearses an RTMP or RTMPS stream with a dummy server and key; flight commands and video stay local. [Try it in the simulator](docs/en/use.md#try-the-simulator).
 
 ## Read the flight log
 
-[Review a recording in Cometa 1.3.0](docs/flight-review.md). Jump to a gap in the timeline, compare video with sensor readings and export subtitles or a JSON summary without coordinates.
+[Review a recording in Cometa 1.4.0](docs/flight-review.md). Jump to a gap in the timeline, compare video with sensor readings and export subtitles or a JSON summary without coordinates.
 
 [Download the sample log](docs/examples/oaks.csv?raw=true) and open it in **F4 → History → Open CSV…**. In **Charts**, find the spike at **3:14**. The last telemetry update was 74 ms old. At that point the simulated drone was 26.8 m up with 74% battery left.
 
