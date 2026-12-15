@@ -35,8 +35,8 @@ pub fn atomic_write_text(path: &Path, text: &str) -> std::io::Result<()> {
     atomic_write(path, text.as_bytes())
 }
 
-/// Publish a newly chosen export without replacing a file created while
-/// the report was being generated.
+/// Publish a new export in the chosen directory. Never replace a file or
+/// recreate a missing directory (e.g. after unplugging a removable disk).
 pub fn create_text_exclusive(path: &Path, text: &str) -> std::io::Result<()> {
     staged_file(path, text.as_bytes())?.persist_noclobber(path)?;
     Ok(())
@@ -44,17 +44,20 @@ pub fn create_text_exclusive(path: &Path, text: &str) -> std::io::Result<()> {
 
 /// Replace the destination atomically using a private, synced temporary file in its directory.
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    std::fs::create_dir_all(parent_dir(path))?;
     staged_file(path, bytes)?.persist(path)?;
     Ok(())
 }
 
+fn parent_dir(path: &Path) -> &Path {
+    path.parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+}
+
 fn staged_file(path: &Path, bytes: &[u8]) -> std::io::Result<tempfile::TempPath> {
     use std::io::Write;
-    let parent = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    std::fs::create_dir_all(parent)?;
+    let parent = parent_dir(path);
     // Exclusive creation in the destination directory also protects against
     // stale predictable .tmp files and concurrent writers.
     let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
@@ -650,6 +653,43 @@ mod tests {
         assert_eq!(read_private(&path).as_deref(), Some("replacement"));
         #[cfg(windows)]
         assert!(std::fs::read(&path).unwrap().starts_with(PROTECTED));
+    }
+
+    #[test]
+    fn exclusive_export_never_creates_a_missing_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("unmounted").join("export.json");
+        assert!(create_text_exclusive(&path, "report").is_err());
+        assert!(!path.parent().unwrap().exists());
+        // Ordinary app-owned settings must still support first-time setup.
+        atomic_write_text(&path, "settings").unwrap();
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "settings");
+    }
+
+    #[test]
+    fn concurrent_exports_leave_one_complete_file_and_no_temporary_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("review.json");
+        let barrier = std::sync::Barrier::new(4);
+        let winners = std::thread::scope(|scope| {
+            let jobs: Vec<_> = (0..4)
+                .map(|id| {
+                    let text = id.to_string().repeat(32_768);
+                    let path = &path;
+                    let barrier = &barrier;
+                    scope.spawn(move || {
+                        barrier.wait();
+                        create_text_exclusive(path, &text).ok().map(|()| text)
+                    })
+                })
+                .collect();
+            jobs.into_iter()
+                .filter_map(|j| j.join().unwrap())
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(winners.len(), 1);
+        assert_eq!(std::fs::read_to_string(path).unwrap(), winners[0]);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     #[test]

@@ -39,7 +39,12 @@ impl Inspector {
         self.share.poll(ctx, same_session)
     }
 
-    pub(super) fn finish_export(&mut self) {
+    pub(super) fn finish_export(&mut self, same_session: bool) {
+        // Selection may have changed since the last UI poll. Drop only
+        // the old choice, then join any write that was already started.
+        if !same_session {
+            self.share.reset();
+        }
         self.share.finish();
     }
 
@@ -229,6 +234,36 @@ mod tests {
     use super::*;
     use crate::mission::Sample;
     use egui::{Event as Input, PointerButton, Pos2};
+
+    #[test]
+    fn closing_after_selection_change_drops_only_the_uncollected_choice() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = egui::Context::default();
+        for (case, start_write, final_revision, saved) in [
+            ("changed", false, 2, false),
+            ("unchanged", false, 1, true),
+            ("writing", true, 2, true),
+        ] {
+            let mut player = crate::player::MissionPlayer::default();
+            player.select(&Mission::default(), 1);
+            let path = dir.path().join(format!("{case}.json"));
+            let (tx, rx) = futures::channel::oneshot::channel();
+            player.inspector.share.choose_test_summary(rx);
+            tx.send(Some(path.clone())).unwrap();
+            if start_write {
+                assert_eq!(player.poll_export(&ctx, 1), None);
+            }
+            // Close immediately, without a UI poll for the new selection.
+            player.finish_export(final_revision);
+            if saved {
+                let bytes = std::fs::read(path).unwrap();
+                let report: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+                assert_eq!(report["format"], "cometa.review.v1");
+            } else {
+                assert!(!path.exists());
+            }
+        }
+    }
 
     #[test]
     fn only_a_visible_inline_warning_replaces_the_reading_warning() {

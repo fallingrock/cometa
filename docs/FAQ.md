@@ -76,7 +76,7 @@ Si ves mosaicos grises y el mensaje `Could not find ref with POC`, FFmpeg no tie
 
 ## 7. ¿D3D11VA o software? ¿Cómo lo fuerzo?
 
-En la 1.1.0-alpha.11 local, el vídeo HEVC de red empieza por CPU. Mientras tanto, Windows prueba la GPU con el mismo vídeo. Solo pasa a D3D11VA si consigue procesar las imágenes pendientes. Si el equipo tarda demasiado o el flujo no trae las cabeceras necesarias, sigue por CPU. En macOS y Linux se usa la CPU.
+En la 1.1.0-alpha.12 local, el vídeo HEVC de red empieza por CPU. Mientras tanto, Windows prueba la GPU con el mismo vídeo. Solo pasa a D3D11VA si consigue procesar las imágenes pendientes. Si el equipo tarda demasiado o el flujo no trae las cabeceras necesarias, sigue por CPU. En macOS y Linux se usa la CPU.
 
 En el diagnóstico de una sesión de red, `frames_gpu` cuenta imágenes que la GPU ha transferido y Cometa ha convertido a RGB. Un valor positivo confirma que se usó la GPU en algún momento de la sesión. [Cómo interpretar los descartes](flight-review.md#revisar-un-vuelo-grabado).
 
@@ -141,7 +141,13 @@ En la carpeta de datos de vuelo, elegida **una vez por proceso** con esta priori
 
 La carpeta puede contener `vuelo-*.hevc`, la copia MP4 sin recodificar, `foto-*.png`, `telemetria-*.csv`, `informe-*.md` y `avistamientos/`. También encontrarás `video-*/` para [grabación doble](field-preview.md#hud-y-grabación-doble), `missions/`, `reports/`, `ultima-posicion.json` y `posiciones-AAAA-MM-DD.csv` (posición del dron, cada segundo mientras se conoce). Con HDMI, REC guarda las dos versiones de vídeo y la pista de datos.
 
-En **F4 → Misiones** puedes revisar fotos, avistamientos y recorridos con GPS y generar un PDF y un GeoJSON. **Gráficas** mantiene el visor CSV de Replay. El vídeo se abre con un reproductor externo.
+En **F4 → Misiones** puedes revisar fotos, avistamientos y recorridos con GPS y generar un PDF y un GeoJSON. En **Gráficas** puedes abrir un CSV y en **Reproductor** puedes ver el vídeo del vuelo.
+
+### ¿Por qué me pide otro nombre al exportar?
+
+En la prueba local 1.1.0-alpha.12, [**Reproductor → Exportar**](flight-review.md#guardar-un-json-o-srt-nuevo) siempre crea un JSON o SRT nuevo. El archivo anterior se conserva aunque el sistema añada la extensión o confirmes la sustitución. Vuelve a pulsar **Exportar** y elige otro nombre. Los informes PDF y GeoJSON siguen igual.
+
+Cambiar de vuelo descarta la selección pendiente del anterior, incluso si cierras Cometa inmediatamente después. Las escrituras iniciadas se completan antes de salir.
 
 ## 16. La pestaña VISIÓN dice «no disponible»
 

@@ -276,11 +276,25 @@ impl Share {
             // Start the native sheet on the UI thread. Polling its result
             // must not stall live video or the paired recorder.
             rfd::AsyncFileDialog::new()
+                .set_title(t("Guardar con un nombre nuevo"))
                 .set_file_name(file)
                 .add_filter(ext, &[ext])
                 .save_file()
                 .map(|selection| selection.map(|file| file.path().to_owned()))
         });
+    }
+
+    #[cfg(test)]
+    pub(super) fn choose_test_summary(
+        &mut self,
+        rx: futures::channel::oneshot::Receiver<Option<PathBuf>>,
+    ) {
+        self.save_with(
+            Export::Summary { details: false },
+            Arc::default(),
+            Arc::default(),
+            |_, _| rx.map(|v| v.unwrap()),
+        );
     }
 
     fn save_with<F>(
@@ -326,11 +340,11 @@ impl Share {
         ext: &str,
     ) {
         self.result = None;
-        // Some pickers can return only the typed stem. Adding the expected
-        // extension changes the destination, so it never authorizes replacement.
-        let (path, explicit) = match path.extension() {
-            Some(s) if s.eq_ignore_ascii_case(ext) => (path, true),
-            None if path.file_stem().is_some() => (path.with_extension(ext), false),
+        // A picker may append the extension before returning. A complete
+        // filename does not prove which file (if any) the user saw.
+        let path = match path.extension() {
+            Some(s) if s.eq_ignore_ascii_case(ext) => path,
+            None if path.file_stem().is_some() => path.with_extension(ext),
             _ => {
                 self.result = Some(Err("La extensión del archivo no coincide."));
                 return;
@@ -342,47 +356,26 @@ impl Share {
                 if journal_path(&path) {
                     return Err("Elige otro archivo para conservar el vuelo original.");
                 }
-                let stamp = || match path.symlink_metadata() {
-                    Ok(m) if m.is_file() => {
-                        Ok(Some((m.len(), m.modified().ok(), m.created().ok())))
-                    }
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-                    _ => Err(FAILED),
-                };
-                let previous = stamp()?;
-                if !explicit && previous.is_some() {
-                    return Err(CONFLICT);
+                // Fail early for occupied paths, including dangling links.
+                // Exclusive publication below handles a later collision.
+                match path.symlink_metadata() {
+                    Ok(_) => return Err(CONFLICT),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+                    Err(_) => return Err(FAILED),
                 }
                 let content = match what {
                     Export::Summary { details } => json(&m, &review, details)?,
                     Export::Subtitles { index, hud } => subtitles::srt(&m, index, hud)?,
                 };
-                // A disconnected volume or a file in place of the chosen
-                // folder is not a name collision. Do not recreate that folder.
-                if path
-                    .parent()
-                    .is_some_and(|p| !p.as_os_str().is_empty() && !p.is_dir())
-                {
-                    return Err(FAILED);
-                }
-                if previous.is_some() {
-                    // The native overwrite prompt applied to the selected file.
-                    // Recheck after a potentially lengthy export.
-                    if previous != stamp()? {
-                        return Err(CONFLICT);
+                cometa_core::cred::create_text_exclusive(&path, &content).map_err(|e| {
+                    if e.kind() == std::io::ErrorKind::AlreadyExists
+                        || path.symlink_metadata().is_ok()
+                    {
+                        CONFLICT
+                    } else {
+                        FAILED
                     }
-                    cometa_core::cred::atomic_write_text(&path, &content).map_err(|_| FAILED)
-                } else {
-                    cometa_core::cred::create_text_exclusive(&path, &content).map_err(|e| {
-                        if e.kind() == std::io::ErrorKind::AlreadyExists
-                            && path.symlink_metadata().is_ok()
-                        {
-                            CONFLICT
-                        } else {
-                            FAILED
-                        }
-                    })
-                }
+                })
             });
         match job {
             Ok(j) => self.job = Some(j),
@@ -691,7 +684,7 @@ mod tests {
         panel.finish();
         assert!(dest.exists() && panel.result.is_none());
         panel.save_with(summary(), m.clone(), r.clone(), |_, _| {
-            std::future::ready(Some(dest))
+            std::future::ready(Some(dir.path().join("second.json")))
         });
         panel.finish();
         assert_eq!(panel.result, Some(Ok(())));
@@ -751,7 +744,63 @@ mod tests {
     }
 
     #[test]
-    fn implicit_extension_never_grants_permission_to_replace_a_file() {
+    fn occupied_subtitle_path_is_preserved_before_reading_any_track() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("existing.SRT");
+        std::fs::write(&path, "previous subtitles").unwrap();
+        let mut panel = Share::default();
+        panel.save_with(
+            Export::Subtitles {
+                index: 0,
+                hud: false,
+            },
+            Arc::default(),
+            Arc::default(),
+            |_, _| std::future::ready(Some(path.clone())),
+        );
+        panel.finish();
+        assert_eq!(panel.result, Some(Err(CONFLICT)));
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "previous subtitles");
+    }
+
+    #[test]
+    fn original_sighting_survives_explicit_json_choice() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("avistamientos").join("session");
+        std::fs::create_dir_all(&folder).unwrap();
+        let dest = folder.join("001.json");
+        let original =
+            br#"{"id":1,"model":"DeepForest","session":"session","ts":"2026-01-21 11:25:01"}"#;
+        std::fs::write(&dest, original).unwrap();
+        let mut panel = Share::default();
+        panel.save_with(
+            Export::Summary { details: false },
+            Arc::default(),
+            Arc::default(),
+            |_, _| std::future::ready(Some(dest.clone())),
+        );
+        panel.finish();
+        assert_eq!(std::fs::read(dest).unwrap(), original);
+        assert_eq!(panel.result, Some(Err(CONFLICT)));
+    }
+
+    #[test]
+    fn a_new_file_between_confirmation_and_poll_survives() {
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("cometa-review.json");
+        let mut panel = Share::default();
+        let (tx, rx) = futures::channel::oneshot::channel();
+        panel.choose_test_summary(rx);
+        tx.send(Some(dest.clone())).unwrap();
+        // Another process creates the destination before the next UI tick.
+        std::fs::write(&dest, "other program").unwrap();
+        panel.finish();
+        assert_eq!(std::fs::read_to_string(dest).unwrap(), "other program");
+        assert_eq!(panel.result, Some(Err(CONFLICT)));
+    }
+
+    #[test]
+    fn implicit_and_explicit_extensions_never_allow_replacement() {
         let dir = tempfile::tempdir().unwrap();
         let stem = dir.path().join("Resum de vol 演示");
         let mut panel = Share::default();
@@ -774,8 +823,8 @@ mod tests {
         std::fs::write(&file, b"keep").unwrap();
         assert_eq!(save(stem), Err(CONFLICT));
         assert_eq!(std::fs::read(&file).unwrap(), b"keep");
-        assert_eq!(save(file.clone()), Ok(()));
-        assert_ne!(std::fs::read(&file).unwrap(), b"keep");
+        assert_eq!(save(file.clone()), Err(CONFLICT));
+        assert_eq!(std::fs::read(&file).unwrap(), b"keep");
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 

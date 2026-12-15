@@ -6439,7 +6439,7 @@ impl eframe::App for CometaApp {
         }
         self.journal.close();
         self.updater.shutdown();
-        self.player.finish_export();
+        self.player.finish_export(self.missions.selection);
         self.recovery.finish();
     }
 }

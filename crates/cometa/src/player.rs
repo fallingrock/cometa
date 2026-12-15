@@ -120,13 +120,16 @@ fn simultaneous_reading(m: &Mission, elapsed: f64) -> Option<Sample> {
 }
 
 impl MissionPlayer {
-    pub fn poll_export(&mut self, ctx: &egui::Context, revision: u64) -> Option<&'static str> {
-        let same_session = self.identity.as_ref().is_some_and(|(_, r)| *r == revision);
-        self.inspector.poll_export(ctx, same_session)
+    fn same_session(&self, revision: u64) -> bool {
+        self.identity.as_ref().is_some_and(|(_, r)| *r == revision)
     }
 
-    pub fn finish_export(&mut self) {
-        self.inspector.finish_export();
+    pub fn poll_export(&mut self, ctx: &egui::Context, revision: u64) -> Option<&'static str> {
+        self.inspector.poll_export(ctx, self.same_session(revision))
+    }
+
+    pub fn finish_export(&mut self, revision: u64) {
+        self.inspector.finish_export(self.same_session(revision));
     }
 
     fn clear(&mut self) {

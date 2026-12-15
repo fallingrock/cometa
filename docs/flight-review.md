@@ -1,6 +1,6 @@
 # Review a recorded flight
 
-**1.1.0-alpha.11 · Local preview · Unpublished** · [Español](#revisar-un-vuelo-grabado)
+**1.1.0-alpha.12 · Local preview · Unpublished** · [Español](#revisar-un-vuelo-grabado)
 
 Open **F4 → Missions**. Select a saved flight in **History** or use **Charts → Open CSV…**, then choose **Player**. Finish live sessions first. Keep each flight’s CSV and video folders together in their own directory.
 
@@ -16,9 +16,13 @@ Open **F4 → Missions**. Select a saved flight in **History** or use **Charts �
 
 At the end of a flight that ends on video, Player holds the last picture and still offers SRT for that track. A gap or a later telemetry-only segment has no picture. Times in the player use rounded milliseconds.
 
-Choose **Export** to save a report or subtitles. The selected folder may sync with another device. SRT includes telemetry. Canceling the chooser leaves the destination unchanged. Switching flights discards a pending choice. A confirmed export can finish in the background.
+### Save a new JSON or SRT file
 
-If the system returns a name without an extension, Cometa appends .json or .srt only for a new file. Give the file a different name if that destination already exists. The app checks whether an existing file changed while generating the report.
+**Player → Export** always creates a new file. If the system leaves off the extension, Cometa adds `.json` or `.srt`. An existing file stays intact even if the system adds the extension itself or you confirm **Replace**. If the name is taken, choose **Export** again and enter a different name. PDF and GeoJSON reports are unchanged.
+
+Canceling leaves the destination untouched. Switching flights discards a pending choice for the previous flight. On exit, Cometa collects a confirmed choice for the current flight and waits for any write already in progress. It does not wait for an open dialog.
+
+The selected folder may sync with another device. SRT includes telemetry.
 
 ### Recover an interrupted MP4 conversion
 
@@ -77,6 +81,7 @@ Open `review-demo/test flight.csv`. The 25-second example has no GPS.
 | In Timeline, tap the video gap description. | The cursor moves to 12.5 s. Telemetry continues without video. |
 | Save the default JSON there. | One `no_video` event from 10 to 15 s. No `readings` field. |
 | Move to 18 s and export SRT. | Blue stripe. Session second 18 corresponds to second 3 of MP4 02. |
+| Export again to the same SRT file, then try a new name. | The original stays intact. The new name creates a second file. |
 
 ### Run the automated check
 
@@ -90,7 +95,7 @@ Use `--seconds 300` for ten playback cycles long enough to cross the gap at norm
 
 # Revisar un vuelo grabado
 
-**1.1.0-alpha.11 · Versión local de prueba · Sin publicar**
+**1.1.0-alpha.12 · Versión local de prueba · Sin publicar**
 
 Abre **F4 → Misiones**. Elige un vuelo guardado en **Historial** o usa **Gráficas → Abrir CSV…**. Entra en **Reproductor**. Si estás grabando, termina la sesión primero. Agrupa el CSV y los vídeos de cada vuelo en una carpeta propia.
 
@@ -106,9 +111,13 @@ Abre **F4 → Misiones**. Elige un vuelo guardado en **Historial** o usa **Gráf
 
 Si la sesión termina con vídeo, el reproductor conserva la última imagen y sigue ofreciendo subtítulos para esa pista. Un hueco o un tramo final con solo telemetría se muestra sin imagen. Los tiempos se redondean al milisegundo.
 
-Elige **Exportar** para guardar un informe o subtítulos. La carpeta que elijas podría sincronizarse con otro dispositivo. El SRT incluye telemetría. Cancelar deja el destino intacto. Cambiar de vuelo descarta la elección pendiente. Una exportación confirmada puede terminar en segundo plano.
+### Guardar un JSON o SRT nuevo
 
-Si el sistema devuelve un nombre sin extensión, Cometa añade .json o .srt solo al crear un archivo nuevo. Elige otro nombre si el destino ya existe. Al sustituir un archivo, la aplicación comprueba si ha cambiado durante la generación del informe.
+**Reproductor → Exportar** siempre crea un archivo nuevo. Si el sistema devuelve un nombre sin extensión, Cometa añade `.json` o `.srt`. Los archivos existentes se conservan aunque el sistema añada la extensión o confirmes **Reemplazar**. Si el nombre ya existe, vuelve a pulsar **Exportar** y elige otro nombre. Los informes PDF y GeoJSON siguen igual.
+
+Cancelar deja el destino intacto. Si cambias de vuelo, se descarta la selección pendiente del anterior. Al salir, Cometa recoge la elección ya confirmada del vuelo actual y espera a que terminen las escrituras iniciadas. Si el diálogo sigue abierto, se cierra sin guardar.
+
+La carpeta que elijas podría sincronizarse con otro dispositivo. El SRT incluye telemetría.
 
 ### Recuperar una conversión interrumpida
 
@@ -167,6 +176,7 @@ Abre `review-demo/test flight.csv`. La sesión dura 25 segundos y carece de GPS.
 | En Cronología, pulsa la descripción del corte de vídeo. | El cursor salta a 12,5 s. Sigue habiendo telemetría sin vídeo. |
 | Guarda el JSON sin marcar la casilla de lecturas. | Un evento `no_video` entre 10 y 15 s. No aparece el campo `readings`. |
 | Ve al segundo 18 y exporta el SRT. | Franja azul. El segundo 18 de la sesión es el segundo 3 del MP4 02. |
+| Vuelve a exportar al mismo SRT y luego prueba con otro nombre. | El original queda intacto. Con el nombre nuevo se crea un segundo archivo. |
 
 ### Ejecutar la prueba automática
 

@@ -2,6 +2,15 @@
 
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.0.4.
 
+## [1.1.0-alpha.12] — Unreleased
+
+### Keep earlier Player exports
+
+- **Player → Export** always creates a new JSON or SRT file. Existing files stay intact even if the system adds the extension or you confirm a replacement. If the name is taken, export again under a different name.
+- Switching flights discards a pending choice for the previous flight, even if you immediately quit Cometa. Cometa finishes writes already in progress. PDF and GeoJSON reports are unchanged.
+
+**En español** · **Reproductor → Exportar** siempre crea un JSON o SRT nuevo. Conserva los archivos existentes aunque el sistema añada la extensión o confirmes la sustitución. Si el nombre ya existe, vuelve a exportar con otro nombre. Al cambiar de vuelo se descarta la selección pendiente del anterior, aunque cierres Cometa de inmediato. Se completan las escrituras iniciadas. Los informes PDF y GeoJSON siguen igual.
+
 ## [1.1.0-alpha.11] — Unreleased
 
 ### Playback colour and offline maps
