@@ -1353,8 +1353,8 @@ pub fn bench_input(t: f64) -> SimInput {
 
 /// tan(45°): 90° horizontal field of view (the GPU camera uses the same).
 pub const HFOV_TAN: f64 = 1.0;
-const HAZE: [f64; 3] = [198.0, 211.0, 224.0];
-const ZENITH: [f64; 3] = [78.0, 132.0, 204.0];
+const HAZE: [f64; 3] = [218.0, 222.0, 222.0];
+const ZENITH: [f64; 3] = [46.0, 102.0, 162.0];
 const FOG_M: f64 = 420.0;
 /// Over the aerial photo the air is clearer: the real landscape reaches further.
 const FOG_PHOTO_M: f64 = 1100.0;
@@ -1475,7 +1475,7 @@ impl Camera {
 
 /// One FPV frame (RGB24) seen from `p`, over the aerial photo when home is on it.
 /// With `world`, the ground has its relief and the trees are drawn solid (trunks as
-/// cylinders, crowns as ellipsoids), so nothing the drone can hit is invisible.
+/// branching cylinders, crowns as overlapping clumps of foliage).
 pub fn render(p: &Pose, w: u32, h: u32, photo: Option<&Photo>, world: Option<&World>) -> RgbFrame {
     let (w, h) = (w.max(2), h.max(2));
     let cam = Camera::new(p, w, h);
@@ -1563,9 +1563,18 @@ impl Scene<'_> {
     }
 }
 
-/// A tree in sight and the pixels it may cover.
+/// One branch or leaf cluster, projected once for all scanlines. In its local
+/// coordinates the ray intersects a vertical cylinder (stretch = 0) or sphere.
 struct VisTree {
-    tree: demo_world::Tree,
+    origin: [f64; 3],
+    c: f64,
+    r2: f64,
+    stretch: f64,
+    slope: [f64; 2],
+    z: f64,
+    half_h: f64,
+    tint: [f64; 3],
+    near: f64,
     x0: usize,
     x1: usize,
     y0: usize,
@@ -1649,16 +1658,11 @@ fn paint_rows(
             for v in sc.trees.iter().filter(|v| (v.y0..=v.y1).contains(&y)) {
                 for x in v.x0..=v.x1.min(w - 1) {
                     let d = cam.ray(x as f64, y as f64);
-                    let Some((t, nrm, bark)) = hit_tree(&v.tree, cam.pos, d) else {
+                    let Some((t, color)) = v.sample(cam, d, depth[x]) else {
                         continue;
                     };
-                    if t >= depth[x] {
-                        continue;
-                    }
                     depth[x] = t;
-                    let p: [f64; 3] = std::array::from_fn(|i| cam.pos[i] + t * d[i]);
-                    let c = tree_color(&v.tree, p, nrm, bark);
-                    let c = mix(c, HAZE, 1.0 - (-t * dot(d, d).sqrt() / fog).exp());
+                    let c = mix(color, HAZE, 1.0 - (-t * dot(d, d).sqrt() / FOG_M).exp());
                     line[x * 4..x * 4 + 3].copy_from_slice(&[c[0] as u8, c[1] as u8, c[2] as u8]);
                 }
             }
@@ -1747,138 +1751,308 @@ fn coarse_depths(cam: &Camera, sc: &Scene, rows: usize) -> Vec<f64> {
     out
 }
 
-/// Trees within reach in front of the camera, with the box of pixels each may cover.
+/// Spawn detail in two bands, growing it out of the parent crown rather
+/// than swapping the whole silhouette at a fixed distance.
 fn visible_trees(cam: &Camera, world: &World) -> Vec<VisTree> {
-    let (w, h) = (cam.w as usize, cam.h as usize);
-    world
-        .trees_near(cam.pos[0], cam.pos[1], TREE_DRAW_M)
-        .filter(|t| (t.e - cam.pos[0]).hypot(t.n - cam.pos[1]) < TREE_DRAW_M)
-        .filter_map(|t| {
-            let r = t.crown_r;
-            let corners = (0..8).map(|k| {
-                [
-                    t.e + if k & 1 == 0 { -r } else { r },
-                    t.n + if k & 2 == 0 { -r } else { r },
-                    t.base + if k & 4 == 0 { 0.0 } else { t.height },
-                ]
-            });
-            let pts: Vec<_> = corners.map(|q| cam.project(q)).collect();
-            if pts.iter().all(Option::is_none) {
-                return None;
-            }
-            // Partly behind the camera (it is beside or under the tree): test every pixel.
-            let (mut x0, mut x1, mut y0, mut y1) = (0.0, cam.w, 0.0, cam.h);
-            if pts.iter().all(Option::is_some) {
-                (x0, x1, y0, y1) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
-                for &(x, y, _) in pts.iter().flatten() {
-                    (x0, x1) = (x0.min(f64::from(x)), x1.max(f64::from(x)));
-                    (y0, y1) = (y0.min(f64::from(y)), y1.max(f64::from(y)));
-                }
-            }
-            if x1 < 0.0 || y1 < 0.0 || x0 > cam.w || y0 > cam.h {
-                return None;
-            }
-            let fit = |v: f64, n: usize| v.clamp(0.0, (n - 1) as f64) as usize;
-            Some(VisTree {
-                tree: *t,
-                x0: fit(x0.floor(), w),
-                x1: fit(x1.ceil(), w),
-                y0: fit(y0.floor(), h),
-                y1: fit(y1.ceil(), h),
-            })
-        })
-        .collect()
-}
-
-/// The nearest hit of a ray on a tree: distance, normal and whether it is bark.
-fn hit_tree(t: &demo_world::Tree, o: [f64; 3], d: [f64; 3]) -> Option<(f64, [f64; 3], bool)> {
-    let (cz, rz) = t.crown();
-    let mut best: Option<(f64, [f64; 3], bool)> = None;
-    let r = t.trunk_r();
-    if r > 0.0 {
-        let (ox, oy) = (o[0] - t.e, o[1] - t.n);
-        let a = d[0] * d[0] + d[1] * d[1];
-        let b = 2.0 * (ox * d[0] + oy * d[1]);
-        let c = ox * ox + oy * oy - r * r;
-        let disc = b * b - 4.0 * a * c;
-        if a > 1e-12 && c > 0.0 && disc >= 0.0 {
-            let s = (-b - disc.sqrt()) / (2.0 * a);
-            let z = o[2] + s * d[2];
-            if s > 0.0 && z >= t.base - 0.2 && z <= t.base + cz {
-                let (x, y) = (ox + s * d[0], oy + s * d[1]);
-                best = Some((s, [x / r, y / r, 0.0], true));
-            }
+    let mut parts = Vec::new();
+    for t in world.trees_near(cam.pos[0], cam.pos[1], TREE_DRAW_M) {
+        let (cz, rz) = t.crown();
+        let delta = [t.e - cam.pos[0], t.n - cam.pos[1], t.base + cz - cam.pos[2]];
+        let dist = dot(delta, delta).sqrt();
+        let r = t.crown_r;
+        if dist > TREE_DRAW_M || dot(delta, cam.f) < -t.height - r {
+            continue;
         }
-    }
-    let (ax, az) = (t.crown_r, rz);
-    let oc = [
-        (o[0] - t.e) / ax,
-        (o[1] - t.n) / ax,
-        (o[2] - t.base - cz) / az,
-    ];
-    let dc = [d[0] / ax, d[1] / ax, d[2] / az];
-    let a = dot(dc, dc);
-    let b = 2.0 * dot(oc, dc);
-    let c = dot(oc, oc) - 1.0;
-    let disc = b * b - 4.0 * a * c;
-    if c > 0.0 && disc >= 0.0 {
-        let s = (-b - disc.sqrt()) / (2.0 * a);
-        if s > 0.0 && best.is_none_or(|(bs, _, _)| s < bs) {
-            let q: [f64; 3] = std::array::from_fn(|i| oc[i] + s * dc[i]);
-            let g = [q[0] / ax, q[1] / ax, q[2] / az];
-            let len = dot(g, g).sqrt();
-            best = Some((s, [g[0] / len, g[1] / len, g[2] / len], false));
-        }
-    }
-    best
-}
-
-/// Bark or leaves at `p`, lit by the sun, with a little grain so the volume reads.
-fn tree_color(t: &demo_world::Tree, p: [f64; 3], nrm: [f64; 3], bark: bool) -> [f64; 3] {
-    let base = if bark {
-        let ridge = value_noise(p[0] * 9.0 + p[1] * 9.0, p[2] * 2.5) - 0.5;
-        shade([86.0, 66.0, 48.0], ridge * 0.35)
-    } else {
-        let leaf = value_noise(p[0] * 1.9 + p[2] * 1.3, p[1] * 1.9 - p[2] * 1.1)
-            + 0.5 * value_noise(p[0] * 5.3 - p[2], p[1] * 5.3 + p[2] * 2.0)
-            - 0.75;
-        let tone = (f64::from(t.seed % 97) / 97.0 - 0.5) * 0.12;
-        let c = match t.kind {
-            demo_world::Kind::Encina => [62.0, 82.0, 48.0],
-            demo_world::Kind::Pino => [46.0, 70.0, 42.0],
-            demo_world::Kind::Matorral => [78.0, 88.0, 52.0],
+        let mut add = |center, radius, height, slope, bark, tint| {
+            if let Some(part) = VisTree::project(cam, center, radius, height, slope, bark, tint) {
+                parts.push(part);
+            }
         };
-        shade(c, leaf * 0.5 + tone)
-    };
-    shade(base, 0.55 + 0.65 * dot(nrm, SUN).max(0.0) - 1.0)
+        let trunk = t.trunk_r();
+        let z = t.base + cz;
+        let bark_tint = [84.0, 62.0, 45.0];
+        if trunk > 0.0 {
+            add(
+                [t.e, t.n, t.base + cz * 0.5 - 0.1],
+                trunk,
+                cz * 0.5 + 0.1,
+                [0.0; 2],
+                true,
+                bark_tint,
+            );
+        }
+        let base = match t.kind {
+            demo_world::Kind::Encina => [84.0, 98.0, 48.0],
+            demo_world::Kind::Pino => [54.0, 81.0, 53.0],
+            demo_world::Kind::Matorral => [112.0, 112.0, 60.0],
+        };
+        let rand = |i| unit(hash(i, i64::from(t.seed)));
+        let tint = shade(base, 0.26 * (rand(0) - 0.5));
+        let detail = 1.0 - smoothstep(48.0, 92.0, dist);
+        let fine = 1.0 - smoothstep(18.0, 36.0, dist);
+        let core_h = if trunk == 0.0 {
+            rz
+        } else {
+            rz * (1.0 - 0.20 * detail)
+        };
+        let center_z = if trunk == 0.0 {
+            z
+        } else {
+            z + 0.12 * rz * detail
+        };
+        add(
+            [t.e, t.n, center_z],
+            r * (1.0 - 0.34 * detail),
+            core_h,
+            [0.0; 2],
+            false,
+            tint,
+        );
+        if detail == 0.0 {
+            continue;
+        }
+        let turn = std::f64::consts::TAU * rand(1);
+        for i in 0..6 {
+            let angle = turn + i as f64 * std::f64::consts::TAU / 6.0 + 0.38 * rand(10 + i);
+            let (sy, sx) = angle.sin_cos();
+            let reach = r * detail * (0.53 + 0.12 * rand(20 + i));
+            let (x, y) = (reach * sx, reach * sy);
+            let h = z + rz * detail * (0.52 * rand(30 + i) - 0.34);
+            let radius = r * (0.37 + 0.13 * rand(40 + i));
+            let size_z = rz * (0.46 + 0.24 * rand(50 + i));
+            let color = shade(tint, 0.26 * (rand(60 + i) - 0.5));
+            add(
+                [t.e + x, t.n + y, h],
+                radius,
+                size_z,
+                [0.0; 2],
+                false,
+                color,
+            );
+            if fine > 0.0 {
+                // Outlying sprays, varied in height and separated by glimpses of sky.
+                let side = (rand(70 + i) - 0.5) * radius;
+                add(
+                    [
+                        t.e + x + 0.47 * radius * sx - side * sy,
+                        t.n + y + 0.47 * radius * sy + side * sx,
+                        h + (1.6 * rand(80 + i) - 0.9) * size_z,
+                    ],
+                    radius * 0.55 * fine,
+                    size_z * 0.52 * fine,
+                    [0.0; 2],
+                    false,
+                    color,
+                );
+            }
+            if trunk > 0.0 {
+                // The fork starts below the canopy and ends inside this particular cluster.
+                let start = t.base + cz - rz * (1.04 + 0.23 * rand(90 + i));
+                let rise = h - start;
+                add(
+                    [t.e + x * 0.5, t.n + y * 0.5, start + rise * 0.5],
+                    trunk * (0.40 + 0.20 * rand(100 + i)) * detail,
+                    rise * 0.5,
+                    [x / rise, y / rise],
+                    true,
+                    bark_tint,
+                );
+            }
+        }
+    }
+    // A front-to-back depth test skips the expensive leaf shader behind opaque pixels.
+    parts.sort_unstable_by(|a, b| a.near.total_cmp(&b.near));
+    parts
 }
 
-/// The photo under a pixel. Closer than its own 23 cm pixels it would only blur, so
-/// fine grain stands in for the detail it lacks.
+impl VisTree {
+    fn project(
+        cam: &Camera,
+        center: [f64; 3],
+        radius: f64,
+        half_h: f64,
+        slope: [f64; 2],
+        bark: bool,
+        tint: [f64; 3],
+    ) -> Option<Self> {
+        if radius < 0.004 || half_h < 0.004 {
+            return None;
+        }
+        let mut bounds = [f64::MAX, f64::MIN, f64::MAX, f64::MIN];
+        let mut count = 0;
+        for i in 0..8 {
+            let dz = if i & 4 == 0 { -half_h } else { half_h };
+            let corner = [
+                center[0] + slope[0] * dz + if i & 1 == 0 { -radius } else { radius },
+                center[1] + slope[1] * dz + if i & 2 == 0 { -radius } else { radius },
+                center[2] + dz,
+            ];
+            if let Some((x, y, _)) = cam.project(corner) {
+                count += 1;
+                bounds[0] = bounds[0].min(f64::from(x));
+                bounds[1] = bounds[1].max(f64::from(x));
+                bounds[2] = bounds[2].min(f64::from(y));
+                bounds[3] = bounds[3].max(f64::from(y));
+            }
+        }
+        if count == 0 {
+            return None;
+        }
+        let [x0, x1, y0, y1] = if count == 8 {
+            bounds
+        } else {
+            [0.0, cam.w, 0.0, cam.h]
+        };
+        if x1 < 0.0 || y1 < 0.0 || x0 > cam.w || y0 > cam.h {
+            return None;
+        }
+        let stretch = if bark { 0.0 } else { radius / half_h };
+        let z = center[2] - cam.pos[2];
+        let origin = [
+            cam.pos[0] - center[0] + slope[0] * z,
+            cam.pos[1] - center[1] + slope[1] * z,
+            -z * stretch,
+        ];
+        let r2 = radius * radius;
+        let c = dot(origin, origin) - r2;
+        Some(Self {
+            origin,
+            c,
+            r2,
+            stretch,
+            slope,
+            z,
+            half_h,
+            tint,
+            near: dot(center, cam.f) - radius,
+            x0: x0 as usize,
+            x1: x1.ceil().min(cam.w - 1.0) as usize,
+            y0: y0 as usize,
+            y1: y1.ceil().min(cam.h - 1.0) as usize,
+        })
+    }
+
+    fn sample(&self, cam: &Camera, d: [f64; 3], depth: f64) -> Option<(f64, [f64; 3])> {
+        let dir = [
+            d[0] - self.slope[0] * d[2],
+            d[1] - self.slope[1] * d[2],
+            d[2] * self.stretch,
+        ];
+        let b = dot(self.origin, dir);
+        if b >= 0.0 || self.c <= 0.0 {
+            return None;
+        }
+        let a = dot(dir, dir);
+        let disc = b * b - a * self.c;
+        if disc <= 0.0 || a < 1e-12 {
+            return None;
+        }
+        let t = (-b - disc.sqrt()) / a;
+        if t >= depth || (t * d[2] - self.z).abs() > self.half_h {
+            return None;
+        }
+        let q = [
+            self.origin[0] + t * dir[0],
+            self.origin[1] + t * dir[1],
+            self.origin[2] + t * dir[2],
+        ];
+        let n = [
+            q[0],
+            q[1],
+            q[2] * self.stretch - self.slope[0] * q[0] - self.slope[1] * q[1],
+        ];
+        let sun = dot(n, SUN) / dot(n, n).sqrt();
+        let [x, y, z] = std::array::from_fn(|i| cam.pos[i] + t * d[i]);
+        if self.stretch == 0.0 {
+            let ridge = value_noise(18.0 * x + 24.0 * y, z * 3.5) - 0.5;
+            let fissure = value_noise(43.0 * x - 32.0 * y, z * 6.0) - 0.5;
+            return Some((
+                t,
+                shade(
+                    self.tint,
+                    0.52 * sun.max(0.0) - 0.25 + 0.45 * ridge + 0.30 * fissure,
+                ),
+            ));
+        }
+        // All texture coordinates are anchored in the scene. The coarse pattern
+        // breaks the outline; the finest layer fades out before it can shimmer.
+        let u = x + 0.53 * y + 0.34 * z;
+        let v = z + 0.62 * y - 0.32 * x;
+        let patch = value_noise(u * 2.35, v * 2.65) - 0.5;
+        let tuft = value_noise((x + z) * 6.5, (y - z) * 6.5) - 0.5;
+        let foot = t * cam.k;
+        let leaf = if foot < 0.085 {
+            // Blend adjacent slices of a 3D field. A single projected texture
+            // stretches into streaks where a clump curves away from the camera.
+            let layer = z * 17.0;
+            let slice = layer.floor();
+            let at = |i| value_noise(x * 18.0 + i * 31.0, y * 22.0 - i * 17.0);
+            let a = at(slice);
+            let b = at(slice + 1.0);
+            let noise = a + (b - a) * smoothstep(0.0, 1.0, layer - slice);
+            (noise - 0.5) * (1.0 - smoothstep(0.018, 0.085, foot))
+        } else {
+            0.0
+        };
+        let edge = disc / (a * self.r2);
+        let texture = 0.55 * patch + 0.68 * tuft + 0.80 * leaf;
+        if edge < 0.22 - texture * 0.86 {
+            return None;
+        }
+        let lit = (0.22 + 0.73 * sun + texture * 0.66).clamp(0.0, 1.0);
+        let light = 0.48 + 0.89 * lit + 0.42 * texture;
+        let color = [
+            self.tint[0] * light * (0.83 + 0.35 * lit),
+            self.tint[1] * light,
+            self.tint[2] * light * (1.36 - 0.48 * lit),
+        ];
+        Some((t, color))
+    }
+}
+
+/// Keep the aerial photo's trails and shadows. Add rough dry pasture and flecks
+/// of straw only where a projected pixel resolves them.
 fn photo_ground(ph: &Placed, e: f64, n: f64, foot: f64) -> [f64; 3] {
     let c = ph.ground(e, n, foot);
-    let zoom = 1.0 - foot / ph.finest_m();
+    let zoom = 1.0 - smoothstep(0.018, ph.finest_m(), foot);
     if zoom <= 0.0 {
         return c;
     }
-    let grain = value_noise(e * 4.0, n * 4.0) + 0.5 * value_noise(e * 11.0, n * 11.0) - 0.75;
-    shade(c, grain * 0.16 * zoom)
+    let patch = value_noise(e * 2.1, n * 2.1) - 0.5;
+    let grain = value_noise((e + n) * 8.5, (n - e) * 11.5) - 0.5;
+    let straw = if foot < 0.075 {
+        (value_noise(e * 34.0 + n * 12.0, n * 21.0 - e * 8.0) - 0.5)
+            * (1.0 - smoothstep(0.018, 0.075, foot))
+    } else {
+        0.0
+    };
+    let pasture = 1.0 - smoothstep(172.0, 217.0, c[1]);
+    let light = (0.16 * patch + 0.23 * grain + 0.33 * straw) * (0.45 + 0.55 * pasture);
+    let warm = (0.025 + 0.09 * patch) * pasture;
+    [
+        c[0] * (1.0 + zoom * (light + warm)),
+        c[1] * (1.0 + zoom * light),
+        c[2] * (1.0 + zoom * (light - warm * 1.65)),
+    ]
 }
 
 fn sky(d: [f64; 3], len: f64, pos: [f64; 3], time: f64) -> [f64; 3] {
     let el = (d[2] / len).max(0.0);
     let mut c = mix(HAZE, ZENITH, el.sqrt());
-    // A cloud layer 700 m up, drifting with the wind.
-    if el > 0.015 {
+    // Broad soft-edged cloud banks. Fade toward the horizon instead of
+    // projecting a stack of narrow white streaks at grazing incidence.
+    if el > 0.04 {
         let t = 700.0 / d[2];
-        let cx = (pos[0] + t * d[0] + time * 3.0) / 260.0;
-        let cy = (pos[1] + t * d[1] + time * 1.0) / 260.0;
-        let n = 0.65 * value_noise(cx, cy) + 0.35 * value_noise(cx * 2.3 + 5.2, cy * 2.3 - 1.7);
-        let cover = smoothstep(0.52, 0.78, n) * smoothstep(0.015, 0.12, el);
-        c = mix(c, [246.0, 247.0, 250.0], cover * 0.9);
+        let x = (pos[0] + t * d[0] + time * 3.0) / 650.0;
+        let y = (pos[1] + t * d[1] + time) / 650.0;
+        let cloud = 0.57 * value_noise(x, y)
+            + 0.28 * value_noise(2.4 * x + 1.6 * y, 2.4 * y - 1.6 * x)
+            + 0.15 * value_noise(x * 7.5, y * 7.5);
+        let cover = smoothstep(0.47, 0.77, cloud) * smoothstep(0.04, 0.32, el);
+        c = mix(c, [248.0, 244.0, 233.0], cover * 0.71);
     }
     let s = (dot(d, SUN) / len).max(0.0);
-    let glow = s.powi(64) * 0.9 + s.powi(8) * 0.18;
+    let glow = s.powi(128) * 0.93 + s.powi(8) * 0.24;
     mix(c, [255.0, 246.0, 224.0], glow.min(1.0))
 }
 
@@ -2799,6 +2973,50 @@ mod tests {
         assert!(beside, "never level with the trunk facing west");
         assert!((3.0..9.0).contains(&closest), "closest {closest:.1} m");
         assert!(top > tree.height + 3.0, "climbed to {top:.1} m");
+    }
+
+    #[test]
+    fn cpu_canopies_have_depth_and_shed_fine_detail_at_distance() {
+        let oak = heroes().trees()[0];
+        let camera = |distance| {
+            Camera::new(
+                &Pose {
+                    e: oak.e + distance,
+                    n: oak.n,
+                    up: oak.crown().0,
+                    yaw: 270.0,
+                    gimbal: 0.0,
+                    ..Pose::default()
+                },
+                161,
+                91,
+            )
+        };
+        let close = camera(13.0);
+        let parts = visible_trees(&close, heroes());
+        assert!(parts.iter().any(|p| p.slope != [0.0; 2]));
+        // A ray between two clusters may miss the leaves. Look across the
+        // centre of this crown for actual overlap, then test depth rejection.
+        let overlap = (65..=95).any(|x| {
+            let d = close.ray(f64::from(x), 45.0);
+            let mut hits = parts
+                .iter()
+                .filter(|p| p.stretch > 0.0)
+                .filter_map(|p| p.sample(&close, d, f64::INFINITY).map(|(t, _)| t))
+                .collect::<Vec<_>>();
+            hits.sort_by(f64::total_cmp);
+            hits.len() >= 2
+                && hits[0] < hits[1]
+                && parts.iter().all(|p| p.sample(&close, d, hits[0]).is_none())
+        });
+        assert!(overlap);
+        let far = visible_trees(&camera(120.0), heroes());
+        assert_eq!(
+            far.len(),
+            2 * heroes().trees().len(),
+            "one trunk and crown per distant oak"
+        );
+        assert!(far.iter().all(|p| p.slope == [0.0; 2]));
     }
 
     #[test]

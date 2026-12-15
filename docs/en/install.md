@@ -2,7 +2,17 @@
 
 [Documentation](README.md) · [Castellano](../instalar.md)
 
-**New Windows installation** · Download `Cometa-Windows-x64.zip` and `Cometa-Windows-x64.zip.sha256` from the [same release](https://github.com/josete734/cometa/releases/latest). Keep their original names. Open PowerShell in the folder containing both files and paste the whole block at once.
+## Windows x64 installer
+
+Download [Cometa-Setup-x64.exe](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe), quit Cometa if running and run Setup. It installs the matching FFmpeg and ONNX Runtime libraries for your user account and adds Cometa to Start. Run Setup again to repair missing files. Uninstall it from Windows Settings under Installed apps.
+
+**Missing component on Windows 11?** The separate `cometa.exe` is for the updater. Use Setup or extract the entire portable ZIP into a new folder. If the problem persists, record the exact missing file name and Windows version. Avoid third-party DLL downloads.
+
+**Microsoft Visual C++ x64** · If the runtime is missing or outdated, Setup asks before downloading it from Microsoft. This step requires internet access and may need administrator approval. Before using the ZIP offline, install [Microsoft Visual C++ x64](https://aka.ms/vc14/vc_redist.x64.exe) on the destination PC.
+
+## Portable option
+
+Download `Cometa-Windows-x64.zip` and `Cometa-Windows-x64.zip.sha256` from the [same release](https://github.com/josete734/cometa/releases/latest). Keep their original names. Open PowerShell in the folder containing both files and paste the whole block at once.
 
 ```powershell
 & {

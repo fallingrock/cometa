@@ -4,8 +4,8 @@ Qué modelos de detección conoce Cometa, de dónde vienen, con qué licencia y 
 
 ## Lo que hay que saber antes
 
-- Desde la 0.8.0, **F2 → Tienda de modelos** ofrece cinco fuentes con diez archivos. Ninguno viene con Cometa: cada uno se descarga al pulsar, desde la última revisión publicada en Hugging Face. **Probar** verifica la ejecución en el equipo y muestra la mediana de tres mediciones. Los pesos y las DLL del motor siguen fuera del ejecutable.
-- Los modelos viven en `models/` junto al ejecutable (`COMETA_MODELS_DIR` cambia la carpeta). `models/manifest.json` está versionado; el repo no tiene ningún `.onnx` (ni las releases los incluyen).
+- En la versión 1.1.1, **F2 → Tienda de modelos** ofrece 15 pesos descargables para cinco familias y tres importaciones ONNX con hash de referencia. Los archivos se descargan al pulsar desde el repositorio de cada publicador. **Probar** ejecuta el modelo en este equipo y muestra la mediana de tres mediciones.
+- Los modelos viven en `models/` junto al ejecutable o en la carpeta de configuración si usas la app de macOS. `COMETA_MODELS_DIR` permite cambiar el destino. El repositorio incluye `models/manifest.json` y las versiones se distribuyen sin pesos.
 - Si el modelo o la DLL de ONNX Runtime no cargan, la app sigue funcionando y no se dibuja ninguna caja. Con la detección activada, el chip de VISIÓN muestra «no disponible: <motivo>»; una tarjeta de modelo con fichero ausente o hash distinto aparece deshabilitada con el motivo en su subtítulo.
 - El motor es ONNX Runtime: DirectML en Windows, con CPU como alternativa si falla; fuera de Windows, solo CPU.
 
@@ -28,9 +28,24 @@ Hay doce entradas y ocho hashes de referencia. Esos hashes sirven para **Importa
 | `tree-photo` | `tree-photo-f0fbefd19.onnx` | classify | 71 especies y otra | 252 | 3 sugerencias | `center_imagenet` | directml, cpu | CC BY-NC 4.0 |
 | `leaf-photo` | `leaf-photo-6f742c5f3.onnx` | classify | 38 combinaciones de cultivo y estado | 224 | 3 sugerencias | `center_imagenet` | directml, cpu | Sin licencia declarada |
 
+### Variantes de YOLO26
+
+Cada botón representa un archivo descargable. Las cifras son tamaños aproximados en MB decimales. El tamaño en disco no predice la velocidad de inferencia. Las claves originales `n`, `s`, `m`, `l` y `x` conservan su significado para las instalaciones anteriores.
+
+| Tamaño | FP16 | FP32 | Repositorio de ONNX Community |
+|---|---|---|---|
+| N | 5,0 · `n` | 9,9 · `n-fp32` | [YOLO26n FP32](https://huggingface.co/onnx-community/yolo26n-ONNX/tree/main/onnx) |
+| S | 19,2 · `s-fp16` | 38,2 · `s` | [YOLO26s](https://huggingface.co/onnx-community/yolo26s-ONNX/tree/main/onnx) |
+| M | 41,0 · `m-fp16` | 81,9 · `m` | [YOLO26m](https://huggingface.co/onnx-community/yolo26m-ONNX/tree/main/onnx) |
+| L | 49,8 · `l-fp16` | 99,6 · `l` | [YOLO26l](https://huggingface.co/onnx-community/yolo26l-ONNX/tree/main/onnx) |
+| X | 111,7 · `x-fp16` | 223,2 · `x` | [YOLO26x](https://huggingface.co/onnx-community/yolo26x-ONNX/tree/main/onnx) |
+
+N FP16 conserva el [archivo de flotek](https://huggingface.co/flotek/yolo26n-onnx) con salida de seis columnas. Los otros nueve proceden de ONNX Community. Los archivos `onnx/model.onnx` y `onnx/model_fp16.onnx` reciben RGB de 640 × 640 y devuelven `logits` de 300 × 80 y `pred_boxes` de 300 × 4 por imagen. La precisión de los pesos no cambia el tipo float32 de la entrada y las salidas.
+
+En **Vigilancia**, Cometa agrupa el resultado COCO en persona (0), vehículo (1–8) y animal (14–23). Para comprobar la compatibilidad de las cinco variantes nuevas se verificaron tamaño, SHA-256, entrada, salidas y detección de un animal en la imagen de bisontes del ejemplo con ONNX Runtime 1.32.0 en CPU. Esta prueba no mide precisión en vuelo ni identifica especies.
+
 ### Disponibilidad y modos
 
-- **Vigilancia** usa YOLO26 en cinco tamaños: n de [flotek](https://huggingface.co/flotek/yolo26n-onnx) (5 MB) y s, m, l y x de [onnx-community](https://huggingface.co/onnx-community/yolo26s-ONNX) (38, 82, 100 y 223 MB). Los de onnx-community tienen una salida de tipo DETR con 300 consultas que Cometa decodifica y deduplica. La salida COCO se agrupa en persona (0), vehículo (1–8) y animal (14–23). El resto se descarta. La prueba del capítulo de bisontes reconoce la categoría animal en CPU y DirectML. No mide precisión ni identifica la especie.
 - **BAMBI**. El hash corresponde a una copia térmica experimental de 40 934 604 bytes. No acredita rendimiento con la cámara RGB.
 - **Incendio** usa [Fire & Smoke](https://huggingface.co/DarshanM0di/fireandsmoke). Su exportación ONNX indica AGPL-3.0 y el repositorio de origen indica MIT. M1 queda como opción externa sin pesos verificados.
 - **Censo** usa [DeepForest](https://huggingface.co/lambdaz2404/aerial-tree-detection-and-counting-deepforest) para localizar posibles copas. La prueba sobre una imagen calcula el verdor relativo (ExG) por recuadro. La iluminación y las sombras alteran ese valor.
@@ -91,7 +106,7 @@ La exportación nativa `RFDETRMedium().export()` de rfdetr 1.9 deja dos salidas 
 ## Cómo busca Cometa los modelos
 
 1. Cometa lee `models/manifest.json` o `COMETA_MANIFEST` si existe. El catálogo incorporado aporta las fichas que falten y completa hashes antiguos de archivos conocidos. Si el manifest es inválido, se usa el incorporado y se muestra un aviso.
-2. Las fichas de las cinco descargas siempre provienen del ejecutable. Cada descarga y **Buscar actualización** consultan la última revisión publicada en Hugging Face y guardan en `<id>.weights.json` la revisión y el SHA-256 verificados. La importación comprueba el SHA-256 antes de copiar y antes de publicar el archivo definitivo.
+2. Las fichas de las cinco familias descargables siempre provienen del ejecutable. Cada descarga y **Buscar actualización** consultan la última revisión publicada en Hugging Face y guardan en `<id>.weights.json` la revisión y el SHA-256 verificados. La importación comprueba el SHA-256 antes de copiar y antes de publicar el archivo definitivo.
 3. Se validan tarea, formato, nombre, existencia, tamaño y hash cuando corresponda. Sin selección explícita se busca el modelo heredado disponible o el predeterminado del catálogo y, en su defecto, el primero disponible.
 
 ## Añade tu modelo
@@ -117,7 +132,7 @@ Añadir una entrada al manifest no requiere recompilar: copia el `.onnx` a `mode
 
 Un campo desconocido es un **error de parseo** (a propósito: mejor fallar que cargar con el preproceso equivocado). También es error un manifest vacío, un `id` duplicado, `imgsz` 0 o un `detect` sin clases.
 
-El motor pasa un único tensor RGB de forma `[1, 3, alto, ancho]` por posición. Los modelos de seis columnas deben incluir el filtrado de cajas en el grafo. DeepForest necesita el adaptador de dos salidas. Los clasificadores usan un recorte central, normalización ImageNet y una salida `[1, clases]`. La tienda solo ofrece las descargas incluidas en la aplicación.
+El motor pasa un único tensor RGB de forma `[1, 3, alto, ancho]` por posición. Los modelos de seis columnas deben incluir el filtrado de cajas en el grafo. DeepForest necesita el adaptador de dos salidas. Los clasificadores usan un recorte central, normalización ImageNet y una salida `[1, clases]`. La tienda muestra también las entradas locales compatibles que ya estén instaladas. Solo se ofrecen descargas desde los repositorios declarados en la aplicación.
 
 Calcular el SHA-256 (en minúsculas; la comparación ignora mayúsculas):
 
@@ -138,7 +153,7 @@ La licencia del código no basta: los pesos heredan la de su origen.
 
 | Origen | Licencia | Consecuencia |
 |---|---|---|
-| YOLO26 / Ultralytics (los cinco tamaños de la tienda, M1 y `yolo26m-bambi`) | AGPL-3.0; Ultralytics indica que cubre también los modelos que produce su entrenamiento | Incluir un peso así en un repo con otra licencia plantea un conflicto de licencias que no está resuelto aquí |
+| YOLO26 / Ultralytics (los diez pesos de la tienda, M1 y `yolo26m-bambi`) | AGPL-3.0; Ultralytics indica que cubre también los modelos que produce su entrenamiento | Incluir un peso así en un repo con otra licencia plantea un conflicto de licencias que no está resuelto aquí |
 | MegaDetector V6 MIT | MIT | Sin restricciones relevantes |
 | DroneMegaDetector RF-DETR | [MIT según el proyecto](https://github.com/ConservationDronesAI/DroneMegaDetector) | Revisar las condiciones del artefacto específico antes de redistribuirlo |
 

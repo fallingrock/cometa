@@ -92,17 +92,42 @@ fn install(dir: &Path, spec: &ModelSpec, mut input: impl Read) -> Result<(), Str
     result
 }
 
+fn import_catalog() -> &'static [ModelSpec] {
+    static IMPORTS: std::sync::OnceLock<Vec<ModelSpec>> = std::sync::OnceLock::new();
+    IMPORTS.get_or_init(|| {
+        manifest::builtin_manifest()
+            .models
+            .into_iter()
+            .filter(|s| s.sha256.is_some())
+            .collect()
+    })
+}
+
+/// A custom manifest must not advertise an import for a different file.
+pub fn can_import(spec: &ModelSpec) -> bool {
+    import_catalog()
+        .iter()
+        .any(|s| s.id == spec.id && s.file == spec.file && s.sha256 == spec.sha256)
+}
+
 pub fn import(path: &Path) -> Result<String, String> {
+    import_for(path, None)
+}
+
+/// A model-specific import must match that card before publishing anything.
+pub fn import_for(path: &Path, expected: Option<&str>) -> Result<String, String> {
     let hash = manifest::sha256_file(path).ok_or("No se pudo leer el modelo")?;
-    let spec = manifest::builtin_manifest()
-        .models
-        .into_iter()
+    let spec = import_catalog()
+        .iter()
         .find(|s| s.sha256.as_ref() == Some(&hash))
         .ok_or("El SHA-256 no corresponde a un modelo del catálogo")?;
+    if expected.is_some_and(|id| id != spec.id) {
+        return Err("El archivo corresponde a otro modelo.".into());
+    }
     let source = std::fs::File::open(path).map_err(|e| e.to_string())?;
-    install(&manifest::models_dir(), &spec, source)?;
-    select_import(&manifest::models_dir(), &spec)?;
-    Ok(spec.id)
+    install(&manifest::models_dir(), spec, source)?;
+    select_import(&manifest::models_dir(), spec)?;
+    Ok(spec.id.clone())
 }
 
 /// Inference test on a reference frame or a user-selected image. The test

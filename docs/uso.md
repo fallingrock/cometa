@@ -2,7 +2,7 @@
 
 Las capturas originales corresponden a una versión anterior de Cometa. La [guía de campo](field-preview.md#guía-de-campo) muestra la interfaz actual. El menú ocupa la ventana completa.
 
-Cometa usa el idioma del sistema al arrancar. Si no está disponible, se abre en inglés. Puedes guardar otro idioma en **F6 → Sistema → Idioma** o al pie del menú **M**. Elige **Sistema** para volver a usar el idioma del dispositivo.
+Cometa usa el idioma del sistema al arrancar. Si no está disponible, se abre en inglés. Puedes guardar otro idioma en **F7 → Sistema → Idioma** o al pie del menú **M**. Elige **Sistema** para volver a usar el idioma del dispositivo.
 
 Cometa arranca en **SEGURO** y espera a que lo armes en cada sesión. La excepción es `--demo`, que simula una sesión sin dron.
 
@@ -83,9 +83,9 @@ Se abre con **M** o con el botón MENÚ, o directamente en una pestaña con F1�
 | OPERAR | Visión | F2 |
 | REVISAR | Registro | F3 |
 | REVISAR | Misiones (antes Replay) | F4 |
-| SISTEMA | Mando | F5 |
-| SISTEMA | Ajustes | F6 |
-| SISTEMA | Asistente | F7 |
+| CONTROLES | Mando | F5 |
+| CONTROLES | Asistente | F6 |
+| CONTROLES | Ajustes | F7 |
 
 La cabecera y **Cerrar** permanecen visibles mientras desplazas el contenido. Con el mando, usa la cruceta hacia arriba o abajo para cambiar de pestaña y hacia la izquierda para cerrar el menú.
 
@@ -152,7 +152,7 @@ La asignación refleja el modo elegido y el enlace activo. En modo 1, el enlace 
 
 Muestra «Mando conectado · <nombre del mando>» o «Sin mando», la lista de mandos conectados cuando hay más de uno (**USAR ESTE** elige con cuál volar), el perfil del mando activo con **CONFIGURAR**, un bloque plegable de diagnóstico y la asignación de botones. Recuerda que en SEGURO los sticks no se envían. Avisa de que los botones traseros de la Legion Go (Y1 a Y3, M2, M3) y la rueda no llegan por XInput. En Windows avisa «MANDO MUDO» si los sticks se mueven por HID pero XInput llega a cero, y si Steam está abierto muestra un recuadro con **CERRAR STEAM**. Legion Space no se detecta.
 
-### Ajustes (F6)
+### Ajustes (F7)
 
 ![Pestaña Ajustes](img/ajustes.jpg)
 
@@ -163,9 +163,10 @@ Muestra «Mando conectado · <nombre del mando>» o «Sin mando», la lista de m
 | **Vuelo** | Perfiles, ganancia, expo, zona muerta, modo de sticks e inversión de ejes |
 | **Seguridad** | Batería, geocerca, GPS, modo seguro y posición del piloto |
 | **Vídeo** | HUD, grabación, telemetría CSV y fuente de vídeo si se inició con `--demo` |
+| **Práctica** | Simulador, controles y calidad gráfica |
 | **Enlaces** | Puerto serie ELRS/CRSF y capturadora HDMI |
-| **Sistema** | Actualizaciones, Acerca de, diagnóstico, novedades y licencias |
 | **Atajos** | Teclado, cruceta y controles de sesión para salir o abrir la carpeta de registros |
+| **Sistema** | Actualizaciones, Acerca de, diagnóstico, novedades y licencias |
 
 Valores por defecto de **Seguridad** (los rangos son los que admite el menú):
 
@@ -189,7 +190,7 @@ La geocerca solo **registra** el aviso salvo que actives «Descender fuera de la
 
 **Acerca de** muestra versión y entorno, y ofrece **COPIAR DIAGNÓSTICO**, **CARPETA DE DATOS**, las novedades de cada versión y las licencias, todo sin conexión.
 
-### Asistente (F7)
+### Asistente (F6)
 
 ![Selección de proveedor local y servicios externos del Asistente](img/asistente.jpg)
 
@@ -257,7 +258,7 @@ Un mando que Cometa no reconoce, o una radio EdgeTX o Radiomaster en modo joysti
 
 ## Grabar y hacer fotos
 
-- **REC** (botón, tecla R o botón X del mando) graba el flujo HEVC original en `vuelo-<fecha>-<hora>.hevc` en los enlaces compatibles. Si el nombre ya está ocupado, se añade un sufijo como `-1` para separar las grabaciones. En **F6 → Vídeo** puedes activar la [grabación doble](flight-review.md#revisar-un-vuelo-grabado) antes de empezar.
+- **REC** (botón, tecla R o botón X del mando) graba el flujo HEVC original en `vuelo-<fecha>-<hora>.hevc` en los enlaces compatibles. Si el nombre ya está ocupado, se añade un sufijo como `-1` para separar las grabaciones. En **F7 → Vídeo** puedes activar la [grabación doble](flight-review.md#revisar-un-vuelo-grabado) antes de empezar.
 - Al parar, el vídeo se convierte a `.mp4` sin recodificar y el `.hevc` se conserva. Si paras con los motores en marcha, la conversión se difiere hasta aterrizar o cerrar («Grabación detenida · MP4 al aterrizar»). Para el MP4 se asumen 30 fps.
 - **FOTO** (botón, P o A) guarda un PNG `foto-<fecha>-<hora>-<ms>.png` (p. ej. `foto-20261211-153012-481.png`). Si no consigue el fotograma nativo, usa el de pantalla y lo avisa.
 - Con una capturadora HDMI, **FOTO** guarda la imagen y **REC** inicia la [grabación doble](field-preview.md#hud-y-grabación-doble). Los MP4 limpio y con HUD comparten los tiempos de `timeline.jsonl`. En la demo REC solo simula el estado.

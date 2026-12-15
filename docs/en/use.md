@@ -2,7 +2,7 @@
 
 [Documentation](README.md) · [Castellano](../uso.md)
 
-Cometa follows your system language at startup and uses English if that language is unavailable. To save a different language, open **F6 → System → Language** or use the selector at the bottom of the **M** menu. Choose **System** to follow your device again.
+Cometa follows your system language at startup and uses English if that language is unavailable. To save a different language, open **F7 → System → Language** or use the selector at the bottom of the **M** menu. Choose **System** to follow your device again.
 
 The screenshots show an older Spanish interface. The [field guide](../field-preview.md) covers the viewer and cockpit views, the model store, offline maps and the minimap.
 
@@ -28,8 +28,8 @@ The bottom strip pairs each reading with its unit and shows a dash for missing v
 | **F3** | Events and errors (**Log**) |
 | **F4** | **Missions**: history, maps and charts |
 | **F5** | Controller status and input (**Controller**) |
-| **F6** | **Settings** |
-| **F7** | **Assistant** |
+| **F6** | **Assistant** |
+| **F7** | **Settings** |
 | **H** | Toggle heading tape and artificial horizon; in F8, also the minimap and the other indicators |
 | **P** / **R** | Photo / start or stop recording when supported |
 | **F8** | Switch between the Viewer and the Cockpit; the viewer shows video with a configurable HUD and minimap |
@@ -40,16 +40,17 @@ For connection controls, gamepad mappings and flight commands, see the [detailed
 
 ## Find a setting
 
-Open **Settings** (F6). Type one or more words to search all categories, in any order and with or without accents. For example, `version diagnostics` finds **About**. Select **Clear** to clear the search or choose a category to go there directly.
+Open **Settings** (F7). Type one or more words to search all categories, in any order and with or without accents. For example, `version diagnostics` finds **About**. Select **Clear** to clear the search or choose a category to go there directly.
 
 | Category | Controls |
 |---|---|
 | **Flight** | Profiles, stick response, mode and axis inversion |
 | **Safety** | Battery, geofence, GPS, video-only mode, pilot position and the drone's last position |
 | **Video** | HUD, recording, CSV telemetry and the demo video source in demo mode |
+| **Practice** | Simulator, controls and graphics quality |
 | **Links** | ELRS serial link and HDMI capture |
-| **System** | Updates, version, diagnostics, release notes and licenses |
 | **Shortcuts** | Keyboard, D-pad and session actions |
+| **System** | Updates, version, diagnostics, release notes and licenses |
 
 ![Settings showing flight profiles and stick response controls](../img/ajustes.jpg)
 
@@ -65,7 +66,7 @@ With several controllers connected, choose the one that flies with **USE THIS ON
 
 Where the link supports it, **Record** starts HEVC recording and **Stop** ends it. Cometa remuxes the recording to MP4. **Photo** saves a still. To capture telemetry, enable **CSV telemetry** in **Settings › Video**. If the flight list is empty, **Configure CSV** takes you there.
 
-With an HDMI input, **R** or controller **X** captures clean and annotated video with a shared timeline. For native HEVC, enable **Dual recording** under **F6 → Video** to add the two copies while keeping the original. [Recording formats and timing](../field-preview.md#set-up-the-hud-and-record).
+With an HDMI input, **R** or controller **X** captures clean and annotated video with a shared timeline. For native HEVC, enable **Dual recording** under **F7 → Video** to add the two copies while keeping the original. [Recording formats and timing](../field-preview.md#set-up-the-hud-and-record).
 
 **F4 → Missions** shows session history, photographs, HiDPI offline vector maps (up to **House · z15** for the visible area), 1K–8K stitched WMS orthophotos (JPEG/PNG, exportable and deletable from **Saved maps**), and local PDF (with sharpest WMS or offline vector fallback) and GeoJSON exports. You can download the whole of Spain or the visible area for use without a connection. [Coverage and data locations](../field-preview.md#review-a-mission-offline).
 
@@ -87,7 +88,7 @@ For YOLO26, choose a size from n (5 MB) to x (223 MB). The **This device** line 
 
 ## Assistant
 
-**Assistant** (F7) separates Ollama on this computer from external services. Choosing an external provider and sending a question shares session context, including approximate location and recent sightings, with that provider. The assistant can answer questions about the session. It has no flight controls.
+**Assistant** (F6) separates Ollama on this computer from external services. Choosing an external provider and sending a question shares session context, including approximate location and recent sightings, with that provider. The assistant can answer questions about the session. It has no flight controls.
 
 ## Troubleshooting
 

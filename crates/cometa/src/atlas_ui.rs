@@ -63,6 +63,10 @@ pub(crate) struct ReplayCursor {
 }
 
 impl ReplayCursor {
+    fn center_button(self, ui: &mut Ui) -> bool {
+        let label = format!("{} · {}", t("Centrar"), mission::dt_text_ms(self.elapsed));
+        widgets::pill_button(ui, &label, Kind::Normal, true).clicked()
+    }
     pub(crate) fn paint(self, painter: &egui::Painter, rect: Rect, center: Point, span: f64) {
         let scale = rect.width() as f64 / span.max(1.);
         let p = rect.center()
@@ -166,70 +170,21 @@ impl Center {
         let Some(cursor) = self.replay_cursor() else {
             return false;
         };
-        self.map.frame_area = None;
-        self.map.frame_track = false;
-        self.map.location = None;
-        self.map.center = cursor.projected;
-        self.map.span = self.map.span.clamp(60., 800.);
+        self.map.center_on(cursor);
         true
     }
 
-    /// One clock shared by the player, charts and both map views.
-    pub(crate) fn replay_controls(&mut self, ui: &mut Ui) {
-        let Some(m) = self.recording() else { return };
-        let duration = m.playback_duration();
-        let compact = ui.available_width() < 500.;
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().interact_size.y = CONTROL_H_SM;
-            ui.label(RichText::new(t("Reproductor")).font(medium(FONT_BODY)));
-            ui.label(
-                RichText::new(mission::dt_text_ms(self.cursor_s))
-                    .font(mono(FONT_BODY))
-                    .color(ACCENT),
-            );
-            // A gap must not move the slider underneath a finger during a drag.
-            let located = self.replay_cursor().is_some();
-            if widgets::touch(
-                ui,
-                Vec2::new(116., CONTROL_H_SM),
-                if located { "Centrar" } else { "Sin GPS" },
-                "",
-                Kind::Normal,
-                FONT_BODY,
-                0.,
-                located,
-            )
-            .clicked()
-            {
-                self.center_replay_cursor();
-            }
-            if duration > 0. && !compact {
-                self.replay_slider(ui, duration);
-            }
-        });
-        if duration > 0. && compact {
-            self.replay_slider(ui, duration);
+    /// The map is read-only with respect to the review clock. Only offer
+    /// centering when the selected instant has an actual location.
+    pub(crate) fn center_button(&mut self, ui: &mut Ui) {
+        let Some(cursor) = self.replay_cursor() else {
+            return;
+        };
+        if cursor.center_button(ui) {
+            self.center_replay_cursor();
         }
     }
 
-    fn replay_slider(&mut self, ui: &mut Ui, duration: f64) {
-        ui.scope(|ui| {
-            ui.spacing_mut().slider_width = ui.available_width().max(48.);
-            ui.spacing_mut().interact_size.y = CONTROL_H_SM;
-            let mut at = self.cursor_s;
-            if ui
-                .add(
-                    egui::Slider::new(&mut at, 0.0..=duration)
-                        .show_value(false)
-                        .smart_aim(false),
-                )
-                .changed()
-            {
-                self.cursor_s = at;
-                ui.ctx().request_repaint();
-            }
-        });
-    }
     pub fn clear_selection(&mut self) {
         self.following = false;
         self.chosen = None;
@@ -508,7 +463,6 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) -> bool {
     match center.page {
         Page::Charts => false,
         Page::Map => {
-            center.replay_controls(ui);
             let cursor = center.replay_cursor();
             let selected = if center.following {
                 app.journal.live.as_ref()
@@ -565,6 +519,14 @@ pub struct Map {
     marks: Vec<(Point, String, egui::Color32)>,
 }
 impl Map {
+    fn center_on(&mut self, cursor: ReplayCursor) {
+        self.frame_area = None;
+        self.frame_track = false;
+        self.location = None;
+        self.center = cursor.projected;
+        self.span = self.span.clamp(60., 800.);
+    }
+
     fn new() -> Self {
         let root = cred::config_dir().join("maps");
         let cache = atlas::list(&root);
@@ -754,9 +716,12 @@ impl Map {
         cursor: Option<ReplayCursor>,
     ) -> (bool, bool) {
         let revised = self.poll(ui);
-        let open_studio = self.toolbar(ui, m);
-        let height =
-            responsive_map_height(ui.available_width(), ui.available_height(), self.wms_open);
+        let open_studio = self.toolbar(ui, m, cursor);
+        let height = responsive_map_height(
+            ui.available_width(),
+            ui.clip_rect().bottom() - ui.next_widget_position().y,
+            self.wms_open,
+        );
         let map = self.draw(ui, m, height, true);
         if let Some(cursor) = cursor {
             cursor.paint(&ui.painter_at(map.rect), map.rect, self.center, self.span);
@@ -784,7 +749,7 @@ impl Map {
         (revised, open_studio)
     }
     /// Zoom, encuadre y acciones rápidas sobre el mapa activo.
-    fn toolbar(&mut self, ui: &mut Ui, m: Option<&Mission>) -> bool {
+    fn toolbar(&mut self, ui: &mut Ui, m: Option<&Mission>, cursor: Option<ReplayCursor>) -> bool {
         let mut open_studio = false;
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().interact_size.y = CONTROL_H_SM;
@@ -801,6 +766,11 @@ impl Map {
             if let Some(m) = m.filter(|m| report::bounds(m).is_some()) {
                 if widgets::toolbar_button(ui, "Encuadrar ruta", Kind::Normal, true).clicked() {
                     self.fit(m);
+                }
+            }
+            if let Some(cursor) = cursor {
+                if cursor.center_button(ui) {
+                    self.center_on(cursor);
                 }
             }
             ui.separator();
@@ -1368,9 +1338,9 @@ fn responsive_map_height(avail_width: f32, avail_height: f32, wms_open: bool) ->
     let max_h = if wms_open {
         (avail_height * 0.34).clamp(195., 420.)
     } else {
-        (avail_height * 0.56).clamp(220., 680.)
+        (avail_height - 112.).clamp(195., 1080.)
     };
-    (avail_width * 0.34).clamp(195., max_h)
+    (avail_width * 0.65).clamp(195., max_h)
 }
 
 fn planned_sheet(
@@ -1569,7 +1539,7 @@ mod tests {
     }
 
     #[test]
-    fn replay_map_touch_controls_and_clock_work_at_compact_and_full_width() {
+    fn map_can_center_without_a_second_player_or_changing_the_clock() {
         for width in [310., 900.] {
             let mut center = replay_map();
             let ctx = egui::Context::default();
@@ -1581,7 +1551,7 @@ mod tests {
                     ..Default::default()
                 };
                 let mut out = ctx.run_ui(input, |ui| {
-                    center.replay_controls(ui);
+                    center.center_button(ui);
                     let map = Rect::from_min_size(Pos2::new(0., 180.), Vec2::new(width, 200.));
                     if let Some(cursor) = center.replay_cursor() {
                         cursor.paint(&ui.painter_at(map), map, center.map.center, center.map.span);
@@ -1611,7 +1581,7 @@ mod tests {
             let labels = frame(&mut center, vec![]);
             let button = labels
                 .iter()
-                .find(|(text, _)| text == t("Centrar"))
+                .find(|(text, _)| text.starts_with(t("Centrar")))
                 .unwrap()
                 .1;
             let labels = click(&mut center, button.center());
@@ -1619,20 +1589,10 @@ mod tests {
             assert!(labels
                 .iter()
                 .any(|(s, rect)| s == "00:01" && rect.top() > 180.));
-            let y = if width < 500. {
-                button.center().y + CONTROL_H_SM + 3.
-            } else {
-                button.center().y
-            };
-            click(&mut center, Pos2::new(width * 0.75, y));
-            assert!(
-                center.cursor_s > 4. && center.cursor_s < 12.,
-                "at {width}: {}",
-                center.cursor_s
-            );
-            let labels = frame(&mut center, vec![]);
-            assert!(labels.iter().any(|(s, _)| s == t("Sin GPS")));
-            assert!(labels.iter().all(|(_, rect)| rect.top() < 180.));
+            assert_eq!(center.cursor_s, 1.);
+            assert!(labels.iter().all(|(s, _)| s != t("Reproductor")));
+            center.cursor_s = 8.;
+            assert!(frame(&mut center, vec![]).is_empty());
         }
     }
 
@@ -2132,10 +2092,10 @@ mod tests {
     #[test]
     fn responsive_map_height_adapts_768p_and_4k() {
         let low = responsive_map_height(980., 540., false);
-        assert!((195.0..=303.0).contains(&low));
+        assert_eq!(low, 428.);
         let wms_1080 = responsive_map_height(1550., 960., true);
         assert!((wms_1080 - 326.4).abs() < 0.5);
         let uhd = responsive_map_height(3400., 1600., false);
-        assert!((uhd - 680.).abs() < 0.01);
+        assert_eq!(uhd, 1080.);
     }
 }

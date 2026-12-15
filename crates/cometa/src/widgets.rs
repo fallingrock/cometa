@@ -314,10 +314,8 @@ pub fn nav_item(
     let p = ui.painter_at(rect);
     let active = resp.hovered() || resp.has_focus();
     let fg = if selected || active { TXT } else { MUT };
-    let bg = if resp.is_pointer_button_down_on() {
+    let bg = if resp.is_pointer_button_down_on() || selected {
         G4
-    } else if selected {
-        ACCENT_BG
     } else if active {
         G3
     } else {
@@ -329,7 +327,7 @@ pub fn nav_item(
             rect.left_center() + Vec2::new(1.5, 0.0),
             Vec2::new(3.0, 20.0),
         );
-        p.rect_filled(marker, CornerRadius::same(RADIUS_SM), ACCENT);
+        p.rect_filled(marker, CornerRadius::same(RADIUS_SM), GRN);
     }
     if resp.has_focus() {
         p.rect_stroke(
@@ -343,8 +341,8 @@ pub fn nav_item(
         &p,
         symbol,
         rect.left_center() + Vec2::new(20.0, 0.0),
-        17.0,
-        fg,
+        18.0,
+        if selected { GRN } else { fg },
     );
     // El título se elide contra el ancho del atajo: una etiqueta larga de DE/RU
     // nunca entra en zona del atajo «F5».
@@ -352,7 +350,18 @@ pub fn nav_item(
         .layout_no_wrap(shortcut.to_string(), mono(FONT_LABEL), MUT)
         .size()
         .x;
-    let title_max = (rect.width() - 37.0 - shortcut_w - 16.0).max(24.0);
+    let title_max = (rect.width() - 37.0 - shortcut_w - 24.0).max(24.0);
+    let key_rect = Rect::from_center_size(
+        rect.right_center() - Vec2::new(12. + shortcut_w / 2., 0.),
+        Vec2::new(shortcut_w + 10., 19.),
+    );
+    p.rect(
+        key_rect,
+        CornerRadius::same(RADIUS),
+        if selected { G3 } else { G0 },
+        Stroke::new(1., if selected { EDGE } else { G2 }),
+        StrokeKind::Inside,
+    );
     p.text(
         rect.left_center() + Vec2::new(37.0, 0.0),
         Align2::LEFT_CENTER,
@@ -365,8 +374,8 @@ pub fn nav_item(
         fg,
     );
     p.text(
-        rect.right_center() - Vec2::new(9.0, 0.0),
-        Align2::RIGHT_CENTER,
+        key_rect.center(),
+        Align2::CENTER_CENTER,
         shortcut,
         mono(FONT_LABEL),
         if selected { TXT } else { DIM },
@@ -1313,7 +1322,7 @@ pub fn sub_tabs<T: Copy + PartialEq>(ui: &mut Ui, items: &[(&str, T)], active: T
                 if *value == active {
                     head(FONT_BODY)
                 } else {
-                    medium(FONT_SMALL)
+                    medium(FONT_BODY)
                 }
             })
             .collect();
@@ -1366,27 +1375,61 @@ pub fn sub_tabs<T: Copy + PartialEq>(ui: &mut Ui, items: &[(&str, T)], active: T
             let clicked = resp.clicked();
             let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
             let p = ui.painter_at(rect);
-            if selected || hovered || focused {
-                p.rect_filled(rect, CornerRadius::same(RADIUS), G4);
+            if hovered || focused {
+                p.rect_filled(rect.shrink(2.), CornerRadius::same(RADIUS), G4);
             }
-            let shown = elide(ui, text, &fonts[i], (w - 20.0).max(12.0));
+            let glyph = match *label {
+                "Historial" => "clock",
+                "Mapa" => "globe",
+                "Reproductor" => "play",
+                "Gráficas" => "replay",
+                "En directo" => "vision",
+                "Tienda de modelos" => "layers",
+                "Vuelo" => "plane",
+                "Seguridad" => "lock",
+                "Vídeo" => "camera",
+                "Práctica" => "pad",
+                "Enlaces" => "link",
+                "Atajos" => "menu",
+                "Sistema" => "settings",
+                _ => "",
+            };
+            let ink = if selected || focused { TXT } else { MUT };
+            let fits = natural[i] + 15. < w && !glyph.is_empty();
+            let lead = if fits { 23. } else { 0. };
+            let shown = elide(ui, text, &fonts[i], (w - lead - 12.).max(12.));
             let tooltip = shown != text;
+            let block = natural[i] - 24. + lead;
+            if fits {
+                icon(
+                    &p,
+                    glyph,
+                    rect.center() - Vec2::new(block * 0.5 - 8., 0.),
+                    16.,
+                    if selected { GRN } else { MUT },
+                );
+            }
             p.text(
-                rect.center(),
+                rect.center() + Vec2::new(lead * 0.5, 0.),
                 Align2::CENTER_CENTER,
                 shown,
                 fonts[i].clone(),
-                if selected { ACCENT } else { MUT },
+                ink,
             );
+            let base = rect.bottom() - 1.;
             p.hline(
-                rect.x_range(),
-                rect.bottom() - 1.0,
-                if selected {
-                    Stroke::new(2.0, ACCENT)
-                } else {
-                    Stroke::new(1.0, G2)
-                },
+                rect.left()..=rect.right() + SPACE_1,
+                base,
+                Stroke::new(1., G2),
             );
+            if selected {
+                let half = ((block + 20.) * 0.5).min(w * 0.5);
+                p.hline(
+                    (rect.center().x - half)..=(rect.center().x + half),
+                    base,
+                    Stroke::new(2., GRN),
+                );
+            }
             let resp = if tooltip {
                 resp.on_hover_text(text)
             } else {
@@ -1442,7 +1485,11 @@ pub fn pill_button_sized(
     let label_localized = crate::i18n::render(label);
     let label = label_localized.as_ref();
     let enabled = enabled && ui.is_enabled();
-    let font = head(FONT_BODY);
+    let font = if matches!(kind, Kind::Normal | Kind::Ghost) {
+        medium(FONT_BODY)
+    } else {
+        head(FONT_BODY)
+    };
     let text_w = ui
         .painter()
         .layout_no_wrap(label.to_string(), font.clone(), TXT)
@@ -1477,7 +1524,17 @@ pub fn pill_button_sized(
     } else {
         State::Rest
     };
-    let (fill, line, fg, _) = look(kind, state);
+    // Keep the high-contrast frame for safety and focus. Repeated toolbar
+    // actions use less ink than the primary action or the active selection.
+    let (fill, line, fg) = match (kind, state) {
+        (Kind::Ghost, State::Rest) => (Color32::TRANSPARENT, Color32::TRANSPARENT, MUT),
+        (Kind::Normal, State::Rest) => (G4, G2, TXT),
+        (Kind::Selected, State::Rest) => (ACCENT_BG, LINE, TXT),
+        _ => {
+            let (fill, line, fg, _) = look(kind, state);
+            (fill, line, fg)
+        }
+    };
     let focus = resp.has_focus();
     ui.painter_at(rect).rect(
         rect,

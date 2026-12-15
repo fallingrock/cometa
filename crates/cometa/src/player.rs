@@ -79,6 +79,7 @@ impl Worker {
 pub struct MissionPlayer {
     identity: Option<(String, u64)>,
     inspector: inspector::Inspector,
+    details: Option<bool>,
     edit: Option<clock::Edit>,
     playing: bool,
     speed_index: usize,
@@ -156,6 +157,7 @@ impl MissionPlayer {
             self.suspend();
             self.identity = Some((mission.id.clone(), revision));
             self.inspector.reset();
+            self.details = None;
             self.hud = false;
         }
     }
@@ -350,18 +352,31 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
         .map_or(p.hud, |(clip, track)| {
             clip.hud.as_ref().is_some_and(|h| h.path == track.path)
         });
+    let default_details = ui.available_width() >= 880. || p.inspector.expanded();
     ui.horizontal(|ui| {
         if center.following {
             widgets::chip(ui, "En directo", Tone::Ok, 22., mono(FONT_LABEL));
         }
         let max_width =
-            (ui.available_width() - if m.videos.is_empty() { 0. } else { 220. }).max(72.);
+            (ui.available_width() - if m.videos.is_empty() { 0. } else { 326. }).max(72.);
         ui.label(
             RichText::new(elide(ui, &m.title(), &head(FONT_BODY), max_width)).font(head(FONT_BODY)),
         )
         .on_hover_text(m.title());
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if !m.videos.is_empty() {
+                let show = p.details.unwrap_or(default_details);
+                if widgets::pill_button(
+                    ui,
+                    if show { "Ampliar vídeo" } else { "Detalles" },
+                    Kind::Normal,
+                    true,
+                )
+                .clicked()
+                {
+                    p.details = Some(!show);
+                }
+                ui.separator();
                 for (label, hud) in [("HUD", true), ("Limpia", false)] {
                     let available = m.videos.iter().any(|clip| {
                         let track = if hud { &clip.hud } else { &clip.clean };
@@ -387,24 +402,117 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
     });
 
     let width = ui.available_width();
-    let height = if m.videos.is_empty() {
-        70.
-    } else {
-        // Reserve room for the values below their labels at 960 x 600.
-        // The live journal does not have the timeline and export controls.
-        let controls = if center.following {
-            418.
-        } else if p.inspector.expanded() {
-            480.
-        } else {
-            468.
-        };
-        let max_h = (ui.ctx().content_rect().height() - controls).clamp(132., 480.);
-        (width * 9. / 16.).min(max_h)
+    let show_details = m.videos.is_empty() || p.details.unwrap_or(default_details);
+    let room = ui.clip_rect().bottom() - ui.next_widget_position().y;
+    let (video_w, side_w) = split_widths(width, show_details);
+    let height = (room - SPACE_2).max(270.);
+    let (area, _) = ui.allocate_exact_size(Vec2::new(width, height), egui::Sense::hover());
+    let mut column = |bounds| {
+        let mut column = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(bounds)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        column.shrink_clip_rect(bounds);
+        column
     };
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), egui::Sense::hover());
+    let left = Rect::from_min_size(area.min, Vec2::new(video_w, height));
+    let mut stage = column(left);
+    let mut rail = column(Rect::from_min_size(
+        area.right_top() - Vec2::new(side_w, 0.),
+        Vec2::new(side_w, height),
+    ));
+    // Keep the entire transport visible even at the minimum window size.
+    let video_h = (height - 2. * CONTROL_H_SM - 2. * SPACE_1).max(128.);
+    let (rect, _) = stage.allocate_exact_size(Vec2::new(video_w, video_h), egui::Sense::hover());
+    transport(&mut stage, p, time, dur, m);
+    let mut panel = |ui: &mut Ui| {
+        let mut displayed_warning = None;
+        ui.spacing_mut().item_spacing.y = SPACE_2;
+        ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+        if let (false, Some(mission), Some(review)) =
+            (center.following, &center.chosen, &center.review)
+        {
+            let (target, warning) = p.inspector.show(ui, mission, review, *time, p.hud);
+            displayed_warning = warning;
+            if let Some(at) = target {
+                if at == *time {
+                    p.playing = false;
+                    p.last_tick = None;
+                } else {
+                    p.seek(time, at);
+                }
+                ui.ctx().request_repaint();
+            }
+        }
 
-    ui.horizontal_wrapped(|ui| {
+        if !center.following && center.review.is_some() {
+            ui.separator();
+        }
+        // Resolve the frame after any seek from the timeline.
+        p.poll(m, *time, ui.ctx());
+        flight_details(ui, p, m, *time, displayed_warning);
+    };
+    if show_details {
+        egui::ScrollArea::vertical()
+            .id_salt(("review-details", center.selection))
+            .auto_shrink([false, false])
+            .show(&mut rail, |ui| {
+                ui.set_width((ui.available_width() - SPACE_2).max(160.));
+                widgets::card(ui, G0, G2, &mut panel);
+            });
+    }
+    // The transport can move this frame. Resolve the file and texture after it.
+    if !show_details {
+        p.poll(m, *time, ui.ctx());
+    }
+    let active = m.playback_clip_at(*time, p.hud);
+    let painter = ui.painter_at(rect);
+    painter.rect(
+        rect,
+        CornerRadius::same(RADIUS_PANEL),
+        egui::Color32::BLACK,
+        Stroke::new(1., G2),
+        egui::StrokeKind::Inside,
+    );
+    if let Some(tex) = &p.texture {
+        painter.image(
+            tex.id(),
+            fit_aspect(rect, tex.resolution_vec2()),
+            Rect::from_min_max(egui::Pos2::ZERO, egui::Pos2::new(1., 1.)),
+            egui::Color32::WHITE,
+        );
+    } else {
+        let msg = if m.videos.is_empty() {
+            "Misión solo con telemetría (sin grabación de vídeo)"
+        } else if m.videos.iter().all(|v| v.primary().is_none()) {
+            "No se puede leer esta grabación"
+        } else if active.is_none() {
+            "Sin vídeo en este intervalo"
+        } else {
+            p.error.as_deref().unwrap_or("Decodificando fotograma…")
+        };
+        painter.text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            t(msg),
+            proportional(FONT_BODY),
+            if p.error.is_some() { AMB } else { MUT },
+        );
+    }
+}
+
+fn split_widths(width: f32, details: bool) -> (f32, f32) {
+    if !details {
+        return (width, 0.);
+    }
+    let side = (width * 0.32).clamp(298., 420.).min(width * 0.44);
+    (width - side - SPACE_3, side)
+}
+
+fn transport(ui: &mut Ui, p: &mut MissionPlayer, time: &mut f64, dur: f64, m: &Mission) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = SPACE_1;
         ui.spacing_mut().interact_size.y = CONTROL_H_SM;
         if widgets::pill_button(
             ui,
@@ -424,24 +532,27 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
         if widgets::pill_button(ui, "Inicio", Kind::Ghost, dur > 0.).clicked() {
             p.seek(time, 0.);
         }
-        for idx in [1, 0, 2] {
-            if widgets::pill_button(
-                ui,
-                SPEEDS[idx].0,
-                if p.speed_index == idx {
-                    Kind::Selected
-                } else {
-                    Kind::Ghost
-                },
-                dur > 0.,
-            )
-            .clicked()
-            {
-                p.speed_index = idx;
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            for idx in [2, 0, 1] {
+                if widgets::pill_button(
+                    ui,
+                    SPEEDS[idx].0,
+                    if p.speed_index == idx {
+                        Kind::Selected
+                    } else {
+                        Kind::Ghost
+                    },
+                    dur > 0.,
+                )
+                .clicked()
+                {
+                    p.speed_index = idx;
+                }
             }
-        }
+        });
     });
     ui.horizontal(|ui| {
+        ui.spacing_mut().interact_size.y = CONTROL_H_SM;
         if p.editing_time() {
             p.edit_clock(ui, time, dur);
             return;
@@ -492,58 +603,17 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
         p.clock(ui, *time, dur);
         ui.label(end);
     });
-    let mut displayed_warning = None;
-    if let (false, Some(mission), Some(review)) = (center.following, &center.chosen, &center.review)
-    {
-        let (target, warning) = p.inspector.show(ui, mission, review, *time, p.hud);
-        displayed_warning = warning;
-        if let Some(at) = target {
-            if at == *time {
-                p.playing = false;
-                p.last_tick = None;
-            } else {
-                p.seek(time, at);
-            }
-            ui.ctx().request_repaint();
-        }
-    }
-    // The transport can move this frame. Resolve the file and texture after it.
-    p.poll(m, *time, ui.ctx());
-    let active = m.playback_clip_at(*time, p.hud);
-    let painter = ui.painter_at(rect);
-    painter.rect(
-        rect,
-        CornerRadius::same(RADIUS_PANEL),
-        G1,
-        Stroke::new(1., G2),
-        egui::StrokeKind::Inside,
-    );
-    if let Some(tex) = &p.texture {
-        painter.image(
-            tex.id(),
-            fit_aspect(rect, tex.resolution_vec2()),
-            Rect::from_min_max(egui::Pos2::ZERO, egui::Pos2::new(1., 1.)),
-            egui::Color32::WHITE,
-        );
-    } else {
-        let msg = if m.videos.is_empty() {
-            "Misión solo con telemetría (sin grabación de vídeo)"
-        } else if m.videos.iter().all(|v| v.primary().is_none()) {
-            "No se puede leer esta grabación"
-        } else if active.is_none() {
-            "Sin vídeo en este intervalo"
-        } else {
-            p.error.as_deref().unwrap_or("Decodificando fotograma…")
-        };
-        painter.text(
-            rect.center(),
-            egui::Align2::CENTER_CENTER,
-            t(msg),
-            proportional(FONT_BODY),
-            if p.error.is_some() { AMB } else { MUT },
-        );
-    }
-    let (reading, from_frame) = p.reading(m, *time);
+}
+
+fn flight_details(
+    ui: &mut Ui,
+    p: &MissionPlayer,
+    m: &Mission,
+    time: f64,
+    displayed_warning: Option<review::Cause>,
+) {
+    let active = m.playback_clip_at(time, p.hud);
+    let (reading, from_frame) = p.reading(m, time);
     let stale = reading.as_ref().and_then(stale_age);
     if let Some((clip, track)) = active {
         ui.horizontal_wrapped(|ui| {
@@ -593,7 +663,7 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
         let val = |v: Option<f64>, decimals: usize, unit: &str| {
             v.map_or_else(|| "—".into(), |n| format!("{n:.decimals$} {unit}"))
         };
-        widgets::kpi_strip(
+        readings(
             ui,
             &[
                 ("Altitud", val(s.altitude, 1, "m"), TXT),
@@ -638,6 +708,18 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
         });
     } else {
         ui.colored_label(MUT, t("Sin telemetría en este instante"));
+    }
+}
+
+fn readings(ui: &mut Ui, items: &[(&str, String, egui::Color32)]) {
+    ui.spacing_mut().interact_size.y = 24.;
+    for (name, value, color) in items {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(t(name)).font(medium(FONT_SMALL)).color(MUT));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(RichText::new(value).font(mono_bold(FONT_SUB)).color(*color));
+            });
+        });
     }
 }
 

@@ -256,6 +256,10 @@ pub fn text(source: impl AsRef<str>) -> String {
     render(source.as_ref()).into_owned()
 }
 
+pub(crate) fn language_code() -> &'static str {
+    LANGS[LANGUAGE.load(Ordering::Relaxed)].0
+}
+
 pub fn picker(ui: &mut egui::Ui) {
     let current = PREFERENCE.load(Ordering::Relaxed);
     let lang = LANGUAGE.load(Ordering::Relaxed);

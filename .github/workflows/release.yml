@@ -1,7 +1,7 @@
 name: release
 
 # Una etiqueta prepara un borrador. Promoverlo solo después de comprobar
-# los seis archivos descargados del borrador y la actualización desde la estable.
+# los nueve archivos descargados del borrador y la actualización desde la estable.
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
@@ -48,7 +48,7 @@ jobs:
           name: cometa-windows-artifact
           path: dist
 
-      - name: Comprobar etiqueta, contenido del ZIP y sumas
+      - name: Comprobar etiqueta, instalador x64, contenido del ZIP y sumas
         run: |
           python3 scripts/verify_release.py --check-tag "$GITHUB_REF_NAME"
           python3 scripts/verify_release.py --package-only dist
@@ -63,12 +63,12 @@ jobs:
           key=$(mktemp)
           trap 'rm -f "$key"' EXIT
           printf '%s\n' "$COMETA_RELEASE_ED25519_KEY" > "$key"
-          for file in dist/cometa.exe.sha256 dist/Cometa-Windows-x64.zip.sha256; do
+          for file in dist/cometa.exe.sha256 dist/Cometa-Windows-x64.zip.sha256 dist/Cometa-Setup-x64.exe.sha256; do
             openssl pkeyutl -sign -inkey "$key" -rawin -in "$file" -out "$file.sig"
             test "$(wc -c < "$file.sig")" -eq 64
           done
 
-      - name: Verificar ambas firmas con la clave pública integrada
+      - name: Verificar las tres firmas con la clave pública integrada
         run: python3 scripts/verify_release.py dist
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -96,11 +96,15 @@ jobs:
       - name: Notas desde el CHANGELOG
         run: python3 -B scripts/verify_release.py --check-tag "$GITHUB_REF_NAME" --notes-file notes.md
 
+      - name: Volver a verificar los nueve archivos antes de subirlos
+        run: python3 -B scripts/verify_release.py dist
+
       - name: Crear el borrador sin cambiar la versión estable
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/cometa.exe dist/cometa.exe.sha256 dist/cometa.exe.sha256.sig \
+          gh release create "$GITHUB_REF_NAME" dist/Cometa-Setup-x64.exe dist/Cometa-Setup-x64.exe.sha256 dist/Cometa-Setup-x64.exe.sha256.sig \
             dist/Cometa-Windows-x64.zip dist/Cometa-Windows-x64.zip.sha256 dist/Cometa-Windows-x64.zip.sha256.sig \
+            dist/cometa.exe dist/cometa.exe.sha256 dist/cometa.exe.sha256.sig \
             --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
             --title "Cometa $GITHUB_REF_NAME" --notes-file notes.md

@@ -590,15 +590,16 @@ pub fn build_oak_mesh(high: bool) -> TreeMesh {
     if high {
         // Tres ramas primarias saliendo de la cruz hacia los lóbulos de la copa.
         let limbs = [
-            ([0.03, 0.02, 0.36], [2.8, 1.2, 0.56], [0.58, 0.24]),
-            ([0.02, 0.04, 0.39], [-2.5, 1.6, 0.59], [0.54, 0.22]),
-            ([0.02, 0.01, 0.37], [-0.5, -2.9, 0.55], [0.52, 0.22]),
+            ([0.03, 0.02, 0.19], [7.6, 2.2, 0.56], [0.62, 0.24]),
+            ([0.02, 0.04, 0.23], [-7.2, 3.4, 0.59], [0.54, 0.22]),
+            ([0.02, 0.01, 0.16], [1.7, -7.5, 0.55], [0.56, 0.22]),
         ];
         for (a, b, radii) in limbs {
             push_limb(&mut m, a, b, radii, 6, [0.64, 0.52]);
         }
     }
-    let (rings, segs) = if high { (8, 12) } else { (4, 6) };
+    // Más racimos exteriores con el mismo presupuesto de triángulos.
+    let (rings, segs) = if high { (7, 9) } else { (4, 6) };
     // Lóbulos en espacio normalizado de la copa (centrados en z = 0.62*h, rz = 0.38*h).
     let lobes: &[([f32; 3], [f32; 3], f32)] = if high {
         &[
@@ -611,6 +612,10 @@ pub fn build_oak_mesh(high: bool) -> TreeMesh {
             ([-0.46, -0.18, -0.12], [0.42, 0.38, 0.42], 7.2),
             ([0.16, 0.08, 0.52], [0.42, 0.40, 0.38], 8.5),
             ([0.48, -0.26, -0.16], [0.38, 0.36, 0.36], 9.1),
+            ([0.72, 0.19, -0.41], [0.23, 0.26, 0.32], 10.1),
+            ([-0.66, 0.32, -0.31], [0.28, 0.24, 0.30], 11.7),
+            ([-0.36, -0.67, -0.23], [0.29, 0.27, 0.28], 12.2),
+            ([-0.22, 0.68, 0.16], [0.24, 0.25, 0.31], 13.5),
         ]
     } else {
         &[
@@ -780,6 +785,27 @@ void main() {
 }
 "#;
 
+// Ruido continuo compartido por los materiales, siempre en coordenadas del mundo.
+const SURFACE_NOISE: &str = r#"
+float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+
+float vnoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 s = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + vec2(1.0, 0.0));
+    float c = hash21(i + vec2(0.0, 1.0));
+    float d = hash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, s.x), mix(c, d, s.x), s.y);
+}
+
+"#;
+
 const SKY_FRAG: &str = r#"
 in vec2 v_ndc;
 out vec4 frag_color;
@@ -796,9 +822,17 @@ void main() {
     vec4 far_w = u_inv_vp * vec4(v_ndc, 1.0, 1.0);
     vec3 dir = normalize(far_w.xyz / far_w.w - u_cam_pos);
     float up = clamp(dir.z, 0.0, 1.0);
-    vec3 haze = pow(vec3(198.0, 211.0, 224.0) / 255.0, vec3(2.2));
-    vec3 zenith = pow(vec3(78.0, 132.0, 204.0) / 255.0, vec3(2.2));
-    vec3 col = mix(haze, zenith, pow(up, 0.55));
+    vec3 haze = pow(vec3(218.0, 222.0, 222.0) / 255.0, vec3(2.2));
+    vec3 zenith = pow(vec3(46.0, 102.0, 162.0) / 255.0, vec3(2.2));
+    vec3 col = mix(haze, zenith, pow(up, 0.39));
+    if (up > 0.04) {
+        vec2 uv = (u_cam_pos.xy + 700.0 * dir.xy / up) / 650.0;
+        float cloud = 0.57 * vnoise(uv)
+                    + 0.28 * vnoise(mat2(2.4, -1.6, 1.6, 2.4) * uv)
+                    + 0.15 * vnoise(uv * 7.5);
+        float cover = smoothstep(0.47, 0.77, cloud) * smoothstep(0.04, 0.32, up);
+        col = mix(col, vec3(0.94, 0.90, 0.82), cover * 0.61);
+    }
     // Sol discreto y halo cálido coherentes con la dirección de las sombras.
     float s = max(dot(dir, normalize(u_sun)), 0.0);
     col += vec3(1.0, 0.95, 0.84) * (0.18 * pow(s, 24.0) + 0.9 * smoothstep(0.9992, 0.9998, s));
@@ -874,23 +908,6 @@ vec3 to_srgb(vec3 c) {
     return pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2));
 }
 
-float hash21(vec2 p) {
-    p = fract(p * vec2(123.34, 456.21));
-    p += dot(p, p + 45.32);
-    return fract(p.x * p.y);
-}
-
-float vnoise(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    vec2 s = f * f * (3.0 - 2.0 * f);
-    float a = hash21(i);
-    float b = hash21(i + vec2(1.0, 0.0));
-    float c = hash21(i + vec2(0.0, 1.0));
-    float d = hash21(i + vec2(1.0, 1.0));
-    return mix(mix(a, b, s.x), mix(c, d, s.x), s.y);
-}
-
 float edge_alpha(vec2 uv, vec2 fade) {
     vec2 d = min(uv, 1.0 - uv);
     vec2 a = clamp(d / max(fade, vec2(1e-4)), 0.0, 1.0);
@@ -953,12 +970,19 @@ void main() {
     vec2 en = v_world.xy;
     vec3 albedo = sample_ortho(en);
 
-    // Grano cercano de tierra/hierba (<14 m) para leer velocidad y altura al ras del suelo.
-    float grain_w = 1.0 - smoothstep(2.0, 14.0, dist);
+    // La tierra y la hierba seca conservan su escala al acercarse. Filtrar
+    // según la huella proyectada impide que el grano parpadee en el horizonte.
+    float footprint = max(length(dFdx(en)), length(dFdy(en)));
+    float grain_w = 1.0 - smoothstep(0.018, 0.23, footprint);
     if (grain_w > 0.001) {
-        float g1 = vnoise(en * 2.2) - 0.5;
-        float g2 = vnoise(en * 9.5) - 0.5;
-        albedo *= 1.0 + (g1 * 0.14 + g2 * 0.10) * grain_w;
+        float clump = vnoise(en * 2.1) - 0.5;
+        float grain = vnoise(mat2(8.5, -11.5, 8.5, 11.5) * en) - 0.5;
+        float straw = (vnoise(mat2(34.0, -8.0, 12.0, 21.0) * en) - 0.5)
+                    * (1.0 - smoothstep(0.018, 0.075, footprint));
+        float grass = 1.0 - smoothstep(0.42, 0.70, albedo.g);
+        float roughness = (0.32*clump + 0.46*grain + 0.66*straw) * (0.45 + 0.55*grass);
+        vec3 warmth = vec3(1.0, 0.0, -1.65) * grass * (0.05 + 0.18*clump);
+        albedo *= max(vec3(0.12), 1.0 + grain_w * (roughness + warmth));
     }
 
     // Pad de despegue en HOME (radio 2.3 m, igual que demo_sim::pad).
@@ -992,7 +1016,7 @@ void main() {
     }
 
     vec3 col = albedo * light;
-    vec3 haze = from_srgb(vec3(198.0, 211.0, 224.0) / 255.0);
+    vec3 haze = from_srgb(vec3(218.0, 222.0, 222.0) / 255.0);
     float fog = 1.0 - exp(-dist / 1100.0);
     col = mix(col, haze, fog);
     frag_color = vec4(to_srgb(col), 1.0);
@@ -1079,12 +1103,6 @@ float bayer4(vec2 p) {
     return (float(b0 * 4 + b1) + 0.5) / 16.0;
 }
 
-float hash31(vec3 p) {
-    p = fract(p * 0.3183099 + vec3(0.1, 0.2, 0.3));
-    p *= 17.0;
-    return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
-}
-
 float sample_shadow(vec4 lc) {
     vec3 proj = lc.xyz / lc.w * 0.5 + 0.5;
     if (proj.x <= 0.01 || proj.x >= 0.99 || proj.y <= 0.01 || proj.y >= 0.99 || proj.z > 1.0) {
@@ -1095,6 +1113,7 @@ float sample_shadow(vec4 lc) {
 }
 
 void main() {
+    float footprint = max(length(dFdx(v_world)), length(dFdy(v_world)));
     float dist = length(v_world.xy - u_cam_pos.xy);
     float alpha = 1.0;
     if (u_fade_range.y > u_fade_range.x) {
@@ -1112,32 +1131,43 @@ void main() {
     float ndl = max(dot(n, sun), 0.0);
     float hemi = 0.5 + 0.5 * n.z;
 
+    vec3 view_dir = normalize(u_cam_pos - v_world);
     vec3 albedo;
     if (v_part < 0.5) {
-        // Corteza mediterránea gris-parda con estrías verticales procedurales.
-        float grain = hash31(floor(vec3(v_world.xy * 12.0, v_world.z * 2.5)));
-        vec3 bark = from_srgb(vec3(96.0, 74.0, 56.0) / 255.0);
-        albedo = bark * (0.82 + 0.34 * grain);
+        float ridge = vnoise(vec2(dot(v_world.xy, vec2(18.0, 24.0)), v_world.z*3.5)) - 0.5;
+        float crack = vnoise(vec2(dot(v_world.xy, vec2(43.0,-32.0)), v_world.z*6.0)) - 0.5;
+        albedo = from_srgb(vec3(96.0, 74.0, 56.0) / 255.0) * (1.0 + 0.88*ridge + 0.60*crack);
     } else {
-        // Follaje con motas de luz/sombra por racimo de hojas y variación por árbol.
-        float dapple = hash31(floor(v_world * 3.2));
-        float fine = hash31(floor(v_world * 9.0));
-        vec3 base = from_srgb(u_leaf_tint);
-        float shift = (v_seed - 0.5) * 0.24;
-        base = base * vec3(1.0 + shift * 0.8, 1.0 + shift * 0.4, 1.0 - shift * 0.5);
-        albedo = base * (0.76 + 0.32 * dapple + 0.14 * fine);
+        vec2 uv = vec2(dot(v_world, vec3(1.0, 0.53, 0.34)), dot(v_world, vec3(-0.32, 0.62, 1.0)));
+        float clump = vnoise(uv * vec2(2.35, 2.65)) - 0.5;
+        float tuft = vnoise((v_world.xy + vec2(1.0, -1.0)*v_world.z) * 6.5) - 0.5;
+        float leaf = 0.0;
+        if (footprint < 0.085) {
+            float layer = v_world.z * 17.0;
+            vec2 shift_uv = vec2(31.0, -17.0);
+            vec2 coord = v_world.xy * vec2(18.0, 22.0) + floor(layer)*shift_uv;
+            leaf = mix(vnoise(coord), vnoise(coord + shift_uv), smoothstep(0.0, 1.0, fract(layer)));
+            leaf = (leaf - 0.5) * (1.0 - smoothstep(0.018, 0.085, footprint));
+        }
+        float dapple = clump*0.55 + tuft*0.68 + leaf*0.80;
+        // Vaciar solo bordes de racimos. La rama y el núcleo siguen siendo sólidos.
+        float edge = dot(n, view_dir);
+        if (edge*edge < (0.22 - 0.86*dapple) * (1.0 - smoothstep(48.0, 92.0, dist))) {
+            discard;
+        }
+        ndl = clamp(0.16 + dot(n, sun)*0.84 + 0.58*dapple, 0.0, 1.0);
+        float shift = (v_seed - 0.5) * 0.28;
+        vec3 tint = u_leaf_tint * vec3(1.0 + shift, 1.0 + shift*0.45, 1.0 - shift*0.5);
+        albedo = from_srgb(tint) * max(0.15, 1.0 + 1.25*dapple);
     }
 
     float sh = sample_shadow(v_light_clip);
-    vec3 sky_amb = from_srgb(vec3(110.0, 145.0, 185.0) / 255.0) * 0.36 * hemi;
-    vec3 ground_amb = from_srgb(vec3(122.0, 112.0, 86.0) / 255.0) * 0.22 * (1.0 - hemi);
-    vec3 sun_col = vec3(1.15, 1.08, 0.96) * ndl * sh;
-    // Ligera translucidez solar en bordes de copa.
-    vec3 view_dir = normalize(u_cam_pos - v_world);
-    float back = (v_part >= 0.5) ? pow(max(dot(-sun, view_dir), 0.0), 3.0) * 0.14 : 0.0;
-    vec3 col = albedo * ((sky_amb + ground_amb) * v_ao + sun_col * (0.45 + 0.55 * v_ao) + back);
+    vec3 ambient = mix(vec3(0.27, 0.31, 0.34), vec3(0.39, 0.49, 0.66), hemi);
+    vec3 sun_col = vec3(1.50, 1.21, 0.78) * ndl * sh;
+    float back = v_part >= 0.5 ? pow(max(dot(-sun, view_dir), 0.0), 3.0) * 0.20 : 0.0;
+    vec3 col = albedo * (ambient * v_ao + sun_col * (0.45 + 0.55 * v_ao) + back);
 
-    vec3 haze = from_srgb(vec3(198.0, 211.0, 224.0) / 255.0);
+    vec3 haze = from_srgb(vec3(218.0, 222.0, 222.0) / 255.0);
     float fog = 1.0 - exp(-length(v_world - u_cam_pos) / 1100.0);
     col = mix(col, haze, fog);
     frag_color = vec4(to_srgb(col), 1.0);
@@ -2002,7 +2032,7 @@ impl GpuWorld {
             &self.encina_hi,
             &buckets.encina_hi,
             [0.62, 0.38],
-            [64.0 / 255.0, 84.0 / 255.0, 48.0 / 255.0],
+            [84.0 / 255.0, 98.0 / 255.0, 48.0 / 255.0],
             hi_fade,
         );
         self.draw_tree_batch(
@@ -2010,7 +2040,7 @@ impl GpuWorld {
             &self.encina_lo,
             &buckets.encina_lo,
             [0.62, 0.38],
-            [64.0 / 255.0, 84.0 / 255.0, 48.0 / 255.0],
+            [84.0 / 255.0, 98.0 / 255.0, 48.0 / 255.0],
             lo_fade,
         );
         self.draw_tree_batch(
@@ -2018,7 +2048,7 @@ impl GpuWorld {
             &self.pino_hi,
             &buckets.pino_hi,
             [0.82, 0.18],
-            [46.0 / 255.0, 72.0 / 255.0, 42.0 / 255.0],
+            [54.0 / 255.0, 81.0 / 255.0, 53.0 / 255.0],
             hi_fade,
         );
         self.draw_tree_batch(
@@ -2026,7 +2056,7 @@ impl GpuWorld {
             &self.pino_lo,
             &buckets.pino_lo,
             [0.82, 0.18],
-            [46.0 / 255.0, 72.0 / 255.0, 42.0 / 255.0],
+            [54.0 / 255.0, 81.0 / 255.0, 53.0 / 255.0],
             lo_fade,
         );
         self.draw_tree_batch(
@@ -2034,7 +2064,7 @@ impl GpuWorld {
             &self.matorral_hi,
             &buckets.matorral_hi,
             [0.50, 0.50],
-            [78.0 / 255.0, 88.0 / 255.0, 52.0 / 255.0],
+            [112.0 / 255.0, 112.0 / 255.0, 60.0 / 255.0],
             hi_fade,
         );
         self.draw_tree_batch(
@@ -2042,7 +2072,7 @@ impl GpuWorld {
             &self.matorral_lo,
             &buckets.matorral_lo,
             [0.50, 0.50],
-            [78.0 / 255.0, 88.0 / 255.0, 52.0 / 255.0],
+            [112.0 / 255.0, 112.0 / 255.0, 60.0 / 255.0],
             lo_fade,
         );
 
@@ -2107,7 +2137,11 @@ unsafe fn compile_program(
         .create_program()
         .map_err(|e| format!("create_program: {e}"))?;
     let vs = compile_shader(gl, glow::VERTEX_SHADER, &format!("{header}{vert_body}"))?;
-    let fs = match compile_shader(gl, glow::FRAGMENT_SHADER, &format!("{header}{frag_body}")) {
+    let fs = match compile_shader(
+        gl,
+        glow::FRAGMENT_SHADER,
+        &format!("{header}{SURFACE_NOISE}{frag_body}"),
+    ) {
         Ok(s) => s,
         Err(e) => {
             gl.delete_shader(vs);
@@ -2665,6 +2699,9 @@ mod tests {
 
     #[test]
     fn tree_meshes_are_valid_and_lod_reduces_triangles() {
+        // Presupuesto de la encina original: 9 lóbulos, 2 tramos y 3 ramas.
+        let original_triangles = 9 * 8 * 12 * 2 + 2 * 10 * 2 + 3 * 6 * 2;
+        assert!(build_oak_mesh(true).indices.len() <= original_triangles * 3);
         for (hi, lo) in [
             (build_oak_mesh(true), build_oak_mesh(false)),
             (build_pine_mesh(true), build_pine_mesh(false)),

@@ -1,12 +1,20 @@
 # Instalar y actualizar Cometa
 
-Elige el ZIP portátil para Windows o el [instalador local para Mac con Apple Silicon](macos.md#instalación-en-mac). Los modelos se descargan a petición desde la app.
+Elige la instalación para Windows o el [instalador local para Mac con Apple Silicon](macos.md#instalación-en-mac). Los modelos se descargan a petición desde la app.
 
 Esta guía corresponde a la versión actual de Cometa. Consulta las [novedades de cada versión](../CHANGELOG.md).
 
 ## Windows (Legion Go o PC)
 
-Para una primera instalación descarga `Cometa-Windows-x64.zip` y `Cometa-Windows-x64.zip.sha256` de la [misma versión](https://github.com/josete734/cometa/releases/latest). Conserva sus nombres originales. Abre PowerShell en la carpeta que contiene ambos archivos y pega el bloque completo de una vez.
+**Recomendado** · Descarga [Cometa-Setup-x64.exe](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe), cierra Cometa si está abierto y ejecuta el instalador. Incluye FFmpeg y ONNX Runtime. Se instala para tu usuario y crea un acceso en Inicio. Para reparar archivos que falten, vuelve a ejecutar el instalador. Puedes desinstalarlo desde las aplicaciones instaladas de Windows.
+
+**Si Windows 11 indica que falta una DLL** · El archivo `cometa.exe` suelto sirve para actualizar una copia existente. Utiliza el instalador de arriba o extrae todo el ZIP a una carpeta nueva. Si el error persiste, apunta el nombre exacto de la biblioteca y la versión de Windows. Evita las descargas de DLL sueltas.
+
+**Microsoft Visual C++ x64** · El instalador comprueba el entorno de ejecución. Si falta o está desactualizado, te pide permiso para descargarlo de Microsoft. Este paso requiere conexión y puede solicitar autorización de administrador. Para preparar un equipo que usará el ZIP sin conexión, instala antes [Visual C++ x64 de Microsoft](https://aka.ms/vc14/vc_redist.x64.exe).
+
+## Opción portátil
+
+Descarga `Cometa-Windows-x64.zip` y `Cometa-Windows-x64.zip.sha256` de la [misma versión](https://github.com/josete734/cometa/releases/latest). Conserva sus nombres originales. Abre PowerShell en la carpeta que contiene ambos archivos y pega el bloque completo de una vez.
 
 ```powershell
 & {
@@ -98,7 +106,7 @@ El resultado **OK LOCAL** verifica UDP local y conversión de vídeo. Revisa por
 
 ## Actualizar desde la app
 
-Abre **Ajustes (F6) › Sistema › Actualizaciones**. Si actualizas desde la 0.5.0, **Actualizaciones** y **Acerca de** aparecen directamente en **Ajustes**.
+Abre **Ajustes (F7) › Sistema › Actualizaciones**. Si actualizas desde la 0.5.0, **Actualizaciones** y **Acerca de** aparecen directamente en **Ajustes**.
 
 1. **BUSCAR** consulta la última release en GitHub. Con el interruptor «Buscar al arrancar» (activo por defecto) lo hace al abrir; GitHub ve tu IP. Puedes desactivarlo. En demo no consulta.
 2. Si hay una versión nueva, pulsa **Novedad** en la barra superior para ver sus notas en **Ajustes › Sistema**.

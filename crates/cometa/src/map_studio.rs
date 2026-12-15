@@ -1674,7 +1674,7 @@ fn draw_dock(
 }
 
 fn dock_explore(app: &mut CometaApp, ui: &mut Ui) {
-    app.missions.replay_controls(ui);
+    app.missions.center_button(ui);
     ui.label(
         RichText::new(t("Buscar lugar"))
             .font(head(FONT_SUB))

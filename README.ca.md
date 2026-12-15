@@ -6,7 +6,7 @@
 
 **Una estació de terra de codi obert per a drons.**
 
-[**Baixa’l per a Windows**](https://github.com/josete734/cometa/releases/latest) · [Mac · instal·lació local](docs/macos.md) · [Demo](#prova-el-cometa-sense-dron) · [Compatibilitat](#compatibilitat-dels-drons)
+[**Baixa’l per a Windows**](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) · [Manual](https://josete734.github.io/cometa/es/manual/) · [Mac · instal·lació local](docs/macos.md) · [Demo](#prova-el-cometa-sense-dron) · [Compatibilitat](#compatibilitat-dels-drons)
 
 </div>
 
@@ -20,7 +20,7 @@ Obre l’**Estudi de mapes** amb **Maj+M**. Desa mapes per consultar-los sense c
 
 ## Prova el Cometa sense dron
 
-1. Baixa `Cometa-Windows-x64.zip` de la [darrera versió](https://github.com/josete734/cometa/releases/latest), [comprova el fitxer](docs/instalar.md) i extreu tot el contingut. En un Mac amb Apple Silicon, fes servir l’[instal·lador local](docs/macos.md).
+1. Executa l’[instal·lador de Windows](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) i obre el Cometa des d’Inici. Per fer servir la versió portàtil, [extreu el ZIP sencer](docs/instalar.md). El fitxer `cometa.exe` tot sol és per a l’actualitzador. En un Mac amb Apple Silicon, fes servir l’[instal·lador local](docs/macos.md).
 2. Tria **Volar en el simulador** a la pantalla d’inici o executa `.\cometa.exe --demo` al PowerShell. El simulador s’inicia en vol estacionari i funciona sense connexió.
 3. Pilota amb **WASD** i les **fletxes**, amb un comandament o amb els controls d’una Legion Go. **F8** canvia la vista, **Esc** posa la simulació en pausa i **F9** tanca la demostració.
 
@@ -32,7 +32,7 @@ Obre l’**Estudi de mapes** amb **Maj+M**. Desa mapes per consultar-los sense c
 
 ## Com es llegeix el registre de vol
 
-[Revisa una gravació al Cometa 1.1.0](docs/flight-review.md#revisar-un-vuelo-grabado). Ves a un tall de la cronologia, compara el vídeo amb les lectures i exporta subtítols o un resum JSON sense coordenades.
+[Revisa una gravació al Cometa 1.1.1](docs/flight-review.md#revisar-un-vuelo-grabado). Ves a un tall de la cronologia, compara el vídeo amb les lectures i exporta subtítols o un resum JSON sense coordenades.
 
 [Baixa el registre d’exemple](docs/examples/oaks.csv?raw=true) i obre’l a **F4 → Gràfics → Obrir CSV**. Busca el pic del minut **3:14**. Havien passat 74 ms des de l’última dada de telemetria. En aquell instant, el dron era a 26,8 m d’altitud i li quedava un 74 % de bateria.
 
@@ -67,7 +67,7 @@ Les guies ampliades estan disponibles en [castellà](README.es.md#documentación
 - [Instal·lació i actualitzacions](docs/instalar.md) · [Controls i ajustos](docs/uso.md) · [Guia de camp](docs/field-preview.md#guía-de-campo) · [Web](https://josete734.github.io/cometa/es/)
 - [Arquitectura](docs/arquitectura.md) · [Com contribuir-hi](CONTRIBUTING.md#en-castellano) · [Seguretat](SECURITY.md#en-castellano) · [Novetats](CHANGELOG.md)
 
-Des de la [versió 1.0.1](CHANGELOG.md#101--2026-12-14), el Cometa fa servir l’idioma del sistema. A **F6 → Sistema → Idioma** pots triar entre set idiomes o seleccionar **Sistema** per tornar al mode automàtic.
+Des de la [versió 1.0.1](CHANGELOG.md#101--2026-12-14), el Cometa fa servir l’idioma del sistema. A **F7 → Sistema → Idioma** pots triar entre set idiomes o seleccionar **Sistema** per tornar al mode automàtic.
 
 <details>
 <summary><strong>Compilació a partir del codi font</strong></summary>

@@ -7,7 +7,7 @@ Open **F4 → Missions**. Select a saved flight in **History** or use **Charts �
 ## Five things to check
 
 1. **Timeline** pauses playback. Tap a timestamp to jump to a boundary or the description to inspect a gap. Video gaps describe intervals between readable clips.
-2. **Player, Map and Charts** share elapsed time. Move the Map slider and tap **Center**. Without a valid position the marker disappears and **No GPS** replaces Center.
+2. **Player, Map and Charts** share elapsed time. Choose the instant in Player or Charts. Map shows a timestamped marker and a **Center** button only when the reading includes a valid position. **Expand video** hides the details column. On small screens, use **Details** to see the timeline and exports.
 3. **Diagnostics** distinguishes missing readings from telemetry over one second old. Age measures time since the last update. A recording gap alone cannot establish a radio failure or camera delay.
 4. **Export → SRT subtitles** appears during video. Load the SRT alongside the active **Clean** or **HUD** MP4. Captions use the clip’s clock and available readings. Two CSV entries can round to the same SRT millisecond. Only a reading within one microsecond of a frame can fill a missing value at that instant.
 5. **Export → Save JSON** records relative times and up to 10,000 events. Optionally include altitude, speed and battery once per second where available. The report cannot reopen a session.
@@ -34,7 +34,7 @@ The selected folder may sync with another device. SRT includes telemetry.
 
 ### Recover an interrupted MP4 conversion
 
-Disconnect the drone and capture device. Go to **F6 → Settings → Video → Recover MP4** and choose a closed Cometa `.hevc` file. Cometa writes `name.recovered.mp4` next to it. The original, earlier MP4 and partial files are left untouched. If a recovered copy already exists, choose another source name by making a separate copy of the HEVC first.
+Disconnect the drone and capture device. Go to **F7 → Settings → Video → Recover MP4** and choose a closed Cometa `.hevc` file. Cometa writes `name.recovered.mp4` next to it. The original, earlier MP4 and partial files are left untouched. If a recovered copy already exists, choose another source name by making a separate copy of the HEVC first.
 
 Recovery repackages the original stream at 30 fps. It cannot replace missing frames, reconstruct telemetry or repair damaged video. A forced quit may leave a temporary file ending in `.mp4.part`. Retry from the original HEVC.
 
@@ -72,7 +72,7 @@ In **Timeline**, **No MP4 drops reported** means the MP4 recorder reported no sk
 
 Dual recording of network video can retain up to seven recent images skipped by the viewer. The buffer budgets 24 MiB including the latest frame. If that frame alone exceeds the budget, only it remains. The display counter can increase even when both MP4s are complete. Images recovered between display updates or at stop retain their timestamps. The HUD shows source and time only. Their `timeline.jsonl` rows have `recovered_without_snapshot` set to true and contain no inferred readings or detections. The encoder queue can hold eight small images or four images larger than 3 MiB. If either queue fills, the recording can still lose pairs.
 
-**During a network video session**, open **F6 → Settings → Video → Video and recording**. **HEVC drops this session** appears once video packets arrive. The demo and external capture inputs have no HEVC counters. Before disconnecting, use **F3 → Log → COPY** or **SAVE** to keep the `hevc_session` line.
+**During a network video session**, open **F7 → Settings → Video → Video and recording**. **HEVC drops this session** appears once video packets arrive. The demo and external capture inputs have no HEVC counters. Before disconnecting, use **F3 → Log → COPY** or **SAVE** to keep the `hevc_session` line.
 
 | On screen | Diagnostic field | What it counts |
 |---|---|---|
@@ -125,7 +125,7 @@ Abre **F4 → Misiones**. Elige un vuelo guardado en **Historial** o usa **Gráf
 ## Cinco comprobaciones
 
 1. **Cronología** pausa la reproducción. Pulsa una hora para ir al límite de un intervalo o la descripción para inspeccionar el corte. Los huecos de vídeo indican tramos entre clips legibles.
-2. **Reproductor, Mapa y Gráficas** comparten el tiempo transcurrido. Mueve la barra del mapa y pulsa **Centrar**. Sin posición válida desaparece la marca y aparece **Sin GPS** en lugar de Centrar.
+2. **Reproductor, Mapa y Gráficas** comparten el tiempo transcurrido. Elige el instante en Reproductor o Gráficas. El mapa muestra una marca con la hora y el botón **Centrar** solo cuando hay una posición válida. **Ampliar vídeo** oculta la columna derecha. En pantallas pequeñas, abre **Detalles** para ver la cronología y exportar.
 3. **Diagnóstico** distingue la falta de lecturas de la telemetría con más de un segundo de antigüedad. La edad mide el tiempo desde la última actualización. Un corte de grabación por sí solo no demuestra un fallo de radio ni mide el retardo de la cámara.
 4. **Exportar → Subtítulos SRT** aparece cuando hay vídeo. Abre el SRT junto al MP4 de la pista activa, **Limpia** o **HUD**. Usa el reloj del clip y las lecturas disponibles. Dos registros del CSV pueden redondearse al mismo milisegundo en el SRT. Para completar un valor de ese fotograma, la diferencia con la lectura debe ser como máximo de un microsegundo.
 5. **Exportar → Guardar JSON** registra tiempos relativos y hasta 10 000 incidencias. Puedes incluir altitud, velocidad y batería una vez por segundo si hay datos. El informe no permite reabrir la sesión.
@@ -152,7 +152,7 @@ La carpeta que elijas podría sincronizarse con otro dispositivo. El SRT incluye
 
 ### Recuperar una conversión interrumpida
 
-Desconecta el dron y la capturadora. En **F6 → Ajustes → Vídeo → Recuperar MP4**, elige una grabación `.hevc` de Cometa que ya esté cerrada. Se guarda `nombre.recovered.mp4` junto al original. Se conservan el HEVC, el MP4 anterior y los archivos parciales. Si ya hay una copia recuperada y quieres generar otra, duplica primero el HEVC con otro nombre.
+Desconecta el dron y la capturadora. En **F7 → Ajustes → Vídeo → Recuperar MP4**, elige una grabación `.hevc` de Cometa que ya esté cerrada. Se guarda `nombre.recovered.mp4` junto al original. Se conservan el HEVC, el MP4 anterior y los archivos parciales. Si ya hay una copia recuperada y quieres generar otra, duplica primero el HEVC con otro nombre.
 
 La recuperación guarda el flujo original en un MP4 a 30 fps. No repone fotogramas perdidos, reconstruye la telemetría ni repara imágenes dañadas. Un cierre forzado puede dejar un archivo temporal terminado en `.mp4.part`. Reintenta la conversión desde el HEVC original.
 
@@ -190,7 +190,7 @@ En **Cronología**, **Sin descartes MP4 notificados** indica que el grabador MP4
 
 La grabación doble de vídeo por red puede conservar hasta siete imágenes recientes que el visor se saltó. El búfer reserva hasta 24 MiB contando la imagen actual. Si esta por sí sola supera el límite, solo se conserva esa imagen. El contador de sustituciones del visor puede subir incluso con los dos MP4 completos. Las imágenes recuperadas entre refrescos o al parar conservan su hora. El HUD muestra únicamente la fuente y el tiempo. En `timeline.jsonl` llevan `recovered_without_snapshot` a true y carecen de lecturas y detecciones atribuidas. En la cola del codificador caben ocho imágenes pequeñas o cuatro de más de 3 MiB. Si alguna de las dos colas se llena, aún se pueden perder pares.
 
-**Durante una sesión de vídeo por red**, abre **F6 → Ajustes → Vídeo → Vídeo y grabación**. **Descartes HEVC en esta sesión** aparece al recibir paquetes de vídeo. La demo y las capturadoras externas carecen de estos contadores. Antes de desconectar, usa **F3 → Registro → COPIAR** o **GUARDAR** para conservar la línea `hevc_session`.
+**Durante una sesión de vídeo por red**, abre **F7 → Ajustes → Vídeo → Vídeo y grabación**. **Descartes HEVC en esta sesión** aparece al recibir paquetes de vídeo. La demo y las capturadoras externas carecen de estos contadores. Antes de desconectar, usa **F3 → Registro → COPIAR** o **GUARDAR** para conservar la línea `hevc_session`.
 
 | En pantalla | Campo del diagnóstico | Qué cuenta |
 |---|---|---|

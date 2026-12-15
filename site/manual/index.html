@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cometa manual | Windows x64 · Apple Silicon</title>
+  <meta name="description" content="Install the app, try the simulator and follow a sample flight from the charts to the map. All three exercises work without a drone.">
+  <link rel="canonical" href="https://josete734.github.io/cometa/manual/">
+  <link rel="alternate" hreflang="en" href="https://josete734.github.io/cometa/manual/">
+  <link rel="alternate" hreflang="es" href="https://josete734.github.io/cometa/es/manual/">
+  <link rel="alternate" hreflang="x-default" href="https://josete734.github.io/cometa/manual/">
+  <link rel="icon" href="/cometa/icon.png" type="image/png">
+  <link rel="stylesheet" href="/cometa/cometa.css">
+  <link rel="stylesheet" href="/cometa/manual/manual.css">
+</head>
+<body>
+  <a class="skip" href="#chapters">Skip to instructions</a>
+  <header class="site-header frame">
+    <a class="brand" href="/cometa/"><img src="/cometa/icon.png" width="30" height="30" alt="">Cometa</a>
+    <nav aria-label="Main navigation">
+      <a href="#contents">Topics</a>
+      <a href="/cometa/#compatibility">Compatibility</a>
+      <a href="#help">Help</a>
+    </nav>
+    <a class="locale" href="/cometa/es/manual/" lang="es" hreflang="es">Español</a>
+  </header>
+
+  <main class="frame">
+    <div class="cover">
+      <div>
+        <p class="edition">Version 1.1.1</p>
+        <h1>Cometa manual</h1>
+        <p class="lead">Install the app, try the simulator and follow a sample flight from the charts to the map. All three exercises work without a drone.</p>
+        <div class="actions">
+          <a class="button primary" href="#install">Install Cometa</a>
+          <a class="button secondary" href="#player">Try a sample flight</a>
+        </div>
+      </div>
+      <figure>
+        <a href="/cometa/img/readme/simulator-en.webp"><img src="/cometa/img/readme/simulator-en.webp" width="2560" height="1520" fetchpriority="high" alt="Simulator view along a dirt track between oak trees"></a>
+        <figcaption class="media-caption">Practice flight · Open the image at full size</figcaption>
+      </figure>
+    </div>
+
+    <div class="reading">
+      <nav class="contents" id="contents" aria-labelledby="topics">
+        <h2 id="topics">Topics</h2>
+        <label hidden>Search the manual
+          <input type="search" placeholder="Try GPS, MP4 or F5" aria-controls="topics-list">
+        </label>
+        <output aria-live="polite"></output>
+        <ul id="topics-list">
+          <li><a href="#install">Install Cometa</a></li>
+          <li><a href="#demo">Try the simulator <kbd>F9</kbd></a></li>
+          <li><a href="#connection">Connection & video <kbd>F1</kbd></a></li>
+          <li><a href="#vision">Vision & models <kbd>F2</kbd></a></li>
+          <li><a href="#log">Log & privacy <kbd>F3</kbd></a></li>
+          <li><a href="#player">Missions & player <kbd>F4</kbd></a></li>
+          <li><a href="#map">Maps & GPS <kbd>F4</kbd></a></li>
+          <li><a href="#controller">Controller <kbd>F5</kbd></a></li>
+          <li><a href="#assistant">Assistant <kbd>F6</kbd></a></li>
+          <li><a href="#settings">Settings & updates <kbd>F7</kbd></a></li>
+          <li><a href="#help">Troubleshooting</a></li>
+        </ul>
+      </nav>
+
+      <article id="chapters" aria-label="Cometa manual">
+        <section id="install" aria-labelledby="install-heading">
+          <h2 id="install-heading">Install Cometa</h2>
+          <h3>Windows x64</h3>
+          <ol>
+            <li>Download <a href="https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe">Cometa-Setup-x64.exe</a>. Close Cometa if it is already running.</li>
+            <li>Run the installer. It puts the app and its libraries in <code>%LOCALAPPDATA%\Programs\Cometa</code> for your account. If <a href="https://aka.ms/vc14/vc_redist.x64.exe">Microsoft Visual C++ x64</a> is missing, Setup asks before downloading it from Microsoft. Windows may require administrator approval for this component.</li>
+            <li>Open <strong>Cometa</strong> from Start. To remove the app, use <strong>Installed apps</strong> in Windows. Your settings, models and flights stay on disk.</li>
+          </ol>
+          <p><strong>Prefer a portable copy?</strong> Download <a href="https://github.com/josete734/cometa/releases/latest/download/Cometa-Windows-x64.zip">Cometa-Windows-x64.zip</a>, extract everything to a new writable folder and launch <code>cometa.exe</code> there. Keep the DLLs beside it. The standalone EXE on the release page is for the updater.</p>
+          <h3>Mac with Apple Silicon</h3>
+          <p>Allow time for a local build. You need internet, an arm64 Terminal, Xcode Command Line Tools, Homebrew, stable Rust, Python 3.9 or later, <code>pkg-config</code> and FFmpeg 9.1.</p>
+          <ol>
+            <li>Follow the <a href="https://github.com/josete734/cometa/blob/main/docs/macos.md">Mac setup guide</a> to install the tools and download the <a href="https://github.com/josete734/cometa/archive/refs/tags/v1.1.1.zip">1.1.1 source ZIP</a>.</li>
+            <li>Extract the entire folder, then open <strong>Install Cometa.command</strong>. You can also open Terminal in that folder and run <code>bash scripts/install-macos.sh</code>.</li>
+            <li>After the checks finish, open <code>~/Applications/Cometa.app</code>. The build is signed locally. There is no notarized Mac download. Intel Macs are unverified.</li>
+          </ol>
+          <a class="return" href="#contents">Back to topics ↑</a>
+        </section>
+
+        <section id="demo" aria-labelledby="demo-heading">
+          <h2 id="demo-heading">Try the simulator <kbd>F9</kbd></h2>
+          <p>Start offline with no drone connected. Select <strong>Fly in simulator</strong> on the home screen or press <kbd>F9</kbd>. The simulated drone starts hovering over a clearing.</p>
+          <ol>
+            <li>Follow a track with <kbd>WASD</kbd> and the arrow keys or a gamepad. Press <kbd>B</kbd> to land in the simulator.</li>
+            <li>Press <kbd>F8</kbd> to switch between cockpit and video viewer. <kbd>H</kbd> toggles the instruments and <kbd>F11</kbd> switches full screen.</li>
+            <li>Press <kbd>Esc</kbd> to close the current dialog, then pause. Restart, try the vision examples or choose <strong>Exit demo</strong>. <kbd>F9</kbd> also exits.</li>
+          </ol>
+          <p>Open <strong>F7 → Practice</strong> during the demo to try a different simulator profile, camera angle or graphics quality. <strong>Return to clearing</strong> brings you back. Practice changes stay in this session.</p>
+          <p class="note"><strong>Finding a panel.</strong> Press <kbd>M</kbd> for the menu or use the function keys listed below. On some Macs, hold <kbd>Fn</kbd> while pressing a function key.</p>
+          <a class="return" href="#contents">Back to topics ↑</a>
+        </section>
+
+        <section id="connection" aria-labelledby="connection-heading">
+          <h2 id="connection-heading">Connection & video <kbd>F1</kbd></h2>
+          <p>Exit the demo and check the <a href="https://github.com/josete734/cometa/blob/main/docs/COMPATIBILITY.md">compatibility guide</a> for your equipment. In <strong>Connection</strong>, choose the link you actually have. A USB connection, a camera feed and telemetry are independent.</p>
+          <ul>
+            <li><strong>Betaflight USB</strong> opens a read-only bench. Inspect the controller and sensors there. This connection has no piloting controls.</li>
+            <li><strong>HDMI capture.</strong> Connect the receiver to a USB capture device. Choose the video input under <strong>F7 → Links</strong> and allow camera access if prompted. Check motion in the image. The capture device adds delay. Use this view for monitoring and recording only.</li>
+            <li><strong>Live telemetry.</strong> Stay in <strong>SAFE</strong> during ground checks. Look for current readings, battery and positioning. A dash means a value is unavailable. Check each alert before continuing.</li>
+          </ul>
+          <p>A moving picture alone cannot confirm a control link. Experimental connections and a simulator session cannot establish flight readiness. Follow the manufacturer's checks for your model.</p>
+          <a class="return" href="#contents">Back to topics ↑</a>
+        </section>
+
+        <section id="vision" aria-labelledby="vision-heading">
+          <h2 id="vision-heading">Vision & models <kbd>F2</kbd></h2>
+          <p>Cometa starts with detection off and no model weights installed. Go to <strong>Vision → Model store</strong>. The catalogue offers <strong>15 downloadable weights</strong> across five families, plus three local ONNX imports.</p>
+          <ol>
+            <li>Choose <strong>YOLO26n · RGB</strong> for an initial test of about 5 MB. <strong>This device</strong> estimates whether a size suits your computer. You can try another size.</li>
+            <li>Select <strong>Download</strong>. Cometa checks the latest published file on Hugging Face, its size and SHA-256. It tests unfamiliar revisions before saving them.</li>
+            <li>Check <strong>Installed</strong>, run <strong>Test</strong> and choose <strong>Use live</strong> for a detector. In the demo, compare the wildlife chapter before and after turning on detection.</li>
+          </ol>
+          <p>YOLO26 has ten size and precision options. Fire &amp; Smoke and DeepForest analyse scenes. DINOv2 and two PlantVillage weights work on close-up photos. <strong>Import ONNX</strong> accepts matching BAMBI, MegaDetector V6 MIT and RF-DETR Medium files.</p>
+          <p class="note"><strong>GUIDE</strong> marks an example added to the demo. These annotations disappear when detection starts. Review model predictions yourself. A blank image does not rule out a hazard.</p>
+          <a class="return" href="#contents">Back to topics ↑</a>
+        </section>
+
+        <section id="log" aria-labelledby="log-heading">
+          <h2 id="log-heading">Log & privacy <kbd>F3</kbd></h2>
+          <p>Open <strong>Log</strong> and filter by severity, time or message. Find the last successful connection step. <strong>Copy</strong> and <strong>Save</strong> export a filtered diagnostic summary. Check it before sharing and keep raw logs private.</p>
+          <p><strong>F4 → History</strong> has a separate local mission log. When enabled it samples a live session about once per second. Check the flight folder before removing a drive. Photos, original logs, PDF reports and GeoJSON can reveal precise locations.</p>
+          <a class="return" href="#contents">Back to topics ↑</a>
+        </section>
+
+        <section id="player" aria-labelledby="player-heading">
+          <h2 id="player-heading">Missions & player <kbd>F4</kbd></h2>
+          <h3>Read a flight at 03:14</h3>
+          <ol>
+            <li><a href="/cometa/examples/oaks.csv" download>Download the sample log</a>. Open <strong>Missions → Charts → Open CSV</strong> and select <code>oaks.csv</code>.</li>
+            <li>Select the spike at <strong>03:14</strong>. The simulated altitude is 26.8 m, the battery is at 74% and the last telemetry sample is 74 ms old. This age measures the freshness of the reading, separately from video delay.</li>
+            <li>Open <strong>Map</strong> to locate that reading. The sample contains telemetry only, so the player has no video.</li>
+          </ol>
+          <figure>
+            <a href="/cometa/img/readme/charts-en.webp"><img src="/cometa/img/readme/charts-en.webp" width="2440" height="1384" loading="lazy" decoding="async" alt="Altitude, battery and age of telemetry selected at 03:14"></a>
+            <figcaption class="media-caption">Sample log · 273 readings across 4 minutes and 32 seconds</figcaption>
+          </figure>
+          <h3>Review a recording</h3>
+          <p>Finish the live session first. Select a flight in <strong>History</strong>, then open <strong>Player</strong>. Switch between <strong>Clean</strong> and <strong>HUD</strong> when both exist. <strong>Expand video</strong> hides the side column. <strong>Details</strong> brings it back.</p>
+          <p>Select <strong>Go to</strong> and enter <code>00:11.125</code> for a precise time from the start of the session. Use <strong>Timeline</strong> to inspect gaps. Keep the CSV, the <code>video-*</code> folders and <code>timeline.jsonl</code> together.</p>
+          <p><strong>Export</strong> saves a JSON summary or SRT subtitles for an available video. Neither includes coordinates. Pick a fresh filename each time. Cometa preserves existing files. See the <a href="https://github.com/josete734/cometa/blob/main/docs/flight-review.md">flight review guide</a>.</p>
+          <a class="return" href="#contents">Back to topics ↑</a>
+        </section>
+
+        <section id="map" aria-labelledby="map-heading">
+          <h2 id="map-heading">Maps & GPS <kbd>F4</kbd></h2>
+          <p>Choose an instant in <strong>Player</strong> or <strong>Charts</strong>, then open <strong>Map</strong>. One time selection drives all three views. The map shows a marker only when that reading has a valid, recent position. To change the time, go back to either view.</p>
+          <p>Before going offline, frame the area and choose <strong>Prepare offline maps</strong>. Select <strong>All of Spain</strong> or the <strong>Visible area</strong> anywhere in the world. Calculate the size, check free space and download. The whole-country option goes to zoom 12. Smaller areas can reach zoom 15.</p>
+          <figure>
+            <a href="/cometa/img/readme/map-studio-en.webp"><img src="/cometa/img/readme/map-studio-en.webp" width="2640" height="1560" loading="lazy" decoding="async" alt="Map Studio with a route across the oak grove"></a>
+            <figcaption class="media-caption">Map Studio · Simulated route · PNOA © IGN / CNIG · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · scne.es</figcaption>
+          </figure>
+          <p>Use <kbd>Shift</kbd> + <kbd>M</kbd> for Map Studio. Compare layers, inspect terrain and save a plan. Image detail and elevation data depend on coverage.</p>
+          <p>In <strong>F7 → Safety → Pilot position</strong>, check your GNSS receiver or optional Windows location. In the viewer, the minimap distinguishes you, the drone and home when available. The pilot’s position cannot fill in missing aircraft GPS. Amber can indicate the last known position. Check its age.</p>
+          <p>With aircraft GPS, Cometa saves the latest position to <code>ultima-posicion.json</code> in the flight folder about once a second. Treat this as a historical fix after a disconnect. The demo leaves that file alone. Automatic return depends on a confirmed home point and reliable positioning.</p>
+          <a class="return" href="#contents">Back to topics ↑</a>
+        </section>
+
+        <section id="controller" aria-labelledby="controller-heading">
+          <h2 id="controller-heading">Controller <kbd>F5</kbd></h2>
+          <p>Disconnect the aircraft before changing controllers. Open <strong>Controller</strong>, select your gamepad or USB joystick and check the sticks and buttons. If needed, choose <strong>Set up</strong> and follow the prompts. Check the saved mapping in the simulator.</p>
+          <p>If a stick moves on its own, check calibration and the dead zone in <strong>F7 → Flight</strong>. See <strong>F7 → Shortcuts</strong> for keyboard and D-pad controls.</p>
+          <a class="return" href="#contents">Back to topics ↑</a>
+        </section>
+
+        <section id="assistant" aria-labelledby="assistant-heading">
+          <h2 id="assistant-heading">Assistant <kbd>F6</kbd></h2>
+          <p>Ask a question about the current session. Ollama runs locally when configured on this computer. Sending a question to an external provider can share session context, approximate location and recent sightings. Review the provider before sending. The assistant has no flight controls.</p>
+          <a class="return" href="#contents">Back to topics ↑</a>
+        </section>
+
+        <section id="settings" aria-labelledby="settings-heading">
+          <h2 id="settings-heading">Settings & updates <kbd>F7</kbd></h2>
+          <p>Use the search field in <strong>Settings</strong> or pick a category. <strong>System</strong> is the last one. Open <strong>About</strong> there for the version, release notes and diagnostics.</p>
+          <h3>Video and MP4 recovery</h3>
+          <p>Under <strong>Video</strong>, arrange the HUD and minimap, enable CSV telemetry or choose dual recording on supported inputs. <kbd>P</kbd> saves a photo and <kbd>R</kbd> starts or stops recording when supported.</p>
+          <p>After an interrupted conversion, disconnect the aircraft and capture device. Choose <strong>Video → Recover MP4</strong> and open the closed original <code>.hevc</code> file. Look beside it for <code>.recovered.mp4</code>. This preserves the source and cannot rebuild missing frames.</p>
+          <h3>Language and updates</h3>
+          <p>Cometa follows your system language. Change it at the bottom of the menu or under <strong>System → Language</strong>. Choose <strong>System</strong> to follow the device again.</p>
+          <p>With <strong>Check at startup</strong> enabled, Cometa can notify you of a newer stable release. To ignore that release, choose <strong>Skip this version</strong>. To update, finish the session and disconnect first. On Windows choose <strong>Download and install</strong>. Cometa checks the signature before replacing the EXE. Restart when ready. On Mac choose <strong>Open Mac guide</strong> to build the new release.</p>
+          <a class="return" href="#contents">Back to topics ↑</a>
+        </section>
+
+        <section id="help" aria-labelledby="help-heading">
+          <h2 id="help-heading">Troubleshooting</h2>
+          <dl>
+            <dt>Windows reports a missing DLL</dt>
+            <dd>Run the full installer again. For portable use, extract a fresh copy of the complete ZIP. Avoid mixing libraries from different versions or downloading DLLs individually.</dd>
+            <dt>Video freezes or shows blocks</dt>
+            <dd>Stay on the ground. A message such as <code>Could not find ref with POC</code> indicates a missing HEVC reference. Wait for a clean, moving image. On supported links press <kbd>K</kbd> to request a keyframe. Save the F3 summary if the problem recurs.</dd>
+            <dt>History has no recording</dt>
+            <dd>Check the flight folder and any removable drive. Finish copying the whole session, then refresh History. A CSV on its own supplies readings only.</dd>
+          </dl>
+          <p>For more detail, see the <a href="https://github.com/josete734/cometa/blob/main/docs/en/install.md">installation guide</a>, <a href="https://github.com/josete734/cometa/blob/main/docs/en/bench.md">USB bench guide</a> and <a href="https://github.com/josete734/cometa/blob/main/docs/field-preview.md">field guide</a>.</p>
+          <a class="return" href="#contents">Back to topics ↑</a>
+        </section>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer frame">
+    <a class="brand" href="/cometa/">Cometa</a>
+    <div>
+      <a href="https://github.com/josete734/cometa/releases/latest">Downloads</a>
+      <a href="https://github.com/josete734/cometa/tree/main/docs/en">All guides</a>
+      <a href="#contents">Topics ↑</a>
+    </div>
+  </footer>
+
+  <script>
+    const search = document.querySelector('.contents input');
+    const statusLine = document.querySelector('.contents output');
+    const clean = text => text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const topics = [...document.querySelectorAll('#topics-list a')].map(link => ({
+      row: link.parentElement, text: clean(document.querySelector(link.hash).textContent)
+    }));
+    search.parentElement.hidden = false;
+    function filter() {
+      const terms = clean(search.value).trim().split(/\s+/);
+      for (const {row, text} of topics) row.hidden = !terms.every(word => text.includes(word));
+      const count = topics.filter(topic => !topic.row.hidden).length;
+      statusLine.textContent = terms[0] ? count + ' / ' + topics.length + ' topics' : '';
+    }
+    search.addEventListener('input', filter);
+    filter();
+    const locale = document.querySelector('.locale');
+    const syncLocale = () => { locale.hash = location.hash; };
+    window.addEventListener('hashchange', syncLocale);
+    syncLocale();
+  </script>
+</body>
+</html>

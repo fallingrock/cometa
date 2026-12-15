@@ -98,6 +98,7 @@ pub enum DemoFeed {
 }
 
 mod demo_bench;
+mod update_prompt;
 use demo_bench::DemoBench;
 
 pub struct DemoState {
@@ -317,8 +318,7 @@ pub struct CometaApp {
     pub llm_models: crate::menu::LlmModelsState,
     /// Actualizaciones desde las releases de GitHub (AJUSTES · Actualizaciones).
     pub updater: cometa_core::update::Updater,
-    /// Versión ya avisada, para no repetir el aviso en cada frame.
-    update_announced: Option<String>,
+    update_prompt: update_prompt::Prompt,
     pub llm_key_input: String,
     pub llm_model_input: String,
     pub llm_model_synced_for: Option<cometa_core::settings::LlmProvider>,
@@ -464,7 +464,8 @@ impl CometaApp {
             ..Default::default()
         };
         let mut settings = opts.settings;
-        let check_updates = settings.check_updates;
+        // A demo, a screenshot or a direct connection must not start a network check.
+        let check_updates = settings.check_updates && !opts.args.demo && opts.screenshot.is_none();
         if let Some(g) = opts.args.gain {
             settings.gain = g.clamp(0.1, 1.0);
         }
@@ -534,6 +535,7 @@ impl CometaApp {
         } else {
             None
         };
+        let check_updates = check_updates && auto_connect.is_none();
         let tracker = crate::minimap::Tracker::new(&settings);
         let mut app = Self {
             controller: opts.controller,
@@ -574,13 +576,12 @@ impl CometaApp {
             llm_models: crate::menu::LlmModelsState::default(),
             updater: {
                 let u = cometa_core::update::Updater::default();
-                // Demo y capturas no salen a la red: las pruebas deben ser repetibles.
-                if !opts.args.demo && opts.screenshot.is_none() && check_updates {
+                if check_updates {
                     u.check();
                 }
                 u
             },
-            update_announced: None,
+            update_prompt: update_prompt::Prompt::startup(check_updates, opts.screenshot.is_some()),
             llm_key_input: String::new(),
             llm_model_input: String::new(),
             llm_model_synced_for: None,
@@ -1014,15 +1015,6 @@ impl CometaApp {
             }
         }
         self.maybe_screenshot(ctx);
-        if let cometa_core::update::UpdateState::Available(r) = self.updater.state() {
-            if self.update_announced.as_deref() != Some(r.version.as_str()) {
-                self.toast(
-                    format!("Cometa {} disponible · Ajustes › Sistema", r.version),
-                    Tone::Info,
-                );
-                self.update_announced = Some(r.version);
-            }
-        }
         if let Some(secs) = self.demo_close_s {
             if (self.demo.is_some()
                 || self.screenshot_done
@@ -1327,6 +1319,12 @@ impl CometaApp {
         let buttons = pad.map(|p| p.buttons).unwrap_or(0);
         let pressed = pad_button_edges(buttons, self.pad_buttons, fresh);
         self.pad_buttons = buttons;
+        if self.update_prompt.visible() && self.update_prompt_safe() {
+            if pressed & XINPUT_B != 0 {
+                inject_key(ctx, egui::Key::Escape);
+            }
+            return;
+        }
         // Con el banco a la vista o conectado, el mando es del banco: ningún
         // botón de vuelo (foto, grabar, despegar, aterrizar, sport) actúa.
         let banco_visible = crate::banco::visible(self);
@@ -2818,7 +2816,7 @@ impl CometaApp {
                     };
                     self.menu_open = true;
                     self.menu_tab = Tab::from_fkey(idx);
-                    if idx == 6 && self.demo.is_some() {
+                    if self.menu_tab == Tab::Settings && self.demo.is_some() {
                         self.settings_page = menu::SettingsPage::Practice;
                         self.settings_query.clear();
                     }
@@ -3235,7 +3233,7 @@ impl CometaApp {
         }
     }
 
-    fn video_image(&self) -> Option<(egui::TextureId, Vec2)> {
+    pub(crate) fn video_image(&self) -> Option<(egui::TextureId, Vec2)> {
         if self.demo_uses_gpu() {
             self.gpu_video
         } else {
@@ -3961,6 +3959,60 @@ pub fn open_path(path: &std::path::Path) {
     let _ = std::process::Command::new(cmd).arg(path).spawn();
 }
 
+/// Open application-owned HTTPS links with the system browser. This build
+/// omits eframe's optional links feature. Never route a URL through a shell.
+pub(crate) fn open_url(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    if host.is_empty()
+        || !host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'))
+        || url
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || matches!(c, '"' | '\\'))
+    {
+        return false;
+    }
+    #[cfg(windows)]
+    {
+        use std::ptr::{null, null_mut};
+        use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+        let target: Vec<_> = url.encode_utf16().chain([0]).collect();
+        // SAFETY: NUL-terminated HTTPS URL, default handler, no extra parameters.
+        let status = unsafe {
+            ShellExecuteW(
+                null_mut(),
+                null(),
+                target.as_ptr(),
+                null(),
+                null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        status as isize > 32
+    }
+    #[cfg(not(windows))]
+    {
+        let command = if cfg!(target_os = "macos") {
+            "/usr/bin/open"
+        } else {
+            "xdg-open"
+        };
+        let Ok(mut child) = std::process::Command::new(command).arg(url).spawn() else {
+            return false;
+        };
+        let _ = std::thread::Builder::new()
+            .name("cometa-browser".into())
+            .spawn(move || {
+                let _ = child.wait();
+            });
+        true
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Dibujo de la ventana
 // ---------------------------------------------------------------------------
@@ -4006,7 +4058,12 @@ impl CometaApp {
             self.updater.state(),
             cometa_core::update::UpdateState::Available(_)
         );
-        let new_version = update && !self.menu_open;
+        // A dismissed notice must not hijack the user's next Menu click.
+        let new_version = update
+            && !self.menu_open
+            && !self.update_prompt.announced()
+            && self.demo.is_none()
+            && !self.update_blocked();
         let label = if new_version { "Novedad" } else { "Menú" };
         if deck::tool(ui, menu, "menu", label, "M", self.menu_open, false)
             .on_hover_text(crate::i18n::text(if new_version {
@@ -5201,6 +5258,8 @@ impl CometaApp {
         if menu {
             ui.painter_at(strip)
                 .rect_filled(strip, CornerRadius::ZERO, G0);
+            ui.painter_at(strip)
+                .hline(strip.x_range(), strip.top(), Stroke::new(1., G2));
         }
         let inner = strip.shrink(SPACE_3);
         // CLIP-7: sin menú, el botón Cabina/Vídeo ocupa la esquina inferior
@@ -5288,28 +5347,34 @@ impl CometaApp {
                         self.toggle_demo(ui.ctx());
                     }
                     if menu {
-                        ui.add_space(SPACE_3);
-                        // Truncado: nunca entra en la franja del botón de vídeo.
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(crate::i18n::text(if serial {
-                                    self.elrs_control_label()
-                                } else {
-                                    "Sesión activa"
-                                }))
-                                .font(medium(FONT_SUB))
-                                .color(AMB),
-                            )
-                            .truncate(),
-                        );
-                        ui.add_space(SPACE_3);
-                        if let Some(batt) = self.snapshot.batt {
-                            ui.label(
-                                RichText::new(crate::i18n::text(format!("{}%", batt.soc)))
-                                    .font(mono_bold(FONT_TITLE))
-                                    .color(TXT),
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if let Some(batt) = self.snapshot.batt {
+                                ui.label(
+                                    RichText::new(format!("{}%", batt.soc))
+                                        .font(mono_bold(FONT_TITLE))
+                                        .color(TXT),
+                                );
+                                let (r, _) =
+                                    ui.allocate_exact_size(Vec2::splat(18.), egui::Sense::hover());
+                                widgets::icon(ui.painter(), "battery", r.center(), 18., MUT);
+                                ui.add_space(SPACE_3);
+                            }
+                            let status = if serial {
+                                self.elrs_control_label()
+                            } else if demo {
+                                "Modo demo"
+                            } else {
+                                "Sesión activa"
+                            };
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(crate::i18n::text(status))
+                                        .font(medium(FONT_SUB))
+                                        .color(AMB),
+                                )
+                                .truncate(),
                             );
-                        }
+                        });
                     }
                 }
             });
@@ -6367,6 +6432,13 @@ impl eframe::App for CometaApp {
         if let Some(error) = self.player.poll_export(&ctx, self.missions.selection) {
             self.toast(crate::i18n::t(error).to_owned(), Tone::Warn);
         }
+        if self.show_startup_update(ui) {
+            self.controller.set_ui_modal(true);
+            self.key_axes = [0.0; 5];
+            // The updater runs on a worker without an egui wakeup handle.
+            ctx.request_repaint_after(Duration::from_millis(100));
+            return;
+        }
         // El mando no debe ejecutar Y/B/Vista mientras haya un diálogo o el
         // menú abierto: el piloto está respondiendo a algo.
         self.controller
@@ -6648,18 +6720,20 @@ mod tests {
         assert_eq!(dpad_edge_dir(XINPUT_A), None);
 
         // La cruceta recorre el MISMO orden que la nav (CONEXIÓN, FAUNA,
-        // REGISTRO, REPLAY, MANDO, AJUSTES, ASISTENTE) para que pulsar no
+        // REGISTRO, REPLAY, MANDO, ASISTENTE, AJUSTES) para que pulsar no
         // descoloque respecto a lo que se ve.
         assert_eq!(Tab::Connection.next(), Tab::Fauna);
         assert_eq!(Tab::Fauna.next(), Tab::Log); // OPERAR → REVISAR
         assert_eq!(Tab::Replay.next(), Tab::Pad); // REVISAR → SISTEMA
-        assert_eq!(Tab::Assistant.next(), Tab::Connection);
-        assert_eq!(Tab::Connection.prev(), Tab::Assistant);
+        assert_eq!(Tab::Assistant.next(), Tab::Settings);
+        assert_eq!(Tab::Settings.next(), Tab::Connection);
+        assert_eq!(Tab::Connection.prev(), Tab::Settings);
         assert_eq!(Tab::Pad.prev(), Tab::Replay);
         // Las F-keys siguen el orden VISUAL de la nav (era el bug: nav=NAV, teclas=ALL).
         assert_eq!(Tab::from_fkey(1), Tab::Connection);
         assert_eq!(Tab::from_fkey(3), Tab::Log);
-        assert_eq!(Tab::from_fkey(7), Tab::Assistant);
+        assert_eq!(Tab::from_fkey(6), Tab::Assistant);
+        assert_eq!(Tab::from_fkey(7), Tab::Settings);
     }
 }
 
@@ -7776,7 +7850,7 @@ pub(crate) mod interaction {
             app.fullscreen = fullscreen;
             key(&mut app, &ctx, Key::F8);
             assert!(app.immersive && app.fullscreen);
-            key(&mut app, &ctx, Key::F6);
+            key(&mut app, &ctx, Key::F7);
             assert!(app.menu_open && app.menu_tab == Tab::Settings);
             key(&mut app, &ctx, Key::Escape);
             assert!(app.immersive && !app.menu_open);
@@ -8291,9 +8365,16 @@ pub(crate) mod interaction {
                     _ => None,
                 })
                 .collect::<Vec<_>>();
+            assert_eq!(
+                labels
+                    .iter()
+                    .filter(|(s, _)| *s == crate::i18n::t("Misiones"))
+                    .count(),
+                1
+            );
             let title = labels
                 .iter()
-                .find(|(s, r)| *s == crate::i18n::t("Misiones") && r.top() < 55.)
+                .find(|(s, r)| *s == crate::i18n::t("Historial") && r.top() < 55.)
                 .unwrap()
                 .1;
             let source = labels
@@ -8675,13 +8756,15 @@ pub(crate) mod interaction {
     }
 
     #[test]
-    fn f6_in_demo_opens_practice_page_and_changes_stay_out_of_settings_file() {
-        let (mut app, ctx, dir) = demo_app("practice-f6");
+    fn f7_in_demo_opens_practice_page_and_changes_stay_out_of_settings_file() {
+        let (mut app, ctx, dir) = demo_app("practice-f7");
         let path = dir.join("settings.json");
         assert!(app.settings_path == path || !path.exists());
         let before_disk = std::fs::read_to_string(&app.settings_path).ok();
 
         key(&mut app, &ctx, Key::F6);
+        assert!(app.menu_open && app.menu_tab == Tab::Assistant);
+        key(&mut app, &ctx, Key::F7);
         assert!(app.menu_open && app.menu_tab == Tab::Settings);
         assert_eq!(app.settings_page, menu::SettingsPage::Practice);
 

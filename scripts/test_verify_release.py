@@ -84,6 +84,113 @@ class ReleaseTests(unittest.TestCase):
                         f"{digest}  {name}\n# cometa v{v}\n".encode("ascii"),
                     )
 
+    def installer(self, version="1.1.1"):
+        self.package(version)
+        portable = load_packager()
+        compiler = self.root / "Inno Setup 7" / "ISCC.exe"
+
+        def compile_fixture(command, *, check, timeout):
+            self.assertEqual(command[0], compiler)
+            self.assertTrue(check)
+            self.assertIn("/DCometaVersion=" + version, command)
+            self.assertIn("/DFileVersion=" + version.split("-")[0] + ".0", command)
+            payload = Path(next(arg.split("=", 1)[1] for arg in command[1:-1]
+                                if arg.startswith("/DPayloadDir=")))
+            output = Path(next(arg[2:] for arg in command[1:-1] if arg.startswith("/O")))
+            self.assertEqual({p.relative_to(payload).as_posix() for p in payload.rglob("*")
+                              if p.is_file()}, release.MEMBERS)
+            portable.compare_payload(self.dist / release.ZIP, payload)
+            # Synthetic DOS + PE/COFF headers only. Never run this fixture.
+            header = b"MZ".ljust(60, b"\0") + (64).to_bytes(4, "little")
+            (output / release.SETUP).write_bytes(header + b"PE\0\0\x64\x86")
+
+        with patch.object(subprocess, "run", side_effect=compile_fixture):
+            portable.build_installer(self.dist, compiler)
+        return self.dist / release.SETUP
+
+    def test_setup_is_required_by_version_and_checked_before_signing(self):
+        self.package("1.1.1")
+        with self.assertRaisesRegex(ValueError, "Cometa-Setup"):
+            release.verify_package(self.dist)
+        for v in ("1.1.1", "1.1.2-beta.2"):
+            setup = self.installer(v)
+            digest = sha256(setup.read_bytes()).hexdigest()
+            check = self.dist / (release.SETUP + ".sha256")
+            self.assertEqual(check.read_bytes(),
+                             f"{digest}  {release.SETUP}\n# cometa v{v}\n".encode("ascii"))
+            setup.write_bytes(setup.read_bytes()[:-2] + b"\x4c\x01")
+            with self.assertRaisesRegex(ValueError, "checksum"):
+                release.verify_package(self.dist)
+            check.write_bytes(release.checksum(setup))
+            with self.assertRaisesRegex(ValueError, "x64"):
+                release.verify_package(self.dist)
+
+    def test_signed_asset_set_changes_at_1_1_1_and_all_signatures_are_checked(self):
+        for v in ("1.0.4", "1.1.0", "1.1.1"):
+            with self.subTest(version=v):
+                names = [release.EXE, release.ZIP]
+                if v == "1.1.1":
+                    self.installer(v)
+                    names.append(release.SETUP)
+                else:
+                    self.package(v)
+                for name in names:
+                    (self.dist / (name + ".sha256.sig")).write_bytes(bytes(64))
+                # Check that every exact digest/signature pair reaches OpenSSL.
+                with patch.object(subprocess, "run") as verify:
+                    release.verify_signed(self.dist)
+                    self.assertEqual(verify.call_count, len(names))
+                    for call, name in zip(verify.call_args_list, names):
+                        self.assertTrue(call.kwargs["check"])
+                        self.assertIn("-verify", call.args[0])
+                        self.assertEqual(call.args[0][-4:], [
+                            "-in", self.dist / (name + ".sha256"),
+                            "-sigfile", self.dist / (name + ".sha256.sig"),
+                        ])
+        with patch.object(subprocess, "run", side_effect=[
+                None, None, subprocess.CalledProcessError(1, "openssl")]):
+            with self.assertRaises(subprocess.CalledProcessError):
+                release.verify_signed(self.dist)
+        (self.dist / (release.SETUP + ".sha256.sig")).unlink()
+        with self.assertRaisesRegex(ValueError, "3 assets"):
+            release.verify_signed(self.dist)
+
+    def test_installed_payload_must_match_every_library_and_document(self):
+        self.package("1.1.1")
+        portable = load_packager()
+        folder = self.root / "Test install"
+        archive = self.dist / release.ZIP
+        with ZipFile(archive) as z:
+            z.extractall(folder)
+        portable.compare_payload(archive, folder)
+        for member in release.MEMBERS:
+            path = folder / member
+            data = path.read_bytes()
+            path.write_bytes(data + b"!")
+            with self.assertRaisesRegex(RuntimeError, "differs"):
+                portable.compare_payload(archive, folder)
+            path.write_bytes(data)
+        (folder / "onnxruntime.dll").unlink()
+        with self.assertRaisesRegex(RuntimeError, "onnxruntime.dll"):
+            portable.compare_payload(archive, folder)
+
+    def test_native_test_refuses_local_machines(self):
+        portable = load_packager()
+        with patch.dict(portable.os.environ, {"COMETA_RUNNER_ENVIRONMENT": "self-hosted"}):
+            with self.assertRaisesRegex(RuntimeError, "disposable"):
+                portable.test_installer(self.dist, Path("ISCC.exe"))
+
+    def test_updated_baseline_rehearses_1_1_0_to_1_1_1_and_rollback(self):
+        with patch.object(release, "BASE_VERSION", "1.1.0"):
+            portable = load_packager()
+            previous = self.previous_package(portable)
+            self.installer()
+            with patch.object(portable, "exercise") as launch:
+                portable.check_upgrade(previous, self.dist, self.root)
+                self.assertEqual([call.args[2] for call in launch.call_args_list],
+                                 ["1.1.0", "1.1.1", "1.1.0"])
+            self.assertEqual((self.root / "Previous install" / release.EXE).read_bytes(), b"MZ original")
+
     def previous_package(self, portable):
         previous = self.root / "previous.zip"
         with ZipFile(previous, "w") as archive:

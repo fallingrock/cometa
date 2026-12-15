@@ -183,10 +183,19 @@ fn events(ui: &mut Ui, r: &Review, time: f64) -> Option<f64> {
                 t("Un tramo sin grabación no confirma un fallo de enlace."),
             );
         }
-        let row_height = CONTROL_H_SM;
+        let compact = ui.available_width() < 470.;
+        let row_height = if compact {
+            CONTROL_H_SM * 2. + SPACE_1
+        } else {
+            CONTROL_H_SM
+        };
         egui::ScrollArea::vertical()
             .id_salt("review-events")
-            .max_height(3.5 * row_height)
+            .max_height(if compact {
+                2.5 * row_height
+            } else {
+                3.5 * row_height
+            })
             .auto_shrink([false, true])
             .show_rows(ui, row_height, r.events.len(), |ui, rows| {
                 for i in rows {
@@ -204,19 +213,32 @@ fn events(ui: &mut Ui, r: &Review, time: f64) -> Option<f64> {
 
 fn event_row(ui: &mut Ui, e: Event, time: f64) -> Option<f64> {
     let mut seek = None;
+    let compact = ui.available_width() < 470.;
+    let point = e.start_s == e.end_s;
+    let active = e.active(time);
+    let kind = if active { Kind::Selected } else { Kind::Ghost };
+    let mut label = t(e.kind.label()).to_owned();
+    if !point {
+        label.push_str(&format!(" · {:.2} s", e.end_s - e.start_s));
+    }
+    if compact {
+        ui.spacing_mut().item_spacing.y = SPACE_1;
+        if widgets::pill_button(ui, &label, kind, true)
+            .on_hover_text(&label)
+            .clicked()
+        {
+            seek = Some(e.inspect());
+        }
+    }
     ui.horizontal(|ui| {
-        let point = e.start_s == e.end_s;
-        let active = e.active(time);
-        let kind = if active { Kind::Selected } else { Kind::Ghost };
         if widgets::pill_button(ui, &dt_text_ms(e.start_s), kind, true).clicked() {
             seek = Some(e.start_s);
         }
         if !point && widgets::pill_button(ui, &dt_text_ms(e.end_s), Kind::Ghost, true).clicked() {
             seek = Some(e.end_s);
         }
-        let mut label = t(e.kind.label()).to_owned();
-        if !point {
-            label.push_str(&format!(" · {:.2} s", e.end_s - e.start_s));
+        if compact {
+            return;
         }
         let name = elide(ui, &label, &head(FONT_BODY), ui.available_width() - SPACE_3);
         if widgets::pill_button(ui, &name, kind, true)

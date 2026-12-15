@@ -6,7 +6,7 @@
 
 **Una estación de tierra de código abierto para drones.**
 
-[**Descargar para Windows**](https://github.com/josete734/cometa/releases/latest) · [Mac · instalación local](docs/macos.md) · [Demo](#prueba-cometa-sin-dron) · [Compatibilidad](#compatibilidad-de-drones)
+[**Descargar para Windows**](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) · [Manual](https://josete734.github.io/cometa/es/manual/) · [Mac · instalación local](docs/macos.md) · [Demo](#prueba-cometa-sin-dron) · [Compatibilidad](#compatibilidad-de-drones)
 
 </div>
 
@@ -20,7 +20,7 @@ Abre el **Estudio de mapas** con **Mayús+M**. Guarda mapas para consultarlos si
 
 ## Prueba Cometa sin dron
 
-1. Descarga `Cometa-Windows-x64.zip` de la [última versión](https://github.com/josete734/cometa/releases/latest), [verifica el archivo](docs/instalar.md) y extrae todo el contenido. En Mac con Apple Silicon usa el [instalador local](docs/macos.md#instalación-en-mac).
+1. Ejecuta el [instalador de Windows](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) y abre Cometa desde Inicio. Para una copia portátil, [extrae el ZIP entero](docs/instalar.md). El archivo `cometa.exe` suelto es para el actualizador. En Mac con Apple Silicon, usa el [instalador local](docs/macos.md#instalación-en-mac).
 2. Elige **Volar en simulador** en la pantalla de inicio o ejecuta `.\cometa.exe --demo` en PowerShell. El simulador arranca en vuelo estacionario y funciona sin conexión.
 3. Pilota con **WASD** y las **flechas**, con un mando o con los controles de una Legion Go. **F8** cambia de vista, **Esc** pone la simulación en pausa y **F9** cierra la demo.
 
@@ -32,7 +32,7 @@ Abre el **Estudio de mapas** con **Mayús+M**. Guarda mapas para consultarlos si
 
 ## Cómo leer el registro de vuelo
 
-[Revisa una grabación en Cometa 1.1.0](docs/flight-review.md#revisar-un-vuelo-grabado). Salta a un corte en la cronología, compara el vídeo con las lecturas y exporta subtítulos o un resumen JSON sin coordenadas.
+[Revisa una grabación en Cometa 1.1.1](docs/flight-review.md#revisar-un-vuelo-grabado). Salta a un corte en la cronología, compara el vídeo con las lecturas y exporta subtítulos o un resumen JSON sin coordenadas.
 
 [Descarga el registro de ejemplo](docs/examples/oaks.csv?raw=true) y ábrelo en **F4 → Gráficas → Abrir CSV**. Busca el pico del minuto **3:14**. Habían pasado 74 ms desde el último dato de telemetría. En ese instante, el dron estaba a 26,8 m de altura y le quedaba un 74 % de batería.
 
@@ -65,7 +65,7 @@ También estamos desarrollando hardware propio para Cometa.
 - [Instalación y actualizaciones](docs/instalar.md) · [Controles y ajustes](docs/uso.md) · [Guía de campo](docs/field-preview.md#guía-de-campo) · [Web](https://josete734.github.io/cometa/es/)
 - [Arquitectura](docs/arquitectura.md) · [Contribuir](CONTRIBUTING.md#en-castellano) · [Seguridad](SECURITY.md#en-castellano) · [Novedades](CHANGELOG.md)
 
-Desde la [versión 1.0.1](CHANGELOG.md#101--2026-12-14), Cometa usa el idioma del sistema. En **F6 → Sistema → Idioma** puedes elegir entre siete idiomas o seleccionar **Sistema** para volver al modo automático.
+Desde la [versión 1.0.1](CHANGELOG.md#101--2026-12-14), Cometa usa el idioma del sistema. En **F7 → Sistema → Idioma** puedes elegir entre siete idiomas o seleccionar **Sistema** para volver al modo automático.
 
 <details>
 <summary><strong>Compilar desde el código fuente</strong></summary>

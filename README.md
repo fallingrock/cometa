@@ -6,7 +6,7 @@
 
 **An open-source drone ground station for Windows PCs, handhelds and Apple Silicon Macs.**
 
-[**Windows x64**](https://github.com/josete734/cometa/releases/latest) · [Mac · build locally](docs/macos.md) · [Simulator](#try-it-without-a-drone) · [Compatibility](#drone-compatibility)
+[**Windows x64**](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) · [Manual](https://josete734.github.io/cometa/manual/) · [Mac · build locally](docs/macos.md) · [Simulator](#try-it-without-a-drone) · [Compatibility](#drone-compatibility)
 
 </div>
 
@@ -20,7 +20,7 @@ Open **Map Studio** with **Shift+M**. Save maps for offline use, compare two lay
 
 ## Try it without a drone
 
-1. Download `Cometa-Windows-x64.zip` from the [latest release](https://github.com/josete734/cometa/releases/latest), [verify it](docs/en/install.md) and extract the entire folder. On Apple Silicon, use the [local installer](docs/macos.md).
+1. Run the [Windows installer](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) and launch Cometa from Start. For a portable copy, [extract the full ZIP](docs/en/install.md). The separate `cometa.exe` is for the updater. On Apple Silicon, use the [local installer](docs/macos.md).
 2. Choose **Fly in simulator** on the home screen or run `.\cometa.exe --demo` in PowerShell. The simulator starts in a hover and works offline.
 3. Use **WASD** and the **arrow keys**, a gamepad or the built-in controls on a Legion Go. **F8** switches views, **Esc** pauses and **F9** exits the demo.
 
@@ -32,7 +32,7 @@ The **cockpit** puts live video and telemetry on the same screen. On supported i
 
 ## Read the flight log
 
-[Review a recording in Cometa 1.1.0](docs/flight-review.md). Jump to a gap in the timeline, compare video with sensor readings and export subtitles or a JSON summary without coordinates.
+[Review a recording in Cometa 1.1.1](docs/flight-review.md). Jump to a gap in the timeline, compare video with sensor readings and export subtitles or a JSON summary without coordinates.
 
 [Download the sample log](docs/examples/oaks.csv?raw=true) and open it in **F4 → Charts → Open CSV**. Find the spike at **3:14**. The last telemetry update was 74 ms old. At that point the simulated drone was 26.8 m up with 74% battery left.
 
@@ -65,7 +65,7 @@ We’re developing our own hardware for Cometa, too.
 - [Install and update](docs/en/install.md) · [Controls and settings](docs/en/use.md) · [Field guide](docs/field-preview.md) · [Website](https://josete734.github.io/cometa/)
 - [Developer guides](docs/en/README.md#development) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
 
-Since [1.0.1](CHANGELOG.md#101--2026-12-14), Cometa follows your system language. Choose one of seven languages in **F6 → System → Language** or select **System** to switch back.
+Since [1.0.1](CHANGELOG.md#101--2026-12-14), Cometa follows your system language. Choose one of seven languages in **F7 → System → Language** or select **System** to switch back.
 
 <details>
 <summary><strong>Build from source</strong></summary>

@@ -30,6 +30,14 @@ pub struct Weight {
     detr: bool,
 }
 impl Weight {
+    /// Weight precision, distinct from the float32 input and output tensors.
+    pub fn rgb_precision(self) -> Option<&'static str> {
+        (self.id == RGB).then_some(if self.key == "n" || self.file == HF16 {
+            "FP16"
+        } else {
+            "FP32"
+        })
+    }
     pub fn page(self) -> String {
         format!("https://huggingface.co/{}", self.repo)
     }
@@ -64,7 +72,32 @@ impl Weight {
     }
 }
 const HF: &str = "onnx/model.onnx";
+const HF16: &str = "onnx/model_fp16.onnx";
+const fn rgb_export(
+    key: &'static str,
+    name: &'static str,
+    repo: &'static str,
+    file: &'static str,
+    bytes: u64,
+) -> Weight {
+    Weight {
+        id: RGB,
+        key,
+        name,
+        repo,
+        file,
+        bytes,
+        detr: true,
+    }
+}
+const N: &str = "onnx-community/yolo26n-ONNX";
+const S: &str = "onnx-community/yolo26s-ONNX";
+const M: &str = "onnx-community/yolo26m-ONNX";
+const L: &str = "onnx-community/yolo26l-ONNX";
+const X: &str = "onnx-community/yolo26x-ONNX";
+
 const WEIGHTS: &[Weight] = &[
+    // The first entry and the five original keys are part of existing receipts.
     Weight {
         id: RGB,
         key: "n",
@@ -74,42 +107,15 @@ const WEIGHTS: &[Weight] = &[
         bytes: 5040417,
         detr: false,
     },
-    Weight {
-        id: RGB,
-        key: "s",
-        name: "YOLO26s",
-        repo: "onnx-community/yolo26s-ONNX",
-        file: HF,
-        bytes: 38239663,
-        detr: true,
-    },
-    Weight {
-        id: RGB,
-        key: "m",
-        name: "YOLO26m",
-        repo: "onnx-community/yolo26m-ONNX",
-        file: HF,
-        bytes: 81914490,
-        detr: true,
-    },
-    Weight {
-        id: RGB,
-        key: "l",
-        name: "YOLO26l",
-        repo: "onnx-community/yolo26l-ONNX",
-        file: HF,
-        bytes: 99574509,
-        detr: true,
-    },
-    Weight {
-        id: RGB,
-        key: "x",
-        name: "YOLO26x",
-        repo: "onnx-community/yolo26x-ONNX",
-        file: HF,
-        bytes: 223248653,
-        detr: true,
-    },
+    rgb_export("s", "YOLO26s", S, HF, 38_239_663),
+    rgb_export("m", "YOLO26m", M, HF, 81_914_490),
+    rgb_export("l", "YOLO26l", L, HF, 99_574_509),
+    rgb_export("x", "YOLO26x", X, HF, 223_248_653),
+    rgb_export("n-fp32", "YOLO26n FP32", N, HF, 9_890_454),
+    rgb_export("s-fp16", "YOLO26s FP16", S, HF16, 19_155_944),
+    rgb_export("m-fp16", "YOLO26m FP16", M, HF16, 40_995_393),
+    rgb_export("l-fp16", "YOLO26l FP16", L, HF16, 49_839_181),
+    rgb_export("x-fp16", "YOLO26x FP16", X, HF16, 111_676_259),
     Weight {
         id: "forest-fire",
         key: "rgb",
@@ -490,8 +496,17 @@ impl Capacity {
     pub fn read() -> Self {
         let mut sys = sysinfo::System::new();
         sys.refresh_memory();
+        let mut free = sys.available_memory();
+        if cfg!(target_os = "macos") && free == 0 && sys.used_memory() > 0 {
+            // sysinfo subtracts compressed pages from inactive + free on macOS.
+            // That estimate can saturate at zero even with reclaimable pages.
+            // Its "used" figure already accounts for compressed memory.
+            free = sys
+                .free_memory()
+                .max(sys.total_memory().saturating_sub(sys.used_memory()));
+        }
         Self {
-            free: sys.available_memory(),
+            free,
             threads: std::thread::available_parallelism().map_or(0, usize::from),
         }
     }
@@ -535,6 +550,44 @@ mod tests {
             assert!(parse(&value).is_err());
         }
     }
+    #[test]
+    fn rgb_sizes_have_distinct_verified_exports_and_stable_keys() {
+        let all: Vec<_> = weights(RGB).collect();
+        assert_eq!(all.len(), 10);
+        assert_eq!(source(RGB).unwrap().key, "n");
+        for tier in ["n", "s", "m", "l", "x"] {
+            for precision in ["FP16", "FP32"] {
+                let mut matching = all
+                    .iter()
+                    .filter(|w| w.key.starts_with(tier) && w.rgb_precision() == Some(precision));
+                let w = *matching.next().unwrap();
+                assert!(matching.next().is_none());
+                assert_eq!(all.iter().filter(|v| v.key == w.key).count(), 1);
+                assert_eq!(
+                    all.iter()
+                        .filter(|v| v.repo == w.repo && v.file == w.file)
+                        .count(),
+                    1
+                );
+                let r = Receipt {
+                    key: w.key.into(),
+                    revision: "a".repeat(40),
+                    sha256: "b".repeat(64),
+                    size: w.bytes,
+                };
+                let spec = w.spec(&r).unwrap();
+                assert_eq!(spec.imgsz, 640);
+                assert_eq!(spec.size_bytes, Some(w.bytes));
+                if w.key == "n" {
+                    assert_eq!(spec.output_format, "yolo-coco80");
+                } else {
+                    assert_eq!(spec.output_format, "detr-coco80");
+                    assert_eq!(w.file, if precision == "FP16" { HF16 } else { HF });
+                }
+            }
+        }
+    }
+
     #[test]
     fn a_download_selects_a_first_size_or_the_one_in_use_only() {
         let n = source(RGB).unwrap();

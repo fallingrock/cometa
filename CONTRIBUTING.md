@@ -177,23 +177,25 @@ Los pesos de modelos no se suben al repositorio (solo se versiona `models/manife
 ## Proceso de release
 
 1. Actualiza la versión del workspace en `Cargo.toml`, las dos entradas de Cometa en `Cargo.lock`, las instrucciones para Mac y la sección `## [X.Y.Z]` de [CHANGELOG.md](CHANGELOG.md). De esa sección salen las notas de GitHub.
-2. Prueba la rama `release/X.Y.Z` con `scripts/verify.sh` y la CI de Windows y Mac. Ejecuta `python3 scripts/verify_release.py --check-branch release/X.Y.Z` para comprobar que la versión de la rama coincide con Cargo, las notas y la guía de Mac. El flujo manual `build-artifact` permite ensayar el mismo ZIP y EXE de Windows sin usar la clave. En Mac prueba una instalación limpia y la actualización sobre una copia de la versión anterior.
-3. Etiqueta el commit verificado como `vX.Y.Z`. El flujo `release.yml` comprueba la compilación de ambas plataformas, la versión, el contenido del ZIP y el arranque en un perfil limpio. Un trabajo separado firma con Ed25519 las dos sumas y verifica las firmas. El último trabajo crea un borrador en GitHub. Las etiquetas de prueba con sufijos no son versiones estables.
-4. Descarga los seis archivos del borrador a una carpeta vacía y ejecuta `python3 scripts/verify_release.py dist` en el checkout de esa etiqueta con OpenSSL 3 o posterior. Ensaya `COMETA_UPDATE_PROBE="$PWD/dist" cargo test --locked -p cometa-core --lib verify_release_and_rehearse_swap -- --ignored`. Prueba el ZIP en una carpeta nueva y el EXE con las bibliotecas de la versión anterior. Comprueba los datos del perfil y la recuperación antes de publicar.
+2. Prueba la rama `release/X.Y.Z` con `scripts/verify.sh` y la CI de Windows y Mac. Ejecuta `python3 scripts/verify_release.py --check-branch release/X.Y.Z` para comprobar que la versión de la rama coincide con Cargo, las notas y la guía de Mac. El flujo manual `build-artifact` permite ensayar el instalador, el ZIP y el EXE de Windows sin usar la clave. En Mac prueba una instalación limpia y la actualización sobre una copia de la versión anterior.
+3. Etiqueta el commit verificado como `vX.Y.Z`. El flujo `release.yml` comprueba la compilación de ambas plataformas, la versión, el contenido del ZIP y el arranque en un perfil limpio. En Windows instala, repara y desinstala Cometa en una máquina temporal. Después, un trabajo separado firma las tres sumas con Ed25519 y verifica las firmas. El último trabajo crea un borrador en GitHub. Las etiquetas de prueba con sufijos no son versiones estables.
+4. Descarga los nueve archivos del borrador a una carpeta vacía y ejecuta `python3 scripts/verify_release.py dist` en el checkout de esa etiqueta con OpenSSL 3 o posterior. Ensaya `COMETA_UPDATE_PROBE="$PWD/dist" cargo test --locked -p cometa-core --lib verify_release_and_rehearse_swap -- --ignored`. Prueba el instalador con una cuenta estándar de Windows, el ZIP en una carpeta nueva y el EXE con las bibliotecas de la versión anterior. Comprueba los datos del perfil y la recuperación antes de publicar.
 5. Tras validar el borrador, publícalo como última versión, actualiza la rama principal y comprueba la web, la descarga pública y el canal de actualizaciones. Conserva los archivos y etiquetas publicados. Si hay una regresión, restaura la distribución anterior y corrige con una versión superior.
 
-El ZIP de Windows contiene FFmpeg y ONNX Runtime para CPU. Los modelos se descargan a petición. El actualizador integrado solo sustituye `cometa.exe` y está bloqueado mientras el dron está conectado. Si las bibliotecas anteriores no sirven, detén la publicación hasta ofrecer una migración compatible.
+El ZIP y el instalador de Windows contienen FFmpeg y ONNX Runtime para CPU. Los modelos se descargan a petición. El actualizador integrado solo sustituye `cometa.exe` y está bloqueado mientras el dron está conectado. Si las bibliotecas anteriores no sirven, detén la publicación hasta ofrecer una migración compatible.
+
+Desde la 1.1.1, para generar `Cometa-Setup-x64.exe` tras preparar el ZIP, ejecuta `python scripts/windows-portable.py --build-installer "RUTA\ISCC.exe"` en Windows. El flujo fija la descarga y el SHA-256 de [Inno Setup 7.1.1 x64](https://github.com/microsoft/winget-pkgs/blob/master/manifests/j/JRSoftware/InnoSetup/7/7.1.1/JRSoftware.InnoSetup.7.installer.yaml). El instalador usa `%LOCALAPPDATA%\Programs\Cometa` y crea el acceso en Inicio para el usuario actual. Reserva `--test-installer` para el ejecutor desechable de Actions, donde se comprueban también el registro y la conservación de archivos de usuario. Las firmas Ed25519 de las sumas son independientes de Authenticode.
 
 ### Ensayar una actualización antes de firmarla
 
 En Windows, prepara el ZIP con `python scripts/windows-portable.py`. En el mismo checkout ejecuta `python scripts/windows-portable.py --check-upgrade-from RUTA_AL_ZIP_ESTABLE`. El ensayo comprueba la huella del ZIP oficial antes de extraerlo, inicia la estable, cambia solo el EXE por el de `dist` y restaura la estable en una carpeta temporal. Verifica los tres arranques, las bibliotecas, los ajustes de prueba y la integridad de la carpeta restaurada. El flujo `build-artifact` lo ejecuta antes de subir el paquete.
 
-Al cambiar la estable de referencia, comprueba los seis archivos desde su etiqueta. Actualiza `BASE_VERSION` en `scripts/verify_release.py` y `BASE_SHA256` en `scripts/windows-portable.py` con la versión y el SHA-256 verificado del ZIP. Cambia también la URL de `build-artifact.yml`.
+Al cambiar la estable de referencia, comprueba todos los archivos desde su etiqueta. Hasta la versión 1.1.0 son seis y desde la 1.1.1 son nueve. Actualiza `BASE_VERSION` en `scripts/verify_release.py` y `BASE_SHA256` en `scripts/windows-portable.py` con la versión y el SHA-256 verificado del ZIP. Cambia también la URL de `build-artifact.yml`.
 
-Para comprobar la recuperación con archivos firmados de la estable anterior, deja los seis archivos en una misma carpeta. Desde la candidata, en una terminal compatible con Bash, ejecuta lo siguiente.
+Para comprobar la recuperación con archivos firmados de la estable anterior, deja todos sus archivos en una misma carpeta. Desde la candidata, en una terminal compatible con Bash, ejecuta lo siguiente.
 
 ```sh
-COMETA_BASELINE_DIR="$PWD/previous" COMETA_BASELINE_VERSION=1.0.4 \
+COMETA_BASELINE_DIR="$PWD/previous" COMETA_BASELINE_VERSION=1.1.0 \
   cargo test --locked -p cometa-core --lib -- --ignored --exact update::tests::verify_signed_baseline_and_rehearse_rollback
 ```
 

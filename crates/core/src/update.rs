@@ -367,12 +367,15 @@ async fn get_bytes_limit(
 
 pub async fn latest() -> Result<Release, String> {
     let c = client()?;
-    let body = get_bytes_limit(
-        &c,
-        &format!("https://api.github.com/repos/{REPO}/releases/latest"),
-        2 * 1024 * 1024,
+    // A captive portal or offline startup must not keep the metadata check
+    // pending for the full installer download timeout.
+    let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
+    let body = tokio::time::timeout(
+        std::time::Duration::from_secs(12),
+        get_bytes_limit(&c, &url, 2 * 1024 * 1024),
     )
-    .await?;
+    .await
+    .map_err(|_| "sin conexión con GitHub".to_owned())??;
     let json: serde_json::Value =
         serde_json::from_slice(&body).map_err(|e| format!("respuesta no válida: {e}"))?;
     parse_release(&json)
@@ -455,12 +458,14 @@ impl Updater {
         self.set(UpdateState::Checking);
         self.spawn("cometa-update-check", |me| {
             let res = runtime().and_then(|rt| rt.block_on(latest()));
-            // Una simulación solo afecta al aviso. La instalación siempre
-            // compara con la versión compilada en el ejecutable.
-            let current = std::env::var("COMETA_FAKE_VERSION")
-                .unwrap_or_else(|_| env!("CARGO_PKG_VERSION").to_string());
+            // Never let an inherited development override mask a real update.
+            let current = crate::VERSION;
+            #[cfg(debug_assertions)]
+            let simulated = std::env::var("COMETA_FAKE_VERSION").ok();
+            #[cfg(debug_assertions)]
+            let current = simulated.as_deref().unwrap_or(current);
             me.set(match res {
-                Ok(r) => checked_release(r, &current),
+                Ok(r) => checked_release(r, current),
                 Err(e) => UpdateState::Failed(e),
             });
         });

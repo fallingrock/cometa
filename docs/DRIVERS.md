@@ -10,7 +10,7 @@ Qué drones y enlaces sabe manejar Cometa, en qué estado está cada uno y cómo
 |---|---|---|---|
 | DJI Neo (primera generación) | Wi-Fi + UDP (BLE para emparejar) | Compatible y probado con hardware en tierra | Sí (CONEXIÓN › DJI Neo) |
 | ELRS / CRSF | Interfaz serie CRSF | Módulo simulado, pendiente de hardware | Sí (F1 → BETAFPV) |
-| Capturadora HDMI | Dispositivo de vídeo de Windows | Conversión de imagen y negociación simulada, pendiente de hardware | Sí (F1 → BETAFPV y F6 → Enlaces) |
+| Capturadora HDMI | Dispositivo de vídeo de Windows | Conversión de imagen y negociación simulada, pendiente de hardware | Sí (F1 → BETAFPV y F7 → Enlaces) |
 | FPV con Betaflight (MSP), incluidos modelos BETAFPV con ese firmware | USB serie | En desarrollo. Banco USB de solo lectura completo (estado, sensores, ejes, configuración, caja negra), probado contra capturas y mock; pendiente de hardware. Driver de vuelo probado en simulación | Banco USB en CONEXIÓN › Betaflight (vuelo: aún no) |
 | MAVLink (ArduPilot / PX4) | UDP | Telemetría y misiones en fase experimental, con pruebas simuladas | Sí (F1 → MAVLink) |
 
@@ -87,7 +87,7 @@ Cometa agrupa la entrada de radio y la de vídeo en **F1 → BETAFPV**. El [perf
 
 ## Capturadora HDMI (vídeo externo)
 
-**F1 → BETAFPV** o **F6 → Enlaces**. En Windows se actualiza en segundo plano mientras el equipo está inactivo. Pulsa **Buscar** para repetir la detección. **Laboratorio** muestra los tiempos de apertura y de presentación de fotogramas. Una coincidencia única de nombre puede sugerirse, pero la captura requiere pulsar **Abrir vídeo externo**. DirectShow se enumera mediante la biblioteca de FFmpeg de Windows. Si la lista está vacía, puede probarse el nombre de dispositivo que muestra Windows.
+**F1 → BETAFPV** o **F7 → Enlaces**. En Windows se actualiza en segundo plano mientras el equipo está inactivo. Pulsa **Buscar** para repetir la detección. **Laboratorio** muestra los tiempos de apertura y de presentación de fotogramas. Una coincidencia única de nombre puede sugerirse, pero la captura requiere pulsar **Abrir vídeo externo**. DirectShow se enumera mediante la biblioteca de FFmpeg de Windows. Si la lista está vacía, puede probarse el nombre de dispositivo que muestra Windows.
 
 En macOS, el ayudante FFmpeg 9.1 empaquetado enumera las fuentes AVFoundation. El selector separa el nombre visible de los datos de identificación y excluye audio y pantallas. La aplicación comprueba de nuevo la fuente al abrir y al reconectar. Una cámara ausente o con identificadores distintos exige volver a elegir. Si la biblioteca ignora la opción de identidad, se descarta la entrada. Para comprobar solo la enumeración se puede ejecutar `cargo test --locked -p cometa-core --lib enumerate_avfoundation_without_opening_a_camera -- --ignored --nocapture`. El resultado muestra recuentos sin nombres ni números de serie.
 

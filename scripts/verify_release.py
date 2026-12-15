@@ -1,4 +1,4 @@
-"""Check portable builds. Only signed stable releases require OpenSSL 3 or later."""
+"""Check Windows builds. Only signed stable releases require OpenSSL 3 or later."""
 
 import argparse
 import os
@@ -12,10 +12,12 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 # Keep in sync with the pinned ZIP in windows-portable.py and build-artifact.yml.
-BASE_VERSION = "1.0.4"
+BASE_VERSION = "1.1.0"
 PUBLIC_KEY = bytes.fromhex("8fb57eec8bdb595ce136402c2b8de49e3bee1017499537502343783159235854")
 EXE = "cometa.exe"
 ZIP = "Cometa-Windows-x64.zip"
+SETUP = "Cometa-Setup-x64.exe"
+SETUP_SINCE = (1, 1, 1)
 # Keep the update artifacts within the download limits in core/src/update.rs.
 # The portable ZIP itself is installed separately.
 MAX_EXE_BYTES = 150 * 1024 * 1024
@@ -139,13 +141,25 @@ def checksum(path):
     return f"{digest}  {path.name}\n# cometa v{version()}\n".encode("ascii")
 
 
-def verify_package(dist):
-    for name in (EXE, ZIP):
+def assets():
+    if version_numbers(version(), stable=False) >= SETUP_SINCE:
+        return EXE, ZIP, SETUP
+    return EXE, ZIP
+
+
+def verify_checksums(dist, names):
+    for name in names:
         sha = dist / (name + ".sha256")
+        if any(p.is_symlink() or not p.is_file() for p in (sha, dist / name)):
+            raise ValueError(f"Missing or invalid asset or checksum for {name}")
         if sha.stat().st_size > MAX_CHECKSUM_BYTES:
             raise ValueError(f"{sha.name} exceeds the checksum size limit")
         if sha.read_bytes() != checksum(dist / name):
             raise ValueError(f"{name} checksum, file name or version mismatch")
+
+
+def verify_portable(dist):
+    verify_checksums(dist, (EXE, ZIP))
     with ZipFile(dist / ZIP) as z:
         if set(z.namelist()) != MEMBERS or len(z.namelist()) != len(MEMBERS):
             raise ValueError(f"Unexpected ZIP contents: {z.namelist()}")
@@ -166,19 +180,35 @@ def verify_package(dist):
                 check_release_notes(version(), archived.decode("utf-8"))
 
 
+def verify_package(dist):
+    verify_portable(dist)
+    if SETUP in assets():
+        verify_checksums(dist, (SETUP,))
+        # The Windows job tests installation and compares each unpacked file.
+        # Reject a wrong target architecture on the signing host as well.
+        with (dist / SETUP).open("rb") as f:
+            header = f.read(64)
+            f.seek(int.from_bytes(header[60:64], "little"))
+            if not header.startswith(b"MZ") or f.read(6) != b"PE\0\0\x64\x86":
+                raise ValueError("Expected a Windows x64 setup executable")
+        if (dist / (SETUP + ".sha256")).read_bytes()[:64] == (dist / (EXE + ".sha256")).read_bytes()[:64]:
+            raise ValueError("Installer cannot be a copy of the update executable")
+
+
 def verify_signed(dist):
     version(stable=True)
-    expected = {n + s for n in (EXE, ZIP) for s in ("", ".sha256", ".sha256.sig")}
+    names = assets()
+    expected = {n + s for n in names for s in ("", ".sha256", ".sha256.sig")}
     if {p.name for p in dist.iterdir()} != expected or any(
         p.is_symlink() or not p.is_file() for p in dist.iterdir()
     ):
-        raise ValueError("Expected exactly two assets with checksums and signatures")
+        raise ValueError(f"Expected exactly {len(names)} assets with checksums and signatures")
     check_exe_size((dist / EXE).stat().st_size)
     with TemporaryDirectory() as work:
         key = Path(work) / "release.der"
         # DER SubjectPublicKeyInfo header for Ed25519.
         key.write_bytes(bytes.fromhex("302a300506032b6570032100") + PUBLIC_KEY)
-        for name in (EXE, ZIP):
+        for name in names:
             sha = dist / (name + ".sha256")
             sig = dist / (name + ".sha256.sig")
             if sig.stat().st_size != 64 or sha.stat().st_size > MAX_CHECKSUM_BYTES:
@@ -189,7 +219,7 @@ def verify_signed(dist):
                 check=True,
             )
     verify_package(dist)
-    print(f"Verified both signatures, digests and ZIP contents for Cometa {version()}")
+    print(f"Verified {len(names)} signatures, digests and ZIP contents for Cometa {version()}")
 
 
 def main(argv=None):

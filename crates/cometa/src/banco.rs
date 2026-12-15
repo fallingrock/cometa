@@ -878,10 +878,9 @@ fn firmware_section(
                 let force = matches!(fw_state, FirmwareCheckState::Checked { .. });
                 app.banco.fw_checker.check(force);
             }
-            ui.hyperlink_to(
-                t("Betaflight Configurator (oficial)"),
-                firmware::CONFIGURATOR_URL,
-            );
+            if ui.link(t("Betaflight Configurator (oficial)")).clicked() {
+                crate::app::open_url(firmware::CONFIGURATOR_URL);
+            }
         });
 
         match fw_state {

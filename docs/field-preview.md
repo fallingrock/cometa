@@ -9,18 +9,18 @@ This guide covers the current Cometa release for Windows.
 | **F1** | Check radio, telemetry, controller and video separately in **BETAFPV → Lab**. |
 | **F2** | Open the **Model store**. Download a model, then try a sample, a local photo or the current frame. |
 | **F4** | Review sessions, prepare offline maps and export a field report. |
-| **F6** | Under **Video**, arrange the HUD and choose a recording mode. Under **Safety**, set up the pilot position. |
+| **F7** | Under **Video**, arrange the HUD and choose a recording mode. Under **Safety**, set up the pilot position. |
 | **F8** | Switch between the Viewer and the Cockpit. |
 | **R** | Start or stop recording. The offline demo simulates this action. |
 
 ## Try it without hardware
 
-Open **Fly in simulator** on the home screen or press **F9**. The demo starts in a stable hover and runs offline: move the sticks to fly and **B** lands. **Vision examples** opens the **Forest**, **Wildlife** and **Wildfire** chapters — smoke begins at 20 seconds and flames at 24 seconds — and hides the flight instruments over those clips. **Esc** opens **Pause**: **Continue**, **Restart**, **On ground**, **Vision examples** and **Exit demo**. **F9** also exits the demo. Settings changed inside the demo are not saved, except the language; the demo rehearses with your real geofence and stick setup. **F6 → Video** lets you disable the guide or open your own local file.
+Open **Fly in simulator** on the home screen or press **F9**. The demo starts in a stable hover and runs offline: move the sticks to fly and **B** lands. **Vision examples** opens the **Forest**, **Wildlife** and **Wildfire** chapters — smoke begins at 20 seconds and flames at 24 seconds — and hides the flight instruments over those clips. **Esc** opens **Pause**: **Continue**, **Restart**, **On ground**, **Vision examples** and **Exit demo**. **F9** also exits the demo. Settings changed inside the demo are not saved, except the language; the demo rehearses with your real geofence and stick setup. **F7 → Video** lets you disable the guide or open your own local file.
 
 ![Bison footage with the guide label, the essential HUD and the minimap](img/field-hud.jpg)
 
 - **F8** switches between the Viewer and the Cockpit; in the demo, the Viewer shows **LAND** and **Exit demo**. **M** opens the full menu. In the demo, **Esc** opens **Pause**; outside it, **Esc** dismisses the active dialog, then the menu, then the immersive view, and the previous window mode is restored. **F11** toggles full screen.
-- Cometa follows your system language by default. In **F6 → System → Language** or at the bottom of the left column, choose **System** or select Spanish, English, French, German, Russian, Catalan or Simplified Chinese. The choice is saved locally. Technical log messages and release notes may still use Spanish.
+- Cometa follows your system language by default. In **F7 → System → Language** or at the bottom of the left column, choose **System** or select Spanish, English, French, German, Russian, Catalan or Simplified Chinese. The choice is saved locally. Technical log messages and release notes may still use Spanish.
 - **F9** ends the demo. Demo telemetry is simulated. The app blocks new hardware connections and sighting records in this mode. Exit the demo before trying the capture device.
 
 ### Check the simulator in Cometa 1.1.0
@@ -68,7 +68,7 @@ These combinations have not been tested end to end on physical hardware. Use the
 
 ## Set up the HUD and record
 
-In **F6 → Video**, choose **Minimal**, **Instruments** or **Cinematic**. Drag labels in the preview and hide individual instruments. Each layout is stored separately in `hud.json`. Alerts and the recording indicator have fixed positions. Use **F8** to inspect the result.
+In **F7 → Video**, choose **Minimal**, **Instruments** or **Cinematic**. Drag labels in the preview and hide individual instruments. Each layout is stored separately in `hud.json`. Alerts and the recording indicator have fixed positions. Use **F8** to inspect the result.
 
 With a live HDMI input, **R** or controller **X** writes a pair of silent MP4 files and a timeline under `video-<timestamp>/`. For a compatible native HEVC stream, turn on **Dual recording** before starting. Cometa also requests the original `vuelo-*.hevc` from that driver. With the switch off, the standard HEVC recording and remux remain available.
 
@@ -100,7 +100,7 @@ Review the map, timestamps and photographs before sharing. Reports can reveal pr
 
 In **Settings › Safety › Pilot position**, Cometa looks for a USB GNSS receiver that sends NMEA. In automatic mode it only opens u-blox, Septentrio and NovAtel receivers. **Find receiver** listens on the other serial ports, except the one set for the flight controller, and saves the one that answers. If a saved port opens but sends no NMEA, Cometa stops using it, because Windows may have given that number to another device. If the receiver reports its estimated error, Cometa shows it. Otherwise it estimates the error from the fix type: a few centimetres with an RTK fixed solution, 1 to 3 m with a standard GPS. Without a receiver you can turn on **Use Windows location**, which gives tens of metres over Wi-Fi. Cometa does not send the position anywhere, but Windows may query Microsoft's location service to work it out.
 
-In **F8**, the minimap shows the drone, your position and the take-off point (H), with the distance and bearing from you to the drone. It uses the downloaded maps, or the world overview included with Cometa. Place or hide it under **F6 → Video** like any other instrument. It is never recorded in `hud.mp4`. **F4 → Map → Go to drone** frames the same markers.
+In **F8**, the minimap shows the drone, your position and the take-off point (H), with the distance and bearing from you to the drone. It uses the downloaded maps, or the world overview included with Cometa. Place or hide it under **F7 → Video** like any other instrument. It is never recorded in `hud.mp4`. **F4 → Map → Go to drone** frames the same markers.
 
 While a real drone with GPS is connected, Cometa saves its position every second to `ultima-posicion.json` and appends a line to `posiciones-YYYY-MM-DD.csv`, both in the flight directory. If the link drops, the minimap keeps the drone in amber at its last position. The warning strip shows how long ago that was, the distance and direction from you or from the take-off point, and the coordinates. **Copy coordinates**, on the same settings page, copies them even after Cometa restarts. The demo writes none of these files.
 
@@ -110,13 +110,13 @@ While a real drone with GPS is connected, Cometa saves its position every second
 
 Esta guía corresponde a la versión actual de Cometa para Windows.
 
-Abre **F1** para revisar el equipo, **F2** para probar los modelos y **F4** para ver las misiones. En **F6 → Vídeo** puedes configurar los instrumentos y la grabación. **F8** alterna entre el visor y la cabina.
+Abre **F1** para revisar el equipo, **F2** para probar los modelos y **F4** para ver las misiones. En **F7 → Vídeo** puedes configurar los instrumentos y la grabación. **F8** alterna entre el visor y la cabina.
 
 ### Presentación sin dron
 
 1. Pulsa **Volar en simulador** o **F9** desde inicio. La app impide entrar con una conexión, una capturadora o una conexión automática pendiente.
 2. La demo arranca en vuelo estacionario: mueves los sticks para volar y **B** aterriza. **Ver ejemplos de visión** abre los capítulos **Bosque** (0 s), **Fauna** (10 s) e **Incendio** (20 s) — las llamas aparecen en el segundo 24 — y oculta los instrumentos de vuelo sobre esos clips. La telemetría es simulada. Con **F8** se alterna entre el visor y la cabina; en el visor la demo muestra **ATERRIZAR** y **Salir de la demo**.
-3. Abre **M**. Cometa sigue el idioma del sistema. Puedes cambiarlo al pie de la columna izquierda o en **F6 → Sistema → Idioma** y volver al modo automático con **Sistema**. Ofrece español, inglés, francés, alemán, ruso, catalán y chino simplificado. Los mensajes técnicos del registro pueden seguir en español. En **F6 → Vídeo** puedes desactivar la guía y abrir un vídeo propio.
+3. Abre **M**. Cometa sigue el idioma del sistema. Puedes cambiarlo al pie de la columna izquierda o en **F7 → Sistema → Idioma** y volver al modo automático con **Sistema**. Ofrece español, inglés, francés, alemán, ruso, catalán y chino simplificado. Los mensajes técnicos del registro pueden seguir en español. En **F7 → Vídeo** puedes desactivar la guía y abrir un vídeo propio.
 4. **Esc** cierra primero el diálogo abierto; sin diálogo, abre **Pausa**: **Continuar** · **Reiniciar** · **En tierra** · **Ejemplos de visión** · **Salir de la demo**. **F9** también sale de la demo. La demo ensaya con tu geocerca real y tu configuración de mandos; lo que cambies en Ajustes durante la demo no se guarda (solo el idioma). Los avistamientos de la demo nunca se añaden al registro.
 
 ![Vídeo de humo con la etiqueta GUÍA, el minimapa y los controles de reproducción](img/field-demo.jpg)
@@ -162,7 +162,7 @@ Comprueba que hay imagen en movimiento. Los fotogramas de una pantalla negra o d
 
 ### HUD y grabación doble
 
-En **F6 → Vídeo**, elige **Minimalista**, **Instrumental** o **Cinemático**. Arrastra los indicadores y desmarca los que quieras ocultar. Cada diseño se guarda por separado en `hud.json`. Las alertas y REC quedan fijos. Pulsa **F8** para comprobar el resultado.
+En **F7 → Vídeo**, elige **Minimalista**, **Instrumental** o **Cinemático**. Arrastra los indicadores y desmarca los que quieras ocultar. Cada diseño se guarda por separado en `hud.json`. Las alertas y REC quedan fijos. Pulsa **F8** para comprobar el resultado.
 
 Con una capturadora activa, **R** o **X** del mando inicia o detiene la grabación doble. Para un enlace con flujo HEVC nativo, activa **Grabación doble** antes de empezar. En ese caso también se solicita al controlador la grabación del original `vuelo-*.hevc`. En la demo REC es simulado.
 
@@ -186,7 +186,7 @@ En **Mayús+M → Planificar**, usa **Planes** para abrir una ruta y **Centrar**
 
 En **Ajustes › Seguridad › Posición del piloto**, Cometa busca un receptor GNSS USB que envíe NMEA. En modo automático solo abre receptores u-blox, Septentrio y NovAtel. **Buscar receptor** escucha los demás puertos serie, salvo el fijado para el controlador de vuelo, y guarda el que responde. Si un puerto guardado se abre pero no envía NMEA, Cometa deja de usarlo, porque Windows puede haber dado ese número a otro dispositivo. Si el receptor envía su error estimado, Cometa lo muestra. Si no, lo calcula por el tipo de solución: unos centímetros con RTK fijo y de 1 a 3 m con un GPS normal. Sin receptor puedes activar **Usar la ubicación de Windows**, que con Wi-Fi da decenas de metros. Cometa no envía la posición a ningún sitio, pero para calcularla Windows puede consultar el servicio de ubicación de Microsoft.
 
-Con **F8**, el minimapa muestra el dron, tu posición y el despegue (H), con la distancia y el rumbo entre tú y el dron. Usa los mapas descargados. Sin ellos se ve la vista general del mundo que incluye Cometa. En **F6 → Vídeo** se coloca y se oculta como cualquier otro instrumento. Nunca se graba en `hud.mp4`. **F4 → Mapa → Ir al dron** encuadra las mismas marcas.
+Con **F8**, el minimapa muestra el dron, tu posición y el despegue (H), con la distancia y el rumbo entre tú y el dron. Usa los mapas descargados. Sin ellos se ve la vista general del mundo que incluye Cometa. En **F7 → Vídeo** se coloca y se oculta como cualquier otro instrumento. Nunca se graba en `hud.mp4`. **F4 → Mapa → Ir al dron** encuadra las mismas marcas.
 
 Mientras hay un dron real conectado con GPS, Cometa guarda su posición cada segundo en `ultima-posicion.json` y añade una línea a `posiciones-AAAA-MM-DD.csv`, ambos en la carpeta de vuelos. Si se corta el enlace, el minimapa deja el dron en ámbar en su última posición. La franja de aviso indica cuánto hace, la distancia y la dirección desde ti o desde el despegue y las coordenadas. **Copiar coordenadas**, en la misma página de ajustes, las copia aunque hayas cerrado y abierto Cometa. La demo no escribe estos archivos.
 
