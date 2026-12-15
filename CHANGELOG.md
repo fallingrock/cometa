@@ -10,7 +10,7 @@ Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 
 
 [Portable Windows ZIP](https://github.com/josete734/cometa/releases/download/v1.1.1/Cometa-Windows-x64.zip) · Extract the entire folder first. All three Windows downloads have SHA-256 checksums signed with Ed25519. Windows may show an unknown publisher.
 
-**Apple Silicon Mac** · [Install from source](https://github.com/josete734/cometa/blob/v1.1.1/docs/macos.md). After installing the prerequisites, open `Install Cometa.command` in the extracted source folder or use the Terminal instructions. There is no notarized Mac binary.
+**Mac with Apple Silicon · macOS 14 or later** · [Download Cometa for Mac](https://github.com/josete734/cometa/releases/download/v1.1.1/Cometa-macOS-arm64.zip) · [SHA-256](https://github.com/josete734/cometa/releases/download/v1.1.1/Cometa-macOS-arm64.zip.sha256). Unzip the download, quit any older copy and drag **Cometa.app** to **Applications**. The app is signed with Developer ID and notarized by Apple. FFmpeg and ONNX Runtime are included. No build tools are required. [Mac guide and source build](https://github.com/josete734/cometa/blob/main/docs/macos.md).
 
 ### Review a session
 
@@ -23,14 +23,16 @@ Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 
 
 ### Cambios en la 1.1.1
 
-Para Windows x64, usa **Cometa-Setup-x64.exe** o extrae el ZIP completo. Si necesitas Microsoft Visual C++ x64, el instalador te pedirá permiso para descargarlo. El archivo `cometa.exe` suelto necesita las bibliotecas de una instalación previa. En Mac con Apple Silicon, sigue la guía de instalación local.
+Para Windows x64, usa **Cometa-Setup-x64.exe** o extrae el ZIP completo. Si necesitas Microsoft Visual C++ x64, el instalador te pedirá permiso para descargarlo. El archivo `cometa.exe` suelto necesita las bibliotecas de una instalación previa.
+
+**Mac con Apple Silicon · macOS 14 o posterior** · [Descargar Cometa para Mac](https://github.com/josete734/cometa/releases/download/v1.1.1/Cometa-macOS-arm64.zip) · [SHA-256](https://github.com/josete734/cometa/releases/download/v1.1.1/Cometa-macOS-arm64.zip.sha256). Descomprime el ZIP, cierra la copia anterior y arrastra **Cometa.app** a **Aplicaciones**. La app está firmada con Developer ID y notarizada por Apple. Incluye FFmpeg y ONNX Runtime. No hace falta compilar.
 
 - En **F4 → Reproductor**, amplía el vídeo o abre **Detalles** para ver la cronología, los datos del vuelo y las opciones de exportación. Si el vuelo solo tiene telemetría, puedes reproducir las tres gráficas sincronizadas. El mapa conserva la posición del instante seleccionado cuando hay GPS.
 - El simulador muestra árboles con ramas y copas irregulares y más detalle en el suelo.
 - Elige el idioma al pie del menú. **F6** abre Asistente y **F7** abre Ajustes. Sistema queda al final. Puedes aplazar el aviso de actualización u omitir una versión.
 - En **F2 → Tienda de modelos** hay 15 pesos descargables y tres modelos de importación local.
 
-[Manual en español](https://josete734.github.io/cometa/es/manual/) · [Instalación en Mac](https://github.com/josete734/cometa/blob/v1.1.1/docs/macos.md#instalación-en-mac)
+[Manual en español](https://josete734.github.io/cometa/es/manual/) · [Instalación en Mac](https://github.com/josete734/cometa/blob/main/docs/macos.md#instalación-en-mac)
 
 ## [1.1.0] — 2026-12-15
 

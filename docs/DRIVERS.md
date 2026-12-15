@@ -10,7 +10,7 @@ Qué drones y enlaces sabe manejar Cometa, en qué estado está cada uno y cómo
 |---|---|---|---|
 | DJI Neo (primera generación) | Wi-Fi + UDP (BLE para emparejar) | Compatible y probado con hardware en tierra | Sí (CONEXIÓN › DJI Neo) |
 | ELRS / CRSF | Interfaz serie CRSF | Módulo simulado, pendiente de hardware | Sí (F1 → BETAFPV) |
-| Capturadora HDMI | Dispositivo de vídeo de Windows | Conversión de imagen y negociación simulada, pendiente de hardware | Sí (F1 → BETAFPV y F7 → Enlaces) |
+| Capturadora HDMI | Entrada de vídeo de Windows o macOS | Conversión de imagen y negociación simulada, pendiente de hardware | Sí (F1 → BETAFPV y F7 → Enlaces) |
 | FPV con Betaflight (MSP), incluidos modelos BETAFPV con ese firmware | USB serie | En desarrollo. Banco USB de solo lectura completo (estado, sensores, ejes, configuración, caja negra), probado contra capturas y mock; pendiente de hardware. Driver de vuelo probado en simulación | Banco USB en CONEXIÓN › Betaflight (vuelo: aún no) |
 | MAVLink (ArduPilot / PX4) | UDP | Telemetría y misiones en fase experimental, con pruebas simuladas | Sí (F1 → MAVLink) |
 

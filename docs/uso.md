@@ -2,7 +2,7 @@
 
 Las capturas originales corresponden a una versión anterior de Cometa. La [guía de campo](field-preview.md#guía-de-campo) muestra la interfaz actual. El menú ocupa la ventana completa.
 
-Cometa usa el idioma del sistema al arrancar. Si no está disponible, se abre en inglés. Puedes guardar otro idioma en **F7 → Sistema → Idioma** o al pie del menú **M**. Elige **Sistema** para volver a usar el idioma del dispositivo.
+En algunos teclados de Mac hay que mantener pulsada **Fn** al usar las teclas de función. Cometa usa el idioma del sistema al arrancar. Si no está disponible, se abre en inglés. Puedes guardar otro idioma en **F7 → Sistema → Idioma** o al pie del menú **M**. Elige **Sistema** para volver a usar el idioma del dispositivo.
 
 Cometa arranca en **SEGURO** y espera a que lo armes en cada sesión. La excepción es `--demo`, que simula una sesión sin dron.
 
@@ -115,7 +115,16 @@ Detección en directo sobre el vídeo. Es experimental y está apagada por defec
 - **MARCAR AVISTAMIENTO**: guarda una foto del fotograma con las cajas y el GPS si lo hay.
 - «Avanzado · umbral»: confianza mínima (0,25 por defecto, de 0,05 a 0,95).
 
-**Tienda de modelos** descarga cada modelo al pulsar, desde la última revisión publicada, y verifica su tamaño y su SHA-256 contra lo que publica el mismo repositorio de Hugging Face. Si el hash ya figura en el manifiesto incluido en el ejecutable, el archivo se guarda directamente; solo un hash nuevo se prueba en el equipo antes de guardarlo. Para YOLO26 elige uno de los cinco tamaños: la línea **Este equipo** estima, de forma optimista, si el tamaño elegido va en tu equipo. Usa **Probar**, **Analizar foto** o **Fotograma**. Para vídeo, **Usar en directo** activa el detector y su modo. ONNX Runtime y DirectML se instalan por separado. Consulta [Visión](vision.md) y el [registro de modelos](MODELO-REGISTRO.md).
+En **F2 → Tienda de modelos**, elige una variante y pulsa **Descargar**. Cometa comprueba el tamaño y el SHA-256 de la última revisión publicada en Hugging Face. Si el catálogo integrado aún no reconoce la suma, la app prueba el archivo en el equipo antes de guardarlo.
+
+Para YOLO26 puedes elegir entre cinco tamaños. **Este equipo** estima si la variante encaja con los recursos disponibles. Usa **Probar**, **Analizar foto** o **Fotograma**. Para vídeo, **Usar en directo** activa el detector y su modo.
+
+El instalador de Windows, el ZIP portátil y la aplicación de Mac incluyen ONNX Runtime para CPU. Los pesos se descargan por separado.
+
+- **Windows** · Se guardan en `models` junto a `cometa.exe`. La aceleración por GPU mediante DirectML es opcional.
+- **Mac** · Se guardan en `~/.cometa-rs/models`. Se conservan al sustituir `Cometa.app`.
+
+La variable `COMETA_MODELS_DIR` permite elegir otra carpeta. Consulta [Visión](vision.md) y el [registro de modelos](MODELO-REGISTRO.md).
 
 ### Registro (F3)
 
@@ -136,7 +145,7 @@ Selecciona el nivel mínimo y escribe una hora o parte del mensaje para acotar l
 
 En **Mapas guardados** puedes exportar una hoja como PNG o JPEG. La vista previa se ajusta a la tarjeta gráfica y el archivo conserva la resolución original. Para abrirlo en un SIG, conserva juntos la imagen, su fichero de georreferencia (`.pgw` para PNG o `.jgw` para JPEG) y el `.prj`.
 
-En **Gráficas → Abrir CSV…**, abre el [registro de ejemplo](examples/oaks.csv) y pulsa en el pico de **03:14**. En ese instante se ven 26,8 m de altitud, 74 % de batería y 74 ms desde el último dato de telemetría. La latencia del vídeo es otra medida. Los tramos sin datos quedan en blanco.
+Descarga el [registro de ejemplo](examples/oaks.csv?raw=true) y ábrelo en **F4 → Misiones → Gráficas → Abrir CSV…**. Pulsa en el pico de **03:14**. En ese instante se ven 26,8 m de altitud, 74 % de batería y 74 ms desde el último dato de telemetría. La latencia del vídeo es otra medida. Los tramos sin datos quedan en blanco.
 
 ![Gráficas en el minuto 3:14 de una sesión de 4:32](img/readme/charts-es.webp)
 
@@ -186,7 +195,10 @@ La geocerca solo **registra** el aviso salvo que actives «Descender fuera de la
 
 **Vídeo y grabación** incluye el editor del HUD. Elige Minimalista, Instrumental o Cinemático, mueve los indicadores y abre la vista con **F8**. También puedes configurar el recorte, el render, la grabación y los registros de red y telemetría CSV de los enlaces compatibles.
 
-**Actualizaciones** ofrece **BUSCAR**, **ACTUALIZAR A vX** (solo Windows) y **REINICIAR AHORA**. Se bloquea mientras haya enlace con el dron o pueda estar volando. Solo se sustituye el ejecutable, no las DLL ni los modelos. El interruptor «Buscar al arrancar» está activo por defecto (GitHub ve tu IP; no se busca en `--demo`).
+En **F7 → Sistema → Actualizaciones**, pulsa **Buscar**. **Buscar al arrancar** está activo por defecto. GitHub recibe tu IP durante la consulta. La app omite la comprobación al arrancar con `--demo`.
+
+- **Windows** · Al terminar la sesión y desconectar, puedes actualizar el ejecutable y reiniciar. Las bibliotecas y los modelos se conservan. Si la nueva versión necesita otras bibliotecas, utiliza el [instalador completo](instalar.md).
+- **Mac** · La [actualización es manual](macos.md#instalación-en-mac). Cierra Cometa, descomprime el ZIP de la nueva versión y sustituye `Cometa.app` en la misma carpeta.
 
 **Acerca de** muestra versión y entorno, y ofrece **COPIAR DIAGNÓSTICO**, **CARPETA DE DATOS**, las novedades de cada versión y las licencias, todo sin conexión.
 
@@ -215,6 +227,7 @@ La tabla corresponde al enlace Wi-Fi. En ELRS, revisa **Ajustes › Atajos** par
 | K | Pedir un fotograma clave (recupera el vídeo detenido) |
 | H | Ocultar o mostrar cinta de rumbo y horizonte; en F8, también el minimapa y los demás indicadores |
 | M | Abrir o cerrar el menú |
+| Mayús+M | Abrir o cerrar el Estudio de mapas |
 | Tab | Alternar NORMAL / SPORT |
 | F8 | Visor / Cabina: ampliar el vídeo con HUD configurable o volver a la cabina |
 | F9 | Entrar o salir de la demo de campo |
@@ -277,7 +290,13 @@ Puedes guardar los ajustes actuales como perfil propio (hasta 8; al pasar de 8 s
 
 ## Modo demo
 
-Pulsa **Volar en simulador** o **F9** sin dron ni capturadora, o ejecuta `cometa.exe --demo`. La demo es un vuelo simulado que arranca en vuelo estacionario, con velocidad y reloj a cero y la batería al 100 %: mueves los sticks (o WASD y las flechas) para volar y **B** aterriza. **Esc**, la cruceta ↑ o el botón **Pausa** en pantalla abren **Continuar** · **Reiniciar** · **En tierra** · **Ejemplos de visión** · **Salir de la demo**; **F9** también sale de la demo. El dron simulado tiene inercia, viento y consumo de batería, y respeta el aterrizaje por batería, la geocerca y **VOLVER A CASA** de Ajustes: ensayas con tu geocerca real y tu configuración de mandos, y lo que cambies en Ajustes durante la demo no se guarda (solo el idioma). La cámara del simulador muestra en tiempo real la ortofoto PNOA del IGN de una dehesa al norte de Madrid. La foto va incluida en Cometa y funciona sin internet; encinas y caminos se ven planos, y la atribución «PNOA · IGN / CNIG · CC BY 4.0 scne.es» queda abajo a la izquierda del vídeo.
+Pulsa **Volar en simulador** o **F9** sin dron ni capturadora. La demo empieza en vuelo estacionario con la batería al 100 %. Usa las palancas o **WASD** y las flechas para moverte. Pulsa **B** para aterrizar.
+
+La escena combina la ortofoto PNOA de una dehesa al norte de Madrid, el relieve del IGN y árboles en 3D. Funciona sin internet. En **F7 → Práctica** puedes cambiar el perfil del simulador, el ángulo de cámara y la calidad gráfica.
+
+La demo simula inercia, viento y consumo de batería. Usa los ajustes de batería, geocerca, vuelta a casa y mandos que ya tenías. Los cambios durante la práctica solo duran esa sesión, salvo el idioma.
+
+**Esc**, la cruceta ↑ o el botón **Pausa** abren el menú de pausa. Puedes continuar, reiniciar, empezar en tierra, ver ejemplos de visión o salir. **F9** también cierra la demo.
 
 En **Conexión › Modo demo** puedes cambiar a los capítulos **Bosque**, **Fauna** e **Incendio** de los ejemplos de visión, reproducir tu propio archivo (**ELEGIR VÍDEO…**) o volver a la cámara del simulador (**SIMULADOR**). Sobre los clips de ejemplo se ocultan los instrumentos de vuelo. Con un vídeo puedes pausar y saltar de capítulo, y las marcas **GUÍA** desaparecen al activar Visión. En **F8** la demo muestra **ATERRIZAR** y **Salir de la demo**. Consulta la [guía de la demo](field-preview.md#presentación-sin-dron).
 

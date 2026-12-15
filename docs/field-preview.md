@@ -2,7 +2,7 @@
 
 [Castellano](#guía-de-campo) · [Compatibility](COMPATIBILITY.md) · [Model registry](MODELO-REGISTRO.md)
 
-This guide covers the current Cometa release for Windows.
+For Cometa 1.1.1 on [Windows x64](en/install.md) and [Apple Silicon Macs](macos.md). On some Mac keyboards, hold **Fn** when using a function key.
 
 | Key | Start here |
 |---|---|
@@ -25,7 +25,7 @@ Open **Fly in simulator** on the home screen or press **F9**. The demo starts in
 
 ### Check the simulator in Cometa 1.1.1
 
-Run `cometa.exe --demo-bench 30` from the app folder for a 30-second scripted route. On Mac use `./Cometa.app/Contents/MacOS/Cometa --demo-bench 30`. The app closes when the test ends. Set `COMETA_RENDERER=cpu` to test the CPU camera explicitly.
+For a 30-second scripted route, quit Cometa and run `.\cometa.exe --demo-bench 30` in PowerShell from the Windows app folder. On Mac, open Terminal and run `/Applications/Cometa.app/Contents/MacOS/Cometa --demo-bench 30`. If you installed it for your account only, start the path with `~/Applications/`. The app closes when the test ends. Set `COMETA_RENDERER=cpu` to test the CPU camera explicitly.
 
 In the settings folder, `demo-bench.json` reports route time (`simulated_s`), time between the first and last images excluding pauses (`active_wall_s`) and the frame rate received by the interface (`observed_fps`). `sample_kind` tells you whether `p95_ms` measures GPU drawing or the interval between CPU images. To compare both modes, use `frame_interval_p95_ms`. A long stall advances the route by at most 250 ms. The remainder appears in `dropped_time_s`.
 
@@ -34,6 +34,8 @@ In the settings folder, `demo-bench.json` reports route time (`simulated_s`), ti
 The **GUIDE** tag marks a timed annotation. Turn on **Vision** to hide all guide boxes. Cometa ships without models. Without one, **F2 → Live** offers **Download RGB** ([YOLO26n](https://huggingface.co/flotek/yolo26n-onnx), about 5 MB) and **Open the Model store**. The first download needs internet. The video and inference stay local.
 
 ![Model store on first run with ten YOLO26 variants, the estimate for this device and no installed models](img/field-store.jpg)
+
+The Windows installer, portable Windows ZIP and Mac app include ONNX Runtime. After downloading a model, look for it in `models` beside `cometa.exe` on Windows or in `~/.cometa-rs/models` on Mac. `COMETA_MODELS_DIR` overrides this location.
 
 **F2 → Model store** offers 15 variants across five model families. Three other entries accept local ONNX files. Nothing downloads until you select **Download**. Cometa then asks Hugging Face for the latest published revision, checks the file size and the SHA-256 the repository publishes for it. If the file's hash is not already in the catalogue built into Cometa, it also runs a test inference on this computer. Only then does it save the file. If any step fails, it discards the download and keeps the previous model.
 
@@ -78,9 +80,9 @@ With a live HDMI input, **R** or controller **X** writes a pair of silent MP4 fi
 
 ## Review a mission offline
 
-![Mission history with a fictional track, local imagery, photographs and statistics](img/field-missions.jpg)
+Download the [simulated flight log](examples/oaks.csv?raw=true), then select **F4 → Charts → Open CSV…**. Click the spike at **03:14**. The aircraft is at 26.8 m with 74% battery. The last telemetry update was 74 ms ago. This sample has no video.
 
-_Illustrative route and sample photos over [PNOA imagery from IGN/CNIG](https://pnoa.ign.es/web/portal/pnoa-imagen/visualizadores-y-servicios-web). The markers are fictional._
+![Charts for oaks.csv with altitude, battery and telemetry age selected at 03:14](img/readme/charts-en.webp)
 
 1. **F4 → Map** opens over Spain. **Spain**, **Canary Islands** and **World** frame each area, and **Search city…** works without internet. **Prepare offline maps** downloads **All of Spain** (mainland, Balearic and Canary Islands, Ceuta and Melilla) up to `z12`, or the **Visible area** up to **House** (`z15`), previewing the target outline on the map. **Calculate size** reads the Protomaps index and shows the download size, the space it needs and the free space. **Download** fetches only the tiles of that area. The map then works offline. The data come from OpenStreetMap, and the world overview ships with Cometa.
 2. Under **Orthophotos, layers and coordinates**, enter a latitude and longitude or pan the map, choose a layer, pick resolution (**1K (1280)**, **2K (2048)**, **4K (4096)** or **8K stitched (8192)** in a 2×2 tile mosaic), format (**JPEG** or **PNG**) and coverage (**Standard area** or **Visible area** — with a dashed preview frame on the canvas), then select **Download**. Downloads show live byte progress and can be cancelled at any time. Each sheet is saved in `maps/` under **Saved maps** with its size, ground resolution (`m/px`) and age, and can be reopened, exported to **PNG** or **JPEG**, or deleted cleanly.
@@ -108,7 +110,7 @@ While a real drone with GPS is connected, Cometa saves its position every second
 
 ## Guía de campo
 
-Esta guía corresponde a la versión actual de Cometa para Windows.
+Guía de Cometa 1.1.1 para [Windows x64](instalar.md) y [Mac con Apple Silicon](macos.md#instalación-en-mac). En algunos teclados de Mac hay que mantener pulsada **Fn** al usar las teclas de función.
 
 Abre **F1** para revisar el equipo, **F2** para probar los modelos y **F4** para ver las misiones. En **F7 → Vídeo** puedes configurar los instrumentos y la grabación. **F8** alterna entre el visor y la cabina.
 
@@ -123,7 +125,7 @@ Abre **F1** para revisar el equipo, **F2** para probar los modelos y **F4** para
 
 ### Medir el simulador en Cometa 1.1.1
 
-Desde la carpeta de la aplicación, ejecuta `cometa.exe --demo-bench 30` en Windows o `./Cometa.app/Contents/MacOS/Cometa --demo-bench 30` en Mac. La aplicación sigue un recorrido de 30 segundos y se cierra al terminar. Para probar la cámara por CPU, usa la variable de entorno `COMETA_RENDERER=cpu`.
+Cierra Cometa. En Windows, abre PowerShell en la carpeta de la aplicación y ejecuta `.\cometa.exe --demo-bench 30`. En Mac, abre Terminal y ejecuta `/Applications/Cometa.app/Contents/MacOS/Cometa --demo-bench 30`. Si la instalaste solo para tu usuario, empieza la ruta por `~/Applications/`. La aplicación sigue un recorrido de 30 segundos y se cierra al terminar. Para probar la cámara por CPU, usa la variable de entorno `COMETA_RENDERER=cpu`.
 
 El archivo `demo-bench.json` de la carpeta de ajustes indica la duración del recorrido (`simulated_s`), el tiempo entre la primera y la última imagen sin contar pausas (`active_wall_s`) y las imágenes por segundo que recibe la interfaz (`observed_fps`). Según `sample_kind`, el percentil 95 de `p95_ms` mide el dibujo de la GPU o el intervalo entre imágenes de la CPU. Para comparar ambos modos, usa `frame_interval_p95_ms`. Si la ventana se bloquea, la ruta avanza como máximo 250 ms y el exceso se registra en `dropped_time_s`.
 
@@ -138,7 +140,7 @@ Pulsa **Probar** para analizar la imagen de ejemplo, **Analizar foto** para abri
 - Sin modelos, **F2 → En directo** ofrece **Descargar RGB** (YOLO26n, unos 5 MB) y **Abrir la Tienda de modelos**. **Importar ONNX** reconoce los archivos del catálogo por su hash. **Verificar** vuelve a comprobar la carpeta.
 - **Verificado** confirma que el archivo coincide con la referencia. **DmlExecutionProvider** o **CPUExecutionProvider** indican que el motor se ha cargado. La frecuencia de inferencia aparece al activar la detección con vídeo.
 - Elige **Vigilancia** y **YOLO26n · RGB**. Activa la detección en el capítulo **Fauna**. Al hacerlo desaparecen todas las anotaciones **GUÍA**. Si no hay detecciones, la app deja la imagen sin cajas. El modelo agrupa personas, vehículos y animales. Las guías de fuego, humo y copas son ejemplos sincronizados con el vídeo.
-- La demo funciona sin modelos. Para ejecutar inferencia en Windows se necesita ONNX Runtime. Consulta [Visión](vision.md) para comprobar las bibliotecas y los pesos.
+- El instalador y el ZIP portátil de Windows y la aplicación de Mac incluyen ONNX Runtime. Los pesos se guardan en `models` junto a `cometa.exe` en Windows y en `~/.cometa-rs/models` en Mac. La variable `COMETA_MODELS_DIR` permite elegir otra carpeta. Consulta [Visión](vision.md) para verificar las bibliotecas y los pesos.
 
 ![Análisis local del capítulo de fauna con YOLO26n, con la etiqueta ONNX y la confianza de cada caja](img/field-onnx.jpg)
 
@@ -169,6 +171,10 @@ Con una capturadora activa, **R** o **X** del mando inicia o detiene la grabaci�
 En la carpeta de vuelos, `video-<fecha y hora>/` contiene dos MP4 sin audio y `timeline.jsonl`. El vídeo `clean.mp4` se recodifica a partir de los fotogramas RGB del visor. Conserva cualquier gráfico que ya venga incrustado en la señal. El vídeo `hud.mp4` añade instrumentos y detecciones de hasta 500 ms de antigüedad. La pista de datos incluye tiempos en milisegundos, telemetría disponible, modelos, cajas y antigüedad de los resultados. Si el codificador se satura se omite el mismo fotograma en ambos vídeos.
 
 ### Misiones y mapas sin conexión
+
+Descarga el [registro de vuelo simulado](examples/oaks.csv?raw=true) y elige **F4 → Gráficas → Abrir CSV…**. Pulsa en el pico de **03:14**. El dron está a 26,8 m con un 74 % de batería. Han pasado 74 ms desde la última lectura de telemetría. Este ejemplo no incluye vídeo.
+
+![Gráficas de oaks.csv con la altitud, la batería y la antigüedad de la telemetría en 03:14](img/readme/charts-es.webp)
 
 1. **F4 → Mapa** abre el mapa sobre España. **España**, **Canarias** y **Mundo** encuadran cada zona y **Buscar ciudad…** funciona sin internet. **Preparar mapas sin conexión** descarga **España completa** (península, Baleares, Canarias, Ceuta y Melilla) hasta `z12`, o la **Zona visible** hasta **Casa** (`z15`), mostrando el encuadre previsto sobre el mapa. **Calcular tamaño** consulta el índice de Protomaps e indica el espacio en disco, el necesario y el libre. **Descargar** baja solo las teselas de esa zona. Después el mapa funciona sin conexión. Los datos son de OpenStreetMap y la vista general del mundo va incluida en Cometa.
 2. En **Ortofotos, capas y coordenadas** escribe la latitud y la longitud o centra el mapa, elige capa, resolución (**1K (1280)**, **2K (2048)**, **4K (4096)** o **8K cosido (8192)** en mosaico 2×2), formato (**JPEG** o **PNG**) y cobertura (**Área estándar** o **Zona visible**, con vista previa punteada sobre el lienzo), y pulsa **Descargar**. La descarga muestra progreso en directo y se puede cancelar en cualquier momento. Cada hoja queda en `maps/` bajo **Mapas guardados** con su tamaño, resolución (`m/px`) y antigüedad, para abrirla sin conexión, exportarla como **PNG** o **JPEG**, o eliminarla con confirmación.

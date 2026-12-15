@@ -1,6 +1,6 @@
 name: Bug report
 description: Report a problem with Cometa
-labels: [fallo]
+labels: [bug]
 body:
   - type: markdown
     attributes:
@@ -10,29 +10,51 @@ body:
     id: version
     attributes:
       label: Version
-      description: Ajustes › Sistema › Acerca de, or `cometa.exe --version`
-      placeholder: "0.6.0"
+      description: Open F7 → System → About. If the app won't open, give the version from the download page.
+      placeholder: "1.1.1"
     validations:
       required: true
   - type: dropdown
     id: equipo
     attributes:
-      label: Device
-      options: [Legion Go, Other Windows PC, macOS (built from source), Linux (built from source)]
+      label: Device and installation
+      options:
+        - Windows x64 — Setup
+        - Windows x64 — portable ZIP
+        - Windows x64 — standalone EXE or in-app update
+        - Mac with Apple Silicon — official ZIP
+        - Built from source
+        - Other or unsure
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system and hardware
+      description: Include the OS version and device model. Leave out serial numbers.
+      placeholder: "Windows 11 on Legion Go, or macOS 15 on MacBook Air M2"
     validations:
       required: true
   - type: dropdown
     id: dron
     attributes:
       label: Aircraft or connection
-      options: [DJI Neo, ELRS / CRSF, Demo mode (--demo), Other]
+      options:
+        - No aircraft — installation, startup or updates
+        - Simulator or field demo
+        - DJI Neo
+        - ELRS / CRSF
+        - Betaflight USB
+        - MAVLink
+        - USB / HDMI video capture
+        - Other
     validations:
       required: true
   - type: textarea
     id: pasos
     attributes:
       label: Steps and result
-      description: How can we reproduce this? What did you expect, and what happened?
+      description: How can we reproduce this? What did you expect, and what happened? For an installation failure, include the download filename and the exact error with private details removed.
     validations:
       required: true
   - type: textarea

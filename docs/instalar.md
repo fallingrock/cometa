@@ -155,7 +155,7 @@ Limitaciones fuera de Windows:
 
 ## Dónde guarda los datos
 
-En Windows son dos carpetas distintas; en macOS/Linux, sin unidad extraíble, ambas son `~/.cometa-rs`. `COMETA_HOME` las fuerza a una sola ruta. El nombre `cometa-rs` es el de las carpetas, no el del producto.
+En Windows hay dos carpetas distintas. En macOS y Linux, sin otra unidad ni ruta personalizada, ambas son `~/.cometa-rs`. `COMETA_HOME` cambia la carpeta de configuración y la ruta de respaldo de los vuelos. `COMETA_FLIGHTS` permite elegir otra carpeta para los vuelos.
 
 | Carpeta | Windows | macOS / Linux | Contenido |
 | --- | --- | --- | --- |
@@ -164,7 +164,7 @@ En Windows son dos carpetas distintas; en macOS/Linux, sin unidad extraíble, am
 
 La carpeta de vuelo se elige una vez por arranque, por este orden: carpeta fijada en los ajustes, variable `COMETA_FLIGHTS`, unidad extraíble, carpeta de usuario. En Windows solo cuentan las unidades marcadas como extraíbles; un disco USB que Windows declara fijo no se detecta. El registro de arranque indica cuál se usó. Detalle de los ficheros: [uso.md](uso.md).
 
-Dos precauciones:
+**Mac con volúmenes compartidos.** La selección automática de la 1.1.1 puede elegir un volumen de red montado en `/Volumes`. Antes de registrar ubicaciones o grabar vídeo, comprueba el destino en **F7 → Sistema → Acerca de**. Para guardar los vuelos en el Mac, fija `flights_dir_override` en `settings.json` a una ruta local absoluta con la app cerrada. Esa elección tiene prioridad sobre `COMETA_FLIGHTS`.
 
 - Windows protege las credenciales de Wi-Fi, la identidad Bluetooth y las claves del asistente mediante DPAPI. En macOS estos archivos tienen permisos privados de usuario y se almacenan sin cifrado. No compartas la carpeta.
 - En **F3 → Copiar** obtendrás un resumen de fases y contadores. Los registros completos pueden contener datos personales y se quedan en el equipo.

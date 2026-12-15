@@ -1,6 +1,6 @@
 # Review a recorded flight
 
-**Cometa 1.1.0** · [Español](#revisar-un-vuelo-grabado)
+**Cometa 1.1.1** · [Español](#revisar-un-vuelo-grabado)
 
 Open **F4 → Missions**. Select a saved flight in **History** or use **Charts → Open CSV…**, then choose **Player**. Finish live sessions first. Keep each flight’s CSV and video folders together in their own directory.
 
@@ -89,9 +89,9 @@ These are session totals. A chunk can contain several pictures, so keep the coun
 
 ## Try it without hardware
 
-Open [oaks.csv](examples/oaks.csv). Select **03:14** in Charts. Expect **26.8 m**, **74%** battery and **74 ms** telemetry age. Tap Map → Center. Return to Charts at the same time.
+Download [oaks.csv](examples/oaks.csv?raw=true) and open it in **F4 → Charts → Open CSV…**. This simulated session has telemetry only. Select **03:14** in Charts. Expect **26.8 m**, **74%** battery and **74 ms** telemetry age. Tap Map → Center. Return to Charts at the same time.
 
-Run the [video example generator](../scripts/replay-fixture.py) from the repository root. It needs Python 3, FFmpeg with `libx264` and a new folder. On Windows use `py -3` for `python3`.
+Run the [video example generator](../scripts/replay-fixture.py) from the repository root. It needs Python 3, FFmpeg with `libx264` and a new folder. On Windows use `py -3` for `python3`. On Mac the generator needs a separate FFmpeg build with `libx264`. The bundled copy in `Cometa.app` can play the examples but lacks that encoder.
 
 ```sh
 python3 scripts/replay-fixture.py review-demo
@@ -120,7 +120,7 @@ Use `--seconds 300` for ten playback cycles long enough to cross the gap at norm
 
 # Revisar un vuelo grabado
 
-**Cometa 1.1.0**
+**Cometa 1.1.1**
 
 Abre **F4 → Misiones**. Elige un vuelo guardado en **Historial** o usa **Gráficas → Abrir CSV…**. Entra en **Reproductor**. Si estás grabando, termina la sesión primero. Agrupa el CSV y los vídeos de cada vuelo en una carpeta propia.
 
@@ -209,9 +209,9 @@ Los contadores acumulan datos de toda la sesión. Evita sumarlos porque un bloqu
 
 ## Prueba sin hardware
 
-Abre [oaks.csv](examples/oaks.csv). Selecciona **03:14** en Gráficas. Deberías ver **26,8 m**, **74 %** de batería y **74 ms** de antigüedad de telemetría. Pulsa Mapa → Centrar y vuelve a Gráficas en el mismo instante.
+Descarga [oaks.csv](examples/oaks.csv?raw=true) y ábrelo en **F4 → Gráficas → Abrir CSV…**. Esta sesión simulada solo contiene telemetría. Selecciona **03:14** en Gráficas. Deberías ver **26,8 m**, **74 %** de batería y **74 ms** de antigüedad de telemetría. Pulsa Mapa → Centrar y vuelve a Gráficas en el mismo instante.
 
-Ejecuta el [generador de vídeo de ejemplo](../scripts/replay-fixture.py) desde la raíz del repositorio. Requiere Python 3, FFmpeg con `libx264` y una carpeta nueva. En Windows usa `py -3` en lugar de `python3`.
+Ejecuta el [generador de vídeo de ejemplo](../scripts/replay-fixture.py) desde la raíz del repositorio. Requiere Python 3, FFmpeg con `libx264` y una carpeta nueva. En Windows usa `py -3` en lugar de `python3`. En Mac, el generador necesita una instalación aparte de FFmpeg con `libx264`. La copia incluida en `Cometa.app` reproduce los ejemplos pero carece de ese codificador.
 
 ```sh
 python3 scripts/replay-fixture.py review-demo

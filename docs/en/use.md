@@ -4,7 +4,7 @@
 
 Cometa follows your system language at startup and uses English if that language is unavailable. To save a different language, open **F7 → System → Language** or use the selector at the bottom of the **M** menu. Choose **System** to follow your device again.
 
-The screenshots show an older Spanish interface. The [field guide](../field-preview.md) covers the viewer and cockpit views, the model store, offline maps and the minimap.
+Some screenshots show an earlier Spanish interface. Follow the key assignments below. The [field guide](../field-preview.md) covers the viewer and cockpit views, the model store, offline maps and the minimap.
 
 ## Flight deck
 
@@ -26,7 +26,8 @@ The bottom strip pairs each reading with its unit and shows a dash for missing v
 | **F1** | **Connection** |
 | **F2** | Local detection (**Vision**) and the **Model store** |
 | **F3** | Events and errors (**Log**) |
-| **F4** | **Missions**: history, maps and charts |
+| **F4** | **Missions** · History, Map, Player and Charts |
+| **Shift+M** | Open or close Map Studio |
 | **F5** | Controller status and input (**Controller**) |
 | **F6** | **Assistant** |
 | **F7** | **Settings** |
@@ -72,7 +73,7 @@ With an HDMI input, **R** or controller **X** captures clean and annotated video
 
 In **Saved maps**, export a sheet as PNG or JPEG. The preview adapts to your GPU. The file keeps the original resolution. Keep the image, its matching world file (`.pgw` for PNG or `.jgw` for JPEG) and the `.prj` file together when importing them into a GIS.
 
-In **F4 → Missions → Charts**, choose **Open CSV…** and open the [example log](../examples/oaks.csv). Click the spike at **03:14**. The aircraft is at 26.8 m with 74% battery. The last telemetry sample is 74 ms old. Video latency is a separate measurement. Missing readings leave gaps.
+Download the [example log](../examples/oaks.csv?raw=true) and choose **F4 → Missions → Charts → Open CSV…**. Click the spike at **03:14**. The aircraft is at 26.8 m with 74% battery. The last telemetry sample is 74 ms old. Video latency is a separate measurement. Missing readings leave gaps.
 
 ![Charts at the same instant in a 4 minute 32 second session](../img/readme/charts-en.webp)
 
@@ -82,7 +83,14 @@ In **Log** (F3), search by severity, time or message. **Copy** and **Save** expo
 
 ## Local Vision
 
-**Vision** runs experimental ONNX detection on the local machine and shows boxes on the video. Cometa ships without models: open **F2 → Model store** and select **Download**. Cometa fetches the latest published version and checks its size and SHA-256 against what the same Hugging Face repository publishes. If the hash is already in the manifest built into the executable, the file is saved directly; only a new, unknown hash is tested on this computer before it is saved. On Windows, put `onnxruntime.dll` next to the executable or set `ORT_DYLIB_PATH`. Put `DirectML.dll` next to the executable for optional GPU acceleration. Downloaded models go to the `models/` directory next to the executable. See the [Vision reference](../vision.md) and [model registry](../MODELO-REGISTRO.md) for model formats and limits.
+**Vision** runs experimental ONNX detection on this device. Open **F2 → Model store**, select a variant and choose **Download**. Cometa checks the size and SHA-256 against the publisher’s latest revision on Hugging Face. If the hash is new to Cometa’s built-in catalogue, it tests the file locally before saving it.
+
+Windows Setup, the portable Windows ZIP and the Mac app include ONNX Runtime for CPU. Model weights are separate downloads.
+
+- **Windows** · Look in `models` beside `cometa.exe`. GPU acceleration through DirectML is optional.
+- **Mac** · The app stores weights in `~/.cometa-rs/models`. Replacing `Cometa.app` leaves them in place.
+
+Set `COMETA_MODELS_DIR` to use another folder. See the [Vision reference](../vision.md) and [model registry](../MODELO-REGISTRO.md) for model formats and limits.
 
 For YOLO26, choose a size from n (5 MB) to x (223 MB). The **This device** line tells you whether it is **Recommended** for this computer. Test an example locally, then choose **Use live** for wildlife, smoke and fire, or crowns. Species and leaf analysis require close-ups. The demo displays scene annotations as **GUIDE** only while detection is off. [Compare the guide and the actual model output](../field-preview.md#tell-a-guide-from-a-detection).
 
@@ -92,9 +100,9 @@ For YOLO26, choose a size from n (5 MB) to x (223 MB). The **This device** line 
 
 ## Troubleshooting
 
-- **The app fails at launch.** On Windows, extract the complete [portable ZIP](install.md) to a writable folder so the executable and its FFmpeg libraries match.
+- **The app fails at launch.** On Windows, run [Setup](install.md#windows-x64-installer) or extract the entire portable ZIP to a writable folder. On Mac, check for Apple Silicon and macOS 14 or later and follow the [Mac guide](../macos.md).
 - **The controller looks silent.** Check **Controller** (F5): it lists the connected controllers and their input readings. If another one is active, choose yours with **USE THIS ONE**. On a Legion Go, check whether another app has taken the controller.
-- **Vision says "not available".** Read the reason in **Vision**, download a model in the **Model store** and check the runtime DLL.
+- **Vision says “not available”.** Check the reason in **Vision**. In the **Model store**, select **Verify files** and choose **Test** for an installed model.
 - **A connection says “In development”.** The driver is still in development. See the [compatibility guide](../COMPATIBILITY.md).
 
 The [full FAQ](../FAQ.md) is available in Spanish.

@@ -41,13 +41,14 @@ Los créditos no implican respaldo de los autores a Cometa.
   btleplug, windows, image, ab_glyph, pmtiles y el resto de `Cargo.lock`). Casi todos son MIT o
   Apache-2.0. Para listarlos con su licencia: `cargo tree` o `cargo about`.
 
-## Al lado del ejecutable (no van dentro del exe)
+## Bibliotecas y herramientas incluidas
 
-- **FFmpeg 9.1**, build «win64-gpl-shared» de BtbN
+- **FFmpeg 9.1 para Windows**, build «win64-gpl-shared» de BtbN
   (https://github.com/BtbN/FFmpeg-Builds). Es una build **GPL**; su código
   fuente está en https://github.com/FFmpeg/FFmpeg y la build exacta que usa la
   CI está fijada en `.github/workflows/build-artifact.yml`. El paquete portátil usa las DLL de esa misma compilación e incluye su licencia.
-- **ONNX Runtime 1.32.0** para CPU, MIT, © Microsoft Corporation. El [paquete oficial](https://pypi.org/project/onnxruntime/1.32.0/) se verifica por SHA-256. El ZIP de Windows y el instalador local de Mac incluyen la licencia y los avisos de terceros.
+- **FFmpeg 9.1 para Mac**. La descarga oficial de Apple Silicon enlaza las bibliotecas dinámicas de FFmpeg bajo LGPL 2.1 o posterior. El paquete contiene el código fuente sin modificar, la licencia y las instrucciones de compilación en `Cometa.app/Contents/Resources/Licenses`. This software is based in part on the work of the Independent JPEG Group.
+- **ONNX Runtime 1.32.0** para CPU, MIT, © Microsoft Corporation. El [paquete oficial](https://pypi.org/project/onnxruntime/1.32.0/) se verifica por SHA-256. Los paquetes de Windows y Mac incluyen la licencia y los avisos de terceros.
 - **DirectML** (`DirectML.dll`). Opcional, se obtiene por separado bajo la licencia de Microsoft
   que acompaña al paquete NuGet `Microsoft.AI.DirectML`.
 
@@ -82,10 +83,10 @@ Weights are separate, optional user downloads. When you press Download, the app 
 
 ## Offline maps
 
-The example in `docs/img/field-missions.jpg` overlays a fictional route and points on
+The site videos and Map Studio screenshots show a simulated flight and route over
 [PNOA imagery](https://pnoa.ign.es/web/portal/pnoa-imagen/visualizadores-y-servicios-web)
 from IGN/CNIG, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) via scne.es.
-The other example images in that screenshot and in `field-store.jpg`
+The example images in `field-missions.jpg` and `field-store.jpg`
 are stills from the credited field video. The app retrieves map sheets only on request.
 Regional satellite imagery and topographic maps use IGN/CNIG services.
 The Catalan land-cover layer uses [ICGC, Cobertes del sòl 2024](https://www.icgc.cat/es/Geoinformacion-y-mapas/Servicios-en-linea-Geoservicios/WMS-Cubiertas-del-suelo),

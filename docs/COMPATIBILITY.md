@@ -2,7 +2,7 @@
 
 [English README](../README.md) · [Castellano](DRIVERS.md#estado-de-un-vistazo)
 
-Cometa uses separate drivers for different flight controllers and links. The tables describe the current Windows release. Hardware, firmware and the selected connection all affect which features are available.
+Cometa uses separate drivers for different flight controllers and links. Hardware, firmware and the selected connection affect which features are available. See the [Mac guide](macos.md#check-the-connection-on-the-ground) for the checks still pending on macOS.
 
 ## Compatible and hardware-tested
 
@@ -29,6 +29,6 @@ The [field guide](field-preview.md#two-independent-connections) describes a dedi
 |---|---|
 | **ExpressLRS / CRSF** | Simulated serial module tests only. Since 0.8.0, the radio always starts in safe mode. Changing control state requires explicit confirmation. There is no automatic takeoff, landing or RTH. |
 | **External UVC capture** | Sources exposed by the operating system can feed the HUD, Vision and photos. Since 0.8.0, dual MP4 recording uses the displayed frames. Individual adapters and end-to-end delay remain unverified. |
-| **Demo mode** | Use `cometa.exe --demo` without an aircraft. F9 starts or stops the field demo; the home screen also offers **Fly in simulator**. |
+| **Demo mode** | Choose **Fly in simulator** on the home screen without an aircraft. Press **F9** to exit. |
 
 [Driver internals in Spanish](DRIVERS.md) · [Simulated tests](SITL.md) · [Installation](en/install.md)

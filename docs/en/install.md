@@ -101,3 +101,5 @@ On Windows, see [Contributing](../../CONTRIBUTING.md) for the FFmpeg and Clang b
 ## Data locations
 
 On Windows, configuration lives in `%LOCALAPPDATA%\cometa-rs`, including offline maps in `maps\`. Flight files default to `Documents\cometa-rs` or the `cometa` folder on an available removable drive. Dual recordings go to `video-*` folders, and the mission journal and reports to `missions` and `reports`. While a drone position is known, Cometa writes `ultima-posicion.json` and appends to `posiciones-YYYY-MM-DD.csv` there about once per second, with the drone, pilot and take-off positions. **Settings › System › About** displays the actual paths. On macOS, the default is `~/.cometa-rs`. Use the same data folders when updating an existing installation.
+
+**Mac with shared volumes.** In 1.1.1, automatic storage selection can pick a network share mounted under `/Volumes`. Check the destination in **F7 → System → About** before logging positions or recording video. To keep flight files on your Mac, quit Cometa and set `flights_dir_override` in `settings.json` to an absolute local path. This takes precedence over `COMETA_FLIGHTS`.

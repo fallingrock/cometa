@@ -4,7 +4,11 @@
 
 ## Try the flight deck
 
-Run `cometa.exe --demo`, or choose **Fly in simulator** on the home screen (or press **F9**). Cometa simulates a drone without opening any connection: the demo starts in a stable hover, so move the sticks (or WASD and the arrow keys) to fly and land with **B**. **Esc** opens **Pause** — **Continue**, **Restart**, **On ground**, **Vision examples** and **Exit demo** — and **F9** also exits the demo. The demo rehearses with your real battery, geofence and return-to-home settings; settings changed inside the demo are not saved, except the language. Its camera shows IGN's PNOA aerial photo of a dehesa north of Madrid. The photo ships with Cometa and works offline; trees and tracks look flat. Open the menu with **M**, try the input panel with **F5**, and review the log with **F3**. Press **F11** for full screen.
+Choose **Fly in simulator** on the home screen or press **F9**. On a Mac keyboard you may need **Fn** as well. The demo starts in a stable hover and works offline. Use the sticks or **WASD** and the arrow keys to explore. Press **B** to land.
+
+The simulator combines PNOA aerial imagery with terrain data from IGN and renders trees in 3D. The scenery is included with Cometa. Try **F7 → Practice** to change the camera angle or graphics quality. The demo uses your battery, geofence and return-to-home settings. Settings changes made during practice last only for that session, except for your language choice.
+
+Open the menu with **M**, try the input panel with **F5** and review the log with **F3**. Press **F11** for full screen. **Esc** opens **Pause**, where you can restart, try the vision examples or exit. **F9** also exits the demo.
 
 ## Check the connection on the ground
 
@@ -16,8 +20,9 @@ The first-generation hardware-tested driver starts live sessions in **SAFE** and
 
 Ground tests cover the connection, video and telemetry on the aircraft listed as hardware-tested. Airborne failsafes and forced landing remain unvalidated. Keep the manufacturer's documented flight and recovery procedures available.
 
-```text
-cometa.exe --firefight
-```
+For a simulated check without a drone, quit Cometa first.
 
-This command runs the engine in a simulated bench without a drone. It covers link loss, low battery, gamepad loss, video and geofence scenarios. It verifies software behavior under simulated inputs. The [detailed safety reference](../primer-vuelo.md) describes the exact triggers, actions and driver-specific limits.
+- **Windows** · In PowerShell, from the app folder, run `Start-Process -FilePath .\cometa.exe -ArgumentList '--firefight' -Wait -RedirectStandardOutput "$env:TEMP\cometa-firefight.txt"` and read the output in `$env:TEMP\cometa-firefight.txt`.
+- **Mac** · In Terminal, run `/Applications/Cometa.app/Contents/MacOS/Cometa --firefight`. Use `~/Applications/` instead of `/Applications/` if installed for your account only.
+
+The check simulates link loss, low battery, gamepad loss, video and geofence scenarios. The [detailed safety reference](../primer-vuelo.md) describes the exact triggers, actions and driver-specific limits.

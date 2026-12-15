@@ -38,7 +38,7 @@ La demo integrada, la inferencia local y el enlace directo no requieren internet
 
 - **F2 → Tienda de modelos** consulta Hugging Face al pulsar **Descargar** o **Buscar actualización**. La verificación y el análisis se realizan en local.
 - En **F4 → Mapa**, **Calcular tamaño** y **Descargar** consultan el índice y los archivos de Protomaps para los mapas sin conexión (hasta `z15` en **Zona visible**). En **Ortofotos, capas y coordenadas**, **Descargar** solicita al IGN o al ICGC el área elegida (hasta **8K cosido** en mosaico 2×2, JPEG o PNG, con progreso cancelable). Los mapas guardados se abren sin conexión y se pueden exportar a PNG/JPEG o borrar.
-- **Usar la ubicación de Windows** está desactivada por defecto. Si la activas, Windows puede usar sus servicios de localización. Cometa no envía la posición a ningún sitio.
+- **Usar la ubicación de Windows** está desactivada por defecto. Si la activas, Windows puede utilizar sus servicios de localización para estimar la posición del piloto.
 
 - **Buscar actualizaciones** (al arrancar, desactivable en Ajustes › Sistema › Actualizaciones › «Buscar al arrancar»). GitHub ve tu IP.
 - **ASISTENTE** con OpenAI, Anthropic, QDivZero o NaN builders: envía telemetría, la posición redondeada a ~100 m, el último informe de vuelo y los últimos avistamientos. Con Ollama (local) no sale nada del equipo.
@@ -70,13 +70,13 @@ Otros puntos: los botones traseros de la Legion (Y1–Y3, M2, M3) no llegan por 
 Si ves mosaicos grises y el mensaje `Could not find ref with POC`, FFmpeg no tiene una imagen de referencia que necesita para reconstruir las siguientes. Desde la versión 1.0.3, Cometa descarta las imágenes que detecta como dañadas y pide una referencia nueva. Durante la recuperación, la última imagen puede estar congelada. Espera a que se estabilice antes de iniciar el despegue. Si persiste, guarda el diagnóstico de **F3**. Incluye los contadores de errores y descartes. Evita compartir el registro completo, que puede contener datos privados.
 
 - **Vídeo detenido tras unos segundos:** pulsa **K** para pedir un fotograma clave. El HUD avisa «Vídeo detenido · pulsa K para recuperarlo» pasados 1,5 s sin frames.
-- **Nunca llega vídeo:** comprueba que has extraído todo el ZIP de Windows. Las DLL de FFmpeg (build `win64-gpl-shared`) deben estar **junto al ejecutable**. En Ajustes › Sistema › Acerca de aparece qué librerías encuentra. Sin la feature de FFmpeg el decodificador es nulo.
+- **Nunca llega vídeo.** En Windows, usa el [instalador completo](instalar.md) o extrae todo el ZIP portátil. Mantén las DLL de FFmpeg junto a `cometa.exe`. En Mac, [Cometa.app](macos.md#instalación-en-mac) incluye esas bibliotecas. Para una capturadora USB, revisa el permiso de cámara y selecciona la fuente en **F7 → Enlaces**.
 - **Enlace degradado:** el chip del HUD muestra latencia, Hz y fps. Con calidad MALO se bloquea el despegue.
 - **Arranque en frío** (dron en modo SDR, sin vídeo ni telemetría): la conmutación Wi-Fi está implementada pero **no se ha probado con el dron real**.
 
 ## 7. ¿D3D11VA o software? ¿Cómo lo fuerzo?
 
-En Cometa 1.1.0, el vídeo HEVC de red empieza por CPU. Mientras tanto, Windows prueba la GPU con el mismo vídeo. Solo pasa a D3D11VA si consigue procesar las imágenes pendientes. Si el equipo tarda demasiado o el flujo no trae las cabeceras necesarias, sigue por CPU. En macOS y Linux se usa la CPU.
+En Cometa 1.1.1, el vídeo HEVC de red empieza por CPU. Mientras tanto, Windows prueba la GPU con el mismo vídeo. Solo pasa a D3D11VA si consigue procesar las imágenes pendientes. Si el equipo tarda demasiado o el flujo no trae las cabeceras necesarias, sigue por CPU. En macOS y Linux se usa la CPU.
 
 En el diagnóstico de una sesión de red, `frames_gpu` cuenta imágenes que la GPU ha transferido y Cometa ha convertido a RGB. Un valor positivo confirma que se usó la GPU en algún momento de la sesión. [Cómo interpretar los descartes](flight-review.md#revisar-un-vuelo-grabado).
 
@@ -106,7 +106,7 @@ GitHub responde 403 o 429 cuando una IP hace demasiadas consultas anónimas (en 
 
 Es intencionado: el reinicio cortaría el enlace. El botón «ACTUALIZAR A X.Y.Z» (solo Windows) queda desactivado mientras haya conexión o el dron pueda estar volando; BUSCAR sigue funcionando. Desconecta y actualiza.
 
-En Windows, actualizar cambia **solo el exe** (verifica su SHA-256 contra la release). Las DLL y los modelos no se actualizan. Si una versión necesita DLL nuevas, hay que reponerlas a mano.
+El actualizador de Windows comprueba la firma Ed25519 del archivo de sumas y el SHA-256 del ejecutable. Sustituye solo `cometa.exe`. Si una versión necesita otras bibliotecas, usa el [instalador completo](instalar.md). Los modelos se gestionan desde **F2 → Tienda de modelos**.
 
 En Mac con Apple Silicon y macOS 14 o posterior, la actualización es manual. Descarga el [ZIP para Mac de la versión 1.1.1](https://github.com/josete734/cometa/releases/download/v1.1.1/Cometa-macOS-arm64.zip) o el de la [versión que quieras instalar](https://github.com/josete734/cometa/releases). Desconecta el equipo, cierra Cometa, descomprime el ZIP y sustituye `Cometa.app` en **Aplicaciones** o en `~/Applications`, donde la instalaste. Consulta la [guía de Mac](macos.md#instalación-en-mac). En Linux se compila desde el repositorio.
 
@@ -114,7 +114,7 @@ En Mac con Apple Silicon y macOS 14 o posterior, la actualización es manual. De
 
 Por compatibilidad con las primeras versiones (0.1/0.2, cuando la app se llamaba Cometa RS), para no perder los datos ya guardados. El producto es **Cometa**, pero la configuración vive en `%LOCALAPPDATA%\cometa-rs` (Windows) o `~/.cometa-rs` (resto). Allí están `settings.json`, `perfiles.json`, las credenciales Wi-Fi del dron, `cometa.log` y `crash.log`. El mismo nombre aparece como `app_id` de la ventana.
 
-Hay una segunda carpeta, la de **datos de vuelo** (ver pregunta 15). No son la misma.
+Los **datos de vuelo** pueden ir a otra carpeta. En Mac, sin unidad extraíble ni ruta personalizada, comparten la carpeta de configuración. Consulta la pregunta 15.
 
 ## 13. ¿Dónde están los logs y el crash.log?
 
@@ -138,7 +138,7 @@ En la carpeta de datos de vuelo, elegida **una vez por proceso** con esta priori
 
 1. La clave `flights_dir_override` de `settings.json` (no hay control en la interfaz).
 2. Variable `COMETA_FLIGHTS`.
-3. Primera unidad extraíble detectada (`<unidad>\cometa` en Windows; en Windows cuentan solo las que Windows marca como extraíbles).
+3. Primera unidad extraíble disponible. En Windows, `<unidad>\cometa` en las unidades que el sistema marca como extraíbles. En Mac, `/Volumes/<unidad>/cometa`.
 4. `Documentos\cometa-rs` (o `~/.cometa-rs`).
 
 La carpeta puede contener `vuelo-*.hevc`, la copia MP4 sin recodificar, `foto-*.png`, `telemetria-*.csv`, `informe-*.md` y `avistamientos/`. También encontrarás `video-*/` para [grabación doble](field-preview.md#hud-y-grabación-doble), `missions/`, `reports/`, `ultima-posicion.json` y `posiciones-AAAA-MM-DD.csv` (posición del dron, cada segundo mientras se conoce). Con HDMI, REC guarda las dos versiones de vídeo y la pista de datos.
@@ -147,19 +147,21 @@ En **F4 → Misiones** puedes revisar fotos, avistamientos y recorridos con GPS 
 
 ### ¿Por qué me pide otro nombre al exportar?
 
-En Cometa 1.1.0, [**Reproductor → Exportar**](flight-review.md#guardar-un-json-o-srt-nuevo) siempre crea un JSON o SRT nuevo. El archivo anterior se conserva aunque el sistema añada la extensión o confirmes la sustitución. Vuelve a pulsar **Exportar** y elige otro nombre. Los informes PDF y GeoJSON siguen igual.
+En Cometa 1.1.1, [**Reproductor → Exportar**](flight-review.md#guardar-un-json-o-srt-nuevo) siempre crea un JSON o SRT nuevo. El archivo anterior se conserva aunque el sistema añada la extensión o confirmes la sustitución. Vuelve a pulsar **Exportar** y elige otro nombre. Los informes PDF y GeoJSON siguen igual.
 
 Cambiar de vuelo descarta la selección pendiente del anterior, incluso si cierras Cometa inmediatamente después. Las escrituras iniciadas se completan antes de salir.
 
 ## 16. La pestaña VISIÓN dice «no disponible»
 
-Cometa no incluye modelos. Abre **F2 → Tienda de modelos** y pulsa **Verificar archivos**. Si falta uno, pulsa **Descargar**. Si aparece verificado, usa **Probar** para comprobar el motor. Revisa las DLL de ONNX Runtime y el proveedor en [Visión](vision.md).
+El instalador y el ZIP portátil de Windows y la aplicación de Mac incluyen ONNX Runtime. Los pesos se descargan por separado. Abre **F2 → Tienda de modelos** y pulsa **Verificar archivos**. Si falta un peso, pulsa **Descargar**. Cuando aparezca verificado, usa **Probar** para comprobar el motor.
+
+En Windows, busca la carpeta `models` junto a `cometa.exe`. En Mac, abre **Finder → Ir → Ir a la carpeta…** e introduce `~/.cometa-rs/models`. Si definiste `COMETA_MODELS_DIR`, revisa esa ruta. Consulta [Visión](vision.md) para comprobar las bibliotecas y el proveedor de ejecución.
 
 Elige YOLO26 para **Vigilancia** (la línea **Este equipo** indica si el tamaño elegido debería ir en tu equipo), Fire & Smoke para **Incendio** y DeepForest para **Censo**. La ficha M1 sigue sin pesos verificados y las fichas antiguas M2, M3 y M4, sin motor. French Trees y PlantVillage trabajan con una imagen cada vez. Las predicciones requieren revisión.
 
 ## 17. ¿Cómo pruebo Cometa sin dron?
 
-Ejecuta `cometa.exe --demo` o pulsa **Volar en simulador** o **F9** desde inicio. La [demo de campo](field-preview.md#presentación-sin-dron) permite pilotar un dron simulado sin conectar ninguno: arranca en vuelo estacionario y se mueve con los sticks. Las guías son ilustrativas.
+En Windows y Mac, elige **Volar en simulador** o pulsa **F9** desde el inicio. La [demo de campo](field-preview.md#presentación-sin-dron) empieza en vuelo estacionario y funciona sin conexión. **Esc** abre la pausa y **F9** permite salir. Los ejemplos de visión distinguen las anotaciones **GUÍA** de las detecciones del modelo.
 
 En la release de Windows el ejecutable es de subsistema GUI: `--version`, `--selftest` y `--firefight` solo muestran salida si la rediriges, por ejemplo con `Start-Process -Wait -RedirectStandardOutput`.
 
