@@ -2,6 +2,15 @@
 
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.0.4.
 
+## [1.1.0-alpha.14] — Unreleased
+
+### Playback and video recovery
+
+- Charts now show a journal reading at the exact video tick when recording starts before the first sensor reading. Sub-millisecond positions inside a gap stay empty.
+- Added a repeatable HEVC test that removes one reference picture from a synthetic stream and compares every delivered image against the intact video through recovery.
+
+**En español** · Si la grabación empieza antes que el diario, Gráficas muestra la lectura en el milisegundo correcto del vídeo. Se mantienen vacíos los instantes sin datos. Una nueva prueba de recuperación HEVC elimina una imagen de referencia de un vídeo sintético y compara cada imagen entregada con el original.
+
 ## [1.1.0-alpha.13] — Unreleased
 
 ### Recording and flight history

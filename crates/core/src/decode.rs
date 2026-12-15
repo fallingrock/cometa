@@ -1154,6 +1154,81 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "Long synthetic HEVC chain, requires ffmpeg with libx265"]
+    fn synthetic_long_chain_poc_14695() {
+        // Force a reference loss after several POC wraps. Compare every
+        // delivered image against an intact decoder using the same backend.
+        let result = std::process::Command::new("ffmpeg")
+            .args(["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
+                "testsrc2=size=160x96:rate=30", "-frames:v", "14710", "-c:v",
+                "libx265", "-preset", "ultrafast", "-threads", "2", "-x265-params",
+                "pools=2:frame-threads=1:keyint=14700:min-keyint=14700:scenecut=0:bframes=0:ref=1:open-gop=0:repeat-headers=1:log-level=none",
+                "-f", "hevc", "-"])
+            .output().expect("ffmpeg with libx265");
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let data = result.stdout;
+        let aus = split_aus(&data);
+        assert_eq!(aus.len(), 14710);
+        assert!(nals(aus[14700]).any(|(_, k, first)| first && matches!(k, 19 | 20)));
+        let gpu = std::env::var_os("COMETA_TEST_D3D11").is_some();
+        assert!(!gpu || is_hw_enabled(), "D3D11 requested but unavailable");
+        let create = || {
+            let mut d = HevcDecoder::new(Arc::new(VideoStats::default()));
+            d.off_hw();
+            if gpu {
+                d.decoder = Some(HevcDecoder::open_decoder(true).unwrap());
+                d.hw = HwDecode::D3d11;
+                d.hw_started = Some(std::time::Instant::now());
+            }
+            d
+        };
+        let mut good = create();
+        let mut dec = create();
+        let mut images = 0usize;
+        let mut photos = 0usize;
+        let mut blocked = 0usize;
+        for (i, au) in aus.iter().enumerate() {
+            let want = good
+                .decode_latest(au, None)
+                .unwrap_or_else(|| panic!("reference missing {i}"));
+            if i == 14695 {
+                continue;
+            }
+            let out = dec.decode_latest(au, None);
+            if (14696..14700).contains(&i) {
+                assert!(out.is_none(), "unexpected image {i}");
+                assert!(dec.last_full_frame().is_none(), "unexpected photo {i}");
+                assert!(dec.stats.recovering.load(Ordering::Acquire));
+                blocked += 1;
+            } else {
+                let got = out.unwrap_or_else(|| panic!("image missing {i}"));
+                assert!(got.rgb == want.rgb, "image mismatch {i}");
+                assert!(!dec.stats.recovering.load(Ordering::Acquire));
+                images += 1;
+                if i >= 14690 {
+                    assert!(
+                        dec.last_full_frame().unwrap().rgb == want.rgb,
+                        "photo mismatch {i}"
+                    );
+                    photos += 1;
+                }
+            }
+        }
+        let gpu_count = dec.stats.frames_gpu.load(Ordering::Relaxed);
+        assert_eq!(gpu_count, if gpu { 14705 } else { 0 });
+        assert_eq!(images, 14705);
+        assert_eq!(photos, 15);
+        assert_eq!(blocked, 4);
+        let errors = dec.stats.decode_errors.load(Ordering::Relaxed);
+        let skipped = dec.stats.skipped_until_irap.load(Ordering::Relaxed);
+        assert_eq!((errors, skipped), (1, 3));
+        println!("SYNTHETIC_POC omitted=14695 matched={images} photos={photos} blocked={blocked} gpu={gpu_count} decoded_errors={errors} skipped={skipped} idr=14700");
+    }
+    #[test]
     fn lost_hevc_reference_recovers_at_next_idr_without_showing_damage() {
         let Some(data) = reference_loss_fixture() else {
             eprintln!("SKIP: ffmpeg CLI no disponible");
@@ -1238,11 +1313,19 @@ mod tests {
             return;
         };
         let aus = split_aus(&data);
+        assert_eq!(aus.len(), 30);
+        assert!(nals(aus[10]).any(|(_, k, first)| first && matches!(k, 19 | 20)));
         let mut clean = HevcDecoder::new(Arc::new(VideoStats::default()));
         clean.off_hw();
-        let expected = clean.decode_latest(aus[10], None).unwrap();
+        let reference: Vec<_> = aus[..20]
+            .iter()
+            .map(|au| clean.decode_latest(au, None).unwrap().rgb)
+            .collect();
         let timeout = Duration::from_secs(5);
-        for explicit_gap in [false, true] {
+        // Keep the third picture pending in one run and consume every
+        // picture in the other. Check both transport and decoder detection.
+        for (explicit_gap, pending) in [(false, true), (true, true), (false, false), (true, false)]
+        {
             let (tx, rx) = mpsc::channel();
             let worker = VideoWorker::new(
                 move |stats| {
@@ -1257,36 +1340,39 @@ mod tests {
                 rx.recv_timeout(timeout).unwrap();
             };
             worker.start();
-            for au in &aus[..3] {
-                worker.submit(au.to_vec());
+            for (i, au) in aus[..20].iter().enumerate() {
+                if i == 3 {
+                    continue;
+                }
+                worker.submit_with_gap(au.to_vec(), explicit_gap && i == 4);
+                drain();
+                let lost = (4..10).contains(&i);
+                assert_eq!(worker.stats.recovering.load(Ordering::Acquire), lost);
+                if lost {
+                    assert!(crate::sync::lock(&worker.frame_slot).is_none());
+                    assert!(worker.take_recent_frame(timeout).is_none());
+                    assert!(worker.request_photo(timeout).is_none());
+                } else {
+                    if pending && i < 3 {
+                        assert!(crate::sync::lock(&worker.frame_slot).is_some());
+                    } else {
+                        assert_eq!(
+                            worker.take_recent_frame(timeout).unwrap().0.rgb,
+                            reference[i]
+                        );
+                    }
+                    assert_eq!(worker.request_photo(timeout).unwrap().rgb, reference[i]);
+                }
             }
-            drain();
-            assert!(worker.request_photo(timeout).is_some());
-            assert!(crate::sync::lock(&worker.frame_slot).is_some());
-            // POC 2 is still pending. Lose POC 3, then wait through POC 9.
-            worker.submit_with_gap(aus[4].to_vec(), explicit_gap);
-            for au in &aus[5..10] {
-                worker.submit(au.to_vec());
-            }
-            drain();
-            assert!(worker.stats.recovering.load(Ordering::Acquire));
-            assert!(crate::sync::lock(&worker.frame_slot).is_none());
-            assert!(worker.take_recent_frame(timeout).is_none());
-            assert!(worker.request_photo(timeout).is_none());
-            assert_eq!(worker.stats.frames_decoded.load(Ordering::Relaxed), 3);
+            assert_eq!(worker.stats.frames_decoded.load(Ordering::Relaxed), 13);
             assert_eq!(
                 worker.stats.skipped_until_irap.load(Ordering::Relaxed),
                 if explicit_gap { 6 } else { 5 }
             );
-            worker.submit(aus[10].to_vec());
-            drain();
-            assert!(!worker.stats.recovering.load(Ordering::Acquire));
             assert_eq!(
-                worker.take_recent_frame(timeout).unwrap().0.rgb,
-                expected.rgb
+                worker.stats.frames_replaced.load(Ordering::Relaxed),
+                if pending { 2 } else { 0 }
             );
-            assert_eq!(worker.request_photo(timeout).unwrap().rgb, expected.rgb);
-            assert_eq!(worker.stats.frames_replaced.load(Ordering::Relaxed), 2);
             assert_eq!(worker.queue_drops.load(Ordering::Relaxed), 0);
             worker.stop();
         }

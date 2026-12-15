@@ -809,3 +809,81 @@ fn review_external_archive() {
         "COMETA_ARCHIVE summary movies={movies} journals={journals} frames={total} seeks={seeks}"
     );
 }
+
+#[test]
+fn delayed_journal_tick_matches_the_player_charts_and_subtitles() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("video-20261012-090115-000");
+    fs::create_dir(&folder).unwrap();
+    let mut writer = Writer::new(&folder.join("clean.mp4"), 96, 64).unwrap();
+    let mut meta = fs::File::create(folder.join("timeline.jsonl")).unwrap();
+    for ms in [0, 200, 400, 666, 800, 900] {
+        writer.append(&[14; 96 * 64 * 3], ms).unwrap();
+        writeln!(
+            meta,
+            "{}",
+            serde_json::json!({"pts_ms":ms,"received_unix_ms":EPOCH * 1000 + ms})
+        )
+        .unwrap();
+    }
+    drop(meta);
+    writer.finish().unwrap();
+    let csv = dir.path().join("delayed.csv");
+    for ms in [200, 666, 800] {
+        let tick = ms as f64 / 1000.;
+        for record in [
+            format!("ts,alt_m\n{EPOCH}.{ms},12\n"),
+            format!("ts_ms,alt_m\n{},12\n", EPOCH * 1000 + ms),
+        ] {
+            fs::write(&csv, record).unwrap();
+            let mut m = Mission::csv(&csv).unwrap();
+            m.attach(dir.path());
+            assert_eq!(m.first(), EPOCH as f64);
+            let player = MissionPlayer {
+                shown_pts: Some(tick),
+                ..Default::default()
+            };
+            let (reading, from_frame) = player.reading(&m, tick);
+            assert!(!from_frame);
+            assert_eq!(reading.unwrap().altitude, Some(12.));
+            let srt = subtitles::srt(&m, 0, false).unwrap();
+            assert!(srt.contains(&format!("00:00:00,{ms} -->")) && srt.contains("12.0 m"));
+            assert_eq!(
+                m.reading_at(tick),
+                reading,
+                "missing chart sample at {ms} ms"
+            );
+            assert!(m.reading_at(tick.next_down()).is_none());
+            assert!(m.reading_at(tick.next_up()).is_none());
+        }
+    }
+}
+
+#[test]
+fn delayed_journal_tick_does_not_extend_a_gap_or_revive_stale_data() {
+    let base = EPOCH as f64 + 0.123;
+    let m = Mission {
+        playback_origin: Some(base),
+        samples: vec![
+            Sample {
+                time: EPOCH as f64 + 0.323,
+                altitude: Some(12.),
+                ..Default::default()
+            },
+            Sample {
+                time: EPOCH as f64 + 6.789,
+                altitude: Some(45.),
+                link_age_ms: Some(1300.),
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    for (tick, sample) in [0.2_f64, 6.666].into_iter().zip(&m.samples) {
+        assert_eq!(m.reading_at(tick), Some(sample.for_review()));
+        assert_eq!(m.reading_at(sample.time - base), Some(sample.for_review()));
+    }
+    for tick in [-1., 0., 0.199, 0.201, 0.2000005, 6.665, 6.667, f64::NAN] {
+        assert!(m.reading_at(tick).is_none());
+    }
+}

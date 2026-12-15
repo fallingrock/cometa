@@ -36,7 +36,7 @@ A video that starts before the first journal entry can still belong to that jour
 
 If files in a standalone recording change after you open History, Cometa may ask you to refresh the list. Choose **Refresh** and select the recording again. This prevents a different recording on a replacement card from inheriting the old timestamp.
 
-A linked clip can start just before its CSV. The clock then starts at the first playable frame, leaving the early interval without journal readings. A standalone MP4 keeps its last reading on the map and charts only when the final video timestamp confirms it. If that check is unavailable, the cursor shows a gap.
+A linked clip can start just before its CSV. The clock then starts at the first playable frame, leaving the early interval without journal readings. For example, if the first reading is at 0.200 s, Charts shows that value at 0.200 s and leaves the preceding gap empty. A standalone MP4 keeps its last reading on the map and charts only when the final video timestamp confirms it. If that check is unavailable, the cursor shows a gap.
 
 Cometa excludes measurements over one second old from the route, chart values and peaks. You can still inspect their age. Photos and sightings need a matching clock. If two different sessions could own the same photo, the file stays in its original folder and is omitted from both. This can happen when a CSV and a journal cover the same flight without a common ID.
 
@@ -133,7 +133,7 @@ Un vídeo que empieza antes del diario puede pertenecer a ese vuelo. Cometa comp
 
 Si cambian los archivos de una grabación independiente mientras consultas el Historial, Cometa puede pedirte que actualices la lista. Pulsa **Actualizar** y vuelve a elegir la grabación. Así, al cambiar de tarjeta, el vídeo nuevo no hereda la fecha del anterior.
 
-Si el vídeo empieza justo antes que su CSV, el reloj comienza en el primer fotograma reproducible. Las lecturas del CSV aparecen cuando les corresponde. En un MP4 independiente, el mapa y las gráficas conservan la última lectura si su hora coincide con la del último fotograma. Si no se puede comprobar, se muestra un hueco.
+Si el vídeo empieza justo antes que su CSV, el reloj comienza en el primer fotograma reproducible. Si el CSV comienza a los 0,200 s, Gráficas muestra la primera lectura en ese instante y deja vacío el intervalo anterior. En un MP4 independiente, el mapa y las gráficas conservan la última lectura si su hora coincide con la del último fotograma. Si no se puede comprobar, se muestra un hueco.
 
 Las muestras de más de un segundo de antigüedad quedan fuera de la ruta, los valores y los extremos de las gráficas. Se puede consultar su antigüedad. Cuando dos sesiones coinciden en la hora de una foto o un avistamiento, el archivo se conserva en su carpeta y se omite en ambas. Puede ocurrir con un CSV y un diario del mismo vuelo sin un identificador común.
 

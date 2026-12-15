@@ -507,8 +507,21 @@ impl Mission {
     /// A video-only timeline can start before its first surviving row.
     /// Keep that gap on the clock used by both the charts and the player.
     pub fn reading_at(&self, elapsed: f64) -> Option<Sample> {
-        let delay = self.samples.first()?.time - self.first();
-        cometa_core::replay::sample_at(&self.samples, elapsed - delay).or_else(|| {
+        let first = self.samples.first()?.time;
+        let origin = self.first();
+        let mut offset = elapsed - (first - origin);
+        // When REC precedes the journal, a video tick and the first sample
+        // can mean the same millisecond but differ after Unix subtraction.
+        // Match the recorder's integer clock only on that grid. Never snap
+        // nearby sub-millisecond positions across a gap.
+        if origin < first && elapsed >= 0. && elapsed.is_finite() {
+            let start_ms = (origin * 1000.).round();
+            let tick_ms = (elapsed * 1000.).round();
+            if origin == start_ms / 1000. && elapsed == tick_ms / 1000. {
+                offset = (start_ms + tick_ms) / 1000. - first;
+            }
+        }
+        cometa_core::replay::sample_at(&self.samples, offset).or_else(|| {
             // A standalone row is the start of its frame. Do not extend
             // journals or a truncated timeline to fill a recording gap.
             let clip = self.videos.first()?;

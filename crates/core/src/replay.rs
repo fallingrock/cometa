@@ -175,9 +175,9 @@ fn parse_csv(text: &str) -> ReplayData {
     };
     let cols: Vec<_> = header.split(',').map(str::trim).collect();
     let idx = |key| cols.iter().position(|&s| s == key);
-    let (ts, scale) = match (idx("ts"), idx("ts_ms")) {
+    let (ts, units_per_second) = match (idx("ts"), idx("ts_ms")) {
         (Some(i), _) => (i, 1.),
-        (None, Some(i)) => (i, 0.001),
+        (None, Some(i)) => (i, 1000.),
         _ => return data,
     };
     let [alt, soc, age, lat, lon, speed, mv, sats, yaw] = [
@@ -223,7 +223,9 @@ fn parse_csv(text: &str) -> ReplayData {
             number(lat).zip(number(lon)).map(|(a, b)| [a, b])
         };
         data.samples.push(ReplaySample {
-            time: time * scale,
+            // Divide like the MP4 clock. Multiplying by 0.001 can shift
+            // an exact Unix millisecond by one floating-point step.
+            time: time / units_per_second,
             gps,
             altitude: number(alt),
             battery: number(soc),
