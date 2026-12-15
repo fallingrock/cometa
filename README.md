@@ -38,7 +38,7 @@ The **cockpit** puts live video and telemetry on the same screen. On supported i
 
 ![Four minutes and 32 seconds of simulated telemetry showing altitude, battery and a spike in link age just before 200 seconds](docs/img/readme/charts-en.webp)
 
-Click any graph to set the playback time. **Player** uses the same cursor for available recordings and shows when no clip covers that instant. The sample contains telemetry only.
+Click any graph to set the playback time. **Player** uses the same cursor for available recordings and shows when no clip covers that instant. The sample has no video. Press **Play** to follow the three traces alongside the readings at each instant.
 
 **F4 → History** shows each saved GPS track alongside its photos. The mission player can show video alongside matching telemetry. Export a PDF report or open the track in another mapping tool as GeoJSON.
 

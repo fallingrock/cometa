@@ -14,7 +14,7 @@ Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 
 
 ### Review a session
 
-- Open **F4 → Player**. Expand the video or show the timeline, export actions and readings beside it. Smaller screens open with the video expanded. The map shows the location selected in Player or Charts when a valid fix exists.
+- Open **F4 → Player**. Expand the video or show the timeline, export actions and readings beside it. Smaller screens open with the video expanded. Flights without a recording play back as synchronized charts. The map shows the location selected in Player or Charts when a valid fix exists.
 - The simulator now draws branching trees, uneven canopies and a more detailed forest floor.
 - Follow the same time cursor through altitude, battery and telemetry age. The menu keeps language selection at the bottom. **F6** now opens Assistant and **F7** opens Settings. System is the last category.
 - **F2 → Model store** offers 15 downloads and shows three models you can import. Weights remain optional. With startup checks enabled, a new version appears in a dismissible dialog while Cometa is idle.
@@ -25,7 +25,7 @@ Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 
 
 Para Windows x64, usa **Cometa-Setup-x64.exe** o extrae el ZIP completo. Si necesitas Microsoft Visual C++ x64, el instalador te pedirá permiso para descargarlo. El archivo `cometa.exe` suelto necesita las bibliotecas de una instalación previa. En Mac con Apple Silicon, sigue la guía de instalación local.
 
-- En **F4 → Reproductor**, amplía el vídeo o abre **Detalles** para ver la cronología, los datos del vuelo y las opciones de exportación. El mapa conserva la posición del instante seleccionado cuando hay GPS.
+- En **F4 → Reproductor**, amplía el vídeo o abre **Detalles** para ver la cronología, los datos del vuelo y las opciones de exportación. Si el vuelo solo tiene telemetría, puedes reproducir las tres gráficas sincronizadas. El mapa conserva la posición del instante seleccionado cuando hay GPS.
 - El simulador muestra árboles con ramas y copas irregulares y más detalle en el suelo.
 - Elige el idioma al pie del menú. **F6** abre Asistente y **F7** abre Ajustes. Sistema queda al final. Puedes aplazar el aviso de actualización u omitir una versión.
 - En **F2 → Tienda de modelos** hay 15 pesos descargables y tres modelos de importación local.

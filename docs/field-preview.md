@@ -23,7 +23,7 @@ Open **Fly in simulator** on the home screen or press **F9**. The demo starts in
 - Cometa follows your system language by default. In **F7 → System → Language** or at the bottom of the left column, choose **System** or select Spanish, English, French, German, Russian, Catalan or Simplified Chinese. The choice is saved locally. Technical log messages and release notes may still use Spanish.
 - **F9** ends the demo. Demo telemetry is simulated. The app blocks new hardware connections and sighting records in this mode. Exit the demo before trying the capture device.
 
-### Check the simulator in Cometa 1.1.0
+### Check the simulator in Cometa 1.1.1
 
 Run `cometa.exe --demo-bench 30` from the app folder for a 30-second scripted route. On Mac use `./Cometa.app/Contents/MacOS/Cometa --demo-bench 30`. The app closes when the test ends. Set `COMETA_RENDERER=cpu` to test the CPU camera explicitly.
 
@@ -33,11 +33,11 @@ In the settings folder, `demo-bench.json` reports route time (`simulated_s`), ti
 
 The **GUIDE** tag marks a timed annotation. Turn on **Vision** to hide all guide boxes. Cometa ships without models. Without one, **F2 → Live** offers **Download RGB** ([YOLO26n](https://huggingface.co/flotek/yolo26n-onnx), about 5 MB) and **Open the Model store**. The first download needs internet. The video and inference stay local.
 
-![Model store on first run: five sources, nothing installed, the YOLO26 sizes and the estimate for this device](img/field-store.jpg)
+![Model store on first run with ten YOLO26 variants, the estimate for this device and no installed models](img/field-store.jpg)
 
-**F2 → Model store** lists five sources. Nothing downloads until you select **Download**. Cometa then asks Hugging Face for the latest published revision, checks the file size and the SHA-256 the repository publishes for it. If the file's hash is not already in the catalogue built into Cometa, it also runs a test inference on this computer. Only then does it save the file. If any step fails, it discards the download and keeps the previous model.
+**F2 → Model store** offers 15 variants across five model families. Three other entries accept local ONNX files. Nothing downloads until you select **Download**. Cometa then asks Hugging Face for the latest published revision, checks the file size and the SHA-256 the repository publishes for it. If the file's hash is not already in the catalogue built into Cometa, it also runs a test inference on this computer. Only then does it save the file. If any step fails, it discards the download and keeps the previous model.
 
-For YOLO26, choose a size from n (5 MB) to x (223 MB). The **This device** line estimates in the background, from free memory and processor cores, whether that size is **Recommended**, **Feasible** or short of memory (**Low free memory**). The estimate is optimistic: you can try any size. **Use this variant** switches between downloaded sizes. **Check for update** looks for a newer revision. If there is one, Cometa downloads and verifies it and deletes the file it replaces.
+For YOLO26, choose a size from N through X and a precision of FP16 or FP32 (5 to 223 MB). The **This device** line estimates in the background, from free memory and processor cores, whether that size is **Recommended**, **Feasible** or short of memory (**Low free memory**). The estimate is optimistic: you can try any size. **Use this variant** switches between downloaded sizes. **Check for update** looks for a newer revision. If there is one, Cometa downloads and verifies it and deletes the file it replaces.
 
 Choose **Test** to run the example on this computer. **Analyze photo** accepts JPEG and PNG. **Frame** uses the displayed image. The test also runs by itself after each download. Check the execution provider and median time of three runs before choosing **Use live**. Windows tries DirectML with a CPU fallback. macOS uses the CPU. The measured time covers the model test, excluding the camera and display.
 
@@ -121,7 +121,7 @@ Abre **F1** para revisar el equipo, **F2** para probar los modelos y **F4** para
 
 ![Vídeo de humo con la etiqueta GUÍA, el minimapa y los controles de reproducción](img/field-demo.jpg)
 
-### Medir el simulador en Cometa 1.1.0
+### Medir el simulador en Cometa 1.1.1
 
 Desde la carpeta de la aplicación, ejecuta `cometa.exe --demo-bench 30` en Windows o `./Cometa.app/Contents/MacOS/Cometa --demo-bench 30` en Mac. La aplicación sigue un recorrido de 30 segundos y se cierra al terminar. Para probar la cámara por CPU, usa la variable de entorno `COMETA_RENDERER=cpu`.
 
@@ -129,9 +129,9 @@ El archivo `demo-bench.json` de la carpeta de ajustes indica la duración del re
 
 ### Comprobación de visión
 
-Cometa no incluye modelos. **F2 → Tienda de modelos** muestra cinco fuentes y nada se descarga hasta que pulsas **Descargar**. En ese momento Cometa consulta a Hugging Face la última revisión publicada del archivo, comprueba el tamaño y el SHA-256 que el repositorio publica para ella. Si el hash del archivo no está ya en el catálogo incluido en Cometa, hace además una inferencia de prueba en tu equipo. Solo entonces lo guarda. Si algo falla, descarta la descarga y conserva el modelo anterior.
+Cometa no incluye modelos. **F2 → Tienda de modelos** ofrece 15 variantes de cinco familias y tres opciones de importación de archivos ONNX locales. La descarga solo empieza al pulsar **Descargar**. En ese momento Cometa consulta a Hugging Face la última revisión publicada del archivo, comprueba el tamaño y el SHA-256 que el repositorio publica para ella. Si el hash del archivo no está ya en el catálogo incluido en Cometa, hace además una inferencia de prueba en tu equipo. Solo entonces lo guarda. Si algo falla, descarta la descarga y conserva el modelo anterior.
 
-Para YOLO26 elige un tamaño entre n (5 MB) y x (223 MB). La línea **Este equipo** calcula en segundo plano la memoria libre y los núcleos y te dice si ese tamaño es **Recomendado**, **Viable** o si hay **Poca memoria libre**. Es una estimación optimista: puedes probar cualquier tamaño. **Usar este peso** cambia entre los tamaños descargados y **Buscar actualización** vuelve a consultar la última revisión. Si hay una nueva, la descarga, la verifica y borra la que sustituye.
+Para YOLO26 elige un tamaño de N a X y precisión FP16 o FP32 (de 5 a 223 MB). La línea **Este equipo** calcula en segundo plano la memoria libre y los núcleos y te dice si ese tamaño es **Recomendado**, **Viable** o si hay **Poca memoria libre**. Es una estimación optimista: puedes probar cualquier tamaño. **Usar este peso** cambia entre los tamaños descargados y **Buscar actualización** vuelve a consultar la última revisión. Si hay una nueva, la descarga, la verifica y borra la que sustituye.
 
 Pulsa **Probar** para analizar la imagen de ejemplo, **Analizar foto** para abrir un JPG o PNG y **Fotograma** para comprobar la imagen actual. El resultado incluye el motor y la mediana de tres mediciones en tu equipo. Tras cada descarga la prueba se lanza sola.
 

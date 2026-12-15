@@ -14,6 +14,8 @@ Open **F4 → Missions**. Select a saved flight in **History** or use **Charts �
 
 **Privacy.** Cometa saves JSON and SRT locally without uploading them. Both omit coordinates, absolute dates, identifiers, paths and images. Check filenames and contents before sharing. Original files may reveal your location.
 
+If the flight has telemetry and no recording, press **Play** to follow the traces next to the readings. Click a trace to seek. Missing samples appear as breaks.
+
 At the end of a flight that ends on video, Player holds the last picture and still offers SRT for that track. A gap or a later telemetry-only segment has no picture. Times in the player use rounded milliseconds.
 
 ### Go to a precise time
@@ -131,6 +133,8 @@ Abre **F4 → Misiones**. Elige un vuelo guardado en **Historial** o usa **Gráf
 5. **Exportar → Guardar JSON** registra tiempos relativos y hasta 10 000 incidencias. Puedes incluir altitud, velocidad y batería una vez por segundo si hay datos. El informe no permite reabrir la sesión.
 
 **Privacidad.** Cometa guarda el JSON y el SRT en el equipo sin enviarlos. Ambos omiten coordenadas, fechas absolutas, identificadores, rutas e imágenes. Revisa nombres y contenidos antes de compartirlos. Los originales pueden revelar tu ubicación.
+
+Si el vuelo solo tiene telemetría, pulsa **Reproducir** para seguir las curvas junto a las lecturas. Pulsa una curva para saltar a ese instante. Los cortes de la línea indican que faltan muestras.
 
 Si la sesión termina con vídeo, el reproductor conserva la última imagen y sigue ofreciendo subtítulos para esa pista. Un hueco o un tramo final con solo telemetría se muestra sin imagen. Los tiempos se redondean al milisegundo.
 

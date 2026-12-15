@@ -38,7 +38,7 @@ Obre l’**Estudi de mapes** amb **Maj+M**. Desa mapes per consultar-los sense c
 
 ![Gràfics d’altitud, bateria i enllaç d’un vol simulat de 4 min 32 s. L’enllaç mostra un pic just abans dels 200 segons.](docs/img/readme/charts-ca.webp)
 
-Prem qualsevol gràfic per triar un instant. El **Reproductor** conserva la posició i indica si falta vídeo en aquell tram. L’exemple només conté telemetria.
+Prem qualsevol gràfic per triar un instant. El **Reproductor** conserva la posició i indica si falta vídeo en aquell tram. L’exemple no té vídeo. Prem **Reprodueix** per seguir les tres corbes i les dades de cada instant.
 
 A **F4 → Historial** trobaràs el recorregut GPS i les fotos de cada missió desada. Pots revisar el vídeo amb la telemetria al reproductor, exportar un informe en PDF o obrir la ruta en una altra aplicació de mapes en format GeoJSON.
 

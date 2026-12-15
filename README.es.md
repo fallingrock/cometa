@@ -38,7 +38,7 @@ Abre el **Estudio de mapas** con **Mayús+M**. Guarda mapas para consultarlos si
 
 ![Gráficas de altitud, batería y enlace de un vuelo simulado de 4 min 32 s. El enlace muestra un pico justo antes de los 200 segundos.](docs/img/readme/charts-es.webp)
 
-Pulsa en cualquier gráfica para elegir el instante. **Reproductor** conserva esa posición y te avisa si falta vídeo en ese tramo. El ejemplo solo contiene telemetría.
+Pulsa en cualquier gráfica para elegir el instante. **Reproductor** conserva esa posición y te avisa si falta vídeo en ese tramo. Este ejemplo no tiene vídeo. Pulsa **Reproducir** para ver cómo avanzan las tres curvas junto a los datos de cada instante.
 
 En **F4 → Historial** encontrarás el recorrido GPS y las fotos de cada misión guardada. Puedes revisar el vídeo junto con la telemetría en el reproductor, exportar un informe en PDF o llevarte la ruta a otra aplicación de mapas en formato GeoJSON.
 
