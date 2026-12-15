@@ -30,12 +30,21 @@ type SheetJob = (
     Arc<Transfer>,
     JoinHandle<Result<(Sheet, egui::ColorImage), String>>,
 );
-type Selection = (Mission, Vec<Thumb>, Arc<Review>);
+type Selection = (Mission, Vec<Thumb>, Arc<Review>, Vec<PathBuf>);
 enum SelectionFailure {
     Csv { path: PathBuf, stale: bool },
     StaleRecording(String),
 }
 type Thumb = Option<(PathBuf, egui::ColorImage)>;
+
+/// A CSV identifies its readings by content. The directory determines which
+/// recordings and photos can be attached when opening its History entry.
+pub(crate) fn same_history_entry(a: &Mission, b: &Mission) -> bool {
+    a.id == b.id
+        && a.csv_path.as_deref().and_then(Path::parent)
+            == b.csv_path.as_deref().and_then(Path::parent)
+}
+
 #[derive(Default, PartialEq, Eq, Clone, Copy)]
 pub enum Page {
     #[default]
@@ -244,26 +253,41 @@ impl Center {
             // happens to occupy its old path when the row is selected again.
             self.read_csv(path.clone(), Some(m.id.clone()));
         } else {
-            self.select(move || Ok(Arc::unwrap_or_clone(m)));
+            self.select(move || Ok((Arc::unwrap_or_clone(m), Vec::new())));
         }
     }
     fn read_csv(&mut self, path: PathBuf, expected: Option<String>) {
+        let previous = if expected.is_none() {
+            self.history.clone()
+        } else {
+            Vec::new()
+        };
         self.select(move || {
-            Mission::csv(&path)
+            let m = Mission::csv(&path)
                 .filter(|m| expected.as_ref().is_none_or(|id| id == &m.id))
                 .ok_or(SelectionFailure::Csv {
                     path,
                     stale: expected.is_some(),
-                })
+                })?;
+            // Only a new import can rediscover a moved file. Check matching
+            // paths off the UI thread and keep inaccessible or live copies.
+            let moved = previous
+                .iter()
+                .filter(|other| other.id == m.id && !same_history_entry(other, &m))
+                .filter_map(|other| other.csv_path.as_ref())
+                .filter(|old| matches!(old.try_exists(), Ok(false)))
+                .cloned()
+                .collect();
+            Ok((m, moved))
         });
     }
     fn select(
         &mut self,
-        read: impl FnOnce() -> Result<Mission, SelectionFailure> + Send + 'static,
+        read: impl FnOnce() -> Result<(Mission, Vec<PathBuf>), SelectionFailure> + Send + 'static,
     ) {
         self.clear_selection();
         self.selecting = Some(std::thread::spawn(move || {
-            let mut m = read()?;
+            let (mut m, moved) = read()?;
             m.attach(&cred::flights_dir());
             if m.standalone.is_some() && m.videos.is_empty() {
                 return Err(SelectionFailure::StaleRecording(m.id));
@@ -287,7 +311,7 @@ impl Center {
             // Analyze the immutable snapshot once on this worker. A discarded
             // selection cannot publish its review to a different mission.
             let review = Arc::new(Review::new(&m));
-            Ok((m, thumbs, review))
+            Ok((m, thumbs, review, moved))
         }));
     }
     fn poll(&mut self, ctx: &egui::Context) {
@@ -315,12 +339,15 @@ impl Center {
                 self.history.retain(|m| &m.id != id);
             }
             for entry in self.imported.iter().rev() {
-                self.history.retain(|other| other.id != entry.id);
+                self.history
+                    .retain(|other| !same_history_entry(other, entry));
                 self.history.insert(0, entry.clone());
             }
             if let Some(active) = &self.chosen {
                 if let Some(latest) = self.history.iter().find(|m| {
-                    m.id == active.id && m.standalone.is_none() && m.last() != active.last()
+                    same_history_entry(m, active)
+                        && m.standalone.is_none()
+                        && m.last() != active.last()
                 }) {
                     self.choose(latest.clone());
                 }
@@ -338,20 +365,29 @@ impl Center {
         }
         if self.selecting.as_ref().is_some_and(|j| j.is_finished()) {
             let result = self.selecting.take().unwrap().join();
-            if let Ok(Ok((m, thumbs, review))) = result {
+            if let Ok(Ok((m, thumbs, review, moved))) = result {
                 let m = Arc::new(m);
                 if let Some(path) = m.csv_path.as_ref() {
                     let same = |other: &Arc<Mission>| {
-                        other.id == m.id || other.csv_path.as_ref() == Some(path)
+                        same_history_entry(other, &m)
+                            || other.csv_path.as_ref().is_some_and(|p| {
+                                p == path || (other.id == m.id && moved.contains(p))
+                            })
                     };
                     self.imported.retain(|other| !same(other));
                     if path.parent() != Some(cred::flights_dir().as_path()) {
                         self.imported.insert(0, m.clone());
                     }
-                    if !self.history.iter().any(|other| {
-                        same(other) && other.csv_path.as_ref() == Some(path) && other.id == m.id
-                    }) {
-                        self.history.retain(|other| !same(other));
+                    let mut listed = false;
+                    self.history.retain(|other| {
+                        if other.csv_path.as_ref() == Some(path) && other.id == m.id {
+                            listed = true;
+                            true
+                        } else {
+                            !same(other)
+                        }
+                    });
+                    if !listed {
                         self.history.insert(0, m.clone());
                     }
                 }
@@ -1644,6 +1680,70 @@ mod tests {
         finish(&mut center);
         assert!(center.stale_csv && center.chosen.is_none());
         assert!(center.imported.is_empty() && center.history.is_empty());
+    }
+
+    #[test]
+    fn identical_csv_in_another_folder_does_not_hide_or_borrow_the_archived_video() {
+        use std::fs;
+
+        crate::app::isolated_home();
+        let tmp = tempfile::tempdir().unwrap();
+        let archive = tmp.path().join("archive");
+        let external = tmp.path().join("tarjeta");
+        let folder = archive.join("video-20261012-090100-000");
+        fs::create_dir_all(&folder).unwrap();
+        fs::create_dir(&external).unwrap();
+        let csv = archive.join("vuelo.csv");
+        fs::write(&csv, "ts,alt_m\n1791794520,10\n1791794521,11\n").unwrap();
+        let copy = external.join("vuelo.csv");
+        fs::copy(&csv, &copy).unwrap();
+        let mut writer = cometa_core::mp4::Writer::new(&folder.join("clean.mp4"), 96, 64).unwrap();
+        writer.append(&[80; 96 * 64 * 3], 0).unwrap();
+        writer.append(&[81; 96 * 64 * 3], 33).unwrap();
+        writer.finish().unwrap();
+        fs::write(
+            folder.join("timeline.jsonl"),
+            r#"{"pts_ms":0,"received_unix_ms":1791794520000,"altitude_m":42}"#,
+        )
+        .unwrap();
+        let local = Arc::new(mission::history(&archive).pop().unwrap());
+        let mut center = Center {
+            history: vec![local.clone()],
+            ..Default::default()
+        };
+        center.select_csv(&copy);
+        finish(&mut center);
+        let selected = center.chosen.as_ref().unwrap();
+        assert_eq!(selected.id, local.id);
+        assert!(!same_history_entry(selected, &local));
+        assert!(selected.videos.is_empty());
+        assert_eq!(center.history.len(), 2);
+
+        // A refresh merges the archive with explicit imports. A second name
+        // for the same CSV inside one directory still represents one entry.
+        center.loading = Some(std::thread::spawn(move || mission::history(&archive)));
+        finish(&mut center);
+        assert_eq!(center.history.len(), 2);
+        let alias = external.join("second.CSV");
+        fs::copy(&copy, &alias).unwrap();
+        center.select_csv(&alias);
+        finish(&mut center);
+        assert_eq!((center.history.len(), center.imported.len()), (2, 1));
+        assert_eq!(center.imported[0].csv_path.as_ref(), Some(&alias));
+        let retained = center
+            .history
+            .iter()
+            .find(|row| same_history_entry(row, &local))
+            .unwrap()
+            .clone();
+        center.choose(retained);
+        finish(&mut center);
+        let original = center.chosen.as_ref().unwrap();
+        assert_eq!(original.csv_path.as_ref(), Some(&csv));
+        let (clip, track) = original.clip_at(0., false).unwrap();
+        assert_eq!(track.path, folder.join("clean.mp4"));
+        assert_eq!(clip.frame_data(0.).unwrap().altitude, Some(42.));
+        assert_eq!(center.history.len(), 2);
     }
 
     #[test]

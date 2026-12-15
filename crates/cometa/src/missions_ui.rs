@@ -2,6 +2,7 @@
 //! avistamientos y acciones del informe. El estado vive en `atlas_ui::Center`
 //! y el mapa en su `Map`; aquí solo se ordena la presentación.
 use crate::app::{open_path, CometaApp};
+use crate::atlas_ui::same_history_entry;
 use crate::i18n::t;
 use crate::mission::{self, Mission};
 use crate::report::ReportFile;
@@ -97,7 +98,7 @@ pub fn history(app: &mut CometaApp, ui: &mut Ui) {
 /// Columna maestra: misión en directo, buscador y lista filtrable.
 fn master(app: &mut CometaApp, ui: &mut Ui) {
     if let Some(live) = app.journal.live.clone() {
-        if row(ui, &live, true, app.missions.following).clicked() {
+        if row(ui, &live, true, app.missions.following, live.title()).clicked() {
             app.missions.clear_selection();
             app.missions.following = true;
             app.missions.map.fit(&live);
@@ -141,28 +142,70 @@ fn master(app: &mut CometaApp, ui: &mut Ui) {
         });
         return;
     }
+    // Keep the usual short title for unique entries. When two folders
+    // contain the same CSV, label the source without printing full paths.
+    let mut copies = std::collections::HashMap::<_, Vec<_>>::new();
+    for m in &list {
+        if let Some(folder) = m.csv_path.as_deref().and_then(Path::parent) {
+            copies.entry(m.id.as_str()).or_default().push(folder);
+        }
+    }
+    for folders in copies.values_mut() {
+        folders.sort_unstable();
+    }
     ScrollArea::vertical()
         .id_salt("missions-master")
         .auto_shrink([false, true])
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = SPACE_2;
-            for m in list {
+            for m in &list {
                 let selected = !app.missions.following
-                    && app.missions.chosen.as_ref().is_some_and(|c| c.id == m.id);
-                if row(ui, &m, false, selected).clicked() {
+                    && app
+                        .missions
+                        .chosen
+                        .as_ref()
+                        .is_some_and(|c| same_history_entry(c, m));
+                let folders = copies.get(m.id.as_str()).map_or(&[][..], Vec::as_slice);
+                if row(ui, m, false, selected, row_title(m, folders)).clicked() {
                     app.missions.following = false;
-                    app.missions.choose(m);
+                    app.missions.choose(m.clone());
                 }
             }
         });
 }
 
+fn row_title(m: &Mission, folders: &[&Path]) -> String {
+    let name = m.title();
+    let Some(parent) = m
+        .csv_path
+        .as_deref()
+        .and_then(Path::parent)
+        .filter(|_| folders.len() > 1)
+    else {
+        return name;
+    };
+    let label = match parent.file_name() {
+        Some(folder) => format!("{} · {name}", folder.to_string_lossy()),
+        None => name,
+    };
+    // Two cards can both have a "cometa" folder. Use a stable ordinal,
+    // independent of History's most-recent-first order.
+    if folders
+        .iter()
+        .any(|&p| p != parent && p.file_name() == parent.file_name())
+    {
+        let ordinal = folders.partition_point(|&p| p < parent) + 1;
+        return format!("{ordinal} · {label}");
+    }
+    label
+}
+
 /// Fila de misión del maestro: fecha, chip de fuente, duración y avistamientos.
-fn row(ui: &mut Ui, m: &Mission, live: bool, selected: bool) -> egui::Response {
+fn row(ui: &mut Ui, m: &Mission, live: bool, selected: bool, title: String) -> egui::Response {
     // El Frame no devuelve Response: se reserva el rect y se interactúa sobre él.
     let (r, resp) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 64.0), egui::Sense::click());
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, m.title()));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &title));
     let hovered = resp.hovered() || resp.has_focus();
     let painter = ui.painter_at(r);
     painter.rect(
@@ -181,7 +224,6 @@ fn row(ui: &mut Ui, m: &Mission, live: bool, selected: bool) -> egui::Response {
         ),
         egui::StrokeKind::Inside,
     );
-    let title = m.title();
     let left = r.left() + SPACE_3;
     let right = r.right() - SPACE_3;
     let src = if live { t("En directo") } else { &m.source };
@@ -241,7 +283,7 @@ fn selected_report(center: &crate::atlas_ui::Center) -> Option<&Path> {
     if center.following || center.is_loading() {
         return None;
     }
-    let id = &center.chosen.as_ref()?.id;
+    let id = crate::report::report_id(center.chosen.as_ref()?);
     let dir = center.report.as_deref()?;
     (dir.file_name() == Some(id.as_ref())).then_some(dir)
 }
@@ -466,6 +508,39 @@ fn gallery(app: &mut CometaApp, ui: &mut Ui, m: &Mission) {
 mod tests {
     use super::*;
     use std::sync::Arc;
+
+    #[test]
+    fn identical_csv_rows_distinguish_the_folder_and_only_link_their_own_report() {
+        let copy = |folder: &str| {
+            Arc::new(Mission {
+                id: "csv-same-content".into(),
+                csv_path: Some(Path::new("hidden").join(folder).join("vuelo.csv")),
+                ..Default::default()
+            })
+        };
+        let local = copy("Vuelos");
+        let external = copy("Tarjeta");
+        let folders = [Path::new("hidden/Tarjeta"), Path::new("hidden/Vuelos")];
+        assert_eq!(row_title(&local, &[]), "vuelo.csv");
+        assert_eq!(row_title(&local, &folders), "Vuelos · vuelo.csv");
+        assert_eq!(row_title(&external, &folders), "Tarjeta · vuelo.csv");
+        let cards = [Path::new("hidden/A/cometa"), Path::new("hidden/B/cometa")];
+        assert_eq!(
+            row_title(&copy("A/cometa"), &cards),
+            "1 · cometa · vuelo.csv"
+        );
+        assert_eq!(
+            row_title(&copy("B/cometa"), &cards),
+            "2 · cometa · vuelo.csv"
+        );
+        let mut center = crate::atlas_ui::Center::default();
+        let report = Path::new("reports").join(crate::report::report_id(&local));
+        center.report = Some(report.clone());
+        center.chosen = Some(local);
+        assert_eq!(selected_report(&center), Some(report.as_path()));
+        center.chosen = Some(external);
+        assert!(selected_report(&center).is_none());
+    }
 
     #[test]
     fn only_the_selected_archived_flight_can_show_its_completed_report() {

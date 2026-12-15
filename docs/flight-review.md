@@ -18,9 +18,9 @@ At the end of a flight that ends on video, Player holds the last picture and sti
 
 ### Save a new JSON or SRT file
 
-**Player → Export** always creates a new file. If the system leaves off the extension, Cometa adds `.json` or `.srt`. An existing file stays intact even if the system adds the extension itself or you confirm **Replace**. If the name is taken, choose **Export** again and enter a different name. PDF and GeoJSON reports are unchanged.
+**Player → Export** always creates a new file. If the system leaves off the extension, Cometa adds `.json` or `.srt`. An existing file stays intact even if the system adds the extension itself or you confirm **Replace**. If the name is taken, choose **Export** again and enter a different name. PDF and GeoJSON use a separate report folder.
 
-Canceling leaves the destination untouched. Switching flights discards a pending choice for the previous flight. On exit, Cometa collects a confirmed choice for the current flight and waits for any write already in progress. It does not wait for an open dialog.
+Canceling leaves the destination untouched. If you switch flights with a save dialog open, dismiss it before exporting the new flight. Cometa discards the previous choice, even if you click Save. On exit, Cometa collects a confirmed choice for the current flight and waits for any write already in progress. It does not wait for an open dialog.
 
 The selected folder may sync with another device. SRT includes telemetry.
 
@@ -30,6 +30,12 @@ Disconnect the drone and capture device. Go to **F6 → Settings → Video → R
 
 Recovery repackages the original stream at 30 fps. It cannot replace missing frames, reconstruct telemetry or repair damaged video. A forced quit may leave a temporary file ending in `.mp4.part`. Retry from the original HEVC.
 
+### Copies on different drives
+
+If you import a copy of a CSV from another folder, History keeps both entries. The folder name beside each copy tells you which one has the original photos and recordings. If the names match, an extra number distinguishes the folders. Two identical CSVs in the same folder still share one entry.
+
+Each folder’s copy gets its own PDF and GeoJSON report. Existing reports stay in place. Moving the CSV to another folder and exporting again creates a new report. To keep the video available, keep its `video-*` folders alongside the CSV.
+
 ### Older recordings and missing measurements
 
 A video that starts before the first journal entry can still belong to that journal. Cometa checks the identifiers throughout the recording before linking it. If two different journal IDs occur, find the recording separately in History. An invalid sensor value does not erase the journal ID on that line. If Cometa cannot check the IDs, it keeps the recording separate. Older videos without a timeline or IDs still need a unique time match.
@@ -37,6 +43,8 @@ A video that starts before the first journal entry can still belong to that jour
 If files in a standalone recording change after you open History, Cometa may ask you to refresh the list. Choose **Refresh** and select the recording again. This prevents a different recording on a replacement card from inheriting the old timestamp.
 
 A linked clip can start just before its CSV. The clock then starts at the first playable frame, leaving the early interval without journal readings. For example, if the first reading is at 0.200 s, Charts shows that value at 0.200 s and leaves the preceding gap empty. A standalone MP4 keeps its last reading on the map and charts only when the final video timestamp confirms it. If that check is unavailable, the cursor shows a gap.
+
+For standalone recordings, Map and Charts leave a break where Cometa can confirm that a frame is missing its reading. Two frames far apart can be normal for variable-rate video. Some incomplete video indexes cannot confirm every missing reading.
 
 Cometa excludes measurements over one second old from the route, chart values and peaks. You can still inspect their age. Photos and sightings need a matching clock. If two different sessions could own the same photo, the file stays in its original folder and is omitted from both. This can happen when a CSV and a journal cover the same flight without a common ID.
 
@@ -115,9 +123,9 @@ Si la sesión termina con vídeo, el reproductor conserva la última imagen y si
 
 ### Guardar un JSON o SRT nuevo
 
-**Reproductor → Exportar** siempre crea un archivo nuevo. Si el sistema devuelve un nombre sin extensión, Cometa añade `.json` o `.srt`. Los archivos existentes se conservan aunque el sistema añada la extensión o confirmes **Reemplazar**. Si el nombre ya existe, vuelve a pulsar **Exportar** y elige otro nombre. Los informes PDF y GeoJSON siguen igual.
+**Reproductor → Exportar** siempre crea un archivo nuevo. Si el sistema devuelve un nombre sin extensión, Cometa añade `.json` o `.srt`. Los archivos existentes se conservan aunque el sistema añada la extensión o confirmes **Reemplazar**. Si el nombre ya existe, vuelve a pulsar **Exportar** y elige otro nombre. El PDF y el GeoJSON se guardan en una carpeta de informes separada.
 
-Cancelar deja el destino intacto. Si cambias de vuelo, se descarta la selección pendiente del anterior. Al salir, Cometa recoge la elección ya confirmada del vuelo actual y espera a que terminen las escrituras iniciadas. Si el diálogo sigue abierto, se cierra sin guardar.
+Cancelar deja el destino intacto. Si cambias de vuelo con el diálogo de guardado abierto, ciérralo antes de exportar el nuevo vuelo. Cometa descarta la elección anterior aunque pulses Guardar. Al salir, Cometa recoge la elección ya confirmada del vuelo actual y espera a que terminen las escrituras iniciadas. Si el diálogo sigue abierto, se cierra sin guardar.
 
 La carpeta que elijas podría sincronizarse con otro dispositivo. El SRT incluye telemetría.
 
@@ -127,6 +135,12 @@ Desconecta el dron y la capturadora. En **F6 → Ajustes → Vídeo → Recupera
 
 La recuperación guarda el flujo original en un MP4 a 30 fps. No repone fotogramas perdidos, reconstruye la telemetría ni repara imágenes dañadas. Un cierre forzado puede dejar un archivo temporal terminado en `.mp4.part`. Reintenta la conversión desde el HEVC original.
 
+### Copias en distintas unidades
+
+Al abrir una copia de un CSV desde otra carpeta, Historial conserva las dos entradas. El nombre de la carpeta junto a cada copia permite identificar la que contiene las fotos y grabaciones originales. Si ambas carpetas se llaman igual, se distinguen con un número. Dos CSV idénticos en la misma carpeta siguen compartiendo una entrada.
+
+Cada carpeta tiene su propio informe PDF y GeoJSON. Los informes anteriores se conservan. Si mueves el CSV y vuelves a exportar, se crea un informe nuevo. Para mantener el vídeo disponible, conserva las carpetas `video-*` junto al CSV.
+
 ### Grabaciones antiguas y lecturas ausentes
 
 Un vídeo que empieza antes del diario puede pertenecer a ese vuelo. Cometa comprueba los identificadores a lo largo de la grabación. Si aparecen dos distintos, el vídeo queda por separado en Historial. Un valor de sensor no válido conserva el identificador de esa línea. Si Cometa no puede comprobar los identificadores, mantiene el vídeo por separado. Los vídeos antiguos sin pista de datos o sin identificadores requieren una coincidencia horaria única.
@@ -134,6 +148,8 @@ Un vídeo que empieza antes del diario puede pertenecer a ese vuelo. Cometa comp
 Si cambian los archivos de una grabación independiente mientras consultas el Historial, Cometa puede pedirte que actualices la lista. Pulsa **Actualizar** y vuelve a elegir la grabación. Así, al cambiar de tarjeta, el vídeo nuevo no hereda la fecha del anterior.
 
 Si el vídeo empieza justo antes que su CSV, el reloj comienza en el primer fotograma reproducible. Si el CSV comienza a los 0,200 s, Gráficas muestra la primera lectura en ese instante y deja vacío el intervalo anterior. En un MP4 independiente, el mapa y las gráficas conservan la última lectura si su hora coincide con la del último fotograma. Si no se puede comprobar, se muestra un hueco.
+
+En una grabación independiente, Mapa y Gráficas dejan un corte cuando Cometa puede confirmar que falta la lectura de un fotograma. Con vídeo de frecuencia variable, dos imágenes pueden estar muy separadas. Un índice incompleto puede impedir que se detecten todos los huecos.
 
 Las muestras de más de un segundo de antigüedad quedan fuera de la ruta, los valores y los extremos de las gráficas. Se puede consultar su antigüedad. Cuando dos sesiones coinciden en la hora de una foto o un avistamiento, el archivo se conserva en su carpeta y se omite en ambas. Puede ocurrir con un CSV y un diario del mismo vuelo sin un identificador común.
 

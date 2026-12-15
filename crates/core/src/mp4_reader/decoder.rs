@@ -8,6 +8,8 @@ use std::path::Path;
 const BAD_FILE: &str = "No se puede leer esta grabación";
 const NO_FRAME: &str = "Sin fotograma en este instante";
 const EPS: f64 = 0.000_001;
+const MAX_PACKET_FILE_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_PROBE_PACKETS: usize = 8192;
 
 struct Track {
     input: format::context::Input,
@@ -78,6 +80,67 @@ impl Track {
 
 pub fn probe_duration_s(path: &Path) -> Option<f64> {
     Track::open(path).ok().map(|t| t.duration)
+}
+
+/// Presentation times that can be confirmed without decoding or scanning a
+/// large recording. The index may be partial, especially on fragmented MP4s.
+/// A missing entry is never evidence that a frame is missing.
+pub fn indexed_video_pts_s(path: &Path) -> Vec<f64> {
+    let Ok(mut track) = Track::open(path) else {
+        return Vec::new();
+    };
+    let mut times = Vec::new();
+    let mut push = |t: i64| {
+        if let Some(t) = t.checked_sub(track.origin) {
+            let pts = t as f64 * track.scale;
+            if (0.0..track.duration).contains(&pts) {
+                times.push(pts);
+            }
+        }
+    };
+    if path
+        .metadata()
+        .is_ok_and(|m| m.len() <= MAX_PACKET_FILE_BYTES)
+    {
+        // Small files can have a sparse or unfinished index. Actual packet
+        // PTS also work for reordered frames. Bound both bytes and packets.
+        for _ in 0..MAX_PROBE_PACKETS {
+            let mut packet = Packet::empty();
+            if packet.read(&mut track.input).is_err() {
+                break;
+            }
+            if packet.stream() == track.stream && !packet.is_corrupt() {
+                if let Some(pts) = packet.pts() {
+                    push(pts);
+                }
+            }
+        }
+    } else if let Some(stream) = track.input.stream(track.stream) {
+        // MOV indexes can contain DTS. Restrict this shortcut to Cometa's
+        // MPEG-4 encoder without B frames, where DTS equals PTS.
+        let parameters = stream.parameters();
+        if parameters.id() == codec::Id::MPEG4 {
+            // SAFETY: stream and parameters are held for the whole traversal.
+            // These read-only queries never seek or invalidate an entry. FFmpeg
+            // accepts a mutable stream pointer even for the index getter.
+            unsafe {
+                let raw = stream.as_ptr();
+                if (*parameters.as_ptr()).video_delay == 0 {
+                    let count = ffi::avformat_index_get_entries_count(raw);
+                    for i in 0..count.min(super::MAX_TIMELINE_ROWS as i32) {
+                        let entry = ffi::avformat_index_get_entry(raw.cast_mut(), i);
+                        if let Some(entry) = entry.as_ref() {
+                            if entry.flags() & ffi::AVINDEX_DISCARD_FRAME == 0 {
+                                push(entry.timestamp);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    times.sort_unstable_by(f64::total_cmp);
+    times
 }
 
 /// Confirm the last presentation timestamp, not the last packet in decode
@@ -315,6 +378,35 @@ impl RgbScaler {
 mod tests {
     use super::*;
     use color::{Range, Space};
+
+    #[test]
+    fn large_cometa_mp4_index_matches_variable_rate_presentation_times() {
+        use std::io::{Seek, SeekFrom, Write};
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("clean.mp4");
+        let mut writer = crate::mp4::Writer::new(&path, 96, 64).unwrap();
+        let ticks = [0, 1, 39, 200, 201, 611, 803];
+        for ms in ticks {
+            writer.append(&[80; 96 * 64 * 3], ms).unwrap();
+        }
+        writer.finish().unwrap();
+        let packets = indexed_video_pts_s(&path);
+        assert_eq!(packets.len(), ticks.len());
+        // A sparse ISO BMFF free box forces the large-file index path without
+        // encoding megabytes or changing any sample offsets.
+        let mut file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+        let old_size = file.seek(SeekFrom::End(0)).unwrap();
+        file.write_all(&(MAX_PACKET_FILE_BYTES as u32).to_be_bytes())
+            .unwrap();
+        file.write_all(b"free").unwrap();
+        file.set_len(old_size + MAX_PACKET_FILE_BYTES).unwrap();
+        drop(file);
+        let indexed = indexed_video_pts_s(&path);
+        assert_eq!(indexed, packets);
+        for (t, ms) in indexed.into_iter().zip(ticks) {
+            assert!((t - ms as f64 / 1000.).abs() <= EPS, "{t} vs {ms} ms");
+        }
+    }
 
     fn patch(w: u32, h: u32) -> Timed {
         crate::decode::init_ffmpeg_public();

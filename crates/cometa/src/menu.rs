@@ -3129,7 +3129,8 @@ impl Charts {
     fn update(&mut self, m: &crate::mission::Mission, revision: u64) {
         let key = (m.id.clone(), m.samples.len(), revision);
         if self.key.as_ref() != Some(&key) {
-            self.series = SERIES.map(|(_, field)| Series::new(&m.samples, m.first(), field));
+            self.series = SERIES
+                .map(|(_, field)| Series::new(&m.samples, m.first(), field, m.frame_breaks()));
             self.key = Some(key);
         }
     }
@@ -3141,16 +3142,20 @@ struct Series {
     range: Option<(f64, f64)>,
 }
 impl Series {
-    fn new(samples: &[ReplaySample], origin: f64, field: Field) -> Self {
+    fn new(samples: &[ReplaySample], origin: f64, field: Field, breaks: &[bool]) -> Self {
         let mut series = Self::default();
         let Some(first) = samples.first() else {
             return series;
         };
         let mut run = Vec::new();
         let mut prev = first.time;
-        for s in samples {
+        for (i, s) in samples.iter().enumerate() {
             let value = field(&s.for_review()).filter(|v| v.is_finite());
-            if (value.is_none() || s.time - prev > replay::MAX_GAP_S) && !run.is_empty() {
+            if (value.is_none()
+                || breaks.get(i) == Some(&true)
+                || s.time - prev > replay::MAX_GAP_S)
+                && !run.is_empty()
+            {
                 series.runs.push(std::mem::take(&mut run));
             }
             if let Some(y) = value {
@@ -4777,10 +4782,10 @@ mod tests {
                 ..Default::default()
             })
             .collect::<Vec<_>>();
-        let alt = Series::new(&rows, 0., |s| s.altitude);
+        let alt = Series::new(&rows, 0., |s| s.altitude, &[]);
         assert_eq!(alt.range, Some((5., 5.)));
         assert_eq!(alt.runs.len(), 2);
-        let ages = Series::new(&rows, 0., |s| s.link_age_ms);
+        let ages = Series::new(&rows, 0., |s| s.link_age_ms, &[]);
         assert_eq!(ages.range, Some((20., 1001.)));
         assert_eq!(ages.runs.len(), 1);
     }
@@ -4800,6 +4805,7 @@ mod tests {
                     .collect::<Vec<_>>(),
                 1791794520.,
                 |s| s.battery,
+                &[],
             )
         };
         assert_eq!(series(&[f64::NAN, f64::INFINITY]).range, None);
@@ -4813,10 +4819,15 @@ mod tests {
             altitude: Some(0.),
             ..Default::default()
         });
-        assert_eq!(Series::new(&gap, 0., |s| s.altitude).runs.len(), 2);
-        let late = Series::new(&gap[1..], 0., |s| s.altitude);
+        assert_eq!(Series::new(&gap, 0., |s| s.altitude, &[]).runs.len(), 2);
+        let split = Series::new(&gap, 0., |s| s.altitude, &[false, true, false]);
+        assert_eq!(split.runs.len(), 3);
+        assert_eq!(split.runs[1][0].x, 1.);
+        let late = Series::new(&gap[1..], 0., |s| s.altitude, &[]);
         assert_eq!(late.runs[0][0].x, 1.);
-        assert!(Series::new(&gap, 0., |s| s.link_age_ms).runs.is_empty());
+        assert!(Series::new(&gap, 0., |s| s.link_age_ms, &[])
+            .runs
+            .is_empty());
     }
 
     #[test]

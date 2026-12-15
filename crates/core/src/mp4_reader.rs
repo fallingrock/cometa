@@ -5,6 +5,9 @@
 use crate::replay::{load_csv, ReplayData, ReplaySample};
 use std::path::{Path, PathBuf};
 
+/// Bound the timestamps and metadata kept for one selected recording.
+pub const MAX_TIMELINE_ROWS: usize = 500_000;
+
 /// Fotograma RGB decodificado listo para subir a textura egui.
 #[derive(Debug, Clone)]
 pub struct VideoFrame {
@@ -53,7 +56,12 @@ impl MediaSession {
 #[cfg(feature = "ffmpeg")]
 mod decoder;
 #[cfg(feature = "ffmpeg")]
-pub use decoder::{last_video_pts_s, probe_duration_s, VideoReader};
+pub use decoder::{indexed_video_pts_s, last_video_pts_s, probe_duration_s, VideoReader};
+
+#[cfg(not(feature = "ffmpeg"))]
+pub fn indexed_video_pts_s(_path: &Path) -> Vec<f64> {
+    Vec::new()
+}
 
 #[cfg(not(feature = "ffmpeg"))]
 pub fn last_video_pts_s(_path: &Path) -> Option<f64> {

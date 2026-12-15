@@ -175,6 +175,10 @@ fn final_stop_holds_the_last_image_and_offers_subtitles_on_the_actual_track() {
     assert_eq!(m.duration(), "00:03.95");
     assert_eq!(dt_text_ms(end), "00:03.950");
     assert_eq!(m.videos[0].frame_data(0.001).unwrap().battery, Some(97.));
+    // No MP4 frame exists between 1.001 and 3.900. This is variable frame
+    // rate, not lost rows. The track still has a single continuous segment.
+    assert_eq!(m.segments().len(), 1);
+    assert_eq!(m.reading_at(2.).unwrap().gps, Some([11., 21.]));
     assert!(m.clip_at(end, false).is_none());
     let ctx = egui::Context::default();
     let mut p = MissionPlayer {
@@ -500,8 +504,9 @@ fn no_csv_and_late_first_sample_never_shift_values_to_the_start() {
     let folder = m.videos[0].primary().unwrap().path.parent().unwrap();
     fs::remove_file(m.csv_path.as_ref().unwrap()).unwrap();
     let data = [1, 3].map(|s| {
-        serde_json::json!({"pts_ms":s*1000,"received_unix_ms":(EPOCH+s)*1000,"battery":80-s})
-            .to_string()
+        serde_json::json!({"pts_ms":s*1000,"received_unix_ms":(EPOCH+s)*1000,"battery":80-s,
+            "gps_lat_lon":[41.,2.],"altitude_m":s*10})
+        .to_string()
     });
     fs::write(
         folder.join("timeline.jsonl"),
@@ -526,6 +531,14 @@ fn no_csv_and_late_first_sample_never_shift_values_to_the_start() {
     assert_eq!(first.unwrap().battery, Some(79.));
     assert!(m.videos[0].partial && !m.videos[0].estimated);
     assert_eq!(m.samples.len(), 2);
+    // The MP4 does contain frames between the two remaining rows. Their
+    // timestamps must not produce a synthetic GPS fix or a battery reading.
+    assert_eq!(m.videos[0].frame_samples().len(), 2);
+    assert_eq!(m.segments().len(), 2);
+    assert!(m.reading_at(0.).is_none());
+    assert_eq!(m.reading_at(1.).unwrap().altitude, Some(10.));
+    assert!(m.reading_at(2.).is_none());
+    assert_eq!(m.reading_at(3.).unwrap().altitude, Some(30.));
     assert!(
         missing_frame.is_none(),
         "missing frame has no independent telemetry"

@@ -1,13 +1,15 @@
 //! Resolve Cometa's paired recordings from their local folders. Paths supplied
 //! by a recording's metadata are never opened.
 use super::{entries, local_time, Mission, Sample};
-use cometa_core::mp4_reader::probe_duration_s;
+use cometa_core::mp4_reader::{indexed_video_pts_s, probe_duration_s, MAX_TIMELINE_ROWS};
 use serde::Deserialize;
 use std::{
     io::{BufRead, BufReader, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
     sync::{Arc, OnceLock},
 };
+
+const FRAME_MATCH_S: f64 = 0.001;
 
 #[derive(Deserialize)]
 struct Row {
@@ -295,15 +297,18 @@ impl Recording {
         let mut dropped_pairs = None;
         let mut drop_rows = Vec::new();
         let mut recovered_rows = Vec::new();
+        let mut interrupted = Vec::new();
+        let mut bad_row = false;
         let mut owner = Owner::Unknown;
         for entry in rows(&self.folder) {
             let Some(row) = owner.observe(entry) else {
                 partial = true;
+                bad_row = true;
                 continue;
             };
             // Bound stored measurements, but check IDs through EOF even
             // if the file changed between discovery and opening.
-            if samples.len() >= 500_000 {
+            if samples.len() >= MAX_TIMELINE_ROWS {
                 partial = true;
                 continue;
             }
@@ -313,6 +318,13 @@ impl Recording {
             if samples.last().is_some_and(|last| last.time >= s.time) {
                 partial = true;
                 continue;
+            }
+            if self.listed.is_some() {
+                // Only independent recordings copy this timeline to the map.
+                // An unreadable row between two usable rows breaks their line
+                // even if its PTS was lost. Keep the actual samples untouched.
+                interrupted.push(bad_row && !samples.is_empty());
+                bad_row = false;
             }
             // Keep the frame itself as a barrier to interpolation. The
             // diagnostic can distinguish it from an explicit telemetry cut.
@@ -332,12 +344,35 @@ impl Recording {
             }
             samples.push(s);
         }
-        partial |= samples.first().is_some_and(|s| s.time > 0.001);
+        partial |= samples.first().is_some_and(|s| s.time > FRAME_MATCH_S);
         if let Some(last) = samples.last() {
             partial |= (last.time - duration).abs() > 0.5;
         }
         if duration > 0. {
             samples.retain(|row| row.time < duration);
+        }
+        if !interrupted.is_empty() {
+            interrupted.truncate(samples.len());
+            if samples.len() >= 2 {
+                for track in clean.iter().chain(&hud).filter(|t| t.duration > 0.) {
+                    // REC is variable-rate. Only an actual intervening frame
+                    // without a matching row proves that metadata went missing.
+                    let mut i = 1;
+                    for pts in indexed_video_pts_s(&track.path) {
+                        while i < samples.len() && samples[i].time <= pts {
+                            i += 1;
+                        }
+                        if i == samples.len() {
+                            break;
+                        }
+                        if pts - samples[i - 1].time > FRAME_MATCH_S
+                            && samples[i].time - pts > FRAME_MATCH_S
+                        {
+                            interrupted[i] = true;
+                        }
+                    }
+                }
+            }
         }
         let clip = Clip {
             offset: self.start - origin,
@@ -348,6 +383,7 @@ impl Recording {
             dropped_pairs,
             drop_rows: drop_rows.into(),
             recovered_rows: recovered_rows.into(),
+            interrupted: interrupted.into(),
             timeline: samples.into(),
             verified_tail: false,
         };
@@ -419,6 +455,8 @@ pub struct Clip {
     // Sparse indices into the bounded timeline, shared across clip clones.
     drop_rows: Arc<[u32]>,
     recovered_rows: Arc<[u32]>,
+    // True before the row at this index. No synthetic rows or drop events.
+    interrupted: Arc<[bool]>,
     timeline: Arc<[Sample]>,
     verified_tail: bool,
 }
@@ -458,7 +496,7 @@ impl Clip {
             .take(2)
             .min_by(|a, b| (a.time - pts).abs().total_cmp(&(b.time - pts).abs()))
             .copied()
-            .filter(|r| (r.time - pts).abs() <= 0.001)
+            .filter(|r| (r.time - pts).abs() <= FRAME_MATCH_S)
     }
     /// Validated, ordered PTS rows. This slice is bounded when the clip opens.
     pub fn frame_samples(&self) -> &[Sample] {
@@ -504,11 +542,35 @@ impl Clip {
 }
 
 impl Mission {
+    pub(crate) fn frame_breaks(&self) -> &[bool] {
+        if self.standalone.is_some() {
+            if let Some(clip) = self.videos.first() {
+                return &clip.interrupted;
+            }
+        }
+        &[]
+    }
+
     /// A video-only timeline can start before its first surviving row.
     /// Keep that gap on the clock used by both the charts and the player.
     pub fn reading_at(&self, elapsed: f64) -> Option<Sample> {
         let first = self.samples.first()?.time;
         let origin = self.first();
+        if self.standalone.is_some() {
+            let clip = self.videos.first()?;
+            // The MP4 clock is relative. A chart point is also addressable by
+            // its Unix-derived offset, which may differ by a rounding step.
+            let i = clip.timeline.partition_point(|s| s.time < elapsed);
+            if clip.interrupted.get(i) == Some(&true) {
+                for j in [i - 1, i] {
+                    if elapsed == clip.timeline[j].time || elapsed == self.samples[j].time - origin
+                    {
+                        return Some(self.samples[j].for_review());
+                    }
+                }
+                return None;
+            }
+        }
         let mut offset = elapsed - (first - origin);
         // When REC precedes the journal, a video tick and the first sample
         // can mean the same millisecond but differ after Unix subtraction.
@@ -720,6 +782,13 @@ mod tests {
             assert!(solo.clip_at(1., false).is_some());
             assert!(solo.videos[0].frame_data(1.).is_none());
             assert_eq!(solo.samples.len(), 90);
+            assert!(solo.reading_at(1.).is_none(), "{row}");
+            for i in [29, 30] {
+                let elapsed = solo.samples[i].time - solo.first();
+                for t in [elapsed, solo.videos[0].frame_samples()[i].time] {
+                    assert_eq!(solo.reading_at(t).unwrap().altitude, Some(777.7));
+                }
+            }
         }
         let same = r#"{"pts_ms":1000,"journal_id":"flight-A","sats":256}"#;
         fs::write(&path, text.replace(bad, same)).unwrap();
@@ -727,6 +796,8 @@ mod tests {
         assert_eq!(m.videos.len(), 1);
         assert!(m.videos[0].partial);
         assert!(m.videos[0].frame_data(1.).is_none());
+        // A linked, independent journal still supplies its own measurement.
+        assert_eq!(m.reading_at(1.).unwrap().altitude, Some(5.));
     }
 
     #[test]

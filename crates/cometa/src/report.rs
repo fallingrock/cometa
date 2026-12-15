@@ -352,6 +352,17 @@ impl ReportFile {
     }
 }
 
+/// CSV identity is content-based, but the photos and clips attached to it
+/// belong to its own directory. Keep reports separate without putting a
+/// user path in the report name or doing filesystem I/O during UI rendering.
+pub(crate) fn report_id(m: &Mission) -> String {
+    let Some(parent) = m.csv_path.as_deref().and_then(Path::parent) else {
+        return m.id.clone();
+    };
+    let digest = cometa_core::update::sha256_hex(parent.as_os_str().as_encoded_bytes());
+    format!("{}-{}", m.id, &digest[..32])
+}
+
 fn valid_report_id(id: &str) -> bool {
     !id.is_empty() && id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
 }
@@ -384,7 +395,7 @@ pub fn export(m: &Mission, root: &Path) -> Result<PathBuf, String> {
     }
     let geo = serde_json::to_string_pretty(&m.geojson()).map_err(|e| e.to_string())?;
     let pdf = render(m, &cred::config_dir().join("maps"));
-    save_report(root, &m.id, &geo, &pdf).map_err(|e| e.to_string())
+    save_report(root, &report_id(m), &geo, &pdf).map_err(|e| e.to_string())
 }
 
 fn save_report(root: &Path, id: &str, geo: &str, pdf: &[u8]) -> io::Result<PathBuf> {
@@ -399,6 +410,43 @@ fn save_report(root: &Path, id: &str, geo: &str, pdf: &[u8]) -> io::Result<PathB
 mod tests {
     use super::*;
     use crate::mission::Sample;
+    #[test]
+    fn copies_with_different_media_keep_separate_reports() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let a = root.join("original").join("local");
+        let b = root.join("copia").join("local");
+        for folder in [&a, &b] {
+            std::fs::create_dir_all(folder).unwrap();
+            std::fs::write(folder.join("vuelo.csv"), "ts,alt_m\n0,1\n1,2\n").unwrap();
+        }
+        let mut original = Mission::csv(&a.join("vuelo.csv")).unwrap();
+        let copy = Mission::csv(&b.join("vuelo.csv")).unwrap();
+        assert_eq!(original.id, copy.id);
+        original.photos.push(crate::mission::Photo {
+            gps: Some([41., 2.]),
+            model: "test".into(),
+            time: 0.,
+            confidence: Some(0.7),
+            path: a.join("missing.png"),
+        });
+        let first = export(&original, root).unwrap();
+        let track = first.join("track.geojson");
+        let doc = first.join("report.pdf");
+        let geo = std::fs::read(&track).unwrap();
+        let pdf = std::fs::read(&doc).unwrap();
+        let second = export(&copy, root).unwrap();
+        assert_ne!(first, second);
+        assert_ne!(geo, std::fs::read(second.join("track.geojson")).unwrap());
+        assert_eq!(geo, std::fs::read(track).unwrap());
+        assert_eq!(pdf, std::fs::read(doc).unwrap());
+        assert!(!report_id(&original).contains("original"));
+        original.csv_path = Some(a.join("renamed.csv"));
+        assert_eq!(first, root.join("reports").join(report_id(&original)));
+        let ordinary = mission();
+        assert_eq!(report_id(&ordinary), ordinary.id);
+    }
+
     fn mission() -> Mission {
         let mut m = Mission {
             id: "report-test".into(),

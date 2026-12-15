@@ -2,6 +2,16 @@
 
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.0.4.
 
+## [1.1.0-alpha.17] — Unreleased
+
+### Flight history and exports
+
+- Keep identical CSVs from separate folders visible in History. Each copy keeps its own media and PDF and GeoJSON reports.
+- When you switch flights, dismiss the previous save dialog before exporting again. Cometa ignores any filename returned by that dialog.
+- Leave a gap in the route and charts when a standalone recording contains a confirmed break in frame telemetry.
+
+**En español** · Historial distingue copias del mismo CSV en carpetas distintas. Cada copia conserva sus propios vídeos, fotos e informes. Al cambiar de vuelo, Cometa espera a que cierres el diálogo de guardado anterior y descarta su respuesta. En vídeos independientes, la ruta y las gráficas se interrumpen si se confirma que falta telemetría de un fotograma.
+
 ## [1.1.0-alpha.16] — Unreleased
 
 ### Simulator, installation and review

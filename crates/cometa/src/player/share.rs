@@ -209,6 +209,9 @@ type TestDialog = (
 pub(super) struct Share {
     include_readings: bool,
     choosing: Option<Choice>,
+    // Dropping the Rust future does not dismiss an OS dialog. Wait for
+    // dismissal before offering a new one, without retaining flight data.
+    previous_dialog: Option<BoxFuture<'static, Option<PathBuf>>>,
     job: Option<JoinHandle<ResultText>>,
     discard_result: bool,
     result: Option<ResultText>,
@@ -227,12 +230,24 @@ impl Share {
         self.close_panel();
         // An unconfirmed choice belongs to the old mission. A confirmed
         // write owns its immutable snapshot and may finish independently.
-        self.choosing = None;
+        if let Some(old) = self.choosing.take() {
+            self.previous_dialog = Some(old.path);
+        }
         self.discard_result = self.job.is_some();
         self.result = None;
     }
 
+    fn busy(&self) -> bool {
+        self.previous_dialog.is_some() || self.choosing.is_some() || self.job.is_some()
+    }
+
     fn poll_choice(&mut self) {
+        if let Some(dialog) = &mut self.previous_dialog {
+            if dialog.as_mut().now_or_never().is_some() {
+                self.previous_dialog = None;
+            }
+            return;
+        }
         let Some(mut pending) = self.choosing.take() else {
             return;
         };
@@ -262,6 +277,7 @@ impl Share {
         // a native dialog, which on macOS needs this very event loop.
         self.poll_choice();
         self.choosing = None;
+        self.previous_dialog = None;
         self.complete_write();
     }
 
@@ -273,7 +289,7 @@ impl Share {
         if self.job.as_ref().is_some_and(|j| j.is_finished()) {
             return self.complete_write();
         }
-        if self.choosing.is_some() || self.job.is_some() {
+        if self.busy() {
             ctx.request_repaint_after(Duration::from_millis(80));
         }
         None
@@ -323,7 +339,7 @@ impl Share {
     ) where
         F: std::future::Future<Output = Option<PathBuf>> + Send + 'static,
     {
-        if self.choosing.is_some() || self.job.is_some() {
+        if self.busy() {
             return;
         }
         self.result = None;
@@ -407,8 +423,10 @@ impl Share {
         review: &Arc<Review>,
         track: Option<(usize, bool)>,
     ) {
-        if self.choosing.is_some() || self.job.is_some() {
-            let status = if self.discard_result {
+        if self.busy() {
+            let status = if self.previous_dialog.is_some() {
+                "Cierra el diálogo de guardado del vuelo anterior."
+            } else if self.discard_result {
                 "Finalizando la exportación anterior…"
             } else if self.choosing.is_some() {
                 "Elige dónde guardar el archivo."
@@ -582,6 +600,40 @@ mod tests {
     }
 
     #[test]
+    fn session_switch_waits_for_the_old_dialog_before_offering_another() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = egui::Context::default();
+        for accept in [false, true] {
+            let path = dir.path().join("old.json");
+            let mut share = Share::default();
+            let (tx, rx) = futures::channel::oneshot::channel();
+            share.choose_test_summary(rx);
+            // Repeated resets happen while the new selection is loading.
+            for _ in 0..3 {
+                share.poll(&ctx, false);
+            }
+            share.save_with(
+                Export::Summary { details: false },
+                Arc::default(),
+                Arc::default(),
+                |_, _| -> std::future::Ready<Option<PathBuf>> { panic!("a second dialog opened") },
+            );
+            tx.send(accept.then_some(path.clone())).unwrap();
+            assert_eq!(share.poll(&ctx, true), None);
+            assert!(!path.exists() && share.result.is_none() && share.job.is_none());
+            let next = dir.path().join(format!("new-{accept}.json"));
+            share.save_with(
+                Export::Summary { details: false },
+                Arc::default(),
+                Arc::default(),
+                |_, _| std::future::ready(Some(next.clone())),
+            );
+            share.finish();
+            assert!(next.exists() && !path.exists());
+        }
+    }
+
+    #[test]
     fn chooser_keeps_ui_responsive_and_never_redirects_to_another_session() {
         let dir = tempfile::tempdir().unwrap();
         let ctx = egui::Context::default();
@@ -610,7 +662,8 @@ mod tests {
                 "cancel" => tx.send(None).unwrap(),
                 "switch" => {
                     share.poll(&ctx, false);
-                    assert!(tx.send(Some(path.clone())).is_err());
+                    assert!(share.choosing.is_none() && share.busy());
+                    tx.send(Some(path.clone())).unwrap();
                 }
                 "close" => {
                     share.finish();

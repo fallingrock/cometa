@@ -161,9 +161,12 @@ impl Mission {
         let mut lines = Vec::new();
         let mut line = Vec::new();
         let mut last = None;
-        for s in &self.samples {
+        let breaks = self.frame_breaks();
+        for (i, s) in self.samples.iter().enumerate() {
             let s = s.for_review();
-            if (s.gps.is_none() || last.is_some_and(|t| s.time - t > replay::MAX_GAP_S))
+            if (s.gps.is_none()
+                || breaks.get(i) == Some(&true)
+                || last.is_some_and(|t| s.time - t > replay::MAX_GAP_S))
                 && !line.is_empty()
             {
                 lines.push(std::mem::take(&mut line));
