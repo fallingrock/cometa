@@ -1,18 +1,7 @@
-//! Driver MAVLink (ArduPilot/PX4) (plan sección 4, v0.3.1).
-//!
-//! Alcance v0.3: telemetría (HEARTBEAT/ATTITUDE/GLOBAL_POSITION_INT/SYS_STATUS/
-//! GPS_RAW_INT/VFR_HUD/HOME_POSITION/STATUSTEXT) + arm/disarm + MAV_CMD_NAV_LAND
-//! con verificación de COMMAND_ACK. Misión planning y vídeo RTSP: v0.4+ (plan §4).
-//!
-//! Transporte: crate `mavlink` 0.21, dialecto ardupilotmega, UDP bloqueante en
-//! un hilo propio (mismo patrón que el engine del Neo: hilo + Shared + Snapshot).
-//!
-//! - `fly()` hace un handshake rápido a HEARTBEAT: solo con autopiloto
-//!   (ArduPilot/PX4/generico) detrás del endpoint; sin SITL/hardware → false y la UI
-//!   no habilita vuelo.
-//! - Sticks solo con control habilitado: MANUAL_CONTROL (ejes [-1000,1000], NED) desde el
-//!   gamepad/teclado del mismo `Shared` que ya monta la UI.
-//! - Telemetría: mapping 1e7 deg / mm / cm·s⁻¹ → unidades del Snapshot cometa.
+//! Telemetría MAVLink 2 y transferencia de misiones en tierra por UDP.
+//! La primera baliza de autopiloto fija dirección, sistema y componente hasta
+//! desconectar. Este aislamiento no autentica el equipo. La aplicación mantiene
+//! SEGURO activo. El camino de mando se comprueba solo con pares sintéticos.
 
 use crate::driver::{Capabilities, DriverSession, DroneDriver};
 use crate::drivers::betaflight;
@@ -20,14 +9,15 @@ use crate::flight::{Battery, HomePoint, LinkState, Osd};
 use crate::link_health::{LinkHealth, LinkQuality};
 use crate::session::{Controls, LogSink, SessionConfig, Shared, Snapshot, Stage};
 use mavlink::dialects::ardupilotmega as apm;
-use mavlink::error::MessageReadError;
-use mavlink::MavConnection;
+use mavlink::{MavlinkReader, MavlinkVersion, Message};
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::io;
+use std::net::{SocketAddr, ToSocketAddrs, UdpSocket};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// Periodo del lazo del engine (10 Hz: sticks y refresco de snapshot).
+/// Periodo del lazo del engine (20 Hz: sticks y refresco de snapshot).
 const ENGINE_TICK_MS: u64 = 50;
 /// Sin telemetría en este umbral → enlace perdido (mismo espíritu que el Neo).
 const LINK_LOST_TIMEOUT_S: f64 = 4.0;
@@ -37,7 +27,8 @@ const COMMAND_ACK_TIMEOUT: Duration = Duration::from_secs(3);
 const MISSION_UPLOAD_TIMEOUT: Duration = Duration::from_secs(10);
 /// System id del cockpit (GCS convencional: 255).
 const GCS_SYSID: u8 = 255;
-/// Gain moderado por defecto para MANUAL_CONTROL (eje 0..1000).
+const GCS_COMPONENT: u8 = 190; // MAV_COMP_ID_MISSIONPLANNER
+/// Escala del protocolo MANUAL_CONTROL.
 const MC_AXIS_MAX: f64 = 1000.0;
 
 /// Modo de vuelo ArduPilot (custom_mode con flag CUSTOM_MODE_ENABLED).
@@ -70,16 +61,46 @@ impl ApmMode {
     }
 }
 
+/// Un enlace UDP puede agrupar varios vehículos a través de un router.
+/// Fijar también el origen UDP impide que un datagrama ajeno cambie el
+/// destino de las respuestas aunque use los mismos identificadores.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Peer {
+    addr: SocketAddr,
+    system: u8,
+    component: u8,
+}
+
+impl Peer {
+    fn from_frame(addr: SocketAddr, frame: &mavlink::MAVLinkMessageRaw) -> Option<Self> {
+        let system = u8::try_from(frame.system_id()).ok()?;
+        let component = frame.component_id();
+        (system != 0 && system != GCS_SYSID && component != 0).then_some(Self {
+            addr,
+            system,
+            component,
+        })
+    }
+}
+
+fn vehicle_heartbeat(hb: &apm::HEARTBEAT_DATA) -> bool {
+    hb.mavtype != apm::MavType::MAV_TYPE_GCS
+        && matches!(
+            hb.autopilot,
+            apm::MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA
+                | apm::MavAutopilot::MAV_AUTOPILOT_PX4
+                | apm::MavAutopilot::MAV_AUTOPILOT_GENERIC
+        )
+}
+
 /// Telemetría MAVLink acumulada, mapeada al Snapshot.
 #[derive(Debug, Clone, Default)]
 struct TeleState {
-    /// HEARTBEAT de autopiloto ya visto (gate de vuelo).
-    autopilot_seen: bool,
+    peer: Option<Peer>,
+    heartbeat: Option<Instant>,
     armed: bool,
     custom_mode: u32,
     system_status: u8,
-    sysid: u8,
-    last_rx: Option<Instant>,
     att: Option<(apm::ATTITUDE_DATA, Instant)>,
     pos: Option<(apm::GLOBAL_POSITION_INT_DATA, Instant)>,
     sys: Option<(apm::SYS_STATUS_DATA, Instant)>,
@@ -90,6 +111,17 @@ struct TeleState {
 }
 
 impl TeleState {
+    fn live(&self, now: Instant) -> bool {
+        self.peer.is_some() && self.heartbeat.is_some_and(|at| Self::fresh(&at, now))
+    }
+
+    fn can_upload(&self, now: Instant) -> bool {
+        self.live(now)
+            && !self.armed
+            && self.system_status == apm::MavState::MAV_STATE_STANDBY as u8
+            && self.to_osd(now).is_some_and(|o| o.on_ground && !o.in_air)
+    }
+
     fn fresh(at: &Instant, now: Instant) -> bool {
         now.duration_since(*at).as_secs_f64() <= LINK_LOST_TIMEOUT_S
     }
@@ -97,7 +129,7 @@ impl TeleState {
     /// `Osd` cometa-equivalente con lo fresco; None sin GLOBAL_POSITION_INT.
     fn to_osd(&self, now: Instant) -> Option<Osd> {
         let (pos, pos_at) = self.pos.as_ref()?;
-        if !Self::fresh(pos_at, now) {
+        if !self.live(now) || !Self::fresh(pos_at, now) {
             return None;
         }
         let att = self
@@ -122,14 +154,18 @@ impl TeleState {
         let height_rel_mm = pos.relative_alt; // mm sobre el home
         let airborne =
             self.system_status == apm::MavState::MAV_STATE_ACTIVE as u8 || height_rel_mm > 100;
-        let sats = gps.as_ref().map(|g| g.satellites_visible).unwrap_or(0);
+        let sats = gps
+            .as_ref()
+            .map(|g| g.satellites_visible)
+            .filter(|&n| n != u8::MAX)
+            .unwrap_or(0);
         let rad2deg = 57.295_779_513_082_32_f64;
         Some(Osd {
             lat: pos.lat as f64 / 1e7,
             lon: pos.lon as f64 / 1e7,
             flyc_state: self.custom_mode.min(u8::MAX as u32) as u8,
             latest_cmd: 0,
-            on_ground: !airborne && height_rel_mm.abs() < 100,
+            on_ground: !airborne && height_rel_mm.unsigned_abs() < 100,
             in_air: airborne,
             motor_on: self.armed,
             usonic_on: false,
@@ -138,6 +174,7 @@ impl TeleState {
             batt_req_land: self
                 .sys
                 .as_ref()
+                .filter(|(_, at)| Self::fresh(at, now))
                 .map(|(s, _)| s.battery_remaining >= 0 && (s.battery_remaining as u8) < 15)
                 .unwrap_or(false),
             gps_used: matches!(
@@ -168,7 +205,7 @@ impl TeleState {
 
     fn batt(&self, now: Instant) -> Option<Battery> {
         let (s, at) = self.sys.as_ref()?;
-        if !Self::fresh(at, now) {
+        if !self.live(now) || !Self::fresh(at, now) || !(0..=100).contains(&s.battery_remaining) {
             return None;
         }
         Some(Battery {
@@ -185,12 +222,11 @@ impl TeleState {
     }
 
     fn link_age_s(&self, now: Instant) -> Option<f64> {
-        self.last_rx.map(|t| now.duration_since(t).as_secs_f64())
+        self.heartbeat.map(|t| now.duration_since(t).as_secs_f64())
     }
 }
 
-/// Fábrica del driver MAVLink. `endpoint` es del formato del crate
-/// (`udpin:0.0.0.0:14550`, `udpout:127.0.0.1:14550`, `serial:COM4:57600`…).
+/// Fábrica MAVLink UDP para `udpin:0.0.0.0:14550` o `udpout:127.0.0.1:14550`.
 pub struct MavlinkDriver {
     endpoint: String,
 }
@@ -232,30 +268,19 @@ impl DroneDriver for MavlinkDriver {
     /// HEARTBEAT de autopiloto (ArduPilot/PX4/generic) que no sea un GCS hermano.
     /// Sin SITL/hardware → false: el driver se lista pero la UI bloquea el vuelo.
     fn fly(&self) -> bool {
-        let Ok(conn) = mavlink::connect::<apm::MavMessage>(&self.endpoint) else {
+        let Ok(mut wire) = Wire::open(&self.endpoint) else {
             return false;
         };
         let t0 = Instant::now();
+        let mut tele = TeleState::default();
         while t0.elapsed() < Duration::from_secs(2) {
-            match conn.try_recv() {
-                Ok((h, apm::MavMessage::HEARTBEAT(hb))) => {
-                    let is_autopilot = matches!(
-                        hb.autopilot,
-                        apm::MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA
-                            | apm::MavAutopilot::MAV_AUTOPILOT_PX4
-                            | apm::MavAutopilot::MAV_AUTOPILOT_GENERIC
-                    );
-                    let is_gcs = hb.mavtype == apm::MavType::MAV_TYPE_GCS;
-                    if is_autopilot && !is_gcs && h.system_id != GCS_SYSID as u32 {
-                        return true;
-                    }
-                }
-                Ok(_) => {}
-                Err(MessageReadError::Io(e)) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(Duration::from_millis(50));
-                }
-                Err(_) => return false,
+            if wire.receive(&mut tele, |_, _, _| {}).is_err() {
+                return false;
             }
+            if tele.live(Instant::now()) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(50));
         }
         false
     }
@@ -266,7 +291,7 @@ impl DroneDriver for MavlinkDriver {
 }
 
 /// Cola de comandos compartida engine ↔ UI.
-type PendingQueue = Arc<Mutex<VecDeque<Command>>>;
+type PendingQueue = Arc<Mutex<VecDeque<(Instant, Command)>>>;
 
 /// Acciones de vuelo que la MAVLink UI puede encolar en caliente.
 #[derive(Debug)]
@@ -274,10 +299,7 @@ pub enum Command {
     Arm,
     Disarm,
     Land,
-    UploadMission(
-        Vec<crate::mission_plan::Waypoint>,
-        std::sync::mpsc::SyncSender<Result<usize, String>>,
-    ),
+    UploadMission(Vec<crate::mission_plan::Waypoint>, Reply),
 }
 
 /// Sesión MAVLink: hilo propio con `Shared` (contrato idéntico al driver Neo).
@@ -285,11 +307,8 @@ pub struct MavlinkSession {
     shared: Arc<Shared>,
     stop: Arc<AtomicBool>,
     endpoint: String,
-    cfg: SessionConfig,
     pending: PendingQueue,
     handle: Option<std::thread::JoinHandle<()>>,
-    tx_packets: Arc<AtomicU64>,
-    rx_packets: Arc<AtomicU64>,
 }
 
 impl MavlinkSession {
@@ -349,27 +368,35 @@ impl MavlinkSession {
             shared,
             stop: Arc::new(AtomicBool::new(false)),
             endpoint,
-            cfg,
             pending: Arc::new(Mutex::new(VecDeque::new())),
             handle: None,
-            tx_packets: Arc::new(AtomicU64::new(0)),
-            rx_packets: Arc::new(AtomicU64::new(0)),
         }
     }
 
     /// Encola un comando para el engine (thread-safe, callable desde la UI).
     pub fn push(&self, cmd: Command) {
-        let label = format!("{cmd:?}");
-        crate::sync::lock(&self.pending).push_back(cmd);
-        self.shared
-            .log
-            .info(&format!("[mavlink] comando {label} encolado"));
+        if crate::sync::lock(&self.shared.snapshot).stage != Stage::Live {
+            if let Command::UploadMission(_, reply) = cmd {
+                let _ = reply.try_send(Err("Sin enlace MAVLink activo".into()));
+            }
+            return;
+        }
+        // Evitar que los waypoints terminen en el registro de diagnóstico.
+        crate::sync::lock(&self.pending).push_back((Instant::now(), cmd));
     }
 
     /// Solicita armado normal, sujeto a las comprobaciones del autopiloto.
     fn arm_then(&self) -> bool {
         self.push(Command::Arm);
         true
+    }
+}
+
+impl Drop for MavlinkSession {
+    fn drop(&mut self) {
+        if self.handle.is_some() {
+            self.stop();
+        }
     }
 }
 
@@ -391,20 +418,28 @@ impl DriverSession for MavlinkSession {
         {
             return;
         }
+        crate::sync::lock(&self.pending).clear();
         self.stop.store(false, Ordering::SeqCst);
+        let dry = crate::sync::lock(&self.shared.controls).dry;
+        {
+            let mut snap = crate::sync::lock(&self.shared.snapshot);
+            snap.dry = dry;
+            snap.stage = Stage::Connecting;
+            snap.status_text = "Esperando HEARTBEAT del vehículo…".into();
+            snap.error.clear();
+        }
         self.shared.log.info(&format!(
             "[mavlink] sesión abierta en {} (dry={})",
-            self.endpoint, self.cfg.dry
+            self.endpoint, dry
         ));
         let shared = self.shared.clone();
         let stop = self.stop.clone();
         let endpoint = self.endpoint.clone();
         let pending = self.pending.clone();
-        let tx = self.tx_packets.clone();
-        let rx = self.rx_packets.clone();
+
         match std::thread::Builder::new()
             .name("cometa-mavlink".into())
-            .spawn(move || run_engine(shared, stop, endpoint, pending, tx, rx))
+            .spawn(move || run_engine(shared, stop, endpoint, pending))
         {
             Ok(handle) => self.handle = Some(handle),
             Err(e) => {
@@ -421,7 +456,19 @@ impl DriverSession for MavlinkSession {
         if let Some(h) = self.handle.take() {
             let _ = h.join();
         }
+        crate::sync::lock(&self.pending).clear();
+        crate::sync::lock(&self.shared.controls).dry = true;
         let mut snap = crate::sync::lock(&self.shared.snapshot);
+        snap.dry = true;
+        snap.fc_ack = None;
+        snap.osd_age_s = None;
+        snap.link_age_s = None;
+        snap.session_age_s = None;
+        snap.link_health = None;
+        snap.authority = None;
+        snap.osd = None;
+        snap.batt = None;
+        snap.home = None;
         if snap.stage != Stage::Error {
             snap.stage = Stage::Disconnected;
             snap.status_text = "Desconectado".into();
@@ -454,7 +501,7 @@ impl DriverSession for MavlinkSession {
                 None
             }
         } else {
-            None
+            Some("Despegue bloqueado: batería desconocida".into())
         };
         if refusal.is_none() {
             let sats = snap.osd.as_ref().map(|osd| osd.sats);
@@ -486,17 +533,16 @@ impl DriverSession for MavlinkSession {
         &self,
         waypoints: &[crate::mission_plan::Waypoint],
     ) -> Result<std::sync::mpsc::Receiver<Result<usize, String>>, String> {
-        if waypoints.is_empty() {
-            return Err("La misión no tiene waypoints".into());
-        }
-        if waypoints.len() > u16::MAX as usize {
-            return Err("Demasiados waypoints para MAVLink".into());
-        }
+        validate_upload(waypoints)?;
         let snap = self.snapshot();
         if snap.stage != Stage::Live {
             return Err("Sin enlace MAVLink activo".into());
         }
-        if snap.osd.as_ref().is_some_and(|o| o.motor_on || o.in_air) {
+        if !snap
+            .osd
+            .as_ref()
+            .is_some_and(|o| o.on_ground && !o.motor_on && !o.in_air)
+        {
             return Err(
                 "Subida bloqueada en vuelo: aterriza y desarma el dron antes de subir la misión"
                     .into(),
@@ -508,76 +554,409 @@ impl DriverSession for MavlinkSession {
     }
 }
 
-/// Header GCS estándar para mensajes salientes.
-fn gcs_header() -> mavlink::MavHeader {
-    mavlink::MavHeader {
-        system_id: GCS_SYSID as u32,
-        component_id: 0, // MAV_COMP_ID_ALL
-        sequence: 0,     // el connector numericala vez por send
+fn gcs_heartbeat() -> apm::MavMessage {
+    apm::MavMessage::HEARTBEAT(apm::HEARTBEAT_DATA {
+        custom_mode: 0,
+        mavtype: apm::MavType::MAV_TYPE_GCS,
+        autopilot: apm::MavAutopilot::MAV_AUTOPILOT_INVALID,
+        base_mode: apm::MavModeFlag::empty(),
+        system_status: apm::MavState::MAV_STATE_ACTIVE,
+        mavlink_version: 3,
+    })
+}
+
+/// El conector udpin genérico responde al último datagrama recibido. Aquí se
+/// delimita cada datagrama y send_to siempre utiliza el interlocutor fijado.
+struct Wire {
+    socket: UdpSocket,
+    udpout: Option<SocketAddr>,
+    last_probe: Option<Instant>,
+    seq: u8,
+    tx: u64,
+    rx: u64,
+}
+
+impl Wire {
+    fn open(endpoint: &str) -> io::Result<Self> {
+        let invalid = || {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Se requiere udpin o udpout unicast",
+            )
+        };
+        let (socket, udpout) = if let Some(addr) = endpoint.strip_prefix("udpin:") {
+            (UdpSocket::bind(addr)?, None)
+        } else if let Some(addr) = endpoint.strip_prefix("udpout:") {
+            let addr = addr.to_socket_addrs()?.next().ok_or_else(invalid)?;
+            let ip = addr.ip().to_canonical();
+            if addr.port() == 0
+                || ip.is_multicast()
+                || ip.is_unspecified()
+                || matches!(ip,std::net::IpAddr::V4(v4) if v4.is_broadcast())
+            {
+                return Err(invalid());
+            }
+            let socket = UdpSocket::bind(if addr.is_ipv4() {
+                "0.0.0.0:0"
+            } else {
+                "[::]:0"
+            })?;
+            socket.connect(addr)?;
+            (socket, Some(addr))
+        } else {
+            return Err(invalid());
+        };
+        socket.set_nonblocking(true)?;
+        Ok(Self {
+            socket,
+            udpout,
+            last_probe: None,
+            seq: 0,
+            tx: 0,
+            rx: 0,
+        })
+    }
+
+    fn send(&mut self, peer: Peer, msg: &apm::MavMessage) -> Result<(), String> {
+        self.send_to(peer.addr, msg)
+    }
+
+    fn send_to(&mut self, addr: SocketAddr, msg: &apm::MavMessage) -> Result<(), String> {
+        let header = mavlink::MavHeader {
+            system_id: GCS_SYSID.into(),
+            component_id: GCS_COMPONENT,
+            sequence: self.seq,
+        };
+        let mut frame = Vec::with_capacity(280);
+        mavlink::write_v2_msg(&mut frame, header, msg).map_err(|e| e.to_string())?;
+        if self.udpout.is_some() {
+            self.socket.send(&frame)
+        } else {
+            self.socket.send_to(&frame, addr)
+        }
+        .map_err(|e| e.to_string())?;
+        self.seq = self.seq.wrapping_add(1);
+        self.tx += 1;
+        Ok(())
+    }
+
+    fn receive(
+        &mut self,
+        tele: &mut TeleState,
+        mut on_message: impl FnMut(&mut Self, &mut TeleState, &apm::MavMessage),
+    ) -> io::Result<()> {
+        // El receptor udpout desconoce nuestro puerto efímero. Emitir solo
+        // presencia GCS a 1 Hz hasta la primera baliza válida. La pérdida de
+        // enlace conserva tele.peer y nunca vuelve a iniciar esta negociación.
+        if let Some(addr) = self.udpout {
+            if tele.peer.is_none()
+                && self
+                    .last_probe
+                    .is_none_or(|t| t.elapsed() >= Duration::from_secs(1))
+            {
+                self.last_probe = Some(Instant::now());
+                let _ = self.send_to(addr, &gcs_heartbeat());
+            }
+        }
+        // Límite por ciclo para que una ráfaga no impida apagar el motor.
+        let mut buf = [0u8; 65535];
+        for _ in 0..128 {
+            let (n, addr) = match self.socket.recv_from(&mut buf) {
+                Ok(pair) => pair,
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+                Err(e) => return Err(e),
+            };
+            self.datagram(tele, addr, &buf[..n], Instant::now(), &mut on_message);
+        }
+        Ok(())
+    }
+
+    fn datagram(
+        &mut self,
+        tele: &mut TeleState,
+        addr: SocketAddr,
+        bytes: &[u8],
+        now: Instant,
+        mut on_message: impl FnMut(&mut Self, &mut TeleState, &apm::MavMessage),
+    ) {
+        if tele.peer.is_some_and(|p| p.addr != addr) {
+            return;
+        }
+        let mut reader = MavlinkReader::new(bytes);
+        while let Ok(raw) = reader.read_raw_message::<apm::MavMessage>(MavlinkVersion::V2) {
+            let Some(peer) = Peer::from_frame(addr, &raw) else {
+                continue;
+            };
+            if tele.peer.is_some_and(|p| p != peer) {
+                continue;
+            }
+            let Ok(msg) =
+                apm::MavMessage::parse(MavlinkVersion::V2, raw.message_id(), raw.payload())
+            else {
+                continue;
+            };
+            if !addressed_to_us(&msg, raw.payload()) {
+                continue;
+            }
+            if let apm::MavMessage::HEARTBEAT(hb) = &msg {
+                if !vehicle_heartbeat(hb) {
+                    continue;
+                }
+                tele.peer = Some(peer);
+            } else if !tele.live(now) {
+                continue;
+            }
+            self.rx += 1;
+            ingest(tele, &msg, now);
+            on_message(self, tele, &msg);
+        }
     }
 }
 
-/// Envía COMMAND_LONG y espera su COMMAND_ACK (hasta 3 s).
-/// Devuelve Some(MAV_RESULT_ACCEPTED) solo cuando el FC acepta el comando.
-/// Registra el ACK también en `tele` para que el snapshot lo muestre (fc_ack).
-fn send_command_and_wait(
-    conn: &dyn MavConnection<apm::MavMessage>,
-    tele: &mut TeleState,
-    log: &LogSink,
-    cmd: apm::MavCmd,
-    params: [f32; 7],
-) -> Option<apm::MavResult> {
-    let msg = apm::MavMessage::COMMAND_LONG(apm::COMMAND_LONG_DATA {
-        param1: params[0],
-        param2: params[1],
-        param3: params[2],
-        param4: params[3],
-        param5: params[4],
-        param6: params[5],
-        param7: params[6],
-        command: cmd,
-        target_system: 1,    // ArduPilot default; el SITL responde con 1
-        target_component: 1, // MAV_COMP_ID_AUTOPILOT1
-        confirmation: 0,
-    });
-    if let Err(e) = conn.send(&gcs_header(), &msg) {
-        log.info(&format!("[mavlink] error enviando {cmd:?}: {e}"));
+/// Las extensiones v2 no se generan en este dialecto. Leerlas solo sobre la
+/// carga ya validada por CRC. Los ceros finales pueden omitirse en MAVLink 2.
+fn addressed_to_us(msg: &apm::MavMessage, payload: &[u8]) -> bool {
+    let extra = |i| payload.get(i).copied().unwrap_or(0);
+    let gcs = |system, component| system == GCS_SYSID && matches!(component, 0 | GCS_COMPONENT);
+    #[allow(deprecated)]
+    match msg {
+        // COMMAND_ACK clásico (3 bytes) no declara destinatario.
+        apm::MavMessage::COMMAND_ACK(_) => {
+            matches!(extra(8), 0 | GCS_SYSID) && matches!(extra(9), 0 | GCS_COMPONENT)
+        }
+        // Aceptar únicamente MAV_MISSION_TYPE_MISSION (0).
+        apm::MavMessage::MISSION_REQUEST_INT(r) => {
+            gcs(r.target_system, r.target_component) && extra(4) == 0
+        }
+        apm::MavMessage::MISSION_REQUEST(r) => {
+            gcs(r.target_system, r.target_component) && extra(4) == 0
+        }
+        apm::MavMessage::MISSION_ACK(a) => {
+            gcs(a.target_system, a.target_component) && extra(3) == 0
+        }
+        _ => true,
+    }
+}
+
+/// MANUAL_CONTROL usa avance, derecha, empuje no reversible y giro horario.
+/// https://mavlink.io/en/services/manual_control.html
+fn manual_control(
+    peer: Peer,
+    raw: [f64; 4],
+    controls: &Controls,
+) -> Option<apm::MANUAL_CONTROL_DATA> {
+    if controls.dry
+        || controls.ui_modal
+        || !(0.0..1.0).contains(&controls.deadzone)
+        || !raw.iter().all(|v| v.is_finite())
+    {
         return None;
     }
-    log.info(&format!("[mavlink] {cmd:?} enviado [{:?}]", cmd));
-    let t0 = Instant::now();
-    while t0.elapsed() < COMMAND_ACK_TIMEOUT {
-        match conn.try_recv() {
-            Ok((_, apm::MavMessage::COMMAND_ACK(ack))) if ack.command == cmd => {
-                log.info(&format!("[mavlink] ACK {cmd:?} → {:?}", ack.result));
-                tele.ack = Some((cmd, ack.result, Instant::now()));
-                return Some(ack.result);
+    let [roll, pitch, throttle, yaw] = crate::flight::pilot_axes(
+        raw,
+        controls.deadzone,
+        controls.control_mode,
+        controls.invert,
+    );
+    let axis = |v: f64| (v.clamp(-1.0, 1.0) * MC_AXIS_MAX).round() as i16;
+    Some(apm::MANUAL_CONTROL_DATA {
+        x: axis(pitch),
+        y: axis(roll),
+        z: axis((throttle + 1.0) * 0.5),
+        r: axis(yaw),
+        buttons: 0,
+        target: peer.system,
+    })
+}
+
+fn validate_upload(waypoints: &[crate::mission_plan::Waypoint]) -> Result<u16, String> {
+    if waypoints.is_empty() {
+        return Err("La misión no tiene waypoints".into());
+    }
+    if waypoints.len() > crate::mission_plan::MAX_WAYPOINTS {
+        return Err("Demasiados waypoints para MAVLink".into());
+    }
+    if waypoints.iter().any(|wp| {
+        !(-90.0..=90.0).contains(&wp.lat)
+            || !(-180.0..=180.0).contains(&wp.lon)
+            || !(wp.alt_m as f32).is_finite()
+            || !(0.0..=f32::MAX as f64).contains(&wp.hold_s)
+    }) {
+        return Err("La misión contiene un waypoint no válido".into());
+    }
+    u16::try_from(waypoints.len()).map_err(|_| "Demasiados waypoints para MAVLink".into())
+}
+
+type Reply = std::sync::mpsc::SyncSender<Result<usize, String>>;
+
+/// Solo una operación a la vez. Ni la espera de ACK ni la transferencia de
+/// waypoints pueden retener el candado de la cola ni bloquear la telemetría.
+enum Transaction {
+    Command {
+        peer: Peer,
+        cmd: apm::MavCmd,
+        deadline: Instant,
+    },
+    Upload {
+        peer: Peer,
+        waypoints: Vec<crate::mission_plan::Waypoint>,
+        next: u16,
+        reply: Reply,
+        deadline: Instant,
+    },
+}
+
+impl Transaction {
+    fn begin(
+        cmd: Command,
+        wire: &mut Wire,
+        tele: &mut TeleState,
+        dry: bool,
+        log: &LogSink,
+    ) -> Option<Self> {
+        let now = Instant::now();
+        let peer = tele.peer.filter(|_| tele.live(now))?;
+        let (command, param1, param4) = match cmd {
+            Command::UploadMission(waypoints, reply) => {
+                let count = match validate_upload(&waypoints) {
+                    Ok(n) => n,
+                    Err(error) => {
+                        let _ = reply.try_send(Err(error));
+                        return None;
+                    }
+                };
+                if !tele.can_upload(now) {
+                    let _ = reply.try_send(Err("Subida bloqueada. Revisa la misión y confirma el vehículo desarmado en tierra.".into()));
+                    return None;
+                }
+                let msg = apm::MavMessage::MISSION_COUNT(apm::MISSION_COUNT_DATA {
+                    count,
+                    target_system: peer.system,
+                    target_component: peer.component,
+                });
+                if let Err(e) = wire.send(peer, &msg) {
+                    let _ = reply.try_send(Err(format!("Error enviando MISSION_COUNT: {e}")));
+                    return None;
+                }
+                return Some(Self::Upload {
+                    peer,
+                    waypoints,
+                    next: 0,
+                    reply,
+                    deadline: now + MISSION_UPLOAD_TIMEOUT,
+                });
             }
-            Ok(_) => {}
-            Err(MessageReadError::Io(e)) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                std::thread::sleep(Duration::from_millis(20));
+            _ if dry => return None,
+            Command::Arm => (apm::MavCmd::MAV_CMD_COMPONENT_ARM_DISARM, 1.0, 0.0),
+            Command::Disarm => (apm::MavCmd::MAV_CMD_COMPONENT_ARM_DISARM, 0.0, 0.0),
+            Command::Land => (apm::MavCmd::MAV_CMD_NAV_LAND, 0.0, f32::NAN),
+        };
+        tele.ack = None;
+        let msg = apm::MavMessage::COMMAND_LONG(apm::COMMAND_LONG_DATA {
+            param1,
+            param2: 0.0,
+            param3: 0.0,
+            param4,
+            param5: 0.0,
+            param6: 0.0,
+            param7: 0.0,
+            command,
+            target_system: peer.system,
+            target_component: peer.component,
+            confirmation: 0,
+        });
+        if let Err(e) = wire.send(peer, &msg) {
+            log.info(&format!("[mavlink] error enviando {command:?}: {e}"));
+            return None;
+        }
+        Some(Self::Command {
+            peer,
+            cmd: command,
+            deadline: now + COMMAND_ACK_TIMEOUT,
+        })
+    }
+
+    /// Retorna true al consumir, agotar o cancelar la transacción.
+    fn poll(
+        &mut self,
+        wire: &mut Wire,
+        tele: &mut TeleState,
+        msg: Option<&apm::MavMessage>,
+        log: &LogSink,
+    ) -> bool {
+        let now = Instant::now();
+        match self {
+            Self::Command {
+                peer,
+                cmd,
+                deadline,
+            } => {
+                if now >= *deadline || tele.peer != Some(*peer) || !tele.live(now) {
+                    log.info(&format!("[mavlink] sin confirmación de {cmd:?}"));
+                    return true;
+                }
+                if let Some(apm::MavMessage::COMMAND_ACK(ack)) = msg {
+                    if ack.command == *cmd && ack.result != apm::MavResult::MAV_RESULT_IN_PROGRESS {
+                        tele.ack = Some((*cmd, ack.result, now));
+                        return true;
+                    }
+                }
+                false
             }
-            Err(e) => {
-                log.info(&format!("[mavlink] error rx ACK {cmd:?}: {e}"));
-                return None;
+            Self::Upload {
+                peer,
+                waypoints,
+                next,
+                reply,
+                deadline,
+            } => {
+                let result = if now >= *deadline {
+                    Err("Tiempo agotado subiendo la misión (10 s)".into())
+                } else if tele.peer != Some(*peer) || !tele.can_upload(now) {
+                    Err("Subida interrumpida. Comprueba el enlace y el estado en tierra.".into())
+                } else if let Some(apm::MavMessage::MISSION_ACK(ack)) = msg {
+                    if ack.mavtype != apm::MavMissionResult::MAV_MISSION_ACCEPTED {
+                        Err(format!(
+                            "Misión rechazada por el autopiloto: {:?}",
+                            ack.mavtype
+                        ))
+                    } else if usize::from(*next) != waypoints.len() {
+                        // Un ACK de una operación anterior no completa la actual.
+                        return false;
+                    } else {
+                        Ok(waypoints.len())
+                    }
+                } else {
+                    #[allow(deprecated)]
+                    let seq = match msg {
+                        Some(apm::MavMessage::MISSION_REQUEST_INT(req)) => req.seq,
+                        Some(apm::MavMessage::MISSION_REQUEST(req)) => req.seq,
+                        _ => return false,
+                    };
+                    // Permitir la retransmisión del último elemento, sin saltos.
+                    if seq > *next || next.saturating_sub(seq) > 1 {
+                        return false;
+                    }
+                    match send_mission_item(wire, *peer, seq, waypoints) {
+                        Ok(()) => {
+                            if seq == *next {
+                                *next += 1;
+                            }
+                            return false;
+                        }
+                        Err(e) => Err(e),
+                    }
+                };
+                let _ = reply.try_send(result);
+                true
             }
         }
     }
-    log.info(&format!("[mavlink] timeout de ACK {cmd:?}"));
-    None
 }
 
-/// Hilo del engine: conexión + lazo de telemetría + comandos + snapshot.
-fn run_engine(
-    shared: Arc<Shared>,
-    stop: Arc<AtomicBool>,
-    endpoint: String,
-    pending: PendingQueue,
-    tx_packets: Arc<AtomicU64>,
-    rx_packets: Arc<AtomicU64>,
-) {
+fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pending: PendingQueue) {
     let log: &LogSink = &shared.log;
-    let conn = match mavlink::connect::<apm::MavMessage>(&endpoint) {
+    let mut wire = match Wire::open(&endpoint) {
         Ok(c) => c,
         Err(e) => {
             let mut s = crate::sync::lock(&shared.snapshot);
@@ -588,180 +967,111 @@ fn run_engine(
             return;
         }
     };
-    {
-        let mut s = crate::sync::lock(&shared.snapshot);
-        s.stage = Stage::Connecting;
-        s.status_text = "Esperando HEARTBEAT del vehículo…".into();
-    }
-    log.info(&format!(
-        "[mavlink] conectado a {endpoint}: escuchando telemetría"
-    ));
-
     let mut tele = TeleState::default();
     let session_t0 = Instant::now();
-    let mut last_gcs_hb = Instant::now();
-    let mut last_mc = Instant::now();
-
+    let mut last_gcs_hb = session_t0;
+    let mut last_mc = session_t0;
+    let mut active: Option<Transaction> = None;
     while !stop.load(Ordering::SeqCst) {
         let now = Instant::now();
-
-        // --- RX no bloqueante ------------------------------------------------
-        loop {
-            match conn.try_recv() {
-                Ok((h, msg)) => {
-                    rx_packets.fetch_add(1, Ordering::Relaxed);
-                    ingest(&mut tele, h, msg, now);
-                }
-                Err(MessageReadError::Io(e)) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                    break;
-                }
-                Err(_) => break,
-            }
-        }
-
-        let live = tele.autopilot_seen
-            && tele
-                .link_age_s(now)
-                .map(|a| a <= LINK_LOST_TIMEOUT_S)
-                .unwrap_or(false);
-
-        // --- HEARTBEAT GCS a 1 Hz (algunos firmware piden enlace bidireccional)
-        if live && now.duration_since(last_gcs_hb).as_secs_f64() >= 1.0 {
-            last_gcs_hb = now;
-            let gcs_hb = apm::MavMessage::HEARTBEAT(apm::HEARTBEAT_DATA {
-                custom_mode: 0,
-                mavtype: apm::MavType::MAV_TYPE_GCS,
-                autopilot: apm::MavAutopilot::MAV_AUTOPILOT_INVALID,
-                base_mode: apm::MavModeFlag::empty(),
-                system_status: apm::MavState::MAV_STATE_ACTIVE,
-                mavlink_version: 3,
-            });
-            if conn.send(&gcs_header(), &gcs_hb).is_ok() {
-                tx_packets.fetch_add(1, Ordering::Relaxed);
-            }
-        }
-
-        // SEGURO también se aplica en el hilo que transmite. Un paquete con
-        // ejes centrados sigue siendo una orden para el autopiloto.
-        let want_sticks = live
-            && !crate::sync::lock(&shared.controls).dry
-            && now.duration_since(last_mc).as_millis() >= ENGINE_TICK_MS as u128;
-        if want_sticks {
-            last_mc = now;
-            let pad = shared.gamepad.read_full();
-            let (lx, ly, rx_ax, ry) = match &pad {
-                Some(p) => (p.lx, p.ly, p.rx, p.ry),
-                None => {
-                    let k = shared.keyboard.read();
-                    (k[0], k[1], k[2], k[3])
-                }
+        if tele.heartbeat.is_some() && !tele.live(now) {
+            // Al perder la baliza se conserva la identidad, pero se revoca el
+            // control y se eliminan muestras y solicitudes de la sesión anterior.
+            crate::sync::lock(&shared.controls).dry = true;
+            crate::sync::lock(&pending).clear();
+            tele = TeleState {
+                peer: tele.peer,
+                ..Default::default()
             };
-            // MANUAL_CONTROL ArduPilot (GUIDED_NOGPS): x=roll, y=pitch (adelante
-            // negativo, NED), z=throttle 0..1000, r=yaw.
-            let mc = apm::MavMessage::MANUAL_CONTROL(apm::MANUAL_CONTROL_DATA {
-                x: (lx * MC_AXIS_MAX) as i16,
-                y: (-ry * MC_AXIS_MAX) as i16,
-                z: ((ly + 1.0) * (MC_AXIS_MAX / 2.0)) as i16,
-                r: (rx_ax * MC_AXIS_MAX) as i16,
-                buttons: 0,
-                target: 1,
-            });
-            if conn.send(&gcs_header(), &mc).is_ok() {
-                tx_packets.fetch_add(1, Ordering::Relaxed);
-            }
         }
-
-        // --- Comandos pendientes ----------------------------------------------
-        while let Some(cmd) = crate::sync::lock(&pending).pop_front() {
-            match cmd {
-                Command::Arm => {
-                    if !live || crate::sync::lock(&shared.controls).dry {
-                        continue;
+        if active
+            .as_mut()
+            .is_some_and(|op| op.poll(&mut wire, &mut tele, None, log))
+        {
+            active = None;
+        }
+        let rx = wire.receive(&mut tele, |wire, tele, msg| {
+            if stop.load(Ordering::SeqCst) {
+                return;
+            }
+            if active
+                .as_mut()
+                .is_some_and(|op| op.poll(wire, tele, Some(msg), log))
+            {
+                active = None;
+            }
+        });
+        if let Err(e) = rx {
+            log.info(&format!("[mavlink] error de recepción: {e}"));
+        }
+        if stop.load(Ordering::SeqCst) {
+            break;
+        }
+        let now = Instant::now();
+        if let Some(peer) = tele.peer.filter(|_| tele.live(now)) {
+            // Continuar la cadencia del sondeo sin duplicar la primera baliza.
+            if let Some(probe) = wire.last_probe.take() {
+                last_gcs_hb = probe;
+            }
+            if now.duration_since(last_gcs_hb) >= Duration::from_secs(1) {
+                last_gcs_hb = now;
+                let _ = wire.send(peer, &gcs_heartbeat());
+            }
+            if now.duration_since(last_mc) >= Duration::from_millis(ENGINE_TICK_MS)
+                && tele.to_osd(now).is_some()
+            {
+                last_mc = now;
+                if !crate::sync::lock(&shared.controls).dry {
+                    let raw = shared
+                        .gamepad
+                        .read_full()
+                        .map(|p| [p.lx, p.ly, p.rx, p.ry])
+                        .unwrap_or_else(|| {
+                            let [lx, ly, rx, ry, _] = shared.keyboard.read();
+                            [lx, ly, rx, ry]
+                        });
+                    let controls = crate::sync::lock(&shared.controls);
+                    if let Some(mc) = manual_control(peer, raw, &controls) {
+                        let _ = wire.send(peer, &apm::MavMessage::MANUAL_CONTROL(mc));
                     }
-                    // Respetar siempre las comprobaciones previas del autopiloto.
-                    send_command_and_wait(
-                        &conn,
-                        &mut tele,
-                        log,
-                        apm::MavCmd::MAV_CMD_COMPONENT_ARM_DISARM,
-                        [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-                    );
-                }
-                Command::Disarm => {
-                    send_command_and_wait(
-                        &conn,
-                        &mut tele,
-                        log,
-                        apm::MavCmd::MAV_CMD_COMPONENT_ARM_DISARM,
-                        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-                    );
-                }
-                Command::Land => {
-                    // param4 = NaN (mantén yaw); param5/6/7 en 0 = posición actual.
-                    send_command_and_wait(
-                        &conn,
-                        &mut tele,
-                        log,
-                        apm::MavCmd::MAV_CMD_NAV_LAND,
-                        [0.0, 0.0, 0.0, f32::NAN, 0.0, 0.0, 0.0],
-                    );
-                }
-                Command::UploadMission(wps, reply) => {
-                    let res = upload_mission_protocol(&conn, &mut tele, log, &tx_packets, &wps);
-                    let _ = reply.send(res);
                 }
             }
         }
 
-        // --- Snapshot ----------------------------------------------------------
-        publish(
-            &shared,
-            &tele,
-            &tx_packets,
-            &rx_packets,
-            now,
-            session_t0,
-            live,
-        );
-
+        let requests = std::mem::take(&mut *crate::sync::lock(&pending));
+        for (enqueued, cmd) in requests {
+            if active.is_some() || !tele.live(now) || enqueued.elapsed() >= COMMAND_ACK_TIMEOUT {
+                if let Command::UploadMission(_, reply) = cmd {
+                    let _ = reply.try_send(Err(
+                        "Subida cancelada. Revisa la conexión y las operaciones pendientes.".into(),
+                    ));
+                }
+                continue;
+            }
+            let dry = crate::sync::lock(&shared.controls).dry;
+            active = Transaction::begin(cmd, &mut wire, &mut tele, dry, log);
+        }
+        publish(&shared, &tele, &wire, now, session_t0);
         std::thread::sleep(Duration::from_millis(ENGINE_TICK_MS));
     }
-
     shared.log.info("[mavlink] engine parado");
 }
 
-// ---------------------------------------------------------------------------
-// Ingesta de mensajes → TeleState
-// ---------------------------------------------------------------------------
-
-fn ingest(tele: &mut TeleState, header: mavlink::MavHeader, msg: apm::MavMessage, now: Instant) {
-    tele.last_rx = Some(now);
-    if header.system_id > u8::MAX as u32 {
-        return; // sysid >255 fuera de alcance v0.3 (MAVLink v2 extendido)
-    }
+/// Solo mensajes de la dirección, sistema y componente de la baliza inicial.
+fn ingest(tele: &mut TeleState, msg: &apm::MavMessage, now: Instant) {
     match msg {
         apm::MavMessage::HEARTBEAT(hb) => {
-            // Un GCS hermano (Mission Planner abierto en la misma mesa) no despierta
-            // el gate: solo un autopiloto con sysid ≠ nuestro propio 255.
-            if hb.mavtype != apm::MavType::MAV_TYPE_GCS && header.system_id != GCS_SYSID as u32 {
-                tele.sysid = header.system_id as u8;
-                tele.autopilot_seen = matches!(
-                    hb.autopilot,
-                    apm::MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA
-                        | apm::MavAutopilot::MAV_AUTOPILOT_PX4
-                        | apm::MavAutopilot::MAV_AUTOPILOT_GENERIC
-                );
-                tele.custom_mode = hb.custom_mode;
-                tele.system_status = hb.system_status as u8;
-                tele.armed = hb
-                    .base_mode
-                    .contains(apm::MavModeFlag::MAV_MODE_FLAG_SAFETY_ARMED);
-            }
+            tele.heartbeat = Some(now);
+            tele.custom_mode = hb.custom_mode;
+            tele.system_status = hb.system_status as u8;
+            tele.armed = hb
+                .base_mode
+                .contains(apm::MavModeFlag::MAV_MODE_FLAG_SAFETY_ARMED);
         }
-        apm::MavMessage::ATTITUDE(a) => tele.att = Some((a, now)),
-        apm::MavMessage::GLOBAL_POSITION_INT(p) => tele.pos = Some((p, now)),
-        apm::MavMessage::SYS_STATUS(s) => tele.sys = Some((s, now)),
-        apm::MavMessage::GPS_RAW_INT(g) => tele.gps = Some((g, now)),
+        apm::MavMessage::ATTITUDE(a) => tele.att = Some((a.clone(), now)),
+        apm::MavMessage::GLOBAL_POSITION_INT(p) => tele.pos = Some((p.clone(), now)),
+        apm::MavMessage::SYS_STATUS(s) => tele.sys = Some((s.clone(), now)),
+        apm::MavMessage::GPS_RAW_INT(g) => tele.gps = Some((g.clone(), now)),
         apm::MavMessage::HOME_POSITION(h) => {
             tele.home = Some((
                 HomePoint {
@@ -775,9 +1085,6 @@ fn ingest(tele: &mut TeleState, header: mavlink::MavHeader, msg: apm::MavMessage
                 now,
             ));
         }
-        apm::MavMessage::COMMAND_ACK(ack) => {
-            tele.ack = Some((ack.command, ack.result, now));
-        }
         apm::MavMessage::STATUSTEXT(st) => {
             if let Ok(text) = st.text.to_str() {
                 tele.statustext = Some((text.to_string(), now));
@@ -787,92 +1094,9 @@ fn ingest(tele: &mut TeleState, header: mavlink::MavHeader, msg: apm::MavMessage
     }
 }
 
-/// Protocolo MAVLink de subida de misión:
-/// `MISSION_COUNT` → `MISSION_REQUEST_INT` (o `MISSION_REQUEST`) → `MISSION_ITEM_INT` → `MISSION_ACK`.
-/// Comprueba en el hilo del engine que el vehículo siga desarmado antes de transmitir.
-fn upload_mission_protocol(
-    conn: &dyn MavConnection<apm::MavMessage>,
-    tele: &mut TeleState,
-    log: &LogSink,
-    tx_packets: &Arc<AtomicU64>,
-    waypoints: &[crate::mission_plan::Waypoint],
-) -> Result<usize, String> {
-    if waypoints.is_empty() {
-        return Err("La misión no tiene waypoints".into());
-    }
-    if tele.armed {
-        return Err(
-            "Subida bloqueada: el vehículo está armado; desarma antes de subir la misión".into(),
-        );
-    }
-    let target_system = if tele.sysid != 0 { tele.sysid } else { 1 };
-    let target_component = 1u8;
-    let count = u16::try_from(waypoints.len())
-        .map_err(|_| "Demasiados waypoints para MAVLink".to_string())?;
-    let count_msg = apm::MavMessage::MISSION_COUNT(apm::MISSION_COUNT_DATA {
-        count,
-        target_system,
-        target_component,
-    });
-    conn.send(&gcs_header(), &count_msg)
-        .map_err(|e| format!("Error enviando MISSION_COUNT: {e}"))?;
-    tx_packets.fetch_add(1, Ordering::Relaxed);
-    log.info(&format!(
-        "[mavlink] MISSION_COUNT ({count} waypoints) enviado a sysid {target_system}"
-    ));
-
-    let t0 = Instant::now();
-    while t0.elapsed() < MISSION_UPLOAD_TIMEOUT {
-        match conn.try_recv() {
-            Ok((h, msg)) => match msg {
-                apm::MavMessage::MISSION_REQUEST_INT(req) => {
-                    send_mission_item(
-                        conn,
-                        tx_packets,
-                        target_system,
-                        target_component,
-                        req.seq,
-                        waypoints,
-                    )?;
-                }
-                #[allow(deprecated)]
-                apm::MavMessage::MISSION_REQUEST(req) => {
-                    send_mission_item(
-                        conn,
-                        tx_packets,
-                        target_system,
-                        target_component,
-                        req.seq,
-                        waypoints,
-                    )?;
-                }
-                apm::MavMessage::MISSION_ACK(ack) => {
-                    if ack.mavtype == apm::MavMissionResult::MAV_MISSION_ACCEPTED {
-                        log.info(&format!(
-                            "[mavlink] misión aceptada ({count} waypoints) por sysid {target_system}"
-                        ));
-                        return Ok(waypoints.len());
-                    }
-                    let msg = format!("Misión rechazada por el autopiloto: {:?}", ack.mavtype);
-                    log.info(&format!("[mavlink] {msg}"));
-                    return Err(msg);
-                }
-                other => ingest(tele, h, other, Instant::now()),
-            },
-            Err(MessageReadError::Io(e)) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                std::thread::sleep(Duration::from_millis(15));
-            }
-            Err(e) => return Err(format!("Error recibiendo protocolo de misión: {e}")),
-        }
-    }
-    Err("Tiempo agotado subiendo la misión (10 s)".into())
-}
-
 fn send_mission_item(
-    conn: &dyn MavConnection<apm::MavMessage>,
-    tx_packets: &Arc<AtomicU64>,
-    target_system: u8,
-    target_component: u8,
+    wire: &mut Wire,
+    peer: Peer,
     seq: u16,
     waypoints: &[crate::mission_plan::Waypoint],
 ) -> Result<(), String> {
@@ -889,28 +1113,20 @@ fn send_mission_item(
         z: wp.alt_m as f32,
         seq,
         command: apm::MavCmd::MAV_CMD_NAV_WAYPOINT,
-        target_system,
-        target_component,
+        target_system: peer.system,
+        target_component: peer.component,
         frame: apm::MavFrame::MAV_FRAME_GLOBAL_RELATIVE_ALT,
         current: u8::from(seq == 0),
         autocontinue: 1,
     });
-    conn.send(&gcs_header(), &item)
+    wire.send(peer, &item)
         .map_err(|e| format!("Error enviando MISSION_ITEM_INT #{seq}: {e}"))?;
-    tx_packets.fetch_add(1, Ordering::Relaxed);
     Ok(())
 }
 
 /// Construye el Snapshot desde TeleState (publicación en el Shared, sin locks vivos).
-fn publish(
-    shared: &Arc<Shared>,
-    tele: &TeleState,
-    tx_packets: &Arc<AtomicU64>,
-    rx_packets: &Arc<AtomicU64>,
-    now: Instant,
-    session_t0: Instant,
-    live: bool,
-) {
+fn publish(shared: &Arc<Shared>, tele: &TeleState, wire: &Wire, now: Instant, session_t0: Instant) {
+    let live = tele.live(now);
     let osd = tele.to_osd(now);
     let batt = tele.batt(now);
     let link_age = tele.link_age_s(now);
@@ -933,43 +1149,56 @@ fn publish(
         keyframe_age_s: None,
     };
     let mode = ApmMode(tele.custom_mode);
-    let status = if live {
+    let status = if let Some(peer) = tele.peer.filter(|_| live) {
         format!(
             "MAVLink sysid {} · modo {} · {}",
-            tele.sysid,
+            peer.system,
             mode.label(),
             if tele.armed { "ARMADO" } else { "desarmado" }
         )
-    } else if tele.autopilot_seen {
+    } else if tele.peer.is_some() {
         "ENLACE PERDIDO: HEARTBEAT no llega".to_string()
     } else {
         "Esperando HEARTBEAT del vehículo…".into()
     };
+    let dry = crate::sync::lock(&shared.controls).dry;
     let mut s = crate::sync::lock(&shared.snapshot);
+    s.dry = dry;
     s.stage = if live { Stage::Live } else { Stage::Connecting };
     s.status_text = status;
     // Autoridad de control: el gate del HUD (control_ready) exige Granted.
-    s.authority = if live { Some(LinkState::Granted) } else { None };
+    s.authority = if live && !dry && osd.is_some() {
+        Some(LinkState::Granted)
+    } else {
+        None
+    };
     s.osd = osd;
     s.osd_age_s = tele
         .pos
         .as_ref()
         .map(|(_, at)| now.duration_since(*at).as_secs_f64());
+    s.gps_age_s = tele
+        .gps
+        .as_ref()
+        .map(|(_, at)| now.duration_since(*at).as_secs_f64());
+    s.battery_age_s = tele
+        .sys
+        .as_ref()
+        .map(|(_, at)| now.duration_since(*at).as_secs_f64());
     s.batt = batt;
     s.home = tele
         .home
-        .filter(|(_, at)| now.duration_since(*at).as_secs_f64() < 60.0)
+        .filter(|(_, at)| live && now.duration_since(*at).as_secs_f64() < 60.0)
         .map(|(h, _)| h);
-    s.tx_packets = tx_packets.load(Ordering::Relaxed);
-    s.rx_packets = rx_packets.load(Ordering::Relaxed);
+    s.tx_packets = wire.tx;
+    s.rx_packets = wire.rx;
     s.link_age_s = link_age;
     s.session_age_s = Some(now.duration_since(session_t0).as_secs_f64());
     s.link_health = Some(link_health);
-    if let Some((_, res, at)) = tele.ack {
-        if now.duration_since(at).as_secs_f64() < 5.0 {
-            s.fc_ack = Some((res as u8, at));
-        }
-    }
+    s.fc_ack = tele
+        .ack
+        .filter(|(_, _, at)| live && now.duration_since(*at).as_secs_f64() < 5.0)
+        .map(|(_, res, at)| (res as u8, at));
 }
 
 // ---------------------------------------------------------------------------
@@ -981,7 +1210,7 @@ mod tests {
     use super::*;
     use crate::session::LogSink;
     use crate::sticks::NullSticks;
-    use std::net::UdpSocket;
+    use std::sync::atomic::AtomicU64;
 
     /// MAVLink usa el mismo gate (y el mismo texto) que el FC MSP.
     #[test]
@@ -1007,6 +1236,425 @@ mod tests {
         let mut cfg = SessionConfig::new(test_log(tag), Arc::new(NullSticks));
         cfg.dry = false;
         cfg
+    }
+
+    fn socket() -> UdpSocket {
+        let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
+        sock.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        sock
+    }
+
+    fn header(system_id: u32, component_id: u8) -> mavlink::MavHeader {
+        mavlink::MavHeader {
+            system_id,
+            component_id,
+            sequence: 3,
+        }
+    }
+
+    fn heartbeat() -> apm::MavMessage {
+        apm::MavMessage::HEARTBEAT(apm::HEARTBEAT_DATA {
+            custom_mode: 2,
+            mavtype: apm::MavType::MAV_TYPE_QUADROTOR,
+            autopilot: apm::MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA,
+            base_mode: apm::MavModeFlag::empty(),
+            system_status: apm::MavState::MAV_STATE_STANDBY,
+            mavlink_version: 3,
+        })
+    }
+
+    fn read_message(socket: &UdpSocket) -> apm::MavMessage {
+        let mut buf = [0; 512];
+        let count = socket.recv(&mut buf).unwrap();
+        MavlinkReader::new(&buf[..count])
+            .read_message(MavlinkVersion::V2)
+            .unwrap()
+            .1
+    }
+
+    #[test]
+    fn udpout_discovers_the_ephemeral_port_with_presence_only() {
+        let remote = socket();
+        remote
+            .set_read_timeout(Some(Duration::from_secs(4)))
+            .unwrap();
+        let endpoint = format!("udpout:{}", remote.local_addr().unwrap());
+        let mut cfg = test_cfg("udpout-probe");
+        cfg.dry = true;
+        let mut session = MavlinkSession::new(endpoint, cfg);
+        session.start();
+
+        // Simular un receptor que pierde el primer anuncio y solo entonces
+        // conoce el puerto al que contestar.
+        let mut buf = [0; 512];
+        let mut first = None;
+        for _ in 0..2 {
+            let (n, src) = remote.recv_from(&mut buf).unwrap();
+            assert_eq!(src, *first.get_or_insert(src));
+            let (h, msg) = MavlinkReader::new(&buf[..n])
+                .read_message::<apm::MavMessage>(MavlinkVersion::V2)
+                .unwrap();
+            assert_eq!(
+                (h.system_id, h.component_id),
+                (u32::from(GCS_SYSID), GCS_COMPONENT)
+            );
+            assert_eq!(msg, gcs_heartbeat());
+            assert_ne!(session.snapshot().stage, Stage::Live);
+        }
+        let dst = first.unwrap();
+        send_raw(&remote, dst, &header(24, 1), &heartbeat());
+        send_raw(
+            &remote,
+            dst,
+            &header(24, 1),
+            &apm::MavMessage::GLOBAL_POSITION_INT(Default::default()),
+        );
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while session.snapshot().osd.is_none() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let snap = session.snapshot();
+        assert_eq!(snap.stage, Stage::Live);
+        assert!(snap.dry && snap.authority.is_none() && snap.osd.is_some());
+        assert_eq!(read_message(&remote), gcs_heartbeat());
+        session.stop();
+    }
+
+    #[test]
+    fn udpout_never_probes_after_loss_or_to_a_broadcast_destination() {
+        for addr in [
+            "udpout:0.0.0.0:14550",
+            "udpout:255.255.255.255:14550",
+            "udpout:224.0.0.1:14550",
+            "udpout:[ff02::1]:14550",
+            "udpout:127.0.0.1:0",
+        ] {
+            assert!(Wire::open(addr).is_err());
+        }
+        let remote = socket();
+        let addr = remote.local_addr().unwrap();
+        let mut wire = Wire::open(&format!("udpout:{addr}")).unwrap();
+        let mut lost = TeleState {
+            peer: Some(Peer {
+                addr,
+                system: 42,
+                component: 1,
+            }),
+            ..Default::default()
+        };
+        wire.receive(&mut lost, |_, _, _| {}).unwrap();
+        assert_eq!(wire.tx, 0);
+        let mut listener = Wire::open("udpin:127.0.0.1:0").unwrap();
+        listener
+            .receive(&mut TeleState::default(), |_, _, _| {})
+            .unwrap();
+        assert_eq!(listener.tx, 0);
+    }
+
+    #[test]
+    fn only_a_valid_heartbeat_pins_the_socket_vehicle_and_component() {
+        let mut wire = Wire::open("udpin:127.0.0.1:0").unwrap();
+        let vehicle = socket();
+        let other = socket();
+        let mut tele = TeleState::default();
+        let hb = heartbeat();
+        let apm::MavMessage::HEARTBEAT(mut gcs) = hb.clone() else {
+            unreachable!()
+        };
+        gcs.mavtype = apm::MavType::MAV_TYPE_GCS;
+        let gcs = apm::MavMessage::HEARTBEAT(gcs);
+        let pos = apm::MavMessage::GLOBAL_POSITION_INT(Default::default());
+        let h = header(42, 17);
+        let t0 = Instant::now();
+        let packet = |wire: &mut Wire,
+                      tele: &mut TeleState,
+                      src: &UdpSocket,
+                      h: mavlink::MavHeader,
+                      msg: &apm::MavMessage,
+                      at: Instant| {
+            let mut frame = Vec::new();
+            mavlink::write_v2_msg(&mut frame, h, msg).unwrap();
+            wire.datagram(tele, src.local_addr().unwrap(), &frame, at, |_, _, _| {});
+        };
+        for bad in [header(0, 1), header(255, 1), header(42, 0)] {
+            packet(&mut wire, &mut tele, &vehicle, bad, &hb, t0);
+        }
+        packet(&mut wire, &mut tele, &vehicle, h, &gcs, t0);
+        packet(&mut wire, &mut tele, &vehicle, h, &pos, t0);
+        packet(&mut wire, &mut tele, &vehicle, h, &hb, t0);
+        assert_eq!(wire.rx, 1);
+        assert!(tele.live(t0) && tele.pos.is_none());
+        let peer = tele.peer.unwrap();
+        assert_eq!(
+            peer,
+            Peer {
+                addr: vehicle.local_addr().unwrap(),
+                system: 42,
+                component: 17
+            }
+        );
+
+        // Other vehicle or component through the router, another socket with
+        // identical IDs, and a GCS heartbeat cannot refresh or reroute the link.
+        for (src, h) in [
+            (&vehicle, header(43, 17)),
+            (&vehicle, header(42, 18)),
+            (&other, h),
+        ] {
+            packet(&mut wire, &mut tele, src, h, &hb, t0);
+            packet(&mut wire, &mut tele, src, h, &pos, t0);
+        }
+        let t1 = t0 + Duration::from_secs(5);
+        packet(&mut wire, &mut tele, &vehicle, h, &gcs, t1);
+        assert_eq!(wire.rx, 1);
+        assert_eq!(tele.peer, Some(peer));
+        assert!(tele.pos.is_none() && !tele.live(t1));
+        wire.send(peer, &gcs).unwrap();
+        assert!(matches!(
+            read_message(&vehicle),
+            apm::MavMessage::HEARTBEAT(_)
+        ));
+
+        // Even fresh position from this vehicle cannot replace its heartbeat.
+        packet(&mut wire, &mut tele, &vehicle, h, &pos, t1);
+        assert!(tele.pos.is_none() && !tele.live(t1));
+        assert!(tele.to_osd(t1).is_none());
+        assert!(!tele.can_upload(t1));
+    }
+
+    #[test]
+    fn mapped_axes_and_commands_address_the_selected_vehicle() {
+        let log = test_log("targets");
+        let sock = socket();
+        let mut wire = Wire::open("udpin:127.0.0.1:0").unwrap();
+        let peer = Peer {
+            addr: sock.local_addr().unwrap(),
+            system: 42,
+            component: 17,
+        };
+        let session = MavlinkSession::new(String::new(), test_cfg("axes"));
+        let mut controls = crate::sync::lock(&session.shared.controls);
+        controls.control_mode = 2;
+        controls.deadzone = 0.0;
+        controls.invert = [false; 4];
+        let raw = [0.3, -0.5, -0.8, 0.4];
+        let data = manual_control(peer, raw, &controls).unwrap();
+        wire.send(peer, &apm::MavMessage::MANUAL_CONTROL(data))
+            .unwrap();
+        let apm::MavMessage::MANUAL_CONTROL(data) = read_message(&sock) else {
+            panic!("expected axes")
+        };
+        assert_eq!(
+            (data.x, data.y, data.z, data.r, data.target),
+            (400, -800, 250, 300, 42)
+        );
+        assert!(manual_control(peer, [f64::NAN; 4], &controls).is_none());
+        controls.dry = true;
+        assert!(manual_control(peer, raw, &controls).is_none());
+        drop(controls);
+
+        let mut tele = TeleState {
+            peer: Some(peer),
+            heartbeat: Some(Instant::now()),
+            ..Default::default()
+        };
+        let mut op = Transaction::begin(Command::Arm, &mut wire, &mut tele, false, &log).unwrap();
+        let apm::MavMessage::COMMAND_LONG(c) = read_message(&sock) else {
+            panic!("expected command")
+        };
+        assert_eq!((c.target_system, c.target_component), (42, 17));
+        let ack = |command, result| {
+            apm::MavMessage::COMMAND_ACK(apm::COMMAND_ACK_DATA { command, result })
+        };
+        let accepted = apm::MavResult::MAV_RESULT_ACCEPTED;
+        let right = ack(c.command, accepted);
+        let wrong = ack(apm::MavCmd::MAV_CMD_NAV_LAND, accepted);
+        let progress = ack(c.command, apm::MavResult::MAV_RESULT_IN_PROGRESS);
+        for (h, m) in [
+            (header(41, 17), &right),
+            (header(42, 16), &right),
+            (header(42, 17), &wrong),
+            (header(42, 17), &progress),
+        ] {
+            let mut frame = Vec::new();
+            mavlink::write_v2_msg(&mut frame, h, m).unwrap();
+            wire.datagram(&mut tele, peer.addr, &frame, Instant::now(), |w, t, m| {
+                assert!(!op.poll(w, t, Some(m), &log))
+            });
+        }
+        assert_eq!(wire.rx, 2);
+        assert!(tele.ack.is_none());
+        let mut extension = [0; 10];
+        extension[8] = 21;
+        assert!(!addressed_to_us(&right, &extension));
+        extension[8] = GCS_SYSID;
+        extension[9] = 42;
+        assert!(!addressed_to_us(&right, &extension));
+        extension[9] = GCS_COMPONENT;
+        assert!(addressed_to_us(&right, &extension));
+        assert!(op.poll(&mut wire, &mut tele, Some(&right), &log));
+        assert_eq!(tele.ack.unwrap().0, c.command);
+        tele.ack = None;
+        ingest(&mut tele, &right, Instant::now());
+        assert!(tele.ack.is_none(), "Unsolicited ack must be ignored");
+        let mut stale = Transaction::Command {
+            peer,
+            cmd: c.command,
+            deadline: Instant::now(),
+        };
+        assert!(stale.poll(&mut wire, &mut tele, Some(&right), &log));
+        assert!(
+            tele.ack.is_none(),
+            "Expired operation must stay unconfirmed"
+        );
+        let mut changed = Transaction::Command {
+            peer,
+            cmd: c.command,
+            deadline: Instant::now() + Duration::from_secs(2),
+        };
+        tele.peer = Some(Peer { system: 7, ..peer });
+        assert!(changed.poll(&mut wire, &mut tele, Some(&right), &log));
+        assert!(
+            tele.ack.is_none(),
+            "Changed vehicle must invalidate previous operation"
+        );
+    }
+
+    fn waypoint() -> crate::mission_plan::Waypoint {
+        crate::mission_plan::Waypoint {
+            lat: 40.41,
+            lon: -3.70,
+            alt_m: 30.,
+            hold_s: 0.,
+            photo: false,
+        }
+    }
+
+    #[test]
+    fn upload_requires_an_ordered_exchange_and_stays_on_the_ground() {
+        let sock = socket();
+        let mut wire = Wire::open("udpin:127.0.0.1:0").unwrap();
+        let peer = Peer {
+            addr: sock.local_addr().unwrap(),
+            system: 23,
+            component: 1,
+        };
+        let mut tele = TeleState {
+            peer: Some(peer),
+            ..Default::default()
+        };
+        let log = test_log("upload-sequence");
+        let now = Instant::now();
+        ingest(&mut tele, &heartbeat(), now);
+        assert!(!tele.can_upload(now));
+        ingest(
+            &mut tele,
+            &apm::MavMessage::GLOBAL_POSITION_INT(Default::default()),
+            now,
+        );
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let mut op = Transaction::begin(
+            Command::UploadMission(vec![waypoint(); 2], tx),
+            &mut wire,
+            &mut tele,
+            true,
+            &log,
+        )
+        .unwrap();
+        let apm::MavMessage::MISSION_COUNT(count) = read_message(&sock) else {
+            panic!("mission count")
+        };
+        assert_eq!(
+            (count.target_system, count.target_component, count.count),
+            (23, 1, 2)
+        );
+        let req = |seq, target_system, target_component| {
+            apm::MavMessage::MISSION_REQUEST_INT(apm::MISSION_REQUEST_INT_DATA {
+                seq,
+                target_system,
+                target_component,
+            })
+        };
+        let ack = apm::MavMessage::MISSION_ACK(apm::MISSION_ACK_DATA {
+            target_system: GCS_SYSID,
+            target_component: 0,
+            mavtype: apm::MavMissionResult::MAV_MISSION_ACCEPTED,
+        });
+        assert!(!addressed_to_us(&req(0, 21, 0), &[]));
+        assert!(!addressed_to_us(&req(0, GCS_SYSID, 12), &[]));
+        assert!(!addressed_to_us(
+            &req(0, GCS_SYSID, 0),
+            &[0, 0, GCS_SYSID, 0, 1]
+        ));
+        assert!(!addressed_to_us(&ack, &[GCS_SYSID, 0, 0, 2]));
+        assert!(!op.poll(&mut wire, &mut tele, Some(&ack), &log));
+        assert!(!op.poll(&mut wire, &mut tele, Some(&req(1, GCS_SYSID, 0)), &log));
+        assert_eq!(wire.tx, 1);
+        for seq in [0, 0, 1] {
+            assert!(!op.poll(&mut wire, &mut tele, Some(&req(seq, GCS_SYSID, 0)), &log));
+            let apm::MavMessage::MISSION_ITEM_INT(item) = read_message(&sock) else {
+                panic!("requested item")
+            };
+            assert_eq!(
+                (item.target_system, item.target_component, item.seq),
+                (23, 1, seq)
+            );
+            if seq == 0 {
+                assert!(!op.poll(&mut wire, &mut tele, Some(&ack), &log));
+            }
+        }
+        assert!(rx.try_recv().is_err());
+        tele.armed = true;
+        assert!(op.poll(&mut wire, &mut tele, Some(&ack), &log));
+        assert!(rx.try_recv().unwrap().is_err());
+    }
+
+    #[test]
+    fn upload_rejects_non_finite_or_invalid_coordinates_before_transmission() {
+        for wp in [
+            crate::mission_plan::Waypoint {
+                lat: f64::NAN,
+                ..waypoint()
+            },
+            crate::mission_plan::Waypoint {
+                lon: 190.,
+                ..waypoint()
+            },
+            crate::mission_plan::Waypoint {
+                alt_m: f64::MAX,
+                ..waypoint()
+            },
+            crate::mission_plan::Waypoint {
+                hold_s: -1.,
+                ..waypoint()
+            },
+        ] {
+            assert!(validate_upload(&[wp]).is_err());
+        }
+    }
+
+    #[test]
+    fn stop_interrupts_an_unanswered_upload() {
+        let vehicle = MockVehicle::spawn_with(false, false);
+        let mut cfg = test_cfg("cancel-upload");
+        cfg.dry = true;
+        let mut s = MavlinkSession::new(vehicle.endpoint(), cfg);
+        s.start();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while s.snapshot().osd.is_none() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let rx = s.upload_mission(&[waypoint()]).unwrap();
+        while s.snapshot().tx_packets == 0 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(s.snapshot().tx_packets > 0);
+        let start = Instant::now();
+        s.stop();
+        assert!(start.elapsed() < Duration::from_secs(2));
+        assert!(rx.try_recv().is_err());
+        assert!(s.snapshot().osd.is_none());
+        assert!(s.snapshot().dry);
     }
 
     #[derive(Default)]
@@ -1340,6 +1988,9 @@ mod tests {
         assert!(!session.request_takeoff());
         // Incluso si se saltara la UI, el transmisor debe rechazar la orden.
         session.push(Command::Arm);
+        session.push(Command::Disarm);
+        session.push(Command::Land);
+        assert!(snap.authority.is_none());
         let before = seen.heartbeats.load(Ordering::SeqCst);
         while seen.heartbeats.load(Ordering::SeqCst) == before && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(50));

@@ -6,6 +6,10 @@
 
 El vehículo simulado de las pruebas de MAVLink intercambia mensajes por UDP local. Las pruebas verifican la telemetría, las respuestas a órdenes, la transferencia de misiones en tierra y el cierre de sesión. En modo SEGURO el simulador debe recibir mensajes de presencia sin recibir ejes de mando ni peticiones de armado. Una prueba independiente comprueba que las peticiones de armado del controlador respeten las comprobaciones del autopiloto.
 
+En la versión de desarrollo, el primer mensaje de presencia válido de un vehículo fija dirección IP, puerto, sistema y componente para esa sesión UDP. Las pruebas mezclan emisores locales, telemetría y respuestas ajenas, simulan una pérdida y comprueban el cierre durante una transferencia. Tras perder la baliza se descartan las muestras y las operaciones pendientes. La sesión mantiene la identidad elegida y vuelve a modo seguro. En `udpout` se usa una baliza de la estación para anunciar el puerto local al destino configurado.
+
+Este filtro no autentica al emisor. Una respuesta clásica sin identificador de transacción puede ser ambigua si se repite la misma operación. Una transferencia aceptada tampoco demuestra que el vehículo haya ejecutado la misión.
+
 Estas pruebas no validan ArduPilot SITL, PX4 ni un autopiloto físico. El banco de CRSF se ejecuta en macOS y Linux. Consulta los [drivers y límites de cada conexión](DRIVERS.md).
 
 ## Ejecución local
