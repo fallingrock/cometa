@@ -45,7 +45,7 @@ pub fn history(app: &mut CometaApp, ui: &mut Ui) {
                     app.missions.page = crate::atlas_ui::Page::Map;
                 }
                 if widgets::pill_button(ui, "Actualizar", Kind::Ghost, true).clicked() {
-                    app.missions.refresh = true;
+                    app.missions.refresh_history();
                 }
             });
         });
@@ -120,7 +120,7 @@ fn master(app: &mut CometaApp, ui: &mut Ui) {
         widgets::text_field(ui, &mut app.mission_query, "Buscar misión…", query_w)
             .on_hover_text(t("Filtra por fecha o fuente"));
         if widgets::pill_button(ui, "Actualizar", Kind::Ghost, true).clicked() {
-            app.missions.refresh = true;
+            app.missions.refresh_history();
         }
     });
     let query = app.mission_query.to_lowercase();
@@ -361,7 +361,7 @@ fn detail(app: &mut CometaApp, ui: &mut Ui) {
                         .clicked()
                 {
                     // El informe se compone en el hilo del Journal: nunca bloquea.
-                    app.journal.export((*m).clone());
+                    app.journal.export((*m).clone(), app.missions.selection);
                 }
                 // Informe ya generado de esta misión.
                 if let Some(dir) = selected_report(&app.missions).map(Path::to_owned) {

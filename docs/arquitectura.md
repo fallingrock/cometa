@@ -213,7 +213,7 @@ Ejecuta `cargo test --workspace --locked` para comprobar los dos paquetes. El n�
 | `crates/core/tests/video_reassembly.rs` | Reensamblado de vídeo (11) |
 | `crates/core/tests/crsf_sim.rs` | Módulo CRSF simulado sobre un `socketpair` (5); solo `cfg(unix)`, no corre en el CI de Windows |
 | `crates/core/tests/forest_almoster.rs` | Análisis forestal de extremo a extremo (1) |
-| `crates/cometa/tests/cli_e2e.rs` | CLI, códigos de salida y que la clave Wi-Fi no aparece en el registro (4) |
+| `crates/cometa/tests/cli_e2e.rs` | CLI, acceso al perfil, cierre del proceso de prueba y exclusión de la clave Wi-Fi del registro. La contención del bloqueo se prueba con dos procesos en Unix y con un mutex de prueba en Windows. |
 | `crates/cometa/tests/design_tokens.rs`, `ui_density.rs` | Tokens de diseño y densidad de la UI (5 y 2) |
 | `cometa --firefight` | Banco de failsafes (5 casos), también dentro de `cargo test` |
 

@@ -1,7 +1,7 @@
 //! Export one MP4's telemetry, on that track's presentation clock.
 use super::{review::STALE_MS, share, Mission, Sample};
 use crate::i18n::t;
-use cometa_core::mp4_reader::probe_duration_s;
+use cometa_core::mp4_reader::{indexed_video_pts_s, last_video_pts_s, probe_duration_s};
 use std::fmt::Write;
 
 const BAD_TRACK: &str = "No se puede leer esta grabación";
@@ -12,6 +12,13 @@ const MAX_BYTES: usize = 32 * 1024 * 1024;
 // Same tolerance for subtracting Unix timestamps as the player and review.
 const EPS_S: f64 = 0.000_001;
 pub(super) const MAX_DURATION_S: f64 = 360_000.;
+
+#[derive(Default)]
+struct FrameTiming {
+    missing_ms: Vec<u64>,
+    last_ms: Option<u64>,
+    verified_tail: bool,
+}
 
 pub(super) fn srt(m: &Mission, clip_index: usize, hud: bool) -> Result<String, &'static str> {
     let clip = m.videos.get(clip_index).ok_or(BAD_TRACK)?;
@@ -39,11 +46,26 @@ pub(super) fn srt(m: &Mission, clip_index: usize, hud: bool) -> Result<String, &
     } else {
         &m.samples
     };
-    let output = render(
+    // Both views share the JSONL but can end on different images. Use the
+    // selected MP4 only. Never shorten an independent journal to its last PTS.
+    let mut timing = FrameTiming::default();
+    if !clip.frame_samples().is_empty() {
+        timing.missing_ms = indexed_video_pts_s(&track.path)
+            .into_iter()
+            .filter(|&pts| clip.frame_data(pts).is_none())
+            .map(|pts| (pts * 1000.).round() as u64)
+            .collect();
+        if let Some(last) = last_video_pts_s(&track.path) {
+            timing.last_ms = Some((last * 1000.).round() as u64);
+            timing.verified_tail = duration - last <= clip.tail_limit() + EPS_S;
+        }
+    }
+    let output = render_track(
         clip.frame_samples(),
         mission,
         m.first() + clip.offset,
         duration,
+        timing,
     );
     if !track.is_current() {
         return Err(CHANGED);
@@ -129,11 +151,12 @@ fn cues(rows: &[Sample], origin: f64, duration: u64) -> impl Iterator<Item = Cue
     })
 }
 
-fn render(
+fn render_track(
     frames: &[Sample],
     mission: &[Sample],
     origin: f64,
     duration: f64,
+    timing: FrameTiming,
 ) -> Result<String, &'static str> {
     // Two-digit hours. Work is proportional to recorded samples, never to an
     // unchecked declared duration. Do not round the last cue past the MP4.
@@ -141,7 +164,26 @@ fn render(
         return Err(BAD_TRACK);
     }
     let duration = (duration * 1000.).floor() as u64;
-    let mut video = cues(frames, 0., duration).peekable();
+    let mut missing = timing.missing_ms.into_iter().peekable();
+    let mut video = cues(frames, 0., duration)
+        .take_while(|cue| timing.last_ms.is_none_or(|last| cue.start <= last))
+        .map(|mut cue| {
+            while missing.peek().is_some_and(|&pts| pts <= cue.start) {
+                missing.next();
+            }
+            if let Some(last) = timing.last_ms {
+                if cue.start == last && timing.verified_tail {
+                    cue.end = duration;
+                } else if cue.start < last {
+                    cue.end = cue.end.min(last);
+                }
+            }
+            if let Some(&next) = missing.peek() {
+                cue.end = cue.end.min(next);
+            }
+            cue
+        })
+        .peekable();
     let mut fallback = cues(mission, origin, duration).peekable();
     let fields = [
         (t("Altitud"), 1, "m"),
@@ -233,6 +275,10 @@ fn render(
             if cue.start == previous.end
                 && is_frame == *from_frame
                 && cue.end - previous.start <= 1000
+                // Keep complete one-second groups stable. In a short final
+                // group, don't let an earlier value mask the final change.
+                && !(is_frame && timing.last_ms == Some(cue.start)
+                    && cue.end - previous.start < 1000 && previous.values != cue.values)
                 && previous.values[3].is_some_and(|age| age > STALE_MS)
                     == cue.values[3].is_some_and(|age| age > STALE_MS)
                 && previous.values.map(|v| v.is_some()) == cue.values.map(|v| v.is_some())
@@ -257,6 +303,15 @@ mod tests {
     use super::*;
     use cometa_core::mp4::Writer;
     use std::fs;
+
+    fn render(
+        frames: &[Sample],
+        mission: &[Sample],
+        origin: f64,
+        duration: f64,
+    ) -> Result<String, &'static str> {
+        render_track(frames, mission, origin, duration, FrameTiming::default())
+    }
 
     fn sample(time: f64, altitude: f64) -> Sample {
         Sample {
@@ -409,6 +464,12 @@ mod tests {
         let output = render(&frames, &[], 0., 30.).unwrap();
         assert_eq!(output.matches("-->").count(), 30);
         assert!(output.contains("00:00:29,000 --> 00:00:30,000"));
+        let timing = FrameTiming {
+            last_ms: Some(29_967),
+            verified_tail: true,
+            ..Default::default()
+        };
+        assert_eq!(render_track(&frames, &[], 0., 30., timing).unwrap(), output);
         frames[15].battery = Some(88.);
         let changed = render(&frames, &[], 0., 1.).unwrap();
         assert!(changed.contains("00:00:00,500 --> 00:00:00,533"));
@@ -451,6 +512,41 @@ mod tests {
     }
 
     #[test]
+    fn paired_tracks_stop_at_their_own_final_image_even_with_overlapping_tails() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("video-20261012-090115-000");
+        fs::create_dir(&dir).unwrap();
+        // The HUD has another image inside the clean view's final 33 ms.
+        // Duration alone would let that HUD-only reading onto the clean SRT.
+        for (name, ticks) in [
+            ("clean.mp4", &[0, 100, 200][..]),
+            ("hud.mp4", &[0, 100, 200, 217][..]),
+        ] {
+            let mut writer = Writer::new(&dir.join(name), 96, 64).unwrap();
+            for &pts in ticks {
+                writer.append(&[14; 96 * 64 * 3], pts).unwrap();
+            }
+            writer.finish().unwrap();
+        }
+        fs::write(
+            dir.join("timeline.jsonl"),
+            r#"{"pts_ms":0,"altitude_m":15}
+{"pts_ms":100,"altitude_m":15}
+{"pts_ms":200,"altitude_m":22}
+{"pts_ms":217,"altitude_m":37}"#,
+        )
+        .unwrap();
+        let mut m = crate::mission::history(tmp.path()).pop().unwrap();
+        m.attach(tmp.path());
+        let clean = srt(&m, 0, false).unwrap();
+        let hud = srt(&m, 0, true).unwrap();
+        assert!(clean.contains("00:00:00,200 --> 00:00:00,233"), "{clean}");
+        assert!(clean.contains("22.0 m") && !clean.contains("37.0 m"));
+        assert!(hud.contains("00:00:00,217 --> 00:00:00,250"), "{hud}");
+        assert!(hud.contains("37.0 m"));
+    }
+
+    #[test]
     fn selected_mp4_has_its_own_clock_duration_and_required_track() {
         let tmp = tempfile::tempdir().unwrap();
         let csv = tmp.path().join("private.csv");
@@ -480,7 +576,9 @@ mod tests {
         let clean = srt(&m, 0, false).unwrap();
         let hud = srt(&m, 0, true).unwrap();
         for output in [&clean, &hud] {
-            assert!(output.contains("00:00:00,000 --> 00:00:01,000"));
+            // Only the first frame has metadata. No battery value may be
+            // held across the next 29 frames, even on the shorter view.
+            assert!(output.contains("00:00:00,000 --> 00:00:00,033"));
             assert!(output.contains("72 %"));
             assert!(!output.contains("99.0 m") && !output.contains("80.0 m"));
         }

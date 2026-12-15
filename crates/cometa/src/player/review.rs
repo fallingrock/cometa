@@ -89,6 +89,7 @@ struct Reading<'a> {
     age: Option<f64>,
     present: bool,
     timing_only: bool,
+    gap_before: bool,
 }
 
 impl<'a> Reading<'a> {
@@ -110,15 +111,18 @@ impl<'a> Reading<'a> {
             age: row.link_age_ms,
             present,
             timing_only: false,
+            gap_before: false,
         }
     }
 }
 
 fn readings(m: &Mission, spans: Vec<Span>) -> impl Iterator<Item = Reading<'_>> + '_ {
     let standalone = m.standalone.is_some() && !spans.is_empty();
+    let breaks = m.frame_breaks();
+    let duration = m.playback_duration();
     let mut frames = spans
         .into_iter()
-        .flat_map(|span| {
+        .flat_map(move |span| {
             let clip = &m.videos[span.clip];
             let rows = clip.frame_samples();
             let start = rows.partition_point(|s| s.time + clip.offset < span.start);
@@ -128,7 +132,13 @@ fn readings(m: &Mission, spans: Vec<Span>) -> impl Iterator<Item = Reading<'_>> 
             rows[start..end].iter().enumerate().map(move |(i, row)| {
                 let mut item = Reading::new(row, clip.offset + row.time);
                 item.timing_only = !item.present && clip.recovered_without_snapshot(start + i);
-                if Some(row.time) == last && span.end - item.at <= tail + EPS {
+                item.gap_before = breaks.get(start + i) == Some(&true);
+                // A short final interval alone cannot prove that the last
+                // measurement belongs to the last displayed image.
+                if Some(row.time) == last
+                    && span.end - item.at <= tail + EPS
+                    && (span.end < duration - EPS || clip.verified_tail)
+                {
                     item.through = span.end;
                 }
                 item
@@ -322,6 +332,7 @@ impl Review {
         let mut recovered_start = false;
         let mut recovered_end = false;
         for row in rows {
+            blank |= row.gap_before;
             if row.timing_only {
                 // The recorder saw this image but the UI never sampled it.
                 // Never advance coverage or consume a real journal cut.
@@ -795,6 +806,39 @@ mod tests {
         let r = Review::new(&m);
         assert_eq!(r.age_samples, 30 + 9 - 1);
         assert_eq!(r.peak_age_ms, Some(1600.));
+    }
+
+    #[test]
+    fn a_final_frame_can_cover_the_end_without_extending_the_linked_journal() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        record(root, 0, 30, 0.02);
+        let csv = root.join("short.csv");
+        fs::write(&csv, format!("ts,alt_m\n{BASE},5\n{BASE}.100,6\n")).unwrap();
+        let mut m = Mission::csv(&csv).unwrap();
+        m.attach(root);
+        assert_eq!(m.videos.len(), 1);
+        assert!(Review::new(&m).current_event(0.99).is_none());
+        assert!(m.reading_at(0.99).is_none(), "journal ended at 0.100");
+
+        // A sparse last pair suggests a long hold. The MP4 contains another
+        // image at 967 ms, so the 933 ms row cannot cover the end.
+        let path = root.join("video-20261012-090100-000/timeline.jsonl");
+        let rows = fs::read_to_string(&path).unwrap();
+        let keep = rows.lines().take(23).chain(rows.lines().nth(28));
+        fs::write(path, keep.collect::<Vec<_>>().join("\n")).unwrap();
+        m.attach(root);
+        assert_eq!(m.videos.len(), 1);
+        let review = Review::new(&m);
+        assert_eq!(review.current_event(0.99).unwrap().kind, Cause::NoTelemetry);
+
+        // A genuine journal sample at the end can still provide coverage.
+        fs::write(&csv, format!("ts,alt_m\n{BASE},5\n{},6\n", BASE + 1)).unwrap();
+        let mut m = Mission::csv(&csv).unwrap();
+        m.attach(root);
+        assert_eq!(m.videos.len(), 1);
+        assert!(Review::new(&m).current_event(0.99).is_none());
+        assert_eq!(m.reading_at(1.).unwrap().altitude, Some(6.));
     }
 
     #[test]

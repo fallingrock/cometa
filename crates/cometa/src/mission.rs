@@ -458,9 +458,27 @@ pub fn history(root: &Path) -> Vec<Mission> {
 
 enum Action {
     Save(Mission, bool),
-    Export(Mission),
+    Export(Mission, u64),
 }
-type ResultPath = Result<Option<PathBuf>, String>;
+pub struct SavedReport {
+    path: PathBuf,
+    // Automatic journal completion does not come from a history selection.
+    selection: Option<u64>,
+}
+
+impl SavedReport {
+    pub fn apply(self, center: &mut crate::atlas_ui::Center) {
+        // The same CSV can be reopened after its associated media change.
+        // Its report path is identical, but the old snapshot no longer applies.
+        if self.selection.is_some_and(|id| id != center.selection) {
+            return;
+        }
+        center.report = Some(self.path);
+        center.refresh = true;
+    }
+}
+
+type ResultPath = Result<Option<SavedReport>, String>;
 #[derive(Default)]
 pub struct Journal {
     pub live: Option<Mission>,
@@ -510,18 +528,19 @@ impl Journal {
                 for action in rx {
                     let root = cred::flights_dir();
                     let result = (|| -> ResultPath {
-                        let mission = match action {
+                        let (mission, selection) = match action {
                             Action::Save(mut m, finish) => {
                                 m.save(&root)?;
                                 if !finish {
                                     return Ok(None);
                                 }
                                 m.attach(&root);
-                                m
+                                (m, None)
                             }
-                            Action::Export(m) => m,
+                            Action::Export(m, id) => (m, Some(id)),
                         };
-                        crate::report::export(&mission, &root).map(Some)
+                        crate::report::export(&mission, &root)
+                            .map(|path| Some(SavedReport { path, selection }))
                     })();
                     if !matches!(result, Ok(None)) {
                         let _ = done.send(result);
@@ -532,8 +551,8 @@ impl Journal {
         });
         let _ = queue.send(action);
     }
-    pub fn export(&mut self, m: Mission) {
-        self.send(Action::Export(m));
+    pub fn export(&mut self, m: Mission, selection: u64) {
+        self.send(Action::Export(m, selection));
     }
     fn finish(&mut self) {
         self.session = None;
@@ -653,6 +672,26 @@ pub fn tick(app: &mut CometaApp) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn delayed_report_cannot_restore_an_old_link_after_reopening_the_same_csv() {
+        let mut center = crate::atlas_ui::Center::default();
+        let report = |selection| SavedReport {
+            path: PathBuf::from("reports/same-flight"),
+            selection,
+        };
+        let old = center.selection;
+        center.clear_selection();
+        center.refresh = false;
+        report(Some(old)).apply(&mut center);
+        assert!(center.report.is_none() && !center.refresh);
+        report(Some(center.selection)).apply(&mut center);
+        assert_eq!(center.report, Some(PathBuf::from("reports/same-flight")));
+        assert!(center.refresh);
+        center.refresh = false;
+        report(None).apply(&mut center);
+        assert!(center.refresh);
+    }
 
     #[test]
     fn history_recovers_local_files_while_external_csv_attachment_is_read_only() {

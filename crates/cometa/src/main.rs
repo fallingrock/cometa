@@ -121,11 +121,6 @@ fn run() -> i32 {
     install_crash_hook(&config);
     let log = Arc::new(LogSink::new(&config));
     cometa_core::wifi::set_log_sink(log.buffer.clone());
-    // Lector del HID de la Legion (solo Windows): alimenta el aviso de MANDO MUDO.
-    #[cfg(windows)]
-    {
-        let _hid = cometa_core::legion_hid::spawn_reader();
-    }
     log.info(&format!(
         "=== Cometa {} arranque | {} {} | dry={} | udp={}:{} ===",
         cometa_core::VERSION,
@@ -137,6 +132,8 @@ fn run() -> i32 {
     ));
 
     if args.selftest {
+        #[cfg(windows)]
+        let _hid = cometa_core::legion_hid::spawn_reader();
         return selftest();
     }
 
@@ -172,6 +169,56 @@ fn run() -> i32 {
         };
     }
 
+    // También --demo permite volver al inicio con F9, por eso necesita
+    // el mismo bloqueo de instancia antes de poder abrir conexiones.
+    // Tras actualizar, la versión anterior tarda en cerrarse: su apagado espera
+    // hasta 15 s al hilo de Wi-Fi y a los remux pendientes.
+    let after_update = std::env::var_os("COMETA_AFTER_UPDATE").is_some();
+    let mut guard = single_instance::acquire(&config);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(45);
+    while after_update && matches!(guard, Ok(None)) && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        guard = single_instance::acquire(&config);
+    }
+    let _guard = match guard {
+        Ok(Some(g)) => g,
+        Ok(None) => {
+            let msg = "Cometa ya está abierta. Usa la ventana actual o cierra la aplicación antes de volver a abrirla.";
+            log.info(&format!("[app] {msg}"));
+            eprintln!("Cometa: {msg}");
+            if !args.headless && !after_update {
+                i18n::init();
+                let _ = rfd::MessageDialog::new()
+                    .set_title(i18n::t("Cometa ya está abierta"))
+                    .set_description(i18n::t(msg))
+                    .set_level(rfd::MessageLevel::Warning)
+                    .show();
+            }
+            return 3;
+        }
+        Err(err) => {
+            let msg = "No se pudo obtener acceso exclusivo. Cierra otras copias de Cometa y comprueba que puedes escribir en la carpeta de configuración.";
+            log.info(&format!("[app] {msg} ({:?})", err.kind()));
+            i18n::init();
+            let message = i18n::t(msg);
+            eprintln!("Cometa: {message} ({err})");
+            if !args.headless {
+                // La ruta ayuda a reparar permisos. Solo se muestra en el aviso local.
+                let _ = rfd::MessageDialog::new()
+                    .set_title(i18n::t("No se pudo iniciar Cometa"))
+                    .set_description(format!("{message}\n\n{}\n{err}", config.display()))
+                    .set_level(rfd::MessageLevel::Error)
+                    .show();
+            }
+            return 1;
+        }
+    };
+
+    // Lector del HID de la Legion (solo Windows): alimenta el aviso de MANDO MUDO.
+    #[cfg(windows)]
+    {
+        let _hid = cometa_core::legion_hid::spawn_reader();
+    }
     let settings_path = config.join("settings.json");
     let settings = Settings::load(&settings_path);
     if args.sw_decode {
@@ -204,34 +251,6 @@ fn run() -> i32 {
     controller.wake_ap = args.wake_ap;
     controller.record_path = args.record.clone();
 
-    // También --demo permite volver al inicio con F9, por eso necesita
-    // el mismo bloqueo de instancia antes de poder abrir conexiones.
-    // Tras actualizar, la versión anterior tarda en cerrarse: su apagado espera
-    // hasta 15 s al hilo de Wi-Fi y a los remux pendientes.
-    let after_update = std::env::var_os("COMETA_AFTER_UPDATE").is_some();
-    let mut guard = single_instance::acquire(&config);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(45);
-    while after_update && guard.is_none() && std::time::Instant::now() < deadline {
-        std::thread::sleep(std::time::Duration::from_millis(250));
-        guard = single_instance::acquire(&config);
-    }
-    let _guard = match guard {
-        Some(g) => g,
-        None => {
-            let msg = "Cometa ya está abierta. Usa la ventana actual o cierra la aplicación antes de volver a abrirla.";
-            log.info(&format!("[app] {msg}"));
-            eprintln!("Cometa: {msg}");
-            if !args.headless && !after_update {
-                i18n::init();
-                let _ = rfd::MessageDialog::new()
-                    .set_title(i18n::t("Cometa ya está abierta"))
-                    .set_description(i18n::t(msg))
-                    .set_level(rfd::MessageLevel::Warning)
-                    .show();
-            }
-            return 3;
-        }
-    };
     // Updates preserve the command line. A demo launched after a swap
     // must release the previous executable too, before F9 can resume.
     #[cfg(windows)]

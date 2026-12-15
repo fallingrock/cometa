@@ -36,6 +36,8 @@ If you import a copy of a CSV from another folder, History keeps both entries. T
 
 Each folder’s copy gets its own PDF and GeoJSON report. Existing reports stay in place. Moving the CSV to another folder and exporting again creates a new report. To keep the video available, keep its `video-*` folders alongside the CSV.
 
+After copying or removing media, use **Refresh** in History. Cometa checks the selected flight again and keeps the same playback instant when possible. A recording that could belong to two flights stays separate. Generate a new report to see the links for the refreshed selection.
+
 ### Older recordings and missing measurements
 
 A video that starts before the first journal entry can still belong to that journal. Cometa checks the identifiers throughout the recording before linking it. If two different journal IDs occur, find the recording separately in History. An invalid sensor value does not erase the journal ID on that line. If Cometa cannot check the IDs, it keeps the recording separate. Older videos without a timeline or IDs still need a unique time match.
@@ -98,7 +100,8 @@ Open `review-demo/test flight.csv`. The 25-second example has no GPS.
 After `cargo test --workspace --locked`, run `python3 -X utf8 -B scripts/verify_flight_review.py`.
 This needs FFmpeg with libx264 and libx265, plus FFprobe. It generates a temporary flight,
 checks both video tracks, the gap, the private reports and subtitles, and compares decoded
-frames before and after HEVC recovery. It removes the temporary files on exit.
+frames before and after HEVC recovery. It also checks backward seeks in HEVC and fragmented H.264
+against uninterrupted playback and FFprobe timestamps. It removes the temporary files on exit.
 Use `--seconds 300` for ten playback cycles long enough to cross the gap at normal speed.
 
 ---
@@ -140,6 +143,8 @@ La recuperación guarda el flujo original en un MP4 a 30 fps. No repone fotogram
 Al abrir una copia de un CSV desde otra carpeta, Historial conserva las dos entradas. El nombre de la carpeta junto a cada copia permite identificar la que contiene las fotos y grabaciones originales. Si ambas carpetas se llaman igual, se distinguen con un número. Dos CSV idénticos en la misma carpeta siguen compartiendo una entrada.
 
 Cada carpeta tiene su propio informe PDF y GeoJSON. Los informes anteriores se conservan. Si mueves el CSV y vuelves a exportar, se crea un informe nuevo. Para mantener el vídeo disponible, conserva las carpetas `video-*` junto al CSV.
+
+Después de copiar o retirar archivos, pulsa **Actualizar** en Historial. Cometa vuelve a comprobar el vuelo seleccionado y conserva el instante de reproducción si sigue disponible. Si una grabación puede pertenecer a dos vuelos, queda por separado. Genera un informe para ver los enlaces de la selección actualizada.
 
 ### Grabaciones antiguas y lecturas ausentes
 
@@ -203,5 +208,7 @@ Abre `review-demo/test flight.csv`. La sesión dura 25 segundos y carece de GPS.
 Después de `cargo test --workspace --locked`, ejecuta `python3 -X utf8 -B scripts/verify_flight_review.py`.
 Necesitas FFmpeg con libx264 y libx265, además de FFprobe. La prueba genera un vuelo temporal,
 comprueba ambas pistas de vídeo, el corte, la privacidad de los informes y los subtítulos,
-y compara los fotogramas antes y después de recuperar el HEVC. Al terminar borra los archivos de prueba.
+y compara los fotogramas antes y después de recuperar el HEVC. También comprueba los saltos hacia atrás
+en HEVC y H.264 fragmentado contra la reproducción continua y las marcas de FFprobe.
+Al terminar borra los archivos de prueba.
 Usa `--seconds 300` para recorrer el corte a velocidad normal en diez ciclos de reproducción.

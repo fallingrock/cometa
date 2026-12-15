@@ -114,6 +114,7 @@ pub struct Center {
     pub(crate) review: Option<Arc<Review>>,
     loading: Option<JoinHandle<Vec<Mission>>>,
     selecting: Option<JoinHandle<Result<Selection, SelectionFailure>>>,
+    reloading: Option<(Arc<Mission>, f64)>,
     pub photos: Vec<(PathBuf, TextureHandle)>,
     pub message: String,
     pub map: Map,
@@ -143,7 +144,7 @@ impl Center {
         }
     }
     pub fn is_loading(&self) -> bool {
-        self.loading.is_some() || self.selecting.is_some()
+        self.refresh || self.loading.is_some() || self.selecting.is_some()
     }
 
     fn recording(&self) -> Option<&Mission> {
@@ -235,6 +236,7 @@ impl Center {
         self.review = None;
         self.photos.clear();
         self.selecting = None;
+        self.reloading = None;
         self.import_error = false;
         self.stale_csv = false;
         self.stale_recording = None;
@@ -243,6 +245,26 @@ impl Center {
         self.cursor_s = 0.;
         self.charts = Default::default();
     }
+    /// Manual refresh must reconsider media ownership even when journal
+    /// timestamps have not changed. Automatic report completion only needs
+    /// to refresh the list and keeps its newly published links.
+    pub(crate) fn refresh_history(&mut self) {
+        self.refresh = true;
+        self.report = None;
+        if self.following {
+            return;
+        }
+        let previous = self
+            .chosen
+            .take()
+            .map(|m| (m, self.cursor_s))
+            .or_else(|| self.reloading.take());
+        if let Some(previous) = previous {
+            self.clear_selection();
+            self.reloading = Some(previous);
+        }
+    }
+
     pub fn select_csv(&mut self, path: &Path) {
         self.page = Page::Charts;
         self.read_csv(path.to_owned(), None);
@@ -343,6 +365,27 @@ impl Center {
                     .retain(|other| !same_history_entry(other, entry));
                 self.history.insert(0, entry.clone());
             }
+            // A scan already in flight at the click may still return the old
+            // catalogue. Wait for the requested scan. A newer selection or
+            // transition to live has already cleared the reload request.
+            if !self.refresh && self.selecting.is_none() {
+                if let Some((old, cursor)) = self.reloading.take() {
+                    if let Some(latest) = self.history.iter().find(|m| same_history_entry(m, &old))
+                    {
+                        // A replaced standalone must still pass the original
+                        // stamp check before it can inherit a playback cursor.
+                        self.choose(if old.standalone.is_some() {
+                            old.clone()
+                        } else {
+                            latest.clone()
+                        });
+                        self.reloading = Some((old, cursor));
+                    } else if old.csv_path.is_some() {
+                        self.import_error = true;
+                        self.stale_csv = true;
+                    }
+                }
+            }
             if let Some(active) = &self.chosen {
                 if let Some(latest) = self.history.iter().find(|m| {
                     same_history_entry(m, active)
@@ -365,7 +408,14 @@ impl Center {
         }
         if self.selecting.as_ref().is_some_and(|j| j.is_finished()) {
             let result = self.selecting.take().unwrap().join();
+            let reloading = self.reloading.take();
             if let Ok(Ok((m, thumbs, review, moved))) = result {
+                if let Some((old, cursor)) = reloading {
+                    // A newly attached clip can precede the journal. Keep the
+                    // same instant even when the playback origin moves.
+                    self.cursor_s =
+                        (cursor + (old.first() - m.first())).clamp(0., m.playback_duration());
+                }
                 let m = Arc::new(m);
                 if let Some(path) = m.csv_path.as_ref() {
                     let same = |other: &Arc<Mission>| {
@@ -375,12 +425,16 @@ impl Center {
                             })
                     };
                     self.imported.retain(|other| !same(other));
-                    if path.parent() != Some(cred::flights_dir().as_path()) {
+                    let external = path.parent() != Some(cred::flights_dir().as_path());
+                    if external {
                         self.imported.insert(0, m.clone());
                     }
                     let mut listed = false;
-                    self.history.retain(|other| {
+                    self.history.retain_mut(|other| {
                         if other.csv_path.as_ref() == Some(path) && other.id == m.id {
+                            if external {
+                                *other = m.clone();
+                            }
                             listed = true;
                             true
                         } else {
@@ -447,7 +501,7 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) -> bool {
                 && widgets::pill_button(ui, "Actualizar", Kind::Normal, true).clicked()
             {
                 center.page = Page::History;
-                center.refresh = true;
+                center.refresh_history();
             }
         });
     }
@@ -1680,6 +1734,139 @@ mod tests {
         finish(&mut center);
         assert!(center.stale_csv && center.chosen.is_none());
         assert!(center.imported.is_empty() && center.history.is_empty());
+    }
+
+    #[test]
+    fn manual_refresh_rechecks_added_removed_and_ambiguous_media_without_moving_the_cursor() {
+        use std::fs;
+
+        crate::app::isolated_home();
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Sesión 演示");
+        fs::create_dir(&root).unwrap();
+        let csv = root.join("Vuelo ñ.csv");
+        fs::write(&csv, "ts,alt_m\n1791794520,10\n1791794521,11\n").unwrap();
+        let mut center = Center::default();
+        center.select_csv(&csv);
+        finish(&mut center);
+        center.cursor_s = 0.75;
+        assert_eq!(center.review.as_ref().unwrap().readable_clips, 0);
+
+        // The archive scan cannot discover new media beside an imported
+        // CSV. The selection worker must re-read that folder separately.
+        let folder = root.join("video-20261012-090100-000");
+        fs::create_dir(&folder).unwrap();
+        let mut writer = cometa_core::mp4::Writer::new(&folder.join("clean.mp4"), 96, 64).unwrap();
+        writer.append(&[80; 96 * 64 * 3], 0).unwrap();
+        writer.append(&[81; 96 * 64 * 3], 33).unwrap();
+        writer.finish().unwrap();
+        fs::write(
+            folder.join("timeline.jsonl"),
+            r#"{"pts_ms":0,"received_unix_ms":1791794519500,"altitude_m":42}"#,
+        )
+        .unwrap();
+        let photo = chrono::DateTime::from_timestamp_millis(1_791_794_520_500)
+            .unwrap()
+            .with_timezone(&chrono::Local)
+            .format("foto-%Y%m%d-%H%M%S-%3f.png")
+            .to_string();
+        image::RgbImage::new(4, 4).save(root.join(photo)).unwrap();
+        center.report = Some(tmp.path().join("old-report"));
+        let revision = center.selection;
+        center.refresh_history();
+        assert_ne!(center.selection, revision);
+        assert!(center.chosen.is_none() && center.review.is_none() && center.report.is_none());
+        finish(&mut center);
+        assert_eq!(center.cursor_s, 1.25);
+        assert_eq!(center.review.as_ref().unwrap().readable_clips, 1);
+        assert_eq!(center.photos.len(), 1);
+        assert_eq!(center.imported[0].videos.len(), 1);
+
+        // Same end timestamp, but neither file can own the media uniquely.
+        let overlap = root.join("Otro.CSV");
+        fs::write(&overlap, "ts,alt_m\n1791794520,9\n1791794521,8\n").unwrap();
+        // Also scan this directory as History, without changing the shared
+        // profile. The ambiguous MP4 must stay accessible independently.
+        let refresh_archive = |center: &mut Center| {
+            let archive = root.clone();
+            center.refresh_history();
+            center.refresh = false;
+            center.loading = Some(std::thread::spawn(move || mission::history(&archive)));
+            finish(center);
+        };
+        refresh_archive(&mut center);
+        assert_eq!(center.cursor_s, 0.75);
+        assert!(center.photos.is_empty());
+        assert_eq!(center.review.as_ref().unwrap().readable_clips, 0);
+        let active = center.chosen.as_ref().unwrap();
+        assert!(active.videos.is_empty() && active.photos.is_empty());
+        assert_eq!(center.history.len(), 3);
+        assert_eq!(
+            center
+                .history
+                .iter()
+                .filter(|m| m.standalone.is_some())
+                .count(),
+            1
+        );
+        let listed = center
+            .history
+            .iter()
+            .find(|m| same_history_entry(m, active))
+            .unwrap();
+        assert!(listed.videos.is_empty() && listed.photos.is_empty());
+        assert_eq!(center.imported.len(), 1);
+        assert!(center.imported[0].videos.is_empty());
+
+        fs::remove_file(overlap).unwrap();
+        refresh_archive(&mut center);
+        assert_eq!(center.history.len(), 1);
+        assert!(center.history[0].standalone.is_none());
+        assert_eq!(center.cursor_s, 1.25);
+        assert_eq!(center.review.as_ref().unwrap().readable_clips, 1);
+        assert_eq!(center.photos.len(), 1);
+        fs::remove_dir_all(folder).unwrap();
+        center.cursor_s = 0.1;
+        center.refresh_history();
+        finish(&mut center);
+        assert_eq!(center.cursor_s, 0.);
+        assert!(center.chosen.as_ref().unwrap().videos.is_empty());
+        assert_eq!(center.photos.len(), 1);
+
+        fs::remove_file(csv).unwrap();
+        center.refresh_history();
+        finish(&mut center);
+        assert!(center.stale_csv && center.imported.is_empty());
+        assert!(center.chosen.is_none() && center.review.is_none() && center.photos.is_empty());
+    }
+
+    #[test]
+    fn manual_refresh_never_overrides_a_newer_selection_or_live_following() {
+        crate::app::isolated_home();
+        let dir = tempfile::tempdir().unwrap();
+        let first = dir.path().join("primero.csv");
+        let next = dir.path().join("segundo.csv");
+        std::fs::write(&first, "ts,alt_m\n0,1\n2,2").unwrap();
+        std::fs::write(&next, "ts,alt_m\n0,88\n1,89").unwrap();
+        let mut center = Center::default();
+        center.select_csv(&first);
+        finish(&mut center);
+        center.cursor_s = 1.5;
+        center.refresh_history();
+        center.poll(&egui::Context::default());
+        center.select_csv(&next);
+        finish(&mut center);
+        assert_eq!(
+            center.chosen.as_ref().unwrap().csv_path.as_ref(),
+            Some(&next)
+        );
+        assert_eq!(center.cursor_s, 0.);
+        center.refresh_history();
+        center.clear_selection();
+        center.following = true;
+        finish(&mut center);
+        assert!(center.following && center.chosen.is_none());
+        assert!(center.review.is_none() && center.reloading.is_none());
     }
 
     #[test]

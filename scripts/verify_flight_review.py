@@ -17,6 +17,7 @@ TESTS = (
     "controller::tests::recording_remux_writes_real_mp4_once",
     "player::share::tests::export_fixture",
     "player::tests::external_b_frame_fixture",
+    "player::tests::reverse_seek_matches_continuous_playback",
     "player::tests::review_soak",
     "recovery::tests::recover_closed_hevc_via_the_offline_worker",
 )
@@ -53,6 +54,37 @@ def check_movies(folder):
                 and (stream["width"], stream["height"]) == (640, 360) and len(frames) == 300
                 and any(f["pict_type"] == "B" for f in frames),
                 f"{movie.name} must exercise 640x360 H.264 with B frames at 30 fps")
+
+
+def seek_movies(folder):
+    """Two tiny clips where keyframe decode order differs from display order."""
+    folder.mkdir()
+    source = ["-f", "lavfi", "-i", "testsrc2=s=160x96:r=30:d=10"]
+
+    def encode(*args):
+        subprocess.run(["ffmpeg", "-v", "error", *args], check=True, timeout=90)
+
+    encode(*source, "-c:v", "libx265", "-g", "60", "-bf", "3",
+           "-x265-params", "log-level=error:pools=2:open-gop=1", str(folder / "hevc.mp4"))
+    encode(*source, "-c:v", "libx264", "-g", "60", "-bf", "3", "-vf",
+           "select='not(mod(n,2))+between(t,3,5)+between(t,6,9)'", "-fps_mode", "vfr",
+           str(folder / "variable.mp4"))
+    encode("-i", str(folder / "variable.mp4"), "-c", "copy", "-movflags",
+           "+empty_moov+frag_keyframe", str(folder / "fragmented.mp4"))
+    for name in ("hevc", "fragmented"):
+        info = probe(folder / f"{name}.mp4",
+                     "stream=start_pts,time_base:frame=best_effort_timestamp,pict_type,key_frame")
+        stream, frames = info["streams"][0], info["frames"]
+        num, den = map(int, stream["time_base"].split("/"))
+        pts = [(f["best_effort_timestamp"] - stream["start_pts"]) * num / den for f in frames]
+        require(200 <= len(pts) <= 300 and pts[0] == 0 and all(a < b for a, b in zip(pts, pts[1:]))
+                and sum(f["key_frame"] for f in frames) >= 3
+                and any(f["pict_type"] == "B" for f in frames),
+                f"{name} must exercise multiple groups of reordered pictures")
+        if name == "fragmented":
+            require(any(b - a > 0.06 for a, b in zip(pts, pts[1:])) and stream["start_pts"] > 0,
+                    "Expected variable cadence and a nonzero presentation origin")
+        (folder / f"{name}.json").write_text(json.dumps(pts), encoding="utf-8")
 
 
 def check_subtitles(path, offset):
@@ -114,7 +146,7 @@ def run_tests(env, seconds):
     result.check_returncode()
     # Rust returns success for zero tests if a test was renamed or disabled.
     passed = re.findall(r"^test (\S+) \.\.\. ok$", result.stdout, re.MULTILINE)
-    require(sorted(passed) == sorted(TESTS), "Not all five offline tests ran")
+    require(sorted(passed) == sorted(TESTS), f"Expected all {len(TESTS)} offline tests, got {passed}")
 
 
 def verify(work, seconds):
@@ -135,12 +167,13 @@ def verify(work, seconds):
                COMETA_SOAK_SECONDS=str(seconds))
     subprocess.run([sys.executable, "-X", "utf8", "scripts/replay-fixture.py", str(folder)],
                    check=True, cwd=ROOT, env=env, timeout=120, stdout=subprocess.DEVNULL)
+    seek_movies(work / "seek")
     original = sources(folder)
     check_movies(folder)
     run_tests(env, seconds)
     require(sources(folder) == original, "Review modified the original mission")
     check_exports(out)
-    print("Verified 4 MP4s, 1 video gap, 26 readings, 20 subtitle cues and HEVC recovery.")
+    print("Verified 4 MP4s, 1 video gap, 26 readings, 20 subtitle cues, reverse seeks on two clips and HEVC recovery.")
 
 
 if __name__ == "__main__":

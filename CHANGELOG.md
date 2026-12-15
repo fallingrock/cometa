@@ -2,6 +2,17 @@
 
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.0.4.
 
+## [1.1.0-alpha.18] — Unreleased
+
+### Playback, flight history and startup
+
+- Restore the correct picture when seeking backwards near a keyframe in HEVC and fragmented H.264 recordings.
+- Refresh the selected flight’s videos and photos when you refresh History. Keep your place and hide links to reports from the previous selection.
+- Keep a missing frame reading separate from its neighbours, including measurements just one millisecond apart. Stop captions at a confirmed gap on the selected track.
+- Explain when Cometa cannot access its profile or obtain the startup lock. Windows test runs now close only their own child process.
+
+**En español** · El reproductor recupera la imagen correcta al retroceder cerca de un fotograma clave. Al actualizar el Historial, Cometa conserva el instante seleccionado y comprueba de nuevo los vídeos y las fotos del vuelo. Los subtítulos respetan los cortes confirmados de telemetría de cada pista. Al arrancar, Cometa distingue un error de acceso al perfil de otra instancia abierta.
+
 ## [1.1.0-alpha.17] — Unreleased
 
 ### Flight history and exports

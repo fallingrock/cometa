@@ -247,22 +247,36 @@ impl VideoReader {
         }
     }
 
-    pub fn frame_at(&mut self, time: f64) -> Result<VideoFrame, String> {
-        if !(0.0..self.track.duration).contains(&time) {
-            return Err(NO_FRAME.into());
-        }
-        let prev = self.current.as_ref().map_or(0., |f| f.pts);
-        if time + EPS < prev || time > prev + 1. {
-            self.seek(time)?;
-        }
+    fn advance_to(&mut self, time: f64) -> Result<(), String> {
         loop {
             if self.next.is_none() {
                 self.next = self.read()?;
             }
             if self.next.as_ref().is_none_or(|f| f.pts > time + EPS) {
-                break;
+                return Ok(());
             }
             self.current = self.next.take();
+        }
+    }
+
+    pub fn frame_at(&mut self, time: f64) -> Result<VideoFrame, String> {
+        if !(0.0..self.track.duration).contains(&time) {
+            return Err(NO_FRAME.into());
+        }
+        let prev = self.current.as_ref().map_or(0., |f| f.pts);
+        let jumped = time + EPS < prev || time > prev + 1.;
+        if jumped {
+            self.seek(time)?;
+        }
+        self.advance_to(time)?;
+        // A fragment index or open GOP may land on a key packet whose DTS
+        // precedes the target but whose first displayable frame is later.
+        // Retry once from an earlier keyframe. Never substitute a future
+        // image or relax the stale-frame limit for a genuine gap.
+        if jumped && self.current.is_none() && time > 0. {
+            let preroll = (16. * self.track.frame_period).clamp(0.5, 2.);
+            self.seek((time - preroll).max(0.))?;
+            self.advance_to(time)?;
         }
         let timed = self.current.as_ref().ok_or(NO_FRAME)?;
         if time - timed.pts > (self.track.frame_period * 2.).clamp(0.5, 2.) {

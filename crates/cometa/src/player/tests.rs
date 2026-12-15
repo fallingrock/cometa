@@ -197,7 +197,13 @@ fn final_stop_holds_the_last_image_and_offers_subtitles_on_the_actual_track() {
     assert_eq!(p.reading(&m, at).0.unwrap().battery, Some(81.));
     let (index, hud) = inspector::subtitle_track(&m, at, p.hud).unwrap();
     assert_eq!((index, hud), (0, false));
-    assert!(subtitles::srt(&m, index, hud).is_ok());
+    let captions = subtitles::srt(&m, index, hud).unwrap();
+    assert!(
+        captions.contains("00:00:03,917 --> 00:00:03,950"),
+        "{captions}"
+    );
+    assert!(captions.contains("81 %"));
+    assert!(Review::new(&m).current_event(end - 0.02).is_none());
     p.suspend();
     for cursor in [end - 0.02, end] {
         let reading = m
@@ -212,8 +218,48 @@ fn final_stop_holds_the_last_image_and_offers_subtitles_on_the_actual_track() {
     let path = folder.join("timeline.jsonl");
     let rows = fs::read_to_string(&path).unwrap();
     fs::write(&path, rows.lines().take(4).collect::<Vec<_>>().join("\n")).unwrap();
+    // Reopen History. Attaching the old selection would simply reject the
+    // changed file, leaving an empty session and a vacuous missing-row check.
+    let mut m = history(dir.path()).pop().unwrap();
     m.attach(dir.path());
+    assert_eq!(m.videos.len(), 1);
+    assert_eq!(m.samples.len(), 4);
+    assert_eq!(m.playback_duration(), end);
+    assert_eq!(m.reading_at(3.9).unwrap().battery, Some(82.));
     assert!(m.reading_at(end).is_none());
+    let review = Review::new(&m);
+    assert_eq!(
+        review.current_event(end - 0.02).unwrap().kind,
+        review::Cause::NoTelemetry
+    );
+    let json = serde_json::to_value(&review).unwrap();
+    assert_eq!(json["events"][0]["kind"], "no_telemetry");
+    let captions = subtitles::srt(&m, 0, false).unwrap();
+    assert!(
+        captions.contains("00:00:03,900 --> 00:00:03,917"),
+        "{captions}"
+    );
+    assert!(!captions.contains("00:00:03,950"));
+
+    // Consecutive recorder PTS can differ by one millisecond. Remove
+    // the second row, leaving the first intact as a negative control.
+    let mut lines: Vec<_> = rows.lines().collect();
+    lines.remove(1);
+    fs::write(&path, lines.join("\n")).unwrap();
+    let mut m = history(dir.path()).pop().unwrap();
+    m.attach(dir.path());
+    assert_eq!(m.videos[0].frame_data(0.).unwrap().battery, Some(98.));
+    assert!(m.videos[0].frame_data(0.001).is_none());
+    assert!(m.reading_at(0.001).is_none());
+    assert_eq!(
+        Review::new(&m).current_event(0.001).unwrap().kind,
+        review::Cause::NoTelemetry
+    );
+    let captions = subtitles::srt(&m, 0, false).unwrap();
+    assert!(
+        captions.contains("00:00:00,000 --> 00:00:00,001"),
+        "{captions}"
+    );
 }
 
 #[test]
@@ -523,6 +569,15 @@ fn no_csv_and_late_first_sample_never_shift_values_to_the_start() {
     let first = p.reading(&m, 1.).0;
     p.shown_pts = Some(2.);
     let missing_frame = p.reading(&m, 2.).0;
+    let captions = subtitles::srt(&m, 0, false).unwrap();
+    assert!(
+        captions.contains("00:00:01,000 --> 00:00:01,033"),
+        "{captions}"
+    );
+    assert_eq!(
+        Review::new(&m).current_event(2.).unwrap().kind,
+        review::Cause::NoTelemetry
+    );
     fs::remove_dir_all(dir).unwrap();
     assert!(
         start.is_none(),
@@ -599,6 +654,51 @@ fn external_b_frame_fixture() {
     let mut m = Mission::csv(&path).unwrap();
     m.attach(path.parent().unwrap());
     check_recordings(&m);
+}
+
+#[test]
+#[ignore = "Use scripts/verify_flight_review.py for HEVC and fragmented H.264"]
+fn reverse_seek_matches_continuous_playback() {
+    let csv = PathBuf::from(std::env::var_os("COMETA_REPLAY").unwrap());
+    let dir = csv.parent().unwrap().parent().unwrap().join("seek");
+    for name in ["hevc", "fragmented"] {
+        let path = dir.join(format!("{name}.mp4"));
+        // FFprobe's decoded presentation clock is independent of our seek index.
+        let times: Vec<f64> =
+            serde_json::from_slice(&fs::read(path.with_extension("json")).unwrap()).unwrap();
+        assert!((200..=300).contains(&times.len()));
+        let mut reader = VideoReader::open(&path).unwrap();
+        let reference: Vec<_> = times
+            .iter()
+            .map(|&at| {
+                let frame = reader.frame_at(at).unwrap();
+                assert!((frame.time_s - at).abs() < 1e-6);
+                frame.rgb
+            })
+            .collect();
+        // Alternate exact boundaries and the instant just before them. The
+        // key packet may already be decodable while the previous frame is due.
+        for i in (0..times.len()).rev() {
+            for (at, expected) in [(times[i], i), (times[i] - 0.0002, i.saturating_sub(1))] {
+                if at < 0. {
+                    continue;
+                }
+                let frame = reader
+                    .frame_at(at)
+                    .unwrap_or_else(|e| panic!("{name} at {at}: {e}"));
+                assert!(
+                    (frame.time_s - times[expected]).abs() < 1e-6,
+                    "{name} at {at}"
+                );
+                assert!(
+                    frame.rgb == reference[expected],
+                    "{name} RGB mismatch at {at}"
+                );
+            }
+        }
+        assert!(reader.frame_at(-0.1).is_err());
+        assert!(reader.frame_at(11.).is_err());
+    }
 }
 
 /// Run against the same paired recording on Windows and macOS without a

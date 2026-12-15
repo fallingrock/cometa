@@ -961,9 +961,8 @@ impl CometaApp {
         crate::minimap::track(self);
         if let Some(result) = self.journal.poll() {
             match result {
-                Ok(Some(path)) => {
-                    self.missions.report = Some(path);
-                    self.missions.refresh = true;
+                Ok(Some(report)) => {
+                    report.apply(&mut self.missions);
                     self.toast("Informe PDF y GeoJSON guardados", Tone::Info);
                 }
                 Ok(None) => {}

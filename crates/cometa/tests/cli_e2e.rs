@@ -1,6 +1,6 @@
 use std::net::{SocketAddr, UdpSocket};
-use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -12,37 +12,22 @@ fn bin() -> &'static str {
     env!("CARGO_BIN_EXE_cometa")
 }
 
-fn tmp_home(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!(
-        "cometa-bin-e2e-{tag}-{}-{:?}",
-        std::process::id(),
-        std::thread::current().id()
-    ));
-    std::fs::create_dir_all(&d).unwrap();
-    d
+fn isolated_command(home: &Path) -> Command {
+    let mut command = Command::new(bin());
+    command
+        .env("COMETA_HOME", home)
+        .env("COMETA_FLIGHTS", home.join("flights"))
+        .env("COMETA_MODELS_DIR", home.join("models"))
+        .env("COMETA_LANG", "es")
+        .env_remove("COMETA_MANIFEST")
+        .env_remove("COMETA_AFTER_UPDATE");
+    command
 }
 
-/// Los tests de este fichero lanzan procesos que compiten por la instancia única
-/// y `clear_cometa_processes` mata cualquier cometa.exe: en paralelo se matarían
-/// entre ellos (en la CI de Windows). Se ejecutan de uno en uno.
+/// Solo serializa las pruebas de este proceso. Nunca cierra una app ajena.
 fn serial() -> std::sync::MutexGuard<'static, ()> {
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    clear_cometa_processes();
-    guard
-}
-
-/// Los E2E de proceso necesitan la instancia única libre: cerrar Cometas ajenas
-/// que puedan estar abiertas en el puesto (p. ej. el Cometa Python del usuario).
-fn clear_cometa_processes() {
-    #[cfg(windows)]
-    for exe in ["cometa.exe", "ally-neo.exe"] {
-        let _ = Command::new("taskkill")
-            .args(["/F", "/IM", exe, "/T"])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    }
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 #[test]
@@ -66,9 +51,8 @@ fn cli_version_help_and_error_exit_codes() {
         .unwrap();
     assert_eq!(bad.status.code(), Some(2));
 
-    let home = tmp_home("headless-missing");
-    let no_route = Command::new(bin())
-        .env("COMETA_HOME", &home)
+    let home = tempfile::tempdir().unwrap();
+    let no_route = isolated_command(home.path())
         .arg("--headless")
         .output()
         .unwrap();
@@ -80,15 +64,13 @@ fn cli_version_help_and_error_exit_codes() {
         "código inesperado: {code:?}, stderr={}",
         String::from_utf8_lossy(&no_route.stderr)
     );
-    std::fs::remove_dir_all(&home).ok();
 }
 
 #[test]
 fn cli_selftest_succeeds() {
     let _serial = serial();
-    let home = tmp_home("selftest");
-    let out = Command::new(bin())
-        .env("COMETA_HOME", &home)
+    let home = tempfile::tempdir().unwrap();
+    let out = isolated_command(home.path())
         .arg("--selftest")
         .output()
         .unwrap();
@@ -101,47 +83,140 @@ fn cli_selftest_succeeds() {
         "stdout={stdout}"
     );
     assert!(stdout.contains("[selftest] OK LOCAL"), "stdout={stdout}");
-    std::fs::remove_dir_all(&home).ok();
 }
 
+// En Windows el mutex real es de toda la sesión. La prueba unitaria de
+// single_instance usa un nombre aislado para evitar bloquear al usuario.
+#[cfg(not(windows))]
 #[test]
 fn single_instance_lock_rejects_second_process_with_exit_code_3() {
     let _serial = serial();
-    let home = tmp_home("single-instance");
-    let mut first = Command::new(bin())
-        .env("COMETA_HOME", &home)
-        .args(["--selftest"])
-        .stdout(Stdio::null())
-        .spawn()
-        .unwrap();
-    std::thread::sleep(Duration::from_millis(150));
-    let second = Command::new(bin())
-        .env("COMETA_HOME", &home)
-        .args(["--selftest"])
+    let home = tempfile::tempdir().unwrap();
+    let first = std::fs::File::create(home.path().join("cometa-rs.lock")).unwrap();
+    first.try_lock().unwrap();
+    let second = isolated_command(home.path())
+        .arg("--headless")
         .output()
         .unwrap();
-    let _ = first.kill();
-    let _ = first.wait();
-    // El primero puede haber terminado (selftest rápido) antes que el segundo:
-    // solo exigimos que, si se solapan, el segundo salga con 3.
-    if second.status.code() == Some(3) {
-        let stderr = String::from_utf8_lossy(&second.stderr);
-        assert!(stderr.contains("Cometa ya está abierta"), "stderr={stderr}");
+    let stderr = String::from_utf8_lossy(&second.stderr);
+    assert_eq!(second.status.code(), Some(3), "stderr={stderr}");
+    assert!(stderr.contains("Cometa ya está abierta"), "stderr={stderr}");
+    assert!(!home.path().join("flights").exists());
+}
+
+#[test]
+fn single_instance_invalid_profile_reports_access_error_before_initializing_devices() {
+    let _serial = serial();
+    let home = tempfile::tempdir().unwrap();
+    let profile = home.path().join("profile");
+    std::fs::write(&profile, b"sentinel").unwrap();
+    let out = isolated_command(&profile)
+        .arg("--headless")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "stderr={stderr}");
+    assert!(
+        stderr.contains("carpeta de configuración"),
+        "stderr={stderr}"
+    );
+    assert!(
+        !stderr.contains("Cometa ya está abierta"),
+        "stderr={stderr}"
+    );
+    assert_eq!(std::fs::read(profile).unwrap(), b"sentinel");
+}
+
+/// Cierra solo el hijo de la prueba y recoge el servidor local incluso si
+/// falla una aserción. El resto de los tests usa Command::output, que espera.
+struct UdpProbe<'a> {
+    child: &'a mut Child,
+    stop: Arc<AtomicBool>,
+    server: Option<std::thread::JoinHandle<()>>,
+}
+
+impl<'a> UdpProbe<'a> {
+    fn new(child: &'a mut Child) -> Self {
+        Self {
+            child,
+            stop: Arc::new(AtomicBool::new(false)),
+            server: None,
+        }
     }
-    std::fs::remove_dir_all(&home).ok();
+}
+
+impl Drop for UdpProbe<'_> {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if !matches!(self.child.try_wait(), Ok(Some(_))) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+        if let Some(server) = self.server.take() {
+            let _ = server.join();
+        }
+    }
+}
+
+#[test]
+fn udp_probe_reaps_its_own_child_on_unwind() {
+    const WAIT: &str = "COMETA_E2E_WAIT_CHILD";
+    if std::env::var_os(WAIT).is_some() {
+        // El proceso hijo solo espera. El límite también protege ante regresiones.
+        std::thread::sleep(Duration::from_secs(10));
+        return;
+    }
+    let _serial = serial();
+    let mut child = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "udp_probe_reaps_its_own_child_on_unwind"])
+        .env(WAIT, "1")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _probe = UdpProbe::new(&mut child);
+        panic!("fallo simulado en la prueba UDP");
+    }));
+    let status = child.try_wait().unwrap();
+    if status.is_none() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    assert!(result.is_err());
+    assert!(status.is_some_and(|s| !s.success()));
 }
 
 #[test]
 fn headless_udp_completes_live_handshake_and_never_leaks_psk_in_log() {
     let _serial = serial();
-    let home = tmp_home("headless-udp");
+    let home = tempfile::tempdir().unwrap();
     let drone = UdpSocket::bind("127.0.0.1:0").unwrap();
     drone.set_nonblocking(true).unwrap();
     let port = drone.local_addr().unwrap().port();
 
-    let stop = Arc::new(AtomicBool::new(false));
-    let stop2 = stop.clone();
-    let handle = std::thread::spawn(move || {
+    // Pasamos también --psk con un secreto centinela para verificar que argv NUNCA se vuelca a cometa.log.
+    let secret_psk = "SUPER_SECRET_PSK_DO_NOT_LOG_98765";
+    let mut child = isolated_command(home.path())
+        .args([
+            "--headless",
+            "--no-wifi",
+            "--dry",
+            "--psk",
+            secret_psk,
+            "--ip",
+            "127.0.0.1",
+            "--port",
+            &port.to_string(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+
+    let mut probe = UdpProbe::new(&mut child);
+    let stop2 = Arc::clone(&probe.stop);
+    probe.server = Some(std::thread::spawn(move || {
         let mut buf = [0u8; 65535];
         let mut session = 0u16;
         let mut client: Option<SocketAddr> = None;
@@ -216,32 +291,15 @@ fn headless_udp_completes_live_handshake_and_never_leaks_psk_in_log() {
                 std::thread::sleep(Duration::from_millis(2));
             }
         }
-    });
+    }));
 
-    // Pasamos también --psk con un secreto centinela para verificar que argv NUNCA se vuelca a cometa.log.
-    let secret_psk = "SUPER_SECRET_PSK_DO_NOT_LOG_98765";
-    let mut child = Command::new(bin())
-        .env("COMETA_HOME", &home)
-        .args([
-            "--headless",
-            "--no-wifi",
-            "--dry",
-            "--psk",
-            secret_psk,
-            "--ip",
-            "127.0.0.1",
-            "--port",
-            &port.to_string(),
-        ])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-
-    let log_file = home.join("cometa.log");
+    let log_file = home.path().join("cometa.log");
     let t0 = Instant::now();
     let mut reached_live = false;
     while t0.elapsed() < Duration::from_secs(6) {
+        if let Some(status) = probe.child.try_wait().unwrap() {
+            panic!("Cometa terminó antes de completar la prueba UDP ({status}). Comprueba que no haya otra copia abierta.");
+        }
         if let Ok(text) = std::fs::read_to_string(&log_file) {
             if text.contains("[udp] SYN ACK OK")
                 && text.contains("[wlm] enlace granted")
@@ -254,10 +312,7 @@ fn headless_udp_completes_live_handshake_and_never_leaks_psk_in_log() {
         std::thread::sleep(Duration::from_millis(50));
     }
 
-    let _ = child.kill();
-    let _ = child.wait();
-    stop.store(true, Ordering::SeqCst);
-    let _ = handle.join();
+    drop(probe);
 
     let log_text = std::fs::read_to_string(&log_file).unwrap_or_default();
     assert!(
@@ -268,5 +323,4 @@ fn headless_udp_completes_live_handshake_and_never_leaks_psk_in_log() {
         !log_text.contains(secret_psk),
         "FUGA DE SECRETO: la PSK apareció en cometa.log"
     );
-    std::fs::remove_dir_all(&home).ok();
 }

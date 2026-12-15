@@ -9,7 +9,9 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
-const FRAME_MATCH_S: f64 = 0.001;
+// The recorder stores whole milliseconds. Allow half a tick for rounding
+// plus a microsecond for time-base conversions, never a neighbouring tick.
+const FRAME_MATCH_S: f64 = 0.000_501;
 
 #[derive(Deserialize)]
 struct Row {
@@ -264,9 +266,16 @@ impl Recording {
             return None;
         }
         let expected = self.owner();
-        let (clip, owner) = self.open(mission.first());
+        let (mut clip, owner) = self.open(mission.first());
         // A writer may have appended a different owner since discovery.
-        (owner != Owner::Unverified && &owner == expected).then_some(clip)
+        if owner == Owner::Unverified || &owner != expected {
+            return None;
+        }
+        // Only a clip outlasting the journal can supply its final coverage.
+        if clip.end() > mission.last() - mission.first() {
+            clip.verified_tail = clip.check_tail();
+        }
+        Some(clip)
     }
     fn open(&self, origin: f64) -> (Clip, Owner) {
         let track = |name| {
@@ -458,17 +467,18 @@ pub struct Clip {
     // True before the row at this index. No synthetic rows or drop events.
     interrupted: Arc<[bool]>,
     timeline: Arc<[Sample]>,
-    verified_tail: bool,
+    pub(crate) verified_tail: bool,
 }
 impl Clip {
+    fn duration(&self) -> f64 {
+        self.clean
+            .iter()
+            .chain(&self.hud)
+            .map(|t| t.duration)
+            .fold(0., f64::max)
+    }
     pub fn end(&self) -> f64 {
-        self.offset
-            + self
-                .clean
-                .iter()
-                .chain(&self.hud)
-                .map(|t| t.duration)
-                .fold(0., f64::max)
+        self.offset + self.duration()
     }
     pub fn primary(&self) -> Option<&Track> {
         self.clean.iter().chain(&self.hud).find(|t| t.duration > 0.)
@@ -519,7 +529,7 @@ impl Clip {
         let Some(row) = self.timeline.last() else {
             return false;
         };
-        let duration = self.end() - self.offset;
+        let duration = self.duration();
         if duration - row.time > self.tail_limit() + 1e-6 {
             return false;
         }
@@ -530,7 +540,7 @@ impl Clip {
             .filter(|t| t.duration == duration)
             .all(|t| {
                 cometa_core::mp4_reader::last_video_pts_s(&t.path)
-                    .is_some_and(|pts| (pts - row.time).abs() <= 0.000_501)
+                    .is_some_and(|pts| (pts - row.time).abs() <= FRAME_MATCH_S)
             })
     }
 
@@ -587,7 +597,9 @@ impl Mission {
             // A standalone row is the start of its frame. Do not extend
             // journals or a truncated timeline to fill a recording gap.
             let clip = self.videos.first()?;
-            if !clip.verified_tail || !(clip.timeline.last()?.time..=clip.end()).contains(&elapsed)
+            if self.standalone.is_none()
+                || !clip.verified_tail
+                || !(clip.timeline.last()?.time..=clip.end()).contains(&elapsed)
             {
                 return None;
             }
