@@ -2,6 +2,15 @@
 
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.0.4.
 
+## [1.1.0-alpha.15] — Unreleased
+
+### 3D demo
+
+- Keep terrain and tree indices attached to their meshes between frames. This addresses a crash in the accelerated demo on Windows with AMD graphics.
+- If the graphics driver cannot resize the demo surface, the simulator switches to its CPU camera and keeps the current position.
+
+**En español** · El simulador 3D conserva los índices de cada malla del terreno y la vegetación entre fotogramas. Se corrige un cierre al usar la demo acelerada con gráficos AMD en Windows. Si la GPU no puede redimensionar la imagen, el simulador mantiene la posición y cambia a la cámara por CPU.
+
 ## [1.1.0-alpha.14] — Unreleased
 
 ### Playback and video recovery

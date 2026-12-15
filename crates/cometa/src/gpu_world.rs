@@ -1234,7 +1234,9 @@ impl SavedGlState {
         gl.bind_buffer(glow::PIXEL_PACK_BUFFER, None);
         gl.bind_buffer(glow::PIXEL_UNPACK_BUFFER, None);
         gl.bind_buffer(glow::ARRAY_BUFFER, None);
-        gl.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, None);
+        // The index buffer belongs to the current VAO. Clearing it here
+        // strips the last shadow or tree mesh of its indices on the next
+        // draw. Restoring the previous VAO restores its own indices too.
         gl.disable(glow::SAMPLE_ALPHA_TO_COVERAGE);
         gl.disable(glow::POLYGON_OFFSET_FILL);
         gl.depth_mask(true);
@@ -1273,6 +1275,15 @@ impl SavedGlState {
 // ---------------------------------------------------------------------------
 // Recursos GL del motor 3D
 // ---------------------------------------------------------------------------
+
+unsafe fn bind_indexed_mesh(gl: &glow::Context, vao: glow::VertexArray, ibo: glow::Buffer) {
+    gl.bind_vertex_array(Some(vao));
+    // Catch lost bindings before issuing an indexed draw in debug builds.
+    debug_assert_eq!(
+        gl.get_parameter_i32(glow::ELEMENT_ARRAY_BUFFER_BINDING) as u32,
+        ibo.0.get()
+    );
+}
 
 struct RingGpu {
     vao: glow::VertexArray,
@@ -1583,13 +1594,13 @@ impl GpuWorld {
         size: (u32, u32),
         fast_render: bool,
         want_readback: bool,
-    ) -> Option<RgbFrame> {
+    ) -> Result<Option<RgbFrame>, String> {
         // SAFETY: se ejecuta en el hilo UI con el contexto GL activo y restaura el estado.
         unsafe {
             let saved = SavedGlState::save(gl);
             self.poll_and_upload_ortho(gl);
-            if (size != self.size || fast_render != self.fast_render)
-                && configure_fbo(
+            if size != self.size || fast_render != self.fast_render {
+                if let Err(error) = configure_fbo(
                     gl,
                     size,
                     self.msaa_samples,
@@ -1599,9 +1610,12 @@ impl GpuWorld {
                     self.msaa_fbo,
                     self.msaa_color,
                     self.depth_rbo,
-                )
-                .is_ok()
-            {
+                ) {
+                    // The old attachments were resized in place. Do not draw
+                    // or count a frame from an incomplete framebuffer.
+                    saved.restore(gl);
+                    return Err(error);
+                }
                 self.size = size;
                 self.fast_render = fast_render;
             }
@@ -1613,7 +1627,7 @@ impl GpuWorld {
                 None
             };
             saved.restore(gl);
-            readback
+            Ok(readback)
         }
     }
 
@@ -1679,7 +1693,10 @@ impl GpuWorld {
             gl.delete_program(self.shadow_prog);
             gl.delete_vertex_array(self.sky_vao);
             gl.delete_framebuffer(self.resolve_fbo);
-            gl.delete_texture(self.resolve_tex);
+            // Registering the output transfers texture ownership to eframe.
+            if self.registered_id.is_none() {
+                gl.delete_texture(self.resolve_tex);
+            }
             if let Some(fbo) = self.msaa_fbo.take() {
                 gl.delete_framebuffer(fbo);
             }
@@ -1805,7 +1822,7 @@ impl GpuWorld {
         set_vec2(gl, self.shadow_prog, "u_crown_frac", crown_frac);
         gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.instance_vbo));
         gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, as_bytes(instances), glow::STREAM_DRAW);
-        gl.bind_vertex_array(Some(mesh.vao));
+        bind_indexed_mesh(gl, mesh.vao, mesh.ibo);
         gl.draw_elements_instanced(
             glow::TRIANGLES,
             mesh.index_count,
@@ -1826,7 +1843,7 @@ impl GpuWorld {
         gl.disable(glow::SAMPLE_ALPHA_TO_COVERAGE);
         gl.disable(glow::POLYGON_OFFSET_FILL);
         gl.depth_mask(true);
-        gl.clear_depth_f32(1.0);
+        gl.clear_depth(1.0);
         gl.clear(glow::DEPTH_BUFFER_BIT);
 
         let view_cam = View::new(pose);
@@ -1932,7 +1949,7 @@ impl GpuWorld {
             }
             let origin = snap_origin([view_cam.pos[0], view_cam.pos[1]], ring.snap_step);
             set_vec2(gl, self.terrain_prog, "u_ring_origin", origin);
-            gl.bind_vertex_array(Some(ring.vao));
+            bind_indexed_mesh(gl, ring.vao, ring.ibo);
             gl.draw_elements(glow::TRIANGLES, ring.index_count, glow::UNSIGNED_INT, 0);
         }
         gl.disable(glow::POLYGON_OFFSET_FILL);
@@ -2042,7 +2059,7 @@ impl GpuWorld {
         set_vec4(gl, self.tree_prog, "u_fade_range", fade_range);
         gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.instance_vbo));
         gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, as_bytes(instances), glow::STREAM_DRAW);
-        gl.bind_vertex_array(Some(mesh.vao));
+        bind_indexed_mesh(gl, mesh.vao, mesh.ibo);
         gl.draw_elements_instanced(
             glow::TRIANGLES,
             mesh.index_count,

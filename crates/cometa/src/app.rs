@@ -3663,6 +3663,24 @@ impl CometaApp {
         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
     }
 
+    fn fallback_demo_camera(&mut self, error: &str) {
+        self.controller
+            .log
+            .info(&format!("[demo] GPU → CPU: {error}"));
+        // Keep the simulator and its current pose. Only the camera changes.
+        if let Some(demo) = &mut self.demo {
+            demo.fpv = None;
+        }
+        let menu = self.menu_open;
+        self.set_demo_fpv();
+        self.menu_open = menu;
+        if let Some(b) = &mut self.bench {
+            b.samples_ms.clear();
+            b.elapsed_s = 0.;
+            b.last_cpu_frame = None;
+        }
+    }
+
     fn render_gpu_demo(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame, rect: Rect) {
         if !self.demo_uses_gpu() {
             return;
@@ -3686,7 +3704,15 @@ impl CometaApp {
                 return;
             };
             let t0 = Instant::now();
-            let rb = gw.render(&gl, &pose, size, fast, want_readback);
+            let rb = match gw.render(&gl, &pose, size, fast, want_readback) {
+                Ok(frame) => frame,
+                Err(error) => {
+                    gw.destroy(&gl);
+                    self.gpu_world = None;
+                    self.fallback_demo_camera(&error);
+                    return;
+                }
+            };
             if benchmarking {
                 // En --demo-bench esperamos a que la GPU termine el cuadro para medir su coste real.
                 unsafe {
@@ -8346,6 +8372,32 @@ pub(crate) mod interaction {
         assert!(matches!(demo.fpv, Some(DemoFeed::Cpu(_))));
         let p = demo.sim.pose();
         assert!((p.up - p.ground - cometa_core::demo_sim::START_AGL).abs() < 1e-6);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn failed_demo_resize_keeps_the_simulator_and_restarts_the_camera_on_cpu() {
+        let (mut app, _ctx, dir) = demo_app("resize-fallback");
+        let demo = app.demo.as_mut().unwrap();
+        demo.fpv = Some(DemoFeed::Gpu);
+        let pose = demo.pose.clone();
+        app.menu_open = true;
+        app.bench = Some(DemoBench {
+            target_s: 30.,
+            elapsed_s: 2.,
+            samples_ms: vec![6.],
+            last_cpu_frame: Some(Instant::now()),
+            finished: false,
+        });
+        app.fallback_demo_camera("test: incomplete framebuffer");
+        assert!(app.menu_open);
+        let demo = app.demo.as_ref().unwrap();
+        assert!(Arc::ptr_eq(&pose, &demo.pose));
+        assert!(matches!(demo.fpv, Some(DemoFeed::Cpu(_))));
+        let bench = app.bench.as_ref().unwrap();
+        assert!(bench.samples_ms.is_empty() && bench.last_cpu_frame.is_none());
+        assert_eq!((bench.target_s, bench.elapsed_s), (30., 0.));
+        drop(app);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
