@@ -4,7 +4,7 @@
 
 ## Get started
 
-- [Install and update](install.md) covers the Windows portable ZIP and the built-in updater. See also [Mac installation from source](../macos.md).
+- [Install and update](install.md) covers Windows Setup, portable Windows and the [notarized Mac app](../macos.md).
 - [Drone compatibility](../COMPATIBILITY.md) lists hardware-tested and experimental connections.
 - [First session and safety](first-session.md) explains demo mode, safe startup and the scope of the failsafe bench.
 - [Using Cometa](use.md) covers the flight deck, controls, recordings, experimental Vision and troubleshooting. The guide gives Spanish labels as they appear in the app.

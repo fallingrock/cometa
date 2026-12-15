@@ -6,7 +6,7 @@
 
 **Una estació de terra de codi obert per a drons.**
 
-[**Baixa’l per a Windows**](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) · [Manual](https://josete734.github.io/cometa/es/manual/) · [Mac · instal·lació local](docs/macos.md) · [Demo](#prova-el-cometa-sense-dron) · [Compatibilitat](#compatibilitat-dels-drons)
+[**Baixa’l per a Windows**](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v1.1.1/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/es/manual/) · [Demo](#prova-el-cometa-sense-dron) · [Compatibilitat](#compatibilitat-dels-drons)
 
 </div>
 
@@ -20,7 +20,10 @@ Obre l’**Estudi de mapes** amb **Maj+M**. Desa mapes per consultar-los sense c
 
 ## Prova el Cometa sense dron
 
-1. Executa l’[instal·lador de Windows](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) i obre el Cometa des d’Inici. Per fer servir la versió portàtil, [extreu el ZIP sencer](docs/instalar.md). El fitxer `cometa.exe` tot sol és per a l’actualitzador. En un Mac amb Apple Silicon, fes servir l’[instal·lador local](docs/macos.md).
+1. Executa l’[instal·lador de Windows](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) i obre el Cometa des d’Inici. Per fer servir la versió portàtil, [extreu el ZIP sencer](docs/instalar.md). El fitxer `cometa.exe` tot sol és per a l’actualitzador.
+
+   En un **Mac amb Apple Silicon i macOS 14 o posterior**, descomprimeix el [ZIP per a Mac](https://github.com/josete734/cometa/releases/download/v1.1.1/Cometa-macOS-arm64.zip), arrossega `Cometa.app` a **Aplicacions** o a `~/Applications` i obre-la des d’allà. L’aplicació està signada amb Developer ID i Apple l’ha notaritzada. No cal instal·lar Rust ni Homebrew.
+
 2. Tria **Volar en el simulador** a la pantalla d’inici o executa `.\cometa.exe --demo` al PowerShell. El simulador s’inicia en vol estacionari i funciona sense connexió.
 3. Pilota amb **WASD** i les **fletxes**, amb un comandament o amb els controls d’una Legion Go. **F8** canvia la vista, **Esc** posa la simulació en pausa i **F9** tanca la demostració.
 
@@ -79,7 +82,7 @@ cargo test --workspace --locked
 cargo run --release --locked -p cometa -- --demo
 ```
 
-El ZIP de Windows inclou FFmpeg i ONNX Runtime per a CPU. L’[instal·lador per a Mac](docs/macos.md) compila l’aplicació en un Mac amb Apple Silicon.
+Les descàrregues per a Windows i Mac inclouen FFmpeg i ONNX Runtime per a CPU. La [guia per a Mac](docs/macos.md#instalación-en-mac) explica com actualitzar l’aplicació manualment i [compilar-la a partir del codi font](docs/macos.md#compilar-desde-el-código-fuente).
 
 </details>
 

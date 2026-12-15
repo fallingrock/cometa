@@ -6,7 +6,7 @@
 
 **Una estación de tierra de código abierto para drones.**
 
-[**Descargar para Windows**](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) · [Manual](https://josete734.github.io/cometa/es/manual/) · [Mac · instalación local](docs/macos.md) · [Demo](#prueba-cometa-sin-dron) · [Compatibilidad](#compatibilidad-de-drones)
+[**Descargar para Windows**](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v1.1.1/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/es/manual/) · [Demo](#prueba-cometa-sin-dron) · [Compatibilidad](#compatibilidad-de-drones)
 
 </div>
 
@@ -20,7 +20,10 @@ Abre el **Estudio de mapas** con **Mayús+M**. Guarda mapas para consultarlos si
 
 ## Prueba Cometa sin dron
 
-1. Ejecuta el [instalador de Windows](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) y abre Cometa desde Inicio. Para una copia portátil, [extrae el ZIP entero](docs/instalar.md). El archivo `cometa.exe` suelto es para el actualizador. En Mac con Apple Silicon, usa el [instalador local](docs/macos.md#instalación-en-mac).
+1. Ejecuta el [instalador de Windows](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) y abre Cometa desde Inicio. Para una copia portátil, [extrae el ZIP entero](docs/instalar.md). El archivo `cometa.exe` suelto es para el actualizador.
+
+   En **Mac con Apple Silicon y macOS 14 o posterior**, descomprime el [ZIP para Mac](https://github.com/josete734/cometa/releases/download/v1.1.1/Cometa-macOS-arm64.zip), arrastra `Cometa.app` a **Aplicaciones** o a `~/Applications` y ábrela allí. La app está firmada con Developer ID y Apple la ha notarizado. No necesitas Rust ni Homebrew.
+
 2. Elige **Volar en simulador** en la pantalla de inicio o ejecuta `.\cometa.exe --demo` en PowerShell. El simulador arranca en vuelo estacionario y funciona sin conexión.
 3. Pilota con **WASD** y las **flechas**, con un mando o con los controles de una Legion Go. **F8** cambia de vista, **Esc** pone la simulación en pausa y **F9** cierra la demo.
 
@@ -77,7 +80,7 @@ cargo test --workspace --locked
 cargo run --release --locked -p cometa -- --demo
 ```
 
-El ZIP de Windows incluye FFmpeg y ONNX Runtime para CPU. El [instalador de Mac](docs/macos.md#instalación-en-mac) compila la aplicación en tu equipo con Apple Silicon.
+Las descargas de Windows y Mac incluyen FFmpeg y ONNX Runtime para CPU. La [guía de Mac](docs/macos.md#instalación-en-mac) explica cómo actualizar a mano y [compilar desde el código fuente](docs/macos.md#compilar-desde-el-código-fuente).
 
 </details>
 

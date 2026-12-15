@@ -106,7 +106,9 @@ GitHub responde 403 o 429 cuando una IP hace demasiadas consultas anónimas (en 
 
 Es intencionado: el reinicio cortaría el enlace. El botón «ACTUALIZAR A X.Y.Z» (solo Windows) queda desactivado mientras haya conexión o el dron pueda estar volando; BUSCAR sigue funcionando. Desconecta y actualiza.
 
-Actualizar cambia **solo el exe** (verifica su SHA-256 contra la release). Las DLL y los modelos no se actualizan: si una versión necesita DLL nuevas, hay que reponerlas a mano. En macOS y Linux no hay instalador integrado; se compila desde el repositorio.
+En Windows, actualizar cambia **solo el exe** (verifica su SHA-256 contra la release). Las DLL y los modelos no se actualizan. Si una versión necesita DLL nuevas, hay que reponerlas a mano.
+
+En Mac con Apple Silicon y macOS 14 o posterior, la actualización es manual. Descarga el [ZIP para Mac de la versión 1.1.1](https://github.com/josete734/cometa/releases/download/v1.1.1/Cometa-macOS-arm64.zip) o el de la [versión que quieras instalar](https://github.com/josete734/cometa/releases). Desconecta el equipo, cierra Cometa, descomprime el ZIP y sustituye `Cometa.app` en **Aplicaciones** o en `~/Applications`, donde la instalaste. Consulta la [guía de Mac](macos.md#instalación-en-mac). En Linux se compila desde el repositorio.
 
 ## 12. ¿Por qué la carpeta de datos se llama «cometa-rs»?
 

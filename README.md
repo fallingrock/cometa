@@ -6,7 +6,7 @@
 
 **An open-source drone ground station for Windows PCs, handhelds and Apple Silicon Macs.**
 
-[**Windows x64**](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) · [Manual](https://josete734.github.io/cometa/manual/) · [Mac · build locally](docs/macos.md) · [Simulator](#try-it-without-a-drone) · [Compatibility](#drone-compatibility)
+[**Windows x64**](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v1.1.1/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/manual/) · [Simulator](#try-it-without-a-drone) · [Compatibility](#drone-compatibility)
 
 </div>
 
@@ -20,7 +20,10 @@ Open **Map Studio** with **Shift+M**. Save maps for offline use, compare two lay
 
 ## Try it without a drone
 
-1. Run the [Windows installer](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) and launch Cometa from Start. For a portable copy, [extract the full ZIP](docs/en/install.md). The separate `cometa.exe` is for the updater. On Apple Silicon, use the [local installer](docs/macos.md).
+1. Run the [Windows installer](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) and launch Cometa from Start. For a portable copy, [extract the full ZIP](docs/en/install.md). The separate `cometa.exe` is for the updater.
+
+   On **Apple Silicon with macOS 14 or later**, unzip the [Mac download](https://github.com/josete734/cometa/releases/download/v1.1.1/Cometa-macOS-arm64.zip), drag `Cometa.app` to **Applications** or `~/Applications` and open it there. The app is signed with Developer ID and notarized by Apple. You don’t need Rust or Homebrew.
+
 2. Choose **Fly in simulator** on the home screen or run `.\cometa.exe --demo` in PowerShell. The simulator starts in a hover and works offline.
 3. Use **WASD** and the **arrow keys**, a gamepad or the built-in controls on a Legion Go. **F8** switches views, **Esc** pauses and **F9** exits the demo.
 
@@ -77,7 +80,7 @@ cargo test --workspace --locked
 cargo run --release --locked -p cometa -- --demo
 ```
 
-The Windows ZIP includes FFmpeg and ONNX Runtime for CPU. The [Mac installer](docs/macos.md) builds a local app on Apple Silicon.
+The Windows and Mac downloads include FFmpeg and ONNX Runtime for CPU. See the [Mac guide](docs/macos.md) for manual updates and [building from source](docs/macos.md#install-from-source).
 
 </details>
 

@@ -2,6 +2,10 @@
 
 [Documentation](README.md) · [Castellano](../instalar.md)
 
+## Mac with Apple Silicon
+
+On **macOS 14 or later**, download [Cometa-macOS-arm64.zip](https://github.com/josete734/cometa/releases/download/v1.1.1/Cometa-macOS-arm64.zip). Extract the ZIP, drag `Cometa.app` to **Applications** or `~/Applications` and open it there. The app is signed with Developer ID and notarized by Apple. You don’t need Rust or Homebrew. See the [Mac guide](../macos.md) or the [manual](https://josete734.github.io/cometa/manual/#install).
+
 ## Windows x64 installer
 
 Download [Cometa-Setup-x64.exe](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe), quit Cometa if running and run Setup. It installs the matching FFmpeg and ONNX Runtime libraries for your user account and adds Cometa to Start. Run Setup again to repair missing files. Uninstall it from Windows Settings under Installed apps.
@@ -31,8 +35,6 @@ The block creates a new `Cometa` folder. If it already exists or extraction fail
 
 The portable ZIP contains the matching FFmpeg libraries and ONNX Runtime for CPU. Model weights are optional downloads inside the app. Keep the files together in a writable folder.
 
-**Apple Silicon Mac** · [Build and install the app locally](../macos.md). A notarized binary is not available.
-
 ## Standalone executable for existing Windows installations
 
 The Windows release includes `cometa.exe`, its SHA-256 file and a detached Ed25519 signature (`cometa.exe.sha256.sig`). For manual setup, put the executable and its matching FFmpeg DLLs together in a new folder.
@@ -61,7 +63,7 @@ For a manual installation, add ONNX Runtime for CPU or its DirectML build with t
 
 ## Check the installation
 
-The release is a Windows GUI executable. Open PowerShell in the new folder containing `cometa.exe` and run this block to wait for the self-test and capture its output.
+The Windows app uses a graphical interface. Open PowerShell in the new folder containing `cometa.exe` and run this block to wait for the self-test and capture its output.
 
 ```powershell
 Start-Process .\cometa.exe -ArgumentList '--selftest' -Wait -NoNewWindow `
@@ -73,7 +75,11 @@ Read the individual results for video, Wi-Fi, Vision and other components. The e
 
 ## Update from the app
 
-Open **Settings › System › Updates** to check GitHub for a new build. If you are upgrading from 0.5.0, whose interface is in Spanish, **Actualizaciones** and **Acerca de** are directly under **Ajustes**. Since 1.0.0, the updater verifies the Ed25519 signature of the checksum file before comparing the executable with its SHA-256. A manual hash comparison alone checks file integrity. Updating and restarting are blocked during a connected flight session. The updater replaces the executable only. Use the matching DLLs if a release changes them.
+Open **Settings › System › Updates** to check GitHub for a new build.
+
+**Mac** · To update manually, disconnect and quit Cometa, extract the new Mac ZIP and replace `Cometa.app` in the same folder. [See the Mac guide](../macos.md).
+
+**Windows** · If you are upgrading from 0.5.0, whose interface is in Spanish, **Actualizaciones** and **Acerca de** are directly under **Ajustes**. Since 1.0.0, the updater verifies the Ed25519 signature of the checksum file before comparing the executable with its SHA-256. A manual hash comparison alone checks file integrity. Updating and restarting are blocked during a connected flight session. The updater replaces the executable only. Use the matching DLLs if a release changes them.
 
 If the update fails, follow the ZIP instructions above with a new folder name. Keep the previous folder until you have checked the new copy.
 
@@ -81,7 +87,7 @@ If the update fails, follow the ZIP instructions above with a new folder name. K
 
 ## Build from source
 
-The [Apple Silicon installer](../macos.md) builds a local app. The commands below build only the command-line executable. The Linux build remains unverified. For macOS, install stable Rust, `ffmpeg` and `pkg-config`.
+For a local `Cometa.app` build on Apple Silicon, follow the [Mac build instructions](../macos.md#install-from-source). The commands below build only the command-line executable. The Linux build remains unverified. For macOS, install stable Rust, `ffmpeg` and `pkg-config`.
 
 ```sh
 git clone https://github.com/josete734/cometa.git

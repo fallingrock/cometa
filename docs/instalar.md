@@ -1,8 +1,12 @@
 # Instalar y actualizar Cometa
 
-Elige la instalación para Windows o el [instalador local para Mac con Apple Silicon](macos.md#instalación-en-mac). Los modelos se descargan a petición desde la app.
+Elige la descarga para Mac o Windows. Los modelos se descargan a petición desde la app.
 
 Esta guía corresponde a la versión actual de Cometa. Consulta las [novedades de cada versión](../CHANGELOG.md).
+
+## Mac con Apple Silicon
+
+Con **macOS 14 o posterior**, descarga [Cometa-macOS-arm64.zip](https://github.com/josete734/cometa/releases/download/v1.1.1/Cometa-macOS-arm64.zip). Descomprime el ZIP, arrastra `Cometa.app` a **Aplicaciones** o a `~/Applications` y ábrela desde allí. La app está firmada con Developer ID y Apple la ha notarizado. No necesitas Rust ni Homebrew. Consulta la [guía de Mac](macos.md#instalación-en-mac) o el [manual](https://josete734.github.io/cometa/es/manual/#install).
 
 ## Windows (Legion Go o PC)
 
@@ -106,7 +110,11 @@ El resultado **OK LOCAL** verifica UDP local y conversión de vídeo. Revisa por
 
 ## Actualizar desde la app
 
-Abre **Ajustes (F7) › Sistema › Actualizaciones**. Si actualizas desde la 0.5.0, **Actualizaciones** y **Acerca de** aparecen directamente en **Ajustes**.
+Abre **Ajustes (F7) › Sistema › Actualizaciones**.
+
+**Mac** · Para actualizar a mano, desconecta el equipo y cierra Cometa. Descomprime el ZIP para Mac de la nueva versión y sustituye `Cometa.app` en la misma carpeta. Consulta la [guía de Mac](macos.md#instalación-en-mac).
+
+**Windows** · Si actualizas desde la 0.5.0, **Actualizaciones** y **Acerca de** aparecen directamente en **Ajustes**.
 
 1. **BUSCAR** consulta la última release en GitHub. Con el interruptor «Buscar al arrancar» (activo por defecto) lo hace al abrir; GitHub ve tu IP. Puedes desactivarlo. En demo no consulta.
 2. Si hay una versión nueva, pulsa **Novedad** en la barra superior para ver sus notas en **Ajustes › Sistema**.
@@ -123,9 +131,9 @@ Si falla la actualización, sigue las instrucciones del ZIP con un nombre de car
 
 ## Compilar en macOS y Linux
 
-En un Mac con Apple Silicon usa el [instalador local](macos.md#instalación-en-mac). Las instrucciones siguientes solo generan el ejecutable de terminal.
+Para compilar `Cometa.app` en un Mac con Apple Silicon, sigue la [guía de compilación](macos.md#compilar-desde-el-código-fuente). Las instrucciones siguientes solo generan el ejecutable de terminal.
 
-No hay binarios ni actualizador integrado fuera de Windows (AJUSTES lo indica: «aquí se compila desde el repo»). Necesitas Rust (toolchain estable; no hay versión mínima declarada), las librerías de desarrollo de FFmpeg y libclang (la CI de Windows lo fija con `LIBCLANG_PATH`). En Linux no hay receta probada: probablemente también hagan falta las librerías de desarrollo de D-Bus y udev.
+Para compilar necesitas Rust estable, las librerías de desarrollo de FFmpeg y libclang (la CI de Windows lo fija con `LIBCLANG_PATH`). En Linux no hay receta probada: probablemente también hagan falta las librerías de desarrollo de D-Bus y udev.
 
 ```sh
 # solo macOS, sin verificar en campo

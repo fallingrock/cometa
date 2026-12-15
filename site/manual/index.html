@@ -75,12 +75,13 @@
           </ol>
           <p><strong>Prefer a portable copy?</strong> Download <a href="https://github.com/josete734/cometa/releases/latest/download/Cometa-Windows-x64.zip">Cometa-Windows-x64.zip</a>, extract everything to a new writable folder and launch <code>cometa.exe</code> there. Keep the DLLs beside it. The standalone EXE on the release page is for the updater.</p>
           <h3>Mac with Apple Silicon</h3>
-          <p>Allow time for a local build. You need internet, an arm64 Terminal, Xcode Command Line Tools, Homebrew, stable Rust, Python 3.9 or later, <code>pkg-config</code> and FFmpeg 9.1.</p>
+          <p>You need <strong>macOS 14 or later</strong>. The app is signed with Developer ID and notarized by Apple. You don’t need Rust or Homebrew.</p>
           <ol>
-            <li>Follow the <a href="https://github.com/josete734/cometa/blob/main/docs/macos.md">Mac setup guide</a> to install the tools and download the <a href="https://github.com/josete734/cometa/archive/refs/tags/v1.1.1.zip">1.1.1 source ZIP</a>.</li>
-            <li>Extract the entire folder, then open <strong>Install Cometa.command</strong>. You can also open Terminal in that folder and run <code>bash scripts/install-macos.sh</code>.</li>
-            <li>After the checks finish, open <code>~/Applications/Cometa.app</code>. The build is signed locally. There is no notarized Mac download. Intel Macs are unverified.</li>
+            <li>Download <a href="https://github.com/josete734/cometa/releases/download/v1.1.1/Cometa-macOS-arm64.zip">Cometa-macOS-arm64.zip</a>. Double-click the ZIP in Finder if it hasn’t already expanded.</li>
+            <li>If you’re updating, quit Cometa and replace the app in the same folder. For a first installation, drag <code>Cometa.app</code> to <strong>Applications</strong> or to <code>~/Applications</code> for your account only.</li>
+            <li>Open Cometa from the folder you chose.</li>
           </ol>
+          <p>To compile the app yourself, follow the <a href="https://github.com/josete734/cometa/blob/main/docs/macos.md#install-from-source">Mac build guide</a>.</p>
           <a class="return" href="#contents">Back to topics ↑</a>
         </section>
 
@@ -183,7 +184,7 @@
           <p>After an interrupted conversion, disconnect the aircraft and capture device. Choose <strong>Video → Recover MP4</strong> and open the closed original <code>.hevc</code> file. Look beside it for <code>.recovered.mp4</code>. This preserves the source and cannot rebuild missing frames.</p>
           <h3>Language and updates</h3>
           <p>Cometa follows your system language. Change it at the bottom of the menu or under <strong>System → Language</strong>. Choose <strong>System</strong> to follow the device again.</p>
-          <p>With <strong>Check at startup</strong> enabled, Cometa can notify you of a newer stable release. To ignore that release, choose <strong>Skip this version</strong>. To update, finish the session and disconnect first. On Windows choose <strong>Download and install</strong>. Cometa checks the signature before replacing the EXE. Restart when ready. On Mac choose <strong>Open Mac guide</strong> to build the new release.</p>
+          <p>With <strong>Check at startup</strong> enabled, Cometa can notify you of a newer stable release. To ignore that release, choose <strong>Skip this version</strong>. To update, finish the session and disconnect first. On Windows choose <strong>Download and install</strong>. Cometa checks the signature before replacing the EXE. Restart when ready. On Mac, updates are manual. Download the new Mac ZIP from <a href="https://github.com/josete734/cometa/releases">GitHub Releases</a>. Quit Cometa, extract the ZIP and replace <code>Cometa.app</code> in the same folder.</p>
           <a class="return" href="#contents">Back to topics ↑</a>
         </section>
 
