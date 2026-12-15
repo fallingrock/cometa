@@ -75,7 +75,7 @@ In **F4 → Missions → Charts**, choose **Open CSV…** and open the [example 
 
 ![Charts at the same instant in a 4 minute 32 second session](../img/readme/charts-en.webp)
 
-Choose **Player** for the selected session. Where available, switch between the clean image and the HUD. A gap between clips clears the picture. Older recordings without per-frame times show an approximate alignment. The example log includes telemetry only.
+Choose **Player** for the selected session. Where available, switch between the clean image and the HUD. A gap between clips clears the picture. Older recordings without per-frame times show an approximate alignment. The example log includes telemetry only. [Review a recorded flight](../flight-review.md) to compare tracks, find missing readings and export SRT or JSON.
 
 In **Log** (F3), search by severity, time or message. **Copy** and **Save** export a summary of connection stages and counters. Raw log messages stay on the device.
 

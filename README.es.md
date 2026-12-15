@@ -32,6 +32,8 @@ Abre el **Estudio de mapas** con **Mayús+M**. Guarda mapas para consultarlos si
 
 ## Cómo leer el registro de vuelo
 
+[Revisa una grabación en Cometa 1.1.0](docs/flight-review.md#revisar-un-vuelo-grabado). Salta a un corte en la cronología, compara el vídeo con las lecturas y exporta subtítulos o un resumen JSON sin coordenadas.
+
 [Descarga el registro de ejemplo](docs/examples/oaks.csv?raw=true) y ábrelo en **F4 → Gráficas → Abrir CSV**. Busca el pico del minuto **3:14**. Habían pasado 74 ms desde el último dato de telemetría. En ese instante, el dron estaba a 26,8 m de altura y le quedaba un 74 % de batería.
 
 ![Gráficas de altitud, batería y enlace de un vuelo simulado de 4 min 32 s. El enlace muestra un pico justo antes de los 200 segundos.](docs/img/readme/charts-es.webp)
@@ -46,7 +48,7 @@ En **F4 → Historial** encontrarás el recorrido GPS y las fotos de cada misió
 | --- | --- |
 | **DJI Neo** (primera generación) | Con el dron real en tierra se probaron el emparejamiento, la conexión Wi-Fi, el vídeo, la telemetría, las fotos y la grabación. Falta validar la respuesta ante fallos en vuelo. |
 | **Betaflight** (MSP) | [Banco USB de solo lectura](docs/banco-usb.md) probado con datos grabados y una controladora simulada. El pilotaje por MSP no está disponible. |
-| **MAVLink** (ArduPilot / PX4) | Telemetría y transferencia de misiones por UDP en fase experimental, con un vehículo simulado. El pilotaje manual por este enlace está desactivado en Cometa 1.0.4. |
+| **MAVLink** (ArduPilot / PX4) | Telemetría y transferencia de misiones por UDP en fase experimental, con un vehículo simulado. El pilotaje manual por este enlace está desactivado en Cometa. |
 | **ExpressLRS** (CRSF) | Enlace serie experimental probado con un módulo simulado. Falta validarlo con hardware real. |
 
 Antes de conectar el equipo, consulta la [guía de compatibilidad](docs/DRIVERS.md#estado-de-un-vistazo) y las [comprobaciones previas](docs/primer-vuelo.md).

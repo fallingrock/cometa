@@ -1,6 +1,6 @@
 # Review a recorded flight
 
-**1.1.0-alpha.13 · Local preview · Unpublished** · [Español](#revisar-un-vuelo-grabado)
+**Cometa 1.1.0** · [Español](#revisar-un-vuelo-grabado)
 
 Open **F4 → Missions**. Select a saved flight in **History** or use **Charts → Open CSV…**, then choose **Player**. Finish live sessions first. Keep each flight’s CSV and video folders together in their own directory.
 
@@ -70,7 +70,7 @@ An automatic sighting keeps the time, location and altitude of the selected pict
 
 In **Timeline**, **No MP4 drops reported** means the MP4 recorder reported no skipped pairs of Clean and HUD frames. Packet loss or an interrupted decode can still leave gaps. The original HEVC stream is recorded separately when enabled.
 
-Since alpha 6, dual recording of network video can retain up to seven recent images skipped by the viewer. The buffer budgets 24 MiB including the latest frame. If that frame alone exceeds the budget, only it remains. The display counter can increase even when both MP4s are complete. Images recovered between display updates or at stop retain their timestamps. The HUD shows source and time only. Their `timeline.jsonl` rows have `recovered_without_snapshot` set to true and contain no inferred readings or detections. The encoder queue can hold eight small images or four images larger than 3 MiB. If either queue fills, the recording can still lose pairs.
+Dual recording of network video can retain up to seven recent images skipped by the viewer. The buffer budgets 24 MiB including the latest frame. If that frame alone exceeds the budget, only it remains. The display counter can increase even when both MP4s are complete. Images recovered between display updates or at stop retain their timestamps. The HUD shows source and time only. Their `timeline.jsonl` rows have `recovered_without_snapshot` set to true and contain no inferred readings or detections. The encoder queue can hold eight small images or four images larger than 3 MiB. If either queue fills, the recording can still lose pairs.
 
 **During a network video session**, open **F6 → Settings → Video → Video and recording**. **HEVC drops this session** appears once video packets arrive. The demo and external capture inputs have no HEVC counters. Before disconnecting, use **F3 → Log → COPY** or **SAVE** to keep the `hevc_session` line.
 
@@ -118,7 +118,7 @@ Use `--seconds 300` for ten playback cycles long enough to cross the gap at norm
 
 # Revisar un vuelo grabado
 
-**1.1.0-alpha.13 · Versión local de prueba · Sin publicar**
+**Cometa 1.1.0**
 
 Abre **F4 → Misiones**. Elige un vuelo guardado en **Historial** o usa **Gráficas → Abrir CSV…**. Entra en **Reproductor**. Si estás grabando, termina la sesión primero. Agrupa el CSV y los vídeos de cada vuelo en una carpeta propia.
 
@@ -188,7 +188,7 @@ Un avistamiento automático conserva la hora, la posición y la altura de la ima
 
 En **Cronología**, **Sin descartes MP4 notificados** indica que el grabador MP4 no notificó pérdidas de pares de fotogramas de las pistas Limpia y HUD. La pérdida de paquetes o un corte de decodificación sí pueden dejar huecos. Cuando está activada, la grabación del flujo HEVC original se guarda por separado.
 
-Desde la alpha 6, la grabación doble de vídeo por red puede conservar hasta siete imágenes recientes que el visor se saltó. El búfer reserva hasta 24 MiB contando la imagen actual. Si esta por sí sola supera el límite, solo se conserva esa imagen. El contador de sustituciones del visor puede subir incluso con los dos MP4 completos. Las imágenes recuperadas entre refrescos o al parar conservan su hora. El HUD muestra únicamente la fuente y el tiempo. En `timeline.jsonl` llevan `recovered_without_snapshot` a true y carecen de lecturas y detecciones atribuidas. En la cola del codificador caben ocho imágenes pequeñas o cuatro de más de 3 MiB. Si alguna de las dos colas se llena, aún se pueden perder pares.
+La grabación doble de vídeo por red puede conservar hasta siete imágenes recientes que el visor se saltó. El búfer reserva hasta 24 MiB contando la imagen actual. Si esta por sí sola supera el límite, solo se conserva esa imagen. El contador de sustituciones del visor puede subir incluso con los dos MP4 completos. Las imágenes recuperadas entre refrescos o al parar conservan su hora. El HUD muestra únicamente la fuente y el tiempo. En `timeline.jsonl` llevan `recovered_without_snapshot` a true y carecen de lecturas y detecciones atribuidas. En la cola del codificador caben ocho imágenes pequeñas o cuatro de más de 3 MiB. Si alguna de las dos colas se llena, aún se pueden perder pares.
 
 **Durante una sesión de vídeo por red**, abre **F6 → Ajustes → Vídeo → Vídeo y grabación**. **Descartes HEVC en esta sesión** aparece al recibir paquetes de vídeo. La demo y las capturadoras externas carecen de estos contadores. Antes de desconectar, usa **F3 → Registro → COPIAR** o **GUARDAR** para conservar la línea `hevc_session`.
 

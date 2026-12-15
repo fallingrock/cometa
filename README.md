@@ -32,6 +32,8 @@ The **cockpit** puts live video and telemetry on the same screen. On supported i
 
 ## Read the flight log
 
+[Review a recording in Cometa 1.1.0](docs/flight-review.md). Jump to a gap in the timeline, compare video with sensor readings and export subtitles or a JSON summary without coordinates.
+
 [Download the sample log](docs/examples/oaks.csv?raw=true) and open it in **F4 → Charts → Open CSV**. Find the spike at **3:14**. The last telemetry update was 74 ms old. At that point the simulated drone was 26.8 m up with 74% battery left.
 
 ![Four minutes and 32 seconds of simulated telemetry showing altitude, battery and a spike in link age just before 200 seconds](docs/img/readme/charts-en.webp)
@@ -46,7 +48,7 @@ Click any graph to set the playback time. **Player** uses the same cursor for av
 | --- | --- |
 | **DJI Neo** (first generation) | Ground tests with real hardware covered pairing, Wi-Fi, video, telemetry, photos and recording. Airborne failsafes remain unvalidated. |
 | **Betaflight** (MSP) | [Read-only USB bench](docs/en/bench.md) tested with recorded data and a simulated controller. No flight control over MSP. |
-| **MAVLink** (ArduPilot / PX4) | Experimental UDP telemetry and mission transfer with a simulated vehicle. Cometa 1.0.4 disables manual piloting over this link. |
+| **MAVLink** (ArduPilot / PX4) | Experimental UDP telemetry and mission transfer with a simulated vehicle. Cometa disables manual piloting over this link. |
 | **ExpressLRS** (CRSF) | Experimental serial link tested with a simulated module. Hardware validation is pending. |
 
 Before connecting hardware, check the [compatibility guide](docs/COMPATIBILITY.md) and [first-session checklist](docs/en/first-session.md).

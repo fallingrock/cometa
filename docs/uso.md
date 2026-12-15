@@ -140,7 +140,7 @@ En **Gráficas → Abrir CSV…**, abre el [registro de ejemplo](examples/oaks.c
 
 ![Gráficas en el minuto 3:14 de una sesión de 4:32](img/readme/charts-es.webp)
 
-Abre **Reproductor** para revisar el mismo instante. Si hay vídeo, alterna entre la imagen limpia y la grabación con instrumentos. En los huecos entre clips desaparece la imagen. Si falta la pista de tiempos, se indica que el ajuste es aproximado. El CSV de ejemplo solo incluye telemetría.
+Abre **Reproductor** para revisar el mismo instante. Si hay vídeo, alterna entre la imagen limpia y la grabación con instrumentos. En los huecos entre clips desaparece la imagen. Si falta la pista de tiempos, se indica que el ajuste es aproximado. El CSV de ejemplo solo incluye telemetría. [Revisa un vuelo grabado](flight-review.md#revisar-un-vuelo-grabado) para comparar pistas, localizar lecturas ausentes y exportar SRT o JSON.
 
 Para registrar el próximo vuelo, activa **Telemetría CSV** en **Ajustes › Vídeo**. Cuando la lista está vacía, **Configurar CSV** te lleva a esa categoría.
 

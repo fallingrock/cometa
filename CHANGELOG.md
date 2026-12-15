@@ -1,229 +1,39 @@
 # Changelog
 
-Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.0.4.
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.1.0.
 
-## [1.1.0-alpha.22] — Unreleased
+## [1.1.0] — 2026-12-15
 
-### USB video capture
+**Windows x64** · Extract the entire `Cometa-Windows-x64.zip` to a writable folder and run `cometa.exe`. The standalone EXE updates an existing installation with matching libraries. Both downloads include signed checksums. Model weights remain optional downloads.
 
-- Restore the Mac camera list with FFmpeg 9.1. The picker hides device identifiers and checks the selected source again before opening it.
-- Show the same numbered device in Lab and the picker. If the selection disappears or becomes ambiguous, choose again. The HDMI shortcut now opens the equipment controls even after visiting Lab.
-- Release the capture device when probing fails and allow compatible drivers to cancel a pending open or read.
+**Mac with Apple Silicon** · [Build and install 1.1.0 from source](https://github.com/josete734/cometa/blob/v1.1.0/docs/macos.md). The installer verifies the local build and backs up the previous app. There is no notarized Mac download.
 
-**En español** · El selector del Mac vuelve a reconocer las cámaras con FFmpeg 9.1. Comprueba la fuente antes de abrirla y oculta los identificadores. El selector y Laboratorio muestran el mismo dispositivo numerado. Si la selección desaparece o resulta ambigua, hay que volver a elegir. El acceso HDMI abre Equipo. Al fallar el sondeo se libera la entrada de vídeo y se puede interrumpir la apertura o lectura cuando el controlador lo admite.
+### Review a flight and share the right details
 
-## [1.1.0-alpha.21] — Unreleased
+Open **F4 → Missions → History**, choose a flight and open **Player**. Select **Timeline** to inspect a gap. Enter `00:11.125` in **Go to** and the video, map and charts move to the same instant.
 
-### Video and telemetry
+- See where an image is missing, where telemetry stopped and how old the last reading was. Switch between clean video and the recorded HUD. Seeking works across keyframes in HEVC and fragmented H.264.
+- Export SRT subtitles for the selected clip or save a JSON summary with optional altitude, speed and battery readings. Both omit coordinates, absolute times and images. PDF and GeoJSON reports may contain precise locations.
+- Exports keep existing files intact, even if you confirm **Replace**. Choose a new name. Reopen the session if its data changed while choosing a file.
+- The Mac capture picker recognizes the FFmpeg 9.1 device list. HDMI video and the journal share a clock. A late picture keeps its flight association without borrowing newer readings.
+- Recover a closed Cometa HEVC recording from **Settings → Video**. Conversion keeps the original and cannot restore missing frames. The 3D demo now keeps its position if rendering falls back to the CPU.
 
-- Keep the original HDMI receipt time through decoding and display. Discard pending images on disconnect and keep delayed frames linked to their flight, even when sensor data is missing.
-- Share one clock between both MP4 tracks and the journal. Check GPS, battery and attitude separately when a frame or a sensor update arrives late.
-- Restore readings at the exact end of a gap and align drop markers with the playback clock.
-- Reject attempts to rehearse or publish a Windows update at or below the reference stable version.
+[Flight review guide and examples](https://github.com/josete734/cometa/blob/v1.1.0/docs/flight-review.md) · [Hardware compatibility](https://github.com/josete734/cometa/blob/v1.1.0/docs/COMPATIBILITY.md)
 
-**En español** · Las dos pistas MP4 y el diario comparten reloj. El vídeo HDMI conserva la hora de recepción y su vínculo con el vuelo aunque falten lecturas. Cometa comprueba por separado la antigüedad del GPS, la batería y la orientación, y descarta las imágenes pendientes al desconectar. Al revisar el vuelo, los avisos y la primera lectura tras un corte aparecen en el instante correcto. La comprobación de actualizaciones de Windows rechaza una versión igual o anterior a la estable de referencia.
+**Validation limits** · Video recovery and timing tests used generated recordings. The original HEVC incident, a paired recording and log from a real flight, and the physical capture and controller setup remain unverified.
 
-## [1.1.0-alpha.20] — Unreleased
+### Revisa el vuelo y elige qué compartir
 
-### Exporting a flight
+En **F4 → Misiones → Historial**, elige un vuelo y abre **Reproductor**. Selecciona un corte en **Cronología** o escribe `00:11,125` en **Ir a** para consultar el mismo instante en el vídeo, el mapa y las gráficas.
 
-- Recheck the recorded telemetry before saving a review or subtitles. If files changed while the session was open, Cometa asks you to reopen it. The original files stay intact.
-- Release the folder lock as soon as a report or sighting finishes saving, even if another process still holds a copy of the file descriptor.
-- Identify a failed export from the previous flight if you have already switched sessions.
+- Distingue los cortes de imagen de los intervalos sin telemetría y consulta la antigüedad de cada lectura. Alterna entre el vídeo limpio y el HUD grabado.
+- Exporta subtítulos SRT o un resumen JSON con altura, velocidad y batería opcionales. Ambos omiten coordenadas, horas absolutas e imágenes. El PDF y el GeoJSON pueden incluir ubicaciones precisas.
+- Elige un nombre nuevo para guardar. Cometa conserva el archivo anterior aunque confirmes **Reemplazar**. Si cambian los datos, vuelve a abrir el vuelo.
+- El selector de Mac reconoce las entradas de FFmpeg 9.1. El diario y el vídeo HDMI comparten reloj. **Ajustes → Vídeo** permite recuperar una grabación HEVC cerrada conservando el original. La conversión no reconstruye fotogramas perdidos.
 
-**En español** · Cometa vuelve a comprobar la telemetría antes de guardar el informe o los subtítulos. Si cambió mientras la sesión estaba abierta, pide que la vuelvas a abrir y conserva los originales. Si cambias de sesión y falla un guardado en curso, el aviso identifica el vuelo anterior. Al terminar de guardar un informe o avistamiento se libera el bloqueo de la carpeta aunque siga abierto un duplicado del descriptor.
+En Windows x64, extrae el ZIP completo. En Mac con Apple Silicon, sigue la [guía de instalación local](https://github.com/josete734/cometa/blob/v1.1.0/docs/macos.md#instalación-en-mac). Consulta los [ejemplos de revisión](https://github.com/josete734/cometa/blob/v1.1.0/docs/flight-review.md#revisar-un-vuelo-grabado).
 
-## [1.1.0-alpha.19] — Unreleased
-
-### Flight review
-
-- Tap the Player clock to jump to a session time, even inside a video gap. Enter seconds or a timestamp with up to three decimal places. Escape cancels the edit and keeps Missions open.
-- Show the first frame at the exact millisecond a clip starts and respect the start of the next recording gap.
-
-**En español** · Pulsa el reloj del Reproductor para ir a un instante de la sesión, incluso dentro de un corte de vídeo. Admite segundos o una marca de tiempo con hasta tres decimales. Escape cancela la edición y mantiene Misiones abierto. El primer fotograma aparece en el milisegundo de inicio del vídeo y la imagen se retira al entrar en un hueco.
-
-## [1.1.0-alpha.18] — Unreleased
-
-### Playback, flight history and startup
-
-- Restore the correct picture when seeking backwards near a keyframe in HEVC and fragmented H.264 recordings.
-- Refresh the selected flight’s videos and photos when you refresh History. Keep your place and hide links to reports from the previous selection.
-- Keep a missing frame reading separate from its neighbours, including measurements just one millisecond apart. Stop captions at a confirmed gap on the selected track.
-- Explain when Cometa cannot access its profile or obtain the startup lock. Windows test runs now close only their own child process.
-
-**En español** · El reproductor recupera la imagen correcta al retroceder cerca de un fotograma clave. Al actualizar el Historial, Cometa conserva el instante seleccionado y comprueba de nuevo los vídeos y las fotos del vuelo. Los subtítulos respetan los cortes confirmados de telemetría de cada pista. Al arrancar, Cometa distingue un error de acceso al perfil de otra instancia abierta.
-
-## [1.1.0-alpha.17] — Unreleased
-
-### Flight history and exports
-
-- Keep identical CSVs from separate folders visible in History. Each copy keeps its own media and PDF and GeoJSON reports.
-- When you switch flights, dismiss the previous save dialog before exporting again. Cometa ignores any filename returned by that dialog.
-- Leave a gap in the route and charts when a standalone recording contains a confirmed break in frame telemetry.
-
-**En español** · Historial distingue copias del mismo CSV en carpetas distintas. Cada copia conserva sus propios vídeos, fotos e informes. Al cambiar de vuelo, Cometa espera a que cierres el diálogo de guardado anterior y descarta su respuesta. En vídeos independientes, la ruta y las gráficas se interrumpen si se confirma que falta telemetría de un fotograma.
-
-## [1.1.0-alpha.16] — Unreleased
-
-### Simulator, installation and review
-
-- The automated demo now flies the same route at different refresh rates. Its report separates GPU draw time from the rate at which the interface receives frames.
-- Mac previews only link to the installation guide for a newer stable release. The Windows installation instructions stop when the destination already exists.
-- The flight review test now uses the export buttons to check subtitle timing, cancellation and retries after a filename conflict.
-
-**En español** · El recorrido automático de la demo se mantiene al cambiar la frecuencia de refresco. El informe separa el coste de dibujo de la GPU del ritmo al que la interfaz recibe las imágenes. Las versiones de prueba de Mac solo enlazan a la guía de una estable más reciente. La instalación guiada en Windows se detiene si la carpeta ya existe. Las pruebas del reproductor usan los botones de exportación para comprobar los tiempos de los subtítulos, la cancelación y los reintentos.
-
-## [1.1.0-alpha.15] — Unreleased
-
-### 3D demo
-
-- Keep terrain and tree indices attached to their meshes between frames. This addresses a crash in the accelerated demo on Windows with AMD graphics.
-- If the graphics driver cannot resize the demo surface, the simulator switches to its CPU camera and keeps the current position.
-
-**En español** · El simulador 3D conserva los índices de cada malla del terreno y la vegetación entre fotogramas. Se corrige un cierre al usar la demo acelerada con gráficos AMD en Windows. Si la GPU no puede redimensionar la imagen, el simulador mantiene la posición y cambia a la cámara por CPU.
-
-## [1.1.0-alpha.14] — Unreleased
-
-### Playback and video recovery
-
-- Charts now show a journal reading at the exact video tick when recording starts before the first sensor reading. Sub-millisecond positions inside a gap stay empty.
-- Added a repeatable HEVC test that removes one reference picture from a synthetic stream and compares every delivered image against the intact video through recovery.
-
-**En español** · Si la grabación empieza antes que el diario, Gráficas muestra la lectura en el milisegundo correcto del vídeo. Se mantienen vacíos los instantes sin datos. Una nueva prueba de recuperación HEVC elimina una imagen de referencia de un vídeo sintético y compara cada imagen entregada con el original.
-
-## [1.1.0-alpha.13] — Unreleased
-
-### Recording and flight history
-
-- The original HEVC recorder queues incoming data as soon as it accepts REC. A late write failure from an earlier recording no longer stops the next one.
-- Recordings with conflicting or unreadable journal IDs stay separate. A surviving timestamp can link a clip whose first rows are missing. Refresh History if the files in a standalone recording have changed.
-- Selecting a valid reading at the end of a gap keeps its position and measurements visible even with fractional timestamps.
-
-**En español** · El grabador de HEVC acepta datos desde que se confirma REC. Si falla la escritura de un archivo anterior, la nueva grabación sigue en marcha. El historial separa los vídeos con identificadores contradictorios o ilegibles y aprovecha las marcas de tiempo conservadas cuando faltan las primeras filas. Si cambian los archivos de una grabación independiente, actualiza el historial. Al final de un corte se conservan las lecturas válidas aunque el tiempo tenga decimales.
-
-## [1.1.0-alpha.12] — Unreleased
-
-### Keep earlier Player exports
-
-- **Player → Export** always creates a new JSON or SRT file. Existing files stay intact even if the system adds the extension or you confirm a replacement. If the name is taken, export again under a different name.
-- Switching flights discards a pending choice for the previous flight, even if you immediately quit Cometa. Cometa finishes writes already in progress. PDF and GeoJSON reports are unchanged.
-
-**En español** · **Reproductor → Exportar** siempre crea un JSON o SRT nuevo. Conserva los archivos existentes aunque el sistema añada la extensión o confirmes la sustitución. Si el nombre ya existe, vuelve a exportar con otro nombre. Al cambiar de vuelo se descarta la selección pendiente del anterior, aunque cierres Cometa de inmediato. Se completan las escrituras iniciadas. Los informes PDF y GeoJSON siguen igual.
-
-## [1.1.0-alpha.11] — Unreleased
-
-### Playback colour and offline maps
-
-- Read the colour matrix and range from each MP4 frame. A change of colour settings now refreshes the converter even when resolution stays the same. Older untagged Cometa recordings retain their previous appearance.
-- Check every visible map tile in the offline tests for Madrid, Tenerife and Tokyo.
-
-**En español** · El reproductor respeta la matriz y el rango de color de cada fotograma, aunque la resolución siga igual. Las grabaciones antiguas de Cometa sin etiqueta conservan su aspecto. Las pruebas sin conexión comprueban todas las teselas visibles de Madrid, Tenerife y Tokio.
-
-## [1.1.0-alpha.10] — Unreleased
-
-### Keep related files together
-
-- Prepare each report and track together before replacing the previous pair. Apply the same rule to a sighting's image, thumbnail and details. Restore the previous set on a failed replacement.
-- Check that the first entry in the release notes matches the full application version, including any prerelease suffix.
-
-**En español** · Los informes y recorridos se preparan juntos. También se agrupan la foto, la miniatura y la ficha de cada avistamiento. Si falla la sustitución, se intenta restaurar el grupo anterior. Se comprueba que la primera entrada del historial coincida con la versión completa.
-
-## [1.1.0-alpha.9] — Unreleased
-
-### Flight readings, sightings and reports
-
-- Exclude outdated sensor readings from new recordings and keep delayed frames without attaching later telemetry. Retain the sensor age in new Neo CSV logs.
-- Keep automatic sightings with the position, altitude and time of the selected picture. Check CRSF GPS, attitude and battery independently.
-- Separate a new connection from the previous journal even during a quick reconnect. Show PDF and GeoJSON links for the selected saved flight only. Reject redirected report destinations.
-
-**En español** · Las grabaciones descartan las lecturas caducadas. Las fotos automáticas conservan los datos de la imagen elegida. Una reconexión rápida abre otro diario. Los informes corresponden al vuelo seleccionado y se comprueba su destino antes de guardarlos.
-
-## [1.1.0-alpha.8] — Unreleased
-
-### Recover recordings and keep flights separate
-
-- Recover a saved Cometa HEVC recording from Settings → Video. Publish a finished MP4 without overwriting existing files, including one that appears during conversion.
-- Check journal IDs throughout a recording before linking it to a flight. Keep recordings with conflicting IDs separate in History.
-- Handle missing export extensions without replacing an existing file. Check saved settings and language during the Windows upgrade rehearsal.
-
-**En español** · Ajustes → Vídeo permite recuperar una grabación HEVC sin sustituir el original ni otro MP4. Los vídeos que mencionan dos diarios se mantienen separados. Las exportaciones admiten nombres sin extensión. El ensayo de actualización en Windows comprueba que la app lee los ajustes y el idioma guardados.
-
-## [1.1.0-alpha.7] — Unreleased
-
-### Flight subtitles and upgrades
-
-- Keep SRT captions consistent with the player when several observations round to the same millisecond. Exclude readings before the clip begins.
-- Open the Mac installation guide for the version offered in Settings. Check Windows upgrades with the previous release’s libraries in a temporary installation.
-
-**En español** · Los subtítulos distinguen las lecturas que coinciden al redondear a milisegundos. La guía de Mac corresponde a la actualización anunciada. El paquete de Windows se prueba también con las bibliotecas de la versión anterior.
-
-## [1.1.0-alpha.6] — Unreleased
-
-### Dual recording during display stalls
-
-- Keep up to seven recent network frames between display updates and collect pending images when recording stops. The viewer stays on the newest frame.
-- Preserve the original timing of recovered images. Record source and time without borrowing later telemetry or detections. Distinguish those images from genuine gaps in the flight review.
-- Keep recording while Map Studio is open, drain pending pictures before disconnecting and separate originals started in the same second. Discard old network pictures when switching back from HDMI.
-
-**En español** · La grabación doble conserva hasta siete imágenes recientes entre refrescos del visor y recoge las pendientes al parar. Las imágenes recuperadas mantienen su hora, sin añadirles datos ni detecciones posteriores. La cronología distingue esas imágenes de los cortes de telemetría. La grabación continúa al abrir el mapa y separa los originales iniciados en el mismo segundo. Al volver de HDMI, el visor espera una imagen nueva.
-
-## [1.1.0-alpha.5] — Unreleased
-
-### Reviewing older flights and installing updates
-
-- Keep the start of older recordings when video begins just before the journal. Keep unmatched clips in History. Omit photographs and sightings that cannot be attributed to one session.
-- Show a standalone clip’s final reading on the map and charts when its timestamp matches the last video frame. Break the route and measurement lines at stale observations. Keep the recorded age available for diagnosis.
-- Check for unintended downgrades in the local Mac installer. Enforce the Windows updater’s size limits before release and clean up the previous executable when restarting into the demo.
-
-**En español** · Los vídeos antiguos conservan el inicio. La última lectura verificada sigue visible al terminar el vídeo. Las muestras caducadas interrumpen la ruta y las gráficas. Las fotos ambiguas se quedan en su carpeta. El instalador local de Mac comprueba la versión y Windows prepara la siguiente actualización también al reiniciar en la demo.
-
-## [1.1.0-alpha.4] — Unreleased
-
-### Reviewing the last frame and saving reports
-
-- Hold the last recorded picture and keep subtitles available when the session ends on video. Preserve real gaps and trailing telemetry. Use the same rounded milliseconds on the playback clock, timeline, charts and map.
-- Keep the viewer responsive while choosing a report destination. Discard an unconfirmed choice when switching flights. Protect journals in linked folders and preserve a file that appears while a new report is being generated.
-- Drop stale or in-flight pictures after HEVC reference loss. Keep the current CPU decoder if a GPU probe expires while input is paused.
-
-**En español** · El reproductor conserva el último fotograma si el vuelo termina con vídeo. Se pueden guardar subtítulos en ese instante. El selector de destino funciona en segundo plano y se protegen los diarios en carpetas enlazadas. Tras perder referencias HEVC se descartan las imágenes antiguas.
-
-## [1.1.0-alpha.3] — Unreleased
-
-### Live video and recording
-
-- Show HEVC video on the CPU while Windows prepares D3D11VA. Switch only after the hardware decoder catches up with the live stream. Keep the software decoder if preparation fails or falls behind.
-- Separate losses in the original recording, the video queue, reference recovery and display from paired MP4 recorder drops. See [Flight review](docs/flight-review.md) for what each counter measures.
-- Reset the displayed frame rate when video stalls. Preserve the stream’s color metadata during GPU transfers.
-
-**En español** · Windows empieza a mostrar vídeo mientras prepara la GPU. El diagnóstico distingue dónde se perdieron imágenes y el visor deja de mostrar los FPS antiguos cuando el vídeo se congela. Se conserva la información de color al transferir imágenes desde la GPU.
-
-## [1.1.0-alpha.2] — Unreleased
-
-### Flight review
-
-- [Review a session](docs/flight-review.md) using the journal and the recorded frames together. Distinguish stale or missing telemetry from local recorder drops. Keep overlapping incidents visible and calculate them off the UI thread.
-- Reopen the session if a selected MP4 changes. Report inconsistent clocks, protect the flight journal when saving and omit stale measurements from JSON and subtitles.
-- Test local preview packages separately from signed stable releases.
-- Open an offline Spain map copied between Windows and Mac, including existing downloads.
-
-**En español** · El diagnóstico combina el diario y los fotogramas, distingue los descartes locales y mantiene visibles los avisos simultáneos. La exportación protege el diario original y omite lecturas obsoletas. Se pueden abrir los mapas de España guardados en el otro sistema.
-
-## [1.1.0-alpha.1] — Unreleased
-
-### Review a session
-
-- Select an event in Player to inspect a recording gap, a telemetry gap or samples older than one second. A gap alone does not establish a connection failure.
-- Move between Charts, Map and Player at the same point in time. Center the map on a recorded position when available.
-- Save a local JSON summary with relative times. Altitude, speed and battery are optional. Save SRT telemetry for the active MP4 track. Neither export includes coordinates, images, identifiers or absolute dates.
-- Reopen a changed CSV explicitly. Ambiguous recordings remain available separately. Incomplete recordings retain their original folders.
-
-### Reliability
-
-- The camera rejects stale frames. Sightings use the position associated with the image.
-- Terrain downloads check tile data and cancellation. The profile shows approximate DEM resolution. Map exports handle the antimeridian.
-- Model details open reliably. A normal shutdown waits for local executable replacement on Windows. The Mac update panel links to installation instructions.
-
-**En español** · Cronología, mapa y gráficas sincronizados. Exportación local de resumen JSON y subtítulos SRT. Versión de desarrollo.
+**Límites de las pruebas** · La recuperación y la sincronización se probaron con grabaciones generadas. Quedan pendientes el HEVC original de la incidencia, el vídeo y el diario de un mismo vuelo real y las pruebas físicas con capturadora y mando.
 
 ## [1.0.4] — 2026-12-14
 
