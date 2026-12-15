@@ -80,7 +80,7 @@ impl ReplayCursor {
         painter.circle_stroke(p, 9., Stroke::new(5., G0));
         painter.circle_stroke(p, 9., Stroke::new(2., ACCENT));
         let clock = painter.layout_no_wrap(mission::dt_text(self.elapsed), mono(FONT_LABEL), G0);
-        let size = clock.size() + Vec2::new(22., 8.);
+        let size = clock.size() + Vec2::new(12., 8.);
         if rect.width() < size.x + 8. || rect.height() < size.y * 2. + 36. {
             return;
         }
@@ -94,17 +94,7 @@ impl ReplayCursor {
         let label = Rect::from_min_size(Pos2::new(x, y), size);
         painter.rect_filled(label.expand(1.), 5., G0);
         painter.rect_filled(label, 4., ACCENT);
-        let a = label.left_center() + Vec2::new(6., 0.);
-        painter.add(egui::Shape::convex_polygon(
-            vec![
-                a - Vec2::new(0., 4.),
-                a + Vec2::new(6., 0.),
-                a + Vec2::new(0., 4.),
-            ],
-            G0,
-            Stroke::NONE,
-        ));
-        painter.galley(label.min + Vec2::new(16., 4.), clock, G0);
+        painter.galley(label.min + Vec2::new(6., 4.), clock, G0);
     }
 }
 
@@ -155,6 +145,12 @@ impl Center {
         self.chosen
             .as_deref()
             .filter(|m| !self.following && !m.samples.is_empty())
+    }
+
+    /// A simulation can be running in the background while an unrelated
+    /// flight is being reviewed. Never label the simulator origin as its home.
+    pub(crate) fn hide_demo_marks(&self, demo: bool) -> bool {
+        demo && !self.following && self.chosen.is_some()
     }
 
     pub(crate) fn replay_cursor(&self) -> Option<ReplayCursor> {
@@ -443,8 +439,12 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) -> bool {
         .map
         .offline
         .refresh_packs(&center.map.root, &revisions);
-    center.map.marks = marks;
     center.poll(ui.ctx());
+    center.map.marks = if center.hide_demo_marks(app.demo.is_some()) {
+        Vec::new()
+    } else {
+        marks
+    };
     ui.spacing_mut().interact_size.y = CONTROL_H_SM;
     if center.stale_recording.is_some() {
         ui.horizontal_wrapped(|ui| {
@@ -1263,18 +1263,7 @@ impl Map {
                 }
             }
         }
-        for (at, label, color) in &self.marks {
-            let p = screen(atlas::project(*at));
-            if !r.contains(p) {
-                continue;
-            }
-            painter.circle(p, 6.5, *color, Stroke::new(2., G0));
-            let galley = painter.layout_no_wrap(crate::i18n::text(label), medium(FONT_SMALL), TXT);
-            let tag = Rect::from_min_size(p + Vec2::new(11., -galley.size().y / 2.), galley.size())
-                .expand(3.);
-            painter.rect_filled(tag, 3., egui::Color32::from_black_alpha(200));
-            painter.galley(tag.min + Vec2::splat(3.), galley, TXT);
-        }
+        paint_marks(ui, &painter, r, &self.marks, screen);
         if interactive {
             let c = r.center();
             for color in [G0, TXT] {
@@ -1452,6 +1441,59 @@ fn draw_dashed_rect(painter: &egui::Painter, rect: Rect, stroke: Stroke, dash: f
             pos += dash + gap;
         }
     }
+}
+
+/// Keep the same translated position labels in the inline and full-screen
+/// maps. A pilot and take-off point can be only a few pixels apart.
+pub(crate) fn paint_marks(
+    ui: &Ui,
+    painter: &egui::Painter,
+    rect: Rect,
+    marks: &[(Point, String, egui::Color32)],
+    screen: impl Fn(Point) -> Pos2,
+) {
+    let visible: Vec<_> = marks
+        .iter()
+        .filter_map(|(point, label, color)| {
+            let p = screen(atlas::project(*point));
+            rect.contains(p).then_some((p, label, *color))
+        })
+        .collect();
+    let mut occupied = Vec::with_capacity(2 * visible.len());
+    for (p, _, color) in &visible {
+        occupied.push(Rect::from_center_size(*p, Vec2::splat(16.)));
+        painter.circle(*p, 6., *color, Stroke::new(1.5, G0));
+    }
+    for (p, label, color) in visible {
+        let font = head(FONT_SMALL);
+        let text = elide(
+            ui,
+            &crate::i18n::text(label),
+            &font,
+            (rect.width() * 0.5 - 24.).max(20.),
+        );
+        let galley = painter.layout_no_wrap(text, font, color);
+        let pad = Vec2::new(5., 2.);
+        let Some(tag) = mark_label(rect.shrink(2.), p, galley.size() + pad * 2., &occupied) else {
+            continue;
+        };
+        painter.rect_filled(tag, egui::CornerRadius::same(RADIUS_SM), HUD_PANEL);
+        painter.galley(tag.min + pad, galley, color);
+        occupied.push(tag.expand(2.));
+    }
+}
+
+fn mark_label(bounds: Rect, p: Pos2, size: Vec2, occupied: &[Rect]) -> Option<Rect> {
+    for row in [0., -1., 1., -2., 2., -3., 3.] {
+        let y = p.y - size.y * 0.5 + row * (size.y + 4.);
+        for x in [p.x + 11., p.x - 11. - size.x] {
+            let tag = Rect::from_min_size(Pos2::new(x, y), size);
+            if bounds.contains_rect(tag) && !occupied.iter().any(|r| r.intersects(tag)) {
+                return Some(tag);
+            }
+        }
+    }
+    None
 }
 
 fn track_span(lo: Point, hi: Point, viewport: Vec2) -> f64 {
@@ -1944,6 +1986,31 @@ mod tests {
         assert_eq!(std::fs::read(moved).unwrap(), original);
         std::fs::remove_dir_all(root).unwrap();
     }
+    #[test]
+    fn archived_flight_never_acquires_demo_markers() {
+        let mut center = replay_map();
+        assert!(center.hide_demo_marks(true));
+        assert!(!center.hide_demo_marks(false));
+        center.following = true;
+        assert!(!center.hide_demo_marks(true));
+        center.clear_selection();
+        assert!(!center.hide_demo_marks(true));
+    }
+
+    #[test]
+    fn overlapping_markers_keep_distinct_labels_at_map_edges() {
+        let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(320., 175.));
+        for p in [rect.center(), rect.left_top(), rect.right_bottom()] {
+            let mut used = vec![Rect::from_center_size(p, Vec2::splat(16.))];
+            for w in [110., 35., 70.] {
+                let tag = mark_label(rect, p, Vec2::new(w, 18.), &used).unwrap();
+                assert!(rect.contains_rect(tag));
+                assert!(used.iter().all(|other| !other.intersects(tag)));
+                used.push(tag.expand(2.));
+            }
+        }
+    }
+
     #[test]
     fn history_and_full_map_leave_room_for_labels() {
         for size in [

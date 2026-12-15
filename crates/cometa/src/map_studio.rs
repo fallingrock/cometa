@@ -494,7 +494,13 @@ impl MapStudio {
 /// Dibuja el Estudio de Mapas ocupando todo el `rect` disponible (100 % viewport).
 pub fn show(app: &mut CometaApp, ctx: &egui::Context, rect: Rect) {
     let revisions = app.revisions.clone();
-    let marks = crate::minimap::marks(app);
+    let marks = if app.map_studio.mode == StudioMode::Explore
+        && app.missions.hide_demo_marks(app.demo.is_some())
+    {
+        Vec::new()
+    } else {
+        crate::minimap::marks(app)
+    };
     let selected_mission = if app.missions.following {
         app.journal.live.clone().map(Arc::new)
     } else {
@@ -1135,26 +1141,9 @@ fn draw_canvas(
     }
 
     // 8. Marcadores en vivo (dron, piloto, despegue) con separación anti-solape.
-    let mut placed_labels: Vec<Rect> = Vec::new();
-    for (pt, label, color) in marks {
-        let pos = merc_to_screen(atlas::project(*pt), rect, center, span);
-        if rect.contains(pos) {
-            painter.circle_filled(pos, 6.0, *color);
-            painter.circle_stroke(pos, 6.0, Stroke::new(1.5, G0));
-            let galley = painter.layout_no_wrap(label.clone(), head(FONT_SMALL), *color);
-            let pad = Vec2::new(5.0, 2.0);
-            let mut box_r = Rect::from_min_size(
-                pos + Vec2::new(10.0, -galley.size().y * 0.5 - pad.y),
-                galley.size() + pad * 2.0,
-            );
-            while placed_labels.iter().any(|b| b.intersects(box_r)) {
-                box_r = box_r.translate(Vec2::new(0.0, -(galley.size().y + pad.y * 2.0 + 3.0)));
-            }
-            placed_labels.push(box_r);
-            painter.rect_filled(box_r, CornerRadius::same(RADIUS_SM), HUD_PANEL);
-            painter.galley(box_r.min + pad, galley, *color);
-        }
-    }
+    crate::atlas_ui::paint_marks(ui, &painter, rect, marks, |p| {
+        merc_to_screen(p, rect, center, span)
+    });
     if app.map_studio.mode == StudioMode::Explore {
         if let Some(cursor) = app.missions.replay_cursor() {
             cursor.paint(&painter, rect, center, span);
