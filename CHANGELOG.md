@@ -2,6 +2,15 @@
 
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.0.4.
 
+## [1.1.0-alpha.11] — Unreleased
+
+### Playback colour and offline maps
+
+- Read the colour matrix and range from each MP4 frame. A change of colour settings now refreshes the converter even when resolution stays the same. Older untagged Cometa recordings retain their previous appearance.
+- Check every visible map tile in the offline tests for Madrid, Tenerife and Tokyo.
+
+**En español** · El reproductor respeta la matriz y el rango de color de cada fotograma, aunque la resolución siga igual. Las grabaciones antiguas de Cometa sin etiqueta conservan su aspecto. Las pruebas sin conexión comprueban todas las teselas visibles de Madrid, Tenerife y Tokio.
+
 ## [1.1.0-alpha.10] — Unreleased
 
 ### Keep related files together

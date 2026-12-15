@@ -2,6 +2,7 @@
 //! look-ahead frame so a pause always selects the image covering that time.
 use super::VideoFrame;
 use ffmpeg_next::{self as ff, codec, format, frame::Video, software::scaling, Packet};
+use ffmpeg_next::{color, ffi, format::Pixel};
 use std::path::Path;
 
 const BAD_FILE: &str = "No se puede leer esta grabación";
@@ -114,7 +115,7 @@ struct Timed {
 pub struct VideoReader {
     track: Track,
     decoder: codec::decoder::Video,
-    scaler: Option<scaling::Context>,
+    scaler: Option<RgbScaler>,
     current: Option<Timed>,
     next: Option<Timed>,
     draining: bool,
@@ -204,6 +205,18 @@ impl VideoReader {
         if time - timed.pts > (self.track.frame_period * 2.).clamp(0.5, 2.) {
             return Err(NO_FRAME.into());
         }
+        RgbScaler::render(&mut self.scaler, timed)
+    }
+}
+
+struct RgbScaler {
+    context: scaling::Context,
+    matrix: i32,
+    full_range: bool,
+}
+
+impl RgbScaler {
+    fn render(cache: &mut Option<Self>, timed: &Timed) -> Result<VideoFrame, String> {
         let frame = &timed.frame;
         let (w, h) = (frame.width(), frame.height());
         if w == 0 || h == 0 || w > 16384 || h > 16384 {
@@ -212,27 +225,69 @@ impl VideoReader {
         let ratio = (1280. / w as f64).min(1280. / h as f64).min(1.);
         let width = ((w as f64 * ratio).round() as u32).max(1);
         let height = ((h as f64 * ratio).round() as u32).max(1);
-        if self.scaler.as_ref().is_none_or(|s| {
-            let input = s.input();
-            input.width != w || input.height != h || input.format != frame.format()
-        }) {
-            self.scaler = Some(
-                scaling::Context::get(
-                    frame.format(),
-                    w,
-                    h,
-                    format::Pixel::RGB24,
-                    width,
-                    height,
-                    scaling::Flags::BILINEAR,
-                )
-                .map_err(|_| BAD_FILE)?,
+        // Old Cometa MPEG-4 recordings use the swscale default, even at HD.
+        // Only override it when the decoded frame actually declares a matrix.
+        let matrix = match frame.color_space() {
+            color::Space::BT709 => ffi::SWS_CS_ITU709,
+            color::Space::BT2020NCL => ffi::SWS_CS_BT2020,
+            color::Space::SMPTE240M => ffi::SWS_CS_SMPTE240M,
+            color::Space::FCC => ffi::SWS_CS_FCC,
+            _ => ffi::SWS_CS_DEFAULT,
+        };
+        let full_range = frame.color_range() == color::Range::JPEG
+            || matches!(
+                frame.format(),
+                Pixel::YUVJ420P
+                    | Pixel::YUVJ422P
+                    | Pixel::YUVJ444P
+                    | Pixel::YUVJ440P
+                    | Pixel::YUVJ411P
             );
+        if cache.as_ref().is_none_or(|s| {
+            let input = s.context.input();
+            input.width != w
+                || input.height != h
+                || input.format != frame.format()
+                || s.matrix != matrix
+                || s.full_range != full_range
+        }) {
+            let mut flags = scaling::Flags::BILINEAR;
+            if (width, height) != (w, h) && matrix != ffi::SWS_CS_DEFAULT {
+                flags |= scaling::Flags::FULL_CHR_H_INT | scaling::Flags::ACCURATE_RND;
+            }
+            let mut context =
+                scaling::Context::get(frame.format(), w, h, Pixel::RGB24, width, height, flags)
+                    .map_err(|_| BAD_FILE)?;
+            if matrix != ffi::SWS_CS_DEFAULT || full_range {
+                // SAFETY: this new context is exclusively owned, and both tables
+                // are static FFmpeg coefficients for the constants above.
+                let rc = unsafe {
+                    ffi::sws_setColorspaceDetails(
+                        context.as_mut_ptr(),
+                        ffi::sws_getCoefficients(matrix),
+                        i32::from(full_range),
+                        ffi::sws_getCoefficients(ffi::SWS_CS_DEFAULT),
+                        1,
+                        0,
+                        1 << 16,
+                        1 << 16,
+                    )
+                };
+                if rc < 0 {
+                    return Err(BAD_FILE.into());
+                }
+            }
+            *cache = Some(Self {
+                context,
+                matrix,
+                full_range,
+            });
         }
         let mut rgb_frame = Video::empty();
-        self.scaler
+        cache
             .as_mut()
             .ok_or(BAD_FILE)?
+            .context
             .run(frame, &mut rgb_frame)
             .map_err(|_| BAD_FILE)?;
         let stride = rgb_frame.stride(0);
@@ -253,5 +308,61 @@ impl VideoReader {
             rgb,
             time_s: timed.pts,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use color::{Range, Space};
+
+    fn patch(w: u32, h: u32) -> Timed {
+        crate::decode::init_ffmpeg_public();
+        let mut frame = Video::new(Pixel::YUV420P, w, h);
+        for (plane, level) in [140, 88, 68].into_iter().enumerate() {
+            frame.data_mut(plane).fill(level);
+        }
+        Timed { pts: 0., frame }
+    }
+
+    #[test]
+    fn playback_uses_frame_matrix_and_range_even_without_a_size_change() {
+        let mut cache = None;
+        let mut sample = patch(1280, 720);
+        // YUV (140, 88, 68) converted independently with each matrix.
+        // swscale's integer implementations can round a level or two down.
+        for (matrix, range, expected) in [
+            (Space::Unspecified, Range::Unspecified, [49, 209, 64]),
+            (Space::BT709, Range::MPEG, [37, 185, 60]),
+            (Space::BT709, Range::JPEG, [46, 176, 66]),
+            (Space::BT470BG, Range::JPEG, [56, 197, 69]),
+            (Space::Unspecified, Range::Unspecified, [49, 209, 64]),
+        ] {
+            sample.frame.set_color_space(matrix);
+            sample.frame.set_color_range(range);
+            let image = RgbScaler::render(&mut cache, &sample).unwrap();
+            let rgb = &image.rgb[..3];
+            assert!(
+                rgb.iter().zip(expected).all(|(&x, y)| x.abs_diff(y) <= 2),
+                "{matrix:?} {range:?} got {rgb:?}, expected {expected:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn playback_downscales_tagged_hd_without_a_color_cast() {
+        let mut sample = patch(1920, 1080);
+        sample.frame.set_color_space(Space::BT709);
+        sample.frame.set_color_range(Range::MPEG);
+        let image = RgbScaler::render(&mut None, &sample).unwrap();
+        assert_eq!((image.width, image.height), (1280, 720));
+        assert!(
+            image.rgb[..3]
+                .iter()
+                .zip([37, 185, 60])
+                .all(|(&x, y)| x.abs_diff(y) <= 2),
+            "{:?}",
+            &image.rgb[..3]
+        );
     }
 }

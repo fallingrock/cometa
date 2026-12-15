@@ -557,10 +557,10 @@ mod tests {
         let packs = super::super::packs::list(std::path::Path::new(
             &std::env::var_os("COMETA_PACK_TEST").unwrap(),
         ));
-        for (lat, lon, span) in [
-            (35.69, 139.76, 7200.),
-            (40.416, -3.70, 65_000.),
-            (28.46, -16.25, 240_000.),
+        for (lat, lon, span, pack_zoom, zoom, count) in [
+            (35.69, 139.75, 7200., 14, 14, 8),
+            (40.416, -3.70, 65_000., 10, 10, 6),
+            (28.46, -16.25, 240_000., 10, 9, 8),
         ] {
             let view = View {
                 center: super::super::project([lat, lon]),
@@ -568,8 +568,36 @@ mod tests {
                 height: 350,
                 span,
             };
-            let chart = render(view, &packs).unwrap();
-            assert!(chart.detail.is_some() && !chart.damaged);
+            // The renderer tolerates missing tiles at extract edges. These
+            // views lie entirely inside their packs, so require every tile.
+            let area = view.area();
+            let pack = packs
+                .iter()
+                .find(|p| {
+                    p.selection.zoom == pack_zoom
+                        && p.selection.areas.iter().any(|a| a.overlaps(area))
+                })
+                .expect("missing local extract");
+            let reader = PmTilesReader::new_with_path(&pack.path).unwrap();
+            let [x0, y0, x1, y1] = area.grid(zoom);
+            assert_eq!((x1 - x0 + 1) * (y1 - y0 + 1), count);
+            for y in y0..=y1 {
+                for x in x0..=x1 {
+                    let coord = TileCoord::new(zoom, x, y).unwrap();
+                    let bytes = reader
+                        .get_tile(coord)
+                        .unwrap()
+                        .unwrap_or_else(|| panic!("missing tile {zoom}/{x}/{y}"));
+                    let raw = inflate(&bytes).unwrap();
+                    assert!(
+                        MvtReaderRef::new(&raw).is_ok_and(|t| t.layers().next().is_some()),
+                        "invalid or empty tile {zoom}/{x}/{y}"
+                    );
+                }
+            }
+            let chart = render(view, std::slice::from_ref(pack)).unwrap();
+            assert_eq!(chart.detail, Some(zoom));
+            assert!(!chart.damaged);
             assert!(chart
                 .rgba
                 .as_chunks::<4>()
