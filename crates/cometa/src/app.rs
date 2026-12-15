@@ -2639,7 +2639,20 @@ impl CometaApp {
     // Teclado
     // ------------------------------------------------------------------
 
+    fn player_visible(&self) -> bool {
+        self.menu_open
+            && self.menu_tab == Tab::Replay
+            && self.missions.page == crate::atlas_ui::Page::Player
+            && !self.map_studio.open
+    }
+
     fn handle_keys(&mut self, ctx: &egui::Context) {
+        // Escape can remove egui focus before this pass. Let the clock cancel
+        // its draft without also closing Missions or triggering other shortcuts.
+        if self.confirm.is_none() && self.player_visible() && self.player.editing_time() {
+            self.key_axes = [0.0; 5];
+            return;
+        }
         // El diálogo de despegue no tiene campos de texto. Un botón con
         // foco no debe impedir verificar el teclado ni cancelar con Esc.
         let typing = ctx.egui_wants_keyboard_input()
@@ -6342,11 +6355,7 @@ impl eframe::App for CometaApp {
         self.controller
             .set_ui_modal(self.confirm.is_some() || self.menu_open || self.map_studio.open);
         self.handle_keys(&ctx);
-        if !self.menu_open
-            || self.menu_tab != Tab::Replay
-            || self.missions.page != crate::atlas_ui::Page::Player
-            || self.map_studio.open
-        {
+        if !self.player_visible() {
             self.player.suspend();
         }
         self.write_keyboard(&ctx);
@@ -7968,6 +7977,115 @@ pub(crate) mod interaction {
         ] {
             assert!(!result.contains(value), "{result}");
         }
+    }
+
+    #[test]
+    fn exact_clock_keeps_keyboard_and_touch_edits_inside_missions() {
+        use crate::mission::{Mission, Sample};
+        let (mut app, ctx) = isolated_app();
+        crate::theme::install(&ctx);
+        app.menu_open = true;
+        app.menu_tab = Tab::Replay;
+        app.missions.page = crate::atlas_ui::Page::Player;
+        app.missions.refresh = false;
+        app.missions.chosen = Some(Arc::new(Mission {
+            samples: (0..=25)
+                .map(|s| Sample {
+                    time: 100. + s as f64,
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        }));
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(960., 600.));
+        let draw = |app: &mut CometaApp, events| {
+            let mut frame = ctx.run_ui(
+                RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    app.handle_keys(ui.ctx());
+                    if app.menu_open {
+                        crate::menu::show(app, ui, screen);
+                    }
+                },
+            );
+            frame.textures_delta.clear();
+            frame
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Text(t) => {
+                        Some((t.galley.text().to_owned(), t.visual_bounding_rect()))
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let click = |app: &mut CometaApp, label: &str| {
+            let labels = draw(app, vec![]);
+            let bounds = labels
+                .iter()
+                .find(|(text, _)| text == label)
+                .unwrap_or_else(|| panic!("missing {label} in {labels:?}"))
+                .1;
+            assert!(screen.contains_rect(bounds));
+            let pos = bounds.center();
+            for pressed in [true, false] {
+                draw(
+                    app,
+                    vec![
+                        Event::PointerMoved(pos),
+                        Event::PointerButton {
+                            pos,
+                            button: egui::PointerButton::Primary,
+                            pressed,
+                            modifiers: Modifiers::NONE,
+                        },
+                    ],
+                );
+            }
+            draw(app, vec![]);
+        };
+        let press = |app: &mut CometaApp, key: Key| {
+            let keys = [true, false].map(|pressed| Event::Key {
+                key,
+                physical_key: Some(key),
+                pressed,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            });
+            draw(app, keys.into());
+        };
+        let go_to = crate::i18n::t("Ir a");
+        draw(&mut app, vec![]);
+        click(&mut app, &format!("{go_to} 00:00.000"));
+        assert!(app.player.editing_time());
+        draw(&mut app, vec![Event::Text("26".into())]);
+        press(&mut app, Key::Enter);
+        assert!(app.player.editing_time());
+        assert_eq!(app.missions.cursor_s, 0.);
+        press(&mut app, Key::Escape);
+        assert!(app.menu_open && !app.player.editing_time());
+
+        click(&mut app, &format!("{go_to} 00:00.000"));
+        draw(&mut app, vec![Event::Text("00:11,125".into())]);
+        press(&mut app, Key::Enter);
+        assert!(!app.player.editing_time());
+        assert_eq!(app.missions.cursor_s, 11.125);
+        click(&mut app, &format!("{go_to} 00:11.125"));
+        draw(&mut app, vec![Event::Text("5".into())]);
+        click(&mut app, crate::i18n::t("Ir"));
+        assert_eq!(app.missions.cursor_s, 5.);
+        click(&mut app, &format!("{go_to} 00:05.000"));
+        draw(&mut app, vec![Event::Text("17".into())]);
+        click(&mut app, crate::i18n::t("Cancelar"));
+        assert_eq!(app.missions.cursor_s, 5.);
+        assert!(!app.player.editing_time());
+        press(&mut app, Key::Escape);
+        assert!(!app.menu_open);
     }
 
     #[test]

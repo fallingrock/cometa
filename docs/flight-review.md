@@ -16,6 +16,12 @@ Open **F4 → Missions**. Select a saved flight in **History** or use **Charts �
 
 At the end of a flight that ends on video, Player holds the last picture and still offers SRT for that track. A gap or a later telemetry-only segment has no picture. Times in the player use rounded milliseconds.
 
+### Go to a precise time
+
+In **Player**, tap **Go to** beside the slider. Enter seconds (`11`), minutes and seconds (`00:11.125`) or hours, minutes and seconds (`1:02:03.004`). Both commas and decimal points work. Press **Enter** or **Go** to jump. **Escape** or **Cancel** keeps the previous position. Opening the clock pauses playback.
+
+Use elapsed time from the start of the session. A clip starting at 15 s shows its own third second when you enter `18`. Selecting a gap description goes to its midpoint. To check a different reading inside the gap, enter the exact time in the clock.
+
 ### Save a new JSON or SRT file
 
 **Player → Export** always creates a new file. If the system leaves off the extension, Cometa adds `.json` or `.srt`. An existing file stays intact even if the system adds the extension itself or you confirm **Replace**. If the name is taken, choose **Export** again and enter a different name. PDF and GeoJSON use a separate report folder.
@@ -123,6 +129,12 @@ Abre **F4 → Misiones**. Elige un vuelo guardado en **Historial** o usa **Gráf
 **Privacidad.** Cometa guarda el JSON y el SRT en el equipo sin enviarlos. Ambos omiten coordenadas, fechas absolutas, identificadores, rutas e imágenes. Revisa nombres y contenidos antes de compartirlos. Los originales pueden revelar tu ubicación.
 
 Si la sesión termina con vídeo, el reproductor conserva la última imagen y sigue ofreciendo subtítulos para esa pista. Un hueco o un tramo final con solo telemetría se muestra sin imagen. Los tiempos se redondean al milisegundo.
+
+### Ir a un instante exacto
+
+En **Reproductor**, pulsa **Ir a** junto a la barra. Escribe segundos (`11`), minutos y segundos (`00:11,125`) u horas, minutos y segundos (`1:02:03,004`). Se admite coma o punto decimal. Confirma con **Intro** o **Ir**. **Escape** o **Cancelar** conserva la posición anterior. Al abrir el reloj se pausa la reproducción.
+
+Usa el tiempo transcurrido desde el inicio de la sesión. Si el segundo vídeo empieza a los 15 s y escribes `18`, su contador marcará 3 s. Al pulsar la descripción de un corte vas al centro del intervalo. Para comprobar otra lectura dentro del corte, introduce el instante exacto en el reloj.
 
 ### Guardar un JSON o SRT nuevo
 

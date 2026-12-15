@@ -364,9 +364,9 @@ impl Mission {
             .find(|clip| clip.primary().is_some())
             .map(|clip| clip.offset)
         {
-            self.playback_origin = Some(self.first() + offset);
+            self.playback_origin = Some(clips::clock_sum(self.first(), offset));
             for clip in &mut videos {
-                clip.offset -= offset;
+                clip.offset = clips::clock_sum(clip.offset, -offset);
             }
         }
         self.videos = videos;

@@ -2,6 +2,15 @@
 
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.0.4.
 
+## [1.1.0-alpha.19] — Unreleased
+
+### Flight review
+
+- Tap the Player clock to jump to a session time, even inside a video gap. Enter seconds or a timestamp with up to three decimal places. Escape cancels the edit and keeps Missions open.
+- Show the first frame at the exact millisecond a clip starts and respect the start of the next recording gap.
+
+**En español** · Pulsa el reloj del Reproductor para ir a un instante de la sesión, incluso dentro de un corte de vídeo. Admite segundos o una marca de tiempo con hasta tres decimales. Escape cancela la edición y mantiene Misiones abierto. El primer fotograma aparece en el milisegundo de inicio del vídeo y la imagen se retira al entrar en un hueco.
+
 ## [1.1.0-alpha.18] — Unreleased
 
 ### Playback, flight history and startup

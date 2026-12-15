@@ -153,6 +153,20 @@ impl Owner {
     }
 }
 
+/// Add clocks in integral milliseconds only when both inputs are already
+/// on that grid. Unix subtraction would put a 200 ms clip at 0.200000047…,
+/// excluding its first frame and extending its end into a gap. No tolerance
+/// is applied to user positions, higher-resolution journals or partial frames.
+pub(super) fn clock_sum(a: f64, b: f64) -> f64 {
+    let a_ms = (a * 1000.).round();
+    let b_ms = (b * 1000.).round();
+    if a == a_ms / 1000. && b == b_ms / 1000. {
+        (a_ms + b_ms) / 1000.
+    } else {
+        a + b
+    }
+}
+
 #[derive(Clone)]
 pub struct Recording {
     folder: PathBuf,
@@ -384,7 +398,7 @@ impl Recording {
             }
         }
         let clip = Clip {
-            offset: self.start - origin,
+            offset: clock_sum(self.start, -origin),
             estimated: self.estimated,
             partial,
             clean,
@@ -478,7 +492,7 @@ impl Clip {
             .fold(0., f64::max)
     }
     pub fn end(&self) -> f64 {
-        self.offset + self.duration()
+        clock_sum(self.offset, self.duration())
     }
     pub fn primary(&self) -> Option<&Track> {
         self.clean.iter().chain(&self.hud).find(|t| t.duration > 0.)
@@ -494,7 +508,7 @@ impl Clip {
             .chain(fallback)
             // Compare in mission time. Subtraction can turn a clip's exact
             // right boundary into an instant just inside it (18.95 - 15).
-            .find(|t| (self.offset..self.offset + t.duration).contains(&time))
+            .find(|t| (self.offset..clock_sum(self.offset, t.duration)).contains(&time))
     }
     /// Match the decoded frame, never the requested slider position. A missing
     /// metadata line is not a reason to use the previous frame's readings.
@@ -714,6 +728,32 @@ mod tests {
             rows.push_str(&format!("{row}\n"));
         }
         fs::write(folder.join("timeline.jsonl"), rows).unwrap();
+    }
+
+    #[test]
+    fn exact_clock_respects_both_edges_of_delayed_video() {
+        let tmp = tempfile::tempdir().unwrap();
+        let folder = fixture(tmp.path());
+        let timeline = folder.join("timeline.jsonl");
+        for ms in [200, 666, 800] {
+            let row = serde_json::json!({"pts_ms":0,"received_unix_ms":BASE*1000+ms});
+            fs::write(&timeline, row.to_string()).unwrap();
+            let recording = Recording::find(folder.clone()).unwrap();
+            let (mut clip, _) = recording.open(BASE as f64);
+            // Isolate both half-open edges, including a non-integral duration.
+            clip.clean.as_mut().unwrap().duration = 1.1;
+            let start = ms as f64 / 1000.;
+            let stop = (ms + 1100) as f64 / 1000.;
+            assert_eq!(clip.offset, start);
+            assert!(clip.at(start.next_down(), false).is_none());
+            assert!(clip.at(start, false).is_some());
+            assert_eq!(clip.end(), stop);
+            assert!(clip.at(stop.next_down(), false).is_some());
+            assert!(clip.at(stop, false).is_none());
+            // A higher-resolution journal retains its actual offset.
+            let origin = BASE as f64 + 0.0004;
+            assert_eq!(recording.open(origin).0.offset, recording.start - origin);
+        }
     }
 
     #[test]

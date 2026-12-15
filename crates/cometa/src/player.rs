@@ -16,6 +16,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod clock;
 mod inspector;
 mod review;
 pub(crate) use review::Review;
@@ -78,6 +79,7 @@ impl Worker {
 pub struct MissionPlayer {
     identity: Option<(String, u64)>,
     inspector: inspector::Inspector,
+    edit: Option<clock::Edit>,
     playing: bool,
     speed_index: usize,
     hud: bool,
@@ -139,6 +141,7 @@ impl MissionPlayer {
         self.error = None;
     }
     pub fn suspend(&mut self) {
+        self.edit = None;
         self.playing = false;
         self.last_tick = None;
         self.worker = None;
@@ -172,6 +175,7 @@ impl MissionPlayer {
         }
     }
     fn seek(&mut self, time: &mut f64, target: f64) {
+        self.edit = None;
         self.playing = false;
         self.last_tick = None;
         *time = target;
@@ -431,15 +435,23 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
         }
     });
     ui.horizontal(|ui| {
-        let font = mono(FONT_CAPTION);
+        if p.editing_time() {
+            p.edit_clock(ui, time, dur);
+            return;
+        }
         let total = dt_text_ms(dur);
         let width = ui
             .painter()
-            .layout_no_wrap(format!("{total} / {total}"), font.clone(), TXT)
+            .layout_no_wrap(format!("{} {total}", t("Ir a")), head(FONT_BODY), TXT)
             .size()
-            .x;
+            .x
+            + 24.;
+        let end = ui
+            .painter()
+            .layout_no_wrap(format!("/ {total}"), mono(FONT_CAPTION), TXT);
         ui.spacing_mut().slider_width =
-            (ui.available_width() - width - ui.spacing().item_spacing.x).max(60.);
+            (ui.available_width() - width - end.size().x - 2. * ui.spacing().item_spacing.x)
+                .max(60.);
         let mut current = *time;
         let response = ui.add_enabled(
             dur > 0.,
@@ -470,11 +482,8 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
         if response.changed() {
             p.seek(time, current);
         }
-        ui.label(
-            RichText::new(format!("{} / {total}", dt_text_ms(*time)))
-                .font(font)
-                .color(TXT),
-        );
+        p.clock(ui, *time, dur);
+        ui.label(end);
     });
     let mut displayed_warning = None;
     if let (false, Some(mission), Some(review)) = (center.following, &center.chosen, &center.review)

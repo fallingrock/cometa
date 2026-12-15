@@ -1754,3 +1754,8 @@ Elige un .hevc de Cometa. Se guardará una copia .recovered.mp4 a 30 fps en la m
 Elegir .hevc…	Choose .hevc…	Choisir un fichier .hevc…	.hevc auswählen…	Выбрать .hevc…	Tria un .hevc…	选择 .hevc…
 Guardar con un nombre nuevo	Save with a new name	Enregistrer sous un nouveau nom	Unter neuem Namen speichern	Сохранить под новым именем	Desa amb un nom nou	使用新名称保存
 El archivo ya existe o ha cambiado. Elige otro nombre.	The file already exists or has changed. Choose a different name.	Le fichier existe déjà ou a changé. Choisissez un autre nom.	Die Datei existiert bereits oder wurde geändert. Wähle einen anderen Namen.	Файл уже существует или изменился. Выберите другое имя.	El fitxer ja existeix o ha canviat. Tria un altre nom.	文件已存在或已更改。请选择其他名称。
+Ir a	Go to	Aller à	Gehe zu	Перейти к	Ves a	跳到
+Ir	Go	Aller	Los	Перейти	Ves	跳转
+Ir a un instante de la sesión	Go to a session time	Aller à un instant de la session	Zu einer Zeit in der Sitzung springen	Перейти к моменту сеанса	Ves a un instant de la sessió	跳到指定的会话时间
+Tiempo no válido	Invalid time	Temps non valide	Ungültige Zeit	Неверное время	Temps no vàlid	时间无效
+Segundos o mm:ss	Seconds or mm:ss	Secondes ou mm:ss	Sekunden oder mm:ss	Секунды или мм:сс	Segons o mm:ss	秒或 mm:ss
