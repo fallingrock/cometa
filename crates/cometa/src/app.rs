@@ -1717,6 +1717,13 @@ impl CometaApp {
         self.settings_query = "HDMI".into();
     }
 
+    pub(crate) fn show_betafpv_equipment(&mut self) {
+        self.connect_brand = "betafpv".into();
+        self.lab.open = false;
+        self.menu_tab = Tab::Connection;
+        self.menu_open = true;
+    }
+
     pub fn show_settings(&mut self, page: menu::SettingsPage) {
         self.menu_tab = Tab::Settings;
         self.settings_page = page;
@@ -5746,9 +5753,7 @@ impl CometaApp {
                     )
                     .clicked()
                     {
-                        self.connect_brand = "betafpv".into();
-                        self.menu_open = true;
-                        self.menu_tab = Tab::Connection;
+                        self.show_betafpv_equipment();
                     }
                 });
             });
@@ -6763,6 +6768,18 @@ pub(crate) mod interaction {
             },
         );
         (app, ctx)
+    }
+
+    #[test]
+    fn capture_shortcut_returns_to_equipment_even_if_lab_was_open() {
+        let (mut app, _) = isolated_app();
+        app.lab.open = true;
+        app.menu_open = false;
+        app.connect_brand = "dji".into();
+        app.show_betafpv_equipment();
+        assert!(app.menu_open && app.menu_tab == Tab::Connection);
+        assert_eq!(app.connect_brand, "betafpv");
+        assert!(!app.lab.open && app.capture.is_none());
     }
 
     // Solo se inicia el worker de imagen. Sin socket, radio ni dispositivo físico.

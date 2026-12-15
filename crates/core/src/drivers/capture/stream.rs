@@ -1,0 +1,256 @@
+//! Apertura de una entrada AVDevice con cancelación cooperativa y cierre por RAII.
+
+use ffmpeg::format::context::Input;
+use ffmpeg::{ffi, Dictionary, Error, Format};
+use ffmpeg_next as ffmpeg;
+use std::ffi::{c_int, c_void, CString};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+const OPEN_TIMEOUT: Duration = Duration::from_secs(4);
+
+struct Control {
+    stop: Arc<AtomicBool>,
+    started: Instant,
+    opening: AtomicBool,
+}
+
+impl Control {
+    fn check(&self, now: Instant) -> Result<(), Error> {
+        if self.stop.load(Ordering::Acquire) {
+            return Err(Error::Exit);
+        }
+        if self.opening.load(Ordering::Acquire)
+            && now.saturating_duration_since(self.started) >= OPEN_TIMEOUT
+        {
+            return Err(Error::Other {
+                errno: ffmpeg::error::ETIMEDOUT,
+            });
+        }
+        Ok(())
+    }
+}
+
+unsafe extern "C" fn interrupted(opaque: *mut c_void) -> c_int {
+    // SAFETY: el guard del contexto retiene el Arc hasta después de cerrar
+    // la entrada. Incluso si dos hilos consultan a la vez, solo leen &Control.
+    let Some(control) = (unsafe { opaque.cast::<Control>().as_ref() }) else {
+        return 1;
+    };
+    c_int::from(control.check(Instant::now()).is_err())
+}
+
+pub(super) fn open(
+    url: &str,
+    device: &Format,
+    opts: Dictionary<'_>,
+    stop: &Arc<AtomicBool>,
+) -> Result<Input, Error> {
+    open_with_probe(url, device, opts, stop, |input| {
+        // SAFETY: la entrada ya está abierta y pertenece a este hilo.
+        unsafe { ffi::avformat_find_stream_info(input.as_mut_ptr(), std::ptr::null_mut()) }
+    })
+}
+
+fn open_with_probe(
+    url: &str,
+    device: &Format,
+    opts: Dictionary<'_>,
+    stop: &Arc<AtomicBool>,
+    probe: impl FnOnce(&mut Input) -> c_int,
+) -> Result<Input, Error> {
+    if stop.load(Ordering::Acquire) {
+        return Err(Error::Exit);
+    }
+    let Format::Input(format) = device else {
+        return Err(Error::DemuxerNotFound);
+    };
+    let url = CString::new(url).map_err(|_| Error::InvalidData)?;
+    let control = Arc::new(Control {
+        stop: Arc::clone(stop),
+        started: Instant::now(),
+        opening: AtomicBool::new(true),
+    });
+    // ffmpeg-next conserva el guard en el destructor de Input. Usamos solo
+    // ese dueño, no su trampolín FnMut, que toma &mut en cada llamada de C.
+    let keep_alive = Arc::clone(&control);
+    let guard =
+        ffmpeg::util::interrupt::new(Box::new(move || keep_alive.check(Instant::now()).is_err()))
+            .guard;
+    // SAFETY: el formato es el del dispositivo seleccionado. FFmpeg libera
+    // el contexto si falla open_input y devuelve las opciones sin consumir.
+    // Tras el éxito, Input asume el cierre ANTES de cualquier fallo de sondeo.
+    let mut input = unsafe {
+        let mut ctx = ffi::avformat_alloc_context();
+        if ctx.is_null() {
+            return Err(Error::Other {
+                errno: ffmpeg::error::ENOMEM,
+            });
+        }
+        (*ctx).flags |= ffi::AVFMT_FLAG_NONBLOCK;
+        (*ctx).interrupt_callback = ffi::AVIOInterruptCB {
+            callback: Some(interrupted),
+            opaque: Arc::as_ptr(&control).cast_mut().cast(),
+        };
+        let mut options = opts.disown();
+        let result =
+            ffi::avformat_open_input(&mut ctx, url.as_ptr(), format.as_ptr(), &mut options);
+        let unused = Dictionary::own(options);
+        if result < 0 {
+            control.check(Instant::now())?;
+            return Err(Error::from(result));
+        }
+        let input = Input::wrap_with_interrupt(ctx, guard);
+        // Una biblioteca anterior a la herramienta que enumeró las cámaras
+        // puede ignorar el UID. Cerrar antes de sondear una entrada distinta.
+        if unused.get("video_device_id").is_some() {
+            return Err(Error::OptionNotFound);
+        }
+        input
+    };
+    control.check(Instant::now())?;
+    let result = probe(&mut input);
+    // Hay demuxers que devuelven éxito parcial aunque se haya interrumpido.
+    control.check(Instant::now())?;
+    if result < 0 {
+        return Err(Error::from(result));
+    }
+    // El bucle de lectura vigila el tiempo sin imágenes. Tras abrir, mantener
+    // activo solo el aviso de parada, sin cortar el vídeo a los cuatro segundos.
+    control.opening.store(false, Ordering::Release);
+    Ok(input)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn raw_video() -> (tempfile::TempPath, Format, Dictionary<'static>) {
+        crate::decode::init_ffmpeg_public();
+        let path = tempfile::NamedTempFile::new().unwrap().into_temp_path();
+        std::fs::write(&path, [73u8; 4 * 4 * 3 * 2]).unwrap();
+        // SAFETY: descriptor estático de libavformat, solo para lectura.
+        let format = unsafe {
+            let ptr = ffi::av_find_input_format(c"rawvideo".as_ptr());
+            assert!(!ptr.is_null());
+            Format::Input(ffmpeg::format::Input::wrap(ptr.cast_mut()))
+        };
+        let mut opts = Dictionary::new();
+        opts.set("video_size", "4x4");
+        opts.set("pixel_format", "rgb24");
+        opts.set("framerate", "30");
+        opts.set("probesize", "32");
+        (path, format, opts)
+    }
+
+    #[test]
+    fn timeout_is_only_for_open_and_probe() {
+        let control = Control {
+            stop: Arc::new(AtomicBool::new(false)),
+            started: Instant::now(),
+            opening: AtomicBool::new(true),
+        };
+        let limit = control.started + OPEN_TIMEOUT;
+        assert_eq!(control.check(limit - Duration::from_millis(1)), Ok(()));
+        assert_eq!(
+            control.check(limit),
+            Err(Error::Other {
+                errno: ffmpeg::error::ETIMEDOUT
+            })
+        );
+        control.opening.store(false, Ordering::Release);
+        assert_eq!(control.check(limit), Ok(()));
+        control.stop.store(true, Ordering::Release);
+        assert_eq!(control.check(limit), Err(Error::Exit));
+    }
+
+    #[test]
+    fn failed_open_releases_callback() {
+        let (path, format, opts) = raw_video();
+        let stop = Arc::new(AtomicBool::new(false));
+        let absent = path.join("absent");
+        assert!(open(absent.to_str().unwrap(), &format, opts, &stop).is_err());
+        assert_eq!(Arc::strong_count(&stop), 1);
+    }
+
+    #[test]
+    fn ignored_video_device_id_closes_before_probe() {
+        let (path, format, mut opts) = raw_video();
+        opts.set("video_device_id", "uid:synthetic");
+        let stop = Arc::new(AtomicBool::new(false));
+        let result = open_with_probe(path.to_str().unwrap(), &format, opts, &stop, |_| {
+            panic!("rawvideo no admite elegir cámara por UID")
+        });
+        assert!(matches!(result, Err(Error::OptionNotFound)));
+        assert_eq!(Arc::strong_count(&stop), 1);
+    }
+
+    #[test]
+    fn failed_probe_closes_input_and_releases_callback() {
+        let (path, format, opts) = raw_video();
+        let stop = Arc::new(AtomicBool::new(false));
+        let mut owner = None;
+        let result = open_with_probe(path.to_str().unwrap(), &format, opts, &stop, |input| {
+            // SAFETY: referencia débil al destructor real, sin impedir el cierre.
+            owner = Some(Arc::downgrade(&unsafe { input.destructor() }));
+            Error::InvalidData.into()
+        });
+        assert!(matches!(result, Err(Error::InvalidData)));
+        assert!(owner.unwrap().upgrade().is_none());
+        assert_eq!(Arc::strong_count(&stop), 1);
+    }
+
+    #[test]
+    fn cancellation_before_open_and_during_probe() {
+        let (path, format, opts) = raw_video();
+        let stop = Arc::new(AtomicBool::new(true));
+        assert!(matches!(
+            open("bad\0url", &format, Dictionary::new(), &stop),
+            Err(Error::Exit)
+        ));
+        stop.store(false, Ordering::Release);
+        assert!(matches!(
+            open("bad\0url", &format, Dictionary::new(), &stop),
+            Err(Error::InvalidData)
+        ));
+        let result = open_with_probe(path.to_str().unwrap(), &format, opts, &stop, |_| {
+            stop.store(true, Ordering::Release);
+            0
+        });
+        assert!(matches!(result, Err(Error::Exit)));
+        assert_eq!(Arc::strong_count(&stop), 1);
+    }
+
+    #[test]
+    fn synthetic_input_decodes_and_remains_interruptible() {
+        let (path, format, opts) = raw_video();
+        let stop = Arc::new(AtomicBool::new(false));
+        let mut input = open(path.to_str().unwrap(), &format, opts, &stop).unwrap();
+        // SAFETY: el contexto sigue vivo y el callback se consulta dentro de su vida.
+        let callback = unsafe {
+            let ctx = &*input.as_ptr();
+            assert_ne!(ctx.flags & ffi::AVFMT_FLAG_NONBLOCK, 0);
+            ctx.interrupt_callback
+        };
+        let cancelled = || unsafe { callback.callback.unwrap()(callback.opaque) };
+        assert_eq!(cancelled(), 0);
+        let stream = input.streams().best(ffmpeg::media::Type::Video).unwrap();
+        let mut decoder = ffmpeg::codec::context::Context::from_parameters(stream.parameters())
+            .unwrap()
+            .decoder()
+            .video()
+            .unwrap();
+        let mut packet = ffmpeg::Packet::empty();
+        packet.read(&mut input).unwrap();
+        decoder.send_packet(&packet).unwrap();
+        let mut frame = ffmpeg::frame::Video::empty();
+        decoder.receive_frame(&mut frame).unwrap();
+        assert_eq!((frame.width(), frame.height()), (4, 4));
+        assert_eq!(&frame.data(0)[..12], &[73; 12]);
+        stop.store(true, Ordering::Release);
+        assert_eq!(cancelled(), 1);
+        drop(input);
+        assert_eq!(Arc::strong_count(&stop), 1);
+    }
+}

@@ -15,6 +15,11 @@ use std::sync::Arc;
 
 use crate::video::VideoWorker;
 
+#[cfg(all(feature = "ffmpeg", any(target_os = "macos", test)))]
+mod avfoundation;
+#[cfg(feature = "ffmpeg")]
+mod stream;
+
 /// ¿Esta build puede abrir una capturadora? La UI lo consulta en vez de mirar
 /// features de otro crate (un `cfg!` ajeno mentía y decía «no hay ffmpeg»
 /// cuando sí lo había).
@@ -84,7 +89,7 @@ pub fn input_format() -> &'static str {
 /// URL de entrada para un dispositivo concreto.
 ///
 /// En Windows `dshow` pide `video=<nombre>` (tal cual lo lista el sistema). En
-/// Linux es `/dev/videoN` y en macOS el índice de avfoundation.
+/// Linux es `/dev/videoN`. En macOS AVFoundation resuelve la selección aparte.
 pub fn device_url(device: &str) -> String {
     if cfg!(windows) {
         format!("video={device}")
@@ -197,6 +202,22 @@ mod engine {
     use ffmpeg_next as ffmpeg;
     use std::time::Duration;
 
+    const SELECT_AGAIN: &str = "Cierra el vídeo y vuelve a buscar la capturadora.";
+
+    fn resolve(device: &str) -> Option<(String, Option<String>)> {
+        #[cfg(target_os = "macos")]
+        {
+            avfoundation::devices()
+                .into_iter()
+                .find(|d| d.key == device)
+                .map(|source| (source.url, source.uid))
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            Some((device_url(device), None))
+        }
+    }
+
     /// Lazo de captura: abre con la mejor resolución que negocie y publica.
     pub(super) fn capture_loop(
         device: String,
@@ -206,48 +227,70 @@ mod engine {
         errors: Arc<AtomicU64>,
         last_error: Arc<std::sync::Mutex<String>>,
     ) {
-        let url = device_url(&device);
         let fmt = input_format();
-        while !stop.load(Ordering::SeqCst) {
-            let result = open_device(fmt, &url, &stop).and_then(|(mut ictx, idx, mut decoder)| {
-                let mut scaler = None;
-                let mut last_frame = std::time::Instant::now();
-                while !stop.load(Ordering::Acquire) {
-                    if last_frame.elapsed() > Duration::from_secs(4) {
-                        return Err("sin fotogramas de vídeo".into());
-                    }
-                    let mut packet = ffmpeg::Packet::empty();
-                    // Hora de recepción en el equipo, antes del decoder y de la conversión RGB.
-                    let received_at = match packet.read(&mut ictx) {
-                        Ok(()) => std::time::Instant::now(),
-                        Err(ffmpeg::Error::Other { errno }) if errno == ffmpeg::error::EAGAIN => {
-                            std::thread::sleep(Duration::from_millis(2));
+        while !stop.load(Ordering::Acquire) {
+            // Revalidate before every attempt. Never reopen whatever now
+            // occupies an old numeric slot (including a screen).
+            let Some((url, uid)) = resolve(&device) else {
+                if !stop.load(Ordering::Acquire) {
+                    worker.disconnect_capture();
+                    *crate::sync::lock(&last_error) = SELECT_AGAIN.into();
+                    errors.fetch_add(1, Ordering::Relaxed);
+                }
+                return;
+            };
+            let result = open_device(fmt, &url, uid.as_deref(), &stop).and_then(
+                |(mut ictx, idx, mut decoder)| {
+                    let mut scaler = None;
+                    let mut last_frame = std::time::Instant::now();
+                    while !stop.load(Ordering::Acquire) {
+                        if last_frame.elapsed() > Duration::from_secs(4) {
+                            return Err("sin fotogramas de vídeo".into());
+                        }
+                        let mut packet = ffmpeg::Packet::empty();
+                        // Hora de recepción en el equipo, antes del decoder y de la conversión RGB.
+                        let received_at = match packet.read(&mut ictx) {
+                            Ok(()) => std::time::Instant::now(),
+                            Err(ffmpeg::Error::Other { errno })
+                                if errno == ffmpeg::error::EAGAIN =>
+                            {
+                                std::thread::sleep(Duration::from_millis(2));
+                                continue;
+                            }
+                            Err(e) => return Err(format!("captura interrumpida · {e}")),
+                        };
+                        if packet.stream() != idx || decoder.send_packet(&packet).is_err() {
                             continue;
                         }
-                        Err(e) => return Err(format!("captura interrumpida · {e}")),
-                    };
-                    if packet.stream() != idx || decoder.send_packet(&packet).is_err() {
-                        continue;
-                    }
-                    let mut frame = ffmpeg::frame::Video::empty();
-                    while decoder.receive_frame(&mut frame).is_ok() {
-                        if stop.load(Ordering::Acquire) {
-                            return Ok(());
-                        }
-                        if let Some(rgb) = to_rgb(&mut scaler, &frame) {
-                            worker.publish_capture_frame(rgb, received_at);
-                            last_frame = received_at;
-                            crate::sync::lock(&last_error).clear();
-                            frames.fetch_add(1, Ordering::Relaxed);
+                        let mut frame = ffmpeg::frame::Video::empty();
+                        while decoder.receive_frame(&mut frame).is_ok() {
+                            if stop.load(Ordering::Acquire) {
+                                return Ok(());
+                            }
+                            if let Some(rgb) = to_rgb(&mut scaler, &frame) {
+                                worker.publish_capture_frame(rgb, received_at);
+                                last_frame = received_at;
+                                crate::sync::lock(&last_error).clear();
+                                frames.fetch_add(1, Ordering::Relaxed);
+                            }
                         }
                     }
-                }
-                Ok(())
-            });
+                    Ok(())
+                },
+            );
             if let Err(e) = result {
+                if stop.load(Ordering::Acquire) {
+                    return;
+                }
                 worker.disconnect_capture();
-                *crate::sync::lock(&last_error) = e;
+                // Old AVFoundation versions expose only names. Require an
+                // explicit choice again rather than trusting a replacement.
+                let manual = cfg!(target_os = "macos") && uid.is_none();
+                *crate::sync::lock(&last_error) = if manual { SELECT_AGAIN.into() } else { e };
                 errors.fetch_add(1, Ordering::Relaxed);
+                if manual {
+                    return;
+                }
                 for _ in 0..40 {
                     if stop.load(Ordering::Acquire) {
                         return;
@@ -265,7 +308,12 @@ mod engine {
     );
 
     /// Abre el dispositivo probando las resoluciones que interesan.
-    fn open_device(fmt: &str, url: &str, stop: &AtomicBool) -> Result<Opened, String> {
+    fn open_device(
+        fmt: &str,
+        url: &str,
+        uid: Option<&str>,
+        stop: &Arc<AtomicBool>,
+    ) -> Result<Opened, String> {
         crate::decode::init_ffmpeg_public();
         // Sin registrar los dispositivos, avformat no conoce «dshow» ni «v4l2».
         ffmpeg::device::register_all();
@@ -280,6 +328,9 @@ mod engine {
                 return Err("captura detenida".into());
             }
             let mut opts = ffmpeg::Dictionary::new();
+            if let Some(id) = uid {
+                opts.set("video_device_id", id);
+            }
             let profile = if let Some((w, h, fps)) = mode {
                 opts.set("framerate", fps);
                 opts.set("video_size", &format!("{w}x{h}"));
@@ -289,13 +340,8 @@ mod engine {
             };
             opts.set("probesize", "32");
             opts.set("analyzeduration", "0");
-            match ffmpeg::format::open_with(url, &device, opts) {
-                Ok(ffmpeg::format::Context::Input(mut ictx)) => {
-                    // SAFETY: el contexto es exclusivamente de este hilo y sigue
-                    // vivo durante la lectura. DirectShow devuelve EAGAIN sin datos.
-                    unsafe {
-                        (*ictx.as_mut_ptr()).flags |= ffmpeg::ffi::AVFMT_FLAG_NONBLOCK;
-                    }
+            match stream::open(url, &device, opts, stop) {
+                Ok(ictx) => {
                     let Some(stream) = ictx.streams().best(ffmpeg::media::Type::Video) else {
                         last = format!("{profile}: sin pista de vídeo");
                         continue;
@@ -309,11 +355,10 @@ mod engine {
                         Err(e) => last = format!("{profile}: decoder {e:?}"),
                     }
                 }
-                Ok(_) => last = "no es una entrada".into(),
                 Err(e) => last = format!("{profile}: {e:?}"),
             }
         }
-        Err(format!("no se pudo abrir «{url}» ({fmt}): {last}"))
+        Err(format!("{fmt} · {last}"))
     }
 
     /// Formato de dispositivo de vídeo por nombre (dshow, v4l2, avfoundation).
@@ -364,12 +409,10 @@ mod engine {
     pub(super) fn candidates() -> Vec<(String, String)> {
         #[cfg(target_os = "macos")]
         {
-            return ffmpeg_list(
-                "avfoundation",
-                &["-f", "avfoundation", "-list_devices", "true", "-i", ""],
-                "AVFoundation video devices",
-                "AVFoundation audio devices",
-            );
+            return avfoundation::devices()
+                .into_iter()
+                .map(|d| (d.key, d.label))
+                .collect();
         }
         #[cfg(windows)]
         {
@@ -428,7 +471,7 @@ mod engine {
                         .to_string_lossy()
                         .into_owned();
                     let name = if dev.device_description.is_null() {
-                        id.clone()
+                        format!("DirectShow #{}", i + 1)
                     } else {
                         CStr::from_ptr(dev.device_description)
                             .to_string_lossy()
@@ -482,74 +525,29 @@ mod engine {
         assert!(dshow_devices().is_empty());
     }
 
-    /// Ejecuta `ffmpeg <args>` y extrae los nombres entre comillas de la sección
-    /// de vídeo de su stderr. El binario se puede forzar con `FFMPEG_BIN`.
-    #[cfg(target_os = "macos")]
-    fn ffmpeg_list(_fmt: &str, args: &[&str], start: &str, end: &str) -> Vec<(String, String)> {
-        let bin = std::env::var_os("FFMPEG_BIN")
-            .map(std::path::PathBuf::from)
-            .or_else(|| {
-                let exe = std::env::current_exe().ok()?;
-                let parent = exe.parent()?;
-                let ffmpeg = parent.join("ffmpeg");
-                (parent.ends_with("Contents/MacOS") && ffmpeg.is_file()).then_some(ffmpeg)
-            })
-            .unwrap_or_else(|| "ffmpeg".into());
-        let Ok(out) = std::process::Command::new(bin).args(args).output() else {
-            return Vec::new();
-        };
-        let text = String::from_utf8_lossy(&out.stderr);
-        let mut devices = Vec::new();
-        let mut in_video = false;
-        for line in text.lines() {
-            if line.contains(start) {
-                in_video = true;
-                continue;
-            }
-            if line.contains(end) {
-                in_video = false;
-            }
-            if !in_video {
-                continue;
-            }
-            // Dos formas: [N] Nombre  (mac) o  "Nombre"  (Windows).
-            if let Some((idx, name)) = numbered(line) {
-                devices.push((idx, name));
-            } else if let Some(name) = quoted(line) {
-                devices.push((name.clone(), name));
-            }
-        }
-        devices
-    }
-
-    /// «[0] FaceTime HD Camera» → ("0", "FaceTime HD Camera").
-    #[cfg(target_os = "macos")]
-    fn numbered(line: &str) -> Option<(String, String)> {
-        let open = line.rfind('[')?;
-        let close = line[open..].find(']')?;
-        let idx = line[open + 1..open + close].trim();
-        if idx.parse::<u32>().is_err() {
-            return None;
-        }
-        let name = line[open + close + 1..].trim();
-        if name.is_empty() {
-            return None;
-        }
-        Some((idx.to_string(), name.to_string()))
-    }
-
-    /// «"USB Video"» → Some("USB Video").
-    #[cfg(target_os = "macos")]
-    fn quoted(line: &str) -> Option<String> {
-        let parts: Vec<&str> = line.split('"').collect();
-        if parts.len() < 3 {
-            return None;
-        }
-        let name = parts[1].trim();
-        if name.is_empty() || name.starts_with('@') {
-            return None;
-        }
-        Some(name.to_string())
+    #[cfg(all(test, target_os = "macos"))]
+    #[test]
+    #[ignore = "enumera fuentes AVFoundation sin abrir ninguna cámara"]
+    fn enumerate_avfoundation_without_opening_a_camera() {
+        let sources = candidates();
+        assert!(video_device_by_name("avfoundation").is_some());
+        assert!(sources.iter().all(|(key, name)| {
+            key.starts_with("avf:")
+                && !name.is_empty()
+                && !name.contains("[uid:")
+                && !name.contains("[serial:")
+        }));
+        let again = avfoundation::devices();
+        let same = sources
+            .iter()
+            .filter(|(key, name)| again.iter().any(|d| d.key == *key && d.label == *name))
+            .count();
+        let stable = again.iter().filter(|d| d.uid.is_some()).count();
+        println!(
+            "AVFoundation sources={} stable={} matched={same}",
+            sources.len(),
+            stable
+        );
     }
 }
 

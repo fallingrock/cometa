@@ -762,7 +762,7 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
         )
         .clicked()
     {
-        app.connect_brand = "betafpv".into();
+        app.show_betafpv_equipment();
     }
     if app.connect_brand == "betafpv" {
         ui.label(
@@ -2323,6 +2323,7 @@ enum DeviceScan {
 pub struct DevicePicker {
     scan: DeviceScan,
     selected: String,
+    video_label: String,
     manual: String,
     refresh: Option<std::thread::JoinHandle<DeviceList>>,
     last_scan: Option<std::time::Instant>,
@@ -2330,8 +2331,12 @@ pub struct DevicePicker {
 }
 
 impl DevicePicker {
+    fn scanning(&self) -> bool {
+        self.refresh.is_some() || matches!(self.scan, DeviceScan::Searching(_))
+    }
+
     fn start(&mut self, probe: fn() -> DeviceList) {
-        if self.refresh.is_some() {
+        if self.scanning() {
             return;
         }
         self.last_scan = Some(std::time::Instant::now());
@@ -2369,16 +2374,71 @@ impl DevicePicker {
         }
     }
 
+    // Neither a recycled index nor two rows with the same key identify the
+    // source chosen by the user. Equal labels with distinct keys are valid.
+    fn video_name<'a>(items: &'a [(String, String)], key: &str) -> Option<&'a str> {
+        let mut matches = items.iter().filter(|(id, _)| id == key);
+        let (_, label) = matches.next()?;
+        (!key.is_empty() && matches.next().is_none()).then_some(label.as_str())
+    }
+
+    fn video_text(index: usize, key: &str, label: &str) -> String {
+        let name = if label.trim().is_empty() || label == key {
+            crate::i18n::t("Capturadora HDMI")
+        } else {
+            label
+        };
+        format!("{} · {name}", index + 1)
+    }
+
+    /// The lab and the closed picker share the same public device label.
+    pub(crate) fn selected_video_text(&self) -> Option<String> {
+        let id = self.selection()?;
+        let items = self.devices();
+        if items.is_empty() {
+            // A manually entered DirectShow name can include private details.
+            return Some(crate::i18n::t("Manual").to_owned());
+        }
+        let (index, (_, label)) = items.iter().enumerate().find(|(_, (key, _))| key == id)?;
+        Some(Self::video_text(index, id, label))
+    }
+
     fn accept(&mut self, kind: DeviceKind, items: &DeviceList) {
-        if !self.selected.is_empty() && !items.iter().any(|(id, _)| id == &self.selected) {
+        if kind == DeviceKind::Video && !items.is_empty() {
+            // A hidden DirectShow fallback must never become active again
+            // when a later scan loses the enumerated device.
+            if !self.manual.trim().is_empty() {
+                self.selected.clear();
+                self.video_label.clear();
+                self.lost = true;
+            }
+            self.manual.clear();
+        }
+        let still_present = match kind {
+            DeviceKind::Video => {
+                Self::video_name(items, &self.selected) == Some(self.video_label.as_str())
+            }
+            DeviceKind::Serial => items.iter().any(|(id, _)| id == &self.selected),
+        };
+        if !self.selected.is_empty() && !still_present {
             self.selected.clear();
+            self.video_label.clear();
             self.lost = true;
         }
         if !self.selected.is_empty() || self.lost {
             return;
         }
         let suggestion = match kind {
-            DeviceKind::Video => cometa_core::drivers::capture::suggested_device(items),
+            DeviceKind::Video => {
+                let Some(id) = cometa_core::drivers::capture::suggested_device(items) else {
+                    return;
+                };
+                let Some(name) = Self::video_name(items, id) else {
+                    return;
+                };
+                self.video_label = name.into();
+                Some(id)
+            }
             DeviceKind::Serial => {
                 let mut radios = items.iter().filter(|(_, name)| crate::lab::radio(name));
                 let first = radios.next();
@@ -2405,8 +2465,7 @@ impl DevicePicker {
     pub(crate) fn discover(&mut self, kind: DeviceKind, enabled: bool) {
         self.poll(kind);
         if !enabled
-            || self.refresh.is_some()
-            || matches!(self.scan, DeviceScan::Searching(_))
+            || self.scanning()
             || self.last_scan.is_some_and(|at| at.elapsed().as_secs() < 4)
         {
             return;
@@ -2471,16 +2530,12 @@ impl DevicePicker {
                 DeviceScan::Failed => (&[], "Error de búsqueda"),
                 _ => (&[], "Buscando…"),
             };
-            let name = items.iter().find(|(key, _)| key == &self.selected).map_or(
-                crate::i18n::t(fallback),
-                |(key, label)| {
-                    if serial || label.is_empty() {
-                        key
-                    } else {
-                        label
-                    }
-                },
-            );
+            let name = if serial {
+                self.selection().map(str::to_owned)
+            } else {
+                self.selected_video_text()
+            }
+            .unwrap_or_else(|| crate::i18n::t(fallback).to_owned());
             ui.add_enabled_ui(!items.is_empty(), |ui| {
                 egui::ComboBox::from_id_salt(id)
                     .selected_text(name)
@@ -2488,17 +2543,28 @@ impl DevicePicker {
                     .truncate()
                     .show_ui(ui, |ui| {
                         for (index, (key, label)) in items.iter().enumerate() {
-                            let text = if !serial && !label.is_empty() {
-                                format!("{} · {label}", index + 1)
+                            let text = if !serial {
+                                Self::video_text(index, key, label)
                             } else if key == label || label.is_empty() {
                                 key.clone()
                             } else {
                                 format!("{key} · {label}")
                             };
-                            if ui
-                                .selectable_value(&mut self.selected, key.clone(), text)
-                                .clicked()
+                            let enabled = serial || Self::video_name(items, key).is_some();
+                            if widgets::selectable_row(
+                                ui,
+                                &text,
+                                serial,
+                                &self.selected == key,
+                                enabled,
+                            )
+                            .clicked()
                             {
+                                ui.close();
+                                self.selected.clone_from(key);
+                                if !serial {
+                                    self.video_label.clone_from(label);
+                                }
                                 self.lost = false;
                             }
                         }
@@ -2512,7 +2578,7 @@ impl DevicePicker {
                 Kind::Normal,
                 FONT_SMALL,
                 0.0,
-                !matches!(self.scan, DeviceScan::Searching(_)) && self.refresh.is_none(),
+                !self.scanning(),
             )
             .clicked()
             {
@@ -2599,7 +2665,11 @@ fn settings_capture(app: &mut CometaApp, ui: &mut Ui) {
                     src.frames()
                 )
             } else if !err.is_empty() {
-                format!("Sin señal · {err}")
+                format!(
+                    "{} · {}",
+                    crate::i18n::t("Sin señal"),
+                    crate::i18n::text(err)
+                )
             } else if src.frames() > 0 {
                 "Señal interrumpida".into()
             } else {
@@ -4693,6 +4763,117 @@ mod tests {
         assert_eq!(picker.selection(), None);
         picker.selected = "dev".into();
         assert_eq!(picker.selection(), Some("dev"));
+    }
+
+    fn finish_video_scan(picker: &mut DevicePicker) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while picker.scanning() {
+            picker.poll(DeviceKind::Video);
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        assert!(matches!(picker.scan, DeviceScan::Ready(_)));
+    }
+
+    #[test]
+    fn video_search_and_refresh_never_reuse_a_reassigned_index() {
+        let mut picker = DevicePicker::default();
+        let hdmi = || vec![("1".into(), "USB Video".into())];
+        picker.start(hdmi);
+        picker.start(Vec::new); // An in-flight scan cannot be replaced.
+        finish_video_scan(&mut picker);
+        assert_eq!(picker.selection(), Some("1"));
+        picker.start(hdmi);
+        assert_eq!(picker.selection(), None);
+        finish_video_scan(&mut picker);
+        assert_eq!(picker.selection(), Some("1"));
+
+        picker.refresh = Some(std::thread::spawn(|| vec![("1".into(), "FaceTime".into())]));
+        picker.start(hdmi); // Manual search cannot supersede the refresh.
+        finish_video_scan(&mut picker);
+        assert_eq!(picker.selection(), None);
+        picker.start(hdmi);
+        finish_video_scan(&mut picker);
+        assert_eq!(
+            picker.selection(),
+            None,
+            "require an explicit choice after loss"
+        );
+    }
+
+    #[test]
+    fn video_fallback_survives_empty_refreshes_but_never_returns_after_discovery() {
+        let mut picker = DevicePicker {
+            manual: "USB Video".into(),
+            ..Default::default()
+        };
+        picker.start(Vec::new);
+        finish_video_scan(&mut picker);
+        assert_eq!(picker.selection(), Some("USB Video"));
+        assert_eq!(
+            picker.selected_video_text().as_deref(),
+            Some(crate::i18n::t("Manual"))
+        );
+        picker.start(|| vec![("adapter".into(), "Cam Link 4K".into())]);
+        finish_video_scan(&mut picker);
+        assert_eq!(picker.selection(), None);
+        picker.start(Vec::new);
+        finish_video_scan(&mut picker);
+        assert_eq!(picker.selection(), None);
+        assert!(picker.manual.is_empty());
+    }
+
+    #[test]
+    fn lab_and_picker_report_the_chosen_video_even_when_another_is_suggested() {
+        let mut picker = DevicePicker {
+            selected: "private-selected".into(),
+            video_label: "HD Pro".into(),
+            ..Default::default()
+        };
+        picker.start(|| {
+            vec![
+                ("private-suggested".into(), "USB Video".into()),
+                ("private-selected".into(), "HD Pro".into()),
+            ]
+        });
+        finish_video_scan(&mut picker);
+        assert_eq!(picker.selected_video_text().as_deref(), Some("2 · HD Pro"));
+        picker.start(|| vec![("private-suggested".into(), "USB Video".into())]);
+        finish_video_scan(&mut picker);
+        assert_eq!(picker.selected_video_text(), None);
+    }
+
+    #[test]
+    fn duplicate_video_labels_have_private_distinct_choices_but_keys_must_be_unique() {
+        let mut picker = DevicePicker::default();
+        picker.start(|| vec![("private-a".into(), "USB Video".into())]);
+        finish_video_scan(&mut picker);
+        picker.start(|| {
+            vec![
+                ("private-b".into(), "USB Video".into()),
+                ("private-a".into(), "USB Video".into()),
+            ]
+        });
+        finish_video_scan(&mut picker);
+        assert_eq!(picker.selection(), Some("private-a"));
+        let labels = picker
+            .devices()
+            .iter()
+            .enumerate()
+            .map(|(i, (id, name))| DevicePicker::video_text(i, id, name))
+            .collect::<Vec<_>>();
+        assert_eq!(labels, ["1 · USB Video", "2 · USB Video"]);
+        for label in ["", "private-a"] {
+            assert!(!DevicePicker::video_text(0, "private-a", label).contains("private-a"));
+        }
+        picker.start(|| {
+            vec![
+                ("private-a".into(), "USB Video".into()),
+                ("private-a".into(), "Other camera".into()),
+            ]
+        });
+        finish_video_scan(&mut picker);
+        assert_eq!(picker.selection(), None);
     }
 
     #[test]

@@ -176,21 +176,21 @@ pub fn show(app: &CometaApp, ui: &mut Ui) {
     });
     ui.add_space(SPACE_2);
     widgets::section(ui, "Vídeo y tiempos", |ui| {
-        let sources = app.capture_devices.devices();
-        let label = capture::suggested_device(sources)
-            .and_then(|id| sources.iter().find(|p| p.0 == id))
-            .map(|p| p.1.clone());
+        let source = app.capture_devices.selected_video_text();
+        let status = if video {
+            app.last_rgb
+                .as_ref()
+                .map(|f| format!("{} × {}  ·  {:.1} fps", f.width, f.height, app.fps))
+        } else {
+            app.capture.as_ref().map(|_| t("Sin señal").to_owned())
+        };
         row(
             ui,
             "HDMI / USB",
-            if video {
-                app.last_rgb.as_ref().map_or_else(pending, |f| {
-                    format!("{} × {}  ·  {:.1} fps", f.width, f.height, app.fps)
-                })
-            } else if app.capture.is_some() {
-                t("Sin señal").into()
-            } else {
-                label.unwrap_or_else(pending)
+            match (source, status) {
+                (Some(name), Some(status)) => format!("{name}  ·  {status}"),
+                (Some(text), None) | (None, Some(text)) => text,
+                (None, None) => pending(),
             },
             video,
         );

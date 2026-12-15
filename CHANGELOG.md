@@ -2,6 +2,16 @@
 
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.0.4.
 
+## [1.1.0-alpha.22] — Unreleased
+
+### USB video capture
+
+- Restore the Mac camera list with FFmpeg 9.1. The picker hides device identifiers and checks the selected source again before opening it.
+- Show the same numbered device in Lab and the picker. If the selection disappears or becomes ambiguous, choose again. The HDMI shortcut now opens the equipment controls even after visiting Lab.
+- Release the capture device when probing fails and allow compatible drivers to cancel a pending open or read.
+
+**En español** · El selector del Mac vuelve a reconocer las cámaras con FFmpeg 9.1. Comprueba la fuente antes de abrirla y oculta los identificadores. El selector y Laboratorio muestran el mismo dispositivo numerado. Si la selección desaparece o resulta ambigua, hay que volver a elegir. El acceso HDMI abre Equipo. Al fallar el sondeo se libera la entrada de vídeo y se puede interrumpir la apertura o lectura cuando el controlador lo admite.
+
 ## [1.1.0-alpha.21] — Unreleased
 
 ### Video and telemetry

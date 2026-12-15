@@ -89,6 +89,10 @@ Cometa agrupa la entrada de radio y la de vídeo en **F1 → BETAFPV**. El [perf
 
 **F1 → BETAFPV** o **F6 → Enlaces**. En Windows se actualiza en segundo plano mientras el equipo está inactivo. Pulsa **Buscar** para repetir la detección. **Laboratorio** muestra los tiempos de apertura y de presentación de fotogramas. Una coincidencia única de nombre puede sugerirse, pero la captura requiere pulsar **Abrir vídeo externo**. DirectShow se enumera mediante la biblioteca de FFmpeg de Windows. Si la lista está vacía, puede probarse el nombre de dispositivo que muestra Windows.
 
+En macOS, el ayudante FFmpeg 9.1 empaquetado enumera las fuentes AVFoundation. El selector separa el nombre visible de los datos de identificación y excluye audio y pantallas. La aplicación comprueba de nuevo la fuente al abrir y al reconectar. Una cámara ausente o con identificadores distintos exige volver a elegir. Si la biblioteca ignora la opción de identidad, se descarta la entrada. Para comprobar solo la enumeración se puede ejecutar `cargo test --locked -p cometa-core --lib enumerate_avfoundation_without_opening_a_camera -- --ignored --nocapture`. El resultado muestra recuentos sin nombres ni números de serie.
+
+Una apertura que falla durante el sondeo libera el contexto de vídeo. El límite de cuatro segundos por perfil durante la apertura y la interrupción de lectura dependen de que el controlador atienda la petición de cancelación. La interfaz puede cerrarse sin esperar a una llamada nativa bloqueada.
+
 Se negocia 1080p o 720p a 60, 59,94, 50, 30 o 29,97 fps antes de intentar los valores nativos del controlador. El panel muestra los fotogramas recibidos, la resolución y la frecuencia de presentación. Los reintentos de apertura y lectura se ejecutan fuera de la interfaz. La ruta de captura admite imagen, HUD, foto, análisis local y [grabación doble](field-preview.md#hud-y-grabación-doble). El controlador de radio funciona por separado.
 
 Las pruebas convierten fotogramas YUYV, NV12, YUV420P y BGR con distintas resoluciones. Falta medir la cadena completa con una capturadora y un receptor reales. La cadencia observada no mide la latencia.
