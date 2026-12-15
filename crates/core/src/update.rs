@@ -92,8 +92,9 @@ fn checked_release(release: Release, current: &str) -> UpdateState {
     }
 }
 
-/// The guide on main may still install an older release. Only link to a
-/// stable tag matching the installation or an applicable update.
+/// The first notarized Mac ZIP was added after the 1.1.1 tag was cut.
+/// Link to the exact release, including any subsequently published assets.
+/// Older source-only installations still need their matching build guide.
 pub fn mac_install_guide(state: &UpdateState) -> Option<String> {
     mac_install_guide_for(state, crate::VERSION)
 }
@@ -104,9 +105,14 @@ fn mac_install_guide_for(state: &UpdateState, installed: &str) -> Option<String>
         _ => installed,
     };
     let (major, minor, patch) = parse_version(version)?;
-    Some(format!(
-        "https://github.com/{REPO}/blob/v{major}.{minor}.{patch}/docs/macos.md"
-    ))
+    let tag = format!("v{major}.{minor}.{patch}");
+    if (major, minor, patch) >= (1, 1, 1) {
+        Some(format!("https://github.com/{REPO}/releases/tag/{tag}"))
+    } else {
+        Some(format!(
+            "https://github.com/{REPO}/blob/{tag}/docs/macos.md"
+        ))
+    }
 }
 
 /// Respuesta de GET /repos/{REPO}/releases/latest. Nunca mezclar versiones.
@@ -850,6 +856,32 @@ mod tests {
         assert_eq!(
             mac_install_guide_for(&UpdateState::Available(release), "unknown"),
             None
+        );
+    }
+
+    #[test]
+    fn mac_downloads_follow_the_matching_release_and_preserve_windows_updates() {
+        let mut metadata = tagged_release("1.1.1");
+        for asset in ["Cometa-macOS-arm64.zip", "Cometa-macOS-arm64.zip.sha256"] {
+            metadata["assets"].as_array_mut().unwrap().push(serde_json::json!({
+                "name": asset,
+                "browser_download_url": format!("https://github.com/{REPO}/releases/download/v1.1.1/{asset}")
+            }));
+        }
+        let release = parse_release(&metadata).unwrap();
+        assert_eq!(release, parse_release(&tagged_release("1.1.1")).unwrap());
+        let page = "https://github.com/josete734/cometa/releases/tag/v1.1.1";
+        for installed in ["1.0.4", "1.1.1-rc.2", "1.1.1"] {
+            let state = checked_release(release.clone(), installed);
+            assert_eq!(
+                mac_install_guide_for(&state, installed).as_deref(),
+                Some(page)
+            );
+        }
+        // A stale offer must never point a newer installation back to 1.1.1.
+        assert_eq!(
+            mac_install_guide_for(&UpdateState::Available(release), "1.2.0").as_deref(),
+            Some("https://github.com/josete734/cometa/releases/tag/v1.2.0")
         );
     }
 

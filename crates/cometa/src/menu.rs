@@ -2169,7 +2169,7 @@ fn settings_update(app: &mut CometaApp, ui: &mut Ui) {
             }
         }
         let note = if !cfg!(windows) && !cfg!(target_os = "macos") {
-            Some("Las releases traen el exe de Windows; aquí se compila desde el repo.")
+            Some("En este sistema, compila Cometa desde el código fuente.")
         } else if blocked && matches!(state, UpdateState::Available(_) | UpdateState::Installed(_))
         {
             Some("Desconecta el dron para actualizar: el reinicio corta el enlace.")

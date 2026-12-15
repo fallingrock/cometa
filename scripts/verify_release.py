@@ -116,8 +116,8 @@ def check_release_notes(expected, notes):
 
 
 def check_mac_guide(tag, guide):
-    # The in-app Mac update link opens the guide in this tag. Check the
-    # actual installation commands and both ZIPs, not historical notes.
+    # Source installs still need the exact checkout for this tag, even
+    # when the release page also offers a notarized Mac app.
     repo = "https://github.com/josete734/cometa"
     folder = f"cometa-{tag[1:]}"
     clones = re.findall(r"^\s*git clone --depth 1 --branch (\S+) (\S+) (\S+)", guide, re.M)

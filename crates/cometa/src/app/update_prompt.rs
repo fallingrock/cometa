@@ -291,12 +291,12 @@ fn dialog(
         ),
         _ if cfg!(target_os = "macos") => (
             "Nueva versión disponible",
-            "En Mac, sigue la guía para instalar la nueva versión desde el código fuente.",
-            Some(("Abrir guía de Mac", Action::Guide)),
+            "Descarga el ZIP para Mac, descomprímelo y cierra Cometa antes de sustituir la app.",
+            Some(("Ver descargas", Action::Guide)),
         ),
         _ => (
             "Nueva versión disponible",
-            "Las releases traen el exe de Windows; aquí se compila desde el repo.",
+            "En este sistema, compila Cometa desde el código fuente.",
             Some(("Ver novedades", Action::Notes)),
         ),
     };
