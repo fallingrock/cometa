@@ -7,6 +7,8 @@ use crate::studio::*;
 use crate::theme::*;
 use crate::widgets::Kind;
 use egui::{vec2, Align2, Rect, RichText, Sense, Stroke, StrokeKind, Ui};
+#[cfg(debug_assertions)]
+pub(crate) use planner::example_ring;
 pub(crate) use planner::{Action, Observation, Source};
 
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
@@ -105,6 +107,15 @@ impl Autopilot {
     #[cfg(debug_assertions)]
     pub(crate) fn preview(&mut self, panel: &str) {
         self.page = match panel {
+            "ap-polygon" | "ap-polygon-preview" => {
+                let area = planner::example_ring();
+                self.resize_area(area);
+                if panel == "ap-polygon-preview" {
+                    self.planner.area = area;
+                    self.planner.editing = None;
+                }
+                Page::Mission
+            }
             "ap-area" => {
                 self.resize_area(cometa_core::demo_guide::SearchArea::FULL);
                 Page::Mission
@@ -144,13 +155,36 @@ impl Autopilot {
         self.planner.load(ui);
     }
 
+    pub(crate) fn set_missions_editor(&mut self, open: bool) {
+        if !open {
+            self.planner.in_missions = None;
+        } else if self.planner.in_missions.is_none() {
+            self.planner.in_missions = Some(self.planner.area.into());
+        }
+    }
+
+    pub(crate) fn editing_in_missions(&self) -> bool {
+        self.planner.in_missions.is_some()
+    }
+
+    pub(crate) fn missions_editor(&mut self, ui: &mut Ui, source: Source) -> bool {
+        if self.planner.missions_editor(ui, source) {
+            self.page = Page::Mission;
+            self.review = false;
+            self.example_open = false;
+            self.scroll_home = true;
+            return true;
+        }
+        false
+    }
+
     pub(crate) fn resize_area(&mut self, area: cometa_core::demo_guide::SearchArea) {
         self.page = Page::Mission;
         self.review = false;
         self.example_open = false;
         self.scroll_home = true;
         self.planner.task = cometa_core::demo_guide::Task::Search;
-        self.planner.editing = Some(area);
+        self.planner.editing = Some(area.into());
     }
 
     pub(crate) fn search_area(&self) -> cometa_core::demo_guide::SearchArea {

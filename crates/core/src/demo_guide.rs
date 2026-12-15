@@ -50,86 +50,8 @@ fn trail(n: f64) -> [f64; 2] {
     [-5.0 * (1.0 - (-n / 12.0).exp()) + 0.7 * (n * 0.27).sin(), n]
 }
 
-/// Local practice rectangles. The strip spacing defines the planned extent,
-/// not the camera footprint. The largest preset preserves the original route.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SearchArea {
-    width: u8,
-    rows: u8,
-}
-
-impl Default for SearchArea {
-    fn default() -> Self {
-        Self::FULL
-    }
-}
-
-impl SearchArea {
-    pub const FULL: Self = Self { width: 9, rows: 5 };
-    pub const ALL: [Self; 3] = [
-        Self { width: 6, rows: 3 },
-        Self { width: 8, rows: 4 },
-        Self::FULL,
-    ];
-
-    /// Snap edits to whole strips inside the bounds of the included local scene.
-    /// The dimensions never encode a real position or a route on a device.
-    pub fn resized(self, width_m: f64, depth_m: f64) -> Self {
-        if !width_m.is_finite() || !depth_m.is_finite() {
-            return self;
-        }
-        Self {
-            width: width_m.round().clamp(4., f64::from(Self::FULL.width)) as u8,
-            rows: (depth_m / STRIP_M as f64)
-                .round()
-                .clamp(2., f64::from(Self::FULL.rows)) as u8,
-        }
-    }
-
-    pub fn dimensions(self) -> (usize, usize) {
-        (usize::from(self.width), self.rows() * STRIP_M)
-    }
-
-    pub fn rows(self) -> usize {
-        usize::from(self.rows)
-    }
-
-    pub fn corners(self) -> [[f64; 2]; 4] {
-        let (width, depth) = self.dimensions();
-        let half = width as f64 / 2.;
-        let start = SCAN_OFFSET_M - STRIP_M as f64 / 2.;
-        let end = start + depth as f64;
-        [[-half, start], [half, start], [half, end], [-half, end]]
-    }
-
-    // Even legs reposition at the beginning of a row, odd legs traverse it.
-    fn endpoint(self, leg: usize) -> [f64; 2] {
-        let half = self.dimensions().0 as f64 / 2.;
-        let east = if matches!(leg % 4, 0 | 3) {
-            -half
-        } else {
-            half
-        };
-        [east, (leg / 2 * STRIP_M) as f64]
-    }
-
-    /// Ordered endpoints of the scan centre in the local practice rectangle.
-    pub fn strips(self) -> impl Iterator<Item = [[f64; 2]; 2]> {
-        (0..self.rows()).map(move |row| {
-            [row * 2, row * 2 + 1].map(|leg| {
-                let [e, n] = self.endpoint(leg);
-                [e, n + SCAN_OFFSET_M]
-            })
-        })
-    }
-}
-
-impl std::fmt::Display for SearchArea {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let (width, depth) = self.dimensions();
-        write!(f, "{width} × {depth} m")
-    }
-}
+mod area;
+pub use area::{AreaError, SearchArea, Vertex};
 
 /// Reference geometry from the clearing, with the simulator's default heading.
 /// These are drawing points, not a flight plan or recorded observations.
@@ -153,6 +75,8 @@ pub struct Guide {
     end: Option<End>,
     leg: usize,
     area: SearchArea,
+    strips: Vec<[[f64; 2]; 2]>,
+    entered_at: Vec<f64>,
     completed_at: Vec<f64>,
     samples: Vec<Sample>,
 }
@@ -179,6 +103,12 @@ impl Guide {
             end: None,
             leg: 0,
             area,
+            strips: if task == Task::Search {
+                area.strips().collect()
+            } else {
+                Vec::new()
+            },
+            entered_at: Vec::new(),
             completed_at: Vec::new(),
             samples: Vec::with_capacity(MAX_SAMPLES),
         };
@@ -244,23 +174,46 @@ impl Guide {
 
     /// Replay uses actual end-of-strip events, independent of sample decimation.
     pub fn coverage_at(&self, at: f64) -> Option<(usize, usize)> {
-        let area = self.search_area()?;
-        Some((self.completed_at.partition_point(|&t| t <= at), area.rows()))
+        self.search_area()?;
+        Some((
+            self.completed_at.partition_point(|&t| t <= at),
+            self.strips.len(),
+        ))
+    }
+
+    /// True only between actual entry and exit events, never on a transfer.
+    /// No interpolated position can finish a strip in the replay.
+    pub fn sweeping_at(&self, at: f64) -> bool {
+        self.task == Task::Search
+            && (0.0..=self.elapsed).contains(&at)
+            && self.entered_at.partition_point(|&t| t <= at)
+                > self.completed_at.partition_point(|&t| t <= at)
     }
 
     pub fn search_area(&self) -> Option<SearchArea> {
         (self.task == Task::Search).then_some(self.area)
     }
 
-    pub fn search_outline(&self) -> Option<[[f64; 2]; 4]> {
-        Some(self.search_area()?.corners().map(|p| self.point(p)))
+    pub fn search_outline(&self) -> Option<Vec<[f64; 2]>> {
+        Some(
+            self.search_area()?
+                .outline()
+                .into_iter()
+                .map(|p| self.point(p))
+                .collect(),
+        )
     }
 
     pub fn search_strips(&self) -> impl Iterator<Item = [[f64; 2]; 2]> + '_ {
-        self.search_area()
-            .into_iter()
-            .flat_map(SearchArea::strips)
-            .map(|ends| ends.map(|p| self.point(p)))
+        self.strips.iter().map(|ends| ends.map(|p| self.point(p)))
+    }
+
+    fn search_goal(&self, inset: f64) -> [f64; 2] {
+        let segment = self.strips[self.leg / 2];
+        let index = self.leg % 2;
+        let [x, y] = segment[index];
+        let inward = (segment[1 - index][0] - x).signum();
+        self.point([x + inset * inward, y - SCAN_OFFSET_M])
     }
 
     /// Rotate the local scene if the pilot has turned before opening a rehearsal.
@@ -355,18 +308,20 @@ impl Guide {
             }
             Task::Watch => (self.origin, 4.0),
             Task::Search => {
-                let [e, n] = self.point(self.area.endpoint(self.leg));
+                let [e, n] = self.search_goal(0.);
                 if agl >= 8.5 && (e - p.e).hypot(n - p.n) < 0.6 {
                     if self.leg % 2 == 1 {
                         self.completed_at.push(self.elapsed);
+                    } else {
+                        self.entered_at.push(self.elapsed);
                     }
                     self.leg += 1;
-                    if self.leg == self.area.rows() * 2 {
+                    if self.leg == self.strips.len() * 2 {
                         self.finish(End::Complete);
                         return SimInput::neutral();
                     }
                 }
-                (self.point(self.area.endpoint(self.leg)), 9.5)
+                (self.search_goal(0.28), 9.5)
             }
         };
         let [e, n] = self.target();
@@ -383,6 +338,14 @@ impl Guide {
         // current view, independent of which way the virtual camera is turning.
         let (s, c) = p.yaw.to_radians().sin_cos();
         let (x, y) = (goal[0] - p.e, goal[1] - p.n);
+        let (x, y) = if self.task == Task::Search {
+            // The simulator carries momentum through a turn. Begin braking
+            // before reaching the edge, using its measured horizontal velocity.
+            let [ve, vn] = sim.horizontal_velocity();
+            (1.65 * x - 0.85 * ve, 1.65 * y - 0.85 * vn)
+        } else {
+            (x, y)
+        };
         let scale = (3.0 / x.hypot(y).max(3.0)) / 14.0;
         self.elapsed = (self.elapsed + dt.min(0.1)).min(DURATION);
         SimInput::from_axes(
@@ -536,14 +499,42 @@ mod tests {
         let point = preview(Task::Watch)[0];
         assert!(watch.samples().iter().all(|s| s.target == point));
         for dt in [0.1, 1.0 / 60.0] {
-            for area in SearchArea::ALL {
+            let notch = SearchArea::polygon(&[
+                [0, 0],
+                [9, 0],
+                [9, 16],
+                [6, 16],
+                [6, 7],
+                [3, 7],
+                [3, 16],
+                [0, 16],
+            ])
+            .unwrap();
+            let triangle = SearchArea::polygon(&[[0, 0], [9, 0], [5, 16]]).unwrap();
+            let fork = SearchArea::polygon(&[
+                [0, 0],
+                [9, 0],
+                [9, 20],
+                [7, 20],
+                [7, 1],
+                [2, 1],
+                [2, 20],
+                [0, 20],
+            ])
+            .unwrap();
+            for area in SearchArea::ALL.into_iter().chain([notch, triangle, fork]) {
                 let search = run_area(Task::Search, dt, area);
                 let total = area.rows();
                 assert_eq!(search.coverage(), Some((total, total)));
                 assert_eq!(search.coverage_at(0.), Some((0, total)));
-                assert_eq!(search.search_outline(), Some(area.corners()));
+                assert_eq!(search.search_outline(), Some(area.outline()));
                 assert_eq!(search.search_strips().count(), total);
                 for (i, &t) in search.completed_at.iter().enumerate() {
+                    let start = search.entered_at[i];
+                    assert!(!search.sweeping_at(start - 0.001));
+                    assert!(search.sweeping_at(start));
+                    assert!(search.sweeping_at(t - 0.001));
+                    assert!(!search.sweeping_at(t));
                     assert_eq!(search.coverage_at(t - 0.001), Some((i, total)));
                     assert_eq!(search.coverage_at(t), Some((i + 1, total)));
                 }
@@ -570,7 +561,7 @@ mod tests {
                 assert_eq!(area.dimensions(), (w, depth));
                 let g = run_area(Task::Search, 0.05, area);
                 assert_eq!(g.coverage(), Some((depth / 4, depth / 4)));
-                assert_eq!(g.search_outline(), Some(area.corners()));
+                assert_eq!(g.search_outline(), Some(area.outline()));
             }
         }
     }

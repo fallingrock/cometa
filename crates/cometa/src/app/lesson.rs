@@ -171,6 +171,24 @@ impl CometaApp {
         Source::Offline
     }
 
+    pub(crate) fn can_draw_practice_area(&self) -> bool {
+        matches!(
+            self.lesson_source(),
+            Source::Offline
+                | Source::Simulator {
+                    recorded: false,
+                    ..
+                }
+        )
+    }
+
+    pub(crate) fn draw_practice_area(&mut self, ui: &mut Ui) {
+        let source = self.lesson_source();
+        if self.autopilot.missions_editor(ui, source) {
+            self.show_tab(Tab::Autopilot);
+        }
+    }
+
     pub(crate) fn lesson_menu(&mut self, ui: &mut Ui) {
         let source = self.lesson_source();
         match self.autopilot.workspace(ui, source) {
@@ -603,6 +621,7 @@ impl CometaApp {
                 | "guided-replay"
                 | "guided-search"
                 | "guided-search-replay"
+                | "guided-polygon-replay"
                 | "guided-watch"
                 | "guided-watch-replay"
         ) {
@@ -612,21 +631,29 @@ impl CometaApp {
         if d.reason().is_some() {
             return;
         }
-        let task = if matches!(panel, "guided-search" | "guided-search-replay") {
+        let task = if matches!(
+            panel,
+            "guided-search" | "guided-search-replay" | "guided-polygon-replay"
+        ) {
             Task::Search
         } else if panel.starts_with("guided-watch") {
             Task::Watch
         } else {
             Task::Follow
         };
-        d.lesson.pending = Some((task, SearchArea::default()));
+        let area = if panel == "guided-polygon-replay" {
+            crate::autopilot::example_ring()
+        } else {
+            SearchArea::default()
+        };
+        d.lesson.pending = Some((task, area));
         d.lesson.still = true;
         if panel == "guided-ready" {
             return;
         }
-        let mut g = Guide::new(task, &d.sim);
+        let mut g = Guide::with_area(task, &d.sim, area);
         let cfg = DemoState::sim_config(&self.settings);
-        let frames = if panel == "guided-search-replay" {
+        let frames = if matches!(panel, "guided-search-replay" | "guided-polygon-replay") {
             820
         } else if panel.starts_with("guided-watch") {
             245
@@ -641,7 +668,10 @@ impl CometaApp {
         *lock(&d.pose) = d.sim.pose();
         if matches!(panel, "guided-end" | "guided-replay") {
             g.finish(End::Lost);
-        } else if matches!(panel, "guided-search-replay" | "guided-watch-replay") {
+        } else if matches!(
+            panel,
+            "guided-search-replay" | "guided-polygon-replay" | "guided-watch-replay"
+        ) {
             g.finish(End::Manual);
         }
         d.lesson = Lesson {
@@ -652,7 +682,10 @@ impl CometaApp {
         };
         if matches!(
             panel,
-            "guided-replay" | "guided-search-replay" | "guided-watch-replay"
+            "guided-replay"
+                | "guided-search-replay"
+                | "guided-polygon-replay"
+                | "guided-watch-replay"
         ) {
             self.open_lesson_review();
         }

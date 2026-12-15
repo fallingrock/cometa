@@ -401,17 +401,32 @@ pub(crate) mod checks {
     pub struct Canvas {
         ctx: Context,
         width: f32,
+        window_height: Option<f32>,
     }
 
     impl Canvas {
         pub fn new(width: f32) -> Self {
             let ctx = Context::default();
             crate::theme::install(&ctx);
-            Self { ctx, width }
+            Self {
+                ctx,
+                width,
+                window_height: None,
+            }
+        }
+
+        pub fn window(size: egui::Vec2) -> Self {
+            Self {
+                window_height: Some(size.y),
+                ..Self::new(size.x)
+            }
         }
 
         pub fn render(&self, events: Vec<Event>, show: impl FnMut(&mut Ui)) -> Vec<(String, Rect)> {
-            let screen = Rect::from_min_size(egui::Pos2::ZERO, vec2(self.width, 1200.));
+            let screen = Rect::from_min_size(
+                egui::Pos2::ZERO,
+                vec2(self.width, self.window_height.unwrap_or(1200.)),
+            );
             let mut out = self.ctx.run_ui(
                 RawInput {
                     screen_rect: Some(screen),
@@ -434,7 +449,7 @@ pub(crate) mod checks {
                         "label outside {}: {value} {bounds:?}",
                         self.width
                     );
-                    if crate::i18n::language_code() == "es" {
+                    if self.window_height.is_none() && crate::i18n::language_code() == "es" {
                         assert!(
                             bounds.bottom() <= if self.width == 998. { 628. } else { 476. },
                             "unexpected vertical scroll: {value} {bounds:?}"

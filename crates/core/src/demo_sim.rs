@@ -1297,6 +1297,10 @@ impl Sim {
         s.rx_packets = self.base.rx_packets + ticks * 3 / 2;
     }
 
+    pub(crate) fn horizontal_velocity(&self) -> [f64; 2] {
+        [self.vel[0], self.vel[1]]
+    }
+
     pub fn pose(&self) -> Pose {
         Pose {
             e: self.pos[0],

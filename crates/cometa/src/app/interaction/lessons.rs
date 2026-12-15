@@ -494,3 +494,91 @@ fn resizing_a_replayed_area_changes_only_the_draft_until_confirmed() {
 }
 
 mod seeded;
+
+#[test]
+fn a_polygon_is_editable_from_review_without_mutating_the_previous_exercise() {
+    use cometa_core::demo_guide::SearchArea;
+    let ring = SearchArea::polygon(&[
+        [0, 0],
+        [9, 0],
+        [9, 16],
+        [6, 16],
+        [6, 7],
+        [3, 7],
+        [3, 16],
+        [0, 16],
+    ])
+    .unwrap();
+    for width in [732., 998.] {
+        let (mut app, ctx, _) = demo_app(&format!("lesson-ring-{width}"));
+        let canvas = Canvas::new(width);
+        key(&mut app, &ctx, Key::F10);
+        canvas.click("Buscar", |ui| app.lesson_menu(ui));
+        canvas.click("Ajustar zona", |ui| app.lesson_menu(ui));
+        canvas.click("Polígono", |ui| app.lesson_menu(ui));
+        canvas.click("Aplicar", |ui| app.lesson_menu(ui));
+        assert_eq!(app.autopilot.search_area(), SearchArea::FULL);
+        canvas.click("Cancelar", |ui| app.lesson_menu(ui));
+        app.autopilot.resize_area(ring);
+        canvas.click("Aplicar", |ui| app.lesson_menu(ui));
+        assert_eq!(app.autopilot.search_area(), ring);
+        assert!(!app.prepared_lesson() && !app.guiding());
+        canvas.click("Preparar simulación", |ui| app.lesson_menu(ui));
+        advance(&mut app);
+        app.start_lesson();
+        assert!(app.guiding());
+        for _ in 0..180 {
+            advance(&mut app);
+        }
+        app.stop_lesson(LessonEnd::Manual);
+        key(&mut app, &ctx, Key::F4);
+        canvas.click("Ajustar zona", |ui| app.draw_lesson_review(ui));
+        canvas.click("Deshacer", |ui| app.lesson_menu(ui));
+        canvas.click("Limpiar", |ui| app.lesson_menu(ui));
+        canvas.click("Aplicar", |ui| app.lesson_menu(ui));
+        assert_eq!(app.autopilot.search_area(), ring);
+        canvas.click("Rectángulo", |ui| app.lesson_menu(ui));
+        canvas.click("Aplicar", |ui| app.lesson_menu(ui));
+        assert_eq!(app.autopilot.search_area(), SearchArea::FULL);
+        canvas.click("Repetición", |ui| app.lesson_menu(ui));
+        let labels = canvas.render(vec![], |ui| app.draw_lesson_review(ui));
+        assert!(labels.iter().any(|(s, _)| s.contains("117 m²")));
+        assert!(!app.guiding() && !app.prepared_lesson() && app.controller.shared().is_none());
+    }
+}
+
+#[test]
+fn missions_opens_the_practice_map_offline_and_hands_off_only_a_preview() {
+    for size in [egui::vec2(960., 600.), egui::vec2(1280., 800.)] {
+        let (mut app, ctx) = isolated_app();
+        app.menu_open = true;
+        app.menu_tab = Tab::Replay;
+        let canvas = Canvas::window(size);
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+        let render = |app: &mut CometaApp, ui: &mut egui::Ui| crate::menu::show(app, ui, rect);
+        canvas.click("Zona de práctica", |ui| render(&mut app, ui));
+        assert!(app.autopilot.editing_in_missions() && app.menu_tab == Tab::Replay);
+        app.missions.page = crate::atlas_ui::Page::Player;
+        assert!(!app.player_visible());
+        canvas.click("Polígono", |ui| render(&mut app, ui));
+        canvas.click("Cancelar", |ui| render(&mut app, ui));
+        assert!(app.player_visible());
+        canvas.click("Zona de práctica", |ui| render(&mut app, ui));
+        canvas.click("−", |ui| render(&mut app, ui));
+        canvas.click("Aplicar", |ui| render(&mut app, ui));
+        assert_eq!(app.menu_tab, Tab::Autopilot);
+        assert_eq!(app.autopilot.search_area().dimensions(), (8, 20));
+        assert!(!app.autopilot.editing_in_missions());
+        assert!(!app.prepared_lesson() && !app.guiding() && app.demo.is_none());
+        assert!(app.controller.shared().is_none());
+        key(&mut app, &ctx, Key::F4);
+        canvas.click("Zona de práctica", |ui| render(&mut app, ui));
+        assert!(app.autopilot.editing_in_missions());
+        app.snapshot.stage = Stage::Live;
+        let labels = canvas.render(vec![], |ui| render(&mut app, ui));
+        assert!(!app.autopilot.editing_in_missions());
+        assert!(!labels
+            .iter()
+            .any(|(s, _)| s == crate::i18n::t("Zona de práctica")));
+    }
+}

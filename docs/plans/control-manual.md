@@ -70,6 +70,30 @@ cargo test --locked -p cometa --bin cometa repeated_space_takeovers -- --nocaptu
 cargo test --locked -p cometa --bin cometa lessons::seeded:: -- --test-threads=1
 ```
 
+## Movimiento en el escenario local
+
+El [banco de movimiento](../../crates/core/tests/guide_motion.rs) compara 84 casos a intervalos de 25 ms con el viento y las ráfagas del escenario. La cola de entrada del simulador añade 0, 50 o 150 ms. El banco reconstruye el centro de barrido desde la posición simulada, independientemente de lo que dibuja el mapa.
+
+| Ensayo | Casos | Resultado observado |
+| --- | ---: | --- |
+| Sígueme sin interrupción | 3 | Separación de 7,749 a 8,878 m y desviación máxima de 0,420 m. |
+| Sígueme sin respuesta al movimiento | 6 | La separación supera los 12 m tras 3,625 a 3,800 s. La guía termina en la primera lectura que lo detecta. |
+| Vigilar | 3 | Desplazamiento máximo de 0,426 m respecto al punto inicial. |
+| Buscar en 24 rectángulos | 72 | Desviación máxima de 0,545 m respecto al trazado, cero salidas observadas del centro de barrido y entre uno y tres puntos de batería simulada consumidos. |
+
+En la revisión `34bef77`, el centro del barrido salía del rectángulo en los 72 casos y volvía a entrar. Se contaron 223 salidas, con un exceso máximo de 0,933 m. La guía de práctica ahora anticipa la frenada en los giros con la velocidad del simulador. Los umbrales de aceptación del banco se mantuvieron durante la corrección.
+
+La cifra de cero salidas solo cubre esas 72 combinaciones y ese intervalo de muestreo. En los polígonos, los enlaces entre dos tramos pueden cruzar un entrante. El contorno de práctica no es una geocerca. Se prueban aparte el recorte de franjas, el orden inverso de los vértices, las formas inválidas, los instantes de entrada y salida y la revisión tras interrumpir. Estos ensayos no miden el enlace físico, la cámara ni el firmware de un equipo.
+
+```sh
+cargo test --locked -p cometa-core --test guide_motion -- --nocapture
+cargo test --locked -p cometa-core --lib demo_guide::
+cargo test --locked -p cometa --test guide_isolation
+cargo test --locked -p cometa --bin cometa session_edits
+```
+
+El ensayo de aislamiento revisa las rutas directas de la guía, el editor, la repetición y Visión, incluidos sus submódulos. Un cambio de Visión, sonido o interfaz podía volver a aplicar ajustes de pilotaje sin que el usuario los hubiera editado. Las pruebas verifican que la sesión en memoria y el reintento pendiente permanezcan intactos. La revisión de código complementa al receptor local. No cubre todas las llamadas transitivas ni expansiones de macros.
+
 ## Vídeo y Visión
 
 Se generaron dos secuencias HEVC de 4 s a 20 imágenes por segundo con el clip de fauna incluido y el modelo YOLO26n RGB verificado. La compilación optimizada para Apple Silicon usó CPU. En los dos casos se preservó el flujo original y se grabaron los 80 pares de imágenes, sin errores de decodificación ni descartes. Los dos ensayos tienen distinta frecuencia de lectura del visor.

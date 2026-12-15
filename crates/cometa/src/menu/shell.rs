@@ -453,11 +453,20 @@ fn menu_header(app: &mut CometaApp, ui: &mut Ui) -> bool {
                 ("Reproductor", Some(Page::Player)),
                 ("Gráficas", Some(Page::Charts)),
             ];
+            let practice = app.can_draw_practice_area();
             if app.has_lesson() {
                 pages.push(("Simulación local", None));
+            } else if practice {
+                pages.push(("Zona de práctica", None));
             }
-            let current = (!app.reviewing_lesson()).then_some(app.missions.page);
+            if !practice {
+                app.autopilot.set_missions_editor(false);
+            }
+            let current = (!app.reviewing_lesson() && !app.autopilot.editing_in_missions())
+                .then_some(app.missions.page);
             if let Some(choice) = tabs(ui, &pages, current) {
+                app.autopilot
+                    .set_missions_editor(choice.is_none() && practice);
                 app.set_lesson_review(choice.is_none());
                 if let Some(page) = choice {
                     app.missions.page = page;
@@ -718,6 +727,9 @@ pub(crate) fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
     if !app.menu_open {
         return;
     }
+    if app.menu_tab != Tab::Replay {
+        app.autopilot.set_missions_editor(false);
+    }
     let tabbed = has_tabs(app);
     let grid = Grid::new(rect, tabbed);
     let mut reset = false;
@@ -738,6 +750,7 @@ pub(crate) fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
     ui.data_mut(|d| d.insert_temp(prev_id, tab));
     let content_id = match tab {
         Tab::Replay if app.reviewing_lesson() => u8::MAX,
+        Tab::Replay if app.autopilot.editing_in_missions() => u8::MAX - 1,
         Tab::Replay => app.missions.page as u8,
         Tab::Settings => app.settings_page as u8,
         Tab::Fauna => {
@@ -777,6 +790,7 @@ pub(crate) fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
             Tab::Settings => settings(app, ui),
             Tab::Log => log(app, ui),
             Tab::Replay if app.reviewing_lesson() => app.draw_lesson_review(ui),
+            Tab::Replay if app.autopilot.editing_in_missions() => app.draw_practice_area(ui),
             Tab::Replay => replay(app, ui),
             Tab::Pad => pad(app, ui),
             Tab::Fauna => fauna(app, ui),

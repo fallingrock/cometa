@@ -719,6 +719,9 @@ impl CometaApp {
         if app.screenshot.is_some() && app.bench.is_none() {
             if let Ok(panel) = std::env::var("COMETA_PANEL") {
                 app.autopilot.preview(&panel);
+                if panel == "practice-map" {
+                    app.autopilot.set_missions_editor(true);
+                }
                 if app.demo.is_some() {
                     app.demo_paused = panel == "pause";
                     app.stream.preview(&panel);
@@ -2415,7 +2418,6 @@ impl CometaApp {
         if self.demo.is_some() {
             // La demo trabaja sobre una copia: el archivo real no cambia. El
             // idioma sí se conserva, pero vive aparte (menu i18n::picker).
-            self.controller.apply_settings(&self.settings);
             return;
         }
         if let Err(e) = self.settings.save(&self.settings_path) {
@@ -2424,10 +2426,7 @@ impl CometaApp {
                 Tone::Danger,
             );
         }
-        self.controller.apply_settings(&self.settings);
-        if before.capture_link != self.settings.capture_link {
-            self.controller.set_capture(self.settings.capture_link);
-        }
+        self.controller.apply_edits(&before, &self.settings);
         self.controller
             .log
             .info(&format!("[ui] ajustes: {}", self.settings.summary()));
@@ -2753,6 +2752,7 @@ impl CometaApp {
         self.menu_open
             && self.menu_tab == Tab::Replay
             && !self.reviewing_lesson()
+            && !self.autopilot.editing_in_missions()
             && self.missions.page == crate::atlas_ui::Page::Player
             && !self.map_studio.open
     }

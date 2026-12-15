@@ -383,7 +383,7 @@ fn interpolate(samples: &[Sample], at: f64) -> Option<Sample> {
 fn projection(
     rect: Rect,
     samples: &[Sample],
-    outline: Option<[[f64; 2]; 4]>,
+    outline: Option<&[[f64; 2]]>,
 ) -> (impl Fn([f64; 2]) -> Pos2, f32) {
     let mut bounds = Rect::NOTHING;
     for s in samples {
@@ -437,7 +437,7 @@ fn plot(p: &Painter, rect: Rect, guide: &Guide, sample: Sample) {
     }
     let samples = guide.samples();
     let outline = guide.search_outline();
-    let (project, scale) = projection(rect.shrink2(vec2(34., 46.)), samples, outline);
+    let (project, scale) = projection(rect.shrink2(vec2(34., 46.)), samples, outline.as_deref());
     p.rect_filled(rect, RADIUS_PANEL, G1);
     // A grid cell and the drawn scale bar represent the same round distance.
     let metres = 60. / scale;
@@ -526,10 +526,10 @@ fn plot(p: &Painter, rect: Rect, guide: &Guide, sample: Sample) {
     );
     let split = samples.partition_point(|s| s.t <= sample.t);
     // The full footprint stays visible even when the exercise ended early.
-    // Only the recorded route is solid. Dashes mark unfinished passes.
-    if let (Some(corners), Some((rows, _))) = (outline, guide.coverage_at(sample.t)) {
+    // White dashes mark unfinished passes. Blue dashes show transfers.
+    if let (Some(corners), Some((rows, _))) = (outline.as_ref(), guide.coverage_at(sample.t)) {
         p.add(Shape::closed_line(
-            corners.map(&project).to_vec(),
+            corners.iter().copied().map(&project).collect(),
             Stroke::new(1.5, MUT),
         ));
         for (i, strip) in guide.search_strips().enumerate() {
@@ -537,11 +537,42 @@ fn plot(p: &Painter, rect: Rect, guide: &Guide, sample: Sample) {
             if i >= rows {
                 p.extend(Shape::dashed_line(&points, Stroke::new(2., TXT), 6., 4.));
             }
-            strip_mark(p, points[1], i < rows);
         }
     }
     for (drone, color) in [(false, ICE), (true, ACCENT)] {
         let point = |s: &Sample| project(if drone { s.drone } else { s.target });
+        if !drone && outline.is_some() {
+            // Keep each dashed polyline continuous across archived samples.
+            // A new run starts at the same point where the previous one ends.
+            let mut path = Vec::new();
+            let mut sweeping = false;
+            let paint = |mut path: Vec<Pos2>, active: bool| {
+                path.dedup();
+                if path.len() < 2 {
+                    return;
+                }
+                for (width, ink) in [(5., egui::Color32::from_black_alpha(180)), (2.4, color)] {
+                    let stroke = Stroke::new(width, ink);
+                    if active {
+                        p.add(Shape::line(path.clone(), stroke));
+                    } else {
+                        p.extend(Shape::dashed_line(&path, stroke, 4., 4.));
+                    }
+                }
+            };
+            for s in samples[..split].iter().chain([&sample]) {
+                let current = guide.sweeping_at(s.t);
+                let pt = point(s);
+                if current != sweeping {
+                    path.push(pt);
+                    paint(std::mem::take(&mut path), sweeping);
+                }
+                sweeping = current;
+                path.push(pt);
+            }
+            paint(path, sweeping);
+            continue;
+        }
         let mut path: Vec<_> = samples[..split]
             .iter()
             .chain([&sample])
@@ -562,6 +593,11 @@ fn plot(p: &Painter, rect: Rect, guide: &Guide, sample: Sample) {
                 Stroke::new(5., egui::Color32::from_black_alpha(180)),
             ));
             p.add(Shape::line(path, Stroke::new(2.25, color)));
+        }
+    }
+    if let Some((rows, _)) = guide.coverage_at(sample.t) {
+        for (i, [_, end]) in guide.search_strips().enumerate() {
+            strip_mark(p, project(end), i < rows);
         }
     }
     let drone = project(sample.drone);

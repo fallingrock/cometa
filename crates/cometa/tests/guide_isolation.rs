@@ -1,0 +1,353 @@
+//! A/B dependency checks, in addition to the interaction tests in
+//! app/interaction/lessons.rs. These guard direct paths in the source.
+//! They cannot prove the behaviour of callees or expanded third-party macros.
+
+const APP: &str = include_str!("../src/app.rs");
+const LESSON: &str = include_str!("../src/app/lesson.rs");
+
+// Keep identifiers and punctuation across lines, including inside cfg blocks.
+// Ignore comments and UI text, even when they mention a forbidden identifier.
+fn tokens(mut s: &str) -> Vec<&str> {
+    let mut out = vec![];
+    while !s.is_empty() {
+        if s.starts_with("//") {
+            s = s.split_once('\n').map_or("", |(_, tail)| tail);
+        } else if s.starts_with("/*") {
+            let mut depth = 1;
+            s = &s[2..];
+            while depth > 0 {
+                if s.starts_with("/*") {
+                    depth += 1;
+                    s = &s[2..];
+                } else if s.starts_with("*/") {
+                    depth -= 1;
+                    s = &s[2..];
+                } else {
+                    s = &s[s.chars().next().unwrap().len_utf8()..];
+                }
+            }
+        } else if let Some(text) = s.strip_prefix('"') {
+            let mut chars = text.chars();
+            loop {
+                match chars.next().expect("unclosed string") {
+                    '\\' => {
+                        chars.next();
+                    }
+                    '"' => break,
+                    _ => {}
+                }
+            }
+            s = chars.as_str();
+        } else if s.starts_with("'\"'") {
+            s = &s[3..];
+        } else if s.starts_with("r#") && s[1..].trim_start_matches('#').starts_with('"') {
+            let n = s[1..].bytes().take_while(|b| *b == b'#').count();
+            let end = format!("\"{}", &s[1..=n]);
+            s = s[n + 2..].split_once(&end).expect("unclosed raw string").1;
+        } else {
+            let c = s.chars().next().unwrap();
+            let n = s
+                .find(|c: char| !c.is_alphanumeric() && c != '_')
+                .unwrap_or(s.len());
+            let (token, rest) = s.split_at(n.max(c.len_utf8()));
+            if !c.is_whitespace() {
+                out.push(token);
+            }
+            s = rest;
+        }
+    }
+    out
+}
+
+fn function<'a>(code: &'a [&'a str], name: &str) -> &'a [&'a str] {
+    let start = code
+        .windows(2)
+        .position(|w| w == ["fn", name])
+        .unwrap_or_else(|| panic!("missing function {name}"));
+    let mut depth = 0;
+    for (i, &token) in code.iter().enumerate().skip(start) {
+        match token {
+            "{" => depth += 1,
+            "}" if depth == 1 => return &code[start..=i],
+            "}" => depth -= 1,
+            _ => {}
+        }
+    }
+    panic!("missing body of {name}");
+}
+
+fn has(code: &[&str], fragment: &str) -> bool {
+    let fragment = tokens(fragment);
+    code.windows(fragment.len()).any(|w| w == fragment)
+}
+
+// Restrict exceptions by location AND exact access, never by file alone.
+fn forbidden<'a>(scope: &str, code: &[&'a str]) -> Option<&'a str> {
+    const ROUTES: &str = "
+        controller Controller ConnectKind Session SessionConfig DriverSession DroneDriver
+        NeoDriver Shared drivers driver session shared keyboard gamepad sticks flight
+        swudp crsf mavlink duml ble wifi serialport legion_hid ports socket2
+        net UdpSocket TcpListener TcpStream process connect start_session
+        open_port serial winrt_ble Win32 fs File OpenOptions
+        set_gain set_control_profile set_safety set_gps_gate set_allow_no_gps_flight
+        apply_settings apply_edits set_dry toggle_sport upload_mission write_keyboard
+        send try_send send_to write_all arm disarm takeoff land force_land go_home
+        sim_command gimbal_set inject_key include unsafe set_mode set_sticks manual_control";
+    // The bridge has access to CometaApp via 'self'. New helper names here
+    // need review even if they don't mention a transport or driver directly.
+    const GUIDE_METHODS: &str = "
+        current_detection finish has_lesson lesson_frame_ready lesson_source
+        open_lesson_review prepare_lesson recent_frame reference_lost scene_ready
+        set_lesson_review show_tab start_lesson stop_lesson toast toggle_demo
+        video_image reviewing_lesson sim_note";
+    const VISION_METHODS: &str = "
+        camera_frame current_detection edit_settings fill_video mark_sighting
+        poll_sighting_saves process_sightings recent_frame reload_vision
+        request_vision reset_detection_tracking set_vision_models toast
+        update_blocked video_image";
+    let routes: std::collections::BTreeSet<_> = ROUTES.split_whitespace().collect();
+    for (i, &word) in code.iter().enumerate() {
+        let tail = &code[i..];
+        if let [receiver, ".", method, "(", ..] = tail {
+            let reviewed = match (scope, *receiver) {
+                ("lesson" | "tick_demo_at", "self") => Some(GUIDE_METHODS),
+                ("F2" | "store", "app") => Some(VISION_METHODS),
+                (
+                    "request_vision" | "set_vision_models" | "reload_vision" | "tick_detection"
+                    | "process_sightings" | "current_detection" | "paint_detections",
+                    "self",
+                ) => Some(VISION_METHODS),
+                _ => None,
+            };
+            if reviewed.is_some_and(|methods| !methods.split_whitespace().any(|m| m == *method)) {
+                return Some(method);
+            }
+        }
+        let allowed = match (scope, word) {
+            ("lesson", "controller") => {
+                tail.starts_with(&["controller", ".", "idle_for_demo", "(", ")"])
+            }
+            ("tick_demo_at", "session") => tail.starts_with(&["session", ":", ":", "SPORT_GAIN"]),
+            ("process_sightings", "controller") => {
+                tail.starts_with(&["controller", ".", "gamepad", ".", "rumble_pattern", "("])
+            }
+            ("process_sightings", "gamepad") => {
+                tail.starts_with(&["gamepad", ".", "rumble_pattern", "("])
+            }
+            ("paint_detections", "shared") => {
+                i >= 3 && code[i - 3..i] == ["DetectorClasses", ":", ":"]
+            }
+            _ => false,
+        };
+        let request = word.starts_with("request_")
+            && !matches!(
+                word,
+                "request_repaint" | "request_repaint_after" | "request_focus" | "request_vision"
+            );
+        let control_assignment = matches!(
+            word,
+            "gain"
+                | "batt_land_soc"
+                | "geofence_land"
+                | "geofence_dist_m"
+                | "geofence_alt_m"
+                | "gps_takeoff_min"
+                | "gps_stable_s"
+                | "allow_no_gps_flight"
+                | "expo"
+                | "deadzone"
+                | "mode"
+                | "auto_connect"
+                | "dry"
+                | "pad_reading"
+                | "capture_link"
+        ) || word.starts_with("invert_");
+        if control_assignment
+            && i > 0
+            && code[i - 1] == "."
+            && tail.get(1) == Some(&"=")
+            && !matches!(tail.get(2), Some(&"=" | &">"))
+        {
+            return Some(word);
+        }
+        if !allowed && (request || routes.contains(word)) {
+            return Some(word);
+        }
+    }
+    None
+}
+
+fn check(scope: &str, code: &[&str]) {
+    if let Some(word) = forbidden(scope, code) {
+        panic!("{scope}: check new control or device dependency '{word}'");
+    }
+}
+
+// Follow normal Rust submodules, including ones introduced after this test.
+fn check_module(module: &std::path::Path) {
+    let mut path = module.with_extension("rs");
+    if !path.is_file() {
+        path = module.join("mod.rs");
+    }
+    let src = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("uncovered module {}: {e}", path.display()));
+    let code = tokens(&src);
+    check(
+        if module.ends_with("src/app/lesson") {
+            "lesson"
+        } else {
+            path.to_str().unwrap()
+        },
+        &code,
+    );
+    assert!(
+        !has(&code, "#[path ="),
+        "review nonstandard module path in {}",
+        path.display()
+    );
+    for w in code.windows(3).filter(|w| w[0] == "mod" && w[2] == ";") {
+        check_module(&module.join(w[1]));
+    }
+}
+
+#[test]
+fn guide_planning_observation_and_replay_have_no_transmitter() {
+    for module in [
+        "../core/src/demo_guide",
+        "src/autopilot",
+        "src/app/lesson",
+        "src/app/walker",
+        "src/guide_replay",
+    ] {
+        check_module(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(module));
+    }
+    let planner = tokens(include_str!("../src/autopilot/planner.rs"));
+    assert!(
+        has(
+            &planner,
+            "enum Action { Prepare(Task), Example, Vision, Store, Review, }"
+        ),
+        "review new F10 actions"
+    );
+    let observe = function(&planner, "observe");
+    for action in ["Prepare", "Example", "Review"] {
+        assert!(!observe.contains(&action), "connected action {action}");
+    }
+    assert!(has(
+        function(&planner, "show"),
+        "return observe(ui, frame, vision, position)"
+    ));
+    let shell = tokens(include_str!("../src/menu/shell.rs"));
+    assert!(has(&shell, "Tab::Autopilot => app.lesson_menu(ui),"));
+    assert!(has(
+        &shell,
+        "Tab::Autopilot => return app.autopilot.tabs(ui),"
+    ));
+}
+
+#[test]
+fn simulator_output_goes_only_to_the_virtual_vehicle() {
+    let app = tokens(APP);
+    let step = function(&app, "tick_demo_at");
+    check("tick_demo_at", step);
+    let start = step
+        .windows(7)
+        .position(|w| w == ["let", "input", "=", "d", ".", "lesson", "."])
+        .expect("missing simulator guide input");
+    let output = &step[start..];
+    assert!(has(output, "d.sim.step(dt, &input, &cfg)"));
+    // Binding, method name, manual argument and simulator argument.
+    assert_eq!(
+        output.iter().filter(|&&w| w == "input").count(),
+        4,
+        "review additional guide consumers"
+    );
+    let lesson = tokens(LESSON);
+    let prepare = function(&lesson, "prepare_lesson");
+    assert!(has(
+        prepare,
+        "if matches!(self.lesson_source(), Source::Offline) { self.toggle_demo(ctx); }"
+    ));
+    assert!(has(prepare, "self.key_axes = [0.; 5];"));
+    assert!(has(
+        function(&lesson, "start_lesson"),
+        "self.key_axes.iter()"
+    ));
+    assert_eq!(
+        lesson.iter().filter(|&&w| w == "key_axes").count(),
+        2,
+        "review keyboard access"
+    );
+}
+
+#[test]
+fn vision_stays_informational_and_demo_settings_are_local() {
+    let app = tokens(APP);
+    for name in [
+        "request_vision",
+        "set_vision_models",
+        "reload_vision",
+        "tick_detection",
+        "process_sightings",
+        "current_detection",
+        "paint_detections",
+    ] {
+        check(name, function(&app, name));
+    }
+    check(
+        "F2",
+        function(&tokens(include_str!("../src/menu.rs")), "fauna"),
+    );
+    check("store", &tokens(include_str!("../src/models.rs")));
+    let edit = function(&app, "edit_settings");
+    assert!(has(edit, "if self.demo.is_some() { return; }"));
+    assert!(has(
+        edit,
+        "self.controller.apply_edits(&before, &self.settings)"
+    ));
+    assert!(!edit.contains(&"apply_settings"));
+}
+
+#[test]
+fn guards_reject_aliases_multiline_calls_and_writes_next_to_allowed_reads() {
+    for (scope, source) in [
+        ("planner", "use cometa_core::{drivers::neo as other};"),
+        ("guide", "use std :: net :: UdpSocket as Link;"),
+        (
+            "lesson",
+            "self.controller.idle_for_demo(); let c = &self.controller;",
+        ),
+        (
+            "lesson",
+            "self /* local */ .controller\n.shared().unwrap();",
+        ),
+        ("lesson", "dispatch /* a */ .request_land();"),
+        ("lesson", "self.relay_to_new_adapter();"),
+        ("lesson", "self.auto_connect = Some(AutoConnect::Udp);"),
+        ("F2", "app.edit_settings(|s| s.gain = 0.6);"),
+        ("F2", "app.run_other_operation();"),
+        (
+            "tick_demo_at",
+            "use cometa_core::session::{SPORT_GAIN, Session};",
+        ),
+        (
+            "process_sightings",
+            "self.controller.gamepad.rumble_pattern(&[]); self.land();",
+        ),
+        ("F10", "#[cfg(windows)] fn extra() { tx\n .send(action); }"),
+        ("F4", "use serialport as port;"),
+    ] {
+        assert!(
+            forbidden(scope, &tokens(source)).is_some(),
+            "{scope}: {source}"
+        );
+    }
+    check(
+        "lesson",
+        &tokens("self.controller.idle_for_demo(); // controller.shared()\n /* a /* send */ b */"),
+    );
+    check(
+        "F10",
+        &tokens(r##"label("controller.send()"); label(r#"request_takeoff"#);"##),
+    );
+}

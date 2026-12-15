@@ -22,7 +22,7 @@
 | --- | --- | --- |
 | Sígueme | Piloto virtual que avanza por el camino | El simulador conoce su posición. La distancia indicada es horizontal. El seguimiento no usa reconocimiento de personas. |
 | Vigilar | Zona circular alrededor de un punto fijo | Un caminante virtual atraviesa la zona. La cámara mantiene la referencia fija. El cruce está programado y no evalúa un detector real. |
-| Buscar | Entre dos y cinco franjas según el tamaño elegido | Solo se cuentan los tramos completos. El contador no acredita visibilidad ni detección de objetos. |
+| Buscar | Franjas del rectángulo o polígono elegido | Solo se cuentan los tramos completos. El contador no acredita visibilidad ni detección de objetos. |
 
 Cada ensayo dura como máximo 45 segundos simulados y requiere el perfil asistido en vuelo. Si estás viendo un clip o usando un perfil Whoop, vuelve a la cámara de práctica y selecciona el perfil asistido. La guía se interrumpe si abres el menú, pierdes el foco, cambias de mando o falta una imagen o telemetría válida. Si el reloj retrocede, la práctica se detiene. Para retomarla debes iniciar otro ensayo. [Ver pruebas de interrupción](plans/control-manual.md#interrupción-del-simulador).
 
@@ -34,15 +34,27 @@ En **Vigilar**, observa cómo el caminante entra en el círculo a los cinco segu
 
 ![Revisión del cruce en F4 con su hora y el acceso al instante de entrada](img/grafito/guia-cruce.webp)
 
-En **Buscar**, elige 6 × 12, 8 × 16 o 9 × 20 metros para empezar. Para personalizar la zona, abre **Ajustar zona**. Arrastra el punto blanco o usa los botones de ancho y fondo. El ancho admite de 4 a 9 metros y el fondo de 8 a 20 metros en pasos de 4. La zona se orienta con el dron virtual y empieza delante de él. El mapa mantiene la escala mientras ajustas la esquina.
+### Dibujar y ensayar una zona de búsqueda
 
-![Editor de la zona local con el punto de arrastre, dimensiones y número de franjas](img/grafito/guia-zona.webp)
+Abre **F4 → Zona de práctica** sin equipo conectado y sin una repetición guardada. Si ya hay una repetición, entra por **F10 → Misión → Buscar → Ajustar zona**. El mapa representa el claro del simulador. La zona se orienta con el dron virtual y empieza delante de él. El editor mantiene la escala mientras arrastras.
 
-**Aplicar** conserva el tamaño para el próximo ensayo. **Cancelar** descarta la edición. Comprueba el trazado antes de preparar y confirmar la simulación. Interrumpe el recorrido a mitad de una franja. Arrastra la línea de tiempo en F4 para consultar los tramos recorridos y pendientes en cada instante. Cada franja cuenta al llegar a su extremo.
+**Rectángulo.** Arrastra el punto blanco o usa los botones de ancho y fondo. El ancho admite de 4 a 9 metros y el fondo de 8 a 20 metros en pasos de 4. Desde Buscar también puedes elegir 6 × 12, 8 × 16 o 9 × 20 metros.
 
-En F4, **Ajustar zona** abre el editor de F10 con las dimensiones de esa repetición. El nuevo rectángulo se coloca en relación con la posición y orientación actuales del dron virtual. La repetición original permanece disponible hasta que empiece otro ejercicio, la borres o salgas del simulador. Los mapas y las misiones guardadas no se modifican.
+![Misiones en F4 con el editor de práctica y sus controles de tamaño](img/grafito/guia-zona.webp)
 
-![Revisión de una búsqueda parcial con franjas recorridas y pendientes](img/grafito/guia-busqueda.webp)
+**Polígono.** Marca de tres a ocho vértices en orden sobre la cuadrícula de un metro. Para usar el teclado, lleva el foco al mapa con Tab, desplaza el cursor con las flechas y añade cada vértice con Intro. La última arista se cierra sola. Puedes arrastrar un vértice, deshacer la última marca o limpiar el dibujo. Si hay puntos repetidos, lados cruzados o una zona demasiado estrecha, el editor explica qué corregir antes de aplicar.
+
+![Polígono de 117 m² con un entrante que divide dos filas en cuatro tramos](img/grafito/guia-poligono.webp)
+
+**Aplicar** lleva a la vista previa en F10. **Cancelar** descarta la edición. Para iniciar un ensayo hacen falta dos acciones más, **Preparar simulación** e **Iniciar simulación**. Ninguna zona se guarda en el mapa geográfico ni se envía al equipo.
+
+**Cómo leer la repetición.** En el ejemplo hay seis franjas. Las dos inferiores atraviesan la zona de lado a lado. Cada una de las otras dos filas se divide en dos tramos. La línea azul discontinua une los tramos y puede cruzar el entrante. El contorno delimita el barrido previsto y no restringe los desplazamientos del dron virtual. La línea blanca continua muestra dónde estuvo el dron.
+
+Al interrumpir, vuelve a F4 y arrastra el cursor de tiempo. Una marca verde indica una franja terminada. Los círculos huecos y las líneas blancas discontinuas señalan las pendientes. Cada tramo cuenta al alcanzar su extremo tras haber pasado por el inicio. La imagen muestra tres de seis a los 20,5 segundos. El contador mide el recorrido y no acredita que la cámara haya observado toda la superficie.
+
+![Búsqueda interrumpida en F4 con tres franjas terminadas y tres pendientes](img/grafito/guia-busqueda.webp)
+
+**Ajustar zona** en la repetición recupera la forma en F10. El siguiente ensayo usará la posición y orientación actuales del dron virtual. La traza original permanece hasta que inicies otro ejercicio, la borres, reinicies la escena o salgas del simulador.
 
 ### Con equipo conectado
 
@@ -77,7 +89,7 @@ La comprobación automática usa los controles nativos de egui con datos fictici
 | Misión → visor | La preparación requiere una segunda acción con imagen reciente. | Preparar, soltar fuera del botón, confirmar y probar una imagen caducada. |
 | Visor → interrupción → F4 | El motivo permanece al volver y la guía queda desactivada. | Ratón, teclado y eventos de mando sintéticos. Cambio de foco, pérdida, retorno y borrado al salir con F9. |
 | Vigilar → Ver cruce | La repetición usa el mismo reloj y la misma referencia fija que el visor. | Interrupción anterior al cruce, entrada, salida, salto y pausa en F4. |
-| Buscar → F4 | El área elegida se conserva. Las franjas futuras siguen pendientes. | 24 tamaños, arrastre con tres orientaciones, botones, cancelación, edición desde F4 y borrado en dos pasos. |
+| Buscar → F4 | El área elegida se conserva. Las franjas futuras siguen pendientes. | 24 tamaños rectangulares, contornos con entrantes, clic, teclado y arrastre con tres orientaciones, cancelación, edición desde F4 y borrado en dos pasos. |
 | Equipo conectado → F2 | Solo observación. | Comprobar la ausencia de acciones de movimiento y de datos ficticios con una sesión sintética. |
 | Autopilot → preferencias | La pestaña indica los cambios pendientes y la aplicación a la sesión. Al restablecer se conserva el resto del perfil. | Clic en Aplicar y Restablecer, cinco pestañas y límites del texto en ambos tamaños. |
 | Misión o Memoria → revisión | La ficha distingue contado y descartado con texto y contorno. Volver conserva la pestaña y los valores. | Selección de ambas pistas desde los dos orígenes y regreso. |
@@ -91,8 +103,10 @@ También se cotejaron las capturas nativas de **Misión** y **Emisión de cámar
 Para repetir las comprobaciones locales, ejecuta los siguientes comandos desde el repositorio.
 
 ```sh
-cargo test --locked -p cometa -- stream::tests autopilot::tests lessons:: guide_replay:: dragging_the_corner
+cargo test --locked -p cometa -- stream::tests autopilot::tests lessons:: guide_replay:: autopilot::planner::
+cargo test --locked -p cometa --test guide_isolation
 cargo test --locked -p cometa-core -- demo_guide:: mavlink::
+cargo test --locked -p cometa-core --test guide_motion -- --nocapture
 ```
 
 ### Cómo se obtuvieron las capturas
@@ -111,7 +125,9 @@ cargo build --locked -p cometa
     export COMETA_SIZE="$size"
     COMETA_MENU=autopilot COMETA_SCREENSHOT="$temp_dir/mission-$size.png" target/debug/cometa --demo
     COMETA_MENU=autopilot COMETA_PANEL=ap-area COMETA_SCREENSHOT="$temp_dir/area-$size.png" target/debug/cometa --demo
-    for panel in guided-ready guided guided-watch guided-watch-replay guided-search guided-search-replay guided-end guided-replay; do
+    COMETA_MENU=replay COMETA_PANEL=practice-map COMETA_SCREENSHOT="$temp_dir/f4-area-$size.png" target/debug/cometa --demo
+    COMETA_MENU=autopilot COMETA_PANEL=ap-polygon COMETA_SCREENSHOT="$temp_dir/polygon-$size.png" target/debug/cometa --demo
+    for panel in guided-ready guided guided-watch guided-watch-replay guided-search guided-search-replay guided-polygon-replay guided-end guided-replay; do
       COMETA_PANEL="$panel" COMETA_SCREENSHOT="$temp_dir/$panel-$size.png" target/debug/cometa --demo
     done
     COMETA_IMMERSIVE=1 COMETA_PANEL=guided-wide COMETA_SCREENSHOT="$temp_dir/wide-$size.png" target/debug/cometa --demo

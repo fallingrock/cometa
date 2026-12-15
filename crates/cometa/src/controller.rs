@@ -79,6 +79,80 @@ struct ColdRetry {
     next_at: Option<Instant>,
 }
 
+// Agrupamos igual que DriverSession. FlightProfile también contiene ajustes
+// de detección y omite el modo y las inversiones, así que no sirve para esto.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct SessionEdits {
+    gain: bool,
+    safety: bool,
+    gps: bool,
+    allow_no_gps: bool,
+    profile: bool,
+}
+
+impl SessionEdits {
+    fn between(before: Option<&Settings>, s: &Settings) -> Self {
+        let safety = |v: &Settings| {
+            (
+                v.batt_land_soc,
+                v.geofence_alt_m.to_bits(),
+                v.geofence_dist_m.to_bits(),
+                v.geofence_land,
+            )
+        };
+        let profile = |v: &Settings| {
+            (
+                v.expo.to_bits(),
+                inversions(v),
+                v.mode,
+                v.deadzone.to_bits(),
+            )
+        };
+        Self {
+            gain: before.is_none_or(|v| v.gain.to_bits() != s.gain.to_bits()),
+            safety: before.is_none_or(|v| safety(v) != safety(s)),
+            gps: before.is_none_or(|v| {
+                v.gps_takeoff_min != s.gps_takeoff_min
+                    || v.gps_stable_s.to_bits() != s.gps_stable_s.to_bits()
+            }),
+            allow_no_gps: before.is_none_or(|v| v.allow_no_gps_flight != s.allow_no_gps_flight),
+            profile: before.is_none_or(|v| profile(v) != profile(s)),
+        }
+    }
+
+    fn apply(&self, session: &dyn cometa_core::driver::DriverSession, s: &Settings) {
+        if self.gain {
+            session.set_gain(s.gain);
+        }
+        if self.safety {
+            session.set_safety(
+                Some(s.batt_land_soc),
+                Some(s.geofence_alt_m),
+                Some(s.geofence_dist_m),
+                Some(s.geofence_land),
+            );
+        }
+        if self.gps {
+            session.set_gps_gate(s.gps_takeoff_min, s.gps_stable_s);
+        }
+        if self.allow_no_gps {
+            session.set_allow_no_gps_flight(s.allow_no_gps_flight);
+        }
+        if self.profile {
+            session.set_control_profile(s.expo, inversions(s), s.mode, s.deadzone);
+        }
+    }
+}
+
+fn inversions(s: &Settings) -> [bool; 4] {
+    [
+        s.invert_throttle,
+        s.invert_yaw,
+        s.invert_pitch,
+        s.invert_roll,
+    ]
+}
+
 pub struct Controller {
     pub log: Arc<LogSink>,
     pub gamepad: Arc<dyn GamepadProvider>,
@@ -642,33 +716,34 @@ impl Controller {
         }
     }
 
-    /// Aplica ajustes en caliente a la sesión viva.
+    /// Una sincronización explícita restaura todos los parámetros de vuelo.
     pub fn apply_settings(&mut self, settings: &Settings) {
+        self.sync_settings(None, settings);
+    }
+
+    /// Una edición de Visión, sonido o interfaz no debe reescribir los
+    /// controles de la sesión ni la configuración de un reintento pendiente.
+    pub fn apply_edits(&mut self, before: &Settings, settings: &Settings) {
+        self.sync_settings(Some(before), settings);
+        if before.capture_link != settings.capture_link {
+            self.set_capture(settings.capture_link);
+        }
+    }
+
+    fn sync_settings(&mut self, before: Option<&Settings>, settings: &Settings) {
+        let edits = SessionEdits::between(before, settings);
+        if edits == SessionEdits::default()
+            && before.is_some_and(|s| s.capture_link == settings.capture_link)
+        {
+            return;
+        }
         if let Some(state) = &mut self.cold_retry {
             state.params.gain = settings.gain;
             state.params.settings = settings.clone();
         }
-        let Some(s) = &self.session else { return };
-        s.set_gain(settings.gain);
-        s.set_safety(
-            Some(settings.batt_land_soc),
-            Some(settings.geofence_alt_m),
-            Some(settings.geofence_dist_m),
-            Some(settings.geofence_land),
-        );
-        s.set_gps_gate(settings.gps_takeoff_min, settings.gps_stable_s);
-        s.set_allow_no_gps_flight(settings.allow_no_gps_flight);
-        s.set_control_profile(
-            settings.expo,
-            [
-                settings.invert_throttle,
-                settings.invert_yaw,
-                settings.invert_pitch,
-                settings.invert_roll,
-            ],
-            settings.mode,
-            settings.deadzone,
-        );
+        if let Some(session) = self.session.as_deref() {
+            edits.apply(session, settings);
+        }
     }
 
     pub fn set_capture(&mut self, on: bool) {
@@ -1053,6 +1128,80 @@ fn run_connect(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn session_edits_keep_vision_and_display_changes_out_of_flight_controls() {
+        let before = Settings::default();
+        let mut after = Settings {
+            detect: !before.detect,
+            detect_mode: cometa_core::detect::DetectMode::Fire,
+            detect_conf: 0.63,
+            detect_sound: !before.detect_sound,
+            detect_vibration: !before.detect_vibration,
+            vision_models: vec!["forest-fire".to_owned()],
+            hud: !before.hud,
+            video_fill: !before.video_fill,
+            ..before.clone()
+        };
+        let edits = SessionEdits::between(Some(&before), &after);
+        assert_eq!(edits, SessionEdits::default());
+
+        // Sesión en memoria, sin start(), con mando nulo. Los valores propios
+        // de la sesión permiten detectar incluso una reescritura del perfil.
+        let tmp = tempfile::tempdir().unwrap();
+        let log = Arc::new(LogSink::new(tmp.path()));
+        let session = Session::new(SessionConfig::new(log, Arc::new(NullSticks)));
+        let shared = session.shared();
+        {
+            let mut c = shared.controls.lock().unwrap();
+            c.base_gain = 0.27;
+            c.batt_land_soc = 41;
+            c.gps_takeoff_min = 18;
+            c.invert = [true; 4];
+        }
+        edits.apply(&session, &after);
+        {
+            let c = shared.controls.lock().unwrap();
+            assert_eq!(c.base_gain, 0.27);
+            assert_eq!(c.batt_land_soc, 41);
+            assert_eq!(c.gps_takeoff_min, 18);
+            assert_eq!(c.invert, [true; 4]);
+            assert!(c.pending.is_empty());
+        }
+        // Un cambio explícito de perfil sí llega, sin tocar el resto.
+        after.invert_pitch = !before.invert_pitch;
+        SessionEdits::between(Some(&before), &after).apply(&session, &after);
+        let c = shared.controls.lock().unwrap();
+        assert_eq!(c.invert, inversions(&after));
+        assert_eq!(c.base_gain, 0.27);
+        assert_eq!(c.batt_land_soc, 41);
+        assert_eq!(c.gps_takeoff_min, 18);
+    }
+
+    #[test]
+    fn session_edits_distinguish_full_sync_from_local_changes() {
+        let before = Settings::default();
+        let all = SessionEdits {
+            gain: true,
+            safety: true,
+            gps: true,
+            allow_no_gps: true,
+            profile: true,
+        };
+        assert_eq!(SessionEdits::between(None, &before), all);
+        let mut after = before.clone();
+        after.capture_link = !before.capture_link;
+        assert_eq!(
+            SessionEdits::between(Some(&before), &after),
+            SessionEdits::default()
+        );
+        after.gain += 0.01;
+        after.geofence_land = !before.geofence_land;
+        after.gps_stable_s += 1.;
+        after.allow_no_gps_flight = !before.allow_no_gps_flight;
+        after.deadzone += 0.01;
+        assert_eq!(SessionEdits::between(Some(&before), &after), all);
+    }
 
     #[test]
     fn recording_reserves_unique_names_even_for_simultaneous_starts() {

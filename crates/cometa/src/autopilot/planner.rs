@@ -1,8 +1,10 @@
+mod drawing;
 use crate::i18n::t;
 use crate::studio::{self, button, compact, gap};
 use crate::theme::*;
 use crate::widgets::{self, Kind};
 use cometa_core::demo_guide::{orient, preview, SearchArea, Task};
+use drawing::Draft;
 use egui::{vec2, Align2, Color32, Pos2, Rect, Sense, Stroke, StrokeKind, Ui};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -53,11 +55,33 @@ pub(crate) enum Source {
     Blocked(&'static str),
 }
 
+#[cfg(debug_assertions)]
+pub(crate) fn example_ring() -> SearchArea {
+    SearchArea::polygon(&[
+        [0, 0],
+        [9, 0],
+        [9, 16],
+        [6, 16],
+        [6, 7],
+        [3, 7],
+        [3, 16],
+        [0, 16],
+    ])
+    .expect("sample ring")
+}
+
+enum Edit {
+    Pending(Draft),
+    Apply(SearchArea),
+    Cancel,
+}
+
 #[derive(Default)]
 pub(super) struct Planner {
     pub(super) task: Task,
     pub(super) area: SearchArea,
-    pub(super) editing: Option<SearchArea>,
+    pub(super) editing: Option<Draft>,
+    pub(super) in_missions: Option<Draft>,
     ortho: Option<std::thread::JoinHandle<Option<(egui::ColorImage, f32)>>>,
     texture: Option<(egui::TextureHandle, f32)>,
     attempted: bool,
@@ -108,8 +132,15 @@ impl Planner {
             return observe(ui, frame, vision, position);
         }
         self.load(ui);
-        if let Some(area) = self.editing {
-            ui.push_id("area_editor", |ui| self.edit_area(ui, area, source));
+        if let Some(area) = self.editing.take() {
+            match ui
+                .push_id("area_editor", |ui| self.edit_area(ui, area, source))
+                .inner
+            {
+                Edit::Pending(area) => self.editing = Some(area),
+                Edit::Apply(area) => self.area = area,
+                Edit::Cancel => {}
+            }
             return None;
         }
         let mut action = None;
@@ -249,7 +280,7 @@ impl Planner {
                 action = Some(Action::Example);
             }
             if resize && button(ui, "Ajustar zona", Kind::Normal, col).clicked() {
-                self.editing = Some(self.area);
+                self.editing = Some(self.area.into());
             }
             if review {
                 if button(ui, "Repetición", Kind::Normal, col).clicked() {
@@ -279,12 +310,46 @@ impl Planner {
         action
     }
 
-    fn edit_area(&mut self, ui: &mut Ui, mut area: SearchArea, source: Source) {
+    /// F4 and F10 share the map, never an unapplied draft. Return true
+    /// solely for a deliberate handoff to the F10 preview.
+    pub(super) fn missions_editor(&mut self, ui: &mut Ui, source: Source) -> bool {
+        let Some(draft) = self.in_missions.take() else {
+            return false;
+        };
+        if !matches!(
+            source,
+            Source::Offline
+                | Source::Simulator {
+                    recorded: false,
+                    ..
+                }
+        ) {
+            return false;
+        }
+        self.load(ui);
+        match self.edit_area(ui, draft, source) {
+            Edit::Pending(d) => self.in_missions = Some(d),
+            Edit::Cancel => {}
+            Edit::Apply(area) => {
+                self.editing = None;
+                self.task = Task::Search;
+                self.area = area;
+                return true;
+            }
+        }
+        false
+    }
+
+    fn edit_area(&self, ui: &mut Ui, mut draft: Draft, source: Source) -> Edit {
         let small = compact(ui);
         studio::heading(
             ui,
             "Zona de búsqueda",
-            "Arrastra el punto blanco o usa los botones. La zona empieza delante del dron virtual.",
+            if draft.polygon {
+                "Marca de 3 a 8 vértices en orden. Arrástralos para ajustar la zona."
+            } else {
+                "Arrastra el punto blanco o usa los botones. La zona empieza delante del dron virtual."
+            },
             "Simulación local",
             Tone::Info,
         );
@@ -292,93 +357,121 @@ impl Planner {
         let mut cancel = false;
         studio::columns(ui, 0.65, |ui, map| {
             if map {
-                self.plot(ui, if small { 330. } else { 440. }, source, Some(&mut area));
+                self.plot(
+                    ui,
+                    if small { 330. } else { 440. },
+                    source,
+                    Some(&mut draft),
+                );
                 return;
             }
             ui.spacing_mut().item_spacing = vec2(8., 6.);
-            for (horizontal, label) in [(true, "Ancho de zona"), (false, "Fondo de zona")] {
-                let (w, h) = area.dimensions();
-                ui.label(
-                    egui::RichText::new(t(label))
-                        .font(medium(FONT_BODY))
-                        .color(TXT),
-                );
-                let step = |delta: f64| {
-                    if horizontal {
-                        area.resized(w as f64 + delta, h as f64)
-                    } else {
-                        area.resized(w as f64, h as f64 + delta * 4.)
-                    }
-                };
-                let (less, more) = (step(-1.), step(1.));
-                ui.horizontal(|ui| {
-                    let width = ui.available_width() - 2. * TOUCH_MIN - 17.;
-                    let control = |ui: &mut Ui, name: &str, enabled: bool| {
-                        let resp = widgets::touch(
-                            ui,
-                            vec2(TOUCH_MIN, TOUCH_MIN),
-                            name,
-                            "",
-                            Kind::Normal,
-                            FONT_LEAD,
-                            0.,
-                            enabled,
-                        );
-                        resp.widget_info(|| {
-                            egui::WidgetInfo::labeled(
-                                egui::Role::Button,
-                                enabled,
-                                format!("{} {name}", t(label)),
-                            )
-                        });
-                        resp.clicked()
-                    };
-                    if control(ui, "−", less != area) {
-                        area = less;
-                    }
-                    let (r, _) = ui.allocate_exact_size(vec2(width, TOUCH_MIN), Sense::hover());
-                    ui.painter().text(
-                        r.center(),
-                        Align2::CENTER_CENTER,
-                        format!("{} m", if horizontal { w } else { h }),
-                        mono_bold(FONT_TITLE),
-                        TXT,
+            let width = (ui.available_width() - 9.) / 2.;
+            if let Some(polygon) = widgets::segmented_sized(
+                ui,
+                &[("Rectángulo".into(), false), ("Polígono".into(), true)],
+                draft.polygon,
+                width,
+                TOUCH_MIN,
+            ) {
+                draft.polygon = polygon;
+            }
+            if draft.polygon {
+                draft.controls(ui, width);
+            } else {
+                let mut area = draft.rectangle;
+                for (horizontal, label) in [(true, "Ancho de zona"), (false, "Fondo de zona")] {
+                    let (w, h) = area.dimensions();
+                    ui.label(
+                        egui::RichText::new(t(label))
+                            .font(medium(FONT_BODY))
+                            .color(TXT),
                     );
-                    if control(ui, "+", more != area) {
-                        area = more;
-                    }
-                });
-                gap(ui, 8.);
+                    let step = |delta: f64| {
+                        if horizontal {
+                            area.resized(w as f64 + delta, h as f64)
+                        } else {
+                            area.resized(w as f64, h as f64 + delta * 4.)
+                        }
+                    };
+                    let (less, more) = (step(-1.), step(1.));
+                    ui.horizontal(|ui| {
+                        let width = ui.available_width() - 2. * TOUCH_MIN - 17.;
+                        let control = |ui: &mut Ui, name: &str, enabled: bool| {
+                            let resp = widgets::touch(
+                                ui,
+                                vec2(TOUCH_MIN, TOUCH_MIN),
+                                name,
+                                "",
+                                Kind::Normal,
+                                FONT_LEAD,
+                                0.,
+                                enabled,
+                            );
+                            resp.widget_info(|| {
+                                egui::WidgetInfo::labeled(
+                                    egui::Role::Button,
+                                    enabled,
+                                    format!("{} {name}", t(label)),
+                                )
+                            });
+                            resp.clicked()
+                        };
+                        if control(ui, "−", less != area) {
+                            area = less;
+                        }
+                        let (r, _) = ui.allocate_exact_size(vec2(width, TOUCH_MIN), Sense::hover());
+                        ui.painter().text(
+                            r.center(),
+                            Align2::CENTER_CENTER,
+                            format!("{} m", if horizontal { w } else { h }),
+                            mono_bold(FONT_TITLE),
+                            TXT,
+                        );
+                        if control(ui, "+", more != area) {
+                            area = more;
+                        }
+                    });
+                }
+                draft.rectangle = area;
             }
             ui.separator();
-            ui.label(
-                egui::RichText::new(format!("{}   {}", t("Franjas previstas"), area.rows()))
-                    .font(medium(FONT_SUB))
-                    .color(ICE),
-            );
-            studio::copy(
-                ui,
-                "Se mide el recorrido. La simulación no detecta objetos.",
-            );
-            gap(ui, 10.);
-            let width = (ui.available_width() - 9.) / 2.;
+            draft.feedback(ui);
+            gap(ui, 6.);
             ui.horizontal(|ui| {
                 cancel = button(ui, "Cancelar", Kind::Normal, width).clicked();
-                apply = button(ui, "Aplicar", Kind::Primary, width).clicked();
+                apply = ui
+                    .add_enabled_ui(draft.selected().is_ok(), |ui| {
+                        button(ui, "Aplicar", Kind::Primary, width)
+                    })
+                    .inner
+                    .clicked();
             });
         });
         if apply {
-            self.area = area;
+            if let Ok(area) = draft.selected() {
+                return Edit::Apply(area);
+            }
         }
-        self.editing = (!apply && !cancel).then_some(area);
+        if cancel {
+            Edit::Cancel
+        } else {
+            Edit::Pending(draft)
+        }
     }
 
-    fn plot(&self, ui: &mut Ui, h: f32, source: Source, edit: Option<&mut SearchArea>) {
-        let area = edit.as_deref().copied().unwrap_or(self.area);
+    fn plot(&self, ui: &mut Ui, h: f32, source: Source, mut edit: Option<&mut Draft>) {
+        let area = edit
+            .as_ref()
+            .map_or(Some(self.area), |draft| draft.selected().ok());
+        let drawing = edit.as_ref().is_some_and(|d| d.polygon);
         let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
-        let search = self.task == Task::Search;
+        let search = edit.is_some() || self.task == Task::Search;
         let label = if search {
-            format!("{} · {}", t("Zona de búsqueda"), area)
+            area.map_or_else(
+                || t("Polígono").to_owned(),
+                |area| format!("{} · {}", t("Zona de búsqueda"), area),
+            )
         } else {
             t("Recorrido previsto").into()
         };
@@ -392,29 +485,43 @@ impl Planner {
             _ => ([0.; 2], 0.),
         };
         let mut points = if search {
-            area.strips().flatten().collect()
+            area.into_iter()
+                .flat_map(SearchArea::strips)
+                .flatten()
+                .collect()
         } else {
             preview(self.task)
         };
         for pt in &mut points {
             *pt = orient(*pt, rotation);
         }
-        let outline = search.then(|| area.corners().map(|pt| orient(pt, rotation)));
-        // A fixed transform while editing keeps the handle under the pointer.
+        let outline = area.filter(|_| search).map(|a| {
+            a.outline()
+                .into_iter()
+                .map(|pt| orient(pt, rotation))
+                .collect::<Vec<_>>()
+        });
+        // Keep the transform fixed during editing, even if a ring is invalid.
+        let full = SearchArea::FULL.corners().map(|pt| orient(pt, rotation));
         let extent = if edit.is_some() {
-            Some(SearchArea::FULL.corners().map(|pt| orient(pt, rotation)))
+            &full[..]
         } else {
-            outline
+            outline.as_deref().unwrap_or_default()
         };
-        let bounds = points.iter().chain(extent.iter().flatten());
+        let bounds = points.iter().chain(extent);
         let min = bounds.clone().fold([0f32; 2], |a, b| {
             [a[0].min(b[0] as f32), a[1].min(b[1] as f32)]
         });
         let max = bounds.fold([0f32; 2], |a, b| {
             [a[0].max(b[0] as f32), a[1].max(b[1] as f32)]
         });
-        let k = ((r.height() - 94.) / (max[1] - min[1]).max(24.))
-            .min((r.width() - 80.) / (max[0] - min[0]).max(24.));
+        let span = if search && (drawing || edit.is_none()) {
+            10.
+        } else {
+            24.
+        };
+        let k = ((r.height() - 94.) / (max[1] - min[1]).max(span))
+            .min((r.width() - 80.) / (max[0] - min[0]).max(span));
         let origin = r.center() + vec2(-0.5 * (min[0] + max[0]) * k, 0.5 * (min[1] + max[1]) * k);
         if let Some((tex, span)) = &self.texture {
             let centre = origin - vec2(start[0] as f32, -start[1] as f32) * k;
@@ -432,20 +539,39 @@ impl Planner {
             }
         }
         let pos = |v: &[f64; 2]| origin + vec2(v[0] as f32, -v[1] as f32) * k;
-        if let Some(outline) = outline {
-            p.add(egui::Shape::convex_polygon(
-                outline.iter().map(pos).collect(),
-                ICE.linear_multiply(0.10),
-                Stroke::new(1.5, TXT),
-            ));
+        if let Some(draft) = edit.as_deref_mut().filter(|d| d.polygon) {
+            draft.draw(ui, r, origin, k, rotation);
+        } else if let Some(outline) = &outline {
+            // A concave outline cannot be filled with a convex fan.
+            let line = outline.iter().map(pos).collect();
+            p.add(if area.is_some_and(|a| a.vertices().is_some()) {
+                egui::Shape::closed_line(line, Stroke::new(1.5, TXT))
+            } else {
+                egui::Shape::convex_polygon(line, ICE.linear_multiply(0.10), Stroke::new(1.5, TXT))
+            });
         }
         let path: Vec<_> = std::iter::once(origin)
             .chain(points.iter().map(pos))
             .collect();
-        for (w, color) in [(6., Color32::from_black_alpha(170)), (2.6, ICE)] {
-            p.add(egui::Shape::line(path.clone(), Stroke::new(w, color)));
+        for (w, color) in [(5., Color32::from_black_alpha(180)), (2.4, ICE)] {
+            if search {
+                for (i, pair) in path.windows(2).enumerate() {
+                    if i % 2 == 0 {
+                        p.extend(egui::Shape::dashed_line(
+                            pair,
+                            Stroke::new(w * 0.75, color),
+                            4.,
+                            3.,
+                        ));
+                    } else {
+                        p.line_segment([pair[0], pair[1]], Stroke::new(w, color));
+                    }
+                }
+            } else {
+                p.add(egui::Shape::line(path.clone(), Stroke::new(w, color)));
+            }
         }
-        if let Some(end) = path.last() {
+        if let Some(end) = path.last().filter(|_| !drawing && path.len() > 1) {
             p.circle_filled(*end, 7., INK);
             p.circle_filled(*end, 4.5, ICE);
             p.circle_stroke(*end, 11., Stroke::new(1.5, ICE));
@@ -461,7 +587,8 @@ impl Planner {
             TXT,
             Stroke::NONE,
         ));
-        if let (Some(draft), Some(outline)) = (edit, outline) {
+        if let (Some(draft), Some(outline)) = (edit.filter(|d| !d.polygon), outline) {
+            let area = draft.rectangle;
             let at = pos(&outline[2]);
             let id = ui.make_persistent_id("practice_resize");
             let grab = ui
@@ -480,7 +607,7 @@ impl Planner {
                     let delta = (pointer - first) / k;
                     let [x, y] = orient([delta.x as f64, -delta.y as f64], -rotation);
                     let (w, h) = original.dimensions();
-                    *draft = area.resized(w as f64 + 2. * x, h as f64 + y);
+                    draft.rectangle = area.resized(w as f64 + 2. * x, h as f64 + y);
                 }
             } else {
                 ui.data_mut(|d| d.remove::<SearchArea>(id));
@@ -511,7 +638,13 @@ impl Planner {
             "PNOA · IGN/CNIG · CC BY 4.0 scne.es",
             proportional(FONT_LABEL),
         );
-        let scale = if k > 5. { 5. } else { 10. };
+        let scale = if k > 17. {
+            2.
+        } else if k > 5. {
+            5.
+        } else {
+            10.
+        };
         let at = r.right_bottom() - vec2(17., 17.);
         for (w, c) in [(4., INK), (2., TXT)] {
             p.line_segment([at - vec2(scale * k, 0.), at], Stroke::new(w, c));
@@ -662,7 +795,7 @@ fn dragging_the_corner_resizes_in_local_space_even_when_turned() {
             ..Default::default()
         };
         let ctx = egui::Context::default();
-        let mut draft = SearchArea::FULL;
+        let mut draft = Draft::from(SearchArea::FULL);
         let mut render = |events: Vec<Event>| {
             let input = RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(460., 400.))),
@@ -690,7 +823,7 @@ fn dragging_the_corner_resizes_in_local_space_even_when_turned() {
                     _ => None,
                 })
                 .expect("visible resize handle");
-            (handle, draft)
+            (handle, draft.rectangle)
         };
         let (at, _) = render(vec![]);
         let button = |pos, pressed| Event::PointerButton {
