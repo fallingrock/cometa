@@ -1365,8 +1365,7 @@ const PAD_R: f64 = 2.3;
 const SUN: [f64; 3] = crate::demo_world::SUN;
 /// Trees farther than this are left to the photo (the CPU camera's budget).
 const TREE_DRAW_M: f64 = 260.0;
-/// The relief is first marched for one ray in this many (each way): the others start
-/// close to where their neighbours met the ground.
+/// March one ray in this many (each axis) and refine at the silhouette.
 const COARSE: usize = 4;
 /// Asphalt road running east-west, north of home.
 const ROAD_Y: f64 = 32.0;
@@ -1532,34 +1531,57 @@ struct Scene<'a> {
     /// Bound on the ground's rise per metre, bilinear diagonals included.
     slope: f64,
     range: (f64, f64),
-    /// Ground distance of every `COARSE`-th ray, row-major (infinite: sky).
-    coarse: Vec<f64>,
+    /// Ground for every `COARSE`-th ray, row-major. Infinite depth is sky.
+    coarse: Vec<GroundHit>,
     coarse_w: usize,
 }
 
+type GroundHit = (f64, [f64; 3]);
+
 impl Scene<'_> {
-    /// Where the march of pixel (x, y) can start: `None` when all four coarse neighbours
-    /// hit the sky and the ray rises above the maximum slope; otherwise a little before the
-    /// nearest ground hit.
-    fn start(&self, x: usize, y: usize, d: [f64; 3]) -> Option<f64> {
-        let (cx, cy) = (x / COARSE, y / COARSE);
-        let at = |i: usize, j: usize| self.coarse.get(j * self.coarse_w + i).copied();
-        let near = [
-            at(cx, cy),
-            at(cx + 1, cy),
-            at(cx, cy + 1),
-            at(cx + 1, cy + 1),
-        ]
-        .into_iter()
-        .flatten()
-        .fold(f64::INFINITY, f64::min);
-        if near.is_finite() {
-            Some(0.92 * near)
-        } else if d[2] > 0.02 * d[0].hypot(d[1]) {
-            None
-        } else {
-            Some(0.0)
+    fn trace(&self, cam: &Camera, d: [f64; 3], from: f64) -> Option<GroundHit> {
+        let t = march(self, cam.pos, d, from)?;
+        Some((
+            t,
+            self.world
+                .normal(cam.pos[0] + t * d[0], cam.pos[1] + t * d[1]),
+        ))
+    }
+
+    /// Interpolate reciprocal depth (exact for a plane) and slope within a
+    /// small patch of continuous relief. At ridges or the skyline, trace this
+    /// pixel independently so the ground cannot bridge the gap.
+    fn ground_at(&self, cam: &Camera, x: usize, y: usize, d: [f64; 3]) -> Option<GroundHit> {
+        let w = self.coarse_w;
+        let i = (y / COARSE) * w + x / COARSE;
+        let (a, b, c, e) = (
+            self.coarse[i],
+            self.coarse[i + 1],
+            self.coarse[i + w],
+            self.coarse[i + w + 1],
+        );
+        let near = a.0.min(b.0).min(c.0).min(e.0);
+        if !near.is_finite() {
+            return if d[2] > 0.02 * d[0].hypot(d[1]) {
+                None
+            } else {
+                self.trace(cam, d, 0.0)
+            };
         }
+        let far = a.0.max(b.0).max(c.0).max(e.0);
+        if near <= 0.0 || far > near * 1.12 {
+            return self.trace(cam, d, near * 0.92);
+        }
+        let u = (x % COARSE) as f64 / COARSE as f64;
+        let v = (y % COARSE) as f64 / COARSE as f64;
+        let blend = |p, q, r, s| {
+            let top = p + u * (q - p);
+            let bottom = r + u * (s - r);
+            top + v * (bottom - top)
+        };
+        let depth = 1.0 / blend(1.0 / a.0, 1.0 / b.0, 1.0 / c.0, 1.0 / e.0);
+        let normal = std::array::from_fn(|k| blend(a.1[k], b.1[k], c.1[k], e.1[k]));
+        Some((depth, normal))
     }
 }
 
@@ -1618,16 +1640,7 @@ fn paint_rows(
             let d = cam.ray(x as f64, y as f64);
             let len = dot(d, d).sqrt();
             let hit = match scene {
-                Some(sc) => sc
-                    .start(x, y, d)
-                    .and_then(|from| march(sc, cam.pos, d, from))
-                    .map(|t| {
-                        (
-                            t,
-                            sc.world
-                                .normal(cam.pos[0] + t * d[0], cam.pos[1] + t * d[1]),
-                        )
-                    }),
+                Some(sc) => sc.ground_at(cam, x, y, d),
                 None => (d[2] < -1e-4 * len).then(|| (-cam.pos[2] / d[2], [0.0, 0.0, 1.0])),
             };
             depth[x] = f64::INFINITY;
@@ -1733,9 +1746,9 @@ fn threads() -> usize {
 }
 
 /// The march of every `COARSE`-th ray, from the camera, in bands of rows.
-fn coarse_depths(cam: &Camera, sc: &Scene, rows: usize) -> Vec<f64> {
+fn coarse_depths(cam: &Camera, sc: &Scene, rows: usize) -> Vec<GroundHit> {
     let cw = sc.coarse_w;
-    let mut out = vec![f64::INFINITY; cw * rows];
+    let mut out = vec![(f64::INFINITY, [0.0; 3]); cw * rows];
     let band = rows.div_ceil(threads()).max(1);
     std::thread::scope(|s| {
         for (k, chunk) in out.chunks_mut(band * cw).enumerate() {
@@ -1743,7 +1756,9 @@ fn coarse_depths(cam: &Camera, sc: &Scene, rows: usize) -> Vec<f64> {
                 for (i, t) in chunk.iter_mut().enumerate() {
                     let (x, y) = (i % cw * COARSE, (k * band + i / cw) * COARSE);
                     let d = cam.ray(x as f64, y as f64);
-                    *t = march(sc, cam.pos, d, 0.0).unwrap_or(f64::INFINITY);
+                    if let Some(hit) = sc.trace(cam, d, 0.0) {
+                        *t = hit;
+                    }
                 }
             });
         }
@@ -1878,6 +1893,22 @@ impl VisTree {
         if radius < 0.004 || half_h < 0.004 {
             return None;
         }
+        // Reject parts outside the frustum before projecting the corners.
+        // A tree beside the camera can straddle the near plane while lying
+        // completely off screen. Such a part must not cost a full-screen pass.
+        let delta = std::array::from_fn(|i| center[i] - cam.pos[i]);
+        let depth = dot(delta, cam.f);
+        let extent = |axis: [f64; 3]| {
+            radius * (axis[0].abs() + axis[1].abs())
+                + half_h * (axis[2] + slope[0] * axis[0] + slope[1] * axis[1]).abs()
+        };
+        let far = depth + extent(cam.f);
+        if far < 0.5
+            || dot(delta, cam.r).abs() > far * cam.k * cam.w * 0.5 + extent(cam.r)
+            || dot(delta, cam.u).abs() > far * cam.k * cam.h * 0.5 + extent(cam.u)
+        {
+            return None;
+        }
         let mut bounds = [f64::MAX, f64::MIN, f64::MAX, f64::MIN];
         let mut count = 0;
         for i in 0..8 {
@@ -1924,7 +1955,7 @@ impl VisTree {
             z,
             half_h,
             tint,
-            near: dot(center, cam.f) - radius,
+            near: depth - radius,
             x0: x0 as usize,
             x1: x1.ceil().min(cam.w - 1.0) as usize,
             y0: y0 as usize,
@@ -2732,12 +2763,19 @@ mod tests {
             ..Pose::default()
         };
         let world = Some(World::bundled());
+        let close = Pose {
+            up: 3.0,
+            yaw: 345.0,
+            gimbal: -15.0,
+            ..pose
+        };
         let runs = [
-            ("drawn", None, None),
-            ("photo", photo.as_ref(), None),
-            ("photo+world", photo.as_ref(), world),
+            ("drawn", None, None, pose),
+            ("photo", photo.as_ref(), None, pose),
+            ("photo+world", photo.as_ref(), world, pose),
+            ("near oaks", photo.as_ref(), world, close),
         ];
-        for (name, ph, world) in runs {
+        for (name, ph, world, pose) in runs {
             render(&pose, 960, 540, ph, world);
             let t = Instant::now();
             for i in 0..30 {
@@ -2973,6 +3011,59 @@ mod tests {
         assert!(beside, "never level with the trunk facing west");
         assert!((3.0..9.0).contains(&closest), "closest {closest:.1} m");
         assert!(top > tree.height + 3.0, "climbed to {top:.1} m");
+    }
+
+    #[test]
+    fn offscreen_cluster_across_the_near_plane_is_culled() {
+        let cam = Camera::new(
+            &Pose {
+                up: 3.0,
+                yaw: 0.0,
+                gimbal: 0.0,
+                ..Pose::default()
+            },
+            160,
+            90,
+        );
+        let cluster =
+            |x| VisTree::project(&cam, [x, 0.4, 3.0], 1.0, 0.8, [0.0; 2], false, [0.0; 3]);
+        assert!(cluster(20.0).is_none());
+        assert!(cluster(1.3).is_some());
+    }
+
+    #[test]
+    fn interpolated_ground_matches_flat_relief_and_refines_a_sky_edge() {
+        let cam = Camera::new(
+            &Pose {
+                up: 5.0,
+                yaw: 0.0,
+                gimbal: 0.0,
+                ..Pose::default()
+            },
+            160,
+            90,
+        );
+        let mut scene = Scene {
+            world: heroes(),
+            trees: vec![],
+            slope: 0.01,
+            range: (0.0, 0.0),
+            coarse: vec![],
+            coarse_w: 160 / COARSE + 2,
+        };
+        scene.coarse = coarse_depths(&cam, &scene, 90 / COARSE + 2);
+        // Straddle the skyline (44,45) and sample a continuous patch (82).
+        for y in [44, 45, 82] {
+            let d = cam.ray(81.0, y as f64);
+            let hit = scene.ground_at(&cam, 81, y, d);
+            if d[2] >= 0.0 {
+                assert!(hit.is_none());
+            } else {
+                let (t, normal) = hit.unwrap();
+                assert!((cam.pos[2] + t * d[2]).abs() < 0.01, "y={y} t={t}");
+                assert_eq!(normal, [0.0, 0.0, 1.0]);
+            }
+        }
     }
 
     #[test]

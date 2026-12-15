@@ -362,15 +362,16 @@ pub fn nav_item(
         Stroke::new(1., if selected { EDGE } else { G2 }),
         StrokeKind::Inside,
     );
+    let font = if selected {
+        head(FONT_BODY)
+    } else {
+        medium(FONT_BODY)
+    };
     p.text(
         rect.left_center() + Vec2::new(37.0, 0.0),
         Align2::LEFT_CENTER,
-        elide(ui, title, &medium(FONT_BODY), title_max),
-        if selected {
-            head(FONT_BODY)
-        } else {
-            medium(FONT_BODY)
-        },
+        elide(ui, title, &font, title_max),
+        font,
         fg,
     );
     p.text(

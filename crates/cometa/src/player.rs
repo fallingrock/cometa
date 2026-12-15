@@ -426,6 +426,24 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
     let video_h = (height - 2. * CONTROL_H_SM - 2. * SPACE_1).max(128.);
     let (rect, _) = stage.allocate_exact_size(Vec2::new(video_w, video_h), egui::Sense::hover());
     transport(&mut stage, p, time, dur, m);
+    // A diary without a movie still has a playable time axis. Reuse the
+    // charts, including missing spans, without covering actual MP4 gaps.
+    let telemetry = m.videos.is_empty() && !m.samples.is_empty();
+    if telemetry {
+        let mut overview = column(rect);
+        overview.colored_label(
+            MUT,
+            t("Misión solo con telemetría (sin grabación de vídeo)"),
+        );
+        let room = rect.bottom() - overview.next_widget_position().y;
+        if let Some(at) = center
+            .charts
+            .show(&mut overview, m, center.selection, *time, room)
+        {
+            p.seek(time, at);
+            ui.ctx().request_repaint();
+        }
+    }
     let mut panel = |ui: &mut Ui| {
         let mut displayed_warning = None;
         ui.spacing_mut().item_spacing.y = SPACE_2;
@@ -465,6 +483,9 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
     // The transport can move this frame. Resolve the file and texture after it.
     if !show_details {
         p.poll(m, *time, ui.ctx());
+    }
+    if telemetry {
+        return;
     }
     let active = m.playback_clip_at(*time, p.hud);
     let painter = ui.painter_at(rect);
@@ -636,21 +657,21 @@ fn flight_details(
                         .font(mono(FONT_LABEL)),
                 );
             }
-            if clip.estimated {
-                ui.colored_label(AMB, t("Hora aproximada"));
-            }
-            if clip.partial {
-                ui.colored_label(AMB, t("Grabación parcial"));
-            }
-            if from_frame {
-                ui.colored_label(
-                    if stale.is_some() { AMB } else { GRN },
-                    t("Datos del fotograma"),
-                );
-            } else if reading.is_some() {
-                ui.colored_label(MUT, t("Datos de la misión"));
-            }
         });
+        if clip.estimated {
+            ui.colored_label(AMB, t("Hora aproximada"));
+        }
+        if clip.partial {
+            ui.colored_label(AMB, t("Grabación parcial"));
+        }
+        if from_frame {
+            ui.colored_label(
+                if stale.is_some() { AMB } else { GRN },
+                t("Datos del fotograma"),
+            );
+        } else if reading.is_some() {
+            ui.colored_label(MUT, t("Datos de la misión"));
+        }
     }
     if let Some(age) = stale {
         let label = if displayed_warning == Some(review::Cause::StaleTelemetry) {

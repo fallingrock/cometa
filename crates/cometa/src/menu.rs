@@ -304,7 +304,7 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
         })
         .fold(0., f32::max);
     let nav_w = (rect.width() * 0.145)
-        .max(title_width + 94.)
+        .max(title_width.ceil() + 104.)
         .clamp(168., 212.);
     let nav = Rect::from_min_size(rect.min, Vec2::new(nav_w, rect.height()));
     let body = Rect::from_min_max(Pos2::new(nav.right(), rect.top()), rect.max);
@@ -3213,22 +3213,13 @@ fn replay(app: &mut CometaApp, ui: &mut Ui) {
             ui.colored_label(GRN, t("En directo"));
         }
     });
-    let cursor = m.reading_at(*at);
-    center.charts.update(m, center.selection);
-    // The title, navigation and CSV row use different heights at each width.
-    // Reserve a label and both item gaps for every plot, plus the bottom inset.
-    ui.spacing_mut().interact_size.y = 20.;
     let room = ui.clip_rect().bottom() - ui.next_widget_position().y;
-    let height = ((room - SPACE_3) / SERIES.len() as f32 - 20. - 2. * ui.spacing().item_spacing.y)
-        .floor()
-        .clamp(72., 240.);
-    for (i, (title, field)) in SERIES.iter().enumerate() {
-        let series = &center.charts.series[i];
-        let value = cursor.as_ref().and_then(*field);
-        if let Some(time) = series.show(ui, i, t(title), (duration, *at), value, height) {
-            *at = time;
-            ui.ctx().request_repaint();
-        }
+    if let Some(time) = center
+        .charts
+        .show(ui, m, center.selection, *at, room - SPACE_3)
+    {
+        *at = time;
+        ui.ctx().request_repaint();
     }
 }
 
@@ -3245,6 +3236,34 @@ pub struct Charts {
     series: [Series; 3],
 }
 impl Charts {
+    /// One clock and one set of gap-aware traces for both review views.
+    pub(crate) fn show(
+        &mut self,
+        ui: &mut Ui,
+        m: &crate::mission::Mission,
+        revision: u64,
+        at: f64,
+        room: f32,
+    ) -> Option<f64> {
+        self.update(m, revision);
+        let cursor = m.reading_at(at);
+        ui.spacing_mut().interact_size.y = 20.;
+        let height = (room / SERIES.len() as f32 - 20. - 2. * ui.spacing().item_spacing.y)
+            .floor()
+            .clamp(48., 260.);
+        let mut seek = None;
+        for (i, (title, field)) in SERIES.iter().enumerate() {
+            let value = cursor.as_ref().and_then(*field);
+            let range = (m.playback_duration(), at);
+            if let Some(time) =
+                self.series[i].show(ui, i, crate::i18n::t(title), range, value, height)
+            {
+                seek = Some(time);
+            }
+        }
+        seek
+    }
+
     fn update(&mut self, m: &crate::mission::Mission, revision: u64) {
         let key = (m.id.clone(), m.samples.len(), revision);
         if self.key.as_ref() != Some(&key) {
@@ -3253,6 +3272,26 @@ impl Charts {
             self.key = Some(key);
         }
     }
+}
+
+// A base-10-only grid jumps straight from 10 to 100 and can leave
+// a whole trace unlabelled in a short player. Use 1/2/5 steps, and
+// favour whole minutes on the shared playback axis.
+fn chart_ticks(base: f64, clock: bool) -> [f64; 3] {
+    let minimum = (base * if clock { 4.5 } else { 1.15 }).max(0.001);
+    let scale = 10_f64.powf(minimum.log10().floor());
+    let step = (clock.then_some([
+        1., 2., 5., 10., 15., 30., 60., 120., 300., 600., 900., 1800., 3600.,
+    ]))
+    .filter(|_| minimum >= 1.)
+    .and_then(|ticks| ticks.into_iter().find(|t| *t >= minimum))
+    .unwrap_or_else(|| {
+        [scale, 2. * scale, 5. * scale]
+            .into_iter()
+            .find(|t| *t >= minimum)
+            .unwrap_or(10. * scale)
+    });
+    [step, 2. * step, 4. * step]
 }
 
 #[derive(Default)]
@@ -3321,6 +3360,9 @@ impl Series {
                     .font(mono_bold(FONT_SUB))
                     .color(trace),
             );
+            if ui.available_width() < 182. {
+                return;
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(
                     egui::RichText::new(text(format!("máx {hi:.1} · mín {lo:.1}")))
@@ -3337,9 +3379,21 @@ impl Series {
             .include_x(duration.max(0.1))
             .show_background(false)
             .show_grid([false, true])
-            .grid_spacing(38.0..=170.0)
+            .grid_color(G2)
+            .grid_spacing(18.0..=64.0)
+            .show_axes([index + 1 == SERIES.len(), true])
             .set_margin_fraction(Vec2::new(0.012, 0.10))
-            .y_axis_min_width(46.)
+            .custom_y_axes(vec![egui_plot::AxisHints::new_y()
+                .min_thickness(46.)
+                .tick_label_font(mono(FONT_CAPTION))
+                .tick_label_color(MUT)
+                .label_spacing(15.0..=20.0)])
+            .y_grid_spacer(egui_plot::uniform_grid_spacer(|g| {
+                chart_ticks(g.base_step_size, false)
+            }))
+            .x_grid_spacer(egui_plot::uniform_grid_spacer(|g| {
+                chart_ticks(g.base_step_size, true)
+            }))
             .link_cursor(ui.scope_id().with("replay_time"), [true, false])
             .x_axis_formatter(|tick, _| {
                 if tick.value >= 0. {
@@ -5023,6 +5077,20 @@ mod tests {
         assert_eq!(matches("whoop meteor75"), [SettingsPage::Practice]);
         assert_eq!(matches("calidad gpu"), [SettingsPage::Practice]);
         assert!(matches("csv batería").is_empty());
+    }
+
+    #[test]
+    fn trace_grid_has_labels_at_small_heights_and_whole_minute_intervals() {
+        assert_eq!(chart_ticks(12., false)[0], 20.);
+        assert_eq!(chart_ticks(6., false)[0], 10.);
+        assert_eq!(chart_ticks(4.5, true)[0], 30.);
+        assert_eq!(chart_ticks(8., true)[0], 60.);
+        for base in [0., 0.0001, 0.1, 1., 3., 90., 10_000.] {
+            for axis in [false, true] {
+                let [a, b, c] = chart_ticks(base, axis);
+                assert!(a > base && b > a && c > b);
+            }
+        }
     }
 
     #[test]

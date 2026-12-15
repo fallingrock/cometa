@@ -3,47 +3,48 @@
 //! (se vieron 22 tamaños ad-hoc distintos), así que este test lo caza en vez de
 //! confiar en que nadie lo repita.
 
-/// Toda la UI comprable excepto `theme.rs` (la escala vive ahí) y los
-/// binarios CLI que no pintan nada.
-const SCAN: &[&str] = &[
-    "menu.rs",
-    "app.rs",
-    "widgets.rs",
-    "models.rs",
-    "missions_ui.rs",
-    "atlas_ui.rs",
-    "offline.rs",
-    "banco.rs",
-    "minimap.rs",
-    "layout.rs",
-    "lab.rs",
-    "pad_wizard.rs",
-    "chat.rs",
-    "field.rs",
-    "record.rs",
-    "report.rs",
-    "hud.rs",
-    "deck.rs",
-    "mission.rs",
-    "format.rs",
-    "gpu_world.rs",
-    "i18n.rs",
-];
+use std::path::Path;
 
+/// Incluye automáticamente las pantallas nuevas y sus submódulos. Solo se
+/// excluyen el tema que define los tokens y las herramientas de consola.
 fn sources() -> Vec<(String, String)> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut dirs = vec![root.clone()];
     let mut out = Vec::new();
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
-    for name in SCAN {
-        let path = std::path::Path::new(dir).join(name);
-        match std::fs::read_to_string(&path) {
-            Ok(src) => out.push((name.to_string(), src)),
-            Err(_) => {
-                // El fichero de por vida puede aún no existir en ramas antiguas:
-                // solo el main binario no pinta, así que se ignora si falta.
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let entry = entry.unwrap();
+            let kind = entry.file_type().unwrap();
+            let path = entry.path();
+            let relative = path.strip_prefix(&root).unwrap();
+            if matches!(
+                relative.to_str(),
+                Some("theme.rs" | "cli.rs" | "forest_cli.rs" | "bin")
+            ) {
+                continue;
+            }
+            if kind.is_dir() {
+                dirs.push(path);
+            } else if kind.is_file() && path.extension().is_some_and(|ext| ext == "rs") {
+                let src = std::fs::read_to_string(&path)
+                    .unwrap_or_else(|e| panic!("Error al leer {}: {e}", path.display()));
+                out.push((relative.to_string_lossy().replace('\\', "/"), src));
             }
         }
     }
+    out.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     out
+}
+
+#[test]
+fn design_checks_reach_nested_screens() {
+    let sources = sources();
+    let scanned = |name| sources.iter().any(|(path, _)| path == name);
+    assert!(scanned("map_studio.rs"));
+    assert!(scanned("app/update_prompt.rs"));
+    assert!(scanned("player.rs"));
+    assert!(scanned("player/inspector.rs"));
+    assert!(!scanned("theme.rs"));
 }
 
 /// Busca `proportional(12.0)`, `mono(9.0)`, `head(18.0)`, `medium(11.5)`…

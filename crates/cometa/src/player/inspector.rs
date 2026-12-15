@@ -129,31 +129,36 @@ pub(super) fn subtitle_track(mission: &Mission, time: f64, hud: bool) -> Option<
 
 fn events(ui: &mut Ui, r: &Review, time: f64) -> Option<f64> {
     let mut seek = None;
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().interact_size.y = 20.;
         ui.label(RichText::new(t("Diagnóstico")).font(head(FONT_BODY)));
-        ui.colored_label(MUT, format!("MP4 · {}", r.readable_clips));
-        if let Some(n) = r.dropped_pairs {
-            if n > 0 {
-                ui.colored_label(AMB, format!("{} · ≥ {n}", t("Pares descartados al grabar")));
-            } else {
-                ui.colored_label(MUT, t("Sin descartes MP4 notificados"));
-            }
-        }
-        for (label, n) in [
-            ("Grabación parcial", r.partial_clips),
-            ("Hora aproximada", r.estimated_clocks),
-            ("No se puede leer esta grabación", r.unreadable_clips),
-        ] {
-            if n > 0 {
-                ui.colored_label(AMB, format!("{} · {n}", t(label)));
-            }
-        }
-        let age = r
-            .peak_age_ms
-            .map_or_else(|| t("Sin datos").to_owned(), |v| format!("{v:.0} ms"));
-        ui.colored_label(MUT, format!("{} · {age}", t("Edad máxima de telemetría")));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.colored_label(MUT, format!("MP4 · {}", r.readable_clips));
+        });
     });
+    let age = r
+        .peak_age_ms
+        .map_or_else(|| t("Sin datos").to_owned(), |v| format!("{v:.0} ms"));
+    super::readings(ui, &[("Edad máxima de telemetría", age, TXT)]);
+    if let Some(n) = r.dropped_pairs {
+        if n > 0 {
+            super::readings(
+                ui,
+                &[("Pares descartados al grabar", format!("≥ {n}"), AMB)],
+            );
+        } else {
+            ui.colored_label(MUT, t("Sin descartes MP4 notificados"));
+        }
+    }
+    for (label, n) in [
+        ("Grabación parcial", r.partial_clips),
+        ("Hora aproximada", r.estimated_clocks),
+        ("No se puede leer esta grabación", r.unreadable_clips),
+    ] {
+        if n > 0 {
+            super::readings(ui, &[(label, n.to_string(), AMB)]);
+        }
+    }
     if r.dropped_pairs.is_some() {
         ui.label(
             RichText::new(t(
