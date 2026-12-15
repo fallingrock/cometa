@@ -1,5 +1,9 @@
 # Autopilot Cometa — plan maestro para pilotar el dron (2026-12-15, rev. 2 con investigación ampliada)
 
+> **Sustituido por el plan final:** [`2026-12-15-autopilot-final.md`](2026-12-15-autopilot-final.md)
+> (rev. 3). Este documento se conserva como investigación de base (MAVLink, failsafes,
+> regulación, anexos y fuentes).
+
 > **Estado:** plan de ingeniería. No hay todavía código de vuelo autónomo en Cometa.
 > **Objetivo:** convertir Autopilot en la joya de la corona: modos de vuelo reales
 > (seguir, vigilar, buscar, inspeccionar, ir a, volver, aterrizar) sobre autopilotos
