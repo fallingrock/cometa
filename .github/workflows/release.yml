@@ -94,10 +94,7 @@ jobs:
           path: dist
 
       - name: Notas desde el CHANGELOG
-        run: |
-          v="${GITHUB_REF_NAME#v}"
-          awk -v v="$v" 'index($0, "## [" v "]") == 1 {on=1; next} /^## \[/ && on {exit} on' CHANGELOG.md > notes.md
-          test -s notes.md
+        run: python3 -B scripts/verify_release.py --check-tag "$GITHUB_REF_NAME" --notes-file notes.md
 
       - name: Crear el borrador sin cambiar la versión estable
         env:

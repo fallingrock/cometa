@@ -271,6 +271,64 @@ class ReleaseTests(unittest.TestCase):
             with self.subTest(text=text), self.assertRaisesRegex(ValueError, "Mac"):
                 release.check_mac_guide("v1.1.0", guide.replace(text, text.replace("1.1.0", "1.0.4")))
 
+    def test_final_release_branch_checks_its_own_version_and_real_install_guide(self):
+        (self.root / "docs").mkdir()
+        guide = self.root / "docs/macos.md"
+        guide.write_text(self.mac_guide("1.0.4"), encoding="utf-8")
+        branch = ["--check-branch", "release/1.1.0"]
+        self.package("1.1.0-alpha.22")
+        for name in ("main", "feature/1.1.0-review", "release/1.1.0-rc.1"):
+            release.main(["--check-branch", name])
+        with self.assertRaisesRegex(ValueError, "stable"):
+            release.main(branch)
+        self.package("1.1.0")
+        with self.assertRaisesRegex(ValueError, "Mac"):
+            release.main(branch)
+        guide.write_text(self.mac_guide("1.1.0"), encoding="utf-8")
+        release.main(branch)
+        for name in ("release/1.1.1", "release/1.01.0"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                release.main(["--check-branch", name])
+
+    def test_package_must_match_checkout_even_with_valid_version_and_fresh_checksums(self):
+        archive = self.dist / release.ZIP
+
+        def repack(members):
+            with ZipFile(archive, "w") as z:
+                for name, payload in members.items():
+                    z.writestr(name, payload)
+            (self.dist / (release.ZIP + ".sha256")).write_bytes(release.checksum(archive))
+
+        for doc in ("CHANGELOG.md", "LICENSE", "THIRD-PARTY.md"):
+            with self.subTest(doc=doc):
+                self.package("1.1.0")
+                with ZipFile(archive) as z:
+                    members = {n: z.read(n) for n in z.namelist()}
+                entry = "licenses/" + doc
+                lf = members[entry].replace(b"\r\n", b"\n")
+                for data in (lf, lf.replace(b"\n", b"\r\n")):
+                    members[entry] = data
+                    repack(members)
+                    release.verify_package(self.dist)
+                members[entry] += b"Different text\r\n"
+                repack(members)
+                with self.assertRaisesRegex(ValueError, doc):
+                    release.verify_package(self.dist)
+
+    def test_draft_notes_match_about_and_stop_at_any_second_level_heading(self):
+        (self.root / "docs").mkdir()
+        (self.root / "docs/macos.md").write_text(self.mac_guide("1.1.0"), encoding="utf-8")
+        notes = "### Video\n\nRevisión del vídeo.\n"
+        self.package("1.1.0", "## [1.1.0] — 2026-12-15\n\n" + notes
+                     + "\n## Archive\n\nOlder info\n\n## [1.0.4] — 2026-12-14\n\nEarlier.\n")
+        path = self.root / "notes.md"
+        release.main(["--check-tag", "v1.1.0", "--notes-file", str(path)])
+        self.assertEqual(path.read_bytes(), notes.encode("utf-8"))
+        path.unlink()
+        with self.assertRaises(ValueError):
+            release.main(["--check-tag", "v1.1.1", "--notes-file", str(path)])
+        self.assertFalse(path.exists())
+
     def test_changing_only_the_workspace_or_checksums_does_not_relabel_a_package(self):
         self.package("1.1.0-alpha.1")
         self.workspace("1.1.0-alpha.2")

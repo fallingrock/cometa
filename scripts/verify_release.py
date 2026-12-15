@@ -70,13 +70,25 @@ def check_tag(tag):
     expected = version(stable=True)
     if tag != "v" + expected:
         raise ValueError("Release tag must match the stable workspace version")
-    check_release_notes(expected, (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
+    body = check_release_notes(expected, (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
     check_mac_guide(tag, (ROOT / "docs" / "macos.md").read_text(encoding="utf-8"))
+    return body
 
 
 def check_publication_tag(tag):
-    check_tag(tag)
+    body = check_tag(tag)
     check_upgrade_version(tag[1:], BASE_VERSION)
+    return body
+
+
+def check_branch(branch):
+    # A final candidate must be publishable under the version in the branch
+    # name. Preview branches can still point to the current stable Mac guide.
+    candidate = re.fullmatch(r"release/([0-9]+\.[0-9]+\.[0-9]+)", branch)
+    if candidate:
+        check_publication_tag("v" + candidate[1])
+    else:
+        check_release_notes(version(), (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
 
 
 def check_release_notes(expected, notes):
@@ -92,13 +104,13 @@ def check_release_notes(expected, notes):
     if not body.strip():
         raise ValueError(f"Empty release notes for {expected}")
     stamp = heading[len(prefix):].rstrip()
-    if "-" in expected and stamp == "Unreleased":
-        return
-    try:
-        if date.fromisoformat(stamp).isoformat() != stamp:
-            raise ValueError
-    except ValueError:
-        raise ValueError(f"Expected YYYY-MM-DD in release notes for {expected}") from None
+    if not ("-" in expected and stamp == "Unreleased"):
+        try:
+            if date.fromisoformat(stamp).isoformat() != stamp:
+                raise ValueError
+        except ValueError:
+            raise ValueError(f"Expected YYYY-MM-DD in release notes for {expected}") from None
+    return body.strip()
 
 
 def check_mac_guide(tag, guide):
@@ -144,7 +156,14 @@ def verify_package(dist):
             raise ValueError("Invalid archive")
         if not z.read(EXE).startswith(b"MZ") or z.read(EXE) != (dist / EXE).read_bytes():
             raise ValueError("Portable executable must be the same binary as the update")
-        check_release_notes(version(), z.read("licenses/CHANGELOG.md").decode("utf-8"))
+        # Windows can check out CRLF while the signing job checks out LF.
+        # A matching version heading alone does not identify the release notes.
+        for doc in ("CHANGELOG.md", "LICENSE", "THIRD-PARTY.md"):
+            archived = z.read("licenses/" + doc).replace(b"\r\n", b"\n")
+            if archived != (ROOT / doc).read_bytes().replace(b"\r\n", b"\n"):
+                raise ValueError(f"Portable {doc} differs from the release checkout")
+            if doc == "CHANGELOG.md":
+                check_release_notes(version(), archived.decode("utf-8"))
 
 
 def verify_signed(dist):
@@ -176,13 +195,21 @@ def verify_signed(dist):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check-branch", metavar="BRANCH", help="Check release/X.Y.Z before tagging")
     mode.add_argument("--check-tag", metavar="TAG", help="Require a newer matching stable release tag")
     mode.add_argument("--check-historical-tag", metavar="TAG", help="Check archived tag metadata only")
     mode.add_argument("--package-only", action="store_true", help="Verify an unsigned test build")
+    parser.add_argument("--notes-file", type=Path, help="Write the checked tag's release notes")
     parser.add_argument("dist", nargs="?", type=Path, default=Path("dist"))
     args = parser.parse_args(argv)
-    if args.check_tag is not None:
-        check_publication_tag(args.check_tag)
+    if args.notes_file is not None and args.check_tag is None:
+        parser.error("--notes-file requires --check-tag")
+    if args.check_branch is not None:
+        check_branch(args.check_branch)
+    elif args.check_tag is not None:
+        notes = check_publication_tag(args.check_tag)
+        if args.notes_file is not None:
+            args.notes_file.write_bytes((notes + "\n").encode("utf-8"))
     elif args.check_historical_tag is not None:
         check_tag(args.check_historical_tag)
     elif args.package_only:
