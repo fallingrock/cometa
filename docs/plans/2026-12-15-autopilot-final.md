@@ -1,4 +1,9 @@
-# Autopilot IA Universal — PLAN FINAL (2026-12-15, rev. 3)
+# Autopilot IA Universal — PLAN FINAL (rev. 3)
+
+> **Sustituido por el plan perfecto (rev. 4):**
+> [`2026-12-15-autopilot-plan-perfecto.md`](2026-12-15-autopilot-plan-perfecto.md).
+> Este documento se conserva como borrador de arquitectura; el plan perfecto
+> incorpora las correcciones de la revisión hostil y la guía de montaje.
 
 > **Decisión de José:** el Autopilot tiene que servir para **cualquier dron enchufado** y
 > al final **suplanta los controles a mano por IA**, sí o sí.
