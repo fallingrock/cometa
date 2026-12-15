@@ -312,7 +312,7 @@ pub struct CometaApp {
     pub detection: Option<Arc<cometa_core::detect::DetectionService>>,
     pub sightings: Option<Arc<cometa_core::sightings::SightingStore>>,
     encounter_saved: std::collections::HashMap<u64, u64>,
-    detect_frame: Arc<Mutex<Option<Arc<RgbFrame>>>>,
+    detect_frame: cometa_core::detect::FrameSlot,
     /// ASISTENTE: chat LLM (historial, borrador, streaming en curso).
     pub chat: crate::chat::ChatState,
     /// ASISTENTE (AJUSTES): modelos disponibles del proveedor, listados por
@@ -329,7 +329,6 @@ pub struct CometaApp {
     /// Hold antiparpadeo de cajas. La inferencia va a 12 Hz y la UI a 60:
     /// sin hold, las cajas parpadean. (cajas, confirmadas, instante, tamaño).
     hold_state: Mutex<Option<HoldState>>,
-    detect_position: Arc<Mutex<Option<(f64, f64)>>>,
     /// Resolución nativa del stream (la primera que llega, nunca la ya escalada).
     pub video_src: Option<(u32, u32)>,
     pub menu_open: bool,
@@ -592,7 +591,6 @@ impl CometaApp {
             llm_model_synced_for: None,
             llm_key_saved_flash: None,
             hold_state: Mutex::new(None),
-            detect_position: Arc::new(Mutex::new(None)),
             video_src: None,
             menu_open: false,
             mission_query: String::new(),
@@ -939,6 +937,7 @@ impl CometaApp {
         {
             self.confirm = None;
         }
+        crate::mission::prepare_source(self);
         // Map Studio skips draw_center. An overdue paint also says nothing
         // about whether fresh network frames are waiting in the decoder.
         if self.recorder.active() {
@@ -2879,20 +2878,10 @@ impl CometaApp {
 
     /// FAUNA: servicio de detección + almacén de avistamientos (experimental, apagado por defecto).
     fn init_detection(&mut self) {
-        let frame_src = self.detect_frame.clone();
-        let frames: cometa_core::detect::FrameProvider = Arc::new(move || {
-            let frame = frame_src.lock().ok()?.clone()?;
-            Some((Arc::new(frame.rgb.clone()), frame.width, frame.height))
-        });
-        let svc = Arc::new(cometa_core::detect::DetectionService::new(
-            frames,
+        let svc = Arc::new(cometa_core::detect::DetectionService::with_frame_slot(
+            self.detect_frame.clone(),
             crate::models::engines(self),
         ));
-        let pos = self.detect_position.clone();
-        *cometa_core::sync::lock(&svc.position_provider) = Some(Arc::new(move || {
-            let p = pos.lock().ok()?;
-            *p
-        }));
         svc.preload();
         svc.apply(self.settings.detect, self.settings.detect_conf);
         // Fotos FAUNA con la misma carpeta de vuelo (unidad extraíble si la hay).
@@ -3050,55 +3039,41 @@ impl CometaApp {
             return;
         };
         if self.camera_frame().is_none() {
-            *lock(&self.detect_position) = None;
             det.drain_events();
             return;
         }
-        *lock(&self.detect_position) = crate::record::fix(&self.snapshot).map(|[a, b]| (a, b));
-        let height = self
-            .position_osd()
-            .filter(|_| !self.is_elrs())
-            .map(|o| o.height_m);
         let conf = self.settings.detect_conf;
         let mut new_count = 0usize;
         for event in det.drain_events() {
+            let Some(store) = &self.sightings else {
+                continue;
+            };
+            let previous = if event.kind == "new" {
+                None
+            } else {
+                let Some(&sid) = self.encounter_saved.get(&event.encounter_id) else {
+                    continue;
+                };
+                Some(sid)
+            };
+            let sid = store.save_event(
+                previous,
+                &event,
+                conf,
+                &crate::models::active(self).join("+"),
+            );
             if event.kind == "new" {
-                if let Some(store) = &self.sightings {
-                    let sid = store.save_with_model(
-                        (*event.rgb).clone(),
-                        event.w,
-                        event.h,
-                        event.boxes.clone(),
-                        event.best_conf,
-                        conf,
-                        event.pos,
-                        height,
-                        "auto",
-                        &crate::models::active(self).join("+"),
-                    );
-                    self.encounter_saved.insert(event.encounter_id, sid);
-                    new_count += 1;
-                    self.controller.log.info(&format!(
-                        "[fauna] avistamiento #{sid:03} · conf {:.2} · {}",
-                        event.best_conf,
-                        if event.pos.is_some() {
-                            "con GPS"
-                        } else {
-                            "sin GPS"
-                        }
-                    ));
-                }
-            } else if let Some(&sid) = self.encounter_saved.get(&event.encounter_id) {
-                if let Some(store) = &self.sightings {
-                    store.update_best(
-                        sid,
-                        (*event.rgb).clone(),
-                        event.w,
-                        event.h,
-                        event.boxes.clone(),
-                        event.best_conf,
-                    );
-                }
+                self.encounter_saved.insert(event.encounter_id, sid);
+                new_count += 1;
+                self.controller.log.info(&format!(
+                    "[fauna] avistamiento #{sid:03} · conf {:.2} · {}",
+                    event.best_conf,
+                    if event.pos.is_some() {
+                        "con GPS"
+                    } else {
+                        "sin GPS"
+                    }
+                ));
             }
         }
         if new_count > 0 {
@@ -3337,7 +3312,6 @@ impl CometaApp {
         self.fps = 0.0;
         self.fps_counter = 0;
         *lock(&self.detect_frame) = None;
-        *lock(&self.detect_position) = None;
         *lock(&self.hold_state) = None;
         self.encounter_saved.clear();
         if let Some(det) = &self.detection {
@@ -3523,13 +3497,18 @@ impl CometaApp {
 
     fn publish_rgb(&mut self, frame: RgbFrame, now: Instant) {
         self.last_rgb = Some(Arc::new(frame));
-        self.frame_position = crate::record::fix(&self.snapshot).map(|[a, b]| (a, b));
-        self.frame_height = self
-            .position_osd()
-            .filter(|_| !self.is_elrs())
-            .map(|o| o.height_m);
-        crate::record::capture(self, now);
-        *lock(&self.detect_frame) = self.last_rgb.clone();
+        let reading = crate::record::frame_reading(self, now);
+        self.frame_position = reading.and_then(|r| r.gps).map(|[a, b]| (a, b));
+        self.frame_height = reading.and_then(|r| r.altitude);
+        crate::record::capture(self, now, reading);
+        *lock(&self.detect_frame) = self.last_rgb.clone().map(|frame| {
+            let metadata = cometa_core::encounters::FrameMetadata {
+                pos: self.frame_position,
+                height_m: self.frame_height,
+                received_at: std::time::SystemTime::now() - now.elapsed(),
+            };
+            (frame, metadata)
+        });
     }
 
     fn resume_network_video(&mut self) {
@@ -6821,6 +6800,36 @@ pub(crate) mod interaction {
     }
 
     #[test]
+    fn camera_detection_pairs_the_displayed_frame_with_its_own_measurements() {
+        let (mut app, _) = isolated_app();
+        app.snapshot = cometa_core::demo::demo_snapshot();
+        app.snapshot.osd_age_s = Some(0.01);
+        let osd = app.snapshot.osd.as_mut().unwrap();
+        osd.lat = 12.;
+        osd.lon = -23.;
+        osd.height_m = 4.;
+        let frame = |value| RgbFrame {
+            rgb: vec![value; 16 * 12 * 3],
+            width: 16,
+            height: 12,
+        };
+        app.publish_rgb(frame(33), Instant::now());
+        let (first, original) = lock(&app.detect_frame).clone().unwrap();
+        assert!(Arc::ptr_eq(&first, app.last_rgb.as_ref().unwrap()));
+        app.snapshot.osd.as_mut().unwrap().height_m = 42.;
+        let received = Instant::now() - Duration::from_secs(2);
+        let first_possible_processing = std::time::SystemTime::now();
+        app.publish_rgb(frame(44), received);
+        let (second, delayed) = lock(&app.detect_frame).clone().unwrap();
+        assert!(Arc::ptr_eq(&second, app.last_rgb.as_ref().unwrap()));
+        assert_eq!((first.rgb[0], second.rgb[0]), (33, 44));
+        assert_eq!(original.pos, Some((12., -23.)));
+        assert_eq!(original.height_m, Some(4.));
+        assert_eq!((delayed.pos, delayed.height_m), (None, None));
+        assert!(delayed.received_at + Duration::from_secs(1) < first_possible_processing);
+    }
+
+    #[test]
     fn camera_expired_or_recovering_frame_never_becomes_a_new_photo_or_sighting() {
         let (mut app, ctx) = isolated_app();
         let worker = attach_camera(&mut app);
@@ -6984,6 +6993,101 @@ pub(crate) mod interaction {
             assert!(start.elapsed() < Duration::from_secs(10));
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    #[test]
+    fn recorded_session_reopens_without_expired_readings() {
+        let (mut app, _) = isolated_app();
+        let root = tempfile::tempdir().unwrap();
+        app.snapshot = cometa_core::demo::demo_snapshot();
+        app.snapshot.link_age_s = Some(0.020);
+        app.snapshot.osd_age_s = Some(5.);
+        app.snapshot.osd.as_mut().unwrap().height_m = 42.;
+        let start = chrono::Utc::now().timestamp_millis() as f64 / 1000.;
+        app.journal.enabled = true;
+        app.journal.live = Some(crate::mission::Mission {
+            id: "flight-offline-pair".into(),
+            source: "Wi-Fi".into(),
+            samples: vec![crate::mission::Sample {
+                time: start - 2.,
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        crate::mission::tick(&mut app);
+        app.journal
+            .live
+            .as_ref()
+            .unwrap()
+            .save(root.path())
+            .unwrap();
+        app.recorder.start(root.path().to_owned()).unwrap();
+        let frame = || cometa_core::demo::gradient_frame(320, 180);
+        app.publish_rgb(frame(), Instant::now());
+        let stale_position = (app.frame_position, app.frame_height);
+        app.snapshot.osd_age_s = Some(0.075);
+        app.snapshot.osd.as_mut().unwrap().height_m = 77.;
+        app.publish_rgb(frame(), Instant::now());
+        app.journal.live = None;
+        app.recorder.stop();
+        let (video, lost) = finished_recording(&mut app);
+        assert_eq!(lost, 0);
+        let rows: Vec<serde_json::Value> = std::fs::read_to_string(video.join("timeline.jsonl"))
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(rows.len(), 2);
+        assert!(
+            rows[0]["altitude_m"].is_null(),
+            "old height recorded with fresh transport age"
+        );
+        assert_eq!(rows[0]["rx_age_s"], 0.020);
+        assert_eq!(rows[0]["osd_age_s"], 5.);
+        assert_eq!(stale_position, (None, None));
+        assert_eq!(rows[1]["altitude_m"], 77.);
+        let mut history = crate::mission::history(root.path());
+        assert_eq!(history.len(), 1);
+        let mut mission = history.pop().unwrap();
+        mission.attach(root.path());
+        assert_eq!(mission.videos.len(), 1);
+        let journal = mission.samples.last().unwrap();
+        assert_eq!(journal.link_age_ms, Some(5000.));
+        assert!(
+            journal.gps.is_none()
+                && journal.altitude.is_none()
+                && journal.speed.is_none()
+                && journal.yaw.is_none()
+        );
+        let first = mission.videos[0].frame_data(0.).unwrap();
+        assert_eq!(first.link_age_ms, journal.link_age_ms);
+        assert!(first.altitude.is_none() && first.speed.is_none());
+        let next = mission.videos[0]
+            .frame_data(rows[1]["pts_ms"].as_f64().unwrap() / 1000.)
+            .unwrap();
+        assert_eq!((next.altitude, next.link_age_ms), (Some(77.), Some(75.)));
+    }
+
+    #[test]
+    fn delayed_picture_is_not_assigned_a_later_position() {
+        let (mut app, _) = isolated_app();
+        app.snapshot = cometa_core::demo::demo_snapshot();
+        let root = tempfile::tempdir().unwrap();
+        app.recorder.start(root.path().to_owned()).unwrap();
+        app.publish_rgb(
+            cometa_core::demo::gradient_frame(320, 180),
+            Instant::now() - Duration::from_millis(1200),
+        );
+        app.recorder.stop();
+        let (video, lost) = finished_recording(&mut app);
+        assert_eq!(lost, 0);
+        let row: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(video.join("timeline.jsonl")).unwrap()).unwrap();
+        assert_eq!(row["recovered_without_snapshot"], true);
+        assert!(
+            row["gps_lat_lon"].is_null() && row["altitude_m"].is_null() && row["battery"].is_null()
+        );
+        assert_eq!((app.frame_position, app.frame_height), (None, None));
     }
 
     #[test]

@@ -190,9 +190,9 @@ pub fn track(app: &mut CometaApp) {
     };
     let o = s.osd.as_ref();
     // The fix stays valid up to 4 s without data: date it by its data, not by now.
-    // For crsf, osd_age_s is the attitude age, not the GPS age (as in record::fix).
+    // CRSF attitude, battery and link statistics can keep arriving after GPS stops.
     let osd_age = if s.method == "crsf" {
-        None
+        s.gps_age_s
     } else {
         s.osd_age_s
     };

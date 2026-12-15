@@ -181,6 +181,7 @@ fn parse_csv(text: &str) -> ReplayData {
         "yaw",
     ]
     .map(idx);
+    let osd_age = idx("osd_age_ms");
     for line in lines.filter(|line| !line.trim().is_empty()) {
         if line.len() > 65_536 {
             data.skipped += 1;
@@ -216,7 +217,11 @@ fn parse_csv(text: &str) -> ReplayData {
             altitude: number(alt),
             battery: number(soc),
             speed: number(speed),
-            link_age_ms: number(age),
+            link_age_ms: [number(age), number(osd_age)]
+                .into_iter()
+                .flatten()
+                .filter(|v| *v >= 0.)
+                .reduce(f64::max),
             batt_mv: number(mv),
             sats: count,
             yaw: number(yaw),

@@ -2,6 +2,16 @@
 
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.0.4.
 
+## [1.1.0-alpha.9] — Unreleased
+
+### Flight readings, sightings and reports
+
+- Exclude outdated sensor readings from new recordings and keep delayed frames without attaching later telemetry. Retain the sensor age in new Neo CSV logs.
+- Keep automatic sightings with the position, altitude and time of the selected picture. Check CRSF GPS, attitude and battery independently.
+- Separate a new connection from the previous journal even during a quick reconnect. Show PDF and GeoJSON links for the selected saved flight only. Reject redirected report destinations.
+
+**En español** · Las grabaciones descartan las lecturas caducadas. Las fotos automáticas conservan los datos de la imagen elegida. Una reconexión rápida abre otro diario. Los informes corresponden al vuelo seleccionado y se comprueba su destino antes de guardarlos.
+
 ## [1.1.0-alpha.8] — Unreleased
 
 ### Recover recordings and keep flights separate

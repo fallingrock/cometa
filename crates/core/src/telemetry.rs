@@ -135,10 +135,21 @@ pub fn battery_state(soc: Option<u8>) -> &'static str {
     }
 }
 
+/// A recent video packet does not refresh the aircraft's motion sensors.
+/// CRSF attitude, GPS and battery each have their own clock.
+pub fn recording_age_s(s: &crate::session::Snapshot) -> Option<f64> {
+    let osd = (s.method != "crsf").then_some(s.osd_age_s).flatten();
+    [s.link_age_s, osd].into_iter().flatten().reduce(f64::max)
+}
+
+pub fn current_measurement(age_s: Option<f64>) -> bool {
+    age_s.is_none_or(|age| (0.0..=crate::replay::STALE_MS / 1000.).contains(&age))
+}
+
 pub const CSV_HEADER: &str = concat!(
     "ts,alt_m,vgx,vgy,vgz,pitch,roll,yaw,sats,motor_on,batt_soc,batt_mv,",
     "lat,lon,speed_ms,dist_home_m,link_age_ms,video_decoded,",
-    "stick_roll,stick_pitch,stick_thr,stick_yaw,flyc_state,vs,batt_ma,gimbal_pitch,gohome_state\n"
+    "stick_roll,stick_pitch,stick_thr,stick_yaw,flyc_state,vs,batt_ma,gimbal_pitch,gohome_state,osd_age_ms\n"
 );
 
 fn num<T: std::fmt::Display>(v: Option<T>) -> String {
@@ -152,6 +163,7 @@ fn num<T: std::fmt::Display>(v: Option<T>) -> String {
 pub struct TelemetryCsv {
     pub path: PathBuf,
     fh: std::fs::File,
+    osd_clock: bool,
 }
 
 impl TelemetryCsv {
@@ -169,13 +181,30 @@ impl TelemetryCsv {
             fh.write_all(CSV_HEADER.as_bytes())?;
             fh.flush()?;
         }
-        Ok(Self { path, fh })
+        // When resuming an old log preserve its existing column count.
+        let osd_clock = new || {
+            use std::io::Read;
+            let mut prefix = vec![0; CSV_HEADER.len()];
+            std::fs::File::open(&path)
+                .and_then(|mut f| f.read_exact(&mut prefix))
+                .is_ok()
+                && prefix == CSV_HEADER.as_bytes()
+        };
+        Ok(Self {
+            path,
+            fh,
+            osd_clock,
+        })
     }
 
     /// Fila desde el snapshot de sesión (mismos campos y orden que el original).
     pub fn write(&mut self, snap: &crate::session::Snapshot) -> std::io::Result<()> {
-        let osd = snap.osd.as_ref();
-        let batt = snap.batt.as_ref();
+        let current = current_measurement(recording_age_s(snap));
+        let osd = snap.osd.as_ref().filter(|_| current);
+        let batt = snap
+            .batt
+            .as_ref()
+            .filter(|_| current && current_measurement(snap.battery_age_s));
         let ts = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs_f64())
@@ -193,10 +222,10 @@ impl TelemetryCsv {
             i32::from(osd.map(|o| o.motor_on).unwrap_or(false)).to_string(),
             num(batt.map(|b| b.soc)),
             num(batt.map(|b| b.voltage_mv)),
-            num(osd.map(|o| o.lat)),
-            num(osd.map(|o| o.lon)),
-            num(snap.speed_ms),
-            num(snap.dist_home_m),
+            num(osd.filter(|o| o.gps_used && o.sats > 0).map(|o| o.lat)),
+            num(osd.filter(|o| o.gps_used && o.sats > 0).map(|o| o.lon)),
+            num(snap.speed_ms.filter(|_| current)),
+            num(snap.dist_home_m.filter(|_| current)),
             num(snap.link_age_s.map(|a| a * 1000.0)),
             snap.video_decoded.to_string(),
             // shortcut: canales enviados en el instante de la fila (CSV ~5 Hz, sticks 20 Hz), no el pico.
@@ -205,12 +234,17 @@ impl TelemetryCsv {
             snap.last_sticks[2].to_string(),
             snap.last_sticks[3].to_string(),
             osd.map(|o| o.flyc_state_name()).unwrap_or_default(),
-            num(snap.vspeed_ms),
+            num(snap.vspeed_ms.filter(|_| current)),
             num(batt.map(|b| b.current_ma)),
             num(snap.gimbal.map(|g| g.pitch)),
             num(osd.map(|o| o.gohome_state)),
         ];
-        writeln!(self.fh, "{}", row.join(","))?;
+        let mut line = row.join(",");
+        if self.osd_clock {
+            line.push(',');
+            line.push_str(&num(snap.osd_age_s.map(|age| age * 1000.)));
+        }
+        writeln!(self.fh, "{line}")?;
         self.fh.flush()
     }
 }
@@ -218,6 +252,32 @@ impl TelemetryCsv {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn csv_preserves_both_clocks_and_blanks_expired_values() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = crate::demo::demo_snapshot();
+        s.osd_age_s = Some(5.);
+        s.link_age_s = Some(0.020);
+        for legacy in [false, true] {
+            let path = dir.path().join(format!("legacy-{legacy}.csv"));
+            if legacy {
+                std::fs::write(&path, CSV_HEADER.replace(",osd_age_ms", "")).unwrap();
+            }
+            let mut writer = TelemetryCsv::new(&path).unwrap();
+            writer.write(&s).unwrap();
+            drop(writer);
+            let text = std::fs::read_to_string(&path).unwrap();
+            let mut lines = text.lines();
+            let header = lines.next().unwrap();
+            let fields: Vec<_> = lines.next().unwrap().split(',').collect();
+            assert_eq!(header.split(',').count(), fields.len());
+            assert_eq!(fields[16], "20");
+            let row = crate::replay::load_csv(&path).samples[0];
+            assert!(row.altitude.is_none() && row.speed.is_none() && row.gps.is_none());
+            assert_eq!(row.link_age_ms, Some(if legacy { 20. } else { 5000. }));
+        }
+    }
 
     #[test]
     fn haversine_known_distance() {

@@ -20,6 +20,7 @@ struct Row {
     altitude_m: Option<f64>,
     speed_ms: Option<f64>,
     rx_age_s: Option<f64>,
+    osd_age_s: Option<f64>,
     sats: Option<u8>,
     dropped_pairs: Option<u64>,
     recovered_without_snapshot: Option<bool>,
@@ -32,7 +33,12 @@ impl Row {
             altitude: self.altitude_m,
             battery: self.battery,
             speed: self.speed_ms,
-            link_age_ms: self.rx_age_s.map(|age| age * 1000.),
+            link_age_ms: [self.rx_age_s, self.osd_age_s]
+                .into_iter()
+                .flatten()
+                .filter(|v| *v >= 0.)
+                .reduce(f64::max)
+                .map(|age| age * 1000.),
             sats: self.sats,
             yaw: self.heading_deg,
             ..Default::default()

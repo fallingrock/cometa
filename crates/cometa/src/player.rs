@@ -376,14 +376,16 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
     let height = if m.videos.is_empty() {
         70.
     } else {
-        // Keep the save actions above the fold at 960 x 600. Reserve the extra
-        // row only while inspecting a recording, never in the live view.
-        let controls = if !center.following && p.inspector.expanded() {
+        // Reserve room for the values below their labels at 960 x 600.
+        // The live journal does not have the timeline and export controls.
+        let controls = if center.following {
+            418.
+        } else if p.inspector.expanded() {
             480.
         } else {
-            418.
+            468.
         };
-        let max_h = (ui.ctx().content_rect().height() - controls).clamp(140., 480.);
+        let max_h = (ui.ctx().content_rect().height() - controls).clamp(132., 480.);
         (width * 9. / 16.).min(max_h)
     };
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), egui::Sense::hover());
@@ -471,9 +473,12 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
                 .color(TXT),
         );
     });
+    let mut displayed_warning = None;
     if let (false, Some(mission), Some(review)) = (center.following, &center.chosen, &center.review)
     {
-        if let Some(at) = p.inspector.show(ui, mission, review, *time, p.hud) {
+        let (target, warning) = p.inspector.show(ui, mission, review, *time, p.hud);
+        displayed_warning = warning;
+        if let Some(at) = target {
             if at == *time {
                 p.playing = false;
                 p.last_tick = None;
@@ -559,10 +564,12 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
         });
     }
     if let Some(age) = stale {
-        ui.colored_label(
-            AMB,
-            format!("{} · {age:.0} ms", t(review::Cause::StaleTelemetry.label())),
-        );
+        let label = if displayed_warning == Some(review::Cause::StaleTelemetry) {
+            "Edad telemetría"
+        } else {
+            review::Cause::StaleTelemetry.label()
+        };
+        ui.colored_label(AMB, format!("{} · {age:.0} ms", t(label)));
     } else if let Some(s) = reading {
         let val = |v: Option<f64>, decimals: usize, unit: &str| {
             v.map_or_else(|| "—".into(), |n| format!("{n:.decimals$} {unit}"))

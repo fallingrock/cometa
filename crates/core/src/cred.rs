@@ -42,7 +42,8 @@ pub fn create_text_exclusive(path: &Path, text: &str) -> std::io::Result<()> {
     Ok(())
 }
 
-fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+/// Replace the destination atomically using a private, synced temporary file in its directory.
+pub fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     staged_file(path, bytes)?.persist(path)?;
     Ok(())
 }

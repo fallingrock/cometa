@@ -4,10 +4,12 @@
 use crate::app::{open_path, CometaApp};
 use crate::i18n::t;
 use crate::mission::{self, Mission};
+use crate::report::ReportFile;
 use crate::theme::*;
 use crate::widgets::{self, Kind};
 use cometa_core::atlas;
 use egui::{Color32, RichText, ScrollArea, Ui, Vec2};
+use std::path::Path;
 
 /// Ancho a partir del cual hay columna maestra a la izquierda.
 const MASTER_W: f32 = 280.0;
@@ -230,6 +232,18 @@ fn fill_card(selected: bool, pressed: bool) -> Color32 {
     }
 }
 
+// The journal completes asynchronously, possibly after the user has selected
+// a different flight or started following live telemetry. Keep this check
+// entirely in memory. An existing directory alone cannot identify a report.
+fn selected_report(center: &crate::atlas_ui::Center) -> Option<&Path> {
+    if center.following || center.is_loading() {
+        return None;
+    }
+    let id = &center.chosen.as_ref()?.id;
+    let dir = center.report.as_deref()?;
+    (dir.file_name() == Some(id.as_ref())).then_some(dir)
+}
+
 /// Panel de detalle de la misión elegida.
 fn detail(app: &mut CometaApp, ui: &mut Ui) {
     let selected = if app.missions.following {
@@ -255,12 +269,6 @@ fn detail(app: &mut CometaApp, ui: &mut Ui) {
     // Estado que el cierre necesita, clonado antes: dentro del cierre solo
     // toca `app`, nunca referencias prestadas.
     let following = app.missions.following;
-    let report = app.missions.report.clone().filter(|p| {
-        app.missions
-            .chosen
-            .as_ref()
-            .is_none_or(|c| p.file_name() == Some(c.id.as_ref()))
-    });
     ScrollArea::vertical()
         .id_salt("missions-detail")
         .auto_shrink([false, true])
@@ -312,12 +320,19 @@ fn detail(app: &mut CometaApp, ui: &mut Ui) {
                     app.journal.export((*m).clone());
                 }
                 // Informe ya generado de esta misión.
-                if let Some(path) = report.clone() {
-                    if widgets::pill_button(ui, "Abrir informe", Kind::Ghost, true).clicked() {
-                        open_path(&path.join("report.pdf"));
-                    }
-                    if widgets::pill_button(ui, "GeoJSON", Kind::Ghost, true).clicked() {
-                        open_path(&path);
+                if let Some(dir) = selected_report(&app.missions).map(Path::to_owned) {
+                    for (label, file) in [
+                        ("Abrir informe", ReportFile::Pdf),
+                        ("GeoJSON", ReportFile::GeoJson),
+                    ] {
+                        if widgets::pill_button(ui, label, Kind::Ghost, true).clicked() {
+                            let root = cometa_core::cred::flights_dir();
+                            if let Some(target) = file.open_target(&root, &dir) {
+                                open_path(&target);
+                            } else {
+                                app.toast(format!("no disponible: {}", file.name()), Tone::Warn);
+                            }
+                        }
                     }
                 }
                 for (i, clip) in m.videos.iter().enumerate() {
@@ -443,4 +458,36 @@ fn gallery(app: &mut CometaApp, ui: &mut Ui, m: &Mission) {
             });
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    #[test]
+    fn only_the_selected_archived_flight_can_show_its_completed_report() {
+        let mut center = crate::atlas_ui::Center::default();
+        let flight = |id: &str| {
+            Arc::new(Mission {
+                id: id.into(),
+                ..Default::default()
+            })
+        };
+        let report = Path::new("reports/flight-A");
+        center.chosen = Some(flight("flight-A"));
+        assert!(selected_report(&center).is_none());
+        center.report = Some(report.to_owned());
+        assert_eq!(selected_report(&center), Some(report));
+        center.clear_selection();
+        center.following = true;
+        assert!(selected_report(&center).is_none());
+        center.chosen = Some(flight("flight-A"));
+        assert!(selected_report(&center).is_none());
+        center.clear_selection();
+        center.chosen = Some(flight("flight-B"));
+        // A background export can finish after the selection has changed.
+        center.report = Some(report.to_owned());
+        assert!(selected_report(&center).is_none());
+    }
 }

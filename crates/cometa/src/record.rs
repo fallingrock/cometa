@@ -5,6 +5,7 @@ use ab_glyph::{Font, FontRef, ScaleFont};
 use cometa_core::{
     mp4::Writer,
     session::{Snapshot, Stage},
+    telemetry::{current_measurement, recording_age_s},
     video::{RgbFrame, VideoWorker, PAIR_FRAME_LIMIT},
 };
 use serde::Serialize;
@@ -47,6 +48,8 @@ struct Sample {
     pitch: Option<f64>,
     gps_lat_lon: Option<[f64; 2]>,
     rx_age_s: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    osd_age_s: Option<f64>,
     vision_age_ms: Option<u128>,
     models: Vec<String>,
     marks: Vec<Mark>,
@@ -65,6 +68,46 @@ pub fn fix(s: &Snapshot) -> Option<[f64; 2]> {
         && (-180.0..=180.0).contains(&o.lon)
         && (o.lat != 0. || o.lon != 0.))
         .then_some([o.lat, o.lon])
+}
+
+/// One policy for the journal, the picture and both recorded tracks. An
+/// external capture and a simultaneous Wi-Fi session may be different flights.
+pub(crate) fn reading(s: &Snapshot, external: bool, time: f64) -> crate::mission::Sample {
+    let crsf = s.method == "crsf";
+    let mut sample = crate::mission::Sample {
+        time,
+        ..Default::default()
+    };
+    if s.stage != Stage::Live || (external && !crsf) {
+        return sample;
+    }
+    let age = recording_age_s(s);
+    sample.link_age_ms = age.map(|a| a * 1000.);
+    if !current_measurement(age) {
+        return sample;
+    }
+    let gps_current = current_measurement(s.gps_age_s);
+    let battery = s.batt.filter(|_| current_measurement(s.battery_age_s));
+    sample.battery = battery.map(|b| b.soc as f64);
+    sample.batt_mv = battery.map(|b| b.voltage_mv as f64);
+    sample.gps = fix(s).filter(|_| gps_current);
+    sample.sats = s.osd.as_ref().filter(|_| gps_current).map(|o| o.sats);
+    sample.altitude = s.osd.as_ref().filter(|_| !crsf).map(|o| o.height_m);
+    sample.speed = s.speed_ms;
+    sample.yaw = s.heading_deg.filter(|_| {
+        !crsf
+            || s.osd_age_s
+                .is_some_and(|age| current_measurement(Some(age)))
+    });
+    sample.sanitize();
+    sample
+}
+
+/// Frames arriving after the review freshness window have no trusted
+/// simultaneous reading. Treat them like queued, undisplayed pictures.
+pub(crate) fn frame_reading(app: &CometaApp, received: Instant) -> Option<crate::mission::Sample> {
+    current_measurement(Some(received.elapsed().as_secs_f64()))
+        .then(|| reading(&app.snapshot, app.capture.is_some(), 0.))
 }
 struct Pair {
     frame: Arc<RgbFrame>,
@@ -234,7 +277,7 @@ impl Drop for Recorder {
     }
 }
 
-pub fn capture(app: &mut CometaApp, now: Instant) {
+pub fn capture(app: &mut CometaApp, now: Instant, reading: Option<crate::mission::Sample>) {
     if !app.recorder.active() {
         return;
     }
@@ -244,32 +287,52 @@ pub fn capture(app: &mut CometaApp, now: Instant) {
     let s = &app.snapshot;
     let crsf = s.method == "crsf";
     let external = app.capture.is_some();
-    let live =
-        s.stage == Stage::Live && (!external || crsf) && !s.link_age_s.is_some_and(|a| a > 4.);
-    let osd = s
-        .osd
-        .as_ref()
-        .filter(|_| live && (!crsf || s.osd_age_s.is_some()));
+    let source = match (external, s.method.as_str()) {
+        (true, _) => "HDMI",
+        (false, "test") => "TEST",
+        _ => "LIVE",
+    };
+    let received_unix_ms = chrono::Utc::now().timestamp_millis() - now.elapsed().as_millis() as i64;
+    let Some(reading) = reading else {
+        app.recorder.submit(
+            f,
+            Sample {
+                recovered_without_snapshot: true,
+                received_unix_ms,
+                source,
+                ..Default::default()
+            },
+            now,
+        );
+        return;
+    };
+    let osd = s.osd.as_ref().filter(|_| {
+        s.stage == Stage::Live
+            && (!external || crsf)
+            && !reading.stale()
+            && (!crsf
+                || s.osd_age_s
+                    .is_some_and(|age| current_measurement(Some(age))))
+    });
     let mut data = Sample {
         recovered_without_snapshot: false,
         pts_ms: 0,
-        received_unix_ms: chrono::Utc::now().timestamp_millis() - now.elapsed().as_millis() as i64,
+        received_unix_ms,
         journal_id: app.journal.live.as_ref().map(|m| m.id.clone()),
-        sats: osd.map(|o| o.sats),
+        sats: reading.sats,
         dropped_pairs: 0,
-        source: match (external, s.method.as_str()) {
-            (true, _) => "HDMI",
-            (false, "test") => "TEST",
-            _ => "LIVE",
-        },
-        heading_deg: s.heading_deg.filter(|_| live),
-        speed_ms: s.speed_ms.filter(|_| live),
-        altitude_m: osd.filter(|_| !crsf).map(|o| o.height_m),
-        battery: s.batt.filter(|_| live).map(|b| b.soc),
+        source,
+        heading_deg: reading.yaw,
+        speed_ms: reading.speed,
+        altitude_m: reading.altitude,
+        battery: reading.battery.map(|b| b as u8),
         roll: osd.map(|o| o.roll),
         pitch: osd.map(|o| o.pitch),
-        gps_lat_lon: fix(s).filter(|_| live),
-        rx_age_s: s.link_age_s,
+        gps_lat_lon: reading.gps,
+        rx_age_s: s.link_age_s.filter(|_| reading.link_age_ms.is_some()),
+        osd_age_s: s
+            .osd_age_s
+            .filter(|_| !crsf && reading.link_age_ms.is_some()),
         marks: vec![],
         models: vec![],
         vision_age_ms: None,
@@ -489,6 +552,51 @@ impl Painter<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hdmi_ignores_unrelated_wifi_and_keeps_crsf_sensor_clocks_separate() {
+        let mut s = cometa_core::demo::demo_snapshot();
+        let hdmi = reading(&s, true, 12.);
+        assert_eq!(
+            hdmi,
+            crate::mission::Sample {
+                time: 12.,
+                ..Default::default()
+            }
+        );
+        s.method = "crsf".into();
+        s.osd_age_s = None; // A GPS update can arrive without attitude.
+        s.gps_age_s = Some(0.5);
+        s.battery_age_s = Some(1.2);
+        let fix_only = reading(&s, true, 12.);
+        assert_eq!(
+            (fix_only.gps, fix_only.sats),
+            (Some(cometa_core::demo::START), Some(14))
+        );
+        assert!(fix_only.battery.is_none() && fix_only.batt_mv.is_none());
+        assert!(fix_only.yaw.is_none() && fix_only.altitude.is_none());
+        s.osd_age_s = Some(0.025);
+        s.battery_age_s = Some(0.6);
+        s.gps_age_s = Some(1.01);
+        let other = reading(&s, true, 13.);
+        assert!(other.gps.is_none() && other.sats.is_none());
+        assert_eq!((other.battery, other.yaw), (Some(100.), Some(275.)));
+    }
+
+    #[test]
+    fn recording_expires_on_either_clock_only_after_the_boundary() {
+        for (link, osd) in [(1.0, 0.02), (0.02, 1.0), (1.001, 0.02), (0.02, 1.001)] {
+            let mut s = cometa_core::demo::demo_snapshot();
+            s.link_age_s = Some(link);
+            s.osd_age_s = Some(osd);
+            let sample = reading(&s, false, 0.);
+            assert_eq!(sample.link_age_ms, Some(link.max(osd) * 1000.));
+            let current = link.max(osd) <= 1.;
+            assert_eq!(sample.altitude.is_some(), current);
+            assert_eq!(sample.battery.is_some(), current);
+            assert_eq!(sample.gps.is_some(), current);
+        }
+    }
     #[test]
     fn no_fix_from_a_lonely_coordinate() {
         let mut s = cometa_core::demo::demo_snapshot();
@@ -584,6 +692,7 @@ mod tests {
                 pitch: Some(0.),
                 gps_lat_lon: None,
                 rx_age_s: Some(0.078),
+                osd_age_s: Some(0.078),
                 vision_age_ms: Some(67),
                 models: vec!["test".into()],
                 marks: vec![Mark {

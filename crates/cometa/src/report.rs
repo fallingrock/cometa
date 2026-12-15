@@ -6,6 +6,7 @@ use cometa_core::{
     cred,
 };
 use std::fmt::Write as _;
+use std::io;
 use std::path::{Path, PathBuf};
 const INK: &str = "0.065 0.086 0.082";
 const WHITE: &str = "1 1 1";
@@ -313,18 +314,104 @@ pub fn render(m: &Mission, cache: &Path) -> Vec<u8> {
     p.text(531., 32., 8, MUTED, "1 / 1");
     p.finish()
 }
+
+#[derive(Clone, Copy)]
+pub(crate) enum ReportFile {
+    Pdf,
+    GeoJson,
+}
+
+impl ReportFile {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Pdf => "report.pdf",
+            Self::GeoJson => "track.geojson",
+        }
+    }
+
+    // Recheck the file and its directory chain at click time. GeoJSON
+    // opens its folder so no registered viewer is needed.
+    pub(crate) fn open_target(self, root: &Path, folder: &Path) -> Option<PathBuf> {
+        let id = folder.file_name()?.to_str()?;
+        if report_dir(root, id, false).ok()? != folder {
+            return None;
+        }
+        let file = folder.join(self.name());
+        check_path(&file, false).ok()?;
+        std::path::absolute(match self {
+            Self::Pdf => &file,
+            Self::GeoJson => folder,
+        })
+        .ok()
+    }
+}
+
+fn check_path(path: &Path, directory: bool) -> io::Result<()> {
+    let meta = path.symlink_metadata()?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+        if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+    }
+    if (directory && meta.is_dir()) || (!directory && meta.is_file()) {
+        Ok(())
+    } else {
+        Err(io::ErrorKind::InvalidInput.into())
+    }
+}
+
+fn valid_report_id(id: &str) -> bool {
+    !id.is_empty() && id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+}
+
+fn report_dir(root: &Path, id: &str, create: bool) -> io::Result<PathBuf> {
+    if !valid_report_id(id) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    // The flight root is chosen at startup. Never create its descendants
+    // through a redirected reports directory or a redirected mission.
+    check_path(root, true)?;
+    let reports = root.join("reports");
+    let folder = reports.join(id);
+    for dir in [&reports, &folder] {
+        if create {
+            match std::fs::create_dir(dir) {
+                Ok(()) => (),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
+                Err(e) => return Err(e),
+            }
+        }
+        check_path(dir, true)?;
+    }
+    Ok(folder)
+}
+
 pub fn export(m: &Mission, root: &Path) -> Result<PathBuf, String> {
-    if m.id.is_empty() || !m.id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-') {
+    if !valid_report_id(&m.id) {
         return Err("ID inválido".into());
     }
-    let folder = root.join("reports").join(&m.id);
-    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
     let geo = serde_json::to_string_pretty(&m.geojson()).map_err(|e| e.to_string())?;
-    cred::atomic_write_text(&folder.join("track.geojson"), &geo).map_err(|e| e.to_string())?;
-    let tmp = folder.join("report.pdf.part");
-    std::fs::write(&tmp, render(m, &cred::config_dir().join("maps")))
-        .and_then(|_| cometa_core::update::rename_retry(&tmp, &folder.join("report.pdf")))
-        .map_err(|e| e.to_string())?;
+    let pdf = render(m, &cred::config_dir().join("maps"));
+    save_report(root, &m.id, &geo, &pdf).map_err(|e| e.to_string())
+}
+
+fn save_report(root: &Path, id: &str, geo: &str, pdf: &[u8]) -> io::Result<PathBuf> {
+    let folder = report_dir(root, id, true)?;
+    let track = folder.join(ReportFile::GeoJson.name());
+    let document = folder.join(ReportFile::Pdf.name());
+    // Validate both destinations before replacing either previous output.
+    for file in [&track, &document] {
+        match check_path(file, false) {
+            Ok(()) => (),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+            Err(e) => return Err(e),
+        }
+    }
+    cred::atomic_write_text(&track, geo)?;
+    cred::atomic_write(&document, pdf)?;
     Ok(folder)
 }
 
@@ -425,6 +512,93 @@ mod tests {
         assert!(!text.contains("Natural Earth"));
         std::fs::remove_dir_all(&dir).ok();
     }
+    #[test]
+    fn report_links_check_the_root_and_available_file_and_allow_regeneration() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let id = "flight-A";
+        assert!(save_report(root, "../other", "", b"").is_err());
+        let dir = save_report(root, id, "old track", b"old report").unwrap();
+        let pdf = dir.join("report.pdf");
+        let geo = dir.join("track.geojson");
+        let other = root.join("other");
+        std::fs::create_dir(&other).unwrap();
+        save_report(&other, id, "other track", b"other report").unwrap();
+        assert!(ReportFile::Pdf.open_target(&other, &dir).is_none());
+        assert_eq!(ReportFile::Pdf.open_target(root, &dir), Some(pdf.clone()));
+        assert_eq!(
+            ReportFile::GeoJson.open_target(root, &dir),
+            Some(dir.clone())
+        );
+        let note = dir.join("notes.txt");
+        std::fs::write(&note, "unchanged").unwrap();
+        save_report(root, id, "new track", b"new report").unwrap();
+        assert_eq!(std::fs::read(&pdf).unwrap(), b"new report");
+        assert_eq!(std::fs::read(&geo).unwrap(), b"new track");
+        assert_eq!(std::fs::read(&note).unwrap(), b"unchanged");
+        std::fs::remove_file(&pdf).unwrap();
+        assert!(ReportFile::Pdf.open_target(root, &dir).is_none());
+        std::fs::create_dir(&pdf).unwrap();
+        assert!(save_report(root, id, "blocked", b"blocked").is_err());
+        assert_eq!(std::fs::read(&geo).unwrap(), b"new track");
+        std::fs::remove_file(&geo).unwrap();
+        assert!(ReportFile::GeoJson.open_target(root, &dir).is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn linked_report_components_never_redirect_open_or_replace_previous_files() {
+        use std::{fs, os::unix::fs::symlink};
+        for component in [
+            "",
+            "reports",
+            "reports/flight-A",
+            "reports/flight-A/report.pdf",
+            "reports/flight-A/track.geojson",
+        ] {
+            let tmp = tempfile::tempdir().unwrap();
+            let root = tmp.path().join("flights");
+            fs::create_dir(&root).unwrap();
+            let dir = save_report(&root, "flight-A", "original track", b"original pdf").unwrap();
+            let path = if component.is_empty() {
+                root.clone()
+            } else {
+                root.join(component)
+            };
+            let moved = tmp.path().join("moved");
+            fs::rename(&path, &moved).unwrap();
+            symlink(&moved, &path).unwrap();
+            assert!(save_report(&root, "flight-A", "changed", b"changed").is_err());
+            for file in [ReportFile::Pdf, ReportFile::GeoJson] {
+                if path.is_dir() || path.ends_with(file.name()) {
+                    assert!(file.open_target(&root, &dir).is_none());
+                }
+            }
+            assert_eq!(fs::read(dir.join("report.pdf")).unwrap(), b"original pdf");
+            assert_eq!(
+                fs::read(dir.join("track.geojson")).unwrap(),
+                b"original track"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn regenerating_never_uses_a_preexisting_partial_pdf() {
+        use std::{fs, os::unix::fs::symlink};
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let folder = save_report(root, "flight-A", "old track", b"old report").unwrap();
+        let other = root.join("other");
+        fs::write(&other, b"private").unwrap();
+        let partial = folder.join("report.pdf.part");
+        symlink(&other, &partial).unwrap();
+        save_report(root, "flight-A", "new track", b"new report").unwrap();
+        assert_eq!(fs::read(&other).unwrap(), b"private");
+        assert!(partial.is_symlink());
+        assert_eq!(fs::read(folder.join("report.pdf")).unwrap(), b"new report");
+    }
+
     #[test]
     fn export_writes_pdf_and_track() {
         let root = temp("export");

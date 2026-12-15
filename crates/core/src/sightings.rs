@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
-use crate::encounters::Box;
+use crate::encounters::{Box, EncounterEvent, FrameMetadata};
 
 const MAX_PENDING: usize = 8;
 const MINI_SIZE: (u32, u32) = (176, 112);
@@ -68,8 +68,10 @@ pub fn clean_pos(pos: Option<(f64, f64)>) -> (Option<f64>, Option<f64>) {
 
 #[derive(Debug)]
 struct SaveJob {
+    replace: bool,
+    keep_labels: bool,
     sighting: Sighting,
-    rgb: Vec<u8>,
+    rgb: Arc<Vec<u8>>,
     w: u32,
     h: u32,
     boxes: Vec<Box>,
@@ -78,7 +80,6 @@ struct SaveJob {
 #[derive(Debug)]
 enum Job {
     Save(std::boxed::Box<SaveJob>),
-    Update(u64, Vec<u8>, u32, u32, Vec<Box>, f64),
     Quit,
 }
 
@@ -158,16 +159,73 @@ impl SightingStore {
         source: &str,
         model: &str,
     ) -> u64 {
-        let sid = self.next_id.fetch_add(1, Ordering::Relaxed);
-        let (lat, lon) = clean_pos(pos);
+        let metadata = FrameMetadata {
+            pos,
+            height_m,
+            received_at: std::time::SystemTime::now(),
+        };
+        self.enqueue(
+            None,
+            Arc::new(rgb),
+            w,
+            h,
+            boxes,
+            conf,
+            metadata,
+            Some((threshold, source, model)),
+        )
+    }
+
+    /// A better photo replaces the original measurements together with the pixels.
+    pub fn save_event(
+        &self,
+        previous: Option<u64>,
+        event: &EncounterEvent,
+        threshold: f64,
+        model: &str,
+    ) -> u64 {
+        let metadata = FrameMetadata {
+            pos: event.pos,
+            height_m: event.height_m,
+            received_at: event.received_at,
+        };
+        self.enqueue(
+            previous,
+            event.rgb.clone(),
+            event.w,
+            event.h,
+            event.boxes.clone(),
+            event.best_conf,
+            metadata,
+            Some((threshold, "auto", model)),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn enqueue(
+        &self,
+        previous: Option<u64>,
+        rgb: Arc<Vec<u8>>,
+        w: u32,
+        h: u32,
+        boxes: Vec<Box>,
+        conf: f64,
+        metadata: FrameMetadata,
+        labels: Option<(f64, &str, &str)>,
+    ) -> u64 {
+        let (threshold, source, model) = labels.unwrap_or_default();
+        let sid = previous.unwrap_or_else(|| self.next_id.fetch_add(1, Ordering::Relaxed));
+        let (lat, lon) = clean_pos(metadata.pos);
         let round4 = |v: f64| (v * 1e4).round() / 1e4;
         let sighting = Sighting {
             id: sid,
             session: self.session.clone(),
-            ts: chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+            ts: chrono::DateTime::<chrono::Local>::from(metadata.received_at)
+                .format("%Y-%m-%d %H:%M:%S")
+                .to_string(),
             lat,
             lon,
-            height_m: height_m.map(|v| (v * 100.0).round() / 100.0),
+            height_m: metadata.height_m.map(|v| (v * 100.0).round() / 100.0),
             conf: round4(conf),
             threshold: round4(threshold),
             source: source.into(),
@@ -177,6 +235,8 @@ impl SightingStore {
             json: self.folder.join(format!("{sid:03}.json")),
         };
         let job = SaveJob {
+            replace: previous.is_some(),
+            keep_labels: labels.is_none(),
             sighting,
             rgb,
             w,
@@ -198,8 +258,14 @@ impl SightingStore {
 
     /// Mejor foto de un encuentro fusionado: solo si `conf` supera la guardada.
     pub fn update_best(&self, sid: u64, rgb: Vec<u8>, w: u32, h: u32, boxes: Vec<Box>, conf: f64) {
-        let conf = (conf * 1e4).round() / 1e4;
-        let _ = self.jobs.try_send(Job::Update(sid, rgb, w, h, boxes, conf));
+        // The legacy API supplies no position. A replacement must not inherit
+        // the location of the previous image.
+        let metadata = FrameMetadata {
+            pos: None,
+            height_m: None,
+            received_at: std::time::SystemTime::now(),
+        };
+        self.enqueue(Some(sid), Arc::new(rgb), w, h, boxes, conf, metadata, None);
     }
 
     pub fn drain_results(&self) -> Vec<SightingResult> {
@@ -293,53 +359,36 @@ fn run_store(
     known: Arc<Mutex<std::collections::HashMap<u64, Sighting>>>,
     _folder: PathBuf,
 ) {
-    while let Ok(job) = jobs.recv() {
-        match job {
-            Job::Quit => return,
-            Job::Save(job) => {
-                let job = *job;
-                match write_sighting(&job.sighting, &job.rgb, job.w, job.h, &job.boxes) {
-                    Ok(()) => {
-                        crate::sync::lock(&known).insert(job.sighting.id, job.sighting.clone());
-                        let _ = results.send(SightingResult::Saved(job.sighting));
-                    }
-                    Err(e) => {
-                        let _ = results.send(SightingResult::Error(SightingError {
-                            id: Some(job.sighting.id),
-                            message: e,
-                        }));
-                    }
-                }
+    while let Ok(Job::Save(mut job)) = jobs.recv() {
+        let sid = job.sighting.id;
+        if job.replace {
+            let Some(current) = crate::sync::lock(&known).get(&sid).cloned() else {
+                let _ = results.send(SightingResult::Error(SightingError {
+                    id: Some(sid),
+                    message: "avistamiento desconocido".into(),
+                }));
+                continue;
+            };
+            if job.sighting.conf <= current.conf {
+                let _ = results.send(SightingResult::Saved(current));
+                continue;
             }
-            Job::Update(sid, rgb, w, h, boxes, conf) => {
-                let known_sighting = crate::sync::lock(&known).get(&sid).cloned();
-                let Some(known_sighting) = known_sighting else {
-                    let _ = results.send(SightingResult::Error(SightingError {
-                        id: Some(sid),
-                        message: "avistamiento desconocido".into(),
-                    }));
-                    continue;
-                };
-                if conf <= known_sighting.conf {
-                    let _ = results.send(SightingResult::Saved(known_sighting));
-                    continue;
-                }
-                let updated = Sighting {
-                    conf,
-                    ..known_sighting
-                };
-                match write_sighting(&updated, &rgb, w, h, &boxes) {
-                    Ok(()) => {
-                        crate::sync::lock(&known).insert(sid, updated.clone());
-                        let _ = results.send(SightingResult::Saved(updated));
-                    }
-                    Err(e) => {
-                        let _ = results.send(SightingResult::Error(SightingError {
-                            id: Some(sid),
-                            message: e,
-                        }));
-                    }
-                }
+            if job.keep_labels {
+                job.sighting.source = current.source;
+                job.sighting.threshold = current.threshold;
+                job.sighting.model = current.model;
+            }
+        }
+        match write_sighting(&job.sighting, &job.rgb, job.w, job.h, &job.boxes) {
+            Ok(()) => {
+                crate::sync::lock(&known).insert(sid, job.sighting.clone());
+                let _ = results.send(SightingResult::Saved(job.sighting));
+            }
+            Err(e) => {
+                let _ = results.send(SightingResult::Error(SightingError {
+                    id: Some(sid),
+                    message: e,
+                }));
             }
         }
     }
@@ -464,6 +513,60 @@ mod tests {
     }
 
     #[test]
+    fn better_event_replaces_pixels_and_measurements_together() {
+        let root = tempfile::tempdir().unwrap();
+        let store = SightingStore::new(Some(root.path()), Some("test".into())).unwrap();
+        let mut event = EncounterEvent {
+            kind: "new",
+            encounter_id: 1,
+            seq: 3,
+            boxes: vec![],
+            best_conf: 0.65,
+            pos: Some((3., 4.)),
+            height_m: Some(23.),
+            received_at: std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000),
+            ts: 0.,
+            rgb: Arc::new(vec![10; 16 * 12 * 3]),
+            w: 16,
+            h: 12,
+        };
+        let sid = store.save_event(None, &event, 0.25, "first");
+        event.kind = "merge";
+        event.best_conf = 0.95;
+        event.pos = Some((5., 6.));
+        event.height_m = Some(27.);
+        event.received_at += std::time::Duration::from_secs(20);
+        let stamp = event.received_at;
+        event.rgb = Arc::new(vec![90; 16 * 12 * 3]);
+        assert_eq!(store.save_event(Some(sid), &event, 0.4, "best"), sid);
+        event.best_conf = 0.7;
+        event.pos = None;
+        event.height_m = None;
+        event.received_at += std::time::Duration::from_secs(20);
+        event.rgb = Arc::new(vec![120; 16 * 12 * 3]);
+        store.save_event(Some(sid), &event, 0.1, "last");
+        store.close();
+
+        let mut items = store.list();
+        assert_eq!(items.len(), 1);
+        let item = items.pop().unwrap();
+        assert_eq!(
+            (item.lat, item.lon, item.height_m),
+            (Some(5.), Some(6.), Some(27.))
+        );
+        assert_eq!((item.conf, item.threshold), (0.95, 0.4));
+        assert_eq!(item.model, "best");
+        assert_eq!(
+            item.ts,
+            chrono::DateTime::<chrono::Local>::from(stamp)
+                .format("%Y-%m-%d %H:%M:%S")
+                .to_string()
+        );
+        let pixels = image::open(item.png).unwrap().to_rgb8();
+        assert_eq!(pixels.get_pixel(0, 0).0, [90; 3]);
+    }
+
+    #[test]
     fn save_writes_png_mini_and_json_and_list_reads_them_back() {
         let root =
             std::env::temp_dir().join(format!("cometa-sightings-test-{}", std::process::id()));
@@ -511,10 +614,14 @@ mod tests {
         // Mejor confianza: reescribe; peor: no.
         store.update_best(1, vec![128u8; 64 * 48 * 3], 64, 48, boxes.clone(), 0.5);
         store.update_best(1, vec![128u8; 64 * 48 * 3], 64, 48, boxes, 0.95);
-        std::thread::sleep(std::time::Duration::from_millis(300));
+        store.close();
         let list = store.list();
         assert!((list[0].conf - 0.95).abs() < 1e-9, "conf={}", list[0].conf);
-        store.close();
+        assert_eq!(
+            (list[0].lat, list[0].lon, list[0].height_m),
+            (None, None, None)
+        );
+        assert_eq!(list[0].source, "auto");
         std::fs::remove_dir_all(&root).ok();
     }
 }

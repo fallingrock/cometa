@@ -6,6 +6,7 @@
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
+use std::time::SystemTime;
 
 /// x1, y1, x2, y2, conf (coordenadas del frame).
 /// Caja detectada: `[x1, y1, x2, y2, conf, class]` en píxeles del frame.
@@ -17,6 +18,14 @@ pub type Box = [f64; 6];
 pub const CONFIRM_WINDOW: u64 = 5;
 pub const CONFIRM_HITS: usize = 3;
 
+/// Measurements of one image, fixed before running any detector.
+#[derive(Debug, Clone, Copy)]
+pub struct FrameMetadata {
+    pub pos: Option<(f64, f64)>,
+    pub height_m: Option<f64>,
+    pub received_at: SystemTime,
+}
+
 #[derive(Debug, Clone)]
 pub struct EncounterEvent {
     /// "new" | "merge".
@@ -26,6 +35,8 @@ pub struct EncounterEvent {
     pub boxes: Vec<Box>,
     pub best_conf: f64,
     pub pos: Option<(f64, f64)>,
+    pub height_m: Option<f64>,
+    pub received_at: SystemTime,
     pub ts: f64,
     /// El frame que confirmó el avistamiento (RGB24, w×h×3).
     pub rgb: Arc<Vec<u8>>,
@@ -134,6 +145,26 @@ impl EncounterTracker {
         h: u32,
         now: f64,
     ) -> (Vec<EncounterEvent>, BTreeSet<usize>) {
+        let metadata = FrameMetadata {
+            pos,
+            height_m: None,
+            received_at: SystemTime::now(),
+        };
+        self.update_frame(seq, boxes, metadata, rgb, w, h, now)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn update_frame(
+        &mut self,
+        seq: u64,
+        boxes: &[Box],
+        metadata: FrameMetadata,
+        rgb: Arc<Vec<u8>>,
+        w: u32,
+        h: u32,
+        now: f64,
+    ) -> (Vec<EncounterEvent>, BTreeSet<usize>) {
+        let pos = metadata.pos;
         let mut used: Vec<u64> = Vec::new();
         let mut matched: Vec<(usize, usize)> = Vec::new(); // (índice de caja, índice de track)
         for (bi, &box_) in boxes.iter().enumerate() {
@@ -176,7 +207,9 @@ impl EncounterTracker {
                 track.confirmed = true;
                 let mut kind = "new";
                 let mut encounter_id = track.id;
-                if let Some(p) = track.pos {
+                // A previous fix may help track an encounter, but it does not
+                // locate the image that confirmed this sighting.
+                if let Some(p) = pos {
                     for closed in self.closed.iter_mut() {
                         let Some(cp) = closed.pos else { continue };
                         if now - closed.ts <= self.merge_s && haversine_m(p, cp) <= self.merge_m {
@@ -194,7 +227,9 @@ impl EncounterTracker {
                     seq,
                     boxes: vec![boxes[bi]],
                     best_conf: boxes[bi][4],
-                    pos: track.pos,
+                    pos,
+                    height_m: metadata.height_m,
+                    received_at: metadata.received_at,
                     ts: now,
                     rgb: rgb.clone(),
                     w,
@@ -322,6 +357,16 @@ mod tests {
         assert_eq!(events[0].kind, "new");
         assert!(confirmed_by_seq[2].is_empty()); // seq 3: 2 de 5
         assert_eq!(confirmed_by_seq[3], BTreeSet::from([0])); // seq 4: 3 de 5
+    }
+
+    #[test]
+    fn confirming_frame_without_a_fix_does_not_inherit_the_previous_position() {
+        let mut t = EncounterTracker::new();
+        feed(&mut t, 1, &[b100()], Some((3., -1.)), 0.1);
+        feed(&mut t, 2, &[b100()], Some((3., -1.)), 0.2);
+        let (events, _) = feed(&mut t, 3, &[b100()], None, 0.3);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].pos, None);
     }
 
     #[test]

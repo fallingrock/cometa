@@ -4,14 +4,14 @@ use chrono::{DateTime, Local, NaiveDateTime};
 use cometa_core::{
     atlas::{self, Point},
     cred,
-    session::Stage,
+    session::{Shared, Stage},
     sightings::{clean_pos, Sighting},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
     path::{Path, PathBuf},
-    sync::mpsc,
+    sync::{mpsc, Arc, Weak},
     thread,
     time::Instant,
 };
@@ -224,7 +224,7 @@ impl Mission {
             ..Default::default()
         })
     }
-    fn save(&self, root: &Path) -> Result<(), String> {
+    pub(crate) fn save(&self, root: &Path) -> Result<(), String> {
         let path = root.join("missions").join(format!("{}.json", self.id));
         cred::atomic_write_text(
             &path,
@@ -435,6 +435,7 @@ type ResultPath = Result<Option<PathBuf>, String>;
 pub struct Journal {
     pub live: Option<Mission>,
     pub enabled: bool,
+    session: Option<Weak<Shared>>,
     last: Option<Instant>,
     queue: Option<mpsc::Sender<Action>>,
     worker: Option<thread::JoinHandle<()>>,
@@ -446,6 +447,7 @@ impl Journal {
             enabled: !cred::config_dir().join("missions-off").exists(),
             live: None,
             last: None,
+            session: None,
             queue: None,
             worker: None,
             results: None,
@@ -504,6 +506,7 @@ impl Journal {
         self.send(Action::Export(m));
     }
     fn finish(&mut self) {
+        self.session = None;
         if let Some(m) = self.live.take() {
             self.send(Action::Save(m, true));
         }
@@ -522,11 +525,47 @@ impl Drop for Journal {
         self.close();
     }
 }
+fn source(app: &CometaApp) -> &'static str {
+    match app.snapshot.method.as_str() {
+        "crsf" => "ELRS",
+        _ if app.capture.is_some() => "HDMI",
+        "mavlink" => "MAVLink",
+        "msp" => "MSP",
+        _ => "Wi-Fi",
+    }
+}
+
+/// Run before consuming a queued picture. A new connection can replace the
+/// old one inside the 1 Hz sample interval, even with the same transport.
+pub fn prepare_source(app: &mut CometaApp) {
+    let Some(m) = app.journal.live.as_ref() else {
+        return;
+    };
+    let next = source(app);
+    if next != "HDMI" && app.snapshot.stage != Stage::Live {
+        return;
+    }
+    let previous = m.source.as_str();
+    // HDMI can continue filming if its separate ELRS link disappears.
+    let same_capture = matches!((previous, next), ("ELRS", "HDMI") | ("HDMI", "ELRS"));
+    let replaced = next != "HDMI"
+        && app
+            .journal
+            .session
+            .as_ref()
+            .zip(app.controller.shared.as_ref())
+            .is_some_and(|(old, current)| !std::ptr::eq(old.as_ptr(), Arc::as_ptr(current)));
+    if replaced || (previous != next && !same_capture) {
+        app.journal.finish();
+    }
+}
+
 pub fn tick(app: &mut CometaApp) {
     let s = &app.snapshot;
     let active = app.journal.enabled
         && app.demo.is_none()
-        && (s.stage == Stage::Live || (app.capture.is_some() && app.video_live));
+        && ((s.stage == Stage::Live && (app.capture.is_none() || app.is_elrs()))
+            || (app.capture.is_some() && app.video_live));
     let now = Instant::now();
     if !active {
         if app.demo.is_some() || app.journal.last.is_some_and(|t| t.elapsed().as_secs() >= 4) {
@@ -542,36 +581,8 @@ pub fn tick(app: &mut CometaApp) {
         return;
     }
     app.journal.last = Some(now);
-    let source = if app.is_elrs() {
-        "ELRS"
-    } else if app.capture.is_some() {
-        "HDMI"
-    } else {
-        "Wi-Fi"
-    };
-    let fresh = s.stage == Stage::Live
-        && (app.capture.is_none() || s.method == "crsf")
-        && !s.link_age_s.is_some_and(|age| age > 4.);
-    let osd = s.osd.as_ref().filter(|_| {
-        fresh
-            && (s.method != "crsf" || s.osd_age_s.is_some())
-            && !s.osd_age_s.is_some_and(|age| age > 4.)
-    });
-    let mut sample = Sample {
-        time: timestamp(),
-        gps: record::fix(s).filter(|_| fresh),
-        altitude: osd.filter(|_| !app.is_elrs()).map(|o| o.height_m),
-        battery: s.batt.filter(|_| fresh).map(|v| v.soc as f64),
-        batt_mv: s.batt.filter(|_| fresh).map(|v| v.voltage_mv as f64),
-        speed: s.speed_ms.filter(|_| fresh),
-        sats: osd.map(|o| o.sats),
-        yaw: s.heading_deg.filter(|_| fresh),
-        link_age_ms: s
-            .link_age_s
-            .filter(|_| s.stage == Stage::Live)
-            .map(|v| v * 1000.),
-    };
-    sample.sanitize();
+    let source = source(app);
+    let sample = record::reading(s, app.capture.is_some(), timestamp());
     let journal = &mut app.journal;
     if let Some(m) = journal.live.as_mut() {
         if source == "ELRS" && m.source == "HDMI" {
@@ -589,8 +600,16 @@ pub fn tick(app: &mut CometaApp) {
             }
         }
     }
+    if source != "HDMI" && journal.session.is_none() {
+        journal.session = app.controller.shared.as_ref().map(Arc::downgrade);
+    }
     let m = journal.live.get_or_insert_with(|| Mission {
-        id: Local::now().format("flight-%Y%m%d-%H%M%S-%3f").to_string(),
+        // Local time can repeat after a clock adjustment or a fast reconnect.
+        id: format!(
+            "flight-{}-{:016x}",
+            Local::now().format("%Y%m%d-%H%M%S-%3f"),
+            rand::random::<u64>()
+        ),
         source: source.into(),
         ..Default::default()
     });
@@ -604,6 +623,44 @@ pub fn tick(app: &mut CometaApp) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reconnect_within_one_tick_finishes_the_previous_journal() {
+        use cometa_core::{
+            session::{Session, SessionConfig},
+            sticks::NullSticks,
+        };
+        let (mut app, _) = crate::app::interaction::isolated_app();
+        let log = app.controller.log.clone();
+        let connect =
+            || Session::new(SessionConfig::new(log.clone(), Arc::new(NullSticks))).shared();
+        let (tx, rx) = mpsc::channel();
+        app.journal.queue = Some(tx);
+        app.journal.enabled = true;
+        app.snapshot = cometa_core::demo::demo_snapshot();
+        app.controller.shared = Some(connect());
+        prepare_source(&mut app);
+        tick(&mut app);
+        let first = app.journal.live.as_ref().unwrap().id.clone();
+        assert!(matches!(rx.try_recv(), Ok(Action::Save(_, false))));
+        app.snapshot.stage = Stage::Connecting;
+        prepare_source(&mut app);
+        tick(&mut app);
+        app.snapshot.stage = Stage::Live;
+        prepare_source(&mut app);
+        assert_eq!(app.journal.live.as_ref().unwrap().id, first);
+        assert!(rx.try_recv().is_err());
+        app.controller.shared = Some(connect());
+        prepare_source(&mut app);
+        assert!(app.journal.live.is_none());
+        assert!(matches!(rx.try_recv(), Ok(Action::Save(m, true)) if m.id == first));
+        tick(&mut app);
+        let second = app.journal.live.as_ref().unwrap();
+        assert_ne!(second.id, first);
+        assert_eq!(second.samples.len(), 1);
+        assert!(matches!(rx.try_recv(), Ok(Action::Save(m, false)) if m.id == second.id));
+    }
+
     #[test]
     fn old_journal_skips_bad_rows_and_keeps_unrecorded_fields_missing() {
         let root = std::env::temp_dir().join(format!("cometa-legacy-{}", std::process::id()));

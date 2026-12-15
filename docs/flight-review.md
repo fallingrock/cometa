@@ -1,6 +1,6 @@
 # Review a recorded flight
 
-**1.1.0-alpha.8 · Local preview · Unpublished** · [Español](#revisar-un-vuelo-grabado)
+**1.1.0-alpha.9 · Local preview · Unpublished** · [Español](#revisar-un-vuelo-grabado)
 
 Open **F4 → Missions**. Select a saved flight in **History** or use **Charts → Open CSV…**, then choose **Player**. Finish live sessions first. Keep each flight’s CSV and video folders together in their own directory.
 
@@ -33,6 +33,10 @@ A video that starts before the first journal entry can still belong to that jour
 A linked clip can start just before its CSV. The clock then starts at the first playable frame, leaving the early interval without journal readings. A standalone MP4 keeps its last reading on the map and charts only when the final video timestamp confirms it. If that check is unavailable, the cursor shows a gap.
 
 Cometa excludes measurements over one second old from the route, chart values and peaks. You can still inspect their age. Photos and sightings need a matching clock. If two different sessions could own the same photo, the file stays in its original folder and is omitted from both. This can happen when a CSV and a journal cover the same flight without a common ID.
+
+For new Neo recordings, a recent video packet cannot refresh an older sensor reading. Cometa checks both the last packet and the latest aircraft data. New CSV logs append `osd_age_ms` after the existing columns. Older logs retain their original format. A picture delivered more than one second late keeps its timestamp without borrowing current readings. With an external capture card, only linked CRSF telemetry can supply a position. Its GPS, attitude and battery expire separately.
+
+An automatic sighting keeps the time, location and altitude of the selected picture, even when a better image replaces it. PDF and GeoJSON links are available for the selected saved flight after export. They can contain precise locations.
 
 ## Why can a recording skip frames with zero MP4 drops?
 
@@ -84,7 +88,7 @@ Use `--seconds 300` for ten playback cycles long enough to cross the gap at norm
 
 # Revisar un vuelo grabado
 
-**1.1.0-alpha.8 · Versión local de prueba · Sin publicar**
+**1.1.0-alpha.9 · Versión local de prueba · Sin publicar**
 
 Abre **F4 → Misiones**. Elige un vuelo guardado en **Historial** o usa **Gráficas → Abrir CSV…**. Entra en **Reproductor**. Si estás grabando, termina la sesión primero. Agrupa el CSV y los vídeos de cada vuelo en una carpeta propia.
 
@@ -117,6 +121,10 @@ Un vídeo que empieza antes del diario puede pertenecer a ese vuelo. Cometa comp
 Si el vídeo empieza justo antes que su CSV, el reloj comienza en el primer fotograma reproducible. Las lecturas del CSV aparecen cuando les corresponde. En un MP4 independiente, el mapa y las gráficas conservan la última lectura si su hora coincide con la del último fotograma. Si no se puede comprobar, se muestra un hueco.
 
 Las muestras de más de un segundo de antigüedad quedan fuera de la ruta, los valores y los extremos de las gráficas. Se puede consultar su antigüedad. Cuando dos sesiones coinciden en la hora de una foto o un avistamiento, el archivo se conserva en su carpeta y se omite en ambas. Puede ocurrir con un CSV y un diario del mismo vuelo sin un identificador común.
+
+En las nuevas grabaciones del Neo, Cometa comprueba tanto la edad del último paquete como la de los datos del dron. Los nuevos CSV añaden `osd_age_ms` al final. Los antiguos conservan su formato. Una imagen que llega con más de un segundo de retraso conserva su hora y queda sin lecturas actuales. Con capturadora externa, solo la telemetría CRSF puede aportar una posición. El GPS, la actitud y la batería caducan por separado.
+
+Un avistamiento automático conserva la hora, la posición y la altura de la imagen elegida, incluso cuando otra mejor la sustituye. Los enlaces a PDF y GeoJSON aparecen tras exportar el vuelo guardado seleccionado. Ambos archivos pueden incluir ubicaciones precisas.
 
 ## ¿Por qué puede haber saltos si el grabador MP4 marca cero descartes?
 

@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::encounters::{Box, EncounterEvent, EncounterTracker};
+use crate::encounters::{Box, EncounterEvent, EncounterTracker, FrameMetadata};
 
 pub mod library;
 /// Manifest declarativo de detectores (fuente de verdad desde 9-dic-2026).
@@ -892,6 +892,15 @@ pub type FrameProvider = Arc<dyn Fn() -> Option<(Arc<Vec<u8>>, u32, u32)> + Send
 /// Posición GPS (lat, lon) si hay fix; None si no.
 pub type PositionProvider = Arc<dyn Fn() -> Option<(f64, f64)> + Send + Sync>;
 
+/// One lock publishes both the displayed frame and its own measurements.
+pub type FrameSlot = Arc<Mutex<Option<(Arc<crate::video::RgbFrame>, FrameMetadata)>>>;
+
+#[derive(Clone)]
+enum FrameSource {
+    Legacy(FrameProvider),
+    Captured(FrameSlot),
+}
+
 #[derive(Clone, Debug)]
 struct Latest {
     boxes: Vec<Box>,
@@ -903,7 +912,7 @@ struct Latest {
 pub struct DetectionWorker {
     /// Uno o varios modelos. Con varios, las cajas se suman en el mismo lienzo.
     detectors: Mutex<Vec<Arc<dyn Detector>>>,
-    frame_provider: FrameProvider,
+    frame_provider: FrameSource,
     position_provider: Option<PositionProvider>,
     pub conf: Mutex<f64>,
     period: f64,
@@ -924,6 +933,29 @@ impl DetectionWorker {
     pub fn new(
         detectors: Vec<Arc<dyn Detector>>,
         frame_provider: FrameProvider,
+        hz: f64,
+        conf: f64,
+        tracker: Arc<Mutex<EncounterTracker>>,
+        events: std::sync::mpsc::Sender<EncounterEvent>,
+        position_provider: Option<PositionProvider>,
+        stop_flag: Arc<AtomicBool>,
+    ) -> Arc<Self> {
+        Self::from_source(
+            detectors,
+            FrameSource::Legacy(frame_provider),
+            hz,
+            conf,
+            tracker,
+            events,
+            position_provider,
+            stop_flag,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn from_source(
+        detectors: Vec<Arc<dyn Detector>>,
+        frame_provider: FrameSource,
         hz: f64,
         conf: f64,
         tracker: Arc<Mutex<EncounterTracker>>,
@@ -1066,8 +1098,30 @@ impl DetectionWorker {
     /// Un ciclo: detecta el frame vigente y publica. Devuelve si hubo inferencia.
     fn cycle(&self, base: Instant) -> Result<bool, String> {
         let sampled_at = Instant::now();
-        let Some((data, w, h)) = (self.frame_provider)() else {
-            return Ok(false);
+        let (data, w, h, metadata) = match &self.frame_provider {
+            FrameSource::Captured(slot) => {
+                // Release the UI lock before copying pixels or running inference.
+                let Some((frame, metadata)) = crate::sync::lock(slot).clone() else {
+                    return Ok(false);
+                };
+                (
+                    Arc::new(frame.rgb.clone()),
+                    frame.width,
+                    frame.height,
+                    metadata,
+                )
+            }
+            FrameSource::Legacy(provider) => {
+                let Some((rgb, w, h)) = provider() else {
+                    return Ok(false);
+                };
+                let metadata = FrameMetadata {
+                    pos: self.position_provider.as_ref().and_then(|p| p()),
+                    height_m: None,
+                    received_at: std::time::SystemTime::now(),
+                };
+                (rgb, w, h, metadata)
+            }
         };
         let conf = *crate::sync::lock(&self.conf);
         // Varios modelos a la vez: sus cajas se SUMAN en el mismo lienzo. Cada
@@ -1096,7 +1150,6 @@ impl DetectionWorker {
             return Ok(false); // FAUNA apagada durante la inferencia: no publicar ni avisar
         }
         let seq = self.seq.fetch_add(1, Ordering::Relaxed) + 1;
-        let pos = self.position_provider.as_ref().and_then(|p| p());
         let now = base.elapsed().as_secs_f64();
         let mut events = Vec::new();
         let mut confirmed = BTreeSet::new();
@@ -1106,7 +1159,7 @@ impl DetectionWorker {
             if self.stop_flag.load(Ordering::Relaxed) {
                 return Ok(false);
             }
-            let (ev, cf) = tracker.update(seq, &boxes, pos, data.clone(), w, h, now);
+            let (ev, cf) = tracker.update_frame(seq, &boxes, metadata, data.clone(), w, h, now);
             events = ev;
             confirmed = cf;
         }
@@ -1136,7 +1189,7 @@ impl DetectionWorker {
 
 /// Une el ajuste «detect» con el hilo: crea/para el DetectionWorker y lo lee la UI.
 pub struct DetectionService {
-    provider: FrameProvider,
+    provider: FrameSource,
     /// Modelos activos. El worker recibe una copia y los suma por frame.
     detectors: Mutex<Vec<Arc<dyn Detector>>>,
     hz: f64,
@@ -1153,6 +1206,14 @@ pub struct DetectionService {
 
 impl DetectionService {
     pub fn new(provider: FrameProvider, detectors: Vec<Arc<dyn Detector>>) -> Self {
+        Self::from_source(FrameSource::Legacy(provider), detectors)
+    }
+
+    pub fn with_frame_slot(slot: FrameSlot, detectors: Vec<Arc<dyn Detector>>) -> Self {
+        Self::from_source(FrameSource::Captured(slot), detectors)
+    }
+
+    fn from_source(provider: FrameSource, detectors: Vec<Arc<dyn Detector>>) -> Self {
         let (events_tx, events_rx) = std::sync::mpsc::channel();
         Self {
             provider,
@@ -1234,7 +1295,7 @@ impl DetectionService {
                 let flag = Arc::new(AtomicBool::new(false));
                 *crate::sync::lock(&self.stop_flag) = Some(flag.clone());
                 let position = crate::sync::lock(&self.position_provider).clone();
-                let w = DetectionWorker::new(
+                let w = DetectionWorker::from_source(
                     crate::sync::lock(&self.detectors).clone(),
                     self.provider.clone(),
                     self.hz,
@@ -1584,6 +1645,68 @@ mod tests {
         for b in boxes {
             assert!(b[0] >= 0.0 && b[2] <= 1920.0 && b[1] >= 0.0 && b[3] <= 1080.0);
         }
+    }
+
+    #[test]
+    fn captured_metadata_survives_a_frame_swap_during_inference() {
+        fn frame(n: u8) -> (Arc<crate::video::RgbFrame>, FrameMetadata) {
+            (
+                Arc::new(crate::video::RgbFrame {
+                    rgb: vec![n; 8 * 8 * 3],
+                    width: 8,
+                    height: 8,
+                }),
+                FrameMetadata {
+                    pos: Some((f64::from(n), -1.)),
+                    height_m: Some(f64::from(n) * 10.),
+                    received_at: std::time::UNIX_EPOCH + Duration::from_secs(u64::from(n)),
+                },
+            )
+        }
+
+        struct Advance(FrameSlot);
+        impl Detector for Advance {
+            fn load(&self) -> bool {
+                true
+            }
+            fn reason(&self) -> String {
+                String::new()
+            }
+            fn provider(&self) -> String {
+                "fixture".into()
+            }
+            fn detect(&self, data: &[u8], _: u32, _: u32, _: f64) -> Result<Vec<Box>, String> {
+                let mut slot = self
+                    .0
+                    .try_lock()
+                    .expect("frame slot must be free during inference");
+                *slot = Some(frame(data[0] + 1));
+                Ok(vec![[1., 1., 6., 6., 0.9, 0.]])
+            }
+        }
+
+        let slot: FrameSlot = Arc::new(Mutex::new(Some(frame(1))));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let worker = DetectionWorker::from_source(
+            vec![Arc::new(Advance(slot.clone()))],
+            FrameSource::Captured(slot.clone()),
+            RATE_HZ,
+            0.25,
+            Arc::new(Mutex::new(EncounterTracker::new())),
+            tx,
+            None,
+            Arc::new(AtomicBool::new(false)),
+        );
+        let base = Instant::now();
+        for _ in 0..3 {
+            assert!(worker.cycle(base).unwrap());
+        }
+        let event = rx.try_recv().unwrap();
+        assert_eq!(crate::sync::lock(&slot).as_ref().unwrap().0.rgb[0], 4);
+        assert_eq!(event.rgb[0], 3);
+        assert_eq!(event.pos, Some((3., -1.)));
+        assert_eq!(event.height_m, Some(30.));
+        assert_eq!(event.received_at, frame(3).1.received_at);
     }
 
     #[test]

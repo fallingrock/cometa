@@ -1,6 +1,6 @@
 use super::{
     dt_text, dt_text_ms,
-    review::{Event, Review},
+    review::{Cause, Event, Review},
     share::Share,
     Mission,
 };
@@ -63,8 +63,9 @@ impl Inspector {
         r: &Arc<Review>,
         time: f64,
         hud: bool,
-    ) -> Option<f64> {
+    ) -> (Option<f64>, Option<Cause>) {
         let mut seek = None;
+        let mut displayed_warning = None;
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().interact_size.y = CONTROL_H_SM;
             let next = r.events.partition_point(|e| e.start_s <= time);
@@ -88,6 +89,7 @@ impl Inspector {
             }
             if self.panel == Panel::None {
                 if let Some(e) = at {
+                    displayed_warning = Some(e.kind);
                     ui.colored_label(AMB, t(e.kind.label()));
                 } else if let Some(e) = r.events.get(next) {
                     let label = format!("{}  {}  ›", dt_text(e.start_s), t(e.kind.label()));
@@ -109,7 +111,7 @@ impl Inspector {
             }
             Panel::None => (),
         }
-        seek
+        (seek, displayed_warning)
     }
 }
 
@@ -170,7 +172,7 @@ fn events(ui: &mut Ui, r: &Review, time: f64) -> Option<f64> {
                 t("La cronología y el informe incluyen solo las primeras 10 000 incidencias."),
             );
         }
-        if r.readable_clips > 0 {
+        if r.has_video_gap() {
             ui.colored_label(
                 MUT,
                 t("Un tramo sin grabación no confirma un fallo de enlace."),
@@ -229,6 +231,32 @@ mod tests {
     use egui::{Event as Input, PointerButton, Pos2};
 
     #[test]
+    fn only_a_visible_inline_warning_replaces_the_reading_warning() {
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        let m = Arc::new(Mission {
+            samples: vec![Sample {
+                time: 100.,
+                link_age_ms: Some(5000.),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        let review = Arc::new(Review::new(&m));
+        assert!(!review.has_video_gap());
+        let mut panel = Inspector::default();
+        let mut frame = ctx.run_ui(Default::default(), |ui| {
+            panel.panel = Panel::None;
+            let (_, shown) = panel.show(ui, &m, &review, 0., false);
+            assert_eq!(shown, Some(Cause::StaleTelemetry));
+            panel.panel = Panel::Events;
+            let (_, shown) = panel.show(ui, &m, &review, 0., false);
+            assert_eq!(shown, None);
+        });
+        frame.textures_delta.clear();
+    }
+
+    #[test]
     fn opening_the_timeline_pauses_and_tapping_a_gap_inspects_its_interior() {
         let ctx = egui::Context::default();
         crate::theme::install(&ctx);
@@ -253,7 +281,7 @@ mod tests {
             let mut output = ctx.run_ui(input, |ui| {
                 ui.set_width(660.);
                 let origin = ui.next_widget_position();
-                action = panel.show(ui, &m, &review, 1., false);
+                (action, _) = panel.show(ui, &m, &review, 1., false);
                 bounds = egui::Rect::from_min_max(origin, ui.min_rect().max);
             });
             output.textures_delta.clear();

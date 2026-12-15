@@ -222,6 +222,10 @@ impl Review {
         r
     }
 
+    pub(super) fn has_video_gap(&self) -> bool {
+        !self.by_kind[Cause::NoVideo as usize].is_empty()
+    }
+
     // Intervals of one kind do not overlap. Search each series separately:
     // a short, expired warning must not hide a longer active interval.
     pub(super) fn current_event(&self, time: f64) -> Option<&Event> {
@@ -423,6 +427,7 @@ mod tests {
         }
         let r = Review::new(&m);
         assert_eq!((r.age_samples, r.peak_age_ms), (5, Some(2000.)));
+        assert!(!r.has_video_gap());
         use Cause::*;
         assert_eq!(
             r.events
@@ -773,6 +778,7 @@ mod tests {
             Some(1600.)
         );
         assert_eq!(r.peak_age_ms, Some(2400.));
+        assert!(r.has_video_gap());
         assert_eq!(r.events.len(), 4);
         for t in [2.5, 4., 6.5] {
             assert_eq!(r.current_event(t).unwrap().kind, Cause::StaleTelemetry);

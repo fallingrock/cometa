@@ -134,6 +134,9 @@ pub struct Snapshot {
     pub link_age_s: Option<f64>,
     pub session_age_s: Option<f64>,
     pub osd_age_s: Option<f64>,
+    /// Independent sensor clocks for archiving. Unavailable on some transports.
+    pub gps_age_s: Option<f64>,
+    pub battery_age_s: Option<f64>,
     pub video_packets: u64,
     pub video_kept: u64,
     pub video_dropped: u64,
@@ -188,6 +191,8 @@ impl Default for Snapshot {
             link_age_s: None,
             session_age_s: None,
             osd_age_s: None,
+            gps_age_s: None,
+            battery_age_s: None,
             video_packets: 0,
             video_kept: 0,
             video_dropped: 0,
@@ -1183,6 +1188,7 @@ struct State {
     osd: Option<Osd>,
     osd_at: Option<Instant>,
     batt: Option<Battery>,
+    batt_at: Option<Instant>,
     gimbal: Option<GimbalPos>,
     home: Option<HomePoint>,
     fc_ack: Option<(u8, Instant)>,
@@ -1286,6 +1292,7 @@ impl State {
             osd: None,
             osd_at: None,
             batt: None,
+            batt_at: None,
             gimbal: None,
             home: None,
             fc_ack: None,
@@ -1792,6 +1799,7 @@ impl Engine {
                     ),
                 );
                 self.st.batt = Some(parsed);
+                self.st.batt_at = Some(Instant::now());
             }
         } else if f.cmd_set == 0x04 && f.cmd_id == 0x05 {
             if let Some(parsed) = decode_gimbal(&f.payload) {
@@ -3740,6 +3748,7 @@ impl Engine {
         self.st.gimbal = None;
         self.st.home = None;
         self.st.osd_at = None;
+        self.st.batt_at = None;
         self.st.status_text = "Reconectado; esperando telemetría del dron...".into();
         for fr in init_frames() {
             self.link.send(&fr, true);
@@ -3821,6 +3830,8 @@ impl Engine {
             link_age_s: link_age,
             session_age_s: Some(now.duration_since(self.st.session_t0).as_secs_f64()),
             osd_age_s: self.st.osd_at.map(|t| now.duration_since(t).as_secs_f64()),
+            gps_age_s: None, // Neo position is part of the OSD sample.
+            battery_age_s: self.st.batt_at.map(|t| now.duration_since(t).as_secs_f64()),
             video_packets: self.vs.packets,
             video_kept: self.vs.kept,
             video_dropped: self.vs.dropped,

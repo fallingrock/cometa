@@ -696,6 +696,8 @@ impl TelemetryAge {
         let attitude = age(self.attitude).filter(|dt| *dt <= LINK_LOST);
         let gps = age(self.gps).is_some_and(|dt| dt <= LINK_GONE);
         s.osd_age_s = attitude.map(|dt| dt.as_secs_f64());
+        s.gps_age_s = age(self.gps).map(|dt| dt.as_secs_f64());
+        s.battery_age_s = age(self.battery).map(|dt| dt.as_secs_f64());
         if age(self.battery).is_none_or(|dt| dt > LINK_GONE) {
             s.batt = None;
         }
