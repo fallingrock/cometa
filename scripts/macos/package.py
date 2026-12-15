@@ -74,7 +74,8 @@ lic = res / "Licenses"
 lic.mkdir()
 for name in ["LICENSE", "THIRD-PARTY.md", "CHANGELOG.md"]:
     shutil.copyfile(repo / name, lic / name)
-for name in ["OFL-SC.txt", "OFL.txt"]:
+shutil.copyfile(repo / "crates/cometa/assets/grafito/Lucide.txt", lic / "Lucide.txt")
+for name in ["OFL-SC.txt", "OFL.txt", "OFL-Inter.txt"]:
     shutil.copyfile(repo / "crates/cometa/assets/fonts" / name, lic / name)
 for name in ["LICENSE", "ThirdPartyNotices.txt"]:
     shutil.copyfile(d / "ort" / name, lic / ("onnxruntime-" + name))

@@ -1,0 +1,38 @@
+Simulador	Simulator	Simulateur	Simulator	Симулятор	Simulador	模拟器
+Emisión	Broadcast	Diffusion	Stream	Трансляция	Emissió	推流
+Sin conexión	Not connected	Hors connexion	Nicht verbunden	Нет подключения	Sense connexió	未连接
+Perfil de vuelo	Flight profile	Profil de vol	Flugprofil	Профиль полёта	Perfil de vol	飞行配置
+Perfil activo	Active profile	Profil actif	Aktives Profil	Активный профиль	Perfil actiu	当前配置
+Guardar como…	Save as…	Enregistrer sous…	Speichern unter…	Сохранить как…	Desar com a…	另存为…
+Respuesta del mando	Controller response	Réponse de la manette	Steuerverhalten	Отклик контроллера	Resposta del comandament	手柄响应
+Asignación de ejes	Axis mapping	Affectation des axes	Achsenzuordnung	Назначение осей	Assignació d’eixos	轴分配
+Ver mando	View controller	Voir la manette	Controller ansehen	Открыть контроллер	Veure el comandament	查看手柄
+Ver seguridad	View safety	Voir la sécurité	Sicherheit ansehen	Безопасность	Veure seguretat	查看安全设置
+Batería y geocerca	Battery and geofence	Batterie et géorepérage	Akku und Geofence	Аккумулятор и геозона	Bateria i geotanca	电池与电子围栏
+GPS y control	GPS and control	GPS et commande	GPS und Steuerung	GPS и управление	GPS i control	GPS 与控制
+Buscar dron	Find drone	Rechercher le drone	Drohne suchen	Найти дрон	Cercar el dron	搜索无人机
+Conexión automática para vídeo y control.	Automatic connection for video and control.	Connexion automatique pour la vidéo et le pilotage.	Automatische Verbindung für Video und Steuerung.	Автоматическое подключение для видео и управления.	Connexió automàtica per a vídeo i control.	自动连接视频和控制。
+Aviso	Warning	Avertissement	Warnung	Предупреждение	Avís	警告
+Avisos	Warnings	Alertes	Warnungen	Предупреждения	Avisos	警告
+Errores	Errors	Erreurs	Fehler	Ошибки	Errors	错误
+Copiar	Copy	Copier	Kopieren	Копировать	Copiar	复制
+Carpeta	Folder	Dossier	Ordner	Папка	Carpeta	文件夹
+Restablecer filtros	Reset filters	Réinitialiser les filtres	Filter zurücksetzen	Сбросить фильтры	Restablir els filtres	重置筛选
+Buscar modelo	Find a model	Rechercher un modèle	Modell suchen	Найти модель	Cercar un model	搜索模型
+No hay modelos que coincidan.	No matching models.	Aucun modèle correspondant.	Keine passenden Modelle.	Нет подходящих моделей.	No hi ha cap model coincident.	没有匹配的模型。
+Los ajustes del simulador solo se conservan durante esta sesión.	Simulator settings last for this session only.	Les réglages du simulateur ne durent que le temps de cette session.	Simulatoreinstellungen gelten nur für diese Sitzung.	Настройки симулятора действуют только в этом сеансе.	Els ajustos del simulador només es conserven durant aquesta sessió.	模拟器设置仅在本次会话中有效。
+Mayús + E	Shift + E	Maj + E	Umschalt + E	Shift + E	Maj + E	Shift + E
+Perfil base	Base profile	Profil de base	Basisprofil	Базовый профиль	Perfil base	基础配置
+Eventos de esta sesión.	Events in this session.	Événements de cette session.	Ereignisse dieser Sitzung.	События этого сеанса.	Esdeveniments d’aquesta sessió.	本次会话的事件。
+Filas visibles	Visible rows	Lignes visibles	Sichtbare Zeilen	Видимые строки	Files visibles	可见行
+Avisos y errores	Warnings and errors	Avertissements et erreurs	Warnungen und Fehler	Предупреждения и ошибки	Avisos i errors	警告和错误
+Error	Error	Erreur	Fehler	Ошибка	Error	错误
+Ejemplos	Examples	Exemples	Beispiele	Примеры	Exemples	示例
+Ver ejemplos	View examples	Voir des exemples	Beispiele ansehen	Посмотреть примеры	Veure exemples	查看示例
+Ver opciones	View options	Voir les options	Optionen anzeigen	Параметры	Veure opcions	查看选项
+Volver a la tienda	Back to store	Retour au catalogue	Zurück zum Katalog	Назад в каталог	Tornar a la botiga	返回模型商店
+Imágenes de ejemplo. No son resultados de detección.	Sample images. No detection results are shown.	Images d’exemple, sans résultats de détection.	Beispielbilder ohne Erkennungsergebnisse.	Примеры изображений без результатов распознавания.	Imatges d’exemple, sense resultats de detecció.	示例图片，未显示检测结果。
+Detección local sobre el vídeo. El análisis es independiente de los controles de vuelo.	Local video detection runs independently of the flight controls.	La détection vidéo locale est indépendante des commandes de vol.	Die lokale Videoerkennung ist von der Flugsteuerung unabhängig.	Локальный анализ видео работает независимо от управления полётом.	La detecció local del vídeo és independent dels controls de vol.	本地视频检测独立于飞行控制。
+~ pesos	~ weights	~ variantes	~ Varianten	Варианты весов: ~	~ pesos	~ 种权重
+Conecta el mando por USB o enlázalo por Bluetooth en el sistema.	Connect the controller via USB or pair it in Bluetooth settings.	Branchez la manette en USB ou associez-la dans les réglages Bluetooth.	Schließe den Controller per USB an oder kopple ihn über die Bluetooth-Einstellungen.	Подключите геймпад через USB или выполните сопряжение в настройках Bluetooth.	Connecta el comandament per USB o vincula’l als ajustos de Bluetooth.	通过 USB 连接手柄，或在系统的蓝牙设置中配对。
+En SEGURO los sticks no se envían al dron.	In SAFE mode, stick inputs are not sent to the drone.	En mode SÛR, les commandes des manches ne sont pas envoyées au drone.	Im Modus SICHER werden die Steuerknüppelbewegungen nicht an die Drohne gesendet.	В безопасном режиме движения стиков не передаются дрону.	En mode SEGUR, els moviments dels sticks no s’envien al dron.	在安全模式下，摇杆输入不会发送至无人机。

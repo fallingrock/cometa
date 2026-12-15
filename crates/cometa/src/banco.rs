@@ -136,11 +136,7 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
         let note = job.join().unwrap_or_else(|_| "Error exportando".into());
         app.toast(note, Tone::Ok);
     }
-    ui.label(
-        RichText::new(format!("{} · {}", t("Banco USB"), METEOR75_PRO.name))
-            .font(head(FONT_TITLE))
-            .color(TXT),
-    );
+    crate::menu::heading(ui, "Banco USB", METEOR75_PRO.name);
     egui::Frame::new()
         .fill(AMB_BG)
         .stroke(Stroke::new(1.0, AMB_LINE))
@@ -169,7 +165,7 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
         ui.ctx().request_repaint_after(Duration::from_millis(120));
     }
 
-    ports(app, ui, &s);
+    crate::menu::panel(ui, |ui| ports(app, ui, &s));
     if s.reading.status.is_none() && s.checks.is_empty() {
         if crate::preview_panel("failsafe") {
             failsafe_section(app, ui, &s);

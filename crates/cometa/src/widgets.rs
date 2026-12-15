@@ -3,7 +3,7 @@
 
 use egui::{
     Align2, Color32, CornerRadius, FontId, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind,
-    Ui, UiBuilder, Vec2,
+    Ui, Vec2,
 };
 
 use crate::theme::*;
@@ -37,12 +37,6 @@ pub enum State {
 
 /// (relleno, borde, texto, subtexto) por `Kind × State`. Es la única tabla de
 /// color de los botones: no hay literales en el pintor.
-/// Colores de un `Kind` en reposo, para pintar controles a mano.
-pub fn kind_colors(kind: Kind) -> (Color32, Color32, Color32) {
-    let (fill, line, fg, _) = look(kind, State::Rest);
-    (fill, line, fg)
-}
-
 fn look(kind: Kind, state: State) -> (Color32, Color32, Color32, Color32) {
     if state == State::Disabled {
         return (G0, G2, DIM, DIM);
@@ -50,15 +44,13 @@ fn look(kind: Kind, state: State) -> (Color32, Color32, Color32, Color32) {
     let pressed = state == State::Pressed;
     let hover = state == State::Hover;
     match kind {
-        // Primario: marfil con texto casi negro. El acento NO se usa aquí: si
-        // todo es champán, el champán deja de significar selección.
         Kind::Primary => {
             let fill = if pressed {
                 PRIMARY_PRESSED
             } else if hover {
                 PRIMARY_HOVER
             } else {
-                TXT
+                ACCENT
             };
             (fill, fill, INK, INK_MUT)
         }
@@ -104,7 +96,12 @@ fn look(kind: Kind, state: State) -> (Color32, Color32, Color32, Color32) {
             } else {
                 ACCENT_BG
             };
-            (fill, ACCENT, ACCENT, ACCENT)
+            (
+                if pressed || hover { fill } else { ICE_BG },
+                ICE_LINE,
+                ICE,
+                MUT,
+            )
         }
         Kind::Normal => {
             let fill = if pressed || hover { G4 } else { G3 };
@@ -177,8 +174,16 @@ pub fn touch_icon(
         radius,
         fill,
         Stroke::new(
-            if resp.has_focus() { 2.0 } else { 1.0 },
-            if resp.has_focus() { ACCENT } else { line },
+            if resp.has_focus() { 3.0 } else { 1.0 },
+            if resp.has_focus() {
+                if fill == ACCENT {
+                    INK
+                } else {
+                    ACCENT
+                }
+            } else {
+                line
+            },
         ),
         StrokeKind::Inside,
     );
@@ -199,8 +204,14 @@ pub fn touch_icon(
         painter.rect_filled(p_rect, CornerRadius::same(RADIUS_SM), bar);
     }
     // Título (admite «\n») y subtítulo, centrados y elipsados al ancho del botón.
+    let mut font_size = font_size;
+    let measure = |sz| painter.layout_no_wrap(text.into(), head(sz), fg).size().x;
+    let symbol = symbol.filter(|_| measure(font_size) + 35. <= rect.width());
+    while !text.contains('\n') && font_size > 12. && measure(font_size) > rect.width() - 10. {
+        font_size -= 0.5;
+    }
     let title_font = head(font_size);
-    let lines: Vec<&str> = text.split('\n').collect();
+    let mut lines: Vec<&str> = text.split('\n').collect();
     let line_h = ui
         .painter()
         .layout_no_wrap("Ag".into(), title_font.clone(), fg)
@@ -217,14 +228,39 @@ pub fn touch_icon(
     };
     let icon_w = if symbol.is_some() { 23.0 } else { 0.0 };
     let text_w = rect.width() - 12.0 - icon_w;
-    let total = line_h * lines.len() as f32 + sub_h;
+    let spacing = if sub.is_empty() {
+        0.
+    } else {
+        ((rect.height() - 42.) * 0.3).clamp(2., 8.)
+    };
+    if lines.len() == 1
+        && measure(font_size) > text_w
+        && line_h * 2. + sub_h + spacing <= rect.height() - 2.
+    {
+        // Preferir una segunda línea cuando el título traducido no cabe.
+        let width = |s: &str| {
+            painter
+                .layout_no_wrap(s.to_owned(), title_font.clone(), fg)
+                .size()
+                .x
+        };
+        if let Some((a, b)) = text
+            .match_indices(char::is_whitespace)
+            .map(|(i, _)| (text[..i].trim(), text[i..].trim()))
+            .filter(|(a, b)| width(a).max(width(b)) <= text_w)
+            .min_by_key(|(a, b)| (width(a) - width(b)).abs().round() as u32)
+        {
+            lines = vec![a, b];
+        }
+    }
+    let total = line_h * lines.len() as f32 + sub_h + spacing;
     let mut y = rect.center().y - total * 0.5;
     let center = rect.center().x + icon_w * 0.5;
     if let Some(name) = symbol {
         icon(
             &painter,
             name,
-            Pos2::new(rect.left() + 18.0, rect.center().y),
+            Pos2::new(center - measure(font_size) * 0.5 - 15., y + line_h * 0.5),
             18.0,
             fg,
         );
@@ -240,15 +276,20 @@ pub fn touch_icon(
         y += line_h;
     }
     if !sub.is_empty() {
+        y += spacing;
         painter.text(
-            Pos2::new(center, y + sub_h * 0.5),
+            Pos2::new(rect.center().x, y + sub_h * 0.5),
             Align2::CENTER_CENTER,
             elide(ui, sub, &sub_font, text_w),
             sub_font,
             subfg,
         );
     }
-    resp
+    if measure(font_size) > rect.width() - 10. {
+        resp.on_hover_text(text)
+    } else {
+        resp
+    }
 }
 
 /// Chip de estado: ancho según el texto, alto fijo, tono por significado.
@@ -296,92 +337,6 @@ pub fn paint_chip(
         StrokeKind::Inside,
     );
     painter.text(rect.center(), Align2::CENTER_CENTER, text, font.clone(), fg);
-}
-
-/// Una línea de navegación, con el atajo alineado a la derecha.
-pub fn nav_item(
-    ui: &mut Ui,
-    symbol: &str,
-    title: &str,
-    shortcut: &str,
-    selected: bool,
-) -> Response {
-    let title_localized = crate::i18n::render(title);
-    let title = title_localized.as_ref();
-    let (rect, resp) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), TAB_ITEM_H), Sense::click());
-    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, selected, title));
-    let p = ui.painter_at(rect);
-    let active = resp.hovered() || resp.has_focus();
-    let fg = if selected || active { TXT } else { MUT };
-    let bg = if resp.is_pointer_button_down_on() || selected {
-        G4
-    } else if active {
-        G3
-    } else {
-        Color32::TRANSPARENT
-    };
-    p.rect_filled(rect, CornerRadius::same(RADIUS), bg);
-    if selected {
-        let marker = Rect::from_center_size(
-            rect.left_center() + Vec2::new(1.5, 0.0),
-            Vec2::new(3.0, 20.0),
-        );
-        p.rect_filled(marker, CornerRadius::same(RADIUS_SM), GRN);
-    }
-    if resp.has_focus() {
-        p.rect_stroke(
-            rect,
-            CornerRadius::same(RADIUS),
-            Stroke::new(1.0, ACCENT),
-            StrokeKind::Inside,
-        );
-    }
-    icon(
-        &p,
-        symbol,
-        rect.left_center() + Vec2::new(20.0, 0.0),
-        18.0,
-        if selected { GRN } else { fg },
-    );
-    // El título se elide contra el ancho del atajo: una etiqueta larga de DE/RU
-    // nunca entra en zona del atajo «F5».
-    let shortcut_w = p
-        .layout_no_wrap(shortcut.to_string(), mono(FONT_LABEL), MUT)
-        .size()
-        .x;
-    let title_max = (rect.width() - 37.0 - shortcut_w - 24.0).max(24.0);
-    let key_rect = Rect::from_center_size(
-        rect.right_center() - Vec2::new(12. + shortcut_w / 2., 0.),
-        Vec2::new(shortcut_w + 10., 19.),
-    );
-    p.rect(
-        key_rect,
-        CornerRadius::same(RADIUS),
-        if selected { G3 } else { G0 },
-        Stroke::new(1., if selected { EDGE } else { G2 }),
-        StrokeKind::Inside,
-    );
-    let font = if selected {
-        head(FONT_BODY)
-    } else {
-        medium(FONT_BODY)
-    };
-    p.text(
-        rect.left_center() + Vec2::new(37.0, 0.0),
-        Align2::LEFT_CENTER,
-        elide(ui, title, &font, title_max),
-        font,
-        fg,
-    );
-    p.text(
-        key_rect.center(),
-        Align2::CENTER_CENTER,
-        shortcut,
-        mono(FONT_LABEL),
-        if selected { TXT } else { DIM },
-    );
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// Fila de datos: sin esto, `horizontal_wrapped` arranca con la altura táctil
@@ -810,6 +765,9 @@ pub fn segmented_sized<T: Copy + PartialEq>(
 
 /// Icono de trazo vectorial centrado, en la rejilla de 24 del diseño C2.
 pub fn icon(painter: &egui::Painter, name: &str, center: Pos2, size: f32, color: Color32) {
+    if crate::brand::glyph(painter, name, center, size, color) {
+        return;
+    }
     let k = size / 24.0;
     let lw = (2.0 * k).max(1.2);
     let p = |x: f32, y: f32| Pos2::new(center.x + (x - 12.0) * k, center.y + (y - 12.0) * k);
@@ -1272,200 +1230,8 @@ pub fn brand(painter: &egui::Painter, name: &str, center: Pos2, size: f32, color
     }
 }
 
-/// Marca de Cometa: cometa facetada en marfil y champán.
 pub fn logo(painter: &egui::Painter, center: Pos2, size: f32) {
-    // Cometa de cuatro facetas con silueta más afilada y cola de dos trazos.
-    // A 26 px el logo anterior era una mancha: ahora la faceta de luz es casi
-    // blanca, la de sombra casi negra, y el perfil lleva un borde fino para que
-    // el contorno se lea aunque el tamaño sea diminuto.
-    let s = size / 2.0;
-    let c = center;
-    // Silueta: punta arriba a la derecha, quilla abajo, ala izquierda corta.
-    let top = c + Vec2::new(1.35 * s, -s);
-    let right = c + Vec2::new(0.95 * s, -0.10 * s);
-    let bottom = c + Vec2::new(-0.10 * s, 1.0 * s);
-    let left = c + Vec2::new(-s, -0.10 * s);
-    let cross = c + Vec2::new(0.05 * s, -0.18 * s);
-
-    let edge = Stroke::new((size / 26.0).max(0.7), G0);
-    for (pts, fill) in [
-        (vec![top, left, cross], ACCENT),           // luz: blanco pleno
-        (vec![top, right, cross], TXT),             // segundo plano: blanco roto
-        (vec![left, bottom, cross], LOGO_SHADE_1),  // sombra media
-        (vec![right, bottom, cross], LOGO_SHADE_2), // sombra profunda
-    ] {
-        painter.add(Shape::convex_polygon(pts, fill, edge));
-    }
-
-    // La cola queda dentro del símbolo, incluso a escala de icono.
-    let tail = [(-0.15, 0.87), (-0.58, 0.82), (-0.79, 1.11), (-1.20, 1.06)];
-    let points = tail.map(|(x, y)| c + Vec2::new(x, y) * s);
-    painter.add(Shape::line(
-        points.to_vec(),
-        Stroke::new((size * 0.055).max(1.1), MUT),
-    ));
-}
-
-/// Pestañas subordinadas de la cabecera (estilo `Tab::Settings`): etiquetas
-/// medidas y repartidas por el ancho disponible. Si no caben en una línea se
-/// envuelven con elipsis y tooltip, y en ventanas muy estrechas van en una
-/// barra fina con scroll lateral: ninguna pestaña se recorta ni colisiona ni
-/// a 960×600 en alemán o ruso.
-pub fn sub_tabs<T: Copy + PartialEq>(ui: &mut Ui, items: &[(&str, T)], active: T) -> Option<T> {
-    let width = ui.available_width();
-    let narrow = width < items.len() as f32 * 96.0;
-    let mut picked = None;
-    let mut draw = |ui: &mut Ui, spread: bool, width: f32| {
-        // Mide todas las etiquetas primero; el sobrante se reparte si hay sitio.
-        let fonts: Vec<FontId> = items
-            .iter()
-            .map(|(_, value)| {
-                if *value == active {
-                    head(FONT_BODY)
-                } else {
-                    medium(FONT_BODY)
-                }
-            })
-            .collect();
-        let natural: Vec<f32> = items
-            .iter()
-            .enumerate()
-            .map(|(i, (label, _))| {
-                let text = crate::i18n::t(label).to_string();
-                ui.painter()
-                    .layout_no_wrap(text, fonts[i].clone(), TXT)
-                    .size()
-                    .x
-                    + 24.0
-            })
-            .collect();
-        let sum: f32 = natural.iter().sum::<f32>() + SPACE_1 * items.len().saturating_sub(1) as f32;
-        let share = if spread && !items.is_empty() {
-            ((width - sum) / items.len() as f32).max(0.0)
-        } else {
-            0.0
-        };
-        ui.spacing_mut().item_spacing.x = SPACE_1;
-        let start_y = ui.cursor().min.y;
-        let mut x = ui.cursor().min.x;
-        for (i, (label, value)) in items.iter().enumerate() {
-            // Mínimo táctil por pestaña cuando hay holgura; apretado, cada una
-            // guarda al menos su texto.
-            let w = if spread {
-                if sum > width {
-                    ((width - SPACE_1 * items.len().saturating_sub(1) as f32) / items.len() as f32)
-                        .max(1.)
-                } else {
-                    natural[i] + share
-                }
-            } else {
-                natural[i]
-            };
-            let selected = *value == active;
-            let text = crate::i18n::t(label);
-            // allocate_exact_size apila en vertical dentro de un scope de ancho
-            // fijo; colocamos el rect a mano para que queden en FILA.
-            let rect = Rect::from_min_size(Pos2::new(x, start_y), Vec2::new(w, CONTROL_H_SM));
-            let resp = ui.allocate_rect(rect, Sense::click());
-            x += w + SPACE_1;
-            resp.widget_info(|| {
-                egui::WidgetInfo::selected(egui::Role::Tab, ui.is_enabled(), selected, text)
-            });
-            let hovered = resp.hovered();
-            let focused = resp.has_focus();
-            let clicked = resp.clicked();
-            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-            let p = ui.painter_at(rect);
-            if hovered || focused {
-                p.rect_filled(rect.shrink(2.), CornerRadius::same(RADIUS), G4);
-            }
-            let glyph = match *label {
-                "Historial" => "clock",
-                "Mapa" => "globe",
-                "Reproductor" => "play",
-                "Gráficas" => "replay",
-                "En directo" => "vision",
-                "Tienda de modelos" => "layers",
-                "Vuelo" => "plane",
-                "Seguridad" => "lock",
-                "Vídeo" => "camera",
-                "Práctica" => "pad",
-                "Enlaces" => "link",
-                "Atajos" => "menu",
-                "Sistema" => "settings",
-                _ => "",
-            };
-            let ink = if selected || focused { TXT } else { MUT };
-            let fits = natural[i] + 15. < w && !glyph.is_empty();
-            let lead = if fits { 23. } else { 0. };
-            let shown = elide(ui, text, &fonts[i], (w - lead - 12.).max(12.));
-            let tooltip = shown != text;
-            let block = natural[i] - 24. + lead;
-            if fits {
-                icon(
-                    &p,
-                    glyph,
-                    rect.center() - Vec2::new(block * 0.5 - 8., 0.),
-                    16.,
-                    if selected { GRN } else { MUT },
-                );
-            }
-            p.text(
-                rect.center() + Vec2::new(lead * 0.5, 0.),
-                Align2::CENTER_CENTER,
-                shown,
-                fonts[i].clone(),
-                ink,
-            );
-            let base = rect.bottom() - 1.;
-            p.hline(
-                rect.left()..=rect.right() + SPACE_1,
-                base,
-                Stroke::new(1., G2),
-            );
-            if selected {
-                let half = ((block + 20.) * 0.5).min(w * 0.5);
-                p.hline(
-                    (rect.center().x - half)..=(rect.center().x + half),
-                    base,
-                    Stroke::new(2., GRN),
-                );
-            }
-            let resp = if tooltip {
-                resp.on_hover_text(text)
-            } else {
-                resp
-            };
-            let _ = resp;
-            if clicked && !selected {
-                picked = Some(*value);
-            }
-        }
-    };
-    if narrow {
-        // Barra fina con scroll lateral: cada pestaña guarda su ancho natural.
-        egui::ScrollArea::horizontal()
-            .id_salt("sub_tabs_scroll")
-            .auto_shrink([false, true])
-            .show(ui, |ui| {
-                ui.spacing_mut().interact_size.y = CONTROL_H_SM;
-                draw(ui, false, items.len() as f32 * 96.0);
-            });
-    } else {
-        ui.scope_builder(
-            UiBuilder::new().max_rect(Rect::from_min_size(
-                ui.cursor().min,
-                Vec2::new(width, CONTROL_H_SM),
-            )),
-            |ui| {
-                ui.set_width(width);
-                ui.spacing_mut().interact_size.y = CONTROL_H_SM;
-                draw(ui, true, width);
-            },
-        );
-    }
-    ui.add_space(SPACE_1);
-    picked
+    crate::brand::small(painter, Rect::from_center_size(center, Vec2::splat(size)));
 }
 
 /// Botón compacto tipo «píldora». Mismo `Kind`/`State` que el resto, altura

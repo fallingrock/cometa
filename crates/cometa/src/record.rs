@@ -560,8 +560,13 @@ struct Painter<'a> {
     h: i32,
     font: &'a FontRef<'static>,
 }
-const MINT: [u8; 3] = [157, 237, 204];
-const GOLD: [u8; 3] = [255, 186, 81];
+const fn rgb([r, g, b, _]: [u8; 4]) -> [u8; 3] {
+    [r, g, b]
+}
+const MINT: [u8; 3] = rgb(crate::grafito::role::SUCCESS);
+const ICE: [u8; 3] = rgb(crate::grafito::role::INFO);
+const TEXT: [u8; 3] = rgb(crate::grafito::role::TEXT);
+const INK: [u8; 3] = rgb(crate::grafito::role::CHROME);
 impl Painter<'_> {
     fn dot(&mut self, x: i32, y: i32, color: [u8; 3]) {
         if x >= 0 && y >= 0 && x < self.w && y < self.h {
@@ -573,11 +578,13 @@ impl Painter<'_> {
         let px = (self.h as f32 / 36.).clamp(12., 32.);
         let font = self.font.as_scaled(px);
         let width = (text.chars().count() as f32 * font.h_advance(font.glyph_id('M'))) as i32;
-        let left = (x - width / 2).clamp(4, (self.w - width - 5).max(4));
-        let top = (y - px as i32 / 2).clamp(3, (self.h - px as i32 - 4).max(3));
+        // Preserve the outer eight pixels on small captures too. The label
+        // backing and 4:2:0 bleed otherwise reach the first block of the image.
+        let left = (x - width / 2).clamp(12, (self.w - width - 12).max(12));
+        let top = (y - px as i32 / 2).clamp(10, (self.h - px as i32 - 10).max(10));
         for y in top - 2..top + px as i32 + 2 {
             for x in left - 4..left + width + 4 {
-                self.dot(x, y, [10, 15, 14]);
+                self.dot(x, y, INK);
             }
         }
         let mut cursor = left as f32;
@@ -602,7 +609,7 @@ impl Painter<'_> {
         let w = self.w;
         let h = self.h;
         for mark in &d.marks {
-            let color = if mark.confirmed { GOLD } else { MINT };
+            let color = if mark.confirmed { MINT } else { ICE };
             let [x, y, u, v] = mark.xyxy.map(|n| n as i32);
             for i in x.max(0)..u.min(w) {
                 self.dot(i, y, color);
@@ -616,7 +623,7 @@ impl Painter<'_> {
         // Paint labels after every outline so adjacent boxes don't cross the text.
         let margin = (h / 36).clamp(12, 32);
         for mark in &d.marks {
-            let color = if mark.confirmed { GOLD } else { MINT };
+            let color = if mark.confirmed { MINT } else { ICE };
             let [x, y, u, v] = mark.xyxy.map(|n| n as i32);
             let above = y - margin;
             let label_y = if above < h / 9 && v + margin < h {
@@ -627,7 +634,12 @@ impl Painter<'_> {
             self.label(
                 x + (u - x) / 2,
                 label_y,
-                &format!("{} {:.0}%", mark.label, mark.confidence * 100.),
+                &format!(
+                    "{}{} {:.0}%",
+                    if mark.confirmed { "+ " } else { "" },
+                    mark.label,
+                    mark.confidence * 100.
+                ),
                 color,
             );
         }
@@ -675,7 +687,7 @@ impl Painter<'_> {
                 d.pts_ms / 60000,
                 d.pts_ms / 1000 % 60
             ),
-            GOLD,
+            TEXT,
         );
     }
 }

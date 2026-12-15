@@ -4,21 +4,23 @@
 
 Cometa follows your system language at startup and uses English if that language is unavailable. To save a different language, open **F7 → System → Language** or use the selector at the bottom of the **M** menu. Choose **System** to follow your device again.
 
-Some screenshots show an earlier Spanish interface. Follow the key assignments below. The [field guide](../field-preview.md) covers the viewer and cockpit views, the model store, offline maps and the minimap.
+This guide covers the local Grafito redesign. The screenshots show the Spanish interface. The [field guide](../field-preview.md) covers the viewer and cockpit views, the model store, offline maps and the minimap.
 
 ## Flight deck
 
-**Connect** starts the Bluetooth and Wi-Fi connection. Choose **Other links** (F1) for manual setup, serial links and the status of each integration. Check [drone compatibility](../COMPATIBILITY.md) before choosing a connection.
+**Connect drone** starts the Bluetooth and Wi-Fi connection. Choose **Other links** (F1) for manual setup, serial links and the status of each integration. Check [drone compatibility](../COMPATIBILITY.md) before choosing a connection.
 
-![Cometa at startup with the two connection options and no telemetry](../img/inicio.jpg)
+![Cometa at startup with the two connection options and no telemetry](../img/grafito/inicio.webp)
 
-The top bar shows the link, flight time, GPS, mode, control state and battery. Select the link to inspect its status. The **Flight** and **Camera** rails flank the camera feed. Landing controls stay in place when a message in the left rail needs scrolling. Flight alerts remain visible above the menu.
+Select the source to inspect the connection or the clock to open the log. **Autopilot** opens an offline example. The right side shows telemetry age, battery and the menu. Select the Cometa name to leave the simulator. With an active link the same control opens Connection and keeps the link open.
+
+The **Flight** and **Camera** rails flank the camera feed. Flight mode is on the left. The landing controls stay in place when a message in that rail needs scrolling. Flight alerts remain visible above the menu.
 
 **Blocky or frozen video.** A console message such as `Could not find ref with POC` means the HEVC decoder is missing a reference picture. Cometa requests a new keyframe and skips damaged pictures while recovering. Wait for a stable, moving feed before takeoff. Press **K** to request another keyframe. If the problem recurs, save the diagnostic summary from **F3**. Avoid sharing raw logs because they may include private data.
 
-The bottom strip pairs each reading with its unit and shows a dash for missing values. **GPS · HOME** indicates that the home point is set. The example below uses simulated telemetry and an AI-generated landscape.
+The bottom strip pairs each reading with its unit and shows a dash for missing values. **GPS · HOME** indicates that the home point is set. The example uses simulated telemetry, IGN aerial imagery and a 3D terrain model.
 
-![Simulated camera feed, heading, artificial horizon and telemetry](../img/hud.jpg)
+![Simulated camera feed, heading, artificial horizon and telemetry](../img/grafito/cabina.webp)
 
 | Key | Panel or action |
 |---|---|
@@ -35,6 +37,8 @@ The bottom strip pairs each reading with its unit and shows a dash for missing v
 | **P** / **R** | Photo / start or stop recording when supported |
 | **F8** | Switch between the Viewer and the Cockpit; the viewer shows video with a configurable HUD and minimap |
 | **F9** | Start or end the offline field demo |
+| **F10** | Open the Autopilot example |
+| **Shift+E** | Open the local streaming rehearsal |
 | **F11** | Toggle fullscreen |
 
 For connection controls, gamepad mappings and flight commands, see the [detailed controls reference](../uso.md) and [safety guide](first-session.md).
@@ -51,9 +55,11 @@ Open **Settings** (F7). Type one or more words to search all categories, in any 
 | **Practice** | Simulator, controls and graphics quality |
 | **Links** | ELRS serial link and HDMI capture |
 | **Shortcuts** | Keyboard, D-pad and session actions |
+| **Autopilot** | Simulated mission, voice and language, tracking, memory and limits |
+| **Streaming** | Local RTMP and RTMPS rehearsal |
 | **System** | Updates, version, diagnostics, release notes and licenses |
 
-![Settings showing flight profiles and stick response controls](../img/ajustes.jpg)
+![Settings showing flight profiles and stick response controls](../img/grafito/ajustes.webp)
 
 The **Links** page scans for serial ports and capture devices in the background. Choose the module’s port if more than one appears. Select **Scan** after plugging in a device to refresh the list. In an ELRS session, the flight deck displays the fixed control state and offers a shortcut to external video. See the [limits of experimental links](../COMPATIBILITY.md#experimental-links-and-video-inputs).
 
@@ -63,6 +69,14 @@ The **Links** page scans for serial ports and capture devices in the background.
 
 With several controllers connected, choose the one that flies with **USE THIS ONE**; the new one waits for centered sticks before it takes over. To fly with a gamepad Cometa does not recognise, or with an EdgeTX or Radiomaster radio in USB joystick mode, press **SET UP**. The wizard asks you to move both sticks to their limits, push each stick in the direction it names and press the button or flip the switch for each action, then saves the mapping for that controller in `mandos.json`. A radio throttle without a spring holds altitude at mid-travel; after the radio connects, Cometa does not know where that throttle sits until it moves, so until then it acts as if no controller were connected. **DELETE PROFILE** returns to the standard mapping. Neither the mapping nor the active controller can change while a drone is connected.
 
+## Try the simulator
+
+Use **F9** to start a local session and **F8** for the viewer. In **Settings → Video**, drag an indicator or focus it with Tab and move it with the arrow keys. Hold Shift for one-point steps. **Shortcuts** and **System** include the manual.
+
+**F10** opens five panels for an example counting task. Their settings remain in memory for the current session. The example uses fixed data. The DJI Neo remains under manual control.
+
+**Shift+E** opens a rehearsal. Use a fictitious server such as `rtmps://directo.example/live` and a separate dummy key. Choose the output, resolution and bitrate, then check the format. Start the simulator before rehearsing a stream. Try an interruption and reconnect. Stopping requires confirmation. Esc cancels that confirmation. Leaving the panel discards the destination and key. No video leaves the computer. REC remains independent.
+
 ## Record and review
 
 Where the link supports it, **Record** starts HEVC recording and **Stop** ends it. Cometa remuxes the recording to MP4. **Photo** saves a still. To capture telemetry, enable **CSV telemetry** in **Settings › Video**. If the flight list is empty, **Configure CSV** takes you there.
@@ -71,11 +85,11 @@ With an HDMI input, **R** or controller **X** captures clean and annotated video
 
 **F4 → Missions** shows session history, photographs, HiDPI offline vector maps (up to **House · z15** for the visible area), 1K–8K stitched WMS orthophotos (JPEG/PNG, exportable and deletable from **Saved maps**), and local PDF (with sharpest WMS or offline vector fallback) and GeoJSON exports. You can download the whole of Spain or the visible area for use without a connection. [Coverage and data locations](../field-preview.md#review-a-mission-offline).
 
-In **Saved maps**, export a sheet as PNG or JPEG. The preview adapts to your GPU. The file keeps the original resolution. Keep the image, its matching world file (`.pgw` for PNG or `.jgw` for JPEG) and the `.prj` file together when importing them into a GIS.
+Switch layers directly on the map. Press **Shift+M** to open Map Studio and **Esc** to return. History, Player and Charts share the selected mission. In **Saved maps**, export a sheet as PNG or JPEG. The preview adapts to your GPU. The file keeps the original resolution. Keep the image, its matching world file (`.pgw` for PNG or `.jgw` for JPEG) and the `.prj` file together when importing them into a GIS.
 
-Download the [example log](../examples/oaks.csv?raw=true) and choose **F4 → Missions → Charts → Open CSV…**. Click the spike at **03:14**. The aircraft is at 26.8 m with 74% battery. The last telemetry sample is 74 ms old. Video latency is a separate measurement. Missing readings leave gaps.
+Download the [example log](../examples/oaks.csv?raw=true) and choose **F4 → Missions → History → Open CSV…**. Open **Charts**. Click the spike at **03:14**. The aircraft is at 26.8 m with 74% battery. The last telemetry sample is 74 ms old. Video latency is a separate measurement. Missing readings leave gaps.
 
-![Charts at the same instant in a 4 minute 32 second session](../img/readme/charts-en.webp)
+![Charts at the same instant in a 4 minute 32 second session](../img/grafito/charts.webp)
 
 Choose **Player** for the selected session. Where available, switch between the clean image and the HUD. A gap between clips clears the picture. Older recordings without per-frame times show an approximate alignment. The example log includes telemetry only. [Review a recorded flight](../flight-review.md) to compare tracks, find missing readings and export SRT or JSON.
 

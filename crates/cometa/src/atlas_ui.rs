@@ -120,7 +120,7 @@ pub struct Center {
     cleared: bool,
     pub selection: u64,
     pub cursor_s: f64,
-    pub charts: crate::menu::Charts,
+    pub charts: crate::missions_ui::charts::Charts,
 }
 impl Center {
     pub fn new() -> Self {
@@ -181,6 +181,20 @@ impl Center {
         }
     }
 
+    /// Reopen the studio over the layer and viewport selected in Missions.
+    pub(crate) fn open_studio(&self, studio: &mut crate::map_studio::MapStudio) {
+        use crate::map_studio::{BaseStyle, StudioMode};
+        studio.base_style = match self.map.sheet.as_ref().map(|(s, _)| s.layer) {
+            Some(Layer::Satellite) => BaseStyle::Satellite,
+            Some(Layer::Aerial) => BaseStyle::Aerial,
+            Some(Layer::Topo) => BaseStyle::Topo,
+            None if self.map.bundled_aerial => BaseStyle::Aerial,
+            _ => BaseStyle::Vector,
+        };
+        studio.show_mosaic = true;
+        studio.open_with(StudioMode::Explore);
+    }
+
     pub fn clear_selection(&mut self) {
         self.following = false;
         self.chosen = None;
@@ -219,6 +233,10 @@ impl Center {
     pub fn select_csv(&mut self, path: &Path) {
         self.page = Page::Charts;
         self.read_csv(path.to_owned(), None);
+        if crate::preview_panel("samples") {
+            self.charts.table = true;
+            self.charts.reveal = true;
+        }
     }
     pub fn choose(&mut self, m: Arc<Mission>) {
         if let Some(path) = &m.csv_path {
@@ -287,6 +305,12 @@ impl Center {
             Ok((m, thumbs, review, moved))
         }));
     }
+    pub(crate) fn poll_selection(&mut self, ctx: &egui::Context) {
+        if self.selecting.is_some() {
+            self.poll(ctx);
+        }
+    }
+
     fn poll(&mut self, ctx: &egui::Context) {
         self.map.preview_limit = preview_limit(ctx);
         if self.refresh && self.loading.is_none() {
@@ -474,8 +498,7 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) -> bool {
                 app.revisions.bump_maps();
             }
             if open_studio {
-                app.map_studio
-                    .open_with(crate::map_studio::StudioMode::Explore);
+                center.open_studio(&mut app.map_studio);
             }
             true
         }
@@ -495,6 +518,8 @@ pub struct Map {
     pub center: Point,
     pub frame_track: bool,
     pub span: f64,
+    pub(crate) ortho: crate::map_studio::bundled::Ortho,
+    bundled_aerial: bool,
     sheet: Option<(Sheet, TextureHandle)>,
     cache: Vec<Sheet>,
     layer: Layer,
@@ -537,6 +562,8 @@ impl Map {
             center: offline::spain().center(),
             frame_track: false,
             span: 2_350_000.,
+            ortho: Default::default(),
+            bundled_aerial: false,
             sheet: None,
             cache,
             layer,
@@ -602,6 +629,7 @@ impl Map {
             tx.cancel();
         }
         self.sheet = None;
+        self.bundled_aerial = false;
         self.error.clear();
     }
     pub fn fit(&mut self, m: &Mission) {
@@ -610,6 +638,8 @@ impl Map {
         self.frame_track = true;
         if let Some((lo, hi)) = report::bounds(m) {
             self.center = [(lo[0] + hi[0]) / 2., (lo[1] + hi[1]) / 2.];
+            self.span = track_span(lo, hi, Vec2::new(960., 600.));
+            self.bundled_aerial = crate::map_studio::bundled::covers(self.center);
             self.location = None;
             if let Some(s) = self
                 .cache
@@ -756,33 +786,24 @@ impl Map {
             if let Some(area) = self.offline.toolbar(ui) {
                 self.go(area);
             }
-            for (name, factor) in [("−", 1.65), ("+", 1. / 1.65)] {
-                if widgets::toolbar_button(ui, name, Kind::Normal, true).clicked() {
-                    self.frame_track = false;
-                    self.frame_area = None;
-                    self.span *= factor;
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if widgets::toolbar_button(ui, "Pantalla completa", Kind::Primary, true).clicked() {
+                    open_studio = true;
                 }
-            }
-            if let Some(m) = m.filter(|m| report::bounds(m).is_some()) {
-                if widgets::toolbar_button(ui, "Encuadrar ruta", Kind::Normal, true).clicked() {
-                    self.fit(m);
-                }
-            }
-            if let Some(cursor) = cursor {
-                if cursor.center_button(ui) {
-                    self.center_on(cursor);
-                }
-            }
-            ui.separator();
+            });
+        });
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = TOUCH_MIN;
+            ui.spacing_mut().item_spacing.x = SPACE_1;
             // Selector directo de vista sin salir del mapa (Cartografía / Regional / Ortofoto / Topo).
-            let vector_active = self.sheet.is_none();
+            let vector_active = self.sheet.is_none() && !self.bundled_aerial;
             if widgets::pill_button(
                 ui,
                 "Mapa",
                 if vector_active {
                     Kind::Selected
                 } else {
-                    Kind::Normal
+                    Kind::Ghost
                 },
                 true,
             )
@@ -795,11 +816,12 @@ impl Map {
                 ("Ortofoto", Layer::Aerial),
                 ("Topo", Layer::Topo),
             ] {
-                let active = self.sheet.as_ref().is_some_and(|(s, _)| s.layer == layer);
+                let active = self.sheet.as_ref().is_some_and(|(s, _)| s.layer == layer)
+                    || (self.bundled_aerial && layer == Layer::Aerial);
                 if widgets::pill_button(
                     ui,
                     lbl,
-                    if active { Kind::Selected } else { Kind::Normal },
+                    if active { Kind::Selected } else { Kind::Ghost },
                     true,
                 )
                 .clicked()
@@ -813,6 +835,13 @@ impl Map {
                         .cloned()
                     {
                         self.load(hit, false);
+                    } else if layer == Layer::Aerial
+                        && crate::map_studio::bundled::covers(self.center)
+                    {
+                        self.clear_sheet();
+                        self.bundled_aerial = true;
+                        self.frame_area = None;
+                        self.span = self.span.min(980.);
                     } else {
                         if self.span > layer.max_span() {
                             self.span = layer.span();
@@ -826,6 +855,24 @@ impl Map {
                         );
                         self.load(s, true);
                     }
+                }
+            }
+            ui.separator();
+            for (name, factor) in [("−", 1.65), ("+", 1. / 1.65)] {
+                if widgets::toolbar_button(ui, name, Kind::Ghost, true).clicked() {
+                    self.frame_track = false;
+                    self.frame_area = None;
+                    self.span *= factor;
+                }
+            }
+            if let Some(m) = m.filter(|m| report::bounds(m).is_some()) {
+                if widgets::toolbar_button(ui, "Encuadrar ruta", Kind::Ghost, true).clicked() {
+                    self.fit(m);
+                }
+            }
+            if let Some(cursor) = cursor {
+                if cursor.center_button(ui) {
+                    self.center_on(cursor);
                 }
             }
             if !self.marks.is_empty()
@@ -844,9 +891,6 @@ impl Map {
                     side,
                     side,
                 ));
-            }
-            if widgets::toolbar_button(ui, "Pantalla completa", Kind::Primary, true).clicked() {
-                open_studio = true;
             }
         });
         open_studio
@@ -1113,6 +1157,38 @@ impl Map {
     fn center_lat_cos(&self) -> f64 {
         atlas::unproject(self.center)[0].to_radians().cos()
     }
+    /// Fitting a thumbnail must not change the pan/zoom the user left in Map.
+    pub(crate) fn thumbnail(
+        &mut self,
+        ui: &mut Ui,
+        m: &Mission,
+        height: f32,
+        at: Option<f64>,
+    ) -> egui::Response {
+        let before = (self.center, self.span);
+        let response = self.draw(ui, Some(m), height, false);
+        if let Some(elapsed) = at {
+            let mut reading = m.reading_at(elapsed).unwrap_or_default();
+            reading.sanitize();
+            if let Some(point) = reading.gps {
+                ReplayCursor {
+                    projected: atlas::project(point),
+                    elapsed,
+                }
+                .paint(
+                    &ui.painter_at(response.rect),
+                    response.rect,
+                    self.center,
+                    self.span,
+                );
+            }
+        }
+        (self.center, self.span) = before;
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, true, t("Abrir en Mapa"))
+        });
+        response
+    }
     pub fn draw(
         &mut self,
         ui: &mut Ui,
@@ -1142,6 +1218,10 @@ impl Map {
         }
         self.span = self.span.clamp(40., WORLD);
         if interactive {
+            if crate::map_studio::controls::navigate(&response, &mut self.center, &mut self.span) {
+                self.frame_track = false;
+                self.frame_area = None;
+            }
             let delta = response.drag_delta() * (self.span as f32 / r.width());
             if delta != Vec2::ZERO {
                 self.frame_track = false;
@@ -1190,8 +1270,12 @@ impl Map {
             width: r.width().round().clamp(1., 4096.) as u32,
             height: r.height().round().max(1.) as u32,
         };
+        let bundled = self.sheet.is_none()
+            && (!interactive || self.bundled_aerial)
+            && crate::map_studio::bundled::covers(self.center);
         self.offline
-            .paint(ui, r, view, &screen, self.sheet.is_none());
+            .paint(ui, r, view, &screen, self.sheet.is_none() && !bundled);
+        let ortho = bundled && self.ortho.paint(&painter, r, self.center, self.span);
         if let Some((sheet, tex)) = &self.sheet {
             let area = Rect::from_center_size(
                 screen(sheet.center),
@@ -1251,7 +1335,7 @@ impl Map {
                         && r.contains(p)
                         && ui
                             .interact(
-                                Rect::from_center_size(p, Vec2::splat(22.)),
+                                Rect::from_center_size(p, Vec2::splat(TOUCH_MIN)),
                                 ui.scope_id().with(&photo.path),
                                 Sense::click(),
                             )
@@ -1263,8 +1347,8 @@ impl Map {
                 }
             }
         }
-        paint_marks(ui, &painter, r, &self.marks, screen);
         if interactive {
+            paint_marks(ui, &painter, r, &self.marks, screen);
             let c = r.center();
             for color in [G0, TXT] {
                 painter.circle_stroke(
@@ -1294,20 +1378,33 @@ impl Map {
             (
                 r.left_bottom() + Vec2::new(8., -8.),
                 Align2::LEFT_BOTTOM,
-                self.sheet
-                    .as_ref()
-                    .map(|(s, _)| s.layer.credit())
-                    .unwrap_or_else(|| self.offline.credit()),
+                if ortho {
+                    Layer::Aerial.credit()
+                } else {
+                    self.sheet
+                        .as_ref()
+                        .map(|(s, _)| s.layer.credit())
+                        .unwrap_or_else(|| self.offline.credit())
+                },
             ),
         ] {
+            if !interactive && align == Align2::LEFT_TOP {
+                continue;
+            }
             let galley = painter.layout_no_wrap(text.into(), mono(FONT_LABEL), TXT);
             let area = align.anchor_size(pt, galley.size() + Vec2::new(16., 10.));
             painter.rect_filled(area, 4., egui::Color32::from_black_alpha(205));
             painter.galley(area.min + Vec2::new(8., 5.), galley, TXT);
         }
         if interactive {
+            if response.has_focus() {
+                crate::map_studio::controls::focus(&painter, r);
+            }
             response
         } else {
+            if response.has_focus() {
+                painter.rect_stroke(r, 0., Stroke::new(2., ICE), egui::StrokeKind::Inside);
+            }
             response.on_hover_cursor(egui::CursorIcon::PointingHand)
         }
     }
@@ -1327,7 +1424,7 @@ fn responsive_map_height(avail_width: f32, avail_height: f32, wms_open: bool) ->
     let max_h = if wms_open {
         (avail_height * 0.34).clamp(195., 420.)
     } else {
-        (avail_height - 112.).clamp(195., 1080.)
+        (avail_height - if avail_width < 800. { 128. } else { 112. }).clamp(195., 1080.)
     };
     (avail_width * 0.65).clamp(195., max_h)
 }

@@ -29,6 +29,9 @@ pub struct Library {
     installed: Vec<Installed>,
     job: Option<Job>,
     pub open: bool,
+    pub examples_open: bool,
+    pub detail: Option<String>,
+    query: String,
     pictures: HashMap<String, egui::TextureHandle>,
     transfer: Arc<Transfer>,
     /// Card waiting for the job, and whether it downloads or only verifies.
@@ -126,6 +129,9 @@ impl Library {
             installed: library::inventory(&detect::manifest::models_dir()),
             job: None,
             open: crate::preview_panel("store"),
+            examples_open: false,
+            detail: None,
+            query: String::new(),
             pictures: Default::default(),
             transfer: Default::default(),
             pending: None,
@@ -526,6 +532,90 @@ fn demo_frame(bytes: &'static [u8]) -> Result<Arc<RgbFrame>, String> {
     }))
 }
 
+fn picture(ui: &Ui, lib: &mut Library, id: &str, bytes: &[u8]) -> egui::TextureHandle {
+    lib.pictures
+        .entry(id.into())
+        .or_insert_with(|| {
+            let rgb = image::load_from_memory(bytes)
+                .expect("catalogue image")
+                .into_rgb8();
+            ui.ctx().load_texture(
+                id,
+                egui::ColorImage::from_rgb([rgb.width() as usize, rgb.height() as usize], &rgb),
+                egui::TextureOptions::LINEAR,
+            )
+        })
+        .clone()
+}
+
+pub fn gallery(app: &mut CometaApp, ui: &mut Ui) {
+    crate::menu::heading(
+        ui,
+        "Ejemplos",
+        "Imágenes de ejemplo. No son resultados de detección.",
+    );
+    for row in library::SOURCES.chunks(2) {
+        ui.columns(2, |cols| {
+            for (ui, &id) in cols.iter_mut().zip(row) {
+                let (title, description, bytes) = examples(id);
+                let image = picture(ui, &mut app.library, id, bytes);
+                crate::menu::panel(ui, |ui| {
+                    let width = ui.available_width();
+                    let h = (width / image.aspect_ratio()).min(198.);
+                    let (r, _) = ui.allocate_exact_size(Vec2::new(width, h), egui::Sense::hover());
+                    let thumb =
+                        Rect::from_center_size(r.center(), Vec2::new(h * image.aspect_ratio(), h));
+                    ui.painter_at(r).image(
+                        image.id(),
+                        thumb,
+                        Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
+                        TXT,
+                    );
+                    ui.label(RichText::new(t(title)).font(head(FONT_BAR)).color(TXT));
+                    ui.label(
+                        RichText::new(t(description))
+                            .font(proportional(FONT_BODY))
+                            .color(MUT),
+                    );
+                    if widgets::pill_button(
+                        ui,
+                        "Ver opciones",
+                        Kind::Normal,
+                        app.library.catalog.by_id(id).is_some(),
+                    )
+                    .clicked()
+                    {
+                        app.library.detail = Some(id.to_owned());
+                        app.library.query.clear();
+                        app.library.filter = StoreFilter::All;
+                        app.library.open = true;
+                        app.library.examples_open = false;
+                    }
+                });
+            }
+        });
+    }
+}
+
+fn model_matches(model: &Discovered, query: &str) -> bool {
+    if query.is_empty() {
+        return true;
+    }
+    let spec = &model.spec;
+    let mut keys = format!("{} {}", spec.id, t(&spec.display_name));
+    if library::source(&spec.id).is_some() {
+        let (title, _, _) = examples(&spec.id);
+        keys.push(' ');
+        keys.push_str(t(title));
+    }
+    for class in &spec.classes {
+        keys.push(' ');
+        keys.push_str(t(class));
+    }
+    let folded = crate::menu::fold(&keys);
+    query.split_whitespace().all(|word| folded.contains(word))
+}
+
 pub fn store(app: &mut CometaApp, ui: &mut Ui) {
     ui.spacing_mut().item_spacing.y = SPACE_2;
     let lib = &mut app.library;
@@ -544,102 +634,272 @@ pub fn store(app: &mut CometaApp, ui: &mut Ui) {
         .map(|m| library::weights(&m.spec.id).count())
         .sum::<usize>();
     let busy = app.library.job.is_some() || app.library.measuring.is_some();
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().interact_size.y = CONTROL_H_SM;
-        ui.label(
-            RichText::new(crate::i18n::text(format!(
-                "{} modelos · {total} pesos descargables",
-                models.len()
-            )))
-            .font(head(FONT_SUB))
-            .color(TXT),
-        );
-        if widgets::pill_button(ui, "Importar ONNX", Kind::Normal, enabled && !busy).clicked() {
-            import_onnx(&mut app.library, None);
+
+    let detail = app
+        .library
+        .detail
+        .as_ref()
+        .and_then(|id| models.iter().copied().find(|m| &m.spec.id == id));
+    // Keep cancellation visible when returning to the list or viewing a different model.
+    if let Some((w, true)) = app.library.pending {
+        if detail.is_none_or(|m| m.spec.id != w.id) {
+            ui.label(crate::i18n::text(format!("Descargando {}", w.name)));
+            crate::offline::progress(ui, &app.library.transfer);
         }
-        if widgets::pill_button(ui, "Verificar archivos", Kind::Ghost, enabled && !busy).clicked() {
-            app.library
-                .start(None, || Ok((None, "Biblioteca verificada")));
-        }
-    });
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().interact_size.y = CONTROL_H_SM;
-        for f in StoreFilter::ALL {
-            let kind = if app.library.filter == f {
-                Kind::Selected
-            } else {
-                Kind::Normal
-            };
-            let count = models
-                .iter()
-                .filter(|m| f.keeps(m, &app.library.installed))
-                .count();
-            if widgets::pill_button(ui, &format!("{}  {count}", t(f.label())), kind, true).clicked()
-            {
-                app.library.filter = f;
-                app.library.removing = None;
-            }
-        }
-    });
-    ui.label(RichText::new(t("Elige un peso. Al descargar, Cometa consulta al publicador y verifica el archivo con SHA-256.")).font(proportional(FONT_SMALL)).color(MUT));
+    } else if app.library.job.is_some() {
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label(t("Comprobando…"));
+        });
+    }
     if !enabled {
         ui.colored_label(AMB, t("Desconecta el dron antes de cambiar archivos."));
     }
     if !cat.warning.is_empty() {
         ui.colored_label(AMB, crate::i18n::text(&cat.warning));
     }
-    let visible: Vec<_> = models
-        .into_iter()
-        .filter(|m| app.library.filter.keeps(m, &app.library.installed))
-        .collect();
-    // Changing a filter must never hide cancellation of an existing transfer.
-    match app.library.pending {
-        Some((w, true)) if !visible.iter().any(|m| m.spec.id == w.id) => {
-            ui.label(crate::i18n::text(format!("Descargando {}", w.name)));
-            crate::offline::progress(ui, &app.library.transfer);
-        }
-        None if app.library.job.is_some() => {
-            ui.horizontal(|ui| {
-                ui.spinner();
-                ui.label(t("Comprobando…"));
+
+    if let Some(model) = detail {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = TOUCH_MIN;
+            ui.label(
+                RichText::new(t(&model.spec.display_name))
+                    .font(head(FONT_KPI))
+                    .color(TXT),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if widgets::pill_button(ui, "Volver a la tienda", Kind::Normal, true).clicked() {
+                    app.library.detail = None;
+                    app.library.removing = None;
+                }
             });
-        }
-        _ => {}
-    }
-    if visible.is_empty() {
-        ui.label(t("Todavía no hay modelos instalados."));
-        if widgets::pill_button(ui, "Todos", Kind::Primary, true).clicked() {
-            app.library.filter = StoreFilter::All;
-        }
-        return;
-    }
-    let render = |app: &mut CometaApp, ui: &mut Ui, model: &Discovered| {
+        });
         if let Some(w) = library::source(&model.spec.id) {
             card(app, ui, w.id, model, enabled);
+            ui.label(RichText::new(t("Elige un peso. Al descargar, Cometa consulta al publicador y verifica el archivo con SHA-256.")).font(proportional(FONT_BODY)).color(MUT));
         } else {
             local_card(app, ui, model, enabled && !busy);
         }
-    };
-    ui.add_space(SPACE_1);
-    if ui.available_width() >= 880. {
-        for pair in visible.chunks(2) {
-            ui.columns(2, |cols| {
-                for (col, m) in cols.iter_mut().zip(pair) {
-                    render(app, col, m);
-                }
-            });
-        }
-    } else {
-        for model in visible {
-            render(app, ui, model);
-        }
+        return;
     }
+    app.library.detail = None;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().interact_size.y = TOUCH_MIN;
+        ui.label(
+            RichText::new(t("Tienda de modelos"))
+                .font(head(if ui.available_width() >= 850. {
+                    28.
+                } else {
+                    24.
+                }))
+                .color(TXT),
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if widgets::pill_button(ui, "Importar ONNX", Kind::Normal, enabled && !busy).clicked() {
+                import_onnx(&mut app.library, None);
+            }
+            if widgets::pill_button(ui, "Verificar archivos", Kind::Ghost, enabled && !busy)
+                .clicked()
+            {
+                app.library
+                    .start(None, || Ok((None, "Biblioteca verificada")));
+            }
+        });
+    });
+    let width = ui.available_width();
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().interact_size.y = TOUCH_MIN;
+        let search_w = (width * 0.29).clamp(174., 310.);
+        let gap = ui.spacing().item_spacing.x;
+        let item_w = ((width - search_w - 5. * gap - 2.) / 5.).max(94.);
+        for f in StoreFilter::ALL {
+            if widgets::touch(
+                ui,
+                Vec2::new(item_w, TOUCH_MIN),
+                f.label(),
+                "",
+                if app.library.filter == f {
+                    Kind::Selected
+                } else {
+                    Kind::Ghost
+                },
+                FONT_BODY,
+                0.,
+                true,
+            )
+            .clicked()
+            {
+                app.library.filter = f;
+                app.library.removing = None;
+            }
+        }
+        widgets::text_field(ui, &mut app.library.query, "Buscar modelo", search_w);
+    });
+    let query = crate::menu::fold(app.library.query.trim());
+    let visible = models
+        .iter()
+        .copied()
+        .filter(|m| app.library.filter.keeps(m, &app.library.installed) && model_matches(m, &query))
+        .collect::<Vec<_>>();
+    if visible.is_empty() {
+        ui.label(t(
+            if query.is_empty() && app.library.filter == StoreFilter::Installed {
+                "Todavía no hay modelos instalados."
+            } else {
+                "No hay modelos que coincidan."
+            },
+        ));
+        if widgets::pill_button(ui, "Restablecer filtros", Kind::Primary, true).clicked() {
+            app.library.filter = StoreFilter::All;
+            app.library.query.clear();
+        }
+        return;
+    }
+    // Keep the full set of eight actions in view at both reference sizes.
+    // The entire row is a single click target, including its action label.
+    let h = if width >= 850. { 58. } else { 45. };
+    egui::Frame::new()
+        .fill(G1)
+        .stroke(egui::Stroke::new(1., G2))
+        .corner_radius(RADIUS_PANEL)
+        .inner_margin(egui::Margin::symmetric(16, 3))
+        .show(ui, |ui| {
+            let w = ui.available_width();
+            ui.spacing_mut().item_spacing.y = 0.;
+            for (index, model) in visible.iter().enumerate() {
+                let spec = &model.spec;
+                let source = library::source(&spec.id);
+                let name = if spec.id == library::RGB {
+                    "YOLO26"
+                } else {
+                    t(&spec.display_name)
+                };
+                let (glyph, desc) = match spec.id.as_str() {
+                    "forest-crowns" => ("forest", t("Copas y verdor")),
+                    "forest-fire" => ("alert", t("Fuego y humo")),
+                    "tree-photo" => ("forest", t("Especies de árboles")),
+                    "leaf-photo" => ("forest", t("Daños en hojas")),
+                    library::RGB => ("vision", t("Fauna y entorno")),
+                    _ => ("layers", t("ONNX local")),
+                };
+                let count = library::weights(&spec.id).count();
+                let state = if model.is_available() {
+                    t("Instalado").to_owned()
+                } else if count > 1 {
+                    crate::i18n::text(format!("{count} pesos"))
+                } else if let Some(w) = source {
+                    mb(w.bytes)
+                } else {
+                    t("Sin instalar").to_owned()
+                };
+                let (r, resp) = ui.allocate_exact_size(Vec2::new(w, h), egui::Sense::click());
+                resp.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::Role::Button,
+                        ui.is_enabled(),
+                        format!("{name} · {desc} · {state} · {}", t("Ver opciones")),
+                    )
+                });
+                let p = ui.painter_at(r);
+                if index > 0 {
+                    p.hline(r.x_range(), r.top(), egui::Stroke::new(1., G2));
+                }
+                if resp.hovered() {
+                    p.rect_filled(r, RADIUS, G3);
+                }
+                if resp.has_focus() {
+                    p.rect_stroke(
+                        r,
+                        RADIUS,
+                        egui::Stroke::new(3., TXT),
+                        egui::StrokeKind::Inside,
+                    );
+                }
+                let left = r.left_center();
+                let status_x = w * 0.64;
+                let desc_x = w * if width < 850. { 0.39 } else { 0.34 };
+                let action_w = (w * 0.2).clamp(136., 194.);
+                let action = Rect::from_center_size(
+                    r.right_center() - Vec2::new(4. + action_w / 2., 0.),
+                    Vec2::new(action_w, (h - 8_f32).min(TOUCH_MIN)),
+                );
+                widgets::icon(
+                    &p,
+                    glyph,
+                    left + Vec2::new(16., 0.),
+                    20.,
+                    if model.is_available() { GRN } else { MUT },
+                );
+                let item = |x: f32, room: f32, label: &str, font: egui::FontId, ink: Color32| {
+                    p.text(
+                        left + Vec2::new(x, 0.),
+                        egui::Align2::LEFT_CENTER,
+                        elide(ui, label, &font, room),
+                        font,
+                        ink,
+                    );
+                };
+                item(
+                    40.,
+                    desc_x - 46.,
+                    name,
+                    head(if width < 850. { 14. } else { 15. }),
+                    TXT,
+                );
+                item(
+                    desc_x,
+                    status_x - desc_x - 8.,
+                    desc,
+                    proportional(FONT_BODY),
+                    MUT,
+                );
+                item(
+                    status_x,
+                    action.left() - r.left() - status_x - 6.,
+                    &state,
+                    mono(FONT_BADGE),
+                    if model.is_available() { GRN } else { MUT },
+                );
+                p.rect(
+                    action,
+                    RADIUS,
+                    if resp.hovered() { G4 } else { G3 },
+                    egui::Stroke::new(1., EDGE),
+                    egui::StrokeKind::Inside,
+                );
+                let text = t("Ver opciones");
+                let title = elide(ui, text, &head(FONT_BODY), action_w - 8.);
+                p.text(
+                    action.center(),
+                    egui::Align2::CENTER_CENTER,
+                    title,
+                    head(FONT_BODY),
+                    TXT,
+                );
+                if resp
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(format!("{name} · {desc} · {state}"))
+                    .clicked()
+                {
+                    app.library.detail = Some(spec.id.clone());
+                    app.library.removing = None;
+                }
+            }
+        });
+    ui.label(
+        RichText::new(crate::i18n::text(format!(
+            "{} modelos · {total} pesos descargables",
+            models.len()
+        )))
+        .font(proportional(FONT_BODY))
+        .color(MUT),
+    );
 }
 
 fn local_card(app: &mut CometaApp, ui: &mut Ui, model: &Discovered, enabled: bool) {
     let spec = &model.spec;
     ui.add_space(SPACE_2);
-    widgets::card(ui, G3, G2, |ui| {
+    crate::menu::panel(ui, |ui| {
         ui.label(
             RichText::new(t(&spec.display_name))
                 .font(head(FONT_SUB))
@@ -788,22 +1048,9 @@ fn card(app: &mut CometaApp, ui: &mut Ui, id: &'static str, model: &Discovered, 
         .or(active)
         .unwrap_or(first);
     let busy = lib.job.is_some() || lib.measuring.is_some();
-    let texture = lib
-        .pictures
-        .entry(id.into())
-        .or_insert_with(|| {
-            let rgb = image::load_from_memory(bytes)
-                .expect("catalogue image")
-                .into_rgb8();
-            ui.ctx().load_texture(
-                id,
-                egui::ColorImage::from_rgb([rgb.width() as usize, rgb.height() as usize], &rgb),
-                egui::TextureOptions::LINEAR,
-            )
-        })
-        .clone();
+    let texture = picture(ui, lib, id, bytes);
     ui.add_space(SPACE_2);
-    widgets::card(ui, G3, G2, |ui| {
+    crate::menu::panel(ui, |ui| {
         ui.spacing_mut().interact_size.y = 18.;
         // Cabecera compacta. El estado se muestra como texto incluso sin imagen.
         ui.horizontal_top(|ui| {
@@ -1098,6 +1345,13 @@ fn fresh_store_shows_all_supported_imports_and_only_real_downloads() {
         ids(StoreFilter::Local),
         ["yolo26m-bambi", "megadetector-mit", "rfdetr-medium"]
     );
+    let yolo = models
+        .iter()
+        .find(|m| m.spec.id == "yolo26m-bambi")
+        .unwrap();
+    assert!(model_matches(yolo, ""));
+    assert!(model_matches(yolo, &crate::menu::fold("Bambi YOLO26")));
+    assert!(!model_matches(yolo, "yolo26 nosuchclass"));
     assert_eq!(ids(StoreFilter::Live).len(), 6);
     assert_eq!(ids(StoreFilter::All).len(), 8);
     assert!(ids(StoreFilter::Installed).is_empty());

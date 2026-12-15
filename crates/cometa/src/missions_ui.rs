@@ -1,6 +1,8 @@
 //! Misiones → Historial: maestro-detalle de misiones guardadas, galería de
 //! avistamientos y acciones del informe. El estado vive en `atlas_ui::Center`
 //! y el mapa en su `Map`; aquí solo se ordena la presentación.
+pub(crate) mod charts;
+
 use crate::app::{open_path, CometaApp};
 use crate::atlas_ui::same_history_entry;
 use crate::i18n::t;
@@ -13,8 +15,7 @@ use egui::{Color32, RichText, ScrollArea, Ui, Vec2};
 use std::path::Path;
 
 /// Ancho a partir del cual hay columna maestra a la izquierda.
-const MASTER_W: f32 = 280.0;
-const MASTER_BREAK: f32 = 1020.0;
+const MASTER_BREAK: f32 = 674.0;
 
 /// Página Historial completa (maestro-detalle responsivo).
 pub fn history(app: &mut CometaApp, ui: &mut Ui) {
@@ -50,32 +51,45 @@ pub fn history(app: &mut CometaApp, ui: &mut Ui) {
             });
         });
     } else {
-        let wide = ui.available_width() >= MASTER_BREAK;
-        if wide {
-            // Maestro a la izquierda (columna fija) y detalle a la derecha con horizontal_top.
-            let total = ui.available_width();
-            let avail_h = ui.available_height();
-            ui.horizontal_top(|ui| {
-                ui.allocate_ui_with_layout(
-                    Vec2::new(MASTER_W, avail_h),
-                    egui::Layout::top_down(egui::Align::Min),
-                    |ui| master(app, ui),
-                );
-                ui.add_space(SPACE_3);
-                ui.allocate_ui_with_layout(
-                    Vec2::new((total - MASTER_W - SPACE_3).max(240.0), avail_h),
-                    egui::Layout::top_down(egui::Align::Min),
-                    |ui| detail(app, ui),
-                );
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = TOUCH_MIN;
+            ui.label(RichText::new(t("Misiones")).font(head(FONT_KPI)).color(TXT));
+            if widgets::pill_button(ui, "Abrir CSV…", Kind::Normal, true).clicked() {
+                app.pick_replay();
+            }
+            if widgets::pill_button(ui, "Actualizar", Kind::Ghost, true).clicked() {
+                app.missions.refresh_history();
+            }
+        });
+        let total = ui.available_width();
+        let height =
+            (ui.clip_rect().bottom() - ui.next_widget_position().y - 76.).clamp(280., 640.);
+        if total >= MASTER_BREAK {
+            let master_w = (total * 0.31).clamp(208., 348.);
+            let gap = SPACE_3;
+            ui.scope(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                ui.horizontal_top(|ui| {
+                    let top = egui::Layout::top_down(egui::Align::Min);
+                    ui.allocate_ui_with_layout(Vec2::new(master_w, height), top, |ui| {
+                        ui.set_width(master_w);
+                        widgets::card(ui, G1, G2, |ui| {
+                            ui.set_min_height(height - 26.);
+                            master(app, ui);
+                        });
+                    });
+                    let w = total - master_w - gap;
+                    ui.allocate_ui_with_layout(Vec2::new(w, height), top, |ui| {
+                        ui.set_width(w);
+                        widgets::card(ui, G1, G2, |ui| {
+                            ui.set_min_height(height - 26.);
+                            detail(app, ui);
+                        });
+                    });
+                });
             });
         } else {
-            ui.allocate_ui(
-                Vec2::new(
-                    ui.available_width(),
-                    (ui.available_height() * 0.34).clamp(110., 245.),
-                ),
-                |ui| master(app, ui),
-            );
+            ui.allocate_ui(Vec2::new(total, 212.), |ui| master(app, ui));
             ui.add_space(SPACE_2);
             detail(app, ui);
         }
@@ -104,25 +118,18 @@ fn master(app: &mut CometaApp, ui: &mut Ui) {
             app.missions.map.fit(&live);
         }
     }
-    let compact = ui.available_width() <= MASTER_W;
-    if compact && widgets::pill_button(ui, "Abrir CSV…", Kind::Normal, true).clicked() {
-        app.pick_replay();
-    }
-    ui.horizontal(|ui| {
-        if !compact && widgets::pill_button(ui, "Abrir CSV…", Kind::Normal, true).clicked() {
-            app.pick_replay();
-        }
-        ui.spacing_mut().interact_size.y = CONTROL_H_SM;
-        let button = ui
-            .painter()
-            .layout_no_wrap(t("Actualizar").into(), head(FONT_BODY), TXT);
-        let query_w = (ui.available_width() - button.size().x - 26. - SPACE_2).max(100.0);
-        widgets::text_field(ui, &mut app.mission_query, "Buscar misión…", query_w)
-            .on_hover_text(t("Filtra por fecha o fuente"));
-        if widgets::pill_button(ui, "Actualizar", Kind::Ghost, true).clicked() {
-            app.missions.refresh_history();
-        }
-    });
+    ui.label(
+        RichText::new(t("Biblioteca"))
+            .color(MUT)
+            .font(head(FONT_SUB)),
+    );
+    widgets::text_field(
+        ui,
+        &mut app.mission_query,
+        "Buscar misión…",
+        ui.available_width(),
+    )
+    .on_hover_text(t("Filtra por fecha o fuente"));
     let query = app.mission_query.to_lowercase();
     let list: Vec<_> = app
         .missions
@@ -214,24 +221,34 @@ fn row(ui: &mut Ui, m: &Mission, live: bool, selected: bool, title: String) -> e
         fill_card(selected, resp.is_pointer_button_down_on()),
         egui::Stroke::new(
             1.0,
-            if hovered && !selected {
+            if resp.has_focus() {
+                ACCENT
+            } else if hovered {
                 LINE
             } else if selected {
-                ACCENT
+                ICE_LINE
             } else {
-                G2
+                G1
             },
         ),
         egui::StrokeKind::Inside,
     );
-    let left = r.left() + SPACE_3;
+    widgets::icon(
+        &painter,
+        if m.points().next().is_some() {
+            "route"
+        } else {
+            "replay"
+        },
+        r.left_center() + Vec2::new(19., 0.),
+        18.,
+        if selected { ICE } else { MUT },
+    );
+    let left = r.left() + 36.;
     let right = r.right() - SPACE_3;
     let src = if live { t("En directo") } else { &m.source };
-    let label = painter.layout_no_wrap(
-        src.to_string(),
-        mono(FONT_LABEL),
-        if live { GRN } else { MUT },
-    );
+    let src = elide(ui, src, &mono(FONT_LABEL), (right - left) * 0.4);
+    let label = painter.layout_no_wrap(src.clone(), mono(FONT_LABEL), if live { GRN } else { MUT });
     let title_w = (right - left - label.size().x - SPACE_3).max(24.);
     let title_y = r.top() + 20.;
     painter.text(
@@ -253,7 +270,15 @@ fn row(ui: &mut Ui, m: &Mission, live: bool, selected: bool, title: String) -> e
         details.push_str(&format!("   ·   {} {}", m.sightings(), t("avistamientos")));
     }
     if m.csv_path.is_some() && m.first() >= 946_684_800. {
-        details.push_str(&format!("   ·   {}", mission::display(m.first())));
+        let stamp = mission::display(m.first());
+        if right - left < 205. {
+            details.push_str(&format!(
+                "  ·  {}",
+                stamp.split_whitespace().next().unwrap_or_default()
+            ));
+        } else {
+            details.push_str(&format!("   ·   {stamp}"));
+        }
     }
     painter.text(
         egui::pos2(left, r.bottom() - 18.),
@@ -270,9 +295,9 @@ fn fill_card(selected: bool, pressed: bool) -> Color32 {
     if pressed {
         G4
     } else if selected {
-        ACCENT_BG
+        ICE_BG
     } else {
-        G3
+        G1
     }
 }
 
@@ -313,48 +338,117 @@ fn detail(app: &mut CometaApp, ui: &mut Ui) {
     // Estado que el cierre necesita, clonado antes: dentro del cierre solo
     // toca `app`, nunca referencias prestadas.
     let following = app.missions.following;
+    let height = (ui.available_height() - 192.).clamp(170., 314.);
     ScrollArea::vertical()
-        .id_salt("missions-detail")
+        .id_salt(("missions-detail", app.missions.selection))
         .auto_shrink([false, true])
         .show(ui, |ui| {
-            // ---- Cabecera + acciones ----
+            ui.set_width((ui.available_width() - SPACE_2).max(168.));
+            ui.spacing_mut().item_spacing.y = SPACE_3;
             ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+                ui.spacing_mut().interact_size.y = 26.;
                 ui.label(
                     RichText::new(elide(
                         ui,
                         &m.title(),
-                        &head(FONT_TITLE),
-                        (ui.available_width() - 80.).max(60.),
+                        &head(FONT_H1),
+                        (ui.available_width() - 112.).max(60.),
                     ))
-                    .font(head(FONT_TITLE))
+                    .font(head(FONT_H1))
                     .color(TXT),
-                );
+                )
+                .on_hover_text(m.title());
                 widgets::chip(
                     ui,
                     if following { "En directo" } else { &m.source },
                     if following { Tone::Ok } else { Tone::Quiet },
-                    22.0,
+                    24.,
                     mono(FONT_LABEL),
                 );
-                if widgets::pill_button(
-                    ui,
-                    "Abrir en Mapa",
-                    Kind::Normal,
-                    m.points().next().is_some(),
-                )
-                .clicked()
-                {
+            });
+            let has_track = m.points().next().is_some();
+            let metrics = [
+                ("Duración", m.duration()),
+                ("Recorrido", charts::quantity(m.distance(), 0, "m")),
+                ("Altura max", charts::quantity(m.max_alt(), 1, "m")),
+                ("Muestras", m.samples.len().to_string()),
+            ];
+            if has_track && ui.available_width() > 364. {
+                let w = ui.available_width();
+                let side = (w * 0.25).clamp(105., 180.);
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = SPACE_3;
+                    let top = egui::Layout::top_down(egui::Align::Min);
+                    ui.allocate_ui_with_layout(Vec2::new(w - side - SPACE_3, height), top, |ui| {
+                        if app.missions.map.thumbnail(ui, &m, height, None).clicked() {
+                            app.missions.page = crate::atlas_ui::Page::Map;
+                            app.missions.map.fit(&m);
+                        }
+                    });
+                    ui.allocate_ui_with_layout(Vec2::new(side, height), top, |ui| {
+                        ui.spacing_mut().item_spacing.y = 0.;
+                        ui.spacing_mut().interact_size.y = 18.;
+                        let h = (height / metrics.len() as f32).floor();
+                        for (label, value) in metrics {
+                            ui.allocate_ui_with_layout(Vec2::new(side, h), top, |ui| {
+                                ui.set_min_height(h);
+                                ui.label(
+                                    RichText::new(t(label))
+                                        .font(medium(FONT_CAPTION))
+                                        .color(MUT),
+                                );
+                                let font = mono_bold(if h < 58. { 14. } else { 18. });
+                                ui.label(
+                                    RichText::new(elide(ui, &value, &font, side))
+                                        .font(font)
+                                        .color(TXT),
+                                )
+                                .on_hover_text(value);
+                            });
+                        }
+                    });
+                });
+            } else {
+                if has_track {
+                    if app.missions.map.thumbnail(ui, &m, height, None).clicked() {
+                        app.missions.page = crate::atlas_ui::Page::Map;
+                        app.missions.map.fit(&m);
+                    }
+                } else {
+                    ui.colored_label(MUT, t("Sin posición GPS"));
+                }
+                widgets::kpi_strip(ui, &metrics.map(|(label, value)| (label, value, TXT)));
+            }
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().interact_size.y = TOUCH_MIN;
+                if widgets::pill_button(ui, "Reproducir", Kind::Primary, true).clicked() {
+                    app.missions.page = crate::atlas_ui::Page::Player;
+                }
+                if widgets::pill_button(ui, "Ver gráficas", Kind::Normal, true).clicked() {
+                    app.missions.charts.table = false;
+                    app.missions.page = crate::atlas_ui::Page::Charts;
+                }
+                if widgets::pill_button(ui, "Abrir en Mapa", Kind::Ghost, has_track).clicked() {
                     app.missions.page = crate::atlas_ui::Page::Map;
                     app.missions.map.fit(&m);
                 }
+            });
+            ui.separator();
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().interact_size.y = 18.;
+                for (label, value) in [
+                    ("Batería min", charts::quantity(m.min_battery(), 0, "%")),
+                    ("Avistamientos", m.sightings().to_string()),
+                ] {
+                    ui.label(RichText::new(t(label)).font(medium(FONT_SMALL)).color(MUT));
+                    ui.label(RichText::new(value).font(mono_bold(FONT_BODY)).color(TXT));
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().interact_size.y = TOUCH_MIN;
                 if widgets::pill_button(ui, "Estudio de mapas", Kind::Normal, true).clicked() {
                     app.missions.map.fit(&m);
-                    app.map_studio
-                        .open_with(crate::map_studio::StudioMode::Explore);
-                }
-                if widgets::pill_button(ui, "Ver en Reproductor", Kind::Primary, true).clicked() {
-                    app.missions.page = crate::atlas_ui::Page::Player;
+                    app.missions.open_studio(&mut app.map_studio);
                 }
                 if !following
                     && widgets::pill_button(ui, "Exportar PDF y GeoJSON", Kind::Normal, true)
@@ -390,28 +484,6 @@ fn detail(app: &mut CometaApp, ui: &mut Ui) {
                     }
                 }
             });
-            // ---- KPIs ----
-            let number =
-                |n: Option<f64>, unit: &str| n.map_or("—".into(), |v| format!("{v:.1} {unit}"));
-            widgets::kpi_strip(
-                ui,
-                &[
-                    ("Duración", m.duration(), TXT),
-                    ("Recorrido", number(m.distance(), "m"), GRN),
-                    ("Altura max", number(m.max_alt(), "m"), TXT),
-                    ("Batería min", number(m.min_battery(), "%"), TXT),
-                    ("Avistamientos", m.sightings().to_string(), TXT),
-                ],
-            );
-            // ---- Vista previa del mapa (clic para abrirlo) ----
-            if m.points().next().is_some() {
-                if app.missions.map.draw(ui, Some(&m), 210., false).clicked() {
-                    app.missions.page = crate::atlas_ui::Page::Map;
-                    app.missions.map.fit(&m);
-                }
-            } else {
-                ui.colored_label(AMB, t("Sin posición GPS"));
-            }
             // ---- Galería de avistamientos por fuente/etiqueta ----
             gallery(app, ui, &m);
         });

@@ -20,8 +20,8 @@ use cometa_core::sticks::{
 use cometa_core::telemetry::{battery_state, fmt_clock};
 use cometa_core::video::{RgbFrame, VideoWorker};
 use egui::{
-    Align2, Color32, CornerRadius, CursorIcon, FontId, Layout, Pos2, Rect, RichText, ScrollArea,
-    Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2,
+    Align2, Color32, CornerRadius, CursorIcon, Layout, Pos2, Rect, RichText, ScrollArea, Sense,
+    Stroke, StrokeKind, Ui, UiBuilder, Vec2,
 };
 
 use crate::cli::Args;
@@ -33,12 +33,10 @@ use crate::menu::{self, LogFilter, Tab};
 use crate::theme::{self, space, *};
 use crate::widgets::{self, lock, Kind};
 
-const TOPBAR_H: f32 = 62.0;
+mod flight_deck;
 /// Strip of bottom controls over the full-screen video and the menu.
 const CONTROLS_H: f32 = CONTROL_H + 2.0 * SPACE_3;
-const TELE_H: f32 = 80.0;
-/// Separación entre celdas de telemetría y antes del bloque MANDO.
-const SIDE_GAP: f32 = 6.0;
+
 /// Valor de celda con unidad implícita: sin dato es «—», nunca un cero inventado.
 fn fmt_opt(v: Option<f64>, fmt: impl Fn(f64) -> String) -> String {
     v.map(fmt).unwrap_or_else(|| format::format_cell(None))
@@ -329,6 +327,8 @@ pub struct CometaApp {
     /// Resolución nativa del stream (la primera que llega, nunca la ya escalada).
     pub video_src: Option<(u32, u32)>,
     pub menu_open: bool,
+    pub autopilot: crate::autopilot::Autopilot,
+    pub stream: crate::stream::Stream,
     /// MISIÓN → Historial: búsqueda y filtro de galería.
     pub mission_query: String,
     pub mission_filter: String,
@@ -589,6 +589,8 @@ impl CometaApp {
             hold_state: Mutex::new(None),
             video_src: None,
             menu_open: false,
+            autopilot: Default::default(),
+            stream: Default::default(),
             mission_query: String::new(),
             mission_filter: "Todos".to_string(),
             mavlink_endpoint: "udpin:0.0.0.0:14550".to_string(),
@@ -598,6 +600,7 @@ impl CometaApp {
             settings_page: std::env::var("COMETA_PAGE")
                 .ok()
                 .and_then(|v| match v.as_str() {
+                    "emision" => Some(menu::SettingsPage::Stream),
                     "vuelo" => Some(menu::SettingsPage::Flight),
                     "seguridad" => Some(menu::SettingsPage::Safety),
                     "video" => Some(menu::SettingsPage::Video),
@@ -703,6 +706,16 @@ impl CometaApp {
             key_axes: [0.0; 5],
             pending_ctx: None,
         };
+        #[cfg(debug_assertions)]
+        if app.screenshot.is_some() && app.bench.is_none() {
+            if let Ok(panel) = std::env::var("COMETA_PANEL") {
+                app.autopilot.preview(&panel);
+                if app.demo.is_some() {
+                    app.demo_paused = panel == "pause";
+                    app.stream.preview(&panel);
+                }
+            }
+        }
         if let Some(tab) = opts.start_menu.filter(|_| app.bench.is_none()) {
             app.menu_open = true;
             app.menu_tab = tab;
@@ -1014,12 +1027,16 @@ impl CometaApp {
                 self.exit_ok = true;
             }
         }
+        let capture_pending = self.screenshot.is_some() && !self.screenshot_done;
         self.maybe_screenshot(ctx);
         if let Some(secs) = self.demo_close_s {
-            if (self.demo.is_some()
-                || self.screenshot_done
-                    && self.controller.idle_for_demo()
-                    && self.auto_connect.is_none())
+            // Give the renderer at least one full frame to deliver the image,
+            // even when a slow first texture took longer than the demo timer.
+            if !capture_pending
+                && (self.demo.is_some()
+                    || self.screenshot_done
+                        && self.controller.idle_for_demo()
+                        && self.auto_connect.is_none())
                 && self.started.elapsed() >= Duration::from_secs_f64(secs)
             {
                 self.demo_close_s = None;
@@ -1037,7 +1054,9 @@ impl CometaApp {
         // En demo por CPU, `scene_ready()` es trivialmente cierto pero el primer
         // fotograma de vídeo aún puede no haber llegado: sin el chequeo la
         // captura salía en negro. El tope de 10 s sigue mandando.
-        let ready = (self.scene_ready() && (self.demo.is_none() || self.video_live))
+        let ready = (self.scene_ready()
+            && !self.missions.map.ortho.loading()
+            && (self.demo.is_none() || self.video_live))
             || elapsed >= Duration::from_secs(10);
         if !self.screenshot_done && ready && elapsed >= Duration::from_secs(2) {
             self.screenshot_done = true;
@@ -1660,11 +1679,11 @@ impl CometaApp {
 
     /// Over a demo clip there is no synced telemetry: no altitude, RTH, battery
     /// or GPS. The video is one source and its own clock.
-    fn clip_hides_instruments(&self) -> bool {
+    pub(crate) fn clip_hides_instruments(&self) -> bool {
         self.demo.as_ref().is_some_and(|d| d.video.is_some())
     }
 
-    fn can_land(&self) -> bool {
+    pub(crate) fn can_land(&self) -> bool {
         if self.is_elrs() {
             // Si se pierde la telemetría y sigue activo el mando, preservar
             // la acción de gas mínimo durante la espera de nuevos datos.
@@ -2654,7 +2673,21 @@ impl CometaApp {
             && !self.map_studio.open
     }
 
+    fn in_stream_settings(&self) -> bool {
+        self.menu_open
+            && self.menu_tab == Tab::Settings
+            && self.settings_page == menu::SettingsPage::Stream
+            && !self.map_studio.open
+    }
+
     fn handle_keys(&mut self, ctx: &egui::Context) {
+        if self.confirm.is_none() && self.in_stream_settings() && self.stream.confirming() {
+            self.key_axes = [0.0; 5];
+            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+                self.stream.cancel_confirmation();
+            }
+            return;
+        }
         // Escape can remove egui focus before this pass. Let the clock cancel
         // its draft without also closing Missions or triggering other shortcuts.
         if self.confirm.is_none() && self.player_visible() && self.player.editing_time() {
@@ -2693,6 +2726,7 @@ impl CometaApp {
                 egui::Key::Tab,
                 egui::Key::F8,
                 egui::Key::F9,
+                egui::Key::F10,
                 egui::Key::F11,
                 egui::Key::Space,
                 egui::Key::Num1,
@@ -2711,6 +2745,8 @@ impl CometaApp {
                 egui::Key::Escape => {
                     if self.confirm.is_some() {
                         self.confirm = None;
+                    } else if self.map_studio.open {
+                        self.map_studio.open = false;
                     } else if self.menu_open {
                         self.menu_open = false;
                     } else if self.demo_paused {
@@ -2770,7 +2806,12 @@ impl CometaApp {
                 egui::Key::P if self.confirm.is_none() => self.take_photo(),
                 egui::Key::K if self.confirm.is_none() => self.request_keyframe(),
                 egui::Key::H if self.confirm.is_none() => self.edit_settings(|s| s.hud = !s.hud),
-                egui::Key::M if self.confirm.is_none() => self.menu_open = !self.menu_open,
+                egui::Key::M if self.confirm.is_none() && !ctx.input(|i| i.modifiers.shift) => {
+                    self.menu_open = !self.menu_open
+                }
+                egui::Key::F10 if self.confirm.is_none() && !self.map_studio.open => {
+                    self.show_tab(Tab::Autopilot)
+                }
                 // Capítulos: Espacio pausa y 1/2/3 eligen escena, sin menú ni Pausa.
                 egui::Key::Space
                     if self.confirm.is_none() && !self.menu_open && !self.demo_paused =>
@@ -2833,6 +2874,13 @@ impl CometaApp {
                 }
                 _ => {}
             }
+        }
+        if self.confirm.is_none()
+            && !self.map_studio.open
+            && ctx.input(|i| i.modifiers.shift_only() && i.key_pressed(egui::Key::E))
+        {
+            self.show_settings(menu::SettingsPage::Stream);
+            self.key_axes = [0.; 5];
         }
         // Shift+M abre/cierra el Estudio de Mapas a pantalla completa.
         if !typing
@@ -3110,7 +3158,7 @@ impl CometaApp {
         }
     }
 
-    /// Cajas de fauna sobre el vídeo (confirmadas en ámbar, el resto en azul).
+    /// Las detecciones confirmadas se marcan también con un signo +.
     /// Hold 0,5 s (port de `DET_HOLD_S` en display.py:78): la inferencia va a
     /// 12 Hz y la UI a 60, sin hold las cajas parpadean.
     fn paint_detections(&self, ui: &Ui, rect: Rect) {
@@ -3144,7 +3192,7 @@ impl CometaApp {
         if boxes.is_empty() {
             return;
         }
-        let fill = self.settings.video_fill;
+        let fill = self.fill_video();
         let vrect = video_display_rect(rect, Vec2::new(fw as f32, fh as f32), fill);
         let s = if fill {
             (rect.width() / fw as f32).max(rect.height() / fh as f32)
@@ -3177,12 +3225,23 @@ impl CometaApp {
             }
             let r = Rect::from_two_pos(to_pos(b[0], b[1]), to_pos(b[2], b[3]));
             let base = class_color(&class_name);
-            let color = if confirmed.contains(&i) { AMB } else { base };
+            let matched = confirmed.contains(&i);
+            let color = if matched && base != RED_HI && base != RED {
+                GRN
+            } else {
+                base
+            };
+            painter.rect_stroke(r, 0., Stroke::new(4., G0), StrokeKind::Middle);
             painter.rect_stroke(r, 0.0, Stroke::new(2.0, color), StrokeKind::Outside);
             // Etiqueta con placa: sobre cielo, nieve o un bosque oscuro un texto
             // suelto de 11 px desaparece. La placa la pone el propio HUD porque
             // el vídeo es fondo arbitrario, no un panel del tema.
-            let label = format!("{} {:.0}%", crate::i18n::t(&class_name), b[4] * 100.0);
+            let label = format!(
+                "{}{} {:.0}%",
+                if matched { "+ " } else { "" },
+                crate::i18n::t(&class_name),
+                b[4] * 100.0
+            );
             let galley = painter.layout_no_wrap(label, mono(FONT_LABEL), HUD_TXT);
             let pad = Vec2::new(8.0, 4.0);
             let plate = Rect::from_min_size(
@@ -3215,6 +3274,10 @@ impl CometaApp {
         } else {
             self.controller.shared().map(|sh| sh.worker.clone())
         }
+    }
+
+    fn fill_video(&self) -> bool {
+        self.settings.video_fill || self.demo.as_ref().is_some_and(|demo| demo.fpv.is_some())
     }
 
     fn demo_uses_gpu(&self) -> bool {
@@ -3337,6 +3400,7 @@ impl CometaApp {
         if self.demo.is_some() {
             self.set_immersive(ctx, false);
             self.demo = None;
+            self.stream = Default::default();
             self.demo_paused = false;
             self.sticks_hold = false;
             self.pad_hold_frame = false;
@@ -3764,7 +3828,7 @@ impl CometaApp {
                 sh,
                 rect.width().max(1.0) as u32,
                 rect.height().max(1.0) as u32,
-                self.settings.video_fill,
+                self.fill_video(),
             );
             *lock(&worker.size_provider) = if self.layout.dual || self.recorder.active() {
                 None
@@ -4018,356 +4082,6 @@ pub(crate) fn open_url(url: &str) -> bool {
 // ---------------------------------------------------------------------------
 
 impl CometaApp {
-    fn draw_topbar(&mut self, ui: &mut Ui) {
-        let rect = ui.max_rect();
-        let compact = rect.width() < deck::WIDE_HEADER;
-        let [brand, link, flight, gps, mode, safe, battery, log, menu] = deck::top_slots(rect);
-        self.draw_brand(ui, brand);
-        self.draw_link(ui, link);
-        self.draw_flight_chip(ui, flight, compact);
-        self.draw_gps_chip(ui, gps, compact);
-        self.draw_mode_chip(ui, mode);
-        self.draw_safe_chip(ui, safe);
-        self.draw_battery(ui, battery);
-        let errs = self.log_counts.1.saturating_sub(self.errs_seen);
-        let count = if errs > 99 {
-            "99+".to_string()
-        } else {
-            errs.to_string()
-        };
-        let log_title = match errs {
-            0 => "Registro".to_string(),
-            1 => "1 error".to_string(),
-            _ => format!("{count} errores"),
-        };
-        if deck::tool(
-            ui,
-            log,
-            "log",
-            &log_title,
-            "F3",
-            self.menu_open && self.menu_tab == Tab::Log,
-            errs > 0,
-        )
-        .clicked()
-        {
-            self.menu_open = true;
-            self.menu_tab = Tab::Log;
-        }
-        let update = matches!(
-            self.updater.state(),
-            cometa_core::update::UpdateState::Available(_)
-        );
-        // A dismissed notice must not hijack the user's next Menu click.
-        let new_version = update
-            && !self.menu_open
-            && !self.update_prompt.announced()
-            && self.demo.is_none()
-            && !self.update_blocked();
-        let label = if new_version { "Novedad" } else { "Menú" };
-        if deck::tool(ui, menu, "menu", label, "M", self.menu_open, false)
-            .on_hover_text(crate::i18n::text(if new_version {
-                "Ver actualización disponible"
-            } else {
-                "Abrir o cerrar el menú (M)"
-            }))
-            .clicked()
-        {
-            if new_version {
-                self.show_settings(menu::SettingsPage::System);
-            } else {
-                self.menu_open = !self.menu_open;
-            }
-        }
-    }
-
-    fn draw_brand(&self, ui: &Ui, rect: Rect) {
-        let p = ui.painter_at(rect);
-        widgets::logo(
-            &p,
-            Pos2::new(rect.left() + 15.0, rect.center().y - 1.0),
-            24.0,
-        );
-        p.text(
-            Pos2::new(rect.left() + 36.0, rect.center().y - 8.0),
-            Align2::LEFT_CENTER,
-            "Cometa",
-            head(FONT_TITLE),
-            TXT,
-        );
-        let badge = format::driver_badge(&self.snapshot.method, self.demo.is_some());
-        p.text(
-            Pos2::new(rect.left() + 36.0, rect.center().y + 10.0),
-            Align2::LEFT_CENTER,
-            crate::i18n::t(badge),
-            mono(FONT_LABEL),
-            MUT,
-        );
-    }
-
-    fn draw_link(&mut self, ui: &mut Ui, rect: Rect) {
-        let (title, mut tone, text) = format::connection_summary(
-            Some(&self.snapshot),
-            &self.banner_stage,
-            &self.banner_text,
-            self.video_live,
-            self.fps,
-        );
-        // Sesión simulada: nunca en verde, que se leería como un dron real.
-        if self.demo.is_some() {
-            tone = Tone::Warn;
-        }
-        let short =
-            format::chip_summary(&title, Some(&self.snapshot), &self.banner_stage, self.fps);
-        let (sub, sub_color) = if self.is_elrs() {
-            (text.clone(), MUT)
-        } else if self.snapshot.stage == Stage::Live {
-            let (txt, tone) =
-                format::link_health_line(self.snapshot.link_health.as_ref(), self.fps);
-            (txt, tone.fg())
-        } else if self.banner_stage == "idle" && self.snapshot.stage != Stage::Error {
-            (String::new(), MUT)
-        } else {
-            (text.lines().next().unwrap_or("").into(), MUT)
-        };
-        let resp = ui.interact(rect, ui.scope_id().with("link-chip"), Sense::click());
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), &short));
-        let p = ui.painter_at(rect);
-        let focused = resp.hovered() || resp.has_focus();
-        let (bg, line, fg) = match tone {
-            Tone::Quiet | Tone::Info => (G3, EDGE, TXT),
-            _ => tone.colors(),
-        };
-        p.rect(
-            rect,
-            CornerRadius::same(RADIUS),
-            bg,
-            Stroke::new(1.0, if focused { TXT } else { line }),
-            StrokeKind::Inside,
-        );
-        let short = crate::i18n::text(short);
-        let sub = crate::i18n::text(sub);
-        let detail = !matches!(sub.trim(), "" | "—" | "–" | "-");
-        let center = rect.left_center() + Vec2::new(14.0, 0.0);
-        p.circle_filled(center, 3.2, if tone == Tone::Quiet { DIM } else { fg });
-        let width = rect.width() - 36.0;
-        let x = center.x + 11.0;
-        p.text(
-            Pos2::new(x, center.y - if detail { 8.0 } else { 0.0 }),
-            Align2::LEFT_CENTER,
-            elide(ui, &short, &head(FONT_SMALL), width),
-            head(FONT_SMALL),
-            fg,
-        );
-        if detail {
-            p.text(
-                Pos2::new(x, center.y + 9.0),
-                Align2::LEFT_CENTER,
-                elide(ui, &sub, &proportional(FONT_LABEL), width),
-                proportional(FONT_LABEL),
-                sub_color,
-            );
-        }
-        if resp
-            .on_hover_cursor(CursorIcon::PointingHand)
-            .on_hover_text(crate::i18n::text(if detail {
-                format!("{short} · {sub}")
-            } else {
-                "Abrir Conexión (F1)".to_string()
-            }))
-            .clicked()
-        {
-            self.menu_open = true;
-            if self.is_elrs() {
-                self.connect_brand = "betafpv".into();
-            }
-            self.menu_tab = Tab::Connection;
-        }
-    }
-
-    fn draw_flight_chip(&self, ui: &Ui, rect: Rect, compact: bool) {
-        let flight = self.snapshot.flight_time_s;
-        let mut text = flight
-            .map(|s| fmt_clock(Some(s)))
-            .unwrap_or_else(|| "00:00".into());
-        if !compact {
-            text = format!("Vuelo {text}");
-        }
-        let tone = if flight.is_some() {
-            Tone::Time
-        } else {
-            Tone::TimeIdle
-        };
-        deck::readout(ui, rect, Some("clock"), &text, tone.fg());
-    }
-
-    fn draw_gps_chip(&self, ui: &Ui, rect: Rect, compact: bool) {
-        let lost =
-            self.snapshot.stage == Stage::Live && self.snapshot.link_age_s.unwrap_or(0.0) > 4.0;
-        let sats = self.position_osd().map(|o| o.sats);
-        let text = match sats {
-            Some(n) if compact => format!("{n}"),
-            Some(n) => format!("{n} sat"),
-            None if compact => "—".into(),
-            None => "GPS —".into(),
-        };
-        let tone = if lost || sats.is_none() {
-            Tone::Off
-        } else if sats.unwrap_or(0) >= 6 {
-            Tone::Ok
-        } else {
-            Tone::Warn
-        };
-        deck::readout(ui, rect, Some("globe"), &text, tone.fg());
-    }
-
-    fn draw_mode_chip(&mut self, ui: &Ui, rect: Rect) {
-        if self.is_elrs() {
-            let gain = format!("Ganancia {:.0}%", self.snapshot.gain * 100.0);
-            deck::readout(ui, rect, None, &gain, MUT);
-            return;
-        }
-        let text = format::mode_chip(Some(&self.snapshot));
-        let tone = if self.snapshot.sport_mode {
-            Tone::Warn
-        } else {
-            Tone::Quiet
-        };
-        ui.painter_at(rect).rect(
-            rect,
-            CornerRadius::same(RADIUS),
-            if self.snapshot.sport_mode { AMB_BG } else { G3 },
-            Stroke::new(
-                1.0,
-                if self.snapshot.sport_mode {
-                    AMB_LINE
-                } else {
-                    EDGE
-                },
-            ),
-            StrokeKind::Inside,
-        );
-        deck::readout(
-            ui,
-            rect,
-            None,
-            &text,
-            if self.snapshot.sport_mode {
-                tone.fg()
-            } else {
-                TXT
-            },
-        );
-        // SPORT solo se podía cambiar con Tab o con el menú del mando: el chip
-        // que lo muestra era un callejón sin salida. Ahora se toca.
-        let resp = ui
-            .interact(rect, ui.scope_id().with("mode_chip"), Sense::click())
-            .on_hover_cursor(CursorIcon::PointingHand)
-            .on_hover_text(crate::i18n::t("Cambiar SPORT / NORMAL (Tab)"));
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), &text));
-        if resp.clicked() {
-            self.toggle_sport();
-        }
-        if resp.hovered() {
-            ui.painter_at(rect).rect_stroke(
-                rect,
-                CornerRadius::same(RADIUS),
-                Stroke::new(1.0, TXT),
-                StrokeKind::Inside,
-            );
-        }
-    }
-
-    fn draw_safe_chip(&self, ui: &Ui, rect: Rect) {
-        let dry = if self.is_elrs() {
-            self.snapshot.dry
-        } else {
-            self.dry
-        };
-        // Sin enlace no hay nada armado: antes decía «ARMADO» en frío y el chip
-        // de SEGURO compartía color, así que ambos estados se confundían.
-        let (text, tone) = if self.demo.is_some() {
-            // En demo no hay dron: decir ARMADO es mentira.
-            ("SIMULADO", Tone::Quiet)
-        } else if self.is_elrs() {
-            (
-                self.elrs_control_label(),
-                if dry { Tone::Info } else { Tone::Warn },
-            )
-        } else if !self.link_up() && !dry {
-            ("SIN ENLACE", Tone::Quiet)
-        } else if dry {
-            ("SEGURO", Tone::Info)
-        } else {
-            // ARMADO es estado: neutro, no ámbar. El ámbar queda para la acción
-            // de aterrizar; si el estado también alerta, nada alerta.
-            ("ARMADO", Tone::Neutral)
-        };
-        deck::readout(ui, rect, dry.then_some("lock"), text, tone.fg());
-    }
-
-    fn draw_battery(&self, ui: &Ui, rect: Rect) {
-        let lost =
-            self.snapshot.stage == Stage::Live && self.snapshot.link_age_s.unwrap_or(0.0) > 4.0;
-        let batt = self.snapshot.batt;
-        let soc = batt.map(|b| b.soc);
-        let state = if lost { "none" } else { battery_state(soc) };
-        let blink = state == "crit" && blink_crit(ui.input(|i| i.time));
-        let volts = batt.map(|b| b.voltage_mv as f64 / 1000.0).unwrap_or(0.0);
-        let p = ui.painter_at(rect);
-        let color = match state {
-            "ok" => GRN,
-            "warn" => AMB,
-            "crit" => RED_HI,
-            _ => MUT,
-        };
-        let x0 = rect.left() + if rect.width() >= 110.0 { 4.0 } else { 8.0 };
-        let y0 = rect.center().y - 6.0;
-        p.rect_stroke(
-            Rect::from_min_size(Pos2::new(x0, y0), Vec2::new(22.0, 12.0)),
-            CornerRadius::same(RADIUS_SM),
-            Stroke::new(1.5, color),
-            StrokeKind::Inside,
-        );
-        p.rect_filled(
-            Rect::from_min_size(Pos2::new(x0 + 23.0, y0 + 3.0), Vec2::new(2.0, 6.0)),
-            CornerRadius::ZERO,
-            color,
-        );
-        if let Some(soc) = soc {
-            if !blink {
-                p.rect_filled(
-                    Rect::from_min_size(
-                        Pos2::new(x0 + 3.0, y0 + 3.0),
-                        Vec2::new(16.0 * soc.min(100) as f32 / 100.0, 6.0),
-                    ),
-                    CornerRadius::ZERO,
-                    color,
-                );
-            }
-        }
-        p.text(
-            Pos2::new(x0 + 30.0, rect.center().y),
-            Align2::LEFT_CENTER,
-            soc.map(|s| format!("{s}%")).unwrap_or_else(|| "—".into()),
-            mono_bold(FONT_SMALL),
-            if soc.is_some() && state != "none" {
-                TXT
-            } else {
-                MUT
-            },
-        );
-        if batt.is_some() && rect.width() >= 110.0 {
-            p.text(
-                Pos2::new(rect.right() - 8.0, rect.center().y),
-                Align2::RIGHT_CENTER,
-                format!("{volts:.2} V"),
-                mono(FONT_LABEL),
-                MUT,
-            );
-        }
-    }
-
     pub fn request_vision(&mut self, on: bool) {
         if on
             && self
@@ -4385,6 +4099,8 @@ impl CometaApp {
             self.menu_open = true;
             // Models are not bundled: without one, send the user to the store.
             self.library.open = !installed;
+            self.library.examples_open = false;
+            self.library.detail = None;
             self.toast(
                 if installed {
                     "No hay un modelo activo compatible con este modo."
@@ -4408,6 +4124,9 @@ impl CometaApp {
     }
 
     fn draw_vision_toggle(&mut self, ui: &mut Ui, w: f32) {
+        self.draw_vision_at(ui, w, 56.);
+    }
+    fn draw_vision_at(&mut self, ui: &mut Ui, w: f32, h: f32) {
         let on = self.settings.detect;
         let models = self
             .detection
@@ -4429,10 +4148,10 @@ impl CometaApp {
         };
         let resp = widgets::touch_icon(
             ui,
-            Vec2::new(w, 56.0),
+            Vec2::new(w, h),
             Some("vision"),
             "Visión",
-            &detail,
+            if on { &detail } else { "" },
             if on { Kind::Selected } else { Kind::Normal },
             FONT_BODY,
             0.0,
@@ -4453,12 +4172,10 @@ impl CometaApp {
         block: Option<String>,
     ) {
         let w = ui.available_width();
-        let gap = SPACE_2;
+        let gap = if compact { 8. } else { 10. };
         let flying = self.flying();
         let link = self.link_up();
-        let sub = move |s: &'static str| if compact { "" } else { s };
-        // ARMADO es ESTADO, no acción: si comparte relleno ámbar con ATERRIZAR,
-        // dos botones dicen «atención» y ninguno se distingue.
+        // ARMADO usa el color de estado. El rojo se reserva para alertas y parada.
         // En demo el clic sigue alternando SEGURO/ARMADO: el estado tiene que verse.
         let (safe_label, safe_kind, safe_sub) = if self.demo.is_some() {
             if self.dry {
@@ -4475,21 +4192,24 @@ impl CometaApp {
         } else {
             ("ARMADO", Kind::Normal, "sin enlace")
         };
-        if widgets::touch(
-            ui,
-            Vec2::new(w, h_arm),
-            safe_label,
-            safe_sub,
-            safe_kind,
-            FONT_SUB,
-            0.0,
-            !self.is_mavlink(),
-        )
-        .clicked()
+        if !flying
+            && widgets::touch(
+                ui,
+                Vec2::new(w, h_arm),
+                safe_label,
+                safe_sub,
+                safe_kind,
+                FONT_SUB,
+                0.0,
+                !self.is_mavlink(),
+            )
+            .clicked()
         {
             self.request_dry(!self.dry);
         }
-        ui.add_space(gap);
+        if !flying {
+            ui.add_space(gap);
+        }
         // El motivo NO va en el subtítulo (se corta a ~108 px): va debajo, que
         // sí envuelve. El subtítulo solo indica el estado.
         let no_gps_out = !flying && block.is_some() && self.only_gps_blocks();
@@ -4498,16 +4218,106 @@ impl CometaApp {
         // piloto busca el gesto para repetir un despegue que ya ocurrió. Se
         // sustituye por el estado, ocupando el mismo alto para no mover el raíl.
         if flying {
-            let (r, _) = ui.allocate_exact_size(Vec2::new(w, h_take), Sense::hover());
-            let p = ui.painter_at(r);
-            widgets::icon(&p, "plane", r.center() - Vec2::new(0.0, 12.0), 19.0, GRN);
-            p.text(
-                r.center() + Vec2::new(0.0, 11.0),
-                Align2::CENTER_CENTER,
-                crate::i18n::t("En vuelo"),
-                head(FONT_BODY),
-                GRN,
+            let reserve = if compact { 18. } else { 26. };
+            let h = (ui.available_height() - 3. * h_rth - 2. * gap - reserve)
+                .clamp(72., if compact { 112. } else { 154. });
+            let (rect, resp) = ui.allocate_exact_size(
+                Vec2::new(w, h),
+                if self.is_mavlink() {
+                    Sense::hover()
+                } else {
+                    Sense::click()
+                },
             );
+            let p = ui.painter_at(rect);
+            let fg = if self.dry { ICE } else { GRN };
+            p.rect(
+                rect,
+                9.,
+                rgba(crate::grafito::extra::FLIGHT_SURFACE),
+                Stroke::new(
+                    if resp.has_focus() { 3. } else { 1. },
+                    if resp.has_focus() {
+                        ACCENT
+                    } else if resp.hovered() {
+                        fg
+                    } else {
+                        rgba(crate::grafito::extra::FLIGHT_EDGE)
+                    },
+                ),
+                StrokeKind::Inside,
+            );
+            let centre = Pos2::new(rect.center().x, rect.top() + h * 0.26);
+            let k = (h / 154.).clamp(0.55, 1.);
+            let stroke = Stroke::new(1.4, fg);
+            for side in [-1., 1.] {
+                for corner in [-1., 1.] {
+                    let delta = Vec2::new(side * 22., corner * 12.) * k;
+                    let rotor = centre + delta;
+                    p.line_segment([centre + delta * 0.38, centre + delta * 0.68], stroke);
+                    p.circle_stroke(rotor, 8. * k, stroke);
+                    p.circle_filled(rotor, 1.8 * k, fg);
+                    p.line_segment(
+                        [
+                            rotor - Vec2::new(4., -3.) * k,
+                            rotor + Vec2::new(4., -3.) * k,
+                        ],
+                        stroke,
+                    );
+                }
+            }
+            p.rect_stroke(
+                Rect::from_center_size(centre, Vec2::new(15., 25.) * k),
+                4.,
+                stroke,
+                StrokeKind::Inside,
+            );
+            p.line_segment(
+                [
+                    centre - Vec2::new(3., 3.) * k,
+                    centre - Vec2::new(0., 6.) * k,
+                ],
+                stroke,
+            );
+            p.line_segment(
+                [
+                    centre + Vec2::new(3., -3.) * k,
+                    centre - Vec2::new(0., 6.) * k,
+                ],
+                stroke,
+            );
+            let state = crate::i18n::t("En vuelo");
+            p.text(
+                Pos2::new(centre.x, rect.top() + h * 0.56),
+                Align2::CENTER_CENTER,
+                state,
+                head(if compact { 16. } else { 18. }),
+                fg,
+            );
+            let detail = crate::i18n::t(safe_label);
+            let label_font = medium(crate::theme::FONT_LABEL);
+            p.text(
+                Pos2::new(centre.x, rect.top() + h * 0.79),
+                Align2::CENTER_CENTER,
+                elide(ui, detail, &label_font, w - 8.),
+                label_font,
+                MUT,
+            );
+            resp.widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::Role::Button,
+                    !self.is_mavlink(),
+                    format!("{state} · {detail}"),
+                )
+            });
+            if !self.is_mavlink() && resp.on_hover_text(crate::i18n::t(safe_sub)).clicked() {
+                self.request_dry(!self.dry);
+            }
+            ui.add_space(reserve * 0.5);
+            let y = ui.cursor().top();
+            ui.painter().hline(rect.x_range(), y, Stroke::new(1., G2));
+            ui.add_space(reserve * 0.5);
+            self.draw_mode(ui, w, h_rth);
         } else {
             let takeoff_sub = if keyboard {
                 "Teclado · T".into()
@@ -4577,9 +4387,9 @@ impl CometaApp {
             Vec2::new(w, h_rth),
             Some("home"),
             "Volver a casa",
-            sub("RTH"),
+            "",
             Kind::Normal,
-            FONT_SMALL,
+            FONT_BODY,
             0.0,
             true,
         )
@@ -4588,7 +4398,11 @@ impl CometaApp {
             self.go_home();
         }
         ui.add_space(gap);
-        self.draw_vision_toggle(ui, w);
+        self.draw_vision_at(ui, w, h_rth);
+        if !flying {
+            ui.add_space(gap);
+            self.draw_mode(ui, w, h_rth);
+        }
     }
 
     fn draw_left_rail(&mut self, ui: &mut Ui) {
@@ -4691,36 +4505,18 @@ impl CometaApp {
             return;
         }
         deck::rail_header(ui, "VUELO");
-        ui.add_space(SPACE_2);
         let w = ui.available_width();
         let mut avail = ui.available_rect_before_wrap();
-        // El raíl recorta a su panel: el alto útil es hasta ahí, no hasta max_rect.
-        avail.max.y = avail.max.y.min(ui.clip_rect().bottom() - 10.0);
-        // Altura manda: a 960x600 el raíl compacta y reserva primero el bloque
-        // de ATERRIZAR, para que ATERRIZAR YA y su «MANTENER 1 s» nunca se corten.
-        let compact = avail.height() < 520.0;
-        let (mut h_arm, mut h_take, mut h_rth, h_land, h_ya) = if compact {
-            (48.0, 56.0, 48.0, 52.0, 60.0)
-        } else {
-            (64.0, 76.0, 60.0, 72.0, 72.0)
-        };
-        let gap = SPACE_2;
+        avail.max.y = avail.max.y.min(ui.clip_rect().bottom()) - 12.;
+        let compact = avail.height() < 520.;
+        let gap = if compact { 8. } else { 10. };
         let flying = self.flying();
         let block = if flying { None } else { self.preflight_block() };
-        if !compact {
-            // Reparte el alto sobrante en los tres botones de arriba para que el
-            // hueco antes de ATERRIZAR no quede muerto; deja sitio al motivo.
-            let reserve = if block.is_some() || !self.snapshot.takeoff_refusal.is_empty() {
-                64.0
-            } else {
-                0.0
-            };
-            let used = h_arm + h_take + h_rth + 56.0 + h_land + h_ya + 5.0 * gap + reserve;
-            let add = ((avail.height() - used).max(0.0) / 3.0).min(24.0);
-            h_arm = (h_arm + add).min(96.0);
-            h_take = (h_take + add).min(96.0);
-            h_rth = (h_rth + add).min(96.0);
-        }
+        let h_land = if compact { 48. } else { 72. };
+        let h_ya = h_land;
+        let h_arm = if compact { 46. } else { 60. };
+        let h_take = if compact { 52. } else { 72. };
+        let h_rth = h_land;
         let bottom_h = h_land + gap + h_ya;
         let bottom_rect = Rect::from_min_max(
             Pos2::new(avail.left(), avail.bottom() - bottom_h),
@@ -4728,7 +4524,6 @@ impl CometaApp {
         );
         let top_rect =
             Rect::from_min_max(avail.min, Pos2::new(avail.right(), bottom_rect.top() - gap));
-        let sub = move |s: &'static str| if compact { "" } else { s };
         // Un rechazo largo del dron no debe desplazar los botones de aterrizaje.
         ui.scope_builder(UiBuilder::new().max_rect(top_rect), |ui| {
             ui.shrink_clip_rect(top_rect);
@@ -4744,11 +4539,9 @@ impl CometaApp {
             if widgets::touch(
                 ui,
                 Vec2::new(w, h_land),
-                "ATERRIZAR",
-                sub("B · L"),
-                // En vuelo destaca, pero sin robarle el peso al primario real
-                // (DESPEGAR en tierra / ATERRIZAR YA en emergencia).
-                if flying { Kind::Warn } else { Kind::Normal },
+                "Aterrizar",
+                "B · L",
+                Kind::Normal,
                 FONT_BODY,
                 0.0,
                 true,
@@ -4762,12 +4555,12 @@ impl CometaApp {
         });
     }
 
-    fn force_button(&mut self, ui: &mut Ui, w: f32, h_ya: f32) {
+    pub(crate) fn force_button(&mut self, ui: &mut Ui, w: f32, h_ya: f32) {
         let progress = self.force_progress();
         let resp = widgets::touch(
             ui,
             Vec2::new(w, h_ya),
-            "ATERRIZAR YA",
+            "Aterrizar ya",
             "Mantener 1 s",
             Kind::Alarm,
             FONT_BODY,
@@ -4797,11 +4590,15 @@ impl CometaApp {
     }
 
     fn draw_right_rail(&mut self, ui: &mut Ui) {
+        ui.spacing_mut().item_spacing.y = 0.;
+        let compact = ui.available_height() < 540.;
+        let action_h = if compact { 52. } else { 72. };
+        let gap = if compact { 8. } else { 10. };
         deck::rail_header(ui, "CÁMARA");
         let w = ui.available_width();
         if widgets::touch_icon(
             ui,
-            Vec2::new(w, 56.0),
+            Vec2::new(w, action_h),
             Some("camera"),
             "Foto",
             "A · P",
@@ -4814,11 +4611,11 @@ impl CometaApp {
         {
             self.take_photo();
         }
-        ui.add_space(space(1));
+        ui.add_space(gap);
         if self.is_elrs() || self.capture.is_some() {
             if widgets::touch(
                 ui,
-                Vec2::new(w, 56.0),
+                Vec2::new(w, action_h),
                 "HDMI",
                 "Vídeo externo",
                 Kind::Normal,
@@ -4833,7 +4630,7 @@ impl CometaApp {
             if self.capture.is_none() {
                 return;
             }
-            ui.add_space(space(1));
+            ui.add_space(gap);
         }
         let recording = self.snapshot.recording || self.recorder.active();
         let rec_sub = self
@@ -4842,7 +4639,7 @@ impl CometaApp {
             .unwrap_or_else(|| "X · R".into());
         if widgets::touch_icon(
             ui,
-            Vec2::new(w, 56.0),
+            Vec2::new(w, action_h),
             Some(if recording { "stop" } else { "ring" }),
             if recording { "Parar" } else { "Grabar" },
             &rec_sub,
@@ -4859,35 +4656,70 @@ impl CometaApp {
         {
             self.toggle_record();
         }
+        let split = if compact { 18. } else { 26. };
+        ui.add_space(split * 0.5);
+        ui.painter().hline(
+            ui.max_rect().x_range(),
+            ui.cursor().top(),
+            Stroke::new(1., G2),
+        );
+        ui.add_space(split * 0.5);
+        let (output, _) = ui.allocate_exact_size(
+            Vec2::new(w, if compact { 48. } else { 72. }),
+            Sense::hover(),
+        );
+        self.stream_action(ui, output);
         if self.capture.is_some() || self.is_elrs() {
             return;
         }
-        ui.add_space(space(2));
-        ui.label(
-            RichText::new(crate::i18n::text(
-                format!("GIMBAL {:+.0}°", self.gimbal_target).replace('-', "−"),
-            ))
-            .font(head(FONT_LABEL))
-            .color(MUT),
+        let (title, _) = ui.allocate_exact_size(
+            Vec2::new(w, if compact { 56. } else { 78. }),
+            Sense::hover(),
         );
-        ui.add_space(2.0);
-        // El gimbal se queda con el hueco que sobra y nunca empuja los botones
-        // fuera del raíl (en 600 px de alto se salían sobre la telemetría).
-        let avail = (ui.available_height() - 74.0).max(0.0);
-        let (rect, resp) =
-            ui.allocate_exact_size(Vec2::new(w, avail.max(80.0)), Sense::click_and_drag());
+        let p = ui.painter_at(title);
+        p.text(
+            title.center() - Vec2::new(0., 12.),
+            Align2::CENTER_CENTER,
+            "GIMBAL",
+            head(crate::theme::FONT_LABEL),
+            MUT,
+        );
+        p.text(
+            title.center() + Vec2::new(0., 14.),
+            Align2::CENTER_CENTER,
+            format!("{:.0}°", self.gimbal_target).replace('-', "−"),
+            mono_bold(if compact { 21. } else { 26. }),
+            TXT,
+        );
+        let preset_h = if compact { 48. } else { 72. };
+        let avail = (ui.available_height() - preset_h - 12. - gap).max(44.);
+        let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, avail), Sense::click_and_drag());
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Slider, ui.is_enabled(), "Gimbal")
+        });
         self.draw_gimbal(ui, rect, &resp);
-        ui.add_space(space(1));
+        if resp.has_focus() {
+            ui.painter()
+                .rect_stroke(rect, 8., Stroke::new(3., ACCENT), StrokeKind::Inside);
+            let step = ui.input(|s| {
+                i32::from(s.key_pressed(egui::Key::ArrowUp))
+                    - i32::from(s.key_pressed(egui::Key::ArrowDown))
+            });
+            if step != 0 {
+                self.gimbal_set((self.gimbal_target + 5. * step as f64).clamp(-90., 10.));
+            }
+        }
+        ui.add_space(gap);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             let bw = (ui.available_width().max(12.0) - 6.0).max(0.0) / 2.0;
             if widgets::touch(
                 ui,
-                Vec2::new(bw, TOUCH_MIN),
+                Vec2::new(bw, preset_h),
                 "0°",
                 "",
                 Kind::Normal,
-                FONT_LABEL,
+                FONT_BODY,
                 0.0,
                 true,
             )
@@ -4897,11 +4729,11 @@ impl CometaApp {
             }
             if widgets::touch(
                 ui,
-                Vec2::new(bw, TOUCH_MIN),
+                Vec2::new(bw, preset_h),
                 "−90°",
                 "",
                 Kind::Normal,
-                FONT_LABEL,
+                FONT_BODY,
                 0.0,
                 true,
             )
@@ -4915,7 +4747,7 @@ impl CometaApp {
     fn draw_gimbal(&mut self, ui: &Ui, rect: Rect, resp: &egui::Response) {
         let top = rect.top() + 14.0;
         let bottom = rect.bottom() - 14.0;
-        let cx = rect.center().x + 5.0;
+        let cx = rect.center().x + 19.0;
         let p = ui.painter_at(rect);
         let y_of = |deg: f64| -> f32 { top + ((10.0 - deg as f32) / 100.0) * (bottom - top) };
         for i in 0..=10 {
@@ -4928,7 +4760,7 @@ impl CometaApp {
                 [Pos2::new(cx - 16.0, y), Pos2::new(cx - 8.0, y)],
                 Stroke::new(1.0, MUT),
             );
-            let label = format!("{deg:.0}").replace('-', "−");
+            let label = format!("{deg:.0}°").replace('-', "−");
             let gal = p.layout_no_wrap(label.clone(), mono(FONT_LABEL), MUT);
             // Ancla con ancho reservado: el texto nunca se recorta en raíles estrechos.
             let anchor_x = (cx - 24.0).max(rect.left() + gal.size().x + 2.0);
@@ -5005,26 +4837,12 @@ impl CometaApp {
         }
     }
 
-    fn draw_telemetry(&mut self, ui: &mut Ui) {
+    fn draw_telemetry(&mut self, ui: &mut Ui, deck: deck::Frame) {
         let rect = ui.max_rect();
-        let w = rect.width();
-        // Respiro lateral igual que la tabbar superior (margin 12 + gap 8).
-        let side = 12.0;
-        let pad_w = (w * 0.125).clamp(130.0, 152.0);
-        // Orden del pie: sticks | cifras. El mando iba a la derecha y empujaba
-        // las cifras contra el borde; a la izquierda se lee de un vistazo y las
-        // cifras quedan en el centro.
-        let pad_x = rect.left() + side;
-        let cells_x = pad_x + pad_w + SIDE_GAP;
-        let cells_w = w - side - pad_w - SIDE_GAP - side;
-        let cw = cells_w / 6.0;
-        let pad_rect = Rect::from_min_size(
-            Pos2::new(pad_x, rect.top() + 8.0),
-            Vec2::new(pad_w, rect.height() - 8.0),
-        );
-        self.draw_pad_block(ui, pad_rect, pad_w);
-        let p = ui.painter_at(rect);
-        p.hline(rect.x_range(), rect.top(), Stroke::new(1.0, G2));
+        let cells = deck.cells();
+        self.draw_pad_block(ui, cells[0], cells[0].width());
+        ui.painter()
+            .hline(rect.x_range(), rect.top(), Stroke::new(1., G2));
         let lost =
             self.snapshot.stage == Stage::Live && self.snapshot.link_age_s.unwrap_or(0.0) > 4.0;
         let osd_h = self.position_osd().map(|o| o.height_m);
@@ -5088,38 +4906,61 @@ impl CometaApp {
             ),
         ];
         for (i, (label, value, unit, color)) in rows.iter().enumerate() {
-            let x = cells_x + i as f32 * cw;
-            let cell = Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(cw, rect.height()));
+            let cell = cells[i + 1];
+            let x = cell.left();
             let p = ui.painter_at(cell);
             p.vline(
                 x,
                 cell.top() + SPACE_4..=cell.bottom() - SPACE_4,
                 Stroke::new(1.0, G2),
             );
-            let x = cell.left() + if cw > 150.0 { 20.0 } else { 14.0 };
+            let label_font = medium(if deck.compact { FONT_LABEL } else { FONT_BODY });
+            let caption = crate::i18n::text(label);
             p.text(
-                Pos2::new(x, cell.top() + 20.0),
-                Align2::LEFT_CENTER,
-                crate::i18n::text(label),
-                medium(FONT_LABEL),
+                Pos2::new(cell.center().x, cell.top() + cell.height() * 0.25),
+                Align2::CENTER_CENTER,
+                elide(ui, &caption, &label_font, cell.width() - 6.),
+                label_font,
                 MUT,
             );
-            let unit = if value == "—" { "" } else { unit };
-            let suffix =
-                p.layout_no_wrap(crate::i18n::t(unit).to_string(), medium(FONT_SMALL), MUT);
-            let mut number = p.layout_no_wrap(value.clone(), mono_bold(FONT_KPI), *color);
-            if number.size().x + suffix.size().x + SPACE_2 > cell.right() - x {
-                number = p.layout_no_wrap(value.clone(), mono_bold(FONT_H1), *color);
-            }
-            let pos = Pos2::new(x, cell.center().y + 10.0 - number.size().y * 0.5);
-            let unit_pos = Pos2::new(
-                x + number.size().x + 5.0,
-                pos.y + number.size().y - suffix.size().y - 2.0,
+            let unit = if value == "—" {
+                ""
+            } else {
+                crate::i18n::t(unit)
+            };
+            let suffix = p.layout_no_wrap(
+                unit.to_owned(),
+                medium(if deck.compact { FONT_BADGE } else { FONT_FIELD }),
+                MUT,
             );
-            p.galley(pos, number, *color);
-            if unit_pos.x + suffix.size().x <= cell.right() {
-                p.galley(unit_pos, suffix, MUT);
+            let mut size = if deck.compact {
+                FONT_READOUT_COMPACT
+            } else {
+                FONT_READOUT
+            };
+            let mut value = value.replace('-', "−");
+            if matches!(
+                crate::i18n::language_code(),
+                "es" | "de" | "fr" | "ca" | "ru"
+            ) {
+                value = value.replace('.', ",");
             }
+            let make = |sz| p.layout_no_wrap(value.clone(), mono_bold(sz), *color);
+            let mut number = make(size);
+            let gap = if unit.is_empty() { 0. } else { 7. };
+            while size > 14. && number.size().x + gap + suffix.size().x > cell.width() - 8. {
+                size -= 1.;
+                number = make(size);
+            }
+            let x = cell.center().x - (number.size().x + gap + suffix.size().x) * 0.5;
+            let y = cell.top() + cell.height() * 0.63;
+            let suffix_pos = Pos2::new(
+                x + number.size().x + gap,
+                y + size * 0.35 - suffix.size().y * 0.8,
+            );
+            let pos = Pos2::new(x, y - number.size().y * 0.5);
+            p.galley(pos, number, *color);
+            p.galley(suffix_pos, suffix, MUT);
         }
     }
 
@@ -5132,63 +4973,49 @@ impl CometaApp {
             self.key_axes,
             self.pad_mute,
         );
-        let no_pad = self.pad_reading.is_none() && !self.pad_mute;
         let p = ui.painter_at(rect);
+        let header = crate::i18n::text(&head_text);
+        let font = medium(crate::theme::FONT_BADGE);
+        let at = Pos2::new(rect.center().x, rect.top() + rect.height() * 0.25);
         p.text(
-            Pos2::new(rect.left() + 8.0, rect.top() + 12.0),
-            Align2::LEFT_CENTER,
-            crate::i18n::text(&head_text),
-            head(FONT_LABEL),
-            if no_pad { MUT } else { head_tone.fg() },
-        );
-        for i in 0..2 {
-            let (sx, sy) = if i == 0 {
-                (vals[0], vals[1])
+            at,
+            Align2::CENTER_CENTER,
+            elide(ui, &header, &font, pad_w - 8.),
+            font,
+            if self.pad_reading.is_none() && !self.pad_mute {
+                MUT
             } else {
-                (vals[2], vals[3])
-            };
-            let r = Rect::from_min_size(
-                Pos2::new(rect.left() + 4.0 + i as f32 * 56.0, rect.top() + 20.0),
-                Vec2::new(50.0, 32.0),
-            );
-            p.rect(
-                r,
-                CornerRadius::same(RADIUS_PANEL),
-                G1,
-                Stroke::new(1.0, G2),
-                StrokeKind::Inside,
-            );
-            let cx = r.center().x;
-            let cy = r.center().y;
-            p.line_segment(
-                [
-                    Pos2::new(r.left() + 6.0, cy),
-                    Pos2::new(r.right() - 6.0, cy),
-                ],
-                Stroke::new(1.0, G2),
-            );
-            p.line_segment(
-                [
-                    Pos2::new(cx, r.top() + 6.0),
-                    Pos2::new(cx, r.bottom() - 6.0),
-                ],
-                Stroke::new(1.0, G2),
-            );
-            let px = cx + sx.clamp(-1.0, 1.0) as f32 * (r.width() / 2.0 - 8.0);
-            let py = cy - sy.clamp(-1.0, 1.0) as f32 * (r.height() / 2.0 - 8.0);
-            let moved = sx.abs() > 0.05 || sy.abs() > 0.05;
-            p.circle_filled(Pos2::new(px, py), 5.0, if moved { ACCENT } else { MUT });
-        }
-        // Sin mando el pie solo diría «teclado»/«sticks al dron»: se omite salvo avisos.
-        if !(no_pad && detail_tone == Tone::Quiet) {
+                head_tone.fg()
+            },
+        );
+        let note = crate::i18n::text(&detail);
+        if self.pad_mute || detail_tone == Tone::Warn {
             p.text(
-                Pos2::new(rect.left() + 8.0, rect.top() + 58.0),
-                Align2::LEFT_CENTER,
-                theme_elide(ui, &detail, &mono(FONT_LABEL), pad_w - 16.0),
-                mono(FONT_LABEL),
+                rect.center_bottom() - Vec2::new(0., 10.),
+                Align2::CENTER_CENTER,
+                elide(ui, &note, &medium(crate::theme::FONT_CAPTION), pad_w - 4.),
+                medium(crate::theme::FONT_CAPTION),
                 detail_tone.fg(),
             );
         }
+        let warn = self.pad_mute || detail_tone == Tone::Warn;
+        for i in 0..2 {
+            let r = if warn { 12. } else { 18. };
+            let c = rect.center()
+                + Vec2::new(if i == 0 { -26. } else { 26. }, if warn { 0. } else { 12. });
+            p.circle_stroke(c, r, Stroke::new(1., LINE));
+            p.hline(c.x - r + 4. ..=c.x + r - 4., c.y, Stroke::new(1., LINE));
+            p.vline(c.x, c.y - r + 4. ..=c.y + r - 4., Stroke::new(1., LINE));
+            let (sx, sy) = (vals[i * 2], vals[i * 2 + 1]);
+            let delta = Vec2::new(sx.clamp(-1., 1.) as f32, -sy.clamp(-1., 1.) as f32) * (r - 5.);
+            p.circle_filled(
+                c + delta,
+                4.,
+                if delta.length() > 0.6 { ACCENT } else { MUT },
+            );
+        }
+        ui.interact(rect, ui.scope_id().with("sticks_status"), Sense::hover())
+            .on_hover_text(note);
     }
 
     pub fn set_immersive(&mut self, ctx: &egui::Context, enabled: bool) {
@@ -5212,32 +5039,31 @@ impl CometaApp {
     }
 
     fn video_button(&mut self, ui: &mut Ui, rect: Rect, back: bool) {
-        let area = Rect::from_min_size(
-            rect.right_bottom() - Vec2::new(122.0 + SPACE_3, CONTROL_H + SPACE_3),
-            Vec2::new(122.0, CONTROL_H),
-        );
-        ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
-            if widgets::touch_icon(
-                ui,
-                area.size(),
-                Some(if back { "contract" } else { "expand" }),
-                if back { "Cabina" } else { "Vídeo" },
-                "F8",
-                Kind::Normal,
-                FONT_BODY,
-                0.0,
-                true,
-            )
-            .clicked()
-            {
-                self.set_immersive(ui.ctx(), !back);
-            }
-        });
+        let demo = self.demo.is_some();
+        let x = if back && !demo || self.clip_hides_instruments() {
+            rect.right() - 148.
+        } else if demo && !back {
+            rect.left() + 169.
+        } else {
+            rect.left() + 16.
+        };
+        let area = Rect::from_min_size(Pos2::new(x, rect.bottom() - 64.), Vec2::new(132., 48.));
+        if deck::action(
+            ui,
+            area,
+            if back { "contract" } else { "expand" },
+            if back { "Cabina" } else { "Visor" },
+            "F8",
+            deck::Surface::Glass,
+            14.,
+        )
+        .clicked()
+        {
+            self.set_immersive(ui.ctx(), !back);
+        }
     }
 
-    /// Los controles de la franja inferior existen también en la demo: quien pilota
-    /// con el táctil en F8 necesita ATERRIZAR y una salida visible.
-    fn wide_controls_active(&self) -> bool {
+    pub(crate) fn wide_controls_active(&self) -> bool {
         wide_controls_active(
             self.demo.is_some(),
             self.maybe_flying(),
@@ -5247,141 +5073,78 @@ impl CometaApp {
     }
 
     fn wide_controls(&mut self, ui: &mut Ui, rect: Rect) -> f32 {
-        let menu = self.menu_open;
-        let active = self.wide_controls_active();
-        if self.confirm.is_some() || (menu && !active) {
+        if self.confirm.is_some() {
             self.force_btn_hold = None;
-            return 0.0;
+            return 0.;
         }
-        let strip =
-            Rect::from_min_max(Pos2::new(rect.left(), rect.bottom() - CONTROLS_H), rect.max);
-        if menu {
-            ui.painter_at(strip)
-                .rect_filled(strip, CornerRadius::ZERO, G0);
-            ui.painter_at(strip)
-                .hline(strip.x_range(), strip.top(), Stroke::new(1., G2));
-        }
-        let inner = strip.shrink(SPACE_3);
-        // CLIP-7: sin menú, el botón Cabina/Vídeo ocupa la esquina inferior
-        // derecha; los controles reservan su franja para no solaparse.
-        let mut inner = inner;
-        if !menu {
-            inner.max.x -= 144.0;
-        }
+        self.video_button(ui, rect, true);
+        let bottom = rect.bottom() - 64.;
         let demo = self.demo.is_some();
-        ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
-            ui.horizontal(|ui| {
-                if !menu
-                    && widgets::touch_icon(
+        let clip = self.clip_hides_instruments();
+        let button = |ui: &mut Ui, dx, w, icon, label, key| {
+            let r = Rect::from_min_size(Pos2::new(rect.left() + dx, bottom), Vec2::new(w, 48.));
+            deck::action(ui, r, icon, label, key, deck::Surface::Glass, 14.).clicked()
+        };
+        if demo {
+            if button(
+                ui,
+                if clip { 16. } else { 158. },
+                144.,
+                "pause",
+                if self.demo_paused {
+                    "Continuar"
+                } else if clip {
+                    "Menú de demo"
+                } else {
+                    "Pausa"
+                },
+                "Esc",
+            ) {
+                self.demo_paused = !self.demo_paused;
+            }
+            // Keep the keyboard equivalents and dedicated touch exits in the immersive view.
+            // Clips get a separate row so the chapter bar can use the entire central lane.
+            let exit_x = if clip {
+                rect.width() - 338.
+            } else {
+                rect.width() - 187.
+            };
+            if !clip && button(ui, exit_x - 150., 140., "down", "ATERRIZAR", "L") {
+                self.land();
+            }
+            if button(ui, exit_x, 171., "close", "Salir de la demo", "F9") {
+                self.toggle_demo(ui.ctx());
+            }
+        } else {
+            if button(ui, 16., 114., "menu", "Menú", "M") {
+                self.menu_open = true;
+            }
+            if self.wide_controls_active() {
+                let serial = self.is_elrs();
+                if self.can_land()
+                    && button(
                         ui,
-                        Vec2::new(104.0, CONTROL_H),
-                        Some("menu"),
-                        "Menú",
-                        "M",
-                        Kind::Normal,
-                        FONT_BODY,
-                        0.0,
-                        true,
+                        140.,
+                        154.,
+                        "down",
+                        if serial { "Gas mínimo" } else { "Aterrizar" },
+                        "L",
                     )
-                    .clicked()
                 {
-                    self.menu_open = true;
+                    self.land();
                 }
-                // La Pausa está a un toque, con texto: no depende del teclado.
-                if !menu
-                    && demo
-                    && widgets::touch(
-                        ui,
-                        Vec2::new(118.0, CONTROL_H),
-                        if self.demo_paused {
-                            "Continuar"
-                        } else if self.demo.as_ref().is_some_and(|d| d.video.is_some()) {
-                            "Menú de demo"
-                        } else {
-                            "Pausa"
-                        },
-                        "Esc",
-                        Kind::Normal,
-                        FONT_BODY,
-                        0.0,
-                        true,
-                    )
-                    .clicked()
-                {
-                    self.demo_paused = !self.demo_paused;
+                if !serial {
+                    let hold = Rect::from_min_size(
+                        Pos2::new(rect.left() + 304., bottom),
+                        Vec2::new(160., 48.),
+                    );
+                    ui.scope_builder(UiBuilder::new().max_rect(hold), |ui| {
+                        self.force_button(ui, 160., 48.)
+                    });
                 }
-                if active {
-                    let serial = self.is_elrs();
-                    let clip = self.clip_hides_instruments();
-                    if !(demo && clip)
-                        && widgets::touch(
-                            ui,
-                            Vec2::new(136.0, CONTROL_H),
-                            if serial { "Gas mínimo" } else { "ATERRIZAR" },
-                            if serial { "L · ELRS" } else { "B · L" },
-                            Kind::Warn,
-                            FONT_BODY,
-                            0.0,
-                            self.can_land(),
-                        )
-                        .clicked()
-                    {
-                        self.land();
-                    }
-                    if !serial && !demo {
-                        self.force_button(ui, 148.0, CONTROL_H);
-                    }
-                    if demo
-                        && widgets::touch(
-                            ui,
-                            Vec2::new(176.0, CONTROL_H),
-                            "Salir de la demo",
-                            "F9",
-                            Kind::Ghost,
-                            FONT_BODY,
-                            0.0,
-                            true,
-                        )
-                        .clicked()
-                    {
-                        self.toggle_demo(ui.ctx());
-                    }
-                    if menu {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if let Some(batt) = self.snapshot.batt {
-                                ui.label(
-                                    RichText::new(format!("{}%", batt.soc))
-                                        .font(mono_bold(FONT_TITLE))
-                                        .color(TXT),
-                                );
-                                let (r, _) =
-                                    ui.allocate_exact_size(Vec2::splat(18.), egui::Sense::hover());
-                                widgets::icon(ui.painter(), "battery", r.center(), 18., MUT);
-                                ui.add_space(SPACE_3);
-                            }
-                            let status = if serial {
-                                self.elrs_control_label()
-                            } else if demo {
-                                "Modo demo"
-                            } else {
-                                "Sesión activa"
-                            };
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(crate::i18n::text(status))
-                                        .font(medium(FONT_SUB))
-                                        .color(AMB),
-                                )
-                                .truncate(),
-                            );
-                        });
-                    }
-                }
-            });
-        });
-        if !menu {
-            self.video_button(ui, rect, true);
+            }
         }
+        self.stream_action(ui, hud::stream_plate(rect));
         CONTROLS_H
     }
 
@@ -5417,7 +5180,7 @@ impl CometaApp {
                         ui.label(
                             RichText::new(crate::i18n::t("EN PAUSA"))
                                 .font(head(FONT_H1))
-                                .color(AMB),
+                                .color(ICE),
                         );
                         ui.add_space(space(1));
                         let w = ui.available_width();
@@ -5501,15 +5264,9 @@ impl CometaApp {
         self.take_frame(&ctx, rect);
         let mut vrect = rect;
         if let Some((tex_id, size)) = self.video_image() {
-            paint_video(
-                &ui.painter_at(rect),
-                tex_id,
-                size,
-                rect,
-                self.settings.video_fill,
-            );
+            paint_video(&ui.painter_at(rect), tex_id, size, rect, self.fill_video());
             self.paint_detections(ui, rect);
-            vrect = video_display_rect(rect, size, self.settings.video_fill);
+            vrect = video_display_rect(rect, size, self.fill_video());
         }
         if let Some(d) = &self.demo {
             if d.builtin
@@ -5537,17 +5294,16 @@ impl CometaApp {
             && self.demo.as_ref().is_some_and(|d| d.fpv.is_some())
         {
             let floor = if self.immersive {
-                rect.bottom() - CONTROLS_H
+                rect.bottom() - 122.
             } else {
-                // Dejar sitio al botón táctil «Pausa · Esc» en la esquina inferior izquierda.
-                vrect.bottom() - CONTROL_H - SPACE_2 - 4.0
+                vrect.bottom() - 62.
             };
-            let credit = format!(
-                "{} · {}",
-                cometa_core::atlas::Layer::Aerial.credit(),
-                cometa_core::demo_world::CREDIT
+            hud::credit(
+                &ui.painter_at(vrect),
+                vrect,
+                floor,
+                "PNOA y MDT · IGN/CNIG · CC BY 4.0 scne.es",
             );
-            hud::credit(&ui.painter_at(vrect), vrect, floor, &credit);
         }
         let hud_info = HudInfo {
             snap: Some(&self.snapshot),
@@ -5594,49 +5350,98 @@ impl CometaApp {
         let overlay = self.menu_open || self.confirm.is_some() || !self.video_live;
         let mut content = rect;
         let wide = self.immersive || self.menu_open;
-        let controls = if wide {
+        let controls = if self.demo_paused && !self.menu_open {
+            self.force_btn_hold = None;
+            0.
+        } else if self.menu_open {
+            if self.confirm.is_some() || !self.wide_controls_active() {
+                self.force_btn_hold = None;
+            }
+            0.
+        } else if wide {
             self.wide_controls(ui, rect)
         } else {
             0.0
         };
         content.max.y -= controls;
-        if !wide && self.video_live && self.confirm.is_none() {
+        if !wide && self.video_live && self.confirm.is_none() && !self.demo_paused {
             self.video_button(ui, rect, false);
             if self.demo.is_some() {
                 let area = Rect::from_min_size(
-                    Pos2::new(rect.left() + SPACE_3, rect.bottom() - CONTROL_H - SPACE_3),
-                    Vec2::new(118.0, CONTROL_H),
+                    Pos2::new(rect.left() + 16., rect.bottom() - 64.),
+                    Vec2::new(143., 48.),
                 );
-                ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
-                    if widgets::touch(
-                        ui,
-                        area.size(),
-                        if self.demo_paused {
-                            "Continuar"
-                        } else if self.demo.as_ref().is_some_and(|d| d.video.is_some()) {
-                            "Menú de demo"
-                        } else {
-                            "Pausa"
-                        },
-                        "Esc",
-                        Kind::Normal,
-                        FONT_BODY,
-                        0.0,
-                        true,
-                    )
-                    .clicked()
+                if deck::action(
+                    ui,
+                    area,
+                    "pause",
+                    if self.demo_paused {
+                        "Continuar"
+                    } else if self.clip_hides_instruments() {
+                        "Menú de demo"
+                    } else {
+                        "Pausa"
+                    },
+                    "Esc",
+                    deck::Surface::Glass,
+                    14.,
+                )
+                .clicked()
+                {
+                    self.demo_paused = !self.demo_paused;
+                }
+            }
+            if self.settings.hud
+                && !self.clip_hides_instruments()
+                && self.layout.current().enabled(crate::layout::MAP)
+            {
+                if rect.width() >= 850. {
+                    crate::minimap::draw(self, ui, rect, rect.bottom() - 8.);
+                } else {
+                    let area = Rect::from_min_size(
+                        rect.right_bottom() - Vec2::splat(64.),
+                        Vec2::splat(48.),
+                    );
+                    if deck::action(ui, area, "map", "Mapa", "", deck::Surface::Glass, 12.)
+                        .clicked()
                     {
-                        self.demo_paused = !self.demo_paused;
+                        self.map_studio.toggle();
                     }
-                });
+                }
+            }
+            if self.stream.live() || self.stream.interrupted() {
+                let area =
+                    Rect::from_min_size(rect.min + Vec2::new(16., 74.), Vec2::new(172., 44.));
+                self.stream_action(ui, area);
             }
         }
-        if self.demo.is_some() && !self.menu_open && self.video_live && self.confirm.is_none() {
+        if self.demo.is_some()
+            && !self.menu_open
+            && self.video_live
+            && self.confirm.is_none()
+            && !self.demo_paused
+        {
             crate::field::transport(
                 self,
                 ui,
                 Rect::from_min_size(
-                    Pos2::new(rect.left(), rect.bottom() - CONTROL_H - SPACE_3),
+                    Pos2::new(
+                        rect.left(),
+                        rect.bottom()
+                            - CONTROL_H
+                            - SPACE_3
+                            - if self.clip_hides_instruments() {
+                                if self.immersive {
+                                    60.
+                                } else {
+                                    0.
+                                }
+                            } else if self.immersive {
+                                124.
+                            } else {
+                                88.
+                            },
+                    ),
                     Vec2::new(rect.width(), CONTROL_H),
                 ),
             );
@@ -5871,97 +5676,7 @@ impl CometaApp {
             "idle"
         };
         if mode == "idle" && self.snapshot.stage == Stage::Idle && self.banner_stage == "idle" {
-            deck::standby(ui, rect);
-            // Botones centrados DEBAJO del subtítulo («Enciéndelo y espera…» acaba en center.y + 44)
-            // con ancho equilibrado (máx. 480 px) y tope seguro para 960×600.
-            let row_w = (rect.width() - 32.0).clamp(260.0, 480.0);
-            let row1_y = (rect.center().y + 92.0).min(rect.max.y - 116.0);
-            let row2_y = (row1_y + 56.0 + SPACE_3).min(rect.max.y - 50.0);
-            ui.scope_builder(
-                UiBuilder::new().max_rect(Rect::from_center_size(
-                    Pos2::new(rect.center().x, row1_y),
-                    Vec2::new(row_w, 56.0),
-                )),
-                |ui| {
-                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        let w = ((ui.available_width() - SPACE_2) * 0.5).max(120.0);
-                        if widgets::touch_icon(
-                            ui,
-                            Vec2::new(w, 56.0),
-                            Some("bluetooth"),
-                            "Conectar",
-                            "Bluetooth y Wi-Fi",
-                            Kind::Primary,
-                            FONT_SUB,
-                            0.0,
-                            true,
-                        )
-                        .clicked()
-                        {
-                            self.connect_brand = "dji".into();
-                            self.connect(ConnectKind::Ble);
-                        }
-                        if widgets::touch(
-                            ui,
-                            Vec2::new(ui.available_width(), 56.0),
-                            "Otros enlaces",
-                            "Conexión manual · F1",
-                            Kind::Normal,
-                            FONT_BODY,
-                            0.0,
-                            true,
-                        )
-                        .clicked()
-                        {
-                            self.menu_open = true;
-                            self.menu_tab = Tab::Connection;
-                        }
-                    });
-                },
-            );
-            ui.scope_builder(
-                UiBuilder::new().max_rect(Rect::from_center_size(
-                    Pos2::new(rect.center().x, row2_y),
-                    Vec2::new(row_w, CONTROL_H),
-                )),
-                |ui| {
-                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        // Un verbo por destino: el vuelo y los capítulos, separados.
-                        let w = ((ui.available_width() - SPACE_2) * 0.5).max(120.0);
-                        if widgets::touch(
-                            ui,
-                            Vec2::new(w, CONTROL_H),
-                            "Volar en simulador",
-                            "F9",
-                            Kind::Ghost,
-                            FONT_BODY,
-                            0.0,
-                            true,
-                        )
-                        .clicked()
-                        {
-                            self.toggle_demo(ui.ctx());
-                        }
-                        if widgets::touch(
-                            ui,
-                            Vec2::new(ui.available_width(), CONTROL_H),
-                            "Ver ejemplos de visión",
-                            "",
-                            Kind::Ghost,
-                            FONT_SMALL,
-                            0.0,
-                            true,
-                        )
-                        .clicked()
-                        {
-                            self.toggle_demo(ui.ctx());
-                            if self.demo.is_some() {
-                                self.set_demo_video(String::new());
-                            }
-                        }
-                    });
-                },
-            );
+            self.draw_start(ui, rect);
             return;
         }
         let (mut title, tone, text) = format::connection_summary(
@@ -6413,13 +6128,9 @@ fn class_color(class: &str) -> egui::Color32 {
         "humo" | "smoke" => AMB,
         // Vehículo en marfil no se distinguía de persona (ambos claros). Gris
         // frío propio: sin salir del tema, pero distinto.
-        "vehiculo" | "vehicle" | "car" | "coche" => LOGO_SHADE_1,
+        "vehiculo" | "vehicle" | "car" | "coche" => ICE,
         _ => MUT,
     }
-}
-
-fn theme_elide(ui: &Ui, text: &str, font: &FontId, max_w: f32) -> String {
-    elide(ui, text, font, max_w)
 }
 
 impl eframe::App for CometaApp {
@@ -6443,56 +6154,60 @@ impl eframe::App for CometaApp {
         // menú abierto: el piloto está respondiendo a algo.
         self.controller
             .set_ui_modal(self.confirm.is_some() || self.menu_open || self.map_studio.open);
+        let stream_was_open = self.in_stream_settings();
         self.handle_keys(&ctx);
+        if !self.in_stream_settings() {
+            self.stream.leave();
+        }
         if !self.player_visible() {
             self.player.suspend();
         }
         self.write_keyboard(&ctx);
-        // El menú, el estudio de mapas y el visor son superficies completas.
-        if !self.menu_open && !self.immersive && !self.map_studio.open {
-            egui::Panel::top("topbar")
-                .exact_size(TOPBAR_H)
-                .resizable(false)
-                .frame(egui::Frame::new().fill(G0))
-                .show(ui, |ui| self.draw_topbar(ui));
-            egui::Panel::bottom("telemetry")
-                .exact_size(TELE_H)
-                .resizable(false)
-                .frame(egui::Frame::new().fill(G0))
-                .show(ui, |ui| self.draw_telemetry(ui));
-            egui::Panel::left("flight_rail")
-                .exact_size(crate::app::RAIL_L)
-                .resizable(false)
-                .frame(
-                    egui::Frame::new()
-                        .fill(G0)
-                        .inner_margin(egui::Margin::symmetric(8, 4)),
-                )
-                .show(ui, |ui| self.draw_left_rail(ui));
-            egui::Panel::right("camera_rail")
-                .exact_size(crate::app::RAIL_R)
-                .resizable(false)
-                .frame(
-                    egui::Frame::new()
-                        .fill(G0)
-                        .inner_margin(egui::Margin::symmetric(8, 4)),
-                )
-                .show(ui, |ui| {
-                    egui::ScrollArea::vertical()
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| self.draw_right_rail(ui));
-                });
-        }
+        let deck_visible =
+            !self.menu_open && !self.immersive && !self.map_studio.open && !self.at_start();
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(G0))
             .show(ui, |ui| {
-                let rect = ui.max_rect();
+                let bounds = ui.max_rect();
                 if self.map_studio.open {
-                    crate::map_studio::show(self, &ctx, rect);
-                } else {
-                    self.draw_center(ui, frame, rect);
+                    crate::map_studio::show(self, &ctx, bounds);
+                    return;
                 }
+                if !deck_visible {
+                    self.draw_center(ui, frame, bounds);
+                    return;
+                }
+                let deck = deck::Frame::new(bounds);
+                ui.painter().rect_filled(bounds, 0., CHROME);
+                let mut region = |id: &str, rect: Rect| {
+                    let mut zone = ui.new_child(UiBuilder::new().id_salt(id).max_rect(rect));
+                    zone.shrink_clip_rect(rect);
+                    if self.confirm.is_some() || self.demo_paused {
+                        zone.disable();
+                    }
+                    zone
+                };
+                let mut top = region("topbar", deck.top);
+                let mut left = region("flight", deck.left.shrink2(Vec2::new(12., 0.)));
+                let mut right = region("camera", deck.right.shrink2(Vec2::new(12., 0.)));
+                let mut footer = region("telemetry", deck.bottom);
+                self.draw_topbar(&mut top, deck);
+                self.draw_left_rail(&mut left);
+                self.draw_right_rail(&mut right);
+                self.draw_telemetry(&mut footer, deck);
+                for x in [deck.left.right(), deck.right.left()] {
+                    ui.painter()
+                        .vline(x, deck.video.y_range(), Stroke::new(1., G2));
+                }
+                let mut video =
+                    ui.new_child(UiBuilder::new().id_salt("camera_view").max_rect(deck.video));
+                video.shrink_clip_rect(deck.video);
+                video.painter().rect_filled(deck.video, 0., G0);
+                self.draw_center(&mut video, frame, deck.video);
             });
+        if stream_was_open && !self.in_stream_settings() {
+            self.stream.leave();
+        }
         if self.bench.is_some() || self.demo_uses_gpu() {
             ctx.request_repaint();
         } else {
@@ -6567,9 +6282,6 @@ fn inject_key(ctx: &egui::Context, key: egui::Key) {
 fn wide_controls_active(demo: bool, flying: bool, elrs: bool, can_land: bool) -> bool {
     demo || flying || elrs || can_land
 }
-
-const RAIL_L: f32 = 136.0;
-const RAIL_R: f32 = 118.0;
 
 impl CometaApp {
     /// MARCAR: avistamiento manual con el frame actual y las cajas que haya en pantalla.
@@ -6726,8 +6438,9 @@ mod tests {
         assert_eq!(Tab::Fauna.next(), Tab::Log); // OPERAR → REVISAR
         assert_eq!(Tab::Replay.next(), Tab::Pad); // REVISAR → SISTEMA
         assert_eq!(Tab::Assistant.next(), Tab::Settings);
-        assert_eq!(Tab::Settings.next(), Tab::Connection);
-        assert_eq!(Tab::Connection.prev(), Tab::Settings);
+        assert_eq!(Tab::Settings.next(), Tab::Autopilot);
+        assert_eq!(Tab::Autopilot.next(), Tab::Connection);
+        assert_eq!(Tab::Connection.prev(), Tab::Autopilot);
         assert_eq!(Tab::Pad.prev(), Tab::Replay);
         // Las F-keys siguen el orden VISUAL de la nav (era el bug: nav=NAV, teclas=ALL).
         assert_eq!(Tab::from_fkey(1), Tab::Connection);
@@ -6800,16 +6513,22 @@ pub(crate) mod interaction {
     use egui::{Event, Key, Modifiers, RawInput};
 
     fn key(app: &mut CometaApp, ctx: &egui::Context, key: Key) {
+        press(app, ctx, key, Modifiers::NONE)
+    }
+
+    fn press(app: &mut CometaApp, ctx: &egui::Context, key: Key, modifiers: Modifiers) {
         let events = [true, false].map(|pressed| Event::Key {
             key,
             physical_key: Some(key),
             pressed,
             repeat: false,
-            modifiers: Modifiers::NONE,
+            modifiers,
         });
         let mut output = ctx.run_ui(
             RawInput {
-                events: events.into(),
+                events: std::iter::once(Event::ModifiersChanged(modifiers))
+                    .chain(events)
+                    .collect(),
                 ..Default::default()
             },
             |ui| {
@@ -6842,6 +6561,42 @@ pub(crate) mod interaction {
             },
         );
         (app, ctx)
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn stream_confirmation_owns_escape_and_never_arms_rec() {
+        let (mut app, ctx, dir) = demo_app("stream");
+        app.show_settings(menu::SettingsPage::Stream);
+        app.stream.preview("stream-confirm");
+        assert!(app.stream.confirming());
+        key(&mut app, &ctx, Key::Escape);
+        assert!(app.in_stream_settings() && app.stream.live() && !app.stream.confirming());
+        key(&mut app, &ctx, Key::Escape);
+        assert!(!app.menu_open && app.stream.live() && !app.snapshot.recording);
+        key(&mut app, &ctx, Key::F9);
+        assert!(!app.stream.live() && !app.stream.interrupted() && app.demo.is_none());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn grafito_shortcuts_open_only_one_destination_and_return_to_start() {
+        let (mut app, ctx) = isolated_app();
+        assert!(app.at_start());
+        press(&mut app, &ctx, Key::M, Modifiers::SHIFT);
+        assert!(app.map_studio.open && !app.menu_open);
+        key(&mut app, &ctx, Key::Escape);
+        assert!(!app.map_studio.open && !app.menu_open);
+        key(&mut app, &ctx, Key::F10);
+        assert!(app.menu_open && app.menu_tab == Tab::Autopilot);
+        press(&mut app, &ctx, Key::M, Modifiers::SHIFT);
+        key(&mut app, &ctx, Key::Escape);
+        assert!(app.menu_open && app.menu_tab == Tab::Autopilot && !app.map_studio.open);
+        press(&mut app, &ctx, Key::E, Modifiers::SHIFT);
+        assert!(app.in_stream_settings());
+        assert_eq!(app.key_axes, [0.; 5]);
+        key(&mut app, &ctx, Key::Escape);
+        assert!(!app.menu_open && app.at_start() && app.confirm.is_none());
     }
 
     #[test]
@@ -8351,9 +8106,7 @@ pub(crate) mod interaction {
                     ..Default::default()
                 },
                 |ui| {
-                    let mut area = frame;
-                    area.max.y -= app.wide_controls(ui, frame);
-                    crate::menu::show(&mut app, ui, area);
+                    crate::menu::show(&mut app, ui, frame);
                 },
             );
             out.textures_delta.clear();
@@ -8372,20 +8125,9 @@ pub(crate) mod interaction {
                     .count(),
                 1
             );
-            let title = labels
+            assert!(labels
                 .iter()
-                .find(|(s, r)| *s == crate::i18n::t("Historial") && r.top() < 55.)
-                .unwrap()
-                .1;
-            let source = labels
-                .iter()
-                .find(|(s, r)| s.contains("DEMO") && r.top() < 55.)
-                .unwrap()
-                .1;
-            assert!(
-                source.right() + SPACE_2 <= title.left(),
-                "overlap at {width}: {source:?} vs {title:?}"
-            );
+                .any(|(s, r)| *s == crate::i18n::t("Simulador") && r.top() > height - 76.));
             let exits = labels
                 .iter()
                 .filter(|(s, _)| *s == "F9")

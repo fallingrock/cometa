@@ -104,6 +104,9 @@ impl Layout {
         let [x, y] = self.anchors[index];
         [x.clamp(0.055, 0.945), y.clamp(0.04, 0.94)]
     }
+    pub fn at_default(&self, index: usize) -> bool {
+        self.anchors[index] == Self::preset(self.style).anchors[index]
+    }
     pub fn at(&self, index: usize, rect: Rect) -> Pos2 {
         let [x, y] = self.anchor(index);
         rect.min + rect.size() * Vec2::new(x, y)
@@ -146,6 +149,45 @@ impl Editor {
         }
         self.dirty = false;
     }
+}
+
+fn movement(response: &egui::Response) -> Vec2 {
+    use egui::{Key, Modifiers};
+    if !response.enabled() {
+        return Vec2::ZERO;
+    }
+    if response.dragged() {
+        return response.drag_delta();
+    }
+    if !response.has_focus() {
+        return Vec2::ZERO;
+    }
+    response.ctx.memory_mut(|m| {
+        m.set_focus_lock_filter(
+            response.id,
+            egui::EventFilter {
+                horizontal_arrows: true,
+                vertical_arrows: true,
+                ..Default::default()
+            },
+        )
+    });
+    response.ctx.input_mut(|input| {
+        let mut delta = Vec2::ZERO;
+        for (key, axis) in [
+            (Key::ArrowRight, Vec2::X),
+            (Key::ArrowLeft, -Vec2::X),
+            (Key::ArrowUp, -Vec2::Y),
+            (Key::ArrowDown, Vec2::Y),
+        ] {
+            if input.consume_key(Modifiers::SHIFT, key) {
+                delta += axis;
+            } else if input.consume_key(Modifiers::NONE, key) {
+                delta += axis * 4.;
+            }
+        }
+        delta
+    })
 }
 
 pub fn show(app: &mut CometaApp, ui: &mut Ui) {
@@ -204,15 +246,22 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
             }
             let text = t(key);
             let font = medium(FONT_SMALL);
-            let w = p.layout_no_wrap(text.into(), font.clone(), TXT).size().x + 18.;
-            let bounds = r.shrink2(Vec2::new(w / 2. + 2., 15.));
+            let w = (p.layout_no_wrap(text.into(), font.clone(), TXT).size().x + 18.)
+                .max(TOUCH_MIN)
+                .min((r.width() - 4.).max(TOUCH_MIN));
+            let bounds = r.shrink2(Vec2::new(w / 2. + 2., TOUCH_MIN * 0.5 + 2.));
             let c = bounds.clamp(layout.at(i, r));
-            let hit = Rect::from_center_size(c, Vec2::new(w, 25.));
+            let hit = Rect::from_center_size(c, Vec2::new(w, TOUCH_MIN));
             let resp = ui
-                .interact(hit, ui.scope_id().with(("hud", i)), Sense::drag())
-                .on_hover_cursor(egui::CursorIcon::Grab);
-            if resp.dragged() {
-                let pos = bounds.clamp(c + resp.drag_delta());
+                .interact(hit, ui.scope_id().with(("hud", i)), Sense::click_and_drag())
+                .on_hover_cursor(egui::CursorIcon::Grab)
+                .on_hover_text(t("Mover con las flechas"));
+            resp.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), text)
+            });
+            let delta = movement(&resp);
+            if delta != Vec2::ZERO {
+                let pos = bounds.clamp(c + delta);
                 layout.anchors[i] = [
                     ((pos.x - r.min.x) / r.width()),
                     (pos.y - r.min.y) / r.height(),
@@ -222,10 +271,23 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
                 hit,
                 5.,
                 if resp.dragged() { GRN_BG } else { G3 },
-                egui::Stroke::new(1., if resp.hovered() { TXT } else { GRN_LINE }),
+                egui::Stroke::new(
+                    if resp.has_focus() { 3. } else { 1. },
+                    if resp.hovered() || resp.has_focus() {
+                        TXT
+                    } else {
+                        LINE
+                    },
+                ),
                 egui::StrokeKind::Inside,
             );
-            p.text(c, Align2::CENTER_CENTER, text, font, HUD_MINT);
+            p.text(
+                c,
+                Align2::CENTER_CENTER,
+                text,
+                font,
+                if resp.dragged() { HUD_MINT } else { TXT },
+            );
         }
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().interact_size.y = CONTROL_H_SM;
@@ -263,6 +325,53 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn hud_arrow_nudges_only_the_focused_indicator() {
+        let ctx = egui::Context::default();
+        let other = egui::Id::unique("second");
+        let target = egui::Id::unique("first");
+        let run = |key: Option<egui::Key>, modifiers: egui::Modifiers| {
+            let mut steps = [Vec2::ZERO; 2];
+            let events = key
+                .into_iter()
+                .map(|key| egui::Event::Key {
+                    key,
+                    physical_key: Some(key),
+                    pressed: true,
+                    modifiers,
+                    repeat: false,
+                })
+                .collect();
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    for (i, id) in [target, other].into_iter().enumerate() {
+                        let r = ui.allocate_space(Vec2::splat(TOUCH_MIN)).1;
+                        let response = ui.interact(r, id, Sense::click_and_drag());
+                        if key.is_none() && i == 0 {
+                            response.request_focus();
+                        }
+                        steps[i] = movement(&response);
+                    }
+                },
+            );
+            output.textures_delta.clear();
+            steps
+        };
+        run(None, egui::Modifiers::NONE);
+        run(None, egui::Modifiers::NONE);
+        assert_eq!(
+            run(Some(egui::Key::ArrowRight), egui::Modifiers::NONE),
+            [Vec2::X * 4., Vec2::ZERO]
+        );
+        assert_eq!(
+            run(Some(egui::Key::ArrowUp), egui::Modifiers::SHIFT),
+            [-Vec2::Y, Vec2::ZERO]
+        );
+    }
     #[test]
     fn remembers_presets_independently() {
         let mut ed = Editor::default();

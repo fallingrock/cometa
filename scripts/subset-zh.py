@@ -17,7 +17,12 @@ DEST = ASSETS / "fonts/NotoSansSC-UI.ttf"
 def build(source: Path) -> None:
     if hashlib.sha256(source.read_bytes()).hexdigest() != DIGEST:
         raise SystemExit(f"Unexpected font. Download {SOURCE}")
-    text = (ASSETS / "i18n/ui.tsv").read_text(encoding="utf-8").splitlines()[1:]
+    text = [
+        line
+        for path in sorted((ASSETS / "i18n").glob("*.tsv"))
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line and not line.startswith("es\ten\tfr\t")
+    ]
     needed = {ord(c) for line in text for c in line.split("\t")[-1]}
     # Keep characters used outside ui.tsv (including legacy reports).
     with TTFont(DEST) as old:

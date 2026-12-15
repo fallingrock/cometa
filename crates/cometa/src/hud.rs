@@ -52,15 +52,17 @@ fn shadow_text(
 
 /// Licence credit of the picture, bottom-left of the video and above `floor`.
 pub fn credit(painter: &Painter, video: Rect, floor: f32, text: &str) {
-    let pos = Pos2::new(video.left() + 10.0, video.bottom().min(floor) - 8.0);
-    shadow_text(
-        painter,
-        pos,
-        Align2::LEFT_BOTTOM,
-        text,
-        medium(FONT_SMALL),
-        HUD_MUT,
+    let g = painter.layout_no_wrap(text.to_owned(), medium(FONT_SMALL), HUD_MUT);
+    let at = Pos2::new(
+        video.left() + 16.,
+        video.bottom().min(floor) - 12. - g.size().y,
     );
+    painter.rect_filled(
+        Rect::from_min_size(at, g.size()).expand2(Vec2::new(6., 3.)),
+        4.,
+        HUD_PANEL,
+    );
+    painter.galley(at, g, HUD_MUT);
 }
 
 fn line(painter: &Painter, pts: &[Pos2], color: Color32, width: f32) {
@@ -82,20 +84,66 @@ fn boxed(painter: &Painter, rect: Rect, fill: Color32, outline: Color32) {
 }
 
 fn rec_chip_rect(video: Rect, margin: f32, k: f32, galley: Vec2) -> Rect {
-    let dot_r = 3.5 * k;
-    let gap = 5.0 * k;
-    let size = Vec2::new(16.0 * k + 2.0 * dot_r + gap + galley.x, galley.y + 12.0 * k);
+    let size = Vec2::new((galley.x + 40. * k).max(136.), 48.);
     Rect::from_min_size(
-        Pos2::new(
-            video.right() - margin - 10.0 * k - size.x,
-            video.top() + margin + 8.0 * k,
-        ),
+        Pos2::new(video.right() - margin - size.x, video.top() + margin),
         size,
     )
 }
 
+fn recording_plate(painter: &Painter, rect: Rect, secs: f64) -> Rect {
+    let label = format!("REC {}", fmt_secs(secs));
+    let font = mono_bold(FONT_BODY);
+    let galley = painter.layout_no_wrap(label, font, HUD_TXT);
+    let r = rec_chip_rect(rect, 16., 1., galley.size());
+
+    painter.rect_filled(r, 8., HUD_PANEL);
+    let alpha = rec_dot_alpha(secs);
+    painter.circle_filled(
+        r.left_center() + Vec2::new(20., 0.),
+        5.,
+        Color32::from_rgba_unmultiplied(RED_HI.r(), RED_HI.g(), RED_HI.b(), alpha),
+    );
+    painter.galley(
+        r.center() - galley.size() * 0.5 + Vec2::new(8., 0.),
+        galley,
+        HUD_TXT,
+    );
+    r
+}
+
 fn chip_below(previous: Rect, gap: f32, size: Vec2) -> Rect {
     Rect::from_min_size(Pos2::new(previous.left(), previous.bottom() + gap), size)
+}
+
+/// Las tres placas se reparten el hueco anterior a la brújula. En compacta
+/// la salida pasa a la segunda línea para no invadir los grados del rumbo.
+fn top_plates(r: Rect) -> [Rect; 3] {
+    let compact = r.width() < 1232.;
+    let plate = |x, y, w, h| Rect::from_min_size(r.min + Vec2::new(x, y), Vec2::new(w, h));
+    if compact {
+        [
+            plate(16., 16., 136., 48.),
+            plate(160., 16., 112., 48.),
+            plate(16., 72., 136., 44.),
+        ]
+    } else {
+        [
+            plate(164., 16., 128., 48.),
+            plate(16., 16., 136., 48.),
+            plate(304., 16., 108., 48.),
+        ]
+    }
+}
+
+pub fn stream_plate(r: Rect) -> Rect {
+    top_plates(r)[2]
+}
+
+fn readout(p: &Painter, plate: Rect, text: String, font: FontId, color: Color32) {
+    let g = p.layout(text, font, color, plate.width() - 10.);
+    p.rect_filled(plate, RADIUS, HUD_PANEL);
+    p.galley(plate.center() - g.size() * 0.5, g, color);
 }
 
 /// Dibuja todo el HUD dentro de `rect` (el rectángulo del vídeo, sin barras).
@@ -128,8 +176,7 @@ pub fn essential(
             !external
         };
     let mint = HUD_MINT;
-    let pad = 24.0 * k;
-    let at = r.min + Vec2::new(pad, pad);
+    let pad = 16.0;
     let source = if demo {
         "DEMO"
     } else if crsf {
@@ -153,60 +200,79 @@ pub fn essential(
         "ARMADO"
     };
     let state = crate::i18n::t(state);
-    shadow_text(
-        p,
-        at,
-        Align2::LEFT_TOP,
-        &format!("{source}   {state}"),
-        mono_bold(FONT_SUB * k),
-        if demo || stale { AMB } else { mint },
-    );
-    if visible(VIDEO) {
-        shadow_text(
-            p,
-            at_point(VIDEO, 64. * k, 12. * k),
-            Align2::CENTER_CENTER,
-            &format!("{}p  ·  {:.0} fps", info.video_res.1, info.fps),
-            mono(FONT_CAPTION * k),
-            HUD_TXT,
-        );
+    let source_label = if demo {
+        crate::i18n::t("Simulador").to_owned()
+    } else {
+        format!("{source}  {state}")
+    };
+    let tone = if stale {
+        RED
+    } else if demo {
+        ICE
+    } else {
+        HUD_TXT
+    };
+    let [source_plate, video_plate, _] = top_plates(r);
+    readout(p, source_plate, source_label, head(FONT_BODY), tone);
+    if visible(VIDEO) && info.video_res.1 > 0 {
+        let plate = if layout.at_default(VIDEO) {
+            video_plate
+        } else {
+            Rect::from_center_size(at_point(VIDEO, 68., 24.), Vec2::new(136., 48.))
+        };
+        let res = if info.fps > 0. {
+            format!("{}p  {:.0} fps", info.video_res.1, info.fps)
+        } else {
+            format!("{}p", info.video_res.1)
+        };
+        readout(p, plate, res, mono_bold(FONT_LABEL), HUD_TXT);
     }
+    let rec = info.rec_secs.map(|sec| recording_plate(p, r, sec));
+    let right = r.right() - pad;
+    let mut bottom = r.top() + pad;
     if let Some(b) = s
         .batt
         .filter(|b| fly && !stale && (visible(BATT) || b.soc <= 30))
     {
-        shadow_text(
-            p,
-            at_point(BATT, 74. * k, 13. * k),
-            Align2::CENTER_CENTER,
-            &format!("{:.2} V   {}%", b.voltage_mv as f64 / 1000.0, b.soc),
-            mono_bold(FONT_SUB * k),
-            match cometa_core::telemetry::battery_state(Some(b.soc)) {
-                "crit" => RED_HI,
-                "warn" => AMB,
-                _ => mint,
-            },
-        );
-    }
-    let right = Pos2::new(r.right() - pad, at.y + 24.0 * k);
-    if let Some(sec) = info.rec_secs {
-        shadow_text(
-            p,
-            right,
-            Align2::RIGHT_TOP,
-            &format!("● REC  {}", fmt_secs(sec)),
-            mono_bold(FONT_CAPTION * k),
-            RED_HI,
-        );
+        let color = match cometa_core::telemetry::battery_state(Some(b.soc)) {
+            "crit" | "warn" => RED_HI,
+            _ => mint,
+        };
+        let edge = rec.map_or(right, |v| v.left() - 8.);
+        let width = if edge - r.center().x < 345. {
+            102.
+        } else {
+            136.
+        };
+        let center = if layout.at_default(BATT) && layout.style != Style::Cinema {
+            Pos2::new(edge - width * 0.5, r.top() + 40.)
+        } else {
+            at_point(BATT, width * 0.5, 24.)
+        };
+        let mut plate = Rect::from_center_size(center, Vec2::new(width, 48.));
+        if let Some(v) = rec.filter(|v| v.intersects(plate)) {
+            plate = chip_below(v, 8., plate.size());
+        }
+        let label = if width < 120. {
+            format!("{}%", b.soc)
+        } else {
+            format!("{:.2} V  {}%", b.voltage_mv as f64 / 1000., b.soc)
+        };
+        readout(p, plate, label, mono_bold(FONT_BODY), color);
+        if plate.right() > right - 130. && plate.top() < r.top() + 100. {
+            bottom = plate.bottom() + 8.;
+        }
     }
     if let Some(model) = info.fauna_model.filter(|_| visible(VIDEO)) {
-        shadow_text(
+        if let Some(v) = rec {
+            bottom = bottom.max(v.bottom() + 8.);
+        }
+        readout(
             p,
-            right + Vec2::new(0.0, 22.0 * k),
-            Align2::RIGHT_TOP,
-            &format!("{} · {model}", crate::i18n::t("VISIÓN")),
-            mono(FONT_CAPTION * k),
-            HUD_TXT,
+            Rect::from_min_size(Pos2::new(right - 142., bottom), Vec2::new(142., 36.)),
+            format!("{} · {model}", crate::i18n::t("VISIÓN")),
+            mono(FONT_CAPTION),
+            ICE,
         );
     }
     if let Some(h) = s
@@ -217,7 +283,7 @@ pub fn essential(
         if layout.style == Style::Instrument {
             draw_heading(
                 p,
-                r.translate(c - Pos2::new(r.center().x, r.top() + 40. * k)),
+                r.translate(c - Pos2::new(r.center().x, r.top() + 40.)),
                 h.rem_euclid(360.),
                 k,
             );
@@ -295,14 +361,13 @@ pub fn essential(
         footer
     };
     if visible(INFO) && !stale && !crsf && !external && !footer.is_empty() {
-        shadow_text(
-            p,
-            at_point(INFO, 215. * k, 12. * k),
-            Align2::CENTER_CENTER,
-            &footer.join("   ·   "),
-            mono_bold(FONT_SUB * k),
-            HUD_TXT,
-        );
+        let font = mono_bold((FONT_SUB * k).clamp(12., 17.));
+        let g = p.layout_no_wrap(footer.join("   ·   "), font, HUD_TXT);
+        let size = g.size() + Vec2::new(28., 24.);
+        let c = at_point(INFO, size.x * 0.5, size.y * 0.5 + 10.);
+        let c = Pos2::new(c.x, c.y.min(r.bottom() - 98.));
+        p.rect_filled(Rect::from_center_size(c, size), 8., HUD_PANEL);
+        p.galley(c - g.size() * 0.5, g, HUD_TXT);
     }
 }
 
@@ -396,19 +461,30 @@ pub fn draw(painter: &Painter, rect: Rect, info: &HudInfo) {
         } else {
             (HUD_PANEL, HUD_LINE, HUD_TXT)
         };
-        let origin = Pos2::new(rect.left() + m + 10.0 * k, rect.top() + m + 8.0 * k);
+        let origin = rect.min + Vec2::splat(16.);
         let health_rect = (!health_label.is_empty()).then(|| {
-            // El cuarto central izquierdo ya contiene la escala del rumbo.
-            let width = (rect.width() * 0.25 - 38.0 * k).max(100.0);
-            let galley = painter.layout(
-                crate::i18n::text(health_label),
-                mono(FONT_LABEL * k),
-                h_fg,
-                width,
-            );
-            let r = Rect::from_min_size(origin, galley.size() + Vec2::new(16.0 * k, 12.0 * k));
-            boxed(painter, r, h_fill, h_line);
-            painter.galley(r.min + Vec2::new(8.0 * k, 6.0 * k), galley, h_fg);
+            let width = if has_txt {
+                ((rect.width() - 340.) / 2. - 26.).clamp(136., 228.)
+            } else {
+                136.
+            };
+            let r = Rect::from_min_size(origin, Vec2::new(width, 48.));
+            painter.rect_filled(r, 8., h_fill);
+            if has_txt {
+                boxed(painter, r, h_fill, h_line);
+                let label = crate::i18n::text(health_label);
+                let g = painter.layout(label, mono(FONT_LABEL), h_fg, width - 12.);
+                painter.galley(r.center() - g.size() * 0.5, g, h_fg);
+            } else {
+                crate::widgets::icon(painter, "video", r.center() - Vec2::new(29., 0.), 19., h_fg);
+                painter.text(
+                    r.center() + Vec2::new(11., 0.),
+                    Align2::CENTER_CENTER,
+                    health_label,
+                    mono_bold(FONT_FIELD),
+                    h_fg,
+                );
+            }
             r
         });
 
@@ -466,34 +542,15 @@ pub fn draw(painter: &Painter, rect: Rect, info: &HudInfo) {
             );
         }
     }
-    let mut rec_rect = None;
-    if let Some(secs) = info.rec_secs {
-        let label = format!("REC {}", fmt_secs(secs));
-        let font = mono_bold(FONT_LABEL * k);
-        let galley = painter.layout_no_wrap(label.clone(), font.clone(), RED_HI);
-        let dot_r = 3.5 * k;
-        let gap = 5.0 * k;
-        let r = rec_chip_rect(rect, m, k, galley.size());
-        rec_rect = Some(r);
-        boxed(painter, r, RED_BG, RED_LINE);
-        let alpha = rec_dot_alpha(secs);
-        painter.circle_filled(
-            Pos2::new(r.min.x + 8.0 * k + dot_r, r.center().y),
-            dot_r,
-            Color32::from_rgba_unmultiplied(RED_HI.r(), RED_HI.g(), RED_HI.b(), alpha),
-        );
-        painter.galley(
-            r.min + Vec2::new(8.0 * k + 2.0 * dot_r + gap, 6.0 * k),
-            galley,
-            RED_HI,
-        );
-    }
+    let rec_rect = info
+        .rec_secs
+        .map(|secs| recording_plate(painter, rect, secs));
 
     // Badge VISIÓN: bajo REC si existe, nunca solapado con él.
     if let Some(model) = info.fauna_model {
         let label = format!("{} · {model}", crate::i18n::t("VISIÓN"));
         let font = mono(FONT_LABEL * k);
-        let galley = painter.layout_no_wrap(label.clone(), font.clone(), AMB);
+        let galley = painter.layout_no_wrap(label.clone(), font.clone(), ICE);
         let size = galley.size() + Vec2::new(16.0 * k, 12.0 * k);
         let r = if let Some(rec) = rec_rect {
             let below = chip_below(rec, 4.0 * k, size);
@@ -508,7 +565,7 @@ pub fn draw(painter: &Painter, rect: Rect, info: &HudInfo) {
             )
         };
         boxed(painter, r, HUD_PANEL, HUD_LINE);
-        painter.galley(r.min + Vec2::new(8.0 * k, 6.0 * k), galley, AMB);
+        painter.galley(r.min + Vec2::new(8.0 * k, 6.0 * k), galley, ICE);
     }
 
     let Some(snap) = info.snap else {
@@ -601,95 +658,62 @@ pub fn draw_toast(painter: &Painter, rect: Rect, text: &str, tone: Tone) -> Rect
     r
 }
 
-fn draw_heading(painter: &Painter, rect: Rect, heading: f64, k: f32) {
-    let cx = rect.center().x;
-    let cy = rect.top() + 30.0 * k;
-    let half = (230.0 * k).min(rect.width() / 4.0);
-    let ppd = half / 60.0;
-    let base = heading.floor() as i64;
-    for deg in (base - 60)..=(base + 60) {
-        if deg % 5 != 0 {
+fn draw_heading(painter: &Painter, rect: Rect, heading: f64, _k: f32) {
+    if !heading.is_finite() {
+        return;
+    }
+    let width = if rect.width() < 870. {
+        crate::grafito::layout::HUD_COMPASS_COMPACT_WIDTH
+    } else {
+        crate::grafito::layout::HUD_COMPASS_WIDTH
+    };
+    let width = width.min((rect.width() - 330.).max(146.));
+    let c = Pos2::new(rect.center().x, rect.top() + 40.);
+    let plate = Rect::from_center_size(c, Vec2::new(width, 48.));
+    let p = painter.with_clip_rect(plate.intersect(painter.clip_rect()));
+    p.rect_filled(plate, 8., HUD_PANEL);
+    let hdg = heading.rem_euclid(360.);
+    let spacing = if width < 340. { 6.0 } else { 7.1 };
+    let base = (hdg / 2.).floor() as i32;
+    for step in (base - 17)..=(base + 17) {
+        let degree = step * 2;
+        let x = c.x + (degree as f32 - hdg as f32) * spacing;
+        let delta = (x - c.x).abs();
+        if delta > width * 0.5 - 9. || delta < 9. {
             continue;
         }
-        let dx = (deg as f64 - heading) * ppd as f64;
-        if dx.abs() > (half - 8.0 * k) as f64 {
-            continue;
-        }
-        let x = cx + dx as f32;
-        let major = deg % 15 == 0;
-        line(
-            painter,
-            &[
-                Pos2::new(x, cy + 15.0 * k),
-                Pos2::new(x, cy + if major { 5.0 } else { 10.0 } * k),
-            ],
-            if major { HUD_TXT } else { HUD_MUT },
-            1.0,
+        let major = degree % 10 == 0;
+        p.vline(
+            x,
+            c.y + if major { 5. } else { 10. }..=c.y + 17.,
+            Stroke::new(1.2, DIM),
         );
-        if deg % 30 == 0 {
-            let d = deg.rem_euclid(360);
-            let label = if d % 90 == 0 {
-                crate::i18n::compass(d as f64).to_string()
-            } else {
-                format!("{d}")
-            };
-            let cardinal = d % 90 == 0;
-            shadow_text(
-                painter,
-                Pos2::new(x, cy - 5.0 * k),
+        if major && delta > 44. && delta < width * 0.5 - 18. {
+            p.text(
+                Pos2::new(x, c.y - 9.),
                 Align2::CENTER_CENTER,
-                &label,
-                if cardinal {
-                    head(FONT_SMALL * k)
-                } else {
-                    mono(FONT_LABEL * k)
-                },
-                if cardinal { HUD_TXT } else { HUD_MUT },
+                degree.rem_euclid(360).to_string(),
+                mono(FONT_BADGE),
+                MUT,
             );
         }
     }
-    painter.add(egui::Shape::convex_polygon(
+    p.text(
+        c - Vec2::new(0., 6.),
+        Align2::CENTER_CENTER,
+        format!("{:03}°", hdg.round() as i32 % 360),
+        mono_bold(FONT_HEADING),
+        HUD_TXT,
+    );
+    p.add(egui::Shape::convex_polygon(
         vec![
-            Pos2::new(cx - 7.0 * k, cy + 17.0 * k),
-            Pos2::new(cx + 7.0 * k, cy + 17.0 * k),
-            Pos2::new(cx, cy + 7.0 * k),
+            c + Vec2::new(-6., 10.),
+            c + Vec2::new(6., 10.),
+            c + Vec2::new(0., 17.),
         ],
-        HUD_TXT,
-        Stroke::new(1.0, Color32::BLACK),
+        ICE,
+        Stroke::NONE,
     ));
-    // Número en mono y letras en proporcional: en mono la O se confunde con el 0.
-    let num = painter.layout_no_wrap(
-        format!("{heading:03.0}° "),
-        mono_bold(FONT_LABEL * k),
-        HUD_TXT,
-    );
-    let card = painter.layout_no_wrap(
-        crate::i18n::compass(heading).to_string(),
-        head(FONT_LABEL * k),
-        HUD_TXT,
-    );
-    let size = Vec2::new(
-        num.size().x + card.size().x,
-        num.size().y.max(card.size().y),
-    );
-    let r = Rect::from_center_size(
-        Pos2::new(cx, cy + 31.0 * k),
-        size + Vec2::new(20.0 * k, 12.0 * k),
-    );
-    boxed(painter, r, HUD_PANEL, HUD_LINE);
-    let top = r.center().y - size.y / 2.0;
-    let x0 = r.center().x - size.x / 2.0;
-    let card_x = x0 + num.size().x;
-    painter.galley(
-        Pos2::new(x0, top + (size.y - num.size().y) / 2.0),
-        num,
-        HUD_TXT,
-    );
-    painter.galley(
-        Pos2::new(card_x, top + (size.y - card.size().y) / 2.0),
-        card,
-        HUD_TXT,
-    );
 }
 
 fn draw_horizon(painter: &Painter, rect: Rect, pitch: f64, roll: f64, k: f32) {
@@ -697,7 +721,7 @@ fn draw_horizon(painter: &Painter, rect: Rect, pitch: f64, roll: f64, k: f32) {
     let cy = rect.center().y;
     let rad = (-roll as f32).to_radians();
     let (cos, sin) = (rad.cos(), rad.sin());
-    let ppd = rect.height() / 60.0;
+    let ppd = (rect.height() / 60.0).min(8.);
     // Por debajo de la cinta de rumbo y su caja (que acaba en ~top + 73 k): si no, los
     // peldaños de ±20° la cruzan cuando el vídeo es apaisado y el rect, bajo.
     let below_heading = (rect.top() + 76.0 * k).min(rect.bottom());
@@ -731,20 +755,14 @@ fn draw_horizon(painter: &Painter, rect: Rect, pitch: f64, roll: f64, k: f32) {
             );
         }
     };
-    let length = (rect.width() * 0.22).min(230.0 * k);
+    let length = (rect.width() * 0.235).min(164.0);
     seg(-pitch, 60.0 * k, length, 2.0, "");
-    for step in [-20.0, -10.0, 10.0, 20.0] {
+    for step in [-10.0, 10.0] {
         // Un peldaño sobre la retícula del dron se lee como ruido: se omite.
         if ((step - pitch) as f32 * ppd).abs() < 16.0 * k {
             continue;
         }
-        seg(
-            step - pitch,
-            34.0 * k,
-            70.0 * k,
-            2.0,
-            &format!("{:.0}", step.abs()),
-        );
+        seg(step - pitch, 34.0 * k, 70.0 * k, 2.0, "");
     }
     // Retícula fija del dron.
     let (a, b, d) = (48.0 * k, 20.0 * k, 10.0 * k);
@@ -794,6 +812,24 @@ mod tests {
             assert!(alert.bottom() + 240.0 < toast.top());
         });
         output.textures_delta.clear();
+    }
+
+    #[test]
+    fn viewer_leaves_the_compass_clear_with_stream_and_rec_at_every_width() {
+        for width in (960..=2880).step_by(4) {
+            let view = Rect::from_min_size(Pos2::new(30., 4.), Vec2::new(width as f32, 600.));
+            let compass = Rect::from_center_size(
+                view.center_top() + Vec2::new(0., 40.),
+                Vec2::new(crate::grafito::layout::HUD_COMPASS_WIDTH, 48.),
+            );
+            let rec = rec_chip_rect(view, 16., 1., Vec2::new(94., 16.));
+            let plates = top_plates(view);
+            assert!(stream_plate(view).height() >= TOUCH_MIN);
+            for (i, p) in plates.iter().enumerate() {
+                assert!(view.contains_rect(*p) && !p.intersects(compass) && !p.intersects(rec));
+                assert!(plates[..i].iter().all(|other| !other.intersects(*p)));
+            }
+        }
     }
 
     #[test]

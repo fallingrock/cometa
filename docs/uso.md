@@ -1,6 +1,6 @@
 # Guía de uso de la interfaz
 
-Las capturas originales corresponden a una versión anterior de Cometa. La [guía de campo](field-preview.md#guía-de-campo) muestra la interfaz actual. El menú ocupa la ventana completa.
+Esta guía describe [Grafito, la revisión local de la interfaz](grafito.md). Las capturas nuevas proceden de la aplicación compilada. La [guía de campo](field-preview.md#guía-de-campo) conserva ejemplos de la versión publicada.
 
 En algunos teclados de Mac hay que mantener pulsada **Fn** al usar las teclas de función. Cometa usa el idioma del sistema al arrancar. Si no está disponible, se abre en inglés. Puedes guardar otro idioma en **F7 → Sistema → Idioma** o al pie del menú **M**. Elige **Sistema** para volver a usar el idioma del dispositivo.
 
@@ -10,22 +10,19 @@ Cometa arranca en **SEGURO** y espera a que lo armes en cada sesión. La excepci
 
 ### Inicio
 
-**Conectar** inicia el enlace automático por Bluetooth y Wi-Fi. Para elegir otro enlace o configurar la conexión manual, pulsa **Otros enlaces** o **F1**. Consulta los [drones probados y el estado de cada integración](COMPATIBILITY.md).
+**Conectar dron** inicia el enlace automático por Bluetooth y Wi-Fi. Para elegir otro enlace o configurar la conexión manual, pulsa **Otros enlaces** o **F1**. Consulta los [drones probados y el estado de cada integración](COMPATIBILITY.md).
 
-![Inicio de Cometa con las opciones Conectar y Otros enlaces](img/inicio.jpg)
+![Inicio de Cometa con las opciones Conectar y Otros enlaces](img/grafito/inicio.webp)
 
 ### Barra superior
 
-- Junto al nombre aparece el tipo de sesión. **DEMO** identifica la simulación.
-- Pulsa el estado del enlace para abrir **Conexión**. A continuación verás el tiempo de vuelo y los satélites.
-- Pulsa el modo de vuelo o usa **Tab** para alternar entre **NORMAL** y **SPORT**.
-- El estado de control indica **SEGURO**, **ARMADO**, **SIN ENLACE** o **SIMULADO**. La batería muestra el porcentaje y, si hay espacio, el voltaje.
-- **Registro** (F3) muestra el recuento de errores nuevos. El primer error nuevo abre el registro.
-- **Menú** (M) abre y cierra las pestañas. Cuando aparece **Novedad**, púlsalo para ver la actualización en **Ajustes › Sistema**.
+- El nombre **Cometa** sale del simulador y vuelve a Inicio. Durante una conexión activa abre Conexión sin cortar el enlace.
+- La fuente identifica la sesión. En la demo verás **Simulador**. Pulsa la fuente para consultar el enlace y el reloj para abrir **Registro** (F3).
+- **Autopilot** (F10) abre el ensayo local de recuento en cinco pestañas. El piloto conserva el control del DJI Neo.
+- A la derecha aparecen la antigüedad de la telemetría y la carga. El voltaje se consulta sobre la batería. Las medidas ausentes se indican con una raya.
+- **Menú** (M) abre las secciones. **Novedad** lleva a **Ajustes → Sistema** si hay una actualización disponible.
 
-Por debajo de 1160 px de ancho, la barra compacta los indicadores. Esta captura usa telemetría simulada y un paisaje generado con IA.
-
-![Cabina en modo demo con controles laterales, horizonte, rumbo y telemetría](img/hud.jpg)
+![Simulación en la cabina Grafito con vídeo central y telemetría inferior](img/grafito/cabina.webp)
 
 ### Raíl izquierdo: VUELO
 
@@ -35,6 +32,7 @@ En el enlace Wi-Fi verás estos controles de arriba abajo.
 |---|---|
 | **SEGURO / ARMADO** | Alterna el modo solo vídeo. Subtítulos: «toca para armar», «mandos activos», «sin enlace», «simulado». |
 | **DESPEGAR** (Y · T) | Despega. Mientras vuelas se sustituye por el panel verde «En vuelo». |
+| **Normal / Sport** | Cambia el modo. Tab hace lo mismo desde la cabina. |
 | **VOLVER A CASA** (RTH) | Solo con botón en pantalla, sin tecla ni botón de mando. Pide confirmación («VOLVER Y ATERRIZAR»). |
 | **Visión** | Activa la detección local e indica si está apagada, cargando, sin motor o con modelos activos. |
 | **ATERRIZAR** (B · L) | Descenso con el acelerador al mínimo. |
@@ -56,6 +54,7 @@ Los controles disponibles dependen del enlace activo.
 
 - **FOTO** (A · P).
 - **Grabar** (X · R). Durante la grabación cambia a **Parar** y muestra el tiempo transcurrido.
+- **Emitir** abre el [ensayo local RTMP y RTMPS](grafito-salida.md). La prueba de formato, el directo simulado y los cortes son independientes de REC. Usa datos ficticios.
 - **GIMBAL +N°**: deslizador entre -90° y +10°, y botones **0°** y **−90°**; con el dron en tierra el gimbal no se mueve.
 
 ### Telemetría inferior
@@ -66,7 +65,7 @@ Junto al indicador de los sticks aparecen altitud, velocidad, velocidad vertical
 
 - Chip superior con `{alto}p · salud del enlace`, y un chip de estado: ATERRIZANDO, ATERR. FORZADO, VOLVIENDO o DESPEGANDO.
 - Chip **REC mm:ss** parpadeante mientras grabas.
-- Indicador ámbar **VISIÓN · {modelo}** al activar la detección. En simulación dice **VISIÓN · DEMO**.
+- **VISIÓN** indica el estado del motor de detección. Las cajas confirmadas llevan un signo **+**.
 - Cinta de rumbo y horizonte artificial.
 - Alertas de vuelo (batería, enlace, necesidad de neutro, rechazo de despegue), que se repintan incluso con el menú abierto.
 - Si el vídeo se detiene más de 1,5 s, una banda roja dice «Vídeo detenido · pulsa K para recuperarlo».
@@ -75,7 +74,7 @@ La tecla **H** y el interruptor «HUD sobre el vídeo» ocultan **solo** la cint
 
 ## El menú
 
-Se abre con **M** o con el botón MENÚ, o directamente en una pestaña con F1…F7. Las pestañas se agrupan en tres bloques:
+Usa **M**, **Menú** o la tecla indicada para abrir una sección. La ayuda está en **Ajustes → Atajos** y **Ajustes → Sistema**.
 
 | Grupo | Pestaña | Tecla |
 |---|---|---|
@@ -86,12 +85,13 @@ Se abre con **M** o con el botón MENÚ, o directamente en una pestaña con F1�
 | CONTROLES | Mando | F5 |
 | CONTROLES | Asistente | F6 |
 | CONTROLES | Ajustes | F7 |
+| CONTROLES | Autopilot · simulación | F10 |
 
 La cabecera y **Cerrar** permanecen visibles mientras desplazas el contenido. Con el mando, usa la cruceta hacia arriba o abajo para cambiar de pestaña y hacia la izquierda para cerrar el menú.
 
 ### Conexión (F1)
 
-![Pestaña Conexión](img/conexion.jpg)
+![Pestaña Conexión](img/grafito/conexion.webp)
 
 El selector distingue cuatro enlaces. En la demo verás una lista de comprobación simulada. Para establecer una conexión física, arranca Cometa sin `--demo`.
 
@@ -105,7 +105,7 @@ En ELRS cada conexión arranca en **SEGURO**. El control requiere confirmación,
 
 ### Visión (F2)
 
-![Selección de modos y motores de Visión](img/vision-ajustes.jpg)
+![Selección de modos y motores de Visión](img/grafito/vision.webp)
 
 Detección en directo sobre el vídeo. Es experimental y está apagada por defecto. No interviene en el control de vuelo.
 
@@ -128,7 +128,7 @@ La variable `COMETA_MODELS_DIR` permite elegir otra carpeta. Consulta [Visión](
 
 ### Registro (F3)
 
-![Pestaña Registro](img/registro.jpg)
+Al pulsar una fila se abre el mensaje completo. El reloj de la cabina permite volver a esta sección.
 
 Selecciona el nivel mínimo y escribe una hora o parte del mensaje para acotar la lista. **Avisos** incluye también los errores. **Restablecer** borra la búsqueda y devuelve el filtro a **Todos**.
 
@@ -141,13 +141,15 @@ Selecciona el nivel mínimo y escribe una hora o parte del mensaje para acotar l
 
 ### Misiones (F4)
 
+En **Mapa** se cambia la cartografía sobre la propia vista. Usa **Mayús + M** para abrir el estudio y **Esc** para volver al origen. **Reproductor**, **Gráficas** y la tabla comparten el instante seleccionado. [Ejercicio de revisión con el recorrido incluido](grafito-mapas.md).
+
 **Historial** muestra fotos, estadísticas y avistamientos. Si hay posiciones GPS, **Mapa** permite seguir la ruta en pantalla HiDPI, descargar extractos vectoriales (hasta **Casa · z15** en zona visible) y hojas WMS en **1K/2K/4K/8K cosido** (JPEG/PNG, área estándar o zona visible) con progreso cancelable y exportación a **PNG/JPEG**. **Registro local de misiones** guarda las sesiones y genera `report.pdf` (con la hoja WMS más nítida o respaldo vectorial sin conexión) y `track.geojson`. [Consulta las capas y los datos guardados](field-preview.md#misiones-y-mapas-sin-conexión).
 
 En **Mapas guardados** puedes exportar una hoja como PNG o JPEG. La vista previa se ajusta a la tarjeta gráfica y el archivo conserva la resolución original. Para abrirlo en un SIG, conserva juntos la imagen, su fichero de georreferencia (`.pgw` para PNG o `.jgw` para JPEG) y el `.prj`.
 
-Descarga el [registro de ejemplo](examples/oaks.csv?raw=true) y ábrelo en **F4 → Misiones → Gráficas → Abrir CSV…**. Pulsa en el pico de **03:14**. En ese instante se ven 26,8 m de altitud, 74 % de batería y 74 ms desde el último dato de telemetría. La latencia del vídeo es otra medida. Los tramos sin datos quedan en blanco.
+Descarga el [registro de ejemplo](examples/oaks.csv?raw=true) y ábrelo en **F4 → Misiones → Historial → Abrir CSV…**. Abre **Gráficas**. Pulsa en el pico de **03:14**. En ese instante se ven 26,8 m de altitud, 74 % de batería y 74 ms desde el último dato de telemetría. La latencia del vídeo es otra medida. Los tramos sin datos quedan en blanco.
 
-![Gráficas en el minuto 3:14 de una sesión de 4:32](img/readme/charts-es.webp)
+![Gráficas en el minuto 3:14 de una sesión de 4:32](img/grafito/charts.webp)
 
 Abre **Reproductor** para revisar el mismo instante. Si hay vídeo, alterna entre la imagen limpia y la grabación con instrumentos. En los huecos entre clips desaparece la imagen. Si falta la pista de tiempos, se indica que el ajuste es aproximado. El CSV de ejemplo solo incluye telemetría. [Revisa un vuelo grabado](flight-review.md#revisar-un-vuelo-grabado) para comparar pistas, localizar lecturas ausentes y exportar SRT o JSON.
 
@@ -155,7 +157,7 @@ Para registrar el próximo vuelo, activa **Telemetría CSV** en **Ajustes › V�
 
 ### Mando (F5)
 
-![Diagnóstico del mando y asignación de los controles](img/mando.jpg)
+![Diagnóstico del mando y asignación de los controles](img/grafito/mando.webp)
 
 La asignación refleja el modo elegido y el enlace activo. En modo 1, el enlace Wi-Fi intercambia ambos sticks y CRSF intercambia los ejes verticales.
 
@@ -163,7 +165,7 @@ Muestra «Mando conectado · <nombre del mando>» o «Sin mando», la lista de m
 
 ### Ajustes (F7)
 
-![Pestaña Ajustes](img/ajustes.jpg)
+![Pestaña Ajustes](img/grafito/ajustes.webp)
 
 **Buscar en todos los ajustes** acepta varias palabras en cualquier orden e ignora las tildes. Por ejemplo, `version diagnostico` encuentra **Acerca de**. Pulsa **Limpiar** para volver a la categoría anterior o elige otra para ir directamente a ella.
 
@@ -175,6 +177,8 @@ Muestra «Mando conectado · <nombre del mando>» o «Sin mando», la lista de m
 | **Práctica** | Simulador, controles y calidad gráfica |
 | **Enlaces** | Puerto serie ELRS/CRSF y capturadora HDMI |
 | **Atajos** | Teclado, cruceta y controles de sesión para salir o abrir la carpeta de registros |
+| **Autopilot** | Misión, Voz y lenguaje, Visión y seguimiento, Memoria y Límites de la simulación |
+| **Emisión** | Ensayo RTMPS o RTMP con servidor y clave ficticios |
 | **Sistema** | Actualizaciones, Acerca de, diagnóstico, novedades y licencias |
 
 Valores por defecto de **Seguridad** (los rangos son los que admite el menú):
@@ -193,7 +197,7 @@ La geocerca solo **registra** el aviso salvo que actives «Descender fuera de la
 
 **Posición del piloto** (también en **Seguridad**) usa un receptor GNSS NMEA por puerto serie o, si activas «Usar la ubicación de Windows», la ubicación de Windows como respaldo. Muestra además la última posición del dron, con **Copiar coordenadas**. Mientras se conoce la posición del dron, Cometa sobrescribe `ultima-posicion.json` y añade una línea a `posiciones-AAAA-MM-DD.csv` en la carpeta de vuelos, cada segundo aproximadamente.
 
-**Vídeo y grabación** incluye el editor del HUD. Elige Minimalista, Instrumental o Cinemático, mueve los indicadores y abre la vista con **F8**. También puedes configurar el recorte, el render, la grabación y los registros de red y telemetría CSV de los enlaces compatibles.
+**Vídeo y grabación** incluye el editor del HUD. Elige Minimalista, Instrumental o Cinemático, arrastra los indicadores o enfócalos con Tab y muévelos con las flechas. Mantén Mayús para afinar la posición. Comprueba el resultado en **F8**. También puedes configurar el recorte, el render, la grabación y los registros de red y telemetría CSV de los enlaces compatibles.
 
 En **F7 → Sistema → Actualizaciones**, pulsa **Buscar**. **Buscar al arrancar** está activo por defecto. GitHub recibe tu IP durante la consulta. La app omite la comprobación al arrancar con `--demo`.
 
@@ -204,7 +208,7 @@ En **F7 → Sistema → Actualizaciones**, pulsa **Buscar**. **Buscar al arranca
 
 ### Asistente (F6)
 
-![Selección de proveedor local y servicios externos del Asistente](img/asistente.jpg)
+![Selección de proveedor local y servicios externos del Asistente](img/grafito/asistente.webp)
 
 Chat de texto, «copiloto de sesión: informa, nunca vuela». **No tiene herramientas y no puede actuar sobre el vuelo.**
 
@@ -233,6 +237,8 @@ La tabla corresponde al enlace Wi-Fi. En ELRS, revisa **Ajustes › Atajos** par
 | F9 | Entrar o salir de la demo de campo |
 | F11 | Pantalla completa (Windows arranca así) |
 | F1…F7 | Abrir el menú en esa pestaña |
+| F10 | Abrir el ejemplo de Autopilot |
+| Mayús + E | Abrir el ensayo de emisión |
 | Esc | Cierra el diálogo de confirmación, luego el menú, luego el visor F8; en la demo, sin diálogo abierto, abre Pausa; en vuelo pregunta «¿SALIR EN VUELO?»; en cualquier otro caso cierra Cometa |
 
 Con un diálogo de confirmación abierto se ignoran T, L, R, P, K, H, M y F1…F7; F (mantener 1 s) y Tab siguen funcionando.

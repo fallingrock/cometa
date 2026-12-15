@@ -15,7 +15,13 @@ const LANGS: [(&str, &str); 7] = [
     ("ca", "Català"),
     ("zh", "简体中文"),
 ];
-const UI: &str = include_str!("../assets/i18n/ui.tsv");
+const UI: &str = concat!(
+    include_str!("../assets/i18n/ui.tsv"),
+    include_str!("../assets/i18n/deck.tsv"),
+    include_str!("../assets/i18n/menu.tsv"),
+    include_str!("../assets/i18n/studio.tsv"),
+    include_str!("../assets/i18n/maps.tsv"),
+);
 static LANGUAGE: AtomicUsize = AtomicUsize::new(0);
 const SYSTEM: usize = LANGS.len();
 static PREFERENCE: AtomicUsize = AtomicUsize::new(SYSTEM);

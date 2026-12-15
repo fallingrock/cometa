@@ -9,7 +9,7 @@ use cometa_core::sticks::{
     XINPUT_A, XINPUT_B, XINPUT_BACK, XINPUT_LEFT_SHOULDER, XINPUT_RIGHT_SHOULDER, XINPUT_START,
     XINPUT_X, XINPUT_Y,
 };
-use egui::{CornerRadius, Stroke, Ui, Vec2};
+use egui::{Ui, Vec2};
 
 use crate::app::CometaApp;
 use crate::theme::*;
@@ -142,13 +142,7 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
     }
     gamepad.set_capture(true);
     w.feed(gamepad.drain_raw());
-    let action = egui::Frame::new()
-        .fill(G0)
-        .stroke(Stroke::new(1.0, G2))
-        .corner_radius(CornerRadius::same(RADIUS))
-        .inner_margin(egui::Margin::same(12))
-        .show(ui, |ui| panel(&w, ui))
-        .inner;
+    let action = crate::menu::panel(ui, |ui| panel(&w, ui));
     match action {
         None => app.pad_wizard = Some(w),
         Some(Action::Next) | Some(Action::Skip) => {
@@ -199,10 +193,15 @@ fn panel(w: &Wizard, ui: &mut Ui) -> Option<Action> {
             w.step.min(DONE - 1) + 1,
             DONE
         ),
-        mono(FONT_LABEL),
-        MUT,
+        head(FONT_BAR),
+        TXT,
     );
-    ui.add_space(space(1));
+    let completed = w.step.min(DONE) as f32 / DONE as f32;
+    ui.add(
+        egui::ProgressBar::new(completed)
+            .fill(ICE)
+            .desired_height(4.),
+    );
     let mut action = None;
     match w.step {
         0 => {
@@ -221,7 +220,8 @@ fn panel(w: &Wizard, ui: &mut Ui) -> Option<Action> {
                 if seen >= 4 { GRN } else { AMB },
             );
             ui.add_space(space(1));
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().interact_size.y = TOUCH_MIN;
                 if button(ui, "SIGUIENTE", Kind::Primary, seen >= 4) {
                     action = Some(Action::Next);
                 }
@@ -242,7 +242,8 @@ fn panel(w: &Wizard, ui: &mut Ui) -> Option<Action> {
             label(ui, &ask, proportional(FONT_TITLE), TXT);
             label(ui, "Esperando…", mono(FONT_LABEL), MUT);
             ui.add_space(space(1));
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().interact_size.y = TOUCH_MIN;
                 // A drone needs the four sticks: only controls can be left out.
                 if s > STICKS.len() && button(ui, "OMITIR", Kind::Normal, true) {
                     action = Some(Action::Skip);
@@ -301,7 +302,8 @@ fn panel(w: &Wizard, ui: &mut Ui) -> Option<Action> {
                 MUT,
             );
             ui.add_space(space(1));
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().interact_size.y = TOUCH_MIN;
                 if button(ui, "GUARDAR", Kind::Primary, true) {
                     action = Some(Action::Save);
                 }

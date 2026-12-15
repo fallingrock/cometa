@@ -1,4 +1,4 @@
-//! Cometa. Grafito cálido, selección blanca y color reservado al estado.
+//! Cometa. Grafito, selección blanca y color reservado al estado.
 //! Los instrumentos sobre vídeo llevan su propio fondo para seguir siendo
 //! legibles sobre una imagen clara o con mucho detalle.
 
@@ -6,78 +6,61 @@ use std::sync::Arc;
 
 use egui::{Color32, FontFamily, FontId};
 
-pub const G0: Color32 = Color32::from_rgb(0x0A, 0x0A, 0x09); // fondo de la app
-pub const G1: Color32 = Color32::from_rgb(0x12, 0x12, 0x11); // paneles y tarjetas
-pub const G2: Color32 = Color32::from_rgb(0x30, 0x2F, 0x2C); // filetes decorativos
-pub const G3: Color32 = Color32::from_rgb(0x1C, 0x1B, 0x1A); // controles en reposo
-pub const G4: Color32 = Color32::from_rgb(0x26, 0x25, 0x23); // hover/pulsado neutro
-pub const LINE: Color32 = Color32::from_rgb(0x78, 0x75, 0x70); // borde de lo que se toca (3.5:1)
-pub const TXT: Color32 = Color32::from_rgb(0xF7, 0xF7, 0xF7); // blanco roto principal (18.9:1)
-pub const MUT: Color32 = Color32::from_rgb(0xBE, 0xBB, 0xB5); // secundario (8.7:1)
-pub const DIM: Color32 = Color32::from_rgb(0x9E, 0x9B, 0x94); // terciario/inactivo (5.5:1)
-pub const INK: Color32 = Color32::from_rgb(0x12, 0x11, 0x0F); // texto sobre relleno marfil
+use crate::grafito::{color, component, extra, role};
 
-// ---- Acento: BLANCO ABSOLUTO. Selección, foco y marca. Nada más. ----
-// Antes era un champán cálido; sobre el negro mineral el blanco puro lee más
-// limpio y hace que lo seleccionado salte sin parecer «dorado de plantilla».
-pub const ACCENT: Color32 = Color32::from_rgb(0xFF, 0xFF, 0xFF); // 20.4:1 sobre G0
-/// Relleno de selección: gris muy oscuro con un punto neutro, no cálido.
-pub const ACCENT_BG: Color32 = Color32::from_rgb(0x2C, 0x2B, 0x29);
-pub const ACCENT_LINE: Color32 = Color32::from_rgb(0x7C, 0x7A, 0x76); // 3.4:1 sobre ACCENT_BG
+pub const fn rgba([r, g, b, a]: [u8; 4]) -> Color32 {
+    Color32::from_rgba_unmultiplied_const(r, g, b, a)
+}
 
-// ---- Color con significado ----
-pub const GRN: Color32 = Color32::from_rgb(0x7F, 0xC4, 0xA4); // 9.7:1 sobre G0
-pub const GRN_BG: Color32 = Color32::from_rgb(0x10, 0x22, 0x1B);
-pub const GRN_LINE: Color32 = Color32::from_rgb(0x47, 0x7A, 0x62); // 3.3:1
-pub const AMB: Color32 = Color32::from_rgb(0xE3, 0xA2, 0x4A); // naranja de aviso, 9.0:1
-pub const AMB_BG: Color32 = Color32::from_rgb(0x2A, 0x1C, 0x0B);
-pub const AMB_LINE: Color32 = Color32::from_rgb(0x96, 0x68, 0x2A); // 3.4:1
-pub const RED: Color32 = Color32::from_rgb(0xE4, 0x7D, 0x77);
-pub const RED_HI: Color32 = Color32::from_rgb(0xF0, 0x92, 0x8C); // 8.7:1
-pub const RED_BG: Color32 = Color32::from_rgb(0x2A, 0x14, 0x14);
-pub const RED_LINE: Color32 = Color32::from_rgb(0xA6, 0x50, 0x4B); // 3.2:1
-/// Borde de un control APAGADO: visible sobre negro sin gritar.
-pub const OFF_LINE: Color32 = Color32::from_rgb(0x65, 0x61, 0x58); // 3.2:1 sobre G0
-/// Relleno de emergencia: rojo profundo con texto ALARM_TXT encima.
-pub const RED_DEEP: Color32 = Color32::from_rgb(0x9E, 0x31, 0x2E);
-/// Texto sobre RED_DEEP. Cálido y casi blanco: 6.8:1. No se usa INK aquí.
-pub const ALARM_TXT: Color32 = Color32::from_rgb(0xFF, 0xF7, 0xF2);
-
-// ---- Paleta del HUD (sobre el vídeo) ----
-// El cromo es oscuro, pero el HUD se dibuja ENCIMA del vídeo: sobre cielo
-// blanco, nieve o agua ningún texto oscuro se lee. Se queda claro con sombra
-// dura, como un HUD de cámara. Sin champán decorativo.
-pub const HUD_MINT: Color32 = Color32::from_rgb(0xB6, 0xFF, 0xD6);
-pub const HUD_TXT: Color32 = Color32::from_rgb(0xFF, 0xFF, 0xFF);
-pub const HUD_MUT: Color32 = Color32::from_rgb(0xE5, 0xE4, 0xE2);
-pub const HUD_PANEL: Color32 = Color32::from_rgba_premultiplied(8, 8, 7, 192);
-pub const HUD_LINE: Color32 = Color32::from_rgba_premultiplied(66, 66, 66, 66);
-
-// ---- Variantes interactivas (hover/pulsado). Viven aquí, no en widgets.rs:
-// había 13 colores literales en el pintor de botones y cambiar el tema dejaba
-// estados con la paleta vieja. ----
-/// Primario: relleno marfil. Hover y pulsado se oscurecen un paso, nunca cambian de familia.
-pub const PRIMARY_HOVER: Color32 = Color32::from_rgb(0xE6, 0xE2, 0xD9);
-pub const PRIMARY_PRESSED: Color32 = Color32::from_rgb(0xD4, 0xCF, 0xC3);
-/// Relleno de selección al pasar por encima.
-pub const ACCENT_BG_HOVER: Color32 = Color32::from_rgb(0x38, 0x37, 0x35);
-/// Rellenos semánticos al pasar por encima.
-pub const AMB_BG_HOVER: Color32 = Color32::from_rgb(0x30, 0x24, 0x12);
-pub const RED_BG_HOVER: Color32 = Color32::from_rgb(0x36, 0x1A, 0x1A);
-pub const RED_DEEP_HOVER: Color32 = Color32::from_rgb(0xB2, 0x39, 0x35);
-pub const RED_DEEP_PRESSED: Color32 = Color32::from_rgb(0x86, 0x28, 0x25);
-/// Texto secundario sobre relleno marfil (primario).
-pub const INK_MUT: Color32 = Color32::from_rgb(0x3A, 0x36, 0x30);
-/// Facetas oscuras del logo: grises cálidos, no azules.
-pub const LOGO_SHADE_1: Color32 = Color32::from_rgb(0x76, 0x76, 0x76);
-pub const LOGO_SHADE_2: Color32 = Color32::from_rgb(0x3E, 0x3E, 0x3E);
-
-/// Filete interior de superficies elevadas y contornos del fondo en reposo.
-pub const EDGE: Color32 = Color32::from_rgb(0x43, 0x42, 0x3F);
-pub const CARTO: Color32 = Color32::from_rgb(0x37, 0x36, 0x32);
+// Mantener nombres cortos para el pintor. Los valores vienen de Grafito.
+pub const G0: Color32 = rgba(role::CANVAS);
+pub const CHROME: Color32 = rgba(role::CHROME);
+pub const G1: Color32 = rgba(role::SURFACE);
+pub const G2: Color32 = rgba(role::SEPARATOR);
+pub const G3: Color32 = rgba(role::CONTROL);
+pub const G4: Color32 = rgba(role::SELECTED);
+pub const LINE: Color32 = rgba(role::CONTROL_EDGE);
+pub const TXT: Color32 = rgba(role::TEXT);
+pub const MUT: Color32 = rgba(role::SECONDARY_TEXT);
+pub const DIM: Color32 = rgba(role::QUIET_TEXT);
+pub const INK: Color32 = rgba(role::ON_PRIMARY);
+pub const ACCENT: Color32 = rgba(role::PRIMARY);
+pub const ACCENT_BG: Color32 = G4;
+pub const ACCENT_LINE: Color32 = rgba(role::EMPHASIS_EDGE);
+pub const GRN: Color32 = rgba(role::SUCCESS);
+pub const GRN_BG: Color32 = rgba(role::SUCCESS_SURFACE);
+pub const GRN_LINE: Color32 = rgba(role::SUCCESS_EDGE);
+pub const ICE: Color32 = rgba(role::INFO);
+pub const ICE_BG: Color32 = rgba(role::INFO_SURFACE);
+pub const ICE_LINE: Color32 = rgba(role::INFO_EDGE);
+pub const RED: Color32 = rgba(role::ERROR);
+pub const RED_HI: Color32 = RED;
+pub const RED_BG: Color32 = rgba(role::ERROR_SURFACE);
+pub const RED_LINE: Color32 = rgba(role::ERROR_EDGE);
+// Los avisos ya existentes conservan su icono y texto.
+pub const AMB: Color32 = RED;
+pub const AMB_BG: Color32 = RED_BG;
+pub const AMB_LINE: Color32 = RED_LINE;
+pub const OFF_LINE: Color32 = LINE;
+pub const RED_DEEP: Color32 = rgba(role::URGENT);
+pub const ALARM_TXT: Color32 = rgba(role::ON_URGENT);
+pub const HUD_MINT: Color32 = GRN;
+pub const HUD_TXT: Color32 = ACCENT;
+pub const HUD_MUT: Color32 = MUT;
+pub const HUD_PANEL: Color32 = rgba(role::OVERLAY);
+pub const HUD_LINE: Color32 = rgba(role::TRIM);
+pub const PRIMARY_HOVER: Color32 = TXT;
+pub const PRIMARY_PRESSED: Color32 = MUT;
+pub const ACCENT_BG_HOVER: Color32 = rgba(color::ACTIVE);
+pub const AMB_BG_HOVER: Color32 = RED_BG_HOVER;
+pub const RED_BG_HOVER: Color32 = Color32::from_rgb(62, 27, 29);
+pub const RED_DEEP_HOVER: Color32 = Color32::from_rgb(182, 53, 53);
+pub const RED_DEEP_PRESSED: Color32 = Color32::from_rgb(134, 35, 35);
+pub const INK_MUT: Color32 = rgba(extra::KEYLINE);
+pub const EDGE: Color32 = rgba(role::TRIM);
 pub const RADIUS_SM: u8 = 2; // barras y progreso
-pub const RADIUS: u8 = 6; // controles: botones, celdas, chips
-pub const RADIUS_PANEL: u8 = 10; // tarjetas, menú, modales
+pub const RADIUS: u8 = component::BUTTON_RADIUS as u8; // controles: botones, celdas, chips
+pub const RADIUS_PANEL: u8 = component::PANEL_RADIUS as u8; // tarjetas, menú, modales
 
 // ---- Tokens de diseño (UX/UI) ----
 /// Escala de espacio (px lógicos): 4, 8, 12, 16, 24, 32.
@@ -100,23 +83,29 @@ pub fn space(n: u8) -> f32 {
     }
 }
 /// Objetivo táctil mínimo para cabina de vuelo (Apple HIG / Material): 44 px.
-pub const TOUCH_MIN: f32 = 44.0;
-/// Alturas de control: escala refinada (cabina 44 px, controles estándar 38 px, pills/toolbars 34 px).
-pub const CONTROL_H: f32 = 38.0; // botón/entrada estándar en menús
-pub const CONTROL_H_LG: f32 = 44.0; // acción principal de una sección
-pub const CONTROL_H_SM: f32 = 34.0; // pills, filtros, barras de herramientas y selectores
+pub const TOUCH_MIN: f32 = component::TARGET_MIN_HEIGHT;
+pub const CONTROL_H: f32 = component::BUTTON_HEIGHT;
+pub const CONTROL_H_LG: f32 = component::BUTTON_HEIGHT;
+pub const CONTROL_H_SM: f32 = component::BUTTON_HEIGHT;
 /// Tipografía: cuerpo, etiqueta, título, cifra grande.
 /// Escala cerrada: cualquier tamaño fuera de esta lista es un bug de diseño.
-pub const FONT_LABEL: f32 = 11.0; // etiquetas de sección/campo
+pub const FONT_BADGE: f32 = component::BADGE_LABEL_SIZE;
+pub const FONT_FIELD: f32 = component::FIELD_TEXT_SIZE;
+pub const FONT_BAR: f32 = crate::grafito::typography::UI17_SEMI_BOLD.size;
+pub const FONT_LEAD: f32 = crate::grafito::typography::UI18_SEMI_BOLD.size;
+pub const FONT_HEADING: f32 = 21.0;
+pub const FONT_READOUT_COMPACT: f32 = crate::grafito::layout::COMPACT_READOUT_SIZE;
+pub const FONT_READOUT: f32 = crate::grafito::layout::STANDARD_READOUT_SIZE;
+pub const FONT_LABEL: f32 = component::KEY_LABEL_SIZE; // etiquetas de sección/campo
 pub const FONT_SMALL: f32 = 12.0; // texto secundario y notas
 pub const FONT_CAPTION: f32 = 12.0; // texto de apoyo bajo un control
-pub const FONT_DISPLAY: f32 = 30.0;
-pub const FONT_H1: f32 = 20.0; // título de modal/tarjeta
+pub const FONT_DISPLAY: f32 = crate::grafito::typography::UI30_SEMI_BOLD.size;
+pub const FONT_H1: f32 = crate::grafito::typography::DATA20_BOLD.size; // título de modal/tarjeta
 pub const FONT_SUB: f32 = 14.0; // subtítulo de sección
-pub const FONT_KPI: f32 = 24.0; // cifra grande (telemetría, KPI)
+pub const FONT_KPI: f32 = crate::grafito::typography::UI24_SEMI_BOLD.size; // cifra grande (telemetría, KPI)
 pub const FONT_MONO_DATA: f32 = 12.0; // datos numéricos en mono
-pub const FONT_BODY: f32 = 13.0;
-pub const FONT_TITLE: f32 = 16.0;
+pub const FONT_BODY: f32 = component::BUTTON_LABEL_SIZE;
+pub const FONT_TITLE: f32 = crate::grafito::typography::UI16_SEMI_BOLD.size;
 /// Altura de cada pestaña en la columna del menú (44 px también en ventanas compactas).
 pub const TAB_ITEM_H: f32 = 44.0;
 
@@ -131,8 +120,6 @@ pub enum Tone {
     Ok,
     Warn,
     Danger,
-    Time,
-    TimeIdle,
 }
 
 impl Tone {
@@ -141,12 +128,10 @@ impl Tone {
             Tone::Neutral => (G1, G2, TXT),
             Tone::Quiet => (G3, G2, MUT),
             Tone::Off => (G0, OFF_LINE, DIM),
-            Tone::Info => (G3, G2, TXT),
+            Tone::Info => (ICE_BG, ICE_LINE, ICE),
             Tone::Ok => (GRN_BG, GRN_LINE, GRN),
             Tone::Warn => (AMB_BG, AMB_LINE, AMB),
             Tone::Danger => (RED_BG, RED_LINE, RED_HI),
-            Tone::Time => (G3, G2, TXT),
-            Tone::TimeIdle => (G0, G2, DIM),
         }
     }
 
@@ -155,11 +140,11 @@ impl Tone {
     }
 }
 
-// ---- Fuentes Geist embebidas ----
-const GEIST_REGULAR: &[u8] = include_bytes!("../assets/fonts/Geist-Regular.ttf");
-const GEIST_MEDIUM: &[u8] = include_bytes!("../assets/fonts/Geist-Medium.ttf");
-const GEIST_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/Geist-SemiBold.ttf");
-const GEIST_BOLD: &[u8] = include_bytes!("../assets/fonts/Geist-Bold.ttf");
+// ---- Fuentes de interfaz ----
+const INTER_REGULAR: &[u8] = include_bytes!("../assets/fonts/Inter-Regular.ttf");
+const INTER_MEDIUM: &[u8] = include_bytes!("../assets/fonts/Inter-Medium.ttf");
+const INTER_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/Inter-SemiBold.ttf");
+const INTER_BOLD: &[u8] = include_bytes!("../assets/fonts/Inter-Bold.ttf");
 const GEIST_MONO: &[u8] = include_bytes!("../assets/fonts/GeistMono-Regular.ttf");
 const GEIST_MONO_MEDIUM: &[u8] = include_bytes!("../assets/fonts/GeistMono-Medium.ttf");
 const GEIST_MONO_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/GeistMono-SemiBold.ttf");
@@ -173,11 +158,11 @@ pub fn proportional(size: f32) -> FontId {
 }
 
 pub fn medium(size: f32) -> FontId {
-    FontId::new(size, family("GeistMedium"))
+    FontId::new(size, family("InterMedium"))
 }
 
 pub fn head(size: f32) -> FontId {
-    FontId::new(size, family("GeistSemiBold"))
+    FontId::new(size, family("InterSemiBold"))
 }
 
 pub fn mono(size: f32) -> FontId {
@@ -188,14 +173,14 @@ pub fn mono_bold(size: f32) -> FontId {
     FontId::new(size, family("GeistMonoSemiBold"))
 }
 
-/// Carga Geist y fija el estilo oscuro de Cometa. Se llama una vez al arrancar.
+/// Carga Inter y fija el estilo oscuro de Cometa. Se llama una vez al arrancar.
 pub fn install(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
     for (name, data) in [
-        ("geist-regular", GEIST_REGULAR),
-        ("geist-medium", GEIST_MEDIUM),
-        ("geist-semibold", GEIST_SEMIBOLD),
-        ("geist-bold", GEIST_BOLD),
+        ("inter-regular", INTER_REGULAR),
+        ("inter-medium", INTER_MEDIUM),
+        ("inter-semibold", INTER_SEMIBOLD),
+        ("inter-bold", INTER_BOLD),
         ("geistmono-regular", GEIST_MONO),
         ("geistmono-medium", GEIST_MONO_MEDIUM),
         ("geistmono-semibold", GEIST_MONO_SEMIBOLD),
@@ -205,8 +190,17 @@ pub fn install(ctx: &egui::Context) {
             Arc::new(egui::FontData::from_static(data)),
         );
     }
-    // Geist delante, pero conservando las fuentes de serie como respaldo: así no
-    // desaparecen glifos que Geist no trae (≤, ✓, flechas, emoji).
+    // Leer Menlo únicamente del sistema local. Nunca se empaqueta ni se exporta.
+    #[cfg(target_os = "macos")]
+    if let Ok(bytes) = std::fs::read("/System/Library/Fonts/Menlo.ttc") {
+        let mut face = egui::FontData::from_owned(bytes);
+        for (name, index) in [("geistmono-regular", 0), ("geistmono-semibold", 1)] {
+            face.index = index;
+            fonts.font_data.insert(name.into(), Arc::new(face.clone()));
+        }
+    }
+    // Inter delante, pero conservando las fuentes de serie como respaldo: así no
+    // desaparecen glifos que Inter no trae (≤, ✓, flechas, emoji).
     let prop_fallback = fonts
         .families
         .get(&FontFamily::Proportional)
@@ -217,7 +211,7 @@ pub fn install(ctx: &egui::Context) {
         .get(&FontFamily::Monospace)
         .cloned()
         .unwrap_or_default();
-    let mut prop = vec!["geist-regular".to_string()];
+    let mut prop = vec!["inter-regular".to_string()];
     prop.extend(prop_fallback.iter().cloned());
     fonts.families.insert(FontFamily::Proportional, prop);
     let mut mono_list = vec!["geistmono-regular".to_string()];
@@ -229,16 +223,16 @@ pub fn install(ctx: &egui::Context) {
         list
     };
     fonts.families.insert(
-        family("GeistMedium"),
-        custom("geist-medium", "geist-regular"),
+        family("InterMedium"),
+        custom("inter-medium", "inter-regular"),
     );
     fonts.families.insert(
-        family("GeistSemiBold"),
-        custom("geist-semibold", "geist-medium"),
+        family("InterSemiBold"),
+        custom("inter-semibold", "inter-medium"),
     );
     fonts
         .families
-        .insert(family("GeistBold"), custom("geist-bold", "geist-semibold"));
+        .insert(family("InterBold"), custom("inter-bold", "inter-semibold"));
     fonts.families.insert(family("GeistMonoSemiBold"), {
         let mut list = vec![
             "geistmono-semibold".to_string(),
@@ -298,7 +292,7 @@ fn visuals() -> egui::Visuals {
     v.menu_corner_radius = egui::CornerRadius::same(RADIUS);
     v.selection.bg_fill = ACCENT_BG;
     v.selection.stroke = egui::Stroke::new(1.0, ACCENT);
-    v.hyperlink_color = ACCENT;
+    v.hyperlink_color = ICE;
     v.override_text_color = Some(TXT);
     let w = &mut v.widgets;
     w.noninteractive.bg_fill = G1;
@@ -396,15 +390,13 @@ mod contrast {
             Tone::Ok,
             Tone::Warn,
             Tone::Danger,
-            Tone::Time,
-            Tone::TimeIdle,
         ] {
             let (bg, _, fg) = tone.colors();
             pairs.push((format!("{tone:?}"), fg, bg));
         }
-        // Botón primario: marfil de relleno con texto INK.
+        // Botón primario: blanco de relleno con texto INK.
         pairs.push(("primario".into(), INK, TXT));
-        // Emergencia: texto cálido sobre rojo profundo.
+        // Emergencia: texto blanco sobre rojo profundo.
         pairs.push(("emergencia".into(), ALARM_TXT, RED_DEEP));
         // Foco/selección: blanco sobre su relleno y sobre el fondo.
         pairs.push(("acento/G0".into(), ACCENT, G0));
@@ -479,7 +471,7 @@ mod contrast {
         assert_ne!(off_bg, quiet_bg);
     }
 
-    /// La alarma es texto cálido sobre rojo profundo. Con el tema oscuro INK es
+    /// La alarma es texto blanco sobre rojo profundo. Con el tema oscuro INK es
     /// casi negro y se quedaría en 2.2:1: por eso existe ALARM_TXT.
     #[test]
     fn alarm_is_legible() {
@@ -491,20 +483,25 @@ mod contrast {
         );
     }
 
-    /// El cromo es negro cálido, no azul: el canal rojo debe ir por delante del
-    /// azul en los neutros. Fue el defecto del oscuro anterior (#0C1217).
     #[test]
-    fn neutrals_are_warm_not_blue() {
-        for (name, c) in [("G0", G0), ("G1", G1), ("G2", G2), ("G3", G3), ("G4", G4)] {
-            assert!(
-                c.r() >= c.b(),
-                "{name} tiene más azul que rojo: {:?}",
-                (c.r(), c.g(), c.b())
-            );
+    fn grafito_uses_the_canonical_surfaces_and_readable_glass() {
+        for (actual, rgb) in [
+            (G0, [5, 6, 7]),
+            (CHROME, [9, 11, 14]),
+            (G1, [16, 19, 23]),
+            (G3, [29, 32, 37]),
+        ] {
+            assert_eq!(actual.to_array()[..3], rgb);
         }
+        let [r, g, b, a] = HUD_PANEL.to_array();
+        let bright = Color32::from_rgb(r + (255 - a), g + (255 - a), b + (255 - a));
+        for fg in [HUD_TXT, MUT, DIM, ICE, GRN, RED] {
+            assert!(ratio(fg, bright) >= 4.5);
+        }
+        assert!(ratio(ICE_LINE, ICE_BG) >= 3.0);
     }
 
-    /// Selección y aviso no pueden parecer el mismo color. Con el primer marfil
+    /// Selección y aviso no pueden parecer el mismo color. Con el primer blanco
     /// saturado se confundían en FAUNA: un control elegido y uno en alerta.
     #[test]
     fn selection_and_warning_are_distinguishable() {

@@ -58,7 +58,8 @@ impl MapStudio {
             Some(Change::Replace(wps)) => self.active_plan.waypoints = wps,
             None => return,
         }
-        self.plan_page = 0;
+        self.selected_point = None;
+        self.reveal_point = false;
         self.invalidate_profile();
         self.note.clear();
         self.error.clear();
@@ -174,6 +175,230 @@ pub(super) fn controls(studio: &mut MapStudio, ui: &mut Ui) -> bool {
     studio.pending_plan.is_none()
 }
 
+pub(super) fn distances(points: &[Waypoint]) -> Vec<f64> {
+    let mut total = 0.;
+    let mut cumulative = Vec::with_capacity(points.len());
+    for (i, p) in points.iter().enumerate() {
+        if i > 0 {
+            let prev = &points[i - 1];
+            total += atlas::distance([prev.lat, prev.lon], [p.lat, p.lon]);
+        }
+        cumulative.push(total);
+    }
+    cumulative
+}
+
+/// A virtual list keeps even a 5,000 point survey navigable. A click on a map
+/// marker reveals the same row. Only the dedicated delete control edits it.
+pub(super) fn point_list(studio: &mut MapStudio, ui: &mut Ui) -> Option<Point> {
+    let waypoints = &studio.active_plan.waypoints;
+    if waypoints.is_empty() {
+        return None;
+    }
+    let count = waypoints.len();
+    let mut center = None;
+    let mut remove = None;
+    let distances = &studio.point_distances;
+    let local = !studio.example_profile.is_empty();
+    let width = (ui.available_width() - TOUCH_MIN - SPACE_3).max(64.);
+    let columns = |ui: &Ui, rect: Rect, values: [&str; 3], header: bool, color| {
+        let font = if header {
+            medium(FONT_SMALL)
+        } else {
+            mono(FONT_BODY)
+        };
+        let x = rect.left() + SPACE_2;
+        let y = rect.center().y;
+        for (i, value) in values.into_iter().enumerate() {
+            let (left, right) = [(0., 0.26), (0.27, 0.64), (0.65, 1.)][i];
+            let room = (width - 2. * SPACE_2) * (right - left);
+            let edge = x + (width - 2. * SPACE_2) * right;
+            let (x, anchor) = if i == 0 {
+                (x, Align2::LEFT_CENTER)
+            } else {
+                (edge, Align2::RIGHT_CENTER)
+            };
+            ui.painter_at(rect).text(
+                Pos2::new(x, y),
+                anchor,
+                elide(ui, value, &font, room),
+                font.clone(),
+                color,
+            );
+        }
+    };
+    let (header, _) = ui.allocate_exact_size(Vec2::new(width, 22.), Sense::hover());
+    columns(
+        ui,
+        header,
+        [t("Punto"), t("Distancia"), t("Cota")],
+        true,
+        MUT,
+    );
+    let mut scroll = ScrollArea::vertical()
+        .id_salt(("points", &studio.active_plan.id))
+        .max_height(3. * TOUCH_MIN)
+        .content_margin(0);
+    if std::mem::take(&mut studio.reveal_point) {
+        if let Some(i) = studio.selected_point {
+            scroll = scroll.vertical_scroll_offset(i.saturating_sub(1) as f32 * TOUCH_MIN);
+        }
+    }
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.y = 0.;
+        scroll.show_rows(ui, TOUCH_MIN, count, |ui, rows| {
+            for i in rows {
+                let w = &waypoints[i];
+                let coords = [w.lat, w.lon];
+                let distance = distances.get(i).copied();
+                let terrain = if local {
+                    bundled::elevation(coords)
+                } else {
+                    distance.and_then(|m| {
+                        let line = &studio.profile.points;
+                        let idx = line.partition_point(|p| p.dist_m < m - 0.01);
+                        line.get(idx)
+                            .filter(|p| (p.dist_m - m).abs() < 0.01)?
+                            .ground_m
+                    })
+                };
+                let n = format!("{:02}", i + 1);
+                let d = crate::missions_ui::charts::quantity(distance, 0, "m");
+                let ground = crate::missions_ui::charts::quantity(terrain, 0, "m");
+                let full = format!(
+                    "{} {n} · {d} · {} {ground} · {:.6}, {:.6} · {:.0} m",
+                    t("Punto"),
+                    t("Cota"),
+                    w.lat,
+                    w.lon,
+                    w.alt_m
+                );
+                let selected = studio.selected_point == Some(i);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().interact_size.y = TOUCH_MIN;
+                    ui.spacing_mut().item_spacing.x = SPACE_1;
+                    let (rect, response) =
+                        ui.allocate_exact_size(Vec2::new(width, TOUCH_MIN), Sense::click());
+                    response.widget_info(|| {
+                        egui::WidgetInfo::selected(egui::Role::Button, true, selected, &full)
+                    });
+                    let fill = if selected {
+                        GRN_BG
+                    } else if response.hovered() {
+                        G3
+                    } else {
+                        Color32::TRANSPARENT
+                    };
+                    let stroke = if response.has_focus() {
+                        Stroke::new(2., ICE)
+                    } else if selected {
+                        Stroke::new(1., GRN_LINE)
+                    } else {
+                        Stroke::NONE
+                    };
+                    ui.painter()
+                        .rect(rect, RADIUS, fill, stroke, egui::StrokeKind::Inside);
+                    columns(
+                        ui,
+                        rect,
+                        [&n, &d, &ground],
+                        false,
+                        if selected { GRN } else { TXT },
+                    );
+                    if response
+                        .on_hover_text(&full)
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .clicked()
+                    {
+                        studio.selected_point = Some(i);
+                        center = Some(atlas::project(coords));
+                    }
+                    let (rect, delete) =
+                        ui.allocate_exact_size(Vec2::splat(TOUCH_MIN), Sense::click());
+                    let name = format!("{} · {full}", t("Eliminar"));
+                    delete
+                        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
+                    if delete.has_focus() {
+                        ui.painter().rect_stroke(
+                            rect,
+                            RADIUS,
+                            Stroke::new(2., ICE),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
+                    widgets::icon(
+                        ui.painter(),
+                        "close",
+                        rect.center(),
+                        15.,
+                        if delete.hovered() { RED } else { MUT },
+                    );
+                    if delete
+                        .on_hover_text(name)
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .clicked()
+                    {
+                        remove = Some(i);
+                    }
+                });
+            }
+        });
+    });
+    if let Some(i) = remove {
+        studio.active_plan.waypoints.remove(i);
+        studio.selected_point = None;
+        studio.invalidate_profile();
+    } else if let Some((i, w)) = studio
+        .selected_point
+        .and_then(|i| waypoints.get(i).map(|w| (i, w)))
+    {
+        ui.label(
+            RichText::new(format!(
+                "{:02}   {:.6}, {:.6}   ·   {:.0} m",
+                i + 1,
+                w.lat,
+                w.lon,
+                w.alt_m
+            ))
+            .color(ICE)
+            .font(mono(FONT_LABEL)),
+        );
+    }
+    center
+}
+
+/// Display only. Never use an example height to set the plan origin, derive
+/// clearances or populate an exported altitude. Reject partially covered legs.
+pub(super) fn example_profile(wps: &[Waypoint]) -> Vec<[f64; 2]> {
+    if wps.len() < 2 || wps.len() > 512 {
+        return Vec::new();
+    }
+    let mut points = Vec::new();
+    let mut distance = 0.;
+    for leg in wps.windows(2) {
+        let start = [leg[0].lat, leg[0].lon];
+        let end = [leg[1].lat, leg[1].lon];
+        if bundled::elevation(start).is_none() || bundled::elevation(end).is_none() {
+            return Vec::new();
+        }
+        let length = atlas::distance(start, end);
+        let steps = ((length / 5.).ceil() as usize).clamp(1, 360);
+        if points.len() + steps > 4096 {
+            return Vec::new();
+        }
+        for step in usize::from(!points.is_empty())..=steps {
+            let frac = step as f64 / steps as f64;
+            let pos = std::array::from_fn(|i| start[i] + (end[i] - start[i]) * frac);
+            let Some(height) = bundled::elevation(pos) else {
+                return Vec::new();
+            };
+            points.push([distance + frac * length, height]);
+        }
+        distance += length;
+    }
+    points
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -203,6 +428,27 @@ mod tests {
             40.,
         );
         studio
+    }
+
+    #[test]
+    fn illustrative_terrain_does_not_authorize_exports_or_bridge_unknown_regions() {
+        let mut studio = fixture();
+        studio.dem_store = None;
+        let home = cometa_core::demo::HOME;
+        for (i, p) in studio.active_plan.waypoints.iter_mut().enumerate() {
+            p.lat = home[0];
+            p.lon = home[1] + (i as f64) * 0.0007;
+        }
+        studio.poll_profile(Some(home));
+        let points = &studio.example_profile;
+        assert!(points.len() > 2 && points.windows(2).all(|p| p[1][0] > p[0][0]));
+        assert!(studio.profile.origin_m.is_none() && studio.profile.points.is_empty());
+        studio.active_plan.waypoints[1].lat += 1.;
+        studio.confirm_mavlink_upload = true;
+        studio.invalidate_profile();
+        assert!(!studio.confirm_mavlink_upload);
+        studio.poll_profile(Some(home));
+        assert!(studio.example_profile.is_empty() && studio.profile.incomplete());
     }
 
     #[test]

@@ -9,6 +9,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod autopilot;
+mod brand;
+#[allow(dead_code)]
+#[rustfmt::skip]
+#[path = "../assets/grafito/cometa.rs"]
+mod grafito;
 mod banco;
 mod chat;
 mod cli;
@@ -26,6 +32,8 @@ mod menu;
 mod minimap;
 mod pad_nav;
 mod pad_wizard;
+mod stream;
+mod studio;
 
 fn preview_panel(panel: &str) -> bool {
     std::env::var_os("COMETA_SCREENSHOT").is_some()
@@ -327,7 +335,7 @@ fn selftest() -> i32 {
         "[selftest] HID Legion: {}",
         cometa_core::legion_hid::status_line()
     );
-    println!("[selftest] FUENTES: Geist embebida (proporcional y monoespaciada)");
+    println!("[selftest] FUENTES: Inter y Geist Mono integradas, Menlo donde esté disponible");
     println!(
         "[selftest] SIN PROBAR: Bluetooth, enlace Wi-Fi con el dron, telemetría y vídeo en directo"
     );
@@ -360,6 +368,7 @@ fn run_gui(
             "mando" => Some(menu::Tab::Pad),
             "fauna" => Some(menu::Tab::Fauna),
             "asistente" => Some(menu::Tab::Assistant),
+            "autopilot" => Some(menu::Tab::Autopilot),
             _ => None,
         });
     let start_replay = std::env::var_os("COMETA_REPLAY").map(PathBuf::from);

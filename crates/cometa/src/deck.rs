@@ -1,222 +1,270 @@
-//! Geometría e instrumentos de la cabina. Los datos se leen sobre el fondo.
-//! El relieve se reserva a las zonas que responden al tacto.
+//! Geometría de la cabina y accesos de Grafito, en puntos lógicos.
+use crate::{grafito::layout as g, i18n, theme::*, widgets};
+use egui::{Align2, Color32, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2};
 
-use egui::{
-    Align2, Color32, CornerRadius, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2,
-};
-
-use crate::theme::*;
-use crate::widgets;
-
-pub const WIDE_HEADER: f32 = 1160.0;
-
-/// Marca, enlace, tiempo, GPS, modo, seguro, batería, registro y menú.
-/// El enlace absorbe el espacio restante, incluso con la ventana a 960 px.
-pub fn top_slots(rect: Rect) -> [Rect; 9] {
-    let compact = rect.width() < WIDE_HEADER;
-    let gap = if compact { SPACE_1 } else { SPACE_2 };
-    let mut widths = if compact {
-        [104.0, 0.0, 78.0, 62.0, 113.0, 97.0, 81.0, 101.0, 93.0]
-    } else {
-        [124.0, 0.0, 110.0, 83.0, 128.0, 110.0, 132.0, 122.0, 112.0]
-    };
-    widths[1] = rect.width() - 2.0 * SPACE_3 - widths.iter().sum::<f32>() - gap * 8.0;
-    let mut x = rect.left() + SPACE_3;
-    widths.map(|width| {
-        let r = Rect::from_min_size(
-            Pos2::new(x, rect.center().y - TOUCH_MIN * 0.5),
-            Vec2::new(width, TOUCH_MIN),
-        );
-        x += width + gap;
-        r
-    })
+#[derive(Debug, Clone, Copy)]
+pub struct Frame {
+    pub compact: bool,
+    pub top: Rect,
+    pub left: Rect,
+    pub video: Rect,
+    pub right: Rect,
+    pub bottom: Rect,
 }
 
-pub fn readout(ui: &Ui, r: Rect, name: Option<&str>, text: &str, color: Color32) {
-    let localized = crate::i18n::render(text);
-    let text = localized.as_ref();
-    let p = ui.painter_at(r);
-    let offset = if name.is_some() { 21.0 } else { 0.0 };
-    let galley = p.layout_no_wrap(text.into(), head(FONT_SMALL), color);
-    let left = r.center().x - (galley.size().x + offset) * 0.5;
-    if let Some(name) = name {
-        widgets::icon(&p, name, Pos2::new(left + 8.0, r.center().y), 16.0, color);
+impl Frame {
+    pub fn new(r: Rect) -> Self {
+        let compact = r.width() < 1152. || r.height() < 720.;
+        let rail = if compact {
+            g::COMPACT_RAIL
+        } else {
+            g::STANDARD_RAIL
+        };
+        let footer = if compact {
+            g::COMPACT_FOOTER
+        } else {
+            g::STANDARD_FOOTER
+        };
+        let top = r.with_max_y(r.top() + g::STANDARD_HEADER);
+        let bottom = r.with_min_y(r.bottom() - footer);
+        let middle = r.with_min_y(top.bottom()).with_max_y(bottom.top());
+        let left = middle.with_max_x(middle.left() + rail);
+        let right = middle.with_min_x(middle.right() - rail);
+        let video = middle.with_min_x(left.right()).with_max_x(right.left());
+        Self {
+            compact,
+            top,
+            left,
+            video,
+            right,
+            bottom,
+        }
     }
-    p.galley(
-        Pos2::new(left + offset, r.center().y - galley.size().y * 0.5),
-        galley,
-        color,
-    );
-}
 
-pub fn tool(
-    ui: &Ui,
-    r: Rect,
-    name: &str,
-    text: &str,
-    shortcut: &str,
-    active: bool,
-    warn: bool,
-) -> Response {
-    let localized = crate::i18n::render(text);
-    let text = localized.as_ref();
-    let resp = ui.interact(r, ui.scope_id().with(("tool", name)), Sense::click());
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), text));
-    let p = ui.painter_at(r);
-    let focus = resp.hovered() || resp.has_focus();
-    let (fill, line, fg) = if warn {
-        Tone::Warn.colors()
-    } else if active {
-        (ACCENT_BG, ACCENT, TXT)
-    } else if focus {
-        (G4, LINE, TXT)
-    } else {
-        (G3, EDGE, TXT)
-    };
-    p.rect(
-        r,
-        CornerRadius::same(RADIUS),
-        fill,
-        Stroke::new(1.0, if resp.has_focus() { ACCENT } else { line }),
-        StrokeKind::Inside,
-    );
-    let key = p.layout_no_wrap(
-        shortcut.into(),
-        mono(FONT_LABEL),
-        if warn { AMB } else { MUT },
-    );
-    let label = p.layout_no_wrap(text.into(), head(FONT_SMALL), fg);
-    let show_icon = label.size().x + key.size().x + 42.0 <= r.width();
-    let inset = if show_icon { 21.0 } else { 0.0 };
-    let x = r.center().x - (label.size().x + key.size().x + inset + SPACE_2) * 0.5;
-    if show_icon {
-        widgets::icon(&p, name, Pos2::new(x + 7.0, r.center().y), 15.0, fg);
+    /// Marca, fuente, registro, Autopilot, enlace, batería y menú.
+    pub fn slots(&self) -> [Rect; 7] {
+        let r = self.top;
+        let half = if self.compact {
+            g::COMPACT_AUTOPILOT_WIDTH
+        } else {
+            g::STANDARD_AUTOPILOT_WIDTH
+        } * 0.5;
+        let center = r.center().x;
+        let start = self.left.right();
+        let end = self.right.left();
+        let split = (start + center - half) * 0.5;
+        let cuts = [
+            r.left(),
+            start,
+            split,
+            center - half,
+            center + half,
+            2. * center - split,
+            end,
+            r.right(),
+        ];
+        std::array::from_fn(|i| r.with_min_x(cuts[i]).with_max_x(cuts[i + 1]))
     }
-    let key_x = x + inset + label.size().x + SPACE_2;
-    p.galley(
-        Pos2::new(x + inset, r.center().y - label.size().y * 0.5),
-        label,
-        fg,
-    );
-    p.galley(Pos2::new(key_x, r.center().y - key.size().y * 0.5), key, fg);
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+    /// Mando y GPS coinciden con los laterales. El ascenso queda en el eje óptico.
+    pub fn cells(&self) -> [Rect; 7] {
+        let r = self.bottom;
+        std::array::from_fn(|i| {
+            let at = |j| match j {
+                0 => r.left(),
+                7 => r.right(),
+                _ => self.video.left() + (j - 1) as f32 * self.video.width() / 5.,
+            };
+            r.with_min_x(at(i)).with_max_x(at(i + 1))
+        })
+    }
 }
 
 pub fn rail_header(ui: &mut Ui, title: &str) {
-    let localized = crate::i18n::render(title);
-    let title = localized.as_ref();
-    let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 24.0), Sense::hover());
-    let label = ui.painter().text(
-        r.left_center() + Vec2::new(3.0, 0.0),
-        Align2::LEFT_CENTER,
-        title,
+    let (r, _) = ui.allocate_exact_size(
+        Vec2::new(
+            ui.available_width(),
+            if ui.available_height() < 540. {
+                42.
+            } else {
+                48.
+            },
+        ),
+        Sense::hover(),
+    );
+    let p = ui.painter_at(r);
+    let bounds = p.text(
+        r.center(),
+        Align2::CENTER_CENTER,
+        elide(ui, i18n::t(title), &medium(FONT_LABEL), r.width() - 6.),
         medium(FONT_LABEL),
         MUT,
     );
-    ui.painter().hline(
-        label.right() + SPACE_2..=r.right() - 3.0,
-        r.center().y,
-        Stroke::new(1.0, G2),
+    if bounds.width() + 30. <= r.width() {
+        for range in [
+            r.left()..=bounds.left() - 10.,
+            bounds.right() + 10. ..=r.right(),
+        ] {
+            p.hline(range, r.center().y, Stroke::new(1., G2));
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Surface {
+    Bare,
+    Light,
+    Button,
+    Ice,
+    Glass,
+    Live,
+    Cut,
+}
+
+pub fn action(
+    ui: &mut Ui,
+    r: Rect,
+    icon: &str,
+    label: &str,
+    key: &str,
+    surface: Surface,
+    size: f32,
+) -> Response {
+    let t = i18n::render(label);
+    let id = match icon {
+        "log" | "pause" | "record" => icon,
+        _ => label,
+    };
+    let resp = ui
+        .interact(r, ui.scope_id().with((icon, id)), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), t.as_ref()));
+    let p = ui.painter_at(r);
+    let (fill, edge, fg) = match surface {
+        Surface::Light => (
+            if resp.is_pointer_button_down_on() {
+                MUT
+            } else if resp.hovered() {
+                TXT
+            } else {
+                ACCENT
+            },
+            Color32::TRANSPARENT,
+            INK,
+        ),
+        Surface::Button => (G3, EDGE, TXT),
+        Surface::Ice => (ICE_BG, rgba(crate::grafito::extra::AUTOPILOT_EDGE), ICE),
+        Surface::Live => (GRN_BG, GRN_LINE, GRN),
+        Surface::Cut => (RED_BG, RED_LINE, RED),
+        Surface::Glass => (HUD_PANEL, HUD_LINE, HUD_TXT),
+        Surface::Bare => (
+            Color32::TRANSPARENT,
+            Color32::TRANSPARENT,
+            if icon == "orbit" || icon == "pad" {
+                ICE
+            } else {
+                TXT
+            },
+        ),
+    };
+    let hot = resp.hovered() && surface != Surface::Light;
+    p.rect(
+        r,
+        8.,
+        if hot { G4 } else { fill },
+        Stroke::new(1., if hot { LINE } else { edge }),
+        StrokeKind::Inside,
     );
-}
-
-fn contours(rect: Rect) -> Vec<egui::Shape> {
-    let mut lines = Vec::with_capacity(54);
-    let scale = (rect.height() / 605.0).clamp(0.7, 1.4);
-    for side in [-1.0, 1.0] {
-        let c = rect.center() + Vec2::new(side * rect.width() * 0.53, side * rect.height() * 0.26);
-        for i in 0..27 {
-            let r = 34.0 + i as f32 * 13.0;
-            let mut line = Vec::with_capacity(96);
-            for j in 0..=96 {
-                let t = -1.85 + j as f32 * 3.7 / 96.0;
-                let wave = 0.12 * (3.0 * t + side).sin()
-                    + 0.08 * (6.0 * t + r / 135.0).cos()
-                    + 0.035 * (11.0 * t + side * 2.0).sin();
-                let radius = r * (1.0 + wave);
-                line.push(
-                    c - Vec2::new(
-                        side * (radius * t.cos() * 0.79 + 0.28 * radius * t.sin()),
-                        radius * t.sin() * 1.23,
-                    ) * scale,
-                );
-            }
-            let strength = if i % 5 == 0 { 0.8 } else { 0.46 };
-            let fade = (1.0 - (i as f32 / 27.0).powi(2)).max(0.0);
-            lines.push(egui::Shape::line(
-                line,
-                Stroke::new(1.0, CARTO.gamma_multiply(fade * strength)),
-            ));
-        }
-    }
-    lines
-}
-
-/// Ilustración de reposo. Curvas de nivel sintéticas a los lados, sin
-/// coordenadas ni marcas que se puedan confundir con telemetría.
-pub fn standby(ui: &Ui, rect: Rect) {
-    let p = ui.painter_at(rect);
-    // Conserva una sola geometría hasta que cambie el tamaño de la cabina.
-    let id = ui.scope_id().with("standby_contours");
-    let lines = ui.data_mut(|data| {
-        let cache = data.get_temp_mut_or_insert_with(id, || (rect, contours(rect)));
-        if cache.0 != rect {
-            *cache = (rect, contours(rect));
-        }
-        cache.1.clone()
-    });
-    p.extend(lines);
-    let center = rect.center() - Vec2::new(0.0, 100.0);
-    for (r, color) in [(56.0, G2), (42.0, EDGE)] {
-        p.circle_stroke(center, r, Stroke::new(1.0, color));
-    }
-    for v in [Vec2::X, Vec2::Y, -Vec2::X, -Vec2::Y] {
-        p.line_segment(
-            [center + v * 52.0, center + v * 60.0],
-            Stroke::new(1.0, LINE),
+    if resp.has_focus() {
+        p.rect_stroke(
+            r.shrink(2.),
+            7.,
+            Stroke::new(
+                3.,
+                if surface == Surface::Light {
+                    INK
+                } else {
+                    ACCENT
+                },
+            ),
+            StrokeKind::Inside,
         );
     }
-    widgets::logo(&p, center, 39.0);
-    p.text(
-        rect.center() - Vec2::new(0.0, 2.0),
-        Align2::CENTER_CENTER,
-        crate::i18n::t("Conecta tu dron"),
-        head(FONT_DISPLAY),
-        TXT,
-    );
-    p.text(
-        rect.center() + Vec2::new(0.0, 33.0),
-        Align2::CENTER_CENTER,
-        crate::i18n::t("Enciéndelo y espera a que termine el autochequeo."),
-        proportional(FONT_SUB),
-        MUT,
-    );
+    let mut font = if icon == "log" && label.contains(':') {
+        mono_bold(size)
+    } else {
+        head(size)
+    };
+    let width = |f: &egui::FontId| p.layout_no_wrap(t.to_string(), f.clone(), fg).size().x;
+    let key_g = p.layout_no_wrap(key.to_owned(), mono(FONT_LABEL), MUT);
+    let key_w = if !key.is_empty() && width(&font) + key_g.size().x + 66. <= r.width() {
+        key_g.size().x.max(16.) + 24.
+    } else {
+        0.
+    };
+    let icon_w =
+        if !icon.is_empty() && (label.is_empty() || width(&font) + key_w + 36. <= r.width()) {
+            if label.is_empty() {
+                20.
+            } else {
+                29.
+            }
+        } else {
+            0.
+        };
+    let limit = (r.width() - icon_w - key_w - 10.).max(5.);
+    while font.size > 12. && width(&font) > limit {
+        font.size -= 1.;
+    }
+    let txt = elide(ui, &t, &font, limit);
+    let g = p.layout_no_wrap(txt.clone(), font, fg);
+    let mut x = r.center().x - (icon_w + key_w + g.size().x) * 0.5;
+    if icon_w > 0. {
+        widgets::icon(&p, icon, Pos2::new(x + 10., r.center().y), 20., fg);
+        x += icon_w;
+    }
+    let end = x + g.size().x;
+    p.galley(Pos2::new(x, r.center().y - g.size().y * 0.5), g, fg);
+    if key_w > 0. {
+        let kr = Rect::from_center_size(
+            Pos2::new(end + key_w * 0.5 + 5., r.center().y),
+            Vec2::new(key_w - 10., 23.),
+        );
+        p.rect(kr, 4., G3, Stroke::new(1., EDGE), StrokeKind::Inside);
+        p.galley(kr.center() - key_g.size() * 0.5, key_g, MUT);
+    }
+    if txt != t || key_w == 0. && !key.is_empty() {
+        resp.on_hover_text(format!("{t}  {key}"))
+    } else {
+        resp
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
-    fn header_fits_and_keeps_touch_targets_at_every_breakpoint() {
-        for width in [
-            960.0,
-            1024.0,
-            WIDE_HEADER - 1.0,
-            WIDE_HEADER,
-            1280.0,
-            1440.0,
-            1920.0,
+    fn frame_matches_grafito_and_centres_all_instruments() {
+        for (w, h, rail, vw, vh) in [
+            (1280., 800., 148., 984., 640.),
+            (960., 600., 132., 696., 456.),
         ] {
-            let outer = Rect::from_min_size(Pos2::new(12.0, 8.0), Vec2::new(width, 62.0));
-            let slots = top_slots(outer);
-            assert!(slots.iter().all(|r| outer.contains_rect(*r)
-                && r.width() >= TOUCH_MIN
-                && r.height() >= TOUCH_MIN));
-            assert!(slots
-                .windows(2)
-                .all(|pair| pair[0].right() < pair[1].left()));
-            assert!(slots[1].width() >= 145.0);
-            assert_eq!(slots[8].right(), outer.right() - SPACE_3);
+            let frame = Frame::new(Rect::from_min_size(Pos2::ZERO, Vec2::new(w, h)));
+            assert_eq!(frame.left.width(), rail);
+            assert_eq!(frame.right.width(), rail);
+            assert_eq!(frame.video.size(), Vec2::new(vw, vh));
+            assert_eq!(frame.top.height(), 66.);
+        }
+        for width in (960..=2600).step_by(7) {
+            let bounds = Rect::from_min_size(Pos2::new(17., 8.), Vec2::new(width as f32, 810.));
+            let f = Frame::new(bounds);
+            for grid in [f.slots(), f.cells()] {
+                assert!(grid.iter().all(|r| bounds.contains_rect(*r)
+                    && r.width() >= TOUCH_MIN
+                    && r.height() >= TOUCH_MIN));
+                assert!(grid.windows(2).all(|p| p[0].right() <= p[1].left()));
+                assert!((grid[3].center().x - f.video.center().x).abs() < 0.001);
+                assert_eq!(grid[0].width(), grid[6].width());
+            }
         }
     }
 }

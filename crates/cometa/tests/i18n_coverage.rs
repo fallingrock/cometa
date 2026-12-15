@@ -8,7 +8,13 @@
 use ab_glyph::{Font, FontRef};
 use std::collections::HashMap;
 
-const UI: &str = include_str!("../assets/i18n/ui.tsv");
+const UI: &str = concat!(
+    include_str!("../assets/i18n/ui.tsv"),
+    include_str!("../assets/i18n/deck.tsv"),
+    include_str!("../assets/i18n/menu.tsv"),
+    include_str!("../assets/i18n/studio.tsv"),
+    include_str!("../assets/i18n/maps.tsv"),
+);
 const ZH_FONT: &[u8] = include_bytes!("../assets/fonts/NotoSansSC-UI.ttf");
 
 fn rows() -> HashMap<&'static str, Vec<&'static str>> {

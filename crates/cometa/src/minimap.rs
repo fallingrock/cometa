@@ -38,20 +38,24 @@ pub struct Tracker {
     searching: Option<JoinHandle<Option<String>>>,
     /// Revision of the map packs on disk; `packs::list` re-runs only when the
     /// bus moves. Scanning on every redraw made the HUD stutter.
-    maps_gen: u64,
+    maps_gen: Option<u64>,
     packs_cache: Vec<cometa_core::atlas::packs::Pack>,
 }
 
 /// Packs snapshot shared by render jobs: re-scanned only when a download or a
 /// delete bumps `RevisionBus::maps`.
-pub fn packs_cached(tracker: &mut Tracker) -> Vec<cometa_core::atlas::packs::Pack> {
-    let dir = cometa_core::cred::config_dir().join("maps");
-    let gen = revisions().maps();
-    if gen != tracker.maps_gen || tracker.packs_cache.is_empty() {
-        tracker.maps_gen = gen;
+fn refresh_packs(tracker: &mut Tracker) {
+    let revision = revisions().maps();
+    if tracker.maps_gen != Some(revision) {
+        tracker.maps_gen = Some(revision);
+        let dir = cometa_core::cred::config_dir().join("maps");
         tracker.packs_cache = cometa_core::atlas::packs::list(&dir);
+        // The empty list is also a valid snapshot. Never paint a deleted
+        // map, or re-use its in-flight texture, after the revision changes.
+        tracker.map = None;
+        tracker.failed = None;
+        tracker.job = None;
     }
-    tracker.packs_cache.clone()
 }
 
 impl Tracker {
@@ -66,7 +70,7 @@ impl Tracker {
             failed: None,
             job: None,
             searching: None,
-            maps_gen: 0,
+            maps_gen: None,
             packs_cache: Vec::new(),
         }
     }
@@ -273,6 +277,44 @@ fn scale(ground: f64) -> f64 {
     .unwrap_or(12000.)
 }
 
+/// Keep the distance off the pilot/drone marks, including when both
+/// positions coincide or the pilot is just above the drone.
+fn distance_label(
+    area: Rect,
+    size: Vec2,
+    marks: &[egui::Pos2],
+    lost: bool,
+    k: f32,
+) -> Option<Rect> {
+    let left = area.left() + 4. * k;
+    let top = area.top() + if lost { 22. * k } else { 4. * k };
+    let bottom = area.bottom() - size.y - 26. * k;
+    let right = area.right() - size.x - 4. * k;
+    if size.x > area.width() - 8. * k || size.y > area.height() - 8. * k {
+        return None;
+    }
+    for corner in [
+        egui::pos2(left, top),
+        egui::pos2(left, bottom),
+        egui::pos2(right, bottom),
+    ] {
+        let rect = Rect::from_min_size(corner, size);
+        if rect.top() >= top
+            && rect.right()
+                <= area.right()
+                    - if !lost && rect.top() < area.top() + 26. * k {
+                        26. * k
+                    } else {
+                        0.
+                    }
+            && marks.iter().all(|p| !rect.expand(11. * k).contains(*p))
+        {
+            return Some(rect);
+        }
+    }
+    None
+}
+
 /// `floor` is where the controls drawn over the video begin.
 pub fn draw(app: &mut CometaApp, ui: &Ui, r: Rect, floor: f32) {
     if app.demo.as_ref().is_some_and(|d| d.video.is_some()) {
@@ -351,7 +393,7 @@ pub fn draw(app: &mut CometaApp, ui: &Ui, r: Rect, floor: f32) {
     let span = ground / focus[0].to_radians().cos().max(0.05);
     let c = atlas::project(focus);
     // Packs para el job de render: sólo se re-escanea el disco si cambió la revision.
-    tracker.packs_cache = packs_cached(tracker);
+    refresh_packs(tracker);
     tracker.background(ui.ctx(), c, span, side);
     if let Some((v, tex)) = &tracker.map {
         let u = ((c[0] - span / 2.) - (v.center[0] - v.span / 2.)) / v.span;
@@ -359,6 +401,9 @@ pub fn draw(app: &mut CometaApp, ui: &Ui, r: Rect, floor: f32) {
         let f = span / v.span;
         let uv = Rect::from_min_size(egui::pos2(u as f32, w as f32), Vec2::splat(f as f32));
         p.image(tex.id(), area, uv, Color32::from_gray(170));
+    }
+    if demo && app.missions.map.ortho.paint(&p, area, c, span) {
+        p.rect_filled(area, 0., Color32::from_black_alpha(96));
     }
     let screen = |q: Point| {
         let [x, y] = atlas::project(q);
@@ -369,7 +414,7 @@ pub fn draw(app: &mut CometaApp, ui: &Ui, r: Rect, floor: f32) {
             )
     };
     let outline = Stroke::new(2.5 * k, Color32::from_black_alpha(200));
-    // Guía pasiva del plan de misión activo (waypoints en blanco + línea discontinua visual).
+    // Passive plan guide, outlined on aerial photo and vector chart.
     if app.map_studio.active_plan.waypoints.len() >= 2 {
         let wpts: Vec<egui::Pos2> = app
             .map_studio
@@ -378,9 +423,10 @@ pub fn draw(app: &mut CometaApp, ui: &Ui, r: Rect, floor: f32) {
             .iter()
             .map(|w| screen([w.lat, w.lon]))
             .collect();
+        p.add(egui::Shape::line(wpts.clone(), Stroke::new(3.8 * k, G0)));
         p.add(egui::Shape::line(
             wpts.clone(),
-            Stroke::new(1.5 * k, ACCENT),
+            Stroke::new(1.6 * k, ACCENT),
         ));
         for pt in wpts {
             if area.contains(pt) {
@@ -390,21 +436,24 @@ pub fn draw(app: &mut CometaApp, ui: &Ui, r: Rect, floor: f32) {
     }
     if let (Some(d), Some(q)) = (drone, pilot) {
         let (a, b) = (screen(q), screen(d));
-        p.line_segment([a, b], Stroke::new(1.4 * k, HUD_MUT));
-        let label = format!(
-            "{} {}",
-            distance(atlas::distance(q, d)),
+        p.line_segment([a, b], Stroke::new(3.6 * k, G0));
+        p.line_segment([a, b], Stroke::new(1.6 * k, HUD_MINT));
+        let metres = atlas::distance(q, d);
+        let full = format!(
+            "{} · {}",
+            distance(metres),
             crate::i18n::compass(position::bearing(q, d))
         );
-        let at = a + (b - a) * 0.5 + Vec2::new(0., -9. * k);
-        p.text(
-            at + Vec2::splat(1.),
-            Align2::CENTER_CENTER,
-            &label,
-            small.clone(),
-            Color32::BLACK,
-        );
-        p.text(at, Align2::CENTER_CENTER, &label, small.clone(), HUD_TXT);
+        let marks = [a, b, home.map(screen).unwrap_or(a)];
+        for label in [full, distance(metres)] {
+            let text = p.layout_no_wrap(label, small.clone(), HUD_TXT);
+            let size = text.size() + Vec2::new(12., 7.) * k;
+            if let Some(box_rect) = distance_label(area, size, &marks, lost.is_some(), k) {
+                p.rect_filled(box_rect, 4., HUD_PANEL);
+                p.galley(box_rect.center() - text.size() / 2., text, HUD_TXT);
+                break;
+            }
+        }
     }
     if let Some(h) = home {
         let at = screen(h);
@@ -446,17 +495,33 @@ pub fn draw(app: &mut CometaApp, ui: &Ui, r: Rect, floor: f32) {
             p.add(egui::Shape::convex_polygon(tri, HUD_MINT, outline));
         }
     }
-    p.text(
-        area.right_top() + Vec2::new(-7., 5.) * k,
-        Align2::RIGHT_TOP,
-        crate::i18n::compass(0.),
-        small.clone(),
-        HUD_TXT,
+    if age.is_none() {
+        let north = area.right_top() + Vec2::new(-14., 14.) * k;
+        p.circle_filled(north, 10. * k, HUD_PANEL);
+        p.text(
+            north,
+            Align2::CENTER_CENTER,
+            crate::i18n::compass(0.),
+            small.clone(),
+            HUD_TXT,
+        );
+    }
+    let meter = distance(ground);
+    let extent = p
+        .layout_no_wrap(meter.clone(), small.clone(), HUD_MUT)
+        .size();
+    p.rect_filled(
+        Rect::from_min_size(
+            area.left_bottom() + Vec2::new(3. * k, -extent.y - 8. * k),
+            extent + Vec2::new(8., 6.) * k,
+        ),
+        3.,
+        HUD_PANEL,
     );
     p.text(
         area.left_bottom() + Vec2::new(7., -5.) * k,
         Align2::LEFT_BOTTOM,
-        distance(ground),
+        meter,
         small.clone(),
         HUD_MUT,
     );
@@ -606,6 +671,26 @@ pub fn settings(app: &mut CometaApp, ui: &mut Ui) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn distance_never_hides_the_drone_pilot_north_or_stale_banner() {
+        let area = Rect::from_min_size(egui::pos2(20., 40.), Vec2::splat(135.));
+        for lost in [false, true] {
+            for dx in [-35., 0., 24., 45.] {
+                let marks = [area.center(), area.center() + Vec2::new(dx, 0.)];
+                let r = distance_label(area, Vec2::new(64., 20.), &marks, lost, 0.9).unwrap();
+                assert!(area.contains_rect(r));
+                assert!(marks.iter().all(|p| !r.expand(9.).contains(*p)));
+                if lost {
+                    assert!(r.top() > area.top() + 17.);
+                } else {
+                    assert!(r.right() < area.right() - 21.);
+                }
+            }
+        }
+        let tiny = Rect::from_min_size(area.min, Vec2::splat(60.));
+        assert!(distance_label(tiny, Vec2::new(75., 20.), &[tiny.center()], false, 1.).is_none());
+    }
+
     fn tracker() -> Tracker {
         // A temp dir so the test beacon never touches the real config.
         let dir = std::env::temp_dir().join(format!("cometa-minimap-{}", std::process::id()));
@@ -618,7 +703,7 @@ mod tests {
             failed: None,
             job: None,
             searching: None,
-            maps_gen: 0,
+            maps_gen: None,
             packs_cache: Vec::new(),
         }
     }

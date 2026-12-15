@@ -33,7 +33,12 @@ Los créditos no implican respaldo de los autores a Cometa.
 - **Noto Sans SC**. Subconjunto tipográfico para la interfaz de Cometa,
   generado a partir de [Google Fonts](https://github.com/google/fonts/tree/main/ofl/notosanssc),
   peso 450. SIL Open Font License 1.1 en crates/cometa/assets/fonts/OFL-SC.txt.
-- **Geist y Geist Mono** (fuentes de la interfaz). SIL Open Font License 1.1.
+- **Inter**. © 2020 The Inter Project Authors. Inter a 14 pt ópticos,
+  pesos 400, 500, 600 y 700, generados con FontTools a partir de
+  [Google Fonts](https://github.com/google/fonts/tree/main/ofl/inter).
+  [SIL Open Font License 1.1](crates/cometa/assets/fonts/OFL-Inter.txt).
+- **Lucide**. Iconos de la cabina y del menú con [licencias ISC y MIT](crates/cometa/assets/grafito/Lucide.txt).
+- **Geist y Geist Mono** (marca, grabación y cifras cuando falta Menlo). SIL Open Font License 1.1.
   © The Geist Project Authors, https://github.com/vercel/geist-font. El texto
   completo está en `crates/cometa/assets/fonts/OFL.txt` y se ve en AJUSTES ›
   Acerca de.
