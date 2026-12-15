@@ -1,6 +1,6 @@
 # Review a recorded flight
 
-**1.1.0-alpha.12 · Local preview · Unpublished** · [Español](#revisar-un-vuelo-grabado)
+**1.1.0-alpha.13 · Local preview · Unpublished** · [Español](#revisar-un-vuelo-grabado)
 
 Open **F4 → Missions**. Select a saved flight in **History** or use **Charts → Open CSV…**, then choose **Player**. Finish live sessions first. Keep each flight’s CSV and video folders together in their own directory.
 
@@ -32,7 +32,9 @@ Recovery repackages the original stream at 30 fps. It cannot replace missing fra
 
 ### Older recordings and missing measurements
 
-A video that starts before the first journal entry can still belong to that journal. Cometa checks the identifiers throughout the recording before linking it. If two different journal IDs occur, find the recording separately in History. When no identifier exists, Cometa still requires a unique time match.
+A video that starts before the first journal entry can still belong to that journal. Cometa checks the identifiers throughout the recording before linking it. If two different journal IDs occur, find the recording separately in History. An invalid sensor value does not erase the journal ID on that line. If Cometa cannot check the IDs, it keeps the recording separate. Older videos without a timeline or IDs still need a unique time match.
+
+If files in a standalone recording change after you open History, Cometa may ask you to refresh the list. Choose **Refresh** and select the recording again. This prevents a different recording on a replacement card from inheriting the old timestamp.
 
 A linked clip can start just before its CSV. The clock then starts at the first playable frame, leaving the early interval without journal readings. A standalone MP4 keeps its last reading on the map and charts only when the final video timestamp confirms it. If that check is unavailable, the cursor shows a gap.
 
@@ -95,7 +97,7 @@ Use `--seconds 300` for ten playback cycles long enough to cross the gap at norm
 
 # Revisar un vuelo grabado
 
-**1.1.0-alpha.12 · Versión local de prueba · Sin publicar**
+**1.1.0-alpha.13 · Versión local de prueba · Sin publicar**
 
 Abre **F4 → Misiones**. Elige un vuelo guardado en **Historial** o usa **Gráficas → Abrir CSV…**. Entra en **Reproductor**. Si estás grabando, termina la sesión primero. Agrupa el CSV y los vídeos de cada vuelo en una carpeta propia.
 
@@ -127,7 +129,9 @@ La recuperación guarda el flujo original en un MP4 a 30 fps. No repone fotogram
 
 ### Grabaciones antiguas y lecturas ausentes
 
-Un vídeo que empieza antes del diario puede pertenecer a ese vuelo. Cometa comprueba los identificadores a lo largo de la grabación. Si aparecen dos distintos, el vídeo queda por separado en Historial. Sin identificadores se sigue exigiendo una coincidencia horaria única.
+Un vídeo que empieza antes del diario puede pertenecer a ese vuelo. Cometa comprueba los identificadores a lo largo de la grabación. Si aparecen dos distintos, el vídeo queda por separado en Historial. Un valor de sensor no válido conserva el identificador de esa línea. Si Cometa no puede comprobar los identificadores, mantiene el vídeo por separado. Los vídeos antiguos sin pista de datos o sin identificadores requieren una coincidencia horaria única.
+
+Si cambian los archivos de una grabación independiente mientras consultas el Historial, Cometa puede pedirte que actualices la lista. Pulsa **Actualizar** y vuelve a elegir la grabación. Así, al cambiar de tarjeta, el vídeo nuevo no hereda la fecha del anterior.
 
 Si el vídeo empieza justo antes que su CSV, el reloj comienza en el primer fotograma reproducible. Las lecturas del CSV aparecen cuando les corresponde. En un MP4 independiente, el mapa y las gráficas conservan la última lectura si su hora coincide con la del último fotograma. Si no se puede comprobar, se muestra un hueco.
 

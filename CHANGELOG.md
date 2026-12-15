@@ -2,6 +2,16 @@
 
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.0.4.
 
+## [1.1.0-alpha.13] — Unreleased
+
+### Recording and flight history
+
+- The original HEVC recorder queues incoming data as soon as it accepts REC. A late write failure from an earlier recording no longer stops the next one.
+- Recordings with conflicting or unreadable journal IDs stay separate. A surviving timestamp can link a clip whose first rows are missing. Refresh History if the files in a standalone recording have changed.
+- Selecting a valid reading at the end of a gap keeps its position and measurements visible even with fractional timestamps.
+
+**En español** · El grabador de HEVC acepta datos desde que se confirma REC. Si falla la escritura de un archivo anterior, la nueva grabación sigue en marcha. El historial separa los vídeos con identificadores contradictorios o ilegibles y aprovecha las marcas de tiempo conservadas cuando faltan las primeras filas. Si cambian los archivos de una grabación independiente, actualiza el historial. Al final de un corte se conservan las lecturas válidas aunque el tiempo tenga decimales.
+
 ## [1.1.0-alpha.12] — Unreleased
 
 ### Keep earlier Player exports

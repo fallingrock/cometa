@@ -31,9 +31,9 @@ type SheetJob = (
     JoinHandle<Result<(Sheet, egui::ColorImage), String>>,
 );
 type Selection = (Mission, Vec<Thumb>, Arc<Review>);
-struct CsvFailure {
-    path: PathBuf,
-    stale: bool,
+enum SelectionFailure {
+    Csv { path: PathBuf, stale: bool },
+    StaleRecording(String),
 }
 type Thumb = Option<(PathBuf, egui::ColorImage)>;
 #[derive(Default, PartialEq, Eq, Clone, Copy)]
@@ -104,7 +104,7 @@ pub struct Center {
     pub chosen: Option<Arc<Mission>>,
     pub(crate) review: Option<Arc<Review>>,
     loading: Option<JoinHandle<Vec<Mission>>>,
-    selecting: Option<JoinHandle<Result<Selection, CsvFailure>>>,
+    selecting: Option<JoinHandle<Result<Selection, SelectionFailure>>>,
     pub photos: Vec<(PathBuf, TextureHandle)>,
     pub message: String,
     pub map: Map,
@@ -112,6 +112,7 @@ pub struct Center {
     imported: Vec<Arc<Mission>>,
     pub import_error: bool,
     pub stale_csv: bool,
+    pub(crate) stale_recording: Option<String>,
     cleared: bool,
     pub selection: u64,
     pub cursor_s: f64,
@@ -227,6 +228,7 @@ impl Center {
         self.selecting = None;
         self.import_error = false;
         self.stale_csv = false;
+        self.stale_recording = None;
         self.cleared = true;
         self.selection = self.selection.wrapping_add(1);
         self.cursor_s = 0.;
@@ -249,17 +251,23 @@ impl Center {
         self.select(move || {
             Mission::csv(&path)
                 .filter(|m| expected.as_ref().is_none_or(|id| id == &m.id))
-                .ok_or(CsvFailure {
+                .ok_or(SelectionFailure::Csv {
                     path,
                     stale: expected.is_some(),
                 })
         });
     }
-    fn select(&mut self, read: impl FnOnce() -> Result<Mission, CsvFailure> + Send + 'static) {
+    fn select(
+        &mut self,
+        read: impl FnOnce() -> Result<Mission, SelectionFailure> + Send + 'static,
+    ) {
         self.clear_selection();
         self.selecting = Some(std::thread::spawn(move || {
             let mut m = read()?;
             m.attach(&cred::flights_dir());
+            if m.standalone.is_some() && m.videos.is_empty() {
+                return Err(SelectionFailure::StaleRecording(m.id));
+            }
             let thumbs = m
                 .photos
                 .iter()
@@ -285,6 +293,7 @@ impl Center {
     fn poll(&mut self, ctx: &egui::Context) {
         self.map.preview_limit = preview_limit(ctx);
         if self.refresh && self.loading.is_none() {
+            self.stale_recording = None;
             self.loading = Some(std::thread::spawn(
                 || mission::history(&cred::flights_dir()),
             ));
@@ -300,6 +309,11 @@ impl Center {
                 .into_iter()
                 .map(Arc::new)
                 .collect();
+            // A scan started before the failed selection can still return
+            // the obsolete row. Only a fresh scan may offer it again.
+            if let Some(id) = &self.stale_recording {
+                self.history.retain(|m| &m.id != id);
+            }
             for entry in self.imported.iter().rev() {
                 self.history.retain(|other| other.id != entry.id);
                 self.history.insert(0, entry.clone());
@@ -355,11 +369,14 @@ impl Center {
                     .collect();
                 self.chosen = Some(m);
                 self.review = Some(review);
+            } else if let Ok(Err(SelectionFailure::StaleRecording(id))) = result {
+                self.history.retain(|m| m.id != id);
+                self.stale_recording = Some(id);
             } else {
                 self.import_error = true;
-                if let Ok(Err(failed)) = result {
-                    self.stale_csv = failed.stale;
-                    let keep = |m: &Arc<Mission>| m.csv_path.as_ref() != Some(&failed.path);
+                if let Ok(Err(SelectionFailure::Csv { path, stale })) = result {
+                    self.stale_csv = stale;
+                    let keep = |m: &Arc<Mission>| m.csv_path.as_ref() != Some(&path);
                     self.imported.retain(keep);
                     self.history.retain(keep);
                 }
@@ -384,6 +401,20 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) -> bool {
     center.map.marks = marks;
     center.poll(ui.ctx());
     ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+    if center.stale_recording.is_some() {
+        ui.horizontal_wrapped(|ui| {
+            ui.colored_label(
+                AMB,
+                t("El vídeo cambió o ya no está disponible. Actualiza el historial."),
+            );
+            if center.page != Page::History
+                && widgets::pill_button(ui, "Actualizar", Kind::Normal, true).clicked()
+            {
+                center.page = Page::History;
+                center.refresh = true;
+            }
+        });
+    }
     match center.page {
         Page::Charts => false,
         Page::Map => {
@@ -1523,6 +1554,63 @@ mod tests {
             c.poll(&ctx);
             std::thread::yield_now();
         }
+    }
+
+    #[test]
+    fn selecting_replaced_recording_requires_fresh_history_without_a_csv_error() {
+        use std::fs;
+
+        crate::app::isolated_home();
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("video-20261012-090100-000");
+        fs::create_dir(&folder).unwrap();
+        let mut writer = cometa_core::mp4::Writer::new(&folder.join("clean.mp4"), 96, 64).unwrap();
+        writer.append(&[80; 96 * 64 * 3], 0).unwrap();
+        writer.append(&[81; 96 * 64 * 3], 33).unwrap();
+        writer.finish().unwrap();
+        let write = |utc: i64, altitude: i32| {
+            let row = serde_json::json!({
+                "pts_ms": 0, "received_unix_ms": utc, "altitude_m": altitude,
+            });
+            fs::write(folder.join("timeline.jsonl"), format!("{row}\n")).unwrap();
+        };
+        let listed = || Arc::new(mission::history(root.path()).pop().unwrap());
+        write(1_791_794_520_000, 5);
+        let old = listed();
+        let mut center = Center {
+            history: vec![
+                old.clone(),
+                Arc::new(Mission {
+                    id: "flight-other".into(),
+                    ..Default::default()
+                }),
+            ],
+            ..Default::default()
+        };
+
+        write(1_791_880_920_000, 77);
+        center.choose(old.clone());
+        finish(&mut center);
+        assert_eq!(center.stale_recording.as_ref(), Some(&old.id));
+        assert!(!center.import_error && !center.stale_csv);
+        assert!(center.chosen.is_none() && center.review.is_none());
+        assert_eq!(center.history.len(), 1);
+        assert_eq!(center.history[0].id, "flight-other");
+
+        // A late result from an earlier scan must not resurrect the row.
+        center.loading = Some(std::thread::spawn(move || vec![Arc::unwrap_or_clone(old)]));
+        finish(&mut center);
+        assert!(center.history.is_empty());
+
+        let fresh = listed();
+        center.history.push(fresh.clone());
+        center.choose(fresh);
+        finish(&mut center);
+        assert!(center.stale_recording.is_none());
+        let m = center.chosen.as_ref().unwrap();
+        assert_eq!(m.first(), 1_791_880_920.);
+        assert_eq!(m.samples[0].altitude, Some(77.));
+        assert!(center.review.is_some());
     }
 
     #[test]

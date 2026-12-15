@@ -52,36 +52,53 @@ fn file(path: &Path) -> bool {
     path.symlink_metadata().is_ok_and(|m| m.is_file())
 }
 
-fn rows(folder: &Path) -> Option<impl Iterator<Item = Option<Row>>> {
+// If a sensor value cannot be decoded, its journal ID still counts. An
+// unreadable ownership claim must not turn into a match by timestamp alone.
+#[derive(Deserialize)]
+struct Claim {
+    pts_ms: i64,
+    journal_id: Option<String>,
+}
+
+enum RowIssue {
+    BadSample(Claim),
+    Unverified,
+}
+
+fn rows(folder: &Path) -> impl Iterator<Item = Result<Row, RowIssue>> {
     let path = folder.join("timeline.jsonl");
-    if !file(&path) {
-        return None;
-    }
-    let mut reader = BufReader::new(std::fs::File::open(path).ok()?);
+    let mut reader = match path.symlink_metadata() {
+        Ok(meta) if meta.is_file() => std::fs::File::open(path).map(BufReader::new).map(Some),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None), // Legacy MP4.
+        _ => Err(std::io::ErrorKind::InvalidData.into()),
+    };
     let mut line = Vec::new();
-    let mut stopped = false;
-    Some(std::iter::from_fn(move || {
-        if stopped {
-            return None;
+    std::iter::from_fn(move || {
+        let n = match &mut reader {
+            Ok(None) => return None,
+            Ok(Some(input)) => {
+                line.clear();
+                input.by_ref().take(1_048_576).read_until(b'\n', &mut line)
+            }
+            Err(_) => Err(std::io::ErrorKind::InvalidData.into()),
+        };
+        match n {
+            Ok(0) => return None,
+            Ok(size) if size < 1_048_576 || line.last() == Some(&b'\n') => (),
+            _ => {
+                // A failed read or oversized line can hide further journal IDs.
+                reader = Ok(None);
+                return Some(Err(RowIssue::Unverified));
+            }
         }
-        line.clear();
-        // One frame can include detections. Cap a damaged row before allocating
-        // the rest of the file into a single buffer.
-        let n = reader
-            .by_ref()
-            .take(1_048_576)
-            .read_until(b'\n', &mut line)
-            .ok()?;
-        if n == 0 {
-            return None;
-        }
-        stopped = n == 1_048_576 && line.last() != Some(&b'\n');
-        Some(
-            serde_json::from_slice::<Row>(&line)
-                .ok()
-                .filter(|r| r.pts_ms >= 0),
-        )
-    }))
+        Some(match serde_json::from_slice::<Row>(&line) {
+            Ok(row) if row.pts_ms >= 0 => Ok(row),
+            _ => Err(match serde_json::from_slice::<Claim>(&line) {
+                Ok(claim) if claim.pts_ms >= 0 => RowIssue::BadSample(claim),
+                _ => RowIssue::Unverified,
+            }),
+        })
+    })
 }
 
 #[derive(Clone, Default, PartialEq)]
@@ -92,34 +109,40 @@ enum Owner {
         id: String,
         first_ms: i64,
     },
-    Mixed,
+    Unverified,
 }
 
 impl Owner {
-    fn observe(&mut self, row: &Row) {
-        let Some(id) = row.journal_id.as_deref() else {
-            return;
-        };
-        match self {
-            Self::Unknown => {
-                *self = Self::Journal {
-                    id: id.into(),
-                    first_ms: row.pts_ms,
-                }
+    fn observe(&mut self, entry: Result<Row, RowIssue>) -> Option<Row> {
+        let (id, pts) = match &entry {
+            Ok(row) => (&row.journal_id, row.pts_ms),
+            Err(RowIssue::BadSample(claim)) => (&claim.journal_id, claim.pts_ms),
+            Err(RowIssue::Unverified) => {
+                *self = Self::Unverified;
+                return None;
             }
-            Self::Journal { id: first, .. } if first != id => *self = Self::Mixed,
-            _ => {}
+        };
+        if let Some(id) = id {
+            match self {
+                Self::Unknown => {
+                    *self = Self::Journal {
+                        id: id.clone(),
+                        first_ms: pts,
+                    }
+                }
+                Self::Journal { id: first, .. } if first != id => *self = Self::Unverified,
+                _ => {}
+            }
         }
+        entry.ok()
     }
 
     fn scan(folder: &Path) -> Self {
         let mut owner = Self::Unknown;
-        if let Some(lines) = rows(folder) {
-            for row in lines.flatten() {
-                owner.observe(&row);
-                if owner == Self::Mixed {
-                    break;
-                }
+        for entry in rows(folder) {
+            owner.observe(entry);
+            if owner == Self::Unverified {
+                break;
             }
         }
         owner
@@ -132,6 +155,7 @@ pub struct Recording {
     pub start: f64,
     first_owner: Option<String>,
     owner: OnceLock<Owner>,
+    listed: Option<Box<[Option<TrackStamp>; 3]>>,
     estimated: bool,
     partial: bool,
 }
@@ -146,7 +170,7 @@ impl Recording {
         }
         // The first complete record may follow a torn line. Keep discovery
         // bounded, even for an archive full of malformed metadata files.
-        let first = rows(&folder).and_then(|lines| lines.take(8).flatten().next());
+        let first = rows(&folder).take(8).flatten().next();
         let anchor = first
             .as_ref()
             .and_then(|r| r.received_unix_ms?.checked_sub(r.pts_ms))
@@ -157,6 +181,7 @@ impl Recording {
             start,
             first_owner: first.and_then(|r| r.journal_id),
             owner: OnceLock::new(),
+            listed: None,
             estimated: anchor.is_none(),
             partial,
             folder,
@@ -177,12 +202,12 @@ impl Recording {
         }
         let early = self.start < m.first() - 1.;
         if self.first_owner.as_ref().is_some_and(|id| id != &m.id)
-            || (early && (self.first_owner.is_some() || m.csv_path.is_some()))
+            || (early && m.csv_path.is_some())
         {
             return false;
         }
         match self.owner() {
-            Owner::Mixed => return false,
+            Owner::Unverified => return false,
             Owner::Journal { id, first_ms } => {
                 let first_claim = self.start + *first_ms as f64 / 1000.;
                 return m.csv_path.is_none()
@@ -205,7 +230,20 @@ impl Recording {
     pub fn needs_time_match(&self) -> bool {
         *self.owner() == Owner::Unknown
     }
-    pub fn standalone(self) -> Mission {
+    fn stamps(&self) -> [Option<TrackStamp>; 3] {
+        ["clean.mp4", "hud.mp4", "timeline.jsonl"].map(|name| {
+            let path = self.folder.join(name);
+            if file(&path) {
+                TrackStamp::read(&path).ok()
+            } else {
+                None
+            }
+        })
+    }
+
+    pub fn standalone(mut self) -> Mission {
+        // Only independent history entries keep a recording across selections.
+        self.listed = Some(Box::new(self.stamps()));
         let hash = cometa_core::update::sha256_hex(
             self.folder
                 .file_name()
@@ -226,7 +264,7 @@ impl Recording {
         let expected = self.owner();
         let (clip, owner) = self.open(mission.first());
         // A writer may have appended a different owner since discovery.
-        (owner != Owner::Mixed && &owner == expected).then_some(clip)
+        (owner != Owner::Unverified && &owner == expected).then_some(clip)
     }
     fn open(&self, origin: f64) -> (Clip, Owner) {
         let track = |name| {
@@ -258,42 +296,41 @@ impl Recording {
         let mut drop_rows = Vec::new();
         let mut recovered_rows = Vec::new();
         let mut owner = Owner::Unknown;
-        if let Some(lines) = rows(&self.folder) {
-            for row in lines {
-                if samples.len() >= 500_000 {
-                    partial = true;
-                    break;
-                }
-                let Some(row) = row else {
-                    partial = true;
-                    continue;
-                };
-                owner.observe(&row);
-                let count = row.dropped_pairs;
-                let recovered = row.recovered_without_snapshot == Some(true);
-                let s = row.sample();
-                if samples.last().is_some_and(|last| last.time >= s.time) {
-                    partial = true;
-                    continue;
-                }
-                // Keep the frame itself as a barrier to interpolation. The
-                // diagnostic can distinguish it from an explicit telemetry cut.
-                if recovered && s.time < duration {
-                    recovered_rows.push(samples.len() as u32);
-                }
-                // Both tracks share one cumulative counter. Each increase
-                // becomes visible on the next successfully recorded pair.
-                // Ignore invalid PTS, trimmed rows and counter regressions.
-                if let Some(count) = count.filter(|_| s.time < duration) {
-                    let previous = dropped_pairs.unwrap_or(0);
-                    if count > previous {
-                        drop_rows.push(samples.len() as u32);
-                    }
-                    partial |= count < previous;
-                    dropped_pairs = Some(previous.max(count));
-                }
-                samples.push(s);
+        for entry in rows(&self.folder) {
+            let Some(row) = owner.observe(entry) else {
+                partial = true;
+                continue;
+            };
+            // Bound stored measurements, but check IDs through EOF even
+            // if the file changed between discovery and opening.
+            if samples.len() >= 500_000 {
+                partial = true;
+                continue;
             }
+            let count = row.dropped_pairs;
+            let recovered = row.recovered_without_snapshot == Some(true);
+            let s = row.sample();
+            if samples.last().is_some_and(|last| last.time >= s.time) {
+                partial = true;
+                continue;
+            }
+            // Keep the frame itself as a barrier to interpolation. The
+            // diagnostic can distinguish it from an explicit telemetry cut.
+            if recovered && s.time < duration {
+                recovered_rows.push(samples.len() as u32);
+            }
+            // Both tracks share one cumulative counter. Each increase
+            // becomes visible on the next successfully recorded pair.
+            // Ignore invalid PTS, trimmed rows and counter regressions.
+            if let Some(count) = count.filter(|_| s.time < duration) {
+                let previous = dropped_pairs.unwrap_or(0);
+                if count > previous {
+                    drop_rows.push(samples.len() as u32);
+                }
+                partial |= count < previous;
+                dropped_pairs = Some(previous.max(count));
+            }
+            samples.push(s);
         }
         partial |= samples.first().is_some_and(|s| s.time > 0.001);
         if let Some(last) = samples.last() {
@@ -508,8 +545,20 @@ impl Mission {
         })
     }
     pub(super) fn open_standalone(&mut self, recording: &Recording) {
+        // The same folder can point to a different flight after a card swap.
+        // Never combine a listed timestamp with another recording's samples.
+        self.samples.clear();
+        let Some(listed) = recording.listed.as_deref() else {
+            return;
+        };
+        if *listed != recording.stamps() {
+            return;
+        }
         let (mut clip, _) = recording.open(recording.start);
         clip.verified_tail = clip.check_tail();
+        if *listed != recording.stamps() {
+            return;
+        }
         self.samples = clip
             .timeline
             .iter()
@@ -605,6 +654,131 @@ mod tests {
         assert!(m.clip_at(0., false).is_some());
         assert_eq!(m.videos[0].frame_data(2.).unwrap().altitude, Some(777.7));
         assert!(history(root).iter().all(|m| m.standalone.is_none()));
+    }
+
+    #[test]
+    fn late_first_surviving_row_can_confirm_an_early_clip() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let folder = fixture(root);
+        let mut m = journal(root, "flight-A", 2);
+        let path = folder.join("timeline.jsonl");
+        write_rows(&folder, |_| Some("flight-A"));
+        m.attach(root);
+        assert!(m.videos.is_empty(), "a claim at t=0 is too early");
+        let text = fs::read_to_string(&path).unwrap();
+        fs::write(&path, text.lines().skip(60).collect::<Vec<_>>().join("\n")).unwrap();
+        m.attach(root);
+        assert_eq!(m.first(), BASE as f64);
+        assert!(m.videos[0].partial);
+        assert!(m.reading_at(1.).is_none());
+        assert_eq!(m.videos[0].frame_data(2.).unwrap().altitude, Some(777.7));
+        assert!(history(root).iter().all(|m| m.standalone.is_none()));
+    }
+
+    #[test]
+    fn invalid_sensor_cannot_hide_a_different_journal() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let folder = fixture(root);
+        let mut m = journal(root, "flight-A", 0);
+        write_rows(&folder, |_| Some("flight-A"));
+        let previous = Recording::find(folder.clone()).unwrap();
+        assert!(previous.belongs(&m));
+        let path = folder.join("timeline.jsonl");
+        let text = fs::read_to_string(&path).unwrap();
+        let bad = text.lines().nth(30).unwrap();
+        for row in [
+            r#"{"pts_ms":1000,"journal_id":"flight-B","sats":256}"#,
+            r#"{"pts_ms":1000,"journal_id":"flight-B","battery":"N/A"}"#,
+            r#"{"pts_ms":-1,"journal_id":"flight-B"}"#,
+            r#"{"journal_id":"flight-B"}"#,
+            r#"{"pts_ms":1000,"journal_id":123}"#,
+        ] {
+            fs::write(&path, text.replace(bad, row)).unwrap();
+            assert!(previous.open_for(&m).is_none(), "{row}");
+            m.attach(root);
+            assert!(m.videos.is_empty());
+            let mut solo = history(root)
+                .into_iter()
+                .find(|m| m.standalone.is_some())
+                .unwrap();
+            solo.attach(root);
+            assert!(solo.clip_at(1., false).is_some());
+            assert!(solo.videos[0].frame_data(1.).is_none());
+            assert_eq!(solo.samples.len(), 90);
+        }
+        let same = r#"{"pts_ms":1000,"journal_id":"flight-A","sats":256}"#;
+        fs::write(&path, text.replace(bad, same)).unwrap();
+        m.attach(root);
+        assert_eq!(m.videos.len(), 1);
+        assert!(m.videos[0].partial);
+        assert!(m.videos[0].frame_data(1.).is_none());
+    }
+
+    #[test]
+    fn interrupted_owner_scan_never_authorizes_a_time_match() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let folder = fixture(root);
+        let mut csv = Mission::csv(&root.join("unrelated.csv")).unwrap();
+        let path = folder.join("timeline.jsonl");
+        let first = serde_json::json!({"pts_ms":0,"received_unix_ms":BASE*1000});
+        fs::write(
+            &path,
+            format!(
+                "{first}\n{}\n{{\"pts_ms\":1000,\"journal_id\":\"flight-B\"}}",
+                " ".repeat(1_048_576)
+            ),
+        )
+        .unwrap();
+        csv.attach(root);
+        assert!(csv.videos.is_empty());
+        let mut solo = history(root)
+            .into_iter()
+            .find(|m| m.standalone.is_some())
+            .unwrap();
+        solo.attach(root);
+        assert!(solo.clip_at(0., false).is_some());
+        assert!(solo.videos[0].partial);
+    }
+
+    #[test]
+    fn standalone_does_not_borrow_replacement_rows_or_video() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let folder = fixture(root);
+        write_rows(&folder, |_| Some("flight-A"));
+        let first = history(root)
+            .into_iter()
+            .find(|m| m.standalone.is_some())
+            .unwrap();
+        let mut selected = first.clone();
+        selected.attach(root);
+        assert_eq!(selected.samples.len(), 91);
+        let path = folder.join("timeline.jsonl");
+        let text = fs::read_to_string(&path).unwrap();
+        let start = BASE * 1000;
+        fs::write(
+            &path,
+            text.replace(&start.to_string(), &(start + 86_400_000).to_string()),
+        )
+        .unwrap();
+        selected.attach(root);
+        assert!(selected.videos.is_empty() && selected.samples.is_empty());
+        let mut old = first;
+        old.attach(root);
+        assert!(old.samples.is_empty() && old.videos.is_empty());
+        let mut latest = history(root)
+            .into_iter()
+            .find(|m| m.standalone.is_some())
+            .unwrap();
+        assert_eq!(latest.first(), (BASE + 86_400) as f64);
+        latest.attach(root);
+        assert_eq!(latest.samples.len(), 91);
+        fs::copy(folder.join("clean.mp4"), folder.join("hud.mp4")).unwrap();
+        latest.attach(root);
+        assert!(latest.samples.is_empty() && latest.videos.is_empty());
     }
 
     #[test]

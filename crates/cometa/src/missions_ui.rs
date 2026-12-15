@@ -28,9 +28,11 @@ pub fn history(app: &mut CometaApp, ui: &mut Ui) {
     }
     if app.journal.live.is_none() && app.missions.history.is_empty() && !app.missions.is_loading() {
         widgets::section(ui, "Historial de misiones", |ui| {
-            ui.label(t(
-                "Abre un CSV o conecta una fuente de vídeo para registrar tu primera sesión.",
-            ));
+            if app.missions.stale_recording.is_none() {
+                ui.label(t(
+                    "Abre un CSV o conecta una fuente de vídeo para registrar tu primera sesión.",
+                ));
+            }
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().interact_size.y = CONTROL_H_SM;
                 if widgets::pill_button(ui, "Abrir CSV…", Kind::Primary, true).clicked() {

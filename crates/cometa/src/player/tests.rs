@@ -564,7 +564,15 @@ fn partial_and_legacy_tracks_work_without_a_csv_or_complete_metadata() {
     assert!(clip.at(0., true).unwrap().path.ends_with("clean.mp4"));
     assert!(legacy.playback_duration() > 9.9);
     fs::write(prior.join("clean.mp4"), b"broken").unwrap();
-    let mut damaged = legacy.clone();
+    // A row from the old scan cannot reopen a replaced file. A fresh
+    // history scan still exposes the damaged clip for inspection.
+    let mut stale = legacy.clone();
+    stale.attach(&dir);
+    assert!(stale.videos.is_empty() && stale.samples.is_empty());
+    let mut damaged = history(&dir)
+        .into_iter()
+        .find(|m| m.id == legacy.id)
+        .unwrap();
     damaged.attach(&dir);
     assert!(damaged.clip_at(0., false).is_none());
     assert!(damaged.videos[0].partial);

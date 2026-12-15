@@ -7443,11 +7443,9 @@ pub(crate) mod interaction {
         };
         app.toggle_record();
         let original = app.recorder.native.clone().unwrap();
-        let wait = Instant::now();
-        while !worker.recording.load(Ordering::SeqCst) {
-            assert!(wait.elapsed().as_secs() < 3);
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        // REC must accept the first HEVC access unit immediately, including
+        // parameter sets and the keyframe. Never wait for the disk worker.
+        assert!(worker.recording.load(Ordering::SeqCst));
         let before = counters();
         let [decoded, _, _, dropped, _, _, skipped, _] = before;
         let warmup_unaccounted = (warmup_sent as u64).saturating_sub(decoded + dropped + skipped);

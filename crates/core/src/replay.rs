@@ -105,16 +105,27 @@ pub fn sample_at(samples: &[ReplaySample], elapsed_s: f64) -> Option<ReplaySampl
     if !elapsed_s.is_finite() || elapsed_s < 0. {
         return None;
     }
-    let time = samples.first()?.time + elapsed_s;
-    let hi = samples.partition_point(|s| s.time < time);
-    let b = samples.get(hi)?;
-    if b.time == time {
-        return Some(b.for_review());
-    }
+    // Use the same elapsed axis as the chart and duration. Adding the origin
+    // back can move an exact point to either side of a gap by one float step.
+    let origin = samples.first()?.time;
+    let hi = samples.partition_point(|s| s.time - origin <= elapsed_s);
     let a = samples.get(hi.checked_sub(1)?)?;
+    if a.time - origin == elapsed_s {
+        return Some(a.for_review());
+    }
+    let b = samples.get(hi)?;
     let span = b.time - a.time;
     if span <= 0. || span > MAX_GAP_S {
         return None;
+    }
+    // A caller can also supply a decimal offset such as 0.2 for 100.2.
+    // Preserve exact source readings inside a continuous segment.
+    let time = origin + elapsed_s;
+    if time == a.time {
+        return Some(a.for_review());
+    }
+    if time == b.time {
+        return Some(b.for_review());
     }
     // Reject stale endpoints *before* interpolation. Their average age
     // can look fresh enough to plot an entirely invented position.
@@ -252,6 +263,35 @@ pub fn load_csv(path: impl AsRef<Path>) -> ReplayData {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn elapsed_endpoints_survive_rounding_on_both_sides_of_a_gap() {
+        for start in [1.1, 1.4] {
+            let d = parse_csv(&format!(
+                "ts,lat,lon,alt_m\n{start},,,10\n6.7,41.4,2.1,42\n"
+            ));
+            let end = duration(&d.samples);
+            assert_ne!(start + end, d.samples[1].time);
+            assert_eq!(d.sample_at(0.), Some(d.samples[0]));
+            assert!(d.sample_at(0_f64.next_up()).is_none());
+            assert!(d.sample_at(end / 2.).is_none());
+            assert!(d.sample_at(end.next_down()).is_none());
+            assert_eq!(d.sample_at(end), Some(d.samples[1]));
+            assert!(d.sample_at(end.next_up()).is_none());
+        }
+    }
+
+    #[test]
+    fn elapsed_axis_keeps_nearby_samples_separate_across_a_cut() {
+        let d = parse_csv("ts,alt_m\n1.1,10\n6.7,42\n6.7000002,\n6.7000004,43\n13.1,50\n");
+        for row in &d.samples {
+            assert_eq!(d.sample_at(row.time - d.samples[0].time), Some(*row));
+        }
+        let at = d.samples[1].time - d.samples[0].time;
+        assert_eq!(d.sample_at(at + 0.0000001).unwrap().altitude, None);
+        assert_eq!(d.sample_at(at + 0.0000003).unwrap().altitude, None);
+        assert!(d.sample_at(at + 0.0000005).is_none());
+    }
 
     #[test]
     fn regression_heading_crosses_north() {

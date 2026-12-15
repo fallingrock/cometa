@@ -473,8 +473,17 @@ impl Decoder for NullDecoder {
 
 enum RecItem {
     Data(Vec<u8>),
-    Swap(Option<std::fs::File>),
+    Swap(Option<std::fs::File>, u64),
     Quit,
+}
+
+// A new REC may already be accepting packets while the writer drains an
+// older clip. Only the writer acknowledges that the file handle is closed.
+#[derive(Default)]
+struct RecProgress {
+    current: u64,
+    stopping: u64,
+    closed: u64,
 }
 
 type PhotoReply = mpsc::Sender<Option<RgbFrame>>;
@@ -499,10 +508,12 @@ pub struct VideoWorker {
     /// La cola descartó un GOP: el engine debe pedir keyframe al dron.
     pub needs_keyframe: Arc<AtomicBool>,
     pub rec_drops: Arc<AtomicU64>,
+    /// True from the accepted start command until stop or a write failure.
     pub recording: Arc<AtomicBool>,
     pub rec_closed: Arc<AtomicBool>,
     rec_pending: Arc<AtomicU64>,
     rec_tx: Mutex<Option<mpsc::Sender<RecItem>>>,
+    rec_progress: Arc<Mutex<RecProgress>>,
     /// Tamaño de salida que quiere la ventana (escalado en el decoder, no en la UI).
     pub size_provider: Arc<Mutex<Option<(u32, u32, bool)>>>,
     /// Último frame listo para pintar (la UI lo toma; si no hay, None).
@@ -547,6 +558,7 @@ impl VideoWorker {
             rec_closed: Arc::new(AtomicBool::new(true)),
             rec_pending: Arc::new(AtomicU64::new(0)),
             rec_tx: Mutex::new(None),
+            rec_progress: Arc::new(Mutex::new(RecProgress::default())),
             size_provider: Arc::new(Mutex::new(None)),
             frame_slot: Arc::new(Mutex::new(None)),
             frame_state: Arc::new(Mutex::new(FrameState::default())),
@@ -674,53 +686,73 @@ impl VideoWorker {
             return;
         }
         let (tx, rx) = mpsc::channel::<RecItem>();
-        *crate::sync::lock(&self.rec_tx) = Some(tx);
         let pending = self.rec_pending.clone();
         let recording = self.recording.clone();
         let rec_closed = self.rec_closed.clone();
         let rec_error = self.rec_error.clone();
-        threads.rec = std::thread::Builder::new()
+        let progress = self.rec_progress.clone();
+        let writer = std::thread::Builder::new()
             .name("cometa-rec".into())
             .spawn(move || {
+                use std::io::Write;
+                let close = |mut file: std::fs::File, id: u64, result: std::io::Result<()>| {
+                    let result = result.and_then(|_| file.flush());
+                    drop(file);
+                    let mut state = crate::sync::lock(&progress);
+                    state.closed = id;
+                    if state.current == id {
+                        recording.store(false, Ordering::SeqCst);
+                        rec_closed.store(true, Ordering::SeqCst);
+                        if let Err(e) = result {
+                            *crate::sync::lock(&rec_error) = format!("grabación detenida: {e}");
+                        }
+                    }
+                };
                 let mut file: Option<std::fs::File> = None;
+                let mut id = 0;
                 for item in rx {
                     match item {
                         RecItem::Data(es) => {
-                            if let Some(f) = file.as_mut() {
-                                use std::io::Write;
-                                if let Err(e) = f.write_all(&es) {
-                                    // Disco lleno o USB fuera: parar la grabación para que la UI no siga marcando REC.
-                                    *crate::sync::lock(&rec_error) =
-                                        format!("grabación detenida: {e}");
-                                    file = None;
-                                    recording.store(false, Ordering::SeqCst);
+                            if let Some(mut f) = file.take() {
+                                match f.write_all(&es) {
+                                    Ok(()) => file = Some(f),
+                                    Err(e) => close(f, id, Err(e)),
                                 }
                             }
                             pending.fetch_sub(es.len() as u64, Ordering::SeqCst);
                         }
-                        RecItem::Swap(new) => {
-                            if let Some(mut old) = file.take() {
-                                use std::io::Write;
-                                let _ = old.flush();
-                                drop(old);
-                            }
-                            if new.is_none() {
-                                rec_closed.store(true, Ordering::SeqCst);
+                        RecItem::Swap(new, next) => {
+                            if let Some(old) = file.take() {
+                                close(old, id, Ok(()));
                             }
                             file = new;
-                            recording.store(file.is_some(), Ordering::SeqCst);
+                            id = next;
                         }
                         RecItem::Quit => break,
                     }
                 }
-                if let Some(mut old) = file.take() {
-                    use std::io::Write;
-                    let _ = old.flush();
+                if let Some(old) = file {
+                    close(old, id, Ok(()));
                 }
-                rec_closed.store(true, Ordering::SeqCst);
-                recording.store(false, Ordering::SeqCst);
-            })
-            .ok();
+            });
+        match writer {
+            Ok(handle) => {
+                threads.rec = Some(handle);
+                *crate::sync::lock(&self.rec_tx) = Some(tx);
+            }
+            Err(e) => *crate::sync::lock(&self.rec_error) = format!("no se pudo grabar: {e}"),
+        }
+    }
+
+    // Called with rec_tx locked after a failed send. The receiver has gone
+    // away and can no longer consume any buffered bytes or close requests.
+    fn rec_disconnected(&self) {
+        let mut state = crate::sync::lock(&self.rec_progress);
+        state.closed = state.current;
+        self.rec_pending.store(0, Ordering::SeqCst);
+        self.recording.store(false, Ordering::SeqCst);
+        self.rec_closed.store(true, Ordering::SeqCst);
+        *crate::sync::lock(&self.rec_error) = "grabación detenida: escritor no disponible".into();
     }
 
     /// Cambia el destino de grabación en caliente (botón REC). None = parar.
@@ -749,26 +781,32 @@ impl VideoWorker {
                 }
             }
         };
-        let tx = crate::sync::lock(&self.rec_tx);
-        let Some(tx) = tx.as_ref() else {
-            if new.is_none() {
-                self.recording.store(false, Ordering::SeqCst);
-                self.rec_closed.store(true, Ordering::SeqCst);
+        // Open outside the lock. The command and the RX admission decision
+        // must be ordered together, without waiting for any disk writes.
+        let sender = crate::sync::lock(&self.rec_tx);
+        let Some(tx) = sender.as_ref() else {
+            if new.is_some() {
+                *crate::sync::lock(&self.rec_error) = "escritor no disponible".into();
             }
             return false;
         };
-        if new.is_none() && !self.recording.load(Ordering::SeqCst) {
-            // Ya estaba cerrado (p. ej. tras error de disco): aun así pasar por la cola pero sin colgar wait_rec_closed.
-            let _ = tx.send(RecItem::Swap(None));
-            return true;
+        let mut state = crate::sync::lock(&self.rec_progress);
+        let on = new.is_some();
+        let id = state.current + u64::from(on);
+        if tx.send(RecItem::Swap(new, id)).is_err() {
+            drop(state);
+            self.rec_disconnected();
+            return false;
         }
-        self.rec_closed.store(false, Ordering::SeqCst);
-        if tx.send(RecItem::Swap(new)).is_ok() {
-            true
+        if on {
+            state.current = id;
+            self.rec_closed.store(false, Ordering::SeqCst);
+            crate::sync::lock(&self.rec_error).clear();
         } else {
-            self.rec_closed.store(true, Ordering::SeqCst);
-            false
+            state.stopping = id;
         }
+        self.recording.store(on, Ordering::SeqCst);
+        true
     }
 
     /// Return from another video source. Serialize the cutoff with RGB publication
@@ -898,19 +936,20 @@ impl VideoWorker {
         let received_at = Instant::now();
         // REC: submit corre en el hilo RX del enlace; el disco (o el antivirus) no puede
         // frenar el ACK a 30 Hz: escribe un hilo aparte, en orden.
-        if self.recording.load(Ordering::SeqCst) {
+        let sender = crate::sync::lock(&self.rec_tx);
+        if let Some(tx) = sender
+            .as_ref()
+            .filter(|_| self.recording.load(Ordering::SeqCst))
+        {
             let len = es.len() as u64;
             if self.rec_pending.fetch_add(len, Ordering::SeqCst) + len > REC_MAX_PENDING_BYTES {
                 self.rec_pending.fetch_sub(len, Ordering::SeqCst);
                 self.rec_drops.fetch_add(1, Ordering::SeqCst);
-            } else if let Some(tx) = crate::sync::lock(&self.rec_tx).as_ref() {
-                if tx.send(RecItem::Data(es.clone())).is_err() {
-                    self.rec_pending.fetch_sub(len, Ordering::SeqCst);
-                }
-            } else {
-                self.rec_pending.fetch_sub(len, Ordering::SeqCst);
+            } else if tx.send(RecItem::Data(es.clone())).is_err() {
+                self.rec_disconnected();
             }
         }
+        drop(sender);
         let mut q = crate::sync::lock(&self.queue);
         if q.len() >= self.max_queue {
             // Descartar UN chunk intermedio rompe la cadena de referencias HEVC:
@@ -962,18 +1001,28 @@ impl VideoWorker {
             state.pair_since = None;
         }
         if let Some(tx) = crate::sync::lock(&self.rec_tx).take() {
-            let _ = tx.send(RecItem::Quit);
+            if tx.send(RecItem::Quit).is_err() {
+                self.rec_disconnected();
+            }
         }
         if let Some(t) = threads.rec.take() {
             let _ = t.join();
         }
     }
 
-    /// Espera a que el escritor cierre el último .hevc (el remux lo espera, no la UI).
+    /// Wait for the most recent stop request, even if another REC has begun.
     pub fn wait_rec_closed(&self, timeout: Duration) -> bool {
+        let target = {
+            let state = crate::sync::lock(&self.rec_progress);
+            if state.stopping == 0 {
+                state.current
+            } else {
+                state.stopping
+            }
+        };
         let t0 = Instant::now();
-        while !self.rec_closed.load(Ordering::SeqCst) {
-            if t0.elapsed() > timeout {
+        while crate::sync::lock(&self.rec_progress).closed < target {
+            if t0.elapsed() >= timeout {
                 return false;
             }
             std::thread::sleep(Duration::from_millis(20));
@@ -1532,6 +1581,107 @@ mod tests {
         assert_eq!(w.stats.frames_replaced.load(Ordering::Relaxed), 0);
     }
 
+    // Keep the receiver idle until all the commands are queued. This models
+    // a busy disk without relying on the writer losing a scheduling race.
+    fn paused_recorder() -> (VideoWorker, mpsc::Receiver<RecItem>) {
+        let w = VideoWorker::new(|stats| Box::new(NullDecoder { stats }), 8);
+        let (tx, rx) = mpsc::channel();
+        *crate::sync::lock(&w.rec_tx) = Some(tx);
+        (w, rx)
+    }
+
+    #[test]
+    fn rec_accepts_first_hevc_block_before_disk_worker_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        let (w, rx) = paused_recorder();
+        let vps = vec![0, 0, 0, 1, 0x40, 1, 0xaa];
+        w.submit(vec![0]);
+        assert!(w.set_record_path(Some(dir.path().join("first.hevc"))));
+        w.submit(vps.clone());
+        assert!(w.set_record_path(None));
+        w.submit(vec![1]);
+        assert!(w.set_record_path(Some(dir.path().join("second.hevc"))));
+        w.submit(vec![2]);
+        assert!(w.set_record_path(None));
+        w.submit(vec![3]);
+        assert!(matches!(rx.try_recv(), Ok(RecItem::Swap(Some(_), ..))));
+        assert!(matches!(rx.try_recv(), Ok(RecItem::Data(data)) if data == vps));
+        assert!(matches!(rx.try_recv(), Ok(RecItem::Swap(None, ..))));
+        assert!(matches!(rx.try_recv(), Ok(RecItem::Swap(Some(_), ..))));
+        assert!(matches!(rx.try_recv(), Ok(RecItem::Data(data)) if data == [2]));
+        assert!(matches!(rx.try_recv(), Ok(RecItem::Swap(None, ..))));
+        assert!(rx.try_recv().is_err());
+        assert_eq!(w.rec_drops.load(Ordering::SeqCst), 0);
+        assert!(!w.wait_rec_closed(Duration::ZERO));
+    }
+
+    #[test]
+    fn rec_open_failure_keeps_previous_clip_and_send_failure_stops_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (w, rx) = paused_recorder();
+        assert!(w.set_record_path(Some(dir.path().join("clip.hevc"))));
+        assert!(!w.set_record_path(Some(dir.path().to_owned())));
+        assert!(!crate::sync::lock(&w.rec_error).is_empty());
+        w.submit(vec![4]);
+        assert!(matches!(rx.try_recv(), Ok(RecItem::Swap(Some(_), ..))));
+        assert!(matches!(rx.try_recv(), Ok(RecItem::Data(data)) if data == [4]));
+        w.rec_pending.store(0, Ordering::SeqCst);
+        crate::sync::lock(&w.rec_error).clear();
+        drop(rx);
+        w.submit(vec![5]);
+        assert!(!w.recording.load(Ordering::SeqCst));
+        assert!(w.wait_rec_closed(Duration::ZERO));
+        assert_eq!(w.rec_pending.load(Ordering::SeqCst), 0);
+        assert!(!crate::sync::lock(&w.rec_error).is_empty());
+        assert!(!w.set_record_path(Some(dir.path().join("retry.hevc"))));
+    }
+
+    #[test]
+    fn rec_write_failure_only_stops_the_affected_clip() {
+        for restart in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let first = dir.path().join("first.hevc");
+            let second = dir.path().join("second.hevc");
+            let w = VideoWorker::new(|stats| Box::new(NullDecoder { stats }), 4);
+            w.start();
+            // Hold the real writer's input until we have scheduled all the
+            // commands. A read-only handle fails reliably even as root.
+            let (tx, rx) = mpsc::channel();
+            let writer = crate::sync::lock(&w.rec_tx).replace(tx).unwrap();
+            assert!(w.set_record_path(Some(first.clone())));
+            w.submit(vec![1]);
+            if restart {
+                assert!(w.set_record_path(None));
+                assert!(w.set_record_path(Some(second.clone())));
+                w.submit(vec![2]);
+            }
+            let RecItem::Swap(Some(file), id) = rx.try_recv().unwrap() else {
+                panic!("expected a recording");
+            };
+            drop(file);
+            let read_only = std::fs::File::open(&first).unwrap();
+            assert!(writer.send(RecItem::Swap(Some(read_only), id)).is_ok());
+            assert!(writer.send(rx.try_recv().unwrap()).is_ok());
+            assert!(w.wait_rec_closed(Duration::from_secs(2)));
+            assert_eq!(w.recording.load(Ordering::SeqCst), restart);
+            assert_eq!(w.rec_closed.load(Ordering::SeqCst), !restart);
+            assert_eq!(crate::sync::lock(&w.rec_error).is_empty(), restart);
+            for item in rx.try_iter() {
+                assert!(writer.send(item).is_ok());
+            }
+            *crate::sync::lock(&w.rec_tx) = Some(writer);
+            w.submit(vec![3]);
+            assert!(w.set_record_path(None));
+            w.stop();
+            assert!(w.rec_closed.load(Ordering::SeqCst));
+            assert_eq!(w.rec_pending.load(Ordering::SeqCst), 0);
+            assert!(std::fs::read(first).unwrap().is_empty());
+            if restart {
+                assert_eq!(std::fs::read(second).unwrap(), [2, 3]);
+            }
+        }
+    }
+
     #[test]
     fn worker_rec_close_drops_handle_and_never_hangs_when_already_stopped() {
         let dir = std::env::temp_dir().join(format!("cometa-video-rec-{}", std::process::id()));
@@ -1544,11 +1694,6 @@ mod tests {
 
         w.start();
         assert!(w.set_record_path(Some(rec_path.clone())));
-        // Esperar a que el hilo cometa-rec procese Swap(Some).
-        let t0 = std::time::Instant::now();
-        while !w.recording.load(Ordering::SeqCst) && t0.elapsed() < Duration::from_secs(1) {
-            std::thread::sleep(Duration::from_millis(5));
-        }
         assert!(w.recording.load(Ordering::SeqCst));
         w.submit(vec![0x00, 0x00, 0x00, 0x01, 0x40, 0x01, 0xAA, 0xBB]);
         assert!(w.set_record_path(None));
