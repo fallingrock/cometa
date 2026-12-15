@@ -1,4 +1,4 @@
-# Autopilot Cometa — plan maestro para pilotar el dron (2026-12-15)
+# Autopilot Cometa — plan maestro para pilotar el dron (2026-12-15, rev. 2 con investigación ampliada)
 
 > **Estado:** plan de ingeniería. No hay todavía código de vuelo autónomo en Cometa.
 > **Objetivo:** convertir Autopilot en la joya de la corona: modos de vuelo reales
@@ -207,6 +207,171 @@ no hace falta dependencia nueva.
 - El seguimiento visual es la parte más arriesgada (estimación de posición, saltos de
   objetivo, pérdida de objetivo): va al final, con límites de velocidad y altitud y
   tras validar todo lo demás en simulación.
+
+### 3.5 Failsafes y parámetros concretos que Cometa debe leer y verificar
+
+ArduPilot Copter (valores orientativos; se leen del FC, no se asumen):
+
+| Grupo | Parámetros | Qué mirar | Fuente |
+|---|---|---|---|
+| GCS failsafe | `FS_GCS_ENABLE`, `FS_GCS_TIMEOUT` (def. 5 s) | Debe estar activado con acción RTL/Land/SmartRTL; timeout ≤ 5 s; bits 3/5 (continuar aterrizando / soltar garra) documentados | <https://ardupilot.org/copter/docs/gcs-failsafe.html> |
+| Radio failsafe | `FS_THR_ENABLE`, `FS_THR_VALUE`, `RC_FS_TIMEOUT` | Enlace RC del piloto: si falla, RTL/Land; Cometa no debe depender de ello | <https://ardupilot.org/copter/docs/radio-failsafe.html> |
+| Batería (dos capas) | `BATT_LOW_VOLT`, `BATT_CRT_VOLT`, `BATT_FS_LOW_ACT`, `BATT_FS_CRT_ACT`, `BATT_LOW_TIMER`, `BATT_FS_VOLTSRC`, `BATT_LOW_MAH`, `BATT_CRT_MAH` | Recomendado LOW=RTL (2) y CRT=Land (1); umbrales de voltaje y capacidad coherentes; aviso por 10 s | <https://ardupilot.org/copter/docs/failsafe-battery.html> |
+| EKF | `FS_EKF_ACTION` (0-3), `FS_EKF_THRESH` | 1 s de varianza; acción Land/AltHold según entorno; `FS_EKF_THRESH=0` desactiva la comprobación (rechazar en preflight) | <https://ardupilot.org/copter/docs/common-ekf-inav-failsafe.html> |
+| Geocerca | `FENCE_ENABLE`, `FENCE_TYPE`, `FENCE_ACTION`, `FENCE_ALT_MAX`, `FENCE_RADIUS`, `FENCE_MARGIN`, `FENCE_OPTIONS`, `FENCE_ALT_MIN` | Activa, radio/altura ≤ límites de sesión; `FENCE_OPTIONS` bit 0 (no cambiar de modo hasta volver dentro); polígono ≤ 70 vértices; tras breach, fence de respaldo 20 m fuera | <https://ardupilot.org/copter/docs/common-geofencing-landing-page.html> |
+| Guided | `GUID_TIMEOUT` (def. 3 s), `GUID_OPTIONS` | Sin setpoints del companion: frena (velocidad) o mantiene hover (actitud) | <https://ardupilot.org/copter/docs/ac2_guidedmode.html> |
+| RTL / misión | `RTL_ALT`, `RTL_SPEED`, `WP_SPD`, `WP_SPD_UP`, `WP_SPD_DN`, `WP_ACC`, `WP_ACC_Z` | Altura de retorno compatible con el techo de sesión; velocidades limitadas | <https://ardupilot.org/copter/docs/follow-mode.html> |
+| Follow (opcional, solo informativo) | `FOLL_ENABLE`, `FOLL_SYSID` (0 = inactivo), `FOLL_DIST_MAX`, `FOLL_OFS_X/Y/Z`, `FOLL_OFS_TYPE`, `FOLL_YAW_BEHAVE`, `FOLL_TIMEOUT`, `FOLL_ALT_TYPE` | Si el FC tiene Follow configurado se documenta; Cometa no depende de él | <https://ardupilot.org/copter/docs/follow-mode.html> |
+
+PX4 (equivalencias):
+
+| Grupo | Parámetros | Qué mirar | Fuente |
+|---|---|---|---|
+| Failsafe de posición | pérdida de posición → Return → Land → Descend | Política de Cometa: no activar sin posición local/global sana | <https://docs.px4.io/main/en/config/safety> |
+| Offboard loss | `COM_OF_LOSS_T`, `COM_OBL_RC_ACT` | Prueba de vida ≥ 2 Hz; acción Return/Land | <https://docs.px4.io/main/en/flight_modes/offboard> |
+| Geocerca | GF_* (cilindro alrededor de home) | Radio/altura compatibles | <https://docs.px4.io/main/en/flying/geofence> |
+| Follow-Me | `FLW_TGT_HT` (mín. 8 m), `FLW_TGT_DST`, `FLW_TGT_ALT_M` (2D/3D), `FLW_TGT_FA`, `FLW_APPROACH_ANG` | `FOLLOW_TARGET.alt` es AMSL: no usar 3D sin comprobar datum | <https://docs.px4.io/main/en/flight_modes_mc/follow_me> |
+
+**Regla:** si alguno de los parámetros obligatorios (GCS/battery/EKF/fence) no está
+activo o es más permisivo que `SafetyLimits`, Autopilot queda «no disponible» y la
+UI lista exactamente qué falta. «Preparar FC» (acción explícita del piloto) escribe
+los valores que falten con `PARAM_SET` y los vuelve a leer; nunca se cambia nada
+en silencio.
+
+### 3.6 Seguridad del enlace MAVLink (anti-suplantación)
+
+- MAVLink 2 tiene **firma de paquetes** (message signing) con clave compartida: evita
+  que otra GCS o un atacante en la red inyecte comandos o cambie parámetros; no es
+  cifrado, y por defecto está apagada. ArduPilot y Mission Planner la soportan
+  (<https://mavlink.io/en/guide/message_signing.html>,
+  <https://ardupilot.org/copter/docs/common-MAVLink2-signing.html>).
+- El estudio MAVSec describe los ataques clásicos a MAVLink sin firma: suplantación de
+  identidad, mensajes forjados y denegación de servicio
+  (<https://arxiv.org/html/1905.00265v2>).
+- Implicaciones para el plan:
+  - El driver acepta solo mensajes de `target_system == tele.sysid` y componente 1 del
+    autopiloto (hoy `ingest` solo valida el HEARTBEAT contra `GCS_SYSID` y no filtra
+    `header.system_id` en el resto: `mavlink.rs:737-788`; es un hueco de seguridad
+    que se cierra en la fase 1).
+  - La detección de un segundo GCS (`HEARTBEAT` de otro sysid con `MAV_TYPE_GCS` o
+    cambios de `sysid` en mitad de sesión) fuerza `Fallo` y nueva activación.
+  - Firma MAVLink opcional por sesión (clave en el fichero de configuración, nunca en
+    logs ni en la caja negra). Se diseña el punto de enganche en Fase 2 y se valida
+    con SITL; no es requisito de vuelo hasta que el FC lo soporte con la clave
+    configurada.
+  - Los puestos de Cometa que comparten endpoint (SITL, MAVProxy) deben ser
+    explícitos: el plan no asume un enlace dedicado.
+
+### 3.7 Lecciones de pérdidas reales de dron (por qué insistimos en esto)
+
+- **GPS glitch / interferencia**: el EKF puede tardar ~1 s en detectar varianza y
+  disparar failsafe; el artículo del EKF failsafe de ArduPilot cita un incidente real
+  con interferencia de una torre de radio
+  (<https://ardupilot.org/copter/docs/common-ekf-inav-failsafe.html>). Por eso Cometa
+  usa `EKF_STATUS_REPORT` como señal temprana y ante la duda `Hold/Land`.
+- **GPS jamming/spoofing**: en un dron multirotor con ArduPilot, al perderse el GPS el
+  EKF failsafe manda Land por defecto; conviene elegir a conciencia el
+  `FS_EKF_ACTION` y saber qué modos no necesitan GPS (Stabilize/AltHold)
+  (<https://ardudeck.com/blog/gps-jamming-spoofing-drone-what-to-do/>).
+- **Setpoint erróneo en Follow-Me**: el issue real de PX4 `#22374` documenta un
+  fly-off mientras estaba en Follow-Me; hay que validar unidades, saltos de objetivo
+  y antigüedad antes de enviar cualquier setpoint.
+- **Altura mal referenciada en Follow**: ArduPilot advierte que confundir
+  `FOLL_ALT_TYPE` (relativa al home del líder vs absoluta vs terreno) hace que el
+  seguidor vuele a una altura inesperada, y `FOLL_SYSID=0` significaba «sin líder»
+  (antes «sigue al primero»): la configuración importa y debe verificarse.
+- **Pérdida de enlace del GCS en GUIDED**: ArduPilot no mantiene el Guided
+  indefinidamente sin setpoints (`GUID_TIMEOUT`); si el companion muere, el dron
+  frena/queda en hover, y el GCS failsafe puede además mandar RTL. Cometa debe dejar
+  de emitir y dejar que el FC actúe, no «reintentar a ciegas».
+- **Falsos positivos de visión**: una detección errónea no debe mover el dron. La
+  posición del objetivo pasa por umbral de confianza, coherencia temporal (N
+  fotogramas), límite de salto y control de incertidumbre; si no, se trata como
+  «objetivo perdido».
+
+### 3.8 Qué hacen otros GCS y proyectos (qué copiamos y qué no)
+
+| Sistema | Enfoque | Qué copiamos |
+|---|---|---|
+| ArduPilot Lua (`follow-target-send.lua`) | Publica `FOLLOW_TARGET` desde un líder | Referencia para alternativas de Follow, no dependencia |
+| ArduPilot Follow mode | Líder por `FOLLOW_TARGET`/`GLOBAL_POSITION_INT`, offset 3D, `FOLL_DIST_MAX` → Hold | `DIST_MAX` y timeout → Hold; offsets en marco NED o heading |
+| PX4 Follow-Me | `FOLLOW_TARGET` + `FLW_*`; **sin evitación de obstáculos** | Altura mínima, límite de aproximación, advertencia al piloto |
+| QGroundControl / Mission Planner | Guided actions, planificación de misiones, panel de failsafes | Estructura de compuertas visibles y readback de misión |
+| MAVSDK Offboard | Reenvío de setpoints a 20 Hz; prueba de vida ≥2 Hz | Latido de intención y watchdog |
+| DroneKit Guided examples | `goto`, velocidad, yaw en Guided | Semántica de setpoints y ack |
+| `gps` SAR (Teoría de la Búsqueda, Coast Guard) | Camino paralelo, expansión cuadrada, sector; factor de cobertura `W/S` | Patrones de `Search` y estimación de cobertura |
+
+### 3.9 Seguimiento visual: qué es realista y con qué error
+
+- Geolocalización monocular desde un UAV con cámara/gimbal: la intersección del rayo
+  con el suelo (pinhole + actitud + gimbal) da metros de precisión si se conoce la
+  altura; la literatura reporta errores de ~2-5 m con ruido de píxel de ~5-12 px,
+  mejorando con filtro EKF/UKF y fusión temporal
+  (<https://www.mdpi.com/2072-4292/18/23/4221>,
+  <https://www.researchgate.net/publication/398145927_Vision-Based_Geolocation_of_Moving_Ground_Targets_Using_Kalman_Filtering_with_a_Gimbal_Camera_on_Board_a_UAV>).
+- Implicaciones: el seguimiento visual **no** sirve como posición precisa para `Watch`
+  a mucha distancia; usar la posición visual como **dirección/bearing** para mandar
+  velocidad de persecución y como pista de posición con incertidumbre alta (filtro
+  suave, velocidad limitada, `max_jump_m`). Para `Watch`/`Orbit`, preferir GNSS del
+  objetivo (si lo hay) o la posición filtrada con radio de seguridad.
+- La altura relativa `alt_m` del plan puede venir del DEM local: usar el mismo
+  `DemStore` (`mission_plan::terrain_profile`) para pasar altura relativa a altura
+  sobre terreno al intersectar el rayo; sin DEM, asumir altura `0` pero marcar
+  incertidumbre.
+
+### 3.10 Patrones de búsqueda y teoría de búsqueda
+
+- Patrones estándar SAR: **parallel sweep (peine)** para áreas generales (ya existe
+  `generate_survey_grid` en `mission_plan.rs:384-492`), **expanding square** desde un
+  datum (para objeto reciente), **sector** con vértice en el datum
+  (<https://www.gocivilairpatrol.com/media/cms/Simplified_Visual_Search_2013_FC4A2E0D1CFB4.pdf>,
+  <https://www.mdpi.com/2504-446x/8/4/132>).
+- **Factor de cobertura** = ancho de barrido / separación (`W/S`); con FOV de cámara
+  y altura se estima el ancho de barrido en el suelo y se fija la separación con
+  solape (p. ej. 70 % en sentido transversal) para no dejar huecos.
+- La separación por defecto del `Search` debe derivarse de la altura + FOV + solape
+  pedido (no un número mágico); el operador puede ajustarla, pero el plan avisa si
+  `W/S < 1` (cobertura incompleta).
+
+### 3.11 Marco regulatorio (EASA / AESA)
+
+- Categoría abierta: VLOS obligatorio, altura máxima **120 m** sobre el terreno, no
+  sobre aglomeraciones de personas; clases C0-C4 y subcategorías A1-A3
+  (<https://www.easa.europa.eu/en/domains/drones-air-mobility/operating-drone/open-category-low-risk-civil-drones>,
+  <https://www.easa.europa.eu/en/the-agency/faqs/drones-uas>).
+- El modo autónomo **no** exime de nada: el piloto remoto mantiene la responsabilidad
+  y debe poder retomar el control (nuestro takeover). No se ofrece BVLOS; las
+  misiones quedan limitadas a VLOS y a los límites de sesión, con el techo de sesión
+  acotado a 120 m y geocerca dentro de zonas permitidas (comprobar mapa AESA antes de
+  volar en España).
+
+### 3.12 Simulación: cómo se prueba de verdad
+
+- **ArduPilot SITL** (`sim_vehicle.py`): arranca un Copter simulado y MAVProxy expone
+  MAVLink por UDP (14550 por defecto); se puede conectar otra GCS con
+  `--serial0=udpclient:<ip>:14550`. Existe imagen Docker con SITL precompilado que
+  publica 14550 (<https://ardupilot.org/dev/docs/using-sitl-for-ardupilot-testing.html>,
+  <https://discuss.ardupilot.org/t/run-simulator-sitl-using-pre-built-docker-image-with-your-gcs-macos-xquartz-tutorial/38688>).
+- **PX4 SITL** + MAVSDK: para validar el mapeo OFFBOARD (prueba de vida 2 Hz,
+  `COM_OF_LOSS_T`) y Return/Land. Requiere su propio perfil y no se mezcla con el
+  SITL de ArduPilot.
+- **MockVehicle** (ya en `mavlink.rs:1020-1271`): la primera línea de pruebas; rápido,
+  determinista y sin dependencias externas. Se amplía para todos los fallos de la
+  matriz (sección 8) y para medir tiempos (takeover, cese de setpoints).
+- **HITL / banco**: primero hélices quitadas, luego dron atado o jaula, después vuelo
+  VLOS cronometrado en zona despejada. La checklist se firma por sesión.
+
+### 3.13 DJI Neo: por qué no entra en el Autopilot
+
+- El enlace del Neo en Cometa es BLE (QuickConnect, servicio 0xFFF0) + Wi-Fi/DUML +
+  vídeo HEVC; no hay MAVLink ni API pública de misión/waypoints usada por la app
+  (`docs/DRIVERS.md`, `drivers/neo.rs`).
+- El DJI Mobile SDK documenta misiones de waypoints e `IntelligentFlightManager` para
+  modelos concretos, pero no consta el Neo 1 entre los modelos soportados para esas
+  funciones (<https://developer.dji.com/doc/mobile-sdk-tutorial/en/>). Cometa es Rust
+  de escritorio, no Android/iOS; añadir SDK móvil queda fuera de alcance.
+- Por tanto, con el Neo el Autopilot **no** se ofrece: el panel muestra el motivo y
+  se mantiene el control manual + RTH/geocerca del dron.
 
 ---
 
@@ -868,6 +1033,185 @@ responsabilidad del piloto ni el espacio aéreo.
   <https://mavlink.io/en/messages/common.html>
 - ArduPilot — seguimiento visual con companion computer (GSoC24):
   <https://discuss.ardupilot.org/t/gsoc24-visual-follow-me-using-ai/119527>
+- ArduPilot Copter — Guided mode (`GUID_TIMEOUT`, `GUID_OPTIONS`):
+  <https://ardupilot.org/copter/docs/ac2_guidedmode.html>
+- ArduPilot Copter — Radio failsafe:
+  <https://ardupilot.org/copter/docs/radio-failsafe.html>
+- ArduPilot Copter — Battery failsafe (dos capas, `BATT_*_ACT`):
+  <https://ardupilot.org/copter/docs/failsafe-battery.html>
+- ArduPilot — Failsafe landing page (permanencia del modo tras failsafe):
+  <https://ardupilot.org/copter/docs/failsafe-landing-page.html>
+- MAVLink 2 — Message signing:
+  <https://mavlink.io/en/guide/message_signing.html> ·
+  <https://ardupilot.org/copter/docs/common-MAVLink2-signing.html>
+- MAVSec (arXiv 1905.00265): riesgos de MAVLink sin autenticación:
+  <https://arxiv.org/html/1905.00265v2>
+- ArduPilot — SITL (`sim_vehicle.py`, UDP 14550, MAVProxy):
+  <https://ardupilot.org/dev/docs/using-sitl-for-ardupilot-testing.html>
+- ArduPilot SITL en Docker (imagen precompilada):
+  <https://discuss.ardupilot.org/t/run-simulator-sitl-using-pre-built-docker-image-with-your-gcs-macos-xquartz-tutorial/38688>
+- PX4 — Geofence:
+  <https://docs.px4.io/main/en/flying/geofence>
+- EASA — Categoría abierta (VLOS, 120 m) y FAQ UAS:
+  <https://www.easa.europa.eu/en/domains/drones-air-mobility/operating-drone/open-category-low-risk-civil-drones> ·
+  <https://www.easa.europa.eu/en/the-agency/faqs/drones-uas>
+- DJI Mobile SDK — modelo de tutorial/aviones soportados:
+  <https://developer.dji.com/doc/mobile-sdk-tutorial/en/>
+- GPS jamming/spoofing y `FS_EKF_ACTION`:
+  <https://ardudeck.com/blog/gps-jamming-spoofing-drone-what-to-do/>
+- Geolocalización visual de objetivos con gimbal (precisión y filtros):
+  <https://www.mdpi.com/2072-4292/18/23/4221>
+- Patrones SAR (parallel, expanding square, sector) y cobertura `W/S`:
+  <https://www.gocivilairpatrol.com/media/cms/Simplified_Visual_Search_2013_FC4A2E0D1CFB4.pdf> ·
+  <https://www.mdpi.com/2504-446x/8/4/132>
+
+---
+
+## 16. Anexo A — Especificación matemática (para implementar sin ambigüedad)
+
+Convenciones: distancias en metros, ángulos en radianes internos y grados solo en UI.
+Para distancias < 5 km se usa un plano local ENU calculado con `atlas::project` /
+`atlas::unproject` (o `Haversine` con `atlas::distance`, ya presente). El altitud de
+los setpoints `GLOBAL_RELATIVE_ALT_INT` es relativa al home; la del plan es relativa
+al origen del plan. Conversión explícita con la elevación del origen (DEM) y, si no
+hay DEM, la del home.
+
+### A.1 `Follow` (seguidor de un objetivo con posición)
+
+- Entrada: `P_t` (lat/lon del objetivo), `V_t` (velocidad estimada por diferencias
+  entre muestras), edad `age_t`, confianza `q_t`.
+- Punto de escolta: si el objetivo tiene rumbo y `offset_mode = Heading`,
+  `P_s = P_t + R(ψ_t) · (ofs_x, ofs_y)`; si no, `ofs` fijo en NED. Altura objetivo:
+  `alt_s = clamp(alt_t + ofs_z, alt_min, max_alt)`; al ser `GLOBAL_RELATIVE_ALT`,
+  convertir desde AMSL con la elevación del home.
+- Error `e = P_s − P_d`; velocidad deseada
+  `v_d = clamp(k_p · e + V_t_ff, −v_max, +v_max)` con `k_p = 0.6 s⁻¹`, `v_max =
+  max_speed_ms` (por defecto 4 m/s), zona muerta 1.5 m, y rampa de aceleración
+  `|Δv| ≤ 2 m/s²` por tick.
+- Yaw: apuntar al objetivo si `look_at = true` (`atan2(E, N)`), con `max_yaw_rate`
+  (p. ej. 0.6 rad/s).
+- Puertas de objetivo: `age_t ≤ target_timeout_s` (p. ej. 2.0 s); `q_t ≥ 0.5`;
+  detecciones coherentes en ≥ 3 fotogramas; salto `|P_t(k) − P_t(k−1)| ≤
+  max_target_jump_m + v_max · Δt` (p. ej. 10 m) → si falla, se ignora la muestra y
+  tras `target_timeout_s` → `Hold`.
+- Proyección a geocerca: si `P_s` cae fuera, se proyecta a la frontera interior
+  (margen 10 m) y se limita `v_d` para no cruzar; nunca se sigue al objetivo fuera de
+  la geocerca.
+- Pérdida: `Hold` + aviso; `Hold` mantiene altitud y posición actuales hasta que el
+  piloto decida (`Goto`/`Watch`/`Rtl`/`Land`/desactivar).
+
+### A.2 `Watch` (órbita/ROI)
+
+- Centro `C` dentro de geocerca con margen ≥ `r + 20 m`; radio
+  `r ∈ [r_min = 30 m, r_max = min(200 m, dist_to_fence(C) − 10 m)]`.
+- Velocidad angular `ω = clamp(v_orb / r, −ω_max, ω_max)` con `v_orb = 3 m/s`,
+  `ω_max = 0.5 rad/s`; velocidad tangencial `v_t = ω·r` en la dirección elegida;
+  corrección radial `v_r = k_r (r − r_actual)` con `k_r = 0.4 s⁻¹`, saturada.
+- Setpoint de posición/velocidad a 5-10 Hz; ROI = `C` (`DO_SET_ROI_LOCATION`) para
+  que la cámara apunte al centro; yaw tangente salvo que el FC deba apuntar al ROI.
+- Fallback: `DO_ORBIT` si el FC lo acepta; si no, misión `NAV_LOITER_TURNS` +
+  `DO_SET_ROI_LOCATION`; si no, lazo de velocidad anterior.
+- Si el centro se mueve (objetivo móvil), `ΔC ≤ 1 m/s` suavizado y `r` se recalcula
+  sin saltos; si se pierde el objetivo → `Hold` con ROI en la última posición válida.
+
+### A.3 `Search` (patrón + detección)
+
+- Ancho de barrido `W = 2 · alt_agl · tan(FOV_horizontal / 2)`; solape por defecto
+  `0.3` → separación entre líneas `S = W · (1 − 0.3)`. El operador puede ajustar `S`;
+  si `W / S < 1` se muestra «cobertura incompleta» y se exige confirmación.
+- Patrones: `parallel` (usa `generate_survey_grid` existente, ángulo configurable);
+  `expanding_square` (desde un datum: tramos que crecen en un radio de paso `S`/2 cada
+  dos giros, alternando 90°); `sector` (tramos radiales desde el datum separados por
+  `S` a distancia `d`). Todos limitados por `MAX_WAYPOINTS`, geocerca y presupuesto de
+  tiempo/batería.
+- Presupuesto antes de empezar: longitud total `L = Σ tramos + retorno a home`;
+  `t = L / v_cruise`; se rechaza si `t > max_mission_time_s` o si
+  `soc_estimado_final < land_batt_pct + 5 %`. Estimación de batería conservadora:
+  `necesario_pct = t · drenaje_ema`, con `drenaje_ema` medido en vuelo (media móvil
+  de `−d(soc)/dt`); sin historial, valor por defecto pesimista y se avisa.
+- Detección durante la misión: si el detector activo supera `conf ≥ umbral` en ≥ 3
+  fotogramas y la proyección cae en la zona → `PauseMission`, evento `target` en caja
+  negra y aviso; el piloto elige `Reanudar`, `Goto`/`Watch` al punto o `Rtl`.
+- Reanudar: `DO_PAUSE_CONTINUE(1)` si el FC lo soporta; si no, `MISSION_SET_CURRENT`
+  al siguiente waypoint; nunca se reinicia la misión desde cero sin avisar.
+
+### A.4 Geocerca virtual (`fence.rs`)
+
+- Cilindro: `d(C, home) ≤ R_max − margin_distance` y `alt ≤ alt_max −
+  margin_alt`; **margen de aviso** al 80 % del radio y del techo (aviso, no aborto).
+- Polígono (si se configura): punto dentro del anillo + distancia mínima a cada arista;
+  predicción a 2 s con la velocidad actual (`p + v·2 s`) para detectar una salida
+  inminente aun sin salir todavía; en el dateline se trabaja en coordenadas
+  proyectadas del atlas o en ENU local, nunca con `lon` cruda.
+- Límites de sesión por defecto (conservadores): `max_alt_m = 60`,
+  `max_dist_m = 200`, `max_speed_ms = 4`, `max_mission_time_s = 180`,
+  `rtl_batt_pct = 25`, `land_batt_pct = 15`, `target_timeout_s = 2.0`,
+  `link_timeout_s = 4.0`, `takeover_stick = 0.15`.
+- Regla de compatibilidad con el FC: `max_dist_m + 20 ≤ FENCE_RADIUS` y
+  `max_alt_m + 10 ≤ FENCE_ALT_MAX`; si no se cumple, Autopilot no se activa.
+
+### A.5 Batería y retorno
+
+- `t_rtl = dist_home / v_cruise + max(0, alt_actual) / v_climb + 8 s de margen`;
+  `necesario_pct = t_rtl · drenaje_ema`; si `soc − necesario_pct ≤ land_batt_pct + 5`
+  → `Rtl`; si `soc ≤ land_batt_pct` → `Land`. Histéresis de 2 % y 3 s de persistencia.
+- Sin home válido: nunca `Rtl`; `Hold` + aviso o `Land` según altitud y batería.
+
+### A.6 Watchdogs
+
+| Watchdog | Umbral | Acción |
+|---|---|---|
+| Intención del supervisor fresca | 300 ms | Ejecutor deja de emitir setpoints |
+| Setpoint nuevo del controlador | 500 ms | Repetir el último válido (máx. 1 s) y luego `Hold`/asumir FC |
+| Latido UI ↔ supervisor | 1 s | Supervisor se considera perdido; `stop` del driver pide modo manual |
+| Confirmación `SetMode` | 1 s | `Fallo`; no se envía ni un setpoint |
+| Confirmación de misión / ACK | 10 s (subida), 3 s (comandos) | `Fallo` + aviso; nunca `MISSION_START` si falla |
+
+---
+
+## 17. Anexo B — Escenarios de prueba concretos
+
+Todos con tiempos acelerados cuando aplique; SITL salvo indicación.
+
+| ID | Preparación | Acción | Resultado esperado |
+|---|---|---|---|
+| S1 | SITL armado y volando a 20 m, en zona libre | Activar `Goto` a 100 m y 25 m de altura | Converge a ≤3 m en el tiempo esperado, pasa a `Hold`, geocerca intacta |
+| S2 | Punto a 400 m con `max_dist_m=200` | Pedir `Goto` ahí | Rechazado en la UI con motivo; cero setpoints enviados |
+| S3 | En `Goto` | Cortar UDP 5 s | Cometa deja de emitir; GCS failsafe del SITL → RTL; al reconectar exige nueva activación |
+| S4 | En `Goto` | Inyectar `EKF_STATUS_REPORT` con varianza alta | `Fallo` → `Hold`/`Land` según config; evento en caja negra |
+| S5 | En vuelo | Forzar `soc` a 26 % y luego 15 % | `Rtl` al cruzar reserva; `Land` al cruzar umbral crítico |
+| S6 | En `Goto` | Deflexión de stick 30 % durante 200 ms | Cese de setpoints ≤200 ms y petición de modo manual; `Fallo` |
+| S7 | En `Goto` | Cambiar modo desde RC/SITL a RTL | Supervisor detecta modo inesperado, sale de `Activo`, registra motivo |
+| S8 | Subida de misión a mock que altera un `x` | `upload_mission` + `MISSION_START` | Readback detecta la diferencia; la misión no arranca |
+| S9 | Misión en vuelo | Subir otra misión | Rechazada (`mavlink.rs:499-504` ya lo hace; test permanente) |
+| S10 | Misión de búsqueda con `photo=true` | Inyectar detección en wp 5 | Pausa, `Hold`, aviso; reanudar continúa y termina |
+| S11 | `Follow` con objetivo a 2 m/s en recta | 60 s de seguimiento | Distancia dentro de [mín, máx], sin sobrepaso > 5 m, altitud en rango |
+| S12 | `Follow` | Objetivo salta 100 m un fotograma y luego desaparece | Salto ignorado; al pasar `target_timeout_s` → `Hold` + aviso |
+| S13 | `Watch` radio 40 m a 25 m | 3 órbitas | Radio real 40 ± 3 m, yaw/ROI estables, sin salir de geocerca |
+| S14 | Centro dentro de geocerca pero órbita cruza el borde | Iniciar `Watch` | Radio reducido automáticamente o `Hold`; nunca cruza |
+| S15 | Sesión adicional con otro sysid / segunda GCS | Inyectar HEARTBEAT ajeno y cambio de sysid | `Fallo`, sin setpoints, nueva activación necesaria |
+| S16 | `Mission` con trayectoria sobre una loma del DEM | Validar plan | Aviso de margen de despeje; no arranca sin confirmación explícita |
+| S17 | `Search` sobre 300×300 m con detección desactivada | Completar patrón | Cobertura completa; retorno a home con batería de margen |
+| S18 | Cierre de la app en mitad de `Goto` | `stop()` | Deja de emitir y pide modo manual; SITL entra en failsafe si no llega |
+
+---
+
+## 18. Anexo C — Checklist de banco y vuelo inicial (manual)
+
+1. **Estático (hélices fuera)**: `SetMode` GUIDED/AUTO ↔ vuelta a manual; leer y
+   verificar parámetros del FC; comprobar que `dry` bloquea todo y que el panel
+   muestra el motivo correcto con Neo/CRSF/Betaflight.
+2. **Banco con hélice de prueba / dron atado**: `Goto` a 2 m de altura y 5 m de
+   distancia; `TOMAR CONTROL` con stick; aterrizar con `Land` y con RTL; revisar la
+   caja negra de la sesión (todas las transiciones con motivo).
+3. **Vuelo VLOS cronometrado** (zona despejada, <60 m de radio, <120 m de altura,
+   piloto listo para tomar el control, batería >60 %): `Goto`, `Follow` a paso lento,
+   `Watch` de 2 órbitas, `Rtl` final; comprobar altura/velocidad reales contra límites.
+4. **Antes de cada vuelo**: comprobar zona permitida (AESA), viento, personas, seguro,
+   registro de operador, batería, home y geocerca; anotar versión y hash del exe.
+5. **Después**: copiar caja negra y telemetría, revisar avisos, apuntar lo que falló y
+   abrir incidencia con el evento exacto del JSONL.
+
 
 
 
