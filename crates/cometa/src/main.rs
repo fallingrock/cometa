@@ -21,6 +21,7 @@ mod chat;
 mod cli;
 mod controller;
 mod deck;
+mod enaire;
 mod field;
 mod forest_cli;
 mod format;

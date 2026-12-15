@@ -49,6 +49,10 @@ pub const HUD_TXT: Color32 = ACCENT;
 pub const HUD_MUT: Color32 = MUT;
 pub const HUD_PANEL: Color32 = rgba(role::OVERLAY);
 pub const HUD_LINE: Color32 = rgba(role::TRIM);
+/// Zonas UAS de ENAIRE en el mapa y sus etiquetas (base: `enaire::Layer::rgb`).
+pub const ENAIRE_AERO: Color32 = rgba([255, 129, 129, 255]);
+pub const ENAIRE_URBANO: Color32 = rgba([255, 205, 95, 255]);
+pub const ENAIRE_INFRA: Color32 = rgba([147, 197, 255, 255]);
 pub const PRIMARY_HOVER: Color32 = TXT;
 pub const PRIMARY_PRESSED: Color32 = MUT;
 pub const ACCENT_BG_HOVER: Color32 = rgba(color::ACTIVE);

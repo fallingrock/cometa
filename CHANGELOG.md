@@ -10,6 +10,8 @@ Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 
 - **Autopilot local rehearsal.** F10 rehearses Follow, Watch and Search with a virtual pilot, manual interruption and F4 replay. Search areas can be edited in F4 as 24 rectangles or polygons from 3 to 8 vertices; replay separates completed strips from transit links. Vision settings no longer alter piloting settings.
 - **Vision and sessions.** Frozen frames cannot repeat sightings, overlapping subjects keep separate counts, and saved photos confirm the write. MAVLink sessions are isolated per vehicle and validate UDP transfers.
 - **macOS packaging.** Distribution and upgrade rehearsal share the FFmpeg 9.1 recipe pinned to macOS 14.0. No public release has been published for this version yet.
+- **ENAIRE UAS zones.** Settings → UAS zones downloads the official AIP UAS layers (aeronautical, urban and infrastructure) into a local cache and overlays them on the Missions map and Map Studio with names, limits and contact details on hover. The page checks the pilot and drone positions against the loaded zones. Data is indicative; always check the official ENAIRE viewer before flying.
+- **App location.** Pilot position prefers the USB GNSS receiver, then Windows location and an approximate internet (IP) fallback (two providers, about 5 km, off in demo and screenshots). Both maps gain a My location button that falls back to the drone, home point or last known position.
 
 ### Compilación de desarrollo sin publicar
 
@@ -17,6 +19,8 @@ Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 
 - **Ensayo local de Autopilot.** F10 ensaya Sígueme, Vigilar y Buscar con piloto virtual, interrupción manual y repetición en F4. Las zonas de búsqueda se editan en F4 como 24 rectángulos o polígonos de 3 a 8 vértices; la repetición separa las franjas completas de los enlaces. Los ajustes de Visión ya no cambian los de pilotaje.
 - **Visión y sesiones.** Una imagen congelada no repite avistamientos, los sujetos solapados conservan su recuento y las fotos confirman la escritura. Las sesiones MAVLink están aisladas por vehículo y validan las transferencias UDP.
 - **Empaquetado macOS.** La distribución y el ensayo de actualización comparten la receta de FFmpeg 9.1 fijada a macOS 14.0. Todavía no se ha publicado ninguna versión de esta compilación.
+- **Zonas UAS de ENAIRE.** Ajustes → Zonas UAS descarga las capas oficiales del AIP UAS (aeronáuticas, entorno urbano e infraestructuras) a una caché local y las superpone en el mapa de Misiones y en el Estudio de mapas, con nombres, límites y contacto al pasar el cursor. La página comprueba la posición del piloto y del dron frente a las zonas cargadas. Los datos son orientativos: comprueba siempre el visor oficial de ENAIRE antes de volar.
+- **Ubicación de la app.** La posición del piloto prefiere el receptor GNSS USB, después la ubicación de Windows y un respaldo aproximado por internet (IP, dos proveedores, unos 5 km; desactivado en demo y capturas). Ambos mapas añaden un botón Mi ubicación que recurre al dron, al despegue o a la última posición conocida.
 
 ## [1.3.0] — 2026-12-15
 

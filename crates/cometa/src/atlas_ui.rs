@@ -460,7 +460,11 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) -> bool {
     // packs solo cuando la revisión de mapas avanza (sin re-escanear disco).
     let revisions = app.revisions.clone();
     let marks = crate::minimap::marks(app);
+    let enaire_settings = app.settings.clone();
+    let my_location = crate::minimap::app_location(app);
     let center = &mut app.missions;
+    center.map.sync_enaire(&enaire_settings);
+    center.map.my_location = my_location;
     center
         .map
         .offline
@@ -544,6 +548,8 @@ pub struct Map {
     frame_area: Option<Area>,
     /// Drone, pilot and take-off point (latitude, longitude).
     marks: Vec<(Point, String, egui::Color32)>,
+    pub enaire: crate::enaire::Enaire,
+    pub my_location: Option<crate::minimap::AppLocation>,
 }
 impl Map {
     fn center_on(&mut self, cursor: ReplayCursor) {
@@ -586,7 +592,12 @@ impl Map {
             offline: Offline::new(&root),
             frame_area: Some(offline::spain()),
             marks: Vec::new(),
+            enaire: crate::enaire::Enaire::new(),
+            my_location: None,
         }
+    }
+    pub fn sync_enaire(&mut self, settings: &cometa_core::Settings) {
+        self.enaire.sync(settings);
     }
     pub fn cached_sheets(&self) -> &[Sheet] {
         &self.cache
@@ -870,6 +881,18 @@ impl Map {
             if let Some(m) = m.filter(|m| report::bounds(m).is_some()) {
                 if widgets::toolbar_button(ui, "Encuadrar ruta", Kind::Ghost, true).clicked() {
                     self.fit(m);
+                }
+            }
+            if let Some(loc) = self.my_location.clone() {
+                if widgets::toolbar_button(ui, "Mi ubicación", Kind::Normal, true)
+                    .on_hover_text(loc.label)
+                    .clicked()
+                {
+                    self.frame_track = false;
+                    self.frame_area = None;
+                    self.location = None;
+                    self.center = atlas::project([loc.lat, loc.lon]);
+                    self.span = (loc.accuracy_m * 4.).clamp(400., 40_000.);
                 }
             }
             if let Some(cursor) = cursor {
@@ -1286,6 +1309,7 @@ impl Map {
                 egui::Color32::WHITE,
             );
         }
+        self.enaire.paint(ui, &painter, r, self.center, self.span);
         if interactive {
             let visible = Area::from_view(
                 self.center,
@@ -1358,6 +1382,17 @@ impl Map {
             }
             if let Some(loc) = self.location {
                 painter.circle(screen(atlas::project(loc)), 5., TXT, Stroke::new(2., G0));
+            }
+            if response.hovered() && !response.dragged() {
+                if let Some(pos) = response.hover_pos().filter(|p| r.contains(*p)) {
+                    let delta = pos - r.center();
+                    let world = [
+                        self.center[0] + delta.x as f64 * self.span / r.width().max(1.) as f64,
+                        self.center[1] - delta.y as f64 * self.span / r.width().max(1.) as f64,
+                    ];
+                    let [lat, lon] = atlas::unproject(world);
+                    self.enaire.paint_info(&painter, r, lat, lon);
+                }
             }
         }
         let [lat, lon] = atlas::unproject(self.center);

@@ -99,6 +99,13 @@ pub struct Settings {
     pub pilot_gnss_port: String,
     /// POSICIÓN DEL PILOTO: ubicación de Windows si no hay receptor (opcional).
     pub pilot_windows_location: bool,
+    /// POSICIÓN DEL PILOTO: respaldo aproximado por IP si no hay GPS ni Windows.
+    pub pilot_ip_location: bool,
+    /// Zonas UAS de ENAIRE en el mapa (datos oficiales descargados por el piloto).
+    pub enaire_show: bool,
+    pub enaire_aero: bool,
+    pub enaire_urbano: bool,
+    pub enaire_infra: bool,
     /// 2: ganancia 60 % + expo 20 % por defecto (antes 35 % sin expo).
     pub settings_v: u8,
 }
@@ -198,6 +205,11 @@ impl Default for Settings {
             betaflight_serial: String::new(),
             pilot_gnss_port: String::new(),
             pilot_windows_location: false,
+            pilot_ip_location: true,
+            enaire_show: true,
+            enaire_aero: true,
+            enaire_urbano: true,
+            enaire_infra: true,
             settings_v: 2,
         }
     }
@@ -440,6 +452,11 @@ impl Settings {
             .trim()
             .to_string();
         data.pilot_windows_location = getb("pilot_windows_location", false);
+        data.pilot_ip_location = getb("pilot_ip_location", true);
+        data.enaire_show = getb("enaire_show", true);
+        data.enaire_aero = getb("enaire_aero", true);
+        data.enaire_urbano = getb("enaire_urbano", true);
+        data.enaire_infra = getb("enaire_infra", true);
         data.settings_v = 2;
         data
     }

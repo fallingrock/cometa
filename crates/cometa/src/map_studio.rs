@@ -580,6 +580,10 @@ pub fn show(app: &mut CometaApp, ctx: &egui::Context, rect: Rect) {
         .map
         .offline
         .refresh_packs(&app.missions.map.root, &revisions);
+    {
+        let settings = app.settings.clone();
+        app.missions.map.sync_enaire(&settings);
+    }
 
     // Poll de trabajos en segundo plano del estudio y de atlas_ui::Map.
     poll_studio(app, ctx, home_fix);
@@ -1225,6 +1229,12 @@ fn draw_canvas(
         0
     };
 
+    // 4b. Zonas UAS de ENAIRE (capa opcional de Ajustes).
+    app.missions
+        .map
+        .enaire
+        .paint(ui, &painter, rect, center, span);
+
     // 5. Vista previa de rejilla de mosaico planificado (modo Descargar).
     if app.map_studio.mode == StudioMode::Download {
         if let Some(plan) = &app.map_studio.mosaic_plan {
@@ -1317,6 +1327,13 @@ fn draw_canvas(
     ) {
         if let Some(cursor) = app.missions.replay_cursor() {
             cursor.paint(&painter, rect, center, span);
+        }
+    }
+    if resp.hovered() && !resp.dragged() && app.map_studio.mode != StudioMode::Plan {
+        if let Some(pos) = resp.hover_pos().filter(|p| rect.contains(*p)) {
+            let world = screen_to_merc(pos, rect, center, span);
+            let [lat, lon] = atlas::unproject(world);
+            app.missions.map.enaire.paint_info(&painter, rect, lat, lon);
         }
     }
     if resp.has_focus() {
@@ -1740,7 +1757,8 @@ fn draw_floating_controls(
 ) {
     let route = mission.filter(|m| crate::report::bounds(m).is_some());
     let center = !marks.is_empty() || route.is_some();
-    let n = if center { 4 } else { 3 };
+    let loc = crate::minimap::app_location(app);
+    let n = 3 + usize::from(center) + usize::from(loc.is_some());
     let bottom = canvas_rect.right_bottom() - Vec2::splat(SPACE_3);
     let frame = Rect::from_min_max(
         bottom - Vec2::new(TOUCH_MIN + 6., TOUCH_MIN * n as f32 + 6.),
@@ -1774,14 +1792,25 @@ fn draw_floating_controls(
     if controls::icon(ui, hit(1), "Alejar", "−") {
         app.missions.map.span = (app.missions.map.span * 1.5).min(WORLD);
     }
-    if let Some(mark) = marks.first() {
-        if controls::icon(ui, hit(2), "Ir al dron", "plane") {
-            app.missions.map.center = atlas::project(mark.0);
-            app.missions.map.span = 800.;
+    let mut next = 2;
+    if let Some(l) = loc {
+        if controls::icon(ui, hit(next), "Mi ubicación", "ring") {
+            app.missions.map.frame_track = false;
+            app.missions.map.center = atlas::project([l.lat, l.lon]);
+            app.missions.map.span = (l.accuracy_m * 4.).clamp(400., 40_000.);
         }
-    } else if let Some(m) = route {
-        if controls::icon(ui, hit(2), "Encuadrar ruta", "route") {
-            app.missions.map.fit(m);
+        next += 1;
+    }
+    if center {
+        if let Some(mark) = marks.first() {
+            if controls::icon(ui, hit(next), "Ir al dron", "plane") {
+                app.missions.map.center = atlas::project(mark.0);
+                app.missions.map.span = 800.;
+            }
+        } else if let Some(m) = route {
+            if controls::icon(ui, hit(next), "Encuadrar ruta", "route") {
+                app.missions.map.fit(m);
+            }
         }
     }
     if controls::icon(

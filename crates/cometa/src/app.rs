@@ -545,7 +545,11 @@ impl CometaApp {
             None
         };
         let check_updates = check_updates && auto_connect.is_none();
-        let tracker = crate::minimap::Tracker::new(&settings);
+        let mut tracker_settings = settings.clone();
+        if opts.args.demo || opts.screenshot.is_some() {
+            tracker_settings.pilot_ip_location = false;
+        }
+        let tracker = crate::minimap::Tracker::new(&tracker_settings);
         let mut app = Self {
             controller: opts.controller,
             settings,
@@ -613,6 +617,7 @@ impl CometaApp {
                     "emision" => Some(menu::SettingsPage::Stream),
                     "vuelo" => Some(menu::SettingsPage::Flight),
                     "seguridad" => Some(menu::SettingsPage::Safety),
+                    "zonas" => Some(menu::SettingsPage::Zones),
                     "video" => Some(menu::SettingsPage::Video),
                     "practica" => Some(menu::SettingsPage::Practice),
                     "enlaces" => Some(menu::SettingsPage::Links),
@@ -3148,6 +3153,7 @@ impl CometaApp {
             tele.push_str("modo SEGURO (sin control de vuelo)\n");
         }
         tele.push_str(&format!("etapa: {:?}\n", s.stage));
+        let mut has_position = false;
         if let Some(osd) = &s.osd {
             tele.push_str(&format!(
                 "altitud {:.1} m · sats {} · vel H {:.1} m/s · V {:.1} m/s\n",
@@ -3157,6 +3163,7 @@ impl CometaApp {
                 cometa_core::telemetry::vertical_speed_ms(Some(osd)).unwrap_or(0.0),
             ));
             if osd.lat.abs() > 1e-6 {
+                has_position = true;
                 // 3 decimales ≈ 100 m: suficiente para que el asistente hable de
                 // «dónde estás» sin entregar la posición exacta (5 decimales ≈ 1 m)
                 // a un proveedor externo en cada pregunta.
@@ -3171,6 +3178,15 @@ impl CometaApp {
                     } else {
                         "apagados"
                     },
+                ));
+            }
+        }
+        if !has_position {
+            if let Some(loc) = crate::minimap::app_location(self) {
+                // Misma precisión (~100 m) aunque la fuente sea GPS, Windows o IP.
+                tele.push_str(&format!(
+                    "posición aprox. {:.3}, {:.3} (ubicación de la app, redondeada)\n",
+                    loc.lat, loc.lon
                 ));
             }
         }
@@ -6807,9 +6823,10 @@ pub(crate) mod interaction {
                 args: Args::default(),
                 settings: Settings {
                     check_updates: false,
-                    // Ningún puerto serie guardado ni ubicación de Windows en las pruebas.
+                    // Ningún puerto serie, Windows ni IP en las pruebas.
                     pilot_gnss_port: String::new(),
                     pilot_windows_location: false,
+                    pilot_ip_location: false,
                     ..Default::default()
                 },
                 controller: Controller::new(Arc::new(cometa_core::session::LogSink::new(&dir))),
@@ -7995,6 +8012,7 @@ pub(crate) mod interaction {
             detect: false,
             pilot_gnss_port: String::new(),
             pilot_windows_location: false,
+            pilot_ip_location: false,
             ..Default::default()
         };
         settings.save(&settings_path).unwrap();
@@ -8197,6 +8215,7 @@ pub(crate) mod interaction {
             geofence_alt_m: 55.0,
             pilot_gnss_port: String::new(),
             pilot_windows_location: false,
+            pilot_ip_location: false,
             ..Default::default()
         };
         cli_settings.save(&cli_settings_path).unwrap();
@@ -8746,6 +8765,7 @@ pub(crate) mod interaction {
                     detect: false,
                     pilot_gnss_port: String::new(),
                     pilot_windows_location: false,
+                    pilot_ip_location: false,
                     ..Default::default()
                 },
                 controller: Controller::new(Arc::new(cometa_core::session::LogSink::new(&dir))),
@@ -8816,6 +8836,7 @@ pub(crate) mod interaction {
                     detect: false,
                     pilot_gnss_port: String::new(),
                     pilot_windows_location: false,
+                    pilot_ip_location: false,
                     ..Default::default()
                 },
                 controller: Controller::new(Arc::new(cometa_core::session::LogSink::new(&dir))),

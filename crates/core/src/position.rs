@@ -1,8 +1,9 @@
 //! Where the pilot stands and where the drone was last seen.
 //!
 //! A USB GNSS receiver (NMEA 0183, RTK when the receiver has it) comes first;
-//! the Windows location service is an opt-in fallback. Positions stay on this
-//! device: they are only shown and written to the flights folder.
+//! the Windows location service and an internet (IP) lookup are optional
+//! fallbacks. Receiver and Windows positions stay on this device; the IP
+//! fallback asks a public geolocation service with the public IP.
 use crate::ports;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -19,6 +20,7 @@ use std::{
 pub enum Source {
     Receiver,
     Windows,
+    Internet,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -45,6 +47,7 @@ impl Fix {
         let mut parts = vec![match self.source {
             Source::Receiver => "Receptor GNSS",
             Source::Windows => "Ubicación de Windows",
+            Source::Internet => "Ubicación por internet (IP)",
         }
         .to_owned()];
         if self.source == Source::Receiver {
@@ -60,7 +63,9 @@ impl Fix {
             );
         }
         let sign = if self.reported { "±" } else { "≈±" };
-        parts.push(if self.accuracy_m < 1. {
+        parts.push(if self.accuracy_m >= 1000. {
+            format!("{sign}{:.0} km", self.accuracy_m / 1000.)
+        } else if self.accuracy_m < 1. {
             format!("{sign}{:.2} m", self.accuracy_m)
         } else {
             format!("{sign}{:.0} m", self.accuracy_m)
@@ -69,6 +74,15 @@ impl Fix {
             parts.push(format!("{n} sat"));
         }
         parts.join(" · ")
+    }
+    /// Receiver updates every second; Windows can cache; IP is a coarse last resort.
+    pub fn is_fresh(&self) -> bool {
+        let limit = match self.source {
+            Source::Receiver => Duration::from_secs(10),
+            Source::Windows => Duration::from_secs(180),
+            Source::Internet => Duration::from_secs(6 * 3600),
+        };
+        self.at.elapsed() < limit
     }
 }
 
@@ -216,26 +230,51 @@ fn probe_ports(list: &[serialport::SerialPortInfo], skip: &[String]) -> Vec<Stri
 
 #[derive(Default)]
 pub struct Pilot {
-    fix: Mutex<Option<Fix>>,
+    receiver: Mutex<Option<Fix>>,
+    windows: Mutex<Option<Fix>>,
+    internet: Mutex<Option<Fix>>,
     status: Mutex<String>,
     stop: AtomicBool,
 }
 
 impl Pilot {
     /// `port`: a chosen serial port, or empty to open known GNSS receivers only.
-    pub fn start(port: String, windows: bool) -> Arc<Self> {
+    pub fn start(port: String, windows: bool, internet: bool) -> Arc<Self> {
         let pilot = Arc::new(Self::default());
         let worker = pilot.clone();
         let spawned = std::thread::Builder::new()
             .name("pilot-position".into())
-            .spawn(move || worker.run(&port, windows));
+            .spawn(move || worker.run(&port));
         if let Err(e) = spawned {
             pilot.say(e.to_string());
         }
+        if windows || internet {
+            let fallback = pilot.clone();
+            let _ = std::thread::Builder::new()
+                .name("pilot-fallback".into())
+                .spawn(move || fallback.run_fallback(windows, internet));
+        }
         pilot
     }
+    /// Best fresh source: USB receiver, then the more accurate of Windows/IP.
     pub fn latest(&self) -> Option<Fix> {
-        *self.fix.lock().unwrap_or_else(|e| e.into_inner())
+        let get = |m: &Mutex<Option<Fix>>| {
+            m.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .filter(Fix::is_fresh)
+        };
+        if let Some(fix) = get(&self.receiver) {
+            return Some(fix);
+        }
+        match (get(&self.windows), get(&self.internet)) {
+            (Some(w), Some(i)) => Some(if i.accuracy_m + 1. < w.accuracy_m {
+                i
+            } else {
+                w
+            }),
+            (Some(f), None) | (None, Some(f)) => Some(f),
+            (None, None) => None,
+        }
     }
     pub fn status(&self) -> String {
         self.status
@@ -249,10 +288,58 @@ impl Pilot {
     fn say(&self, text: impl Into<String>) {
         *self.status.lock().unwrap_or_else(|e| e.into_inner()) = text.into();
     }
-    fn set(&self, fix: Fix) {
-        *self.fix.lock().unwrap_or_else(|e| e.into_inner()) = Some(fix);
+    fn set_at(&self, slot: &Mutex<Option<Fix>>, fix: Fix) {
+        *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(fix);
     }
-    fn run(&self, port: &str, windows: bool) {
+    fn set_receiver(&self, fix: Fix) {
+        self.set_at(&self.receiver, fix);
+    }
+    fn set_windows(&self, fix: Fix) {
+        self.set_at(&self.windows, fix);
+    }
+    fn set_internet(&self, fix: Fix) {
+        self.set_at(&self.internet, fix);
+    }
+    fn has_receiver(&self) -> bool {
+        self.receiver
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some_and(|f| f.is_fresh())
+    }
+    fn sleep(&self, total: Duration) {
+        let mut left = total;
+        while !self.stop.load(Relaxed) && !left.is_zero() {
+            let step = left.min(Duration::from_millis(100));
+            std::thread::sleep(step);
+            left = left.saturating_sub(step);
+        }
+    }
+    fn run_fallback(&self, windows: bool, internet: bool) {
+        let mut last_windows: Option<Instant> = None;
+        let mut last_ip: Option<Instant> = None;
+        while !self.stop.load(Relaxed) {
+            // The fast IP lookup goes first: it gives an approximate position
+            // while Windows (up to 8 s) is still answering.
+            if internet && last_ip.is_none_or(|t| t.elapsed() >= Duration::from_secs(600)) {
+                last_ip = Some(Instant::now());
+                match internet_fix() {
+                    Ok(fix) => self.set_internet(fix),
+                    Err(e) if !self.has_receiver() && self.latest().is_none() => self.say(e),
+                    Err(_) => {}
+                }
+            }
+            if windows && last_windows.is_none_or(|t| t.elapsed() >= Duration::from_secs(15)) {
+                last_windows = Some(Instant::now());
+                match windows_fix() {
+                    Ok(fix) => self.set_windows(fix),
+                    Err(e) if !self.has_receiver() && self.latest().is_none() => self.say(e),
+                    Err(_) => {}
+                }
+            }
+            self.sleep(Duration::from_secs(1));
+        }
+    }
+    fn run(&self, port: &str) {
         let mut silent_since: Option<Instant> = None;
         // Why the saved port rests: no NMEA, or the gate refused to open it.
         let mut rest_reason = String::from(NO_NMEA);
@@ -261,7 +348,7 @@ impl Pilot {
             let chosen = Some(port.to_owned()).filter(|p| !p.is_empty() && !resting);
             if let Some(name) = chosen.clone().or_else(|| receivers().into_iter().next()) {
                 self.say(format!("Receptor GNSS · {name}"));
-                if let Err(e) = self.stream(&name, windows) {
+                if let Err(e) = self.stream(&name) {
                     // Windows renumbers COM ports: a saved port that opens but never
                     // speaks NMEA, or that the gate refuses, may now be the radio or
                     // the flight controller. Leave it alone for a while and fall
@@ -275,36 +362,21 @@ impl Pilot {
                 }
             } else if resting {
                 self.say(format!("Receptor GNSS · {port} · {rest_reason}"));
-            } else if !windows {
+            } else if !self.has_receiver() {
                 self.say("Sin receptor GNSS");
             }
-            if windows && !self.stop.load(Relaxed) {
-                match windows_fix() {
-                    Ok(fix) => {
-                        self.set(fix);
-                        self.say("Ubicación de Windows");
-                    }
-                    Err(e) => self.say(e),
-                }
-            }
-            for _ in 0..20 {
-                if self.stop.load(Relaxed) {
-                    return;
-                }
-                std::thread::sleep(Duration::from_millis(100));
-            }
+            self.sleep(Duration::from_secs(2));
         }
     }
     /// Reads until the receiver goes silent, is unplugged or `stop` is set.
-    /// While it streams without a position, Windows location fills in if allowed.
-    fn stream(&self, port: &str, windows: bool) -> Result<(), String> {
+    fn stream(&self, port: &str) -> Result<(), String> {
         for baud in BAUDS {
             // A saved name is not a fresh choice: Windows renumbers COM ports.
             let mut dev = ports::abrir(port, baud, Duration::from_millis(300), false)?;
             let mut nmea = Nmea::default();
             let (mut buf, mut chunk) = (Vec::new(), [0u8; 512]);
             let (mut valid, mut synced) = (Instant::now(), false);
-            let (mut fixed, mut waiting, mut asked) = (Instant::now(), false, None::<Instant>);
+            let (mut fixed, mut waiting) = (Instant::now(), false);
             while !self.stop.load(Relaxed) {
                 match dev.read(&mut chunk) {
                     Ok(n) => buf.extend_from_slice(&chunk[..n]),
@@ -320,7 +392,7 @@ impl Pilot {
                         (valid, synced) = (Instant::now(), true);
                     }
                     if let Some(fix) = nmea.feed(text, Instant::now()) {
-                        self.set(fix);
+                        self.set_receiver(fix);
                         fixed = Instant::now();
                         if waiting {
                             waiting = false;
@@ -334,25 +406,9 @@ impl Pilot {
                 if valid.elapsed() > Duration::from_secs(if synced { 5 } else { 2 }) {
                     break;
                 }
-                if synced && fixed.elapsed() > NO_FIX_AFTER {
-                    if !windows && !waiting {
-                        self.say(format!("Receptor GNSS · {port} · {NO_FIX}"));
-                    }
+                if synced && fixed.elapsed() > NO_FIX_AFTER && !waiting {
+                    self.say(format!("Receptor GNSS · {port} · {NO_FIX}"));
                     waiting = true;
-                    if windows && asked.is_none_or(|t| t.elapsed() > Duration::from_secs(5)) {
-                        // Blocks up to 8 s; the serial driver buffers the receiver meanwhile.
-                        let answer = windows_fix();
-                        asked = Some(Instant::now());
-                        // Time spent waiting on Windows is not receiver silence.
-                        valid = Instant::now();
-                        match answer {
-                            Ok(fix) => {
-                                self.set(fix);
-                                self.say(format!("Ubicación de Windows · {port} · {NO_FIX}"));
-                            }
-                            Err(e) => self.say(format!("Receptor GNSS · {port} · {NO_FIX} · {e}")),
-                        }
-                    }
                 }
             }
             if synced || self.stop.load(Relaxed) {
@@ -361,6 +417,77 @@ impl Pilot {
         }
         Err(NO_NMEA.into())
     }
+}
+
+/// Public HTTPS IP geolocation; no account or key. Two providers for redundancy.
+fn internet_fix() -> Result<Fix, String> {
+    let rt = crate::runtime::io()?;
+    rt.block_on(async {
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(6))
+            .user_agent(concat!("Cometa/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .map_err(|e| e.to_string())?;
+        for (url, parse) in [
+            (
+                "https://ipwho.is/",
+                parse_ipwho as fn(&serde_json::Value) -> Option<(f64, f64)>,
+            ),
+            ("https://ipapi.co/json/", parse_ipapi),
+        ] {
+            let Ok(res) = client.get(url).send().await else {
+                continue;
+            };
+            if !res.status().is_success() {
+                continue;
+            }
+            let Ok(value) = res.json::<serde_json::Value>().await else {
+                continue;
+            };
+            if let Some((lat, lon)) = parse(&value) {
+                return Ok(Fix {
+                    lat,
+                    lon,
+                    alt_m: None,
+                    // City-level: coarse on purpose, never used for flight safety.
+                    accuracy_m: 5000.,
+                    reported: false,
+                    quality: 6,
+                    sats: None,
+                    source: Source::Internet,
+                    at: Instant::now(),
+                });
+            }
+        }
+        Err("Sin ubicación por internet (IP)".into())
+    })
+}
+
+fn parse_ipwho(v: &serde_json::Value) -> Option<(f64, f64)> {
+    if !v.get("success").and_then(|x| x.as_bool()).unwrap_or(true) {
+        return None;
+    }
+    if v.get("country_code").and_then(|x| x.as_str()) == Some("XX") {
+        return None;
+    }
+    let pair = (v.get("latitude")?.as_f64()?, v.get("longitude")?.as_f64()?);
+    valid_latlon(&pair).then_some(pair)
+}
+
+fn parse_ipapi(v: &serde_json::Value) -> Option<(f64, f64)> {
+    if v.get("error").is_some_and(|e| !e.is_null() && e != false) {
+        return None;
+    }
+    Some((v.get("latitude")?.as_f64()?, v.get("longitude")?.as_f64()?)).filter(valid_latlon)
+}
+
+fn valid_latlon(pair: &(f64, f64)) -> bool {
+    let (lat, lon) = *pair;
+    lat.is_finite()
+        && lon.is_finite()
+        && (-90.0..=90.0).contains(&lat)
+        && (-180.0..=180.0).contains(&lon)
+        && (lat != 0.0 || lon != 0.0)
 }
 
 #[cfg(windows)]
@@ -671,6 +798,63 @@ mod tests {
         assert!(lines[2].starts_with(
             "2026-12-13T09:00:00+01:00,40.4170000,-3.7038000,12.4,275,,62,14,40.4172000"
         ));
+    }
+
+    #[test]
+    fn internet_providers_parse_and_reject_bad_payloads() {
+        let who: serde_json::Value =
+            serde_json::from_str(r#"{"success":true,"latitude":40.4168,"longitude":-3.7038}"#)
+                .unwrap();
+        assert_eq!(parse_ipwho(&who), Some((40.4168, -3.7038)));
+        let bad: serde_json::Value = serde_json::from_str(r#"{"success":false}"#).unwrap();
+        assert_eq!(parse_ipwho(&bad), None);
+        let api: serde_json::Value =
+            serde_json::from_str(r#"{"latitude":41.3874,"longitude":2.1686,"city":"Barcelona"}"#)
+                .unwrap();
+        assert_eq!(parse_ipapi(&api), Some((41.3874, 2.1686)));
+        let err: serde_json::Value =
+            serde_json::from_str(r#"{"error":true,"latitude":0}"#).unwrap();
+        assert_eq!(parse_ipapi(&err), None);
+        assert!(!valid_latlon(&(95., 0.)));
+        assert!(!valid_latlon(&(0., 0.)));
+    }
+
+    #[test]
+    fn internet_fix_is_coarse_and_selected_as_last_resort() {
+        let now = Instant::now();
+        let make = |source, accuracy_m| Fix {
+            lat: 40.,
+            lon: -3.,
+            alt_m: None,
+            accuracy_m,
+            reported: false,
+            quality: 6,
+            sats: None,
+            source,
+            at: now,
+        };
+        let ip = make(Source::Internet, 5000.);
+        assert!(ip.is_fresh());
+        assert!(ip.label().contains("internet") && ip.label().contains("5 km"));
+        let pilot = Pilot::default();
+        pilot.set_internet(ip);
+        assert_eq!(pilot.latest().map(|f| f.source), Some(Source::Internet));
+        // A lower-accuracy-m number wins: Windows over IP.
+        pilot.set_windows(make(Source::Windows, 35.));
+        assert_eq!(pilot.latest().map(|f| f.source), Some(Source::Windows));
+        // The USB receiver always wins over both fallbacks.
+        pilot.set_receiver(make(Source::Receiver, 2.));
+        assert_eq!(pilot.latest().map(|f| f.source), Some(Source::Receiver));
+    }
+
+    #[test]
+    #[ignore = "consulta real de IP"]
+    fn internet_fix_real_returns_coarse_fix() {
+        let fix = internet_fix().expect("ubicación por IP");
+        assert_eq!(fix.source, Source::Internet);
+        assert!(fix.accuracy_m >= 1000.);
+        assert!(fix.is_fresh());
+        println!("{}", fix.label());
     }
 
     #[test]

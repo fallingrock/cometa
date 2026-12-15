@@ -62,7 +62,11 @@ impl Tracker {
     pub fn new(s: &Settings) -> Self {
         let dir = cred::flights_dir();
         Self {
-            pilot: Pilot::start(s.pilot_gnss_port.clone(), s.pilot_windows_location),
+            pilot: Pilot::start(
+                s.pilot_gnss_port.clone(),
+                s.pilot_windows_location,
+                s.pilot_ip_location,
+            ),
             beacon: Beacon::new(dir.clone()),
             seen: None,
             previous: position::last_seen(&dir),
@@ -76,12 +80,14 @@ impl Tracker {
     }
     fn restart(&mut self, s: &Settings) {
         self.pilot.stop();
-        self.pilot = Pilot::start(s.pilot_gnss_port.clone(), s.pilot_windows_location);
+        self.pilot = Pilot::start(
+            s.pilot_gnss_port.clone(),
+            s.pilot_windows_location,
+            s.pilot_ip_location,
+        );
     }
     pub fn pilot_fix(&self) -> Option<Fix> {
-        self.pilot
-            .latest()
-            .filter(|f| f.at.elapsed() < Duration::from_secs(10))
+        self.pilot.latest().filter(Fix::is_fresh)
     }
     /// Renders twice the visible span, so the map only redraws when the drone
     /// leaves the middle of the texture or the scale changes.
@@ -165,6 +171,67 @@ fn pilot_point(app: &CometaApp) -> Option<Point> {
         return home(&app.snapshot).map(|[lat, lon]| [lat - 4e-5, lon - 4e-5]);
     }
     app.tracker.pilot_fix().map(|f| f.point())
+}
+
+/// Unified app location for the map and services: pilot source first, then
+/// the drone fix, the home point and the last known positions.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AppLocation {
+    pub lat: f64,
+    pub lon: f64,
+    pub accuracy_m: f64,
+    pub label: String,
+}
+
+pub fn app_location(app: &CometaApp) -> Option<AppLocation> {
+    if app.demo.is_some() {
+        // Never center the simulator on the real pilot.
+        if let Some([lat, lon]) = app.demo.as_ref().and_then(|d| d.virtual_pilot()) {
+            return Some(AppLocation {
+                lat,
+                lon,
+                accuracy_m: 5.,
+                label: "Piloto virtual".into(),
+            });
+        }
+    } else if let Some(f) = app.tracker.pilot_fix() {
+        return Some(AppLocation {
+            lat: f.lat,
+            lon: f.lon,
+            accuracy_m: f.accuracy_m,
+            label: f.label(),
+        });
+    }
+    if let Some([lat, lon]) = crate::record::fix(&app.snapshot) {
+        return Some(AppLocation {
+            lat,
+            lon,
+            accuracy_m: 10.,
+            label: "Dron".into(),
+        });
+    }
+    if let Some([lat, lon]) = home(&app.snapshot) {
+        return Some(AppLocation {
+            lat,
+            lon,
+            accuracy_m: 30.,
+            label: "Despegue".into(),
+        });
+    }
+    if let Some((s, _)) = &app.tracker.seen {
+        return Some(AppLocation {
+            lat: s.lat,
+            lon: s.lon,
+            accuracy_m: 50.,
+            label: "Última posición del dron".into(),
+        });
+    }
+    app.tracker.previous.as_ref().map(|s| AppLocation {
+        lat: s.lat,
+        lon: s.lon,
+        accuracy_m: 50.,
+        label: "Última posición del dron".into(),
+    })
 }
 
 pub fn distance(m: f64) -> String {
@@ -587,6 +654,15 @@ pub fn settings(app: &mut CometaApp, ui: &mut Ui) {
             app.edit_settings(|s| s.pilot_windows_location = v);
             app.tracker.restart(&app.settings);
         }
+        if let Some(v) = widgets::switch(
+            ui,
+            "Usar ubicación por internet (IP)",
+            "Respaldo aproximado (ciudad) si no hay GPS ni Windows. Consulta tu IP a un servicio externo.",
+            app.settings.pilot_ip_location,
+        ) {
+            app.edit_settings(|s| s.pilot_ip_location = v);
+            app.tracker.restart(&app.settings);
+        }
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().interact_size.y = CONTROL_H_SM;
             let port = app.settings.pilot_gnss_port.clone();
@@ -634,7 +710,9 @@ pub fn settings(app: &mut CometaApp, ui: &mut Ui) {
             }
         });
         ui.label(
-            egui::RichText::new(t(if app.settings.pilot_windows_location {
+            egui::RichText::new(t(if app.settings.pilot_ip_location {
+                "Un receptor RTK da centímetros; uno normal, de 1 a 3 m. La ubicación por internet es aproximada (ciudad) y consulta tu IP a un servicio externo."
+            } else if app.settings.pilot_windows_location {
                 "Un receptor RTK da centímetros; uno normal, de 1 a 3 m. Cometa no envía la posición, pero Windows puede consultar su servicio de ubicación."
             } else {
                 "Un receptor RTK da centímetros; uno normal, de 1 a 3 m. Tu ubicación se guarda en este equipo y no se envía."
@@ -717,7 +795,7 @@ mod tests {
         // A temp dir so the test beacon never touches the real config.
         let dir = std::env::temp_dir().join(format!("cometa-minimap-{}", std::process::id()));
         Tracker {
-            pilot: Pilot::start(String::new(), false),
+            pilot: Pilot::start(String::new(), false, false),
             beacon: Beacon::new(dir),
             seen: None,
             previous: None,

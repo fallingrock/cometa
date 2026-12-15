@@ -252,6 +252,7 @@ pub enum SettingsPage {
     #[default]
     Flight,
     Safety,
+    Zones,
     Video,
     Practice,
     Links,
@@ -261,9 +262,10 @@ pub enum SettingsPage {
 }
 
 impl SettingsPage {
-    const PAGES: [(&'static str, Option<Self>); 9] = [
+    const PAGES: [(&'static str, Option<Self>); 10] = [
         ("Vuelo", Some(Self::Flight)),
         ("Seguridad", Some(Self::Safety)),
+        ("Zonas UAS", Some(Self::Zones)),
         ("Vídeo", Some(Self::Video)),
         ("Práctica", Some(Self::Practice)),
         ("Enlaces", Some(Self::Links)),
@@ -885,6 +887,11 @@ const SETTINGS: &[SettingsGroup] = &[
         SettingsPage::Safety,
         "posición piloto gps gnss receptor rtk ubicación windows minimapa mapa última posición dron perdido coordenadas",
         |app,ui| panel(ui,|ui|crate::minimap::settings(app,ui)),
+    ),
+    (
+        SettingsPage::Zones,
+        "zonas uas enaire drones aero urbano infraestructuras aeropuerto mapa capas restricciones geocerca",
+        |app, ui| crate::enaire::settings(app, ui),
     ),
     (
         SettingsPage::Video,
