@@ -2,6 +2,22 @@
 
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.3.0.
 
+## [1.3.1-alpha.1] — Unreleased
+
+### Unreleased development build
+
+- **Manual keyboard control.** Fixes navigation/focus leaks, stale key input, pending neutral retries and takeoff revalidation after conditions change. F3 now separates input, local send and sound requests, and the cockpit, viewer and footer distinguish a rejected send from a local one.
+- **Autopilot local rehearsal.** F10 rehearses Follow, Watch and Search with a virtual pilot, manual interruption and F4 replay. Search areas can be edited in F4 as 24 rectangles or polygons from 3 to 8 vertices; replay separates completed strips from transit links. Vision settings no longer alter piloting settings.
+- **Vision and sessions.** Frozen frames cannot repeat sightings, overlapping subjects keep separate counts, and saved photos confirm the write. MAVLink sessions are isolated per vehicle and validate UDP transfers.
+- **macOS packaging.** Distribution and upgrade rehearsal share the FFmpeg 9.1 recipe pinned to macOS 14.0. No public release has been published for this version yet.
+
+### Compilación de desarrollo sin publicar
+
+- **Control manual por teclado.** Corrige fugas de foco y menú, entradas de teclado caducadas, reintentos neutros pendientes y la revalidación del despegue cuando cambian las condiciones. F3 separa la entrada, el envío local y las solicitudes de sonido; la cabina, el visor y el pie distinguen un envío rechazado de uno local.
+- **Ensayo local de Autopilot.** F10 ensaya Sígueme, Vigilar y Buscar con piloto virtual, interrupción manual y repetición en F4. Las zonas de búsqueda se editan en F4 como 24 rectángulos o polígonos de 3 a 8 vértices; la repetición separa las franjas completas de los enlaces. Los ajustes de Visión ya no cambian los de pilotaje.
+- **Visión y sesiones.** Una imagen congelada no repite avistamientos, los sujetos solapados conservan su recuento y las fotos confirman la escritura. Las sesiones MAVLink están aisladas por vehículo y validan las transferencias UDP.
+- **Empaquetado macOS.** La distribución y el ensayo de actualización comparten la receta de FFmpeg 9.1 fijada a macOS 14.0. Todavía no se ha publicado ninguna versión de esta compilación.
+
 ## [1.3.0] — 2026-12-15
 
 ### Pinch to zoom and a bigger model store
