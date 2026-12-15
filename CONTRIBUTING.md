@@ -184,6 +184,17 @@ Los pesos de modelos no se suben al repositorio (solo se versiona `models/manife
 
 El ZIP y el instalador de Windows contienen FFmpeg y ONNX Runtime para CPU. Los modelos se descargan a petición. El actualizador integrado solo sustituye `cometa.exe` y está bloqueado mientras el dron está conectado. Si las bibliotecas anteriores no sirven, detén la publicación hasta ofrecer una migración compatible.
 
+### Distribución para Mac
+
+Usa un Mac con Apple Silicon, Xcode completo con la cuenta del equipo iniciada, una identidad **Developer ID Application** válida y las herramientas de [compilación local](docs/macos.md#compilar-desde-el-código-fuente). Revisa la etiqueta antes de compilar. Selecciona la huella de 40 caracteres de la identidad en `security find-identity -v -p codesigning` y asígnala a `COMETA_SIGN_IDENTITY` en la sesión local. Mantén las claves privadas en el llavero.
+
+1. Ejecuta `bash scripts/macos/distribute.sh archive vX.Y.Z`. El proceso compila la etiqueta con FFmpeg 9.1 para macOS 14, añade sus fuentes y licencias, firma los componentes y prueba la app en un perfil temporal.
+2. Revisa `target/distribution/vX.Y.Z/Cometa.xcarchive`. Ejecuta `bash scripts/macos/distribute.sh submit vX.Y.Z` para enviarlo a notarización mediante Xcode.
+3. Ejecuta `bash scripts/macos/distribute.sh package vX.Y.Z`. Si Apple sigue procesando el envío, conserva el archivo y repite solo este paso cuando termine. El script comprueba el justificante de Apple, Gatekeeper y el autodiagnóstico de la copia extraída.
+4. Añade únicamente `Cometa-macOS-arm64.zip` y su `.sha256` al borrador, fuera de la carpeta de verificación de Windows. Comprueba la descarga, sustituye los enlaces de Mac en los README, las guías y la web, y actualiza las notas del lanzamiento.
+
+### Paquete de Windows
+
 Desde la 1.1.1, para generar `Cometa-Setup-x64.exe` tras preparar el ZIP, ejecuta `python scripts/windows-portable.py --build-installer "RUTA\ISCC.exe"` en Windows. El flujo fija la descarga y el SHA-256 de [Inno Setup 7.1.1 x64](https://github.com/microsoft/winget-pkgs/blob/master/manifests/j/JRSoftware/InnoSetup/7/7.1.1/JRSoftware.InnoSetup.7.installer.yaml). El instalador usa `%LOCALAPPDATA%\Programs\Cometa` y crea el acceso en Inicio para el usuario actual. Reserva `--test-installer` para el ejecutor desechable de Actions, donde se comprueban también el registro y la conservación de archivos de usuario. Las firmas Ed25519 de las sumas son independientes de Authenticode.
 
 ### Ensayar una actualización antes de firmarla

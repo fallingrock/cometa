@@ -1,6 +1,17 @@
 /target
 **/*.rs.bk
 .DS_Store
+# Material de firma y paquetes de distribución de macOS.
+*.certSigningRequest
+*.cer
+*.p8
+*.p12
+*.pfx
+*.keychain-db
+*.xcarchive/
+*.dmg
+Cometa-macOS-*.zip
+Cometa-macOS-*.zip.sha256
 **/__pycache__/
 *.pyc
 
