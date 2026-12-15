@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Manual de Cometa | Windows x64 · Apple Silicon</title>
+  <title>Manual de Cometa Grafito | Windows x64 · Apple Silicon</title>
   <meta name="description" content="Instala la aplicación, prueba el simulador y sigue un vuelo de ejemplo desde las gráficas hasta el mapa. Puedes hacerlo todo sin dron.">
   <link rel="canonical" href="https://josete734.github.io/cometa/es/manual/">
   <link rel="alternate" hreflang="en" href="https://josete734.github.io/cometa/manual/">
@@ -16,7 +16,7 @@
 <body>
   <a class="skip" href="#chapters">Saltar a las instrucciones</a>
   <header class="site-header frame">
-    <a class="brand" href="/cometa/es/"><img src="/cometa/icon.png" width="30" height="30" alt="">Cometa</a>
+    <a class="brand" href="/cometa/es/"><img src="/cometa/cometa.svg" width="142" height="39" alt="Cometa"></a>
     <nav aria-label="Navegación principal">
       <a href="#contents">Índice</a>
       <a href="/cometa/es/#compatibility">Compatibilidad</a>
@@ -28,7 +28,7 @@
   <main class="frame">
     <div class="cover">
       <div>
-        <p class="edition">Versión 1.1.1</p>
+        <p class="edition">Versión 1.2.0 · Grafito</p>
         <h1>Manual de Cometa</h1>
         <p class="lead">Instala la aplicación, prueba el simulador y sigue un vuelo de ejemplo desde las gráficas hasta el mapa. Puedes hacerlo todo sin dron.</p>
         <div class="actions">
@@ -37,8 +37,8 @@
         </div>
       </div>
       <figure>
-        <a href="/cometa/img/readme/simulator-es.webp"><img src="/cometa/img/readme/simulator-es.webp" width="2560" height="1520" fetchpriority="high" alt="Vista del simulador sobre un camino entre encinas"></a>
-        <figcaption class="media-caption">Vuelo de práctica · Abre la imagen a tamaño completo</figcaption>
+        <a href="/cometa/img/grafito/cabina.webp"><img src="/cometa/img/grafito/cabina.webp" width="1280" height="800" fetchpriority="high" alt="Simulador de Grafito con los controles de vuelo y cámara a ambos lados del vídeo"></a>
+        <figcaption class="media-caption">Vuelo de práctica · PNOA / MDT05 · IGN/CNIG · CC BY 4.0 scne.es</figcaption>
       </figure>
     </div>
 
@@ -60,6 +60,8 @@
           <li><a href="#controller">Mando <kbd>F5</kbd></a></li>
           <li><a href="#assistant">Asistente <kbd>F6</kbd></a></li>
           <li><a href="#settings">Ajustes y actualizaciones <kbd>F7</kbd></a></li>
+          <li><a href="#autopilot">Autopilot simulado <kbd>F10</kbd></a></li>
+          <li><a href="#stream">Ensayo de emisión <kbd>Mayús + E</kbd></a></li>
           <li><a href="#help">Resolver problemas</a></li>
         </ul>
       </nav>
@@ -69,15 +71,15 @@
           <h2 id="install-heading">Instalación</h2>
           <h3>Windows x64</h3>
           <ol>
-            <li>Descarga <a href="https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe">Cometa-Setup-x64.exe</a>. Si tienes Cometa abierto, ciérralo.</li>
+            <li>Descarga <a href="https://github.com/josete734/cometa/releases/download/v1.2.0/Cometa-Setup-x64.exe">Cometa-Setup-x64.exe</a>. Si tienes Cometa abierto, ciérralo.</li>
             <li>Ejecuta el instalador. Guardará la aplicación y sus bibliotecas en <code>%LOCALAPPDATA%\Programs\Cometa</code> para tu cuenta. Si falta <a href="https://aka.ms/vc14/vc_redist.x64.exe">Microsoft Visual C++ x64</a>, te pedirá permiso para descargarlo de Microsoft. Windows puede solicitar autorización de administrador para instalar ese componente.</li>
             <li>Abre <strong>Cometa</strong> desde Inicio. Para quitar la aplicación, usa <strong>Aplicaciones instaladas</strong> en Windows. Tus ajustes, modelos y vuelos se conservan.</li>
           </ol>
-          <p><strong>¿Prefieres una copia portátil?</strong> Descarga <a href="https://github.com/josete734/cometa/releases/latest/download/Cometa-Windows-x64.zip">Cometa-Windows-x64.zip</a>, extrae todo el contenido en una carpeta nueva donde puedas escribir y abre <code>cometa.exe</code> desde allí. Deja las DLL a su lado. El EXE suelto de la página de descargas sirve para el actualizador.</p>
+          <p><strong>¿Prefieres una copia portátil?</strong> Descarga <a href="https://github.com/josete734/cometa/releases/download/v1.2.0/Cometa-Windows-x64.zip">Cometa-Windows-x64.zip</a>, extrae todo el contenido en una carpeta nueva donde puedas escribir y abre <code>cometa.exe</code> desde allí. Deja las DLL a su lado. El EXE suelto de la página de descargas sirve para el actualizador.</p>
           <h3>Mac con Apple Silicon</h3>
           <p>Necesitas <strong>macOS 14 o posterior</strong>. La app está firmada con Developer ID y Apple la ha notarizado. No necesitas Rust ni Homebrew.</p>
           <ol>
-            <li>Descarga <a href="https://github.com/josete734/cometa/releases/download/v1.1.1/Cometa-macOS-arm64.zip">Cometa-macOS-arm64.zip</a>. Si el ZIP no se descomprime solo, haz doble clic en él en Finder.</li>
+            <li>Descarga <a href="https://github.com/josete734/cometa/releases/download/v1.2.0/Cometa-macOS-arm64.zip">Cometa-macOS-arm64.zip</a>. Si el ZIP no se descomprime solo, haz doble clic en él en Finder.</li>
             <li>Si vas a actualizar, cierra Cometa y sustituye la app en la misma carpeta. Para instalarla por primera vez, arrastra <code>Cometa.app</code> a <strong>Aplicaciones</strong> o a <code>~/Applications</code> para instalarla solo para tu usuario.</li>
             <li>Abre Cometa desde la carpeta que hayas elegido.</li>
           </ol>
@@ -94,6 +96,7 @@
             <li>Pulsa <kbd>Esc</kbd> para cerrar el diálogo abierto y después pausar. Puedes reiniciar, ver ejemplos de visión o elegir <strong>Salir de la demo</strong>. También puedes salir con <kbd>F9</kbd>.</li>
           </ol>
           <p>Durante la demo, entra en <strong>F7 → Práctica</strong> para cambiar el perfil del simulador, el ángulo de cámara o la calidad gráfica. <strong>Volver al claro</strong> te devuelve al inicio. Los cambios de práctica duran esta sesión.</p>
+          <p>Pulsa el reloj de vuelo para abrir el registro y el nombre de la fuente para consultar la conexión. El menú superior derecho abre todas las secciones. Encontrarás la ayuda en <strong>F7 → Atajos</strong> y <strong>F7 → Sistema</strong>.</p>
           <p class="note"><strong>Cómo encontrar un panel.</strong> Abre el menú con <kbd>M</kbd> o usa las teclas de función indicadas más abajo. En algunos Mac tendrás que mantener pulsada <kbd>Fn</kbd> al usarlas.</p>
           <a class="return" href="#contents">Volver al índice ↑</a>
         </section>
@@ -114,7 +117,7 @@
           <h2 id="vision-heading">Visión y modelos <kbd>F2</kbd></h2>
           <p>Cometa arranca con la detección apagada y sin pesos instalados. Abre <strong>Visión → Tienda de modelos</strong>. El catálogo ofrece <strong>15 pesos descargables</strong> en cinco familias y tres modelos ONNX para importar.</p>
           <ol>
-            <li>Elige <strong>YOLO26n · RGB</strong> para una primera prueba de unos 5 MB. <strong>Este equipo</strong> estima cómo funcionará cada tamaño. Puedes probar otro.</li>
+            <li>Pulsa <strong>Ver opciones</strong> en la ficha de YOLO26. Elige <strong>YOLO26n · RGB</strong> para una primera prueba de unos 5 MB. <strong>Este equipo</strong> estima cómo funcionará cada tamaño. Puedes probar otro.</li>
             <li>Pulsa <strong>Descargar</strong>. Cometa consulta la última revisión publicada en Hugging Face y comprueba su tamaño y SHA-256. Si desconoce la revisión, la prueba antes de guardarla.</li>
             <li>Comprueba <strong>Instalados</strong>, pulsa <strong>Probar</strong> y elige <strong>Usar en directo</strong> para un detector. En la demo, compara el capítulo de fauna antes y después de activar la detección.</li>
           </ol>
@@ -134,14 +137,15 @@
           <h2 id="player-heading">Misiones y reproductor <kbd>F4</kbd></h2>
           <h3>Lee un vuelo en el instante 03:14</h3>
           <ol>
-            <li><a href="/cometa/examples/oaks.csv" download>Descarga el registro de ejemplo</a>. Abre <strong>Misiones → Gráficas → Abrir CSV</strong> y elige <code>oaks.csv</code>.</li>
-            <li>Selecciona el pico de <strong>03:14</strong>. La altitud simulada es de 26,8 m, queda un 74 % de batería y la última muestra de telemetría tiene 74 ms de antigüedad. La latencia del vídeo se mide por separado.</li>
-            <li>Abre <strong>Mapa</strong> para localizar esa lectura. El ejemplo solo contiene telemetría. En <strong>Reproductor</strong>, pulsa <strong>Reproducir</strong> para seguir las tres curvas junto a las lecturas.</li>
+            <li><a href="/cometa/examples/oaks.csv" download>Descarga el registro de ejemplo</a>. Abre <strong>Misiones → Historial → Abrir CSV</strong> y elige <code>oaks.csv</code>.</li>
+            <li>Elige <strong>Ver gráficas</strong> y selecciona el pico de <strong>03:14</strong>. La altitud simulada es de 26,8 m, queda un 74 % de batería y la última muestra de telemetría tiene 74 ms de antigüedad. La latencia del vídeo se mide por separado.</li>
+            <li>Pulsa <strong>Ver tabla</strong> para consultar la muestra seleccionada y abre <strong>Mapa</strong> para localizarla. El CSV carece de vídeo, así que <strong>Reproductor</strong> muestra la ruta junto a las lecturas.</li>
           </ol>
           <figure>
-            <a href="/cometa/img/readme/charts-es.webp"><img src="/cometa/img/readme/charts-es.webp" width="2440" height="1384" loading="lazy" decoding="async" alt="Altitud, batería y antigüedad de la telemetría en 03:14"></a>
+            <a href="/cometa/img/grafito/charts.webp"><img src="/cometa/img/grafito/charts.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Altitud, batería y antigüedad de la telemetría en 03:14"></a>
             <figcaption class="media-caption">Ejemplo de vuelo · 273 lecturas en 4 minutos y 32 segundos</figcaption>
           </figure>
+          <p>En la <a href="/cometa/es/campo/">demo de campo del Baix Camp</a> puedes seguir otro vuelo simulado en un vídeo de 40 segundos con el mapa sincronizado.</p>
           <h3>Revisar una grabación</h3>
           <p>Termina primero la sesión en directo. Elige un vuelo en <strong>Historial</strong> y abre <strong>Reproductor</strong>. Alterna entre <strong>Limpia</strong> y <strong>HUD</strong> cuando tengas las dos pistas. <strong>Ampliar vídeo</strong> oculta la columna lateral. <strong>Detalles</strong> vuelve a mostrarla.</p>
           <p>Selecciona <strong>Ir a</strong> y escribe <code>00:11.125</code> para consultar un instante desde el inicio de la sesión. Usa la <strong>Cronología</strong> para localizar huecos. Conserva juntos el CSV, las carpetas <code>video-*</code> y su <code>timeline.jsonl</code>.</p>
@@ -153,12 +157,14 @@
           <h2 id="map-heading">Mapas y GPS <kbd>F4</kbd></h2>
           <p>Elige un instante en <strong>Reproductor</strong> o <strong>Gráficas</strong> y abre <strong>Mapa</strong>. Las tres vistas comparten la selección de tiempo. El mapa muestra una marca si hay una posición válida y reciente para esa lectura. Vuelve a cualquiera de las dos vistas para cambiar el instante.</p>
           <p>Antes de salir sin conexión, encuadra la zona y elige <strong>Preparar mapas sin conexión</strong>. Selecciona <strong>España completa</strong> o la <strong>Zona visible</strong> en cualquier parte del mundo. Calcula el tamaño, comprueba el espacio libre y descarga. España completa llega al zoom 12. Las zonas más pequeñas pueden llegar al 15.</p>
+          <h3>Comparar capas y planificar una ruta</h3>
+          <p>Abre el Estudio de mapas con <kbd>Mayús</kbd> + <kbd>M</kbd>. Elige <strong>Explorar → El Encinar · Simulador</strong> para usar la zona incluida sin conexión. En <strong>Comparar</strong>, elige las dos capas y arrastra el separador. Con el separador enfocado puedes moverlo con las flechas y centrarlo con <kbd>Intro</kbd>.</p>
+          <p>En <strong>Planificar</strong>, selecciona un punto para localizarlo en el perfil. Elige <strong>Guardar copia</strong> para conservar el original. El perfil del simulador ilustra la ruta y carece de validez para comprobar la altura libre. Pulsa <kbd>Esc</kbd> para volver.</p>
           <figure>
-            <a href="/cometa/img/readme/map-studio-es.webp"><img src="/cometa/img/readme/map-studio-es.webp" width="2640" height="1560" loading="lazy" decoding="async" alt="Estudio de mapas con una ruta sobre el encinar"></a>
-            <figcaption class="media-caption">Estudio de mapas · Ruta simulada · PNOA © IGN / CNIG · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · scne.es</figcaption>
+            <a href="/cometa/img/grafito/map-plan.webp"><img src="/cometa/img/grafito/map-plan.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Estudio de mapas con una ruta sobre el encinar"></a>
+            <figcaption class="media-caption">Estudio de mapas · Ruta simulada · PNOA / MDT05 © IGN / CNIG · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · scne.es</figcaption>
           </figure>
-          <p>Usa <kbd>Mayús</kbd> + <kbd>M</kbd> para abrir el Estudio de mapas. Compara capas, consulta el relieve y guarda un plan. El detalle de la imagen y los datos de elevación dependen de la cobertura.</p>
-          <p>En <strong>F7 → Seguridad → Posición del piloto</strong>, comprueba el receptor GNSS o la ubicación opcional de Windows. En el visor, el minimapa distingue tu posición, la del dron y el origen cuando están disponibles. Tu posición no sustituye al GPS del dron. Una marca ámbar puede indicar la última posición conocida. Comprueba su antigüedad.</p>
+          <p>En <strong>F7 → Seguridad → Posición del piloto</strong>, comprueba el receptor GNSS o la ubicación opcional de Windows. En el visor, el minimapa distingue tu posición, la del dron y el origen cuando están disponibles. Tu posición no sustituye al GPS del dron. Si pierdes la señal, comprueba la antigüedad de la última posición conocida.</p>
           <p>Si el dron tiene GPS, Cometa guarda su posición en <code>ultima-posicion.json</code> dentro de la carpeta de vuelos aproximadamente cada segundo. Tras perder el enlace, esa posición es histórica. La demo conserva el archivo intacto. El retorno automático depende de un punto de origen confirmado y una posición fiable.</p>
           <a class="return" href="#contents">Volver al índice ↑</a>
         </section>
@@ -185,6 +191,37 @@
           <h3>Idioma y actualizaciones</h3>
           <p>Cometa sigue el idioma del sistema. Cámbialo al pie del menú o en <strong>Sistema → Idioma</strong>. Elige <strong>Sistema</strong> para volver al idioma del equipo.</p>
           <p>Si activas <strong>Buscar al arrancar</strong>, Cometa puede avisarte de una nueva versión estable. Para ignorarla, elige <strong>Omitir esta versión</strong>. Para actualizar, termina la sesión y desconecta el equipo primero. En Windows pulsa <strong>Descargar e instalar</strong>. Cometa verifica la firma antes de sustituir el EXE. Reinicia cuando quieras. En Mac, la actualización es manual. Descarga el ZIP para Mac de la nueva versión en <a href="https://github.com/josete734/cometa/releases">GitHub</a>. Cierra Cometa, descomprime el ZIP y sustituye <code>Cometa.app</code> en la misma carpeta.</p>
+          <a class="return" href="#contents">Volver al índice ↑</a>
+        </section>
+
+        <section id="autopilot" aria-labelledby="autopilot-heading">
+          <h2 id="autopilot-heading">Autopilot simulado <kbd>F10</kbd></h2>
+          <p class="note">Este ejercicio local utiliza un ejemplo fijo. El piloto conserva el control manual del DJI Neo. Autopilot no envía órdenes, activa el micrófono ni ejecuta detecciones.</p>
+          <ol>
+            <li>En <strong>Misión</strong>, elige qué contar. Explora <strong>Voz y lenguaje</strong>, <strong>Visión y seguimiento</strong>, <strong>Memoria</strong> y <strong>Límites</strong>.</li>
+            <li>Pulsa <strong>Aplicar cambios</strong> o <strong>Restablecer</strong> en la pestaña actual. Los ajustes del ejemplo se conservan hasta que cierres Cometa.</li>
+            <li>Abre <strong>Revisar el cruce de ejemplo</strong> en Misión o Memoria. Compara el coche 20 con la furgoneta 07. El ejemplo siempre cuenta el coche y descarta la furgoneta, independientemente de los ajustes.</li>
+          </ol>
+          <figure>
+            <a href="/cometa/img/grafito/autopilot.webp"><img src="/cometa/img/grafito/autopilot.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Cruce de ejemplo con un coche y una furgoneta junto a los ajustes de Misión"></a>
+            <figcaption class="media-caption">Simulación de Autopilot · Ejemplo fijo, fotograma 57</figcaption>
+          </figure>
+          <a class="return" href="#contents">Volver al índice ↑</a>
+        </section>
+
+        <section id="stream" aria-labelledby="stream-heading">
+          <h2 id="stream-heading">Ensayar una emisión RTMP o RTMPS</h2>
+          <p class="note">Usa solo datos ficticios. Cometa comprueba el formato en local. No contacta con un servidor ni envía vídeo. REC controla la grabación local por separado.</p>
+          <ol>
+            <li>Inicia el simulador con <kbd>F9</kbd>. Abre <strong>Ajustes → Emisión</strong> o pulsa <kbd>Mayús</kbd> + <kbd>E</kbd> en la cabina.</li>
+            <li>Pulsa <strong>Usar ejemplo</strong> o escribe un servidor ficticio como <code>rtmps://directo.example/live</code>. Introduce una clave de prueba en el campo separado. Solo se admiten dominios terminados en <code>.example</code>.</li>
+            <li>Elige <strong>Solo cámara</strong> o <strong>Con indicadores</strong>, la resolución y la tasa de bits. Pulsa <strong>Probar conexión</strong> para comprobar el formulario. Revisa los ajustes antes de pulsar <strong>Iniciar emisión</strong>.</li>
+            <li>Prueba <strong>Simular corte</strong> y <strong>Reconectar</strong>. Para terminar, pulsa <strong>Detener emisión</strong> y confirma. Si quieres seguir ensayando, pulsa <kbd>Esc</kbd> para cancelar la confirmación.</li>
+          </ol>
+          <figure>
+            <a href="/cometa/img/grafito/emision.webp"><img src="/cometa/img/grafito/emision.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Configuración de RTMPS simulado con servidor de ejemplo, clave oculta y vista previa de la cámara"></a>
+            <figcaption class="media-caption">Ensayo de emisión · Imagen de ejemplo · Sin conexión a un servidor</figcaption>
+          </figure>
           <a class="return" href="#contents">Volver al índice ↑</a>
         </section>
 
@@ -231,7 +268,14 @@
     search.addEventListener('input', filter);
     filter();
     const locale = document.querySelector('.locale');
-    const syncLocale = () => { locale.hash = location.hash; };
+    const syncLocale = () => {
+      locale.hash = location.hash;
+      for (const {row} of topics) {
+        const link = row.querySelector('a');
+        if (link.hash === location.hash) link.setAttribute('aria-current', 'location');
+        else link.removeAttribute('aria-current');
+      }
+    };
     window.addEventListener('hashchange', syncLocale);
     syncLocale();
   </script>

@@ -3,7 +3,14 @@ name: Web
 on:
   push:
     branches: [main]
-    paths: ["site/**", "docs/img/**", "docs/examples/oaks.csv", ".github/workflows/pages.yml"]
+    paths:
+      - "site/**"
+      - "docs/img/**"
+      - "docs/examples/oaks.csv"
+      - "crates/cometa/assets/icon.png"
+      - "crates/cometa/assets/grafito/Cometa.svg"
+      - "crates/cometa/assets/fonts/**"
+      - ".github/workflows/pages.yml"
   workflow_dispatch:
 
 permissions: {}
@@ -32,6 +39,8 @@ jobs:
           cp -r site/. _site/
           cp -r docs/img _site/img
           cp crates/cometa/assets/icon.png _site/icon.png
+          cp crates/cometa/assets/grafito/Cometa.svg _site/cometa.svg
+          cp crates/cometa/assets/fonts/{Inter-Regular.ttf,Inter-Bold.ttf,OFL-Inter.txt} _site/fonts/
           cp crates/cometa/assets/fonts/{Geist-Regular.ttf,Geist-Bold.ttf,GeistMono-Regular.ttf,OFL.txt} _site/fonts/
           touch _site/.nojekyll
       # A full retry uploads a new archive. Retrying only deploy keeps

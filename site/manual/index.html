@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Cometa manual | Windows x64 · Apple Silicon</title>
+  <title>Cometa Grafito manual | Windows x64 · Apple Silicon</title>
   <meta name="description" content="Install the app, try the simulator and follow a sample flight from the charts to the map. All three exercises work without a drone.">
   <link rel="canonical" href="https://josete734.github.io/cometa/manual/">
   <link rel="alternate" hreflang="en" href="https://josete734.github.io/cometa/manual/">
@@ -16,7 +16,7 @@
 <body>
   <a class="skip" href="#chapters">Skip to instructions</a>
   <header class="site-header frame">
-    <a class="brand" href="/cometa/"><img src="/cometa/icon.png" width="30" height="30" alt="">Cometa</a>
+    <a class="brand" href="/cometa/"><img src="/cometa/cometa.svg" width="142" height="39" alt="Cometa"></a>
     <nav aria-label="Main navigation">
       <a href="#contents">Topics</a>
       <a href="/cometa/#compatibility">Compatibility</a>
@@ -28,7 +28,7 @@
   <main class="frame">
     <div class="cover">
       <div>
-        <p class="edition">Version 1.1.1</p>
+        <p class="edition">Version 1.2.0 · Grafito</p>
         <h1>Cometa manual</h1>
         <p class="lead">Install the app, try the simulator and follow a sample flight from the charts to the map. All three exercises work without a drone.</p>
         <div class="actions">
@@ -37,8 +37,8 @@
         </div>
       </div>
       <figure>
-        <a href="/cometa/img/readme/simulator-en.webp"><img src="/cometa/img/readme/simulator-en.webp" width="2560" height="1520" fetchpriority="high" alt="Simulator view along a dirt track between oak trees"></a>
-        <figcaption class="media-caption">Practice flight · Open the image at full size</figcaption>
+        <a href="/cometa/grafito/cabina-en.webp"><img src="/cometa/grafito/cabina-en.webp" width="1280" height="800" fetchpriority="high" alt="Grafito simulator with the flight controls and camera controls on either side of the video"></a>
+        <figcaption class="media-caption">Practice flight · PNOA / MDT05 · IGN/CNIG · CC BY 4.0 scne.es</figcaption>
       </figure>
     </div>
 
@@ -60,6 +60,8 @@
           <li><a href="#controller">Controller <kbd>F5</kbd></a></li>
           <li><a href="#assistant">Assistant <kbd>F6</kbd></a></li>
           <li><a href="#settings">Settings & updates <kbd>F7</kbd></a></li>
+          <li><a href="#autopilot">Autopilot simulation <kbd>F10</kbd></a></li>
+          <li><a href="#stream">Streaming rehearsal <kbd>Shift + E</kbd></a></li>
           <li><a href="#help">Troubleshooting</a></li>
         </ul>
       </nav>
@@ -69,15 +71,15 @@
           <h2 id="install-heading">Install Cometa</h2>
           <h3>Windows x64</h3>
           <ol>
-            <li>Download <a href="https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe">Cometa-Setup-x64.exe</a>. Close Cometa if it is already running.</li>
+            <li>Download <a href="https://github.com/josete734/cometa/releases/download/v1.2.0/Cometa-Setup-x64.exe">Cometa-Setup-x64.exe</a>. Close Cometa if it is already running.</li>
             <li>Run the installer. It puts the app and its libraries in <code>%LOCALAPPDATA%\Programs\Cometa</code> for your account. If <a href="https://aka.ms/vc14/vc_redist.x64.exe">Microsoft Visual C++ x64</a> is missing, Setup asks before downloading it from Microsoft. Windows may require administrator approval for this component.</li>
             <li>Open <strong>Cometa</strong> from Start. To remove the app, use <strong>Installed apps</strong> in Windows. Your settings, models and flights stay on disk.</li>
           </ol>
-          <p><strong>Prefer a portable copy?</strong> Download <a href="https://github.com/josete734/cometa/releases/latest/download/Cometa-Windows-x64.zip">Cometa-Windows-x64.zip</a>, extract everything to a new writable folder and launch <code>cometa.exe</code> there. Keep the DLLs beside it. The standalone EXE on the release page is for the updater.</p>
+          <p><strong>Prefer a portable copy?</strong> Download <a href="https://github.com/josete734/cometa/releases/download/v1.2.0/Cometa-Windows-x64.zip">Cometa-Windows-x64.zip</a>, extract everything to a new writable folder and launch <code>cometa.exe</code> there. Keep the DLLs beside it. The standalone EXE on the release page is for the updater.</p>
           <h3>Mac with Apple Silicon</h3>
           <p>You need <strong>macOS 14 or later</strong>. The app is signed with Developer ID and notarized by Apple. You don’t need Rust or Homebrew.</p>
           <ol>
-            <li>Download <a href="https://github.com/josete734/cometa/releases/download/v1.1.1/Cometa-macOS-arm64.zip">Cometa-macOS-arm64.zip</a>. Double-click the ZIP in Finder if it hasn’t already expanded.</li>
+            <li>Download <a href="https://github.com/josete734/cometa/releases/download/v1.2.0/Cometa-macOS-arm64.zip">Cometa-macOS-arm64.zip</a>. Double-click the ZIP in Finder if it hasn’t already expanded.</li>
             <li>If you’re updating, quit Cometa and replace the app in the same folder. For a first installation, drag <code>Cometa.app</code> to <strong>Applications</strong> or to <code>~/Applications</code> for your account only.</li>
             <li>Open Cometa from the folder you chose.</li>
           </ol>
@@ -94,6 +96,7 @@
             <li>Press <kbd>Esc</kbd> to close the current dialog, then pause. Restart, try the vision examples or choose <strong>Exit demo</strong>. <kbd>F9</kbd> also exits.</li>
           </ol>
           <p>Open <strong>F7 → Practice</strong> during the demo to try a different simulator profile, camera angle or graphics quality. <strong>Return to clearing</strong> brings you back. Practice changes stay in this session.</p>
+          <p>Select the flight clock to open the log. Use the source name to check the connection. The top right menu opens all sections. Help is available under <strong>F7 → Shortcuts</strong> and <strong>F7 → System</strong>.</p>
           <p class="note"><strong>Finding a panel.</strong> Press <kbd>M</kbd> for the menu or use the function keys listed below. On some Macs, hold <kbd>Fn</kbd> while pressing a function key.</p>
           <a class="return" href="#contents">Back to topics ↑</a>
         </section>
@@ -114,7 +117,7 @@
           <h2 id="vision-heading">Vision & models <kbd>F2</kbd></h2>
           <p>Cometa starts with detection off and no model weights installed. Go to <strong>Vision → Model store</strong>. The catalogue offers <strong>15 downloadable weights</strong> across five families, plus three local ONNX imports.</p>
           <ol>
-            <li>Choose <strong>YOLO26n · RGB</strong> for an initial test of about 5 MB. <strong>This device</strong> estimates whether a size suits your computer. You can try another size.</li>
+            <li>Select <strong>View options</strong> on the YOLO26 card. Choose <strong>YOLO26n · RGB</strong> for an initial test of about 5 MB. <strong>This device</strong> estimates whether a size suits your computer. You can try another size.</li>
             <li>Select <strong>Download</strong>. Cometa checks the latest published file on Hugging Face, its size and SHA-256. It tests unfamiliar revisions before saving them.</li>
             <li>Check <strong>Installed</strong>, run <strong>Test</strong> and choose <strong>Use live</strong> for a detector. In the demo, compare the wildlife chapter before and after turning on detection.</li>
           </ol>
@@ -134,14 +137,15 @@
           <h2 id="player-heading">Missions & player <kbd>F4</kbd></h2>
           <h3>Read a flight at 03:14</h3>
           <ol>
-            <li><a href="/cometa/examples/oaks.csv" download>Download the sample log</a>. Open <strong>Missions → Charts → Open CSV</strong> and select <code>oaks.csv</code>.</li>
-            <li>Select the spike at <strong>03:14</strong>. The simulated altitude is 26.8 m, the battery is at 74% and the last telemetry sample is 74 ms old. This age measures the freshness of the reading, separately from video delay.</li>
-            <li>Open <strong>Map</strong> to locate that reading. The sample contains telemetry only. Open <strong>Player</strong> and press <strong>Play</strong> to follow the three traces alongside the readings.</li>
+            <li><a href="/cometa/examples/oaks.csv" download>Download the sample log</a>. Open <strong>Missions → History → Open CSV</strong> and select <code>oaks.csv</code>.</li>
+            <li>Choose <strong>View charts</strong> and select the spike at <strong>03:14</strong>. The simulated altitude is 26.8 m, the battery is at 74% and the last telemetry sample is 74 ms old. This age measures the freshness of the reading, separately from video delay.</li>
+            <li>Use <strong>View table</strong> to inspect the selected sample. Open <strong>Map</strong> to locate it. This CSV has no video, so <strong>Player</strong> pairs the route with the readings.</li>
           </ol>
           <figure>
-            <a href="/cometa/img/readme/charts-en.webp"><img src="/cometa/img/readme/charts-en.webp" width="2440" height="1384" loading="lazy" decoding="async" alt="Altitude, battery and age of telemetry selected at 03:14"></a>
+            <a href="/cometa/grafito/charts-en.webp"><img src="/cometa/grafito/charts-en.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Altitude, battery and age of telemetry selected at 03:14"></a>
             <figcaption class="media-caption">Sample log · 273 readings across 4 minutes and 32 seconds</figcaption>
           </figure>
+          <p>For a second example, explore the <a href="/cometa/es/campo/" hreflang="es">Baix Camp field demo in Spanish</a>. A 40-second video follows a simulated route on a synchronized map.</p>
           <h3>Review a recording</h3>
           <p>Finish the live session first. Select a flight in <strong>History</strong>, then open <strong>Player</strong>. Switch between <strong>Clean</strong> and <strong>HUD</strong> when both exist. <strong>Expand video</strong> hides the side column. <strong>Details</strong> brings it back.</p>
           <p>Select <strong>Go to</strong> and enter <code>00:11.125</code> for a precise time from the start of the session. Use <strong>Timeline</strong> to inspect gaps. Keep the CSV, the <code>video-*</code> folders and <code>timeline.jsonl</code> together.</p>
@@ -153,12 +157,14 @@
           <h2 id="map-heading">Maps & GPS <kbd>F4</kbd></h2>
           <p>Choose an instant in <strong>Player</strong> or <strong>Charts</strong>, then open <strong>Map</strong>. One time selection drives all three views. The map shows a marker only when that reading has a valid, recent position. To change the time, go back to either view.</p>
           <p>Before going offline, frame the area and choose <strong>Prepare offline maps</strong>. Select <strong>All of Spain</strong> or the <strong>Visible area</strong> anywhere in the world. Calculate the size, check free space and download. The whole-country option goes to zoom 12. Smaller areas can reach zoom 15.</p>
+          <h3>Compare layers and plan a route</h3>
+          <p>Use <kbd>Shift</kbd> + <kbd>M</kbd> for Map Studio. Choose <strong>Explore → El Encinar · Simulator</strong> to use the included area offline. In <strong>Compare</strong>, choose the two layers and drag the divider. With the divider focused, press the arrow keys to move it or <kbd>Enter</kbd> to center it.</p>
+          <p>Open <strong>Plan</strong> and select a waypoint to find it on the profile. Use <strong>Save copy</strong> to keep the original plan. The sample terrain profile illustrates the route. It cannot verify clearance. Press <kbd>Esc</kbd> to return.</p>
           <figure>
-            <a href="/cometa/img/readme/map-studio-en.webp"><img src="/cometa/img/readme/map-studio-en.webp" width="2640" height="1560" loading="lazy" decoding="async" alt="Map Studio with a route across the oak grove"></a>
-            <figcaption class="media-caption">Map Studio · Simulated route · PNOA © IGN / CNIG · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · scne.es</figcaption>
+            <a href="/cometa/grafito/map-plan-en.webp"><img src="/cometa/grafito/map-plan-en.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Map Studio with a route across the oak grove"></a>
+            <figcaption class="media-caption">Map Studio · Simulated route · PNOA / MDT05 © IGN / CNIG · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · scne.es</figcaption>
           </figure>
-          <p>Use <kbd>Shift</kbd> + <kbd>M</kbd> for Map Studio. Compare layers, inspect terrain and save a plan. Image detail and elevation data depend on coverage.</p>
-          <p>In <strong>F7 → Safety → Pilot position</strong>, check your GNSS receiver or optional Windows location. In the viewer, the minimap distinguishes you, the drone and home when available. The pilot’s position cannot fill in missing aircraft GPS. Amber can indicate the last known position. Check its age.</p>
+          <p>In <strong>F7 → Safety → Pilot position</strong>, check your GNSS receiver or optional Windows location. In the viewer, the minimap distinguishes you, the drone and home when available. The pilot’s position cannot fill in missing aircraft GPS. After a signal loss, check the age of the last known position.</p>
           <p>With aircraft GPS, Cometa saves the latest position to <code>ultima-posicion.json</code> in the flight folder about once a second. Treat this as a historical fix after a disconnect. The demo leaves that file alone. Automatic return depends on a confirmed home point and reliable positioning.</p>
           <a class="return" href="#contents">Back to topics ↑</a>
         </section>
@@ -185,6 +191,37 @@
           <h3>Language and updates</h3>
           <p>Cometa follows your system language. Change it at the bottom of the menu or under <strong>System → Language</strong>. Choose <strong>System</strong> to follow the device again.</p>
           <p>With <strong>Check at startup</strong> enabled, Cometa can notify you of a newer stable release. To ignore that release, choose <strong>Skip this version</strong>. To update, finish the session and disconnect first. On Windows choose <strong>Download and install</strong>. Cometa checks the signature before replacing the EXE. Restart when ready. On Mac, updates are manual. Download the new Mac ZIP from <a href="https://github.com/josete734/cometa/releases">GitHub Releases</a>. Quit Cometa, extract the ZIP and replace <code>Cometa.app</code> in the same folder.</p>
+          <a class="return" href="#contents">Back to topics ↑</a>
+        </section>
+
+        <section id="autopilot" aria-labelledby="autopilot-heading">
+          <h2 id="autopilot-heading">Autopilot simulation <kbd>F10</kbd></h2>
+          <p class="note">This local exercise uses a fixed example. The pilot retains manual control of the DJI Neo. Autopilot sends no commands and does not activate a microphone or run detection.</p>
+          <ol>
+            <li>In <strong>Mission</strong>, choose what to count. Explore <strong>Voice and language</strong>, <strong>Vision and tracking</strong>, <strong>Memory</strong> and <strong>Limits</strong>.</li>
+            <li>Use <strong>Apply changes</strong> or <strong>Reset</strong> on the current tab. The sample settings last until you quit Cometa.</li>
+            <li>Select <strong>Review sample crossing</strong> in Mission or Memory. Compare car 20 with van 07. The example always counts the car and excludes the van, regardless of your settings.</li>
+          </ol>
+          <figure>
+            <a href="/cometa/grafito/autopilot-en.webp"><img src="/cometa/grafito/autopilot-en.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Example crossing with a car and a van, next to the Mission settings"></a>
+            <figcaption class="media-caption">Autopilot simulation · Fixed example, frame 57</figcaption>
+          </figure>
+          <a class="return" href="#contents">Back to topics ↑</a>
+        </section>
+
+        <section id="stream" aria-labelledby="stream-heading">
+          <h2 id="stream-heading">Rehearse an RTMP or RTMPS stream</h2>
+          <p class="note">Use dummy data only. Cometa checks the format locally. It does not contact a server or send video. REC is a separate local recording control.</p>
+          <ol>
+            <li>Start the simulator with <kbd>F9</kbd>. Open <strong>Settings → Broadcast</strong> or press <kbd>Shift</kbd> + <kbd>E</kbd> in the cockpit.</li>
+            <li>Select <strong>Use example</strong> or enter a fictitious server such as <code>rtmps://directo.example/live</code>. Enter a dummy key in the separate field. Only test addresses ending in <code>.example</code> are accepted.</li>
+            <li>Choose <strong>Camera only</strong> or <strong>With instruments</strong>, resolution and bitrate. Select <strong>Test connection</strong> to check the form. Review the settings before selecting <strong>Start stream</strong>.</li>
+            <li>Try <strong>Simulate outage</strong> and <strong>Reconnect</strong>. To finish, select <strong>Stop stream</strong> and confirm. Press <kbd>Esc</kbd> to cancel the confirmation and continue the rehearsal.</li>
+          </ol>
+          <figure>
+            <a href="/cometa/grafito/emision-en.webp"><img src="/cometa/grafito/emision-en.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Simulated RTMPS settings with a sample server, masked key and separate camera preview"></a>
+            <figcaption class="media-caption">Camera streaming rehearsal · Sample image · No server connection</figcaption>
+          </figure>
           <a class="return" href="#contents">Back to topics ↑</a>
         </section>
 
@@ -231,7 +268,14 @@
     search.addEventListener('input', filter);
     filter();
     const locale = document.querySelector('.locale');
-    const syncLocale = () => { locale.hash = location.hash; };
+    const syncLocale = () => {
+      locale.hash = location.hash;
+      for (const {row} of topics) {
+        const link = row.querySelector('a');
+        if (link.hash === location.hash) link.setAttribute('aria-current', 'location');
+        else link.removeAttribute('aria-current');
+      }
+    };
     window.addEventListener('hashchange', syncLocale);
     syncLocale();
   </script>

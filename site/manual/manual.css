@@ -50,10 +50,10 @@ input {
   min-height: 44px;
   padding: .5rem .75rem;
   margin-top: .35rem;
-  font: 1rem Geist, system-ui, sans-serif;
+  font: 1rem Inter, system-ui, sans-serif;
   background: var(--panel);
   color: var(--ink);
-  border: 1px solid var(--rule);
+  border: 1px solid var(--edge);
   border-radius: .25rem;
 }
 input::placeholder { color: var(--muted); }
@@ -97,6 +97,7 @@ h2 kbd { font-size: 1rem; vertical-align: middle; }
 article h3 { font-size: 1.35rem; line-height: 1.25; letter-spacing: -.02em; margin: 1.65rem 0 .75rem; }
 article :is(h2, h3, strong, dt) { color: var(--ink); }
 article :target h2 { color: var(--accent); }
+.contents a[aria-current] { color: var(--accent); font-weight: 700; }
 article :is(ul, ol) { padding-left: 1.6em; }
 article li { margin-block: .7em; padding-left: .25em; }
 article li::marker { color: var(--accent); font-family: var(--mono); font-size: .9em; }

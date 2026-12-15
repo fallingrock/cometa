@@ -1,14 +1,14 @@
 @font-face {
-  font-family: Geist;
-  src: url("fonts/Geist-Regular.ttf") format("truetype");
+  font-family: Inter;
+  src: url("fonts/Inter-Regular.ttf") format("truetype");
   font-style: normal;
   font-weight: 400;
   font-display: swap;
 }
 
 @font-face {
-  font-family: Geist;
-  src: url("fonts/Geist-Bold.ttf") format("truetype");
+  font-family: Inter;
+  src: url("fonts/Inter-Bold.ttf") format("truetype");
   font-style: normal;
   font-weight: 700;
   font-display: swap;
@@ -24,16 +24,17 @@
 
 :root {
   color-scheme: dark;
-  --ground: #0b0a09;
-  --panel: #15130f;
-  --ink: #f3efe6;
-  --muted: #bbb4a7;
-  --rule: #373229;
-  --accent: #e6dac1;
-  --tested: #a9c5a1;
-  --pending: #e7af72;
+  --ground: #050607;
+  --panel: #101317;
+  --ink: #f7f9fa;
+  --muted: #c7cdd6;
+  --rule: #2b3038;
+  --accent: #9dd4ff;
+  --tested: #8ed7b4;
+  --pending: #c7cdd6;
+  --edge: #676c74;
   --mono: "Geist Mono", ui-monospace, monospace;
-  font-family: Geist, system-ui, sans-serif;
+  font-family: Inter, system-ui, sans-serif;
   background: var(--ground);
   color: var(--ink);
 }
@@ -127,12 +128,18 @@ code {
 }
 
 .hero {
-  padding-block: clamp(2.5rem, 6.5vw, 4.75rem) clamp(2.2rem, 4.5vw, 3rem);
+  display: grid;
+  grid-template-columns: minmax(0, .86fr) minmax(0, 1.14fr);
+  align-items: center;
+  gap: clamp(1.75rem, 4vw, 4rem);
+  padding-top: clamp(1.5rem, 5vw, 4rem);
 }
 
 .release-link {
-  display: inline-block;
-  margin-bottom: .75rem;
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  margin-bottom: .5rem;
   color: var(--accent);
   font: .85rem/1.6 var(--mono);
   text-underline-offset: .24em;
@@ -142,7 +149,7 @@ code {
 
 .hero h1 {
   max-width: 15ch;
-  font-size: clamp(2.65rem, 6.7vw, 5.75rem);
+  font-size: clamp(2.3rem, 4.7vw, 4.15rem);
   line-height: 1;
   letter-spacing: -.04em;
   text-wrap: balance;
@@ -169,8 +176,8 @@ code {
   align-items: center;
   padding: .65rem 1rem;
   min-height: 46px;
-  border: 1px solid var(--rule);
-  border-radius: .25rem;
+  border: 1px solid var(--edge);
+  border-radius: .375rem;
   font-size: .92rem;
   font-weight: 700;
   text-align: center;
@@ -178,25 +185,71 @@ code {
 }
 
 .primary {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: white;
+  border-color: white;
   color: var(--ground);
 }
 
-.primary:hover { background: var(--ink); }
+.primary:hover { background: var(--muted); }
 
 .secondary:hover { border-color: var(--accent); }
 
-.deck { margin: 0; }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 
-.deck video, .feature-media img {
+#flight-deck {
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+.deck {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 clamp(.55rem, 2.4vw, 2rem);
+  align-items: center;
+}
+
+.deck label {
+  display: inline-flex;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  align-items: center;
+  margin-bottom: .9rem;
+  padding: .3rem 0;
+  color: var(--muted);
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+  font-size: clamp(.85rem, 1.5vw, .95rem);
+}
+
+.deck input:focus-visible + label {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.deck label:hover { color: var(--ink); }
+.deck input:checked + label { color: var(--accent); border-color: currentColor; }
+.deck a { display: none; flex: 0 0 100%; order: 1; cursor: zoom-in; }
+.deck input:checked + label + a { display: block; }
+
+.deck img, .feature-media img {
   width: 100%;
   border: 1px solid var(--rule);
   border-radius: .4rem;
   background: var(--panel);
 }
 
-.deck video { aspect-ratio: 32 / 19; }
+.deck a:is(:hover, :focus-visible) img { border-color: var(--accent); }
 
 .feature-media > a {
   display: block;
@@ -215,6 +268,8 @@ code {
     text-underline-offset: .2em;
   }
 }
+
+.media-caption a, .split-copy p a, .features p a { color: var(--accent); text-underline-offset: .22em; }
 
 .media-caption {
   margin-top: .65rem;
@@ -331,6 +386,12 @@ code {
   border-top: 1px solid var(--rule);
 }
 
+@media (max-width: 960px) {
+  .hero { grid-template-columns: minmax(0, 1fr); }
+  .hero h1 { font-size: clamp(2.5rem, 7vw, 4rem); max-width: 20ch; }
+  .hero .lead { max-width: 56ch; }
+}
+
 @media (max-width: 880px) {
   .split { grid-template-columns: minmax(0, 1fr); }
   .field .feature-media { order: 1; }
@@ -349,5 +410,6 @@ code {
 }
 
 @media (max-width: 360px) {
-  .hero h1 { font-size: 2.5rem; }
+  .hero h1 { font-size: 2.25rem; }
+  .deck label { font-size: .79rem; }
 }
