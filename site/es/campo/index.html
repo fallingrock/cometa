@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Volver al punto · Cometa en el Baix Camp</title>
+  <meta name="description" content="Explora una ruta simulada sobre el Baix Camp. Revisa la posición del dron y la telemetría de cada segundo en Cometa. Vídeo, mapa y archivos abiertos.">
+  <link rel="canonical" href="https://josete734.github.io/cometa/es/campo/">
+  <meta property="og:title" content="Volver al punto · Cometa">
+  <meta property="og:description" content="Una simulación sobre cultivos del Baix Camp. Vídeo de 40 segundos y recorrido interactivo.">
+  <meta property="og:image" content="https://josete734.github.io/cometa/es/campo/portada.jpg">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="es_ES">
+  <meta name="theme-color" content="#0b1815">
+  <link rel="icon" href="simbolo.svg" type="image/svg+xml">
+  <link rel="preload" href="../../fonts/Geist-Bold.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="campo.css">
+  <script src="campo.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#ruta">Saltar al recorrido</a>
+<svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
+  <symbol id="play" viewBox="0 0 24 24"><path d="M5 4c0-1.6 1-2 2.2-1.3L20 10.6q2.2 1.4 0 2.8L7.2 21.3C6 22 5 21.6 5 20Z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="pause" viewBox="0 0 24 24"><path stroke-width="5" d="M7.5 4v16M16.5 4v16"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v17M4 12l8 8 8-8"/></symbol>
+  <symbol id="download" viewBox="0 0 24 24"><path d="M12 2v13M6 9l6 6 6-6M3 16v5h18v-5"/></symbol>
+  <symbol id="away" viewBox="0 0 24 24"><path d="M4.5 19.5l15-15M5 4.5h14.5V19"/></symbol>
+</defs></svg>
+<header class="wrap">
+  <a class="brand" href="../" aria-label="Cometa, página principal"><img src="simbolo.svg" width="23" height="32" alt="">Cometa</a>
+  <nav aria-label="Navegación principal"><a href="#ruta">Recorrido</a><a href="#datos">Archivos</a><a class="git" href="https://github.com/josete734/cometa">GitHub <svg><use href="#away"/></svg></a></nav>
+</header>
+<main>
+<section class="hero wrap" aria-labelledby="tit">
+  <img class="cover" src="ciervos.webp" fetchpriority="high" width="1600" height="900" alt="Escena de prueba generada con IA. Dos ciervos junto al borde de un bosque.">
+  <div class="shade"></div>
+  <div class="copy">
+    <p class="eyebrow"><span></span>Cometa en campo &nbsp; / &nbsp; 01</p>
+    <h1 id="tit">Volver al punto<span>.</span></h1>
+    <p class="deck">¿Dónde estaba el dron al tomar una imagen? Recorre un vuelo simulado sobre los cultivos del Baix Camp.</p>
+    <div class="actions">
+      <a class="watch" id="watch" href="cometa-bc01.mp4" aria-haspopup="dialog"><svg><use href="#play"/></svg>Ver demo <span>00:40</span></a>
+      <a class="explore" href="#ruta">Explorar el vuelo <svg><use href="#down"/></svg></a>
+    </div>
+  </div>
+  <span class="byline">José Ángel Castillo Díez &nbsp; / &nbsp; Reus</span>
+  <span class="credit">Imagen de prueba generada con IA</span>
+</section>
+<section class="review wrap" id="ruta" aria-labelledby="rTitle">
+  <div class="intro"><div><p class="eyebrow"><span></span>BC-01 &nbsp; / &nbsp; Tarragona</p>
+      <h2 id="rTitle">Segundo a segundo</h2></div>
+    <p>En el minuto 2:08 el dron está en la tercera pasada. Mueve el cursor de tiempo para ver cómo cambian su posición y su altura.</p>
+  </div>
+  <div class="console">
+    <div class="geo">
+      <img src="baix-camp.webp" alt="Ortofoto de una parcela del Baix Camp. La ruta simulada hace cuatro pasadas paralelas de A a B." width="2560" height="1440">
+      <svg id="map" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Recorrido simulado sobre la ortofoto">
+        <path id="shadow" fill="none" stroke="#061510" stroke-width="13" opacity=".8"/>
+        <path id="line" fill="none" stroke="#fff" stroke-width="6" opacity=".85"/>
+        <path id="travelled" fill="none" stroke="#d2fa62" stroke-width="8"/>
+        <g id="a"><circle r="30"/><text y="12">A</text></g>
+        <g id="b"><circle r="30"/><text y="12">B</text></g>
+        <g id="drone"><circle r="60" fill="#d2fa62" fill-opacity=".26"/><circle r="31" stroke="#10221a" fill="#d2fa62" stroke-width="6"/><path d="M0-19 13 14 0 8-13 14Z" fill="#10221a"/></g>
+      </svg>
+      <span class="sim"><b></b> Simulación</span><span class="north">↑ N</span>
+      <div class="ruler">100 m</div>
+      <a class="source" href="https://www.scne.es/">Obra derivada de PNOA 2024 · CC BY 4.0 · scne.es</a>
+    </div>
+    <div class="dash">
+      <div class="upper"><span>Telemetría</span><span id="time">02:08</span></div>
+      <dl>
+        <div><dt>Altura</dt><dd id="alt">28,8 m</dd></div>
+        <div><dt>Velocidad</dt><dd id="speed">4,7 m/s</dd></div>
+        <div><dt>Batería</dt><dd id="battery">86 %</dd></div>
+        <div><dt>Recorrido total</dt><dd>986 m</dd></div>
+      </dl>
+      <div class="pos"><span>GPS del dron · WGS 84</span><output id="coords">41.101298° N &nbsp; 1.074559° E</output></div>
+      <button id="reset" type="button" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10A8 8 0 1 1 6 18M4 4v6h6"/></svg>Volver a 02:08</button>
+    </div>
+    <div class="control">
+      <button id="run" type="button" aria-label="Reproducir recorrido" disabled><svg><use href="#play"/></svg></button>
+      <div class="profile">
+        <svg id="altitude" aria-hidden="true" viewBox="0 0 928 60" preserveAspectRatio="none"><path id="surface" fill="#243d32"/><path id="stroke" fill="none" stroke="#bbdb91" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
+        <div class="marker"></div><input id="seek" type="range" min="0" max="232" value="128" step="1" aria-label="Instante del vuelo" disabled>
+        <div class="marks"><span>00:00</span><span>Altura del dron</span><span>03:52</span></div>
+      </div>
+      <button id="rate" type="button" aria-label="Cambiar velocidad de reproducción, 4 veces" disabled>4×</button>
+    </div>
+    <p id="issue" hidden>No se pudo cargar el recorrido. Puedes consultar la <a href="Cometa_BC-01.pdf">ficha PDF</a>.</p>
+    <noscript>Activa JavaScript para recorrer la ruta o consulta la <a href="Cometa_BC-01.pdf">ficha de vuelo</a>.</noscript>
+  </div>
+</section>
+<section class="downloads wrap" id="datos" aria-labelledby="dTitle">
+  <div class="text"><p class="eyebrow"><span></span>Archivos de la sesión</p><h2 id="dTitle">Comprueba los datos</h2>
+  <p>Para reproducir el ejemplo, abre el CSV en <b>Misiones → Gráficas</b> de Cometa. El GeoJSON contiene la ruta y el punto de revisión para abrirlos en QGIS.</p>
+  <p>La posición GPS es la del dron. Para localizar un animal haría falta conocer también la orientación de la cámara y el relieve del terreno.</p></div>
+  <div class="links">
+    <a href="Cometa_BC-01.pdf" target="_blank" rel="noopener"><span>Ficha de revisión<small>Mapa y perfil de altura · 1 página</small></span><b>PDF</b><svg><use href="#away"/></svg></a>
+    <a href="BC-01.csv" download><span>Telemetría<small>233 muestras · 1 por segundo</small></span><b>CSV</b><svg><use href="#download"/></svg></a>
+    <a href="BC-01.geojson" download><span>Recorrido y punto GPS<small>Coordenadas WGS 84</small></span><b>GeoJSON</b><svg><use href="#download"/></svg></a>
+  </div>
+</section>
+<aside class="note wrap"><p><b>Cómo se hizo.</b> Generé el recorrido para esta prueba y lo revisé en Cometa. El mapa utiliza una ortofoto real de julio de 2024. Las dos detecciones de MegaDetector v6 proceden de una imagen sintética independiente. Los porcentajes indican la confianza del modelo. Esta demo no documenta avistamientos ni daños reales.</p></aside>
+</main>
+<footer class="wrap"><a class="brand" href="../"><img src="simbolo.svg" width="19" height="27" alt="">Cometa</a><span>José Ángel Castillo Díez</span><a href="https://github.com/josete734/cometa">Código fuente <svg><use href="#away"/></svg></a></footer>
+<dialog id="player" aria-label="Vídeo Volver al punto">
+  <div class="bar"><span>Cometa &nbsp; / &nbsp; Volver al punto</span><button type="button" id="close" aria-label="Cerrar vídeo"><svg viewBox="0 0 24 24"><path d="m5 5 14 14m0-14L5 19"/></svg></button></div>
+  <video src="cometa-bc01.mp4" controls preload="none" playsinline poster="portada.jpg" aria-label="Demostración de Cometa, de 40 segundos, con música y textos en pantalla"><track kind="descriptions" src="descripcion.vtt" srclang="es" label="Descripción en español"></video>
+  <a href="cometa-bc01.mp4" download>Descargar vídeo <svg><use href="#download"/></svg></a>
+</dialog>
+</body></html>

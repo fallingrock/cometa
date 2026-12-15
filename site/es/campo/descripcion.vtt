@@ -1,0 +1,22 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:05.500
+Dos detecciones de MegaDetector en una imagen de ciervos generada con IA.
+
+00:00:05.500 --> 00:00:12.500
+Sobre una ortofoto del Baix Camp se dibuja un recorrido simulado de cuatro pasadas.
+
+00:00:12.500 --> 00:00:19.000
+Cometa muestra la telemetría en el minuto dos y ocho segundos. Altura de 28,8 metros y batería al 86 por ciento.
+
+00:00:19.000 --> 00:00:25.000
+El GPS sitúa el dron en el mapa. Ubicar un animal exige comprobar también la cámara y el terreno.
+
+00:00:25.000 --> 00:00:30.500
+La vista de historial muestra los datos de la ruta y la opción de exportar PDF y GeoJSON.
+
+00:00:30.500 --> 00:00:36.000
+Una ficha de revisión reúne el recorrido y la telemetría. El archivo GeoJSON permite abrir la ruta en QGIS.
+
+00:00:36.000 --> 00:00:40.000
+Cometa. José Ángel Castillo Díez, desarrollador de Cometa. Reus.
