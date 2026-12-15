@@ -57,7 +57,9 @@ class ReleaseTests(unittest.TestCase):
         if notes is None:
             stamp = "Unreleased" if "-" in version else "2026-12-14"
             notes = f"## [{version}] — {stamp}\n\nTest\n"
-        (self.root / "CHANGELOG.md").write_text("# Changelog\n\n" + notes, encoding="utf-8")
+        (self.root / "CHANGELOG.md").write_text(
+            "# Changelog\n\n" + notes, encoding="utf-8"
+        )
         ffmpeg = self.root / "ffmpeg"
         (ffmpeg / "bin").mkdir(parents=True, exist_ok=True)
         for name, source in release.ui_licenses().items():
@@ -77,7 +79,13 @@ class ReleaseTests(unittest.TestCase):
         portable.package(self.dist, ffmpeg, wheel)
 
     def test_exact_package_and_digests_cover_the_full_preview_or_stable_version(self):
-        for v in ("1.1.0-alpha.1", "1.1.0-alpha.2", "1.1.0-beta.1", "1.1.0-rc.3", "1.1.0"):
+        for v in (
+            "1.1.0-alpha.1",
+            "1.1.0-alpha.2",
+            "1.1.0-beta.1",
+            "1.1.0-rc.3",
+            "1.1.0",
+        ):
             with self.subTest(version=v):
                 self.package(v)
                 for name in (release.EXE, release.ZIP):
@@ -97,11 +105,24 @@ class ReleaseTests(unittest.TestCase):
             self.assertTrue(check)
             self.assertIn("/DCometaVersion=" + version, command)
             self.assertIn("/DFileVersion=" + version.split("-")[0] + ".0", command)
-            payload = Path(next(arg.split("=", 1)[1] for arg in command[1:-1]
-                                if arg.startswith("/DPayloadDir=")))
-            output = Path(next(arg[2:] for arg in command[1:-1] if arg.startswith("/O")))
-            self.assertEqual({p.relative_to(payload).as_posix() for p in payload.rglob("*")
-                              if p.is_file()}, release.MEMBERS.union(release.ui_licenses()))
+            payload = Path(
+                next(
+                    arg.split("=", 1)[1]
+                    for arg in command[1:-1]
+                    if arg.startswith("/DPayloadDir=")
+                )
+            )
+            output = Path(
+                next(arg[2:] for arg in command[1:-1] if arg.startswith("/O"))
+            )
+            self.assertEqual(
+                {
+                    p.relative_to(payload).as_posix()
+                    for p in payload.rglob("*")
+                    if p.is_file()
+                },
+                release.MEMBERS.union(release.ui_licenses()),
+            )
             portable.compare_payload(self.dist / release.ZIP, payload)
             # Synthetic DOS + PE/COFF headers only. Never run this fixture.
             header = b"MZ".ljust(60, b"\0") + (64).to_bytes(4, "little")
@@ -119,8 +140,10 @@ class ReleaseTests(unittest.TestCase):
             setup = self.installer(v)
             digest = sha256(setup.read_bytes()).hexdigest()
             check = self.dist / (release.SETUP + ".sha256")
-            self.assertEqual(check.read_bytes(),
-                             f"{digest}  {release.SETUP}\n# cometa v{v}\n".encode("ascii"))
+            self.assertEqual(
+                check.read_bytes(),
+                f"{digest}  {release.SETUP}\n# cometa v{v}\n".encode("ascii"),
+            )
             setup.write_bytes(setup.read_bytes()[:-2] + b"\x4c\x01")
             with self.assertRaisesRegex(ValueError, "checksum"):
                 release.verify_package(self.dist)
@@ -146,12 +169,20 @@ class ReleaseTests(unittest.TestCase):
                     for call, name in zip(verify.call_args_list, names):
                         self.assertTrue(call.kwargs["check"])
                         self.assertIn("-verify", call.args[0])
-                        self.assertEqual(call.args[0][-4:], [
-                            "-in", self.dist / (name + ".sha256"),
-                            "-sigfile", self.dist / (name + ".sha256.sig"),
-                        ])
-        with patch.object(subprocess, "run", side_effect=[
-                None, None, subprocess.CalledProcessError(1, "openssl")]):
+                        self.assertEqual(
+                            call.args[0][-4:],
+                            [
+                                "-in",
+                                self.dist / (name + ".sha256"),
+                                "-sigfile",
+                                self.dist / (name + ".sha256.sig"),
+                            ],
+                        )
+        with patch.object(
+            subprocess,
+            "run",
+            side_effect=[None, None, subprocess.CalledProcessError(1, "openssl")],
+        ):
             with self.assertRaises(subprocess.CalledProcessError):
                 release.verify_signed(self.dist)
         (self.dist / (release.SETUP + ".sha256.sig")).unlink()
@@ -179,7 +210,9 @@ class ReleaseTests(unittest.TestCase):
 
     def test_native_test_refuses_local_machines(self):
         portable = load_packager()
-        with patch.dict(portable.os.environ, {"COMETA_RUNNER_ENVIRONMENT": "self-hosted"}):
+        with patch.dict(
+            portable.os.environ, {"COMETA_RUNNER_ENVIRONMENT": "self-hosted"}
+        ):
             with self.assertRaisesRegex(RuntimeError, "disposable"):
                 portable.test_installer(self.dist, Path("ISCC.exe"))
 
@@ -191,8 +224,10 @@ class ReleaseTests(unittest.TestCase):
             release.verify_package(self.dist)
             with patch.object(portable, "exercise") as launch:
                 portable.check_upgrade(previous, self.dist, self.root)
-                self.assertEqual([call.args[2] for call in launch.call_args_list],
-                                 ["1.2.0", "1.3.0", "1.2.0"])
+                self.assertEqual(
+                    [call.args[2] for call in launch.call_args_list],
+                    ["1.2.0", "1.3.0", "1.2.0"],
+                )
 
     def test_grafito_includes_matching_notices_and_upgrades_from_1_1_1(self):
         with patch.object(release, "BASE_VERSION", "1.1.1"):
@@ -205,8 +240,10 @@ class ReleaseTests(unittest.TestCase):
                     self.assertIn("licenses/" + name, z.namelist())
             with patch.object(portable, "exercise") as launch:
                 portable.check_upgrade(previous, self.dist, self.root)
-                self.assertEqual([call.args[2] for call in launch.call_args_list],
-                                 ["1.1.1", "1.2.0", "1.1.1"])
+                self.assertEqual(
+                    [call.args[2] for call in launch.call_args_list],
+                    ["1.1.1", "1.2.0", "1.1.1"],
+                )
             release.ui_licenses()["licenses/OFL-Inter.txt"].write_bytes(b"mismatch")
             with self.assertRaisesRegex(ValueError, "OFL-Inter"):
                 release.verify_portable(self.dist)
@@ -218,9 +255,14 @@ class ReleaseTests(unittest.TestCase):
             self.installer()
             with patch.object(portable, "exercise") as launch:
                 portable.check_upgrade(previous, self.dist, self.root)
-                self.assertEqual([call.args[2] for call in launch.call_args_list],
-                                 ["1.1.0", "1.1.1", "1.1.0"])
-            self.assertEqual((self.root / "Previous install" / release.EXE).read_bytes(), b"MZ original")
+                self.assertEqual(
+                    [call.args[2] for call in launch.call_args_list],
+                    ["1.1.0", "1.1.1", "1.1.0"],
+                )
+            self.assertEqual(
+                (self.root / "Previous install" / release.EXE).read_bytes(),
+                b"MZ original",
+            )
 
     def previous_package(self, portable):
         previous = self.root / "previous.zip"
@@ -233,10 +275,16 @@ class ReleaseTests(unittest.TestCase):
     def test_upgrade_uses_installed_dlls_and_restores_the_original_even_on_error(self):
         portable = load_packager()
         previous = self.previous_package(portable)
-        cases = [("1.1.0-alpha.7", fail) for fail in (None, "launch", "settings.json", "language")]
+        cases = [
+            ("1.1.0-alpha.7", fail)
+            for fail in (None, "launch", "settings.json", "language")
+        ]
         cases.extend([("1.1.0-alpha.21", None), ("1.1.0", None)])
         for candidate, fail in cases:
-            with self.subTest(candidate=candidate, fail=fail), TemporaryDirectory() as work:
+            with (
+                self.subTest(candidate=candidate, fail=fail),
+                TemporaryDirectory() as work,
+            ):
                 self.package(candidate)
                 seen = []
 
@@ -244,12 +292,16 @@ class ReleaseTests(unittest.TestCase):
                     seen.append(expected)
                     self.assertEqual(root, Path(work))
                     self.assertEqual(check_profile, len(seen) == 2)
-                    self.assertEqual((install / "avcodec-63.dll").read_bytes(), b"previous FFmpeg")
+                    self.assertEqual(
+                        (install / "avcodec-63.dll").read_bytes(), b"previous FFmpeg"
+                    )
                     binary = b"MZ test fixture" if len(seen) == 2 else b"MZ original"
                     self.assertEqual((install / release.EXE).read_bytes(), binary)
                     home = root / "home"
-                    self.assertEqual(json.loads((home / "settings.json").read_bytes()),
-                                     {"fast_render": True, "check_updates": False})
+                    self.assertEqual(
+                        json.loads((home / "settings.json").read_bytes()),
+                        {"fast_render": True, "check_updates": False},
+                    )
                     self.assertEqual((home / "language").read_bytes(), b"ca")
                     if check_profile and fail == "launch":
                         raise RuntimeError("Simulated launch failure")
@@ -258,7 +310,11 @@ class ReleaseTests(unittest.TestCase):
 
                 with patch.object(portable, "exercise", side_effect=exercise):
                     if fail:
-                        error = "Simulated launch" if fail == "launch" else "modified the test profile"
+                        error = (
+                            "Simulated launch"
+                            if fail == "launch"
+                            else "modified the test profile"
+                        )
                         with self.assertRaisesRegex(RuntimeError, error):
                             portable.check_upgrade(previous, self.dist, Path(work))
                     else:
@@ -274,15 +330,24 @@ class ReleaseTests(unittest.TestCase):
         portable = load_packager()
         previous = self.previous_package(portable)
         self.package("1.1.0")
-        for stage, message in [(1, "previous version"), (2, "upgrade modified"), (3, "Rollback")]:
+        for stage, message in [
+            (1, "previous version"),
+            (2, "upgrade modified"),
+            (3, "Rollback"),
+        ]:
             for delete in (False, True):
-                with self.subTest(stage=stage, delete=delete), TemporaryDirectory() as work:
+                with (
+                    self.subTest(stage=stage, delete=delete),
+                    TemporaryDirectory() as work,
+                ):
                     seen = []
 
                     def exercise(install, root, expected, *, check_profile=False):
                         seen.append(expected)
                         marker = install / "models" / "preserve-test.bin"
-                        self.assertEqual(marker.read_bytes(), b"\x00Cometa model marker\xff")
+                        self.assertEqual(
+                            marker.read_bytes(), b"\x00Cometa model marker\xff"
+                        )
                         if len(seen) == stage:
                             if delete:
                                 marker.unlink()
@@ -311,7 +376,9 @@ class ReleaseTests(unittest.TestCase):
         for suffix in ("", "-alpha.21", "-beta.1", "-rc.2"):
             release.check_upgrade_version("1.0.10" + suffix, "1.0.9", rehearsal=True)
             with self.assertRaisesRegex(ValueError, "newer than"):
-                release.check_upgrade_version("1.0.9" + suffix, "1.0.10", rehearsal=True)
+                release.check_upgrade_version(
+                    "1.0.9" + suffix, "1.0.10", rehearsal=True
+                )
         for baseline in ("1.0.4-alpha.1", "1.00.4", "1.0.18446744073709551616"):
             with self.assertRaisesRegex(ValueError, "stable"):
                 release.check_upgrade_version("1.1.0", baseline, rehearsal=True)
@@ -322,7 +389,9 @@ class ReleaseTests(unittest.TestCase):
             with self.subTest(candidate=candidate):
                 self.package(candidate)
                 tag = "v" + candidate
-                (self.root / "docs/macos.md").write_text(self.mac_guide(candidate), encoding="utf-8")
+                (self.root / "docs/macos.md").write_text(
+                    self.mac_guide(candidate), encoding="utf-8"
+                )
                 if "-" in candidate:
                     with self.assertRaisesRegex(ValueError, "stable"):
                         release.main(["--check-tag", tag])
@@ -336,23 +405,51 @@ class ReleaseTests(unittest.TestCase):
 
     def test_candidate_must_confirm_profile_loading_before_selftest(self):
         portable = load_packager()
-        for code, output in [(0, b"OK UPGRADE PROFILE\r\n"), (0, b""), (1, b"OK UPGRADE PROFILE")]:
+        for code, output in [
+            (0, b"OK UPGRADE PROFILE\r\n"),
+            (0, b""),
+            (1, b"OK UPGRADE PROFILE"),
+        ]:
             with self.subTest(code=code, output=output):
                 probe = subprocess.CompletedProcess([], code, stdout=output)
-                selftest = subprocess.CompletedProcess([], 0, stdout=b"ONNX Runtime: OK\nOK LOCAL")
-                with patch.dict(portable.os.environ, SystemRoot="Windows", COMETA_LANG="es"), \
-                        patch.object(subprocess, "check_output", return_value=b"Cometa 1.1.0 (test)"), \
-                        patch.object(subprocess, "run", side_effect=[probe, selftest]) as run:
+                selftest = subprocess.CompletedProcess(
+                    [], 0, stdout=b"ONNX Runtime: OK\nOK LOCAL"
+                )
+                with (
+                    patch.dict(
+                        portable.os.environ, SystemRoot="Windows", COMETA_LANG="es"
+                    ),
+                    patch.object(
+                        subprocess, "check_output", return_value=b"Cometa 1.1.0 (test)"
+                    ),
+                    patch.object(
+                        subprocess, "run", side_effect=[probe, selftest]
+                    ) as run,
+                ):
                     if code or not output:
-                        with self.assertRaisesRegex(RuntimeError, "load the upgrade test profile"):
-                            portable.exercise(self.dist, self.root, "1.1.0", check_profile=True)
+                        with self.assertRaisesRegex(
+                            RuntimeError, "load the upgrade test profile"
+                        ):
+                            portable.exercise(
+                                self.dist, self.root, "1.1.0", check_profile=True
+                            )
                         self.assertEqual(run.call_count, 1)
                     else:
-                        portable.exercise(self.dist, self.root, "1.1.0", check_profile=True)
-                        self.assertEqual(run.call_args_list[1].args[0][-1], "--selftest")
+                        portable.exercise(
+                            self.dist, self.root, "1.1.0", check_profile=True
+                        )
+                        self.assertEqual(
+                            run.call_args_list[1].args[0][-1], "--selftest"
+                        )
                     call = run.call_args_list[0]
-                    self.assertEqual(call.args[0], [self.dist / release.EXE,
-                                                    "--check-upgrade-profile", self.root / "home"])
+                    self.assertEqual(
+                        call.args[0],
+                        [
+                            self.dist / release.EXE,
+                            "--check-upgrade-profile",
+                            self.root / "home",
+                        ],
+                    )
                     self.assertNotIn("COMETA_LANG", call.kwargs["env"])
 
     def test_wrong_baseline_is_rejected_before_extraction_or_launch(self):
@@ -378,7 +475,9 @@ class ReleaseTests(unittest.TestCase):
                 release.verify_package(self.dist)
             for name in (release.EXE, release.ZIP):
                 (self.dist / (name + ".sha256.sig")).write_bytes(bytes(64))
-            with patch.object(release, "TemporaryDirectory", side_effect=AssertionError):
+            with patch.object(
+                release, "TemporaryDirectory", side_effect=AssertionError
+            ):
                 with self.assertRaisesRegex(ValueError, "exceeds the updater limit"):
                     release.verify_signed(self.dist)
         self.assertEqual(release.MAX_EXE_BYTES, 150 * 1024 * 1024)
@@ -411,7 +510,9 @@ class ReleaseTests(unittest.TestCase):
             release.verify_signed(self.dist)
         self.package("1.1.0")
         (self.root / "docs").mkdir()
-        (self.root / "docs/macos.md").write_text(self.mac_guide("1.1.0"), encoding="utf-8")
+        (self.root / "docs/macos.md").write_text(
+            self.mac_guide("1.1.0"), encoding="utf-8"
+        )
         release.check_tag("v1.1.0")
         for tag in ("1.1.0", "v1.1.0-rc.1", "v1.0.4", "v9.9.9", "v1.1.00"):
             with self.assertRaises(ValueError):
@@ -421,19 +522,27 @@ class ReleaseTests(unittest.TestCase):
     def mac_guide(v):
         repo = "https://github.com/josete734/cometa"
         archive = f"{repo}/archive/refs/tags/v{v}.zip"
-        return (f"  git clone --depth 1 --branch v{v} {repo}.git cometa-{v} &&\n"
-                f"  cd cometa-{v} &&\n  bash scripts/install-macos.sh\n"
-                f"[ZIP]({archive}) and [código]({archive})\n"
-                "Historical note about v1.0.4.\n")
+        return (
+            f"  git clone --depth 1 --branch v{v} {repo}.git cometa-{v} &&\n"
+            f"  cd cometa-{v} &&\n  bash scripts/install-macos.sh\n"
+            f"[ZIP]({archive}) and [código]({archive})\n"
+            "Historical note about v1.0.4.\n"
+        )
 
     def test_mac_guide_rejects_stale_clone_folder_or_either_download(self):
         guide = self.mac_guide("1.1.0")
         release.check_mac_guide("v1.1.0", guide)
-        for text in ("--branch v1.1.0", ".git cometa-1.1.0", "cd cometa-1.1.0",
-                     "[ZIP](https://github.com/josete734/cometa/archive/refs/tags/v1.1.0.zip)",
-                     "[código](https://github.com/josete734/cometa/archive/refs/tags/v1.1.0.zip)"):
+        for text in (
+            "--branch v1.1.0",
+            ".git cometa-1.1.0",
+            "cd cometa-1.1.0",
+            "[ZIP](https://github.com/josete734/cometa/archive/refs/tags/v1.1.0.zip)",
+            "[código](https://github.com/josete734/cometa/archive/refs/tags/v1.1.0.zip)",
+        ):
             with self.subTest(text=text), self.assertRaisesRegex(ValueError, "Mac"):
-                release.check_mac_guide("v1.1.0", guide.replace(text, text.replace("1.1.0", "1.0.4")))
+                release.check_mac_guide(
+                    "v1.1.0", guide.replace(text, text.replace("1.1.0", "1.0.4"))
+                )
 
     def test_final_release_branch_checks_its_own_version_and_real_install_guide(self):
         (self.root / "docs").mkdir()
@@ -454,14 +563,18 @@ class ReleaseTests(unittest.TestCase):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 release.main(["--check-branch", name])
 
-    def test_package_must_match_checkout_even_with_valid_version_and_fresh_checksums(self):
+    def test_package_must_match_checkout_even_with_valid_version_and_fresh_checksums(
+        self,
+    ):
         archive = self.dist / release.ZIP
 
         def repack(members):
             with ZipFile(archive, "w") as z:
                 for name, payload in members.items():
                     z.writestr(name, payload)
-            (self.dist / (release.ZIP + ".sha256")).write_bytes(release.checksum(archive))
+            (self.dist / (release.ZIP + ".sha256")).write_bytes(
+                release.checksum(archive)
+            )
 
         for doc in ("CHANGELOG.md", "LICENSE", "THIRD-PARTY.md"):
             with self.subTest(doc=doc):
@@ -481,10 +594,16 @@ class ReleaseTests(unittest.TestCase):
 
     def test_draft_notes_match_about_and_stop_at_any_second_level_heading(self):
         (self.root / "docs").mkdir()
-        (self.root / "docs/macos.md").write_text(self.mac_guide("1.1.0"), encoding="utf-8")
+        (self.root / "docs/macos.md").write_text(
+            self.mac_guide("1.1.0"), encoding="utf-8"
+        )
         notes = "### Video\n\nRevisión del vídeo.\n"
-        self.package("1.1.0", "## [1.1.0] — 2026-12-15\n\n" + notes
-                     + "\n## Archive\n\nOlder info\n\n## [1.0.4] — 2026-12-14\n\nEarlier.\n")
+        self.package(
+            "1.1.0",
+            "## [1.1.0] — 2026-12-15\n\n"
+            + notes
+            + "\n## Archive\n\nOlder info\n\n## [1.0.4] — 2026-12-14\n\nEarlier.\n",
+        )
         path = self.root / "notes.md"
         release.main(["--check-tag", "v1.1.0", "--notes-file", str(path)])
         self.assertEqual(path.read_bytes(), notes.encode("utf-8"))
@@ -499,7 +618,9 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "checksum"):
             release.verify_package(self.dist)
         for name in (release.EXE, release.ZIP):
-            (self.dist / (name + ".sha256")).write_bytes(release.checksum(self.dist / name))
+            (self.dist / (name + ".sha256")).write_bytes(
+                release.checksum(self.dist / name)
+            )
         with self.assertRaisesRegex(ValueError, "release notes"):
             release.verify_package(self.dist)
 
@@ -508,38 +629,79 @@ class ReleaseTests(unittest.TestCase):
         preview = "## [1.1.0-alpha.10] — Unreleased\n\n### Review\n\nNew feature.\n"
         stable = "## [1.1.0] — 2026-12-15\n\nRelease notes.\n"
         (self.root / "docs").mkdir()
-        for v, notes in (("1.0.4", old), ("1.1.0-alpha.10", preview + old),
-                         ("1.1.0", stable + preview + old)):
+        for v, notes in (
+            ("1.0.4", old),
+            ("1.1.0-alpha.10", preview + old),
+            ("1.1.0", stable + preview + old),
+        ):
             with self.subTest(version=v):
                 self.package(v, notes)
                 if "-" not in v:
-                    (self.root / "docs/macos.md").write_text(self.mac_guide(v), encoding="utf-8")
+                    (self.root / "docs/macos.md").write_text(
+                        self.mac_guide(v), encoding="utf-8"
+                    )
                     release.check_tag("v" + v)
 
     def test_tag_and_zip_reject_conflicting_or_unfinished_release_notes(self):
         (self.root / "docs").mkdir()
-        (self.root / "docs/macos.md").write_text(self.mac_guide("1.1.0"), encoding="utf-8")
+        (self.root / "docs/macos.md").write_text(
+            self.mac_guide("1.1.0"), encoding="utf-8"
+        )
         stable = "## [1.1.0] — 2026-12-15\n\nFinal.\n"
         preview = "## [1.1.0-alpha.10] — Unreleased\n\nPreview.\n"
-        for notes in ("", preview + stable, stable + preview + stable,
-                      stable.replace("Final.", "   ") + preview,
-                      stable.replace("2026-12-15", "Unreleased"),
-                      stable.replace("2026-12-15", "2026-02-31"),
-                      stable.replace(" — 2026-12-15", "")):
+        for notes in (
+            "",
+            preview + stable,
+            stable + preview + stable,
+            stable.replace("Final.", "   ") + preview,
+            stable.replace("2026-12-15", "Unreleased"),
+            stable.replace("2026-12-15", "2026-02-31"),
+            stable.replace(" — 2026-12-15", ""),
+        ):
             with self.subTest(notes=notes):
                 with self.assertRaisesRegex(ValueError, "release notes"):
                     self.package("1.1.0", notes)
                 with self.assertRaisesRegex(ValueError, "release notes"):
                     release.check_tag("v1.1.0")
         with self.assertRaisesRegex(ValueError, "release notes"):
-            self.package("1.1.0-alpha.1", preview + preview.replace("alpha.10", "alpha.1"))
+            self.package(
+                "1.1.0-alpha.1", preview + preview.replace("alpha.10", "alpha.1")
+            )
 
     def test_malformed_version_cannot_fall_back_to_a_dependency_version(self):
-        for v in ("1.1", "1.01.0", "1.1.0-nightly.1", "1.1.0-beta", "1.1.0-rc.01",
-                  "1.1.0-alpha.-1", "1.1.0-rc.1.2", "1.1.0-rc.18446744073709551616"):
+        for v in (
+            "1.1",
+            "1.01.0",
+            "1.1.0-nightly.1",
+            "1.1.0-beta",
+            "1.1.0-rc.01",
+            "1.1.0-alpha.-1",
+            "1.1.0-rc.1.2",
+            "1.1.0-rc.18446744073709551616",
+        ):
             with self.subTest(version=v), self.assertRaises(ValueError):
                 self.workspace(v)
                 release.version()
+
+
+class MacRecipeTests(unittest.TestCase):
+    def test_release_and_upgrade_rehearsal_share_the_min_macos_14_recipe(self):
+        root = Path(__file__).resolve().parents[1]
+        dist = (root / "scripts/macos/distribute.sh").read_text(encoding="utf-8")
+        build = (root / "scripts/macos/build-video.sh").read_text(encoding="utf-8")
+        rehearsal = (root / "scripts/macos/rehearse_upgrade.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('bash scripts/macos/build-video.sh "$work"', dist)
+        self.assertNotIn("ffmpeg-9.1", dist)
+        self.assertIn("MACOSX_DEPLOYMENT_TARGET=14.0", build)
+        self.assertIn("--extra-cflags=-mmacosx-version-min=14.0", build)
+        self.assertIn("--extra-ldflags='-mmacosx-version-min=14.0", build)
+        self.assertIn(
+            "1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433", build
+        )
+        self.assertIn('"scripts/macos/build-video.sh"', rehearsal)
+        self.assertIn('LSMinimumSystemVersion"] == "14.0"', rehearsal)
 
 
 if __name__ == "__main__":
