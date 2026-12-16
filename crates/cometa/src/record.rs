@@ -306,6 +306,9 @@ pub struct Recorder {
     lost: u64,
     last_hdmi: Option<Instant>,
     last_hdmi_pts: Option<i64>,
+    /// Enabled only while a real capture source is open; a delayed-frame test
+    /// without a capture device keeps its original timeline.
+    capture_gaps: bool,
 }
 
 /// Recording cap for the external capture path. Network REC keeps its existing cadence.
@@ -351,6 +354,7 @@ impl Recorder {
         self.lost = 0;
         self.last_hdmi = None;
         self.last_hdmi_pts = None;
+        self.capture_gaps = false;
         self.tx = Some(tx);
     }
     pub fn buffer_network(
@@ -436,7 +440,7 @@ impl Recorder {
     }
     fn submit(&mut self, frame: Arc<RgbFrame>, mut data: Sample, now: Instant) {
         let Some(tx) = &self.tx else { return };
-        let hdmi = data.source == "HDMI";
+        let hdmi = data.source == "HDMI" && self.capture_gaps;
         if hdmi
             && self.last_hdmi.is_some_and(|last| {
                 now.saturating_duration_since(last) < Duration::from_millis(HDMI_MIN_FRAME_MS)
@@ -512,6 +516,7 @@ pub fn capture(app: &mut CometaApp, now: Instant, reading: Option<FrameReading>)
     if !app.recorder.active() {
         return;
     }
+    app.recorder.capture_gaps = app.capture.is_some();
     let Some(f) = app.last_rgb.clone() else {
         return;
     };
@@ -1081,6 +1086,7 @@ mod tests {
         let (tx, rx) = mpsc::sync_channel(8);
         let mut rec = Recorder::default();
         rec.begin(tx, SessionClock::default());
+        rec.capture_gaps = true;
         let sample = || Sample {
             source: "HDMI",
             ..Default::default()
@@ -1100,6 +1106,7 @@ mod tests {
         let (tx, rx) = mpsc::sync_channel(8);
         let mut rec = Recorder::default();
         rec.begin(tx, SessionClock::default());
+        rec.capture_gaps = true;
         rec.submit(frame.clone(), sample(), origin);
         rec.submit(frame, sample(), origin + Duration::from_millis(2_000));
         drop(rec.tx.take());

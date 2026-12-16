@@ -1037,7 +1037,7 @@ impl CometaApp {
                 Err(e) => self.toast(format!("Informe · {e}"), Tone::Warn),
             }
         }
-        if self.recorder.active() && !self.video_live {
+        if self.recorder.active() && !self.video_live && self.capture.is_none() {
             self.stop_pair();
         }
         if let Some(result) = self.recorder.poll() {

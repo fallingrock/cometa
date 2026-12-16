@@ -157,6 +157,7 @@ impl Weather {
             }
             self.data = None;
             self.error = None;
+            self.loaded_place = None;
             return;
         };
         let (lat2, lon2) = rounded(loc.lat, loc.lon);
@@ -286,7 +287,7 @@ pub fn settings(app: &mut CometaApp, ui: &mut Ui) {
     widgets::section(ui, "Meteorología", |ui| {
         ui.label(
             RichText::new(t(
-                "Consulta viento y visibilidad con tu posición redondeada (~1 km). Solo si lo activas.",
+                "Consulta viento y visibilidad con tu posición redondeada (aprox. 1 km). Solo si lo activas.",
             ))
             .font(proportional(FONT_SMALL))
             .color(MUT),
