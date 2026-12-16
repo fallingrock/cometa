@@ -485,7 +485,7 @@ impl DriverSession for MavlinkSession {
             snap.error.clear();
         }
         self.shared.log.info(&format!(
-            "[mavlink] session_opened {} dry={dry}",
+            "[mavlink] session_opened endpoint={} dry={dry}",
             link_log(&self.endpoint)
         ));
         let shared = self.shared.clone();
@@ -499,8 +499,8 @@ impl DriverSession for MavlinkSession {
         {
             Ok(handle) => self.handle = Some(handle),
             Err(e) => {
-                self.shared.log.info(&format!(
-                    "[error] [mavlink] thread_spawn_failed kind={:?}",
+                self.shared.log.error(&format!(
+                    "[mavlink] thread_spawn_failed kind={:?}",
                     e.kind()
                 ));
                 let mut snap = crate::sync::lock(&self.shared.snapshot);
@@ -574,7 +574,7 @@ impl DriverSession for MavlinkSession {
             let mut s = crate::sync::lock(&self.shared.snapshot);
             s.status_text = why.clone();
             s.takeoff_refusal = why;
-            self.shared.log.info("[warn] [mavlink] takeoff_blocked");
+            self.shared.log.warn("[mavlink] takeoff_blocked");
             return false;
         }
         crate::sync::lock(&self.shared.snapshot)
@@ -1096,7 +1096,7 @@ fn emit(wire: &mut Wire, peer: Peer, msg: &apm::MavMessage, log: &LogSink) -> bo
     match wire.send(peer, msg) {
         Ok(()) => true,
         Err(error) => {
-            log.info(&format!("[error] [mavlink] send_failed detail=\"{error}\""));
+            log.error(&format!("[mavlink] send_failed detail=\"{error}\""));
             false
         }
     }
@@ -1153,17 +1153,17 @@ impl Transaction {
             }
             Command::Land => None,
             Command::Arm | Command::Disarm | Command::Takeoff if gate.dry => {
-                log.info("[warn] [mavlink] command_blocked reason=safe");
+                log.warn("[mavlink] command_blocked reason=safe");
                 None
             }
             Command::Arm | Command::Takeoff if !gate.neutral_open => {
-                log.info("[warn] [mavlink] command_blocked reason=neutral_gate");
+                log.warn("[mavlink] command_blocked reason=neutral_gate");
                 None
             }
             Command::Takeoff
                 if tele.bridge_at.is_some() && peer.component != AUTOPILOT_COMPONENT =>
             {
-                log.info("[warn] [mavlink] command_blocked reason=bridge_component");
+                log.warn("[mavlink] command_blocked reason=bridge_component");
                 None
             }
             Command::Arm => Self::send_simple(wire, tele, peer, arm_command(peer, true), log),
@@ -1222,7 +1222,7 @@ impl Transaction {
                 deadline,
             } => {
                 if now >= *deadline || tele.peer != Some(*peer) || !tele.live(now) {
-                    log.info(&format!("[warn] [mavlink] ack_timeout cmd={cmd:?}"));
+                    log.warn(&format!("[mavlink] ack_timeout cmd={cmd:?}"));
                     return true;
                 }
                 if let Some(apm::MavMessage::COMMAND_ACK(ack)) = msg {
@@ -1347,7 +1347,7 @@ fn poll_takeoff(
         deadline,
     } = step;
     if now >= *deadline || tele.peer != Some(peer) || !tele.live(now) {
-        log.info("[warn] [mavlink] takeoff_failed reason=timeout_or_link");
+        log.warn("[mavlink] takeoff_failed reason=timeout_or_link");
         return true;
     }
     let ack = visible_ack(tele, msg);
@@ -1357,7 +1357,7 @@ fn poll_takeoff(
         {
             None => false,
             Some(false) => {
-                log.info("[warn] [mavlink] takeoff_failed reason=arm_rejected");
+                log.warn("[mavlink] takeoff_failed reason=arm_rejected");
                 true
             }
             Some(true) => {
@@ -1372,7 +1372,7 @@ fn poll_takeoff(
                 return false;
             }
             if !emit(wire, peer, &takeoff_command(peer), log) {
-                log.info("[warn] [mavlink] takeoff_failed reason=send_nav_takeoff");
+                log.warn("[mavlink] takeoff_failed reason=send_nav_takeoff");
                 return true;
             }
             *phase = TakeoffPhase::TakeoffAck;
@@ -1384,7 +1384,7 @@ fn poll_takeoff(
             match ack.and_then(|ack| classify_ack(ack, apm::MavCmd::MAV_CMD_NAV_TAKEOFF)) {
                 None => false,
                 Some(false) => {
-                    log.info("[warn] [mavlink] takeoff_failed reason=takeoff_rejected");
+                    log.warn("[mavlink] takeoff_failed reason=takeoff_rejected");
                     true
                 }
                 Some(true) => {
@@ -1421,8 +1421,8 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
             s.stage = Stage::Error;
             s.error = format!("mavlink connect: {e}");
             s.status_text = format!("Error MAVLink: {e}");
-            log.info(&format!(
-                "[error] [mavlink] connect_failed {} kind={:?}",
+            log.error(&format!(
+                "[mavlink] connect_failed endpoint={} kind={:?}",
                 link_log(&endpoint),
                 e.kind()
             ));
@@ -1445,7 +1445,7 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
         }
         if tele.heartbeat.is_some() && !tele.live(now) {
             // Pérdida de heartbeat: SEGURO, cola vacía y ningún stick deflectado.
-            log.info("[failsafe] [mavlink] link_lost action=safe_neutral");
+            log.warn("[mavlink] link_lost action=safe_neutral");
             crate::sync::lock(&shared.controls).dry = true;
             crate::sync::lock(&pending).clear();
             active = None;
@@ -1486,7 +1486,7 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
             }
         });
         if let Err(e) = rx {
-            log.info(&format!("[warn] [mavlink] rx_error kind={:?}", e.kind()));
+            log.warn(&format!("[mavlink] rx_error kind={:?}", e.kind()));
         }
         if stop.load(Ordering::SeqCst) {
             break;
@@ -1535,7 +1535,7 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
                         "Subida cancelada. Revisa la conexión y las operaciones pendientes.".into(),
                     ));
                 } else if needs_neutral {
-                    log.info("[warn] [mavlink] command_dropped reason=neutral_gate");
+                    log.warn("[mavlink] command_dropped reason=neutral_gate");
                 }
                 continue;
             }
