@@ -25,6 +25,7 @@ pub mod detect;
 pub mod driver;
 pub mod drivers;
 pub mod duml;
+pub mod emit;
 pub mod enaire;
 pub mod encounters;
 pub mod file_set;

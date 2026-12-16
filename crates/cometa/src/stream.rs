@@ -1,5 +1,6 @@
-//! Local video-output rehearsal. No socket, encoder, recorder or saved settings.
-//! The menu lends the simulator texture for one frame. A still is used otherwise.
+//! Local video-output rehearsal. The simulator path has no socket, encoder or
+//! saved settings. A loopback publisher starts only after `arm_loopback` with
+//! the pilot's consent, and only toward 127.0.0.1. Recording stays independent.
 use crate::grafito::{layout, typography as face};
 use crate::i18n::t;
 use crate::studio::*;
@@ -55,6 +56,13 @@ impl Destination {
     }
 
     fn check(&self, protocol: usize) -> Step {
+        if protocol == 1 {
+            if let Ok(endpoint) = cometa_core::emit::vet_endpoint(&self.server) {
+                if endpoint.protocol == cometa_core::emit::Protocol::Rtmp {
+                    return self.key_step();
+                }
+            }
+        }
         let prefix = if protocol == 0 { "rtmps://" } else { "rtmp://" };
         // Deliberately narrow grammar for a rehearsal. No userinfo, real host,
         // query, fragment, encoded delimiters or extra path containing a key.
@@ -92,6 +100,10 @@ impl Destination {
         {
             return invalid;
         }
+        self.key_step()
+    }
+
+    fn key_step(&self) -> Step {
         if self.key.is_empty()
             || self
                 .key
@@ -119,6 +131,7 @@ pub struct Stream {
     sample: Option<egui::TextureHandle>,
     scroll_home: bool,
     focus_next: bool,
+    emit: Option<cometa_core::emit::Handle>,
 }
 
 impl Stream {
@@ -184,6 +197,53 @@ impl Stream {
         }
     }
 
+    /// Arms a real RTMP publish to 127.0.0.1. Refuses without consent and never
+    /// opens a socket for the simulator rehearsal.
+    pub fn arm_loopback(
+        &mut self,
+        consent: bool,
+        port: u16,
+        app: &str,
+        key: &str,
+    ) -> Result<(), &'static str> {
+        let url = format!("rtmp://127.0.0.1:{port}/{app}");
+        let mut req =
+            cometa_core::emit::Request::try_url(&url, key, consent).map_err(|e| e.code())?;
+        let (width, height, fps) = match self.resolution {
+            0 => (1920, 1080, 30),
+            1 => (1280, 720, 30),
+            _ => (854, 480, 30),
+        };
+        req.width = width;
+        req.height = height;
+        req.fps = fps;
+        req.hud = self.signal == 1;
+        let handle = cometa_core::emit::Handle::start(req).map_err(|e| e.code())?;
+        self.disarm_emit();
+        self.emit = Some(handle);
+        Ok(())
+    }
+
+    pub fn submit_rgb(&mut self, rgb: &[u8], width: u32, height: u32) {
+        if let Some(emit) = &self.emit {
+            emit.push_rgb(rgb, width, height);
+        }
+    }
+
+    pub fn emit_phase(&self) -> Option<cometa_core::emit::Phase> {
+        self.emit.as_ref().map(|emit| emit.phase())
+    }
+
+    pub fn emit_metrics(&self) -> Option<cometa_core::emit::Metrics> {
+        self.emit.as_ref().map(|emit| emit.metrics())
+    }
+
+    pub fn disarm_emit(&mut self) {
+        if let Some(emit) = self.emit.take() {
+            emit.cancel();
+        }
+    }
+
     pub fn leave(&mut self) {
         if self.live() || self.interrupted() {
             cometa_core::logbuf::info("stream", "rehearsal_left");
@@ -230,6 +290,9 @@ impl Stream {
 
     fn confirm(&mut self, end: bool) {
         if let Step::Confirm { interrupted } = self.step {
+            if end {
+                self.disarm_emit();
+            }
             self.step = if end {
                 self.since = None;
                 self.destination = None;
@@ -243,6 +306,13 @@ impl Stream {
     }
 
     pub fn show(&mut self, ui: &mut Ui, demo: bool) -> bool {
+        if matches!(
+            self.emit_phase(),
+            Some(cometa_core::emit::Phase::Error | cometa_core::emit::Phase::Finished)
+        ) {
+            self.disarm_emit();
+        }
+        let _ = self.emit_metrics();
         if !demo && (self.live() || self.interrupted()) {
             *self = Self::default();
         }
@@ -375,10 +445,57 @@ impl Stream {
         false
     }
 
+    fn publishing(&self) -> bool {
+        matches!(
+            self.emit_phase(),
+            Some(
+                cometa_core::emit::Phase::Preparing
+                    | cometa_core::emit::Phase::Emitting
+                    | cometa_core::emit::Phase::Retrying
+                    | cometa_core::emit::Phase::Cut
+            )
+        )
+    }
+
+    fn ready_loopback(&self) -> bool {
+        self.destination.as_ref().is_some_and(|dest| {
+            cometa_core::emit::vet_endpoint(&dest.server)
+                .is_ok_and(|endpoint| endpoint.protocol == cometa_core::emit::Protocol::Rtmp)
+        })
+    }
+
+    fn arm_from_destination(&mut self) {
+        let Some(dest) = self.destination.as_mut() else {
+            return;
+        };
+        let server = dest.server.clone();
+        let key = std::mem::take(&mut dest.key);
+        let Ok(endpoint) = cometa_core::emit::vet_endpoint(&server) else {
+            if let Some(dest) = self.destination.as_mut() {
+                dest.key = key;
+            }
+            return;
+        };
+        let armed = self.arm_loopback(true, endpoint.port, &endpoint.app, &key);
+        let mut key = key;
+        let mut bytes = std::mem::take(&mut key).into_bytes();
+        bytes.fill(0);
+        if armed.is_err() {
+            self.step =
+                Step::Failed("Fallo simulado. Puedes revisar los datos o repetir la prueba.");
+        }
+    }
+
     fn monitor(&mut self, ui: &mut Ui, demo: bool, frame: Option<Image>) -> bool {
         let live = self.live();
+        let publishing = self.publishing();
+        if publishing {
+            ui.ctx().request_repaint_after(Duration::from_millis(500));
+        }
         let (title, status) = if live {
             ("Emisión en directo", "Directo simulado")
+        } else if publishing {
+            ("Emisión en directo", "Formato correcto")
         } else {
             ("Comprobar la emisión", "Formato correcto")
         };
@@ -486,6 +603,29 @@ impl Stream {
             ) {
                 Some(0) => self.step = Step::Edit,
                 Some(1) => self.start(demo, Instant::now()),
+                _ => {}
+            }
+        } else if publishing {
+            if focused_actions(
+                ui,
+                "",
+                MUT,
+                &[("Detener emisión", Kind::Danger)],
+                self.focus_next.then_some(0),
+            ) == Some(0)
+            {
+                self.disarm_emit();
+            }
+        } else if self.ready_loopback() {
+            match focused_actions(
+                ui,
+                "Simulación local",
+                ICE,
+                &[("Editar", Kind::Normal), ("Iniciar emisión", Kind::Primary)],
+                self.focus_next.then_some(0),
+            ) {
+                Some(0) => self.step = Step::Edit,
+                Some(1) => self.arm_from_destination(),
                 _ => {}
             }
         } else {
@@ -648,6 +788,7 @@ impl Stream {
                 let rgb = image::load_from_memory(include_bytes!("../assets/grafito/Embalse.jpg"))
                     .ok()?
                     .to_rgb8();
+                self.submit_rgb(rgb.as_raw(), rgb.width(), rgb.height());
                 let color = egui::ColorImage::from_rgb(
                     [rgb.width() as usize, rgb.height() as usize],
                     rgb.as_raw(),
@@ -943,5 +1084,15 @@ mod tests {
             click(&mut stream, "Cancelar");
             assert!(stream.destination.is_none());
         }
+    }
+
+    #[test]
+    fn loopback_without_consent_stays_on_the_rehearsal() {
+        let mut stream = Stream::default();
+        let err = stream.arm_loopback(false, 1935, "live", "pilot-secret-value");
+        assert_eq!(err, Err("needs_consent"));
+        assert!(stream.emit_phase().is_none());
+        assert!(!stream.live());
+        stream.submit_rgb(&[], 0, 0);
     }
 }
