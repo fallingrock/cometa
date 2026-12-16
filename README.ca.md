@@ -22,7 +22,7 @@ Recorre l’alzinar amb el simulador, [revisa el vol d’exemple al minut 03:14]
 
 ### Novetats de la 1.6.0
 
-El registre tècnic va en anglès i es redacta en desar-lo. **F3 → Enviar** obre una incidència de GitHub que envies tu. La botiga té 12 fitxes i 21 variants descarregables, amb llicència i SHA-256. L’ADS-B és opt-in i no és un permís. ENAIRE informa un de quatre estats i el Cometa no és el visor oficial. La publicació RTMP consentida només obre un sòcol cap a `127.0.0.1`. El PiP, l’emissió i la veu no estan autoritzats en vol: no hi ha una mesura p95 a la Legion Go. La veu local a **F12** no està integrada. [Registre](docs/LOGS.md) · [Models](docs/MODELOS.md) · [ADS-B](docs/ADSB.md) · [ENAIRE](docs/ENAIRE.md) · [Emissió](docs/EMISION.md).
+El registre tècnic va en anglès i es redacta en desar-lo. **F3 → Enviar** obre una incidència de GitHub que envies tu. La botiga té 12 fitxes i 21 variants descarregables, amb llicència i SHA-256. L’ADS-B és opt-in i no és un permís. ENAIRE informa un de quatre estats i el Cometa no és el visor oficial. La publicació RTMP consentida només obre un sòcol cap a `127.0.0.1`. El PiP, l’emissió i la veu no estan autoritzats en vol: no hi ha una mesura p95 a la Legion Go. La veu local a **F12** funciona a terra i a la demo amb un model opcional fora de l’instal·lador. [Registre](docs/LOGS.md) · [Models](docs/MODELOS.md) · [ADS-B](docs/ADSB.md) · [ENAIRE](docs/ENAIRE.md) · [Emissió](docs/EMISION.md) · [Veu](docs/VOZ.md).
 
 ### Novetats de la 1.3
 
@@ -96,7 +96,7 @@ També estem desenvolupant maquinari propi per al Cometa.
 Les guies ampliades estan disponibles en [castellà](README.es.md#documentación) i [anglès](docs/en/README.md).
 
 - [Instal·lació i actualitzacions](docs/instalar.md) · [Controls i ajustos](docs/uso.md) · [Guia de camp](docs/field-preview.md#guía-de-campo) · [Web](https://josete734.github.io/cometa/es/)
-- [Registre](docs/LOGS.md) · [Models](docs/MODELOS.md) · [ADS-B](docs/ADSB.md) · [ENAIRE](docs/ENAIRE.md) · [Emissió](docs/EMISION.md)
+- [Registre](docs/LOGS.md) · [Models](docs/MODELOS.md) · [ADS-B](docs/ADSB.md) · [ENAIRE](docs/ENAIRE.md) · [Emissió](docs/EMISION.md) · [Veu](docs/VOZ.md)
 - [Arquitectura](docs/arquitectura.md) · [Com contribuir-hi](CONTRIBUTING.md#en-castellano) · [Seguretat](SECURITY.md#en-castellano) · [Novetats](CHANGELOG.md)
 
 Des de la [versió 1.0.1](CHANGELOG.md#101--2026-12-14), el Cometa fa servir l’idioma del sistema. A **F7 → Sistema → Idioma** pots triar entre set idiomes o seleccionar **Sistema** per tornar al mode automàtic.

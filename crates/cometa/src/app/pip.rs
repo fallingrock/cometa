@@ -151,9 +151,10 @@ impl Pip {
     }
 }
 
-/// Both a live Neo session and an open capture card, never the practice demo.
-pub fn eligible(neo: bool, capture: bool, demo: bool) -> bool {
-    neo && capture && !demo
+/// Both a live Neo session and an open capture card, never the practice demo
+/// or a real flight before a Legion Go p95 run is reviewed.
+pub fn eligible(neo: bool, capture: bool, demo: bool, in_flight: bool) -> bool {
+    neo && capture && !demo && !in_flight
 }
 
 /// Upper bound for a caption at the label size, used before egui measures it.
@@ -249,10 +250,11 @@ mod tests {
 
     #[test]
     fn single_source_and_demo_do_not_arm() {
-        assert!(!eligible(true, false, false));
-        assert!(!eligible(false, true, false));
-        assert!(!eligible(true, true, true));
-        assert!(eligible(true, true, false));
+        assert!(!eligible(true, false, false, false));
+        assert!(!eligible(false, true, false, false));
+        assert!(!eligible(true, true, true, false));
+        assert!(!eligible(true, true, false, true));
+        assert!(eligible(true, true, false, false));
         let mut pip = Pip::default();
         assert_eq!(pip.sync(false, Source::Neo), Change::None);
         assert!(!pip.armed());

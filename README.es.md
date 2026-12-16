@@ -28,7 +28,7 @@ Recorre el encinar en el simulador, [revisa el vuelo de ejemplo en el minuto 03:
 
 **ADS-B opt-in y ENAIRE más estricto.** El tráfico sigue apagado hasta que activas un receptor local o `adsb.lol`. No es un permiso. ENAIRE informa uno de cuatro estados y nunca «libre». Cometa no es el visor oficial, y la valla MAVLink no entra en esta versión. [ADS-B](docs/ADSB.md) · [ENAIRE](docs/ENAIRE.md).
 
-**RTMP en loopback, no una emisión pública.** Una publicación consentida solo abre un socket hacia `127.0.0.1`. RTMPS, WHIP y SRT siguen rechazados. **Mayús+E** sigue siendo un ensayo ficticio. El PiP puede mostrar una segunda imagen cuando hay sesión Neo y entrada HDMI a la vez. Ni el PiP, ni la emisión ni la voz están autorizados en vuelo: no hay una medición p95 en la Legion Go. La voz local en **F12** no está integrada. [Emisión](docs/EMISION.md).
+**RTMP en loopback y voz local en tierra.** Una publicación consentida solo abre un socket hacia `127.0.0.1`; RTMPS, WHIP y SRT siguen rechazados, y **Mayús+E** sigue siendo un ensayo ficticio. El PiP puede mostrar una segunda imagen cuando hay sesión Neo y entrada HDMI a la vez. **F12** en el Asistente transcribe en local y en RAM con un modelo opcional fuera del instalador y responde a cinco consultas de solo lectura; no controla el vuelo. El PiP, la emisión y la voz están desactivados o no autorizados en vuelo hasta que exista una medición p95 en la Legion Go. [Emisión](docs/EMISION.md) · [Voz](docs/VOZ.md).
 
 Inicio añade un enlace **HUD** junto a Ajustes. Los menús se suavizan salvo que elijas **Movimiento reducido**. Un **RC-N3** enlazado oculta el Neo; desenlázalo y reinicia el dron. Si una actualización de Windows que solo sustituye `cometa.exe` oculta el Neo, instala el Setup o el ZIP completos. Ese fallo queda registrado y no se ha reproducido con un Neo físico.
 
@@ -102,7 +102,7 @@ También estamos desarrollando hardware propio para Cometa.
 ## Documentación
 
 - [Instalación y actualizaciones](docs/instalar.md) · [Controles y ajustes](docs/uso.md) · [Guía de campo](docs/field-preview.md#guía-de-campo) · [Web](https://josete734.github.io/cometa/es/)
-- [Registro](docs/LOGS.md) · [Modelos](docs/MODELOS.md) · [ADS-B](docs/ADSB.md) · [ENAIRE](docs/ENAIRE.md) · [Emisión](docs/EMISION.md)
+- [Registro](docs/LOGS.md) · [Modelos](docs/MODELOS.md) · [ADS-B](docs/ADSB.md) · [ENAIRE](docs/ENAIRE.md) · [Emisión](docs/EMISION.md) · [Voz](docs/VOZ.md)
 - [Arquitectura](docs/arquitectura.md) · [Contribuir](CONTRIBUTING.md#en-castellano) · [Seguridad](SECURITY.md#en-castellano) · [Novedades](CHANGELOG.md)
 
 Desde la [versión 1.0.1](CHANGELOG.md#101--2026-12-14), Cometa usa el idioma del sistema. En **F7 → Sistema → Idioma** puedes elegir entre siete idiomas o seleccionar **Sistema** para volver al modo automático.

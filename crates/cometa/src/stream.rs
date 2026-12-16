@@ -132,6 +132,7 @@ pub struct Stream {
     scroll_home: bool,
     focus_next: bool,
     emit: Option<cometa_core::emit::Handle>,
+    in_flight: bool,
 }
 
 impl Stream {
@@ -197,6 +198,13 @@ impl Stream {
         }
     }
 
+    pub fn set_in_flight(&mut self, in_flight: bool) {
+        self.in_flight = in_flight;
+        if in_flight {
+            self.disarm_emit();
+        }
+    }
+
     /// Arms a real RTMP publish to 127.0.0.1. Refuses without consent and never
     /// opens a socket for the simulator rehearsal.
     pub fn arm_loopback(
@@ -206,6 +214,9 @@ impl Stream {
         app: &str,
         key: &str,
     ) -> Result<(), &'static str> {
+        if self.in_flight {
+            return Err("in_flight");
+        }
         let url = format!("rtmp://127.0.0.1:{port}/{app}");
         let mut req =
             cometa_core::emit::Request::try_url(&url, key, consent).map_err(|e| e.code())?;
@@ -306,6 +317,9 @@ impl Stream {
     }
 
     pub fn show(&mut self, ui: &mut Ui, demo: bool) -> bool {
+        if self.in_flight {
+            self.disarm_emit();
+        }
         if matches!(
             self.emit_phase(),
             Some(cometa_core::emit::Phase::Error | cometa_core::emit::Phase::Finished)
@@ -465,6 +479,10 @@ impl Stream {
     }
 
     fn arm_from_destination(&mut self) {
+        if self.in_flight {
+            self.step = Step::Failed("La emisión está desactivada en vuelo. Usa el ensayo local.");
+            return;
+        }
         let Some(dest) = self.destination.as_mut() else {
             return;
         };
@@ -1094,5 +1112,18 @@ mod tests {
         assert!(stream.emit_phase().is_none());
         assert!(!stream.live());
         stream.submit_rgb(&[], 0, 0);
+    }
+
+    #[test]
+    fn flight_blocks_loopback_publishing() {
+        let mut stream = Stream::default();
+        stream.set_in_flight(true);
+        let err = stream.arm_loopback(true, 1935, "live", "pilot-secret-value");
+        assert_eq!(err, Err("in_flight"));
+        assert!(stream.emit_phase().is_none());
+        stream.set_in_flight(false);
+        assert!(stream
+            .arm_loopback(false, 1935, "live", "pilot-secret-value")
+            .is_err());
     }
 }

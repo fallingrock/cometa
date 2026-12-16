@@ -28,7 +28,7 @@ Fly through the oak grove in the simulator, [inspect a sample flight at 03:14](#
 
 **Opt-in ADS-B and a stricter ENAIRE check.** Traffic stays off until you enable a local receiver or `adsb.lol`. It is not a clearance. ENAIRE reports one of four states and never “clear”. Cometa is not the official viewer, and the MAVLink geofence is not in this version. [ADS-B](docs/ADSB.md) · [ENAIRE](docs/ENAIRE.md).
 
-**Loopback RTMP, not a public stream.** A consented publish opens a socket only to `127.0.0.1`. RTMPS, WHIP and SRT stay refused. **Shift+E** is still a dummy rehearsal. PiP can show a second picture when a Neo session and an HDMI input are both live. Neither PiP, publish nor voice is cleared for flight: there is no Legion Go p95 measurement. Local voice on **F12** is not integrated. [Broadcast](docs/EMISION.md).
+**Loopback RTMP and local voice on the ground.** A consented publish opens a socket only to `127.0.0.1`; RTMPS, WHIP and SRT stay refused, and **Shift+E** is still a dummy rehearsal. PiP can show a second picture when a Neo session and an HDMI input are both live. **F12** push-to-talk in the Assistant transcribes locally in RAM with an optional model outside the installer and answers five read-only queries; there is no flight control. PiP, publish and voice are disabled or not cleared in flight until a Legion Go p95 measurement exists. [Broadcast](docs/EMISION.md) · [Voice](docs/VOZ.md).
 
 Home adds an **HUD** link beside Settings. Menus ease in unless you choose **Reduced motion**. A linked DJI **RC-N3** hides the Neo; unlink it and restart the aircraft. If a Windows update that replaces only `cometa.exe` hides the Neo, install the full Setup or ZIP. That failure is logged and not yet reproduced on a physical Neo.
 
@@ -102,7 +102,7 @@ We’re developing our own hardware for Cometa, too.
 ## Documentation
 
 - [Install and update](docs/en/install.md) · [Controls and settings](docs/en/use.md) · [Field guide](docs/field-preview.md) · [Website](https://josete734.github.io/cometa/)
-- [Logs](docs/LOGS.md) · [Models](docs/MODELOS.md) · [ADS-B](docs/ADSB.md) · [ENAIRE](docs/ENAIRE.md) · [Broadcast](docs/EMISION.md)
+- [Logs](docs/LOGS.md) · [Models](docs/MODELOS.md) · [ADS-B](docs/ADSB.md) · [ENAIRE](docs/ENAIRE.md) · [Broadcast](docs/EMISION.md) · [Voice](docs/VOZ.md)
 - [Developer guides](docs/en/README.md#development) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
 
 Since [1.0.1](CHANGELOG.md#101--2026-12-14), Cometa follows your system language. Choose one of seven languages in **F7 → System → Language** or select **System** to switch back.

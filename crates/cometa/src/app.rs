@@ -1091,6 +1091,7 @@ impl CometaApp {
             self.snapshot.dry = self.dry;
         }
         self.sync_pip();
+        self.stream.set_in_flight(self.maybe_flying());
         if (!self.window_focused || !self.snapshot.control_ready())
             && matches!(
                 self.confirm.as_ref().map(|c| &c.action),
@@ -4208,6 +4209,7 @@ impl CometaApp {
                 && !self.is_mavlink(),
             self.capture.is_some() && self.capture_worker.is_some(),
             self.demo.is_some(),
+            self.maybe_flying(),
         )
     }
 
