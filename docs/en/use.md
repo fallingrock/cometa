@@ -4,7 +4,7 @@
 
 Cometa follows your system language at startup and uses English if that language is unavailable. To save a different language, open **F7 → System → Language** or use the selector at the bottom of the **M** menu. Choose **System** to follow your device again.
 
-This guide covers Cometa 1.6.0. The startup and settings screenshots show the Spanish interface. The [field guide](../field-preview.md) covers the viewer and cockpit views, the model store, offline maps and the minimap. See also [logs](../LOGS.md), [models](../MODELOS.md), [ADS-B](../ADSB.md), [ENAIRE](../ENAIRE.md) and [broadcast](../EMISION.md).
+This guide covers Cometa 1.6.1. The startup and settings screenshots show the Spanish interface. The [field guide](../field-preview.md) covers the viewer and cockpit views, the model store, offline maps and the minimap. See also [logs](../LOGS.md), [models](../MODELOS.md), [ADS-B](../ADSB.md), [ENAIRE](../ENAIRE.md) and [broadcast](../EMISION.md).
 
 ## Flight deck
 

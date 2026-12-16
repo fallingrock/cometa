@@ -147,6 +147,8 @@ plist = {
     "NSBluetoothPeripheralUsageDescription": "Cometa uses Bluetooth to pair with a nearby drone.",
     "NSCameraUsageDescription": "Cometa displays the camera or USB capture device that you select.",
     "NSMicrophoneUsageDescription": "Cometa uses the microphone only while you hold F12 in the assistant, to transcribe a question on this Mac. Audio is not saved.",
+    "NSLocationUsageDescription": "Cometa uses your location to read the drone’s Wi-Fi network name and to show nearby maps and airspace.",
+    "NSLocationWhenInUseUsageDescription": "Cometa uses your location to read the drone’s Wi-Fi network name and to show nearby maps and airspace.",
     "NSLocalNetworkUsageDescription": "Cometa uses your local network to receive drone telemetry and video and communicate with the connected vehicle.",
 }
 (contents / "Info.plist").write_bytes(plistlib.dumps(plist))
@@ -157,6 +159,8 @@ plist = {
 "NSBluetoothPeripheralUsageDescription" = "Cometa usa Bluetooth para emparejar el dron.";
 "NSCameraUsageDescription" = "Cometa muestra el vídeo de la cámara o capturadora USB que elijas.";
 "NSMicrophoneUsageDescription" = "Cometa usa el micrófono solo mientras mantienes F12 en el asistente, para transcribir una pregunta en este Mac. El audio no se guarda.";
+"NSLocationUsageDescription" = "Cometa usa tu ubicación para leer el nombre de la Wi-Fi del dron y mostrar mapas y espacio aéreo cercanos.";
+"NSLocationWhenInUseUsageDescription" = "Cometa usa tu ubicación para leer el nombre de la Wi-Fi del dron y mostrar mapas y espacio aéreo cercanos.";
 "NSLocalNetworkUsageDescription" = "Cometa usa la red local para comunicarse con el dron y recibir vídeo y telemetría.";
 """)
 (res / "en.lproj").mkdir()

@@ -1,6 +1,24 @@
 # Changelog
 
-Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.6.0.
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.6.1.
+
+## [1.6.1] — 2026-12-16
+
+### macOS Wi-Fi and English diagnostics
+
+[Windows x64 installer](https://github.com/josete734/cometa/releases/download/v1.6.1/Cometa-Setup-x64.exe) · [Windows portable ZIP](https://github.com/josete734/cometa/releases/download/v1.6.1/Cometa-Windows-x64.zip) · [Mac · Apple Silicon](https://github.com/josete734/cometa/releases/download/v1.6.1/Cometa-macOS-arm64.zip)
+
+- **macOS Wi-Fi (CoreWLAN).** Cometa now declares Location usage in `Info.plist` and the hardened-runtime entitlement so macOS exposes the drone network name and allows CoreWLAN to join it. Association retries once and logs `corewlan_associate_failed` with the NSError code and domain (never the SSID or passphrase). Every CoreWLAN error is translated into the seven languages, and `[connect] failed` logs its reason in English.
+- **Guidance.** If joining still fails, grant **Location** to Cometa under System Settings → Privacy & Security → Location Services, unlink a paired DJI RC-N3 and power-cycle the drone, and check for a VPN or Wi-Fi auto-join conflict. The app bundle still requires macOS 14 or later on Apple Silicon.
+- **Limits.** This fix is verified by local tests, CI and notarization; a physical Neo association on macOS is still pending. RC-N3 native support, Neo 2 and the Windows exe-only update failure on a physical Neo remain open.
+
+### Wi-Fi de macOS y diagnóstico en inglés
+
+**Windows 10/11 x64** · [Descargar instalador](https://github.com/josete734/cometa/releases/download/v1.6.1/Cometa-Setup-x64.exe) · [ZIP portátil](https://github.com/josete734/cometa/releases/download/v1.6.1/Cometa-Windows-x64.zip) · **Mac con Apple Silicon** · [Descargar Cometa](https://github.com/josete734/cometa/releases/download/v1.6.1/Cometa-macOS-arm64.zip)
+
+- **Wi-Fi de macOS (CoreWLAN).** Cometa declara ahora el uso de Ubicación en `Info.plist` y el permiso de tiempo de ejecución reforzado para que macOS exponga el nombre de la red del dron y permita a CoreWLAN unirse. La asociación reintenta una vez y registra `corewlan_associate_failed` con el código y dominio de NSError (nunca el SSID ni la clave). Todos los errores de CoreWLAN están traducidos a los siete idiomas, y `[connect] failed` registra el motivo en inglés.
+- **Cómo actuar.** Si la unión sigue fallando, concede **Ubicación** a Cometa en Ajustes del Sistema → Privacidad y seguridad → Localización, desenlaza un DJI RC-N3 emparejado y reinicia el dron, y revisa si hay una VPN o un conflicto de auto-unión Wi-Fi. La app sigue requiriendo macOS 14 o posterior en Apple Silicon.
+- **Límites.** Este arreglo se verifica con pruebas locales, CI y notarización; la asociación física con un Neo en macOS sigue pendiente. El soporte nativo del RC-N3, el Neo 2 y el fallo de actualización solo-exe en Windows sobre un Neo físico siguen abiertos.
 
 ## [1.6.0] — 2026-12-16
 
