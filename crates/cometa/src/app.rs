@@ -410,6 +410,11 @@ pub struct CometaApp {
     gimbal_dragging: bool,
     pub confirm: Option<Confirm>,
     pub send_diag: Option<SendDialog>,
+    /// Widget focused when a confirm or diagnostics dialog opened.
+    focus_return: Option<egui::Id>,
+    /// Accessibility zoom on top of the window fit. 1 is the design size and
+    /// 2 is 200%. egui applies it as `zoom_factor` on the following pass.
+    ui_zoom: f32,
     /// Scroll to the HUD editor on the next Video settings frame.
     pub focus_hud: bool,
     pub toasts: VecDeque<Toast>,
@@ -691,6 +696,8 @@ impl CometaApp {
             gimbal_dragging: false,
             confirm: None,
             send_diag: None,
+            focus_return: None,
+            ui_zoom: 1.0,
             focus_hud: false,
             toasts: VecDeque::new(),
             force_btn_hold: None,
@@ -811,6 +818,11 @@ impl CometaApp {
     /// del zoom (el SO reparte lo mismo entre más o menos puntos). Así el
     /// cálculo converge en un frame y es idempotente; usar el tamaño pedido en
     /// su lugar recortaba la UI cuando la pantalla era menor que la ventana.
+    ///
+    /// `ui_zoom` es el zoom de accesibilidad encima de ese ajuste (1 = diseño,
+    /// 2 = 200 %). No hay otro control de tamaño de texto: egui aplica
+    /// `zoom_factor` en el pase siguiente, así que 1280×800 al 200 % se maqueta
+    /// en 640×400 puntos. Por debajo de 1 se ignora y por encima de 2 se recorta.
     fn apply_ui_scale(&mut self, ctx: &egui::Context) {
         let zoom = ctx.zoom_factor();
         let logical = ctx.viewport_rect().size() * zoom;
@@ -818,7 +830,8 @@ impl CometaApp {
             return;
         }
         // Referencia: la ventana de diseño de 1280x800 (Legion Go rotada).
-        let factor = (logical.x / 1280.0).min(logical.y / 800.0).max(1.0);
+        let fit = (logical.x / 1280.0).min(logical.y / 800.0).max(1.0);
+        let factor = fit * self.ui_zoom.clamp(1.0, 2.0);
         if (factor - zoom).abs() > 0.01 {
             ctx.set_zoom_factor(factor);
         }
@@ -2699,6 +2712,7 @@ impl CometaApp {
             package.len(),
             saved_file.is_some()
         ));
+        self.remember_focus();
         self.send_diag = Some(SendDialog {
             preview: package,
             url,
@@ -2919,6 +2933,25 @@ impl CometaApp {
         }
     }
 
+    fn remember_focus(&mut self) {
+        if self.focus_return.is_some() || self.confirm.is_some() || self.send_diag.is_some() {
+            return;
+        }
+        let Some(ctx) = self.pending_ctx.clone() else {
+            return;
+        };
+        self.focus_return = ctx.memory(|mem| mem.focused());
+    }
+
+    fn restore_focus(&mut self, ctx: &egui::Context) {
+        if self.confirm.is_some() || self.send_diag.is_some() {
+            return;
+        }
+        if let Some(id) = self.focus_return.take() {
+            ctx.memory_mut(|mem| mem.request_focus(id));
+        }
+    }
+
     fn open_confirm(
         &mut self,
         title: &str,
@@ -2928,6 +2961,7 @@ impl CometaApp {
         action: ConfirmAction,
     ) {
         // The map takes over the central panel and cannot render confirmations.
+        self.remember_focus();
         self.map_studio.open = false;
         self.f_hold = None;
         self.force_btn_hold = None;
@@ -3056,6 +3090,7 @@ impl CometaApp {
             if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
                 self.controller.log.info("[ui] diagnostics_send_cancelled");
                 self.send_diag = None;
+                self.restore_focus(ctx);
             }
             return;
         }
@@ -3118,6 +3153,7 @@ impl CometaApp {
             });
             if self.confirm.is_some() {
                 self.confirm = None;
+                self.restore_focus(ctx);
             } else if self.map_studio.open {
                 self.map_studio.open = false;
             } else if self.menu_open {
@@ -6720,6 +6756,9 @@ impl CometaApp {
         } else if go {
             self.confirm_send_diagnostics();
         }
+        if cancel || go {
+            self.restore_focus(ui.ctx());
+        }
     }
 
     fn draw_confirm(&mut self, ui: &mut Ui, rect: Rect) {
@@ -6837,6 +6876,9 @@ impl CometaApp {
                 ui.ctx().memory_mut(|memory| memory.stop_text_input());
             }
             self.run_confirm(ui.ctx(), c.action);
+        }
+        if self.confirm.is_none() && (cancel || (ok && !verify_keyboard)) {
+            self.restore_focus(ui.ctx());
         }
     }
 }
@@ -8645,6 +8687,187 @@ pub(crate) mod interaction {
         app.restart_demo(true);
         assert!(app.demo.as_ref().is_some_and(|d| !d.sim.airborne()));
         assert_eq!(app.snapshot.osd.as_ref().map(|o| o.height_m), Some(0.0));
+    }
+
+    fn painted(output: &egui::FullOutput) -> Vec<(String, Rect)> {
+        output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) => {
+                    Some((text.galley.text().to_string(), text.visual_bounding_rect()))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn assert_on_screen(screen: Rect, labels: &[(String, Rect)], wanted: &[&str]) {
+        for label in wanted {
+            let hits: Vec<_> = labels.iter().filter(|(text, _)| text == label).collect();
+            assert!(
+                !hits.is_empty(),
+                "falta {label} al 200 %; pintado={labels:?}"
+            );
+            assert!(
+                hits.iter().any(|(_, rect)| screen.contains(rect.center())),
+                "{label} queda fuera de {screen:?}: {hits:?}"
+            );
+        }
+    }
+
+    /// 200 % is `ui_zoom` stacked on the window fit and applied as egui's
+    /// `zoom_factor`. A 1280×800 window then lays out in 640×400 points.
+    fn paint_at_200(
+        setup: impl FnOnce(&mut CometaApp, &egui::Context),
+        draw: impl Fn(&mut CometaApp, &mut Ui, Rect),
+    ) -> (Rect, Vec<(String, Rect)>) {
+        let (mut app, ctx) = isolated_app();
+        setup(&mut app, &ctx);
+        app.ui_zoom = 2.0;
+        let area = Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0));
+        let run = |app: &mut CometaApp| {
+            let mut output = ctx.run_ui(
+                RawInput {
+                    screen_rect: Some(area),
+                    ..Default::default()
+                },
+                |ui| {
+                    app.apply_ui_scale(ui.ctx());
+                    draw(app, ui, ui.max_rect());
+                },
+            );
+            output.textures_delta.clear();
+            output
+        };
+        let _ = run(&mut app);
+        let output = run(&mut app);
+        let screen = ctx.content_rect();
+        assert!(
+            (ctx.zoom_factor() - 2.0).abs() < 0.05,
+            "zoom_factor {}",
+            ctx.zoom_factor()
+        );
+        assert!(
+            (screen.width() - 640.0).abs() < 2.0 && (screen.height() - 400.0).abs() < 2.0,
+            "1280×800 al 200 % debe maquetar 640×400, fue {screen:?}"
+        );
+        (screen, painted(&output))
+    }
+
+    #[test]
+    fn zoom_200_keeps_home_pause_settings_and_log_actions_reachable() {
+        let (mut app, ctx) = isolated_app();
+        let area = Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0));
+        let mut output = ctx.run_ui(
+            RawInput {
+                screen_rect: Some(area),
+                ..Default::default()
+            },
+            |ui| app.apply_ui_scale(ui.ctx()),
+        );
+        output.textures_delta.clear();
+        assert!((ctx.zoom_factor() - 1.0).abs() < 0.05);
+        assert!((ctx.content_rect().width() - 1280.0).abs() < 2.0);
+
+        let (screen, labels) = paint_at_200(|_, _| {}, |app, ui, rect| app.draw_start(ui, rect));
+        assert_on_screen(
+            screen,
+            &labels,
+            &[
+                "HUD",
+                "Ajustes",
+                "Autopilot",
+                "Menú",
+                "Conectar dron",
+                "Otros enlaces",
+                "Volar en simulador",
+            ],
+        );
+
+        let (screen, labels) = paint_at_200(
+            |app, ctx| {
+                app.toggle_demo(ctx);
+                app.demo_paused = true;
+            },
+            |app, ui, rect| app.draw_demo_pause(ui, rect),
+        );
+        assert_on_screen(
+            screen,
+            &labels,
+            &[
+                "Continuar",
+                "Reiniciar",
+                "En tierra",
+                "Ejemplos en simulador",
+                "Salir de la demo",
+            ],
+        );
+
+        let (screen, labels) = paint_at_200(
+            |app, _| app.show_settings(menu::SettingsPage::Flight),
+            crate::menu::show,
+        );
+        assert_on_screen(screen, &labels, &["Vuelo", "Seguridad", "Perfil de vuelo"]);
+
+        let (screen, labels) = paint_at_200(
+            |app, _| {
+                app.menu_open = true;
+                app.menu_tab = Tab::Log;
+            },
+            crate::menu::show,
+        );
+        assert_on_screen(
+            screen,
+            &labels,
+            &["Registro", "Copiar", "Guardar", "Enviar", "Limpiar"],
+        );
+    }
+
+    #[test]
+    fn closing_confirm_and_send_diag_returns_focus() {
+        let (mut app, ctx) = isolated_app();
+        app.pending_ctx = Some(ctx.clone());
+        let origin = egui::Id::unique("focus-return-origin");
+        let focus = |id| {
+            let mut output = ctx.run_ui(RawInput::default(), |ui| {
+                ui.interact(
+                    Rect::from_min_size(Pos2::ZERO, Vec2::new(48.0, 44.0)),
+                    id,
+                    Sense::click(),
+                )
+                .request_focus();
+            });
+            output.textures_delta.clear();
+        };
+        focus(origin);
+        assert_eq!(ctx.memory(|mem| mem.focused()), Some(origin));
+
+        app.open_confirm(
+            "¿SALIR EN VUELO?",
+            "Al salir se cierra el enlace de control. Si estás volando, aterriza antes de salir.",
+            "SALIR",
+            true,
+            ConfirmAction::ExitInFlight,
+        );
+        assert_eq!(app.focus_return, Some(origin));
+        let modal = egui::Id::unique("focus-return-modal");
+        focus(modal);
+        assert_eq!(ctx.memory(|mem| mem.focused()), Some(modal));
+        key(&mut app, &ctx, Key::Escape);
+        assert!(app.confirm.is_none());
+        assert_eq!(ctx.memory(|mem| mem.focused()), Some(origin));
+
+        ctx.memory_mut(|mem| mem.request_focus(origin));
+        app.open_send_diagnostics();
+        assert!(app.send_diag.is_some());
+        assert_eq!(app.focus_return, Some(origin));
+        focus(egui::Id::unique("focus-return-send"));
+        assert_ne!(ctx.memory(|mem| mem.focused()), Some(origin));
+        key(&mut app, &ctx, Key::Escape);
+        assert!(app.send_diag.is_none());
+        assert_eq!(ctx.memory(|mem| mem.focused()), Some(origin));
+        assert!(app.focus_return.is_none());
     }
 
     #[test]

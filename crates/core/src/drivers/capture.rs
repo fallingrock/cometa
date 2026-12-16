@@ -591,8 +591,15 @@ mod engine {
                         }
                     }
                     Err(ffmpeg::Error::Other { errno }) if errno == ffmpeg::error::ETIMEDOUT => {
-                        // Total open budget stays within 4 s: no signal must fail
-                        // fast instead of multiplying the timeout by modes.
+                        // The first ETIMEDOUT ends the open. `stream` already
+                        // interrupts one attempt at 3 s, and AVFoundation
+                        // enumeration costs about 1 s, so another profile would
+                        // pass the 4 s no-signal budget. A different error still
+                        // tries the next profile.
+                        //
+                        // Not verified on hardware: only the ignored MS2109 test
+                        // can show that a capture card with no signal returns
+                        // this timeout inside that budget.
                         return Err("sin señal: apertura interrumpida".into());
                     }
                     Err(ffmpeg::Error::Exit) => return Err("captura detenida".into()),
@@ -865,7 +872,7 @@ mod tests {
 
     #[cfg(all(test, feature = "ffmpeg", target_os = "macos"))]
     #[test]
-    #[ignore = "abre la capturadora USB real (MS2109) sin señal; requiere FFmpeg parcheado"]
+    #[ignore = "no verificado aquí: abre la capturadora USB real (MS2109) sin señal; requiere FFmpeg parcheado"]
     fn ms2109_without_signal_fails_within_open_budget_and_stop_is_bounded() {
         use std::time::{Duration, Instant};
         let Some((key, label)) = candidates()
@@ -1036,6 +1043,28 @@ mod tests {
         source.stop();
         assert_eq!(source.phase(), CapturePhase::Closed);
         assert_eq!(crate::sync::lock(&source.phase).phase, CapturePhase::Closed);
+    }
+
+    #[test]
+    fn first_etimedout_keeps_the_open_inside_four_seconds() {
+        // Mirrors `stream::OPEN_TIMEOUT` (3 s) plus the ~1 s AVFoundation
+        // enumeration that runs before `open_device`. Returning on the first
+        // ETIMEDOUT is what keeps a no-signal open inside 4 s. Walking every
+        // profile would not. The card itself is not exercised here.
+        const OPEN_TIMEOUT_S: u32 = 3;
+        const ENUMERATION_S: u32 = 1;
+        const BUDGET_S: u32 = 4;
+        let pixel_formats = if cfg!(target_os = "macos") { 2 } else { 1 };
+        let profiles = modes().count() * pixel_formats;
+        assert!(
+            profiles > 1,
+            "hace falta más de un perfil para el presupuesto"
+        );
+        const { assert!(ENUMERATION_S + OPEN_TIMEOUT_S <= BUDGET_S) };
+        assert!(
+            ENUMERATION_S + OPEN_TIMEOUT_S * profiles as u32 > BUDGET_S,
+            "reintentar cada perfil tras ETIMEDOUT superaría 4 s ({profiles} perfiles)"
+        );
     }
 
     #[test]
