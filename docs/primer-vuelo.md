@@ -1,6 +1,6 @@
 # Primer vuelo y seguridad
 
-Antes de conectar un equipo, elige **Volar en simulador** o pulsa **F9**. **F8** alterna entre cabina y visor, **Esc** abre la pausa y **F9** cierra la demo. Los [ensayos de Autopilot y emisión](grafito-salida.md) usan datos ficticios. El control manual del DJI Neo sigue siendo responsabilidad del piloto.
+Antes de conectar un equipo, elige **Volar en simulador** o pulsa **F9**. **F8** alterna entre cabina y visor, **Esc** abre la pausa y **F9** cierra la demo. Los [ensayos de Autopilot y emisión](grafito-salida.md) usan datos ficticios. Una publicación real solo puede ir a `127.0.0.1` y no está autorizada en vuelo; mira [emisión](EMISION.md). El control manual del DJI Neo sigue siendo responsabilidad del piloto. Si el Neo está enlazado a un **RC-N3**, apaga o desenlaza el mando y reinicia el dron: Cometa no lo verá por Bluetooth ni por la Wi-Fi del aparato.
 
 ## Estado real, sin adornos
 

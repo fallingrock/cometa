@@ -4,7 +4,7 @@ Qué drones y enlaces sabe manejar Cometa, en qué estado está cada uno y cómo
 
 [Portada en castellano](../README.es.md) · [English compatibility guide](COMPATIBILITY.md) · [Pruebas simuladas](SITL.md) · [Arquitectura](arquitectura.md)
 
-Las pruebas con equipos reales corresponden a comprobaciones anteriores en tierra. El rediseño de Cometa 1.2.0 se probó en el simulador. En la 1.5.0 quedan pendientes las pruebas con mando físico y pantalla táctil de la Legion Go, incluido el zoom con dos dedos en el mapa. Los [ensayos de Autopilot y emisión](grafito-salida.md) no controlan aeronaves ni transmiten vídeo.
+Las pruebas con equipos reales corresponden a comprobaciones anteriores en tierra. El rediseño de Cometa 1.2.0 se probó en el simulador. En la 1.6.0 siguen pendientes las pruebas con mando físico y pantalla táctil de la Legion Go, incluido el zoom con dos dedos en el mapa, y un p95 con PiP y emisión. Los [ensayos de Autopilot y emisión](grafito-salida.md) no controlan aeronaves ni abren un socket. La publicación consentida solo admite `rtmp://127.0.0.1`; consulta [emisión](EMISION.md).
 
 ## Estado de un vistazo
 
@@ -14,7 +14,7 @@ Las pruebas con equipos reales corresponden a comprobaciones anteriores en tierr
 | ELRS / CRSF | Interfaz serie CRSF | Módulo simulado, pendiente de hardware | Sí (F1 → BETAFPV) |
 | Capturadora HDMI | Entrada de vídeo de Windows o macOS | Conversión de imagen y negociación simulada, pendiente de hardware | Sí (F1 → BETAFPV y F7 → Enlaces) |
 | FPV con Betaflight (MSP), incluidos modelos BETAFPV con ese firmware | USB serie | En desarrollo. Banco USB de solo lectura completo (estado, sensores, ejes, configuración, caja negra), probado contra capturas y mock; pendiente de hardware. Driver de vuelo probado en simulación | Banco USB en CONEXIÓN › Betaflight (vuelo: aún no) |
-| MAVLink (ArduPilot / PX4) | UDP | Telemetría y misiones en fase experimental, con pruebas simuladas | Sí (F1 → MAVLink) |
+| MAVLink (ArduPilot / PX4) y DroneBridge | UDP `udpin` / `udpout:ip:14550` | Telemetría y subida de misión en fase experimental. Lista blanca, vuelta a SEGURO si falta la entrada fiable, y neutro de 0,25 s. La valla no se sube. Sin banco físico | Sí (F1 → MAVLink) |
 
 BETAFPV es un fabricante. Betaflight es el firmware que usan algunos de sus modelos, como el [Air65 Racing](https://support.betafpv.com/hc/en-us/articles/32980449219865-CLI-and-Firmware-for-Air65-Racing). Cometa aún no ha validado ese dron ni otros modelos Betaflight con hardware.
 

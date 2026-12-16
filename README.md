@@ -8,9 +8,9 @@
 
 **An open-source drone ground station for Windows PCs, handhelds and Apple Silicon Macs.**
 
-[**Windows x64**](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v1.5.0/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/manual/) · [Simulator](#try-it-without-a-drone) · [Compatibility](#drone-compatibility)
+[**Windows x64**](https://github.com/josete734/cometa/releases/download/v1.6.0/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v1.6.0/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/manual/) · [Simulator](#try-it-without-a-drone) · [Compatibility](#drone-compatibility)
 
-[What’s new in 1.5.0](https://github.com/josete734/cometa/releases/tag/v1.5.0) · [Explore the flight deck](https://josete734.github.io/cometa/#flight-deck)
+[What’s new in 1.6.0](CHANGELOG.md#160--2026-12-16) · [Explore the flight deck](https://josete734.github.io/cometa/#flight-deck)
 
 </div>
 
@@ -19,6 +19,18 @@
 *The flight deck in the offline simulator. Cometa follows your system language.*
 
 Fly through the oak grove in the simulator, [inspect a sample flight at 03:14](#read-the-flight-log) and compare the terrain with the aerial image. All three examples work without a drone.
+
+### New in 1.6.0
+
+**Logs you can send.** Technical lines are English and redacted as they are stored. **F3 → Send** previews the package and opens a GitHub issue you submit yourself. [Log guide](docs/LOGS.md).
+
+**A smaller model store.** Twelve cards and 21 downloadable variants. Every available card has a recognized license and a SHA-256. `leaf-photo` and `m1`–`m4` are gone. Segment, pose and OCR decoders exist, and those weights are not in the store. [Model guide](docs/MODELOS.md).
+
+**Opt-in ADS-B and a stricter ENAIRE check.** Traffic stays off until you enable a local receiver or `adsb.lol`. It is not a clearance. ENAIRE reports one of four states and never “clear”. Cometa is not the official viewer, and the MAVLink geofence is not in this version. [ADS-B](docs/ADSB.md) · [ENAIRE](docs/ENAIRE.md).
+
+**Loopback RTMP, not a public stream.** A consented publish opens a socket only to `127.0.0.1`. RTMPS, WHIP and SRT stay refused. **Shift+E** is still a dummy rehearsal. PiP can show a second picture when a Neo session and an HDMI input are both live. Neither PiP, publish nor voice is cleared for flight: there is no Legion Go p95 measurement. Local voice on **F12** is not integrated. [Broadcast](docs/EMISION.md).
+
+Home adds an **HUD** link beside Settings. Menus ease in unless you choose **Reduced motion**. A linked DJI **RC-N3** hides the Neo; unlink it and restart the aircraft. If a Windows update that replaces only `cometa.exe` hides the Neo, install the full Setup or ZIP. That failure is logged and not yet reproduced on a physical Neo.
 
 ### New in 1.3
 
@@ -30,9 +42,9 @@ Fly through the oak grove in the simulator, [inspect a sample flight at 03:14](#
 
 ## Try it without a drone
 
-1. Run the [Windows installer](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) and launch Cometa from Start. For a portable copy, [extract the full ZIP](docs/en/install.md). The separate `cometa.exe` is for the updater.
+1. Run the [Windows installer](https://github.com/josete734/cometa/releases/download/v1.6.0/Cometa-Setup-x64.exe) and launch Cometa from Start. For a portable copy, [extract the full ZIP](docs/en/install.md). The separate `cometa.exe` is for the updater. If the Neo disappears after that exe-only update, install the full Setup or extract the full ZIP.
 
-   On **Apple Silicon with macOS 14 or later**, unzip the [Mac download](https://github.com/josete734/cometa/releases/download/v1.5.0/Cometa-macOS-arm64.zip), drag `Cometa.app` to **Applications** or `~/Applications` and open it there. The app is signed with Developer ID and notarized by Apple. You don’t need Rust or Homebrew.
+   On **Apple Silicon with macOS 14 or later**, unzip the [Mac download](https://github.com/josete734/cometa/releases/download/v1.6.0/Cometa-macOS-arm64.zip), drag `Cometa.app` to **Applications** or `~/Applications` and open it there. The app is signed with Developer ID and notarized by Apple. You don’t need Rust or Homebrew.
 
 2. Choose **Fly in simulator** on the home screen or run `.\cometa.exe --demo` in PowerShell. The simulator starts in a hover and works offline.
 3. Use **WASD** and the **arrow keys**, a gamepad or the built-in controls on a Legion Go. **F8** switches views, **Esc** pauses and **F9** exits the demo.
@@ -43,15 +55,15 @@ The **cockpit** puts live video and telemetry on the same screen. On supported i
 
 **Vision** is an experimental tool that runs ONNX models on your device. Download a model from **F2 → Model store** to detect wildlife or outline tree crowns in an aerial photo. The [field guide](docs/field-preview.md#tell-a-guide-from-a-detection) explains how to distinguish a demo annotation from a model prediction.
 
-**Local rehearsal · 1.5.0** · Try Follow me, Watch or Scan in the assisted simulator. Prepare in F10, confirm in the viewer, then press Space to take control. Review the event in F4 before leaving with F9. These exercises are local and do not control connected aircraft. [Simulator guide](docs/en/use.md#autopilot-example).
+**Local rehearsal · since 1.5.0** · Try Follow me, Watch or Scan in the assisted simulator. Prepare in F10, confirm in the viewer, then press Space to take control. Review the event in F4 before leaving with F9. These exercises are local and do not control connected aircraft. [Simulator guide](docs/en/use.md#autopilot-example).
 
-**Opt-in weather and HDMI capture v2 · 1.5.0** · Under **F7 → Safety → Weather**, enable Open-Meteo wind and visibility using your rounded position (~1 km). It is off by default, uses separate ICON-EU wind and ECMWF IFS sky models, warns at 5/6 m/s and marks the Neo limit at 8 m/s; a second switch can block takeoff with fresh data at the limit. HDMI capture now shows its phase and negotiated format, rejects 4K, caps recording at 30 fps, keeps the MP4 open across a short signal gap with a `gap` row in the timeline, warns below 1.9 GB free and still closes within 2 s.
+**Opt-in weather and HDMI capture v2 · since 1.5.0** · Under **F7 → Safety → Weather**, enable Open-Meteo wind and visibility using your rounded position (~1 km). It is off by default, uses separate ICON-EU wind and ECMWF IFS sky models, warns at 5/6 m/s and marks the Neo limit at 8 m/s; a second switch can block takeoff with fresh data at the limit. HDMI capture now shows its phase and negotiated format, rejects 4K, caps recording at 30 fps, keeps the MP4 open across a short signal gap with a `gap` row in the timeline, warns below 1.9 GB free and still closes within 2 s.
 
-**ENAIRE UAS zones and location · 1.5.0** · Under **F7 → UAS zones**, show the official ENAIRE geographical layers on the map and check your position. Both maps add **My location**, preferring the GNSS receiver, then Windows location, then an approximate IP fallback. **Shift+E** still rehearses an RTMP or RTMPS stream with a dummy server and key; flight commands and video stay local. [Try it in the simulator](docs/en/use.md#try-the-simulator).
+**ENAIRE UAS zones and location · since 1.5.0** · Under **F7 → UAS zones**, show the cached ENAIRE geographical layers and check your position. The check is indicative: Cometa is not the official viewer. Both maps add **My location**, preferring the GNSS receiver, then Windows location, then an approximate IP fallback. **Shift+E** still rehearses a dummy stream and does not open a socket. A consented publish, documented separately, stays on `127.0.0.1`. [Try the rehearsal](docs/en/use.md#try-the-simulator).
 
 ## Read the flight log
 
-[Review a recording in Cometa 1.5.0](docs/flight-review.md). Jump to a gap in the timeline, compare video with sensor readings and export subtitles or a JSON summary without coordinates.
+[Review a recording in Cometa 1.6.0](docs/flight-review.md). Jump to a gap in the timeline, compare video with sensor readings and export subtitles or a JSON summary without coordinates.
 
 [Download the sample log](docs/examples/oaks.csv?raw=true) and open it in **F4 → History → Open CSV…**. In **Charts**, find the spike at **3:14**. The last telemetry update was 74 ms old. At that point the simulated drone was 26.8 m up with 74% battery left.
 
@@ -73,7 +85,7 @@ Press **Shift+M** to open Map Studio. Choose **Explore → El Encinar · Simulat
 | --- | --- |
 | **DJI Neo** (first generation) | Ground tests with real hardware covered pairing, Wi-Fi, video, telemetry, photos and recording. Airborne failsafes remain unvalidated. |
 | **Betaflight** (MSP), including compatible BETAFPV boards | [Read-only USB bench](docs/en/bench.md) tested with recorded data and a simulated controller. No flight control over MSP. |
-| **MAVLink** (ArduPilot / PX4) | Experimental UDP telemetry and mission transfer with a simulated vehicle. Cometa disables manual piloting over this link. |
+| **MAVLink** (ArduPilot / PX4) and **DroneBridge** | Experimental UDP telemetry and mission upload. Leaving SAFE needs a DroneBridge (`udpout:<ip>:14550`) or SITL profile, live vehicle telemetry, a whitelist and 0.25 s of neutral sticks. Not validated in flight. The geofence upload is not in 1.6.0. |
 | **ExpressLRS** (CRSF) | Experimental serial link tested with a simulated module. Hardware validation is pending. |
 
 Before connecting hardware, check the [compatibility guide](docs/COMPATIBILITY.md) and [first-session checklist](docs/en/first-session.md).
@@ -90,6 +102,7 @@ We’re developing our own hardware for Cometa, too.
 ## Documentation
 
 - [Install and update](docs/en/install.md) · [Controls and settings](docs/en/use.md) · [Field guide](docs/field-preview.md) · [Website](https://josete734.github.io/cometa/)
+- [Logs](docs/LOGS.md) · [Models](docs/MODELOS.md) · [ADS-B](docs/ADSB.md) · [ENAIRE](docs/ENAIRE.md) · [Broadcast](docs/EMISION.md)
 - [Developer guides](docs/en/README.md#development) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
 
 Since [1.0.1](CHANGELOG.md#101--2026-12-14), Cometa follows your system language. Choose one of seven languages in **F7 → System → Language** or select **System** to switch back.

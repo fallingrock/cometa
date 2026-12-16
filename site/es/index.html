@@ -36,12 +36,12 @@
   <main id="main">
     <section class="frame hero" aria-labelledby="headline">
       <div class="hero-copy">
-        <a class="release-link" href="https://github.com/josete734/cometa/releases/tag/v1.5.0">Versión 1.5.0 ↗</a>
+        <a class="release-link" href="https://github.com/josete734/cometa/releases/tag/v1.6.0">Versión 1.6.0 ↗</a>
         <h1 id="headline">Estación de tierra para drones</h1>
         <p class="lead">Vídeo en directo, telemetría y mando en una aplicación de código abierto. Practica sin internet y revisa la ruta junto a tus grabaciones.</p>
         <div class="actions">
-          <a class="button primary" href="https://github.com/josete734/cometa/releases/download/v1.5.0/Cometa-Setup-x64.exe">Instalador Windows x64</a>
-          <a class="button secondary" href="https://github.com/josete734/cometa/releases/download/v1.5.0/Cometa-macOS-arm64.zip">Mac · Apple Silicon ZIP</a>
+          <a class="button primary" href="https://github.com/josete734/cometa/releases/download/v1.6.0/Cometa-Setup-x64.exe">Instalador Windows x64</a>
+          <a class="button secondary" href="https://github.com/josete734/cometa/releases/download/v1.6.0/Cometa-macOS-arm64.zip">Mac · Apple Silicon ZIP</a>
         </div>
         <p class="media-caption">Para Mac necesitas macOS 14 o posterior. <a href="manual/#install">Guía de instalación</a></p>
         <a class="text-link" href="#compatibility">Consultar drones compatibles</a>
@@ -70,7 +70,7 @@
     </section>
 
     <nav class="frame demos" aria-labelledby="demos-title">
-      <strong id="demos-title">Novedades de la 1.5.0</strong>
+      <strong id="demos-title">Ver</strong>
       <a class="text-link" href="/cometa/img/grafito/map-zoom.gif" type="image/gif">Ver el zoom del mapa (GIF)</a>
       <a class="text-link" href="/cometa/img/grafito/model-store.gif" type="image/gif">Recorrer la tienda de modelos (GIF)</a>
     </nav>
@@ -99,7 +99,7 @@
         </article>
         <article>
           <h2>Meteorología opt-in, zonas ENAIRE y ensayos sin conexión</h2>
-          <p>Activa la meteorología de Open-Meteo en <strong>Ajustes → Seguridad</strong>: apagada por defecto, muestra viento y visibilidad con tu posición redondeada. Muestra las zonas UAS oficiales de ENAIRE en el mapa desde <strong>Ajustes → Zonas UAS</strong> y comprueba tu posición. Ensaya Sígueme, Vigilar o Buscar en <a href="manual/#autopilot">Autopilot</a> o un corte de <a href="manual/#stream">emisión RTMP</a>. El piloto conserva el control y la app no envía vídeo.</p>
+          <p>Activa la meteorología de Open-Meteo en <strong>Ajustes → Seguridad</strong>: apagada por defecto, muestra viento y visibilidad con tu posición redondeada. La caché de ENAIRE en <strong>Ajustes → Zonas UAS</strong> informa uno de cuatro estados y no es un permiso. Cometa no es el visor oficial. Ensaya Sígueme, Vigilar o Buscar en <a href="manual/#autopilot">Autopilot</a>. El <a href="manual/#stream">ensayo de emisión</a> no abre un socket. Una publicación RTMP consentida se queda en 127.0.0.1 y no está autorizada en vuelo.</p>
         </article>
       </div>
     </section>
@@ -113,7 +113,7 @@
         <div class="model">
           <dt>DJI Neo <small>Primera generación</small></dt>
           <dd class="status tested">Probado en tierra</dd>
-          <dd>Conexión, vídeo, telemetría, fotos y grabación probados en tierra. Despegue con teclado y recuperación HEVC probados con telemetría simulada y vídeo generado. Falta la validación en vuelo.</dd>
+          <dd>Conexión, vídeo, telemetría, fotos y grabación probados en tierra. Despegue con teclado y recuperación HEVC probados con telemetría simulada y vídeo generado. Falta la validación en vuelo. Un RC-N3 enlazado oculta el Neo; desenlázalo y reinicia el dron.</dd>
         </div>
         <div class="model">
           <dt>FPV con Betaflight <small>MSP · Incluye modelos BETAFPV que usan Betaflight</small></dt>
@@ -123,7 +123,7 @@
         <div class="model">
           <dt>MAVLink <small>ArduPilot / PX4</small></dt>
           <dd class="status development">En desarrollo</dd>
-          <dd>F1 → MAVLink ofrece telemetría UDP y transferencia de misiones en fase experimental. Se ha probado con un vehículo simulado. El pilotaje manual está desactivado.</dd>
+          <dd>F1 → MAVLink ofrece telemetría UDP y subida de misión en fase experimental. Se ha probado con un vehículo simulado. Salir de SEGURO exige un perfil DroneBridge o SITL, lista blanca y sticks en neutro. No está validado en vuelo. La valla no entra en la 1.6.0.</dd>
         </div>
         <div class="model">
           <dt>ExpressLRS <small>CRSF por puerto serie</small></dt>
@@ -179,8 +179,8 @@
         <p>Elige <strong>Volar en simulador</strong> para empezar en vuelo estacionario sobre un encinar al norte de Madrid. El escenario funciona sin internet. Sigue un camino con las palancas y pulsa <strong>B</strong> para aterrizar.</p>
         <p>Configura un mando compatible o un joystick USB en <strong>F5</strong>. Pulsa <strong>Esc</strong> para pausar o <strong>F9</strong> para salir.</p>
         <div class="actions">
-          <a class="button primary" href="https://github.com/josete734/cometa/releases/download/v1.5.0/Cometa-Setup-x64.exe">Windows x64</a>
-          <a class="button secondary" href="https://github.com/josete734/cometa/releases/download/v1.5.0/Cometa-macOS-arm64.zip">Mac · Apple Silicon</a>
+          <a class="button primary" href="https://github.com/josete734/cometa/releases/download/v1.6.0/Cometa-Setup-x64.exe">Windows x64</a>
+          <a class="button secondary" href="https://github.com/josete734/cometa/releases/download/v1.6.0/Cometa-macOS-arm64.zip">Mac · Apple Silicon</a>
           <a class="button secondary" href="manual/#install">Guía de instalación</a>
         </div>
       </div>
