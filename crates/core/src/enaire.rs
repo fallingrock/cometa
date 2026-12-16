@@ -6,6 +6,7 @@
 
 use chrono::{DateTime, Datelike, NaiveDate, Timelike, Utc};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{collections::HashMap, io::Read, path::Path, sync::OnceLock, time::Duration};
 
 pub const SOURCE_PAGE: &str = "https://aip.enaire.es/AIP/UAS-es.html";
@@ -126,6 +127,17 @@ pub enum CraftDatum {
     Amsl,
     Wgs84,
     Unknown,
+}
+
+impl CraftDatum {
+    fn log_token(self) -> &'static str {
+        match self {
+            Self::Agl => "agl",
+            Self::Amsl => "amsl",
+            Self::Wgs84 => "wgs84",
+            Self::Unknown => "unknown",
+        }
+    }
 }
 
 pub fn craft_datum(reference: crate::flight::AltitudeReference) -> CraftDatum {
@@ -475,6 +487,9 @@ pub struct Dataset {
     pub discarded: u64,
     #[serde(skip, default)]
     index: OnceLock<ZoneIndex>,
+    /// Huella de la geometría evaluable. No incluye mensaje ni contacto.
+    #[serde(skip, default)]
+    fingerprint: OnceLock<[u8; 32]>,
 }
 
 impl Default for Dataset {
@@ -485,6 +500,7 @@ impl Default for Dataset {
             downloaded: String::new(),
             discarded: 0,
             index: OnceLock::new(),
+            fingerprint: OnceLock::new(),
         }
     }
 }
@@ -497,6 +513,7 @@ impl Clone for Dataset {
             downloaded: self.downloaded.clone(),
             discarded: self.discarded,
             index: OnceLock::new(),
+            fingerprint: OnceLock::new(),
         }
     }
 }
@@ -509,7 +526,15 @@ impl Dataset {
             downloaded,
             discarded,
             index: OnceLock::new(),
+            fingerprint: OnceLock::new(),
         }
+    }
+
+    /// Identidad de la capa que entra en el sello. Sin textos de contacto.
+    pub fn layer_fingerprint(&self) -> [u8; 32] {
+        *self
+            .fingerprint
+            .get_or_init(|| fingerprint_zones(&self.zones))
     }
 
     fn grid(&self) -> &ZoneIndex {
@@ -1365,6 +1390,232 @@ impl ZoneState {
             Self::Incomplete => "Capa incompleta",
         }
     }
+
+    /// Token de log, en inglés. No es una etiqueta de la cabina.
+    pub fn log_token(self) -> &'static str {
+        match self {
+            Self::Unchecked => "unchecked",
+            Self::Review => "review",
+            Self::Published => "published",
+            Self::Incomplete => "incomplete",
+        }
+    }
+}
+
+/// Los cuatro estados exigen confirmación antes de subir. Ninguno la salta.
+pub fn upload_needs_explicit_confirm(state: ZoneState) -> bool {
+    matches!(
+        state,
+        ZoneState::Unchecked | ZoneState::Review | ZoneState::Published | ZoneState::Incomplete
+    )
+}
+
+/// Extremo de un tramo, ya cuantizado al hashear. `alt_m` es la altura del plan.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SealPoint {
+    pub lat: f64,
+    pub lon: f64,
+    pub alt_m: f64,
+    pub hold_s: f64,
+    pub photo: bool,
+}
+
+/// DEM y datum de un tramo. El datum de la altura planificada no es el del terreno.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LegDem {
+    pub craft: CraftDatum,
+    /// Nombre del datum del terreno. Vacío si no hay paquete abierto.
+    pub dem_datum: &'static str,
+    /// Metros por píxel ×100. Cero si no hay muestra.
+    pub metres_per_px_q: u32,
+    pub missing: bool,
+}
+
+/// Capa que entra en el sello. La huella no lleva mensaje ni contacto.
+#[derive(Debug, Clone, Copy)]
+pub struct LayerSeal<'a> {
+    pub downloaded: &'a str,
+    pub fingerprint: &'a [u8],
+    pub discarded: u64,
+}
+
+/// Sello de subida. Un waypoint distinto, la capa, el DEM o el datum rompen el tramo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UploadSeal {
+    pub state: ZoneState,
+    pub legs: Vec<[u8; 32]>,
+    pub home: [u8; 32],
+}
+
+/// Número de tramos: un punto suelto es un tramo; dos o más puntos forman segmentos.
+pub fn leg_count(points: usize) -> usize {
+    match points {
+        0 => 0,
+        1 => 1,
+        n => n - 1,
+    }
+}
+
+/// Hash por tramo. No registra coordenadas en ningún log: el resultado es el digest.
+pub fn mission_seal(
+    points: &[SealPoint],
+    layer: LayerSeal<'_>,
+    legs: &[LegDem],
+    state: ZoneState,
+    home: Option<[f64; 2]>,
+) -> UploadSeal {
+    let n = leg_count(points.len());
+    if n == 0 || legs.len() != n {
+        return UploadSeal {
+            state,
+            legs: Vec::new(),
+            home: home_digest(home),
+        };
+    }
+    let mut out = Vec::with_capacity(n);
+    for index in 0..n {
+        let (a, b, kind) = if points.len() == 1 {
+            (points[0], points[0], 0u8)
+        } else {
+            (points[index], points[index + 1], 1u8)
+        };
+        out.push(leg_digest(index as u16, kind, &a, &b, layer, &legs[index]));
+    }
+    UploadSeal {
+        state,
+        legs: out,
+        home: home_digest(home),
+    }
+}
+
+fn fingerprint_zones(zones: &[Zone]) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update((zones.len() as u64).to_le_bytes());
+    for zone in zones {
+        hasher.update(zone.id.as_bytes());
+        hasher.update([0]);
+        hasher.update([zone.layer as u8, zone.kind as u8]);
+        hasher.update(zone.reason.as_bytes());
+        hasher.update([0]);
+        push_f64(&mut hasher, zone.lower);
+        hasher.update([zone.lower_ref as u8]);
+        match zone.upper {
+            Some(upper) => {
+                hasher.update([1]);
+                push_f64(&mut hasher, upper);
+            }
+            None => hasher.update([0]),
+        }
+        hasher.update([
+            zone.upper_ref as u8,
+            u8::from(zone.limited),
+            u8::from(zone.schedule_unreadable),
+        ]);
+        hasher.update((zone.windows.len() as u32).to_le_bytes());
+        for window in &zone.windows {
+            hasher.update((window.days.len() as u16).to_le_bytes());
+            hasher.update(window.days.as_slice());
+            hasher.update(window.start_min.to_le_bytes());
+            hasher.update(window.end_min.to_le_bytes());
+        }
+        hasher.update((zone.geometry.len() as u32).to_le_bytes());
+        for polygon in &zone.geometry {
+            push_ring(&mut hasher, &polygon.outer);
+            hasher.update((polygon.holes.len() as u32).to_le_bytes());
+            for hole in &polygon.holes {
+                push_ring(&mut hasher, hole);
+            }
+        }
+    }
+    hasher.finalize().into()
+}
+
+fn push_ring(hasher: &mut Sha256, ring: &[[f64; 2]]) {
+    hasher.update((ring.len() as u32).to_le_bytes());
+    for [lon, lat] in ring {
+        push_i32(hasher, q_deg(*lon));
+        push_i32(hasher, q_deg(*lat));
+    }
+}
+
+fn push_f64(hasher: &mut Sha256, value: f64) {
+    hasher.update(value.to_bits().to_le_bytes());
+}
+
+fn push_i32(hasher: &mut Sha256, value: i32) {
+    hasher.update(value.to_le_bytes());
+}
+
+fn q_deg(value: f64) -> i32 {
+    if !value.is_finite() {
+        return i32::MIN;
+    }
+    (value * SCALE)
+        .round()
+        .clamp(i32::MIN as f64 + 1.0, i32::MAX as f64) as i32
+}
+
+fn q_mm(value: f64) -> i32 {
+    if !value.is_finite() {
+        return i32::MIN;
+    }
+    (value * 1000.0)
+        .round()
+        .clamp(i32::MIN as f64 + 1.0, i32::MAX as f64) as i32
+}
+
+fn q_ms(value: f64) -> u32 {
+    if !value.is_finite() || value < 0.0 {
+        return u32::MAX;
+    }
+    (value * 1000.0).round().min(u32::MAX as f64 - 1.0) as u32
+}
+
+fn home_digest(home: Option<[f64; 2]>) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    match home {
+        Some([lat, lon]) => {
+            hasher.update([1]);
+            push_i32(&mut hasher, q_deg(lat));
+            push_i32(&mut hasher, q_deg(lon));
+        }
+        None => hasher.update([0]),
+    }
+    hasher.finalize().into()
+}
+
+fn leg_digest(
+    index: u16,
+    kind: u8,
+    a: &SealPoint,
+    b: &SealPoint,
+    layer: LayerSeal<'_>,
+    dem: &LegDem,
+) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(index.to_le_bytes());
+    hasher.update([kind]);
+    push_point(&mut hasher, a);
+    push_point(&mut hasher, b);
+    hasher.update(layer.downloaded.as_bytes());
+    hasher.update([0]);
+    hasher.update(layer.fingerprint);
+    hasher.update(layer.discarded.to_le_bytes());
+    hasher.update(dem.craft.log_token().as_bytes());
+    hasher.update([0]);
+    hasher.update(dem.dem_datum.as_bytes());
+    hasher.update([0]);
+    hasher.update(dem.metres_per_px_q.to_le_bytes());
+    hasher.update([u8::from(dem.missing)]);
+    hasher.finalize().into()
+}
+
+fn push_point(hasher: &mut Sha256, point: &SealPoint) {
+    push_i32(hasher, q_deg(point.lat));
+    push_i32(hasher, q_deg(point.lon));
+    push_i32(hasher, q_mm(point.alt_m));
+    hasher.update(q_ms(point.hold_s).to_le_bytes());
+    hasher.update([u8::from(point.photo)]);
 }
 
 /// Zona citada por la evaluación. Sin anillos ni coordenadas.
@@ -2324,6 +2575,137 @@ mod tests {
                 "{needle}"
             );
         }
+    }
+
+    fn point(lat: f64, lon: f64, alt_m: f64) -> SealPoint {
+        SealPoint {
+            lat,
+            lon,
+            alt_m,
+            hold_s: 0.0,
+            photo: false,
+        }
+    }
+
+    fn dem_ok() -> LegDem {
+        LegDem {
+            craft: CraftDatum::Agl,
+            dem_datum: "EGM96",
+            metres_per_px_q: 1900,
+            missing: false,
+        }
+    }
+
+    fn layer_of<'a>(data: &'a Dataset, fingerprint: &'a [u8]) -> LayerSeal<'a> {
+        LayerSeal {
+            downloaded: &data.downloaded,
+            fingerprint,
+            discarded: data.discarded,
+        }
+    }
+
+    #[test]
+    fn every_zone_state_asks_for_an_explicit_upload_confirm() {
+        for state in [
+            ZoneState::Unchecked,
+            ZoneState::Review,
+            ZoneState::Published,
+            ZoneState::Incomplete,
+        ] {
+            assert!(upload_needs_explicit_confirm(state));
+            assert!(!state.log_token().is_empty());
+        }
+    }
+
+    #[test]
+    fn seal_breaks_when_a_waypoint_layer_dem_or_datum_changes() {
+        let data = loaded(
+            vec![zone_box(&[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0)], Layer::Aero)],
+            0,
+        );
+        let points = [
+            point(40.0, -3.0, 30.0),
+            point(40.01, -3.0, 35.0),
+            point(40.02, -3.01, 40.0),
+        ];
+        let legs = [dem_ok(), dem_ok()];
+        let fp = data.layer_fingerprint();
+        let layer = layer_of(&data, &fp);
+        let seal = mission_seal(&points, layer, &legs, ZoneState::Review, None);
+        assert_eq!(seal.legs.len(), 2);
+        assert_ne!(seal.legs[0], seal.legs[1]);
+
+        let mut moved = points;
+        moved[1].lat += 0.001;
+        let next = mission_seal(&moved, layer, &legs, ZoneState::Review, None);
+        assert_ne!(seal, next);
+        assert_ne!(seal.legs[0], next.legs[0]);
+        assert_ne!(seal.legs[1], next.legs[1]);
+
+        let mut tail = points;
+        tail[2].alt_m += 5.0;
+        let tail_seal = mission_seal(&tail, layer, &legs, ZoneState::Review, None);
+        assert_eq!(seal.legs[0], tail_seal.legs[0]);
+        assert_ne!(seal.legs[1], tail_seal.legs[1]);
+
+        let mut other = data.clone();
+        other.downloaded = "2026-12-02T00:00:00Z".into();
+        let fp_b = other.layer_fingerprint();
+        let layer_b = layer_of(&other, &fp_b);
+        assert_ne!(
+            mission_seal(&points, layer_b, &legs, ZoneState::Review, None),
+            seal
+        );
+
+        let mut dem = legs;
+        dem[0].missing = true;
+        assert_ne!(
+            mission_seal(&points, layer, &dem, ZoneState::Review, None).legs[0],
+            seal.legs[0]
+        );
+        assert_eq!(
+            mission_seal(&points, layer, &dem, ZoneState::Review, None).legs[1],
+            seal.legs[1]
+        );
+
+        let mut datum = legs;
+        datum[1].craft = CraftDatum::Amsl;
+        assert_eq!(
+            mission_seal(&points, layer, &datum, ZoneState::Review, None).legs[0],
+            seal.legs[0]
+        );
+        assert_ne!(
+            mission_seal(&points, layer, &datum, ZoneState::Review, None).legs[1],
+            seal.legs[1]
+        );
+
+        assert_ne!(
+            mission_seal(&points, layer, &legs, ZoneState::Published, None),
+            seal
+        );
+        assert_ne!(
+            mission_seal(&points, layer, &legs, ZoneState::Review, Some([40.0, -3.0])),
+            seal
+        );
+        assert_eq!(
+            mission_seal(&points, layer, &legs, ZoneState::Review, None),
+            seal
+        );
+    }
+
+    #[test]
+    fn layer_fingerprint_ignores_contact_and_changes_with_geometry() {
+        let mut zone = zone_box(&[(0.0, 0.0), (0.1, 0.0), (0.1, 0.1)], Layer::Urbano);
+        zone.contact = "secret@example.test".into();
+        zone.message = "llamar al 600000000".into();
+        let a = loaded(vec![zone.clone()], 0).layer_fingerprint();
+        zone.contact = "otro".into();
+        zone.message = "distinto".into();
+        let b = loaded(vec![zone.clone()], 0).layer_fingerprint();
+        assert_eq!(a, b);
+        zone.geometry[0].outer[1][0] += 0.01;
+        let c = loaded(vec![zone], 0).layer_fingerprint();
+        assert_ne!(a, c);
     }
 
     fn zone_box(points: &[(f64, f64)], layer: Layer) -> Zone {

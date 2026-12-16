@@ -5121,10 +5121,17 @@ impl CometaApp {
         ui.add_space(2.);
     }
 
+    fn draw_enaire_cabin(&mut self, ui: &mut Ui) {
+        let status = crate::enaire::cabin_status(self);
+        let _ = crate::enaire::paint_cabin_chip(ui, &status);
+        ui.add_space(SPACE_2);
+    }
+
     fn draw_left_rail(&mut self, ui: &mut Ui) {
         ui.spacing_mut().item_spacing.y = 0.0;
         if self.clip_hides_instruments() {
             deck::rail_header(ui, "DEMO");
+            self.draw_enaire_cabin(ui);
             crate::weather::rail(self, ui);
             let w = ui.available_width();
             ui.add_space(SPACE_3);
@@ -5163,6 +5170,7 @@ impl CometaApp {
         }
         if self.capture.is_some() && self.controller.session.is_none() {
             deck::rail_header(ui, "HDMI");
+            self.draw_enaire_cabin(ui);
             crate::weather::rail(self, ui);
             ui.add_space(SPACE_3);
             self.draw_vision_toggle(ui, ui.available_width());
@@ -5177,6 +5185,7 @@ impl CometaApp {
         if self.is_elrs() {
             // Las acciones automáticas del enlace Wi-Fi no existen en CRSF.
             deck::rail_header(ui, "ELRS");
+            self.draw_enaire_cabin(ui);
             crate::weather::rail(self, ui);
             ui.add_space(SPACE_3);
             ui.label(
@@ -5224,6 +5233,7 @@ impl CometaApp {
             return;
         }
         deck::rail_header(ui, "VUELO");
+        self.draw_enaire_cabin(ui);
         self.draw_input_source_selector(ui);
         crate::weather::rail(self, ui);
         let w = ui.available_width();

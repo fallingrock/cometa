@@ -48,6 +48,46 @@ pub const DRONEBRIDGE_UDP_PORT: u16 = 14550;
 const FORCE_ARM_MAGIC: f32 = 21196.0;
 /// Altitud relativa del `MAV_CMD_NAV_TAKEOFF` hasta que la UI pase otra.
 const TAKEOFF_ALT_M: f32 = 2.0;
+/// `MAV_STATE_STANDBY`. La cabina lo lee en `Osd.latest_cmd` de este driver.
+pub const MAV_STATE_STANDBY: u8 = apm::MavState::MAV_STATE_STANDBY as u8;
+
+/// La valla (`MAV_MISSION_TYPE_FENCE` = 1) queda fuera de 1.6.
+/// Este binario usa `mavlink` 0.21 sin `mav2-message-extensions`: `MISSION_COUNT`,
+/// `MISSION_ITEM_INT` y `MISSION_ACK` no llevan `mission_type` ni `opaque_id`.
+/// El CRC extra de COUNT sigue siendo 221 porque esas extensiones no entran en
+/// el CRC. Sin poder escribir el tipo 1 y sin relectura en SITL de ArduPilot y
+/// PX4, no se sube una valla a medias.
+pub const FENCE_UPLOAD_IN_1_6: bool = false;
+
+/// Hechos de la única puerta de subida. La UI y el engine llaman a la misma función.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MissionUploadFacts {
+    pub session_live: bool,
+    pub armed: bool,
+    pub standby: bool,
+    pub on_ground: bool,
+    pub in_air: bool,
+}
+
+/// Sesión MAVLink viva, vehículo desarmado, `STANDBY` y en tierra.
+pub fn mission_upload_allowed(facts: MissionUploadFacts) -> bool {
+    facts.session_live && !facts.armed && facts.standby && facts.on_ground && !facts.in_air
+}
+
+/// Lee la puerta desde el snapshot publicado. `latest_cmd` es `MAV_STATE` aquí.
+pub fn mission_upload_facts(
+    session_live: bool,
+    osd: Option<&crate::flight::Osd>,
+) -> MissionUploadFacts {
+    MissionUploadFacts {
+        session_live,
+        armed: osd.is_some_and(|o| o.motor_on),
+        standby: osd.is_some_and(|o| o.latest_cmd == MAV_STATE_STANDBY),
+        on_ground: osd.is_some_and(|o| o.on_ground),
+        in_air: osd.is_some_and(|o| o.in_air),
+    }
+}
+
 /// IDs MAVLink que Cometa puede emitir. Cualquier otro se rechaza en `Wire::send`.
 const OUTBOUND_IDS: [u32; 7] = [
     0,  // HEARTBEAT
@@ -171,11 +211,19 @@ impl TeleState {
         self.peer.is_some() && self.heartbeat.is_some_and(|at| Self::fresh(&at, now))
     }
 
+    fn upload_facts(&self, now: Instant) -> MissionUploadFacts {
+        let osd = self.to_osd(now);
+        MissionUploadFacts {
+            session_live: self.live(now),
+            armed: self.armed,
+            standby: self.system_status == MAV_STATE_STANDBY,
+            on_ground: osd.as_ref().is_some_and(|o| o.on_ground),
+            in_air: osd.as_ref().is_some_and(|o| o.in_air),
+        }
+    }
+
     fn can_upload(&self, now: Instant) -> bool {
-        self.live(now)
-            && !self.armed
-            && self.system_status == apm::MavState::MAV_STATE_STANDBY as u8
-            && self.to_osd(now).is_some_and(|o| o.on_ground && !o.in_air)
+        mission_upload_allowed(self.upload_facts(now))
     }
 
     fn fresh(at: &Instant, now: Instant) -> bool {
@@ -220,7 +268,8 @@ impl TeleState {
             lat: pos.lat as f64 / 1e7,
             lon: pos.lon as f64 / 1e7,
             flyc_state: self.custom_mode.min(u8::MAX as u32) as u8,
-            latest_cmd: 0,
+            // `MAV_STATE` para la misma puerta que usa la cabina. El Neo no lee este campo.
+            latest_cmd: self.system_status,
             on_ground: !airborne && height_rel_mm.unsigned_abs() < 100,
             in_air: airborne,
             motor_on: self.armed,
@@ -612,16 +661,15 @@ impl DriverSession for MavlinkSession {
     ) -> Result<std::sync::mpsc::Receiver<Result<usize, String>>, String> {
         validate_upload(waypoints)?;
         let snap = self.snapshot();
-        if snap.stage != Stage::Live {
-            return Err("Sin enlace MAVLink activo".into());
-        }
-        if !snap
-            .osd
-            .as_ref()
-            .is_some_and(|o| o.on_ground && !o.motor_on && !o.in_air)
-        {
+        if !mission_upload_allowed(mission_upload_facts(
+            snap.stage == Stage::Live,
+            snap.osd.as_ref(),
+        )) {
+            self.shared
+                .log
+                .info("[mavlink] mission_upload_blocked reason=gate");
             return Err(
-                "Subida bloqueada en vuelo: aterriza y desarma el dron antes de subir la misión"
+                "Subida bloqueada: el vehículo tiene que estar desarmado, en STANDBY y en tierra"
                     .into(),
             );
         }
@@ -1102,9 +1150,11 @@ impl Transaction {
                     }
                 };
                 if !tele.can_upload(now) {
+                    log.info("[mavlink] mission_upload_blocked reason=gate");
                     let _ = reply.try_send(Err("Subida bloqueada. Revisa la misión y confirma el vehículo desarmado en tierra.".into()));
                     return None;
                 }
+                // Solo misión (tipo 0). La valla no se codifica: ver `FENCE_UPLOAD_IN_1_6`.
                 let msg = apm::MavMessage::MISSION_COUNT(apm::MISSION_COUNT_DATA {
                     count,
                     target_system: peer.system,
@@ -2152,8 +2202,14 @@ mod tests {
                 panic!("requested item")
             };
             assert_eq!(
-                (item.target_system, item.target_component, item.seq),
-                (23, 1, seq)
+                (
+                    item.target_system,
+                    item.target_component,
+                    item.seq,
+                    item.current,
+                    item.command
+                ),
+                (23, 1, seq, 0, apm::MavCmd::MAV_CMD_NAV_WAYPOINT)
             );
             if seq == 0 {
                 assert!(!op.poll(&mut wire, &mut tele, Some(&ack), &log));
@@ -2163,6 +2219,115 @@ mod tests {
         tele.armed = true;
         assert!(op.poll(&mut wire, &mut tele, Some(&ack), &log));
         assert!(rx.try_recv().unwrap().is_err());
+    }
+
+    #[test]
+    fn upload_gate_is_one_predicate_and_fence_type_is_not_encoded() {
+        let open = MissionUploadFacts {
+            session_live: true,
+            armed: false,
+            standby: true,
+            on_ground: true,
+            in_air: false,
+        };
+        assert_ne!(MAV_STATE_STANDBY, 0);
+        assert!(mission_upload_allowed(open));
+        assert!(!mission_upload_allowed(MissionUploadFacts {
+            session_live: false,
+            ..open
+        }));
+        assert!(!mission_upload_allowed(MissionUploadFacts {
+            armed: true,
+            ..open
+        }));
+        assert!(!mission_upload_allowed(MissionUploadFacts {
+            standby: false,
+            ..open
+        }));
+        assert!(!mission_upload_allowed(MissionUploadFacts {
+            on_ground: false,
+            ..open
+        }));
+        assert!(!mission_upload_allowed(MissionUploadFacts {
+            in_air: true,
+            ..open
+        }));
+        let mut osd = crate::flight::decode_osd(&[0u8; 39]).unwrap();
+        osd.on_ground = true;
+        osd.in_air = false;
+        osd.motor_on = false;
+        osd.latest_cmd = MAV_STATE_STANDBY;
+        assert!(mission_upload_allowed(mission_upload_facts(
+            true,
+            Some(&osd)
+        )));
+        osd.latest_cmd = 0;
+        assert!(!mission_upload_allowed(mission_upload_facts(
+            true,
+            Some(&osd)
+        )));
+        assert!(!mission_upload_allowed(mission_upload_facts(true, None)));
+
+        assert_eq!(
+            <apm::MavMessage as mavlink::Message>::extra_crc(44),
+            221,
+            "MISSION_COUNT CRC extra"
+        );
+        let header = mavlink::MavHeader {
+            system_id: 255,
+            component_id: 190,
+            sequence: 0,
+        };
+        let count = apm::MavMessage::MISSION_COUNT(apm::MISSION_COUNT_DATA {
+            count: 1,
+            target_system: 1,
+            target_component: 1,
+        });
+        let item = apm::MavMessage::MISSION_ITEM_INT(apm::MISSION_ITEM_INT_DATA {
+            param1: 0.0,
+            param2: 0.0,
+            param3: 0.0,
+            param4: 0.0,
+            x: 0,
+            y: 0,
+            z: 10.0,
+            seq: 0,
+            command: apm::MavCmd::MAV_CMD_NAV_WAYPOINT,
+            target_system: 1,
+            target_component: 1,
+            frame: apm::MavFrame::MAV_FRAME_GLOBAL_RELATIVE_ALT,
+            current: 0,
+            autocontinue: 1,
+        });
+        // Un resultado distinto de cero evita que MAVLink 2 recorte el último byte.
+        // `mission_type=1` alargaría COUNT a 5, ITEM a 38 y ACK a 4. El struct no tiene ese campo.
+        let ack = apm::MavMessage::MISSION_ACK(apm::MISSION_ACK_DATA {
+            target_system: 1,
+            target_component: 1,
+            mavtype: apm::MavMissionResult::MAV_MISSION_INVALID,
+        });
+        let mut frame = Vec::new();
+        mavlink::write_v2_msg(&mut frame, header, &count).unwrap();
+        assert_eq!(frame[1], 4, "COUNT without mission_type");
+        frame.clear();
+        mavlink::write_v2_msg(&mut frame, header, &item).unwrap();
+        assert_eq!(frame[1], 37, "ITEM_INT without mission_type");
+        frame.clear();
+        mavlink::write_v2_msg(&mut frame, header, &ack).unwrap();
+        assert_eq!(frame[1], 3, "ACK without mission_type");
+
+        let peer = Peer {
+            addr: "127.0.0.1:1".parse().unwrap(),
+            system: 1,
+            component: 1,
+        };
+        for command in [
+            apm::MavCmd::MAV_CMD_DO_SET_MODE,
+            apm::MavCmd::MAV_CMD_MISSION_START,
+        ] {
+            let msg = command_long(peer, command, 1.0, 0.0, 0.0, 0.0);
+            assert!(outbound_allowed(&msg).is_err(), "{command:?}");
+        }
     }
 
     #[test]
