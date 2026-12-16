@@ -110,6 +110,8 @@ pub enum DemoFeed {
 }
 
 mod demo_bench;
+mod pip;
+mod pipeline_bench;
 mod update_prompt;
 use demo_bench::DemoBench;
 
@@ -412,6 +414,9 @@ pub struct CometaApp {
     pub capture: Option<cometa_core::drivers::capture::CaptureSource>,
     pub capture_devices: menu::DevicePicker,
     pub capture_worker: Option<Arc<cometa_core::video::VideoWorker>>,
+    pip: pip::Pip,
+    pip_tex: Option<egui::TextureHandle>,
+    pipeline: pipeline_bench::Monitor,
     pub dry: bool,
     pub gimbal_target: f64,
     gimbal_dragging: bool,
@@ -701,6 +706,9 @@ impl CometaApp {
             capture: None,
             capture_devices: menu::DevicePicker::default(),
             capture_worker: None,
+            pip: pip::Pip::default(),
+            pip_tex: None,
+            pipeline: pipeline_bench::Monitor::from_env(),
             dry,
             gimbal_target: -15.0,
             gimbal_dragging: false,
@@ -1025,6 +1033,7 @@ impl CometaApp {
             self.snapshot = Snapshot::default();
             self.snapshot.dry = self.dry;
         }
+        self.sync_pip();
         if (!self.window_focused || !self.snapshot.control_ready())
             && matches!(
                 self.confirm.as_ref().map(|c| &c.action),
@@ -1040,7 +1049,7 @@ impl CometaApp {
             if self
                 .recorder
                 .network_worker()
-                .is_some_and(|source| !self.video_worker().is_some_and(|w| Arc::ptr_eq(source, &w)))
+                .is_some_and(|source| !self.file_worker().is_some_and(|w| Arc::ptr_eq(source, &w)))
             {
                 self.stop_pair();
             } else if self.map_studio.open || !self.recent_frame() {
@@ -1173,6 +1182,14 @@ impl CometaApp {
                 }
             }
         }
+        let (queued, drops) = self.pipeline_counters();
+        self.pipeline.observe(
+            self.bench.is_some(),
+            self.demo.is_some(),
+            queued,
+            drops,
+            &cred::config_dir().join("pipeline-p95.json"),
+        );
     }
 
     /// Dispara alertas sonoras por flanco (sin repetir) y anota automáticamente
@@ -2514,11 +2531,11 @@ impl CometaApp {
                 Ok(()) => {
                     // Neo exposes the original HEVC packets in addition to RGB.
                     // Keep them even if the bounded display encoder drops frames.
-                    if self.capture.is_none()
+                    if self.records_neo_packets()
                         && !self.is_elrs()
                         && self.controller.session.is_some()
                     {
-                        if let Some(worker) = self.video_worker() {
+                        if let Some(worker) = self.file_worker() {
                             self.recorder.buffer_network(
                                 &worker,
                                 self.snapshot.method == "test",
@@ -3302,6 +3319,7 @@ impl CometaApp {
                 egui::Key::T,
                 egui::Key::L,
                 egui::Key::R,
+                egui::Key::V,
                 egui::Key::P,
                 egui::Key::K,
                 egui::Key::H,
@@ -3391,6 +3409,14 @@ impl CometaApp {
                 // respondía a una pregunta sin ver lo que estaba pasando.
                 egui::Key::L if self.confirm.is_none() => self.land(),
                 egui::Key::R if self.confirm.is_none() => self.toggle_record(),
+                egui::Key::V
+                    if self.confirm.is_none()
+                        && !self.menu_open
+                        && !self.map_studio.open
+                        && self.pip.armed() =>
+                {
+                    self.swap_views();
+                }
                 egui::Key::P if self.confirm.is_none() => self.take_photo(),
                 egui::Key::K if self.confirm.is_none() => self.request_keyframe(),
                 egui::Key::H if self.confirm.is_none() => self.edit_settings(|s| s.hud = !s.hud),
@@ -3935,6 +3961,107 @@ impl CometaApp {
         }
     }
 
+    fn worker_for(&self, source: pip::Source) -> Option<Arc<VideoWorker>> {
+        match source {
+            pip::Source::Neo => self.controller.shared().map(|sh| sh.worker.clone()),
+            pip::Source::Capture => self.capture_worker.clone(),
+        }
+    }
+
+    fn file_worker(&self) -> Option<Arc<VideoWorker>> {
+        match self.pip.file() {
+            Some(source) => self.worker_for(source),
+            None => self.video_worker(),
+        }
+    }
+
+    fn dual_live(&self) -> bool {
+        pip::eligible(
+            self.demo.is_none()
+                && self.controller.shared().is_some()
+                && format::in_link(self.snapshot.stage)
+                && !self.is_elrs()
+                && !self.is_mavlink(),
+            self.capture.is_some() && self.capture_worker.is_some(),
+            self.demo.is_some(),
+        )
+    }
+
+    /// HDMI pixels are the open file only when PiP says so, or when HDMI is
+    /// the only picture. A Neo file stays Neo even if the capture card is open.
+    pub(crate) fn recorded_external(&self) -> bool {
+        match self.pip.file() {
+            Some(pip::Source::Neo) => false,
+            Some(pip::Source::Capture) => true,
+            None => self.capture_worker.is_some(),
+        }
+    }
+
+    pub(crate) fn recorded_label(&self) -> &'static str {
+        if self.recorded_external() {
+            "HDMI"
+        } else if self.snapshot.method == "test" {
+            "TEST"
+        } else {
+            "LIVE"
+        }
+    }
+
+    fn records_neo_packets(&self) -> bool {
+        match self.pip.file() {
+            Some(pip::Source::Neo) => true,
+            Some(pip::Source::Capture) => false,
+            None => self.capture.is_none(),
+        }
+    }
+
+    fn sync_pip(&mut self) {
+        let file = match self.recorder.bound_source() {
+            Some("HDMI") => pip::Source::Capture,
+            _ => pip::Source::Neo,
+        };
+        match self.pip.sync(self.dual_live(), file) {
+            pip::Change::Started => self.controller.log.info(&format!(
+                "[pip] dual_start file={} archive={} secondary_max={}x{}",
+                file.code(),
+                file.archive(),
+                cometa_core::video::PIP_MAX_W,
+                cometa_core::video::PIP_MAX_H
+            )),
+            pip::Change::Stopped => {
+                self.pip_tex = None;
+                self.controller.log.info("[pip] dual_stop");
+            }
+            pip::Change::None => {}
+        }
+        let axes = self.key_axes;
+        let vision_on = self.settings.detect;
+        self.key_axes = self.pip.tick_vision(vision_on, Instant::now(), axes);
+    }
+
+    fn swap_views(&mut self) {
+        let before = self.pip.file();
+        if !self.pip.swap() {
+            return;
+        }
+        self.controller.log.info(&format!(
+            "[pip] swap view={} file={}",
+            self.pip.view().map(pip::Source::code).unwrap_or("none"),
+            before.map(pip::Source::code).unwrap_or("none")
+        ));
+        self.toast("La grabación sigue en la fuente inicial", Tone::Quiet);
+    }
+
+    fn pipeline_counters(&self) -> (u64, u64) {
+        let worker = self.file_worker();
+        let queued = worker.as_ref().map(|w| w.queued() as u64).unwrap_or(0);
+        let drops = worker
+            .as_ref()
+            .map(|w| w.queue_drops.load(Ordering::Relaxed))
+            .unwrap_or(0);
+        (queued, drops)
+    }
+
     fn fill_video(&self) -> bool {
         self.settings.video_fill || self.demo.as_ref().is_some_and(|demo| demo.fpv.is_some())
     }
@@ -3972,11 +4099,17 @@ impl CometaApp {
             Instant::now()
                 .checked_duration_since(at)
                 .is_some_and(|age| age < Self::FRAME_MAX_AGE)
-                && self
-                    .capture_worker
-                    .as_ref()
-                    .is_none_or(|w| w.capture_frame_current(at))
+                && self.file_capture_current(at)
         })
+    }
+
+    fn file_capture_current(&self, at: Instant) -> bool {
+        if self.pip.file() == Some(pip::Source::Neo) {
+            return true;
+        }
+        self.capture_worker
+            .as_ref()
+            .is_none_or(|w| w.capture_frame_current(at))
     }
 
     /// Una textura congelada puede seguir visible. No debe convertirse en una
@@ -3985,7 +4118,7 @@ impl CometaApp {
         if self.demo.is_some() || !self.video_live || !self.recent_frame() {
             return None;
         }
-        if self.capture.is_none() {
+        if !self.recorded_external() {
             let worker = &self.controller.shared.as_ref()?.worker;
             if self.snapshot.video_recovering || worker.stats.recovering.load(Ordering::Acquire) {
                 return None;
@@ -4497,8 +4630,147 @@ impl CometaApp {
         }
     }
 
+    fn pull_frame(&mut self, worker: &Arc<VideoWorker>) -> Option<(RgbFrame, Instant)> {
+        if self
+            .recorder
+            .network_worker()
+            .is_some_and(|active| Arc::ptr_eq(active, worker))
+        {
+            self.recorder.take_frame(worker, Self::FRAME_MAX_AGE)
+        } else {
+            worker.take_recent_frame(Self::FRAME_MAX_AGE)
+        }
+    }
+
+    fn upload_tex(
+        tex: &mut Option<egui::TextureHandle>,
+        ctx: &egui::Context,
+        name: &str,
+        frame: &RgbFrame,
+        fast: bool,
+    ) {
+        let need = (frame.width as usize)
+            .saturating_mul(frame.height as usize)
+            .saturating_mul(3);
+        if frame.width == 0 || frame.height == 0 || frame.rgb.len() < need {
+            return;
+        }
+        let opts = if fast {
+            egui::TextureOptions::NEAREST
+        } else {
+            egui::TextureOptions::LINEAR
+        };
+        let image =
+            egui::ColorImage::from_rgb([frame.width as usize, frame.height as usize], &frame.rgb);
+        match tex {
+            Some(t) => t.set(image, opts),
+            None => *tex = Some(ctx.load_texture(name, image, opts)),
+        }
+    }
+
+    /// Two workers: the open file stays full size; the other picture is ≤426×240.
+    fn take_dual_frames(&mut self, ctx: &egui::Context, rect: Rect) {
+        let Some(view) = self.pip.view() else {
+            return;
+        };
+        let Some(inset) = self.pip.inset() else {
+            return;
+        };
+        let Some(file) = self.pip.file() else {
+            return;
+        };
+        let Some(view_w) = self.worker_for(view) else {
+            return;
+        };
+        let Some(inset_w) = self.worker_for(inset) else {
+            return;
+        };
+        let Some(file_w) = self.worker_for(file) else {
+            return;
+        };
+        if let Some((sw, sh)) = self.video_src {
+            let target = format::video_target_size(
+                sw,
+                sh,
+                rect.width().max(1.0) as u32,
+                rect.height().max(1.0) as u32,
+                self.fill_video(),
+            );
+            *lock(&view_w.size_provider) = if self.layout.dual || self.recorder.active() {
+                None
+            } else {
+                target.map(|(w, h)| (w, h, self.settings.fast_render))
+            };
+        }
+        if !Arc::ptr_eq(&inset_w, &view_w) {
+            *lock(&inset_w.size_provider) = if Arc::ptr_eq(&inset_w, &file_w) {
+                None
+            } else {
+                Some((
+                    cometa_core::video::PIP_MAX_W,
+                    cometa_core::video::PIP_MAX_H,
+                    self.settings.fast_render,
+                ))
+            };
+        }
+        let fast = self.settings.fast_render;
+        let show_inset = self.pip.inset_visible();
+        if Arc::ptr_eq(&view_w, &file_w) {
+            let Some((frame, now)) = self.pull_frame(&file_w) else {
+                return;
+            };
+            if self.recorded_external() && !file_w.capture_frame_current(now) {
+                return;
+            }
+            Self::upload_tex(&mut self.video_tex, ctx, "cometa-video", &frame, fast);
+            self.note_frame(frame.width, frame.height, now);
+            self.publish_rgb(frame, now);
+        } else if let Some((frame, _)) = self.pull_frame(&view_w) {
+            Self::upload_tex(&mut self.video_tex, ctx, "cometa-video", &frame, fast);
+        }
+        if !Arc::ptr_eq(&view_w, &file_w) {
+            if let Some((frame, now)) = self.pull_frame(&file_w) {
+                if self.recorded_external() && !file_w.capture_frame_current(now) {
+                    self.pip_tex = None;
+                } else {
+                    self.note_frame(frame.width, frame.height, now);
+                    if show_inset {
+                        let preview = cometa_core::video::fit_rgb(
+                            RgbFrame {
+                                rgb: frame.rgb.clone(),
+                                width: frame.width,
+                                height: frame.height,
+                            },
+                            cometa_core::video::PIP_MAX_W,
+                            cometa_core::video::PIP_MAX_H,
+                        );
+                        Self::upload_tex(&mut self.pip_tex, ctx, "cometa-pip", &preview, fast);
+                    } else {
+                        self.pip_tex = None;
+                    }
+                    self.publish_rgb(frame, now);
+                }
+            }
+        } else if show_inset {
+            if let Some((frame, _)) = self.pull_frame(&inset_w) {
+                let preview = cometa_core::video::fit_rgb(
+                    frame,
+                    cometa_core::video::PIP_MAX_W,
+                    cometa_core::video::PIP_MAX_H,
+                );
+                Self::upload_tex(&mut self.pip_tex, ctx, "cometa-pip", &preview, fast);
+            }
+        } else {
+            self.pip_tex = None;
+        }
+    }
+
     fn take_frame(&mut self, ctx: &egui::Context, rect: Rect) {
         if self.demo_uses_gpu() {
+            return;
+        }
+        if self.pip.armed() {
+            self.take_dual_frames(ctx, rect);
             return;
         }
         let Some(worker) = self.video_worker() else {
@@ -6081,6 +6353,50 @@ impl CometaApp {
         });
     }
 
+    fn paint_pip(&mut self, ui: &mut Ui, video: Rect) {
+        if !self.pip.inset_visible() || self.menu_open || self.confirm.is_some() {
+            return;
+        }
+        let Some((tex_id, tex_size)) = self
+            .pip_tex
+            .as_ref()
+            .map(|tex| (tex.id(), tex.resolution_vec2()))
+        else {
+            return;
+        };
+        let caption = crate::i18n::text("Intercambiar (V)");
+        let Some(inset) = pip::place(video, pip::caption_px(&caption)) else {
+            return;
+        };
+        let painter = ui.painter_at(inset);
+        let galley = painter.layout_no_wrap(caption, mono(FONT_LABEL), HUD_TXT);
+        if galley.size().x + SPACE_2 * 2.0 > inset.width() {
+            return;
+        }
+        paint_video(&painter, tex_id, tex_size, inset, true);
+        painter.rect_stroke(
+            inset,
+            CornerRadius::same(RADIUS),
+            Stroke::new(1.0, HUD_LINE),
+            StrokeKind::Inside,
+        );
+        let plate = Rect::from_min_size(
+            inset.min + Vec2::splat(SPACE_2),
+            galley.size() + Vec2::splat(SPACE_2),
+        );
+        if plate.bottom() <= inset.bottom() && plate.right() <= inset.right() {
+            painter.rect_filled(plate, CornerRadius::same(RADIUS_SM), HUD_PANEL);
+            painter.galley(plate.min + Vec2::splat(SPACE_1), galley, HUD_TXT);
+        }
+        let response = ui.interact(inset, ui.scope_id().with("pip_swap"), Sense::click());
+        if response.hovered() {
+            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+        }
+        if response.clicked() {
+            self.swap_views();
+        }
+    }
+
     fn draw_center(&mut self, ui: &mut Ui, frame: &mut eframe::Frame, rect: Rect) {
         let ctx = ui.ctx().clone();
         self.pump_demo(rect);
@@ -6146,7 +6462,7 @@ impl CometaApp {
                 "ONNX —"
             }),
             hud_on: self.settings.hud,
-            flight_data: !self.clip_hides_instruments(),
+            flight_data: !self.clip_hides_instruments() && self.pip.instruments_on_main(),
             k: hud::hud_k(rect),
         };
         if !self.menu_open {
@@ -6157,7 +6473,7 @@ impl CometaApp {
                     &hud_info,
                     &self.layout.current(),
                     self.demo.is_some(),
-                    self.capture.is_some(),
+                    self.recorded_external() || !self.pip.instruments_on_main(),
                 );
                 if !self.clip_hides_instruments() {
                     crate::minimap::draw(self, ui, vrect, rect.bottom() - CONTROLS_H);
@@ -6166,6 +6482,7 @@ impl CometaApp {
                 hud::draw(&ui.painter_at(vrect), vrect, &hud_info);
             }
         }
+        self.paint_pip(ui, vrect);
         if let Some(t) = self.demo_toast.take() {
             self.toast(t, Tone::Warn);
         }

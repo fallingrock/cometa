@@ -224,11 +224,11 @@ pub(crate) fn frame_reading(app: &CometaApp, received: Instant) -> Option<FrameR
         {
             *age += elapsed;
         }
-        return picture_reading(&s, app.capture_worker.is_some(), 0.);
+        return picture_reading(&s, app.recorded_external(), 0.);
     }
     picture_reading(
         &app.snapshot,
-        app.capture_worker.is_some(),
+        app.recorded_external(),
         observed.saturating_duration_since(received).as_secs_f64(),
     )
 }
@@ -311,6 +311,9 @@ pub struct Recorder {
     /// Enabled only while a real capture source is open; a delayed-frame test
     /// without a capture device keeps its original timeline.
     capture_gaps: bool,
+    /// First source written into the open file. A later picture from the other
+    /// camera is dropped instead of mixed into the same clip.
+    bound: Option<String>,
 }
 
 /// Recording cap for the external capture path. Network REC keeps its existing cadence.
@@ -357,7 +360,12 @@ impl Recorder {
         self.last_hdmi = None;
         self.last_hdmi_pts = None;
         self.capture_gaps = false;
+        self.bound = None;
         self.tx = Some(tx);
+    }
+
+    pub(crate) fn bound_source(&self) -> Option<&str> {
+        self.bound.as_deref()
     }
     pub fn buffer_network(
         &mut self,
@@ -442,6 +450,20 @@ impl Recorder {
     }
     fn submit(&mut self, frame: Arc<RgbFrame>, mut data: Sample, now: Instant) {
         let Some(tx) = &self.tx else { return };
+        if !data.source.is_empty() {
+            if self
+                .bound
+                .as_deref()
+                .is_some_and(|bound| bound != data.source)
+            {
+                self.lost = self.lost.saturating_add(1);
+                cometa_core::logbuf::info("record", "dropped frame from a different source");
+                return;
+            }
+            if self.bound.is_none() {
+                self.bound = Some(data.source.to_string());
+            }
+        }
         let hdmi = data.source == "HDMI" && self.capture_gaps;
         if hdmi
             && self.last_hdmi.is_some_and(|last| {
@@ -524,13 +546,7 @@ pub fn capture(app: &mut CometaApp, now: Instant, reading: Option<FrameReading>)
     let Some(f) = app.last_rgb.clone() else {
         return;
     };
-    let s = &app.snapshot;
-    let external = app.capture_worker.is_some();
-    let source = match (external, s.method.as_str()) {
-        (true, _) => "HDMI",
-        (false, "test") => "TEST",
-        _ => "LIVE",
-    };
+    let source = app.recorded_label();
     let Some(frame) = reading else {
         app.recorder.submit(
             f,
@@ -883,6 +899,39 @@ mod tests {
         let boundary = |lag| picture_reading(&s, true, lag).unwrap().sample.gps;
         assert!(boundary(FRAME_SKEW_S).is_some());
         assert_eq!(boundary(FRAME_SKEW_S.next_up()), None);
+    }
+
+    #[test]
+    fn an_open_file_keeps_one_source_and_repeats() {
+        let once = || {
+            let mut rec = Recorder::default();
+            let (tx, rx) = mpsc::sync_channel(4);
+            rec.begin(tx, SessionClock::default());
+            let frame = Arc::new(cometa_core::demo::gradient_frame(8, 8));
+            let now = Instant::now();
+            rec.submit(
+                frame.clone(),
+                Sample {
+                    source: "LIVE",
+                    ..Default::default()
+                },
+                now,
+            );
+            rec.submit(
+                frame,
+                Sample {
+                    source: "HDMI",
+                    ..Default::default()
+                },
+                now,
+            );
+            assert_eq!(rec.bound_source(), Some("LIVE"));
+            assert_eq!(rec.lost, 1);
+            assert_eq!(rx.recv().unwrap().data.source, "LIVE");
+            assert!(rx.try_recv().is_err());
+        };
+        once();
+        once();
     }
 
     #[test]

@@ -833,7 +833,10 @@ impl VideoWorker {
 
     /// HDMI has its own worker. Keep the input timestamp and pixels together,
     /// without feeding the network recorder's backlog or replacement counters.
+    /// A secondary PiP size (at most 426×240) is applied here so the UI thread
+    /// never scales the inset. Larger targets stay native.
     pub fn publish_capture_frame(&self, frame: RgbFrame, received_at: Instant) {
+        let frame = self.fit_secondary(frame);
         let mut slot = crate::sync::lock(&self.frame_slot);
         let mut state = crate::sync::lock(&self.frame_state);
         if self.stop.load(Ordering::Acquire)
@@ -844,6 +847,20 @@ impl VideoWorker {
         }
         state.received_at = Some(received_at);
         *slot = Some(frame);
+    }
+
+    fn fit_secondary(&self, frame: RgbFrame) -> RgbFrame {
+        let Some((w, h, _)) = *crate::sync::lock(&self.size_provider) else {
+            return frame;
+        };
+        if w > PIP_MAX_W || h > PIP_MAX_H {
+            return frame;
+        }
+        fit_rgb(frame, w.min(PIP_MAX_W), h.min(PIP_MAX_H))
+    }
+
+    pub fn queued(&self) -> usize {
+        crate::sync::lock(&self.queue).len()
     }
 
     /// Forget the last picture on disconnect, including an RGB conversion
@@ -1082,6 +1099,277 @@ impl VideoWorker {
             std::thread::sleep(Duration::from_millis(20));
         }
         true
+    }
+}
+
+/// Largest secondary picture. The open file keeps its native size.
+pub const PIP_MAX_W: u32 = 426;
+pub const PIP_MAX_H: u32 = 240;
+
+/// Fit `frame` inside `max_w`×`max_h` without enlarging it.
+/// A short or empty buffer is returned unchanged.
+pub fn fit_rgb(frame: RgbFrame, max_w: u32, max_h: u32) -> RgbFrame {
+    if max_w == 0 || max_h == 0 || frame.width == 0 || frame.height == 0 {
+        return frame;
+    }
+    let need = (frame.width as usize)
+        .saturating_mul(frame.height as usize)
+        .saturating_mul(3);
+    if frame.rgb.len() < need || (frame.width <= max_w && frame.height <= max_h) {
+        return frame;
+    }
+    let scale = (max_w as f32 / frame.width as f32).min(max_h as f32 / frame.height as f32);
+    if !(scale.is_finite() && scale > 0.0 && scale < 1.0) {
+        return frame;
+    }
+    let w = ((frame.width as f32) * scale).floor() as u32;
+    let h = ((frame.height as f32) * scale).floor() as u32;
+    let w = w.clamp(1, max_w);
+    let h = h.clamp(1, max_h);
+    let mut out = vec![0u8; (w as usize) * (h as usize) * 3];
+    for y in 0..h {
+        let sy = (y as u64 * u64::from(frame.height) / u64::from(h)) as u32;
+        for x in 0..w {
+            let sx = (x as u64 * u64::from(frame.width) / u64::from(w)) as u32;
+            let si = (sy as usize * frame.width as usize + sx as usize) * 3;
+            let di = (y as usize * w as usize + x as usize) * 3;
+            out[di..di + 3].copy_from_slice(&frame.rgb[si..si + 3]);
+        }
+    }
+    RgbFrame {
+        rgb: out,
+        width: w,
+        height: h,
+    }
+}
+
+fn percentile(samples: &[f64], p: f64) -> f64 {
+    let mut sorted: Vec<f64> = samples
+        .iter()
+        .copied()
+        .filter(|v| v.is_finite() && *v >= 0.0)
+        .collect();
+    if sorted.is_empty() {
+        return 0.0;
+    }
+    sorted.sort_by(f64::total_cmp);
+    let idx = ((sorted.len() - 1) as f64 * p).round() as usize;
+    (sorted[idx] * 100.0).round() / 100.0
+}
+
+/// Flight-pipeline timings. This is not the 3D `--demo-bench` report.
+/// `approved_on_legion` stays false until a person reviews a real Legion run.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct PipelineReport {
+    pub kind: &'static str,
+    pub separated_from: &'static str,
+    pub sample_kind: &'static str,
+    pub approved_on_legion: bool,
+    pub legion_p95_ms: Option<f64>,
+    pub dry: bool,
+    pub host_os: &'static str,
+    pub host_arch: &'static str,
+    pub duration_requested_s: f64,
+    pub duration_measured_s: f64,
+    pub ui_p50_ms: f64,
+    pub ui_p95_ms: f64,
+    pub ui_p99_ms: f64,
+    pub ui_samples: usize,
+    pub cpu_percent: Option<f64>,
+    pub gpu_percent: Option<f64>,
+    pub decode_queue: u64,
+    pub decode_drops: u64,
+    pub record_queue: u64,
+    pub pip_max: [u32; 2],
+    pub stages: PipelineStages,
+    pub pending: Vec<&'static str>,
+    pub commands: Vec<&'static str>,
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct PipelineStages {
+    pub ui: &'static str,
+    pub decode: &'static str,
+    pub onnx: &'static str,
+    pub record: &'static str,
+    pub pip: &'static str,
+    pub emit: &'static str,
+}
+
+const PIPELINE_COMMANDS: &[&str] = &[
+    "cargo test --locked -p cometa-core --no-default-features pipeline_bench -- --nocapture",
+    "COMETA_BENCH_FLIGHTS=600 cargo run --release -p cometa -- --no-wifi",
+    "COMETA_BENCH_FLIGHTS=600 cargo run --release -p cometa -- --demo",
+];
+
+const PIPELINE_PENDING: &[&str] = &[
+    "Legion p95 is not measured here. On the Legion Go run COMETA_BENCH_FLIGHTS for at least 600s on AC and on battery with HEVC, ONNX, PiP and recording. This file is not an approval.",
+    "GPU utilization is not available from this process.",
+    "ONNX was not executed: the dry harness has no model session.",
+    "Emission was not executed: that stage lives in a separate phase.",
+];
+
+struct Assemble<'a> {
+    requested_s: f64,
+    measured_s: f64,
+    dry: bool,
+    intervals_ms: &'a [f64],
+    decode_queue: u64,
+    decode_drops: u64,
+    record_queue: u64,
+    pip_scaled: bool,
+    demo_window: bool,
+}
+
+impl PipelineReport {
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).unwrap_or_else(|_| "{}".into())
+    }
+
+    /// In-process pipeline (decode queue, PiP scale, record queue, UI intervals).
+    /// `dry` caps the work so a test finishes without a drone or a capture card.
+    /// The numbers are from this machine. They are not a Legion result.
+    pub fn measure(duration_s: f64, dry: bool) -> Self {
+        let requested = if duration_s.is_finite() {
+            duration_s.clamp(0.01, 1800.0)
+        } else {
+            0.05
+        };
+        let started = Instant::now();
+        let worker = VideoWorker::new(|stats| Box::new(NullDecoder { stats }), 4);
+        worker.start();
+        let mut intervals = Vec::new();
+        let mut previous = Instant::now();
+        let mut steps = 0usize;
+        let step_cap = if dry { 24 } else { 100_000 };
+        let mut record_queue = 0u64;
+        let mut pip_us = 0u64;
+        while steps < step_cap && started.elapsed().as_secs_f64() < requested {
+            let now = Instant::now();
+            intervals.push(now.saturating_duration_since(previous).as_secs_f64() * 1000.0);
+            previous = now;
+            worker.submit(vec![0, 0, 0, 1, 0x40, steps as u8]);
+            let scaled = fit_rgb(solid_frame(96, 54, steps as u8), PIP_MAX_W, PIP_MAX_H);
+            pip_us = pip_us.saturating_add(scaled.width as u64);
+            if record_queue < 8 {
+                record_queue += 1;
+            }
+            steps += 1;
+            if !dry {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+        let queued = worker.queued() as u64;
+        let drops = worker.queue_drops.load(Ordering::Relaxed);
+        worker.stop();
+        Self::assemble(Assemble {
+            requested_s: requested,
+            measured_s: started.elapsed().as_secs_f64(),
+            dry,
+            intervals_ms: &intervals,
+            decode_queue: queued,
+            decode_drops: drops,
+            record_queue,
+            pip_scaled: pip_us > 0,
+            demo_window: false,
+        })
+    }
+
+    /// UI intervals collected by the window. Still not a Legion approval.
+    pub fn from_ui(
+        requested_s: f64,
+        measured_s: f64,
+        intervals_ms: &[f64],
+        decode_queue: u64,
+        decode_drops: u64,
+        demo_window: bool,
+    ) -> Self {
+        Self::assemble(Assemble {
+            requested_s,
+            measured_s,
+            dry: false,
+            intervals_ms,
+            decode_queue,
+            decode_drops,
+            record_queue: 0,
+            pip_scaled: false,
+            demo_window,
+        })
+    }
+
+    fn assemble(sample: Assemble<'_>) -> Self {
+        let Assemble {
+            requested_s,
+            measured_s,
+            dry,
+            intervals_ms,
+            decode_queue,
+            decode_drops,
+            record_queue,
+            pip_scaled,
+            demo_window,
+        } = sample;
+        let mut pending: Vec<&'static str> = PIPELINE_PENDING.to_vec();
+        if demo_window {
+            pending.push(
+                "This window is the practice demo, not a Neo+HDMI flight. Do not compare it with demo-bench.json.",
+            );
+        }
+        Self {
+            kind: "flight_pipeline",
+            separated_from: "demo_bench_3d",
+            sample_kind: "ui_frame_interval",
+            approved_on_legion: false,
+            legion_p95_ms: None,
+            dry,
+            host_os: std::env::consts::OS,
+            host_arch: std::env::consts::ARCH,
+            duration_requested_s: (requested_s * 1000.0).round() / 1000.0,
+            duration_measured_s: (measured_s * 1000.0).round() / 1000.0,
+            ui_p50_ms: percentile(intervals_ms, 0.50),
+            ui_p95_ms: percentile(intervals_ms, 0.95),
+            ui_p99_ms: percentile(intervals_ms, 0.99),
+            ui_samples: intervals_ms.len(),
+            cpu_percent: None,
+            gpu_percent: None,
+            decode_queue,
+            decode_drops,
+            record_queue,
+            pip_max: [PIP_MAX_W, PIP_MAX_H],
+            stages: PipelineStages {
+                ui: if intervals_ms.is_empty() {
+                    "not_measured"
+                } else {
+                    "measured"
+                },
+                decode: "measured_queue",
+                onnx: "not_measured",
+                record: if record_queue > 0 {
+                    "measured_queue"
+                } else {
+                    "not_measured"
+                },
+                pip: if pip_scaled {
+                    "measured_scale"
+                } else {
+                    "not_measured"
+                },
+                emit: "not_measured",
+            },
+            pending,
+            commands: PIPELINE_COMMANDS.to_vec(),
+        }
+    }
+}
+
+fn solid_frame(width: u32, height: u32, fill: u8) -> RgbFrame {
+    let n = (width as usize)
+        .saturating_mul(height as usize)
+        .saturating_mul(3);
+    RgbFrame {
+        rgb: vec![fill; n],
+        width,
+        height,
     }
 }
 
@@ -1792,5 +2080,49 @@ mod tests {
         assert!(w.wait_rec_closed(Duration::from_millis(100)));
         w.stop();
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn secondary_picture_stays_within_426_by_240_and_workers_do_not_share_frames() {
+        let wide = solid_frame(800, 450, 7);
+        let fitted = fit_rgb(wide, PIP_MAX_W, PIP_MAX_H);
+        assert!(fitted.width <= PIP_MAX_W && fitted.height <= PIP_MAX_H);
+        assert!(fitted.width >= 1 && fitted.height >= 1);
+        let native = solid_frame(320, 180, 3);
+        let kept = fit_rgb(native, PIP_MAX_W, PIP_MAX_H);
+        assert_eq!((kept.width, kept.height), (320, 180));
+
+        let neo = VideoWorker::new(|stats| Box::new(NullDecoder { stats }), 2);
+        let hdmi = VideoWorker::new(|stats| Box::new(NullDecoder { stats }), 2);
+        *crate::sync::lock(&hdmi.size_provider) = Some((PIP_MAX_W, PIP_MAX_H, true));
+        hdmi.publish_capture_frame(solid_frame(640, 360, 9), Instant::now());
+        let shown = crate::sync::lock(&hdmi.frame_slot).take().unwrap();
+        assert!(shown.width <= PIP_MAX_W && shown.height <= PIP_MAX_H);
+        assert!(crate::sync::lock(&neo.frame_slot).is_none());
+        neo.submit(vec![0, 0, 0, 1, 0x40]);
+        assert_eq!(neo.queued(), 1);
+        assert_eq!(hdmi.queued(), 0);
+    }
+
+    #[test]
+    fn pipeline_bench_dry_is_short_and_does_not_approve_legion() {
+        let report = PipelineReport::measure(0.05, true);
+        assert_eq!(report.kind, "flight_pipeline");
+        assert_eq!(report.separated_from, "demo_bench_3d");
+        assert!(report.dry);
+        assert!(!report.approved_on_legion);
+        assert!(report.legion_p95_ms.is_none());
+        assert!(report.cpu_percent.is_none() && report.gpu_percent.is_none());
+        assert!(report.ui_samples > 0);
+        assert!(report.duration_measured_s < 2.0);
+        assert_eq!(report.stages.onnx, "not_measured");
+        assert_eq!(report.stages.emit, "not_measured");
+        assert_eq!(report.stages.pip, "measured_scale");
+        let json = report.to_json();
+        assert!(json.contains("\"approved_on_legion\":false"));
+        assert!(json.contains("\"legion_p95_ms\":null"));
+        assert!(!json.contains("gpu_render"));
+        assert!(json.contains("COMETA_BENCH_FLIGHTS=600"));
+        assert!(report.pending.iter().any(|line| line.contains("Legion")));
     }
 }
