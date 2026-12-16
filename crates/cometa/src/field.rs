@@ -222,26 +222,10 @@ mod tests {
     fn real_forest_models_on_local_media() {
         use cometa_core::detect::{library, Catalog};
         let cat = Catalog::load();
-        for (id, sec) in [
-            ("forest-fire", 21),
-            ("forest-crowns", 3),
-            ("tree-photo", 6),
-            ("leaf-photo", 6),
-        ] {
+        for (id, sec) in [("forest-fire", 21), ("forest-crowns", 3), ("tree-photo", 6)] {
             let d = cat.by_id(id).expect("catalogue");
             assert!(d.is_available(), "{id} · {}", d.available.reason());
-            let mut f = frame_at(sec);
-            let custom = id == "leaf-photo" && std::env::var_os("COMETA_LEAF_TEST").is_some();
-            if custom {
-                let image = image::open(std::env::var_os("COMETA_LEAF_TEST").unwrap())
-                    .unwrap()
-                    .into_rgb8();
-                f = cometa_core::video::RgbFrame {
-                    width: image.width(),
-                    height: image.height(),
-                    rgb: image.into_raw(),
-                };
-            }
+            let f = frame_at(sec);
             let m = library::measure(d, &f).unwrap();
             println!(
                 "{id} {} {:.1}ms · {} boxes · {:?}",

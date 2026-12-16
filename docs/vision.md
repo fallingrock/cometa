@@ -4,13 +4,13 @@ En **Cometa 1.5.0**, pulsa **F2** para abrir Visión. Puedes analizar vídeo, pr
 
 ## Model store · Quick start
 
-Go to **F2 → Model store**. A clean installation shows **13 cards**. Twelve offer **23 downloadable variants**. BAMBI requires a local thermal ONNX file. No model weights ship with the app.
+Go to **F2 → Model store**. A clean installation shows **12 cards**. Eleven offer **21 downloadable variants**. BAMBI requires a local thermal ONNX file. No model weights ship with the app.
 
 1. For a first RGB test, choose **YOLO26 → View options → N FP16** (about 5 MB). **This device** estimates how the variant will run. Press **Download** when ready. Cards with a single variant also offer a direct download from the list.
 2. **Active variant** marks the file selected for that family. Downloading another size keeps the current selection. Choose **Use this variant** to switch, **Test** to run a sample where available, or **Use live** for a compatible detector. The three **Photo** classifiers run on individual images. Try **ConvNeXt** on the supplied great tit photo.
 3. **Verify files** checks active and inactive variants. If you see **Integrity failure**, choose **Repair** and then **Download again** for the affected file. Test thermal models with your own thermal imagery. They have no RGB sample.
 
-The store checks 21 variants against the publisher’s current Hugging Face revision. The two [Cometa ONNX conversions](model-exports.md) come from a separate GitHub model pack with fixed sizes and SHA-256 hashes. Opening a card or changing a selection starts no transfer.
+The store checks 19 variants against the publisher’s current Hugging Face revision. The two [Cometa ONNX conversions](model-exports.md) come from a separate GitHub model pack with fixed sizes and SHA-256 hashes. Opening a card or changing a selection starts no transfer.
 
 [Watch the model store in action](img/grafito/model-store.gif) · [Source and conversion notes](model-exports.md)
 
@@ -24,7 +24,7 @@ The store checks 21 variants against the publisher’s current Hugging Face revi
 
 ## Qué modelo elegir
 
-En **F2 → Tienda de modelos** hay **13 fichas** en una instalación limpia. Doce ofrecen **23 variantes descargables**. BAMBI solo admite la importación de un archivo térmico verificado. Los filtros **En directo**, **Foto** y **ONNX local** separan los usos y las fuentes. **Instalados** incluye los pesos inactivos.
+En **F2 → Tienda de modelos** hay **12 fichas** en una instalación limpia. Once ofrecen **21 variantes descargables**. BAMBI solo admite la importación de un archivo térmico verificado. Los filtros **En directo**, **Foto** y **ONNX local** separan los usos y las fuentes. **Instalados** incluye los pesos inactivos.
 
 | Modelo | Imagen y tarea | Variantes |
 |---|---|---|
@@ -38,7 +38,6 @@ En **F2 → Tienda de modelos** hay **13 fichas** en una instalación limpia. Do
 | YOLO26 · Thermal Fire | Fuego en imágenes térmicas | 38 MB |
 | DeepForest | Copas de árboles en vistas aéreas | 129 MB |
 | DINOv2 · French Trees | Foto cercana de un árbol, 71 especies y otra categoría | 43 MB |
-| PlantVillage · EfficientNetV2 | Foto de una hoja, 38 combinaciones de cultivo y estado | INT8 · 21 MB y FP32 · 81 MB |
 | ConvNeXt · European Birds | Foto de un ave, 50 especies europeas | INT8 · 34 MB y FP32 · 112 MB |
 | BAMBI | Fauna en imágenes térmicas | Solo **Importar ONNX** |
 
@@ -67,7 +66,7 @@ La imagen muestra una ejecución real de INT8 con el ejemplo incluido. A la dere
 
 - **Verificar archivos** vuelve a comprobar los pesos activos e inactivos en segundo plano, incluidos los que faltan pero conservan su registro de descarga. En la vista **En directo** la acción se llama **Verificar**.
 - Si aparece **Integridad incorrecta**, pulsa **Reparar**. Comprueba qué variante se ha marcado y elige **Volver a descargar**. Repite la verificación si hay varios archivos afectados. Cometa comprueba el sustituto antes de reemplazar la copia local. **Eliminar peso** permite quitar una variante por separado.
-- **Buscar actualización** comprueba la variante elegida y puede descargar una revisión nueva. Para 21 variantes, Cometa consulta la revisión actual en Hugging Face y comprueba su tamaño y SHA-256. Para MegaDetector V6 MIT y RF-DETR Medium, usa las [conversiones de Cometa](model-exports.md) en un paquete de GitHub con versión, tamaño y SHA-256 fijados en la aplicación.
+- **Buscar actualización** comprueba la variante elegida y puede descargar una revisión nueva. Para 19 variantes, Cometa consulta la revisión actual en Hugging Face y comprueba su tamaño y SHA-256. Para MegaDetector V6 MIT y RF-DETR Medium, usa las [conversiones de Cometa](model-exports.md) en un paquete de GitHub con versión, tamaño y SHA-256 fijados en la aplicación.
 - **Importar ONNX** reconoce los [archivos de referencia](MODELO-REGISTRO.md) por su SHA-256. Si lo haces desde una ficha, el archivo debe corresponder a esa familia. Para BAMBI se necesita la copia local correcta. Si la carpeta contiene una copia dañada con el mismo nombre, retírala antes de importar.
 - Si las acciones de archivos aparecen deshabilitadas durante una conexión real, termina la sesión y desconecta el dron antes de cambiar los pesos.
 
@@ -169,7 +168,7 @@ Cometa guarda los avistamientos en la carpeta de vuelos. Tiene prioridad la carp
 
 - **Experimental.** Las pruebas de ejemplo no miden aciertos en vuelo real. Verifica las predicciones antes de utilizarlas.
 - Las cajas se filtran por clase antes del seguimiento. Las clases de cada detector se convierten al vocabulario compartido. Un mapeo incorrecto en el catálogo puede producir etiquetas erróneas.
-- El verdor relativo de DeepForest depende de la luz. French Trees, PlantVillage y European Birds requieren primeros planos. Los clasificadores pueden proponer una de sus etiquetas aunque la especie esté fuera del catálogo.
+- El verdor relativo de DeepForest depende de la luz. French Trees y European Birds requieren primeros planos. Los clasificadores pueden proponer una de sus etiquetas aunque la especie esté fuera del catálogo.
 - **Licencias de los pesos.** Cada modelo tiene sus propias condiciones. Consulta el [registro](MODELO-REGISTRO.md), los [avisos de las conversiones](model-notices.txt) y [los créditos de terceros](../THIRD-PARTY.md).
 
 ## Demo

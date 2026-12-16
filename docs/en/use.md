@@ -126,7 +126,7 @@ Open **Controls and alerts** in F3 to check recent input changes and sound reque
 
 ## Local Vision
 
-**Vision** runs experimental ONNX detection on this device. Open **F2 → Model store**. The store lists 13 models. You can download **23 weights across 12 models** and import BAMBI from a local ONNX file. Opening a model page downloads nothing. [Tour the Model store (GIF)](../img/grafito/model-store.gif).
+**Vision** runs experimental ONNX detection on this device. Open **F2 → Model store**. The store lists 12 models. You can download **21 weights across 11 models** and import BAMBI from a local ONNX file. Opening a model page downloads nothing. [Tour the Model store (GIF)](../img/grafito/model-store.gif).
 
 1. Search by model or variant. For a model with a single weight, select **Download** directly in the list. For a model with several weights, choose **View options**, select a variant and then **Download**.
 2. Cometa checks the file size and SHA-256. Cometa publishes its ONNX conversions of MegaDetector V6 MIT and RF-DETR Medium on GitHub. Other downloads come from Hugging Face.

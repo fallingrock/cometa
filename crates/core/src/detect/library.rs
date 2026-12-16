@@ -320,11 +320,14 @@ mod tests {
         let m = manifest::builtin_manifest()
             .models
             .into_iter()
-            .find(|m| m.id == "m1-vigilancia")
+            .find(|m| m.id == "forest-fire")
             .unwrap();
         let fire = class_map(&m, DetectMode::Fire, &mut names);
-        assert_eq!(fire[0], None);
-        assert_eq!(names[fire[3].unwrap()], "fuego");
-        assert_eq!(names[fire[4].unwrap()], "humo");
+        assert_eq!(names[fire[0].unwrap()], "humo");
+        assert_eq!(names[fire[1].unwrap()], "fuego");
+        assert_eq!(
+            class_map(&m, DetectMode::Surveillance, &mut names),
+            [None, None]
+        );
     }
 }

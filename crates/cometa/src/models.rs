@@ -584,11 +584,6 @@ fn examples(id: &str) -> (&'static str, &'static str, &'static [u8]) {
             "Foto cercana · 71 especies y otros",
             include_bytes!("../assets/demo/frame-6.jpg"),
         ),
-        "leaf-photo" => (
-            "Daños en hojas",
-            "Foto cercana de cultivos · 38 clases",
-            include_bytes!("../assets/demo/plantvillage-apple.jpg"),
-        ),
         _ => (
             "Fauna y entorno",
             "Vídeo RGB · Animales, vehículos y personas",
@@ -654,7 +649,6 @@ pub fn gallery(app: &mut CometaApp, ui: &mut Ui) {
         "forest-fire",
         "forest-crowns",
         "tree-photo",
-        "leaf-photo",
         "bird-photo",
     ]
     .chunks(2)
@@ -928,7 +922,6 @@ fn store_row(ui: &mut Ui, lib: &mut Library, model: &Discovered, size: Vec2, ena
     let count = library::weights(id).count();
     let name = match id {
         library::RGB => "YOLO26",
-        "leaf-photo" => "PlantVillage",
         "bird-photo" => "ConvNeXt",
         "forest-smoke" => "YOLO26s · Wildfire",
         "forest-smoke-nano" => "YOLO11n · FireSmock",
@@ -994,7 +987,7 @@ fn store_row(ui: &mut Ui, lib: &mut Library, model: &Discovered, size: Vec2, ena
     }
     if icon_w > 0. {
         let glyph = match id {
-            "forest-crowns" | "tree-photo" | "leaf-photo" => "forest",
+            "forest-crowns" | "tree-photo" => "forest",
             "forest-fire" | "forest-smoke" | "forest-smoke-nano" | "thermal-fire" => "alert",
             _ if source.is_none() => "layers",
             _ => "vision",
@@ -1518,10 +1511,7 @@ fn fresh_store_shows_all_supported_imports_and_only_real_downloads() {
             .map(|d| d.spec.id.as_str())
             .collect::<Vec<_>>()
     };
-    assert_eq!(
-        ids(StoreFilter::Photo),
-        ["tree-photo", "leaf-photo", "bird-photo"]
-    );
+    assert_eq!(ids(StoreFilter::Photo), ["tree-photo", "bird-photo"]);
     assert_eq!(ids(StoreFilter::Local), ["yolo26m-bambi"]);
     let yolo = models
         .iter()
@@ -1531,14 +1521,14 @@ fn fresh_store_shows_all_supported_imports_and_only_real_downloads() {
     assert!(model_matches(yolo, &crate::menu::fold("Bambi YOLO26")));
     assert!(!model_matches(yolo, "yolo26 nosuchclass"));
     assert_eq!(ids(StoreFilter::Live).len(), 10);
-    assert_eq!(ids(StoreFilter::All).len(), 13);
+    assert_eq!(ids(StoreFilter::All).len(), 12);
     assert!(ids(StoreFilter::Installed).is_empty());
     assert_eq!(
         models
             .iter()
             .map(|m| library::weights(&m.spec.id).count())
             .sum::<usize>(),
-        23
+        21
     );
 
     // Unknown files cannot be imported through a stock card. A supported
@@ -1550,15 +1540,15 @@ fn fresh_store_shows_all_supported_imports_and_only_real_downloads() {
         .unwrap();
     local.spec.file = "different.onnx".into();
     assert!(!library::can_import(&local.spec));
-    assert_eq!(store_models(&cat).len(), 12);
+    assert_eq!(store_models(&cat).len(), 11);
     cat.models
         .iter_mut()
-        .find(|m| m.spec.id == "m1-vigilancia")
+        .find(|m| m.spec.id == "tree-photo")
         .unwrap()
         .available = Availability::Available;
     assert!(store_models(&cat)
         .iter()
-        .any(|m| m.spec.id == "m1-vigilancia" && StoreFilter::Installed.keeps(m, &[])));
+        .any(|m| m.spec.id == "tree-photo" && StoreFilter::Installed.keeps(m, &[])));
 }
 
 #[test]
@@ -1583,7 +1573,7 @@ fn all_weights_are_visible_and_installed_filter_includes_inactive_sizes() {
     );
     assert!(visible_weights("tree-photo", StoreFilter::Installed, &installed).is_empty());
     assert_eq!(
-        visible_weights("leaf-photo", StoreFilter::All, &installed).len(),
+        visible_weights("bird-photo", StoreFilter::All, &installed).len(),
         2
     );
 }

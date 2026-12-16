@@ -980,13 +980,13 @@ mod tests {
             app.menu_tab = Tab::Fauna;
             app.library.open = true;
             find(&mut app, "Descargar", 9);
-            let options = find(&mut app, "Ver opciones", 4);
+            let options = find(&mut app, "Ver opciones", 3);
             click(&mut app, options);
             assert!(app.library.detail.is_some());
             let back = find(&mut app, "Volver a la tienda", 1);
             click(&mut app, back);
             assert!(app.library.detail.is_none());
-            find(&mut app, "Ver opciones", 4);
+            find(&mut app, "Ver opciones", 3);
         }
     }
 

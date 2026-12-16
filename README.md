@@ -24,7 +24,7 @@ Fly through the oak grove in the simulator, [inspect a sample flight at 03:14](#
 
 **Zoom around a point.** Pinch in Missions or Map Studio. The map stays anchored at the pointer on a trackpad and between your fingers on a touchscreen. [Watch the gesture](docs/img/grafito/map-zoom.gif).
 
-**Pick a model for your footage.** The [model store](docs/vision.md) offers 23 weights across 12 downloadable families, including MegaDetector V6 MIT, RF-DETR Medium, smoke detection, wildlife and European birds. The original BAMBI experiment requires a local file. Verify downloaded variants before going offline, including inactive ones. [Watch the bird classifier](docs/img/grafito/model-store.gif).
+**Pick a model for your footage.** The [model store](docs/vision.md) offers 21 weights across 11 downloadable families, including MegaDetector V6 MIT, RF-DETR Medium, smoke detection, wildlife and European birds. The original BAMBI experiment requires a local file. Verify downloaded variants before going offline, including inactive ones. [Watch the bird classifier](docs/img/grafito/model-store.gif).
 
 [![Cometa’s model store showing a download size or a choice of variants for each model](site/grafito/vision-en.webp)](docs/vision.md)
 

@@ -115,6 +115,8 @@ pub enum Availability {
     Available,
     Unsupported,
     Missing,
+    /// El manifiesto no declara SHA-256: no se puede verificar ni usar.
+    MissingHash,
     /// El fichero está pero no coincide con lo declarado.
     BadHash {
         expected: String,
@@ -137,6 +139,7 @@ impl Availability {
             Availability::Available => String::new(),
             Availability::Unsupported => "formato sin soporte en directo".into(),
             Availability::Missing => "falta el fichero del modelo".into(),
+            Availability::MissingHash => "falta SHA-256 en el manifiesto".into(),
             Availability::BadHash { expected, actual } => format!(
                 "sha256 no coincide (esperado {}…, real {}…)",
                 &expected[..expected.len().min(12)],
@@ -206,12 +209,15 @@ pub fn load_manifest(path: &Path) -> Result<Manifest, String> {
         if !valid_file_name(&spec.file) {
             return Err("nombre de fichero ONNX no válido".into());
         }
-        if spec
-            .sha256
-            .as_ref()
-            .is_some_and(|s| s.len() != 64 || !s.bytes().all(|b| b.is_ascii_hexdigit()))
-        {
-            return Err("SHA-256 no válido".into());
+        match spec.sha256.as_deref() {
+            Some(s) if s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()) => {}
+            Some(_) => return Err("SHA-256 no válido".into()),
+            None => return Err(format!("SHA-256 obligatorio en {}", spec.id)),
+        }
+        let license = spec.license.as_deref().map(str::trim).unwrap_or("");
+        let lower = license.to_lowercase();
+        if license.is_empty() || lower.contains("sin licencia") || lower.contains("no declarada") {
+            return Err(format!("licencia obligatoria en {}", spec.id));
         }
         if spec.imgsz > 2048 {
             return Err("resolución de entrada excesiva".into());
@@ -344,18 +350,19 @@ pub fn verify(path: &Path, spec: &ModelSpec) -> Availability {
             };
         }
     }
-    if let Some(expected) = &spec.sha256 {
-        match sha256_file(path) {
-            Some(actual) => {
-                if !actual.eq_ignore_ascii_case(expected.trim()) {
-                    return Availability::BadHash {
-                        expected: expected.trim().to_string(),
-                        actual,
-                    };
-                }
+    let Some(expected) = spec.sha256.as_deref() else {
+        return Availability::MissingHash;
+    };
+    match sha256_file(path) {
+        Some(actual) => {
+            if !actual.eq_ignore_ascii_case(expected.trim()) {
+                return Availability::BadHash {
+                    expected: expected.trim().to_string(),
+                    actual,
+                };
             }
-            None => return Availability::Missing,
         }
+        None => return Availability::Missing,
     }
     Availability::Available
 }
@@ -380,7 +387,7 @@ mod tests {
             id: id.into(),
             display_name: id.into(),
             file: file.into(),
-            sha256: None,
+            sha256: Some("a".repeat(64)),
             size_bytes: None,
             task: Task::Detect,
             classes: vec!["animal".into()],
@@ -390,7 +397,7 @@ mod tests {
             output_format: "yolo-end2end".into(),
             providers: default_providers(),
             default: false,
-            license: None,
+            license: Some("MIT".into()),
         }
     }
 
@@ -408,7 +415,9 @@ mod tests {
             .unwrap();
         rf.classes.swap(0, 1);
         rf.sha256 = None;
-        m.models.push(spec("private", "private.onnx"));
+        let mut private = spec("private", "private.onnx");
+        private.sha256 = None;
+        m.models.push(private);
         merge_builtin(&mut m);
         assert_eq!(m.models[0].file, "yolo26n-coco.onnx");
         assert!(m.models[1].sha256.is_some());
@@ -451,21 +460,34 @@ mod tests {
         let raw = include_str!("../../../../models/manifest.json");
         let m: Manifest = serde_json::from_str(raw).expect("models/manifest.json debe parsear");
         assert!(!m.models.is_empty());
+        assert_eq!(m.models.len(), 12, "catálogo saneado de 1.6.0");
         // Exactamente un default, y que exista.
         let defaults: Vec<&ModelSpec> = m.models.iter().filter(|s| s.default).collect();
         assert_eq!(defaults.len(), 1, "debe haber un único modelo por defecto");
-        assert_eq!(defaults[0].id, "m1-vigilancia");
-        // M1 con sus 5 clases en el orden del modelo (el id de clase importa).
-        let m1 = m.models.iter().find(|s| s.id == "m1-vigilancia").unwrap();
-        assert_eq!(
-            m1.classes,
-            vec!["persona", "animal", "vehiculo", "fuego", "humo"]
-        );
-        // Todo modelo declara licencia: la decisión legal es un dato.
-        for s in &m.models {
+        assert_eq!(defaults[0].id, "yolo26m-bambi");
+        for hidden in [
+            "m1-vigilancia",
+            "m2-copas",
+            "m3-especie",
+            "m4-salud",
+            "leaf-photo",
+        ] {
             assert!(
-                s.license.as_deref().map(|l| !l.is_empty()).unwrap_or(false),
+                !m.models.iter().any(|s| s.id == hidden),
+                "{hidden} debe estar retirado hasta tener licencia/SHA"
+            );
+        }
+        // Todo modelo declara licencia y SHA-256 verificable.
+        for s in &m.models {
+            let license = s.license.as_deref().unwrap_or("");
+            assert!(
+                !license.is_empty() && !license.to_lowercase().contains("sin licencia"),
                 "{} no declara licencia",
+                s.id
+            );
+            assert!(
+                s.sha256.as_deref().is_some_and(|h| h.len() == 64),
+                "{} no declara SHA-256",
                 s.id
             );
             assert!(!s.classes.is_empty(), "{} sin clases", s.id);
@@ -525,6 +547,20 @@ mod tests {
         std::fs::write(&p, serde_json::to_string(&m).unwrap()).unwrap();
         assert!(load_manifest(&p).unwrap_err().contains("no declara clases"));
 
+        m.models = vec![spec("sin-hash", "a.onnx")];
+        m.models[0].sha256 = None;
+        std::fs::write(&p, serde_json::to_string(&m).unwrap()).unwrap();
+        assert!(load_manifest(&p)
+            .unwrap_err()
+            .contains("SHA-256 obligatorio"));
+
+        m.models = vec![spec("sin-licencia", "a.onnx")];
+        m.models[0].license = Some("Sin licencia declarada".into());
+        std::fs::write(&p, serde_json::to_string(&m).unwrap()).unwrap();
+        assert!(load_manifest(&p)
+            .unwrap_err()
+            .contains("licencia obligatoria"));
+
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -559,6 +595,19 @@ mod tests {
         );
         assert!(matches!(d[0].available, Availability::BadSize { .. }));
         assert!(d[0].available.reason().contains("tamaño"));
+
+        // 2b) sin hash: nunca Available aunque el archivo exista
+        let mut nohash = spec("a", "a.onnx");
+        nohash.sha256 = None;
+        let d = discover(
+            &Manifest {
+                version: 1,
+                models: vec![nohash],
+            },
+            &dir,
+        );
+        assert_eq!(d[0].available, Availability::MissingHash);
+        assert!(!d[0].is_available());
 
         // 3) hash incorrecto
         let mut b = spec("a", "a.onnx");
@@ -619,9 +668,18 @@ mod tests {
             "megadetector-mit",
             "rfdetr-medium",
             "yolo26n-coco",
-            "m1-vigilancia",
+            "forest-fire",
         ] {
             assert!(ids.contains(&name));
+        }
+        for hidden in [
+            "m1-vigilancia",
+            "m2-copas",
+            "m3-especie",
+            "m4-salud",
+            "leaf-photo",
+        ] {
+            assert!(!ids.contains(&hidden));
         }
         let dflt: Vec<&str> = m
             .models

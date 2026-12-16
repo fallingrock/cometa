@@ -118,7 +118,7 @@ Detección en directo sobre el vídeo. Es experimental y está apagada por defec
 - **MARCAR AVISTAMIENTO**: guarda una foto del fotograma con las cajas y el GPS si lo hay.
 - «Avanzado · umbral»: confianza mínima (0,25 por defecto, de 0,05 a 0,95).
 
-En **F2 → Tienda de modelos** hay 13 fichas. De ellas, 12 ofrecen **23 pesos descargables**. BAMBI requiere un archivo ONNX local. Abrir la tienda o consultar una ficha no inicia la descarga. [Recorrer la tienda de modelos (GIF)](img/grafito/model-store.gif).
+En **F2 → Tienda de modelos** hay 12 fichas. De ellas, 11 ofrecen **21 pesos descargables**. BAMBI requiere un archivo ONNX local. Abrir la tienda o consultar una ficha no inicia la descarga. [Recorrer la tienda de modelos (GIF)](img/grafito/model-store.gif).
 
 1. Busca por modelo o variante. Si solo tiene un peso, pulsa **Descargar** desde la lista. Si tiene varios, pulsa **Ver opciones**, elige una variante y selecciona **Descargar**.
 2. Cometa comprueba el tamaño y el SHA-256 del archivo. Las conversiones a ONNX de MegaDetector V6 MIT y RF-DETR Medium las publica Cometa en GitHub. Los demás modelos descargables proceden de Hugging Face.

@@ -39,7 +39,7 @@ The **GUIDE** tag marks a timed annotation. Turn on **Vision** to hide all guide
 
 The Windows installer, portable Windows ZIP and Mac app include ONNX Runtime. After downloading a model, look for it in `models` beside `cometa.exe` on Windows or in `~/.cometa-rs/models` on Mac. `COMETA_MODELS_DIR` overrides this location.
 
-**F2 → Model store** lists 13 models. You can download **23 weights across 12 models**. Each weight is a variant stored in a separate file. BAMBI requires a local thermal model file through **Import ONNX**. [Tour the Model store (GIF)](img/grafito/model-store.gif).
+**F2 → Model store** lists 12 models. You can download **21 weights across 11 models**. Each weight is a variant stored in a separate file. BAMBI requires a local thermal model file through **Import ONNX**. [Tour the Model store (GIF)](img/grafito/model-store.gif).
 
 Search by model or variant. A model with one weight has a **Download** button in the list. For models with several weights, choose **View options**, select a variant and then **Download**. Cometa checks the file size and SHA-256. The ONNX conversions of MegaDetector V6 MIT and RF-DETR Medium come from Cometa on GitHub. For the other downloadable models, Cometa checks the latest revision on Hugging Face and tests unfamiliar revisions on this computer before saving them.
 
@@ -60,7 +60,6 @@ Choose **Test** to run the example on this computer. **Analyze photo** accepts J
 | Thermal Fire | Thermal image | Possible fire in thermal imagery |
 | DeepForest | Aerial RGB or photo | Candidate crowns. The still-image test also measures relative greenness (ExG). Light and shadow affect it. |
 | French Trees | Close-up | Three candidate labels from 71 species and an “other” class. A wide forest scene may be unrecognisable. |
-| PlantVillage | Close-up of a crop leaf | Three suggestions from 38 crop and condition classes. The sample comes from the source dataset. |
 | ConvNeXt European Birds | Bird photo | 50 categories, with INT8 and FP32 variants |
 
 A test score describes that image. It cannot establish field accuracy or diagnose tree health. **Import ONNX** accepts only files that the built-in catalogue recognises by their hash. Check [model origins and individual terms](../THIRD-PARTY.md) before redistribution.
@@ -153,7 +152,7 @@ El archivo `demo-bench.json` de la carpeta de ajustes indica la duración del re
 
 ### Comprobación de visión
 
-Cometa se instala sin modelos. **F2 → Tienda de modelos** reúne 13 fichas. De ellas, 12 ofrecen **23 pesos descargables**. Cada peso es una variante que se guarda en un archivo independiente. Para BAMBI, selecciona **Importar ONNX** y elige el archivo térmico correspondiente. [Recorrer la tienda de modelos (GIF)](img/grafito/model-store.gif).
+Cometa se instala sin modelos. **F2 → Tienda de modelos** reúne 12 fichas. De ellas, 11 ofrecen **21 pesos descargables**. Cada peso es una variante que se guarda en un archivo independiente. Para BAMBI, selecciona **Importar ONNX** y elige el archivo térmico correspondiente. [Recorrer la tienda de modelos (GIF)](img/grafito/model-store.gif).
 
 Busca por modelo o variante. Si un modelo tiene un solo peso, pulsa **Descargar** en la lista. Si hay varios, pulsa **Ver opciones**, elige una variante y selecciona **Descargar**. Cometa comprueba el tamaño y el SHA-256. Las conversiones a ONNX de MegaDetector V6 MIT y RF-DETR Medium las publica Cometa en GitHub. Para los demás modelos descargables, Cometa consulta la última revisión en Hugging Face y prueba las revisiones desconocidas en tu equipo antes de guardarlas.
 
@@ -182,7 +181,6 @@ Pulsa **Probar** para analizar la imagen de ejemplo, **Analizar foto** para abri
 | Thermal Fire | Imagen térmica | Posible fuego |
 | DeepForest | Imagen aérea | Copas de árboles. En fotos, el índice de verdor relativo (ExG) depende de la iluminación. |
 | French Trees | Primer plano | Tres propuestas entre 71 especies y la categoría «otra» |
-| PlantVillage | Primer plano de una hoja | Tres propuestas entre 38 combinaciones de cultivo y estado |
 | ConvNeXt European Birds | Foto de un ave | 50 categorías, con variantes INT8 y FP32 |
 
 Las propuestas requieren revisión. Una vista aérea amplia no basta para diagnosticar daños ni identificar una especie. Las detecciones de humo y fuego son experimentales.

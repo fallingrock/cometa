@@ -11,7 +11,6 @@ pub const SOURCES: &[&str] = &[
     "forest-fire",
     "forest-crowns",
     "tree-photo",
-    "leaf-photo",
     "megadetector-mit",
     "rfdetr-medium",
     "wildlife-na",
@@ -23,7 +22,6 @@ pub const SOURCES: &[&str] = &[
 const MAX_BYTES: u64 = 512_000_000;
 const INVALID: &str = "El repositorio no publica un ONNX verificable";
 const MISMATCH: &str = "El archivo no coincide con el publicado. Descarga descartada.";
-const LEAF: &str = "baovm/plantvillage-efficientnetv2s";
 const BIRDS: &str = "lakhaniabhi/convnext-tiny-european-birds";
 const MODELS_TAG: &str = "models-2026.12.1";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -211,24 +209,6 @@ const WEIGHTS: &[Weight] = &[
         repo: "Maximaxou2/french-trees-vit-small",
         file: "model.onnx",
         bytes: 43477373,
-        detr: false,
-    },
-    Weight {
-        id: "leaf-photo",
-        key: "fp32",
-        name: "EfficientNetV2 FP32",
-        repo: LEAF,
-        file: "efficientnetv2s_plantvillage.onnx",
-        bytes: 80752642,
-        detr: false,
-    },
-    Weight {
-        id: "leaf-photo",
-        key: "int8",
-        name: "EfficientNetV2 INT8",
-        repo: LEAF,
-        file: "efficientnetv2s_plantvillage_int8.onnx",
-        bytes: 21075890,
         detr: false,
     },
     Weight {

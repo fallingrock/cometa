@@ -78,7 +78,7 @@ Notas:
 
 - Descarga [FFmpeg 9.1 para Windows x64 de BtbN](https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-10-15-30/ffmpeg-n9.1-34-g0cad0744d7-win64-gpl-shared-9.1.zip) y copia todas las DLL de la carpeta `bin`. Su SHA-256 figura en el [proceso de compilación](https://github.com/josete734/cometa/blob/main/.github/workflows/build-artifact.yml). Si actualizas desde Cometa 0.5.0, conserva tus DLL de FFmpeg 9.1. El panel Acerca de solo muestra si hay algún `avcodec-*.dll`.
 - Sin `onnxruntime.dll` o sin modelos, Cometa arranca igual y la detección figura como no disponible con el motivo en pantalla. Alternativa a la DLL junto al exe: la variable `ORT_DYLIB_PATH`.
-- Cometa se instala sin pesos. En **F2 → Tienda de modelos** puedes [descargar 23 pesos de 12 modelos](uso.md#visión-f2) o importar el modelo térmico BAMBI desde un archivo ONNX local. La descarga comienza al pulsar **Descargar**.
+- Cometa se instala sin pesos. En **F2 → Tienda de modelos** puedes [descargar 21 pesos de 11 modelos](uso.md#visión-f2) o importar el modelo térmico BAMBI desde un archivo ONNX local. La descarga comienza al pulsar **Descargar**.
 - Para comprobar qué ha encontrado Cometa: Ajustes › Sistema › Acerca de indica si hay `onnxruntime.dll`, `DirectML.dll` y un `avcodec-*.dll` junto al exe (no mira `ORT_DYLIB_PATH` ni comprueba que carguen) y lista los modelos detectados.
 
 ### 4. SmartScreen

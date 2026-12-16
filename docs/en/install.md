@@ -35,7 +35,7 @@ Download [Cometa-Windows-x64.zip](https://github.com/josete734/cometa/releases/d
 
 The block creates a new `Cometa` folder. If it already exists or extraction fails, the block stops before launching the app. For another copy or a retry, change `$folder` to an unused name such as `'.\Cometa-2'` and run the whole block again. Leave your existing installation intact.
 
-The portable ZIP contains the matching FFmpeg libraries and ONNX Runtime for CPU. For optional models, open **F2 → Model store**. You can [download 23 weights across 12 models](use.md#local-vision) or import the BAMBI thermal model from a local ONNX file. Keep the files together in a writable folder.
+The portable ZIP contains the matching FFmpeg libraries and ONNX Runtime for CPU. For optional models, open **F2 → Model store**. You can [download 21 weights across 11 models](use.md#local-vision) or import the BAMBI thermal model from a local ONNX file. Keep the files together in a writable folder.
 
 ## Standalone executable for existing Windows installations
 

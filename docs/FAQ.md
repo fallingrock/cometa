@@ -159,13 +159,13 @@ Cambiar de vuelo descarta la selección pendiente del anterior, incluso si cierr
 
 El instalador y el ZIP portátil de Windows y la aplicación de Mac incluyen ONNX Runtime. Los pesos se descargan por separado. Abre **F2 → Tienda de modelos** y busca por nombre o variante.
 
-- **Falta un modelo.** Hay 23 pesos descargables para 12 modelos. Pulsa **Descargar** en la lista si el modelo tiene un solo peso o **Ver opciones** para elegir una variante. La decimotercera ficha, BAMBI, requiere **Importar ONNX** con el archivo térmico correspondiente.
+- **Falta un modelo.** Hay 21 pesos descargables para 11 modelos. Pulsa **Descargar** en la lista si el modelo tiene un solo peso o **Ver opciones** para elegir una variante. La duodécima ficha, BAMBI, requiere **Importar ONNX** con el archivo térmico correspondiente.
 - **El archivo está dañado.** Pulsa **Verificar archivos** para revisar también los pesos inactivos. Abre el modelo y vuelve a descargar el peso que falló. Para BAMBI, importa de nuevo el archivo correcto.
 - **Está verificado pero no funciona.** Pulsa **Probar** para comprobar el motor. La verificación comprueba la integridad del archivo y la prueba ejecuta el modelo en tu equipo.
 
 En Windows, busca la carpeta `models` junto a `cometa.exe`. En Mac, abre **Finder → Ir → Ir a la carpeta…** e introduce `~/.cometa-rs/models`. Si definiste `COMETA_MODELS_DIR`, revisa esa ruta. Consulta [Visión](vision.md) para comprobar las bibliotecas y el proveedor de ejecución.
 
-Elige YOLO26 para **Vigilancia**, Fire & Smoke para **Incendio** y DeepForest para **Censo**. **Este equipo** estima cómo funcionará cada variante. French Trees, PlantVillage y European Birds analizan fotografías. Revisa las predicciones antes de interpretarlas. [Ejemplos de uso](field-preview.md#comprobación-de-visión).
+Elige YOLO26 para **Vigilancia**, Fire & Smoke para **Incendio** y DeepForest para **Censo**. **Este equipo** estima cómo funcionará cada variante. French Trees y European Birds analizan fotografías. Revisa las predicciones antes de interpretarlas. [Ejemplos de uso](field-preview.md#comprobación-de-visión).
 
 ## 17. ¿Cómo pruebo Cometa sin dron?
 
