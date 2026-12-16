@@ -75,7 +75,11 @@ impl CometaApp {
         if link(ui, links.autopilot, "orbit", "Autopilot") {
             self.show_tab(Tab::Autopilot);
         }
-        if link(ui, links.hud, "video", "HUD") {
+        if action(ui, links.hud, "video", "HUD", "", Bare, 15.)
+            .on_hover_text(t("Diseño del HUD"))
+            .clicked()
+        {
+            self.focus_hud = true;
             self.show_settings(menu::SettingsPage::Video);
         }
         if link(ui, links.settings, "settings", "Ajustes") {

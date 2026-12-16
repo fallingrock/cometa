@@ -410,6 +410,8 @@ pub struct CometaApp {
     gimbal_dragging: bool,
     pub confirm: Option<Confirm>,
     pub send_diag: Option<SendDialog>,
+    /// Scroll to the HUD editor on the next Video settings frame.
+    pub focus_hud: bool,
     pub toasts: VecDeque<Toast>,
     force_btn_hold: Option<Instant>,
     f_hold: Option<Instant>,
@@ -689,6 +691,7 @@ impl CometaApp {
             gimbal_dragging: false,
             confirm: None,
             send_diag: None,
+            focus_hud: false,
             toasts: VecDeque::new(),
             force_btn_hold: None,
             f_hold: None,

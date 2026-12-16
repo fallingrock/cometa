@@ -12,7 +12,7 @@ The hardware checks below describe previous ground tests. Cometa 1.5.0 includes 
 |---|---|---|
 | **DJI Neo (first generation)** | Bluetooth pairing with Wi-Fi and UDP for the session | Ground checks cover the connection, live HEVC video, telemetry, photos and recording. Cometa's airborne failsafes still need validation. |
 
-Validation covers the first-generation model and the functions listed above. See the [preflight and safety guide](en/first-session.md) for test limits.
+Validation covers the first-generation model and the functions listed above. See the [preflight and safety guide](en/first-session.md) for test limits. A DJI **RC-N3** controller paired to the Neo takes over the aircraft link; Cometa connects to the drone over Bluetooth and its own Wi-Fi access point, so it cannot see a Neo linked to the RC-N3. Disconnect the RC-N3 and power-cycle the drone before connecting with Cometa.
 
 ## Compatibility in development
 

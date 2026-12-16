@@ -29,7 +29,7 @@ Guía de Cometa 1.5.0. [Primer vuelo](primer-vuelo.md) · [Instalación](instala
 
 ## 1. ¿Qué drones son compatibles?
 
-- **DJI Neo (Wi-Fi):** el único verificado en campo, con el dron en el suelo según el autor. El vuelo libre no está validado.
+- **DJI Neo (Wi-Fi):** el único verificado en campo, con el dron en el suelo según el autor. El vuelo libre no está validado. Conecta sin el **RC-N3**: si el mando DJI está enlazado al Neo, el dron usa su enlace propietario del mando y Cometa no puede verlo por Bluetooth ni por la Wi-Fi del dron. Apaga el mando o desenlázalo del Neo y reinicia el dron antes de usar Cometa.
 - **ELRS / CRSF** se conecta por una interfaz serie compatible. Solo se ha probado con simulación. El perfil BETAFPV separa la entrada de vídeo y la de radio. No permite despegue, aterrizaje automático ni retorno.
 - **F1 → Betaflight** abre el banco USB de solo lectura. **F1 → MAVLink** ofrece telemetría y misiones por UDP en fase experimental. Ninguno de estos dos paneles habilita el pilotaje manual.
 
@@ -109,7 +109,7 @@ GitHub responde 403 o 429 cuando una IP hace demasiadas consultas anónimas (en 
 
 El reinicio cortaría el enlace. En Windows, **Actualizar** y **Reiniciar ahora** también se desactivan al grabar, usar vídeo externo, trabajar en el banco USB, iniciar una conexión o practicar en la demo. El aviso bajo el botón indica qué actividad debes terminar.
 
-El actualizador de Windows comprueba la firma Ed25519 del archivo de sumas y el SHA-256 del ejecutable. Sustituye solo `cometa.exe`. Si una versión necesita otras bibliotecas, usa el [instalador completo](instalar.md). Los modelos se gestionan desde **F2 → Tienda de modelos**.
+El actualizador de Windows comprueba la firma Ed25519 del archivo de sumas y el SHA-256 del ejecutable. Sustituye solo `cometa.exe`. Si una versión necesita otras bibliotecas, usa el [instalador completo](instalar.md). Los modelos se gestionan desde **F2 → Tienda de modelos**. Si después de actualizar el dron deja de aparecer por Bluetooth, descarga el ZIP o el instalador completo de esa versión, instálalo encima (o extrae todo el ZIP) y reconecta: el aviso de actualización de la app no sustituye las DLL ni los recursos del paquete. En F3 quedan registrados los recuentos del escaneo BLE para diagnosticarlo.
 
 En Mac con Apple Silicon y macOS 14 o posterior, la actualización es manual. Descarga el [ZIP para Mac de la versión 1.5.0](https://github.com/josete734/cometa/releases/download/v1.5.0/Cometa-macOS-arm64.zip) o el de la [versión que quieras instalar](https://github.com/josete734/cometa/releases). Desconecta el equipo, cierra Cometa, descomprime el ZIP y sustituye `Cometa.app` en **Aplicaciones** o en `~/Applications`, donde la instalaste. Consulta la [guía de Mac](macos.md#instalación-en-mac). En Linux se compila desde el repositorio.
 

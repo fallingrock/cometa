@@ -866,7 +866,7 @@ fn windows_connect(state: &mut WindowsState, cancel: &AtomicBool) -> Result<Stri
     }
     emit_status(
         &state.on_status,
-        &format!("Wi-Fi: preparando perfil oculto para {}...", state.ssid),
+        "Wi-Fi: preparando perfil oculto para el dron...",
     );
     let mut switched_wpa3 = false;
     let deadline = Instant::now() + state.timeout;
@@ -890,7 +890,7 @@ fn windows_connect(state: &mut WindowsState, cancel: &AtomicBool) -> Result<Stri
                     Ok(()) => {
                         emit_status(
                             &state.on_status,
-                            &format!("Wi-Fi: conectado a {} ({ip}).", state.ssid),
+                            &format!("Wi-Fi: conectado al dron ({ip})."),
                         );
                         return Ok(ip);
                     }
@@ -904,19 +904,14 @@ fn windows_connect(state: &mut WindowsState, cancel: &AtomicBool) -> Result<Stri
             if !switched_wpa3 && attempt >= threshold {
                 switched_wpa3 = true;
                 if add_profile(state, "WPA3SAE").is_ok() {
-                    emit_status(
-                        &state.on_status,
-                        &format!("Wi-Fi: reintentando {} con WPA3-SAE...", state.ssid),
-                    );
+                    emit_status(&state.on_status, "Wi-Fi: reintentando con WPA3-SAE...");
                 }
             }
         }
         Err(if last_reason.is_empty() {
-            format!(
-                "No se obtuvo IP 192.168.2.* tras conectar a '{}'. \
-                 Comprueba que el Neo esté encendido, sin DJI Fly conectado, o usa BLE Auto primero.",
-                state.ssid
-            )
+            "No se obtuvo IP 192.168.2.* tras conectar a la red del dron. \
+             Comprueba que el Neo esté encendido, sin DJI Fly conectado, o usa BLE Auto primero."
+                .to_string()
         } else {
             format!("No se pudo validar la Wi-Fi del dron: {last_reason}")
         })
@@ -1164,7 +1159,7 @@ pub(crate) fn mac_connect(
         .filter(|s| s != ssid);
     emit_status(
         on_status,
-        &format!("Wi-Fi (macOS): uniendo {device} a {ssid}..."),
+        &format!("Wi-Fi (macOS): uniendo {device} a la red del dron..."),
     );
     // CoreWLAN recibe la clave en memoria; nunca pasa por argv de un proceso.
     let joined = mac_join(device, ssid, passphrase);
@@ -1191,7 +1186,7 @@ pub(crate) fn mac_connect(
         let _ = mac_restore_network(device, prev);
     }
     Err(if last_reason.is_empty() {
-        format!("Asociado a {ssid} pero no llegó IP 192.168.2.*.")
+        "Asociado a la red del dron pero no llegó IP 192.168.2.*.".to_string()
     } else {
         format!("Wi-Fi del dron sin validar: {last_reason}")
     })
