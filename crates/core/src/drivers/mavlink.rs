@@ -590,6 +590,82 @@ impl DriverSession for MavlinkSession {
             .unwrap_or(false)
     }
 
+    /// SEGURO de la UI. El motor lee `controls.dry` antes de cada `poll` y
+    /// cancela armado/despegue pendientes sin enviar `NAV_TAKEOFF`.
+    fn set_dry(&self, dry: bool) {
+        crate::sync::lock(&self.shared.controls).dry = dry;
+    }
+
+    fn set_ui_modal(&self, modal: bool) {
+        crate::sync::lock(&self.shared.controls).ui_modal = modal;
+    }
+
+    fn set_gain(&self, gain: f64) {
+        crate::sync::lock(&self.shared.controls).base_gain = gain.clamp(0.1, 1.0);
+    }
+
+    fn set_safety(
+        &self,
+        batt_land_soc: Option<u8>,
+        geofence_alt_m: Option<f64>,
+        geofence_dist_m: Option<f64>,
+        geofence_land: Option<bool>,
+    ) {
+        let mut c = crate::sync::lock(&self.shared.controls);
+        if let Some(v) = batt_land_soc {
+            c.batt_land_soc = v.clamp(5, 40);
+        }
+        if let Some(v) = geofence_alt_m {
+            c.geofence_alt_m = v.clamp(10.0, 120.0);
+        }
+        if let Some(v) = geofence_dist_m {
+            c.geofence_dist_m = v.clamp(10.0, 200.0);
+        }
+        if let Some(v) = geofence_land {
+            c.geofence_land = v;
+        }
+    }
+
+    fn set_gps_gate(&self, min_sats: u8, stable_s: f64) {
+        let mut c = crate::sync::lock(&self.shared.controls);
+        c.gps_takeoff_min = min_sats;
+        c.gps_stable_s = stable_s;
+    }
+
+    fn set_allow_no_gps_flight(&self, allow: bool) {
+        crate::sync::lock(&self.shared.controls).allow_no_gps_flight = allow;
+    }
+
+    fn set_input_source(&self, source: crate::settings::InputSource) {
+        let snap = self.snapshot();
+        let allowed = {
+            let c = crate::sync::lock(&self.shared.controls);
+            c.dry && !snap.motors_running() && !snap.osd.as_ref().is_some_and(|o| o.in_air)
+        };
+        if allowed {
+            crate::sync::lock(&self.shared.controls).input_source = source;
+        }
+    }
+
+    fn set_control_profile(&self, expo: f64, invert: [bool; 4], mode: u8, deadzone: f64) {
+        let mode = if mode == 1 { 1 } else { 2 };
+        let deferred = {
+            let mut c = crate::sync::lock(&self.shared.controls);
+            c.expo = expo.clamp(0.0, 0.6);
+            c.deadzone = deadzone.clamp(0.03, 0.25);
+            if c.dry {
+                c.invert = invert;
+                c.control_mode = mode;
+            }
+            !c.dry && (c.invert != invert || c.control_mode != mode)
+        };
+        if deferred {
+            self.shared
+                .log
+                .info("[mavlink] stick_mode_deferred apply=control_reactivated");
+        }
+    }
+
     /// Despegue explícito: armado normal y después `NAV_TAKEOFF`.
     /// Un ACK `ACCEPTED` no completa la maniobra. No hay armado automático
     /// ni `param2=21196`. SEGURO, telemetría y el neutro de 0,25 s son previos.
@@ -3269,6 +3345,33 @@ mod tests {
 
     fn ack_msg(command: apm::MavCmd, result: apm::MavResult) -> apm::MavMessage {
         apm::MavMessage::COMMAND_ACK(apm::COMMAND_ACK_DATA { command, result })
+    }
+
+    #[test]
+    fn ui_setters_reach_the_mavlink_engine_controls() {
+        let cfg = test_cfg("ui-setters");
+        let session = MavlinkSession::new("udpin:127.0.0.1:0".into(), cfg);
+        assert!(!crate::sync::lock(&session.shared.controls).dry);
+        session.set_dry(true);
+        assert!(crate::sync::lock(&session.shared.controls).dry);
+        session.set_dry(false);
+        assert!(!crate::sync::lock(&session.shared.controls).dry);
+        session.set_ui_modal(true);
+        assert!(crate::sync::lock(&session.shared.controls).ui_modal);
+        session.set_safety(Some(99), Some(1.0), Some(9999.0), Some(true));
+        session.set_gps_gate(7, 3.5);
+        session.set_dry(true);
+        session.set_control_profile(0.2, [true, false, true, false], 1, 0.1);
+        let c = crate::sync::lock(&session.shared.controls);
+        assert_eq!(c.batt_land_soc, 40);
+        assert_eq!(c.geofence_alt_m, 10.0);
+        assert_eq!(c.geofence_dist_m, 200.0);
+        assert!(c.geofence_land);
+        assert_eq!(c.gps_takeoff_min, 7);
+        assert_eq!(c.gps_stable_s, 3.5);
+        assert_eq!(c.control_mode, 1);
+        assert_eq!(c.deadzone, 0.1);
+        assert_eq!(c.invert, [true, false, true, false]);
     }
 
     #[test]
