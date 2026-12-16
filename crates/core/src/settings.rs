@@ -112,6 +112,12 @@ pub struct Settings {
     pub weather_enabled: bool,
     /// METEOROLOGÍA: segundo interruptor de bloqueo de despegue con viento en límite.
     pub weather_block_takeoff: bool,
+    /// ADS-B (opt-in). Apagado: no hay consulta de red.
+    pub traffic_enabled: bool,
+    /// URL del receptor local o de adsb.lol. Nunca guarda una clave.
+    pub traffic_url: String,
+    /// Permite adsb.lol. La clave se lee de `traffic.key`, no de aquí.
+    pub traffic_cloud: bool,
     /// 2: ganancia 60 % + expo 20 % por defecto (antes 35 % sin expo).
     pub settings_v: u8,
 }
@@ -253,6 +259,9 @@ impl Default for Settings {
             enaire_infra: true,
             weather_enabled: false,
             weather_block_takeoff: false,
+            traffic_enabled: false,
+            traffic_url: String::new(),
+            traffic_cloud: false,
             settings_v: 2,
         }
     }
@@ -336,6 +345,24 @@ impl Settings {
             self.mode,
             if inverted.is_empty() { "none".to_string() } else { inverted.join(",") },
         )
+    }
+}
+
+/// Quita claves y hosts prohibidos. Una URL a medias se conserva para poder seguir escribiéndola.
+fn traffic_url_kept(raw: &str) -> String {
+    let url: String = raw.trim().chars().take(300).collect();
+    if url.is_empty() {
+        return url;
+    }
+    if matches!(
+        crate::traffic::validate_source(&url, true),
+        Err(crate::traffic::SourceError::EmbeddedKey)
+            | Err(crate::traffic::SourceError::Credentials)
+            | Err(crate::traffic::SourceError::Forbidden)
+    ) {
+        String::new()
+    } else {
+        url
     }
 }
 
@@ -507,6 +534,13 @@ impl Settings {
         data.enaire_infra = getb("enaire_infra", true);
         data.weather_enabled = getb("weather_enabled", false);
         data.weather_block_takeoff = getb("weather_block_takeoff", false);
+        data.traffic_enabled = getb("traffic_enabled", false);
+        data.traffic_cloud = getb("traffic_cloud", false);
+        data.traffic_url = traffic_url_kept(
+            obj.get("traffic_url")
+                .and_then(|x| x.as_str())
+                .unwrap_or_default(),
+        );
         data.settings_v = 2;
         data
     }
@@ -516,7 +550,9 @@ impl Settings {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let text = serde_json::to_string_pretty(self)
+        let mut stored = self.clone();
+        stored.traffic_url = traffic_url_kept(&stored.traffic_url);
+        let text = serde_json::to_string_pretty(&stored)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()))?
             + "\n";
         crate::cred::atomic_write_text(path, &text)?;
@@ -823,6 +859,47 @@ mod tests {
         assert_eq!(s3.gain, 0.6);
         assert_eq!(s3.mode, 2);
         assert_eq!(s3.deadzone, 0.03);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn traffic_is_off_by_default_and_a_key_never_lands_in_settings() {
+        let fresh = Settings::default();
+        assert!(!fresh.traffic_enabled);
+        assert!(!fresh.traffic_cloud);
+        assert!(fresh.traffic_url.is_empty());
+        let dir = std::env::temp_dir().join(format!("cometa-traffic-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        let mut saved = Settings {
+            traffic_enabled: true,
+            traffic_url: "http://127.0.0.1:8080/data/aircraft.json?api_key=pilot-secret".into(),
+            traffic_cloud: true,
+            ..Default::default()
+        };
+        saved.save(&path).unwrap();
+        let raw = std::fs::read_to_string(&path).unwrap();
+        assert!(!raw.contains("pilot-secret"));
+        assert!(!raw.contains("api_key="));
+        assert!(!raw.contains("x-api-key"));
+        let loaded = Settings::load(&path);
+        assert!(loaded.traffic_enabled);
+        assert!(loaded.traffic_cloud);
+        assert!(loaded.traffic_url.is_empty());
+        saved.traffic_url = "http://192.168.1.20:8080/data/aircraft.json".into();
+        saved.save(&path).unwrap();
+        assert_eq!(
+            Settings::load(&path).traffic_url,
+            "http://192.168.1.20:8080/data/aircraft.json"
+        );
+        std::fs::write(
+            &path,
+            r#"{"traffic_url":"https://opensky-network.org/api/states/all","traffic_enabled":true}"#,
+        )
+        .unwrap();
+        let banned = Settings::load(&path);
+        assert!(banned.traffic_url.is_empty());
+        assert!(banned.traffic_enabled);
         std::fs::remove_dir_all(&dir).ok();
     }
 

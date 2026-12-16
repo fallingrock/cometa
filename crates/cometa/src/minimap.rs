@@ -523,6 +523,7 @@ pub fn draw(app: &mut CometaApp, ui: &Ui, r: Rect, floor: f32) {
             }
         }
     }
+    crate::traffic::paint(app, ui, &p, area, |lat, lon| screen([lat, lon]));
     if let (Some(d), Some(q)) = (drone, pilot) {
         let (a, b) = (screen(q), screen(d));
         p.line_segment([a, b], Stroke::new(3.6 * k, G0));

@@ -54,6 +54,7 @@ mod recovery;
 mod report;
 mod single_instance;
 mod theme;
+mod traffic;
 mod weather;
 mod widgets;
 

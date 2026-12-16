@@ -1,5 +1,6 @@
-//! Tráfico ADS-B **opt-in** (plan 1.6, fase 3). Núcleo puro: no abre sockets,
-//! no sigue redirecciones y no construye comandos.
+//! Tráfico ADS-B **opt-in** (plan 1.6, fase 3). El motor de la foto no abre
+//! sockets ni construye comandos. La única red es [`pull`]: timeout 1 s, tope
+//! 2 MB, sin redirecciones y sin escribir la clave en la URL ni en el registro.
 //!
 //! Informativo: no es permiso de vuelo ni sustituye al piloto. Sin receptor la
 //! respuesta es «ausente». Sin QNH la altura barométrica no se compara con AMSL;
@@ -1133,6 +1134,127 @@ impl Engine {
     }
 }
 
+/// Fallo de una consulta. El código no incluye URL, clave ni cuerpo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PullError {
+    Redirect,
+    Timeout,
+    Connect,
+    Status(u16),
+    Oversize,
+    Body,
+    Client,
+    Key,
+}
+
+impl PullError {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Redirect => "redirect",
+            Self::Timeout => "timeout",
+            Self::Connect => "connect",
+            Self::Status(_) => "status",
+            Self::Oversize => "oversize",
+            Self::Body => "body",
+            Self::Client => "client",
+            Self::Key => "key",
+        }
+    }
+}
+
+fn classify_pull(err: reqwest::Error) -> PullError {
+    if err.is_redirect() {
+        PullError::Redirect
+    } else if err.is_timeout() {
+        PullError::Timeout
+    } else if err.is_connect() {
+        PullError::Connect
+    } else if err.is_builder() {
+        PullError::Client
+    } else {
+        PullError::Connect
+    }
+}
+
+fn log_pull_error(err: PullError) {
+    let line = match err {
+        PullError::Status(code) => format!("fetch_failed reason=status code={code}"),
+        other => format!("fetch_failed reason={}", other.code()),
+    };
+    crate::logbuf::warn("traffic", &line);
+}
+
+/// Una consulta GET. No sigue redirecciones. La clave, si existe, va solo en
+/// `x-api-key` y solo hacia `adsb.lol`. El registro no lleva URL ni clave.
+pub fn pull(url: &str, key: Option<&str>) -> Result<String, PullError> {
+    let source = validate_source(url, true).map_err(|_| PullError::Client)?;
+    let cloud = matches!(source, Source::Cloud { .. });
+    let key = if cloud {
+        match key.filter(|key| cloud_key_usable(key)) {
+            Some(key) => Some(key),
+            None => {
+                log_pull_error(PullError::Key);
+                return Err(PullError::Key);
+            }
+        }
+    } else {
+        None
+    };
+    let runtime = crate::runtime::io().map_err(|_| {
+        log_pull_error(PullError::Client);
+        PullError::Client
+    })?;
+    let owned = url.to_string();
+    let owned_key = key.map(str::to_string);
+    match runtime.block_on(pull_async(owned, owned_key)) {
+        Ok(body) => Ok(body),
+        Err(err) => {
+            log_pull_error(err);
+            Err(err)
+        }
+    }
+}
+
+async fn pull_async(url: String, key: Option<String>) -> Result<String, PullError> {
+    let client = reqwest::Client::builder()
+        .connect_timeout(FETCH_TIMEOUT)
+        .timeout(FETCH_TIMEOUT)
+        .read_timeout(FETCH_TIMEOUT)
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
+        .user_agent(concat!("Cometa/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .map_err(|_| PullError::Client)?;
+    let mut request = client.get(&url);
+    if let Some(key) = key.as_deref() {
+        request = request.header("x-api-key", key);
+    }
+    let mut response = request.send().await.map_err(classify_pull)?;
+    let status = response.status().as_u16();
+    if response_redirected(status) {
+        return Err(PullError::Redirect);
+    }
+    if !(200..300).contains(&status) {
+        return Err(PullError::Status(status));
+    }
+    if response
+        .content_length()
+        .is_some_and(|len| len > MAX_BODY_BYTES as u64)
+    {
+        return Err(PullError::Oversize);
+    }
+    let mut buf = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| PullError::Body)? {
+        if buf.len().saturating_add(chunk.len()) > MAX_BODY_BYTES {
+            return Err(PullError::Oversize);
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    let text = String::from_utf8(buf).map_err(|_| PullError::Body)?;
+    crate::logbuf::info("traffic", &format!("fetch_ok bytes={}", text.len()));
+    Ok(text)
+}
+
 /// Foto sintética. No contiene una URL y no pita.
 pub fn demo_snapshot(now_s: f64) -> Snapshot {
     let (lat, lon) = shift(40.4168, -3.7038, 200.0, 0.0);
@@ -1965,5 +2087,106 @@ mod tests {
         assert!(snap.contacts[0].on_ground);
         assert_eq!(snap.contacts[0].age, FixAge::Fresh);
         assert_eq!(snap.feed_now_s, None);
+    }
+
+    fn serve(
+        status: &str,
+        extra_headers: &str,
+        body: &str,
+    ) -> (
+        std::net::SocketAddr,
+        std::sync::mpsc::Receiver<String>,
+        std::thread::JoinHandle<()>,
+    ) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let response = format!(
+            "HTTP/1.1 {status}\r\nConnection: close\r\nContent-Length: {}\r\n{extra_headers}\r\n{body}",
+            body.len()
+        );
+        let handle = std::thread::spawn(move || {
+            if let Ok((mut sock, _)) = listener.accept() {
+                let _ = sock.set_read_timeout(Some(Duration::from_secs(2)));
+                let mut buf = [0u8; 4096];
+                let n = sock.read(&mut buf).unwrap_or(0);
+                let _ = tx.send(String::from_utf8_lossy(&buf[..n]).into_owned());
+                let _ = sock.write_all(response.as_bytes());
+            }
+        });
+        (addr, rx, handle)
+    }
+
+    #[test]
+    fn pull_reads_a_local_feed_and_does_not_follow_redirects() {
+        let body = feed(&ac(
+            "abc123",
+            40.42,
+            -3.70,
+            r#""alt_baro":1000,"gs":0,"track":0,"seen_pos":1,"type":"adsb_icao""#,
+        ));
+        let (addr, request, handle) = serve("200 OK", "", &body);
+        let url = format!("http://127.0.0.1:{}/data/aircraft.json", addr.port());
+        let text = pull(&url, Some("should-not-be-sent")).expect("local feed");
+        let seen = request.recv().unwrap();
+        assert!(!seen.to_ascii_lowercase().contains("x-api-key"));
+        assert!(!seen.contains("should-not-be-sent"));
+        let own = own_at(40.42, -3.70, AltitudeDatum::Baro, feet_to_m(1000.0));
+        let snap = Engine::new().ingest(&live(Some(&text), 3.0, own, Picture::Live, LinkState::Up));
+        assert_eq!(snap.status, ReceiverStatus::Live);
+        assert_eq!(snap.contacts.len(), 1);
+        assert_eq!(snap.contacts[0].hex, "abc123");
+        handle.join().unwrap();
+
+        let trap = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        trap.set_nonblocking(true).unwrap();
+        let trap_addr = trap.local_addr().unwrap();
+        let location = format!("Location: http://127.0.0.1:{}/gone\r\n", trap_addr.port());
+        let (redir, _, redir_thread) = serve("302 Found", &location, "");
+        let redir_url = format!("http://127.0.0.1:{}/data/aircraft.json", redir.port());
+        assert_eq!(pull(&redir_url, None), Err(PullError::Redirect));
+        assert!(trap.accept().is_err(), "redirect target was contacted");
+        redir_thread.join().unwrap();
+    }
+
+    #[test]
+    fn pull_rejects_oversize_timeouts_and_cloud_without_a_key() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            if let Ok((mut sock, _)) = listener.accept() {
+                let mut buf = [0u8; 1024];
+                let _ = sock.read(&mut buf);
+                let _ = sock.write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 3000000\r\nConnection: close\r\n\r\n",
+                );
+            }
+        });
+        let url = format!("http://127.0.0.1:{}/data/aircraft.json", addr.port());
+        assert_eq!(pull(&url, None), Err(PullError::Oversize));
+        handle.join().unwrap();
+
+        let hang = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let hang_addr = hang.local_addr().unwrap();
+        let hang_thread = std::thread::spawn(move || {
+            use std::io::Read;
+            if let Ok((mut sock, _)) = hang.accept() {
+                let _ = sock.set_read_timeout(Some(Duration::from_secs(3)));
+                let mut buf = [0u8; 1024];
+                let _ = sock.read(&mut buf);
+                std::thread::sleep(Duration::from_secs(3));
+            }
+        });
+        let hang_url = format!("http://127.0.0.1:{}/data/aircraft.json", hang_addr.port());
+        let started = std::time::Instant::now();
+        assert_eq!(pull(&hang_url, None), Err(PullError::Timeout));
+        assert!(started.elapsed() < Duration::from_secs(3));
+        let _ = hang_thread.join();
+
+        let cloud = "https://api.adsb.lol/v2/lat/40.42/-3.70/25";
+        assert_eq!(pull(cloud, None), Err(PullError::Key));
+        assert_eq!(pull(cloud, Some("")), Err(PullError::Key));
     }
 }

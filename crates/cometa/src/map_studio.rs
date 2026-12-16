@@ -1321,6 +1321,9 @@ fn draw_canvas(
     crate::atlas_ui::paint_marks(ui, &painter, rect, marks, |p| {
         merc_to_screen(p, rect, center, span)
     });
+    crate::traffic::paint(app, ui, &painter, rect, |lat, lon| {
+        merc_to_screen(atlas::project([lat, lon]), rect, center, span)
+    });
     if matches!(
         app.map_studio.mode,
         StudioMode::Explore | StudioMode::Compare

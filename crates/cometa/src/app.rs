@@ -349,6 +349,8 @@ pub struct CometaApp {
     pub stream: crate::stream::Stream,
     /// METEOROLOGÍA opt-in: consulta Open-Meteo solo si el piloto lo activa.
     pub weather: crate::weather::Weather,
+    /// ADS-B opt-in: sin red hasta que el piloto lo activa.
+    pub traffic: crate::traffic::Traffic,
     /// MISIÓN → Historial: búsqueda y filtro de galería.
     pub mission_query: String,
     pub mission_filter: String,
@@ -628,6 +630,7 @@ impl CometaApp {
             autopilot: Default::default(),
             stream: Default::default(),
             weather: Default::default(),
+            traffic: Default::default(),
             mission_query: String::new(),
             mission_filter: "Todos".to_string(),
             mavlink_endpoint: "udpin:0.0.0.0:14550".to_string(),
@@ -1056,6 +1059,7 @@ impl CometaApp {
         crate::mission::tick(self);
         crate::minimap::track(self);
         crate::weather::tick(self);
+        crate::traffic::tick(self);
         if let Some(result) = self.journal.poll() {
             match result {
                 Ok(Some(report)) => {

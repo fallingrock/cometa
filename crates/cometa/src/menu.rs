@@ -1031,6 +1031,11 @@ const SETTINGS: &[SettingsGroup] = &[
         |app, ui| crate::enaire::settings(app, ui),
     ),
     (
+        SettingsPage::Zones,
+        "trafico aereo adsb ads-b receptor local nube avion aircraft traffic receiver cloud lan loopback",
+        |app, ui| panel(ui, |ui| crate::traffic::settings(app, ui)),
+    ),
+    (
         SettingsPage::Video,
         "vídeo captura hud pcap telemetría csv grabar grabación render hevc fill pantalla completa pixelado rápido video capture recording telemetry fast fullscreen pixelated",
         settings_video,
