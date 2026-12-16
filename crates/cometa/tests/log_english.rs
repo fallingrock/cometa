@@ -157,7 +157,11 @@ fn log_calls_are_english() {
             // Skip definitions and unrelated `.info()` calls that are not logging.
             let line = src[..at].lines().count();
             let before = &src[src[..at].rfind('\n').map_or(0, |n| n + 1)..at];
-            if before.contains("fn ") || span.contains("WidgetInfo") || span.contains("hover") {
+            if before.contains("fn ")
+                || before.trim_end().ends_with("attempt")
+                || span.contains("WidgetInfo")
+                || span.contains("hover")
+            {
                 continue;
             }
             let lower = span.to_lowercase();
