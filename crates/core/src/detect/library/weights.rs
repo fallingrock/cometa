@@ -129,7 +129,7 @@ impl Weight {
             return None;
         }
         if self.detr {
-            s.output_format = "detr-coco80".into();
+            s.output_format = manifest::OutputFormat::DetrCoco80;
             s.preprocess = manifest::Preprocess::StretchImagenetInGraph;
             s.imgsz = 640;
         }
