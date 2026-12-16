@@ -99,6 +99,7 @@ pub struct Toast {
     pub text: String,
     pub tone: Tone,
     pub until: Instant,
+    pub born: Instant,
 }
 
 /// Cámara FPV de la demo: respaldo CPU en hilo propio o GPU en el hilo UI.
@@ -345,6 +346,8 @@ pub struct CometaApp {
     /// Resolución nativa del stream (la primera que llega, nunca la ya escalada).
     pub video_src: Option<(u32, u32)>,
     pub menu_open: bool,
+    /// 0..1 del fundido de menú. No cambia el layout ni los clics.
+    menu_motion: f32,
     pub autopilot: crate::autopilot::Autopilot,
     pub stream: crate::stream::Stream,
     /// METEOROLOGÍA opt-in: consulta Open-Meteo solo si el piloto lo activa.
@@ -627,6 +630,7 @@ impl CometaApp {
             hold_state: Mutex::new(None),
             video_src: None,
             menu_open: false,
+            menu_motion: 0.0,
             autopilot: Default::default(),
             stream: Default::default(),
             weather: Default::default(),
@@ -1826,14 +1830,56 @@ impl CometaApp {
     pub fn toast(&mut self, text: impl Into<String>, tone: Tone) {
         let text = text.into();
         self.controller.log.debug("[ui] toast");
+        let now = Instant::now();
         self.toasts.push_back(Toast {
             text,
             tone,
-            until: Instant::now() + Duration::from_secs(5),
+            until: now + Duration::from_secs(5),
+            born: now,
         });
         while self.toasts.len() > 3 {
             self.toasts.pop_front();
         }
+    }
+
+    /// Ajuste, `COMETA_REDUCED_MOTION=1` o la preferencia del sistema.
+    pub(crate) fn reduced_motion(&self) -> bool {
+        theme::prefers_reduced_motion(
+            self.settings.reduced_motion,
+            std::env::var("COMETA_REDUCED_MOTION").ok().as_deref(),
+            theme::system_prefers_reduced_motion(),
+        )
+    }
+
+    fn tick_menu_motion(&mut self, ctx: &egui::Context) {
+        self.menu_motion = theme::motion_bool(
+            ctx,
+            egui::Id::unique("cometa_menu_motion"),
+            self.menu_open,
+            self.reduced_motion(),
+            theme::MOTION_MENU,
+        );
+    }
+
+    fn toast_visual(&self, text: &str, tone: Tone, from_toast: bool) -> f32 {
+        if !from_toast || tone == Tone::Danger || self.reduced_motion() {
+            return 1.0;
+        }
+        let now = Instant::now();
+        let Some(toast) = self
+            .toasts
+            .iter()
+            .rev()
+            .find(|toast| toast.until > now && toast.text == text)
+        else {
+            return 1.0;
+        };
+        theme::toast_motion(
+            false,
+            false,
+            now.saturating_duration_since(toast.born).as_secs_f32(),
+            toast.until.saturating_duration_since(now).as_secs_f32(),
+        )
     }
 
     fn current_toast(&self) -> Option<(String, Tone)> {
@@ -5998,6 +6044,41 @@ impl CometaApp {
         }
     }
 
+    /// Fundido, desplazamiento y escala del menú. Los clics usan el rectángulo
+    /// final: la transformación es solo visual. Al cerrar, el menú no recibe
+    /// clics para no tapar la pantalla que queda debajo.
+    fn paint_animated_menu(&mut self, ui: &mut Ui, content: Rect) {
+        let t = if self.reduced_motion() {
+            if self.menu_open {
+                1.0
+            } else {
+                0.0
+            }
+        } else {
+            self.menu_motion
+        };
+        if t <= 0.01 && !self.menu_open {
+            return;
+        }
+        let mut builder = UiBuilder::new().max_rect(content);
+        if self.confirm.is_some() || !self.menu_open {
+            builder = builder.disabled();
+        }
+        ui.scope_builder(builder, |ui| {
+            ui.set_opacity(t);
+            let paint = |ui: &mut Ui, app: &mut Self| {
+                ui.shrink_clip_rect(content);
+                menu::show(app, ui, content);
+            };
+            let transform = theme::menu_transform(content, t);
+            if transform == egui::emath::TSTransform::IDENTITY {
+                paint(ui, self);
+            } else {
+                ui.with_visual_transform(transform, |ui| paint(ui, self));
+            }
+        });
+    }
+
     fn draw_center(&mut self, ui: &mut Ui, frame: &mut eframe::Frame, rect: Rect) {
         let ctx = ui.ctx().clone();
         self.pump_demo(rect);
@@ -6266,7 +6347,8 @@ impl CometaApp {
         };
         let secondary =
             control_alert.filter(|(reason, _)| !warning.contains(crate::i18n::t(reason)));
-        let notice = self.current_toast().or_else(|| {
+        let toast_now = self.current_toast();
+        let notice = toast_now.clone().or_else(|| {
             let (label, level) = secondary.or_else(|| cue.map(|label| (label, Tone::Info)))?;
             Some((format!("{} · F3", crate::i18n::t(label)), level))
         });
@@ -6275,24 +6357,49 @@ impl CometaApp {
             if !wide && !overlay {
                 zone.max.y -= CONTROL_H + SPACE_2;
             }
-            let band = hud::draw_toast(&ui.painter_at(rect), zone, &text, tone);
+            let from_toast = toast_now.as_ref().is_some_and(|(body, _)| body == &text);
+            let motion = self.toast_visual(&text, tone, from_toast);
+            let band = if (motion - 1.0).abs() < 0.001 {
+                hud::draw_toast(&ui.painter_at(rect), zone, &text, tone)
+            } else {
+                let mut band = zone;
+                ui.set_opacity(motion);
+                ui.with_visual_transform(
+                    egui::emath::TSTransform::from_translation(egui::vec2(
+                        0.0,
+                        theme::MOTION_SHIFT * (1.0 - motion),
+                    )),
+                    |ui| {
+                        band = hud::draw_toast(&ui.painter_at(zone), zone, &text, tone);
+                    },
+                );
+                ui.set_opacity(1.0);
+                if motion < 1.0 {
+                    ui.ctx().request_repaint();
+                }
+                band
+            };
             if overlay {
                 content.max.y = band.top() - SPACE_1;
             }
         }
-        if self.menu_open || !self.video_live {
-            let mut builder = UiBuilder::new().max_rect(content);
-            if self.confirm.is_some() {
-                builder = builder.disabled();
-            }
-            ui.scope_builder(builder, |ui| {
-                ui.shrink_clip_rect(content);
-                if self.menu_open {
-                    menu::show(self, ui, content);
-                } else {
-                    self.draw_connection_card(ui, content);
+        let menu_fading = !self.menu_open && self.menu_motion > 0.01 && !self.reduced_motion();
+        if self.menu_open {
+            self.paint_animated_menu(ui, content);
+        } else if !self.video_live || menu_fading {
+            if !self.video_live {
+                let mut builder = UiBuilder::new().max_rect(content);
+                if self.confirm.is_some() {
+                    builder = builder.disabled();
                 }
-            });
+                ui.scope_builder(builder, |ui| {
+                    ui.shrink_clip_rect(content);
+                    self.draw_connection_card(ui, content);
+                });
+            }
+            if menu_fading {
+                self.paint_animated_menu(ui, content);
+            }
         }
         self.chat.tick();
         self.draw_demo_pause(ui, content);
@@ -7048,6 +7155,7 @@ impl eframe::App for CometaApp {
         let stream_was_open = self.in_stream_settings();
         self.handle_keys(&ctx);
         self.sync_modal(&ctx);
+        self.tick_menu_motion(&ctx);
         if self.menu_open || self.demo_paused || self.map_studio.open || self.confirm.is_some() {
             self.stop_lesson(LessonEnd::Stopped);
         }
@@ -9110,6 +9218,135 @@ pub(crate) mod interaction {
             &labels,
             &["Registro", "Copiar", "Guardar", "Enviar", "Limpiar"],
         );
+    }
+
+    fn overlaps_text(a: Rect, b: Rect) -> bool {
+        let hit = a.intersect(b);
+        hit.width() > 1.0 && hit.height() > 1.0
+    }
+
+    fn assert_labels_clear(screen: Rect, labels: &[(String, Rect)], wanted: &[&str]) {
+        let mut found = Vec::new();
+        for label in wanted {
+            let hits: Vec<_> = labels.iter().filter(|(text, _)| text == label).collect();
+            assert!(!hits.is_empty(), "falta {label} en {screen:?}");
+            for (_, rect) in &hits {
+                assert!(
+                    screen.contains_rect(rect.expand(-1.0)) || screen.contains(rect.center()),
+                    "{label} sale de {screen:?}: {rect:?}"
+                );
+                found.push((*label, *rect));
+            }
+        }
+        for (i, (left, a)) in found.iter().enumerate() {
+            for (right, b) in found.iter().skip(i + 1) {
+                if left == right {
+                    continue;
+                }
+                assert!(
+                    !overlaps_text(*a, *b),
+                    "{left:?} y {right:?} se solapan en {screen:?}: {a:?} {b:?}"
+                );
+            }
+        }
+    }
+
+    /// Home, Pausa, Ajustes y F3 en las dos ventanas de campo. El fundido no
+    /// cambia el layout: en el primer frame egui parte del destino.
+    #[test]
+    fn field_sizes_keep_home_pause_settings_and_log_clear() {
+        for size in [Vec2::new(960.0, 600.0), Vec2::new(1280.0, 800.0)] {
+            let paint =
+                |setup: &mut dyn FnMut(&mut CometaApp),
+                 draw: &mut dyn FnMut(&mut CometaApp, &mut Ui, Rect)| {
+                    let (mut app, ctx) = isolated_app();
+                    crate::theme::install(&ctx);
+                    setup(&mut app);
+                    let mut output = ctx.run_ui(
+                        RawInput {
+                            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                            ..Default::default()
+                        },
+                        |ui| draw(&mut app, ui, ui.max_rect()),
+                    );
+                    output.textures_delta.clear();
+                    (ui_screen(&ctx, size), painted(&output))
+                };
+            let (screen, labels) =
+                paint(&mut |_| {}, &mut |app, ui, rect| app.draw_start(ui, rect));
+            assert_labels_clear(
+                screen,
+                &labels,
+                &[
+                    "HUD",
+                    "Ajustes",
+                    "Autopilot",
+                    "Menú",
+                    "Conectar dron",
+                    "Volar en simulador",
+                ],
+            );
+
+            let (mut app, ctx, dir) = demo_app("motion-pause");
+            crate::theme::install(&ctx);
+            app.demo_paused = true;
+            let mut output = ctx.run_ui(
+                RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                    ..Default::default()
+                },
+                |ui| app.draw_demo_pause(ui, ui.max_rect()),
+            );
+            output.textures_delta.clear();
+            assert_labels_clear(
+                ui_screen(&ctx, size),
+                &painted(&output),
+                &[
+                    "Continuar",
+                    "Reiniciar",
+                    "En tierra",
+                    "Ejemplos en simulador",
+                    "Salir de la demo",
+                ],
+            );
+            let _ = std::fs::remove_dir_all(dir);
+
+            let (screen, labels) = paint(
+                &mut |app| {
+                    app.show_settings(menu::SettingsPage::System);
+                },
+                &mut |app, ui, rect| menu::show(app, ui, rect),
+            );
+            assert_labels_clear(
+                screen,
+                &labels,
+                &["Sistema", "Idioma", "Movimiento reducido", "Cerrar"],
+            );
+
+            let (screen, labels) = paint(
+                &mut |app| {
+                    app.menu_open = true;
+                    app.menu_tab = Tab::Log;
+                },
+                &mut |app, ui, rect| menu::show(app, ui, rect),
+            );
+            assert_labels_clear(
+                screen,
+                &labels,
+                &[
+                    "Registro", "Copiar", "Guardar", "Enviar", "Limpiar", "Cerrar",
+                ],
+            );
+        }
+    }
+
+    fn ui_screen(ctx: &egui::Context, fallback: Vec2) -> Rect {
+        let rect = ctx.content_rect();
+        if rect.width() > 1.0 && rect.height() > 1.0 {
+            rect
+        } else {
+            Rect::from_min_size(Pos2::ZERO, fallback)
+        }
     }
 
     #[test]

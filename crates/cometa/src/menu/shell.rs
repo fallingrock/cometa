@@ -102,15 +102,23 @@ fn nav_button(ui: &mut Ui, symbol: &str, title: &str, key: &str, selected: bool)
     resp.widget_info(|| egui::WidgetInfo::selected(role, ui.is_enabled(), selected, label));
     let p = ui.painter_at(r);
     let active = resp.hovered() || resp.has_focus();
-    if selected {
+    let reveal = crate::theme::motion_bool(
+        ui.ctx(),
+        ui.scope_id().with(("nav", title)),
+        selected,
+        crate::theme::ui_reduced(ui),
+        crate::theme::MOTION_FAST,
+    );
+    if reveal > 0.0 {
         p.rect(
             r,
             8,
-            NAV_ACTIVE_BG,
-            Stroke::new(1., NAV_ACTIVE_LINE),
+            crate::theme::scale_alpha(NAV_ACTIVE_BG, reveal),
+            Stroke::new(1., crate::theme::scale_alpha(NAV_ACTIVE_LINE, reveal)),
             StrokeKind::Inside,
         );
-    } else if active {
+    }
+    if !selected && active {
         p.rect_filled(r, 8, G3);
     }
     let ink = if active || selected || symbol == "close" {
@@ -325,6 +333,7 @@ pub(crate) fn tabs<T: Copy + PartialEq>(ui: &mut Ui, items: &[(&str, T)], curren
     }
     let widths = tab_widths(width, &natural);
     let current_index = items.iter().position(|(_, val)| *val == current);
+    let mut tab_rects = Vec::with_capacity(items.len());
     let id = ui.scope_id().with("last_active");
     let last = ui.data_mut(|d| {
         let prev = d.get_temp::<Option<usize>>(id);
@@ -341,6 +350,7 @@ pub(crate) fn tabs<T: Copy + PartialEq>(ui: &mut Ui, items: &[(&str, T)], curren
             ui.horizontal(|ui| {
                 for ((label, value), w) in items.iter().zip(widths) {
                     let (r, resp) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click());
+                    tab_rects.push(r);
                     let selected = *value == current;
                     let title = t(label);
                     resp.widget_info(|| {
@@ -389,25 +399,26 @@ pub(crate) fn tabs<T: Copy + PartialEq>(ui: &mut Ui, items: &[(&str, T)], curren
                         };
                         draw(&p, glyph, center, 19., if selected { ICE } else { MUT });
                     }
+                    let ink = crate::theme::mix(
+                        MUT,
+                        TXT,
+                        crate::theme::motion_bool(
+                            ui.ctx(),
+                            ui.scope_id().with(("tab-ink", *label)),
+                            selected,
+                            crate::theme::ui_reduced(ui),
+                            crate::theme::MOTION_FAST,
+                        ),
+                    );
                     p.text(
                         r.center() + Vec2::new(if icon { 14. } else { 0. }, 0.),
                         Align2::CENTER_CENTER,
                         title,
                         font,
-                        if selected { TXT } else { MUT },
+                        ink,
                     );
-                    if selected {
-                        p.rect_filled(
-                            Rect::from_min_max(
-                                Pos2::new(r.left() + 8., r.bottom() - MENU_TAB_UNDERLINE),
-                                r.right_bottom() - Vec2::new(8., 0.),
-                            ),
-                            0,
-                            ICE,
-                        );
-                        if last != Some(current_index) {
-                            resp.scroll_to_me(None);
-                        }
+                    if selected && last != Some(current_index) {
+                        resp.scroll_to_me(None);
                     }
                     focus(ui, r, &resp);
                     if resp
@@ -416,6 +427,33 @@ pub(crate) fn tabs<T: Copy + PartialEq>(ui: &mut Ui, items: &[(&str, T)], curren
                     {
                         clicked = Some(*value);
                     }
+                }
+                if let Some(index) = current_index.filter(|_| !tab_rects.is_empty()) {
+                    let shown = crate::theme::motion_value(
+                        ui.ctx(),
+                        ui.scope_id().with("tab-underline"),
+                        index as f32,
+                        crate::theme::ui_reduced(ui),
+                        crate::theme::MOTION_FAST,
+                    );
+                    let last_i = tab_rects.len() - 1;
+                    let shown = shown.clamp(0.0, last_i as f32);
+                    let i0 = shown.floor() as usize;
+                    let i1 = (i0 + 1).min(last_i);
+                    let f = shown - i0 as f32;
+                    let a = tab_rects[i0];
+                    let b = tab_rects[i1];
+                    let left = egui::lerp(a.left()..=b.left(), f) + 8.;
+                    let right = egui::lerp(a.right()..=b.right(), f) - 8.;
+                    let bottom = egui::lerp(a.bottom()..=b.bottom(), f);
+                    ui.painter().rect_filled(
+                        Rect::from_min_max(
+                            Pos2::new(left, bottom - MENU_TAB_UNDERLINE),
+                            Pos2::new(right.max(left + 8.), bottom),
+                        ),
+                        0,
+                        ICE,
+                    );
                 }
             });
         });
@@ -711,6 +749,7 @@ pub(super) fn pair(
 }
 
 pub(crate) fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
+    crate::theme::note_reduced(ui, app.reduced_motion());
     let prev_id = ui.scope_id().with("menu_prev_tab");
     let previous = ui.data(|d| d.get_temp::<Tab>(prev_id));
     let has_tabs = |app: &CometaApp| match app.menu_tab {

@@ -120,6 +120,10 @@ pub struct Settings {
     pub traffic_cloud: bool,
     /// 2: ganancia 60 % + expo 20 % por defecto (antes 35 % sin expo).
     pub settings_v: u8,
+    /// Desactiva fundidos y desplazamientos de la interfaz. Los avisos de
+    /// vuelo (enlace, batería, SEGURO, confirmaciones) no dependen de esto.
+    /// `COMETA_REDUCED_MOTION=1` y la preferencia del sistema también lo activan.
+    pub reduced_motion: bool,
 }
 
 /// Fuente de mando elegida por el piloto. Nunca se cambia sola en vuelo.
@@ -263,6 +267,7 @@ impl Default for Settings {
             traffic_url: String::new(),
             traffic_cloud: false,
             settings_v: 2,
+            reduced_motion: false,
         }
     }
 }
@@ -542,6 +547,7 @@ impl Settings {
                 .unwrap_or_default(),
         );
         data.settings_v = 2;
+        data.reduced_motion = getb("reduced_motion", false);
         data
     }
 
@@ -915,6 +921,26 @@ mod tests {
         assert_eq!(Settings::load(&p).input_source, InputSource::Keyboard);
         std::fs::write(&p, r#"{"input_source":"weird"}"#).unwrap();
         assert_eq!(Settings::load(&p).input_source, InputSource::Gamepad);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn reduced_motion_defaults_off_and_roundtrips() {
+        assert!(!Settings::default().reduced_motion);
+        let dir = std::env::temp_dir().join(format!("cometa-motion-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("settings.json");
+        std::fs::write(&p, r#"{"gain": 0.6}"#).unwrap();
+        assert!(
+            !Settings::load(&p).reduced_motion,
+            "un ajuste viejo sigue con movimiento"
+        );
+        let s = Settings {
+            reduced_motion: true,
+            ..Default::default()
+        };
+        s.save(&p).unwrap();
+        assert!(Settings::load(&p).reduced_motion);
         std::fs::remove_dir_all(&dir).ok();
     }
 }

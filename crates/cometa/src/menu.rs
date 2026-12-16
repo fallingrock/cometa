@@ -1066,6 +1066,11 @@ const SETTINGS: &[SettingsGroup] = &[
     ),
     (
         SettingsPage::System,
+        "movimiento reducido animaciones accesibilidad motion reduced animation mouvement animationen bewegung",
+        settings_motion,
+    ),
+    (
+        SettingsPage::System,
         "actualizar actualización actualizaciones versión nueva release github descargar instalar reiniciar sistema update version download install restart system",
         settings_update,
     ),
@@ -2184,6 +2189,28 @@ fn settings_practice(app: &mut CometaApp, ui: &mut Ui) {
 }
 
 /// Versión instalada y actualización desde las releases de GitHub.
+fn settings_motion(app: &mut CometaApp, ui: &mut Ui) {
+    widgets::section(ui, "Movimiento", |ui| {
+        if let Some(v) = widgets::switch(
+            ui,
+            "Movimiento reducido",
+            "Desactiva fundidos y desplazamientos. COMETA_REDUCED_MOTION=1 y el sistema también lo activan.",
+            app.settings.reduced_motion,
+        ) {
+            app.edit_settings(|s| s.reduced_motion = v);
+        }
+        if motion_environment() && !app.settings.reduced_motion {
+            ui.label(
+                egui::RichText::new(crate::i18n::t(
+                    "El sistema o COMETA_REDUCED_MOTION ya pide movimiento reducido.",
+                ))
+                .font(proportional(FONT_SMALL))
+                .color(MUT),
+            );
+        }
+    });
+}
+
 fn settings_update(app: &mut CometaApp, ui: &mut Ui) {
     use cometa_core::update::UpdateState;
     let state = app.updater.state();
@@ -3296,8 +3323,17 @@ fn log(app: &mut CometaApp, ui: &mut Ui) {
                                 format!("{} · {level} · {text}", line.stamp),
                             )
                         });
-                        if open || resp.hovered() {
-                            p.rect_filled(r, RADIUS, if open { ICE_BG } else { G3 });
+                        let reveal = motion_bool(
+                            ui.ctx(),
+                            egui::Id::unique(("cometa_log_row", line.seq)),
+                            open,
+                            ui_reduced(ui),
+                            MOTION_FAST,
+                        );
+                        if reveal > 0.0 {
+                            p.rect_filled(r, RADIUS, mix(G3, ICE_BG, reveal));
+                        } else if resp.hovered() {
+                            p.rect_filled(r, RADIUS, G3);
                         }
                         if resp.has_focus() {
                             p.rect_stroke(r, RADIUS, Stroke::new(3., ACCENT), StrokeKind::Inside);
@@ -5144,6 +5180,8 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(matches("idioma"), [SettingsPage::System]);
+        assert!(matches("movimiento reducido").contains(&SettingsPage::System));
+        assert!(matches("reduced motion").contains(&SettingsPage::System));
         assert_eq!(matches("SATELITES  batería"), [SettingsPage::Safety]);
         assert_eq!(matches("version diagnostico"), [SettingsPage::System]);
         assert_eq!(matches("CSV  vídeo"), [SettingsPage::Video]);
