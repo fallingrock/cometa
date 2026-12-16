@@ -3,6 +3,7 @@
 use super::*;
 use crate::i18n::t;
 use cometa_core::session::{ControlTx, Shared, StickSend, KEYBOARD_STALE};
+use cometa_core::settings::InputSource;
 use egui::Key;
 use std::sync::Weak;
 
@@ -32,6 +33,7 @@ enum Gate {
     Modifier,
     Release,
     Controller,
+    NoGamepad,
     Safe,
     NotReady,
     Offline,
@@ -49,6 +51,7 @@ impl Gate {
             Self::Modifier => "Atajo de teclado",
             Self::Release => "Suelta las teclas de vuelo",
             Self::Controller => "Mando",
+            Self::NoGamepad => "Sin mando",
             Self::Safe => "SEGURO",
             Self::NotReady => "Control sin confirmar",
             Self::Offline => "Sin conexión",
@@ -70,6 +73,7 @@ pub(super) struct ManualControl {
 struct Change {
     gate: Gate,
     pad: bool,
+    input_source: InputSource,
     focused: bool,
     held: bool,
     axes: bool,
@@ -136,14 +140,12 @@ impl Entry {
             .map_or_else(|| "-".into(), |s| format!("{:.0}", s * 1000.));
         let source = if c.gate == Gate::Offline {
             "none"
-        } else if c.pad {
-            "pad"
         } else {
-            "keyboard"
+            c.input_source.code()
         };
         format!(
             concat!(
-                "control +{}ms source={} focus={} held={} axes={} keyboard_gate={:?} ",
+                "control +{}ms source={} input={} focus={} held={} axes={} keyboard_gate={:?} ",
                 "mode={:?} ready={} safe={} centering={} engine_active={} stale={} ",
                 "wait_release={} key_ms={} local={:?} overdue={} attempts={} sent={} ",
                 "dropped={} errors={} neutral_retries={} attempt_ms={} sent_ms={} ",
@@ -151,6 +153,7 @@ impl Entry {
             ),
             age(Some(since)),
             source,
+            c.input_source.code(),
             c.focused,
             c.held,
             c.axes,
@@ -242,14 +245,14 @@ impl CometaApp {
             && gate == Gate::Open
             && matches!(self.snapshot.method.as_str(), "ble" | "wifi" | "udp")
         {
-            gate = if self.snapshot.pad_connected {
-                Gate::Controller
-            } else if self.snapshot.dry {
-                Gate::Safe
-            } else if !self.snapshot.control_ready() {
-                Gate::NotReady
-            } else {
-                Gate::Open
+            gate = match self.settings.input_source {
+                cometa_core::settings::InputSource::Gamepad if self.snapshot.pad_connected => {
+                    Gate::Controller
+                }
+                cometa_core::settings::InputSource::Gamepad => Gate::NoGamepad,
+                _ if self.snapshot.dry => Gate::Safe,
+                _ if !self.snapshot.control_ready() => Gate::NotReady,
+                _ => Gate::Open,
             };
         }
         let c = &mut self.controls;
@@ -295,9 +298,15 @@ impl CometaApp {
         let s = &self.snapshot;
         let tx = s.control_tx.unwrap_or_default();
         let pad = s.pad_connected;
+        let source = if s.input_source == self.settings.input_source {
+            s.input_source
+        } else {
+            self.settings.input_source
+        };
         let change = Change {
             gate,
             pad,
+            input_source: source,
             focused: self.window_focused && gate != Gate::Window,
             held: self.controls.held
                 && !matches!(gate, Gate::Menu | Gate::Text | Gate::Dialog | Gate::Map),
@@ -306,7 +315,7 @@ impl CometaApp {
             ready: s.control_ready(),
             dry: s.dry,
             neutral: s.awaiting_neutral,
-            sample_active: if pad {
+            sample_active: if source == InputSource::Gamepad {
                 tx.pad_active
             } else {
                 tx.keyboard_active
@@ -350,7 +359,9 @@ impl CometaApp {
         let tx = self.snapshot.control_tx?;
         let problem = if let Some(reason) = format::send_problem(&self.snapshot) {
             reason
-        } else if self.snapshot.pad_connected {
+        } else if self.settings.input_source == cometa_core::settings::InputSource::Gamepad
+            && self.snapshot.pad_connected
+        {
             return None;
         } else if self.controls.gate == Gate::Window {
             "Ventana sin foco"
@@ -439,7 +450,11 @@ impl CometaApp {
         let mut events = Vec::with_capacity(count);
         for e in &self.controls.history {
             let c = e.change;
-            let source = if c.pad { "Mando" } else { "Teclado" };
+            let source = if c.input_source == InputSource::Gamepad {
+                "Mando"
+            } else {
+                "Teclado"
+            };
             let active = if c.sample_active {
                 "Entrada activa"
             } else {
@@ -449,7 +464,8 @@ impl CometaApp {
                 t(c.gate.label()).to_owned()
             } else {
                 let mut status = format!("{} · {} · {}", t(source), t(active), t(c.status()));
-                if !c.pad && c.gate != Gate::Open && c.gate.label() != c.status() {
+                if !matches!(c.gate, Gate::Open | Gate::Controller) && c.gate.label() != c.status()
+                {
                     status.push_str(" · ");
                     status.push_str(t(c.gate.label()));
                 }

@@ -26,6 +26,7 @@ mod flight_report_tests {
                 gps_takeoff_min: 12,
                 gps_stable_s: 10.0,
                 allow_no_gps_flight: false,
+                input_source: crate::settings::InputSource::Gamepad,
                 ui_modal: false,
                 pending: Vec::new(),
                 csv_request: None,

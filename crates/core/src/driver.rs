@@ -128,6 +128,9 @@ pub trait DriverSession: Send {
     /// Permite despegar sin GPS/home tras confirmación del piloto.
     fn set_allow_no_gps_flight(&self, _allow: bool) {}
 
+    /// Fuente de control explícita (Mando o Teclado). Solo se cambia en tierra.
+    fn set_input_source(&self, _source: crate::settings::InputSource) {}
+
     /// Perfil de respuesta del mando (expo, inversiones, modo y zona muerta).
     fn set_control_profile(&self, _expo: f64, _invert: [bool; 4], _mode: u8, _deadzone: f64) {}
 

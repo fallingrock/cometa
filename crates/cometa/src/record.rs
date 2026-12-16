@@ -3,6 +3,7 @@
 use crate::{app::CometaApp, layout::*};
 use ab_glyph::{Font, FontRef, ScaleFont};
 use cometa_core::{
+    flight::AltitudeReference,
     mp4::Writer,
     session::{Snapshot, Stage},
     telemetry::{current_measurement, recording_age_s},
@@ -43,6 +44,8 @@ struct Sample {
     battery: Option<u8>,
     heading_deg: Option<f64>,
     altitude_m: Option<f64>,
+    #[serde(default, skip_serializing_if = "alt_ref_unknown")]
+    altitude_ref: AltitudeReference,
     speed_ms: Option<f64>,
     roll: Option<f64>,
     pitch: Option<f64>,
@@ -57,6 +60,10 @@ struct Sample {
     hud: bool,
     fps: f32,
 }
+fn alt_ref_unknown(r: &AltitudeReference) -> bool {
+    *r == AltitudeReference::Unknown
+}
+
 pub fn fix(s: &Snapshot) -> Option<[f64; 2]> {
     let o = s.osd.as_ref()?;
     (s.stage == Stage::Live
@@ -93,6 +100,14 @@ pub(crate) fn reading(s: &Snapshot, external: bool, time: f64) -> crate::mission
     sample.gps = fix(s).filter(|_| gps_current);
     sample.sats = s.osd.as_ref().filter(|_| gps_current).map(|o| o.sats);
     sample.altitude = s.osd.as_ref().filter(|_| !crsf).map(|o| o.height_m);
+    sample.altitude_ref = if sample.altitude.is_some() {
+        s.osd
+            .as_ref()
+            .map(|o| o.height_ref)
+            .unwrap_or(AltitudeReference::Unknown)
+    } else {
+        AltitudeReference::Unknown
+    };
     sample.speed = s.speed_ms;
     sample.yaw = s.heading_deg.filter(|_| {
         !crsf
@@ -137,6 +152,7 @@ fn picture_reading(s: &Snapshot, external: bool, lag_s: f64) -> Option<FrameRead
     if !osd_known {
         sample.yaw = None;
         sample.altitude = None;
+        sample.altitude_ref = AltitudeReference::Unknown;
         sample.speed = None;
     }
     let rx_age_s = s
@@ -456,6 +472,11 @@ pub fn capture(app: &mut CometaApp, now: Instant, reading: Option<FrameReading>)
         heading_deg: reading.yaw,
         speed_ms: reading.speed,
         altitude_m: reading.altitude,
+        altitude_ref: if reading.altitude.is_some() {
+            reading.altitude_ref
+        } else {
+            AltitudeReference::Unknown
+        },
         battery: reading.battery.map(|b| b as u8),
         roll: frame.attitude.map(|a| a.0),
         pitch: frame.attitude.map(|a| a.1),
@@ -664,7 +685,16 @@ impl Painter<'_> {
         }
         for (i, value) in [
             (HEADING, d.heading_deg.map(|n| format!("HDG {n:03.0}°"))),
-            (ALT, d.altitude_m.map(|n| format!("{n:.1} m"))),
+            (
+                ALT,
+                d.altitude_m.map(|n| {
+                    if d.altitude_ref == AltitudeReference::Unknown {
+                        format!("{n:.1} m")
+                    } else {
+                        format!("{n:.1} m {}", d.altitude_ref.label_es())
+                    }
+                }),
+            ),
             (SPEED, d.speed_ms.map(|n| format!("{:.1} km/h", n * 3.6))),
             (BATT, d.battery.map(|n| format!("BAT {n}%"))),
             (VIDEO, Some(format!("{h}p  {:.0} fps", d.fps))),
@@ -885,6 +915,7 @@ mod tests {
                 battery: Some(73),
                 heading_deg: Some(53.),
                 altitude_m: Some(10.),
+                altitude_ref: AltitudeReference::Unknown,
                 speed_ms: Some(4.),
                 roll: Some(4.),
                 pitch: Some(0.),

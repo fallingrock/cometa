@@ -12,7 +12,7 @@ use cometa_core::cred;
 use cometa_core::demo_sim::{Command as SimCommand, Feed, Note, Pose, Sim, SimConfig, SimInput};
 use cometa_core::logbuf::{Level, LogLine};
 use cometa_core::session::{Snapshot, Stage};
-use cometa_core::settings::Settings;
+use cometa_core::settings::{InputSource, Settings};
 use cometa_core::sticks::{
     GamepadReading, XINPUT_A, XINPUT_B, XINPUT_BACK, XINPUT_DPAD_DOWN, XINPUT_DPAD_LEFT,
     XINPUT_DPAD_RIGHT, XINPUT_DPAD_UP, XINPUT_START, XINPUT_X, XINPUT_Y,
@@ -450,6 +450,8 @@ pub struct CometaApp {
     exit_ok: bool,
     auto_connect: Option<AutoConnect>,
     pub key_axes: [f64; 5],
+    /// Since when pad and keyboard are both neutral, for safe source changes.
+    input_neutral_since: Option<Instant>,
     pending_ctx: Option<egui::Context>,
 }
 
@@ -718,6 +720,7 @@ impl CometaApp {
             exit_ok: false,
             auto_connect: None,
             key_axes: [0.0; 5],
+            input_neutral_since: None,
             pending_ctx: None,
         };
         #[cfg(debug_assertions)]
@@ -954,6 +957,7 @@ impl CometaApp {
         self.snapshot_at = Some(Instant::now());
         if let Some(d) = &self.demo {
             self.snapshot = d.snapshot.clone();
+            self.snapshot.input_source = self.settings.input_source;
             d.sim
                 .write(&mut self.snapshot, &DemoState::sim_config(&self.settings));
             // Un clip no trae telemetría sincronizada: altitud, RTH, batería y GPS
@@ -1241,6 +1245,7 @@ impl CometaApp {
     ) {
         self.pad_reading = pad;
         let now = Instant::now();
+        self.track_input_neutral(now, self.key_axes, self.controls.held);
         self.hint_dry_sticks(now, pad);
         // The wizard reads the sticks raw while the pad reads neutral: that is no mute pad.
         if self.pad_wizard.is_none() {
@@ -1276,13 +1281,16 @@ impl CometaApp {
             } else if self.pad_seen == Some(true) && !connected {
                 // F1.1: si es desconexión en vuelo, no basta el log — toast crítico
                 // + rumble: el piloto mueve sticks con el dron a neutral y no sabe por qué.
+                let source = self.settings.input_source;
                 self.toast(
                     if self.is_elrs() {
                         "¡MANDO DESCONECTADO! ELRS en SEGURO: gas mínimo y ARM abajo"
+                    } else if source == InputSource::Keyboard {
+                        "Mando desconectado · sigues en Teclado"
                     } else {
-                        "¡MANDO DESCONECTADO! sticks a cero (teclado como respaldo)"
+                        "¡MANDO DESCONECTADO! sticks a neutro · fuente Mando (sin cambio automático)"
                     },
-                    Tone::Danger,
+                    if source == InputSource::Keyboard { Tone::Info } else { Tone::Danger },
                 );
                 self.controller.gamepad.rumble_pattern(&[
                     (0.9, 300),
@@ -1722,16 +1730,17 @@ impl CometaApp {
     }
 
     pub(crate) fn can_land(&self) -> bool {
-        if self.is_elrs() {
-            // Si se pierde la telemetría y sigue activo el mando, preservar
-            // la acción de gas mínimo durante la espera de nuevos datos.
-            return !self.snapshot.dry
-                && matches!(self.snapshot.stage, Stage::Live | Stage::Connecting);
-        }
         if self.demo.is_some() {
             return true;
         }
-        self.snapshot.stage == Stage::Live && (!self.snapshot.dry || self.snapshot.motors_running())
+        if self.is_elrs() {
+            // CRSF no tiene bit de motor: lo publica el driver tras comprobar
+            // control armado, Stage::Live, gas mínimo y resto de ejes centrados.
+            return self.snapshot.land_ready;
+        }
+        // Neo y MAVLink: solo hay algo que aterrizar si el OSD dice motores o
+        // en aire. SEGURO no cancela un descenso con motores positivos.
+        self.snapshot.stage == Stage::Live && self.snapshot.motors_running()
     }
 
     // ------------------------------------------------------------------
@@ -2092,7 +2101,11 @@ impl CometaApp {
     pub fn land(&mut self) {
         if !self.can_land() {
             self.toast(
-                "Aterrizar necesita enlace y que el dron esté en el aire.",
+                if self.is_elrs() {
+                    "Aterrizar en ELRS exige control armado, enlace Live, gas mínimo y ejes centrados."
+                } else {
+                    "Aterrizar necesita enlace y que el OSD diga motores en marcha."
+                },
                 Tone::Warn,
             );
             return;
@@ -2110,7 +2123,11 @@ impl CometaApp {
     pub fn force_land(&mut self) {
         if !self.can_land() {
             self.toast(
-                "Aterrizaje forzado necesita enlace y que el dron esté en el aire.",
+                if self.is_elrs() {
+                    "Aterrizar en ELRS exige control armado, enlace Live, gas mínimo y ejes centrados."
+                } else {
+                    "Aterrizaje forzado necesita enlace y que el OSD diga motores en marcha."
+                },
                 Tone::Warn,
             );
             return;
@@ -2211,7 +2228,8 @@ impl CometaApp {
         let ready = self.scene_ready();
         // Durante la carga de texturas GPU no se teletransporta el dron.
         let dt = if ready { dt } else { dt.min(0.033) };
-        let (raw, gimbal) = match pad {
+        let use_pad = self.settings.input_source == InputSource::Gamepad && pad.is_some();
+        let (raw, gimbal) = match pad.filter(|_| use_pad) {
             Some(p) => {
                 // The wheel wins while it moves, as in the engine.
                 let wheel = p.gimbal_wheel();
@@ -2464,6 +2482,86 @@ impl CometaApp {
         }
     }
 
+    fn track_input_neutral(&mut self, now: Instant, axes: [f64; 5], held: bool) {
+        let pad_neutral = self.pad_reading.is_none_or(|p| {
+            p.lx.abs().max(p.ly.abs()).max(p.rx.abs()).max(p.ry.abs()) <= 0.1
+                && p.lt <= 0.1
+                && p.rt <= 0.1
+                && p.buttons == 0
+        });
+        let keys_neutral = !held && axes.iter().all(|a| a.abs() <= 0.1);
+        if pad_neutral && keys_neutral && self.pad_wizard.is_none() {
+            self.input_neutral_since.get_or_insert(now);
+        } else {
+            self.input_neutral_since = None;
+        }
+    }
+
+    /// Why the input source cannot be changed right now, if it cannot.
+    pub fn input_switch_block(&self) -> Option<String> {
+        if self.is_elrs() {
+            return Some("ELRS usa el mando de la emisora".into());
+        }
+        let flying = self.flying() || self.snapshot.motors_running() || !self.dry;
+        if self.demo.is_some() {
+            if flying {
+                return Some("Activa SEGURO y aterriza antes de cambiar la fuente".into());
+            }
+        } else {
+            if !self.snapshot.dry {
+                return Some("Activa SEGURO antes de cambiar la fuente".into());
+            }
+            if self.snapshot.motors_running()
+                || self.snapshot.osd.as_ref().is_some_and(|o| o.in_air)
+            {
+                return Some("Aterriza y para motores antes de cambiar la fuente".into());
+            }
+            if format::in_link(self.snapshot.stage) {
+                match self.snapshot.osd.as_ref() {
+                    Some(o) if !o.motors_running() && !o.in_air => {}
+                    Some(_) => return Some("En tierra y desarmado para cambiar la fuente".into()),
+                    None => return Some("Sin telemetría de tierra: no se cambia la fuente".into()),
+                }
+            }
+        }
+        if self
+            .input_neutral_since
+            .is_none_or(|t| t.elapsed() < Duration::from_millis(250))
+        {
+            return Some("Mantén sticks y teclas en neutro 0,25 s".into());
+        }
+        None
+    }
+
+    /// Changes the explicit control source. Never called automatically in flight.
+    pub fn set_input_source(&mut self, source: InputSource) {
+        if self.settings.input_source == source {
+            return;
+        }
+        if let Some(why) = self.input_switch_block() {
+            self.toast(why, Tone::Warn);
+            return;
+        }
+        self.edit_settings(|s| s.input_source = source);
+        if self.demo.is_some() {
+            if let Some(d) = &mut self.demo {
+                d.snapshot.input_source = source;
+            }
+        } else {
+            self.controller.set_input_source(source);
+        }
+        self.snapshot.input_source = source;
+        self.input_neutral_since = None;
+        if let Some(shared) = self.controller.shared() {
+            shared.keyboard.set([0.; 5]);
+        }
+        self.key_axes = [0.; 5];
+        self.toast(
+            format!("Fuente de control: {}", source.label_es()),
+            Tone::Info,
+        );
+    }
+
     pub fn copy_log(&mut self, ctx: &egui::Context) {
         let text = self.diagnostics_text();
         ctx.copy_text(text);
@@ -2545,13 +2643,50 @@ impl CometaApp {
                 self.log_counts.0, self.log_counts.1, self.fps
             ),
             format!(
-                "dry={} sport={} pad={} gain={:.0}% grabando={}",
+                "dry={} sport={} input={} pad={} gain={:.0}% grabando={}",
                 s.dry,
                 s.sport_mode,
+                s.input_source.code(),
                 s.pad_connected,
                 s.gain * 100.0,
                 s.recording || self.recorder.active()
             ),
+            match &s.osd {
+                Some(o) => format!(
+                    "alt_m={:.1} alt_ref={} amsl_m={}",
+                    o.height_m,
+                    o.height_ref.code(),
+                    o.amsl_m.map_or_else(|| "-".into(), |v| format!("{v:.1}"))
+                ),
+                None => "alt_ref=none".into(),
+            },
+            match &self.capture {
+                Some(src) => format!(
+                    "capture=external frames={} errors={} mode={}",
+                    src.frames(),
+                    src.errors(),
+                    src.negotiated()
+                ),
+                None => "capture=off".into(),
+            },
+            {
+                let method = match s.method.as_str() {
+                    "ble" | "wifi" | "udp" | "crsf" | "mavlink" | "msp" => s.method.as_str(),
+                    _ => "other",
+                };
+                let managed = self
+                    .controller
+                    .wifi
+                    .lock()
+                    .ok()
+                    .is_some_and(|w| w.is_some());
+                format!(
+                    "network: method={} managed_wifi={} creds_saved={} endpoint=redacted",
+                    method,
+                    managed,
+                    cred::load_credentials(None).is_some()
+                )
+            },
             format!(
                 "tx={} rx={} rtx={} txerr={}",
                 s.tx_packets, s.rx_packets, s.retransmits, s.tx_errors
@@ -3156,8 +3291,9 @@ impl CometaApp {
         let mut has_position = false;
         if let Some(osd) = &s.osd {
             tele.push_str(&format!(
-                "altitud {:.1} m · sats {} · vel H {:.1} m/s · V {:.1} m/s\n",
+                "altitud {:.1} m ({}) · sats {} · vel H {:.1} m/s · V {:.1} m/s\n",
                 osd.height_m,
+                osd.height_ref.label_es(),
                 osd.sats,
                 cometa_core::telemetry::horizontal_speed_ms(Some(osd)).unwrap_or(0.0),
                 cometa_core::telemetry::vertical_speed_ms(Some(osd)).unwrap_or(0.0),
@@ -4655,6 +4791,26 @@ impl CometaApp {
         }
     }
 
+    fn draw_input_source_selector(&mut self, ui: &mut Ui) {
+        let current = self.settings.input_source;
+        let blocked = self.input_switch_block();
+        let enabled = !self.is_elrs() && blocked.is_none();
+        let width = ((ui.available_width() - 4.) * 0.5).max(40.);
+        let options = [
+            ("MANDO".to_string(), InputSource::Gamepad),
+            ("TECLADO".to_string(), InputSource::Keyboard),
+        ];
+        let picked = ui
+            .add_enabled_ui(enabled, |ui| {
+                widgets::segmented_sized(ui, &options, current, width, 26.)
+            })
+            .inner;
+        if let Some(source) = picked.filter(|source| *source != current) {
+            self.set_input_source(source);
+        }
+        ui.add_space(2.);
+    }
+
     fn draw_left_rail(&mut self, ui: &mut Ui) {
         ui.spacing_mut().item_spacing.y = 0.0;
         if self.clip_hides_instruments() {
@@ -4755,6 +4911,7 @@ impl CometaApp {
             return;
         }
         deck::rail_header(ui, "VUELO");
+        self.draw_input_source_selector(ui);
         let w = ui.available_width();
         let mut avail = ui.available_rect_before_wrap();
         avail.max.y = avail.max.y.min(ui.clip_rect().bottom()) - 12.;
@@ -5096,6 +5253,10 @@ impl CometaApp {
         let lost =
             self.snapshot.stage == Stage::Live && self.snapshot.link_age_s.unwrap_or(0.0) > 4.0;
         let osd_h = self.position_osd().map(|o| o.height_m);
+        let osd_ref = self
+            .position_osd()
+            .map(|o| o.height_ref)
+            .unwrap_or_default();
         let spd = self.snapshot.speed_ms;
         let vs = self.snapshot.vspeed_ms;
         let dist = self.snapshot.dist_home_m;
@@ -5120,7 +5281,13 @@ impl CometaApp {
             (
                 if self.is_elrs() { "ALT GPS" } else { "ALTITUD" },
                 fmt_opt(osd_h, |v| format!("{v:.1}")),
-                "m",
+                match osd_ref {
+                    cometa_core::flight::AltitudeReference::RelativeTakeoff => "m · despegue",
+                    cometa_core::flight::AltitudeReference::RelativeHome => "m · home",
+                    cometa_core::flight::AltitudeReference::Amsl => "m MSL",
+                    cometa_core::flight::AltitudeReference::Ellipsoid => "m elipsoide",
+                    cometa_core::flight::AltitudeReference::Unknown => "m",
+                },
                 val_color(osd_h.is_some(), lost),
             ),
             (
@@ -7534,7 +7701,9 @@ pub(crate) mod interaction {
         let shared = session.shared();
         app.controller.shared = Some(shared.clone());
         app.controller.session = Some(Box::new(session));
+        app.settings.input_source = cometa_core::settings::InputSource::Keyboard;
         app.snapshot = cometa_core::demo::demo_snapshot();
+        app.snapshot.input_source = cometa_core::settings::InputSource::Keyboard;
         app.snapshot.home = None;
         app.snapshot.gps_streak_s = 0;
         app.snapshot.pad_connected = false;
@@ -7553,15 +7722,6 @@ pub(crate) mod interaction {
         app.run_confirm(&ctx, dialog.action);
         assert_eq!(pending(), 0);
         assert!(!app.settings.allow_no_gps_flight);
-
-        // A controller disappearing cannot silently switch the approved input.
-        app.snapshot.pad_connected = true;
-        app.takeoff();
-        let dialog = app.confirm.take().unwrap();
-        app.snapshot.pad_connected = false;
-        app.run_confirm(&ctx, dialog.action);
-        assert_eq!(pending(), 0);
-        assert!(app.current_toast().unwrap().0.contains("cambiado"));
 
         key(&mut app, &ctx, Key::T);
         let dialog = app.confirm.take().unwrap();
@@ -8363,7 +8523,7 @@ pub(crate) mod interaction {
     fn public_diagnostics_keep_stages_without_free_text() {
         let (mut app, _, _) = demo_app("diagnostics");
         let private =
-            "PRIVATE-NAME (12345678-1234-1234-1234-123456789abc) SSID=Home 192.0.2.1 /Users/pilot";
+            "PRIVATE-NAME (12345678-1234-1234-1234-123456789abc) SSID=Home 192.0.2.1 /Users/pilot API_KEY=sk-secret-123 rtms://user:pass@example.test/live";
         app.banner_text = private.into();
         app.snapshot.status_text = private.into();
         app.snapshot.serial_hex = private.into();
@@ -8387,6 +8547,9 @@ pub(crate) mod interaction {
             "Home",
             "192.0.2.1",
             "pilot",
+            "sk-secret-123",
+            "rtms://",
+            "example.test",
             "#43",
         ] {
             assert!(!result.contains(value), "{result}");
@@ -8959,5 +9122,51 @@ pub(crate) mod interaction {
         app.screenshot = None;
         app.gpu_readback_once = true;
         assert!(app.need_gpu_readback());
+    }
+
+    #[test]
+    fn diagnostics_include_chosen_source_altitude_datum_capture_and_redacted_network() {
+        let (mut app, _ctx, _dir) = demo_app("diag-new");
+        app.snapshot.method = "mavlink".into();
+        app.snapshot.input_source = InputSource::Keyboard;
+        if let Some(osd) = app.snapshot.osd.as_mut() {
+            osd.height_m = 44.5;
+            osd.height_ref = cometa_core::flight::AltitudeReference::Amsl;
+            osd.amsl_m = Some(412.0);
+        }
+        let report = app.diagnostics_text();
+        assert!(report.contains("input=keyboard"), "{report}");
+        assert!(report.contains("alt_ref=amsl"), "{report}");
+        assert!(report.contains("amsl_m=412.0"), "{report}");
+        assert!(report.contains("capture=off"), "{report}");
+        assert!(report.contains("network: method=mavlink"), "{report}");
+        assert!(report.contains("endpoint=redacted"), "{report}");
+    }
+
+    #[test]
+    fn input_source_changes_only_in_ground_safe_with_neutral_hold() {
+        let (mut app, _ctx, _dir) = demo_app("source-switch");
+        // Demo en vuelo/armado: no se cambia.
+        app.dry = false;
+        app.snapshot.dry = false;
+        app.set_input_source(InputSource::Keyboard);
+        assert_eq!(app.settings.input_source, InputSource::Gamepad);
+
+        // En tierra, SEGURO, motores parados pero sin 0,25 s de neutro: tampoco.
+        app.dry = true;
+        app.snapshot.dry = true;
+        if let Some(osd) = app.snapshot.osd.as_mut() {
+            osd.motor_on = false;
+            osd.in_air = false;
+        }
+        app.input_neutral_since = Some(Instant::now());
+        app.set_input_source(InputSource::Keyboard);
+        assert_eq!(app.settings.input_source, InputSource::Gamepad);
+
+        // Con 0,25 s de neutro: cambia y se publica.
+        app.input_neutral_since = Some(Instant::now() - Duration::from_millis(300));
+        app.set_input_source(InputSource::Keyboard);
+        assert_eq!(app.settings.input_source, InputSource::Keyboard);
+        assert_eq!(app.snapshot.input_source, InputSource::Keyboard);
     }
 }

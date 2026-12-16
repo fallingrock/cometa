@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use cometa_core::flight::CH_CENTER;
 use cometa_core::session::{Snapshot, Stage, StickSend, KEYBOARD_STALE};
-use cometa_core::settings::Settings;
+use cometa_core::settings::{InputSource, Settings};
 use cometa_core::sticks::GamepadReading;
 use egui::Key;
 
@@ -494,7 +494,7 @@ pub fn warning_message(snap: Option<&Snapshot>, batt_land_soc: u8) -> (String, T
     }
     if s.stage == Stage::Live && !s.dry && !s.pad_connected {
         return (
-            if neo_keyboard(s) {
+            if manual_keyboard(s) {
                 "TECLADO · WASD y flechas · L para aterrizar"
             } else {
                 "Sin mando · Conecta un mando y compruébalo en F5"
@@ -569,9 +569,11 @@ pub fn sticks_view(
     keys: [f64; 5],
     mute: bool,
 ) -> ([f64; 4], (String, Tone), (String, Tone)) {
-    let phys = match pad {
-        Some(p) => [p.lx, p.ly, p.rx, p.ry],
-        None => [keys[0], keys[1], keys[2], keys[3]],
+    let keyboard_selected = snap.is_some_and(|s| s.input_source == InputSource::Keyboard);
+    let phys = if keyboard_selected {
+        [keys[0], keys[1], keys[2], keys[3]]
+    } else {
+        pad.map_or([0.0; 4], |p| [p.lx, p.ly, p.rx, p.ry])
     };
     if mute {
         return (
@@ -580,7 +582,7 @@ pub fn sticks_view(
             ("mira MENÚ → MANDO".into(), Tone::Warn),
         );
     }
-    let head = if snap.is_some_and(|s| in_link(s.stage) && neo_keyboard(s)) {
+    let head = if snap.is_some_and(manual_keyboard) || keyboard_selected && snap.is_some() {
         ("Teclado".to_string(), Tone::Info)
     } else if pad.is_some() {
         ("MANDO".to_string(), Tone::Quiet)
@@ -674,7 +676,15 @@ pub fn preflight_block(snap: &Snapshot) -> Option<String> {
 /// Solo el Neo consume los ejes del teclado en este flujo de despegue.
 /// Sin mando, siempre se exige una pulsación de T y confirmación aparte.
 pub fn neo_keyboard(snap: &Snapshot) -> bool {
-    !snap.pad_connected && matches!(snap.method.as_str(), "ble" | "wifi" | "udp")
+    snap.input_source == cometa_core::settings::InputSource::Keyboard
+        && matches!(snap.method.as_str(), "ble" | "wifi" | "udp")
+}
+
+/// Explicit keyboard source also drives MAVLink manual control (no Neo T
+/// confirmation path there, so the gate only requires the selected source).
+pub fn manual_keyboard(snap: &Snapshot) -> bool {
+    snap.input_source == cometa_core::settings::InputSource::Keyboard
+        && matches!(snap.method.as_str(), "ble" | "wifi" | "udp" | "mavlink")
 }
 
 /// Variante con el modo explícito VUELO SIN GPS. Solo se saltan los requisitos
@@ -714,7 +724,7 @@ pub fn preflight_block_with_options(
             return Some("Enlace degradado: espera a que se estabilice".into());
         }
     }
-    if !snap.pad_connected && !neo_keyboard(snap) {
+    if !snap.pad_connected && !manual_keyboard(snap) {
         return Some("Sin mando · Conecta un mando y compruébalo en F5".into());
     }
     // Home point y GPS son requisitos del Neo (RTH por GPS). Un FC MSP/MAVLink
@@ -1091,6 +1101,7 @@ mod tests {
         assert!(preflight_block(&s).unwrap().contains("Batería"));
         s.batt.as_mut().unwrap().soc = 62;
         s.pad_connected = false;
+        s.input_source = InputSource::Keyboard;
         for method in ["ble", "wifi", "udp"] {
             s.method = method.into();
             assert_eq!(
@@ -1101,6 +1112,10 @@ mod tests {
                 })
             );
         }
+        // MAVLink comparte el teclado explícito sin confirmación T de Neo.
+        s.method = "mavlink".into();
+        assert_eq!(takeoff_gate(&s, &Settings::default()), TakeoffGate::Go);
+        s.input_source = InputSource::Gamepad;
         for method in ["msp", "mavlink", "crsf", ""] {
             s.method = method.into();
             assert!(preflight_block(&s).unwrap().contains("mando"));
@@ -1112,6 +1127,7 @@ mod tests {
         let mut s = demo_snapshot();
         s.home = None;
         s.pad_connected = false;
+        s.input_source = InputSource::Keyboard;
         s.video_recovering = true;
         let st = Settings::default();
         assert!(

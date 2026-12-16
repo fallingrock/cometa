@@ -152,6 +152,7 @@ impl CrsfSession {
             gps_takeoff_min: cfg.settings.gps_takeoff_min,
             gps_stable_s: cfg.settings.gps_stable_s,
             allow_no_gps_flight: cfg.settings.allow_no_gps_flight,
+            input_source: crate::settings::InputSource::Gamepad,
             ui_modal: false,
             pending: Vec::new(),
             csv_request: None,
@@ -267,6 +268,12 @@ fn safe_channels(arm_channel: usize) -> [u16; 16] {
     ch
 }
 
+/// CRSF landing has no motor bit: it requires armed control, a live link,
+/// gas at minimum and the remaining axes centred. No `motors_running` here.
+pub fn land_ready(p: &crate::sticks::GamepadReading, mode_one: bool, inverted: bool) -> bool {
+    ready_to_arm(p, mode_one, inverted)
+}
+
 fn ready_to_arm(p: &crate::sticks::GamepadReading, mode_one: bool, inverted: bool) -> bool {
     let (gas, pitch) = if mode_one { (p.ry, p.ly) } else { (p.ly, p.ry) };
     let gas = if inverted { -gas } else { gas };
@@ -363,6 +370,12 @@ impl DriverSession for CrsfSession {
     }
 
     fn request_land(&self) {
+        if !self.landing_allowed_now() {
+            self.shared
+                .log
+                .info("[crsf] aterrizar bloqueado: control armado, enlace Live, gas mínimo y ejes centrados");
+            return;
+        }
         crate::sync::lock(&self.shared.controls)
             .pending
             .push(crate::drivers::neo::Action::Land);
@@ -401,6 +414,16 @@ impl DriverSession for CrsfSession {
 }
 
 impl CrsfSession {
+    fn landing_allowed_now(&self) -> bool {
+        let (dry, mode, invert) = {
+            let c = crate::sync::lock(&self.shared.controls);
+            (c.dry, c.control_mode, c.invert[0])
+        };
+        let stage = crate::sync::lock(&self.shared.snapshot).stage;
+        let pad = self.shared.gamepad.read_full();
+        !dry && stage == Stage::Live && pad.is_some_and(|p| land_ready(&p, mode == 1, invert))
+    }
+
     /// Constructor para pruebas del protocolo: no abre ningún puerto; el lazo
     /// se ejecuta con `link_loop` sobre un transporte en memoria.
     pub fn for_test(cfg: SessionConfig) -> Self {
@@ -455,6 +478,39 @@ fn run_engine(
 /// Lazo del enlace sobre cualquier transporte `Read + Write`. En producción es
 /// el puerto serie; en las pruebas, un socketpair: así se ejercita el protocolo
 /// entero sin hardware y sin depender de PTYs.
+/// Clear `land_hold` on disarm or after 0.25 s of truly neutral sticks.
+fn update_land_hold(
+    land_hold: &mut bool,
+    neutral_since: &mut Option<Instant>,
+    dry: bool,
+    pad: Option<&crate::sticks::GamepadReading>,
+    now: Instant,
+) {
+    if dry {
+        *land_hold = false;
+        *neutral_since = None;
+        return;
+    }
+    if !*land_hold {
+        return;
+    }
+    let neutral = pad.is_some_and(|p| {
+        p.lx.abs().max(p.ly.abs()).max(p.rx.abs()).max(p.ry.abs()) <= 0.25
+            && p.lt <= 0.1
+            && p.rt <= 0.1
+            && p.buttons == 0
+    });
+    if neutral {
+        let since = *neutral_since.get_or_insert(now);
+        if now.saturating_duration_since(since) >= Duration::from_millis(250) {
+            *land_hold = false;
+            *neutral_since = None;
+        }
+    } else {
+        *neutral_since = None;
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn link_loop<T: std::io::Read + std::io::Write>(
     shared: &Arc<Shared>,
@@ -474,6 +530,7 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
     crate::sync::lock(&shared.controls).dry = true;
     let mut parser = crsf::Parser::new();
     let mut land_hold = false;
+    let mut neutral_since: Option<Instant> = None;
 
     let mut next_send = Instant::now();
 
@@ -522,23 +579,60 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
             }
         }
 
-        // --- Comandos pendientes (aterrizar = gas abajo hasta tocar).
-        let actions: Vec<crate::drivers::neo::Action> = {
-            let mut c = crate::sync::lock(&shared.controls);
-            std::mem::take(&mut c.pending)
-        };
-        for a in actions {
-            if let crate::drivers::neo::Action::Land = a {
-                land_hold = true;
-                log.info("[crsf] LAND: gas abajo hasta que el modelo aterrice");
-            }
-        }
-
         let fresh_stats = stats
             .filter(|(t, _)| now.duration_since(*t) <= LINK_LOST)
             .map(|(_, st)| st);
         let fresh_fc = telemetry.recent(now);
         let confirmed = fresh_fc && fresh_stats.is_some_and(|st| st.uplink_lq > 0);
+
+        // --- Comandos pendientes (aterrizar = gas abajo hasta tocar).
+        // L/F exigen control armado, Stage::Live, gas mínimo y ejes centrados;
+        // CRSF no tiene bit de motor y nunca consulta motors_running().
+        let actions: Vec<crate::drivers::neo::Action> = {
+            let mut c = crate::sync::lock(&shared.controls);
+            std::mem::take(&mut c.pending)
+        };
+        let (dry, mode, invert) = {
+            let c = crate::sync::lock(&shared.controls);
+            (c.dry, c.control_mode, c.invert[0])
+        };
+        let live_stage = crate::sync::lock(&shared.snapshot).stage == Stage::Live;
+        for a in actions {
+            if matches!(
+                a,
+                crate::drivers::neo::Action::Land | crate::drivers::neo::Action::ForceLand
+            ) {
+                let pad = shared.gamepad.read_full();
+                let allowed = !dry
+                    && live_stage
+                    && confirmed
+                    && pad.is_some_and(|p| land_ready(&p, mode == 1, invert));
+                if allowed {
+                    land_hold = true;
+                    log.info("[crsf] LAND: gas abajo hasta que el modelo aterrice");
+                } else {
+                    log.info(
+                        "[crsf] LAND ignorado: requiere control armado, enlace Live, gas mínimo y ejes centrados",
+                    );
+                }
+            }
+        }
+        let pad_now = shared.gamepad.read_full();
+        let was_hold = land_hold;
+        update_land_hold(
+            &mut land_hold,
+            &mut neutral_since,
+            dry,
+            pad_now.as_ref(),
+            now,
+        );
+        if was_hold && !land_hold {
+            log.info(if dry {
+                "[crsf] LAND cancelado: control desarmado"
+            } else {
+                "[crsf] LAND cancelado: neutro confirmado 0,25 s"
+            });
+        }
         // --- TX: canales a 100 Hz.
         if now >= next_send {
             next_send = now + Duration::from_millis(SEND_INTERVAL_MS);
@@ -546,6 +640,10 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
                 break;
             }
             let ch = build_channels(shared, arm_channel, land_hold, confirmed, &mut active_slot);
+            if active_slot.is_none() {
+                land_hold = false;
+                neutral_since = None;
+            }
             let payload = crsf::encode_channels(&ch);
             let frame = crsf::frame(crsf::TYPE_CHANNELS, &payload);
             let written = port.write_all(&frame);
@@ -658,6 +756,8 @@ fn ingest(shared: &Arc<Shared>, pkt: &crsf::Packet) -> bool {
             osd.lon = lon;
             osd.sats = sats;
             osd.height_m = alt;
+            osd.height_ref = crate::flight::AltitudeReference::Unknown;
+            osd.amsl_m = None;
         }
         _ => return false,
     }
@@ -708,6 +808,8 @@ impl TelemetryAge {
                 osd.lat = 0.0;
                 osd.lon = 0.0;
                 osd.height_m = 0.0;
+                osd.height_ref = crate::flight::AltitudeReference::Unknown;
+                osd.amsl_m = None;
                 osd.sats = 0;
             }
             if attitude.is_none() {
@@ -728,7 +830,9 @@ fn publish_crsf(
     last_rx: Option<Instant>,
     (stats, telemetry): (Option<crsf::LinkStats>, &TelemetryAge),
 ) {
+    let input_source = crate::sync::lock(&shared.controls).input_source;
     let mut s = crate::sync::lock(&shared.snapshot);
+    s.input_source = input_source;
     telemetry.expire(&mut s, now);
     s.link_health = None;
     if s.stage == Stage::Error {
@@ -778,6 +882,13 @@ fn publish_crsf(
         s.stage = Stage::Connecting;
         s.status_text = "CRSF: esperando tramas del módulo".into();
     }
+    let (dry, mode, invert) = {
+        let c = crate::sync::lock(&shared.controls);
+        (c.dry, c.control_mode, c.invert[0])
+    };
+    let pad = shared.gamepad.read_full();
+    s.land_ready =
+        !dry && s.stage == Stage::Live && pad.is_some_and(|p| land_ready(&p, mode == 1, invert));
 }
 
 #[cfg(test)]
@@ -890,11 +1001,9 @@ mod tests {
         s.shared.controls.lock().unwrap().dry = true;
         s.set_control_profile(0.2, [false; 4], other, 0.1);
         assert_eq!(mode(&s), other);
+        // SEGURO/desarmado y sin mando listo: L/F no encolan nada.
         s.request_force_land();
-        assert!(matches!(
-            s.shared.controls.lock().unwrap().pending[..],
-            [crate::drivers::neo::Action::Land]
-        ));
+        assert!(s.shared.controls.lock().unwrap().pending.is_empty());
     }
 
     #[test]
@@ -987,5 +1096,115 @@ mod tests {
             let mid = apply_expo(0.5, e);
             assert!(mid > 0.0 && mid < 1.0, "expo {e} → {mid}");
         }
+    }
+
+    fn session_with_pad(pad: Arc<SimPad>) -> CrsfSession {
+        let log = Arc::new(LogSink::new(&std::env::temp_dir()));
+        let mut cfg = SessionConfig::new(log, pad);
+        cfg.method = "crsf".into();
+        CrsfSession::new("COM_TEST".into(), crsf::BAUD_DEFAULT, 4, cfg)
+    }
+
+    fn centered_pad() -> crate::sticks::GamepadReading {
+        crate::sticks::GamepadReading {
+            lx: 0.0,
+            ly: -1.0,
+            rx: 0.0,
+            ry: 0.0,
+            lt: 0.0,
+            rt: 0.0,
+            buttons: 0,
+            packet: 1,
+            slot: Some(0),
+        }
+    }
+
+    #[test]
+    fn crsf_landing_requires_armed_live_ready_pad_and_never_motors_running() {
+        let pad = Arc::new(SimPad(std::sync::Mutex::new(centered_pad())));
+        let s = session_with_pad(pad.clone());
+        // Connecting with control armed: L/F must not queue or transmit.
+        s.set_dry(false);
+        s.request_land();
+        s.request_force_land();
+        assert!(s.shared.controls.lock().unwrap().pending.is_empty());
+
+        // Live + armed + gas min + centered, without any OSD motor bit: allowed.
+        s.shared.snapshot.lock().unwrap().stage = Stage::Live;
+        assert!(s.shared.snapshot.lock().unwrap().osd.is_none());
+        s.request_land();
+        assert!(matches!(
+            s.shared.controls.lock().unwrap().pending[..],
+            [crate::drivers::neo::Action::Land]
+        ));
+        s.shared.controls.lock().unwrap().pending.clear();
+
+        // Gas fuera de mínimo o ejes descentrados: blocked.
+        pad.0.lock().unwrap().ly = 0.0;
+        s.request_land();
+        assert!(s.shared.controls.lock().unwrap().pending.is_empty());
+        pad.0.lock().unwrap().ly = -1.0;
+        pad.0.lock().unwrap().rx = 0.3;
+        s.request_force_land();
+        assert!(s.shared.controls.lock().unwrap().pending.is_empty());
+        pad.0.lock().unwrap().rx = 0.0;
+
+        // SEGURO (desarmado): blocked.
+        s.set_dry(true);
+        s.request_land();
+        assert!(s.shared.controls.lock().unwrap().pending.is_empty());
+    }
+
+    #[test]
+    fn crsf_gps_altitude_is_never_assumed_to_be_amsl_or_relative() {
+        let s = session();
+        assert!(ingest(
+            &s.shared,
+            &crsf::Packet {
+                ftype: crsf::TYPE_GPS,
+                payload: vec![2; 15],
+            }
+        ));
+        let snap = s.shared.snapshot.lock().unwrap().clone();
+        assert_eq!(
+            snap.osd.unwrap().height_ref,
+            crate::flight::AltitudeReference::Unknown
+        );
+    }
+
+    #[test]
+    fn crsf_land_hold_cancels_on_disarm_or_025s_neutral_only() {
+        let t0 = Instant::now();
+        let mut active = true;
+        let mut since = None;
+        let pad_min = centered_pad();
+        update_land_hold(&mut active, &mut since, true, Some(&pad_min), t0);
+        assert!(!active, "desarmar cancela land_hold");
+        assert!(since.is_none());
+
+        let mut active = true;
+        let mut since = None;
+        update_land_hold(&mut active, &mut since, false, Some(&pad_min), t0);
+        assert!(active, "gas mínimo no es neutro");
+        let centered = crate::sticks::GamepadReading { ly: 0.0, ..pad_min };
+        update_land_hold(&mut active, &mut since, false, Some(&centered), t0);
+        assert!(active);
+        update_land_hold(
+            &mut active,
+            &mut since,
+            false,
+            Some(&centered),
+            t0 + Duration::from_millis(249),
+        );
+        assert!(active, "0,25 s aún no confirmados");
+        update_land_hold(
+            &mut active,
+            &mut since,
+            false,
+            Some(&centered),
+            t0 + Duration::from_millis(250),
+        );
+        assert!(!active, "neutro 0,25 s cancela land_hold");
+        assert!(since.is_none());
     }
 }

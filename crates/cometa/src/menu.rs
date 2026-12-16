@@ -3266,6 +3266,54 @@ fn stick_labels(mode: u8, method: &str) -> (&'static str, &'static str) {
 
 fn pad(app: &mut CometaApp, ui: &mut Ui) {
     heading(ui, "Mando", "Conexión y asignación de botones");
+    let current = app.settings.input_source;
+    let blocked = app.input_switch_block();
+    let hint = blocked.clone().unwrap_or_default();
+    widgets::section(ui, "Fuente de control", |ui| {
+        ui.label(
+            egui::RichText::new(crate::i18n::t(
+                "Se cambia solo en tierra, con SEGURO activo y 0,25 s de neutro. \
+                 Con Teclado, Y/B/Vista del mando no despegan ni aterrizan.",
+            ))
+            .font(proportional(FONT_LABEL))
+            .color(MUT),
+        );
+        let enabled = !app.is_elrs() && blocked.is_none();
+        let width = ((ui.available_width() - 6.) * 0.5).max(90.);
+        let options = [
+            (
+                "MANDO".to_string(),
+                cometa_core::settings::InputSource::Gamepad,
+            ),
+            (
+                "TECLADO".to_string(),
+                cometa_core::settings::InputSource::Keyboard,
+            ),
+        ];
+        let picked = ui
+            .add_enabled_ui(enabled, |ui| {
+                widgets::segmented_sized(ui, &options, current, width, TOUCH_MIN)
+            })
+            .inner;
+        if let Some(source) = picked.filter(|source| *source != current) {
+            app.set_input_source(source);
+        }
+        ui.label(
+            egui::RichText::new(crate::i18n::text(format!(
+                "Activa ahora: {}",
+                current.label_es()
+            )))
+            .font(crate::theme::mono(FONT_LABEL))
+            .color(if app.is_elrs() { MUT } else { TXT }),
+        );
+        if !enabled && !hint.is_empty() {
+            ui.label(
+                egui::RichText::new(crate::i18n::text(hint))
+                    .font(proportional(FONT_LABEL))
+                    .color(AMB),
+            );
+        }
+    });
     let reading = app.pad_reading;
     let slot = reading.and_then(|p| p.slot);
     let other_slots: Vec<u8> = app

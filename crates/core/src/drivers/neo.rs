@@ -25,7 +25,7 @@ use crate::flight::*;
 use crate::link_health::LinkHealth;
 use crate::logbuf::{level_from_msg, Level, LogBuffer, LogFile};
 use crate::media::{self, Chunk, MediaFile};
-use crate::settings::Settings;
+use crate::settings::{InputSource, Settings};
 use crate::sticks::{
     neutral_culprit, GamepadProvider, GamepadReading, XINPUT_B, XINPUT_BACK, XINPUT_DPAD_DOWN,
     XINPUT_DPAD_LEFT, XINPUT_DPAD_RIGHT, XINPUT_DPAD_UP, XINPUT_START, XINPUT_Y,
@@ -142,6 +142,10 @@ pub struct Snapshot {
     pub serial_hex: String,
     pub authority: Option<LinkState>,
     pub dry: bool,
+    /// True when the driver's landing action is allowed by live telemetry.
+    pub land_ready: bool,
+    /// Selected source, published so the cockpit and F3 can show it.
+    pub input_source: InputSource,
     pub awaiting_neutral: bool,
     pub neutral_culprit: String,
     pub landing_active: bool,
@@ -205,6 +209,8 @@ impl Default for Snapshot {
             serial_hex: String::new(),
             authority: None,
             dry: false,
+            land_ready: false,
+            input_source: InputSource::default(),
             awaiting_neutral: false,
             neutral_culprit: String::new(),
             landing_active: false,
@@ -349,6 +355,8 @@ pub struct Controls {
     pub gps_stable_s: f64,
     /// Habilita la opción sin GPS. El consentimiento viaja en cada orden.
     pub allow_no_gps_flight: bool,
+    /// Explicit pilot input source. The engine never switches it by itself.
+    pub input_source: InputSource,
     /// La UI tiene un diálogo de confirmación o el menú abierto: las acciones
     /// de vuelo del mando (Y/B/Vista) no deben dispararse «detrás» del modal.
     pub ui_modal: bool,
@@ -559,6 +567,15 @@ impl Keyboard {
         }
     }
 
+    /// Keep the current keys from moving the aircraft until released.
+    pub fn arm_release(&self) {
+        let axes = crate::sync::lock(&self.axes);
+        let mut meta = crate::sync::lock(&self.meta);
+        if meta.held || *axes != [0.; 5] {
+            meta.await_release = true;
+        }
+    }
+
     /// Raw access without a timestamp (tests set fixed axes this way).
     pub fn lock(&self) -> std::sync::LockResult<std::sync::MutexGuard<'_, [f64; 5]>> {
         self.axes.lock()
@@ -631,6 +648,7 @@ impl Session {
             gps_takeoff_min: s.gps_takeoff_min,
             gps_stable_s: s.gps_stable_s,
             allow_no_gps_flight: s.allow_no_gps_flight,
+            input_source: s.input_source,
             ui_modal: false,
             pending: Vec::new(),
             csv_request: None,
@@ -901,7 +919,7 @@ impl Session {
             return Some("Enlace degradado: espera a que se estabilice".into());
         }
         if let Some(epoch) = permit.keyboard_epoch {
-            if snap.pad_connected
+            if snap.input_source != InputSource::Keyboard
                 || c.ui_modal
                 || crate::logbuf::MAIN_PANICKED.load(Ordering::Relaxed)
                 || !matches!(snap.method.as_str(), "ble" | "wifi" | "udp")
@@ -951,37 +969,33 @@ impl Session {
         true
     }
 
-    /// Aterrizaje seguro por throttle mínimo sostenido. Sin exigir neutral ni control_ready;
-    /// en SEGURO, solo con OSD positivo de motores en marcha.
+    /// Aterrizaje seguro por throttle mínimo sostenido. Sin exigir neutral ni
+    /// control_ready, pero sí OSD positivo de motores; SEGURO no lo impide.
     pub fn request_land(&self) {
-        let dry = crate::sync::lock(&self.shared.controls).dry;
-        if let Some(why) = Session::land_refusal(dry, self.snapshot().motors_running()) {
+        if let Some(why) = Session::land_refusal(self.snapshot().motors_running()) {
             self.set_status(why);
             self.shared
                 .log
-                .info("[vuelo] aterrizaje bloqueado: SEGURO sin motores en marcha en el OSD");
+                .info("[vuelo] aterrizaje bloqueado: el OSD no dice motores en marcha");
             return;
         }
         self.push(Action::Land);
     }
 
-    /// Precondición única de aterrizaje (UI, mando y RTH): el texto que ve el piloto
-    /// no puede divergir entre caminos.
-    fn land_refusal(dry: bool, motors_running: bool) -> Option<&'static str> {
-        (dry && !motors_running)
-            .then_some("Aterrizaje bloqueado: SEGURO activo y el OSD no dice motores en marcha")
+    /// Precondición única de aterrizaje (UI, mando y vídeo): el texto que ve el
+    /// piloto no puede divergir entre caminos. El OSD es la única prueba de que
+    /// hay algo que aterrizar; SEGURO no es un interruptor de descensos.
+    fn land_refusal(motors_running: bool) -> Option<&'static str> {
+        (!motors_running).then_some("Aterrizaje bloqueado: el OSD no dice motores en marcha")
     }
 
     /// Como request_land; FORZAR no está probado en vuelo (C7).
     pub fn request_force_land(&self) {
-        let snap = self.snapshot();
-        if snap.dry && !snap.motors_running() {
-            self.set_status(
-                "Forzar aterrizaje bloqueado: SEGURO y el OSD no dice motores en marcha",
-            );
-            self.shared.log.info(
-                "[vuelo] forzar aterrizaje bloqueado: SEGURO sin motores en marcha en el OSD",
-            );
+        if let Some(why) = Session::land_refusal(self.snapshot().motors_running()) {
+            self.set_status(why.replace("Aterrizaje", "Forzar aterrizaje").as_str());
+            self.shared
+                .log
+                .info("[vuelo] forzar aterrizaje bloqueado: el OSD no dice motores en marcha");
             return;
         }
         let mut c = crate::sync::lock(&self.shared.controls);
@@ -1077,6 +1091,36 @@ impl Session {
     /// Habilita el modo sin GPS. Por sí solo nunca autoriza un despegue.
     pub fn set_allow_no_gps_flight(&self, allow: bool) {
         crate::sync::lock(&self.shared.controls).allow_no_gps_flight = allow;
+    }
+
+    /// Cambia la fuente de mando solo en tierra/SEGURO. La UI ya lo comprueba
+    /// aquí también para que un cambio tardío no sustituya la fuente en vuelo.
+    pub fn set_input_source(&self, source: InputSource) {
+        let snap = self.snapshot();
+        let allowed = {
+            let c = crate::sync::lock(&self.shared.controls);
+            c.dry && !snap.motors_running() && !snap.osd.as_ref().is_some_and(|o| o.in_air)
+        };
+        if !allowed {
+            self.shared
+                .log
+                .info("[mando] cambio de fuente rechazado: requiere SEGURO y motores parados");
+            return;
+        }
+        let changed = {
+            let mut c = crate::sync::lock(&self.shared.controls);
+            let changed = c.input_source != source;
+            c.input_source = source;
+            if changed {
+                self.shared.keyboard.arm_release();
+            }
+            changed
+        };
+        if changed {
+            self.shared
+                .log
+                .info(&format!("[mando] fuente de control: {}", source.label_es()));
+        }
     }
 
     /// La UI tiene un diálogo o el menú abierto: el mando no debe ejecutar
@@ -1262,6 +1306,10 @@ impl crate::driver::DriverSession for Session {
         Session::set_allow_no_gps_flight(self, allow)
     }
 
+    fn set_input_source(&self, source: InputSource) {
+        Session::set_input_source(self, source)
+    }
+
     fn set_control_profile(&self, expo: f64, invert: [bool; 4], mode: u8, deadzone: f64) {
         Session::set_control_profile(self, expo, invert, mode, deadzone)
     }
@@ -1422,7 +1470,7 @@ struct State {
     /// Último 0x03/0x2a enviado (takeoff/forceland/gohome): el ACK del FC no
     /// ecoa el action, así que el handler de respuesta solo cuenta como
     /// confirmación si el código coincide con el pending y llega pronto.
-    funcctrl_pending: Option<u8>,
+    funcctrl_pending: Option<(u8, u16, Instant)>,
     dseq: u16,
     wdseq: u32,
     sub_ctr: u8,
@@ -1435,6 +1483,8 @@ struct State {
     flew_this_session: bool,
     landing_deadline: Option<Instant>,
     landing_saw_motors: bool,
+    landing_motor_off_since: Option<Instant>,
+    landing_timeout_warned: bool,
     batt_cancel_soc: Option<u8>,
     geo_cancelled: bool,
     geo_last_dist: Option<f64>,
@@ -1538,6 +1588,8 @@ impl State {
             flew_this_session: false,
             landing_deadline: None,
             landing_saw_motors: false,
+            landing_motor_off_since: None,
+            landing_timeout_warned: false,
             batt_cancel_soc: None,
             geo_cancelled: false,
             geo_last_dist: None,
@@ -1967,11 +2019,20 @@ impl Engine {
             // action, pero el FC responde al último comando dentro de ~100 ms:
             // registrar el pending y el dseq del envío; el ACK solo cuenta si
             // llega en esa ventanita.
+            const FUNCCTRL_ACK_WINDOW: Duration = Duration::from_millis(150);
+            let now = Instant::now();
             let pending = self.st.funcctrl_pending;
-            self.st.funcctrl_pending = None;
-            let ok_for_takeoff = matches!(pending, Some(AUTO_FLY)) && code == 0x00;
+            let matching = pending.filter(|(action, seq, _)| *action == AUTO_FLY && f.seq == *seq);
+            let fresh = matching
+                .is_some_and(|(_, _, at)| now.saturating_duration_since(at) <= FUNCCTRL_ACK_WINDOW);
+            if matching.is_some() {
+                // Consume solo el ACK de esta emisión (mismo dseq); uno ajeno
+                // no toca la espera del despegue en curso.
+                self.st.funcctrl_pending = None;
+            }
+            let ok_for_takeoff = matching.is_some() && fresh && code == 0x00;
             self.st.fc_ack = if ok_for_takeoff {
-                Some((code, Instant::now()))
+                Some((code, now))
             } else {
                 self.st.fc_ack
             };
@@ -1983,11 +2044,9 @@ impl Engine {
             // Si el FC rechaza el AUTO_FLY, el piloto tiene que verlo: antes
             // solo quedaba en el log y a los 4 s se diagnosticaba «FC sin
             // respuesta», que ocultaba la causa real.
-            if matches!(pending, Some(AUTO_FLY)) && code != 0x00 {
+            if matching.is_some() && fresh && code != 0x00 {
                 // Un rechazo es una DECISIÓN del dron, no un paquete perdido:
-                // se corta aquí y no se reintenta. Antes solo se cerraba la
-                // ventana y el reintento siguiente la reabría: 11 AUTO_FLY
-                // seguidos contra un FC que decía que no.
+                // se corta aquí y no se reintenta.
                 self.st.takeoff_permit = None;
                 self.st.takeoff_refused = true;
                 let why = takeoff_reject_reason(code);
@@ -2000,8 +2059,10 @@ impl Engine {
             }
             self.log(&format!(
                 "[fc] respuesta 0x03/0x2a = 0x{code:02x} ({meaning}){}",
-                if pending.is_none() {
-                    " (sin pending)"
+                if matching.is_none() {
+                    " (sin pending o seq ajeno)"
+                } else if !fresh {
+                    " (tardío: >150 ms)"
                 } else {
                     ""
                 }
@@ -2736,11 +2797,10 @@ impl Engine {
         }
         self.st.prev_dry = dry;
         if dry {
-            // SEGURO con motores en marcha no corta un aterrizaje en curso (decisión 2, opción b).
-            let keep = self.motors_running();
-            if !keep {
-                self.st.landing_active = false;
-            }
+            // SEGURO no es un interruptor de descensos: un aterrizaje ya armado
+            // sigue hasta que el OSD confirme 2 s de motores parados o el piloto
+            // lo cancele con gas. SEGURO solo retira los sticks de piloto.
+            let keep = self.motors_running() || self.st.landing_active;
             self.st.takeoff_permit = None;
             self.st.awaiting_neutral = false;
             self.reset_back_hold();
@@ -2891,17 +2951,25 @@ impl Engine {
         if crate::logbuf::MAIN_PANICKED.load(Ordering::Relaxed) {
             return (NEUTRAL_STICKS, 0.0); // the UI died: never leave a held stick as the last word
         }
+        let source = {
+            let c = crate::sync::lock(&self.sh.controls);
+            c.input_source
+        };
         let pad: Option<GamepadReading> = self.sh.gamepad.read_full();
         let slot = pad.as_ref().and_then(|p| p.slot);
         if pad.is_some() && (!self.st.pad_connected || slot != self.st.pad_slot) {
-            self.arm_after_neutral();
+            if source == InputSource::Gamepad {
+                self.arm_after_neutral();
+            }
             self.st.prev_buttons = pad.as_ref().map(|p| p.buttons).unwrap_or(0);
         }
         if pad.is_some() != self.st.pad_connected {
             self.log(if pad.is_some() {
                 "[mando] conectado (XInput)"
+            } else if source == InputSource::Keyboard {
+                "[mando] mando desconectado; la fuente sigue siendo Teclado"
             } else {
-                "[mando] desconectado: sticks a neutro (teclado como respaldo)"
+                "[mando] desconectado: sticks a neutro (sin cambio de fuente; elige Teclado en F5)"
             });
         }
         self.st.pad_connected = pad.is_some();
@@ -2914,19 +2982,24 @@ impl Engine {
             self.st.osd.as_ref(),
             self.st.osd_at.map(|t| t.elapsed().as_secs_f64()),
         );
-        let k = self
-            .sh
-            .keyboard
-            .sample_neo(&mut self.st.control_tx, pad.is_some() || !ready);
-        let (mut lx, mut ly, mut rx, mut ry, mut gimbal_v) = match &pad {
-            Some(p) => {
-                // La rueda (R3) tiene prioridad si se está moviendo: es el gesto
-                // natural para el gimbal y así no compite con los gatillos.
-                let wheel = p.gimbal_wheel();
-                let axis = if wheel != 0.0 { wheel } else { p.gimbal_axis() };
-                (p.lx, p.ly, p.rx, p.ry, axis)
-            }
-            None => (k[0], k[1], k[2], k[3], k[4]),
+        // Keyboard is only read when explicitly selected; a connected idle pad
+        // never inhibits it, and a missing pad never falls back to the keyboard.
+        let k = self.sh.keyboard.sample_neo(
+            &mut self.st.control_tx,
+            source != InputSource::Keyboard || !ready,
+        );
+        let (mut lx, mut ly, mut rx, mut ry, mut gimbal_v) = match source {
+            InputSource::Gamepad => match &pad {
+                Some(p) => {
+                    // La rueda (R3) tiene prioridad si se está moviendo: es el gesto
+                    // natural para el gimbal y así no compite con los gatillos.
+                    let wheel = p.gimbal_wheel();
+                    let axis = if wheel != 0.0 { wheel } else { p.gimbal_axis() };
+                    (p.lx, p.ly, p.rx, p.ry, axis)
+                }
+                None => (0.0, 0.0, 0.0, 0.0, 0.0),
+            },
+            InputSource::Keyboard => (k[0], k[1], k[2], k[3], k[4]),
         };
         let raw_axes = [lx, ly, rx, ry];
         let raw_gimbal = gimbal_v;
@@ -2968,8 +3041,9 @@ impl Engine {
             gimbal_v = 0.0;
         }
 
-        // Flancos de botones solo tras abrir la puerta de neutral.
-        if let Some(p) = &pad {
+        // Flancos de botones solo tras abrir la puerta de neutral y con Mando
+        // elegido: con Teclado, Y/B/Vista no despegan ni aterrizan.
+        if let Some(p) = pad.as_ref().filter(|_| source == InputSource::Gamepad) {
             if !blocked {
                 let pressed = p.buttons & !self.st.prev_buttons;
                 self.st.prev_buttons = p.buttons;
@@ -3022,14 +3096,10 @@ impl Engine {
             self.reset_back_hold();
         }
 
-        // Failsafe de enlace: dron callado > 8 s -> descenso automático por throttle mínimo.
+        // Failsafe de enlace: dron callado > 8 s -> descenso automático por
+        // throttle mínimo. Exige OSD positivo de motores (también en SEGURO):
+        // un OSD ausente no inventa un descenso ni lo cancela una vez armado.
         let now = Instant::now();
-        let grounded = self
-            .st
-            .osd
-            .as_ref()
-            .map(|o| !o.motors_running())
-            .unwrap_or(false);
         let (dry, landing_active, expo, deadzone, invert, control_mode, gain, batt_land_soc) = {
             let c = crate::sync::lock(&self.sh.controls);
             (
@@ -3049,32 +3119,30 @@ impl Engine {
         };
         self.st.control_tx.pad_active = pad.is_some()
             && (raw_axes.iter().any(|v| v.abs() > deadzone) || raw_gimbal.abs() >= 0.08);
-        if !dry
-            && !landing_active
-            && !grounded
+        if !landing_active
+            && self.motors_running()
             && self
                 .link
                 .last_rx_at
                 .map(|t| now.duration_since(t).as_secs_f64() > 8.0)
                 .unwrap_or(false)
         {
-            self.st.landing_active = true;
-            self.st.landing_deadline = Some(now + Duration::from_secs_f64(LAND_MAX_SECS));
-            self.st.landing_saw_motors = self.st.osd.as_ref().map(|o| o.motor_on).unwrap_or(false);
+            self.enter_landing(now);
             self.log("[failsafe] enlace perdido > 8 s: descenso automático por throttle mínimo");
         }
 
-        // Aterrizaje seguro Neo 1: throttle = CH_MIN sostenido. Se evalúa también en SEGURO
-        // con motores parados (termina al tocar suelo); el gas mínimo solo sale armado o
-        // con motores en marcha según el OSD (opción b).
+        // Aterrizaje seguro Neo 1: throttle = CH_MIN sostenido. SEGURO no lo
+        // envía al piloto pero tampoco cancela un descenso ya armado. Solo lo
+        // terminan 2 s de OSD positivo con motores parados o, armado, gas arriba.
         if self.st.landing_active {
             // Gas efectivo: en Modo 1 va en el stick derecho y puede estar invertido.
             let mut thr = if control_mode == 1 { ry } else { ly };
             if invert[0] {
                 thr = -thr;
             }
-            if thr > 0.25 {
+            if !dry && thr > 0.25 {
                 self.st.landing_active = false;
+                self.st.landing_motor_off_since = None;
                 let soc = self.st.batt.map(|b| b.soc);
                 if let Some(soc) = soc {
                     if soc <= batt_land_soc {
@@ -3086,31 +3154,38 @@ impl Engine {
                 self.log("[vuelo] descenso cancelado por el piloto (throttle arriba)");
             } else {
                 if let Some(osd) = &self.st.osd {
-                    if osd.motor_on {
+                    if osd.motors_running() {
                         self.st.landing_saw_motors = true;
+                        self.st.landing_motor_off_since = None;
                     } else if self.st.landing_saw_motors {
-                        self.st.landing_active = false;
-                        self.log("[vuelo] aterrizaje completado (motores apagados)");
+                        let since = *self.st.landing_motor_off_since.get_or_insert(now);
+                        if now.saturating_duration_since(since) >= Duration::from_secs(2) {
+                            self.st.landing_active = false;
+                            self.st.landing_motor_off_since = None;
+                            self.log("[vuelo] aterrizaje completado (2 s con motores apagados)");
+                        }
                     }
+                } else {
+                    // Un OSD ausente no cancela un descenso ya armado.
+                    self.st.landing_motor_off_since = None;
                 }
-                if self
-                    .st
-                    .landing_deadline
-                    .map(|d| Instant::now() >= d)
-                    .unwrap_or(false)
+                if self.st.landing_deadline.is_some_and(|d| now >= d)
+                    && !self.st.landing_timeout_warned
                 {
-                    self.st.landing_active = false;
-                    if self.st.osd.as_ref().map(|o| o.motor_on).unwrap_or(false) {
-                        self.st.descent_timeout_at = Some(Instant::now());
+                    self.st.landing_timeout_warned = true;
+                    if self.st.osd.as_ref().is_some_and(|o| o.motors_running()) {
+                        self.st.descent_timeout_at = Some(now);
                         self.st.status_text =
                             "Descenso sin terminar en 15 s con motores en marcha: baja a mano"
                                 .into();
-                        self.log("[vuelo] fin de ventana de descenso (15 s) con motores en marcha");
+                        self.log(
+                            "[vuelo] 15 s de descenso con motores en marcha: sigue el descenso",
+                        );
                     } else {
-                        self.log("[vuelo] fin de ventana de descenso (15 s)");
+                        self.log("[vuelo] 15 s de descenso sin OSD que confirme motores parados");
                     }
                 }
-                if self.st.landing_active && (!dry || self.motors_running()) {
+                if self.st.landing_active {
                     return (THROTTLE_MIN_STICKS, gimbal_v);
                 }
             }
@@ -3182,11 +3257,18 @@ impl Engine {
         self.st.takeoff_tries = 0;
     }
 
+    fn enter_landing(&mut self, now: Instant) {
+        self.st.landing_active = true;
+        self.st.landing_deadline = Some(now + Duration::from_secs_f64(LAND_MAX_SECS));
+        self.st.landing_saw_motors = self.st.osd.as_ref().is_some_and(|o| o.motor_on);
+        self.st.landing_motor_off_since = None;
+        self.st.landing_timeout_warned = false;
+    }
+
     fn request_land_internal(&mut self) {
-        let dry = crate::sync::lock(&self.sh.controls).dry;
-        if let Some(why) = Session::land_refusal(dry, self.motors_running()) {
+        if let Some(why) = Session::land_refusal(self.motors_running()) {
             self.st.status_text = why.into();
-            self.log("[vuelo] aterrizaje bloqueado: SEGURO sin motores en marcha en el OSD");
+            self.log("[vuelo] aterrizaje bloqueado: el OSD no dice motores en marcha");
             return;
         }
         self.st.takeoff_permit = None;
@@ -3229,19 +3311,14 @@ impl Engine {
                     self.log("[vuelo] → RTH (0x03/0x2a:06)");
                 }
                 Action::Land | Action::ForceLand => {
-                    let dry = crate::sync::lock(&self.sh.controls).dry;
-                    // Misma precondición que la orden: si SEGURO cambió entre pedirla y
-                    // ejecutarla, se descarta con el mismo texto que vería el piloto.
-                    if Session::land_refusal(dry, self.motors_running()).is_some() {
-                        self.log(
-                            "[vuelo] aterrizaje descartado: SEGURO activado antes de ejecutarlo",
-                        );
+                    // Misma precondición que la orden: si el OSD dejó de decir
+                    // motores en marcha antes de ejecutarla, se descarta. SEGURO
+                    // no impide un descenso con motores positivos en el OSD.
+                    if Session::land_refusal(self.motors_running()).is_some() {
+                        self.log("[vuelo] aterrizaje descartado: el OSD no dice motores en marcha");
                         continue;
                     }
-                    self.st.landing_active = true;
-                    self.st.landing_deadline = Some(now + Duration::from_secs_f64(LAND_MAX_SECS));
-                    self.st.landing_saw_motors =
-                        self.st.osd.as_ref().map(|o| o.motor_on).unwrap_or(false);
+                    self.enter_landing(now);
                     self.st.takeoff_permit = None;
                     self.st.pilot_descent_at = Some(now);
                     if matches!(act, Action::ForceLand) {
@@ -3393,7 +3470,7 @@ impl Engine {
                 self.st.next_takeoff = Some(now + Duration::from_millis(50));
                 return;
             }
-            self.st.funcctrl_pending = Some(AUTO_FLY);
+            self.st.funcctrl_pending = Some((AUTO_FLY, dseq, Instant::now()));
             self.st.takeoff_tries += 1;
             self.st.next_takeoff = Some(now + Duration::from_secs_f64(TAKEOFF_RETRY_S));
             self.log(if self.st.takeoff_tries == 1 {
@@ -3463,23 +3540,19 @@ impl Engine {
                 self.st.batt_cancel_soc = None; // la cancelación del piloto caduca
             }
         }
-        let (dry, batt_land_soc, geofence_alt_m, geofence_dist_m, geofence_land) = {
+        let (batt_land_soc, geofence_alt_m, geofence_dist_m, geofence_land) = {
             let c = crate::sync::lock(&self.sh.controls);
             (
-                c.dry,
                 c.batt_land_soc,
                 c.geofence_alt_m,
                 c.geofence_dist_m,
                 c.geofence_land,
             )
         };
-        if flying && !dry && !self.st.landing_active && self.st.batt_cancel_soc.is_none() {
+        if flying && !self.st.landing_active && self.st.batt_cancel_soc.is_none() {
             if let Some(soc) = soc {
                 if soc <= batt_land_soc {
-                    self.st.landing_active = true;
-                    self.st.landing_deadline = Some(now + Duration::from_secs_f64(LAND_MAX_SECS));
-                    self.st.landing_saw_motors =
-                        self.st.osd.as_ref().map(|o| o.motor_on).unwrap_or(false);
+                    self.enter_landing(now);
                     self.log(&format!(
                         "[seguridad] batería {soc}% ≤ {batt_land_soc}%: aterrizaje automático"
                     ));
@@ -3520,15 +3593,13 @@ impl Engine {
             self.st.geo_cancelled = false;
         }
         if geofence_land
-            && !dry
+            && flying
             && !self.st.landing_active
             && !self.st.geo_cancelled
             && (alt.map(|a| a > geofence_alt_m * 1.2).unwrap_or(false)
                 || dist.map(|d| d > geofence_dist_m * 1.2).unwrap_or(false))
         {
-            self.st.landing_active = true;
-            self.st.landing_deadline = Some(now + Duration::from_secs_f64(LAND_MAX_SECS));
-            self.st.landing_saw_motors = self.st.osd.as_ref().map(|o| o.motor_on).unwrap_or(false);
+            self.enter_landing(now);
             self.log("[geo] límite superado en un 20%: descenso automático");
         }
 
@@ -4036,6 +4107,9 @@ impl Engine {
             serial_hex: self.st.serial.as_ref().map(|v| hex(v)).unwrap_or_default(),
             authority: self.st.authority,
             dry: c.dry,
+            land_ready: self.st.stage == Stage::Live
+                && self.st.osd.as_ref().is_some_and(|o| o.motors_running()),
+            input_source: c.input_source,
             awaiting_neutral: self.st.awaiting_neutral,
             neutral_culprit: self.st.neutral_culprit.clone(),
             landing_active: self.st.landing_active,
@@ -4234,7 +4308,9 @@ mod tests {
     #[test]
     fn dry_transition_cancels_pending() {
         let s = test_session(false);
-        s.request_land(); // encolado (sin OSD, dry=false)
+        // Sin OSD no se puede pedir aterrizaje; la cola se llena a mano para
+        // probar la limpieza de la transición a SEGURO.
+        s.shared.controls.lock().unwrap().pending.push(Action::Land);
         assert!(!s.shared.controls.lock().unwrap().pending.is_empty());
         s.set_dry(true);
         // La transición la aplica el hilo; sin hilo corriendo, simulamos el efecto:
@@ -4284,6 +4360,7 @@ mod tests {
                 gps_takeoff_min: 12,
                 gps_stable_s: 10.0,
                 allow_no_gps_flight: false,
+                input_source: InputSource::Keyboard,
                 ui_modal: false,
                 pending: Vec::new(),
                 csv_request: None,
@@ -4365,6 +4442,7 @@ mod tests {
                 gps_takeoff_min: 12,
                 gps_stable_s: 10.0,
                 allow_no_gps_flight: false,
+                input_source: InputSource::Keyboard,
                 ui_modal: false,
                 pending: Vec::new(),
                 csv_request: None,
@@ -4481,6 +4559,7 @@ mod safety_tests {
                 gps_takeoff_min: 12,
                 gps_stable_s: 10.0,
                 allow_no_gps_flight: false,
+                input_source: crate::settings::InputSource::Gamepad,
                 ui_modal: false,
                 pending: Vec::new(),
                 csv_request: None,
@@ -4529,8 +4608,14 @@ mod safety_tests {
         st.next_hb = Instant::now() + Duration::from_secs(3600);
         // 11 muestras de 12 sats: racha que supera la ventana de 10 s del gate.
         feed_gps(&mut st, 12, 11, 12);
+        let shared = shared_with(pad.clone());
+        shared.controls.lock().unwrap().input_source = if pad.read_full().is_some() {
+            InputSource::Gamepad
+        } else {
+            InputSource::Keyboard
+        };
         Engine {
-            sh: shared_with(pad),
+            sh: shared,
             stop: Arc::new(AtomicBool::new(false)),
             link: Link::new("127.0.0.1", 9003, Some(0x4444), Some(0x1000), None),
             vs: VideoStream::new(true),
@@ -4565,6 +4650,8 @@ mod safety_tests {
         assert_eq!(eng.compute_controls().0, NEUTRAL_STICKS);
         *pad.0.lock().unwrap() = None;
         assert_eq!(eng.compute_controls().0, NEUTRAL_STICKS);
+        // No automatic fallback: keyboard only drives after an explicit switch.
+        eng.sh.controls.lock().unwrap().input_source = InputSource::Keyboard;
         eng.sh.keyboard.set([0.; 5]);
         eng.sh.keyboard.set(right);
         assert_ne!(eng.compute_controls().0, NEUTRAL_STICKS);
@@ -5208,7 +5295,9 @@ mod safety_tests {
         assert!(!session.request_confirmed_neo_takeoff(true, false));
         assert!(session.request_confirmed_neo_takeoff(true, true));
         assert_eq!(eng.sh.controls.lock().unwrap().pending.len(), 1);
+        // Pad presence does not invalidate Keyboard; an explicit source change does.
         eng.st.pad_connected = true;
+        eng.sh.controls.lock().unwrap().input_source = InputSource::Gamepad;
         eng.process_pending_actions(Instant::now());
         assert!(eng.st.takeoff_permit.is_none());
         assert!(eng.st.takeoff_refusal.contains("prevuelo ha cambiado"));
@@ -5581,6 +5670,7 @@ mod safety_tests {
     fn pad_reconnecting_while_armed_requires_neutral_again() {
         let pad = Arc::new(FakePad(Mutex::new(None)));
         let mut eng = ready_engine(pad.clone());
+        eng.sh.controls.lock().unwrap().input_source = InputSource::Gamepad;
         eng.compute_controls(); // mando desaparecido
         assert!(!eng.st.pad_connected);
         *pad.0.lock().unwrap() = Some(reading(0));
@@ -5723,7 +5813,7 @@ mod safety_tests {
         let mut eng = ready_engine(Arc::new(NullSticks));
         eng.sh.controls.lock().unwrap().dry = true;
         eng.request_land_internal();
-        let blocked = "Aterrizaje bloqueado: SEGURO activo y el OSD no dice motores en marcha";
+        let blocked = "Aterrizaje bloqueado: el OSD no dice motores en marcha";
         assert_eq!(eng.st.status_text, blocked);
         assert!(eng.sh.controls.lock().unwrap().pending.is_empty());
 
@@ -5910,5 +6000,245 @@ mod safety_tests {
         assert_eq!(snap.stage, Stage::Disconnected);
         assert_eq!(snap.authority, Some(LinkState::Granted));
         assert!(!snap.serial_hex.is_empty());
+    }
+
+    #[test]
+    fn explicit_keyboard_wins_over_present_idle_pad_and_blocks_pad_buttons() {
+        let pad = Arc::new(FakePad(Mutex::new(Some(reading(XINPUT_Y)))));
+        let mut eng = ready_engine(pad.clone());
+        eng.st.pad_slot = Some(0);
+        eng.sh.controls.lock().unwrap().input_source = InputSource::Keyboard;
+        // Y pressed on the pad must not queue a takeoff when Teclado is chosen.
+        eng.compute_controls();
+        assert!(eng.st.takeoff_permit.is_none());
+        assert!(eng.sh.controls.lock().unwrap().pending.is_empty());
+        // Idle pad does not inhibit WASD/arrow right (roll in Mode 2).
+        *pad.0.lock().unwrap() = Some(reading(0));
+        eng.sh.keyboard.set([0.0, 0.0, 1.0, 0.0, 0.0]);
+        let chans = eng.compute_controls().0;
+        assert!(
+            chans[0] > CH_CENTER,
+            "roll keyboard debe salir con mando quieto"
+        );
+        // With Mando selected instead, keyboard is ignored and a missing pad gives neutral.
+        eng.sh.controls.lock().unwrap().input_source = InputSource::Gamepad;
+        *pad.0.lock().unwrap() = Some(reading(0));
+        assert_eq!(eng.compute_controls().0, NEUTRAL_STICKS);
+        *pad.0.lock().unwrap() = None;
+        assert_eq!(eng.compute_controls().0, NEUTRAL_STICKS);
+    }
+
+    fn funcctrl_ack(seq: u16, code: u8) -> DumlPacket {
+        let mut p = DumlPacket::new(0x02, 0xE9, seq, 0x80, 0x03, 0x2A, [code]);
+        p.version = 1;
+        p
+    }
+
+    #[test]
+    fn takeoff_ack_requires_matching_seq_pending_auto_fly_code_zero_and_window() {
+        // Matching fresh ACK 0 -> accepted.
+        let mut eng = ready_engine(Arc::new(NullSticks));
+        eng.st.funcctrl_pending = Some((AUTO_FLY, 0x1234, Instant::now()));
+        eng.on_duml_frame(&funcctrl_ack(0x1234, 0));
+        assert!(eng.st.fc_ack.is_some());
+        assert!(eng.st.funcctrl_pending.is_none());
+
+        // Foreign seq -> ignored, pending untouched, no ACK.
+        let mut eng = ready_engine(Arc::new(NullSticks));
+        eng.st.funcctrl_pending = Some((AUTO_FLY, 0x1234, Instant::now()));
+        eng.on_duml_frame(&funcctrl_ack(0x9999, 0));
+        assert!(eng.st.fc_ack.is_none());
+        assert!(eng.st.funcctrl_pending.is_some());
+
+        // Matching seq but late (>150 ms) -> does not close takeoff.
+        let mut eng = ready_engine(Arc::new(NullSticks));
+        eng.st.funcctrl_pending = Some((
+            AUTO_FLY,
+            0x1234,
+            Instant::now() - Duration::from_millis(200),
+        ));
+        eng.on_duml_frame(&funcctrl_ack(0x1234, 0));
+        assert!(eng.st.fc_ack.is_none());
+        assert!(!eng.st.takeoff_refused);
+
+        // Matching fresh rejection still stops retries and explains the code.
+        let mut eng = ready_engine(Arc::new(NullSticks));
+        eng.st.takeoff_permit = Some(TakeoffPermit::from_pad());
+        eng.st.funcctrl_pending = Some((AUTO_FLY, 0x1234, Instant::now()));
+        eng.on_duml_frame(&funcctrl_ack(0x1234, 0x24));
+        assert!(eng.st.takeoff_permit.is_none());
+        assert!(eng.st.takeoff_refused);
+        assert!(eng.st.takeoff_refusal.contains("0x24"));
+    }
+
+    #[test]
+    fn seguro_keeps_armed_descent_and_osd_gap_does_not_cancel_it() {
+        let mut eng = ready_engine(Arc::new(NullSticks));
+        eng.sh.controls.lock().unwrap().dry = true;
+        eng.st.osd = Some(osd_with(true, 100, 12));
+        eng.enter_landing(Instant::now());
+        eng.st.landing_saw_motors = true;
+        let (chans, _) = eng.compute_controls();
+        assert_eq!(chans, THROTTLE_MIN_STICKS, "SEGURO no cancela el descenso");
+        // Gas arriba no cancela mientras SEGURO siga activo.
+        *eng.sh.keyboard.lock().unwrap() = [0.0, 1.0, 0.0, 0.0, 0.0];
+        assert_eq!(eng.compute_controls().0, THROTTLE_MIN_STICKS);
+        assert!(eng.st.landing_active);
+        // Un OSD ausente tampoco lo cancela.
+        eng.st.osd = None;
+        assert_eq!(eng.compute_controls().0, THROTTLE_MIN_STICKS);
+        assert!(eng.st.landing_active);
+        // Solo 2 s de OSD positivo con motores parados lo terminan.
+        eng.st.osd = Some(osd_with(false, 0, 12));
+        eng.st.landing_motor_off_since = Some(Instant::now() - Duration::from_millis(1800));
+        eng.compute_controls();
+        assert!(eng.st.landing_active, "menos de 2 s no completa");
+        eng.st.landing_motor_off_since = Some(Instant::now() - Duration::from_secs(2));
+        eng.compute_controls();
+        assert!(!eng.st.landing_active, "2 s con motores parados completa");
+    }
+
+    #[test]
+    fn bateria_geocerca_y_enlace_arman_descenso_bajo_seguro_con_motores_en_osd() {
+        // Batería crítica con SEGURO.
+        let mut eng = ready_engine(Arc::new(NullSticks));
+        eng.sh.controls.lock().unwrap().dry = true;
+        eng.st.osd = Some(osd_with(true, 100, 12));
+        eng.st.batt = Some(Battery {
+            voltage_mv: 7000,
+            current_ma: 0,
+            full_mah: 1000,
+            remain_mah: 100,
+            temp_raw: 0,
+            cells: 2,
+            soc: 10,
+        });
+        eng.diagnostics(Instant::now());
+        assert!(eng.st.landing_active, "batería arma descenso con SEGURO");
+
+        // Geocerca con SEGURO.
+        let mut eng = ready_engine(Arc::new(NullSticks));
+        eng.sh.controls.lock().unwrap().dry = true;
+        eng.sh.controls.lock().unwrap().geofence_land = true;
+        eng.st.osd = Some(osd_with(true, 750, 12));
+        eng.st.batt = Some(Battery {
+            voltage_mv: 7400,
+            current_ma: 0,
+            full_mah: 1000,
+            remain_mah: 800,
+            temp_raw: 0,
+            cells: 2,
+            soc: 80,
+        });
+        eng.diagnostics(Instant::now());
+        assert!(eng.st.landing_active, "geocerca arma descenso con SEGURO");
+
+        // Pérdida de enlace con SEGURO y motores positivos en OSD.
+        let mut eng = ready_engine(Arc::new(NullSticks));
+        eng.sh.controls.lock().unwrap().dry = true;
+        eng.st.osd = Some(osd_with(true, 100, 12));
+        eng.link.last_rx_at = Some(Instant::now() - Duration::from_secs(9));
+        let (chans, _) = eng.compute_controls();
+        assert!(eng.st.landing_active);
+        assert_eq!(chans, THROTTLE_MIN_STICKS);
+
+        // OSD sin motores no arma nada.
+        let mut eng = ready_engine(Arc::new(NullSticks));
+        eng.sh.controls.lock().unwrap().dry = true;
+        eng.st.osd = Some(osd_with(false, 0, 12));
+        eng.st.batt = Some(Battery {
+            voltage_mv: 7000,
+            current_ma: 0,
+            full_mah: 1000,
+            remain_mah: 100,
+            temp_raw: 0,
+            cells: 2,
+            soc: 10,
+        });
+        eng.diagnostics(Instant::now());
+        assert!(!eng.st.landing_active);
+    }
+
+    #[test]
+    fn landing_on_ground_is_blocked_even_with_control_armed() {
+        let mut eng = ready_engine(Arc::new(NullSticks));
+        eng.sh.controls.lock().unwrap().dry = false;
+        eng.st.osd = Some(osd_with(false, 0, 12));
+        eng.request_land_internal();
+        assert!(eng.st.status_text.contains("OSD no dice motores"));
+        assert!(eng.sh.controls.lock().unwrap().pending.is_empty());
+        assert!(Session::land_refusal(false).is_some());
+    }
+
+    #[test]
+    fn keyboard_takeoff_is_allowed_with_an_idle_pad_present() {
+        use crate::driver::DriverSession;
+        let pad = Arc::new(FakePad(Mutex::new(Some(reading(0)))));
+        let mut eng = ready_engine(pad);
+        eng.st.pad_slot = Some(0);
+        eng.sh.controls.lock().unwrap().input_source = InputSource::Keyboard;
+        let mut session = super::tests::test_session(false);
+        session.shared = eng.sh.clone();
+        let initial = eng.snapshot_now();
+        *eng.sh.snapshot.lock().unwrap() = initial;
+        eng.sh.keyboard.set_input([0.; 5], false);
+        assert!(session.request_confirmed_neo_takeoff(true, false));
+        eng.process_pending_actions(Instant::now());
+        assert!(eng.st.takeoff_permit.is_some());
+    }
+
+    #[test]
+    fn geofence_descent_needs_osd_motors_and_does_not_arm_on_ground_under_seguro() {
+        let mut eng = ready_engine(Arc::new(NullSticks));
+        eng.sh.controls.lock().unwrap().dry = true;
+        eng.sh.controls.lock().unwrap().geofence_land = true;
+        eng.st.osd = Some(osd_with(false, 750, 12));
+        eng.st.batt = Some(Battery {
+            voltage_mv: 7400,
+            current_ma: 0,
+            full_mah: 1000,
+            remain_mah: 800,
+            temp_raw: 0,
+            cells: 2,
+            soc: 80,
+        });
+        eng.diagnostics(Instant::now());
+        assert!(
+            !eng.st.landing_active,
+            "sin motores en el OSD no arma descenso"
+        );
+    }
+
+    #[test]
+    fn input_source_change_is_rejected_armed_or_with_motors_and_allowed_safe_on_ground() {
+        let mut eng = ready_engine(Arc::new(NullSticks));
+        let mut session = super::tests::test_session(false);
+        session.shared = eng.sh.clone();
+        eng.sh.controls.lock().unwrap().dry = false;
+        eng.sh.controls.lock().unwrap().input_source = InputSource::Gamepad;
+        *eng.sh.snapshot.lock().unwrap() = eng.snapshot_now();
+        session.set_input_source(InputSource::Keyboard);
+        assert_eq!(
+            eng.sh.controls.lock().unwrap().input_source,
+            InputSource::Gamepad,
+            "armado no cambia de fuente"
+        );
+        eng.sh.controls.lock().unwrap().dry = true;
+        eng.st.osd = Some(osd_with(true, 100, 12));
+        *eng.sh.snapshot.lock().unwrap() = eng.snapshot_now();
+        session.set_input_source(InputSource::Keyboard);
+        assert_eq!(
+            eng.sh.controls.lock().unwrap().input_source,
+            InputSource::Gamepad,
+            "motores en marcha no cambian de fuente"
+        );
+        eng.st.osd = Some(osd_with(false, 0, 12));
+        *eng.sh.snapshot.lock().unwrap() = eng.snapshot_now();
+        session.set_input_source(InputSource::Keyboard);
+        assert_eq!(
+            eng.sh.controls.lock().unwrap().input_source,
+            InputSource::Keyboard,
+            "tierra + SEGURO + motores parados sí"
+        );
     }
 }

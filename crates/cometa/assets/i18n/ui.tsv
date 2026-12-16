@@ -1789,3 +1789,12 @@ Importa el archivo ONNX correspondiente. Se comprobará su SHA-256.	Import the m
 Peso activo	Active variant	Variante active	Aktive Variante	Активный вариант	Variant activa	当前版本
 Volver a descargar	Download again	Télécharger à nouveau	Erneut herunterladen	Скачать заново	Torna a baixar	重新下载
 El archivo corresponde a otro modelo.	The file belongs to a different model.	Ce fichier correspond à un autre modèle.	Die Datei gehört zu einem anderen Modell.	Файл относится к другой модели.	El fitxer correspon a un altre model.	该文件属于另一个模型。
+sobre despegue	above takeoff	au-dessus du décollage	über Startpunkt	над точкой взлёта	sobre enlairament	高于起飞点
+sobre home	above home	au-dessus du home	über Home	над точкой дома	sobre home	高于返航点
+MSL	MSL	MSL	MSL	MSL	MSL	海平面
+elipsoide	ellipsoid	ellipsoïde	Ellipsoid	эллипсоид	el·lipsoide	WGS84
+sin referencia	no datum	sans référence	ohne Bezug	без опоры	sense referència	无高程基准
+m · despegue	m · takeoff	m · décollage	m · Start	м · взлёт	m · enlairament	米 · 起飞点
+m · home	m · home	m · home	m · Home	м · дом	m · home	米 · 返航点
+m MSL	m MSL	m MSL	m MSL	м MSL	m MSL	米 海平面
+m elipsoide	m ellipsoid	m ellipsoïde	m Ellipsoid	м эллипсоид	m el·lipsoide	米 WGS84

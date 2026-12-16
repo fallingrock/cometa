@@ -700,6 +700,9 @@ class MacRecipeTests(unittest.TestCase):
         self.assertIn(
             "1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433", build
         )
+        self.assertIn("avfoundation-9.1.patch", build)
+        self.assertIn("patch -p1", build)
+        self.assertTrue((root / "scripts/macos/avfoundation-9.1.patch").is_file())
         self.assertIn('"scripts/macos/build-video.sh"', rehearsal)
         self.assertIn('LSMinimumSystemVersion"] == "14.0"', rehearsal)
 

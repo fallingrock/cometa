@@ -382,6 +382,8 @@ fn e2e_full_flight_hevc_photo_rec_mp4_csv_pcap_and_no_02b3() {
     cfg.port = port;
     cfg.dry = false;
     cfg.method = "udp".into();
+    // Explicit keyboard source: this harness has no gamepad.
+    cfg.settings.input_source = cometa_core::settings::InputSource::Keyboard;
 
     let rec_path = dir.join("vuelo.hevc");
     let csv_path = dir.join("telemetria.csv");

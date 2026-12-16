@@ -56,7 +56,7 @@ El ejecutable no lleva firma Authenticode de Windows. Desde la versión 1.0.0, e
 
 Es deliberado: SEGURO significa solo vídeo y telemetría, sin enviar sticks al dron, y **no se recuerda entre sesiones**. Solo `--demo` arranca sin él, porque no hay dron. La opción `--dry` ya no hace nada.
 
-Para armar, toca el botón SEGURO del raíl izquierdo o desactiva «Modo seguro (solo vídeo)» en AJUSTES › Seguridad. Tras armar, los controles esperan 0,25 s con sticks centrados y botones sueltos. Poner SEGURO en vuelo pide confirmación; un aterrizaje en curso continúa.
+Para armar, toca el botón SEGURO del raíl izquierdo o desactiva «Modo seguro (solo vídeo)» en AJUSTES › Seguridad. Tras armar, los controles esperan 0,25 s con sticks centrados y botones sueltos. Poner SEGURO en vuelo pide confirmación; un aterrizaje en curso continúa y los descensos automáticos con motores en el OSD no se suprimen.
 
 ## 5. Aviso «MANDO MUDO»: los sticks no responden
 
@@ -66,7 +66,7 @@ Significa que el mando se mueve (Cometa lo ve por HID en la Legion Go) pero XInp
 2. Si detecta Steam, pulsa **CERRAR STEAM**.
 3. Comprueba que en MANDO aparece «Mando conectado · XInput N».
 
-Otros puntos: los botones traseros de la Legion (Y1–Y3, M2, M3) no llegan por XInput y no están mapeados. Si el mando se desconecta, los sticks pasan a neutro y el teclado queda como respaldo.
+Otros puntos: los botones traseros de la Legion (Y1–Y3, M2, M3) no llegan por XInput y no están mapeados. Si el mando se desconecta, los sticks pasan a neutro sin cambiar de fuente; si quieres volar con teclado, elige **Teclado** en Mando (F5) o la cabina en tierra, en SEGURO y con 0,25 s de neutro.
 
 ## 6. El vídeo se ve a bloques o la pantalla está en negro
 
@@ -126,7 +126,7 @@ En la carpeta de configuración (pregunta 12):
 - `cometa.log`: se rota a `cometa.log.1` al pasar de 5 MB.
 - `crash.log`: lo escribe el gestor de pánicos (versión, hilo y backtrace). Pasa a `crash.log.1` a partir de 1 MB.
 
-Ajustes › Atajos › Sesión › CARPETA DE LOGS la abre directamente. Cometa evita escribir la clave Wi-Fi en el log (sí aparecen el SSID y la MAC del dron).
+Ajustes › Atajos › Sesión › CARPETA DE LOGS la abre directamente. Cometa evita escribir la clave Wi-Fi ni la red de casa en el log; el diagnóstico copiado o guardado solo incluye contadores y un resumen de red redactado.
 
 ## 14. ¿Cómo copio un diagnóstico para pedir ayuda?
 

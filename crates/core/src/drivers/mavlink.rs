@@ -8,6 +8,7 @@ use crate::drivers::betaflight;
 use crate::flight::{Battery, HomePoint, LinkState, Osd};
 use crate::link_health::{LinkHealth, LinkQuality};
 use crate::session::{Controls, LogSink, SessionConfig, Shared, Snapshot, Stage};
+use crate::settings::InputSource;
 use mavlink::dialects::ardupilotmega as apm;
 use mavlink::{MavlinkReader, MavlinkVersion, Message};
 use std::collections::VecDeque;
@@ -188,6 +189,8 @@ impl TeleState {
             start_fail_reason: 0,
             start_fail_happened: false,
             height_m: height_rel_mm as f64 / 1000.0,
+            height_ref: crate::flight::AltitudeReference::RelativeHome,
+            amsl_m: Some(pos.alt as f64 / 1000.0),
             vgx: pos.vx as f64 / 100.0,
             vgy: pos.vy as f64 / 100.0,
             // vgz NED (abajo positivo) igual que el Neo → vertical_speed_ms lo niega.
@@ -326,7 +329,7 @@ impl MavlinkSession {
                 s.invert_pitch,
                 s.invert_roll,
             ],
-            control_mode: s.mode,
+            control_mode: if s.mode == 1 { 1 } else { 2 },
             batt_land_soc: s.batt_land_soc,
             geofence_alt_m: s.geofence_alt_m,
             geofence_dist_m: s.geofence_dist_m,
@@ -334,6 +337,7 @@ impl MavlinkSession {
             gps_takeoff_min: s.gps_takeoff_min,
             gps_stable_s: s.gps_stable_s,
             allow_no_gps_flight: s.allow_no_gps_flight,
+            input_source: s.input_source,
             ui_modal: false,
             pending: Vec::new(),
             csv_request: None,
@@ -522,7 +526,21 @@ impl DriverSession for MavlinkSession {
     }
 
     /// Aterrizaje: MAV_CMD_NAV_LAND (braza del modo actual al LAND de ArduPilot).
+    /// Exige OSD positivo de motores o en aire; SEGURO no es un interruptor de
+    /// descensos. En tierra no se encola nada.
     fn request_land(&self) {
+        let snap = self.snapshot();
+        let air = snap.osd.as_ref().is_some_and(|o| o.motors_running());
+        if snap.stage != Stage::Live || !air {
+            let why = "Aterrizaje bloqueado: el OSD no dice motores en marcha";
+            let mut s = crate::sync::lock(&self.shared.snapshot);
+            s.status_text = why.into();
+            s.takeoff_refusal = why.into();
+            self.shared
+                .log
+                .info("[mavlink] aterrizaje bloqueado: sin motores en el OSD");
+            return;
+        }
         self.push(Command::Land);
     }
 
@@ -846,10 +864,13 @@ impl Transaction {
                     deadline: now + MISSION_UPLOAD_TIMEOUT,
                 });
             }
+            Command::Land if tele.to_osd(now).is_some_and(|o| o.motors_running()) => {
+                (apm::MavCmd::MAV_CMD_NAV_LAND, 0.0, f32::NAN)
+            }
+            Command::Land => return None,
             _ if dry => return None,
             Command::Arm => (apm::MavCmd::MAV_CMD_COMPONENT_ARM_DISARM, 1.0, 0.0),
             Command::Disarm => (apm::MavCmd::MAV_CMD_COMPONENT_ARM_DISARM, 0.0, 0.0),
-            Command::Land => (apm::MavCmd::MAV_CMD_NAV_LAND, 0.0, f32::NAN),
         };
         tele.ack = None;
         let msg = apm::MavMessage::COMMAND_LONG(apm::COMMAND_LONG_DATA {
@@ -1021,16 +1042,19 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
                 && tele.to_osd(now).is_some()
             {
                 last_mc = now;
-                if !crate::sync::lock(&shared.controls).dry {
-                    let raw = shared
-                        .gamepad
-                        .read_full()
-                        .map(|p| [p.lx, p.ly, p.rx, p.ry])
-                        .unwrap_or_else(|| {
+                let controls = crate::sync::lock(&shared.controls);
+                if !controls.dry {
+                    let raw = match controls.input_source {
+                        InputSource::Gamepad => shared
+                            .gamepad
+                            .read_full()
+                            .map(|p| [p.lx, p.ly, p.rx, p.ry])
+                            .unwrap_or([0.0; 4]),
+                        InputSource::Keyboard => {
                             let [lx, ly, rx, ry, _] = shared.keyboard.read();
                             [lx, ly, rx, ry]
-                        });
-                    let controls = crate::sync::lock(&shared.controls);
+                        }
+                    };
                     if let Some(mc) = manual_control(peer, raw, &controls) {
                         let _ = wire.send(peer, &apm::MavMessage::MANUAL_CONTROL(mc));
                     }
@@ -1161,9 +1185,15 @@ fn publish(shared: &Arc<Shared>, tele: &TeleState, wire: &Wire, now: Instant, se
     } else {
         "Esperando HEARTBEAT del vehículo…".into()
     };
-    let dry = crate::sync::lock(&shared.controls).dry;
+    let (dry, input_source) = {
+        let c = crate::sync::lock(&shared.controls);
+        (c.dry, c.input_source)
+    };
+    let land_ready = live && osd.as_ref().is_some_and(|o| o.motors_running());
     let mut s = crate::sync::lock(&shared.snapshot);
     s.dry = dry;
+    s.input_source = input_source;
+    s.land_ready = land_ready;
     s.stage = if live { Stage::Live } else { Stage::Connecting };
     s.status_text = status;
     // Autoridad de control: el gate del HUD (control_ready) exige Granted.
@@ -1946,6 +1976,14 @@ mod tests {
             "height {}",
             osd.height_m
         );
+        assert_eq!(
+            osd.height_ref,
+            crate::flight::AltitudeReference::RelativeHome
+        );
+        assert!(
+            osd.amsl_m.is_some(),
+            "conservar AMSL de GLOBAL_POSITION_INT"
+        );
         assert!(osd.motor_on, "armed del HEARTBEAT → motor_on");
         assert_eq!(osd.sats, 14);
         assert!(
@@ -2131,5 +2169,33 @@ mod tests {
             .expect("debe llegar respuesta de subida");
         assert_eq!(res, Ok(2));
         s_ground.stop();
+    }
+
+    #[test]
+    fn mavlink_land_blocked_on_ground_and_queued_only_with_motors_in_air() {
+        let s = MavlinkSession::new(String::new(), test_cfg("land"));
+        let mut ground = crate::flight::decode_osd(&[0u8; 39]).unwrap();
+        ground.motor_on = false;
+        ground.in_air = false;
+        ground.on_ground = true;
+        {
+            let mut snap = s.shared.snapshot.lock().unwrap();
+            snap.stage = Stage::Live;
+            snap.osd = Some(ground.clone());
+            snap.dry = false;
+        }
+        s.request_land();
+        assert!(s.pending.lock().unwrap().is_empty());
+        assert!(s.snapshot().takeoff_refusal.contains("OSD"));
+
+        let mut air = ground;
+        air.motor_on = true;
+        air.in_air = true;
+        s.shared.snapshot.lock().unwrap().osd = Some(air);
+        s.request_land();
+        assert!(matches!(
+            s.pending.lock().unwrap().front(),
+            Some((_, Command::Land))
+        ));
     }
 }

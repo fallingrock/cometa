@@ -53,6 +53,8 @@ pub struct Settings {
     /// no se guarda (los drivers lo leen de aquí).
     #[serde(skip)]
     pub allow_no_gps_flight: bool,
+    /// Fuente de control elegida (Mando o Teclado); se cambia solo en tierra.
+    pub input_source: InputSource,
     pub fast_render: bool,
     pub deadzone: f64,
     pub video_fill: bool,
@@ -108,6 +110,40 @@ pub struct Settings {
     pub enaire_infra: bool,
     /// 2: ganancia 60 % + expo 20 % por defecto (antes 35 % sin expo).
     pub settings_v: u8,
+}
+
+/// Fuente de mando elegida por el piloto. Nunca se cambia sola en vuelo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InputSource {
+    /// Mando físico (XInput / gamepad). Sin mando presente no hay eje que salga.
+    #[default]
+    Gamepad,
+    /// Teclado WASD/flechas. Un mando conectado y quieto no lo inhibe.
+    Keyboard,
+}
+
+impl InputSource {
+    pub fn label_es(self) -> &'static str {
+        match self {
+            Self::Gamepad => "Mando",
+            Self::Keyboard => "Teclado",
+        }
+    }
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Gamepad => "gamepad",
+            Self::Keyboard => "keyboard",
+        }
+    }
+
+    pub fn from_code(s: &str) -> Self {
+        match s.trim() {
+            "keyboard" => Self::Keyboard,
+            _ => Self::Gamepad,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -181,6 +217,7 @@ impl Default for Settings {
             gps_takeoff_min: 12,
             gps_stable_s: 10.0,
             allow_no_gps_flight: false,
+            input_source: InputSource::default(),
             fast_render: false,
             deadzone: 0.08,
             video_fill: false,
@@ -279,7 +316,8 @@ impl Settings {
             ),
         };
         format!(
-            "render rápido={} · vídeo a toda pantalla={} · HUD={} · YOLO={} (umbral {:.2}, {}) · asistente={} · ganancia={}% · expo={}% · zona muerta={}% · modo {} · invertidos: {}",
+            "fuente={} · render rápido={} · vídeo a toda pantalla={} · HUD={} · YOLO={} (umbral {:.2}, {}) · asistente={} · ganancia={}% · expo={}% · zona muerta={}% · modo {} · invertidos: {}",
+            self.input_source.label_es(),
             yn(self.fast_render),
             yn(self.video_fill),
             yn(self.hud),
@@ -376,6 +414,11 @@ impl Settings {
         // VUELO SIN GPS es solo de sesión: se confirma en cada despegue y nunca
         // se lee del disco (un settings.json viejo con `true` arranca en false).
         data.allow_no_gps_flight = false;
+        data.input_source = obj
+            .get("input_source")
+            .and_then(|x| x.as_str())
+            .map(InputSource::from_code)
+            .unwrap_or_default();
         data.geofence_alt_m = clamp(getf("geofence_alt_m", 60.0), 10.0, 120.0);
         data.geofence_dist_m = clamp(getf("geofence_dist_m", 60.0), 10.0, 200.0);
         data.deadzone = clamp(getf("deadzone", 0.08), 0.03, 0.25);
@@ -773,6 +816,21 @@ mod tests {
         assert_eq!(s3.gain, 0.6);
         assert_eq!(s3.mode, 2);
         assert_eq!(s3.deadzone, 0.03);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn input_source_roundtrips_and_unknown_defaults_to_gamepad() {
+        let dir = std::env::temp_dir().join(format!("cometa-input-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("settings.json");
+        let mut s = Settings::default();
+        assert_eq!(s.input_source, InputSource::Gamepad);
+        s.input_source = InputSource::Keyboard;
+        s.save(&p).unwrap();
+        assert_eq!(Settings::load(&p).input_source, InputSource::Keyboard);
+        std::fs::write(&p, r#"{"input_source":"weird"}"#).unwrap();
+        assert_eq!(Settings::load(&p).input_source, InputSource::Gamepad);
         std::fs::remove_dir_all(&dir).ok();
     }
 }

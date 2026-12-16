@@ -16,7 +16,7 @@ use cometa_core::decode;
 use cometa_core::driver::DroneDriver;
 use cometa_core::gamepad::GilrsSticks;
 use cometa_core::session::{LinkProbe, LogSink, Session, SessionConfig, Shared, Snapshot, Stage};
-use cometa_core::settings::Settings;
+use cometa_core::settings::{InputSource, Settings};
 use cometa_core::sticks::{GamepadProvider, NullSticks};
 use cometa_core::video::{RgbFrame, REC_CLOSE_WAIT_S};
 use cometa_core::wifi::{self, WifiConnection, WifiOptions, WlanLowLatency};
@@ -88,6 +88,7 @@ struct SessionEdits {
     gps: bool,
     allow_no_gps: bool,
     profile: bool,
+    input_source: bool,
 }
 
 impl SessionEdits {
@@ -117,6 +118,7 @@ impl SessionEdits {
             }),
             allow_no_gps: before.is_none_or(|v| v.allow_no_gps_flight != s.allow_no_gps_flight),
             profile: before.is_none_or(|v| profile(v) != profile(s)),
+            input_source: before.is_none_or(|v| v.input_source != s.input_source),
         }
     }
 
@@ -140,6 +142,9 @@ impl SessionEdits {
         }
         if self.profile {
             session.set_control_profile(s.expo, inversions(s), s.mode, s.deadzone);
+        }
+        if self.input_source {
+            session.set_input_source(s.input_source);
         }
     }
 }
@@ -660,6 +665,15 @@ impl Controller {
     // Acciones de vuelo (delegadas a la sesión)
     // ------------------------------------------------------------------
 
+    pub fn set_input_source(&self, source: InputSource) {
+        if let Some(s) = &self.session {
+            s.set_input_source(source);
+        }
+        if let Some(sh) = &self.shared {
+            cometa_core::sync::lock(&sh.controls).input_source = source;
+        }
+    }
+
     pub fn set_dry(&mut self, dry: bool) {
         if let Some(state) = &mut self.cold_retry {
             state.params.dry = dry;
@@ -1050,6 +1064,7 @@ fn run_connect(
             let opts = WifiOptions {
                 target_ip: ip.clone(),
                 paused_file: Some(cred::config_dir().join("paused_profiles.json")),
+                expected_mac: creds.mac.clone(),
                 ..Default::default()
             };
             let status = {
@@ -1077,10 +1092,14 @@ fn run_connect(
             if ssid.is_empty() || psk.is_empty() {
                 return Err("Introduce SSID y clave (o usa CONECTAR por Bluetooth)".into());
             }
+            let cached_mac = cred::load_credentials(None)
+                .filter(|c| c.ssid == *ssid)
+                .map(|c| c.mac)
+                .unwrap_or_default();
             let creds = WifiCredentials {
                 ssid: ssid.clone(),
                 passphrase: psk.clone(),
-                mac: String::new(),
+                mac: cached_mac.clone(),
             };
             if let Err(e) = cred::save_credentials(&creds, None) {
                 log.info(&format!(
@@ -1090,6 +1109,7 @@ fn run_connect(
             let opts = WifiOptions {
                 target_ip: ip.clone(),
                 paused_file: Some(cred::config_dir().join("paused_profiles.json")),
+                expected_mac: cached_mac,
                 ..Default::default()
             };
             let status = {
@@ -1187,6 +1207,7 @@ mod tests {
             gps: true,
             allow_no_gps: true,
             profile: true,
+            input_source: true,
         };
         assert_eq!(SessionEdits::between(None, &before), all);
         let mut after = before.clone();
@@ -1200,6 +1221,7 @@ mod tests {
         after.gps_stable_s += 1.;
         after.allow_no_gps_flight = !before.allow_no_gps_flight;
         after.deadzone += 0.01;
+        after.input_source = cometa_core::settings::InputSource::Keyboard;
         assert_eq!(SessionEdits::between(Some(&before), &after), all);
     }
 

@@ -15,7 +15,9 @@ fn manual() -> (CometaApp, egui::Context) {
     let shared = session.shared();
     app.controller.shared = Some(shared.clone());
     app.controller.session = Some(Box::new(session));
+    app.settings.input_source = cometa_core::settings::InputSource::Keyboard;
     app.snapshot = cometa_core::demo::demo_snapshot();
+    app.snapshot.input_source = cometa_core::settings::InputSource::Keyboard;
     app.snapshot.pad_connected = false;
     app.set_dry(false);
     *lock(&shared.snapshot) = app.snapshot.clone();
@@ -75,7 +77,7 @@ fn same_direction_after_a_button_takes_focus() {
 
 #[test]
 fn held_direction_never_restarts_on_return() {
-    for case in 0..6 {
+    for case in [0, 1, 2, 4, 5] {
         let (mut app, ctx) = manual();
         frame(&mut app, &ctx, &[], None);
         assert_eq!(frame(&mut app, &ctx, &[(Key::ArrowRight, true)], None), 1.);
@@ -83,7 +85,6 @@ fn held_direction_never_restarts_on_return() {
             0 => app.menu_open = true,
             1 => app.window_focused = false,
             2 => app.map_studio.open = true,
-            3 => app.snapshot.pad_connected = true,
             4 => app.snapshot.authority = None,
             _ => {
                 frame(&mut app, &ctx, &[], Some(true));

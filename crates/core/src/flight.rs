@@ -4,6 +4,7 @@
 //! verificado contra sesiones en vivo del DJI Neo 1 y los repos públicos de referencia.
 
 use crate::duml::{hex, parse_frames, DumlPacket};
+use serde::{Deserialize, Serialize};
 
 // Límites de los canales de sticks: 11 bits por eje, centro 1024, rango útil 364..1684.
 pub const CH_MIN: u16 = 364;
@@ -126,8 +127,7 @@ pub fn pilot_axes(raw: [f64; 4], deadzone: f64, control_mode: u8, invert: [bool;
     let [lx, ly, rx, ry] = raw.map(|v| apply_deadzone(v, deadzone));
     // Modo 2 (por defecto): izq = (yaw, thr), der = (roll, pitch).
     // Modo 1 (Cometa):      izq = (roll, pitch), der = (yaw, thr).
-    // Modo 3:               izq = (roll, thr), der = (yaw, pitch).
-    // Modo 4:               izq = (yaw, pitch), der = (roll, thr).
+    // Modos 3/4: solo en el helper puro; Ajustes/CRSF/drivers aceptan 1 y 2.
     let [mut roll, mut pitch, mut throttle, mut yaw] = match control_mode {
         1 => [lx, ly, ry, rx],
         3 => [lx, ry, ly, rx],
@@ -753,6 +753,69 @@ fn rd_f32(p: &[u8], off: usize) -> f32 {
     f32::from_le_bytes(p[off..off + 4].try_into().unwrap())
 }
 
+/// Datum of an altitude reading. Never compare or merge values with different
+/// references: the same number means different heights on each driver.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AltitudeReference {
+    /// Height above the takeoff point (DJI Neo OSD).
+    RelativeTakeoff,
+    /// Height above the home point (MAVLink `relative_alt`).
+    RelativeHome,
+    /// Metres above mean sea level.
+    Amsl,
+    /// Metres above the WGS84 ellipsoid.
+    Ellipsoid,
+    /// Driver does not declare the datum (legacy CSV, CRSF GPS, barometer).
+    #[default]
+    Unknown,
+}
+
+impl AltitudeReference {
+    pub fn label_es(self) -> &'static str {
+        match self {
+            Self::RelativeTakeoff => "sobre despegue",
+            Self::RelativeHome => "sobre home",
+            Self::Amsl => "MSL",
+            Self::Ellipsoid => "elipsoide",
+            Self::Unknown => "sin referencia",
+        }
+    }
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::RelativeTakeoff => "relative_takeoff",
+            Self::RelativeHome => "relative_home",
+            Self::Amsl => "amsl",
+            Self::Ellipsoid => "ellipsoid",
+            Self::Unknown => "unknown",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Self {
+        match code.trim() {
+            "relative_takeoff" => Self::RelativeTakeoff,
+            "relative_home" => Self::RelativeHome,
+            "amsl" => Self::Amsl,
+            "ellipsoid" => Self::Ellipsoid,
+            _ => Self::Unknown,
+        }
+    }
+}
+
+/// A height paired with the datum it is measured against.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Altitude {
+    pub meters: f64,
+    pub reference: AltitudeReference,
+}
+
+impl std::fmt::Display for Altitude {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:.1} m {}", self.meters, self.reference.label_es())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Osd {
     pub lat: f64,
@@ -771,6 +834,10 @@ pub struct Osd {
     pub start_fail_reason: u8,
     pub start_fail_happened: bool,
     pub height_m: f64,
+    /// Datum declared by the driver for `height_m`; never assumed from the number.
+    pub height_ref: AltitudeReference,
+    /// AMSL altitude when the driver reports it separately (MAVLink).
+    pub amsl_m: Option<f64>,
     pub vgx: f64,
     pub vgy: f64,
     pub vgz: f64,
@@ -793,6 +860,12 @@ impl Osd {
     }
     pub fn motors_running(&self) -> bool {
         self.motor_on || self.in_air
+    }
+    pub fn altitude(&self) -> Altitude {
+        Altitude {
+            meters: self.height_m,
+            reference: self.height_ref,
+        }
     }
 }
 
@@ -825,6 +898,8 @@ pub fn decode_osd(payload: &[u8]) -> Option<Osd> {
         start_fail_reason: payload[38] & 0x7F,
         start_fail_happened: payload[38] & 0x80 != 0,
         height_m: rd_i16(payload, 16) as f64 / 10.0,
+        height_ref: AltitudeReference::RelativeTakeoff,
+        amsl_m: None,
         vgx: rd_i16(payload, 18) as f64 / 10.0,
         vgy: rd_i16(payload, 20) as f64 / 10.0,
         vgz: rd_i16(payload, 22) as f64 / 10.0,
@@ -1171,6 +1246,8 @@ mod tests {
         p[38] = 0x00;
         let osd = decode_osd(&p).unwrap();
         assert!((osd.height_m - 12.4).abs() < 1e-9);
+        assert_eq!(osd.height_ref, AltitudeReference::RelativeTakeoff);
+        assert!(osd.amsl_m.is_none());
         assert!(osd.motor_on && osd.in_air);
         assert_eq!(osd.flyc_state_name(), "AutoTakeoff");
         assert_eq!(osd.sats, 14);

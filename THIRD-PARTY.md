@@ -52,7 +52,7 @@ Los créditos no implican respaldo de los autores a Cometa.
   (https://github.com/BtbN/FFmpeg-Builds). Es una build **GPL**; su código
   fuente está en https://github.com/FFmpeg/FFmpeg y la build exacta que usa la
   CI está fijada en `.github/workflows/build-artifact.yml`. El paquete portátil usa las DLL de esa misma compilación e incluye su licencia.
-- **FFmpeg 9.1 para Mac**. La descarga oficial de Apple Silicon enlaza las bibliotecas dinámicas de FFmpeg bajo LGPL 2.1 o posterior. El paquete contiene el código fuente sin modificar, la licencia y las instrucciones de compilación en `Cometa.app/Contents/Resources/Licenses`. This software is based in part on the work of the Independent JPEG Group.
+- **FFmpeg 9.1 para Mac**. La descarga oficial de Apple Silicon enlaza las bibliotecas dinámicas de FFmpeg bajo LGPL 2.1 o posterior. El paquete contiene el código fuente original (sin modificar), la licencia y las instrucciones de compilación en `Cometa.app/Contents/Resources/Licenses`; el parche de `avfoundation` aplicado al compilar (`a0058c20`: interrupciones, primer fotograma y desconexión USB) se incluye como `FFmpeg-patches.txt`. This software is based in part on the work of the Independent JPEG Group.
 - **ONNX Runtime 1.32.0** para CPU, MIT, © Microsoft Corporation. El [paquete oficial](https://pypi.org/project/onnxruntime/1.32.0/) se verifica por SHA-256. Los paquetes de Windows y Mac incluyen la licencia y los avisos de terceros.
 - **DirectML** (`DirectML.dll`). Opcional, se obtiene por separado bajo la licencia de Microsoft
   que acompaña al paquete NuGet `Microsoft.AI.DirectML`.

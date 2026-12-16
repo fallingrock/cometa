@@ -42,7 +42,7 @@ Con poco espacio se ocultan algunos subtítulos. Si un mensaje de prevuelo ocupa
 
 **DESPEGAR** comprueba el seguro, los mandos en neutro, la telemetría reciente, la batería y la calidad del enlace. Si falta el punto de retorno o el GPS es insuficiente, Cometa pide confirmación en pantalla en cada intento. Sin posición fiable no cuentes con el regreso automático ni con la geocerca de distancia.
 
-**DJI Neo con teclado.** Si Cometa no detecta un mando, pulsa **T** con la ventana activa y las teclas de vuelo sueltas. Comprueba el aviso y confirma en pantalla o cancela con **Esc**. La tecla **T** por sí sola no inicia el despegue con teclado. El diálogo se cancela si la ventana pierde el foco. Si el teclado deja de estar disponible, la muestra caduca o se pulsa una dirección, se anulan los intentos de envío pendientes. Recuperar el foco o soltar las teclas no vuelve a autorizarlos. Si conectas o desconectas el mando antes de confirmar, vuelve a iniciar el prevuelo. El botón del mando requiere un origen fijado y GPS estable según los ajustes. El estado se vuelve a comprobar al enviar la solicitud y antes de cada reintento. El registro de envío local no acredita que el dron haya aceptado la orden.
+**DJI Neo con teclado.** Elige **Teclado** como fuente de control en **Mando (F5)** o en la cabina (solo en tierra, en SEGURO y con 0,25 s de neutro). Un mando conectado y quieto no inhibe WASD/flechas; con **Mando** elegido, el teclado no se usa. Pulsa **T** con la ventana activa y las teclas de vuelo sueltas. Comprueba el aviso y confirma en pantalla o cancela con **Esc**. La tecla **T** por sí sola no inicia el despegue con teclado. El diálogo se cancela si la ventana pierde el foco. Si el teclado deja de estar disponible, la muestra caduca o se pulsa una dirección, se anulan los intentos de envío pendientes. Recuperar el foco o soltar las teclas no vuelve a autorizarlos. Si conectas o desconectas el mando antes de confirmar, vuelve a iniciar el prevuelo; con Teclado elegido, el mando no cuenta como fuente. El botón del mando requiere un origen fijado y GPS estable según los ajustes. El estado se vuelve a comprobar al enviar la solicitud y antes de cada reintento. El registro de envío local no acredita que el dron haya aceptado la orden.
 
 **VOLVER A CASA** se niega con SEGURO puesto, sin enlace o sin punto de casa.
 
@@ -97,13 +97,13 @@ La cabecera y **Cerrar** permanecen visibles mientras desplazas el contenido. Co
 
 El selector distingue cuatro enlaces. En la demo verás una lista de comprobación simulada. Para establecer una conexión física, arranca Cometa sin `--demo`.
 
-- **DJI Neo (Wi-Fi)**: la única verificada en campo. Botón principal **CONECTAR POR BLUETOOTH**, más DESCONECTAR, REEMPAREJAR y una lista de comprobación. Un bloque plegado «Conexión manual (Wi-Fi)» ofrece SSID y CLAVE y los botones **WI-FI + UDP** y **SOLO UDP**.
+- **DJI Neo (Wi-Fi)**: la única verificada en campo. Botón principal **CONECTAR POR BLUETOOTH**, más DESCONECTAR, REEMPAREJAR y una lista de comprobación. Un bloque plegado «Conexión manual (Wi-Fi)» ofrece SSID y CLAVE y los botones **WI-FI + UDP** y **SOLO UDP**. El Wi-Fi gestionado valida SSID y BSSID contra las credenciales emparejadas; si faltaba la MAC, vuelve a emparejar por BLE. No da por buena una IP 192.168.2.x de otra red.
 - **BETAFPV** agrupa la capturadora HDMI y el puerto serie CRSF. La radio y la imagen se comprueban por separado. [Límites del perfil Meteor75 Pro P1](field-preview.md#vídeo-y-mando-por-separado).
 - **F1 → Betaflight** abre el banco USB de solo lectura. **F1 → MAVLink** ofrece telemetría y misiones por UDP en fase experimental. Ninguno de estos dos paneles habilita el pilotaje manual.
 
 En **Ajustes › Enlaces** y en la ficha BETAFPV, Cometa busca puertos y capturadoras en segundo plano. Si hay varios puertos, selecciona el del módulo. Pulsa **Buscar** para actualizar la lista después de conectar un dispositivo.
 
-En ELRS cada conexión arranca en **SEGURO**. El control requiere confirmación, un mando físico y telemetría reciente. **Gas mínimo** (L) mantiene el gas al mínimo hasta cerrar la sesión. No equivale a un aterrizaje automático.
+En ELRS cada conexión arranca en **SEGURO**. El control requiere confirmación, un mando físico y telemetría reciente. **Gas mínimo** (L/F) exige control armado, enlace Live, gas mínimo y resto de ejes centrados; se mantiene hasta desarmar o devolver los ejes al centro 0,25 s. No equivale a un aterrizaje automático y no usa bit de motor.
 
 ### Visión (F2)
 
@@ -136,7 +136,7 @@ La variable `COMETA_MODELS_DIR` permite elegir otra carpeta. Consulta [Visión](
 
 Al pulsar una fila se abre el mensaje completo. El reloj de la cabina permite volver a esta sección.
 
-**Control y avisos** reúne los cambios de control y los avisos sonoros recientes. En sesiones Neo puedes distinguir la entrada del teclado o mando, el estado del envío local y la actividad del enlace. **Envío local** indica que el sistema aceptó el envío. La recepción y el movimiento del dron siguen sin confirmar. El vídeo puede seguir llegando aunque se detengan los envíos.
+**Control y avisos** reúne los cambios de control y los avisos sonoros recientes. En sesiones Neo puedes distinguir la fuente elegida (Mando o Teclado), el estado del envío local y la actividad del enlace; el diagnóstico incluye la referencia de altitud, el modo negociado de la capturadora y un resumen de red redactado. **Envío local** indica que el sistema aceptó el envío. La recepción y el movimiento del dron siguen sin confirmar. El vídeo puede seguir llegando aunque se detengan los envíos.
 
 Si ves **Suelta las teclas de vuelo**, libera todas las teclas de dirección antes de una nueva pulsación. Así se descartan las teclas que quedaron mantenidas al abrir un menú, cambiar de ventana o desconectar un mando. Si oyes un pitido, consulta la causa y el estado del audio en F3. **Guardar** conserva el resumen para estudiar la incidencia sin repetir la maniobra.
 
@@ -266,7 +266,7 @@ La tabla corresponde al enlace Wi-Fi. En ELRS, revisa **Ajustes › Atajos** par
 
 Con un diálogo de confirmación abierto se ignoran T, L, R, P, K, H, M y F1…F7; F (mantener 1 s) y Tab siguen funcionando.
 
-Sin mando, **W/S** y **A/D** actúan sobre los ejes vertical y horizontal del stick izquierdo. Las **flechas** corresponden al derecho y **Q/E** al gimbal. El despegue con teclado está disponible para el DJI Neo y requiere confirmación en pantalla. En **Ajustes › Atajos** se distinguen los controles de teclado de la navegación con la cruceta.
+Con **Teclado** elegido, **W/S** y **A/D** actúan sobre los ejes vertical y horizontal del stick izquierdo aunque haya un mando conectado. Las **flechas** corresponden al derecho y **Q/E** al gimbal. El despegue con teclado está disponible para el DJI Neo y requiere confirmación en pantalla; con Teclado, los botones Y/B/Vista del mando no despegan ni aterrizan. En **Ajustes › Atajos** se distinguen los controles de teclado de la navegación con la cruceta.
 
 ## Mando
 
@@ -288,7 +288,7 @@ Asignación para un mando XInput en Modo 2. El Modo 1 se elige en Ajustes. La as
 | Cruceta arriba/abajo (con el menú abierto) | Cambiar de pestaña |
 | Cruceta izquierda (con el menú abierto) | Cerrar el menú |
 
-A y X se ignoran con el menú abierto. Al conectar o reconectar el mando, al cambiar de mando o tras quitar SEGURO, los controles esperan 0,25 s con los sticks centrados y sin botones pulsados antes de activarse. Si el mando se desconecta, los sticks pasan a neutro, salta el aviso «¡MANDO DESCONECTADO!» y el teclado queda como respaldo activo.
+A y X se ignoran con el menú abierto. Al conectar o reconectar el mando, al cambiar de mando o tras quitar SEGURO, los controles esperan 0,25 s con los sticks centrados y sin botones pulsados antes de activarse. Si el mando se desconecta, los sticks pasan a neutro y salta el aviso «¡MANDO DESCONECTADO!» sin cambiar de fuente. Si quieres pasar a teclado, elige **Teclado** en tierra, en SEGURO y con 0,25 s de neutro.
 
 ### Otros mandos y radios
 

@@ -63,6 +63,8 @@ Hazla siempre, con el dron en el suelo y en SEGURO.
 
 ## Prevuelo con mando o teclado
 
+La fuente se elige explícitamente en **Mando (F5)** o en la cabina. Solo cambia en tierra, en SEGURO y con 0,25 s de neutro. Con **Mando** elegido, un mando presente manda y el teclado no se usa; con **Teclado**, WASD/flechas pilotan aunque haya un mando conectado quieto y los botones Y/B/Vista del mando no actúan.
+
 Antes de mostrar la confirmación, **DESPEGAR** comprueba que el seguro esté desactivado, los controles hayan pasado por neutro, el enlace permita el control y la telemetría tenga como máximo 4 s de antigüedad. La batería debe superar el umbral de aterrizaje automático. Un enlace degradado tiene prioridad sobre los avisos de GPS.
 
 En el DJI Neo sin mando, **T** verifica el teclado y abre la confirmación. Si empiezas con el botón **DESPEGAR**, el diálogo te pide que pulses **T**. Suelta las teclas de vuelo antes de confirmar. **Esc** cancela la acción. El prevuelo se repite al confirmar.
@@ -83,29 +85,29 @@ El motor reintenta la orden de despegue cada 0,6 s durante un máximo de 4 s.
 
 ## Failsafes: disparador, acción y valores por defecto
 
-Valores en AJUSTES › Seguridad salvo indicación. Todos los descensos automáticos son un **stick de gas mínimo sostenido** (hasta 15 s), no una orden de aterrizaje del dron ni un retorno. Ninguno se activa con SEGURO puesto.
+Valores en AJUSTES › Seguridad salvo indicación. Todos los descensos automáticos son un **stick de gas mínimo sostenido**, no una orden de aterrizaje del dron ni un retorno. **SEGURO no los suprime**: si el OSD informa de motores en marcha, batería, geocerca o pérdida de enlace armados siguen descendiendo aunque SEGURO esté puesto; SEGURO solo retira los sticks del piloto.
 
 | Failsafe | Disparador | Acción | Por defecto |
 |---|---|---|---|
 | Enlace degradado | Más de 4 s sin datos del dron | Sticks a neutro y aviso «ENLACE PERDIDO · sin datos N s — el dron aplicará su propia acción (sin verificar)» | 4 s (fijo) |
-| Descenso por enlace | Más de 8 s sin datos, sin SEGURO, sin aterrizaje en curso y sin que el dron conste en tierra | Descenso automático por gas mínimo, hasta 15 s | 8 s (fijo) |
-| Batería baja | Carga igual o por debajo del límite, volando, sin SEGURO | Aterrizaje automático. El HUD avisa «BATERÍA N% — ve pensando en volver» 15 puntos por encima del límite y «BATERÍA BAJA N%» 5 puntos por encima. También impide despegar por debajo del límite | 12 % (rango 5–40) |
+| Descenso por enlace | Más de 8 s sin datos, sin aterrizaje en curso y con motores en marcha según el OSD (también en SEGURO) | Descenso automático por gas mínimo | 8 s (fijo) |
+| Batería baja | Carga igual o por debajo del límite, volando, también en SEGURO | Aterrizaje automático. El HUD avisa «BATERÍA N% — ve pensando en volver» 15 puntos por encima del límite y «BATERÍA BAJA N%» 5 puntos por encima. También impide despegar por debajo del límite | 12 % (rango 5–40) |
 | Geocerca | Altura o distancia al home por encima del límite | Solo registra «[geo] fuera de límite» en el log, sin aviso en pantalla | 60 m de altura, 60 m de distancia (rangos 10–120 y 10–200) |
 | Geocerca con descenso | Interruptor «Descender fuera de la geocerca» activado y límite superado un 20 % (p. ej. 72 m con 60 m) | Descenso automático. La distancia exige GPS y home | Desactivado. Los perfiles primer-vuelo y fauna lo activan; bosque no |
-| Pérdida del mando | Gamepad desconectado | Sticks a neutro, aviso «¡MANDO DESCONECTADO!» y vibración. **El teclado sigue activo** como respaldo | Siempre activo |
+| Pérdida del mando | Gamepad desconectado | Sticks a neutro, aviso «¡MANDO DESCONECTADO!» y vibración. **No cambia de fuente**: si se vuela en Teclado, sigue el teclado; si se vuelve a Mando, hay que elegirlo en tierra | Siempre activo |
 | Dron mudo en tierra | Motores parados y más de 20 s sin datos | Cierra la sesión: «El dron no responde (¿apagado?)» | 20 s (fijo) |
 
 Reglas comunes de los descensos automáticos:
 
-- **Cancelables por el piloto**: gas por encima de 0,25 cancela y muestra «DESCENSO CANCELADO — throttle arriba».
-- Terminan cuando los motores se apagan tras haberlos visto en marcha, o a los 15 s. Si a los 15 s los motores siguen, aparece «DESCENSO SIN TERMINAR — motores en marcha: baja con el stick».
+- **Cancelables por el piloto armado**: gas por encima de 0,25 cancela y muestra «DESCENSO CANCELADO — throttle arriba». Con SEGURO no se envían sticks del piloto, así que no cancelan.
+- Terminan con **2 s seguidos de OSD positivo con motores parados**. Un OSD ausente no cancela un descenso ya armado; a los 15 s avisa de que sigue sin confirmar motores parados, pero mantiene el descenso.
 - Si cancelas el aterrizaje por batería, la cancelación caduca cuando la carga cae 4 puntos más o llega al 6 %, y el descenso se rearma.
 
 Limitaciones a tener presentes:
 
-- La pérdida del mando hace sticks a neutro, pero el teclado sigue enviando órdenes. No es un estado seguro por sí mismo.
+- La pérdida del mando hace sticks a neutro sin cambiar de fuente. Con Teclado elegido sigue el teclado; con Mando elegido no sale ningún eje hasta cambiar de fuente en tierra.
 - La vibración se manda al mando que acaba de desaparecer, así que puede no notarse.
-- Cometa inicia cada sesión ELRS en **SEGURO** y exige confirmación para pasar a control. **Gas mínimo** (L) se mantiene hasta cerrar la sesión. No hay aterrizaje automático en ELRS: el aterrizaje por batería, la geocerca y la compuerta de GPS para despegar no actúan con ELRS. En Ajustes, la ganancia, la expo y la zona muerta se aplican al momento; el modo de sticks y las inversiones, al volver a activar el control. Revisa las [limitaciones del perfil](field-preview.md#vídeo-y-mando-por-separado).
+- Cometa inicia cada sesión ELRS en **SEGURO** y exige confirmación para pasar a control. **Gas mínimo** (L/F) exige control armado, enlace Live, gas mínimo y resto de ejes centrados; no tiene bit de motor. `land_hold` se cancela al desarmar o al devolver los ejes al centro 0,25 s. No hay aterrizaje automático en ELRS: el aterrizaje por batería, la geocerca y la compuerta de GPS para despegar no actúan con ELRS. En Ajustes, la ganancia, la expo y la zona muerta se aplican al momento; el modo de sticks y las inversiones, al volver a activar el control. Revisa las [limitaciones del perfil](field-preview.md#vídeo-y-mando-por-separado).
 
 ## ATERRIZAR YA
 
@@ -117,7 +119,7 @@ Aterrizaje forzado. Una sola acción con tres disparadores:
 
 Se dibuja un anillo de progreso mientras mantienes. Si sueltas el botón antes, sale «Mantén ATERRIZAR YA 1 s · no probado en vuelo»; con la tecla F, «Mantén F 1 s para aterrizar ya»; con Vista no sale aviso.
 
-Qué hace: envía las órdenes de aterrizaje forzado y confirmación, y empieza el descenso por gas mínimo. No necesita sticks en neutro ni control listo (el botón Vista del mando sí necesita que haya pasado la espera de 0,25 s en neutro y que no haya menú ni diálogo abierto; el botón de pantalla y la tecla F no); sí necesita sesión activa y, con SEGURO puesto, motores en marcha.
+Qué hace: envía las órdenes de aterrizaje forzado y confirmación, y empieza el descenso por gas mínimo. No necesita control listo (el botón Vista del mando sí necesita que haya pasado la espera de 0,25 s en neutro y que no haya menú ni diálogo abierto; el botón de pantalla y la tecla F no); sí necesita sesión activa y que el OSD diga motores en marcha o en aire, también con SEGURO puesto.
 
 Qué no es: no está validado en vuelo (así lo indica el propio código). Trátalo como el último recurso, no como el plan principal. El aterrizaje normal (ATERRIZAR, tecla L o botón B) usa el mismo descenso por gas mínimo sin necesidad de mantener pulsado.
 

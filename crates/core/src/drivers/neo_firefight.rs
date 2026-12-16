@@ -100,6 +100,7 @@ fn shared_with(pad: Arc<dyn GamepadProvider>, log: Arc<LogSink>) -> Arc<Shared> 
             gps_takeoff_min: 12,
             gps_stable_s: 10.0,
             allow_no_gps_flight: false,
+            input_source: crate::settings::InputSource::Gamepad,
             ui_modal: false,
             pending: Vec::new(),
             csv_request: None,
@@ -417,8 +418,8 @@ fn case_mando(dir: &std::path::Path) -> CaseReport {
     report.push(
         log_since(&log, mark)
             .iter()
-            .any(|l| l.contains("[mando] desconectado")),
-        "log exacto «[mando] desconectado: sticks a neutro (teclado como respaldo)»",
+            .any(|l| l.contains("[mando] desconectado: sticks a neutro")),
+        "log de mando desconectado: sticks a neutro sin cambio de fuente",
     );
     let snap = eng.snapshot_now();
     report.push(
@@ -431,12 +432,21 @@ fn case_mando(dir: &std::path::Path) -> CaseReport {
         "sticks a neutro sin pad (seguridad)",
     );
 
-    // El teclado es respaldo real: sigue controlando con el pad fuera (rx = roll en Modo 2).
+    // Sin cambio automático de fuente: con Mando elegido y el pad fuera no
+    // sale ningún eje; tras elegir Teclado explícitamente en tierra sí.
+    eng.sh.keyboard.set([0.0, 0.0, 1.0, 0.0, 0.0]);
+    let (chans, _) = eng.compute_controls();
+    report.push(
+        chans == NEUTRAL_STICKS,
+        "sin fallback automático: el teclado no mueve con Mando elegido",
+    );
+    eng.sh.keyboard.set([0.; 5]);
+    crate::sync::lock(&eng.sh.controls).input_source = InputSource::Keyboard;
     eng.sh.keyboard.set([0.0, 0.0, 1.0, 0.0, 0.0]);
     let (chans, _) = eng.compute_controls();
     report.push(
         chans[0] > CH_CENTER,
-        "respaldo: el teclado sigue moviendo (roll > centro con flecha →)",
+        "tras elegir Teclado: roll > centro con flecha →",
     );
     report.note(
         "sin rumble real en algunos OS: el banco valida el log del motor y el \

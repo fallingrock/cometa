@@ -1,6 +1,7 @@
 //! The journal, CSV charts and video player share one timeline. Store the
 //! original timestamps and accept elapsed seconds at the playback boundary.
 
+use crate::flight::AltitudeReference;
 use serde::{Deserialize, Serialize};
 use std::{io::Read, path::Path};
 
@@ -24,6 +25,8 @@ pub struct ReplaySample {
     pub time: f64,
     pub gps: Option<[f64; 2]>,
     pub altitude: Option<f64>,
+    #[serde(default, skip_serializing_if = "is_unknown_alt_ref")]
+    pub altitude_ref: AltitudeReference,
     pub battery: Option<f64>,
     pub speed: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -34,6 +37,10 @@ pub struct ReplaySample {
     pub sats: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub yaw: Option<f64>,
+}
+
+fn is_unknown_alt_ref(r: &AltitudeReference) -> bool {
+    *r == AltitudeReference::Unknown
 }
 
 impl ReplaySample {
@@ -144,6 +151,11 @@ pub fn sample_at(samples: &[ReplaySample], elapsed_s: f64) -> Option<ReplaySampl
         time,
         gps,
         altitude: field(a.altitude, b.altitude),
+        altitude_ref: if a.altitude_ref == b.altitude_ref {
+            a.altitude_ref
+        } else {
+            AltitudeReference::Unknown
+        },
         battery: field(a.battery, b.battery),
         speed: field(a.speed, b.speed),
         link_age_ms: field(a.link_age_ms, b.link_age_ms),
@@ -181,6 +193,7 @@ fn parse_csv(text: &str) -> ReplayData {
         (None, Some(i)) => (i, 1000.),
         _ => return data,
     };
+    let alt_ref = idx("alt_ref");
     let [alt, soc, age, lat, lon, speed, mv, sats, yaw] = [
         "alt_m",
         "batt_soc",
@@ -229,6 +242,10 @@ fn parse_csv(text: &str) -> ReplayData {
             time: time / units_per_second,
             gps,
             altitude: number(alt),
+            altitude_ref: alt_ref
+                .and_then(|i| fields.get(i))
+                .map(|s| AltitudeReference::from_code(s))
+                .unwrap_or(AltitudeReference::Unknown),
             battery: number(soc),
             speed: number(speed),
             link_age_ms: [number(age), number(osd_age)]
@@ -393,5 +410,31 @@ mod tests {
         let p = parse_csv("ts,lat,lon\n0,41.38,2.17\n2,41.382,");
         assert!(p.sample_at(0.).unwrap().gps.is_some());
         assert!(p.sample_at(1.).unwrap().gps.is_none());
+    }
+
+    #[test]
+    fn altitude_reference_is_preserved_and_legacy_csv_is_unknown() {
+        let legacy = parse_csv("ts,alt_m\n0,10\n2,12\n");
+        let mid = legacy.sample_at(1.).unwrap();
+        assert_eq!(mid.altitude, Some(11.));
+        assert_eq!(mid.altitude_ref, AltitudeReference::Unknown);
+
+        let tagged = parse_csv("ts,alt_m,alt_ref\n0,10,relative_home\n2,12,amsl\n");
+        assert_eq!(
+            tagged.samples[0].altitude_ref,
+            AltitudeReference::RelativeHome
+        );
+        assert_eq!(tagged.samples[1].altitude_ref, AltitudeReference::Amsl);
+        // Interpolating different datums cannot keep either label.
+        assert_eq!(
+            tagged.sample_at(1.).unwrap().altitude_ref,
+            AltitudeReference::Unknown
+        );
+
+        let same = parse_csv("ts,alt_m,alt_ref\n0,10,relative_takeoff\n2,12,relative_takeoff\n");
+        assert_eq!(
+            same.sample_at(1.).unwrap().altitude_ref,
+            AltitudeReference::RelativeTakeoff
+        );
     }
 }

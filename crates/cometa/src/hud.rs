@@ -357,6 +357,9 @@ pub fn essential(
         }
         if let Some(o) = &s.osd {
             footer.push(format!("GPS  {}", o.sats));
+            if o.height_ref != cometa_core::flight::AltitudeReference::Unknown {
+                footer.push(format!("ALT  {}", crate::i18n::t(o.height_ref.label_es())));
+            }
         }
         footer
     };

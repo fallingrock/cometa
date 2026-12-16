@@ -14,7 +14,7 @@
 //! macOS y Linux siguen con btleplug.
 
 use crate::ble::{
-    pair_and_read, BleExchange, BleOptions, BleWriter, FlowError, StatusFn, PAIR_MODEL_PRIMARY,
+    pair_with_token_fallback, BleExchange, BleOptions, BleWriter, FlowError, StatusFn,
 };
 use crate::cred::{self, WifiCredentials};
 use std::collections::BTreeMap;
@@ -392,7 +392,8 @@ pub fn pair_and_get_wifi(
             let writer = WinRtWriter { shared };
             let mut ex = BleExchange::with_notifications(writer, Duration::from_secs(4), rx);
             let attempt = async {
-                pair_and_read(&mut ex, &ident, PAIR_MODEL_PRIMARY, opts, &on_status).await
+                // Same dual token fallback as macOS/Linux: "DJI FLY" and "DJI Fly".
+                pair_with_token_fallback(&mut ex, &ident, opts, &on_status).await
             };
             // Sondeo de cancelación mientras corre el flujo (el botón puede esperar 35 s).
             let result = tokio::select! {

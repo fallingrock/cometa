@@ -68,6 +68,30 @@ pub(crate) type IpLookup = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 #[cfg(test)]
 static IP_LOOKUP: Mutex<Option<IpLookup>> = Mutex::new(None);
 
+#[cfg(test)]
+type MacAssoc = Arc<dyn Fn(&str) -> Result<Association, String> + Send + Sync>;
+#[cfg(test)]
+type MacJoin = Arc<dyn Fn(&str, &str, &str) -> Result<(), String> + Send + Sync>;
+#[cfg(test)]
+type MacRestore = Arc<dyn Fn(&str, &str) -> bool + Send + Sync>;
+#[cfg(test)]
+static MAC_ASSOC: Mutex<Option<MacAssoc>> = Mutex::new(None);
+#[cfg(test)]
+static MAC_JOIN: Mutex<Option<MacJoin>> = Mutex::new(None);
+#[cfg(test)]
+static MAC_RESTORE: Mutex<Option<MacRestore>> = Mutex::new(None);
+
+#[cfg(test)]
+pub(crate) fn set_mac_overrides(assoc: Option<MacAssoc>, join: Option<MacJoin>) {
+    *MAC_ASSOC.lock().unwrap() = assoc;
+    *MAC_JOIN.lock().unwrap() = join;
+}
+
+#[cfg(test)]
+pub(crate) fn set_mac_restore_override(restore: Option<MacRestore>) {
+    *MAC_RESTORE.lock().unwrap() = restore;
+}
+
 /// Solo tests: sustituye el runner real de netsh y el lookup de IP (serializados
 /// con TEST_LOCK porque los tests comparten proceso).
 #[cfg(test)]
@@ -82,6 +106,32 @@ fn subnet_ip(target_ip: &str) -> Option<String> {
         return lookup(target_ip);
     }
     local_drone_subnet_ip(target_ip)
+}
+
+fn windows_current_association() -> Result<Association, String> {
+    let interfaces = run_netsh(&["show", "interfaces"], Duration::from_secs(10));
+    if interfaces.code != 0 {
+        return Err("netsh no pudo leer las interfaces Wi-Fi".into());
+    }
+    parse_netsh_associations(&interfaces.stdout)
+        .into_iter()
+        .find(|a| a.ssid.is_some())
+        .ok_or_else(|| "No hay una Wi-Fi asociada que validar".to_string())
+}
+
+fn windows_associated_ok(state: &WindowsState, interfaces: Option<&str>) -> Result<(), String> {
+    let observed: Vec<Association> = match interfaces {
+        Some(text) => parse_netsh_associations(text),
+        None => windows_current_association().ok().into_iter().collect(),
+    };
+    let mut last = Err("No hay una Wi-Fi asociada que validar".to_string());
+    for candidate in &observed {
+        match verify_association(&state.ssid, &state.expected_mac, Some(candidate)) {
+            Ok(()) => return Ok(()),
+            Err(why) => last = Err(why),
+        }
+    }
+    last
 }
 
 /// Sin redes de casa ni rutas del usuario: el log se comparte para depurar. El dron sí se ve.
@@ -381,6 +431,151 @@ pub fn parse_netsh_current_ssid(output: &str) -> Option<String> {
     None
 }
 
+/// Associated SSID and BSSID as reported by the operating system.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Association {
+    pub ssid: Option<String>,
+    pub bssid: Option<String>,
+}
+
+/// Parse one or more interfaces from `netsh wlan show interfaces`.
+pub fn parse_netsh_associations(output: &str) -> Vec<Association> {
+    let mut out = Vec::new();
+    let mut current = Association::default();
+    for raw in output.lines() {
+        let Some((key, val)) = raw.split_once(':') else {
+            continue;
+        };
+        let key = key.trim().to_ascii_lowercase();
+        let val = val.trim();
+        if key == "name" && (current.ssid.is_some() || current.bssid.is_some()) {
+            out.push(std::mem::take(&mut current));
+            continue;
+        }
+        if key == "ssid" && !val.is_empty() {
+            if current.ssid.is_some() {
+                out.push(std::mem::take(&mut current));
+            }
+            current.ssid = Some(val.to_string());
+        } else if key == "bssid" && !val.is_empty() {
+            current.bssid = Some(val.to_string());
+        }
+    }
+    if current.ssid.is_some() || current.bssid.is_some() {
+        out.push(current);
+    }
+    out
+}
+
+/// Canonical `aa:bb:cc:dd:ee:ff` MAC or None if malformed.
+pub fn normalize_mac(mac: &str) -> Option<String> {
+    let hex: String = mac
+        .chars()
+        .filter(|c| c.is_ascii_hexdigit())
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    let separators = mac
+        .chars()
+        .filter(|c| !c.is_ascii_hexdigit() && !matches!(c, ':' | '-' | '.'))
+        .count();
+    if hex.len() != 12 || separators > 0 {
+        return None;
+    }
+    Some(
+        (0..6)
+            .map(|i| &hex[i * 2..i * 2 + 2])
+            .collect::<Vec<_>>()
+            .join(":"),
+    )
+}
+
+/// SSID plus BSSID must match the paired credentials before an IP on
+/// 192.168.2.x is trusted. A missing expected MAC requires re-pairing.
+pub fn verify_association(
+    expected_ssid: &str,
+    expected_mac: &str,
+    observed: Option<&Association>,
+) -> Result<(), String> {
+    let expected_mac = normalize_mac(expected_mac).ok_or_else(|| {
+        "Faltan datos de emparejamiento (BSSID): vuelve a emparejar por BLE".to_string()
+    })?;
+    let observed = observed.ok_or_else(|| "No hay una Wi-Fi asociada que validar".to_string())?;
+    let ssid = observed
+        .ssid
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "No se pudo leer el SSID asociado".to_string())?;
+    if ssid != expected_ssid {
+        return Err("La Wi-Fi asociada no es la del dron".into());
+    }
+    let bssid = observed
+        .bssid
+        .as_deref()
+        .and_then(normalize_mac)
+        .ok_or_else(|| {
+            "No se pudo leer el BSSID asociado (concede Ubicación o vuelve a emparejar)".to_string()
+        })?;
+    if bssid != expected_mac {
+        return Err("El BSSID asociado no coincide con el dron emparejado".into());
+    }
+    Ok(())
+}
+
+/// Parse `airport -I` output (SSID and BSSID lines).
+pub fn parse_airport_info(output: &str) -> Association {
+    let mut out = Association::default();
+    for line in output.lines() {
+        let Some((key, val)) = line.split_once(':') else {
+            continue;
+        };
+        let val = val.trim();
+        if val.is_empty() {
+            continue;
+        }
+        match key.trim() {
+            "SSID" => out.ssid = Some(val.to_string()),
+            "BSSID" => out.bssid = Some(val.to_string()),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Parse `system_profiler SPAirPortDataType` text for current SSID/BSSID.
+pub fn parse_system_profiler_association(output: &str) -> Association {
+    let mut out = Association::default();
+    let mut in_current = false;
+    let mut candidate_ssid: Option<String> = None;
+    for raw in output.lines() {
+        let trimmed = raw.trim();
+        if trimmed == "Current Network Information:" {
+            in_current = true;
+            continue;
+        }
+        if !in_current {
+            continue;
+        }
+        if raw.len() == raw.trim_start().len() && !trimmed.is_empty() {
+            break; // next top-level section
+        }
+        if let Some(rest) = trimmed.strip_suffix(':') {
+            if !rest.contains(':') && !rest.is_empty() && candidate_ssid.is_none() {
+                candidate_ssid = Some(rest.trim().to_string());
+            }
+        } else if let Some((key, val)) = trimmed.split_once(':') {
+            if key.trim().eq_ignore_ascii_case("BSSID") {
+                out.bssid = normalize_mac(val);
+            } else if key.trim().eq_ignore_ascii_case("SSID") {
+                out.ssid = Some(val.trim().to_string());
+            }
+        }
+    }
+    if out.ssid.is_none() {
+        out.ssid = candidate_ssid;
+    }
+    out
+}
+
 /// Señal (%), canal y tipo de radio de `netsh wlan show interfaces` (EN/ES, OEM cp850).
 pub fn parse_wlan_link(output: &str) -> WlanLink {
     let mut out = WlanLink::default();
@@ -517,6 +712,8 @@ pub struct WifiOptions {
     pub target_ip: String,
     pub timeout: Duration,
     pub paused_file: Option<PathBuf>,
+    /// Paired BSSID from BLE credentials; empty forces a re-pair before joining.
+    pub expected_mac: String,
 }
 
 impl Default for WifiOptions {
@@ -525,6 +722,7 @@ impl Default for WifiOptions {
             target_ip: DRONE_IP.into(),
             timeout: Duration::from_secs(28),
             paused_file: None,
+            expected_mac: String::new(),
         }
     }
 }
@@ -543,6 +741,7 @@ enum Kind {
 
 struct WindowsState {
     ssid: String,
+    expected_mac: String,
     passphrase: String,
     target_ip: String,
     timeout: Duration,
@@ -556,6 +755,8 @@ struct WindowsState {
 
 struct MacState {
     device: String,
+    previous_ssid: Option<String>,
+    closed: bool,
 }
 
 fn emit_status(on_status: &Option<StatusFn>, msg: &str) {
@@ -575,16 +776,6 @@ fn wait_cancel(cancel: &AtomicBool, wait: Duration) -> Result<(), String> {
         }
         std::thread::sleep(Duration::from_millis(20).min(deadline - Instant::now()));
     }
-}
-
-fn connected_ssids(output: &str) -> Vec<String> {
-    // Un SSID por interfaz conectada. Evitar BSSID y entradas vacías/desconectadas.
-    output
-        .lines()
-        .filter_map(|line| line.split_once(':'))
-        .filter(|(key, name)| key.trim().eq_ignore_ascii_case("ssid") && !name.trim().is_empty())
-        .map(|(_, name)| name.trim().to_string())
-        .collect()
 }
 
 fn add_profile(state: &WindowsState, auth: &str) -> Result<(), String> {
@@ -666,12 +857,25 @@ fn pause_other_auto_profiles(state: &mut WindowsState, cancel: &AtomicBool) {
 }
 
 fn windows_connect(state: &mut WindowsState, cancel: &AtomicBool) -> Result<String, String> {
+    if normalize_mac(&state.expected_mac).is_none() {
+        return Err("Faltan datos de emparejamiento (BSSID): vuelve a emparejar por BLE".into());
+    }
+    let mut last_reason = String::new();
     if let Some(existing) = subnet_ip(&state.target_ip) {
-        emit_status(
-            &state.on_status,
-            &format!("Wi-Fi: ya en la subred del dron ({existing})."),
-        );
-        return Ok(existing);
+        match windows_associated_ok(state, None) {
+            Ok(()) => {
+                emit_status(
+                    &state.on_status,
+                    &format!("Wi-Fi: ya en la subred del dron ({existing})."),
+                );
+                return Ok(existing);
+            }
+            Err(why) => {
+                // Una IP 192.168.2.x en otra red (casa) no acredita al dron.
+                log_info(&format!("[wifi] IP de subred del dron en otra red: {why}"));
+                last_reason = why;
+            }
+        }
     }
     emit_status(
         &state.on_status,
@@ -693,12 +897,20 @@ fn windows_connect(state: &mut WindowsState, cancel: &AtomicBool) -> Result<Stri
                 run_netsh(&["connect", &name, &ssid], Duration::from_secs(10));
             }
             wait_cancel(cancel, Duration::from_secs(1))?;
+            let association = windows_associated_ok(state, None);
             if let Some(ip) = subnet_ip(&state.target_ip) {
-                emit_status(
-                    &state.on_status,
-                    &format!("Wi-Fi: conectado a {} ({ip}).", state.ssid),
-                );
-                return Ok(ip);
+                match association {
+                    Ok(()) => {
+                        emit_status(
+                            &state.on_status,
+                            &format!("Wi-Fi: conectado a {} ({ip}).", state.ssid),
+                        );
+                        return Ok(ip);
+                    }
+                    Err(why) => last_reason = why,
+                }
+            } else if let Err(why) = association {
+                last_reason = why;
             }
             attempt += 1;
             let threshold = 6.max(state.timeout.as_secs() / 2) as u32;
@@ -712,11 +924,15 @@ fn windows_connect(state: &mut WindowsState, cancel: &AtomicBool) -> Result<Stri
                 }
             }
         }
-        Err(format!(
-            "No se obtuvo IP 192.168.2.* tras conectar a '{}'. \
-             Comprueba que el Neo esté encendido, sin DJI Fly conectado, o usa BLE Auto primero.",
-            state.ssid
-        ))
+        Err(if last_reason.is_empty() {
+            format!(
+                "No se obtuvo IP 192.168.2.* tras conectar a '{}'. \
+                 Comprueba que el Neo esté encendido, sin DJI Fly conectado, o usa BLE Auto primero.",
+                state.ssid
+            )
+        } else {
+            format!("No se pudo validar la Wi-Fi del dron: {last_reason}")
+        })
     })();
     match outcome {
         Ok(ip) => Ok(ip),
@@ -728,18 +944,16 @@ fn windows_connect(state: &mut WindowsState, cancel: &AtomicBool) -> Result<Stri
 }
 
 fn windows_rejoin_if_needed(state: &mut WindowsState, interfaces: &str, session_active: bool) {
-    if connected_ssids(interfaces).iter().any(|s| s == &state.ssid) {
-        return; // Ya asociado, posiblemente esperando DHCP.
+    if windows_associated_ok(state, Some(interfaces)).is_ok() {
+        return; // SSID + BSSID del dron confirmados, posiblemente esperando DHCP.
     }
     let now = Instant::now();
     if state.closed || state.next_rejoin.map(|next| now < next).unwrap_or(false) || !session_active
     {
         return;
     }
-    if subnet_ip(&state.target_ip).is_some() {
-        return;
-    }
     // No recrear el perfil ni tocar otros perfiles en una pérdida transitoria.
+    // Tampoco basta una IP 192.168.2.x: tiene que ser el BSSID emparejado.
     state.next_rejoin = Some(now + Duration::from_secs(10));
     log_info(&format!(
         "[wifi] enlace perdido, solicitando reasociación a {}",
@@ -831,49 +1045,172 @@ fn mac_wifi_device() -> String {
     "en0".into()
 }
 
+fn mac_current_association(device: &str) -> Result<Association, String> {
+    #[cfg(test)]
+    if let Some(lookup) = MAC_ASSOC.lock().unwrap().clone() {
+        return lookup(device);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let mut assoc = corewlan::current(device).unwrap_or_default();
+        // Location Services can hide SSID/BSSID from CoreWLAN. Try the
+        // system tools before failing; both are read-only.
+        if assoc.ssid.is_none() || assoc.bssid.is_none() {
+            let airport = "/System/Library/PrivateFrameworks/Apple80211.framework/Versions/Current/Resources/airport";
+            if let Ok(result) = run_command(airport, &["-I".to_string()], Duration::from_secs(5)) {
+                if result.code == 0 {
+                    let cli = parse_airport_info(&result.stdout);
+                    if assoc.ssid.is_none() {
+                        assoc.ssid = cli.ssid;
+                    }
+                    if assoc.bssid.is_none() {
+                        assoc.bssid = cli.bssid;
+                    }
+                }
+            }
+        }
+        if assoc.ssid.is_none() {
+            if let Ok(result) = run_command(
+                "/usr/sbin/networksetup",
+                &["-getairportnetwork".to_string(), device.to_string()],
+                Duration::from_secs(5),
+            ) {
+                if let Some((_, value)) = result.stdout.split_once(':') {
+                    let name = value.trim();
+                    if !name.is_empty() && !name.to_lowercase().contains("not associated") {
+                        assoc.ssid = Some(name.to_string());
+                    }
+                }
+            }
+        }
+        if assoc.ssid.is_none() || assoc.bssid.is_none() {
+            if let Ok(result) = run_command(
+                "/usr/sbin/system_profiler",
+                &["SPAirPortDataType".to_string()],
+                Duration::from_secs(10),
+            ) {
+                if result.code == 0 {
+                    let cli = parse_system_profiler_association(&result.stdout);
+                    if assoc.ssid.is_none() {
+                        assoc.ssid = cli.ssid;
+                    }
+                    if assoc.bssid.is_none() {
+                        assoc.bssid = cli.bssid;
+                    }
+                }
+            }
+        }
+        if assoc.ssid.is_none() && assoc.bssid.is_none() {
+            Err("No se pudo leer la asociación Wi-Fi de macOS (concede Ubicación)".into())
+        } else {
+            Ok(assoc)
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = device;
+        Err("CoreWLAN solo existe en macOS".into())
+    }
+}
+
+fn mac_join(device: &str, ssid: &str, passphrase: &str) -> Result<(), String> {
+    #[cfg(test)]
+    if let Some(join) = MAC_JOIN.lock().unwrap().clone() {
+        return join(device, ssid, passphrase);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        corewlan::associate(device, ssid, passphrase)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (device, ssid, passphrase);
+        Err("CoreWLAN solo existe en macOS".into())
+    }
+}
+
+fn mac_restore_network(device: &str, ssid: &str) -> bool {
+    #[cfg(test)]
+    if let Some(restore) = MAC_RESTORE.lock().unwrap().clone() {
+        return restore(device, ssid);
+    }
+    run_command(
+        "/usr/sbin/networksetup",
+        &[
+            "-setairportnetwork".to_string(),
+            device.to_string(),
+            ssid.to_string(),
+        ],
+        Duration::from_secs(15),
+    )
+    .is_ok_and(|r| r.code == 0)
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn mac_connect(
     device: &str,
     ssid: &str,
+    expected_mac: &str,
     passphrase: &str,
     target_ip: &str,
     timeout: Duration,
     on_status: &Option<StatusFn>,
     cancel: &AtomicBool,
-) -> Result<String, String> {
-    if let Some(existing) = subnet_ip(target_ip) {
-        return Ok(existing);
+) -> Result<(String, Option<String>), String> {
+    if normalize_mac(expected_mac).is_none() {
+        return Err("Faltan datos de emparejamiento (BSSID): vuelve a emparejar por BLE".into());
     }
+    let current = mac_current_association(device).ok();
+    if let Some(existing) = subnet_ip(target_ip) {
+        if verify_association(ssid, expected_mac, current.as_ref()).is_ok() {
+            return Ok((existing, None));
+        }
+    }
+    if verify_association(ssid, expected_mac, current.as_ref()).is_err() {
+        // Missing BSSID can never be validated: ask for a fresh BLE pairing.
+        if normalize_mac(expected_mac).is_none() {
+            return Err(
+                "Faltan datos de emparejamiento (BSSID): vuelve a emparejar por BLE".into(),
+            );
+        }
+    }
+    let previous_ssid = current
+        .as_ref()
+        .and_then(|a| a.ssid.clone())
+        .filter(|s| s != ssid);
     emit_status(
         on_status,
         &format!("Wi-Fi (macOS): uniendo {device} a {ssid}..."),
     );
-    let result = run_command(
-        "networksetup",
-        &[
-            "-setairportnetwork".to_string(),
-            device.to_string(),
-            ssid.to_string(),
-            passphrase.to_string(),
-        ],
-        Duration::from_secs(30),
-    )
-    .map_err(|e| format!("networksetup falló: {e}"))?;
-    if result.code != 0 {
-        let detail = if result.stderr.trim().is_empty() {
-            result.stdout.trim().to_string()
-        } else {
-            result.stderr.trim().to_string()
-        };
-        return Err(format!("networksetup falló: {detail}"));
+    // CoreWLAN recibe la clave en memoria; nunca pasa por argv de un proceso.
+    let joined = mac_join(device, ssid, passphrase);
+    if let Err(err) = joined {
+        if let Some(prev) = &previous_ssid {
+            let _ = mac_restore_network(device, prev);
+        }
+        return Err(err);
     }
     let deadline = Instant::now() + timeout;
+    let mut last_reason = String::new();
     while Instant::now() < deadline {
         if let Some(ip) = subnet_ip(target_ip) {
-            return Ok(ip);
+            match mac_current_association(device)
+                .and_then(|a| verify_association(ssid, expected_mac, Some(&a)))
+            {
+                Ok(()) => return Ok((ip, previous_ssid)),
+                Err(why) => last_reason = why,
+            }
         }
         wait_cancel(cancel, Duration::from_millis(500))?;
     }
-    Err(format!("Asociado a {ssid} pero no llegó IP 192.168.2.*."))
+    if let Some(prev) = &previous_ssid {
+        let _ = mac_restore_network(device, prev);
+    }
+    Err(if last_reason.is_empty() {
+        format!("Asociado a {ssid} pero no llegó IP 192.168.2.*.")
+    } else {
+        format!("Wi-Fi del dron sin validar: {last_reason}")
+    })
 }
 
 impl WifiConnection {
@@ -900,8 +1237,20 @@ impl WifiConnection {
     /// Restaura los perfiles pausados y la red previa. SIEMPRE llamar al cerrar.
     pub fn close(&mut self) {
         let mut kind = self.kind.lock().unwrap();
-        if let Kind::Windows(state) = &mut *kind {
-            windows_close(state);
+        match &mut *kind {
+            Kind::Windows(state) => windows_close(state),
+            Kind::Mac(state) => {
+                if state.closed {
+                    return;
+                }
+                state.closed = true;
+                if let Some(previous) = state.previous_ssid.take() {
+                    if !mac_restore_network(&state.device, &previous) {
+                        log_warn("[wifi] no se pudo restaurar la red Wi-Fi anterior en macOS");
+                    }
+                }
+            }
+            Kind::Manual => {}
         }
     }
 
@@ -925,6 +1274,7 @@ pub fn connect_wifi(
     if cfg!(windows) {
         let mut state = WindowsState {
             ssid: ssid.to_string(),
+            expected_mac: opts.expected_mac.clone(),
             passphrase: passphrase.to_string(),
             target_ip: opts.target_ip.clone(),
             timeout: opts.timeout,
@@ -943,9 +1293,10 @@ pub fn connect_wifi(
     }
     if cfg!(target_os = "macos") {
         let device = mac_wifi_device();
-        let ip = mac_connect(
+        let (ip, previous_ssid) = mac_connect(
             &device,
             ssid,
+            &opts.expected_mac,
             passphrase,
             &opts.target_ip,
             opts.timeout,
@@ -953,7 +1304,11 @@ pub fn connect_wifi(
             cancel,
         )?;
         return Ok(WifiConnection {
-            kind: Mutex::new(Kind::Mac(MacState { device })),
+            kind: Mutex::new(Kind::Mac(MacState {
+                device,
+                previous_ssid,
+                closed: false,
+            })),
             local_ip: Some(ip),
         });
     }
@@ -1300,6 +1655,205 @@ pub(crate) fn wlan_selftest_with(api: &(dyn WlanApiLike + Send + Sync)) -> Strin
     }
 }
 
+#[cfg(target_os = "macos")]
+mod corewlan {
+    use super::Association;
+    use std::ffi::{c_char, c_int, c_void, CStr, CString};
+    use std::ptr::null_mut;
+    use std::sync::OnceLock;
+
+    #[link(name = "objc")]
+    #[allow(clashing_extern_declarations)]
+    extern "C" {
+        fn objc_getClass(name: *const c_char) -> *mut c_void;
+        fn sel_registerName(name: *const c_char) -> *mut c_void;
+        fn objc_autoreleasePoolPush() -> *mut c_void;
+        fn objc_autoreleasePoolPop(pool: *mut c_void);
+        #[link_name = "objc_msgSend"]
+        fn msg0_ptr(obj: *mut c_void, sel: *mut c_void) -> *mut c_void;
+        #[link_name = "objc_msgSend"]
+        fn msg1_cstr(obj: *mut c_void, sel: *mut c_void, arg: *const c_char) -> *mut c_void;
+        #[link_name = "objc_msgSend"]
+        fn msg1_ptr(obj: *mut c_void, sel: *mut c_void, arg: *mut c_void) -> *mut c_void;
+        #[link_name = "objc_msgSend"]
+        fn msg1_usize(obj: *mut c_void, sel: *mut c_void, arg: usize) -> *mut c_void;
+        #[link_name = "objc_msgSend"]
+        fn msg_count(obj: *mut c_void, sel: *mut c_void) -> usize;
+        #[link_name = "objc_msgSend"]
+        fn msg_scan(
+            obj: *mut c_void,
+            sel: *mut c_void,
+            name: *mut c_void,
+            include_hidden: i8,
+            error: *mut *mut c_void,
+        ) -> *mut c_void;
+        #[link_name = "objc_msgSend"]
+        fn msg_associate(
+            obj: *mut c_void,
+            sel: *mut c_void,
+            network: *mut c_void,
+            password: *mut c_void,
+            error: *mut *mut c_void,
+        ) -> i8;
+    }
+    extern "C" {
+        fn dlopen(filename: *const c_char, flag: c_int) -> *mut c_void;
+    }
+
+    fn load() {
+        static ONCE: OnceLock<()> = OnceLock::new();
+        ONCE.get_or_init(|| {
+            // SAFETY: framework path is a NUL-terminated static string; RTLD_NOW = 2.
+            unsafe {
+                dlopen(
+                    c"/System/Library/Frameworks/CoreWLAN.framework/CoreWLAN".as_ptr(),
+                    2,
+                );
+            }
+        });
+    }
+
+    unsafe fn class(name: &CStr) -> *mut c_void {
+        unsafe { objc_getClass(name.as_ptr()) }
+    }
+    unsafe fn sel(name: &CStr) -> *mut c_void {
+        unsafe { sel_registerName(name.as_ptr()) }
+    }
+    unsafe fn nsstring(value: &str) -> Result<*mut c_void, String> {
+        let c = CString::new(value).map_err(|_| "texto con NUL".to_string())?;
+        // SAFETY: valid class and NUL-terminated UTF-8; the result is autoreleased.
+        let s = unsafe {
+            msg1_cstr(
+                class(c"NSString"),
+                sel(c"stringWithUTF8String:"),
+                c.as_ptr(),
+            )
+        };
+        if s.is_null() {
+            Err("no se pudo crear NSString".into())
+        } else {
+            Ok(s)
+        }
+    }
+    unsafe fn to_string(ptr: *mut c_void) -> Option<String> {
+        if ptr.is_null() {
+            return None;
+        }
+        // SAFETY: NSString responds to UTF8String while the pool is alive.
+        let raw = unsafe { msg0_ptr(ptr, sel(c"UTF8String")) } as *const c_char;
+        if raw.is_null() {
+            return None;
+        }
+        let s = unsafe { CStr::from_ptr(raw) }.to_str().ok()?.to_string();
+        (!s.is_empty()).then_some(s)
+    }
+
+    unsafe fn interface(device: &str) -> Result<*mut c_void, String> {
+        // SAFETY: CoreWLAN classes loaded by `load`; all objects live in the pool.
+        unsafe {
+            let client = class(c"CWWiFiClient");
+            if client.is_null() {
+                return Err("CoreWLAN no disponible".into());
+            }
+            let client = msg0_ptr(client, sel(c"sharedWiFiClient"));
+            if client.is_null() {
+                return Err("CoreWLAN sin cliente Wi-Fi".into());
+            }
+            let iface = if device.is_empty() {
+                msg0_ptr(client, sel(c"interface"))
+            } else {
+                let name = nsstring(device)?;
+                msg1_ptr(client, sel(c"interfaceWithName:"), name)
+            };
+            if iface.is_null() {
+                Err("CoreWLAN sin interfaz Wi-Fi".into())
+            } else {
+                Ok(iface)
+            }
+        }
+    }
+
+    pub(super) fn current(device: &str) -> Result<Association, String> {
+        load();
+        unsafe {
+            let pool = objc_autoreleasePoolPush();
+            let result = (|| {
+                let iface = interface(device)?;
+                Ok(Association {
+                    ssid: to_string(msg0_ptr(iface, sel(c"ssid"))),
+                    bssid: to_string(msg0_ptr(iface, sel(c"bssid"))),
+                })
+            })();
+            objc_autoreleasePoolPop(pool);
+            result
+        }
+    }
+
+    pub(super) fn associate(device: &str, ssid: &str, passphrase: &str) -> Result<(), String> {
+        load();
+        unsafe {
+            let pool = objc_autoreleasePoolPush();
+            let result = (|| {
+                let iface = interface(device)?;
+                let name = nsstring(ssid)?;
+                let password = nsstring(passphrase)?;
+                let mut error: *mut c_void = null_mut();
+                let networks = msg_scan(
+                    iface,
+                    sel(c"scanForNetworksWithName:includeHidden:error:"),
+                    name,
+                    1,
+                    &mut error,
+                );
+                if networks.is_null() {
+                    return Err("CoreWLAN no encontró la red del dron".into());
+                }
+                let array = msg0_ptr(networks, sel(c"allObjects"));
+                if array.is_null() {
+                    return Err("CoreWLAN devolvió una lista vacía".into());
+                }
+                let count = msg_count(array, sel(c"count"));
+                let mut network = null_mut();
+                let mut unnamed = null_mut();
+                for i in 0..count {
+                    let candidate = msg1_usize(array, sel(c"objectAtIndex:"), i);
+                    match to_string(msg0_ptr(candidate, sel(c"ssid"))) {
+                        Some(name) if name == ssid => {
+                            network = candidate;
+                            break;
+                        }
+                        None => unnamed = candidate,
+                        _ => {}
+                    }
+                }
+                // Without Location permission SSID strings are hidden, but a
+                // directed scan for one SSID still yields that network alone.
+                if network.is_null() && count == 1 && !unnamed.is_null() {
+                    network = unnamed;
+                }
+                if network.is_null() {
+                    return Err("CoreWLAN no encontró el SSID del dron".into());
+                }
+                let mut error: *mut c_void = null_mut();
+                let ok = msg_associate(
+                    iface,
+                    sel(c"associateToNetwork:password:error:"),
+                    network,
+                    password,
+                    &mut error,
+                );
+                if ok == 0 {
+                    Err("CoreWLAN no pudo asociar a la red del dron".into())
+                } else {
+                    Ok(())
+                }
+            })();
+            objc_autoreleasePoolPop(pool);
+            result
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1329,6 +1883,7 @@ mod tests {
     fn windows_state(ssid: &str, passphrase: &str, paused_file: Option<PathBuf>) -> WindowsState {
         WindowsState {
             ssid: ssid.into(),
+            expected_mac: "60:60:1f:aa:bb:cc".into(),
             passphrase: passphrase.into(),
             target_ip: DRONE_IP.into(),
             timeout: Duration::from_secs(5),
@@ -1502,14 +2057,28 @@ mod tests {
             text
         };
         Arc::new(move |args: &[String], _timeout| {
-            sink.lock().unwrap().push(args.to_vec());
+            let connected_drone = {
+                let mut calls = sink.lock().unwrap();
+                calls.push(args.to_vec());
+                calls
+                    .iter()
+                    .rev()
+                    .find(|c| c.first().map(|s| s.as_str()) == Some("connect"))
+                    .and_then(|c| c.get(1))
+                    .and_then(|name| name.strip_prefix("name="))
+                    .filter(|name| name.starts_with("DJI"))
+                    .map(str::to_string)
+            };
             let out = match args {
-                a if a == ["show", "interfaces"] => "    SSID                   : MiCasa_5G\n",
-                a if a == ["show", "profiles"] => listing.as_str(),
+                a if a == ["show", "interfaces"] => match &connected_drone {
+                    Some(ssid) => format!("    SSID                   : {ssid}\n    BSSID                  : 60:60:1f:aa:bb:cc\n"),
+                    None => "    SSID                   : MiCasa_5G\n".to_string(),
+                },
+                a if a == ["show", "profiles"] => listing.clone(),
                 a if a.len() >= 2 && a[0] == "show" && a[1] == "profile" => {
-                    "    Connection mode        : Connect automatically\n"
+                    "    Connection mode        : Connect automatically\n".to_string()
                 }
-                _ => "",
+                _ => String::new(),
             };
             let rc = if args.len() >= 2 && args[0] == "add" && args[1] == "profile" {
                 add_rc
@@ -1518,7 +2087,7 @@ mod tests {
             };
             CmdResult {
                 code: rc,
-                stdout: out.into(),
+                stdout: out,
                 stderr: String::new(),
             }
         })
@@ -1971,7 +2540,7 @@ mod tests {
         let ssid = "DJI-NEO-8499";
         let mut state = windows_state(ssid, "secret123", None);
         let interfaces = Arc::new(Mutex::new(format!(
-            "SSID : Casa\nSSID : {ssid}\nSignal : 78 %"
+            "SSID : Casa\nSSID : {ssid}\nBSSID : 60:60:1f:aa:bb:cc\nSignal : 78 %"
         )));
         let route: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
         let connects: Arc<Mutex<Vec<Vec<String>>>> = Arc::new(Mutex::new(Vec::new()));
@@ -1994,35 +2563,43 @@ mod tests {
         windows_rejoin_if_needed(&mut state, &interfaces.lock().unwrap(), true);
         assert!(connects.lock().unwrap().is_empty());
 
-        // Asociación perdida pero ruta viva: tampoco.
-        *interfaces.lock().unwrap() = "SSID : Casa".into();
+        // Asociación perdida aunque quede una ruta 192.168.2.x: no se da por buena.
+        *interfaces.lock().unwrap() = "SSID : Casa\nBSSID : aa:bb:cc:dd:ee:ff".into();
         *route.lock().unwrap() = Some("192.168.2.22".into());
         windows_rejoin_if_needed(&mut state, &interfaces.lock().unwrap(), true);
-        assert!(connects.lock().unwrap().is_empty());
+        assert_eq!(connects.lock().unwrap().len(), 1);
 
         // Sesión inactiva: no.
         *route.lock().unwrap() = None;
         windows_rejoin_if_needed(&mut state, &interfaces.lock().unwrap(), false);
-        assert!(connects.lock().unwrap().is_empty());
-
-        // Pérdida real con sesión activa: un connect.
-        windows_rejoin_if_needed(&mut state, &interfaces.lock().unwrap(), true);
         assert_eq!(connects.lock().unwrap().len(), 1);
 
-        // Backoff de 10 s: otro intento inmediato no lanza connect.
-        windows_rejoin_if_needed(&mut state, &interfaces.lock().unwrap(), true);
-        assert_eq!(connects.lock().unwrap().len(), 1);
-
-        // Pasado el backoff (simulado), vuelve a conectar.
+        // Pérdida real con sesión activa: un connect más tras el backoff.
         state.next_rejoin = Some(Instant::now() - Duration::from_secs(1));
         windows_rejoin_if_needed(&mut state, &interfaces.lock().unwrap(), true);
         assert_eq!(connects.lock().unwrap().len(), 2);
 
-        // Ruta recuperada: nada.
+        // Backoff de 10 s: otro intento inmediato no lanza connect.
+        windows_rejoin_if_needed(&mut state, &interfaces.lock().unwrap(), true);
+        assert_eq!(connects.lock().unwrap().len(), 2);
+
+        // Pasado el backoff (simulado), vuelve a conectar.
+        state.next_rejoin = Some(Instant::now() - Duration::from_secs(1));
+        windows_rejoin_if_needed(&mut state, &interfaces.lock().unwrap(), true);
+        assert_eq!(connects.lock().unwrap().len(), 3);
+
+        // Ruta y SSID+BSSID del dron recuperados: nada.
         *route.lock().unwrap() = Some("192.168.2.33".into());
+        *interfaces.lock().unwrap() =
+            format!("SSID : {ssid}\nBSSID : 60:60:1f:aa:bb:cc\nSignal : 78 %");
         state.next_rejoin = Some(Instant::now() - Duration::from_secs(1));
         windows_rejoin_if_needed(&mut state, &interfaces.lock().unwrap(), true);
         let expected = vec![
+            vec![
+                "connect".to_string(),
+                format!("name={ssid}"),
+                format!("ssid={ssid}"),
+            ],
             vec![
                 "connect".to_string(),
                 format!("name={ssid}"),
@@ -2230,10 +2807,20 @@ mod tests {
     fn mac_connect_returns_existing_ip_without_networksetup() {
         let _guard = TEST_LOCK.lock().unwrap();
         set_test_overrides(None, Some(Arc::new(|_ip| Some("192.168.2.21".into()))));
+        set_mac_overrides(
+            Some(Arc::new(|_dev| {
+                Ok(Association {
+                    ssid: Some("DJI-NEO-TEST".into()),
+                    bssid: Some("60:60:1f:aa:bb:cc".into()),
+                })
+            })),
+            None,
+        );
         let cancel = AtomicBool::new(false);
         let ip = mac_connect(
             "en0",
             "DJI-NEO-TEST",
+            "60:60:1f:aa:bb:cc",
             "secret",
             DRONE_IP,
             Duration::from_secs(1),
@@ -2241,7 +2828,8 @@ mod tests {
             &cancel,
         )
         .unwrap();
-        assert_eq!(ip, "192.168.2.21");
+        assert_eq!(ip.0, "192.168.2.21");
+        set_mac_overrides(None, None);
         set_test_overrides(None, None);
     }
 
@@ -2260,6 +2848,197 @@ mod tests {
         let err = wait_cancel(&cancel, Duration::from_secs(20)).unwrap_err();
         assert_eq!(err, "Conexión Wi-Fi cancelada");
         assert!(start.elapsed() < Duration::from_secs(1));
+        set_test_overrides(None, None);
+    }
+
+    #[test]
+    fn association_validation_requires_ssid_and_bssid() {
+        let good = Association {
+            ssid: Some("DJI-NEO-8499".into()),
+            bssid: Some("60:60:1F:AA:BB:CC".into()),
+        };
+        assert!(verify_association("DJI-NEO-8499", "60:60:1f:aa:bb:cc", Some(&good)).is_ok());
+        assert!(
+            verify_association("DJI-NEO-8499", "60:60:1f:aa:bb:cc", None)
+                .unwrap_err()
+                .contains("asociada")
+        );
+        let home = Association {
+            ssid: Some("Casa".into()),
+            bssid: Some("60:60:1f:aa:bb:cc".into()),
+        };
+        assert!(
+            verify_association("DJI-NEO-8499", "60:60:1f:aa:bb:cc", Some(&home))
+                .unwrap_err()
+                .contains("no es la del dron")
+        );
+        let wrong_ap = Association {
+            ssid: Some("DJI-NEO-8499".into()),
+            bssid: Some("aa:bb:cc:dd:ee:ff".into()),
+        };
+        assert!(
+            verify_association("DJI-NEO-8499", "60:60:1f:aa:bb:cc", Some(&wrong_ap))
+                .unwrap_err()
+                .contains("BSSID")
+        );
+        assert!(verify_association("DJI-NEO-8499", "", Some(&good))
+            .unwrap_err()
+            .contains("emparejar"));
+        let parsed = parse_netsh_associations(
+            "    Name : Wi-Fi\n    SSID : Casa\n    BSSID : aa:bb:cc:dd:ee:ff\n    Name : Wi-Fi 2\n    SSID : DJI-NEO-8499\n    BSSID : 60:60:1F:AA:BB:CC\n",
+        );
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[1].ssid.as_deref(), Some("DJI-NEO-8499"));
+        assert_eq!(parsed[1].bssid.as_deref(), Some("60:60:1F:AA:BB:CC"));
+        assert_eq!(
+            normalize_mac("60-60-1f-aa-bb-cc").as_deref(),
+            Some("60:60:1f:aa:bb:cc")
+        );
+        let airport =
+            parse_airport_info("     SSID: DJI-NEO-8499\n     BSSID: 60:60:1f:aa:bb:cc\n");
+        assert_eq!(airport.ssid.as_deref(), Some("DJI-NEO-8499"));
+        assert_eq!(airport.bssid.as_deref(), Some("60:60:1f:aa:bb:cc"));
+    }
+
+    #[test]
+    fn drone_subnet_ip_on_home_wifi_is_never_accepted_and_psk_stays_out_of_argv() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let calls: Arc<Mutex<Vec<Vec<String>>>> = Arc::new(Mutex::new(Vec::new()));
+        let sink = calls.clone();
+        let runner: NetshRunner = Arc::new(move |args: &[String], _timeout| {
+            sink.lock().unwrap().push(args.to_vec());
+            if args == ["show", "interfaces"] {
+                ok("    SSID : Casa\n    BSSID : 60:60:1f:aa:bb:cc\n")
+            } else {
+                ok("")
+            }
+        });
+        set_test_overrides(
+            Some(runner),
+            Some(Arc::new(|_ip| Some("192.168.2.20".into()))),
+        );
+        let mut state = windows_state("DJI-NEO-8499", "super-secret-psk", None);
+        state.timeout = Duration::from_millis(1);
+        let cancel = AtomicBool::new(false);
+        let err = windows_connect(&mut state, &cancel).unwrap_err();
+        assert!(!err.is_empty());
+        let args = calls.lock().unwrap();
+        assert!(
+            args.iter()
+                .all(|a| !a.iter().any(|v| v.contains("super-secret-psk"))),
+            "la PSK no puede ir en argv: {args:?}"
+        );
+        set_test_overrides(None, None);
+    }
+
+    #[test]
+    #[ignore = "consulta la asociación Wi-Fi actual en macOS sin cambiarla"]
+    fn mac_current_association_reads_without_changing_network() {
+        let device = mac_wifi_device();
+        let assoc = mac_current_association(&device);
+        println!(
+            "mac association {} (ssid={} bssid={})",
+            if assoc.is_ok() { "ok" } else { "unavailable" },
+            assoc.as_ref().ok().and_then(|a| a.ssid.as_ref()).is_some(),
+            assoc.as_ref().ok().and_then(|a| a.bssid.as_ref()).is_some()
+        );
+    }
+
+    #[test]
+    fn mac_restores_previous_network_on_close_and_passes_psk_in_memory() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let joined = Arc::new(AtomicBool::new(false));
+        let joined_assoc = joined.clone();
+        set_mac_overrides(
+            Some(Arc::new(move |_dev| {
+                if joined_assoc.load(Ordering::SeqCst) {
+                    Ok(Association {
+                        ssid: Some("DJI-NEO-TEST".into()),
+                        bssid: Some("60:60:1f:aa:bb:cc".into()),
+                    })
+                } else {
+                    Ok(Association {
+                        ssid: Some("Casa".into()),
+                        bssid: Some("aa:bb:cc:dd:ee:ff".into()),
+                    })
+                }
+            })),
+            Some(Arc::new({
+                let joined = joined.clone();
+                move |_dev, ssid, psk| {
+                    assert_eq!(ssid, "DJI-NEO-TEST");
+                    assert_eq!(psk, "secret-in-memory");
+                    joined.store(true, Ordering::SeqCst);
+                    Ok(())
+                }
+            })),
+        );
+        let joined_ip = joined.clone();
+        set_test_overrides(
+            None,
+            Some(Arc::new(move |_ip| {
+                joined_ip
+                    .load(Ordering::SeqCst)
+                    .then_some("192.168.2.20".to_string())
+            })),
+        );
+        let restored: Arc<Mutex<Vec<(String, String)>>> = Arc::new(Mutex::new(Vec::new()));
+        let restore_sink = restored.clone();
+        set_mac_restore_override(Some(Arc::new(move |device, ssid| {
+            restore_sink
+                .lock()
+                .unwrap()
+                .push((device.to_string(), ssid.to_string()));
+            true
+        })));
+        let cancel = AtomicBool::new(false);
+        let (ip, previous) = mac_connect(
+            "en0",
+            "DJI-NEO-TEST",
+            "60:60:1f:aa:bb:cc",
+            "secret-in-memory",
+            DRONE_IP,
+            Duration::from_secs(1),
+            &None,
+            &cancel,
+        )
+        .unwrap();
+        assert_eq!(ip, "192.168.2.20");
+        assert_eq!(previous.as_deref(), Some("Casa"));
+        let connection = WifiConnection {
+            kind: Mutex::new(Kind::Mac(MacState {
+                device: "en0".into(),
+                previous_ssid: previous,
+                closed: false,
+            })),
+            local_ip: Some(ip),
+        };
+        let mut connection = connection;
+        connection.close();
+        assert_eq!(&*restored.lock().unwrap(), &[("en0".into(), "Casa".into())]);
+        set_mac_overrides(None, None);
+        set_mac_restore_override(None);
+        set_test_overrides(None, None);
+    }
+
+    #[test]
+    fn missing_paired_bssid_is_rejected_before_touching_wifi_profiles() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let calls: Arc<Mutex<Vec<Vec<String>>>> = Arc::new(Mutex::new(Vec::new()));
+        let sink = calls.clone();
+        set_test_overrides(
+            Some(Arc::new(move |args: &[String], _timeout| {
+                sink.lock().unwrap().push(args.to_vec());
+                ok("")
+            })),
+            Some(Arc::new(|_ip| Some("192.168.2.20".into()))),
+        );
+        let mut state = windows_state("DJI-NEO-8499", "secret123", None);
+        state.expected_mac.clear();
+        let cancel = AtomicBool::new(false);
+        let err = windows_connect(&mut state, &cancel).unwrap_err();
+        assert!(err.contains("emparejar"), "{err}");
+        assert!(calls.lock().unwrap().is_empty(), "no debe tocar netsh");
         set_test_overrides(None, None);
     }
 }

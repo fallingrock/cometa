@@ -53,10 +53,12 @@ archive)
     cp "$work/ffmpeg-$ffmpeg_series.tar.xz" "$work/ffmpeg-$ffmpeg_series/COPYING.LGPLv2.1" \
        "$work/ffmpeg-$ffmpeg_series/LICENSE.md" "$lic/"
     cp scripts/macos/build-video.sh "$lic/FFmpeg-build.txt"
+    cp scripts/macos/avfoundation-9.1.patch "$lic/FFmpeg-patches.txt"
     cat > "$lic/FFmpeg-macOS.txt" <<'NOTICE'
 Cometa includes FFmpeg 9.1, dynamically linked under LGPL 2.1 or later.
 This software is based in part on the work of the Independent JPEG Group.
 The adjacent archive contains the full, unmodified FFmpeg source, including IJG.
+FFmpeg-patches.txt lists the source patch applied during the build.
 See FFmpeg-build.txt for build flags and the source checksum.
 Cometa's scripts/macos/package.py adjusts install names before signing.
 NOTICE

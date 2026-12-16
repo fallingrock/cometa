@@ -137,7 +137,7 @@ Consecuencias para quien programe:
 Camino principal del DJI Neo (botón «CONECTAR POR BLUETOOTH»):
 
 1. **BLE** (`ble::pair_and_get_wifi`). Servicio GATT `0000fff0-…`, notificaciones en `0xFFF4`, escritura en `0xFFF5` (sin respuesta, un mínimo de 80 ms entre escrituras). Se empareja (comandos `0x07/0x45`; si el dron pide pulsar su botón 2–3 s, la UI lo muestra), se leen BSSID, SSID y clave del AP (`0x07/0x0C`, `0x07/0x07`, `0x07/0x0E`) y se desconecta siempre para no dejar el Neo retenido. En Windows va por WinRT propio porque `btleplug` fija un MTU de 20 y trocea el frame de emparejamiento de 54 B en tres escrituras que el Neo descarta.
-2. **Wi-Fi** (`wifi::connect_wifi`). Unión al AP oculto. En Windows crea un perfil `nonBroadcast` con `netsh`, pausa los perfiles de conexión automática y los restaura siempre al cerrar (si la app muere, `paused_profiles.json` permite restaurarlos al siguiente arranque).
+2. **Wi-Fi** (`wifi::connect_wifi`). Unión al AP oculto. Antes de dar por buena una IP 192.168.2.x valida SSID y BSSID asociados contra las credenciales emparejadas (si falta el BSSID, pide reemparejar). En Windows crea un perfil `nonBroadcast` con `netsh`, pausa los perfiles de conexión automática y los restaura siempre al cerrar (si la app muere, `paused_profiles.json` permite restaurarlos al siguiente arranque). En macOS guarda y restaura la red anterior al cerrar y asocia con CoreWLAN pasando la clave en memoria, sin argv.
 3. **UDP** (`swudp`). Socket enlazado a la IP local de la subred 192.168.2.x hacia `192.168.2.1:9003`.
 4. **Sesión DUML/WLM** (`drivers/neo`, `flight`):
    1. HELLO → SYN ACK; se pide un `SO_RCVBUF` de hasta 16 MB.
@@ -171,17 +171,17 @@ El comportamiento que protege el vuelo está en el **motor de sesión** (`crates
 
 | Failsafe | Dónde | Detalle |
 |---|---|---|
-| SEGURO (solo vídeo) | `neo.rs`, `compute_controls` | Siempre activo al arrancar (`dry = !demo`); sticks sustituidos por neutro; despegue y RTH rechazados; aterrizar solo si el OSD indica motores en marcha |
+| SEGURO (solo vídeo) | `neo.rs`, `compute_controls` | Siempre activo al arrancar (`dry = !demo`); sticks sustituidos por neutro; despegue y RTH rechazados; aterrizar solo si el OSD indica motores en marcha; no suprime descensos automáticos con motores en el OSD |
 | Interbloqueo de neutral | `neo.rs` | Tras armar o reconectar el mando, sticks y botones bloqueados hasta 0,25 s en neutro |
-| Enlace perdido | `neo.rs` | A los 4 s sin datos, sticks a neutro; a los 8 s (y no en SEGURO, no ya aterrizando, motores no parados) descenso por throttle mínimo, máximo 15 s |
+| Enlace perdido | `neo.rs` | A los 4 s sin datos, sticks a neutro; a los 8 s, con motores en el OSD y sin aterrizaje ya armado (también en SEGURO), descenso por throttle mínimo hasta 2 s de OSD con motores parados |
 | Batería | `neo.rs` | Con `soc ≤ batt_land_soc` (12 % por defecto) aterrizaje automático; rechaza despegar |
 | Geocerca | `neo.rs` | Por defecto solo registra; con el interruptor activo, desciende al superar un 20 % del límite |
-| Pérdida de mando | `neo.rs`, aviso en `app.rs` | Sticks a neutro; el teclado queda como respaldo |
+| Pérdida de mando | `neo.rs`, aviso en `app.rs` | Sticks a neutro sin cambiar de fuente; Mando/Teclado se eligen explícitamente en tierra |
 | ATERRIZAR YA | `neo.rs` | Mantener 1 s (botón, tecla `F` o Vista del mando); envía FORCE_LANDING + CONFIRM_LANDING y desciende |
 | Puerta de despegue | `format.rs` (UI) y `neo.rs` (motor) | Ver sección 4 |
 | Bloqueo de actualización | `app/update_prompt.rs`, `menu.rs`, `app.rs` | El aviso inicial y los botones de Ajustes comprueban enlaces, grabación, vídeo, banco USB y demo antes de instalar o reiniciar. |
 
-El descenso automático es un stick de throttle mínimo sostenido, no un comando de aterrizaje del dron; el piloto puede cancelarlo subiendo gas. Ni el descenso por pérdida de enlace ni ATERRIZAR YA se han validado en vuelo: solo en el banco `--firefight` y en tests de loopback.
+El descenso automático es un stick de throttle mínimo sostenido, no un comando de aterrizaje del dron; armado, el piloto puede cancelarlo subiendo gas. SEGURO no lo cancela ni envía sticks, y un OSD ausente tampoco lo cancela; solo terminan 2 s de OSD positivo con motores parados. La altitud lleva referencia (`AltitudeReference`) y el CSV nuevo añade `alt_ref`. Ni el descenso por pérdida de enlace ni ATERRIZAR YA se han validado en vuelo: solo en el banco `--firefight` y en tests de loopback.
 
 El banco `cometa --firefight` ejecuta 5 casos (ENLACE, BATERÍA, MANDO, VÍDEO, GEOCERCA) contra el motor real con un enlace cerrado y un mando falso; sale con código 0 si todo pasa. Los mismos casos corren en `cargo test` (`drivers/neo_firefight.rs`, bajo `cfg(test)` o con la feature `firefight`). El banner de `--firefight` (`neo_firefight.rs`) y los comentarios de cabecera de `drivers/neo.rs` y `drivers/mod.rs` todavía mencionan `session.rs`; el motor es `drivers/neo.rs`.
 

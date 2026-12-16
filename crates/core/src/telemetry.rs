@@ -149,6 +149,12 @@ pub fn current_measurement(age_s: Option<f64>) -> bool {
 pub const CSV_HEADER: &str = concat!(
     "ts,alt_m,vgx,vgy,vgz,pitch,roll,yaw,sats,motor_on,batt_soc,batt_mv,",
     "lat,lon,speed_ms,dist_home_m,link_age_ms,video_decoded,",
+    "stick_roll,stick_pitch,stick_thr,stick_yaw,flyc_state,vs,batt_ma,gimbal_pitch,gohome_state,osd_age_ms,alt_ref\n"
+);
+
+const LEGACY_OSD_CLOCK_HEADER: &str = concat!(
+    "ts,alt_m,vgx,vgy,vgz,pitch,roll,yaw,sats,motor_on,batt_soc,batt_mv,",
+    "lat,lon,speed_ms,dist_home_m,link_age_ms,video_decoded,",
     "stick_roll,stick_pitch,stick_thr,stick_yaw,flyc_state,vs,batt_ma,gimbal_pitch,gohome_state,osd_age_ms\n"
 );
 
@@ -159,11 +165,21 @@ fn num<T: std::fmt::Display>(v: Option<T>) -> String {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CsvLayout {
+    /// Pre-alt_ref log without the OSD clock column.
+    Legacy,
+    /// Previous stable layout with osd_age_ms but no altitude reference.
+    OsdClock,
+    /// Current layout: osd_age_ms plus alt_ref.
+    Full,
+}
+
 /// Escritor de telemetría a CSV (una fila por muestra, ~5 Hz).
 pub struct TelemetryCsv {
     pub path: PathBuf,
     fh: std::fs::File,
-    osd_clock: bool,
+    layout: CsvLayout,
 }
 
 impl TelemetryCsv {
@@ -182,19 +198,20 @@ impl TelemetryCsv {
             fh.flush()?;
         }
         // When resuming an old log preserve its existing column count.
-        let osd_clock = new || {
-            use std::io::Read;
-            let mut prefix = vec![0; CSV_HEADER.len()];
-            std::fs::File::open(&path)
-                .and_then(|mut f| f.read_exact(&mut prefix))
-                .is_ok()
-                && prefix == CSV_HEADER.as_bytes()
-        };
-        Ok(Self {
-            path,
-            fh,
-            osd_clock,
-        })
+        let layout =
+            if new || !path.exists() || path.metadata().map(|m| m.len() == 0).unwrap_or(true) {
+                CsvLayout::Full
+            } else {
+                let existing = std::fs::read(&path).unwrap_or_default();
+                if existing.starts_with(CSV_HEADER.as_bytes()) {
+                    CsvLayout::Full
+                } else if existing.starts_with(LEGACY_OSD_CLOCK_HEADER.as_bytes()) {
+                    CsvLayout::OsdClock
+                } else {
+                    CsvLayout::Legacy
+                }
+            };
+        Ok(Self { path, fh, layout })
     }
 
     /// Fila desde el snapshot de sesión (mismos campos y orden que el original).
@@ -240,9 +257,13 @@ impl TelemetryCsv {
             num(osd.map(|o| o.gohome_state)),
         ];
         let mut line = row.join(",");
-        if self.osd_clock {
+        if self.layout != CsvLayout::Legacy {
             line.push(',');
             line.push_str(&num(snap.osd_age_s.map(|age| age * 1000.)));
+        }
+        if self.layout == CsvLayout::Full {
+            line.push(',');
+            line.push_str(osd.map(|o| o.height_ref.code()).unwrap_or(""));
         }
         writeln!(self.fh, "{line}")?;
         self.fh.flush()
@@ -262,7 +283,7 @@ mod tests {
         for legacy in [false, true] {
             let path = dir.path().join(format!("legacy-{legacy}.csv"));
             if legacy {
-                std::fs::write(&path, CSV_HEADER.replace(",osd_age_ms", "")).unwrap();
+                std::fs::write(&path, LEGACY_OSD_CLOCK_HEADER.replace(",osd_age_ms", "")).unwrap();
             }
             let mut writer = TelemetryCsv::new(&path).unwrap();
             writer.write(&s).unwrap();
@@ -276,6 +297,7 @@ mod tests {
             let row = crate::replay::load_csv(&path).samples[0];
             assert!(row.altitude.is_none() && row.speed.is_none() && row.gps.is_none());
             assert_eq!(row.link_age_ms, Some(if legacy { 20. } else { 5000. }));
+            assert_eq!(row.altitude_ref, crate::flight::AltitudeReference::Unknown);
         }
     }
 

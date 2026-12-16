@@ -50,11 +50,11 @@ Es el único driver verificado con el dron real.
 **Protocolo**:
 
 - **Emparejado por BLE** (QuickConnect): servicio GATT `0xFFF0`, notificación en `0xFFF4`, escritura en `0xFFF5`. El dron devuelve SSID, clave y BSSID del AP oculto. En Windows va por WinRT propio (MTU negociada hasta 510); en macOS y Linux, por `btleplug`.
-- **Wi-Fi**: AP oculto de red 192.168.2.x. En Windows se gestiona con `netsh wlan` (perfil sin administrador, pausa y restaura los perfiles automáticos). En macOS, `networksetup`. En Linux no hay Wi-Fi automático: hay que usar `--no-wifi`.
+- **Wi-Fi**: AP oculto de red 192.168.2.x. Antes de aceptar la IP se valida el SSID y el BSSID asociados contra las credenciales emparejadas; si falta la MAC hay que reemparejar. En Windows se gestiona con `netsh wlan` (perfil sin administrador, pausa y restaura los perfiles automáticos). En macOS se asocia con CoreWLAN (clave en memoria, nunca argv), se guarda la red anterior y se restaura al cerrar. En Linux no hay Wi-Fi automático: hay que usar `--no-wifi`.
 - **Transporte**: SWUDP, UDP contra 192.168.2.1:9003 con cabecera de 8 bytes y retransmisión propia. Encima van tramas DUML v1 (SOF `0x55`, CRC-8 y CRC-16).
 - **Sesión**: HELLO, INIT de 8 tramas, serial del dron y enganche WLM. Después, un lazo con ACK a ~30 Hz, keepalive a 2 Hz, presencia a 5 Hz y sticks a 20 Hz (canales de 11 bits, rango 364–1684, centro 1024).
 - **Vídeo**: HEVC Annex-B por UDP, reensamblado y decodificado con FFmpeg (D3D11VA en Windows con caída a software).
-- **Aterrizaje**: el Neo 1 no desciende con el comando de aterrizaje automático, así que Cometa mantiene throttle mínimo (hasta 15 s). No es una orden de aterrizaje del dron.
+- **Aterrizaje**: el Neo 1 no desciende con el comando de aterrizaje automático, así que Cometa mantiene throttle mínimo hasta 2 s de OSD con motores parados o cancelación por gas armado. No es una orden de aterrizaje del dron. Solo se ofrece con OSD que indique motores o en aire.
 
 **Seguridad**: SEGURO arranca siempre activo, la interfaz bloquea el despegue por GPS, batería y enlace, y el motor aplica los failsafes (enlace, batería, geocerca), que solo se han comprobado en banco simulado, no en vuelo. Detalle y límites en [primer-vuelo.md](primer-vuelo.md).
 
@@ -84,7 +84,7 @@ Cometa agrupa la entrada de radio y la de vídeo en **F1 → BETAFPV**. El [perf
 - Se aceptan tramas entrantes válidas de actitud, batería, GPS y estadísticas de enlace. El eco de los canales de salida, los paquetes truncados y el ruido no acreditan telemetría.
 - Los datos de actitud, GPS y batería caducan por separado. Las estadísticas del módulo no renuevan los datos de la aeronave. Sin actitud reciente se oculta el horizonte. La altitud GPS se identifica como **ALT GPS** y no se usa como altura relativa de despegue.
 - El paso inicial a control requiere confirmación, estadísticas recientes con calidad de enlace positiva, telemetría de la controladora, mando presente, gas al mínimo y el resto de ejes centrados. Si cambia o desaparece el mando hay que volver a confirmar.
-- La interfaz distingue el estado de control de los datos medidos. **Gas mínimo** (L) mantiene el gas al mínimo hasta cerrar la sesión. No hay aterrizaje automático, despegue, geocerca, gimbal, retorno ni grabación de vídeo en este driver.
+- La interfaz distingue el estado de control de los datos medidos. **Gas mínimo** (L/F) exige control armado, etapa Live, gas mínimo y resto de ejes centrados; se mantiene hasta desarmar o 0,25 s de neutro y no consulta ningún bit de motor. No hay aterrizaje automático, despegue, geocerca, gimbal, retorno ni grabación de vídeo en este driver.
 - Las pruebas de `drivers/crsf.rs` y `tests/crsf_sim.rs` usan datos locales y un módulo simulado. No validan el módulo, receptor, firmware o configuración del aparato real.
 
 ## Capturadora HDMI (vídeo externo)
@@ -126,4 +126,4 @@ Las [pruebas locales](SITL.md) usan un vehículo simulado. Queda pendiente valid
 
 ## Validación pendiente
 
-Las pruebas con hardware del DJI Neo se hicieron en tierra. El perfil ELRS aún no se ha probado con un módulo real. Consulta las [limitaciones de la prueba de banco](field-preview.md#vídeo-y-mando-por-separado) y el [historial de cambios](../CHANGELOG.md).
+Las pruebas con hardware del DJI Neo se hicieron en tierra. El perfil ELRS aún no se ha probado con un módulo real. En CRSF, L/F exigen control armado, etapa Live, gas mínimo y resto de ejes centrados; `land_hold` se cancela al desarmar o tras 0,25 s de neutro, y nunca consulta un bit de motor. Consulta las [limitaciones de la prueba de banco](field-preview.md#vídeo-y-mando-por-separado) y el [historial de cambios](../CHANGELOG.md).

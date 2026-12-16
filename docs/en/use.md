@@ -8,7 +8,7 @@ This guide covers Cometa 1.4.0. The startup and settings screenshots show the Sp
 
 ## Flight deck
 
-**Connect drone** starts the Bluetooth and Wi-Fi connection. Choose **Other links** (F1) for manual setup, serial links and the status of each integration. Check [drone compatibility](../COMPATIBILITY.md) before choosing a connection.
+**Connect drone** starts the Bluetooth and Wi-Fi connection. Choose **Other links** (F1) for manual setup, serial links and the status of each integration. Managed Wi-Fi validates the associated SSID and BSSID against the paired credentials before trusting a 192.168.2.x address; if the stored MAC is missing, pair again over BLE. Check [drone compatibility](../COMPATIBILITY.md) before choosing a connection.
 
 ![Cometa at startup with the two connection options and no telemetry](../img/grafito/inicio.webp)
 
@@ -66,9 +66,9 @@ Open **Settings** (F7). Type one or more words to search all categories, in any 
 
 The **Links** page scans for serial ports and capture devices in the background. Choose the module’s port if more than one appears. Select **Scan** after plugging in a device to refresh the list. In an ELRS session, the flight deck displays the fixed control state and offers a shortcut to external video. See the [limits of experimental links](../COMPATIBILITY.md#experimental-links-and-video-inputs).
 
-**Controller** (F5) shows the current stick assignments. The assignments for Mode 1 depend on the active link. Use **Shortcuts** for keyboard and D-pad controls.
+**Controller** (F5) shows the current stick assignments and an explicit **Controller / Keyboard** source selector. It only changes on the ground, in SAFE and after 0.25 s neutral. With Keyboard selected, controller Y/B/View do not take off or land. The assignments for Mode 1 depend on the active link. Use **Shortcuts** for keyboard and D-pad controls.
 
-**DJI Neo with a keyboard.** When no controller is detected, release the flight keys and press **T** in the active window. Review the preflight message and confirm on screen or cancel with **Esc**. Pressing **T** alone cannot launch the Neo with keyboard controls. Losing window focus cancels the dialog. If a controller connects or disconnects before you confirm, restart the preflight check. Without a confirmed home point and reliable positioning, do not rely on automatic return or the distance geofence. This workflow has been tested with simulated telemetry only.
+**DJI Neo with a keyboard.** Choose **Keyboard** as the control source in **Controller (F5)** or the cockpit (only on the ground, in SAFE and after 0.25 s neutral). A connected idle controller no longer inhibits WASD/arrow keys; with **Controller** selected the keyboard is ignored. Release the flight keys and press **T** in the active window. Review the preflight message and confirm on screen or cancel with **Esc**. Pressing **T** alone cannot launch the Neo with keyboard controls. Losing window focus cancels the dialog. If a controller connects or disconnects before you confirm, restart the preflight check; with Keyboard selected, the controller does not count as the source. Without a confirmed home point and reliable positioning, do not rely on automatic return or the distance geofence. This workflow has been tested with simulated telemetry only.
 
 With several controllers connected, choose the one that flies with **USE THIS ONE**; the new one waits for centered sticks before it takes over. To fly with a gamepad Cometa does not recognise, or with an EdgeTX or Radiomaster radio in USB joystick mode, press **SET UP**. The wizard asks you to move both sticks to their limits, push each stick in the direction it names and press the button or flip the switch for each action, then saves the mapping for that controller in `mandos.json`. A radio throttle without a spring holds altitude at mid-travel; after the radio connects, Cometa does not know where that throttle sits until it moves, so until then it acts as if no controller were connected. **DELETE PROFILE** returns to the standard mapping. Neither the mapping nor the active controller can change while a drone is connected.
 
@@ -119,7 +119,7 @@ In **F7 → UAS zones**, download or update the official ENAIRE geographical zon
 
 In **Log** (F3), search by severity, time or message. **Copy** and **Save** export a summary of connection stages and counters. Raw log messages stay on the device.
 
-Open **Controls and alerts** in F3 to check recent input changes and sound requests. For Neo sessions, the log distinguishes keyboard or controller input, local sends and link activity. A local send only confirms that the operating system accepted a packet. Video may continue while control traffic stalls. If prompted to **Release the flight keys**, release all direction keys before pressing a new one. This prevents a held key from resuming after a menu, focus change or controller switch. Save the summary to investigate a problem without repeating the flight.
+Open **Controls and alerts** in F3 to check recent input changes and sound requests. For Neo sessions, the log distinguishes the selected source (Controller or Keyboard), local sends and link activity; diagnostics include the altitude datum, negotiated capture format and a redacted network summary. A local send only confirms that the operating system accepted a packet. Video may continue while control traffic stalls. If prompted to **Release the flight keys**, release all direction keys before pressing a new one. This prevents a held key from resuming after a menu, focus change or controller switch. Save the summary to investigate a problem without repeating the flight.
 
 ## Local Vision
 

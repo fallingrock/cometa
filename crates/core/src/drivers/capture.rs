@@ -105,6 +105,7 @@ pub struct CaptureSource {
     frames: Arc<AtomicU64>,
     errors: Arc<AtomicU64>,
     last_error: Arc<std::sync::Mutex<String>>,
+    negotiated: Arc<std::sync::Mutex<String>>,
     handle: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -121,11 +122,13 @@ impl CaptureSource {
         let frames = Arc::new(AtomicU64::new(0));
         let errors = Arc::new(AtomicU64::new(0));
         let last_error = Arc::new(std::sync::Mutex::new(String::new()));
-        let (s, f, e, le) = (
+        let negotiated = Arc::new(std::sync::Mutex::new(String::new()));
+        let (s, f, e, le, n) = (
             stop.clone(),
             frames.clone(),
             errors.clone(),
             last_error.clone(),
+            negotiated.clone(),
         );
         #[cfg(feature = "ffmpeg")]
         let output = worker.clone();
@@ -133,12 +136,12 @@ impl CaptureSource {
         let handle = Some(
             std::thread::Builder::new()
                 .name("cometa-capture".into())
-                .spawn(move || engine::capture_loop(device, output, s, f, e, le))
+                .spawn(move || engine::capture_loop(device, output, s, f, e, le, n))
                 .map_err(|err| format!("no se pudo arrancar la captura: {err}"))?,
         );
         #[cfg(not(feature = "ffmpeg"))]
         {
-            let _ = (device, worker, s, f, e, le);
+            let _ = (device, worker, s, f, e, le, n);
             Err("esta build no incluye ffmpeg".into())
         }
         #[cfg(feature = "ffmpeg")]
@@ -148,6 +151,7 @@ impl CaptureSource {
             frames,
             errors,
             last_error,
+            negotiated,
             handle,
         })
     }
@@ -165,14 +169,25 @@ impl CaptureSource {
         crate::sync::lock(&self.last_error).clone()
     }
 
+    /// Negotiated format kept for diagnostics (never free-form device text).
+    pub fn negotiated(&self) -> String {
+        crate::sync::lock(&self.negotiated).clone()
+    }
+
     pub fn stop(&mut self) {
         if !self.stop.swap(true, Ordering::SeqCst) {
             self.worker.disconnect_capture();
         }
-        // Algunos controladores bloquean incluso al enumerar formatos. El hilo
-        // conserva la propiedad de su contexto y de un buzón exclusivo de la fuente.
-        if let Some(h) = self.handle.take().filter(|h| h.is_finished()) {
-            let _ = h.join();
+        // Bounded wait: if the device driver ignores the interrupt callback,
+        // abandon the thread instead of freezing the UI or holding the device.
+        if let Some(h) = self.handle.take() {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            while !h.is_finished() && std::time::Instant::now() < deadline {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            if h.is_finished() {
+                let _ = h.join();
+            }
         }
     }
 }
@@ -226,6 +241,7 @@ mod engine {
         frames: Arc<AtomicU64>,
         errors: Arc<AtomicU64>,
         last_error: Arc<std::sync::Mutex<String>>,
+        negotiated: Arc<std::sync::Mutex<String>>,
     ) {
         let fmt = input_format();
         while !stop.load(Ordering::Acquire) {
@@ -240,7 +256,8 @@ mod engine {
                 return;
             };
             let result = open_device(fmt, &url, uid.as_deref(), &stop).and_then(
-                |(mut ictx, idx, mut decoder)| {
+                |(mut ictx, idx, mut decoder, mode)| {
+                    *crate::sync::lock(&negotiated) = mode;
                     let mut scaler = None;
                     let mut last_frame = std::time::Instant::now();
                     while !stop.load(Ordering::Acquire) {
@@ -305,6 +322,7 @@ mod engine {
         ffmpeg::format::context::Input,
         usize,
         ffmpeg::decoder::Video,
+        String,
     );
 
     /// Abre el dispositivo probando las resoluciones que interesan.
@@ -323,39 +341,78 @@ mod engine {
             ));
         };
         let mut last = String::new();
+        // macOS AVFoundation exposes uncompressed YUYV first unless NV12 is
+        // requested. Try NV12 first and fall back to the device default, never
+        // hardcoding a chip table.
+        let formats: &[Option<&str>] = if cfg!(target_os = "macos") {
+            &[Some("nv12"), None]
+        } else {
+            &[None]
+        };
         for mode in modes() {
-            if stop.load(Ordering::SeqCst) {
-                return Err("captura detenida".into());
-            }
-            let mut opts = ffmpeg::Dictionary::new();
-            if let Some(id) = uid {
-                opts.set("video_device_id", id);
-            }
-            let profile = if let Some((w, h, fps)) = mode {
-                opts.set("framerate", fps);
-                opts.set("video_size", &format!("{w}x{h}"));
-                format!("{w}x{h}@{fps}")
-            } else {
-                "auto".into()
-            };
-            opts.set("probesize", "32");
-            opts.set("analyzeduration", "0");
-            match stream::open(url, &device, opts, stop) {
-                Ok(ictx) => {
-                    let Some(stream) = ictx.streams().best(ffmpeg::media::Type::Video) else {
-                        last = format!("{profile}: sin pista de vídeo");
-                        continue;
-                    };
-                    let index = stream.index();
-                    let params = stream.parameters();
-                    match ffmpeg::codec::context::Context::from_parameters(params)
-                        .and_then(|c| c.decoder().video())
-                    {
-                        Ok(dec) => return Ok((ictx, index, dec)),
-                        Err(e) => last = format!("{profile}: decoder {e:?}"),
-                    }
+            for pixel in formats {
+                if stop.load(Ordering::SeqCst) {
+                    return Err("captura detenida".into());
                 }
-                Err(e) => last = format!("{profile}: {e:?}"),
+                let mut opts = ffmpeg::Dictionary::new();
+                if let Some(id) = uid {
+                    opts.set("video_device_id", id);
+                }
+                if let Some(pixel) = pixel {
+                    opts.set("pixel_format", pixel);
+                }
+                let profile = match (mode, pixel) {
+                    (Some((w, h, fps)), Some(pixel)) => {
+                        opts.set("framerate", fps);
+                        opts.set("video_size", &format!("{w}x{h}"));
+                        format!("{w}x{h}@{fps} {pixel}")
+                    }
+                    (Some((w, h, fps)), None) => {
+                        opts.set("framerate", fps);
+                        opts.set("video_size", &format!("{w}x{h}"));
+                        format!("{w}x{h}@{fps}")
+                    }
+                    (None, Some(pixel)) => format!("auto {pixel}"),
+                    (None, None) => "auto".into(),
+                };
+                opts.set("probesize", "32");
+                opts.set("analyzeduration", "0");
+                #[cfg(windows)]
+                opts.set("rtbufsize", "2097152");
+                match stream::open(url, &device, opts, stop) {
+                    Ok(ictx) => {
+                        let Some(stream) = ictx.streams().best(ffmpeg::media::Type::Video) else {
+                            last = format!("{profile}: sin pista de vídeo");
+                            continue;
+                        };
+                        let index = stream.index();
+                        let params = stream.parameters();
+                        match ffmpeg::codec::context::Context::from_parameters(params)
+                            .and_then(|c| c.decoder().video())
+                        {
+                            Ok(dec) => {
+                                let (w, h, pixel) = (dec.width(), dec.height(), dec.format());
+                                if pixel == ffmpeg::format::Pixel::YUYV422 && w >= 1920 && h >= 1080
+                                {
+                                    last = format!(
+                                        "{profile}: {w}x{h} YUYV422 sin comprimir rechazado (USB 2.0)"
+                                    );
+                                    continue;
+                                }
+                                let negotiated = format!("{profile} → {w}x{h} {pixel:?}");
+                                return Ok((ictx, index, dec, negotiated));
+                            }
+                            Err(e) => last = format!("{profile}: decoder {e:?}"),
+                        }
+                    }
+                    Err(ffmpeg::Error::Other { errno }) if errno == ffmpeg::error::ETIMEDOUT => {
+                        // Total open budget stays within 4 s: no signal must fail
+                        // fast instead of multiplying the timeout by modes.
+                        return Err("sin señal: apertura interrumpida".into());
+                    }
+                    Err(ffmpeg::Error::Exit) => return Err("captura detenida".into()),
+                    Err(e) => last = format!("{profile}: {e:?}"),
+                }
             }
         }
         Err(format!("{fmt} · {last}"))
@@ -565,6 +622,7 @@ mod tests {
             frames: Arc::default(),
             errors: Arc::default(),
             last_error: Arc::default(),
+            negotiated: Arc::default(),
             handle: None,
         };
         let frame = || crate::demo::gradient_frame(32, 24);
@@ -585,6 +643,88 @@ mod tests {
         worker.stop();
         worker.publish_capture_frame(frame(), next);
         assert!(worker.take_recent_frame(Duration::MAX).is_none());
+    }
+
+    #[test]
+    fn stop_returns_within_two_seconds_when_driver_ignores_cancel() {
+        let worker = Arc::new(VideoWorker::new(|_| unreachable!(), 1));
+        let stop = Arc::new(AtomicBool::new(false));
+        let handle = {
+            let stop = stop.clone();
+            std::thread::spawn(move || {
+                // Simulates a driver stuck in a blocking read that ignores stop.
+                let _ = stop;
+                std::thread::sleep(std::time::Duration::from_millis(2500));
+            })
+        };
+        let mut source = CaptureSource {
+            worker,
+            stop,
+            frames: Arc::default(),
+            errors: Arc::default(),
+            last_error: Arc::default(),
+            negotiated: Arc::default(),
+            handle: Some(handle),
+        };
+        let start = std::time::Instant::now();
+        source.stop();
+        let elapsed = start.elapsed();
+        assert!(
+            elapsed >= std::time::Duration::from_millis(1900)
+                && elapsed <= std::time::Duration::from_millis(2300),
+            "stop() debe esperar como máximo ~2 s y abandonar: {elapsed:?}"
+        );
+    }
+
+    #[cfg(all(test, feature = "ffmpeg", target_os = "macos"))]
+    #[test]
+    #[ignore = "abre la capturadora USB real (MS2109) sin señal; requiere FFmpeg parcheado"]
+    fn ms2109_without_signal_fails_within_open_budget_and_stop_is_bounded() {
+        use std::time::{Duration, Instant};
+        let Some((key, label)) = candidates()
+            .into_iter()
+            .find(|(_, name)| name.to_ascii_lowercase().contains("usb video"))
+        else {
+            eprintln!("sin capturadora USB Video; nada que probar");
+            return;
+        };
+        let worker = Arc::new(VideoWorker::new(
+            |stats| Box::new(crate::video::NullDecoder { stats }),
+            4,
+        ));
+        worker.start();
+        let started = Instant::now();
+        let mut source = CaptureSource::start(key, worker.clone()).expect("arrancar captura");
+        let mut reported = false;
+        while started.elapsed() < Duration::from_millis(5200) {
+            if source.errors() > 0 || source.frames() > 0 {
+                reported = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let err = source.last_error();
+        let elapsed = started.elapsed();
+        println!(
+            "captura {label}: frames={} errors={} mode={:?} err={:?} elapsed={:?}",
+            source.frames(),
+            source.errors(),
+            source.negotiated(),
+            err,
+            elapsed
+        );
+        let stop_at = Instant::now();
+        source.stop();
+        assert!(
+            stop_at.elapsed() <= Duration::from_millis(2200),
+            "stop() excedió 2 s: {:?}",
+            stop_at.elapsed()
+        );
+        worker.stop();
+        assert!(
+            reported && elapsed <= Duration::from_millis(4500),
+            "sin señal debió volver dentro de ~4 s; elapsed={elapsed:?}"
+        );
     }
 
     #[test]

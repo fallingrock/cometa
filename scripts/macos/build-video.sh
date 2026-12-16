@@ -4,6 +4,13 @@
 set -euo pipefail
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 export MACOSX_DEPLOYMENT_TARGET=14.0
+script_dir=$(cd "$(dirname "$0")" && pwd)
+repo_root=$(cd "$script_dir/../.." && pwd)
+patch_file="$repo_root/scripts/macos/avfoundation-9.1.patch"
+if [[ ! -f "$patch_file" ]]; then
+    echo "missing FFmpeg avfoundation patch: $patch_file" >&2
+    exit 1
+fi
 cd "$1"
 src=ffmpeg-9.1.tar.xz
 if [[ $# == 2 ]]; then
@@ -16,6 +23,8 @@ echo "1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433  $src" | 
 tar -xf "$src"
 prefix="$PWD/ffmpeg"
 cd ffmpeg-9.1
+# a0058c20: interrupted reads, first-frame wait and USB disconnect handling.
+patch -p1 < "$patch_file"
 ./configure --prefix="$prefix" --enable-shared --disable-static --disable-doc \
     --disable-debug --disable-ffplay --disable-ffprobe --disable-autodetect \
     --enable-pthreads --enable-avfoundation --enable-videotoolbox --enable-audiotoolbox \

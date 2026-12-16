@@ -23,6 +23,7 @@ struct Row {
     battery: Option<f64>,
     heading_deg: Option<f64>,
     altitude_m: Option<f64>,
+    altitude_ref: Option<cometa_core::flight::AltitudeReference>,
     speed_ms: Option<f64>,
     rx_age_s: Option<f64>,
     osd_age_s: Option<f64>,
@@ -36,6 +37,7 @@ impl Row {
             time: self.pts_ms as f64 / 1000.,
             gps: self.gps_lat_lon,
             altitude: self.altitude_m,
+            altitude_ref: self.altitude_ref.unwrap_or_default(),
             battery: self.battery,
             speed: self.speed_ms,
             link_age_ms: [self.rx_age_s, self.osd_age_s]

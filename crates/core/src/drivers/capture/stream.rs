@@ -8,7 +8,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-const OPEN_TIMEOUT: Duration = Duration::from_secs(4);
+// Device open/probe budget. AVFoundation enumeration runs before open
+// (~1 s), so 3 s here keeps the total no-signal wait within 4 s.
+const OPEN_TIMEOUT: Duration = Duration::from_secs(3);
 
 struct Control {
     stop: Arc<AtomicBool>,
@@ -89,6 +91,15 @@ fn open_with_probe(
             });
         }
         (*ctx).flags |= ffi::AVFMT_FLAG_NONBLOCK;
+        #[cfg(windows)]
+        if device
+            .name()
+            .split(',')
+            .any(|alias| alias.trim().eq_ignore_ascii_case("dshow"))
+        {
+            // DirectShow: ask for compressed MJPEG instead of raw YUYV over USB 2.0.
+            (*ctx).video_codec_id = ffi::AVCodecID::AV_CODEC_ID_MJPEG;
+        }
         (*ctx).interrupt_callback = ffi::AVIOInterruptCB {
             callback: Some(interrupted),
             opaque: Arc::as_ptr(&control).cast_mut().cast(),
