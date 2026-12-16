@@ -2,6 +2,28 @@
 
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.4.0.
 
+## [1.4.1] — 2026-12-16
+
+### Field safety patch: explicit input source, landing/SAFE semantics and capture
+
+[Windows x64 installer](https://github.com/josete734/cometa/releases/download/v1.4.1/Cometa-Setup-x64.exe) · [Windows portable ZIP](https://github.com/josete734/cometa/releases/download/v1.4.1/Cometa-Windows-x64.zip) · [Mac · Apple Silicon](https://github.com/josete734/cometa/releases/download/v1.4.1/Cometa-macOS-arm64.zip)
+
+- **Explicit control source.** **Controller (F5)** and the cockpit choose **Controller** or **Keyboard**. Switching requires the ground, SAFE and 0.25 s neutral. A connected idle controller no longer inhibits selected keyboard input, a missing controller does not fall back to keyboard in flight, and with Keyboard selected pad Y/B/View do not take off or land. F3 and diagnostics include the selected source.
+- **Landing and SAFE semantics by driver.** Neo and MAVLink only allow landing when the OSD reports motors or in-air; CRSF requires armed control, live link, minimum throttle and centred axes without a motor bit. SAFE no longer suppresses motor/battery/geofence/link descents; an absent OSD does not cancel an armed descent; only 2 s of positive stopped-motor OSD or pilot throttle cancels it. Takeoff ACK requires matching DUML sequence, pending AUTO_FLY, code 0 and a 150 ms window.
+- **Wi-Fi and BLE identity.** Managed Wi-Fi validates associated SSID + BSSID against paired credentials before trusting 192.168.2.x; a missing MAC asks to pair again. macOS restores the previous network on close and passes the PSK through CoreWLAN in memory, never argv. Windows asks for MJPEG via `video_codec_id`; both OSes try both BLE pairing tokens.
+- **Altitude datum.** Readings carry `AltitudeReference` (Neo relative-takeoff, MAVLink relative-home + AMSL, CRSF/legacy unknown). New CSV logs add `alt_ref`; older CSV and journals read as unknown.
+- **Capture hotfix.** FFmpeg 9.1 is patched with upstream `a0058c20` (interrupted first-frame wait and device disconnect); macOS requests NV12 with fallback; stop waits at most 2 s and abandons a blocked driver; 1080p uncompressed YUYV422 is rejected; Windows requests MJPEG with a 2 MiB real-time buffer. Negotiated format appears in diagnostics.
+
+### Parche de seguridad de campo: fuente explícita, aterrizaje/SEGURO y captura
+
+**Windows 10/11 x64** · [Descargar instalador](https://github.com/josete734/cometa/releases/download/v1.4.1/Cometa-Setup-x64.exe) · [ZIP portátil](https://github.com/josete734/cometa/releases/download/v1.4.1/Cometa-Windows-x64.zip) · **Mac con Apple Silicon** · [Descargar Cometa](https://github.com/josete734/cometa/releases/download/v1.4.1/Cometa-macOS-arm64.zip)
+
+- **Fuente de control explícita.** **Mando (F5)** y la cabina eligen **Mando** o **Teclado**. El cambio exige tierra, SEGURO y 0,25 s de neutro. Un mando conectado y quieto ya no inhibe el teclado elegido, un mando ausente no cae al teclado en vuelo y con Teclado los botones Y/B/Vista no despegan ni aterrizan. F3 y el diagnóstico incluyen la fuente elegida.
+- **Aterrizaje y SEGURO por driver.** Neo y MAVLink solo permiten aterrizar con motores o en aire en el OSD; CRSF exige control armado, enlace Live, gas mínimo y ejes centrados sin bit de motor. SEGURO ya no suprime descensos por motores, batería, geocerca o enlace; un OSD ausente no cancela uno ya armado; solo lo terminan 2 s de OSD positivo con motores parados o el gas del piloto. El ACK de despegue exige secuencia DUML coincidente, AUTO_FLY pendiente, código 0 y ventana de 150 ms.
+- **Identidad Wi-Fi y BLE.** El Wi-Fi gestionado valida SSID + BSSID asociados contra las credenciales emparejadas antes de confiar en 192.168.2.x; si falta la MAC, pide reemparejar. macOS restaura la red anterior al cerrar y pasa la PSK por CoreWLAN en memoria, nunca en argv. Windows pide MJPEG por `video_codec_id`; ambos sistemas prueban los dos tokens BLE.
+- **Referencia de altitud.** Las lecturas llevan `AltitudeReference` (Neo relativa al despegue, MAVLink relativa a home + AMSL, CRSF/heredados desconocida). El CSV nuevo añade `alt_ref`; los CSV y diarios antiguos se leen como desconocida.
+- **Hotfix de captura.** FFmpeg 9.1 se parchea con el upstream `a0058c20` (interrupción en el primer fotograma y desconexión del dispositivo); macOS pide NV12 con respaldo; `stop()` espera como máximo 2 s y abandona un driver bloqueado; se rechaza YUYV422 1080p sin comprimir; Windows pide MJPEG con búfer en tiempo real de 2 MiB. El formato negociado aparece en el diagnóstico.
+
 ## [1.4.0] — 2026-12-15
 
 ### ENAIRE UAS zones, app location and safer manual control

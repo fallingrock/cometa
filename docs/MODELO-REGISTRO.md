@@ -1,6 +1,6 @@
 # Registro de modelos
 
-**Cometa 1.4.0** ofrece **13 fichas** en **F2 → Tienda de modelos**. Hay 12 familias con descarga y un total de **23 variantes**. BAMBI requiere una importación local. La detección comienza apagada. Para elegir una variante y probarla, consulta la [guía de Visión](vision.md).
+**Cometa 1.4.1** ofrece **13 fichas** en **F2 → Tienda de modelos**. Hay 12 familias con descarga y un total de **23 variantes**. BAMBI requiere una importación local. La detección comienza apagada. Para elegir una variante y probarla, consulta la [guía de Visión](vision.md).
 
 ## Catálogo y procedencia
 
@@ -60,7 +60,7 @@ En **Vigilancia**, Cometa conserva las clases COCO de persona (0), vehículo (1�
 
 MegaDetector V6 MIT y RF-DETR Medium se descargan individualmente desde `models-2026.12.1`. El enlace de procedencia en la ficha identifica al autor del modelo. La descarga entrega una conversión ONNX de Cometa, de modo que no hace falta instalar Python ni cargar archivos `.ckpt` o `.pth`.
 
-| Archivo publicado | Bytes | SHA-256 fijado en Cometa 1.4.0 |
+| Archivo publicado | Bytes | SHA-256 fijado en Cometa 1.4.1 |
 |---|---:|---|
 | `megadetector-mit.onnx` | 29 205 894 | `9ae7cbc6e9ee8f39cbb1b3427ffa375afd1e6b15fae49f7c327f04f02620aa7a` |
 | `rfdetr-medium.onnx` | 131 947 886 | `4b6d42ad326636e00bfb85ac179258d93845c38e722580bdbf81771fdfffb27a` |
