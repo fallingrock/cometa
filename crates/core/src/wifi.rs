@@ -857,7 +857,7 @@ fn windows_connect(state: &mut WindowsState, cancel: &AtomicBool) -> Result<Stri
             }
             Err(why) => {
                 // Una IP 192.168.2.x en otra red (casa) no acredita al dron.
-                log_info(&format!("subnet_ip_other_network detail=\"{why}\""));
+                log_info("subnet_ip_other_network");
                 last_reason = why;
             }
         }
@@ -1649,6 +1649,8 @@ mod corewlan {
         #[link_name = "objc_msgSend"]
         fn msg0_ptr(obj: *mut c_void, sel: *mut c_void) -> *mut c_void;
         #[link_name = "objc_msgSend"]
+        fn msg0_isize(obj: *mut c_void, sel: *mut c_void) -> isize;
+        #[link_name = "objc_msgSend"]
         fn msg1_cstr(obj: *mut c_void, sel: *mut c_void, arg: *const c_char) -> *mut c_void;
         #[link_name = "objc_msgSend"]
         fn msg1_ptr(obj: *mut c_void, sel: *mut c_void, arg: *mut c_void) -> *mut c_void;
@@ -1725,6 +1727,23 @@ mod corewlan {
         (!s.is_empty()).then_some(s)
     }
 
+    unsafe fn error_summary(error: *mut c_void) -> String {
+        if error.is_null() {
+            return "code=none".into();
+        }
+        // SAFETY: NSError responds to code/domain while the pool is alive.
+        unsafe {
+            let code = msg0_isize(error, sel(c"code"));
+            let domain = to_string(msg0_ptr(error, sel(c"domain"))).unwrap_or_default();
+            let domain: String = domain
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+                .take(48)
+                .collect();
+            format!("code={code} domain={domain}")
+        }
+    }
+
     unsafe fn interface(device: &str) -> Result<*mut c_void, String> {
         // SAFETY: CoreWLAN classes loaded by `load`; all objects live in the pool.
         unsafe {
@@ -1774,56 +1793,90 @@ mod corewlan {
                 let iface = interface(device)?;
                 let name = nsstring(ssid)?;
                 let password = nsstring(passphrase)?;
-                let mut error: *mut c_void = null_mut();
-                let networks = msg_scan(
-                    iface,
-                    sel(c"scanForNetworksWithName:includeHidden:error:"),
-                    name,
-                    1,
-                    &mut error,
-                );
-                if networks.is_null() {
-                    return Err("CoreWLAN no encontró la red del dron".into());
-                }
-                let array = msg0_ptr(networks, sel(c"allObjects"));
-                if array.is_null() {
-                    return Err("CoreWLAN devolvió una lista vacía".into());
-                }
-                let count = msg_count(array, sel(c"count"));
-                let mut network = null_mut();
-                let mut unnamed = null_mut();
-                for i in 0..count {
-                    let candidate = msg1_usize(array, sel(c"objectAtIndex:"), i);
-                    match to_string(msg0_ptr(candidate, sel(c"ssid"))) {
-                        Some(name) if name == ssid => {
-                            network = candidate;
-                            break;
+                let mut last_named = false;
+                for attempt in 1..=2 {
+                    let mut error: *mut c_void = null_mut();
+                    let networks = msg_scan(
+                        iface,
+                        sel(c"scanForNetworksWithName:includeHidden:error:"),
+                        name,
+                        1,
+                        &mut error,
+                    );
+                    if networks.is_null() {
+                        let detail = error_summary(error);
+                        super::log_warn(&format!(
+                            "corewlan_scan_failed attempt={attempt} {detail}"
+                        ));
+                        if attempt == 1 {
+                            std::thread::sleep(std::time::Duration::from_millis(300));
+                            continue;
                         }
-                        None => unnamed = candidate,
-                        _ => {}
+                        return Err("CoreWLAN no encontró la red del dron".into());
+                    }
+                    let array = msg0_ptr(networks, sel(c"allObjects"));
+                    if array.is_null() {
+                        return Err("CoreWLAN devolvió una lista vacía".into());
+                    }
+                    let count = msg_count(array, sel(c"count"));
+                    let mut network = null_mut();
+                    let mut unnamed = null_mut();
+                    let mut matched_by_name = false;
+                    for i in 0..count {
+                        let candidate = msg1_usize(array, sel(c"objectAtIndex:"), i);
+                        match to_string(msg0_ptr(candidate, sel(c"ssid"))) {
+                            Some(candidate_name) if candidate_name == ssid => {
+                                network = candidate;
+                                matched_by_name = true;
+                                break;
+                            }
+                            None => unnamed = candidate,
+                            _ => {}
+                        }
+                    }
+                    // Without Location permission SSID strings are hidden, but a
+                    // directed scan for one SSID still yields that network alone.
+                    if network.is_null() && count == 1 && !unnamed.is_null() {
+                        network = unnamed;
+                    }
+                    if network.is_null() {
+                        super::log_warn(&format!(
+                            "corewlan_network_missing attempt={attempt} count={count}"
+                        ));
+                        if attempt == 1 {
+                            std::thread::sleep(std::time::Duration::from_millis(300));
+                            continue;
+                        }
+                        return Err("CoreWLAN no encontró el SSID del dron".into());
+                    }
+                    last_named = matched_by_name;
+                    let mut error: *mut c_void = null_mut();
+                    let ok = msg_associate(
+                        iface,
+                        sel(c"associateToNetwork:password:error:"),
+                        network,
+                        password,
+                        &mut error,
+                    );
+                    if ok != 0 {
+                        super::log_info(&format!(
+                            "corewlan_associated attempt={attempt} named={matched_by_name}"
+                        ));
+                        return Ok(());
+                    }
+                    let detail = error_summary(error);
+                    super::log_warn(&format!(
+                        "corewlan_associate_failed attempt={attempt} named={matched_by_name} {detail}"
+                    ));
+                    if attempt == 1 {
+                        std::thread::sleep(std::time::Duration::from_millis(400));
                     }
                 }
-                // Without Location permission SSID strings are hidden, but a
-                // directed scan for one SSID still yields that network alone.
-                if network.is_null() && count == 1 && !unnamed.is_null() {
-                    network = unnamed;
-                }
-                if network.is_null() {
-                    return Err("CoreWLAN no encontró el SSID del dron".into());
-                }
-                let mut error: *mut c_void = null_mut();
-                let ok = msg_associate(
-                    iface,
-                    sel(c"associateToNetwork:password:error:"),
-                    network,
-                    password,
-                    &mut error,
-                );
-                if ok == 0 {
-                    Err("CoreWLAN no pudo asociar a la red del dron".into())
+                Err(if last_named {
+                    "CoreWLAN no pudo asociar a la red del dron".into()
                 } else {
-                    Ok(())
-                }
+                    "CoreWLAN no pudo asociar a la red del dron (concede Ubicación)".into()
+                })
             })();
             objc_autoreleasePoolPop(pool);
             result

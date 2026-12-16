@@ -1141,7 +1141,10 @@ fn run_connect(
             ConnectEvent::Done(Box::new(ok))
         }
         Err(e) => {
-            log.warn(&format!("[connect] failed err=\"{e}\""));
+            log.warn(&format!(
+                "[connect] failed err=\"{}\"",
+                crate::i18n::english(&e)
+            ));
             ConnectEvent::Failed(e)
         }
     }

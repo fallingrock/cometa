@@ -6,5 +6,8 @@
 	     distribution still declares audio input next to NSMicrophoneUsageDescription. -->
 	<key>com.apple.security.device.audio-input</key>
 	<true/>
+	<!-- CoreWLAN needs Location access to expose SSIDs and join the drone AP. -->
+	<key>com.apple.security.personal-information.location</key>
+	<true/>
 </dict>
 </plist>

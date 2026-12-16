@@ -200,19 +200,21 @@ pub fn t(source: &str) -> &str {
 
 // Los huecos conservan su orden. Números, unidades y rutas se mantienen
 // intactos. Solo se reconocen plantillas completas de la tabla local.
-fn substitute(text: &str, parts: &[&str], target: &str) -> Option<String> {
+fn substitute(text: &str, parts: &[&str], target: &str, lang: usize) -> Option<String> {
     let mut tail = text.strip_prefix(parts[0])?;
     let mut out = String::new();
     let mut labels = target.split('~');
     for (i, sep) in parts.iter().enumerate().skip(1) {
         out.push_str(labels.next()?);
-        if i == parts.len() - 1 {
-            out.push_str(tail.strip_suffix(sep)?);
+        let field = if i == parts.len() - 1 {
+            tail.strip_suffix(sep)?
         } else {
             let (field, rest) = tail.split_once(sep)?;
-            out.push_str(field);
             tail = rest;
-        }
+            field
+        };
+        // Nested reasons ("prefix: reason") are UI keys too.
+        out.push_str(&translate(field, lang));
     }
     out.push_str(labels.next()?);
     Some(out)
@@ -227,7 +229,7 @@ fn translate(source: &str, lang: usize) -> std::borrow::Cow<'_, str> {
         return row[lang].into();
     }
     for (parts, row) in &data.templates {
-        if let Some(s) = substitute(source, parts, row[lang]) {
+        if let Some(s) = substitute(source, parts, row[lang], lang) {
             return s.into();
         }
     }
@@ -263,6 +265,11 @@ pub fn render(source: &str) -> std::borrow::Cow<'_, str> {
 }
 pub fn text(source: impl AsRef<str>) -> String {
     render(source.as_ref()).into_owned()
+}
+
+/// English wording of a UI key, for technical logs that must stay English.
+pub fn english(source: &str) -> String {
+    translate(source, 1).into_owned()
 }
 
 /// Every translation cell of the rows that mention `term`, so settings search
@@ -341,6 +348,30 @@ mod tests {
         );
         assert_eq!(effective(preference(None, None), || "pt-BR".into()), 1);
         assert_eq!(effective(SYSTEM, String::new), 1);
+    }
+
+    #[test]
+    fn english_log_text_and_nested_reasons_translate() {
+        assert_eq!(
+            english("CoreWLAN no pudo asociar a la red del dron (concede Ubicación)"),
+            "CoreWLAN could not join the drone network (grant Location)"
+        );
+        let rendered = translate(
+            "Wi-Fi del dron sin validar: No se pudo leer el BSSID asociado (concede Ubicación o vuelve a emparejar)",
+            1,
+        );
+        assert_eq!(
+            rendered,
+            "Drone Wi-Fi not validated: Could not read the associated BSSID (grant Location or pair again)"
+        );
+        let rendered = translate(
+            "No se pudo validar la Wi-Fi del dron: CoreWLAN no pudo asociar a la red del dron",
+            1,
+        );
+        assert_eq!(
+            rendered,
+            "Could not validate the drone Wi-Fi: CoreWLAN could not join the drone network"
+        );
     }
 
     #[test]

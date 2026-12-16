@@ -56,6 +56,7 @@ The override still rejects unknown or inconsistent versions, other apps and link
 
 - Quit demo mode before connecting. Allow Bluetooth, local network or camera access when macOS asks for a feature you selected.
 - If Cometa requests confirmation on the Neo, follow the prompt once. Wait for the app to confirm or report a timeout. Press **Cancel** to end a pending attempt. Bluetooth discovery, button confirmation, Wi-Fi association, telemetry and live video are separate steps.
+- **Wi-Fi on macOS:** allow **Location** for Cometa (System Settings → Privacy & Security → Location Services). CoreWLAN needs it to see the drone network name and join it. A linked DJI RC-N3 hides the Neo; unlink it and restart the drone. If joining still fails, turn off a VPN or a Wi-Fi auto-join conflict and try again.
 - An **OK LOCAL** self-test cannot confirm the radio or camera. A physical Neo retest on macOS is pending. To report a problem, include the last stage and the exact message after removing personal information. Use **F3 → Copy** for a filtered summary. Keep raw logs private.
 - If installation fails, keep the previous app and report the failed step. Do not disable macOS security controls.
 
@@ -94,3 +95,5 @@ La opción sigue rechazando versiones desconocidas o contradictorias, otras apli
 ### Comprobar la conexión en tierra
 
 Para comprobar el enlace en tierra, sal de la demo y concede los permisos que solicite macOS para la función elegida. Si aparece el aviso de confirmación, sigue la indicación de Cometa y espera el resultado. **Cancelar** interrumpe el intento en curso. El autodiagnóstico local no prueba el enlace real ni la capturadora. Queda pendiente repetir el emparejamiento con un Neo físico en Mac. Si falla, indica la fase y el mensaje de error sin datos privados. **F3 → Copiar**, **Guardar** y **Enviar** generan el mismo paquete redactado; **Enviar** abre la vista previa y la incidencia de GitHub.
+
+**Wi-Fi en macOS:** concede **Ubicación** a Cometa (Ajustes del Sistema → Privacidad y seguridad → Localización). CoreWLAN lo necesita para ver el nombre de la red del dron y unirse a ella. Un **RC-N3** enlazado oculta el Neo; desenlázalo y reinicia el dron. Si sigue fallando, desactiva una VPN o un conflicto de auto-unión Wi-Fi y reintenta; revisa el código de error `corewlan_associate_failed` en F3.
