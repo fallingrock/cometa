@@ -16,7 +16,7 @@ Select the source to inspect the connection or the clock to open the log. **Auto
 
 The **Flight** and **Camera** rails flank the camera feed. Flight mode is on the left. The landing controls stay in place when a message in that rail needs scrolling. Flight alerts remain visible above the menu.
 
-**Blocky or frozen video.** A console message such as `Could not find ref with POC` means the HEVC decoder is missing a reference picture. Cometa requests a new keyframe and skips damaged pictures while recovering. Wait for a stable, moving feed before takeoff. Press **K** to request another keyframe. If the problem recurs, save the diagnostic summary from **F3**. Avoid sharing raw logs because they may include private data.
+**Blocky or frozen video.** A console message such as `Could not find ref with POC` means the HEVC decoder is missing a reference picture. Cometa requests a new keyframe and skips damaged pictures while recovering. Wait for a stable, moving feed before takeoff. Press **K** to request another keyframe. If the problem recurs, use **F3 → Enviar** (or **Copy** / **Save**): all three share the same redacted package (summary plus technical log in English). **Enviar** shows a preview first and opens a GitHub issue that you submit yourself.
 
 The bottom strip pairs each reading with its unit and shows a dash for missing values. **GPS · HOME** indicates that the home point is set. The example uses simulated telemetry, IGN aerial imagery and a 3D terrain model.
 

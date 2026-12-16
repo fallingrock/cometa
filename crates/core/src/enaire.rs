@@ -157,7 +157,12 @@ pub fn cache_path(dir: &Path) -> std::path::PathBuf {
 
 pub fn load(dir: &Path) -> Option<Dataset> {
     let raw = std::fs::read(cache_path(dir)).ok()?;
-    serde_json::from_slice(&raw).ok()
+    let parsed = serde_json::from_slice(&raw).ok();
+    crate::logbuf::info(
+        "enaire",
+        &format!("cache_load ok={} bytes={}", parsed.is_some(), raw.len()),
+    );
+    parsed
 }
 
 pub fn save(dir: &Path, data: &Dataset) -> Result<(), String> {
@@ -170,6 +175,7 @@ pub fn save(dir: &Path, data: &Dataset) -> Result<(), String> {
 /// Descarga las tres capas oficiales, las convierte y sustituye la caché solo
 /// cuando las tres han llegado y parecen válidas.
 pub fn download(dir: &Path) -> Result<Dataset, String> {
+    crate::logbuf::info("enaire", "download_start layers=3");
     let rt = crate::runtime::io()?;
     rt.block_on(async {
         let client = reqwest::Client::builder()
@@ -200,7 +206,17 @@ pub fn download(dir: &Path) -> Result<Dataset, String> {
             }
             let json = unzip_single(&bytes)?;
             let (mut layer_zones, layer_updated) = parse_geojson(&json, layer)?;
+            crate::logbuf::info(
+                "enaire",
+                &format!(
+                    "layer_parsed layer={:?} zones={} updated={}",
+                    layer,
+                    layer_zones.len(),
+                    layer_updated
+                ),
+            );
             if layer_zones.is_empty() {
+                crate::logbuf::warn("enaire", &format!("layer_empty layer={:?}", layer));
                 return Err(format!("ENAIRE no devolvió zonas en {}", layer.label()));
             }
             if layer_updated > updated {
@@ -214,6 +230,14 @@ pub fn download(dir: &Path) -> Result<Dataset, String> {
             downloaded: chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string(),
         };
         save(dir, &data)?;
+        crate::logbuf::info(
+            "enaire",
+            &format!(
+                "download_ok zones={} updated={}",
+                data.zones.len(),
+                data.updated
+            ),
+        );
         Ok(data)
     })
 }

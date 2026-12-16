@@ -2980,8 +2980,8 @@ fn log(app: &mut CometaApp, ui: &mut Ui) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().interact_size.y = TOUCH_MIN;
         ui.spacing_mut().item_spacing.x = gap;
-        let action_w = if compact { 104. } else { 126. };
-        let title_w = (ui.available_width() - 4. * (action_w + gap)).max(150.);
+        let action_w = if compact { 92. } else { 110. };
+        let title_w = (ui.available_width() - 5. * (action_w + gap)).max(150.);
         ui.allocate_ui_with_layout(
             Vec2::new(title_w, TOUCH_MIN),
             egui::Layout::top_down(egui::Align::Min),
@@ -3005,6 +3005,7 @@ fn log(app: &mut CometaApp, ui: &mut Ui) {
         for (label, tip) in [
             ("Copiar", "Copia el diagnóstico sin datos personales"),
             ("Guardar", "Guarda el resumen de diagnóstico"),
+            ("Enviar", "Revisa el diagnóstico redactado y abre una incidencia en GitHub. El formulario lo envías tú."),
             ("Carpeta", "Abre la carpeta de ajustes y logs"),
             ("Limpiar", "Vacía la vista del registro"),
         ] {
@@ -3024,6 +3025,7 @@ fn log(app: &mut CometaApp, ui: &mut Ui) {
                 match label {
                     "Copiar" => app.copy_log(ui.ctx()),
                     "Guardar" => app.save_diagnostics(),
+                    "Enviar" => app.open_send_diagnostics(),
                     "Carpeta" => app.open_config_dir(),
                     _ => app.clear_log(),
                 }

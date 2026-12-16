@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 use crate::duml::{hex, parse_frames, DumlPacket};
 use crate::flight::*;
 use crate::link_health::LinkHealth;
-use crate::logbuf::{level_from_msg, Level, LogBuffer, LogFile};
+use crate::logbuf::{Level, LogBuffer};
 use crate::media::{self, Chunk, MediaFile};
 use crate::settings::{InputSource, Settings};
 use crate::sticks::{
@@ -365,42 +365,48 @@ pub struct Controls {
     pub capture_request: Option<Option<PathBuf>>,
 }
 
-/// Sumidero de log: ring en memoria + fichero con rotación.
+/// Sumidero de log: ring en memoria + fichero rotativo escrito por un hilo aparte.
+/// La redacción se aplica al ingerir en `LogBuffer`.
 pub struct LogSink {
     pub buffer: Arc<LogBuffer>,
-    file: Mutex<Option<LogFile>>,
     /// Sesión simulada: todo lo que se registra mientras tanto lleva `[demo]`.
     pub demo: std::sync::atomic::AtomicBool,
 }
 
 impl LogSink {
     pub fn new(config_dir: &std::path::Path) -> Self {
-        let file = LogFile::new(config_dir.join("cometa.log")).ok();
         Self {
-            buffer: Arc::new(LogBuffer::default()),
-            file: Mutex::new(file),
+            buffer: Arc::new(LogBuffer::with_disk(4000, config_dir.join("cometa.log"))),
             demo: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
     pub fn log(&self, level: Level, msg: &str) {
         if self.demo.load(std::sync::atomic::Ordering::Relaxed) && !msg.starts_with("[demo]") {
-            let line = format!("[demo] {msg}");
-            self.buffer.append(level, &line);
-            if let Some(f) = crate::sync::lock(&self.file).as_mut() {
-                f.write(level, &line);
-            }
+            self.buffer.append(level, format!("[demo] {msg}"));
             return;
         }
         self.buffer.append(level, msg);
-        if let Some(f) = crate::sync::lock(&self.file).as_mut() {
-            f.write(level, msg);
-        }
     }
 
-    /// Nivel inferido de la etiqueta ([error], [warn], ...), como el original.
+    pub fn debug(&self, msg: &str) {
+        self.log(Level::Debug, msg);
+    }
+
     pub fn info(&self, msg: &str) {
-        self.log(level_from_msg(msg), msg);
+        self.log(Level::Info, msg);
+    }
+
+    pub fn warn(&self, msg: &str) {
+        self.log(Level::Warn, msg);
+    }
+
+    pub fn error(&self, msg: &str) {
+        self.log(Level::Error, msg);
+    }
+
+    pub fn flush(&self) {
+        self.buffer.flush();
     }
 }
 
@@ -721,7 +727,7 @@ impl Session {
                 let err = crate::sync::lock(&self.shared.worker.rec_error).clone();
                 self.shared
                     .log
-                    .info(&format!("[error] grabación no iniciada: {err}"));
+                    .error(&format!("[video] record_start_failed err=\"{err}\""));
             }
         }
         // Armado: los mandos no entran hasta 250 ms de neutral (lo aplica el hilo).
@@ -730,7 +736,7 @@ impl Session {
             snap.awaiting_neutral = !cfg.dry;
         }
         self.shared.log.info(&format!(
-            "[sesión] inicio udp={}:{} bind={} dry={} gain={}%",
+            "[session] start udp={}:{} bind={} dry={} gain={}%",
             cfg.ip,
             cfg.port,
             cfg.bind_ip.as_deref().unwrap_or("0.0.0.0"),
@@ -746,7 +752,7 @@ impl Session {
         {
             Ok(handle) => self.handle = Some(handle),
             Err(e) => {
-                eprintln!("[sesión] no se pudo arrancar el hilo de sesión: {e}");
+                eprintln!("[session] failed to start session thread: {e}");
                 let mut snap = crate::sync::lock(&self.shared.snapshot);
                 snap.stage = Stage::Error;
                 snap.status_text = format!("no se pudo arrancar la sesión: {e}");
@@ -779,7 +785,7 @@ impl Session {
             match spawned {
                 Ok(handle) => self.rf_handle = Some(handle),
                 // La RF es solo informativa (señal/canal): sin ella la sesión sigue.
-                Err(e) => eprintln!("[sesión] no se pudo arrancar el sondeo de RF: {e}"),
+                Err(e) => eprintln!("[session] failed to start RF probe thread: {e}"),
             }
         }
     }
@@ -838,9 +844,9 @@ impl Session {
         crate::sync::lock(&self.shared.controls).dry = dry;
         // El hilo aplica la transición (cancelaciones, neutral) en el siguiente tick.
         self.shared.log.info(if dry {
-            "[modo] DRY (solo vídeo, sin vuelo)"
+            "[mode] SAFE video_only=true control=off"
         } else {
-            "[modo] ARMADO (control activo)"
+            "[mode] ARMED control=on"
         });
     }
 
@@ -856,7 +862,7 @@ impl Session {
         };
         let sport = crate::sync::lock(&self.shared.controls).sport_mode;
         self.shared.log.info(&format!(
-            "[sticks] ganancia {} ({}%)",
+            "[sticks] gain mode={} value={}%",
             if sport { "SPORT" } else { "NORMAL" },
             (g * 100.0) as i64
         ));
@@ -959,7 +965,7 @@ impl Session {
             let mut s = crate::sync::lock(&self.shared.snapshot);
             s.status_text = why.clone();
             s.takeoff_refusal = why;
-            self.shared.log.info("[vuelo] despegue bloqueado");
+            self.shared.log.warn("[flight] takeoff_blocked");
             return false;
         }
         crate::sync::lock(&self.shared.snapshot)
@@ -976,7 +982,7 @@ impl Session {
             self.set_status(why);
             self.shared
                 .log
-                .info("[vuelo] aterrizaje bloqueado: el OSD no dice motores en marcha");
+                .warn("[flight] land_blocked reason=no_motors_on_osd");
             return;
         }
         self.push(Action::Land);
@@ -995,7 +1001,7 @@ impl Session {
             self.set_status(why.replace("Aterrizaje", "Forzar aterrizaje").as_str());
             self.shared
                 .log
-                .info("[vuelo] forzar aterrizaje bloqueado: el OSD no dice motores en marcha");
+                .warn("[flight] force_land_blocked reason=no_motors_on_osd");
             return;
         }
         let mut c = crate::sync::lock(&self.shared.controls);
@@ -1015,7 +1021,7 @@ impl Session {
             self.set_status("RTH bloqueado: modo seguro o mandos sin neutral");
             self.shared
                 .log
-                .info("[vuelo] RTH bloqueado: DRY o neutral pendiente");
+                .warn("[flight] rth_blocked reason=safe_or_neutral_pending");
             return;
         }
         if !snap.home.map(|h| h.homepoint_set).unwrap_or(false) {
@@ -1030,7 +1036,7 @@ impl Session {
                 .push(Action::Notice(why.to_string()));
             self.shared
                 .log
-                .info("[vuelo] RTH rechazado: sin home point");
+                .warn("[flight] rth_rejected reason=no_home_point");
             return;
         }
         self.push(Action::GoHome);
@@ -1047,7 +1053,7 @@ impl Session {
             c.base_gain = gain.clamp(0.1, 1.0);
         }
         self.shared.log.info(&format!(
-            "[sticks] ganancia {}%",
+            "[sticks] gain value={}%",
             (self.active_gain() * 100.0) as i64
         ));
     }
@@ -1074,7 +1080,7 @@ impl Session {
                 c.geofence_land = v;
             }
             format!(
-                "[seguridad] batería<{}% · geo {:.0}m/{:.0}m · descenso={}",
+                "[safety] batt_land_soc={}% geo_alt_m={:.0} geo_dist_m={:.0} auto_land={}",
                 c.batt_land_soc, c.geofence_alt_m, c.geofence_dist_m, c.geofence_land
             )
         };
@@ -1104,7 +1110,7 @@ impl Session {
         if !allowed {
             self.shared
                 .log
-                .info("[mando] cambio de fuente rechazado: requiere SEGURO y motores parados");
+                .warn("[pad] input_source_change_rejected requires=safe_and_motors_off");
             return;
         }
         let changed = {
@@ -1119,7 +1125,7 @@ impl Session {
         if changed {
             self.shared
                 .log
-                .info(&format!("[mando] fuente de control: {}", source.label_es()));
+                .info(&format!("[pad] input_source={}", source.code()));
         }
     }
 
@@ -1150,14 +1156,14 @@ impl Session {
                 .map(|(n, _)| *n)
                 .collect();
             format!(
-                "[mando] perfil: modo {} · expo {}% · zona muerta {}% · invertidos: {}",
+                "[pad] profile mode={} expo={}% deadzone={}% inverted={}",
                 c.control_mode,
                 (c.expo * 100.0) as i64,
                 (c.deadzone * 100.0) as i64,
                 if inv.is_empty() {
-                    "ninguno".to_string()
+                    "none".to_string()
                 } else {
-                    inv.join(", ")
+                    inv.join(",")
                 }
             )
         };
@@ -1168,10 +1174,10 @@ impl Session {
     pub fn set_telemetry_csv(&self, path: Option<PathBuf>) {
         crate::sync::lock(&self.shared.controls).csv_request = Some(path.clone());
         self.shared.log.info(&format!(
-            "[tel] CSV {}",
+            "[telemetry] csv={}",
             match path {
-                Some(p) => format!("ON -> {}", p.display()),
-                None => "OFF".into(),
+                Some(p) => format!("on path=\"{}\"", p.display()),
+                None => "off".into(),
             }
         ));
     }
@@ -1187,14 +1193,14 @@ impl Session {
             let err = crate::sync::lock(&self.shared.worker.rec_error).clone();
             self.shared
                 .log
-                .info(&format!("[error] grabación no iniciada: {err}"));
+                .error(&format!("[video] record_start_failed err=\"{err}\""));
             return false;
         }
         self.shared.log.info(&format!(
-            "[video] grabación {}",
+            "[video] record={}",
             match path {
-                Some(p) => format!("ON -> {}", p.display()),
-                None => "OFF".into(),
+                Some(p) => format!("on path=\"{}\"", p.display()),
+                None => "off".into(),
             }
         ));
         true
@@ -1690,14 +1696,14 @@ fn run_engine(sh: Arc<Shared>, stop: Arc<AtomicBool>, cfg: SessionConfig) {
     }
     // Informe de vuelo por sesión (fallo = solo log, nunca tumba la sesión).
     match flight_report::FlightReport::from_engine(&eng, None).write() {
-        Ok(p) => eng
-            .sh
-            .log
-            .info(&format!("informe de vuelo escrito: {}", p.display())),
+        Ok(p) => eng.sh.log.info(&format!(
+            "[report] flight_report_written path=\"{}\"",
+            p.display()
+        )),
         Err(e) => eng
             .sh
             .log
-            .info(&format!("[warn] informe de vuelo no escrito: {e}")),
+            .warn(&format!("[report] flight_report_failed err=\"{e}\"")),
     }
     let mut snap = crate::sync::lock(&sh.snapshot);
     if snap.stage != Stage::Error {
@@ -1711,19 +1717,32 @@ impl Engine {
         self.sh.log.info(msg);
     }
 
+    fn warn(&self, msg: &str) {
+        self.sh.log.warn(msg);
+    }
+
+    fn error(&self, msg: &str) {
+        self.sh.log.error(msg);
+    }
+
     fn once(&mut self, key: &str, msg: &str) {
         if self.st.logged.insert(key.to_string()) {
             self.log(msg);
         }
     }
 
+    fn once_warn(&mut self, key: &str, msg: &str) {
+        if self.st.logged.insert(key.to_string()) {
+            self.warn(msg);
+        }
+    }
+
     fn set_stage(&mut self, stage: Stage, text: &str, error: &str) {
         if stage != self.st.stage {
             self.log(&format!(
-                "[etapa] {} → {}: {}",
+                "[stage] old={} new={}",
                 self.st.stage.as_str(),
-                stage.as_str(),
-                text
+                stage.as_str()
             ));
         }
         self.st.stage = stage;
@@ -1814,7 +1833,7 @@ impl Engine {
         let dec = self.sh.worker.stats.frames_decoded.load(Ordering::Relaxed);
         let errs = self.sh.worker.stats.decode_errors.load(Ordering::Relaxed);
         format!(
-            "[sesión] detenida · duración {} · vuelos {} ({} en el aire) · tx={} rx={} rtx={} · vídeo {} frames, {} errores",
+            "[session] summary duration={} flights={} air_time={} tx={} rx={} rtx={} video_frames={} video_errors={}",
             fmt_clock(Some(dur)),
             self.st.flights,
             fmt_clock(Some(self.st.flight_total_s)),
@@ -1839,7 +1858,7 @@ impl Engine {
             .map(|((c, i), n)| format!("{c:#04x}/{i:#04x}×{n}"))
             .collect();
         format!(
-            "[duml] resumen: {} órdenes distintas · {}",
+            "[duml] summary distinct_commands={} top={}",
             top.len(),
             s.join(" ")
         )
@@ -1858,7 +1877,7 @@ impl Engine {
         if ptype == T_VIDEO {
             self.once(
                 "first_video",
-                &format!("[video] primer paquete 0x02 (seq={seq}, {} B)", d.len()),
+                &format!("[video] first_packet type=0x02 seq={seq} bytes={}", d.len()),
             );
             if let Some(es) = self.vs.push(&d[8..], Some(seq)) {
                 let gap = self.st.decoder_drop_mark != self.vs.dropped;
@@ -1870,17 +1889,14 @@ impl Engine {
         if ptype == T_STAT {
             self.once(
                 "first_stat",
-                &format!(
-                    "[udp] primer STAT del dron ({} B): telemetría activa",
-                    d.len()
-                ),
+                &format!("[udp] first_stat bytes={} telemetry=active", d.len()),
             );
         }
 
         if let Some(modes) = beacon_modes(d) {
             if self.st.beacon_modes != Some(modes) {
                 self.st.beacon_modes = Some(modes);
-                self.log(&format!("[wlm] baliza modos={}", hex(&modes)));
+                self.log(&format!("[wlm] beacon modes={}", hex(&modes)));
             }
             if let Some(flags) = beacon_flags(d) {
                 self.st.wlm.beacon_flags = Some(flags);
@@ -1889,11 +1905,11 @@ impl Engine {
             if auth != self.st.authority {
                 let prev = self.st.authority;
                 self.log(&format!(
-                    "[wlm] enlace {}",
+                    "[wlm] link state={}",
                     match auth {
                         Some(LinkState::Granted) => "granted",
                         Some(LinkState::Denied) => "denied",
-                        None => "desconocido",
+                        None => "unknown",
                     }
                 ));
                 // A loss and recovery can both fit inside one UI frame. Consume
@@ -1905,7 +1921,9 @@ impl Engine {
                 self.st.authority = auth;
                 if auth == Some(LinkState::Denied) && !self.st.wlm.cold {
                     self.st.wlm.cold = true;
-                    self.log("[wlm] arranque en frío: el dron está en SDR; pido el servicio Wi-Fi (experimental)");
+                    self.log(
+                        "[wlm] cold_start drone=sdr wifi_service_requested=true experimental=true",
+                    );
                 } else if auth == Some(LinkState::Granted) && prev == Some(LinkState::Denied) {
                     self.st.wlm.modes = COMMITTED_WLM_MODES;
                     self.st.wlm.need_post_switch_init = true;
@@ -1925,7 +1943,7 @@ impl Engine {
                 .or_else(|| drone_serial(d));
             if let Some(sn) = sn {
                 self.log(&format!(
-                    "[wlm] serial del dron detectado: …{}",
+                    "[wlm] serial_detected suffix={}",
                     hex(&sn[sn.len().saturating_sub(2)..])
                 ));
                 self.st.serial = Some(sn);
@@ -1942,7 +1960,7 @@ impl Engine {
             if !self.st.duml_seen.contains_key(&key) {
                 let dump = duml_dump(f.cmd_set, f.cmd_id, &f.payload, self.st.serial.as_deref());
                 self.log(&format!(
-                    "[duml] nuevo {:#04x}→{:#04x} {:#04x}/{:#04x} tipo={:#04x} ({} B): {}",
+                    "[duml] new sender={:#04x} receiver={:#04x} cmd={:#04x}/{:#04x} type={:#04x} bytes={} dump={}",
                     f.sender,
                     f.receiver,
                     f.cmd_set,
@@ -2037,9 +2055,9 @@ impl Engine {
                 self.st.fc_ack
             };
             let meaning = match code {
-                0x00 => "OK",
-                0x85 => "rechazado (sin GPS / no listo)",
-                _ => "ver HUD",
+                0x00 => "ok",
+                0x85 => "rejected(no_gps_or_not_ready)",
+                _ => "see_hud",
             };
             // Si el FC rechaza el AUTO_FLY, el piloto tiene que verlo: antes
             // solo quedaba en el log y a los 4 s se diagnosticaba «FC sin
@@ -2052,19 +2070,23 @@ impl Engine {
                 let why = takeoff_reject_reason(code);
                 self.st.takeoff_refusal = why.clone();
                 self.st.status_text = why;
-                self.log(&format!(
-                    "[vuelo] despegue rechazado por el dron: {} (0x{code:02x})",
-                    self.st.takeoff_refusal
+                self.warn(&format!(
+                    "[flight] takeoff_rejected by=fc code=0x{code:02x} reason={}",
+                    match code {
+                        0x85 => "no_gps_or_not_ready",
+                        0x24 => "arm_refused",
+                        _ => "undocumented",
+                    }
                 ));
             }
             self.log(&format!(
-                "[fc] respuesta 0x03/0x2a = 0x{code:02x} ({meaning}){}",
+                "[fc] funcctrl_ack code=0x{code:02x} status={meaning}{}",
                 if matching.is_none() {
-                    " (sin pending o seq ajeno)"
+                    " match=none"
                 } else if !fresh {
-                    " (tardío: >150 ms)"
+                    " match=stale"
                 } else {
-                    ""
+                    " match=current"
                 }
             ));
         } else if f.cmd_set == 0x03 && f.cmd_id == 0x43 {
@@ -2077,7 +2099,7 @@ impl Engine {
                 self.once(
                     "first_osd",
                     &format!(
-                        "[tel] primer OSD: alt={:.1}m sats={} estado={} motor={}",
+                        "[telemetry] first_osd alt_m={:.1} sats={} state={} motor={}",
                         parsed.height_m,
                         parsed.sats,
                         parsed.flyc_state_name(),
@@ -2093,7 +2115,7 @@ impl Engine {
                 self.once(
                     "first_batt",
                     &format!(
-                        "[tel] primera batería: {}% {:.2}V",
+                        "[telemetry] first_battery soc={}% voltage={:.2}V",
                         parsed.soc,
                         parsed.voltage_mv as f64 / 1000.0
                     ),
@@ -2105,22 +2127,17 @@ impl Engine {
             if let Some(parsed) = decode_gimbal(&f.payload) {
                 self.once(
                     "first_gimbal",
-                    &format!("[tel] primer gimbal: pitch={:+.1}°", parsed.pitch),
+                    &format!("[telemetry] first_gimbal pitch={:+.1}", parsed.pitch),
                 );
                 self.st.gimbal = Some(parsed);
             }
         } else if f.cmd_set == 0x03 && f.cmd_id == 0x44 {
             if let Some(parsed) = decode_home_point(&f.payload) {
-                let fixed = if parsed.homepoint_set {
-                    "fijado"
-                } else {
-                    "sin fijar"
-                };
                 self.once(
                     "first_home",
                     &format!(
-                        "[tel] home point {fixed} (RTH a {} m)",
-                        parsed.go_home_height
+                        "[telemetry] first_home homepoint_set={} rth_alt_m={}",
+                        parsed.homepoint_set, parsed.go_home_height
                     ),
                 );
                 self.st.home = Some(parsed);
@@ -2155,7 +2172,7 @@ impl Engine {
             .encode()
             .unwrap();
             self.link.send(&fr, false);
-            self.log("[media] state del dron → proceed");
+            self.log("[media] state proceed");
             return;
         }
         if sub == media::SUB_REPLY {
@@ -2183,10 +2200,9 @@ impl Engine {
                     soc0: soc,
                 });
                 self.log(&format!(
-                    "[vuelo] motores en marcha: vuelo #{} iniciado{}",
+                    "[flight] motors_started flight={}{}",
                     self.st.flights + 1,
-                    soc.map(|s| format!(" con batería {s}%"))
-                        .unwrap_or_default()
+                    soc.map(|s| format!(" battery={s}%")).unwrap_or_default()
                 ));
             }
             self.st.motor_off_since = None;
@@ -2225,24 +2241,24 @@ impl Engine {
         let st = self.st.flight_stats.as_ref();
         let mut parts = vec![
             format!(
-                "[vuelo] resumen vuelo #{}: {}",
+                "[flight] summary flight={} duration={}",
                 self.st.flights,
                 fmt_clock(Some(duration))
             ),
-            format!("alt máx {:.1} m", st.map(|s| s.alt).unwrap_or(0.0)),
-            format!("dist máx {:.0} m", st.map(|s| s.dist).unwrap_or(0.0)),
+            format!("alt_max_m={:.1}", st.map(|s| s.alt).unwrap_or(0.0)),
+            format!("dist_max_m={:.0}", st.map(|s| s.dist).unwrap_or(0.0)),
             format!(
-                "vel máx {:.1} km/h",
+                "speed_max_kmh={:.1}",
                 st.map(|s| s.speed).unwrap_or(0.0) * 3.6
             ),
         ];
         if let (Some(soc0), Some(soc1)) = (st.and_then(|s| s.soc0), self.st.batt.map(|b| b.soc)) {
             parts.push(format!(
-                "batería {soc0}→{soc1}% (−{})",
+                "battery={soc0}->{soc1}% used={}%",
                 soc0.saturating_sub(soc1)
             ));
         }
-        parts.join(" · ")
+        parts.join(" ")
     }
 
     fn track_battery(&mut self, batt: &Battery) {
@@ -2250,7 +2266,7 @@ impl Engine {
         if let Some(prev) = self.st.soc_step {
             if step != prev {
                 self.log(&format!(
-                    "[batería] {}% · {:.2} V",
+                    "[battery] soc={}% voltage={:.2}V",
                     batt.soc,
                     batt.voltage_mv as f64 / 1000.0
                 ));
@@ -2277,15 +2293,16 @@ impl Engine {
         let ok = osd.sats >= min_sats;
         if Some(ok) != self.st.gps_ok {
             if self.st.gps_ok.is_some() || !ok {
-                self.log(&format!(
-                    "[gps] {} satélites: {}",
+                let msg = format!(
+                    "[gps] satellites={} status={}",
                     osd.sats,
-                    if ok {
-                        "mínimo de satélites alcanzado"
-                    } else {
-                        "señal débil, sin RTH fiable"
-                    }
-                ));
+                    if ok { "minimum_reached" } else { "weak_no_rth" }
+                );
+                if ok {
+                    self.log(&msg);
+                } else {
+                    self.warn(&msg);
+                }
             }
             self.st.gps_ok = Some(ok);
         }
@@ -2298,7 +2315,7 @@ impl Engine {
                 // Un único aviso al EMPEZAR la racha: con el contador en segundos,
                 // `streak == 1` se repite en cada frame y llenaba el log.
                 self.log(&format!(
-                    "[gps] esperando {window_s:.0} s estables con >= {min_sats} sat antes de despegar"
+                    "[gps] waiting_stable stable_s={window_s:.0} min_sats={min_sats}"
                 ));
             }
             self.st.gps_good_streak = self
@@ -2308,9 +2325,9 @@ impl Engine {
                 .unwrap_or(0);
         } else {
             if self.st.gps_good_since.is_some() {
-                self.log(&format!(
-                    "[gps] {}/{} sat: se ha interrumpido la racha de GPS estable",
-                    osd.sats, min_sats
+                self.warn(&format!(
+                    "[gps] stable_streak_broken sats={} min_sats={min_sats}",
+                    osd.sats
                 ));
             }
             self.st.gps_good_since = None;
@@ -2332,18 +2349,14 @@ impl Engine {
             return;
         }
         if cur.0 != prev.0 {
-            self.log(&format!("[modo] {} → {}", prev.0, cur.0));
+            self.log(&format!("[mode] {} -> {}", prev.0, cur.0));
         }
         if cur.1 != prev.1 && cur.1 != 0 {
-            self.log(&format!(
-                "[vuelo] fallo de arranque: {} (0x{:02x})",
-                osd.start_fail_text(),
-                cur.1
-            ));
+            self.warn(&format!("[flight] start_fail code=0x{:02x}", cur.1));
         }
         if cur.2 != prev.2 {
             self.log(&format!(
-                "[rth] gohome_state {} → {} ({} → {}, nombres sin verificar en el Neo)",
+                "[rth] gohome_state {}->{} names={}->{} names_verified=false",
                 prev.2,
                 cur.2,
                 gohome_state_name(prev.2),
@@ -2351,11 +2364,11 @@ impl Engine {
             ));
         }
         if cur.3 && !prev.3 {
-            self.log("[seguridad] el dron pide aterrizar por batería");
+            self.warn("[safety] fc_battery_land_requested");
         }
         if cur.4 != prev.4 && cur.4 != 0 {
             self.log(&format!(
-                "[rth] motivo del FC: 0x{:02x} (byte 37 del OSD, sin tabla verificada)",
+                "[rth] fc_reason=0x{:02x} source=osd_byte37 table_verified=false",
                 cur.4
             ));
         }
@@ -2389,17 +2402,12 @@ impl Engine {
         // Cerrar la captura con su resumen (como set_capture(None) del stop() original).
         if let Some(mut cap) = self.link.capture.take() {
             cap.close();
-            let tope = if cap.full {
-                " · llegó al tope de 200 MB"
-            } else {
-                ""
-            };
             self.log(&format!(
-                "[captura] cerrada {}: {} paquetes, {} KB{}",
+                "[capture] closed name={} packets={} kb={} max_size_reached={}",
                 cap.path_name(),
                 cap.packets,
                 cap.bytes / 1024,
-                tope
+                cap.full
             ));
         }
         self.link.close();
@@ -2407,7 +2415,7 @@ impl Engine {
         self.stop.store(true, Ordering::SeqCst); // para la sonda RF también en salidas naturales
         if let Err(e) = result {
             self.set_stage(Stage::Error, &format!("Error de sesión: {e}"), &e);
-            self.log(&format!("[error] sesión interrumpida: {e}"));
+            self.error(&format!("[session] aborted err=\"{e}\""));
         }
         self.publish_snapshot();
     }
@@ -2432,11 +2440,11 @@ impl Engine {
                 "Sin respuesta SYN ACK del Neo en 192.168.2.1:9003",
                 "No llegó SYN ACK. Comprueba el Wi-Fi del Neo, cierra DJI Fly y permite cometa-rs en el Firewall de Windows (red privada).",
             );
-            self.log("[error] SYN sin respuesta en 192.168.2.1:9003");
+            self.error("[udp] syn_no_response addr=192.168.2.1:9003");
             return Ok(());
         }
         self.log(&format!(
-            "[udp] SYN ACK OK (session={:#06x} seed={:#06x} hellos={} bind={})",
+            "[udp] syn_ack session={:#06x} seed={:#06x} hellos={} bind={}",
             self.link.session,
             self.link.seed,
             self.link.hellos,
@@ -2478,19 +2486,19 @@ impl Engine {
             return Ok(());
         }
         if self.st.wlm.cold {
-            self.log("[wlm] sin enganche a ciegas: en frío se negocia paso a paso");
+            self.log("[wlm] blind_engage_skipped cold=true step_by_step");
         } else if self.st.serial.is_some() {
             self.send_engage();
-            self.log("[wlm] enganche 0x51/02+06+08 enviado con serial real");
+            self.log("[wlm] engage_sent cmd=0x51/02+06+08 serial_ready=true");
         } else {
-            self.log("[warn] no llegó serial en 4 s; sigo bombeando y engancharé al recibirlo");
+            self.warn("[wlm] serial_timeout wait_s=4 continue=true deferred_engage=true");
         }
 
         // One-shot camera liveview start (B5). NUNCA enviar 0x02/0xB3!
         for fr in cam_oneshot() {
             self.send_wrapped(&fr, 0xFFFF_FFFF, true);
         }
-        self.log("[video] CAM_B5 enviado; esperando primer keyframe HEVC (VPS)...");
+        self.log("[video] cam_b5_sent waiting=first_keyframe_hevc");
         self.set_stage(
             Stage::Live,
             "Enlazado — esperando primer keyframe HEVC (VPS)...",
@@ -2518,7 +2526,7 @@ impl Engine {
                 format!("{name}: panic")
             };
             if self.st.loop_errors.insert(msg.clone()) {
-                self.log(&format!("[error] {msg} (el loop sigue)"));
+                self.error(&format!("[loop] panic site={msg} loop=continuing"));
             }
         }
     }
@@ -2550,14 +2558,14 @@ impl Engine {
                     self.send_wrapped(&fr, 0xFFFF_FFFF, true);
                 }
                 engaged_sent = true;
-                self.log("[wlm] enganche diferido 0x51/02+06+08 enviado");
+                self.log("[wlm] deferred_engage_sent cmd=0x51/02+06+08");
             }
 
             self.guard("wlm", |e| e.step_wlm(now));
-            self.guard("acciones", |e| e.process_pending_actions(now));
+            self.guard("actions", |e| e.process_pending_actions(now));
             let now = Instant::now();
-            self.guard("diagnóstico", |e| e.diagnostics(now));
-            self.guard("reconexión", |e| {
+            self.guard("diagnostics", |e| e.diagnostics(now));
+            self.guard("resync", |e| {
                 e.maybe_resync(now);
             });
             self.apply_control_requests();
@@ -2611,7 +2619,7 @@ impl Engine {
                     if gimbal_v.abs() >= 0.08 {
                         if self.st.gimbal_seek.is_some() {
                             self.st.gimbal_seek = None;
-                            self.log("[gimbal] objetivo cancelado: manda el mando");
+                            self.log("[gimbal] seek_cancelled source=pad");
                         }
                     } else {
                         gimbal_v = self.gimbal_seek_step(now);
@@ -2676,7 +2684,7 @@ impl Engine {
             if let Some(p) = path {
                 match TelemetryCsv::new(&p) {
                     Ok(csv) => self.csv = Some(csv),
-                    Err(e) => self.log(&format!("[error] CSV de telemetría no abierto: {e}")),
+                    Err(e) => self.error(&format!("[telemetry] csv_open_failed err=\"{e}\"")),
                 }
             }
             self.st.csv_next = Instant::now();
@@ -2685,26 +2693,24 @@ impl Engine {
             let old = self.link.capture.take();
             if let Some(mut old) = old {
                 old.close();
-                let tope = if old.full {
-                    " · llegó al tope de 200 MB"
-                } else {
-                    ""
-                };
                 self.log(&format!(
-                    "[captura] cerrada {}: {} paquetes, {} KB{}",
+                    "[capture] closed name={} packets={} kb={} max_size_reached={}",
                     old.path_name(),
                     old.packets,
                     old.bytes / 1024,
-                    tope
+                    old.full
                 ));
             }
             if let Some(p) = path {
                 match PcapWriter::new(&p) {
                     Ok(w) => {
                         self.link.capture = Some(w);
-                        self.log(&format!("[captura] pcap del enlace -> {}", p.display()));
+                        self.log(&format!("[capture] pcap_started path=\"{}\"", p.display()));
                     }
-                    Err(e) => self.log(&format!("[captura] no se pudo abrir {}: {e}", p.display())),
+                    Err(e) => self.warn(&format!(
+                        "[capture] pcap_open_failed path=\"{}\" err=\"{e}\"",
+                        p.display()
+                    )),
                 }
             }
         }
@@ -2779,7 +2785,7 @@ impl Engine {
                     let (blob, count, total) = media::assemble(&chunks);
                     let files = media::decode_records(&blob, count, total);
                     self.log(&format!(
-                        "[media] {} archivo(s) · {} B de manifiesto",
+                        "[media] list files={} manifest_bytes={}",
                         files.len(),
                         total
                     ));
@@ -2855,7 +2861,7 @@ impl Engine {
             (sample.duration_since(since).as_secs_f64() / FORCE_LAND_HOLD_S).clamp(0.0, 1.0);
         if self.st.back_hold >= 1.0 && !self.st.back_fired {
             self.st.back_fired = true;
-            self.log("[mando] Vista (Back) 1 s → aterrizar ya (forzado)");
+            self.log("[pad] back_hold_s=1 action=force_land");
             // request_force_land del original: encola sin exigir neutral.
             let snap = self.snapshot_now();
             if !(snap.dry && !snap.motors_running()) {
@@ -2933,7 +2939,7 @@ impl Engine {
             Err(_) => {
                 self.st.stick_fails += 1;
                 if self.st.stick_fails == 1 {
-                    self.log("[error] cálculo de sticks falló → neutral");
+                    self.error("[sticks] compute_failed action=neutral");
                 }
                 if self.st.stick_fails >= STICK_FAIL_LIMIT {
                     self.set_stage(Stage::Error, "Error de sesión: fallos de sticks", "sticks");
@@ -2965,11 +2971,11 @@ impl Engine {
         }
         if pad.is_some() != self.st.pad_connected {
             self.log(if pad.is_some() {
-                "[mando] conectado (XInput)"
+                "[pad] connected source=xinput"
             } else if source == InputSource::Keyboard {
-                "[mando] mando desconectado; la fuente sigue siendo Teclado"
+                "[pad] disconnected input_source=keyboard unchanged=true"
             } else {
-                "[mando] desconectado: sticks a neutro (sin cambio de fuente; elige Teclado en F5)"
+                "[pad] disconnected sticks=neutral input_source=unchanged hint=select_keyboard_f5"
             });
         }
         self.st.pad_connected = pad.is_some();
@@ -3030,7 +3036,7 @@ impl Engine {
             } else {
                 self.st.awaiting_neutral = false;
                 self.st.prev_buttons = buttons;
-                self.log("[mando] neutral confirmado: controles activos");
+                self.log("[pad] neutral_confirmed controls=active");
             }
         }
         if blocked {
@@ -3049,7 +3055,7 @@ impl Engine {
                 self.st.prev_buttons = p.buttons;
                 let ui_modal = crate::sync::lock(&self.sh.controls).ui_modal;
                 if !ui_modal && pressed & XINPUT_START != 0 {
-                    self.log("[mando] Menú (Start) → sport");
+                    self.log("[pad] start_pressed action=toggle_sport");
                     let mut c = crate::sync::lock(&self.sh.controls);
                     c.sport_mode = !c.sport_mode;
                     let g = if c.sport_mode {
@@ -3060,7 +3066,7 @@ impl Engine {
                     let sport = c.sport_mode;
                     drop(c);
                     self.log(&format!(
-                        "[sticks] ganancia {} ({}%)",
+                        "[sticks] gain mode={} value={}%",
                         if sport { "SPORT" } else { "NORMAL" },
                         (g * 100.0) as i64
                     ));
@@ -3071,15 +3077,15 @@ impl Engine {
                     self.reset_back_hold();
                 } else {
                     if pressed & XINPUT_Y != 0 {
-                        self.log("[mando] Y → despegar");
+                        self.log("[pad] y_pressed action=takeoff");
                         self.request_takeoff_from_pad();
                     }
                     if pressed & XINPUT_B != 0 {
-                        self.log("[mando] B → aterrizar");
+                        self.log("[pad] b_pressed action=land");
                         self.request_land_internal();
                     }
                     if pressed & XINPUT_BACK != 0 {
-                        self.log("[mando] Vista (Back): mantén 1 s para aterrizar ya");
+                        self.log("[pad] back_pressed hold_s=1 action=force_land");
                     }
                     // A hold must start with an eligible rising edge. A modal
                     // cancels the gesture, even if Back is still held on exit.
@@ -3128,7 +3134,7 @@ impl Engine {
                 .unwrap_or(false)
         {
             self.enter_landing(now);
-            self.log("[failsafe] enlace perdido > 8 s: descenso automático por throttle mínimo");
+            self.warn("[failsafe] link_lost_s>8 auto_descent=true throttle=min");
         }
 
         // Aterrizaje seguro Neo 1: throttle = CH_MIN sostenido. SEGURO no lo
@@ -3151,7 +3157,7 @@ impl Engine {
                 }
                 self.st.geo_cancelled = true;
                 self.st.status_text = "DESCENSO CANCELADO — throttle arriba".into();
-                self.log("[vuelo] descenso cancelado por el piloto (throttle arriba)");
+                self.log("[flight] descent_cancelled_by_pilot throttle_up=true");
             } else {
                 if let Some(osd) = &self.st.osd {
                     if osd.motors_running() {
@@ -3162,7 +3168,7 @@ impl Engine {
                         if now.saturating_duration_since(since) >= Duration::from_secs(2) {
                             self.st.landing_active = false;
                             self.st.landing_motor_off_since = None;
-                            self.log("[vuelo] aterrizaje completado (2 s con motores apagados)");
+                            self.log("[flight] landing_complete motors_off_s=2");
                         }
                     }
                 } else {
@@ -3178,11 +3184,9 @@ impl Engine {
                         self.st.status_text =
                             "Descenso sin terminar en 15 s con motores en marcha: baja a mano"
                                 .into();
-                        self.log(
-                            "[vuelo] 15 s de descenso con motores en marcha: sigue el descenso",
-                        );
+                        self.warn("[flight] descent_timeout_s=15 motors=running continue=true");
                     } else {
-                        self.log("[vuelo] 15 s de descenso sin OSD que confirme motores parados");
+                        self.warn("[flight] descent_timeout_s=15 motors=unconfirmed");
                     }
                 }
                 if self.st.landing_active {
@@ -3229,7 +3233,7 @@ impl Engine {
         if self.st.takeoff_permit.take().is_some() || queued {
             self.st.takeoff_refusal = "Despegue cancelado: se ha perdido el enlace".into();
             self.st.status_text = self.st.takeoff_refusal.clone();
-            self.log("[vuelo] despegue cancelado: se ha perdido el enlace");
+            self.warn("[flight] takeoff_cancelled reason=link_lost");
         }
     }
 
@@ -3243,10 +3247,7 @@ impl Engine {
         if let Some(why) = refusal {
             self.st.status_text = why.clone();
             self.st.takeoff_refusal = why;
-            self.log(&format!(
-                "[vuelo] despegue bloqueado: {}",
-                self.st.status_text
-            ));
+            self.warn("[flight] takeoff_blocked");
             return;
         }
         self.st.takeoff_refusal.clear();
@@ -3268,7 +3269,7 @@ impl Engine {
     fn request_land_internal(&mut self) {
         if let Some(why) = Session::land_refusal(self.motors_running()) {
             self.st.status_text = why.into();
-            self.log("[vuelo] aterrizaje bloqueado: el OSD no dice motores en marcha");
+            self.warn("[flight] land_blocked reason=no_motors_on_osd");
             return;
         }
         self.st.takeoff_permit = None;
@@ -3295,12 +3296,12 @@ impl Engine {
                     let pitch0 = self.st.gimbal.map(|g| g.pitch);
                     self.st.gimbal_seek = Some((deg, now + Duration::from_secs(6), pitch0, now));
                     self.log(&format!(
-                        "[gimbal] ángulo absoluto pitch={deg:+.0}° (0x04/0x14 + lazo 0x04/0x01)"
+                        "[gimbal] abs_pitch pitch={deg:+.0} cmd=0x04/0x14 loop=0x04/0x01"
                     ));
                 }
                 Action::GoHome => {
                     if crate::sync::lock(&self.sh.controls).dry {
-                        self.log("[vuelo] RTH descartado: SEGURO activado antes de ejecutarlo");
+                        self.warn("[flight] rth_discarded reason=safe_activated");
                         continue;
                     }
                     let dseq = self.next_dseq();
@@ -3308,14 +3309,14 @@ impl Engine {
                     self.st.landing_active = false;
                     self.st.takeoff_permit = None;
                     self.st.pilot_descent_at = Some(now);
-                    self.log("[vuelo] → RTH (0x03/0x2a:06)");
+                    self.log("[flight] rth_sent cmd=0x03/0x2a:06");
                 }
                 Action::Land | Action::ForceLand => {
                     // Misma precondición que la orden: si el OSD dejó de decir
                     // motores en marcha antes de ejecutarla, se descarta. SEGURO
                     // no impide un descenso con motores positivos en el OSD.
                     if Session::land_refusal(self.motors_running()).is_some() {
-                        self.log("[vuelo] aterrizaje descartado: el OSD no dice motores en marcha");
+                        self.warn("[flight] land_discarded reason=no_motors_on_osd");
                         continue;
                     }
                     self.enter_landing(now);
@@ -3330,9 +3331,9 @@ impl Engine {
                             0xFFFF_FFFF,
                             true,
                         );
-                        self.log("[vuelo] → FORCE-LAND (0x1f + 0x1e + throttle mínimo)");
+                        self.log("[flight] force_land_sent cmd=0x1f+0x1e throttle=min");
                     } else {
-                        self.log("[vuelo] → ATERRIZAJE SEGURO (throttle mínimo sostenido)");
+                        self.log("[flight] safe_land_started throttle=min_sustained");
                     }
                 }
                 Action::Keyframe => self.request_keyframe(now, "manual", true),
@@ -3369,20 +3370,16 @@ impl Engine {
         }
         self.st.gimbal_seek = None;
         let got = match pitch {
-            None => "sin telemetría".to_string(),
-            Some(p) => format!("{p:+.1}°"),
+            None => "none".to_string(),
+            Some(p) => format!("{p:+.1}"),
         };
         let since = match pitch0 {
             None => String::new(),
-            Some(p) => format!(" desde {p:+.1}°"),
+            Some(p) => format!(" from={p:+.1}"),
         };
         self.log(&format!(
-            "[gimbal] objetivo {target:+.0}° {}: medido {got}{since} en {:.1} s",
-            if v == 0.0 {
-                "alcanzado"
-            } else {
-                "NO alcanzado"
-            },
+            "[gimbal] seek_result target={target:+.0} reached={} measured={got}{since} elapsed_s={:.1}",
+            v == 0.0,
             now.duration_since(t0).as_secs_f64()
         ));
         0.0
@@ -3399,7 +3396,7 @@ impl Engine {
         if sent.is_none() {
             if !retry {
                 self.log(&format!(
-                    "[video] keyframe 0x18/0x47 · {reason}: ventana llena, se reintenta"
+                    "[video] keyframe_retry cmd=0x18/0x47 reason={reason} window=full"
                 ));
             }
             self.st.kf_retry_at = Some(now + Duration::from_secs_f64(KEYFRAME_RETRY_S));
@@ -3408,7 +3405,7 @@ impl Engine {
         }
         self.st.kf_retry_at = None;
         self.log(&format!(
-            "[video] → keyframe 0x18/0x47 · {reason} (ssfn={})",
+            "[video] keyframe_sent cmd=0x18/0x47 reason={reason} ssfn={}",
             self.st.kf_ssfn
         ));
     }
@@ -3428,13 +3425,13 @@ impl Engine {
         let motors_on = self.motors_running();
         if now >= permit.deadline || self.st.fc_ack.is_some() || motors_on {
             if self.st.fc_ack.is_some() {
-                self.log("[vuelo] AUTO_FLY respondido; fin de reintentos");
+                self.log("[flight] auto_fly_acked retries=done");
             } else if motors_on {
-                self.log("[vuelo] motor en marcha; fin de reintentos");
+                self.log("[flight] motor_running retries=done");
             } else if self.st.takeoff_tries == 0 {
-                self.log("[vuelo] AUTO_FLY no pudo salir en 4 s");
+                self.warn("[flight] auto_fly_send_failed wait_s=4");
             } else {
-                self.log("[vuelo] FC sin respuesta en 4 s; fin de reintentos");
+                self.warn("[flight] fc_no_response wait_s=4 retries=done");
             }
             return;
         }
@@ -3446,7 +3443,7 @@ impl Engine {
         if let Some(why) = refusal {
             self.st.takeoff_refusal = why.clone();
             self.st.status_text = why.clone();
-            self.log(&format!("[vuelo] reintentos de despegue cancelados: {why}"));
+            self.warn("[flight] takeoff_retry_cancelled");
             return;
         }
         self.st.takeoff_permit = Some(permit);
@@ -3474,9 +3471,9 @@ impl Engine {
             self.st.takeoff_tries += 1;
             self.st.next_takeoff = Some(now + Duration::from_secs_f64(TAKEOFF_RETRY_S));
             self.log(if self.st.takeoff_tries == 1 {
-                "[vuelo] → AUTO_FLY (0x03/0x2a:01); reintento si el FC no responde"
+                "[flight] auto_fly_sent cmd=0x03/0x2a:01 retry_on_no_ack=true"
             } else {
-                "[vuelo] reintento AUTO_FLY (sin ACK del FC aún)"
+                "[flight] auto_fly_retry ack=false"
             });
         }
     }
@@ -3492,19 +3489,18 @@ impl Engine {
         {
             self.st.status_text = "Sin vídeo: el dron solo envía STAT corto; revisa emparejado BLE / arranque en frío".into();
             let msg = format!(
-                "[warn] sin vídeo en {NO_VIDEO_WARN_S:.0} s y STAT corto: {}",
-                self.st.status_text
+                "[video] no_signal timeout_s={NO_VIDEO_WARN_S:.0} stat=short hint=ble_pairing_or_cold_boot"
             );
-            self.once("no_video", &msg);
+            self.once_warn("no_video", &msg);
         }
         if !self.link.capture_error.is_empty() {
             let err = std::mem::take(&mut self.link.capture_error);
-            self.log(&format!("[captura] detenida: {err}"));
+            self.warn(&format!("[capture] stopped err=\"{err}\""));
         }
 
         // Vídeo: sincronización, errores de decode y stall -> keyframe.
         if self.vs.synced {
-            self.once("video_synced", "[video] sincronizado: primer VPS recibido");
+            self.once("video_synced", "[video] synced first_vps=received");
         }
         let dec = self.sh.worker.stats.frames_decoded.load(Ordering::Relaxed);
         if dec != self.st.last_decoded {
@@ -3514,8 +3510,8 @@ impl Engine {
         let errs = self.sh.worker.stats.decode_errors.load(Ordering::Relaxed);
         if errs > self.st.last_decode_errors {
             let last = crate::sync::lock(&self.sh.worker.stats.last_error).clone();
-            self.log(&format!(
-                "[video] errores de decodificación acumulados: {errs} (último: {})",
+            self.warn(&format!(
+                "[video] decode_errors count={errs} last=\"{}\"",
                 if last.is_empty() { "-" } else { &last }
             ));
             self.st.last_decode_errors = errs;
@@ -3553,8 +3549,8 @@ impl Engine {
             if let Some(soc) = soc {
                 if soc <= batt_land_soc {
                     self.enter_landing(now);
-                    self.log(&format!(
-                        "[seguridad] batería {soc}% ≤ {batt_land_soc}%: aterrizaje automático"
+                    self.warn(&format!(
+                        "[safety] battery_low soc={soc}% threshold={batt_land_soc}% auto_land=true"
                     ));
                 }
             }
@@ -3573,17 +3569,17 @@ impl Engine {
             let mut bits = Vec::new();
             if over_alt {
                 bits.push(format!(
-                    "altitud {:.0} m > {geofence_alt_m:.0} m",
+                    "altitude_m={:.0}>limit_m={geofence_alt_m:.0}",
                     alt.unwrap()
                 ));
             }
             if over_dist {
                 bits.push(format!(
-                    "distancia {:.0} m > {geofence_dist_m:.0} m",
+                    "distance_m={:.0}>limit_m={geofence_dist_m:.0}",
                     dist.unwrap()
                 ));
             }
-            self.log(&format!("[geo] fuera de límite: {}", bits.join(" · ")));
+            self.warn(&format!("[geo] limit_exceeded {}", bits.join(" ")));
         }
         if let Some(d) = dist {
             self.st.geo_last_dist = Some(d);
@@ -3600,13 +3596,13 @@ impl Engine {
                 || dist.map(|d| d > geofence_dist_m * 1.2).unwrap_or(false))
         {
             self.enter_landing(now);
-            self.log("[geo] límite superado en un 20%: descenso automático");
+            self.warn("[geo] limit_exceeded_20pct auto_land=true");
         }
 
         // Resets ICMP de Windows.
         if self.link.rx_resets > self.st.last_rx_resets {
             if self.st.last_rx_resets == 0 {
-                self.log("[udp] WSAECONNRESET (10054) en recepción: ignorado, el enlace sigue");
+                self.log("[udp] rx_reset_ignored code=10054 link=continuing");
             }
             self.st.last_rx_resets = self.link.rx_resets;
         }
@@ -3618,13 +3614,13 @@ impl Engine {
             if s > LINK_LOST_TIMEOUT_S {
                 if !self.st.link_down_logged {
                     self.st.link_down_logged = true;
-                    self.log(&format!(
-                        "[udp] downlink en silencio {s:.1} s: sticks a neutral"
+                    self.warn(&format!(
+                        "[udp] downlink_lost silence_s={s:.1} sticks=neutral"
                     ));
                 }
             } else if self.st.link_down_logged {
                 self.st.link_down_logged = false;
-                self.log("[udp] downlink recuperado");
+                self.log("[udp] downlink_recovered");
             }
         }
         let grounded = self
@@ -3637,8 +3633,8 @@ impl Engine {
             && silence.map(|s| s > DRONE_GONE_TIMEOUT_S).unwrap_or(false)
             && !self.stop.load(Ordering::Relaxed)
         {
-            self.log(&format!(
-                "[sesión] el dron no responde desde hace {:.0} s con los motores parados (¿apagado o fuera de alcance?): cierro la sesión",
+            self.error(&format!(
+                "[session] drone_unresponsive silence_s={:.0} motors=stopped closing=true",
                 silence.unwrap()
             ));
             self.set_stage(
@@ -3667,7 +3663,7 @@ impl Engine {
             let stat_txt = self.stat_text(now);
             let rf_txt = self.rf_text(now);
             self.log(&format!(
-                "[hb] tx={} rx={} vid={} kept={} dec={dec} err={errs} link={age} bat={}% alt={:.1}m motor={} rtx={} resync={} drop={} qdrop={qdrop} corrupt={corrupt}{}{}{} txdrop={} ahead={} statlen={}/{} tipos={}",
+                "[hb] tx={} rx={} vid={} kept={} dec={dec} err={errs} link={age} bat={}% alt_m={:.1} motor={} rtx={} resync={} drop={} qdrop={qdrop} corrupt={corrupt}{}{}{} txdrop={} ahead={} statlen={}/{} rx_types={}",
                 self.link.tx_packets,
                 self.link.rx_packets,
                 self.vs.packets,
@@ -3748,7 +3744,7 @@ impl Engine {
         }
         // packets, no kept: sin VPS kept=0 y el primer keyframe tardaba ~23 s en llegar.
         if !self.vs.synced && self.st.last_keyframe_req.is_none() {
-            self.request_keyframe(now, "inicio de vídeo sin VPS", true);
+            self.request_keyframe(now, "video_start_no_vps", true);
             return;
         }
         if now.duration_since(self.st.last_decoded_ts).as_secs_f64() > VIDEO_STALL_S
@@ -3761,7 +3757,7 @@ impl Engine {
             self.request_keyframe(
                 now,
                 &format!(
-                    "sin frames decodificados {VIDEO_STALL_S:.0} s (kept={})",
+                    "decode_stall no_frames_s={VIDEO_STALL_S:.0} kept={}",
                     self.vs.kept
                 ),
                 false,
@@ -3776,7 +3772,7 @@ impl Engine {
         if self.sh.worker.take_keyframe_request()
             || self.sh.worker.stats.recovering.load(Ordering::Acquire)
         {
-            self.loss_keyframe(now, "recuperando referencias HEVC");
+            self.loss_keyframe(now, "recovering_hevc_refs");
             return;
         }
         let mark_due = self
@@ -3791,7 +3787,7 @@ impl Engine {
         }
         let lost = self.vs.dropped.saturating_sub(self.st.drop_mark);
         if lost >= KEYFRAME_LOSS_DROPS {
-            let reason = format!("{lost} frames incompletos en <1 s");
+            let reason = format!("incomplete_frames lost={lost} window_s=<1");
             if self.loss_keyframe(now, &reason) {
                 self.st.drop_mark = self.vs.dropped;
             }
@@ -3830,7 +3826,7 @@ impl Engine {
             let r31 = wlm_wifi_report_frame(dseq, self.link.addr.port());
             if self.link.send(&r24, true).is_some() && self.link.send(&r31, true).is_some() {
                 self.st.wlm.sent_0794_reports = true;
-                self.log("[wlm] informe Wi-Fi 0x07/0x93 (24B + 31B) enviado tras 0x07/0x94");
+                self.log("[wlm] wifi_report_sent cmd=0x07/0x93 bytes=24+31 after=0x07/0x94");
             }
         }
 
@@ -3897,7 +3893,7 @@ impl Engine {
             self.st.wlm.modes = COMMITTED_WLM_MODES;
             self.st.wlm.need_post_switch_init = true;
             self.send_presence();
-            self.log("[wlm] conmutación Wi-Fi completada (0x51/02→08→06)");
+            self.log("[wlm] wifi_switch_complete path=0x51/02->08->06");
         }
 
         if self.st.peer_id.is_some()
@@ -3979,7 +3975,7 @@ impl Engine {
                     };
                     self.st.wlm.switch_next_trigger_at = Some(now + Duration::from_secs_f64(wait));
                     if self.st.wlm.switch_triggers_sent == 1 {
-                        self.log("[wlm] solicitando conmutación a Wi-Fi (0x51/0x02 al dron)");
+                        self.log("[wlm] wifi_switch_requested cmd=0x51/0x02");
                     }
                 }
             }
@@ -3997,7 +3993,7 @@ impl Engine {
                     self.send_wrapped(&fr, 0xFFFF_FFFF, true);
                 }
                 self.st.last_keyframe_req = None;
-                self.log("[wlm] enlace Wi-Fi activo: INIT + CAM_B5 reenviados tras conmutación");
+                self.log("[wlm] wifi_link_active resent=init+cam_b5");
             }
         }
     }
@@ -4023,8 +4019,8 @@ impl Engine {
         self.invalidate_takeoff_on_link_loss();
         if !self.link.resync(4, Duration::from_millis(250)) {
             if self.st.resync_fails.is_multiple_of(5) {
-                self.log(&format!(
-                    "[udp] dron en silencio {silence:.0} s: SYN sin respuesta (intento {}, cada {RESYNC_RETRY_S:.0} s)",
+                self.warn(&format!(
+                    "[udp] drone_silent silence_s={silence:.0} syn_no_response attempt={} retry_s={RESYNC_RETRY_S:.0}",
                     self.st.resync_fails + 1
                 ));
             }
@@ -4060,7 +4056,7 @@ impl Engine {
             self.send_wrapped(&fr, 0xFFFF_FFFF, true);
         }
         self.log(&format!(
-            "[udp] reconectado #{} (session={:#06x}): INIT + enganche + liveview reenviados",
+            "[udp] reconnected count={} session={:#06x} resent=init+engage+liveview",
             self.st.resyncs, self.link.session
         ));
         true
@@ -4071,7 +4067,7 @@ impl Engine {
         if let Some(csv) = self.csv.as_mut() {
             if let Err(e) = csv.write(&snap) {
                 self.csv = None;
-                self.log(&format!("[error] CSV de telemetría desactivado: {e}"));
+                self.error(&format!("[telemetry] csv_disabled err=\"{e}\""));
             }
         }
     }
@@ -4257,17 +4253,17 @@ mod tests {
     #[test]
     fn demo_lines_are_tagged_once() {
         let log = test_log();
-        log.info("[mando] mando conectado");
+        log.info("[pad] controller_connected");
         log.demo.store(true, std::sync::atomic::Ordering::Relaxed);
-        log.info("[video] esperando señal");
-        log.info("[demo] sesión simulada");
+        log.info("[video] waiting_for_signal");
+        log.info("[demo] demo_session");
         log.demo.store(false, std::sync::atomic::Ordering::Relaxed);
-        log.info("[ble] identidad apartada");
+        log.info("[ble] identity_set_aside");
         let texts: Vec<String> = log.buffer.recent(10).into_iter().map(|l| l.text).collect();
-        assert_eq!(texts[0], "[mando] mando conectado");
-        assert_eq!(texts[1], "[demo] [video] esperando señal");
-        assert_eq!(texts[2], "[demo] sesión simulada", "no se duplica");
-        assert_eq!(texts[3], "[ble] identidad apartada");
+        assert_eq!(texts[0], "[pad] controller_connected");
+        assert_eq!(texts[1], "[demo] [video] waiting_for_signal");
+        assert_eq!(texts[2], "[demo] demo_session", "no se duplica");
+        assert_eq!(texts[3], "[ble] identity_set_aside");
     }
 
     pub(super) fn test_session(dry: bool) -> Session {

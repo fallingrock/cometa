@@ -297,7 +297,6 @@ impl Settings {
 
     /// Línea del registro de arranque: cómo se ve y cómo responde, sin datos privados.
     pub fn summary(&self) -> String {
-        let yn = |b: bool| if b { "sí" } else { "no" };
         let mut inverted = Vec::new();
         for (name, on) in [
             ("throttle", self.invert_throttle),
@@ -309,33 +308,33 @@ impl Settings {
                 inverted.push(name);
             }
         }
-        let llm = match self.llm_provider {
-            LlmProvider::None => "no".to_string(),
-            p => format!(
-                "{}/{}",
-                p.label(),
-                if self.llm_model.is_empty() {
-                    "¿modelo?"
-                } else {
-                    &self.llm_model
-                }
-            ),
+        let llm_provider = match self.llm_provider {
+            LlmProvider::None => "none",
+            LlmProvider::Openai => "openai",
+            LlmProvider::Anthropic => "anthropic",
+            LlmProvider::Ollama => "ollama",
+            LlmProvider::Qdiv0 => "qdiv0",
+            LlmProvider::Nan => "nan",
+        };
+        let llm_model = if self.llm_model.is_empty() {
+            "-"
+        } else {
+            self.llm_model.as_str()
         };
         format!(
-            "fuente={} · render rápido={} · vídeo a toda pantalla={} · HUD={} · YOLO={} (umbral {:.2}, {}) · asistente={} · ganancia={}% · expo={}% · zona muerta={}% · modo {} · invertidos: {}",
-            self.input_source.label_es(),
-            yn(self.fast_render),
-            yn(self.video_fill),
-            yn(self.hud),
-            yn(self.detect),
+            "input={} fast_render={} video_fill={} hud={} detect={} detect_conf={:.2} fauna_model={} llm_provider={llm_provider} llm_model={llm_model} gain={}% expo={}% deadzone={}% mode={} inverted={}",
+            self.input_source.code(),
+            self.fast_render,
+            self.video_fill,
+            self.hud,
+            self.detect,
             self.detect_conf,
             self.fauna_model.label(),
-            llm,
             (self.gain * 100.0).round() as i64,
             (self.expo * 100.0).round() as i64,
             (self.deadzone * 100.0).round() as i64,
             self.mode,
-            if inverted.is_empty() { "ninguno".to_string() } else { inverted.join(", ") },
+            if inverted.is_empty() { "none".to_string() } else { inverted.join(",") },
         )
     }
 }

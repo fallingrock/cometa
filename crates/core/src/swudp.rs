@@ -298,6 +298,10 @@ impl Link {
     /// `cancel`: desconectar durante el SYN (AP frío, hasta 5 s) sale en <50 ms.
     pub fn open(&mut self, tries: u32, try_wait: Duration, cancel: &AtomicBool) -> bool {
         self.close();
+        crate::logbuf::debug(
+            "swudp",
+            &format!("open_start tries={tries} wait_ms={}", try_wait.as_millis()),
+        );
         let sock = match Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP)) {
             Ok(s) => s,
             Err(_) => return false,
@@ -348,6 +352,13 @@ impl Link {
                         {
                             self.cap(&buf[..n], false);
                             self.last_rx_at = Some(Instant::now());
+                            crate::logbuf::info(
+                                "swudp",
+                                &format!(
+                                    "syn_ack session=0x{:04x} hellos={}",
+                                    self.session, self.hellos
+                                ),
+                            );
                             return true;
                         }
                     }
@@ -359,6 +370,13 @@ impl Link {
                 }
             }
         }
+        crate::logbuf::warn(
+            "swudp",
+            &format!(
+                "open_failed hellos={} tx_errors={}",
+                self.hellos, self.tx_errors
+            ),
+        );
         self.close();
         false
     }
@@ -366,6 +384,7 @@ impl Link {
     /// Re-handshake con sesión/seed nuevos tras el dron tirar la nuestra.
     /// Mantiene los contadores de tráfico; reinicia la ventana fiable.
     pub fn resync(&mut self, tries: u32, try_wait: Duration) -> bool {
+        crate::logbuf::info("swudp", "resync_started");
         let mut rng = rand::rng();
         self.session = rng.random_range(0x1000..0xFFFE);
         self.seed = rng.random_range(0x1000..0xF000) & 0xFFF8;
@@ -390,7 +409,9 @@ impl Link {
     }
 
     pub fn close(&mut self) {
-        self.sock = None;
+        if self.sock.take().is_some() {
+            crate::logbuf::debug("swudp", "socket_closed");
+        }
     }
 
     pub fn is_open(&self) -> bool {

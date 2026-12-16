@@ -449,7 +449,12 @@ pub fn activate(w: Weight) -> Result<(), String> {
 /// Borra el peso descargado de `w`: su `.onnx` local y su recibo. Si era el
 /// activo, pasa el testigo a otro peso instalado o deja el modelo sin selección.
 pub fn remove(w: Weight) -> Result<(), String> {
-    remove_in(&manifest::models_dir(), w)
+    let result = remove_in(&manifest::models_dir(), w);
+    match &result {
+        Ok(()) => crate::logbuf::info("models", &format!("remove_ok id={}", w.id)),
+        Err(e) => crate::logbuf::warn("models", &format!("remove_failed id={} err=\"{e}\"", w.id)),
+    }
+    result
 }
 
 pub fn remove_in(dir: &Path, w: Weight) -> Result<(), String> {
@@ -582,9 +587,21 @@ fn install_staged(
 /// Keep the previous receipt in place
 /// throughout transfer, hashing and local inference for a new revision.
 pub async fn download(w: Weight, progress: &Transfer) -> Result<(), String> {
-    progress
+    crate::logbuf::info(
+        "models",
+        &format!("download_start id={} bytes={}", w.id, w.bytes),
+    );
+    let result = progress
         .run(download_in(w, progress, &manifest::models_dir()))
-        .await
+        .await;
+    match &result {
+        Ok(()) => crate::logbuf::info("models", &format!("download_ok id={}", w.id)),
+        Err(e) => crate::logbuf::warn(
+            "models",
+            &format!("download_failed id={} err=\"{e}\"", w.id),
+        ),
+    }
+    result
 }
 
 async fn download_in(w: Weight, progress: &Transfer, dir: &Path) -> Result<(), String> {

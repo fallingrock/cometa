@@ -326,7 +326,7 @@ impl DriverSession for CrsfSession {
             Err(e) => {
                 self.cfg
                     .log
-                    .info(&format!("[crsf] no se pudo arrancar el hilo: {e}"));
+                    .error(&format!("[crsf] thread_start_failed err=\"{e}\""));
             }
         }
     }
@@ -359,7 +359,9 @@ impl DriverSession for CrsfSession {
             s.takeoff_refusal = why.into();
             s.status_text = why.into();
         }
-        self.shared.log.info(&format!("[crsf] {why}"));
+        self.shared
+            .log
+            .warn("[crsf] takeoff_unsupported reason=no_auto_takeoff");
         false
     }
 
@@ -373,7 +375,7 @@ impl DriverSession for CrsfSession {
         if !self.landing_allowed_now() {
             self.shared
                 .log
-                .info("[crsf] aterrizar bloqueado: control armado, enlace Live, gas mínimo y ejes centrados");
+                .warn("[crsf] land_blocked requires=armed+live+throttle_min+sticks_center");
             return;
         }
         crate::sync::lock(&self.shared.controls)
@@ -406,9 +408,9 @@ impl DriverSession for CrsfSession {
             !c.dry && (c.invert != invert || c.control_mode != mode)
         };
         if deferred {
-            self.shared.log.info(
-                "[crsf] modo de sticks e inversiones: se aplican al volver a activar el control",
-            );
+            self.shared
+                .log
+                .info("[crsf] stick_mode_deferred apply=control_reactivated");
         }
     }
 }
@@ -451,12 +453,14 @@ fn run_engine(
     let mut port = match crate::ports::abrir(&port_name, baud, Duration::from_millis(5), true) {
         Ok(p) => {
             log.info(&format!(
-                "[crsf] puerto abierto: {port_name} @ {baud} baudios"
+                "[crsf] port_opened port=\"{port_name}\" baud={baud}"
             ));
             p
         }
         Err(e) => {
-            log.info(&format!("[crsf] no se pudo abrir {port_name}: {e}"));
+            log.error(&format!(
+                "[crsf] port_open_failed port=\"{port_name}\" err=\"{e}\""
+            ));
             let mut s = crate::sync::lock(&shared.snapshot);
             s.stage = Stage::Error;
             s.status_text = format!("{port_name} · {e}");
@@ -609,11 +613,9 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
                     && pad.is_some_and(|p| land_ready(&p, mode == 1, invert));
                 if allowed {
                     land_hold = true;
-                    log.info("[crsf] LAND: gas abajo hasta que el modelo aterrice");
+                    log.info("[crsf] land_started throttle=min");
                 } else {
-                    log.info(
-                        "[crsf] LAND ignorado: requiere control armado, enlace Live, gas mínimo y ejes centrados",
-                    );
+                    log.warn("[crsf] land_ignored requires=armed+live+throttle_min+sticks_center");
                 }
             }
         }
@@ -628,9 +630,9 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
         );
         if was_hold && !land_hold {
             log.info(if dry {
-                "[crsf] LAND cancelado: control desarmado"
+                "[crsf] land_cancelled reason=safe"
             } else {
-                "[crsf] LAND cancelado: neutro confirmado 0,25 s"
+                "[crsf] land_cancelled reason=neutral_250ms"
             });
         }
         // --- TX: canales a 100 Hz.
@@ -707,7 +709,7 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
         &crsf::encode_channels(&safe),
     ));
     let _ = port.flush();
-    log.info("[crsf] engine parado · canales a neutro y ARM abajo");
+    log.info("[crsf] engine_stopped channels=neutral arm=down");
 }
 
 /// OSD neutro para el primer paquete de telemetría CRSF.

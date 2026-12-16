@@ -89,6 +89,13 @@ impl ChatState {
         if text.is_empty() || self.streaming() {
             return;
         }
+        cometa_core::logbuf::info(
+            "llm",
+            &format!(
+                "request_started provider={provider:?} history_turns={}",
+                self.history.len()
+            ),
+        );
         self.draft.clear();
         self.stopped = false;
         self.push_line(ChatLine {
@@ -148,6 +155,15 @@ impl ChatState {
                 // del stream nuevo (parar + reenviar dejaba texto mezclado).
                 if generation.load(std::sync::atomic::Ordering::SeqCst) == my_gen {
                     running.store(false, std::sync::atomic::Ordering::Relaxed);
+                    match &res {
+                        Ok(full) => cometa_core::logbuf::info(
+                            "llm",
+                            &format!("request_complete chars={}", full.chars().count()),
+                        ),
+                        Err(e) => {
+                            cometa_core::logbuf::warn("llm", &format!("request_failed err=\"{e}\""))
+                        }
+                    }
                     if let Err(e) = res {
                         *lock(&partial_t) = format!("{ERROR_MARK}{e}");
                     }

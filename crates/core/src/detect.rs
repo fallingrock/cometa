@@ -789,10 +789,26 @@ impl Detector for OnnxDetector {
         match self.do_load() {
             Ok(()) => {
                 *crate::sync::lock(&self.reason) = String::new();
+                crate::logbuf::info(
+                    "detect",
+                    &format!(
+                        "model_loaded path=\"{}\" provider={} imgsz={}",
+                        self.path.display(),
+                        crate::sync::lock(&self.provider),
+                        self.imgsz
+                    ),
+                );
                 true
             }
             Err(e) => {
                 self.available.store(false, Ordering::Relaxed);
+                crate::logbuf::warn(
+                    "detect",
+                    &format!(
+                        "model_load_failed path=\"{}\" err=\"{e}\"",
+                        self.path.display()
+                    ),
+                );
                 *crate::sync::lock(&self.reason) = e;
                 false
             }

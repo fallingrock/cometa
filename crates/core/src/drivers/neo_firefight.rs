@@ -259,7 +259,7 @@ fn case_enlace(dir: &std::path::Path) -> CaseReport {
     report.push(
         log_since(&log, mark)
             .iter()
-            .any(|l| l.contains("[failsafe] enlace perdido")),
+            .any(|l| l.contains("[failsafe] link_lost_s>8")),
         "log failsafe «[failsafe] enlace perdido > 8 s» presente",
     );
     report.push(
@@ -295,7 +295,7 @@ fn case_enlace(dir: &std::path::Path) -> CaseReport {
     report.push(
         log_since(&log2, mark2)
             .iter()
-            .any(|l| l.contains("descenso cancelado por el piloto")),
+            .any(|l| l.contains("descent_cancelled_by_pilot")),
         "log de cancelación por el piloto presente",
     );
     report.push(
@@ -333,7 +333,7 @@ fn case_bateria(dir: &std::path::Path) -> CaseReport {
     report.push(
         log_since(&log, mark)
             .iter()
-            .any(|l| l.contains("[seguridad] batería 10% ≤ 12%: aterrizaje automático")),
+            .any(|l| l.contains("[safety] battery_low soc=10% threshold=12% auto_land=true")),
         "log exacto del failsafe de batería presente",
     );
     let snap = eng.snapshot_now();
@@ -418,7 +418,7 @@ fn case_mando(dir: &std::path::Path) -> CaseReport {
     report.push(
         log_since(&log, mark)
             .iter()
-            .any(|l| l.contains("[mando] desconectado: sticks a neutro")),
+            .any(|l| l.contains("[pad] disconnected sticks=neutral")),
         "log de mando desconectado: sticks a neutro sin cambio de fuente",
     );
     let snap = eng.snapshot_now();
@@ -502,7 +502,7 @@ fn case_video(dir: &std::path::Path) -> CaseReport {
     report.push(
         log_since(&log, mark)
             .iter()
-            .any(|l| l.contains("keyframe 0x18/0x47") && l.contains("sin frames decodificados")),
+            .any(|l| l.contains("0x18/0x47") && l.contains("decode_stall")),
         "log de keyframe automático por stall presente",
     );
     report.push(
@@ -550,7 +550,7 @@ fn case_geocerca(dir: &std::path::Path) -> CaseReport {
     report.push(
         log_since(&log, mark)
             .iter()
-            .any(|l| l.contains("[geo] fuera de límite")),
+            .any(|l| l.contains("[geo] limit_exceeded ")),
         "aviso «[geo] fuera de límite: distancia 133 m > 60 m» presente",
     );
     report.push(
@@ -573,7 +573,7 @@ fn case_geocerca(dir: &std::path::Path) -> CaseReport {
     report.push(
         log_since(&log, mark)
             .iter()
-            .any(|l| l.contains("[geo] límite superado en un 20%: descenso automático")),
+            .any(|l| l.contains("[geo] limit_exceeded_20pct")),
         "log exacto del descenso geofence presente",
     );
     report.push(

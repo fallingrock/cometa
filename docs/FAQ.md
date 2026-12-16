@@ -70,7 +70,7 @@ Otros puntos: los botones traseros de la Legion (Y1–Y3, M2, M3) no llegan por 
 
 ## 6. El vídeo se ve a bloques o la pantalla está en negro
 
-Si ves mosaicos grises y el mensaje `Could not find ref with POC`, FFmpeg no tiene una imagen de referencia que necesita para reconstruir las siguientes. Desde la versión 1.0.3, Cometa descarta las imágenes que detecta como dañadas y pide una referencia nueva. Durante la recuperación, la última imagen puede estar congelada. Espera a que se estabilice antes de iniciar el despegue. Si persiste, guarda el diagnóstico de **F3**. Incluye los contadores de errores y descartes. Evita compartir el registro completo, que puede contener datos privados.
+Si ves mosaicos grises y el mensaje `Could not find ref with POC`, FFmpeg no tiene una imagen de referencia que necesita para reconstruir las siguientes. Desde la versión 1.0.3, Cometa descarta las imágenes que detecta como dañadas y pide una referencia nueva. Durante la recuperación, la última imagen puede estar congelada. Espera a que se estabilice antes de iniciar el despegue. Si persiste, usa **F3 → Enviar**: revisa la vista previa redactada y abre la incidencia en GitHub. Incluye los contadores de errores y descartes.
 
 - **Vídeo detenido tras unos segundos:** pulsa **K** para pedir un fotograma clave. El HUD avisa «Vídeo detenido · pulsa K para recuperarlo» pasados 1,5 s sin frames.
 - **Nunca llega vídeo.** En Windows, usa el [instalador completo](instalar.md) o extrae todo el ZIP portátil. Mantén las DLL de FFmpeg junto a `cometa.exe`. En Mac, [Cometa.app](macos.md#instalación-en-mac) incluye esas bibliotecas. Para una capturadora USB, revisa el permiso de cámara y selecciona la fuente en **F7 → Enlaces**.
@@ -126,14 +126,15 @@ En la carpeta de configuración (pregunta 12):
 - `cometa.log`: se rota a `cometa.log.1` al pasar de 5 MB.
 - `crash.log`: lo escribe el gestor de pánicos (versión, hilo y backtrace). Pasa a `crash.log.1` a partir de 1 MB.
 
-Ajustes › Atajos › Sesión › CARPETA DE LOGS la abre directamente. Cometa evita escribir la clave Wi-Fi ni la red de casa en el log; el diagnóstico copiado o guardado solo incluye contadores y un resumen de red redactado.
+Ajustes › Atajos › Sesión › CARPETA DE LOGS la abre directamente. Cometa redacta claves, redes, seriales, rutas y coordenadas al escribir el log; el paquete de diagnóstico copiado o guardado incluye el resumen y el registro ya redactado.
 
 ## 14. ¿Cómo copio un diagnóstico para pedir ayuda?
 
 - **Ajustes › Sistema › Acerca de › Copiar diagnóstico** genera un resumen de la versión, las fases de conexión y los contadores de la sesión.
-- En **F3**, Copiar y Guardar incluyen el mismo resumen filtrado.
+- En **F3**, Copiar, Guardar y Enviar incluyen el mismo paquete redactado (resumen y registro técnico en inglés).
+- **Enviar** muestra la vista previa y abre una incidencia de GitHub; el formulario lo envías tú. Si el paquete no cabe en la URL se guarda `cometa-diagnostic-*.txt` para adjuntarlo.
 
-Indica también la fase y el mensaje de error sin datos personales. Evita publicar el registro de sesión o el de fallos.
+Indica también la fase y el mensaje de error sin datos personales. Revisa siempre la vista previa antes de publicar.
 
 ## 15. ¿Dónde se guardan vídeos, fotos y telemetría?
 

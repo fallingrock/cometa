@@ -160,14 +160,14 @@ En Windows hay dos carpetas distintas. En macOS y Linux, sin otra unidad ni ruta
 | Carpeta | Windows | macOS / Linux | Contenido |
 | --- | --- | --- | --- |
 | Configuración | `%LOCALAPPDATA%\cometa-rs` | `~/.cometa-rs` | `settings.json`, `perfiles.json`, `wifi_creds.json`, `ble_identity.json`, `cometa.log`, `crash.log`, `paused_profiles.json` (solo mientras hay perfiles Wi-Fi pausados), `keys\` del asistente, `maps\` (mapas sin conexión); en macOS/Linux también el bloqueo de instancia única (`cometa-rs.lock`) |
-| Datos de vuelo | `Documentos\cometa-rs`, o `<unidad>\cometa` en la primera unidad extraíble | `~/.cometa-rs`, o `/Volumes/<u>/cometa` / `/media/...` | Grabaciones `.hevc`/`.mp4`, fotos `foto-*.png`, `telemetria-*.csv`, `captura-*.pcap`, `diagnostico-*.txt`, `informe-*.md`, `avistamientos\`, carpetas `video-*\` (grabación doble), `missions\` y `reports\`, `ultima-posicion.json` y `posiciones-AAAA-MM-DD.csv` (posición del dron, del piloto y del despegue, cada segundo mientras se conoce la del dron) |
+| Datos de vuelo | `Documentos\cometa-rs`, o `<unidad>\cometa` en la primera unidad extraíble | `~/.cometa-rs`, o `/Volumes/<u>/cometa` / `/media/...` | Grabaciones `.hevc`/`.mp4`, fotos `foto-*.png`, `telemetria-*.csv`, `captura-*.pcap`, `cometa-diagnostic-*.txt`, `informe-*.md`, `avistamientos\`, carpetas `video-*\` (grabación doble), `missions\` y `reports\`, `ultima-posicion.json` y `posiciones-AAAA-MM-DD.csv` (posición del dron, del piloto y del despegue, cada segundo mientras se conoce la del dron) |
 
 La carpeta de vuelo se elige una vez por arranque, por este orden: carpeta fijada en los ajustes, variable `COMETA_FLIGHTS`, unidad extraíble, carpeta de usuario. En Windows solo cuentan las unidades marcadas como extraíbles; un disco USB que Windows declara fijo no se detecta. El registro de arranque indica cuál se usó. Detalle de los ficheros: [uso.md](uso.md).
 
 **Mac con volúmenes compartidos.** La selección automática de la 1.5.0 puede elegir un volumen de red montado en `/Volumes`. Antes de registrar ubicaciones o grabar vídeo, comprueba el destino en **F7 → Sistema → Acerca de**. Para guardar los vuelos en el Mac, fija `flights_dir_override` en `settings.json` a una ruta local absoluta con la app cerrada. Esa elección tiene prioridad sobre `COMETA_FLIGHTS`.
 
 - Windows protege las credenciales de Wi-Fi, la identidad Bluetooth y las claves del asistente mediante DPAPI. En macOS estos archivos tienen permisos privados de usuario y se almacenan sin cifrado. No compartas la carpeta.
-- En **F3 → Copiar** obtendrás un resumen de fases y contadores. Los registros completos pueden contener datos personales y se quedan en el equipo.
+- En **F3**, Copiar, Guardar y Enviar usan el mismo paquete redactado: resumen de fases y contadores más el registro técnico en inglés. La redacción elimina claves, redes, seriales, rutas del usuario y coordenadas exactas antes de guardar. **Enviar** abre GitHub con una vista previa previa y el formulario lo envías tú; si el paquete es largo se guarda el `.txt` para adjuntarlo.
 
 ## Desinstalar
 

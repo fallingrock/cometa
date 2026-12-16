@@ -574,6 +574,7 @@ impl VideoWorker {
     }
 
     pub fn start(&self) {
+        crate::logbuf::info("video", "worker_start");
         let mut threads = crate::sync::lock(&self.threads);
         if threads
             .decode
@@ -759,6 +760,7 @@ impl VideoWorker {
     /// Cambia el destino de grabación en caliente (botón REC). None = parar.
     /// False si no se pudo abrir (rec_error dice por qué). Parar no espera al disco.
     pub fn set_record_path(&self, path: Option<PathBuf>) -> bool {
+        let log_path = path.clone();
         let new = match path {
             None => None,
             Some(p) => {
@@ -807,6 +809,17 @@ impl VideoWorker {
             state.stopping = id;
         }
         self.recording.store(on, Ordering::SeqCst);
+        crate::logbuf::info(
+            "video",
+            &format!(
+                "record_state on={} path={}",
+                on,
+                log_path
+                    .as_ref()
+                    .map(|p| format!("\"{}\"", p.display()))
+                    .unwrap_or_else(|| "none".into())
+            ),
+        );
         true
     }
 
@@ -1021,6 +1034,12 @@ impl VideoWorker {
     }
 
     pub fn stop(&self) {
+        let decoded = self.stats.frames_decoded.load(Ordering::Relaxed);
+        let errors = self.stats.decode_errors.load(Ordering::Relaxed);
+        crate::logbuf::info(
+            "video",
+            &format!("worker_stop decoded={decoded} errors={errors}"),
+        );
         self.stop.store(true, Ordering::SeqCst);
         self.cond.notify_all();
         let mut threads = crate::sync::lock(&self.threads);

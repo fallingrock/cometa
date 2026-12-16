@@ -433,8 +433,8 @@ impl DriverSession for MavlinkSession {
             snap.error.clear();
         }
         self.shared.log.info(&format!(
-            "[mavlink] sesión abierta en {} (dry={})",
-            self.endpoint, dry
+            "[mavlink] session_opened endpoint=\"{}\" dry={dry}",
+            self.endpoint
         ));
         let shared = self.shared.clone();
         let stop = self.stop.clone();
@@ -516,7 +516,7 @@ impl DriverSession for MavlinkSession {
             let mut s = crate::sync::lock(&self.shared.snapshot);
             s.status_text = why.clone();
             s.takeoff_refusal = why;
-            self.shared.log.info("[vuelo] despegue bloqueado");
+            self.shared.log.warn("[flight] takeoff_blocked");
             return false;
         }
         crate::sync::lock(&self.shared.snapshot)
@@ -538,7 +538,7 @@ impl DriverSession for MavlinkSession {
             s.takeoff_refusal = why.into();
             self.shared
                 .log
-                .info("[mavlink] aterrizaje bloqueado: sin motores en el OSD");
+                .warn("[mavlink] land_blocked reason=no_motors_on_osd");
             return;
         }
         self.push(Command::Land);
@@ -887,7 +887,9 @@ impl Transaction {
             confirmation: 0,
         });
         if let Err(e) = wire.send(peer, &msg) {
-            log.info(&format!("[mavlink] error enviando {command:?}: {e}"));
+            log.error(&format!(
+                "[mavlink] send_failed cmd={command:?} err=\"{e}\""
+            ));
             return None;
         }
         Some(Self::Command {
@@ -913,7 +915,7 @@ impl Transaction {
                 deadline,
             } => {
                 if now >= *deadline || tele.peer != Some(*peer) || !tele.live(now) {
-                    log.info(&format!("[mavlink] sin confirmación de {cmd:?}"));
+                    log.warn(&format!("[mavlink] ack_timeout cmd={cmd:?}"));
                     return true;
                 }
                 if let Some(apm::MavMessage::COMMAND_ACK(ack)) = msg {
@@ -984,7 +986,9 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
             s.stage = Stage::Error;
             s.error = format!("mavlink connect: {e}");
             s.status_text = format!("Error MAVLink: {e}");
-            log.info(&format!("[error] MAVLink no conecta en {endpoint}: {e}"));
+            log.error(&format!(
+                "[mavlink] connect_failed endpoint=\"{endpoint}\" err=\"{e}\""
+            ));
             return;
         }
     };
@@ -1023,7 +1027,7 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
             }
         });
         if let Err(e) = rx {
-            log.info(&format!("[mavlink] error de recepción: {e}"));
+            log.warn(&format!("[mavlink] rx_error err=\"{e}\""));
         }
         if stop.load(Ordering::SeqCst) {
             break;
@@ -1078,7 +1082,7 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
         publish(&shared, &tele, &wire, now, session_t0);
         std::thread::sleep(Duration::from_millis(ENGINE_TICK_MS));
     }
-    shared.log.info("[mavlink] engine parado");
+    shared.log.info("[mavlink] engine_stopped");
 }
 
 /// Solo mensajes de la dirección, sistema y componente de la baliza inicial.

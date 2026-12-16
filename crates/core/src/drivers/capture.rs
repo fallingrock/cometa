@@ -161,6 +161,10 @@ impl PhaseState {
     #[cfg_attr(not(feature = "ffmpeg"), allow(dead_code))]
     fn set(&mut self, phase: CapturePhase) {
         if self.phase != phase {
+            crate::logbuf::info(
+                "capture",
+                &format!("phase {} -> {}", self.phase.code(), phase.code()),
+            );
             self.phase = phase;
             self.since = std::time::Instant::now();
         }
@@ -222,11 +226,14 @@ impl CaptureSource {
     /// Abre el dispositivo y empieza a publicar en `worker`.
     pub fn start(device: String, worker: Arc<VideoWorker>) -> Result<Self, String> {
         if !AVAILABLE {
+            crate::logbuf::warn("capture", "start_rejected reason=no_ffmpeg");
             return Err("esta build no incluye ffmpeg".into());
         }
         if device.trim().is_empty() || device.contains('\0') {
+            crate::logbuf::warn("capture", "start_rejected reason=invalid_device_name");
             return Err("nombre de capturadora no válido".into());
         }
+        crate::logbuf::info("capture", "start_requested");
         let stop = Arc::new(AtomicBool::new(false));
         let frames = Arc::new(AtomicU64::new(0));
         let errors = Arc::new(AtomicU64::new(0));
@@ -313,6 +320,10 @@ impl CaptureSource {
     }
 
     pub fn stop(&mut self) {
+        crate::logbuf::info(
+            "capture",
+            &format!("stop frames={} errors={}", self.frames(), self.errors()),
+        );
         if !self.stop.swap(true, Ordering::SeqCst) {
             self.worker.disconnect_capture();
         }
@@ -396,6 +407,7 @@ mod engine {
             // occupies an old numeric slot (including a screen).
             let Some((url, uid)) = resolve(&device) else {
                 if !stop.load(Ordering::Acquire) {
+                    crate::logbuf::warn("capture", "device_unresolved needs_choice=true");
                     worker.disconnect_capture();
                     crate::sync::lock(&phase).set(CapturePhase::NeedsChoice);
                     *crate::sync::lock(&last_error) = SELECT_AGAIN.into();
@@ -410,6 +422,7 @@ mod engine {
             });
             let result = open_device(fmt, &url, uid.as_deref(), &stop).and_then(
                 |(mut ictx, idx, mut decoder, mode)| {
+                    crate::logbuf::info("capture", &format!("opened format={mode}"));
                     *crate::sync::lock(&negotiated) = mode;
                     crate::sync::lock(&phase).set(CapturePhase::Waiting);
                     let mut scaler = None;
@@ -461,6 +474,7 @@ mod engine {
                 if stop.load(Ordering::Acquire) {
                     return;
                 }
+                crate::logbuf::warn("capture", &format!("attempt_failed err=\"{e}\""));
                 worker.disconnect_capture();
                 // Old AVFoundation versions expose only names. Require an
                 // explicit choice again rather than trusting a replacement.

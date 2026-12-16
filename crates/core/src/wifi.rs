@@ -10,38 +10,28 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::cred::atomic_write_text;
 use crate::logbuf::LogBuffer;
 use crate::swudp::{DRONE_IP, DRONE_PORT};
 
-/// Sumidero de log opcional para los mensajes de netsh/WLAN (el log se comparte:
-/// las redes de casa y las rutas del usuario se ocultan antes de llegar aquí).
-static LOG_SINK: OnceLock<Arc<LogBuffer>> = OnceLock::new();
-
-/// Instala el buffer de log de la app para netsh/WLAN (idempotente).
+/// Instala el buffer de log global de la app para netsh/WLAN (idempotente).
 pub fn set_log_sink(buffer: Arc<LogBuffer>) {
-    let _ = LOG_SINK.set(buffer);
-}
-
-fn log_line(level: crate::logbuf::Level, msg: &str) {
-    if let Some(buffer) = LOG_SINK.get() {
-        buffer.append(level, msg);
-    }
+    crate::logbuf::set_global_sink(buffer);
 }
 
 fn log_debug(msg: &str) {
-    log_line(crate::logbuf::Level::Debug, msg);
+    crate::logbuf::debug("wifi", msg);
 }
 
 fn log_info(msg: &str) {
-    log_line(crate::logbuf::Level::Info, msg);
+    crate::logbuf::info("wifi", msg);
 }
 
 fn log_warn(msg: &str) {
-    log_line(crate::logbuf::Level::Warn, msg);
+    crate::logbuf::warn("wifi", msg);
 }
 
 #[cfg(windows)]
@@ -325,9 +315,12 @@ pub(crate) fn run_netsh(args: &[&str], timeout: Duration) -> CmdResult {
             .replace('\n', " | ");
         let detail = log_safe(&detail, &owned);
         let detail: String = detail.chars().take(300).collect();
-        log_warn(&format!("netsh {joined} -> rc={} {detail}", result.code));
+        log_warn(&format!(
+            "netsh_cmd rc={} args=\"{joined}\" detail=\"{detail}\"",
+            result.code
+        ));
     } else {
-        log_debug(&format!("netsh {joined} -> ok"));
+        log_debug(&format!("netsh_cmd rc=0 args=\"{joined}\""));
     }
     result
 }
@@ -640,10 +633,7 @@ pub fn restore_orphaned_profiles(path: &Path) -> Vec<String> {
     keep_failed(Some(path), &failed);
     if !restored.is_empty() {
         // Sin nombres de casa: solo el recuento.
-        log_info(&format!(
-            "perfiles Wi-Fi restaurados tras cierre brusco: {}",
-            restored.len()
-        ));
+        log_info(&format!("restored_profiles count={}", restored.len()));
     }
     restored
 }
@@ -804,10 +794,7 @@ fn add_profile(state: &WindowsState, auth: &str) -> Result<(), String> {
             };
             return Err(format!("netsh add profile ({auth}) falló: {detail}"));
         }
-        log_info(&format!(
-            "perfil Wi-Fi oculto '{}' ({auth}) añadido (user=current)",
-            state.ssid
-        ));
+        log_info(&format!("hidden_profile_added auth={auth} user=current"));
         Ok(())
     })();
     drop(tmp_path);
@@ -850,7 +837,7 @@ fn pause_other_auto_profiles(state: &mut WindowsState, cancel: &AtomicBool) {
     if !state.paused_profiles.is_empty() {
         // Sin nombres de casa: solo el recuento.
         log_info(&format!(
-            "perfiles pausados (auto→manual): {}",
+            "paused_profiles count={}",
             state.paused_profiles.len()
         ));
     }
@@ -872,7 +859,7 @@ fn windows_connect(state: &mut WindowsState, cancel: &AtomicBool) -> Result<Stri
             }
             Err(why) => {
                 // Una IP 192.168.2.x en otra red (casa) no acredita al dron.
-                log_info(&format!("[wifi] IP de subred del dron en otra red: {why}"));
+                log_info(&format!("subnet_ip_other_network detail=\"{why}\""));
                 last_reason = why;
             }
         }
@@ -955,10 +942,7 @@ fn windows_rejoin_if_needed(state: &mut WindowsState, interfaces: &str, session_
     // No recrear el perfil ni tocar otros perfiles en una pérdida transitoria.
     // Tampoco basta una IP 192.168.2.x: tiene que ser el BSSID emparejado.
     state.next_rejoin = Some(now + Duration::from_secs(10));
-    log_info(&format!(
-        "[wifi] enlace perdido, solicitando reasociación a {}",
-        state.ssid
-    ));
+    log_info("link_lost rejoin=requested");
     let name = format!("name={}", state.ssid);
     let ssid = format!("ssid={}", state.ssid);
     run_netsh(&["connect", &name, &ssid], Duration::from_secs(3));
@@ -972,7 +956,7 @@ fn windows_close(state: &mut WindowsState) {
     state.paused_profiles.clear();
     if !failed.is_empty() {
         log_warn(&format!(
-            "{} perfiles sin volver a auto (se reintentará al arrancar)",
+            "restore_failed count={} retry=startup",
             failed.len()
         ));
     }
@@ -1246,7 +1230,7 @@ impl WifiConnection {
                 state.closed = true;
                 if let Some(previous) = state.previous_ssid.take() {
                     if !mac_restore_network(&state.device, &previous) {
-                        log_warn("[wifi] no se pudo restaurar la red Wi-Fi anterior en macOS");
+                        log_warn("macos_restore_previous_failed");
                     }
                 }
             }
@@ -1490,16 +1474,16 @@ impl WlanLowLatency {
                 if !inner.logged.contains(&guid) {
                     inner.logged.push(guid);
                     log_info(&format!(
-                        "[wifi] baja latencia: escaneo de fondo {}, modo streaming {}",
+                        "low_latency background_scan={} media_streaming={}",
                         if rc_scan == 0 {
                             "off".to_string()
                         } else {
-                            format!("sin cambiar (rc={rc_scan})")
+                            format!("unchanged(rc={rc_scan})")
                         },
                         if rc_stream == 0 {
                             "on".to_string()
                         } else {
-                            format!("sin cambiar (rc={rc_stream})")
+                            format!("unchanged(rc={rc_stream})")
                         },
                     ));
                 }
@@ -1511,7 +1495,7 @@ impl WlanLowLatency {
             self.close_handle(&mut inner);
             if !inner.warned {
                 inner.warned = true;
-                log_warn(&format!("[wifi] modo baja latencia no disponible: {err}"));
+                log_warn(&format!("low_latency_unavailable err=\"{err}\""));
             }
         }
     }
@@ -2471,7 +2455,7 @@ mod tests {
             // avisan; solo cuentan los avisos con el error de esta API falsa.
             .filter(|l| {
                 l.text
-                    .contains("baja latencia no disponible: WlanOpenHandle rc=1062")
+                    .contains("low_latency_unavailable err=\"WlanOpenHandle rc=1062\"")
             })
             .count();
         assert_eq!(warnings, 1);

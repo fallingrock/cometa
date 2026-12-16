@@ -86,6 +86,14 @@ pub struct Confirm {
     pub action: ConfirmAction,
 }
 
+/// Redacted diagnostic package ready to open the GitHub issue form.
+pub struct SendDialog {
+    pub preview: String,
+    pub url: String,
+    /// File saved under the flights folder when the URL would be too long.
+    pub saved_file: Option<String>,
+}
+
 #[derive(Clone)]
 pub struct Toast {
     pub text: String,
@@ -401,6 +409,7 @@ pub struct CometaApp {
     pub gimbal_target: f64,
     gimbal_dragging: bool,
     pub confirm: Option<Confirm>,
+    pub send_diag: Option<SendDialog>,
     pub toasts: VecDeque<Toast>,
     force_btn_hold: Option<Instant>,
     f_hold: Option<Instant>,
@@ -505,7 +514,7 @@ impl CometaApp {
                 ) {
                     Ok(gw) => {
                         opts.controller.log.info(&format!(
-                            "[demo] renderizador GPU activo: {} · {}",
+                            "[demo] gpu_renderer active=true adapter=\"{}\" renderer=\"{}\"",
                             gw.gpu_label(),
                             gw.renderer_name()
                         ));
@@ -514,14 +523,14 @@ impl CometaApp {
                     Err(e) => {
                         opts.controller
                             .log
-                            .info(&format!("[demo] GPU no disponible: {e}"));
+                            .info(&format!("[demo] gpu_unavailable err=\"{e}\""));
                         None
                     }
                 },
                 None => {
                     opts.controller
                         .log
-                        .info("[demo] GPU no disponible: sin contexto GL");
+                        .info("[demo] gpu_unavailable reason=no_gl_context");
                     None
                 }
             }
@@ -679,6 +688,7 @@ impl CometaApp {
             gimbal_target: -15.0,
             gimbal_dragging: false,
             confirm: None,
+            send_diag: None,
             toasts: VecDeque::new(),
             force_btn_hold: None,
             f_hold: None,
@@ -777,7 +787,7 @@ impl CometaApp {
                 .store(true, std::sync::atomic::Ordering::Relaxed);
             app.controller
                 .log
-                .info("[demo] sesión simulada: sin dron, sin Wi-Fi, sin Bluetooth");
+                .info("[demo] session simulated=true drone=off wifi=off ble=off");
             app.controller
                 .set_banner("demo", "DEMO: sesión simulada (sin dron)");
         }
@@ -1306,13 +1316,13 @@ impl CometaApp {
             }
             let in_session = format::in_link(self.snapshot.stage);
             if !in_session && (self.pad_seen.is_some() || connected) {
-                self.controller.log.info(if connected {
-                    "[mando] mando conectado (XInput)"
+                if connected {
+                    self.controller.log.info("[pad] connected source=xinput");
                 } else if waiting.is_some() {
-                    "[mando] sin lectura hasta que se muevan los sticks"
+                    self.controller.log.info("[pad] waiting_sticks_movement");
                 } else {
-                    "[warn] mando desconectado"
-                });
+                    self.controller.log.warn("[pad] disconnected");
+                }
             }
             self.pad_seen = Some(connected);
         }
@@ -1331,8 +1341,8 @@ impl CometaApp {
                     .collect::<Vec<_>>()
                     .join(", ");
                 self.controller.log.info(&format!(
-                    "[mando] varios mandos detectados: activo {}, otras ranuras: {list}",
-                    slot.map(|s| format!("#{s}")).unwrap_or_else(|| "—".into())
+                    "[pad] multiple_controllers active_slot={} other_slots={list}",
+                    slot.map(|s| format!("#{s}")).unwrap_or_else(|| "-".into())
                 ));
             }
         }
@@ -1554,9 +1564,9 @@ impl CometaApp {
         let hid_moved = cometa_core::legion_hid::moved_recently(0.3);
         let mute = self.pad_mute_watch.update(hid_moved, idle, Instant::now());
         if mute && !self.pad_mute {
-            self.controller.log.info(
-                "[warn] mando mudo: los sticks se mueven (HID) pero XInput llega a cero · MENÚ → MANDO",
-            );
+            self.controller
+                .log
+                .warn("[pad] mute hid_moves=true xinput=zero hint=menu_pad");
             if !(self.menu_open && self.menu_tab == Tab::Pad) {
                 self.toast(
                     "MANDO MUDO: Windows no entrega los sticks · MENÚ → MANDO",
@@ -1772,7 +1782,7 @@ impl CometaApp {
 
     pub fn toast(&mut self, text: impl Into<String>, tone: Tone) {
         let text = text.into();
-        self.controller.log.info(&format!("[ui] aviso: {text}"));
+        self.controller.log.debug("[ui] toast");
         self.toasts.push_back(Toast {
             text,
             tone,
@@ -1848,6 +1858,16 @@ impl CometaApp {
             self.toast("Sal de la demo para conectar", Tone::Warn);
             return;
         }
+        let kind_name = match &kind {
+            ConnectKind::Ble => "ble",
+            ConnectKind::Wifi { .. } => "wifi",
+            ConnectKind::Udp => "udp",
+            ConnectKind::Crsf { .. } => "crsf",
+            ConnectKind::Mavlink { .. } => "mavlink",
+        };
+        self.controller
+            .log
+            .info(&format!("[ui] connect_requested kind={kind_name}"));
         self.controller.connect(kind, self.ip.clone(), self.port);
         self.reset_detached_video();
         self.menu_open = true;
@@ -1870,6 +1890,7 @@ impl CometaApp {
     }
 
     fn disconnect_controller(&mut self) {
+        self.controller.log.info("[ui] disconnect_requested");
         // Drain network pictures before stopping the decoder. A standalone
         // capture card can keep recording through a telemetry disconnect.
         if self.recorder.network_worker().is_some() {
@@ -1898,11 +1919,9 @@ impl CometaApp {
             return;
         }
         let moved = cred::forget_ble_identity(None);
-        self.controller.log.info(if moved {
-            "[ble] identidad apartada (.old): el Neo pedirá su botón"
-        } else {
-            "[ble] no había identidad BLE guardada"
-        });
+        self.controller
+            .log
+            .info(&format!("[ble] identity_forgotten renamed_old={moved}"));
         self.toast("Emparejamiento olvidado: reconectando…", Tone::Info);
         self.start_connect(ConnectKind::Ble);
     }
@@ -1974,9 +1993,9 @@ impl CometaApp {
             d.snapshot.dry = dry;
         }
         self.controller.log.info(if dry {
-            "[ui] SEGURO activado (solo vídeo)"
+            "[ui] safe_enabled video_only=true"
         } else {
-            "[ui] SEGURO desactivado (control armado)"
+            "[ui] safe_disabled armed=true"
         });
     }
 
@@ -2048,7 +2067,7 @@ impl CometaApp {
         };
         if self.demo.is_none() {
             self.controller.log.info(&format!(
-                "[prevuelo] confirmación pendiente · mando={} sat={} home={} sin_gps={}",
+                "[preflight] confirm_pending pad={} sats={} home={} no_gps={}",
                 self.snapshot.pad_connected,
                 self.snapshot.osd.as_ref().map_or(0, |o| o.sats),
                 self.snapshot.home.as_ref().is_some_and(|h| h.homepoint_set),
@@ -2118,9 +2137,7 @@ impl CometaApp {
                 .unwrap_or_else(|| "La sesión ha rechazado DESPEGAR".into());
             self.toast(why, Tone::Warn);
         } else {
-            self.controller
-                .log
-                .info("[prevuelo] orden de despegue en cola");
+            self.controller.log.info("[preflight] takeoff_queued");
             self.controller.gamepad.rumble(0.7, 150);
         }
     }
@@ -2480,9 +2497,10 @@ impl CometaApp {
             );
         }
         self.controller.apply_edits(&before, &self.settings);
-        self.controller
-            .log
-            .info(&format!("[ui] ajustes: {}", self.settings.summary()));
+        self.controller.log.info(&format!(
+            "[ui] settings_changed {}",
+            self.settings.summary()
+        ));
         // En vuelo, un cambio de límites o de respuesta se aplica al momento:
         // el piloto tiene que saberlo, no descubrirlo por el comportamiento.
         if self.menu_open && self.flying() && !self.is_elrs() {
@@ -2593,19 +2611,24 @@ impl CometaApp {
     }
 
     pub fn copy_log(&mut self, ctx: &egui::Context) {
-        let text = self.diagnostics_text();
+        let text = self.diagnostic_package();
         ctx.copy_text(text);
         self.toast("Diagnóstico copiado", Tone::Ok);
     }
 
-    pub fn save_diagnostics(&mut self) {
-        let text = self.diagnostics_text();
+    fn write_diagnostic_file(&self, text: &str) -> Result<PathBuf, String> {
         let target = cometa_core::cred::flights_dir().join(format!(
-            "diagnostico-{}.txt",
-            chrono::Local::now().format("%Y%m%d-%H%M%S")
+            "cometa-diagnostic-{}.txt",
+            chrono::Utc::now().format("%Y%m%d-%H%M%S")
         ));
-        match cred::atomic_write_text(&target, &(text + "\n")) {
-            Ok(()) => self.toast(
+        cred::atomic_write_text(&target, &(text.to_string() + "\n")).map_err(|e| e.to_string())?;
+        Ok(target)
+    }
+
+    pub fn save_diagnostics(&mut self) {
+        let text = self.diagnostic_package();
+        match self.write_diagnostic_file(&text) {
+            Ok(target) => self.toast(
                 format!(
                     "Diagnóstico guardado · {}",
                     target
@@ -2619,6 +2642,79 @@ impl CometaApp {
                 format!("No se pudo guardar el diagnóstico: {e}"),
                 Tone::Danger,
             ),
+        }
+    }
+
+    /// Summary plus the redacted session log. This is what Copy, Save and Send share.
+    pub(crate) fn diagnostic_package(&self) -> String {
+        let mut out = self.diagnostics_text();
+        out.push_str("\n\nlogs:\n");
+        let mut rows: Vec<String> = Vec::new();
+        let mut used = 0usize;
+        for line in self.log_lines.iter().rev() {
+            let text = cometa_core::logbuf::redact(&redact_home(&line.text));
+            let row = format!("{} {:5} {}\n", line.stamp, line.level.name(), text);
+            if used + row.len() > 200_000 {
+                break;
+            }
+            used += row.len();
+            rows.push(row);
+        }
+        rows.reverse();
+        for row in rows {
+            out.push_str(&row);
+        }
+        out
+    }
+
+    /// Opens the mandatory preview dialog. Long packages are saved as a file
+    /// and the issue form opens without the diagnostic body so the pilot can
+    /// attach the file (GitHub rejects very long prefilled URLs).
+    pub fn open_send_diagnostics(&mut self) {
+        let package = self.diagnostic_package();
+        let os = format!("{} {}", std::env::consts::OS, std::env::consts::ARCH);
+        let full = issue_url(cometa_core::VERSION, &os, Some(&package));
+        let (url, saved_file) = if full.len() <= MAX_ISSUE_URL {
+            (full, None)
+        } else {
+            match self.write_diagnostic_file(&package) {
+                Ok(path) => (
+                    issue_url(cometa_core::VERSION, &os, None),
+                    path.file_name().map(|n| n.to_string_lossy().into_owned()),
+                ),
+                Err(e) => {
+                    self.toast(
+                        format!("No se pudo guardar el diagnóstico: {e}"),
+                        Tone::Danger,
+                    );
+                    return;
+                }
+            }
+        };
+        self.controller.log.info(&format!(
+            "[ui] diagnostics_send_preview chars={} saved_file={}",
+            package.len(),
+            saved_file.is_some()
+        ));
+        self.send_diag = Some(SendDialog {
+            preview: package,
+            url,
+            saved_file,
+        });
+    }
+
+    pub fn confirm_send_diagnostics(&mut self) {
+        let Some(dialog) = self.send_diag.take() else {
+            return;
+        };
+        if open_url(&dialog.url) {
+            self.controller.log.info(&format!(
+                "[ui] diagnostics_issue_opened saved_file={}",
+                dialog.saved_file.is_some()
+            ));
+            self.toast("Incidencia abierta en el navegador", Tone::Ok);
+        } else {
+            self.toast("No se pudo abrir el navegador", Tone::Danger);
         }
     }
 
@@ -2673,7 +2769,7 @@ impl CometaApp {
                 self.log_counts.0, self.log_counts.1, self.fps
             ),
             format!(
-                "dry={} sport={} input={} pad={} gain={:.0}% grabando={}",
+                "dry={} sport={} input={} pad={} gain={:.0}% recording={}",
                 s.dry,
                 s.sport_mode,
                 s.input_source.code(),
@@ -2727,7 +2823,7 @@ impl CometaApp {
         ];
         if let Some(drops) = self.hevc_drops() {
             out.push(format!(
-                "vídeo: pkts={} kept={} dec={} err={} dropped={} skipped={} synced={} recovering={}",
+                "video: pkts={} kept={} dec={} err={} dropped={} skipped={} synced={} recovering={}",
                 s.video_packets,
                 s.video_kept,
                 s.video_decoded,
@@ -2776,7 +2872,7 @@ impl CometaApp {
         self.errs_seen = 0;
         self.controller
             .log
-            .info("[ui] registro en pantalla vaciado (el fichero se conserva)");
+            .info("[ui] screen_log_cleared file=kept");
     }
 
     pub fn open_config_dir(&mut self) {
@@ -2806,6 +2902,7 @@ impl CometaApp {
 
     /// Cerrar la app: en vuelo pide confirmación.
     pub fn request_exit(&mut self) {
+        self.controller.log.info("[ui] exit_requested");
         if self.maybe_flying() {
             self.open_confirm(
                 "¿SALIR EN VUELO?",
@@ -2947,6 +3044,16 @@ impl CometaApp {
         self.sample_keys(ctx);
         if !self.window_focused || ctx.input(|i| !i.focused) {
             self.key_axes = [0.; 5];
+            return;
+        }
+        if self.send_diag.is_some() {
+            self.key_axes = [0.0; 5];
+            self.f_hold = None;
+            self.force_btn_hold = None;
+            if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.controller.log.info("[ui] diagnostics_send_cancelled");
+                self.send_diag = None;
+            }
             return;
         }
         // The pause panel owns input, including Tab for focus traversal.
@@ -3196,6 +3303,9 @@ impl CometaApp {
                     };
                     self.menu_open = true;
                     self.menu_tab = Tab::from_fkey(idx);
+                    self.controller
+                        .log
+                        .info(&format!("[ui] menu_open tab=F{idx}"));
                     if self.menu_tab == Tab::Settings && self.demo.is_some() {
                         self.settings_page = menu::SettingsPage::Practice;
                         self.settings_query.clear();
@@ -3444,14 +3554,10 @@ impl CometaApp {
                     if let Some(encounter) = self.pending_sightings.remove(&saved.id) {
                         self.encounter_saved.insert(encounter, saved.id);
                         self.controller.log.info(&format!(
-                            "[fauna] avistamiento #{:03} · conf {:.2} · {}",
+                            "[fauna] sighting_saved id={:03} conf={:.2} gps={}",
                             saved.id,
                             saved.conf,
-                            if saved.lat.is_some() {
-                                "con GPS"
-                            } else {
-                                "sin GPS"
-                            }
+                            saved.lat.is_some()
                         ));
                     }
                 }
@@ -3868,7 +3974,7 @@ impl CometaApp {
                 .store(true, std::sync::atomic::Ordering::Relaxed);
             self.controller
                 .log
-                .info("[demo] sesión simulada: sin dron, sin Wi-Fi, sin Bluetooth");
+                .info("[demo] session simulated=true drone=off wifi=off ble=off");
             self.controller
                 .set_banner("demo", "DEMO: sesión simulada (sin dron)");
         }
@@ -3917,11 +4023,9 @@ impl CometaApp {
         }
         self.demo_paused = false;
         self.sticks_hold = true;
-        self.controller.log.info(if landed {
-            "[demo] partida reiniciada en tierra"
-        } else {
-            "[demo] partida reiniciada en el aire"
-        });
+        self.controller
+            .log
+            .info(&format!("[demo] restart landed={landed}"));
     }
 
     /// Devuelve el dron simulado al claro de despegue limpio (sin árboles y nivelado),
@@ -4159,9 +4263,9 @@ impl CometaApp {
     }
 
     fn fallback_demo_camera(&mut self, error: &str) {
-        self.controller
-            .log
-            .info(&format!("[demo] GPU → CPU: {error}"));
+        self.controller.log.info(&format!(
+            "[demo] renderer_fallback gpu_to_cpu err=\"{error}\""
+        ));
         // A pilot keeps their position. A benchmark must start the script and
         // the simulator together, without mixing GPU and CPU samples.
         if let Some(b) = &mut self.bench {
@@ -4443,6 +4547,36 @@ pub fn open_path(path: &std::path::Path) {
         "xdg-open"
     };
     let _ = std::process::Command::new(cmd).arg(path).spawn();
+}
+
+const ISSUES_NEW: &str = "https://github.com/josete734/cometa/issues/new";
+const MAX_ISSUE_URL: usize = 6000;
+
+pub(crate) fn percent_encode(input: &str) -> String {
+    let mut out = String::with_capacity(input.len() * 2);
+    for byte in input.as_bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(*byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(*byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+/// GitHub issue-form prefill using the field ids from `fallo.yml`.
+pub(crate) fn issue_url(version: &str, os: &str, diagnostic: Option<&str>) -> String {
+    let mut url = format!(
+        "{ISSUES_NEW}?template=fallo.yml&title={}&version={}&os={}",
+        percent_encode(&format!("Cometa {version} diagnostic")),
+        percent_encode(version),
+        percent_encode(os),
+    );
+    if let Some(body) = diagnostic {
+        url.push_str("&diagnostico=");
+        url.push_str(&percent_encode(body));
+    }
+    url
 }
 
 /// Open application-owned HTTPS links with the system browser. This build
@@ -6010,6 +6144,7 @@ impl CometaApp {
         self.chat.tick();
         self.draw_demo_pause(ui, content);
         self.draw_confirm(ui, content);
+        self.draw_send_dialog(ui, content);
     }
 
     /// El enlace serie recibe telemetría sin negociar vídeo. Las mismas
@@ -6458,6 +6593,126 @@ impl CometaApp {
             Some(CardAction::Repair) => self.repair_ble(),
             Some(CardAction::UdpOnly) => self.connect(ConnectKind::Udp),
             None => {}
+        }
+    }
+
+    fn draw_send_dialog(&mut self, ui: &mut Ui, rect: Rect) {
+        let Some(dialog) = self.send_diag.as_ref() else {
+            return;
+        };
+        ui.painter_at(rect)
+            .rect_filled(rect, CornerRadius::ZERO, Color32::from_black_alpha(150));
+        let card = Rect::from_center_size(
+            rect.center(),
+            Vec2::new(
+                640.0f32.min(rect.width() - 16.0),
+                460.0f32.min(rect.height() - 16.0),
+            ),
+        );
+        let mut cancel = false;
+        let mut go = false;
+        ui.scope_builder(
+            UiBuilder::new()
+                .max_rect(card)
+                .layout(Layout::top_down(egui::Align::Min)),
+            |ui| {
+                egui::Frame::new()
+                    .fill(G1)
+                    .stroke(Stroke::new(1.0, G2))
+                    .corner_radius(CornerRadius::same(RADIUS_PANEL))
+                    .inner_margin(egui::Margin::same(22))
+                    .show(ui, |ui| {
+                        ui.set_min_size(card.size() - Vec2::splat(46.0));
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(crate::i18n::text("Enviar diagnóstico"))
+                                    .font(head(FONT_H1))
+                                    .color(TXT),
+                            )
+                            .wrap(),
+                        );
+                        ui.add_space(space(1));
+                        let mut note = crate::i18n::text(
+                            "Revisa el diagnóstico redactado antes de abrir la incidencia en GitHub. Tú envías el formulario.",
+                        );
+                        if let Some(file) = &dialog.saved_file {
+                            note.push_str("\n\n");
+                            note.push_str(&crate::i18n::text(
+                                "El diagnóstico es largo: se ha guardado un archivo para adjuntarlo a la incidencia.",
+                            ));
+                            note.push('\n');
+                            note.push_str(file);
+                        }
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(note)
+                                    .font(proportional(FONT_BODY))
+                                    .color(MUT),
+                            )
+                            .wrap(),
+                        );
+                        ui.add_space(space(1));
+                        let body_h = (ui.available_height() - 64.0).max(100.0);
+                        ScrollArea::vertical()
+                            .max_height(body_h)
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                egui::Frame::new()
+                                    .fill(G0)
+                                    .stroke(Stroke::new(1.0, G2))
+                                    .corner_radius(CornerRadius::same(RADIUS))
+                                    .inner_margin(egui::Margin::same(10))
+                                    .show(ui, |ui| {
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(&dialog.preview)
+                                                    .font(mono(FONT_BADGE))
+                                                    .color(TXT),
+                                            )
+                                            .wrap(),
+                                        );
+                                    });
+                            });
+                        ui.add_space(space(1));
+                        ui.horizontal(|ui| {
+                            let half = (ui.available_width() - SPACE_2) * 0.5;
+                            if widgets::touch(
+                                ui,
+                                Vec2::new(half, CONTROL_H_LG),
+                                "CANCELAR",
+                                "Esc",
+                                Kind::Ghost,
+                                FONT_BODY,
+                                0.0,
+                                true,
+                            )
+                            .clicked()
+                            {
+                                cancel = true;
+                            }
+                            if widgets::touch(
+                                ui,
+                                Vec2::new(ui.available_width(), CONTROL_H_LG),
+                                "Abrir incidencia",
+                                "",
+                                Kind::Primary,
+                                FONT_BODY,
+                                0.0,
+                                true,
+                            )
+                            .clicked()
+                            {
+                                go = true;
+                            }
+                        });
+                    });
+            },
+        );
+        if cancel {
+            self.controller.log.info("[ui] diagnostics_send_cancelled");
+            self.send_diag = None;
+        } else if go {
+            self.confirm_send_diagnostics();
         }
     }
 
@@ -8928,13 +9183,11 @@ pub(crate) mod interaction {
         assert!(
             lines
                 .iter()
-                .any(|l| l.starts_with("[demo] sesión simulada")),
+                .any(|l| l.starts_with("[demo] session simulated=true")),
             "F9 registra inicio de demo: {lines:?}"
         );
         assert!(
-            lines
-                .iter()
-                .any(|l| l == "[demo] [ui] aviso: prueba en demo"),
+            lines.iter().any(|l| l == "[demo] [ui] toast"),
             "los avisos en demo llevan [demo]: {lines:?}"
         );
         key(&mut app, &ctx, Key::F9);
@@ -8948,7 +9201,7 @@ pub(crate) mod interaction {
             .map(|l| l.text)
             .collect();
         assert!(
-            after.iter().any(|l| l == "[ui] aviso: fuera de demo"),
+            after.iter().any(|l| l == "[ui] toast"),
             "al salir deja de poner [demo]: {after:?}"
         );
 
@@ -8977,7 +9230,7 @@ pub(crate) mod interaction {
                 start_replay: None,
             },
         );
-        cli.controller.log.info("[video] fotograma");
+        cli.controller.log.info("[video] frame");
         let cli_lines: Vec<String> = cli
             .controller
             .log
@@ -8987,7 +9240,7 @@ pub(crate) mod interaction {
             .map(|l| l.text)
             .collect();
         assert!(
-            cli_lines.iter().any(|l| l == "[demo] [video] fotograma"),
+            cli_lines.iter().any(|l| l == "[demo] [video] frame"),
             "--demo también etiqueta con [demo]: {cli_lines:?}"
         );
     }
@@ -9206,5 +9459,35 @@ pub(crate) mod interaction {
         app.set_input_source(InputSource::Keyboard);
         assert_eq!(app.settings.input_source, InputSource::Keyboard);
         assert_eq!(app.snapshot.input_source, InputSource::Keyboard);
+    }
+
+    #[test]
+    fn diagnostic_url_encodes_and_stays_short() {
+        assert_eq!(percent_encode("a b\n&="), "a%20b%0A%26%3D");
+        let long = "log line\n".repeat(2000);
+        let url = issue_url("1.6.0", "macos arm64", Some(&long));
+        assert!(url.contains("template=fallo.yml"));
+        assert!(url.contains("&version=1.6.0"));
+        assert!(url.contains("&os=macos%20arm64"));
+        assert!(!url.contains('\n'));
+        assert!(url.len() > 6000);
+        let short = issue_url("1.6.0", "macos arm64", None);
+        assert!(short.len() < 6000 && short.contains("template=fallo.yml"));
+    }
+
+    #[test]
+    fn diagnostic_package_has_summary_and_redacted_logs() {
+        let (mut app, _ctx, _dir) = demo_app("pkg");
+        app.controller
+            .log
+            .info("[test] psk=Sup3rSecret ssid=\"HomeNet\" lat=40.123456 lon=-3.654321");
+        app.drain_log();
+        let package = app.diagnostic_package();
+        assert!(package.contains("logs:"), "{package}");
+        assert!(package.contains("[test] psk=***"), "{package}");
+        assert!(package.contains("lat=40.12"), "{package}");
+        for secret in ["Sup3rSecret", "HomeNet", "40.123456", "-3.654321"] {
+            assert!(!package.contains(secret), "leaked {secret} in {package}");
+        }
     }
 }

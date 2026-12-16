@@ -437,7 +437,7 @@ impl BetaflightSession {
         crate::sync::lock(&self.pending).push_back(cmd);
         self.shared
             .log
-            .info(&format!("[msp] comando {cmd:?} encolado"));
+            .info(&format!("[msp] command_queued cmd={cmd:?}"));
     }
 
     /// Despegue: valida los gates cometa (dry, telemetría, batería, GPS) y arma.
@@ -469,7 +469,7 @@ impl BetaflightSession {
             let mut s = crate::sync::lock(&self.shared.snapshot);
             s.status_text = why.clone();
             s.takeoff_refusal = why;
-            self.shared.log.info("[vuelo] despegue bloqueado");
+            self.shared.log.warn("[flight] takeoff_blocked");
             return false;
         }
         crate::sync::lock(&self.shared.snapshot)
@@ -500,7 +500,7 @@ impl DriverSession for BetaflightSession {
         }
         self.stop.store(false, Ordering::SeqCst);
         self.shared.log.info(&format!(
-            "[msp] sesión abierta en puerto '{}' (dry={})",
+            "[msp] session_opened port=\"{}\" dry={}",
             if self.serial.is_empty() {
                 "auto"
             } else {
@@ -587,26 +587,26 @@ fn run_engine(
         s.stage = Stage::Error;
         s.error = msg.clone();
         s.status_text = format!("Error MSP: {msg}");
-        log.info(&format!("[error] MSP no conecta: {msg}"));
+        log.error(&format!("[msp] connect_failed err=\"{msg}\""));
         return;
     }
     let mut opened: Option<(Box<dyn serialport::SerialPort>, FcIdentity)> = None;
     for cand in candidates.iter().take(3) {
         log.info(&format!(
-            "[msp] probando {} (VID {:04X} PID {:04X})",
+            "[msp] probing port=\"{}\" vid=0x{:04X} pid=0x{:04X}",
             cand.name, cand.vid, cand.pid
         ));
         let Ok(mut p) = serialport::new(&cand.name, MSP_BAUD)
             .timeout(Duration::from_millis(10))
             .open()
         else {
-            log.info(&format!("[msp] {} no se abre", cand.name));
+            log.warn(&format!("[msp] port_open_failed port=\"{}\"", cand.name));
             continue;
         };
         match msp::identify(p.as_mut()) {
             Some(id) => {
                 log.info(&format!(
-                    "[msp] FC: {} API {}.{} FC {:?} (MSP v{})",
+                    "[msp] fc_identified variant={} api={}.{} fc={:?} msp_version={}",
                     id.variant,
                     id.api_version.0,
                     id.api_version.1,
@@ -616,7 +616,10 @@ fn run_engine(
                 opened = Some((p, id));
                 break;
             }
-            None => log.info(&format!("[msp] {} sin respuesta al handshake", cand.name)),
+            None => log.warn(&format!(
+                "[msp] handshake_no_response port=\"{}\"",
+                cand.name
+            )),
         }
     }
     let Some((mut port, identity)) = opened else {
@@ -624,7 +627,7 @@ fn run_engine(
         s.stage = Stage::Error;
         s.error = "ningún puerto respondió al handshake MSP".into();
         s.status_text = "Error MSP: FC no responde".into();
-        log.info("[error] MSP: ninguno de los puertos respondió al handshake");
+        log.error("[msp] no_port_responded_to_handshake");
         return;
     };
     let is_v2 = identity.is_v2;
@@ -745,7 +748,7 @@ fn run_engine(
                 }
                 Command::Land => {
                     land_hold = true;
-                    log.info("[msp] LAND: throttle sostenido a mínimo hasta tocar");
+                    log.info("[msp] land_started throttle=min");
                 }
             }
         }
@@ -763,9 +766,9 @@ fn run_engine(
     } else {
         shared
             .log
-            .info("[msp] salida sin desarme: el FC conserva su failsafe");
+            .warn("[msp] exit_without_disarm fc_failsafe=kept");
     }
-    shared.log.info("[msp] engine parado");
+    shared.log.info("[msp] engine_stopped");
 }
 
 /// Canales AETR en µs. En land: throttle al mínimo. En dry: neutros (banca).
@@ -847,19 +850,19 @@ fn arm_via_aux(
                         .map(|s| s.box_flags & 1 == 1)
                         .unwrap_or(false) =>
                 {
-                    log.info("[msp] ARMADO (AUX ARM arriba, STATUS confirma bit ARM)");
+                    log.info("[msp] armed aux_arm=high status_arm_bit=true");
                     return;
                 }
                 Some(pkt) => {
                     let flags = dec::status(pkt.data.as_slice())
                         .map(|s| s.box_flags)
                         .unwrap_or(0);
-                    log.info(&format!(
-                        "[msp] intento {attempt}/{ARM_RETRIES}: AUX enviado, FC no armado (flags {flags:08X})"
+                    log.warn(&format!(
+                        "[msp] arm_attempt attempt={attempt}/{ARM_RETRIES} aux_sent=true fc_armed=false flags=0x{flags:08X}"
                     ));
                 }
-                None => log.info(&format!(
-                    "[msp] intento {attempt}/{ARM_RETRIES}: sin respuesta STATUS en {ARM_ACK_TIMEOUT:?}"
+                None => log.warn(&format!(
+                    "[msp] arm_attempt attempt={attempt}/{ARM_RETRIES} status_response=none timeout={ARM_ACK_TIMEOUT:?}"
                 )),
             }
         }
@@ -867,9 +870,7 @@ fn arm_via_aux(
     }
     let mut s = crate::sync::lock(&shared.snapshot);
     s.status_text = "ARM fallido: sin confirmación del FC tras 3 intentos".into();
-    log.info(
-        "[error] msp: arm no confirmado (¿canal AUX ARM mapeado en el FC? ¿feature RX_MSP activo?)",
-    );
+    log.error("[msp] arm_not_confirmed hint=aux_arm_channel_or_rx_msp_feature");
 }
 
 /// Desarmar: throttle abajo + AUX ARM abajo. También en el shutdown del engine.
@@ -892,9 +893,7 @@ fn disarm_via_aux(
     payload.extend_from_slice(&ARM_US_OFF.to_le_bytes()); // AUX1 abajo = disarm
     if msp::send_versioned(port, Cmd::MSP_SET_RAW_RC, &payload, is_v2).is_ok() {
         tx.fetch_add(1, Ordering::Relaxed);
-        shared
-            .log
-            .info("[msp] DESARMADO (throttle abajo + AUX ARM abajo)");
+        shared.log.info("[msp] disarmed throttle=min aux_arm=low");
         true
     } else {
         false

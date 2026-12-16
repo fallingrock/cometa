@@ -77,11 +77,20 @@ impl Weather {
         self.last_attempt = Some(Instant::now());
         match result {
             Ok(data) => {
+                cometa_core::logbuf::info(
+                    "weather",
+                    &format!(
+                        "fetch_ok icon_age_s={} ifs_age_s={}",
+                        data.icon_age_s(now_secs()),
+                        data.ifs_age_s(now_secs())
+                    ),
+                );
                 let _ = weather::save_cache(&cache_path(), &data);
                 self.data = Some(data);
                 self.error = None;
             }
             Err(e) => {
+                cometa_core::logbuf::warn("weather", &format!("fetch_failed err=\"{e}\""));
                 self.error = Some(e);
             }
         }
@@ -176,6 +185,10 @@ impl Weather {
             self.force = true;
             self.data = weather::load_cache(&cache_path())
                 .filter(|d| rounded(d.latitude, d.longitude) == (lat2, lon2));
+            cometa_core::logbuf::info(
+                "weather",
+                &format!("cache_lookup hit={}", self.data.is_some()),
+            );
             self.error = None;
         }
         self.poll_job();
@@ -199,6 +212,7 @@ impl Weather {
             let seq = self.seq;
             let lat = lat2 as f64 / 100.;
             let lon = lon2 as f64 / 100.;
+            cometa_core::logbuf::info("weather", "fetch_started models=icon+ifs");
             let spawned = std::thread::Builder::new()
                 .name("cometa-weather".into())
                 .spawn(move || {
@@ -224,6 +238,10 @@ impl Weather {
                     self.job = Some(handle);
                 }
                 Err(e) => {
+                    cometa_core::logbuf::warn(
+                        "weather",
+                        &format!("fetch_spawn_failed err=\"{e}\""),
+                    );
                     self.error = Some(format!("no se pudo arrancar la consulta: {e}"));
                     self.last_attempt = Some(Instant::now());
                 }

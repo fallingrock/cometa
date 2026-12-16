@@ -139,7 +139,7 @@ Al pulsar una fila se abre el mensaje completo. El reloj de la cabina permite vo
 
 **Control y avisos** reúne los cambios de control y los avisos sonoros recientes. En sesiones Neo puedes distinguir la fuente elegida (Mando o Teclado), el estado del envío local y la actividad del enlace; el diagnóstico incluye la referencia de altitud, el modo negociado de la capturadora y un resumen de red redactado. **Envío local** indica que el sistema aceptó el envío. La recepción y el movimiento del dron siguen sin confirmar. El vídeo puede seguir llegando aunque se detengan los envíos.
 
-Si ves **Suelta las teclas de vuelo**, libera todas las teclas de dirección antes de una nueva pulsación. Así se descartan las teclas que quedaron mantenidas al abrir un menú, cambiar de ventana o desconectar un mando. Si oyes un pitido, consulta la causa y el estado del audio en F3. **Guardar** conserva el resumen para estudiar la incidencia sin repetir la maniobra.
+Si ves **Suelta las teclas de vuelo**, libera todas las teclas de dirección antes de una nueva pulsación. Así se descartan las teclas que quedaron mantenidas al abrir un menú, cambiar de ventana o desconectar un mando. Si oyes un pitido, consulta la causa y el estado del audio en F3. **Guardar** y **Copiar** conservan el paquete redactado (resumen y registro técnico en inglés) para estudiar la incidencia sin repetir la maniobra.
 
 Selecciona el nivel mínimo y escribe una hora o parte del mensaje para acotar la lista. **Avisos** incluye también los errores. **Restablecer filtros** borra la búsqueda y devuelve el filtro a **Todos**.
 

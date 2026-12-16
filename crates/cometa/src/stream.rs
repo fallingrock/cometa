@@ -185,6 +185,9 @@ impl Stream {
     }
 
     pub fn leave(&mut self) {
+        if self.live() || self.interrupted() {
+            cometa_core::logbuf::info("stream", "rehearsal_left");
+        }
         self.focus_next = false;
         self.frame = None;
         self.destination = None;
@@ -198,6 +201,10 @@ impl Stream {
     }
 
     fn start(&mut self, demo: bool, now: Instant) {
+        cometa_core::logbuf::info(
+            "stream",
+            &format!("rehearsal_started demo={demo} protocol={}", self.protocol),
+        );
         if !demo || !matches!(self.step, Step::Ready | Step::Interrupted) {
             return;
         }

@@ -302,9 +302,7 @@ impl Controller {
                         if prev_handle.is_finished() {
                             let _ = prev_handle.join();
                         } else if !cancel.load(Ordering::SeqCst) {
-                            log.info(
-                                "[conexión] el intento anterior no terminó en 15 s; sigo igualmente",
-                            );
+                            log.warn("[connect] previous_attempt_timeout wait_s=15 continue=true");
                         }
                     } else {
                         let _ = prev_handle.join();
@@ -325,7 +323,7 @@ impl Controller {
                         "crsf".into(),
                         format!("ELRS: abriendo {serie} a {baud} baudios…"),
                     );
-                    log.info(&format!("[crsf] conectar en {serie} @ {baud}"));
+                    log.info(&format!("[crsf] connect port=\"{serie}\" baud={baud}"));
                     ConnectEvent::Done(Box::new(ConnectOk {
                         method: "crsf".into(),
                         wifi: None,
@@ -335,11 +333,9 @@ impl Controller {
                     }))
                 } else if let ConnectKind::Mavlink { endpoint } = &kind {
                     // Driver directo: el endpoint de telemetría es todo el enlace.
-                    *cometa_core::sync::lock(&banner) = (
-                        "mavlink".into(),
-                        format!("MAVLink: abriendo {endpoint}…"),
-                    );
-                    log.info(&format!("[mavlink] conectar en {endpoint}"));
+                    *cometa_core::sync::lock(&banner) =
+                        ("mavlink".into(), format!("MAVLink: abriendo {endpoint}…"));
+                    log.info(&format!("[mavlink] connect endpoint=\"{endpoint}\""));
                     ConnectEvent::Done(Box::new(ConnectOk {
                         method: "mavlink".into(),
                         wifi: None,
@@ -348,16 +344,7 @@ impl Controller {
                         mavlink: Some(endpoint.clone()),
                     }))
                 } else {
-                    run_connect(
-                        kind,
-                        ip,
-                        port,
-                        ble_address,
-                        wake_ap,
-                        cancel,
-                        banner,
-                        log,
-                    )
+                    run_connect(kind, ip, port, ble_address, wake_ap, cancel, banner, log)
                 };
                 let _ = tx.send(result);
             });
@@ -1008,7 +995,7 @@ fn run_connect(
     let set = |stage: &str, msg: &str| {
         if !cancel.load(Ordering::SeqCst) {
             *cometa_core::sync::lock(&banner) = (stage.to_string(), msg.to_string());
-            log.info(&format!("[{stage}] {msg}"));
+            log.info(&format!("[connect] stage={stage}"));
         }
     };
     let result: Result<ConnectOk, String> = (|| match kind {
@@ -1054,7 +1041,7 @@ fn run_connect(
                 Arc::new(move |stage: &str, msg: &str| {
                     if !cancel.load(Ordering::SeqCst) {
                         *cometa_core::sync::lock(&banner) = (stage.to_string(), msg.to_string());
-                        log.info(&format!("[{stage}] {msg}"));
+                        log.info(&format!("[ble] stage={stage}"));
                     }
                 })
             };
@@ -1074,7 +1061,7 @@ fn run_connect(
                 Arc::new(move |m: &str| {
                     if !cancel.load(Ordering::SeqCst) {
                         *cometa_core::sync::lock(&banner) = ("wifi".into(), m.to_string());
-                        log.info(&format!("[wifi] {m}"));
+                        log.info("[wifi] status_update");
                     }
                 })
             };
@@ -1102,9 +1089,7 @@ fn run_connect(
                 mac: cached_mac.clone(),
             };
             if let Err(e) = cred::save_credentials(&creds, None) {
-                log.info(&format!(
-                    "[wifi] no se pudieron guardar las credenciales: {e}"
-                ));
+                log.warn(&format!("[wifi] credentials_save_failed err=\"{e}\""));
             }
             let opts = WifiOptions {
                 target_ip: ip.clone(),
@@ -1119,7 +1104,7 @@ fn run_connect(
                 Arc::new(move |m: &str| {
                     if !cancel.load(Ordering::SeqCst) {
                         *cometa_core::sync::lock(&banner) = ("wifi".into(), m.to_string());
-                        log.info(&format!("[wifi] {m}"));
+                        log.info("[wifi] status_update");
                     }
                 })
             };
@@ -1139,9 +1124,13 @@ fn run_connect(
     match result {
         Ok(ok) => {
             set("connecting", "Wi-Fi lista: abriendo la sesión…");
+            log.info(&format!("[connect] ready method={}", ok.method));
             ConnectEvent::Done(Box::new(ok))
         }
-        Err(e) => ConnectEvent::Failed(e),
+        Err(e) => {
+            log.warn(&format!("[connect] failed err=\"{e}\""));
+            ConnectEvent::Failed(e)
+        }
     }
 }
 

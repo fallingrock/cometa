@@ -134,7 +134,7 @@ fn run() -> i32 {
     let log = Arc::new(LogSink::new(&config));
     cometa_core::wifi::set_log_sink(log.buffer.clone());
     log.info(&format!(
-        "=== Cometa {} arranque | {} {} | dry={} | udp={}:{} ===",
+        "[app] start version={} os={} arch={} dry={} udp={}:{}",
         cometa_core::VERSION,
         std::env::consts::OS,
         std::env::consts::ARCH,
@@ -196,7 +196,7 @@ fn run() -> i32 {
         Ok(Some(g)) => g,
         Ok(None) => {
             let msg = "Cometa ya está abierta. Usa la ventana actual o cierra la aplicación antes de volver a abrirla.";
-            log.info(&format!("[app] {msg}"));
+            log.warn("[app] single_instance_conflict");
             eprintln!("Cometa: {msg}");
             if !args.headless && !after_update {
                 i18n::init();
@@ -210,7 +210,7 @@ fn run() -> i32 {
         }
         Err(err) => {
             let msg = "No se pudo obtener acceso exclusivo. Cierra otras copias de Cometa y comprueba que puedes escribir en la carpeta de configuración.";
-            log.info(&format!("[app] {msg} ({:?})", err.kind()));
+            log.error(&format!("[app] instance_lock_failed kind={:?}", err.kind()));
             i18n::init();
             let message = i18n::t(msg);
             eprintln!("Cometa: {message} ({err})");
@@ -235,7 +235,7 @@ fn run() -> i32 {
     let settings = Settings::load(&settings_path);
     if args.sw_decode {
         cometa_core::decode::force_sw(true);
-        log.info("[video] decodificación HEVC forzada a software (--sw-decode)");
+        log.info("[video] hevc_decode=software forced_by=sw_decode_flag");
     }
     cometa_core::cred::set_flights_dir_override(
         settings
@@ -247,17 +247,17 @@ fn run() -> i32 {
     );
     let flights = cometa_core::cred::flights_dir();
     log.info(&format!(
-        "[datos] datos de vuelo → {} ({})",
+        "[storage] flights_dir=\"{}\" source={}",
         flights.display(),
         if settings.flights_dir_override.is_some() {
-            "override manual"
+            "manual_override"
         } else if cfg!(any(windows, unix)) && cometa_core::cred::flights_dir_on_removable() {
-            "unidad extraíble"
+            "removable"
         } else {
-            "fallback local"
+            "local_fallback"
         }
     ));
-    log.info(&format!("[ajustes] {}", settings.summary()));
+    log.info(&format!("[settings] {}", settings.summary()));
     let mut controller = Controller::new(log.clone());
     controller.ble_address = args.ble_address.clone();
     controller.wake_ap = args.wake_ap;
@@ -268,9 +268,7 @@ fn run() -> i32 {
     #[cfg(windows)]
     if let Ok(exe) = std::env::current_exe() {
         if let Err(err) = cometa_core::update::cleanup_old(&exe) {
-            log.info(&format!(
-                "[update] no se pudo retirar la copia anterior: {err}"
-            ));
+            log.warn(&format!("[update] cleanup_old_failed err=\"{err}\""));
         }
     }
     if args.demo {
@@ -288,7 +286,7 @@ fn run() -> i32 {
         if !restored.is_empty() {
             // Solo el número: los nombres de las redes de casa no van al registro.
             log.info(&format!(
-                "[wifi] perfiles restaurados tras cierre brusco: {}",
+                "[wifi] restored_profiles count={}",
                 restored.len()
             ));
         }
@@ -426,7 +424,7 @@ fn run_gui(
         Ok(()) => 0,
         Err(e) => {
             // The release exe has no console: without this line the app just vanishes.
-            log.info(&format!("[error] no se pudo abrir la ventana: {e}"));
+            log.error(&format!("[app] window_open_failed err=\"{e}\""));
             eprintln!("Cometa: no se pudo abrir la ventana: {e}");
             1
         }

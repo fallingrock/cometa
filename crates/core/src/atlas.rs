@@ -278,8 +278,18 @@ impl Sheet {
             || !valid_width(self.width)
             || !self.layer.covers(unproject(self.center))
         {
+            crate::logbuf::warn("atlas", "fetch_rejected reason=outside_coverage");
             return Err("Fuera de cobertura".into());
         }
+        crate::logbuf::info(
+            "atlas",
+            &format!(
+                "fetch_start layer={:?} width_px={} tiles={}",
+                self.layer,
+                self.width,
+                self.tile_urls().len()
+            ),
+        );
         let work = async {
             let client = crate::transfer::client()?;
             let tiles = self.tile_urls();
