@@ -414,6 +414,38 @@ pub fn vision_decoder(spec: &ModelSpec) -> Result<VisionDecoder, String> {
     })
 }
 
+/// Acepta solo identificadores SPDX reconocidos (con anotaciones entre paréntesis
+/// o compuestas por `·`) para que un texto libre como "todo" no pase por licencia.
+fn valid_license(text: &str) -> bool {
+    let t = text.trim();
+    let lower = t.to_lowercase();
+    if t.is_empty() || lower.contains("sin licencia") || lower.contains("no declarada") {
+        return false;
+    }
+    let known = [
+        "MIT",
+        "Apache-2.0",
+        "AGPL-3.0",
+        "AGPL-3.0-only",
+        "AGPL-3.0-or-later",
+        "GPL-3.0-only",
+        "GPL-3.0-or-later",
+        "BSD-2-Clause",
+        "BSD-3-Clause",
+        "CC0-1.0",
+        "CC-BY-4.0",
+        "CC-BY-NC-4.0",
+    ];
+    t.split('·').all(|part| {
+        let part = part.trim();
+        if part.starts_with("CC BY 4.0") || part.starts_with("CC BY-NC 4.0") {
+            return true;
+        }
+        let token = part.split([' ', '(']).next().unwrap_or("");
+        known.contains(&token)
+    })
+}
+
 /// Carga el manifest. `Err` ya incluye el motivo para enseñarlo en la UI.
 pub fn load_manifest(path: &Path) -> Result<Manifest, String> {
     let raw = std::fs::read_to_string(path)
@@ -440,8 +472,7 @@ pub fn load_manifest(path: &Path) -> Result<Manifest, String> {
             None => return Err(format!("SHA-256 obligatorio en {}", spec.id)),
         }
         let license = spec.license.as_deref().map(str::trim).unwrap_or("");
-        let lower = license.to_lowercase();
-        if license.is_empty() || lower.contains("sin licencia") || lower.contains("no declarada") {
+        if !valid_license(license) {
             return Err(format!("licencia obligatoria en {}", spec.id));
         }
         if spec
@@ -788,6 +819,13 @@ mod tests {
 
         m.models = vec![spec("sin-licencia", "a.onnx")];
         m.models[0].license = Some("Sin licencia declarada".into());
+        std::fs::write(&p, serde_json::to_string(&m).unwrap()).unwrap();
+        assert!(load_manifest(&p)
+            .unwrap_err()
+            .contains("licencia obligatoria"));
+
+        m.models = vec![spec("licencia-libre", "a.onnx")];
+        m.models[0].license = Some("todo".into());
         std::fs::write(&p, serde_json::to_string(&m).unwrap()).unwrap();
         assert!(load_manifest(&p)
             .unwrap_err()

@@ -471,6 +471,12 @@ fn validate_inner(url: &str, cloud_opt_in: bool) -> Result<Source, SourceError> 
         if !cloud_opt_in {
             return Err(SourceError::CloudDisabled);
         }
+        if !https {
+            return Err(SourceError::Scheme);
+        }
+        if port.is_some_and(|p| p != 443) {
+            return Err(SourceError::Port);
+        }
         return Ok(Source::Cloud { host, port });
     }
     if https || !is_local_host(&host) {
@@ -580,7 +586,6 @@ fn ipv4_local(ip: Ipv4Addr) -> bool {
     let [a, b, _, _] = ip.octets();
     match a {
         10 | 127 => true,
-        169 => b == 254,
         172 => (16..=31).contains(&b),
         192 => b == 168,
         _ => false,
@@ -1926,7 +1931,6 @@ mod tests {
             "http://172.16.0.1/",
             "http://172.31.255.255:80/data/aircraft.json",
             "http://192.168.1.20:8080/data/aircraft.json",
-            "http://169.254.10.9/",
             "http://[::1]/data/aircraft.json",
             "http://[::1]:8080/data/aircraft.json",
             "http://[fd00::10]/",
@@ -1985,6 +1989,18 @@ mod tests {
         assert_eq!(
             validate_source("https://user:secret@api.adsb.lol/v2", true),
             Err(SourceError::Credentials)
+        );
+        assert_eq!(
+            validate_source("http://api.adsb.lol/v2/lat/40.42/-3.70/25", true),
+            Err(SourceError::Scheme)
+        );
+        assert_eq!(
+            validate_source("https://api.adsb.lol:8443/v2", true),
+            Err(SourceError::Port)
+        );
+        assert_eq!(
+            validate_source("http://169.254.169.254/latest/meta-data", false),
+            Err(SourceError::Host)
         );
         for url in [
             "https://opensky-network.org/api/states/all",

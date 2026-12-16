@@ -134,16 +134,14 @@ pub(crate) fn log_safe(text: &str, args: &[String]) -> String {
         // después. Todo acaba enmascarado para no publicar la red de casa.
         let replacement = match arg.split_once('=') {
             Some((key, value)) if matches!(key, "name" | "ssid" | "filename") => {
-                if value.is_empty() || value.to_uppercase().starts_with("DJI-") {
+                if value.is_empty() {
                     None
                 } else {
                     Some((value, key == "filename"))
                 }
             }
             Some(_) => None,
-            None if after_profileparam && !arg.to_uppercase().starts_with("DJI-") => {
-                Some((arg.as_str(), false))
-            }
+            None if after_profileparam => Some((arg.as_str(), false)),
             None => None,
         };
         if let Some((value, is_path)) = replacement {
@@ -1976,7 +1974,8 @@ mod tests {
             "ssid=DJI-NEO-X".to_string(),
         ];
         let joined = log_safe(&args.join(" "), &args);
-        assert!(joined.contains("name=DJI-NEO-X"));
+        assert!(joined.contains("name=<red>"));
+        assert!(!joined.contains("DJI-NEO-X"));
 
         let home_args = vec![
             "set".to_string(),
@@ -2747,14 +2746,16 @@ mod tests {
         let joined = log_safe(&args.join(" "), &args);
         assert!(joined.contains("profileparameter <red>"), "{joined}");
         assert!(!joined.contains("MiCasa_5G"));
-        // El dron se sigue viendo y un subcomando no se toma por perfil.
+        // El nombre del dron tampoco se publica y un subcomando no se toma por perfil.
         let drone = vec![
             "set".to_string(),
             "profileparameter".to_string(),
             "DJI-NEO".to_string(),
             "connectionmode=auto".to_string(),
         ];
-        assert!(log_safe(&drone.join(" "), &drone).contains("DJI-NEO"));
+        let drone_log = log_safe(&drone.join(" "), &drone);
+        assert!(drone_log.contains("profileparameter <red>"), "{drone_log}");
+        assert!(!drone_log.contains("DJI-NEO"));
         let show = vec!["show".to_string(), "interfaces".to_string()];
         assert_eq!(log_safe(&show.join(" "), &show), "show interfaces");
     }
