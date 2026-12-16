@@ -145,6 +145,9 @@ impl Weather {
     /// Called once per frame from `CometaApp::update` through [`tick`].
     fn tick_inner(&mut self, app: &mut CometaApp) {
         let now = now_secs();
+        if !app.maybe_flying() {
+            self.limit_alerted = false;
+        }
         if app.demo.is_some() {
             if self.job.is_some() || self.loading {
                 self.cancel_job();

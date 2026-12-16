@@ -575,7 +575,7 @@ Guardar perfil	Save profile	Enregistrer le profil	Profil speichern	Сохран�
 Guía	Guide	Guide	Hinweis	Справка	Guia	指南
 Guía de escenas	Scene guide	Guide des scènes	Szenenhinweise	Подсказки по сценам	Guia d’escenes	场景指引
 Guía de instalación de modelos	Model installation guide	Guide d'installation de modèles	Anleitung zur Installation von Modellen	Руководство по установке моделей	Guia d'instal·lació de models	模型安装指南
-HUD a pantalla completa	Full-screen HUD	HUD plein écran	Vollbild-HUD	Полноэкранный HUD	HUD a pantalla completa	全屏 HUD
+Diseño del HUD	HUD layout	Mise en page du HUD	HUD-Layout	Макет HUD	Disseny del HUD	HUD 布局
 HUD sobre el vídeo	HUD on the video	HUD sur la vidéo	HUD über das Video	HUD на видео	HUD sobre el vídeo	视频叠加 HUD
 Hay banderas que conviene revisar: mira la explicación de cada una.	Some flags are worth checking: see the explanation of each.	Des drapeaux méritent une vérification : voyez l'explication de chacun.	Einige Flags solltest du prüfen: Sieh dir die Erklärung zu jedem an.	Некоторые флаги стоит проверить: см. пояснение к каждому.	Hi ha banderes que convé revisar: mira l'explicació de cadascuna.	有标志需要检查：请查看每个标志的详情。
 Hay banderas que impiden volar: mira la explicación de cada una.	Some flags prevent flying: see the explanation of each.	Des drapeaux empêchent de voler : voyez l'explication de chacun.	Einige Flags verhindern das Fliegen: Sieh dir die Erklärung zu jedem an.	Есть флаги, мешающие полёту: см. пояснение к каждому.	Hi ha banderes que impedeixen volar: mira l'explicació de cadascuna.	有标志阻止飞行：请查看每个标志的详情。
@@ -1102,7 +1102,7 @@ Vídeo	Video	Vidéo	Video	Видео	Vídeo	视频
 Vídeo HEVC en vivo	HEVC live video	Vidéo HEVC en direct	HEVC Live-Video	Видео HEVC в эфире	Vídeo HEVC en directe	HEVC 实时视频
 Vídeo RGB · Animales, vehículos y personas	RGB video · Animals, vehicles and people	Vidéo RGB · Animaux, véhicules et personnes	RGB-Video · Tiere, Fahrzeuge und Personen	RGB-видео · Животные, транспорт и люди	Vídeo RGB · Animals, vehicles i persones	RGB 视频 · 动物、车辆和人
 Vídeo RGB · Revisar cada alerta	RGB video · Review every alert	Vidéo RGB · Vérifier chaque alerte	RGB-Video · Jede Warnung prüfen	RGB-видео · Проверяйте каждое предупреждение	Vídeo RGB · Revisa cada avís	RGB 视频 · 请核实每条警报
-Vídeo a pantalla completa	Full screen video	Vidéo à écran complet	Video auf vollem Bildschirm	Видео на полный экран	Vídeo a pantalla completa	全屏视频
+Abrir visor (F8)	Open viewer (F8)	Ouvrir le viseur (F8)	Viewer öffnen (F8)	Открыть просмотр (F8)	Obrir visor (F8)	打开查看器 (F8)
 Vídeo a toda la pantalla	Video on the whole screen	Vidéo à l'écran entier	Video auf dem gesamten Bildschirm	Видео на весь экран	Vídeo a tota la pantalla	全屏幕视频
 Vídeo con HUD esencial	Video with essential HUD	Vidéo avec HUD essentiel	Video mit Minimal-HUD	Видео с основным HUD	Vídeo amb HUD essencial	视频与精简 HUD
 Vídeo detenido · pulsa K para recuperarlo	Video stopped · Press K to restore	Vidéo interrompue · Appuyez sur K pour reprendre	Video gestoppt · K zum Fortsetzen	Видео остановлено · Нажмите K для восстановления	Vídeo aturat · Prem K per recuperar-lo	视频已停止 · 按 K 恢复
@@ -1380,7 +1380,7 @@ zona muerta	dead zone	zone morte	Totzone	мёртвая зона	zona morta	摇�
 ● REC  ~	● REC  ~	● REC  ~	● REC  ~	● REC  ~	● REC  ~	● REC ~
 Continuar	Continue	Continuer	Weiter	Продолжить	Continua	继续
 Reiniciar	Restart	Redémarrer	Neu starten	Перезапустить	Reinicia	重新开始
-Ejemplos de visión	Vision examples	Exemples de vision	Vision-Beispiele	Примеры зрения	Exemples de visió	视觉示例
+Ejemplos en simulador	Simulator examples	Exemples dans le simulateur	Beispiele im Simulator	Примеры в симуляторе	Exemples al simulador	模拟器示例
 Volar en simulador	Fly in simulator	Voler dans le simulateur	Im Simulator fliegen	Летать в симуляторе	Volar en el simulador	在模拟器中飞行
 Ver ejemplos de visión	View vision examples	Voir les exemples de vision	Vision-Beispiele ansehen	Смотреть примеры зрения	Veure exemples de visió	查看视觉示例
 EN PAUSA	PAUSED	EN PAUSE	PAUSIERT	ПАУЗА	EN PAUSA	已暂停

@@ -262,7 +262,7 @@ pub enum SettingsPage {
 }
 
 impl SettingsPage {
-    const PAGES: [(&'static str, Option<Self>); 10] = [
+    const PAGES: [(&'static str, Option<Self>); 9] = [
         ("Vuelo", Some(Self::Flight)),
         ("Seguridad", Some(Self::Safety)),
         ("Zonas UAS", Some(Self::Zones)),
@@ -270,7 +270,6 @@ impl SettingsPage {
         ("Práctica", Some(Self::Practice)),
         ("Enlaces", Some(Self::Links)),
         ("Atajos", Some(Self::Keys)),
-        ("Autopilot", None),
         ("Emisión", Some(Self::Stream)),
         ("Sistema", Some(Self::System)),
     ];
@@ -799,7 +798,7 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
         let matches = if q.is_empty() {
             app.settings_page == page
         } else {
-            matches_keys(&q, keys)
+            matches_keys(&q, keys) || matches_keys(&q, t(page.label()))
         };
         if !matches {
             continue;
@@ -814,19 +813,11 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
         });
     }
     if !q.is_empty() {
-        for (title, tags, is_stream) in [
-            ("Emisión", "RTMP RTMPS", true),
-            ("Autopilot", "Autopilot", false),
-        ] {
-            if matches_keys(&q, &format!("{tags} {}", t(title))) {
-                shown += 1;
-                if widgets::pill_button(ui, title, Kind::Normal, true).clicked() {
-                    if is_stream {
-                        app.show_settings(SettingsPage::Stream);
-                    } else {
-                        app.menu_tab = Tab::Autopilot;
-                    }
-                }
+        let title = "Emisión";
+        if matches_keys(&q, &format!("RTMP RTMPS {}", t(title))) {
+            shown += 1;
+            if widgets::pill_button(ui, title, Kind::Normal, true).clicked() {
+                app.show_settings(SettingsPage::Stream);
             }
         }
     }
@@ -858,8 +849,15 @@ fn manual_link(ui: &mut Ui) {
 }
 
 fn matches_keys(query: &str, keys: &str) -> bool {
-    let keys = fold(&format!("{keys} {}", crate::i18n::t(keys)));
-    query.split_whitespace().all(|word| keys.contains(word))
+    let keys = fold(keys);
+    query.split_whitespace().all(|word| {
+        let word = fold(word);
+        keys.contains(&word)
+            || (word.chars().count() >= 3
+                && crate::i18n::related_terms(&word)
+                    .iter()
+                    .any(|term| keys.contains(&fold(term))))
+    })
 }
 
 const DEMO_SETTINGS: SettingsGroup = (
@@ -870,53 +868,53 @@ const DEMO_SETTINGS: SettingsGroup = (
 const SETTINGS: &[SettingsGroup] = &[
     (
         SettingsPage::Flight,
-        "perfil perfiles vuelo presets primeros vuelos fauna visión bosque guardar perfil",
+        "perfil perfiles vuelo presets primeros vuelos fauna visión bosque guardar perfil profile presets flight profiles save",
         settings_profiles,
     ),
     (
         SettingsPage::Flight,
-        "sticks respuesta mando ganancia expo zona muerta modo invertir ejes throttle yaw pitch roll",
+        "sticks respuesta mando ganancia expo zona muerta modo invertir ejes throttle yaw pitch roll response gain deadzone deadband invert mode",
         settings_sticks,
     ),
     (
         SettingsPage::Safety,
-        "seguridad batería geocerca seguro descenso aterrizar gps despegar rth volver casa satélites altura distancia estabilidad seguro solo vídeo",
+        "seguridad batería geocerca seguro descenso aterrizar gps despegar rth volver casa satélites altura distancia estabilidad seguro solo vídeo safety battery geofence safe landing takeoff home altitude distance satellites",
         settings_safety,
     ),
     (
         SettingsPage::Safety,
-        "posición piloto gps gnss receptor rtk ubicación windows minimapa mapa última posición dron perdido coordenadas",
+        "posición piloto gps gnss receptor rtk ubicación windows minimapa mapa última posición dron perdido coordenadas position pilot location map coordinates lost",
         |app,ui| panel(ui,|ui|crate::minimap::settings(app,ui)),
     ),
     (
         SettingsPage::Safety,
-        "meteorología tiempo viento racha visibilidad open-meteo previsión clima aviso límite despegue",
+        "meteorología tiempo viento racha visibilidad open-meteo previsión clima aviso límite despegue weather wind gust visibility forecast climate warning limit",
         |app, ui| panel(ui, |ui| crate::weather::settings(app, ui)),
     ),
     (
         SettingsPage::Zones,
-        "zonas uas enaire drones aero urbano infraestructuras aeropuerto mapa capas restricciones geocerca",
+        "zonas uas enaire drones aero urbano infraestructuras aeropuerto mapa capas restricciones geocerca zones restrictions layers airport",
         |app, ui| crate::enaire::settings(app, ui),
     ),
     (
         SettingsPage::Video,
-        "vídeo captura hud pcap telemetría csv grabar grabación render hevc fill pantalla completa pixelado rápido",
+        "vídeo captura hud pcap telemetría csv grabar grabación render hevc fill pantalla completa pixelado rápido video capture recording telemetry fast fullscreen pixelated",
         settings_video,
     ),
     (SettingsPage::Video, "Recuperar MP4", crate::recovery::settings),
     (
         SettingsPage::Practice,
-        "práctica simulador whoop meteor75 angle acro fov cámara inclinación calidad gpu claro",
+        "práctica simulador whoop meteor75 angle acro fov cámara inclinación calidad gpu claro practice simulator camera tilt quality clearing",
         settings_practice,
     ),
     (
         SettingsPage::Links,
-        "elrs crsf crossfire módulo enlace serie puerto arm betafpv externo canal baudios 400k 921k",
+        "elrs crsf crossfire módulo enlace serie puerto arm betafpv externo canal baudios 400k 921k module link serial port baud channel external",
         settings_elrs,
     ),
     (
         SettingsPage::Links,
-        "vídeo externo capturadora hdmi usb vrx p1 artlynk cámara tarjeta captura",
+        "vídeo externo capturadora hdmi usb vrx p1 artlynk cámara tarjeta captura external video capture card hdmi usb camera",
         settings_capture,
     ),
     (
@@ -929,17 +927,17 @@ const SETTINGS: &[SettingsGroup] = &[
     ),
     (
         SettingsPage::System,
-        "actualizar actualización actualizaciones versión nueva release github descargar instalar reiniciar sistema",
+        "actualizar actualización actualizaciones versión nueva release github descargar instalar reiniciar sistema update version download install restart system",
         settings_update,
     ),
     (
         SettingsPage::System,
-        "acerca de versión novedades cambios changelog licencias créditos diagnóstico entorno dll modelos commit repo sistema",
+        "acerca de versión novedades cambios changelog licencias créditos diagnóstico entorno dll modelos commit repo sistema about version changelog licenses credits diagnostics environment models",
         settings_about,
     ),
     (
         SettingsPage::Keys,
-        "sesión administrar salir logs carpeta atajos teclado shortcuts teclas t l f r p k h m f11 tab despegar aterrizar foto keyframe sport hud menu pantalla completa",
+        "sesión administrar salir logs carpeta atajos teclado shortcuts teclas t l f r p k h m f11 tab despegar aterrizar foto keyframe sport hud menu pantalla completa session exit folder keyboard keys shortcuts takeoff land photo",
         settings_shortcuts,
     ),
 ];
@@ -947,14 +945,25 @@ const SETTINGS: &[SettingsGroup] = &[
 /// Minúsculas sin tildes, para buscar «video» y encontrar «vídeo».
 pub(crate) fn fold(s: &str) -> String {
     s.to_lowercase()
+        .replace('ß', "ss")
+        .replace('æ', "ae")
+        .replace('œ', "oe")
         .chars()
         .map(|c| match c {
-            'á' => 'a',
-            'é' => 'e',
-            'í' => 'i',
-            'ó' => 'o',
-            'ú' | 'ü' => 'u',
-            'ñ' => 'n',
+            'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' | 'ă' | 'ą' => 'a',
+            'ç' | 'ć' => 'c',
+            'é' | 'è' | 'ê' | 'ë' | 'ę' => 'e',
+            'í' | 'ì' | 'î' | 'ï' | 'ı' => 'i',
+            'ł' => 'l',
+            'ñ' | 'ń' => 'n',
+            'ó' | 'ò' | 'ô' | 'ö' | 'õ' => 'o',
+            'ś' => 's',
+            'ş' => 's',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ý' | 'ÿ' => 'y',
+            'ź' | 'ż' => 'z',
+            'ğ' => 'g',
+            'ţ' => 't',
             c => c,
         })
         .collect()
@@ -1617,7 +1626,7 @@ fn settings_video(app: &mut CometaApp, ui: &mut Ui) {
             ui,
             Vec2::new(ui.available_width(), CONTROL_H_LG),
             Some("expand"),
-            "Vídeo a pantalla completa",
+            "Abrir visor (F8)",
             "F8 · HUD esencial",
             Kind::Normal,
             FONT_BODY,
@@ -5003,6 +5012,11 @@ mod tests {
         assert_eq!(matches("whoop meteor75"), [SettingsPage::Practice]);
         assert_eq!(matches("calidad gpu"), [SettingsPage::Practice]);
         assert!(matches("csv batería").is_empty());
+        // Búsqueda en otros idiomas vía catálogo traducido y sinónimos.
+        assert!(matches("battery").contains(&SettingsPage::Safety));
+        assert!(matches("video").contains(&SettingsPage::Video));
+        assert!(matches("keyboard").contains(&SettingsPage::Keys));
+        assert!(matches("flugzeug ort").is_empty());
     }
 
     #[test]
@@ -5054,6 +5068,7 @@ mod tests {
     #[test]
     fn fold_ignores_accents_and_case() {
         assert_eq!(fold("Batería vídeo"), "bateria video");
+        assert_eq!(fold("Straße Öl Çağrı"), "strasse ol cagri");
         assert!(fold("vídeo captura").contains(&fold("video")));
     }
 

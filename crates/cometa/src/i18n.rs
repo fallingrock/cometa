@@ -265,6 +265,24 @@ pub fn text(source: impl AsRef<str>) -> String {
     render(source.as_ref()).into_owned()
 }
 
+/// Every translation cell of the rows that mention `term`, so settings search
+/// can match a word in any of the seven languages.
+pub(crate) fn related_terms(term: &str) -> Vec<&'static str> {
+    let needle = term.to_lowercase();
+    let data = catalog();
+    let mut out = Vec::new();
+    let rows = data
+        .strings
+        .values()
+        .chain(data.templates.iter().map(|(_, row)| row));
+    for row in rows {
+        if row.iter().any(|cell| cell.to_lowercase().contains(&needle)) {
+            out.extend(row.iter().copied());
+        }
+    }
+    out
+}
+
 pub(crate) fn language_code() -> &'static str {
     LANGS[LANGUAGE.load(Ordering::Relaxed)].0
 }

@@ -17,7 +17,7 @@ For Cometa 1.5.0 on [Windows x64](en/install.md) and [Apple Silicon Macs](macos.
 
 ## Try it without hardware
 
-Open **Fly in simulator** on the home screen or press **F9**. The demo starts in a stable hover and runs offline: move the sticks to fly and **B** lands. **Vision examples** opens the **Forest**, **Wildlife** and **Wildfire** chapters — smoke begins at 20 seconds and flames at 24 seconds — and hides the flight instruments over those clips. **Esc** opens **Pause**: **Continue**, **Restart**, **On ground**, **Vision examples** and **Exit demo**. **F9** also exits the demo. Settings changed inside the demo are not saved, except the language; the demo rehearses with your real geofence and stick setup. **F7 → Video** lets you disable the guide or open your own local file.
+Open **Fly in simulator** on the home screen or press **F9**. The demo starts in a stable hover and runs offline: move the sticks to fly and **B** lands. **Simulator examples** opens the **Forest**, **Wildlife** and **Wildfire** chapters — smoke begins at 20 seconds and flames at 24 seconds — and hides the flight instruments over those clips. **Esc** opens **Pause**: **Continue**, **Restart**, **On ground**, **Simulator examples** and **Exit demo**. **F9** also exits the demo. Settings changed inside the demo are not saved, except the language; the demo rehearses with your real geofence and stick setup. **F7 → Video** lets you disable the guide or open your own local file.
 
 ![Viewer with the minimap, instruments, pause and exit controls in the simulator](../site/grafito/visor-en.webp)
 
@@ -139,7 +139,7 @@ Abre **F1** para revisar el equipo, **F2** para probar los modelos y **F4** para
 1. Pulsa **Volar en simulador** o **F9** desde inicio. La app impide entrar con una conexión, una capturadora o una conexión automática pendiente.
 2. La demo arranca en vuelo estacionario: mueves los sticks para volar y **B** aterriza. **Ver ejemplos de visión** abre los capítulos **Bosque** (0 s), **Fauna** (10 s) e **Incendio** (20 s) — las llamas aparecen en el segundo 24 — y oculta los instrumentos de vuelo sobre esos clips. La telemetría es simulada. Con **F8** se alterna entre el visor y la cabina; en el visor la demo muestra **ATERRIZAR** y **Salir de la demo**.
 3. Abre **M**. Cometa sigue el idioma del sistema. Puedes cambiarlo al pie de la columna izquierda o en **F7 → Sistema → Idioma** y volver al modo automático con **Sistema**. Ofrece español, inglés, francés, alemán, ruso, catalán y chino simplificado. Los mensajes técnicos del registro pueden seguir en español. En **F7 → Vídeo** puedes desactivar la guía y abrir un vídeo propio.
-4. **Esc** cierra primero el diálogo abierto; sin diálogo, abre **Pausa**: **Continuar** · **Reiniciar** · **En tierra** · **Ejemplos de visión** · **Salir de la demo**. **F9** también sale de la demo. La demo ensaya con tu geocerca real y tu configuración de mandos; lo que cambies en Ajustes durante la demo no se guarda (solo el idioma). Los avistamientos de la demo nunca se añaden al registro.
+4. **Esc** cierra primero el diálogo abierto; sin diálogo, abre **Pausa**: **Continuar** · **Reiniciar** · **En tierra** · **Ejemplos en simulador** · **Salir de la demo**. **F9** también sale de la demo. La demo ensaya con tu geocerca real y tu configuración de mandos; lo que cambies en Ajustes durante la demo no se guarda (solo el idioma). Los avistamientos de la demo nunca se añaden al registro.
 
 ![Visor del simulador con minimapa, instrumentos y botones de pausa y salida](img/grafito/visor.webp)
 

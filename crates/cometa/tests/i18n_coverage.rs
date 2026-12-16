@@ -68,7 +68,7 @@ fn demo_ui_strings_exist_in_all_seven_languages_with_aligned_english() {
         ("Continuar", "Continue"),
         ("Reiniciar", "Restart"),
         ("En tierra", "On ground"),
-        ("Ejemplos de visión", "Vision examples"),
+        ("Ejemplos en simulador", "Simulator examples"),
         ("Salir de la demo", "Exit demo"),
         ("Salir de la demo · F9", "Exit demo · F9"),
         ("ATERRIZAR", "LAND"),

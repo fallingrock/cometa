@@ -58,30 +58,35 @@ impl CometaApp {
             proportional(crate::theme::FONT_FIELD),
             MUT,
         );
-        let link = |ui: &mut Ui, dx: f32, w: f32, icon, label| {
-            action(
-                ui,
-                Rect::from_center_size(Pos2::new(r.right() - dx, top), Vec2::new(w, 46.)),
-                icon,
-                label,
-                "",
-                Bare,
-                15.,
+        let status_w = p
+            .layout_no_wrap(
+                t("Sin conexión").to_string(),
+                proportional(crate::theme::FONT_FIELD),
+                MUT,
             )
-            .clicked()
+            .size()
+            .x;
+        let status_right = off.x + 22. + status_w;
+        let links = start_header(r, top, status_right);
+        let link_top = if links.second_line { top + 50. } else { top };
+        let link = |ui: &mut Ui, rect: Rect, icon, label| {
+            action(ui, rect, icon, label, "", Bare, 15.).clicked()
         };
-        if link(ui, 355., 158., "orbit", "Autopilot") {
+        if link(ui, links.autopilot, "orbit", "Autopilot") {
             self.show_tab(Tab::Autopilot);
         }
-        if link(ui, 208., 128., "settings", "Ajustes") {
+        if link(ui, links.hud, "video", "HUD") {
+            self.show_settings(menu::SettingsPage::Video);
+        }
+        if link(ui, links.settings, "settings", "Ajustes") {
             self.show_tab(Tab::Settings);
         }
         p.vline(
-            r.right() - 132.,
-            top - 13. ..=top + 13.,
+            links.divider_x,
+            link_top - 13. ..=link_top + 13.,
             Stroke::new(1., G2),
         );
-        if link(ui, 68., 116., "menu", "Menú") {
+        if link(ui, links.menu, "menu", "Menú") {
             self.menu_open = true;
         }
         p.text(
@@ -133,7 +138,7 @@ impl CometaApp {
         for (i, (icon, title, key)) in [
             ("history", "Misiones", "F4"),
             ("map", "Estudio de mapas", "⇧ M"),
-            ("vision", "Ejemplos de visión", "F2"),
+            ("vision", "Ejemplos en simulador", "F2"),
         ]
         .into_iter()
         .enumerate()
@@ -408,5 +413,113 @@ impl CometaApp {
         {
             self.show_settings(menu::SettingsPage::Stream);
         }
+    }
+}
+
+/// Home header geometry. Links are placed from the right edge and wrap to a
+/// second line when the left status label and the links would collide.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct StartHeader {
+    pub hud: Rect,
+    pub settings: Rect,
+    pub autopilot: Rect,
+    pub menu: Rect,
+    pub divider_x: f32,
+    pub second_line: bool,
+}
+
+pub(crate) fn start_header(r: Rect, top: f32, status_right: f32) -> StartHeader {
+    const W_AUTOPILOT: f32 = 158.;
+    const W_HUD: f32 = 118.;
+    const W_SETTINGS: f32 = 128.;
+    const W_MENU: f32 = 116.;
+    const GAP: f32 = 8.;
+    const H: f32 = 46.;
+    let place = |y: f32| {
+        let menu = Rect::from_center_size(
+            Pos2::new(r.right() - 12. - W_MENU / 2., y),
+            Vec2::new(W_MENU, H),
+        );
+        let divider_x = menu.left() - 10.;
+        let mut right = divider_x - 12.;
+        let mut rect = |w: f32| {
+            let rect = Rect::from_min_max(
+                Pos2::new(right - w, y - H / 2.),
+                Pos2::new(right, y + H / 2.),
+            );
+            right = rect.left() - GAP;
+            rect
+        };
+        let settings = rect(W_SETTINGS);
+        let hud = rect(W_HUD);
+        let autopilot = rect(W_AUTOPILOT);
+        (autopilot, hud, settings, menu, divider_x, autopilot.left())
+    };
+    let (autopilot, hud, settings, menu, divider_x, left) = place(top);
+    if left < status_right + 16. {
+        let (autopilot, hud, settings, menu, divider_x, _) = place(top + 50.);
+        StartHeader {
+            hud,
+            settings,
+            autopilot,
+            menu,
+            divider_x,
+            second_line: true,
+        }
+    } else {
+        StartHeader {
+            hud,
+            settings,
+            autopilot,
+            menu,
+            divider_x,
+            second_line: false,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn overlaps(a: Rect, b: Rect) -> bool {
+        a.intersects(b)
+    }
+
+    #[test]
+    fn start_header_calculates_links_from_the_right_edge_at_both_sizes() {
+        for (w, h) in [(1280., 800.), (960., 600.)] {
+            let r = Rect::from_min_size(Pos2::ZERO, Vec2::new(w, h));
+            let top = r.top() + if h < 700. { 32. } else { 39. };
+            let status_right = r.left() + 42. + 22. + 90.;
+            let hd = start_header(r, top, status_right);
+            assert!(!hd.second_line, "{w}x{h}");
+            let all = [hd.autopilot, hd.hud, hd.settings, hd.menu];
+            for (i, rect) in all.iter().enumerate() {
+                assert!(rect.left() >= r.left(), "{w}x{h} link {i} left");
+                assert!(rect.right() <= r.right(), "{w}x{h} link {i} right");
+                for other in &all[i + 1..] {
+                    assert!(
+                        !overlaps(*rect, *other),
+                        "{w}x{h} overlap {rect:?} {other:?}"
+                    );
+                }
+            }
+            assert!(hd.autopilot.left() > status_right, "{w}x{h} status overlap");
+            assert!(hd.autopilot.right() <= hd.hud.left());
+            assert!(hd.hud.right() <= hd.settings.left());
+            assert!(hd.settings.right() <= hd.divider_x);
+            assert!(hd.divider_x <= hd.menu.left());
+        }
+    }
+
+    #[test]
+    fn start_header_moves_links_to_a_second_line_when_narrow() {
+        let r = Rect::from_min_size(Pos2::ZERO, Vec2::new(700., 600.));
+        let hd = start_header(r, 32., 280.);
+        assert!(hd.second_line);
+        assert!(hd.autopilot.center().y > 70.);
+        assert!(hd.autopilot.left() >= r.left());
+        assert!(hd.menu.right() <= r.right());
     }
 }

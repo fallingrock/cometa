@@ -5809,7 +5809,7 @@ impl CometaApp {
                         clips = widgets::touch(
                             ui,
                             Vec2::new(w, CONTROL_H_SM),
-                            "Ejemplos de visión",
+                            "Ejemplos en simulador",
                             "",
                             Kind::Normal,
                             FONT_BODY,
@@ -8608,7 +8608,7 @@ pub(crate) mod interaction {
             "Continuar",
             "Reiniciar",
             "En tierra",
-            "Ejemplos de visión",
+            "Ejemplos en simulador",
             "Salir de la demo",
         ];
         let positions: Vec<usize> = wanted

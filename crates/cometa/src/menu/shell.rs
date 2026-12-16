@@ -419,13 +419,9 @@ pub(crate) fn tabs<T: Copy + PartialEq>(ui: &mut Ui, items: &[(&str, T)], curren
 fn menu_header(app: &mut CometaApp, ui: &mut Ui) -> bool {
     match app.menu_tab {
         Tab::Settings => {
-            if let Some(page) = tabs(ui, &SettingsPage::PAGES, Some(app.settings_page)) {
-                if let Some(page) = page {
-                    app.settings_page = page;
-                    app.settings_query.clear();
-                } else {
-                    app.menu_tab = Tab::Autopilot;
-                }
+            if let Some(Some(page)) = tabs(ui, &SettingsPage::PAGES, Some(app.settings_page)) {
+                app.settings_page = page;
+                app.settings_query.clear();
                 return true;
             }
         }
