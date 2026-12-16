@@ -3267,7 +3267,7 @@ impl CometaApp {
     fn handle_keys(&mut self, ctx: &egui::Context) {
         self.sample_keys(ctx);
         if !self.window_focused || ctx.input(|i| !i.focused) {
-            if self.voice.holding() {
+            if self.voice.busy() {
                 self.voice.reset();
             }
             self.key_axes = [0.; 5];
@@ -3284,7 +3284,7 @@ impl CometaApp {
                 self.key_axes = [0.; 5];
                 return;
             }
-        } else if self.voice.holding() {
+        } else if self.voice.busy() {
             self.voice.reset();
         }
         if let Some(done) = self.voice.take_text() {
@@ -3737,6 +3737,10 @@ impl CometaApp {
     }
 
     pub(crate) fn accept_transcript(&mut self, text: String) {
+        if crate::voice::gates(self, true).is_some() {
+            self.voice.reset();
+            return;
+        }
         let text = text.trim().to_string();
         if text.is_empty() {
             return;

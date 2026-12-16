@@ -1093,6 +1093,7 @@ enum Transaction {
     Command {
         peer: Peer,
         cmd: apm::MavCmd,
+        arm: bool,
         deadline: Instant,
     },
     Takeoff {
@@ -1131,6 +1132,10 @@ fn emit(wire: &mut Wire, peer: Peer, msg: &apm::MavMessage, log: &LogSink) -> bo
 }
 
 impl Transaction {
+    fn cancelled_by_safe(&self) -> bool {
+        matches!(self, Self::Takeoff { .. } | Self::Command { arm: true, .. })
+    }
+
     fn begin(
         cmd: Command,
         wire: &mut Wire,
@@ -1178,6 +1183,7 @@ impl Transaction {
                 emit(wire, peer, &msg, log).then(|| Self::Command {
                     peer,
                     cmd: apm::MavCmd::MAV_CMD_NAV_LAND,
+                    arm: false,
                     deadline: now + COMMAND_ACK_TIMEOUT,
                 })
             }
@@ -1232,6 +1238,7 @@ impl Transaction {
         Some(Self::Command {
             peer,
             cmd: command,
+            arm: command == apm::MavCmd::MAV_CMD_COMPONENT_ARM_DISARM && body.param1 > 0.5,
             deadline: Instant::now() + COMMAND_ACK_TIMEOUT,
         })
     }
@@ -1250,6 +1257,7 @@ impl Transaction {
                 peer,
                 cmd,
                 deadline,
+                ..
             } => {
                 if now >= *deadline || tele.peer != Some(*peer) || !tele.live(now) {
                     log.warn(&format!("[mavlink] ack_timeout cmd={cmd:?}"));
@@ -1489,6 +1497,12 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
         }
         let mut dry_now = crate::sync::lock(&shared.controls).dry;
         if dry_now {
+            // SAFE aborts an arm/takeoff transaction before it can send
+            // NAV_TAKEOFF; a disarm already in progress is allowed to finish.
+            if active.as_ref().is_some_and(Transaction::cancelled_by_safe) {
+                active = None;
+                log.info("[mavlink] transaction_cancelled reason=safe");
+            }
             neutral_open = false;
             neutral_since = None;
         } else {
@@ -2103,6 +2117,7 @@ mod tests {
         let mut stale = Transaction::Command {
             peer,
             cmd: c.command,
+            arm: false,
             deadline: Instant::now(),
         };
         assert!(stale.poll(&mut wire, &mut tele, Some(&right), &log));
@@ -2113,6 +2128,7 @@ mod tests {
         let mut changed = Transaction::Command {
             peer,
             cmd: c.command,
+            arm: false,
             deadline: Instant::now() + Duration::from_secs(2),
         };
         tele.peer = Some(Peer { system: 7, ..peer });
@@ -3253,6 +3269,30 @@ mod tests {
 
     fn ack_msg(command: apm::MavCmd, result: apm::MavResult) -> apm::MavMessage {
         apm::MavMessage::COMMAND_ACK(apm::COMMAND_ACK_DATA { command, result })
+    }
+
+    #[test]
+    fn safe_cancels_arm_and_takeoff_but_lets_disarm_finish() {
+        let log = test_log("safe-cancel");
+        let sock = socket();
+        let mut wire = Wire::open("udpin:127.0.0.1:0").unwrap();
+        let (peer, mut tele) = live_peer(sock.local_addr().unwrap());
+        let takeoff = Transaction::Takeoff {
+            peer,
+            phase: TakeoffPhase::Armed,
+            deadline: Instant::now() + Duration::from_secs(3),
+        };
+        assert!(takeoff.cancelled_by_safe());
+        let arm = Transaction::Command {
+            peer,
+            cmd: apm::MavCmd::MAV_CMD_COMPONENT_ARM_DISARM,
+            arm: true,
+            deadline: Instant::now() + Duration::from_secs(3),
+        };
+        assert!(arm.cancelled_by_safe());
+        let disarm = Transaction::begin(Command::Disarm, &mut wire, &mut tele, gate_open(), &log)
+            .expect("disarm");
+        assert!(!disarm.cancelled_by_safe());
     }
 
     #[test]

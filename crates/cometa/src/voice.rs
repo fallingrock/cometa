@@ -2,6 +2,7 @@
 //! en foco: en el resto de la ventana la tecla no se consume. El audio no se
 //! escribe en disco, en el informe ni en el diagnóstico.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -112,6 +113,7 @@ pub struct VoiceUi {
     status: Status,
     t0: Instant,
     pending: Arc<Mutex<Option<Pending>>>,
+    cancel: Arc<AtomicBool>,
     working: bool,
     model_ok: bool,
     allow_hardware: bool,
@@ -127,6 +129,7 @@ impl Default for VoiceUi {
             status: Status::Idle,
             t0: Instant::now(),
             pending: Arc::new(Mutex::new(None)),
+            cancel: Arc::new(AtomicBool::new(false)),
             working: false,
             model_ok: false,
             allow_hardware: !cfg!(test),
@@ -146,6 +149,10 @@ impl VoiceUi {
         self.ptt.holding()
     }
 
+    pub fn busy(&self) -> bool {
+        self.ptt.holding() || self.working
+    }
+
     pub fn model_ready(&self) -> bool {
         self.model_ok
     }
@@ -162,14 +169,19 @@ impl VoiceUi {
         self.injected.extend_from_slice(pcm);
     }
 
-    pub fn reset(&mut self) {
+    fn cancel_work(&mut self) {
+        self.cancel.store(true, Ordering::SeqCst);
         self.ptt.cancel();
-        let _ = self.ptt.release(self.now_ms());
         self.stop_mic();
-        self.status = Status::Idle;
-        self.working = false;
         self.injected.clear();
         *self.pending.lock().unwrap_or_else(|err| err.into_inner()) = None;
+        self.working = false;
+    }
+
+    pub fn reset(&mut self) {
+        self.cancel_work();
+        let _ = self.ptt.release(self.now_ms());
+        self.status = Status::Idle;
     }
 
     pub fn on_keys(
@@ -181,23 +193,27 @@ impl VoiceUi {
     ) -> bool {
         self.refresh_model(model_path);
         let now = self.now_ms();
-        if esc && self.ptt.holding() {
-            self.ptt.cancel();
-            self.stop_mic();
-            self.injected.clear();
+        if esc && self.busy() {
+            self.cancel_work();
+            let _ = self.ptt.release(now);
             self.status = Status::Idle;
             cometa_core::logbuf::info("voice", &voice::technical_log("cancelled"));
             return true;
         }
+        if let Some(reason) = block {
+            if self.busy() {
+                self.cancel_work();
+                let _ = self.ptt.release(now);
+                cometa_core::logbuf::info("voice", &voice::technical_log("cancelled"));
+            }
+            self.status = status_from(Some(reason));
+            return false;
+        }
         if self.ptt.holding() {
-            if block.is_some() || !self.model_ok {
-                self.ptt.cancel();
-                self.stop_mic();
-                self.status = if !self.model_ok {
-                    Status::NoModel
-                } else {
-                    status_from(block)
-                };
+            if !self.model_ok {
+                self.cancel_work();
+                let _ = self.ptt.release(now);
+                self.status = Status::NoModel;
                 return false;
             }
             self.push_audio();
@@ -214,10 +230,6 @@ impl VoiceUi {
         if !f12 {
             let _ = self.ptt.release(now);
             self.stop_mic();
-            return false;
-        }
-        if let Some(reason) = block {
-            self.status = status_from(Some(reason));
             return false;
         }
         if !self.model_ok {
@@ -320,15 +332,26 @@ impl VoiceUi {
     fn spawn_transcribe(&mut self, pcm: Vec<f32>, path: std::path::PathBuf) {
         self.status = Status::Transcribing;
         self.working = true;
+        self.cancel = Arc::new(AtomicBool::new(false));
+        let cancel = Arc::clone(&self.cancel);
         let slot = Arc::clone(&self.pending);
         let language = crate::i18n::language_code().to_string();
         std::thread::Builder::new()
             .name("cometa-voice".into())
             .spawn(move || {
+                if cancel.load(Ordering::SeqCst) {
+                    return;
+                }
                 let outcome = if voice::is_silence(&pcm) {
                     Pending::Silence
                 } else {
-                    match voice::transcribe_pcm(&path, &pcm, Some(language.as_str())) {
+                    match voice::transcribe_pcm_with_cancel(
+                        &path,
+                        &pcm,
+                        Some(language.as_str()),
+                        Some(cancel.as_ref()),
+                    ) {
+                        Err(err) if err == "cancelled" => return,
                         Ok(text) if text.trim().is_empty() => Pending::Silence,
                         Ok(text) => Pending::Text(text),
                         Err(err) if err == "silence" => Pending::Silence,
@@ -337,9 +360,14 @@ impl VoiceUi {
                         Err(_) => Pending::Failed,
                     }
                 };
+                if cancel.load(Ordering::SeqCst) {
+                    return;
+                }
                 cometa_core::logbuf::info("voice", &voice::technical_log("capture_finished"));
                 if let Ok(mut guard) = slot.lock() {
-                    *guard = Some(outcome);
+                    if !cancel.load(Ordering::SeqCst) {
+                        *guard = Some(outcome);
+                    }
                 }
             })
             .ok();
@@ -615,6 +643,25 @@ fn status_from_fault(fault: MicFault) -> Status {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flight_or_escape_cancels_a_pending_transcription() {
+        let mut voice = VoiceUi::default();
+        voice.test_hold();
+        voice.inject(&[0.4; 800]);
+        let path = std::path::Path::new("missing-model.bin");
+        assert!(!voice.on_keys(false, false, Some(BlockReason::InFlight), path));
+        assert!(!voice.busy());
+        assert!(voice.take_text().is_none());
+        assert_eq!(voice.status(), Status::InFlight);
+
+        voice.test_hold();
+        voice.inject(&[0.4; 800]);
+        assert!(voice.on_keys(false, true, None, path));
+        assert!(!voice.busy());
+        assert!(voice.take_text().is_none());
+        assert_eq!(voice.status(), Status::Idle);
+    }
 
     #[test]
     fn escape_drops_audio_before_any_reply() {

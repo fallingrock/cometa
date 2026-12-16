@@ -14,6 +14,7 @@
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -1031,17 +1032,33 @@ pub fn technical_log(event: &str) -> String {
 
 /// Transcribe PCM ya verificado. El llamador debe haber descartado el silencio:
 /// esta función vuelve a comprobarlo y no carga el modelo si no hay voz.
+fn is_cancelled(cancel: Option<&AtomicBool>) -> bool {
+    cancel.is_some_and(|flag| flag.load(Ordering::SeqCst))
+}
+
 pub fn transcribe_pcm(path: &Path, pcm: &[f32], language: Option<&str>) -> Result<String, String> {
+    transcribe_pcm_with_cancel(path, pcm, language, None)
+}
+
+pub fn transcribe_pcm_with_cancel(
+    path: &Path,
+    pcm: &[f32],
+    language: Option<&str>,
+    cancel: Option<&AtomicBool>,
+) -> Result<String, String> {
+    if is_cancelled(cancel) {
+        return Err("cancelled".into());
+    }
     if is_silence(pcm) {
         return Err("silence".into());
     }
     #[cfg(feature = "local-voice")]
     {
-        transcribe_with_whisper(path, pcm, language)
+        transcribe_with_whisper(path, pcm, language, cancel)
     }
     #[cfg(not(feature = "local-voice"))]
     {
-        let _ = (path, language);
+        let _ = (path, language, cancel);
         Err("not_compiled".into())
     }
 }
@@ -1051,9 +1068,16 @@ fn transcribe_with_whisper(
     path: &Path,
     pcm: &[f32],
     language: Option<&str>,
+    cancel: Option<&AtomicBool>,
 ) -> Result<String, String> {
     use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
+    if is_cancelled(cancel) {
+        return Err("cancelled".into());
+    }
     verify_model(path).map_err(|err| format!("model_rejected reason={}", err.code()))?;
+    if is_cancelled(cancel) {
+        return Err("cancelled".into());
+    }
     // CPU only. The crate is built without metal, cuda or vulkan.
     let ctx_params = WhisperContextParameters {
         use_gpu: false,
@@ -1062,9 +1086,15 @@ fn transcribe_with_whisper(
     };
     let ctx = WhisperContext::new_with_params(path, ctx_params)
         .map_err(|_| "model_load_failed".to_string())?;
+    if is_cancelled(cancel) {
+        return Err("cancelled".into());
+    }
     let mut state = ctx
         .create_state()
         .map_err(|_| "model_state_failed".to_string())?;
+    if is_cancelled(cancel) {
+        return Err("cancelled".into());
+    }
     let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
     params.set_n_threads(2);
     params.set_language(language.filter(|code| !code.is_empty()));
@@ -1078,6 +1108,9 @@ fn transcribe_with_whisper(
     state
         .full(params, pcm)
         .map_err(|_| "transcribe_failed".to_string())?;
+    if is_cancelled(cancel) {
+        return Err("cancelled".into());
+    }
     let mut text = String::new();
     for index in 0..state.full_n_segments() {
         let Some(segment) = state.get_segment(index) else {
@@ -1090,6 +1123,9 @@ fn transcribe_with_whisper(
             text.push(' ');
         }
         text.push_str(piece.trim());
+    }
+    if is_cancelled(cancel) {
+        return Err("cancelled".into());
     }
     Ok(text.trim().to_string())
 }
@@ -1438,6 +1474,18 @@ mod tests {
         assert_eq!(traffic_json["state"], "count");
         assert_eq!(traffic_json["n"], 2);
         assert_eq!(traffic.speech, Speech::Adsb("some"));
+    }
+
+    #[test]
+    fn cancelled_transcription_never_loads_the_model() {
+        let flag = AtomicBool::new(true);
+        let err = transcribe_pcm_with_cancel(
+            Path::new("missing-model.bin"),
+            &[0.4; 800],
+            Some("es"),
+            Some(&flag),
+        );
+        assert_eq!(err, Err("cancelled".to_string()));
     }
 
     #[test]

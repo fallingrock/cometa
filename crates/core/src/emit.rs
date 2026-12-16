@@ -1190,8 +1190,12 @@ fn read_flv_stdout(stdout: impl Read, tx: std::sync::mpsc::SyncSender<Tag>) {
             Ok(0) | Err(_) => break,
             Ok(n) => {
                 for tag in parser.push(&tmp[..n]) {
-                    if tx.send(tag).is_err() {
-                        return;
+                    match tx.try_send(tag) {
+                        Ok(()) => {}
+                        Err(std::sync::mpsc::TrySendError::Full(_)) => {
+                            // Never block cancellation on a full tag queue.
+                        }
+                        Err(std::sync::mpsc::TrySendError::Disconnected(_)) => return,
                     }
                 }
             }
@@ -2431,6 +2435,27 @@ mod tests {
         assert_eq!(px, before);
         compose_hud(&mut px, 16, 16);
         assert_ne!(px, before);
+    }
+
+    #[test]
+    fn read_flv_stdout_drops_tags_instead_of_blocking_on_a_full_queue() {
+        let mut raw = vec![b'F', b'L', b'V', 1, 1, 0, 0, 0, 9, 0, 0, 0, 0];
+        for i in 0..200u32 {
+            raw.push(9);
+            raw.extend_from_slice(&[0, 0, 1, 0, 0, i as u8, 0, 0, 0, 0, 0, 0x17]);
+            raw.extend_from_slice(&0u32.to_be_bytes());
+        }
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            read_flv_stdout(std::io::Cursor::new(raw), tx);
+            let _ = done_tx.send(());
+        });
+        assert!(
+            done_rx.recv_timeout(Duration::from_secs(2)).is_ok(),
+            "reader must not block on a full tag queue"
+        );
+        assert!(rx.try_recv().is_ok());
     }
 
     #[test]
