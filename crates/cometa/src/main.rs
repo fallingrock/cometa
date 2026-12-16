@@ -233,6 +233,12 @@ fn run() -> i32 {
         let _hid = cometa_core::legion_hid::spawn_reader();
     }
     let settings_path = config.join("settings.json");
+    match cometa_core::emit::scrub_settings_file(&settings_path) {
+        Ok(true) => log.info("[settings] legacy_stream_secrets_scrubbed"),
+        Ok(false) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => log.warn(&format!("[settings] scrub_failed err=\"{e}\"")),
+    }
     let settings = Settings::load(&settings_path);
     if args.sw_decode {
         cometa_core::decode::force_sw(true);

@@ -4247,6 +4247,8 @@ impl CometaApp {
             *lock(&self.detect_frame) = None;
             self.reset_detection_tracking();
         }
+        self.stream
+            .submit_rgb(&frame.rgb, frame.width, frame.height);
         self.last_rgb = Some(Arc::new(frame));
         let reading = crate::record::frame_reading(self, now);
         self.frame_position = reading.and_then(|r| r.sample.gps).map(|[a, b]| (a, b));
