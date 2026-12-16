@@ -60,6 +60,7 @@ pub mod sticks;
 pub mod swudp;
 pub mod sync;
 pub mod telemetry;
+pub mod traffic;
 pub mod transfer;
 pub mod update;
 pub mod video;
