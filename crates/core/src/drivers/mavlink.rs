@@ -2,6 +2,10 @@
 //! La primera baliza de autopiloto fija dirección, sistema y componente hasta
 //! desconectar. Este aislamiento no autentica el equipo. La aplicación mantiene
 //! SEGURO activo. El camino de mando se comprueba solo con pares sintéticos.
+//!
+//! DroneBridge no es el vehículo: su baliza (`MAV_TYPE_ONBOARD_CONTROLLER`,
+//! `MAV_AUTOPILOT_INVALID`, componente 68) no abre el mando. El preset de ese
+//! puente es `udpout:<ip>:14550`. No hay transporte serie.
 
 use crate::driver::{Capabilities, DriverSession, DroneDriver};
 use crate::drivers::betaflight;
@@ -31,6 +35,35 @@ const GCS_SYSID: u8 = 255;
 const GCS_COMPONENT: u8 = 190; // MAV_COMP_ID_MISSIONPLANNER
 /// Escala del protocolo MANUAL_CONTROL.
 const MC_AXIS_MAX: f64 = 1000.0;
+/// Mantener los ejes dentro de este margen antes de abrir mando, armado o despegue.
+const NEUTRAL_HOLD: Duration = Duration::from_millis(250);
+const NEUTRAL_AXIS: f64 = 0.25;
+/// `MAV_COMP_ID_AUTOPILOT1`. Único componente cuyo ACK vale si hay puente.
+const AUTOPILOT_COMPONENT: u8 = 1;
+/// Componente del heartbeat de DroneBridge (no es el autopiloto).
+const DRONEBRIDGE_COMPONENT: u8 = 68;
+/// Puerto UDP que DroneBridge abre para el GCS.
+pub const DRONEBRIDGE_UDP_PORT: u16 = 14550;
+/// `MAV_CMD_COMPONENT_ARM_DISARM` param2. Nunca se emite: es force-arm.
+const FORCE_ARM_MAGIC: f32 = 21196.0;
+/// Altitud relativa del `MAV_CMD_NAV_TAKEOFF` hasta que la UI pase otra.
+const TAKEOFF_ALT_M: f32 = 2.0;
+/// IDs MAVLink que Cometa puede emitir. Cualquier otro se rechaza en `Wire::send`.
+const OUTBOUND_IDS: [u32; 7] = [
+    0,  // HEARTBEAT
+    20, // PARAM_REQUEST_READ
+    21, // PARAM_REQUEST_LIST
+    44, // MISSION_COUNT
+    69, // MANUAL_CONTROL
+    73, // MISSION_ITEM_INT
+    76, // COMMAND_LONG
+];
+
+/// Preset DroneBridge: el puente exige que el GCS transmita primero.
+/// `ip` es el host, sin esquema. `serial:` no forma parte de este driver.
+pub fn dronebridge_preset(ip: &str) -> String {
+    format!("udpout:{ip}:{DRONEBRIDGE_UDP_PORT}")
+}
 
 /// Modo de vuelo ArduPilot (custom_mode con flag CUSTOM_MODE_ENABLED).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -94,6 +127,24 @@ fn vehicle_heartbeat(hb: &apm::HEARTBEAT_DATA) -> bool {
         )
 }
 
+/// DroneBridge anuncia el puente, no el vehículo. No fija el peer ni renueva el enlace.
+fn bridge_heartbeat(component: u8, hb: &apm::HEARTBEAT_DATA) -> bool {
+    component == DRONEBRIDGE_COMPONENT
+        && hb.mavtype == apm::MavType::MAV_TYPE_ONBOARD_CONTROLLER
+        && hb.autopilot == apm::MavAutopilot::MAV_AUTOPILOT_INVALID
+}
+
+/// Sin puente se acepta el ACK del componente ya fijado. Con puente, solo el autopiloto.
+fn command_ack_trusted(bridge_seen: bool, component: u8, pinned: Option<u8>) -> bool {
+    if component == 0 || component == DRONEBRIDGE_COMPONENT {
+        return false;
+    }
+    if bridge_seen {
+        return component == AUTOPILOT_COMPONENT;
+    }
+    pinned == Some(component)
+}
+
 /// Telemetría MAVLink acumulada, mapeada al Snapshot.
 #[derive(Debug, Clone, Default)]
 struct TeleState {
@@ -109,6 +160,10 @@ struct TeleState {
     home: Option<(HomePoint, Instant)>,
     ack: Option<(apm::MavCmd, apm::MavResult, Instant)>,
     statustext: Option<(String, Instant)>,
+    /// Presencia del puente. No sustituye al heartbeat del vehículo.
+    bridge_at: Option<Instant>,
+    /// Componente del último COMMAND_ACK entregado al motor.
+    ack_component: Option<u8>,
 }
 
 impl TeleState {
@@ -302,6 +357,8 @@ pub enum Command {
     Arm,
     Disarm,
     Land,
+    /// Armado explícito y, solo tras estado armado, `MAV_CMD_NAV_TAKEOFF`.
+    Takeoff,
     UploadMission(Vec<crate::mission_plan::Waypoint>, Reply),
 }
 
@@ -350,6 +407,7 @@ impl MavlinkSession {
             ..Default::default()
         };
         snap.status_text = "Desconectado".into();
+        snap.awaiting_neutral = !cfg.dry;
         let shared = Arc::new(Shared {
             controls: Mutex::new(controls),
             snapshot: Mutex::new(snap),
@@ -387,12 +445,6 @@ impl MavlinkSession {
         }
         // Evitar que los waypoints terminen en el registro de diagnóstico.
         crate::sync::lock(&self.pending).push_back((Instant::now(), cmd));
-    }
-
-    /// Solicita armado normal, sujeto a las comprobaciones del autopiloto.
-    fn arm_then(&self) -> bool {
-        self.push(Command::Arm);
-        true
     }
 }
 
@@ -433,8 +485,8 @@ impl DriverSession for MavlinkSession {
             snap.error.clear();
         }
         self.shared.log.info(&format!(
-            "[mavlink] session_opened endpoint=\"{}\" dry={dry}",
-            self.endpoint
+            "[mavlink] session_opened {} dry={dry}",
+            link_log(&self.endpoint)
         ));
         let shared = self.shared.clone();
         let stop = self.stop.clone();
@@ -447,7 +499,10 @@ impl DriverSession for MavlinkSession {
         {
             Ok(handle) => self.handle = Some(handle),
             Err(e) => {
-                eprintln!("[mavlink] no se pudo arrancar el hilo de MAVLink: {e}");
+                self.shared.log.info(&format!(
+                    "[error] [mavlink] thread_spawn_failed kind={:?}",
+                    e.kind()
+                ));
                 let mut snap = crate::sync::lock(&self.shared.snapshot);
                 snap.stage = Stage::Error;
                 snap.status_text = format!("no se pudo arrancar el enlace MAVLink: {e}");
@@ -486,12 +541,15 @@ impl DriverSession for MavlinkSession {
             .unwrap_or(false)
     }
 
-    /// Despegue: encola ARM (el engine espera COMMAND_ACK y arma los sticks).
-    /// Valida con los mismos gates de la UI del Neo (dry, telemetría, batería, GPS).
+    /// Despegue explícito: armado normal y después `NAV_TAKEOFF`.
+    /// Un ACK `ACCEPTED` no completa la maniobra. No hay armado automático
+    /// ni `param2=21196`. SEGURO, telemetría y el neutro de 0,25 s son previos.
     fn request_takeoff(&self) -> bool {
         let snap = self.snapshot();
         let mut refusal = if snap.dry {
             Some("SEGURO activo: quítalo para despegar".to_string())
+        } else if snap.awaiting_neutral {
+            Some("Despegue bloqueado: mantén los sticks en neutro".to_string())
         } else if !snap.control_ready() {
             Some("Despegue bloqueado: sin telemetría MAVLink fresca".to_string())
         } else if let Some(b) = &snap.batt {
@@ -516,13 +574,14 @@ impl DriverSession for MavlinkSession {
             let mut s = crate::sync::lock(&self.shared.snapshot);
             s.status_text = why.clone();
             s.takeoff_refusal = why;
-            self.shared.log.warn("[flight] takeoff_blocked");
+            self.shared.log.info("[warn] [mavlink] takeoff_blocked");
             return false;
         }
         crate::sync::lock(&self.shared.snapshot)
             .takeoff_refusal
             .clear();
-        self.arm_then()
+        self.push(Command::Takeoff);
+        true
     }
 
     /// Aterrizaje: MAV_CMD_NAV_LAND (braza del modo actual al LAND de ArduPilot).
@@ -538,7 +597,7 @@ impl DriverSession for MavlinkSession {
             s.takeoff_refusal = why.into();
             self.shared
                 .log
-                .warn("[mavlink] land_blocked reason=no_motors_on_osd");
+                .info("[warn] [mavlink] land_blocked reason=no_motors_on_osd");
             return;
         }
         self.push(Command::Land);
@@ -592,6 +651,7 @@ struct Wire {
     seq: u8,
     tx: u64,
     rx: u64,
+    rejected: u64,
 }
 
 impl Wire {
@@ -632,6 +692,7 @@ impl Wire {
             seq: 0,
             tx: 0,
             rx: 0,
+            rejected: 0,
         })
     }
 
@@ -640,6 +701,10 @@ impl Wire {
     }
 
     fn send_to(&mut self, addr: SocketAddr, msg: &apm::MavMessage) -> Result<(), String> {
+        if let Err(reason) = outbound_allowed(msg) {
+            self.rejected += 1;
+            return Err(reason);
+        }
         let header = mavlink::MavHeader {
             system_id: GCS_SYSID.into(),
             component_id: GCS_COMPONENT,
@@ -652,7 +717,7 @@ impl Wire {
         } else {
             self.socket.send_to(&frame, addr)
         }
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format!("io:{:?}", e.kind()))?;
         self.seq = self.seq.wrapping_add(1);
         self.tx += 1;
         Ok(())
@@ -717,12 +782,23 @@ impl Wire {
                 continue;
             }
             if let apm::MavMessage::HEARTBEAT(hb) = &msg {
+                if bridge_heartbeat(peer.component, hb) {
+                    tele.bridge_at = Some(now);
+                    continue;
+                }
                 if !vehicle_heartbeat(hb) {
                     continue;
                 }
                 tele.peer = Some(peer);
             } else if !tele.live(now) {
                 continue;
+            }
+            if let apm::MavMessage::COMMAND_ACK(_) = &msg {
+                let pinned = tele.peer.map(|p| p.component);
+                if !command_ack_trusted(tele.bridge_at.is_some(), peer.component, pinned) {
+                    continue;
+                }
+                tele.ack_component = Some(peer.component);
             }
             self.rx += 1;
             ingest(tele, &msg, now);
@@ -787,6 +863,155 @@ fn manual_control(
     })
 }
 
+fn axes_neutral(raw: [f64; 4]) -> bool {
+    raw.iter().all(|v| v.is_finite() && v.abs() <= NEUTRAL_AXIS)
+}
+
+/// Abre el mando tras 0,25 s de ejes quietos. Una vez abierto no se vuelve a cerrar
+/// hasta SEGURO o la pérdida de enlace.
+fn update_neutral_gate(
+    open: &mut bool,
+    since: &mut Option<Instant>,
+    raw: [f64; 4],
+    now: Instant,
+) -> bool {
+    if *open {
+        return true;
+    }
+    if axes_neutral(raw) {
+        let start = since.get_or_insert(now);
+        if now.saturating_duration_since(*start) >= NEUTRAL_HOLD {
+            *open = true;
+            return true;
+        }
+    } else {
+        *since = None;
+    }
+    false
+}
+
+fn raw_sticks(shared: &Shared) -> [f64; 4] {
+    let source = crate::sync::lock(&shared.controls).input_source;
+    match source {
+        InputSource::Gamepad => shared
+            .gamepad
+            .read_full()
+            .map(|p| [p.lx, p.ly, p.rx, p.ry])
+            .unwrap_or([0.0; 4]),
+        InputSource::Keyboard => {
+            let [lx, ly, rx, ry, _] = shared.keyboard.read();
+            [lx, ly, rx, ry]
+        }
+    }
+}
+
+#[cfg(test)]
+fn neutral_manual(peer: Peer) -> apm::MANUAL_CONTROL_DATA {
+    apm::MANUAL_CONTROL_DATA {
+        x: 0,
+        y: 0,
+        z: 500,
+        r: 0,
+        buttons: 0,
+        target: peer.system,
+    }
+}
+
+fn command_long(
+    peer: Peer,
+    command: apm::MavCmd,
+    param1: f32,
+    param2: f32,
+    param4: f32,
+    param7: f32,
+) -> apm::MavMessage {
+    apm::MavMessage::COMMAND_LONG(apm::COMMAND_LONG_DATA {
+        param1,
+        param2,
+        param3: 0.0,
+        param4,
+        param5: 0.0,
+        param6: 0.0,
+        param7,
+        command,
+        target_system: peer.system,
+        target_component: peer.component,
+        confirmation: 0,
+    })
+}
+
+fn arm_command(peer: Peer, arm: bool) -> apm::MavMessage {
+    command_long(
+        peer,
+        apm::MavCmd::MAV_CMD_COMPONENT_ARM_DISARM,
+        if arm { 1.0 } else { 0.0 },
+        0.0,
+        0.0,
+        0.0,
+    )
+}
+
+fn takeoff_command(peer: Peer) -> apm::MavMessage {
+    command_long(
+        peer,
+        apm::MavCmd::MAV_CMD_NAV_TAKEOFF,
+        0.0,
+        0.0,
+        f32::NAN,
+        TAKEOFF_ALT_M,
+    )
+}
+
+fn link_log(endpoint: &str) -> String {
+    let (mode, rest) = if let Some(rest) = endpoint.strip_prefix("udpin:") {
+        ("udpin", rest)
+    } else if let Some(rest) = endpoint.strip_prefix("udpout:") {
+        ("udpout", rest)
+    } else {
+        return "mode=unsupported".to_string();
+    };
+    let port = rest.rsplit(':').next().unwrap_or("0");
+    format!("mode={mode} port={port}")
+}
+
+fn force_arm(param2: f32) -> bool {
+    param2 != 0.0 || param2.to_bits() == FORCE_ARM_MAGIC.to_bits()
+}
+
+/// `Ok(id)` si el mensaje puede salir. El id es el de la lista blanca.
+fn outbound_allowed(msg: &apm::MavMessage) -> Result<u32, String> {
+    let id = msg.message_id();
+    let allowed = match msg {
+        apm::MavMessage::HEARTBEAT(_)
+        | apm::MavMessage::PARAM_REQUEST_READ(_)
+        | apm::MavMessage::PARAM_REQUEST_LIST(_)
+        | apm::MavMessage::MISSION_COUNT(_)
+        | apm::MavMessage::MANUAL_CONTROL(_)
+        | apm::MavMessage::MISSION_ITEM_INT(_) => true,
+        apm::MavMessage::COMMAND_LONG(cmd) => approved_command(cmd),
+        _ => false,
+    };
+    if allowed && OUTBOUND_IDS.contains(&id) {
+        Ok(id)
+    } else {
+        Err(format!("rejected id={id}"))
+    }
+}
+
+fn approved_command(cmd: &apm::COMMAND_LONG_DATA) -> bool {
+    match cmd.command {
+        apm::MavCmd::MAV_CMD_COMPONENT_ARM_DISARM => {
+            !force_arm(cmd.param2) && (cmd.param1 == 0.0 || cmd.param1 == 1.0)
+        }
+        apm::MavCmd::MAV_CMD_NAV_TAKEOFF
+        | apm::MavCmd::MAV_CMD_NAV_LAND
+        | apm::MavCmd::MAV_CMD_NAV_RETURN_TO_LAUNCH
+        | apm::MavCmd::MAV_CMD_SET_MESSAGE_INTERVAL
+        | apm::MavCmd::MAV_CMD_REQUEST_MESSAGE => !force_arm(cmd.param2),
+        _ => false,
+    }
+}
+
 fn validate_upload(waypoints: &[crate::mission_plan::Waypoint]) -> Result<u16, String> {
     if waypoints.is_empty() {
         return Err("La misión no tiene waypoints".into());
@@ -807,12 +1032,30 @@ fn validate_upload(waypoints: &[crate::mission_plan::Waypoint]) -> Result<u16, S
 
 type Reply = std::sync::mpsc::SyncSender<Result<usize, String>>;
 
+struct ControlGate {
+    dry: bool,
+    neutral_open: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TakeoffPhase {
+    ArmAck,
+    Armed,
+    TakeoffAck,
+    Airborne,
+}
+
 /// Solo una operación a la vez. Ni la espera de ACK ni la transferencia de
 /// waypoints pueden retener el candado de la cola ni bloquear la telemetría.
 enum Transaction {
     Command {
         peer: Peer,
         cmd: apm::MavCmd,
+        deadline: Instant,
+    },
+    Takeoff {
+        peer: Peer,
+        phase: TakeoffPhase,
         deadline: Instant,
     },
     Upload {
@@ -824,17 +1067,52 @@ enum Transaction {
     },
 }
 
+fn fresh_status(tele: &TeleState, now: Instant) -> Option<&str> {
+    tele.statustext
+        .as_ref()
+        .and_then(|(text, at)| TeleState::fresh(at, now).then_some(text.as_str()))
+}
+
+fn confirms_armed(text: &str) -> bool {
+    let upper = text.to_ascii_uppercase();
+    !upper.contains("DISARM") && upper.contains("ARMED")
+}
+
+fn confirms_airborne(text: &str) -> bool {
+    let upper = text.to_ascii_uppercase();
+    upper.contains("TAKEOFF") || upper.contains("TAKE OFF")
+}
+
+fn arm_confirmed(tele: &TeleState, now: Instant) -> bool {
+    tele.armed || fresh_status(tele, now).is_some_and(confirms_armed)
+}
+
+fn airborne_confirmed(tele: &TeleState, now: Instant) -> bool {
+    tele.to_osd(now).is_some_and(|osd| osd.in_air)
+        || fresh_status(tele, now).is_some_and(confirms_airborne)
+}
+
+fn emit(wire: &mut Wire, peer: Peer, msg: &apm::MavMessage, log: &LogSink) -> bool {
+    match wire.send(peer, msg) {
+        Ok(()) => true,
+        Err(error) => {
+            log.info(&format!("[error] [mavlink] send_failed detail=\"{error}\""));
+            false
+        }
+    }
+}
+
 impl Transaction {
     fn begin(
         cmd: Command,
         wire: &mut Wire,
         tele: &mut TeleState,
-        dry: bool,
+        gate: ControlGate,
         log: &LogSink,
     ) -> Option<Self> {
         let now = Instant::now();
         let peer = tele.peer.filter(|_| tele.live(now))?;
-        let (command, param1, param4) = match cmd {
+        match cmd {
             Command::UploadMission(waypoints, reply) => {
                 let count = match validate_upload(&waypoints) {
                     Ok(n) => n,
@@ -856,46 +1134,75 @@ impl Transaction {
                     let _ = reply.try_send(Err(format!("Error enviando MISSION_COUNT: {e}")));
                     return None;
                 }
-                return Some(Self::Upload {
+                Some(Self::Upload {
                     peer,
                     waypoints,
                     next: 0,
                     reply,
                     deadline: now + MISSION_UPLOAD_TIMEOUT,
-                });
+                })
             }
-            Command::Land if tele.to_osd(now).is_some_and(|o| o.motors_running()) => {
-                (apm::MavCmd::MAV_CMD_NAV_LAND, 0.0, f32::NAN)
+            Command::Land if tele.to_osd(now).is_some_and(|osd| osd.motors_running()) => {
+                let msg =
+                    command_long(peer, apm::MavCmd::MAV_CMD_NAV_LAND, 0.0, 0.0, f32::NAN, 0.0);
+                emit(wire, peer, &msg, log).then(|| Self::Command {
+                    peer,
+                    cmd: apm::MavCmd::MAV_CMD_NAV_LAND,
+                    deadline: now + COMMAND_ACK_TIMEOUT,
+                })
             }
-            Command::Land => return None,
-            _ if dry => return None,
-            Command::Arm => (apm::MavCmd::MAV_CMD_COMPONENT_ARM_DISARM, 1.0, 0.0),
-            Command::Disarm => (apm::MavCmd::MAV_CMD_COMPONENT_ARM_DISARM, 0.0, 0.0),
+            Command::Land => None,
+            Command::Arm | Command::Disarm | Command::Takeoff if gate.dry => {
+                log.info("[warn] [mavlink] command_blocked reason=safe");
+                None
+            }
+            Command::Arm | Command::Takeoff if !gate.neutral_open => {
+                log.info("[warn] [mavlink] command_blocked reason=neutral_gate");
+                None
+            }
+            Command::Takeoff
+                if tele.bridge_at.is_some() && peer.component != AUTOPILOT_COMPONENT =>
+            {
+                log.info("[warn] [mavlink] command_blocked reason=bridge_component");
+                None
+            }
+            Command::Arm => Self::send_simple(wire, tele, peer, arm_command(peer, true), log),
+            Command::Disarm => Self::send_simple(wire, tele, peer, arm_command(peer, false), log),
+            Command::Takeoff => {
+                let msg = arm_command(peer, true);
+                if !emit(wire, peer, &msg, log) {
+                    return None;
+                }
+                tele.ack = None;
+                log.info("[mavlink] takeoff_phase phase=arm param2=0");
+                Some(Self::Takeoff {
+                    peer,
+                    phase: TakeoffPhase::ArmAck,
+                    deadline: now + COMMAND_ACK_TIMEOUT,
+                })
+            }
+        }
+    }
+
+    fn send_simple(
+        wire: &mut Wire,
+        tele: &mut TeleState,
+        peer: Peer,
+        msg: apm::MavMessage,
+        log: &LogSink,
+    ) -> Option<Self> {
+        let apm::MavMessage::COMMAND_LONG(body) = &msg else {
+            return None;
         };
-        tele.ack = None;
-        let msg = apm::MavMessage::COMMAND_LONG(apm::COMMAND_LONG_DATA {
-            param1,
-            param2: 0.0,
-            param3: 0.0,
-            param4,
-            param5: 0.0,
-            param6: 0.0,
-            param7: 0.0,
-            command,
-            target_system: peer.system,
-            target_component: peer.component,
-            confirmation: 0,
-        });
-        if let Err(e) = wire.send(peer, &msg) {
-            log.error(&format!(
-                "[mavlink] send_failed cmd={command:?} err=\"{e}\""
-            ));
+        let command = body.command;
+        if !emit(wire, peer, &msg, log) {
             return None;
         }
+        tele.ack = None;
         Some(Self::Command {
             peer,
             cmd: command,
-            deadline: now + COMMAND_ACK_TIMEOUT,
+            deadline: Instant::now() + COMMAND_ACK_TIMEOUT,
         })
     }
 
@@ -915,17 +1222,38 @@ impl Transaction {
                 deadline,
             } => {
                 if now >= *deadline || tele.peer != Some(*peer) || !tele.live(now) {
-                    log.warn(&format!("[mavlink] ack_timeout cmd={cmd:?}"));
+                    log.info(&format!("[warn] [mavlink] ack_timeout cmd={cmd:?}"));
                     return true;
                 }
                 if let Some(apm::MavMessage::COMMAND_ACK(ack)) = msg {
                     if ack.command == *cmd && ack.result != apm::MavResult::MAV_RESULT_IN_PROGRESS {
+                        if tele.bridge_at.is_some()
+                            && tele.ack_component != Some(AUTOPILOT_COMPONENT)
+                        {
+                            return false;
+                        }
                         tele.ack = Some((*cmd, ack.result, now));
                         return true;
                     }
                 }
                 false
             }
+            Self::Takeoff {
+                peer,
+                phase,
+                deadline,
+            } => poll_takeoff(
+                wire,
+                tele,
+                msg,
+                log,
+                TakeoffStep {
+                    peer: *peer,
+                    phase,
+                    deadline,
+                },
+                now,
+            ),
             Self::Upload {
                 peer,
                 waypoints,
@@ -977,6 +1305,113 @@ impl Transaction {
     }
 }
 
+fn visible_ack<'a>(
+    tele: &TeleState,
+    msg: Option<&'a apm::MavMessage>,
+) -> Option<&'a apm::COMMAND_ACK_DATA> {
+    let ack = match msg {
+        Some(apm::MavMessage::COMMAND_ACK(ack)) => ack,
+        _ => return None,
+    };
+    if tele.bridge_at.is_some() && tele.ack_component != Some(AUTOPILOT_COMPONENT) {
+        return None;
+    }
+    Some(ack)
+}
+
+/// `None` ignora el ACK. `Some(true)` es ACCEPTED, que no cierra el despegue.
+fn classify_ack(ack: &apm::COMMAND_ACK_DATA, expected: apm::MavCmd) -> Option<bool> {
+    if ack.command != expected || ack.result == apm::MavResult::MAV_RESULT_IN_PROGRESS {
+        return None;
+    }
+    Some(ack.result == apm::MavResult::MAV_RESULT_ACCEPTED)
+}
+
+struct TakeoffStep<'a> {
+    peer: Peer,
+    phase: &'a mut TakeoffPhase,
+    deadline: &'a mut Instant,
+}
+
+fn poll_takeoff(
+    wire: &mut Wire,
+    tele: &mut TeleState,
+    msg: Option<&apm::MavMessage>,
+    log: &LogSink,
+    step: TakeoffStep<'_>,
+    now: Instant,
+) -> bool {
+    let TakeoffStep {
+        peer,
+        phase,
+        deadline,
+    } = step;
+    if now >= *deadline || tele.peer != Some(peer) || !tele.live(now) {
+        log.info("[warn] [mavlink] takeoff_failed reason=timeout_or_link");
+        return true;
+    }
+    let ack = visible_ack(tele, msg);
+    match *phase {
+        TakeoffPhase::ArmAck => match ack
+            .and_then(|ack| classify_ack(ack, apm::MavCmd::MAV_CMD_COMPONENT_ARM_DISARM))
+        {
+            None => false,
+            Some(false) => {
+                log.info("[warn] [mavlink] takeoff_failed reason=arm_rejected");
+                true
+            }
+            Some(true) => {
+                *phase = TakeoffPhase::Armed;
+                *deadline = now + COMMAND_ACK_TIMEOUT;
+                log.info("[mavlink] takeoff_phase phase=await_armed accepted_is_not_complete=true");
+                false
+            }
+        },
+        TakeoffPhase::Armed => {
+            if !arm_confirmed(tele, now) {
+                return false;
+            }
+            if !emit(wire, peer, &takeoff_command(peer), log) {
+                log.info("[warn] [mavlink] takeoff_failed reason=send_nav_takeoff");
+                return true;
+            }
+            *phase = TakeoffPhase::TakeoffAck;
+            *deadline = now + COMMAND_ACK_TIMEOUT;
+            log.info("[mavlink] takeoff_phase phase=nav_takeoff param2=0");
+            false
+        }
+        TakeoffPhase::TakeoffAck => {
+            match ack.and_then(|ack| classify_ack(ack, apm::MavCmd::MAV_CMD_NAV_TAKEOFF)) {
+                None => false,
+                Some(false) => {
+                    log.info("[warn] [mavlink] takeoff_failed reason=takeoff_rejected");
+                    true
+                }
+                Some(true) => {
+                    *phase = TakeoffPhase::Airborne;
+                    *deadline = now + COMMAND_ACK_TIMEOUT;
+                    log.info(
+                        "[mavlink] takeoff_phase phase=await_airborne accepted_is_not_complete=true",
+                    );
+                    false
+                }
+            }
+        }
+        TakeoffPhase::Airborne => {
+            if !airborne_confirmed(tele, now) {
+                return false;
+            }
+            tele.ack = Some((
+                apm::MavCmd::MAV_CMD_NAV_TAKEOFF,
+                apm::MavResult::MAV_RESULT_ACCEPTED,
+                now,
+            ));
+            log.info("[mavlink] takeoff_complete");
+            true
+        }
+    }
+}
+
 fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pending: PendingQueue) {
     let log: &LogSink = &shared.log;
     let mut wire = match Wire::open(&endpoint) {
@@ -986,8 +1421,10 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
             s.stage = Stage::Error;
             s.error = format!("mavlink connect: {e}");
             s.status_text = format!("Error MAVLink: {e}");
-            log.error(&format!(
-                "[mavlink] connect_failed endpoint=\"{endpoint}\" err=\"{e}\""
+            log.info(&format!(
+                "[error] [mavlink] connect_failed {} kind={:?}",
+                link_log(&endpoint),
+                e.kind()
             ));
             return;
         }
@@ -997,17 +1434,39 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
     let mut last_gcs_hb = session_t0;
     let mut last_mc = session_t0;
     let mut active: Option<Transaction> = None;
+    let mut neutral_open = false;
+    let mut neutral_since: Option<Instant> = None;
+    let mut bridge_logged = false;
     while !stop.load(Ordering::SeqCst) {
         let now = Instant::now();
+        if tele.bridge_at.is_some() && !bridge_logged {
+            bridge_logged = true;
+            log.info("[mavlink] bridge_detected component=68 kind=onboard_controller");
+        }
         if tele.heartbeat.is_some() && !tele.live(now) {
-            // Al perder la baliza se conserva la identidad, pero se revoca el
-            // control y se eliminan muestras y solicitudes de la sesión anterior.
+            // Pérdida de heartbeat: SEGURO, cola vacía y ningún stick deflectado.
+            log.info("[failsafe] [mavlink] link_lost action=safe_neutral");
             crate::sync::lock(&shared.controls).dry = true;
             crate::sync::lock(&pending).clear();
+            active = None;
+            neutral_open = false;
+            neutral_since = None;
             tele = TeleState {
                 peer: tele.peer,
+                bridge_at: tele.bridge_at,
                 ..Default::default()
             };
+        }
+        let dry_now = crate::sync::lock(&shared.controls).dry;
+        if dry_now {
+            neutral_open = false;
+            neutral_since = None;
+        } else {
+            let was_open = neutral_open;
+            let raw = raw_sticks(&shared);
+            if update_neutral_gate(&mut neutral_open, &mut neutral_since, raw, now) && !was_open {
+                log.info("[mavlink] neutral_gate_open hold_ms=250");
+            }
         }
         if active
             .as_mut()
@@ -1027,7 +1486,7 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
             }
         });
         if let Err(e) = rx {
-            log.warn(&format!("[mavlink] rx_error err=\"{e}\""));
+            log.info(&format!("[warn] [mavlink] rx_error kind={:?}", e.kind()));
         }
         if stop.load(Ordering::SeqCst) {
             break;
@@ -1042,33 +1501,27 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
                 last_gcs_hb = now;
                 let _ = wire.send(peer, &gcs_heartbeat());
             }
-            if now.duration_since(last_mc) >= Duration::from_millis(ENGINE_TICK_MS)
+            if neutral_open
                 && tele.to_osd(now).is_some()
+                && now.duration_since(last_mc) >= Duration::from_millis(ENGINE_TICK_MS)
             {
-                last_mc = now;
+                let raw = raw_sticks(&shared);
                 let controls = crate::sync::lock(&shared.controls);
                 if !controls.dry {
-                    let raw = match controls.input_source {
-                        InputSource::Gamepad => shared
-                            .gamepad
-                            .read_full()
-                            .map(|p| [p.lx, p.ly, p.rx, p.ry])
-                            .unwrap_or([0.0; 4]),
-                        InputSource::Keyboard => {
-                            let [lx, ly, rx, ry, _] = shared.keyboard.read();
-                            [lx, ly, rx, ry]
-                        }
-                    };
                     if let Some(mc) = manual_control(peer, raw, &controls) {
+                        last_mc = now;
                         let _ = wire.send(peer, &apm::MavMessage::MANUAL_CONTROL(mc));
                     }
                 }
             }
         }
 
+        let mut deferred = VecDeque::new();
         let requests = std::mem::take(&mut *crate::sync::lock(&pending));
         for (enqueued, cmd) in requests {
-            if active.is_some() || !tele.live(now) || enqueued.elapsed() >= COMMAND_ACK_TIMEOUT {
+            let flight = matches!(cmd, Command::Arm | Command::Disarm | Command::Takeoff);
+            let needs_neutral = matches!(cmd, Command::Arm | Command::Takeoff);
+            if active.is_some() || !tele.live(now) {
                 if let Command::UploadMission(_, reply) = cmd {
                     let _ = reply.try_send(Err(
                         "Subida cancelada. Revisa la conexión y las operaciones pendientes.".into(),
@@ -1076,10 +1529,36 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
                 }
                 continue;
             }
-            let dry = crate::sync::lock(&shared.controls).dry;
-            active = Transaction::begin(cmd, &mut wire, &mut tele, dry, log);
+            if enqueued.elapsed() >= COMMAND_ACK_TIMEOUT {
+                if let Command::UploadMission(_, reply) = cmd {
+                    let _ = reply.try_send(Err(
+                        "Subida cancelada. Revisa la conexión y las operaciones pendientes.".into(),
+                    ));
+                } else if needs_neutral {
+                    log.info("[warn] [mavlink] command_dropped reason=neutral_gate");
+                }
+                continue;
+            }
+            if flight && dry_now {
+                continue;
+            }
+            if needs_neutral && !neutral_open {
+                deferred.push_back((enqueued, cmd));
+                continue;
+            }
+            let gate = ControlGate {
+                dry: dry_now,
+                neutral_open,
+            };
+            active = Transaction::begin(cmd, &mut wire, &mut tele, gate, log);
         }
-        publish(&shared, &tele, &wire, now, session_t0);
+        if !deferred.is_empty() {
+            let mut queue = crate::sync::lock(&pending);
+            for item in deferred.into_iter().rev() {
+                queue.push_front(item);
+            }
+        }
+        publish(&shared, &tele, &wire, now, session_t0, neutral_open);
         std::thread::sleep(Duration::from_millis(ENGINE_TICK_MS));
     }
     shared.log.info("[mavlink] engine_stopped");
@@ -1144,7 +1623,7 @@ fn send_mission_item(
         target_system: peer.system,
         target_component: peer.component,
         frame: apm::MavFrame::MAV_FRAME_GLOBAL_RELATIVE_ALT,
-        current: u8::from(seq == 0),
+        current: 0,
         autocontinue: 1,
     });
     wire.send(peer, &item)
@@ -1153,7 +1632,14 @@ fn send_mission_item(
 }
 
 /// Construye el Snapshot desde TeleState (publicación en el Shared, sin locks vivos).
-fn publish(shared: &Arc<Shared>, tele: &TeleState, wire: &Wire, now: Instant, session_t0: Instant) {
+fn publish(
+    shared: &Arc<Shared>,
+    tele: &TeleState,
+    wire: &Wire,
+    now: Instant,
+    session_t0: Instant,
+    neutral_open: bool,
+) {
     let live = tele.live(now);
     let osd = tele.to_osd(now);
     let batt = tele.batt(now);
@@ -1196,6 +1682,12 @@ fn publish(shared: &Arc<Shared>, tele: &TeleState, wire: &Wire, now: Instant, se
     let land_ready = live && osd.as_ref().is_some_and(|o| o.motors_running());
     let mut s = crate::sync::lock(&shared.snapshot);
     s.dry = dry;
+    s.awaiting_neutral = !dry && !neutral_open;
+    s.serial_hex = tele
+        .peer
+        .filter(|_| live)
+        .map(|peer| format!("sys{}", peer.system))
+        .unwrap_or_default();
     s.input_source = input_source;
     s.land_ready = land_ready;
     s.stage = if live { Stage::Live } else { Stage::Connecting };
@@ -1492,7 +1984,17 @@ mod tests {
             heartbeat: Some(Instant::now()),
             ..Default::default()
         };
-        let mut op = Transaction::begin(Command::Arm, &mut wire, &mut tele, false, &log).unwrap();
+        let mut op = Transaction::begin(
+            Command::Arm,
+            &mut wire,
+            &mut tele,
+            ControlGate {
+                dry: false,
+                neutral_open: true,
+            },
+            &log,
+        )
+        .unwrap();
         let apm::MavMessage::COMMAND_LONG(c) = read_message(&sock) else {
             panic!("expected command")
         };
@@ -1591,7 +2093,10 @@ mod tests {
             Command::UploadMission(vec![waypoint(); 2], tx),
             &mut wire,
             &mut tele,
-            true,
+            ControlGate {
+                dry: true,
+                neutral_open: true,
+            },
             &log,
         )
         .unwrap();
@@ -1697,13 +2202,20 @@ mod tests {
         manual: AtomicU64,
         commands: AtomicU64,
         forced: AtomicBool,
+        forbidden: AtomicU64,
+        nonneutral: AtomicU64,
+        arms: AtomicU64,
+        takeoffs: AtomicU64,
+        ids: Mutex<Vec<u32>>,
     }
 
-    /// Vehículo mock: escucha en un puerto efímero, manda HEARTBEAT+telemetría,
-    /// responde COMMAND_ACK a todo COMMAND_LONG. Devuelve el endpoint udpin del driver.
+    /// Vehículo mock: escucha en un puerto efímero, manda HEARTBEAT+telemetría
+    /// y confirma solo comandos de la lista blanca. Un comando desconocido no
+    /// se disfraza de aterrizaje.
     struct MockVehicle {
         observed: Arc<Observed>,
         shutdown: Arc<AtomicBool>,
+        pause: Arc<AtomicBool>,
         handle: Option<std::thread::JoinHandle<()>>,
         /// Puerto libre elegido por el SO (el driver hace udpin ahí).
         port: u16,
@@ -1723,6 +2235,10 @@ mod tests {
             };
             let shutdown = Arc::new(AtomicBool::new(false));
             let shutdown2 = shutdown.clone();
+            let pause = Arc::new(AtomicBool::new(false));
+            let pause2 = pause.clone();
+            let motors = Arc::new(AtomicBool::new(armed));
+            let airborne = Arc::new(AtomicBool::new(armed));
             let observed = Arc::new(Observed::default());
             let received = observed.clone();
             let handle = std::thread::Builder::new()
@@ -1739,8 +2255,14 @@ mod tests {
                     let mut mission_received: u16 = 0;
                     let t0 = Instant::now();
                     while !shutdown2.load(Ordering::SeqCst) {
+                        if pause2.load(Ordering::SeqCst) {
+                            std::thread::sleep(Duration::from_millis(50));
+                            continue;
+                        }
                         // HEARTBEAT + telemetría a ~20 Hz al puerto del driver.
-                        let base_mode = if armed {
+                        let motors_on = motors.load(Ordering::SeqCst);
+                        let in_air = airborne.load(Ordering::SeqCst);
+                        let base_mode = if motors_on {
                             apm::MavModeFlag::MAV_MODE_FLAG_SAFETY_ARMED
                                 | apm::MavModeFlag::MAV_MODE_FLAG_CUSTOM_MODE_ENABLED
                         } else {
@@ -1751,7 +2273,7 @@ mod tests {
                             mavtype: apm::MavType::MAV_TYPE_QUADROTOR,
                             autopilot: apm::MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA,
                             base_mode,
-                            system_status: if armed {
+                            system_status: if in_air {
                                 apm::MavState::MAV_STATE_ACTIVE
                             } else {
                                 apm::MavState::MAV_STATE_STANDBY
@@ -1781,7 +2303,7 @@ mod tests {
                                 lat: 404_167_750, // 40.416775 * 1e7
                                 lon: -37_037_920, // -3.703792 * 1e7
                                 alt: 65_000,      // 65 m MSL
-                                relative_alt: if armed { 12_345 } else { 0 },
+                                relative_alt: if in_air { 12_345 } else { 0 },
                                 vx: 150,     // 1.5 m/s este
                                 vy: -50,     // -0.5 m/s norte
                                 vz: -100,    // -1.0 m/s (NED: subiendo)
@@ -1829,8 +2351,8 @@ mod tests {
                                 dst,
                                 &received,
                                 reply_ack,
-                                &mut mission_expected,
-                                &mut mission_received,
+                                (&mut mission_expected, &mut mission_received),
+                                (&motors, &airborne),
                             );
                         }
                         std::thread::sleep(Duration::from_millis(50));
@@ -1839,6 +2361,7 @@ mod tests {
                 .unwrap();
             Self {
                 shutdown,
+                pause,
                 observed,
                 handle: Some(handle),
                 port,
@@ -1863,16 +2386,33 @@ mod tests {
         }
     }
 
+    fn known_cmd(raw: u16) -> Option<apm::MavCmd> {
+        Some(match raw {
+            20 => apm::MavCmd::MAV_CMD_NAV_RETURN_TO_LAUNCH,
+            21 => apm::MavCmd::MAV_CMD_NAV_LAND,
+            22 => apm::MavCmd::MAV_CMD_NAV_TAKEOFF,
+            176 => apm::MavCmd::MAV_CMD_DO_SET_MODE,
+            300 => apm::MavCmd::MAV_CMD_MISSION_START,
+            400 => apm::MavCmd::MAV_CMD_COMPONENT_ARM_DISARM,
+            511 => apm::MavCmd::MAV_CMD_SET_MESSAGE_INTERVAL,
+            512 => apm::MavCmd::MAV_CMD_REQUEST_MESSAGE,
+            _ => return None,
+        })
+    }
+
     /// Parsea COMMAND_LONG / MISSION_COUNT / MISSION_ITEM_INT de un datagrama v2.
+    /// `DO_SET_MODE`, `MISSION_START` y `RC_CHANNELS_OVERRIDE` se rechazan.
     fn parse_and_ack(
         frame: &[u8],
         socket: &UdpSocket,
         dst: std::net::SocketAddr,
         observed: &Observed,
         reply_ack: bool,
-        mission_expected: &mut u16,
-        mission_received: &mut u16,
+        mission: (&mut u16, &mut u16),
+        craft: (&AtomicBool, &AtomicBool),
     ) {
+        let (mission_expected, mission_received) = mission;
+        let (motors, airborne) = craft;
         if !reply_ack || frame.len() < 12 || frame[0] != 0xFD {
             return;
         }
@@ -1882,6 +2422,7 @@ mod tests {
             sequence: 0,
         };
         let msgid = u32::from_le_bytes([frame[7], frame[8], frame[9], 0]);
+        observed.ids.lock().unwrap().push(msgid);
         let p = &frame[10..];
         match msgid {
             0 => {
@@ -1889,21 +2430,67 @@ mod tests {
             }
             69 => {
                 observed.manual.fetch_add(1, Ordering::SeqCst);
+                if p.len() >= 8 {
+                    let x = i16::from_le_bytes([p[0], p[1]]);
+                    let y = i16::from_le_bytes([p[2], p[3]]);
+                    let r = i16::from_le_bytes([p[6], p[7]]);
+                    if x != 0 || y != 0 || r != 0 {
+                        observed.nonneutral.fetch_add(1, Ordering::SeqCst);
+                    }
+                }
             }
-            76 if frame.len() >= 43 => {
+            70 => {
+                observed.forbidden.fetch_add(1, Ordering::SeqCst);
+            }
+            76 if p.len() >= 30 => {
                 observed.commands.fetch_add(1, Ordering::SeqCst);
+                let param1 = f32::from_le_bytes([p[0], p[1], p[2], p[3]]);
+                let param2 = f32::from_le_bytes([p[4], p[5], p[6], p[7]]);
                 let cmd_raw = u16::from_le_bytes([p[28], p[29]]);
-                if cmd_raw == 400 && p[4..8] != [0; 4] {
+                let Some(cmd) = known_cmd(cmd_raw) else {
+                    observed.forbidden.fetch_add(1, Ordering::SeqCst);
+                    return;
+                };
+                let forbidden = matches!(
+                    cmd,
+                    apm::MavCmd::MAV_CMD_DO_SET_MODE | apm::MavCmd::MAV_CMD_MISSION_START
+                );
+                let forced = cmd == apm::MavCmd::MAV_CMD_COMPONENT_ARM_DISARM
+                    && (param2 != 0.0 || param2.to_bits() == FORCE_ARM_MAGIC.to_bits());
+                if forbidden {
+                    observed.forbidden.fetch_add(1, Ordering::SeqCst);
+                }
+                if forced {
                     observed.forced.store(true, Ordering::SeqCst);
                 }
-                let cmd = if cmd_raw == 400 {
-                    apm::MavCmd::MAV_CMD_COMPONENT_ARM_DISARM
+                let result = if forbidden || forced {
+                    apm::MavResult::MAV_RESULT_DENIED
                 } else {
-                    apm::MavCmd::MAV_CMD_NAV_LAND
+                    match cmd {
+                        apm::MavCmd::MAV_CMD_COMPONENT_ARM_DISARM if param1 >= 0.5 => {
+                            motors.store(true, Ordering::SeqCst);
+                            observed.arms.fetch_add(1, Ordering::SeqCst);
+                        }
+                        apm::MavCmd::MAV_CMD_COMPONENT_ARM_DISARM => {
+                            motors.store(false, Ordering::SeqCst);
+                            airborne.store(false, Ordering::SeqCst);
+                        }
+                        apm::MavCmd::MAV_CMD_NAV_TAKEOFF => {
+                            if motors.load(Ordering::SeqCst) {
+                                airborne.store(true, Ordering::SeqCst);
+                            }
+                            observed.takeoffs.fetch_add(1, Ordering::SeqCst);
+                        }
+                        apm::MavCmd::MAV_CMD_NAV_LAND => {
+                            airborne.store(false, Ordering::SeqCst);
+                        }
+                        _ => {}
+                    }
+                    apm::MavResult::MAV_RESULT_ACCEPTED
                 };
                 let ack = apm::MavMessage::COMMAND_ACK(apm::COMMAND_ACK_DATA {
                     command: cmd,
-                    result: apm::MavResult::MAV_RESULT_ACCEPTED,
+                    result,
                 });
                 send_raw(socket, dst, &header, &ack);
             }
@@ -2201,5 +2788,592 @@ mod tests {
             s.pending.lock().unwrap().front(),
             Some((_, Command::Land))
         ));
+    }
+
+    fn gate_open() -> ControlGate {
+        ControlGate {
+            dry: false,
+            neutral_open: true,
+        }
+    }
+
+    fn live_peer(addr: SocketAddr) -> (Peer, TeleState) {
+        let peer = Peer {
+            addr,
+            system: 1,
+            component: AUTOPILOT_COMPONENT,
+        };
+        let now = Instant::now();
+        let mut tele = TeleState {
+            peer: Some(peer),
+            ..Default::default()
+        };
+        ingest(&mut tele, &heartbeat(), now);
+        ingest(
+            &mut tele,
+            &apm::MavMessage::GLOBAL_POSITION_INT(Default::default()),
+            now,
+        );
+        (peer, tele)
+    }
+
+    fn allowed_samples(peer: Peer) -> Vec<apm::MavMessage> {
+        let zeros = [0u8; 16];
+        vec![
+            gcs_heartbeat(),
+            apm::MavMessage::PARAM_REQUEST_READ(apm::PARAM_REQUEST_READ_DATA {
+                target_system: peer.system,
+                target_component: peer.component,
+                param_id: zeros.into(),
+                param_index: -1,
+            }),
+            apm::MavMessage::PARAM_REQUEST_LIST(apm::PARAM_REQUEST_LIST_DATA {
+                target_system: peer.system,
+                target_component: peer.component,
+            }),
+            apm::MavMessage::MISSION_COUNT(apm::MISSION_COUNT_DATA {
+                count: 1,
+                target_system: peer.system,
+                target_component: peer.component,
+            }),
+            apm::MavMessage::MANUAL_CONTROL(neutral_manual(peer)),
+            apm::MavMessage::MISSION_ITEM_INT(apm::MISSION_ITEM_INT_DATA {
+                param1: 0.0,
+                param2: 0.0,
+                param3: 0.0,
+                param4: 0.0,
+                x: 0,
+                y: 0,
+                z: 2.0,
+                seq: 0,
+                command: apm::MavCmd::MAV_CMD_NAV_WAYPOINT,
+                target_system: peer.system,
+                target_component: peer.component,
+                frame: apm::MavFrame::MAV_FRAME_GLOBAL_RELATIVE_ALT,
+                current: 0,
+                autocontinue: 1,
+            }),
+            arm_command(peer, true),
+            command_long(
+                peer,
+                apm::MavCmd::MAV_CMD_NAV_TAKEOFF,
+                0.0,
+                0.0,
+                f32::NAN,
+                2.0,
+            ),
+            command_long(peer, apm::MavCmd::MAV_CMD_NAV_LAND, 0.0, 0.0, f32::NAN, 0.0),
+            command_long(
+                peer,
+                apm::MavCmd::MAV_CMD_NAV_RETURN_TO_LAUNCH,
+                0.0,
+                0.0,
+                f32::NAN,
+                0.0,
+            ),
+            command_long(
+                peer,
+                apm::MavCmd::MAV_CMD_SET_MESSAGE_INTERVAL,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+            ),
+            command_long(
+                peer,
+                apm::MavCmd::MAV_CMD_REQUEST_MESSAGE,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+            ),
+        ]
+    }
+
+    #[allow(deprecated)]
+    #[test]
+    fn outbound_whitelist_matches_ids_and_rejects_unexpected_commands() {
+        let sock = socket();
+        let mut wire = Wire::open("udpin:127.0.0.1:0").unwrap();
+        let peer = Peer {
+            addr: sock.local_addr().unwrap(),
+            system: 1,
+            component: 1,
+        };
+        let samples = allowed_samples(peer);
+        let mut ids: Vec<u32> = samples
+            .iter()
+            .map(|msg| outbound_allowed(msg).unwrap())
+            .collect();
+        for msg in &samples {
+            wire.send(peer, msg).unwrap();
+        }
+        ids.sort_unstable();
+        ids.dedup();
+        let mut expected = OUTBOUND_IDS.to_vec();
+        expected.sort_unstable();
+        assert_eq!(
+            ids, expected,
+            "los IDs salientes tienen que ser exactamente la lista blanca"
+        );
+        assert_eq!(wire.tx as usize, samples.len());
+        let sent = wire.tx;
+
+        let rejected = [
+            command_long(peer, apm::MavCmd::MAV_CMD_DO_SET_MODE, 1.0, 0.0, 0.0, 0.0),
+            command_long(peer, apm::MavCmd::MAV_CMD_MISSION_START, 0.0, 0.0, 0.0, 0.0),
+            command_long(
+                peer,
+                apm::MavCmd::MAV_CMD_COMPONENT_ARM_DISARM,
+                1.0,
+                FORCE_ARM_MAGIC,
+                0.0,
+                0.0,
+            ),
+            apm::MavMessage::RC_CHANNELS_OVERRIDE(Default::default()),
+            apm::MavMessage::SET_MODE(apm::SET_MODE_DATA {
+                target_system: peer.system,
+                base_mode: apm::MavModeFlag::empty(),
+                custom_mode: 4,
+            }),
+        ];
+        for msg in &rejected {
+            assert!(outbound_allowed(msg).is_err(), "{}", msg.message_name());
+            assert!(wire.send(peer, msg).is_err(), "{}", msg.message_name());
+        }
+        assert_eq!(wire.tx, sent);
+        assert_eq!(wire.rejected as usize, rejected.len());
+        assert_eq!(dronebridge_preset("10.0.0.8"), "udpout:10.0.0.8:14550");
+        assert!(Wire::open("serial:/dev/ttyUSB0").is_err());
+        assert!(Wire::open("serial:COM3").is_err());
+    }
+
+    #[test]
+    fn neutral_hold_is_a_quarter_second_and_a_deflection_restarts_it() {
+        let mut open = false;
+        let mut since = None;
+        let t0 = Instant::now();
+        assert!(!update_neutral_gate(
+            &mut open,
+            &mut since,
+            [0.8, 0.0, 0.0, 0.0],
+            t0
+        ));
+        assert!(!update_neutral_gate(&mut open, &mut since, [0.0; 4], t0));
+        assert!(!update_neutral_gate(
+            &mut open,
+            &mut since,
+            [0.0; 4],
+            t0 + Duration::from_millis(249)
+        ));
+        assert!(update_neutral_gate(
+            &mut open,
+            &mut since,
+            [0.0; 4],
+            t0 + Duration::from_millis(250)
+        ));
+
+        open = false;
+        since = None;
+        assert!(!update_neutral_gate(&mut open, &mut since, [0.0; 4], t0));
+        assert!(!update_neutral_gate(
+            &mut open,
+            &mut since,
+            [0.9, 0.0, 0.0, 0.0],
+            t0 + Duration::from_millis(200)
+        ));
+        assert!(!update_neutral_gate(
+            &mut open,
+            &mut since,
+            [0.0; 4],
+            t0 + Duration::from_millis(500)
+        ));
+        assert!(update_neutral_gate(
+            &mut open,
+            &mut since,
+            [0.0; 4],
+            t0 + Duration::from_millis(750)
+        ));
+        assert!(!confirms_armed("Disarmed by safety"));
+        assert!(confirms_armed("ARMED"));
+        assert!(confirms_airborne("Takeoff started"));
+    }
+
+    #[test]
+    fn dronebridge_heartbeat_does_not_open_control_and_ack_is_component_1() {
+        let mut wire = Wire::open("udpin:127.0.0.1:0").unwrap();
+        let remote = socket();
+        let mut tele = TeleState::default();
+        let bridge = apm::MavMessage::HEARTBEAT(apm::HEARTBEAT_DATA {
+            custom_mode: 0,
+            mavtype: apm::MavType::MAV_TYPE_ONBOARD_CONTROLLER,
+            autopilot: apm::MavAutopilot::MAV_AUTOPILOT_INVALID,
+            base_mode: apm::MavModeFlag::empty(),
+            system_status: apm::MavState::MAV_STATE_ACTIVE,
+            mavlink_version: 3,
+        });
+        let now = Instant::now();
+        let deliver = |wire: &mut Wire,
+                       tele: &mut TeleState,
+                       header: mavlink::MavHeader,
+                       msg: &apm::MavMessage| {
+            let mut frame = Vec::new();
+            mavlink::write_v2_msg(&mut frame, header, msg).unwrap();
+            wire.datagram(
+                tele,
+                remote.local_addr().unwrap(),
+                &frame,
+                now,
+                |_, _, _| {},
+            );
+        };
+        deliver(
+            &mut wire,
+            &mut tele,
+            header(1, DRONEBRIDGE_COMPONENT),
+            &bridge,
+        );
+        deliver(
+            &mut wire,
+            &mut tele,
+            header(1, DRONEBRIDGE_COMPONENT),
+            &apm::MavMessage::GLOBAL_POSITION_INT(Default::default()),
+        );
+        assert!(tele.bridge_at.is_some());
+        assert!(tele.peer.is_none() && !tele.live(now) && tele.to_osd(now).is_none());
+        deliver(
+            &mut wire,
+            &mut tele,
+            header(1, AUTOPILOT_COMPONENT),
+            &heartbeat(),
+        );
+        assert_eq!(tele.peer.unwrap().component, AUTOPILOT_COMPONENT);
+        assert!(tele.live(now));
+        let before = wire.rx;
+        let ack = apm::MavMessage::COMMAND_ACK(apm::COMMAND_ACK_DATA {
+            command: apm::MavCmd::MAV_CMD_COMPONENT_ARM_DISARM,
+            result: apm::MavResult::MAV_RESULT_ACCEPTED,
+        });
+        deliver(&mut wire, &mut tele, header(1, DRONEBRIDGE_COMPONENT), &ack);
+        assert_eq!(wire.rx, before);
+        assert!(tele.ack_component.is_none());
+        deliver(&mut wire, &mut tele, header(1, AUTOPILOT_COMPONENT), &ack);
+        assert_eq!(wire.rx, before + 1);
+        assert_eq!(tele.ack_component, Some(AUTOPILOT_COMPONENT));
+        assert!(!command_ack_trusted(true, DRONEBRIDGE_COMPONENT, Some(1)));
+        assert!(command_ack_trusted(true, AUTOPILOT_COMPONENT, Some(1)));
+    }
+
+    fn ack_msg(command: apm::MavCmd, result: apm::MavResult) -> apm::MavMessage {
+        apm::MavMessage::COMMAND_ACK(apm::COMMAND_ACK_DATA { command, result })
+    }
+
+    #[test]
+    fn takeoff_waits_for_state_after_accept_and_never_force_arms() {
+        let log = test_log("takeoff-state");
+        let sock = socket();
+        let mut wire = Wire::open("udpin:127.0.0.1:0").unwrap();
+        let (_peer, mut tele) = live_peer(sock.local_addr().unwrap());
+        let mut op =
+            Transaction::begin(Command::Takeoff, &mut wire, &mut tele, gate_open(), &log).unwrap();
+        let apm::MavMessage::COMMAND_LONG(arm) = read_message(&sock) else {
+            panic!("arm");
+        };
+        assert_eq!(arm.command, apm::MavCmd::MAV_CMD_COMPONENT_ARM_DISARM);
+        assert_eq!(arm.param1, 1.0);
+        assert_eq!(arm.param2, 0.0);
+        assert_ne!(arm.param2, FORCE_ARM_MAGIC);
+        assert_eq!(arm.target_component, AUTOPILOT_COMPONENT);
+        let accepted = apm::MavResult::MAV_RESULT_ACCEPTED;
+        assert!(!op.poll(
+            &mut wire,
+            &mut tele,
+            Some(&ack_msg(apm::MavCmd::MAV_CMD_NAV_LAND, accepted)),
+            &log
+        ));
+        assert!(!op.poll(
+            &mut wire,
+            &mut tele,
+            Some(&ack_msg(apm::MavCmd::MAV_CMD_DO_SET_MODE, accepted)),
+            &log
+        ));
+        tele.bridge_at = Some(Instant::now());
+        tele.ack_component = Some(DRONEBRIDGE_COMPONENT);
+        assert!(!op.poll(
+            &mut wire,
+            &mut tele,
+            Some(&ack_msg(
+                apm::MavCmd::MAV_CMD_COMPONENT_ARM_DISARM,
+                accepted
+            )),
+            &log
+        ));
+        tele.ack_component = Some(AUTOPILOT_COMPONENT);
+        assert!(!op.poll(
+            &mut wire,
+            &mut tele,
+            Some(&ack_msg(
+                apm::MavCmd::MAV_CMD_COMPONENT_ARM_DISARM,
+                accepted
+            )),
+            &log
+        ));
+        assert!(
+            tele.ack.is_none(),
+            "ACCEPTED del armado no completa el despegue"
+        );
+        sock.set_read_timeout(Some(Duration::from_millis(150)))
+            .unwrap();
+        let mut buf = [0u8; 64];
+        assert!(
+            sock.recv(&mut buf).is_err(),
+            "sin NAV_TAKEOFF antes del estado armado"
+        );
+        sock.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        tele.statustext = Some(("Disarmed".into(), Instant::now()));
+        assert!(!op.poll(&mut wire, &mut tele, None, &log));
+        tele.statustext = Some(("ARMED".into(), Instant::now()));
+        assert!(!op.poll(&mut wire, &mut tele, None, &log));
+        let apm::MavMessage::COMMAND_LONG(takeoff) = read_message(&sock) else {
+            panic!("takeoff");
+        };
+        assert_eq!(takeoff.command, apm::MavCmd::MAV_CMD_NAV_TAKEOFF);
+        assert_eq!(takeoff.param2, 0.0);
+        assert_eq!(takeoff.param7, TAKEOFF_ALT_M);
+        assert!(!op.poll(
+            &mut wire,
+            &mut tele,
+            Some(&ack_msg(apm::MavCmd::MAV_CMD_NAV_TAKEOFF, accepted)),
+            &log
+        ));
+        assert!(
+            tele.ack.is_none(),
+            "ACCEPTED del despegue no es estar en el aire"
+        );
+        assert!(!op.poll(&mut wire, &mut tele, None, &log));
+        assert!(tele.ack.is_none());
+        let now = Instant::now();
+        ingest(
+            &mut tele,
+            &apm::MavMessage::GLOBAL_POSITION_INT(apm::GLOBAL_POSITION_INT_DATA {
+                relative_alt: 3_000,
+                ..Default::default()
+            }),
+            now,
+        );
+        tele.statustext = Some(("Takeoff".into(), now));
+        assert!(op.poll(&mut wire, &mut tele, None, &log));
+        assert_eq!(tele.ack.unwrap().0, apm::MavCmd::MAV_CMD_NAV_TAKEOFF);
+    }
+
+    #[test]
+    fn late_ack_does_not_complete_takeoff() {
+        let log = test_log("late-ack");
+        let sock = socket();
+        let mut wire = Wire::open("udpin:127.0.0.1:0").unwrap();
+        let (_peer, mut tele) = live_peer(sock.local_addr().unwrap());
+        let mut op =
+            Transaction::begin(Command::Takeoff, &mut wire, &mut tele, gate_open(), &log).unwrap();
+        let _ = read_message(&sock);
+        let sent = wire.tx;
+        if let Transaction::Takeoff { deadline, .. } = &mut op {
+            *deadline = Instant::now();
+        }
+        assert!(op.poll(
+            &mut wire,
+            &mut tele,
+            Some(&ack_msg(
+                apm::MavCmd::MAV_CMD_COMPONENT_ARM_DISARM,
+                apm::MavResult::MAV_RESULT_ACCEPTED
+            )),
+            &log
+        ));
+        assert!(tele.ack.is_none());
+        assert_eq!(wire.tx, sent);
+    }
+
+    #[test]
+    fn mock_rejects_mode_mission_start_and_rc_override() {
+        let sock = socket();
+        sock.set_read_timeout(Some(Duration::from_millis(200)))
+            .unwrap();
+        let peer = Peer {
+            addr: sock.local_addr().unwrap(),
+            system: 1,
+            component: 1,
+        };
+        let observed = Observed::default();
+        let motors = AtomicBool::new(false);
+        let airborne = AtomicBool::new(false);
+        let mut expected = 0u16;
+        let mut received = 0u16;
+        let mut feed = |msg: &apm::MavMessage| {
+            let mut frame = Vec::new();
+            mavlink::write_v2_msg(&mut frame, header(255, 190), msg).unwrap();
+            parse_and_ack(
+                &frame,
+                &sock,
+                sock.local_addr().unwrap(),
+                &observed,
+                true,
+                (&mut expected, &mut received),
+                (&motors, &airborne),
+            );
+        };
+        feed(&command_long(
+            peer,
+            apm::MavCmd::MAV_CMD_DO_SET_MODE,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+        ));
+        let apm::MavMessage::COMMAND_ACK(denied) = read_message(&sock) else {
+            panic!("ack");
+        };
+        assert_eq!(denied.command, apm::MavCmd::MAV_CMD_DO_SET_MODE);
+        assert_eq!(denied.result, apm::MavResult::MAV_RESULT_DENIED);
+        feed(&command_long(
+            peer,
+            apm::MavCmd::MAV_CMD_MISSION_START,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+        ));
+        let apm::MavMessage::COMMAND_ACK(denied) = read_message(&sock) else {
+            panic!("ack");
+        };
+        assert_eq!(denied.command, apm::MavCmd::MAV_CMD_MISSION_START);
+        assert_ne!(denied.command, apm::MavCmd::MAV_CMD_NAV_LAND);
+        feed(&apm::MavMessage::RC_CHANNELS_OVERRIDE(Default::default()));
+        let mut buf = [0u8; 32];
+        assert!(sock.recv(&mut buf).is_err());
+        feed(&command_long(
+            peer,
+            apm::MavCmd::MAV_CMD_COMPONENT_ARM_DISARM,
+            1.0,
+            FORCE_ARM_MAGIC,
+            0.0,
+            0.0,
+        ));
+        assert!(observed.forced.load(Ordering::SeqCst));
+        assert!(!motors.load(Ordering::SeqCst));
+        assert!(observed.forbidden.load(Ordering::SeqCst) >= 3);
+        assert!(!airborne.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn deflected_sticks_send_nothing_until_neutral_and_never_arm_alone() {
+        let vehicle = MockVehicle::spawn_with(true, false);
+        let mut cfg = test_cfg("neutral-sticks");
+        cfg.settings.input_source = InputSource::Keyboard;
+        let mut session = MavlinkSession::new(vehicle.endpoint(), cfg);
+        let axes = Arc::new(Mutex::new([0.9, 0.0, 0.0, 0.0, 0.0]));
+        let stop_keys = Arc::new(AtomicBool::new(false));
+        let axes2 = axes.clone();
+        let stop2 = stop_keys.clone();
+        let shared = session.shared.clone();
+        let keys = std::thread::spawn(move || {
+            while !stop2.load(Ordering::SeqCst) {
+                shared.keyboard.set(*axes2.lock().unwrap());
+                std::thread::sleep(Duration::from_millis(30));
+            }
+        });
+        session.start();
+        let deadline = Instant::now() + Duration::from_secs(4);
+        while session.snapshot().stage != Stage::Live && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(vehicle.observed.manual.load(Ordering::SeqCst), 0);
+        assert_eq!(vehicle.observed.commands.load(Ordering::SeqCst), 0);
+        assert_eq!(vehicle.observed.arms.load(Ordering::SeqCst), 0);
+        *axes.lock().unwrap() = [0.0; 5];
+        let opened = Instant::now() + Duration::from_secs(2);
+        while vehicle.observed.manual.load(Ordering::SeqCst) == 0 && Instant::now() < opened {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(vehicle.observed.manual.load(Ordering::SeqCst) > 0);
+        assert_eq!(vehicle.observed.nonneutral.load(Ordering::SeqCst), 0);
+        assert_eq!(vehicle.observed.arms.load(Ordering::SeqCst), 0);
+        assert_eq!(vehicle.observed.takeoffs.load(Ordering::SeqCst), 0);
+        assert_eq!(vehicle.observed.forbidden.load(Ordering::SeqCst), 0);
+        let ids = vehicle.observed.ids.lock().unwrap().clone();
+        assert!(ids.iter().all(|id| OUTBOUND_IDS.contains(id)));
+        assert!(!ids.contains(&70));
+        stop_keys.store(true, Ordering::SeqCst);
+        keys.join().unwrap();
+        session.stop();
+    }
+
+    #[test]
+    fn link_loss_latches_safe_and_sends_nothing_else() {
+        let vehicle = MockVehicle::spawn_with(true, false);
+        let mut session = MavlinkSession::new(vehicle.endpoint(), test_cfg("link-loss"));
+        session.start();
+        let deadline = Instant::now() + Duration::from_secs(4);
+        while vehicle.observed.manual.load(Ordering::SeqCst) == 0 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(vehicle.observed.manual.load(Ordering::SeqCst) > 0);
+        vehicle.pause.store(true, Ordering::SeqCst);
+        let lost = Instant::now() + Duration::from_secs(6);
+        while !session.snapshot().dry && Instant::now() < lost {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let snap = session.snapshot();
+        assert!(snap.dry, "la pérdida de heartbeat vuelve a SEGURO");
+        assert!(snap.authority.is_none());
+        let manual = vehicle.observed.manual.load(Ordering::SeqCst);
+        let commands = vehicle.observed.commands.load(Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(400));
+        assert_eq!(vehicle.observed.manual.load(Ordering::SeqCst), manual);
+        assert_eq!(vehicle.observed.commands.load(Ordering::SeqCst), commands);
+        assert_eq!(vehicle.observed.arms.load(Ordering::SeqCst), 0);
+        assert_eq!(vehicle.observed.takeoffs.load(Ordering::SeqCst), 0);
+        assert_eq!(vehicle.observed.nonneutral.load(Ordering::SeqCst), 0);
+        session.stop();
+    }
+
+    #[test]
+    fn request_takeoff_arms_then_nav_takeoff_without_force() {
+        let vehicle = MockVehicle::spawn_with(true, false);
+        let mut session = MavlinkSession::new(vehicle.endpoint(), test_cfg("nav-takeoff"));
+        session.start();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let snap = session.snapshot();
+            if snap.stage == Stage::Live
+                && snap.osd.is_some()
+                && snap.batt.is_some()
+                && !snap.awaiting_neutral
+                && !snap.serial_hex.is_empty()
+                && snap.authority.is_some()
+            {
+                break;
+            }
+            assert!(Instant::now() < deadline, "sin telemetría para despegar");
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        assert!(
+            session.request_takeoff(),
+            "{}",
+            session.snapshot().takeoff_refusal
+        );
+        let deadline = Instant::now() + Duration::from_secs(6);
+        while vehicle.observed.takeoffs.load(Ordering::SeqCst) == 0 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        assert!(vehicle.observed.arms.load(Ordering::SeqCst) >= 1);
+        assert!(vehicle.observed.takeoffs.load(Ordering::SeqCst) >= 1);
+        assert!(!vehicle.observed.forced.load(Ordering::SeqCst));
+        assert_eq!(vehicle.observed.forbidden.load(Ordering::SeqCst), 0);
+        let done = Instant::now() + Duration::from_secs(3);
+        while session.snapshot().fc_ack.is_none() && Instant::now() < done {
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        assert_eq!(session.snapshot().fc_ack.map(|ack| ack.0), Some(0));
+        session.stop();
     }
 }
