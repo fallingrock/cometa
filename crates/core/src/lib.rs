@@ -63,6 +63,7 @@ pub mod telemetry;
 pub mod transfer;
 pub mod update;
 pub mod video;
+pub mod weather;
 pub mod wifi;
 #[cfg(windows)]
 pub mod winrt_ble;

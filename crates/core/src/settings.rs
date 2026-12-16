@@ -108,6 +108,10 @@ pub struct Settings {
     pub enaire_aero: bool,
     pub enaire_urbano: bool,
     pub enaire_infra: bool,
+    /// METEOROLOGÍA (opt-in): consulta Open-Meteo. Apagado por defecto.
+    pub weather_enabled: bool,
+    /// METEOROLOGÍA: segundo interruptor de bloqueo de despegue con viento en límite.
+    pub weather_block_takeoff: bool,
     /// 2: ganancia 60 % + expo 20 % por defecto (antes 35 % sin expo).
     pub settings_v: u8,
 }
@@ -247,6 +251,8 @@ impl Default for Settings {
             enaire_aero: true,
             enaire_urbano: true,
             enaire_infra: true,
+            weather_enabled: false,
+            weather_block_takeoff: false,
             settings_v: 2,
         }
     }
@@ -500,6 +506,8 @@ impl Settings {
         data.enaire_aero = getb("enaire_aero", true);
         data.enaire_urbano = getb("enaire_urbano", true);
         data.enaire_infra = getb("enaire_infra", true);
+        data.weather_enabled = getb("weather_enabled", false);
+        data.weather_block_takeoff = getb("weather_block_takeoff", false);
         data.settings_v = 2;
         data
     }
