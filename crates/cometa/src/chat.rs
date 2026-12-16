@@ -240,6 +240,36 @@ impl ChatState {
             .store(false, std::sync::atomic::Ordering::Relaxed);
     }
 
+    /// Añade la pregunta y una respuesta ya cerrada, sin abrir un stream.
+    pub fn push_exchange(&mut self, user: String, assistant: String) {
+        let user = user.trim().to_string();
+        let assistant = assistant.trim().to_string();
+        if user.is_empty() || assistant.is_empty() {
+            return;
+        }
+        self.push_line(ChatLine {
+            role: ChatRole::User,
+            text: user,
+        });
+        self.push_line(ChatLine {
+            role: ChatRole::Assistant,
+            text: assistant,
+        });
+        self.scroll_to_bottom = true;
+        self.last_error = None;
+    }
+
+    /// Quita del historial en RAM las líneas con más de tres decimales.
+    /// Se usa al pasar el asistente a un proveedor de red.
+    pub fn scrub_precise(&mut self) {
+        let before = self.history.len();
+        self.history
+            .retain(|line| !cometa_core::voice::has_precise_decimal(&line.text));
+        if self.history.len() != before {
+            cometa_core::logbuf::info("llm", "history_scrubbed reason=precise_decimal");
+        }
+    }
+
     /// Borra historial y error.
     pub fn clear(&mut self) {
         // Un stream en curso seguiría escribiendo: al vaciar el historial la
@@ -462,7 +492,7 @@ mod tests {
 
 #[cfg(test)]
 mod error_mark_tests {
-    use super::ERROR_MARK;
+    use super::*;
 
     /// El marcador de error no puede aparecer en una respuesta normal: si
     /// fuera un prefijo legible, un modelo que empiece por esa palabra vería su
@@ -473,6 +503,22 @@ mod error_mark_tests {
         assert!(!ERROR_MARK.is_whitespace());
         // Un texto que empieza por «Aviso:» NO debe confundirse con un error.
         assert!(!"Aviso: el dron está en Atti".starts_with(ERROR_MARK));
+    }
+
+    #[test]
+    fn clear_and_network_scrub_drop_precise_history() {
+        let mut st = ChatState::default();
+        st.push_exchange("tiempo".into(), "El viento está en calma.".into());
+        st.push_exchange("pos".into(), "punto 40.12345, -3.1".into());
+        assert_eq!(st.history.len(), 4);
+        st.scrub_precise();
+        assert!(st
+            .history
+            .iter()
+            .all(|line| !cometa_core::voice::has_precise_decimal(&line.text)));
+        assert!(st.history.iter().any(|line| line.text.contains("calma")));
+        st.clear();
+        assert!(st.history.is_empty());
     }
 }
 

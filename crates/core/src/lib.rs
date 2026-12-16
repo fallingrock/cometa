@@ -65,6 +65,7 @@ pub mod traffic;
 pub mod transfer;
 pub mod update;
 pub mod video;
+pub mod voice;
 pub mod weather;
 pub mod wifi;
 #[cfg(windows)]

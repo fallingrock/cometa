@@ -11,6 +11,10 @@ default = ["ffmpeg"]
 ffmpeg = ["dep:ffmpeg-next"]
 # Banco de failsafes en seco (--firefight): motor real sin dron ni Wi-Fi.
 firefight = []
+# Voz local (F12). No es default: whisper.cpp se compila con cmake y no debe
+# entrar en `cargo test -p cometa-core --no-default-features`. Sin metal, cuda
+# ni vulkan: la build de CPU vale en Windows y en macOS.
+local-voice = ["dep:whisper-rs"]
 
 [dependencies]
 serde.workspace = true
@@ -51,6 +55,9 @@ packed_struct = { version = "0.10", default-features = false }
 # DRIVER BETAFLIGHT/MSP: USB serial del FC (VCP STM32, CP210x, CH34x…). Fuera de
 # Windows ya está disponible; en Windows compila también (nusb sigue solo ahí).
 serialport = { version = "4", default-features = false }
+# Transcripción local. Sin features de GPU: Metal solo sería seguro tras un
+# p95 medido y un job de CI aparte. CPU ggml basta para tierra y demo.
+whisper-rs = { version = "0.16.0", optional = true, default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 # Lector del HID de fabricante de la Legion (legion_hid.rs), solo Windows.

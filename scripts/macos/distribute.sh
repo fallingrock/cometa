@@ -62,9 +62,11 @@ FFmpeg-patches.txt lists the source patch applied during the build.
 See FFmpeg-build.txt for build flags and the source checksum.
 Cometa's scripts/macos/package.py adjusts install names before signing.
 NOTICE
-    for item in "$app"/Contents/Frameworks/*.dylib "$app/Contents/MacOS/ffmpeg" "$app"; do
+    for item in "$app"/Contents/Frameworks/*.dylib "$app/Contents/MacOS/ffmpeg"; do
         codesign --force --options runtime --timestamp --sign "$identity" "$item"
     done
+    codesign --force --options runtime --timestamp --sign "$identity" \
+        --entitlements "$work/source/scripts/macos/Entitlements.plist" "$app"
     check_app "$app"
     mkdir -p "$dest" "$work/Cometa.xcarchive/Products/Applications"
     mv "$app" "$work/Cometa.xcarchive/Products/Applications/"

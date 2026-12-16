@@ -55,6 +55,7 @@ mod report;
 mod single_instance;
 mod theme;
 mod traffic;
+mod voice;
 mod weather;
 mod widgets;
 

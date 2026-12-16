@@ -146,6 +146,7 @@ plist = {
     "NSBluetoothAlwaysUsageDescription": "Cometa uses Bluetooth to find and pair with a nearby drone when you connect.",
     "NSBluetoothPeripheralUsageDescription": "Cometa uses Bluetooth to pair with a nearby drone.",
     "NSCameraUsageDescription": "Cometa displays the camera or USB capture device that you select.",
+    "NSMicrophoneUsageDescription": "Cometa uses the microphone only while you hold F12 in the assistant, to transcribe a question on this Mac. Audio is not saved.",
     "NSLocalNetworkUsageDescription": "Cometa uses your local network to receive drone telemetry and video and communicate with the connected vehicle.",
 }
 (contents / "Info.plist").write_bytes(plistlib.dumps(plist))
@@ -155,6 +156,7 @@ plist = {
 ).write_text(""""NSBluetoothAlwaysUsageDescription" = "Cometa usa Bluetooth para buscar y emparejar el dron cuando eliges conectar.";
 "NSBluetoothPeripheralUsageDescription" = "Cometa usa Bluetooth para emparejar el dron.";
 "NSCameraUsageDescription" = "Cometa muestra el vídeo de la cámara o capturadora USB que elijas.";
+"NSMicrophoneUsageDescription" = "Cometa usa el micrófono solo mientras mantienes F12 en el asistente, para transcribir una pregunta en este Mac. El audio no se guarda.";
 "NSLocalNetworkUsageDescription" = "Cometa usa la red local para comunicarse con el dron y recibir vídeo y telemetría.";
 """)
 (res / "en.lproj").mkdir()
@@ -180,7 +182,18 @@ for n in [16, 32, 128, 256, 512]:
 cmd("iconutil", "-c", "icns", icons, "-o", res / "Cometa.icns")
 for f in [contents / "Info.plist", *res.glob("*.lproj/InfoPlist.strings")]:
     cmd("plutil", "-lint", f)
-sign(app)
+# Hardened runtime (distribute.sh) and this ad-hoc bundle both name audio
+# input. The app is not sandboxed; the usage string is what asks for the mic.
+cmd(
+    "codesign",
+    "--force",
+    "--sign",
+    "-",
+    "--timestamp=none",
+    "--entitlements",
+    repo / "scripts/macos/Entitlements.plist",
+    app,
+)
 cmd("codesign", "--verify", "--deep", "--strict", app)
 for f in [bin, helper, *fw.iterdir()]:
     for path in links(f):

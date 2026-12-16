@@ -3044,6 +3044,7 @@ fn settings_shortcuts(app: &mut CometaApp, ui: &mut Ui) {
                     ("F10", "Autopilot"),
                     ("Mayús + E", "Emisión"),
                     ("F11", "Pantalla completa"),
+                    ("F12", "Preguntar al asistente por voz (mantener)"),
                 ]
                 .as_slice(),
             ),
@@ -4460,6 +4461,9 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
         }
         if let Some(provider) = pick {
             if provider != s.llm_provider {
+                if provider.uses_network() && !s.llm_provider.uses_network() {
+                    app.chat.scrub_precise();
+                }
                 app.edit_settings(|st| {
                     st.llm_provider = provider;
                     st.llm_model.clear(); // modelo de otro proveedor no vale
@@ -4735,39 +4739,113 @@ pub fn list_flights(dir: &std::path::Path) -> Vec<FlightFile> {
     out
 }
 
+/// Aviso de voz, consentimiento y motivo si el vuelo real la tiene apagada.
+fn voice_bar(app: &mut CometaApp, ui: &mut Ui) {
+    if let Some(on) = widgets::switch(
+        ui,
+        "Voz local con F12",
+        "Mantén F12 en el asistente. El audio no se guarda y no controla el vuelo.",
+        app.settings.voice_enabled,
+    ) {
+        app.edit_settings(|st| st.voice_enabled = on);
+    }
+    ui.label(
+        egui::RichText::new(crate::i18n::t(
+            "Estás hablando con un asistente. No es control del vuelo ni una autorización.",
+        ))
+        .font(proportional(FONT_SMALL))
+        .color(MUT),
+    );
+    if app.maybe_flying() {
+        ui.label(
+            egui::RichText::new(crate::i18n::t(
+                "La voz está desactivada en vuelo. En tierra y en la demo sí puedes usarla.",
+            ))
+            .font(proportional(FONT_SMALL))
+            .color(AMB),
+        );
+        ui.label(
+            egui::RichText::new(crate::i18n::t(
+                "Para usarla en vuelo hace falta una medición de rendimiento en la Legion. Todavía no está hecha.",
+            ))
+            .font(proportional(FONT_SMALL))
+            .color(MUT),
+        );
+    }
+    let status = app.voice.status();
+    let line = crate::voice::status_text(status);
+    if !line.is_empty() {
+        ui.label(egui::RichText::new(line).font(head(FONT_CAPTION)).color(
+            if status == crate::voice::Status::Listening {
+                ACCENT
+            } else {
+                AMB
+            },
+        ));
+    }
+    if matches!(
+        status,
+        crate::voice::Status::NoModel | crate::voice::Status::BadModel
+    ) {
+        let path = cometa_core::voice::model_path(&app.settings.whisper_model);
+        ui.label(
+            egui::RichText::new(path.display().to_string())
+                .font(mono(FONT_SMALL))
+                .color(MUT),
+        );
+    }
+    if app.voice.holding() {
+        ui.label(
+            egui::RichText::new(crate::i18n::t("Suelta F12 para terminar. Esc cancela."))
+                .font(proportional(FONT_SMALL))
+                .color(TXT),
+        );
+    }
+}
+
 /// ASISTENTE: copiloto LLM (contexto de sesión + chat con streaming).
 /// Restrictivo: solo informa y explica; nunca toca el vuelo.
 fn assistant(app: &mut CometaApp, ui: &mut Ui) {
     heading(ui, "Asistente", "Consulta la sesión sin controlar el vuelo");
+    voice_bar(app, ui);
     let env = app.settings.llm_api_key_env.clone();
     if !crate::chat::ChatState::configured(app.settings.llm_provider, &env) {
-        panel(ui, |ui| settings_assistant(app, ui));
-        return;
+        ui.label(
+            egui::RichText::new(crate::i18n::t(
+                "Sin proveedor de lenguaje: F12 y el texto usan solo consultas locales.",
+            ))
+            .font(proportional(FONT_SMALL))
+            .color(MUT),
+        );
+        ui.collapsing(crate::i18n::t("Cambiar proveedor, clave o modelo"), |ui| {
+            settings_assistant(app, ui);
+        });
+    } else {
+        // Estado y privacidad en una sola línea: el piloto tiene que saber qué sale
+        // del equipo (la posición se redondea a ~100 m).
+        ui.label(
+            egui::RichText::new(crate::i18n::text(format!(
+                "{} · {} · {}",
+                app.settings.llm_provider.label(),
+                if app.settings.llm_model.is_empty() {
+                    "modelo sin configurar"
+                } else {
+                    &app.settings.llm_model
+                },
+                if app.settings.llm_provider.uses_network() {
+                    "envía telemetría, posición a ~100 m"
+                } else {
+                    "local, no sale nada"
+                }
+            )))
+            .font(head(FONT_CAPTION))
+            .color(TXT),
+        );
+        // Cambiar de proveedor o de modelo sin salir del chat.
+        ui.collapsing(crate::i18n::t("Cambiar proveedor, clave o modelo"), |ui| {
+            settings_assistant(app, ui);
+        });
     }
-    // Estado y privacidad en una sola línea: el piloto tiene que saber qué sale
-    // del equipo (la posición se redondea a ~100 m).
-    ui.label(
-        egui::RichText::new(crate::i18n::text(format!(
-            "{} · {} · {}",
-            app.settings.llm_provider.label(),
-            if app.settings.llm_model.is_empty() {
-                "modelo sin configurar"
-            } else {
-                &app.settings.llm_model
-            },
-            if app.settings.llm_provider.uses_network() {
-                "envía telemetría, posición a ~100 m"
-            } else {
-                "local, no sale nada"
-            }
-        )))
-        .font(head(FONT_CAPTION))
-        .color(TXT),
-    );
-    // Cambiar de proveedor o de modelo sin salir del chat.
-    ui.collapsing(crate::i18n::t("Cambiar proveedor, clave o modelo"), |ui| {
-        settings_assistant(app, ui);
-    });
     ui.add_space(space(1));
     // Historial + parcial de streaming.
     // Cuenta el margen del historial, el compositor y la fila de acciones.
@@ -4821,8 +4899,12 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
     // Entrada.
     ui.add_space(space(1));
     let busy = app.chat.streaming();
-    let no_model = app.settings.llm_model.trim().is_empty();
-    let can_send = !busy && !no_model && !app.chat.draft.trim().is_empty();
+    let no_model = app.settings.llm_model.trim().is_empty()
+        && crate::chat::ChatState::configured(
+            app.settings.llm_provider,
+            &app.settings.llm_api_key_env,
+        );
+    let can_send = !busy && !app.chat.draft.trim().is_empty();
     ui.horizontal(|ui| {
         let resp = widgets::text_field(
             ui,
@@ -4844,13 +4926,7 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
         .clicked()
             || (enter && (resp.has_focus() || resp.lost_focus()) && can_send)
         {
-            let prompt = app.build_assistant_system_prompt();
-            app.chat.send(
-                prompt,
-                app.settings.llm_provider,
-                &app.settings.llm_model,
-                &app.settings.llm_api_key_env,
-            );
+            app.submit_assistant();
         }
         // PARAR: sin él, un proveedor colgado no tenía salida.
         if busy
@@ -4886,6 +4962,7 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
         .clicked()
         {
             app.chat.clear();
+            app.voice.reset();
         }
         let (hint, color) = if no_model {
             (
@@ -5373,7 +5450,7 @@ mod tests {
         // Teclas físicas que la app atiende de verdad.
         // Las F1…F7 se documentan como rango («F1…F7»), no una por una.
         let reales = [
-            "T", "L", "F", "R", "P", "K", "H", "M", "F1…F7", "F11", "Tab", "↑ ↓", "←", "Esc",
+            "T", "L", "F", "R", "P", "K", "H", "M", "F1…F7", "F11", "F12", "Tab", "↑ ↓", "←", "Esc",
         ];
         for tecla in reales {
             assert!(

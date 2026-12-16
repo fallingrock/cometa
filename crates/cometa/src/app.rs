@@ -332,6 +332,8 @@ pub struct CometaApp {
     detect_frame: cometa_core::detect::FrameSlot,
     /// ASISTENTE: chat LLM (historial, borrador, streaming en curso).
     pub chat: crate::chat::ChatState,
+    /// Voz local F12. El audio no sale de este estado en RAM.
+    pub voice: crate::voice::VoiceUi,
     /// ASISTENTE (AJUSTES): modelos disponibles del proveedor, listados por
     /// GET /models en un hilo (refresco async, sin bloquear el frame).
     pub llm_models: crate::menu::LlmModelsState,
@@ -485,6 +487,60 @@ pub struct CometaApp {
     pending_ctx: Option<egui::Context>,
 }
 
+/// Fecha YYYY-MM-DD del fichero de vuelo más reciente, si el nombre la trae.
+/// El nombre completo no sale: puede no ser un dato que la voz deba repetir.
+fn latest_flight_day() -> (bool, Option<String>) {
+    let Ok(entries) = std::fs::read_dir(cred::flights_dir()) else {
+        return (false, None);
+    };
+    let mut best: Option<(std::time::SystemTime, Option<String>)> = None;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let keep = (name.starts_with("telemetria-") && name.ends_with(".csv"))
+            || name.starts_with("informe-")
+            || name.ends_with(".mp4");
+        if !keep {
+            continue;
+        }
+        let modified = entry
+            .metadata()
+            .ok()
+            .and_then(|meta| meta.modified().ok())
+            .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+        let replace = best.as_ref().is_none_or(|(when, _)| modified >= *when);
+        if replace {
+            best = Some((modified, calendar_day_in(&name)));
+        }
+    }
+    match best {
+        None => (false, None),
+        Some((_, day)) => (true, day),
+    }
+}
+
+fn calendar_day_in(name: &str) -> Option<String> {
+    let bytes = name.as_bytes();
+    if bytes.len() < 10 {
+        return None;
+    }
+    for i in 0..=bytes.len() - 10 {
+        let slice = &name[i..i + 10];
+        let raw = slice.as_bytes();
+        if raw[4] != b'-' || raw[7] != b'-' {
+            continue;
+        }
+        if !raw[..4].iter().all(u8::is_ascii_digit) {
+            continue;
+        }
+        let month: u8 = slice[5..7].parse().unwrap_or(0);
+        let day: u8 = slice[8..10].parse().unwrap_or(0);
+        if (1..=12).contains(&month) && (1..=31).contains(&day) {
+            return Some(slice.to_string());
+        }
+    }
+    None
+}
+
 #[derive(Debug, Clone, Copy)]
 enum AutoConnect {
     Ble,
@@ -619,6 +675,7 @@ impl CometaApp {
             encounter_saved: std::collections::HashMap::new(),
             detect_frame: Arc::new(Mutex::new(None)),
             chat: crate::chat::ChatState::default(),
+            voice: crate::voice::VoiceUi::default(),
             llm_models: crate::menu::LlmModelsState::default(),
             updater: {
                 let u = cometa_core::update::Updater::default();
@@ -3209,8 +3266,36 @@ impl CometaApp {
     fn handle_keys(&mut self, ctx: &egui::Context) {
         self.sample_keys(ctx);
         if !self.window_focused || ctx.input(|i| !i.focused) {
+            if self.voice.holding() {
+                self.voice.reset();
+            }
             self.key_axes = [0.; 5];
             return;
+        }
+        // F12 es push-to-talk solo en el asistente. Esc durante la captura
+        // se come aquí, antes de la pausa, el cierre o el diálogo de salida.
+        if crate::voice::assistant_surface(self) {
+            let path = cometa_core::voice::model_path(&self.settings.whisper_model);
+            let f12 = ctx.input(|i| i.key_down(egui::Key::F12));
+            let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+            let block = crate::voice::gates(self, true);
+            if self.voice.on_keys(f12, esc, block, &path) {
+                self.key_axes = [0.; 5];
+                return;
+            }
+        } else if self.voice.holding() {
+            self.voice.reset();
+        }
+        if let Some(done) = self.voice.take_text() {
+            match done {
+                Ok(text) => self.accept_transcript(text),
+                Err(status) => {
+                    let line = crate::voice::status_text(status);
+                    if !line.is_empty() {
+                        self.chat.last_error = Some(line.to_string());
+                    }
+                }
+            }
         }
         if self.send_diag.is_some() {
             self.key_axes = [0.0; 5];
@@ -3589,6 +3674,145 @@ impl CometaApp {
         det.set_detectors(detectors);
         det.preload();
         det.apply(self.settings.detect, self.settings.detect_conf);
+    }
+
+    pub(crate) fn voice_alert(&self) -> bool {
+        matches!(
+            self.alerts.recent(Instant::now()),
+            Some(
+                "Batería baja"
+                    | "Aviso de terreno"
+                    | "Sin respuesta del enlace"
+                    | "Enlace degradado"
+            )
+        )
+    }
+
+    /// Pregunta del asistente: primero las consultas locales; el proveedor solo
+    /// entra si no hay una herramienta de lectura. Una orden de vuelo no sale
+    /// de aquí.
+    pub(crate) fn submit_assistant(&mut self) {
+        let text = self.chat.draft.trim().to_string();
+        if text.is_empty() || self.chat.streaming() {
+            return;
+        }
+        if cometa_core::voice::has_precise_decimal(&text)
+            && self.settings.llm_provider.uses_network()
+        {
+            self.chat.draft.clear();
+            let line = crate::i18n::t(
+                "Esa pregunta lleva una cifra demasiado precisa para enviarla. Escríbela sin coordenadas.",
+            );
+            self.chat.push_exchange(text, line.to_string());
+            return;
+        }
+        let facts = self.voice_facts();
+        let turn = cometa_core::voice::interpret(&text, &facts);
+        let configured = crate::chat::ChatState::configured(
+            self.settings.llm_provider,
+            &self.settings.llm_api_key_env,
+        );
+        let has_model = !self.settings.llm_model.trim().is_empty();
+        if matches!(turn, cometa_core::voice::Turn::NoMatch) && configured && has_model {
+            let prompt = self.build_assistant_system_prompt();
+            self.chat.send(
+                prompt,
+                self.settings.llm_provider,
+                &self.settings.llm_model,
+                &self.settings.llm_api_key_env,
+            );
+            return;
+        }
+        if matches!(turn, cometa_core::voice::Turn::NoMatch) && configured {
+            self.chat.draft.clear();
+            let line = crate::i18n::t("Elige un modelo en «Cambiar proveedor, clave o modelo».");
+            self.chat.push_exchange(text, line.to_string());
+            return;
+        }
+        let spoken = crate::voice::reply_template(&turn);
+        self.chat.draft.clear();
+        self.chat.push_exchange(text, spoken.clone());
+        crate::voice::speak_template(&spoken);
+    }
+
+    pub(crate) fn accept_transcript(&mut self, text: String) {
+        let text = text.trim().to_string();
+        if text.is_empty() {
+            return;
+        }
+        self.chat.draft = text;
+        self.submit_assistant();
+    }
+
+    fn voice_facts(&mut self) -> cometa_core::voice::Facts {
+        let demo = self.demo.is_some();
+        let enaire = if !self.settings.enaire_show {
+            "off"
+        } else {
+            match crate::enaire::cabin_status(self).state.log_token() {
+                "review" => "review",
+                "published" => "published",
+                "incomplete" => "incomplete",
+                _ => "unchecked",
+            }
+        };
+        let now = chrono::Utc::now().timestamp();
+        let weather_state = self
+            .weather
+            .status(demo, self.settings.weather_enabled, now);
+        let (weather, wind_ms) = match weather_state {
+            cometa_core::weather::WeatherState::Off | cometa_core::weather::WeatherState::Demo => {
+                ("off", None)
+            }
+            cometa_core::weather::WeatherState::Fresh
+            | cometa_core::weather::WeatherState::Stale => {
+                if let Some(data) = self.weather.data.as_ref() {
+                    let assessed = cometa_core::weather::assess(data);
+                    let code = if assessed.limit {
+                        "limit"
+                    } else if assessed.warning {
+                        "advisory"
+                    } else {
+                        "calm"
+                    };
+                    let wind = assessed.mean_ms.round().clamp(0.0, 200.0) as u16;
+                    (code, Some(wind))
+                } else {
+                    ("nodata", None)
+                }
+            }
+            _ => ("nodata", None),
+        };
+        let (flight_saved, flight_day) = if demo {
+            (false, None)
+        } else {
+            latest_flight_day()
+        };
+        let provider = if self.settings.llm_provider == cometa_core::settings::LlmProvider::None {
+            "none"
+        } else if self.settings.llm_provider.uses_network() {
+            "network"
+        } else {
+            "local"
+        };
+        cometa_core::voice::Facts {
+            demo,
+            enaire: enaire.into(),
+            weather: weather.into(),
+            wind_ms,
+            adsb_off: demo || !self.settings.traffic_enabled,
+            adsb_count: if demo || !self.settings.traffic_enabled {
+                None
+            } else {
+                Some(self.traffic.snapshot.contacts.len().min(999) as u16)
+            },
+            flight_saved,
+            flight_day,
+            gain_pct: (self.settings.gain * 100.0).round().clamp(0.0, 100.0) as u8,
+            provider: provider.into(),
+            voice_on: self.settings.voice_enabled,
+            model_ready: self.voice.model_ready(),
+        }
     }
 
     /// System prompt del ASISTENTE: prompt restrictivo + snapshot de sesión,
@@ -7920,6 +8144,56 @@ pub(crate) mod interaction {
         assert_eq!(app.key_axes, [0.; 5]);
         key(&mut app, &ctx, Key::Escape);
         assert!(!app.menu_open && app.at_start() && app.confirm.is_none());
+    }
+
+    #[test]
+    fn f12_does_not_move_axes_or_open_a_flight_dialog() {
+        let (mut app, ctx) = isolated_app();
+        press(&mut app, &ctx, Key::F12, Modifiers::NONE);
+        assert_eq!(app.key_axes, [0.; 5]);
+        assert!(app.confirm.is_none());
+        assert!(!app.voice.holding());
+        app.menu_open = true;
+        app.menu_tab = Tab::Assistant;
+        app.settings.voice_enabled = true;
+        press(&mut app, &ctx, Key::F12, Modifiers::NONE);
+        assert_eq!(app.key_axes, [0.; 5]);
+        assert!(app.confirm.is_none());
+        assert!(!app.voice.holding());
+    }
+
+    #[test]
+    fn escape_during_voice_does_not_open_pause_or_close_the_assistant() {
+        let (mut app, ctx) = isolated_app();
+        app.menu_open = true;
+        app.menu_tab = Tab::Assistant;
+        app.settings.voice_enabled = true;
+        app.voice.test_hold();
+        key(&mut app, &ctx, Key::Escape);
+        assert!(app.menu_open);
+        assert!(!app.voice.holding());
+        assert!(app.confirm.is_none());
+        assert!(!app.demo_paused);
+    }
+
+    #[test]
+    fn a_spoken_command_never_arms_takeoff() {
+        let (mut app, _) = isolated_app();
+        app.chat.draft = "despega".into();
+        app.submit_assistant();
+        assert!(app.confirm.is_none());
+        assert_eq!(app.key_axes, [0.; 5]);
+        assert!(app
+            .chat
+            .history
+            .iter()
+            .any(|line| line.text.contains("Solo leo datos")));
+        app.chat.draft = "sí".into();
+        app.submit_assistant();
+        assert!(app.confirm.is_none());
+        app.chat.clear();
+        app.voice.reset();
+        assert!(app.chat.history.is_empty());
     }
 
     #[test]

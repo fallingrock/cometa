@@ -124,6 +124,11 @@ pub struct Settings {
     /// vuelo (enlace, batería, SEGURO, confirmaciones) no dependen de esto.
     /// `COMETA_REDUCED_MOTION=1` y la preferencia del sistema también lo activan.
     pub reduced_motion: bool,
+    /// Voz local del asistente. Apagada hasta que el piloto la active.
+    /// No guarda audio ni la ruta de una clave.
+    pub voice_enabled: bool,
+    /// Ruta opcional del modelo whisper. Vacía: la ruta por defecto bajo los datos.
+    pub whisper_model: String,
 }
 
 /// Fuente de mando elegida por el piloto. Nunca se cambia sola en vuelo.
@@ -268,6 +273,8 @@ impl Default for Settings {
             traffic_cloud: false,
             settings_v: 2,
             reduced_motion: false,
+            voice_enabled: false,
+            whisper_model: String::new(),
         }
     }
 }
@@ -369,6 +376,24 @@ fn traffic_url_kept(raw: &str) -> String {
     } else {
         url
     }
+}
+
+/// Una ruta de modelo no puede colar una clave. Si el texto parece un secreto, se tira.
+fn voice_path_kept(raw: &str) -> String {
+    let path = raw.trim();
+    if path.is_empty() || path.chars().count() > 300 {
+        return String::new();
+    }
+    let lower = path.to_ascii_lowercase();
+    if lower.contains("api_key")
+        || lower.contains("key=")
+        || lower.contains("token")
+        || lower.contains("secret")
+        || lower.contains("password")
+    {
+        return String::new();
+    }
+    path.to_string()
 }
 
 fn clamp(v: f64, lo: f64, hi: f64) -> f64 {
@@ -548,6 +573,12 @@ impl Settings {
         );
         data.settings_v = 2;
         data.reduced_motion = getb("reduced_motion", false);
+        data.voice_enabled = getb("voice_enabled", false);
+        data.whisper_model = voice_path_kept(
+            obj.get("whisper_model")
+                .and_then(|x| x.as_str())
+                .unwrap_or_default(),
+        );
         data
     }
 
@@ -558,6 +589,7 @@ impl Settings {
         }
         let mut stored = self.clone();
         stored.traffic_url = traffic_url_kept(&stored.traffic_url);
+        stored.whisper_model = voice_path_kept(&stored.whisper_model);
         let text = serde_json::to_string_pretty(&stored)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()))?
             + "\n";
@@ -941,6 +973,41 @@ mod tests {
         };
         s.save(&p).unwrap();
         assert!(Settings::load(&p).reduced_motion);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn voice_is_off_by_default_and_a_secret_never_lands_in_the_model_path() {
+        let fresh = Settings::default();
+        assert!(!fresh.voice_enabled);
+        assert!(fresh.whisper_model.is_empty());
+        let dir =
+            std::env::temp_dir().join(format!("cometa-voice-settings-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        let saved = Settings {
+            voice_enabled: true,
+            whisper_model: "whisper/ggml-base-q5_1.bin?api_key=pilot-secret".into(),
+            ..Default::default()
+        };
+        saved.save(&path).unwrap();
+        let raw = std::fs::read_to_string(&path).unwrap();
+        assert!(!raw.contains("pilot-secret"));
+        assert!(!raw.contains("api_key="));
+        assert!(!raw.contains("whisper/ggml"));
+        let loaded = Settings::load(&path);
+        assert!(loaded.voice_enabled);
+        assert!(loaded.whisper_model.is_empty());
+        let clean = Settings {
+            voice_enabled: true,
+            whisper_model: "whisper/ggml-base-q5_1.bin".into(),
+            ..Default::default()
+        };
+        clean.save(&path).unwrap();
+        assert_eq!(
+            Settings::load(&path).whisper_model,
+            "whisper/ggml-base-q5_1.bin"
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 }
