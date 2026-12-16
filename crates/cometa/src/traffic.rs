@@ -27,9 +27,6 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 pub const MAX_SYMBOLS: usize = 40;
 /// Aviso fijo del mapa. No es una autorización.
 pub const NOTICE: &str = "Informativo, no sustituye al piloto";
-/// Qué falta para oír el pitido sin reutilizar otro aviso.
-pub const BEEP_WIRE: &str = "needs AlertCue::Traffic in crates/core/src/audio.rs";
-
 const KEY_FILE: &str = "traffic.key";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -162,7 +159,7 @@ struct PollMsg {
 pub struct Traffic {
     engine: Engine,
     pub snapshot: Snapshot,
-    /// Listo para sonar. No llama al audio: ver [`BEEP_WIRE`].
+    /// Un aviso de tráfico pendiente de reproducir en el próximo tick de audio.
     pub beep_ready: bool,
     fault: Option<&'static str>,
     mode: Mode,
@@ -177,7 +174,6 @@ pub struct Traffic {
     _join: Option<JoinHandle<()>>,
     key_at: Option<Instant>,
     key_ready: bool,
-    beep_noted: bool,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -207,7 +203,6 @@ impl Default for Traffic {
             _join: None,
             key_at: None,
             key_ready: false,
-            beep_noted: false,
         }
     }
 }
@@ -457,10 +452,6 @@ impl Traffic {
             app.settings.alert_sound,
             app.settings.sound_volume,
         );
-        if self.beep_ready && !self.beep_noted {
-            self.beep_noted = true;
-            cometa_core::logbuf::info("traffic", BEEP_WIRE);
-        }
     }
 }
 
@@ -468,6 +459,10 @@ impl Traffic {
 pub fn tick(app: &mut CometaApp) {
     let mut traffic = std::mem::take(&mut app.traffic);
     traffic.tick_inner(app);
+    if traffic.beep_ready {
+        traffic.beep_ready = false;
+        app.alerts.traffic(Instant::now(), &app.settings);
+    }
     app.traffic = traffic;
 }
 
@@ -964,11 +959,11 @@ mod tests {
         assert!(!arm_beep(false, false, true, 0.7));
         assert!(!arm_beep(true, false, false, 0.7));
         assert!(!arm_beep(true, false, true, 0.0));
-        assert!(BEEP_WIRE.contains("audio.rs"));
         let prod = include_str!("traffic.rs")
             .split("#[cfg(test)]")
             .next()
             .unwrap();
+        assert!(prod.contains("alerts.traffic"));
         assert!(!prod.contains("audio::play"));
         assert!(!prod.contains("audio::dispatch"));
         assert!(!prod.contains("ConfirmAction"));
