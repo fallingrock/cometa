@@ -40,9 +40,9 @@ pub enum ConnectKind {
         baud: u32,
         arm_channel: u8,
     },
-    /// Vehículo MAVLink (ArduPilot/PX4) por un endpoint del crate `mavlink`
-    /// (`udpin:0.0.0.0:14550`, `udpout:…`). Tampoco pasa por Wi-Fi ni UDP
-    /// propios: el endpoint es de la telemetría.
+    /// Vehículo MAVLink (ArduPilot/PX4) por un endpoint del crate `mavlink`.
+    /// DroneBridge usa `udpout:<ip>:14550` (el GCS envía primero). `udpin`
+    /// queda para SITL y uso avanzado. No hay transporte `serial:`.
     Mavlink { endpoint: String },
 }
 
@@ -176,6 +176,9 @@ pub struct Controller {
     notify_tx: mpsc::Sender<String>,
     notify_rx: mpsc::Receiver<String>,
     pub last_connect_kind: Option<ConnectKind>,
+    /// Capabilities del driver de la sesión abierta. Todo apagado sin sesión:
+    /// la UI no deduce el mando del nombre del método.
+    pub link_capabilities: cometa_core::driver::Capabilities,
     /// Dirección BLE explícita y despertar del AP (--ble-address / --wake-ap).
     pub ble_address: Option<String>,
     pub wake_ap: bool,
@@ -216,6 +219,7 @@ impl Controller {
             notify_tx,
             notify_rx,
             last_connect_kind: None,
+            link_capabilities: cometa_core::driver::Capabilities::default(),
             ble_address: None,
             wake_ap: false,
             cold_retry: None,
@@ -302,9 +306,7 @@ impl Controller {
                         if prev_handle.is_finished() {
                             let _ = prev_handle.join();
                         } else if !cancel.load(Ordering::SeqCst) {
-                            log.info(
-                                "[conexión] el intento anterior no terminó en 15 s; sigo igualmente",
-                            );
+                            log.warn("[connect] previous_attempt_timeout wait_s=15 continue=true");
                         }
                     } else {
                         let _ = prev_handle.join();
@@ -325,7 +327,7 @@ impl Controller {
                         "crsf".into(),
                         format!("ELRS: abriendo {serie} a {baud} baudios…"),
                     );
-                    log.info(&format!("[crsf] conectar en {serie} @ {baud}"));
+                    log.info(&format!("[crsf] connect port=\"{serie}\" baud={baud}"));
                     ConnectEvent::Done(Box::new(ConnectOk {
                         method: "crsf".into(),
                         wifi: None,
@@ -335,11 +337,9 @@ impl Controller {
                     }))
                 } else if let ConnectKind::Mavlink { endpoint } = &kind {
                     // Driver directo: el endpoint de telemetría es todo el enlace.
-                    *cometa_core::sync::lock(&banner) = (
-                        "mavlink".into(),
-                        format!("MAVLink: abriendo {endpoint}…"),
-                    );
-                    log.info(&format!("[mavlink] conectar en {endpoint}"));
+                    *cometa_core::sync::lock(&banner) =
+                        ("mavlink".into(), format!("MAVLink: abriendo {endpoint}…"));
+                    log.info(&format!("[mavlink] connect endpoint=\"{endpoint}\""));
                     ConnectEvent::Done(Box::new(ConnectOk {
                         method: "mavlink".into(),
                         wifi: None,
@@ -348,16 +348,7 @@ impl Controller {
                         mavlink: Some(endpoint.clone()),
                     }))
                 } else {
-                    run_connect(
-                        kind,
-                        ip,
-                        port,
-                        ble_address,
-                        wake_ap,
-                        cancel,
-                        banner,
-                        log,
-                    )
+                    run_connect(kind, ip, port, ble_address, wake_ap, cancel, banner, log)
                 };
                 let _ = tx.send(result);
             });
@@ -465,6 +456,7 @@ impl Controller {
         cfg.gain = gain;
         cfg.settings = settings.clone();
         let driver = cometa_core::drivers::CrsfDriver::new(port.clone(), baud, arm_channel);
+        self.link_capabilities = driver.capabilities();
         let mut session = driver.session(cfg);
         let shared = session.shared();
         session.start();
@@ -494,6 +486,12 @@ impl Controller {
         cfg.gain = gain;
         cfg.settings = settings.clone();
         let driver = cometa_core::drivers::MavlinkDriver::new(endpoint.clone());
+        let caps = driver.capabilities();
+        self.link_capabilities = caps;
+        self.log.info(&format!(
+            "[mavlink] capabilities sticks={} commands={} telemetry={} bank_validated=false",
+            caps.sticks, caps.commands, caps.telemetry
+        ));
         let mut session = driver.session(cfg);
         let shared = session.shared();
         session.start();
@@ -529,6 +527,7 @@ impl Controller {
         cfg.record_path = params.record_path;
         cfg.link_probe = Some(probe);
         cfg.settings = params.settings.clone();
+        self.link_capabilities = cometa_core::drivers::NeoDriver.capabilities();
         let mut neo = Session::new(cfg);
         let shared = neo.shared();
         *cometa_core::sync::lock(&shared_ref) = Some(shared.clone());
@@ -637,6 +636,7 @@ impl Controller {
             s.stop();
         }
         self.shared = None;
+        self.link_capabilities = cometa_core::driver::Capabilities::default();
         if !was_flying {
             self.flush_pending_remuxes();
         }
@@ -1008,7 +1008,7 @@ fn run_connect(
     let set = |stage: &str, msg: &str| {
         if !cancel.load(Ordering::SeqCst) {
             *cometa_core::sync::lock(&banner) = (stage.to_string(), msg.to_string());
-            log.info(&format!("[{stage}] {msg}"));
+            log.info(&format!("[connect] stage={stage}"));
         }
     };
     let result: Result<ConnectOk, String> = (|| match kind {
@@ -1054,7 +1054,7 @@ fn run_connect(
                 Arc::new(move |stage: &str, msg: &str| {
                     if !cancel.load(Ordering::SeqCst) {
                         *cometa_core::sync::lock(&banner) = (stage.to_string(), msg.to_string());
-                        log.info(&format!("[{stage}] {msg}"));
+                        log.info(&format!("[ble] stage={stage}"));
                     }
                 })
             };
@@ -1074,7 +1074,7 @@ fn run_connect(
                 Arc::new(move |m: &str| {
                     if !cancel.load(Ordering::SeqCst) {
                         *cometa_core::sync::lock(&banner) = ("wifi".into(), m.to_string());
-                        log.info(&format!("[wifi] {m}"));
+                        log.info("[wifi] status_update");
                     }
                 })
             };
@@ -1102,9 +1102,7 @@ fn run_connect(
                 mac: cached_mac.clone(),
             };
             if let Err(e) = cred::save_credentials(&creds, None) {
-                log.info(&format!(
-                    "[wifi] no se pudieron guardar las credenciales: {e}"
-                ));
+                log.warn(&format!("[wifi] credentials_save_failed err=\"{e}\""));
             }
             let opts = WifiOptions {
                 target_ip: ip.clone(),
@@ -1119,7 +1117,7 @@ fn run_connect(
                 Arc::new(move |m: &str| {
                     if !cancel.load(Ordering::SeqCst) {
                         *cometa_core::sync::lock(&banner) = ("wifi".into(), m.to_string());
-                        log.info(&format!("[wifi] {m}"));
+                        log.info("[wifi] status_update");
                     }
                 })
             };
@@ -1139,9 +1137,13 @@ fn run_connect(
     match result {
         Ok(ok) => {
             set("connecting", "Wi-Fi lista: abriendo la sesión…");
+            log.info(&format!("[connect] ready method={}", ok.method));
             ConnectEvent::Done(Box::new(ok))
         }
-        Err(e) => ConnectEvent::Failed(e),
+        Err(e) => {
+            log.warn(&format!("[connect] failed err=\"{e}\""));
+            ConnectEvent::Failed(e)
+        }
     }
 }
 
@@ -1392,6 +1394,33 @@ mod tests {
             ctrl.shared.is_some(),
             "la sesión MAVLink debe exponer Shared"
         );
+        let caps = ctrl.link_capabilities;
+        assert!(caps.telemetry && caps.sticks && caps.commands);
+        assert!(!caps.rth, "el autopiloto real no se anuncia");
+        assert!(ctrl.snapshot().is_some_and(|s| s.dry));
+        ctrl.disconnect(false);
+        assert!(!ctrl.link_capabilities.sticks);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn dronebridge_session_uses_udpout_14550_and_starts_safe() {
+        let dir = std::env::temp_dir().join(format!("cometa-ctrl-db-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = Arc::new(LogSink::new(&dir));
+        let mut ctrl = Controller::new(log);
+        let endpoint = cometa_core::drivers::mavlink::dronebridge_preset("127.0.0.1");
+        assert_eq!(endpoint, "udpout:127.0.0.1:14550");
+        ctrl.start_mavlink_session(endpoint.clone(), 100.0, &Settings::default());
+        match &ctrl.last_connect_kind {
+            Some(ConnectKind::Mavlink { endpoint: got }) => assert_eq!(got, &endpoint),
+            other => panic!("preset no quedó en el controller: {other:?}"),
+        }
+        assert!(ctrl
+            .snapshot()
+            .is_some_and(|s| s.dry && s.method == "mavlink"));
+        assert!(ctrl.link_capabilities.sticks && ctrl.link_capabilities.commands);
+        assert!(!ctrl.link_capabilities.rth);
         ctrl.disconnect(false);
         std::fs::remove_dir_all(&dir).ok();
     }

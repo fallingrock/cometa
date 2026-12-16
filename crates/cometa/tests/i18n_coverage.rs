@@ -68,7 +68,7 @@ fn demo_ui_strings_exist_in_all_seven_languages_with_aligned_english() {
         ("Continuar", "Continue"),
         ("Reiniciar", "Restart"),
         ("En tierra", "On ground"),
-        ("Ejemplos de visión", "Vision examples"),
+        ("Ejemplos en simulador", "Simulator examples"),
         ("Salir de la demo", "Exit demo"),
         ("Salir de la demo · F9", "Exit demo · F9"),
         ("ATERRIZAR", "LAND"),
@@ -199,6 +199,157 @@ fn every_literal_t_call_in_cometa_src_exists_in_ui_tsv() {
     assert!(
         missing.is_empty(),
         "cadenas pasadas a t(\"...\") sin fila en ui.tsv:\n{}",
+        missing.join("\n")
+    );
+}
+
+fn call_span(src: &str, from: usize) -> &str {
+    let bytes = src.as_bytes();
+    let mut i = from;
+    let mut depth = 1usize;
+    let mut in_str = false;
+    let mut escape = false;
+    while i < bytes.len() && depth > 0 {
+        let c = bytes[i] as char;
+        if in_str {
+            if escape {
+                escape = false;
+            } else if c == '\\' {
+                escape = true;
+            } else if c == '"' {
+                in_str = false;
+            }
+        } else if c == '"' {
+            in_str = true;
+        } else if c == '(' {
+            depth += 1;
+        } else if c == ')' {
+            depth -= 1;
+        }
+        i += 1;
+    }
+    &src[from..i]
+}
+
+fn string_literals(src: &str) -> Vec<String> {
+    let bytes = src.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] != b'"' {
+            i += 1;
+            continue;
+        }
+        i += 1;
+        let start = i;
+        let mut escaped = false;
+        while i < bytes.len() {
+            let c = bytes[i] as char;
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == '"' {
+                break;
+            }
+            i += 1;
+        }
+        if i < bytes.len() {
+            out.push(src[start..i].to_string());
+            i += 1;
+        }
+    }
+    out
+}
+
+fn format_template(lit: &str) -> String {
+    let mut out = String::new();
+    let mut chars = lit.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '{' {
+            if chars.peek() == Some(&'{') {
+                chars.next();
+                out.push('{');
+                continue;
+            }
+            let mut depth = 1;
+            for next in chars.by_ref() {
+                if next == '{' {
+                    depth += 1;
+                } else if next == '}' {
+                    depth -= 1;
+                    if depth == 0 {
+                        break;
+                    }
+                }
+            }
+            out.push('~');
+        } else if c == '}' && chars.peek() == Some(&'}') {
+            chars.next();
+            out.push('}');
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+#[test]
+fn toast_literals_and_templates_exist_in_ui_tsv() {
+    let map = rows();
+    let src_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut missing = Vec::new();
+    let mut stack = vec![src_dir];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            if path.extension().and_then(|e| e.to_str()) != Some("rs") {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            let prod = text.split("#[cfg(test)]").next().unwrap_or(&text);
+            for (at, _) in prod.match_indices(".toast(") {
+                let span = call_span(prod, at + ".toast(".len());
+                let line = prod[..at].bytes().filter(|&b| b == b'\n').count() + 1;
+                for lit in string_literals(span) {
+                    if lit.is_empty()
+                        || lit.len() <= 2
+                        || lit.contains('\\')
+                        || lit.starts_with('[')
+                        || lit.starts_with(" · ")
+                        || lit.starts_with(", ")
+                        || lit.starts_with(" (")
+                    {
+                        continue;
+                    }
+                    if map.contains_key(lit.as_str()) {
+                        continue;
+                    }
+                    let tpl = format_template(&lit);
+                    if !tpl.contains('~') || !map.contains_key(tpl.as_str()) {
+                        missing.push(format!(
+                            "{}:{line}: {:?} (template {:?})",
+                            path.file_name().unwrap_or_default().to_string_lossy(),
+                            lit,
+                            tpl
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "toasts sin fila en ui.tsv:\n{}",
         missing.join("\n")
     );
 }

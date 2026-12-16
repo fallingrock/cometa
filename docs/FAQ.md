@@ -1,6 +1,6 @@
 # Preguntas frecuentes y solución de problemas
 
-Guía de Cometa 1.5.0. [Primer vuelo](primer-vuelo.md) · [Instalación](instalar.md) · [Guía de campo](field-preview.md#guía-de-campo).
+Guía de Cometa 1.6.0. [Primer vuelo](primer-vuelo.md) · [Instalación](instalar.md) · [Guía de campo](field-preview.md#guía-de-campo) · [Registro](LOGS.md) · [Modelos](MODELOS.md) · [ADS-B](ADSB.md) · [ENAIRE](ENAIRE.md) · [Emisión](EMISION.md).
 
 ## Índice
 
@@ -29,7 +29,7 @@ Guía de Cometa 1.5.0. [Primer vuelo](primer-vuelo.md) · [Instalación](instala
 
 ## 1. ¿Qué drones son compatibles?
 
-- **DJI Neo (Wi-Fi):** el único verificado en campo, con el dron en el suelo según el autor. El vuelo libre no está validado.
+- **DJI Neo (Wi-Fi):** el único verificado en campo, con el dron en el suelo según el autor. El vuelo libre no está validado. Conecta sin el **RC-N3**: si el mando DJI está enlazado al Neo, el dron usa su enlace propietario del mando y Cometa no puede verlo por Bluetooth ni por la Wi-Fi del dron. Apaga el mando o desenlázalo del Neo y reinicia el dron antes de usar Cometa.
 - **ELRS / CRSF** se conecta por una interfaz serie compatible. Solo se ha probado con simulación. El perfil BETAFPV separa la entrada de vídeo y la de radio. No permite despegue, aterrizaje automático ni retorno.
 - **F1 → Betaflight** abre el banco USB de solo lectura. **F1 → MAVLink** ofrece telemetría y misiones por UDP en fase experimental. Ninguno de estos dos paneles habilita el pilotaje manual.
 
@@ -70,7 +70,7 @@ Otros puntos: los botones traseros de la Legion (Y1–Y3, M2, M3) no llegan por 
 
 ## 6. El vídeo se ve a bloques o la pantalla está en negro
 
-Si ves mosaicos grises y el mensaje `Could not find ref with POC`, FFmpeg no tiene una imagen de referencia que necesita para reconstruir las siguientes. Desde la versión 1.0.3, Cometa descarta las imágenes que detecta como dañadas y pide una referencia nueva. Durante la recuperación, la última imagen puede estar congelada. Espera a que se estabilice antes de iniciar el despegue. Si persiste, guarda el diagnóstico de **F3**. Incluye los contadores de errores y descartes. Evita compartir el registro completo, que puede contener datos privados.
+Si ves mosaicos grises y el mensaje `Could not find ref with POC`, FFmpeg no tiene una imagen de referencia que necesita para reconstruir las siguientes. Desde la versión 1.0.3, Cometa descarta las imágenes que detecta como dañadas y pide una referencia nueva. Durante la recuperación, la última imagen puede estar congelada. Espera a que se estabilice antes de iniciar el despegue. Si persiste, usa **F3 → Enviar**: revisa la vista previa redactada y abre la incidencia en GitHub. Incluye los contadores de errores y descartes.
 
 - **Vídeo detenido tras unos segundos:** pulsa **K** para pedir un fotograma clave. El HUD avisa «Vídeo detenido · pulsa K para recuperarlo» pasados 1,5 s sin frames.
 - **Nunca llega vídeo.** En Windows, usa el [instalador completo](instalar.md) o extrae todo el ZIP portátil. Mantén las DLL de FFmpeg junto a `cometa.exe`. En Mac, [Cometa.app](macos.md#instalación-en-mac) incluye esas bibliotecas. Para una capturadora USB, revisa el permiso de cámara y selecciona la fuente en **F7 → Enlaces**.
@@ -79,7 +79,7 @@ Si ves mosaicos grises y el mensaje `Could not find ref with POC`, FFmpeg no tie
 
 ## 7. ¿D3D11VA o software? ¿Cómo lo fuerzo?
 
-En Cometa 1.5.0, el vídeo HEVC de red empieza por CPU. Mientras tanto, Windows prueba la GPU con el mismo vídeo. Solo pasa a D3D11VA si consigue procesar las imágenes pendientes. Si el equipo tarda demasiado o el flujo no trae las cabeceras necesarias, sigue por CPU. En macOS y Linux se usa la CPU.
+En Cometa 1.6.0, el vídeo HEVC de red empieza por CPU. Mientras tanto, Windows prueba la GPU con el mismo vídeo. Solo pasa a D3D11VA si consigue procesar las imágenes pendientes. Si el equipo tarda demasiado o el flujo no trae las cabeceras necesarias, sigue por CPU. En macOS y Linux se usa la CPU.
 
 En el diagnóstico de una sesión de red, `frames_gpu` cuenta imágenes que la GPU ha transferido y Cometa ha convertido a RGB. Un valor positivo confirma que se usó la GPU en algún momento de la sesión. [Cómo interpretar los descartes](flight-review.md#revisar-un-vuelo-grabado).
 
@@ -109,9 +109,9 @@ GitHub responde 403 o 429 cuando una IP hace demasiadas consultas anónimas (en 
 
 El reinicio cortaría el enlace. En Windows, **Actualizar** y **Reiniciar ahora** también se desactivan al grabar, usar vídeo externo, trabajar en el banco USB, iniciar una conexión o practicar en la demo. El aviso bajo el botón indica qué actividad debes terminar.
 
-El actualizador de Windows comprueba la firma Ed25519 del archivo de sumas y el SHA-256 del ejecutable. Sustituye solo `cometa.exe`. Si una versión necesita otras bibliotecas, usa el [instalador completo](instalar.md). Los modelos se gestionan desde **F2 → Tienda de modelos**.
+El actualizador de Windows comprueba la firma Ed25519 del archivo de sumas y el SHA-256 del ejecutable. Sustituye solo `cometa.exe`. Si una versión necesita otras bibliotecas, usa el [instalador completo](instalar.md). Los modelos se gestionan desde **F2 → Tienda de modelos**. Si después de actualizar el dron deja de aparecer por Bluetooth, descarga el ZIP o el instalador completo de esa versión, instálalo encima (o extrae todo el ZIP) y reconecta: el aviso de actualización de la app no sustituye las DLL ni los recursos del paquete. En F3 quedan registrados los recuentos del escaneo BLE para diagnosticarlo.
 
-En Mac con Apple Silicon y macOS 14 o posterior, la actualización es manual. Descarga el [ZIP para Mac de la versión 1.5.0](https://github.com/josete734/cometa/releases/download/v1.5.0/Cometa-macOS-arm64.zip) o el de la [versión que quieras instalar](https://github.com/josete734/cometa/releases). Desconecta el equipo, cierra Cometa, descomprime el ZIP y sustituye `Cometa.app` en **Aplicaciones** o en `~/Applications`, donde la instalaste. Consulta la [guía de Mac](macos.md#instalación-en-mac). En Linux se compila desde el repositorio.
+En Mac con Apple Silicon y macOS 14 o posterior, la actualización es manual. Descarga el [ZIP para Mac de la versión 1.6.0](https://github.com/josete734/cometa/releases/download/v1.6.0/Cometa-macOS-arm64.zip) o el de la [versión que quieras instalar](https://github.com/josete734/cometa/releases). Desconecta el equipo, cierra Cometa, descomprime el ZIP y sustituye `Cometa.app` en **Aplicaciones** o en `~/Applications`, donde la instalaste. Consulta la [guía de Mac](macos.md#instalación-en-mac). En Linux se compila desde el repositorio.
 
 ## 12. ¿Por qué la carpeta de datos se llama «cometa-rs»?
 
@@ -126,14 +126,15 @@ En la carpeta de configuración (pregunta 12):
 - `cometa.log`: se rota a `cometa.log.1` al pasar de 5 MB.
 - `crash.log`: lo escribe el gestor de pánicos (versión, hilo y backtrace). Pasa a `crash.log.1` a partir de 1 MB.
 
-Ajustes › Atajos › Sesión › CARPETA DE LOGS la abre directamente. Cometa evita escribir la clave Wi-Fi ni la red de casa en el log; el diagnóstico copiado o guardado solo incluye contadores y un resumen de red redactado.
+Ajustes › Atajos › Sesión › CARPETA DE LOGS la abre directamente. Cometa redacta claves, redes, seriales, rutas y coordenadas al escribir el log; el paquete de diagnóstico copiado o guardado incluye el resumen y el registro ya redactado.
 
 ## 14. ¿Cómo copio un diagnóstico para pedir ayuda?
 
 - **Ajustes › Sistema › Acerca de › Copiar diagnóstico** genera un resumen de la versión, las fases de conexión y los contadores de la sesión.
-- En **F3**, Copiar y Guardar incluyen el mismo resumen filtrado.
+- En **F3**, Copiar, Guardar y Enviar incluyen el mismo paquete redactado (resumen y registro técnico en inglés).
+- **Enviar** muestra la vista previa y abre una incidencia de GitHub; el formulario lo envías tú. Si el paquete no cabe en la URL se guarda `cometa-diagnostic-*.txt` para adjuntarlo.
 
-Indica también la fase y el mensaje de error sin datos personales. Evita publicar el registro de sesión o el de fallos.
+Indica también la fase y el mensaje de error sin datos personales. Revisa siempre la vista previa antes de publicar.
 
 ## 15. ¿Dónde se guardan vídeos, fotos y telemetría?
 
@@ -150,7 +151,7 @@ En **F4 → Misiones** puedes revisar fotos, avistamientos y recorridos con GPS 
 
 ### ¿Por qué me pide otro nombre al exportar?
 
-En Cometa 1.5.0, [**Reproductor → Exportar**](flight-review.md#guardar-un-json-o-srt-nuevo) siempre crea un JSON o SRT nuevo. El archivo anterior se conserva aunque el sistema añada la extensión o confirmes la sustitución. Vuelve a pulsar **Exportar** y elige otro nombre. Los informes PDF y GeoJSON siguen igual.
+En Cometa 1.6.0, [**Reproductor → Exportar**](flight-review.md#guardar-un-json-o-srt-nuevo) siempre crea un JSON o SRT nuevo. El archivo anterior se conserva aunque el sistema añada la extensión o confirmes la sustitución. Vuelve a pulsar **Exportar** y elige otro nombre. Los informes PDF y GeoJSON siguen igual.
 
 Cambiar de vuelo descarta la selección pendiente del anterior, incluso si cierras Cometa inmediatamente después. Las escrituras iniciadas se completan antes de salir.
 
@@ -158,13 +159,13 @@ Cambiar de vuelo descarta la selección pendiente del anterior, incluso si cierr
 
 El instalador y el ZIP portátil de Windows y la aplicación de Mac incluyen ONNX Runtime. Los pesos se descargan por separado. Abre **F2 → Tienda de modelos** y busca por nombre o variante.
 
-- **Falta un modelo.** Hay 23 pesos descargables para 12 modelos. Pulsa **Descargar** en la lista si el modelo tiene un solo peso o **Ver opciones** para elegir una variante. La decimotercera ficha, BAMBI, requiere **Importar ONNX** con el archivo térmico correspondiente.
+- **Falta un modelo.** Hay 21 pesos descargables para 11 modelos. Pulsa **Descargar** en la lista si el modelo tiene un solo peso o **Ver opciones** para elegir una variante. La duodécima ficha, BAMBI, requiere **Importar ONNX** con el archivo térmico correspondiente.
 - **El archivo está dañado.** Pulsa **Verificar archivos** para revisar también los pesos inactivos. Abre el modelo y vuelve a descargar el peso que falló. Para BAMBI, importa de nuevo el archivo correcto.
 - **Está verificado pero no funciona.** Pulsa **Probar** para comprobar el motor. La verificación comprueba la integridad del archivo y la prueba ejecuta el modelo en tu equipo.
 
 En Windows, busca la carpeta `models` junto a `cometa.exe`. En Mac, abre **Finder → Ir → Ir a la carpeta…** e introduce `~/.cometa-rs/models`. Si definiste `COMETA_MODELS_DIR`, revisa esa ruta. Consulta [Visión](vision.md) para comprobar las bibliotecas y el proveedor de ejecución.
 
-Elige YOLO26 para **Vigilancia**, Fire & Smoke para **Incendio** y DeepForest para **Censo**. **Este equipo** estima cómo funcionará cada variante. French Trees, PlantVillage y European Birds analizan fotografías. Revisa las predicciones antes de interpretarlas. [Ejemplos de uso](field-preview.md#comprobación-de-visión).
+Elige YOLO26 para **Vigilancia**, Fire & Smoke para **Incendio** y DeepForest para **Censo**. **Este equipo** estima cómo funcionará cada variante. French Trees y European Birds analizan fotografías. Revisa las predicciones antes de interpretarlas. [Ejemplos de uso](field-preview.md#comprobación-de-visión).
 
 ## 17. ¿Cómo pruebo Cometa sin dron?
 

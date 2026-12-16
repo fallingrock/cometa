@@ -262,7 +262,7 @@ pub enum SettingsPage {
 }
 
 impl SettingsPage {
-    const PAGES: [(&'static str, Option<Self>); 10] = [
+    const PAGES: [(&'static str, Option<Self>); 9] = [
         ("Vuelo", Some(Self::Flight)),
         ("Seguridad", Some(Self::Safety)),
         ("Zonas UAS", Some(Self::Zones)),
@@ -270,7 +270,6 @@ impl SettingsPage {
         ("Práctica", Some(Self::Practice)),
         ("Enlaces", Some(Self::Links)),
         ("Atajos", Some(Self::Keys)),
-        ("Autopilot", None),
         ("Emisión", Some(Self::Stream)),
         ("Sistema", Some(Self::System)),
     ];
@@ -287,6 +286,205 @@ type SettingsGroup = (SettingsPage, &'static str, fn(&mut CometaApp, &mut Ui));
 // ---------------------------------------------------------------------------
 // CONEXIÓN
 // ---------------------------------------------------------------------------
+
+fn connection_mavlink(app: &mut CometaApp, ui: &mut Ui) {
+    heading(
+        ui,
+        "MAVLink",
+        "Telemetría. El mando no está validado en banco.",
+    );
+    panel(ui, |ui| {
+        ui.label(
+            egui::RichText::new(crate::i18n::t(
+                "El GCS envía primero por udpout. El heartbeat del puente (componente 68) no es el vehículo.",
+            ))
+            .font(proportional(FONT_BODY))
+            .color(TXT),
+        );
+        ui.add_space(SPACE_2);
+        ui.label(
+            egui::RichText::new(crate::i18n::t("udpin queda para SITL y uso avanzado."))
+                .font(proportional(FONT_BODY))
+                .color(MUT),
+        );
+        ui.add_space(SPACE_2);
+        ui.label(
+            egui::RichText::new(crate::i18n::t(
+                "Sin validación de banco. Quitar SEGURO no arma ni despega.",
+            ))
+            .font(proportional(FONT_BODY))
+            .color(AMB),
+        );
+        ui.add_space(SPACE_2);
+        ui.label(
+            egui::RichText::new(crate::i18n::t("IP del puente"))
+                .font(medium(FONT_BODY))
+                .color(TXT),
+        );
+        widgets::text_field(
+            ui,
+            &mut app.dronebridge_host,
+            "10.0.0.8",
+            ui.available_width(),
+        );
+        let host_ok = format::bridge_host_ok(&app.dronebridge_host);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+            if widgets::pill_button(ui, "DroneBridge · udpout :14550", Kind::Normal, host_ok)
+                .clicked()
+            {
+                if let Some(endpoint) = format::dronebridge_endpoint(&app.dronebridge_host) {
+                    app.mavlink_endpoint = endpoint;
+                    app.controller
+                        .log
+                        .info("[ui] mavlink_preset kind=dronebridge transport=udpout port=14550");
+                }
+            }
+            if widgets::pill_button(ui, "SITL UDP · 14550", Kind::Normal, true).clicked() {
+                app.mavlink_endpoint = "udpin:0.0.0.0:14550".into();
+                app.controller
+                    .log
+                    .info("[ui] mavlink_preset kind=sitl transport=udpin port=14550");
+            }
+        });
+        ui.add_space(SPACE_2);
+        widgets::text_field(
+            ui,
+            &mut app.mavlink_endpoint,
+            "udpin:0.0.0.0:14550",
+            ui.available_width(),
+        );
+        let profile_line = match format::mavlink_profile(&app.mavlink_endpoint) {
+            format::MavlinkProfile::DroneBridge => "Preset DroneBridge · udpout puerto 14550",
+            format::MavlinkProfile::Sitl => "SITL · udpin",
+            format::MavlinkProfile::Unvalidated => "Perfil sin validar: SEGURO y sin control.",
+        };
+        ui.add_space(SPACE_2);
+        ui.label(
+            egui::RichText::new(crate::i18n::t(profile_line))
+                .font(medium(FONT_BODY))
+                .color(
+                    if matches!(
+                        format::mavlink_profile(&app.mavlink_endpoint),
+                        format::MavlinkProfile::Unvalidated
+                    ) {
+                        AMB
+                    } else {
+                        ICE
+                    },
+                ),
+        );
+        if format::mavlink_profile(&app.mavlink_endpoint) == format::MavlinkProfile::DroneBridge
+            && !format::mavlink_vehicle_live(&app.snapshot)
+        {
+            ui.label(
+                egui::RichText::new(crate::i18n::t("Esperando el vehículo, no el puente."))
+                    .font(proportional(FONT_BODY))
+                    .color(MUT),
+            );
+        }
+        if let Some(hold) = format::mavlink_leave_safe(
+            &app.mavlink_endpoint,
+            app.controller.link_capabilities,
+            &app.snapshot,
+        )
+        .err()
+        .filter(|_| app.snapshot.method == "mavlink" && app.dry)
+        {
+            ui.label(
+                egui::RichText::new(crate::i18n::t(hold.message()))
+                    .font(proportional(FONT_BODY))
+                    .color(AMB),
+            );
+        }
+        if format::neutral_hold_visible(&app.snapshot) {
+            ui.label(
+                egui::RichText::new(crate::i18n::t(
+                    "Centra sticks y suelta botones (0,25 s de neutro)",
+                ))
+                .font(proportional(FONT_BODY))
+                .color(AMB),
+            );
+        }
+        ui.add_space(SPACE_2);
+        let linked = matches!(
+            app.snapshot.stage,
+            Stage::Live | Stage::Init | Stage::Engaging | Stage::Connecting
+        );
+        if linked {
+            if widgets::touch(
+                ui,
+                Vec2::new(ui.available_width(), CONTROL_H_LG),
+                "DESCONECTAR",
+                "cierra el enlace MAVLink",
+                Kind::Ghost,
+                FONT_BODY,
+                0.0,
+                true,
+            )
+            .clicked()
+            {
+                app.disconnect();
+            }
+        } else if widgets::touch(
+            ui,
+            Vec2::new(ui.available_width(), CONTROL_H_LG),
+            "CONECTAR MAVLINK",
+            "ArduPilot y PX4 en desarrollo",
+            Kind::Primary,
+            FONT_BODY,
+            0.0,
+            !app.mavlink_endpoint.trim().is_empty(),
+        )
+        .clicked()
+        {
+            app.connect(ConnectKind::Mavlink {
+                endpoint: app.mavlink_endpoint.trim().to_string(),
+            });
+        }
+    });
+}
+
+fn mavlink_safe_row(app: &mut CometaApp, ui: &mut Ui) {
+    let hold = format::mavlink_leave_safe(
+        &app.mavlink_endpoint,
+        app.controller.link_capabilities,
+        &app.snapshot,
+    )
+    .err();
+    if let Some(hold) = hold.filter(|_| app.dry) {
+        ui.label(
+            egui::RichText::new(crate::i18n::t(hold.message()))
+                .font(medium(FONT_BODY))
+                .color(AMB),
+        );
+    } else if let Some(v) = widgets::switch(
+        ui,
+        "Modo seguro (solo vídeo)",
+        "Sin validación de banco. Quitar SEGURO no arma ni despega.",
+        app.dry,
+    ) {
+        app.request_dry(v);
+    }
+    if format::neutral_hold_visible(&app.snapshot) {
+        ui.label(
+            egui::RichText::new(crate::i18n::t(
+                "Centra sticks y suelta botones (0,25 s de neutro)",
+            ))
+            .font(proportional(FONT_BODY))
+            .color(AMB),
+        );
+    }
+    if format::mavlink_profile(&app.mavlink_endpoint) == format::MavlinkProfile::DroneBridge
+        && !format::mavlink_vehicle_live(&app.snapshot)
+    {
+        ui.label(
+            egui::RichText::new(crate::i18n::t("Esperando el vehículo, no el puente."))
+                .font(proportional(FONT_BODY))
+                .color(MUT),
+        );
+    }
+}
 
 fn connection(app: &mut CometaApp, ui: &mut Ui) {
     // In the demo there is nothing to connect: its own controls, the way out first.
@@ -386,72 +584,7 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
         return;
     }
     if app.connect_brand == "mavlink" {
-        heading(ui, "MAVLink", "Telemetría y misiones");
-        panel(ui, |ui| {
-            ui.label(
-                egui::RichText::new(crate::i18n::text(
-                    "El controlador MAVLink se ha probado en simulación. La conexión con ArduPilot y PX4 aún está en desarrollo.",
-                ))
-                .font(proportional(FONT_BODY))
-                .color(MUT),
-            );
-            if ui
-                .link(crate::i18n::t("Ver compatibilidad y pruebas"))
-                .clicked()
-            {
-                crate::app::open_url(
-                    "https://github.com/josete734/cometa/blob/main/docs/COMPATIBILITY.md",
-                );
-            }
-            ui.add_space(SPACE_2);
-            widgets::text_field(
-                ui,
-                &mut app.mavlink_endpoint,
-                "udpin:0.0.0.0:14550",
-                ui.available_width(),
-            );
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().interact_size.y = CONTROL_H_SM;
-                if widgets::pill_button(ui, "SITL UDP · 14550", Kind::Normal, true).clicked() {
-                    app.mavlink_endpoint = "udpin:0.0.0.0:14550".into();
-                }
-            });
-            let linked = matches!(
-                app.snapshot.stage,
-                Stage::Live | Stage::Init | Stage::Engaging | Stage::Connecting
-            );
-            if linked {
-                if widgets::touch(
-                    ui,
-                    Vec2::new(ui.available_width(), CONTROL_H_LG),
-                    "DESCONECTAR",
-                    "cierra el enlace MAVLink",
-                    Kind::Ghost,
-                    FONT_BODY,
-                    0.0,
-                    true,
-                )
-                .clicked()
-                {
-                    app.disconnect();
-                }
-            } else if widgets::touch(
-                ui,
-                Vec2::new(ui.available_width(), CONTROL_H_LG),
-                "CONECTAR MAVLINK",
-                "ArduPilot y PX4 en desarrollo",
-                Kind::Primary,
-                FONT_BODY,
-                0.0,
-                !app.mavlink_endpoint.trim().is_empty(),
-            )
-            .clicked()
-            {
-                app.connect(ConnectKind::Mavlink {
-                    endpoint: app.mavlink_endpoint.trim().to_string(),
-                });
-            }
-        });
+        connection_mavlink(app, ui);
         return;
     }
     use crate::i18n::t;
@@ -799,7 +932,7 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
         let matches = if q.is_empty() {
             app.settings_page == page
         } else {
-            matches_keys(&q, keys)
+            matches_keys(&q, keys) || matches_keys(&q, t(page.label()))
         };
         if !matches {
             continue;
@@ -814,19 +947,11 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
         });
     }
     if !q.is_empty() {
-        for (title, tags, is_stream) in [
-            ("Emisión", "RTMP RTMPS", true),
-            ("Autopilot", "Autopilot", false),
-        ] {
-            if matches_keys(&q, &format!("{tags} {}", t(title))) {
-                shown += 1;
-                if widgets::pill_button(ui, title, Kind::Normal, true).clicked() {
-                    if is_stream {
-                        app.show_settings(SettingsPage::Stream);
-                    } else {
-                        app.menu_tab = Tab::Autopilot;
-                    }
-                }
+        let title = "Emisión";
+        if matches_keys(&q, &format!("RTMP RTMPS {}", t(title))) {
+            shown += 1;
+            if widgets::pill_button(ui, title, Kind::Normal, true).clicked() {
+                app.show_settings(SettingsPage::Stream);
             }
         }
     }
@@ -858,8 +983,15 @@ fn manual_link(ui: &mut Ui) {
 }
 
 fn matches_keys(query: &str, keys: &str) -> bool {
-    let keys = fold(&format!("{keys} {}", crate::i18n::t(keys)));
-    query.split_whitespace().all(|word| keys.contains(word))
+    let keys = fold(keys);
+    query.split_whitespace().all(|word| {
+        let word = fold(word);
+        keys.contains(&word)
+            || (word.chars().count() >= 3
+                && crate::i18n::related_terms(&word)
+                    .iter()
+                    .any(|term| keys.contains(&fold(term))))
+    })
 }
 
 const DEMO_SETTINGS: SettingsGroup = (
@@ -870,53 +1002,58 @@ const DEMO_SETTINGS: SettingsGroup = (
 const SETTINGS: &[SettingsGroup] = &[
     (
         SettingsPage::Flight,
-        "perfil perfiles vuelo presets primeros vuelos fauna visión bosque guardar perfil",
+        "perfil perfiles vuelo presets primeros vuelos fauna visión bosque guardar perfil profile presets flight profiles save",
         settings_profiles,
     ),
     (
         SettingsPage::Flight,
-        "sticks respuesta mando ganancia expo zona muerta modo invertir ejes throttle yaw pitch roll",
+        "sticks respuesta mando ganancia expo zona muerta modo invertir ejes throttle yaw pitch roll response gain deadzone deadband invert mode",
         settings_sticks,
     ),
     (
         SettingsPage::Safety,
-        "seguridad batería geocerca seguro descenso aterrizar gps despegar rth volver casa satélites altura distancia estabilidad seguro solo vídeo",
+        "seguridad batería geocerca seguro descenso aterrizar gps despegar rth volver casa satélites altura distancia estabilidad seguro solo vídeo safety battery geofence safe landing takeoff home altitude distance satellites",
         settings_safety,
     ),
     (
         SettingsPage::Safety,
-        "posición piloto gps gnss receptor rtk ubicación windows minimapa mapa última posición dron perdido coordenadas",
+        "posición piloto gps gnss receptor rtk ubicación windows minimapa mapa última posición dron perdido coordenadas position pilot location map coordinates lost",
         |app,ui| panel(ui,|ui|crate::minimap::settings(app,ui)),
     ),
     (
         SettingsPage::Safety,
-        "meteorología tiempo viento racha visibilidad open-meteo previsión clima aviso límite despegue",
+        "meteorología tiempo viento racha visibilidad open-meteo previsión clima aviso límite despegue weather wind gust visibility forecast climate warning limit",
         |app, ui| panel(ui, |ui| crate::weather::settings(app, ui)),
     ),
     (
         SettingsPage::Zones,
-        "zonas uas enaire drones aero urbano infraestructuras aeropuerto mapa capas restricciones geocerca",
+        "zonas uas enaire drones aero urbano infraestructuras aeropuerto mapa capas restricciones geocerca zones restrictions layers airport",
         |app, ui| crate::enaire::settings(app, ui),
     ),
     (
+        SettingsPage::Zones,
+        "trafico aereo adsb ads-b receptor local nube avion aircraft traffic receiver cloud lan loopback",
+        |app, ui| panel(ui, |ui| crate::traffic::settings(app, ui)),
+    ),
+    (
         SettingsPage::Video,
-        "vídeo captura hud pcap telemetría csv grabar grabación render hevc fill pantalla completa pixelado rápido",
+        "vídeo captura hud pcap telemetría csv grabar grabación render hevc fill pantalla completa pixelado rápido video capture recording telemetry fast fullscreen pixelated",
         settings_video,
     ),
     (SettingsPage::Video, "Recuperar MP4", crate::recovery::settings),
     (
         SettingsPage::Practice,
-        "práctica simulador whoop meteor75 angle acro fov cámara inclinación calidad gpu claro",
+        "práctica simulador whoop meteor75 angle acro fov cámara inclinación calidad gpu claro practice simulator camera tilt quality clearing",
         settings_practice,
     ),
     (
         SettingsPage::Links,
-        "elrs crsf crossfire módulo enlace serie puerto arm betafpv externo canal baudios 400k 921k",
+        "elrs crsf crossfire módulo enlace serie puerto arm betafpv externo canal baudios 400k 921k module link serial port baud channel external",
         settings_elrs,
     ),
     (
         SettingsPage::Links,
-        "vídeo externo capturadora hdmi usb vrx p1 artlynk cámara tarjeta captura",
+        "vídeo externo capturadora hdmi usb vrx p1 artlynk cámara tarjeta captura external video capture card hdmi usb camera",
         settings_capture,
     ),
     (
@@ -929,17 +1066,22 @@ const SETTINGS: &[SettingsGroup] = &[
     ),
     (
         SettingsPage::System,
-        "actualizar actualización actualizaciones versión nueva release github descargar instalar reiniciar sistema",
+        "movimiento reducido animaciones accesibilidad motion reduced animation mouvement animationen bewegung",
+        settings_motion,
+    ),
+    (
+        SettingsPage::System,
+        "actualizar actualización actualizaciones versión nueva release github descargar instalar reiniciar sistema update version download install restart system",
         settings_update,
     ),
     (
         SettingsPage::System,
-        "acerca de versión novedades cambios changelog licencias créditos diagnóstico entorno dll modelos commit repo sistema",
+        "acerca de versión novedades cambios changelog licencias créditos diagnóstico entorno dll modelos commit repo sistema about version changelog licenses credits diagnostics environment models",
         settings_about,
     ),
     (
         SettingsPage::Keys,
-        "sesión administrar salir logs carpeta atajos teclado shortcuts teclas t l f r p k h m f11 tab despegar aterrizar foto keyframe sport hud menu pantalla completa",
+        "sesión administrar salir logs carpeta atajos teclado shortcuts teclas t l f r p k h m f11 tab despegar aterrizar foto keyframe sport hud menu pantalla completa session exit folder keyboard keys shortcuts takeoff land photo",
         settings_shortcuts,
     ),
 ];
@@ -947,14 +1089,25 @@ const SETTINGS: &[SettingsGroup] = &[
 /// Minúsculas sin tildes, para buscar «video» y encontrar «vídeo».
 pub(crate) fn fold(s: &str) -> String {
     s.to_lowercase()
+        .replace('ß', "ss")
+        .replace('æ', "ae")
+        .replace('œ', "oe")
         .chars()
         .map(|c| match c {
-            'á' => 'a',
-            'é' => 'e',
-            'í' => 'i',
-            'ó' => 'o',
-            'ú' | 'ü' => 'u',
-            'ñ' => 'n',
+            'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' | 'ă' | 'ą' => 'a',
+            'ç' | 'ć' => 'c',
+            'é' | 'è' | 'ê' | 'ë' | 'ę' => 'e',
+            'í' | 'ì' | 'î' | 'ï' | 'ı' => 'i',
+            'ł' => 'l',
+            'ñ' | 'ń' => 'n',
+            'ó' | 'ò' | 'ô' | 'ö' | 'õ' => 'o',
+            'ś' => 's',
+            'ş' => 's',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ý' | 'ÿ' => 'y',
+            'ź' | 'ż' => 'z',
+            'ğ' => 'g',
+            'ţ' => 't',
             c => c,
         })
         .collect()
@@ -1468,7 +1621,7 @@ fn settings_safety(app: &mut CometaApp, ui: &mut Ui) {
                     .color(AMB),
                 );
             } else if app.is_mavlink() {
-                ui.label(format!("MAVLink · {}", crate::i18n::t("SEGURO")));
+                mavlink_safe_row(app, ui);
             } else if let Some(v) = widgets::switch(
                 ui,
                 "Modo seguro (solo vídeo)",
@@ -1617,7 +1770,7 @@ fn settings_video(app: &mut CometaApp, ui: &mut Ui) {
             ui,
             Vec2::new(ui.available_width(), CONTROL_H_LG),
             Some("expand"),
-            "Vídeo a pantalla completa",
+            "Abrir visor (F8)",
             "F8 · HUD esencial",
             Kind::Normal,
             FONT_BODY,
@@ -2036,6 +2189,28 @@ fn settings_practice(app: &mut CometaApp, ui: &mut Ui) {
 }
 
 /// Versión instalada y actualización desde las releases de GitHub.
+fn settings_motion(app: &mut CometaApp, ui: &mut Ui) {
+    widgets::section(ui, "Movimiento", |ui| {
+        if let Some(v) = widgets::switch(
+            ui,
+            "Movimiento reducido",
+            "Desactiva fundidos y desplazamientos. COMETA_REDUCED_MOTION=1 y el sistema también lo activan.",
+            app.settings.reduced_motion,
+        ) {
+            app.edit_settings(|s| s.reduced_motion = v);
+        }
+        if motion_environment() && !app.settings.reduced_motion {
+            ui.label(
+                egui::RichText::new(crate::i18n::t(
+                    "El sistema o COMETA_REDUCED_MOTION ya pide movimiento reducido.",
+                ))
+                .font(proportional(FONT_SMALL))
+                .color(MUT),
+            );
+        }
+    });
+}
+
 fn settings_update(app: &mut CometaApp, ui: &mut Ui) {
     use cometa_core::update::UpdateState;
     let state = app.updater.state();
@@ -2869,6 +3044,7 @@ fn settings_shortcuts(app: &mut CometaApp, ui: &mut Ui) {
                     ("F10", "Autopilot"),
                     ("Mayús + E", "Emisión"),
                     ("F11", "Pantalla completa"),
+                    ("F12", "Preguntar al asistente por voz (mantener)"),
                 ]
                 .as_slice(),
             ),
@@ -2980,8 +3156,8 @@ fn log(app: &mut CometaApp, ui: &mut Ui) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().interact_size.y = TOUCH_MIN;
         ui.spacing_mut().item_spacing.x = gap;
-        let action_w = if compact { 104. } else { 126. };
-        let title_w = (ui.available_width() - 4. * (action_w + gap)).max(150.);
+        let action_w = if compact { 92. } else { 110. };
+        let title_w = (ui.available_width() - 5. * (action_w + gap)).max(150.);
         ui.allocate_ui_with_layout(
             Vec2::new(title_w, TOUCH_MIN),
             egui::Layout::top_down(egui::Align::Min),
@@ -3005,6 +3181,7 @@ fn log(app: &mut CometaApp, ui: &mut Ui) {
         for (label, tip) in [
             ("Copiar", "Copia el diagnóstico sin datos personales"),
             ("Guardar", "Guarda el resumen de diagnóstico"),
+            ("Enviar", "Revisa el diagnóstico redactado y abre una incidencia en GitHub. El formulario lo envías tú."),
             ("Carpeta", "Abre la carpeta de ajustes y logs"),
             ("Limpiar", "Vacía la vista del registro"),
         ] {
@@ -3024,6 +3201,7 @@ fn log(app: &mut CometaApp, ui: &mut Ui) {
                 match label {
                     "Copiar" => app.copy_log(ui.ctx()),
                     "Guardar" => app.save_diagnostics(),
+                    "Enviar" => app.open_send_diagnostics(),
                     "Carpeta" => app.open_config_dir(),
                     _ => app.clear_log(),
                 }
@@ -3146,8 +3324,17 @@ fn log(app: &mut CometaApp, ui: &mut Ui) {
                                 format!("{} · {level} · {text}", line.stamp),
                             )
                         });
-                        if open || resp.hovered() {
-                            p.rect_filled(r, RADIUS, if open { ICE_BG } else { G3 });
+                        let reveal = motion_bool(
+                            ui.ctx(),
+                            egui::Id::unique(("cometa_log_row", line.seq)),
+                            open,
+                            ui_reduced(ui),
+                            MOTION_FAST,
+                        );
+                        if reveal > 0.0 {
+                            p.rect_filled(r, RADIUS, mix(G3, ICE_BG, reveal));
+                        } else if resp.hovered() {
+                            p.rect_filled(r, RADIUS, G3);
                         }
                         if resp.has_focus() {
                             p.rect_stroke(r, RADIUS, Stroke::new(3., ACCENT), StrokeKind::Inside);
@@ -4274,6 +4461,9 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
         }
         if let Some(provider) = pick {
             if provider != s.llm_provider {
+                if provider.uses_network() && !s.llm_provider.uses_network() {
+                    app.chat.scrub_precise();
+                }
                 app.edit_settings(|st| {
                     st.llm_provider = provider;
                     st.llm_model.clear(); // modelo de otro proveedor no vale
@@ -4549,39 +4739,113 @@ pub fn list_flights(dir: &std::path::Path) -> Vec<FlightFile> {
     out
 }
 
+/// Aviso de voz, consentimiento y motivo si el vuelo real la tiene apagada.
+fn voice_bar(app: &mut CometaApp, ui: &mut Ui) {
+    if let Some(on) = widgets::switch(
+        ui,
+        "Voz local con F12",
+        "Mantén F12 en el asistente. El audio no se guarda y no controla el vuelo.",
+        app.settings.voice_enabled,
+    ) {
+        app.edit_settings(|st| st.voice_enabled = on);
+    }
+    ui.label(
+        egui::RichText::new(crate::i18n::t(
+            "Estás hablando con un asistente. No es control del vuelo ni una autorización.",
+        ))
+        .font(proportional(FONT_SMALL))
+        .color(MUT),
+    );
+    if app.maybe_flying() {
+        ui.label(
+            egui::RichText::new(crate::i18n::t(
+                "La voz está desactivada en vuelo. En tierra y en la demo sí puedes usarla.",
+            ))
+            .font(proportional(FONT_SMALL))
+            .color(AMB),
+        );
+        ui.label(
+            egui::RichText::new(crate::i18n::t(
+                "Para usarla en vuelo hace falta una medición de rendimiento en la Legion. Todavía no está hecha.",
+            ))
+            .font(proportional(FONT_SMALL))
+            .color(MUT),
+        );
+    }
+    let status = app.voice.status();
+    let line = crate::voice::status_text(status);
+    if !line.is_empty() {
+        ui.label(egui::RichText::new(line).font(head(FONT_CAPTION)).color(
+            if status == crate::voice::Status::Listening {
+                ACCENT
+            } else {
+                AMB
+            },
+        ));
+    }
+    if matches!(
+        status,
+        crate::voice::Status::NoModel | crate::voice::Status::BadModel
+    ) {
+        let path = cometa_core::voice::model_path(&app.settings.whisper_model);
+        ui.label(
+            egui::RichText::new(path.display().to_string())
+                .font(mono(FONT_SMALL))
+                .color(MUT),
+        );
+    }
+    if app.voice.holding() {
+        ui.label(
+            egui::RichText::new(crate::i18n::t("Suelta F12 para terminar. Esc cancela."))
+                .font(proportional(FONT_SMALL))
+                .color(TXT),
+        );
+    }
+}
+
 /// ASISTENTE: copiloto LLM (contexto de sesión + chat con streaming).
 /// Restrictivo: solo informa y explica; nunca toca el vuelo.
 fn assistant(app: &mut CometaApp, ui: &mut Ui) {
     heading(ui, "Asistente", "Consulta la sesión sin controlar el vuelo");
+    voice_bar(app, ui);
     let env = app.settings.llm_api_key_env.clone();
     if !crate::chat::ChatState::configured(app.settings.llm_provider, &env) {
-        panel(ui, |ui| settings_assistant(app, ui));
-        return;
+        ui.label(
+            egui::RichText::new(crate::i18n::t(
+                "Sin proveedor de lenguaje: F12 y el texto usan solo consultas locales.",
+            ))
+            .font(proportional(FONT_SMALL))
+            .color(MUT),
+        );
+        ui.collapsing(crate::i18n::t("Cambiar proveedor, clave o modelo"), |ui| {
+            settings_assistant(app, ui);
+        });
+    } else {
+        // Estado y privacidad en una sola línea: el piloto tiene que saber qué sale
+        // del equipo (la posición se redondea a ~100 m).
+        ui.label(
+            egui::RichText::new(crate::i18n::text(format!(
+                "{} · {} · {}",
+                app.settings.llm_provider.label(),
+                if app.settings.llm_model.is_empty() {
+                    "modelo sin configurar"
+                } else {
+                    &app.settings.llm_model
+                },
+                if app.settings.llm_provider.uses_network() {
+                    "envía telemetría, posición a ~100 m"
+                } else {
+                    "local, no sale nada"
+                }
+            )))
+            .font(head(FONT_CAPTION))
+            .color(TXT),
+        );
+        // Cambiar de proveedor o de modelo sin salir del chat.
+        ui.collapsing(crate::i18n::t("Cambiar proveedor, clave o modelo"), |ui| {
+            settings_assistant(app, ui);
+        });
     }
-    // Estado y privacidad en una sola línea: el piloto tiene que saber qué sale
-    // del equipo (la posición se redondea a ~100 m).
-    ui.label(
-        egui::RichText::new(crate::i18n::text(format!(
-            "{} · {} · {}",
-            app.settings.llm_provider.label(),
-            if app.settings.llm_model.is_empty() {
-                "modelo sin configurar"
-            } else {
-                &app.settings.llm_model
-            },
-            if app.settings.llm_provider.uses_network() {
-                "envía telemetría, posición a ~100 m"
-            } else {
-                "local, no sale nada"
-            }
-        )))
-        .font(head(FONT_CAPTION))
-        .color(TXT),
-    );
-    // Cambiar de proveedor o de modelo sin salir del chat.
-    ui.collapsing(crate::i18n::t("Cambiar proveedor, clave o modelo"), |ui| {
-        settings_assistant(app, ui);
-    });
     ui.add_space(space(1));
     // Historial + parcial de streaming.
     // Cuenta el margen del historial, el compositor y la fila de acciones.
@@ -4635,8 +4899,12 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
     // Entrada.
     ui.add_space(space(1));
     let busy = app.chat.streaming();
-    let no_model = app.settings.llm_model.trim().is_empty();
-    let can_send = !busy && !no_model && !app.chat.draft.trim().is_empty();
+    let no_model = app.settings.llm_model.trim().is_empty()
+        && crate::chat::ChatState::configured(
+            app.settings.llm_provider,
+            &app.settings.llm_api_key_env,
+        );
+    let can_send = !busy && !app.chat.draft.trim().is_empty();
     ui.horizontal(|ui| {
         let resp = widgets::text_field(
             ui,
@@ -4658,13 +4926,7 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
         .clicked()
             || (enter && (resp.has_focus() || resp.lost_focus()) && can_send)
         {
-            let prompt = app.build_assistant_system_prompt();
-            app.chat.send(
-                prompt,
-                app.settings.llm_provider,
-                &app.settings.llm_model,
-                &app.settings.llm_api_key_env,
-            );
+            app.submit_assistant();
         }
         // PARAR: sin él, un proveedor colgado no tenía salida.
         if busy
@@ -4700,6 +4962,7 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
         .clicked()
         {
             app.chat.clear();
+            app.voice.reset();
         }
         let (hint, color) = if no_model {
             (
@@ -4994,6 +5257,8 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(matches("idioma"), [SettingsPage::System]);
+        assert!(matches("movimiento reducido").contains(&SettingsPage::System));
+        assert!(matches("reduced motion").contains(&SettingsPage::System));
         assert_eq!(matches("SATELITES  batería"), [SettingsPage::Safety]);
         assert_eq!(matches("version diagnostico"), [SettingsPage::System]);
         assert_eq!(matches("CSV  vídeo"), [SettingsPage::Video]);
@@ -5001,6 +5266,11 @@ mod tests {
         assert_eq!(matches("whoop meteor75"), [SettingsPage::Practice]);
         assert_eq!(matches("calidad gpu"), [SettingsPage::Practice]);
         assert!(matches("csv batería").is_empty());
+        // Búsqueda en otros idiomas vía catálogo traducido y sinónimos.
+        assert!(matches("battery").contains(&SettingsPage::Safety));
+        assert!(matches("video").contains(&SettingsPage::Video));
+        assert!(matches("keyboard").contains(&SettingsPage::Keys));
+        assert!(matches("flugzeug ort").is_empty());
     }
 
     #[test]
@@ -5052,6 +5322,7 @@ mod tests {
     #[test]
     fn fold_ignores_accents_and_case() {
         assert_eq!(fold("Batería vídeo"), "bateria video");
+        assert_eq!(fold("Straße Öl Çağrı"), "strasse ol cagri");
         assert!(fold("vídeo captura").contains(&fold("video")));
     }
 
@@ -5179,7 +5450,7 @@ mod tests {
         // Teclas físicas que la app atiende de verdad.
         // Las F1…F7 se documentan como rango («F1…F7»), no una por una.
         let reales = [
-            "T", "L", "F", "R", "P", "K", "H", "M", "F1…F7", "F11", "Tab", "↑ ↓", "←", "Esc",
+            "T", "L", "F", "R", "P", "K", "H", "M", "F1…F7", "F11", "F12", "Tab", "↑ ↓", "←", "Esc",
         ];
         for tecla in reales {
             assert!(

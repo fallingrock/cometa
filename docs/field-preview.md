@@ -2,7 +2,7 @@
 
 [Castellano](#guía-de-campo) · [Compatibility](COMPATIBILITY.md) · [Model registry](MODELO-REGISTRO.md)
 
-For Cometa 1.5.0 on [Windows x64](en/install.md) and [Apple Silicon Macs](macos.md). On some Mac keyboards, hold **Fn** when using a function key.
+For Cometa 1.6.0 on [Windows x64](en/install.md) and [Apple Silicon Macs](macos.md). On some Mac keyboards, hold **Fn** when using a function key.
 
 | Key | Start here |
 |---|---|
@@ -17,7 +17,7 @@ For Cometa 1.5.0 on [Windows x64](en/install.md) and [Apple Silicon Macs](macos.
 
 ## Try it without hardware
 
-Open **Fly in simulator** on the home screen or press **F9**. The demo starts in a stable hover and runs offline: move the sticks to fly and **B** lands. **Vision examples** opens the **Forest**, **Wildlife** and **Wildfire** chapters — smoke begins at 20 seconds and flames at 24 seconds — and hides the flight instruments over those clips. **Esc** opens **Pause**: **Continue**, **Restart**, **On ground**, **Vision examples** and **Exit demo**. **F9** also exits the demo. Settings changed inside the demo are not saved, except the language; the demo rehearses with your real geofence and stick setup. **F7 → Video** lets you disable the guide or open your own local file.
+Open **Fly in simulator** on the home screen or press **F9**. The demo starts in a stable hover and runs offline: move the sticks to fly and **B** lands. **Simulator examples** opens the **Forest**, **Wildlife** and **Wildfire** chapters — smoke begins at 20 seconds and flames at 24 seconds — and hides the flight instruments over those clips. **Esc** opens **Pause**: **Continue**, **Restart**, **On ground**, **Simulator examples** and **Exit demo**. **F9** also exits the demo. Settings changed inside the demo are not saved, except the language; the demo rehearses with your real geofence and stick setup. **F7 → Video** lets you disable the guide or open your own local file.
 
 ![Viewer with the minimap, instruments, pause and exit controls in the simulator](../site/grafito/visor-en.webp)
 
@@ -25,7 +25,7 @@ Open **Fly in simulator** on the home screen or press **F9**. The demo starts in
 - Cometa follows your system language by default. In **F7 → System → Language** or at the bottom of the left column, choose **System** or select Spanish, English, French, German, Russian, Catalan or Simplified Chinese. The choice is saved locally. Technical log messages and release notes may still use Spanish.
 - **F9** ends the demo. Demo telemetry is simulated. The app blocks new hardware connections and sighting records in this mode. Exit the demo before trying the capture device.
 
-### Check the simulator in Cometa 1.5.0
+### Check the simulator in Cometa 1.6.0
 
 For a 30-second scripted route, quit Cometa and run `.\cometa.exe --demo-bench 30` in PowerShell from the Windows app folder. On Mac, open Terminal and run `/Applications/Cometa.app/Contents/MacOS/Cometa --demo-bench 30`. If you installed it for your account only, start the path with `~/Applications/`. The app closes when the test ends. Set `COMETA_RENDERER=cpu` to test the CPU camera explicitly.
 
@@ -39,7 +39,7 @@ The **GUIDE** tag marks a timed annotation. Turn on **Vision** to hide all guide
 
 The Windows installer, portable Windows ZIP and Mac app include ONNX Runtime. After downloading a model, look for it in `models` beside `cometa.exe` on Windows or in `~/.cometa-rs/models` on Mac. `COMETA_MODELS_DIR` overrides this location.
 
-**F2 → Model store** lists 13 models. You can download **23 weights across 12 models**. Each weight is a variant stored in a separate file. BAMBI requires a local thermal model file through **Import ONNX**. [Tour the Model store (GIF)](img/grafito/model-store.gif).
+**F2 → Model store** lists 12 models. You can download **21 weights across 11 models**. Each weight is a variant stored in a separate file. BAMBI requires a local thermal model file through **Import ONNX**. [Tour the Model store (GIF)](img/grafito/model-store.gif).
 
 Search by model or variant. A model with one weight has a **Download** button in the list. For models with several weights, choose **View options**, select a variant and then **Download**. Cometa checks the file size and SHA-256. The ONNX conversions of MegaDetector V6 MIT and RF-DETR Medium come from Cometa on GitHub. For the other downloadable models, Cometa checks the latest revision on Hugging Face and tests unfamiliar revisions on this computer before saving them.
 
@@ -60,7 +60,6 @@ Choose **Test** to run the example on this computer. **Analyze photo** accepts J
 | Thermal Fire | Thermal image | Possible fire in thermal imagery |
 | DeepForest | Aerial RGB or photo | Candidate crowns. The still-image test also measures relative greenness (ExG). Light and shadow affect it. |
 | French Trees | Close-up | Three candidate labels from 71 species and an “other” class. A wide forest scene may be unrecognisable. |
-| PlantVillage | Close-up of a crop leaf | Three suggestions from 38 crop and condition classes. The sample comes from the source dataset. |
 | ConvNeXt European Birds | Bird photo | 50 categories, with INT8 and FP32 variants |
 
 A test score describes that image. It cannot establish field accuracy or diagnose tree health. **Import ONNX** accepts only files that the built-in catalogue recognises by their hash. Check [model origins and individual terms](../THIRD-PARTY.md) before redistribution.
@@ -86,7 +85,7 @@ In **F7 → Video**, choose **Minimal**, **Instruments** or **Cinematic**. Drag 
 
 With a live HDMI input, **R** or controller **X** writes a pair of silent MP4 files and a timeline under `video-<timestamp>/`. For a compatible native HEVC stream, turn on **Dual recording** before starting. Cometa also requests the original `vuelo-*.hevc` from that driver. With the switch off, the standard HEVC recording and remux remain available.
 
-The video carries a capture status plate with its phase and negotiated format (also with ELRS and the menu closed). Capture v2 rejects 4K and uncompressed 1080p YUYV422, requests NV12 on macOS and MJPEG on Windows, caps recording at 30 fps and keeps the MP4 open across a short signal gap, writing a `gap` row to `timeline.jsonl` without repeating a stale frame. It warns when free space falls below 1.9 GB and closes its thread within 2 s. This phase has no picture-in-picture.
+The video carries a capture status plate with its phase and negotiated format (also with ELRS and the menu closed). Capture v2 rejects 4K and uncompressed 1080p YUYV422, requests NV12 on macOS and MJPEG on Windows, caps recording at 30 fps and keeps the MP4 open across a short signal gap, writing a `gap` row to `timeline.jsonl` without repeating a stale frame. It warns when free space falls below 1.9 GB and closes its thread within 2 s. With a Neo session and a capture device at once, dual-source PiP shows a full main picture and a secondary one up to 426×240 with no horizon or altitude; **V** or a tap on the inset swaps which one is large without retargeting the recording, photo, Vision or HUD source. Pausing Vision hides the inset after 400 ms without changing control input; demo or a single source has no PiP. The harness can write `pipeline-p95.json` and leaves `approved_on_legion` false, so this is not cleared for flight.
 
 - `clean.mp4` re-encodes the RGB frames received by the viewer without Cometa overlays. Any graphics already in the camera signal remain visible.
 - `hud.mp4` uses the same frames, with a compact instrument overlay and recent detections. Inference older than 500 ms is omitted.
@@ -130,7 +129,7 @@ While a real drone with GPS is connected, Cometa saves its position every second
 
 ## Guía de campo
 
-Guía de Cometa 1.5.0 para [Windows x64](instalar.md) y [Mac con Apple Silicon](macos.md#instalación-en-mac). En algunos teclados de Mac hay que mantener pulsada **Fn** al usar las teclas de función.
+Guía de Cometa 1.6.0 para [Windows x64](instalar.md) y [Mac con Apple Silicon](macos.md#instalación-en-mac). En algunos teclados de Mac hay que mantener pulsada **Fn** al usar las teclas de función.
 
 Abre **F1** para revisar el equipo, **F2** para probar los modelos y **F4** para ver las misiones. En **F7 → Vídeo** puedes configurar los instrumentos y la grabación. **F8** alterna entre el visor y la cabina.
 
@@ -139,13 +138,13 @@ Abre **F1** para revisar el equipo, **F2** para probar los modelos y **F4** para
 1. Pulsa **Volar en simulador** o **F9** desde inicio. La app impide entrar con una conexión, una capturadora o una conexión automática pendiente.
 2. La demo arranca en vuelo estacionario: mueves los sticks para volar y **B** aterriza. **Ver ejemplos de visión** abre los capítulos **Bosque** (0 s), **Fauna** (10 s) e **Incendio** (20 s) — las llamas aparecen en el segundo 24 — y oculta los instrumentos de vuelo sobre esos clips. La telemetría es simulada. Con **F8** se alterna entre el visor y la cabina; en el visor la demo muestra **ATERRIZAR** y **Salir de la demo**.
 3. Abre **M**. Cometa sigue el idioma del sistema. Puedes cambiarlo al pie de la columna izquierda o en **F7 → Sistema → Idioma** y volver al modo automático con **Sistema**. Ofrece español, inglés, francés, alemán, ruso, catalán y chino simplificado. Los mensajes técnicos del registro pueden seguir en español. En **F7 → Vídeo** puedes desactivar la guía y abrir un vídeo propio.
-4. **Esc** cierra primero el diálogo abierto; sin diálogo, abre **Pausa**: **Continuar** · **Reiniciar** · **En tierra** · **Ejemplos de visión** · **Salir de la demo**. **F9** también sale de la demo. La demo ensaya con tu geocerca real y tu configuración de mandos; lo que cambies en Ajustes durante la demo no se guarda (solo el idioma). Los avistamientos de la demo nunca se añaden al registro.
+4. **Esc** cierra primero el diálogo abierto; sin diálogo, abre **Pausa**: **Continuar** · **Reiniciar** · **En tierra** · **Ejemplos en simulador** · **Salir de la demo**. **F9** también sale de la demo. La demo ensaya con tu geocerca real y tu configuración de mandos; lo que cambies en Ajustes durante la demo no se guarda (solo el idioma). Los avistamientos de la demo nunca se añaden al registro.
 
 ![Visor del simulador con minimapa, instrumentos y botones de pausa y salida](img/grafito/visor.webp)
 
 **F10** ensaya Sígueme, Vigilar o Buscar en el simulador; también incluye un recuento de vehículos con datos fijos. **Mayús+E** abre el ensayo de emisión. Ambos funcionan en local y permiten practicar sin enviar órdenes al dron ni publicar vídeo. [Cómo ensayar los dos recorridos](grafito-salida.md).
 
-### Medir el simulador en Cometa 1.5.0
+### Medir el simulador en Cometa 1.6.0
 
 Cierra Cometa. En Windows, abre PowerShell en la carpeta de la aplicación y ejecuta `.\cometa.exe --demo-bench 30`. En Mac, abre Terminal y ejecuta `/Applications/Cometa.app/Contents/MacOS/Cometa --demo-bench 30`. Si la instalaste solo para tu usuario, empieza la ruta por `~/Applications/`. La aplicación sigue un recorrido de 30 segundos y se cierra al terminar. Para probar la cámara por CPU, usa la variable de entorno `COMETA_RENDERER=cpu`.
 
@@ -153,7 +152,7 @@ El archivo `demo-bench.json` de la carpeta de ajustes indica la duración del re
 
 ### Comprobación de visión
 
-Cometa se instala sin modelos. **F2 → Tienda de modelos** reúne 13 fichas. De ellas, 12 ofrecen **23 pesos descargables**. Cada peso es una variante que se guarda en un archivo independiente. Para BAMBI, selecciona **Importar ONNX** y elige el archivo térmico correspondiente. [Recorrer la tienda de modelos (GIF)](img/grafito/model-store.gif).
+Cometa se instala sin modelos. **F2 → Tienda de modelos** reúne 12 fichas. De ellas, 11 ofrecen **21 pesos descargables**. Cada peso es una variante que se guarda en un archivo independiente. Para BAMBI, selecciona **Importar ONNX** y elige el archivo térmico correspondiente. [Recorrer la tienda de modelos (GIF)](img/grafito/model-store.gif).
 
 Busca por modelo o variante. Si un modelo tiene un solo peso, pulsa **Descargar** en la lista. Si hay varios, pulsa **Ver opciones**, elige una variante y selecciona **Descargar**. Cometa comprueba el tamaño y el SHA-256. Las conversiones a ONNX de MegaDetector V6 MIT y RF-DETR Medium las publica Cometa en GitHub. Para los demás modelos descargables, Cometa consulta la última revisión en Hugging Face y prueba las revisiones desconocidas en tu equipo antes de guardarlas.
 
@@ -182,7 +181,6 @@ Pulsa **Probar** para analizar la imagen de ejemplo, **Analizar foto** para abri
 | Thermal Fire | Imagen térmica | Posible fuego |
 | DeepForest | Imagen aérea | Copas de árboles. En fotos, el índice de verdor relativo (ExG) depende de la iluminación. |
 | French Trees | Primer plano | Tres propuestas entre 71 especies y la categoría «otra» |
-| PlantVillage | Primer plano de una hoja | Tres propuestas entre 38 combinaciones de cultivo y estado |
 | ConvNeXt European Birds | Foto de un ave | 50 categorías, con variantes INT8 y FP32 |
 
 Las propuestas requieren revisión. Una vista aérea amplia no basta para diagnosticar daños ni identificar una especie. Las detecciones de humo y fuego son experimentales.
@@ -209,7 +207,7 @@ En **F7 → Vídeo**, elige **Minimalista**, **Instrumental** o **Cinemático**.
 
 Con una capturadora activa, **R** o **X** del mando inicia o detiene la grabación doble. Para un enlace con flujo HEVC nativo, activa **Grabación doble** antes de empezar. En ese caso también se solicita al controlador la grabación del original `vuelo-*.hevc`. En la demo REC es simulado.
 
-El vídeo muestra una placa con la fase de captura y el formato negociado (también con ELRS y el menú cerrado). La captura v2 rechaza 4K y YUYV422 1080p sin comprimir, pide NV12 en macOS y MJPEG en Windows, limita la grabación a 30 fps y mantiene abierto el MP4 durante un hueco breve, con una fila `gap` en `timeline.jsonl` sin repetir el fotograma anterior. Avisa si quedan menos de 1,9 GB libres y cierra el hilo en 2 s como máximo. Esta fase no incluye PiP.
+El vídeo muestra una placa con la fase de captura y el formato negociado (también con ELRS y el menú cerrado). La captura v2 rechaza 4K y YUYV422 1080p sin comprimir, pide NV12 en macOS y MJPEG en Windows, limita la grabación a 30 fps y mantiene abierto el MP4 durante un hueco breve, con una fila `gap` en `timeline.jsonl` sin repetir el fotograma anterior. Avisa si quedan menos de 1,9 GB libres y cierra el hilo en 2 s como máximo. Con sesión Neo y capturadora a la vez, el PiP de doble fuente muestra una imagen principal completa y una secundaria de hasta 426×240 sin horizonte ni altitud; **V** o un toque en el recuadro intercambian cuál se ve grande sin cambiar la fuente de la grabación, foto, Visión ni HUD. Al pausar Visión el recuadro se oculta tras 400 ms sin alterar el mando; en demo o con una sola fuente no hay PiP. El arnés puede escribir `pipeline-p95.json` y deja `approved_on_legion` en falso, así que no está autorizado para vuelo.
 
 En la carpeta de vuelos, `video-<fecha y hora>/` contiene dos MP4 sin audio y `timeline.jsonl`. El vídeo `clean.mp4` se recodifica a partir de los fotogramas RGB del visor. Conserva cualquier gráfico que ya venga incrustado en la señal. El vídeo `hud.mp4` añade instrumentos y detecciones de hasta 500 ms de antigüedad. La pista de datos incluye tiempos en milisegundos, telemetría disponible, modelos, cajas y antigüedad de los resultados. Si el codificador se satura se omite el mismo fotograma en ambos vídeos.
 

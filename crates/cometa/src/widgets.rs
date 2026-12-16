@@ -143,6 +143,11 @@ pub fn touch_icon(
 ) -> Response {
     let text_localized = crate::i18n::render(text);
     let text = text_localized.as_ref();
+    let accessible = if text.trim().is_empty() {
+        symbol.unwrap_or("")
+    } else {
+        text
+    };
     let sub_localized = crate::i18n::render(sub);
     let sub = sub_localized.as_ref();
     let enabled = enabled && ui.is_enabled();
@@ -152,7 +157,7 @@ pub fn touch_icon(
         Sense::hover()
     };
     let (rect, resp) = ui.allocate_exact_size(size, sense);
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, text));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, accessible));
     if enabled && resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }

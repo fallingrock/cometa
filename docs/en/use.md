@@ -4,11 +4,11 @@
 
 Cometa follows your system language at startup and uses English if that language is unavailable. To save a different language, open **F7 → System → Language** or use the selector at the bottom of the **M** menu. Choose **System** to follow your device again.
 
-This guide covers Cometa 1.5.0. The startup and settings screenshots show the Spanish interface. The [field guide](../field-preview.md) covers the viewer and cockpit views, the model store, offline maps and the minimap.
+This guide covers Cometa 1.6.0. The startup and settings screenshots show the Spanish interface. The [field guide](../field-preview.md) covers the viewer and cockpit views, the model store, offline maps and the minimap. See also [logs](../LOGS.md), [models](../MODELOS.md), [ADS-B](../ADSB.md), [ENAIRE](../ENAIRE.md) and [broadcast](../EMISION.md).
 
 ## Flight deck
 
-**Connect drone** starts the Bluetooth and Wi-Fi connection. Choose **Other links** (F1) for manual setup, serial links and the status of each integration. Managed Wi-Fi validates the associated SSID and BSSID against the paired credentials before trusting a 192.168.2.x address; if the stored MAC is missing, pair again over BLE. Check [drone compatibility](../COMPATIBILITY.md) before choosing a connection.
+**Connect drone** starts the Bluetooth and Wi-Fi connection. Choose **Other links** (F1) for manual setup, serial links and the status of each integration. **HUD**, beside Settings and Autopilot, opens **Settings → Video** scrolled to the editor. **F8** still switches Viewer and Cockpit. A DJI **RC-N3** linked to the Neo hides the aircraft from Bluetooth and from the drone’s Wi-Fi: unlink the controller and power-cycle the aircraft. Managed Wi-Fi validates the associated SSID and BSSID against the paired credentials before trusting a 192.168.2.x address; if the stored MAC is missing, pair again over BLE. Check [drone compatibility](../COMPATIBILITY.md) before choosing a connection.
 
 ![Cometa at startup with the two connection options and no telemetry](../img/grafito/inicio.webp)
 
@@ -16,7 +16,7 @@ Select the source to inspect the connection or the clock to open the log. **Auto
 
 The **Flight** and **Camera** rails flank the camera feed. Flight mode is on the left. The landing controls stay in place when a message in that rail needs scrolling. Flight alerts remain visible above the menu.
 
-**Blocky or frozen video.** A console message such as `Could not find ref with POC` means the HEVC decoder is missing a reference picture. Cometa requests a new keyframe and skips damaged pictures while recovering. Wait for a stable, moving feed before takeoff. Press **K** to request another keyframe. If the problem recurs, save the diagnostic summary from **F3**. Avoid sharing raw logs because they may include private data.
+**Blocky or frozen video.** A console message such as `Could not find ref with POC` means the HEVC decoder is missing a reference picture. Cometa requests a new keyframe and skips damaged pictures while recovering. Wait for a stable, moving feed before takeoff. Press **K** to request another keyframe. If the problem recurs, use **F3 → Enviar** (or **Copy** / **Save**): all three share the same redacted package (summary plus technical log in English). **Enviar** shows a preview first and opens a GitHub issue that you submit yourself.
 
 The bottom strip pairs each reading with its unit and shows a dash for missing values. **GPS · HOME** indicates that the home point is set. The example uses simulated telemetry, IGN aerial imagery and a 3D terrain model.
 
@@ -100,7 +100,7 @@ Open **F10 → Mission → Counting example** and select **Review sample crossin
 
 Where the link supports it, **Record** starts HEVC recording and **Stop** ends it. Cometa remuxes the recording to MP4. **Photo** saves a still. To capture telemetry, enable **CSV telemetry** in **Settings › Video**. If the flight list is empty, **Configure CSV** takes you there.
 
-With an HDMI input, **R** or controller **X** captures clean and annotated video with a shared timeline. The video carries a status plate with the capture phase and negotiated format (also with ELRS and the menu closed). Capture v2 rejects 4K and uncompressed 1080p YUYV422, requests NV12 on macOS and MJPEG on Windows, caps recording at 30 fps, keeps the MP4 open across a short signal gap with a `gap` row in `timeline.jsonl` without repeating a stale frame, warns below 1.9 GB free and closes its thread within 2 s. There is no picture-in-picture in this phase. For native HEVC, enable **Dual recording** under **F7 → Video** to add the two copies while keeping the original. [Recording formats and timing](../field-preview.md#set-up-the-hud-and-record).
+With an HDMI input, **R** or controller **X** captures clean and annotated video with a shared timeline. The video carries a status plate with the capture phase and negotiated format (also with ELRS and the menu closed). Capture v2 rejects 4K and uncompressed 1080p YUYV422, requests NV12 on macOS and MJPEG on Windows, caps recording at 30 fps, keeps the MP4 open across a short signal gap with a `gap` row in `timeline.jsonl` without repeating a stale frame, warns below 1.9 GB free and closes its thread within 2 s. With a Neo session and a capture device at once there is dual-source PiP: a full main picture and a secondary one up to 426×240, with no horizon or altitude; **V** or a tap on the inset swaps which one is large without retargeting the recording, photo, Vision or HUD source. Pausing Vision hides the inset after 400 ms without changing control input; demo or a single source has no PiP. The harness can write `pipeline-p95.json` and leaves `approved_on_legion` false, so PiP is not cleared for flight until a Legion Go run is reviewed. For native HEVC, enable **Dual recording** under **F7 → Video** to add the two copies while keeping the original. [Recording formats and timing](../field-preview.md#set-up-the-hud-and-record).
 
 **F4 → Missions** shows session history, photographs, HiDPI offline vector maps (up to **House · z15** for the visible area), 1K–8K stitched WMS orthophotos (JPEG/PNG, exportable and deletable from **Saved maps**), and local PDF (with sharpest WMS or offline vector fallback) and GeoJSON exports. You can download the whole of Spain or the visible area for use without a connection. [Coverage and data locations](../field-preview.md#review-a-mission-offline).
 
@@ -126,7 +126,7 @@ Open **Controls and alerts** in F3 to check recent input changes and sound reque
 
 ## Local Vision
 
-**Vision** runs experimental ONNX detection on this device. Open **F2 → Model store**. The store lists 13 models. You can download **23 weights across 12 models** and import BAMBI from a local ONNX file. Opening a model page downloads nothing. [Tour the Model store (GIF)](../img/grafito/model-store.gif).
+**Vision** runs experimental ONNX detection on this device. Open **F2 → Model store**. The store lists 12 models. You can download **21 weights across 11 models** and import BAMBI from a local ONNX file. Opening a model page downloads nothing. [Tour the Model store (GIF)](../img/grafito/model-store.gif).
 
 1. Search by model or variant. For a model with a single weight, select **Download** directly in the list. For a model with several weights, choose **View options**, select a variant and then **Download**.
 2. Cometa checks the file size and SHA-256. Cometa publishes its ONNX conversions of MegaDetector V6 MIT and RF-DETR Medium on GitHub. Other downloads come from Hugging Face.

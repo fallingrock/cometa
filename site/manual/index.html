@@ -28,7 +28,7 @@
   <main class="frame">
     <div class="cover">
       <div>
-        <p class="edition">Version 1.5.0</p>
+        <p class="edition">Version 1.6.0</p>
         <h1>Cometa manual</h1>
         <p class="lead">Install the app, try the simulator and follow a sample flight from the charts to the map. All three exercises work without a drone.</p>
         <div class="actions">
@@ -71,15 +71,15 @@
           <h2 id="install-heading">Install Cometa</h2>
           <h3>Windows x64</h3>
           <ol>
-            <li>Download <a href="https://github.com/josete734/cometa/releases/download/v1.5.0/Cometa-Setup-x64.exe">Cometa-Setup-x64.exe</a>. Close Cometa if it is already running.</li>
+            <li>Download <a href="https://github.com/josete734/cometa/releases/download/v1.6.0/Cometa-Setup-x64.exe">Cometa-Setup-x64.exe</a>. Close Cometa if it is already running.</li>
             <li>Run the installer. It puts the app and its libraries in <code>%LOCALAPPDATA%\Programs\Cometa</code> for your account. If <a href="https://aka.ms/vc14/vc_redist.x64.exe">Microsoft Visual C++ x64</a> is missing, Setup asks before downloading it from Microsoft. Windows may require administrator approval for this component.</li>
             <li>Open <strong>Cometa</strong> from Start. To remove the app, use <strong>Installed apps</strong> in Windows. Your settings, models and flights stay on disk.</li>
           </ol>
-          <p><strong>Prefer a portable copy?</strong> Download <a href="https://github.com/josete734/cometa/releases/download/v1.5.0/Cometa-Windows-x64.zip">Cometa-Windows-x64.zip</a>, extract everything to a new writable folder and launch <code>cometa.exe</code> there. Keep the DLLs beside it. The standalone EXE on the release page is for the updater.</p>
+          <p><strong>Prefer a portable copy?</strong> Download <a href="https://github.com/josete734/cometa/releases/download/v1.6.0/Cometa-Windows-x64.zip">Cometa-Windows-x64.zip</a>, extract everything to a new writable folder and launch <code>cometa.exe</code> there. Keep the DLLs beside it. The standalone EXE on the release page is for the updater.</p>
           <h3>Mac with Apple Silicon</h3>
           <p>You need <strong>macOS 14 or later</strong>. The app is signed with Developer ID and notarized by Apple. You don’t need Rust or Homebrew.</p>
           <ol>
-            <li>Download <a href="https://github.com/josete734/cometa/releases/download/v1.5.0/Cometa-macOS-arm64.zip">Cometa-macOS-arm64.zip</a>. Double-click the ZIP in Finder if it hasn’t already expanded.</li>
+            <li>Download <a href="https://github.com/josete734/cometa/releases/download/v1.6.0/Cometa-macOS-arm64.zip">Cometa-macOS-arm64.zip</a>. Double-click the ZIP in Finder if it hasn’t already expanded.</li>
             <li>If you’re updating, quit Cometa and replace the app in the same folder. For a first installation, drag <code>Cometa.app</code> to <strong>Applications</strong> or to <code>~/Applications</code> for your account only.</li>
             <li>Open Cometa from the folder you chose.</li>
           </ol>
@@ -115,7 +115,7 @@
 
         <section id="vision" aria-labelledby="vision-heading">
           <h2 id="vision-heading">Vision & models <kbd>F2</kbd></h2>
-          <p>On first launch, detection is off and no models are installed. Open <strong>Vision → Model store</strong>. Of the 13 models, 12 offer downloads with <strong>23 weights</strong> to choose from. Each weight is a variant stored in a separate file. BAMBI requires a local ONNX file.</p>
+          <p>On first launch, detection is off and no models are installed. Open <strong>Vision → Model store</strong>. Of the 12 models, 11 offer downloads with <strong>21 weights</strong> to choose from. Each weight is a variant stored in a separate file. BAMBI requires a local ONNX file.</p>
           <a class="text-link" href="/cometa/img/grafito/model-store.gif" type="image/gif">Tour the Model store (GIF)</a>
           <h3>Download and test a model</h3>
           <ol>
@@ -127,7 +127,7 @@
           <ul>
             <li><strong>Wildlife, people and vehicles.</strong> Try YOLO26, MegaDetector V6 MIT or RF-DETR Medium. UWyo Wildlife focuses on North American wildlife.</li>
             <li><strong>Fire and smoke.</strong> Fire &amp; Smoke covers both. Wildfire Smoke and FireSmockDetect look for smoke. Thermal Fire needs thermal imagery, as does BAMBI for wildlife.</li>
-            <li><strong>Trees and photos.</strong> DeepForest locates tree crowns. Use DINOv2 for tree photos or PlantVillage for leaf damage. For bird photos, ConvNeXt European Birds offers INT8 and FP32 variants.</li>
+            <li><strong>Trees and photos.</strong> DeepForest locates tree crowns. Use DINOv2 for tree photos. For bird photos, ConvNeXt European Birds offers INT8 and FP32 variants.</li>
           </ul>
           <h3>Check and repair files</h3>
           <p>Cometa publishes its ONNX conversions of MegaDetector V6 MIT and RF-DETR Medium on GitHub. The other downloads come from Hugging Face. Cometa checks file size and SHA-256 on download. For BAMBI, choose <strong>Import ONNX</strong> and select the matching thermal model.</p>
@@ -138,7 +138,7 @@
 
         <section id="log" aria-labelledby="log-heading">
           <h2 id="log-heading">Log & privacy <kbd>F3</kbd></h2>
-          <p>Open <strong>Log</strong> and filter by severity, time or message. Find the last successful connection step. <strong>Copy</strong> and <strong>Save</strong> export a filtered diagnostic summary. Check it before sharing and keep raw logs private.</p>
+          <p>Open <strong>Log</strong> and filter by severity, time or message. Find the last successful connection step. <strong>Copy</strong>, <strong>Save</strong> and <strong>Send</strong> export the same redacted package: summary plus technical log in English, without keys, networks, serials, user paths or exact coordinates. <strong>Send</strong> shows a preview and opens a GitHub issue that you submit yourself; long packages are saved as a file to attach.</p>
           <p><strong>F4 → History</strong> has a separate local mission log. When enabled it samples a live session about once per second. Check the flight folder before removing a drive. Photos, original logs, PDF reports and GeoJSON can reveal precise locations.</p>
           <a class="return" href="#contents">Back to topics ↑</a>
         </section>
@@ -178,7 +178,7 @@
             <figcaption class="media-caption">Map Studio · Simulated route · PNOA / MDT05 © IGN / CNIG · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · scne.es</figcaption>
           </figure>
           <p>In <strong>F7 → Safety → Pilot position</strong>, check your GNSS receiver, optional Windows location or the approximate internet (IP) fallback. In the viewer, the minimap distinguishes you, the drone and home when available. The pilot’s position cannot fill in missing aircraft GPS. After a signal loss, check the age of the last known position.</p>
-          <p><strong>F7 → UAS zones</strong> downloads or updates the official ENAIRE geographical zones (aeronautical, urban and infrastructure) into a local cache. Toggle the layer and each category. Zones appear on the Missions map and Map Studio with names when zoomed in and a hover card with type, limits and contact. The page checks your position and the drone position against the loaded zones. <strong>My location</strong> on both maps centres on the pilot or falls back to the drone, home point or last known position. The layer is indicative: always check the official ENAIRE viewer and current regulations before flying.</p>
+          <p><strong>F7 → UAS zones</strong> downloads or updates the ENAIRE geographical zones (aeronautical, urban and infrastructure) into a local cache. Toggle the layer and each category. Zones appear on the Missions map and Map Studio with names when zoomed in and a hover card with type, limits and contact. The page checks your position and the drone position against the loaded zones and reports one of four states: Not checked, Review, Published zone or Incomplete layer. None of them means clear to fly. Cometa is not the official ENAIRE viewer, and this version does not upload a MAVLink geofence. <strong>My location</strong> on both maps centres on the pilot or falls back to the drone, home point or last known position. Always check the official viewer and current regulations before flying. Optional ADS-B on the same page is off until you enable it and is not a clearance.</p>
           <p>With aircraft GPS, Cometa saves the latest position to <code>ultima-posicion.json</code> in the flight folder about once a second. Treat this as a historical fix after a disconnect. The demo leaves that file alone. Automatic return depends on a confirmed home point and reliable positioning.</p>
           <a class="return" href="#contents">Back to topics ↑</a>
         </section>
@@ -200,13 +200,13 @@
           <h2 id="settings-heading">Settings & updates <kbd>F7</kbd></h2>
           <p>Use the search field in <strong>Settings</strong> or pick a category. <strong>System</strong> is the last one. Open <strong>About</strong> there for the version, release notes and diagnostics.</p>
           <h3>Video and MP4 recovery</h3>
-          <p>Under <strong>Video</strong>, arrange the HUD and minimap, enable CSV telemetry or choose dual recording on supported inputs. <kbd>P</kbd> saves a photo and <kbd>R</kbd> starts or stops recording when supported.</p>
+          <p>Under <strong>Video</strong>, arrange the HUD and minimap, enable CSV telemetry or choose dual recording on supported inputs. Home also has an <strong>HUD</strong> link that opens this editor. <kbd>P</kbd> saves a photo and <kbd>R</kbd> starts or stops recording when supported. <strong>System → Reduced motion</strong> turns menu fades off. Critical alerts stay immediate.</p>
           <p>After an interrupted conversion, disconnect the aircraft and capture device. Choose <strong>Video → Recover MP4</strong> and open the closed original <code>.hevc</code> file. Look beside it for <code>.recovered.mp4</code>. This preserves the source and cannot rebuild missing frames.</p>
           <h3>Language and updates</h3>
           <p>Cometa follows your system language. Change it at the bottom of the menu or under <strong>System → Language</strong>. Choose <strong>System</strong> to follow the device again.</p>
           <p>With <strong>Check at startup</strong> enabled, Cometa can notify you of a newer stable release. To ignore that release, choose <strong>Skip this version</strong>.</p>
           <ul>
-            <li><strong>Windows.</strong> Choose <strong>Download and install</strong>. Cometa checks the signature before replacing the EXE. If the update or restart button is disabled, read the message below it. Stop any recording, close external video or the USB bench, exit the demo and disconnect any active link.</li>
+            <li><strong>Windows.</strong> Choose <strong>Download and install</strong>. Cometa checks the signature before replacing the EXE. That updater replaces only <code>cometa.exe</code>. If the Neo no longer appears over Bluetooth afterwards, install the full Setup or extract the full ZIP: the failure is logged and not yet reproduced on a physical Neo. If the update or restart button is disabled, read the message below it. Stop any recording, close external video or the USB bench, exit the demo and disconnect any active link.</li>
             <li><strong>Mac.</strong> Download the new Mac ZIP from <a href="https://github.com/josete734/cometa/releases">GitHub Releases</a>. Finish your session, quit Cometa, extract the ZIP and replace <code>Cometa.app</code> in the same folder.</li>
           </ul>
           <a class="return" href="#contents">Back to topics ↑</a>
@@ -230,7 +230,7 @@
 
         <section id="stream" aria-labelledby="stream-heading">
           <h2 id="stream-heading">Rehearse an RTMP or RTMPS stream</h2>
-          <p class="note">Use dummy data only. Cometa checks the format locally. It does not contact a server or send video. REC is a separate local recording control.</p>
+          <p class="note">Use dummy data only. The rehearsal checks the format locally and does not open a socket. REC is a separate local recording control. A consented publish, if you arm one, is RTMP to 127.0.0.1 only. RTMPS, WHIP and SRT are refused. It is not cleared for flight: there is no Legion Go p95 measurement. Local voice on F12 is not in this version.</p>
           <ol>
             <li>Start the simulator with <kbd>F9</kbd>. Open <strong>Settings → Broadcast</strong> or press <kbd>Shift</kbd> + <kbd>E</kbd> in the cockpit.</li>
             <li>Select <strong>Use example</strong> or enter a fictitious server such as <code>rtmps://directo.example/live</code>. Enter a dummy key in the separate field. Only test addresses ending in <code>.example</code> are accepted.</li>
@@ -251,6 +251,8 @@
             <dd>Run the full installer again. For portable use, extract a fresh copy of the complete ZIP. Avoid mixing libraries from different versions or downloading DLLs individually.</dd>
             <dt>Video freezes or shows blocks</dt>
             <dd>Stay on the ground. A message such as <code>Could not find ref with POC</code> indicates a missing HEVC reference. Wait for a clean, moving image. On supported links press <kbd>K</kbd> to request a keyframe. Save the F3 summary if the problem recurs.</dd>
+            <dt>The Neo does not appear</dt>
+            <dd>Unlink a DJI RC-N3 and power-cycle the aircraft. Cometa uses Bluetooth and the drone’s own Wi-Fi, which that controller takes over. If this started right after an exe-only Windows update, install the full Setup or extract the full ZIP.</dd>
             <dt>History has no recording</dt>
             <dd>Check the flight folder and any removable drive. Finish copying the whole session, then refresh History. A CSV on its own supplies readings only.</dd>
           </dl>

@@ -2,15 +2,15 @@
 
 Elige la descarga para Mac o Windows. Los modelos se descargan a petición desde la app.
 
-Estas descargas corresponden a **Cometa 1.5.0**. Consulta las [novedades de cada versión](../CHANGELOG.md).
+Estas descargas corresponden a **Cometa 1.6.0**. Consulta las [novedades de cada versión](../CHANGELOG.md).
 
 ## Mac con Apple Silicon
 
-Con **macOS 14 o posterior**, descarga [Cometa-macOS-arm64.zip](https://github.com/josete734/cometa/releases/download/v1.5.0/Cometa-macOS-arm64.zip). Descomprime el ZIP, arrastra `Cometa.app` a **Aplicaciones** o a `~/Applications` y ábrela desde allí. La app está firmada con Developer ID y Apple la ha notarizado. No necesitas Rust ni Homebrew. Consulta la [guía de Mac](macos.md#instalación-en-mac) o el [manual](https://josete734.github.io/cometa/es/manual/#install).
+Con **macOS 14 o posterior**, descarga [Cometa-macOS-arm64.zip](https://github.com/josete734/cometa/releases/download/v1.6.0/Cometa-macOS-arm64.zip). Descomprime el ZIP, arrastra `Cometa.app` a **Aplicaciones** o a `~/Applications` y ábrela desde allí. La app está firmada con Developer ID y Apple la ha notarizado. No necesitas Rust ni Homebrew. Consulta la [guía de Mac](macos.md#instalación-en-mac) o el [manual](https://josete734.github.io/cometa/es/manual/#install).
 
 ## Windows (Legion Go o PC)
 
-**Recomendado** · Descarga [Cometa-Setup-x64.exe](https://github.com/josete734/cometa/releases/download/v1.5.0/Cometa-Setup-x64.exe), cierra Cometa si está abierto y ejecuta el instalador. Incluye FFmpeg y ONNX Runtime. Se instala para tu usuario y crea un acceso en Inicio. Para reparar archivos que falten, vuelve a ejecutar el instalador. Puedes desinstalarlo desde las aplicaciones instaladas de Windows.
+**Recomendado** · Descarga [Cometa-Setup-x64.exe](https://github.com/josete734/cometa/releases/download/v1.6.0/Cometa-Setup-x64.exe), cierra Cometa si está abierto y ejecuta el instalador. Incluye FFmpeg y ONNX Runtime. Se instala para tu usuario y crea un acceso en Inicio. Para reparar archivos que falten, vuelve a ejecutar el instalador. Puedes desinstalarlo desde las aplicaciones instaladas de Windows.
 
 **Si Windows 11 indica que falta una DLL** · El archivo `cometa.exe` suelto sirve para actualizar una copia existente. Utiliza el instalador de arriba o extrae todo el ZIP a una carpeta nueva. Si el error persiste, apunta el nombre exacto de la biblioteca y la versión de Windows. Evita las descargas de DLL sueltas.
 
@@ -18,7 +18,7 @@ Con **macOS 14 o posterior**, descarga [Cometa-macOS-arm64.zip](https://github.c
 
 ## Opción portátil
 
-Descarga [Cometa-Windows-x64.zip](https://github.com/josete734/cometa/releases/download/v1.5.0/Cometa-Windows-x64.zip) y su [archivo de comprobación SHA-256](https://github.com/josete734/cometa/releases/download/v1.5.0/Cometa-Windows-x64.zip.sha256). Conserva sus nombres originales. Abre PowerShell en la carpeta que contiene ambos archivos y pega el bloque completo de una vez.
+Descarga [Cometa-Windows-x64.zip](https://github.com/josete734/cometa/releases/download/v1.6.0/Cometa-Windows-x64.zip) y su [archivo de comprobación SHA-256](https://github.com/josete734/cometa/releases/download/v1.6.0/Cometa-Windows-x64.zip.sha256). Conserva sus nombres originales. Abre PowerShell en la carpeta que contiene ambos archivos y pega el bloque completo de una vez.
 
 ```powershell
 & {
@@ -41,7 +41,7 @@ El ZIP incluye FFmpeg y ONNX Runtime para CPU. Conserva los archivos juntos en u
 
 ### 1. Descargar
 
-En la [versión 1.5.0](https://github.com/josete734/cometa/releases/tag/v1.5.0) están disponibles estos archivos.
+En la [versión 1.6.0](https://github.com/josete734/cometa/releases/tag/v1.6.0) están disponibles estos archivos.
 
 - `cometa.exe`
 - `cometa.exe.sha256`
@@ -78,7 +78,7 @@ Notas:
 
 - Descarga [FFmpeg 9.1 para Windows x64 de BtbN](https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-10-15-30/ffmpeg-n9.1-34-g0cad0744d7-win64-gpl-shared-9.1.zip) y copia todas las DLL de la carpeta `bin`. Su SHA-256 figura en el [proceso de compilación](https://github.com/josete734/cometa/blob/main/.github/workflows/build-artifact.yml). Si actualizas desde Cometa 0.5.0, conserva tus DLL de FFmpeg 9.1. El panel Acerca de solo muestra si hay algún `avcodec-*.dll`.
 - Sin `onnxruntime.dll` o sin modelos, Cometa arranca igual y la detección figura como no disponible con el motivo en pantalla. Alternativa a la DLL junto al exe: la variable `ORT_DYLIB_PATH`.
-- Cometa se instala sin pesos. En **F2 → Tienda de modelos** puedes [descargar 23 pesos de 12 modelos](uso.md#visión-f2) o importar el modelo térmico BAMBI desde un archivo ONNX local. La descarga comienza al pulsar **Descargar**.
+- Cometa se instala sin pesos. En **F2 → Tienda de modelos** puedes [descargar 21 pesos de 11 modelos](uso.md#visión-f2) o importar el modelo térmico BAMBI desde un archivo ONNX local. La descarga comienza al pulsar **Descargar**.
 - Para comprobar qué ha encontrado Cometa: Ajustes › Sistema › Acerca de indica si hay `onnxruntime.dll`, `DirectML.dll` y un `avcodec-*.dll` junto al exe (no mira `ORT_DYLIB_PATH` ni comprueba que carguen) y lista los modelos detectados.
 
 ### 4. SmartScreen
@@ -138,7 +138,7 @@ Para compilar necesitas Rust estable, las librerías de desarrollo de FFmpeg y l
 ```sh
 # solo macOS, sin verificar en campo
 brew install ffmpeg pkg-config
-git clone --branch v1.5.0 --depth 1 https://github.com/josete734/cometa.git && cd cometa
+git clone --branch v1.6.0 --depth 1 https://github.com/josete734/cometa.git && cd cometa
 cargo build --release
 ./target/release/cometa --demo
 ```
@@ -160,14 +160,14 @@ En Windows hay dos carpetas distintas. En macOS y Linux, sin otra unidad ni ruta
 | Carpeta | Windows | macOS / Linux | Contenido |
 | --- | --- | --- | --- |
 | Configuración | `%LOCALAPPDATA%\cometa-rs` | `~/.cometa-rs` | `settings.json`, `perfiles.json`, `wifi_creds.json`, `ble_identity.json`, `cometa.log`, `crash.log`, `paused_profiles.json` (solo mientras hay perfiles Wi-Fi pausados), `keys\` del asistente, `maps\` (mapas sin conexión); en macOS/Linux también el bloqueo de instancia única (`cometa-rs.lock`) |
-| Datos de vuelo | `Documentos\cometa-rs`, o `<unidad>\cometa` en la primera unidad extraíble | `~/.cometa-rs`, o `/Volumes/<u>/cometa` / `/media/...` | Grabaciones `.hevc`/`.mp4`, fotos `foto-*.png`, `telemetria-*.csv`, `captura-*.pcap`, `diagnostico-*.txt`, `informe-*.md`, `avistamientos\`, carpetas `video-*\` (grabación doble), `missions\` y `reports\`, `ultima-posicion.json` y `posiciones-AAAA-MM-DD.csv` (posición del dron, del piloto y del despegue, cada segundo mientras se conoce la del dron) |
+| Datos de vuelo | `Documentos\cometa-rs`, o `<unidad>\cometa` en la primera unidad extraíble | `~/.cometa-rs`, o `/Volumes/<u>/cometa` / `/media/...` | Grabaciones `.hevc`/`.mp4`, fotos `foto-*.png`, `telemetria-*.csv`, `captura-*.pcap`, `cometa-diagnostic-*.txt`, `informe-*.md`, `avistamientos\`, carpetas `video-*\` (grabación doble), `missions\` y `reports\`, `ultima-posicion.json` y `posiciones-AAAA-MM-DD.csv` (posición del dron, del piloto y del despegue, cada segundo mientras se conoce la del dron) |
 
 La carpeta de vuelo se elige una vez por arranque, por este orden: carpeta fijada en los ajustes, variable `COMETA_FLIGHTS`, unidad extraíble, carpeta de usuario. En Windows solo cuentan las unidades marcadas como extraíbles; un disco USB que Windows declara fijo no se detecta. El registro de arranque indica cuál se usó. Detalle de los ficheros: [uso.md](uso.md).
 
-**Mac con volúmenes compartidos.** La selección automática de la 1.5.0 puede elegir un volumen de red montado en `/Volumes`. Antes de registrar ubicaciones o grabar vídeo, comprueba el destino en **F7 → Sistema → Acerca de**. Para guardar los vuelos en el Mac, fija `flights_dir_override` en `settings.json` a una ruta local absoluta con la app cerrada. Esa elección tiene prioridad sobre `COMETA_FLIGHTS`.
+**Mac con volúmenes compartidos.** La selección automática de la 1.6.0 puede elegir un volumen de red montado en `/Volumes`. Antes de registrar ubicaciones o grabar vídeo, comprueba el destino en **F7 → Sistema → Acerca de**. Para guardar los vuelos en el Mac, fija `flights_dir_override` en `settings.json` a una ruta local absoluta con la app cerrada. Esa elección tiene prioridad sobre `COMETA_FLIGHTS`.
 
 - Windows protege las credenciales de Wi-Fi, la identidad Bluetooth y las claves del asistente mediante DPAPI. En macOS estos archivos tienen permisos privados de usuario y se almacenan sin cifrado. No compartas la carpeta.
-- En **F3 → Copiar** obtendrás un resumen de fases y contadores. Los registros completos pueden contener datos personales y se quedan en el equipo.
+- En **F3**, Copiar, Guardar y Enviar usan el mismo paquete redactado: resumen de fases y contadores más el registro técnico en inglés. La redacción elimina claves, redes, seriales, rutas del usuario y coordenadas exactas antes de guardar. **Enviar** abre GitHub con una vista previa previa y el formulario lo envías tú; si el paquete es largo se guarda el `.txt` para adjuntarlo.
 
 ## Desinstalar
 

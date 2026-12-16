@@ -8,9 +8,9 @@
 
 **Estació de terra de codi obert per a Windows i Mac amb Apple Silicon.**
 
-[**Baixa’l per a Windows**](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v1.5.0/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/es/manual/) · [Demo](#prova-el-cometa-sense-dron) · [Compatibilitat](#compatibilitat-dels-drons)
+[**Baixa’l per a Windows**](https://github.com/josete734/cometa/releases/download/v1.6.0/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v1.6.0/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/es/manual/) · [Demo](#prova-el-cometa-sense-dron) · [Compatibilitat](#compatibilitat-dels-drons)
 
-[Novetats de la 1.5.0](https://github.com/josete734/cometa/releases/tag/v1.5.0) · [Explora la cabina en castellà](https://josete734.github.io/cometa/es/#flight-deck)
+[Novetats de la 1.6.0](CHANGELOG.md#160--2026-12-16) · [Explora la cabina en castellà](https://josete734.github.io/cometa/es/#flight-deck)
 
 </div>
 
@@ -20,19 +20,23 @@
 
 Recorre l’alzinar amb el simulador, [revisa el vol d’exemple al minut 03:14](#com-es-llegeix-el-registre-de-vol) i compara el relleu amb l’ortofoto. Pots provar les tres coses sense dron.
 
+### Novetats de la 1.6.0
+
+El registre tècnic va en anglès i es redacta en desar-lo. **F3 → Enviar** obre una incidència de GitHub que envies tu. La botiga té 12 fitxes i 21 variants descarregables, amb llicència i SHA-256. L’ADS-B és opt-in i no és un permís. ENAIRE informa un de quatre estats i el Cometa no és el visor oficial. La publicació RTMP consentida només obre un sòcol cap a `127.0.0.1`. El PiP, l’emissió i la veu no estan autoritzats en vol: no hi ha una mesura p95 a la Legion Go. La veu local a **F12** funciona a terra i a la demo amb un model opcional fora de l’instal·lador. [Registre](docs/LOGS.md) · [Models](docs/MODELOS.md) · [ADS-B](docs/ADSB.md) · [ENAIRE](docs/ENAIRE.md) · [Emissió](docs/EMISION.md) · [Veu](docs/VOZ.md).
+
 ### Novetats de la 1.3
 
 **Amplia un punt concret.** Fes el gest de pinça a Missions o a l’estudi de mapes. Amb el trackpad es manté el punt sota el cursor. A la pantalla tàctil es conserva el punt entre els dits. [Mira el gest](docs/img/grafito/map-zoom.gif).
 
-**Tria un model per a les teves imatges.** La [botiga](docs/vision.md) ofereix 23 pesos de 12 famílies descarregables, inclosos MegaDetector V6 MIT, RF-DETR Medium i models per a fum, fauna i ocells europeus. L’experiment BAMBI original requereix un fitxer local. Abans de sortir sense connexió pots verificar tots els pesos, fins i tot els inactius. [Mira el classificador d’ocells](docs/img/grafito/model-store.gif).
+**Tria un model per a les teves imatges.** La [botiga](docs/vision.md) ofereix 21 pesos d’11 famílies descarregables, inclosos MegaDetector V6 MIT, RF-DETR Medium i models per a fum, fauna i ocells europeus. L’experiment BAMBI original requereix un fitxer local. Abans de sortir sense connexió pots verificar tots els pesos, fins i tot els inactius. [Mira el classificador d’ocells](docs/img/grafito/model-store.gif).
 
 [![Botiga de models amb la mida de cada descàrrega o el nombre de variants disponibles](docs/img/grafito/vision.webp)](docs/vision.md)
 
 ## Prova el Cometa sense dron
 
-1. Executa l’[instal·lador de Windows](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) i obre el Cometa des d’Inici. Per fer servir la versió portàtil, [extreu el ZIP sencer](docs/instalar.md). El fitxer `cometa.exe` tot sol és per a l’actualitzador.
+1. Executa l’[instal·lador de Windows](https://github.com/josete734/cometa/releases/download/v1.6.0/Cometa-Setup-x64.exe) i obre el Cometa des d’Inici. Per fer servir la versió portàtil, [extreu el ZIP sencer](docs/instalar.md). El fitxer `cometa.exe` tot sol és per a l’actualitzador. Si el Neo deixa d’aparèixer després d’aquesta actualització només de l’exe, instal·la el Setup complet o extreu el ZIP sencer.
 
-   En un **Mac amb Apple Silicon i macOS 14 o posterior**, descomprimeix el [ZIP per a Mac](https://github.com/josete734/cometa/releases/download/v1.5.0/Cometa-macOS-arm64.zip), arrossega `Cometa.app` a **Aplicacions** o a `~/Applications` i obre-la des d’allà. L’aplicació està signada amb Developer ID i Apple l’ha notaritzada. No cal instal·lar Rust ni Homebrew.
+   En un **Mac amb Apple Silicon i macOS 14 o posterior**, descomprimeix el [ZIP per a Mac](https://github.com/josete734/cometa/releases/download/v1.6.0/Cometa-macOS-arm64.zip), arrossega `Cometa.app` a **Aplicacions** o a `~/Applications` i obre-la des d’allà. L’aplicació està signada amb Developer ID i Apple l’ha notaritzada. No cal instal·lar Rust ni Homebrew.
 
 2. Tria **Volar en el simulador** a la pantalla d’inici o executa `.\cometa.exe --demo` al PowerShell. El simulador s’inicia en vol estacionari i funciona sense connexió.
 3. Pilota amb **WASD** i les **fletxes**, amb un comandament o amb els controls d’una Legion Go. **F8** canvia la vista, **Esc** posa la simulació en pausa i **F9** tanca la demostració.
@@ -43,15 +47,15 @@ Recorre l’alzinar amb el simulador, [revisa el vol d’exemple al minut 03:14]
 
 **Visió** és una funció experimental que executa models ONNX al teu equip. A **F2 → Botiga de models** pots baixar models per detectar fauna o delimitar les capçades dels arbres en una foto aèria. La [guia de camp](docs/field-preview.md#comprobación-de-visión) explica com distingir les anotacions de la demostració de les prediccions d’un model.
 
-**Assaig local · 1.5.0** · Practica el seguiment, la vigilància o la cerca al simulador assistit. Prepara la maniobra amb F10, confirma-la al visor i prem Espai per recuperar el control. Revisa-la amb F4 abans de sortir amb F9. L’exercici és local i no mou cap dron connectat. [Guia amb captures en castellà](docs/grafito-salida.md).
+**Assaig local · des de la 1.5.0** · Practica el seguiment, la vigilància o la cerca al simulador assistit. Prepara la maniobra amb F10, confirma-la al visor i prem Espai per recuperar el control. Revisa-la amb F4 abans de sortir amb F9. L’exercici és local i no mou cap dron connectat. [Guia amb captures en castellà](docs/grafito-salida.md).
 
-**Meteorologia opt-in i Captura HDMI v2 · 1.5.0** · A **F7 → Seguretat → Meteorologia**, activa vent i visibilitat d'Open-Meteo amb la teva posició arrodonida (~1 km). Està apagada per defecte, usa models separats ICON-EU per al vent i ECMWF IFS per al cel, avisa a 5/6 m/s i marca el límit del Neo a 8 m/s; un segon interruptor pot bloquejar l'enlairament amb dades fresques al límit. La captura HDMI mostra la seva fase i format negociat, rebutja 4K, limita l'enregistrament a 30 fps, manté obert el MP4 amb un buit breu i una fila `gap` a la cronologia, avisa amb menys de 1,9 GB lliures i continua tancant en 2 s.
+**Meteorologia opt-in i Captura HDMI v2 · des de la 1.5.0** · A **F7 → Seguretat → Meteorologia**, activa vent i visibilitat d'Open-Meteo amb la teva posició arrodonida (~1 km). Està apagada per defecte, usa models separats ICON-EU per al vent i ECMWF IFS per al cel, avisa a 5/6 m/s i marca el límit del Neo a 8 m/s; un segon interruptor pot bloquejar l'enlairament amb dades fresques al límit. La captura HDMI mostra la seva fase i format negociat, rebutja 4K, limita l'enregistrament a 30 fps, manté obert el MP4 amb un buit breu i una fila `gap` a la cronologia, avisa amb menys de 1,9 GB lliures i continua tancant en 2 s.
 
-**Zones UAS d'ENAIRE i ubicació · 1.5.0** · A **F7 → Zones UAS**, mostra al mapa les capes geogràfiques oficials d'ENAIRE i comprova la teva posició. Els dos mapes afegeixen **La meva ubicació**, que prefereix el receptor GNSS, després la ubicació de Windows i finalment un respatller aproximat per IP. **Maj+E** continua permetent assajar una emissió RTMP o RTMPS amb un servidor i una clau ficticis; les ordres de vol i el vídeo no surten de l'equip. [Prova-ho al simulador](docs/grafito-salida.md).
+**Zones UAS d'ENAIRE i ubicació · des de la 1.5.0** · A **F7 → Zones UAS**, mostra la memòria cau de les capes geogràfiques d'ENAIRE i comprova la teva posició. La comprovació és orientativa: el Cometa no és el visor oficial. Els dos mapes afegeixen **La meva ubicació**, que prefereix el receptor GNSS, després la ubicació de Windows i finalment un respatller aproximat per IP. **Maj+E** continua sent un assaig fictici i no obre cap sòcol. Una publicació consentida es queda a `127.0.0.1`. [Prova l’assaig](docs/grafito-salida.md).
 
 ## Com es llegeix el registre de vol
 
-[Revisa una gravació al Cometa 1.5.0](docs/flight-review.md#revisar-un-vuelo-grabado). Ves a un tall de la cronologia, compara el vídeo amb les lectures i exporta subtítols o un resum JSON sense coordenades.
+[Revisa una gravació al Cometa 1.6.0](docs/flight-review.md#revisar-un-vuelo-grabado). Ves a un tall de la cronologia, compara el vídeo amb les lectures i exporta subtítols o un resum JSON sense coordenades.
 
 [Baixa el registre d’exemple](docs/examples/oaks.csv?raw=true) i obre’l a **F4 → Historial → Obrir CSV…**. A **Gràfics**, busca el pic del minut **3:14**. Havien passat 74 ms des de l’última dada de telemetria. En aquell instant, el dron era a 26,8 m d’altitud i li quedava un 74 % de bateria.
 
@@ -73,7 +77,7 @@ Obre l’Estudi de mapes amb **Maj+M**. Tria **Explorar → El Encinar · Simula
 | --- | --- |
 | **DJI Neo** (primera generació) | Amb el dron real a terra s’han provat l’aparellament, la connexió Wi-Fi, el vídeo, la telemetria, les fotos i l’enregistrament. Falta validar la resposta davant de fallades en vol. |
 | **Betaflight** (MSP), incloses les controladores BETAFPV compatibles | [Banc USB només de lectura](docs/banco-usb.md) provat amb dades enregistrades i una controladora simulada. El pilotatge per MSP no està disponible. |
-| **MAVLink** (ArduPilot / PX4) | Telemetria i transferència de missions per UDP en fase experimental, amb un vehicle simulat. El pilotatge manual per aquest enllaç està desactivat al Cometa. |
+| **MAVLink** (ArduPilot / PX4) i **DroneBridge** | Telemetria i pujada de missió per UDP en fase experimental. Sortir de SEGUR exigeix un perfil DroneBridge (`udpout:<ip>:14550`) o SITL, telemetria de vehicle, llista blanca i 0,25 s de neutre. No està validat en vol. La tanca no entra a la 1.6.0. |
 | **ExpressLRS** (CRSF) | Enllaç sèrie experimental provat amb un mòdul simulat. Falta validar-lo amb maquinari real. |
 
 Abans de connectar l’equip, consulta la [guia de compatibilitat](docs/DRIVERS.md#estado-de-un-vistazo) i les [comprovacions prèvies](docs/primer-vuelo.md).
@@ -92,6 +96,7 @@ També estem desenvolupant maquinari propi per al Cometa.
 Les guies ampliades estan disponibles en [castellà](README.es.md#documentación) i [anglès](docs/en/README.md).
 
 - [Instal·lació i actualitzacions](docs/instalar.md) · [Controls i ajustos](docs/uso.md) · [Guia de camp](docs/field-preview.md#guía-de-campo) · [Web](https://josete734.github.io/cometa/es/)
+- [Registre](docs/LOGS.md) · [Models](docs/MODELOS.md) · [ADS-B](docs/ADSB.md) · [ENAIRE](docs/ENAIRE.md) · [Emissió](docs/EMISION.md) · [Veu](docs/VOZ.md)
 - [Arquitectura](docs/arquitectura.md) · [Com contribuir-hi](CONTRIBUTING.md#en-castellano) · [Seguretat](SECURITY.md#en-castellano) · [Novetats](CHANGELOG.md)
 
 Des de la [versió 1.0.1](CHANGELOG.md#101--2026-12-14), el Cometa fa servir l’idioma del sistema. A **F7 → Sistema → Idioma** pots triar entre set idiomes o seleccionar **Sistema** per tornar al mode automàtic.

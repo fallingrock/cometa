@@ -9,6 +9,8 @@ use cometa_core::weather::{
     WARN_GUST_MS, WARN_MEAN_MS,
 };
 use egui::{RichText, Ui};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -30,7 +32,7 @@ fn cache_path() -> std::path::PathBuf {
     cometa_core::cred::config_dir().join(CACHE_FILE)
 }
 
-type Job = JoinHandle<(u64, Result<WeatherData, String>)>;
+type Job = JoinHandle<(u64, Result<Option<WeatherData>, String>)>;
 
 #[derive(Default)]
 pub struct Weather {
@@ -38,6 +40,7 @@ pub struct Weather {
     pub error: Option<String>,
     pub loading: bool,
     job: Option<Job>,
+    cancel: Option<Arc<AtomicBool>>,
     seq: u64,
     loaded_place: Option<(i64, i64)>,
     last_attempt: Option<Instant>,
@@ -52,6 +55,9 @@ impl Weather {
 
     fn cancel_job(&mut self) {
         self.seq = self.seq.wrapping_add(1);
+        if let Some(cancel) = self.cancel.take() {
+            cancel.store(true, Ordering::Relaxed);
+        }
         self.job = None;
         self.loading = false;
     }
@@ -73,15 +79,28 @@ impl Weather {
         if seq != self.seq {
             return;
         }
+        self.cancel = None;
         self.loading = false;
         self.last_attempt = Some(Instant::now());
         match result {
-            Ok(data) => {
+            Ok(Some(data)) => {
+                cometa_core::logbuf::info(
+                    "weather",
+                    &format!(
+                        "fetch_ok icon_age_s={} ifs_age_s={}",
+                        data.icon_age_s(now_secs()),
+                        data.ifs_age_s(now_secs())
+                    ),
+                );
                 let _ = weather::save_cache(&cache_path(), &data);
                 self.data = Some(data);
                 self.error = None;
             }
+            Ok(None) => {
+                cometa_core::logbuf::info("weather", "fetch_cancelled");
+            }
             Err(e) => {
+                cometa_core::logbuf::warn("weather", &format!("fetch_failed err=\"{e}\""));
                 self.error = Some(e);
             }
         }
@@ -136,6 +155,9 @@ impl Weather {
     /// Called once per frame from `CometaApp::update` through [`tick`].
     fn tick_inner(&mut self, app: &mut CometaApp) {
         let now = now_secs();
+        if !app.maybe_flying() {
+            self.limit_alerted = false;
+        }
         if app.demo.is_some() {
             if self.job.is_some() || self.loading {
                 self.cancel_job();
@@ -176,6 +198,10 @@ impl Weather {
             self.force = true;
             self.data = weather::load_cache(&cache_path())
                 .filter(|d| rounded(d.latitude, d.longitude) == (lat2, lon2));
+            cometa_core::logbuf::info(
+                "weather",
+                &format!("cache_lookup hit={}", self.data.is_some()),
+            );
             self.error = None;
         }
         self.poll_job();
@@ -199,6 +225,9 @@ impl Weather {
             let seq = self.seq;
             let lat = lat2 as f64 / 100.;
             let lon = lon2 as f64 / 100.;
+            cometa_core::logbuf::info("weather", "fetch_started models=icon+ifs");
+            let cancel = Arc::new(AtomicBool::new(false));
+            let cancel_thread = cancel.clone();
             let spawned = std::thread::Builder::new()
                 .name("cometa-weather".into())
                 .spawn(move || {
@@ -213,8 +242,14 @@ impl Weather {
                         api_key,
                         ..Default::default()
                     };
-                    let result = cometa_core::runtime::io()
-                        .and_then(|rt| rt.block_on(weather::fetch(&config, lat, lon)));
+                    let result = cometa_core::runtime::io().and_then(|rt| {
+                        rt.block_on(weather::fetch_cancellable(
+                            &config,
+                            lat,
+                            lon,
+                            &cancel_thread,
+                        ))
+                    });
                     (seq, result)
                 });
             match spawned {
@@ -222,8 +257,13 @@ impl Weather {
                     self.loading = true;
                     self.last_attempt = Some(Instant::now());
                     self.job = Some(handle);
+                    self.cancel = Some(cancel);
                 }
                 Err(e) => {
+                    cometa_core::logbuf::warn(
+                        "weather",
+                        &format!("fetch_spawn_failed err=\"{e}\""),
+                    );
                     self.error = Some(format!("no se pudo arrancar la consulta: {e}"));
                     self.last_attempt = Some(Instant::now());
                 }
@@ -250,7 +290,9 @@ pub fn tick(app: &mut CometaApp) {
     app.weather = weather;
 }
 
-/// Neo/DJI links use the 5/6/8 m/s thresholds shown in the panel.
+/// Neo/DJI links (BLE, Wi-Fi, UDP) are the only profiles that use the 5/6/8 m/s
+/// thresholds, their colors and the takeoff block. CRSF, MAVLink and the other
+/// links still show the reading, without those limits.
 pub fn neo_profile(app: &CometaApp) -> bool {
     matches!(app.snapshot.method.as_str(), "ble" | "wifi" | "udp")
 }
@@ -304,9 +346,8 @@ pub fn settings(app: &mut CometaApp, ui: &mut Ui) {
     let loading = app.weather.loading && !demo;
     let error = app.weather.error.clone();
     let loc = crate::minimap::app_location(app);
-    let blocked = app
-        .weather
-        .takeoff_blocked(&app.settings, demo, neo_profile(app), now);
+    let neo = neo_profile(app);
+    let blocked = app.weather.takeoff_blocked(&app.settings, demo, neo, now);
 
     widgets::section(ui, "Meteorología", |ui| {
         ui.label(
@@ -327,14 +368,16 @@ pub fn settings(app: &mut CometaApp, ui: &mut Ui) {
                     app.edit_settings(|s| s.weather_enabled = v);
                 }
             }
-            if let Some(v) = widgets::switch(
-                ui,
-                "Bloquear despegue con viento en el límite",
-                "Solo con datos frescos y viento ≥ 8 m/s. No bloquea si faltan datos.",
-                settings.weather_block_takeoff,
-            ) {
-                if v != settings.weather_block_takeoff {
-                    app.edit_settings(|s| s.weather_block_takeoff = v);
+            if neo {
+                if let Some(v) = widgets::switch(
+                    ui,
+                    "Bloquear despegue con viento en el límite",
+                    "Solo con datos frescos y viento ≥ 8 m/s. No bloquea si faltan datos.",
+                    settings.weather_block_takeoff,
+                ) {
+                    if v != settings.weather_block_takeoff {
+                        app.edit_settings(|s| s.weather_block_takeoff = v);
+                    }
                 }
             }
         } else {
@@ -399,7 +442,9 @@ pub fn settings(app: &mut CometaApp, ui: &mut Ui) {
                     );
                 }
                 let a = assess.unwrap_or_else(|| weather::assess(data));
-                let wind_tone = if a.limit {
+                let wind_tone = if !neo {
+                    TXT
+                } else if a.limit {
                     AMB
                 } else if a.warning {
                     ICE
@@ -440,24 +485,26 @@ pub fn settings(app: &mut CometaApp, ui: &mut Ui) {
                     .font(mono(FONT_SMALL))
                     .color(MUT),
                 );
-                let status = if a.limit {
-                    t("Límite: viento ≥ 8 m/s")
-                } else if a.warning {
-                    t("Aviso: viento ≥ 5 m/s o racha ≥ 6 m/s")
-                } else {
-                    t("Sin aviso de viento")
-                };
-                ui.label(
-                    RichText::new(format!(
-                        "{status} · Neo {:.0}/{:.0}/{:.0} m/s · {}",
-                        WARN_MEAN_MS,
-                        WARN_GUST_MS,
-                        LIMIT_MEAN_MS,
-                        t("media/racha/límite")
-                    ))
-                    .font(mono(FONT_SMALL))
-                    .color(wind_tone),
-                );
+                if neo {
+                    let status = if a.limit {
+                        t("Límite: viento ≥ 8 m/s")
+                    } else if a.warning {
+                        t("Aviso: viento ≥ 5 m/s o racha ≥ 6 m/s")
+                    } else {
+                        t("Sin aviso de viento")
+                    };
+                    ui.label(
+                        RichText::new(format!(
+                            "{status} · Neo {:.0}/{:.0}/{:.0} m/s · {}",
+                            WARN_MEAN_MS,
+                            WARN_GUST_MS,
+                            LIMIT_MEAN_MS,
+                            t("media/racha/límite")
+                        ))
+                        .font(mono(FONT_SMALL))
+                        .color(wind_tone),
+                    );
+                }
                 if blocked {
                     ui.colored_label(
                         AMB,
@@ -508,13 +555,14 @@ pub fn rail(app: &CometaApp, ui: &mut Ui) {
         WeatherState::Off => MUT,
     };
     let data = app.weather.data_for(demo, now);
+    let neo = neo_profile(app);
     ui.add_space(SPACE_1);
     match data {
         Some(d) => {
             let assess = weather::assess(&d);
-            let color = if assess.limit {
+            let color = if neo && assess.limit {
                 AMB
-            } else if assess.warning {
+            } else if neo && assess.warning {
                 ICE
             } else {
                 tone
@@ -712,5 +760,149 @@ mod tests {
         assert_eq!(app.weather.status(true, false, now), WeatherState::Demo);
         let data = app.weather.data_for(true, now).unwrap();
         assert_eq!(data.icon.wind_10m.speed_ms, 3.0);
+    }
+
+    #[test]
+    fn cancel_job_signals_the_running_fetch() {
+        let mut w = Weather::default();
+        let flag = Arc::new(AtomicBool::new(false));
+        w.cancel = Some(flag.clone());
+        w.job = Some(std::thread::spawn(|| {
+            std::thread::sleep(Duration::from_millis(50));
+            (0, Ok(None))
+        }));
+        w.loading = true;
+        w.cancel_job();
+        assert!(flag.load(Ordering::Relaxed));
+        assert!(!w.loading);
+        assert!(w.job.is_none());
+        assert!(w.cancel.is_none());
+    }
+
+    fn panel_lines(method: &str) -> Vec<(String, egui::Color32)> {
+        let (mut app, ctx) = crate::app::interaction::isolated_app();
+        app.snapshot.method = method.into();
+        app.settings.weather_enabled = true;
+        app.settings.weather_block_takeoff = true;
+        app.weather.data = Some(sample(now_secs(), 9.0, 10.0, 0));
+        let area = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(960.0, 900.0));
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(area),
+                ..Default::default()
+            },
+            |ui| {
+                settings(&mut app, ui);
+                rail(&app, ui);
+            },
+        );
+        output.textures_delta.clear();
+        output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) => {
+                    let color = text
+                        .galley
+                        .job
+                        .sections
+                        .first()
+                        .map(|section| section.format.color)
+                        .unwrap_or(text.fallback_color);
+                    Some((text.galley.text().to_string(), color))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn joined(lines: &[(String, egui::Color32)]) -> String {
+        lines
+            .iter()
+            .map(|(text, _)| text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    #[test]
+    fn neo_thresholds_and_block_are_only_for_neo_links() {
+        let (mut app, _) = crate::app::interaction::isolated_app();
+        for method in ["ble", "wifi", "udp"] {
+            app.snapshot.method = method.into();
+            assert!(neo_profile(&app), "{method}");
+        }
+        for method in ["crsf", "mavlink", "betaflight", "msp"] {
+            app.snapshot.method = method.into();
+            assert!(!neo_profile(&app), "{method}");
+        }
+
+        let neo = panel_lines("ble");
+        let text = joined(&neo);
+        assert!(text.contains("Neo 5/6/8 m/s"), "{text}");
+        assert!(text.contains("Límite: viento ≥ 8 m/s"), "{text}");
+        assert!(
+            text.contains("Bloquear despegue con viento en el límite"),
+            "{text}"
+        );
+        assert!(
+            text.contains("El despegue está bloqueado por viento"),
+            "{text}"
+        );
+        let wind = neo
+            .iter()
+            .find(|(line, _)| line.contains("Viento 10 m") && line.contains("Racha"))
+            .unwrap();
+        assert_eq!(wind.1, AMB);
+
+        for method in ["crsf", "mavlink"] {
+            let lines = panel_lines(method);
+            let text = joined(&lines);
+            assert!(text.contains("Viento 10 m"), "{method}: {text}");
+            assert!(!text.contains("Neo "), "{method}: {text}");
+            assert!(!text.contains("Límite:"), "{method}: {text}");
+            assert!(!text.contains("media/racha/límite"), "{method}: {text}");
+            assert!(!text.contains("Bloquear despegue"), "{method}: {text}");
+            assert!(!text.contains("bloqueado por viento"), "{method}: {text}");
+            let wind = lines
+                .iter()
+                .find(|(line, _)| line.contains("Viento 10 m") && line.contains("Racha"))
+                .unwrap();
+            assert_eq!(wind.1, TXT, "{method}");
+        }
+    }
+
+    /// Demo must replace a real `data` reading and drop the in-flight `job`.
+    /// A late result from that job must not come back.
+    #[test]
+    fn demo_replaces_real_data_and_drops_the_in_flight_job() {
+        let (mut app, ctx) = crate::app::interaction::isolated_app();
+        let now = now_secs();
+        app.settings.weather_enabled = true;
+        app.weather.data = Some(sample(now, 12.0, 14.0, 0));
+        app.weather.loading = true;
+        app.weather.seq = 4;
+        let flag = Arc::new(AtomicBool::new(false));
+        app.weather.cancel = Some(flag.clone());
+        app.weather.job = Some(std::thread::spawn(|| {
+            std::thread::sleep(Duration::from_millis(30));
+            (4, Ok(Some(sample(1_800_000_000, 12.0, 14.0, 0))))
+        }));
+        app.toggle_demo(&ctx);
+        assert!(app.demo.is_some());
+        tick(&mut app);
+        assert!(flag.load(Ordering::Relaxed), "la demo cancela el job real");
+        assert!(app.weather.job.is_none());
+        assert!(!app.weather.loading);
+        assert_eq!(
+            app.weather.data.as_ref().unwrap().icon.wind_10m.speed_ms,
+            3.0
+        );
+        std::thread::sleep(Duration::from_millis(50));
+        tick(&mut app);
+        assert!(app.weather.job.is_none());
+        assert_eq!(
+            app.weather.data.as_ref().unwrap().icon.wind_10m.speed_ms,
+            3.0
+        );
     }
 }

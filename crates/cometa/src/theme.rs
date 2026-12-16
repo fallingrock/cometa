@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use egui::{Color32, FontFamily, FontId};
 
-use crate::grafito::{color, component, extra, role};
+use crate::grafito::{color, component, extra, role, state};
 
 pub const fn rgba([r, g, b, a]: [u8; 4]) -> Color32 {
     Color32::from_rgba_unmultiplied_const(r, g, b, a)
@@ -50,16 +50,21 @@ pub const HUD_MUT: Color32 = MUT;
 pub const HUD_PANEL: Color32 = rgba(role::OVERLAY);
 pub const HUD_LINE: Color32 = rgba(role::TRIM);
 /// Zonas UAS de ENAIRE en el mapa y sus etiquetas (base: `enaire::Layer::rgb`).
-pub const ENAIRE_AERO: Color32 = rgba([255, 129, 129, 255]);
-pub const ENAIRE_URBANO: Color32 = rgba([255, 205, 95, 255]);
-pub const ENAIRE_INFRA: Color32 = rgba([147, 197, 255, 255]);
+pub const ENAIRE_AERO: Color32 = rgba(state::ENAIRE_AERO);
+pub const ENAIRE_URBANO: Color32 = rgba(state::ENAIRE_URBANO);
+pub const ENAIRE_INFRA: Color32 = rgba(state::ENAIRE_INFRA);
+/// Relleno translúcido de copas en el mapa de práctica.
+pub const CANOPY_FILL: Color32 = rgba(state::CANOPY);
+/// Navegación seleccionada: fondo y borde del rol `navActive`/`navActiveEdge`.
+pub const NAV_ACTIVE_BG: Color32 = rgba(role::NAV_ACTIVE);
+pub const NAV_ACTIVE_LINE: Color32 = rgba(role::NAV_ACTIVE_EDGE);
 pub const PRIMARY_HOVER: Color32 = TXT;
 pub const PRIMARY_PRESSED: Color32 = MUT;
 pub const ACCENT_BG_HOVER: Color32 = rgba(color::ACTIVE);
 pub const AMB_BG_HOVER: Color32 = RED_BG_HOVER;
-pub const RED_BG_HOVER: Color32 = Color32::from_rgb(62, 27, 29);
-pub const RED_DEEP_HOVER: Color32 = Color32::from_rgb(182, 53, 53);
-pub const RED_DEEP_PRESSED: Color32 = Color32::from_rgb(134, 35, 35);
+pub const RED_BG_HOVER: Color32 = rgba(state::RED_BG_HOVER);
+pub const RED_DEEP_HOVER: Color32 = rgba(state::RED_DEEP_HOVER);
+pub const RED_DEEP_PRESSED: Color32 = rgba(state::RED_DEEP_PRESSED);
 pub const INK_MUT: Color32 = rgba(extra::KEYLINE);
 pub const EDGE: Color32 = rgba(role::TRIM);
 pub const RADIUS_SM: u8 = 2; // barras y progreso
@@ -97,7 +102,7 @@ pub const FONT_BADGE: f32 = component::BADGE_LABEL_SIZE;
 pub const FONT_FIELD: f32 = component::FIELD_TEXT_SIZE;
 pub const FONT_BAR: f32 = crate::grafito::typography::UI17_SEMI_BOLD.size;
 pub const FONT_LEAD: f32 = crate::grafito::typography::UI18_SEMI_BOLD.size;
-pub const FONT_HEADING: f32 = 21.0;
+pub const FONT_HEADING: f32 = crate::grafito::typography::UI18_SEMI_BOLD.size;
 pub const FONT_READOUT_COMPACT: f32 = crate::grafito::layout::COMPACT_READOUT_SIZE;
 pub const FONT_READOUT: f32 = crate::grafito::layout::STANDARD_READOUT_SIZE;
 pub const FONT_LABEL: f32 = component::KEY_LABEL_SIZE; // etiquetas de sección/campo
@@ -112,6 +117,227 @@ pub const FONT_BODY: f32 = component::BUTTON_LABEL_SIZE;
 pub const FONT_TITLE: f32 = crate::grafito::typography::UI16_SEMI_BOLD.size;
 /// Altura de cada pestaña en la columna del menú (44 px también en ventanas compactas).
 pub const TAB_ITEM_H: f32 = 44.0;
+
+// ---- Movimiento ----
+/// Fundido corto de filas y pestañas.
+pub const MOTION_FAST: f32 = 0.090;
+/// Apertura de menú, modal y aviso.
+pub const MOTION_MENU: f32 = 0.120;
+/// Desplazamiento leve, en la escala de espacio (8 px).
+pub const MOTION_SHIFT: f32 = SPACE_2;
+/// Escala inicial de menú y tarjetas. El reposo es 1.
+pub const MOTION_SCALE_FROM: f32 = 0.98;
+
+/// Segundos de animación. Con movimiento reducido el cambio es inmediato.
+pub fn motion_secs(reduced: bool, seconds: f32) -> f32 {
+    if reduced {
+        0.0
+    } else {
+        seconds
+    }
+}
+
+/// `COMETA_REDUCED_MOTION=1` (también true/yes/on).
+pub fn env_requests_reduced_motion(raw: Option<&str>) -> bool {
+    matches!(
+        raw.map(|s| s.trim().to_ascii_lowercase()).as_deref(),
+        Some("1" | "true" | "yes" | "on")
+    )
+}
+
+/// Ajuste, variable de entorno o preferencia del sistema.
+pub fn prefers_reduced_motion(setting: bool, env_value: Option<&str>, system: bool) -> bool {
+    setting || env_requests_reduced_motion(env_value) || system
+}
+
+/// Variable de entorno o preferencia del sistema, sin el interruptor.
+pub fn motion_environment() -> bool {
+    env_requests_reduced_motion(std::env::var("COMETA_REDUCED_MOTION").ok().as_deref())
+        || system_prefers_reduced_motion()
+}
+
+/// Preferencia del sistema, leída una sola vez y sin dependencias nuevas.
+///
+/// - macOS: `defaults read com.apple.universalaccess reduceMotion` igual a 1.
+/// - Windows: `HKCU\Control Panel\Desktop\WindowMetrics\MinAnimate` igual a 0.
+/// - Linux: `gtk-enable-animations=0` en `~/.config/gtk-3.0` o `gtk-4.0/settings.ini`.
+///
+/// No se consulta el portal de Wayland ni `gsettings` (puede bloquear si D-Bus no
+/// responde). Si no hay lectura, no se supone movimiento reducido.
+pub fn system_prefers_reduced_motion() -> bool {
+    static CACHE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *CACHE.get_or_init(read_system_reduced_motion)
+}
+
+fn read_system_reduced_motion() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        macos_reduce_motion()
+    }
+    #[cfg(target_os = "windows")]
+    {
+        windows_reduce_motion()
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        gtk_reduce_motion()
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows", unix)))]
+    {
+        false
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn macos_reduce_motion() -> bool {
+    let Ok(out) = std::process::Command::new("defaults")
+        .args(["read", "com.apple.universalaccess", "reduceMotion"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .output()
+    else {
+        return false;
+    };
+    out.status.success() && std::str::from_utf8(&out.stdout).is_ok_and(|s| s.trim() == "1")
+}
+
+#[cfg(target_os = "windows")]
+fn windows_reduce_motion() -> bool {
+    let Ok(out) = std::process::Command::new("reg")
+        .args([
+            "query",
+            r"HKCU\Control Panel\Desktop\WindowMetrics",
+            "/v",
+            "MinAnimate",
+        ])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .output()
+    else {
+        return false;
+    };
+    let text = String::from_utf8_lossy(&out.stdout);
+    out.status.success()
+        && text.contains("MinAnimate")
+        && text.split_whitespace().last() == Some("0")
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn gtk_reduce_motion() -> bool {
+    let Some(home) = std::env::var_os("HOME") else {
+        return false;
+    };
+    let home = std::path::PathBuf::from(home);
+    for rel in [
+        ".config/gtk-3.0/settings.ini",
+        ".config/gtk-4.0/settings.ini",
+    ] {
+        let Ok(text) = std::fs::read_to_string(home.join(rel)) else {
+            continue;
+        };
+        for line in text.lines() {
+            let line = line.trim();
+            let Some(value) = line.strip_prefix("gtk-enable-animations") else {
+                continue;
+            };
+            let value = value.trim().trim_start_matches('=').trim();
+            if value == "0" || value.eq_ignore_ascii_case("false") {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// 0..1 con ease-out. La primera vez que egui ve el id parte del destino;
+/// los cambios siguientes duran `seconds`, o cero si `reduced`.
+pub fn motion_bool(
+    ctx: &egui::Context,
+    id: egui::Id,
+    on: bool,
+    reduced: bool,
+    seconds: f32,
+) -> f32 {
+    ctx.animate_bool_with_time_and_easing(
+        id,
+        on,
+        motion_secs(reduced, seconds),
+        egui::emath::easing::cubic_out,
+    )
+}
+
+/// Valor continuo (subrayado). Con movimiento reducido salta al destino.
+pub fn motion_value(
+    ctx: &egui::Context,
+    id: egui::Id,
+    target: f32,
+    reduced: bool,
+    seconds: f32,
+) -> f32 {
+    ctx.animate_value_with_time(id, target, motion_secs(reduced, seconds))
+}
+
+/// Escala 0,98→1 alrededor del centro y un desplazamiento vertical leve.
+/// En reposo (`t` = 1) es la identidad: no mueve los clics.
+pub fn menu_transform(bounds: egui::Rect, t: f32) -> egui::emath::TSTransform {
+    let t = t.clamp(0.0, 1.0);
+    let scale = MOTION_SCALE_FROM + (1.0 - MOTION_SCALE_FROM) * t;
+    let shift = MOTION_SHIFT * (1.0 - t);
+    if (scale - 1.0).abs() < f32::EPSILON && shift.abs() < f32::EPSILON {
+        return egui::emath::TSTransform::IDENTITY;
+    }
+    let c = bounds.center();
+    egui::emath::TSTransform::new(
+        egui::vec2(c.x * (1.0 - scale), c.y * (1.0 - scale) + shift),
+        scale,
+    )
+}
+
+/// Opacidad de un toast. Los avisos críticos y el movimiento reducido quedan en 1.
+pub fn toast_motion(reduced: bool, critical: bool, age_s: f32, left_s: f32) -> f32 {
+    if reduced || critical {
+        return 1.0;
+    }
+    let enter = (age_s / MOTION_MENU).clamp(0.0, 1.0);
+    let leave = (left_s / MOTION_MENU).clamp(0.0, 1.0);
+    egui::emath::easing::cubic_out(enter.min(leave))
+}
+
+pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
+    let t = t.clamp(0.0, 1.0);
+    let ch = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+    Color32::from_rgba_unmultiplied(
+        ch(a.r(), b.r()),
+        ch(a.g(), b.g()),
+        ch(a.b(), b.b()),
+        ch(a.a(), b.a()),
+    )
+}
+
+pub fn scale_alpha(color: Color32, t: f32) -> Color32 {
+    let t = t.clamp(0.0, 1.0);
+    Color32::from_rgba_unmultiplied(
+        color.r(),
+        color.g(),
+        color.b(),
+        (color.a() as f32 * t).round() as u8,
+    )
+}
+
+fn reduced_key() -> egui::Id {
+    egui::Id::unique("cometa_reduced_motion")
+}
+
+/// La vista del menú publica si este frame debe saltarse el movimiento.
+pub fn note_reduced(ui: &egui::Ui, reduced: bool) {
+    ui.data_mut(|d| d.insert_temp(reduced_key(), reduced));
+}
+
+pub fn ui_reduced(ui: &egui::Ui) -> bool {
+    ui.data(|d| d.get_temp::<bool>(reduced_key()).unwrap_or(false))
+}
 
 /// Tono de estado de chips y avisos: (relleno, borde, texto).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -520,5 +746,179 @@ mod contrast {
             d(ACCENT, AMB)
         );
         assert!(d(ACCENT_BG, AMB_BG) >= 10, "fondos de selección y aviso");
+    }
+}
+
+#[cfg(test)]
+mod motion {
+    use super::*;
+
+    #[test]
+    fn tokens_keep_grafito_color_size_and_radius() {
+        assert_eq!(G0.to_array()[..3], [5, 6, 7]);
+        assert_eq!(G1.to_array()[..3], [16, 19, 23]);
+        assert_eq!(TXT.to_array()[..3], [247, 249, 250]);
+        assert_eq!(RADIUS_SM, 2);
+        assert_eq!(RADIUS, component::BUTTON_RADIUS as u8);
+        assert_eq!(RADIUS_PANEL, component::PANEL_RADIUS as u8);
+        assert_eq!(
+            [SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6],
+            [4.0, 8.0, 12.0, 16.0, 24.0, 32.0]
+        );
+        assert_eq!(TOUCH_MIN, component::TARGET_MIN_HEIGHT);
+        assert_eq!(MOTION_SHIFT, SPACE_2);
+        assert!((MOTION_FAST - 0.090).abs() < f32::EPSILON);
+        assert!((MOTION_MENU - 0.120).abs() < f32::EPSILON);
+        assert!((MOTION_SCALE_FROM - 0.98).abs() < f32::EPSILON);
+        assert_eq!(motion_secs(true, MOTION_MENU), 0.0);
+        assert_eq!(motion_secs(false, MOTION_FAST), MOTION_FAST);
+    }
+
+    #[test]
+    fn reduced_motion_comes_from_the_setting_the_env_or_the_system() {
+        assert!(!env_requests_reduced_motion(None));
+        assert!(!env_requests_reduced_motion(Some("0")));
+        assert!(!env_requests_reduced_motion(Some("false")));
+        assert!(env_requests_reduced_motion(Some("1")));
+        assert!(env_requests_reduced_motion(Some(" YES ")));
+        assert!(!prefers_reduced_motion(false, None, false));
+        assert!(prefers_reduced_motion(true, None, false));
+        assert!(prefers_reduced_motion(false, Some("1"), false));
+        assert!(prefers_reduced_motion(false, None, true));
+    }
+
+    #[test]
+    fn reduced_motion_skips_the_duration_and_toasts_stay_put_when_critical() {
+        let ctx = egui::Context::default();
+        let id = egui::Id::unique("motion-duration");
+        let run = |time: f64, on: bool, reduced: bool| {
+            let mut value = 0.0;
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    time: Some(time),
+                    predicted_dt: 1.0 / 60.0,
+                    ..Default::default()
+                },
+                |ui| {
+                    value = motion_bool(ui.ctx(), id, on, reduced, MOTION_MENU);
+                },
+            );
+            output.textures_delta.clear();
+            value
+        };
+        assert_eq!(run(0.0, false, false), 0.0);
+        let moving = run(1.0 / 60.0, true, false);
+        assert!(
+            moving < 1.0,
+            "sin reducirlo, 120 ms no caben en un frame: {moving}"
+        );
+        let id_off = egui::Id::unique("motion-reduced");
+        let mut snapped = 0.0;
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                time: Some(0.0),
+                predicted_dt: 1.0 / 60.0,
+                ..Default::default()
+            },
+            |ui| {
+                assert_eq!(motion_bool(ui.ctx(), id_off, false, true, MOTION_MENU), 0.0);
+            },
+        );
+        output.textures_delta.clear();
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                time: Some(5.0),
+                predicted_dt: 1.0 / 60.0,
+                ..Default::default()
+            },
+            |ui| {
+                snapped = motion_bool(ui.ctx(), id_off, true, true, MOTION_MENU);
+            },
+        );
+        output.textures_delta.clear();
+        assert_eq!(snapped, 1.0, "el movimiento reducido anula la duración");
+        assert_eq!(toast_motion(true, false, 0.0, 5.0), 1.0);
+        assert_eq!(toast_motion(false, true, 0.0, 5.0), 1.0);
+        assert!(toast_motion(false, false, 0.0, 5.0) < 1.0);
+        assert_eq!(toast_motion(false, false, 1.0, 5.0), 1.0);
+        assert!(toast_motion(false, false, 1.0, 0.0) < 1.0);
+    }
+
+    #[test]
+    fn a_click_lands_while_the_menu_is_still_moving() {
+        let ctx = egui::Context::default();
+        install(&ctx);
+        let id = egui::Id::unique("motion-click");
+        let area = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(480.0, 320.0));
+        let button =
+            egui::Rect::from_min_size(egui::pos2(40.0, 40.0), egui::vec2(160.0, TOUCH_MIN));
+        let frame = |time: f64, on: bool, events: Vec<egui::Event>| {
+            let mut progress = 0.0;
+            let mut clicked = false;
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(area),
+                    time: Some(time),
+                    predicted_dt: 1.0 / 60.0,
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    progress = motion_bool(ui.ctx(), id, on, false, MOTION_MENU);
+                    let transform = menu_transform(area, progress);
+                    ui.set_opacity(progress.clamp(0.05, 1.0));
+                    ui.with_visual_transform(transform, |ui| {
+                        if ui
+                            .interact(button, ui.scope_id().with("cerrar"), egui::Sense::click())
+                            .clicked()
+                        {
+                            clicked = true;
+                        }
+                    });
+                },
+            );
+            output.textures_delta.clear();
+            (progress, clicked)
+        };
+        let _ = frame(0.0, false, Vec::new());
+        let (progress, _) = frame(1.0 / 60.0, true, Vec::new());
+        assert!(
+            progress < 1.0,
+            "el botón se pulsa durante el fundido, no al terminar: {progress}"
+        );
+        let pos = button.center();
+        let _ = frame(
+            2.0 / 60.0,
+            true,
+            vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+        let (progress, clicked) = frame(
+            3.0 / 60.0,
+            true,
+            vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+        assert!(clicked, "el fundido no retrasa ni tapa el clic");
+        assert!(progress < 1.0);
+        assert_eq!(
+            menu_transform(area, 1.0),
+            egui::emath::TSTransform::IDENTITY
+        );
+        assert!((menu_transform(area, 0.0).scaling - MOTION_SCALE_FROM).abs() < 0.001);
     }
 }

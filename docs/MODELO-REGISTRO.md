@@ -1,16 +1,16 @@
 # Registro de modelos
 
-**Cometa 1.5.0** ofrece **13 fichas** en **F2 → Tienda de modelos**. Hay 12 familias con descarga y un total de **23 variantes**. BAMBI requiere una importación local. La detección comienza apagada. Para elegir una variante y probarla, consulta la [guía de Visión](vision.md).
+**Cometa 1.6.0** ofrece **12 fichas** en **F2 → Tienda de modelos**. Hay 11 familias con descarga y un total de **21 variantes**. BAMBI requiere una importación local. La detección comienza apagada. Para elegir una variante y probarla, consulta la [guía de Visión](vision.md).
 
 ## Catálogo y procedencia
 
-El [manifiesto](../models/manifest.json) contiene 17 entradas, 13 con SHA-256. Las cuatro restantes son fichas antiguas sin pesos de referencia. M1 admite un archivo externo compatible. M2, M3 y M4 declaran formatos que el motor actual no admite. Estas cuatro entradas no aparecen en una tienda recién instalada.
+El [manifiesto](../models/manifest.json) contiene 12 entradas, todas con SHA-256 y licencia declarada. Las fichas antiguas `m1`–`m4` y `leaf-photo` se retiraron del catálogo al no tener hash verificable o licencia de pesos aclarada; una ficha sin SHA-256 o sin licencia ya no se puede cargar.
 
 La [lista de descargas](../crates/core/src/detect/library/weights.rs) define las variantes de cada ficha. Los instaladores se distribuyen sin pesos. Cometa comprueba el archivo antes de instalarlo.
 
 | Procedencia | Familias | Variantes descargables | Cómo se elige el archivo |
 |---|---:|---:|---|
-| Hugging Face | 10 | 21 | Al pulsar **Descargar** o **Buscar actualización**, se consulta la revisión actual del repositorio y se fija esa revisión para la transferencia. |
+| Hugging Face | 9 | 19 | Al pulsar **Descargar** o **Buscar actualización**, se consulta la revisión actual del repositorio y se fija esa revisión para la transferencia. |
 | [Paquete de Cometa en GitHub](https://github.com/josete734/cometa/releases/tag/models-2026.12.1) | 2 | 2 | El ejecutable fija la versión, el tamaño y el SHA-256 de cada conversión ONNX. |
 | **ONNX local** | 1 | 0 | BAMBI solo acepta el archivo térmico de referencia mediante **Importar ONNX**. |
 
@@ -30,13 +30,12 @@ La columna de entrada indica el lado del tensor cuadrado en píxeles. En los det
 | [Thermal Fire](https://huggingface.co/lukasiktar11/thremal-fire-detector) | `thermal-fire` | 640 | Fuego en termografía | 1 |
 | [DeepForest](https://huggingface.co/lambdaz2404/aerial-tree-detection-and-counting-deepforest) | `forest-crowns` | 448 | Copas de árboles | 1 |
 | [French Trees · DINOv2](https://huggingface.co/Maximaxou2/french-trees-vit-small) | `tree-photo` | 252 | Foto de árbol, 71 especies y `other` | 1 |
-| [PlantVillage · EfficientNetV2](https://huggingface.co/baovm/plantvillage-efficientnetv2s) | `leaf-photo` | 224 | Foto de hoja, 38 combinaciones de cultivo y estado | 2 |
 | [European Birds · ConvNeXt](https://huggingface.co/lakhaniabhi/convnext-tiny-european-birds) | `bird-photo` | 224 | Foto de ave, 50 especies europeas | 2 |
 | BAMBI | `yolo26m-bambi` | 640 | Fauna en termografía | 0 |
 
 Los dos detectores de humo devuelven una única clase. FireSmockDetect usa un umbral de prueba de 0,68. Los demás detectores de la tabla usan 0,25. Cometa convierte las etiquetas locales al vocabulario del modo activo antes del seguimiento. Las etiquetas personalizadas de UWyo se conservan en **Vigilancia**.
 
-Las variantes de PlantVillage son FP32 (80 752 642 bytes) e INT8 (21 075 890 bytes). European Birds ofrece INT8 (33 842 006 bytes) y FP32 (111 512 129 bytes). El ejemplo de Aves es [`great-tit.jpg`](../crates/cometa/assets/demo/great-tit.jpg), un carbonero común. Los tres clasificadores trabajan a petición con un recorte central de la imagen y devuelven hasta tres sugerencias.
+European Birds ofrece INT8 (33 842 006 bytes) y FP32 (111 512 129 bytes). El ejemplo de Aves es [`great-tit.jpg`](../crates/cometa/assets/demo/great-tit.jpg), un carbonero común. Los clasificadores de foto trabajan a petición con un recorte central de la imagen y devuelven hasta tres sugerencias.
 
 **Thermal Fire y BAMBI** se prueban con imágenes térmicas propias. La interfaz no ofrece un ejemplo RGB para estos detectores. Comprobar que el motor admite un tensor sintético solo verifica que el modelo se ejecuta.
 
@@ -60,7 +59,7 @@ En **Vigilancia**, Cometa conserva las clases COCO de persona (0), vehículo (1�
 
 MegaDetector V6 MIT y RF-DETR Medium se descargan individualmente desde `models-2026.12.1`. El enlace de procedencia en la ficha identifica al autor del modelo. La descarga entrega una conversión ONNX de Cometa, de modo que no hace falta instalar Python ni cargar archivos `.ckpt` o `.pth`.
 
-| Archivo publicado | Bytes | SHA-256 fijado en Cometa 1.5.0 |
+| Archivo publicado | Bytes | SHA-256 fijado desde la 1.5.0 |
 |---|---:|---|
 | `megadetector-mit.onnx` | 29 205 894 | `9ae7cbc6e9ee8f39cbb1b3427ffa375afd1e6b15fae49f7c327f04f02620aa7a` |
 | `rfdetr-medium.onnx` | 131 947 886 | `4b6d42ad326636e00bfb85ac179258d93845c38e722580bdbf81771fdfffb27a` |
@@ -99,7 +98,7 @@ Guarda el archivo ONNX en la carpeta de modelos. Añade un objeto con un identif
 | `id` | Sí | Identificador único y estable que usan los ajustes. |
 | `display_name` | Sí | Nombre visible. |
 | `file` | Sí | Nombre terminado en `.onnx`, sin directorios. Solo letras y cifras ASCII, punto, guion y guion bajo. Se excluyen los nombres reservados de dispositivos de Windows. |
-| `sha256` | Recomendado | 64 dígitos hexadecimales. Si el hash difiere, el motor rechaza el archivo. |
+| `sha256` | Sí | 64 dígitos hexadecimales. Obligatorio: sin hash el modelo no se carga ni se descarga. |
 | `size_bytes` | No | Tamaño exacto en bytes. |
 | `task` | Sí | `detect` para detección y `classify` para foto. `point-detect` sigue reservado. |
 | `classes` | Sí para detección y para interpretar clasificaciones | Etiquetas en el orden de salida. En clasificadores debe coincidir con el número de puntuaciones. |
@@ -109,7 +108,7 @@ Guarda el archivo ONNX en la carpeta de modelos. Añade un objeto con un identif
 | `output_format` | No | Si se omite se usa `yolo-end2end`. |
 | `providers` | No | Preferencia declarada. Por defecto, `directml` y `cpu`. |
 | `default` | No | Preferencia de catálogo para un modelo disponible. |
-| `license` | Recomendado | Licencia declarada de los pesos. |
+| `license` | Sí | Licencia declarada de los pesos (SPDX o equivalente); vacía o «sin licencia» se rechaza. |
 
 ### Formatos admitidos
 
@@ -143,7 +142,7 @@ El código de Cometa se distribuye bajo GPL-3.0-only. Cada modelo conserva sus p
 
 - El catálogo marca YOLO26 y BAMBI como AGPL-3.0. En Fire & Smoke aparecen MIT en el repositorio y AGPL-3.0 en el grafo. Wildfire Smoke y UWyo indican CC BY 4.0 en Hugging Face y AGPL-3.0 en ONNX. FireSmockDetect y Thermal Fire figuran como AGPL-3.0.
 - MegaDetector V6 MIT y DroneMegaDetector indican MIT. Para el archivo de origen de MegaDetector de Zenodo, los [avisos de las conversiones](model-notices.txt) identifican además CC BY 4.0 y sus autores.
-- DeepForest y European Birds indican MIT. French Trees indica CC BY-NC 4.0. El catálogo no recoge una licencia declarada para PlantVillage.
+- DeepForest y European Birds indican MIT. French Trees indica CC BY-NC 4.0.
 
 ## Limitaciones conocidas
 

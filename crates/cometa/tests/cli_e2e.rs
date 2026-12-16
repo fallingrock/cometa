@@ -301,9 +301,9 @@ fn headless_udp_completes_live_handshake_and_never_leaks_psk_in_log() {
             panic!("Cometa terminó antes de completar la prueba UDP ({status}). Comprueba que no haya otra copia abierta.");
         }
         if let Ok(text) = std::fs::read_to_string(&log_file) {
-            if text.contains("[udp] SYN ACK OK")
-                && text.contains("[wlm] enlace granted")
-                && text.contains("[tel] primer OSD")
+            if text.contains("[udp] syn_ack")
+                && text.contains("[wlm] link state=granted")
+                && text.contains("[telemetry] first_osd")
             {
                 reached_live = true;
                 break;

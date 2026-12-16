@@ -18,10 +18,11 @@ pub enum AlertCue {
     LinkPoor,
     VideoPoor,
     Terrain,
+    Traffic,
 }
 
 impl AlertCue {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Takeoff,
         Self::Landing,
         Self::Fauna,
@@ -30,6 +31,7 @@ impl AlertCue {
         Self::LinkPoor,
         Self::VideoPoor,
         Self::Terrain,
+        Self::Traffic,
     ];
 
     /// Secuencia de notas `(frecuencia_hz, duración_ms)` (0.0 Hz = silencio).
@@ -49,6 +51,7 @@ impl AlertCue {
                 (293.66, 220),
             ],
             Self::Terrain => &[(261.63, 150), (0.0, 60), (220.0, 180)],
+            Self::Traffic => &[(987.77, 70), (0.0, 50), (987.77, 70)],
         }
     }
 
@@ -62,6 +65,7 @@ impl AlertCue {
             Self::LinkPoor => "cometa-linkpoor.wav",
             Self::VideoPoor => "cometa-videopoor.wav",
             Self::Terrain => "cometa-terrain.wav",
+            Self::Traffic => "cometa-traffic.wav",
         }
     }
 }

@@ -1,6 +1,6 @@
 # Guía de la interfaz de Cometa
 
-Cometa 1.5.0 utiliza el sistema de diseño Grafito 1.0. Esta guía describe los recorridos comprobados con el simulador y archivos locales.
+Cometa 1.6.0 utiliza el sistema de diseño Grafito 1.0. Esta guía describe los recorridos comprobados con el simulador y archivos locales.
 
 [Guía de uso](uso.md) · [English guide](en/use.md) · [Menú y conexión](grafito-menu.md) · [Misiones y mapas](grafito-mapas.md) · [Autopilot y emisión](grafito-salida.md) · [Recursos y licencias](../crates/cometa/assets/grafito/README.md)
 
@@ -8,7 +8,7 @@ Cometa 1.5.0 utiliza el sistema de diseño Grafito 1.0. Esta guía describe los 
 
 1. Desde [Inicio](img/grafito/inicio.webp), usa **F9** para practicar. La cabina identifica el **Simulador**. Para revisar un perfil sin iniciar un enlace, abre **Otros enlaces** desde Inicio.
 2. En la cabina, el reloj abre Registro. El nombre Cometa permite volver a Inicio cuando la sesión lo admite. Con un enlace activo lleva a Conexión sin interrumpirlo. El menú está al otro extremo. El manual se encuentra en Ajustes, dentro de Atajos y Sistema.
-3. Pulsa **F8** para ampliar la imagen y otra vez para volver. **H** cambia el HUD. En la demo, **Esc** permite pausar, continuar, reiniciar, practicar desde tierra, consultar ejemplos de visión y salir. Si hay un diálogo abierto, primero se atiende el diálogo.
+3. Pulsa **F8** para ampliar la imagen y otra vez para volver. **H** cambia el HUD. En la demo, **Esc** permite pausar, continuar, reiniciar, practicar desde tierra, consultar ejemplos en simulador y salir. Si hay un diálogo abierto, primero se atiende el diálogo.
 4. **F9** permite salir de la demo incluso desde el menú. Al salir se recupera la configuración anterior. Ni el minimapa de ejemplo ni el estado de la simulación constituyen telemetría de un equipo conectado.
 
 ![Cabina de la demo con accesos de vuelo, cámara y reloj](img/grafito/cabina.webp)
@@ -45,7 +45,9 @@ Se usan puntos lógicos. Las capturas Retina se reducen a la medida de la ventan
 
 En Ajustes, la columna lateral de 218 deja dos paneles de 490 separados por 18 en la ventana estándar. El modo compacto utiliza un lateral de 188, reduce los márgenes y mantiene el pie fuera del desplazamiento. Si el espacio útil baja de 694 puntos, los paneles se apilan.
 
-El tema usa los [roles de Grafito](../crates/cometa/assets/grafito/tokens.json). El blanco identifica la acción principal, el hielo indica contexto, la menta confirma estados y el rojo señala alertas y parada. Texto, símbolos y contornos acompañan al color. Las pruebas de tema cubren 4,5 a 1 en los pares de texto y 3 a 1 en los contornos esenciales, incluido el caso de una superficie sobre vídeo claro. El objetivo mínimo de los controles es 44 × 44. Se probaron filas, botones, foco de teclado, retorno tras cancelar y etiquetas largas con las siete traducciones.
+El tema usa los [roles de Grafito](../crates/cometa/assets/grafito/tokens.json). El blanco identifica la acción principal, el hielo indica contexto, la menta confirma estados y el rojo señala alertas y parada. Texto, símbolos y contornos acompañan al color. Las pruebas de tema cubren 4,5 a 1 en los pares de texto y 3 a 1 en los contornos esenciales, incluido el caso de una superficie sobre vídeo claro. Los colores de estado (hover/pressed, capas ENAIRE y copas) viven en el grupo `state` del mismo sistema. La revisión visual añade APCA (Lc ≥ 75 en texto pequeño) donde WCAG sobrestima el contraste sobre fondos casi negros. El objetivo mínimo de los controles es 44 × 44. Se probaron filas, botones, foco de teclado, retorno tras cancelar y etiquetas largas con las siete traducciones. En la cabina, Tab queda reservado al piloto para no disparar acciones de vuelo; el visor se abre con el botón Visor/Cabina o con F8. Menús, pestañas y avisos usan un fundido de 90–120 ms. El HUD, los instrumentos y las alertas de seguridad no se suavizan. **Ajustes → Sistema → Movimiento reducido**, `COMETA_REDUCED_MOTION=1` o la preferencia del sistema dejan el cambio inmediato. Las pruebas automáticas cubren el texto al 200 % y el retorno del foco en los diálogos.
+
+Los indicadores sobre vídeo mantienen la placa `OVERLAY` y sombra en cuatro diagonales (además de las placas de los textos mono) para seguir siendo legibles sobre fondos NV12 claros u oscuros; no se sustituyen por texto directo sobre la imagen.
 
 Inter se incluye en cuatro pesos. En macOS se utiliza Menlo del sistema para las cifras. Para mantener la geometría sin redistribuir Menlo se usa Geist Mono en Windows y en el HUD grabado. Las medidas de avance de los archivos de fuente permiten comparar ambas tipografías antes del redondeo del motor.
 
@@ -59,9 +61,9 @@ Inter se incluye en cuatro pesos. En macOS se utiliza Menlo del sistema para las
 
 ![Comparación de dos capas durante la reproducción de la ruta de ejemplo](img/grafito/map-compare.webp)
 
-El mapa de El Encinar utiliza la ortofoto PNOA y el terreno MDT05 incluidos, del IGN/CNIG, CC BY 4.0, scne.es. Su inventario y perfil de muestra pertenecen a la simulación. Las capturas de revisión se hicieron sin enlaces físicos. Faltan la prueba nativa de Windows y Legion Go, la interacción táctil y con mando físico, el lector de pantalla y la verificación exhaustiva de ampliación al 200 %, contraste y foco en cada combinación de idioma y estado.
+El mapa de El Encinar utiliza la ortofoto PNOA y el terreno MDT05 incluidos, del IGN/CNIG, CC BY 4.0, scne.es. Su inventario y perfil de muestra pertenecen a la simulación. Las capturas de revisión se hicieron sin enlaces físicos. Faltan la prueba nativa de Windows y Legion Go, la interacción táctil y con mando físico, el lector de pantalla y el repaso visual de ampliación al 200 %, contraste y foco en cada combinación de idioma y estado. Las pruebas automáticas ya cubren el 200 % y el foco de los diálogos; eso no sustituye ese repaso.
 
-Los datos de Autopilot son de ejemplo. El esquema del cruce sustituye las fotografías privadas de evaluación. Emitir solo ensaya la configuración y las transiciones en el simulador. La aplicación no abre una conexión RTMP, accede al micrófono ni transmite vídeo durante el ensayo. Se utilizan datos ficticios. La clave queda oculta y se descarta al terminar. El emisor independiente se comprueba por separado con receptores locales.
+Los datos de Autopilot son de ejemplo. El esquema del cruce sustituye las fotografías privadas de evaluación. El ensayo de **Mayús+E** no abre un socket ni transmite vídeo. Una publicación consentida solo puede ir a `rtmp://127.0.0.1`, con la clave fuera de ajustes y de argv; RTMPS, WHIP y SRT se rechazan. No está autorizada en vuelo: no hay un p95 medido en la Legion Go y Cometa bloquea la publicación en vuelo. La voz local en F12 funciona en tierra y en la demo con consentimiento, audio en RAM y modelo opcional fuera del instalador; en vuelo queda desactivada. La clave del ensayo queda oculta y se descarta al terminar. El detalle está en [emisión](EMISION.md).
 
 ## Repetir las pruebas
 

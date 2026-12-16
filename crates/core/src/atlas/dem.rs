@@ -18,6 +18,12 @@ pub const MAX_TILES: usize = 400;
 pub const TILE_PX: u32 = 256;
 /// Public Terrarium source (Mapzen terrain tiles on AWS).
 pub const SOURCE: &str = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium";
+/// Terrarium stores orthometric height on the EGM96 geoid, not the WGS84 ellipsoid.
+pub const VERTICAL_DATUM: &str = "EGM96";
+/// Nominal ground spacing quoted for zoom 12 (about 19 m/px; wider toward the equator).
+pub const Z12_NOMINAL_M_PER_PX: f64 = 19.0;
+/// Vertical uncertainty shown with every Terrarium sample (SRTM-class).
+pub const VERTICAL_UNCERTAINTY_M: f64 = 16.0;
 /// LRU size of [`DemStore`]: enough for a whole view without thrashing.
 const LRU_CAP: usize = 32;
 const MAX_TILE_BYTES: usize = 2 * 1024 * 1024;
@@ -266,6 +272,19 @@ impl DemStore {
         })
     }
 
+    /// One EGM96 sample for a zone check. A missing tile stays missing:
+    /// callers must not invent a height or treat the gap as clearance.
+    pub fn zone_ground(&mut self, lat: f64, lon: f64) -> ZoneGround {
+        let metres_per_px = self.resolution_m_per_px(lat);
+        let egm96_m = self.sample_elevation(lat, lon);
+        ZoneGround {
+            egm96_m,
+            metres_per_px,
+            uncertainty_m: VERTICAL_UNCERTAINTY_M,
+            missing_tile: egm96_m.is_none(),
+        }
+    }
+
     /// Keep every vertex, including vertical legs. Use the same intermediate
     /// points for plotting and clearance, never exceeding the requested spacing.
     pub fn profile(&mut self, pts: &[Point], step_m: f64) -> Vec<ProfilePoint> {
@@ -312,6 +331,55 @@ impl DemStore {
         }
         out
     }
+}
+
+/// Terrain sample used to compare AGL with AMSL. Terrarium is EGM96.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ZoneGround {
+    pub egm96_m: Option<f64>,
+    pub metres_per_px: f64,
+    pub uncertainty_m: f64,
+    pub missing_tile: bool,
+}
+
+impl ZoneGround {
+    /// Looked for a tile and did not find one.
+    pub fn missing(metres_per_px: f64) -> Self {
+        Self {
+            egm96_m: None,
+            metres_per_px,
+            uncertainty_m: VERTICAL_UNCERTAINTY_M,
+            missing_tile: true,
+        }
+    }
+}
+
+/// First local Terrarium pack that covers `(lat, lon)`.
+/// `Some(missing)` means a pack exists but this point has no tile.
+/// `None` means this machine has no DEM pack to open.
+pub fn cached_ground(maps_dir: &Path, lat: f64, lon: f64) -> Option<ZoneGround> {
+    let entries = std::fs::read_dir(maps_dir).ok()?;
+    let mut saw_pack = false;
+    let mut metres = Z12_NOMINAL_M_PER_PX;
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if !(name.starts_with("dem-") && name.ends_with(".pmtiles")) {
+            continue;
+        }
+        let Ok(mut store) = DemStore::open(&entry.path()) else {
+            continue;
+        };
+        saw_pack = true;
+        metres = store.resolution_m_per_px(lat);
+        let sample = store.zone_ground(lat, lon);
+        if !sample.missing_tile {
+            return Some(sample);
+        }
+    }
+    saw_pack.then(|| ZoneGround::missing(metres))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -595,6 +663,32 @@ mod tests {
             assert_eq!(store.sample_elevation(lat, lon), expected);
         }
         assert!((store.resolution_m_per_px(40.) - 29.278).abs() < 0.01);
+    }
+
+    #[test]
+    fn zone_ground_is_egm96_and_a_missing_tile_stays_missing() {
+        let dir = temp("zone-ground");
+        let path = pack_path(&dir, "one");
+        write_pack(&path, &[(12, 2048, 2048, flat_tile(50.))]).unwrap();
+        let mut store = DemStore::open(&path).unwrap();
+        let (lat, lon) = pixel_latlon(12, 2048, 2048, 128.0, 128.0);
+        let hit = store.zone_ground(lat, lon);
+        assert!(!hit.missing_tile, "la tesela empaquetada debe muestrearse");
+        assert!((hit.egm96_m.unwrap() - 50.).abs() < 0.05);
+        assert!((hit.uncertainty_m - VERTICAL_UNCERTAINTY_M).abs() < f64::EPSILON);
+        assert!(hit.metres_per_px > 1.);
+        let miss = store.zone_ground(0.0, 0.0);
+        assert!(miss.missing_tile);
+        assert!(miss.egm96_m.is_none());
+        assert_eq!(VERTICAL_DATUM, "EGM96");
+        assert!((Z12_NOMINAL_M_PER_PX - 19.0).abs() < f64::EPSILON);
+        assert!(SOURCE.contains("amazonaws.com"));
+        let cached = cached_ground(&dir, lat, lon).unwrap();
+        assert!(!cached.missing_tile);
+        let absent = cached_ground(&dir, 0.0, 0.0).unwrap();
+        assert!(absent.missing_tile);
+        drop(store);
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]

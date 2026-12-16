@@ -192,8 +192,11 @@ fn movement(response: &egui::Response) -> Vec2 {
 
 pub fn show(app: &mut CometaApp, ui: &mut Ui) {
     let external = app.capture.is_some() || app.is_elrs();
+    if std::mem::take(&mut app.focus_hud) {
+        ui.scroll_to_cursor(Some(egui::Align::TOP));
+    }
     let ed = &mut app.layout;
-    widgets::section(ui, "HUD a pantalla completa", |ui| {
+    widgets::section(ui, "Diseño del HUD", |ui| {
         if let Some(style) = widgets::segmented_sized(
             ui,
             &[

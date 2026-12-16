@@ -103,6 +103,14 @@ pub async fn scan_neos(timeout: Duration) -> Result<Vec<(String, u64)>, String> 
             out.push((name.clone(), *addr));
         }
     }
+    crate::logbuf::info(
+        "ble",
+        &format!(
+            "winrt_scan_done candidates={} timeout_s={:.1}",
+            out.len(),
+            timeout.as_secs_f64()
+        ),
+    );
     Ok(out)
 }
 
@@ -366,11 +374,16 @@ pub fn pair_and_get_wifi(
             }
         };
         if candidates.is_empty() {
+            crate::logbuf::warn("ble", "winrt_scan_empty hint=power_on_or_closer");
             return Err(
                 "No se encontró ningún DJI Neo por Bluetooth. Enciéndelo y acerca el equipo."
                     .to_string(),
             );
         }
+        crate::logbuf::info(
+            "ble",
+            &format!("winrt_candidates count={}", candidates.len()),
+        );
 
         let mut out: Result<WifiCredentials, String> = Err("BLE: sin intento de conexión".into());
         let mut link_holder: Option<Arc<Mutex<WinRtLink>>> = None;
@@ -382,6 +395,7 @@ pub fn pair_and_get_wifi(
             let (link, sys_rx) = match WinRtLink::connect_and_subscribe(*addr).await {
                 Ok(x) => x,
                 Err(e) => {
+                    crate::logbuf::warn("ble", &format!("winrt_connect_failed err=\"{e}\""));
                     out = Err(e);
                     continue;
                 }

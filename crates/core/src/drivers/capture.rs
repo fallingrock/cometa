@@ -161,6 +161,10 @@ impl PhaseState {
     #[cfg_attr(not(feature = "ffmpeg"), allow(dead_code))]
     fn set(&mut self, phase: CapturePhase) {
         if self.phase != phase {
+            crate::logbuf::info(
+                "capture",
+                &format!("phase {} -> {}", self.phase.code(), phase.code()),
+            );
             self.phase = phase;
             self.since = std::time::Instant::now();
         }
@@ -194,13 +198,13 @@ fn effective_phase(
 
 /// Rechaza 4K y 422 (YUYV/UYVY) 1080p sin comprimir antes de publicar el formato.
 #[cfg_attr(not(feature = "ffmpeg"), allow(dead_code))]
-fn reject_format(width: u32, height: u32, yuyv422: bool) -> Option<String> {
+fn reject_format(width: u32, height: u32, pixel_format: &str) -> Option<String> {
     if width >= 3840 || height >= 2160 {
         return Some(format!("{width}x{height} 4K rechazado"));
     }
-    if yuyv422 && width >= 1920 && height >= 1080 {
+    if matches!(pixel_format, "YUYV422" | "UYVY422") && width >= 1920 && height >= 1080 {
         return Some(format!(
-            "{width}x{height} YUYV422 sin comprimir rechazado (USB 2.0)"
+            "{width}x{height} {pixel_format} sin comprimir rechazado (USB 2.0)"
         ));
     }
     None
@@ -222,11 +226,14 @@ impl CaptureSource {
     /// Abre el dispositivo y empieza a publicar en `worker`.
     pub fn start(device: String, worker: Arc<VideoWorker>) -> Result<Self, String> {
         if !AVAILABLE {
+            crate::logbuf::warn("capture", "start_rejected reason=no_ffmpeg");
             return Err("esta build no incluye ffmpeg".into());
         }
         if device.trim().is_empty() || device.contains('\0') {
+            crate::logbuf::warn("capture", "start_rejected reason=invalid_device_name");
             return Err("nombre de capturadora no válido".into());
         }
+        crate::logbuf::info("capture", "start_requested");
         let stop = Arc::new(AtomicBool::new(false));
         let frames = Arc::new(AtomicU64::new(0));
         let errors = Arc::new(AtomicU64::new(0));
@@ -313,6 +320,10 @@ impl CaptureSource {
     }
 
     pub fn stop(&mut self) {
+        crate::logbuf::info(
+            "capture",
+            &format!("stop frames={} errors={}", self.frames(), self.errors()),
+        );
         if !self.stop.swap(true, Ordering::SeqCst) {
             self.worker.disconnect_capture();
         }
@@ -396,6 +407,7 @@ mod engine {
             // occupies an old numeric slot (including a screen).
             let Some((url, uid)) = resolve(&device) else {
                 if !stop.load(Ordering::Acquire) {
+                    crate::logbuf::warn("capture", "device_unresolved needs_choice=true");
                     worker.disconnect_capture();
                     crate::sync::lock(&phase).set(CapturePhase::NeedsChoice);
                     *crate::sync::lock(&last_error) = SELECT_AGAIN.into();
@@ -410,6 +422,7 @@ mod engine {
             });
             let result = open_device(fmt, &url, uid.as_deref(), &stop).and_then(
                 |(mut ictx, idx, mut decoder, mode)| {
+                    crate::logbuf::info("capture", &format!("opened format={mode}"));
                     *crate::sync::lock(&negotiated) = mode;
                     crate::sync::lock(&phase).set(CapturePhase::Waiting);
                     let mut scaler = None;
@@ -461,6 +474,7 @@ mod engine {
                 if stop.load(Ordering::Acquire) {
                     return;
                 }
+                crate::logbuf::warn("capture", &format!("attempt_failed err=\"{e}\""));
                 worker.disconnect_capture();
                 // Old AVFoundation versions expose only names. Require an
                 // explicit choice again rather than trusting a replacement.
@@ -561,15 +575,12 @@ mod engine {
                         {
                             Ok(dec) => {
                                 let (w, h, pixel) = (dec.width(), dec.height(), dec.format());
-                                if let Some(reason) = reject_format(
-                                    w,
-                                    h,
-                                    matches!(
-                                        pixel,
-                                        ffmpeg::format::Pixel::YUYV422
-                                            | ffmpeg::format::Pixel::UYVY422
-                                    ),
-                                ) {
+                                let pixel_name = match pixel {
+                                    ffmpeg::format::Pixel::YUYV422 => "YUYV422",
+                                    ffmpeg::format::Pixel::UYVY422 => "UYVY422",
+                                    _ => "",
+                                };
+                                if let Some(reason) = reject_format(w, h, pixel_name) {
                                     last = format!("{profile}: {reason}");
                                     continue;
                                 }
@@ -580,8 +591,15 @@ mod engine {
                         }
                     }
                     Err(ffmpeg::Error::Other { errno }) if errno == ffmpeg::error::ETIMEDOUT => {
-                        // Total open budget stays within 4 s: no signal must fail
-                        // fast instead of multiplying the timeout by modes.
+                        // The first ETIMEDOUT ends the open. `stream` already
+                        // interrupts one attempt at 3 s, and AVFoundation
+                        // enumeration costs about 1 s, so another profile would
+                        // pass the 4 s no-signal budget. A different error still
+                        // tries the next profile.
+                        //
+                        // Not verified on hardware: only the ignored MS2109 test
+                        // can show that a capture card with no signal returns
+                        // this timeout inside that budget.
                         return Err("sin señal: apertura interrumpida".into());
                     }
                     Err(ffmpeg::Error::Exit) => return Err("captura detenida".into()),
@@ -854,7 +872,7 @@ mod tests {
 
     #[cfg(all(test, feature = "ffmpeg", target_os = "macos"))]
     #[test]
-    #[ignore = "abre la capturadora USB real (MS2109) sin señal; requiere FFmpeg parcheado"]
+    #[ignore = "no verificado aquí: abre la capturadora USB real (MS2109) sin señal; requiere FFmpeg parcheado"]
     fn ms2109_without_signal_fails_within_open_budget_and_stop_is_bounded() {
         use std::time::{Duration, Instant};
         let Some((key, label)) = candidates()
@@ -1028,11 +1046,42 @@ mod tests {
     }
 
     #[test]
+    fn first_etimedout_keeps_the_open_inside_four_seconds() {
+        // Mirrors `stream::OPEN_TIMEOUT` (3 s) plus the ~1 s AVFoundation
+        // enumeration that runs before `open_device`. Returning on the first
+        // ETIMEDOUT is what keeps a no-signal open inside 4 s. Walking every
+        // profile would not. The card itself is not exercised here.
+        const OPEN_TIMEOUT_S: u32 = 3;
+        const ENUMERATION_S: u32 = 1;
+        const BUDGET_S: u32 = 4;
+        let pixel_formats = if cfg!(target_os = "macos") { 2 } else { 1 };
+        let profiles = modes().count() * pixel_formats;
+        assert!(
+            profiles > 1,
+            "hace falta más de un perfil para el presupuesto"
+        );
+        const { assert!(ENUMERATION_S + OPEN_TIMEOUT_S <= BUDGET_S) };
+        assert!(
+            ENUMERATION_S + OPEN_TIMEOUT_S * profiles as u32 > BUDGET_S,
+            "reintentar cada perfil tras ETIMEDOUT superaría 4 s ({profiles} perfiles)"
+        );
+    }
+
+    #[test]
     fn rejects_4k_and_uncompressed_1080p_yuyv() {
-        assert!(reject_format(3840, 2160, false).is_some());
-        assert!(reject_format(4096, 2160, false).is_some());
-        assert!(reject_format(1920, 1080, true).is_some());
-        assert!(reject_format(1920, 1080, false).is_none());
-        assert!(reject_format(1280, 720, true).is_none());
+        assert!(reject_format(3840, 2160, "").is_some());
+        assert!(reject_format(4096, 2160, "").is_some());
+        let yuyv = reject_format(1920, 1080, "YUYV422").unwrap();
+        let uyvy = reject_format(1920, 1080, "UYVY422").unwrap();
+        assert!(
+            yuyv.contains("YUYV422") && !yuyv.contains("UYVY422"),
+            "{yuyv}"
+        );
+        assert!(
+            uyvy.contains("UYVY422") && !uyvy.contains("YUYV422"),
+            "{uyvy}"
+        );
+        assert!(reject_format(1920, 1080, "").is_none());
+        assert!(reject_format(1280, 720, "YUYV422").is_none());
     }
 }

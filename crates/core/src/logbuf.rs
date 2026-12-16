@@ -1,12 +1,16 @@
-//! Ring buffer de log en memoria para el panel de registro + fichero en disco con rotación.
-//! Port de `ally_neo/logbuf.py` y del logging de `__main__.py`.
+//! Ring buffer de log en memoria para el panel de registro + fichero en disco con
+//! rotación (5 MB × 2) escrito por un hilo dedicado.
 //!
-//! Los hilos de fondo (BLE/Wi-Fi/sesión/HEVC) añaden aquí; la UI drena en su tick.
+//! Logs are technical and in English. Format: `ts LEVEL [target] event key=value`.
+//! Redaction happens on ingest, so the ring, the file and the exported diagnostic
+//! package never hold credentials, SSIDs, serials, home paths or exact coordinates.
 
 use std::collections::VecDeque;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::mpsc::{self, Receiver, SyncSender};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Level {
@@ -37,9 +41,263 @@ pub struct LogLine {
     pub text: String,
 }
 
+// ---------------------------------------------------------------------------
+// Redacción en origen
+// ---------------------------------------------------------------------------
+
+const SECRET_KEYS: [&str; 22] = [
+    "passphrase",
+    "password",
+    "authorization",
+    "matricula",
+    "api_key",
+    "api-key",
+    "apikey",
+    "bssid",
+    "serial",
+    "secret",
+    "cookie",
+    "token",
+    "ssid",
+    "pass",
+    "psk",
+    "pwd",
+    "key",
+    "sn",
+    "mac",
+    "ocr",
+    "plate",
+    "auth",
+];
+
+const COORD_KEYS: [&str; 6] = ["latitude", "longitude", "coord", "coords", "lat", "lon"];
+
+fn is_word(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+fn at_boundary(s: &str, i: usize) -> bool {
+    if i == 0 {
+        return true;
+    }
+    s[..i].chars().next_back().is_none_or(|c| !is_word(c))
+}
+
+fn key_at(s: &str, i: usize) -> Option<(&'static str, usize)> {
+    let rest = &s[i..];
+    let bytes = rest.as_bytes();
+    for key in SECRET_KEYS.iter().chain(COORD_KEYS.iter()) {
+        let kb = key.as_bytes();
+        if bytes.len() >= kb.len() && bytes[..kb.len()].eq_ignore_ascii_case(kb) {
+            let next = rest[kb.len()..].chars().next();
+            if next.is_none_or(|c| !is_word(c)) {
+                return Some((key, i + key.len()));
+            }
+        }
+    }
+    None
+}
+
+/// Returns the byte index right after the separator (`=` or `:`), if present.
+fn separator_end(s: &str, mut j: usize) -> Option<usize> {
+    let bytes = s.as_bytes();
+    let start = j;
+    while j < bytes.len() && bytes[j] == b' ' {
+        j += 1;
+    }
+    if j < bytes.len() && matches!(bytes[j], b'=' | b':') {
+        if j + 1 < bytes.len() && s[j + 1..].starts_with("//") {
+            return None; // `key://host` is a URL scheme, not a secret
+        }
+        return Some(j + 1);
+    }
+    // `key "value"` style
+    if j > start && j < bytes.len() && matches!(bytes[j], b'"' | b'\'') {
+        return Some(start);
+    }
+    None
+}
+
+fn mask_value(key: &str, value: &str) -> String {
+    if COORD_KEYS.contains(&key) {
+        if let Ok(v) = value.trim().parse::<f64>() {
+            return format!("{v:.2}");
+        }
+    }
+    "***".to_string()
+}
+
+fn mac_len(s: &str) -> Option<usize> {
+    let bytes = s.as_bytes();
+    if bytes.len() < 17 {
+        return None;
+    }
+    let sep = bytes[2];
+    if sep != b':' && sep != b'-' {
+        return None;
+    }
+    for g in 0..6 {
+        let off = g * 3;
+        if !bytes[off].is_ascii_hexdigit() || !bytes[off + 1].is_ascii_hexdigit() {
+            return None;
+        }
+        if g < 5 && bytes[off + 2] != sep {
+            return None;
+        }
+    }
+    let next = s[17..].chars().next();
+    next.is_none_or(|c| !is_word(c)).then_some(17)
+}
+
+/// Redacts credentials and private data from one log line.
+pub fn redact(text: &str) -> String {
+    let mut owned = text.to_string();
+    for (var, label) in [("HOME", "~"), ("USERPROFILE", "%USERPROFILE%")] {
+        if let Ok(home) = std::env::var(var) {
+            if home.len() > 3 {
+                owned = owned.replace(&home, label);
+            }
+        }
+    }
+    let s = owned.as_str();
+    let bytes = s.as_bytes();
+    let mut out = String::with_capacity(s.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let rest = &s[i..];
+        // URL userinfo: scheme://user:pass@host -> scheme://***@host
+        if rest.starts_with("://") {
+            out.push_str("://");
+            i += 3;
+            let after = &s[i..];
+            let end = after
+                .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ')' | ']'))
+                .unwrap_or(after.len());
+            if let Some(at) = after[..end].find('@') {
+                out.push_str("***");
+                i += at;
+            }
+            continue;
+        }
+        // Bearer / Basic scheme tokens
+        if at_boundary(s, i) {
+            if let Some(len) = ["Bearer ", "Basic "].iter().find_map(|w| {
+                let wb = w.as_bytes();
+                (rest.len() >= wb.len() && rest.as_bytes()[..wb.len()].eq_ignore_ascii_case(wb))
+                    .then_some(wb.len())
+            }) {
+                out.push_str(&rest[..len]);
+                i += len;
+                let token_start = i;
+                while i < bytes.len() {
+                    let c = s[i..].chars().next().unwrap();
+                    if c.is_whitespace() || matches!(c, ',' | ';' | ')' | '"' | '\'') {
+                        break;
+                    }
+                    i += c.len_utf8();
+                }
+                if i > token_start {
+                    out.push_str("***");
+                }
+                continue;
+            }
+            if let Some(len) = mac_len(rest) {
+                out.push_str("**:**:**:**:**:**");
+                i += len;
+                continue;
+            }
+            if let Some((key, after_key)) = key_at(s, i) {
+                if let Some(sep_end) = separator_end(s, after_key) {
+                    out.push_str(&s[i..sep_end]);
+                    let mut j = sep_end;
+                    while j < bytes.len() && bytes[j] == b' ' {
+                        j += 1;
+                    }
+                    out.push_str(&s[sep_end..j]);
+                    let quote = (j < bytes.len() && matches!(bytes[j], b'"' | b'\''))
+                        .then_some(bytes[j] as char);
+                    if let Some(q) = quote {
+                        out.push(q);
+                        j += 1;
+                        let start = j;
+                        while j < bytes.len() && bytes[j] as char != q {
+                            j += 1;
+                        }
+                        out.push_str(&mask_value(key, &s[start..j]));
+                        if j < bytes.len() {
+                            out.push(q);
+                            j += 1;
+                        }
+                    } else {
+                        let start = j;
+                        while j < bytes.len() {
+                            let c = s[j..].chars().next().unwrap();
+                            if c.is_whitespace() || matches!(c, ',' | ';' | ')' | ']' | '}') {
+                                break;
+                            }
+                            j += c.len_utf8();
+                        }
+                        if j > start {
+                            let value = &s[start..j];
+                            out.push_str(&mask_value(key, value));
+                            if matches!(key, "auth" | "authorization")
+                                && ["bearer", "basic"]
+                                    .iter()
+                                    .any(|w| value.eq_ignore_ascii_case(w))
+                            {
+                                while j < bytes.len() && bytes[j] == b' ' {
+                                    j += 1;
+                                }
+                                while j < bytes.len() {
+                                    let c = s[j..].chars().next().unwrap();
+                                    if c.is_whitespace() || matches!(c, ',' | ';' | ')' | ']' | '}')
+                                    {
+                                        break;
+                                    }
+                                    j += c.len_utf8();
+                                }
+                            }
+                        }
+                    }
+                    i = j;
+                    continue;
+                }
+            }
+        }
+        let c = rest.chars().next().unwrap();
+        out.push(c);
+        i += c.len_utf8();
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Ring buffer + escritura en disco no bloqueante
+// ---------------------------------------------------------------------------
+
+enum DiskMsg {
+    Line(String),
+    Flush(mpsc::Sender<()>),
+}
+
+struct Disk {
+    tx: Option<SyncSender<DiskMsg>>,
+    handle: Mutex<Option<std::thread::JoinHandle<()>>>,
+}
+
+impl Drop for Disk {
+    fn drop(&mut self) {
+        self.tx.take();
+        if let Some(h) = crate::sync::lock(&self.handle).take() {
+            let _ = h.join();
+        }
+    }
+}
+
 /// Ring acotado de líneas (seq, nivel, HH:MM:SS.mmm, texto).
 pub struct LogBuffer {
     inner: Mutex<Inner>,
+    disk: Option<Disk>,
 }
 
 struct Inner {
@@ -57,10 +315,33 @@ impl LogBuffer {
                 seq: 0,
                 maxlen,
             }),
+            disk: None,
         }
     }
 
+    /// Ring con fichero rotativo (5 MB × 2) escrito por un hilo aparte.
+    pub fn with_disk(maxlen: usize, path: impl AsRef<Path>) -> Self {
+        let mut buffer = Self::new(maxlen);
+        let path = path.as_ref().to_path_buf();
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let (tx, rx) = mpsc::sync_channel::<DiskMsg>(4096);
+        let writer_path = path.clone();
+        if let Ok(handle) = std::thread::Builder::new()
+            .name("cometa-log".into())
+            .spawn(move || disk_loop(rx, writer_path))
+        {
+            buffer.disk = Some(Disk {
+                tx: Some(tx),
+                handle: Mutex::new(Some(handle)),
+            });
+        }
+        buffer
+    }
+
     pub fn append(&self, level: Level, text: impl Into<String>) {
+        let text = redact(&text.into());
         let now = chrono::Local::now();
         let stamp = now.format("%H:%M:%S%.3f").to_string();
         let mut inner = crate::sync::lock(&self.inner);
@@ -73,8 +354,33 @@ impl LogBuffer {
             seq,
             level,
             stamp,
-            text: text.into(),
+            text: text.clone(),
         });
+        drop(inner);
+        if let Some(disk) = &self.disk {
+            if let Some(tx) = &disk.tx {
+                let line = format!(
+                    "{} {:5} {}\n",
+                    now.format("%Y-%m-%d %H:%M:%S%.3f"),
+                    level.name(),
+                    text
+                );
+                // A full queue drops the line instead of blocking flight code.
+                let _ = tx.try_send(DiskMsg::Line(line));
+            }
+        }
+    }
+
+    /// Waits (bounded) for queued lines to reach the file. Tests and exports.
+    pub fn flush(&self) {
+        if let Some(disk) = &self.disk {
+            if let Some(tx) = &disk.tx {
+                let (ack_tx, ack_rx) = mpsc::channel();
+                if tx.send(DiskMsg::Flush(ack_tx)).is_ok() {
+                    let _ = ack_rx.recv_timeout(Duration::from_secs(2));
+                }
+            }
+        }
     }
 
     /// Líneas con seq > since_seq y el último seq (thread-safe).
@@ -112,30 +418,80 @@ impl Default for LogBuffer {
     }
 }
 
-/// Nivel a partir de la etiqueta del mensaje, para que los filtros Avisos/Errores sirvan.
-pub fn level_from_msg(msg: &str) -> Level {
-    let head: String = msg.chars().take(40).collect::<String>().to_lowercase();
-    if head.starts_with("[error]") || head.starts_with("[crash]") {
-        return Level::Error;
+fn disk_loop(rx: Receiver<DiskMsg>, path: PathBuf) {
+    let mut file = LogFile::new(&path).ok();
+    let mut batch = String::new();
+    loop {
+        match rx.recv() {
+            Ok(DiskMsg::Line(line)) => {
+                batch.push_str(&line);
+                while batch.len() < 64 * 1024 {
+                    match rx.try_recv() {
+                        Ok(DiskMsg::Line(line)) => batch.push_str(&line),
+                        Ok(DiskMsg::Flush(ack)) => {
+                            flush_batch(&mut file, &mut batch);
+                            let _ = ack.send(());
+                        }
+                        Err(_) => break,
+                    }
+                }
+                flush_batch(&mut file, &mut batch);
+            }
+            Ok(DiskMsg::Flush(ack)) => {
+                flush_batch(&mut file, &mut batch);
+                let _ = ack.send(());
+            }
+            Err(_) => {
+                flush_batch(&mut file, &mut batch);
+                break;
+            }
+        }
     }
-    const WARN_WORDS: [&str; 7] = [
-        "rechazad",
-        "bloquead",
-        "perdido",
-        "sin respuesta",
-        "desconectado",
-        "silencio",
-        "fuera de límite",
-    ];
-    let lower = msg.to_lowercase();
-    if head.starts_with("[warn]")
-        || head.starts_with("[failsafe]")
-        || head.starts_with("[geo]")
-        || WARN_WORDS.iter().any(|w| lower.contains(w))
-    {
-        return Level::Warn;
+}
+
+fn flush_batch(file: &mut Option<LogFile>, batch: &mut String) {
+    if batch.is_empty() {
+        return;
     }
-    Level::Info
+    if let Some(f) = file.as_mut() {
+        f.write_batch(batch);
+    }
+    batch.clear();
+}
+
+// ---------------------------------------------------------------------------
+// Sumidero global (módulos sin acceso al LogSink de la sesión: wifi, ble, etc.)
+// ---------------------------------------------------------------------------
+
+static GLOBAL: Mutex<Option<Arc<LogBuffer>>> = Mutex::new(None);
+
+/// Installs the process-wide log buffer (the app's session buffer).
+pub fn set_global_sink(buffer: Arc<LogBuffer>) {
+    *crate::sync::lock(&GLOBAL) = Some(buffer);
+}
+
+/// Emits one structured line to the global buffer, if installed.
+pub fn emit(level: Level, target: &str, msg: &str) {
+    let sink = crate::sync::lock(&GLOBAL).clone();
+    if let Some(buffer) = sink {
+        buffer.append(level, format!("[{target}] {msg}"));
+    }
+}
+
+pub fn debug(target: &str, msg: &str) {
+    emit(Level::Debug, target, msg);
+}
+
+pub fn info(target: &str, msg: &str) {
+    emit(Level::Info, target, msg);
+}
+
+pub fn warn(target: &str, msg: &str) {
+    emit(Level::Warn, target, msg);
+}
+
+pub fn error(target: &str, msg: &str) {
+    emit(Level::Error, target, msg);
 }
 
 /// Fichero de log con rotación simple (5 MB × 2) y sello fecha + ms.
@@ -162,7 +518,7 @@ fn open_private_log(path: &Path) -> std::io::Result<std::fs::File> {
 }
 
 impl LogFile {
-    const MAX_BYTES: u64 = 5 * 1024 * 1024;
+    pub const MAX_BYTES: u64 = 5 * 1024 * 1024;
 
     pub fn new(path: impl AsRef<Path>) -> std::io::Result<Self> {
         let path = path.as_ref().to_path_buf();
@@ -174,7 +530,6 @@ impl LogFile {
     }
 
     pub fn write(&mut self, level: Level, text: &str) {
-        let Some(fh) = self.fh.as_mut() else { return };
         let now = chrono::Local::now();
         let line = format!(
             "{} {:5} {}\n",
@@ -182,19 +537,28 @@ impl LogFile {
             level.name(),
             text
         );
-        // A full disk or a busy file loses this line, not the rest of the run.
-        if fh.write_all(line.as_bytes()).is_err() {
+        self.write_batch(&line);
+    }
+
+    fn write_batch(&mut self, batch: &str) {
+        let Some(fh) = self.fh.as_mut() else { return };
+        // A full disk or a busy file loses this batch, not the rest of the run.
+        if fh.write_all(batch.as_bytes()).is_err() {
             return;
         }
         let _ = fh.flush();
-        if let Ok(meta) = std::fs::metadata(&self.path) {
-            if meta.len() > Self::MAX_BYTES {
-                self.fh = None;
-                let old = self.path.with_extension("log.1");
-                let _ = std::fs::rename(&self.path, &old);
-                self.fh = open_private_log(&self.path).ok();
-            }
+        let too_big = std::fs::metadata(&self.path).is_ok_and(|m| m.len() > Self::MAX_BYTES);
+        if too_big {
+            self.rotate();
         }
+    }
+
+    fn rotate(&mut self) {
+        self.fh = None;
+        let old = self.path.with_extension("log.1");
+        let _ = std::fs::remove_file(&old);
+        let _ = std::fs::rename(&self.path, &old);
+        self.fh = open_private_log(&self.path).ok();
     }
 }
 
@@ -209,10 +573,10 @@ pub fn install_crash_hook(config_dir: &Path) {
         let now = chrono::Local::now();
         let thread = std::thread::current();
         let msg = format!(
-            "{} [crash] Cometa {} hilo {:?}: {}\n{}\n",
+            "{} CRIT [crash] Cometa {} thread={:?} msg={}\n{}\n",
             now.format("%Y-%m-%d %H:%M:%S%.3f"),
             crate::VERSION,
-            thread.name(),
+            thread.name().unwrap_or("unnamed"),
             info,
             std::backtrace::Backtrace::force_capture()
         );
@@ -256,11 +620,76 @@ mod tests {
     }
 
     #[test]
-    fn level_from_msg_tags() {
-        assert_eq!(level_from_msg("[error] algo"), Level::Error);
-        assert_eq!(level_from_msg("[warn] cuidado"), Level::Warn);
-        assert_eq!(level_from_msg("[failsafe] descenso"), Level::Warn);
-        assert_eq!(level_from_msg("enlace perdido hace 8 s"), Level::Warn);
-        assert_eq!(level_from_msg("[hb] tx=1 rx=2"), Level::Info);
+    fn redaction_golden() {
+        let home = std::env::var("HOME")
+            .or_else(|_| std::env::var("USERPROFILE"))
+            .unwrap_or_default();
+        let input = format!(
+            "[wifi] psk=SuperSecret123 ssid=\"Home Net\" bssid=AA:BB:CC:DD:EE:FF \
+             url=rtms://user:pass@example.test/live token: abc123 \
+             serial=ABC123456 lat=40.123456 lon=-3.987654 path={home}/file \
+             key=my-secret-123 ocr=\"matricula 1234ABC\" Authorization=Bearer SecretTokenXYZ"
+        );
+        let out = redact(&input);
+        for secret in [
+            "SuperSecret123",
+            "Home Net",
+            "AA:BB:CC:DD:EE:FF",
+            "user:pass",
+            "abc123",
+            "ABC123456",
+            "40.123456",
+            "-3.987654",
+            "my-secret-123",
+            "1234ABC",
+            "SecretTokenXYZ",
+        ] {
+            assert!(!out.contains(secret), "leaked {secret:?} in {out:?}");
+        }
+        assert!(out.contains("psk=***"), "{out}");
+        assert!(out.contains("ssid=\"***\""), "{out}");
+        assert!(out.contains("rtms://***@example.test/live"), "{out}");
+        assert!(out.contains("lat=40.12"), "{out}");
+        assert!(out.contains("lon=-3.99"), "{out}");
+        if home.len() > 3 {
+            assert!(!out.contains(&home), "{out}");
+        }
+    }
+
+    #[test]
+    fn redaction_keeps_technical_values() {
+        let out = redact("[hb] tx=10 rx=20 session=0x1234 alt_m=12.5 link=120 ms");
+        assert_eq!(
+            out,
+            "[hb] tx=10 rx=20 session=0x1234 alt_m=12.5 link=120 ms"
+        );
+    }
+
+    #[test]
+    fn disk_writer_rotates_and_is_private() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cometa.log");
+        let buf = LogBuffer::with_disk(100, &path);
+        buf.append(Level::Info, "[test] hello tx=1 rx=2");
+        buf.flush();
+        let content = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            content.contains("INFO  [test] hello tx=1 rx=2"),
+            "{content}"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+        // Fill past 5 MB once: rotation keeps the previous file as .log.1.
+        let big = "x".repeat(1024 * 1024);
+        for _ in 0..6 {
+            buf.append(Level::Debug, &big);
+        }
+        buf.flush();
+        assert!(path.with_extension("log.1").exists());
+        assert!(std::fs::metadata(&path).unwrap().len() <= LogFile::MAX_BYTES + 1024 * 1024);
     }
 }

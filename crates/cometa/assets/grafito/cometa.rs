@@ -51,6 +51,16 @@ pub mod extra {
     pub const STREAM_EDGE: [u8; 4] = [57, 93, 123, 255];
 }
 
+pub mod state {
+    pub const RED_BG_HOVER: [u8; 4] = [62, 27, 29, 255];
+    pub const RED_DEEP_HOVER: [u8; 4] = [182, 53, 53, 255];
+    pub const RED_DEEP_PRESSED: [u8; 4] = [134, 35, 35, 255];
+    pub const ENAIRE_AERO: [u8; 4] = [255, 129, 129, 255];
+    pub const ENAIRE_URBANO: [u8; 4] = [255, 205, 95, 255];
+    pub const ENAIRE_INFRA: [u8; 4] = [147, 197, 255, 255];
+    pub const CANOPY: [u8; 4] = [25, 75, 60, 155];
+}
+
 pub mod role {
     pub const CANVAS: [u8; 4] = super::color::BASE;
     pub const CHROME: [u8; 4] = super::color::DECK;

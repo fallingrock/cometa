@@ -688,6 +688,28 @@ pub async fn fetch(
     fetch_at(config, latitude, longitude, now_secs()).await
 }
 
+/// Como [`fetch`], pero abandona la petición en vuelo en cuanto `cancel` se activa.
+/// Devuelve `Ok(None)` si se canceló antes de completar la descarga.
+pub async fn fetch_cancellable(
+    config: &WeatherConfig,
+    latitude: f64,
+    longitude: f64,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Result<Option<WeatherData>, String> {
+    use std::sync::atomic::Ordering;
+    if cancel.load(Ordering::Relaxed) {
+        return Ok(None);
+    }
+    tokio::select! {
+        result = fetch_at(config, latitude, longitude, now_secs()) => result.map(Some),
+        _ = async {
+            while !cancel.load(Ordering::Relaxed) {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        } => Ok(None),
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Caché local `weather.json`
 // ---------------------------------------------------------------------------
@@ -1492,5 +1514,37 @@ Content-Length: {}\r\nConnection: close\r\n\r\n{}",
             .block_on(fetch_at(&invalid, 40.42, -3.70, now))
             .unwrap_err();
         assert!(!err.contains("bad key") && err.contains("clave"), "{err}");
+    }
+    #[test]
+    fn fetch_cancellable_aborts_an_inflight_request() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let _server = std::thread::spawn(move || {
+            if let Ok((_stream, _)) = listener.accept() {
+                std::thread::sleep(Duration::from_millis(1200));
+            }
+        });
+        let config = WeatherConfig {
+            base_url: format!("http://{addr}/v1/forecast"),
+            timeout: Duration::from_secs(5),
+            https_only: false,
+            ..Default::default()
+        };
+        let cancel = Arc::new(AtomicBool::new(false));
+        let trigger = cancel.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(120));
+            trigger.store(true, Ordering::Relaxed);
+        });
+        let started = std::time::Instant::now();
+        let result = crate::runtime::io()
+            .unwrap()
+            .block_on(fetch_cancellable(&config, 41.0, 1.0, &cancel));
+        assert!(matches!(result, Ok(None)), "{result:?}");
+        assert!(
+            started.elapsed() < Duration::from_millis(900),
+            "cancellation waited for the slow server: {:?}",
+            started.elapsed()
+        );
     }
 }

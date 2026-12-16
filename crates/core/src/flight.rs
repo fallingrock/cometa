@@ -1018,10 +1018,10 @@ pub fn duml_dump(cmd_set: u8, cmd_id: u8, payload: &[u8], serial: Option<&[u8]>)
             .unwrap_or(false)
         || has_serial_text
     {
-        return "lleva el serial, no se vuelca".into();
+        return "redacted_reason=serial".into();
     }
     if (cmd_set, cmd_id) == (0x03, 0x43) || (cmd_set, cmd_id) == (0x03, 0x44) {
-        return "lleva la posición, no se vuelca".into();
+        return "redacted_reason=position".into();
     }
     hex(&payload[..payload.len().min(32)])
 }
@@ -1298,7 +1298,7 @@ mod tests {
     #[test]
     fn duml_dump_hides_serial_and_position() {
         assert!(duml_dump(0x51, 0x34, b"anything", None).contains("serial"));
-        assert!(duml_dump(0x03, 0x43, &[0u8; 40], None).contains("posición"));
+        assert!(duml_dump(0x03, 0x43, &[0u8; 40], None).contains("position"));
         let serial = b"1581F7F8248001234567";
         assert!(duml_dump(0x00, 0x01, serial, Some(serial)).contains("serial"));
         assert_eq!(duml_dump(0x00, 0x01, &[0xAB, 0xCD], None), "abcd");

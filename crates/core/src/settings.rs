@@ -112,8 +112,23 @@ pub struct Settings {
     pub weather_enabled: bool,
     /// METEOROLOGÍA: segundo interruptor de bloqueo de despegue con viento en límite.
     pub weather_block_takeoff: bool,
+    /// ADS-B (opt-in). Apagado: no hay consulta de red.
+    pub traffic_enabled: bool,
+    /// URL del receptor local o de adsb.lol. Nunca guarda una clave.
+    pub traffic_url: String,
+    /// Permite adsb.lol. La clave se lee de `traffic.key`, no de aquí.
+    pub traffic_cloud: bool,
     /// 2: ganancia 60 % + expo 20 % por defecto (antes 35 % sin expo).
     pub settings_v: u8,
+    /// Desactiva fundidos y desplazamientos de la interfaz. Los avisos de
+    /// vuelo (enlace, batería, SEGURO, confirmaciones) no dependen de esto.
+    /// `COMETA_REDUCED_MOTION=1` y la preferencia del sistema también lo activan.
+    pub reduced_motion: bool,
+    /// Voz local del asistente. Apagada hasta que el piloto la active.
+    /// No guarda audio ni la ruta de una clave.
+    pub voice_enabled: bool,
+    /// Ruta opcional del modelo whisper. Vacía: la ruta por defecto bajo los datos.
+    pub whisper_model: String,
 }
 
 /// Fuente de mando elegida por el piloto. Nunca se cambia sola en vuelo.
@@ -253,7 +268,13 @@ impl Default for Settings {
             enaire_infra: true,
             weather_enabled: false,
             weather_block_takeoff: false,
+            traffic_enabled: false,
+            traffic_url: String::new(),
+            traffic_cloud: false,
             settings_v: 2,
+            reduced_motion: false,
+            voice_enabled: false,
+            whisper_model: String::new(),
         }
     }
 }
@@ -297,7 +318,6 @@ impl Settings {
 
     /// Línea del registro de arranque: cómo se ve y cómo responde, sin datos privados.
     pub fn summary(&self) -> String {
-        let yn = |b: bool| if b { "sí" } else { "no" };
         let mut inverted = Vec::new();
         for (name, on) in [
             ("throttle", self.invert_throttle),
@@ -309,35 +329,71 @@ impl Settings {
                 inverted.push(name);
             }
         }
-        let llm = match self.llm_provider {
-            LlmProvider::None => "no".to_string(),
-            p => format!(
-                "{}/{}",
-                p.label(),
-                if self.llm_model.is_empty() {
-                    "¿modelo?"
-                } else {
-                    &self.llm_model
-                }
-            ),
+        let llm_provider = match self.llm_provider {
+            LlmProvider::None => "none",
+            LlmProvider::Openai => "openai",
+            LlmProvider::Anthropic => "anthropic",
+            LlmProvider::Ollama => "ollama",
+            LlmProvider::Qdiv0 => "qdiv0",
+            LlmProvider::Nan => "nan",
+        };
+        let llm_model = if self.llm_model.is_empty() {
+            "-"
+        } else {
+            self.llm_model.as_str()
         };
         format!(
-            "fuente={} · render rápido={} · vídeo a toda pantalla={} · HUD={} · YOLO={} (umbral {:.2}, {}) · asistente={} · ganancia={}% · expo={}% · zona muerta={}% · modo {} · invertidos: {}",
-            self.input_source.label_es(),
-            yn(self.fast_render),
-            yn(self.video_fill),
-            yn(self.hud),
-            yn(self.detect),
+            "input={} fast_render={} video_fill={} hud={} detect={} detect_conf={:.2} fauna_model={} llm_provider={llm_provider} llm_model={llm_model} gain={}% expo={}% deadzone={}% mode={} inverted={}",
+            self.input_source.code(),
+            self.fast_render,
+            self.video_fill,
+            self.hud,
+            self.detect,
             self.detect_conf,
             self.fauna_model.label(),
-            llm,
             (self.gain * 100.0).round() as i64,
             (self.expo * 100.0).round() as i64,
             (self.deadzone * 100.0).round() as i64,
             self.mode,
-            if inverted.is_empty() { "ninguno".to_string() } else { inverted.join(", ") },
+            if inverted.is_empty() { "none".to_string() } else { inverted.join(",") },
         )
     }
+}
+
+/// Quita claves y hosts prohibidos. Una URL a medias se conserva para poder seguir escribiéndola.
+fn traffic_url_kept(raw: &str) -> String {
+    let url: String = raw.trim().chars().take(300).collect();
+    if url.is_empty() {
+        return url;
+    }
+    if matches!(
+        crate::traffic::validate_source(&url, true),
+        Err(crate::traffic::SourceError::EmbeddedKey)
+            | Err(crate::traffic::SourceError::Credentials)
+            | Err(crate::traffic::SourceError::Forbidden)
+    ) {
+        String::new()
+    } else {
+        url
+    }
+}
+
+/// Una ruta de modelo no puede colar una clave. Si el texto parece un secreto, se tira.
+fn voice_path_kept(raw: &str) -> String {
+    let path = raw.trim();
+    if path.is_empty() || path.chars().count() > 300 {
+        return String::new();
+    }
+    let lower = path.to_ascii_lowercase();
+    if lower.contains("api_key")
+        || lower.contains("key=")
+        || lower.contains("token")
+        || lower.contains("secret")
+        || lower.contains("password")
+    {
+        return String::new();
+    }
+    path.to_string()
 }
 
 fn clamp(v: f64, lo: f64, hi: f64) -> f64 {
@@ -508,7 +564,21 @@ impl Settings {
         data.enaire_infra = getb("enaire_infra", true);
         data.weather_enabled = getb("weather_enabled", false);
         data.weather_block_takeoff = getb("weather_block_takeoff", false);
+        data.traffic_enabled = getb("traffic_enabled", false);
+        data.traffic_cloud = getb("traffic_cloud", false);
+        data.traffic_url = traffic_url_kept(
+            obj.get("traffic_url")
+                .and_then(|x| x.as_str())
+                .unwrap_or_default(),
+        );
         data.settings_v = 2;
+        data.reduced_motion = getb("reduced_motion", false);
+        data.voice_enabled = getb("voice_enabled", false);
+        data.whisper_model = voice_path_kept(
+            obj.get("whisper_model")
+                .and_then(|x| x.as_str())
+                .unwrap_or_default(),
+        );
         data
     }
 
@@ -517,7 +587,10 @@ impl Settings {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let text = serde_json::to_string_pretty(self)
+        let mut stored = self.clone();
+        stored.traffic_url = traffic_url_kept(&stored.traffic_url);
+        stored.whisper_model = voice_path_kept(&stored.whisper_model);
+        let text = serde_json::to_string_pretty(&stored)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()))?
             + "\n";
         crate::cred::atomic_write_text(path, &text)?;
@@ -828,6 +901,47 @@ mod tests {
     }
 
     #[test]
+    fn traffic_is_off_by_default_and_a_key_never_lands_in_settings() {
+        let fresh = Settings::default();
+        assert!(!fresh.traffic_enabled);
+        assert!(!fresh.traffic_cloud);
+        assert!(fresh.traffic_url.is_empty());
+        let dir = std::env::temp_dir().join(format!("cometa-traffic-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        let mut saved = Settings {
+            traffic_enabled: true,
+            traffic_url: "http://127.0.0.1:8080/data/aircraft.json?api_key=pilot-secret".into(),
+            traffic_cloud: true,
+            ..Default::default()
+        };
+        saved.save(&path).unwrap();
+        let raw = std::fs::read_to_string(&path).unwrap();
+        assert!(!raw.contains("pilot-secret"));
+        assert!(!raw.contains("api_key="));
+        assert!(!raw.contains("x-api-key"));
+        let loaded = Settings::load(&path);
+        assert!(loaded.traffic_enabled);
+        assert!(loaded.traffic_cloud);
+        assert!(loaded.traffic_url.is_empty());
+        saved.traffic_url = "http://192.168.1.20:8080/data/aircraft.json".into();
+        saved.save(&path).unwrap();
+        assert_eq!(
+            Settings::load(&path).traffic_url,
+            "http://192.168.1.20:8080/data/aircraft.json"
+        );
+        std::fs::write(
+            &path,
+            r#"{"traffic_url":"https://opensky-network.org/api/states/all","traffic_enabled":true}"#,
+        )
+        .unwrap();
+        let banned = Settings::load(&path);
+        assert!(banned.traffic_url.is_empty());
+        assert!(banned.traffic_enabled);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn input_source_roundtrips_and_unknown_defaults_to_gamepad() {
         let dir = std::env::temp_dir().join(format!("cometa-input-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -839,6 +953,61 @@ mod tests {
         assert_eq!(Settings::load(&p).input_source, InputSource::Keyboard);
         std::fs::write(&p, r#"{"input_source":"weird"}"#).unwrap();
         assert_eq!(Settings::load(&p).input_source, InputSource::Gamepad);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn reduced_motion_defaults_off_and_roundtrips() {
+        assert!(!Settings::default().reduced_motion);
+        let dir = std::env::temp_dir().join(format!("cometa-motion-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("settings.json");
+        std::fs::write(&p, r#"{"gain": 0.6}"#).unwrap();
+        assert!(
+            !Settings::load(&p).reduced_motion,
+            "un ajuste viejo sigue con movimiento"
+        );
+        let s = Settings {
+            reduced_motion: true,
+            ..Default::default()
+        };
+        s.save(&p).unwrap();
+        assert!(Settings::load(&p).reduced_motion);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn voice_is_off_by_default_and_a_secret_never_lands_in_the_model_path() {
+        let fresh = Settings::default();
+        assert!(!fresh.voice_enabled);
+        assert!(fresh.whisper_model.is_empty());
+        let dir =
+            std::env::temp_dir().join(format!("cometa-voice-settings-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        let saved = Settings {
+            voice_enabled: true,
+            whisper_model: "whisper/ggml-base-q5_1.bin?api_key=pilot-secret".into(),
+            ..Default::default()
+        };
+        saved.save(&path).unwrap();
+        let raw = std::fs::read_to_string(&path).unwrap();
+        assert!(!raw.contains("pilot-secret"));
+        assert!(!raw.contains("api_key="));
+        assert!(!raw.contains("whisper/ggml"));
+        let loaded = Settings::load(&path);
+        assert!(loaded.voice_enabled);
+        assert!(loaded.whisper_model.is_empty());
+        let clean = Settings {
+            voice_enabled: true,
+            whisper_model: "whisper/ggml-base-q5_1.bin".into(),
+            ..Default::default()
+        };
+        clean.save(&path).unwrap();
+        assert_eq!(
+            Settings::load(&path).whisper_model,
+            "whisper/ggml-base-q5_1.bin"
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 }

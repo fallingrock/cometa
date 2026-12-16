@@ -65,8 +65,8 @@ mod flight_report_tests {
     #[test]
     fn informe_desde_sesion_simulada() {
         let mut eng = engine();
-        eng.sh.log.log(Level::Warn, "[warn] prueba de incidencia");
-        eng.sh.log.log(Level::Info, "[info] esto no es incidencia");
+        eng.sh.log.log(Level::Warn, "[test] incident_probe");
+        eng.sh.log.log(Level::Info, "[test] info_probe");
         eng.st.session_t0 = Instant::now() - Duration::from_secs(125);
         eng.st.flights = 2;
         eng.st.flight_total_s = 95.0;
@@ -110,12 +110,12 @@ mod flight_report_tests {
             "Resyncs de sesión SWUDP: 1",
             "Decodificados: 0 · errores: 0 · corruptos: 0",
             "## Incidencias",
-            "WARN [warn] prueba de incidencia",
+            "WARN [test] incident_probe",
         ] {
             assert!(md.contains(needle), "falta `{needle}` en:\n{md}");
         }
         assert!(
-            !md.contains("no es incidencia"),
+            !md.contains("info_probe"),
             "el Info se filtró, pero aparece en:\n{md}"
         );
 

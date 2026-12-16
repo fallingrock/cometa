@@ -187,6 +187,7 @@ impl CometaApp {
         if !self.window_focused || ctx.input(|i| !i.focused) {
             Gate::Window
         } else if self.confirm.is_some()
+            || self.send_diag.is_some()
             || self.demo_paused
             || self.update_prompt.visible() && self.update_prompt_safe()
         {

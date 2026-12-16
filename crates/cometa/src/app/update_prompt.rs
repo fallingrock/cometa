@@ -604,6 +604,29 @@ mod tests {
     }
 
     #[test]
+    fn browser_opens_only_the_allowed_hosts() {
+        assert!(browser_url_allowed(
+            "https://github.com/josete734/cometa/releases/tag/v1.6.0"
+        ));
+        assert!(browser_url_allowed(
+            "https://josete734.github.io/cometa/manual/"
+        ));
+        assert!(browser_url_allowed("https://huggingface.co/org/model"));
+        assert!(browser_url_allowed("https://zenodo.org/records/1"));
+        assert!(browser_url_allowed("https://open-meteo.com/"));
+        assert!(browser_url_allowed("https://drones.enaire.es/"));
+        for url in [
+            "https://example.com/",
+            "https://github.com.evil.test/",
+            "https://evilgithub.com/",
+            "http://github.com/",
+            "https://hub.huggingface.co.evil/",
+        ] {
+            assert!(!browser_url_allowed(url), "{url}");
+        }
+    }
+
+    #[test]
     fn browser_rejects_non_https_and_invalid_targets() {
         for url in [
             "file:///tmp/test",

@@ -22,6 +22,7 @@ use cometa_core::atlas::{
     Layer, Point, Sheet, SheetFormat,
 };
 use cometa_core::cred;
+use cometa_core::enaire::{self, UploadSeal};
 use cometa_core::mission_plan::{self, MissionPlan, TerrainProfile, Waypoint};
 use cometa_core::transfer::Transfer;
 use egui::{
@@ -283,6 +284,8 @@ pub struct MapStudio {
     pub plan_add_on_click: bool,
     pub confirm_mavlink_upload: bool,
     pub upload_rx: Option<mpsc::Receiver<Result<usize, String>>>,
+    upload_seal: Option<UploadSeal>,
+    seal_cache: Option<(u64, UploadSeal)>,
     /// Mosaico multi-hoja
     pub mosaic_cell_span: f64,
     pub mosaic_plan: Option<MosaicPlan>,
@@ -376,6 +379,8 @@ impl Default for MapStudio {
             plan_add_on_click: true,
             confirm_mavlink_upload: false,
             upload_rx: None,
+            upload_seal: None,
+            seal_cache: None,
             mosaic_cell_span: 1500.0,
             mosaic_plan: None,
             mosaic_job: None,
@@ -516,6 +521,162 @@ impl MapStudio {
             }
         };
         self.invalidate_profile();
+    }
+
+    fn seal_cache_key(&self, data: Option<&enaire::Dataset>, home: Option<[f64; 2]>) -> u64 {
+        let mut key = self
+            .dem_generation
+            .wrapping_add((self.dem_active_idx as u64).wrapping_mul(0x9E37_79B9));
+        key ^= (chrono::Utc::now().timestamp() / 60) as u64;
+        if let Some([lat, lon]) = home {
+            key ^= lat.to_bits().wrapping_mul(31) ^ lon.to_bits();
+        }
+        for wp in &self.active_plan.waypoints {
+            key = key
+                .wrapping_mul(0x100_0000_01B3)
+                .wrapping_add(wp.lat.to_bits())
+                .wrapping_mul(0x100_0000_01B3)
+                .wrapping_add(wp.lon.to_bits())
+                .wrapping_mul(0x100_0000_01B3)
+                .wrapping_add(wp.alt_m.to_bits())
+                .wrapping_mul(0x100_0000_01B3)
+                .wrapping_add(wp.hold_s.to_bits())
+                ^ u64::from(wp.photo);
+        }
+        if let Some(data) = data {
+            key ^= data.discarded.wrapping_mul(0x9E37);
+            key ^= data.zones.len() as u64;
+            for (i, byte) in data.downloaded.bytes().take(24).enumerate() {
+                key ^= u64::from(byte) << ((i % 8) * 8);
+            }
+        }
+        key
+    }
+
+    fn ensure_upload_seal(
+        &mut self,
+        data: Option<&enaire::Dataset>,
+        home: Option<[f64; 2]>,
+    ) -> UploadSeal {
+        let key = self.seal_cache_key(data, home);
+        if let Some((cached, seal)) = &self.seal_cache {
+            if *cached == key {
+                return seal.clone();
+            }
+        }
+        let points: Vec<enaire::SealPoint> = self
+            .active_plan
+            .waypoints
+            .iter()
+            .map(|wp| enaire::SealPoint {
+                lat: wp.lat,
+                lon: wp.lon,
+                alt_m: wp.alt_m,
+                hold_s: wp.hold_s,
+                photo: wp.photo,
+            })
+            .collect();
+        let n = enaire::leg_count(points.len());
+        let mids = seal_midpoints(&points);
+        let mut grounds = Vec::with_capacity(n);
+        if let Some(store) = self.dem_store.as_mut() {
+            for [lat, lon] in &mids {
+                if lat.is_finite() && lon.is_finite() {
+                    grounds.push(store.zone_ground(*lat, *lon));
+                }
+            }
+        }
+        let legs: Vec<enaire::LegDem> = (0..n)
+            .map(|i| match grounds.get(i) {
+                Some(ground) => enaire::LegDem {
+                    craft: enaire::CraftDatum::Agl,
+                    dem_datum: cometa_core::atlas::dem::VERTICAL_DATUM,
+                    metres_per_px_q: quantize_px(ground.metres_per_px),
+                    missing: ground.missing_tile,
+                },
+                None => enaire::LegDem {
+                    craft: enaire::CraftDatum::Agl,
+                    dem_datum: "",
+                    metres_per_px_q: 0,
+                    missing: true,
+                },
+            })
+            .collect();
+        let now = chrono::Utc::now();
+        let mut samples: Vec<enaire::FixSample> = points
+            .iter()
+            .map(|point| enaire::FixSample {
+                lat: point.lat,
+                lon: point.lon,
+                height_m: Some(point.alt_m),
+                datum: enaire::CraftDatum::Agl,
+                role: enaire::SampleRole::Craft,
+            })
+            .collect();
+        if let Some([lat, lon]) = home {
+            samples.push(enaire::FixSample {
+                lat,
+                lon,
+                height_m: None,
+                datum: enaire::CraftDatum::Unknown,
+                role: enaire::SampleRole::Home,
+            });
+        }
+        let state = match data {
+            Some(data) if !points.is_empty() => {
+                enaire::assess(
+                    data,
+                    &samples,
+                    enaire::AssessQuery {
+                        now,
+                        today: now.date_naive(),
+                        ground: grounds.first().copied(),
+                        from_ip: false,
+                    },
+                )
+                .state
+            }
+            _ => enaire::ZoneState::Unchecked,
+        };
+        let fingerprint = data
+            .map(enaire::Dataset::layer_fingerprint)
+            .unwrap_or([0; 32]);
+        let seal = enaire::mission_seal(
+            &points,
+            enaire::LayerSeal {
+                downloaded: data.map(|item| item.downloaded.as_str()).unwrap_or(""),
+                fingerprint: &fingerprint,
+                discarded: data.map(|item| item.discarded).unwrap_or(0),
+            },
+            &legs,
+            state,
+            home,
+        );
+        self.seal_cache = Some((key, seal.clone()));
+        seal
+    }
+}
+
+fn quantize_px(metres: f64) -> u32 {
+    if !metres.is_finite() || metres <= 0.0 {
+        return 0;
+    }
+    (metres * 100.0).round().min(u32::MAX as f64) as u32
+}
+
+fn seal_midpoints(points: &[enaire::SealPoint]) -> Vec<[f64; 2]> {
+    match points.len() {
+        0 => Vec::new(),
+        1 => vec![[points[0].lat, points[0].lon]],
+        _ => points
+            .windows(2)
+            .map(|pair| {
+                [
+                    (pair[0].lat + pair[1].lat) * 0.5,
+                    (pair[0].lon + pair[1].lon) * 0.5,
+                ]
+            })
+            .collect(),
     }
 }
 
@@ -1320,6 +1481,9 @@ fn draw_canvas(
     // 8. Marcadores en vivo (dron, piloto, despegue) con separación anti-solape.
     crate::atlas_ui::paint_marks(ui, &painter, rect, marks, |p| {
         merc_to_screen(p, rect, center, span)
+    });
+    crate::traffic::paint(app, ui, &painter, rect, |lat, lon| {
+        merc_to_screen(atlas::project([lat, lon]), rect, center, span)
     });
     if matches!(
         app.map_studio.mode,
@@ -2730,35 +2894,103 @@ fn dock_plan(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect, home_fix: Opti
         }
     });
 
-    // Subida MAVLink (solo cuando hay sesión MAVLink en tierra y desarmada).
-    let can_mavlink = has_wps
-        && app.controller.session.is_some()
-        && app.snapshot.method == "mavlink"
-        && !app.maybe_flying()
-        && app.map_studio.upload_rx.is_none();
-    if app.map_studio.confirm_mavlink_upload {
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().interact_size.y = CONTROL_H_SM;
-            if widgets::pill_button(ui, "Confirmar subida MAVLink", Kind::Primary, can_mavlink)
-                .clicked()
-            {
-                if let Some(sess) = &app.controller.session {
-                    match sess.upload_mission(&app.map_studio.active_plan.waypoints) {
-                        Ok(rx) => {
-                            app.map_studio.upload_rx = Some(rx);
-                            app.map_studio.note = "Subiendo misión al autopiloto…".into();
+    // Una sola puerta (sesión, desarmado, STANDBY, tierra) y sello de la evaluación.
+    let layer = app.missions.map.enaire.data.clone();
+    let seal = app
+        .map_studio
+        .ensure_upload_seal(layer.as_deref(), home_fix);
+    let fresh = app.map_studio.upload_seal.as_ref() == Some(&seal);
+    if !fresh {
+        app.map_studio.confirm_mavlink_upload = false;
+    }
+    let gate = crate::enaire::vehicle_upload_gate(app) && app.map_studio.upload_rx.is_none();
+    ui.add_space(SPACE_2);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+        widgets::chip(
+            ui,
+            seal.state.label(),
+            crate::enaire::status_tone(seal.state),
+            22.0,
+            medium(FONT_SMALL),
+        );
+    });
+    if let Some(days) = layer
+        .as_ref()
+        .and_then(|data| data.layer_age_days(chrono::Utc::now().date_naive()))
+    {
+        ui.label(
+            RichText::new(crate::i18n::text(format!(
+                "Capa descargada hace {days} días"
+            )))
+            .font(mono(FONT_SMALL))
+            .color(MUT),
+        );
+    }
+    ui.label(
+        RichText::new(t("Aviso orientativo. No es el visor oficial de ENAIRE."))
+            .font(proportional(FONT_SMALL))
+            .color(MUT),
+    );
+    if !fresh {
+        if widgets::pill_button(ui, "Confirmar evaluación", Kind::Primary, has_wps).clicked() {
+            cometa_core::logbuf::info(
+                "enaire",
+                &format!(
+                    "mission_seal_confirmed state={} legs={}",
+                    seal.state.log_token(),
+                    seal.legs.len()
+                ),
+            );
+            app.map_studio.upload_seal = Some(seal);
+        }
+        ui.label(
+            RichText::new(t("La subida espera esta confirmación."))
+                .font(proportional(FONT_SMALL))
+                .color(MUT),
+        );
+    } else {
+        let can_mavlink = has_wps && gate;
+        if !gate {
+            ui.label(
+                RichText::new(t(
+                    "Subida solo con el vehículo desarmado, en STANDBY y en tierra.",
+                ))
+                .font(proportional(FONT_SMALL))
+                .color(MUT),
+            );
+        }
+        if app.map_studio.confirm_mavlink_upload {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+                if widgets::pill_button(ui, "Confirmar subida MAVLink", Kind::Primary, can_mavlink)
+                    .clicked()
+                {
+                    let again = app
+                        .map_studio
+                        .ensure_upload_seal(layer.as_deref(), home_fix);
+                    if app.map_studio.upload_seal.as_ref() != Some(&again) {
+                        cometa_core::logbuf::info("enaire", "mission_seal_rejected reason=changed");
+                        app.map_studio.upload_seal = None;
+                        app.map_studio.error = "La evaluación ya no coincide con la misión.".into();
+                    } else if let Some(sess) = &app.controller.session {
+                        match sess.upload_mission(&app.map_studio.active_plan.waypoints) {
+                            Ok(rx) => {
+                                app.map_studio.upload_rx = Some(rx);
+                                app.map_studio.note = "Subiendo misión al autopiloto…".into();
+                            }
+                            Err(e) => app.map_studio.error = e,
                         }
-                        Err(e) => app.map_studio.error = e,
                     }
+                    app.map_studio.confirm_mavlink_upload = false;
                 }
-                app.map_studio.confirm_mavlink_upload = false;
-            }
-            if widgets::pill_button(ui, "Cancelar", Kind::Ghost, true).clicked() {
-                app.map_studio.confirm_mavlink_upload = false;
-            }
-        });
-    } else if widgets::pill_button(ui, "Subir a MAVLink", Kind::Normal, can_mavlink).clicked() {
-        app.map_studio.confirm_mavlink_upload = true;
+                if widgets::pill_button(ui, "Cancelar", Kind::Ghost, true).clicked() {
+                    app.map_studio.confirm_mavlink_upload = false;
+                }
+            });
+        } else if widgets::pill_button(ui, "Subir a MAVLink", Kind::Normal, can_mavlink).clicked() {
+            app.map_studio.confirm_mavlink_upload = true;
+        }
     }
 }
 

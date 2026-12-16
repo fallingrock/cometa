@@ -6,16 +6,23 @@ use crate::{
     widgets::{self, Kind},
 };
 use cometa_core::{
-    atlas::{self, cartography::View},
+    atlas::{self, cartography::View, dem},
     cred,
-    enaire::{self, Dataset, Layer, Zone},
+    enaire::{
+        self, AssessQuery, CraftDatum, Dataset, FixSample, Layer, SampleRole, Zone, ZoneState,
+    },
+    position::Source,
     Settings,
 };
 use egui::{Color32, Pos2, Rect, RichText, Sense, Stroke, TextureHandle, Ui, Vec2};
-use std::{path::PathBuf, sync::Arc, thread::JoinHandle, time::Duration};
+use std::{
+    path::PathBuf,
+    sync::Arc,
+    thread::JoinHandle,
+    time::{Duration, Instant},
+};
 
 type UpdateJob = JoinHandle<Result<Dataset, String>>;
-type PositionRow = (&'static str, Option<[f64; 2]>, Option<String>);
 type RenderJob = ((View, [bool; 3]), JoinHandle<Option<enaire::Rendered>>);
 
 struct Frame {
@@ -33,6 +40,7 @@ pub struct Enaire {
     mask: [bool; 3],
     frame: Option<Frame>,
     rendering: Option<RenderJob>,
+    cabin_cache: Option<(Instant, ZoneState, Option<i64>)>,
 }
 
 impl Default for Enaire {
@@ -58,6 +66,7 @@ impl Enaire {
             mask: [true, true, true],
             frame: None,
             rendering: None,
+            cabin_cache: None,
         }
     }
 
@@ -276,9 +285,15 @@ impl Enaire {
         let Some(first) = zones.first() else {
             return;
         };
+        let state = point_state(data, lat, lon);
         let width = (rect.width() - 24.).clamp(180., 360.);
         let color = layer_color(first.layer);
         let mut lines: Vec<(String, egui::FontId, Color32)> = vec![
+            (
+                t(state.label()).to_string(),
+                head(FONT_SMALL),
+                status_tone(state).fg(),
+            ),
             (
                 format!("{} · {}", t(first.layer.label()), t(first.kind.label())),
                 head(FONT_SMALL),
@@ -317,7 +332,11 @@ impl Enaire {
                 TXT,
             ));
         }
-        lines.push(("ENAIRE · AIP UAS".into(), mono(FONT_SMALL), DIM));
+        lines.push((
+            t("Aviso orientativo. No es el visor oficial de ENAIRE.").into(),
+            proportional(FONT_SMALL),
+            DIM,
+        ));
         let pad = Vec2::new(10., 8.);
         let galleys: Vec<_> = lines
             .iter()
@@ -343,6 +362,215 @@ impl Enaire {
             y += h + 3.;
         }
     }
+}
+
+pub(crate) fn status_tone(state: ZoneState) -> Tone {
+    match state {
+        ZoneState::Unchecked => Tone::Quiet,
+        ZoneState::Review => Tone::Info,
+        ZoneState::Published => Tone::Danger,
+        ZoneState::Incomplete => Tone::Warn,
+    }
+}
+
+fn point_state(data: &Dataset, lat: f64, lon: f64) -> ZoneState {
+    let now = chrono::Utc::now();
+    let sample = [FixSample {
+        lat,
+        lon,
+        height_m: None,
+        datum: CraftDatum::Unknown,
+        role: SampleRole::Craft,
+    }];
+    enaire::assess(
+        data,
+        &sample,
+        AssessQuery {
+            now,
+            today: now.date_naive(),
+            ground: None,
+            from_ip: false,
+        },
+    )
+    .state
+}
+
+fn drone_samples(app: &CometaApp) -> Vec<FixSample> {
+    let mut out = Vec::new();
+    if let Some([lat, lon]) = crate::record::fix(&app.snapshot)
+        .or_else(|| app.demo.as_ref().and_then(|_| home_point(app)))
+    {
+        let (height_m, datum) = match app.snapshot.osd.as_ref() {
+            Some(osd) if osd.amsl_m.is_some() => (osd.amsl_m, CraftDatum::Amsl),
+            Some(osd) => (Some(osd.height_m), enaire::craft_datum(osd.height_ref)),
+            None => (None, CraftDatum::Unknown),
+        };
+        out.push(FixSample {
+            lat,
+            lon,
+            height_m,
+            datum,
+            role: SampleRole::Craft,
+        });
+    }
+    if let Some([lat, lon]) = home_point(app) {
+        let rtl = app.snapshot.home.is_some_and(|h| h.has_go_home);
+        out.push(FixSample {
+            lat,
+            lon,
+            height_m: None,
+            datum: CraftDatum::Unknown,
+            role: if rtl {
+                SampleRole::Rtl
+            } else {
+                SampleRole::Home
+            },
+        });
+    }
+    out
+}
+
+fn assessed(data: &Dataset, samples: &[FixSample], maps: &std::path::Path) -> enaire::Assessment {
+    let now = chrono::Utc::now();
+    let ground =
+        if let (true, Some(sample)) = (enaire::needs_terrain(data, samples), samples.first()) {
+            Some(
+                dem::cached_ground(maps, sample.lat, sample.lon)
+                    .unwrap_or_else(|| dem::ZoneGround::missing(dem::Z12_NOMINAL_M_PER_PX)),
+            )
+        } else {
+            None
+        };
+    enaire::assess(
+        data,
+        samples,
+        AssessQuery {
+            now,
+            today: now.date_naive(),
+            ground,
+            from_ip: false,
+        },
+    )
+}
+
+fn paint_status_chip(ui: &mut Ui, state: ZoneState) {
+    widgets::chip(
+        ui,
+        state.label(),
+        status_tone(state),
+        22.0,
+        medium(FONT_SMALL),
+    );
+}
+
+fn state_label(state: ZoneState) -> &'static str {
+    match state {
+        ZoneState::Unchecked => t("Sin comprobar"),
+        ZoneState::Review => t("Revisar"),
+        ZoneState::Published => t("Zona publicada"),
+        ZoneState::Incomplete => t("Capa incompleta"),
+    }
+}
+
+/// Misma puerta que el driver: sesión, desarmado, STANDBY y en tierra.
+pub fn vehicle_upload_gate(app: &CometaApp) -> bool {
+    use cometa_core::drivers::mavlink::{mission_upload_allowed, mission_upload_facts};
+    use cometa_core::session::Stage;
+    let snap = &app.snapshot;
+    mission_upload_allowed(mission_upload_facts(
+        app.controller.session.is_some() && snap.method == "mavlink" && snap.stage == Stage::Live,
+        snap.osd.as_ref(),
+    ))
+}
+
+pub struct CabinStatus {
+    pub state: ZoneState,
+    pub age_days: Option<i64>,
+}
+
+/// Estado de la cabina. Sin polígonos, contactos ni coordenadas.
+pub fn cabin_status(app: &mut CometaApp) -> CabinStatus {
+    if let Some((at, state, age_days)) = app.missions.map.enaire.cabin_cache {
+        if at.elapsed() < Duration::from_secs(1) {
+            return CabinStatus { state, age_days };
+        }
+    }
+    let previous = app
+        .missions
+        .map
+        .enaire
+        .cabin_cache
+        .map(|(_, state, _)| state);
+    let samples = drone_samples(app);
+    let data = app.missions.map.enaire.data.clone();
+    let age_days = data
+        .as_ref()
+        .and_then(|d| d.layer_age_days(chrono::Utc::now().date_naive()));
+    let state = match &data {
+        Some(data) if !samples.is_empty() => {
+            let maps = app.missions.map.root.clone();
+            assessed(data, &samples, &maps).state
+        }
+        _ => ZoneState::Unchecked,
+    };
+    if previous != Some(state) {
+        cometa_core::logbuf::info(
+            "enaire",
+            &format!("cabin_state state={}", state.log_token()),
+        );
+    }
+    app.missions.map.enaire.cabin_cache = Some((Instant::now(), state, age_days));
+    CabinStatus { state, age_days }
+}
+
+/// Chip de la cabina. El llamador lo coloca en el raíl, fuera del HUD y de las acciones.
+pub fn paint_cabin_chip(ui: &mut Ui, status: &CabinStatus) -> Rect {
+    let width = ui.available_width();
+    let tone = status_tone(status.state);
+    let (fill, line, fg) = tone.colors();
+    let label = state_label(status.state).to_string();
+    let age = status
+        .age_days
+        .map(|days| crate::i18n::text(format!("Capa descargada hace {days} días")));
+    let advisory = t("Aviso orientativo. No es el visor oficial de ENAIRE.");
+    let font = medium(FONT_LABEL);
+    let small = proportional(FONT_SMALL);
+    let label_g = ui
+        .painter()
+        .layout(label.clone(), font.clone(), fg, (width - 16.).max(48.));
+    let age_g = age.as_ref().map(|text| {
+        ui.painter()
+            .layout(text.clone(), small.clone(), MUT, (width - 16.).max(48.))
+    });
+    let note_g = ui
+        .painter()
+        .layout(advisory.to_string(), small, MUT, (width - 16.).max(48.));
+    let text_h = label_g.size().y
+        + age_g.as_ref().map(|g| g.size().y + 2.).unwrap_or(0.)
+        + note_g.size().y
+        + 4.;
+    let height = (text_h + 12.).clamp(44., 78.);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
+    let painter = ui.painter_at(rect);
+    painter.rect(
+        rect,
+        RADIUS,
+        fill,
+        Stroke::new(1., line),
+        egui::StrokeKind::Inside,
+    );
+    let mut y = rect.top() + 6.;
+    let label_h = label_g.size().y;
+    painter.galley(Pos2::new(rect.left() + 8., y), label_g, fg);
+    y += label_h + 2.;
+    if let Some(galley) = age_g {
+        let h = galley.size().y;
+        painter.galley(Pos2::new(rect.left() + 8., y), galley, MUT);
+        y += h + 2.;
+    }
+    painter.galley(Pos2::new(rect.left() + 8., y), note_g, MUT);
+    resp.on_hover_text(advisory);
+    rect
 }
 
 fn layer_color(layer: Layer) -> Color32 {
@@ -416,8 +644,6 @@ pub fn settings(app: &mut CometaApp, ui: &mut Ui) {
             pilot_fix.as_ref().map(|f| f.label()),
         )
     };
-    let drone = crate::record::fix(&app.snapshot)
-        .or_else(|| app.demo.as_ref().and_then(|_| home_point(app)));
 
     let mut start_update = false;
     let mut open_source = false;
@@ -507,11 +733,14 @@ pub fn settings(app: &mut CometaApp, ui: &mut Ui) {
                 }
             });
             ui.label(
-                RichText::new(t(
-                    "Datos oficiales de ENAIRE (AIP UAS). La capa es orientativa: antes de volar comprueba el visor oficial y la normativa vigente.",
-                ))
-                .font(proportional(FONT_SMALL))
-                .color(MUT),
+                RichText::new(t("Aviso orientativo. No es el visor oficial de ENAIRE."))
+                    .font(proportional(FONT_SMALL))
+                    .color(MUT),
+            );
+            ui.label(
+                RichText::new(t("No es una autorización de vuelo."))
+                    .font(proportional(FONT_SMALL))
+                    .color(MUT),
             );
 
             if let Some(v) = widgets::switch(
@@ -530,7 +759,7 @@ pub fn settings(app: &mut CometaApp, ui: &mut Ui) {
         app.missions.map.enaire.start_update();
     }
     if open_source {
-        open_url(enaire::SOURCE_PAGE);
+        open_url(enaire::DRONES_PAGE);
     }
 
     let current = app.settings.clone();
@@ -558,45 +787,133 @@ pub fn settings(app: &mut CometaApp, ui: &mut Ui) {
         }
     });
 
-    if let Some(data) = app.missions.map.enaire.data.clone() {
-        widgets::section(ui, "Tu posición y las zonas", |ui| {
-            let rows: Vec<PositionRow> =
-                vec![("Dron", drone, None), ("Piloto", pilot, pilot_detail)];
-            let mut any = false;
-            for (label, fix, detail) in rows {
-                let Some([lat, lon]) = fix else {
-                    continue;
-                };
-                any = true;
-                if let Some(detail) = detail {
-                    ui.label(
-                        RichText::new(format!(
-                            "{} · {}",
-                            t("Posición del piloto"),
-                            crate::i18n::text(detail)
-                        ))
+    widgets::section(ui, "Tu posición y las zonas", |ui| {
+        ui.label(
+            RichText::new(t("El recuadro de terreno sale hacia AWS."))
+                .font(proportional(FONT_SMALL))
+                .color(MUT),
+        );
+        ui.label(
+            RichText::new(t(
+                "Terrarium EGM96, z12, unos 19 m/px. Incertidumbre ±16 m.",
+            ))
+            .font(proportional(FONT_SMALL))
+            .color(MUT),
+        );
+        let Some(data) = app.missions.map.enaire.data.clone() else {
+            paint_status_chip(ui, ZoneState::Unchecked);
+            ui.label(
+                RichText::new(t("Aún no hay zonas descargadas."))
+                    .font(proportional(FONT_SMALL))
+                    .color(MUT),
+            );
+            return;
+        };
+        if let Some(days) = data.layer_age_days(chrono::Utc::now().date_naive()) {
+            ui.label(
+                RichText::new(crate::i18n::text(format!(
+                    "Capa descargada hace {days} días"
+                )))
+                .font(mono(FONT_SMALL))
+                .color(MUT),
+            );
+        }
+        if data.discarded > 0 {
+            ui.label(
+                RichText::new(crate::i18n::text(format!(
+                    "Descartes de la capa: {}",
+                    data.discarded
+                )))
+                .font(mono(FONT_SMALL))
+                .color(MUT),
+            );
+        }
+        let maps = app.missions.map.root.clone();
+        let pilot_ip = pilot_fix.is_some_and(|f| f.source == Source::Internet);
+        let rows: Vec<(&str, Vec<FixSample>, bool)> = vec![
+            ("Dron", drone_samples(app), false),
+            (
+                "Piloto",
+                if pilot_ip {
+                    Vec::new()
+                } else if let Some([lat, lon]) = pilot {
+                    vec![FixSample {
+                        lat,
+                        lon,
+                        height_m: None,
+                        datum: CraftDatum::Unknown,
+                        role: SampleRole::Craft,
+                    }]
+                } else {
+                    Vec::new()
+                },
+                pilot_ip,
+            ),
+        ];
+        let mut any = false;
+        for (label, samples, from_ip) in rows {
+            if samples.is_empty() && !from_ip {
+                continue;
+            }
+            any = true;
+            if let Some(detail) = pilot_detail.as_ref().filter(|_| label == "Piloto") {
+                ui.label(
+                    RichText::new(format!(
+                        "{} · {}",
+                        t("Posición del piloto"),
+                        crate::i18n::text(detail)
+                    ))
+                    .font(proportional(FONT_SMALL))
+                    .color(MUT),
+                );
+            }
+            let report = (!from_ip).then(|| assessed(&data, &samples, &maps));
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+                ui.label(RichText::new(t(label)).font(medium(FONT_BODY)).color(TXT));
+                paint_status_chip(
+                    ui,
+                    report
+                        .as_ref()
+                        .map(|r| r.state)
+                        .unwrap_or(ZoneState::Unchecked),
+                );
+            });
+            if from_ip {
+                ui.label(
+                    RichText::new(t("La posición por IP no se comprueba."))
                         .font(proportional(FONT_SMALL))
+                        .color(MUT),
+                );
+                continue;
+            }
+            let report = report.unwrap();
+            if report.schedule_unreadable {
+                ui.label(
+                    RichText::new(t("Horario no legible: la zona se considera activa."))
+                        .font(proportional(FONT_SMALL))
+                        .color(MUT),
+                );
+            }
+            if let Some(note) = report.dem {
+                if note.missing_tile && report.state == ZoneState::Unchecked {
+                    ui.label(
+                        RichText::new(t("Sin tesela de terreno: sin comprobar."))
+                            .font(proportional(FONT_SMALL))
+                            .color(MUT),
+                    );
+                } else if !note.missing_tile {
+                    ui.label(
+                        RichText::new(crate::i18n::text(format!(
+                            "Separación de la tesela: {:.0} m/px",
+                            note.metres_per_px
+                        )))
+                        .font(mono(FONT_SMALL))
                         .color(MUT),
                     );
                 }
-                let found = data.zones_at(lat, lon);
-                if found.is_empty() {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().interact_size.y = CONTROL_H_SM;
-                        ui.label(RichText::new(t(label)).font(medium(FONT_BODY)).color(TXT));
-                        ui.colored_label(GRN, t("Fuera de las zonas UAS cargadas"));
-                    });
-                    continue;
-                }
-                let first = found[0];
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().interact_size.y = CONTROL_H_SM;
-                    ui.label(RichText::new(t(label)).font(medium(FONT_BODY)).color(TXT));
-                    ui.colored_label(
-                        RED,
-                        format!("{} · {}", t("Dentro de zona UAS"), found.len()),
-                    );
-                });
+            }
+            if let Some(first) = report.hits.first() {
                 widgets::card(ui, G3, G2, |ui| {
                     ui.label(
                         RichText::new(format!(
@@ -608,14 +925,14 @@ pub fn settings(app: &mut CometaApp, ui: &mut Ui) {
                         .color(layer_color(first.layer)),
                     );
                     ui.label(
-                        RichText::new(first.title())
+                        RichText::new(first.title.clone())
                             .font(medium(FONT_BODY))
                             .color(TXT),
                     );
                     ui.label(
                         RichText::new(format!(
                             "{} · {}",
-                            first.limits(),
+                            first.limits,
                             t(reason_label(&first.reason))
                         ))
                         .font(proportional(FONT_SMALL))
@@ -636,11 +953,11 @@ pub fn settings(app: &mut CometaApp, ui: &mut Ui) {
                                 .color(MUT),
                         );
                     }
-                    if found.len() > 1 {
+                    if report.hits.len() > 1 {
                         ui.label(
                             RichText::new(format!(
                                 "+{} {}",
-                                found.len() - 1,
+                                report.hits.len() - 1,
                                 t("zonas más en este punto")
                             ))
                             .font(proportional(FONT_SMALL))
@@ -649,17 +966,18 @@ pub fn settings(app: &mut CometaApp, ui: &mut Ui) {
                     }
                 });
             }
-            if !any {
-                ui.label(
-                    RichText::new(t(
-                        "Sin posición del dron ni del piloto. Conecta el dron o activa la posición del piloto en Seguridad.",
-                    ))
-                    .font(proportional(FONT_SMALL))
-                    .color(MUT),
-                );
-            }
-        });
-    }
+        }
+        if !any {
+            paint_status_chip(ui, ZoneState::Unchecked);
+            ui.label(
+                RichText::new(t(
+                    "Sin posición del dron ni del piloto. Conecta el dron o activa la posición del piloto en Seguridad.",
+                ))
+                .font(proportional(FONT_SMALL))
+                .color(MUT),
+            );
+        }
+    });
 }
 
 fn edit(app: &mut CometaApp, change: impl FnOnce(&mut Settings)) {
@@ -701,5 +1019,120 @@ mod tests {
     fn view_constants_stay_in_world() {
         let v = view();
         assert!(v.span > 0. && v.span <= WORLD && v.width > 0 && v.height > 0);
+    }
+
+    #[test]
+    fn status_ui_never_paints_a_clearance() {
+        let src = include_str!("enaire.rs");
+        let prod = src.split("mod tests").next().unwrap();
+        for needle in [
+            "Tone::Ok",
+            "GRN",
+            "Fuera de las zonas",
+            "ConfirmAction",
+            "MISSION_START",
+            "upload_mission",
+            "vigente",
+            "servais",
+            "seguro",
+            "libre",
+        ] {
+            assert!(
+                !prod
+                    .to_ascii_lowercase()
+                    .contains(&needle.to_ascii_lowercase()),
+                "{needle}"
+            );
+        }
+        for state in [
+            ZoneState::Unchecked,
+            ZoneState::Review,
+            ZoneState::Published,
+            ZoneState::Incomplete,
+        ] {
+            assert_ne!(status_tone(state), Tone::Ok);
+        }
+    }
+
+    #[test]
+    fn cabin_chip_fits_both_cockpits_without_covering_hud_or_actions() {
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        for (w, h) in [(960.0_f32, 600.0), (1280.0, 800.0)] {
+            let bounds = Rect::from_min_size(Pos2::ZERO, Vec2::new(w, h));
+            let deck = crate::deck::Frame::new(bounds);
+            let left = deck.left.shrink2(Vec2::new(12., 0.));
+            let actions = Rect::from_min_max(
+                Pos2::new(
+                    left.left(),
+                    left.bottom() - if deck.compact { 104. } else { 154. },
+                ),
+                left.right_bottom(),
+            );
+            let mut chip = Rect::NOTHING;
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(bounds),
+                    ..Default::default()
+                },
+                |ui| {
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(left), |ui| {
+                        ui.set_width(left.width());
+                        chip = paint_cabin_chip(
+                            ui,
+                            &CabinStatus {
+                                state: ZoneState::Published,
+                                age_days: Some(4),
+                            },
+                        );
+                    });
+                },
+            );
+            output.textures_delta.clear();
+            assert!(
+                left.contains_rect(chip),
+                "{w}x{h} chip {:?} left {:?}",
+                chip,
+                left
+            );
+            assert!(!chip.intersects(deck.video), "{w}x{h} hud");
+            assert!(!chip.intersects(deck.bottom), "{w}x{h} telemetry");
+            assert!(
+                !chip.intersects(actions),
+                "{w}x{h} actions {:?} {:?}",
+                chip,
+                actions
+            );
+            let mut text = String::new();
+            for shape in &output.shapes {
+                match &shape.shape {
+                    egui::Shape::Text(painted) => {
+                        text.push_str(painted.galley.text());
+                        text.push('\n');
+                        let color = painted
+                            .galley
+                            .job
+                            .sections
+                            .first()
+                            .map(|section| section.format.color)
+                            .unwrap_or(painted.fallback_color);
+                        assert_ne!(color, GRN, "{w}x{h}");
+                        assert_ne!(color, GRN_BG, "{w}x{h}");
+                    }
+                    egui::Shape::Rect(rect) => {
+                        assert_ne!(rect.fill, GRN, "{w}x{h}");
+                        assert_ne!(rect.fill, GRN_BG, "{w}x{h}");
+                    }
+                    _ => {}
+                }
+            }
+            let lower = text.to_lowercase();
+            assert!(lower.contains("zona publicada"), "{text}");
+            assert!(lower.contains("enaire"), "{text}");
+            assert!(lower.contains("4"), "{text}");
+            for banned in ["fuera", "libre", "seguro"] {
+                assert!(!lower.contains(banned), "{banned} in {text}");
+            }
+        }
     }
 }

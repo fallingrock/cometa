@@ -1,6 +1,6 @@
 # Guía de uso de la interfaz
 
-Esta guía describe [Cometa 1.5.0](grafito.md). Las capturas proceden de la aplicación compilada. La [guía de campo](field-preview.md#guía-de-campo) incluye ejercicios para practicar sin dron.
+Esta guía describe [Cometa 1.6.0](grafito.md). Las capturas proceden de la aplicación compilada. La [guía de campo](field-preview.md#guía-de-campo) incluye ejercicios para practicar sin dron. Consulta también el [registro](LOGS.md), los [modelos](MODELOS.md), el [ADS-B](ADSB.md), [ENAIRE](ENAIRE.md) y la [emisión](EMISION.md).
 
 En algunos teclados de Mac hay que mantener pulsada **Fn** al usar las teclas de función. Cometa usa el idioma del sistema al arrancar. Si no está disponible, se abre en inglés. Puedes guardar otro idioma en **F7 → Sistema → Idioma** o al pie del menú **M**. Elige **Sistema** para volver a usar el idioma del dispositivo.
 
@@ -10,7 +10,7 @@ Cometa arranca en **SEGURO** y espera a que lo armes en cada sesión. La excepci
 
 ### Inicio
 
-**Conectar dron** inicia el enlace automático por Bluetooth y Wi-Fi. Para elegir otro enlace o configurar la conexión manual, pulsa **Otros enlaces** o **F1**. Consulta los [drones probados y el estado de cada integración](COMPATIBILITY.md).
+**Conectar dron** inicia el enlace automático por Bluetooth y Wi-Fi. Para elegir otro enlace o configurar la conexión manual, pulsa **Otros enlaces** o **F1**. **HUD**, junto a Ajustes y Autopilot, abre **Ajustes → Vídeo** y baja hasta el editor. **F8** sigue alternando Visor y Cabina. Consulta los [drones probados y el estado de cada integración](COMPATIBILITY.md). Un **RC-N3** enlazado al Neo lo oculta por Bluetooth y por la Wi-Fi del dron: apaga o desenlaza el mando y reinicia el aparato.
 
 ![Inicio de Cometa con las opciones Conectar y Otros enlaces](img/grafito/inicio.webp)
 
@@ -118,7 +118,7 @@ Detección en directo sobre el vídeo. Es experimental y está apagada por defec
 - **MARCAR AVISTAMIENTO**: guarda una foto del fotograma con las cajas y el GPS si lo hay.
 - «Avanzado · umbral»: confianza mínima (0,25 por defecto, de 0,05 a 0,95).
 
-En **F2 → Tienda de modelos** hay 13 fichas. De ellas, 12 ofrecen **23 pesos descargables**. BAMBI requiere un archivo ONNX local. Abrir la tienda o consultar una ficha no inicia la descarga. [Recorrer la tienda de modelos (GIF)](img/grafito/model-store.gif).
+En **F2 → Tienda de modelos** hay 12 fichas. De ellas, 11 ofrecen **21 pesos descargables**. BAMBI requiere un archivo ONNX local. Abrir la tienda o consultar una ficha no inicia la descarga. [Recorrer la tienda de modelos (GIF)](img/grafito/model-store.gif).
 
 1. Busca por modelo o variante. Si solo tiene un peso, pulsa **Descargar** desde la lista. Si tiene varios, pulsa **Ver opciones**, elige una variante y selecciona **Descargar**.
 2. Cometa comprueba el tamaño y el SHA-256 del archivo. Las conversiones a ONNX de MegaDetector V6 MIT y RF-DETR Medium las publica Cometa en GitHub. Los demás modelos descargables proceden de Hugging Face.
@@ -139,7 +139,7 @@ Al pulsar una fila se abre el mensaje completo. El reloj de la cabina permite vo
 
 **Control y avisos** reúne los cambios de control y los avisos sonoros recientes. En sesiones Neo puedes distinguir la fuente elegida (Mando o Teclado), el estado del envío local y la actividad del enlace; el diagnóstico incluye la referencia de altitud, el modo negociado de la capturadora y un resumen de red redactado. **Envío local** indica que el sistema aceptó el envío. La recepción y el movimiento del dron siguen sin confirmar. El vídeo puede seguir llegando aunque se detengan los envíos.
 
-Si ves **Suelta las teclas de vuelo**, libera todas las teclas de dirección antes de una nueva pulsación. Así se descartan las teclas que quedaron mantenidas al abrir un menú, cambiar de ventana o desconectar un mando. Si oyes un pitido, consulta la causa y el estado del audio en F3. **Guardar** conserva el resumen para estudiar la incidencia sin repetir la maniobra.
+Si ves **Suelta las teclas de vuelo**, libera todas las teclas de dirección antes de una nueva pulsación. Así se descartan las teclas que quedaron mantenidas al abrir un menú, cambiar de ventana o desconectar un mando. Si oyes un pitido, consulta la causa y el estado del audio en F3. **Guardar** y **Copiar** conservan el paquete redactado (resumen y registro técnico en inglés) para estudiar la incidencia sin repetir la maniobra.
 
 Selecciona el nivel mínimo y escribe una hora o parte del mensaje para acotar la lista. **Avisos** incluye también los errores. **Restablecer filtros** borra la búsqueda y devuelve el filtro a **Todos**.
 
@@ -307,7 +307,7 @@ Un mando que Cometa no reconoce, o una radio EdgeTX o Radiomaster en modo joysti
 - **REC** (botón, tecla R o botón X del mando) graba el flujo HEVC original en `vuelo-<fecha>-<hora>.hevc` en los enlaces compatibles. Si el nombre ya está ocupado, se añade un sufijo como `-1` para separar las grabaciones. En **F7 → Vídeo** puedes activar la [grabación doble](flight-review.md#revisar-un-vuelo-grabado) antes de empezar.
 - Al parar, el vídeo se convierte a `.mp4` sin recodificar y el `.hevc` se conserva. Si paras con los motores en marcha, la conversión se difiere hasta aterrizar o cerrar («Grabación detenida · MP4 al aterrizar»). Para el MP4 se asumen 30 fps.
 - **FOTO** (botón, P o A) guarda un PNG `foto-<fecha>-<hora>-<ms>.png` (p. ej. `foto-20261211-153012-481.png`). Si no consigue el fotograma nativo, usa el de pantalla y lo avisa.
-- Con una capturadora HDMI, **FOTO** guarda la imagen y **REC** inicia la [grabación doble](field-preview.md#hud-y-grabación-doble). Los MP4 limpio y con HUD comparten los tiempos de `timeline.jsonl`. La captura v2 rechaza 4K y YUYV422 1080p sin comprimir, pide NV12 en macOS y MJPEG en Windows, limita la grabación a 30 fps, mantiene el MP4 abierto durante un hueco breve con una fila `gap` en la cronología sin repetir el fotograma anterior, avisa si quedan menos de 1,9 GB libres y cierra el hilo en 2 s como máximo. En esta fase no hay PiP. En la demo REC solo simula el estado.
+- Con una capturadora HDMI, **FOTO** guarda la imagen y **REC** inicia la [grabación doble](field-preview.md#hud-y-grabación-doble). Los MP4 limpio y con HUD comparten los tiempos de `timeline.jsonl`. La captura v2 rechaza 4K y YUYV422 1080p sin comprimir, pide NV12 en macOS y MJPEG en Windows, limita la grabación a 30 fps, mantiene el MP4 abierto durante un hueco breve con una fila `gap` en la cronología sin repetir el fotograma anterior, avisa si quedan menos de 1,9 GB libres y cierra el hilo en 2 s como máximo. Con sesión Neo y capturadora a la vez hay PiP de doble fuente: una imagen principal completa y una secundaria de hasta 426×240, sin horizonte ni altitud; **V** o un toque en el recuadro intercambian cuál se ve grande sin cambiar la fuente de la grabación, foto, Visión ni HUD. Al pausar Visión el recuadro se oculta tras 400 ms sin alterar el mando; en demo o con una sola fuente no hay PiP. El arnés puede escribir `pipeline-p95.json` y deja `approved_on_legion` en falso: sin esa medición en la Legion Go el PiP no está autorizado para vuelo. En la demo REC solo simula el estado.
 
 ## Perfiles de vuelo
 

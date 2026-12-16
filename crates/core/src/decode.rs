@@ -261,13 +261,14 @@ impl HevcDecoder {
     /// Fuerza software también si el decoder aún no se ha abierto.
     pub fn off_hw(&mut self) {
         self.startup = GpuStartup::Disabled;
-        self.detach_hw("pedido por --sw-decode");
+        self.detach_hw("sw_decode_flag");
     }
 
     /// Evento del decodificador para el registro local de la sesión.
     fn hw_log(&self, msg: &str) {
         eprintln!("{msg}");
         *crate::sync::lock(&self.stats.last_error) = msg.chars().take(120).collect();
+        crate::logbuf::warn("video", &format!("hw_fallback detail=\"{msg}\""));
     }
 
     /// El contexto y sus buffers se liberan juntos. Quitar el puntero a mano
@@ -379,8 +380,12 @@ impl HevcDecoder {
                 self.decoder = Some(dec);
                 self.hw = HwDecode::D3d11;
                 self.hw_started = Some(std::time::Instant::now());
+                crate::logbuf::info("video", "hw_decode engine=d3d11");
             }
-            Err(reason) => eprintln!("[video] fallback software: {reason}"),
+            Err(reason) => {
+                eprintln!("[video] fallback software: {reason}");
+                crate::logbuf::warn("video", &format!("hw_unavailable err=\"{reason}\""));
+            }
         }
     }
 
@@ -445,11 +450,11 @@ impl HevcDecoder {
             return;
         }
         if hw_fail {
-            self.detach_hw("frames D3D11 no descargables");
+            self.detach_hw("d3d11_frames_not_downloadable");
         } else if !has_rgb {
             if let Some(t0) = self.hw_started {
                 if t0.elapsed() > std::time::Duration::from_secs(3) {
-                    self.detach_hw("sin imagen en 3 s");
+                    self.detach_hw("no_frame_3s");
                 }
             }
         } else {

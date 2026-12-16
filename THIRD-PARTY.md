@@ -87,7 +87,7 @@ Weights are separate, optional user downloads. For the models below, pressing Do
 - [Fire & Smoke](https://huggingface.co/DarshanM0di/fireandsmoke) has conflicting metadata. The graph identifies AGPL-3.0 and the repository lists MIT. Review before redistribution.
 - [DeepForest ONNX](https://huggingface.co/lambdaz2404/aerial-tree-detection-and-counting-deepforest) lists MIT.
 - [French Trees](https://huggingface.co/Maximaxou2/french-trees-vit-small) lists CC BY-NC 4.0. The ordered species names and temperature come from its configuration.
-- [PlantVillage EfficientNetV2](https://huggingface.co/baovm/plantvillage-efficientnetv2s) provides the class order. The repository does not specify a weights license. Check with the author before use or redistribution.
+- [PlantVillage EfficientNetV2](https://huggingface.co/baovm/plantvillage-efficientnetv2s) provided the class order for the former leaf-photo card. Its weights repository does not specify a license, so the card was removed from the 1.6.0 store. Check with the author before any future redistribution.
 
 ## Offline maps
 

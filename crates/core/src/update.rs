@@ -461,6 +461,7 @@ impl Updater {
         if self.busy() {
             return;
         }
+        crate::logbuf::info("update", "check_started");
         self.set(UpdateState::Checking);
         self.spawn("cometa-update-check", |me| {
             let res = runtime().and_then(|rt| rt.block_on(latest()));
@@ -470,10 +471,22 @@ impl Updater {
             let simulated = std::env::var("COMETA_FAKE_VERSION").ok();
             #[cfg(debug_assertions)]
             let current = simulated.as_deref().unwrap_or(current);
-            me.set(match res {
+            let state = match res {
                 Ok(r) => checked_release(r, current),
                 Err(e) => UpdateState::Failed(e),
-            });
+            };
+            match &state {
+                UpdateState::Available(rel) => crate::logbuf::info(
+                    "update",
+                    &format!("check_available version={}", rel.version),
+                ),
+                UpdateState::UpToDate => crate::logbuf::info("update", "check_up_to_date"),
+                UpdateState::Failed(e) => {
+                    crate::logbuf::warn("update", &format!("check_failed err=\"{e}\""))
+                }
+                _ => {}
+            }
+            me.set(state);
         });
     }
 
@@ -485,11 +498,21 @@ impl Updater {
             Ok(p) => p,
             Err(e) => return self.set(UpdateState::Failed(format!("ruta del exe: {e}"))),
         };
+        crate::logbuf::info(
+            "update",
+            &format!("install_started version={}", rel.version),
+        );
         self.set(UpdateState::Installing(rel.version.clone()));
         self.spawn("cometa-update-install", move |me| {
             let res = runtime()
                 .and_then(|rt| rt.block_on(download(&rel)))
                 .and_then(|(bytes, want)| me.while_open(|| verified_swap(&exe, &bytes, &want)));
+            match &res {
+                Ok(()) => {
+                    crate::logbuf::info("update", &format!("install_ok version={}", rel.version))
+                }
+                Err(e) => crate::logbuf::error("update", &format!("install_failed err=\"{e}\"")),
+            }
             me.set(match res {
                 Ok(()) => UpdateState::Installed(rel.version),
                 Err(e) => UpdateState::Failed(e),

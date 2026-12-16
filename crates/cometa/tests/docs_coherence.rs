@@ -225,7 +225,7 @@ fn f8_f9_and_closed_pause_list_match_app_and_i18n() {
         ("Continuar", "Continue"),
         ("Reiniciar", "Restart"),
         ("En tierra", "On ground"),
-        ("Ejemplos de visión", "Vision examples"),
+        ("Ejemplos en simulador", "Simulator examples"),
         ("Salir de la demo", "Exit demo"),
     ];
     for (es, en) in closed_pause {

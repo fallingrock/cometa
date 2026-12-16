@@ -167,12 +167,7 @@ pub(super) fn inventory(painter: &egui::Painter, rect: Rect, center: Point, span
         let pt = merc_to_screen(project_local(tree.e, tree.n), rect, center, span);
         if rect.contains(pt) {
             let r = (tree.crown_r as f32 * factor).clamp(2., 40.);
-            painter.circle(
-                pt,
-                r,
-                Color32::from_rgba_unmultiplied(25, 75, 60, 155),
-                Stroke::new(1.0, GRN),
-            );
+            painter.circle(pt, r, crate::theme::CANOPY_FILL, Stroke::new(1.0, GRN));
             count += 1;
         }
     }

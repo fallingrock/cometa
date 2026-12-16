@@ -11,7 +11,6 @@ pub const SOURCES: &[&str] = &[
     "forest-fire",
     "forest-crowns",
     "tree-photo",
-    "leaf-photo",
     "megadetector-mit",
     "rfdetr-medium",
     "wildlife-na",
@@ -23,7 +22,6 @@ pub const SOURCES: &[&str] = &[
 const MAX_BYTES: u64 = 512_000_000;
 const INVALID: &str = "El repositorio no publica un ONNX verificable";
 const MISMATCH: &str = "El archivo no coincide con el publicado. Descarga descartada.";
-const LEAF: &str = "baovm/plantvillage-efficientnetv2s";
 const BIRDS: &str = "lakhaniabhi/convnext-tiny-european-birds";
 const MODELS_TAG: &str = "models-2026.12.1";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,7 +129,7 @@ impl Weight {
             return None;
         }
         if self.detr {
-            s.output_format = "detr-coco80".into();
+            s.output_format = manifest::OutputFormat::DetrCoco80;
             s.preprocess = manifest::Preprocess::StretchImagenetInGraph;
             s.imgsz = 640;
         }
@@ -211,24 +209,6 @@ const WEIGHTS: &[Weight] = &[
         repo: "Maximaxou2/french-trees-vit-small",
         file: "model.onnx",
         bytes: 43477373,
-        detr: false,
-    },
-    Weight {
-        id: "leaf-photo",
-        key: "fp32",
-        name: "EfficientNetV2 FP32",
-        repo: LEAF,
-        file: "efficientnetv2s_plantvillage.onnx",
-        bytes: 80752642,
-        detr: false,
-    },
-    Weight {
-        id: "leaf-photo",
-        key: "int8",
-        name: "EfficientNetV2 INT8",
-        repo: LEAF,
-        file: "efficientnetv2s_plantvillage_int8.onnx",
-        bytes: 21075890,
         detr: false,
     },
     Weight {
@@ -449,7 +429,12 @@ pub fn activate(w: Weight) -> Result<(), String> {
 /// Borra el peso descargado de `w`: su `.onnx` local y su recibo. Si era el
 /// activo, pasa el testigo a otro peso instalado o deja el modelo sin selección.
 pub fn remove(w: Weight) -> Result<(), String> {
-    remove_in(&manifest::models_dir(), w)
+    let result = remove_in(&manifest::models_dir(), w);
+    match &result {
+        Ok(()) => crate::logbuf::info("models", &format!("remove_ok id={}", w.id)),
+        Err(e) => crate::logbuf::warn("models", &format!("remove_failed id={} err=\"{e}\"", w.id)),
+    }
+    result
 }
 
 pub fn remove_in(dir: &Path, w: Weight) -> Result<(), String> {
@@ -582,9 +567,21 @@ fn install_staged(
 /// Keep the previous receipt in place
 /// throughout transfer, hashing and local inference for a new revision.
 pub async fn download(w: Weight, progress: &Transfer) -> Result<(), String> {
-    progress
+    crate::logbuf::info(
+        "models",
+        &format!("download_start id={} bytes={}", w.id, w.bytes),
+    );
+    let result = progress
         .run(download_in(w, progress, &manifest::models_dir()))
-        .await
+        .await;
+    match &result {
+        Ok(()) => crate::logbuf::info("models", &format!("download_ok id={}", w.id)),
+        Err(e) => crate::logbuf::warn(
+            "models",
+            &format!("download_failed id={} err=\"{e}\"", w.id),
+        ),
+    }
+    result
 }
 
 async fn download_in(w: Weight, progress: &Transfer, dir: &Path) -> Result<(), String> {

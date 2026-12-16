@@ -912,6 +912,14 @@ pub fn pair_and_get_wifi(
     on_status: Option<StatusFn>,
     cancel: &AtomicBool,
 ) -> Result<WifiCredentials, String> {
+    crate::logbuf::info(
+        "ble",
+        &format!(
+            "pair_start fixed_address={} wake_ap={}",
+            opts.address.is_some(),
+            opts.wake_ap
+        ),
+    );
     // Windows: WinRT directo. btleplug hardcodea MTU 20 en Windows y trocea el
     // frame de pairing de 54 B en 3 writes que el Neo 1 descarta en silencio
     // (verificado 8-dic-2026 con bleak_probe.py: MTU 510 responde al instante).
@@ -988,6 +996,7 @@ pub fn pair_and_get_wifi(
             let result = loop {
                 if cancel.load(Ordering::SeqCst) {
                     cancelled = true;
+                    crate::logbuf::info("ble", "pair_cancelled");
                     break Err("Emparejamiento BLE cancelado".to_string());
                 }
                 // Dejar correr el flujo hasta 50 ms: al soltar el future, los awaits
@@ -1006,6 +1015,10 @@ pub fn pair_and_get_wifi(
                 if let Some(peripheral) = active {
                     disconnect_peripheral(&peripheral).await;
                 }
+            }
+            match &result {
+                Ok(_) => crate::logbuf::info("ble", "pair_ok credentials_received=true"),
+                Err(e) => crate::logbuf::warn("ble", &format!("pair_failed err=\"{e}\"")),
             }
             result
         });

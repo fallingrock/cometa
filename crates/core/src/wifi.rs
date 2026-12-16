@@ -10,38 +10,28 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::cred::atomic_write_text;
 use crate::logbuf::LogBuffer;
 use crate::swudp::{DRONE_IP, DRONE_PORT};
 
-/// Sumidero de log opcional para los mensajes de netsh/WLAN (el log se comparte:
-/// las redes de casa y las rutas del usuario se ocultan antes de llegar aquí).
-static LOG_SINK: OnceLock<Arc<LogBuffer>> = OnceLock::new();
-
-/// Instala el buffer de log de la app para netsh/WLAN (idempotente).
+/// Instala el buffer de log global de la app para netsh/WLAN (idempotente).
 pub fn set_log_sink(buffer: Arc<LogBuffer>) {
-    let _ = LOG_SINK.set(buffer);
-}
-
-fn log_line(level: crate::logbuf::Level, msg: &str) {
-    if let Some(buffer) = LOG_SINK.get() {
-        buffer.append(level, msg);
-    }
+    crate::logbuf::set_global_sink(buffer);
 }
 
 fn log_debug(msg: &str) {
-    log_line(crate::logbuf::Level::Debug, msg);
+    crate::logbuf::debug("wifi", msg);
 }
 
 fn log_info(msg: &str) {
-    log_line(crate::logbuf::Level::Info, msg);
+    crate::logbuf::info("wifi", msg);
 }
 
 fn log_warn(msg: &str) {
-    log_line(crate::logbuf::Level::Warn, msg);
+    crate::logbuf::warn("wifi", msg);
 }
 
 #[cfg(windows)]
@@ -144,16 +134,14 @@ pub(crate) fn log_safe(text: &str, args: &[String]) -> String {
         // después. Todo acaba enmascarado para no publicar la red de casa.
         let replacement = match arg.split_once('=') {
             Some((key, value)) if matches!(key, "name" | "ssid" | "filename") => {
-                if value.is_empty() || value.to_uppercase().starts_with("DJI-") {
+                if value.is_empty() {
                     None
                 } else {
                     Some((value, key == "filename"))
                 }
             }
             Some(_) => None,
-            None if after_profileparam && !arg.to_uppercase().starts_with("DJI-") => {
-                Some((arg.as_str(), false))
-            }
+            None if after_profileparam => Some((arg.as_str(), false)),
             None => None,
         };
         if let Some((value, is_path)) = replacement {
@@ -325,9 +313,12 @@ pub(crate) fn run_netsh(args: &[&str], timeout: Duration) -> CmdResult {
             .replace('\n', " | ");
         let detail = log_safe(&detail, &owned);
         let detail: String = detail.chars().take(300).collect();
-        log_warn(&format!("netsh {joined} -> rc={} {detail}", result.code));
+        log_warn(&format!(
+            "netsh_cmd rc={} args=\"{joined}\" detail=\"{detail}\"",
+            result.code
+        ));
     } else {
-        log_debug(&format!("netsh {joined} -> ok"));
+        log_debug(&format!("netsh_cmd rc=0 args=\"{joined}\""));
     }
     result
 }
@@ -640,10 +631,7 @@ pub fn restore_orphaned_profiles(path: &Path) -> Vec<String> {
     keep_failed(Some(path), &failed);
     if !restored.is_empty() {
         // Sin nombres de casa: solo el recuento.
-        log_info(&format!(
-            "perfiles Wi-Fi restaurados tras cierre brusco: {}",
-            restored.len()
-        ));
+        log_info(&format!("restored_profiles count={}", restored.len()));
     }
     restored
 }
@@ -804,10 +792,7 @@ fn add_profile(state: &WindowsState, auth: &str) -> Result<(), String> {
             };
             return Err(format!("netsh add profile ({auth}) falló: {detail}"));
         }
-        log_info(&format!(
-            "perfil Wi-Fi oculto '{}' ({auth}) añadido (user=current)",
-            state.ssid
-        ));
+        log_info(&format!("hidden_profile_added auth={auth} user=current"));
         Ok(())
     })();
     drop(tmp_path);
@@ -850,7 +835,7 @@ fn pause_other_auto_profiles(state: &mut WindowsState, cancel: &AtomicBool) {
     if !state.paused_profiles.is_empty() {
         // Sin nombres de casa: solo el recuento.
         log_info(&format!(
-            "perfiles pausados (auto→manual): {}",
+            "paused_profiles count={}",
             state.paused_profiles.len()
         ));
     }
@@ -872,14 +857,14 @@ fn windows_connect(state: &mut WindowsState, cancel: &AtomicBool) -> Result<Stri
             }
             Err(why) => {
                 // Una IP 192.168.2.x en otra red (casa) no acredita al dron.
-                log_info(&format!("[wifi] IP de subred del dron en otra red: {why}"));
+                log_info(&format!("subnet_ip_other_network detail=\"{why}\""));
                 last_reason = why;
             }
         }
     }
     emit_status(
         &state.on_status,
-        &format!("Wi-Fi: preparando perfil oculto para {}...", state.ssid),
+        "Wi-Fi: preparando perfil oculto para el dron...",
     );
     let mut switched_wpa3 = false;
     let deadline = Instant::now() + state.timeout;
@@ -903,7 +888,7 @@ fn windows_connect(state: &mut WindowsState, cancel: &AtomicBool) -> Result<Stri
                     Ok(()) => {
                         emit_status(
                             &state.on_status,
-                            &format!("Wi-Fi: conectado a {} ({ip}).", state.ssid),
+                            &format!("Wi-Fi: conectado al dron ({ip})."),
                         );
                         return Ok(ip);
                     }
@@ -917,19 +902,14 @@ fn windows_connect(state: &mut WindowsState, cancel: &AtomicBool) -> Result<Stri
             if !switched_wpa3 && attempt >= threshold {
                 switched_wpa3 = true;
                 if add_profile(state, "WPA3SAE").is_ok() {
-                    emit_status(
-                        &state.on_status,
-                        &format!("Wi-Fi: reintentando {} con WPA3-SAE...", state.ssid),
-                    );
+                    emit_status(&state.on_status, "Wi-Fi: reintentando con WPA3-SAE...");
                 }
             }
         }
         Err(if last_reason.is_empty() {
-            format!(
-                "No se obtuvo IP 192.168.2.* tras conectar a '{}'. \
-                 Comprueba que el Neo esté encendido, sin DJI Fly conectado, o usa BLE Auto primero.",
-                state.ssid
-            )
+            "No se obtuvo IP 192.168.2.* tras conectar a la red del dron. \
+             Comprueba que el Neo esté encendido, sin DJI Fly conectado, o usa BLE Auto primero."
+                .to_string()
         } else {
             format!("No se pudo validar la Wi-Fi del dron: {last_reason}")
         })
@@ -955,10 +935,7 @@ fn windows_rejoin_if_needed(state: &mut WindowsState, interfaces: &str, session_
     // No recrear el perfil ni tocar otros perfiles en una pérdida transitoria.
     // Tampoco basta una IP 192.168.2.x: tiene que ser el BSSID emparejado.
     state.next_rejoin = Some(now + Duration::from_secs(10));
-    log_info(&format!(
-        "[wifi] enlace perdido, solicitando reasociación a {}",
-        state.ssid
-    ));
+    log_info("link_lost rejoin=requested");
     let name = format!("name={}", state.ssid);
     let ssid = format!("ssid={}", state.ssid);
     run_netsh(&["connect", &name, &ssid], Duration::from_secs(3));
@@ -972,7 +949,7 @@ fn windows_close(state: &mut WindowsState) {
     state.paused_profiles.clear();
     if !failed.is_empty() {
         log_warn(&format!(
-            "{} perfiles sin volver a auto (se reintentará al arrancar)",
+            "restore_failed count={} retry=startup",
             failed.len()
         ));
     }
@@ -1180,7 +1157,7 @@ pub(crate) fn mac_connect(
         .filter(|s| s != ssid);
     emit_status(
         on_status,
-        &format!("Wi-Fi (macOS): uniendo {device} a {ssid}..."),
+        &format!("Wi-Fi (macOS): uniendo {device} a la red del dron..."),
     );
     // CoreWLAN recibe la clave en memoria; nunca pasa por argv de un proceso.
     let joined = mac_join(device, ssid, passphrase);
@@ -1207,7 +1184,7 @@ pub(crate) fn mac_connect(
         let _ = mac_restore_network(device, prev);
     }
     Err(if last_reason.is_empty() {
-        format!("Asociado a {ssid} pero no llegó IP 192.168.2.*.")
+        "Asociado a la red del dron pero no llegó IP 192.168.2.*.".to_string()
     } else {
         format!("Wi-Fi del dron sin validar: {last_reason}")
     })
@@ -1246,7 +1223,7 @@ impl WifiConnection {
                 state.closed = true;
                 if let Some(previous) = state.previous_ssid.take() {
                     if !mac_restore_network(&state.device, &previous) {
-                        log_warn("[wifi] no se pudo restaurar la red Wi-Fi anterior en macOS");
+                        log_warn("macos_restore_previous_failed");
                     }
                 }
             }
@@ -1490,16 +1467,16 @@ impl WlanLowLatency {
                 if !inner.logged.contains(&guid) {
                     inner.logged.push(guid);
                     log_info(&format!(
-                        "[wifi] baja latencia: escaneo de fondo {}, modo streaming {}",
+                        "low_latency background_scan={} media_streaming={}",
                         if rc_scan == 0 {
                             "off".to_string()
                         } else {
-                            format!("sin cambiar (rc={rc_scan})")
+                            format!("unchanged(rc={rc_scan})")
                         },
                         if rc_stream == 0 {
                             "on".to_string()
                         } else {
-                            format!("sin cambiar (rc={rc_stream})")
+                            format!("unchanged(rc={rc_stream})")
                         },
                     ));
                 }
@@ -1511,7 +1488,7 @@ impl WlanLowLatency {
             self.close_handle(&mut inner);
             if !inner.warned {
                 inner.warned = true;
-                log_warn(&format!("[wifi] modo baja latencia no disponible: {err}"));
+                log_warn(&format!("low_latency_unavailable err=\"{err}\""));
             }
         }
     }
@@ -1997,7 +1974,8 @@ mod tests {
             "ssid=DJI-NEO-X".to_string(),
         ];
         let joined = log_safe(&args.join(" "), &args);
-        assert!(joined.contains("name=DJI-NEO-X"));
+        assert!(joined.contains("name=<red>"));
+        assert!(!joined.contains("DJI-NEO-X"));
 
         let home_args = vec![
             "set".to_string(),
@@ -2471,7 +2449,7 @@ mod tests {
             // avisan; solo cuentan los avisos con el error de esta API falsa.
             .filter(|l| {
                 l.text
-                    .contains("baja latencia no disponible: WlanOpenHandle rc=1062")
+                    .contains("low_latency_unavailable err=\"WlanOpenHandle rc=1062\"")
             })
             .count();
         assert_eq!(warnings, 1);
@@ -2768,14 +2746,16 @@ mod tests {
         let joined = log_safe(&args.join(" "), &args);
         assert!(joined.contains("profileparameter <red>"), "{joined}");
         assert!(!joined.contains("MiCasa_5G"));
-        // El dron se sigue viendo y un subcomando no se toma por perfil.
+        // El nombre del dron tampoco se publica y un subcomando no se toma por perfil.
         let drone = vec![
             "set".to_string(),
             "profileparameter".to_string(),
             "DJI-NEO".to_string(),
             "connectionmode=auto".to_string(),
         ];
-        assert!(log_safe(&drone.join(" "), &drone).contains("DJI-NEO"));
+        let drone_log = log_safe(&drone.join(" "), &drone);
+        assert!(drone_log.contains("profileparameter <red>"), "{drone_log}");
+        assert!(!drone_log.contains("DJI-NEO"));
         let show = vec!["show".to_string(), "interfaces".to_string()];
         assert_eq!(log_safe(&show.join(" "), &show), "show interfaces");
     }

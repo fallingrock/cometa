@@ -13,12 +13,19 @@ use std::time::{Duration, Instant};
 
 use crate::encounters::{Box, EncounterEvent, EncounterTracker, FrameMetadata};
 
+pub mod decoders;
 pub mod library;
 /// Manifest declarativo de detectores (fuente de verdad desde 9-dic-2026).
 pub mod manifest;
 pub mod modes;
 mod single;
-pub use manifest::{Discovered, Manifest, ModelSpec, Preprocess, Task};
+pub use decoders::{
+    decode_ocr, decode_pose, decode_segment, ocr_diagnostic, Keypoint, Letterbox, PoseDetection,
+    SegmentInstance, TensorF32, TensorI32, TextReading, COCO_SKELETON,
+};
+pub use manifest::{
+    Discovered, Manifest, ModelSpec, OutputFormat, Preprocess, Task, VisionDecoder,
+};
 pub use modes::DetectMode;
 
 /// HUD boxes, tracker votes and audible alerts share the same capture deadline.
@@ -462,6 +469,37 @@ enum Output {
     DeepForest,
     Detr,
     SingleRaw,
+    /// Tarea o formato fuera de las cajas. Nunca se postprocesa como YOLO.
+    Rejected,
+}
+
+impl Output {
+    fn emits_boxes(self) -> bool {
+        matches!(
+            self,
+            Output::EndToEnd | Output::DeepForest | Output::Detr | Output::SingleRaw
+        )
+    }
+}
+
+fn box_decoder(spec: &ModelSpec) -> Output {
+    if manifest::vision_decoder(spec).ok() != Some(manifest::VisionDecoder::Boxes) {
+        return Output::Rejected;
+    }
+    match spec.output_format {
+        OutputFormat::DeepForest => Output::DeepForest,
+        OutputFormat::DetrCoco80 => Output::Detr,
+        OutputFormat::YoloSingleRaw => Output::SingleRaw,
+        OutputFormat::YoloEnd2End | OutputFormat::YoloCoco80 | OutputFormat::RfDetr => {
+            Output::EndToEnd
+        }
+        OutputFormat::TreeLogits
+        | OutputFormat::LeafLogits
+        | OutputFormat::BirdLogits
+        | OutputFormat::MaskProtos
+        | OutputFormat::RtmoEnd2End
+        | OutputFormat::PpOcrDetRec => Output::Rejected,
+    }
 }
 
 /// Detector ONNX: carga perezosa, DirectML con degradación a CPU (como el original).
@@ -521,12 +559,7 @@ impl OnnxDetector {
     pub fn from_spec(spec: &ModelSpec, path: PathBuf) -> Self {
         // El manifest filtra y reasigna todas las clases en SafeDetector.
         Self {
-            output: match spec.output_format.as_str() {
-                "deepforest" => Output::DeepForest,
-                "detr-coco80" => Output::Detr,
-                "yolo-single-raw" => Output::SingleRaw,
-                _ => Output::EndToEnd,
-            },
+            output: box_decoder(spec),
             preprocess: Some(spec.preprocess),
             only_class: None,
             imgsz: spec.imgsz.max(16),
@@ -591,6 +624,9 @@ impl OnnxDetector {
     }
 
     fn do_load(&self) -> Result<(), String> {
+        if !self.output.emits_boxes() {
+            return Err("task_not_decoded_as_boxes".into());
+        }
         if !self.path.is_file() {
             return Err(format!("modelo no encontrado: {}", self.path.display()));
         }
@@ -789,10 +825,26 @@ impl Detector for OnnxDetector {
         match self.do_load() {
             Ok(()) => {
                 *crate::sync::lock(&self.reason) = String::new();
+                crate::logbuf::info(
+                    "detect",
+                    &format!(
+                        "model_loaded path=\"{}\" provider={} imgsz={}",
+                        self.path.display(),
+                        crate::sync::lock(&self.provider),
+                        self.imgsz
+                    ),
+                );
                 true
             }
             Err(e) => {
                 self.available.store(false, Ordering::Relaxed);
+                crate::logbuf::warn(
+                    "detect",
+                    &format!(
+                        "model_load_failed path=\"{}\" err=\"{e}\"",
+                        self.path.display()
+                    ),
+                );
                 *crate::sync::lock(&self.reason) = e;
                 false
             }
@@ -808,6 +860,9 @@ impl Detector for OnnxDetector {
     }
 
     fn detect(&self, data: &[u8], w: u32, h: u32, conf: f64) -> Result<Vec<Box>, String> {
+        if !self.output.emits_boxes() {
+            return Err("task_not_decoded_as_boxes".into());
+        }
         // El tamaño de entrada es el que declare el modelo (imgsz), no 640 fijo.
         let sz = self.imgsz.max(16) as usize;
         if self.stretches() {
@@ -1870,5 +1925,75 @@ mod tests {
         // En el Mac de desarrollo no hay DLL de onnxruntime: debe degradar, no romper.
         let line = selftest_line();
         assert!(line.starts_with("det"), "line={line}");
+    }
+
+    fn closed_spec(task: Task, format: OutputFormat, preprocess: Preprocess) -> ModelSpec {
+        ModelSpec {
+            id: "t".into(),
+            display_name: "t".into(),
+            file: "t.onnx".into(),
+            sha256: Some("a".repeat(64)),
+            size_bytes: None,
+            task,
+            classes: vec!["a".into()],
+            imgsz: 64,
+            conf_threshold: 0.25,
+            preprocess,
+            output_format: format,
+            providers: vec!["cpu".into()],
+            default: false,
+            license: Some("Apache-2.0".into()),
+            provenance_url: None,
+            revision: None,
+        }
+    }
+
+    #[test]
+    fn new_tasks_are_not_decoded_as_boxes() {
+        for (task, format, preprocess) in [
+            (
+                Task::Segment,
+                OutputFormat::MaskProtos,
+                Preprocess::Letterbox114,
+            ),
+            (
+                Task::Pose,
+                OutputFormat::RtmoEnd2End,
+                Preprocess::Letterbox114,
+            ),
+            (
+                Task::Ocr,
+                OutputFormat::PpOcrDetRec,
+                Preprocess::Letterbox114,
+            ),
+            (
+                Task::Detect,
+                OutputFormat::MaskProtos,
+                Preprocess::Letterbox114,
+            ),
+            (
+                Task::PointDetect,
+                OutputFormat::YoloEnd2End,
+                Preprocess::Letterbox114,
+            ),
+        ] {
+            let detector = OnnxDetector::from_spec(
+                &closed_spec(task, format, preprocess),
+                PathBuf::from("missing.onnx"),
+            );
+            let err = detector.detect(&[0, 0, 0], 1, 1, 0.25).unwrap_err();
+            assert_eq!(err, "task_not_decoded_as_boxes");
+            assert!(!detector.load());
+            assert_eq!(detector.reason(), "task_not_decoded_as_boxes");
+        }
+        let yolo = closed_spec(
+            Task::Detect,
+            OutputFormat::YoloEnd2End,
+            Preprocess::Letterbox114,
+        );
+        assert_eq!(
+            manifest::vision_decoder(&yolo).unwrap(),
+            manifest::VisionDecoder::Boxes
+        );
     }
 }
