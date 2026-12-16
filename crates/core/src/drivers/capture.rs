@@ -198,13 +198,13 @@ fn effective_phase(
 
 /// Rechaza 4K y 422 (YUYV/UYVY) 1080p sin comprimir antes de publicar el formato.
 #[cfg_attr(not(feature = "ffmpeg"), allow(dead_code))]
-fn reject_format(width: u32, height: u32, yuyv422: bool) -> Option<String> {
+fn reject_format(width: u32, height: u32, pixel_format: &str) -> Option<String> {
     if width >= 3840 || height >= 2160 {
         return Some(format!("{width}x{height} 4K rechazado"));
     }
-    if yuyv422 && width >= 1920 && height >= 1080 {
+    if matches!(pixel_format, "YUYV422" | "UYVY422") && width >= 1920 && height >= 1080 {
         return Some(format!(
-            "{width}x{height} YUYV422 sin comprimir rechazado (USB 2.0)"
+            "{width}x{height} {pixel_format} sin comprimir rechazado (USB 2.0)"
         ));
     }
     None
@@ -575,15 +575,12 @@ mod engine {
                         {
                             Ok(dec) => {
                                 let (w, h, pixel) = (dec.width(), dec.height(), dec.format());
-                                if let Some(reason) = reject_format(
-                                    w,
-                                    h,
-                                    matches!(
-                                        pixel,
-                                        ffmpeg::format::Pixel::YUYV422
-                                            | ffmpeg::format::Pixel::UYVY422
-                                    ),
-                                ) {
+                                let pixel_name = match pixel {
+                                    ffmpeg::format::Pixel::YUYV422 => "YUYV422",
+                                    ffmpeg::format::Pixel::UYVY422 => "UYVY422",
+                                    _ => "",
+                                };
+                                if let Some(reason) = reject_format(w, h, pixel_name) {
                                     last = format!("{profile}: {reason}");
                                     continue;
                                 }
@@ -1043,10 +1040,19 @@ mod tests {
 
     #[test]
     fn rejects_4k_and_uncompressed_1080p_yuyv() {
-        assert!(reject_format(3840, 2160, false).is_some());
-        assert!(reject_format(4096, 2160, false).is_some());
-        assert!(reject_format(1920, 1080, true).is_some());
-        assert!(reject_format(1920, 1080, false).is_none());
-        assert!(reject_format(1280, 720, true).is_none());
+        assert!(reject_format(3840, 2160, "").is_some());
+        assert!(reject_format(4096, 2160, "").is_some());
+        let yuyv = reject_format(1920, 1080, "YUYV422").unwrap();
+        let uyvy = reject_format(1920, 1080, "UYVY422").unwrap();
+        assert!(
+            yuyv.contains("YUYV422") && !yuyv.contains("UYVY422"),
+            "{yuyv}"
+        );
+        assert!(
+            uyvy.contains("UYVY422") && !uyvy.contains("YUYV422"),
+            "{uyvy}"
+        );
+        assert!(reject_format(1920, 1080, "").is_none());
+        assert!(reject_format(1280, 720, "YUYV422").is_none());
     }
 }

@@ -103,7 +103,13 @@ fn nav_button(ui: &mut Ui, symbol: &str, title: &str, key: &str, selected: bool)
     let p = ui.painter_at(r);
     let active = resp.hovered() || resp.has_focus();
     if selected {
-        p.rect(r, 8, ICE_BG, Stroke::new(1., ICE_LINE), StrokeKind::Inside);
+        p.rect(
+            r,
+            8,
+            NAV_ACTIVE_BG,
+            Stroke::new(1., NAV_ACTIVE_LINE),
+            StrokeKind::Inside,
+        );
     } else if active {
         p.rect_filled(r, 8, G3);
     }

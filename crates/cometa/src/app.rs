@@ -911,7 +911,7 @@ impl CometaApp {
                             self.settings.gain,
                             &settings,
                         );
-                        self.toast("MAVLink: esperando telemetría", Tone::Info);
+                        self.toast("MAVLink: esperando telemetría…", Tone::Info);
                         continue;
                     }
                     self.controller.start_session(
@@ -2605,7 +2605,7 @@ impl CometaApp {
         }
         self.key_axes = [0.; 5];
         self.toast(
-            format!("Fuente de control: {}", source.label_es()),
+            format!("Fuente de control: {}", crate::i18n::t(source.label_es())),
             Tone::Info,
         );
     }
@@ -2714,7 +2714,7 @@ impl CometaApp {
             ));
             self.toast("Incidencia abierta en el navegador", Tone::Ok);
         } else {
-            self.toast("No se pudo abrir el navegador", Tone::Danger);
+            self.toast("No se pudo abrir el navegador.", Tone::Danger);
         }
     }
 
@@ -3544,9 +3544,9 @@ impl CometaApp {
             match result {
                 SightingResult::Saved(saved) if saved.source == "manual" => {
                     let detail = if saved.lat.is_some() && saved.lon.is_some() {
-                        "foto y GPS guardados"
+                        crate::i18n::t("foto y GPS guardados")
                     } else {
-                        "foto guardada · sin GPS"
+                        crate::i18n::t("foto guardada")
                     };
                     self.toast(format!("#{:03} marcado · {detail}", saved.id), Tone::Info);
                 }
@@ -3622,17 +3622,20 @@ impl CometaApp {
         }
         if new_count > 0 {
             self.alerts.fauna(Instant::now(), &self.settings);
-            let noun = if new_count == 1 {
-                "avistamiento"
+            let base = if new_count == 1 {
+                crate::i18n::text(format!("VISIÓN: {new_count} avistamiento"))
             } else {
-                "avistamientos"
+                crate::i18n::text(format!("VISIÓN: {new_count} avistamientos"))
             };
-            let storage = if self.sightings.is_none() {
-                " · Sin almacén de avistamientos"
+            let msg = if self.sightings.is_none() {
+                format!(
+                    "{base} · {}",
+                    crate::i18n::t("Sin almacén de avistamientos")
+                )
             } else {
-                ""
+                base
             };
-            self.toast(format!("VISIÓN: {new_count} {noun}{storage}"), Tone::Warn);
+            self.toast(msg, Tone::Warn);
             if self.settings.detect_vibration {
                 self.controller
                     .gamepad

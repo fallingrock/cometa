@@ -8,7 +8,7 @@ Cometa 1.5.0 utiliza el sistema de diseño Grafito 1.0. Esta guía describe los 
 
 1. Desde [Inicio](img/grafito/inicio.webp), usa **F9** para practicar. La cabina identifica el **Simulador**. Para revisar un perfil sin iniciar un enlace, abre **Otros enlaces** desde Inicio.
 2. En la cabina, el reloj abre Registro. El nombre Cometa permite volver a Inicio cuando la sesión lo admite. Con un enlace activo lleva a Conexión sin interrumpirlo. El menú está al otro extremo. El manual se encuentra en Ajustes, dentro de Atajos y Sistema.
-3. Pulsa **F8** para ampliar la imagen y otra vez para volver. **H** cambia el HUD. En la demo, **Esc** permite pausar, continuar, reiniciar, practicar desde tierra, consultar ejemplos de visión y salir. Si hay un diálogo abierto, primero se atiende el diálogo.
+3. Pulsa **F8** para ampliar la imagen y otra vez para volver. **H** cambia el HUD. En la demo, **Esc** permite pausar, continuar, reiniciar, practicar desde tierra, consultar ejemplos en simulador y salir. Si hay un diálogo abierto, primero se atiende el diálogo.
 4. **F9** permite salir de la demo incluso desde el menú. Al salir se recupera la configuración anterior. Ni el minimapa de ejemplo ni el estado de la simulación constituyen telemetría de un equipo conectado.
 
 ![Cabina de la demo con accesos de vuelo, cámara y reloj](img/grafito/cabina.webp)
@@ -45,7 +45,9 @@ Se usan puntos lógicos. Las capturas Retina se reducen a la medida de la ventan
 
 En Ajustes, la columna lateral de 218 deja dos paneles de 490 separados por 18 en la ventana estándar. El modo compacto utiliza un lateral de 188, reduce los márgenes y mantiene el pie fuera del desplazamiento. Si el espacio útil baja de 694 puntos, los paneles se apilan.
 
-El tema usa los [roles de Grafito](../crates/cometa/assets/grafito/tokens.json). El blanco identifica la acción principal, el hielo indica contexto, la menta confirma estados y el rojo señala alertas y parada. Texto, símbolos y contornos acompañan al color. Las pruebas de tema cubren 4,5 a 1 en los pares de texto y 3 a 1 en los contornos esenciales, incluido el caso de una superficie sobre vídeo claro. El objetivo mínimo de los controles es 44 × 44. Se probaron filas, botones, foco de teclado, retorno tras cancelar y etiquetas largas con las siete traducciones.
+El tema usa los [roles de Grafito](../crates/cometa/assets/grafito/tokens.json). El blanco identifica la acción principal, el hielo indica contexto, la menta confirma estados y el rojo señala alertas y parada. Texto, símbolos y contornos acompañan al color. Las pruebas de tema cubren 4,5 a 1 en los pares de texto y 3 a 1 en los contornos esenciales, incluido el caso de una superficie sobre vídeo claro. Los colores de estado (hover/pressed, capas ENAIRE y copas) viven en el grupo `state` del mismo sistema. La revisión visual añade APCA (Lc ≥ 75 en texto pequeño) donde WCAG sobrestima el contraste sobre fondos casi negros. El objetivo mínimo de los controles es 44 × 44. Se probaron filas, botones, foco de teclado, retorno tras cancelar y etiquetas largas con las siete traducciones. En la cabina, Tab queda reservado al piloto para no disparar acciones de vuelo; el visor se abre con el botón Visor/Cabina o con F8.
+
+Los indicadores sobre vídeo mantienen la placa `OVERLAY` y sombra en cuatro diagonales (además de las placas de los textos mono) para seguir siendo legibles sobre fondos NV12 claros u oscuros; no se sustituyen por texto directo sobre la imagen.
 
 Inter se incluye en cuatro pesos. En macOS se utiliza Menlo del sistema para las cifras. Para mantener la geometría sin redistribuir Menlo se usa Geist Mono en Windows y en el HUD grabado. Las medidas de avance de los archivos de fuente permiten comparar ambas tipografías antes del redondeo del motor.
 

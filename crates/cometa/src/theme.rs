@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use egui::{Color32, FontFamily, FontId};
 
-use crate::grafito::{color, component, extra, role};
+use crate::grafito::{color, component, extra, role, state};
 
 pub const fn rgba([r, g, b, a]: [u8; 4]) -> Color32 {
     Color32::from_rgba_unmultiplied_const(r, g, b, a)
@@ -50,16 +50,21 @@ pub const HUD_MUT: Color32 = MUT;
 pub const HUD_PANEL: Color32 = rgba(role::OVERLAY);
 pub const HUD_LINE: Color32 = rgba(role::TRIM);
 /// Zonas UAS de ENAIRE en el mapa y sus etiquetas (base: `enaire::Layer::rgb`).
-pub const ENAIRE_AERO: Color32 = rgba([255, 129, 129, 255]);
-pub const ENAIRE_URBANO: Color32 = rgba([255, 205, 95, 255]);
-pub const ENAIRE_INFRA: Color32 = rgba([147, 197, 255, 255]);
+pub const ENAIRE_AERO: Color32 = rgba(state::ENAIRE_AERO);
+pub const ENAIRE_URBANO: Color32 = rgba(state::ENAIRE_URBANO);
+pub const ENAIRE_INFRA: Color32 = rgba(state::ENAIRE_INFRA);
+/// Relleno translúcido de copas en el mapa de práctica.
+pub const CANOPY_FILL: Color32 = rgba(state::CANOPY);
+/// Navegación seleccionada: fondo y borde del rol `navActive`/`navActiveEdge`.
+pub const NAV_ACTIVE_BG: Color32 = rgba(role::NAV_ACTIVE);
+pub const NAV_ACTIVE_LINE: Color32 = rgba(role::NAV_ACTIVE_EDGE);
 pub const PRIMARY_HOVER: Color32 = TXT;
 pub const PRIMARY_PRESSED: Color32 = MUT;
 pub const ACCENT_BG_HOVER: Color32 = rgba(color::ACTIVE);
 pub const AMB_BG_HOVER: Color32 = RED_BG_HOVER;
-pub const RED_BG_HOVER: Color32 = Color32::from_rgb(62, 27, 29);
-pub const RED_DEEP_HOVER: Color32 = Color32::from_rgb(182, 53, 53);
-pub const RED_DEEP_PRESSED: Color32 = Color32::from_rgb(134, 35, 35);
+pub const RED_BG_HOVER: Color32 = rgba(state::RED_BG_HOVER);
+pub const RED_DEEP_HOVER: Color32 = rgba(state::RED_DEEP_HOVER);
+pub const RED_DEEP_PRESSED: Color32 = rgba(state::RED_DEEP_PRESSED);
 pub const INK_MUT: Color32 = rgba(extra::KEYLINE);
 pub const EDGE: Color32 = rgba(role::TRIM);
 pub const RADIUS_SM: u8 = 2; // barras y progreso
@@ -97,7 +102,7 @@ pub const FONT_BADGE: f32 = component::BADGE_LABEL_SIZE;
 pub const FONT_FIELD: f32 = component::FIELD_TEXT_SIZE;
 pub const FONT_BAR: f32 = crate::grafito::typography::UI17_SEMI_BOLD.size;
 pub const FONT_LEAD: f32 = crate::grafito::typography::UI18_SEMI_BOLD.size;
-pub const FONT_HEADING: f32 = 21.0;
+pub const FONT_HEADING: f32 = crate::grafito::typography::UI18_SEMI_BOLD.size;
 pub const FONT_READOUT_COMPACT: f32 = crate::grafito::layout::COMPACT_READOUT_SIZE;
 pub const FONT_READOUT: f32 = crate::grafito::layout::STANDARD_READOUT_SIZE;
 pub const FONT_LABEL: f32 = component::KEY_LABEL_SIZE; // etiquetas de sección/campo

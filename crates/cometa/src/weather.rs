@@ -9,6 +9,8 @@ use cometa_core::weather::{
     WARN_GUST_MS, WARN_MEAN_MS,
 };
 use egui::{RichText, Ui};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -30,7 +32,7 @@ fn cache_path() -> std::path::PathBuf {
     cometa_core::cred::config_dir().join(CACHE_FILE)
 }
 
-type Job = JoinHandle<(u64, Result<WeatherData, String>)>;
+type Job = JoinHandle<(u64, Result<Option<WeatherData>, String>)>;
 
 #[derive(Default)]
 pub struct Weather {
@@ -38,6 +40,7 @@ pub struct Weather {
     pub error: Option<String>,
     pub loading: bool,
     job: Option<Job>,
+    cancel: Option<Arc<AtomicBool>>,
     seq: u64,
     loaded_place: Option<(i64, i64)>,
     last_attempt: Option<Instant>,
@@ -52,6 +55,9 @@ impl Weather {
 
     fn cancel_job(&mut self) {
         self.seq = self.seq.wrapping_add(1);
+        if let Some(cancel) = self.cancel.take() {
+            cancel.store(true, Ordering::Relaxed);
+        }
         self.job = None;
         self.loading = false;
     }
@@ -73,10 +79,11 @@ impl Weather {
         if seq != self.seq {
             return;
         }
+        self.cancel = None;
         self.loading = false;
         self.last_attempt = Some(Instant::now());
         match result {
-            Ok(data) => {
+            Ok(Some(data)) => {
                 cometa_core::logbuf::info(
                     "weather",
                     &format!(
@@ -88,6 +95,9 @@ impl Weather {
                 let _ = weather::save_cache(&cache_path(), &data);
                 self.data = Some(data);
                 self.error = None;
+            }
+            Ok(None) => {
+                cometa_core::logbuf::info("weather", "fetch_cancelled");
             }
             Err(e) => {
                 cometa_core::logbuf::warn("weather", &format!("fetch_failed err=\"{e}\""));
@@ -216,6 +226,8 @@ impl Weather {
             let lat = lat2 as f64 / 100.;
             let lon = lon2 as f64 / 100.;
             cometa_core::logbuf::info("weather", "fetch_started models=icon+ifs");
+            let cancel = Arc::new(AtomicBool::new(false));
+            let cancel_thread = cancel.clone();
             let spawned = std::thread::Builder::new()
                 .name("cometa-weather".into())
                 .spawn(move || {
@@ -230,8 +242,14 @@ impl Weather {
                         api_key,
                         ..Default::default()
                     };
-                    let result = cometa_core::runtime::io()
-                        .and_then(|rt| rt.block_on(weather::fetch(&config, lat, lon)));
+                    let result = cometa_core::runtime::io().and_then(|rt| {
+                        rt.block_on(weather::fetch_cancellable(
+                            &config,
+                            lat,
+                            lon,
+                            &cancel_thread,
+                        ))
+                    });
                     (seq, result)
                 });
             match spawned {
@@ -239,6 +257,7 @@ impl Weather {
                     self.loading = true;
                     self.last_attempt = Some(Instant::now());
                     self.job = Some(handle);
+                    self.cancel = Some(cancel);
                 }
                 Err(e) => {
                     cometa_core::logbuf::warn(
@@ -733,5 +752,22 @@ mod tests {
         assert_eq!(app.weather.status(true, false, now), WeatherState::Demo);
         let data = app.weather.data_for(true, now).unwrap();
         assert_eq!(data.icon.wind_10m.speed_ms, 3.0);
+    }
+
+    #[test]
+    fn cancel_job_signals_the_running_fetch() {
+        let mut w = Weather::default();
+        let flag = Arc::new(AtomicBool::new(false));
+        w.cancel = Some(flag.clone());
+        w.job = Some(std::thread::spawn(|| {
+            std::thread::sleep(Duration::from_millis(50));
+            (0, Ok(None))
+        }));
+        w.loading = true;
+        w.cancel_job();
+        assert!(flag.load(Ordering::Relaxed));
+        assert!(!w.loading);
+        assert!(w.job.is_none());
+        assert!(w.cancel.is_none());
     }
 }
