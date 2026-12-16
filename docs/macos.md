@@ -4,19 +4,19 @@
 
 ## Install the Mac app
 
-Cometa 1.6.0 requires **Apple Silicon and macOS 14 or later**. Check **Apple menu → About This Mac** for the chip and macOS version. This ZIP does not run on Intel Macs. The app is signed with Developer ID and notarized by Apple. It includes FFmpeg and ONNX Runtime. You don’t need Rust, Homebrew or Xcode.
+Cometa 1.6.1 requires **Apple Silicon and macOS 14 or later**. Check **Apple menu → About This Mac** for the chip and macOS version. This ZIP does not run on Intel Macs. The app is signed with Developer ID and notarized by Apple. It includes FFmpeg and ONNX Runtime. You don’t need Rust, Homebrew or Xcode.
 
-1. Download [Cometa-macOS-arm64.zip](https://github.com/josete734/cometa/releases/download/v1.6.0/Cometa-macOS-arm64.zip) and double-click it in Finder if it hasn’t already expanded.
+1. Download [Cometa-macOS-arm64.zip](https://github.com/josete734/cometa/releases/download/v1.6.1/Cometa-macOS-arm64.zip) and double-click it in Finder if it hasn’t already expanded.
 2. Drag `Cometa.app` to **Applications** or to `~/Applications` for your account only.
 3. Open Cometa from the folder you chose. Choose **Fly in simulator** to try it offline. **F9** exits the demo.
 
-**Optional download check** · Save the [SHA-256 file](https://github.com/josete734/cometa/releases/download/v1.6.0/Cometa-macOS-arm64.zip.sha256) beside the original ZIP and run `shasum -a 256 -c Cometa-macOS-arm64.zip.sha256` in that folder. Keep Gatekeeper enabled.
+**Optional download check** · Save the [SHA-256 file](https://github.com/josete734/cometa/releases/download/v1.6.1/Cometa-macOS-arm64.zip.sha256) beside the original ZIP and run `shasum -a 256 -c Cometa-macOS-arm64.zip.sha256` in that folder. Keep Gatekeeper enabled.
 
 **Updating** · Finish the session, disconnect and quit Cometa. Download the Mac ZIP for the new version from [Releases](https://github.com/josete734/cometa/releases). Extract it and replace `Cometa.app` in the same folder. Updates on Mac are manual. Settings and downloaded models stay in `~/.cometa-rs`. Check the version in **F7 → System → About**.
 
 ## Install from source
 
-**Finder shortcut** · After steps 1 and 2, extract the 1.6.0 source ZIP linked below and open **Install Cometa.command**. It checks the prerequisites, runs the same local build as Terminal and reveals the app in Finder. If macOS blocks a downloaded script, use the Git checkout in step 3. Keep Gatekeeper enabled.
+**Finder shortcut** · After steps 1 and 2, extract the 1.6.1 source ZIP linked below and open **Install Cometa.command**. It checks the prerequisites, runs the same local build as Terminal and reveals the app in Finder. If macOS blocks a downloaded script, use the Git checkout in step 3. Keep Gatekeeper enabled.
 
 To compile your own copy on Apple Silicon, follow these steps. You need a native arm64 Terminal, Xcode Command Line Tools, [Homebrew](https://brew.sh/), stable Rust, Python 3.9 or later and FFmpeg 9.1. The installer requires internet access. It produces an app for this Mac with a local signature.
 
@@ -30,13 +30,13 @@ To compile your own copy on Apple Silicon, follow these steps. You need a native
 3. Open Terminal in a folder where you can create a new checkout. Paste the commands together. If a step fails, the remaining commands will stop.
 
    ```sh
-   git clone --depth 1 --branch v1.6.0 https://github.com/josete734/cometa.git cometa-1.6.0 &&
-   cd cometa-1.6.0 &&
+   git clone --depth 1 --branch v1.6.1 https://github.com/josete734/cometa.git cometa-1.6.1 &&
+   cd cometa-1.6.1 &&
    bash scripts/install-macos.sh &&
    open "$HOME/Applications/Cometa.app"
    ```
 
-   If you downloaded the [source ZIP](https://github.com/josete734/cometa/archive/refs/tags/v1.6.0.zip), extract it, open Terminal in the extracted folder and run only the last two commands.
+   If you downloaded the [source ZIP](https://github.com/josete734/cometa/archive/refs/tags/v1.6.1.zip), extract it, open Terminal in the extracted folder and run only the last two commands.
 
 The installer builds from the locked dependencies, bundles your FFmpeg libraries and checks the SHA-256 of ONNX Runtime for CPU. It verifies the local signature, video conversion, local UDP and runtime loading before replacing an earlier Cometa installation. The previous app goes into a separate backup folder in `~/Applications`. Your settings and downloaded models live outside the app in `~/.cometa-rs`. Select **F2 → Model store** to download weights.
 
@@ -62,13 +62,13 @@ The override still rejects unknown or inconsistent versions, other apps and link
 
 ## Instalación en Mac
 
-Cometa 1.6.0 requiere **Apple Silicon y macOS 14 o posterior**. Consulta el chip y la versión de macOS en **Menú Apple → Acerca de este Mac**. Este ZIP no funciona en equipos Intel. La app está firmada con Developer ID y Apple la ha notarizado. Incluye FFmpeg y ONNX Runtime. No necesitas Rust, Homebrew ni Xcode.
+Cometa 1.6.1 requiere **Apple Silicon y macOS 14 o posterior**. Consulta el chip y la versión de macOS en **Menú Apple → Acerca de este Mac**. Este ZIP no funciona en equipos Intel. La app está firmada con Developer ID y Apple la ha notarizado. Incluye FFmpeg y ONNX Runtime. No necesitas Rust, Homebrew ni Xcode.
 
-1. Descarga [Cometa-macOS-arm64.zip](https://github.com/josete734/cometa/releases/download/v1.6.0/Cometa-macOS-arm64.zip). Si el ZIP no se descomprime solo, haz doble clic en él en Finder.
+1. Descarga [Cometa-macOS-arm64.zip](https://github.com/josete734/cometa/releases/download/v1.6.1/Cometa-macOS-arm64.zip). Si el ZIP no se descomprime solo, haz doble clic en él en Finder.
 2. Arrastra `Cometa.app` a **Aplicaciones** o a `~/Applications` si quieres instalarla solo para tu usuario.
 3. Abre Cometa desde esa carpeta. Elige **Volar en simulador** para probarla sin conexión. **F9** cierra la demo.
 
-**Comprobación opcional** · Guarda el [archivo SHA-256](https://github.com/josete734/cometa/releases/download/v1.6.0/Cometa-macOS-arm64.zip.sha256) junto al ZIP original y ejecuta `shasum -a 256 -c Cometa-macOS-arm64.zip.sha256` en esa carpeta. Mantén Gatekeeper activado.
+**Comprobación opcional** · Guarda el [archivo SHA-256](https://github.com/josete734/cometa/releases/download/v1.6.1/Cometa-macOS-arm64.zip.sha256) junto al ZIP original y ejecuta `shasum -a 256 -c Cometa-macOS-arm64.zip.sha256` en esa carpeta. Mantén Gatekeeper activado.
 
 **Actualización manual** · Termina la sesión, desconecta el equipo y cierra Cometa. Descarga el ZIP para Mac de la nueva versión en [GitHub](https://github.com/josete734/cometa/releases). Descomprímelo y sustituye `Cometa.app` en la misma carpeta. Los ajustes y modelos se conservan en `~/.cometa-rs`. Comprueba la versión en **F7 → Sistema → Acerca de**.
 
@@ -78,7 +78,7 @@ Consulta el [manual en castellano](https://josete734.github.io/cometa/es/manual/
 
 **Desde Finder** · Una vez instalados los requisitos, extrae el ZIP del código fuente y abre **Install Cometa.command**. Comprueba las herramientas, compila la aplicación y la muestra en Finder. Si macOS bloquea el archivo descargado, utiliza los comandos de Git del paso 3. Mantén activas las protecciones del sistema.
 
-Para compilar tu propia copia, sigue los [pasos de instalación desde el código fuente](#install-from-source). Instala las herramientas de Xcode y Homebrew y pega el bloque de instalación completo en Terminal. Si falla un paso, los siguientes se detendrán. Si ya tienes Rust con rustup, omite `rust` en la orden de Homebrew. También puedes descomprimir el [código fuente](https://github.com/josete734/cometa/archive/refs/tags/v1.6.0.zip), abrir Terminal en esa carpeta y ejecutar las dos últimas órdenes. Esta versión se compila y se firma localmente.
+Para compilar tu propia copia, sigue los [pasos de instalación desde el código fuente](#install-from-source). Instala las herramientas de Xcode y Homebrew y pega el bloque de instalación completo en Terminal. Si falla un paso, los siguientes se detendrán. Si ya tienes Rust con rustup, omite `rust` en la orden de Homebrew. También puedes descomprimir el [código fuente](https://github.com/josete734/cometa/archive/refs/tags/v1.6.1.zip), abrir Terminal en esa carpeta y ejecutar las dos últimas órdenes. Esta versión se compila y se firma localmente.
 
 La app queda en `~/Applications/Cometa.app`. Al actualizar, el instalador guarda la versión anterior en una carpeta de respaldo y conserva la configuración y los modelos en `~/.cometa-rs`. Los pesos se descargan desde **F2 → Tienda de modelos**. Pulsa **F9** para salir de la demo y **F7 → Sistema → Idioma** para cambiar el idioma.
 

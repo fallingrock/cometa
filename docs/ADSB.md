@@ -1,6 +1,6 @@
 # Tráfico ADS-B
 
-**Cometa 1.6.0.** El tráfico aéreo es opt-in, informativo y está apagado por defecto. No es una autorización, no sustituye al piloto y no se pinta como zona verde ni como cielo libre. [English](#english).
+**Cometa 1.6.1.** El tráfico aéreo es opt-in, informativo y está apagado por defecto. No es una autorización, no sustituye al piloto y no se pinta como zona verde ni como cielo libre. [English](#english).
 
 ## De dónde sale
 
