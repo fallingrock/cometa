@@ -2056,7 +2056,7 @@ impl CometaApp {
         self.controller.log.info(if dry {
             "[ui] safe_enabled video_only=true"
         } else {
-            "[ui] safe_disabled armed=true"
+            "[ui] safe_disabled arm=false takeoff=false"
         });
     }
 
@@ -4687,9 +4687,19 @@ pub(crate) fn issue_url(version: &str, os: &str, diagnostic: Option<&str>) -> St
     url
 }
 
-/// Open application-owned HTTPS links with the system browser. This build
-/// omits eframe's optional links feature. Never route a URL through a shell.
-pub(crate) fn open_url(url: &str) -> bool {
+/// Only the documentation, update, weather, airspace and model pages the app
+/// itself links to may be opened in the browser.
+const BROWSER_HOSTS: [&str; 7] = [
+    "github.com",
+    "josete734.github.io",
+    "open-meteo.com",
+    "drones.enaire.es",
+    "aip.enaire.es",
+    "huggingface.co",
+    "zenodo.org",
+];
+
+pub(crate) fn browser_url_allowed(url: &str) -> bool {
     let Some(rest) = url.strip_prefix("https://") else {
         return false;
     };
@@ -4702,6 +4712,15 @@ pub(crate) fn open_url(url: &str) -> bool {
             .chars()
             .any(|c| c.is_control() || c.is_whitespace() || matches!(c, '"' | '\\'))
     {
+        return false;
+    }
+    BROWSER_HOSTS.contains(&host.to_ascii_lowercase().as_str())
+}
+
+/// Open application-owned HTTPS links with the system browser. This build
+/// omits eframe's optional links feature. Never route a URL through a shell.
+pub(crate) fn open_url(url: &str) -> bool {
+    if !browser_url_allowed(url) {
         return false;
     }
     #[cfg(windows)]

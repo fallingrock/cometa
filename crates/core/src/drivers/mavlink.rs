@@ -209,7 +209,7 @@ impl TeleState {
             .map(|(g, _)| g.clone());
         let height_rel_mm = pos.relative_alt; // mm sobre el home
         let airborne =
-            self.system_status == apm::MavState::MAV_STATE_ACTIVE as u8 || height_rel_mm > 100;
+            self.system_status == apm::MavState::MAV_STATE_ACTIVE as u8 || height_rel_mm > 500;
         let sats = gps
             .as_ref()
             .map(|g| g.satellites_visible)
@@ -890,17 +890,13 @@ fn update_neutral_gate(
     false
 }
 
-fn raw_sticks(shared: &Shared) -> [f64; 4] {
+fn raw_sticks(shared: &Shared) -> Option<[f64; 4]> {
     let source = crate::sync::lock(&shared.controls).input_source;
     match source {
-        InputSource::Gamepad => shared
-            .gamepad
-            .read_full()
-            .map(|p| [p.lx, p.ly, p.rx, p.ry])
-            .unwrap_or([0.0; 4]),
+        InputSource::Gamepad => shared.gamepad.read_full().map(|p| [p.lx, p.ly, p.rx, p.ry]),
         InputSource::Keyboard => {
             let [lx, ly, rx, ry, _] = shared.keyboard.read();
-            [lx, ly, rx, ry]
+            Some([lx, ly, rx, ry])
         }
     }
 }
@@ -1005,9 +1001,7 @@ fn approved_command(cmd: &apm::COMMAND_LONG_DATA) -> bool {
         }
         apm::MavCmd::MAV_CMD_NAV_TAKEOFF
         | apm::MavCmd::MAV_CMD_NAV_LAND
-        | apm::MavCmd::MAV_CMD_NAV_RETURN_TO_LAUNCH
-        | apm::MavCmd::MAV_CMD_SET_MESSAGE_INTERVAL
-        | apm::MavCmd::MAV_CMD_REQUEST_MESSAGE => !force_arm(cmd.param2),
+        | apm::MavCmd::MAV_CMD_NAV_RETURN_TO_LAUNCH => !force_arm(cmd.param2),
         _ => false,
     }
 }
@@ -1067,29 +1061,15 @@ enum Transaction {
     },
 }
 
-fn fresh_status(tele: &TeleState, now: Instant) -> Option<&str> {
-    tele.statustext
-        .as_ref()
-        .and_then(|(text, at)| TeleState::fresh(at, now).then_some(text.as_str()))
-}
-
-fn confirms_armed(text: &str) -> bool {
-    let upper = text.to_ascii_uppercase();
-    !upper.contains("DISARM") && upper.contains("ARMED")
-}
-
-fn confirms_airborne(text: &str) -> bool {
-    let upper = text.to_ascii_uppercase();
-    upper.contains("TAKEOFF") || upper.contains("TAKE OFF")
-}
-
-fn arm_confirmed(tele: &TeleState, now: Instant) -> bool {
-    tele.armed || fresh_status(tele, now).is_some_and(confirms_armed)
+fn arm_confirmed(tele: &TeleState) -> bool {
+    // The heartbeat SAFETY_ARMED bit is the only proof of arming. Free text
+    // such as "NOT ARMED" or "UNARMED" must never unlock the takeoff command.
+    tele.armed
 }
 
 fn airborne_confirmed(tele: &TeleState, now: Instant) -> bool {
+    // Trust only the telemetry state (flight bit or altitude), never text.
     tele.to_osd(now).is_some_and(|osd| osd.in_air)
-        || fresh_status(tele, now).is_some_and(confirms_airborne)
 }
 
 fn emit(wire: &mut Wire, peer: Peer, msg: &apm::MavMessage, log: &LogSink) -> bool {
@@ -1368,7 +1348,7 @@ fn poll_takeoff(
             }
         },
         TakeoffPhase::Armed => {
-            if !arm_confirmed(tele, now) {
+            if !arm_confirmed(tele) {
                 return false;
             }
             if !emit(wire, peer, &takeoff_command(peer), log) {
@@ -1457,15 +1437,32 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
                 ..Default::default()
             };
         }
-        let dry_now = crate::sync::lock(&shared.controls).dry;
+        let mut dry_now = crate::sync::lock(&shared.controls).dry;
         if dry_now {
             neutral_open = false;
             neutral_since = None;
         } else {
-            let was_open = neutral_open;
-            let raw = raw_sticks(&shared);
-            if update_neutral_gate(&mut neutral_open, &mut neutral_since, raw, now) && !was_open {
-                log.info("[mavlink] neutral_gate_open hold_ms=250");
+            match raw_sticks(&shared) {
+                Some(raw) => {
+                    let was_open = neutral_open;
+                    if update_neutral_gate(&mut neutral_open, &mut neutral_since, raw, now)
+                        && !was_open
+                    {
+                        log.info("[mavlink] neutral_gate_open hold_ms=250");
+                    }
+                }
+                None => {
+                    // No gamepad reading: never invent centred axes that map to
+                    // mid throttle. Abort the transaction and return to SAFE.
+                    if !dry_now {
+                        log.warn("[mavlink] input_unavailable action=safe_neutral");
+                        crate::sync::lock(&shared.controls).dry = true;
+                        dry_now = true;
+                    }
+                    active = None;
+                    neutral_open = false;
+                    neutral_since = None;
+                }
             }
         }
         if active
@@ -1505,12 +1502,13 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
                 && tele.to_osd(now).is_some()
                 && now.duration_since(last_mc) >= Duration::from_millis(ENGINE_TICK_MS)
             {
-                let raw = raw_sticks(&shared);
-                let controls = crate::sync::lock(&shared.controls);
-                if !controls.dry {
-                    if let Some(mc) = manual_control(peer, raw, &controls) {
-                        last_mc = now;
-                        let _ = wire.send(peer, &apm::MavMessage::MANUAL_CONTROL(mc));
+                if let Some(raw) = raw_sticks(&shared) {
+                    let controls = crate::sync::lock(&shared.controls);
+                    if !controls.dry {
+                        if let Some(mc) = manual_control(peer, raw, &controls) {
+                            last_mc = now;
+                            let _ = wire.send(peer, &apm::MavMessage::MANUAL_CONTROL(mc));
+                        }
                     }
                 }
             }
@@ -1735,7 +1733,7 @@ fn publish(
 mod tests {
     use super::*;
     use crate::session::LogSink;
-    use crate::sticks::NullSticks;
+    use crate::sticks::{GamepadProvider, GamepadReading, NullSticks};
     use std::sync::atomic::AtomicU64;
 
     /// MAVLink usa el mismo gate (y el mismo texto) que el FC MSP.
@@ -1758,8 +1756,27 @@ mod tests {
         Arc::new(LogSink::new(&dir))
     }
 
+    struct CenteredPad;
+
+    impl GamepadProvider for CenteredPad {
+        fn read_full(&self) -> Option<GamepadReading> {
+            Some(GamepadReading {
+                lx: 0.0,
+                ly: 0.0,
+                rx: 0.0,
+                ry: 0.0,
+                lt: 0.0,
+                rt: 0.0,
+                buttons: 0,
+                packet: 0,
+                slot: None,
+            })
+        }
+        fn rumble(&self, _strength: f64, _ms: u32) {}
+    }
+
     fn test_cfg(tag: &str) -> SessionConfig {
-        let mut cfg = SessionConfig::new(test_log(tag), Arc::new(NullSticks));
+        let mut cfg = SessionConfig::new(test_log(tag), Arc::new(CenteredPad));
         cfg.dry = false;
         cfg
     }
@@ -2871,22 +2888,6 @@ mod tests {
                 f32::NAN,
                 0.0,
             ),
-            command_long(
-                peer,
-                apm::MavCmd::MAV_CMD_SET_MESSAGE_INTERVAL,
-                0.0,
-                0.0,
-                0.0,
-                0.0,
-            ),
-            command_long(
-                peer,
-                apm::MavCmd::MAV_CMD_REQUEST_MESSAGE,
-                0.0,
-                0.0,
-                0.0,
-                0.0,
-            ),
         ]
     }
 
@@ -2936,6 +2937,22 @@ mod tests {
                 base_mode: apm::MavModeFlag::empty(),
                 custom_mode: 4,
             }),
+            command_long(
+                peer,
+                apm::MavCmd::MAV_CMD_SET_MESSAGE_INTERVAL,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+            ),
+            command_long(
+                peer,
+                apm::MavCmd::MAV_CMD_REQUEST_MESSAGE,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+            ),
         ];
         for msg in &rejected {
             assert!(outbound_allowed(msg).is_err(), "{}", msg.message_name());
@@ -2994,9 +3011,14 @@ mod tests {
             [0.0; 4],
             t0 + Duration::from_millis(750)
         ));
-        assert!(!confirms_armed("Disarmed by safety"));
-        assert!(confirms_armed("ARMED"));
-        assert!(confirms_airborne("Takeoff started"));
+        let mut tele = TeleState::default();
+        assert!(!arm_confirmed(&tele));
+        tele.statustext = Some(("ARMED".into(), Instant::now()));
+        assert!(!arm_confirmed(&tele), "STATUSTEXT ARMED no confirma armado");
+        tele.statustext = Some(("NOT ARMED".into(), Instant::now()));
+        assert!(!arm_confirmed(&tele));
+        tele.armed = true;
+        assert!(arm_confirmed(&tele));
     }
 
     #[test]
@@ -3122,18 +3144,28 @@ mod tests {
             tele.ack.is_none(),
             "ACCEPTED del armado no completa el despegue"
         );
-        sock.set_read_timeout(Some(Duration::from_millis(150)))
-            .unwrap();
         let mut buf = [0u8; 64];
+        sock.set_read_timeout(Some(Duration::from_millis(120)))
+            .unwrap();
         assert!(
             sock.recv(&mut buf).is_err(),
             "sin NAV_TAKEOFF antes del estado armado"
         );
+        tele.statustext = Some(("NOT ARMED".into(), Instant::now()));
+        assert!(!op.poll(&mut wire, &mut tele, None, &log));
+        assert!(
+            sock.recv(&mut buf).is_err(),
+            "NOT ARMED no dispara NAV_TAKEOFF"
+        );
+        tele.statustext = Some(("UNARMED".into(), Instant::now()));
+        assert!(!op.poll(&mut wire, &mut tele, None, &log));
+        assert!(
+            sock.recv(&mut buf).is_err(),
+            "UNARMED no dispara NAV_TAKEOFF"
+        );
+        tele.armed = true;
+        assert!(!op.poll(&mut wire, &mut tele, None, &log));
         sock.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
-        tele.statustext = Some(("Disarmed".into(), Instant::now()));
-        assert!(!op.poll(&mut wire, &mut tele, None, &log));
-        tele.statustext = Some(("ARMED".into(), Instant::now()));
-        assert!(!op.poll(&mut wire, &mut tele, None, &log));
         let apm::MavMessage::COMMAND_LONG(takeoff) = read_message(&sock) else {
             panic!("takeoff");
         };
@@ -3310,7 +3342,9 @@ mod tests {
     #[test]
     fn link_loss_latches_safe_and_sends_nothing_else() {
         let vehicle = MockVehicle::spawn_with(true, false);
-        let mut session = MavlinkSession::new(vehicle.endpoint(), test_cfg("link-loss"));
+        let mut cfg = test_cfg("link-loss");
+        cfg.settings.input_source = InputSource::Keyboard;
+        let mut session = MavlinkSession::new(vehicle.endpoint(), cfg);
         session.start();
         let deadline = Instant::now() + Duration::from_secs(4);
         while vehicle.observed.manual.load(Ordering::SeqCst) == 0 && Instant::now() < deadline {
@@ -3333,6 +3367,30 @@ mod tests {
         assert_eq!(vehicle.observed.arms.load(Ordering::SeqCst), 0);
         assert_eq!(vehicle.observed.takeoffs.load(Ordering::SeqCst), 0);
         assert_eq!(vehicle.observed.nonneutral.load(Ordering::SeqCst), 0);
+        session.stop();
+    }
+
+    #[test]
+    fn missing_gamepad_never_sends_mid_throttle_and_returns_to_safe() {
+        let vehicle = MockVehicle::spawn_with(true, false);
+        let mut cfg = SessionConfig::new(test_log("no-pad"), Arc::new(NullSticks));
+        cfg.dry = false;
+        assert_eq!(cfg.settings.input_source, InputSource::Gamepad);
+        let mut session = MavlinkSession::new(vehicle.endpoint(), cfg);
+        session.start();
+        let deadline = Instant::now() + Duration::from_secs(4);
+        while !session.snapshot().dry && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        assert!(session.snapshot().dry, "sin mando debe volver a SEGURO");
+        assert_eq!(
+            vehicle.observed.manual.load(Ordering::SeqCst),
+            0,
+            "sin mando no puede salir MANUAL_CONTROL"
+        );
+        assert_eq!(vehicle.observed.commands.load(Ordering::SeqCst), 0);
+        assert_eq!(vehicle.observed.arms.load(Ordering::SeqCst), 0);
+        assert_eq!(vehicle.observed.takeoffs.load(Ordering::SeqCst), 0);
         session.stop();
     }
 
