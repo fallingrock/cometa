@@ -3,6 +3,7 @@
 
 use std::collections::HashSet;
 
+use cometa_core::driver::Capabilities;
 use cometa_core::flight::CH_CENTER;
 use cometa_core::session::{Snapshot, Stage, StickSend, KEYBOARD_STALE};
 use cometa_core::settings::{InputSource, Settings};
@@ -789,6 +790,152 @@ pub fn needs_no_gps_mode(snap: &Snapshot, settings: &Settings) -> bool {
         && preflight_block_with_options(snap, true, settings).is_none()
 }
 
+/// Perfil de enlace MAVLink elegido por el endpoint. `serial:` no es un perfil.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MavlinkProfile {
+    /// Endpoint vacío, serie, o un UDP que no es el preset ni SITL.
+    Unvalidated,
+    /// `udpout:<ip>:14550`. El GCS transmite primero. El componente 68 no es el vehículo.
+    DroneBridge,
+    /// `udpin:<host>:<puerto>` para SITL y uso avanzado.
+    Sitl,
+}
+
+/// Motivo por el que el piloto no sale de SEGURO o no puede mandar despegue.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MavlinkHold {
+    UnvalidatedProfile,
+    NoVehicle,
+    NoStickCapability,
+    NoCommandCapability,
+}
+
+impl MavlinkHold {
+    /// Clave de `ui.tsv`. La UI la traduce; el registro usa `log_reason`.
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::UnvalidatedProfile => "Perfil sin validar: SEGURO y sin control.",
+            Self::NoVehicle => "Sin vehículo: el puente no abre el mando.",
+            Self::NoStickCapability => "El driver no declara control de sticks.",
+            Self::NoCommandCapability => "El driver no declara despegue.",
+        }
+    }
+
+    /// Subtítulo corto del raíl.
+    pub fn short(self) -> &'static str {
+        match self {
+            Self::UnvalidatedProfile => "sin validar",
+            Self::NoVehicle => "sin vehículo",
+            Self::NoStickCapability => "sin sticks",
+            Self::NoCommandCapability => "sin sticks",
+        }
+    }
+
+    pub fn log_reason(self) -> &'static str {
+        match self {
+            Self::UnvalidatedProfile => "unvalidated_profile",
+            Self::NoVehicle => "no_vehicle",
+            Self::NoStickCapability => "no_stick_capability",
+            Self::NoCommandCapability => "no_command_capability",
+        }
+    }
+}
+
+/// Host del preset DroneBridge: unicast, sin puerto y sin `0.0.0.0`.
+pub fn bridge_host_ok(host: &str) -> bool {
+    let host = host.trim();
+    host_token(host) && host != "0.0.0.0" && host != "255.255.255.255" && host != "::"
+}
+
+/// `udpout:<host>:14550` usando el puerto que publica el driver.
+pub fn dronebridge_endpoint(host: &str) -> Option<String> {
+    let host = host.trim();
+    bridge_host_ok(host).then(|| cometa_core::drivers::mavlink::dronebridge_preset(host))
+}
+
+pub fn mavlink_profile(endpoint: &str) -> MavlinkProfile {
+    let endpoint = endpoint.trim();
+    if let Some(rest) = endpoint.strip_prefix("udpout:") {
+        if let Some((host, port)) = split_host_port(rest) {
+            if port == cometa_core::drivers::mavlink::DRONEBRIDGE_UDP_PORT && bridge_host_ok(host) {
+                return MavlinkProfile::DroneBridge;
+            }
+        }
+        return MavlinkProfile::Unvalidated;
+    }
+    if let Some(rest) = endpoint.strip_prefix("udpin:") {
+        if split_host_port(rest).is_some_and(|(host, _)| host_token(host)) {
+            return MavlinkProfile::Sitl;
+        }
+    }
+    MavlinkProfile::Unvalidated
+}
+
+fn host_token(host: &str) -> bool {
+    !host.is_empty()
+        && host.len() <= 253
+        && !host.starts_with(['.', '-'])
+        && !host.ends_with(['.', '-'])
+        && !host.contains("..")
+        && host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+}
+
+fn split_host_port(rest: &str) -> Option<(&str, u16)> {
+    let (host, port) = rest.rsplit_once(':')?;
+    let port = port.parse().ok()?;
+    (port != 0).then_some((host, port))
+}
+
+/// Hay un vehículo, no solo el heartbeat del puente. Exige telemetría fresca.
+pub fn mavlink_vehicle_live(snap: &Snapshot) -> bool {
+    snap.stage == Stage::Live
+        && snap.link_health.is_some()
+        && snap.control_ready()
+        && snap.osd.is_some()
+}
+
+/// El neutro de 0,25 s se ve cuando el piloto ya salió de SEGURO y el driver aún no abre sticks.
+pub fn neutral_hold_visible(snap: &Snapshot) -> bool {
+    snap.awaiting_neutral && !snap.dry
+}
+
+/// Salir de SEGURO: perfil DroneBridge o SITL, telemetría de vehículo y `Capabilities.sticks`.
+/// No arma ni despega. Sin perfil o sin vehículo, se queda en SEGURO.
+pub fn mavlink_leave_safe(
+    endpoint: &str,
+    caps: Capabilities,
+    snap: &Snapshot,
+) -> Result<(), MavlinkHold> {
+    if !matches!(
+        mavlink_profile(endpoint),
+        MavlinkProfile::DroneBridge | MavlinkProfile::Sitl
+    ) {
+        return Err(MavlinkHold::UnvalidatedProfile);
+    }
+    if !caps.telemetry || !mavlink_vehicle_live(snap) {
+        return Err(MavlinkHold::NoVehicle);
+    }
+    if !caps.sticks {
+        return Err(MavlinkHold::NoStickCapability);
+    }
+    Ok(())
+}
+
+/// Despegue explícito. Las capabilities mandan: sin `commands` no hay orden.
+pub fn mavlink_commands(
+    endpoint: &str,
+    caps: Capabilities,
+    snap: &Snapshot,
+) -> Result<(), MavlinkHold> {
+    mavlink_leave_safe(endpoint, caps, snap)?;
+    if !caps.commands {
+        return Err(MavlinkHold::NoCommandCapability);
+    }
+    Ok(())
+}
+
 /// Salud del enlace en lenguaje de piloto, para chip/panel.
 pub fn link_health_line(
     health: Option<&cometa_core::link_health::LinkHealth>,
@@ -1258,5 +1405,128 @@ mod tests {
         assert!(video_unstable(Some(&bad)));
         assert_eq!(link_health_line(Some(&bad), 30.0).1, Tone::Danger);
         assert_eq!(link_health_line(None, 0.0), ("—".into(), Tone::Quiet));
+    }
+
+    fn live_mavlink() -> Snapshot {
+        use cometa_core::link_health::LinkHealth;
+        let mut s = demo_snapshot();
+        s.method = "mavlink".into();
+        s.dry = true;
+        s.serial_hex = "sys1".into();
+        s.link_health = Some(LinkHealth::evaluate(
+            Some(0.1),
+            None,
+            None,
+            0,
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+        ));
+        if let Some(osd) = s.osd.as_mut() {
+            osd.motor_on = false;
+            osd.in_air = false;
+            osd.on_ground = true;
+        }
+        s
+    }
+
+    fn stick_caps(commands: bool) -> cometa_core::driver::Capabilities {
+        cometa_core::driver::Capabilities {
+            telemetry: true,
+            sticks: true,
+            commands,
+            ..cometa_core::driver::Capabilities::default()
+        }
+    }
+
+    #[test]
+    fn dronebridge_preset_is_udpout_14550_and_udpin_stays_sitl() {
+        assert_eq!(
+            dronebridge_endpoint("10.0.0.8").as_deref(),
+            Some("udpout:10.0.0.8:14550")
+        );
+        assert_eq!(
+            dronebridge_endpoint("  10.0.0.8  ").as_deref(),
+            Some("udpout:10.0.0.8:14550")
+        );
+        assert_eq!(
+            mavlink_profile("udpout:10.0.0.8:14550"),
+            MavlinkProfile::DroneBridge
+        );
+        assert_eq!(mavlink_profile("udpin:0.0.0.0:14550"), MavlinkProfile::Sitl);
+        assert_eq!(
+            mavlink_profile("udpin:127.0.0.1:14550"),
+            MavlinkProfile::Sitl
+        );
+        assert_eq!(
+            mavlink_profile("serial:COM4:57600"),
+            MavlinkProfile::Unvalidated
+        );
+        assert_eq!(
+            mavlink_profile("udpout:10.0.0.8:14551"),
+            MavlinkProfile::Unvalidated
+        );
+        assert_eq!(
+            mavlink_profile("udpout:0.0.0.0:14550"),
+            MavlinkProfile::Unvalidated
+        );
+        assert_eq!(
+            mavlink_profile("udpout::14550"),
+            MavlinkProfile::Unvalidated
+        );
+        assert_eq!(mavlink_profile(""), MavlinkProfile::Unvalidated);
+        assert!(dronebridge_endpoint("0.0.0.0").is_none());
+        assert!(dronebridge_endpoint("").is_none());
+        assert!(dronebridge_endpoint("10.0.0.8:14550").is_none());
+    }
+
+    #[test]
+    fn safe_stays_on_without_a_validated_profile_or_vehicle() {
+        let snap = live_mavlink();
+        let caps = stick_caps(true);
+        assert_eq!(
+            mavlink_leave_safe("serial:/dev/ttyUSB0:57600", caps, &snap),
+            Err(MavlinkHold::UnvalidatedProfile)
+        );
+        assert_eq!(
+            mavlink_leave_safe("udpout:10.0.0.8:14540", caps, &snap),
+            Err(MavlinkHold::UnvalidatedProfile)
+        );
+        let mut blind = snap.clone();
+        blind.osd = None;
+        blind.link_health = None;
+        blind.stage = Stage::Connecting;
+        assert_eq!(
+            mavlink_leave_safe("udpout:10.0.0.8:14550", caps, &blind),
+            Err(MavlinkHold::NoVehicle)
+        );
+        assert!(!neutral_hold_visible(&snap));
+    }
+
+    #[test]
+    fn capabilities_gate_sticks_and_takeoff_and_neutral_is_visible() {
+        let endpoint = "udpout:10.0.0.8:14550";
+        let mut snap = live_mavlink();
+        let mut caps = stick_caps(true);
+        caps.sticks = false;
+        assert_eq!(
+            mavlink_leave_safe(endpoint, caps, &snap),
+            Err(MavlinkHold::NoStickCapability)
+        );
+        caps.sticks = true;
+        caps.commands = false;
+        assert_eq!(mavlink_leave_safe(endpoint, caps, &snap), Ok(()));
+        assert_eq!(
+            mavlink_commands(endpoint, caps, &snap),
+            Err(MavlinkHold::NoCommandCapability)
+        );
+        caps.commands = true;
+        assert_eq!(mavlink_commands(endpoint, caps, &snap), Ok(()));
+        snap.dry = false;
+        snap.awaiting_neutral = true;
+        assert!(neutral_hold_visible(&snap));
     }
 }

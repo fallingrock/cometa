@@ -287,6 +287,205 @@ type SettingsGroup = (SettingsPage, &'static str, fn(&mut CometaApp, &mut Ui));
 // CONEXIÓN
 // ---------------------------------------------------------------------------
 
+fn connection_mavlink(app: &mut CometaApp, ui: &mut Ui) {
+    heading(
+        ui,
+        "MAVLink",
+        "Telemetría. El mando no está validado en banco.",
+    );
+    panel(ui, |ui| {
+        ui.label(
+            egui::RichText::new(crate::i18n::t(
+                "El GCS envía primero por udpout. El heartbeat del puente (componente 68) no es el vehículo.",
+            ))
+            .font(proportional(FONT_BODY))
+            .color(TXT),
+        );
+        ui.add_space(SPACE_2);
+        ui.label(
+            egui::RichText::new(crate::i18n::t("udpin queda para SITL y uso avanzado."))
+                .font(proportional(FONT_BODY))
+                .color(MUT),
+        );
+        ui.add_space(SPACE_2);
+        ui.label(
+            egui::RichText::new(crate::i18n::t(
+                "Sin validación de banco. Quitar SEGURO no arma ni despega.",
+            ))
+            .font(proportional(FONT_BODY))
+            .color(AMB),
+        );
+        ui.add_space(SPACE_2);
+        ui.label(
+            egui::RichText::new(crate::i18n::t("IP del puente"))
+                .font(medium(FONT_BODY))
+                .color(TXT),
+        );
+        widgets::text_field(
+            ui,
+            &mut app.dronebridge_host,
+            "10.0.0.8",
+            ui.available_width(),
+        );
+        let host_ok = format::bridge_host_ok(&app.dronebridge_host);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+            if widgets::pill_button(ui, "DroneBridge · udpout :14550", Kind::Normal, host_ok)
+                .clicked()
+            {
+                if let Some(endpoint) = format::dronebridge_endpoint(&app.dronebridge_host) {
+                    app.mavlink_endpoint = endpoint;
+                    app.controller
+                        .log
+                        .info("[ui] mavlink_preset kind=dronebridge transport=udpout port=14550");
+                }
+            }
+            if widgets::pill_button(ui, "SITL UDP · 14550", Kind::Normal, true).clicked() {
+                app.mavlink_endpoint = "udpin:0.0.0.0:14550".into();
+                app.controller
+                    .log
+                    .info("[ui] mavlink_preset kind=sitl transport=udpin port=14550");
+            }
+        });
+        ui.add_space(SPACE_2);
+        widgets::text_field(
+            ui,
+            &mut app.mavlink_endpoint,
+            "udpin:0.0.0.0:14550",
+            ui.available_width(),
+        );
+        let profile_line = match format::mavlink_profile(&app.mavlink_endpoint) {
+            format::MavlinkProfile::DroneBridge => "Preset DroneBridge · udpout puerto 14550",
+            format::MavlinkProfile::Sitl => "SITL · udpin",
+            format::MavlinkProfile::Unvalidated => "Perfil sin validar: SEGURO y sin control.",
+        };
+        ui.add_space(SPACE_2);
+        ui.label(
+            egui::RichText::new(crate::i18n::t(profile_line))
+                .font(medium(FONT_BODY))
+                .color(
+                    if matches!(
+                        format::mavlink_profile(&app.mavlink_endpoint),
+                        format::MavlinkProfile::Unvalidated
+                    ) {
+                        AMB
+                    } else {
+                        ICE
+                    },
+                ),
+        );
+        if format::mavlink_profile(&app.mavlink_endpoint) == format::MavlinkProfile::DroneBridge
+            && !format::mavlink_vehicle_live(&app.snapshot)
+        {
+            ui.label(
+                egui::RichText::new(crate::i18n::t("Esperando el vehículo, no el puente."))
+                    .font(proportional(FONT_BODY))
+                    .color(MUT),
+            );
+        }
+        if let Some(hold) = format::mavlink_leave_safe(
+            &app.mavlink_endpoint,
+            app.controller.link_capabilities,
+            &app.snapshot,
+        )
+        .err()
+        .filter(|_| app.snapshot.method == "mavlink" && app.dry)
+        {
+            ui.label(
+                egui::RichText::new(crate::i18n::t(hold.message()))
+                    .font(proportional(FONT_BODY))
+                    .color(AMB),
+            );
+        }
+        if format::neutral_hold_visible(&app.snapshot) {
+            ui.label(
+                egui::RichText::new(crate::i18n::t(
+                    "Centra sticks y suelta botones (0,25 s de neutro)",
+                ))
+                .font(proportional(FONT_BODY))
+                .color(AMB),
+            );
+        }
+        ui.add_space(SPACE_2);
+        let linked = matches!(
+            app.snapshot.stage,
+            Stage::Live | Stage::Init | Stage::Engaging | Stage::Connecting
+        );
+        if linked {
+            if widgets::touch(
+                ui,
+                Vec2::new(ui.available_width(), CONTROL_H_LG),
+                "DESCONECTAR",
+                "cierra el enlace MAVLink",
+                Kind::Ghost,
+                FONT_BODY,
+                0.0,
+                true,
+            )
+            .clicked()
+            {
+                app.disconnect();
+            }
+        } else if widgets::touch(
+            ui,
+            Vec2::new(ui.available_width(), CONTROL_H_LG),
+            "CONECTAR MAVLINK",
+            "ArduPilot y PX4 en desarrollo",
+            Kind::Primary,
+            FONT_BODY,
+            0.0,
+            !app.mavlink_endpoint.trim().is_empty(),
+        )
+        .clicked()
+        {
+            app.connect(ConnectKind::Mavlink {
+                endpoint: app.mavlink_endpoint.trim().to_string(),
+            });
+        }
+    });
+}
+
+fn mavlink_safe_row(app: &mut CometaApp, ui: &mut Ui) {
+    let hold = format::mavlink_leave_safe(
+        &app.mavlink_endpoint,
+        app.controller.link_capabilities,
+        &app.snapshot,
+    )
+    .err();
+    if let Some(hold) = hold.filter(|_| app.dry) {
+        ui.label(
+            egui::RichText::new(crate::i18n::t(hold.message()))
+                .font(medium(FONT_BODY))
+                .color(AMB),
+        );
+    } else if let Some(v) = widgets::switch(
+        ui,
+        "Modo seguro (solo vídeo)",
+        "Sin validación de banco. Quitar SEGURO no arma ni despega.",
+        app.dry,
+    ) {
+        app.request_dry(v);
+    }
+    if format::neutral_hold_visible(&app.snapshot) {
+        ui.label(
+            egui::RichText::new(crate::i18n::t(
+                "Centra sticks y suelta botones (0,25 s de neutro)",
+            ))
+            .font(proportional(FONT_BODY))
+            .color(AMB),
+        );
+    }
+    if format::mavlink_profile(&app.mavlink_endpoint) == format::MavlinkProfile::DroneBridge
+        && !format::mavlink_vehicle_live(&app.snapshot)
+    {
+        ui.label(
+            egui::RichText::new(crate::i18n::t("Esperando el vehículo, no el puente."))
+                .font(proportional(FONT_BODY))
+                .color(MUT),
+        );
+    }
+}
+
 fn connection(app: &mut CometaApp, ui: &mut Ui) {
     // In the demo there is nothing to connect: its own controls, the way out first.
     if app.demo.is_some() {
@@ -385,72 +584,7 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
         return;
     }
     if app.connect_brand == "mavlink" {
-        heading(ui, "MAVLink", "Telemetría y misiones");
-        panel(ui, |ui| {
-            ui.label(
-                egui::RichText::new(crate::i18n::text(
-                    "El controlador MAVLink se ha probado en simulación. La conexión con ArduPilot y PX4 aún está en desarrollo.",
-                ))
-                .font(proportional(FONT_BODY))
-                .color(MUT),
-            );
-            if ui
-                .link(crate::i18n::t("Ver compatibilidad y pruebas"))
-                .clicked()
-            {
-                crate::app::open_url(
-                    "https://github.com/josete734/cometa/blob/main/docs/COMPATIBILITY.md",
-                );
-            }
-            ui.add_space(SPACE_2);
-            widgets::text_field(
-                ui,
-                &mut app.mavlink_endpoint,
-                "udpin:0.0.0.0:14550",
-                ui.available_width(),
-            );
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().interact_size.y = CONTROL_H_SM;
-                if widgets::pill_button(ui, "SITL UDP · 14550", Kind::Normal, true).clicked() {
-                    app.mavlink_endpoint = "udpin:0.0.0.0:14550".into();
-                }
-            });
-            let linked = matches!(
-                app.snapshot.stage,
-                Stage::Live | Stage::Init | Stage::Engaging | Stage::Connecting
-            );
-            if linked {
-                if widgets::touch(
-                    ui,
-                    Vec2::new(ui.available_width(), CONTROL_H_LG),
-                    "DESCONECTAR",
-                    "cierra el enlace MAVLink",
-                    Kind::Ghost,
-                    FONT_BODY,
-                    0.0,
-                    true,
-                )
-                .clicked()
-                {
-                    app.disconnect();
-                }
-            } else if widgets::touch(
-                ui,
-                Vec2::new(ui.available_width(), CONTROL_H_LG),
-                "CONECTAR MAVLINK",
-                "ArduPilot y PX4 en desarrollo",
-                Kind::Primary,
-                FONT_BODY,
-                0.0,
-                !app.mavlink_endpoint.trim().is_empty(),
-            )
-            .clicked()
-            {
-                app.connect(ConnectKind::Mavlink {
-                    endpoint: app.mavlink_endpoint.trim().to_string(),
-                });
-            }
-        });
+        connection_mavlink(app, ui);
         return;
     }
     use crate::i18n::t;
@@ -1477,7 +1611,7 @@ fn settings_safety(app: &mut CometaApp, ui: &mut Ui) {
                     .color(AMB),
                 );
             } else if app.is_mavlink() {
-                ui.label(format!("MAVLink · {}", crate::i18n::t("SEGURO")));
+                mavlink_safe_row(app, ui);
             } else if let Some(v) = widgets::switch(
                 ui,
                 "Modo seguro (solo vídeo)",

@@ -354,6 +354,8 @@ pub struct CometaApp {
     pub mission_filter: String,
     /// Endpoint MAVLink del panel de conexión (udpin/udpout).
     pub mavlink_endpoint: String,
+    /// Host del preset DroneBridge. El endpoint resultante es `udpout:<host>:14550`.
+    pub dronebridge_host: String,
     /// Revisions of shared collections (maps, models, missions, plans). El
     /// hermano de Wave 1 la consulta; mientras tanto el campo inactivo es de
     /// la API pública asignada.
@@ -629,6 +631,7 @@ impl CometaApp {
             mission_query: String::new(),
             mission_filter: "Todos".to_string(),
             mavlink_endpoint: "udpin:0.0.0.0:14550".to_string(),
+            dronebridge_host: String::new(),
             revisions: cometa_core::sync::RevisionBus::new(),
             menu_tab: Tab::Connection,
             // Pestaña abierta al arrancar (COMETA_MENU, para capturas y pruebas).
@@ -1671,6 +1674,26 @@ impl CometaApp {
         self.snapshot.method == "mavlink"
     }
 
+    /// SEGURO en MAVLink solo se quita con perfil validado, vehículo y capabilities.
+    fn mavlink_leave_block(&self) -> Option<format::MavlinkHold> {
+        if !self.is_mavlink() {
+            return None;
+        }
+        format::mavlink_leave_safe(
+            &self.mavlink_endpoint,
+            self.controller.link_capabilities,
+            &self.snapshot,
+        )
+        .err()
+    }
+
+    fn safe_toggle_enabled(&self) -> bool {
+        if self.demo.is_some() || !self.dry {
+            return true;
+        }
+        self.mavlink_leave_block().is_none()
+    }
+
     pub fn elrs_control_label(&self) -> &'static str {
         if self.snapshot.dry {
             "SEGURO"
@@ -1982,8 +2005,21 @@ impl CometaApp {
     }
 
     pub fn request_dry(&mut self, dry: bool) {
-        if self.is_elrs() || self.is_mavlink() {
+        if self.is_elrs() {
             return;
+        }
+        if self.is_mavlink() && !dry {
+            if let Some(hold) = self.mavlink_leave_block() {
+                self.controller.log.info(&format!(
+                    "[ui] safe_kept reason={} arm=false takeoff=false",
+                    hold.log_reason()
+                ));
+                self.toast(hold.message(), Tone::Warn);
+                return;
+            }
+            self.controller
+                .log
+                .info("[ui] safe_release explicit=true arm=false takeoff=false");
         }
         if dry && !self.dry && self.flying() {
             self.open_confirm(
@@ -2005,6 +2041,11 @@ impl CometaApp {
         // demo el raíl decía SEGURO mientras `preflight_block` leía dry=false y
         // dejaba despegar.
         self.snapshot.dry = dry;
+        if self.is_mavlink() {
+            // El driver abre sticks solo tras 0,25 s de neutro. Hasta su siguiente
+            // publicación, la UI muestra el neutro y no anuncia mando activo.
+            self.snapshot.awaiting_neutral = !dry;
+        }
         if let Some(d) = &mut self.demo {
             d.snapshot.dry = dry;
         }
@@ -2024,6 +2065,20 @@ impl CometaApp {
     // Al aceptar se repite el prevuelo completo con la telemetría del último
     // fotograma. Un cambio de mando o de posición invalida el consentimiento.
     fn check_takeoff(&mut self, approved: Option<format::TakeoffConsent>) {
+        if self.is_mavlink() {
+            if let Err(hold) = format::mavlink_commands(
+                &self.mavlink_endpoint,
+                self.controller.link_capabilities,
+                &self.snapshot,
+            ) {
+                self.controller.log.info(&format!(
+                    "[ui] takeoff_kept reason={} automatic=false",
+                    hold.log_reason()
+                ));
+                self.toast(hold.message(), Tone::Warn);
+                return;
+            }
+        }
         if !self.window_focused || self.menu_open || self.map_studio.open {
             return;
         }
@@ -2203,6 +2258,13 @@ impl CometaApp {
     }
 
     pub fn go_home(&mut self) {
+        if self.is_mavlink() && !self.controller.link_capabilities.rth {
+            self.controller
+                .log
+                .info("[ui] rth_kept reason=autopilot_blocked capability=rth");
+            self.toast("El piloto automático real sigue bloqueado.", Tone::Warn);
+            return;
+        }
         if self.dry || self.snapshot.dry {
             self.toast(
                 "SEGURO activo: tócalo para armar y vuelve a pulsar RTH",
@@ -4770,16 +4832,27 @@ impl CometaApp {
         let gap = if compact { 8. } else { 10. };
         let flying = self.flying();
         let link = self.link_up();
+        let leave_block = self.mavlink_leave_block();
+        let safe_enabled = self.safe_toggle_enabled();
         // ARMADO usa el color de estado. El rojo se reserva para alertas y parada.
         // En demo el clic sigue alternando SEGURO/ARMADO: el estado tiene que verse.
+        // En MAVLink el subtítulo sale de Capabilities y del perfil, no de un bloqueo fijo.
         let (safe_label, safe_kind, safe_sub) = if self.demo.is_some() {
             if self.dry {
                 ("SEGURO", Kind::Selected, "Simulación")
             } else {
                 ("ARMADO", Kind::Ghost, "Simulación")
             }
-        } else if self.is_mavlink() {
-            ("SEGURO", Kind::Selected, "MAVLink")
+        } else if self.is_mavlink() && self.dry {
+            (
+                "SEGURO",
+                Kind::Selected,
+                leave_block
+                    .map(|hold| hold.short())
+                    .unwrap_or("toca para armar"),
+            )
+        } else if self.is_mavlink() && self.snapshot.awaiting_neutral {
+            ("ARMADO", Kind::Ghost, "neutro 0,25 s")
         } else if self.dry {
             ("SEGURO", Kind::Selected, "toca para armar")
         } else if link {
@@ -4796,7 +4869,7 @@ impl CometaApp {
                 safe_kind,
                 FONT_SUB,
                 0.0,
-                !self.is_mavlink(),
+                safe_enabled,
             )
             .clicked()
         {
@@ -4818,10 +4891,10 @@ impl CometaApp {
                 .clamp(72., if compact { 112. } else { 154. });
             let (rect, resp) = ui.allocate_exact_size(
                 Vec2::new(w, h),
-                if self.is_mavlink() {
-                    Sense::hover()
-                } else {
+                if safe_enabled {
                     Sense::click()
+                } else {
+                    Sense::hover()
                 },
             );
             let p = ui.painter_at(rect);
@@ -4901,11 +4974,11 @@ impl CometaApp {
             resp.widget_info(|| {
                 egui::WidgetInfo::labeled(
                     egui::Role::Button,
-                    !self.is_mavlink(),
+                    safe_enabled,
                     format!("{state} · {detail}"),
                 )
             });
-            if !self.is_mavlink() && resp.on_hover_text(crate::i18n::t(safe_sub)).clicked() {
+            if safe_enabled && resp.on_hover_text(crate::i18n::t(safe_sub)).clicked() {
                 self.request_dry(!self.dry);
             }
             ui.add_space(reserve * 0.5);
@@ -4977,12 +5050,17 @@ impl CometaApp {
             );
         }
         ui.add_space(gap);
+        let autopilot_blocked = self.is_mavlink() && !self.controller.link_capabilities.rth;
         if widgets::touch_icon(
             ui,
             Vec2::new(w, h_rth),
             Some("home"),
             "Volver a casa",
-            "",
+            if autopilot_blocked {
+                "piloto bloqueado"
+            } else {
+                ""
+            },
             Kind::Normal,
             FONT_BODY,
             0.0,
@@ -8626,9 +8704,186 @@ pub(crate) mod interaction {
     #[test]
     fn mavlink_keeps_safe_mode_when_the_ui_requests_control() {
         let (mut app, _ctx) = isolated_app();
+        assert!(app.dry, "SEGURO es el arranque");
         app.snapshot.method = "mavlink".into();
         app.request_dry(false);
         assert!(app.dry && app.snapshot.dry);
+        assert!(
+            app.current_toast()
+                .is_some_and(|(text, _)| text.contains("vehículo") || text.contains("validar")),
+            "sin vehículo o sin perfil no sale de SEGURO"
+        );
+    }
+
+    struct RejectTakeoff {
+        inner: Box<dyn cometa_core::driver::DriverSession>,
+        takeoff: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl cometa_core::driver::DriverSession for RejectTakeoff {
+        fn snapshot(&self) -> cometa_core::session::Snapshot {
+            self.inner.snapshot()
+        }
+        fn shared(&self) -> std::sync::Arc<cometa_core::session::Shared> {
+            self.inner.shared()
+        }
+        fn start(&mut self) {
+            self.inner.start();
+        }
+        fn stop(&mut self) {
+            self.inner.stop();
+        }
+        fn is_running(&self) -> bool {
+            self.inner.is_running()
+        }
+        fn request_takeoff(&self) -> bool {
+            self.takeoff
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            false
+        }
+        fn request_confirmed_neo_takeoff(&self, _: bool, _: bool) -> bool {
+            self.request_takeoff()
+        }
+        fn set_dry(&self, dry: bool) {
+            self.inner.set_dry(dry);
+        }
+    }
+
+    fn live_vehicle(app: &mut CometaApp, endpoint: &str, commands: bool) {
+        app.mavlink_endpoint = endpoint.into();
+        app.snapshot = cometa_core::demo::demo_snapshot();
+        app.snapshot.method = "mavlink".into();
+        app.snapshot.dry = true;
+        app.snapshot.serial_hex = "sys1".into();
+        app.dry = true;
+        app.snapshot.link_health = Some(cometa_core::link_health::LinkHealth::evaluate(
+            Some(0.1),
+            None,
+            None,
+            0,
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+        ));
+        if let Some(osd) = app.snapshot.osd.as_mut() {
+            osd.motor_on = false;
+            osd.in_air = false;
+            osd.on_ground = true;
+        }
+        app.controller.link_capabilities = cometa_core::driver::Capabilities {
+            telemetry: true,
+            sticks: true,
+            commands,
+            ..cometa_core::driver::Capabilities::default()
+        };
+    }
+
+    #[test]
+    fn explicit_safe_release_needs_profile_telemetry_and_does_not_arm() {
+        use std::sync::atomic::Ordering;
+        let (mut app, ctx) = isolated_app();
+        let endpoint = cometa_core::drivers::mavlink::dronebridge_preset("10.0.0.8");
+        assert_eq!(endpoint, "udpout:10.0.0.8:14550");
+        live_vehicle(&mut app, "udpout:10.0.0.8:14551", true);
+        app.request_dry(false);
+        assert!(app.dry, "puerto distinto de 14550 no es el preset");
+
+        live_vehicle(&mut app, &endpoint, true);
+        app.snapshot.osd = None;
+        app.request_dry(false);
+        assert!(app.dry, "sin vehículo sigue en SEGURO");
+
+        live_vehicle(&mut app, &endpoint, true);
+        app.controller.link_capabilities.sticks = false;
+        app.request_dry(false);
+        assert!(app.dry, "sin capability de sticks no hay mando");
+
+        live_vehicle(&mut app, &endpoint, false);
+        let takeoff = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let cfg = cometa_core::session::SessionConfig::new(
+            app.controller.log.clone(),
+            std::sync::Arc::new(cometa_core::sticks::NullSticks),
+        );
+        let inner =
+            cometa_core::driver::DroneDriver::session(&cometa_core::drivers::TestDriver, cfg);
+        app.controller.session = Some(Box::new(RejectTakeoff {
+            inner,
+            takeoff: takeoff.clone(),
+        }));
+        app.request_dry(false);
+        assert!(!app.dry && !app.snapshot.dry);
+        assert!(
+            app.snapshot.awaiting_neutral,
+            "el neutro de 0,25 s queda visible"
+        );
+        assert_eq!(takeoff.load(Ordering::SeqCst), 0);
+        let pending =
+            cometa_core::sync::lock(&app.controller.session.as_ref().unwrap().shared().controls)
+                .pending
+                .len();
+        assert_eq!(pending, 0, "salir de SEGURO no encola arm ni despegue");
+        app.takeoff();
+        assert_eq!(
+            takeoff.load(Ordering::SeqCst),
+            0,
+            "sin commands no hay despegue"
+        );
+        assert!(app
+            .current_toast()
+            .is_some_and(|(text, _)| text.contains("despegue")));
+
+        app.controller.link_capabilities.commands = true;
+        app.window_focused = true;
+        app.takeoff();
+        assert_eq!(
+            takeoff.load(Ordering::SeqCst),
+            0,
+            "el neutro bloquea el despegue antes de llamar al mock"
+        );
+        assert_eq!(app.controller.request_takeoff(), Some(false));
+        assert_eq!(takeoff.load(Ordering::SeqCst), 1);
+        let _ = ctx;
+    }
+
+    #[test]
+    fn dronebridge_panel_shows_preset_bridge_neutral_and_not_full_control() {
+        let (mut app, ctx) = isolated_app();
+        crate::theme::install(&ctx);
+        app.menu_open = true;
+        app.menu_tab = Tab::Connection;
+        app.connect_brand = "mavlink".into();
+        app.dronebridge_host = "10.0.0.8".into();
+        app.mavlink_endpoint = "udpout:10.0.0.8:14550".into();
+        app.snapshot.method = "mavlink".into();
+        app.snapshot.dry = false;
+        app.dry = false;
+        app.snapshot.awaiting_neutral = true;
+        let frame = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0));
+        let mut output = ctx.run_ui(
+            RawInput {
+                screen_rect: Some(frame),
+                ..Default::default()
+            },
+            |ui| crate::menu::show(&mut app, ui, frame),
+        );
+        output.textures_delta.clear();
+        let labels: Vec<String> = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) => Some(text.galley.text().to_string()),
+                _ => None,
+            })
+            .collect();
+        let joined = labels.join("\n");
+        assert!(joined.contains("componente 68"), "{joined}");
+        assert!(joined.contains("14550"), "{joined}");
+        assert!(joined.contains("Sin validación de banco"), "{joined}");
+        assert!(joined.contains("0,25"), "{joined}");
+        assert!(!joined.contains("control completo validado"), "{joined}");
     }
 
     #[test]
