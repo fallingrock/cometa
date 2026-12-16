@@ -192,7 +192,7 @@ fn effective_phase(
     }
 }
 
-/// Rechaza 4K y YUYV422 1080p sin comprimir antes de publicar el formato.
+/// Rechaza 4K y 422 (YUYV/UYVY) 1080p sin comprimir antes de publicar el formato.
 #[cfg_attr(not(feature = "ffmpeg"), allow(dead_code))]
 fn reject_format(width: u32, height: u32, yuyv422: bool) -> Option<String> {
     if width >= 3840 || height >= 2160 {
@@ -561,9 +561,15 @@ mod engine {
                         {
                             Ok(dec) => {
                                 let (w, h, pixel) = (dec.width(), dec.height(), dec.format());
-                                if let Some(reason) =
-                                    reject_format(w, h, pixel == ffmpeg::format::Pixel::YUYV422)
-                                {
+                                if let Some(reason) = reject_format(
+                                    w,
+                                    h,
+                                    matches!(
+                                        pixel,
+                                        ffmpeg::format::Pixel::YUYV422
+                                            | ffmpeg::format::Pixel::UYVY422
+                                    ),
+                                ) {
                                     last = format!("{profile}: {reason}");
                                     continue;
                                 }

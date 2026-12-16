@@ -237,6 +237,8 @@ struct Pair {
     data: Sample,
     /// A signal gap writes a timeline-only row; no stale video frame is appended.
     gap_ms: Option<u64>,
+    /// Slots charged to `pending` for this queue entry.
+    cost: usize,
 }
 // One queued 1080p or larger image costs two slots, so the encoder
 // still holds at most four of them. Small frames can absorb a longer burst.
@@ -334,7 +336,7 @@ impl Recorder {
         let (tx, rx) = mpsc::sync_channel::<Pair>(PAIR_FRAME_LIMIT);
         let pending = self.pending.clone();
         let frames = rx.into_iter().inspect(move |pair| {
-            pending.fetch_sub(slots(&pair.frame), Ordering::Relaxed);
+            pending.fetch_sub(pair.cost, Ordering::Relaxed);
         });
         self.worker = Some(
             thread::Builder::new()
@@ -480,6 +482,7 @@ impl Recorder {
                         frame: Arc::clone(&frame),
                         data: gap,
                         gap_ms: Some(gap_ms),
+                        cost,
                     })
                     .is_err()
             {
@@ -495,6 +498,7 @@ impl Recorder {
                     frame,
                     data,
                     gap_ms: None,
+                    cost,
                 })
                 .is_err()
         {
@@ -627,6 +631,7 @@ fn encode(
         frame,
         data,
         gap_ms,
+        ..
     } in std::iter::once(first).chain(rx)
     {
         if let Some(gap_ms) = gap_ms {
@@ -1033,6 +1038,7 @@ mod tests {
                 frame: f.clone(),
                 data,
                 gap_ms: None,
+                cost: slots(&f),
             })
             .unwrap();
         }
@@ -1135,6 +1141,7 @@ mod tests {
                 ..Default::default()
             },
             gap_ms,
+            cost: slots(&frame),
         };
         let (tx, rx) = mpsc::channel();
         tx.send(pair(0, None)).unwrap();
@@ -1166,5 +1173,46 @@ mod tests {
         assert!(low_space_bytes(Some(0)));
         assert!(low_space_bytes(Some(LOW_SPACE_BYTES - 1)));
         assert!(!low_space_bytes(Some(LOW_SPACE_BYTES)));
+    }
+
+    #[test]
+    fn hdmi_gap_1080p_sized_frame_releases_pending_slots_without_underflow() {
+        let dir = tempfile::tempdir().unwrap();
+        let origin = Instant::now();
+        let mut rgb = vec![0u8; 8 * 8 * 3];
+        rgb.reserve(3 * 1024 * 1024 + 1_000);
+        let big = Arc::new(RgbFrame {
+            width: 8,
+            height: 8,
+            rgb,
+        });
+        assert_eq!(slots(&big), 2);
+        let sample = || Sample {
+            source: "HDMI",
+            ..Default::default()
+        };
+        let mut rec = Recorder::default();
+        rec.start(dir.path().to_path_buf(), None).unwrap();
+        rec.capture_gaps = true;
+        rec.submit(big.clone(), sample(), origin);
+        rec.submit(big, sample(), origin + Duration::from_millis(1_000));
+        rec.stop();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let (path, _) = loop {
+            if let Some(result) = rec.poll() {
+                break result.unwrap();
+            }
+            assert!(Instant::now() < deadline, "el codificador no terminó");
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        assert_eq!(rec.pending.load(Ordering::Relaxed), 0);
+        let lines = std::fs::read_to_string(path.join("timeline.jsonl")).unwrap();
+        let rows: Vec<serde_json::Value> = lines
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[1]["kind"], "gap");
+        assert_eq!(rows[1]["gap_ms"], 1_000);
     }
 }

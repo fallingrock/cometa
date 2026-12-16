@@ -2668,7 +2668,11 @@ fn settings_capture(app: &mut CometaApp, ui: &mut Ui) {
         }
         if let Some(src) = &app.capture {
             let (detail, live) = crate::capture::status_detail(src, app.video_live, app.fps);
-            let detail = format!("{detail} · {} frames", src.frames());
+            let detail = format!(
+                "{detail} · {} {}",
+                src.frames(),
+                crate::i18n::t("Fotogramas")
+            );
             ui.label(
                 egui::RichText::new(crate::i18n::text(&detail))
                     .font(mono(FONT_SMALL))

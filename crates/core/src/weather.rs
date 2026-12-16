@@ -201,12 +201,27 @@ pub fn assess(data: &WeatherData) -> WeatherAssessment {
 }
 
 /// Configuración del cliente. `base_url` inyectable para pruebas.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct WeatherConfig {
     pub base_url: String,
     pub timeout: Duration,
     pub https_only: bool,
     pub max_bytes: usize,
+    /// Clave comercial opcional (se lee de `weather.key` en la carpeta de
+    /// datos; nunca se guarda en ajustes, diagnóstico ni errores).
+    pub api_key: Option<String>,
+}
+
+impl std::fmt::Debug for WeatherConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WeatherConfig")
+            .field("base_url", &self.base_url)
+            .field("timeout", &self.timeout)
+            .field("https_only", &self.https_only)
+            .field("max_bytes", &self.max_bytes)
+            .field("api_key", &self.api_key.as_ref().map(|_| "[redacted]"))
+            .finish()
+    }
 }
 
 impl Default for WeatherConfig {
@@ -216,6 +231,7 @@ impl Default for WeatherConfig {
             timeout: Duration::from_secs(8),
             https_only: true,
             max_bytes: MAX_BODY_BYTES,
+            api_key: None,
         }
     }
 }
@@ -560,27 +576,42 @@ fn is_valid(data: &WeatherData) -> bool {
 // Cliente HTTP
 // ---------------------------------------------------------------------------
 
-fn icon_url(base: &str, lat: f64, lon: f64) -> String {
+fn key_param(key: Option<&str>) -> Result<String, String> {
+    let Some(key) = key.map(str::trim).filter(|k| !k.is_empty()) else {
+        return Ok(String::new());
+    };
+    if key.len() > 200
+        || !key
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return Err("clave de Open-Meteo no válida".into());
+    }
+    Ok(format!("&apikey={key}"))
+}
+
+fn icon_url(base: &str, lat: f64, lon: f64, key: &str) -> String {
     format!(
         "{base}?latitude={lat:.2}&longitude={lon:.2}&hourly=wind_speed_10m,wind_speed_80m,\
 wind_speed_120m,wind_direction_10m,wind_gusts_10m&models={ICON_MODEL}&wind_speed_unit=ms&\
-timezone=auto&forecast_hours=24"
+timezone=auto&forecast_hours=24{key}"
     )
 }
 
-fn ifs_url(base: &str, lat: f64, lon: f64) -> String {
+fn ifs_url(base: &str, lat: f64, lon: f64, key: &str) -> String {
     format!(
         "{base}?latitude={lat:.2}&longitude={lon:.2}&hourly=visibility,weather_code&\
-models={IFS_MODEL}&timezone=auto&forecast_hours=24"
+models={IFS_MODEL}&timezone=auto&forecast_hours=24{key}"
     )
 }
 
 async fn get_json(client: &reqwest::Client, url: &str, max_bytes: usize) -> Result<String, String> {
+    // Los errores nunca incluyen la URL: llevaría coordenadas o la clave.
     let mut resp = client
         .get(url)
         .send()
         .await
-        .map_err(|e| format!("sin conexión con Open-Meteo: {e}"))?;
+        .map_err(|_| "sin conexión con Open-Meteo".to_string())?;
     let status = resp.status();
     if !status.is_success() {
         return Err(format!("Open-Meteo respondió {}", status.as_u16()));
@@ -592,7 +623,7 @@ async fn get_json(client: &reqwest::Client, url: &str, max_bytes: usize) -> Resu
     while let Some(chunk) = resp
         .chunk()
         .await
-        .map_err(|e| format!("respuesta de Open-Meteo ilegible: {e}"))?
+        .map_err(|_| "respuesta de Open-Meteo ilegible".to_string())?
     {
         if buf.len() + chunk.len() > max_bytes {
             return Err("respuesta de Open-Meteo demasiado grande".into());
@@ -616,22 +647,23 @@ async fn fetch_at(
     if !in_domain(lat, lon) {
         return Err(format!("fuera del dominio ICON-EU ({lat:.2}, {lon:.2})"));
     }
+    let key = key_param(config.api_key.as_deref())?;
     let client = reqwest::Client::builder()
         .connect_timeout(config.timeout)
         .timeout(config.timeout)
         .https_only(config.https_only)
         .user_agent(USER_AGENT)
         .build()
-        .map_err(|e| format!("cliente HTTP: {e}"))?;
+        .map_err(|_| "cliente HTTP no válido".to_string())?;
     let icon_body = get_json(
         &client,
-        &icon_url(&config.base_url, lat, lon),
+        &icon_url(&config.base_url, lat, lon, &key),
         config.max_bytes,
     )
     .await?;
     let ifs_body = get_json(
         &client,
-        &ifs_url(&config.base_url, lat, lon),
+        &ifs_url(&config.base_url, lat, lon, &key),
         config.max_bytes,
     )
     .await?;
@@ -1420,5 +1452,45 @@ Content-Length: {}\r\nConnection: close\r\n\r\n{}",
             maybe_refresh_at(&dead_cfg, true, &cache, 40.42, -3.70, now + 2 * 3600),
             WeatherState::Expired
         );
+    }
+
+    #[test]
+    fn optional_commercial_key_is_sent_but_redacted_from_debug_and_errors() {
+        let server = fixture_server();
+        let cfg = WeatherConfig {
+            base_url: server.base_url.clone(),
+            https_only: false,
+            api_key: Some("secret_key-123".into()),
+            ..Default::default()
+        };
+        let now = first_hour(fixture("madrid", "icon_eu"));
+        let rt = crate::runtime::io().unwrap();
+        assert!(rt.block_on(fetch_at(&cfg, 40.42, -3.70, now)).is_ok());
+        let reqs = server.requests();
+        assert!(reqs.iter().all(|r| r.contains("apikey=secret_key-123")));
+        let debug = format!("{cfg:?}");
+        assert!(!debug.contains("secret_key-123") && debug.contains("[redacted]"));
+
+        let bad = WeatherConfig {
+            base_url: "http://127.0.0.1:1/v1/forecast".into(),
+            https_only: false,
+            api_key: Some("secret_key-123".into()),
+            ..Default::default()
+        };
+        let err = rt.block_on(fetch_at(&bad, 40.42, -3.70, now)).unwrap_err();
+        assert!(!err.contains("secret_key-123"), "{err}");
+        assert!(
+            !err.contains("latitude") && !err.contains("longitude"),
+            "{err}"
+        );
+
+        let invalid = WeatherConfig {
+            api_key: Some("bad key/secret".into()),
+            ..Default::default()
+        };
+        let err = rt
+            .block_on(fetch_at(&invalid, 40.42, -3.70, now))
+            .unwrap_err();
+        assert!(!err.contains("bad key") && err.contains("clave"), "{err}");
     }
 }

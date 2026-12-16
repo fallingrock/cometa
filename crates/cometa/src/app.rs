@@ -1720,7 +1720,12 @@ impl CometaApp {
     fn weather_takeoff_block(&self) -> Option<String> {
         let now = chrono::Utc::now().timestamp();
         self.weather
-            .takeoff_blocked(&self.settings, self.demo.is_some(), now)
+            .takeoff_blocked(
+                &self.settings,
+                self.demo.is_some(),
+                crate::weather::neo_profile(self),
+                now,
+            )
             .then(|| "Viento en el límite de vuelo (≥ 8 m/s) · despegue bloqueado".into())
     }
 

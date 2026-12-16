@@ -118,8 +118,15 @@ impl Weather {
         self.data.as_ref().map(weather::assess)
     }
 
-    pub fn takeoff_blocked(&self, settings: &cometa_core::Settings, demo: bool, now: i64) -> bool {
+    pub fn takeoff_blocked(
+        &self,
+        settings: &cometa_core::Settings,
+        demo: bool,
+        neo_profile: bool,
+        now: i64,
+    ) -> bool {
         !demo
+            && neo_profile
             && settings.weather_enabled
             && settings.weather_block_takeoff
             && self.status(false, true, now) == WeatherState::Fresh
@@ -128,7 +135,6 @@ impl Weather {
 
     /// Called once per frame from `CometaApp::update` through [`tick`].
     fn tick_inner(&mut self, app: &mut CometaApp) {
-        self.poll_job();
         let now = now_secs();
         if app.demo.is_some() {
             if self.job.is_some() || self.loading {
@@ -172,6 +178,7 @@ impl Weather {
                 .filter(|d| rounded(d.latitude, d.longitude) == (lat2, lon2));
             self.error = None;
         }
+        self.poll_job();
         if !weather::in_domain(lat2 as f64 / 100., lon2 as f64 / 100.) {
             if self.job.is_some() || self.loading {
                 self.cancel_job();
@@ -195,7 +202,17 @@ impl Weather {
             let spawned = std::thread::Builder::new()
                 .name("cometa-weather".into())
                 .spawn(move || {
-                    let config = WeatherConfig::default();
+                    // Optional commercial key from the user's data folder;
+                    // never copied into settings, diagnostics or errors.
+                    let key_path = cometa_core::cred::config_dir().join("weather.key");
+                    let api_key = std::fs::read_to_string(key_path)
+                        .ok()
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty());
+                    let config = WeatherConfig {
+                        api_key,
+                        ..Default::default()
+                    };
                     let result = cometa_core::runtime::io()
                         .and_then(|rt| rt.block_on(weather::fetch(&config, lat, lon)));
                     (seq, result)
@@ -212,16 +229,16 @@ impl Weather {
                 }
             }
         }
-        // Single in-flight alert when fresh data reaches the Neo limit.
-        let fresh_limit = self.status(false, true, now) == WeatherState::Fresh
+        // At most one in-flight notice per flight session, even across refreshes.
+        let flying = app.maybe_flying();
+        let fresh_limit = neo_profile(app)
+            && self.status(false, true, now) == WeatherState::Fresh
             && self.assessment(false, now).is_some_and(|a| a.limit);
-        if fresh_limit {
-            if !self.limit_alerted && app.maybe_flying() {
-                app.toast(t("Viento en el límite de vuelo (≥ 8 m/s)"), Tone::Warn);
-                self.limit_alerted = true;
-            }
-        } else {
+        if !flying {
             self.limit_alerted = false;
+        } else if fresh_limit && !self.limit_alerted {
+            app.toast(t("Viento en el límite de vuelo (≥ 8 m/s)"), Tone::Warn);
+            self.limit_alerted = true;
         }
     }
 }
@@ -231,6 +248,11 @@ pub fn tick(app: &mut CometaApp) {
     let mut weather = std::mem::take(&mut app.weather);
     weather.tick_inner(app);
     app.weather = weather;
+}
+
+/// Neo/DJI links use the 5/6/8 m/s thresholds shown in the panel.
+pub fn neo_profile(app: &CometaApp) -> bool {
+    matches!(app.snapshot.method.as_str(), "ble" | "wifi" | "udp")
 }
 
 fn state_label(state: WeatherState) -> &'static str {
@@ -282,7 +304,9 @@ pub fn settings(app: &mut CometaApp, ui: &mut Ui) {
     let loading = app.weather.loading && !demo;
     let error = app.weather.error.clone();
     let loc = crate::minimap::app_location(app);
-    let blocked = app.weather.takeoff_blocked(&app.settings, demo, now);
+    let blocked = app
+        .weather
+        .takeoff_blocked(&app.settings, demo, neo_profile(app), now);
 
     widgets::section(ui, "Meteorología", |ui| {
         ui.label(
@@ -425,8 +449,11 @@ pub fn settings(app: &mut CometaApp, ui: &mut Ui) {
                 };
                 ui.label(
                     RichText::new(format!(
-                        "{status} · Neo {:.0}/{:.0}/{:.0} m/s (aviso/racha/límite)",
-                        WARN_MEAN_MS, WARN_GUST_MS, LIMIT_MEAN_MS
+                        "{status} · Neo {:.0}/{:.0}/{:.0} m/s · {}",
+                        WARN_MEAN_MS,
+                        WARN_GUST_MS,
+                        LIMIT_MEAN_MS,
+                        t("media/racha/límite")
                     ))
                     .font(mono(FONT_SMALL))
                     .color(wind_tone),
@@ -449,6 +476,13 @@ pub fn settings(app: &mut CometaApp, ui: &mut Ui) {
         ui.label(
             RichText::new(t(
                 "La meteorología es informativa: no es permiso ni orden de vuelo. Fuera del dominio de ICON-EU no hay datos ni otro modelo de respaldo.",
+            ))
+            .font(proportional(FONT_SMALL))
+            .color(MUT),
+        );
+        ui.label(
+            RichText::new(t(
+                "El uso gratuito de Open-Meteo es no comercial (datos CC BY 4.0; servidor AGPL-3). Para uso comercial, coloca tu clave en weather.key dentro de la carpeta de datos.",
             ))
             .font(proportional(FONT_SMALL))
             .color(MUT),
@@ -513,9 +547,13 @@ pub fn rail(app: &CometaApp, ui: &mut Ui) {
                     .color(tone),
             );
             ui.label(
-                RichText::new(t("Tiempo sin datos"))
-                    .font(mono(FONT_LABEL))
-                    .color(MUT),
+                RichText::new(if state == WeatherState::Loading {
+                    "—".to_string()
+                } else {
+                    t("Tiempo sin datos").to_string()
+                })
+                .font(mono(FONT_LABEL))
+                .color(MUT),
             );
         }
     }
@@ -591,8 +629,8 @@ mod tests {
         assert_eq!(w.status(true, false, now), WeatherState::Demo);
         let demo = w.data_for(true, now).unwrap();
         assert_eq!(demo.icon.wind_10m.speed_ms, 3.0);
-        assert!(!w.takeoff_blocked(&Settings::default(), false, now));
-        assert!(!w.takeoff_blocked(&Settings::default(), true, now));
+        assert!(!w.takeoff_blocked(&Settings::default(), false, true, now));
+        assert!(!w.takeoff_blocked(&Settings::default(), true, true, now));
     }
 
     #[test]
@@ -607,23 +645,24 @@ mod tests {
             weather_block_takeoff: true,
             ..Default::default()
         };
-        assert!(w.takeoff_blocked(&settings, false, now));
+        assert!(w.takeoff_blocked(&settings, false, true, now));
+        assert!(!w.takeoff_blocked(&settings, false, false, now));
         settings.weather_block_takeoff = false;
-        assert!(!w.takeoff_blocked(&settings, false, now));
+        assert!(!w.takeoff_blocked(&settings, false, true, now));
         settings.weather_block_takeoff = true;
         settings.weather_enabled = false;
-        assert!(!w.takeoff_blocked(&settings, false, now));
+        assert!(!w.takeoff_blocked(&settings, false, true, now));
         settings.weather_enabled = true;
         // 15 min and 61 min are no longer fresh.
         w.data = Some(sample(now, 8.0, 9.0, 15 * 60));
-        assert!(!w.takeoff_blocked(&settings, false, now));
+        assert!(!w.takeoff_blocked(&settings, false, true, now));
         w.data = Some(sample(now, 8.0, 9.0, 61 * 60));
-        assert!(!w.takeoff_blocked(&settings, false, now));
+        assert!(!w.takeoff_blocked(&settings, false, true, now));
         // Gust alone is a warning, not the limit.
         w.data = Some(sample(now, 7.9, 12.0, 0));
-        assert!(!w.takeoff_blocked(&settings, false, now));
+        assert!(!w.takeoff_blocked(&settings, false, true, now));
         w.data = Some(sample(now, 8.0, 8.0, 0));
-        assert!(w.takeoff_blocked(&settings, false, now));
+        assert!(w.takeoff_blocked(&settings, false, true, now));
     }
 
     #[test]
@@ -659,5 +698,19 @@ mod tests {
         assert!(!line.contains("latitude"));
         assert!(!line.contains("longitude"));
         assert!(!line.contains(','));
+    }
+
+    #[test]
+    fn ui_demo_tick_uses_simulator_wind_and_spawns_no_job() {
+        let (mut app, ctx) = crate::app::interaction::isolated_app();
+        app.toggle_demo(&ctx);
+        assert!(app.demo.is_some());
+        tick(&mut app);
+        let now = now_secs();
+        assert!(!app.weather.loading);
+        assert!(app.weather.job.is_none());
+        assert_eq!(app.weather.status(true, false, now), WeatherState::Demo);
+        let data = app.weather.data_for(true, now).unwrap();
+        assert_eq!(data.icon.wind_10m.speed_ms, 3.0);
     }
 }
