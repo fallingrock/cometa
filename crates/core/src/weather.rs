@@ -1216,9 +1216,11 @@ Content-Length: {}\r\nConnection: close\r\n\r\n{}",
         assert!(on.weather_block_takeoff);
 
         // Roundtrip de guardado con los campos nuevos.
-        let mut s = Settings::default();
-        s.weather_enabled = true;
-        s.weather_block_takeoff = true;
+        let s = Settings {
+            weather_enabled: true,
+            weather_block_takeoff: true,
+            ..Default::default()
+        };
         s.save(&p).unwrap();
         let back = Settings::load(&p);
         assert!(back.weather_enabled && back.weather_block_takeoff);

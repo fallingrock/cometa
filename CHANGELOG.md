@@ -1,6 +1,26 @@
 # Changelog
 
-Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.4.0.
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.5.0.
+
+## [1.5.0] — 2026-12-16
+
+### Opt-in flight weather and HDMI capture v2 (phase A)
+
+[Windows x64 installer](https://github.com/josete734/cometa/releases/download/v1.5.0/Cometa-Setup-x64.exe) · [Windows portable ZIP](https://github.com/josete734/cometa/releases/download/v1.5.0/Cometa-Windows-x64.zip) · [Mac · Apple Silicon](https://github.com/josete734/cometa/releases/download/v1.5.0/Cometa-macOS-arm64.zip)
+
+- **Opt-in weather.** **Settings → Safety → Weather** queries Open-Meteo with two separate models: `icon_eu` for wind at 10/80/120 m, direction and gusts at 10 m, and `ecmwf_ifs` for visibility and sky code. `best_match` is never used. It is off by default, rounds the position to two decimals (~1 km) before sending it, caches `weather.json`, reports fresh/stale/expired/no-data/demo states and refuses data outside the ICON-EU domain instead of using a fallback. Neo warns at 5 m/s mean or 6 m/s gust and marks a limit at 8 m/s; a second opt-in switch blocks takeoff only with fresh data at the limit. Two compact lines appear in the flight rail and fresh data crossing the limit raises one in-flight notice. Weather remains informative and never sends a flight command. Demo uses the simulator wind without network. Attribution: *Weather data by Open-Meteo.com*.
+- **HDMI capture v2, phase A.** The capture source tracks `Closed`, `Opening`, `Waiting`, `Live`, `Gap`, `Lost` and `NeedsChoice`, shown on a status plate over the video (also with ELRS and closed menu) and in Settings. Negotiated formats are visible; 4K is rejected, as is uncompressed 1080p YUYV422; NV12 is requested on macOS and MJPEG on Windows. Recording is capped at 30 fps, a signal gap keeps the MP4 open and writes a `gap` row to `timeline.jsonl` without repeating a stale frame, free space below 1.9 GB warns, and stop still waits at most 2 s. No picture-in-picture in this phase.
+- **Diagnostics and languages.** F3/diagnostics include capture phase, negotiated format and low-space flag, plus the weather state and 10 m wind/gust summary without coordinates. New texts are translated into all seven interface languages.
+- **Validation limits.** Local and CI tests cover the new logic and state machines; a real HDMI signal, Windows MJPEG with hardware, the short Neo hover and real macOS Wi-Fi association remain physical checks.
+
+### Meteorología opt-in y Captura HDMI v2 (fase A)
+
+**Windows 10/11 x64** · [Descargar instalador](https://github.com/josete734/cometa/releases/download/v1.5.0/Cometa-Setup-x64.exe) · [ZIP portátil](https://github.com/josete734/cometa/releases/download/v1.5.0/Cometa-Windows-x64.zip) · **Mac con Apple Silicon** · [Descargar Cometa](https://github.com/josete734/cometa/releases/download/v1.5.0/Cometa-macOS-arm64.zip)
+
+- **Meteorología opt-in.** **Ajustes → Seguridad → Meteorología** consulta Open-Meteo con dos modelos separados: `icon_eu` para viento a 10/80/120 m, dirección y racha a 10 m, y `ecmwf_ifs` para visibilidad y código de cielo. Nunca usa `best_match`. Está apagada por defecto, redondea la posición a dos decimales (~1 km) antes de enviarla, guarda `weather.json`, distingue fresco/antiguo/caducado/sin datos/demo y no usa otro modelo fuera del dominio ICON-EU. Neo avisa a 5 m/s de media o 6 m/s de racha y marca límite a 8 m/s; un segundo interruptor opt-in bloquea el despegue solo con datos frescos en el límite. Dos líneas compactas aparecen en el raíl y un dato fresco que cruza el límite genera un aviso único en vuelo. La meteorología es informativa y nunca envía una orden de vuelo. La demo usa el viento del simulador sin red. Atribución: *Weather data by Open-Meteo.com*.
+- **Captura HDMI v2, fase A.** La captura sigue los estados `Closed`, `Opening`, `Waiting`, `Live`, `Gap`, `Lost` y `NeedsChoice`, visibles en una placa sobre el vídeo (también con ELRS y menú cerrado) y en Ajustes. El formato negociado queda visible; se rechaza 4K y YUYV422 1080p sin comprimir; en macOS se pide NV12 y en Windows MJPEG. La grabación se limita a 30 fps, un hueco de señal mantiene abierto el MP4 y escribe una fila `gap` en `timeline.jsonl` sin repetir un fotograma viejo, avisa con menos de 1,9 GB libres y el cierre sigue esperando como máximo 2 s. Sin PiP en esta fase.
+- **Diagnóstico e idiomas.** F3 y el diagnóstico incluyen fase de captura, formato negociado y aviso de espacio, además del estado del tiempo y el resumen de viento/racha a 10 m sin coordenadas. Los textos nuevos están traducidos a los siete idiomas de la interfaz.
+- **Límites de validación.** Las pruebas locales y de CI cubren la lógica y las máquinas de estado; la señal HDMI real, MJPEG en Windows con hardware, el vuelo corto con Neo y la asociación Wi-Fi real en macOS siguen siendo comprobaciones físicas.
 
 ## [1.4.1] — 2026-12-16
 

@@ -4,7 +4,7 @@
 
 Cometa follows your system language at startup and uses English if that language is unavailable. To save a different language, open **F7 → System → Language** or use the selector at the bottom of the **M** menu. Choose **System** to follow your device again.
 
-This guide covers Cometa 1.4.1. The startup and settings screenshots show the Spanish interface. The [field guide](../field-preview.md) covers the viewer and cockpit views, the model store, offline maps and the minimap.
+This guide covers Cometa 1.5.0. The startup and settings screenshots show the Spanish interface. The [field guide](../field-preview.md) covers the viewer and cockpit views, the model store, offline maps and the minimap.
 
 ## Flight deck
 
@@ -52,7 +52,7 @@ Open **Settings** (F7). Type one or more words to search all categories, in any 
 | Category | Controls |
 |---|---|
 | **Flight** | Profiles, stick response, mode and axis inversion |
-| **Safety** | Battery, geofence, GPS, video-only mode, pilot position and the drone's last position |
+| **Safety** | Battery, geofence, GPS, video-only mode, opt-in weather, pilot position and the drone's last position |
 | **UAS zones** | Official ENAIRE layers on the map and position check |
 | **Video** | HUD, recording, CSV telemetry and the demo video source in demo mode |
 | **Practice** | Simulator, controls and graphics quality |
@@ -65,6 +65,8 @@ Open **Settings** (F7). Type one or more words to search all categories, in any 
 ![Settings showing flight profiles and stick response controls](../img/grafito/ajustes.webp)
 
 The **Links** page scans for serial ports and capture devices in the background. Choose the module’s port if more than one appears. Select **Scan** after plugging in a device to refresh the list. In an ELRS session, the flight deck displays the fixed control state and offers a shortcut to external video. See the [limits of experimental links](../COMPATIBILITY.md#experimental-links-and-video-inputs).
+
+**Weather** (also under **Safety**) is off by default. When enabled, Cometa queries Open-Meteo with your position rounded to two decimals (~1 km) in two separate requests: `icon_eu` for wind at 10/80/120 m, direction and gust at 10 m, and `ecmwf_ifs` for visibility and sky. It never uses `best_match` or a fallback model outside the ICON-EU domain. The last result is cached in `weather.json`; fresh (<15 min), stale (15–60 min), expired (>60 min) and no-data states are shown, with two compact lines in the flight rail. Neo warns at 5 m/s mean or 6 m/s gust and marks the limit at 8 m/s; a second switch, also off by default, blocks takeoff only with fresh data at the limit. Battery, link and GPS keep precedence. Weather is informative and never a flight order. The demo uses the simulator wind without network. Attribution: *Weather data by Open-Meteo.com*.
 
 **Controller** (F5) shows the current stick assignments and an explicit **Controller / Keyboard** source selector. It only changes on the ground, in SAFE and after 0.25 s neutral. With Keyboard selected, controller Y/B/View do not take off or land. The assignments for Mode 1 depend on the active link. Use **Shortcuts** for keyboard and D-pad controls.
 
@@ -97,7 +99,7 @@ Open **F10 → Mission → Counting example** and select **Review sample crossin
 
 Where the link supports it, **Record** starts HEVC recording and **Stop** ends it. Cometa remuxes the recording to MP4. **Photo** saves a still. To capture telemetry, enable **CSV telemetry** in **Settings › Video**. If the flight list is empty, **Configure CSV** takes you there.
 
-With an HDMI input, **R** or controller **X** captures clean and annotated video with a shared timeline. For native HEVC, enable **Dual recording** under **F7 → Video** to add the two copies while keeping the original. [Recording formats and timing](../field-preview.md#set-up-the-hud-and-record).
+With an HDMI input, **R** or controller **X** captures clean and annotated video with a shared timeline. The video carries a status plate with the capture phase and negotiated format (also with ELRS and the menu closed). Capture v2 rejects 4K and uncompressed 1080p YUYV422, requests NV12 on macOS and MJPEG on Windows, caps recording at 30 fps, keeps the MP4 open across a short signal gap with a `gap` row in `timeline.jsonl` without repeating a stale frame, warns below 1.9 GB free and closes its thread within 2 s. There is no picture-in-picture in this phase. For native HEVC, enable **Dual recording** under **F7 → Video** to add the two copies while keeping the original. [Recording formats and timing](../field-preview.md#set-up-the-hud-and-record).
 
 **F4 → Missions** shows session history, photographs, HiDPI offline vector maps (up to **House · z15** for the visible area), 1K–8K stitched WMS orthophotos (JPEG/PNG, exportable and deletable from **Saved maps**), and local PDF (with sharpest WMS or offline vector fallback) and GeoJSON exports. You can download the whole of Spain or the visible area for use without a connection. [Coverage and data locations](../field-preview.md#review-a-mission-offline).
 

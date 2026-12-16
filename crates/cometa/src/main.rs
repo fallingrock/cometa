@@ -17,6 +17,7 @@ mod guide_replay;
 #[path = "../assets/grafito/cometa.rs"]
 mod grafito;
 mod banco;
+mod capture;
 mod chat;
 mod cli;
 mod controller;
@@ -53,6 +54,7 @@ mod recovery;
 mod report;
 mod single_instance;
 mod theme;
+mod weather;
 mod widgets;
 
 use std::path::PathBuf;

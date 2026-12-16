@@ -64,6 +64,17 @@ fn alt_ref_unknown(r: &AltitudeReference) -> bool {
     *r == AltitudeReference::Unknown
 }
 
+/// Recording warns before the video filesystem is exhausted (Capture v2).
+pub const LOW_SPACE_BYTES: u64 = 1_900_000_000;
+
+pub fn low_space_bytes(available: Option<u64>) -> bool {
+    available.is_some_and(|bytes| bytes < LOW_SPACE_BYTES)
+}
+
+pub fn low_space(dir: &std::path::Path) -> bool {
+    low_space_bytes(cometa_core::cred::available_space(dir))
+}
+
 pub fn fix(s: &Snapshot) -> Option<[f64; 2]> {
     let o = s.osd.as_ref()?;
     (s.stage == Stage::Live
@@ -224,6 +235,8 @@ pub(crate) fn frame_reading(app: &CometaApp, received: Instant) -> Option<FrameR
 struct Pair {
     frame: Arc<RgbFrame>,
     data: Sample,
+    /// A signal gap writes a timeline-only row; no stale video frame is appended.
+    gap_ms: Option<u64>,
 }
 // One queued 1080p or larger image costs two slots, so the encoder
 // still holds at most four of them. Small frames can absorb a longer burst.
@@ -291,7 +304,14 @@ pub struct Recorder {
     epoch: Option<Instant>,
     pts: i64,
     lost: u64,
+    last_hdmi: Option<Instant>,
+    last_hdmi_pts: Option<i64>,
 }
+
+/// Recording cap for the external capture path. Network REC keeps its existing cadence.
+const HDMI_MIN_FRAME_MS: u64 = 33;
+/// A short signal dropout keeps the MP4 open; metadata records the hole.
+const HDMI_GAP_MS: u64 = 500;
 impl Recorder {
     pub fn active(&self) -> bool {
         self.tx.is_some()
@@ -329,6 +349,8 @@ impl Recorder {
         self.epoch = None;
         self.pts = -1;
         self.lost = 0;
+        self.last_hdmi = None;
+        self.last_hdmi_pts = None;
         self.tx = Some(tx);
     }
     pub fn buffer_network(
@@ -414,16 +436,69 @@ impl Recorder {
     }
     fn submit(&mut self, frame: Arc<RgbFrame>, mut data: Sample, now: Instant) {
         let Some(tx) = &self.tx else { return };
+        let hdmi = data.source == "HDMI";
+        if hdmi
+            && self.last_hdmi.is_some_and(|last| {
+                now.saturating_duration_since(last) < Duration::from_millis(HDMI_MIN_FRAME_MS)
+            })
+        {
+            return;
+        }
         let base = *self.epoch.get_or_insert(now);
         data.received_unix_ms = self.clock.at(now);
         self.pts = (data.received_unix_ms - self.clock.at(base)).max(self.pts + 1);
         data.pts_ms = self.pts;
         data.dropped_pairs = self.lost;
+        let gap_ms = hdmi
+            .then(|| {
+                self.last_hdmi
+                    .map(|last| now.saturating_duration_since(last))
+            })
+            .flatten()
+            .filter(|gap| gap.as_millis() as u64 >= HDMI_GAP_MS)
+            .map(|gap| gap.as_millis() as u64);
+        if let (Some(gap_ms), Some(previous_pts)) = (gap_ms, self.last_hdmi_pts) {
+            // A metadata-only row between two real frames marks the hole. The
+            // encoder never appends the previous picture again.
+            let gap_pts = previous_pts + (self.pts - previous_pts) / 2;
+            let gap = Sample {
+                pts_ms: gap_pts,
+                received_unix_ms: self.clock.at(now),
+                dropped_pairs: self.lost,
+                source: "HDMI",
+                ..Default::default()
+            };
+            let cost = 1;
+            let previous = self.pending.fetch_add(cost, Ordering::Relaxed);
+            if previous + cost > PAIR_FRAME_LIMIT
+                || tx
+                    .try_send(Pair {
+                        frame: Arc::clone(&frame),
+                        data: gap,
+                        gap_ms: Some(gap_ms),
+                    })
+                    .is_err()
+            {
+                self.pending.fetch_sub(cost, Ordering::Relaxed);
+                self.lost = self.lost.saturating_add(1);
+            }
+        }
         let cost = slots(&frame);
         let previous = self.pending.fetch_add(cost, Ordering::Relaxed);
-        if previous + cost > PAIR_FRAME_LIMIT || tx.try_send(Pair { frame, data }).is_err() {
+        if previous + cost > PAIR_FRAME_LIMIT
+            || tx
+                .try_send(Pair {
+                    frame,
+                    data,
+                    gap_ms: None,
+                })
+                .is_err()
+        {
             self.pending.fetch_sub(cost, Ordering::Relaxed);
             self.lost = self.lost.saturating_add(1);
+        } else if hdmi {
+            self.last_hdmi = Some(now);
+            self.last_hdmi_pts = Some(self.pts);
         }
     }
 }
@@ -543,7 +618,22 @@ fn encode(
     let mut pixels = Vec::new();
     let mut changed = false;
     let mut dropped = 0;
-    for Pair { frame, data } in std::iter::once(first).chain(rx) {
+    for Pair {
+        frame,
+        data,
+        gap_ms,
+    } in std::iter::once(first).chain(rx)
+    {
+        if let Some(gap_ms) = gap_ms {
+            let mut row = serde_json::to_value(&data)?;
+            if let Some(obj) = row.as_object_mut() {
+                obj.insert("kind".into(), "gap".into());
+                obj.insert("gap_ms".into(), gap_ms.into());
+            }
+            serde_json::to_writer(&mut meta, &row)?;
+            meta.write_all(b"\n")?;
+            continue;
+        }
         if (w, h) != (frame.width, frame.height) {
             changed = true;
             break;
@@ -937,6 +1027,7 @@ mod tests {
             tx.send(Pair {
                 frame: f.clone(),
                 data,
+                gap_ms: None,
             })
             .unwrap();
         }
@@ -981,5 +1072,92 @@ mod tests {
         if dir.is_none() {
             std::fs::remove_dir_all(root).unwrap();
         }
+    }
+
+    #[test]
+    fn hdmi_recording_caps_at_30_fps_and_marks_a_short_gap() {
+        let origin = Instant::now();
+        let frame = Arc::new(cometa_core::demo::gradient_frame(32, 24));
+        let (tx, rx) = mpsc::sync_channel(8);
+        let mut rec = Recorder::default();
+        rec.begin(tx, SessionClock::default());
+        let sample = || Sample {
+            source: "HDMI",
+            ..Default::default()
+        };
+        for ms in [0u64, 10, 40, 440, 444] {
+            rec.submit(frame.clone(), sample(), origin + Duration::from_millis(ms));
+        }
+        // 10 ms is below the 30 fps cap; 444 ms is below the 500 ms gap mark.
+        drop(rec.tx.take());
+        let rows: Vec<_> = rx.into_iter().collect();
+        assert_eq!(
+            rows.iter().map(|p| p.data.pts_ms).collect::<Vec<_>>(),
+            [0, 40, 440]
+        );
+        assert!(rows.iter().all(|p| p.gap_ms.is_none()));
+
+        let (tx, rx) = mpsc::sync_channel(8);
+        let mut rec = Recorder::default();
+        rec.begin(tx, SessionClock::default());
+        rec.submit(frame.clone(), sample(), origin);
+        rec.submit(frame, sample(), origin + Duration::from_millis(2_000));
+        drop(rec.tx.take());
+        let rows: Vec<_> = rx.into_iter().collect();
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0].gap_ms, None);
+        assert_eq!(rows[1].gap_ms, Some(2_000));
+        assert_eq!(rows[1].data.source, "HDMI");
+        assert!(rows[1].data.pts_ms > rows[0].data.pts_ms);
+        assert!(rows[1].data.pts_ms < rows[2].data.pts_ms);
+        assert_eq!(rows[2].gap_ms, None);
+    }
+
+    #[test]
+    fn gap_metadata_row_keeps_the_mp4_playable_without_stale_frames() {
+        let dir = tempfile::tempdir().unwrap();
+        let frame = Arc::new(cometa_core::demo::gradient_frame(640, 360));
+        let base = 1_791_794_520_000i64;
+        let pair = |pts: i64, gap_ms: Option<u64>| Pair {
+            frame: frame.clone(),
+            data: Sample {
+                pts_ms: pts,
+                received_unix_ms: base + pts,
+                source: "HDMI",
+                fps: 30.,
+                ..Default::default()
+            },
+            gap_ms,
+        };
+        let (tx, rx) = mpsc::channel();
+        tx.send(pair(0, None)).unwrap();
+        tx.send(pair(1_000, Some(2_000))).unwrap();
+        tx.send(pair(2_000, None)).unwrap();
+        drop(tx);
+        let (path, _) = encode(dir.path().to_owned(), rx).unwrap();
+        let lines = std::fs::read_to_string(path.join("timeline.jsonl")).unwrap();
+        let rows: Vec<serde_json::Value> = lines
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[1]["kind"], "gap");
+        assert_eq!(rows[1]["gap_ms"], 2_000);
+        assert_eq!(
+            cometa_core::mp4_reader::probe_duration_s(&path.join("clean.mp4")).unwrap(),
+            cometa_core::mp4_reader::probe_duration_s(&path.join("hud.mp4")).unwrap()
+        );
+        let mut archive = crate::mission::history(dir.path());
+        assert_eq!(archive.len(), 1);
+        archive[0].attach(dir.path());
+        assert_eq!(archive[0].videos.len(), 1);
+    }
+
+    #[test]
+    fn low_space_threshold_is_1_9_gb() {
+        assert!(!low_space_bytes(None));
+        assert!(low_space_bytes(Some(0)));
+        assert!(low_space_bytes(Some(LOW_SPACE_BYTES - 1)));
+        assert!(!low_space_bytes(Some(LOW_SPACE_BYTES)));
     }
 }

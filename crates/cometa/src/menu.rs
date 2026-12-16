@@ -889,6 +889,11 @@ const SETTINGS: &[SettingsGroup] = &[
         |app,ui| panel(ui,|ui|crate::minimap::settings(app,ui)),
     ),
     (
+        SettingsPage::Safety,
+        "meteorología tiempo viento racha visibilidad open-meteo previsión clima aviso límite despegue",
+        |app, ui| panel(ui, |ui| crate::weather::settings(app, ui)),
+    ),
+    (
         SettingsPage::Zones,
         "zonas uas enaire drones aero urbano infraestructuras aeropuerto mapa capas restricciones geocerca",
         |app, ui| crate::enaire::settings(app, ui),
@@ -2662,31 +2667,33 @@ fn settings_capture(app: &mut CometaApp, ui: &mut Ui) {
             app.toggle_capture(dev, !on);
         }
         if let Some(src) = &app.capture {
-            let err = src.last_error();
-            let live = app.video_live && src.frames() > 0 && err.is_empty();
-            let txt = if live {
-                let (w, h) = app.video_src.unwrap_or_default();
-                format!(
-                    "{w} × {h}  ·  {:.0} fps  ·  {} frames",
-                    app.fps,
-                    src.frames()
-                )
-            } else if !err.is_empty() {
-                format!(
-                    "{} · {}",
-                    crate::i18n::t("Sin señal"),
-                    crate::i18n::text(err)
-                )
-            } else if src.frames() > 0 {
-                "Señal interrumpida".into()
-            } else {
-                "Esperando el primer fotograma…".into()
-            };
+            let (detail, live) = crate::capture::status_detail(src, app.video_live, app.fps);
+            let detail = format!("{detail} · {} frames", src.frames());
             ui.label(
-                egui::RichText::new(crate::i18n::text(txt))
+                egui::RichText::new(crate::i18n::text(&detail))
                     .font(mono(FONT_SMALL))
                     .color(if live { GRN } else { AMB }),
             );
+            ui.label(
+                egui::RichText::new(format!(
+                    "{}: {}",
+                    crate::i18n::t("Formato negociado"),
+                    if src.negotiated().is_empty() {
+                        "—".to_string()
+                    } else {
+                        src.negotiated()
+                    }
+                ))
+                .font(mono(FONT_SMALL))
+                .color(MUT),
+            );
+            if crate::capture::low_space_warning() {
+                ui.label(
+                    egui::RichText::new(crate::capture::low_space_text())
+                        .font(medium(FONT_SMALL))
+                        .color(RED),
+                );
+            }
             if live {
                 ui.horizontal(|ui| {
                     if let Some(texture) = app.video_tex.as_ref() {

@@ -98,6 +98,114 @@ pub fn device_url(device: &str) -> String {
     }
 }
 
+/// Fase observada de la captura HDMI v2 (Fase A).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CapturePhase {
+    #[default]
+    Closed,
+    Opening,
+    Waiting,
+    Live,
+    Gap,
+    Lost,
+    NeedsChoice,
+}
+
+impl CapturePhase {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Closed => "closed",
+            Self::Opening => "opening",
+            Self::Waiting => "waiting",
+            Self::Live => "live",
+            Self::Gap => "gap",
+            Self::Lost => "lost",
+            Self::NeedsChoice => "needs_choice",
+        }
+    }
+
+    pub fn needs_attention(self) -> bool {
+        matches!(self, Self::Gap | Self::Lost | Self::NeedsChoice)
+    }
+}
+
+const GAP_AFTER: std::time::Duration = std::time::Duration::from_millis(500);
+const LOST_AFTER: std::time::Duration = std::time::Duration::from_secs(4);
+
+#[derive(Clone, Copy, Debug)]
+struct PhaseState {
+    phase: CapturePhase,
+    since: std::time::Instant,
+    last_frame: Option<std::time::Instant>,
+}
+
+impl Default for PhaseState {
+    fn default() -> Self {
+        Self {
+            phase: CapturePhase::Closed,
+            since: std::time::Instant::now(),
+            last_frame: None,
+        }
+    }
+}
+
+impl PhaseState {
+    fn new(phase: CapturePhase) -> Self {
+        Self {
+            phase,
+            since: std::time::Instant::now(),
+            last_frame: None,
+        }
+    }
+
+    #[cfg_attr(not(feature = "ffmpeg"), allow(dead_code))]
+    fn set(&mut self, phase: CapturePhase) {
+        if self.phase != phase {
+            self.phase = phase;
+            self.since = std::time::Instant::now();
+        }
+        if matches!(
+            phase,
+            CapturePhase::Opening | CapturePhase::Waiting | CapturePhase::Lost
+        ) {
+            self.last_frame = None;
+        }
+    }
+
+    fn effective(&self, now: std::time::Instant) -> CapturePhase {
+        effective_phase(self.phase, self.last_frame, now)
+    }
+}
+
+fn effective_phase(
+    base: CapturePhase,
+    last_frame: Option<std::time::Instant>,
+    now: std::time::Instant,
+) -> CapturePhase {
+    match base {
+        CapturePhase::Live | CapturePhase::Gap => match last_frame {
+            Some(t) if now.saturating_duration_since(t) >= LOST_AFTER => CapturePhase::Lost,
+            Some(t) if now.saturating_duration_since(t) >= GAP_AFTER => CapturePhase::Gap,
+            _ => CapturePhase::Live,
+        },
+        other => other,
+    }
+}
+
+/// Rechaza 4K y YUYV422 1080p sin comprimir antes de publicar el formato.
+#[cfg_attr(not(feature = "ffmpeg"), allow(dead_code))]
+fn reject_format(width: u32, height: u32, yuyv422: bool) -> Option<String> {
+    if width >= 3840 || height >= 2160 {
+        return Some(format!("{width}x{height} 4K rechazado"));
+    }
+    if yuyv422 && width >= 1920 && height >= 1080 {
+        return Some(format!(
+            "{width}x{height} YUYV422 sin comprimir rechazado (USB 2.0)"
+        ));
+    }
+    None
+}
+
 /// Hilo que lee la capturadora y publica cada frame en el worker.
 pub struct CaptureSource {
     worker: Arc<VideoWorker>,
@@ -106,6 +214,7 @@ pub struct CaptureSource {
     errors: Arc<AtomicU64>,
     last_error: Arc<std::sync::Mutex<String>>,
     negotiated: Arc<std::sync::Mutex<String>>,
+    phase: Arc<std::sync::Mutex<PhaseState>>,
     handle: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -123,12 +232,16 @@ impl CaptureSource {
         let errors = Arc::new(AtomicU64::new(0));
         let last_error = Arc::new(std::sync::Mutex::new(String::new()));
         let negotiated = Arc::new(std::sync::Mutex::new(String::new()));
-        let (s, f, e, le, n) = (
+        let phase = Arc::new(std::sync::Mutex::new(PhaseState::new(
+            CapturePhase::Opening,
+        )));
+        let (s, f, e, le, n, ph) = (
             stop.clone(),
             frames.clone(),
             errors.clone(),
             last_error.clone(),
             negotiated.clone(),
+            phase.clone(),
         );
         #[cfg(feature = "ffmpeg")]
         let output = worker.clone();
@@ -136,12 +249,12 @@ impl CaptureSource {
         let handle = Some(
             std::thread::Builder::new()
                 .name("cometa-capture".into())
-                .spawn(move || engine::capture_loop(device, output, s, f, e, le, n))
+                .spawn(move || engine::capture_loop(device, output, s, f, e, le, n, ph))
                 .map_err(|err| format!("no se pudo arrancar la captura: {err}"))?,
         );
         #[cfg(not(feature = "ffmpeg"))]
         {
-            let _ = (device, worker, s, f, e, le, n);
+            let _ = (device, worker, s, f, e, le, n, ph);
             Err("esta build no incluye ffmpeg".into())
         }
         #[cfg(feature = "ffmpeg")]
@@ -152,6 +265,7 @@ impl CaptureSource {
             errors,
             last_error,
             negotiated,
+            phase,
             handle,
         })
     }
@@ -174,9 +288,39 @@ impl CaptureSource {
         crate::sync::lock(&self.negotiated).clone()
     }
 
+    /// Effective capture phase, including a signal gap or loss while the
+    /// reader thread is still blocked on the device.
+    pub fn phase(&self) -> CapturePhase {
+        if self.stop.load(Ordering::Acquire) {
+            return CapturePhase::Closed;
+        }
+        let now = std::time::Instant::now();
+        crate::sync::lock(&self.phase).effective(now)
+    }
+
+    /// When the current effective phase started. Used only for diagnostics/UI.
+    pub fn phase_since(&self) -> Option<std::time::Instant> {
+        let now = std::time::Instant::now();
+        let state = *crate::sync::lock(&self.phase);
+        if self.stop.load(Ordering::Acquire) {
+            return Some(state.since);
+        }
+        match state.effective(now) {
+            CapturePhase::Gap => state.last_frame.map(|t| t + GAP_AFTER),
+            CapturePhase::Lost => state.last_frame.map(|t| t + LOST_AFTER),
+            _ => Some(state.since),
+        }
+    }
+
     pub fn stop(&mut self) {
         if !self.stop.swap(true, Ordering::SeqCst) {
             self.worker.disconnect_capture();
+        }
+        {
+            let mut state = crate::sync::lock(&self.phase);
+            state.phase = CapturePhase::Closed;
+            state.since = std::time::Instant::now();
+            state.last_frame = None;
         }
         // Bounded wait: if the device driver ignores the interrupt callback,
         // abandon the thread instead of freezing the UI or holding the device.
@@ -234,6 +378,7 @@ mod engine {
     }
 
     /// Lazo de captura: abre con la mejor resolución que negocie y publica.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn capture_loop(
         device: String,
         worker: Arc<VideoWorker>,
@@ -242,22 +387,31 @@ mod engine {
         errors: Arc<AtomicU64>,
         last_error: Arc<std::sync::Mutex<String>>,
         negotiated: Arc<std::sync::Mutex<String>>,
+        phase: Arc<std::sync::Mutex<PhaseState>>,
     ) {
         let fmt = input_format();
+        let mut first_attempt = true;
         while !stop.load(Ordering::Acquire) {
             // Revalidate before every attempt. Never reopen whatever now
             // occupies an old numeric slot (including a screen).
             let Some((url, uid)) = resolve(&device) else {
                 if !stop.load(Ordering::Acquire) {
                     worker.disconnect_capture();
+                    crate::sync::lock(&phase).set(CapturePhase::NeedsChoice);
                     *crate::sync::lock(&last_error) = SELECT_AGAIN.into();
                     errors.fetch_add(1, Ordering::Relaxed);
                 }
                 return;
             };
+            crate::sync::lock(&phase).set(if first_attempt {
+                CapturePhase::Opening
+            } else {
+                CapturePhase::Waiting
+            });
             let result = open_device(fmt, &url, uid.as_deref(), &stop).and_then(
                 |(mut ictx, idx, mut decoder, mode)| {
                     *crate::sync::lock(&negotiated) = mode;
+                    crate::sync::lock(&phase).set(CapturePhase::Waiting);
                     let mut scaler = None;
                     let mut last_frame = std::time::Instant::now();
                     while !stop.load(Ordering::Acquire) {
@@ -287,6 +441,13 @@ mod engine {
                             if let Some(rgb) = to_rgb(&mut scaler, &frame) {
                                 worker.publish_capture_frame(rgb, received_at);
                                 last_frame = received_at;
+                                {
+                                    let mut state = crate::sync::lock(&phase);
+                                    state.last_frame = Some(received_at);
+                                    if state.phase != CapturePhase::Live {
+                                        state.set(CapturePhase::Live);
+                                    }
+                                }
                                 crate::sync::lock(&last_error).clear();
                                 frames.fetch_add(1, Ordering::Relaxed);
                             }
@@ -295,6 +456,7 @@ mod engine {
                     Ok(())
                 },
             );
+            first_attempt = false;
             if let Err(e) = result {
                 if stop.load(Ordering::Acquire) {
                     return;
@@ -303,6 +465,13 @@ mod engine {
                 // Old AVFoundation versions expose only names. Require an
                 // explicit choice again rather than trusting a replacement.
                 let manual = cfg!(target_os = "macos") && uid.is_none();
+                let mut state = crate::sync::lock(&phase);
+                state.set(if manual {
+                    CapturePhase::NeedsChoice
+                } else {
+                    CapturePhase::Lost
+                });
+                drop(state);
                 *crate::sync::lock(&last_error) = if manual { SELECT_AGAIN.into() } else { e };
                 errors.fetch_add(1, Ordering::Relaxed);
                 if manual {
@@ -392,11 +561,10 @@ mod engine {
                         {
                             Ok(dec) => {
                                 let (w, h, pixel) = (dec.width(), dec.height(), dec.format());
-                                if pixel == ffmpeg::format::Pixel::YUYV422 && w >= 1920 && h >= 1080
+                                if let Some(reason) =
+                                    reject_format(w, h, pixel == ffmpeg::format::Pixel::YUYV422)
                                 {
-                                    last = format!(
-                                        "{profile}: {w}x{h} YUYV422 sin comprimir rechazado (USB 2.0)"
-                                    );
+                                    last = format!("{profile}: {reason}");
                                     continue;
                                 }
                                 let negotiated = format!("{profile} → {w}x{h} {pixel:?}");
@@ -623,6 +791,7 @@ mod tests {
             errors: Arc::default(),
             last_error: Arc::default(),
             negotiated: Arc::default(),
+            phase: Arc::default(),
             handle: None,
         };
         let frame = || crate::demo::gradient_frame(32, 24);
@@ -664,6 +833,7 @@ mod tests {
             errors: Arc::default(),
             last_error: Arc::default(),
             negotiated: Arc::default(),
+            phase: Arc::default(),
             handle: Some(handle),
         };
         let start = std::time::Instant::now();
@@ -787,5 +957,76 @@ mod tests {
             panic!("start sin ffmpeg debería fallar");
         };
         assert!(err.contains("ffmpeg"), "{err}");
+    }
+
+    #[test]
+    fn phase_codes_and_attention() {
+        assert_eq!(CapturePhase::Closed.code(), "closed");
+        assert_eq!(CapturePhase::Opening.code(), "opening");
+        assert_eq!(CapturePhase::Waiting.code(), "waiting");
+        assert_eq!(CapturePhase::Live.code(), "live");
+        assert_eq!(CapturePhase::Gap.code(), "gap");
+        assert_eq!(CapturePhase::Lost.code(), "lost");
+        assert_eq!(CapturePhase::NeedsChoice.code(), "needs_choice");
+        assert!(!CapturePhase::Live.needs_attention());
+        assert!(CapturePhase::Gap.needs_attention());
+        assert!(CapturePhase::Lost.needs_attention());
+        assert!(CapturePhase::NeedsChoice.needs_attention());
+    }
+
+    #[test]
+    fn effective_phase_marks_gap_at_500ms_and_loss_at_4s() {
+        let now = std::time::Instant::now();
+        let last = now - std::time::Duration::from_millis(499);
+        assert_eq!(
+            effective_phase(CapturePhase::Live, Some(last), now),
+            CapturePhase::Live
+        );
+        let gap = now - GAP_AFTER;
+        assert_eq!(
+            effective_phase(CapturePhase::Live, Some(gap), now),
+            CapturePhase::Gap
+        );
+        let lost = now - LOST_AFTER;
+        assert_eq!(
+            effective_phase(CapturePhase::Live, Some(lost), now),
+            CapturePhase::Lost
+        );
+        assert_eq!(
+            effective_phase(CapturePhase::Waiting, Some(lost), now),
+            CapturePhase::Waiting
+        );
+        assert_eq!(
+            effective_phase(CapturePhase::NeedsChoice, None, now),
+            CapturePhase::NeedsChoice
+        );
+    }
+
+    #[test]
+    fn stop_sets_closed_and_never_falls_back_to_live() {
+        let worker = Arc::new(VideoWorker::new(|_| unreachable!(), 1));
+        let mut source = CaptureSource {
+            worker,
+            stop: Arc::new(AtomicBool::new(false)),
+            frames: Arc::default(),
+            errors: Arc::default(),
+            last_error: Arc::default(),
+            negotiated: Arc::default(),
+            phase: Arc::new(std::sync::Mutex::new(PhaseState::new(CapturePhase::Live))),
+            handle: None,
+        };
+        assert_eq!(source.phase(), CapturePhase::Live);
+        source.stop();
+        assert_eq!(source.phase(), CapturePhase::Closed);
+        assert_eq!(crate::sync::lock(&source.phase).phase, CapturePhase::Closed);
+    }
+
+    #[test]
+    fn rejects_4k_and_uncompressed_1080p_yuyv() {
+        assert!(reject_format(3840, 2160, false).is_some());
+        assert!(reject_format(4096, 2160, false).is_some());
+        assert!(reject_format(1920, 1080, true).is_some());
+        assert!(reject_format(1920, 1080, false).is_none());
+        assert!(reject_format(1280, 720, true).is_none());
     }
 }

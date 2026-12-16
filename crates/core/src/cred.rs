@@ -42,6 +42,11 @@ pub fn create_text_exclusive(path: &Path, text: &str) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Free bytes on the filesystem that holds `dir` (or its nearest existing parent).
+pub fn available_space(dir: &Path) -> Option<u64> {
+    dir.ancestors().find_map(|p| fs2::available_space(p).ok())
+}
+
 /// Replace the destination atomically using a private, synced temporary file in its directory.
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     std::fs::create_dir_all(parent_dir(path))?;

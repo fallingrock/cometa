@@ -1,6 +1,6 @@
 # Autopilot y emisión de prueba en Cometa
 
-**Incluido en Cometa 1.4.1.** Las tres maniobras, su repetición y el recuento de ejemplo funcionan con el escenario incluido, sin dron, conexión a Internet ni modelos instalados.
+**Incluido en Cometa 1.5.0.** Las tres maniobras, su repetición y el recuento de ejemplo funcionan con el escenario incluido, sin dron, conexión a Internet ni modelos instalados.
 
 ## Probar el seguimiento en un minuto
 

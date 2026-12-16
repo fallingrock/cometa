@@ -2,7 +2,7 @@
 
 [Castellano](#guía-de-campo) · [Compatibility](COMPATIBILITY.md) · [Model registry](MODELO-REGISTRO.md)
 
-For Cometa 1.4.1 on [Windows x64](en/install.md) and [Apple Silicon Macs](macos.md). On some Mac keyboards, hold **Fn** when using a function key.
+For Cometa 1.5.0 on [Windows x64](en/install.md) and [Apple Silicon Macs](macos.md). On some Mac keyboards, hold **Fn** when using a function key.
 
 | Key | Start here |
 |---|---|
@@ -25,7 +25,7 @@ Open **Fly in simulator** on the home screen or press **F9**. The demo starts in
 - Cometa follows your system language by default. In **F7 → System → Language** or at the bottom of the left column, choose **System** or select Spanish, English, French, German, Russian, Catalan or Simplified Chinese. The choice is saved locally. Technical log messages and release notes may still use Spanish.
 - **F9** ends the demo. Demo telemetry is simulated. The app blocks new hardware connections and sighting records in this mode. Exit the demo before trying the capture device.
 
-### Check the simulator in Cometa 1.4.1
+### Check the simulator in Cometa 1.5.0
 
 For a 30-second scripted route, quit Cometa and run `.\cometa.exe --demo-bench 30` in PowerShell from the Windows app folder. On Mac, open Terminal and run `/Applications/Cometa.app/Contents/MacOS/Cometa --demo-bench 30`. If you installed it for your account only, start the path with `~/Applications/`. The app closes when the test ends. Set `COMETA_RENDERER=cpu` to test the CPU camera explicitly.
 
@@ -86,6 +86,8 @@ In **F7 → Video**, choose **Minimal**, **Instruments** or **Cinematic**. Drag 
 
 With a live HDMI input, **R** or controller **X** writes a pair of silent MP4 files and a timeline under `video-<timestamp>/`. For a compatible native HEVC stream, turn on **Dual recording** before starting. Cometa also requests the original `vuelo-*.hevc` from that driver. With the switch off, the standard HEVC recording and remux remain available.
 
+The video carries a capture status plate with its phase and negotiated format (also with ELRS and the menu closed). Capture v2 rejects 4K and uncompressed 1080p YUYV422, requests NV12 on macOS and MJPEG on Windows, caps recording at 30 fps and keeps the MP4 open across a short signal gap, writing a `gap` row to `timeline.jsonl` without repeating a stale frame. It warns when free space falls below 1.9 GB and closes its thread within 2 s. This phase has no picture-in-picture.
+
 - `clean.mp4` re-encodes the RGB frames received by the viewer without Cometa overlays. Any graphics already in the camera signal remain visible.
 - `hud.mp4` uses the same frames, with a compact instrument overlay and recent detections. Inference older than 500 ms is omitted.
 - `timeline.jsonl` records millisecond timestamps, available telemetry, model IDs, box coordinates and the age of each analysis. Under load both video tracks skip the same frames. Inspect `dropped_pairs` for encoder congestion.
@@ -128,7 +130,7 @@ While a real drone with GPS is connected, Cometa saves its position every second
 
 ## Guía de campo
 
-Guía de Cometa 1.4.1 para [Windows x64](instalar.md) y [Mac con Apple Silicon](macos.md#instalación-en-mac). En algunos teclados de Mac hay que mantener pulsada **Fn** al usar las teclas de función.
+Guía de Cometa 1.5.0 para [Windows x64](instalar.md) y [Mac con Apple Silicon](macos.md#instalación-en-mac). En algunos teclados de Mac hay que mantener pulsada **Fn** al usar las teclas de función.
 
 Abre **F1** para revisar el equipo, **F2** para probar los modelos y **F4** para ver las misiones. En **F7 → Vídeo** puedes configurar los instrumentos y la grabación. **F8** alterna entre el visor y la cabina.
 
@@ -143,7 +145,7 @@ Abre **F1** para revisar el equipo, **F2** para probar los modelos y **F4** para
 
 **F10** ensaya Sígueme, Vigilar o Buscar en el simulador; también incluye un recuento de vehículos con datos fijos. **Mayús+E** abre el ensayo de emisión. Ambos funcionan en local y permiten practicar sin enviar órdenes al dron ni publicar vídeo. [Cómo ensayar los dos recorridos](grafito-salida.md).
 
-### Medir el simulador en Cometa 1.4.1
+### Medir el simulador en Cometa 1.5.0
 
 Cierra Cometa. En Windows, abre PowerShell en la carpeta de la aplicación y ejecuta `.\cometa.exe --demo-bench 30`. En Mac, abre Terminal y ejecuta `/Applications/Cometa.app/Contents/MacOS/Cometa --demo-bench 30`. Si la instalaste solo para tu usuario, empieza la ruta por `~/Applications/`. La aplicación sigue un recorrido de 30 segundos y se cierra al terminar. Para probar la cámara por CPU, usa la variable de entorno `COMETA_RENDERER=cpu`.
 
@@ -206,6 +208,8 @@ Comprueba que hay imagen en movimiento. Los fotogramas de una pantalla negra o d
 En **F7 → Vídeo**, elige **Minimalista**, **Instrumental** o **Cinemático**. Arrastra los indicadores y desmarca los que quieras ocultar. Cada diseño se guarda por separado en `hud.json`. Las alertas y REC quedan fijos. Pulsa **F8** para comprobar el resultado.
 
 Con una capturadora activa, **R** o **X** del mando inicia o detiene la grabación doble. Para un enlace con flujo HEVC nativo, activa **Grabación doble** antes de empezar. En ese caso también se solicita al controlador la grabación del original `vuelo-*.hevc`. En la demo REC es simulado.
+
+El vídeo muestra una placa con la fase de captura y el formato negociado (también con ELRS y el menú cerrado). La captura v2 rechaza 4K y YUYV422 1080p sin comprimir, pide NV12 en macOS y MJPEG en Windows, limita la grabación a 30 fps y mantiene abierto el MP4 durante un hueco breve, con una fila `gap` en `timeline.jsonl` sin repetir el fotograma anterior. Avisa si quedan menos de 1,9 GB libres y cierra el hilo en 2 s como máximo. Esta fase no incluye PiP.
 
 En la carpeta de vuelos, `video-<fecha y hora>/` contiene dos MP4 sin audio y `timeline.jsonl`. El vídeo `clean.mp4` se recodifica a partir de los fotogramas RGB del visor. Conserva cualquier gráfico que ya venga incrustado en la señal. El vídeo `hud.mp4` añade instrumentos y detecciones de hasta 500 ms de antigüedad. La pista de datos incluye tiempos en milisegundos, telemetría disponible, modelos, cajas y antigüedad de los resultados. Si el codificador se satura se omite el mismo fotograma en ambos vídeos.
 

@@ -339,6 +339,8 @@ pub struct CometaApp {
     pub menu_open: bool,
     pub autopilot: crate::autopilot::Autopilot,
     pub stream: crate::stream::Stream,
+    /// METEOROLOGÍA opt-in: consulta Open-Meteo solo si el piloto lo activa.
+    pub weather: crate::weather::Weather,
     /// MISIÓN → Historial: búsqueda y filtro de galería.
     pub mission_query: String,
     pub mission_filter: String,
@@ -607,6 +609,7 @@ impl CometaApp {
             menu_open: false,
             autopilot: Default::default(),
             stream: Default::default(),
+            weather: Default::default(),
             mission_query: String::new(),
             mission_filter: "Todos".to_string(),
             mavlink_endpoint: "udpin:0.0.0.0:14550".to_string(),
@@ -1023,6 +1026,7 @@ impl CometaApp {
         }
         crate::mission::tick(self);
         crate::minimap::track(self);
+        crate::weather::tick(self);
         if let Some(result) = self.journal.poll() {
             match result {
                 Ok(Some(report)) => {
@@ -1703,7 +1707,21 @@ impl CometaApp {
         if self.snapshot.stage == Stage::Idle && self.demo.is_none() {
             return Some("Conecta primero con el dron".into());
         }
-        format::preflight_block_with_options(&self.snapshot, false, &self.settings)
+        if let Some(reason) =
+            format::preflight_block_with_options(&self.snapshot, false, &self.settings)
+        {
+            return Some(reason);
+        }
+        self.weather_takeoff_block()
+    }
+
+    /// Viento en el límite con datos frescos: solo bloquea si el segundo
+    /// interruptor está activo. Batería, enlace y GPS tienen prioridad.
+    fn weather_takeoff_block(&self) -> Option<String> {
+        let now = chrono::Utc::now().timestamp();
+        self.weather
+            .takeoff_blocked(&self.settings, self.demo.is_some(), now)
+            .then(|| "Viento en el límite de vuelo (≥ 8 m/s) · despegue bloqueado".into())
     }
 
     /// `true` si lo único que bloquea el despegue es GPS/home.
@@ -1994,6 +2012,10 @@ impl CometaApp {
         }
         let gate = format::takeoff_gate(&self.snapshot, &self.settings);
         if let format::TakeoffGate::Blocked(why) = gate {
+            self.toast(why, Tone::Warn);
+            return;
+        }
+        if let Some(why) = self.weather_takeoff_block() {
             self.toast(why, Tone::Warn);
             return;
         }
@@ -2361,7 +2383,10 @@ impl CometaApp {
                             return;
                         }
                     }
-                    self.toast("Grabando vídeo limpio y HUD", Tone::Info)
+                    self.toast("Grabando vídeo limpio y HUD", Tone::Info);
+                    if crate::capture::low_space_warning() {
+                        self.toast(crate::capture::low_space_text(), Tone::Warn);
+                    }
                 }
                 Err(e) => self.toast(e, Tone::Warn),
             }
@@ -2662,13 +2687,16 @@ impl CometaApp {
             },
             match &self.capture {
                 Some(src) => format!(
-                    "capture=external frames={} errors={} mode={}",
+                    "capture=external phase={} frames={} errors={} mode={} low_space={}",
+                    src.phase().code(),
                     src.frames(),
                     src.errors(),
-                    src.negotiated()
+                    src.negotiated(),
+                    crate::capture::low_space_warning()
                 ),
                 None => "capture=off".into(),
             },
+            crate::weather::diagnostic_line(self, chrono::Utc::now().timestamp()),
             {
                 let method = match s.method.as_str() {
                     "ble" | "wifi" | "udp" | "crsf" | "mavlink" | "msp" => s.method.as_str(),
@@ -4815,6 +4843,7 @@ impl CometaApp {
         ui.spacing_mut().item_spacing.y = 0.0;
         if self.clip_hides_instruments() {
             deck::rail_header(ui, "DEMO");
+            crate::weather::rail(self, ui);
             let w = ui.available_width();
             ui.add_space(SPACE_3);
             self.draw_vision_toggle(ui, w);
@@ -4852,6 +4881,7 @@ impl CometaApp {
         }
         if self.capture.is_some() && self.controller.session.is_none() {
             deck::rail_header(ui, "HDMI");
+            crate::weather::rail(self, ui);
             ui.add_space(SPACE_3);
             self.draw_vision_toggle(ui, ui.available_width());
             ui.add_space(SPACE_3);
@@ -4865,6 +4895,7 @@ impl CometaApp {
         if self.is_elrs() {
             // Las acciones automáticas del enlace Wi-Fi no existen en CRSF.
             deck::rail_header(ui, "ELRS");
+            crate::weather::rail(self, ui);
             ui.add_space(SPACE_3);
             ui.label(
                 RichText::new(crate::i18n::text(self.elrs_control_label()))
@@ -4912,6 +4943,7 @@ impl CometaApp {
         }
         deck::rail_header(ui, "VUELO");
         self.draw_input_source_selector(ui);
+        crate::weather::rail(self, ui);
         let w = ui.available_width();
         let mut avail = ui.available_rect_before_wrap();
         avail.max.y = avail.max.y.min(ui.clip_rect().bottom()) - 12.;
@@ -5689,6 +5721,7 @@ impl CometaApp {
             }
             vrect = video_display_rect(rect, size, self.fill_video());
         }
+        crate::capture::paint_overlay(self, ui, vrect);
         if let Some(d) = &self.demo {
             if d.builtin
                 && d.guide

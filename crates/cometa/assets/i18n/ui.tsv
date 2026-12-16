@@ -1798,3 +1798,48 @@ m · despegue	m · takeoff	m · décollage	m · Start	м · взлёт	m · enla
 m · home	m · home	m · home	m · Home	м · дом	m · home	米 · 返航点
 m MSL	m MSL	m MSL	m MSL	м MSL	m MSL	米 海平面
 m elipsoide	m ellipsoid	m ellipsoïde	m Ellipsoid	м эллипсоид	m el·lipsoide	米 WGS84
+Esperando señal…	Waiting for signal…	En attente du signal…	Warten auf Signal…	Ожидание сигнала…	Esperant senyal…	正在等待信号…
+Capturadora en vivo	Capture device live	Boîtier de capture en direct	Aufnahmegerät live	Устройство захвата в эфире	Capturadora en directe	采集卡实时画面
+Capturadora perdida	Capture device lost	Boîtier de capture perdu	Aufnahmegerät verloren	Устройство захвата потеряно	Capturadora perduda	采集卡已断开
+Vuelve a elegir la capturadora	Select the capture device again	Sélectionnez à nouveau le boîtier de capture	Aufnahmegerät erneut auswählen	Выберите устройство захвата снова	Torna a triar la capturadora	请重新选择采集卡
+Formato negociado	Negotiated format	Format négocié	Ausgehandeltes Format	Согласованный формат	Format negociat	协商格式
+Espacio libre bajo: menos de 1,9 GB	Low disk space: less than 1.9 GB	Espace libre faible : moins de 1,9 Go	Wenig Speicherplatz: weniger als 1,9 GB	Мало свободного места: менее 1,9 ГБ	Espai lliure baix: menys de 1,9 GB	可用空间不足：少于 1.9 GB
+Meteorología	Weather	Météo	Wetter	Погода	Meteorologia	天气
+Consulta viento y visibilidad con tu posición redondeada (~1 km). Solo si lo activas.	Checks wind and visibility using your rounded position (~1 km). Only if you turn it on.	Consulte le vent et la visibilité avec votre position arrondie (~1 km). Uniquement si vous l'activez.	Ruft Wind und Sichtweite mit deiner gerundeten Position (~1 km) ab. Nur wenn du es aktivierst.	Проверяет ветер и видимость по вашей округлённой позиции (~1 км). Только если вы это включите.	Consulta el vent i la visibilitat amb la teva posició arrodonida (~1 km). Només si ho actives.	使用四舍五入后的位置（约 1 公里）查询风速和能见度。仅在启用时查询。
+Activar meteorología (Open-Meteo)	Enable weather (Open-Meteo)	Activer la météo (Open-Meteo)	Wetter aktivieren (Open-Meteo)	Включить погоду (Open-Meteo)	Activa la meteorologia (Open-Meteo)	启用天气（Open-Meteo）
+Apagada por defecto. Enviar la posición aproximada autoriza la consulta.	Off by default. Sending the approximate position authorises the query.	Désactivée par défaut. Envoyer la position approximative autorise la requête.	Standardmäßig aus. Das Senden der ungefähren Position erlaubt die Abfrage.	По умолчанию выключено. Отправка приблизительной позиции разрешает запрос.	Apagada per defecte. Enviar la posició aproximada autoritza la consulta.	默认关闭。发送大致位置即表示同意查询。
+Bloquear despegue con viento en el límite	Block takeoff at the wind limit	Bloquer le décollage à la limite de vent	Start bei Windgrenze blockieren	Блокировать взлёт при предельном ветре	Bloqueja l'enlairament amb vent al límit	风速达到上限时阻止起飞
+Solo con datos frescos y viento ≥ 8 m/s. No bloquea si faltan datos.	Only with fresh data and wind ≥ 8 m/s. Missing data does not block.	Uniquement avec des données fraîches et un vent ≥ 8 m/s. Ne bloque pas si les données manquent.	Nur mit frischen Daten und Wind ≥ 8 m/s. Fehlende Daten blockieren nicht.	Только при свежих данных и ветре ≥ 8 м/с. При отсутствии данных не блокирует.	Només amb dades fresques i vent ≥ 8 m/s. No bloqueja si falten dades.	仅限数据新鲜且风速 ≥ 8 m/s 时。数据缺失时不阻止。
+Viento del simulador · sin red.	Simulator wind · no network.	Vent du simulateur · sans réseau.	Simulatorwind · ohne Netzwerk.	Ветер симулятора · без сети.	Vent del simulador · sense xarxa.	模拟器风况 · 不联网。
+Ubicación	Location	Emplacement	Standort	Местоположение	Ubicació	位置
+Actualizar tiempo	Refresh weather	Actualiser la météo	Wetter aktualisieren	Обновить погоду	Actualitza el temps	刷新天气
+Tiempo sin datos	Weather unavailable	Météo indisponible	Wetter nicht verfügbar	Нет данных о погоде	Temps sense dades	无天气数据
+Edad	Age	Âge	Alter	Возраст	Edat	数据年龄
+Viento 10 m	Wind 10 m	Vent 10 m	Wind 10 m	Ветер 10 м	Vent 10 m	10 米风
+Racha 10 m	Gust 10 m	Rafale 10 m	Böe 10 m	Порыв 10 м	Ratxa 10 m	10 米阵风
+Dirección	Direction	Direction	Richtung	Направление	Direcció	风向
+Viento 80 m	Wind 80 m	Vent 80 m	Wind 80 m	Ветер 80 м	Vent 80 m	80 米风
+Viento 120 m	Wind 120 m	Vent 120 m	Wind 120 m	Ветер 120 м	Vent 120 m	120 米风
+Visibilidad IFS	IFS visibility	Visibilité IFS	IFS-Sichtweite	Видимость IFS	Visibilitat IFS	IFS 能见度
+Límite: viento ≥ 8 m/s	Limit: wind ≥ 8 m/s	Limite : vent ≥ 8 m/s	Grenze: Wind ≥ 8 m/s	Предел: ветер ≥ 8 м/с	Límit: vent ≥ 8 m/s	上限：风速 ≥ 8 m/s
+Aviso: viento ≥ 5 m/s o racha ≥ 6 m/s	Warning: wind ≥ 5 m/s or gust ≥ 6 m/s	Avertissement : vent ≥ 5 m/s ou rafale ≥ 6 m/s	Warnung: Wind ≥ 5 m/s oder Böe ≥ 6 m/s	Предупреждение: ветер ≥ 5 м/с или порыв ≥ 6 м/с	Avís: vent ≥ 5 m/s o ratxa ≥ 6 m/s	警告：风速 ≥ 5 m/s 或阵风 ≥ 6 m/s
+Sin aviso de viento	No wind warning	Aucun avertissement de vent	Keine Windwarnung	Нет предупреждения о ветре	Sense avís de vent	无风况警告
+El despegue está bloqueado por viento	Takeoff is blocked by wind	Le décollage est bloqué par le vent	Der Start ist wegen Wind blockiert	Взлёт заблокирован из-за ветра	L'enlairament està bloquejat pel vent	起飞因风况被阻止
+La meteorología es informativa: no es permiso ni orden de vuelo. Fuera del dominio de ICON-EU no hay datos ni otro modelo de respaldo.	Weather is informative: it is not permission or a flight order. Outside the ICON-EU domain there is no data and no fallback model.	La météo est informative : elle n'est ni une autorisation ni un ordre de vol. Hors du domaine ICON-EU, il n'y a ni données ni modèle de secours.	Wetter ist informativ: keine Erlaubnis und kein Flugbefehl. Außerhalb des ICON-EU-Gebiets gibt es weder Daten noch ein Ersatzmodell.	Погода носит информационный характер: это не разрешение и не команда на полёт. Вне домена ICON-EU данных и резервной модели нет.	La meteorologia és informativa: no és permís ni ordre de vol. Fora del domini d'ICON-EU no hi ha dades ni cap altre model de reserva.	天气仅供参考：不是许可，也不是飞行指令。在 ICON-EU 范围之外没有数据，也没有备用模型。
+Viento en el límite de vuelo (≥ 8 m/s)	Wind at the flight limit (≥ 8 m/s)	Vent à la limite de vol (≥ 8 m/s)	Wind an der Fluggrenze (≥ 8 m/s)	Ветер на пределе полёта (≥ 8 м/с)	Vent al límit de vol (≥ 8 m/s)	风速达到飞行上限（≥ 8 m/s）
+Desactivado	Disabled	Désactivé	Deaktiviert	Отключено	Desactivat	已关闭
+Consultando…	Checking…	Consultation…	Abfrage…	Запрос…	Consultant…	正在查询…
+Reciente	Fresh	Récent	Aktuell	Свежие	Recent	新鲜
+Antiguo	Stale	Ancien	Veraltet	Устаревшие	Antic	过期
+Caducado	Expired	Expiré	Abgelaufen	Просрочены	Caducat	已失效
+Demo	Demo	Démo	Demo	Демо	Demo	演示
+Despejado	Clear	Dégagé	Klar	Ясно	Clar	晴朗
+Parcialmente nublado	Partly cloudy	Partiellement nuageux	Teilweise bewölkt	Переменная облачность	Parcialment ennuvolat	局部多云
+Nublado	Cloudy	Nuageux	Bewölkt	Облачно	Ennuvolat	多云
+Niebla	Fog	Brouillard	Nebel	Туман	Boira	雾
+Llovizna	Drizzle	Bruine	Nieselregen	Морось	Plugim	毛毛雨
+Lluvia	Rain	Pluie	Regen	Дождь	Pluja	雨
+Nieve	Snow	Neige	Schnee	Снег	Neu	雪
+Tormenta	Thunderstorm	Orage	Gewitter	Гроза	Tempesta	雷暴
+Racha	Gust	Rafale	Böe	Порыв	Ratxa	阵风
+Weather data by Open-Meteo.com	Weather data by Open-Meteo.com	Weather data by Open-Meteo.com	Weather data by Open-Meteo.com	Weather data by Open-Meteo.com	Weather data by Open-Meteo.com	Weather data by Open-Meteo.com

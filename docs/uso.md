@@ -1,6 +1,6 @@
 # Guía de uso de la interfaz
 
-Esta guía describe [Cometa 1.4.1](grafito.md). Las capturas proceden de la aplicación compilada. La [guía de campo](field-preview.md#guía-de-campo) incluye ejercicios para practicar sin dron.
+Esta guía describe [Cometa 1.5.0](grafito.md). Las capturas proceden de la aplicación compilada. La [guía de campo](field-preview.md#guía-de-campo) incluye ejercicios para practicar sin dron.
 
 En algunos teclados de Mac hay que mantener pulsada **Fn** al usar las teclas de función. Cometa usa el idioma del sistema al arrancar. Si no está disponible, se abre en inglés. Puedes guardar otro idioma en **F7 → Sistema → Idioma** o al pie del menú **M**. Elige **Sistema** para volver a usar el idioma del dispositivo.
 
@@ -68,6 +68,7 @@ Junto al indicador de los sticks aparecen altitud, velocidad, velocidad vertical
 - **VISIÓN** indica el estado del motor de detección. Las cajas confirmadas llevan un signo **+**.
 - Cinta de rumbo y horizonte artificial.
 - Alertas de vuelo (batería, enlace, necesidad de neutro, rechazo de despegue), que se repintan incluso con el menú abierto.
+- Placa de la capturadora HDMI con su fase (abriendo, esperando señal, en vivo, hueco, perdida o hay que elegir) y el formato negociado; sigue visible con ELRS y con el menú cerrado.
 - Si el vídeo se detiene más de 1,5 s, una banda roja dice «Vídeo detenido · pulsa K para recuperarlo».
 
 La tecla **H** y el interruptor «HUD sobre el vídeo» ocultan **solo** la cinta de rumbo y el horizonte de la cabina; los chips de REC, VISIÓN y enlace, y las alertas, siguen visibles. En la vista **F8** ocultan además el minimapa, la velocidad, la altitud, la resolución del vídeo, el chip de VISIÓN, el pie de información y la batería (salvo con un 30 % o menos). REC, el estado del enlace y las alertas siguen visibles.
@@ -210,6 +211,8 @@ La geocerca solo **registra** el aviso salvo que actives «Descender fuera de la
 
 **Posición del piloto** (también en **Seguridad**) usa un receptor GNSS NMEA por puerto serie, la ubicación de Windows como respaldo y, por último, una ubicación aproximada por internet (IP, dos proveedores, unos 5 km) si las demás no responden. El respaldo por IP se desactiva en la demo y las capturas. Muestra además la última posición del dron, con **Copiar coordenadas**. Mientras se conoce la posición del dron, Cometa sobrescribe `ultima-posicion.json` y añade una línea a `posiciones-AAAA-MM-DD.csv` en la carpeta de vuelos, cada segundo aproximadamente.
 
+**Meteorología** (también en **Seguridad**) está apagada por defecto. Al activarla, Cometa consulta Open-Meteo con tu posición redondeada a dos decimales (~1 km) en dos peticiones separadas: `icon_eu` para viento a 10/80/120 m, dirección y racha a 10 m, y `ecmwf_ifs` para visibilidad y cielo. Nunca usa `best_match` ni otro modelo fuera del dominio de ICON-EU. Guarda la última consulta en `weather.json`, distingue datos frescos (<15 min), antiguos (15–60 min), caducados (>60 min) y sin datos, y muestra dos líneas en el raíl. Con Neo, avisa a 5 m/s de viento medio o 6 m/s de racha y marca el límite a 8 m/s; un segundo interruptor, también apagado por defecto, bloquea el despegue solo con datos frescos en el límite. Batería, enlace y GPS tienen prioridad. El viento se muestra como información: no es permiso ni orden de vuelo. En la demo se usa el viento del simulador sin red. Atribución: *Weather data by Open-Meteo.com*.
+
 En **F7 → Zonas UAS**, descarga o actualiza las zonas geográficas oficiales de ENAIRE (AIP UAS: aeronáuticas, entorno urbano e infraestructuras). Activa la capa y sus categorías; en el mapa de Misiones y en el Estudio de mapas aparecen con su color, nombres al acercarte y una tarjeta al pasar el cursor con tipo, límites y contacto. La página comprueba tu posición y la del dron frente a las zonas cargadas. **Mi ubicación**, en ambos mapas, centra la vista en la posición del piloto o, si no la hay, en el dron, el despegue o la última posición conocida. La capa es orientativa y no sustituye al visor oficial de ENAIRE ni a la normativa vigente.
 
 **Vídeo y grabación** incluye el editor del HUD. Elige Minimalista, Instrumental o Cinemático, arrastra los indicadores o enfócalos con Tab y muévelos con las flechas. Mantén Mayús para afinar la posición. Comprueba el resultado en **F8**. También puedes configurar el recorte, el render, la grabación y los registros de red y telemetría CSV de los enlaces compatibles.
@@ -303,7 +306,7 @@ Un mando que Cometa no reconoce, o una radio EdgeTX o Radiomaster en modo joysti
 - **REC** (botón, tecla R o botón X del mando) graba el flujo HEVC original en `vuelo-<fecha>-<hora>.hevc` en los enlaces compatibles. Si el nombre ya está ocupado, se añade un sufijo como `-1` para separar las grabaciones. En **F7 → Vídeo** puedes activar la [grabación doble](flight-review.md#revisar-un-vuelo-grabado) antes de empezar.
 - Al parar, el vídeo se convierte a `.mp4` sin recodificar y el `.hevc` se conserva. Si paras con los motores en marcha, la conversión se difiere hasta aterrizar o cerrar («Grabación detenida · MP4 al aterrizar»). Para el MP4 se asumen 30 fps.
 - **FOTO** (botón, P o A) guarda un PNG `foto-<fecha>-<hora>-<ms>.png` (p. ej. `foto-20261211-153012-481.png`). Si no consigue el fotograma nativo, usa el de pantalla y lo avisa.
-- Con una capturadora HDMI, **FOTO** guarda la imagen y **REC** inicia la [grabación doble](field-preview.md#hud-y-grabación-doble). Los MP4 limpio y con HUD comparten los tiempos de `timeline.jsonl`. En la demo REC solo simula el estado.
+- Con una capturadora HDMI, **FOTO** guarda la imagen y **REC** inicia la [grabación doble](field-preview.md#hud-y-grabación-doble). Los MP4 limpio y con HUD comparten los tiempos de `timeline.jsonl`. La captura v2 rechaza 4K y YUYV422 1080p sin comprimir, pide NV12 en macOS y MJPEG en Windows, limita la grabación a 30 fps, mantiene el MP4 abierto durante un hueco breve con una fila `gap` en la cronología sin repetir el fotograma anterior, avisa si quedan menos de 1,9 GB libres y cierra el hilo en 2 s como máximo. En esta fase no hay PiP. En la demo REC solo simula el estado.
 
 ## Perfiles de vuelo
 

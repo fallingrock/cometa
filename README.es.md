@@ -8,9 +8,9 @@
 
 **Estación de tierra de código abierto para Windows y Mac con Apple Silicon.**
 
-[**Descargar para Windows**](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v1.4.1/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/es/manual/) · [Demo](#prueba-cometa-sin-dron) · [Compatibilidad](#compatibilidad-de-drones)
+[**Descargar para Windows**](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v1.5.0/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/es/manual/) · [Demo](#prueba-cometa-sin-dron) · [Compatibilidad](#compatibilidad-de-drones)
 
-[Novedades de la 1.4.1](https://github.com/josete734/cometa/releases/tag/v1.4.1) · [Explorar la cabina](https://josete734.github.io/cometa/es/#flight-deck)
+[Novedades de la 1.5.0](https://github.com/josete734/cometa/releases/tag/v1.5.0) · [Explorar la cabina](https://josete734.github.io/cometa/es/#flight-deck)
 
 </div>
 
@@ -32,7 +32,7 @@ Recorre el encinar en el simulador, [revisa el vuelo de ejemplo en el minuto 03:
 
 1. Ejecuta el [instalador de Windows](https://github.com/josete734/cometa/releases/latest/download/Cometa-Setup-x64.exe) y abre Cometa desde Inicio. Para una copia portátil, [extrae el ZIP entero](docs/instalar.md). El archivo `cometa.exe` suelto es para el actualizador.
 
-   En **Mac con Apple Silicon y macOS 14 o posterior**, descomprime el [ZIP para Mac](https://github.com/josete734/cometa/releases/download/v1.4.1/Cometa-macOS-arm64.zip), arrastra `Cometa.app` a **Aplicaciones** o a `~/Applications` y ábrela allí. La app está firmada con Developer ID y Apple la ha notarizado. No necesitas Rust ni Homebrew.
+   En **Mac con Apple Silicon y macOS 14 o posterior**, descomprime el [ZIP para Mac](https://github.com/josete734/cometa/releases/download/v1.5.0/Cometa-macOS-arm64.zip), arrastra `Cometa.app` a **Aplicaciones** o a `~/Applications` y ábrela allí. La app está firmada con Developer ID y Apple la ha notarizado. No necesitas Rust ni Homebrew.
 
 2. Elige **Volar en simulador** en la pantalla de inicio o ejecuta `.\cometa.exe --demo` en PowerShell. El simulador arranca en vuelo estacionario y funciona sin conexión.
 3. Pilota con **WASD** y las **flechas**, con un mando o con los controles de una Legion Go. **F8** cambia de vista, **Esc** pone la simulación en pausa y **F9** cierra la demo.
@@ -43,13 +43,15 @@ Recorre el encinar en el simulador, [revisa el vuelo de ejemplo en el minuto 03:
 
 **Visión** es una función experimental que ejecuta modelos ONNX en tu equipo. En **F2 → Tienda de modelos** puedes descargar modelos para detectar fauna o delimitar copas de árboles en una foto aérea. La [guía de campo](docs/field-preview.md#comprobación-de-visión) explica cómo distinguir las anotaciones de la demo de las predicciones de un modelo.
 
-**Ensayo local · 1.4.1** · Ensaya Sígueme, Vigilar o Buscar en el simulador asistido. Prepara la maniobra en F10, confirma en el visor y pulsa Espacio para recuperar el control. Revísala en F4 antes de salir con F9. El ejercicio es local y no mueve equipos conectados. [Guía con capturas](docs/grafito-salida.md).
+**Ensayo local · 1.5.0** · Ensaya Sígueme, Vigilar o Buscar en el simulador asistido. Prepara la maniobra en F10, confirma en el visor y pulsa Espacio para recuperar el control. Revísala en F4 antes de salir con F9. El ejercicio es local y no mueve equipos conectados. [Guía con capturas](docs/grafito-salida.md).
 
-**Zonas UAS de ENAIRE y ubicación · 1.4.1** · En **F7 → Zonas UAS**, muestra en el mapa las capas geográficas oficiales de ENAIRE y comprueba tu posición. Ambos mapas añaden **Mi ubicación**, que prefiere el receptor GNSS, después la ubicación de Windows y por último un respaldo aproximado por IP. **Mayús+E** sigue permitiendo ensayar una emisión RTMP o RTMPS con un servidor y una clave ficticios; las órdenes de vuelo y el vídeo no salen del equipo. [Probar en el simulador](docs/grafito-salida.md).
+**Meteorología opt-in y Captura HDMI v2 · 1.5.0** · En **F7 → Seguridad → Meteorología**, activa viento y visibilidad de Open-Meteo con tu posición redondeada (~1 km). Está apagada por defecto, usa modelos separados ICON-EU para viento y ECMWF IFS para cielo, avisa a 5/6 m/s y marca el límite Neo a 8 m/s; un segundo interruptor puede bloquear el despegue con datos frescos en el límite. La captura HDMI muestra su fase y formato negociado, rechaza 4K, limita la grabación a 30 fps, mantiene el MP4 abierto con un hueco breve y una fila `gap` en la cronología, avisa con menos de 1,9 GB libres y sigue cerrando en 2 s.
+
+**Zonas UAS de ENAIRE y ubicación · 1.5.0** · En **F7 → Zonas UAS**, muestra en el mapa las capas geográficas oficiales de ENAIRE y comprueba tu posición. Ambos mapas añaden **Mi ubicación**, que prefiere el receptor GNSS, después la ubicación de Windows y por último un respaldo aproximado por IP. **Mayús+E** sigue permitiendo ensayar una emisión RTMP o RTMPS con un servidor y una clave ficticios; las órdenes de vuelo y el vídeo no salen del equipo. [Probar en el simulador](docs/grafito-salida.md).
 
 ## Cómo leer el registro de vuelo
 
-[Revisa una grabación en Cometa 1.4.1](docs/flight-review.md#revisar-un-vuelo-grabado). Salta a un corte en la cronología, compara el vídeo con las lecturas y exporta subtítulos o un resumen JSON sin coordenadas.
+[Revisa una grabación en Cometa 1.5.0](docs/flight-review.md#revisar-un-vuelo-grabado). Salta a un corte en la cronología, compara el vídeo con las lecturas y exporta subtítulos o un resumen JSON sin coordenadas.
 
 [Descarga el registro de ejemplo](docs/examples/oaks.csv?raw=true) y ábrelo en **F4 → Historial → Abrir CSV…**. En **Gráficas**, busca el pico del minuto **3:14**. Habían pasado 74 ms desde el último dato de telemetría. En ese instante, el dron estaba a 26,8 m de altura y le quedaba un 74 % de batería.
 

@@ -7,7 +7,7 @@
 - [Install and update](install.md) covers Windows Setup, portable Windows and the [notarized Mac app](../macos.md).
 - [Drone compatibility](../COMPATIBILITY.md) lists hardware-tested and experimental connections.
 - [First session and safety](first-session.md) explains demo mode, safe startup and the scope of the failsafe bench.
-- [Using Cometa 1.4.1](use.md) covers the flight deck, controls, recordings, experimental Vision and troubleshooting. Some screenshots show the Spanish interface.
+- [Using Cometa 1.5.0](use.md) covers the flight deck, controls, recordings, experimental Vision and troubleshooting. Some screenshots show the Spanish interface.
 - [Try the simulator](use.md#try-the-simulator) explains the Autopilot example and local broadcast rehearsal.
 - [Field guide](../field-preview.md) covers the model store, offline maps, the HUD and dual recording.
 - [Review a recorded flight](../flight-review.md) explains the timeline, subtitle export, JSON summaries and HEVC recovery.
