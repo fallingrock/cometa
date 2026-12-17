@@ -6814,7 +6814,7 @@ impl CometaApp {
             row(
                 &painter,
                 y,
-                &crate::i18n::t("En vuelo").to_string(),
+                crate::i18n::t("En vuelo"),
                 head(FONT_LABEL),
                 fg,
             );
