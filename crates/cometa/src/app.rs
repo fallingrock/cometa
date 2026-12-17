@@ -6828,7 +6828,13 @@ impl CometaApp {
             y += 18.;
         }
         if let Some(weather) = &weather {
-            row(&painter, y, &weather.primary, mono(FONT_LABEL), weather.color);
+            row(
+                &painter,
+                y,
+                &weather.primary,
+                mono(FONT_LABEL),
+                weather.color,
+            );
             y += 18.;
             row(&painter, y, &weather.secondary, mono(FONT_LABEL), MUT);
             y += 18.;
