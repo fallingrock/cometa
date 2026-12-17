@@ -21,6 +21,20 @@ pub fn gap(ui: &mut Ui, space: f32) {
 }
 
 pub fn heading(ui: &mut Ui, title: &str, description: &str, status: &str, tone: Tone) {
+    heading_tag(ui, title, description, status, tone, None);
+}
+
+/// Like [`heading`] with an optional small tag chip right after the title
+/// (e.g. a BETA mark). `None` keeps the exact previous layout, so existing
+/// callers are unaffected.
+pub fn heading_tag(
+    ui: &mut Ui,
+    title: &str,
+    description: &str,
+    status: &str,
+    tone: Tone,
+    tag: Option<(&str, Tone)>,
+) {
     ui.spacing_mut().item_spacing.y = 0.;
     let font = head(if ui.available_width() >= 860. {
         FONT_DISPLAY
@@ -34,12 +48,22 @@ pub fn heading(ui: &mut Ui, title: &str, description: &str, status: &str, tone: 
         .size()
         .x
         + 24.;
+    let tag_width = tag
+        .map(|(label, _)| {
+            ui.painter()
+                .layout_no_wrap(t(label).into(), mono(FONT_SMALL), MUT)
+                .size()
+                .x
+                + 38.
+        })
+        .unwrap_or(0.);
     let wide = ui
         .painter()
         .layout_no_wrap(text.into(), font.clone(), TXT)
         .size()
         .x
         + status_width
+        + tag_width
         + 16.
         <= ui.available_width();
     if wide {
@@ -48,6 +72,16 @@ pub fn heading(ui: &mut Ui, title: &str, description: &str, status: &str, tone: 
             Layout::left_to_right(Align::Center),
             |ui| {
                 ui.label(RichText::new(text).font(font).color(TXT));
+                if let Some((label, tag_tone)) = tag {
+                    ui.add_space(8.);
+                    widgets::chip(
+                        ui,
+                        label,
+                        tag_tone,
+                        if compact(ui) { 20. } else { 24. },
+                        mono(FONT_SMALL),
+                    );
+                }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     widgets::chip(
                         ui,
@@ -60,7 +94,19 @@ pub fn heading(ui: &mut Ui, title: &str, description: &str, status: &str, tone: 
             },
         );
     } else {
-        ui.label(RichText::new(text).font(font).color(TXT));
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(text).font(font).color(TXT));
+            if let Some((label, tag_tone)) = tag {
+                ui.add_space(8.);
+                widgets::chip(
+                    ui,
+                    label,
+                    tag_tone,
+                    if compact(ui) { 20. } else { 24. },
+                    mono(FONT_SMALL),
+                );
+            }
+        });
         ui.add_space(6.);
         widgets::chip(
             ui,

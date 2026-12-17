@@ -242,7 +242,8 @@ impl Autopilot {
                 "El piloto conserva el control. Estos ajustes solo describen el ensayo.",
             ),
         };
-        heading(ui, title, help, "Simulación local", Tone::Info);
+        let tag = (self.page == Page::Mission).then_some(("BETA", Tone::Warn));
+        heading_tag(ui, title, help, "Simulación local", Tone::Info, tag);
         ui.push_id(("autopilot", self.page as u8), |ui| {
             columns(ui, 0.5, |ui,left| {
                 let image = self.page == Page::Mission && !left;
