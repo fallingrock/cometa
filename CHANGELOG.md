@@ -1,6 +1,22 @@
 # Changelog
 
-Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.6.2.
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.6.3.
+
+## [1.6.3] — 2026-12-17
+
+### Cleaner Home header
+
+[Windows x64 installer](https://github.com/josete734/cometa/releases/download/v1.6.3/Cometa-Setup-x64.exe) · [Windows portable ZIP](https://github.com/josete734/cometa/releases/download/v1.6.3/Cometa-Windows-x64.zip) · [Mac · Apple Silicon](https://github.com/josete734/cometa/releases/download/v1.6.3/Cometa-macOS-arm64.zip)
+
+- **One entry to the menu.** The redundant **Settings** shortcut is removed from Home; the header keeps **HUD**, **Autopilot** and **Menu**. Settings remains available from the menu (F7) and the HUD link still opens Settings → Video.
+- **No flight or data changes.** Only the Home header layout and its tests changed.
+
+### Inicio más limpio
+
+**Windows 10/11 x64** · [Descargar instalador](https://github.com/josete734/cometa/releases/download/v1.6.3/Cometa-Setup-x64.exe) · [ZIP portátil](https://github.com/josete734/cometa/releases/download/v1.6.3/Cometa-Windows-x64.zip) · **Mac con Apple Silicon** · [Descargar Cometa](https://github.com/josete734/cometa/releases/download/v1.6.3/Cometa-macOS-arm64.zip)
+
+- **Una entrada al menú.** Se quita el atajo redundante **Ajustes** de Inicio; la cabecera conserva **HUD**, **Autopilot** y **Menú**. Ajustes sigue disponible desde el menú (F7) y el enlace HUD sigue abriendo Ajustes → Vídeo.
+- **Sin cambios de vuelo ni de datos.** Solo cambian la cabecera de Inicio y sus pruebas.
 
 ## [1.6.2] — 2026-12-17
 

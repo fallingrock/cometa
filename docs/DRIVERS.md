@@ -4,7 +4,7 @@ Qué drones y enlaces sabe manejar Cometa, en qué estado está cada uno y cómo
 
 [Portada en castellano](../README.es.md) · [English compatibility guide](COMPATIBILITY.md) · [Pruebas simuladas](SITL.md) · [Arquitectura](arquitectura.md)
 
-Las pruebas con equipos reales corresponden a comprobaciones anteriores en tierra. El rediseño de Cometa 1.2.0 se probó en el simulador. En la 1.6.2 siguen pendientes las pruebas con mando físico y pantalla táctil de la Legion Go, incluido el zoom con dos dedos en el mapa, y un p95 con PiP y emisión. Los [ensayos de Autopilot y emisión](grafito-salida.md) no controlan aeronaves ni abren un socket. La publicación consentida solo admite `rtmp://127.0.0.1`; consulta [emisión](EMISION.md).
+Las pruebas con equipos reales corresponden a comprobaciones anteriores en tierra. El rediseño de Cometa 1.2.0 se probó en el simulador. En la 1.6.3 siguen pendientes las pruebas con mando físico y pantalla táctil de la Legion Go, incluido el zoom con dos dedos en el mapa, y un p95 con PiP y emisión. Los [ensayos de Autopilot y emisión](grafito-salida.md) no controlan aeronaves ni abren un socket. La publicación consentida solo admite `rtmp://127.0.0.1`; consulta [emisión](EMISION.md).
 
 ## Estado de un vistazo
 

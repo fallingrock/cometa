@@ -1,6 +1,6 @@
 # Autopilot y emisión de prueba en Cometa
 
-**Vigente en Cometa 1.6.2.** Las tres maniobras, su repetición y el recuento de ejemplo funcionan con el escenario incluido, sin dron, conexión a Internet ni modelos instalados. El formulario de emisión de esta página sigue siendo un ensayo sin socket. La publicación real está en [emisión](EMISION.md): solo `rtmp://127.0.0.1`, y no en vuelo.
+**Vigente en Cometa 1.6.3.** Las tres maniobras, su repetición y el recuento de ejemplo funcionan con el escenario incluido, sin dron, conexión a Internet ni modelos instalados. El formulario de emisión de esta página sigue siendo un ensayo sin socket. La publicación real está en [emisión](EMISION.md): solo `rtmp://127.0.0.1`, y no en vuelo.
 
 ## Probar el seguimiento en un minuto
 
