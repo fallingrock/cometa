@@ -9890,7 +9890,6 @@ pub(crate) mod interaction {
                 &labels,
                 &[
                     "HUD",
-                    "Ajustes",
                     "Autopilot",
                     "Menú",
                     "Conectar dron",
