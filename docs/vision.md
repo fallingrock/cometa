@@ -1,6 +1,6 @@
 # Visión y tienda de modelos
 
-En **Cometa 1.6.1**, pulsa **F2** para abrir Visión. Puedes analizar vídeo, probar el motor con una imagen o clasificar una foto. La detección es experimental y empieza apagada. La instalación incluye ONNX Runtime y las imágenes de ejemplo. Tú eliges qué pesos descargar. Licencias, fichas retiradas y decodificadores están en [modelos](MODELOS.md).
+En **Cometa 1.6.2**, pulsa **F2** para abrir Visión. Puedes analizar vídeo, probar el motor con una imagen o clasificar una foto. La detección es experimental y empieza apagada. La instalación incluye ONNX Runtime y las imágenes de ejemplo. Tú eliges qué pesos descargar. Licencias, fichas retiradas y decodificadores están en [modelos](MODELOS.md).
 
 ## Model store · Quick start
 

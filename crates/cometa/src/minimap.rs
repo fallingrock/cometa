@@ -745,6 +745,7 @@ pub fn settings(app: &mut CometaApp, ui: &mut Ui) {
                         .color(TXT),
                 );
                 if widgets::pill_button(ui, "Copiar coordenadas", Kind::Ghost, true).clicked() {
+                    let _ = crate::clipboard::copy_text(&coords);
                     ui.ctx().copy_text(coords.clone());
                 }
             });

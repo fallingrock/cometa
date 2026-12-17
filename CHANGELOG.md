@@ -1,6 +1,24 @@
 # Changelog
 
-Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.6.1.
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.6.2.
+
+## [1.6.2] — 2026-12-17
+
+### macOS Location prompt and clipboard
+
+[Windows x64 installer](https://github.com/josete734/cometa/releases/download/v1.6.2/Cometa-Setup-x64.exe) · [Windows portable ZIP](https://github.com/josete734/cometa/releases/download/v1.6.2/Cometa-Windows-x64.zip) · [Mac · Apple Silicon](https://github.com/josete734/cometa/releases/download/v1.6.2/Cometa-macOS-arm64.zip)
+
+- **macOS Wi-Fi.** Cometa now requests Location authorization through `CLLocationManager` on launch and before BLE/Wi-Fi connection. Without that explicit request macOS kept the drone SSID hidden (`named=false`), and CoreWLAN rejected `associateToNetwork` with `-3900` (`kCWInvalidParameterErr`). If authorization is still missing, the connection stops with a Location hint before touching the interface. Logs record `corewlan_location_required status=…`.
+- **Copy diagnostics.** F3 Copy and the minimap copy button now write through the native clipboard (`pbcopy` on macOS, `clip` on Windows, `wl-copy`/`xclip` on Linux) as well as egui, because the build omits eframe's clipboard feature. Copy reports success or failure instead of claiming success silently.
+- **Limits.** Still pending: physical Wi-Fi association with a Neo on macOS, RC-N3 native support, Neo 2 and the Windows exe-only update failure on a physical Neo.
+
+### Aviso de Ubicación en macOS y portapapeles
+
+**Windows 10/11 x64** · [Descargar instalador](https://github.com/josete734/cometa/releases/download/v1.6.2/Cometa-Setup-x64.exe) · [ZIP portátil](https://github.com/josete734/cometa/releases/download/v1.6.2/Cometa-Windows-x64.zip) · **Mac con Apple Silicon** · [Descargar Cometa](https://github.com/josete734/cometa/releases/download/v1.6.2/Cometa-macOS-arm64.zip)
+
+- **Wi-Fi en macOS.** Cometa solicita ahora la autorización de Ubicación mediante `CLLocationManager` al arrancar y antes de conectar por BLE/Wi-Fi. Sin esa petición explícita macOS mantenía oculto el SSID del dron (`named=false`) y CoreWLAN rechazaba `associateToNetwork` con `-3900` (`kCWInvalidParameterErr`). Si sigue sin autorización, la conexión se detiene con el aviso de Ubicación antes de tocar la interfaz. El log registra `corewlan_location_required status=…`.
+- **Copiar diagnóstico.** Copiar en F3 y el botón de copiar coordenadas del minimapa escriben ahora en el portapapeles nativo (`pbcopy` en macOS, `clip` en Windows, `wl-copy`/`xclip` en Linux) además de egui, porque la compilación omite la feature de portapapeles de eframe. Copiar informa de éxito o fallo en vez de decir que copió sin hacerlo.
+- **Límites.** Siguen pendientes: asociación Wi-Fi física con un Neo en macOS, soporte nativo del RC-N3, Neo 2 y el fallo de actualización solo-exe en Windows con un Neo físico.
 
 ## [1.6.1] — 2026-12-16
 
