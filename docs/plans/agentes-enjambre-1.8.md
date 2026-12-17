@@ -1,0 +1,44 @@
+# Registro de la campaña de agentes (1.8.0)
+
+17 de diciembre de 2026. Campaña de análisis en bucle con el modelo `opencode/nan/deepseek-v4-flash` (rondas de 5, en solo lectura, con hilos delegados de la sesión T3). Objetivo de José: 3-5 a la vez, en bucle, mínimo 100 agentes. Se lanzaron **110** (22 rondas × 5); **103 completaron** su informe y 7 se interrumpieron por los reinicios del hilo al principio de la campaña (R1: 4; R2: 3).
+
+Los informes completos de cada hilo viven en la sesión; la síntesis consolidada de hallazgos está en [auditoria-enjambre-1.8.md](auditoria-enjambre-1.8.md). Lo aplicado en la 1.8.0 está en ese mismo anexo (§1).
+
+| Ronda | Agentes (títulos) | Completados |
+|---|---|---|
+| 1 | Panel web: análisis y diseño · Autopilot plan rev. 7 vs código · Core: media/vuelos/avistamientos · Release/CI/docs/i18n checklist · Revisión hostil planes + diff BETA | 1/5 |
+| 2 | R2 Panel web seguridad+galería · R2 Autopilot rev. 8 · R2 Core carpeta de vuelos/APIs media · R2 Revisión hostil · R2 Drivers guardas/sticks/failsafes | 2/5 |
+| 3 | R3 Web JS runtime · R3 CRSF · R3 MAVLink · R3 Neo sticks · R3 Grabación/clips y galería | 5/5 |
+| 4 | R4 Core sightings/encounters · R4 Core replay/flight · R4 Core enaire/traffic/weather · R4 Cometa UI i18n/a11y · R4 Release docs 1.8 | 5/5 |
+| 5 | R5 Core demo_sim · R5 Core mission_plan · R5 Core detect/vision · R5 Core mp4_reader · R5 Cometa banco/field | 5/5 |
+| 6 | R6 Core settings/cred · R6 Core llm/voice · R6 Core emit · R6 Core update · R6 Cometa menu/ajustes | 5/5 |
+| 7 | R7 Web panel live snapshot · R7 Web media catalog review · R7 Web UI a11y/responsive · R7 Tests versión/menú · R7 Drivers tests Fase 0 | 5/5 |
+| 8 | R8 Betaflight driver · R8 Cometa HUD/minimap · R8 Cometa player · R8 Cometa record/capture · R8 Core telemetry/decode | 5/5 |
+| 9 | R9 Core swudp/wifi · R9 Core atlas · R9 Cometa map_studio · R9 Cometa missions_ui/report · R9 Core transfer/sensor/batteries | 5/5 |
+| 10 | R10 Cometa stream/chat · R10 Cometa models/lab · R10 Cometa controller · R10 Cometa recovery/instance · R10 Cometa format/cockpit | 5/5 |
+| 11 | R11 Core logbuf/sync · R11 Core position/ports/ble · R11 Cometa atlas_ui · R11 Core driver/runtime · R11 Cometa app.rs riesgos | 5/5 |
+| 12 | R12 Core lib/API/docs · R12 Core atlas/gpu · R12 Cometa widgets/theme · R12 Cometa i18n TSV · R12 Site/docs links | 5/5 |
+| 13 | R13 Revisión diff Rust 1.8 · R13 Revisión UI web 1.8 · R13 Revisión docs 1.8 · R13 Panics/unwraps core · R13 Panics/unwraps cometa | 5/5 |
+| 14 | R14 Cometa pad_nav/wizard · R14 Cometa menu/ · R14 Core detect decoders · R14 Core demo_* · R14 Cometa voice.rs | 5/5 |
+| 15 | R15 Core demo_guide · R15 Cometa layout/brand · R15 Cometa app/ · R15 Core video · R15 Cometa cli/main | 5/5 |
+| 16 | R16 Workflows CI/release · R16 Scripts verificación · R16 Neo sesión/telemetría · R16 Menu instruments/ajustes · R16 Core atlas submodules | 5/5 |
+| 17 | R17 Core forest · R17 Cometa studio/autopilot UI · R17 Seguridad secretos/logs · R17 i18n literales sueltos · R17 Docs enlaces/índice | 5/5 |
+| 18 | R18 Tests ignorados/riesgo · R18 Docs COMPATIBILITY/DRIVERS · R18 Core bench/failsafe · R18 Cometa flujos de confirmación · R18 Core settings/red | 5/5 |
+| 19 | R19 Revisión plan rev. 8 · R19 Producto panel 1.8 · R19 Verificación independiente tests · R19 Seguridad rutas nuevas · R19 Verify.sh/gates 1.8 | 5/5 |
+| 20 | R20 Verificación cargo completa · R20 Auditoría anexo enjambre · R20 Diff completo revisión · R20 Revisión final web_panel · R20 Checklist final 1.8.0 | 5/5 |
+| 21 | R21 Verificación final 1.8 · R21 Revisión final panel 7 puntos · R21 Revisión plan rev. 8 final · R21 Seguridad final panel · R21 Coherencia READMEs | 5/5 |
+| 22 | R22 Verificación final cargo · R22 Revisión final data/http · R22 Coherencia READMEs final · R22 CHANGELOG final · R22 Planes finales | 5/5 |
+
+**Totales:** 110 lanzados · 103 completados · 7 interrumpidos (R1 y R2, por reinicio del hilo).
+
+## Qué produjo la campaña
+
+- **Plan de autopilot:** revisión contra el código real → rev. 8 ([plan definitivo](2026-12-17-autopilot-plan-definitivo.md), §13): enum canónico sin auto-reanudación, lo ya hecho sale de la fase 0 (`MANUAL_CONTROL`, filtro sysid), Betaflight MSP legible vs checklist de máscara, fallos reales de CRSF/Neo/MAVLink/Betaflight como P0/P1 de fase 0, matriz de fallos, caja negra JSONL, criterios verificables sin hardware y alcance realista de 1.8.0.
+- **Panel web 1.8.0:** implementados los 7 puntos del [plan del panel](2026-12-17-panel-web-galeria.md); corregidos los hallazgos de las rondas 3, 7, 13, 19, 20 y 21 (seguridad de medios, symlinks, comparación en tiempo constante, contención del CSV, estado de sesión, carreras de render, accesibilidad, textos y versión).
+- **Auditoría de todo el repo:** más de 80 hallazgos documentados en [auditoria-enjambre-1.8.md](auditoria-enjambre-1.8.md) §2 y §2 bis (core, drivers, app, grabación, mapas, red, actualización, CI, docs) con su prioridad y archivo:línea; los aplicados en 1.8.0 están en §1.
+
+## Límites de la campaña
+
+- Todo fue análisis estático en solo lectura salvo los tests que ejecutaron R19, R20 y R21/22 (`cargo test/clippy/fmt`, `verify_release.py`, `test_verify_release.py`).
+- Los agentes no usan hardware, red externa ni tailnet; nada de lo hallado se validó en vuelo real.
+- Los 7 agentes interrumpidos no dejaron informe; sus áreas quedaron cubiertas en rondas posteriores (panel web y autopilot en R7/R19/R21; drivers y core en R8–R16).
