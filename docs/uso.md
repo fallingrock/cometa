@@ -1,6 +1,6 @@
 # Guía de uso de la interfaz
 
-Esta guía describe [Cometa 1.7.1](grafito.md). Las capturas proceden de la aplicación compilada. La [guía de campo](field-preview.md#guía-de-campo) incluye ejercicios para practicar sin dron. Consulta también el [registro](LOGS.md), los [modelos](MODELOS.md), el [ADS-B](ADSB.md), [ENAIRE](ENAIRE.md), la [emisión](EMISION.md) y el [panel web local](PANEL-WEB.md).
+Esta guía describe [Cometa 1.8.0](grafito.md). Las capturas proceden de la aplicación compilada. La [guía de campo](field-preview.md#guía-de-campo) incluye ejercicios para practicar sin dron. Consulta también el [registro](LOGS.md), los [modelos](MODELOS.md), el [ADS-B](ADSB.md), [ENAIRE](ENAIRE.md), la [emisión](EMISION.md) y el [panel web local](PANEL-WEB.md).
 
 En algunos teclados de Mac hay que mantener pulsada **Fn** al usar las teclas de función. Cometa usa el idioma del sistema al arrancar. Si no está disponible, se abre en inglés. Puedes guardar otro idioma en **F7 → Sistema → Idioma** o al pie del menú **M**. Elige **Sistema** para volver a usar el idioma del dispositivo.
 
@@ -225,7 +225,7 @@ En **F7 → Sistema → Actualizaciones**, pulsa **Buscar**. **Buscar al arranca
 
 **Acerca de** muestra versión y entorno, y ofrece **COPIAR DIAGNÓSTICO**, **CARPETA DE DATOS**, las novedades de cada versión y las licencias, todo sin conexión.
 
-**Panel web local** está apagado por defecto. Al activarlo en **F7 → Sistema → Panel web local**, Cometa escucha en `127.0.0.1:8090` (puerto configurable) y permite consultar el historial, el vuelo, el reproductor, las gráficas y el mapa desde un navegador. Es **solo lectura**: no vuela, no graba ni cambia ajustes y no escribe en la carpeta de vuelos. El alcance **Red local** o **Tailscale** es opt-in y pide un código de 6 dígitos o el QR para emparejar cada dispositivo; los emparejados se pueden revocar en la misma pantalla y la sesión caduca a los 30 días. Sin nube ni cuentas en la 1.7.1. La interfaz web está en español. [Guía del panel web](PANEL-WEB.md).
+**Panel web local** está apagado por defecto. Al activarlo en **F7 → Sistema → Panel web local**, Cometa escucha en `127.0.0.1:8090` (puerto configurable) y permite consultar el historial (con el mapa de todos los recorridos), el vuelo (reproductor, gráficas, comparador de dos misiones y archivos), la **galería** de vídeos, fotos y avistamientos, y la **cabina en vivo** de solo lectura desde un navegador. Es **solo lectura**: no vuela, no graba ni cambia ajustes y no escribe en la carpeta de vuelos. El alcance **Red local** o **Tailscale** es opt-in y pide un código de 6 dígitos o el QR para emparejar cada dispositivo; los emparejados se pueden revocar en la misma pantalla y la sesión caduca a los 30 días. Sin nube ni cuentas en la 1.8.0. La interfaz web está en español. [Guía del panel web](PANEL-WEB.md).
 
 ### Ensayos de Autopilot y emisión
 

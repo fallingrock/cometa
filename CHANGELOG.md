@@ -1,6 +1,32 @@
 # Changelog
 
-Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.7.1.
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.8.0.
+
+## [1.8.0] — 2026-12-17
+
+### Web panel gallery and live cabin
+
+[Windows x64 installer](https://github.com/josete734/cometa/releases/download/v1.8.0/Cometa-Setup-x64.exe) · [Windows portable ZIP](https://github.com/josete734/cometa/releases/download/v1.8.0/Cometa-Windows-x64.zip) · [Mac · Apple Silicon](https://github.com/josete734/cometa/releases/download/v1.8.0/Cometa-macOS-arm64.zip)
+
+- **Gallery, read-only.** The local web panel adds a **Galería** section with three shelves: mission videos (clean/HUD with the range player), photos (`foto-*.png`) and sighting trios (`NNN.png`, mini and JSON). Dark detail card with metadata and a link to its flight, 7 days / 30 days / All filter and the same pairing. `GET /api/media` builds the catalog inside the flights folder; every photo and sighting image is served through a canonical containment check and nothing is written to the folder.
+- **History and flight like the final mockup.** The History map draws every flight's route (not only the last), the selected one in blue (`#2aa7ff`); the sidebar keeps Historial, Vuelo and Galería. The Flight view lists a pending MP4 row ("no generado · se genera en la app") when the mission has no video. On a phone there are two bottom tabs (Historial, Vuelo), a drawer with search, sources and Galería, and a filter sheet for range and source.
+- **Compare two flights.** The flight charts overlay altitude and battery of a second mission on the same scale and shared cursor.
+- **Live cabin card (read-only).** History shows battery, link, wind and ENAIRE while the app is open, from `GET /api/live`. No sticks, no arm, no SAFE: the browser stays read-only.
+- **Autopilot BETA tag.** The Autopilot Mission page shows a small BETA chip next to its title. It does not enable real flight: automatic flight stays closed.
+- **Grafito kit in the panel.** Cards and chips keep `#101317` with border `#2B3038`/trim `#414851`, buttons and inputs use `#1D2025`, radii 4/7/8/10/14, terrain surface with 1 px dots at 17 px, footer `Cometa 1.8.0 · Grafito 1.0`.
+- **New sighting JSON compatibility.** `Sighting.model` is optional when reading old sighting files, so the gallery and mission journal keep showing sightings saved before multi-detection.
+
+### El panel web añade galería y cabina en vivo
+
+**Windows 10/11 x64** · [Descargar instalador](https://github.com/josete734/cometa/releases/download/v1.8.0/Cometa-Setup-x64.exe) · [ZIP portátil](https://github.com/josete734/cometa/releases/download/v1.8.0/Cometa-Windows-x64.zip) · **Mac con Apple Silicon** · [Descargar Cometa](https://github.com/josete734/cometa/releases/download/v1.8.0/Cometa-macOS-arm64.zip)
+
+- **Galería, solo lectura.** El panel web local añade una sección **Galería** con tres estantes: vídeos de misión (limpio/HUD con el reproductor por rangos), fotos (`foto-*.png`) y tríos de avistamiento (`NNN.png`, miniatura y JSON). Ficha oscura con metadatos y enlace a su vuelo, filtros 7 días / 30 días / Todo y el mismo emparejamiento. `GET /api/media` construye el catálogo dentro de la carpeta de vuelos; cada imagen de foto y avistamiento sale por una comprobación canónica de contención y no se escribe nada en la carpeta.
+- **Historial y vuelo como el mockup final.** El mapa del Historial pinta los recorridos de todos los vuelos (no solo el último), el elegido en azul (`#2aa7ff`); el lateral queda en Historial, Vuelo y Galería. El Vuelo lista la fila MP4 pendiente («no generado · se genera en la app») cuando la misión no tiene vídeo. En el teléfono hay dos pestañas abajo (Historial, Vuelo), un cajón con búsqueda, fuentes y Galería, y una hoja de filtros de rango y fuente.
+- **Comparar dos vuelos.** Las gráficas del vuelo superponen altitud y batería de una segunda misión sobre la misma escala y con cursor común.
+- **Cabina en vivo (solo lectura).** El Historial muestra batería, enlace, viento y ENAIRE mientras la app está abierta, desde `GET /api/live`. Sin sticks, sin armado y sin SEGURO: el navegador sigue siendo de solo lectura.
+- **Etiqueta BETA del Autopilot.** La página Misión de Autopilot muestra un chip BETA junto al título. No habilita el vuelo real: el vuelo automático sigue cerrado.
+- **Kit Grafito en el panel.** Tarjetas y chips con `#101317` y borde `#2B3038`/`#414851`, botones y campos con `#1D2025`, radios 4/7/8/10/14, superficie de mapa con puntos de 1 px a 17 px, pie `Cometa 1.8.0 · Grafito 1.0`.
+- **Compatibilidad del JSON de avistamientos.** `Sighting.model` es opcional al leer avistamientos antiguos, así que la galería y el diario siguen mostrando avistamientos guardados antes de la multi-detección.
 
 ## [1.7.1] — 2026-12-17
 
