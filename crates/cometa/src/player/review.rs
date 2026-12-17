@@ -13,7 +13,7 @@ const EPS: f64 = 0.000_001;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum Cause {
+pub(crate) enum Cause {
     NoVideo,
     NoTelemetry,
     StaleTelemetry,
@@ -32,7 +32,7 @@ impl Cause {
 }
 
 #[derive(Clone, Copy, Debug, Serialize)]
-pub(super) struct Event {
+pub(crate) struct Event {
     pub kind: Cause,
     pub start_s: f64,
     pub end_s: f64,
@@ -69,7 +69,7 @@ pub(crate) struct Review {
     pub peak_age_ms: Option<f64>,
     pub dropped_pairs: Option<u64>,
     pub events_truncated: bool,
-    pub(super) events: Vec<Event>,
+    pub(crate) events: Vec<Event>,
     #[serde(skip)]
     by_kind: [Vec<usize>; 4],
 }
@@ -231,6 +231,10 @@ impl Review {
             r.by_kind[event.kind as usize].push(index);
         }
         r
+    }
+
+    pub(crate) fn events(&self) -> &[Event] {
+        &self.events
     }
 
     pub(super) fn has_video_gap(&self) -> bool {

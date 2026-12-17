@@ -549,7 +549,7 @@ pub fn paint_cabin_chip(ui: &mut Ui, status: &CabinStatus) -> Rect {
         + age_g.as_ref().map(|g| g.size().y + 2.).unwrap_or(0.)
         + note_g.size().y
         + 4.;
-    let height = (text_h + 12.).clamp(44., 78.);
+    let height = (text_h + 12.).max(44.);
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
     let painter = ui.painter_at(rect);
     painter.rect(

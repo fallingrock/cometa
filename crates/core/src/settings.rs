@@ -129,6 +129,39 @@ pub struct Settings {
     pub voice_enabled: bool,
     /// Ruta opcional del modelo whisper. Vacía: la ruta por defecto bajo los datos.
     pub whisper_model: String,
+    /// Panel web local de solo lectura. Apagado por defecto.
+    pub web_panel_enabled: bool,
+    /// Interfaz de escucha del panel: loopback, LAN o Tailscale.
+    pub web_panel_scope: WebPanelScope,
+    /// Puerto del panel web local.
+    pub web_panel_port: u16,
+}
+
+/// Alcance de escucha del panel web local.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WebPanelScope {
+    #[default]
+    Local,
+    Lan,
+    Tailscale,
+}
+
+impl WebPanelScope {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Local => "local",
+            Self::Lan => "lan",
+            Self::Tailscale => "tailscale",
+        }
+    }
+    pub fn from_code(s: &str) -> Self {
+        match s.trim() {
+            "lan" => Self::Lan,
+            "tailscale" => Self::Tailscale,
+            _ => Self::Local,
+        }
+    }
 }
 
 /// Fuente de mando elegida por el piloto. Nunca se cambia sola en vuelo.
@@ -275,6 +308,9 @@ impl Default for Settings {
             reduced_motion: false,
             voice_enabled: false,
             whisper_model: String::new(),
+            web_panel_enabled: false,
+            web_panel_scope: WebPanelScope::Local,
+            web_panel_port: 8090,
         }
     }
 }
@@ -579,6 +615,18 @@ impl Settings {
                 .and_then(|x| x.as_str())
                 .unwrap_or_default(),
         );
+        data.web_panel_enabled = getb("web_panel_enabled", false);
+        data.web_panel_scope = WebPanelScope::from_code(
+            obj.get("web_panel_scope")
+                .and_then(|x| x.as_str())
+                .unwrap_or("local"),
+        );
+        data.web_panel_port = obj
+            .get("web_panel_port")
+            .and_then(|x| x.as_u64())
+            .and_then(|v| u16::try_from(v).ok())
+            .filter(|v| (1024..=65535).contains(v))
+            .unwrap_or(8090);
         data
     }
 
@@ -974,6 +1022,28 @@ mod tests {
         s.save(&p).unwrap();
         assert!(Settings::load(&p).reduced_motion);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn web_panel_is_off_by_default_and_roundtrips() {
+        let fresh = Settings::default();
+        assert!(!fresh.web_panel_enabled);
+        assert_eq!(fresh.web_panel_scope, WebPanelScope::Local);
+        assert_eq!(fresh.web_panel_port, 8090);
+        let path =
+            std::env::temp_dir().join(format!("cometa-web-settings-{}.json", std::process::id()));
+        let saved = Settings {
+            web_panel_enabled: true,
+            web_panel_scope: WebPanelScope::Tailscale,
+            web_panel_port: 9123,
+            ..Default::default()
+        };
+        saved.save(&path).unwrap();
+        let loaded = Settings::load(&path);
+        let _ = std::fs::remove_file(&path);
+        assert!(loaded.web_panel_enabled);
+        assert_eq!(loaded.web_panel_scope, WebPanelScope::Tailscale);
+        assert_eq!(loaded.web_panel_port, 9123);
     }
 
     #[test]

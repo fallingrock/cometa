@@ -1,6 +1,6 @@
 # Guía de la interfaz de Cometa
 
-Cometa 1.6.3 utiliza el sistema de diseño Grafito 1.0. Esta guía describe los recorridos comprobados con el simulador y archivos locales.
+Cometa 1.7.0 utiliza el sistema de diseño Grafito 1.0. Esta guía describe los recorridos comprobados con el simulador y archivos locales.
 
 [Guía de uso](uso.md) · [English guide](en/use.md) · [Menú y conexión](grafito-menu.md) · [Misiones y mapas](grafito-mapas.md) · [Autopilot y emisión](grafito-salida.md) · [Recursos y licencias](../crates/cometa/assets/grafito/README.md)
 

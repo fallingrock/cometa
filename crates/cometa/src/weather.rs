@@ -8,7 +8,7 @@ use cometa_core::weather::{
     self, WeatherAssessment, WeatherConfig, WeatherData, WeatherState, ATTRIBUTION, LIMIT_MEAN_MS,
     WARN_GUST_MS, WARN_MEAN_MS,
 };
-use egui::{RichText, Ui};
+use egui::{Color32, RichText, Ui};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -541,6 +541,31 @@ pub fn settings(app: &mut CometaApp, ui: &mut Ui) {
 }
 
 /// Two compact lines in the flight rail. Off means no extra clutter.
+/// Alto exacto de las dos líneas del raíl, para reservarlo antes de pintar.
+pub fn rail_height(app: &CometaApp, ui: &Ui) -> f32 {
+    if app.demo.is_none() && !app.settings.weather_enabled {
+        return 0.0;
+    }
+    let line = ui
+        .painter()
+        .layout_no_wrap("Ag".into(), mono(FONT_LABEL), MUT)
+        .size()
+        .y;
+    SPACE_1 + line * 2.0
+}
+
+fn rail_line(ui: &mut Ui, text: String, color: Color32) {
+    ui.add(
+        egui::Label::new(
+            RichText::new(text.clone())
+                .font(mono(FONT_LABEL))
+                .color(color),
+        )
+        .truncate(),
+    )
+    .on_hover_text(text);
+}
+
 pub fn rail(app: &CometaApp, ui: &mut Ui) {
     let demo = app.demo.is_some();
     if !demo && !app.settings.weather_enabled {
@@ -567,41 +592,37 @@ pub fn rail(app: &CometaApp, ui: &mut Ui) {
             } else {
                 tone
             };
-            ui.label(
-                RichText::new(format!(
-                    "{} · {:.1} m/s",
-                    t("Viento 10 m"),
-                    d.icon.wind_10m.speed_ms
-                ))
-                .font(mono(FONT_LABEL))
-                .color(color),
+            rail_line(
+                ui,
+                format!("{} · {:.1} m/s", t("Viento 10 m"), d.icon.wind_10m.speed_ms),
+                color,
             );
-            ui.label(
-                RichText::new(format!(
+            rail_line(
+                ui,
+                format!(
                     "{} {:.1} · {:.0}° · {}",
                     t("Racha"),
                     assess.gust_ms,
                     d.icon.wind_10m.direction_deg.unwrap_or(0.),
                     state_label(state)
-                ))
-                .font(mono(FONT_LABEL))
-                .color(MUT),
+                ),
+                MUT,
             );
         }
         None => {
-            ui.label(
-                RichText::new(format!("{} · {}", t("Meteorología"), state_label(state)))
-                    .font(mono(FONT_LABEL))
-                    .color(tone),
+            rail_line(
+                ui,
+                format!("{} · {}", t("Meteorología"), state_label(state)),
+                tone,
             );
-            ui.label(
-                RichText::new(if state == WeatherState::Loading {
+            rail_line(
+                ui,
+                if state == WeatherState::Loading {
                     "—".to_string()
                 } else {
                     t("Tiempo sin datos").to_string()
-                })
-                .font(mono(FONT_LABEL))
-                .color(MUT),
+                },
+                MUT,
             );
         }
     }

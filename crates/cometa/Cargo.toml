@@ -28,6 +28,7 @@ ab_glyph.workspace = true
 tokio.workspace = true
 futures = "0.3"
 ai = "0.11"
+qrcode.workspace = true
 cpal = { version = "0.18.2", optional = true }
 
 [target.'cfg(windows)'.dependencies]

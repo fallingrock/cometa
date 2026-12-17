@@ -1071,6 +1071,11 @@ const SETTINGS: &[SettingsGroup] = &[
     ),
     (
         SettingsPage::System,
+        "panel web local navegador historial movil tableta red local tailscale solo lectura panel web local browser history mobile tablet read only",
+        |app, ui| crate::web_panel::settings(app, ui),
+    ),
+    (
+        SettingsPage::System,
         "actualizar actualización actualizaciones versión nueva release github descargar instalar reiniciar sistema update version download install restart system",
         settings_update,
     ),

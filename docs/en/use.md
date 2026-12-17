@@ -4,7 +4,7 @@
 
 Cometa follows your system language at startup and uses English if that language is unavailable. To save a different language, open **F7 → System → Language** or use the selector at the bottom of the **M** menu. Choose **System** to follow your device again.
 
-This guide covers Cometa 1.6.3. The startup and settings screenshots show the Spanish interface. The [field guide](../field-preview.md) covers the viewer and cockpit views, the model store, offline maps and the minimap. See also [logs](../LOGS.md), [models](../MODELOS.md), [ADS-B](../ADSB.md), [ENAIRE](../ENAIRE.md) and [broadcast](../EMISION.md).
+This guide covers Cometa 1.7.0. The startup and settings screenshots show the Spanish interface. The [field guide](../field-preview.md) covers the viewer and cockpit views, the model store, offline maps and the minimap. See also [logs](../LOGS.md), [models](../MODELOS.md), [ADS-B](../ADSB.md), [ENAIRE](../ENAIRE.md), [broadcast](../EMISION.md) and the [local web panel](../PANEL-WEB.md).
 
 ## Flight deck
 
@@ -14,7 +14,7 @@ This guide covers Cometa 1.6.3. The startup and settings screenshots show the Sp
 
 Select the source to inspect the connection or the clock to open the log. **Autopilot** opens an offline exercise and shows observation status when equipment is connected. The right side shows telemetry age, battery and the menu. Select the Cometa name to leave the simulator. With an active link the same control opens Connection and keeps the link open.
 
-The **Flight** and **Camera** rails flank the camera feed. Flight mode is on the left. The landing controls stay in place when a message in that rail needs scrolling. Flight alerts remain visible above the menu.
+The **Flight** and **Camera** rails flank the camera feed. Flight mode is on the left. The rail adapts to the available height: it shrinks buttons and hides weather in small windows, with no scrolling or covered controls. The control source is shown on the ground only (it is locked in flight), and the two landing buttons appear in flight, pinned to the bottom. Flight alerts remain visible above the menu.
 
 **Blocky or frozen video.** A console message such as `Could not find ref with POC` means the HEVC decoder is missing a reference picture. Cometa requests a new keyframe and skips damaged pictures while recovering. Wait for a stable, moving feed before takeoff. Press **K** to request another keyframe. If the problem recurs, use **F3 → Enviar** (or **Copy** / **Save**): all three share the same redacted package (summary plus technical log in English). **Enviar** shows a preview first and opens a GitHub issue that you submit yourself.
 
@@ -146,6 +146,16 @@ In the demo, **GUIDE** marks scene annotations while detection is off. [Compare 
 ## Assistant
 
 **Assistant** (F6) separates Ollama on this computer from external services. Choosing an external provider and sending a question shares session context, including approximate location and recent sightings, with that provider. The assistant can answer questions about the session. It has no flight controls.
+
+## Local web panel
+
+The local web panel is **off by default**. Turning it on under **F7 → System → Local web panel** starts a read-only HTTP server on `127.0.0.1:8090` (configurable port). It shows the mission history, flight detail, player, charts and map. It never flies, records, changes drone settings or writes to the flights folder.
+
+- **Scopes.** *This computer only* (loopback, no code), *Local network* (any device on the LAN with the 6-digit pairing code or QR) and *Tailscale* (Tailscale interface only). LAN and Tailscale are explicit opt-ins; the router opens no ports.
+- **Pairing and sessions.** The code is regenerated when the panel restarts. Paired devices can be revoked from the same settings screen. The session cookie is `HttpOnly; SameSite=Strict` and lasts 30 days; only a SHA-256 hash is stored in `panel_devices.json`.
+- **Limits in 1.7.0.** No cloud, accounts or SaaS sync. The web interface is in Spanish. Plain HTTP on the local network (use Tailscale for untrusted networks). PDF and GeoJSON downloads require those files to already exist in the mission; the panel does not generate them. Video playback needs `clean.mp4` or `hud.mp4` in the mission.
+
+See the [Spanish guide](../PANEL-WEB.md) for the full activation, security and scope details.
 
 ## Troubleshooting
 

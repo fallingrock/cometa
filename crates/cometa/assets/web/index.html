@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Cometa · Panel local</title>
+  <link rel="preload" href="/fonts/Inter-Regular.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <div id="login" class="login hidden" role="dialog" aria-modal="true" aria-labelledby="login-title">
+    <form id="login-form" class="login-card" autocomplete="off">
+      <div class="brand"><span class="mark" aria-hidden="true"></span><span>Cometa</span><span class="brand-sub">panel local</span></div>
+      <h1 id="login-title">Emparejar este dispositivo</h1>
+      <p>Escribe el código de 6 dígitos que aparece en <strong>Ajustes → Sistema → Panel web local</strong>.</p>
+      <label for="pair-code">Código de emparejamiento</label>
+      <input id="pair-code" name="code" inputmode="numeric" pattern="[0-9 ]*" maxlength="7" autocomplete="one-time-code" placeholder="000 000" required>
+      <button type="submit" class="btn primary">Entrar</button>
+      <p id="login-error" class="error" role="alert"></p>
+      <p class="fine">Solo lectura. La sesión caduca a los 30 días o al revocarla desde Cometa.</p>
+    </form>
+  </div>
+  <div id="app" class="app hidden">
+    <aside class="side" aria-label="Navegación del panel">
+      <div class="brand"><span class="mark" aria-hidden="true"></span><span>Cometa</span><span class="brand-sub">panel local</span></div>
+      <div class="device-card" id="device-card"></div>
+      <div class="search"><input id="search" type="search" placeholder="Buscar misión…" aria-label="Buscar misión"></div>
+      <nav class="nav" aria-label="Secciones">
+        <div class="nav-group">Misiones</div>
+        <a href="#/" data-nav="history" class="nav-link"><span class="ico" aria-hidden="true">≡</span>Historial</a>
+        <a href="#/mapa" data-nav="map" class="nav-link"><span class="ico" aria-hidden="true">◫</span>Mapa</a>
+        <a href="#/reproductor" data-nav="player" class="nav-link"><span class="ico" aria-hidden="true">▷</span>Reproductor</a>
+        <a href="#/graficas" data-nav="charts" class="nav-link"><span class="ico" aria-hidden="true">∿</span>Gráficas</a>
+      </nav>
+      <div class="sources" id="sources"></div>
+      <div class="side-foot">
+        <div class="session" id="session-card"></div>
+        <div class="version">Cometa 1.7.0 · Grafito 1.0</div>
+      </div>
+    </aside>
+    <main class="main">
+      <header class="top" id="top"></header>
+      <div id="view" class="view" tabindex="-1"></div>
+    </main>
+    <nav class="mobile-nav" aria-label="Secciones">
+      <a href="#/" data-nav="history">Historial</a>
+      <a href="#/mapa" data-nav="map">Mapa</a>
+      <a href="#/reproductor" data-nav="player">Reproductor</a>
+      <a href="#/graficas" data-nav="charts">Gráficas</a>
+    </nav>
+  </div>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  <script src="/app.js" defer></script>
+</body>
+</html>

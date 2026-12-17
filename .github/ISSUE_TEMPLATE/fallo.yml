@@ -11,7 +11,7 @@ body:
     attributes:
       label: Version
       description: Open F7 → System → About. If the app won't open, give the version from the download page.
-      placeholder: "1.6.3"
+      placeholder: "1.7.0"
     validations:
       required: true
   - type: dropdown
@@ -62,7 +62,7 @@ body:
     id: diagnostico
     attributes:
       label: Diagnostics
-      description: Use F3 → Enviar in 1.6.3 or later to preview the redacted package and open this form prefilled. Logs are technical and in English. Remove private details and keep raw logs private.
+      description: Use F3 → Enviar in 1.7.0 or later to preview the redacted package and open this form prefilled. Logs are technical and in English. Remove private details and keep raw logs private.
       render: text
     validations:
       required: true
