@@ -1,6 +1,6 @@
 # Guía de uso de la interfaz
 
-Esta guía describe [Cometa 1.6.3](grafito.md). Las capturas proceden de la aplicación compilada. La [guía de campo](field-preview.md#guía-de-campo) incluye ejercicios para practicar sin dron. Consulta también el [registro](LOGS.md), los [modelos](MODELOS.md), el [ADS-B](ADSB.md), [ENAIRE](ENAIRE.md) y la [emisión](EMISION.md).
+Esta guía describe [Cometa 1.7.0](grafito.md). Las capturas proceden de la aplicación compilada. La [guía de campo](field-preview.md#guía-de-campo) incluye ejercicios para practicar sin dron. Consulta también el [registro](LOGS.md), los [modelos](MODELOS.md), el [ADS-B](ADSB.md), [ENAIRE](ENAIRE.md), la [emisión](EMISION.md) y el [panel web local](PANEL-WEB.md).
 
 En algunos teclados de Mac hay que mantener pulsada **Fn** al usar las teclas de función. Cometa usa el idioma del sistema al arrancar. Si no está disponible, se abre en inglés. Puedes guardar otro idioma en **F7 → Sistema → Idioma** o al pie del menú **M**. Elige **Sistema** para volver a usar el idioma del dispositivo.
 
@@ -38,7 +38,7 @@ En el enlace Wi-Fi verás estos controles de arriba abajo.
 | **ATERRIZAR** (B · L) | Descenso con el acelerador al mínimo. |
 | **ATERRIZAR YA** (MANTENER 1 s) | Aterrizaje forzado. Solo está activo con los motores en marcha. |
 
-Con poco espacio se ocultan algunos subtítulos. Si un mensaje de prevuelo ocupa varias líneas, desplaza la parte superior del raíl. Los dos botones de aterrizaje permanecen fijos abajo.
+El raíl reparte las alturas según el espacio disponible: reduce botones y oculta el tiempo en ventanas pequeñas, sin scroll ni controles tapados. La fuente de control solo se muestra en tierra (en vuelo está bloqueada) y los dos botones de aterrizaje aparecen en vuelo, fijos abajo.
 
 **DESPEGAR** comprueba el seguro, los mandos en neutro, la telemetría reciente, la batería y la calidad del enlace. Si falta el punto de retorno o el GPS es insuficiente, Cometa pide confirmación en pantalla en cada intento. Sin posición fiable no cuentes con el regreso automático ni con la geocerca de distancia.
 
@@ -193,7 +193,7 @@ Muestra «Mando conectado · <nombre del mando>» o «Sin mando», la lista de m
 | **Atajos** | Teclado, cruceta y controles de sesión para salir o abrir la carpeta de registros |
 | **Autopilot** | Misión, Voz y lenguaje, Visión y seguimiento, Memoria y Límites de la simulación |
 | **Emisión** | Ensayo RTMPS o RTMP con servidor y clave ficticios |
-| **Sistema** | Actualizaciones, Acerca de, diagnóstico, novedades y licencias |
+| **Sistema** | Panel web local, actualizaciones, Acerca de, diagnóstico, novedades y licencias |
 
 Valores por defecto de **Seguridad** (los rangos son los que admite el menú):
 
@@ -224,6 +224,8 @@ En **F7 → Sistema → Actualizaciones**, pulsa **Buscar**. **Buscar al arranca
 - **Mac** · La [actualización es manual](macos.md#instalación-en-mac). Cierra Cometa, descomprime el ZIP de la nueva versión y sustituye `Cometa.app` en la misma carpeta.
 
 **Acerca de** muestra versión y entorno, y ofrece **COPIAR DIAGNÓSTICO**, **CARPETA DE DATOS**, las novedades de cada versión y las licencias, todo sin conexión.
+
+**Panel web local** está apagado por defecto. Al activarlo en **F7 → Sistema → Panel web local**, Cometa escucha en `127.0.0.1:8090` (puerto configurable) y permite consultar el historial, el vuelo, el reproductor, las gráficas y el mapa desde un navegador. Es **solo lectura**: no vuela, no graba ni cambia ajustes y no escribe en la carpeta de vuelos. El alcance **Red local** o **Tailscale** es opt-in y pide un código de 6 dígitos o el QR para emparejar cada dispositivo; los emparejados se pueden revocar en la misma pantalla y la sesión caduca a los 30 días. Sin nube ni cuentas en la 1.7.0. La interfaz web está en español. [Guía del panel web](PANEL-WEB.md).
 
 ### Ensayos de Autopilot y emisión
 

@@ -334,6 +334,8 @@ pub struct CometaApp {
     pub chat: crate::chat::ChatState,
     /// Voz local F12. El audio no sale de este estado en RAM.
     pub voice: crate::voice::VoiceUi,
+    /// Panel web local de solo lectura (HTTP en loopback/LAN/tailnet).
+    pub web_panel: crate::web_panel::WebPanel,
     /// ASISTENTE (AJUSTES): modelos disponibles del proveedor, listados por
     /// GET /models en un hilo (refresco async, sin bloquear el frame).
     pub llm_models: crate::menu::LlmModelsState,
@@ -676,6 +678,7 @@ impl CometaApp {
             detect_frame: Arc::new(Mutex::new(None)),
             chat: crate::chat::ChatState::default(),
             voice: crate::voice::VoiceUi::default(),
+            web_panel: crate::web_panel::WebPanel::default(),
             llm_models: crate::menu::LlmModelsState::default(),
             updater: {
                 let u = cometa_core::update::Updater::default();
@@ -927,6 +930,7 @@ impl CometaApp {
                     .any(|e| matches!(e, egui::Event::WindowFocused(false)))
         });
         self.sync_modal(ctx);
+        self.web_panel.sync(&self.settings);
         // En la Legion, asegurar pantalla completa en el primer tick: el builder a
         // veces llega a Windows como ventana normal (recuerdo del estado anterior).
         if self.fullscreen && !self.fullscreen_applied {
@@ -5405,17 +5409,18 @@ impl CometaApp {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn draw_flight_actions(
         &mut self,
         ui: &mut Ui,
-        compact: bool,
-        h_arm: f32,
-        h_take: f32,
-        h_rth: f32,
+        plan: &RailPlan,
         block: Option<String>,
+        rechazo: Option<String>,
+        no_gps_out: bool,
+        elide_messages: bool,
     ) {
         let w = ui.available_width();
-        let gap = if compact { 8. } else { 10. };
+        let gap = plan.gap;
         let flying = self.flying();
         let link = self.link_up();
         let leave_block = self.mavlink_leave_block();
@@ -5449,7 +5454,7 @@ impl CometaApp {
         if !flying
             && widgets::touch(
                 ui,
-                Vec2::new(w, h_arm),
+                Vec2::new(w, plan.h_arm),
                 safe_label,
                 safe_sub,
                 safe_kind,
@@ -5466,15 +5471,12 @@ impl CometaApp {
         }
         // El motivo NO va en el subtítulo (se corta a ~108 px): va debajo, que
         // sí envuelve. El subtítulo solo indica el estado.
-        let no_gps_out = !flying && block.is_some() && self.only_gps_blocks();
         let keyboard = format::neo_keyboard(&self.snapshot) && (block.is_none() || no_gps_out);
         // En vuelo, DESPEGAR no es una acción: si se pinta como botón vivo, el
         // piloto busca el gesto para repetir un despegue que ya ocurrió. Se
         // sustituye por el estado, ocupando el mismo alto para no mover el raíl.
         if flying {
-            let reserve = if compact { 18. } else { 26. };
-            let h = (ui.available_height() - 3. * h_rth - 2. * gap - reserve)
-                .clamp(72., if compact { 112. } else { 154. });
+            let h = plan.h_status;
             let (rect, resp) = ui.allocate_exact_size(
                 Vec2::new(w, h),
                 if safe_enabled {
@@ -5501,62 +5503,80 @@ impl CometaApp {
                 ),
                 StrokeKind::Inside,
             );
-            let centre = Pos2::new(rect.center().x, rect.top() + h * 0.26);
-            let k = (h / 154.).clamp(0.55, 1.);
-            let stroke = Stroke::new(1.4, fg);
-            for side in [-1., 1.] {
-                for corner in [-1., 1.] {
-                    let delta = Vec2::new(side * 22., corner * 12.) * k;
-                    let rotor = centre + delta;
-                    p.line_segment([centre + delta * 0.38, centre + delta * 0.68], stroke);
-                    p.circle_stroke(rotor, 8. * k, stroke);
-                    p.circle_filled(rotor, 1.8 * k, fg);
-                    p.line_segment(
-                        [
-                            rotor - Vec2::new(4., -3.) * k,
-                            rotor + Vec2::new(4., -3.) * k,
-                        ],
-                        stroke,
-                    );
-                }
-            }
-            p.rect_stroke(
-                Rect::from_center_size(centre, Vec2::new(15., 25.) * k),
-                4.,
-                stroke,
-                StrokeKind::Inside,
-            );
-            p.line_segment(
-                [
-                    centre - Vec2::new(3., 3.) * k,
-                    centre - Vec2::new(0., 6.) * k,
-                ],
-                stroke,
-            );
-            p.line_segment(
-                [
-                    centre + Vec2::new(3., -3.) * k,
-                    centre - Vec2::new(0., 6.) * k,
-                ],
-                stroke,
-            );
             let state = crate::i18n::t("En vuelo");
-            p.text(
-                Pos2::new(centre.x, rect.top() + h * 0.56),
-                Align2::CENTER_CENTER,
-                state,
-                head(if compact { 16. } else { 18. }),
-                fg,
-            );
             let detail = crate::i18n::t(safe_label);
             let label_font = medium(crate::theme::FONT_LABEL);
-            p.text(
-                Pos2::new(centre.x, rect.top() + h * 0.79),
-                Align2::CENTER_CENTER,
-                elide(ui, detail, &label_font, w - 8.),
-                label_font,
-                MUT,
-            );
+            if h >= 64. {
+                let centre = Pos2::new(rect.center().x, rect.top() + h * 0.26);
+                let k = (h / 154.).clamp(0.55, 1.);
+                let stroke = Stroke::new(1.4, fg);
+                for side in [-1., 1.] {
+                    for corner in [-1., 1.] {
+                        let delta = Vec2::new(side * 22., corner * 12.) * k;
+                        let rotor = centre + delta;
+                        p.line_segment([centre + delta * 0.38, centre + delta * 0.68], stroke);
+                        p.circle_stroke(rotor, 8. * k, stroke);
+                        p.circle_filled(rotor, 1.8 * k, fg);
+                        p.line_segment(
+                            [
+                                rotor - Vec2::new(4., -3.) * k,
+                                rotor + Vec2::new(4., -3.) * k,
+                            ],
+                            stroke,
+                        );
+                    }
+                }
+                p.rect_stroke(
+                    Rect::from_center_size(centre, Vec2::new(15., 25.) * k),
+                    4.,
+                    stroke,
+                    StrokeKind::Inside,
+                );
+                p.line_segment(
+                    [
+                        centre - Vec2::new(3., 3.) * k,
+                        centre - Vec2::new(0., 6.) * k,
+                    ],
+                    stroke,
+                );
+                p.line_segment(
+                    [
+                        centre + Vec2::new(3., -3.) * k,
+                        centre - Vec2::new(0., 6.) * k,
+                    ],
+                    stroke,
+                );
+                p.text(
+                    Pos2::new(centre.x, rect.top() + h * 0.56),
+                    Align2::CENTER_CENTER,
+                    state,
+                    head(if h >= 140. { 18. } else { 16. }),
+                    fg,
+                );
+                p.text(
+                    Pos2::new(centre.x, rect.top() + h * 0.79),
+                    Align2::CENTER_CENTER,
+                    elide(ui, detail, &label_font, w - 8.),
+                    label_font,
+                    MUT,
+                );
+            } else {
+                // Raíl mínimo: el estado cabe en dos líneas, sin pictograma.
+                p.text(
+                    Pos2::new(rect.center().x, rect.top() + h * 0.32),
+                    Align2::CENTER_CENTER,
+                    state,
+                    head(FONT_SUB),
+                    fg,
+                );
+                p.text(
+                    Pos2::new(rect.center().x, rect.top() + h * 0.69),
+                    Align2::CENTER_CENTER,
+                    elide(ui, detail, &label_font, w - 8.),
+                    label_font,
+                    MUT,
+                );
+            }
             resp.widget_info(|| {
                 egui::WidgetInfo::labeled(
                     egui::Role::Button,
@@ -5567,17 +5587,19 @@ impl CometaApp {
             if safe_enabled && resp.on_hover_text(crate::i18n::t(safe_sub)).clicked() {
                 self.request_dry(!self.dry);
             }
-            ui.add_space(reserve * 0.5);
-            let y = ui.cursor().top();
-            ui.painter().hline(rect.x_range(), y, Stroke::new(1., G2));
-            ui.add_space(reserve * 0.5);
-            self.draw_mode(ui, w, h_rth);
+            if plan.sep > 0. {
+                ui.add_space(plan.sep * 0.5);
+                let y = ui.cursor().top();
+                ui.painter().hline(rect.x_range(), y, Stroke::new(1., G2));
+                ui.add_space(plan.sep * 0.5);
+            }
+            self.draw_mode(ui, w, plan.h_btn);
         } else {
             let takeoff_sub = if keyboard {
                 "Teclado · T".into()
             } else if no_gps_out {
                 "confirmar".to_string()
-            } else if compact {
+            } else if plan.h_take < 60. {
                 String::new()
             } else if block.is_some() {
                 "Bloqueado".into()
@@ -5586,7 +5608,7 @@ impl CometaApp {
             };
             let resp = widgets::touch(
                 ui,
-                Vec2::new(w, h_take),
+                Vec2::new(w, plan.h_take),
                 if no_gps_out {
                     "DESPEGAR\nSIN GPS"
                 } else {
@@ -5611,8 +5633,7 @@ impl CometaApp {
         // RECHAZO DEL DRON: el prevuelo puede estar limpio y el dron negarse
         // igualmente. Eso no puede vivir en un toast de 5 s ni en la barra de
         // estado: va aquí, fijo, en rojo, bajo el botón que se acaba de pulsar.
-        let rechazo = self.snapshot.takeoff_refusal.clone();
-        if !rechazo.is_empty() && !flying && (block.is_none() || no_gps_out) {
+        if let Some(text) = rechazo {
             ui.add_space(space(1));
             egui::Frame::new()
                 .fill(crate::theme::RED_BG)
@@ -5620,26 +5641,45 @@ impl CometaApp {
                 .corner_radius(egui::CornerRadius::same(crate::theme::RADIUS))
                 .inner_margin(egui::Margin::same(6))
                 .show(ui, |ui| {
-                    ui.label(
-                        egui::RichText::new(&rechazo)
+                    let label = egui::Label::new(
+                        egui::RichText::new(text.clone())
                             .font(proportional(FONT_LABEL))
                             .color(crate::theme::RED_HI),
                     );
+                    let label = if elide_messages {
+                        label.truncate()
+                    } else {
+                        label.wrap()
+                    };
+                    let resp = ui.add(label);
+                    if elide_messages {
+                        resp.on_hover_text(text);
+                    }
                 });
         }
         if let Some(why) = &block {
             ui.add_space(SPACE_1);
-            ui.label(
-                egui::RichText::new(crate::i18n::text(why))
+            let text = crate::i18n::text(why);
+            let label = egui::Label::new(
+                egui::RichText::new(text.clone())
                     .font(proportional(FONT_LABEL))
                     .color(crate::theme::MUT),
             );
+            let label = if elide_messages {
+                label.truncate()
+            } else {
+                label.wrap()
+            };
+            let resp = ui.add(label);
+            if elide_messages {
+                resp.on_hover_text(text);
+            }
         }
         ui.add_space(gap);
         let autopilot_blocked = self.is_mavlink() && !self.controller.link_capabilities.rth;
         if widgets::touch_icon(
             ui,
-            Vec2::new(w, h_rth),
+            Vec2::new(w, plan.h_btn),
             Some("home"),
             "Volver a casa",
             if autopilot_blocked {
@@ -5657,10 +5697,10 @@ impl CometaApp {
             self.go_home();
         }
         ui.add_space(gap);
-        self.draw_vision_at(ui, w, h_rth);
+        self.draw_vision_at(ui, w, plan.h_btn);
         if !flying {
             ui.add_space(gap);
-            self.draw_mode(ui, w, h_rth);
+            self.draw_mode(ui, w, plan.h_btn);
         }
     }
 
@@ -5668,18 +5708,37 @@ impl CometaApp {
         let current = self.settings.input_source;
         let blocked = self.input_switch_block();
         let enabled = !self.is_elrs() && blocked.is_none();
-        let width = ((ui.available_width() - 4.) * 0.5).max(40.);
-        let options = [
-            ("MANDO".to_string(), InputSource::Gamepad),
-            ("TECLADO".to_string(), InputSource::Keyboard),
-        ];
-        let picked = ui
+        let label = match current {
+            InputSource::Gamepad => "MANDO",
+            InputSource::Keyboard => "TECLADO",
+        };
+        // Un solo botón que muestra la fuente activa y alterna al pulsar:
+        // en el ancho del raíl los dos segmentos no caben sin recortar.
+        let clicked = ui
             .add_enabled_ui(enabled, |ui| {
-                widgets::segmented_sized(ui, &options, current, width, 26.)
+                let resp = widgets::touch(
+                    ui,
+                    Vec2::new(ui.available_width(), 26.),
+                    label,
+                    "",
+                    Kind::Selected,
+                    FONT_LABEL,
+                    0.0,
+                    true,
+                );
+                let resp = match &blocked {
+                    Some(why) => resp.on_hover_text(crate::i18n::text(why)),
+                    None => resp.on_hover_text(crate::i18n::t("Fuente de control")),
+                };
+                resp.clicked()
             })
             .inner;
-        if let Some(source) = picked.filter(|source| *source != current) {
-            self.set_input_source(source);
+        if clicked && enabled {
+            let next = match current {
+                InputSource::Gamepad => InputSource::Keyboard,
+                InputSource::Keyboard => InputSource::Gamepad,
+            };
+            self.set_input_source(next);
         }
         ui.add_space(2.);
     }
@@ -5797,56 +5856,101 @@ impl CometaApp {
         }
         deck::rail_header(ui, "VUELO");
         self.draw_enaire_cabin(ui);
-        self.draw_input_source_selector(ui);
-        crate::weather::rail(self, ui);
+        let flying = self.flying();
+        if !flying {
+            self.draw_input_source_selector(ui);
+        }
         let w = ui.available_width();
+        let block = if flying { None } else { self.preflight_block() };
+        let no_gps_out = !flying && block.is_some() && self.only_gps_blocks();
+        let rechazo = self.snapshot.takeoff_refusal.clone();
+        let show_rechazo = !flying && !rechazo.is_empty() && (block.is_none() || no_gps_out);
+        let font = proportional(FONT_LABEL);
+        let wrapped = |text: &str, width: f32| {
+            ui.painter()
+                .layout(text.to_owned(), font.clone(), MUT, width.max(20.))
+                .size()
+                .y
+        };
+        let block_text = block.as_deref().map(crate::i18n::text);
+        let rechazo_text = show_rechazo.then(|| crate::i18n::text(&rechazo));
+        let mut msg_h = 0.;
+        if let Some(text) = &rechazo_text {
+            msg_h += SPACE_1 + wrapped(text, w - 12.) + 12.;
+        }
+        if let Some(text) = &block_text {
+            msg_h += SPACE_1 + wrapped(text, w);
+        }
         let mut avail = ui.available_rect_before_wrap();
         avail.max.y = avail.max.y.min(ui.clip_rect().bottom()) - 12.;
-        let compact = avail.height() < 520.;
-        let gap = if compact { 8. } else { 10. };
-        let flying = self.flying();
-        let block = if flying { None } else { self.preflight_block() };
-        let h_land = if compact { 48. } else { 72. };
-        let h_ya = h_land;
-        let h_arm = if compact { 46. } else { 60. };
-        let h_take = if compact { 52. } else { 72. };
-        let h_rth = h_land;
-        let bottom_h = h_land + gap + h_ya;
-        let bottom_rect = Rect::from_min_max(
-            Pos2::new(avail.left(), avail.bottom() - bottom_h),
-            avail.right_bottom(),
-        );
-        let top_rect =
-            Rect::from_min_max(avail.min, Pos2::new(avail.right(), bottom_rect.top() - gap));
-        // Un rechazo largo del dron no debe desplazar los botones de aterrizaje.
+        let weather_h = crate::weather::rail_height(self, ui);
+        let min_actions = if flying { 286. } else { 240. + msg_h };
+        let show_weather = weather_h > 0. && avail.height() >= min_actions + weather_h;
+        if show_weather {
+            crate::weather::rail(self, ui);
+        }
+        let mut avail = ui.available_rect_before_wrap();
+        avail.max.y = avail.max.y.min(ui.clip_rect().bottom()) - 12.;
+        let space = avail.height().max(0.);
+        // Un motivo o un rechazo muy largo no puede empujar los botones fuera:
+        // envuelve mientras cabe y se recorta con tooltip si el alto es mínimo.
+        let mut elide_messages = false;
+        if !flying && space - msg_h < 222. {
+            elide_messages = true;
+            let line = ui
+                .painter()
+                .layout_no_wrap("Ag".into(), font.clone(), MUT)
+                .size()
+                .y;
+            msg_h = 0.;
+            if rechazo_text.is_some() {
+                msg_h += SPACE_1 + line + 12.;
+            }
+            if block_text.is_some() {
+                msg_h += SPACE_1 + line;
+            }
+        }
+        let plan = if flying {
+            RailPlan::flight(space)
+        } else {
+            RailPlan::ground((space - msg_h).max(0.))
+        };
+        let gap = plan.gap;
+        let (top_rect, bottom_rect) = if plan.show_landing {
+            let bottom_h = plan.h_land * 2. + gap;
+            let bottom = Rect::from_min_max(
+                Pos2::new(avail.left(), avail.bottom() - bottom_h),
+                avail.right_bottom(),
+            );
+            let top = Rect::from_min_max(avail.min, Pos2::new(avail.right(), bottom.top() - gap));
+            (top, Some(bottom))
+        } else {
+            (avail, None)
+        };
         ui.scope_builder(UiBuilder::new().max_rect(top_rect), |ui| {
             ui.shrink_clip_rect(top_rect);
-            ScrollArea::vertical()
-                .id_salt("flight_actions")
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    self.draw_flight_actions(ui, compact, h_arm, h_take, h_rth, block)
-                });
+            self.draw_flight_actions(ui, &plan, block, rechazo_text, no_gps_out, elide_messages);
         });
-
-        ui.scope_builder(UiBuilder::new().max_rect(bottom_rect), |ui| {
-            if widgets::touch(
-                ui,
-                Vec2::new(w, h_land),
-                "Aterrizar",
-                "B · L",
-                Kind::Normal,
-                FONT_BODY,
-                0.0,
-                true,
-            )
-            .clicked()
-            {
-                self.land();
-            }
-            ui.add_space(gap);
-            self.force_button(ui, w, h_ya);
-        });
+        if let Some(bottom_rect) = bottom_rect {
+            ui.scope_builder(UiBuilder::new().max_rect(bottom_rect), |ui| {
+                if widgets::touch(
+                    ui,
+                    Vec2::new(w, plan.h_land),
+                    "Aterrizar",
+                    if plan.h_land >= 44. { "B · L" } else { "" },
+                    Kind::Normal,
+                    FONT_BODY,
+                    0.0,
+                    true,
+                )
+                .clicked()
+                {
+                    self.land();
+                }
+                ui.add_space(gap);
+                self.force_button(ui, w, plan.h_land);
+            });
+        }
     }
 
     pub(crate) fn force_button(&mut self, ui: &mut Ui, w: f32, h_ya: f32) {
@@ -7690,6 +7794,98 @@ fn class_color(class: &str) -> egui::Color32 {
         // frío propio: sin salir del tema, pero distinto.
         "vehiculo" | "vehicle" | "car" | "coche" => ICE,
         _ => MUT,
+    }
+}
+
+/// Reparto vertical del raíl de vuelo. Cada franja escoge alturas que suman
+/// como mucho el alto disponible: nunca hay scroll ni controles tapados.
+#[derive(Clone, Copy)]
+struct RailPlan {
+    gap: f32,
+    sep: f32,
+    h_arm: f32,
+    h_take: f32,
+    h_btn: f32,
+    h_land: f32,
+    h_status: f32,
+    show_landing: bool,
+}
+
+impl RailPlan {
+    fn ground(space: f32) -> Self {
+        let tiers = [
+            (388., 10., 60., 72., 72.),
+            (296., 8., 52., 56., 52.),
+            (258., 6., 46., 50., 46.),
+            (240., 4., 44., 48., 44.),
+            (222., 2., 42., 46., 42.),
+        ];
+        for &(need, gap, h_arm, h_take, h_btn) in &tiers {
+            if space >= need {
+                return Self {
+                    gap,
+                    sep: 0.,
+                    h_arm,
+                    h_take,
+                    h_btn,
+                    h_land: 0.,
+                    h_status: 0.,
+                    show_landing: false,
+                };
+            }
+        }
+        // Ventanas por debajo del mínimo documentado: se reduce en proporción.
+        let s = (space / 222.).clamp(0.45, 1.0);
+        Self {
+            gap: 2. * s,
+            sep: 0.,
+            h_arm: 42. * s,
+            h_take: 46. * s,
+            h_btn: 42. * s,
+            h_land: 0.,
+            h_status: 0.,
+            show_landing: false,
+        }
+    }
+
+    fn flight(space: f32) -> Self {
+        let tiers = [
+            (560., 10., 26., 72., 72., 132.),
+            (420., 8., 12., 56., 56., 132.),
+            (330., 6., 6., 48., 48., 132.),
+            (286., 5., 2., 44., 44., 96.),
+        ];
+        for &(need, gap, sep, h_btn, h_land, cap) in &tiers {
+            if space >= need {
+                let fixed = (2. * h_land + gap) + gap + sep + 3. * h_btn + 2. * gap;
+                let h_status = (space - fixed).clamp(44., cap);
+                return Self {
+                    gap,
+                    sep,
+                    h_arm: 0.,
+                    h_take: 0.,
+                    h_btn,
+                    h_land,
+                    h_status,
+                    show_landing: true,
+                };
+            }
+        }
+        let s = (space / 286.).clamp(0.35, 1.0);
+        let gap = 5. * s;
+        let h_btn = 44. * s;
+        let h_land = 44. * s;
+        let fixed = 5. * gap + 3. * h_btn + 2. * h_land;
+        Self {
+            gap,
+            sep: 0.,
+            h_arm: 0.,
+            h_take: 0.,
+            h_btn,
+            h_land,
+            h_status: (space - fixed).max(20. * s),
+            show_landing: true,
+        }
     }
 }
 
@@ -10320,6 +10516,160 @@ pub(crate) mod interaction {
         assert!(!app.player.editing_time());
         press(&mut app, Key::Escape);
         assert!(!app.menu_open);
+    }
+
+    fn paint_left_rail(
+        app: &mut CometaApp,
+        ctx: &egui::Context,
+        size: Vec2,
+    ) -> Vec<(String, Rect)> {
+        let screen = Rect::from_min_size(Pos2::ZERO, size);
+        let frame = deck::Frame::new(screen);
+        let mut output = ctx.run_ui(
+            RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            },
+            |ui| {
+                let left_rect = frame.left.shrink2(Vec2::new(12., 0.));
+                let mut left = ui.new_child(UiBuilder::new().id_salt("flight").max_rect(left_rect));
+                left.shrink_clip_rect(left_rect);
+                app.draw_left_rail(&mut left);
+            },
+        );
+        output.textures_delta.clear();
+        painted(&output)
+    }
+
+    /// El raíl de vuelo no hace scroll: todo lo pintado queda dentro del raíl y
+    /// los controles no se pisan en las ventanas de campo.
+    #[test]
+    fn flight_rail_fits_without_scroll_at_field_sizes() {
+        for (width, height) in [(960., 600.), (1280., 720.), (1280., 800.), (1440., 900.)] {
+            let size = Vec2::new(width, height);
+            let left = deck::Frame::new(Rect::from_min_size(Pos2::ZERO, size)).left;
+
+            let (mut app, ctx, _dir) = demo_app("rail-air");
+            app.restart_demo(false);
+            assert!(app.flying());
+            crate::theme::install(&ctx);
+            let labels = paint_left_rail(&mut app, &ctx, size);
+            for (text, rect) in &labels {
+                assert!(
+                    left.contains_rect(*rect),
+                    "{width}x{height}: {text:?} sale del raíl: {rect:?} en {left:?}"
+                );
+            }
+            let order = [
+                "En vuelo",
+                "Normal",
+                "Volver a casa",
+                "Visión",
+                "Aterrizar",
+                "Aterrizar ya",
+            ];
+            let mut found = Vec::new();
+            for name in order {
+                let hits: Vec<_> = labels
+                    .iter()
+                    .filter(|(text, _)| text == name)
+                    .map(|(_, rect)| *rect)
+                    .collect();
+                assert_eq!(hits.len(), 1, "{width}x{height}: {name} en {labels:?}");
+                found.push((name, hits[0]));
+            }
+            for pair in found.windows(2) {
+                assert!(
+                    pair[0].1.bottom() <= pair[1].1.top() + 0.5,
+                    "{width}x{height}: {} pisa a {}: {:?} {:?}",
+                    pair[0].0,
+                    pair[1].0,
+                    pair[0].1,
+                    pair[1].1
+                );
+            }
+            assert!(
+                !labels
+                    .iter()
+                    .any(|(text, _)| text == "MANDO" || text == "TECLADO"),
+                "{width}x{height}: la fuente de control no se muestra en vuelo"
+            );
+
+            let (mut app, ctx, _dir) = demo_app("rail-ground");
+            app.restart_demo(true);
+            app.dry = true;
+            crate::theme::install(&ctx);
+            let labels = paint_left_rail(&mut app, &ctx, size);
+            for (text, rect) in &labels {
+                assert!(
+                    left.contains_rect(*rect),
+                    "{width}x{height} en tierra: {text:?} sale del raíl: {rect:?} en {left:?}"
+                );
+            }
+            let ground = [
+                "MANDO",
+                "SEGURO",
+                "DESPEGAR",
+                "Volver a casa",
+                "Visión",
+                "Normal",
+            ];
+            let mut found = Vec::new();
+            for name in ground {
+                let hits: Vec<_> = labels
+                    .iter()
+                    .filter(|(text, _)| text == name)
+                    .map(|(_, rect)| *rect)
+                    .collect();
+                assert_eq!(
+                    hits.len(),
+                    1,
+                    "{width}x{height} en tierra: {name} en {labels:?}"
+                );
+                found.push((name, hits[0]));
+            }
+            for pair in found.windows(2) {
+                assert!(
+                    pair[0].1.bottom() <= pair[1].1.top() + 0.5,
+                    "{width}x{height} en tierra: {} pisa a {}: {:?} {:?}",
+                    pair[0].0,
+                    pair[1].0,
+                    pair[0].1,
+                    pair[1].1
+                );
+            }
+            assert!(
+                !labels.iter().any(|(text, _)| text == "Aterrizar"),
+                "{width}x{height}: en tierra no se pintan botones de aterrizaje"
+            );
+        }
+        // Sin enlace: el motivo de prevuelo cabe sin empujar los controles.
+        let (mut app, ctx) = isolated_app();
+        app.snapshot = cometa_core::session::Snapshot::default();
+        crate::theme::install(&ctx);
+        let size = Vec2::new(960., 600.);
+        let left = deck::Frame::new(Rect::from_min_size(Pos2::ZERO, size)).left;
+        let labels = paint_left_rail(&mut app, &ctx, size);
+        for (text, rect) in &labels {
+            assert!(
+                left.contains_rect(*rect),
+                "sin enlace: {text:?} sale del raíl: {rect:?} en {left:?}"
+            );
+        }
+        let block = labels
+            .iter()
+            .find(|(text, _)| text.starts_with("Conecta"))
+            .expect("motivo de prevuelo visible");
+        let rth = labels
+            .iter()
+            .find(|(text, _)| text == "Volver a casa")
+            .expect("RTH visible");
+        assert!(
+            block.1.bottom() <= rth.1.top() + 0.5,
+            "el motivo de prevuelo tapa RTH: {:?} {:?}",
+            block.1,
+            rth.1
+        );
     }
 
     #[test]

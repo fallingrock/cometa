@@ -1,6 +1,26 @@
 # Changelog
 
-Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.6.3.
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.7.0.
+
+## [1.7.0] — 2026-12-17
+
+### Read-only local web panel
+
+[Windows x64 installer](https://github.com/josete734/cometa/releases/download/v1.7.0/Cometa-Setup-x64.exe) · [Windows portable ZIP](https://github.com/josete734/cometa/releases/download/v1.7.0/Cometa-Windows-x64.zip) · [Mac · Apple Silicon](https://github.com/josete734/cometa/releases/download/v1.7.0/Cometa-macOS-arm64.zip)
+
+- **Local panel, off by default.** Enable **Settings → System → Local web panel** to browse the mission journal from the browser on this computer or, opt-in, from a phone or another device on the local network or Tailscale. Loopback is the default; LAN and Tailscale require a 6-digit pairing code or its QR. Paired devices can be revoked and sessions last 30 days.
+- **Read-only and private.** History with filters, flight detail, player with HTTP Range video (clean/HUD) or telemetry, enlarged charts and map; downloads only for existing JSON, CSV, PDF, GeoJSON and mission videos. It never flies, records, changes drone settings or writes to the flights folder. No cloud, accounts or external requests. Session cookies are `HttpOnly; SameSite=Strict`, only SHA-256 hashes are stored, pairing is limited to 5 attempts per minute, responses carry a strict CSP, nosniff, no-referrer and frame denial, and downloads are allowlisted and checked canonically under the flights folder.
+- **Flight rail without scrolling.** The left rail now fits its height to the window (tested at 960×600, 1280×720, 1280×800 and 1440×900) instead of scrolling: the control source is a single Mando/Teclado toggle shown on the ground only, landing buttons appear in flight, the ENAIRE chip no longer overflows and weather stays on two ellipsised lines with a tooltip (hidden on the shortest window).
+- **Limits.** The web interface is Spanish-only in 1.7.0; the desktop app keeps its seven languages. No cloud/SaaS sync and no HTTPS on LAN (use loopback or Tailscale). The panel was verified with automated server/security/browser checks, not with physical devices or a real tailnet.
+
+### Panel web local de solo lectura
+
+**Windows 10/11 x64** · [Descargar instalador](https://github.com/josete734/cometa/releases/download/v1.7.0/Cometa-Setup-x64.exe) · [ZIP portátil](https://github.com/josete734/cometa/releases/download/v1.7.0/Cometa-Windows-x64.zip) · **Mac con Apple Silicon** · [Descargar Cometa](https://github.com/josete734/cometa/releases/download/v1.7.0/Cometa-macOS-arm64.zip)
+
+- **Panel local, apagado por defecto.** Actívalo en **Ajustes → Sistema → Panel web local** para consultar el diario de vuelos desde el navegador de este equipo o, de forma opt-in, desde un móvil u otro dispositivo de la red local o de Tailscale. Por defecto solo escucha en loopback; **Red local** y **Tailscale** piden un código de 6 dígitos o su QR. Los dispositivos emparejados se pueden revocar y la sesión dura 30 días.
+- **Solo lectura y privado.** Historial con filtros, detalle del vuelo, reproductor con vídeo HTTP Range (limpio/HUD) o telemetría, gráficas ampliadas y mapa; descargas solo de JSON, CSV, PDF, GeoJSON y vídeos ya existentes. No vuela, no graba, no cambia ajustes del dron ni escribe en la carpeta de vuelos. Sin nube, cuentas ni peticiones externas. La cookie de sesión es `HttpOnly; SameSite=Strict`, solo se guardan hashes SHA-256, el emparejamiento admite 5 intentos por minuto, las respuestas llevan CSP estricta, nosniff, no-referrer y bloqueo de marcos, y las descargas usan lista blanca y comprobación canónica dentro de la carpeta de vuelos.
+- **Raíl de vuelo sin scroll.** El raíl izquierdo adapta ahora sus alturas a la ventana (probado a 960×600, 1280×720, 1280×800 y 1440×900) en lugar de hacer scroll: la fuente de control es un único botón Mando/Teclado que solo aparece en tierra, los botones de aterrizaje aparecen en vuelo, el chip ENAIRE ya no desborda y el tiempo ocupa dos líneas con elipsis y tooltip (oculto en la ventana mínima).
+- **Límites.** La interfaz web está solo en español en la 1.7.0; la app de escritorio conserva sus siete idiomas. Sin nube/SaaS y sin HTTPS en la red local (usa loopback o Tailscale). El panel se ha verificado con pruebas automáticas de servidor, seguridad y navegador, no con dispositivos físicos ni una tailnet real.
 
 ## [1.6.3] — 2026-12-17
 

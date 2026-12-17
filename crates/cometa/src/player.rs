@@ -19,7 +19,7 @@ use std::{
 mod clock;
 mod inspector;
 mod review;
-pub(crate) use review::Review;
+pub(crate) use review::{Cause, Review};
 mod share;
 mod subtitles;
 

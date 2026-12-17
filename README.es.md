@@ -8,9 +8,9 @@
 
 **Estación de tierra de código abierto para Windows y Mac con Apple Silicon.**
 
-[**Descargar para Windows**](https://github.com/josete734/cometa/releases/download/v1.6.3/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v1.6.3/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/es/manual/) · [Demo](#prueba-cometa-sin-dron) · [Compatibilidad](#compatibilidad-de-drones)
+[**Descargar para Windows**](https://github.com/josete734/cometa/releases/download/v1.7.0/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v1.7.0/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/es/manual/) · [Demo](#prueba-cometa-sin-dron) · [Compatibilidad](#compatibilidad-de-drones)
 
-[Novedades de la 1.6.3](CHANGELOG.md#163--2026-12-17) · [Explorar la cabina](https://josete734.github.io/cometa/es/#flight-deck)
+[Novedades de la 1.7.0](CHANGELOG.md#170--2026-12-17) · [Explorar la cabina](https://josete734.github.io/cometa/es/#flight-deck)
 
 </div>
 
@@ -20,7 +20,9 @@
 
 Recorre el encinar en el simulador, [revisa el vuelo de ejemplo en el minuto 03:14](#cómo-leer-el-registro-de-vuelo) y compara el relieve con la ortofoto. Puedes probar las tres cosas sin dron.
 
-### Novedades de la 1.6.3
+### Novedades de la 1.7.0
+
+**Panel web local de solo lectura.** Actívalo en **F7 → Sistema → Panel web local** y consulta tus vuelos desde el navegador de este equipo o, de forma opt-in, desde el móvil por **Red local** o **Tailscale** con código de 6 dígitos o QR. Muestra historial, vuelo, reproductor con vídeo, gráficas y mapa; no vuela, no graba, no cambia ajustes ni escribe tus vuelos. Sin nube ni cuentas, con sesiones revocables de 30 días. [Guía del panel web](docs/PANEL-WEB.md).
 
 **Un registro que puedes enviar.** Las líneas técnicas van en inglés y se redactan al guardarse. **F3 → Enviar** muestra la vista previa y abre una incidencia de GitHub que envías tú. [Guía del registro](docs/LOGS.md).
 
@@ -42,9 +44,9 @@ Inicio añade un enlace **HUD** junto a Autopilot. Los menús se suavizan salvo 
 
 ## Prueba Cometa sin dron
 
-1. Ejecuta el [instalador de Windows](https://github.com/josete734/cometa/releases/download/v1.6.3/Cometa-Setup-x64.exe) y abre Cometa desde Inicio. Para una copia portátil, [extrae el ZIP entero](docs/instalar.md). El archivo `cometa.exe` suelto es para el actualizador. Si el Neo deja de aparecer tras esa actualización solo del exe, instala el Setup completo o extrae el ZIP entero.
+1. Ejecuta el [instalador de Windows](https://github.com/josete734/cometa/releases/download/v1.7.0/Cometa-Setup-x64.exe) y abre Cometa desde Inicio. Para una copia portátil, [extrae el ZIP entero](docs/instalar.md). El archivo `cometa.exe` suelto es para el actualizador. Si el Neo deja de aparecer tras esa actualización solo del exe, instala el Setup completo o extrae el ZIP entero.
 
-   En **Mac con Apple Silicon y macOS 14 o posterior**, descomprime el [ZIP para Mac](https://github.com/josete734/cometa/releases/download/v1.6.3/Cometa-macOS-arm64.zip), arrastra `Cometa.app` a **Aplicaciones** o a `~/Applications` y ábrela allí. La app está firmada con Developer ID y Apple la ha notarizado. No necesitas Rust ni Homebrew.
+   En **Mac con Apple Silicon y macOS 14 o posterior**, descomprime el [ZIP para Mac](https://github.com/josete734/cometa/releases/download/v1.7.0/Cometa-macOS-arm64.zip), arrastra `Cometa.app` a **Aplicaciones** o a `~/Applications` y ábrela allí. La app está firmada con Developer ID y Apple la ha notarizado. No necesitas Rust ni Homebrew.
 
 2. Elige **Volar en simulador** en la pantalla de inicio o ejecuta `.\cometa.exe --demo` en PowerShell. El simulador arranca en vuelo estacionario y funciona sin conexión.
 3. Pilota con **WASD** y las **flechas**, con un mando o con los controles de una Legion Go. **F8** cambia de vista, **Esc** pone la simulación en pausa y **F9** cierra la demo.
@@ -61,9 +63,11 @@ Inicio añade un enlace **HUD** junto a Autopilot. Los menús se suavizan salvo 
 
 **Zonas UAS de ENAIRE y ubicación · desde la 1.5.0** · En **F7 → Zonas UAS**, muestra la caché de las capas geográficas de ENAIRE y comprueba tu posición. La comprobación es orientativa: Cometa no es el visor oficial. Ambos mapas añaden **Mi ubicación**, que prefiere el receptor GNSS, después la ubicación de Windows y por último un respaldo aproximado por IP. **Mayús+E** sigue siendo un ensayo ficticio y no abre un socket. Una publicación consentida, documentada aparte, se queda en `127.0.0.1`. [Probar el ensayo](docs/grafito-salida.md).
 
+**Panel web local · desde la 1.7.0** · En **F7 → Sistema → Panel web local**, activa el panel y ábrelo en el navegador. Está apagado por defecto y es solo lectura; para el móvil elige **Red local** o **Tailscale** y empareja con el QR. [Guía del panel web](docs/PANEL-WEB.md).
+
 ## Cómo leer el registro de vuelo
 
-[Revisa una grabación en Cometa 1.6.3](docs/flight-review.md#revisar-un-vuelo-grabado). Salta a un corte en la cronología, compara el vídeo con las lecturas y exporta subtítulos o un resumen JSON sin coordenadas.
+[Revisa una grabación en Cometa 1.7.0](docs/flight-review.md#revisar-un-vuelo-grabado). Salta a un corte en la cronología, compara el vídeo con las lecturas y exporta subtítulos o un resumen JSON sin coordenadas.
 
 [Descarga el registro de ejemplo](docs/examples/oaks.csv?raw=true) y ábrelo en **F4 → Historial → Abrir CSV…**. En **Gráficas**, busca el pico del minuto **3:14**. Habían pasado 74 ms desde el último dato de telemetría. En ese instante, el dron estaba a 26,8 m de altura y le quedaba un 74 % de batería.
 
@@ -85,7 +89,7 @@ Abre el Estudio de mapas con **Mayús+M**. Elige **Explorar → El Encinar · Si
 | --- | --- |
 | **DJI Neo** (primera generación) | Con el dron real en tierra se probaron el emparejamiento, la conexión Wi-Fi, el vídeo, la telemetría, las fotos y la grabación. Falta validar la respuesta ante fallos en vuelo. |
 | **Betaflight** (MSP), incluidas las controladoras BETAFPV compatibles | [Banco USB de solo lectura](docs/banco-usb.md) probado con datos grabados y una controladora simulada. El pilotaje por MSP no está disponible. |
-| **MAVLink** (ArduPilot / PX4) y **DroneBridge** | Telemetría y subida de misión por UDP en fase experimental. Salir de SEGURO exige un perfil DroneBridge (`udpout:<ip>:14550`) o SITL, telemetría de vehículo, lista blanca y 0,25 s de neutro. No está validado en vuelo. La valla no entra en la 1.6.3. |
+| **MAVLink** (ArduPilot / PX4) y **DroneBridge** | Telemetría y subida de misión por UDP en fase experimental. Salir de SEGURO exige un perfil DroneBridge (`udpout:<ip>:14550`) o SITL, telemetría de vehículo, lista blanca y 0,25 s de neutro. No está validado en vuelo. La valla no entra en la 1.7.0. |
 | **ExpressLRS** (CRSF) | Enlace serie experimental probado con un módulo simulado. Falta validarlo con hardware real. |
 
 Antes de conectar el equipo, consulta la [guía de compatibilidad](docs/DRIVERS.md#estado-de-un-vistazo) y las [comprobaciones previas](docs/primer-vuelo.md).

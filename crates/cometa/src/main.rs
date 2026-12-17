@@ -58,6 +58,7 @@ mod theme;
 mod traffic;
 mod voice;
 mod weather;
+mod web_panel;
 mod widgets;
 
 use std::path::PathBuf;

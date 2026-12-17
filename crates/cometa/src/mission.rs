@@ -444,6 +444,28 @@ fn recover_local_files(root: &Path) {
     }
 }
 
+/// Read-only view of the same history for the local web panel. It never
+/// repairs, renames or writes anything beside the configured flight folder.
+pub fn history_readonly(root: &Path) -> Vec<Mission> {
+    let mut seen = std::collections::HashSet::new();
+    let mut list: Vec<_> = telemetry(root, None)
+        .filter(|m| seen.insert(m.id.clone()))
+        .collect();
+    let sessions = list.len();
+    for recording in Recording::all(root) {
+        let mut matches = list[..sessions].iter().filter(|m| recording.belongs(m));
+        if matches.next().is_none() || (recording.needs_time_match() && matches.next().is_some()) {
+            list.push(recording.standalone());
+        }
+    }
+    list.sort_by(|a, b| {
+        b.first()
+            .total_cmp(&a.first())
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    list
+}
+
 pub fn history(root: &Path) -> Vec<Mission> {
     recover_local_files(root);
     let mut seen = std::collections::HashSet::new();

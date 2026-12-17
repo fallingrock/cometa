@@ -42,7 +42,7 @@ Los créditos no implican respaldo de los autores a Cometa.
   © The Geist Project Authors, https://github.com/vercel/geist-font. El texto
   completo está en `crates/cometa/assets/fonts/OFL.txt` y se ve en AJUSTES ›
   Acerca de.
-- **Crates de Rust** (egui/eframe, tokio, reqwest, rustls, serde, sha2, ort,
+- **Crates de Rust** (egui/eframe, tokio, reqwest, rustls, serde, sha2, qrcode, ort,
   btleplug, windows, image, ab_glyph, pmtiles y el resto de `Cargo.lock`). Casi todos son MIT o
   Apache-2.0. Para listarlos con su licencia: `cargo tree` o `cargo about`.
 

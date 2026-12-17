@@ -1,6 +1,6 @@
 # Preguntas frecuentes y solución de problemas
 
-Guía de Cometa 1.6.3. [Primer vuelo](primer-vuelo.md) · [Instalación](instalar.md) · [Guía de campo](field-preview.md#guía-de-campo) · [Registro](LOGS.md) · [Modelos](MODELOS.md) · [ADS-B](ADSB.md) · [ENAIRE](ENAIRE.md) · [Emisión](EMISION.md).
+Guía de Cometa 1.7.0. [Primer vuelo](primer-vuelo.md) · [Instalación](instalar.md) · [Guía de campo](field-preview.md#guía-de-campo) · [Registro](LOGS.md) · [Modelos](MODELOS.md) · [ADS-B](ADSB.md) · [ENAIRE](ENAIRE.md) · [Emisión](EMISION.md).
 
 ## Índice
 
@@ -24,6 +24,7 @@ Guía de Cometa 1.6.3. [Primer vuelo](primer-vuelo.md) · [Instalación](instala
 18. [¿Autopilot pilota el dron?](#18-autopilot-pilota-el-dron)
 19. [¿Por qué la emisión no llega a mi servidor?](#19-por-qué-la-emisión-no-llega-a-mi-servidor)
 20. [¿Cómo hago zoom con dos dedos?](#20-cómo-hago-zoom-con-dos-dedos)
+21. [¿Puedo ver mis vuelos desde el móvil?](#21-puedo-ver-mis-vuelos-desde-el-móvil)
 
 ---
 
@@ -79,7 +80,7 @@ Si ves mosaicos grises y el mensaje `Could not find ref with POC`, FFmpeg no tie
 
 ## 7. ¿D3D11VA o software? ¿Cómo lo fuerzo?
 
-En Cometa 1.6.3, el vídeo HEVC de red empieza por CPU. Mientras tanto, Windows prueba la GPU con el mismo vídeo. Solo pasa a D3D11VA si consigue procesar las imágenes pendientes. Si el equipo tarda demasiado o el flujo no trae las cabeceras necesarias, sigue por CPU. En macOS y Linux se usa la CPU.
+En Cometa 1.7.0, el vídeo HEVC de red empieza por CPU. Mientras tanto, Windows prueba la GPU con el mismo vídeo. Solo pasa a D3D11VA si consigue procesar las imágenes pendientes. Si el equipo tarda demasiado o el flujo no trae las cabeceras necesarias, sigue por CPU. En macOS y Linux se usa la CPU.
 
 En el diagnóstico de una sesión de red, `frames_gpu` cuenta imágenes que la GPU ha transferido y Cometa ha convertido a RGB. Un valor positivo confirma que se usó la GPU en algún momento de la sesión. [Cómo interpretar los descartes](flight-review.md#revisar-un-vuelo-grabado).
 
@@ -111,7 +112,7 @@ El reinicio cortaría el enlace. En Windows, **Actualizar** y **Reiniciar ahora*
 
 El actualizador de Windows comprueba la firma Ed25519 del archivo de sumas y el SHA-256 del ejecutable. Sustituye solo `cometa.exe`. Si una versión necesita otras bibliotecas, usa el [instalador completo](instalar.md). Los modelos se gestionan desde **F2 → Tienda de modelos**. Si después de actualizar el dron deja de aparecer por Bluetooth, descarga el ZIP o el instalador completo de esa versión, instálalo encima (o extrae todo el ZIP) y reconecta: el aviso de actualización de la app no sustituye las DLL ni los recursos del paquete. En F3 quedan registrados los recuentos del escaneo BLE para diagnosticarlo.
 
-En Mac con Apple Silicon y macOS 14 o posterior, la actualización es manual. Descarga el [ZIP para Mac de la versión 1.6.3](https://github.com/josete734/cometa/releases/download/v1.6.3/Cometa-macOS-arm64.zip) o el de la [versión que quieras instalar](https://github.com/josete734/cometa/releases). Desconecta el equipo, cierra Cometa, descomprime el ZIP y sustituye `Cometa.app` en **Aplicaciones** o en `~/Applications`, donde la instalaste. Consulta la [guía de Mac](macos.md#instalación-en-mac). En Linux se compila desde el repositorio.
+En Mac con Apple Silicon y macOS 14 o posterior, la actualización es manual. Descarga el [ZIP para Mac de la versión 1.7.0](https://github.com/josete734/cometa/releases/download/v1.7.0/Cometa-macOS-arm64.zip) o el de la [versión que quieras instalar](https://github.com/josete734/cometa/releases). Desconecta el equipo, cierra Cometa, descomprime el ZIP y sustituye `Cometa.app` en **Aplicaciones** o en `~/Applications`, donde la instalaste. Consulta la [guía de Mac](macos.md#instalación-en-mac). En Linux se compila desde el repositorio.
 
 ## 12. ¿Por qué la carpeta de datos se llama «cometa-rs»?
 
@@ -151,7 +152,7 @@ En **F4 → Misiones** puedes revisar fotos, avistamientos y recorridos con GPS 
 
 ### ¿Por qué me pide otro nombre al exportar?
 
-En Cometa 1.6.3, [**Reproductor → Exportar**](flight-review.md#guardar-un-json-o-srt-nuevo) siempre crea un JSON o SRT nuevo. El archivo anterior se conserva aunque el sistema añada la extensión o confirmes la sustitución. Vuelve a pulsar **Exportar** y elige otro nombre. Los informes PDF y GeoJSON siguen igual.
+En Cometa 1.7.0, [**Reproductor → Exportar**](flight-review.md#guardar-un-json-o-srt-nuevo) siempre crea un JSON o SRT nuevo. El archivo anterior se conserva aunque el sistema añada la extensión o confirmes la sustitución. Vuelve a pulsar **Exportar** y elige otro nombre. Los informes PDF y GeoJSON siguen igual.
 
 Cambiar de vuelo descarta la selección pendiente del anterior, incluso si cierras Cometa inmediatamente después. Las escrituras iniciadas se completan antes de salir.
 
@@ -190,3 +191,7 @@ En **F10 → Misión → Ejemplo de recuento** abre un [recuento de ejemplo](gra
 ## 20. ¿Cómo hago zoom con dos dedos?
 
 En **F4 → Misiones → Mapa** o en el **Estudio de mapas** (**Mayús+M**), separa los dedos para acercarte y júntalos para alejarte. Si usas un trackpad, coloca primero el puntero sobre el mapa. En una pantalla táctil, inicia el gesto con los dos dedos dentro del mapa. [Ver el zoom en Cometa (GIF)](img/grafito/map-zoom.gif).
+
+## 21. ¿Puedo ver mis vuelos desde el móvil?
+
+Sí, con el **panel web local** (1.7.0). Está apagado por defecto: actívalo en **F7 → Sistema → Panel web local**, elige **Red local** o **Tailscale** y escanea el código QR o escribe el código de 6 dígitos en el navegador del móvil. El panel es de **solo lectura**: muestra historial, vuelo, reproductor con vídeo, gráficas y mapa, pero no vuela, no graba ni cambia ajustes. No hay nube ni cuentas; los dispositivos emparejados se revocan desde la misma pantalla. La interfaz web está en español y el tráfico de **Red local** va sin HTTPS: úsalo en una red de confianza o elige **Tailscale**. [Guía del panel web](PANEL-WEB.md).
