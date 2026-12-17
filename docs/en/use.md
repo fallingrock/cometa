@@ -4,11 +4,11 @@
 
 Cometa follows your system language at startup and uses English if that language is unavailable. To save a different language, open **F7 → System → Language** or use the selector at the bottom of the **M** menu. Choose **System** to follow your device again.
 
-This guide covers Cometa 1.6.2. The startup and settings screenshots show the Spanish interface. The [field guide](../field-preview.md) covers the viewer and cockpit views, the model store, offline maps and the minimap. See also [logs](../LOGS.md), [models](../MODELOS.md), [ADS-B](../ADSB.md), [ENAIRE](../ENAIRE.md) and [broadcast](../EMISION.md).
+This guide covers Cometa 1.6.3. The startup and settings screenshots show the Spanish interface. The [field guide](../field-preview.md) covers the viewer and cockpit views, the model store, offline maps and the minimap. See also [logs](../LOGS.md), [models](../MODELOS.md), [ADS-B](../ADSB.md), [ENAIRE](../ENAIRE.md) and [broadcast](../EMISION.md).
 
 ## Flight deck
 
-**Connect drone** starts the Bluetooth and Wi-Fi connection. Choose **Other links** (F1) for manual setup, serial links and the status of each integration. **HUD**, beside Settings and Autopilot, opens **Settings → Video** scrolled to the editor. **F8** still switches Viewer and Cockpit. A DJI **RC-N3** linked to the Neo hides the aircraft from Bluetooth and from the drone’s Wi-Fi: unlink the controller and power-cycle the aircraft. Managed Wi-Fi validates the associated SSID and BSSID against the paired credentials before trusting a 192.168.2.x address; if the stored MAC is missing, pair again over BLE. Check [drone compatibility](../COMPATIBILITY.md) before choosing a connection.
+**Connect drone** starts the Bluetooth and Wi-Fi connection. Choose **Other links** (F1) for manual setup, serial links and the status of each integration. **HUD**, beside Autopilot, opens **Settings → Video** scrolled to the editor. **F8** still switches Viewer and Cockpit. A DJI **RC-N3** linked to the Neo hides the aircraft from Bluetooth and from the drone’s Wi-Fi: unlink the controller and power-cycle the aircraft. Managed Wi-Fi validates the associated SSID and BSSID against the paired credentials before trusting a 192.168.2.x address; if the stored MAC is missing, pair again over BLE. Check [drone compatibility](../COMPATIBILITY.md) before choosing a connection.
 
 ![Cometa at startup with the two connection options and no telemetry](../img/grafito/inicio.webp)
 

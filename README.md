@@ -8,9 +8,9 @@
 
 **An open-source drone ground station for Windows PCs, handhelds and Apple Silicon Macs.**
 
-[**Windows x64**](https://github.com/josete734/cometa/releases/download/v1.6.2/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v1.6.2/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/manual/) · [Simulator](#try-it-without-a-drone) · [Compatibility](#drone-compatibility)
+[**Windows x64**](https://github.com/josete734/cometa/releases/download/v1.6.3/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v1.6.3/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/manual/) · [Simulator](#try-it-without-a-drone) · [Compatibility](#drone-compatibility)
 
-[What’s new in 1.6.2](CHANGELOG.md#162--2026-12-17) · [Explore the flight deck](https://josete734.github.io/cometa/#flight-deck)
+[What’s new in 1.6.3](CHANGELOG.md#163--2026-12-17) · [Explore the flight deck](https://josete734.github.io/cometa/#flight-deck)
 
 </div>
 
@@ -20,7 +20,7 @@
 
 Fly through the oak grove in the simulator, [inspect a sample flight at 03:14](#read-the-flight-log) and compare the terrain with the aerial image. All three examples work without a drone.
 
-### New in 1.6.2
+### New in 1.6.3
 
 **Logs you can send.** Technical lines are English and redacted as they are stored. **F3 → Send** previews the package and opens a GitHub issue you submit yourself. [Log guide](docs/LOGS.md).
 
@@ -30,7 +30,7 @@ Fly through the oak grove in the simulator, [inspect a sample flight at 03:14](#
 
 **Loopback RTMP and local voice on the ground.** A consented publish opens a socket only to `127.0.0.1`; RTMPS, WHIP and SRT stay refused, and **Shift+E** is still a dummy rehearsal. PiP can show a second picture when a Neo session and an HDMI input are both live. **F12** push-to-talk in the Assistant transcribes locally in RAM with an optional model outside the installer and answers five read-only queries; there is no flight control. PiP, publish and voice are disabled or not cleared in flight until a Legion Go p95 measurement exists. [Broadcast](docs/EMISION.md) · [Voice](docs/VOZ.md).
 
-Home adds an **HUD** link beside Settings. Menus ease in unless you choose **Reduced motion**. A linked DJI **RC-N3** hides the Neo; unlink it and restart the aircraft. If a Windows update that replaces only `cometa.exe` hides the Neo, install the full Setup or ZIP. That failure is logged and not yet reproduced on a physical Neo.
+Home adds an **HUD** link beside Autopilot. Menus ease in unless you choose **Reduced motion**. A linked DJI **RC-N3** hides the Neo; unlink it and restart the aircraft. If a Windows update that replaces only `cometa.exe` hides the Neo, install the full Setup or ZIP. That failure is logged and not yet reproduced on a physical Neo.
 
 ### New in 1.3
 
@@ -42,9 +42,9 @@ Home adds an **HUD** link beside Settings. Menus ease in unless you choose **Red
 
 ## Try it without a drone
 
-1. Run the [Windows installer](https://github.com/josete734/cometa/releases/download/v1.6.2/Cometa-Setup-x64.exe) and launch Cometa from Start. For a portable copy, [extract the full ZIP](docs/en/install.md). The separate `cometa.exe` is for the updater. If the Neo disappears after that exe-only update, install the full Setup or extract the full ZIP.
+1. Run the [Windows installer](https://github.com/josete734/cometa/releases/download/v1.6.3/Cometa-Setup-x64.exe) and launch Cometa from Start. For a portable copy, [extract the full ZIP](docs/en/install.md). The separate `cometa.exe` is for the updater. If the Neo disappears after that exe-only update, install the full Setup or extract the full ZIP.
 
-   On **Apple Silicon with macOS 14 or later**, unzip the [Mac download](https://github.com/josete734/cometa/releases/download/v1.6.2/Cometa-macOS-arm64.zip), drag `Cometa.app` to **Applications** or `~/Applications` and open it there. The app is signed with Developer ID and notarized by Apple. You don’t need Rust or Homebrew.
+   On **Apple Silicon with macOS 14 or later**, unzip the [Mac download](https://github.com/josete734/cometa/releases/download/v1.6.3/Cometa-macOS-arm64.zip), drag `Cometa.app` to **Applications** or `~/Applications` and open it there. The app is signed with Developer ID and notarized by Apple. You don’t need Rust or Homebrew.
 
 2. Choose **Fly in simulator** on the home screen or run `.\cometa.exe --demo` in PowerShell. The simulator starts in a hover and works offline.
 3. Use **WASD** and the **arrow keys**, a gamepad or the built-in controls on a Legion Go. **F8** switches views, **Esc** pauses and **F9** exits the demo.
@@ -63,7 +63,7 @@ The **cockpit** puts live video and telemetry on the same screen. On supported i
 
 ## Read the flight log
 
-[Review a recording in Cometa 1.6.2](docs/flight-review.md). Jump to a gap in the timeline, compare video with sensor readings and export subtitles or a JSON summary without coordinates.
+[Review a recording in Cometa 1.6.3](docs/flight-review.md). Jump to a gap in the timeline, compare video with sensor readings and export subtitles or a JSON summary without coordinates.
 
 [Download the sample log](docs/examples/oaks.csv?raw=true) and open it in **F4 → History → Open CSV…**. In **Charts**, find the spike at **3:14**. The last telemetry update was 74 ms old. At that point the simulated drone was 26.8 m up with 74% battery left.
 
@@ -85,7 +85,7 @@ Press **Shift+M** to open Map Studio. Choose **Explore → El Encinar · Simulat
 | --- | --- |
 | **DJI Neo** (first generation) | Ground tests with real hardware covered pairing, Wi-Fi, video, telemetry, photos and recording. Airborne failsafes remain unvalidated. |
 | **Betaflight** (MSP), including compatible BETAFPV boards | [Read-only USB bench](docs/en/bench.md) tested with recorded data and a simulated controller. No flight control over MSP. |
-| **MAVLink** (ArduPilot / PX4) and **DroneBridge** | Experimental UDP telemetry and mission upload. Leaving SAFE needs a DroneBridge (`udpout:<ip>:14550`) or SITL profile, live vehicle telemetry, a whitelist and 0.25 s of neutral sticks. Not validated in flight. The geofence upload is not in 1.6.2. |
+| **MAVLink** (ArduPilot / PX4) and **DroneBridge** | Experimental UDP telemetry and mission upload. Leaving SAFE needs a DroneBridge (`udpout:<ip>:14550`) or SITL profile, live vehicle telemetry, a whitelist and 0.25 s of neutral sticks. Not validated in flight. The geofence upload is not in 1.6.3. |
 | **ExpressLRS** (CRSF) | Experimental serial link tested with a simulated module. Hardware validation is pending. |
 
 Before connecting hardware, check the [compatibility guide](docs/COMPATIBILITY.md) and [first-session checklist](docs/en/first-session.md).

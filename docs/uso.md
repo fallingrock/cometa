@@ -1,6 +1,6 @@
 # Guía de uso de la interfaz
 
-Esta guía describe [Cometa 1.6.2](grafito.md). Las capturas proceden de la aplicación compilada. La [guía de campo](field-preview.md#guía-de-campo) incluye ejercicios para practicar sin dron. Consulta también el [registro](LOGS.md), los [modelos](MODELOS.md), el [ADS-B](ADSB.md), [ENAIRE](ENAIRE.md) y la [emisión](EMISION.md).
+Esta guía describe [Cometa 1.6.3](grafito.md). Las capturas proceden de la aplicación compilada. La [guía de campo](field-preview.md#guía-de-campo) incluye ejercicios para practicar sin dron. Consulta también el [registro](LOGS.md), los [modelos](MODELOS.md), el [ADS-B](ADSB.md), [ENAIRE](ENAIRE.md) y la [emisión](EMISION.md).
 
 En algunos teclados de Mac hay que mantener pulsada **Fn** al usar las teclas de función. Cometa usa el idioma del sistema al arrancar. Si no está disponible, se abre en inglés. Puedes guardar otro idioma en **F7 → Sistema → Idioma** o al pie del menú **M**. Elige **Sistema** para volver a usar el idioma del dispositivo.
 
@@ -10,7 +10,7 @@ Cometa arranca en **SEGURO** y espera a que lo armes en cada sesión. La excepci
 
 ### Inicio
 
-**Conectar dron** inicia el enlace automático por Bluetooth y Wi-Fi. Para elegir otro enlace o configurar la conexión manual, pulsa **Otros enlaces** o **F1**. **HUD**, junto a Ajustes y Autopilot, abre **Ajustes → Vídeo** y baja hasta el editor. **F8** sigue alternando Visor y Cabina. Consulta los [drones probados y el estado de cada integración](COMPATIBILITY.md). Un **RC-N3** enlazado al Neo lo oculta por Bluetooth y por la Wi-Fi del dron: apaga o desenlaza el mando y reinicia el aparato.
+**Conectar dron** inicia el enlace automático por Bluetooth y Wi-Fi. Para elegir otro enlace o configurar la conexión manual, pulsa **Otros enlaces** o **F1**. **HUD**, junto a Autopilot, abre **Ajustes → Vídeo** y baja hasta el editor. **F8** sigue alternando Visor y Cabina. Consulta los [drones probados y el estado de cada integración](COMPATIBILITY.md). Un **RC-N3** enlazado al Neo lo oculta por Bluetooth y por la Wi-Fi del dron: apaga o desenlaza el mando y reinicia el aparato.
 
 ![Inicio de Cometa con las opciones Conectar y Otros enlaces](img/grafito/inicio.webp)
 

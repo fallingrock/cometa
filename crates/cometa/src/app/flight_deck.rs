@@ -82,9 +82,6 @@ impl CometaApp {
             self.focus_hud = true;
             self.show_settings(menu::SettingsPage::Video);
         }
-        if link(ui, links.settings, "settings", "Ajustes") {
-            self.show_tab(Tab::Settings);
-        }
         p.vline(
             links.divider_x,
             link_top - 13. ..=link_top + 13.,
@@ -425,7 +422,6 @@ impl CometaApp {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct StartHeader {
     pub hud: Rect,
-    pub settings: Rect,
     pub autopilot: Rect,
     pub menu: Rect,
     pub divider_x: f32,
@@ -435,7 +431,6 @@ pub(crate) struct StartHeader {
 pub(crate) fn start_header(r: Rect, top: f32, status_right: f32) -> StartHeader {
     const W_AUTOPILOT: f32 = 158.;
     const W_HUD: f32 = 118.;
-    const W_SETTINGS: f32 = 128.;
     const W_MENU: f32 = 116.;
     const GAP: f32 = 8.;
     const H: f32 = 46.;
@@ -454,17 +449,15 @@ pub(crate) fn start_header(r: Rect, top: f32, status_right: f32) -> StartHeader 
             right = rect.left() - GAP;
             rect
         };
-        let settings = rect(W_SETTINGS);
         let hud = rect(W_HUD);
         let autopilot = rect(W_AUTOPILOT);
-        (autopilot, hud, settings, menu, divider_x, autopilot.left())
+        (autopilot, hud, menu, divider_x, autopilot.left())
     };
-    let (autopilot, hud, settings, menu, divider_x, left) = place(top);
+    let (autopilot, hud, menu, divider_x, left) = place(top);
     if left < status_right + 16. {
-        let (autopilot, hud, settings, menu, divider_x, _) = place(top + 50.);
+        let (autopilot, hud, menu, divider_x, _) = place(top + 50.);
         StartHeader {
             hud,
-            settings,
             autopilot,
             menu,
             divider_x,
@@ -473,7 +466,6 @@ pub(crate) fn start_header(r: Rect, top: f32, status_right: f32) -> StartHeader 
     } else {
         StartHeader {
             hud,
-            settings,
             autopilot,
             menu,
             divider_x,
@@ -498,7 +490,7 @@ mod tests {
             let status_right = r.left() + 42. + 22. + 90.;
             let hd = start_header(r, top, status_right);
             assert!(!hd.second_line, "{w}x{h}");
-            let all = [hd.autopilot, hd.hud, hd.settings, hd.menu];
+            let all = [hd.autopilot, hd.hud, hd.menu];
             for (i, rect) in all.iter().enumerate() {
                 assert!(rect.left() >= r.left(), "{w}x{h} link {i} left");
                 assert!(rect.right() <= r.right(), "{w}x{h} link {i} right");
@@ -511,8 +503,7 @@ mod tests {
             }
             assert!(hd.autopilot.left() > status_right, "{w}x{h} status overlap");
             assert!(hd.autopilot.right() <= hd.hud.left());
-            assert!(hd.hud.right() <= hd.settings.left());
-            assert!(hd.settings.right() <= hd.divider_x);
+            assert!(hd.hud.right() <= hd.divider_x);
             assert!(hd.divider_x <= hd.menu.left());
         }
     }
