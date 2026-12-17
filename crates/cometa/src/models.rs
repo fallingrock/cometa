@@ -1155,7 +1155,13 @@ fn weight_picker(
                 for &w in row {
                     let name = match w.rgb_precision() {
                         Some(precision) => {
-                            format!("{} {precision}", w.key[..1].to_ascii_uppercase())
+                            let first = w
+                                .key
+                                .chars()
+                                .next()
+                                .map(|c| c.to_ascii_uppercase())
+                                .unwrap_or('?');
+                            format!("{first} {precision}")
                         }
                         None => w.key.to_ascii_uppercase(),
                     };

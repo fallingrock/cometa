@@ -392,13 +392,14 @@ impl Offline {
                 )
                 .clicked()
                 {
-                    let plan = self.plan.take().unwrap();
-                    let dir = dir.to_owned();
-                    let tx = self.transfer.clone();
-                    self.saving = Some(std::thread::spawn(move || {
-                        let rt = io()?;
-                        rt.block_on(plan.download(&dir, &tx))
-                    }));
+                    if let Some(plan) = self.plan.take() {
+                        let dir = dir.to_owned();
+                        let tx = self.transfer.clone();
+                        self.saving = Some(std::thread::spawn(move || {
+                            let rt = io()?;
+                            rt.block_on(plan.download(&dir, &tx))
+                        }));
+                    }
                 }
                 if widgets::pill_button(ui, "Cancelar", Kind::Ghost, true).clicked() {
                     self.plan = None;
