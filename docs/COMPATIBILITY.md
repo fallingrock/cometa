@@ -4,7 +4,7 @@
 
 Cometa uses separate drivers for different flight controllers and links. Hardware, firmware and the selected connection affect which features are available. See the [Mac guide](macos.md#check-the-connection-on-the-ground) for the checks still pending on macOS.
 
-The hardware checks below describe previous ground tests. Cometa 1.7.0 includes simulator exercises for Autopilot and a dummy broadcast rehearsal. Those exercises do not control an aircraft or open a socket. A consented RTMP publish, if you arm it, stays on `127.0.0.1` and is not cleared for flight. This version still needs hardware checks with a physical gamepad and the Legion Go touchscreen, including two-finger map zoom.
+The hardware checks below describe previous ground tests. Cometa 1.7.1 includes simulator exercises for Autopilot and a dummy broadcast rehearsal. Those exercises do not control an aircraft or open a socket. A consented RTMP publish, if you arm it, stays on `127.0.0.1` and is not cleared for flight. This version still needs hardware checks with a physical gamepad and the Legion Go touchscreen, including two-finger map zoom.
 
 ## Compatible and hardware-tested
 
@@ -19,7 +19,7 @@ Validation covers the first-generation model and the functions listed above. See
 | Ecosystem | Intended link | State |
 |---|---|---|
 | **Betaflight FPV**, including BETAFPV models running Betaflight | MSP over serial USB | **F1 → Betaflight** opens the [read-only USB bench](en/bench.md). The flight driver is tested in simulation only. |
-| **MAVLink**, targeting ArduPilot and PX4, including a DroneBridge profile | UDP | **F1 → MAVLink** offers experimental telemetry and mission upload. Leaving SAFE needs a DroneBridge preset (`udpout:<ip>:14550`) or SITL, live vehicle telemetry, the outbound whitelist and 0.25 s of neutral sticks. A lost link returns to SAFE. Tests use a simulated vehicle. The geofence upload is not in 1.7.0. Not validated in flight. |
+| **MAVLink**, targeting ArduPilot and PX4, including a DroneBridge profile | UDP | **F1 → MAVLink** offers experimental telemetry and mission upload. Leaving SAFE needs a DroneBridge preset (`udpout:<ip>:14550`) or SITL, live vehicle telemetry, the outbound whitelist and 0.25 s of neutral sticks. A lost link returns to SAFE. Tests use a simulated vehicle. The geofence upload is not in 1.7.1. Not validated in flight. |
 
 BETAFPV is a manufacturer and Betaflight is flight-controller firmware. The [BETAFPV Air65 Racing firmware page](https://support.betafpv.com/hc/en-us/articles/32980449219865-CLI-and-Firmware-for-Air65-Racing) is one example of a model using Betaflight. Cometa has yet to validate this aircraft or other individual Betaflight models.
 

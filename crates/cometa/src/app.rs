@@ -5474,8 +5474,9 @@ impl CometaApp {
         let keyboard = format::neo_keyboard(&self.snapshot) && (block.is_none() || no_gps_out);
         // En vuelo, DESPEGAR no es una acción: si se pinta como botón vivo, el
         // piloto busca el gesto para repetir un despegue que ya ocurrió. Se
-        // sustituye por el estado, ocupando el mismo alto para no mover el raíl.
-        if flying {
+        // sustituye por el estado. Con vídeo, esa tarjeta pasa a la ficha de
+        // la derecha para no comerse el raíl.
+        if flying && !self.video_live {
             let h = plan.h_status;
             let (rect, resp) = ui.allocate_exact_size(
                 Vec2::new(w, h),
@@ -5593,6 +5594,8 @@ impl CometaApp {
                 ui.painter().hline(rect.x_range(), y, Stroke::new(1., G2));
                 ui.add_space(plan.sep * 0.5);
             }
+        }
+        if flying {
             self.draw_mode(ui, w, plan.h_btn);
         } else {
             let takeoff_sub = if keyboard {
@@ -5753,8 +5756,10 @@ impl CometaApp {
         ui.spacing_mut().item_spacing.y = 0.0;
         if self.clip_hides_instruments() {
             deck::rail_header(ui, "DEMO");
-            self.draw_enaire_cabin(ui);
-            crate::weather::rail(self, ui);
+            if !self.video_live {
+                self.draw_enaire_cabin(ui);
+                crate::weather::rail(self, ui);
+            }
             let w = ui.available_width();
             ui.add_space(SPACE_3);
             self.draw_vision_toggle(ui, w);
@@ -5792,8 +5797,10 @@ impl CometaApp {
         }
         if self.capture.is_some() && self.controller.session.is_none() {
             deck::rail_header(ui, "HDMI");
-            self.draw_enaire_cabin(ui);
-            crate::weather::rail(self, ui);
+            if !self.video_live {
+                self.draw_enaire_cabin(ui);
+                crate::weather::rail(self, ui);
+            }
             ui.add_space(SPACE_3);
             self.draw_vision_toggle(ui, ui.available_width());
             ui.add_space(SPACE_3);
@@ -5807,8 +5814,10 @@ impl CometaApp {
         if self.is_elrs() {
             // Las acciones automáticas del enlace Wi-Fi no existen en CRSF.
             deck::rail_header(ui, "ELRS");
-            self.draw_enaire_cabin(ui);
-            crate::weather::rail(self, ui);
+            if !self.video_live {
+                self.draw_enaire_cabin(ui);
+                crate::weather::rail(self, ui);
+            }
             ui.add_space(SPACE_3);
             ui.label(
                 RichText::new(crate::i18n::text(self.elrs_control_label()))
@@ -5855,7 +5864,10 @@ impl CometaApp {
             return;
         }
         deck::rail_header(ui, "VUELO");
-        self.draw_enaire_cabin(ui);
+        // Con imagen, zona y viento viven en la ficha de la derecha del vídeo.
+        if !self.video_live {
+            self.draw_enaire_cabin(ui);
+        }
         let flying = self.flying();
         if !flying {
             self.draw_input_source_selector(ui);
@@ -5883,7 +5895,11 @@ impl CometaApp {
         }
         let mut avail = ui.available_rect_before_wrap();
         avail.max.y = avail.max.y.min(ui.clip_rect().bottom()) - 12.;
-        let weather_h = crate::weather::rail_height(self, ui);
+        let weather_h = if self.video_live {
+            0.
+        } else {
+            crate::weather::rail_height(self, ui)
+        };
         let min_actions = if flying { 286. } else { 240. + msg_h };
         let show_weather = weather_h > 0. && avail.height() >= min_actions + weather_h;
         if show_weather {
@@ -6744,6 +6760,101 @@ impl CometaApp {
         }
     }
 
+    /// Zona, viento y estado de vuelo, a la derecha del vídeo. El aviso largo
+    /// de ENAIRE no se pinta: cabe en el tooltip.
+    fn paint_situation(&mut self, ui: &mut Ui, video: Rect) {
+        let compass = Rect::from_center_size(
+            video.center_top() + Vec2::new(0., 40.),
+            Vec2::new(crate::grafito::layout::HUD_COMPASS_WIDTH, 48.),
+        );
+        let flying = self.flying();
+        let weather = crate::weather::summary(self);
+        let zone = crate::enaire::cabin_status(self);
+        let rows = 1 + weather.as_ref().map(|_| 2).unwrap_or(0) + usize::from(flying);
+        let height = 12. + rows as f32 * 18.;
+        let width = 220.0_f32.min((video.width() - 24.).max(148.));
+        let mut origin = Pos2::new(video.right() - 12. - width, video.top() + 12.);
+        let mut chip = Rect::from_min_size(origin, Vec2::new(width, height));
+        if chip.intersects(compass) {
+            origin.y = compass.bottom() + 8.;
+            chip = Rect::from_min_size(origin, Vec2::new(width, height));
+        }
+        if chip.bottom() > video.bottom() - 8. || chip.left() < video.left() + 8. {
+            return;
+        }
+        let resp = ui.interact(
+            chip,
+            ui.scope_id().with("situation"),
+            if flying && self.safe_toggle_enabled() {
+                Sense::click()
+            } else {
+                Sense::hover()
+            },
+        );
+        let painter = ui.painter_at(chip);
+        painter.rect(
+            chip,
+            9.,
+            rgba(crate::grafito::extra::FLIGHT_SURFACE),
+            Stroke::new(1., rgba(crate::grafito::extra::FLIGHT_EDGE)),
+            StrokeKind::Inside,
+        );
+        let mut y = chip.top() + 6.;
+        let row = |painter: &egui::Painter, y: f32, text: &str, font: egui::FontId, color| {
+            painter.text(
+                Pos2::new(chip.left() + 10., y),
+                Align2::LEFT_TOP,
+                elide(ui, text, &font, width - 20.),
+                font,
+                color,
+            );
+        };
+        if flying {
+            let fg = if self.dry { ICE } else { GRN };
+            row(
+                &painter,
+                y,
+                &crate::i18n::t("En vuelo").to_string(),
+                head(FONT_LABEL),
+                fg,
+            );
+            painter.text(
+                Pos2::new(chip.right() - 10., y),
+                Align2::RIGHT_TOP,
+                crate::i18n::t(if self.dry { "SEGURO" } else { "ARMADO" }),
+                medium(FONT_LABEL),
+                MUT,
+            );
+            y += 18.;
+        }
+        if let Some(weather) = &weather {
+            row(&painter, y, &weather.primary, mono(FONT_LABEL), weather.color);
+            y += 18.;
+            row(&painter, y, &weather.secondary, mono(FONT_LABEL), MUT);
+            y += 18.;
+        }
+        row(
+            &painter,
+            y,
+            crate::enaire::state_label(zone.state),
+            medium(FONT_LABEL),
+            crate::enaire::status_tone(zone.state).fg(),
+        );
+        let advisory = crate::i18n::t("Aviso orientativo. No es el visor oficial de ENAIRE.");
+        let hover = if let Some(days) = zone.age_days {
+            format!(
+                "{}\n{}",
+                crate::i18n::text(format!("Capa descargada hace {days} días")),
+                advisory
+            )
+        } else {
+            advisory.to_string()
+        };
+        if resp.on_hover_text(hover).clicked() && flying && self.safe_toggle_enabled() {
+            self.request_dry(!self.dry);
+        }
+    }
+
     fn draw_center(&mut self, ui: &mut Ui, frame: &mut eframe::Frame, rect: Rect) {
         let ctx = ui.ctx().clone();
         self.pump_demo(rect);
@@ -6828,6 +6939,9 @@ impl CometaApp {
             } else {
                 hud::draw(&ui.painter_at(vrect), vrect, &hud_info);
             }
+        }
+        if self.video_live && !self.menu_open && self.confirm.is_none() {
+            self.paint_situation(ui, vrect);
         }
         self.paint_pip(ui, vrect);
         if let Some(t) = self.demo_toast.take() {
@@ -10593,6 +10707,21 @@ pub(crate) mod interaction {
                     .iter()
                     .any(|(text, _)| text == "MANDO" || text == "TECLADO"),
                 "{width}x{height}: la fuente de control no se muestra en vuelo"
+            );
+            app.video_live = true;
+            let live = paint_left_rail(&mut app, &ctx, size);
+            assert!(
+                !live.iter().any(|(text, _)| {
+                    text == "En vuelo"
+                        || text.contains("Sin comprobar")
+                        || text.contains("Viento")
+                        || text.contains("Aviso orientativo")
+                }),
+                "{width}x{height}: con vídeo el estado sale de la izquierda: {live:?}"
+            );
+            assert!(
+                live.iter().any(|(text, _)| text == "Normal"),
+                "{width}x{height}: faltan los controles de vuelo"
             );
 
             let (mut app, ctx, _dir) = demo_app("rail-ground");

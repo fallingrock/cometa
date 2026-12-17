@@ -1,6 +1,6 @@
 # Review a recorded flight
 
-**Cometa 1.7.0** · [Español](#revisar-un-vuelo-grabado)
+**Cometa 1.7.1** · [Español](#revisar-un-vuelo-grabado)
 
 Open **F4 → Missions**. Select a saved flight in **History** or use **History → Open CSV…**, then choose **Player**. Finish live sessions first. Keep each flight’s CSV and video folders together in their own directory.
 
@@ -122,7 +122,7 @@ Use `--seconds 300` for ten playback cycles long enough to cross the gap at norm
 
 # Revisar un vuelo grabado
 
-**Cometa 1.7.0**
+**Cometa 1.7.1**
 
 Abre **F4 → Misiones**. Elige un vuelo guardado en **Historial** o usa **Historial → Abrir CSV…**. Entra en **Reproductor**. Si estás grabando, termina la sesión primero. Agrupa el CSV y los vídeos de cada vuelo en una carpeta propia.
 
