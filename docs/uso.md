@@ -10,7 +10,7 @@ Cometa arranca en **SEGURO** y espera a que lo armes en cada sesión. La excepci
 
 ### Inicio
 
-**Conectar dron** inicia el enlace automático por Bluetooth y Wi-Fi. Para elegir otro enlace o configurar la conexión manual, pulsa **Otros enlaces** o **F1**. **HUD**, junto a Ajustes y Autopilot, abre **Ajustes → Vídeo** y baja hasta el editor. **F8** sigue alternando Visor y Cabina. Consulta los [drones probados y el estado de cada integración](COMPATIBILITY.md). Un **RC-N3** enlazado al Neo lo oculta por Bluetooth y por la Wi-Fi del dron: apaga o desenlaza el mando y reinicia el aparato.
+**Conectar dron** inicia el enlace automático por Bluetooth y Wi-Fi. Para elegir otro enlace o configurar la conexión manual, pulsa **Otros enlaces** o **F1**. **HUD**, junto a Autopilot, abre **Ajustes → Vídeo** y baja hasta el editor. **F8** sigue alternando Visor y Cabina. Consulta los [drones probados y el estado de cada integración](COMPATIBILITY.md). Un **RC-N3** enlazado al Neo lo oculta por Bluetooth y por la Wi-Fi del dron: apaga o desenlaza el mando y reinicia el aparato.
 
 ![Inicio de Cometa con las opciones Conectar y Otros enlaces](img/grafito/inicio.webp)
 

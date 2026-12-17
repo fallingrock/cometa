@@ -30,7 +30,7 @@ Fly through the oak grove in the simulator, [inspect a sample flight at 03:14](#
 
 **Loopback RTMP and local voice on the ground.** A consented publish opens a socket only to `127.0.0.1`; RTMPS, WHIP and SRT stay refused, and **Shift+E** is still a dummy rehearsal. PiP can show a second picture when a Neo session and an HDMI input are both live. **F12** push-to-talk in the Assistant transcribes locally in RAM with an optional model outside the installer and answers five read-only queries; there is no flight control. PiP, publish and voice are disabled or not cleared in flight until a Legion Go p95 measurement exists. [Broadcast](docs/EMISION.md) · [Voice](docs/VOZ.md).
 
-Home adds an **HUD** link beside Settings. Menus ease in unless you choose **Reduced motion**. A linked DJI **RC-N3** hides the Neo; unlink it and restart the aircraft. If a Windows update that replaces only `cometa.exe` hides the Neo, install the full Setup or ZIP. That failure is logged and not yet reproduced on a physical Neo.
+Home adds an **HUD** link beside Autopilot. Menus ease in unless you choose **Reduced motion**. A linked DJI **RC-N3** hides the Neo; unlink it and restart the aircraft. If a Windows update that replaces only `cometa.exe` hides the Neo, install the full Setup or ZIP. That failure is logged and not yet reproduced on a physical Neo.
 
 ### New in 1.3
 

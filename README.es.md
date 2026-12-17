@@ -30,7 +30,7 @@ Recorre el encinar en el simulador, [revisa el vuelo de ejemplo en el minuto 03:
 
 **RTMP en loopback y voz local en tierra.** Una publicación consentida solo abre un socket hacia `127.0.0.1`; RTMPS, WHIP y SRT siguen rechazados, y **Mayús+E** sigue siendo un ensayo ficticio. El PiP puede mostrar una segunda imagen cuando hay sesión Neo y entrada HDMI a la vez. **F12** en el Asistente transcribe en local y en RAM con un modelo opcional fuera del instalador y responde a cinco consultas de solo lectura; no controla el vuelo. El PiP, la emisión y la voz están desactivados o no autorizados en vuelo hasta que exista una medición p95 en la Legion Go. [Emisión](docs/EMISION.md) · [Voz](docs/VOZ.md).
 
-Inicio añade un enlace **HUD** junto a Ajustes. Los menús se suavizan salvo que elijas **Movimiento reducido**. Un **RC-N3** enlazado oculta el Neo; desenlázalo y reinicia el dron. Si una actualización de Windows que solo sustituye `cometa.exe` oculta el Neo, instala el Setup o el ZIP completos. Ese fallo queda registrado y no se ha reproducido con un Neo físico.
+Inicio añade un enlace **HUD** junto a Autopilot. Los menús se suavizan salvo que elijas **Movimiento reducido**. Un **RC-N3** enlazado oculta el Neo; desenlázalo y reinicia el dron. Si una actualización de Windows que solo sustituye `cometa.exe` oculta el Neo, instala el Setup o el ZIP completos. Ese fallo queda registrado y no se ha reproducido con un Neo físico.
 
 ### Novedades de la 1.3
 
