@@ -1097,6 +1097,13 @@ fn mac_join(device: &str, ssid: &str, passphrase: &str) -> Result<(), String> {
     }
     #[cfg(target_os = "macos")]
     {
+        if !corelocation::authorized() {
+            log_warn(&format!(
+                "corewlan_location_required status={}",
+                corelocation::authorization_status()
+            ));
+            return Err("CoreWLAN no pudo asociar a la red del dron (concede Ubicación)".into());
+        }
         corewlan::associate(device, ssid, passphrase)
     }
     #[cfg(not(target_os = "macos"))]
@@ -1633,6 +1640,110 @@ pub(crate) fn wlan_selftest_with(api: &(dyn WlanApiLike + Send + Sync)) -> Strin
 }
 
 #[cfg(target_os = "macos")]
+mod corelocation {
+    use std::ffi::{c_char, c_int, c_void};
+    use std::ptr::null_mut;
+    use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
+    use std::sync::OnceLock;
+
+    #[link(name = "objc")]
+    #[allow(clashing_extern_declarations)]
+    extern "C" {
+        fn objc_getClass(name: *const c_char) -> *mut c_void;
+        fn sel_registerName(name: *const c_char) -> *mut c_void;
+        #[link_name = "objc_msgSend"]
+        fn msg0_ptr(obj: *mut c_void, sel: *mut c_void) -> *mut c_void;
+        #[link_name = "objc_msgSend"]
+        fn msg0_isize(obj: *mut c_void, sel: *mut c_void) -> isize;
+        #[link_name = "objc_msgSend"]
+        fn msg0_void(obj: *mut c_void, sel: *mut c_void);
+    }
+    extern "C" {
+        fn dlopen(filename: *const c_char, flag: c_int) -> *mut c_void;
+    }
+    static MANAGER: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
+    static ASKED: AtomicBool = AtomicBool::new(false);
+
+    fn load() {
+        static ONCE: OnceLock<()> = OnceLock::new();
+        ONCE.get_or_init(|| {
+            // SAFETY: framework path is a NUL-terminated static string; RTLD_NOW = 2.
+            unsafe {
+                dlopen(
+                    c"/System/Library/Frameworks/CoreLocation.framework/CoreLocation".as_ptr(),
+                    2,
+                );
+            }
+        });
+    }
+
+    unsafe fn class(name: &std::ffi::CStr) -> *mut c_void {
+        unsafe { objc_getClass(name.as_ptr()) }
+    }
+    unsafe fn sel(name: &std::ffi::CStr) -> *mut c_void {
+        unsafe { sel_registerName(name.as_ptr()) }
+    }
+
+    pub(super) fn authorization_status() -> isize {
+        load();
+        unsafe {
+            let cls = class(c"CLLocationManager");
+            if cls.is_null() {
+                return -1;
+            }
+            msg0_isize(cls, sel(c"authorizationStatus"))
+        }
+    }
+
+    pub(super) fn authorized() -> bool {
+        matches!(authorization_status(), 3 | 4)
+    }
+
+    pub(super) fn request_if_needed() -> isize {
+        let status = authorization_status();
+        if status == 0 && !ASKED.swap(true, Ordering::SeqCst) {
+            unsafe {
+                let cls = class(c"CLLocationManager");
+                if cls.is_null() {
+                    return status;
+                }
+                let alloc = msg0_ptr(cls, sel(c"alloc"));
+                if alloc.is_null() {
+                    return status;
+                }
+                let manager = msg0_ptr(alloc, sel(c"init"));
+                if manager.is_null() {
+                    return status;
+                }
+                MANAGER.store(manager, Ordering::SeqCst);
+                msg0_void(manager, sel(c"requestWhenInUseAuthorization"));
+            }
+        }
+        status
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub fn request_mac_location_permission() -> i64 {
+    corelocation::request_if_needed() as i64
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn request_mac_location_permission() -> i64 {
+    0
+}
+
+#[cfg(target_os = "macos")]
+pub fn mac_location_status() -> i64 {
+    corelocation::authorization_status() as i64
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn mac_location_status() -> i64 {
+    0
+}
+
+#[cfg(target_os = "macos")]
 mod corewlan {
     use super::Association;
     use std::ffi::{c_char, c_int, c_void, CStr, CString};
@@ -1872,7 +1983,8 @@ mod corewlan {
                         std::thread::sleep(std::time::Duration::from_millis(400));
                     }
                 }
-                Err(if last_named {
+                let _ = last_named;
+                Err(if super::corelocation::authorized() {
                     "CoreWLAN no pudo asociar a la red del dron".into()
                 } else {
                     "CoreWLAN no pudo asociar a la red del dron (concede Ubicación)".into()
@@ -2962,6 +3074,13 @@ mod tests {
             "la PSK no puede ir en argv: {args:?}"
         );
         set_test_overrides(None, None);
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn mac_location_status_is_known() {
+        let status = mac_location_status();
+        assert!((0..=4).contains(&status), "unexpected status {status}");
     }
 
     #[test]

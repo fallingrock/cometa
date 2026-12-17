@@ -20,6 +20,7 @@ mod banco;
 mod capture;
 mod chat;
 mod cli;
+mod clipboard;
 mod controller;
 mod deck;
 mod enaire;

@@ -877,6 +877,10 @@ impl CometaApp {
                 .set_banner("demo", "DEMO: sesión simulada (sin dron)");
         }
         app.init_detection();
+        #[cfg(target_os = "macos")]
+        if app.demo.is_none() && app.screenshot.is_none() {
+            cometa_core::wifi::request_mac_location_permission();
+        }
         app
     }
 
@@ -2029,6 +2033,10 @@ impl CometaApp {
             ConnectKind::Crsf { .. } => "crsf",
             ConnectKind::Mavlink { .. } => "mavlink",
         };
+        #[cfg(target_os = "macos")]
+        if matches!(&kind, ConnectKind::Ble | ConnectKind::Wifi { .. }) {
+            cometa_core::wifi::request_mac_location_permission();
+        }
         self.controller
             .log
             .info(&format!("[ui] connect_requested kind={kind_name}"));
@@ -2815,8 +2823,13 @@ impl CometaApp {
 
     pub fn copy_log(&mut self, ctx: &egui::Context) {
         let text = self.diagnostic_package();
+        let copied = crate::clipboard::copy_text(&text);
         ctx.copy_text(text);
-        self.toast("Diagnóstico copiado", Tone::Ok);
+        if copied {
+            self.toast("Diagnóstico copiado", Tone::Ok);
+        } else {
+            self.toast("No se pudo copiar el diagnóstico", Tone::Danger);
+        }
     }
 
     fn write_diagnostic_file(&self, text: &str) -> Result<PathBuf, String> {
