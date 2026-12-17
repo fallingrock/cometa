@@ -27,6 +27,7 @@ pub struct Sighting {
     pub threshold: f64,
     pub source: String,
     /// Modelo FAUNA que produjo el avistamiento (encabezado "model=..." del JSON).
+    #[serde(default)]
     pub model: String,
     #[serde(skip)]
     pub png: PathBuf,

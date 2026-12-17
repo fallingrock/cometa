@@ -50,12 +50,34 @@ pub struct DeviceView {
     pub last_seen: u64,
 }
 
+/// Read-only snapshot of the running app for the web panel's live card.
+/// Never carries control authority: no sticks, no arm, no settings.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct LiveView {
+    pub updated: u64,
+    /// `demo`, `live` or `ground`.
+    pub stage: String,
+    pub method: String,
+    pub demo: bool,
+    pub battery: Option<u8>,
+    /// `good`, `fair`, `poor`, `unknown` or `off`.
+    pub link: String,
+    pub link_age_s: Option<f64>,
+    pub wind_ms: Option<u16>,
+    /// `off`, `calm`, `advisory`, `limit` or `nodata`.
+    pub weather: String,
+    /// `off`, `unchecked`, `review`, `published` or `incomplete`.
+    pub enaire: String,
+    pub enaire_label: String,
+}
+
 pub(crate) struct State {
     pub(crate) scope: WebPanelScope,
     pub(crate) code: String,
     pub(crate) devices: Vec<Device>,
     pub(crate) attempts: HashMap<String, Vec<Instant>>,
     pub(crate) devices_path: PathBuf,
+    pub(crate) live: LiveView,
 }
 
 struct Running {
@@ -70,6 +92,7 @@ pub struct WebPanel {
     running: Option<Running>,
     applied: Option<(WebPanelScope, u16)>,
     last_error: Option<String>,
+    last_live: Option<Instant>,
 }
 
 impl WebPanel {
@@ -139,6 +162,34 @@ impl WebPanel {
 
     pub fn last_error(&self) -> Option<&str> {
         self.last_error.as_deref()
+    }
+
+    /// True at most once per second while the panel runs, so the app does not
+    /// rebuild the live snapshot on every egui frame.
+    pub fn live_due(&mut self) -> bool {
+        if self.running.is_none() {
+            return false;
+        }
+        let now = Instant::now();
+        if self
+            .last_live
+            .is_some_and(|t| now.duration_since(t) < Duration::from_secs(1))
+        {
+            return false;
+        }
+        self.last_live = Some(now);
+        true
+    }
+
+    /// Publish the app's read-only live snapshot for `GET /api/live`.
+    pub fn publish_live(&mut self, view: LiveView) {
+        let Some(running) = &self.running else {
+            return;
+        };
+        let Ok(mut shared) = running.shared.lock() else {
+            return;
+        };
+        shared.live = view;
     }
 
     pub fn pairing_code(&self) -> Option<String> {
@@ -218,6 +269,7 @@ fn start(scope: WebPanelScope, port: u16) -> Result<Running, String> {
         devices,
         attempts: HashMap::new(),
         devices_path: devices_path(),
+        live: LiveView::default(),
     }));
     let stop = Arc::new(AtomicBool::new(false));
     let shared = Arc::clone(&state);
@@ -377,6 +429,17 @@ mod tests {
         let session = http_get(addr, "/api/session");
         assert!(session.contains("\"authenticated\":true"), "{session}");
         assert!(session.contains("\"local\":true"));
+        panel.publish_live(LiveView {
+            updated: 123,
+            stage: "ground".into(),
+            battery: Some(77),
+            ..Default::default()
+        });
+        let live = http_get(addr, "/api/live");
+        assert!(
+            live.contains("\"battery\":77") && live.contains("\"stage\":\"ground\""),
+            "{live}"
+        );
         panel.stop();
         assert!(panel.address().is_none());
     }

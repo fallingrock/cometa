@@ -526,18 +526,26 @@ fn calendar_day_in(name: &str) -> Option<String> {
         return None;
     }
     for i in 0..=bytes.len() - 10 {
-        let slice = &name[i..i + 10];
-        let raw = slice.as_bytes();
+        let raw = &bytes[i..i + 10];
         if raw[4] != b'-' || raw[7] != b'-' {
             continue;
         }
-        if !raw[..4].iter().all(u8::is_ascii_digit) {
+        if !raw[..4].iter().all(u8::is_ascii_digit)
+            || !raw[5..7].iter().all(u8::is_ascii_digit)
+            || !raw[8..10].iter().all(u8::is_ascii_digit)
+        {
             continue;
         }
-        let month: u8 = slice[5..7].parse().unwrap_or(0);
-        let day: u8 = slice[8..10].parse().unwrap_or(0);
+        let month: u8 = std::str::from_utf8(&raw[5..7])
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0);
+        let day: u8 = std::str::from_utf8(&raw[8..10])
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0);
         if (1..=12).contains(&month) && (1..=31).contains(&day) {
-            return Some(slice.to_string());
+            return std::str::from_utf8(raw).ok().map(str::to_string);
         }
     }
     None
@@ -919,6 +927,87 @@ impl CometaApp {
         }
     }
 
+    /// Feed the web panel's read-only live card (battery, link, wind, ENAIRE).
+    /// No control data leaves the app: the browser stays read-only.
+    fn publish_panel_live(&mut self) {
+        if !self.web_panel.live_due() {
+            return;
+        }
+        let demo = self.demo.is_some();
+        let in_link = format::in_link(self.snapshot.stage);
+        let stage = if demo {
+            "demo"
+        } else if in_link {
+            "live"
+        } else {
+            "ground"
+        };
+        let method = self.snapshot.method.clone();
+        let battery = self.snapshot.batt.map(|b| b.soc);
+        let (link, link_age_s) = match &self.snapshot.link_health {
+            Some(lh) => {
+                let quality = match lh.quality {
+                    cometa_core::link_health::LinkQuality::Good => "good",
+                    cometa_core::link_health::LinkQuality::Fair => "fair",
+                    cometa_core::link_health::LinkQuality::Poor => "poor",
+                    cometa_core::link_health::LinkQuality::Unknown => "unknown",
+                };
+                (quality, lh.age_s)
+            }
+            None if in_link => ("unknown", None),
+            None => ("off", None),
+        };
+        let now = chrono::Utc::now().timestamp();
+        let weather_state = self
+            .weather
+            .status(demo, self.settings.weather_enabled, now);
+        let (weather, wind_ms) = match weather_state {
+            cometa_core::weather::WeatherState::Fresh
+            | cometa_core::weather::WeatherState::Stale => {
+                if let Some(data) = self.weather.data.as_ref() {
+                    let assessed = cometa_core::weather::assess(data);
+                    let code = if assessed.limit {
+                        "limit"
+                    } else if assessed.warning {
+                        "advisory"
+                    } else {
+                        "calm"
+                    };
+                    let wind = assessed.mean_ms.round().clamp(0.0, 200.0) as u16;
+                    (code, Some(wind))
+                } else {
+                    ("nodata", None)
+                }
+            }
+            cometa_core::weather::WeatherState::Off | cometa_core::weather::WeatherState::Demo => {
+                ("off", None)
+            }
+            _ => ("nodata", None),
+        };
+        let (enaire, enaire_label) = if !self.settings.enaire_show {
+            ("off".to_string(), String::new())
+        } else {
+            let zone = crate::enaire::cabin_status(self);
+            (
+                zone.state.log_token().to_string(),
+                crate::enaire::state_label(zone.state).to_string(),
+            )
+        };
+        self.web_panel.publish_live(crate::web_panel::LiveView {
+            updated: now.max(0) as u64,
+            stage: stage.into(),
+            method,
+            demo,
+            battery,
+            link: link.into(),
+            link_age_s,
+            wind_ms,
+            weather: weather.into(),
+            enaire,
+            enaire_label,
+        });
+    }
+
     fn pre_frame(&mut self, ctx: &egui::Context) {
         // Una confirmación de despegue no sobrevive al cambio de ventana.
         self.window_focused = ctx.input(|i| {
@@ -931,6 +1020,7 @@ impl CometaApp {
         });
         self.sync_modal(ctx);
         self.web_panel.sync(&self.settings);
+        self.publish_panel_live();
         // En la Legion, asegurar pantalla completa en el primer tick: el builder a
         // veces llega a Windows como ventana normal (recuerdo del estado anterior).
         if self.fullscreen && !self.fullscreen_applied {

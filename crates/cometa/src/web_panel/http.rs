@@ -225,8 +225,33 @@ fn api(
     if req.path == "/api/logout" && req.method == "POST" {
         return logout(stream, req, shared);
     }
+    if req.path == "/api/live" && req.method == "GET" {
+        let view = shared.lock().map(|s| s.live.clone()).unwrap_or_default();
+        let body = serde_json::to_value(view).unwrap_or_else(|_| json!({}));
+        return send_json(stream, 200, &body);
+    }
     if req.path == "/api/missions" && req.method == "GET" {
         return missions(stream, req);
+    }
+    if req.path == "/api/media" && req.method == "GET" {
+        let root = cred::flights_dir();
+        return send_json(stream, 200, &data::media(&root));
+    }
+    if let Some(rest) = req.path.strip_prefix("/api/media/") {
+        if req.method != "GET" {
+            return send_text(stream, 405, "Method not allowed");
+        }
+        let Some((kind, inner)) = rest.split_once('/') else {
+            return send_text(stream, 404, "Not found");
+        };
+        if !matches!(kind, "photo" | "sighting") || inner.is_empty() {
+            return send_text(stream, 404, "Not found");
+        }
+        let root = cred::flights_dir();
+        let Some(link) = data::resolve_media(&root, kind, inner) else {
+            return send_text(stream, 404, "Not found");
+        };
+        return send_file(stream, req, &link);
     }
     if let Some(rest) = req.path.strip_prefix("/api/missions/") {
         if rest.contains('/') || req.method != "GET" {
@@ -451,7 +476,7 @@ fn logout(
         let hash = sha256_hex(&token);
         if let Ok(mut state) = shared.lock() {
             let before = state.devices.len();
-            state.devices.retain(|d| d.hash != hash);
+            state.devices.retain(|d| !constant_eq(&d.hash, &hash));
             if state.devices.len() != before {
                 save_devices(&state.devices_path, &state.devices);
             }
@@ -485,7 +510,7 @@ fn is_authorized(
     let found = state
         .devices
         .iter_mut()
-        .find(|d| d.hash == hash && d.expires > now);
+        .find(|d| constant_eq(&d.hash, &hash) && d.expires > now);
     if let Some(device) = found {
         if update {
             device.last_seen = now;
@@ -507,7 +532,7 @@ fn device_name(shared: &Arc<Mutex<State>>, headers: &HashMap<String, String>) ->
     state
         .devices
         .iter()
-        .find(|d| d.hash == hash && d.expires > now)
+        .find(|d| constant_eq(&d.hash, &hash) && d.expires > now)
         .map(|d| d.name.clone())
 }
 
@@ -728,7 +753,11 @@ fn send_file(stream: &mut TcpStream, req: &Request, link: &data::FileLink) -> st
         }
     }
     let count = if len == 0 { 0 } else { end - start + 1 };
-    let disposition = if link.range { "inline" } else { "attachment" };
+    let disposition = if link.range || link.mime.starts_with("image/") {
+        "inline"
+    } else {
+        "attachment"
+    };
     let filename: String = link
         .name
         .chars()
@@ -785,6 +814,7 @@ mod tests {
             devices: Vec::new(),
             attempts: HashMap::new(),
             devices_path: devices_path.clone(),
+            live: Default::default(),
         }));
         let stop = Arc::new(AtomicBool::new(false));
         let stop_thread = Arc::clone(&stop);
@@ -849,6 +879,16 @@ mod tests {
         ));
         assert!(missions.starts_with("HTTP/1.1 200"), "{missions}");
         assert!(missions.contains("\"stored\":") && missions.contains("\"filtered\":"));
+        let media = raw(&format!(
+            "GET /api/media HTTP/1.1\r\nHost: x\r\nCookie: {cookie}\r\nConnection: close\r\n\r\n"
+        ));
+        assert!(media.starts_with("HTTP/1.1 200"), "{media}");
+        assert!(
+            media.contains("\"items\":") && media.contains("\"counts\":"),
+            "{media}"
+        );
+        let media_denied = raw("GET /api/media HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+        assert!(media_denied.starts_with("HTTP/1.1 401"), "{media_denied}");
         let traversal = raw(&format!(
             "GET /api/file/..%2f..%2fetc%2fpasswd/csv HTTP/1.1\r\nHost: x\r\nCookie: {cookie}\r\nConnection: close\r\n\r\n"
         ));
@@ -875,6 +915,7 @@ mod tests {
             devices: Vec::new(),
             attempts: HashMap::new(),
             devices_path: scratch.path().join("panel_devices.json"),
+            live: Default::default(),
         }));
         let stop = Arc::new(AtomicBool::new(false));
         let stop_thread = Arc::clone(&stop);

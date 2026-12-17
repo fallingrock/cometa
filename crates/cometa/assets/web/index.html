@@ -22,33 +22,57 @@
     </form>
   </div>
   <div id="app" class="app hidden">
-    <aside class="side" aria-label="Navegación del panel">
+    <div id="drawer-backdrop" class="backdrop hidden"></div>
+    <aside class="side" id="side" aria-label="Navegación del panel">
       <div class="brand"><span class="mark" aria-hidden="true"></span><span>Cometa</span><span class="brand-sub">panel local</span></div>
       <div class="device-card" id="device-card"></div>
       <div class="search"><input id="search" type="search" placeholder="Buscar misión…" aria-label="Buscar misión"></div>
       <nav class="nav" aria-label="Secciones">
         <div class="nav-group">Misiones</div>
         <a href="#/" data-nav="history" class="nav-link"><span class="ico" aria-hidden="true">≡</span>Historial</a>
-        <a href="#/mapa" data-nav="map" class="nav-link"><span class="ico" aria-hidden="true">◫</span>Mapa</a>
-        <a href="#/reproductor" data-nav="player" class="nav-link"><span class="ico" aria-hidden="true">▷</span>Reproductor</a>
-        <a href="#/graficas" data-nav="charts" class="nav-link"><span class="ico" aria-hidden="true">∿</span>Gráficas</a>
+        <a href="#/vuelo" data-nav="flight" class="nav-link"><span class="ico" aria-hidden="true">▷</span>Vuelo</a>
+        <div class="nav-group">Medios</div>
+        <a href="#/galeria" data-nav="gallery" class="nav-link"><span class="ico" aria-hidden="true">▣</span>Galería</a>
       </nav>
       <div class="sources" id="sources"></div>
       <div class="side-foot">
         <div class="session" id="session-card"></div>
-        <div class="version">Cometa 1.7.1 · Grafito 1.0</div>
+        <div class="version">Cometa 1.8.0 · Grafito 1.0</div>
       </div>
     </aside>
     <main class="main">
-      <header class="top" id="top"></header>
+      <header class="top">
+        <div class="top-left">
+          <button class="icon-btn" id="menu-btn" aria-label="Abrir menú" aria-controls="side" aria-expanded="false">☰</button>
+          <div class="crumb" id="crumb"></div>
+        </div>
+        <div class="top-actions" id="top-actions"></div>
+      </header>
       <div id="view" class="view" tabindex="-1"></div>
     </main>
     <nav class="mobile-nav" aria-label="Secciones">
-      <a href="#/" data-nav="history">Historial</a>
-      <a href="#/mapa" data-nav="map">Mapa</a>
-      <a href="#/reproductor" data-nav="player">Reproductor</a>
-      <a href="#/graficas" data-nav="charts">Gráficas</a>
+      <a href="#/" data-nav="history"><span class="mico" aria-hidden="true">≡</span><span>Historial</span></a>
+      <a href="#/vuelo" data-nav="flight"><span class="mico" aria-hidden="true">▷</span><span>Vuelo</span></a>
     </nav>
+  </div>
+  <div id="filter-sheet" class="sheet-wrap hidden" role="dialog" aria-modal="true" aria-labelledby="filter-title">
+    <div class="sheet-backdrop" id="filter-backdrop"></div>
+    <div class="sheet">
+      <div class="sheet-head"><h2 id="filter-title">Filtros</h2><button class="link-btn" id="filter-close" type="button">Cerrar</button></div>
+      <div class="sheet-label">Rango</div>
+      <div class="seg" id="sheet-days" role="group" aria-label="Rango">
+        <button type="button" data-days="7">7 d</button>
+        <button type="button" data-days="30">30 d</button>
+        <button type="button" data-days="0">Todo</button>
+      </div>
+      <div class="sheet-label">Fuente</div>
+      <div class="sheet-sources" id="sheet-sources"></div>
+      <button class="btn primary" id="filter-apply" type="button">Aplicar filtros</button>
+    </div>
+  </div>
+  <div id="media-modal" class="modal-wrap hidden" role="dialog" aria-modal="true" aria-labelledby="media-title">
+    <div class="modal-backdrop" id="media-backdrop"></div>
+    <div class="modal" id="media-modal-body"></div>
   </div>
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   <script src="/app.js" defer></script>

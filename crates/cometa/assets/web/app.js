@@ -2,8 +2,12 @@
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const state = {
-  session: null, missions: [], totals: {}, sources: [], recent: [], filter: { days: 30, q: '', source: '' }, stored: 0, filtered: {},
-  detail: null, currentId: '', details: new Map(), cursor: 0, playing: false, raf: 0, videoHud: false, loading: false,
+  session: null, missions: [], totals: {}, sources: [], recent: [], filter: { days: 30, q: '', source: '' },
+  stored: 0, filtered: {}, detail: null, currentId: '', details: new Map(), cursor: 0, playing: false, raf: 0,
+  videoHud: false, loading: false, chartGeo: null,
+  compareId: '', compareDetail: null,
+  media: null, galleryFilter: { days: 30, source: '' }, mediaOpen: null, videoVariant: 0,
+  live: null, liveTimer: 0, sheet: { target: 'history', days: 30, source: '' }, renderGen: 0, mediaAt: 0,
 };
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const attr = (v) => esc(v);
@@ -23,6 +27,12 @@ const fmtDate = (m) => {
   try {
     return new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(m.start * 1000));
   } catch { return m.date || '—'; }
+};
+const fmtStamp = (t) => {
+  if (!Number.isFinite(t) || t < 946684800) return '—';
+  try {
+    return new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(t * 1000));
+  } catch { return '—'; }
 };
 const fmtDateParts = (m) => {
   if (!Number.isFinite(m.start) || m.start < 946684800) return { day: '--', mon: '', rest: m.date || '' };
@@ -46,6 +56,8 @@ async function api(path, options = {}) {
   return data;
 }
 function showLogin() {
+  state.session = null; state.details.clear(); stopLive(); stopPlay();
+  closeModal(); closeFilterSheet(); openDrawer(false);
   $('#app').classList.add('hidden'); $('#login').classList.remove('hidden');
   const pair = new URLSearchParams(location.search).get('pair');
   if (pair && /^[0-9]{6}$/.test(pair)) { const input = $('#pair-code'); input.value = `${pair.slice(0, 3)} ${pair.slice(3)}`; input.focus(); }
@@ -62,7 +74,7 @@ function sessionCard() {
     return;
   }
   const name = s.device || 'Dispositivo de la red';
-  el.innerHTML = `<b>${esc(name)}</b><span class="low">Sesión emparejada</span> <button class="link-btn" id="logout-btn">Desconectar</button>`;
+  el.innerHTML = `<b>${esc(name)}</b><span class="low">Sesión emparejada</span> <button class="link-btn" id="logout-btn" type="button">Desconectar</button>`;
   const b = $('#logout-btn'); if (b) b.onclick = async () => { try { await api('/api/logout', { method: 'POST', body: {} }); location.reload(); } catch (e) { toast('No se pudo desconectar'); } };
 }
 function renderSources() {
@@ -71,28 +83,32 @@ function renderSources() {
   el.innerHTML = `<div class="nav-group">Fuentes</div>` + state.sources.map((s) =>
     `<div class="source-row ${active === s.name ? 'active' : ''}" data-source="${attr(s.name)}"><span>${esc(s.name)}</span><span>${s.count}</span></div>`).join('');
   $$('.source-row', el).forEach((row) => row.addEventListener('click', () => {
-    const name = row.dataset.source; state.filter.source = state.filter.source === name ? '' : name;
-    if (location.hash !== '#/' && location.hash !== '' && location.hash !== '#') location.hash = '#/';
-    loadList().catch(() => toast('No se pudo filtrar el historial'));
+    state.filter.source = state.filter.source === row.dataset.source ? '' : row.dataset.source;
+    if (location.hash !== '#/' && location.hash !== '#') location.hash = '#/';
+    loadList().then(() => { if (location.hash === '#/' || location.hash === '') renderHistory(); }).catch(() => toast('No se pudo filtrar el historial'));
   }));
 }
 function navActive(key) {
   $$('[data-nav]').forEach((a) => a.classList.toggle('active', a.dataset.nav === key));
 }
 function setCrumb(parts) {
-  $('#top').innerHTML = `<div class="crumb">${parts.map((p, i) => i === parts.length - 1 ? `<b>${esc(p)}</b>` : `${esc(p)} <span class="low">/</span>`).join(' ')}</div>` +
-    `<div class="top-actions"><span class="chip">Solo lectura</span>${state.session && state.session.local ? '' : '<span class="chip net">red local</span>'}<span class="chip net" id="net-chip"></span></div>`;
-  updateNetChip();
+  $('#crumb').innerHTML = parts.map((p, i) => i === parts.length - 1 ? `<b>${esc(p)}</b>` : `${esc(p)} <span class="low">/</span>`).join(' ');
 }
 function updateNetChip() {
   const el = $('#net-chip'); if (el) el.textContent = location.host || '127.0.0.1';
 }
+function setTop(primaryLabel, onClick) {
+  const el = $('#top-actions');
+  el.innerHTML = (primaryLabel ? `<button class="btn primary" id="top-primary" type="button">${esc(primaryLabel)}</button>` : '') +
+    `<span class="chip">Solo lectura</span><span class="chip net" id="net-chip"></span>`;
+  updateNetChip();
+  const b = $('#top-primary'); if (b) b.onclick = onClick;
+}
 async function loadList() {
-  const p = new URLSearchParams(); p.set('days', String(state.filter.days)); if (state.filter.q.trim()) p.set('q', state.filter.q.trim()); if (state.filter.source) p.set('source', state.filter.source);
+  const p = new URLSearchParams(); p.set('days', String(state.filter.days)); p.set('limit', '200'); if (state.filter.q.trim()) p.set('q', state.filter.q.trim()); if (state.filter.source) p.set('source', state.filter.source);
   const data = await api('/api/missions?' + p.toString());
   state.missions = data.missions || []; state.totals = data.totals || {}; state.filtered = data.filtered || data.totals || {}; state.stored = Number.isFinite(data.stored) ? data.stored : (state.totals.missions || state.missions.length); state.sources = data.sources || []; state.recent = data.recent_incidents || [];
   renderSources(); sessionCard();
-  if (location.hash === '' || location.hash === '#/' || location.hash === '#') renderHistory();
 }
 async function fetchDetail(id) {
   if (!id) return null;
@@ -111,8 +127,10 @@ function routePoints(detail) {
   for (const line of detail.route || []) for (const p of line) if (Array.isArray(p) && p.length === 2) pts.push(p);
   return pts;
 }
-function projectPoints(detail, w = 800, h = 400) {
-  const pts = routePoints(detail); if (!pts.length) return null;
+function projectRoutes(routeLists, w = 800, h = 400) {
+  const pts = [];
+  for (const list of routeLists) for (const line of list || []) for (const p of line) if (Array.isArray(p) && p.length === 2) pts.push(p);
+  if (!pts.length) return null;
   let minLat = Infinity, maxLat = -Infinity, minLon = Infinity, maxLon = -Infinity;
   for (const [lat, lon] of pts) { if (lat < minLat) minLat = lat; if (lat > maxLat) maxLat = lat; if (lon < minLon) minLon = lon; if (lon > maxLon) maxLon = lon; }
   const midLat = (minLat + maxLat) / 2, cos = Math.cos(midLat * Math.PI / 180);
@@ -120,8 +138,10 @@ function projectPoints(detail, w = 800, h = 400) {
   const pad = 0.16, scale = Math.min(w * (1 - pad * 2) / spanX, h * (1 - pad * 2) / spanY);
   const cx = (minLon + maxLon) / 2, cy = (minLat + maxLat) / 2;
   const proj = ([lat, lon]) => [w / 2 + (lon - cx) * cos * scale, h / 2 - (lat - cy) * scale];
-  return { proj, pts, bounds: [minLat, maxLat, minLon, maxLon] };
+  const bounds = [minLat, maxLat, minLon, maxLon];
+  return { proj, pts, bounds };
 }
+function projectPoints(detail) { return projectRoutes([detail.route]); }
 function mapSvg(detail, id = 'main-map') {
   const p = projectPoints(detail); if (!p) return '<div class="empty">Sin posición GPS en este vuelo</div>';
   const lines = (detail.route || []).map((line) => line.map(p.proj));
@@ -137,6 +157,35 @@ function mapSvg(detail, id = 'main-map') {
     <circle cx="${start[0].toFixed(1)}" cy="${start[1].toFixed(1)}" r="5" fill="#8ed7b4" stroke="#050607" stroke-width="2"/>
     <circle cx="${end[0].toFixed(1)}" cy="${end[1].toFixed(1)}" r="4" fill="#c7cdd6" stroke="#050607" stroke-width="2"/>
     ${curSvg}
+  </svg>`;
+}
+function multiMapSvg(entries, selectedId) {
+  if (!entries.length) return '<div class="empty">Todavía no hay recorridos con GPS.</div>';
+  const p = projectRoutes(entries.map((e) => e.route));
+  if (!p) return '<div class="empty">Todavía no hay recorridos con GPS.</div>';
+  let selected = null;
+  const chunks = [];
+  for (const e of entries) {
+    const isSel = e.id === selectedId;
+    for (const line of e.route || []) {
+      const pts2 = line.map(p.proj);
+      if (pts2.length < 2) continue;
+      if (isSel && !selected) selected = pts2;
+      const pts = pts2.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+      const cls = (isSel ? 'route-line ' : '') + 'map-route';
+      chunks.push(`<polyline points="${pts}" fill="none" stroke="${isSel ? '#2aa7ff' : '#676c74'}" stroke-width="${isSel ? 2.4 : 1.5}" opacity="${isSel ? 1 : 0.82}" stroke-linejoin="round" stroke-linecap="round" pathLength="1" class="${cls}" data-route-mission="${attr(e.id)}"><title>${esc(e.title)}</title></polyline>`);
+    }
+  }
+  const paths = chunks.join('');
+  let dots = '';
+  if (selected) {
+    const s = selected[0], e = selected[selected.length - 1];
+    dots = `<circle cx="${s[0].toFixed(1)}" cy="${s[1].toFixed(1)}" r="5" fill="#8ed7b4" stroke="#050607" stroke-width="2"/><circle cx="${e[0].toFixed(1)}" cy="${e[1].toFixed(1)}" r="4" fill="#c7cdd6" stroke="#050607" stroke-width="2"/>`;
+  }
+  return `<svg viewBox="0 0 800 400" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Recorridos de las misiones">
+    <g opacity=".55"><path d="M0 0h800v400H0z" fill="url(#dots)"/></g>
+    <defs><pattern id="dots" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="1.2" cy="1.2" r="1.1" fill="#333a44"/></pattern></defs>
+    ${paths}${dots}
   </svg>`;
 }
 function sampleAt(detail, t) {
@@ -161,33 +210,80 @@ function niceExtent(values, pad = 0.1) {
   if (min === max) { min -= 1; max += 1; }
   const d = (max - min) * pad; return [min - d, max + d];
 }
-function chartSvg(detail, key, color, cursor) {
-  const data = series(detail, key), dur = Math.max(detail.duration_s || 0, 1);
-  const w = 400, h = 140, padL = 8, padR = 8, padT = 10, padB = 16;
-  if (!data.length) return `<svg viewBox="0 0 ${w} ${h}" data-chart="${key}"><text x="${w / 2}" y="${h / 2}" fill="#a6b1c0" font-size="11" text-anchor="middle">Sin datos</text></svg>`;
-  const vals = data.map((d) => d[1]), [min, max] = niceExtent(vals);
-  const x = (t) => padL + (Math.max(0, Math.min(dur, t)) / dur) * (w - padL - padR);
-  const y = (v) => padT + (1 - (v - min) / (max - min)) * (h - padT - padB);
+const CH = { w: 400, h: 140, padL: 8, padR: 8, padT: 10, padB: 16 };
+function chartGeo(detail, compare) {
+  const dur = Math.max(detail.duration_s || 0, compare ? compare.duration_s || 0 : 0, 1);
+  const ext = {};
+  for (const key of ['alt', 'batt', 'age']) {
+    const vals = series(detail, key).map((d) => d[1]);
+    if (compare) for (const v of series(compare, key)) vals.push(v[1]);
+    ext[key] = vals.length ? niceExtent(vals) : [0, 1];
+  }
+  return { dur, ext };
+}
+function chartX(t, dur) { return CH.padL + (Math.max(0, Math.min(dur, t)) / Math.max(dur, 1e-6)) * (CH.w - CH.padL - CH.padR); }
+function chartY(v, ext) { return CH.padT + (1 - (v - ext[0]) / (ext[1] - ext[0])) * (CH.h - CH.padT - CH.padB); }
+function tracePath(data, dur, ext) {
   let d = '', open = false;
   for (let i = 0; i < data.length; i++) {
     const [t, v] = data[i]; const gap = i > 0 && t - data[i - 1][0] > 5;
     if (gap) open = false;
-    d += `${open ? 'L' : 'M'}${x(t).toFixed(1)} ${y(v).toFixed(1)} `; open = true;
+    d += `${open ? 'L' : 'M'}${chartX(t, dur).toFixed(1)} ${chartY(v, ext).toFixed(1)} `; open = true;
   }
+  return d;
+}
+function chartSvg(detail, key, color, cursor) {
+  const geo = state.chartGeo || chartGeo(detail, null);
+  const data = series(detail, key);
+  if (!data.length) return `<svg viewBox="0 0 ${CH.w} ${CH.h}" data-chart="${key}"><text x="${CH.w / 2}" y="${CH.h / 2}" fill="#a6b1c0" font-size="11" text-anchor="middle">Sin datos</text></svg>`;
+  const ext = geo.ext[key], dur = geo.dur;
+  const grid = [0.25, 0.5, 0.75].map((f) => `<line x1="${CH.padL}" x2="${CH.w - CH.padR}" y1="${(CH.padT + f * (CH.h - CH.padT - CH.padB)).toFixed(1)}" y2="${(CH.padT + f * (CH.h - CH.padT - CH.padB)).toFixed(1)}" stroke="#2b3038" stroke-width=".6" opacity=".55"/>`).join('');
+  const curX = chartX(cursor, dur).toFixed(1);
   const s = sampleAt(detail, cursor); const cv = s && s[key] !== undefined ? s[key] : null;
-  const curX = x(cursor).toFixed(1);
-  const curY = cv !== null ? y(cv).toFixed(1) : null;
-  const grid = [0.25, 0.5, 0.75].map((f) => `<line x1="${padL}" x2="${w - padR}" y1="${(padT + f * (h - padT - padB)).toFixed(1)}" y2="${(padT + f * (h - padT - padB)).toFixed(1)}" stroke="#2b3038" stroke-width=".6" opacity=".55"/>`).join('');
-  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" data-chart="${key}" role="img" aria-label="${key}">
-    ${grid}<path d="${d}" fill="none" stroke="${color}" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/>
-    <line class="chart-cursor" data-key="${key}" x1="${curX}" x2="${curX}" y1="${padT}" y2="${h - padB}" stroke="#c7cdd6" stroke-width="1" stroke-dasharray="2 3" opacity=".75"/>
-    ${curY !== null ? `<circle class="chart-dot" data-key="${key}" cx="${curX}" cy="${curY}" r="3.6" fill="${color}" stroke="#050607" stroke-width="1.4"/>` : ''}
-    <text x="${padL}" y="${h - 4}" fill="#a6b1c0" font-size="9">${clock(0)}</text>
-    <text x="${w - padR}" y="${h - 4}" fill="#a6b1c0" font-size="9" text-anchor="end">${clock(dur)}</text>
+  const curY = cv !== null ? chartY(cv, ext).toFixed(1) : null;
+  return `<svg viewBox="0 0 ${CH.w} ${CH.h}" preserveAspectRatio="none" data-chart="${key}" role="img" aria-label="${key}">
+    ${grid}<path d="${tracePath(data, dur, ext)}" fill="none" stroke="${color}" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/>
+    <line class="chart-cursor" data-key="${key}" x1="${curX}" x2="${curX}" y1="${CH.padT}" y2="${CH.h - CH.padB}" stroke="#c7cdd6" stroke-width="1" stroke-dasharray="2 3" opacity=".75"/>
+    ${curY !== null ? `<circle class="chart-dot" data-key="${key}" data-series="a" cx="${curX}" cy="${curY}" r="3.6" fill="${color}" stroke="#050607" stroke-width="1.4"/>` : ''}
+    <text x="${CH.padL}" y="${CH.h - 4}" fill="#a6b1c0" font-size="11">${clock(0)}</text>
+    <text x="${CH.w - CH.padR}" y="${CH.h - 4}" fill="#a6b1c0" font-size="11" text-anchor="end">${clock(Math.round(dur) === Math.round(detail.duration_s || 0) ? detail.duration_s || 0 : dur)}</text>
   </svg>`;
 }
-function chartBlock(detail, key, title, color, cursor, big = false) {
+function compareSvg(detail, compare, key, color, cursor) {
+  const geo = state.chartGeo || chartGeo(detail, compare);
+  const a = series(detail, key), b = series(compare, key);
+  if (!a.length && !b.length) return chartSvg(detail, key, color, cursor);
+  const ext = geo.ext[key], dur = geo.dur;
+  const grid = [0.25, 0.5, 0.75].map((f) => `<line x1="${CH.padL}" x2="${CH.w - CH.padR}" y1="${(CH.padT + f * (CH.h - CH.padT - CH.padB)).toFixed(1)}" y2="${(CH.padT + f * (CH.h - CH.padT - CH.padB)).toFixed(1)}" stroke="#2b3038" stroke-width=".6" opacity=".55"/>`).join('');
+  const curX = chartX(cursor, dur).toFixed(1);
+  const dot = (s, which, fill) => { const v = s && s[key] !== undefined ? s[key] : null; return v === null ? '' : `<circle class="chart-dot" data-key="${key}" data-series="${which}" cx="${curX}" cy="${chartY(v, ext).toFixed(1)}" r="3.6" fill="${fill}" stroke="#050607" stroke-width="1.4"/>`; };
+  const endLabel = Math.round(dur) === Math.round(detail.duration_s || 0) ? (detail.duration_s || 0) : dur;
+  return `<svg viewBox="0 0 ${CH.w} ${CH.h}" preserveAspectRatio="none" data-chart="${key}" role="img" aria-label="${key}">
+    ${grid}
+    <path d="${tracePath(a, dur, ext)}" fill="none" stroke="${color}" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="${tracePath(b, dur, ext)}" fill="none" stroke="#c7cdd6" stroke-width="1.4" stroke-dasharray="4 3" stroke-linejoin="round" stroke-linecap="round"/>
+    <line class="chart-cursor" data-key="${key}" x1="${curX}" x2="${curX}" y1="${CH.padT}" y2="${CH.h - CH.padB}" stroke="#c7cdd6" stroke-width="1" stroke-dasharray="2 3" opacity=".75"/>
+    ${dot(sampleAt(detail, cursor), 'a', color)}${dot(sampleAt(compare, cursor), 'b', '#c7cdd6')}
+    <text x="${CH.padL}" y="${CH.h - 4}" fill="#a6b1c0" font-size="11">${clock(0)}</text>
+    <text x="${CH.w - CH.padR}" y="${CH.h - 4}" fill="#a6b1c0" font-size="11" text-anchor="end">${clock(endLabel)}</text>
+  </svg>`;
+}
+function chartBlock(detail, key, title, color, cursor, big = false, compare = null) {
+  const geo = state.chartGeo || chartGeo(detail, compare);
   const data = series(detail, key); const vals = data.map((d) => d[1]);
+  if (compare && (key === 'alt' || key === 'batt')) {
+    const both = vals.concat(series(compare, key).map((d) => d[1]));
+    const s = sampleAt(detail, cursor), sc = sampleAt(compare, cursor);
+    const val = (v) => v === undefined || v === null ? '—' : key === 'alt' ? fmtAlt(v) : fmtBatt(v);
+    const max = both.length ? Math.max(...both) : null, min = both.length ? Math.min(...both) : null;
+    const sub = max === null ? '' : key === 'batt' ? `mín. ${val(min)}` : `máx. ${val(max)}`;
+    const bVal = sc && sc[key] !== undefined ? val(sc[key]) : '—';
+    return `<div class="chart ${big ? 'big' : ''}" data-chart-block="${key}">
+      <header><strong>${title}</strong><span>${sub}</span></header>
+      <div class="chart-val"><b>${val(s && s[key])}</b><span class="mono low">B ${bVal}</span></div>
+      ${compareSvg(detail, compare, key, color, cursor)}
+    </div>`;
+  }
   const s = sampleAt(detail, cursor); const cur = s && s[key] !== undefined ? s[key] : null;
   const max = vals.length ? Math.max(...vals) : null, min = vals.length ? Math.min(...vals) : null;
   const val = (v) => v === null ? '—' : key === 'alt' ? fmtAlt(v) : key === 'batt' ? fmtBatt(v) : fmtAge(v);
@@ -204,75 +300,95 @@ function historyTable(missions) {
     missions.map((m) => {
       const d = fmtDateParts(m);
       const batt = Number.isFinite(m.min_battery) ? `<span class="battery"><i><b data-w="${Math.max(0, Math.min(100, m.min_battery))}"></b></i>${Math.round(m.min_battery)} %</span>` : '—';
-      const inc = m.incidents ? `<span class="inc">${m.incidents}</span>` : `<span class="inc zero">—</span>`;
+      const inc = Number(m.incidents) > 0 ? `<span class="inc">${esc(Number(m.incidents))}</span>` : `<span class="inc zero">—</span>`;
       return `<tr data-mission="${attr(m.id)}"><td class="date">${esc(d.day)} ${esc(d.mon)} ${esc(d.rest)}</td><td class="name">${esc(m.title)}</td><td class="hide-m">${esc(m.source)}</td><td class="mono">${clock(m.duration_s)}</td><td>${fmtDist(m.distance_m)}</td><td class="hide-m">${fmtAlt(m.max_alt_m)}</td><td>${batt}</td><td>${inc}</td></tr>`;
     }).join('') + '</tbody></table>';
   const list = `<div class="mission-list">` + missions.map((m) => {
     const d = fmtDateParts(m);
     const batt = Number.isFinite(m.min_battery) ? `${Math.round(m.min_battery)} %` : '—';
-    const inc = m.incidents ? `<span class="inc">${m.incidents}</span>` : '<span class="inc zero">—</span>';
+    const inc = Number(m.incidents) > 0 ? `<span class="inc">${esc(Number(m.incidents))}</span>` : '<span class="inc zero">—</span>';
     return `<div class="mission-row" data-mission="${attr(m.id)}"><div class="mdate"><b>${esc(d.day)}</b><span>${esc(d.mon)}</span></div><div class="mbody"><b>${esc(m.title)}</b><span>${clock(m.duration_s)} · ${fmtDist(m.distance_m)} · ${batt}</span></div>${inc}</div>`;
   }).join('') + '</div>';
   return `<div class="table-wrap">${table}</div>${list}`;
 }
-async function renderHistory() {
-  navActive('history'); setCrumb(['Historial', 'Resumen']);
-  const latest = state.missions.find((m) => m.has_gps) || state.missions[0] || null;
-  let detail = null;
-  if (latest) { try { detail = await fetchDetail(latest.id); } catch (e) {} }
-  const t = state.totals, f = state.filtered || t;
-  const totalDur = Number.isFinite(t.duration_s) ? clock(t.duration_s) : '—', totalDist = fmtDist(t.distance_m || 0);
-  const filterDur = Number.isFinite(f.duration_s) ? clock(f.duration_s) : '—', filterDist = fmtDist(f.distance_m || 0);
-  const view = $('#view');
-  const latestCard = detail ? `<div class="card"><div class="card-head"><h2>Mapa de misiones</h2><span class="meta">${esc(detail.title)}</span></div><div class="map-box">${mapSvg(detail, 'hist-map')}<div class="map-label">${esc(latest.source)} · ${detail.has_gps ? 'recorrido' : 'sin GPS'}</div><div class="map-legend"><span class="legend-route">━ Recorrido</span></div></div></div>` : '';
-  const activity = state.missions.slice(0, 12).slice().reverse().map((m) => Math.max(12, Math.min(100, Math.round((m.duration_s || 0) / 60 * 8 + 12))));
-  const right = `<div class="stack">
-    <div class="card"><div class="card-head"><h2>Resumen</h2><span class="meta">${state.filter.days ? 'últimos ' + state.filter.days + ' días' : 'todo'}</span></div>
-      <div class="kpis"><div class="kpi"><b>${f.missions || 0}</b><span>misiones</span></div><div class="kpi"><b>${filterDur}</b><span>en el aire</span></div><div class="kpi"><b>${filterDist}</b><span>recorridos</span></div><div class="kpi"><b>${state.sources.length}</b><span>fuentes</span></div></div></div>
-    <div class="card"><div class="card-head"><h2>Actividad</h2><span class="meta">${state.missions.length} misiones</span></div>
-      <div class="activity">${activity.map((h) => `<i data-h="${h}"></i>`).join('') || '<span class="low">Sin datos</span>'}</div></div>
-    <div class="card"><div class="card-head"><h2>Incidencias recientes</h2><span class="meta">${state.recent.length}</span></div>
-      ${state.recent.length ? state.recent.map((r) => `<div class="incident-row" data-mission="${attr(r.mission_id)}"><div><div class="text-red">${esc(r.label)}</div><div class="low">${esc(r.mission)}</div></div><span class="when">${clock(r.start_s)}</span></div>`).join('') : '<div class="low">Sin incidencias registradas.</div>'}</div>
-  </div>`;
-  view.innerHTML = `<div class="row-head"><div><h1>Historial de misiones</h1><p class="sub">${t.missions || 0} misiones guardadas · ${totalDur} en el aire · ${totalDist} recorridos</p></div>
-    <div class="row-actions"><div class="seg" id="days-seg"><button data-days="7" class="${state.filter.days === 7 ? 'on' : ''}">7 d</button><button data-days="30" class="${state.filter.days === 30 ? 'on' : ''}">30 d</button><button data-days="0" class="${!state.filter.days ? 'on' : ''}">Todo</button></div>
-    <button class="btn" id="export-top">Exportar</button></div></div>
-    <div class="layout"><div class="stack">${latestCard}
-      <div class="card"><div class="card-head"><h2>Últimas misiones</h2><span class="meta">${state.missions.length} visibles</span></div>${historyTable(state.missions)}</div>
-    </div>${right}</div>`;
-  applyBars(view);
-  $$('#days-seg button').forEach((b) => b.onclick = () => { state.filter.days = Number(b.dataset.days) || 0; loadList(); });
-  $$('[data-mission]', view).forEach((row) => row.onclick = () => { location.hash = '#/vuelo/' + encodeURIComponent(row.dataset.mission); });
-  $('#export-top').onclick = () => exportMission(latest && latest.id);
-}
-async function exportMission(id) {
+function exportMission(id) {
   if (!id) { toast('No hay misiones para exportar'); return; }
-  try {
-    const d = await fetchDetail(id); const files = d.files_data || [];
-    const wanted = files.filter((f) => f.kind === 'pdf' || f.kind === 'geojson');
+  fetchDetail(id).then((d) => {
+    const wanted = (d.files_data || []).filter((f) => f.kind === 'pdf' || f.kind === 'geojson');
     if (!wanted.length) { toast('Esta misión no tiene PDF ni GeoJSON; usa Exportar en la app.'); return; }
     for (const f of wanted) { const a = document.createElement('a'); a.href = `/api/file/${encodeURIComponent(id)}/${f.kind}`; a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); }
-  } catch (e) { toast('No se pudo exportar'); }
+  }).catch(() => toast('No se pudo exportar'));
 }
-async function exportDetail() {
+function exportDetail() {
   if (!state.detail) return;
   const id = state.detail.id, wanted = (state.detail.files_data || []).filter((f) => f.kind === 'pdf' || f.kind === 'geojson');
   if (!wanted.length) { toast('Esta misión no tiene PDF ni GeoJSON; usa Exportar en la app.'); return; }
   for (const f of wanted) { const a = document.createElement('a'); a.href = `/api/file/${encodeURIComponent(id)}/${f.kind}`; a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); }
 }
+function daysSeg(id, current) {
+  return `<div class="seg days-desktop" id="${id}" role="group" aria-label="Rango"><button type="button" data-days="7" aria-pressed="${current === 7}" class="${current === 7 ? 'on' : ''}">7 d</button><button type="button" data-days="30" aria-pressed="${current === 30}" class="${current === 30 ? 'on' : ''}">30 d</button><button type="button" data-days="0" aria-pressed="${!current}" class="${!current ? 'on' : ''}">Todo</button></div>`;
+}
+async function renderHistory() {
+  const gen = state.renderGen;
+  navActive('history'); setCrumb(['Historial', 'Misiones']);
+  stopPlay();
+  const latest = state.missions.find((m) => m.has_gps) || state.missions[0] || null;
+  setTop(latest ? 'Exportar' : null, () => exportMission(latest && latest.id));
+  const withGps = state.missions.filter((m) => m.has_gps);
+  const entries = [];
+  await Promise.all(withGps.map(async (m) => {
+    try { const d = await fetchDetail(m.id); if (routePoints(d).length) entries.push({ id: m.id, title: m.title, route: d.route }); } catch (e) {}
+  }));
+  if (gen !== state.renderGen) return;
+  const t = state.totals, f = state.filtered || t;
+  const totalDur = Number.isFinite(t.duration_s) ? clock(t.duration_s) : '—', totalDist = fmtDist(t.distance_m || 0);
+  const filterDur = Number.isFinite(f.duration_s) ? clock(f.duration_s) : '—', filterDist = fmtDist(f.distance_m || 0);
+  const view = $('#view');
+  const sel = entries.find((e) => e.id === (latest && latest.id)) || entries[0];
+  const mapCard = `<div class="card"><div class="card-head"><h2>Mapa de misiones</h2><span class="meta">${state.filter.days ? 'últimos ' + state.filter.days + ' días' : 'todo'} · ${entries.length} recorridos</span></div>
+    <div class="map-box">${multiMapSvg(entries, sel && sel.id)}<div class="map-label">${entryCount(entries)}</div><div class="map-legend"><span class="legend-route">━ ${esc(sel ? sel.title : 'Recorrido')}</span><span class="low">━ Otros recorridos</span></div></div></div>`;
+  const activity = state.missions.slice(0, 12).slice().reverse().map((m) => Math.max(12, Math.min(100, Math.round((m.duration_s || 0) / 60 * 8 + 12))));
+  const batt = state.missions.filter((m) => Number.isFinite(m.min_battery)).slice(0, 8).slice().reverse();
+  const battMin = batt.length ? Math.min(...batt.map((m) => m.min_battery)) : null;
+  const battAvg = batt.length ? batt.reduce((a, m) => a + m.min_battery, 0) / batt.length : null;
+  const battCard = batt.length ? `<div class="card"><div class="card-head"><h2>Batería mínima</h2><span class="meta">${batt.length} misiones</span></div>
+    <div class="kpi"><b>${Math.round(battMin)} %</b><span>media ${Math.round(battAvg)} %</span></div>
+    <div class="activity">${batt.map((m) => `<i data-h="${Math.max(4, Math.min(100, m.min_battery))}"></i>`).join('')}</div></div>` : '';
+  const right = `<div class="stack">
+    <div class="card"><div class="card-head"><h2>Resumen</h2><span class="meta">${state.filter.days ? 'últimos ' + state.filter.days + ' días' : 'todo'}</span></div>
+      <div class="kpis"><div class="kpi"><b>${f.missions || 0}</b><span>misiones</span></div><div class="kpi"><b>${filterDur}</b><span>en el aire</span></div><div class="kpi"><b>${filterDist}</b><span>recorridos</span></div><div class="kpi"><b>${state.sources.length}</b><span>fuentes</span></div></div></div>
+    <div class="card hidden" id="live-card"></div>
+    <div class="card"><div class="card-head"><h2>Actividad</h2><span class="meta">${state.missions.length} misiones</span></div>
+      <div class="activity">${activity.map((h) => `<i data-h="${h}"></i>`).join('') || '<span class="low">Sin datos</span>'}</div></div>
+    <div class="card"><div class="card-head"><h2>Incidencias recientes</h2><span class="meta">${state.recent.length}</span></div>
+      ${state.recent.length ? state.recent.map((r) => `<div class="incident-row" data-mission="${attr(r.mission_id)}"><div><div class="text-red">${esc(r.label)}</div><div class="low">${esc(r.mission)}</div></div><span class="when">${clock(r.start_s)}</span></div>`).join('') : '<div class="low">Sin incidencias registradas.</div>'}</div>
+    ${battCard}
+  </div>`;
+  view.innerHTML = `<div class="row-head"><div><h1>Historial de misiones</h1><p class="sub">${t.missions || 0} misiones guardadas · ${totalDur} en el aire · ${totalDist} recorridos</p></div>
+    <div class="row-actions">${daysSeg('days-seg', state.filter.days)}<button class="btn filters-mobile" id="open-filters" type="button">Filtros</button></div></div>
+    <div class="layout"><div class="stack">${mapCard}
+      <div class="card"><div class="card-head"><h2>Últimas misiones</h2><span class="meta">${state.missions.length} visibles</span></div>${historyTable(state.missions)}</div>
+    </div>${right}</div>`;
+  applyBars(view);
+  $$('#days-seg button').forEach((b) => b.onclick = () => { state.filter.days = Number(b.dataset.days) || 0; loadList().then(renderHistory).catch(() => toast('No se pudo filtrar')); });
+  const fb = $('#open-filters'); if (fb) fb.onclick = () => openFilterSheet('history');
+  $$('[data-mission]', view).forEach((row) => row.onclick = () => { location.hash = '#/vuelo/' + encodeURIComponent(row.dataset.mission); });
+  $$('.map-route', view).forEach((el) => el.addEventListener('click', () => { location.hash = '#/vuelo/' + encodeURIComponent(el.dataset.routeMission); }));
+  startLive();
+}
+function entryCount(entries) { return `${entries.length} ${entries.length === 1 ? 'recorrido' : 'recorridos'}`; }
 
 function defaultCursor(d) {
   if (Number.isFinite(d.peak_age_s) && Number.isFinite(d.peak_age_ms) && d.peak_age_ms > 0) return d.peak_age_s;
   return 0;
 }
-function chartPoint(detail, key, t) {
-  const data = series(detail, key); if (!data.length) return null;
-  const dur = Math.max(detail.duration_s || 0, 1), w = 400, h = 140, padL = 8, padR = 8, padT = 10, padB = 16;
-  const vals = data.map((d) => d[1]), [min, max] = niceExtent(vals);
-  const x = padL + (Math.max(0, Math.min(dur, t)) / dur) * (w - padL - padR);
+function chartPointFor(detail, key, t) {
+  const geo = state.chartGeo; if (!geo) return null;
+  const ext = geo.ext[key];
   const s = sampleAt(detail, t); const v = s && s[key] !== undefined ? s[key] : null;
-  const y = v === null ? null : padT + (1 - (v - min) / (max - min)) * (h - padT - padB);
-  return { x, y };
+  const last = (detail.samples_data || []).length ? detail.samples_data[detail.samples_data.length - 1].t : 0;
+  if (t > last + 0.001) return { x: null, y: null };
+  return { x: chartX(t, geo.dur), y: v === null ? null : chartY(v, ext) };
 }
 function setCursor(t, fromVideo = false) {
   const d = state.detail; if (!d) return;
@@ -298,12 +414,20 @@ function updateCursorUi() {
     if (!proj || s.lat === undefined) { g.style.display = 'none'; return; }
     g.style.display = ''; const [x, y] = proj.proj([s.lat, s.lon]); g.setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)})`);
   });
+  if (!state.chartGeo) return;
+  const detailB = state.compareDetail && state.compareDetail.id !== d.id ? state.compareDetail : null;
   ['alt', 'batt', 'age'].forEach((key) => {
-    const pt = chartPoint(d, key, t); if (!pt) return;
-    $$(`.chart-cursor[data-key="${key}"]`).forEach((line) => { line.setAttribute('x1', pt.x.toFixed(1)); line.setAttribute('x2', pt.x.toFixed(1)); });
+    const pt = chartPointFor(d, key, t);
+    if (pt && pt.x !== null) {
+      $$(`.chart-cursor[data-key="${key}"]`).forEach((line) => { line.setAttribute('x1', pt.x.toFixed(1)); line.setAttribute('x2', pt.x.toFixed(1)); });
+    }
     $$(`.chart-dot[data-key="${key}"]`).forEach((dot) => {
-      if (pt.y === null) { dot.style.display = 'none'; return; }
-      dot.style.display = ''; dot.setAttribute('cx', pt.x.toFixed(1)); dot.setAttribute('cy', pt.y.toFixed(1));
+      const which = dot.dataset.series === 'b' ? 'b' : 'a';
+      const target = which === 'b' ? detailB : d;
+      if (!target) { dot.style.display = 'none'; return; }
+      const p = chartPointFor(target, key, t);
+      if (!p || p.x === null || p.y === null) { dot.style.display = 'none'; return; }
+      dot.style.display = ''; dot.setAttribute('cx', p.x.toFixed(1)); dot.setAttribute('cy', p.y.toFixed(1));
     });
   });
 }
@@ -314,22 +438,29 @@ function metricsHtml(d) {
     <div class="metric"><span>Altitud máx.</span><b>${fmtAlt(d.max_alt_m)}</b></div>
     <div class="metric"><span>Vel. máx.</span><b>${fmtSpeed(d.max_speed_ms)}</b></div>
     <div class="metric"><span>Batería mín.</span><b>${fmtBatt(d.min_battery)}</b></div>
-    <div class="metric"><span>Muestras</span><b>${d.samples}</b></div>
+    <div class="metric"><span>Muestras</span><b>${esc(Number(d.samples) || 0)}</b></div>
   </div>`;
 }
 function filesHtml(d) {
   const files = d.files_data || [];
-  if (!files.length) return '<div class="low">Sin archivos descargables.</div>';
   const label = (f) => f.kind === 'json' ? 'JSON' : f.kind === 'csv' ? 'CSV' : f.kind === 'pdf' ? 'PDF' : f.kind === 'geojson' ? 'GEO' : 'MP4';
-  return `<div class="files">${files.map((f) => `<a class="file-row" href="/api/file/${encodeURIComponent(d.id)}/${attr(f.kind)}" download="${attr(f.name)}">
-    <span class="ext">${label(f)}</span><span class="fname">${esc(f.name)}</span><span class="fsize">${fmtBytes(f.size)} ↓</span></a>`).join('')}</div>`;
+  const rows = files.map((f) => `<a class="file-row" href="/api/file/${encodeURIComponent(d.id)}/${attr(f.kind)}" download="${attr(f.name)}">
+    <span class="ext">${label(f)}</span><span class="fname">${esc(f.name)}</span><span class="fsize">${fmtBytes(f.size)} ↓</span></a>`);
+  const hasVideo = files.some((f) => f.kind === 'video-clean' || f.kind === 'video-hud');
+  let note = '';
+  if (!hasVideo) {
+    rows.push(`<div class="file-row pending"><span class="ext">MP4</span><span class="fname">vuelo-${esc(d.id)}.mp4</span><span class="fsize">no generado · se genera en la app</span></div>`);
+    note = '<p class="file-note">El MP4 se genera en la app después del vuelo.</p>';
+  }
+  if (!rows.length) return '<div class="low">Sin archivos descargables.</div>';
+  return `<div class="files">${rows.join('')}</div>${note}`;
 }
 function incidentsHtml(d) {
   const list = d.incidents_data || [];
   if (!list.length) return '<div class="low">Despegue, recorrido y aterrizaje sin incidencias.</div>';
-  return list.slice(0, 6).map((e) => `<div class="incident-card"><b>${esc(e.label)} · ${clock(e.start_s)}</b><span>${e.start_s === e.end_s ? `Instante ${clock(e.start_s)}.` : `Intervalo ${clock(e.start_s)} – ${clock(e.end_s)}.`}</span></div>`).join('');
+  return list.slice(0, 6).map((e) => `<div class="incident-card" data-start="${esc(Number(e.start_s) || 0)}"><b>${esc(e.label)} · ${clock(e.start_s)}</b><span>${e.start_s === e.end_s ? `Instante ${clock(e.start_s)}.` : `Intervalo ${clock(e.start_s)} – ${clock(e.end_s)}.`}</span></div>`).join('');
 }
-function sideMissionHtml(d, mode) {
+function sideMissionHtml(d) {
   const inc = (d.incidents_data || []).length;
   const peak = Number.isFinite(d.peak_age_ms) ? `<button class="peak-btn" data-peak="${d.peak_age_s || 0}"><span>Edad máxima de telemetría</span><b>${fmtAge(d.peak_age_ms)} · ${clock(d.peak_age_s || 0)}</b></button>` : '';
   return `<div class="card"><div class="card-head"><h2>Instante seleccionado</h2><span class="meta"><span class="js-time">${clock(state.cursor)}</span> / ${clock(d.duration_s)}</span></div>
@@ -342,51 +473,56 @@ function sideMissionHtml(d, mode) {
   <div class="card"><div class="card-head"><h2>Incidencias</h2><span class="meta">${inc}</span></div>${incidentsHtml(d)}</div>
   <div class="card"><div class="card-head"><h2>Archivos</h2><span class="meta">${(d.files_data || []).length} elementos</span></div>${filesHtml(d)}</div>`;
 }
-function missionPageShell(d, mode) {
-  const title = mode === 'player' ? 'Reproductor' : mode === 'charts' ? 'Gráficas' : d.title;
-  const sub = mode === 'vuelo' ? `${fmtDate(d)} · ${d.source} · ${d.samples} muestras · 1 Hz` : `${d.title} · ${fmtDate(d)} · ${d.samples} muestras`;
-  const back = `<a class="link-btn back-link" href="#/">← Volver al historial</a>`;
-  return `${back}<div class="row-head"><div><h1>${esc(title)}</h1><p class="sub">${esc(sub)}</p></div>
-    <div class="row-actions tight"><button class="btn primary" id="export-detail">Exportar PDF y GeoJSON</button></div></div>
-    ${metricsHtml(d)}`;
-}
-async function renderMission(mode) {
+async function renderMission() {
+  const gen = state.renderGen;
   const hash = location.hash.replace(/^#\/?/, '');
   const parts = hash.split('/'); const requested = parts[1] ? decodeURIComponent(parts[1]) : '';
   if (!state.missions.length) await loadList();
-  const id = requested || state.currentId || (state.missions[0] && state.missions[0].id);
+  if (gen !== state.renderGen) return;
+  const fallback = state.missions.find((m) => m.has_gps) || state.missions[0];
+  const id = requested || state.currentId || (fallback && fallback.id);
   if (!id) { $('#view').innerHTML = '<div class="empty">No hay misiones guardadas todavía.</div>'; return; }
-  const d = await fetchDetail(id); state.detail = d; state.currentId = d.id; state.cursor = defaultCursor(d);
-  navActive(mode === 'charts' ? 'charts' : mode === 'player' ? 'player' : 'history');
-  setCrumb(['Historial', d.title]);
-  const view = $('#view');
-  const mapCard = `<div class="card"><div class="card-head"><h2>Recorrido</h2><span class="meta">${fmtDist(d.distance_m)} · ${d.samples} muestras · 1 Hz</span></div>
-    <div class="map-box tall" id="map-wrap">${mapSvg(d, 'mission-map')}<div class="map-label">${d.has_gps ? 'Recorrido GPS' : 'Sin posición GPS'}</div><div class="map-legend"><span class="legend-route">━ Recorrido</span></div></div></div>`;
-  const slider = `<div class="slider-row"><button class="play-btn ghost" id="play-btn" aria-label="Reproducir">${state.playing ? '❚❚' : '▶'}</button><span class="mono low">${clock(0)}</span><input id="cursor-slider" type="range" min="0" max="${Math.max(0.001, d.duration_s || 0)}" step="0.01" value="${state.cursor}"><span class="mono js-time">${clock(state.cursor)}</span><span class="mono low">${clock(d.duration_s)}</span></div>`;
-  const charts = `<div class="card"><div class="card-head"><h2>Telemetría</h2><span class="meta">cursor común en <span class="js-time">${clock(state.cursor)}</span></span></div>
-    <div class="charts">${chartBlock(d, 'alt', 'Altitud (m)', '#9dd4ff', state.cursor)}${chartBlock(d, 'batt', 'Batería (%)', '#8ed7b4', state.cursor)}${chartBlock(d, 'age', 'Antigüedad de telemetría (ms)', '#ff9288', state.cursor)}</div></div>`;
-  let body = '';
-  if (mode === 'player') {
-    const hasVideo = (d.videos || []).some((v) => v.kind === (state.videoHud ? 'video-hud' : 'video-clean'));
-    const kind = state.videoHud ? 'video-hud' : 'video-clean';
-    const video = hasVideo ? `<div class="video-wrap"><video id="mission-video" controls playsinline preload="metadata" src="/api/file/${encodeURIComponent(d.id)}/${kind}"></video></div>`
-      : `<div class="empty">Sin vídeo asociado a esta misión. Puedes reproducir la telemetría con el botón de play.</div>`;
-    const toggles = (d.videos || []).length > 1 ? `<div class="seg mb" id="hud-seg"><button data-hud="0" class="${!state.videoHud ? 'on' : ''}">Limpia</button><button data-hud="1" class="${state.videoHud ? 'on' : ''}">HUD</button></div>` : '';
-    body = `<div class="layout"><div class="stack"><div class="card"><div class="card-head"><h2>Reproductor</h2><span class="meta">${esc(d.source)}</span></div>${toggles}${video}</div>
-      ${mapCard}${charts}</div><div class="stack">${sideMissionHtml(d, mode)}</div></div>`;
-  } else if (mode === 'charts') {
-    body = `<div class="layout"><div class="stack"><div class="card"><div class="card-head"><h2>Telemetría</h2><span class="meta">cursor común en <span class="js-time">${clock(state.cursor)}</span></span></div>${slider}
-      <div class="charts single">${chartBlock(d, 'alt', 'Altitud (m)', '#9dd4ff', state.cursor, true)}${chartBlock(d, 'batt', 'Batería (%)', '#8ed7b4', state.cursor, true)}${chartBlock(d, 'age', 'Antigüedad de telemetría (ms)', '#ff9288', state.cursor, true)}</div></div></div><div class="stack">${sideMissionHtml(d, mode)}</div></div>`;
-  } else {
-    body = `<div class="layout"><div class="stack">${mapCard}${slider}${charts}</div><div class="stack">${sideMissionHtml(d, mode)}</div></div>`;
+  let d;
+  try { d = await fetchDetail(id); } catch (e) { if (e.message !== 'unauthorized') toast('No se pudo cargar la misión'); return; }
+  if (gen !== state.renderGen) return;
+  const changed = state.currentId !== d.id || !state.detail || state.detail.id !== d.id;
+  state.detail = d; state.currentId = d.id;
+  if (changed) { state.cursor = defaultCursor(d); state.compareId = ''; state.compareDetail = null; }
+  if (state.compareId && (!state.compareDetail || state.compareDetail.id === d.id)) {
+    if (state.compareId === d.id) { state.compareId = ''; state.compareDetail = null; }
+    else { try { state.compareDetail = await fetchDetail(state.compareId); } catch (e) { state.compareId = ''; state.compareDetail = null; } }
   }
-  view.innerHTML = missionPageShell(d, mode === 'player' ? 'player' : mode === 'charts' ? 'charts' : 'vuelo') + body;
+  if (gen !== state.renderGen) return;
+  const cmp = state.compareId && state.compareDetail && state.compareDetail.id !== d.id ? state.compareDetail : null;
+  if (!cmp) { state.compareId = ''; state.compareDetail = null; }
+  state.chartGeo = chartGeo(d, cmp);
+  navActive('flight'); setCrumb(['Historial', d.title]); setTop('Exportar PDF y GeoJSON', exportDetail);
+  stopLive();
+  const view = $('#view');
+  const videos = d.videos || [];
+  const hasClean = videos.some((v) => v.kind === 'video-clean');
+  const hasHud = videos.some((v) => v.kind === 'video-hud');
+  const kind = (!state.videoHud || !hasHud) && hasClean ? 'video-clean' : (hasHud ? 'video-hud' : 'video-clean');
+  const videoCard = (hasClean || hasHud) ? `<div class="card"><div class="card-head"><h2>Vídeo</h2><span class="meta">${esc(d.source)}</span></div>
+    ${(hasClean && hasHud) ? `<div class="seg mb" id="hud-seg" role="group" aria-label="Versión del vídeo"><button type="button" data-hud="0" aria-pressed="${!state.videoHud}" class="${!state.videoHud ? 'on' : ''}">Limpia</button><button type="button" data-hud="1" aria-pressed="${state.videoHud}" class="${state.videoHud ? 'on' : ''}">HUD</button></div>` : ''}
+    <div class="video-wrap"><video id="mission-video" controls playsinline preload="metadata" src="/api/file/${encodeURIComponent(d.id)}/${kind}"></video></div></div>` : '';
+  const mapCard = `<div class="card"><div class="card-head"><h2>Recorrido</h2><span class="meta">${fmtDist(d.distance_m)} · ${esc(Number(d.samples) || 0)} muestras · 1 Hz</span></div>
+    <div class="map-box tall" id="map-wrap">${mapSvg(d, 'mission-map')}<div class="map-label">${d.has_gps ? 'Recorrido GPS' : 'Sin posición GPS'}</div><div class="map-legend"><span class="legend-route">━ Recorrido</span></div></div></div>`;
+  const slider = `<div class="slider-row"><button class="play-btn ghost" id="play-btn" type="button" aria-label="Reproducir">${state.playing ? '❚❚' : '▶'}</button><span class="mono low">${clock(0)}</span><input id="cursor-slider" type="range" min="0" max="${Math.max(0.001, d.duration_s || 0)}" step="0.01" value="${state.cursor}"><span class="mono js-time">${clock(state.cursor)}</span><span class="mono low">${clock(d.duration_s)}</span></div>`;
+  const others = state.missions.filter((m) => m.id !== d.id);
+  const compareSel = `<div class="compare-bar"><label for="compare-select">Comparar</label><select id="compare-select" aria-label="Comparar con otra misión"><option value="">Ninguna misión</option>${others.map((m) => `<option value="${attr(m.id)}" ${state.compareId === m.id ? 'selected' : ''}>${esc(m.title)} · ${esc(fmtStamp(m.start))}</option>`).join('')}</select>${cmp ? `<span class="low mono tiny">${esc(d.title)} vs ${esc(cmp.title)}</span>` : ''}</div>`;
+  const charts = `<div class="card"><div class="card-head"><h2>Telemetría</h2><span class="meta">cursor común en <span class="js-time">${clock(state.cursor)}</span></span></div>
+    ${compareSel}
+    <div class="charts">${chartBlock(d, 'alt', 'Altitud (m)', '#9dd4ff', state.cursor, false, cmp)}${chartBlock(d, 'batt', 'Batería (%)', '#8ed7b4', state.cursor, false, cmp)}${chartBlock(d, 'age', 'Antigüedad de telemetría (ms)', '#ff9288', state.cursor)}</div>
+    ${cmp ? `<div class="compare-legend"><span><i class="la"></i>${esc(d.title)}</span><span><i class="lb"></i>${esc(cmp.title)}</span></div>` : ''}</div>`;
+  const body = `<div class="layout"><div class="stack">${videoCard}${mapCard}${slider}${charts}</div><div class="stack">${sideMissionHtml(d)}</div></div>`;
+  const back = `<a class="link-btn back-link" href="#/">← Volver al historial</a>`;
+  view.innerHTML = `${back}<div class="row-head"><div><h1>${esc(d.title)}</h1><p class="sub">${fmtDate(d)} · ${esc(d.source)} · ${esc(Number(d.samples) || 0)} muestras · 1 Hz</p></div></div>${metricsHtml(d)}${body}`;
   applyBars(view);
-  $('#export-detail').onclick = exportDetail;
-  bindMission(d, mode);
+  bindMission(d, cmp);
   updateCursorUi();
 }
-function bindMission(d, mode) {
+function bindMission(d, cmp) {
   const slider = $('#cursor-slider');
   if (slider) slider.addEventListener('input', () => setCursor(Number(slider.value)));
   const play = $('#play-btn');
@@ -394,15 +530,23 @@ function bindMission(d, mode) {
   $$('.chart svg[data-chart]').forEach((svg) => svg.addEventListener('click', (ev) => {
     const rect = svg.getBoundingClientRect(); if (!rect.width) return;
     const frac = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
-    setCursor(frac * (d.duration_s || 0));
+    setCursor(frac * (state.chartGeo ? state.chartGeo.dur : (d.duration_s || 0)));
   }));
   $$('.incident-card, .incident-row').forEach((el) => el.addEventListener('click', () => {
+    const start = Number(el.dataset.start);
+    if (el.dataset.start !== undefined && Number.isFinite(start)) { setCursor(start); return; }
     const m = (el.textContent || '').match(/(\d{1,2}):(\d{2})/); if (m) setCursor(Number(m[1]) * 60 + Number(m[2]));
   }));
   $$('.peak-btn').forEach((b) => b.addEventListener('click', () => setCursor(Number(b.dataset.peak))));
   $$('#hud-seg button').forEach((b) => b.onclick = () => {
-    state.videoHud = b.dataset.hud === '1'; const old = state.cursor; renderMission('player').then(() => { setCursor(old); const v = $('#mission-video'); if (v) v.currentTime = old; });
+    state.videoHud = b.dataset.hud === '1'; const old = state.cursor; renderMission().then(() => { setCursor(old); const v = $('#mission-video'); if (v) v.currentTime = old; });
   });
+  const cmpSel = $('#compare-select');
+  if (cmpSel) cmpSel.onchange = async () => {
+    state.compareId = cmpSel.value; state.compareDetail = null;
+    if (state.compareId) { try { state.compareDetail = await fetchDetail(state.compareId); } catch (e) { state.compareId = ''; toast('No se pudo cargar la misión'); } }
+    await renderMission();
+  };
   const video = $('#mission-video');
   if (video) {
     video.addEventListener('timeupdate', () => { if (!video.paused && !video.seeking) setCursor(video.currentTime, true); });
@@ -426,32 +570,197 @@ function togglePlay(d) {
   state.raf = requestAnimationFrame(tick);
 }
 
-async function renderMapPage() {
-  navActive('map'); setCrumb(['Historial', 'Mapa']);
-  if (!state.missions.length) await loadList();
-  let detail = null; const first = state.missions.find((m) => m.has_gps) || state.missions[0];
-  if (first) { try { detail = await fetchDetail(first.id); } catch (e) {} }
+// ---------------------------------------------------------------------------
+// Galería de medios (vídeos, fotos y avistamientos) — solo lectura.
+// ---------------------------------------------------------------------------
+async function loadMedia(force = false) {
+  if (state.media && !force && Date.now() - state.mediaAt < 10000) return state.media;
+  state.media = await api('/api/media');
+  state.mediaAt = Date.now();
+  return state.media;
+}
+function filteredMedia() {
+  const items = (state.media && state.media.items) || [];
+  const g = state.galleryFilter;
+  const now = Date.now() / 1000;
+  return items.filter((i) => {
+    if (g.days && !(Number.isFinite(i.time) && i.time >= now - g.days * 86400)) return false;
+    if (g.source && i.source !== g.source) return false;
+    return true;
+  });
+}
+function mediaSources() {
+  const set = new Set();
+  for (const i of (state.media && state.media.items) || []) if (i.source) set.add(i.source);
+  return Array.from(set).sort();
+}
+function emptyShelf(kind) {
+  if (kind === 'video') return 'Todavía no hay vídeos de misión. Cuando la app grabe un vuelo aparecerá aquí.';
+  if (kind === 'photo') return 'Todavía no hay fotos. Pulsa P en la cabina para guardar una.';
+  return 'Todavía no hay avistamientos guardados. La visión los archiva cuando detecta fauna.';
+}
+function videoCardHtml(i) {
+  return `<button type="button" class="gal-card" data-kind="video" data-media="${attr(i.id)}"><span class="gal-thumb"><span class="play" aria-hidden="true">▶</span><span class="duration">${clock(i.duration_s)}</span></span><span class="gal-meta"><b>${esc(i.title || 'Vídeo')}</b><span>${fmtStamp(i.time)} · ${esc(i.source || '—')}</span></span></button>`;
+}
+function photoCardHtml(i) {
+  return `<button type="button" class="gal-card" data-kind="photo" data-media="${attr(i.id)}"><span class="gal-thumb"><img src="${attr(i.thumb_url)}" alt="Foto del ${esc(fmtStamp(i.time))}" loading="lazy"></span><span class="gal-meta"><b>${esc(i.mission || 'Foto')}</b><span>${fmtStamp(i.time)}</span></span></button>`;
+}
+function sightingCardHtml(i) {
+  const conf = Number.isFinite(i.confidence) ? `${Math.round(i.confidence * 100)} %` : '—';
+  return `<button type="button" class="gal-card" data-kind="sighting" data-media="${attr(i.id)}"><span class="gal-thumb"><img src="${attr(i.thumb_url)}" alt="Avistamiento del ${esc(fmtStamp(i.time))}" loading="lazy"><span class="badge">${conf}</span></span><span class="gal-meta"><b>${esc(i.model || 'Avistamiento')}</b><span>${fmtStamp(i.time)} · ${esc(i.source || i.origin || '—')}</span></span></button>`;
+}
+function shelf(title, kind, items, cardFn) {
+  const body = items.length ? `<div class="gal-grid">${items.map(cardFn).join('')}</div>` : `<div class="empty">${esc(emptyShelf(kind))}</div>`;
+  return `<section class="card gal-section"><div class="gallery-head"><h2>${title}</h2><span class="meta">${items.length}</span></div>${body}</section>`;
+}
+async function renderGallery() {
+  const gen = state.renderGen;
+  navActive('gallery'); setCrumb(['Galería']); setTop(null);
+  stopLive(); stopPlay();
+  let mediaError = false;
+  try { await loadMedia(); } catch (e) { if (e.message === 'unauthorized') return; mediaError = true; }
+  if (gen !== state.renderGen) return;
   const view = $('#view');
-  const list = state.missions.slice(0, 8).map((m) => `<div class="incident-row" data-mission="${attr(m.id)}"><div><b>${esc(m.title)}</b><div class="low">${fmtDate(m)} · ${esc(m.source)}</div></div><span class="when">${clock(m.duration_s)}</span></div>`).join('');
-  view.innerHTML = `<div class="row-head"><div><h1>Mapa</h1><p class="sub">${detail ? `Último recorrido · ${esc(detail.title)}` : 'Sin recorridos guardados'}</p></div></div>
-    <div class="layout"><div class="stack"><div class="card"><div class="card-head"><h2>Mapa de misiones</h2><span class="meta">${detail ? `${fmtDist(detail.distance_m)} · ${detail.has_gps ? 'GPS' : 'sin GPS'}` : ''}</span></div>
-      <div class="map-box page">${detail ? mapSvg(detail, 'map-page') : '<div class="empty">Sin datos</div>'}<div class="map-label">${detail ? esc(detail.title) : ''}</div></div></div></div>
-      <div class="stack"><div class="card"><div class="card-head"><h2>Misiones</h2><span class="meta">${state.missions.length}</span></div>${list || '<div class="low">Sin misiones</div>'}</div>
-      ${detail ? `<div class="card"><div class="card-head"><h2>Resumen del último vuelo</h2></div>${metricsHtml(detail)}</div>` : ''}</div></div>`;
-  applyBars(view);
-  $$('[data-mission]', view).forEach((row) => row.onclick = () => { location.hash = '#/vuelo/' + encodeURIComponent(row.dataset.mission); });
+  if (mediaError) {
+    view.innerHTML = '<div class="row-head"><div><h1>Galería</h1><p class="sub">No se pudo leer la carpeta de medios.</p></div></div><div class="card"><div class="empty">No se pudo cargar la galería ahora mismo.<br><br><button class="btn" id="gallery-retry" type="button">Reintentar</button></div></div>';
+    const retry = $('#gallery-retry'); if (retry) retry.onclick = () => { state.media = null; renderGallery(); };
+    return;
+  }
+  const items = filteredMedia();
+  const videos = items.filter((i) => i.kind === 'video');
+  const photos = items.filter((i) => i.kind === 'photo');
+  const sightings = items.filter((i) => i.kind === 'sighting');
+  const g = state.galleryFilter;
+  view.innerHTML = `<div class="row-head"><div><h1>Galería</h1><p class="sub">${videos.length} vídeos · ${photos.length} fotos · ${sightings.length} avistamientos · ${g.days ? 'últimos ' + g.days + ' días' : 'todo'}</p></div>
+    <div class="row-actions">${daysSeg('gallery-days', g.days)}<button class="btn filters-mobile" id="open-filters" type="button">Filtros</button></div></div>
+    <div class="stack">${shelf('Vídeos', 'video', videos, videoCardHtml)}${shelf('Fotos', 'photo', photos, photoCardHtml)}${shelf('Avistamientos', 'sighting', sightings, sightingCardHtml)}</div>`;
+  const seg = $('#gallery-days');
+  if (seg) $$('button', seg).forEach((b) => b.onclick = () => { state.galleryFilter.days = Number(b.dataset.days) || 0; renderGallery(); });
+  const fb = $('#open-filters'); if (fb) fb.onclick = () => openFilterSheet('gallery');
+  $$('.gal-card', view).forEach((card) => card.onclick = () => openMedia(card.dataset.media));
+}
+function findMedia(id) { return ((state.media && state.media.items) || []).find((i) => i.id === id) || null; }
+function openMedia(id) {
+  const item = findMedia(id); if (!item) return;
+  if (!state.mediaOpen || state.mediaOpen.id !== item.id) state.videoVariant = 0;
+  state.mediaOpen = item;
+  const body = $('#media-modal-body');
+  let title = 'Detalle', media = '', meta = '', actions = '';
+  if (item.kind === 'video') {
+    title = item.title || 'Vídeo';
+    const variants = (item.variants && item.variants.length) ? item.variants : [{ kind: 'video-clean', url: item.url, name: item.name, size: item.size }];
+    if (state.videoVariant >= variants.length) state.videoVariant = 0;
+    const v = variants[state.videoVariant];
+    const toggles = variants.length > 1 ? `<div class="seg mb" id="variant-seg">${variants.map((x, idx) => `<button type="button" data-variant="${idx}" class="${idx === state.videoVariant ? 'on' : ''}">${x.kind === 'video-hud' ? 'HUD' : 'Limpio'}</button>`).join('')}</div>` : '';
+    media = `${toggles}<div class="modal-media"><video id="modal-video" controls playsinline preload="metadata" src="${attr(v.url)}"></video></div>`;
+    meta = `<div class="modal-meta"><div><span>Fecha</span><b>${esc(fmtDate({ start: item.time, date: '' }))}</b></div><div><span>Duración</span><b>${clock(item.duration_s)}</b></div><div><span>Tamaño</span><b>${fmtBytes(item.size || 0)}</b></div><div><span>Misión</span><b>${esc(item.title || '—')}</b></div><div><span>Fuente</span><b>${esc(item.source || '—')}</b></div><div><span>Versión</span><b>${esc(v.name || '—')}</b></div></div>`;
+    actions = item.mission_id ? `<a class="btn" href="#/vuelo/${encodeURIComponent(item.mission_id)}" id="media-vuelo">Abrir vuelo</a>` : '';
+  } else if (item.kind === 'photo') {
+    title = item.mission || 'Foto';
+    media = `<div class="modal-media"><img src="${attr(item.url)}" alt="Foto del ${esc(fmtStamp(item.time))}"></div>`;
+    meta = `<div class="modal-meta"><div><span>Fecha</span><b>${esc(fmtDate({ start: item.time, date: '' }))}</b></div><div><span>Misión</span><b>${esc(item.mission || '—')}</b></div><div><span>Tamaño</span><b>${fmtBytes(item.size || 0)}</b></div><div><span>Archivo</span><b>${esc(item.name)}</b></div><div><span>Fuente</span><b>${esc(item.source || '—')}</b></div></div>`;
+    actions = item.mission_id ? `<a class="btn" href="#/vuelo/${encodeURIComponent(item.mission_id)}" id="media-vuelo">Abrir vuelo</a>` : '';
+  } else {
+    title = item.model || 'Avistamiento';
+    const coords = Number.isFinite(item.lat) && Number.isFinite(item.lon) ? `${Number(item.lat).toFixed(5)}, ${Number(item.lon).toFixed(5)}` : 'Sin coordenada';
+    media = `<div class="modal-media"><img src="${attr(item.url)}" alt="Avistamiento del ${esc(fmtStamp(item.time))}"></div>`;
+    meta = `<div class="modal-meta"><div><span>Fecha</span><b>${esc(fmtStamp(item.time))}</b></div><div><span>Confianza</span><b>${Number.isFinite(item.confidence) ? Math.round(item.confidence * 100) + ' %' : '—'}</b></div><div><span>Modelo</span><b>${esc(item.model || '—')}</b></div><div><span>Fuente</span><b>${esc(item.source || '—')}</b></div><div><span>Origen</span><b>${esc(item.origin || '—')}</b></div><div><span>Coordenada</span><b>${esc(coords)}</b></div><div><span>Altura</span><b>${Number.isFinite(item.height_m) ? fmtAlt(item.height_m) : '—'}</b></div><div><span>Misión</span><b>${esc(item.mission || 'Sin misión')}</b></div></div>`;
+    actions = item.mission_id ? `<a class="btn" href="#/vuelo/${encodeURIComponent(item.mission_id)}" id="media-vuelo">Abrir vuelo</a>` : '';
+  }
+  body.innerHTML = `<div class="modal-head"><h2 id="media-title">${esc(title)}</h2><button class="modal-close" id="media-close" type="button" aria-label="Cerrar">×</button></div>${media}${meta}<div class="modal-actions">${actions}<button class="btn ghost" id="media-close-2" type="button">Cerrar</button></div>`;
+  $('#media-modal').classList.remove('hidden');
+  const close = () => closeModal();
+  const closeBtn = $('#media-close'); if (closeBtn) closeBtn.focus();
+  $('#media-close').onclick = close; $('#media-close-2').onclick = close;
+  const vuelo = $('#media-vuelo'); if (vuelo) vuelo.onclick = () => closeModal();
+  $$('#variant-seg button').forEach((b) => b.onclick = () => { state.videoVariant = Number(b.dataset.variant) || 0; openMedia(id); });
+}
+function closeModal() {
+  const v = $('#modal-video');
+  if (v) { try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {} }
+  const m = $('#media-modal'); if (m) m.classList.add('hidden');
+  state.mediaOpen = null;
+}
+function openFilterSheet(target) {
+  state.sheet.target = target;
+  const f = target === 'gallery' ? state.galleryFilter : state.filter;
+  state.sheet.days = f.days; state.sheet.source = f.source;
+  renderSheet();
+  $('#filter-sheet').classList.remove('hidden');
+}
+function closeFilterSheet() { const s = $('#filter-sheet'); if (s) s.classList.add('hidden'); }
+function renderSheet() {
+  const sc = $('#sheet-days');
+  if (sc) $$('button', sc).forEach((b) => { b.classList.toggle('on', Number(b.dataset.days) === state.sheet.days); b.onclick = () => { state.sheet.days = Number(b.dataset.days) || 0; renderSheet(); }; });
+  const names = state.sheet.target === 'gallery' ? mediaSources() : state.sources.map((s) => s.name);
+  const el = $('#sheet-sources');
+  if (el) {
+    el.innerHTML = [`<button type="button" data-source="" class="${!state.sheet.source ? 'on' : ''}">Todas</button>`].concat(names.map((n) => `<button type="button" data-source="${attr(n)}" class="${state.sheet.source === n ? 'on' : ''}">${esc(n)}</button>`)).join('');
+    $$('button', el).forEach((b) => b.onclick = () => { state.sheet.source = b.dataset.source; renderSheet(); });
+  }
+}
+function applyFilterSheet() {
+  const f = state.sheet.target === 'gallery' ? state.galleryFilter : state.filter;
+  f.days = state.sheet.days; f.source = state.sheet.source;
+  const target = state.sheet.target;
+  closeFilterSheet();
+  if (target === 'gallery') renderGallery();
+  else loadList().then(renderHistory).catch(() => toast('No se pudo filtrar'));
+}
+async function refreshLiveCard() {
+  const card = $('#live-card'); if (!card) return;
+  try {
+    const live = await api('/api/live');
+    state.live = live;
+    const fresh = live && live.updated && (Date.now() / 1000 - live.updated) < 8 && live.stage;
+    if (!fresh) { card.classList.add('hidden'); return; }
+    card.classList.remove('hidden');
+    const linkLabel = { good: 'Bueno', fair: 'Regular', poor: 'Malo', unknown: 'Sin datos', off: 'Sin enlace' }[live.link] || '—';
+    const wind = Number.isFinite(live.wind_ms) ? `${live.wind_ms} m/s` : (live.weather === 'off' ? 'Apagado' : 'Sin datos');
+    const enaire = live.enaire === 'off' ? 'Apagado' : (live.enaire_label || 'Sin comprobar');
+    const stage = live.stage === 'demo' ? 'Simulador' : live.stage === 'live' ? 'Enlace activo' : 'En tierra';
+    card.innerHTML = `<div class="card-head"><h2>Cabina en vivo</h2><span class="meta">solo lectura</span></div>
+      <p class="live-stage"><span class="live-dot ${attr(live.stage)}"></span>${esc(stage)}${live.method ? ' · ' + esc(live.method) : ''}</p>
+      <div class="live-grid">
+        <div><span>Batería</span><b>${live.battery !== null && live.battery !== undefined ? esc(String(live.battery)) + ' %' : '—'}</b></div>
+        <div><span>Enlace</span><b>${esc(linkLabel)}</b></div>
+        <div><span>Viento</span><b>${esc(wind)}</b></div>
+        <div><span>ENAIRE</span><b>${esc(enaire)}</b></div>
+      </div>
+      <p class="file-note">Estado de la app; se actualiza solo. Sin controles de vuelo.</p>`;
+  } catch (e) { card.classList.add('hidden'); }
+}
+function stopLive() { if (state.liveTimer) clearInterval(state.liveTimer); state.liveTimer = 0; }
+function startLive() {
+  stopLive();
+  refreshLiveCard();
+  state.liveTimer = setInterval(() => {
+    if (location.hash === '' || location.hash === '#' || location.hash === '#/') refreshLiveCard(); else stopLive();
+  }, 3000);
+}
+function openDrawer(open) {
+  const side = $('#side'); if (!side) return;
+  side.classList.toggle('open', open);
+  const bd = $('#drawer-backdrop'); if (bd) bd.classList.toggle('hidden', !open);
+  const btn = $('#menu-btn'); if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
 }
 
 async function route() {
   if (!state.session || !state.session.authenticated) { showLogin(); return; }
   showApp(); sessionCard();
+  state.renderGen += 1;
   const hash = location.hash || '#/';
-  if (hash.startsWith('#/vuelo/')) { await renderMission('vuelo'); return; }
-  if (hash.startsWith('#/reproductor')) { await renderMission('player'); return; }
-  if (hash.startsWith('#/graficas')) { await renderMission('charts'); return; }
-  if (hash.startsWith('#/mapa')) { await renderMapPage(); return; }
-  if (!state.missions.length) { await loadList(); }
-  if (!state.missions.length && !state.stored) { navActive('history'); setCrumb(['Historial', 'Resumen']); $('#view').innerHTML = '<div class="card"><h1>Historial de misiones</h1><p class="sub">Todavía no hay vuelos guardados en este equipo. Cuando Cometa guarde una misión aparecerá aquí.</p></div>'; return; }
+  stopPlay(); stopLive(); closeModal(); closeFilterSheet(); openDrawer(false);
+  if (hash.startsWith('#/vuelo')) { await renderMission(); return; }
+  if (hash.startsWith('#/reproductor') || hash.startsWith('#/graficas')) { const id = state.currentId ? '#/vuelo/' + encodeURIComponent(state.currentId) : '#/vuelo'; location.hash = id; return; }
+  if (hash.startsWith('#/mapa')) { location.hash = '#/'; return; }
+  if (hash.startsWith('#/galeria')) { await renderGallery(); return; }
+  await loadList();
+  if (!state.missions.length && !state.stored) {
+    navActive('history'); setCrumb(['Historial', 'Misiones']); setTop(null);
+    $('#view').innerHTML = '<div class="card"><h1>Historial de misiones</h1><p class="sub">Todavía no hay vuelos guardados en este equipo. Cuando Cometa guarde una misión aparecerá aquí.</p></div>';
+    return;
+  }
   await renderHistory();
 }
 
@@ -462,12 +771,26 @@ function bindChrome() {
     search.addEventListener('input', () => {
       clearTimeout(timer); timer = setTimeout(async () => {
         state.filter.q = search.value;
-        if (!location.hash.startsWith('#/') || location.hash !== '#/') location.hash = '#/';
-        try { await loadList(); } catch (e) { if (e.message !== 'unauthorized') toast('No se pudo cargar el historial'); }
+        if (location.hash !== '#/' && location.hash !== '' && location.hash !== '#') { location.hash = '#/'; return; }
+        try { await loadList(); await renderHistory(); } catch (e) { if (e.message !== 'unauthorized') toast('No se pudo cargar el historial'); }
       }, 220);
     });
   }
-  window.addEventListener('hashchange', () => { stopPlay(); route().catch((e) => { if (e.message !== 'unauthorized') toast('Error al abrir la vista'); }); });
+  window.addEventListener('hashchange', () => { route().catch((e) => { if (e.message !== 'unauthorized') toast('Error al abrir la vista'); }); });
+  const menu = $('#menu-btn'); if (menu) menu.onclick = () => openDrawer(!$('#side').classList.contains('open'));
+  const bd = $('#drawer-backdrop'); if (bd) bd.onclick = () => openDrawer(false);
+  $$('#side .nav-link').forEach((a) => a.addEventListener('click', () => openDrawer(false)));
+  const fclose = $('#filter-close'); if (fclose) fclose.onclick = closeFilterSheet;
+  const fbd = $('#filter-backdrop'); if (fbd) fbd.onclick = closeFilterSheet;
+  const fapply = $('#filter-apply'); if (fapply) fapply.onclick = applyFilterSheet;
+  const mbd = $('#media-backdrop'); if (mbd) mbd.onclick = closeModal;
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Escape') return;
+    if (!$('#media-modal').classList.contains('hidden')) closeModal();
+    else if (!$('#filter-sheet').classList.contains('hidden')) closeFilterSheet();
+    else if ($('#side').classList.contains('open')) openDrawer(false);
+  });
+  if (search) search.addEventListener('focus', () => { if (window.matchMedia('(max-width: 900px)').matches) openDrawer(true); });
 }
 
 function bindLogin() {
