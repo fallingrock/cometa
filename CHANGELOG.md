@@ -1,6 +1,22 @@
 # Changelog
 
-Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.7.0.
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.7.1.
+
+## [1.7.1] — 2026-12-17
+
+### Flight status sits on the video
+
+[Windows x64 installer](https://github.com/josete734/cometa/releases/download/v1.7.1/Cometa-Setup-x64.exe) · [Windows portable ZIP](https://github.com/josete734/cometa/releases/download/v1.7.1/Cometa-Windows-x64.zip) · [Mac · Apple Silicon](https://github.com/josete734/cometa/releases/download/v1.7.1/Cometa-macOS-arm64.zip)
+
+- **Cockpit.** With live video, the zone, wind and in-flight state leave the left rail and sit in a compact card at the top right of the picture, beside the compass. The long ENAIRE notice is only on hover, so it no longer spills onto the image. Clicking the card still toggles ARMED and SAFE. The left rail keeps the flight controls.
+- **No other changes.** Same web panel, links and flight behaviour as 1.7.0.
+
+### El estado de vuelo pasa al vídeo
+
+**Windows 10/11 x64** · [Descargar instalador](https://github.com/josete734/cometa/releases/download/v1.7.1/Cometa-Setup-x64.exe) · [ZIP portátil](https://github.com/josete734/cometa/releases/download/v1.7.1/Cometa-Windows-x64.zip) · **Mac con Apple Silicon** · [Descargar Cometa](https://github.com/josete734/cometa/releases/download/v1.7.1/Cometa-macOS-arm64.zip)
+
+- **Cabina.** Con imagen en directo, la zona, el viento y el estado «En vuelo» salen del raíl izquierdo y quedan en una ficha compacta arriba a la derecha del vídeo, junto a la brújula. El aviso largo de ENAIRE solo aparece al pasar el cursor, así que ya no se sale sobre la imagen. Pulsar la ficha sigue alternando ARMADO y SEGURO. El raíl izquierdo conserva los controles de vuelo.
+- **Sin más cambios.** El mismo panel web, los mismos enlaces y el mismo vuelo que en la 1.7.0.
 
 ## [1.7.0] — 2026-12-17
 

@@ -8,9 +8,9 @@
 
 **Estació de terra de codi obert per a Windows i Mac amb Apple Silicon.**
 
-[**Baixa’l per a Windows**](https://github.com/josete734/cometa/releases/download/v1.7.0/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v1.7.0/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/es/manual/) · [Demo](#prova-el-cometa-sense-dron) · [Compatibilitat](#compatibilitat-dels-drons)
+[**Baixa’l per a Windows**](https://github.com/josete734/cometa/releases/download/v1.7.1/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v1.7.1/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/es/manual/) · [Demo](#prova-el-cometa-sense-dron) · [Compatibilitat](#compatibilitat-dels-drons)
 
-[Novetats de la 1.7.0](CHANGELOG.md#170--2026-12-17) · [Explora la cabina en castellà](https://josete734.github.io/cometa/es/#flight-deck)
+[Novetats de la 1.7.1](CHANGELOG.md#171--2026-12-17) · [Explora la cabina en castellà](https://josete734.github.io/cometa/es/#flight-deck)
 
 </div>
 
@@ -20,7 +20,9 @@
 
 Recorre l’alzinar amb el simulador, [revisa el vol d’exemple al minut 03:14](#com-es-llegeix-el-registre-de-vol) i compara el relleu amb l’ortofoto. Pots provar les tres coses sense dron.
 
-### Novetats de la 1.7.0
+### Novetats de la 1.7.1
+
+**L’estat, sobre el vídeo.** Amb imatge en directe, la zona, el vent i «En vol» queden en una fitxa compacta a dalt a la dreta, al costat de la brúixola. El rail esquerre conserva els controls. L’avís llarg d’ENAIRE només surt en passar-hi el cursor.
 
 **Panell web local de només lectura.** Activa’l a **F7 → Sistema → Panell web local** i consulta els vols des del navegador d’aquest equip o, de manera opt-in, des del mòbil per **Xarxa local** o **Tailscale** amb codi de 6 dígits o QR. Mostra historial, vol, reproductor amb vídeo, gràfiques i mapa; no vola, no grava, no canvia ajustos ni escriu els vols. Sense núvol ni comptes, amb sessions revocables de 30 dies. [Guia del panell web](docs/PANEL-WEB.md).
 
@@ -36,9 +38,9 @@ El registre tècnic va en anglès i es redacta en desar-lo. **F3 → Enviar** ob
 
 ## Prova el Cometa sense dron
 
-1. Executa l’[instal·lador de Windows](https://github.com/josete734/cometa/releases/download/v1.7.0/Cometa-Setup-x64.exe) i obre el Cometa des d’Inici. Per fer servir la versió portàtil, [extreu el ZIP sencer](docs/instalar.md). El fitxer `cometa.exe` tot sol és per a l’actualitzador. Si el Neo deixa d’aparèixer després d’aquesta actualització només de l’exe, instal·la el Setup complet o extreu el ZIP sencer.
+1. Executa l’[instal·lador de Windows](https://github.com/josete734/cometa/releases/download/v1.7.1/Cometa-Setup-x64.exe) i obre el Cometa des d’Inici. Per fer servir la versió portàtil, [extreu el ZIP sencer](docs/instalar.md). El fitxer `cometa.exe` tot sol és per a l’actualitzador. Si el Neo deixa d’aparèixer després d’aquesta actualització només de l’exe, instal·la el Setup complet o extreu el ZIP sencer.
 
-   En un **Mac amb Apple Silicon i macOS 14 o posterior**, descomprimeix el [ZIP per a Mac](https://github.com/josete734/cometa/releases/download/v1.7.0/Cometa-macOS-arm64.zip), arrossega `Cometa.app` a **Aplicacions** o a `~/Applications` i obre-la des d’allà. L’aplicació està signada amb Developer ID i Apple l’ha notaritzada. No cal instal·lar Rust ni Homebrew.
+   En un **Mac amb Apple Silicon i macOS 14 o posterior**, descomprimeix el [ZIP per a Mac](https://github.com/josete734/cometa/releases/download/v1.7.1/Cometa-macOS-arm64.zip), arrossega `Cometa.app` a **Aplicacions** o a `~/Applications` i obre-la des d’allà. L’aplicació està signada amb Developer ID i Apple l’ha notaritzada. No cal instal·lar Rust ni Homebrew.
 
 2. Tria **Volar en el simulador** a la pantalla d’inici o executa `.\cometa.exe --demo` al PowerShell. El simulador s’inicia en vol estacionari i funciona sense connexió.
 3. Pilota amb **WASD** i les **fletxes**, amb un comandament o amb els controls d’una Legion Go. **F8** canvia la vista, **Esc** posa la simulació en pausa i **F9** tanca la demostració.
@@ -57,7 +59,7 @@ El registre tècnic va en anglès i es redacta en desar-lo. **F3 → Enviar** ob
 
 ## Com es llegeix el registre de vol
 
-[Revisa una gravació al Cometa 1.7.0](docs/flight-review.md#revisar-un-vuelo-grabado). Ves a un tall de la cronologia, compara el vídeo amb les lectures i exporta subtítols o un resum JSON sense coordenades.
+[Revisa una gravació al Cometa 1.7.1](docs/flight-review.md#revisar-un-vuelo-grabado). Ves a un tall de la cronologia, compara el vídeo amb les lectures i exporta subtítols o un resum JSON sense coordenades.
 
 [Baixa el registre d’exemple](docs/examples/oaks.csv?raw=true) i obre’l a **F4 → Historial → Obrir CSV…**. A **Gràfics**, busca el pic del minut **3:14**. Havien passat 74 ms des de l’última dada de telemetria. En aquell instant, el dron era a 26,8 m d’altitud i li quedava un 74 % de bateria.
 
@@ -79,7 +81,7 @@ Obre l’Estudi de mapes amb **Maj+M**. Tria **Explorar → El Encinar · Simula
 | --- | --- |
 | **DJI Neo** (primera generació) | Amb el dron real a terra s’han provat l’aparellament, la connexió Wi-Fi, el vídeo, la telemetria, les fotos i l’enregistrament. Falta validar la resposta davant de fallades en vol. |
 | **Betaflight** (MSP), incloses les controladores BETAFPV compatibles | [Banc USB només de lectura](docs/banco-usb.md) provat amb dades enregistrades i una controladora simulada. El pilotatge per MSP no està disponible. |
-| **MAVLink** (ArduPilot / PX4) i **DroneBridge** | Telemetria i pujada de missió per UDP en fase experimental. Sortir de SEGUR exigeix un perfil DroneBridge (`udpout:<ip>:14550`) o SITL, telemetria de vehicle, llista blanca i 0,25 s de neutre. No està validat en vol. La tanca no entra a la 1.7.0. |
+| **MAVLink** (ArduPilot / PX4) i **DroneBridge** | Telemetria i pujada de missió per UDP en fase experimental. Sortir de SEGUR exigeix un perfil DroneBridge (`udpout:<ip>:14550`) o SITL, telemetria de vehicle, llista blanca i 0,25 s de neutre. No està validat en vol. La tanca no entra a la 1.7.1. |
 | **ExpressLRS** (CRSF) | Enllaç sèrie experimental provat amb un mòdul simulat. Falta validar-lo amb maquinari real. |
 
 Abans de connectar l’equip, consulta la [guia de compatibilitat](docs/DRIVERS.md#estado-de-un-vistazo) i les [comprovacions prèvies](docs/primer-vuelo.md).

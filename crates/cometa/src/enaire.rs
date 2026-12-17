@@ -463,7 +463,7 @@ fn paint_status_chip(ui: &mut Ui, state: ZoneState) {
     );
 }
 
-fn state_label(state: ZoneState) -> &'static str {
+pub(crate) fn state_label(state: ZoneState) -> &'static str {
     match state {
         ZoneState::Unchecked => t("Sin comprobar"),
         ZoneState::Review => t("Revisar"),

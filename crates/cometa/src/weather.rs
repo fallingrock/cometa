@@ -566,10 +566,17 @@ fn rail_line(ui: &mut Ui, text: String, color: Color32) {
     .on_hover_text(text);
 }
 
-pub fn rail(app: &CometaApp, ui: &mut Ui) {
+pub struct Summary {
+    pub primary: String,
+    pub secondary: String,
+    pub color: Color32,
+}
+
+/// Dos líneas de viento para el raíl o la ficha del vídeo. Nada si está apagado.
+pub fn summary(app: &CometaApp) -> Option<Summary> {
     let demo = app.demo.is_some();
     if !demo && !app.settings.weather_enabled {
-        return;
+        return None;
     }
     let now = now_secs();
     let state = app.weather.status(demo, app.settings.weather_enabled, now);
@@ -581,8 +588,7 @@ pub fn rail(app: &CometaApp, ui: &mut Ui) {
     };
     let data = app.weather.data_for(demo, now);
     let neo = neo_profile(app);
-    ui.add_space(SPACE_1);
-    match data {
+    Some(match data {
         Some(d) => {
             let assess = weather::assess(&d);
             let color = if neo && assess.limit {
@@ -592,40 +598,37 @@ pub fn rail(app: &CometaApp, ui: &mut Ui) {
             } else {
                 tone
             };
-            rail_line(
-                ui,
-                format!("{} · {:.1} m/s", t("Viento 10 m"), d.icon.wind_10m.speed_ms),
-                color,
-            );
-            rail_line(
-                ui,
-                format!(
+            Summary {
+                primary: format!("{} · {:.1} m/s", t("Viento 10 m"), d.icon.wind_10m.speed_ms),
+                secondary: format!(
                     "{} {:.1} · {:.0}° · {}",
                     t("Racha"),
                     assess.gust_ms,
                     d.icon.wind_10m.direction_deg.unwrap_or(0.),
                     state_label(state)
                 ),
-                MUT,
-            );
+                color,
+            }
         }
-        None => {
-            rail_line(
-                ui,
-                format!("{} · {}", t("Meteorología"), state_label(state)),
-                tone,
-            );
-            rail_line(
-                ui,
-                if state == WeatherState::Loading {
-                    "—".to_string()
-                } else {
-                    t("Tiempo sin datos").to_string()
-                },
-                MUT,
-            );
-        }
-    }
+        None => Summary {
+            primary: format!("{} · {}", t("Meteorología"), state_label(state)),
+            secondary: if state == WeatherState::Loading {
+                "—".to_string()
+            } else {
+                t("Tiempo sin datos").to_string()
+            },
+            color: tone,
+        },
+    })
+}
+
+pub fn rail(app: &CometaApp, ui: &mut Ui) {
+    let Some(summary) = summary(app) else {
+        return;
+    };
+    ui.add_space(SPACE_1);
+    rail_line(ui, summary.primary, summary.color);
+    rail_line(ui, summary.secondary, MUT);
 }
 
 /// Small testable summary for the diagnostic summary (no coordinates).

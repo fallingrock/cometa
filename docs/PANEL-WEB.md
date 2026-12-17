@@ -1,6 +1,6 @@
 # Panel web local
 
-Cometa 1.7.0 incluye un panel web **local y de solo lectura** para consultar vuelos, rutas, gráficas y vídeos desde el navegador del propio equipo o de un móvil, tableta u ordenador de la red. No hay cuentas, nube ni servicio externo: el panel solo lee la carpeta de vuelos configurada en Cometa.
+Cometa 1.7.1 incluye un panel web **local y de solo lectura** para consultar vuelos, rutas, gráficas y vídeos desde el navegador del propio equipo o de un móvil, tableta u ordenador de la red. No hay cuentas, nube ni servicio externo: el panel solo lee la carpeta de vuelos configurada en Cometa.
 
 ## Activación
 
@@ -28,7 +28,7 @@ Los dispositivos emparejados aparecen en la misma pantalla con **Revocar**. La s
 - **Mapa**: recorrido del último vuelo con GPS y acceso a las misiones.
 - **Descargas**: solo JSON, CSV, PDF, GeoJSON y los MP4 de la misión que ya existan en la carpeta de vuelos. El panel no genera informes ni modifica la carpeta.
 
-El panel **no vuela, no graba, no cambia ajustes del dron y no escribe en la carpeta de vuelos**. La interfaz web está en español en la 1.7.0; la app traduce los ajustes del panel a los siete idiomas.
+El panel **no vuela, no graba, no cambia ajustes del dron y no escribe en la carpeta de vuelos**. La interfaz web está en español en la 1.7.1; la app traduce los ajustes del panel a los siete idiomas.
 
 ## Seguridad
 
@@ -40,7 +40,7 @@ El panel **no vuela, no graba, no cambia ajustes del dron y no escribe en la car
 - Las descargas usan una lista blanca de tipos y una comprobación canónica de que el archivo queda dentro de la carpeta de vuelos.
 - Los registros del panel (`web` en el registro técnico) no incluyen tokens, códigos de emparejamiento, nombres de red ni coordenadas.
 
-## Límites de la 1.7.0
+## Límites de la 1.7.1
 
 - Sin nube ni SaaS: no hay sincronización entre equipos, cuentas ni acceso desde fuera de la red local o la tailnet de Tailscale. Una sincronización opcional (por ejemplo WebDAV/Nextcloud o Syncthing) queda para una versión posterior.
 - Sin HTTPS propio en **Red local**: el tráfico va en claro dentro de la red de confianza. Para redes ajenas usa **Tailscale** o limita el alcance a **Solo este equipo**.
