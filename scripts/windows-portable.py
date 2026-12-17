@@ -16,7 +16,7 @@ from verify_release import (
 
 # SHA-256 from the signed ZIP checksum in the previous stable release.
 # Check the archive before extracting or executing any of its contents.
-BASE_SHA256 = "bca67863358095d7a0674d28b80f7c227913e96eb41a6783170c90ececf0715d"
+BASE_SHA256 = "c0837e3065d1f67c1f5043759c0cab3c4bef32e272bde4a11047bf5441ecaab9"
 
 WHEEL_URL = (
     "https://files.pythonhosted.org/packages/a9/3e/"
