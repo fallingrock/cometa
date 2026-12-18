@@ -518,6 +518,22 @@ mod verify {
             false,
         );
         assert_eq!(ch[2], 2 * msp::US_CENTER - msp::US_MAX);
+        // LAND must stay at minimum gas even with throttle inversion enabled.
+        let ch = super::stick_channels(
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.6,
+            0.0,
+            false,
+            0.0,
+            [true, false, false, false],
+            true,
+            false,
+            false,
+        );
+        assert_eq!(ch[2], msp::US_MIN);
         // roll = índice 3, yaw = índice 1
         let ch = super::stick_channels(
             1.0,

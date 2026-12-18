@@ -99,6 +99,7 @@ pub fn read_response(
                     }
                 }
             }
+            Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {}
             Err(_) => return None,
         }
         if t0.elapsed() >= timeout {
@@ -227,18 +228,15 @@ pub fn list_candidate_ports(preferred: &str) -> Vec<SerialCandidate> {
             }
             continue;
         }
-        if let Some((_, want_pid)) = FC_VID_PIDS.iter().find(|(v, _)| *v == info.vid) {
-            let matches = match want_pid {
-                Some(w) => info.pid == *w,
-                None => true,
-            };
-            if matches {
-                out.push(SerialCandidate {
-                    name: p.port_name,
-                    vid: info.vid,
-                    pid: info.pid,
-                });
-            }
+        if FC_VID_PIDS
+            .iter()
+            .any(|(vid, pid)| *vid == info.vid && pid.is_none_or(|want| want == info.pid))
+        {
+            out.push(SerialCandidate {
+                name: p.port_name,
+                vid: info.vid,
+                pid: info.pid,
+            });
         }
     }
     out

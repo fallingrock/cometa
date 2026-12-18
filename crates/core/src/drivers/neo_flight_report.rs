@@ -84,12 +84,20 @@ impl FlightReport {
             .filter(|l| l.level >= Level::Warn)
             .map(|l| format!("{} {} {}", l.stamp, l.level.name(), l.text))
             .collect();
+        // A flight still airborne when the session stops counts too.
+        let mut flights = st.flights;
+        let mut flight_total_s = st.flight_total_s;
+        if let Some(t0) = st.flight_t0 {
+            let end = st.motor_off_since.unwrap_or_else(std::time::Instant::now);
+            flights = flights.saturating_add(1);
+            flight_total_s += end.duration_since(t0).as_secs_f64().max(0.0);
+        }
         Self {
             dir: flights_dir(),
             started: chrono::Local::now(),
             dur: st.session_t0.elapsed().as_secs_f64(),
-            flights: st.flights,
-            flight_total_s: st.flight_total_s,
+            flights,
+            flight_total_s,
             max_alt_m: alt,
             max_dist_m: dist,
             max_speed_ms: speed,

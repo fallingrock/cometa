@@ -700,7 +700,12 @@ fn run_engine(
         }
 
         // --- Tick 20 Hz: telemetría repartida + sticks -------------------------
-        if tele.live(now) && now.duration_since(last_tick).as_millis() >= ENGINE_TICK_MS as u128 {
+        // Poll telemetry even before the first RX (and while the link is down)
+        // so a fresh session or a recovered FC can come online; sticks are only
+        // sent while the link is live.
+        if tele.identity.is_some()
+            && now.duration_since(last_tick).as_millis() >= ENGINE_TICK_MS as u128
+        {
             last_tick = now;
             // Round-robin de telemetría (1 petición/tick: MSP es request-
             // response y no se ahoga al FC).
@@ -714,50 +719,59 @@ fn run_engine(
             if msp::send_versioned(port.as_mut(), poll, &[], is_v2).is_ok() {
                 tx_packets.fetch_add(1, Ordering::Relaxed);
             }
-            // Sticks gamepad/teclado → MSP_SET_RAW_RC en µs AETR.
-            let pad = shared.gamepad.read_full();
-            let keys = shared.keyboard.read();
-            let (lx, ly, rx_ax, ry) = match pad {
-                Some(p) => (p.lx, p.ly, p.rx, p.ry),
-                None => (keys[0], keys[1], keys[2], keys[3]),
-            };
-            let armed = tele.armed;
-            let c = crate::sync::lock(&shared.controls);
-            // Modo 1: palanca izquierda yaw/pitch, derecha throttle/roll.
-            let (ly, ry) = if c.control_mode == 1 {
-                (ry, ly)
+            if !tele.live(now) {
+                // Telemetry is not back yet: keep the failsafe/watchdog state
+                // instead of sending stick commands blind.
             } else {
-                (ly, ry)
-            };
-            let chans = stick_channels(
-                lx,
-                ly,
-                rx_ax,
-                ry,
-                c.base_gain,
-                c.expo,
-                c.sport_mode,
-                c.deadzone,
-                c.invert,
-                land_hold,
-                c.dry,
-                armed,
-            );
-            drop(c);
-            let mut payload = Vec::with_capacity(8);
-            for ch in chans {
-                payload.extend_from_slice(&ch.to_le_bytes());
-            }
-            if msp::send_versioned(port.as_mut(), Cmd::MSP_SET_RAW_RC, &payload, is_v2).is_ok() {
-                tx_packets.fetch_add(1, Ordering::Relaxed);
-                let mut s = crate::sync::lock(&shared.snapshot);
-                // last_sticks es AETR (4); el AUX de ARM no es un stick.
-                s.last_sticks.copy_from_slice(&chans[..4]);
+                // Sticks gamepad/teclado → MSP_SET_RAW_RC en µs AETR.
+                let pad = shared.gamepad.read_full();
+                let keys = shared.keyboard.read();
+                let (lx, ly, rx_ax, ry) = match pad {
+                    Some(p) => (p.lx, p.ly, p.rx, p.ry),
+                    None => (keys[0], keys[1], keys[2], keys[3]),
+                };
+                let armed = tele.armed;
+                let c = crate::sync::lock(&shared.controls);
+                // Modo 1: palanca izquierda yaw/pitch, derecha throttle/roll.
+                let (ly, ry) = if c.control_mode == 1 {
+                    (ry, ly)
+                } else {
+                    (ly, ry)
+                };
+                let chans = stick_channels(
+                    lx,
+                    ly,
+                    rx_ax,
+                    ry,
+                    c.base_gain,
+                    c.expo,
+                    c.sport_mode,
+                    c.deadzone,
+                    c.invert,
+                    land_hold,
+                    c.dry,
+                    armed,
+                );
+                drop(c);
+                let mut payload = Vec::with_capacity(8);
+                for ch in chans {
+                    payload.extend_from_slice(&ch.to_le_bytes());
+                }
+                if msp::send_versioned(port.as_mut(), Cmd::MSP_SET_RAW_RC, &payload, is_v2).is_ok()
+                {
+                    tx_packets.fetch_add(1, Ordering::Relaxed);
+                    let mut s = crate::sync::lock(&shared.snapshot);
+                    // last_sticks es AETR (4); el AUX de ARM no es un stick.
+                    s.last_sticks.copy_from_slice(&chans[..4]);
+                }
             }
         }
 
         // --- Watchdog de enlace (plan §3, 500 ms) ------------------------------
-        if tele.identity.is_some() && !tele.live(now) {
+        if tele.identity.is_some()
+            && !tele.live(now)
+            && (tele.last_rx.is_some() || now.duration_since(session_t0) > LINK_LOST_TIMEOUT)
+        {
             let mut s = crate::sync::lock(&shared.snapshot);
             if s.stage == Stage::Live {
                 s.stage = Stage::Connecting;
@@ -830,26 +844,28 @@ fn stick_channels(
         let e = expo.clamp(0.0, 1.0);
         v * (1.0 - e) + v * v * v * e
     };
-    // El throttle no se escala con el gain de actitud (igual que el Neo):
-    // 0.6 de ganancia no debe acortar el recorrido del gas.
+    let reflect = |v: u16| 2 * msp::US_CENTER - v; // espejo alrededor de 1500
+                                                   // El throttle no se escala con el gain de actitud (igual que el Neo):
+                                                   // 0.6 de ganancia no debe acortar el recorrido del gas.
+                                                   // LAND always commands minimum gas, regardless of throttle inversion.
     let throttle = if land_hold {
         msp::US_MIN
     } else {
-        msp::us_axis(apply_deadzone(ly, deadzone))
+        let t = msp::us_axis(apply_deadzone(ly, deadzone));
+        if invert[0] {
+            reflect(t)
+        } else {
+            t
+        }
     };
     let yaw = msp::us_axis(shape(lx));
     let roll = msp::us_axis(shape(rx_ax));
     let pitch = msp::us_axis(shape(ry));
-    let reflect = |v: u16| 2 * msp::US_CENTER - v; // espejo alrededor de 1500
-                                                   // invert is (throttle, yaw, pitch, roll); channels are AETR.
+    // invert is (throttle, yaw, pitch, roll); channels are AETR.
     [
         if invert[3] { reflect(roll) } else { roll },
         if invert[2] { reflect(pitch) } else { pitch },
-        if invert[0] {
-            reflect(throttle)
-        } else {
-            throttle
-        },
+        throttle,
         if invert[1] { reflect(yaw) } else { yaw },
         // 5º canal = AUX1 de ARM. Sin él, Betaflight lo rellena a 1500 y el
         // dron se desarma a los pocos ms de armar.

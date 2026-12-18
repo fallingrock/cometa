@@ -894,9 +894,6 @@ impl Wire {
             let Some(peer) = Peer::from_frame(addr, &raw) else {
                 continue;
             };
-            if tele.peer.is_some_and(|p| p != peer) {
-                continue;
-            }
             let Ok(msg) =
                 apm::MavMessage::parse(MavlinkVersion::V2, raw.message_id(), raw.payload())
             else {
@@ -905,11 +902,23 @@ impl Wire {
             if !addressed_to_us(&msg, raw.payload()) {
                 continue;
             }
+            // The bridge heartbeat comes from another component (68) on the
+            // same vehicle address; accept it before pinning the peer.
             if let apm::MavMessage::HEARTBEAT(hb) = &msg {
                 if bridge_heartbeat(peer.component, hb) {
-                    tele.bridge_at = Some(now);
+                    if tele
+                        .peer
+                        .is_none_or(|p| p.addr == peer.addr && p.system == peer.system)
+                    {
+                        tele.bridge_at = Some(now);
+                    }
                     continue;
                 }
+            }
+            if tele.peer.is_some_and(|p| p != peer) {
+                continue;
+            }
+            if let apm::MavMessage::HEARTBEAT(hb) = &msg {
                 if !vehicle_heartbeat(hb) {
                     continue;
                 }
@@ -1657,7 +1666,8 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
         let mut deferred = VecDeque::new();
         let requests = std::mem::take(&mut *crate::sync::lock(&pending));
         for (enqueued, cmd) in requests {
-            let flight = matches!(cmd, Command::Arm | Command::Disarm | Command::Takeoff);
+            // Disarm is always allowed: only arm/takeoff are blocked in SEGURO.
+            let flight = matches!(cmd, Command::Arm | Command::Takeoff);
             let needs_neutral = matches!(cmd, Command::Arm | Command::Takeoff);
             if active.is_some() || !tele.live(now) {
                 if let Command::UploadMission(_, reply) = cmd {

@@ -4400,7 +4400,7 @@ impl CometaApp {
         (queued, drops)
     }
 
-    fn fill_video(&self) -> bool {
+    pub(crate) fn fill_video(&self) -> bool {
         self.settings.video_fill || self.demo.as_ref().is_some_and(|demo| demo.fpv.is_some())
     }
 

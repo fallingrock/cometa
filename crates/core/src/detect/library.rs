@@ -76,8 +76,13 @@ fn install(dir: &Path, spec: &ModelSpec, mut input: impl Read) -> Result<(), Str
         .write(true)
         .open(&tmp)
         .map_err(|e| e.to_string())?;
+    let limit = spec.size_bytes.unwrap_or(2 * 1024 * 1024 * 1024);
     let result = (|| {
-        std::io::copy(&mut input, &mut file).map_err(|e| e.to_string())?;
+        let copied = std::io::copy(&mut input.by_ref().take(limit + 1), &mut file)
+            .map_err(|e| e.to_string())?;
+        if copied > limit {
+            return Err("El modelo supera el tamaño declarado".into());
+        }
         file.flush().map_err(|e| e.to_string())?;
         file.sync_all().map_err(|e| e.to_string())?;
         drop(file);
@@ -117,10 +122,22 @@ pub fn import(path: &Path) -> Result<String, String> {
 
 /// A model-specific import must match that card before publishing anything.
 pub fn import_for(path: &Path, expected: Option<&str>) -> Result<String, String> {
-    let hash = manifest::sha256_file(path).ok_or("No se pudo leer el modelo")?;
-    let spec = import_catalog()
+    let meta = std::fs::metadata(path).map_err(|_| "No se pudo leer el modelo".to_string())?;
+    if !meta.is_file() {
+        return Err("No se pudo leer el modelo".into());
+    }
+    let size = meta.len();
+    let catalog = import_catalog();
+    if !catalog
         .iter()
-        .find(|s| s.sha256.as_ref() == Some(&hash))
+        .any(|s| s.size_bytes.is_none_or(|want| want == size))
+    {
+        return Err("El tamaño no corresponde a ningún modelo del catálogo".into());
+    }
+    let hash = manifest::sha256_file(path).ok_or("No se pudo leer el modelo")?;
+    let spec = catalog
+        .iter()
+        .find(|s| s.sha256.as_ref() == Some(&hash) && s.size_bytes.is_none_or(|w| w == size))
         .ok_or("El SHA-256 no corresponde a un modelo del catálogo")?;
     if expected.is_some_and(|id| id != spec.id) {
         return Err("El archivo corresponde a otro modelo.".into());

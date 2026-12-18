@@ -195,6 +195,7 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
     if std::mem::take(&mut app.focus_hud) {
         ui.scroll_to_cursor(Some(egui::Align::TOP));
     }
+    let fill_video = app.fill_video();
     let ed = &mut app.layout;
     widgets::section(ui, "Diseño del HUD", |ui| {
         if let Some(style) = widgets::segmented_sized(
@@ -234,15 +235,25 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
         } else {
             fit.y = fit.x / aspect;
         }
-        // Keep the preview at the video aspect so HUD anchors match the real frame.
-        let r = Rect::from_center_size(outer.center(), fit);
-        if let Some(tex) = app.video_tex.as_ref().filter(|_| app.video_live) {
-            p.image(
-                tex.id(),
-                r,
+        // Keep the preview at the video aspect so HUD anchors match the real
+        // frame; in fill mode the HUD covers the whole panel (centre crop).
+        let (r, uv) = if fill_video {
+            let ratio = outer.aspect_ratio() / aspect;
+            (
+                outer,
+                Rect::from_center_size(
+                    Pos2::new(0.5, 0.5),
+                    Vec2::new(ratio.min(1.), (1. / ratio).min(1.)),
+                ),
+            )
+        } else {
+            (
+                Rect::from_center_size(outer.center(), fit),
                 Rect::from_min_max(Pos2::ZERO, Pos2::new(1., 1.)),
-                egui::Color32::from_gray(135),
-            );
+            )
+        };
+        if let Some(tex) = app.video_tex.as_ref().filter(|_| app.video_live) {
+            p.image(tex.id(), r, uv, egui::Color32::from_gray(135));
         }
         for f in [1. / 3., 2. / 3.] {
             p.vline(

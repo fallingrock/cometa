@@ -607,10 +607,16 @@ async fn download_in(w: Weight, progress: &Transfer, dir: &Path) -> Result<(), S
     // Files imported before store support have no receipt. Do not remove them
     // when installing a newer, separately named conversion.
     let previous = local.entry(w).and_then(|r| w.spec(r)).map(|s| s.file);
-    // A second size stays inactive until the user explicitly selects it.
-    let first = !inventory(dir)
-        .iter()
-        .any(|i| i.weight.id == w.id && i.active);
+    // A second size stays inactive until the user explicitly selects it, but a
+    // corrupt active weight does not count as a working selection.
+    let first = !inventory(dir).into_iter().any(|i| {
+        i.weight.id == w.id
+            && i.active
+            && local
+                .entry(i.weight)
+                .and_then(|r| i.weight.spec(r))
+                .is_some_and(|s| manifest::verify(&dir.join(&s.file), &s).is_available())
+    });
     progress.total.store(r.size, Relaxed);
     if !manifest::verify(&final_path, &spec).is_available() {
         std::fs::create_dir_all(dir).map_err(err)?;

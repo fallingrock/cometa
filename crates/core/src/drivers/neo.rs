@@ -1750,6 +1750,8 @@ impl Engine {
         if !error.is_empty() {
             self.st.error = error.to_string();
         }
+        // Publish immediately so the UI reflects handshake/error stages.
+        self.publish_snapshot();
     }
 
     fn next_dseq(&mut self) -> u16 {
@@ -2659,11 +2661,17 @@ impl Engine {
             }
 
             if self.vs.synced {
-                self.st.status_text = if self.st.landing_active {
-                    "ATERRIZANDO (throttle mínimo)...".into()
-                } else {
-                    "Vídeo HEVC activo".into()
-                };
+                // Only update the video status line; keep pilot/landing notices.
+                let video_owned = self.st.status_text.is_empty()
+                    || self.st.status_text == "Vídeo HEVC activo"
+                    || self.st.status_text == "ATERRIZANDO (throttle mínimo)...";
+                if video_owned {
+                    self.st.status_text = if self.st.landing_active {
+                        "ATERRIZANDO (throttle mínimo)...".into()
+                    } else {
+                        "Vídeo HEVC activo".into()
+                    };
+                }
             }
 
             self.publish_snapshot();

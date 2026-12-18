@@ -310,13 +310,24 @@ impl Drop for Library {
 
 pub fn selected(app: &CometaApp) -> Vec<String> {
     let s = &app.settings;
-    if !s.vision_models.is_empty() {
-        return s.vision_models.clone();
+    let cat = &app.library.catalog;
+    let available = |id: &str| {
+        cat.models
+            .iter()
+            .any(|m| m.spec.id == id && m.is_available())
+    };
+    let vision: Vec<String> = s
+        .vision_models
+        .iter()
+        .filter(|id| available(id))
+        .cloned()
+        .collect();
+    if !vision.is_empty() {
+        return vision;
     }
-    if !s.fauna_model_id.is_empty() {
+    if !s.fauna_model_id.is_empty() && available(&s.fauna_model_id) {
         return vec![s.fauna_model_id.clone()];
     }
-    let cat = &app.library.catalog;
     let active = cat
         .models
         .iter()
