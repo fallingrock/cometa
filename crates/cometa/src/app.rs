@@ -8450,8 +8450,9 @@ mod crsf_ui_tests {
     fn default_baud_matches_elrs() {
         // 420 000 es el baud de Crossfire clásico; el firmware ELRS acepta
         // 400k (hasta 250 Hz) y 921k (hasta 500 Hz). Comprobado en su código.
-        assert_eq!(cometa_core::crsf::BAUD_DEFAULT, 400_000);
-        assert_eq!(cometa_core::crsf::BAUD_FAST, 921_600);
+        // 921k primero: el CP2102 clásico convierte 400k en 460 800.
+        assert_eq!(cometa_core::crsf::BAUD_DEFAULT, 921_600);
+        assert_eq!(cometa_core::crsf::BAUD_ALT, 400_000);
     }
 }
 

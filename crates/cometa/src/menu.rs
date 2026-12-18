@@ -2988,8 +2988,8 @@ fn settings_elrs(app: &mut CometaApp, ui: &mut Ui) {
             "Velocidad (baudios)",
             &mut app.crsf_baud,
             &[
-                ("400k", cometa_core::crsf::BAUD_DEFAULT),
-                ("921k", cometa_core::crsf::BAUD_FAST),
+                ("921k", cometa_core::crsf::BAUD_DEFAULT),
+                ("400k", cometa_core::crsf::BAUD_ALT),
             ],
         );
         let port = app.crsf_ports.selection();

@@ -18,9 +18,13 @@ pub const MAX_FRAME: usize = 64;
 /// solo acepta `400000` (hasta 250 Hz) o `921600` (hasta 500 Hz) entre otros;
 /// lo dice su propia tabla de baudios en `CRSFHandset.cpp`. Verificado el
 /// 2026-12-10 contra el código de ExpressLRS y la guía de BETAFPV.
-pub const BAUD_DEFAULT: u32 = 400_000;
-/// Alternativa para frecuencias de paquete altas (hasta 500 Hz).
-pub const BAUD_FAST: u32 = 921_600;
+///
+/// Por defecto 921 600: el puente USB del Micro TX es un CP2102 clásico, que
+/// no genera 400 000 sino 460 800 (+15 %, tabla AN205 de Silicon Labs) y el
+/// módulo no engancha. 921 600 sale exacto en CP210x, CH340 y FTDI.
+pub const BAUD_DEFAULT: u32 = 921_600;
+/// Valor por defecto de ELRS/EdgeTX en un UART nativo o un CP2102N.
+pub const BAUD_ALT: u32 = 400_000;
 
 pub const TYPE_GPS: u8 = 0x02;
 pub const TYPE_BATTERY: u8 = 0x08;
@@ -29,6 +33,11 @@ pub const TYPE_CHANNELS: u8 = 0x16;
 pub const TYPE_ATTITUDE: u8 = 0x1E;
 pub const TYPE_FLIGHT_MODE: u8 = 0x21;
 pub const TYPE_DEVICE_PING: u8 = 0x28;
+/// Tramas que solo emite el propio módulo (no el dron): información del
+/// dispositivo, estado de ELRS y sincronismo de mezclador (cada 200 ms).
+pub const TYPE_DEVICE_INFO: u8 = 0x29;
+pub const TYPE_ELRS_STATUS: u8 = 0x2E;
+pub const TYPE_RADIO_ID: u8 = 0x3A;
 
 /// Centro de un canal CRSF (1500 µs).
 pub const CH_CENTER: u16 = 992;

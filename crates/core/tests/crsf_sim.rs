@@ -133,16 +133,20 @@ fn seguro_centers_the_sticks() {
 
 #[test]
 fn a_silent_module_is_cut_off_instead_of_being_steered_blind() {
-    let (_module_side, driver_side) = pair();
+    let (mut module_side, driver_side) = pair();
     let (_session, shared, stop) = session_and_shared(false);
     let h = run(shared.clone(), stop.clone(), driver_side);
-    let deadline = Instant::now() + Duration::from_secs(8);
+    // 10 s de margen para la primera trama (el módulo puede estar reiniciando).
+    let deadline = Instant::now() + Duration::from_secs(14);
     let mut errored = false;
+    let mut buf = [0u8; 4096];
     while Instant::now() < deadline {
+        // Se vacía el socket: el corte debe ser por silencio, no por escritura.
+        while matches!(module_side.read(&mut buf), Ok(n) if n > 0) {}
         let s = shared.snapshot.lock().unwrap().clone();
         if s.stage == Stage::Error {
             assert!(
-                s.status_text.contains("CRSF") || s.status_text.contains("responde"),
+                s.status_text.contains("no responde"),
                 "motivo inesperado: {}",
                 s.status_text
             );
@@ -156,6 +160,53 @@ fn a_silent_module_is_cut_off_instead_of_being_steered_blind() {
     assert!(
         errored,
         "sin telemetría el enlace debe cerrarse, no seguir mandando órdenes"
+    );
+}
+
+/// ELRS 3.x sin receptor enlazado solo manda su sincronismo (0x3A): la sesión
+/// sigue abierta para poder enlazar, sin contarlo como telemetría del dron, y
+/// se corta igual si el módulo calla.
+#[test]
+fn module_only_frames_keep_the_session_without_proving_a_link() {
+    let (mut module_side, driver_side) = pair();
+    let (_session, shared, stop) = session_and_shared(false);
+    let h = run(shared.clone(), stop.clone(), driver_side);
+    // dest 0xEA, origen 0xEE, subtipo 0x10, intervalo 4 ms, offset 0.
+    let sync = crsf::frame(
+        crsf::TYPE_RADIO_ID,
+        &[0xEA, 0xEE, 0x10, 0, 0, 0x9C, 0x40, 0, 0, 0, 0],
+    );
+    // Leer lo que manda el driver: con el socket lleno fallaría por escritura.
+    let drain = |m: &mut UnixStream| {
+        let mut buf = [0u8; 4096];
+        while matches!(m.read(&mut buf), Ok(n) if n > 0) {}
+    };
+    let until = Instant::now() + Duration::from_secs(4);
+    while Instant::now() < until {
+        let _ = module_side.write_all(&sync);
+        drain(&mut module_side);
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    let s = shared.snapshot.lock().unwrap().clone();
+    assert_eq!(s.stage, Stage::Connecting, "{}", s.status_text);
+    assert!(
+        s.status_text.contains("módulo conectado"),
+        "{}",
+        s.status_text
+    );
+    assert_eq!(s.rx_packets, 0, "el sincronismo no es telemetría del dron");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline && shared.snapshot.lock().unwrap().stage != Stage::Error {
+        drain(&mut module_side);
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    stop.store(true, Ordering::SeqCst);
+    let _ = h.join();
+    let s = shared.snapshot.lock().unwrap().clone();
+    assert!(
+        s.stage == Stage::Error && s.status_text.contains("no responde"),
+        "si el módulo calla 3 s la sesión se corta: {}",
+        s.status_text
     );
 }
 

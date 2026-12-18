@@ -32,6 +32,9 @@ const SEND_INTERVAL_MS: u64 = 10;
 const LINK_LOST: Duration = Duration::from_millis(500);
 /// Sin tramas durante este tiempo se cierra la sesión (el módulo se apagó).
 const LINK_GONE: Duration = Duration::from_secs(3);
+/// Margen hasta la primera trama: abrir el puerto puede reiniciar el ESP32
+/// del módulo (DTR/RTS) y, tras arrancar, aún tiene que fijar el baudio.
+const FIRST_FRAME_GRACE: Duration = Duration::from_secs(10);
 
 /// Busca puertos que puedan ser un módulo ELRS por USB serie.
 pub fn candidates() -> Vec<(String, String)> {
@@ -261,10 +264,15 @@ fn build_channels(
     ch
 }
 
+/// Sticks al centro; gas y todos los AUX abajo (~988 µs): ARM fuera y, en el
+/// Meteor75, AUX2 en ANGLE (900-1300) en vez de HORIZON y AUX3/AUX4 (tortuga,
+/// pitido) apagados. Al armar solo sube el canal ARM.
 fn safe_channels(arm_channel: usize) -> [u16; 16] {
-    let mut ch = [crsf::CH_CENTER; 16];
-    ch[2] = crsf::axis_to_channel(-1.0);
-    ch[arm_channel] = crsf::axis_to_channel(-1.0);
+    let mut ch = [crsf::axis_to_channel(-1.0); 16];
+    for axis in [0, 1, 3] {
+        ch[axis] = crsf::CH_CENTER;
+    }
+    debug_assert!(arm_channel >= 4, "el ARM nunca pisa un stick");
     ch
 }
 
@@ -565,6 +573,16 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
                         } else if ingest(shared, &pkt) {
                             telemetry.record(pkt.ftype, now);
                         } else {
+                            // Las tramas propias del módulo prueban que el USB y
+                            // el baudio funcionan, no que haya enlace con el dron.
+                            if matches!(
+                                pkt.ftype,
+                                crsf::TYPE_DEVICE_INFO
+                                    | crsf::TYPE_ELRS_STATUS
+                                    | crsf::TYPE_RADIO_ID
+                            ) {
+                                telemetry.module = Some(now);
+                            }
                             continue;
                         }
                         rx_packets.fetch_add(1, Ordering::Relaxed);
@@ -677,8 +695,9 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
             // Un módulo que no contesta no tiene por qué seguir recibiendo
             // órdenes: si está mudo se para el envío y manda su failsafe.
             let silent = last_rx
+                .max(telemetry.module)
                 .map(|t| now.duration_since(t) > LINK_GONE)
-                .unwrap_or(t0.elapsed() > LINK_GONE);
+                .unwrap_or(t0.elapsed() > FIRST_FRAME_GRACE);
             if silent {
                 stop.store(true, Ordering::SeqCst);
                 let mut s = crate::sync::lock(&shared.snapshot);
@@ -774,6 +793,9 @@ struct TelemetryAge {
     attitude: Option<Instant>,
     gps: Option<Instant>,
     battery: Option<Instant>,
+    /// Última trama del propio módulo (0x29, 0x2E, 0x3A). Mantiene viva la
+    /// sesión, nunca cuenta como telemetría del dron.
+    module: Option<Instant>,
 }
 
 impl TelemetryAge {
@@ -851,7 +873,13 @@ fn publish_crsf(
     if live {
         if !telemetry.recent(now) {
             s.stage = Stage::Connecting;
-            s.status_text = "CRSF · esperando telemetría del dron".into();
+            s.status_text = match stats {
+                Some(st) if st.uplink_lq > 0 => format!(
+                    "ELRS {:.0} % · sin telemetría del dron (¿feature TELEMETRY?)",
+                    st.uplink_lq
+                ),
+                _ => "ELRS · sin enlace con el receptor (¿encendido y enlazado?)".into(),
+            };
             return;
         }
         s.stage = Stage::Live;
@@ -880,6 +908,10 @@ fn publish_crsf(
             None,
             None,
         ));
+    } else if telemetry.module.is_some() {
+        // ELRS 3.x solo manda estadísticas (0x14) con el receptor enlazado.
+        s.stage = Stage::Connecting;
+        s.status_text = "ELRS · módulo conectado, sin enlace con el receptor".into();
     } else {
         s.stage = Stage::Connecting;
         s.status_text = "CRSF: esperando tramas del módulo".into();
@@ -989,6 +1021,8 @@ mod tests {
             crsf::axis_to_channel(-1.0),
             "ARM debe quedar abajo con SEGURO"
         );
+        // AUX2 a 1500 µs sería HORIZON en el Meteor75; abajo es ANGLE.
+        assert!(ch[5..].iter().all(|&c| c == crsf::axis_to_channel(-1.0)));
     }
 
     #[test]
@@ -1070,6 +1104,10 @@ mod tests {
                 let channels = build_channels(&s.shared, 4, false, true, &mut slot);
                 assert_eq!(channels[2], low);
                 assert!(channels[4] > crsf::CH_CENTER);
+                assert!(
+                    channels[5..].iter().all(|&c| c == low),
+                    "armado sigue en ANGLE"
+                );
                 {
                     let mut p = pad.0.lock().unwrap();
                     p.ly = 1.0;
