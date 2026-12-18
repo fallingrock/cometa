@@ -17,7 +17,7 @@ mkdirSync(join(out, "fonts"), { recursive: true });
 for (const file of ["index.html", "app.css", "app.js"]) {
   cpSync(join(web, file), join(out, file));
 }
-for (const file of ["Inter-Regular.ttf", "Inter-SemiBold.ttf", "GeistMono-Regular.ttf"]) {
+for (const file of ["Inter-Regular.ttf", "Inter-SemiBold.ttf", "GeistMono-Regular.ttf", "BigShouldersDisplay.woff2"]) {
   cpSync(join(fonts, file), join(out, "fonts", file));
 }
 if (existsSync(extra)) {

@@ -89,6 +89,22 @@ function applyBrand() {
   $$('.brand-sub').forEach((el) => { el.textContent = state.cloud ? 'Cometapp Cloud' : 'panel local'; });
   document.title = state.cloud ? 'Cometa · Panel en la nube' : 'Cometa · Panel local';
 }
+function applyLoginArt() {
+  const cloud = !!state.cloud;
+  const a = $('#art-a'), b = $('#art-b'), lead = $('#art-lead'), steps = $('#art-steps');
+  if (!a || !b || !lead || !steps) return;
+  if (cloud) {
+    a.textContent = 'Tu vuelo sigue';
+    b.innerHTML = '<em>en tierra.</em>';
+    lead.textContent = 'Una cuenta privada para abrir la bitácora desde cualquier navegador. La nube copia y muestra: no vuela, no graba y no cambia ajustes.';
+    steps.innerHTML = '<li><span class="num">01</span><div><b>Entra</b><span>Google o GitHub con el mismo correo verificado.</span></div></li><li><span class="num">02</span><div><b>Vincula</b><span>Código de 8 caracteres desde Ajustes → Sistema → Panel en la nube.</span></div></li><li><span class="num">03</span><div><b>Revisa</b><span>Historial, vuelo, galería y cabina en vivo. Solo lectura.</span></div></li>';
+  } else {
+    a.textContent = 'Tu panel,';
+    b.innerHTML = '<em>en tu red.</em>';
+    lead.textContent = 'Solo lectura, sin cuenta y sin Internet. Empareja este dispositivo con el código que muestra Cometa y consulta tus vuelos desde el móvil o el ordenador.';
+    steps.innerHTML = '<li><span class="num">01</span><div><b>Activa</b><span>Ajustes → Sistema → Panel web local y elige el alcance.</span></div></li><li><span class="num">02</span><div><b>Empareja</b><span>Escribe el código de 6 dígitos o escanea el QR.</span></div></li><li><span class="num">03</span><div><b>Revisa</b><span>Historial, vuelo, galería y cabina en vivo. Solo lectura.</span></div></li>';
+  }
+}
 function showLogin(session) {
   if (session && (session.cloud || session.scope === 'cloud')) state.cloud = true;
   if (session && Array.isArray(session.providers)) state.providers = session.providers;
@@ -101,6 +117,7 @@ function showLogin(session) {
   if (cloud) cloud.classList.toggle('hidden', !state.cloud);
   if (form) form.classList.toggle('hidden', !!state.cloud);
   applyBrand();
+  applyLoginArt();
   if (state.cloud) {
     const next = encodeURIComponent(location.pathname + location.search + location.hash || '/');
     const providers = state.providers;
@@ -128,23 +145,30 @@ function closeDialog(el) {
   if (!el) return;
   const wasOpen = !el.classList.contains('hidden');
   el.classList.add('hidden');
-  if (el.id === 'confirm-modal') state.confirmAction = null;
+  if (el.id === 'confirm-modal') { state.confirmAction = null; const ci = $('#confirm-input'); if (ci) ci.value = ''; }
   if (wasOpen && state.dialogReturn && state.dialogReturn.focus) { try { state.dialogReturn.focus(); } catch (e) {} }
   state.dialogReturn = null;
 }
-function confirmDialog({ title, message, confirmLabel = 'Confirmar', danger = true, onConfirm }) {
+function confirmDialog({ title, message, confirmLabel = 'Confirmar', danger = true, onConfirm, requireText = '' }) {
   const wrap = $('#confirm-modal'); if (!wrap) return;
   const ok = $('#confirm-ok'), cancel = $('#confirm-cancel');
+  const inputWrap = $('#confirm-input-wrap'), input = $('#confirm-input'), label = $('#confirm-label');
   $('#confirm-title').textContent = title;
   $('#confirm-desc').textContent = message;
   ok.textContent = confirmLabel;
   ok.classList.toggle('danger', !!danger);
   ok.classList.toggle('primary', !danger);
-  ok.disabled = false; cancel.disabled = false;
+  const need = requireText ? String(requireText).trim().toUpperCase() : '';
+  if (inputWrap && input && label) {
+    inputWrap.classList.toggle('hidden', !need);
+    if (need) { label.textContent = `Escribe ${need} para confirmar`; input.value = ''; }
+    input.oninput = () => { ok.disabled = !!need && input.value.trim().toUpperCase() !== need; };
+  }
+  ok.disabled = !!need; cancel.disabled = false;
   state.confirmAction = onConfirm;
-  openDialog(wrap, cancel);
+  openDialog(wrap, need ? input : cancel);
   ok.onclick = async () => {
-    if (!state.confirmAction) return;
+    if (!state.confirmAction || ok.disabled) return;
     ok.disabled = true; cancel.disabled = true;
     try {
       await state.confirmAction();
@@ -156,6 +180,19 @@ function confirmDialog({ title, message, confirmLabel = 'Confirmar', danger = tr
     }
   };
   cancel.onclick = () => closeDialog(wrap);
+}
+function logoutNow() {
+  api('/api/logout', { method: 'POST', body: {} }).then(() => location.reload()).catch(() => toast('No se pudo desconectar', 'warn'));
+}
+function deleteAccountNow() {
+  confirmDialog({
+    title: 'Eliminar cuenta',
+    message: 'Se borrarán tu cuenta, tus identidades, dispositivos, sesiones y todos los vuelos sincronizados en la nube. Esta acción no se puede deshacer. La copia local y el panel local no se tocan.',
+    confirmLabel: 'Eliminar cuenta',
+    danger: true,
+    requireText: 'ELIMINAR',
+    onConfirm: async () => { await api('/api/account', { method: 'DELETE', body: {} }); location.reload(); },
+  });
 }
 function openShortcuts() { openDialog($('#shortcuts-modal'), $('#shortcuts-close')); }
 function closeShortcuts() { closeDialog($('#shortcuts-modal')); }
@@ -237,9 +274,9 @@ function sessionCard() {
         const pctLabel = used > 0 && pct === 0 ? '<1' : String(pct);
         quota = `<div class="quota ${pct >= 90 ? 'warn' : ''}"><div class="quota-bar"><i data-w="${pct || (used > 0 ? 1 : 0)}"></i></div><span>${fmtBytes(used)} de ${fmtBytes(limit)} · ${pctLabel} %</span></div>`;
       }
-      top.innerHTML = `<div class="account-head"><span class="avatar" aria-hidden="true">${esc(initials(user.name, user.email))}</span><div><b>Tu cuenta</b><span class="scope">${esc(account)}</span></div></div>${quota}`;
+      top.innerHTML = `<div class="account-head"><span class="avatar" aria-hidden="true">${esc(initials(user.name, user.email))}</span><div><b>Tu cuenta</b><span class="scope">${esc(account)}</span></div></div>${quota}<a class="link-btn account-link" href="#/cuenta">Ver cuenta →</a>`;
     } else {
-      top.innerHTML = `<b>Este equipo</b><span class="scope">${esc(host)}</span>`;
+      top.innerHTML = `<b>Este equipo</b><span class="scope">${esc(host)}</span><a class="link-btn account-link" href="#/cuenta">Ver cuenta →</a>`;
     }
     applyBars(top);
   }
@@ -251,14 +288,8 @@ function sessionCard() {
   const name = cloud ? (user.name || user.email || 'Cuenta en la nube') : (s.device || 'Dispositivo de la red');
   const sub = cloud ? (user.email && user.name ? user.email : 'Cuenta en la nube') : 'Sesión emparejada';
   el.innerHTML = `<b>${esc(name)}</b><span class="low">${esc(sub)}</span><div class="session-actions"><button class="link-btn" id="logout-btn" type="button">${cloud ? 'Cerrar sesión' : 'Desconectar'}</button>${cloud ? '<button class="link-btn danger-link" id="delete-account-btn" type="button">Eliminar cuenta</button>' : ''}</div>`;
-  const b = $('#logout-btn'); if (b) b.onclick = async () => { try { await api('/api/logout', { method: 'POST', body: {} }); location.reload(); } catch (e) { toast('No se pudo desconectar', 'warn'); } };
-  const del = $('#delete-account-btn'); if (del) del.onclick = () => confirmDialog({
-    title: 'Eliminar cuenta',
-    message: 'Se borrarán tu cuenta y todos los vuelos sincronizados en la nube. Esta acción no se puede deshacer.',
-    confirmLabel: 'Eliminar cuenta',
-    danger: true,
-    onConfirm: async () => { await api('/api/account', { method: 'DELETE', body: {} }); location.reload(); },
-  });
+  const b = $('#logout-btn'); if (b) b.onclick = logoutNow;
+  const del = $('#delete-account-btn'); if (del) del.onclick = deleteAccountNow;
 }
 async function refreshSession(silent = true) {
   try {
@@ -301,7 +332,7 @@ function updateNetChip() {
 function setTop(primaryLabel, onClick) {
   const el = $('#top-actions');
   el.innerHTML = (primaryLabel ? `<button class="btn primary" id="top-primary" type="button">${esc(primaryLabel)}</button>` : '') +
-    `<span class="chip">Solo lectura</span><span class="chip net" id="net-chip"></span>`;
+    `<span class="chip solo">Solo lectura</span><span class="chip net" id="net-chip"></span>`;
   updateNetChip();
   const b = $('#top-primary'); if (b) b.onclick = onClick;
 }
@@ -346,19 +377,19 @@ function projectPoints(detail) { return projectRoutes([detail.route]); }
 function mapSvg(detail, id = 'main-map') {
   const p = projectPoints(detail); if (!p) return '<div class="empty">Sin posición GPS en este vuelo</div>';
   const lines = (detail.route || []).map((line) => line.map(p.proj));
-  const paths = lines.filter((l) => l.length > 1).map((l) => `<polyline points="${l.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ')}" fill="none" stroke="#2aa7ff" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" pathLength="1" class="route-line"/>`).join('');
+  const paths = lines.filter((l) => l.length > 1).map((l) => `<polyline points="${l.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ')}" fill="none" stroke="#ff5a2a" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" pathLength="1" class="route-line"/>`).join('');
   const start = p.proj(p.pts[0]), end = p.proj(p.pts[p.pts.length - 1]);
   const sample = sampleAt(detail, state.cursor);
   const cur = sample && sample.lat !== undefined ? p.proj([sample.lat, sample.lon]) : null;
-  const curSvg = cur ? `<g id="${id}-cursor" transform="translate(${cur[0].toFixed(1)} ${cur[1].toFixed(1)})"><circle r="10" fill="none" stroke="#050607" stroke-width="5"/><circle r="10" fill="none" stroke="#9dd4ff" stroke-width="2.2"/><circle r="4.5" fill="#f7f9fa"/></g>` : '';
+  const curSvg = cur ? `<g id="${id}-cursor" transform="translate(${cur[0].toFixed(1)} ${cur[1].toFixed(1)})"><circle r="10" fill="none" stroke="#000000" stroke-width="5"/><circle r="10" fill="none" stroke="#9ccbff" stroke-width="2.2"/><circle r="4.5" fill="#f7f6f2"/></g>` : '';
   return `<svg viewBox="0 0 800 400" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Recorrido del vuelo">
     <g opacity=".55"><path d="M0 0h800v400H0z" fill="url(#dots)"/></g>
-    <defs><pattern id="dots" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="1.2" cy="1.2" r="1.1" fill="#333a44"/></pattern></defs>
+    <defs><pattern id="dots" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="1.2" cy="1.2" r="1.1" fill="#2a2a2a"/></pattern></defs>
     ${paths}
-    <circle cx="${start[0].toFixed(1)}" cy="${start[1].toFixed(1)}" r="5" fill="#8ed7b4" stroke="#050607" stroke-width="2"/>
-    <circle cx="${end[0].toFixed(1)}" cy="${end[1].toFixed(1)}" r="4" fill="#c7cdd6" stroke="#050607" stroke-width="2"/>
-    <text x="${(start[0] + 9).toFixed(1)}" y="${(start[1] - 7).toFixed(1)}" fill="#c7cdd6" font-family="GeistMono, monospace" font-size="10" paint-order="stroke" stroke="#050607" stroke-width="3">Inicio</text>
-    <text x="${(end[0] - 9).toFixed(1)}" y="${(end[1] - 8).toFixed(1)}" text-anchor="end" fill="#c7cdd6" font-family="GeistMono, monospace" font-size="10" paint-order="stroke" stroke="#050607" stroke-width="3">Fin</text>
+    <circle cx="${start[0].toFixed(1)}" cy="${start[1].toFixed(1)}" r="5" fill="#8fe3b0" stroke="#000000" stroke-width="2"/>
+    <circle cx="${end[0].toFixed(1)}" cy="${end[1].toFixed(1)}" r="4" fill="#c5c3bd" stroke="#000000" stroke-width="2"/>
+    <text x="${(start[0] + 9).toFixed(1)}" y="${(start[1] - 7).toFixed(1)}" fill="#c5c3bd" font-family="GeistMono, monospace" font-size="10" paint-order="stroke" stroke="#000000" stroke-width="3">Inicio</text>
+    <text x="${(end[0] - 9).toFixed(1)}" y="${(end[1] - 8).toFixed(1)}" text-anchor="end" fill="#c5c3bd" font-family="GeistMono, monospace" font-size="10" paint-order="stroke" stroke="#000000" stroke-width="3">Fin</text>
     ${curSvg}
   </svg>`;
 }
@@ -376,18 +407,18 @@ function multiMapSvg(entries, selectedId) {
       if (isSel && !selected) selected = pts2;
       const pts = pts2.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
       const cls = (isSel ? 'route-line ' : '') + 'map-route';
-      chunks.push(`<polyline points="${pts}" fill="none" stroke="${isSel ? '#2aa7ff' : '#676c74'}" stroke-width="${isSel ? 2.4 : 1.5}" opacity="${isSel ? 1 : 0.82}" stroke-linejoin="round" stroke-linecap="round" pathLength="1" class="${cls}" data-route-mission="${attr(e.id)}"><title>${esc(e.title)}</title></polyline>`);
+      chunks.push(`<polyline points="${pts}" fill="none" stroke="${isSel ? '#ff5a2a' : '#5a5a5a'}" stroke-width="${isSel ? 2.4 : 1.5}" opacity="${isSel ? 1 : 0.82}" stroke-linejoin="round" stroke-linecap="round" pathLength="1" class="${cls}" data-route-mission="${attr(e.id)}"><title>${esc(e.title)}</title></polyline>`);
     }
   }
   const paths = chunks.join('');
   let dots = '';
   if (selected) {
     const s = selected[0], e = selected[selected.length - 1];
-    dots = `<circle cx="${s[0].toFixed(1)}" cy="${s[1].toFixed(1)}" r="5" fill="#8ed7b4" stroke="#050607" stroke-width="2"/><circle cx="${e[0].toFixed(1)}" cy="${e[1].toFixed(1)}" r="4" fill="#c7cdd6" stroke="#050607" stroke-width="2"/>`;
+    dots = `<circle cx="${s[0].toFixed(1)}" cy="${s[1].toFixed(1)}" r="5" fill="#8fe3b0" stroke="#000000" stroke-width="2"/><circle cx="${e[0].toFixed(1)}" cy="${e[1].toFixed(1)}" r="4" fill="#c5c3bd" stroke="#000000" stroke-width="2"/>`;
   }
   return `<svg viewBox="0 0 800 400" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Recorridos de las misiones">
     <g opacity=".55"><path d="M0 0h800v400H0z" fill="url(#dots)"/></g>
-    <defs><pattern id="dots" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="1.2" cy="1.2" r="1.1" fill="#333a44"/></pattern></defs>
+    <defs><pattern id="dots" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="1.2" cy="1.2" r="1.1" fill="#2a2a2a"/></pattern></defs>
     ${paths}${dots}
   </svg>`;
 }
@@ -438,18 +469,18 @@ function tracePath(data, dur, ext) {
 function chartSvg(detail, key, color, cursor) {
   const geo = state.chartGeo || chartGeo(detail, null);
   const data = series(detail, key);
-  if (!data.length) return `<svg viewBox="0 0 ${CH.w} ${CH.h}" data-chart="${key}"><text x="${CH.w / 2}" y="${CH.h / 2}" fill="#a6b1c0" font-size="11" text-anchor="middle">Sin datos</text></svg>`;
+  if (!data.length) return `<svg viewBox="0 0 ${CH.w} ${CH.h}" data-chart="${key}"><text x="${CH.w / 2}" y="${CH.h / 2}" fill="#8d8b85" font-size="11" text-anchor="middle">Sin datos</text></svg>`;
   const ext = geo.ext[key], dur = geo.dur;
-  const grid = [0.25, 0.5, 0.75].map((f) => `<line x1="${CH.padL}" x2="${CH.w - CH.padR}" y1="${(CH.padT + f * (CH.h - CH.padT - CH.padB)).toFixed(1)}" y2="${(CH.padT + f * (CH.h - CH.padT - CH.padB)).toFixed(1)}" stroke="#2b3038" stroke-width=".6" opacity=".55"/>`).join('');
+  const grid = [0.25, 0.5, 0.75].map((f) => `<line x1="${CH.padL}" x2="${CH.w - CH.padR}" y1="${(CH.padT + f * (CH.h - CH.padT - CH.padB)).toFixed(1)}" y2="${(CH.padT + f * (CH.h - CH.padT - CH.padB)).toFixed(1)}" stroke="#2e2e2e" stroke-width=".6" opacity=".55"/>`).join('');
   const curX = chartX(cursor, dur).toFixed(1);
   const s = sampleAt(detail, cursor); const cv = s && s[key] !== undefined ? s[key] : null;
   const curY = cv !== null ? chartY(cv, ext).toFixed(1) : null;
   return `<svg viewBox="0 0 ${CH.w} ${CH.h}" preserveAspectRatio="none" data-chart="${key}" role="img" aria-label="${key}">
     ${grid}<path d="${tracePath(data, dur, ext)}" fill="none" stroke="${color}" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/>
-    <line class="chart-cursor" data-key="${key}" x1="${curX}" x2="${curX}" y1="${CH.padT}" y2="${CH.h - CH.padB}" stroke="#c7cdd6" stroke-width="1" stroke-dasharray="2 3" opacity=".75"/>
-    ${curY !== null ? `<circle class="chart-dot" data-key="${key}" data-series="a" cx="${curX}" cy="${curY}" r="3.6" fill="${color}" stroke="#050607" stroke-width="1.4"/>` : ''}
-    <text x="${CH.padL}" y="${CH.h - 4}" fill="#a6b1c0" font-size="11">${clock(0)}</text>
-    <text x="${CH.w - CH.padR}" y="${CH.h - 4}" fill="#a6b1c0" font-size="11" text-anchor="end">${clock(Math.round(dur) === Math.round(detail.duration_s || 0) ? detail.duration_s || 0 : dur)}</text>
+    <line class="chart-cursor" data-key="${key}" x1="${curX}" x2="${curX}" y1="${CH.padT}" y2="${CH.h - CH.padB}" stroke="#c5c3bd" stroke-width="1" stroke-dasharray="2 3" opacity=".75"/>
+    ${curY !== null ? `<circle class="chart-dot" data-key="${key}" data-series="a" cx="${curX}" cy="${curY}" r="3.6" fill="${color}" stroke="#000000" stroke-width="1.4"/>` : ''}
+    <text x="${CH.padL}" y="${CH.h - 4}" fill="#8d8b85" font-size="11">${clock(0)}</text>
+    <text x="${CH.w - CH.padR}" y="${CH.h - 4}" fill="#8d8b85" font-size="11" text-anchor="end">${clock(Math.round(dur) === Math.round(detail.duration_s || 0) ? detail.duration_s || 0 : dur)}</text>
   </svg>`;
 }
 function compareSvg(detail, compare, key, color, cursor) {
@@ -457,18 +488,18 @@ function compareSvg(detail, compare, key, color, cursor) {
   const a = series(detail, key), b = series(compare, key);
   if (!a.length && !b.length) return chartSvg(detail, key, color, cursor);
   const ext = geo.ext[key], dur = geo.dur;
-  const grid = [0.25, 0.5, 0.75].map((f) => `<line x1="${CH.padL}" x2="${CH.w - CH.padR}" y1="${(CH.padT + f * (CH.h - CH.padT - CH.padB)).toFixed(1)}" y2="${(CH.padT + f * (CH.h - CH.padT - CH.padB)).toFixed(1)}" stroke="#2b3038" stroke-width=".6" opacity=".55"/>`).join('');
+  const grid = [0.25, 0.5, 0.75].map((f) => `<line x1="${CH.padL}" x2="${CH.w - CH.padR}" y1="${(CH.padT + f * (CH.h - CH.padT - CH.padB)).toFixed(1)}" y2="${(CH.padT + f * (CH.h - CH.padT - CH.padB)).toFixed(1)}" stroke="#2e2e2e" stroke-width=".6" opacity=".55"/>`).join('');
   const curX = chartX(cursor, dur).toFixed(1);
-  const dot = (s, which, fill) => { const v = s && s[key] !== undefined ? s[key] : null; return v === null ? '' : `<circle class="chart-dot" data-key="${key}" data-series="${which}" cx="${curX}" cy="${chartY(v, ext).toFixed(1)}" r="3.6" fill="${fill}" stroke="#050607" stroke-width="1.4"/>`; };
+  const dot = (s, which, fill) => { const v = s && s[key] !== undefined ? s[key] : null; return v === null ? '' : `<circle class="chart-dot" data-key="${key}" data-series="${which}" cx="${curX}" cy="${chartY(v, ext).toFixed(1)}" r="3.6" fill="${fill}" stroke="#000000" stroke-width="1.4"/>`; };
   const endLabel = Math.round(dur) === Math.round(detail.duration_s || 0) ? (detail.duration_s || 0) : dur;
   return `<svg viewBox="0 0 ${CH.w} ${CH.h}" preserveAspectRatio="none" data-chart="${key}" role="img" aria-label="${key}">
     ${grid}
     <path d="${tracePath(a, dur, ext)}" fill="none" stroke="${color}" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/>
-    <path d="${tracePath(b, dur, ext)}" fill="none" stroke="#c7cdd6" stroke-width="1.4" stroke-dasharray="4 3" stroke-linejoin="round" stroke-linecap="round"/>
-    <line class="chart-cursor" data-key="${key}" x1="${curX}" x2="${curX}" y1="${CH.padT}" y2="${CH.h - CH.padB}" stroke="#c7cdd6" stroke-width="1" stroke-dasharray="2 3" opacity=".75"/>
-    ${dot(sampleAt(detail, cursor), 'a', color)}${dot(sampleAt(compare, cursor), 'b', '#c7cdd6')}
-    <text x="${CH.padL}" y="${CH.h - 4}" fill="#a6b1c0" font-size="11">${clock(0)}</text>
-    <text x="${CH.w - CH.padR}" y="${CH.h - 4}" fill="#a6b1c0" font-size="11" text-anchor="end">${clock(endLabel)}</text>
+    <path d="${tracePath(b, dur, ext)}" fill="none" stroke="#c5c3bd" stroke-width="1.4" stroke-dasharray="4 3" stroke-linejoin="round" stroke-linecap="round"/>
+    <line class="chart-cursor" data-key="${key}" x1="${curX}" x2="${curX}" y1="${CH.padT}" y2="${CH.h - CH.padB}" stroke="#c5c3bd" stroke-width="1" stroke-dasharray="2 3" opacity=".75"/>
+    ${dot(sampleAt(detail, cursor), 'a', color)}${dot(sampleAt(compare, cursor), 'b', '#c5c3bd')}
+    <text x="${CH.padL}" y="${CH.h - 4}" fill="#8d8b85" font-size="11">${clock(0)}</text>
+    <text x="${CH.w - CH.padR}" y="${CH.h - 4}" fill="#8d8b85" font-size="11" text-anchor="end">${clock(endLabel)}</text>
   </svg>`;
 }
 function chartBlock(detail, key, title, color, cursor, big = false, compare = null) {
@@ -566,9 +597,9 @@ async function renderHistory() {
     <div class="kpi"><b>${Math.round(battMin)} %</b><span>media ${Math.round(battAvg)} %</span></div>
     <div class="activity">${batt.map((m) => `<i class="batt-${batteryClass(m.min_battery)}" data-h="${Math.max(4, Math.min(100, m.min_battery))}" title="${attr(m.title)}: ${Math.round(m.min_battery)} %"></i>`).join('')}</div></div>` : '';
   const right = `<div class="stack">
+    <div class="card live-card hidden" id="live-card"></div>
     <div class="card"><div class="card-head"><h2>Resumen</h2><span class="meta">${state.filter.days ? 'últimos ' + state.filter.days + ' días' : 'todo'}</span></div>
       <div class="kpis"><div class="kpi"><b>${f.missions || 0}</b><span>misiones</span></div><div class="kpi"><b>${filterDur}</b><span>en el aire</span></div><div class="kpi"><b>${filterDist}</b><span>recorridos</span></div><div class="kpi"><b>${state.sources.length}</b><span>fuentes</span></div></div></div>
-    <div class="card live-card hidden" id="live-card"></div>
     <div class="card"><div class="card-head"><h2>Actividad</h2><span class="meta">${actTotal} en 14 días</span></div>
       <div class="activity-wrap"><div class="activity">${bars}</div>${axis}</div></div>
     <div class="card"><div class="card-head"><h2>Incidencias recientes</h2><span class="meta">${state.recent.length}</span></div>
@@ -582,7 +613,7 @@ async function renderHistory() {
     <option value="altitude"${state.sort === 'altitude' ? ' selected' : ''}>Más altitud</option>
     <option value="battery"${state.sort === 'battery' ? ' selected' : ''}>Menor batería</option>
   </select>`;
-  view.innerHTML = `<div class="row-head"><div><h1>Historial de misiones</h1><p class="sub">${t.missions || 0} misiones guardadas · ${totalDur} en el aire · ${totalDist} recorridos</p></div>
+  view.innerHTML = `<div class="row-head"><div><h1>Historial de vuelo</h1><p class="sub">${t.missions || 0} misiones guardadas · ${totalDur} en el aire · ${totalDist} recorridos</p></div>
     <div class="row-actions">${daysSeg('days-seg', state.filter.days)}${sortSelect}<button class="btn filters-mobile" id="open-filters" type="button">Filtros</button></div></div>
     ${filterChips('history')}
     <div class="layout"><div class="stack">${mapCard}
@@ -690,10 +721,15 @@ function filesHtml(d) {
   if (!rows.length) return '<div class="low">Sin archivos descargables.</div>';
   return `<div class="files">${rows.join('')}</div>${note}`;
 }
-function incidentsHtml(d) {
-  const list = d.incidents_data || [];
-  if (!list.length) return '<div class="low">Despegue, recorrido y aterrizaje sin incidencias.</div>';
-  return list.slice(0, 6).map((e) => `<div class="incident-card" data-start="${esc(Number(e.start_s) || 0)}"><b>${esc(e.label)} · ${clock(e.start_s)}</b><span>${e.start_s === e.end_s ? `Instante ${clock(e.start_s)}.` : `Intervalo ${clock(e.start_s)} – ${clock(e.end_s)}.`}</span></div>`).join('');
+function storyHtml(d) {
+  const dur = Math.max(0, Number(d.duration_s) || 0);
+  const items = [{ t: 0, label: 'Despegue', note: 'Inicio de la misión', cls: '' }];
+  for (const e of (d.incidents_data || []).slice(0, 5)) {
+    items.push({ t: Number(e.start_s) || 0, label: e.label, note: e.start_s === e.end_s ? `Instante ${clock(e.start_s)}` : `${clock(e.start_s)} – ${clock(e.end_s)}`, cls: 'warn' });
+  }
+  items.push({ t: dur, label: 'Aterrizaje', note: `Fin · ${clock(dur)}`, cls: '' });
+  items.sort((a, b) => a.t - b.t);
+  return `<div class="story">${items.map((it) => `<button type="button" class="story-item ${it.cls}" data-start="${esc(it.t)}"><span class="story-time">${clock(it.t)}</span><span class="story-label">${esc(it.label)}</span><span class="story-note">${esc(it.note)}</span></button>`).join('')}</div>`;
 }
 function sideMissionHtml(d) {
   const inc = (d.incidents_data || []).length;
@@ -705,7 +741,7 @@ function sideMissionHtml(d) {
     <p class="low hint">Mueve el cursor sobre el recorrido o las gráficas. <span class="js-cur-inc"></span></p>
     ${peak}
   </div>
-  <div class="card"><div class="card-head"><h2>Incidencias</h2><span class="meta">${inc}</span></div>${incidentsHtml(d)}</div>
+  <div class="card"><div class="card-head"><h2>Historia del vuelo</h2><span class="meta">${inc + 2} eventos</span></div>${storyHtml(d)}</div>
   <div class="card"><div class="card-head"><h2>Archivos</h2><span class="meta">${(d.files_data || []).length} elementos</span></div>${filesHtml(d)}</div>`;
 }
 async function renderMission() {
@@ -758,7 +794,7 @@ async function renderMission() {
   const compareSel = `<div class="compare-bar"><label for="compare-select">Comparar</label><select id="compare-select" aria-label="Comparar con otra misión"><option value="">Ninguna misión</option>${others.map((m) => `<option value="${attr(m.id)}" ${state.compareId === m.id ? 'selected' : ''}>${esc(m.title)} · ${esc(fmtStamp(m.start))}</option>`).join('')}</select>${cmp ? `<span class="low mono tiny">${esc(d.title)} vs ${esc(cmp.title)}</span>` : ''}</div>`;
   const charts = `<div class="card"><div class="card-head"><h2>Telemetría</h2><span class="meta">cursor común en <span class="js-time">${clock(state.cursor)}</span></span></div>
     ${compareSel}
-    <div class="charts">${chartBlock(d, 'alt', 'Altitud (m)', '#9dd4ff', state.cursor, false, cmp)}${chartBlock(d, 'batt', 'Batería (%)', '#8ed7b4', state.cursor, false, cmp)}${chartBlock(d, 'age', 'Antigüedad de telemetría (ms)', '#ff9288', state.cursor)}</div>
+    <div class="charts">${chartBlock(d, 'alt', 'Altitud (m)', '#9ccbff', state.cursor, false, cmp)}${chartBlock(d, 'batt', 'Batería (%)', '#8fe3b0', state.cursor, false, cmp)}${chartBlock(d, 'age', 'Antigüedad de telemetría (ms)', '#ff7d70', state.cursor)}</div>
     ${cmp ? `<div class="compare-legend"><span><i class="la"></i>${esc(d.title)}</span><span><i class="lb"></i>${esc(cmp.title)}</span></div>` : ''}</div>`;
   const body = `<div class="layout"><div class="stack">${videoCard}${mapCard}${slider}${charts}</div><div class="stack">${sideMissionHtml(d)}</div></div>`;
   const back = `<a class="link-btn back-link" href="#/">← Volver al historial</a>`;
@@ -788,7 +824,7 @@ function bindMission(d, cmp) {
     svg.addEventListener('pointerup', endDrag);
     svg.addEventListener('pointercancel', endDrag);
   });
-  $$('.incident-card, .incident-row').forEach((el) => el.addEventListener('click', () => {
+  $$('.story-item, .incident-card, .incident-row').forEach((el) => el.addEventListener('click', () => {
     const start = Number(el.dataset.start);
     if (el.dataset.start !== undefined && Number.isFinite(start)) { setCursor(start); return; }
     const m = (el.textContent || '').match(/(\d{1,2}):(\d{2})/); if (m) setCursor(Number(m[1]) * 60 + Number(m[2]));
@@ -1063,6 +1099,58 @@ function openDrawer(open) {
   const btn = $('#menu-btn'); if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
 }
 
+async function renderAccount() {
+  navActive('account'); setCrumb(['Cuenta', 'Nube y seguridad']); setTop(null); stopLive(); stopPlay();
+  const s = state.session || {};
+  const cloud = !!(s.cloud || s.scope === 'cloud');
+  const local = !!s.local;
+  const user = s.user || {};
+  const host = location.host || '127.0.0.1';
+  const scopeLabel = { local: 'Solo este equipo', lan: 'Red local', tailscale: 'Tailscale' }[s.scope] || 'Panel local';
+  const name = cloud ? (user.name || user.email || 'Cuenta en la nube') : (local ? 'El equipo local' : (s.device || 'Dispositivo emparejado'));
+  const account = cloud ? (user.email || '') : host;
+  const providers = (Array.isArray(s.providers) ? s.providers : []).filter((p) => p !== 'dev');
+  const provLabels = providers.map((p) => (p === 'github' ? 'GitHub' : p === 'google' ? 'Google' : String(p)));
+  const q = s.quota || {};
+  const limit = Number(q.limit) || 0, used = Number(q.used) || 0;
+  const pct = limit > 0 ? Math.max(0, Math.min(100, Math.round((used / limit) * 100))) : 0;
+  const pctLabel = used > 0 && pct === 0 ? '<1' : String(pct);
+  const identity = `<div class="card account-identity">
+    <div class="account-id-head"><span class="avatar-lg" aria-hidden="true">${esc(initials(name, account))}</span><div><h2>${esc(name)}</h2><span class="email">${esc(account)}</span></div></div>
+    <div class="account-badges"><span class="chip solo">SOLO LECTURA</span>${cloud && provLabels.length ? `<span class="chip on">${esc(provLabels.join(' · ').toUpperCase())} · ACCESO</span>` : ''}${cloud ? '<span class="chip">COMETAPP CLOUD</span>' : `<span class="chip">${esc(scopeLabel.toUpperCase())}</span>`}</div>
+    <div class="account-meta-grid">
+      <div><span>${cloud ? 'Sesión' : 'Dispositivo'}</span><b>${cloud ? 'Navegador · 30 días' : esc(s.device || 'Sesión local')}</b><small>${cloud ? 'Cookie HttpOnly; SameSite=Lax' : 'Cookie HttpOnly; SameSite=Strict'}</small></div>
+      <div><span>${cloud ? 'Acceso' : 'Alcance'}</span><b>${cloud ? (provLabels.length ? esc(provLabels.join(', ')) : 'Cuenta vinculada') : esc(scopeLabel)}</b><small>${cloud ? 'Google o GitHub con el mismo correo verificado' : 'Sin cuenta y sin salir de tu equipo o red'}</small></div>
+    </div>
+  </div>`;
+  const rules = cloud
+    ? ['Cada cuenta solo ve sus objetos (u/&lt;uid&gt;/).', 'Los tokens de sesión y equipo solo se guardan como hash SHA-256.', 'R2 es privado; descargas y miniaturas van bajo demanda.', 'Eliminar cuenta borra objetos, dispositivos, sesiones e identidades.']
+    : ['El panel lee tu carpeta de vuelos y no la modifica.', 'La cookie de sesión es HttpOnly y SameSite=Strict; el token solo se guarda como hash SHA-256.', 'Sin conexiones salientes: no vuela, no graba y no cambia ajustes.', 'Desconectar invalida esta sesión; el panel se apaga desde Cometa.'];
+  const privacy = `<div class="card"><div class="card-head"><h2>Privacidad y control</h2><span class="meta">${cloud ? '4 REGLAS' : 'PANEL LOCAL'}</span></div><ul class="account-rules">${rules.map((r) => `<li>${r}</li>`).join('')}</ul></div>`;
+  const quotaCard = cloud
+    ? `<div class="card"><div class="card-head"><h2>Uso de la nube</h2><span class="meta">${fmtBytes(used)} / ${fmtBytes(limit)} · ${pctLabel} %</span></div>
+        <div class="quota-lg ${pct >= 90 ? 'warn' : ''}"><div class="bar"><i data-w="${pct || (used > 0 ? 1 : 0)}"></i></div><div class="figures"><b>${fmtBytes(used)}</b><span>de ${fmtBytes(limit)} · ${pctLabel} %</span></div></div>
+        <p class="quota-note">Una cuota de 1 GiB por cuenta, compartida entre Google y GitHub con el mismo correo verificado. Cada archivo vive bajo <span class="mono">u/&lt;id&gt;/</span> y solo lo ve tu cuenta.</p></div>`
+    : `<div class="card"><div class="card-head"><h2>Panel local</h2><span class="meta">SIN CUOTA</span></div>
+        <p class="quota-note">Este panel lee tu carpeta de vuelos sin copiarla y sin cuenta. No sincroniza entre equipos ni sale de ${local ? 'este equipo' : 'tu red o tailnet'}.</p></div>`;
+  const syncCard = cloud
+    ? `<div class="card"><div class="card-head"><h2>Cómo se sincroniza</h2><span class="meta">COPIA ACUMULATIVA</span></div>
+        <div class="account-sync"><div><span>01</span><b>Equipo</b><small>Cometa escritorio</small></div><div><span>02</span><b>Manifiesto</b><small>solo lo que elijas</small></div><div><span>03</span><b>R2 privado</b><small>bajo u/&lt;id&gt;/</small></div><div><span>04</span><b>Panel</b><small>solo lectura</small></div></div>
+        <p class="quota-note">La app sube historial, rutas, gráficas y descargables; vídeos, fotos y avistamientos son opcionales. La nube es una copia acumulativa y nunca toca tu carpeta local.</p></div>`
+    : '';
+  const actions = cloud
+    ? `<div class="card"><div class="card-head"><h2>Cuenta y seguridad</h2><span class="meta">NUBE</span></div><p class="quota-note">Eliminar la cuenta borra tu copia en la nube de inmediato y no se puede deshacer. La copia local y el panel local no se tocan.</p><div class="account-actions"><button class="btn ghost" id="account-logout" type="button">Cerrar sesión</button><button class="btn danger" id="account-delete" type="button">Eliminar cuenta</button></div></div>`
+    : `<div class="card"><div class="card-head"><h2>Sesión</h2><span class="meta">PANEL LOCAL</span></div><p class="quota-note">Desconectar cierra esta sesión en el navegador. La app sigue funcionando igual y el panel se puede apagar desde Ajustes → Sistema.</p><div class="account-actions"><button class="btn ghost" id="account-logout" type="button">Desconectar</button></div></div>`;
+  const view = $('#view');
+  view.innerHTML = `<div class="row-head"><div><h1>${cloud ? 'Cuenta y nube' : 'Cuenta del panel'}</h1><p class="sub">${cloud ? 'Una identidad, una cuota y una sola regla: la nube nunca vuela.' : 'Panel local de solo lectura. Sin cuenta y sin Internet.'}</p></div>
+    <div class="row-actions"><span class="chip solo">Solo lectura</span></div></div>
+    <div class="account-grid"><div class="stack">${identity}${privacy}</div><div class="stack">${quotaCard}${syncCard}${actions}</div></div>`;
+  applyBars(view);
+  const lo = $('#account-logout'); if (lo) lo.onclick = logoutNow;
+  const del = $('#account-delete'); if (del) del.onclick = deleteAccountNow;
+  sessionCard();
+}
+
 async function route() {
   if (!state.session || !state.session.authenticated) { showLogin(); return; }
   showApp(); sessionCard();
@@ -1073,13 +1161,14 @@ async function route() {
   if (hash.startsWith('#/reproductor') || hash.startsWith('#/graficas')) { const id = state.currentId ? '#/vuelo/' + encodeURIComponent(state.currentId) : '#/vuelo'; location.hash = id; return; }
   if (hash.startsWith('#/mapa')) { location.hash = '#/'; return; }
   if (hash.startsWith('#/galeria')) { await renderGallery(); return; }
+  if (hash.startsWith('#/cuenta')) { await renderAccount(); return; }
   try {
     await loadList();
   } catch (e) {
     if (e.message === 'unauthorized') return;
     navActive('history'); setCrumb(['Historial', 'Misiones']); setTop(null);
     const view = $('#view');
-    view.innerHTML = `<div class="row-head"><div><h1>Historial de misiones</h1></div></div><div class="error-card"><h2>No se pudo cargar el historial</h2><p class="sub">${esc(e.message === 'Sin conexión' ? 'No hay conexión con el panel.' : 'Comprueba la conexión e inténtalo de nuevo.')}</p><button class="btn" id="retry-history" type="button">Reintentar</button></div>`;
+    view.innerHTML = `<div class="row-head"><div><h1>Historial de vuelo</h1></div></div><div class="error-card"><h2>No se pudo cargar el historial</h2><p class="sub">${esc(e.message === 'Sin conexión' ? 'No hay conexión con el panel.' : 'Comprueba la conexión e inténtalo de nuevo.')}</p><button class="btn" id="retry-history" type="button">Reintentar</button></div>`;
     const retry = $('#retry-history'); if (retry) retry.onclick = () => route().catch(() => {});
     return;
   }
@@ -1089,7 +1178,7 @@ async function route() {
     const emptyText = state.cloud
       ? 'Todavía no hay vuelos en tu cuenta. Sincroniza una misión desde la app de Cometa y aparecerá aquí.'
       : 'Todavía no hay vuelos guardados en este equipo. Cuando Cometa guarde una misión aparecerá aquí.';
-    $('#view').innerHTML = `<div class="card"><h1>Historial de misiones</h1><p class="sub">${esc(emptyText)}</p></div>`;
+    $('#view').innerHTML = `<div class="card"><h1>Historial de vuelo</h1><p class="sub">${esc(emptyText)}</p></div>`;
     return;
   }
   await renderHistory();
@@ -1205,10 +1294,12 @@ function bindChrome() {
       if (k === 'h') { location.hash = '#/'; return; }
       if (k === 'v' || k === 'f') { goFirstMission(); return; }
       if (k === 'a') { location.hash = '#/galeria'; return; }
+      if (k === 'c') { location.hash = '#/cuenta'; return; }
     }
     if (ev.key === '1') { location.hash = '#/'; return; }
     if (ev.key === '2') { goFirstMission(); return; }
     if (ev.key === '3') { location.hash = '#/galeria'; return; }
+    if (ev.key === '4') { location.hash = '#/cuenta'; return; }
     if (location.hash.startsWith('#/vuelo') && state.detail) {
       const dur = Number(state.detail.duration_s) || 0;
       if (ev.key === 'ArrowLeft') { ev.preventDefault(); setCursor(state.cursor - (ev.shiftKey ? 5 : 1)); return; }

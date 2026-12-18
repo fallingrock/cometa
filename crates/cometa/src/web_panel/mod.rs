@@ -26,6 +26,7 @@ const APP_JS: &str = include_str!("../../assets/web/app.js");
 const FONT_INTER: &[u8] = include_bytes!("../../assets/fonts/Inter-Regular.ttf");
 const FONT_INTER_BOLD: &[u8] = include_bytes!("../../assets/fonts/Inter-SemiBold.ttf");
 const FONT_MONO: &[u8] = include_bytes!("../../assets/fonts/GeistMono-Regular.ttf");
+const FONT_DISPLAY: &[u8] = include_bytes!("../../assets/fonts/BigShouldersDisplay.woff2");
 const SESSION_COOKIE: &str = "cometa_panel";
 const SESSION_DAYS: u64 = 30;
 const PAIR_WINDOW: Duration = Duration::from_secs(60);

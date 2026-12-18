@@ -2,9 +2,9 @@
 //! outbound network and no writes outside the device session file.
 
 use super::{
-    data, save_devices, Device, State, APP_CSS, APP_JS, CSP, FONT_INTER, FONT_INTER_BOLD,
-    FONT_MONO, INDEX_HTML, MAX_BODY_BYTES, MAX_HEADER_BYTES, PAIR_MAX_ATTEMPTS, PAIR_WINDOW,
-    SESSION_COOKIE, SESSION_DAYS,
+    data, save_devices, Device, State, APP_CSS, APP_JS, CSP, FONT_DISPLAY, FONT_INTER,
+    FONT_INTER_BOLD, FONT_MONO, INDEX_HTML, MAX_BODY_BYTES, MAX_HEADER_BYTES, PAIR_MAX_ATTEMPTS,
+    PAIR_WINDOW, SESSION_COOKIE, SESSION_DAYS,
 };
 use cometa_core::cred;
 use cometa_core::settings::WebPanelScope;
@@ -217,6 +217,13 @@ fn handle(
             200,
             "font/ttf",
             FONT_MONO,
+            "public, max-age=3600",
+        ),
+        "/fonts/BigShouldersDisplay.woff2" => send_bytes(
+            &mut stream,
+            200,
+            "font/woff2",
+            FONT_DISPLAY,
             "public, max-age=3600",
         ),
         "/favicon.ico" => send_bytes(&mut stream, 204, "image/x-icon", &[], "no-store"),
