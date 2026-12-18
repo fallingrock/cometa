@@ -88,8 +88,8 @@ impl FailsafeWizard {
                     };
                     return;
                 }
-                if throttle.is_some() {
-                    self.failsafe_throttle = throttle;
+                if let Some(th) = throttle.filter(|&th| th <= 1050) {
+                    self.failsafe_throttle = Some(th);
                 }
                 self.step = FailsafeStep::TurnOnTx;
                 self.detail =

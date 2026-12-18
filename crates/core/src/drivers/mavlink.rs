@@ -1560,6 +1560,7 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
     let mut neutral_open = false;
     let mut neutral_since: Option<Instant> = None;
     let mut bridge_logged = false;
+    let mut safety_latched = false;
     while !stop.load(Ordering::SeqCst) {
         let now = Instant::now();
         if tele.bridge_at.is_some() && !bridge_logged {
@@ -1647,8 +1648,38 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
                 last_gcs_hb = now;
                 let _ = wire.send(peer, &gcs_heartbeat());
             }
+            // Battery and geofence safety rules apply before manual sticks:
+            // trigger one NAV_LAND and stop sending manual control while latched.
+            let osd_now = tele.to_osd(now);
+            let driving = osd_now.as_ref().is_some_and(|o| o.motors_running());
+            let mut safety_land = false;
+            if driving {
+                let controls = crate::sync::lock(&shared.controls);
+                if !controls.dry {
+                    let low_batt = tele
+                        .batt(now)
+                        .is_some_and(|b| b.soc <= controls.batt_land_soc);
+                    let alt = osd_now.as_ref().map(|o| o.height_m);
+                    let home = tele.home.as_ref().map(|(h, _)| h);
+                    let dist = crate::telemetry::distance_to_home_m(osd_now.as_ref(), home);
+                    let geo = controls.geofence_land
+                        && (alt.is_some_and(|a| a > controls.geofence_alt_m * 1.2)
+                            || dist.is_some_and(|d| d > controls.geofence_dist_m * 1.2));
+                    safety_land = low_batt || geo;
+                }
+            }
+            if safety_land {
+                if !safety_latched {
+                    safety_latched = true;
+                    log.warn("[mavlink] safety_land reason=battery_or_geofence");
+                    crate::sync::lock(&pending).push_back((Instant::now(), Command::Land));
+                }
+            } else {
+                safety_latched = false;
+            }
             if neutral_open
-                && tele.to_osd(now).is_some()
+                && !safety_latched
+                && osd_now.is_some()
                 && now.duration_since(last_mc) >= Duration::from_millis(ENGINE_TICK_MS)
             {
                 if let Some(raw) = raw_sticks(&shared) {
