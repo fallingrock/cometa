@@ -565,7 +565,11 @@ pub fn sync_files(
             .await
             .map_err(|e| e.to_string())
     })??;
-    if let Some(used) = value.get("bytes").and_then(|v| v.as_u64()) {
+    if let Some(used) = value
+        .get("used")
+        .and_then(|v| v.as_u64())
+        .or_else(|| value.get("bytes").and_then(|v| v.as_u64()))
+    {
         outcome.quota.used = used;
     }
     outcome.quota.limit = manifest.quota.limit;

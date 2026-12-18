@@ -30,11 +30,13 @@ Las subidas pequeñas van directas (hasta 20 MiB desde la app); los archivos may
 ## Cuenta y seguridad
 
 - Acceso con **GitHub** o **Google** (OAuth). La sesión del navegador va en una cookie `HttpOnly; SameSite=Lax` (y `Secure` en HTTPS) de 30 días; en la base de datos solo se guarda el hash SHA-256 del token.
-- El equipo de escritorio usa el flujo de **código de dispositivo** (`/device.html`): el token de equipo es un bearer de 1 año, revocable desde el propio equipo o desde la app. También se guarda solo como hash.
+- El equipo de escritorio usa el flujo de **código de dispositivo** (`/device.html`): el token de equipo es un bearer de 1 año, revocable desde el propio equipo o desde la app. El token se genera en el momento del intercambio y en la base de datos solo se guarda su hash SHA-256; nunca se almacena en claro.
+- Los endpoints de inicio de sesión y vinculación (`/auth/*`, `/api/device/start`, `/api/device/poll`) tienen límite de peticiones por IP (hash SHA-256, ventana de 10 minutos) y el dominio fuerza HTTPS con HSTS (`max-age=15552000`, `includeSubDomains`).
 - Los vuelos y medios son privados: cada petición del panel exige sesión y cada objeto se guarda bajo `u/<id>/`, así que una cuenta nunca puede leer los archivos de otra.
 - Las rutas de escritura exigen mismo origen (o ausencia de `Origin` en clientes de escritorio con bearer) y las rutas de sincronización solo aceptan bearer de equipo.
-- Límites gratuitos orientativos: **1 GiB por cuenta** y **10,2 GB en total** (dentro del nivel gratuito de R2 de 10 GB). Los MP4 consumen la mayor parte de la cuota.
-- `DELETE /api/account` (con sesión de navegador) borra los objetos R2, los dispositivos, las sesiones y la cuenta.
+- Límites orientativos: **1 GiB por cuenta** y **10,2 GB en total** (dentro de la cuota incluida de R2 de 10 GB). Los MP4 consumen la mayor parte de la cuota. Las subidas directas y multiparte se contabilizan por bytes reales en R2, no por el tamaño declarado por el cliente.
+- **Eliminar cuenta** en el panel (o `DELETE /api/account` con sesión de navegador) borra los objetos R2, los dispositivos, las sesiones y la cuenta. La nube es una copia acumulativa: borrar un vuelo en la carpeta local no borra su copia subida; para vaciarla se elimina la cuenta o se pide por correo.
+- Entrar con Google y con GitHub usando el mismo correo crea dos cuentas independientes (cada proveedor tiene su propio identificador).
 
 ## Web pública
 

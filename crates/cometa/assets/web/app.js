@@ -56,7 +56,7 @@ async function api(path, options = {}) {
   return data;
 }
 function applyBrand() {
-  $$('.brand-sub').forEach((el) => { el.textContent = state.cloud ? 'Cometa Cloud' : 'panel local'; });
+  $$('.brand-sub').forEach((el) => { el.textContent = state.cloud ? 'Cometapp Cloud' : 'panel local'; });
   document.title = state.cloud ? 'Cometa · Panel en la nube' : 'Cometa · Panel local';
 }
 function showLogin(session) {
@@ -98,8 +98,12 @@ function sessionCard() {
   }
   const name = cloud ? (user.name || user.email || 'Cuenta en la nube') : (s.device || 'Dispositivo de la red');
   const sub = cloud ? (user.email && user.name ? user.email : 'Cuenta en la nube') : 'Sesión emparejada';
-  el.innerHTML = `<b>${esc(name)}</b><span class="low">${esc(sub)}</span> <button class="link-btn" id="logout-btn" type="button">${cloud ? 'Cerrar sesión' : 'Desconectar'}</button>`;
+  el.innerHTML = `<b>${esc(name)}</b><span class="low">${esc(sub)}</span> <button class="link-btn" id="logout-btn" type="button">${cloud ? 'Cerrar sesión' : 'Desconectar'}</button>${cloud ? ' <button class="link-btn danger-link" id="delete-account-btn" type="button">Eliminar cuenta</button>' : ''}`;
   const b = $('#logout-btn'); if (b) b.onclick = async () => { try { await api('/api/logout', { method: 'POST', body: {} }); location.reload(); } catch (e) { toast('No se pudo desconectar'); } };
+  const del = $('#delete-account-btn'); if (del) del.onclick = async () => {
+    if (!confirm('¿Eliminar tu cuenta y todos tus vuelos sincronizados? Esta acción no se puede deshacer.')) return;
+    try { await api('/api/account', { method: 'DELETE', body: {} }); location.reload(); } catch (e) { toast('No se pudo eliminar la cuenta'); }
+  };
 }
 function onHistoryRoute() { return location.hash === '#/' || location.hash === '' || location.hash === '#'; }
 function renderHistoryIfHere() { if (onHistoryRoute()) return renderHistory(); }
@@ -806,7 +810,10 @@ async function route() {
   if (gen !== state.renderGen) return;
   if (!state.missions.length && !state.stored) {
     navActive('history'); setCrumb(['Historial', 'Misiones']); setTop(null);
-    $('#view').innerHTML = '<div class="card"><h1>Historial de misiones</h1><p class="sub">Todavía no hay vuelos guardados en este equipo. Cuando Cometa guarde una misión aparecerá aquí.</p></div>';
+    const emptyText = state.cloud
+      ? 'Todavía no hay vuelos en tu cuenta. Sincroniza una misión desde la app de Cometa y aparecerá aquí.'
+      : 'Todavía no hay vuelos guardados en este equipo. Cuando Cometa guarde una misión aparecerá aquí.';
+    $('#view').innerHTML = `<div class="card"><h1>Historial de misiones</h1><p class="sub">${esc(emptyText)}</p></div>`;
     return;
   }
   await renderHistory();

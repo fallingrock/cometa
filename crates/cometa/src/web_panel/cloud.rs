@@ -23,6 +23,7 @@ struct LoginJob {
     handle: JoinHandle<Result<CloudAccount, String>>,
     start: Arc<Mutex<Option<DeviceStart>>>,
     stop: Arc<AtomicBool>,
+    gate: Arc<Mutex<()>>,
 }
 
 struct SyncJob {
@@ -37,8 +38,9 @@ pub struct CloudPanel {
     login: Option<LoginJob>,
     sync: Option<SyncJob>,
     last_sync: Option<Instant>,
-    auto_stamp: u64,
+    auto_stamp: Option<u64>,
     auto_pending_since: Option<Instant>,
+    last_auto_check: Option<Instant>,
     last_live: Option<Instant>,
     live_in_flight: Arc<AtomicBool>,
 }
@@ -53,8 +55,9 @@ impl Default for CloudPanel {
             login: None,
             sync: None,
             last_sync: None,
-            auto_stamp: 0,
+            auto_stamp: None,
             auto_pending_since: None,
+            last_auto_check: None,
             last_live: None,
             live_in_flight: Arc::new(AtomicBool::new(false)),
         }
@@ -171,7 +174,10 @@ fn build_sync_files(root: &Path, opts: &SyncOptions) -> Result<Vec<SyncFile>, St
     add_bytes(&mut files, "index.json".into(), &index);
     add_bytes(&mut files, "media.json".into(), &media);
     for m in &mut missions {
-        let detail = data::detail(m.clone(), root);
+        let mut detail = data::detail(m.clone(), root);
+        if !opts.videos {
+            strip_video_fields(&mut detail);
+        }
         add_bytes(&mut files, format!("m/{}.json", m.id), &detail);
         for kind in ["json", "csv", "pdf", "geojson", "video-clean", "video-hud"] {
             if kind.starts_with("video-") && !opts.videos {
@@ -227,6 +233,47 @@ fn build_sync_files(root: &Path, opts: &SyncOptions) -> Result<Vec<SyncFile>, St
     Ok(files.into_values().collect())
 }
 
+fn stamp_tree(dir: &Path, depth: u8, stamp: &mut u64) {
+    let Ok(meta) = std::fs::metadata(dir) else {
+        return;
+    };
+    if let Ok(modified) = meta.modified() {
+        if let Ok(secs) = modified.duration_since(UNIX_EPOCH) {
+            *stamp = (*stamp).max(secs.as_secs());
+        }
+    }
+    if depth == 0 || !meta.is_dir() {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            stamp_tree(&path, depth - 1, stamp);
+        } else if let Ok(modified) = entry.metadata().and_then(|m| m.modified()) {
+            if let Ok(secs) = modified.duration_since(UNIX_EPOCH) {
+                *stamp = (*stamp).max(secs.as_secs());
+            }
+        }
+    }
+}
+
+fn strip_video_fields(detail: &mut serde_json::Value) {
+    if let Some(obj) = detail.as_object_mut() {
+        obj.insert("videos".into(), json!([]));
+        if let Some(list) = obj.get_mut("files_data").and_then(|v| v.as_array_mut()) {
+            list.retain(|f| {
+                !matches!(
+                    f.get("kind").and_then(|v| v.as_str()),
+                    Some("video-clean" | "video-hud")
+                )
+            });
+        }
+    }
+}
+
 fn flights_stamp(root: &Path) -> u64 {
     let mut stamp = 0u64;
     for dir in [
@@ -235,13 +282,7 @@ fn flights_stamp(root: &Path) -> u64 {
         root.join("reports"),
         root.join("avistamientos"),
     ] {
-        if let Ok(meta) = std::fs::metadata(&dir) {
-            if let Ok(modified) = meta.modified() {
-                if let Ok(secs) = modified.duration_since(UNIX_EPOCH) {
-                    stamp = stamp.max(secs.as_secs());
-                }
-            }
-        }
+        stamp_tree(&dir, 2, &mut stamp);
     }
     stamp
 }
@@ -302,8 +343,10 @@ impl CloudPanel {
         let base = api_base.to_string();
         let start_slot: Arc<Mutex<Option<DeviceStart>>> = Arc::new(Mutex::new(None));
         let stop = Arc::new(AtomicBool::new(false));
+        let gate = Arc::new(Mutex::new(()));
         let slot = start_slot.clone();
         let stop_flag = stop.clone();
+        let gate_thread = gate.clone();
         let handle = std::thread::Builder::new()
             .name("cometa-cloud-login".into())
             .spawn(move || {
@@ -324,6 +367,10 @@ impl CloudPanel {
                         match cloud::poll_device(&base, &start.device_code) {
                             Ok(DevicePoll::Pending) => network_failures = 0,
                             Ok(DevicePoll::Approved(mut account)) => {
+                                let _guard = lock(&gate_thread);
+                                if stop_flag.load(Ordering::Relaxed) {
+                                    return Err("Vinculación cancelada".into());
+                                }
                                 account.device_name = device.clone();
                                 cloud::save_account(&account)?;
                                 return Ok(account);
@@ -353,6 +400,7 @@ impl CloudPanel {
                     handle,
                     start: start_slot,
                     stop,
+                    gate,
                 })
             }
             Err(e) => self.error = format!("No se pudo iniciar la vinculación: {e}"),
@@ -361,6 +409,7 @@ impl CloudPanel {
 
     pub fn cancel_login(&mut self) {
         if let Some(job) = self.login.take() {
+            let _guard = lock(&job.gate);
             job.stop.store(true, Ordering::Relaxed);
             // Do not block the UI waiting on an in-flight HTTP request; the
             // thread observes `stop` and exits without saving an account.
@@ -371,10 +420,16 @@ impl CloudPanel {
     pub fn unlink(&mut self) {
         self.cancel_login();
         if let Some(account) = self.account.take() {
-            cloud::revoke_account(&account);
+            // Network revocation must never block the UI thread.
+            let _ = std::thread::Builder::new()
+                .name("cometa-cloud-revoke".into())
+                .spawn(move || cloud::revoke_account(&account));
         }
         cloud::clear_account();
         self.quota = Quota::default();
+        self.last_sync = None;
+        self.auto_stamp = None;
+        self.auto_pending_since = None;
         self.error.clear();
         lock(&self.status).clear();
     }
@@ -400,7 +455,7 @@ impl CloudPanel {
         };
         let status = self.status.clone();
         let auto_stamp = flights_stamp(&cometa_core::cred::flights_dir());
-        self.auto_stamp = auto_stamp;
+        self.auto_stamp = Some(auto_stamp);
         let handle = std::thread::Builder::new()
             .name("cometa-cloud-sync".into())
             .spawn(move || {
@@ -479,6 +534,9 @@ impl CloudPanel {
                         self.account = Some(account.clone());
                         self.quota = Quota::default();
                         self.last_sync = None;
+                        self.auto_stamp = Some(0);
+                        self.auto_pending_since = None;
+                        self.last_auto_check = None;
                         notice = Some((format!("Cuenta vinculada: {}", account.email), true));
                     }
                     Err(e) => {
@@ -524,12 +582,24 @@ impl CloudPanel {
             && settings.cloud_sync_enabled
             && self.account.is_some()
         {
-            // Auto-sync: wait a short debounce after the flights folder changes.
-            let root = cometa_core::cred::flights_dir();
-            let stamp = flights_stamp(&root);
-            if stamp != self.auto_stamp {
-                self.auto_stamp = stamp;
-                self.auto_pending_since = Some(Instant::now());
+            // Auto-sync: probe the flights folder at most every 3 s and wait
+            // a 10 s debounce after changes before uploading.
+            let now = Instant::now();
+            let should_probe = self
+                .last_auto_check
+                .is_none_or(|t| now.duration_since(t) >= Duration::from_secs(3));
+            if should_probe {
+                self.last_auto_check = Some(now);
+                let root = cometa_core::cred::flights_dir();
+                let stamp = flights_stamp(&root);
+                match self.auto_stamp {
+                    None => self.auto_stamp = Some(stamp),
+                    Some(old) if old != stamp => {
+                        self.auto_stamp = Some(stamp);
+                        self.auto_pending_since = Some(now);
+                    }
+                    Some(_) => {}
+                }
             }
             if settings.cloud_auto_sync
                 && self
@@ -740,6 +810,28 @@ mod tests {
 
     fn synced(files: &[SyncFile], path: &str) -> bool {
         files.iter().any(|f| f.path == path)
+    }
+
+    #[test]
+    fn strip_video_fields_removes_unuploaded_video_references() {
+        let mut detail = json!({
+            "id": "flight-video",
+            "videos": [{"kind": "video-clean", "name": "clean.mp4"}],
+            "files_data": [
+                {"kind": "csv", "name": "vuelo.csv", "size": 10},
+                {"kind": "video-clean", "name": "clean.mp4", "size": 20},
+                {"kind": "video-hud", "name": "hud.mp4", "size": 30}
+            ]
+        });
+        strip_video_fields(&mut detail);
+        assert_eq!(detail["videos"].as_array().unwrap().len(), 0);
+        let kinds: Vec<&str> = detail["files_data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|f| f["kind"].as_str())
+            .collect();
+        assert_eq!(kinds, vec!["csv"]);
     }
 
     #[test]
