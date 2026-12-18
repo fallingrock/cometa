@@ -45,8 +45,10 @@ impl WorldFile {
 
     /// Convierte píxel (col, fila) a (x, y) del world file (lon, lat).
     pub fn pixel_to_world(&self, col: f64, row: f64) -> (f64, f64) {
-        let x = self.origin_x + col * self.pixel_size_x + row * self.rot_x;
-        let y = self.origin_y + col * self.rot_y + row * self.pixel_size_y;
+        // World file order: A, D, B, E, C, F → x = A·col + B·row + C,
+        // y = D·col + E·row + F. The parser stores D in rot_x and B in rot_y.
+        let x = self.origin_x + col * self.pixel_size_x + row * self.rot_y;
+        let y = self.origin_y + col * self.rot_x + row * self.pixel_size_y;
         (x, y)
     }
 

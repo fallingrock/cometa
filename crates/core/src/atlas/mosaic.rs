@@ -234,8 +234,11 @@ pub fn plan_corridor(
         max_y = max_y.max(*y);
     }
     // A cell centre within half_width of the route lies in the bbox expanded
-    // by half_width (plus one cell so edge-touching cells are included).
-    let reach = half_width_m.max(cell_span_m) + cell_span_m;
+    // by half_width, converted from ground metres to Web Mercator metres at
+    // the route's highest latitude (the smallest cos(lat) is conservative).
+    let lat_max = points.iter().map(|p| p[0].abs()).fold(0.0_f64, f64::max);
+    let cos_min = lat_max.to_radians().cos().max(0.01);
+    let reach = (half_width_m / cos_min).max(cell_span_m) + cell_span_m;
     let w = min_x - reach;
     let s = min_y - reach;
     let e = max_x + reach;

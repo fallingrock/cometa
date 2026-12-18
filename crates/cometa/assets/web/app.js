@@ -77,6 +77,8 @@ function sessionCard() {
   el.innerHTML = `<b>${esc(name)}</b><span class="low">Sesión emparejada</span> <button class="link-btn" id="logout-btn" type="button">Desconectar</button>`;
   const b = $('#logout-btn'); if (b) b.onclick = async () => { try { await api('/api/logout', { method: 'POST', body: {} }); location.reload(); } catch (e) { toast('No se pudo desconectar'); } };
 }
+function historyWaiting() { return location.hash !== '#/' && location.hash !== '' && location.hash !== '#'; }
+function renderHistoryIfHere() { if (historyWaiting()) return renderHistory(); }
 function renderSources() {
   const el = $('#sources'); if (!el) return;
   const active = state.filter.source;
@@ -85,7 +87,7 @@ function renderSources() {
   $$('.source-row', el).forEach((row) => row.addEventListener('click', () => {
     state.filter.source = state.filter.source === row.dataset.source ? '' : row.dataset.source;
     if (location.hash !== '#/' && location.hash !== '#') { location.hash = '#/'; return; }
-    loadList().then(renderHistory).catch(() => toast('No se pudo filtrar el historial'));
+    loadList().then(renderHistoryIfHere).catch(() => toast('No se pudo filtrar el historial'));
   }));
 }
 function navActive(key) {
@@ -370,7 +372,7 @@ async function renderHistory() {
       <div class="card"><div class="card-head"><h2>Últimas misiones</h2><span class="meta">${state.missions.length} visibles</span></div>${historyTable(state.missions)}</div>
     </div>${right}</div>`;
   applyBars(view);
-  $$('#days-seg button').forEach((b) => b.onclick = () => { state.filter.days = Number(b.dataset.days) || 0; loadList().then(renderHistory).catch(() => toast('No se pudo filtrar')); });
+  $$('#days-seg button').forEach((b) => b.onclick = () => { state.filter.days = Number(b.dataset.days) || 0; loadList().then(renderHistoryIfHere).catch(() => toast('No se pudo filtrar')); });
   const fb = $('#open-filters'); if (fb) fb.onclick = () => openFilterSheet('history');
   $$('[data-mission]', view).forEach((row) => row.onclick = () => { location.hash = '#/vuelo/' + encodeURIComponent(row.dataset.mission); });
   $$('.map-route', view).forEach((el) => el.addEventListener('click', () => { location.hash = '#/vuelo/' + encodeURIComponent(el.dataset.routeMission); }));
@@ -462,10 +464,10 @@ function incidentsHtml(d) {
 }
 function sideMissionHtml(d) {
   const inc = (d.incidents_data || []).length;
-  const peak = Number.isFinite(d.peak_age_ms) ? `<button class="peak-btn" data-peak="${d.peak_age_s || 0}"><span>Edad máxima de telemetría</span><b>${fmtAge(d.peak_age_ms)} · ${clock(d.peak_age_s || 0)}</b></button>` : '';
+  const peak = Number.isFinite(d.peak_age_ms) ? `<button class="peak-btn" data-peak="${esc(Number(d.peak_age_s) || 0)}"><span>Edad máxima de telemetría</span><b>${fmtAge(d.peak_age_ms)} · ${clock(d.peak_age_s || 0)}</b></button>` : '';
   return `<div class="card"><div class="card-head"><h2>Instante seleccionado</h2><span class="meta"><span class="js-time">${clock(state.cursor)}</span> / ${clock(d.duration_s)}</span></div>
     <div class="big-time js-time">${clock(state.cursor)}</div>
-    <div class="low mono tiny">t = ${state.cursor.toFixed(3)} s · muestra ${Math.round((sampleAt(d, state.cursor) || {}).t ?? state.cursor)} de ${d.samples}</div>
+    <div class="low mono tiny">t = ${state.cursor.toFixed(3)} s · muestra ${Math.round((sampleAt(d, state.cursor) || {}).t ?? state.cursor)} de ${esc(Number(d.samples) || 0)}</div>
     <div class="telemetry"><div><span>Altitud</span><b class="js-cur-alt">—</b></div><div><span>Batería</span><b class="js-cur-batt">—</b></div><div><span>Edad telemetría</span><b class="js-cur-age">—</b></div></div>
     <p class="low hint">Mueve el cursor sobre el recorrido o las gráficas. <span class="js-cur-inc"></span></p>
     ${peak}
@@ -517,7 +519,7 @@ async function renderMission() {
     ${cmp ? `<div class="compare-legend"><span><i class="la"></i>${esc(d.title)}</span><span><i class="lb"></i>${esc(cmp.title)}</span></div>` : ''}</div>`;
   const body = `<div class="layout"><div class="stack">${videoCard}${mapCard}${slider}${charts}</div><div class="stack">${sideMissionHtml(d)}</div></div>`;
   const back = `<a class="link-btn back-link" href="#/">← Volver al historial</a>`;
-  view.innerHTML = `${back}<div class="row-head"><div><h1>${esc(d.title)}</h1><p class="sub">${fmtDate(d)} · ${esc(d.source)} · ${esc(Number(d.samples) || 0)} muestras · 1 Hz</p></div></div>${metricsHtml(d)}${body}`;
+  view.innerHTML = `${back}<div class="row-head"><div><h1>${esc(d.title)}</h1><p class="sub">${esc(fmtDate(d))} · ${esc(d.source)} · ${esc(Number(d.samples) || 0)} muestras · 1 Hz</p></div></div>${metricsHtml(d)}${body}`;
   applyBars(view);
   bindMission(d, cmp);
   updateCursorUi();
@@ -543,9 +545,20 @@ function bindMission(d, cmp) {
   });
   const cmpSel = $('#compare-select');
   if (cmpSel) cmpSel.onchange = async () => {
-    state.compareId = cmpSel.value; state.compareDetail = null;
-    if (state.compareId) { try { state.compareDetail = await fetchDetail(state.compareId); } catch (e) { state.compareId = ''; toast('No se pudo cargar la misión'); } }
-    await renderMission();
+    const id = cmpSel.value;
+    state.compareId = id; state.compareDetail = null;
+    if (id) {
+      try {
+        const detail = await fetchDetail(id);
+        if (state.compareId !== id) return;
+        state.compareDetail = detail;
+      } catch (e) {
+        if (state.compareId === id) state.compareId = '';
+        toast('No se pudo cargar la misión');
+        return;
+      }
+    }
+    if (state.compareId === id && location.hash.startsWith('#/vuelo')) await renderMission();
   };
   const video = $('#mission-video');
   if (video) {
@@ -715,7 +728,7 @@ function applyFilterSheet() {
   const target = state.sheet.target;
   closeFilterSheet();
   if (target === 'gallery') renderGallery();
-  else loadList().then(renderHistory).catch(() => toast('No se pudo filtrar'));
+  else loadList().then(renderHistoryIfHere).catch(() => toast('No se pudo filtrar'));
 }
 async function refreshLiveCard() {
   const card = $('#live-card'); if (!card) return;
@@ -783,7 +796,7 @@ function bindChrome() {
       clearTimeout(timer); timer = setTimeout(async () => {
         state.filter.q = search.value;
         if (location.hash !== '#/' && location.hash !== '' && location.hash !== '#') { location.hash = '#/'; return; }
-        try { await loadList(); await renderHistory(); } catch (e) { if (e.message !== 'unauthorized') toast('No se pudo cargar el historial'); }
+        try { await loadList(); await renderHistoryIfHere(); } catch (e) { if (e.message !== 'unauthorized') toast('No se pudo cargar el historial'); }
       }, 220);
     });
   }

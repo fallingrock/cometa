@@ -1479,7 +1479,7 @@ struct State {
     funcctrl_pending: Option<(u8, u16, Instant)>,
     dseq: u16,
     wdseq: u32,
-    sub_ctr: u8,
+    sub_ctr: u32,
     kf_ssfn: u32,
     peer_id: Option<Vec<u8>>,
     peer_hash: Option<u32>,
@@ -2662,9 +2662,12 @@ impl Engine {
 
             if self.vs.synced {
                 // Only update the video status line; keep pilot/landing notices.
-                let video_owned = self.st.status_text.is_empty()
-                    || self.st.status_text == "Vídeo HEVC activo"
-                    || self.st.status_text == "ATERRIZANDO (throttle mínimo)...";
+                let status = self.st.status_text.as_str();
+                let video_owned = status.is_empty()
+                    || status == "Vídeo HEVC activo"
+                    || status == "ATERRIZANDO (throttle mínimo)..."
+                    || status.starts_with("Sin vídeo:")
+                    || status.starts_with("Reconectado; esperando");
                 if video_owned {
                     self.st.status_text = if self.st.landing_active {
                         "ATERRIZANDO (throttle mínimo)...".into()
@@ -3259,6 +3262,14 @@ impl Engine {
             return;
         }
         self.st.takeoff_refusal.clear();
+        // Clear any refusal written by the UI thread so publish stops preserving it.
+        {
+            let mut s = crate::sync::lock(&self.sh.snapshot);
+            let refusal = std::mem::take(&mut s.takeoff_refusal);
+            if !refusal.is_empty() && s.status_text == refusal {
+                s.status_text.clear();
+            }
+        }
         self.st.takeoff_refused = false;
         self.st.fc_ack = None;
         self.st.takeoff_permit = Some(permit);
@@ -4227,8 +4238,15 @@ impl Engine {
     }
 
     fn publish_snapshot(&mut self) {
-        let snap = self.build_snapshot(Instant::now());
-        *crate::sync::lock(&self.sh.snapshot) = snap;
+        let mut snap = self.build_snapshot(Instant::now());
+        let mut shared = crate::sync::lock(&self.sh.snapshot);
+        // A refusal written by the UI thread (queue_takeoff) lives only in the
+        // shared snapshot until the engine sees the next action; keep it visible.
+        if !shared.takeoff_refusal.is_empty() && self.st.takeoff_refusal.is_empty() {
+            snap.takeoff_refusal = shared.takeoff_refusal.clone();
+            snap.status_text = shared.status_text.clone();
+        }
+        *shared = snap;
     }
 }
 

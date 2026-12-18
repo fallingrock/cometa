@@ -260,12 +260,12 @@ impl CometaApp {
             return;
         }
         let Some(d) = &mut self.demo else { return };
-        let Some((task, area)) = d.lesson.pending.take() else {
-            return;
-        };
         if d.reason().is_some() {
             return;
         }
+        let Some((task, area)) = d.lesson.pending.take() else {
+            return;
+        };
         d.lesson = Lesson {
             run: Some(Guide::with_area(task, &d.sim, area)),
             banner: true,
@@ -373,9 +373,7 @@ impl CometaApp {
         }
         let scale = video.width() * 0.5 / (depth * pose.hfov_tan()) as f32;
         let c = video.center() + Vec2::new(dot(cam.r) as f32, -dot(cam.u) as f32) * scale;
-        if !video.contains(c) {
-            return;
-        }
+        let on_screen = video.contains(c);
         let p = ui.painter_at(video);
         let follow = g.task() == Task::Follow;
         let watching = g.task() == Task::Watch;
@@ -418,11 +416,14 @@ impl CometaApp {
         }
         if follow || watching {
             super::walker::draw(ui, video, &pose, g);
-        } else {
+        } else if on_screen {
             for (w, color) in [(4., INK), (2., ICE)] {
                 p.circle_stroke(c, 13., Stroke::new(w, color));
             }
             p.circle_filled(c, 3., ICE);
+        }
+        if !on_screen {
+            return;
         }
         let what = match g.task() {
             Task::Follow => "Piloto virtual",

@@ -336,8 +336,14 @@ impl CometaApp {
     }
 
     pub(super) fn draw_battery(&self, ui: &mut Ui, r: Rect) {
+        let age = self
+            .snapshot
+            .link_health
+            .as_ref()
+            .and_then(|h| h.age_s)
+            .or(self.snapshot.link_age_s);
         let lost =
-            self.snapshot.stage == Stage::Live && self.snapshot.link_age_s.unwrap_or(0.) > 4.;
+            self.snapshot.stage == Stage::Live && age.is_some_and(|a| a.is_finite() && a > 4.);
         let batt = self.snapshot.batt.filter(|_| !lost);
         let soc = batt.map(|b| b.soc);
         let fg = match battery_state(soc) {

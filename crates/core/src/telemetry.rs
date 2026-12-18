@@ -202,7 +202,12 @@ impl TelemetryCsv {
             if new || !path.exists() || path.metadata().map(|m| m.len() == 0).unwrap_or(true) {
                 CsvLayout::Full
             } else {
-                let existing = std::fs::read(&path).unwrap_or_default();
+                // Only the header prefix is needed: do not load a huge CSV in RAM.
+                let mut prefix = [0u8; 512];
+                let n = std::fs::File::open(&path)
+                    .and_then(|mut f| std::io::Read::read(&mut f, &mut prefix))
+                    .unwrap_or(0);
+                let existing = &prefix[..n];
                 if existing.starts_with(CSV_HEADER.as_bytes()) {
                     CsvLayout::Full
                 } else if existing.starts_with(LEGACY_OSD_CLOCK_HEADER.as_bytes()) {

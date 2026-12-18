@@ -1273,7 +1273,7 @@ impl Transaction {
                 })
             }
             Command::Land => None,
-            Command::Arm | Command::Disarm | Command::Takeoff if gate.dry => {
+            Command::Arm | Command::Takeoff if gate.dry => {
                 log.warn("[mavlink] command_blocked reason=safe");
                 None
             }
@@ -2899,9 +2899,10 @@ mod tests {
         let snap = session.snapshot();
         assert!(snap.dry && snap.stage == Stage::Live && snap.osd.is_some());
         assert!(!session.request_takeoff());
-        // Incluso si se saltara la UI, el transmisor debe rechazar la orden.
+        // Incluso si se saltara la UI, el transmisor debe rechazar Arm/Takeoff.
+        // Disarm is deliberately allowed even in SEGURO (safety command).
         session.push(Command::Arm);
-        session.push(Command::Disarm);
+        session.push(Command::Takeoff);
         session.push(Command::Land);
         assert!(snap.authority.is_none());
         let before = seen.heartbeats.load(Ordering::SeqCst);

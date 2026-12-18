@@ -136,6 +136,10 @@ fn draw_rect(img: &mut image::RgbImage, b: (f64, f64, f64, f64), color: [u8; 3])
         return;
     }
     let (xmin, ymin, xmax, ymax) = b;
+    let (wf, hf) = (f64::from(w), f64::from(h));
+    if xmax < 0.0 || ymax < 0.0 || xmin >= wf || ymin >= hf {
+        return;
+    }
     let x1 = (xmin.round() as i64).clamp(0, w as i64 - 1) as u32;
     let x2 = (xmax.round() as i64).clamp(0, w as i64 - 1) as u32;
     let y1 = (ymin.round() as i64).clamp(0, h as i64 - 1) as u32;
@@ -240,13 +244,12 @@ fn draw_text(
         if let Some(outlined) = font.outline_glyph(glyph) {
             let min = outlined.px_bounds().min;
             outlined.draw(|gx, gy, coverage| {
-                blend_pixel(
-                    img,
-                    (min.x + gx as f32) as u32,
-                    (min.y + gy as f32) as u32,
-                    rgb,
-                    coverage,
-                );
+                let px = min.x + gx as f32;
+                let py = min.y + gy as f32;
+                if px < 0.0 || py < 0.0 {
+                    return;
+                }
+                blend_pixel(img, px as u32, py as u32, rgb, coverage);
             });
         }
         pen_x += scaled.h_advance(id);

@@ -430,9 +430,9 @@ pub fn sub08_frame(serial: &[u8]) -> Vec<u8> {
     switch_ack_frame(0x08, 0x0000, &producer, 0)
 }
 
-pub fn sub13_frame(counter: u8) -> Vec<u8> {
+pub fn sub13_frame(counter: u32) -> Vec<u8> {
     let mut tpl = sub13_tpl();
-    tpl[SUB13_CTR_OFFSET] = counter;
+    tpl[SUB13_CTR_OFFSET..SUB13_CTR_OFFSET + 4].copy_from_slice(&counter.to_le_bytes());
     sub_frame(0x13, 0x0074, 0x00, tpl)
 }
 
