@@ -330,6 +330,18 @@ fn client() -> Result<reqwest::Client, String> {
         .map_err(|e| format!("cliente HTTP: {e}"))
 }
 
+/// Large downloads need a per-read timeout, not a total cap: a slow link can
+/// legitimately take longer than 180 s for ~150 MB.
+fn download_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .https_only(true)
+        .user_agent(concat!("cometa/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(std::time::Duration::from_secs(8))
+        .read_timeout(std::time::Duration::from_secs(30))
+        .build()
+        .map_err(|e| format!("cliente HTTP: {e}"))
+}
+
 /// GitHub limita a 60 consultas por hora sin cuenta: ese 403 no es un fallo de Cometa.
 fn http_error(code: u16) -> String {
     match code {
@@ -391,7 +403,7 @@ async fn download(rel: &Release) -> Result<(Vec<u8>, String), String> {
     if !cfg!(windows) || !is_newer(&rel.version, env!("CARGO_PKG_VERSION")) {
         return Err("la instalación requiere una versión posterior para Windows".into());
     }
-    let c = client()?;
+    let c = download_client()?;
     let sha = get_bytes_limit(&c, &rel.sha_url, 1024).await?;
     let sig = get_bytes_limit(&c, &rel.sig_url, 256).await?;
     let want = signed_checksum(&RELEASE_PUBKEY, &rel.version, &sha, &sig)?;

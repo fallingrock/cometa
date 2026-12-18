@@ -69,9 +69,9 @@ pub(super) fn settings(app: &mut CometaApp, ui: &mut Ui) {
                 .color(TXT),
         );
         let scopes = [
-            (WebPanelScope::Local, "Solo este equipo"),
-            (WebPanelScope::Lan, "Red local"),
-            (WebPanelScope::Tailscale, "Tailscale"),
+            (WebPanelScope::Local, crate::i18n::t("Solo este equipo")),
+            (WebPanelScope::Lan, crate::i18n::t("Red local")),
+            (WebPanelScope::Tailscale, crate::i18n::t("Tailscale")),
         ];
         let mut picked = None;
         ui.horizontal_wrapped(|ui| {
@@ -131,18 +131,22 @@ pub(super) fn settings(app: &mut CometaApp, ui: &mut Ui) {
                         .font(mono(FONT_LABEL))
                         .color(GRN),
                 );
-                if widgets::pill_button(ui, "Copiar enlace", Kind::Ghost, true).clicked() {
+                if widgets::pill_button(ui, crate::i18n::t("Copiar enlace"), Kind::Ghost, true)
+                    .clicked()
+                {
                     let ok = crate::clipboard::copy_text(&url);
                     app.toast(
                         if ok {
-                            "Enlace copiado"
+                            crate::i18n::t("Enlace copiado")
                         } else {
-                            "No se pudo copiar el enlace"
+                            crate::i18n::t("No se pudo copiar el enlace")
                         },
                         if ok { Tone::Ok } else { Tone::Warn },
                     );
                 }
-                if widgets::pill_button(ui, "Abrir aquí", Kind::Primary, true).clicked() {
+                if widgets::pill_button(ui, crate::i18n::t("Abrir aquí"), Kind::Primary, true)
+                    .clicked()
+                {
                     open_local_url(&url);
                 }
             });
@@ -202,7 +206,9 @@ pub(super) fn settings(app: &mut CometaApp, ui: &mut Ui) {
                                 .font(medium(FONT_LABEL))
                                 .color(TXT),
                         );
-                        if widgets::pill_button(ui, "Revocar", Kind::Danger, true).clicked() {
+                        if widgets::pill_button(ui, crate::i18n::t("Revocar"), Kind::Danger, true)
+                            .clicked()
+                        {
                             app.web_panel.revoke(&device.id);
                         }
                     });

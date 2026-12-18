@@ -449,7 +449,8 @@ pub fn load_credentials(path: Option<&Path>) -> Option<WifiCredentials> {
     let text = read_private(&target)?;
     let creds: WifiCredentials = serde_json::from_str(&text).ok()?;
     let ssid = creds.ssid.trim().to_string();
-    let psk = creds.passphrase.trim().to_string();
+    // Wi-Fi passphrases may legitimately start or end with a space.
+    let psk = creds.passphrase;
     if ssid.is_empty() || psk.is_empty() {
         return None;
     }
@@ -641,6 +642,13 @@ mod tests {
             assert!(std::fs::read(&p).unwrap().starts_with(PROTECTED));
             assert_eq!(load_credentials(Some(&p)), Some(creds));
         }
+        let spaced = WifiCredentials {
+            ssid: "DJI-NEO-TEST".into(),
+            passphrase: " pass phrase ".into(),
+            mac: String::new(),
+        };
+        save_credentials(&spaced, Some(&p)).unwrap();
+        assert_eq!(load_credentials(Some(&p)), Some(spaced));
         std::fs::write(&p, r#"{"ssid": "", "passphrase": "x"}"#).unwrap();
         assert!(load_credentials(Some(&p)).is_none());
         std::fs::remove_dir_all(&d).ok();

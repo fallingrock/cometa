@@ -72,8 +72,9 @@ fn json_path(m: &Mission, root: &Path) -> PathBuf {
     root.join("missions").join(format!("{}.json", m.id))
 }
 
-fn entry(path: &Path, kind: &str, name: &str) -> Option<Value> {
-    let meta = path.symlink_metadata().ok()?;
+fn entry(root: &Path, path: &Path, kind: &str, name: &str) -> Option<Value> {
+    let path = within(root, path)?;
+    let meta = path.metadata().ok()?;
     if !meta.is_file() {
         return None;
     }
@@ -87,7 +88,7 @@ fn entry(path: &Path, kind: &str, name: &str) -> Option<Value> {
 pub(crate) fn files(m: &Mission, root: &Path) -> Vec<Value> {
     let mut out = Vec::new();
     if safe_id(&m.id) {
-        if let Some(v) = entry(&json_path(m, root), "json", &format!("{}.json", m.id)) {
+        if let Some(v) = entry(root, &json_path(m, root), "json", &format!("{}.json", m.id)) {
             out.push(v);
         }
     }
@@ -97,27 +98,27 @@ pub(crate) fn files(m: &Mission, root: &Path) -> Vec<Value> {
                 .file_name()
                 .and_then(|n| n.to_str())
                 .unwrap_or("flight.csv");
-            if let Some(v) = entry(csv, "csv", name) {
+            if let Some(v) = entry(root, csv, "csv", name) {
                 out.push(v);
             }
         }
     }
     let (pdf, geo) = report_paths(m, root);
-    if let Some(v) = entry(&pdf, "pdf", "report.pdf") {
+    if let Some(v) = entry(root, &pdf, "pdf", "report.pdf") {
         out.push(v);
     }
-    if let Some(v) = entry(&geo, "geojson", "track.geojson") {
+    if let Some(v) = entry(root, &geo, "geojson", "track.geojson") {
         out.push(v);
     }
-    for (kind, label, track) in video_tracks(m) {
-        if let Some(v) = entry(track, kind, label) {
+    for (kind, label, track) in video_tracks(m, root) {
+        if let Some(v) = entry(root, track, kind, label) {
             out.push(v);
         }
     }
     out
 }
 
-fn video_tracks(m: &Mission) -> Vec<(&'static str, &'static str, &Path)> {
+fn video_tracks<'a>(m: &'a Mission, root: &Path) -> Vec<(&'static str, &'static str, &'a Path)> {
     let mut out = Vec::new();
     for clip in &m.videos {
         if out.iter().any(|(k, _, _)| *k == "video-clean")
@@ -126,12 +127,16 @@ fn video_tracks(m: &Mission) -> Vec<(&'static str, &'static str, &Path)> {
             break;
         }
         if let Some(t) = &clip.clean {
-            if !out.iter().any(|(k, _, _)| *k == "video-clean") {
+            if !out.iter().any(|(k, _, _)| *k == "video-clean")
+                && within(root, t.path.as_path()).is_some()
+            {
                 out.push(("video-clean", "clean.mp4", t.path.as_path()));
             }
         }
         if let Some(t) = &clip.hud {
-            if !out.iter().any(|(k, _, _)| *k == "video-hud") {
+            if !out.iter().any(|(k, _, _)| *k == "video-hud")
+                && within(root, t.path.as_path()).is_some()
+            {
                 out.push(("video-hud", "hud.mp4", t.path.as_path()));
             }
         }
@@ -246,7 +251,7 @@ pub(crate) fn detail(mut m: Mission, root: &Path) -> Value {
         obj.insert("incidents_data".into(), json!(incidents(&m)));
         obj.insert(
             "videos".into(),
-            json!(video_tracks(&m)
+            json!(video_tracks(&m, root)
                 .into_iter()
                 .map(|(kind, name, _)| json!({"kind": kind, "name": name}))
                 .collect::<Vec<_>>()),
@@ -302,7 +307,7 @@ pub(crate) fn resolve_file(root: &Path, m: &mut Mission, kind: &str) -> Option<F
         ),
         "video-clean" | "video-hud" => {
             m.attach(root);
-            let tracks = video_tracks(m);
+            let tracks = video_tracks(m, root);
             let (_, label, path) = tracks.into_iter().find(|(k, _, _)| *k == kind)?;
             (path.to_path_buf(), label.to_string(), "video/mp4", true)
         }
@@ -564,7 +569,7 @@ pub(crate) fn media(root: &Path) -> Value {
     }
 
     for m in &missions {
-        let tracks = video_tracks(m);
+        let tracks = video_tracks(m, root);
         if tracks.is_empty() {
             continue;
         }
@@ -579,11 +584,10 @@ pub(crate) fn media(root: &Path) -> Value {
         let mut variants: Vec<Value> = Vec::new();
         let mut total_size = 0u64;
         for (kind, name, path) in &tracks {
-            let Some(file_meta) = path
-                .symlink_metadata()
-                .ok()
-                .filter(|v| v.is_file() && !v.file_type().is_symlink())
-            else {
+            let Some(contained) = within(root, path) else {
+                continue;
+            };
+            let Some(file_meta) = contained.metadata().ok().filter(|v| v.is_file()) else {
                 continue;
             };
             total_size += file_meta.len();

@@ -339,17 +339,18 @@ impl Settings {
     /// Copia los campos de vuelo del perfil sobre estos ajustes (el resto no se toca).
     pub fn apply_flight_profile(&mut self, p: &FlightProfile) {
         let f = p.fields;
-        self.gain = f.gain;
-        self.expo = f.expo;
-        self.deadzone = f.deadzone;
-        self.batt_land_soc = f.batt_land_soc;
-        self.geofence_alt_m = f.geofence_alt_m;
-        self.geofence_dist_m = f.geofence_dist_m;
+        // Same clamps as Settings::load: perfiles.json is also user-editable.
+        self.gain = clamp(f.gain, 0.1, 1.0);
+        self.expo = clamp(f.expo, 0.0, 0.6);
+        self.deadzone = clamp(f.deadzone, 0.03, 0.25);
+        self.batt_land_soc = clamp(f.batt_land_soc as f64, 5.0, 40.0) as u8;
+        self.geofence_alt_m = clamp(f.geofence_alt_m, 10.0, 120.0);
+        self.geofence_dist_m = clamp(f.geofence_dist_m, 10.0, 200.0);
         self.geofence_land = f.geofence_land;
-        self.gps_takeoff_min = f.gps_takeoff_min;
-        self.gps_stable_s = f.gps_stable_s;
+        self.gps_takeoff_min = clamp(f.gps_takeoff_min as f64, 0.0, 20.0) as u8;
+        self.gps_stable_s = clamp(f.gps_stable_s, 0.0, 120.0);
         self.detect = f.detect;
-        self.detect_conf = f.detect_conf;
+        self.detect_conf = clamp(f.detect_conf, 0.05, 0.95);
     }
 
     /// Línea del registro de arranque: cómo se ve y cómo responde, sin datos privados.
@@ -752,18 +753,30 @@ pub fn save_custom_profile(
     // Si el fichero existe pero no se puede leer entero, ABORTAR: antes se
     // reescribía solo con el perfil nuevo y borraba todos los personalizados.
     let mut custom: Vec<FlightProfile> = match std::fs::read_to_string(&path) {
-        Ok(raw) => serde_json::from_str::<Vec<FlightProfile>>(&raw).unwrap_or_else(|e| {
-            // Entrada inválida (p. ej. perfil viejo sin campos nuevos): se
-            // descarta SOLO esa, no el fichero entero.
-            let salvados: Vec<FlightProfile> = serde_json::from_str::<Vec<serde_json::Value>>(&raw)
-                .unwrap_or_default()
-                .into_iter()
-                .filter_map(|v| serde_json::from_value(v).ok())
-                .collect();
-            let _ = e;
-            salvados
-        }),
-        Err(_) => Vec::new(),
+        Ok(raw) => match serde_json::from_str::<Vec<FlightProfile>>(&raw) {
+            Ok(list) => list,
+            Err(_) => {
+                // Entrada inválida (p. ej. perfil viejo sin campos nuevos): se
+                // descarta SOLO esa, no el fichero entero; un fichero corrupto
+                // se deja intacto en vez de reescribirlo vacío.
+                let values: Vec<serde_json::Value> = serde_json::from_str(&raw).map_err(|_| {
+                    std::io::Error::new(std::io::ErrorKind::InvalidData, "perfiles.json corrupto")
+                })?;
+                let salvados: Vec<FlightProfile> = values
+                    .into_iter()
+                    .filter_map(|v| serde_json::from_value(v).ok())
+                    .collect();
+                if salvados.is_empty() && !raw.trim().is_empty() && raw.trim() != "[]" {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        "perfiles.json sin perfiles legibles",
+                    ));
+                }
+                salvados
+            }
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(e),
     };
     custom.retain(|p| p.name != name);
     let mut profile = settings.flight_profile();
@@ -897,6 +910,39 @@ mod tests {
             (60.0, 60.0, true)
         );
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn flight_profiles_clamp_and_corrupt_files_are_preserved() {
+        let dir = tempfile::tempdir().unwrap();
+        let sp = dir.path().join("settings.json");
+        let extreme = Settings {
+            gain: 99.0,
+            expo: -1.0,
+            deadzone: f64::NAN,
+            batt_land_soc: 255,
+            geofence_alt_m: 999.0,
+            geofence_dist_m: 1.0,
+            gps_takeoff_min: 99,
+            gps_stable_s: f64::INFINITY,
+            detect_conf: 9.0,
+            ..Default::default()
+        };
+        let mut target = Settings::default();
+        target.apply_flight_profile(&extreme.flight_profile());
+        assert_eq!(target.gain, 1.0);
+        assert_eq!(target.expo, 0.0);
+        assert_eq!(target.deadzone, 0.03);
+        assert_eq!(target.batt_land_soc, 40);
+        assert_eq!(target.geofence_alt_m, 120.0);
+        assert_eq!(target.geofence_dist_m, 10.0);
+        assert_eq!(target.gps_takeoff_min, 20);
+        assert_eq!(target.gps_stable_s, 120.0);
+        assert_eq!(target.detect_conf, 0.95);
+        let path = dir.path().join("perfiles.json");
+        std::fs::write(&path, "{not json").unwrap();
+        assert!(save_custom_profile(&Settings::default(), &sp, "x").is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{not json");
     }
 
     #[test]

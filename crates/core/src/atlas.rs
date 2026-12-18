@@ -404,10 +404,10 @@ async fn download(
     }
     Ok(bytes)
 }
-/// Uniform near-white responses are the coverage placeholder, not imagery.
+/// Near-white responses are the coverage placeholder, not imagery. A JPEG
+/// placeholder is not perfectly uniform because of compression noise.
 fn blank(rgb: &image::RgbImage) -> bool {
-    let first = rgb.get_pixel(0, 0);
-    first.0.iter().all(|&c| c >= 245) && rgb.pixels().all(|px| px == first)
+    rgb.pixels().all(|px| px.0.iter().all(|&c| c >= 245))
 }
 pub fn decode_with(bytes: &[u8], expected_px: u32) -> Result<image::RgbImage, String> {
     let reader = image::ImageReader::new(std::io::Cursor::new(bytes))
@@ -708,6 +708,10 @@ mod tests {
             8,
             image::Rgb([10, 60, 120])
         )));
+        // JPEG placeholder noise is not perfectly uniform but still near-white.
+        let mut noisy = image::RgbImage::from_pixel(8, 8, image::Rgb([252, 253, 250]));
+        noisy.put_pixel(0, 0, image::Rgb([255, 255, 255]));
+        assert!(blank(&noisy));
     }
     #[test]
     fn list_accepts_legacy_and_new_json() {
