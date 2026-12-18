@@ -1,6 +1,18 @@
 # Changelog
 
-Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.9.0.
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.9.1.
+
+## [1.9.1] — 2026-12-18
+
+### ELRS Micro TX over USB and Cometa OS
+
+- **ELRS Direct USB control.** The app drives the BetaFPV 2.4 GHz 1 W Micro TX through its CP2102 USB-serial bridge: default 921 600 baud, 10 s wait for the module's first frame (opening the port resets it; the first sync arrives after ~4 s), module frames keep the session open without counting as aircraft telemetry, SEGURO leaves every AUX channel low (ANGLE on the Meteor75; turtle and beeper off) and status texts tell apart "module connected, no receiver" from "link up, no FC telemetry". Bench-verified with the Meteor75 Pro P1; binding the receiver and `feature TELEMETRY` on the flight controller are still required.
+- **Cometa OS panel and public site.** Shared local and cloud panel with a pure black canvas, Flare orange and warm white, Big Shoulders Display, the Account and cloud view, the flight story timeline, type-ELIMINAR delete confirmation, local SVG icons and reduced-motion animation; `cometapp.org` and `/es/` rebuilt with the same theme.
+
+### Control ELRS por USB y Cometa OS
+
+- **Control ELRS por USB directo.** La app conduce el módulo BetaFPV Micro TX 1 W por su puente USB-serie CP2102: 921 600 baudios por defecto, 10 s de espera a la primera trama del módulo (abrir el puerto lo reinicia y la primera trama tarda ~4 s), las tramas propias del módulo mantienen la sesión abierta sin contar como telemetría del dron, SEGURO deja todos los auxiliares abajo (ANGLE en el Meteor75; tortuga y beeper apagados) y los mensajes distinguen «módulo conectado, sin enlace con el receptor» de «sin telemetría del dron». Verificado en banco con el Meteor75 Pro P1; faltan el enlace del receptor y `feature TELEMETRY` en la controladora.
+- **Panel y web Cometa OS.** Panel compartido local y nube con fondo negro puro, naranja Flare y blanco cálido, tipografía Big Shoulders Display, vista Cuenta y nube, historia del vuelo en línea temporal, confirmación de borrado escribiendo `ELIMINAR`, iconos SVG locales y animaciones con movimiento reducido; `cometapp.org` y `/es/` reconstruidas con el mismo tema.
 
 ## [1.9.0] — 2026-12-18
 
