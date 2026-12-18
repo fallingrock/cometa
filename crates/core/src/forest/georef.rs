@@ -94,8 +94,10 @@ pub fn find_world_file(image_path: &Path) -> Option<PathBuf> {
     let stem = image_path.file_stem()?.to_string_lossy();
     for entry in std::fs::read_dir(parent).ok()?.flatten() {
         let path = entry.path();
-        let name = path.file_name()?.to_string_lossy();
-        if !name.starts_with(stem.as_ref()) {
+        let Some(candidate_stem) = path.file_stem().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        if !candidate_stem.eq_ignore_ascii_case(stem.as_ref()) {
             continue;
         }
         if let Some(ext) = path.extension() {
@@ -109,6 +111,7 @@ pub fn find_world_file(image_path: &Path) -> Option<PathBuf> {
 }
 
 /// `true`/`false` si hay .prj; `None` si no se puede comprobar.
+/// Un `.prj` proyectado (PROJCS/UTM) no es WGS84 aunque su WKT mencione WGS 84.
 pub fn crs_is_wgs84(image_path: &Path) -> Option<bool> {
     let prj = image_path.with_extension("prj");
     if !prj.exists() {
@@ -117,7 +120,10 @@ pub fn crs_is_wgs84(image_path: &Path) -> Option<bool> {
     let text = std::fs::read_to_string(prj)
         .unwrap_or_default()
         .to_uppercase();
-    Some(text.contains("WGS 84") || text.contains("4326"))
+    let projected = text.contains("PROJCS") || text.contains("UTM");
+    Some(
+        !projected && (text.contains("GEOGCS") || text.contains("WGS 84") || text.contains("4326")),
+    )
 }
 
 /// Sistema de coordenadas de un world file.
@@ -247,9 +253,20 @@ mod tests {
 
         let image = dir.join("zona-a-color.png");
         std::fs::write(&image, b"png").unwrap();
-        assert_eq!(find_world_file(&image), Some(pgw));
+        assert_eq!(find_world_file(&image), Some(pgw.clone()));
+        // A sibling with only a shared prefix must not be used as world file.
+        let only_prefixed = dir.join("zona-a-color2.png");
+        std::fs::write(&only_prefixed, b"png").unwrap();
+        assert_eq!(find_world_file(&only_prefixed), None);
         std::fs::write(dir.join("zona-a-color.prj"), b"GEOGCS[\"WGS 84\"]").unwrap();
         assert_eq!(crs_is_wgs84(&image), Some(true));
+        // A projected UTM WKT mentions WGS 84 but is not geographic degrees.
+        std::fs::write(
+            dir.join("zona-a-color.prj"),
+            b"PROJCS[\"WGS 84 / UTM zone 30N\",GEOGCS[\"WGS 84\"]]",
+        )
+        .unwrap();
+        assert_eq!(crs_is_wgs84(&image), Some(false));
         std::fs::remove_dir_all(&dir).ok();
     }
 
