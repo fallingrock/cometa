@@ -20,6 +20,7 @@ for (const file of ["index.html", "app.css", "app.js"]) {
 for (const file of ["Inter-Regular.ttf", "Inter-SemiBold.ttf", "GeistMono-Regular.ttf", "BigShouldersDisplay.woff2"]) {
   cpSync(join(fonts, file), join(out, "fonts", file));
 }
+cpSync(join(repo, "crates", "cometa", "assets", "icon.png"), join(out, "icon.png"));
 if (existsSync(extra)) {
   cpSync(extra, out, { recursive: true });
 }
