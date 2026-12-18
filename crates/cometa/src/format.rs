@@ -401,6 +401,17 @@ pub fn warning_message(snap: Option<&Snapshot>, batt_land_soc: u8) -> (String, T
             true,
         );
     }
+    if flying {
+        if let Some(timeout) = s.descent_timeout_age_s {
+            if timeout < 10.0 {
+                return (
+                    "DESCENSO SIN TERMINAR — motores en marcha: baja con el stick".into(),
+                    Tone::Warn,
+                    false,
+                );
+            }
+        }
+    }
     if s.landing_active {
         if s.awaiting_neutral {
             return (
@@ -423,17 +434,6 @@ pub fn warning_message(snap: Option<&Snapshot>, batt_land_soc: u8) -> (String, T
         }
         if mode == "GoHome" && !asked {
             return ("DRON VOLVIENDO A CASA".into(), Tone::Warn, false);
-        }
-    }
-    if flying {
-        if let Some(timeout) = s.descent_timeout_age_s {
-            if timeout < 10.0 {
-                return (
-                    "DESCENSO SIN TERMINAR — motores en marcha: baja con el stick".into(),
-                    Tone::Warn,
-                    false,
-                );
-            }
         }
     }
     if s.awaiting_neutral && !s.dry {
@@ -711,10 +711,11 @@ pub fn preflight_block_with_options(
     let osd = snap.osd.as_ref()?;
     let need = settings.gps_takeoff_min;
     let stable_s = settings.gps_stable_s.ceil() as u32;
-    if let Some(b) = &snap.batt {
-        if b.soc <= settings.batt_land_soc {
-            return Some(format!("Batería {}% demasiado baja para despegar", b.soc));
-        }
+    let Some(b) = &snap.batt else {
+        return Some("Batería desconocida".into());
+    };
+    if b.soc <= settings.batt_land_soc {
+        return Some(format!("Batería {}% demasiado baja para despegar", b.soc));
     }
     if snap.video_recovering {
         return Some("Recuperando vídeo · Espera una imagen estable".into());
@@ -827,7 +828,7 @@ impl MavlinkHold {
             Self::UnvalidatedProfile => "sin validar",
             Self::NoVehicle => "sin vehículo",
             Self::NoStickCapability => "sin sticks",
-            Self::NoCommandCapability => "sin sticks",
+            Self::NoCommandCapability => "sin despegue",
         }
     }
 
