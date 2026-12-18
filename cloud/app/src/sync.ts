@@ -22,7 +22,7 @@ export function isSafeSyncPath(path: string): boolean {
 }
 
 export function contentTypeFor(path: string): string {
-  if (path.endsWith(".json") || path === "index.json" || path === "media.json") return "application/json; charset=utf-8";
+  if (path.endsWith(".json") || path.endsWith("/json") || path === "index.json" || path === "media.json") return "application/json; charset=utf-8";
   if (path.startsWith("api/media/photo/") || path.startsWith("api/media/sighting/")) return "image/png";
   if (path.endsWith(".png")) return "image/png";
   if (path.endsWith("/csv")) return "text/csv; charset=utf-8";
