@@ -74,7 +74,17 @@ impl MosaicPlan {
 
 fn is_cached(sheet: &Sheet, dir: &Path) -> bool {
     let base = sheet.base(dir);
-    base.with_extension("map").is_file() && base.with_extension("json").is_file()
+    let map = base.with_extension("map");
+    let json = base.with_extension("json");
+    let map_ok =
+        std::fs::metadata(&map).is_ok_and(|m| m.is_file() && m.len() > 0 && m.len() <= super::MAX);
+    let json_ok = std::fs::metadata(&json)
+        .is_ok_and(|m| m.is_file() && m.len() > 0 && m.len() <= 64_000)
+        && std::fs::read(&json)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+            .is_some();
+    map_ok && json_ok
 }
 
 fn validate(cell_span_m: f64, width_px: u32) -> Result<(), String> {

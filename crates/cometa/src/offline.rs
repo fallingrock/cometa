@@ -38,6 +38,7 @@ pub struct Offline {
     delete: Option<std::path::PathBuf>,
     status: String,
     error: String,
+    seen_maps: u64,
 }
 
 pub fn spain() -> Area {
@@ -129,17 +130,16 @@ impl Offline {
             delete: None,
             status: String::new(),
             error: String::new(),
+            seen_maps: u64::MAX,
         }
     }
     /// Relées los packs solo cuando cambie la revisión de mapas (bump en cada
     /// descarga/borrado). Evita escanear el disco en cada repintado.
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn refresh_packs(&mut self, dir: &Path, revisions: &RevisionBus) {
-        static SEEN: std::sync::Mutex<u64> = std::sync::Mutex::new(0);
         let gen = revisions.maps();
-        let mut seen = crate::widgets::lock(&SEEN);
-        if gen != *seen {
-            *seen = gen;
+        if gen != self.seen_maps {
+            self.seen_maps = gen;
             self.packs = packs::list(dir);
         }
     }
@@ -315,6 +315,7 @@ impl Offline {
             match result {
                 Ok(_) => {
                     self.reset(dir);
+                    crate::minimap::revisions().bump_maps();
                     self.status = "Mapa guardado sin conexión".into();
                 }
                 Err(e) => self.error = e,
@@ -488,6 +489,7 @@ impl Offline {
             match pack.remove(dir) {
                 Ok(()) => {
                     self.reset(dir);
+                    crate::minimap::revisions().bump_maps();
                     self.status.clear();
                 }
                 Err(e) => self.error = e,

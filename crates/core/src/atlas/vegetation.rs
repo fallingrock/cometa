@@ -111,8 +111,14 @@ pub fn analyze(sheet: Sheet, root: &Path) -> Result<VegetationMap, String> {
     tmp.into_temp_path()
         .persist(&png)
         .map_err(|e| e.to_string())?;
+    let cleanup = |png: &Path| {
+        let _ = std::fs::remove_file(png);
+        for ext in ["pgw", "jgw", "prj", "json"] {
+            let _ = std::fs::remove_file(png.with_extension(ext));
+        }
+    };
     if let Err(e) = super::write_world_sidecars(&png, &sheet) {
-        let _ = std::fs::remove_file(&png);
+        cleanup(&png);
         return Err(e);
     }
     let metadata = serde_json::json!({
@@ -125,7 +131,7 @@ pub fn analyze(sheet: Sheet, root: &Path) -> Result<VegetationMap, String> {
     if let Err(e) =
         crate::cred::atomic_write_text(&png.with_extension("json"), &metadata.to_string())
     {
-        let _ = std::fs::remove_file(&png);
+        cleanup(&png);
         return Err(e.to_string());
     }
     Ok(VegetationMap {

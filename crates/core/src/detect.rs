@@ -461,6 +461,11 @@ pub trait Detector: Send + Sync {
     fn reason(&self) -> String;
     fn provider(&self) -> String;
     fn detect(&self, data: &[u8], w: u32, h: u32, conf: f64) -> Result<Vec<Box>, String>;
+    /// Whether a failed load may be retried now. Detectors without backoff
+    /// simply return true.
+    fn retry_due(&self) -> bool {
+        true
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -520,6 +525,8 @@ pub struct OnnxDetector {
     loaded: AtomicBool,
     sess: Mutex<Option<ort::session::Session>>,
     load_lock: Mutex<()>,
+    /// When the last load failed, the next time a reload may be attempted.
+    retry_at: Mutex<Option<std::time::Instant>>,
 }
 
 impl OnnxDetector {
@@ -551,6 +558,7 @@ impl OnnxDetector {
             loaded: AtomicBool::new(false),
             sess: Mutex::new(None),
             load_lock: Mutex::new(()),
+            retry_at: Mutex::new(None),
         }
     }
 
@@ -570,6 +578,7 @@ impl OnnxDetector {
             loaded: AtomicBool::new(false),
             sess: Mutex::new(None),
             load_lock: Mutex::new(()),
+            retry_at: Mutex::new(None),
         }
     }
 
@@ -828,6 +837,7 @@ impl Detector for OnnxDetector {
         match self.do_load() {
             Ok(()) => {
                 *crate::sync::lock(&self.reason) = String::new();
+                *crate::sync::lock(&self.retry_at) = None;
                 crate::logbuf::info(
                     "detect",
                     &format!(
@@ -849,9 +859,17 @@ impl Detector for OnnxDetector {
                     ),
                 );
                 *crate::sync::lock(&self.reason) = e;
+                // Retry a failed load after a short pause instead of giving up
+                // until the app restarts (a transient GPU reset is recoverable).
+                *crate::sync::lock(&self.retry_at) =
+                    Some(std::time::Instant::now() + std::time::Duration::from_secs(5));
                 false
             }
         }
+    }
+
+    fn retry_due(&self) -> bool {
+        crate::sync::lock(&self.retry_at).is_none_or(|t| std::time::Instant::now() >= t)
     }
 
     fn reason(&self) -> String {
@@ -1242,7 +1260,7 @@ impl DetectionWorker {
         let mut boxes = Vec::new();
         let mut ran = false;
         for det in modelos.iter() {
-            if !det.reason().is_empty() {
+            if !det.reason().is_empty() && !det.retry_due() {
                 continue;
             }
             // Idempotent when healthy; reopens the session after a failed Run.
