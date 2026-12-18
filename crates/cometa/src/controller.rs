@@ -107,6 +107,7 @@ impl SessionEdits {
                 inversions(v),
                 v.mode,
                 v.deadzone.to_bits(),
+                v.hover_throttle.to_bits(),
             )
         };
         Self {
@@ -141,7 +142,13 @@ impl SessionEdits {
             session.set_allow_no_gps_flight(s.allow_no_gps_flight);
         }
         if self.profile {
-            session.set_control_profile(s.expo, inversions(s), s.mode, s.deadzone);
+            session.set_control_profile(
+                s.expo,
+                inversions(s),
+                s.mode,
+                s.deadzone,
+                s.hover_throttle,
+            );
         }
         if self.input_source {
             session.set_input_source(s.input_source);

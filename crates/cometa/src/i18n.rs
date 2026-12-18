@@ -250,6 +250,13 @@ fn translate(source: &str, lang: usize) -> std::borrow::Cow<'_, str> {
             return pieces.join(sep).into();
         }
     }
+    // "<technical prefix>: <known reason>" (capture profile, port): the prefix
+    // stays verbatim, the reason is a UI key.
+    if let Some((head, reason)) = source.rsplit_once(": ") {
+        if let Some(row) = data.strings.get(reason) {
+            return format!("{head}: {}", row[lang]).into();
+        }
+    }
     source.into()
 }
 
@@ -385,6 +392,16 @@ mod tests {
             translate("Perfil «Vuelo» guardado", 1),
             "Profile “Vuelo” saved"
         );
+        // Capture errors: "<format> · <profile>: <reason>" keeps the technical
+        // profile and translates only the known reason.
+        assert_eq!(
+            translate(
+                "dshow · 1280x720@30 mjpeg: capturadora en uso por otra aplicación",
+                1
+            ),
+            "dshow · 1280x720@30 mjpeg: capture device in use by another application"
+        );
+        assert_eq!(translate("auto: algo sin fila", 1), "auto: algo sin fila");
     }
 
     #[test]

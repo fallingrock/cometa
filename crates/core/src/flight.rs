@@ -91,6 +91,19 @@ pub fn apply_deadzone(value: f64, deadzone: f64) -> f64 {
     sign * (v.abs() - deadzone) / (1.0 - deadzone)
 }
 
+/// Gas for a spring-centred stick, as an axis in [-1, 1]: fully down = 0 %,
+/// released (centre) = `hover`, fully up = 100 %. Linear on each half.
+pub fn hover_throttle(stick: f64, hover: f64) -> f64 {
+    let v = stick.clamp(-1.0, 1.0);
+    let h = hover.clamp(0.0, 1.0);
+    let gas = if v <= 0.0 {
+        h * (1.0 + v)
+    } else {
+        h + (1.0 - h) * v
+    };
+    2.0 * gas - 1.0
+}
+
 /// Eje normalizado [-1, +1] -> canal DJI de 11 bits [364..1684].
 pub fn axis(x: f64) -> u16 {
     let x = x.clamp(-1.0, 1.0);
@@ -1037,6 +1050,24 @@ pub fn duml_dump(cmd_set: u8, cmd_id: u8, payload: &[u8], serial: Option<&[u8]>)
 mod tests {
     use super::*;
     use crate::duml::parse_frames;
+
+    #[test]
+    fn released_spring_stick_commands_hover_gas_not_half() {
+        let gas = |stick, hover| (hover_throttle(stick, hover) + 1.0) / 2.0;
+        for h in [0.15, 0.35, 0.7] {
+            assert!(gas(-1.0, h).abs() < 1e-9, "abajo = 0 %");
+            assert!((gas(0.0, h) - h).abs() < 1e-9, "suelto = flotar");
+            assert!((gas(1.0, h) - 1.0).abs() < 1e-9, "arriba = 100 %");
+            let mut last = -1.0;
+            for i in -100..=100 {
+                let v = hover_throttle(f64::from(i) / 100.0, h);
+                assert!(v >= last, "monótono");
+                last = v;
+            }
+        }
+        // 50 % de flotar = el mapeo lineal de siempre.
+        assert!((hover_throttle(0.3, 0.5) - 0.3).abs() < 1e-9);
+    }
 
     #[test]
     fn device_hash_public_vectors() {

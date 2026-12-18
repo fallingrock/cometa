@@ -7,6 +7,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::detect::{DetectMode, FaunaModel};
 
+/// Gas al soltar un stick con muelle (ELRS/Betaflight). 35 % es lo que flota
+/// un Meteor75 en Angle; el rango cubre whoops pesados y quads ligeros.
+pub const HOVER_THROTTLE_DEFAULT: f64 = 0.35;
+pub const HOVER_THROTTLE_MIN: f64 = 0.15;
+pub const HOVER_THROTTLE_MAX: f64 = 0.70;
+
 /// Un perfil de vuelo: nombre + los campos de vuelo que rellena al aplicarse.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FlightProfile {
@@ -57,6 +63,9 @@ pub struct Settings {
     pub input_source: InputSource,
     pub fast_render: bool,
     pub deadzone: f64,
+    /// Gas que manda un stick de gas con muelle al soltarlo (0..1), solo en
+    /// ELRS y Betaflight: abajo del todo = 0 %, suelto = esto, arriba = 100 %.
+    pub hover_throttle: f64,
     pub video_fill: bool,
     pub hud: bool,
     /// Buscar versión nueva en GitHub al arrancar (manda la IP a GitHub).
@@ -284,6 +293,7 @@ impl Default for Settings {
             input_source: InputSource::default(),
             fast_render: false,
             deadzone: 0.08,
+            hover_throttle: HOVER_THROTTLE_DEFAULT,
             video_fill: false,
             hud: true,
             check_updates: true,
@@ -398,7 +408,7 @@ impl Settings {
             self.llm_model.as_str()
         };
         format!(
-            "input={} fast_render={} video_fill={} hud={} detect={} detect_conf={:.2} fauna_model={} llm_provider={llm_provider} llm_model={llm_model} gain={}% expo={}% deadzone={}% mode={} inverted={}",
+            "input={} fast_render={} video_fill={} hud={} detect={} detect_conf={:.2} fauna_model={} llm_provider={llm_provider} llm_model={llm_model} gain={}% expo={}% deadzone={}% hover={}% mode={} inverted={}",
             self.input_source.code(),
             self.fast_render,
             self.video_fill,
@@ -409,6 +419,7 @@ impl Settings {
             (self.gain * 100.0).round() as i64,
             (self.expo * 100.0).round() as i64,
             (self.deadzone * 100.0).round() as i64,
+            (self.hover_throttle * 100.0).round() as i64,
             self.mode,
             if inverted.is_empty() { "none".to_string() } else { inverted.join(",") },
         )
@@ -539,6 +550,11 @@ impl Settings {
         data.geofence_alt_m = clamp(getf("geofence_alt_m", 60.0), 10.0, 120.0);
         data.geofence_dist_m = clamp(getf("geofence_dist_m", 60.0), 10.0, 200.0);
         data.deadzone = clamp(getf("deadzone", 0.08), 0.03, 0.25);
+        data.hover_throttle = clamp(
+            getf("hover_throttle", HOVER_THROTTLE_DEFAULT),
+            HOVER_THROTTLE_MIN,
+            HOVER_THROTTLE_MAX,
+        );
         data.detect = getb("detect", false);
         data.detect_conf = clamp(getf("detect_conf", 0.25), 0.05, 0.95);
         data.detect_sound = getb("detect_sound", true);
@@ -1024,11 +1040,19 @@ mod tests {
         assert_eq!(s2.gain, 0.8);
         assert!(s2.invert_yaw);
         // JSON corrupto o tipos erróneos caen a defaults sin pánico.
-        std::fs::write(&p, r#"{"gain": "fast", "mode": 99, "deadzone": -5}"#).unwrap();
+        std::fs::write(
+            &p,
+            r#"{"gain": "fast", "mode": 99, "deadzone": -5, "hover_throttle": 5}"#,
+        )
+        .unwrap();
         let s3 = Settings::load(&p);
         assert_eq!(s3.gain, 0.6);
         assert_eq!(s3.mode, 2);
         assert_eq!(s3.deadzone, 0.03);
+        assert_eq!(s3.hover_throttle, HOVER_THROTTLE_MAX);
+        // Un settings.json de antes del ajuste flota al 35 %, no al 50 %.
+        std::fs::write(&p, r#"{"gain": 0.8}"#).unwrap();
+        assert_eq!(Settings::load(&p).hover_throttle, HOVER_THROTTLE_DEFAULT);
         std::fs::remove_dir_all(&dir).ok();
     }
 

@@ -424,6 +424,9 @@ pub struct CometaApp {
     pip_tex: Option<egui::TextureHandle>,
     pipeline: pipeline_bench::Monitor,
     pub dry: bool,
+    /// ELRS: driver frames counted at the last SEGURO/ARMADO request. The UI
+    /// follows the driver's own `dry` only once frames built after it went out.
+    elrs_sync_tx: u64,
     pub gimbal_target: f64,
     gimbal_dragging: bool,
     pub confirm: Option<Confirm>,
@@ -781,6 +784,7 @@ impl CometaApp {
             pip_tex: None,
             pipeline: pipeline_bench::Monitor::from_env(),
             dry,
+            elrs_sync_tx: 0,
             gimbal_target: -15.0,
             gimbal_dragging: false,
             confirm: None,
@@ -1096,6 +1100,8 @@ impl CometaApp {
                         // Enlace por módulo ELRS: sesión CRSF, sin Wi-Fi ni UDP.
                         self.connect_brand = "betafpv".into();
                         self.dry = true;
+                        // A new session counts its frames from zero again.
+                        self.elrs_sync_tx = 0;
                         self.controller.start_crsf_session(
                             port,
                             baud,
@@ -1199,7 +1205,20 @@ impl CometaApp {
             });
         } else if let Some(snap) = self.controller.snapshot() {
             self.snapshot = snap;
+            // The ELRS driver drops to SEGURO by itself (pad lost, arm refused):
+            // ARMADO on screen must never outlive it.
+            if self.is_elrs()
+                && format::in_link(self.snapshot.stage)
+                && self.snapshot.tx_packets >= self.elrs_sync_tx
+            {
+                self.dry = self.snapshot.dry;
+            }
         } else {
+            // Every connection starts in SEGURO: an ELRS/MAVLink arm must not
+            // leak into the next session (a Neo would start ARMADO).
+            if matches!(self.snapshot.method.as_str(), "crsf" | "mavlink") {
+                self.dry = true;
+            }
             self.snapshot = Snapshot::default();
             self.snapshot.dry = self.dry;
         }
@@ -1671,9 +1690,11 @@ impl CometaApp {
             }
         }
 
-        // Cruceta: con sesión viva viene por su cola; sin sesión se lee directo del mando
-        // para poder navegar el menú antes de conectar (trampa de la 1.7.1).
-        if format::in_link(self.snapshot.stage) && self.demo.is_none() {
+        // Cruceta: con sesión Neo viva viene por su cola; sin sesión, o con ELRS,
+        // MAVLink o MSP (que no la tienen), se lee directo del mando para poder
+        // navegar el menú (trampa de la 1.7.1).
+        let dpad_queue = !matches!(self.snapshot.method.as_str(), "crsf" | "mavlink" | "msp");
+        if format::in_link(self.snapshot.stage) && self.demo.is_none() && dpad_queue {
             for ev in self.controller.drain_dpad().into_iter().take(1) {
                 self.dispatch_dpad(&ev, text_focused, ctx);
             }
@@ -1770,19 +1791,46 @@ impl CometaApp {
         if !cfg!(windows) {
             return;
         }
-        let idle = pad.is_none_or(|p| {
-            p.buttons == 0 && {
-                let a = p.lx.abs().max(p.ly.abs()).max(p.rx.abs()).max(p.ry.abs());
-                a < 0.05
-            }
-        });
+        // Only the Legion's own pad read by the focused window can be mute: an
+        // external pad or a window in the background also reads idle while the
+        // built-in sticks move (the HID side only sees the Legion's pad).
+        let pads = self.controller.gamepad.pads();
+        let builtin =
+            pads.len() == 1 || pads.iter().any(|p| p.active && p.key.starts_with("17ef:"));
+        let idle = self.window_focused
+            && builtin
+            && pad.is_some_and(|p| {
+                p.buttons == 0 && {
+                    let a = p.lx.abs().max(p.ly.abs()).max(p.rx.abs()).max(p.ry.abs());
+                    a < 0.05
+                }
+            });
         let hid_moved = cometa_core::legion_hid::moved_recently(0.3);
         let mute = self.pad_mute_watch.update(hid_moved, idle, Instant::now());
         if mute && !self.pad_mute {
-            self.controller
-                .log
-                .warn("[pad] mute hid_moves=true xinput=zero hint=menu_pad");
-            if !(self.menu_open && self.menu_tab == Tab::Pad) {
+            let armed_elrs = self.demo.is_none()
+                && self.is_elrs()
+                && !self.dry
+                && format::in_link(self.snapshot.stage);
+            self.controller.log.warn(&format!(
+                "[pad] mute hid_moves=true xinput=zero hint=menu_pad safe={armed_elrs}"
+            ));
+            if armed_elrs {
+                // Like a disconnected pad: no pilot input means no ARM, never a
+                // hover nobody controls (centre stick = hover gas).
+                self.set_dry(true);
+                self.toast(
+                    "¡MANDO MUDO! ELRS en SEGURO: gas mínimo y ARM abajo · MENÚ → MANDO",
+                    Tone::Danger,
+                );
+                self.controller.gamepad.rumble_pattern(&[
+                    (0.9, 300),
+                    (0.0, 150),
+                    (0.9, 300),
+                    (0.0, 150),
+                    (0.9, 300),
+                ]);
+            } else if !(self.menu_open && self.menu_tab == Tab::Pad) {
                 self.toast(
                     "MANDO MUDO: Windows no entrega los sticks · MENÚ → MANDO",
                     Tone::Warn,
@@ -2276,7 +2324,13 @@ impl CometaApp {
         self.set_dry(dry);
     }
 
+    /// Frames already counted plus the one the driver may be building now.
+    fn hold_elrs_dry_sync(&mut self) {
+        self.elrs_sync_tx = self.controller.snapshot().map_or(0, |s| s.tx_packets) + 2;
+    }
+
     fn set_dry(&mut self, dry: bool) {
+        self.hold_elrs_dry_sync();
         self.dry = dry;
         self.controller.set_dry(dry);
         // Fuente única: el snapshot DEBE reflejarlo en el mismo frame. Antes en
@@ -3318,6 +3372,7 @@ impl CometaApp {
                         // Stick mode and inversions changed while armed wait for this.
                         self.controller.apply_settings(&self.settings);
                     }
+                    self.hold_elrs_dry_sync();
                     self.controller.set_dry(!enable);
                     self.dry = !enable;
                     self.menu_open = false;
@@ -5551,6 +5606,8 @@ impl CometaApp {
             ("ARMADO", Kind::Ghost, "neutro 0,25 s")
         } else if self.dry {
             ("SEGURO", Kind::Selected, "toca para armar")
+        } else if self.is_elrs() && self.snapshot.fc_armed() == Some(false) {
+            ("ARMADO", Kind::Ghost, "FC desarmado")
         } else if link {
             ("ARMADO", Kind::Ghost, "mandos activos")
         } else {
@@ -7413,6 +7470,7 @@ impl CometaApp {
         #[derive(Clone, Copy)]
         enum CardAction {
             Connect,
+            ReconnectLast,
             Advanced,
             Cancel,
             RecoverVideo,
@@ -7452,6 +7510,12 @@ impl CometaApp {
         if mode == "idle" && (self.banner_stage == "error" || self.snapshot.stage == Stage::Error) {
             title = "NO SE PUDO CONECTAR".into();
         }
+        // After an ELRS session the idle card offers that link again, not a
+        // Bluetooth scan for a DJI Neo (a second tap there started one).
+        let elrs_again = match &self.controller.last_connect_kind {
+            Some(kind @ ConnectKind::Crsf { .. }) if mode == "idle" => Some(kind.clone()),
+            _ => None,
+        };
         let frozen = self.snapshot.stage == Stage::Live && !self.video_live && !lost;
         let no_ip = text.contains("No se obtuvo IP")
             || self.snapshot.error.contains("No se obtuvo IP")
@@ -7518,72 +7582,89 @@ impl CometaApp {
                                         .color(MUT),
                                 );
                                 ui.add_space(space(2));
-                                let now = ui.input(|i| i.time);
-                                ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing.x = SPACE_2;
-                                    let col = (ui.available_width() - 4.0 * SPACE_2) / 5.0;
-                                    let active = format::next_link_step(&stages)
-                                        .filter(|_| matches!(mode, "connecting" | "video"));
-                                    for (i, (name, ok)) in stages.iter().enumerate() {
-                                        let (fill, line, fg) = if *ok {
-                                            let (bg, li, c) = Tone::Ok.colors();
-                                            (bg, Stroke::new(1.0, li), c)
-                                        } else if active == Some(i) {
-                                            // Etapa activa: pulso a 2 Hz (mismo ritmo que blink_crit).
-                                            let a = if theme::blink_crit(now) { 1.0 } else { 0.45 };
-                                            (
-                                                ACCENT_BG,
-                                                Stroke::new(1.5, ACCENT.gamma_multiply(a)),
-                                                ACCENT,
-                                            )
-                                        } else {
-                                            let (bg, li, c) = Tone::Off.colors();
-                                            (bg, Stroke::new(1.0, li), c)
-                                        };
-                                        let mark = if *ok {
-                                            " OK"
-                                        } else if active == Some(i) {
-                                            " …"
-                                        } else {
-                                            ""
-                                        };
-                                        ui.allocate_ui_with_layout(
-                                            Vec2::new(col, 30.0),
-                                            Layout::top_down(egui::Align::Min),
-                                            |ui| {
-                                                ui.label(
-                                                    RichText::new(crate::i18n::text(format!(
-                                                        "{name}{mark}"
-                                                    )))
-                                                    .font(mono_bold(FONT_LABEL))
-                                                    .color(fg),
-                                                );
-                                                let (r, _) = ui.allocate_exact_size(
-                                                    Vec2::new(col, 3.0),
-                                                    Sense::hover(),
-                                                );
-                                                ui.painter().rect(
-                                                    r,
-                                                    CornerRadius::ZERO,
-                                                    fill,
-                                                    line,
-                                                    StrokeKind::Inside,
-                                                );
-                                            },
-                                        );
-                                    }
-                                });
-                                ui.add_space(SPACE_2);
-                                widgets::checklist(ui, &steps);
+                                // The DJI Neo pipeline and checklist mean nothing for an ELRS module.
+                                if elrs_again.is_none() {
+                                    let now = ui.input(|i| i.time);
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = SPACE_2;
+                                        let col = (ui.available_width() - 4.0 * SPACE_2) / 5.0;
+                                        let active = format::next_link_step(&stages)
+                                            .filter(|_| matches!(mode, "connecting" | "video"));
+                                        for (i, (name, ok)) in stages.iter().enumerate() {
+                                            let (fill, line, fg) = if *ok {
+                                                let (bg, li, c) = Tone::Ok.colors();
+                                                (bg, Stroke::new(1.0, li), c)
+                                            } else if active == Some(i) {
+                                                // Etapa activa: pulso a 2 Hz (mismo ritmo que blink_crit).
+                                                let a =
+                                                    if theme::blink_crit(now) { 1.0 } else { 0.45 };
+                                                (
+                                                    ACCENT_BG,
+                                                    Stroke::new(1.5, ACCENT.gamma_multiply(a)),
+                                                    ACCENT,
+                                                )
+                                            } else {
+                                                let (bg, li, c) = Tone::Off.colors();
+                                                (bg, Stroke::new(1.0, li), c)
+                                            };
+                                            let mark = if *ok {
+                                                " OK"
+                                            } else if active == Some(i) {
+                                                " …"
+                                            } else {
+                                                ""
+                                            };
+                                            ui.allocate_ui_with_layout(
+                                                Vec2::new(col, 30.0),
+                                                Layout::top_down(egui::Align::Min),
+                                                |ui| {
+                                                    ui.label(
+                                                        RichText::new(crate::i18n::text(format!(
+                                                            "{name}{mark}"
+                                                        )))
+                                                        .font(mono_bold(FONT_LABEL))
+                                                        .color(fg),
+                                                    );
+                                                    let (r, _) = ui.allocate_exact_size(
+                                                        Vec2::new(col, 3.0),
+                                                        Sense::hover(),
+                                                    );
+                                                    ui.painter().rect(
+                                                        r,
+                                                        CornerRadius::ZERO,
+                                                        fill,
+                                                        line,
+                                                        StrokeKind::Inside,
+                                                    );
+                                                },
+                                            );
+                                        }
+                                    });
+                                    ui.add_space(SPACE_2);
+                                    widgets::checklist(ui, &steps);
+                                }
                             });
                         ui.add_space(space(1));
                         match mode {
                             "idle" => {
+                                let (label, sub, again) = if elrs_again.is_some() {
+                                    (
+                                        "RECONECTAR ELRS",
+                                        "Mismo módulo y puerto USB",
+                                        CardAction::ReconnectLast,
+                                    )
+                                } else {
+                                    (
+                                        "CONECTAR",
+                                        "Automático: Bluetooth + Wi-Fi + datos",
+                                        CardAction::Connect,
+                                    )
+                                };
                                 if widgets::touch(
                                     ui,
                                     Vec2::new(inner_w, 52.0),
-                                    "CONECTAR",
-                                    "Automático: Bluetooth + Wi-Fi + datos",
+                                    label,
+                                    sub,
                                     Kind::Primary,
                                     FONT_BODY,
                                     0.0,
@@ -7591,15 +7672,20 @@ impl CometaApp {
                                 )
                                 .clicked()
                                 {
-                                    action = Some(CardAction::Connect);
+                                    action = Some(again);
                                 }
+                                let (other, other_sub) = if elrs_again.is_some() {
+                                    ("OTROS ENLACES", "DJI Neo, Wi-Fi o MAVLink")
+                                } else {
+                                    ("AVANZADO", "Wi-Fi manual y solo UDP")
+                                };
                                 ui.horizontal(|ui| {
                                     let w = (inner_w - SPACE_2) / 2.0;
                                     if widgets::touch(
                                         ui,
                                         Vec2::new(w, 44.0),
-                                        "AVANZADO",
-                                        "Wi-Fi manual y solo UDP",
+                                        other,
+                                        other_sub,
                                         Kind::Ghost,
                                         FONT_LABEL,
                                         0.0,
@@ -7731,6 +7817,11 @@ impl CometaApp {
         );
         match action {
             Some(CardAction::Connect) => self.connect(ConnectKind::Ble),
+            Some(CardAction::ReconnectLast) => {
+                if let Some(kind) = elrs_again {
+                    self.connect(kind);
+                }
+            }
             Some(CardAction::Advanced) => {
                 self.menu_open = true;
                 self.menu_tab = Tab::Connection;

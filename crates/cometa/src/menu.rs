@@ -932,7 +932,7 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
     {
         ui.label(
             egui::RichText::new(crate::i18n::t(
-                "ELRS · Ganancia, expo y zona muerta se aplican al momento; modo de sticks e inversiones, al volver a activar el control. Aterrizaje por batería, geocerca y despegue GPS no actúan con ELRS.",
+                "ELRS · Ganancia, expo, zona muerta y gas al soltar se aplican al momento; modo de sticks e inversiones, al volver a activar el control. Aterrizaje por batería, geocerca y despegue GPS no actúan con ELRS.",
             ))
             .font(medium(FONT_SMALL))
             .color(AMB),
@@ -1019,7 +1019,7 @@ const SETTINGS: &[SettingsGroup] = &[
     ),
     (
         SettingsPage::Flight,
-        "sticks respuesta mando ganancia expo zona muerta modo invertir ejes throttle yaw pitch roll response gain deadzone deadband invert mode",
+        "sticks respuesta mando ganancia expo zona muerta gas al soltar flotar hover modo invertir ejes throttle yaw pitch roll response gain deadzone deadband invert mode",
         settings_sticks,
     ),
     (
@@ -1332,7 +1332,7 @@ fn settings_sticks(app: &mut CometaApp, ui: &mut Ui) {
     use crate::i18n::t;
     let s = app.settings.clone();
     let spacious = ui.available_width() >= 880.;
-    let inner = if spacious { 352. } else { 266. };
+    let inner = if spacious { 428. } else { 324. };
     pair(
         app,
         ui,
@@ -1367,6 +1367,13 @@ fn settings_sticks(app: &mut CometaApp, ui: &mut Ui) {
                     "Súbela si el punto se mueve con los sticks sueltos",
                     s.deadzone,
                     0.03..=0.25,
+                    0.01,
+                ),
+                (
+                    "Gas al soltar",
+                    "ELRS y Betaflight: gas con el stick de gas suelto en el centro. Súbelo si el dron baja al soltarlo, bájalo si sube",
+                    s.hover_throttle,
+                    cometa_core::settings::HOVER_THROTTLE_MIN..=cometa_core::settings::HOVER_THROTTLE_MAX,
                     0.01,
                 ),
             ] {
@@ -1418,7 +1425,8 @@ fn settings_sticks(app: &mut CometaApp, ui: &mut Ui) {
                         app.edit_settings(|s| match label {
                             "Ganancia" => s.gain = value,
                             "Expo" => s.expo = value,
-                            _ => s.deadzone = value,
+                            "Zona muerta" => s.deadzone = value,
+                            _ => s.hover_throttle = value,
                         });
                     }
                 });
@@ -2794,6 +2802,11 @@ impl DevicePicker {
             && (matches!(&self.scan, DeviceScan::Ready(items) if items.is_empty())
                 || matches!(self.scan, DeviceScan::Failed))
         {
+            ui.label(
+                egui::RichText::new(crate::i18n::t("Conecta la capturadora y pulsa Buscar. Si no aparece: Configuración de Windows > Privacidad > Cámara > deja que las apps de escritorio usen la cámara."))
+                    .font(proportional(FONT_SMALL))
+                    .color(AMB),
+            );
             ui.add(
                 egui::TextEdit::singleline(&mut self.manual)
                     .char_limit(256)
@@ -3033,7 +3046,7 @@ fn settings_elrs(app: &mut CometaApp, ui: &mut Ui) {
 fn settings_shortcuts(app: &mut CometaApp, ui: &mut Ui) {
     widgets::section(ui, "Atajos de teclado", |ui| {
         if app.is_elrs() {
-            ui.label(egui::RichText::new(crate::i18n::t("ELRS · L mantiene el gas al mínimo hasta cerrar la sesión. P guarda una foto si hay vídeo externo.")).font(medium(FONT_SMALL)).color(AMB));
+            ui.label(egui::RichText::new(crate::i18n::t("ELRS · L mantiene el gas al mínimo hasta desarmar o hasta que subas el stick de gas por encima de tres cuartos 0,25 s. P guarda una foto si hay vídeo externo.")).font(medium(FONT_SMALL)).color(AMB));
         }
         ui.spacing_mut().interact_size.y = 20.0;
         ui.spacing_mut().item_spacing.y = SPACE_1;

@@ -25,9 +25,10 @@
 pub(crate) mod msp;
 
 use crate::driver::{Capabilities, DriverSession, DroneDriver};
-use crate::flight::{apply_deadzone, Battery, LinkState, Osd};
+use crate::flight::{apply_deadzone, hover_throttle, Battery, LinkState, Osd};
 use crate::link_health::{LinkHealth, LinkQuality};
 use crate::session::{Controls, LogSink, SessionConfig, Shared, Snapshot, Stage};
+use crate::settings::{HOVER_THROTTLE_MAX, HOVER_THROTTLE_MIN};
 use msp::{Cmd, MspPacket};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -48,11 +49,19 @@ const LINK_LOST_TIMEOUT: Duration = Duration::from_millis(500);
 const ARM_ACK_TIMEOUT: Duration = Duration::from_millis(300);
 /// Reintentos de arm sin confirmación (plan §3: 3).
 const ARM_RETRIES: u32 = 3;
-/// Canal AUX1 (índice 4 en AETR por defecto) usado para ARM (mapa de banco).
-const AUX_ARM_CHANNEL: usize = 4;
-/// µs del canal ARM: >1800 arma, <=1000 desarma.
+/// µs del canal ARM (AUX1, 5º canal; mapa de banco 1700-2100): >1800 arma, <=1000 desarma.
 const ARM_US_ON: u16 = 1900;
 const ARM_US_OFF: u16 = 1000;
+/// µs de AUX2 (6º canal): ANGLE es 900-1300 en el mapa de banco. Sin él BF lo
+/// rellena a 1500 = HORIZON y un whoop con sticks de muelle puede dar vueltas.
+const ANGLE_US: u16 = 1000;
+/// Tras armar, el STATUS del FC solo puede soltar el AUX de ARM si es posterior
+/// a esta gracia (el poll de STATUS va 1 de cada 5 ticks).
+const ARM_STATUS_GRACE: Duration = Duration::from_millis(500);
+/// Máscara de features guardada con este bit = sondeo hecho (0 = desconocida).
+const FEATURES_KNOWN: u64 = 1 << 32;
+/// Motivo (texto de usuario) cuando el FC no acepta MSP_SET_RAW_RC.
+const RX_NOT_MSP: &str = "el receptor del FC no es MSP (p. ej. SERIAL/CRSF): MSP_SET_RAW_RC se ignora; pon Receiver=MSP en Betaflight";
 /// Tope de sats para despegar por MSP/MAVLink (el Neo mantiene su umbral propio).
 const GPS_TAKEOFF_CAP: u8 = 6;
 
@@ -62,6 +71,82 @@ pub(crate) fn gps_refusal(sats: Option<u8>, min_sats: u8) -> Option<String> {
     let need = min_sats.min(GPS_TAKEOFF_CAP);
     let sats = sats?;
     (sats < need).then(|| format!("GPS débil: {sats} sats (necesarios {need})"))
+}
+
+fn encode_features(mask: Option<u32>) -> u64 {
+    mask.map_or(0, |m| FEATURES_KNOWN | u64::from(m))
+}
+
+fn decode_features(raw: u64) -> Option<u32> {
+    (raw & FEATURES_KNOWN != 0).then_some(raw as u32)
+}
+
+/// Sin FEATURE_RX_MSP el FC ignora SET_RAW_RC salvo con MSP OVERRIDE, que MSP_FEATURE
+/// no revela: solo se avisa, y el arm se verifica con STATUS. Máscara desconocida = sin aviso.
+fn rx_not_msp(features: Option<u32>) -> bool {
+    features.is_some_and(|f| f & msp::FEATURE_RX_MSP == 0)
+}
+
+/// Gate GPS del despegue MSP: un FC sin GPS (feature apagada) o con
+/// `allow_no_gps_flight` no lo aplica; con la máscara desconocida sí.
+fn takeoff_gps_refusal(
+    sats: Option<u8>,
+    min_sats: u8,
+    allow_no_gps: bool,
+    features: Option<u32>,
+) -> Option<String> {
+    if allow_no_gps || features.is_some_and(|f| f & msp::FEATURE_GPS == 0) {
+        return None;
+    }
+    gps_refusal(sats, min_sats)
+}
+
+/// Celdas que sugiere una lectura: ceil(V / 4,4 V). Solo vale con la batería
+/// cargada, así que la sesión se queda con el máximo visto (como Betaflight al
+/// enchufarla): un 4S gastado a 13 V no debe pasar por un 3S lleno.
+fn cells_for(vbat_mv: u32) -> u32 {
+    vbat_mv.div_ceil(4_400)
+}
+
+/// Aviso de batería: umbral por celda (3,3 V), no un valor fijo de 2S.
+fn batt_requires_landing(vbat_mv: u32, cells: u32) -> bool {
+    let cells = cells.max(cells_for(vbat_mv));
+    vbat_mv > 0 && cells > 0 && vbat_mv / cells < 3_300
+}
+
+/// Sticks [lx, ly, rx, ry] según la fuente elegida. `None` = el gamepad falta:
+/// el engine manda gas mínimo en vez de leer el teclado a escondidas.
+fn select_sticks(
+    source: crate::settings::InputSource,
+    pad: Option<[f64; 4]>,
+    keys: [f64; 5],
+) -> Option<[f64; 4]> {
+    match source {
+        crate::settings::InputSource::Gamepad => pad,
+        crate::settings::InputSource::Keyboard => Some([keys[0], keys[1], keys[2], keys[3]]),
+    }
+}
+
+/// ¿Hay que soltar el AUX de ARM? Solo si un STATUS posterior a la gracia dice desarmado.
+fn arm_cmd_lost(arm_at: Instant, status_at: Option<Instant>, fc_armed: bool) -> bool {
+    !fc_armed && status_at.is_some_and(|t| t >= arm_at + ARM_STATUS_GRACE)
+}
+
+/// Frame RC de banco: AETR neutros con gas abajo + AUX1 (ARM) + AUX2 (ANGLE).
+fn aux_frame(arm: bool) -> [u16; 6] {
+    let n = msp::US_NEUTRAL_STICKS;
+    [
+        n[0],
+        n[1],
+        n[2],
+        n[3],
+        if arm { ARM_US_ON } else { ARM_US_OFF },
+        ANGLE_US,
+    ]
+}
+
+fn rc_bytes(chans: &[u16]) -> Vec<u8> {
+    chans.iter().flat_map(|c| c.to_le_bytes()).collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -213,7 +298,8 @@ mod dec {
         })
     }
 
-    /// MSP_ANALOG: vbat u8 (0.1 V), mahDrawn u16, rssi u16, amperage i16 (0.01 A).
+    /// MSP_ANALOG: vbat u8 (0.1 V), mahDrawn u16, rssi u16, amperage i16 (0.01 A)
+    /// y, en BF 4.5, vbat u16 (0.01 V).
     #[derive(Debug, Clone, Copy, Default)]
     #[allow(dead_code)] // mah/rssi se muestran en v0.4+ (BATTERY_STATE)
     pub struct Analog {
@@ -227,8 +313,12 @@ mod dec {
         if data.len() < 7 {
             return None;
         }
+        // BF 4.5 añade en 7..9 el voltaje en 0.01 V (más resolución que el u8).
+        let centi = (data.len() >= 9)
+            .then(|| u32::from(u16::from_le_bytes([data[7], data[8]])))
+            .filter(|&v| v > 0);
         Some(Analog {
-            vbat_mv: u32::from(data[0]) * 100,
+            vbat_mv: centi.map_or(u32::from(data[0]) * 100, |v| v * 10),
             mah_drawn: u16::from_le_bytes([data[1], data[2]]),
             rssi: u16::from_le_bytes([data[3], data[4]]),
             amperage_centi_a: i16::from_le_bytes([data[5], data[6]]),
@@ -246,6 +336,8 @@ struct TeleState {
     gps: Option<(dec::RawGps, Instant)>,
     alt: Option<(dec::Altitude, Instant)>,
     analog: Option<(dec::Analog, Instant)>,
+    /// Máximo de `cells_for` en la sesión (0 = sin lectura).
+    cells: u32,
     box_flags: Option<(u32, Instant)>,
 }
 
@@ -279,7 +371,8 @@ impl TeleState {
         let analog = self.analog.as_ref().filter(|(_, a)| Self::fresh(a, now));
         let _ = att_at;
         let sats = gps.map(|(g, _)| g.sats).unwrap_or(0);
-        let fix_ok = gps.map(|(g, _)| g.fix >= 2).unwrap_or(false);
+        // MSP_RAW_GPS: byte 0 es STATE(GPS_FIX) 0/1 (no un fixType u-blox); la calidad la da `sats`.
+        let fix_ok = gps.map(|(g, _)| g.fix >= 1).unwrap_or(false);
         let height_m = match alt {
             Some((a, _)) => a.alt_cm as f64 / 100.0,
             None => gps.map(|(g, _)| g.alt_m as f64).unwrap_or(0.0),
@@ -295,7 +388,9 @@ impl TeleState {
             usonic_on: false,
             gohome_state: 0,
             mvo_used: false,
-            batt_req_land: analog.map(|(a, _)| a.vbat_mv < 6_600).unwrap_or(false),
+            batt_req_land: analog
+                .map(|(a, _)| batt_requires_landing(a.vbat_mv, self.cells))
+                .unwrap_or(false),
             gps_used: fix_ok,
             gps_level: sats.min(15),
             start_fail_reason: 0,
@@ -364,6 +459,8 @@ pub struct BetaflightSession {
     handle: Option<std::thread::JoinHandle<()>>,
     tx_packets: Arc<AtomicU64>,
     rx_packets: Arc<AtomicU64>,
+    /// Máscara MSP_FEATURE del FC (ver `encode_features`); la escribe el engine.
+    fc_features: Arc<AtomicU64>,
 }
 
 impl BetaflightSession {
@@ -375,6 +472,7 @@ impl BetaflightSession {
             sport_mode: false,
             expo: s.expo,
             deadzone: s.deadzone,
+            hover_throttle: s.hover_throttle,
             invert: [
                 s.invert_throttle,
                 s.invert_yaw,
@@ -389,7 +487,7 @@ impl BetaflightSession {
             gps_takeoff_min: s.gps_takeoff_min,
             gps_stable_s: s.gps_stable_s,
             allow_no_gps_flight: s.allow_no_gps_flight,
-            input_source: crate::settings::InputSource::Gamepad,
+            input_source: s.input_source,
             ui_modal: false,
             pending: Vec::new(),
             csv_request: None,
@@ -429,6 +527,7 @@ impl BetaflightSession {
             handle: None,
             tx_packets: Arc::new(AtomicU64::new(0)),
             rx_packets: Arc::new(AtomicU64::new(0)),
+            fc_features: Arc::new(AtomicU64::new(0)),
         }
     }
 
@@ -461,9 +560,13 @@ impl BetaflightSession {
             None
         };
         if refusal.is_none() {
+            let features = decode_features(self.fc_features.load(Ordering::SeqCst));
             let sats = snap.osd.as_ref().map(|osd| osd.sats);
-            let min_sats = crate::sync::lock(&self.shared.controls).gps_takeoff_min;
-            refusal = gps_refusal(sats, min_sats);
+            let (min_sats, allow_no_gps) = {
+                let c = crate::sync::lock(&self.shared.controls);
+                (c.gps_takeoff_min, c.allow_no_gps_flight)
+            };
+            refusal = takeoff_gps_refusal(sats, min_sats, allow_no_gps, features);
         }
         if let Some(why) = refusal {
             let mut s = crate::sync::lock(&self.shared.snapshot);
@@ -494,17 +597,38 @@ impl DriverSession for BetaflightSession {
         crate::sync::lock(&self.shared.snapshot).dry = dry;
     }
 
+    fn set_allow_no_gps_flight(&self, allow: bool) {
+        crate::sync::lock(&self.shared.controls).allow_no_gps_flight = allow;
+    }
+
+    /// Same rule as MAVLink: the input source only changes while SEGURO and on the ground.
+    fn set_input_source(&self, source: crate::settings::InputSource) {
+        let snap = self.snapshot();
+        let mut c = crate::sync::lock(&self.shared.controls);
+        if c.dry && !snap.motors_running() && !snap.osd.as_ref().is_some_and(|o| o.in_air) {
+            c.input_source = source;
+        }
+    }
+
     fn set_gain(&self, gain: f64) {
         crate::sync::lock(&self.shared.controls).base_gain = gain.clamp(0.1, 1.0);
     }
 
-    /// Expo and dead zone apply at once; stick mode and inversions only while
-    /// control is off to avoid swapping axes in flight.
-    fn set_control_profile(&self, expo: f64, invert: [bool; 4], mode: u8, deadzone: f64) {
+    /// Expo, dead zone and hover gas apply at once; stick mode and inversions
+    /// only while control is off to avoid swapping axes in flight.
+    fn set_control_profile(
+        &self,
+        expo: f64,
+        invert: [bool; 4],
+        mode: u8,
+        deadzone: f64,
+        hover: f64,
+    ) {
         let mode = if mode == 1 { 1 } else { 2 };
         let mut c = crate::sync::lock(&self.shared.controls);
         c.expo = expo.clamp(0.0, 0.6);
         c.deadzone = deadzone.clamp(0.03, 0.25);
+        c.hover_throttle = hover.clamp(HOVER_THROTTLE_MIN, HOVER_THROTTLE_MAX);
         if c.dry {
             c.invert = invert;
             c.control_mode = mode;
@@ -536,9 +660,10 @@ impl DriverSession for BetaflightSession {
         let pending = self.pending.clone();
         let tx = self.tx_packets.clone();
         let rx = self.rx_packets.clone();
+        let features = self.fc_features.clone();
         match std::thread::Builder::new()
             .name("cometa-betaflight".into())
-            .spawn(move || run_engine(shared, stop, serial, pending, tx, rx))
+            .spawn(move || run_engine(shared, stop, serial, pending, tx, rx, features))
         {
             Ok(handle) => self.handle = Some(handle),
             Err(e) => {
@@ -590,6 +715,7 @@ fn run_engine(
     pending: PendingQueue,
     tx_packets: Arc<AtomicU64>,
     rx_packets: Arc<AtomicU64>,
+    fc_features: Arc<AtomicU64>,
 ) {
     let log: &LogSink = &shared.log;
     {
@@ -665,6 +791,14 @@ fn run_engine(
             if is_v2 { "2" } else { "1" }
         );
     }
+    // Sondeo único de features: ¿receptor MSP? ¿hay GPS? (MSP_RX_CONFIG no da el tipo).
+    let features = msp::read_features(port.as_mut(), is_v2);
+    fc_features.store(encode_features(features), Ordering::SeqCst);
+    if rx_not_msp(features) {
+        log.warn("[msp] rx_not_msp hint=receiver_msp_or_msp_override");
+        let mut s = crate::sync::lock(&shared.snapshot);
+        s.status_text = format!("{} · AVISO: {RX_NOT_MSP}", s.status_text);
+    }
     let mut tele = TeleState {
         identity: Some(identity),
         ..Default::default()
@@ -672,6 +806,9 @@ fn run_engine(
     let session_t0 = Instant::now();
     let mut last_tick = Instant::now();
     let mut land_hold = false;
+    // Instante en que el FC confirmó el arm pedido: mientras sea Some, los frames
+    // de sticks mantienen AUX1 arriba (tele.armed solo se refresca 1 de cada 5 ticks).
+    let mut arm_at: Option<Instant> = None;
     // El parser vive FUERA del bucle: si se recreaba en cada vuelta, una trama
     // partida entre dos read() se perdía y el siguiente byte se interpretaba
     // como inicio de trama.
@@ -724,14 +861,20 @@ fn run_engine(
                 // instead of sending stick commands blind.
             } else {
                 // Sticks gamepad/teclado → MSP_SET_RAW_RC en µs AETR.
-                let pad = shared.gamepad.read_full();
-                let keys = shared.keyboard.read();
-                let (lx, ly, rx_ax, ry) = match pad {
-                    Some(p) => (p.lx, p.ly, p.rx, p.ry),
-                    None => (keys[0], keys[1], keys[2], keys[3]),
-                };
-                let armed = tele.armed;
                 let c = crate::sync::lock(&shared.controls);
+                let pad = shared.gamepad.read_full().map(|p| [p.lx, p.ly, p.rx, p.ry]);
+                // Sin gamepad (con fuente Gamepad) no se lee el teclado: gas mínimo.
+                let sticks = select_sticks(c.input_source, pad, shared.keyboard.read());
+                let pad_lost = sticks.is_none();
+                let [lx, ly, rx_ax, ry] = sticks.unwrap_or([0.0; 4]);
+                if c.dry {
+                    arm_at = None;
+                } else if let Some(at) = arm_at {
+                    if arm_cmd_lost(at, tele.box_flags.map(|(_, t)| t), tele.armed) {
+                        arm_at = None;
+                        log.warn("[msp] arm_released fc_reports_disarmed=true");
+                    }
+                }
                 // Modo 1: palanca izquierda yaw/pitch, derecha throttle/roll.
                 let (ly, ry) = if c.control_mode == 1 {
                     (ry, ly)
@@ -747,16 +890,14 @@ fn run_engine(
                     c.expo,
                     c.sport_mode,
                     c.deadzone,
+                    c.hover_throttle,
                     c.invert,
-                    land_hold,
+                    land_hold || pad_lost,
                     c.dry,
-                    armed,
+                    arm_at.is_some(),
                 );
                 drop(c);
-                let mut payload = Vec::with_capacity(8);
-                for ch in chans {
-                    payload.extend_from_slice(&ch.to_le_bytes());
-                }
+                let payload = rc_bytes(&chans);
                 if msp::send_versioned(port.as_mut(), Cmd::MSP_SET_RAW_RC, &payload, is_v2).is_ok()
                 {
                     tx_packets.fetch_add(1, Ordering::Relaxed);
@@ -779,13 +920,22 @@ fn run_engine(
                 s.status_text = "ENLACE PERDIDO: el FC no responde (watchdog 500 ms)".into();
             }
             land_hold = false; // corta el LAND si el enlace murió
+            arm_at = None;
         }
 
         // --- Comandos pendientes -----------------------------------------------
         while let Some(cmd) = crate::sync::lock(&pending).pop_front() {
             match cmd {
-                Command::Arm => arm_via_aux(port.as_mut(), is_v2, &shared, &tx_packets),
+                Command::Arm => {
+                    if crate::sync::lock(&shared.controls).dry {
+                        log.warn("[msp] arm_skipped dry=true");
+                    } else if arm_via_aux(port.as_mut(), is_v2, &shared, &tx_packets) {
+                        arm_at = Some(Instant::now());
+                        tele.armed = true;
+                    }
+                }
                 Command::Disarm => {
+                    arm_at = None;
                     disarm_via_aux(port.as_mut(), is_v2, &shared, &tx_packets);
                     land_hold = false;
                 }
@@ -825,17 +975,15 @@ fn stick_channels(
     expo: f64,
     sport_mode: bool,
     deadzone: f64,
+    hover: f64,
     invert: [bool; 4],
     land_hold: bool,
     dry: bool,
     armed_aux: bool,
-) -> [u16; 5] {
+) -> [u16; 6] {
     if dry {
         // SEGURO: sticks neutros y el AUX de ARM abajo (nunca mitad de tabla).
-        let mut out = [0u16; 5];
-        out[..4].copy_from_slice(&msp::US_NEUTRAL_STICKS);
-        out[4] = ARM_US_OFF;
-        return out;
+        return aux_frame(false);
     }
     let g = if sport_mode { 1.0 } else { gain };
     let shape = |v: f64| {
@@ -845,18 +993,15 @@ fn stick_channels(
         v * (1.0 - e) + v * v * v * e
     };
     let reflect = |v: u16| 2 * msp::US_CENTER - v; // espejo alrededor de 1500
-                                                   // El throttle no se escala con el gain de actitud (igual que el Neo):
-                                                   // 0.6 de ganancia no debe acortar el recorrido del gas.
-                                                   // LAND always commands minimum gas, regardless of throttle inversion.
+                                                   // El gas no se escala con la ganancia de actitud (igual que el Neo): 0,6 no
+                                                   // debe acortar su recorrido. LAND manda siempre gas mínimo, con o sin
+                                                   // inversión. Stick de muelle suelto = gas de flotar, nunca 50 %; la
+                                                   // inversión va antes para que el centro siga siendo flotar.
     let throttle = if land_hold {
         msp::US_MIN
     } else {
-        let t = msp::us_axis(apply_deadzone(ly, deadzone));
-        if invert[0] {
-            reflect(t)
-        } else {
-            t
-        }
+        let v = apply_deadzone(ly, deadzone);
+        msp::us_axis(hover_throttle(if invert[0] { -v } else { v }, hover))
     };
     let yaw = msp::us_axis(shape(lx));
     let roll = msp::us_axis(shape(rx_ax));
@@ -870,27 +1015,23 @@ fn stick_channels(
         // 5º canal = AUX1 de ARM. Sin él, Betaflight lo rellena a 1500 y el
         // dron se desarma a los pocos ms de armar.
         if armed_aux { ARM_US_ON } else { ARM_US_OFF },
+        ANGLE_US,
     ]
 }
 
 /// Arma con el canal AUX ARM arriba y verifica con MSP_STATUS (bit 0 = ARM).
-/// Sin respuesta en ARM_ACK_TIMEOUT → reintento hasta 3 (plan §3).
+/// Sin respuesta en ARM_ACK_TIMEOUT → reintento hasta 3 (plan §3). `true` = confirmado.
 fn arm_via_aux(
     port: &mut dyn serialport::SerialPort,
     is_v2: bool,
     shared: &Arc<Shared>,
     tx: &Arc<AtomicU64>,
-) {
+) -> bool {
     let log = &shared.log;
     for attempt in 1..=ARM_RETRIES {
         // AETR neutros con throttle ABAJO (el FC rechaza el arm si el throttle
-        // supera mincheck) + AUX1 (índice 4) arriba. Betaflight rellena el
-        // resto de canales que no llegan.
-        let mut payload = Vec::with_capacity(10);
-        for ch in msp::US_NEUTRAL_STICKS {
-            payload.extend_from_slice(&ch.to_le_bytes());
-        }
-        payload.extend_from_slice(&ARM_US_ON.to_le_bytes());
+        // supera mincheck) + AUX1 arriba + AUX2 en ANGLE.
+        let payload = rc_bytes(&aux_frame(true));
         if msp::send_versioned(port, Cmd::MSP_SET_RAW_RC, &payload, is_v2).is_ok() {
             tx.fetch_add(1, Ordering::Relaxed);
         }
@@ -904,7 +1045,7 @@ fn arm_via_aux(
                         .unwrap_or(false) =>
                 {
                     log.info("[msp] armed aux_arm=high status_arm_bit=true");
-                    return;
+                    return true;
                 }
                 Some(pkt) => {
                     let flags = dec::status(pkt.data.as_slice())
@@ -922,8 +1063,9 @@ fn arm_via_aux(
         std::thread::sleep(Duration::from_millis(40));
     }
     let mut s = crate::sync::lock(&shared.snapshot);
-    s.status_text = "ARM fallido: sin confirmación del FC tras 3 intentos".into();
+    s.status_text = "ARM fallido: sin confirmación del FC tras 3 intentos (¿receptor distinto de MSP? Receiver=MSP o MSP OVERRIDE)".into();
     log.error("[msp] arm_not_confirmed hint=aux_arm_channel_or_rx_msp_feature");
+    false
 }
 
 /// Desarmar: throttle abajo + AUX ARM abajo. También en el shutdown del engine.
@@ -939,11 +1081,8 @@ fn disarm_via_aux(
     shared: &Arc<Shared>,
     tx: &Arc<AtomicU64>,
 ) -> bool {
-    let mut payload = Vec::with_capacity(10);
-    for _ in 0..AUX_ARM_CHANNEL {
-        payload.extend_from_slice(&msp::US_CENTER.to_le_bytes());
-    }
-    payload.extend_from_slice(&ARM_US_OFF.to_le_bytes()); // AUX1 abajo = disarm
+    // AETR neutros con gas abajo + AUX1 abajo = disarm.
+    let payload = rc_bytes(&aux_frame(false));
     if msp::send_versioned(port, Cmd::MSP_SET_RAW_RC, &payload, is_v2).is_ok() {
         tx.fetch_add(1, Ordering::Relaxed);
         shared.log.info("[msp] disarmed throttle=min aux_arm=low");
@@ -974,6 +1113,7 @@ fn ingest(tele: &mut TeleState, pkt: MspPacket, now: Instant) {
         }
         c if c == Cmd::MSP_ANALOG as u16 => {
             if let Some(a) = dec::analog(pkt.data.as_slice()) {
+                tele.cells = tele.cells.max(cells_for(a.vbat_mv));
                 tele.analog = Some((a, now));
             }
         }

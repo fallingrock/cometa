@@ -91,6 +91,7 @@ fn shared_with(pad: Arc<dyn GamepadProvider>, log: Arc<LogSink>) -> Arc<Shared> 
             sport_mode: false,
             expo: 0.0,
             deadzone: 0.08,
+            hover_throttle: crate::settings::HOVER_THROTTLE_DEFAULT,
             invert: [false; 4],
             control_mode: 2,
             batt_land_soc: BENCH_BATT_LAND_SOC,

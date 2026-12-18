@@ -17,6 +17,7 @@ mod flight_report_tests {
                 sport_mode: false,
                 expo: 0.0,
                 deadzone: 0.08,
+                hover_throttle: crate::settings::HOVER_THROTTLE_DEFAULT,
                 invert: [false; 4],
                 control_mode: 2,
                 batt_land_soc: 12,

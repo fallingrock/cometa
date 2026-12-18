@@ -131,8 +131,17 @@ pub trait DriverSession: Send {
     /// Fuente de control explícita (Mando o Teclado). Solo se cambia en tierra.
     fn set_input_source(&self, _source: crate::settings::InputSource) {}
 
-    /// Perfil de respuesta del mando (expo, inversiones, modo y zona muerta).
-    fn set_control_profile(&self, _expo: f64, _invert: [bool; 4], _mode: u8, _deadzone: f64) {}
+    /// Perfil de respuesta del mando (expo, inversiones, modo, zona muerta y
+    /// gas con el stick de gas suelto).
+    fn set_control_profile(
+        &self,
+        _expo: f64,
+        _invert: [bool; 4],
+        _mode: u8,
+        _deadzone: f64,
+        _hover: f64,
+    ) {
+    }
 
     /// Volcado CSV de telemetría a un fichero (None lo para).
     fn set_telemetry_csv(&self, _path: Option<std::path::PathBuf>) {}

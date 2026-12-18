@@ -429,6 +429,7 @@ impl MavlinkSession {
             sport_mode: false,
             expo: s.expo,
             deadzone: s.deadzone,
+            hover_throttle: s.hover_throttle,
             invert: [
                 s.invert_throttle,
                 s.invert_yaw,
@@ -647,7 +648,15 @@ impl DriverSession for MavlinkSession {
         }
     }
 
-    fn set_control_profile(&self, expo: f64, invert: [bool; 4], mode: u8, deadzone: f64) {
+    // MANUAL_CONTROL z = 500 is already "hold altitude" in ArduPilot/PX4 modes.
+    fn set_control_profile(
+        &self,
+        expo: f64,
+        invert: [bool; 4],
+        mode: u8,
+        deadzone: f64,
+        _hover: f64,
+    ) {
         let mode = if mode == 1 { 1 } else { 2 };
         let deferred = {
             let mut c = crate::sync::lock(&self.shared.controls);
@@ -3403,7 +3412,7 @@ mod tests {
         session.set_safety(Some(99), Some(1.0), Some(9999.0), Some(true));
         session.set_gps_gate(7, 3.5);
         session.set_dry(true);
-        session.set_control_profile(0.2, [true, false, true, false], 1, 0.1);
+        session.set_control_profile(0.2, [true, false, true, false], 1, 0.1, 0.4);
         let c = crate::sync::lock(&session.shared.controls);
         assert_eq!(c.batt_land_soc, 40);
         assert_eq!(c.geofence_alt_m, 10.0);

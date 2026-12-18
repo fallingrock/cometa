@@ -22,8 +22,9 @@ use serialport::SerialPortType;
 
 use crate::crsf;
 use crate::driver::{Capabilities, DriverSession, DroneDriver};
-use crate::flight::apply_deadzone;
+use crate::flight::{apply_deadzone, hover_throttle};
 use crate::session::{LogSink, SessionConfig, Shared, Snapshot, Stage};
+use crate::settings::{HOVER_THROTTLE_MAX, HOVER_THROTTLE_MIN};
 
 /// Intervalo de envío de canales. El módulo acepta hasta el ritmo del paquete
 /// de radio (hasta 500 Hz); 100 Hz deja margen sin ahogar el puerto.
@@ -141,6 +142,7 @@ impl CrsfSession {
             sport_mode: false,
             expo: cfg.settings.expo,
             deadzone: cfg.settings.deadzone,
+            hover_throttle: cfg.settings.hover_throttle,
             invert: [
                 cfg.settings.invert_throttle,
                 cfg.settings.invert_yaw,
@@ -209,12 +211,13 @@ fn build_channels(
     confirmed: bool,
     active_slot: &mut Option<Option<u8>>,
 ) -> [u16; 16] {
-    let (dry, expo, deadzone, invert, control_mode, gain, sport) = {
+    let (dry, expo, deadzone, hover, invert, control_mode, gain, sport) = {
         let c = crate::sync::lock(&shared.controls);
         (
             c.dry,
             c.expo,
             c.deadzone,
+            c.hover_throttle,
             c.invert,
             c.control_mode,
             c.base_gain,
@@ -250,10 +253,11 @@ fn build_channels(
     let axes = [
         orient(shape(pad.rx), 3),
         orient(shape(pitch), 2),
+        // Spring-centred sticks: released = hover gas, never 50 %.
         if land_hold {
             -1.0
         } else {
-            orient(apply_deadzone(throttle, deadzone), 0)
+            hover_throttle(orient(apply_deadzone(throttle, deadzone), 0), hover)
         },
         orient(shape(pad.lx), 1),
     ];
@@ -283,9 +287,8 @@ pub fn land_ready(p: &crate::sticks::GamepadReading, mode_one: bool, inverted: b
 }
 
 fn ready_to_arm(p: &crate::sticks::GamepadReading, mode_one: bool, inverted: bool) -> bool {
-    let (gas, pitch) = if mode_one { (p.ry, p.ly) } else { (p.ly, p.ry) };
-    let gas = if inverted { -gas } else { gas };
-    gas <= -0.95
+    let pitch = if mode_one { p.ly } else { p.ry };
+    gas_stick(p, mode_one, inverted) <= -0.95
         && [p.lx, p.rx, pitch, p.lt, p.rt]
             .into_iter()
             .all(|v| v.abs() <= 0.10)
@@ -400,15 +403,23 @@ impl DriverSession for CrsfSession {
         crate::sync::lock(&self.shared.controls).base_gain = gain.clamp(0.1, 1.0);
     }
 
-    /// Expo and dead zone apply at once. Stick mode and inversions only while
-    /// control is off: switching them armed would swap throttle and pitch in
-    /// flight. The app sends them again right before control is turned on.
-    fn set_control_profile(&self, expo: f64, invert: [bool; 4], mode: u8, deadzone: f64) {
+    /// Expo, dead zone and hover gas apply at once. Stick mode and inversions
+    /// only while control is off: switching them armed would swap throttle and
+    /// pitch in flight. The app sends them again right before control is on.
+    fn set_control_profile(
+        &self,
+        expo: f64,
+        invert: [bool; 4],
+        mode: u8,
+        deadzone: f64,
+        hover: f64,
+    ) {
         let mode = if mode == 1 { 1 } else { 2 };
         let deferred = {
             let mut c = crate::sync::lock(&self.shared.controls);
             c.expo = expo.clamp(0.0, 0.6);
             c.deadzone = deadzone.clamp(0.03, 0.25);
+            c.hover_throttle = hover.clamp(HOVER_THROTTLE_MIN, HOVER_THROTTLE_MAX);
             if c.dry {
                 c.invert = invert;
                 c.control_mode = mode;
@@ -444,6 +455,20 @@ impl CrsfSession {
 /// 10 ms slots: 50 stalled writes in a row is half a second without sending.
 const MAX_WRITE_STALLS: u32 = 50;
 
+/// Status hints when the receiver link is up but aircraft telemetry is not.
+const TELEMETRY_SLOW: &str = "telemetría lenta: sube Telem Ratio del módulo a 1:4";
+const TELEMETRY_NONE: &str =
+    "sin telemetría del dron: Telem Ratio 1:4 en el módulo y feature TELEMETRY en Betaflight";
+
+/// Shown when "Activar control" is refused, so SEGURO never comes back silently.
+const ARM_REFUSED: &str =
+    "No armado: gas abajo del todo, resto de sticks centrados, sin botones y con telemetría del dron";
+/// Cometa sends ARM high but Betaflight's own flight-mode frame still says
+/// disarmed. CRSF does not carry the arming-disabled reason itself.
+const FC_NOT_ARMED: &str = "Betaflight no ha armado aunque Cometa manda ARM: dron plano y quieto; el motivo sale en Betaflight Configurator (Arming disabled)";
+/// Betaflight arms on the next RC frame; telemetry may take a few frames more.
+const FC_ARM_GRACE: Duration = Duration::from_millis(1500);
+
 /// Bucle del engine: abre el puerto y mantiene canales y telemetría.
 #[allow(clippy::too_many_arguments)]
 fn run_engine(
@@ -458,7 +483,7 @@ fn run_engine(
 ) {
     // El puerto lo ha elegido el usuario en el selector, pero se resuelve otra vez:
     // si Windows ha renumerado y ese COM es ahora la controladora, no se abre.
-    let mut port = match crate::ports::abrir(&port_name, baud, Duration::from_millis(5), true) {
+    let mut port = match crate::ports::abrir(&port_name, baud, Duration::from_millis(1), true) {
         Ok(p) => {
             log.info(&format!(
                 "[crsf] port_opened port=\"{port_name}\" baud={baud}"
@@ -487,42 +512,48 @@ fn run_engine(
     );
 }
 
-/// Lazo del enlace sobre cualquier transporte `Read + Write`. En producción es
-/// el puerto serie; en las pruebas, un socketpair: así se ejercita el protocolo
-/// entero sin hardware y sin depender de PTYs.
-/// Clear `land_hold` on disarm or after 0.25 s of truly neutral sticks.
+/// Gas stick after stick mode and inversion: -1 = fully down.
+fn gas_stick(p: &crate::sticks::GamepadReading, mode_one: bool, inverted: bool) -> f64 {
+    let gas = if mode_one { p.ry } else { p.ly };
+    if inverted {
+        -gas
+    } else {
+        gas
+    }
+}
+
+/// LAND keeps minimum gas until disarm, or until the pilot holds the gas stick
+/// clearly up for 0.25 s. A released spring-centred stick means hover gas, so
+/// neutral sticks must never end the hold (that re-launched the drone).
 fn update_land_hold(
     land_hold: &mut bool,
-    neutral_since: &mut Option<Instant>,
+    up_since: &mut Option<Instant>,
     dry: bool,
-    pad: Option<&crate::sticks::GamepadReading>,
+    gas: Option<f64>,
     now: Instant,
 ) {
     if dry {
         *land_hold = false;
-        *neutral_since = None;
+        *up_since = None;
         return;
     }
     if !*land_hold {
         return;
     }
-    let neutral = pad.is_some_and(|p| {
-        p.lx.abs().max(p.ly.abs()).max(p.rx.abs()).max(p.ry.abs()) <= 0.25
-            && p.lt <= 0.1
-            && p.rt <= 0.1
-            && p.buttons == 0
-    });
-    if neutral {
-        let since = *neutral_since.get_or_insert(now);
+    if gas.is_some_and(|g| g >= 0.5) {
+        let since = *up_since.get_or_insert(now);
         if now.saturating_duration_since(since) >= Duration::from_millis(250) {
             *land_hold = false;
-            *neutral_since = None;
+            *up_since = None;
         }
     } else {
-        *neutral_since = None;
+        *up_since = None;
     }
 }
 
+/// Lazo del enlace sobre cualquier transporte `Read + Write`. En producción es
+/// el puerto serie; en las pruebas, un socketpair: así se ejercita el protocolo
+/// entero sin hardware y sin depender de PTYs.
 #[allow(clippy::too_many_arguments)]
 pub fn link_loop<T: std::io::Read + std::io::Write>(
     shared: &Arc<Shared>,
@@ -542,7 +573,10 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
     crate::sync::lock(&shared.controls).dry = true;
     let mut parser = crsf::Parser::new();
     let mut land_hold = false;
-    let mut neutral_since: Option<Instant> = None;
+    let mut up_since: Option<Instant> = None;
+    // When Cometa raised ARM, and the last FC arm state already reported.
+    let mut armed_at: Option<Instant> = None;
+    let mut fc_logged: Option<bool> = None;
 
     let mut next_send = Instant::now();
 
@@ -570,6 +604,12 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
                                 continue;
                             };
                             stats = Some((now, st));
+                        } else if pkt.ftype == crsf::TYPE_FLIGHT_MODE {
+                            // Betaflight's own arm state: ARM high alone proves nothing.
+                            let Some(mode) = crsf::decode_flight_mode(&pkt.payload) else {
+                                continue;
+                            };
+                            telemetry.flight_mode = Some((now, mode));
                         } else if ingest(shared, &pkt) {
                             telemetry.record(pkt.ftype, now);
                         } else {
@@ -589,7 +629,7 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
                         last_rx = Some(now);
                     }
                 }
-                // TimedOut es el caso normal del puerto serie (timeout de 5 ms);
+                // TimedOut es el caso normal del puerto serie (timeout de 1 ms);
                 // WouldBlock el del transporte no bloqueante de las pruebas.
                 Err(ref e)
                     if e.kind() == std::io::ErrorKind::TimedOut
@@ -601,6 +641,8 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
             }
         }
 
+        // The read above can block until the port timeout: TX keeps its own clock.
+        let now = Instant::now();
         let fresh_stats = stats
             .filter(|(t, _)| now.duration_since(*t) <= LINK_LOST)
             .map(|(_, st)| st);
@@ -637,32 +679,95 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
                 }
             }
         }
-        let pad_now = shared.gamepad.read_full();
+        let gas_now = shared
+            .gamepad
+            .read_full()
+            .map(|p| gas_stick(&p, mode == 1, invert));
         let was_hold = land_hold;
-        update_land_hold(
-            &mut land_hold,
-            &mut neutral_since,
-            dry,
-            pad_now.as_ref(),
-            now,
-        );
+        update_land_hold(&mut land_hold, &mut up_since, dry, gas_now, now);
         if was_hold && !land_hold {
             log.info(if dry {
                 "[crsf] land_cancelled reason=safe"
             } else {
-                "[crsf] land_cancelled reason=neutral_250ms"
+                "[crsf] land_cancelled reason=gas_up_250ms"
             });
         }
-        // --- TX: canales a 100 Hz.
+        // --- TX: canales a 100 Hz, sin deriva (se recupera si va más de un hueco tarde).
         if now >= next_send {
-            next_send = now + Duration::from_millis(SEND_INTERVAL_MS);
+            next_send += Duration::from_millis(SEND_INTERVAL_MS);
+            if next_send < now {
+                next_send = now + Duration::from_millis(SEND_INTERVAL_MS);
+            }
             if stop.load(Ordering::Acquire) {
                 break;
             }
+            let was_armed = active_slot.is_some();
+            let requested = !crate::sync::lock(&shared.controls).dry;
             let ch = build_channels(shared, arm_channel, land_hold, confirmed, &mut active_slot);
             if active_slot.is_none() {
                 land_hold = false;
-                neutral_since = None;
+                up_since = None;
+            }
+            match (was_armed, active_slot.is_some()) {
+                (false, true) => {
+                    log.info("[crsf] armed aux=high gas=min");
+                    crate::sync::lock(&shared.snapshot).takeoff_refusal.clear();
+                    armed_at = Some(now);
+                    fc_logged = None;
+                }
+                (true, false) => {
+                    log.warn(if requested {
+                        "[crsf] disarmed reason=pad_lost_or_changed"
+                    } else {
+                        "[crsf] disarmed reason=safe"
+                    });
+                    // ARM is low again: "Betaflight did not arm" no longer applies.
+                    let mut s = crate::sync::lock(&shared.snapshot);
+                    if s.takeoff_refusal == FC_NOT_ARMED {
+                        s.takeoff_refusal.clear();
+                    }
+                }
+                // Control requested but refused: build_channels turned dry back on.
+                (false, false) if requested => {
+                    let pad = shared.gamepad.read_full();
+                    let reason = if !confirmed {
+                        "no_telemetry"
+                    } else if land_hold {
+                        "land_hold"
+                    } else if pad.is_none() {
+                        "no_pad"
+                    } else {
+                        "sticks_not_ready"
+                    };
+                    log.warn(&format!("[crsf] arm_refused reason={reason}"));
+                    crate::sync::lock(&shared.snapshot).takeoff_refusal = ARM_REFUSED.into();
+                }
+                _ => {}
+            }
+            if active_slot.is_none() {
+                armed_at = None;
+            }
+            // Report what Betaflight itself says once Cometa holds ARM high.
+            if let Some(since) = armed_at {
+                let fc = telemetry.fc_armed(since);
+                let settled = fc == Some(true) || now.duration_since(since) >= FC_ARM_GRACE;
+                if fc.is_some() && fc != fc_logged && settled {
+                    let mode = telemetry
+                        .flight_mode
+                        .as_ref()
+                        .map_or("", |(_, m)| m.as_str());
+                    let mut s = crate::sync::lock(&shared.snapshot);
+                    if fc == Some(true) {
+                        log.info(&format!("[crsf] fc_armed mode={mode}"));
+                        if s.takeoff_refusal == FC_NOT_ARMED {
+                            s.takeoff_refusal.clear();
+                        }
+                    } else {
+                        log.warn(&format!("[crsf] fc_not_armed mode={mode}"));
+                        s.takeoff_refusal = FC_NOT_ARMED.into();
+                    }
+                    fc_logged = fc;
+                }
             }
             let payload = crsf::encode_channels(&ch);
             let frame = crsf::frame(crsf::TYPE_CHANNELS, &payload);
@@ -717,7 +822,9 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
             last_rx,
             (fresh_stats, &telemetry),
         );
-        std::thread::sleep(Duration::from_millis(2));
+        // Wake for the next send; the port read above already waits for RX.
+        let wait = next_send.saturating_duration_since(Instant::now());
+        std::thread::sleep(wait.min(Duration::from_millis(2)));
     }
 
     // Al salir: canales al centro y ARM abajo UNA vez, para no dejar el modelo
@@ -796,6 +903,8 @@ struct TelemetryAge {
     /// Última trama del propio módulo (0x29, 0x2E, 0x3A). Mantiene viva la
     /// sesión, nunca cuenta como telemetría del dron.
     module: Option<Instant>,
+    /// Betaflight flight-mode text (0x21), e.g. "STAB" armed or "ACRO*" disarmed.
+    flight_mode: Option<(Instant, String)>,
 }
 
 impl TelemetryAge {
@@ -809,10 +918,26 @@ impl TelemetryAge {
     }
 
     fn recent(&self, now: Instant) -> bool {
-        [self.attitude, self.gps, self.battery]
+        self.last_aircraft()
+            .is_some_and(|t| now.duration_since(t) <= LINK_LOST)
+    }
+
+    fn last_aircraft(&self) -> Option<Instant> {
+        let mode = self.flight_mode.as_ref().map(|(t, _)| *t);
+        [self.attitude, self.gps, self.battery, mode]
             .into_iter()
             .flatten()
-            .any(|t| now.duration_since(t) <= LINK_LOST)
+            .max()
+    }
+
+    /// Betaflight 4.5 `crsfFrameFlightMode` appends '*' while NOT armed. Only a
+    /// frame received after `since` (ARM raised) counts: an older "STAB" from
+    /// before a quick SEGURO/re-arm must not read as armed.
+    fn fc_armed(&self, since: Instant) -> Option<bool> {
+        self.flight_mode
+            .as_ref()
+            .filter(|(t, _)| *t >= since)
+            .map(|(_, m)| !m.ends_with('*'))
     }
 
     fn expire(&self, s: &mut Snapshot, now: Instant) {
@@ -822,6 +947,14 @@ impl TelemetryAge {
         s.osd_age_s = attitude.map(|dt| dt.as_secs_f64());
         s.gps_age_s = age(self.gps).map(|dt| dt.as_secs_f64());
         s.battery_age_s = age(self.battery).map(|dt| dt.as_secs_f64());
+        let mode = self
+            .flight_mode
+            .as_ref()
+            .filter(|(t, _)| now.duration_since(*t) <= LINK_GONE)
+            .map(|(_, m)| m.as_str());
+        if s.fc_mode.as_deref() != mode {
+            s.fc_mode = mode.map(str::to_owned);
+        }
         if age(self.battery).is_none_or(|dt| dt > LINK_GONE) {
             s.batt = None;
         }
@@ -873,10 +1006,16 @@ fn publish_crsf(
     if live {
         if !telemetry.recent(now) {
             s.stage = Stage::Connecting;
+            // Aircraft frames that still arrive, only more than 0.5 s apart,
+            // mean the module's Telem Ratio is too low (1:64 did exactly this).
+            let slow = telemetry
+                .last_aircraft()
+                .is_some_and(|t| now.duration_since(t) <= LINK_GONE);
             s.status_text = match stats {
                 Some(st) if st.uplink_lq > 0 => format!(
-                    "ELRS {:.0} % · sin telemetría del dron (¿feature TELEMETRY?)",
-                    st.uplink_lq
+                    "ELRS {:.0} % · {}",
+                    st.uplink_lq,
+                    if slow { TELEMETRY_SLOW } else { TELEMETRY_NONE }
                 ),
                 _ => "ELRS · sin enlace con el receptor (¿encendido y enlazado?)".into(),
             };
@@ -893,6 +1032,9 @@ fn publish_crsf(
             return;
         }
         s.status_text = format!("ELRS {:.0} % · {} dBm", stats.uplink_lq, stats.rssi_dbm());
+        if let Some(mode) = s.fc_mode.as_deref() {
+            s.status_text = format!("{} · {}", s.status_text, fc_mode_text(mode));
+        }
         // Salud del enlace con los datos que este transporte sí tiene: edad de
         // la última trama y calidad del módulo (LQ) como si fuera la cadencia.
         // Sin vídeo: los campos de vídeo/cola van a 0 a propósito.
@@ -921,8 +1063,26 @@ fn publish_crsf(
         (c.dry, c.control_mode, c.invert[0])
     };
     let pad = shared.gamepad.read_full();
-    s.land_ready =
-        !dry && s.stage == Stage::Live && pad.is_some_and(|p| land_ready(&p, mode == 1, invert));
+    s.land_ready = !dry
+        && s.stage == Stage::Live
+        && s.fc_armed() != Some(false)
+        && pad.is_some_and(|p| land_ready(&p, mode == 1, invert));
+}
+
+/// Status piece for Betaflight's flight-mode text (pieces join with " · ").
+fn fc_mode_text(mode: &str) -> &'static str {
+    match mode.strip_suffix('*') {
+        _ if mode.starts_with("!FS!") => "Betaflight en FAILSAFE",
+        Some("WAIT") => "Betaflight desarmado · esperando GPS",
+        Some(_) => "Betaflight desarmado",
+        None => match mode {
+            "STAB" => "Betaflight ARMADO · Angle",
+            "HOR" => "Betaflight ARMADO · Horizon",
+            "RTH" => "Betaflight ARMADO · GPS Rescue",
+            "ACRO" | "AIR" => "Betaflight ARMADO · Acro",
+            _ => "Betaflight ARMADO",
+        },
+    }
 }
 
 #[cfg(test)]
@@ -1031,11 +1191,11 @@ mod tests {
         let mode = |s: &CrsfSession| s.shared.controls.lock().unwrap().control_mode;
         let other = if mode(&s) == 1 { 2 } else { 1 };
         s.shared.controls.lock().unwrap().dry = false;
-        s.set_control_profile(0.2, [false; 4], other, 0.1);
+        s.set_control_profile(0.2, [false; 4], other, 0.1, 0.35);
         assert_ne!(mode(&s), other, "armado no se intercambian gas y cabeceo");
         assert_eq!(s.shared.controls.lock().unwrap().expo, 0.2);
         s.shared.controls.lock().unwrap().dry = true;
-        s.set_control_profile(0.2, [false; 4], other, 0.1);
+        s.set_control_profile(0.2, [false; 4], other, 0.1, 0.35);
         assert_eq!(mode(&s), other);
         // SEGURO/desarmado y sin mando listo: L/F no encolan nada.
         s.request_force_land();
@@ -1213,38 +1373,146 @@ mod tests {
     }
 
     #[test]
-    fn crsf_land_hold_cancels_on_disarm_or_025s_neutral_only() {
+    fn crsf_land_hold_survives_released_sticks_until_disarm_or_gas_up() {
         let t0 = Instant::now();
         let mut active = true;
         let mut since = None;
-        let pad_min = centered_pad();
-        update_land_hold(&mut active, &mut since, true, Some(&pad_min), t0);
+        update_land_hold(&mut active, &mut since, true, Some(-1.0), t0);
         assert!(!active, "desarmar cancela land_hold");
         assert!(since.is_none());
 
         let mut active = true;
         let mut since = None;
-        update_land_hold(&mut active, &mut since, false, Some(&pad_min), t0);
-        assert!(active, "gas mínimo no es neutro");
-        let centered = crate::sticks::GamepadReading { ly: 0.0, ..pad_min };
-        update_land_hold(&mut active, &mut since, false, Some(&centered), t0);
-        assert!(active);
-        update_land_hold(
-            &mut active,
-            &mut since,
-            false,
-            Some(&centered),
-            t0 + Duration::from_millis(249),
-        );
-        assert!(active, "0,25 s aún no confirmados");
-        update_land_hold(
-            &mut active,
-            &mut since,
-            false,
-            Some(&centered),
-            t0 + Duration::from_millis(250),
-        );
-        assert!(!active, "neutro 0,25 s cancela land_hold");
+        // Muelle suelto (0) = gas de flotar: nunca reanuda, dure lo que dure.
+        for ms in [0, 250, 10_000] {
+            let at = t0 + Duration::from_millis(ms);
+            update_land_hold(&mut active, &mut since, false, Some(0.0), at);
+            assert!(active, "stick suelto {ms} ms no devuelve el gas");
+        }
+        update_land_hold(&mut active, &mut since, false, None, t0);
+        assert!(active, "sin mando sigue en gas mínimo");
+        let up = t0 + Duration::from_secs(20);
+        update_land_hold(&mut active, &mut since, false, Some(0.6), up);
+        let almost = up + Duration::from_millis(249);
+        update_land_hold(&mut active, &mut since, false, Some(0.6), almost);
+        assert!(active, "0,25 s de gas arriba aún no confirmados");
+        let done = up + Duration::from_millis(250);
+        update_land_hold(&mut active, &mut since, false, Some(0.6), done);
+        assert!(!active, "gas arriba 0,25 s devuelve el control");
         assert!(since.is_none());
+    }
+
+    #[test]
+    fn gas_stick_follows_stick_mode_and_inversion() {
+        let p = crate::sticks::GamepadReading {
+            ly: 0.6,
+            ry: -0.6,
+            ..centered_pad()
+        };
+        assert_eq!(gas_stick(&p, false, false), 0.6);
+        assert_eq!(gas_stick(&p, true, false), -0.6);
+        assert_eq!(gas_stick(&p, false, true), -0.6);
+    }
+
+    #[test]
+    fn released_gas_stick_flies_at_hover_not_half() {
+        let pad = Arc::new(SimPad(std::sync::Mutex::new(centered_pad())));
+        let s = session_with_pad(pad.clone());
+        s.shared.controls.lock().unwrap().hover_throttle = 0.35;
+        let mut slot = None;
+        s.set_dry(false);
+        let armed = build_channels(&s.shared, 4, false, true, &mut slot);
+        assert!(armed[4] > crsf::CH_CENTER, "arma con el gas abajo");
+        assert_eq!(armed[2], crsf::axis_to_channel(-1.0));
+        // El muelle devuelve el stick al centro al soltarlo.
+        pad.0.lock().unwrap().ly = 0.0;
+        let released = build_channels(&s.shared, 4, false, true, &mut slot);
+        assert_eq!(released[2], crsf::axis_to_channel(2.0 * 0.35 - 1.0));
+        assert!(released[2] < crsf::CH_CENTER, "nunca 50 % de gas");
+        pad.0.lock().unwrap().ly = 1.0;
+        let top = build_channels(&s.shared, 4, false, true, &mut slot);
+        assert_eq!(top[2], crsf::axis_to_channel(1.0));
+        // LAND manda el mínimo aunque el stick esté suelto o arriba.
+        let land = build_channels(&s.shared, 4, true, true, &mut slot);
+        assert_eq!(land[2], crsf::axis_to_channel(-1.0));
+    }
+
+    #[test]
+    fn slow_aircraft_telemetry_points_at_the_telem_ratio() {
+        let sess = session();
+        let t = Instant::now();
+        let count = AtomicU64::new(1);
+        let status = |ages: &TelemetryAge, now: Instant| {
+            let stats = crsf::LinkStats {
+                uplink_lq: 100,
+                ..Default::default()
+            };
+            publish_crsf(
+                &sess.shared,
+                &count,
+                &count,
+                now,
+                t,
+                Some(now),
+                (Some(stats), ages),
+            );
+            sess.shared.snapshot.lock().unwrap().status_text.clone()
+        };
+        let mut ages = TelemetryAge::default();
+        assert!(status(&ages, t).ends_with(TELEMETRY_NONE));
+        ages.record(crsf::TYPE_BATTERY, t);
+        assert!(status(&ages, t).starts_with("ELRS 100 % · "));
+        // 1 s sin tramas del dron con el receptor enlazado: ratio demasiado bajo.
+        let slow = status(&ages, t + Duration::from_secs(1));
+        assert!(slow.ends_with(TELEMETRY_SLOW), "{slow}");
+        let gone = status(&ages, t + Duration::from_secs(5));
+        assert!(gone.ends_with(TELEMETRY_NONE), "{gone}");
+    }
+
+    #[test]
+    fn betaflight_flight_mode_text_follows_its_disarmed_star() {
+        for (mode, text) in [
+            ("ACRO*", "Betaflight desarmado"),
+            ("STAB*", "Betaflight desarmado"),
+            ("WAIT*", "Betaflight desarmado · esperando GPS"),
+            ("!FS!", "Betaflight en FAILSAFE"),
+            ("!FS!*", "Betaflight en FAILSAFE"),
+            ("STAB", "Betaflight ARMADO · Angle"),
+            ("HOR", "Betaflight ARMADO · Horizon"),
+            ("AIR", "Betaflight ARMADO · Acro"),
+            ("RTH", "Betaflight ARMADO · GPS Rescue"),
+            ("MANU", "Betaflight ARMADO"),
+        ] {
+            assert_eq!(fc_mode_text(mode), text, "{mode}");
+        }
+        // The mode expires with the rest of the aircraft telemetry.
+        let sess = session();
+        let t = Instant::now();
+        let count = AtomicU64::new(1);
+        let ages = TelemetryAge {
+            flight_mode: Some((t, "STAB".into())),
+            ..Default::default()
+        };
+        let stats = crsf::LinkStats {
+            uplink_lq: 100,
+            ..Default::default()
+        };
+        for (dt, armed) in [(0, Some(true)), (5, None)] {
+            let now = t + Duration::from_secs(dt);
+            publish_crsf(
+                &sess.shared,
+                &count,
+                &count,
+                now,
+                t,
+                Some(now),
+                (Some(stats), &ages),
+            );
+            assert_eq!(
+                sess.shared.snapshot.lock().unwrap().fc_armed(),
+                armed,
+                "{dt} s"
+            );
+        }
     }
 }

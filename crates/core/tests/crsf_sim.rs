@@ -265,3 +265,110 @@ fn echo_noise_and_invalid_payloads_do_not_prove_a_link() {
     assert_eq!(s.rx_packets, 0);
     assert_ne!(s.stage, Stage::Live);
 }
+
+#[test]
+fn a_refused_control_request_says_why_and_stays_safe() {
+    let (mut module_side, driver_side) = pair();
+    let (_session, shared, stop) = session_and_shared(true);
+    let h = run(shared.clone(), stop.clone(), driver_side);
+    let mut buf = [0u8; 512];
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut refusal = String::new();
+    while Instant::now() < deadline && refusal.is_empty() {
+        let _ = module_side.write_all(&crsf::frame(crsf::TYPE_ATTITUDE, &[0u8; 6]));
+        let _ = module_side.read(&mut buf);
+        // «Activar control» sin mando: el lazo debe negarse y decir por qué.
+        shared.controls.lock().unwrap().dry = false;
+        std::thread::sleep(Duration::from_millis(30));
+        refusal = shared.snapshot.lock().unwrap().takeoff_refusal.clone();
+    }
+    stop.store(true, Ordering::SeqCst);
+    let _ = h.join();
+    assert!(refusal.starts_with("No armado"), "{refusal:?}");
+    assert!(shared.controls.lock().unwrap().dry, "sigue en SEGURO");
+    assert!(shared.snapshot.lock().unwrap().dry);
+}
+
+/// Pad held still with the gas stick fully down: ready to arm in mode 2.
+struct ReadyPad;
+impl cometa_core::sticks::GamepadProvider for ReadyPad {
+    fn read_full(&self) -> Option<cometa_core::sticks::GamepadReading> {
+        Some(cometa_core::sticks::GamepadReading {
+            lx: 0.0,
+            ly: -1.0,
+            rx: 0.0,
+            ry: 0.0,
+            lt: 0.0,
+            rt: 0.0,
+            buttons: 0,
+            packet: 1,
+            slot: Some(0),
+        })
+    }
+    fn rumble(&self, _: f64, _: u32) {}
+}
+
+#[test]
+fn betaflight_refusing_to_arm_is_reported_instead_of_trusting_arm_high() {
+    let (mut module_side, driver_side) = pair();
+    let mut cfg = SessionConfig::new(
+        Arc::new(LogSink::new(&std::env::temp_dir())),
+        Arc::new(ReadyPad),
+    );
+    cfg.method = "crsf".into();
+    cfg.settings.mode = 2;
+    let session = CrsfSession::for_test(cfg);
+    let shared = session.shared();
+    let stop = Arc::new(AtomicBool::new(false));
+    let h = run(shared.clone(), stop.clone(), driver_side);
+    let stats = [62, 70, 97, 8, 0, 1, 3, 70, 88, 5];
+    let mut buf = [0u8; 4096];
+    // Feeds the loop like a Betaflight FC behind an ELRS link until `done`;
+    // `arm` asks for control once the link is Live.
+    let mut until = |fc_mode: &[u8], arm: bool, done: &dyn Fn() -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(4);
+        while Instant::now() < deadline && !done() {
+            let _ = module_side.write_all(&crsf::frame(crsf::TYPE_ATTITUDE, &[0u8; 6]));
+            let _ = module_side.write_all(&crsf::frame(crsf::TYPE_LINK_STATS, &stats));
+            let _ = module_side.write_all(&crsf::frame(crsf::TYPE_FLIGHT_MODE, fc_mode));
+            let _ = module_side.read(&mut buf);
+            if arm && shared.snapshot.lock().unwrap().stage == Stage::Live {
+                shared.controls.lock().unwrap().dry = false;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        done()
+    };
+    let refused = until(b"ACRO*\0", true, &|| {
+        let s = shared.snapshot.lock().unwrap();
+        s.takeoff_refusal.starts_with("Betaflight no ha armado")
+    });
+    let disarmed = shared.snapshot.lock().unwrap().clone();
+    // SEGURO drops ARM, and the "did not arm" warning goes with it.
+    shared.controls.lock().unwrap().dry = true;
+    let cleared = until(b"ACRO*\0", false, &|| {
+        shared.snapshot.lock().unwrap().takeoff_refusal.is_empty()
+    });
+    let armed = until(b"STAB\0", true, &|| {
+        let s = shared.snapshot.lock().unwrap();
+        s.fc_armed() == Some(true) && s.takeoff_refusal.is_empty()
+    });
+    let flying = shared.snapshot.lock().unwrap().clone();
+    stop.store(true, Ordering::SeqCst);
+    let _ = h.join();
+    assert!(refused, "{:?}", disarmed.takeoff_refusal);
+    assert!(!disarmed.dry, "Cometa holds ARM high meanwhile");
+    assert_eq!(disarmed.fc_armed(), Some(false));
+    assert!(cleared, "SEGURO clears the stale FC_NOT_ARMED warning");
+    assert!(
+        disarmed.status_text.ends_with("Betaflight desarmado"),
+        "{}",
+        disarmed.status_text
+    );
+    assert!(armed, "{:?}", flying.takeoff_refusal);
+    assert!(
+        flying.status_text.ends_with("Betaflight ARMADO · Angle"),
+        "{}",
+        flying.status_text
+    );
+}

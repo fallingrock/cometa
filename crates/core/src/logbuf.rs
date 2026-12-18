@@ -565,6 +565,9 @@ impl LogFile {
 /// Set when the main (UI) thread panics: the process is about to die, and the Neo
 /// engine sends neutral sticks for its last frames instead of the stick held now.
 pub static MAIN_PANICKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// gilrs' reader thread (or ours) panicked: the pad's last sample is frozen and
+/// `read_full` must report no pad, so ELRS drops to SEGURO instead of flying it.
+pub static GAMEPAD_DEAD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Hook de pánico: deja rastro en crash.log antes de morir (como faulthandler del original).
 pub fn install_crash_hook(config_dir: &Path) {
@@ -588,6 +591,9 @@ pub fn install_crash_hook(config_dir: &Path) {
             let _ = f.write_all(msg.as_bytes());
         }
         eprintln!("{msg}");
+        if matches!(thread.name(), Some("gilrs" | "cometa-gamepad")) {
+            GAMEPAD_DEAD.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
         // Worker threads may panic and be recovered; the main thread takes the app down.
         if thread.name() == Some("main") {
             MAIN_PANICKED.store(true, std::sync::atomic::Ordering::Relaxed);

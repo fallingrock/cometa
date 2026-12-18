@@ -196,6 +196,8 @@ pub struct Snapshot {
     pub csv_active: bool,
     pub pilot_descent_age_s: Option<f64>,
     pub descent_timeout_age_s: Option<f64>,
+    /// ELRS + Betaflight: the FC's flight-mode text (CRSF 0x21), fresh or None.
+    pub fc_mode: Option<String>,
 }
 
 impl Default for Snapshot {
@@ -255,6 +257,7 @@ impl Default for Snapshot {
             csv_active: false,
             pilot_descent_age_s: None,
             descent_timeout_age_s: None,
+            fc_mode: None,
         }
     }
 }
@@ -276,6 +279,12 @@ fn control_link_ready(
 }
 
 impl Snapshot {
+    /// Betaflight's own arm state over ELRS: its flight-mode text ends in '*'
+    /// while disarmed. None when the FC sends no flight-mode frame.
+    pub fn fc_armed(&self) -> Option<bool> {
+        self.fc_mode.as_deref().map(|m| !m.ends_with('*'))
+    }
+
     pub fn control_ready(&self) -> bool {
         control_link_ready(
             self.stage,
@@ -343,6 +352,9 @@ pub struct Controls {
     pub sport_mode: bool,
     pub expo: f64,
     pub deadzone: f64,
+    /// Gas con el stick de gas suelto (0..1). Solo ELRS y Betaflight: el Neo
+    /// y MAVLink ya interpretan el centro como «mantener altura».
+    pub hover_throttle: f64,
     /// (throttle, yaw, pitch, roll)
     pub invert: [bool; 4],
     pub control_mode: u8,
@@ -640,6 +652,7 @@ impl Session {
             sport_mode: false,
             expo: s.expo,
             deadzone: s.deadzone,
+            hover_throttle: s.hover_throttle,
             invert: [
                 s.invert_throttle,
                 s.invert_yaw,
@@ -1316,7 +1329,15 @@ impl crate::driver::DriverSession for Session {
         Session::set_input_source(self, source)
     }
 
-    fn set_control_profile(&self, expo: f64, invert: [bool; 4], mode: u8, deadzone: f64) {
+    // The Neo's virtual sticks already treat centre as "hold altitude".
+    fn set_control_profile(
+        &self,
+        expo: f64,
+        invert: [bool; 4],
+        mode: u8,
+        deadzone: f64,
+        _hover: f64,
+    ) {
         Session::set_control_profile(self, expo, invert, mode, deadzone)
     }
 
@@ -4186,6 +4207,7 @@ impl Engine {
                 .st
                 .descent_timeout_at
                 .map(|t| now.duration_since(t).as_secs_f64()),
+            fc_mode: None,
         }
     }
 
@@ -4373,6 +4395,7 @@ mod tests {
                 sport_mode: false,
                 expo: 0.0,
                 deadzone: 0.08,
+                hover_throttle: crate::settings::HOVER_THROTTLE_DEFAULT,
                 invert: [false; 4],
                 control_mode: 2,
                 batt_land_soc: 12,
@@ -4455,6 +4478,7 @@ mod tests {
                 sport_mode: false,
                 expo: 0.0,
                 deadzone: 0.08,
+                hover_throttle: crate::settings::HOVER_THROTTLE_DEFAULT,
                 invert: [false; 4],
                 control_mode: 2,
                 batt_land_soc: 12,
@@ -4572,6 +4596,7 @@ mod safety_tests {
                 sport_mode: false,
                 expo: 0.0,
                 deadzone: 0.08,
+                hover_throttle: crate::settings::HOVER_THROTTLE_DEFAULT,
                 invert: [false; 4],
                 control_mode: 2,
                 batt_land_soc: 12,

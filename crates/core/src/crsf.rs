@@ -238,6 +238,8 @@ impl LinkStats {
             4 => 500,
             5 => 1000,
             6 => 2000,
+            7 => 250,
+            8 => 50,
             _ => 0,
         }
     }
@@ -255,6 +257,15 @@ pub fn decode_link_stats(payload: &[u8]) -> Option<LinkStats> {
         tx_power_idx: payload[6],
         downlink_lq: payload[8],
     })
+}
+
+/// Modo de vuelo 0x21: texto ASCII terminado en NUL. Betaflight manda p. ej.
+/// `STAB` (Angle), `HOR`, `ACRO`, `AIR`, `!FS!` (failsafe) o `!ERR` (armado
+/// bloqueado) y añade `*` mientras está desarmado.
+pub fn decode_flight_mode(payload: &[u8]) -> Option<String> {
+    let text = payload.split(|&b| b == 0).next()?;
+    (!text.is_empty() && text.len() <= 16 && text.iter().all(|b| b.is_ascii_graphic()))
+        .then(|| String::from_utf8_lossy(text).into_owned())
 }
 
 /// GPS 0x02: lat/lon en grados, satélites y altitud en metros.
@@ -282,6 +293,24 @@ pub fn channel_to_axis(ch: u16) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flight_mode_and_every_elrs_power_level_decode() {
+        assert_eq!(decode_flight_mode(b"STAB*\0").as_deref(), Some("STAB*"));
+        assert_eq!(decode_flight_mode(b"!ERR*\0junk").as_deref(), Some("!ERR*"));
+        assert_eq!(decode_flight_mode(b"ACRO").as_deref(), Some("ACRO"));
+        assert_eq!(decode_flight_mode(b"\0"), None);
+        assert_eq!(decode_flight_mode(&[0xFF, b'A', 0]), None);
+        let mw = |idx| {
+            LinkStats {
+                tx_power_idx: idx,
+                ..Default::default()
+            }
+            .tx_power_mw()
+        };
+        let all: Vec<u32> = (0..=9).map(mw).collect();
+        assert_eq!(all, [0, 10, 25, 100, 500, 1000, 2000, 250, 50, 0]);
+    }
 
     #[test]
     fn crc8_matches_the_reference_implementation() {

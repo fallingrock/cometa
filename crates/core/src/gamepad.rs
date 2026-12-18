@@ -171,9 +171,20 @@ struct Shared {
 
 /// Raw inputs kept for the wizard between two frames (a radio sends ~16 channels).
 const RAW_QUEUE: usize = 4096;
+/// The reader thread stamps every 5 ms pass. An older sample means it died or
+/// hangs: its last sticks must not keep flying (same tolerance as ELRS link loss).
+const STALE_AFTER: Duration = Duration::from_millis(500);
+
+/// A sample is usable only while fresh and while gilrs' own thread is alive.
+fn fresh(stamp: Instant, reading: Option<GamepadReading>, now: Instant) -> Option<GamepadReading> {
+    let dead = crate::logbuf::GAMEPAD_DEAD.load(Ordering::Relaxed);
+    (!dead && now.saturating_duration_since(stamp) <= STALE_AFTER)
+        .then_some(reading)
+        .flatten()
+}
 
 pub struct GilrsSticks {
-    latest: Arc<Mutex<Option<GamepadReading>>>,
+    latest: Arc<Mutex<(Instant, Option<GamepadReading>)>>,
     slots: Arc<Mutex<Vec<(u8, bool)>>>,
     shared: Arc<Mutex<Shared>>,
     cmd_tx: mpsc::Sender<Cmd>,
@@ -183,7 +194,7 @@ pub struct GilrsSticks {
 impl GilrsSticks {
     /// Arranca el hilo de eventos gilrs. Err si no hay subsistema de gamepad.
     pub fn new() -> Result<Self, String> {
-        let latest = Arc::new(Mutex::new(None));
+        let latest = Arc::new(Mutex::new((Instant::now(), None)));
         let slots = Arc::new(Mutex::new(Vec::new()));
         let shared = Arc::new(Mutex::new(Shared {
             maps: padmap::load(&crate::cred::config_dir()),
@@ -239,7 +250,8 @@ impl Drop for GilrsSticks {
 
 impl GamepadProvider for GilrsSticks {
     fn read_full(&self) -> Option<GamepadReading> {
-        *crate::sync::lock(&self.latest)
+        let (stamp, reading) = *crate::sync::lock(&self.latest);
+        fresh(stamp, reading, Instant::now())
     }
 
     fn rumble(&self, strength: f64, ms: u32) {
@@ -327,7 +339,7 @@ fn active_reading(
 
 fn run_event_loop(
     gilrs: &mut Gilrs,
-    latest: Arc<Mutex<Option<GamepadReading>>>,
+    latest: Arc<Mutex<(Instant, Option<GamepadReading>)>>,
     slots: Arc<Mutex<Vec<(u8, bool)>>>,
     shared: Arc<Mutex<Shared>>,
     stop: Arc<AtomicBool>,
@@ -433,6 +445,11 @@ fn run_event_loop(
                     refresh_slots(gilrs, &pads, current);
                 }
                 ref input => {
+                    // WGI reports removal from another thread: a late event must
+                    // not bring a removed pad back as the active one.
+                    if !gilrs.gamepad(id).is_connected() {
+                        continue;
+                    }
                     let Some((code, v)) = raw_input(input) else {
                         continue;
                     };
@@ -488,7 +505,7 @@ fn run_event_loop(
                 .and_then(|p| s.maps.get(&p.key));
             active_reading(pads.get(&id)?.reading(id), raws.get(&id), map, capturing)
         });
-        *crate::sync::lock(&latest) = reading;
+        *crate::sync::lock(&latest) = (Instant::now(), reading);
 
         let now = Instant::now();
         pending.retain(|&(t, strength, ms)| {
@@ -629,6 +646,28 @@ pub fn shutdown_steam() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_frozen_sample_stops_counting_as_a_pad() {
+        let t = Instant::now();
+        let held = Some(GamepadReading {
+            lx: 0.0,
+            ly: 0.6,
+            rx: 0.3,
+            ry: 0.0,
+            lt: 0.0,
+            rt: 0.0,
+            buttons: 0,
+            packet: 7,
+            slot: Some(0),
+        });
+        assert_eq!(fresh(t, held, t + Duration::from_millis(100)), held);
+        assert_eq!(fresh(t, held, t + STALE_AFTER), held);
+        assert_eq!(
+            fresh(t, held, t + STALE_AFTER + Duration::from_millis(1)),
+            None
+        );
+    }
 
     #[test]
     fn button_masks_match_xinput() {

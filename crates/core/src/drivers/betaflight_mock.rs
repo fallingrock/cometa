@@ -22,8 +22,8 @@ use std::net::UdpSocket;
 #[derive(Default)]
 pub struct MockStats {
     pub set_raw_rc_count: std::sync::atomic::AtomicUsize,
-    /// Último payload de SET_RAW_RC (AETR+AUX en µs).
-    pub last_rc: Mutex<[u16; 5]>,
+    /// Último payload de SET_RAW_RC (AETR+AUX1 ARM+AUX2 ANGLE en µs).
+    pub last_rc: Mutex<[u16; 6]>,
     pub status_requests: std::sync::atomic::AtomicUsize,
     pub attitude_requests: std::sync::atomic::AtomicUsize,
     pub gps_requests: std::sync::atomic::AtomicUsize,
@@ -43,6 +43,12 @@ pub struct MockFc {
 impl MockFc {
     /// Arranca el mock. `armed` fija si el FC reporta el bit ARM en STATUS.
     pub fn spawn(armed: bool) -> Self {
+        // Por defecto: receptor MSP y GPS activos (lo que espera el engine).
+        Self::spawn_with_features(armed, msp::FEATURE_RX_MSP | msp::FEATURE_GPS)
+    }
+
+    /// Como `spawn`, con la máscara de MSP_FEATURE que anuncia el FC.
+    pub fn spawn_with_features(armed: bool, features: u32) -> Self {
         let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
         socket
             .set_read_timeout(Some(Duration::from_millis(20)))
@@ -53,7 +59,7 @@ impl MockFc {
         let (sh2, st2) = (shutdown.clone(), stats.clone());
         let handle = std::thread::Builder::new()
             .name("mock-betaflight-fc".into())
-            .spawn(move || run_mock(socket, armed, sh2, st2))
+            .spawn(move || run_mock(socket, armed, features, sh2, st2))
             .ok();
         Self {
             addr,
@@ -81,7 +87,13 @@ impl Drop for MockFc {
 }
 
 /// Hilo del mock: recibe frames del driver, cuenta peticiones y contesta.
-fn run_mock(socket: UdpSocket, armed: bool, shutdown: Arc<AtomicBool>, stats: Arc<MockStats>) {
+fn run_mock(
+    socket: UdpSocket,
+    armed: bool,
+    features: u32,
+    shutdown: Arc<AtomicBool>,
+    stats: Arc<MockStats>,
+) {
     use msp_protocol::msp::parser::MspParser;
     let mut parser = MspParser::to_fc(); // peticiones del driver (to FC)
     let mut buf = [0u8; 512];
@@ -93,7 +105,7 @@ fn run_mock(socket: UdpSocket, armed: bool, shutdown: Arc<AtomicBool>, stats: Ar
                 Ok((n, src)) if n > 0 => {
                     for &b in &buf[..n] {
                         if let Ok(Some(pkt)) = parser.parse(b) {
-                            for f in respond(&pkt, armed, &stats, &mut reply_seq) {
+                            for f in respond(&pkt, armed, features, &stats, &mut reply_seq) {
                                 let _ = socket.send_to(&f, src);
                             }
                         }
@@ -107,7 +119,13 @@ fn run_mock(socket: UdpSocket, armed: bool, shutdown: Arc<AtomicBool>, stats: Ar
 }
 
 /// Respuestas del mock al paquete `pkt` del driver: 0..n frames MSP v2 del FC.
-fn respond(pkt: &MspPacket, armed: bool, stats: &MockStats, seq: &mut u8) -> Vec<Vec<u8>> {
+fn respond(
+    pkt: &MspPacket,
+    armed: bool,
+    features: u32,
+    stats: &MockStats,
+    seq: &mut u8,
+) -> Vec<Vec<u8>> {
     use msp_protocol::msp::packet::{MspPacket, MspPacketDirection};
     fn reply(seq: &mut u8, cmd: u16, payload: &[u8]) -> Vec<u8> {
         let p = MspPacket {
@@ -131,6 +149,9 @@ fn respond(pkt: &MspPacket, armed: bool, stats: &MockStats, seq: &mut u8) -> Vec
         }
         c if c == Cmd::MSP_FC_VERSION as u16 => {
             vec![reply(seq, c, &[4, 6, 2])]
+        }
+        c if c == Cmd::MSP_FEATURE as u16 => {
+            vec![reply(seq, c, &features.to_le_bytes())]
         }
         c if c == Cmd::MSP_STATUS as u16 => {
             stats.status_requests.fetch_add(1, Ordering::Relaxed);
@@ -180,8 +201,8 @@ fn respond(pkt: &MspPacket, armed: bool, stats: &MockStats, seq: &mut u8) -> Vec
         c if c == Cmd::MSP_SET_RAW_RC as u16 => {
             stats.set_raw_rc_count.fetch_add(1, Ordering::Relaxed);
             let d = pkt.data.as_slice();
-            if d.len() >= 10 {
-                let mut rc = [0u16; 5];
+            if d.len() >= 12 {
+                let mut rc = [0u16; 6];
                 for (i, v) in rc.iter_mut().enumerate() {
                     *v = u16::from_le_bytes([d[i * 2], d[i * 2 + 1]]);
                 }
@@ -394,15 +415,16 @@ mod verify {
         let shared = test_shared("arm-aux");
         let tx = Arc::new(AtomicU64::new(0));
         // El STATUS del mock devuelve flags==1 → el arm debe confirmar.
-        super::arm_via_aux(&mut port, true, &shared, &tx);
+        assert!(super::arm_via_aux(&mut port, true, &shared, &tx));
         let rc = fc.stats.last_rc.lock().unwrap();
         assert!(
             fc.stats.set_raw_rc_count.load(Ordering::Relaxed) > 0,
             "el arm debe haber enviado SET_RAW_RC"
         );
-        // AETR neutros (throttle abajo) + AUX1 arriba.
+        // AETR neutros (throttle abajo) + AUX1 arriba + AUX2 en ANGLE.
         assert_eq!(rc[0..4], msp::US_NEUTRAL_STICKS);
         assert_eq!(rc[4], ARM_US_ON);
+        assert_eq!(rc[5], ANGLE_US);
         drop(rc);
         drop(port);
         fc.stop();
@@ -421,7 +443,11 @@ mod verify {
         while Instant::now() < deadline && fc.stats.last_rc.lock().unwrap()[4] != ARM_US_OFF {
             std::thread::sleep(Duration::from_millis(20));
         }
-        assert_eq!(fc.stats.last_rc.lock().unwrap()[4], ARM_US_OFF);
+        let rc = *fc.stats.last_rc.lock().unwrap();
+        assert_eq!(rc[4], ARM_US_OFF);
+        // Gas abajo (no 1500) y ANGLE sostenido también al desarmar.
+        assert_eq!(rc[..4], msp::US_NEUTRAL_STICKS);
+        assert_eq!(rc[5], ANGLE_US);
         drop(port);
         fc.stop();
     }
@@ -442,7 +468,7 @@ mod verify {
         std::mem::forget(dead); // nadie lee del "FC muerto"
         let _ = fc; // el mock real solo da stats
         let t0 = Instant::now();
-        super::arm_via_aux(&mut port, true, &shared, &tx);
+        assert!(!super::arm_via_aux(&mut port, true, &shared, &tx));
         // 3 intentos * (40+40 ms) + ack timeouts = ~2.4 s max
         assert!(
             t0.elapsed() < Duration::from_secs(6),
@@ -467,41 +493,42 @@ mod verify {
         // eje 0 = centro de cada canal (1500 en los cuatro) + AUX de arm
         assert_eq!(
             super::stick_channels(
-                0.0, 0.0, 0.0, 0.0, 0.6, 0.0, false, 0.0, [false; 4], false, false, true
+                0.0, 0.0, 0.0, 0.0, 0.6, 0.0, false, 0.0, 0.5, [false; 4], false, false, true
             ),
-            [1500, 1500, 1500, 1500, super::ARM_US_ON]
+            [1500, 1500, 1500, 1500, super::ARM_US_ON, super::ANGLE_US]
         );
         // el 5º canal sigue al estado armado: es lo que mantiene el dron armado
         // entre frames (el bug era mandar solo 4 canales aquí).
         let armado = super::stick_channels(
-            0.0, 0.0, 0.0, 0.0, 0.6, 0.0, false, 0.0, [false; 4], false, false, true,
+            0.0, 0.0, 0.0, 0.0, 0.6, 0.0, false, 0.0, 0.5, [false; 4], false, false, true,
         );
         let desarmado = super::stick_channels(
-            0.0, 0.0, 0.0, 0.0, 0.6, 0.0, false, 0.0, [false; 4], false, false, false,
+            0.0, 0.0, 0.0, 0.0, 0.6, 0.0, false, 0.0, 0.5, [false; 4], false, false, false,
         );
         assert_eq!(armado[4], super::ARM_US_ON);
         assert_eq!(desarmado[4], super::ARM_US_OFF);
         // throttle abajo (ly -1) → 1000 en el canal de gas
         let ch = super::stick_channels(
-            0.0, -1.0, 0.0, 0.0, 0.6, 0.0, false, 0.0, [false; 4], false, false, false,
+            0.0, -1.0, 0.0, 0.0, 0.6, 0.0, false, 0.0, 0.5, [false; 4], false, false, false,
         );
         assert_eq!(ch[2], msp::US_MIN);
         // throttle arriba (+1)
         let ch = super::stick_channels(
-            0.0, 1.0, 0.0, 0.0, 0.6, 0.0, false, 0.0, [false; 4], false, false, false,
+            0.0, 1.0, 0.0, 0.0, 0.6, 0.0, false, 0.0, 0.5, [false; 4], false, false, false,
         );
         assert_eq!(ch[2], msp::US_MAX);
         // land: throttle al mínimo esté el stick donde esté
         let ch = super::stick_channels(
-            0.0, 1.0, 0.0, 0.0, 0.6, 0.0, false, 0.0, [false; 4], true, false, false,
+            0.0, 1.0, 0.0, 0.0, 0.6, 0.0, false, 0.0, 0.5, [false; 4], true, false, false,
         );
         assert_eq!(ch[2], msp::US_MIN);
         // dry (SEGURO): neutros y AUX abajo, nunca mitad de tabla
         let ch = super::stick_channels(
-            1.0, -1.0, 0.5, -0.5, 0.6, 0.0, false, 0.0, [false; 4], false, true, true,
+            1.0, -1.0, 0.5, -0.5, 0.6, 0.0, false, 0.0, 0.5, [false; 4], false, true, true,
         );
         assert_eq!(&ch[..4], &msp::US_NEUTRAL_STICKS);
         assert_eq!(ch[4], super::ARM_US_OFF, "en SEGURO no se puede armar");
+        assert_eq!(ch[5], super::ANGLE_US, "ANGLE también en SEGURO");
         // inversor de throttle (índice 0): espejado alrededor de 1500
         let ch = super::stick_channels(
             0.0,
@@ -512,6 +539,7 @@ mod verify {
             0.0,
             false,
             0.0,
+            0.5,
             [true, false, false, false],
             false,
             false,
@@ -528,6 +556,7 @@ mod verify {
             0.0,
             false,
             0.0,
+            0.5,
             [true, false, false, false],
             true,
             false,
@@ -544,6 +573,7 @@ mod verify {
             0.0,
             false,
             0.0,
+            0.5,
             [false, true, false, true],
             false,
             false,
@@ -552,6 +582,151 @@ mod verify {
         let mirror = 2 * msp::US_CENTER - msp::us_axis(0.6);
         assert_eq!(ch[0], mirror);
         assert_eq!(ch[3], mirror);
+        // Stick de gas con muelle suelto = gas de flotar (35 % → 1350 µs), no
+        // 1500; abajo y arriba siguen siendo 1000 y 2000, también invertido.
+        for invert in [false, true] {
+            let inv = [invert, false, false, false];
+            let gas = |ly: f64| {
+                super::stick_channels(
+                    0.0, ly, 0.0, 0.0, 0.6, 0.0, false, 0.0, 0.35, inv, false, false, true,
+                )[2]
+            };
+            let down = if invert { 1.0 } else { -1.0 };
+            assert_eq!(gas(0.0), msp::us_axis(-0.3));
+            assert_eq!(gas(down), msp::US_MIN);
+            assert_eq!(gas(-down), msp::US_MAX);
+        }
+    }
+
+    /// ANGLE (AUX2) va siempre en el 6º canal, también en land y con el AUX de ARM abajo.
+    #[test]
+    fn angle_aux_is_always_sent() {
+        for (land, armed) in [(false, false), (false, true), (true, true)] {
+            let ch = super::stick_channels(
+                0.3, 0.2, -0.4, 0.1, 0.6, 0.0, false, 0.0, 0.5, [false; 4], land, false, armed,
+            );
+            assert_eq!(ch[5], super::ANGLE_US);
+        }
+        assert!(
+            (900..=1300).contains(&super::ANGLE_US),
+            "rango ANGLE del banco"
+        );
+    }
+
+    /// Un FC sin FEATURE_RX_MSP (SERIAL/CRSF) bloquea el despegue con motivo visible.
+    #[test]
+    fn non_msp_receiver_is_warned_not_blocked() {
+        assert!(super::rx_not_msp(Some(msp::FEATURE_GPS)));
+        assert!(!super::rx_not_msp(Some(msp::FEATURE_RX_MSP)));
+        assert!(!super::rx_not_msp(None), "sin sondeo no se avisa");
+        assert_eq!(super::decode_features(super::encode_features(None)), None);
+        assert_eq!(
+            super::decode_features(super::encode_features(Some(0))),
+            Some(0)
+        );
+    }
+
+    /// Un FC sin GPS (o con "permitir sin GPS") no recibe el gate de sats.
+    #[test]
+    fn gps_gate_skipped_for_gpsless_fc() {
+        let rx = msp::FEATURE_RX_MSP;
+        assert!(super::takeoff_gps_refusal(Some(0), 12, false, Some(rx)).is_none());
+        assert!(super::takeoff_gps_refusal(Some(0), 12, true, None).is_none());
+        assert!(
+            super::takeoff_gps_refusal(Some(0), 12, false, Some(rx | msp::FEATURE_GPS)).is_some()
+        );
+        assert!(super::takeoff_gps_refusal(Some(0), 12, false, None).is_some());
+    }
+
+    /// Mock sin GPS ni RX_MSP: el sondeo MSP_FEATURE lo refleja.
+    #[test]
+    fn read_features_reports_fc_mask() {
+        let fc = MockFc::spawn_with_features(false, 0);
+        let mut port = UdpSerial::connect(fc.addr).unwrap();
+        assert_eq!(msp::read_features(&mut port, true), Some(0));
+        drop(port);
+        fc.stop();
+        let fc = MockFc::spawn(false);
+        let mut port = UdpSerial::connect(fc.addr).unwrap();
+        let f = msp::read_features(&mut port, true).unwrap();
+        assert!(f & msp::FEATURE_RX_MSP != 0 && f & msp::FEATURE_GPS != 0);
+        drop(port);
+        fc.stop();
+    }
+
+    /// El AUX de ARM solo se suelta si un STATUS POSTERIOR a la gracia dice desarmado.
+    #[test]
+    fn arm_command_survives_stale_status() {
+        let t0 = Instant::now();
+        let status = |ms| Some(t0 + Duration::from_millis(ms));
+        // Sin STATUS nuevo (o anterior a la gracia): se mantiene aunque tele.armed=false.
+        assert!(!super::arm_cmd_lost(t0, None, false));
+        assert!(!super::arm_cmd_lost(t0, status(100), false));
+        assert!(!super::arm_cmd_lost(t0, status(499), false));
+        // STATUS tras la gracia: armado = sigue; desarmado = se suelta.
+        assert!(!super::arm_cmd_lost(t0, status(600), true));
+        assert!(super::arm_cmd_lost(t0, status(600), false));
+    }
+
+    /// Sin gamepad (fuente Gamepad) no hay teclado de reserva; con fuente Teclado sí.
+    #[test]
+    fn missing_pad_does_not_fall_back_to_keyboard() {
+        use crate::settings::InputSource::{Gamepad, Keyboard};
+        let keys = [0.5, 0.6, 0.7, 0.8, 0.0];
+        assert_eq!(super::select_sticks(Gamepad, None, keys), None);
+        assert_eq!(
+            super::select_sticks(Gamepad, Some([0.1; 4]), keys),
+            Some([0.1; 4])
+        );
+        assert_eq!(
+            super::select_sticks(Keyboard, None, keys),
+            Some([0.5, 0.6, 0.7, 0.8])
+        );
+    }
+
+    #[test]
+    fn battery_warning_scales_with_cells() {
+        assert!(!super::batt_requires_landing(4_200, 0), "1S llena");
+        assert!(!super::batt_requires_landing(4_350, 0), "1S LiHV llena");
+        assert!(!super::batt_requires_landing(3_700, 0), "1S nominal");
+        assert!(super::batt_requires_landing(3_200, 0), "1S vacía");
+        assert!(!super::batt_requires_landing(7_600, 0), "2S nominal");
+        assert!(super::batt_requires_landing(6_400, 0), "2S vacía");
+        assert!(!super::batt_requires_landing(0, 4), "sin dato");
+        // 4S enchufado lleno (16,8 V → 4 celdas) y luego gastado: 13 V parecería un 3S lleno.
+        let cells = super::cells_for(16_800);
+        assert_eq!(cells, 4);
+        assert!(super::batt_requires_landing(13_000, cells), "4S vacía");
+        assert!(!super::batt_requires_landing(14_800, cells), "4S nominal");
+        assert!(
+            super::batt_requires_landing(9_600, super::cells_for(12_600)),
+            "3S vacía"
+        );
+    }
+
+    #[test]
+    fn analog_prefers_centivolt_field_and_gps_fix_flag() {
+        // 9 bytes: u16 0.01 V en 7..9 (4,12 V) gana al u8 de 0.1 V.
+        let an = dec::analog(&[41, 0, 0, 0, 0, 0, 0, 0x9C, 0x01]).unwrap();
+        assert_eq!(an.vbat_mv, 4_120);
+        // Campo a 0 o ausente: cae al u8.
+        assert_eq!(
+            dec::analog(&[41, 0, 0, 0, 0, 0, 0, 0, 0]).unwrap().vbat_mv,
+            4_100
+        );
+        // fix=1 (STATE(GPS_FIX)) cuenta como fix.
+        let mut tele = TeleState::default();
+        let now = Instant::now();
+        tele.attitude = Some((dec::Attitude::default(), now));
+        tele.gps = Some((
+            dec::RawGps {
+                fix: 1,
+                sats: 7,
+                ..Default::default()
+            },
+            now,
+        ));
+        assert!(tele.to_osd(now).unwrap().gps_used);
     }
 
     #[test]
@@ -628,6 +803,25 @@ mod verify {
         assert!((osd.roll - 12.3).abs() < 1e-9);
         assert!((osd.pitch + 30.0).abs() < 1e-9);
         assert!(osd.motor_on && osd.in_air);
+    }
+
+    /// The keyboard choice used to be overwritten by a hard-coded Gamepad, and
+    /// the no-pad fallback then sent minimum throttle forever.
+    #[test]
+    fn keyboard_choice_reaches_the_msp_engine() {
+        use crate::driver::DriverSession;
+        use crate::settings::InputSource;
+        let mut cfg = SessionConfig::new(test_log("keys"), Arc::new(NullSticks));
+        cfg.settings.input_source = InputSource::Keyboard;
+        cfg.dry = true;
+        let s = super::BetaflightSession::new(String::new(), cfg);
+        let source = || s.shared.controls.lock().unwrap().input_source;
+        assert_eq!(source(), InputSource::Keyboard);
+        s.set_input_source(InputSource::Gamepad);
+        assert_eq!(source(), InputSource::Gamepad);
+        s.set_dry(false);
+        s.set_input_source(InputSource::Keyboard);
+        assert_eq!(source(), InputSource::Gamepad, "not while control is on");
     }
 
     // -- helpers -------------------------------------------------------------

@@ -156,6 +156,19 @@ pub fn identify(port: &mut dyn SerialPort) -> Option<FcIdentity> {
     })
 }
 
+/// Bits de `featureConfig()->enabledFeatures` (Betaflight 4.5, src/main/config/feature.h).
+pub const FEATURE_GPS: u32 = 1 << 7;
+pub const FEATURE_RX_MSP: u32 = 1 << 14;
+
+/// MSP_FEATURE (36): máscara u32 LE de features activas (msp.c: `sbufWriteU32`).
+/// `MSP_RX_CONFIG` no da el tipo de receptor, por eso se usa esta máscara.
+pub fn read_features(port: &mut dyn SerialPort, v2: bool) -> Option<u32> {
+    send_versioned(port, Cmd::MSP_FEATURE, &[], v2).ok()?;
+    let pkt = read_response(port, Cmd::MSP_FEATURE as u16, IDENT_TIMEOUT)?;
+    let d = pkt.data.as_slice();
+    (d.len() >= 4).then(|| u32::from_le_bytes([d[0], d[1], d[2], d[3]]))
+}
+
 /// Petición + respuesta tipada de un comando MSP sin payload.
 fn ask_struct<T: PackedStruct>(port: &mut dyn SerialPort, cmd: Cmd, v2: bool) -> Option<T> {
     send_versioned(port, cmd, &[], v2).ok()?;
