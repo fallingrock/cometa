@@ -1,6 +1,6 @@
 import type { AppEnv, User } from "./env.ts";
 import { getSessionUser } from "./auth.ts";
-import { isSafeId, json, nowS, randomHex, sha256Hex } from "./util.ts";
+import { json, nowS, randomHex, sha256Hex } from "./util.ts";
 
 const USER_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const FLOW_TTL_S = 600;
@@ -85,7 +85,6 @@ export async function pollDevice(request: Request, env: AppEnv): Promise<Respons
       name: string;
       status: string;
       user_id: string | null;
-      token: string | null;
       expires_at: number;
     }>();
   const now = nowS();
@@ -99,22 +98,35 @@ export async function pollDevice(request: Request, env: AppEnv): Promise<Respons
     await env.DB.prepare("DELETE FROM device_flows WHERE device_code_hash = ?").bind(hash).run();
     return json({ status: "denied" });
   }
-  if (flow.status !== "approved" || !flow.token || !flow.user_id) return json({ status: "pending" });
-  const token = flow.token;
-  await env.DB.prepare("DELETE FROM device_flows WHERE device_code_hash = ?").bind(hash).run();
+  if (flow.status !== "approved" || !flow.user_id) return json({ status: "pending" });
+  // Claim the approved flow atomically so only one poll can mint the device token.
+  const claim = await env.DB.prepare(
+    "UPDATE device_flows SET status = 'consuming' WHERE device_code_hash = ? AND status = 'approved'",
+  )
+    .bind(hash)
+    .run();
+  if (!claim.meta.changes) return json({ status: "pending" });
   const user = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(flow.user_id).first<User>();
-  if (!user) return json({ status: "denied" });
-  const tokenHash = await sha256Hex(token);
-  const device = await env.DB.prepare("SELECT id, name FROM devices WHERE token_hash = ?").bind(tokenHash).first<{ id: string; name: string }>();
-  if (device) {
-    await env.DB.prepare("UPDATE devices SET last_seen = ? WHERE id = ?").bind(now, device.id).run();
+  if (!user) {
+    await env.DB.prepare("DELETE FROM device_flows WHERE device_code_hash = ?").bind(hash).run();
+    return json({ status: "denied" });
   }
+  const token = randomHex(32);
+  const tokenHash = await sha256Hex(token);
+  const deviceId = randomHex(12);
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO devices (id, user_id, name, token_hash, created_at, last_seen, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(deviceId, user.id, flow.name, tokenHash, now, now, now + DEVICE_TTL_S),
+    env.DB.prepare("DELETE FROM device_flows WHERE device_code_hash = ?").bind(hash),
+  ]);
   return json({
     status: "approved",
     token,
     api_base: new URL(request.url).origin,
     user: { id: user.id, email: user.email, name: user.name },
-    device: device ? { id: device.id, name: device.name } : null,
+    device: { id: deviceId, name: flow.name },
   });
 }
 
@@ -141,21 +153,13 @@ export async function approveDevice(request: Request, env: AppEnv): Promise<Resp
       .run();
     return json({ ok: true, approved: false });
   }
-  const token = randomHex(32);
-  const tokenHash = await sha256Hex(token);
-  const deviceId = randomHex(12);
-  await env.DB.batch([
-    env.DB.prepare(
-      `INSERT INTO devices (id, user_id, name, token_hash, created_at, last_seen, expires_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(deviceId, user.id, flow.name, tokenHash, now, now, now + DEVICE_TTL_S),
-    env.DB.prepare("UPDATE device_flows SET status = 'approved', user_id = ?, token = ? WHERE user_code = ?").bind(
-      user.id,
-      token,
-      code,
-    ),
-  ]);
-  return json({ ok: true, approved: true, device: { id: deviceId, name: flow.name } });
+  const updated = await env.DB.prepare(
+    "UPDATE device_flows SET status = 'approved', user_id = ? WHERE user_code = ? AND status = 'pending'",
+  )
+    .bind(user.id, code)
+    .run();
+  if (!updated.meta.changes) return json({ error: "already_used" }, 409);
+  return json({ ok: true, approved: true, device: { name: flow.name } });
 }
 
 export async function deviceAuth(request: Request, env: AppEnv): Promise<DeviceAuth | null> {

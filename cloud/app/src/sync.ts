@@ -23,6 +23,7 @@ export function isSafeSyncPath(path: string): boolean {
 
 export function contentTypeFor(path: string): string {
   if (path.endsWith(".json") || path === "index.json" || path === "media.json") return "application/json; charset=utf-8";
+  if (path.startsWith("api/media/photo/") || path.startsWith("api/media/sighting/")) return "image/png";
   if (path.endsWith(".png")) return "image/png";
   if (path.endsWith("/csv")) return "text/csv; charset=utf-8";
   if (path.endsWith("/pdf")) return "application/pdf";
@@ -124,7 +125,13 @@ export async function putManifest(env: AppEnv, user: User, request: Request): Pr
   await env.BUCKET.put(manifestKey(user.id), JSON.stringify(manifest), {
     httpMetadata: { contentType: "application/json; charset=utf-8" },
   });
-  return json({ ok: true, files: entries.length, bytes: total, updated_at: manifest.updated_at });
+  return json({
+    ok: true,
+    files: entries.length,
+    bytes: total,
+    used: userRow?.storage_used ?? 0,
+    updated_at: manifest.updated_at,
+  });
 }
 
 export async function putFile(env: AppEnv, user: User, request: Request, path: string): Promise<Response> {
@@ -139,13 +146,26 @@ export async function putFile(env: AppEnv, user: User, request: Request, path: s
   const quotaError = await checkQuota(env, user.id, oldSize, length);
   if (quotaError) return quotaError;
   const sha = (request.headers.get("X-Cometa-Sha256") || "").toLowerCase().slice(0, 64);
-  const body = request.body ?? new Uint8Array();
-  await env.BUCKET.put(key, body, {
-    httpMetadata: { contentType: contentTypeFor(path) },
-    customMetadata: { sha256: /^[a-f0-9]{64}$/.test(sha) ? sha : "" },
-  });
-  await updateUsed(env, user.id, oldSize, length);
-  return json({ ok: true, path, size: length, old_size: oldSize });
+  let stored: R2Object;
+  try {
+    const body =
+      length > 0 && request.body
+        ? request.body.pipeThrough(new FixedLengthStream(length))
+        : new Uint8Array(0);
+    stored = await env.BUCKET.put(key, body, {
+      httpMetadata: { contentType: contentTypeFor(path) },
+      customMetadata: { sha256: /^[a-f0-9]{64}$/.test(sha) ? sha : "" },
+    });
+  } catch {
+    return json({ error: "bad_length" }, 400);
+  }
+  if (stored.size !== length) {
+    await env.BUCKET.delete(key);
+    await updateUsed(env, user.id, oldSize, 0);
+    return json({ error: "bad_length" }, 400);
+  }
+  await updateUsed(env, user.id, oldSize, stored.size);
+  return json({ ok: true, path, size: stored.size, old_size: oldSize });
 }
 
 export async function deleteFile(env: AppEnv, user: User, path: string): Promise<Response> {
@@ -176,6 +196,23 @@ export async function startMultipart(env: AppEnv, user: User, request: Request):
   const upload = await env.BUCKET.createMultipartUpload(key, {
     httpMetadata: { contentType: contentTypeFor(path) },
   });
+  const now = nowS();
+  await env.DB.prepare("DELETE FROM multipart_uploads WHERE created_at < ?").bind(now - 86400).run();
+  try {
+    await env.DB.prepare(
+      `INSERT INTO multipart_uploads (upload_id, user_id, path, declared_size, uploaded_bytes, created_at)
+       VALUES (?, ?, ?, ?, 0, ?)`,
+    )
+      .bind(upload.uploadId, user.id, path, size, now)
+      .run();
+  } catch (e) {
+    try {
+      await upload.abort();
+    } catch {
+      /* ignore */
+    }
+    return json({ error: "busy" }, 503);
+  }
   return json({ uploadId: upload.uploadId, key: path, part_size: MAX_SINGLE_UPLOAD });
 }
 
@@ -189,11 +226,34 @@ export async function uploadPart(env: AppEnv, user: User, request: Request, url:
   const length = Number(request.headers.get("Content-Length"));
   if (!Number.isFinite(length) || length <= 0 || length > MAX_SINGLE_UPLOAD) return json({ error: "bad_part_size" }, 413);
   if (!request.body) return json({ error: "empty_body" }, 400);
+  const slot = await env.DB.prepare(
+    "SELECT declared_size FROM multipart_uploads WHERE upload_id = ? AND user_id = ? AND path = ?",
+  )
+    .bind(uploadId, user.id, path)
+    .first<{ declared_size: number }>();
+  if (!slot) return json({ error: "bad_upload" }, 404);
+  const reserve = await env.DB.prepare(
+    `UPDATE multipart_uploads SET uploaded_bytes = uploaded_bytes + ?1
+     WHERE upload_id = ?2 AND user_id = ?3 AND path = ?4 AND uploaded_bytes + ?1 <= declared_size`,
+  )
+    .bind(length, uploadId, user.id, path)
+    .run();
+  if (!reserve.meta.changes) return json({ error: "too_large", max: slot.declared_size }, 413);
+  const release = () =>
+    env.DB.prepare(
+      `UPDATE multipart_uploads
+       SET uploaded_bytes = CASE WHEN uploaded_bytes >= ?1 THEN uploaded_bytes - ?1 ELSE 0 END
+       WHERE upload_id = ?2 AND user_id = ?3 AND path = ?4`,
+    )
+      .bind(length, uploadId, user.id, path)
+      .run();
   const upload = env.BUCKET.resumeMultipartUpload(fileKey(user.id, path), uploadId);
   try {
-    const part = await upload.uploadPart(partNumber, request.body);
+    const body = request.body.pipeThrough(new FixedLengthStream(length));
+    const part = await upload.uploadPart(partNumber, body);
     return json({ partNumber: part.partNumber, etag: part.etag });
   } catch (e) {
+    await release();
     return json({ error: "part_failed", detail: String(e).slice(0, 120) }, 502);
   }
 }
@@ -224,19 +284,38 @@ export async function completeMultipart(env: AppEnv, user: User, request: Reques
     parts.push({ partNumber: p.partNumber as number, etag: p.etag });
   }
   parts.sort((a, b) => a.partNumber - b.partNumber);
+  const slot = await env.DB.prepare(
+    "SELECT declared_size, uploaded_bytes FROM multipart_uploads WHERE upload_id = ? AND user_id = ? AND path = ?",
+  )
+    .bind(uploadId, user.id, path)
+    .first<{ declared_size: number; uploaded_bytes: number }>();
+  if (!slot) return json({ error: "bad_upload" }, 404);
+  if (slot.declared_size !== size || slot.uploaded_bytes !== size) return json({ error: "bad_request" }, 400);
   const key = fileKey(user.id, path);
   const old = await env.BUCKET.head(key);
   const oldSize = old?.size ?? 0;
   const quotaError = await checkQuota(env, user.id, oldSize, size);
   if (quotaError) return quotaError;
   const upload = env.BUCKET.resumeMultipartUpload(key, uploadId);
+  let stored: R2Object;
   try {
-    await upload.complete(parts);
+    stored = await upload.complete(parts);
   } catch (e) {
     return json({ error: "complete_failed", detail: String(e).slice(0, 120) }, 502);
   }
-  await updateUsed(env, user.id, oldSize, size);
-  return json({ ok: true, path, size, old_size: oldSize });
+  const actualSize = stored.size;
+  const discard = async (response: Response) => {
+    await env.BUCKET.delete(key);
+    await updateUsed(env, user.id, oldSize, 0);
+    await env.DB.prepare("DELETE FROM multipart_uploads WHERE upload_id = ?").bind(uploadId).run();
+    return response;
+  };
+  if (actualSize !== size) return discard(json({ error: "bad_length" }, 400));
+  const postQuota = await checkQuota(env, user.id, oldSize, actualSize);
+  if (postQuota) return discard(postQuota);
+  await updateUsed(env, user.id, oldSize, actualSize);
+  await env.DB.prepare("DELETE FROM multipart_uploads WHERE upload_id = ?").bind(uploadId).run();
+  return json({ ok: true, path, size: actualSize, old_size: oldSize });
 }
 
 export async function abortMultipart(env: AppEnv, user: User, request: Request): Promise<Response> {
@@ -252,6 +331,9 @@ export async function abortMultipart(env: AppEnv, user: User, request: Request):
   } catch {
     /* already gone */
   }
+  await env.DB.prepare("DELETE FROM multipart_uploads WHERE upload_id = ? AND user_id = ? AND path = ?")
+    .bind(body.uploadId, user.id, body.path)
+    .run();
   return json({ ok: true });
 }
 
@@ -314,6 +396,7 @@ export async function deleteAccountData(env: AppEnv, user: User): Promise<void> 
     if (!listed.truncated) break;
   }
   await env.DB.batch([
+    env.DB.prepare("DELETE FROM multipart_uploads WHERE user_id = ?").bind(user.id),
     env.DB.prepare("DELETE FROM live WHERE user_id = ?").bind(user.id),
     env.DB.prepare("DELETE FROM devices WHERE user_id = ?").bind(user.id),
     env.DB.prepare("DELETE FROM device_flows WHERE user_id = ?").bind(user.id),

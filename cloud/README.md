@@ -85,6 +85,7 @@ El servidor local simula D1 y R2 con el runtime de Vite/cf; los datos locales se
 - `cometa-app` desplegado en `app.cometapp.org` con D1 migrada, bucket `cometa-media` y OAuth de GitHub y Google configurados (Google en estado En producción).
 - Secretos guardados solo en `cloud/app/.deploy.env` (ignorado por git, permisos 600); las variables OAuth reales no están en el repo.
 - Probado en producción: login real con Google y GitHub, flujo de dispositivo, subida, manifiesto, `Range`, cabina en vivo y borrado de cuenta. Las cuentas de prueba se eliminaron al terminar.
+- Endurecimiento aplicado tras la auditoría: migración `0002_quota_integrity.sql` (reservas de bytes multiparte y contadores de rate limit), validación de longitud real con `FixedLengthStream` + tamaño real de R2, token de dispositivo generado solo en el poll, MIME correcto de miniaturas, `HEAD /api/health`, rate limit por IP en auth/dispositivo, HTTPS forzado y HSTS en la zona, y vida de 7 días por defecto de R2 para multipart incompletos.
 
 ## Notas
 

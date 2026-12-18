@@ -5,7 +5,7 @@ import {
   deleteSession,
   getSessionUser,
 } from "./auth.ts";
-import { deleteAccountData, getLive, isSafeSyncPath } from "./sync.ts";
+import { contentTypeFor, deleteAccountData, getLive, isSafeSyncPath } from "./sync.ts";
 import { API_HEADERS, isSafeId, json, nowS, sameOrigin } from "./util.ts";
 
 export async function sessionResponse(request: Request, env: AppEnv): Promise<Response> {
@@ -205,7 +205,8 @@ export async function serveStoredFile(
   const key = `u/${user.id}/files/${path}`;
   const head = await env.BUCKET.head(key);
   if (!head) return json({ error: "not_found" }, 404);
-  const contentType = head.httpMetadata?.contentType || "application/octet-stream";
+  const byPath = contentTypeFor(path);
+  const contentType = byPath !== "application/octet-stream" ? byPath : (head.httpMetadata?.contentType || "application/octet-stream");
   const isMedia = contentType.startsWith("image/") || contentType.startsWith("video/");
   const disposition = isMedia ? "inline" : `attachment; filename="${fileNameFor(path)}"`;
   const headers = new Headers({

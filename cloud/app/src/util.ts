@@ -1,3 +1,5 @@
+import type { AppEnv } from "./env.ts";
+
 export const USER_QUOTA_BYTES = 1024 * 1024 * 1024; // 1 GiB per account
 export const GLOBAL_QUOTA_BYTES = 10_200_000_000; // leave headroom inside R2's 10 GB free tier
 export const MAX_SINGLE_UPLOAD = 90 * 1024 * 1024;
@@ -174,4 +176,36 @@ export async function verifyPayload<T>(secret: string, token: string): Promise<T
 
 export function isSafeId(id: string): boolean {
   return /^[A-Za-z0-9_-]{1,160}$/.test(id);
+}
+
+/** Fixed-window per-IP limiter stored in D1 (IP hashed, counters expire naturally). */
+export async function rateLimit(
+  env: AppEnv,
+  request: Request,
+  bucket: string,
+  limit: number,
+  windowSeconds: number,
+): Promise<Response | null> {
+  const ip = request.headers.get("CF-Connecting-IP") || "local";
+  const key = `${bucket}:${(await sha256Hex(ip)).slice(0, 24)}`;
+  const now = nowS();
+  const windowStart = now - (now % windowSeconds);
+  if (Math.random() < 0.02) {
+    await env.DB.prepare("DELETE FROM rate_limits WHERE window_start < ?").bind(now - 86400).run();
+  }
+  await env.DB.prepare(
+    `INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, 1)
+     ON CONFLICT(key) DO UPDATE SET
+       count = CASE WHEN window_start = excluded.window_start THEN count + 1 ELSE 1 END,
+       window_start = excluded.window_start`,
+  )
+    .bind(key, windowStart)
+    .run();
+  const row = await env.DB.prepare("SELECT count FROM rate_limits WHERE key = ?")
+    .bind(key)
+    .first<{ count: number }>();
+  if ((row?.count ?? 0) > limit) {
+    return json({ error: "rate_limited" }, 429, { "Retry-After": String(Math.max(1, windowStart + windowSeconds - now)) });
+  }
+  return null;
 }

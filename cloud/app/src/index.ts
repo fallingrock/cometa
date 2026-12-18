@@ -29,7 +29,7 @@ import {
   startMultipart,
   uploadPart,
 } from "./sync.ts";
-import { fail, json, sameOrigin, text } from "./util.ts";
+import { API_HEADERS, fail, json, rateLimit, sameOrigin, text } from "./util.ts";
 
 async function requireUser(request: Request, env: AppEnv): Promise<User | Response> {
   const user = await getSessionUser(request, env);
@@ -46,6 +46,7 @@ async function route(request: Request, env: AppEnv): Promise<Response> {
   }
 
   if (path === "/api/health" && method === "GET") return json({ ok: true, service: "cometa-cloud" });
+  if (path === "/api/health" && method === "HEAD") return new Response(null, { status: 200, headers: API_HEADERS });
 
   if (path === "/api/session" && method === "GET") return sessionResponse(request, env);
   if (path === "/api/logout" && method === "POST") return logoutResponse(request, env);
@@ -55,13 +56,23 @@ async function route(request: Request, env: AppEnv): Promise<Response> {
     if (method !== "GET") return fail(405, "method_not_allowed");
     const match = path.match(/^\/auth\/([a-z]+)(\/callback)?$/);
     if (!match) return fail(404, "not_found");
+    const limited = await rateLimit(env, request, "auth", 60, 600);
+    if (limited) return limited;
     const [, provider, callback] = match;
     return callback ? callbackAuth(provider, request, env) : startAuth(provider, request, env);
   }
 
   // Desktop device authorization flow (no browser session for start/poll).
-  if (path === "/api/device/start" && method === "POST") return startDevice(request, env);
-  if (path === "/api/device/poll" && method === "POST") return pollDevice(request, env);
+  if (path === "/api/device/start" && method === "POST") {
+    const limited = await rateLimit(env, request, "devstart", 30, 600);
+    if (limited) return limited;
+    return startDevice(request, env);
+  }
+  if (path === "/api/device/poll" && method === "POST") {
+    const limited = await rateLimit(env, request, "devpoll", 300, 600);
+    if (limited) return limited;
+    return pollDevice(request, env);
+  }
   if (path === "/api/device/approve" && method === "POST") return approveDevice(request, env);
   if (path === "/api/device/revoke" && method === "POST") return revokeDevice(request, env);
   if (path === "/api/devices" && method === "GET") return listDevices(request, env);

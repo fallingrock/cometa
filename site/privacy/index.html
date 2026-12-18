@@ -33,7 +33,7 @@
         <li><strong>Flights and media you sync:</strong> the flight summaries, telemetry details, route, charts, CSV/PDF/GeoJSON files, videos, photos and sightings that the desktop app uploads according to your sync options.</li>
         <li><strong>Live cabin status:</strong> while the app is open and sync is enabled, the latest battery, link, wind, stage and ENAIRE status overwrite the previous value. It is not kept as a history.</li>
         <li><strong>Devices and sessions:</strong> the name of each linked computer, timestamps and hashed access tokens. Raw session and device tokens are never stored on the server.</li>
-        <li><strong>Technical logs:</strong> Cloudflare, our hosting provider, processes standard request metadata needed to deliver and protect the service.</li>
+        <li><strong>Technical logs and abuse counters:</strong> Cloudflare, our hosting provider, processes standard request metadata needed to deliver and protect the service. We keep short-lived rate-limit counters keyed by a SHA-256 hash of your IP address for sign-in and device-linking endpoints; they expire automatically.</li>
       </ul>
 
       <h2>How we use it</h2>
@@ -46,7 +46,7 @@
       <p>We use one strictly necessary session cookie (<code>cometa_session</code>) to keep you signed in to the browser panel for up to 30 days. We do not use analytics or advertising cookies. The desktop app stores a private device token in its local configuration folder; you can unlink it anytime from <strong>Settings → System → Cloud panel</strong>.</p>
 
       <h2>Retention and deletion</h2>
-      <p>We keep your account, flights and media until you delete them. You can delete individual flight files from the app's sync, or delete the account and all its stored objects by calling <code>DELETE /api/account</code> while signed in, or by emailing us from the address linked to your account. Sessions expire after 30 days; device tokens expire after one year unless revoked earlier. Live cabin status is overwritten on each update.</p>
+      <p>We keep your account, flights and media until you delete them. You can delete your account and all its stored objects from the cloud panel with <strong>Eliminar cuenta</strong>, by calling <code>DELETE /api/account</code> while signed in, or by emailing us from the address linked to your account. Deleting a flight from your local folder does not currently remove the uploaded copy from the cloud; remove the account or contact us to wipe all synced data. Sessions expire after 30 days; device tokens expire after one year unless revoked earlier. Live cabin status is overwritten on each update.</p>
 
       <h2>Your rights</h2>
       <p>You can access and download your flights from the panel, request a copy of your account data, correct it, or ask us to delete it by contacting <a href="mailto:josea.castillodiez@gmail.com">josea.castillodiez@gmail.com</a>. You may also lodge a complaint with your data protection authority.</p>

@@ -23,6 +23,8 @@ const jsonReq = async (path, opts = {}) => {
 const health = await jsonReq("/api/health");
 assert.equal(health.status, 200);
 assert.equal(health.data.service, "cometa-cloud");
+const healthHead = await fetch(base + "/api/health", { method: "HEAD" });
+assert.equal(healthHead.status, 200);
 
 const session0 = await jsonReq("/api/session");
 assert.equal(session0.data.cloud, true);
@@ -117,6 +119,7 @@ await putBytes("index.json", enc.encode(JSON.stringify(index)));
 await putBytes("m/smoke-flight.json", enc.encode(JSON.stringify({ ...index.missions[0], samples_data: [], route: [], incidents_data: [], files_data: [], videos: [] })));
 await putBytes("media.json", enc.encode(JSON.stringify({ items: [], counts: { video: 0, photo: 0, sighting: 0 }, total: 0 })));
 await putBytes("api/file/smoke-flight/csv", enc.encode("ts,alt_m\n0,1\n1,2\n"));
+await putBytes("api/media/sighting/2026-10-12_104200/001/mini", enc.encode("fake-png-mini"));
 const empty = await fetch(`${base}/api/sync/file?path=${encodeURIComponent("api/file/smoke-flight/geojson")}`, {
   method: "PUT",
   headers: { ...AH, "Content-Length": "0", "X-Cometa-Sha256": await sha256(new Uint8Array()) },
@@ -153,6 +156,9 @@ assert.equal(csvHead.headers.get("content-length"), "17");
 const zero = await fetch(`${base}/api/file/smoke-flight/geojson`, { headers: H });
 assert.equal(zero.status, 200);
 assert.equal(await zero.text(), "");
+const mini = await fetch(`${base}/api/media/sighting/2026-10-12_104200/001/mini`, { headers: H });
+assert.equal(mini.status, 200);
+assert.equal(mini.headers.get("content-type"), "image/png");
 assert.equal((await fetch(`${base}/api/file/smoke-flight/csv`)).status, 401);
 assert.equal((await fetch(`${base}/api/media/photo/foto-20260101-000000-001.png`, { headers: H })).status, 404);
 assert.equal((await fetch(`${base}/api/missions/..%2Fsecret`, { headers: H })).status, 404);
@@ -176,6 +182,41 @@ const live = await jsonReq("/api/live", { headers: H });
 assert.equal(live.data.stage, "live");
 assert.equal(live.data.battery, 78);
 assert.equal(live.data.method, "crsf");
+
+// Multipart quota integrity: declared size limits parts and completion.
+const overStart = await jsonReq("/api/sync/multipart/start", {
+  method: "POST",
+  headers: { ...AH, "Content-Type": "application/json" },
+  body: JSON.stringify({ path: "api/file/smoke-flight/pdf", size: 5 }),
+});
+assert.equal(overStart.status, 200);
+const overPart = await fetch(
+  `${base}/api/sync/multipart/part?path=${encodeURIComponent("api/file/smoke-flight/pdf")}&uploadId=${encodeURIComponent(overStart.data.uploadId)}&partNumber=1`,
+  { method: "PUT", headers: { ...AH, "Content-Length": "6" }, body: enc.encode("123456") },
+);
+assert.equal(overPart.status, 413);
+const partialPart = await fetch(
+  `${base}/api/sync/multipart/part?path=${encodeURIComponent("api/file/smoke-flight/pdf")}&uploadId=${encodeURIComponent(overStart.data.uploadId)}&partNumber=2`,
+  { method: "PUT", headers: { ...AH, "Content-Length": "4" }, body: enc.encode("1234") },
+);
+assert.equal(partialPart.status, 200);
+const partialPartJson = await partialPart.json();
+const badComplete = await jsonReq("/api/sync/multipart/complete", {
+  method: "POST",
+  headers: { ...AH, "Content-Type": "application/json" },
+  body: JSON.stringify({
+    path: "api/file/smoke-flight/pdf",
+    uploadId: overStart.data.uploadId,
+    size: 5,
+    parts: [{ partNumber: 1, etag: "deadbeef" }, partialPartJson],
+  }),
+});
+assert.ok(badComplete.status >= 400, `unexpected complete: ${JSON.stringify(badComplete.data)}`);
+await jsonReq("/api/sync/multipart/abort", {
+  method: "POST",
+  headers: { ...AH, "Content-Type": "application/json" },
+  body: JSON.stringify({ path: "api/file/smoke-flight/pdf", uploadId: overStart.data.uploadId }),
+});
 
 // Multipart upload (>20 MiB, two parts) and ranged read.
 const part1 = new Uint8Array(20 * 1024 * 1024);
