@@ -31,6 +31,19 @@ Los informes completos de cada hilo viven en la sesión; la síntesis consolidad
 
 **Totales:** 110 lanzados · 103 completados · 7 interrumpidos (R1 y R2, por reinicio del hilo).
 
+## Rondas pre-publicación (18 de diciembre)
+
+Antes de publicar la 1.8.0 se lanzaron 4 rondas más (20 agentes, mismo modelo):
+
+| Ronda | Agentes | Resultado |
+|---|---|---|
+| P1 | Revisión diff 1.8.0 · Verificación tests independiente · Bloques `verify.sh` · Regresiones web final · Consistencia release 1.8.0 | 5/5; sin hallazgos graves |
+| P2 | Bench checks/forest health · Player subtitles/clock/share · Atlas vegetation/packs · Web JS tras últimos cambios · `cargo test --workspace --locked` | 5/5; 2 bugs JS (carrera de ruta y foco del modal) y 1 de `crop_stats` corregidos; workspace 1272 ok |
+| P3 | Detect library/engine · Atlas vegetation · Revisión fixes recientes · Clippy workspace · Runbook publicación 1.8.0 | 5/5; clippy OK; runbook documentado |
+| P4 | Workspace final · Git/fmt final · Release scripts final · Revisión dos últimos commits · Checklist publicación | 5/5; árbol limpio, workspace 1272 ok, `verify_release` OK |
+
+Evidencia adicional de la ronda: compilación release (`target/release/cometa`, 39,8 MB), `--version` = Cometa 1.8.0, `--selftest` = OK LOCAL, `--demo` con captura (3,9 MB), y prueba de extremo a extremo contra el **binario release real** con el panel activado en `settings.json` (puerto 18090, carpeta sintética con misión JSON, `oaks.csv`, foto y avistamiento): Historial con 2 misiones, mapa con recorrido, `/api/live` en modo demo, `/api/media` con foto y avistamiento, galería con imágenes cargadas, ficha con coordenadas y vuelo con fila MP4 pendiente; 0 errores de consola. Dos fixes JS y uno de `forest::health` commiteados (`812c571`, `a6a003f`).
+
 ## Qué produjo la campaña
 
 - **Plan de autopilot:** revisión contra el código real → rev. 8 ([plan definitivo](2026-12-17-autopilot-plan-definitivo.md), §13): enum canónico sin auto-reanudación, lo ya hecho sale de la fase 0 (`MANUAL_CONTROL`, filtro sysid), Betaflight MSP legible vs checklist de máscara, fallos reales de CRSF/Neo/MAVLink/Betaflight como P0/P1 de fase 0, matriz de fallos, caja negra JSONL, criterios verificables sin hardware y alcance realista de 1.8.0.
