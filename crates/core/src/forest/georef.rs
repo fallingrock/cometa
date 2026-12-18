@@ -120,7 +120,7 @@ pub fn crs_is_wgs84(image_path: &Path) -> Option<bool> {
     let text = std::fs::read_to_string(prj)
         .unwrap_or_default()
         .to_uppercase();
-    let projected = text.contains("PROJCS") || text.contains("UTM");
+    let projected = text.contains("PROJCS") || text.contains("PROJCRS") || text.contains("UTM");
     Some(
         !projected && (text.contains("GEOGCS") || text.contains("WGS 84") || text.contains("4326")),
     )

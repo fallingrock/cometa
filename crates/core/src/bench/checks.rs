@@ -1036,10 +1036,10 @@ fn b18(r: &Reading) -> Check {
         format!("{ok}/{total} ESC")
     };
     let age = r.flag_age("DSHOT_TELEM");
-    let (estado, text) = if age <= 0.0 {
-        if total == 0 {
-            (Estado::Na, "Sin telemetría de motores.")
-        } else if ok == total {
+    let (estado, text) = if total == 0 {
+        (Estado::Na, "Sin telemetría de motores.")
+    } else if age <= 0.0 {
+        if ok == total {
             (Estado::Pass, "Los ESC contestan.")
         } else {
             (Estado::Warn, "No responden todos los ESC.")
