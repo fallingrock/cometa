@@ -289,7 +289,10 @@ pub fn render(m: &Mission, cache: &Path) -> Vec<u8> {
             .gps
             .map_or("No GPS".to_string(), |[a, b]| format!("{a:.5}, {b:.5}"));
         p.text(x, 118., 9, MUTED, &location);
-        if let Some(value) = f.confidence {
+        if let Some(value) = f
+            .confidence
+            .filter(|_| !f.model.eq_ignore_ascii_case("manual"))
+        {
             p.text(
                 x,
                 102.,

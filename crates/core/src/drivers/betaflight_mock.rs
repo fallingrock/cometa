@@ -467,38 +467,38 @@ mod verify {
         // eje 0 = centro de cada canal (1500 en los cuatro) + AUX de arm
         assert_eq!(
             super::stick_channels(
-                0.0, 0.0, 0.0, 0.0, 0.6, false, 0.0, [false; 4], false, false, true
+                0.0, 0.0, 0.0, 0.0, 0.6, 0.0, false, 0.0, [false; 4], false, false, true
             ),
             [1500, 1500, 1500, 1500, super::ARM_US_ON]
         );
         // el 5º canal sigue al estado armado: es lo que mantiene el dron armado
         // entre frames (el bug era mandar solo 4 canales aquí).
         let armado = super::stick_channels(
-            0.0, 0.0, 0.0, 0.0, 0.6, false, 0.0, [false; 4], false, false, true,
+            0.0, 0.0, 0.0, 0.0, 0.6, 0.0, false, 0.0, [false; 4], false, false, true,
         );
         let desarmado = super::stick_channels(
-            0.0, 0.0, 0.0, 0.0, 0.6, false, 0.0, [false; 4], false, false, false,
+            0.0, 0.0, 0.0, 0.0, 0.6, 0.0, false, 0.0, [false; 4], false, false, false,
         );
         assert_eq!(armado[4], super::ARM_US_ON);
         assert_eq!(desarmado[4], super::ARM_US_OFF);
         // throttle abajo (ly -1) → 1000 en el canal de gas
         let ch = super::stick_channels(
-            0.0, -1.0, 0.0, 0.0, 0.6, false, 0.0, [false; 4], false, false, false,
+            0.0, -1.0, 0.0, 0.0, 0.6, 0.0, false, 0.0, [false; 4], false, false, false,
         );
         assert_eq!(ch[2], msp::US_MIN);
         // throttle arriba (+1)
         let ch = super::stick_channels(
-            0.0, 1.0, 0.0, 0.0, 0.6, false, 0.0, [false; 4], false, false, false,
+            0.0, 1.0, 0.0, 0.0, 0.6, 0.0, false, 0.0, [false; 4], false, false, false,
         );
         assert_eq!(ch[2], msp::US_MAX);
         // land: throttle al mínimo esté el stick donde esté
         let ch = super::stick_channels(
-            0.0, 1.0, 0.0, 0.0, 0.6, false, 0.0, [false; 4], true, false, false,
+            0.0, 1.0, 0.0, 0.0, 0.6, 0.0, false, 0.0, [false; 4], true, false, false,
         );
         assert_eq!(ch[2], msp::US_MIN);
         // dry (SEGURO): neutros y AUX abajo, nunca mitad de tabla
         let ch = super::stick_channels(
-            1.0, -1.0, 0.5, -0.5, 0.6, false, 0.0, [false; 4], false, true, true,
+            1.0, -1.0, 0.5, -0.5, 0.6, 0.0, false, 0.0, [false; 4], false, true, true,
         );
         assert_eq!(&ch[..4], &msp::US_NEUTRAL_STICKS);
         assert_eq!(ch[4], super::ARM_US_OFF, "en SEGURO no se puede armar");
@@ -509,6 +509,7 @@ mod verify {
             0.0,
             0.0,
             0.6,
+            0.0,
             false,
             0.0,
             [true, false, false, false],
@@ -524,6 +525,7 @@ mod verify {
             1.0,
             0.0,
             0.6,
+            0.0,
             false,
             0.0,
             [false, true, false, true],

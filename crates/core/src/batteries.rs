@@ -90,7 +90,18 @@ impl BatteryStore {
     }
 
     pub fn add_pack(&mut self, name: &str, cells: u8, capacity_mah: u32) -> String {
-        let pack = BatteryPack::new(name, cells, capacity_mah);
+        let mut pack = BatteryPack::new(name, cells, capacity_mah);
+        if self.packs.iter().any(|p| p.id == pack.id) {
+            // Two identical packs added in the same second must not share an id.
+            for n in 1u64.. {
+                let seed = format!("{}|{}|{}|{}", pack.name, pack.cells, pack.capacity_mah, n);
+                let id = crate::update::sha256_hex(seed.as_bytes())[..10].to_string();
+                if !self.packs.iter().any(|p| p.id == id) {
+                    pack.id = id;
+                    break;
+                }
+            }
+        }
         let id = pack.id.clone();
         self.packs.push(pack);
         if self.active_id.is_none() {
@@ -162,6 +173,10 @@ mod tests {
         let _ = std::fs::create_dir_all(&dir);
         let mut store = BatteryStore::default();
         let id = store.add_pack("Neo #1", 2, 1435);
+        let twin = store.add_pack("Neo #1", 2, 1435);
+        assert_ne!(id, twin, "identical packs need distinct ids");
+        assert!(store.remove_pack(&twin));
+        assert_eq!(store.packs.len(), 1);
         assert_eq!(store.active().unwrap().health(), BatteryHealth::Good);
         assert!(store.log_cycle(&id, Some(3620)));
         assert_eq!(store.active().unwrap().cycles, 1);

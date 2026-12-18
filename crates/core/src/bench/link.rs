@@ -335,16 +335,14 @@ pub fn classify_open_error(
 ) -> OpenError {
     let lower = description.to_ascii_lowercase();
     let busy_os = matches!(raw_os_error, Some(5 | 16 | 32 | 170));
-    let busy_kind = matches!(
-        io_kind,
-        Some(ErrorKind::PermissionDenied | ErrorKind::ResourceBusy)
-    );
+    // Unix EACCES (PermissionDenied) is not "busy": only Windows sharing/denied
+    // errors (raw_os 5/16/32/170) mean another program owns the port.
+    let busy_kind = matches!(io_kind, Some(ErrorKind::ResourceBusy));
     let busy_text = lower.contains("access is denied")
         || lower.contains("acceso denegado")
         || lower.contains("in use")
         || lower.contains("busy")
         || lower.contains("sharing violation")
-        || lower.contains("permission denied")
         || lower.contains("ocupado");
     if busy_os || busy_kind || busy_text {
         return OpenError::Busy(port_name.to_string());

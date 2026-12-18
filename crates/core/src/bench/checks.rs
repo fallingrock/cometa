@@ -867,7 +867,7 @@ fn b14(r: &Reading) -> Check {
             "Revisa el receptor y el mapeo de canales en el Configurator.",
         );
     }
-    let valor = format!("R {} · P {} · Y {} · T {}", rc[0], rc[1], rc[2], rc[3]);
+    let valor = format!("R {} · P {} · T {} · Y {}", rc[0], rc[1], rc[2], rc[3]);
     let out_of_range = rc[..4].iter().any(|&v| !(885..=2115).contains(&v));
     if out_of_range {
         return check(

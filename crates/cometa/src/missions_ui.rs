@@ -521,18 +521,7 @@ fn gallery(app: &mut CometaApp, ui: &mut Ui, m: &Mission) {
         }
     });
     let filter = app.mission_filter.clone();
-    let keep = |p: &mission::Photo| {
-        let model = p.model.to_lowercase();
-        let is_fire = model.contains("fire") || model.contains("smoke");
-        let is_tree = model.contains("tree") || model.contains("forest");
-        match filter.as_str() {
-            "Fauna" => p.confidence.is_some() && !is_fire && !is_tree,
-            "Incendio" => is_fire,
-            "Copas" => is_tree,
-            "Manual" => p.confidence.is_none(),
-            _ => true,
-        }
-    };
+    let keep = |p: &mission::Photo| photo_matches(&filter, p);
     let tiles: Vec<_> = app
         .missions
         .photos
@@ -576,10 +565,44 @@ fn gallery(app: &mut CometaApp, ui: &mut Ui, m: &Mission) {
     });
 }
 
+fn photo_matches(filter: &str, p: &mission::Photo) -> bool {
+    let model = p.model.to_lowercase();
+    let is_manual = model == "manual";
+    let is_fire = model.contains("fire") || model.contains("smoke");
+    let is_tree = model.contains("tree") || model.contains("forest");
+    match filter {
+        "Fauna" => p.confidence.is_some() && !is_fire && !is_tree && !is_manual,
+        "Incendio" => is_fire,
+        "Copas" => is_tree,
+        "Manual" => is_manual || p.confidence.is_none(),
+        _ => true,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::sync::Arc;
+
+    #[test]
+    fn manual_photos_are_not_classified_as_fauna() {
+        let manual = crate::mission::Photo {
+            path: std::path::PathBuf::new(),
+            gps: None,
+            model: "Manual".into(),
+            confidence: Some(1.0),
+            time: 0.,
+        };
+        assert!(photo_matches("Manual", &manual));
+        assert!(!photo_matches("Fauna", &manual));
+        let fauna = crate::mission::Photo {
+            model: "animal".into(),
+            confidence: Some(0.8),
+            ..manual
+        };
+        assert!(photo_matches("Fauna", &fauna));
+        assert!(!photo_matches("Manual", &fauna));
+    }
 
     #[test]
     fn identical_csv_rows_distinguish_the_folder_and_only_link_their_own_report() {

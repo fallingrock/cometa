@@ -107,7 +107,7 @@ impl Draft {
     }
 
     fn add(&mut self) {
-        if self.points.len() < SearchArea::MAX_VERTICES {
+        if self.points.len() < SearchArea::MAX_VERTICES && !self.points.contains(&self.cursor) {
             self.points.push(self.cursor);
         }
     }

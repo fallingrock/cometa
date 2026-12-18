@@ -489,6 +489,10 @@ impl DriverSession for BetaflightSession {
         self.shared.clone()
     }
 
+    fn set_dry(&self, dry: bool) {
+        crate::sync::lock(&self.shared.controls).dry = dry;
+    }
+
     fn set_gain(&self, gain: f64) {
         crate::sync::lock(&self.shared.controls).base_gain = gain.clamp(0.1, 1.0);
     }
@@ -730,6 +734,7 @@ fn run_engine(
                 rx_ax,
                 ry,
                 c.base_gain,
+                c.expo,
                 c.sport_mode,
                 c.deadzone,
                 c.invert,
@@ -802,6 +807,7 @@ fn stick_channels(
     rx_ax: f64,
     ry: f64,
     gain: f64,
+    expo: f64,
     sport_mode: bool,
     deadzone: f64,
     invert: [bool; 4],
@@ -817,6 +823,12 @@ fn stick_channels(
         return out;
     }
     let g = if sport_mode { 1.0 } else { gain };
+    let shape = |v: f64| {
+        let v = apply_deadzone(v, deadzone) * g;
+        let v = v.clamp(-1.0, 1.0);
+        let e = expo.clamp(0.0, 1.0);
+        v * (1.0 - e) + v * v * v * e
+    };
     // El throttle no se escala con el gain de actitud (igual que el Neo):
     // 0.6 de ganancia no debe acortar el recorrido del gas.
     let throttle = if land_hold {
@@ -824,9 +836,9 @@ fn stick_channels(
     } else {
         msp::us_axis(apply_deadzone(ly, deadzone))
     };
-    let yaw = msp::us_axis(apply_deadzone(lx, deadzone) * g);
-    let roll = msp::us_axis(apply_deadzone(rx_ax, deadzone) * g);
-    let pitch = msp::us_axis(apply_deadzone(ry, deadzone) * g);
+    let yaw = msp::us_axis(shape(lx));
+    let roll = msp::us_axis(shape(rx_ax));
+    let pitch = msp::us_axis(shape(ry));
     let reflect = |v: u16| 2 * msp::US_CENTER - v; // espejo alrededor de 1500
                                                    // invert is (throttle, yaw, pitch, roll); channels are AETR.
     [

@@ -1569,7 +1569,7 @@ fn settings_safety(app: &mut CometaApp, ui: &mut Ui) {
                 "Geocerca · distancia máxima",
                 "Necesita GPS y home point",
                 s.geofence_dist_m,
-                130.0,
+                10.0,
                 200.0,
                 5.0,
                 &|v| format!("{v:.0} m"),

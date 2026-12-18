@@ -140,6 +140,9 @@ impl Autopilot {
 
     pub fn tabs(&mut self, ui: &mut Ui) -> bool {
         if let Some(page) = crate::menu::tabs(ui, &PAGES, self.page) {
+            if page == self.page {
+                return false;
+            }
             self.review = false;
             self.focus_back = false;
             self.planner.editing = None;
