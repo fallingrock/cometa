@@ -4,8 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Cometa | Open-source drone ground station</title>
-  <meta name="description" content="Cometa is an open-source ground station for drones on Windows and Apple Silicon Macs. Live video, telemetry, maps, local vision and an offline simulator in one window—plus an optional cloud panel.">
-  <meta name="theme-color" content="#e9ede4">
+  <meta name="description" content="Cometa is an open-source ground station for drones on Windows and Apple Silicon Macs. Live video, telemetry, maps, local vision and an offline simulator in one window, plus an optional cloud panel.">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#000000">
   <meta property="og:type" content="website">
   <meta property="og:locale" content="en_US">
   <meta property="og:locale:alternate" content="es_ES">
@@ -23,6 +24,7 @@
   <link rel="preload" href="fonts/big-shoulders-display-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/Geist-Regular.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="stylesheet" href="landing.css">
+  <script>document.documentElement.classList.add("js");</script>
   <script src="landing.js" defer></script>
 </head>
 <body>
@@ -31,11 +33,13 @@
   <header class="site-head">
     <div class="wrap head-row">
       <a class="brand" href="./" aria-label="Cometa home">
-        <img src="cometa-ink.svg" width="142" height="39" alt="Cometa">
+        <svg class="brand-logo" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M12 1.5 22.5 12 12 22.5 1.5 12Z" fill="#ff5a2a"/><path d="M12 7.5 16.5 12 12 16.5 7.5 12Z" fill="#000"/></svg>
+        <span class="brand-name">Cometa</span>
+        <span class="brand-tag mono">Cometa OS</span>
       </a>
       <nav class="nav-main" aria-label="Main navigation">
-        <a href="#replay">Replay</a>
         <a href="#cockpit">Cockpit</a>
+        <a href="#replay">Replay</a>
         <a href="#cloud">Cloud</a>
         <a href="#compatibility">Compatibility</a>
         <a href="manual/">Manual</a>
@@ -45,10 +49,10 @@
         <a class="ghost-link" href="https://github.com/josete734/cometa">GitHub</a>
         <a class="head-cta" href="#download">Download</a>
         <details class="menu">
-          <summary>Menu <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></summary>
+          <summary aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></summary>
           <nav class="menu-panel" aria-label="Mobile navigation">
-            <a href="#replay">Replay</a>
             <a href="#cockpit">Cockpit</a>
+            <a href="#replay">Replay</a>
             <a href="#cloud">Cloud</a>
             <a href="#compatibility">Compatibility</a>
             <a href="manual/">Manual</a>
@@ -62,81 +66,149 @@
 
   <main id="main">
     <section class="hero" aria-labelledby="hero-title">
-      <img class="hero-contours" src="contours.svg" alt="" aria-hidden="true" width="1200" height="800">
+      <img class="hero-contours" src="contours-dark.svg" alt="" aria-hidden="true" width="1400" height="900">
       <div class="wrap hero-grid">
         <div class="hero-copy">
+          <p class="kicker mono">40.7235 N &middot; 03.9552 W / EL ENCINAR / MADRID</p>
           <h1 id="hero-title">
             <span class="line">Your drone.</span>
             <span class="line">Your screen.</span>
-            <span class="line">Your sky.</span>
+            <span class="line flare">Your sky.</span>
           </h1>
-          <p class="hero-lead">Cometa is the open-source ground station for Windows and Mac. Live video, telemetry, maps and control in one window. Local by default—cloud when you want it.</p>
+          <p class="hero-lead">Open-source ground station for Windows and Apple Silicon Macs. Video, telemetry, maps, local vision and an offline simulator in one window. Local by default, cloud when you want it.</p>
           <div class="hero-ctas">
             <a class="btn btn-flare" href="https://github.com/josete734/cometa/releases/download/v1.9.0/Cometa-Setup-x64.exe">
-              <span><strong>Download for Windows</strong><small>x64 installer</small></span>
+              <span><strong>Download for Windows</strong><small>x64 installer &middot; Windows 10+</small></span>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4.5 20h15"/></svg>
             </a>
-            <a class="btn btn-ink" href="https://github.com/josete734/cometa/releases/download/v1.9.0/Cometa-macOS-arm64.zip">
-              <span><strong>Download for Mac</strong><small>Apple Silicon · macOS 14+</small></span>
+            <a class="btn btn-ghost" href="https://github.com/josete734/cometa/releases/download/v1.9.0/Cometa-macOS-arm64.zip">
+              <span><strong>Download for Mac</strong><small>Apple Silicon &middot; macOS 14+</small></span>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4.5 20h15"/></svg>
             </a>
           </div>
           <p class="hero-alt">
-            <a href="https://app.cometapp.org/">Open the cloud panel</a>
+            <a href="https://app.cometapp.org/">Open the cloud panel &rarr;</a>
             <span class="sep" aria-hidden="true">/</span>
             <a href="manual/">Read the manual</a>
           </p>
-          <p class="hero-meta mono">Version 1.9.0 · Free and open source · GPL-3.0 · Windows x64 · macOS 14+ on Apple Silicon</p>
+          <p class="hero-meta mono">Version 1.9.0 &middot; GPL-3.0 &middot; Windows x64 &middot; macOS 14+ on Apple Silicon</p>
         </div>
 
         <div class="hero-visual">
-          <div class="view-tabs" role="tablist" aria-label="Choose a Cometa view">
-            <button class="view-tab" id="tab-cockpit" type="button" role="tab" aria-selected="true" aria-controls="panel-cockpit" tabindex="0">Cockpit</button>
-            <button class="view-tab" id="tab-viewer" type="button" role="tab" aria-selected="false" aria-controls="panel-viewer" tabindex="-1">Viewer</button>
-            <button class="view-tab" id="tab-maps" type="button" role="tab" aria-selected="false" aria-controls="panel-maps" tabindex="-1">Maps</button>
-            <span class="view-stamp mono" aria-hidden="true">Simulator · 04:32</span>
-          </div>
-          <div class="hero-stage">
-            <figure class="shot-panel" id="panel-cockpit" role="tabpanel" aria-labelledby="tab-cockpit">
-              <img src="grafito/cabina-en.webp" width="1280" height="800" fetchpriority="high" alt="Cometa's cockpit in simulator: flight controls on the left, camera controls on the right, and an oak grove in the middle with the Cometa interface around it.">
-              <figcaption class="hero-caption"><span>Simulator · oak grove north of Madrid · offline scenery</span><span>PNOA / MDT05 · IGN/CNIG · CC BY 4.0 scne.es</span></figcaption>
-            </figure>
-            <figure class="shot-panel" id="panel-viewer" role="tabpanel" aria-labelledby="tab-viewer" hidden>
-              <img src="grafito/visor-en.webp" width="1280" height="800" loading="lazy" alt="Full-screen viewer with a simulated oak grove, compass, altitude, speed, battery and a minimap.">
-              <figcaption class="hero-caption"><span>Viewer · video, compass and telemetry in one frame</span><span>Simulated telemetry</span></figcaption>
-            </figure>
-            <figure class="shot-panel" id="panel-maps" role="tabpanel" aria-labelledby="tab-maps" hidden>
-              <img src="grafito/map-compare-en.webp" width="1280" height="800" loading="lazy" alt="Map Studio comparing PNOA aerial imagery on the left with MDT05 relief contours on the right, with the same flight route over both.">
-              <figcaption class="hero-caption"><span>Map Studio · orthophoto and relief, same route</span><span>PNOA / MDT05 · IGN/CNIG · CC BY 4.0 scne.es</span></figcaption>
-            </figure>
+          <div class="shot-card">
+            <div class="shot-head">
+              <span class="mono shot-label">CABINA / SIMULATOR &middot; 04:32</span>
+              <span class="chip chip-live mono">ENSAYO</span>
+            </div>
+            <div class="view-tabs" role="tablist" aria-label="Choose a Cometa view">
+              <button class="view-tab" id="tab-cockpit" type="button" role="tab" aria-selected="true" aria-controls="panel-cockpit" tabindex="0">Cockpit</button>
+              <button class="view-tab" id="tab-viewer" type="button" role="tab" aria-selected="false" aria-controls="panel-viewer" tabindex="-1">Viewer</button>
+              <button class="view-tab" id="tab-maps" type="button" role="tab" aria-selected="false" aria-controls="panel-maps" tabindex="-1">Maps</button>
+            </div>
+            <div class="hero-stage">
+              <figure class="shot-panel" id="panel-cockpit" role="tabpanel" aria-labelledby="tab-cockpit">
+                <img src="grafito/cabina-en.webp" width="1280" height="800" fetchpriority="high" alt="Cometa's cockpit in the simulator: flight controls on the left, camera controls on the right, and an oak grove in the middle.">
+                <figcaption class="hero-caption"><span>Simulator &middot; oak grove north of Madrid &middot; offline scenery</span><span>PNOA / MDT05 &middot; IGN/CNIG &middot; CC BY 4.0 scne.es</span></figcaption>
+              </figure>
+              <figure class="shot-panel" id="panel-viewer" role="tabpanel" aria-labelledby="tab-viewer" hidden>
+                <img src="grafito/visor-en.webp" width="1280" height="800" loading="lazy" alt="Full-screen viewer with a simulated oak grove, compass, altitude, speed, battery and a minimap.">
+                <figcaption class="hero-caption"><span>Viewer &middot; video, compass and telemetry in one frame</span><span>Simulated telemetry</span></figcaption>
+              </figure>
+              <figure class="shot-panel" id="panel-maps" role="tabpanel" aria-labelledby="tab-maps" hidden>
+                <img src="grafito/map-compare-en.webp" width="1280" height="800" loading="lazy" alt="Map Studio comparing PNOA aerial imagery on the left with MDT05 relief contours on the right, with the same flight route over both.">
+                <figcaption class="hero-caption"><span>Map Studio &middot; orthophoto and relief, same route</span><span>PNOA / MDT05 &middot; IGN/CNIG &middot; CC BY 4.0 scne.es</span></figcaption>
+              </figure>
+            </div>
+            <div class="shot-telemetry" aria-hidden="true">
+              <div><span class="mono">ALT</span><b class="mono">20.6 m</b></div>
+              <div><span class="mono">SPD</span><b class="mono">1.3 km/h</b></div>
+              <div><span class="mono">BATT</span><b class="mono sky">99 %</b></div>
+              <div><span class="mono">GPS</span><b class="mono">14 sats</b></div>
+              <div><span class="mono">LINK</span><b class="mono">12 ms</b></div>
+            </div>
           </div>
         </div>
-      </div>
-      <div class="wrap chart-margin mono" aria-hidden="true">
-        <span>40°37′N · 03°38′W</span>
-        <span>Oak grove · Madrid</span>
-        <span>PNOA / MDT05 · IGN/CNIG</span>
-        <span>04:32 · 273 samples</span>
       </div>
     </section>
 
-    <section class="principles" aria-label="Cometa at a glance">
-      <div class="wrap principles-grid">
-        <div class="principle">
-          <h2>No account</h2>
-          <p>The simulator and the local panel work without signing in.</p>
+    <div class="ticker" aria-hidden="true">
+      <div class="ticker-track">
+        <span>EN EL AIRE</span><span>20.6 m</span><span>1.3 km/h</span><span>BATTERY 99 %</span><span>LINK 12 ms</span><span>GPS 14 SATS</span><span>NO ACCOUNT / OFFLINE</span><span>SIMULATOR 04:32</span>
+        <span>EN EL AIRE</span><span>20.6 m</span><span>1.3 km/h</span><span>BATTERY 99 %</span><span>LINK 12 ms</span><span>GPS 14 SATS</span><span>NO ACCOUNT / OFFLINE</span><span>SIMULATOR 04:32</span>
+      </div>
+    </div>
+
+    <section class="journey" id="cockpit" aria-labelledby="journey-title">
+      <div class="wrap">
+        <p class="eyebrow mono" data-reveal>THE WHOLE FLIGHT</p>
+        <h2 class="display" id="journey-title" data-reveal>One flight. Three screens.</h2>
+        <p class="section-lead" data-reveal>The same route, the same telemetry and the same cursor from the moment you take off until you review it from the sofa.</p>
+        <div class="journey-grid">
+          <article class="step-card" data-reveal>
+            <span class="step-num mono">01</span>
+            <h3>Take off</h3>
+            <figure><img src="grafito/cabina-en.webp" width="1280" height="800" loading="lazy" alt="Cometa cockpit in the simulator with flight controls, video and telemetry."></figure>
+            <p>Cockpit, video, telemetry and control in one window. No account and no cloud needed.</p>
+          </article>
+          <article class="step-card" data-reveal>
+            <span class="step-num mono sky">02</span>
+            <h3>Come home</h3>
+            <figure><img src="grafito/map-compare-en.webp" width="1280" height="800" loading="lazy" alt="Map Studio comparing aerial imagery and relief contours over the same route."></figure>
+            <p>Every mission keeps its route, samples, incidents and files. Compare two flights side by side.</p>
+          </article>
+          <article class="step-card" data-reveal>
+            <span class="step-num mono ice">03</span>
+            <h3>Review it anywhere</h3>
+            <figure><img src="grafito/charts-en.webp" width="1280" height="800" loading="lazy" alt="Flight telemetry charts with a shared cursor over altitude, battery and link age."></figure>
+            <p>Sync with your account and open the private, read-only logbook in any browser.</p>
+          </article>
         </div>
-        <div class="principle">
-          <h2>SAFE first</h2>
-          <p>Starts in video-only mode. The simulated bench tests failsafes without a drone.</p>
+      </div>
+    </section>
+
+    <section class="features" aria-labelledby="features-title">
+      <div class="wrap">
+        <p class="eyebrow mono" data-reveal>WHAT TAKES FOUR PROGRAMS</p>
+        <h2 class="display" id="features-title" data-reveal>One window. The whole flight.</h2>
+        <p class="section-lead" data-reveal>Video, instruments, maps, local vision and recordings live in one flight deck. No plugins, no required account.</p>
+        <div class="features-grid">
+          <article class="feature-card" data-reveal>
+            <figure><img src="grafito/visor-en.webp" width="1280" height="800" loading="lazy" alt="Cometa viewer with heading, altitude, speed, GPS and battery over the simulated flight."></figure>
+            <div class="feature-copy">
+              <span class="tag mono">VIEWER</span>
+              <h3>See it. And read it.</h3>
+              <p>Live video with heading, altitude, speed, GPS and battery drawn over the feed. HEVC hardware decoding on Windows with CPU fallback; CPU on Mac.</p>
+            </div>
+          </article>
+          <article class="feature-card" data-reveal>
+            <figure><img src="grafito/map-compare-en.webp" width="1280" height="800" loading="lazy" alt="PNOA orthophoto and MDT05 relief joined by the same green route."></figure>
+            <div class="feature-copy">
+              <span class="tag mono">MAP STUDIO</span>
+              <h3>Two maps. The same route.</h3>
+              <p>Drag a divider between PNOA aerial imagery and MDT05 relief contours while the route stays pinned to both. Zoom, trace and open the sample area offline.</p>
+              <p class="credit mono">PNOA / MDT05 &middot; IGN/CNIG &middot; CC BY 4.0 &middot; scne.es</p>
+            </div>
+          </article>
+          <article class="feature-card" data-reveal>
+            <figure><img src="grafito/vision-en.webp" width="1280" height="800" loading="lazy" alt="Cometa Model store listing local vision models for download."></figure>
+            <div class="feature-copy">
+              <span class="tag mono">LOCAL VISION</span>
+              <h3>Vision stays on your machine.</h3>
+              <p>Local ONNX models draw detections over the video and save an image with its position when available. Vision annotates; it never moves the sticks.</p>
+              <p class="credit mono">12 model cards &middot; 21 downloadable variants &middot; local ONNX import</p>
+            </div>
+          </article>
         </div>
-        <div class="principle">
-          <h2>Windows + Mac</h2>
-          <p>Windows x64 installer and a ZIP for Apple Silicon Macs.</p>
-        </div>
-        <div class="principle">
-          <h2>GPL-3.0</h2>
-          <p>Open source, auditable, yours. No lock-in and no required cloud.</p>
+        <div class="safe-strip" data-reveal>
+          <div>
+            <p class="eyebrow mono">SAFE FIRST</p>
+            <h3>First, don't take off.</h3>
+          </div>
+          <ul>
+            <li><strong>SAFE by default.</strong> Cometa opens in video-only mode; the simulated bench exercises failsafes before anything real is in the air.</li>
+            <li><strong>Opt-in, not automatic.</strong> Weather and ENAIRE zones are optional and read-only; Cometa is not an official clearance viewer.</li>
+            <li><strong>Read-only bench.</strong> Betaflight over USB reads sensors and flags; it never writes to the flight controller and cannot pilot the aircraft.</li>
+          </ul>
         </div>
       </div>
     </section>
@@ -144,16 +216,19 @@
     <section class="replay" id="replay" aria-labelledby="replay-title" data-csv="examples/oaks.csv" data-lang="en">
       <div class="wrap">
         <div class="replay-head">
-          <h2 id="replay-title">Scrub four minutes of flight.</h2>
-          <div class="replay-intro">
-            <p>This is <code>oaks.csv</code>, the sample flight you can open in Cometa with F4 → History → Open CSV. Drag the playhead through its 273 readings: altitude, battery, speed and link age, second by second.</p>
-            <p><a class="link-light" href="examples/oaks.csv" download>Download the sample CSV</a> · <a class="link-light" href="https://github.com/josete734/cometa/blob/main/docs/flight-review.md">Flight review guide</a></p>
+          <div>
+            <p class="eyebrow mono" data-reveal>REAL SAMPLE DATA</p>
+            <h2 class="display" id="replay-title" data-reveal>Scrub four minutes of flight.</h2>
+          </div>
+          <div class="replay-intro" data-reveal>
+            <p>This is <code>oaks.csv</code>, the sample flight you can open in Cometa with F4 &rarr; History &rarr; Open CSV. Drag the playhead through its 273 readings: altitude, battery, speed and link age, second by second.</p>
+            <p class="replay-links"><a class="link-flare" href="examples/oaks.csv" download>Download the sample CSV</a> &middot; <a class="link-flare" href="https://github.com/josete734/cometa/blob/main/docs/flight-review.md">Flight review guide</a></p>
           </div>
         </div>
 
-        <div class="console">
+        <div class="console" data-reveal>
           <div class="console-bar mono">
-            <span>oaks.csv · 273 samples · 04:32</span>
+            <span>oaks.csv &middot; 273 samples &middot; 04:32</span>
             <span class="console-sim">Simulated telemetry</span>
           </div>
           <div class="console-grid">
@@ -181,9 +256,9 @@
                 </g>
               </svg>
               <div class="map-time" aria-hidden="true"><span id="map-clock">03:14</span><small>/ 04:32</small></div>
-              <div class="map-coords mono" id="map-coords" aria-hidden="true">40.62327° N · 3.63808° W</div>
+              <div class="map-coords mono" id="map-coords" aria-hidden="true">40.62327&deg; N &middot; 3.63808&deg; W</div>
               <div class="map-scale mono" aria-hidden="true"><span class="scale-line"></span>100 m</div>
-              <div class="map-north mono" aria-hidden="true">N ↑</div>
+              <div class="map-north mono" aria-hidden="true">N &uarr;</div>
             </div>
 
             <div class="data-panel">
@@ -240,191 +315,120 @@
                 </button>
                 <div class="scrub">
                   <input type="range" id="replay-range" min="0" max="272" step="1" value="194" aria-label="Flight time">
-                  <div class="scrub-meta mono"><span id="replay-time">03:14 / 04:32</span><span>Playback ×15</span></div>
+                  <div class="scrub-meta mono"><span id="replay-time">03:14 / 04:32</span><span>Playback &times;15</span></div>
                 </div>
               </div>
             </div>
           </div>
         </div>
 
-        <p class="replay-note mono">Sample data: oaks.csv · 273 readings over 4 min 32 s · Telemetry is simulated. Scripted playback at ×15 speed. <a href="https://github.com/josete734/cometa/blob/main/docs/flight-review.md">How flight review works</a></p>
-      </div>
-    </section>
-
-    <section class="cockpit" id="cockpit" aria-labelledby="cockpit-title">
-      <div class="wrap">
-        <div class="section-head">
-          <h2 id="cockpit-title">One window. The whole flight.</h2>
-          <p>What usually takes four programs lives in one flight deck: video, instruments, maps, local vision and recordings. No plugins, no required account.</p>
-        </div>
-
-        <article class="feature feature-video" aria-labelledby="video-title">
-          <div class="feature-copy">
-            <h3 id="video-title">See it. And read it.</h3>
-            <p>Live video with heading, altitude, speed, GPS and battery drawn over the feed. On Windows, Cometa tests hardware HEVC decoding and falls back to the CPU when it has to; on Mac it uses the CPU.</p>
-            <dl class="spec-list">
-              <div><dt>Overlay</dt><dd>Heading · altitude · speed · GPS · battery</dd></div>
-              <div><dt>Windows</dt><dd>HEVC hardware test, CPU fallback</dd></div>
-              <div><dt>HDMI v2</dt><dd>Phase and format shown · 30 fps recording cap · MP4 stays open through short signal gaps</dd></div>
-            </dl>
-          </div>
-          <figure class="feature-shot">
-            <img src="grafito/visor-en.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Cometa viewer showing a simulated oak grove with compass, speed, altitude and battery around the video.">
-            <figcaption class="shot-cap">Viewer · simulator over the oak grove · PNOA / MDT05 · IGN/CNIG · CC BY 4.0 scne.es</figcaption>
-          </figure>
-        </article>
-
-        <article class="feature-wide" aria-labelledby="maps-title">
-          <div class="feature-wide-head">
-            <h3 id="maps-title">Two maps. The same route.</h3>
-            <div>
-              <p>Drag a divider between PNOA aerial imagery and MDT05 relief contours while the route stays pinned to both. Pinch to zoom in <a href="manual/#map">Map Studio</a> and Missions, or open the sample area offline and trace it without a drone.</p>
-              <p class="shot-credit">PNOA / MDT05 · IGN/CNIG · CC BY 4.0 · scne.es</p>
-            </div>
-          </div>
-          <figure class="feature-shot">
-            <img src="grafito/map-compare-en.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Map Studio with PNOA orthophoto on the left and MDT05 contour relief on the right, joined by the same green route.">
-            <figcaption class="shot-cap">Map Studio · orthophoto and relief at 03:14 in the sample flight</figcaption>
-          </figure>
-        </article>
-
-        <article class="feature feature-vision" aria-labelledby="vision-title">
-          <figure class="feature-shot">
-            <img src="grafito/vision-en.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Cometa Model store listing local vision models with download buttons.">
-            <figcaption class="shot-cap">Model store · 12 cards · 21 downloadable variants · local ONNX import for BAMBI</figcaption>
-          </figure>
-          <div class="feature-copy">
-            <h3 id="vision-title">Vision stays on your machine.</h3>
-            <p>Local ONNX models draw detections over the video and save an image with its position when available, so you can review sightings later. Vision annotates—it never moves the sticks.</p>
-            <dl class="spec-list">
-              <div><dt>Model store</dt><dd>12 cards · 11 offer 21 downloadable variants · BAMBI takes a local ONNX</dd></div>
-              <div><dt>Privacy</dt><dd>Inference runs on your device · no weights ship with the app</dd></div>
-              <div><dt>Default</dt><dd>Experimental and off until you enable it</dd></div>
-            </dl>
-            <p class="feature-link"><a class="link-arrow" href="manual/#vision">Set up local Vision <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15m0 0-6-6m6 6-6 6"/></svg></a></p>
-          </div>
-        </article>
-
-        <div class="practice">
-          <p><strong>No drone yet?</strong> Start with the offline simulator: an oak grove north of Madrid, no internet, gamepad optional. Press F9.</p>
-          <a class="link-arrow" href="manual/#demo">Try the simulator <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15m0 0-6-6m6 6-6 6"/></svg></a>
-        </div>
-      </div>
-    </section>
-
-    <section class="safety" id="safety" aria-labelledby="safety-title">
-      <div class="wrap safety-grid">
-        <div>
-          <h2 id="safety-title">First,<br>don't take off.</h2>
-          <p class="safety-lead">Cometa opens in SAFE: video only, no flight commands.</p>
-        </div>
-        <div class="safety-list">
-          <article class="safety-item">
-            <h3>SAFE by default</h3>
-            <p>The app starts in video-only mode. The simulated bench exercises failsafes and procedures before anything real is in the air.</p>
-          </article>
-          <article class="safety-item">
-            <h3>Betaflight over USB, read-only</h3>
-            <p>Read sensors, battery, modes and arming flags. Save a Blackbox log with its SHA-256 or follow the axis test. The bench never writes to the flight controller and cannot pilot the aircraft.</p>
-          </article>
-          <article class="safety-item">
-            <h3>Opt-in, not automatic</h3>
-            <p>Weather comes from Open-Meteo only if you turn it on, with your position rounded. The ENAIRE UAS-zone cache reports one of four states and is not a clearance; Cometa is not the official viewer.</p>
-          </article>
-          <a class="safety-link" href="manual/#connection">Connection and safety in the manual →</a>
-        </div>
+        <p class="replay-note mono" data-reveal>Sample data: oaks.csv &middot; 273 readings over 4 min 32 s &middot; Telemetry is simulated. Scripted playback at &times;15 speed. <a href="https://github.com/josete734/cometa/blob/main/docs/flight-review.md">How flight review works</a></p>
       </div>
     </section>
 
     <section class="cloud" id="cloud" aria-labelledby="cloud-title">
       <div class="wrap">
-        <div class="section-head">
-          <h2 id="cloud-title">On your network. Or in your account.</h2>
-          <p>The local web panel is read-only and needs no account. Cometapp Cloud is optional: it syncs a copy of your flights so you can open them from any browser, while the desktop app stays exactly the same.</p>
-        </div>
-        <div class="modes">
-          <article class="mode mode-local" aria-labelledby="local-title">
-            <div class="mode-top mono"><span>Local panel</span><span class="chip">Read-only</span></div>
-            <h3 id="local-title">Your network. Six digits.</h3>
-            <p>Pair with the code shown in <strong>Settings → System → Local web panel</strong>. Review history, live cockpit, gallery and flight player from your phone or another computer on the same network or Tailnet.</p>
-            <ul>
-              <li>No account, no internet connection required.</li>
-              <li>Never flies, records or changes drone settings.</li>
-              <li>Session expires after 30 days or when you revoke it in Cometa.</li>
-            </ul>
-            <div class="mode-foot mono"><span>No account</span><span>No cloud</span><span>Read-only</span></div>
-          </article>
-
-          <article class="mode mode-cloud" aria-labelledby="cloud-card-title">
-            <div class="mode-top mono"><span>Cometapp Cloud</span><span class="chip chip-mint">Optional</span></div>
-            <h3 id="cloud-card-title">Your account. Any browser.</h3>
-            <p>Turn on <strong>Settings → System → Cloud panel</strong> and link the app with an 8-character code. Cometa uploads the copy you choose: history, routes, charts, PDFs, photos, sightings and—if you want—MP4s.</p>
-            <ul>
-              <li>Private: each account sees only its own objects.</li>
-              <li>Live cockpit updates while the desktop app is open.</li>
-              <li>Delete your account and its objects whenever you want.</li>
-            </ul>
-            <div class="mode-foot mono">
-              <span>1 GiB per account · media optional</span>
-              <a class="mode-url mono" href="https://app.cometapp.org/">app.cometapp.org <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></a>
+        <div class="cloud-card" data-reveal>
+          <div class="cloud-copy">
+            <p class="eyebrow mono">LOCAL / CLOUD</p>
+            <h2 class="display" id="cloud-title">Two decks for the same flight.</h2>
+            <p class="section-lead">In the field only your Mac or PC flies: no account, no internet, just your flights folder. At home the same route opens in the browser with your account. The local copy is never touched and the cloud cannot fly.</p>
+            <div class="deck-list">
+              <div>
+                <span class="deck-label mono sky">01 / LOCAL PANEL</span>
+                <h3>Your network. Six digits.</h3>
+                <p>Pair with the code shown in <strong>Settings &rarr; System &rarr; Local web panel</strong>. Review history, live cockpit, gallery and the flight player from your phone or another computer on the same network or Tailnet.</p>
+              </div>
+              <div>
+                <span class="deck-label mono sky">02 / COMETAPP CLOUD</span>
+                <h3>Your account. Any browser.</h3>
+                <p>Turn on <strong>Settings &rarr; System &rarr; Cloud panel</strong> and link the app with an 8-character code. Cometa uploads the copy you choose: history, routes, charts, PDFs, photos, sightings and, if you want, MP4s.</p>
+              </div>
             </div>
-          </article>
+            <ul class="cloud-rules">
+              <li>Read-only: it never flies, records or changes drone settings.</li>
+              <li>Private: each account sees only its own objects, under <code>u/&lt;id&gt;/</code>.</li>
+              <li>1 GiB per account; videos, photos and sightings are optional.</li>
+              <li>Delete your account and its cloud objects whenever you want.</li>
+            </ul>
+            <p class="cloud-note">Cloud sync never replaces your local flights folder: it is a separate switch and a read-only copy. <a class="link-flare" href="https://github.com/josete734/cometa/blob/main/docs/COMETAPP-CLOUD.md">Read the Cometapp Cloud guide</a>.</p>
+          </div>
+          <aside class="ticket" aria-label="Cometapp Cloud access">
+            <div class="ticket-main">
+              <span class="mono ticket-kicker">COMETAPP CLOUD / ACCESS</span>
+              <h3>Your flight waits.</h3>
+              <p class="ticket-lead">Sign in with Google or GitHub, then link the desktop app with its 8-character code.</p>
+              <div class="ticket-actions">
+                <a class="btn btn-solid" href="https://app.cometapp.org/">Continue with GitHub</a>
+                <a class="btn btn-ghost" href="https://app.cometapp.org/">Continue with Google</a>
+              </div>
+              <div class="ticket-divider" aria-hidden="true"></div>
+              <span class="mono ticket-label">DEVICE CODE / EXAMPLE</span>
+              <div class="ticket-code-row">
+                <code class="ticket-code">ABCD-EFGH</code>
+                <span class="chip chip-live mono">READ ONLY</span>
+              </div>
+              <span class="mono ticket-fine">8-character code from Settings &rarr; System &rarr; Cloud panel</span>
+            </div>
+            <div class="ticket-strip" aria-hidden="true">
+              <span>READ</span><span>ONLY</span><span>PRIVATE</span><span>R2 / WEUR</span>
+            </div>
+          </aside>
         </div>
-        <p class="cloud-note">Cloud sync never replaces your local flights folder: it is a separate switch and a read-only copy. Usage limits and setup are documented in the <a href="https://github.com/josete734/cometa/blob/main/docs/COMETAPP-CLOUD.md">Cometapp Cloud guide</a>.</p>
       </div>
     </section>
 
     <section class="compat" id="compatibility" aria-labelledby="compat-title">
       <div class="wrap">
-        <div class="section-head">
-          <h2 id="compat-title">Tested, not promised.</h2>
-          <p>What we have tested on each connection—and what we haven't. No feature here is advertised beyond the evidence.</p>
-        </div>
+        <p class="eyebrow mono" data-reveal>TESTED, NOT PROMISED</p>
+        <h2 class="display" id="compat-title" data-reveal>Drones that talk to Cometa.</h2>
+        <p class="section-lead" data-reveal>What we have tested on each connection, and what we haven't. No feature here is advertised beyond the evidence.</p>
         <ul class="compat-list">
-          <li class="compat-row">
-            <h3>DJI Neo <small>First generation</small></h3>
-            <p class="status status-tested">Ground tested</p>
+          <li class="compat-row" data-reveal>
+            <div class="compat-name"><h3>DJI Neo <small>First generation</small></h3><p class="status status-tested mono">Ground tested</p></div>
             <p class="compat-desc">Connection, live video, telemetry, photos and recording tested on the ground. Keyboard takeoff and HEVC recovery tested with simulated telemetry and generated video. Flight validation pending. A linked RC-N3 hides the Neo from Cometa; unlink it and restart the aircraft.</p>
           </li>
-          <li class="compat-row">
-            <h3>Betaflight FPV <small>MSP · includes BETAFPV models running Betaflight</small></h3>
-            <p class="status status-dev">In development</p>
-            <p class="compat-desc">F1 → Betaflight opens the read-only USB bench. Tests used recorded data and a simulated controller. The bench cannot pilot the aircraft.</p>
+          <li class="compat-row" data-reveal>
+            <div class="compat-name"><h3>Betaflight FPV <small>MSP &middot; includes BETAFPV models running Betaflight</small></h3><p class="status status-dev mono">In development</p></div>
+            <p class="compat-desc">F1 &rarr; Betaflight opens the read-only USB bench. Tests used recorded data and a simulated controller. The bench cannot pilot the aircraft.</p>
           </li>
-          <li class="compat-row">
-            <h3>MAVLink <small>ArduPilot / PX4</small></h3>
-            <p class="status status-dev">In development</p>
-            <p class="compat-desc">F1 → MAVLink offers experimental UDP telemetry and mission upload, tested with a simulated vehicle. Leaving SAFE needs a DroneBridge or SITL profile, a whitelist and neutral sticks. Not validated in flight; geofence upload is not in 1.9.0.</p>
+          <li class="compat-row" data-reveal>
+            <div class="compat-name"><h3>MAVLink <small>ArduPilot / PX4</small></h3><p class="status status-dev mono">In development</p></div>
+            <p class="compat-desc">F1 &rarr; MAVLink offers experimental UDP telemetry and mission upload, tested with a simulated vehicle. Leaving SAFE needs a DroneBridge or SITL profile, a whitelist and neutral sticks. Not validated in flight; geofence upload is not in 1.9.0.</p>
           </li>
-          <li class="compat-row">
-            <h3>ExpressLRS <small>Serial CRSF</small></h3>
-            <p class="status status-exp">Experimental connection</p>
+          <li class="compat-row" data-reveal>
+            <div class="compat-name"><h3>ExpressLRS <small>Serial CRSF</small></h3><p class="status status-exp mono">Experimental connection</p></div>
             <p class="compat-desc">The app offers a serial connection. Tests use a simulated module. Hardware validation is pending.</p>
           </li>
         </ul>
-        <p class="compat-links"><a class="link-arrow" href="https://github.com/josete734/cometa/blob/main/docs/COMPATIBILITY.md">Read the compatibility guide <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15m0 0-6-6m6 6-6 6"/></svg></a></p>
+        <p class="compat-links" data-reveal><a class="link-arrow" href="https://github.com/josete734/cometa/blob/main/docs/COMPATIBILITY.md">Read the compatibility guide <span aria-hidden="true">&rarr;</span></a></p>
       </div>
     </section>
 
     <section class="closing" id="download" aria-labelledby="closing-title">
-      <div class="wrap closing-inner">
-        <h2 id="closing-title">Go fly.</h2>
-        <p class="closing-lead">A complete flight deck for Windows and Apple Silicon Macs. Free, open source and ready to fly without a drone.</p>
-        <div class="closing-ctas">
-          <a class="btn btn-flare" href="https://github.com/josete734/cometa/releases/download/v1.9.0/Cometa-Setup-x64.exe">
-            <span><strong>Download for Windows</strong><small>x64 installer</small></span>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4.5 20h15"/></svg>
-          </a>
-          <a class="btn btn-outline-light" href="https://github.com/josete734/cometa/releases/download/v1.9.0/Cometa-macOS-arm64.zip">
-            <span><strong>Download for Mac</strong><small>Apple Silicon · macOS 14+</small></span>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4.5 20h15"/></svg>
-          </a>
+      <div class="wrap">
+        <div class="closing-card" data-reveal>
+          <div class="closing-copy">
+            <p class="eyebrow mono">DOWNLOADS / VERSION 1.9.0</p>
+            <h2 class="display" id="closing-title">Go fly.</h2>
+            <p class="closing-lead">A complete flight deck for Windows and Apple Silicon Macs. Free, open source and ready to fly without a drone: signed, notarized and GPL-3.0.</p>
+            <p class="closing-alt">
+              <a href="manual/#install">Installation guide</a>
+              <a href="https://app.cometapp.org/">Open the cloud panel</a>
+              <a href="https://github.com/josete734/cometa/releases/tag/v1.9.0">Release notes 1.9.0</a>
+            </p>
+          </div>
+          <div class="closing-ctas">
+            <a class="btn btn-flare" href="https://github.com/josete734/cometa/releases/download/v1.9.0/Cometa-Setup-x64.exe">
+              <span><strong>Windows &middot; Setup x64</strong><small>x64 installer</small></span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4.5 20h15"/></svg>
+            </a>
+            <a class="btn btn-ghost" href="https://github.com/josete734/cometa/releases/download/v1.9.0/Cometa-macOS-arm64.zip">
+              <span><strong>Mac &middot; Apple Silicon</strong><small>macOS 14+</small></span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4.5 20h15"/></svg>
+            </a>
+          </div>
         </div>
-        <p class="closing-alt">
-          <a href="manual/#install">Installation guide</a>
-          <a href="https://app.cometapp.org/">Open the cloud panel</a>
-          <a href="https://github.com/josete734/cometa/releases/tag/v1.9.0">Release notes 1.9.0</a>
-        </p>
       </div>
     </section>
   </main>
@@ -432,20 +436,23 @@
   <footer class="site-foot">
     <div class="wrap foot-grid">
       <div class="foot-brand">
-        <a class="brand" href="./" aria-label="Cometa home"><img src="cometa.svg" width="142" height="39" alt="Cometa"></a>
-        <p>Open-source ground station for drones. GPL-3.0 · Version 1.9.0.</p>
+        <a class="brand" href="./" aria-label="Cometa home">
+          <svg class="brand-logo" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M12 1.5 22.5 12 12 22.5 1.5 12Z" fill="#ff5a2a"/><path d="M12 7.5 16.5 12 12 16.5 7.5 12Z" fill="#000"/></svg>
+          <span class="brand-name">Cometa</span>
+        </a>
+        <p>Open-source ground station for drones.<br>GPL-3.0 &middot; Version 1.9.0.</p>
       </div>
       <nav class="foot-col" aria-label="Product">
-        <p class="foot-title">Product</p>
+        <p class="foot-title mono">Product</p>
         <ul>
-          <li><a href="#replay">Flight replay</a></li>
           <li><a href="#cockpit">Cockpit</a></li>
+          <li><a href="#replay">Flight replay</a></li>
           <li><a href="#cloud">Cloud panel</a></li>
           <li><a href="manual/">Manual</a></li>
         </ul>
       </nav>
       <nav class="foot-col" aria-label="Project">
-        <p class="foot-title">Project</p>
+        <p class="foot-title mono">Project</p>
         <ul>
           <li><a href="https://github.com/josete734/cometa">GitHub</a></li>
           <li><a href="https://github.com/josete734/cometa/releases/tag/v1.9.0">Release 1.9.0</a></li>
@@ -454,12 +461,12 @@
         </ul>
       </nav>
       <div class="foot-lang">
-        <a href="es/" hreflang="es" lang="es">Español</a>
+        <a href="es/" hreflang="es" lang="es">Espa&ntilde;ol</a>
       </div>
     </div>
     <div class="wrap foot-legal">
-      <span>© 2026 Cometa · GPL-3.0 · <a href="privacy/">Privacy</a> · <a href="terms/">Terms</a></span>
-      <span>Aerial imagery PNOA / MDT05 · IGN/CNIG · CC BY 4.0 · scne.es · Sample flight data is simulated</span>
+      <span>&copy; 2026 Cometa &middot; GPL-3.0 &middot; <a href="privacy/">Privacy</a> &middot; <a href="terms/">Terms</a></span>
+      <span>Aerial imagery PNOA / MDT05 &middot; IGN/CNIG &middot; CC BY 4.0 &middot; scne.es &middot; Sample flight data is simulated</span>
     </div>
   </footer>
 </body>

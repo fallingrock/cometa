@@ -45,6 +45,24 @@
     });
   });
 
+  // Scroll reveal: gentle entrance once per block; reduced motion shows everything.
+  const reveals = Array.from(document.querySelectorAll("[data-reveal]"));
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!reveals.length) {
+    // nothing to reveal
+  } else if (reduceMotion || !("IntersectionObserver" in window)) {
+    reveals.forEach((el) => el.classList.add("in"));
+  } else {
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (!entry.isIntersecting) return;
+        entry.target.classList.add("in");
+        io.unobserve(entry.target);
+      });
+    }, { rootMargin: "0px 0px -8% 0px", threshold: 0.08 });
+    reveals.forEach((el) => io.observe(el));
+  }
+
   const replay = document.getElementById("replay");
   if (replay) initReplay(replay);
 })();
