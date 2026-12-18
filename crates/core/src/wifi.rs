@@ -157,7 +157,6 @@ pub(crate) fn log_safe(text: &str, args: &[String]) -> String {
 /// podía pausar ni restaurar.
 #[cfg(windows)]
 fn decode_console_output(raw: &[u8]) -> String {
-    use oem_cp::code_table::DECODING_TABLE_CP_MAP;
     use windows_sys::Win32::System::Console::GetConsoleOutputCP;
     let cp = match unsafe { GetConsoleOutputCP() } as u16 {
         // The release exe has no console (GUI subsystem): ask the system's OEM page,
@@ -165,7 +164,26 @@ fn decode_console_output(raw: &[u8]) -> String {
         0 => oem_code_page().unwrap_or(850),
         cp => cp,
     };
-    if let Some(table) = DECODING_TABLE_CP_MAP.get(&cp) {
+    decode_with_cp(cp, raw)
+}
+
+/// Decodifica `raw` con la página de códigos `cp`. Las páginas multibyte CJK no tienen
+/// etiqueta `windows-<cp>` en encoding_rs (936 es GBK, 950 Big5, 932 Shift_JIS), así que
+/// van explícitas; después las de un byte y, como último recurso, UTF-8 lossy.
+#[cfg(windows)]
+fn decode_with_cp(cp: u16, raw: &[u8]) -> String {
+    let multibyte = match cp {
+        936 | 54936 => Some(encoding_rs::GBK),
+        950 => Some(encoding_rs::BIG5),
+        932 => Some(encoding_rs::SHIFT_JIS),
+        949 => Some(encoding_rs::EUC_KR),
+        65001 => Some(encoding_rs::UTF_8),
+        _ => None,
+    };
+    if let Some(encoding) = multibyte {
+        return encoding.decode(raw).0.into_owned();
+    }
+    if let Some(table) = oem_cp::code_table::DECODING_TABLE_CP_MAP.get(&cp) {
         return table.decode_string_lossy(raw);
     }
     if let Some(encoding) = encoding_rs::Encoding::for_label(format!("windows-{cp}").as_bytes()) {
@@ -601,14 +619,26 @@ pub fn parse_wlan_link(output: &str) -> WlanLink {
     out
 }
 
-/// True si `netsh wlan show profile name=...` muestra conexión automática (EN/ES).
+/// True si `netsh wlan show profile name=...` muestra conexión automática. El texto sale
+/// localizado: se reconocen las etiquetas de los 7 idiomas de la UI (es, en, zh, de, fr,
+/// pt, ru) y, en el valor, la raíz de «automático» en cada uno.
 pub fn is_netsh_profile_auto(profile_detail: &str) -> bool {
+    const KEYS: [&str; 8] = [
+        "connection mode",
+        "modo de conex", // es «conexión», pt «conexão»
+        "连接模式",
+        "連線模式",
+        "verbindungsmodus",
+        "mode de connexion",
+        "режим подключения",
+        "modo de liga", // pt-PT «ligação»
+    ];
+    const AUTO: [&str; 4] = ["auto", "自动", "自動", "автомат"];
     for raw in profile_detail.lines() {
         let low = raw.to_lowercase();
-        if (low.contains("connection mode") || low.contains("modo de conexi")) && low.contains(':')
-        {
-            if let Some((_, val)) = low.split_once(':') {
-                return val.contains("auto");
+        if let Some((key, val)) = low.split_once(':') {
+            if KEYS.iter().any(|k| key.contains(k)) {
+                return AUTO.iter().any(|a| val.contains(a));
             }
         }
     }
@@ -841,6 +871,28 @@ fn pause_other_auto_profiles(state: &mut WindowsState, cancel: &AtomicBool) {
     }
 }
 
+/// netsh: el adaptador/radio está apagado o en reposo (ERROR_NDIS_DOT11_POWER_STATE_INVALID).
+const POWER_STATE_ERR: &str = "0x80342002";
+const POWER_STATE_MAX_FAILS: u32 = 3;
+const CONNECT_REISSUE_PASSES: u32 = 7;
+/// Pasadas (~1 s) que se prueba WPA3-SAE antes de volver a WPA2.
+const WPA3_TRY_PASSES: u32 = 6;
+const WIFI_RADIO_OFF_MSG: &str =
+    "El Wi-Fi está apagado o el adaptador no responde: activa el Wi-Fi (modo avión o botón rápido) y reintenta";
+
+/// Tras un `netsh connect`: (fallos seguidos de power-state, pasadas hasta el próximo connect).
+/// Éxito -> esperar a que termine la asociación; fallo del propio comando -> reintento corto.
+fn connect_backoff(result: &CmdResult, power_fails: u32) -> (u32, u32) {
+    let text = format!("{}{}", result.stdout, result.stderr).to_lowercase();
+    if text.contains(POWER_STATE_ERR) {
+        (power_fails + 1, 2)
+    } else if result.code != 0 {
+        (0, 2)
+    } else {
+        (0, CONNECT_REISSUE_PASSES)
+    }
+}
+
 fn windows_connect(state: &mut WindowsState, cancel: &AtomicBool) -> Result<String, String> {
     if normalize_mac(&state.expected_mac).is_none() {
         return Err("Faltan datos de emparejamiento (BSSID): vuelve a emparejar por BLE".into());
@@ -867,8 +919,13 @@ fn windows_connect(state: &mut WindowsState, cancel: &AtomicBool) -> Result<Stri
         "Wi-Fi: preparando perfil oculto para el dron...",
     );
     let mut switched_wpa3 = false;
+    let mut back_to_wpa2 = false;
     let deadline = Instant::now() + state.timeout;
     let mut attempt: u32 = 0;
+    // Un `connect` nuevo aborta la asociación en curso: se envía una vez y se espera
+    // CONNECT_REISSUE_PASSES pasadas (~1 s cada una) antes de repetir.
+    let mut next_connect: u32 = 0;
+    let mut power_fails: u32 = 0;
     let outcome = (|| -> Result<String, String> {
         // Dentro del closure: si falla el perfil del Neo, los de casa se restauran ya.
         pause_other_auto_profiles(state, cancel);
@@ -876,10 +933,16 @@ fn windows_connect(state: &mut WindowsState, cancel: &AtomicBool) -> Result<Stri
         add_profile(state, "WPA2PSK")?;
         while Instant::now() < deadline {
             wait_cancel(cancel, Duration::ZERO)?; // sin netsh connect al Neo tras cancelar
-            if attempt.is_multiple_of(2) {
+            if attempt >= next_connect {
                 let name = format!("name={}", state.ssid);
                 let ssid = format!("ssid={}", state.ssid);
-                run_netsh(&["connect", &name, &ssid], Duration::from_secs(10));
+                let r = run_netsh(&["connect", &name, &ssid], Duration::from_secs(10));
+                let (fails, delay) = connect_backoff(&r, power_fails);
+                power_fails = fails;
+                if power_fails >= POWER_STATE_MAX_FAILS {
+                    return Err(WIFI_RADIO_OFF_MSG.to_string());
+                }
+                next_connect = attempt + delay;
             }
             wait_cancel(cancel, Duration::from_secs(1))?;
             let association = windows_associated_ok(state, None);
@@ -899,10 +962,21 @@ fn windows_connect(state: &mut WindowsState, cancel: &AtomicBool) -> Result<Stri
             }
             attempt += 1;
             let threshold = 6.max(state.timeout.as_secs() / 2) as u32;
+            // WPA3 solo es un intento breve: el perfil se llama igual y lo sustituye, así
+            // que se vuelve a WPA2 (el Neo normal) y se reconecta enseguida con cada cambio.
             if !switched_wpa3 && attempt >= threshold {
                 switched_wpa3 = true;
                 if add_profile(state, "WPA3SAE").is_ok() {
                     emit_status(&state.on_status, "Wi-Fi: reintentando con WPA3-SAE...");
+                    next_connect = attempt;
+                } else {
+                    // The profile is still WPA2: no swap back, no extra connect.
+                    back_to_wpa2 = true;
+                }
+            } else if switched_wpa3 && !back_to_wpa2 && attempt >= threshold + WPA3_TRY_PASSES {
+                back_to_wpa2 = true;
+                if add_profile(state, "WPA2PSK").is_ok() {
+                    next_connect = attempt;
                 }
             }
         }
@@ -2340,6 +2414,83 @@ mod tests {
         assert_eq!(restored_names(&calls.lock().unwrap()), ["name=MiCasa_5G"]);
         set_test_overrides(None, None);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn decode_with_cp_handles_gbk_and_single_byte_pages() {
+        let gbk = [
+            0xc1, 0xac, 0xbd, 0xd3, 0xc7, 0xeb, 0xc7, 0xf3, 0xca, 0xa7, 0xb0, 0xdc,
+        ];
+        assert_eq!(decode_with_cp(936, &gbk), "连接请求失败");
+        assert_eq!(decode_with_cp(850, b"Casa de Jos\x82"), "Casa de José");
+    }
+
+    #[test]
+    fn profile_auto_detection_covers_ui_languages() {
+        for auto in [
+            "    连接模式               : 自动连接",
+            "    Verbindungsmodus       : Automatisch verbinden",
+            "    Mode de connexion      : Connexion automatique",
+            "    Modo de conexão        : Conectar automaticamente",
+            "    Режим подключения      : Подключаться автоматически",
+        ] {
+            assert!(is_netsh_profile_auto(auto), "{auto}");
+        }
+        for manual in [
+            "    连接模式               : 手动连接",
+            "    Verbindungsmodus       : Manuell verbinden",
+            "    Режим подключения      : Подключаться вручную",
+        ] {
+            assert!(!is_netsh_profile_auto(manual), "{manual}");
+        }
+    }
+
+    #[test]
+    fn connect_backoff_waits_for_pending_association() {
+        let power = CmdResult {
+            code: 1,
+            stdout: "连接请求失败，错误 0x80342002。".into(),
+            stderr: String::new(),
+        };
+        assert_eq!(connect_backoff(&power, 1), (2, 2));
+        assert_eq!(connect_backoff(&ok("ok"), 2), (0, CONNECT_REISSUE_PASSES));
+    }
+
+    #[test]
+    fn windows_connect_stops_when_wifi_radio_is_off() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let calls: Arc<Mutex<Vec<Vec<String>>>> = Arc::new(Mutex::new(Vec::new()));
+        let base = home_netsh_profiles(&calls, 0, &["MiCasa_5G"]);
+        let sink = calls.clone();
+        let runner: NetshRunner = Arc::new(move |args: &[String], timeout| {
+            if args.first().map(|s| s.as_str()) == Some("connect") && args[1] == "name=DJI-NEO-8499"
+            {
+                sink.lock().unwrap().push(args.to_vec());
+                return CmdResult {
+                    code: 1,
+                    stdout: "连接请求失败，错误 0x80342002。".into(),
+                    stderr: String::new(),
+                };
+            }
+            base(args, timeout)
+        });
+        set_test_overrides(Some(runner), Some(Arc::new(|_ip| None)));
+        let mut state = windows_state("DJI-NEO-8499", "secret123", None);
+        state.timeout = Duration::from_secs(28);
+        let cancel = AtomicBool::new(false);
+        let err = windows_connect(&mut state, &cancel).unwrap_err();
+        assert_eq!(err, WIFI_RADIO_OFF_MSG);
+        let neo_connects = calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|c| {
+                c.first().map(|s| s.as_str()) == Some("connect") && c[1] == "name=DJI-NEO-8499"
+            })
+            .count();
+        assert_eq!(neo_connects, POWER_STATE_MAX_FAILS as usize);
+        set_test_overrides(None, None);
     }
 
     #[test]
