@@ -153,7 +153,14 @@ impl Planner {
                 "Simulación local",
             ),
         };
-        studio::heading(ui, title, desc, icon, Tone::Info);
+        studio::heading_tag(
+            ui,
+            title,
+            desc,
+            icon,
+            Tone::Info,
+            Some(("BETA", Tone::Warn)),
+        );
         let h = if small { 260. } else { 356. };
         let tasks = [
             (
@@ -672,7 +679,14 @@ fn observe(
     } else {
         "La simulación requiere desconectar el equipo."
     };
-    studio::heading(ui, "Autopilot", help, "Solo observación", Tone::Info);
+    studio::heading_tag(
+        ui,
+        "Autopilot",
+        help,
+        "Solo observación",
+        Tone::Info,
+        Some(("BETA", Tone::Warn)),
+    );
     let mut action = None;
     studio::columns(ui, 0.56, |ui, left| {
         if left {

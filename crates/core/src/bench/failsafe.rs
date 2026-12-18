@@ -88,7 +88,9 @@ impl FailsafeWizard {
                     };
                     return;
                 }
-                self.failsafe_throttle = throttle;
+                if throttle.is_some() {
+                    self.failsafe_throttle = throttle;
+                }
                 self.step = FailsafeStep::TurnOnTx;
                 self.detail =
                     "Failsafe confirmado en tierra. Ahora ENCIENDE la emisora para comprobar la recuperación."

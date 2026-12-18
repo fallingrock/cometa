@@ -397,7 +397,11 @@ fn missions(stream: &mut TcpStream, req: &Request) -> std::io::Result<()> {
         .iter()
         .skip(offset)
         .take(limit)
-        .map(|m| data::summary(m, &root))
+        .map(|m| {
+            let mut attached = (*m).clone();
+            attached.attach(&root);
+            data::summary(&attached, &root)
+        })
         .collect();
     let mut src: Vec<(String, usize)> = sources.into_iter().collect();
     src.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));

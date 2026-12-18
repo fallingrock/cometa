@@ -34,6 +34,8 @@ pub struct LlmModelsState {
     pub fetched_for: Arc<Mutex<Option<cometa_core::settings::LlmProvider>>>,
     /// Último error del listado ("no pude listar: comprueba la key").
     pub error: Arc<Mutex<Option<String>>>,
+    /// A refetch arrived while a request was in flight; rerun on completion.
+    pub rerun: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl LlmModelsState {
@@ -55,11 +57,14 @@ impl LlmModelsState {
         let error = self.error.clone();
         let fetched_for = self.fetched_for.clone();
         let loading = self.loading.clone();
+        let rerun = self.rerun.clone();
         let key_env = key_env.to_string();
         // Copias para el camino de error del spawn (las originales se mueven
         // al hilo). Sin esto `loading` se quedaba true para siempre.
         let loading_err = self.loading.clone();
         let error_err = self.error.clone();
+        let fetched_for_err = self.fetched_for.clone();
+        let provider_err = provider;
         std::thread::Builder::new()
             .name("cometa-llm-models".into())
             .spawn(move || {
@@ -70,6 +75,7 @@ impl LlmModelsState {
                     Ok(rt) => rt,
                     Err(e) => {
                         *lock(&error) = Some(format!("No pude arrancar el listado: {e}"));
+                        *lock(&fetched_for) = Some(provider);
                         loading.store(false, std::sync::atomic::Ordering::Relaxed);
                         return;
                     }
@@ -85,13 +91,15 @@ impl LlmModelsState {
                         *lock(&error) = Some(e);
                     }
                 }
-                *lock(&fetched_for) = Some(provider);
+                let pending = rerun.swap(false, std::sync::atomic::Ordering::Relaxed);
+                *lock(&fetched_for) = if pending { None } else { Some(provider) };
                 loading.store(false, std::sync::atomic::Ordering::Relaxed);
             })
             .map_err(|e| {
                 // Sin esto, `loading` se quedaba true y RECARGAR deshabilitado
                 // para siempre ("listando modelos…" eterno).
                 loading_err.store(false, std::sync::atomic::Ordering::Relaxed);
+                *lock(&fetched_for_err) = Some(provider_err);
                 *lock(&error_err) = Some(format!("No pude arrancar el listado: {e}"));
             })
             .ok();
@@ -100,6 +108,10 @@ impl LlmModelsState {
     /// Fuerza otra pasada (botón "recargar lista").
     pub fn refetch(&self, provider: cometa_core::settings::LlmProvider, key_env: &str) {
         *lock(&self.fetched_for) = None;
+        if self.loading.load(std::sync::atomic::Ordering::Relaxed) {
+            self.rerun.store(true, std::sync::atomic::Ordering::Relaxed);
+            return;
+        }
         self.ensure_fetched(provider, key_env);
     }
 }

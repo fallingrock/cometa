@@ -216,7 +216,7 @@ fn route(m: &Mission) -> Vec<Vec<[f64; 2]>> {
             .map(|[lat, lon]| [round(lat, 6), round(lon, 6)])
             .collect();
         if line.len() > MAX_ROUTE_POINTS {
-            let stride = (line.len() / MAX_ROUTE_POINTS).max(1);
+            let stride = line.len().div_ceil(MAX_ROUTE_POINTS);
             let last = *line.last().unwrap_or(&line[0]);
             line = line.into_iter().step_by(stride).collect();
             line.push(last);

@@ -195,6 +195,10 @@ impl Autopilot {
     }
 
     pub(crate) fn workspace(&mut self, ui: &mut Ui, source: Source) -> Option<Action> {
+        if self.scroll_home {
+            ui.scroll_to_cursor(Some(egui::Align::Min));
+            self.scroll_home = false;
+        }
         if self.page == Page::Mission && !self.example_open && !self.review {
             let action = self.planner.show(ui, source);
             if action == Some(Action::Example) {
@@ -215,10 +219,6 @@ impl Autopilot {
     }
 
     fn show(&mut self, ui: &mut Ui) {
-        if self.scroll_home {
-            ui.scroll_to_cursor(Some(egui::Align::Min));
-            self.scroll_home = false;
-        }
         if self.review {
             self.evidence(ui);
             return;
