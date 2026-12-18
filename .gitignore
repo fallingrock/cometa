@@ -15,6 +15,15 @@ Cometa-macOS-*.zip.sha256
 **/__pycache__/
 *.pyc
 
+# Cloudflare SaaS (cloud/site y cloud/app)
+cloud/*/node_modules/
+cloud/*/.cloudflare/
+cloud/*/public/
+cloud/*/dist/
+cloud/*/.dev.vars
+cloud/*/.dev.vars.*
+cloud/*/test-results/
+
 # Los pesos y las descargas parciales se instalan localmente desde Visión.
 /models/*.onnx
 /models/*.onnx.data

@@ -1,0 +1,323 @@
+import type { AppEnv, User } from "./env.ts";
+import {
+  GLOBAL_QUOTA_BYTES,
+  MAX_FILE_BYTES,
+  MAX_SINGLE_UPLOAD,
+  USER_QUOTA_BYTES,
+  isSafeId,
+  json,
+  nowS,
+} from "./util.ts";
+
+const FILE_KINDS = new Set(["json", "csv", "pdf", "geojson", "video-clean", "video-hud"]);
+
+export function isSafeSyncPath(path: string): boolean {
+  if (!path || path.length > 300 || path.includes("\\") || path.includes("\0") || path.startsWith("/")) return false;
+  if (path === "index.json" || path === "media.json") return true;
+  if (/^m\/[A-Za-z0-9_-]{1,160}\.json$/.test(path)) return true;
+  if (/^api\/media\/photo\/foto-[0-9]{8}-[0-9]{6}-[0-9]{3}\.png$/.test(path)) return true;
+  if (/^api\/media\/sighting\/[A-Za-z0-9_-]{1,80}\/[0-9]{1,12}(\/mini)?$/.test(path)) return true;
+  const m = path.match(/^api\/file\/([^/]+)\/([^/]+)$/);
+  return Boolean(m && isSafeId(m[1]) && FILE_KINDS.has(m[2]));
+}
+
+export function contentTypeFor(path: string): string {
+  if (path.endsWith(".json") || path === "index.json" || path === "media.json") return "application/json; charset=utf-8";
+  if (path.endsWith(".png")) return "image/png";
+  if (path.endsWith("/csv")) return "text/csv; charset=utf-8";
+  if (path.endsWith("/pdf")) return "application/pdf";
+  if (path.endsWith("/geojson")) return "application/geo+json; charset=utf-8";
+  if (path.endsWith("/video-clean") || path.endsWith("/video-hud")) return "video/mp4";
+  return "application/octet-stream";
+}
+
+function fileKey(userId: string, path: string): string {
+  return `u/${userId}/files/${path}`;
+}
+
+function manifestKey(userId: string): string {
+  return `u/${userId}/manifest.json`;
+}
+
+async function checkQuota(env: AppEnv, userId: string, oldSize: number, newSize: number): Promise<Response | null> {
+  if (newSize > MAX_FILE_BYTES) return json({ error: "file_too_large" }, 413);
+  const user = await env.DB.prepare("SELECT storage_used, storage_quota FROM users WHERE id = ?")
+    .bind(userId)
+    .first<{ storage_used: number; storage_quota: number }>();
+  if (!user) return json({ error: "unauthorized" }, 401);
+  const limit = Math.min(user.storage_quota || USER_QUOTA_BYTES, USER_QUOTA_BYTES);
+  const projected = Math.max(0, user.storage_used - oldSize) + newSize;
+  if (projected > limit) return json({ error: "quota_exceeded", used: user.storage_used, limit }, 413);
+  const total = await env.DB.prepare("SELECT COALESCE(SUM(storage_used), 0) AS total FROM users").first<{ total: number }>();
+  const globalProjected = Math.max(0, Number(total?.total || 0) - oldSize) + newSize;
+  if (globalProjected > GLOBAL_QUOTA_BYTES) return json({ error: "global_quota_exceeded" }, 507);
+  return null;
+}
+
+async function updateUsed(env: AppEnv, userId: string, oldSize: number, newSize: number): Promise<void> {
+  await env.DB.prepare(
+    `UPDATE users SET storage_used = (CASE WHEN storage_used >= ?1 THEN storage_used - ?1 ELSE 0 END) + ?2,
+     updated_at = ?3 WHERE id = ?4`,
+  )
+    .bind(oldSize, newSize, nowS(), userId)
+    .run();
+}
+
+export async function getManifest(env: AppEnv, user: User): Promise<Response> {
+  const obj = await env.BUCKET.get(manifestKey(user.id));
+  let manifest: { version: number; files: Record<string, unknown>; updated_at: number } = {
+    version: 1,
+    files: {},
+    updated_at: 0,
+  };
+  if (obj) {
+    try {
+      const parsed = (await obj.json()) as { version?: number; files?: Record<string, unknown>; updated_at?: number };
+      manifest = { version: parsed.version ?? 1, files: parsed.files ?? {}, updated_at: parsed.updated_at ?? 0 };
+    } catch {
+      /* ignore corrupt manifest */
+    }
+  }
+  const fresh = await env.DB.prepare("SELECT storage_used, storage_quota FROM users WHERE id = ?")
+    .bind(user.id)
+    .first<{ storage_used: number; storage_quota: number }>();
+  return json({
+    ...manifest,
+    quota: { used: fresh?.storage_used ?? user.storage_used, limit: fresh?.storage_quota ?? user.storage_quota },
+  });
+}
+
+export async function putManifest(env: AppEnv, user: User, request: Request): Promise<Response> {
+  const length = Number(request.headers.get("Content-Length") || "0");
+  if (!Number.isFinite(length) || length < 0 || length > 5 * 1024 * 1024) return json({ error: "bad_manifest" }, 413);
+  const bytes = await request.arrayBuffer();
+  if (bytes.byteLength > 5 * 1024 * 1024) return json({ error: "bad_manifest" }, 413);
+  let body: { files?: Record<string, { sha256?: string; size?: number; contentType?: string }> };
+  try {
+    body = JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    return json({ error: "bad_manifest" }, 400);
+  }
+  if (!body || typeof body !== "object" || !body.files || typeof body.files !== "object" || Array.isArray(body.files)) {
+    return json({ error: "bad_manifest" }, 400);
+  }
+  const entries = Object.entries(body.files);
+  if (entries.length > 20_000) return json({ error: "bad_manifest" }, 413);
+  let total = 0;
+  const files: Record<string, { sha256: string; size: number }> = {};
+  for (const [path, meta] of entries) {
+    if (!isSafeSyncPath(path) || !meta || typeof meta !== "object") return json({ error: "bad_manifest" }, 400);
+    const size = Number(meta.size);
+    const sha = String(meta.sha256 || "");
+    if (!Number.isInteger(size) || size < 0 || size > MAX_FILE_BYTES || !/^[a-f0-9]{64}$/.test(sha)) {
+      return json({ error: "bad_manifest" }, 400);
+    }
+    total += size;
+    files[path] = { sha256: sha, size };
+  }
+  const userRow = await env.DB.prepare("SELECT storage_used, storage_quota FROM users WHERE id = ?")
+    .bind(user.id)
+    .first<{ storage_used: number; storage_quota: number }>();
+  const limit = Math.min(userRow?.storage_quota || USER_QUOTA_BYTES, USER_QUOTA_BYTES);
+  if (total > limit) return json({ error: "quota_exceeded", used: userRow?.storage_used ?? 0, limit }, 413);
+  const manifest = { version: 1, updated_at: nowS(), files };
+  await env.BUCKET.put(manifestKey(user.id), JSON.stringify(manifest), {
+    httpMetadata: { contentType: "application/json; charset=utf-8" },
+  });
+  return json({ ok: true, files: entries.length, bytes: total, updated_at: manifest.updated_at });
+}
+
+export async function putFile(env: AppEnv, user: User, request: Request, path: string): Promise<Response> {
+  if (!isSafeSyncPath(path)) return json({ error: "bad_path" }, 400);
+  const length = Number(request.headers.get("Content-Length"));
+  if (!Number.isFinite(length) || length < 0) return json({ error: "length_required" }, 411);
+  if (length > MAX_SINGLE_UPLOAD) return json({ error: "too_large", max: MAX_SINGLE_UPLOAD }, 413);
+  if (length > 0 && !request.body) return json({ error: "empty_body" }, 400);
+  const key = fileKey(user.id, path);
+  const old = await env.BUCKET.head(key);
+  const oldSize = old?.size ?? 0;
+  const quotaError = await checkQuota(env, user.id, oldSize, length);
+  if (quotaError) return quotaError;
+  const sha = (request.headers.get("X-Cometa-Sha256") || "").toLowerCase().slice(0, 64);
+  const body = request.body ?? new Uint8Array();
+  await env.BUCKET.put(key, body, {
+    httpMetadata: { contentType: contentTypeFor(path) },
+    customMetadata: { sha256: /^[a-f0-9]{64}$/.test(sha) ? sha : "" },
+  });
+  await updateUsed(env, user.id, oldSize, length);
+  return json({ ok: true, path, size: length, old_size: oldSize });
+}
+
+export async function deleteFile(env: AppEnv, user: User, path: string): Promise<Response> {
+  if (!isSafeSyncPath(path)) return json({ error: "bad_path" }, 400);
+  const key = fileKey(user.id, path);
+  const old = await env.BUCKET.head(key);
+  if (!old) return json({ ok: true, deleted: false });
+  await env.BUCKET.delete(key);
+  await updateUsed(env, user.id, old.size, 0);
+  return json({ ok: true, deleted: true, size: old.size });
+}
+
+export async function startMultipart(env: AppEnv, user: User, request: Request): Promise<Response> {
+  let body: { path?: string; size?: number; contentType?: string };
+  try {
+    body = (await request.json()) as { path?: string; size?: number; contentType?: string };
+  } catch {
+    return json({ error: "bad_request" }, 400);
+  }
+  const path = typeof body.path === "string" ? body.path : "";
+  const size = Number(body.size);
+  if (!isSafeSyncPath(path) || !Number.isInteger(size) || size <= 0) return json({ error: "bad_request" }, 400);
+  if (size > MAX_FILE_BYTES) return json({ error: "file_too_large" }, 413);
+  const key = fileKey(user.id, path);
+  const old = await env.BUCKET.head(key);
+  const quotaError = await checkQuota(env, user.id, old?.size ?? 0, size);
+  if (quotaError) return quotaError;
+  const upload = await env.BUCKET.createMultipartUpload(key, {
+    httpMetadata: { contentType: contentTypeFor(path) },
+  });
+  return json({ uploadId: upload.uploadId, key: path, part_size: MAX_SINGLE_UPLOAD });
+}
+
+export async function uploadPart(env: AppEnv, user: User, request: Request, url: URL): Promise<Response> {
+  const path = url.searchParams.get("path") || "";
+  const uploadId = url.searchParams.get("uploadId") || "";
+  const partNumber = Number(url.searchParams.get("partNumber"));
+  if (!isSafeSyncPath(path) || !uploadId || uploadId.length > 256 || !Number.isInteger(partNumber) || partNumber < 1 || partNumber > 10_000) {
+    return json({ error: "bad_request" }, 400);
+  }
+  const length = Number(request.headers.get("Content-Length"));
+  if (!Number.isFinite(length) || length <= 0 || length > MAX_SINGLE_UPLOAD) return json({ error: "bad_part_size" }, 413);
+  if (!request.body) return json({ error: "empty_body" }, 400);
+  const upload = env.BUCKET.resumeMultipartUpload(fileKey(user.id, path), uploadId);
+  try {
+    const part = await upload.uploadPart(partNumber, request.body);
+    return json({ partNumber: part.partNumber, etag: part.etag });
+  } catch (e) {
+    return json({ error: "part_failed", detail: String(e).slice(0, 120) }, 502);
+  }
+}
+
+export async function completeMultipart(env: AppEnv, user: User, request: Request): Promise<Response> {
+  let body: {
+    path?: string;
+    uploadId?: string;
+    size?: number;
+    sha256?: string;
+    parts?: Array<{ partNumber?: number; etag?: string }>;
+  };
+  try {
+    body = (await request.json()) as typeof body;
+  } catch {
+    return json({ error: "bad_request" }, 400);
+  }
+  const path = typeof body.path === "string" ? body.path : "";
+  const uploadId = typeof body.uploadId === "string" ? body.uploadId : "";
+  const size = Number(body.size);
+  const partsRaw = Array.isArray(body.parts) ? body.parts : [];
+  if (!isSafeSyncPath(path) || !uploadId || !Number.isInteger(size) || size <= 0 || size > MAX_FILE_BYTES || partsRaw.length < 1 || partsRaw.length > 10_000) {
+    return json({ error: "bad_request" }, 400);
+  }
+  const parts: Array<{ partNumber: number; etag: string }> = [];
+  for (const p of partsRaw) {
+    if (!p || !Number.isInteger(p.partNumber) || typeof p.etag !== "string" || !p.etag) return json({ error: "bad_request" }, 400);
+    parts.push({ partNumber: p.partNumber as number, etag: p.etag });
+  }
+  parts.sort((a, b) => a.partNumber - b.partNumber);
+  const key = fileKey(user.id, path);
+  const old = await env.BUCKET.head(key);
+  const oldSize = old?.size ?? 0;
+  const quotaError = await checkQuota(env, user.id, oldSize, size);
+  if (quotaError) return quotaError;
+  const upload = env.BUCKET.resumeMultipartUpload(key, uploadId);
+  try {
+    await upload.complete(parts);
+  } catch (e) {
+    return json({ error: "complete_failed", detail: String(e).slice(0, 120) }, 502);
+  }
+  await updateUsed(env, user.id, oldSize, size);
+  return json({ ok: true, path, size, old_size: oldSize });
+}
+
+export async function abortMultipart(env: AppEnv, user: User, request: Request): Promise<Response> {
+  let body: { path?: string; uploadId?: string };
+  try {
+    body = (await request.json()) as { path?: string; uploadId?: string };
+  } catch {
+    return json({ error: "bad_request" }, 400);
+  }
+  if (!body.path || !isSafeSyncPath(body.path) || !body.uploadId) return json({ error: "bad_request" }, 400);
+  try {
+    await env.BUCKET.resumeMultipartUpload(fileKey(user.id, body.path), body.uploadId).abort();
+  } catch {
+    /* already gone */
+  }
+  return json({ ok: true });
+}
+
+export async function ingestLive(env: AppEnv, user: User, request: Request): Promise<Response> {
+  const length = Number(request.headers.get("Content-Length") || "0");
+  if (!Number.isFinite(length) || length > 8192) return json({ error: "bad_live" }, 413);
+  const raw = await request.text();
+  if (raw.length > 8192) return json({ error: "bad_live" }, 413);
+  let body: Record<string, unknown>;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    return json({ error: "bad_live" }, 400);
+  }
+  if (!body || typeof body !== "object") return json({ error: "bad_live" }, 400);
+  const str = (v: unknown, max = 64) => (typeof v === "string" ? v.replace(/[\u0000-\u001f]/g, "").slice(0, max) : "");
+  const numOrNull = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+  const stage = str(body.stage, 16);
+  if (!stage) return json({ error: "bad_live" }, 400);
+  const now = nowS();
+  const live = {
+    updated: now,
+    stage,
+    method: str(body.method, 32),
+    demo: body.demo === true,
+    battery: typeof body.battery === "number" && Number.isFinite(body.battery) ? Math.round(body.battery) : null,
+    link: str(body.link, 16) || "off",
+    link_age_s: numOrNull(body.link_age_s),
+    wind_ms: typeof body.wind_ms === "number" && Number.isFinite(body.wind_ms) ? Math.round(body.wind_ms) : null,
+    weather: str(body.weather, 16) || "off",
+    enaire: str(body.enaire, 16) || "off",
+    enaire_label: str(body.enaire_label, 120),
+  };
+  await env.DB.prepare(
+    `INSERT INTO live (user_id, json, updated_at) VALUES (?, ?, ?)
+     ON CONFLICT(user_id) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at`,
+  )
+    .bind(user.id, JSON.stringify(live), now)
+    .run();
+  return json({ ok: true, updated: now });
+}
+
+export async function getLive(env: AppEnv, user: User): Promise<Response> {
+  const row = await env.DB.prepare("SELECT json FROM live WHERE user_id = ?").bind(user.id).first<{ json: string }>();
+  if (!row) return json({});
+  try {
+    return json(JSON.parse(row.json));
+  } catch {
+    return json({});
+  }
+}
+
+export async function deleteAccountData(env: AppEnv, user: User): Promise<void> {
+  const prefix = `u/${user.id}/`;
+  for (let guard = 0; guard < 1000; guard++) {
+    const listed = await env.BUCKET.list({ prefix, limit: 500 });
+    const keys = (listed.objects || []).map((o) => o.key);
+    if (!keys.length) break;
+    await env.BUCKET.delete(keys);
+    if (!listed.truncated) break;
+  }
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM live WHERE user_id = ?").bind(user.id),
+    env.DB.prepare("DELETE FROM devices WHERE user_id = ?").bind(user.id),
+    env.DB.prepare("DELETE FROM device_flows WHERE user_id = ?").bind(user.id),
+    env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(user.id),
+    env.DB.prepare("DELETE FROM users WHERE id = ?").bind(user.id),
+  ]);
+}

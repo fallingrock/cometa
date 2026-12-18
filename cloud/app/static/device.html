@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Cometa · Autorizar equipo</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <div class="login">
+    <div class="login-card">
+      <div class="brand"><span class="mark" aria-hidden="true"></span><span>Cometa</span><span class="brand-sub">Cometa Cloud</span></div>
+      <h1 id="device-title">Autorizar este equipo</h1>
+      <p id="device-intro">Comprueba el código que aparece en la app de Cometa.</p>
+      <div id="device-login" class="hidden">
+        <p>Entra con tu cuenta para autorizar la sincronización de este ordenador.</p>
+        <a id="device-github" class="btn primary" href="/auth/github">Continuar con GitHub</a>
+        <a id="device-google" class="btn" href="/auth/google">Continuar con Google</a>
+      </div>
+      <div id="device-approve" class="hidden">
+        <label for="device-code">Código del equipo</label>
+        <input id="device-code" name="code" autocomplete="off" autocapitalize="characters" maxlength="9" placeholder="ABCD-EFGH" required>
+        <button id="device-ok" class="btn primary" type="button">Autorizar este equipo</button>
+        <button id="device-deny" class="btn" type="button">Denegar</button>
+        <p id="device-user" class="fine"></p>
+      </div>
+      <p id="device-status" class="error" role="alert"></p>
+      <p class="fine">Solo lectura: el equipo podrá subir vuelos a tu cuenta y enviar la cabina en vivo. No puede volar ni cambiar ajustes del dron.</p>
+    </div>
+  </div>
+  <script src="/device.js" defer></script>
+</body>
+</html>

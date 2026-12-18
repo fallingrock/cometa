@@ -336,6 +336,8 @@ pub struct CometaApp {
     pub voice: crate::voice::VoiceUi,
     /// Panel web local de solo lectura (HTTP en loopback/LAN/tailnet).
     pub web_panel: crate::web_panel::WebPanel,
+    /// Panel persistente en Cometapp Cloud (sincronización opcional).
+    pub cloud_panel: crate::web_panel::CloudPanel,
     /// ASISTENTE (AJUSTES): modelos disponibles del proveedor, listados por
     /// GET /models en un hilo (refresco async, sin bloquear el frame).
     pub llm_models: crate::menu::LlmModelsState,
@@ -687,6 +689,7 @@ impl CometaApp {
             chat: crate::chat::ChatState::default(),
             voice: crate::voice::VoiceUi::default(),
             web_panel: crate::web_panel::WebPanel::default(),
+            cloud_panel: crate::web_panel::CloudPanel::default(),
             llm_models: crate::menu::LlmModelsState::default(),
             updater: {
                 let u = cometa_core::update::Updater::default();
@@ -930,7 +933,9 @@ impl CometaApp {
     /// Feed the web panel's read-only live card (battery, link, wind, ENAIRE).
     /// No control data leaves the app: the browser stays read-only.
     fn publish_panel_live(&mut self) {
-        if !self.web_panel.live_due() {
+        let local_due = self.web_panel.live_due();
+        let cloud_due = self.cloud_panel.live_due(&self.settings);
+        if !local_due && !cloud_due {
             return;
         }
         let demo = self.demo.is_some();
@@ -993,7 +998,7 @@ impl CometaApp {
                 crate::enaire::state_label(zone.state).to_string(),
             )
         };
-        self.web_panel.publish_live(crate::web_panel::LiveView {
+        let view = crate::web_panel::LiveView {
             updated: now.max(0) as u64,
             stage: stage.into(),
             method,
@@ -1005,7 +1010,13 @@ impl CometaApp {
             weather: weather.into(),
             enaire,
             enaire_label,
-        });
+        };
+        if cloud_due {
+            self.cloud_panel.publish_live(&self.settings, &view);
+        }
+        if local_due {
+            self.web_panel.publish_live(view);
+        }
     }
 
     fn pre_frame(&mut self, ctx: &egui::Context) {
@@ -1020,6 +1031,9 @@ impl CometaApp {
         });
         self.sync_modal(ctx);
         self.web_panel.sync(&self.settings);
+        if let Some((message, ok)) = self.cloud_panel.tick(&self.settings, ctx) {
+            self.toast(message, if ok { Tone::Ok } else { Tone::Warn });
+        }
         self.publish_panel_live();
         // En la Legion, asegurar pantalla completa en el primer tick: el builder a
         // veces llega a Windows como ventana normal (recuerdo del estado anterior).

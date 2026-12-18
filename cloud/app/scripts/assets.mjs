@@ -1,0 +1,49 @@
+// Assemble the panel SPA and its cloud-only pages into ./public before Vite builds.
+// Canonical panel assets stay in crates/cometa/assets/web so local and cloud share one UI.
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const project = resolve(here, "..");
+const repo = resolve(project, "..", "..");
+const out = join(project, "public");
+const web = join(repo, "crates", "cometa", "assets", "web");
+const fonts = join(repo, "crates", "cometa", "assets", "fonts");
+const extra = join(project, "static");
+
+rmSync(out, { recursive: true, force: true });
+mkdirSync(join(out, "fonts"), { recursive: true });
+for (const file of ["index.html", "app.css", "app.js"]) {
+  cpSync(join(web, file), join(out, file));
+}
+for (const file of ["Inter-Regular.ttf", "Inter-SemiBold.ttf", "GeistMono-Regular.ttf"]) {
+  cpSync(join(fonts, file), join(out, "fonts", file));
+}
+if (existsSync(extra)) {
+  cpSync(extra, out, { recursive: true });
+}
+const csp = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self'",
+  "img-src 'self' data:",
+  "font-src 'self'",
+  "connect-src 'self'",
+  "frame-ancestors 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+].join("; ");
+writeFileSync(
+  join(out, "_headers"),
+  [
+    "/*",
+    `  Content-Security-Policy: ${csp}`,
+    "  X-Content-Type-Options: nosniff",
+    "  X-Frame-Options: DENY",
+    "  Referrer-Policy: no-referrer",
+    "  Cache-Control: no-store",
+    "",
+  ].join("\n"),
+);
+console.log(`cloud assets ready in ${out}`);

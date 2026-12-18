@@ -1,0 +1,653 @@
+//! Cliente de Cometapp Cloud: flujo de dispositivo, cuenta local privada,
+//! manifiesto remoto, subida por lotes/multipart y cabina en vivo.
+//!
+//! Solo habla con el `api_base` configurado (por defecto
+//! `https://app.cometapp.org`; se permite http solo en loopback para desarrollo).
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// Las subidas directas se limitan a 20 MiB para no cargar archivos grandes en RAM.
+pub const SINGLE_UPLOAD_LIMIT: u64 = 20 * 1024 * 1024;
+/// Tamaño de cada parte multipart (R2 exige >= 5 MiB salvo la última).
+pub const MULTIPART_PART_BYTES: usize = 20 * 1024 * 1024;
+const ACCOUNT_FILE: &str = "cloud_account.json";
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub struct CloudAccount {
+    pub api_base: String,
+    pub token: String,
+    pub email: String,
+    pub name: String,
+    pub device_name: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct DeviceStart {
+    pub device_code: String,
+    pub user_code: String,
+    pub verification_uri: String,
+    #[serde(default)]
+    pub interval: u64,
+    #[serde(default)]
+    pub expires_in: u64,
+}
+
+#[derive(Debug, Clone)]
+pub enum DevicePoll {
+    Pending,
+    Approved(CloudAccount),
+    Denied,
+    Expired,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+pub struct RemoteFile {
+    #[serde(default)]
+    pub sha256: String,
+    #[serde(default)]
+    pub size: u64,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+pub struct Quota {
+    #[serde(default)]
+    pub used: u64,
+    #[serde(default)]
+    pub limit: u64,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+pub struct RemoteManifest {
+    #[serde(default)]
+    pub version: u32,
+    #[serde(default)]
+    pub files: BTreeMap<String, RemoteFile>,
+    #[serde(default)]
+    pub updated_at: u64,
+    #[serde(default)]
+    pub quota: Quota,
+}
+
+pub enum SyncSource {
+    Bytes(Vec<u8>),
+    File(PathBuf),
+}
+
+pub struct SyncFile {
+    /// Ruta lógica acordada con el Worker (`index.json`, `m/<id>.json`, `api/...`).
+    pub path: String,
+    pub sha256: String,
+    pub size: u64,
+    pub source: SyncSource,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct SyncOutcome {
+    pub uploaded: usize,
+    pub skipped: usize,
+    pub bytes_uploaded: u64,
+    pub skipped_files: Vec<String>,
+    pub quota: Quota,
+}
+
+pub fn normalize_base(raw: &str) -> Result<String, String> {
+    let base = raw.trim().trim_end_matches('/').to_string();
+    if base.is_empty() || base.len() > 200 {
+        return Err("La dirección de Cometapp Cloud no es válida.".into());
+    }
+    if base.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return Err("La dirección de Cometapp Cloud no es válida.".into());
+    }
+    let local = base.starts_with("http://127.0.0.1") || base.starts_with("http://localhost");
+    if !base.starts_with("https://") && !(cfg!(debug_assertions) && local) {
+        return Err("Cometapp Cloud debe usar https://.".into());
+    }
+    Ok(base)
+}
+
+pub fn account_path() -> PathBuf {
+    crate::cred::config_dir().join(ACCOUNT_FILE)
+}
+
+pub fn load_account() -> Option<CloudAccount> {
+    let raw = crate::cred::read_private(&account_path())?;
+    let mut account: CloudAccount = serde_json::from_str(&raw).ok()?;
+    if account.token.trim().is_empty() {
+        return None;
+    }
+    account.api_base = normalize_base(&account.api_base).ok()?;
+    Some(account)
+}
+
+pub fn save_account(account: &CloudAccount) -> Result<(), String> {
+    let api_base = normalize_base(&account.api_base)?;
+    let stored = CloudAccount {
+        api_base,
+        ..account.clone()
+    };
+    let text = serde_json::to_string_pretty(&stored).map_err(|e| e.to_string())? + "\n";
+    crate::cred::write_private(&account_path(), &text)
+        .map_err(|e| format!("No se pudo guardar la cuenta: {e}"))
+}
+
+pub fn clear_account() {
+    let _ = std::fs::remove_file(account_path());
+}
+
+fn client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .user_agent(concat!("cometa/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(90))
+        .build()
+        .map_err(|e| format!("cliente HTTP: {e}"))
+}
+
+fn block_on<F: std::future::Future>(future: F) -> Result<F::Output, String> {
+    let rt = crate::runtime::io()?;
+    Ok(rt.block_on(future))
+}
+
+async fn response_error(response: reqwest::Response) -> String {
+    let status = response.status();
+    let text = response.text().await.unwrap_or_default();
+    if let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) {
+        if let Some(code) = value.get("error").and_then(|v| v.as_str()) {
+            let message = match code {
+                "quota_exceeded" => "Cuota de almacenamiento llena",
+                "global_quota_exceeded" => "El almacenamiento gratuito de Cometapp está lleno",
+                "too_large" | "file_too_large" => "Archivo demasiado grande",
+                "unauthorized" => "Sesión caducada: vuelve a vincular la cuenta",
+                "bad_manifest" => "El índice de la nube no es válido",
+                _ => code,
+            };
+            return format!("{message} (HTTP {})", status.as_u16());
+        }
+    }
+    let snippet: String = text.chars().take(120).collect();
+    if snippet.is_empty() {
+        format!("HTTP {}", status.as_u16())
+    } else {
+        format!("HTTP {}: {snippet}", status.as_u16())
+    }
+}
+
+fn bearer(token: &str) -> String {
+    format!("Bearer {token}")
+}
+
+pub fn start_device(api_base: &str, device_name: &str) -> Result<DeviceStart, String> {
+    let base = normalize_base(api_base)?;
+    let c = client()?;
+    let name = device_name.to_string();
+    let result = block_on(async move {
+        let response = c
+            .post(format!("{base}/api/device/start"))
+            .json(&serde_json::json!({ "name": name }))
+            .send()
+            .await
+            .map_err(|_| "Sin conexión con Cometapp Cloud".to_string())?;
+        if !response.status().is_success() {
+            return Err(response_error(response).await);
+        }
+        response
+            .json::<DeviceStart>()
+            .await
+            .map_err(|e| format!("Respuesta no válida: {e}"))
+    })?;
+    result
+}
+
+pub fn poll_device(api_base: &str, device_code: &str) -> Result<DevicePoll, String> {
+    let base = normalize_base(api_base)?;
+    let c = client()?;
+    let code = device_code.to_string();
+    let result = block_on(async move {
+        let response = c
+            .post(format!("{base}/api/device/poll"))
+            .json(&serde_json::json!({ "device_code": code }))
+            .send()
+            .await
+            .map_err(|_| "Sin conexión con Cometapp Cloud".to_string())?;
+        if !response.status().is_success() {
+            return Err(response_error(response).await);
+        }
+        let value = response
+            .json::<serde_json::Value>()
+            .await
+            .map_err(|e| format!("Respuesta no válida: {e}"))?;
+        match value.get("status").and_then(|v| v.as_str()).unwrap_or("") {
+            "pending" => Ok(DevicePoll::Pending),
+            "denied" => Ok(DevicePoll::Denied),
+            "expired" => Ok(DevicePoll::Expired),
+            "approved" => {
+                let token = value
+                    .get("token")
+                    .and_then(|v| v.as_str())
+                    .ok_or("La nube no devolvió el token del equipo")?
+                    .to_string();
+                let user = value.get("user");
+                let email = user
+                    .and_then(|u| u.get("email"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let name = user
+                    .and_then(|u| u.get("name"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let device = value
+                    .get("device")
+                    .and_then(|d| d.get("name"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("Cometa")
+                    .to_string();
+                Ok(DevicePoll::Approved(CloudAccount {
+                    api_base: base,
+                    token,
+                    email,
+                    name,
+                    device_name: device,
+                }))
+            }
+            other => Err(format!("Estado de vinculación desconocido: {other}")),
+        }
+    })?;
+    result
+}
+
+pub fn revoke_account(account: &CloudAccount) {
+    let base = match normalize_base(&account.api_base) {
+        Ok(b) => b,
+        Err(_) => return,
+    };
+    let token = account.token.clone();
+    let _ = block_on(async move {
+        if let Ok(c) = client() {
+            let _ = c
+                .post(format!("{base}/api/device/revoke"))
+                .header("Authorization", bearer(&token))
+                .timeout(Duration::from_secs(10))
+                .send()
+                .await;
+        }
+    });
+}
+
+pub fn fetch_manifest(account: &CloudAccount) -> Result<RemoteManifest, String> {
+    let base = normalize_base(&account.api_base)?;
+    let token = account.token.clone();
+    let c = client()?;
+    block_on(async move {
+        let response = c
+            .get(format!("{base}/api/sync/manifest"))
+            .header("Authorization", bearer(&token))
+            .send()
+            .await
+            .map_err(|_| "Sin conexión con Cometapp Cloud".to_string())?;
+        if !response.status().is_success() {
+            return Err(response_error(response).await);
+        }
+        response
+            .json::<RemoteManifest>()
+            .await
+            .map_err(|e| format!("Manifiesto remoto no válido: {e}"))
+    })?
+}
+
+async fn put_bytes(
+    c: &reqwest::Client,
+    base: &str,
+    token: &str,
+    path: &str,
+    bytes: Vec<u8>,
+    sha256: &str,
+) -> Result<(), String> {
+    let url = format!("{base}/api/sync/file?path={}", url_encode(path));
+    let response = c
+        .put(url)
+        .header("Authorization", bearer(token))
+        .header("X-Cometa-Sha256", sha256)
+        .header("Content-Type", "application/octet-stream")
+        .header("Content-Length", bytes.len())
+        .body(bytes)
+        .timeout(Duration::from_secs(180))
+        .send()
+        .await
+        .map_err(|_| "Sin conexión con Cometapp Cloud".to_string())?;
+    if !response.status().is_success() {
+        return Err(response_error(response).await);
+    }
+    Ok(())
+}
+
+async fn upload_multipart(
+    c: &reqwest::Client,
+    base: &str,
+    token: &str,
+    path: &str,
+    file: &Path,
+    size: u64,
+    sha256: &str,
+) -> Result<(), String> {
+    let start = c
+        .post(format!("{base}/api/sync/multipart/start"))
+        .header("Authorization", bearer(token))
+        .json(&serde_json::json!({ "path": path, "size": size }))
+        .send()
+        .await
+        .map_err(|_| "Sin conexión con Cometapp Cloud".to_string())?;
+    if !start.status().is_success() {
+        return Err(response_error(start).await);
+    }
+    let start_json: serde_json::Value = start
+        .json()
+        .await
+        .map_err(|e| format!("Respuesta no válida: {e}"))?;
+    let upload_id = start_json
+        .get("uploadId")
+        .and_then(|v| v.as_str())
+        .ok_or("La nube no devolvió uploadId")?
+        .to_string();
+    let mut parts: Vec<serde_json::Value> = Vec::new();
+    let mut fh = match std::fs::File::open(file) {
+        Ok(f) => f,
+        Err(e) => return Err(format!("No se pudo abrir {}: {e}", file.display())),
+    };
+    let mut part_number = 1u32;
+    loop {
+        let mut buf = vec![0u8; MULTIPART_PART_BYTES];
+        let mut filled = 0usize;
+        while filled < buf.len() {
+            match fh.read(&mut buf[filled..]) {
+                Ok(0) => break,
+                Ok(n) => filled += n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(format!("No se pudo leer {}: {e}", file.display())),
+            }
+        }
+        if filled == 0 {
+            break;
+        }
+        buf.truncate(filled);
+        let url = format!(
+            "{base}/api/sync/multipart/part?path={}&uploadId={}&partNumber={}",
+            url_encode(path),
+            url_encode(&upload_id),
+            part_number
+        );
+        let mut uploaded = None;
+        let mut last_error = String::new();
+        for attempt in 0..3 {
+            let response = c
+                .put(&url)
+                .header("Authorization", bearer(token))
+                .header("Content-Length", buf.len())
+                .body(buf.clone())
+                .timeout(Duration::from_secs(300))
+                .send()
+                .await;
+            match response {
+                Ok(r) if r.status().is_success() => {
+                    let value: serde_json::Value = r
+                        .json()
+                        .await
+                        .map_err(|e| format!("Parte no válida: {e}"))?;
+                    uploaded = Some(value);
+                    break;
+                }
+                Ok(r) => {
+                    last_error = response_error(r).await;
+                    if last_error.contains("HTTP 4") {
+                        break;
+                    }
+                }
+                Err(_) => last_error = "Sin conexión con Cometapp Cloud".into(),
+            }
+            if attempt < 2 {
+                std::thread::sleep(Duration::from_millis(500 * (attempt + 1) as u64));
+            }
+        }
+        let Some(value) = uploaded else {
+            let _ = c
+                .post(format!("{base}/api/sync/multipart/abort"))
+                .header("Authorization", bearer(token))
+                .json(&serde_json::json!({ "path": path, "uploadId": upload_id }))
+                .send()
+                .await;
+            return Err(if last_error.is_empty() {
+                "No se pudo subir una parte del archivo".into()
+            } else {
+                last_error
+            });
+        };
+        parts.push(serde_json::json!({
+            "partNumber": value.get("partNumber").and_then(|v| v.as_u64()).unwrap_or(part_number as u64),
+            "etag": value.get("etag").and_then(|v| v.as_str()).unwrap_or(""),
+        }));
+        part_number += 1;
+        if filled < MULTIPART_PART_BYTES {
+            break;
+        }
+    }
+    let complete = c
+        .post(format!("{base}/api/sync/multipart/complete"))
+        .header("Authorization", bearer(token))
+        .json(&serde_json::json!({
+            "path": path, "uploadId": upload_id, "size": size, "sha256": sha256, "parts": parts
+        }))
+        .timeout(Duration::from_secs(180))
+        .send()
+        .await
+        .map_err(|_| "Sin conexión con Cometapp Cloud".to_string())?;
+    if !complete.status().is_success() {
+        return Err(response_error(complete).await);
+    }
+    Ok(())
+}
+
+fn url_encode(value: &str) -> String {
+    let mut out = String::new();
+    for b in value.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char)
+            }
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+/// Sube los archivos nuevos o cambiados, respeta la cuota y fusiona el manifiesto remoto.
+pub fn sync_files(
+    account: &CloudAccount,
+    manifest: &mut RemoteManifest,
+    files: Vec<SyncFile>,
+    progress: &dyn Fn(String),
+) -> Result<SyncOutcome, String> {
+    let base = normalize_base(&account.api_base)?;
+    let token = account.token.clone();
+    let c = client()?;
+    let mut outcome = SyncOutcome {
+        quota: manifest.quota.clone(),
+        ..Default::default()
+    };
+    let total = files.len();
+    for (index, file) in files.into_iter().enumerate() {
+        if let Some(remote) = manifest.files.get(&file.path) {
+            if remote.sha256 == file.sha256 && remote.size == file.size {
+                outcome.skipped += 1;
+                continue;
+            }
+        }
+        progress(format!("Subiendo {}/{} · {}", index + 1, total, file.path));
+        let result = block_on(async {
+            let source = match file.source {
+                SyncSource::Bytes(bytes) => {
+                    put_bytes(&c, &base, &token, &file.path, bytes, &file.sha256).await
+                }
+                SyncSource::File(path) => {
+                    if file.size <= SINGLE_UPLOAD_LIMIT {
+                        let bytes = std::fs::read(&path)
+                            .map_err(|e| format!("No se pudo leer {}: {e}", path.display()))?;
+                        put_bytes(&c, &base, &token, &file.path, bytes, &file.sha256).await
+                    } else {
+                        upload_multipart(
+                            &c,
+                            &base,
+                            &token,
+                            &file.path,
+                            &path,
+                            file.size,
+                            &file.sha256,
+                        )
+                        .await
+                    }
+                }
+            };
+            source
+        })?;
+        match result {
+            Ok(()) => {
+                manifest.files.insert(
+                    file.path.clone(),
+                    RemoteFile {
+                        sha256: file.sha256,
+                        size: file.size,
+                    },
+                );
+                outcome.uploaded += 1;
+                outcome.bytes_uploaded += file.size;
+            }
+            Err(e)
+                if e.contains("Cuota")
+                    || e.contains("almacenamiento gratuito")
+                    || e.contains("demasiado grande") =>
+            {
+                outcome.skipped_files.push(format!("{} ({e})", file.path));
+            }
+            Err(e) => return Err(format!("{}: {e}", file.path)),
+        }
+    }
+    // Upload merged manifest (keeps remote files from other devices; updates changed ones).
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let body = serde_json::json!({
+        "version": 1,
+        "updated_at": now,
+        "files": &manifest.files,
+    });
+    let response = block_on(async {
+        c.put(format!("{base}/api/sync/manifest"))
+            .header("Authorization", bearer(&token))
+            .json(&body)
+            .timeout(Duration::from_secs(60))
+            .send()
+            .await
+            .map_err(|_| "Sin conexión con Cometapp Cloud".to_string())
+    })??;
+    if !response.status().is_success() {
+        let err = block_on(response_error(response))?;
+        return Err(format!("No se pudo guardar el manifiesto: {err}"));
+    }
+    let value: serde_json::Value = block_on(async {
+        response
+            .json::<serde_json::Value>()
+            .await
+            .map_err(|e| e.to_string())
+    })??;
+    if let Some(used) = value.get("bytes").and_then(|v| v.as_u64()) {
+        outcome.quota.used = used;
+    }
+    outcome.quota.limit = manifest.quota.limit;
+    Ok(outcome)
+}
+
+pub fn push_live(account: &CloudAccount, live: &serde_json::Value) -> Result<(), String> {
+    let base = normalize_base(&account.api_base)?;
+    let token = account.token.clone();
+    let c = client()?;
+    let payload = live.clone();
+    block_on(async move {
+        let response = c
+            .post(format!("{base}/api/ingest/live"))
+            .header("Authorization", bearer(&token))
+            .json(&payload)
+            .timeout(Duration::from_secs(10))
+            .send()
+            .await
+            .map_err(|_| "Sin conexión con Cometapp Cloud".to_string())?;
+        if !response.status().is_success() {
+            return Err(response_error(response).await);
+        }
+        Ok(())
+    })?
+}
+
+pub fn sha256_bytes(bytes: &[u8]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    format!("{:x}", hasher.finalize())
+}
+
+pub fn sha256_file(path: &Path) -> Result<(String, u64), String> {
+    let mut file = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 1024 * 1024];
+    let mut size = 0u64;
+    loop {
+        let n = file
+            .read(&mut buf)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        if n == 0 {
+            break;
+        }
+        size += n as u64;
+        hasher.update(&buf[..n]);
+    }
+    Ok((format!("{:x}", hasher.finalize()), size))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn base_url_requires_https_except_local_debug() {
+        assert_eq!(
+            normalize_base("https://app.cometapp.org/").unwrap(),
+            "https://app.cometapp.org"
+        );
+        assert!(normalize_base("http://example.com").is_err());
+        assert!(normalize_base("https://exa mple.com").is_err());
+        assert!(normalize_base("").is_err());
+        let local = normalize_base("http://127.0.0.1:8787/");
+        if cfg!(debug_assertions) {
+            assert_eq!(local.unwrap(), "http://127.0.0.1:8787");
+        } else {
+            assert!(local.is_err());
+        }
+    }
+
+    #[test]
+    fn sha256_matches_known_vector() {
+        assert_eq!(
+            sha256_bytes(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+
+    #[test]
+    fn url_encode_escapes_reserved_bytes() {
+        assert_eq!(url_encode("m/a b?x=1"), "m%2Fa%20b%3Fx%3D1");
+    }
+}

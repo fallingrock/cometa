@@ -7,7 +7,7 @@ const state = {
   videoHud: false, loading: false, chartGeo: null,
   compareId: '', compareDetail: null,
   media: null, galleryFilter: { days: 30, source: '' }, mediaOpen: null, videoVariant: 0,
-  live: null, liveTimer: 0, sheet: { target: 'history', days: 30, source: '' }, renderGen: 0, mediaAt: 0, focusReturn: null,
+  cloud: false, providers: [], live: null, liveTimer: 0, sheet: { target: 'history', days: 30, source: '' }, renderGen: 0, mediaAt: 0, focusReturn: null,
 };
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const attr = (v) => esc(v);
@@ -55,26 +55,50 @@ async function api(path, options = {}) {
   if (!res.ok) { const err = new Error(typeof data === 'string' ? data : (data.error || `HTTP ${res.status}`)); err.status = res.status; err.data = data; throw err; }
   return data;
 }
-function showLogin() {
+function applyBrand() {
+  $$('.brand-sub').forEach((el) => { el.textContent = state.cloud ? 'Cometa Cloud' : 'panel local'; });
+  document.title = state.cloud ? 'Cometa · Panel en la nube' : 'Cometa · Panel local';
+}
+function showLogin(session) {
+  if (session && (session.cloud || session.scope === 'cloud')) state.cloud = true;
+  if (session && Array.isArray(session.providers)) state.providers = session.providers;
   state.session = null; state.details.clear(); stopLive(); stopPlay();
   closeModal(); closeFilterSheet(); openDrawer(false);
   $('#app').classList.add('hidden'); $('#login').classList.remove('hidden');
+  const form = $('#login-form'); const cloud = $('#cloud-login');
+  if (cloud) cloud.classList.toggle('hidden', !state.cloud);
+  if (form) form.classList.toggle('hidden', !!state.cloud);
+  applyBrand();
+  if (state.cloud) {
+    const next = encodeURIComponent(location.pathname + location.search + location.hash || '/');
+    const providers = state.providers;
+    const gh = $('#login-github'); if (gh) { gh.classList.toggle('hidden', !providers.includes('github')); gh.href = `/auth/github?next=${next}`; }
+    const go = $('#login-google'); if (go) { go.classList.toggle('hidden', !providers.includes('google')); go.href = `/auth/google?next=${next}`; }
+    const dev = $('#login-dev'); if (dev) { dev.classList.toggle('hidden', !providers.includes('dev')); dev.href = `/auth/dev?next=${next}`; }
+    const err = $('#cloud-error'); if (err) err.textContent = providers.length ? '' : 'El inicio de sesión aún no está disponible.';
+    return;
+  }
   const pair = new URLSearchParams(location.search).get('pair');
   if (pair && /^[0-9]{6}$/.test(pair)) { const input = $('#pair-code'); input.value = `${pair.slice(0, 3)} ${pair.slice(3)}`; input.focus(); }
 }
-function showApp() { $('#login').classList.add('hidden'); $('#app').classList.remove('hidden'); }
+function showApp() { applyBrand(); $('#login').classList.add('hidden'); $('#app').classList.remove('hidden'); }
 function sessionCard() {
-  const s = state.session || {}; const local = !!s.local;
+  const s = state.session || {}; const local = !!s.local; const cloud = !!s.cloud;
   const host = location.host || '127.0.0.1';
+  const user = s.user || {};
+  const account = user.email || user.name || s.device || '';
   const top = $('#device-card');
-  if (top) top.innerHTML = `<b>Este equipo</b><span class="scope">${esc(host)}</span>`;
+  if (top) top.innerHTML = cloud
+    ? `<b>Tu cuenta</b><span class="scope">${esc(account)}</span>`
+    : `<b>Este equipo</b><span class="scope">${esc(host)}</span>`;
   const el = $('#session-card'); if (!el) return;
   if (local) {
     el.innerHTML = '<b>Sesión local</b><span class="low">Solo lectura</span>';
     return;
   }
-  const name = s.device || 'Dispositivo de la red';
-  el.innerHTML = `<b>${esc(name)}</b><span class="low">Sesión emparejada</span> <button class="link-btn" id="logout-btn" type="button">Desconectar</button>`;
+  const name = cloud ? (user.name || user.email || 'Cuenta en la nube') : (s.device || 'Dispositivo de la red');
+  const sub = cloud ? (user.email && user.name ? user.email : 'Cuenta en la nube') : 'Sesión emparejada';
+  el.innerHTML = `<b>${esc(name)}</b><span class="low">${esc(sub)}</span> <button class="link-btn" id="logout-btn" type="button">${cloud ? 'Cerrar sesión' : 'Desconectar'}</button>`;
   const b = $('#logout-btn'); if (b) b.onclick = async () => { try { await api('/api/logout', { method: 'POST', body: {} }); location.reload(); } catch (e) { toast('No se pudo desconectar'); } };
 }
 function onHistoryRoute() { return location.hash === '#/' || location.hash === '' || location.hash === '#'; }
@@ -846,8 +870,11 @@ function bindChromeOnce() { if (chromeBound) return; chromeBound = true; bindChr
 async function boot() {
   bindLogin();
   try {
-    state.session = await api('/api/session');
-    if (!state.session.authenticated) { showLogin(); return; }
+    const session = await api('/api/session');
+    state.cloud = !!(session.cloud || session.scope === 'cloud');
+    state.providers = Array.isArray(session.providers) ? session.providers : [];
+    state.session = session;
+    if (!session.authenticated) { showLogin(session); return; }
     showApp(); bindChromeOnce();
     await loadList();
     await route();

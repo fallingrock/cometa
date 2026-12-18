@@ -2,7 +2,9 @@
 //! Settings screen that starts and stops it. It never writes flights or sends
 //! flight commands; mission files are only read from the configured folder.
 
-mod data;
+pub(crate) mod cloud;
+pub(crate) mod data;
+pub(crate) use cloud::CloudPanel;
 mod http;
 mod ui;
 

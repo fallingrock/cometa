@@ -135,6 +135,18 @@ pub struct Settings {
     pub web_panel_scope: WebPanelScope,
     /// Puerto del panel web local.
     pub web_panel_port: u16,
+    /// Panel persistente en Cometapp Cloud: sincronización opcional.
+    pub cloud_sync_enabled: bool,
+    /// Servidor de Cometapp Cloud.
+    pub cloud_api_base: String,
+    /// Subir los MP4 de misión a la nube.
+    pub cloud_include_videos: bool,
+    /// Subir fotos manuales a la nube.
+    pub cloud_include_photos: bool,
+    /// Subir avistamientos (PNG + miniatura) a la nube.
+    pub cloud_include_sightings: bool,
+    /// Sincronizar automáticamente cuando cambian los vuelos.
+    pub cloud_auto_sync: bool,
 }
 
 /// Alcance de escucha del panel web local.
@@ -311,6 +323,12 @@ impl Default for Settings {
             web_panel_enabled: false,
             web_panel_scope: WebPanelScope::Local,
             web_panel_port: 8090,
+            cloud_sync_enabled: false,
+            cloud_api_base: "https://app.cometapp.org".into(),
+            cloud_include_videos: true,
+            cloud_include_photos: true,
+            cloud_include_sightings: true,
+            cloud_auto_sync: true,
         }
     }
 }
@@ -628,6 +646,17 @@ impl Settings {
             .and_then(|v| u16::try_from(v).ok())
             .filter(|v| (1024..=65535).contains(v))
             .unwrap_or(8090);
+        data.cloud_sync_enabled = getb("cloud_sync_enabled", false);
+        data.cloud_api_base = obj
+            .get("cloud_api_base")
+            .and_then(|x| x.as_str())
+            .map(|s| s.trim().trim_end_matches('/').to_string())
+            .filter(|s| !s.is_empty() && s.len() <= 200)
+            .unwrap_or_else(|| "https://app.cometapp.org".into());
+        data.cloud_include_videos = getb("cloud_include_videos", true);
+        data.cloud_include_photos = getb("cloud_include_photos", true);
+        data.cloud_include_sightings = getb("cloud_include_sightings", true);
+        data.cloud_auto_sync = getb("cloud_auto_sync", true);
         data
     }
 

@@ -22,7 +22,7 @@ Fly through the oak grove in the simulator, [inspect a sample flight at 03:14](#
 
 ### New in 1.8.0
 
-**Gallery in the read-only local web panel.** Turn the panel on under **F7 → System → Local web panel** and open **Galería**: three shelves with mission videos (clean/HUD with the range player), photos (`foto-*.png`) and sighting trios, a dark detail card with a link to its flight and 7-day / 30-day / All filters. The History map draws every flight's route, the Flight view adds a pending MP4 row and a **Compare** picker for a second mission's altitude and battery, and a read-only **live cabin** card shows battery, link, wind and ENAIRE while the app is open. On a phone: two bottom tabs, a drawer with Gallery and a filter sheet. The panel still never flies, records, changes settings or writes your flights. [Web panel guide](docs/PANEL-WEB.md) (Spanish).
+**Gallery in the read-only local web panel.** Turn the panel on under **F7 → System → Local web panel** and open **Galería**: three shelves with mission videos (clean/HUD with the range player), photos (`foto-*.png`) and sighting trios, a dark detail card with a link to its flight and 7-day / 30-day / All filters. The History map draws every flight's route, the Flight view adds a pending MP4 row and a **Compare** picker for a second mission's altitude and battery, and a read-only **live cabin** card shows battery, link, wind and ENAIRE while the app is open. On a phone: two bottom tabs, a drawer with Gallery and a filter sheet. The panel still never flies, records, changes settings or writes your flights. [Web panel guide](docs/PANEL-WEB.md) (Spanish). Optional **Cometapp Cloud** (`app.cometapp.org`) syncs a read-only copy of flights and live cabin to a private account (Google/GitHub) so you can open them from any browser: **F7 → System → Cloud panel**. [Cloud guide](docs/COMETAPP-CLOUD.md) (Spanish).
 
 **Autopilot BETA.** The F10 Autopilot header carries a small BETA chip while the automatic-flight plan is still in progress. It does not enable real flight: automatic flight stays closed.
 
@@ -58,6 +58,8 @@ The **cockpit** puts live video and telemetry on the same screen. On supported i
 **ENAIRE UAS zones and location · since 1.5.0** · Under **F7 → UAS zones**, show the cached ENAIRE geographical layers and check your position. The check is indicative: Cometa is not the official viewer. Both maps add **My location**, preferring the GNSS receiver, then Windows location, then an approximate IP fallback. **Shift+E** still rehearses a dummy stream and does not open a socket. A consented publish, documented separately, stays on `127.0.0.1`. [Try the rehearsal](docs/en/use.md#try-the-simulator).
 
 **Local web panel · since 1.7.0 · gallery since 1.8.0** · Under **F7 → System → Local web panel**, enable the panel and open it in a browser. It is off by default and read-only; 1.8.0 adds a gallery of videos, photos and sightings, a compare picker and a live cabin card; for a phone choose **Local network** or **Tailscale** and pair with the QR. [Web panel guide](docs/PANEL-WEB.md) (Spanish).
+
+**Cometapp Cloud · optional** · Under **F7 → System → Cloud panel**, link this computer with a Google or GitHub account and sync a private read-only copy to `app.cometapp.org`. Includes history, routes, charts, gallery, downloads and live cabin; choose whether to upload MP4 videos, photos and sightings, sync manually or automatically, and unlink anytime. The local copy and local panel are untouched. [Cloud guide](docs/COMETAPP-CLOUD.md) (Spanish).
 
 ## Read the flight log
 

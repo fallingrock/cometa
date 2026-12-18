@@ -1,6 +1,8 @@
-# Panel web local
+# Panel web local y en la nube
 
-Cometa 1.8.0 incluye un panel web **local y de solo lectura** para consultar vuelos, rutas, gráficas, vídeos y una galería de fotos y avistamientos desde el navegador del propio equipo o de un móvil, tableta u ordenador de la red. No hay cuentas, nube ni servicio externo: el panel solo lee la carpeta de vuelos configurada en Cometa.
+Cometa incluye un panel web **local y de solo lectura** para consultar vuelos, rutas, gráficas, vídeos y una galería de fotos y avistamientos desde el navegador del propio equipo o de un móvil, tableta u ordenador de la red. El panel local no tiene cuentas ni servicio externo: solo lee la carpeta de vuelos configurada en Cometa.
+
+Además, de forma **opcional e independiente**, existe **Cometapp Cloud**: una cuenta en `app.cometapp.org` donde la app sincroniza una copia de tus vuelos para verlos desde cualquier navegador. El panel local sigue funcionando igual y la copia local no se toca. Se activa en **Ajustes → Sistema → Panel en la nube**; guía completa en [Cometapp Cloud](COMETAPP-CLOUD.md).
 
 ## Activación
 
@@ -53,7 +55,7 @@ Todas las rutas vuelven a comprobar la contención canónica dentro de la carpet
 
 ## Límites de la 1.8.0
 
-- Sin nube ni SaaS: no hay sincronización entre equipos, cuentas ni acceso desde fuera de la red local o la tailnet de Tailscale. Una sincronización opcional (por ejemplo WebDAV/Nextcloud o Syncthing) queda para una versión posterior.
+- El panel local no tiene nube ni cuentas: no sincroniza entre equipos ni sale de la red local o la tailnet de Tailscale. Para ver los vuelos desde cualquier navegador con tu cuenta usa **Cometapp Cloud** (opcional; [guía](COMETAPP-CLOUD.md)).
 - Sin HTTPS propio en **Red local**: el tráfico va en claro dentro de la red de confianza. Para redes ajenas usa **Tailscale** o limita el alcance a **Solo este equipo**.
 - Solo lectura: no hay mando, despegue, grabación ni cambio de ajustes desde el navegador.
 - El PDF y el GeoJSON deben existir ya en la misión; si faltan, el panel avisa y remite a la app para generarlos.

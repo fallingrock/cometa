@@ -193,7 +193,7 @@ Muestra «Mando conectado · <nombre del mando>» o «Sin mando», la lista de m
 | **Atajos** | Teclado, cruceta y controles de sesión para salir o abrir la carpeta de registros |
 | **Autopilot** | Misión, Voz y lenguaje, Visión y seguimiento, Memoria y Límites de la simulación |
 | **Emisión** | Ensayo RTMPS o RTMP con servidor y clave ficticios |
-| **Sistema** | Panel web local, actualizaciones, Acerca de, diagnóstico, novedades y licencias |
+| **Sistema** | Panel web local, panel en la nube, actualizaciones, Acerca de, diagnóstico, novedades y licencias |
 
 Valores por defecto de **Seguridad** (los rangos son los que admite el menú):
 
@@ -225,7 +225,9 @@ En **F7 → Sistema → Actualizaciones**, pulsa **Buscar**. **Buscar al arranca
 
 **Acerca de** muestra versión y entorno, y ofrece **COPIAR DIAGNÓSTICO**, **CARPETA DE DATOS**, las novedades de cada versión y las licencias, todo sin conexión.
 
-**Panel web local** está apagado por defecto. Al activarlo en **F7 → Sistema → Panel web local**, Cometa escucha en `127.0.0.1:8090` (puerto configurable) y permite consultar el historial (con el mapa de todos los recorridos), el vuelo (reproductor, gráficas, comparador de dos misiones y archivos), la **galería** de vídeos, fotos y avistamientos, y la **cabina en vivo** de solo lectura desde un navegador. Es **solo lectura**: no vuela, no graba ni cambia ajustes y no escribe en la carpeta de vuelos. El alcance **Red local** o **Tailscale** es opt-in y pide un código de 6 dígitos o el QR para emparejar cada dispositivo; los emparejados se pueden revocar en la misma pantalla y la sesión caduca a los 30 días. Sin nube ni cuentas en la 1.8.0. La interfaz web está en español. [Guía del panel web](PANEL-WEB.md).
+**Panel web local** está apagado por defecto. Al activarlo en **F7 → Sistema → Panel web local**, Cometa escucha en `127.0.0.1:8090` (puerto configurable) y permite consultar el historial (con el mapa de todos los recorridos), el vuelo (reproductor, gráficas, comparador de dos misiones y archivos), la **galería** de vídeos, fotos y avistamientos, y la **cabina en vivo** de solo lectura desde un navegador. Es **solo lectura**: no vuela, no graba ni cambia ajustes y no escribe en la carpeta de vuelos. El alcance **Red local** o **Tailscale** es opt-in y pide un código de 6 dígitos o el QR para emparejar cada dispositivo; los emparejados se pueden revocar en la misma pantalla y la sesión caduca a los 30 días. La interfaz web está en español. [Guía del panel web](PANEL-WEB.md).
+
+**Panel en la nube** (Cometapp Cloud, opcional): en **F7 → Sistema → Panel en la nube**, activa la sincronización, pulsa **Crear cuenta o iniciar sesión** y autoriza el equipo con el código en `app.cometapp.org` usando Google o GitHub. La app sube una copia de solo lectura de los vuelos y la cabina en vivo; puedes elegir si incluye vídeos MP4, fotos y avistamientos, sincronizar a mano o desvincular el equipo. La copia local no se toca y la nube no permite volar ni cambiar ajustes. [Guía de Cometapp Cloud](COMETAPP-CLOUD.md).
 
 ### Ensayos de Autopilot y emisión
 

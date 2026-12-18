@@ -222,6 +222,16 @@ pub(super) fn settings(app: &mut CometaApp, ui: &mut Ui) {
             );
         }
     });
+    super::cloud::settings(app, ui);
+}
+
+pub(super) fn open_external(url: &str) -> bool {
+    if !(url.starts_with("https://") || url.starts_with("http://"))
+        || url.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
+        return false;
+    }
+    open_url(url)
 }
 
 fn draw_qr(ui: &mut Ui, data: &str) {
@@ -261,6 +271,10 @@ fn open_local_url(url: &str) -> bool {
     if !url.starts_with("http://") || url.chars().any(|c| c.is_control() || c.is_whitespace()) {
         return false;
     }
+    open_url(url)
+}
+
+fn open_url(url: &str) -> bool {
     #[cfg(target_os = "macos")]
     let mut cmd = {
         let mut c = std::process::Command::new("open");
