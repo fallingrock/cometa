@@ -23,7 +23,7 @@ Los dispositivos emparejados aparecen en la misma pantalla con **Revocar**. La s
 
 ## Qué muestra
 
-El panel tiene tres destinos en el lateral: **Historial**, **Vuelo** y **Galería**. En el teléfono la barra inferior tiene dos pestañas (Historial y Vuelo); Galería se abre desde el cajón lateral, junto con la búsqueda, las fuentes y la sesión.
+El panel tiene cuatro destinos en el lateral: **Historial**, **Vuelo**, **Galería** y **Cuenta y nube**. En el teléfono la barra inferior muestra los mismos cuatro destinos; el cajón lateral conserva la búsqueda, las fuentes y la sesión.
 
 - **Historial**: filtros de 7 días, 30 días o todo (en el teléfono, hoja de filtros con rango y fuente); búsqueda por misión, id o fuente; filtro por fuente; resumen y actividad; **mapa con los recorridos de todos los vuelos** (el último seleccionado en azul, cada trazo abre su vuelo); últimas misiones e incidencias recientes; batería mínima; y **cabina en vivo** de solo lectura cuando la app está abierta.
 - **Vuelo**: recorrido sobre una rejilla, métricas, cursor común sobre mapa y gráficas, telemetría del instante, incidencias y archivos. El vídeo de la misión (limpio o HUD, con `Range`) ocupa su tarjeta cuando existe; la fila MP4 indica «no generado · se genera en la app» cuando falta. **Comparar** superpone altitud y batería de otra misión en la misma escala y con el cursor común.
@@ -59,8 +59,19 @@ Todas las rutas vuelven a comprobar la contención canónica dentro de la carpet
 - **Historial más útil.** Gráfica real de actividad de los últimos 14 días, ordenación por fecha, duración, distancia, altitud o batería, chips de filtros activos con limpieza rápida, colores de batería y tarjetas de incidencia que abren el vuelo en ese instante.
 - **Vuelo.** Cursor arrastrable sobre las gráficas, coordenadas y altitud del cursor sobre el mapa, etiquetas de Inicio/Fin, atajos de teclado (`←/→` 1 s, `Mayús` 5 s, `Inicio/Fin`, `Espacio` reproducir) y estados de error con reintento.
 - **Galería.** Filtro de fuente en escritorio, navegación anterior/siguiente en la ficha (también con flechas), contador, descarga del original y copia de coordenadas en avistamientos.
-- **Navegación y accesibilidad.** Barra de progreso, botón de actualizar, atajos `/` (buscar), `1/2/3` y `g+h/v/a` (secciones), `?` (ayuda), foco atrapado en diálogos, `aria-current` en la navegación, enlace para saltar al contenido y respeto por `prefers-reduced-motion`.
+- **Navegación y accesibilidad.** Barra de progreso, botón de actualizar, atajos `/` (buscar), `1/2/3/4` y `g+h/v/a/c` (secciones), `?` (ayuda), foco atrapado en diálogos, `aria-current` en la navegación, enlace para saltar al contenido y respeto por `prefers-reduced-motion`.
 - **Sin conexión.** Aviso al perder/recuperar conexión, tarjetas de error con **Reintentar** y refresco silencioso de la sesión.
+
+## Rediseño Cometa OS
+
+La interfaz local y la nube comparten un mismo tema **Cometa OS**: fondo negro puro (`#000`), superficies `#0b0b0b`, naranja Flare (`#ff5a2a`) para acción y foco, blanco cálido (`#f7f6f2`) para texto, y Big Shoulders Display para titulares junto a Inter y Geist Mono para datos. No cambia ninguna ruta de la API ni el modelo de seguridad.
+
+- **Acceso.** Pantalla partida con el relato del modo (panel local o Cometapp Cloud), pasos numerados y tarjeta tipo pase con el código de emparejamiento (6 dígitos en local, Google/GitHub y código de 8 en la nube).
+- **Cuenta y nube.** Nuevo destino `#/cuenta`: identidad y sesión, cuota real en la nube (usado / 1 GiB), privacidad y reglas, cómo se sincroniza la copia, y acciones de **Cerrar sesión** / **Eliminar cuenta**. El borrado de cuenta exige escribir `ELIMINAR` para habilitar el botón. En el panel local muestra el alcance (`local`, `lan` o `tailscale`) y **Desconectar**.
+- **Historia del vuelo.** La vista de vuelo sustituye la lista de incidencias por una línea temporal con despegue, incidencias y aterrizaje; cada hito mueve el cursor común de mapa y gráficas.
+- **Navegación.** Cuatro destinos (Historial, Vuelo, Galería, Cuenta y nube) con iconos SVG locales, barra inferior de cuatro pestañas en móvil y cajón lateral con búsqueda, fuentes y sesión.
+- **Animaciones.** Entrada de vista escalonada, dibujo de la ruta, pulso de cabina en vivo, apertura de modales y hoja inferior, y aviso de toasts. Todo con `prefers-reduced-motion` y hover limitado a punteros finos.
+- **Fuente de titulares.** `crates/cometa/assets/fonts/BigShouldersDisplay.woff2` se embebe en la app local (`/fonts/BigShouldersDisplay.woff2`) y `cloud/app/scripts/assets.mjs` la copia al Worker de la nube. La CSP no cambia: no hay scripts, estilos ni fuentes externas.
 
 ## Límites de la 1.9.0
 

@@ -35,7 +35,7 @@ Las subidas pequeñas van directas (hasta 20 MiB desde la app); los archivos may
 - Los vuelos y medios son privados: cada petición del panel exige sesión y cada objeto se guarda bajo `u/<id>/`, así que una cuenta nunca puede leer los archivos de otra.
 - Las rutas de escritura exigen mismo origen (o ausencia de `Origin` en clientes de escritorio con bearer) y las rutas de sincronización solo aceptan bearer de equipo.
 - Límites orientativos: **1 GiB por cuenta** y **10,2 GB en total** (dentro de la cuota incluida de R2 de 10 GB). Los MP4 consumen la mayor parte de la cuota. Las subidas directas y multiparte se contabilizan por bytes reales en R2, no por el tamaño declarado por el cliente.
-- **Eliminar cuenta** en el panel (o `DELETE /api/account` con sesión de navegador) borra los objetos R2, los dispositivos, las sesiones y la cuenta. La nube es una copia acumulativa: borrar un vuelo en la carpeta local no borra su copia subida; para vaciarla se elimina la cuenta o se pide por correo.
+- **Eliminar cuenta** en el panel (o `DELETE /api/account` con sesión de navegador) borra los objetos R2, los dispositivos, las sesiones y la cuenta. En la interfaz, el botón de la vista **Cuenta y nube** se habilita solo tras escribir `ELIMINAR` para confirmar. La nube es una copia acumulativa: borrar un vuelo en la carpeta local no borra su copia subida; para vaciarla se elimina la cuenta o se pide por correo.
 - Si entras con Google y con GitHub usando el **mismo correo verificado**, ambas identidades se vinculan a una sola cuenta (misma cuota y mismos vuelos). Un correo no verificado o distinto crea otra cuenta.
 
 ## Web pública
@@ -53,7 +53,7 @@ Las subidas pequeñas van directas (hasta 20 MiB desde la app); los archivos may
 
 El Worker no genera vuelos ni gráficas: el trabajo pesado lo hace Rust en la app y el Worker sirve JSON y medios ya calculados, con soporte de `Range` para vídeo. El frontend del panel es el mismo de `crates/cometa/assets/web` (compartido con el panel local).
 
-El panel web (local y nube) incluye barra de progreso, cuenta con avatar y cuota de almacenamiento, filtros con chips y ordenación de misiones, actividad diaria real, cabina en vivo con batería y frescura, cursor arrastrable en gráficas y mapa con coordenadas, atajos de teclado (`/`, `1/2/3`, `g`, `←/→`, `Espacio`, `?`), galería con navegación anterior/siguiente y descarga, confirmación de borrado de cuenta y manejo de errores/offline.
+El panel web (local y nube) usa el tema **Cometa OS** (negro puro, naranja Flare y blanco; Big Shoulders Display, Inter y Geist Mono) e incluye barra de progreso, vista **Cuenta y nube** con identidad, cuota real y borrado con confirmación escrita, filtros con chips y ordenación de misiones, actividad diaria real, cabina en vivo con batería y frescura, historia del vuelo en línea temporal, cursor arrastrable en gráficas y mapa con coordenadas, atajos de teclado (`/`, `1/2/3/4`, `g+h/v/a/c`, `←/→`, `Espacio`, `?`), galería con navegación anterior/siguiente y descarga, y manejo de errores/offline.
 
 ## Estado del despliegue
 
