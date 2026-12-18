@@ -38,7 +38,7 @@ Las subidas pequeñas van directas (hasta 20 MiB desde la app); los archivos may
 
 ## Web pública
 
-`https://cometapp.org` y `https://www.cometapp.org` sirven la web estática de Cometa (Worker `cometa-site` con Static Assets, sin coste de peticiones). La cabecera y el pie enlazan al panel (`https://app.cometapp.org`).
+`https://cometapp.org` y `https://www.cometapp.org` sirven la web estática de Cometa (Worker `cometa-site` con Static Assets). La web enlaza al panel (`https://app.cometapp.org`) y publica las páginas de privacidad y términos que se muestran en el consentimiento de Google.
 
 ## Arquitectura
 
@@ -55,6 +55,7 @@ El Worker no genera vuelos ni gráficas: el trabajo pesado lo hace Rust en la ap
 
 Ver [`cloud/README.md`](../cloud/README.md) para los pasos de despliegue, secretos OAuth y comprobaciones. En resumen:
 
-- `cloud/site` está desplegado en `cometapp.org` y `www.cometapp.org`.
-- `cloud/app` y la base D1 están preparados; el despliegue del Worker necesita que R2 esté activado en la cuenta y el bucket `cometa-media` creado, además de las credenciales OAuth de GitHub y Google.
-- Mientras no haya credenciales OAuth, `app.cometapp.org` muestra el acceso solo si existe algún proveedor configurado; en desarrollo local se puede usar `/auth/dev` con `DEV_LOGIN_EMAIL` en `.dev.vars` (nunca en producción).
+- `cloud/site` está desplegado en `cometapp.org` y `www.cometapp.org`; incluye páginas públicas de [privacidad](https://cometapp.org/privacy/) y [términos](https://cometapp.org/terms/).
+- `cloud/app` está desplegado en `app.cometapp.org` con D1 `cometa-cloud` migrada y R2 `cometa-media` activo (Workers Paid y R2 activados en la cuenta).
+- El acceso con **Google** (app OAuth en producción, con pantalla de consentimiento y dominios autorizados) y con **GitHub** está configurado y probado de extremo a extremo: login, vinculación por código de dispositivo, subida, manifiesto, descarga con `Range` y cabina en vivo.
+- En desarrollo local se puede usar `/auth/dev` con `DEV_LOGIN_EMAIL` en `.dev.vars`; nunca debe configurarse en producción (`/auth/dev` devuelve 404 sin él).

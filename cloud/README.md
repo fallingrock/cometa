@@ -79,9 +79,16 @@ COMETA_CLOUD_TEST_BASE=http://127.0.0.1:8787 \
 
 El servidor local simula D1 y R2 con el runtime de Vite/cf; los datos locales se aplican con `pnpm exec cf d1 migrations apply 8e44d025-71df-436e-bfe0-aa65f969b6c0 --local`.
 
+## Estado actual
+
+- `cometa-site` desplegado en `cometapp.org` y `www.cometapp.org` (incluye `/privacy/` y `/terms/`).
+- `cometa-app` desplegado en `app.cometapp.org` con D1 migrada, bucket `cometa-media` y OAuth de GitHub y Google configurados (Google en estado En producción).
+- Secretos guardados solo en `cloud/app/.deploy.env` (ignorado por git, permisos 600); las variables OAuth reales no están en el repo.
+- Probado en producción: login real con Google y GitHub, flujo de dispositivo, subida, manifiesto, `Range`, cabina en vivo y borrado de cuenta. Las cuentas de prueba se eliminaron al terminar.
+
 ## Notas
 
-- **Cuota**: 1 GiB por usuario y 10,2 GB en total (`src/util.ts`). El nivel gratuito de R2 da 10 GB/mes, 1 M de operaciones Class A y 10 M Class B.
+- **Cuota**: 1 GiB por usuario y 10,2 GB en total (`src/util.ts`). El nivel gratuito de R2 da 10 GB/mes, 1 M de operaciones Class A y 10 M Class B (la cuenta tiene Workers Paid y R2 activados; el uso dentro del nivel incluido no genera cargos).
 - **Cabina en vivo**: la app hace `POST /api/ingest/live` cada 3 s (escrituras D1); el navegador consulta `GET /api/live` cada 3 s. En el nivel gratuito de D1 (100 000 escrituras/día) da para muchas horas de vuelo compartido, pero conviene vigilarlo si crece el uso.
 - **Assets estáticos**: `scripts/assets.mjs` copia la web pública (`site/` + imágenes/fuentes) y el SPA del panel (`crates/cometa/assets/web`) para que local y nube compartan interfaz.
 - **Privacidad**: R2 es privado; todos los objetos van bajo `u/<uid>/`. Las rutas de archivo se validan con lista blanca estricta en `src/sync.ts`.
