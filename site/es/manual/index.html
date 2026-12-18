@@ -9,20 +9,20 @@
   <link rel="alternate" hreflang="en" href="https://cometapp.org/manual/">
   <link rel="alternate" hreflang="es" href="https://cometapp.org/es/manual/">
   <link rel="alternate" hreflang="x-default" href="https://cometapp.org/manual/">
-  <link rel="icon" href="/cometa/icon.png" type="image/png">
-  <link rel="stylesheet" href="/cometa/cometa.css">
-  <link rel="stylesheet" href="/cometa/manual/manual.css">
+  <link rel="icon" href="../../icon.png" type="image/png">
+  <link rel="stylesheet" href="../../cometa.css">
+  <link rel="stylesheet" href="../../manual/manual.css">
 </head>
 <body>
   <a class="skip" href="#chapters">Saltar a las instrucciones</a>
   <header class="site-header frame">
-    <a class="brand" href="/cometa/es/"><img src="/cometa/cometa.svg" width="142" height="39" alt="Cometa"></a>
+    <a class="brand" href="../"><img src="../../cometa.svg" width="142" height="39" alt="Cometa"></a>
     <nav aria-label="Navegación principal">
       <a href="#contents">Índice</a>
-      <a href="/cometa/es/#compatibility">Compatibilidad</a>
+      <a href="../#compatibility">Compatibilidad</a>
       <a href="#help">Ayuda</a>
     </nav>
-    <a class="locale" href="/cometa/manual/" lang="en" hreflang="en">English</a>
+    <a class="locale" href="../../manual/" lang="en" hreflang="en">English</a>
   </header>
 
   <main class="frame">
@@ -37,7 +37,7 @@
         </div>
       </div>
       <figure>
-        <a href="/cometa/img/grafito/cabina.webp"><img src="/cometa/img/grafito/cabina.webp" width="1280" height="800" fetchpriority="high" alt="Simulador de Cometa con los controles de vuelo y cámara a ambos lados del vídeo"></a>
+        <a href="../../img/grafito/cabina.webp"><img src="../../img/grafito/cabina.webp" width="1280" height="800" fetchpriority="high" alt="Simulador de Cometa con los controles de vuelo y cámara a ambos lados del vídeo"></a>
         <figcaption class="media-caption">Vuelo de práctica · PNOA / MDT05 · IGN/CNIG · CC BY 4.0 scne.es</figcaption>
       </figure>
     </div>
@@ -116,7 +116,7 @@
         <section id="vision" aria-labelledby="vision-heading">
           <h2 id="vision-heading">Visión y modelos <kbd>F2</kbd></h2>
           <p>La primera vez que abres Cometa, la detección está apagada y no hay modelos instalados. Abre <strong>Visión → Tienda de modelos</strong>. De los 12 modelos, 11 se pueden descargar y ofrecen <strong>21 pesos</strong> en total. Cada peso es una variante que se guarda en un archivo independiente. Para BAMBI necesitas un archivo ONNX local.</p>
-          <a class="text-link" href="/cometa/img/grafito/model-store.gif" type="image/gif">Recorrer la tienda de modelos (GIF)</a>
+          <a class="text-link" href="../../img/grafito/model-store.gif" type="image/gif">Recorrer la tienda de modelos (GIF)</a>
           <h3>Descargar y probar un modelo</h3>
           <ol>
             <li>Busca por nombre o variante. Si el modelo tiene un solo peso, pulsa <strong>Descargar</strong> directamente en la lista.</li>
@@ -147,15 +147,15 @@
           <h2 id="player-heading">Misiones y reproductor <kbd>F4</kbd></h2>
           <h3>Lee un vuelo en el instante 03:14</h3>
           <ol>
-            <li><a href="/cometa/examples/oaks.csv" download>Descarga el registro de ejemplo</a>. Abre <strong>Misiones → Historial → Abrir CSV</strong> y elige <code>oaks.csv</code>.</li>
+            <li><a href="../../examples/oaks.csv" download>Descarga el registro de ejemplo</a>. Abre <strong>Misiones → Historial → Abrir CSV</strong> y elige <code>oaks.csv</code>.</li>
             <li>Elige <strong>Ver gráficas</strong> y selecciona el pico de <strong>03:14</strong>. La altitud simulada es de 26,8 m, queda un 74 % de batería y la última muestra de telemetría tiene 74 ms de antigüedad. La latencia del vídeo se mide por separado.</li>
             <li>Pulsa <strong>Ver tabla</strong> para consultar la muestra seleccionada y abre <strong>Mapa</strong> para localizarla. El CSV carece de vídeo, así que <strong>Reproductor</strong> muestra la ruta junto a las lecturas.</li>
           </ol>
           <figure>
-            <a href="/cometa/img/grafito/charts.webp"><img src="/cometa/img/grafito/charts.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Altitud, batería y antigüedad de la telemetría en 03:14"></a>
+            <a href="../../img/grafito/charts.webp"><img src="../../img/grafito/charts.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Altitud, batería y antigüedad de la telemetría en 03:14"></a>
             <figcaption class="media-caption">Ejemplo de vuelo · 273 lecturas en 4 minutos y 32 segundos</figcaption>
           </figure>
-          <p>En la <a href="/cometa/es/campo/">demo de campo del Baix Camp</a> puedes seguir otro vuelo simulado en un vídeo de 40 segundos con el mapa sincronizado.</p>
+          <p>En la <a href="../campo/">demo de campo del Baix Camp</a> puedes seguir otro vuelo simulado en un vídeo de 40 segundos con el mapa sincronizado.</p>
           <h3>Revisar una grabación</h3>
           <p>Termina primero la sesión en directo. Elige un vuelo en <strong>Historial</strong> y abre <strong>Reproductor</strong>. Alterna entre <strong>Limpia</strong> y <strong>HUD</strong> cuando tengas las dos pistas. <strong>Ampliar vídeo</strong> oculta la columna lateral. <strong>Detalles</strong> vuelve a mostrarla.</p>
           <p>Selecciona <strong>Ir a</strong> y escribe <code>00:11.125</code> para consultar un instante desde el inicio de la sesión. Usa la <strong>Cronología</strong> para localizar huecos. Conserva juntos el CSV, las carpetas <code>video-*</code> y su <code>timeline.jsonl</code>.</p>
@@ -168,13 +168,13 @@
           <p>Elige un instante en <strong>Reproductor</strong> o <strong>Gráficas</strong> y abre <strong>Mapa</strong>. Las tres vistas comparten la selección de tiempo. El mapa muestra una marca si hay una posición válida y reciente para esa lectura. Vuelve a cualquiera de las dos vistas para cambiar el instante.</p>
           <h3>Hacer zoom y guardar una zona</h3>
           <p>En <strong>Misiones → Mapa</strong> o en el <strong>Estudio de mapas</strong>, separa dos dedos para acercarte y júntalos para alejarte. Si usas un trackpad, sitúa primero el puntero sobre la zona que te interesa. En una pantalla táctil, apoya los dos dedos sobre el mapa.</p>
-          <a class="text-link" href="/cometa/img/grafito/map-zoom.gif" type="image/gif">Ver el zoom del mapa (GIF)</a>
+          <a class="text-link" href="../../img/grafito/map-zoom.gif" type="image/gif">Ver el zoom del mapa (GIF)</a>
           <p>Antes de salir sin conexión, encuadra la zona y elige <strong>Preparar mapas sin conexión</strong>. Selecciona <strong>España completa</strong> o la <strong>Zona visible</strong> en cualquier parte del mundo. Calcula el tamaño, comprueba el espacio libre y descarga. España completa llega al zoom 12. Las zonas más pequeñas pueden llegar al 15.</p>
           <h3>Comparar capas y planificar una ruta</h3>
           <p>Abre el Estudio de mapas con <kbd>Mayús</kbd> + <kbd>M</kbd>. Elige <strong>Explorar → El Encinar · Simulador</strong> para usar la zona incluida sin conexión. En <strong>Comparar</strong>, elige las dos capas y arrastra el separador. Con el separador enfocado puedes moverlo con las flechas y centrarlo con <kbd>Intro</kbd>.</p>
           <p>En <strong>Planificar</strong>, selecciona un punto para localizarlo en el perfil. Elige <strong>Guardar copia</strong> para conservar el original. El perfil del simulador ilustra la ruta y carece de validez para comprobar la altura libre. Pulsa <kbd>Esc</kbd> para volver.</p>
           <figure>
-            <a href="/cometa/img/grafito/map-plan.webp"><img src="/cometa/img/grafito/map-plan.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Estudio de mapas en modo de planificación con una ruta y su perfil del terreno"></a>
+            <a href="../../img/grafito/map-plan.webp"><img src="../../img/grafito/map-plan.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Estudio de mapas en modo de planificación con una ruta y su perfil del terreno"></a>
             <figcaption class="media-caption">Estudio de mapas · Ruta simulada · PNOA / MDT05 © IGN / CNIG · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · scne.es</figcaption>
           </figure>
           <p>En <strong>F7 → Seguridad → Posición del piloto</strong>, comprueba el receptor GNSS, la ubicación opcional de Windows o el respaldo aproximado por internet (IP). En el visor, el minimapa distingue tu posición, la del dron y el origen cuando están disponibles. Tu posición no sustituye al GPS del dron. Si pierdes la señal, comprueba la antigüedad de la última posición conocida.</p>
@@ -222,7 +222,7 @@
             <li>Abre <strong>Revisar el cruce de ejemplo</strong> en Misión o Memoria. Compara el coche 20 con la furgoneta 07. El ejemplo siempre cuenta el coche y descarta la furgoneta, independientemente de los ajustes.</li>
           </ol>
           <figure>
-            <a href="/cometa/img/grafito/autopilot.webp"><img src="/cometa/img/grafito/autopilot.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Cruce de ejemplo con un coche y una furgoneta junto a los ajustes de Misión"></a>
+            <a href="../../img/grafito/autopilot.webp"><img src="../../img/grafito/autopilot.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Cruce de ejemplo con un coche y una furgoneta junto a los ajustes de Misión"></a>
             <figcaption class="media-caption">Simulación de Autopilot · Ejemplo fijo, fotograma 57</figcaption>
           </figure>
           <a class="return" href="#contents">Volver al índice ↑</a>
@@ -238,7 +238,7 @@
             <li>Prueba <strong>Simular corte</strong> y <strong>Reconectar</strong>. Para terminar, pulsa <strong>Detener emisión</strong> y confirma. Si quieres seguir ensayando, pulsa <kbd>Esc</kbd> para cancelar la confirmación.</li>
           </ol>
           <figure>
-            <a href="/cometa/img/grafito/emision.webp"><img src="/cometa/img/grafito/emision.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Configuración de RTMPS simulado con servidor de ejemplo, clave oculta y vista previa de la cámara"></a>
+            <a href="../../img/grafito/emision.webp"><img src="../../img/grafito/emision.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Configuración de RTMPS simulado con servidor de ejemplo, clave oculta y vista previa de la cámara"></a>
             <figcaption class="media-caption">Ensayo de emisión · Imagen de ejemplo · Sin conexión a un servidor</figcaption>
           </figure>
           <a class="return" href="#contents">Volver al índice ↑</a>
@@ -264,7 +264,7 @@
   </main>
 
   <footer class="site-footer frame">
-    <a class="brand" href="/cometa/es/">Cometa</a>
+    <a class="brand" href="../">Cometa</a>
     <div>
       <a href="https://github.com/josete734/cometa/releases/latest">Descargas</a>
       <a href="https://github.com/josete734/cometa/tree/main/docs">Todas las guías</a>
