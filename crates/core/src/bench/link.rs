@@ -282,15 +282,20 @@ pub fn find_reopen_port(target: &BenchPort, available: &[BenchPort]) -> Option<B
             return Some(p.clone());
         }
     }
-    if let Some(p) = available
-        .iter()
-        .find(|p| p.name == target.name && p.vid == target.vid && p.pid == target.pid)
-    {
+    let serial_conflict = |p: &BenchPort| {
+        matches!(
+            (&target.serial_hash, &p.serial_hash),
+            (Some(a), Some(b)) if a != b
+        )
+    };
+    if let Some(p) = available.iter().find(|p| {
+        !serial_conflict(p) && p.name == target.name && p.vid == target.vid && p.pid == target.pid
+    }) {
         return Some(p.clone());
     }
     let same_vid_pid: Vec<&BenchPort> = available
         .iter()
-        .filter(|p| p.vid == target.vid && p.pid == target.pid)
+        .filter(|p| !serial_conflict(p) && p.vid == target.vid && p.pid == target.pid)
         .collect();
     if same_vid_pid.len() == 1 {
         return Some(same_vid_pid[0].clone());

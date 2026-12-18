@@ -429,7 +429,9 @@ pub fn focused_actions(
             if focus == Some(i) {
                 response.request_focus();
             }
-            if response.clicked() && !repeating {
+            if response.clicked()
+                && (!repeating || response.clicked_by(egui::PointerButton::Primary))
+            {
                 clicked = Some(i);
             }
         }

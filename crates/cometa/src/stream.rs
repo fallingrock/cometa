@@ -475,8 +475,9 @@ impl Stream {
 
     fn ready_loopback(&self) -> bool {
         self.destination.as_ref().is_some_and(|dest| {
-            cometa_core::emit::vet_endpoint(&dest.server)
-                .is_ok_and(|endpoint| endpoint.protocol == cometa_core::emit::Protocol::Rtmp)
+            !dest.key.is_empty()
+                && cometa_core::emit::vet_endpoint(&dest.server)
+                    .is_ok_and(|endpoint| endpoint.protocol == cometa_core::emit::Protocol::Rtmp)
         })
     }
 
@@ -489,18 +490,19 @@ impl Stream {
             return;
         };
         let server = dest.server.clone();
-        let key = std::mem::take(&mut dest.key);
+        let key = dest.key.clone();
         let Ok(endpoint) = cometa_core::emit::vet_endpoint(&server) else {
-            if let Some(dest) = self.destination.as_mut() {
-                dest.key = key;
-            }
             return;
         };
         let armed = self.arm_loopback(true, endpoint.port, &endpoint.app, &key);
-        let mut key = key;
-        let mut bytes = std::mem::take(&mut key).into_bytes();
-        bytes.fill(0);
-        if armed.is_err() {
+        if armed.is_ok() {
+            // Drop the key from memory only once the emitter accepted it.
+            if let Some(dest) = self.destination.as_mut() {
+                dest.key.clear();
+            }
+            let mut bytes = key.into_bytes();
+            bytes.fill(0);
+        } else {
             self.step =
                 Step::Failed("Fallo simulado. Puedes revisar los datos o repetir la prueba.");
         }

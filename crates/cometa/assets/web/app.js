@@ -77,8 +77,8 @@ function sessionCard() {
   el.innerHTML = `<b>${esc(name)}</b><span class="low">Sesión emparejada</span> <button class="link-btn" id="logout-btn" type="button">Desconectar</button>`;
   const b = $('#logout-btn'); if (b) b.onclick = async () => { try { await api('/api/logout', { method: 'POST', body: {} }); location.reload(); } catch (e) { toast('No se pudo desconectar'); } };
 }
-function historyWaiting() { return location.hash !== '#/' && location.hash !== '' && location.hash !== '#'; }
-function renderHistoryIfHere() { if (historyWaiting()) return renderHistory(); }
+function onHistoryRoute() { return location.hash === '#/' || location.hash === '' || location.hash === '#'; }
+function renderHistoryIfHere() { if (onHistoryRoute()) return renderHistory(); }
 function renderSources() {
   const el = $('#sources'); if (!el) return;
   const active = state.filter.source;

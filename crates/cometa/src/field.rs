@@ -17,7 +17,11 @@ pub fn file() -> std::io::Result<String> {
     if cometa_core::detect::manifest::sha256_file(&path).as_ref() != Some(&hash) {
         let tmp = path.with_extension(format!("{}.part", std::process::id()));
         std::fs::write(&tmp, VIDEO)?;
-        std::fs::rename(tmp, &path)?;
+        if std::fs::rename(&tmp, &path).is_err() {
+            // Windows refuses rename over an existing/corrupt target.
+            let _ = std::fs::remove_file(&path);
+            std::fs::rename(&tmp, &path)?;
+        }
     }
     Ok(path.to_string_lossy().into_owned())
 }

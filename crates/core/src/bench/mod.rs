@@ -279,7 +279,9 @@ pub(crate) fn read_live(
         r.push_imu(i);
     }
     if tick.is_multiple_of(3) {
-        r.status = opt(link, cmd::STATUS_EX)?.and_then(|d| proto::status(&d));
+        if let Some(st) = opt(link, cmd::STATUS_EX)?.and_then(|d| proto::status(&d)) {
+            r.status = Some(st);
+        }
     }
     r.age_flags(dt_s);
     if tick.is_multiple_of(2) {
@@ -288,12 +290,22 @@ pub(crate) fn read_live(
         }
     }
     if tick.is_multiple_of(10) {
-        r.analog = opt(link, cmd::ANALOG)?.and_then(|d| proto::analog(&d));
-        r.battery = opt(link, cmd::BATTERY_STATE)?.and_then(|d| proto::battery_state(&d));
-        r.motors = opt(link, cmd::MOTOR_TELEMETRY)?.and_then(|d| proto::motor_telemetry(&d));
+        if let Some(v) = opt(link, cmd::ANALOG)?.and_then(|d| proto::analog(&d)) {
+            r.analog = Some(v);
+        }
+        if let Some(v) = opt(link, cmd::BATTERY_STATE)?.and_then(|d| proto::battery_state(&d)) {
+            r.battery = Some(v);
+        }
+        if let Some(v) = opt(link, cmd::MOTOR_TELEMETRY)?.and_then(|d| proto::motor_telemetry(&d)) {
+            r.motors = Some(v);
+        }
     }
     if tick.is_multiple_of(100) {
-        r.flash = opt(link, cmd::DATAFLASH_SUMMARY)?.and_then(|d| proto::dataflash_summary(&d));
+        if let Some(v) =
+            opt(link, cmd::DATAFLASH_SUMMARY)?.and_then(|d| proto::dataflash_summary(&d))
+        {
+            r.flash = Some(v);
+        }
     }
     Ok(())
 }

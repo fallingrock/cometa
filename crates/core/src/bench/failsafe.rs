@@ -78,16 +78,17 @@ impl FailsafeWizard {
                 }
             }
             FailsafeStep::ConfirmFailsafe => {
-                if let Some(th) = throttle {
-                    self.failsafe_throttle = Some(th);
-                    if th > 1100 && !rxloss {
-                        self.step = FailsafeStep::Failed;
-                        self.detail = format!(
+                if !(rxloss || throttle.is_some_and(|th| th <= 1050)) {
+                    self.step = FailsafeStep::Failed;
+                    self.detail = match throttle {
+                        Some(th) if th > 1100 && !rxloss => format!(
                             "FALLO: el gas permaneció alto ({th} µs) sin entrar en failsafe."
-                        );
-                        return;
-                    }
+                        ),
+                        _ => "FALLO: sin pérdida de emisora ni gas en valor de seguridad.".into(),
+                    };
+                    return;
                 }
+                self.failsafe_throttle = throttle;
                 self.step = FailsafeStep::TurnOnTx;
                 self.detail =
                     "Failsafe confirmado en tierra. Ahora ENCIENDE la emisora para comprobar la recuperación."
