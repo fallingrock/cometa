@@ -588,6 +588,8 @@ pub async fn download_tiles(
                     .get(&url)
                     .send()
                     .await
+                    .map_err(|e| e.without_url().to_string())?
+                    .error_for_status()
                     .map_err(|e| e.without_url().to_string())?;
                 let bytes = crate::transfer::limited(response, MAX_TILE_BYTES).await?;
                 transfer.check()?;

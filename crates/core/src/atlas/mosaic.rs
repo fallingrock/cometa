@@ -76,14 +76,20 @@ fn is_cached(sheet: &Sheet, dir: &Path) -> bool {
     let base = sheet.base(dir);
     let map = base.with_extension("map");
     let json = base.with_extension("json");
-    let map_ok =
-        std::fs::metadata(&map).is_ok_and(|m| m.is_file() && m.len() > 0 && m.len() <= super::MAX);
-    let json_ok = std::fs::metadata(&json)
-        .is_ok_and(|m| m.is_file() && m.len() > 0 && m.len() <= 64_000)
-        && std::fs::read(&json)
-            .ok()
-            .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
-            .is_some();
+    let map_ok = std::fs::read(&map).is_ok_and(|bytes| {
+        !bytes.is_empty()
+            && bytes.len() as u64 <= super::MAX
+            && super::decode_with(&bytes, sheet.width.clamp(256, super::PX_8K)).is_ok()
+    });
+    let json_ok = std::fs::read(&json)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Sheet>(&b).ok())
+        .is_some_and(|s| {
+            s.layer == sheet.layer
+                && s.width == sheet.width
+                && (s.center[0] - sheet.center[0]).abs() < 1e-6
+                && (s.center[1] - sheet.center[1]).abs() < 1e-6
+        });
     map_ok && json_ok
 }
 
@@ -210,6 +216,11 @@ pub fn plan_corridor(
     let n = max_y + reach;
     let cols = ((e - w) / cell_span_m).ceil() as usize;
     let rows = ((n - s) / cell_span_m).ceil() as usize;
+    // A corridor outside the layer coverage would walk the whole bbox before
+    // giving up; cap the search to a bounded multiple of the kept cells.
+    if cols.saturating_mul(rows) > MAX_CORRIDOR_CELLS.saturating_mul(8) {
+        return Err("Recorrido demasiado largo para el corredor".into());
+    }
     let mut cells = Vec::new();
     'outer: for row in 0..rows {
         for col in 0..cols {
@@ -337,9 +348,17 @@ mod tests {
         )
         .unwrap();
         assert_eq!(again.id, plan.id);
-        let base = plan.sheets[0].base(&dir);
-        std::fs::write(base.with_extension("json"), "{}").unwrap();
-        std::fs::write(base.with_extension("map"), b"x").unwrap();
+        let sheet = &plan.sheets[0];
+        let base = sheet.base(&dir);
+        std::fs::write(
+            base.with_extension("json"),
+            serde_json::to_vec(sheet).unwrap(),
+        )
+        .unwrap();
+        let img = image::RgbImage::from_pixel(sheet.width, sheet.width, image::Rgb([1, 2, 3]));
+        let mut buf = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut buf, image::ImageFormat::Png).unwrap();
+        std::fs::write(base.with_extension("map"), buf.into_inner()).unwrap();
         let cached = plan_area(
             area,
             Layer::Aerial,
@@ -350,6 +369,18 @@ mod tests {
         )
         .unwrap();
         assert_eq!(cached.cached_count, 1);
+        // A truncated map file is not a cache hit.
+        std::fs::write(base.with_extension("map"), b"x").unwrap();
+        let broken = plan_area(
+            area,
+            Layer::Aerial,
+            2_400.,
+            super::super::PX,
+            SheetFormat::Jpeg,
+            &dir,
+        )
+        .unwrap();
+        assert_eq!(broken.cached_count, 0);
         // Uncovered layer: Forest does not cover Madrid.
         assert!(plan_area(
             gps_area(40.42, -3.70, 2_400.),

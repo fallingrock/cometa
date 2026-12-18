@@ -39,6 +39,7 @@ pub struct Offline {
     status: String,
     error: String,
     seen_maps: u64,
+    bus: Option<cometa_core::sync::RevisionBus>,
 }
 
 pub fn spain() -> Area {
@@ -131,21 +132,33 @@ impl Offline {
             status: String::new(),
             error: String::new(),
             seen_maps: u64::MAX,
+            bus: None,
         }
     }
     /// Relées los packs solo cuando cambie la revisión de mapas (bump en cada
     /// descarga/borrado). Evita escanear el disco en cada repintado.
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn refresh_packs(&mut self, dir: &Path, revisions: &RevisionBus) {
+        self.bus = Some(revisions.clone());
         let gen = revisions.maps();
         if gen != self.seen_maps {
             self.seen_maps = gen;
             self.packs = packs::list(dir);
+            self.frame = None;
+            self.failed = None;
+            self.rendering = None;
         }
+    }
+    fn bump_maps(&self) {
+        if let Some(bus) = &self.bus {
+            bus.bump_maps();
+        }
+        crate::minimap::revisions().bump_maps();
     }
     fn reset(&mut self, dir: &Path) {
         self.packs = packs::list(dir);
         self.frame = None;
+        self.failed = None;
         self.rendering = None;
         self.delete = None;
     }
@@ -315,7 +328,7 @@ impl Offline {
             match result {
                 Ok(_) => {
                     self.reset(dir);
-                    crate::minimap::revisions().bump_maps();
+                    self.bump_maps();
                     self.status = "Mapa guardado sin conexión".into();
                 }
                 Err(e) => self.error = e,
@@ -489,7 +502,7 @@ impl Offline {
             match pack.remove(dir) {
                 Ok(()) => {
                     self.reset(dir);
-                    crate::minimap::revisions().bump_maps();
+                    self.bump_maps();
                     self.status.clear();
                 }
                 Err(e) => self.error = e,

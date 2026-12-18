@@ -204,6 +204,10 @@ impl Detector for SafeDetector {
         self.inner.provider()
     }
 
+    fn retry_due(&self) -> bool {
+        self.inner.retry_due()
+    }
+
     fn detect(&self, data: &[u8], w: u32, h: u32, conf: f64) -> Result<Vec<Box>, String> {
         // Un modelo roto (o sin DLL de ONNX) devuelve vacío. Importante: se
         // comprueba ANTES de entrar en ort, porque sin dylib `run` hace panic
@@ -629,6 +633,8 @@ impl OnnxDetector {
     /// load() opens it again, trying DirectML and then the CPU.
     fn run_failed(&self, e: impl std::fmt::Display) -> String {
         self.loaded.store(false, Ordering::Relaxed);
+        *crate::sync::lock(&self.retry_at) =
+            Some(std::time::Instant::now() + std::time::Duration::from_secs(5));
         e.to_string()
     }
 
@@ -1153,32 +1159,45 @@ impl DetectionWorker {
         *crate::sync::lock(&self.latest_result) = None;
     }
 
+    fn pause(&self) {
+        let end = Instant::now() + std::time::Duration::from_secs(5);
+        while !self.stop_flag.load(Ordering::Relaxed) && Instant::now() < end {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
+
     fn run(self: Arc<Self>, base: Instant) {
         let modelos = crate::sync::lock(&self.detectors).clone();
-        let mut cargados = 0;
-        for d in &modelos {
-            // Turned off while a big model compiles: do not start the next one.
-            if self.stop_flag.load(Ordering::Relaxed) {
-                return;
-            }
-            cargados += usize::from(d.load());
-        }
-        if cargados == 0 {
-            let why = modelos
-                .first()
-                .map(|d| d.reason())
-                .unwrap_or_else(|| "sin modelos".into());
-            self.fail(why);
-            return;
-        }
         let mut fps = 0.0f64;
         let mut last_done: Option<Instant> = None;
         let mut errors = 0u32;
         while !self.stop_flag.load(Ordering::Relaxed) {
+            let mut cargados = 0;
+            for d in &modelos {
+                // Turned off while a big model compiles: do not start the next one.
+                if self.stop_flag.load(Ordering::Relaxed) {
+                    return;
+                }
+                if d.reason().is_empty() || d.retry_due() {
+                    cargados += usize::from(d.load());
+                }
+            }
+            if cargados == 0 {
+                let why = modelos
+                    .first()
+                    .map(|d| d.reason())
+                    .unwrap_or_else(|| "sin modelos".into());
+                self.fail(why);
+                // Keep the worker alive: retry the load after a bounded pause.
+                self.pause();
+                continue;
+            }
             let t0 = Instant::now();
             match self.cycle(base) {
                 Ok(did) => {
                     if did {
+                        self.available.store(true, Ordering::Relaxed);
+                        *crate::sync::lock(&self.reason) = String::new();
                         errors = 0; // solo un frame detectado corta la racha
                         if let Some(prev) = last_done {
                             let inst = 1.0 / t0.duration_since(prev).as_secs_f64().max(1e-6);
@@ -1198,7 +1217,9 @@ impl DetectionWorker {
                     errors += 1;
                     if errors >= MAX_ERRORS {
                         self.fail(e);
-                        return;
+                        errors = 0;
+                        self.pause();
+                        continue;
                     }
                 }
             }
@@ -1259,10 +1280,12 @@ impl DetectionWorker {
         let modelos = crate::sync::lock(&self.detectors).clone();
         let mut boxes = Vec::new();
         let mut ran = false;
+        let mut attempted = false;
         for det in modelos.iter() {
-            if !det.reason().is_empty() && !det.retry_due() {
+            if !det.retry_due() {
                 continue;
             }
+            attempted = true;
             // Idempotent when healthy; reopens the session after a failed Run.
             if !det.load() {
                 continue;
@@ -1277,6 +1300,10 @@ impl DetectionWorker {
             }
         }
         if !ran {
+            if !attempted {
+                // Every detector is waiting for its retry backoff; not an error.
+                return Ok(false);
+            }
             return Err("fallaron todos los motores de visión".into());
         }
         if self.stop_flag.load(Ordering::Relaxed)
