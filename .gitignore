@@ -22,6 +22,7 @@ cloud/*/public/
 cloud/*/dist/
 cloud/*/.dev.vars
 cloud/*/.dev.vars.*
+cloud/*/.deploy.env
 cloud/*/test-results/
 
 # Los pesos y las descargas parciales se instalan localmente desde Visión.
