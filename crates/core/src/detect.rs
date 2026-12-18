@@ -1178,7 +1178,7 @@ impl DetectionWorker {
                 if self.stop_flag.load(Ordering::Relaxed) {
                     return;
                 }
-                if d.reason().is_empty() || d.retry_due() {
+                if d.retry_due() {
                     cargados += usize::from(d.load());
                 }
             }
@@ -1970,6 +1970,16 @@ mod tests {
         assert!(boxes.is_empty());
         assert!(svc.latest_result().is_none());
         svc.stop();
+    }
+
+    #[test]
+    fn failed_load_sets_a_retry_backoff_and_safe_detector_forwards_it() {
+        let det = SafeDetector::new(OnnxDetector::new(Some(std::path::PathBuf::from(
+            "/nonexistent/cometa-model.onnx",
+        ))));
+        assert!(!det.load());
+        assert!(!det.reason().is_empty());
+        assert!(!det.retry_due(), "failed load must wait before retrying");
     }
 
     #[test]

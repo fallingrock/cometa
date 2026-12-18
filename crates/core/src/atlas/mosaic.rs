@@ -76,10 +76,11 @@ fn is_cached(sheet: &Sheet, dir: &Path) -> bool {
     let base = sheet.base(dir);
     let map = base.with_extension("map");
     let json = base.with_extension("json");
-    let map_ok = std::fs::read(&map).is_ok_and(|bytes| {
-        !bytes.is_empty()
-            && bytes.len() as u64 <= super::MAX
-            && super::decode_with(&bytes, sheet.width.clamp(256, super::PX_8K)).is_ok()
+    let map_ok = std::fs::read(&map).ok().is_some_and(|bytes| {
+        let len = bytes.len() as u64;
+        len > 0
+            && len <= super::MAX
+            && (bytes.starts_with(b"\x89PNG\r\n\x1a\n") || bytes.starts_with(&[0xFF, 0xD8, 0xFF]))
     });
     let json_ok = std::fs::read(&json)
         .ok()
@@ -93,8 +94,8 @@ fn is_cached(sheet: &Sheet, dir: &Path) -> bool {
     map_ok && json_ok
 }
 
-fn validate(cell_span_m: f64, width_px: u32) -> Result<(), String> {
-    if !(100.0..=2_000_000.0).contains(&cell_span_m) {
+fn validate(layer: Layer, cell_span_m: f64, width_px: u32) -> Result<(), String> {
+    if !(layer.min_span()..=layer.max_span()).contains(&cell_span_m) {
         return Err("Hoja demasiado grande o pequeña".into());
     }
     if !super::valid_width(width_px) {
@@ -113,7 +114,7 @@ pub fn plan_area(
     fmt: SheetFormat,
     dir: &Path,
 ) -> Result<MosaicPlan, String> {
-    validate(cell_span_m, width_px)?;
+    validate(layer, cell_span_m, width_px)?;
     let [w, s, e, n] = area.0;
     let limit = super::packs::WORLD / 2.;
     if !(w < e
@@ -189,7 +190,7 @@ pub fn plan_corridor(
     fmt: SheetFormat,
     dir: &Path,
 ) -> Result<MosaicPlan, String> {
-    validate(cell_span_m, width_px)?;
+    validate(layer, cell_span_m, width_px)?;
     if points.len() < 2 {
         return Err("El recorrido necesita al menos dos puntos".into());
     }

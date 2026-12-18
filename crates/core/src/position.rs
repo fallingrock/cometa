@@ -165,6 +165,7 @@ impl Nmea {
 
 const BAUDS: [u32; 4] = [9600, 38400, 115200, 4800];
 const NO_NMEA: &str = "Sin datos NMEA";
+const NO_DATA: &str = "Sin datos";
 const NO_FIX: &str = "Sin fijación";
 /// Valid sentences but no position for this long: no sky view or a cold start.
 const NO_FIX_AFTER: Duration = Duration::from_secs(10);
@@ -353,7 +354,7 @@ impl Pilot {
                     // speaks NMEA, or that the gate refuses, may now be the radio or
                     // the flight controller. Leave it alone for a while and fall
                     // back to known receivers.
-                    let refused = [NO_NMEA, ports::CONTROLADORA, ports::SOLO_ELEGIDO];
+                    let refused = [NO_NMEA, NO_DATA, ports::CONTROLADORA, ports::SOLO_ELEGIDO];
                     if refused.contains(&e.as_str()) && chosen.as_deref() == Some(name.as_str()) {
                         silent_since = Some(Instant::now());
                         rest_reason.clone_from(&e);
@@ -412,7 +413,7 @@ impl Pilot {
                 }
             }
             if synced || self.stop.load(Relaxed) {
-                return Err("Sin datos".into());
+                return Err(NO_DATA.into());
             }
         }
         Err(NO_NMEA.into())

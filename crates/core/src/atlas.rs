@@ -274,7 +274,7 @@ impl Sheet {
         dir: &Path,
         transfer: Option<&crate::transfer::Transfer>,
     ) -> Result<image::RgbImage, String> {
-        if !(100.0..=2_000_000.0).contains(&self.span)
+        if !(self.layer.min_span()..=self.layer.max_span()).contains(&self.span)
             || !valid_width(self.width)
             || !self.layer.covers(unproject(self.center))
         {
@@ -443,7 +443,7 @@ fn stitch_tile(canvas: &mut image::RgbImage, row: u32, col: u32, tile: &image::R
     }
 }
 fn valid(sheet: &Sheet) -> bool {
-    (100.0..=2_000_000.0).contains(&sheet.span)
+    (sheet.layer.min_span()..=sheet.layer.max_span()).contains(&sheet.span)
         && valid_width(sheet.width)
         && sheet.layer.covers(unproject(sheet.center))
 }

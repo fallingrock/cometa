@@ -502,6 +502,7 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) -> bool {
             let (revised, open_studio) = center.map.show(ui, selected, cursor);
             if revised {
                 app.revisions.bump_maps();
+                crate::minimap::revisions().bump_maps();
             }
             if open_studio {
                 center.open_studio(&mut app.map_studio);

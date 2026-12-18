@@ -114,17 +114,25 @@ impl MissionPlan {
     }
 
     fn validate(&self) -> Result<(), String> {
-        if self.id.is_empty()
+        let params_ok = self.cruise_speed_ms.is_finite()
+            && self.cruise_speed_ms > 0.0
+            && self.rth_alt_m.is_finite()
+            && self.rth_alt_m >= 0.0;
+        if !params_ok
+            || self.id.is_empty()
             || self.id.len() > 128
             || !self
                 .id
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
             || self.waypoints.len() > MAX_WAYPOINTS
-            || self
-                .waypoints
-                .iter()
-                .any(|p| !(-90.0..=90.0).contains(&p.lat) || !(-180.0..=180.0).contains(&p.lon))
+            || self.waypoints.iter().any(|p| {
+                !(-90.0..=90.0).contains(&p.lat)
+                    || !(-180.0..=180.0).contains(&p.lon)
+                    || !p.alt_m.is_finite()
+                    || !p.hold_s.is_finite()
+                    || p.hold_s < 0.0
+            })
         {
             return Err("Plan no válido".into());
         }
@@ -553,6 +561,32 @@ mod tests {
         .iter()
         .map(|[x, y]| crate::atlas::unproject([*x, *y]))
         .collect()
+    }
+
+    #[test]
+    fn rejects_non_finite_waypoint_and_speed_values() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut plan = MissionPlan::new(
+            "nan",
+            vec![Waypoint {
+                lat: 41.5,
+                lon: 2.1,
+                alt_m: 30.,
+                hold_s: 0.,
+                photo: false,
+            }],
+            5.0,
+            40.0,
+        );
+        assert!(plan.save(dir.path()).is_ok());
+        plan.waypoints[0].alt_m = f64::NAN;
+        assert!(plan.save(dir.path()).is_err());
+        plan.waypoints[0].alt_m = 30.;
+        plan.waypoints[0].hold_s = f64::INFINITY;
+        assert!(plan.save(dir.path()).is_err());
+        plan.waypoints[0].hold_s = 0.;
+        plan.cruise_speed_ms = f64::NAN;
+        assert!(plan.save(dir.path()).is_err());
     }
 
     #[test]

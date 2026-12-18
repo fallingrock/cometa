@@ -94,7 +94,7 @@ pub fn analyze(sheet: Sheet, root: &Path) -> Result<VegetationMap, String> {
     }
     if !super::valid_width(sheet.width)
         || !sheet.span.is_finite()
-        || !(100.0..=2_000_000.0).contains(&sheet.span)
+        || !(sheet.layer.min_span()..=sheet.layer.max_span()).contains(&sheet.span)
     {
         return Err("Hoja de ortofoto no válida".into());
     }

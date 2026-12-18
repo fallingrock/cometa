@@ -2344,6 +2344,7 @@ fn dock_explore(app: &mut CometaApp, ui: &mut Ui) {
                         } else {
                             app.map_studio.tex_cache.evict(&key);
                             app.revisions.bump_maps();
+                            crate::minimap::revisions().bump_maps();
                             app.map_studio.note = "Hoja eliminada".into();
                         }
                         app.map_studio.confirm_delete = None;
