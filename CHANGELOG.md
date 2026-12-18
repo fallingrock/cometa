@@ -1,6 +1,28 @@
 # Changelog
 
-Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.8.0.
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.9.0.
+
+## [1.9.0] — 2026-12-18
+
+### Cometapp Cloud and web panel 2.0
+
+[Windows x64 installer](https://github.com/josete734/cometa/releases/download/v1.9.0/Cometa-Setup-x64.exe) · [Windows portable ZIP](https://github.com/josete734/cometa/releases/download/v1.9.0/Cometa-Windows-x64.zip) · [Mac · Apple Silicon](https://github.com/josete734/cometa/releases/download/v1.9.0/Cometa-macOS-arm64.zip)
+
+- **Cometapp Cloud, optional and read-only.** Under **F7 → System → Cloud panel**, create an account or sign in with Google or GitHub, link this computer with an 8-character code and sync a private copy of your flights to **app.cometapp.org**. Includes history, routes, charts, downloads, gallery and live cabin; choose whether to upload MP4 videos, photos and sightings, sync manually or automatically, and unlink at any time. Each account has 1 GiB of storage, every object is isolated per account and **Delete account** in the panel removes the account, devices, sessions and synced objects. The local folder and local panel are untouched.
+- **One account across providers.** Signing in with Google and GitHub using the same verified email links both identities to one account; unverified or different emails stay separate.
+- **Web panel 2.0 (local and cloud).** Both panels share the new interface: account card with initials and cloud storage quota, real 14-day activity chart, filter chips with quick clear, mission sorting, progress bar, drag-to-seek charts, map coordinates tooltip, keyboard shortcuts (`/`, `1/2/3`, `g`, arrows, Space, `?`), gallery previous/next navigation, full-size download and coordinate copy, source filter on desktop, accessible dialogs, custom delete confirmation and inline retry/offline states.
+- **Cloud polish in the desktop app.** Cloud status, progress and errors are translated into all seven languages; unlinking no longer blocks the UI; cancelling a link cannot save a late token; turning videos off hides unplayable video rows; auto-sync no longer fires on every startup and detects changes in nested folders.
+- **Cloud hardening.** Upload quotas count real R2 bytes with multipart reservations; device tokens are minted only at poll time and stored hashed; per-IP rate limits on auth and device endpoints; HTTPS redirect, HSTS and TLS 1.2 minimum; correct image MIME for sighting thumbnails; `HEAD /api/health`; strict privacy and terms pages.
+
+### El panel web añade Cometapp Cloud y estrena la versión 2.0
+
+**Windows 10/11 x64** · [Descargar instalador](https://github.com/josete734/cometa/releases/download/v1.9.0/Cometa-Setup-x64.exe) · [ZIP portátil](https://github.com/josete734/cometa/releases/download/v1.9.0/Cometa-Windows-x64.zip) · **Mac con Apple Silicon** · [Descargar Cometa](https://github.com/josete734/cometa/releases/download/v1.9.0/Cometa-macOS-arm64.zip)
+
+- **Cometapp Cloud, opcional y de solo lectura.** En **F7 → Sistema → Panel en la nube**, crea una cuenta o inicia sesión con Google o GitHub, vincula este equipo con un código de 8 caracteres y sincroniza una copia privada de tus vuelos en **app.cometapp.org**. Incluye historial, rutas, gráficas, descargas, galería y cabina en vivo; elige si subes vídeos MP4, fotos y avistamientos, sincroniza a mano o automático y desvincula cuando quieras. Cada cuenta tiene 1 GiB, cada objeto queda aislado por cuenta y **Eliminar cuenta** en el panel borra la cuenta, dispositivos, sesiones y objetos sincronizados. La carpeta local y el panel local no se tocan.
+- **Una cuenta entre proveedores.** Entrar con Google y GitHub usando el mismo correo verificado vincula ambas identidades a una sola cuenta; los correos sin verificar o distintos siguen separados.
+- **Panel web 2.0 (local y nube).** Los dos paneles comparten la nueva interfaz: ficha de cuenta con iniciales y cuota de almacenamiento, gráfica real de actividad de 14 días, chips de filtros con limpieza rápida, ordenación de misiones, barra de progreso, cursor arrastrable en las gráficas, coordenadas sobre el mapa, atajos de teclado (`/`, `1/2/3`, `g`, flechas, Espacio, `?`), navegación anterior/siguiente en la galería, descarga a tamaño completo y copia de coordenada, filtro de fuente en escritorio, diálogos accesibles, confirmación propia para borrar la cuenta y reintento/estado sin conexión.
+- **Pulido de la nube en la app.** Los estados, progreso y errores de nube se traducen a los siete idiomas; desvincular ya no bloquea la interfaz; cancelar una vinculación no puede guardar un token tardío; desactivar vídeos oculta filas de vídeo no reproducibles; la sincronización automática ya no salta en cada arranque y detecta cambios en subcarpetas.
+- **Endurecimiento de la nube.** Las cuotas cuentan bytes reales en R2 con reservas multiparte; el token de dispositivo se genera solo en el poll y se guarda cifrado como hash; límite de peticiones por IP en auth y dispositivo; redirección HTTPS, HSTS y TLS 1.2 mínimo; MIME correcto en miniaturas de avistamientos; `HEAD /api/health`; páginas estrictas de privacidad y términos.
 
 ## [1.8.0] — 2026-12-17
 

@@ -8,9 +8,9 @@
 
 **Estación de tierra de código abierto para Windows y Mac con Apple Silicon.**
 
-[**Descargar para Windows**](https://github.com/josete734/cometa/releases/download/v1.8.0/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v1.8.0/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/es/manual/) · [Demo](#prueba-cometa-sin-dron) · [Compatibilidad](#compatibilidad-de-drones)
+[**Descargar para Windows**](https://github.com/josete734/cometa/releases/download/v1.9.0/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v1.9.0/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/es/manual/) · [Demo](#prueba-cometa-sin-dron) · [Compatibilidad](#compatibilidad-de-drones)
 
-[Novedades de la 1.8.0](CHANGELOG.md#180--2026-12-17) · [Explorar la cabina](https://josete734.github.io/cometa/es/#flight-deck)
+[Novedades de la 1.9.0](CHANGELOG.md#190--2026-12-18) · [Explorar la cabina](https://josete734.github.io/cometa/es/#flight-deck)
 
 </div>
 
@@ -20,13 +20,13 @@
 
 Recorre el encinar en el simulador, [revisa el vuelo de ejemplo en el minuto 03:14](#cómo-leer-el-registro-de-vuelo) y compara el relieve con la ortofoto. Puedes probar las tres cosas sin dron.
 
-### Novedades de la 1.8.0
+### Novedades de la 1.9.0
 
-**Galería en el panel web local de solo lectura.** Activa el panel en **F7 → Sistema → Panel web local** y abre **Galería**: tres estantes con vídeos de misión (limpio/HUD con el reproductor por rangos), fotos (`foto-*.png`) y tríos de avistamiento, ficha oscura con enlace a su vuelo y filtros de 7 días / 30 días / Todo. El mapa del Historial pinta los recorridos de todos los vuelos, el Vuelo añade la fila MP4 pendiente y un selector **Comparar** para superponer altitud y batería de otra misión, y una tarjeta de **cabina en vivo** de solo lectura muestra batería, enlace, viento y ENAIRE mientras la app está abierta. En el móvil: dos pestañas abajo, un cajón con Galería y una hoja de filtros. El panel sigue sin volar, grabar, cambiar ajustes ni escribir tus vuelos. [Guía del panel web](docs/PANEL-WEB.md).
+**Cometapp Cloud, opcional.** Activa **F7 → Sistema → Panel en la nube**, entra con Google o GitHub y vincula este equipo con un código de 8 caracteres. Cometa sincroniza una copia privada y de solo lectura del historial, rutas, gráficas, descargas, galería y cabina en vivo en **app.cometapp.org**; elige si subir vídeos MP4, fotos y avistamientos, sincronizar a mano o automático y desvincular o eliminar la cuenta cuando quieras. Cada cuenta tiene 1 GiB y sus archivos son privados. La carpeta local y el panel local no se tocan. [Guía de Cometapp Cloud](docs/COMETAPP-CLOUD.md).
 
-**Autopilot BETA.** La cabecera de Autopilot (F10) lleva un chip BETA mientras el plan de vuelo automático sigue en preparación. No habilita el vuelo real: el vuelo automático sigue cerrado.
+**Panel web 2.0 (local y nube).** Los dos paneles de solo lectura comparten la nueva interfaz: ficha de cuenta con cuota de almacenamiento, gráfica de actividad de 14 días, chips de filtros y ordenación de misiones, atajos de teclado (`/`, `1/2/3`, `g`, `?`), cursor arrastrable en gráficas, coordenadas sobre el mapa, galería con anterior/siguiente y descargas, reintento/estado sin conexión y confirmación propia para borrar la cuenta. El panel sigue sin volar, grabar, cambiar ajustes ni escribir tus vuelos. [Guía del panel web](docs/PANEL-WEB.md).
 
-Se mantiene todo lo de la 1.7.1: estado sobre el vídeo, registro que puedes enviar, tienda de modelos más pequeña, ADS-B y ENAIRE opt-in, RTMP en loopback y voz en tierra. El detalle está en el [registro de cambios](CHANGELOG.md).
+**Una cuenta entre proveedores.** Google y GitHub con el mismo correo verificado comparten cuenta. Los estados y errores de nube están traducidos a los siete idiomas.
 
 ### Novedades de la 1.3
 
@@ -38,9 +38,9 @@ Se mantiene todo lo de la 1.7.1: estado sobre el vídeo, registro que puedes env
 
 ## Prueba Cometa sin dron
 
-1. Ejecuta el [instalador de Windows](https://github.com/josete734/cometa/releases/download/v1.8.0/Cometa-Setup-x64.exe) y abre Cometa desde Inicio. Para una copia portátil, [extrae el ZIP entero](docs/instalar.md). El archivo `cometa.exe` suelto es para el actualizador. Si el Neo deja de aparecer tras esa actualización solo del exe, instala el Setup completo o extrae el ZIP entero.
+1. Ejecuta el [instalador de Windows](https://github.com/josete734/cometa/releases/download/v1.9.0/Cometa-Setup-x64.exe) y abre Cometa desde Inicio. Para una copia portátil, [extrae el ZIP entero](docs/instalar.md). El archivo `cometa.exe` suelto es para el actualizador. Si el Neo deja de aparecer tras esa actualización solo del exe, instala el Setup completo o extrae el ZIP entero.
 
-   En **Mac con Apple Silicon y macOS 14 o posterior**, descomprime el [ZIP para Mac](https://github.com/josete734/cometa/releases/download/v1.8.0/Cometa-macOS-arm64.zip), arrastra `Cometa.app` a **Aplicaciones** o a `~/Applications` y ábrela allí. La app está firmada con Developer ID y Apple la ha notarizado. No necesitas Rust ni Homebrew.
+   En **Mac con Apple Silicon y macOS 14 o posterior**, descomprime el [ZIP para Mac](https://github.com/josete734/cometa/releases/download/v1.9.0/Cometa-macOS-arm64.zip), arrastra `Cometa.app` a **Aplicaciones** o a `~/Applications` y ábrela allí. La app está firmada con Developer ID y Apple la ha notarizado. No necesitas Rust ni Homebrew.
 
 2. Elige **Volar en simulador** en la pantalla de inicio o ejecuta `.\cometa.exe --demo` en PowerShell. El simulador arranca en vuelo estacionario y funciona sin conexión.
 3. Pilota con **WASD** y las **flechas**, con un mando o con los controles de una Legion Go. **F8** cambia de vista, **Esc** pone la simulación en pausa y **F9** cierra la demo.
@@ -61,7 +61,7 @@ Se mantiene todo lo de la 1.7.1: estado sobre el vídeo, registro que puedes env
 
 ## Cómo leer el registro de vuelo
 
-[Revisa una grabación en Cometa 1.8.0](docs/flight-review.md#revisar-un-vuelo-grabado). Salta a un corte en la cronología, compara el vídeo con las lecturas y exporta subtítulos o un resumen JSON sin coordenadas.
+[Revisa una grabación en Cometa 1.9.0](docs/flight-review.md#revisar-un-vuelo-grabado). Salta a un corte en la cronología, compara el vídeo con las lecturas y exporta subtítulos o un resumen JSON sin coordenadas.
 
 [Descarga el registro de ejemplo](docs/examples/oaks.csv?raw=true) y ábrelo en **F4 → Historial → Abrir CSV…**. En **Gráficas**, busca el pico del minuto **3:14**. Habían pasado 74 ms desde el último dato de telemetría. En ese instante, el dron estaba a 26,8 m de altura y le quedaba un 74 % de batería.
 
@@ -83,7 +83,7 @@ Abre el Estudio de mapas con **Mayús+M**. Elige **Explorar → El Encinar · Si
 | --- | --- |
 | **DJI Neo** (primera generación) | Con el dron real en tierra se probaron el emparejamiento, la conexión Wi-Fi, el vídeo, la telemetría, las fotos y la grabación. Falta validar la respuesta ante fallos en vuelo. |
 | **Betaflight** (MSP), incluidas las controladoras BETAFPV compatibles | [Banco USB de solo lectura](docs/banco-usb.md) probado con datos grabados y una controladora simulada. El pilotaje por MSP no está disponible. |
-| **MAVLink** (ArduPilot / PX4) y **DroneBridge** | Telemetría y subida de misión por UDP en fase experimental. Salir de SEGURO exige un perfil DroneBridge (`udpout:<ip>:14550`) o SITL, telemetría de vehículo, lista blanca y 0,25 s de neutro. No está validado en vuelo. La valla no entra en la 1.8.0. |
+| **MAVLink** (ArduPilot / PX4) y **DroneBridge** | Telemetría y subida de misión por UDP en fase experimental. Salir de SEGURO exige un perfil DroneBridge (`udpout:<ip>:14550`) o SITL, telemetría de vehículo, lista blanca y 0,25 s de neutro. No está validado en vuelo. La valla no entra en la 1.9.0. |
 | **ExpressLRS** (CRSF) | Enlace serie experimental probado con un módulo simulado. Falta validarlo con hardware real. |
 
 Antes de conectar el equipo, consulta la [guía de compatibilidad](docs/DRIVERS.md#estado-de-un-vistazo) y las [comprobaciones previas](docs/primer-vuelo.md).

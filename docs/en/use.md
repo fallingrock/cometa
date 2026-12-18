@@ -4,7 +4,7 @@
 
 Cometa follows your system language at startup and uses English if that language is unavailable. To save a different language, open **F7 → System → Language** or use the selector at the bottom of the **M** menu. Choose **System** to follow your device again.
 
-This guide covers Cometa 1.8.0. The startup and settings screenshots show the Spanish interface. The [field guide](../field-preview.md) covers the viewer and cockpit views, the model store, offline maps and the minimap. See also [logs](../LOGS.md), [models](../MODELOS.md), [ADS-B](../ADSB.md), [ENAIRE](../ENAIRE.md), [broadcast](../EMISION.md) and the [local web panel](../PANEL-WEB.md).
+This guide covers Cometa 1.9.0. The startup and settings screenshots show the Spanish interface. The [field guide](../field-preview.md) covers the viewer and cockpit views, the model store, offline maps and the minimap. See also [logs](../LOGS.md), [models](../MODELOS.md), [ADS-B](../ADSB.md), [ENAIRE](../ENAIRE.md), [broadcast](../EMISION.md) and the [local web panel](../PANEL-WEB.md).
 
 ## Flight deck
 
@@ -153,7 +153,7 @@ The local web panel is **off by default**. Turning it on under **F7 → System �
 
 - **Scopes.** *This computer only* (loopback, no code), *Local network* (any device on the LAN with the 6-digit pairing code or QR) and *Tailscale* (Tailscale interface only). LAN and Tailscale are explicit opt-ins; the router opens no ports.
 - **Pairing and sessions.** The code is regenerated when the panel restarts. Paired devices can be revoked from the same settings screen. The session cookie is `HttpOnly; SameSite=Strict` and lasts 30 days; only a SHA-256 hash is stored in `panel_devices.json`.
-- **Limits in 1.8.0.** No cloud, accounts or SaaS sync. The web interface is in Spanish. Plain HTTP on the local network (use Tailscale for untrusted networks). PDF and GeoJSON downloads require those files to already exist in the mission; the panel does not generate them. Video playback needs `clean.mp4` or `hud.mp4` in the mission.
+- **Limits in 1.9.0.** The local panel has no accounts; for remote access use the optional **Cometapp Cloud** (see the [Cloud guide](../COMETAPP-CLOUD.md)). The web interface is in Spanish. Plain HTTP on the local network (use Tailscale for untrusted networks). PDF and GeoJSON downloads require those files to already exist in the mission; the panel does not generate them. Video playback needs `clean.mp4` or `hud.mp4` in the mission.
 
 See the [Spanish guide](../PANEL-WEB.md) for the full activation, security and scope details.
 
