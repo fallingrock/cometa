@@ -84,8 +84,9 @@ pub fn discover(app: &mut CometaApp) {
     app.capture_devices.discover(
         DeviceKind::Video,
         app.capture.is_none()
-            && idle
-            && (cfg!(windows) || (showing && app.connect_brand == "betafpv")),
+            && ((idle && (cfg!(windows) || (showing && app.connect_brand == "betafpv")))
+                // Windows: ELRS may already be live when the dongle is plugged in.
+                || (cfg!(windows) && showing)),
     );
 }
 pub fn suggest(app: &CometaApp) -> bool {

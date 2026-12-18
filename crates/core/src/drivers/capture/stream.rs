@@ -48,11 +48,52 @@ pub(super) fn open(
     device: &Format,
     opts: Dictionary<'_>,
     stop: &Arc<AtomicBool>,
+    force_mjpeg: bool,
 ) -> Result<Input, Error> {
-    open_with_probe(url, device, opts, stop, |input| {
+    let started = Instant::now();
+    open_with_probe(url, device, opts, stop, force_mjpeg, |input| {
+        // Con NONBLOCK, find_stream_info reintenta EAGAIN sin dormir. Esperar
+        // aquí el primer paquete con pausas evita quemar un núcleo sin señal.
+        if is_dshow(device) {
+            let waited = wait_first_packet(input, stop, started);
+            if waited < 0 {
+                return waited;
+            }
+        }
         // SAFETY: la entrada ya está abierta y pertenece a este hilo.
         unsafe { ffi::avformat_find_stream_info(input.as_mut_ptr(), std::ptr::null_mut()) }
     })
+}
+
+fn is_dshow(device: &Format) -> bool {
+    device
+        .name()
+        .split(',')
+        .any(|alias| alias.trim().eq_ignore_ascii_case("dshow"))
+}
+
+/// Espera el primer paquete durmiendo 2 ms en EAGAIN. Devuelve 0 o un código
+/// de error negativo (parada o ETIMEDOUT al agotar OPEN_TIMEOUT desde `started`,
+/// el inicio de la apertura: dshow no consulta la interrupción al leer).
+fn wait_first_packet(input: &mut Input, stop: &AtomicBool, started: Instant) -> c_int {
+    loop {
+        if stop.load(Ordering::Acquire) {
+            return Error::Exit.into();
+        }
+        if started.elapsed() >= OPEN_TIMEOUT {
+            return Error::Other {
+                errno: ffmpeg::error::ETIMEDOUT,
+            }
+            .into();
+        }
+        match ffmpeg::Packet::empty().read(input) {
+            Ok(()) => return 0,
+            Err(Error::Other { errno }) if errno == ffmpeg::error::EAGAIN => {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            Err(e) => return e.into(),
+        }
+    }
 }
 
 fn open_with_probe(
@@ -60,6 +101,7 @@ fn open_with_probe(
     device: &Format,
     opts: Dictionary<'_>,
     stop: &Arc<AtomicBool>,
+    force_mjpeg: bool,
     probe: impl FnOnce(&mut Input) -> c_int,
 ) -> Result<Input, Error> {
     if stop.load(Ordering::Acquire) {
@@ -92,14 +134,14 @@ fn open_with_probe(
         }
         (*ctx).flags |= ffi::AVFMT_FLAG_NONBLOCK;
         #[cfg(windows)]
-        if device
-            .name()
-            .split(',')
-            .any(|alias| alias.trim().eq_ignore_ascii_case("dshow"))
-        {
+        if force_mjpeg && is_dshow(device) {
             // DirectShow: ask for compressed MJPEG instead of raw YUYV over USB 2.0.
+            // dshow then rejects every non-MJPEG mode, so the caller retries
+            // without it for raw-only devices.
             (*ctx).video_codec_id = ffi::AVCodecID::AV_CODEC_ID_MJPEG;
         }
+        #[cfg(not(windows))]
+        let _ = force_mjpeg;
         (*ctx).interrupt_callback = ffi::AVIOInterruptCB {
             callback: Some(interrupted),
             opaque: Arc::as_ptr(&control).cast_mut().cast(),
@@ -181,7 +223,7 @@ mod tests {
         let (path, format, opts) = raw_video();
         let stop = Arc::new(AtomicBool::new(false));
         let absent = path.join("absent");
-        assert!(open(absent.to_str().unwrap(), &format, opts, &stop).is_err());
+        assert!(open(absent.to_str().unwrap(), &format, opts, &stop, false).is_err());
         assert_eq!(Arc::strong_count(&stop), 1);
     }
 
@@ -190,7 +232,7 @@ mod tests {
         let (path, format, mut opts) = raw_video();
         opts.set("video_device_id", "uid:synthetic");
         let stop = Arc::new(AtomicBool::new(false));
-        let result = open_with_probe(path.to_str().unwrap(), &format, opts, &stop, |_| {
+        let result = open_with_probe(path.to_str().unwrap(), &format, opts, &stop, false, |_| {
             panic!("rawvideo no admite elegir cámara por UID")
         });
         assert!(matches!(result, Err(Error::OptionNotFound)));
@@ -198,15 +240,48 @@ mod tests {
     }
 
     #[test]
+    fn wait_first_packet_returns_on_data_and_honours_stop() {
+        let (path, format, opts) = raw_video();
+        let stop = Arc::new(AtomicBool::new(false));
+        let mut seen = None;
+        let result = open_with_probe(
+            path.to_str().unwrap(),
+            &format,
+            opts,
+            &stop,
+            false,
+            |input| {
+                seen = Some(wait_first_packet(input, &stop, Instant::now()));
+                0
+            },
+        );
+        assert!(result.is_ok());
+        assert_eq!(seen, Some(0));
+        let mut input = open(path.to_str().unwrap(), &format, raw_video().2, &stop, false).unwrap();
+        stop.store(true, Ordering::Release);
+        assert_eq!(
+            wait_first_packet(&mut input, &stop, Instant::now()),
+            c_int::from(Error::Exit)
+        );
+    }
+
+    #[test]
     fn failed_probe_closes_input_and_releases_callback() {
         let (path, format, opts) = raw_video();
         let stop = Arc::new(AtomicBool::new(false));
         let mut owner = None;
-        let result = open_with_probe(path.to_str().unwrap(), &format, opts, &stop, |input| {
-            // SAFETY: referencia débil al destructor real, sin impedir el cierre.
-            owner = Some(Arc::downgrade(&unsafe { input.destructor() }));
-            Error::InvalidData.into()
-        });
+        let result = open_with_probe(
+            path.to_str().unwrap(),
+            &format,
+            opts,
+            &stop,
+            false,
+            |input| {
+                // SAFETY: referencia débil al destructor real, sin impedir el cierre.
+                owner = Some(Arc::downgrade(&unsafe { input.destructor() }));
+                Error::InvalidData.into()
+            },
+        );
         assert!(matches!(result, Err(Error::InvalidData)));
         assert!(owner.unwrap().upgrade().is_none());
         assert_eq!(Arc::strong_count(&stop), 1);
@@ -217,15 +292,15 @@ mod tests {
         let (path, format, opts) = raw_video();
         let stop = Arc::new(AtomicBool::new(true));
         assert!(matches!(
-            open("bad\0url", &format, Dictionary::new(), &stop),
+            open("bad\0url", &format, Dictionary::new(), &stop, false),
             Err(Error::Exit)
         ));
         stop.store(false, Ordering::Release);
         assert!(matches!(
-            open("bad\0url", &format, Dictionary::new(), &stop),
+            open("bad\0url", &format, Dictionary::new(), &stop, false),
             Err(Error::InvalidData)
         ));
-        let result = open_with_probe(path.to_str().unwrap(), &format, opts, &stop, |_| {
+        let result = open_with_probe(path.to_str().unwrap(), &format, opts, &stop, false, |_| {
             stop.store(true, Ordering::Release);
             0
         });
@@ -237,7 +312,7 @@ mod tests {
     fn synthetic_input_decodes_and_remains_interruptible() {
         let (path, format, opts) = raw_video();
         let stop = Arc::new(AtomicBool::new(false));
-        let mut input = open(path.to_str().unwrap(), &format, opts, &stop).unwrap();
+        let mut input = open(path.to_str().unwrap(), &format, opts, &stop, false).unwrap();
         // SAFETY: el contexto sigue vivo y el callback se consulta dentro de su vida.
         let callback = unsafe {
             let ctx = &*input.as_ptr();

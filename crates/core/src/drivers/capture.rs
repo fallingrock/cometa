@@ -197,17 +197,57 @@ fn effective_phase(
 }
 
 /// Rechaza 4K y 422 (YUYV/UYVY) 1080p sin comprimir antes de publicar el formato.
+/// `allow_raw_hd` (segunda pasada sin MJPEG) admite 1080p sin comprimir: la
+/// capturadora solo ofrece formatos crudos y suele ser USB 3.
 #[cfg_attr(not(feature = "ffmpeg"), allow(dead_code))]
-fn reject_format(width: u32, height: u32, pixel_format: &str) -> Option<String> {
+fn reject_format(
+    width: u32,
+    height: u32,
+    pixel_format: &str,
+    allow_raw_hd: bool,
+) -> Option<String> {
     if width >= 3840 || height >= 2160 {
         return Some(format!("{width}x{height} 4K rechazado"));
     }
-    if matches!(pixel_format, "YUYV422" | "UYVY422") && width >= 1920 && height >= 1080 {
+    if !allow_raw_hd
+        && matches!(pixel_format, "YUYV422" | "UYVY422")
+        && width >= 1920
+        && height >= 1080
+    {
         return Some(format!(
             "{width}x{height} {pixel_format} sin comprimir rechazado (USB 2.0)"
         ));
     }
     None
+}
+
+/// Qué hacer con el id guardado tras un fallo de apertura en Windows.
+#[derive(Debug, PartialEq, Eq)]
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+enum Rebind {
+    Keep,
+    Switch(String),
+    Choose,
+}
+
+/// El id alternativo de DirectShow cambia al cambiar de puerto USB. Si el id
+/// ya no está listado, usa el único dispositivo con la misma descripción; con
+/// varios iguales hay que preguntar. Sin etiqueta conocida o sin candidato
+/// (desenchufado) conserva el id y sigue esperando.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+fn rebind(list: &[(String, String)], id: &str, label: Option<&str>) -> Rebind {
+    if list.iter().any(|(i, l)| i == id || l == id) {
+        return Rebind::Keep;
+    }
+    let Some(label) = label else {
+        return Rebind::Keep;
+    };
+    let mut same = list.iter().filter(|(_, l)| l == label);
+    match (same.next(), same.next()) {
+        (Some((new, _)), None) => Rebind::Switch(new.clone()),
+        (Some(_), Some(_)) => Rebind::Choose,
+        _ => Rebind::Keep,
+    }
 }
 
 /// Hilo que lee la capturadora y publica cada frame en el worker.
@@ -333,16 +373,30 @@ impl CaptureSource {
             state.since = std::time::Instant::now();
             state.last_frame = None;
         }
-        // Bounded wait: if the device driver ignores the interrupt callback,
-        // abandon the thread instead of freezing the UI or holding the device.
+        // Wait briefly so a restart on the same dongle finds DirectShow free, but
+        // never long on the caller (the UI thread): a driver that ignores the
+        // interrupt callback goes to a detached reaper (2 s bound) instead.
         if let Some(h) = self.handle.take() {
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-            while !h.is_finished() && std::time::Instant::now() < deadline {
+            let brief = std::time::Instant::now() + std::time::Duration::from_millis(250);
+            while !h.is_finished() && std::time::Instant::now() < brief {
                 std::thread::sleep(std::time::Duration::from_millis(10));
             }
             if h.is_finished() {
                 let _ = h.join();
+                return;
             }
+            let reaper = std::thread::Builder::new()
+                .name("cometa-capture-reaper".into())
+                .spawn(move || {
+                    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+                    while !h.is_finished() && std::time::Instant::now() < deadline {
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                    }
+                    if h.is_finished() {
+                        let _ = h.join();
+                    }
+                });
+            drop(reaper);
         }
     }
 }
@@ -402,6 +456,14 @@ mod engine {
     ) {
         let fmt = input_format();
         let mut first_attempt = true;
+        #[cfg_attr(not(windows), allow(unused_mut))]
+        let mut device = device;
+        // Friendly name, to find the dongle again if its DirectShow id changes.
+        #[cfg(windows)]
+        let label = dshow_devices()
+            .into_iter()
+            .find(|(id, _)| *id == device)
+            .map(|(_, name)| name);
         while !stop.load(Ordering::Acquire) {
             // Revalidate before every attempt. Never reopen whatever now
             // occupies an old numeric slot (including a screen).
@@ -491,6 +553,20 @@ mod engine {
                 if manual {
                     return;
                 }
+                #[cfg(windows)]
+                match rebind(&dshow_devices(), &device, label.as_deref()) {
+                    Rebind::Keep => {}
+                    Rebind::Switch(id) => {
+                        crate::logbuf::info("capture", "device_id_changed rebound=true");
+                        device = id;
+                    }
+                    Rebind::Choose => {
+                        crate::logbuf::warn("capture", "device_ambiguous needs_choice=true");
+                        crate::sync::lock(&phase).set(CapturePhase::NeedsChoice);
+                        *crate::sync::lock(&last_error) = SELECT_AGAIN.into();
+                        return;
+                    }
+                }
                 for _ in 0..40 {
                     if stop.load(Ordering::Acquire) {
                         return;
@@ -524,6 +600,14 @@ mod engine {
             ));
         };
         let mut last = String::new();
+        let mut first = String::new();
+        // Windows asks for MJPEG first (raw YUYV is too heavy over USB 2.0). dshow
+        // then refuses raw-only devices, so a second pass leaves the codec free.
+        let passes: &[bool] = if cfg!(windows) {
+            &[true, false]
+        } else {
+            &[true]
+        };
         // macOS AVFoundation exposes uncompressed YUYV first unless NV12 is
         // requested. Try NV12 first and fall back to the device default, never
         // hardcoding a chip table.
@@ -532,82 +616,123 @@ mod engine {
         } else {
             &[None]
         };
-        for mode in modes() {
-            for pixel in formats {
-                if stop.load(Ordering::SeqCst) {
-                    return Err("captura detenida".into());
-                }
-                let mut opts = ffmpeg::Dictionary::new();
-                if let Some(id) = uid {
-                    opts.set("video_device_id", id);
-                }
-                if let Some(pixel) = pixel {
-                    opts.set("pixel_format", pixel);
-                }
-                let profile = match (mode, pixel) {
-                    (Some((w, h, fps)), Some(pixel)) => {
-                        opts.set("framerate", fps);
-                        opts.set("video_size", &format!("{w}x{h}"));
-                        format!("{w}x{h}@{fps} {pixel}")
+        for &force_mjpeg in passes {
+            if !force_mjpeg {
+                crate::logbuf::info("capture", "retry_without_forced_mjpeg");
+            }
+            for mode in modes() {
+                for pixel in formats {
+                    if stop.load(Ordering::SeqCst) {
+                        return Err("captura detenida".into());
                     }
-                    (Some((w, h, fps)), None) => {
-                        opts.set("framerate", fps);
-                        opts.set("video_size", &format!("{w}x{h}"));
-                        format!("{w}x{h}@{fps}")
+                    let mut opts = ffmpeg::Dictionary::new();
+                    if let Some(id) = uid {
+                        opts.set("video_device_id", id);
                     }
-                    (None, Some(pixel)) => format!("auto {pixel}"),
-                    (None, None) => "auto".into(),
-                };
-                opts.set("probesize", "32");
-                opts.set("analyzeduration", "0");
-                #[cfg(windows)]
-                opts.set("rtbufsize", "2097152");
-                match stream::open(url, &device, opts, stop) {
-                    Ok(ictx) => {
-                        let Some(stream) = ictx.streams().best(ffmpeg::media::Type::Video) else {
-                            last = format!("{profile}: sin pista de vídeo");
-                            continue;
-                        };
-                        let index = stream.index();
-                        let params = stream.parameters();
-                        match ffmpeg::codec::context::Context::from_parameters(params)
-                            .and_then(|c| c.decoder().video())
-                        {
-                            Ok(dec) => {
-                                let (w, h, pixel) = (dec.width(), dec.height(), dec.format());
-                                let pixel_name = match pixel {
-                                    ffmpeg::format::Pixel::YUYV422 => "YUYV422",
-                                    ffmpeg::format::Pixel::UYVY422 => "UYVY422",
-                                    _ => "",
-                                };
-                                if let Some(reason) = reject_format(w, h, pixel_name) {
-                                    last = format!("{profile}: {reason}");
-                                    continue;
-                                }
-                                let negotiated = format!("{profile} → {w}x{h} {pixel:?}");
-                                return Ok((ictx, index, dec, negotiated));
-                            }
-                            Err(e) => last = format!("{profile}: decoder {e:?}"),
+                    if let Some(pixel) = pixel {
+                        opts.set("pixel_format", pixel);
+                    }
+                    let profile = match (mode, pixel) {
+                        (Some((w, h, fps)), Some(pixel)) => {
+                            opts.set("framerate", fps);
+                            opts.set("video_size", &format!("{w}x{h}"));
+                            format!("{w}x{h}@{fps} {pixel}")
                         }
+                        (Some((w, h, fps)), None) => {
+                            opts.set("framerate", fps);
+                            opts.set("video_size", &format!("{w}x{h}"));
+                            format!("{w}x{h}@{fps}")
+                        }
+                        (None, Some(pixel)) => format!("auto {pixel}"),
+                        (None, None) => "auto".into(),
+                    };
+                    opts.set("probesize", "32");
+                    opts.set("analyzeduration", "0");
+                    #[cfg(windows)]
+                    opts.set(
+                        "rtbufsize",
+                        if force_mjpeg { "2097152" } else { "16777216" },
+                    );
+                    match stream::open(url, &device, opts, stop, force_mjpeg) {
+                        Ok(ictx) => {
+                            let Some(stream) = ictx.streams().best(ffmpeg::media::Type::Video)
+                            else {
+                                last = format!("{profile}: sin pista de vídeo");
+                                continue;
+                            };
+                            let index = stream.index();
+                            let params = stream.parameters();
+                            match ffmpeg::codec::context::Context::from_parameters(params)
+                                .and_then(|c| c.decoder().video())
+                            {
+                                Ok(dec) => {
+                                    let (w, h, pixel) = (dec.width(), dec.height(), dec.format());
+                                    let pixel_name = match pixel {
+                                        ffmpeg::format::Pixel::YUYV422 => "YUYV422",
+                                        ffmpeg::format::Pixel::UYVY422 => "UYVY422",
+                                        _ => "",
+                                    };
+                                    if let Some(reason) =
+                                        reject_format(w, h, pixel_name, !force_mjpeg)
+                                    {
+                                        last = format!("{profile}: {reason}");
+                                        continue;
+                                    }
+                                    let negotiated = format!("{profile} → {w}x{h} {pixel:?}");
+                                    return Ok((ictx, index, dec, negotiated));
+                                }
+                                Err(e) => last = format!("{profile}: decoder {}", describe(e)),
+                            }
+                        }
+                        Err(ffmpeg::Error::Other { errno })
+                            if errno == ffmpeg::error::ETIMEDOUT =>
+                        {
+                            // The first ETIMEDOUT ends the open. `stream` already
+                            // interrupts one attempt at 3 s, and AVFoundation
+                            // enumeration costs about 1 s, so another profile would
+                            // pass the 4 s no-signal budget. A different error still
+                            // tries the next profile.
+                            //
+                            // Not verified on hardware: only the ignored MS2109 test
+                            // can show that a capture card with no signal returns
+                            // this timeout inside that budget.
+                            return Err("sin señal: apertura interrumpida".into());
+                        }
+                        Err(ffmpeg::Error::Exit) => return Err("captura detenida".into()),
+                        Err(e) => last = format!("{profile}: {}", describe(e)),
                     }
-                    Err(ffmpeg::Error::Other { errno }) if errno == ffmpeg::error::ETIMEDOUT => {
-                        // The first ETIMEDOUT ends the open. `stream` already
-                        // interrupts one attempt at 3 s, and AVFoundation
-                        // enumeration costs about 1 s, so another profile would
-                        // pass the 4 s no-signal budget. A different error still
-                        // tries the next profile.
-                        //
-                        // Not verified on hardware: only the ignored MS2109 test
-                        // can show that a capture card with no signal returns
-                        // this timeout inside that budget.
-                        return Err("sin señal: apertura interrumpida".into());
-                    }
-                    Err(ffmpeg::Error::Exit) => return Err("captura detenida".into()),
-                    Err(e) => last = format!("{profile}: {e:?}"),
                 }
             }
+            if first.is_empty() {
+                first = last.clone();
+            }
         }
-        Err(format!("{fmt} · {last}"))
+        if first == last {
+            Err(format!("{fmt} · {last}"))
+        } else {
+            Err(format!("{fmt} · {first} / {last}"))
+        }
+    }
+
+    /// Texto legible de un fallo de apertura (sin volcado Debug de ffmpeg).
+    fn describe(e: ffmpeg::Error) -> String {
+        use ffmpeg::error::{EACCES, EBUSY, EIO, ENOENT, ETIMEDOUT};
+        match e {
+            ffmpeg::Error::Other { errno } if errno == EIO && cfg!(windows) => {
+                // dshow also answers EIO when another app holds the device.
+                "no se pudo abrir (¿en uso por otra app o bloqueada por la privacidad de la cámara de Windows?)".into()
+            }
+            ffmpeg::Error::Other { errno } if errno == EIO => "no se pudo abrir".into(),
+            ffmpeg::Error::Other { errno } if errno == EBUSY => {
+                "capturadora en uso por otra aplicación".into()
+            }
+            ffmpeg::Error::Other { errno } if errno == EACCES => {
+                "acceso denegado a la capturadora".into()
+            }
+            ffmpeg::Error::Other { errno } if errno == ENOENT => "capturadora no encontrada".into(),
+            ffmpeg::Error::Other { errno } if errno == ETIMEDOUT => "sin respuesta".into(),
+            other => other.to_string(),
+        }
     }
 
     /// Formato de dispositivo de vídeo por nombre (dshow, v4l2, avfoundation).
@@ -839,7 +964,7 @@ mod tests {
     }
 
     #[test]
-    fn stop_returns_within_two_seconds_when_driver_ignores_cancel() {
+    fn stop_does_not_block_the_caller_when_driver_ignores_cancel() {
         let worker = Arc::new(VideoWorker::new(|_| unreachable!(), 1));
         let stop = Arc::new(AtomicBool::new(false));
         let handle = {
@@ -863,10 +988,10 @@ mod tests {
         let start = std::time::Instant::now();
         source.stop();
         let elapsed = start.elapsed();
+        // stop() waits up to 250 ms for a clean release, never the 2.5 s stall.
         assert!(
-            elapsed >= std::time::Duration::from_millis(1900)
-                && elapsed <= std::time::Duration::from_millis(2300),
-            "stop() debe esperar como máximo ~2 s y abandonar: {elapsed:?}"
+            elapsed <= std::time::Duration::from_millis(800),
+            "stop() no debe bloquear al llamador: {elapsed:?}"
         );
     }
 
@@ -1069,10 +1194,10 @@ mod tests {
 
     #[test]
     fn rejects_4k_and_uncompressed_1080p_yuyv() {
-        assert!(reject_format(3840, 2160, "").is_some());
-        assert!(reject_format(4096, 2160, "").is_some());
-        let yuyv = reject_format(1920, 1080, "YUYV422").unwrap();
-        let uyvy = reject_format(1920, 1080, "UYVY422").unwrap();
+        assert!(reject_format(3840, 2160, "", false).is_some());
+        assert!(reject_format(4096, 2160, "", false).is_some());
+        let yuyv = reject_format(1920, 1080, "YUYV422", false).unwrap();
+        let uyvy = reject_format(1920, 1080, "UYVY422", false).unwrap();
         assert!(
             yuyv.contains("YUYV422") && !yuyv.contains("UYVY422"),
             "{yuyv}"
@@ -1081,7 +1206,27 @@ mod tests {
             uyvy.contains("UYVY422") && !uyvy.contains("YUYV422"),
             "{uyvy}"
         );
-        assert!(reject_format(1920, 1080, "").is_none());
-        assert!(reject_format(1280, 720, "YUYV422").is_none());
+        assert!(reject_format(1920, 1080, "", false).is_none());
+        assert!(reject_format(1280, 720, "YUYV422", false).is_none());
+        // Raw-only fallback pass: 1080p raw is allowed, 4K never.
+        assert!(reject_format(1920, 1080, "YUYV422", true).is_none());
+        assert!(reject_format(3840, 2160, "", true).is_some());
+    }
+
+    #[test]
+    fn rebind_follows_the_dongle_to_another_port() {
+        let dev = |i: &str, l: &str| (i.to_string(), l.to_string());
+        let list = [dev("new", "USB Video"), dev("cam", "Integrated Camera")];
+        assert_eq!(rebind(&list, "new", Some("USB Video")), Rebind::Keep);
+        assert_eq!(
+            rebind(&list, "old", Some("USB Video")),
+            Rebind::Switch("new".into())
+        );
+        // Unknown label (manual name) or unplugged: keep waiting.
+        assert_eq!(rebind(&list, "old", None), Rebind::Keep);
+        assert_eq!(rebind(&[], "old", Some("USB Video")), Rebind::Keep);
+        assert_eq!(rebind(&list, "old", Some("Other")), Rebind::Keep);
+        let twins = [dev("a", "USB Video"), dev("b", "USB Video")];
+        assert_eq!(rebind(&twins, "old", Some("USB Video")), Rebind::Choose);
     }
 }
