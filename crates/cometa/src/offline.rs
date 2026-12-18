@@ -375,7 +375,7 @@ impl Offline {
             progress(ui, &self.transfer);
         } else if let Some(plan) = &self.plan {
             let free = plan.available(dir);
-            let enough = free.is_none_or(|n| n >= plan.space());
+            let enough = free.is_none_or(|n| n >= plan.space_in(dir));
             let title = if self.packs.iter().any(|p| p.selection == plan.selection) {
                 "Actualizar"
             } else {
@@ -414,7 +414,7 @@ impl Offline {
                         t("En disco"),
                         mb(plan.stored),
                         t("Espacio necesario"),
-                        mb(plan.space()),
+                        mb(plan.space_in(dir)),
                         t("Libre"),
                         free.map(mb).unwrap_or_else(|| "—".into())
                     ),

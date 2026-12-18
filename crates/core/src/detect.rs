@@ -630,6 +630,9 @@ impl OnnxDetector {
         if !self.path.is_file() {
             return Err(format!("modelo no encontrado: {}", self.path.display()));
         }
+        // Release the previous session before compiling and warming the new
+        // one: two live DirectML sessions can exhaust the iGPU driver.
+        *crate::sync::lock(&self.sess) = None;
         // ONNX Runtime por carga dinámica: la DLL va junto al .exe (o ORT_DYLIB_PATH).
         let env = ort_env()?;
         let warmup = |dml: bool| -> Result<ort::session::Session, String> {
@@ -1240,6 +1243,10 @@ impl DetectionWorker {
         let mut ran = false;
         for det in modelos.iter() {
             if !det.reason().is_empty() {
+                continue;
+            }
+            // Idempotent when healthy; reopens the session after a failed Run.
+            if !det.load() {
                 continue;
             }
             match det.detect(&data, w, h, conf) {

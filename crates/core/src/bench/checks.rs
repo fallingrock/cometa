@@ -1026,13 +1026,24 @@ fn b18(r: &Reading) -> Check {
             "",
         );
     }
+    let total = r.motors.as_ref().map_or(0, |m| m.len());
     let ok = r.motors.as_ref().map_or(0, |m| {
         m.iter().filter(|m| m.invalid_centi_pct < 10_000).count()
     });
-    let valor = format!("{ok}/4 ESC");
+    let valor = if total == 0 {
+        "—".to_string()
+    } else {
+        format!("{ok}/{total} ESC")
+    };
     let age = r.flag_age("DSHOT_TELEM");
     let (estado, text) = if age <= 0.0 {
-        (Estado::Pass, "Los ESC contestan.")
+        if total == 0 {
+            (Estado::Na, "Sin telemetría de motores.")
+        } else if ok == total {
+            (Estado::Pass, "Los ESC contestan.")
+        } else {
+            (Estado::Warn, "No responden todos los ESC.")
+        }
     } else {
         flag_verdict("DSHOT_TELEM", r)
     };
@@ -1318,6 +1329,11 @@ mod tests {
         assert_eq!(by_id(&c, "B17").estado, Estado::Pass);
         assert_eq!(by_id(&c, "B18").estado, Estado::Pass);
         assert_eq!(by_id(&c, "B18").valor, "4/4 ESC");
+        // Three answering ESCs cannot be a pass even when DSHOT_TELEM is quiet.
+        let mut partial = reading(&Scenario::with_battery());
+        partial.motors.as_mut().unwrap()[3].invalid_centi_pct = 10_000;
+        assert_eq!(b18(&partial).estado, Estado::Warn);
+        assert_eq!(b18(&partial).valor, "3/4 ESC");
         // Batería puesta y DSHOT_TELEM que no se va: aviso a los 5 s, fallo a los 15 s.
         r.status.as_mut().unwrap().arming_flags |= 1 << 20;
         r.age_flags(6.0);

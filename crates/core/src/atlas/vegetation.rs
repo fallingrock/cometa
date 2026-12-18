@@ -92,6 +92,12 @@ pub fn analyze(sheet: Sheet, root: &Path) -> Result<VegetationMap, String> {
     if !is_imagery(&sheet) {
         return Err("Selecciona una ortofoto".into());
     }
+    if !super::valid_width(sheet.width)
+        || !sheet.span.is_finite()
+        || !(100.0..=2_000_000.0).contains(&sheet.span)
+    {
+        return Err("Hoja de ortofoto no válida".into());
+    }
     let mut rgb = sheet.cached(root)?;
     let resolution = sheet.resolution_m_per_px();
     let cover = measure(&mut rgb, resolution);
@@ -105,16 +111,23 @@ pub fn analyze(sheet: Sheet, root: &Path) -> Result<VegetationMap, String> {
     tmp.into_temp_path()
         .persist(&png)
         .map_err(|e| e.to_string())?;
-    super::write_world_sidecars(&png, &sheet)?;
+    if let Err(e) = super::write_world_sidecars(&png, &sheet) {
+        let _ = std::fs::remove_file(&png);
+        return Err(e);
+    }
     let metadata = serde_json::json!({
         "method":"ExG","version":1,"formula":"mean(2G-R-B)","threshold_gt":THRESHOLD,
         "sample_step_px":STRIDE,"cell_size_px":CELL,"unit":"grid cells","cover":cover,
         "review_status":"unreviewed","tree_count":null,"model":null,
         "source":sheet.layer.credit(),"crs":"EPSG:3857","downloaded_at_unix_s":sheet.downloaded_at,
-        "approximate_resolution_m_per_px":resolution,"image_width_px":sheet.width,
+        "approximate_resolution_m_per_px":resolution,"image_width_px":rgb.width(),
     });
-    crate::cred::atomic_write_text(&png.with_extension("json"), &metadata.to_string())
-        .map_err(|e| e.to_string())?;
+    if let Err(e) =
+        crate::cred::atomic_write_text(&png.with_extension("json"), &metadata.to_string())
+    {
+        let _ = std::fs::remove_file(&png);
+        return Err(e.to_string());
+    }
     Ok(VegetationMap {
         sheet,
         cover,

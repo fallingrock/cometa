@@ -344,6 +344,9 @@ impl Archive {
                         }
                     }
                 }
+                Ok(res) if res.status().as_u16() == 408 || res.status().as_u16() == 429 => {
+                    // Transient throttling: fall through and retry the range.
+                }
                 Ok(res) if !res.status().is_server_error() => return Err(INVALID.into()),
                 _ => {}
             }
@@ -387,6 +390,14 @@ impl Plan {
     }
     pub fn space(&self) -> u64 {
         self.bytes + self.stored + 4_000_000
+    }
+    /// Peak space needed in `dir`: on an update the previous pack stays on
+    /// disk alongside the scratch download until the new pack replaces it.
+    pub fn space_in(&self, dir: &Path) -> u64 {
+        let previous = std::fs::metadata(dir.join(self.selection.filename()))
+            .map(|m| m.len())
+            .unwrap_or(0);
+        self.space() + previous
     }
     pub fn available(&self, dir: &Path) -> Option<u64> {
         dir.ancestors().find_map(|p| fs2::available_space(p).ok())
@@ -500,7 +511,7 @@ impl Plan {
     pub async fn download(&self, dir: &Path, progress: &Transfer) -> Result<Pack> {
         progress.check()?;
         std::fs::create_dir_all(dir).map_err(error)?;
-        if self.available(dir).is_some_and(|n| n < self.space()) {
+        if self.available(dir).is_some_and(|n| n < self.space_in(dir)) {
             return Err("Espacio insuficiente".into());
         }
         progress.total.store(self.bytes, Relaxed);
