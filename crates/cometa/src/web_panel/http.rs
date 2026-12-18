@@ -15,18 +15,36 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+const MAX_CONNECTIONS: usize = 64;
+const REQUEST_DEADLINE: Duration = Duration::from_secs(8);
+
+struct ConnGuard(Arc<AtomicUsize>);
+impl Drop for ConnGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 pub(crate) fn serve(listener: TcpListener, shared: Arc<Mutex<State>>, stop: Arc<AtomicBool>) {
+    let active = Arc::new(AtomicUsize::new(0));
     while !stop.load(Ordering::SeqCst) {
         match listener.accept() {
             Ok((stream, peer)) => {
+                if active.load(Ordering::SeqCst) >= MAX_CONNECTIONS {
+                    drop(stream);
+                    continue;
+                }
+                active.fetch_add(1, Ordering::SeqCst);
+                let guard = ConnGuard(Arc::clone(&active));
                 let shared = Arc::clone(&shared);
                 let _ = std::thread::Builder::new()
                     .name("cometa-web-conn".into())
                     .spawn(move || {
+                        let _guard = guard;
                         let _ = handle(stream, peer, shared);
                     });
             }
@@ -50,13 +68,14 @@ fn read_request(stream: &mut TcpStream) -> Result<Request, ()> {
     stream
         .set_read_timeout(Some(Duration::from_secs(4)))
         .map_err(|_| ())?;
+    let started = Instant::now();
     let mut buf = Vec::new();
     let mut chunk = [0u8; 4096];
     let head_end = loop {
         if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
             break pos + 4;
         }
-        if buf.len() >= MAX_HEADER_BYTES {
+        if buf.len() >= MAX_HEADER_BYTES || started.elapsed() > REQUEST_DEADLINE {
             return Err(());
         }
         let n = stream.read(&mut chunk).map_err(|_| ())?;
@@ -95,6 +114,9 @@ fn read_request(stream: &mut TcpStream) -> Result<Request, ()> {
     }
     let mut body = buf[head_end..].to_vec();
     while body.len() < length {
+        if started.elapsed() > REQUEST_DEADLINE {
+            return Err(());
+        }
         let n = stream.read(&mut chunk).map_err(|_| ())?;
         if n == 0 {
             break;
@@ -124,6 +146,7 @@ fn handle(
     peer: SocketAddr,
     shared: Arc<Mutex<State>>,
 ) -> std::io::Result<()> {
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(4)));
     let req = match read_request(&mut stream) {
         Ok(req) => req,
         Err(()) => {
@@ -136,6 +159,16 @@ fn handle(
         .ok()
         .map(|s| s.scope)
         .unwrap_or(WebPanelScope::Local);
+    // Local loopback trust must not be reachable through DNS rebinding: the
+    // browser would keep the loopback peer but send the attacker's Host.
+    if scope == WebPanelScope::Local && !host_is_local(&req.headers) {
+        let _ = send_text(&mut stream, 403, "Forbidden host");
+        return Ok(());
+    }
+    if req.method == "POST" && cross_origin(&req) {
+        let _ = send_text(&mut stream, 403, "Cross-origin request refused");
+        return Ok(());
+    }
     if req.path.starts_with("/api/") {
         return api(&mut stream, &req, peer, &shared, scope);
     }
@@ -417,7 +450,7 @@ fn pair(
     let name = sanitize_device_name(body.get("name").and_then(|v| v.as_str()).unwrap_or(&agent));
     let now = Instant::now();
     let key = peer.ip().to_string();
-    let (token, id, path, devices) = {
+    let (token, id) = {
         let Ok(mut state) = shared.lock() else {
             return send_json(stream, 500, &json!({"error": "busy"}));
         };
@@ -448,11 +481,9 @@ fn pair(
             last_seen: now_s,
             expires: now_s + SESSION_DAYS * 86400,
         });
-        let devices = state.devices.clone();
-        let path = state.devices_path.clone();
-        (token, id, path, devices)
+        save_devices(&state.devices_path, &state.devices);
+        (token, id)
     };
-    save_devices(&path, &devices);
     cometa_core::logbuf::info("web", "pair_ok");
     let cookie = format!(
         "Set-Cookie: {SESSION_COOKIE}={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age={}\r\n",
@@ -487,6 +518,36 @@ fn logout(
     send_json_extra(stream, 200, &json!({"ok": true}), &clear)
 }
 
+fn host_is_local(headers: &HashMap<String, String>) -> bool {
+    let Some(host) = headers.get("host") else {
+        return false;
+    };
+    let host = host.trim().to_ascii_lowercase();
+    let name = if let Some(rest) = host.strip_prefix('[') {
+        rest.split(']')
+            .next()
+            .map(|h| format!("[{h}]"))
+            .unwrap_or_default()
+    } else {
+        host.split(':').next().unwrap_or("").to_string()
+    };
+    matches!(name.as_str(), "localhost" | "127.0.0.1" | "[::1]")
+}
+
+fn cross_origin(req: &Request) -> bool {
+    let Some(origin) = req.headers.get("origin") else {
+        return false;
+    };
+    let Some((_, authority)) = origin.split_once("://") else {
+        return true;
+    };
+    let authority = authority.trim_end_matches('/').to_ascii_lowercase();
+    req.headers
+        .get("host")
+        .map(|h| h.trim().to_ascii_lowercase())
+        != Some(authority)
+}
+
 fn is_authorized(
     shared: &Arc<Mutex<State>>,
     peer: SocketAddr,
@@ -496,7 +557,7 @@ fn is_authorized(
     let Ok(mut state) = shared.lock() else {
         return false;
     };
-    if state.scope == WebPanelScope::Local && peer.ip().is_loopback() {
+    if state.scope == WebPanelScope::Local && peer.ip().is_loopback() && host_is_local(headers) {
         return true;
     }
     let Some(token) = cookie_token(headers) else {
@@ -899,6 +960,51 @@ mod tests {
             "GET /api/nope HTTP/1.1\r\nHost: x\r\nCookie: {cookie}\r\nConnection: close\r\n\r\n"
         ));
         assert!(after.starts_with("HTTP/1.1 401"), "{after}");
+        stop.store(true, Ordering::SeqCst);
+        thread.join().unwrap();
+    }
+
+    #[test]
+    fn local_scope_rejects_foreign_host_and_cross_origin_posts() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let scratch = tempfile::tempdir().unwrap();
+        let shared = Arc::new(Mutex::new(State {
+            scope: WebPanelScope::Local,
+            code: "482913".into(),
+            devices: Vec::new(),
+            attempts: HashMap::new(),
+            devices_path: scratch.path().join("panel_devices.json"),
+            live: Default::default(),
+        }));
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_thread = Arc::clone(&stop);
+        let thread = std::thread::spawn(move || serve(listener, shared, stop_thread));
+        let raw = |text: &str| {
+            let mut stream = TcpStream::connect(addr).unwrap();
+            stream.write_all(text.as_bytes()).unwrap();
+            let mut out = String::new();
+            stream.read_to_string(&mut out).unwrap();
+            out
+        };
+        let ok =
+            raw("GET /api/session HTTP/1.1\r\nHost: 127.0.0.1:8080\r\nConnection: close\r\n\r\n");
+        assert!(
+            ok.starts_with("HTTP/1.1 200") && ok.contains("\"authenticated\":true"),
+            "{ok}"
+        );
+        let rebound =
+            raw("GET /api/session HTTP/1.1\r\nHost: evil.example\r\nConnection: close\r\n\r\n");
+        assert!(rebound.starts_with("HTTP/1.1 403"), "{rebound}");
+        let evil_post = raw(
+            "POST /api/pair HTTP/1.1\r\nHost: localhost\r\nOrigin: http://evil.example\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+        );
+        assert!(evil_post.starts_with("HTTP/1.1 403"), "{evil_post}");
+        let same_origin = raw(
+            "POST /api/pair HTTP/1.1\r\nHost: localhost\r\nOrigin: http://localhost\r\nContent-Length: 17\r\nConnection: close\r\n\r\n{\"code\":\"000000\"}",
+        );
+        assert!(same_origin.starts_with("HTTP/1.1 403"), "{same_origin}");
         stop.store(true, Ordering::SeqCst);
         thread.join().unwrap();
     }

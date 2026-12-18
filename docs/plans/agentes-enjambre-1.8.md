@@ -44,14 +44,18 @@ Antes de publicar la 1.8.0 se lanzaron 4 rondas más (20 agentes, mismo modelo):
 | P5 | Revisión fixes detect/bench/vegetation/packs · Tests core+cometa · Packs/offline/mosaic · Detect worker tras cambio · Forest georef/report | 5/5; corregidos b18 (ESC parciales/`None`), recarga de sesión ONNX con liberación previa, validación de hoja y limpieza en vegetación, `space_in` + reintento 408/429 en packs, CRS proyectado y world file exacto en forest |
 | P6 | Verificación final workspace · Revisión fixes P5 · Release scripts · Git limpio · Build release + selftest | 5/5; 1272 ok, Cometa 1.8.0, OK LOCAL; WKT2 y `Na` de b18 afinados en `cca6f52` |
 | P7 | Revisión fixes medios · Verificación workspace · Detect retry/worker · Offline packs UI · Mosaic/dem caché | 5/5; corregidos: `SafeDetector::retry_due`, ciclo sin error durante backoff, worker que sobrevive a fallos con pausa de 5 s, `retry_at` en `run_failed`, refresco de packs por instancia con bus y limpieza de frame/fallo, `is_cached` valida mapa+hoja, tope de corredor y `error_for_status` en DEM |
+| P8 | Revisión commits P7 · Tests+build final · Detect loop · Offline/atlas_ui bus · Caza de bugs nuevos (plan/atlas/position) | 5/5; corregidos: bucle caliente de recarga, validación de caché por cabecera, `valid_key`/finite en planes, `min_span/max_span` de capas en atlas y mosaico, `NO_DATA` en reposo GNSS, aviso de fallo en `run_failed`, doble bus del minimapa; 1274 ok (`d6d8887`) |
+| P9 | Revisión commits P8 · Web panel security · Flight/recording/player · Update/emit/voice · Docs y release readiness | 5/5; corregidos: Host/Origin en panel local, `save_devices` bajo lock, límite de conexiones y deadline, redacción UTF-8 y anidada en `emit`, clave mínima 4, radianes con longitud y home (0,0) en `flight`, corredor diagonal + PNG/JPEG completos en mosaico, anchor de docs y versión del panel |
 
 ## Registro horario (CET, 2026-12-18)
 
 - P1–P4: 02:14 → 02:29 (`d4b0ce0` y anteriores)
 - P5: 02:29 → 02:35 (`8032a90`, `209f5fc`, `c2307ff`)
 - P6: 02:37 → 02:39 (`cca6f52`)
-- P7: 02:39 → 02:46 (arreglo de medios y ronda P7; commit siguiente)
-- El bucle sigue abierto (P8…) hasta acumular las 2 h pedidas antes de publicar; cada ronda nueva añade su fila y su marca horaria.
+- P7: 02:39 → 02:46 (arreglo de medios y ronda P7; commits `a13920b`, `d0b3d57`)
+- P8: 02:46 → 02:50 (arreglo de medios P8 y ronda P8; commit `d6d8887`)
+- P9: 02:50 → 02:56 (arreglo de medios y ronda P9; commit siguiente)
+- El bucle sigue abierto (P10…) hasta acumular las 2 h pedidas antes de publicar; cada ronda nueva añade su fila y su marca horaria.
 
 Evidencia adicional de la ronda: compilación release (`target/release/cometa`, 39,8 MB), `--version` = Cometa 1.8.0, `--selftest` = OK LOCAL, `--demo` con captura (3,9 MB), y prueba de extremo a extremo contra el **binario release real** con el panel activado en `settings.json` (puerto 18090, carpeta sintética con misión JSON, `oaks.csv`, foto y avistamiento): Historial con 2 misiones, mapa con recorrido, `/api/live` en modo demo, `/api/media` con foto y avistamiento, galería con imágenes cargadas, ficha con coordenadas y vuelo con fila MP4 pendiente; 0 errores de consola. Dos fixes JS y uno de `forest::health` commiteados (`812c571`, `a6a003f`).
 

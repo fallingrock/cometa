@@ -877,9 +877,12 @@ pub fn decode_osd(payload: &[u8]) -> Option<Osd> {
     let cs = rd_u32(payload, 32);
     let mut lon = rd_f64(payload, 0);
     let mut lat = rd_f64(payload, 8);
-    if lat.abs() <= 1.6 {
+    if lat.abs() <= std::f64::consts::FRAC_PI_2 && lon.abs() <= std::f64::consts::PI {
         lat = lat.to_degrees();
         lon = lon.to_degrees();
+    }
+    if !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) {
+        return None;
     }
     let mut osd = Osd {
         lat,
@@ -986,7 +989,7 @@ pub fn decode_home_point(payload: &[u8]) -> Option<HomePoint> {
     }
     let mut lon = rd_f64(payload, 0);
     let mut lat = rd_f64(payload, 8);
-    if lat.abs() <= 1.6 {
+    if lat.abs() <= std::f64::consts::FRAC_PI_2 && lon.abs() <= std::f64::consts::PI {
         lat = lat.to_degrees();
         lon = lon.to_degrees();
     }
@@ -994,11 +997,15 @@ pub fn decode_home_point(payload: &[u8]) -> Option<HomePoint> {
         return None;
     }
     let state = rd_u16(payload, 20);
+    let homepoint_set = state & 0x01 != 0;
+    if lat == 0.0 && lon == 0.0 && !homepoint_set {
+        return None;
+    }
     Some(HomePoint {
         lat,
         lon,
         alt: rd_f32(payload, 16),
-        homepoint_set: state & 0x01 != 0,
+        homepoint_set,
         has_go_home: state & 0x80 != 0,
         go_home_height: rd_u16(payload, 22),
     })
@@ -1253,6 +1260,16 @@ mod tests {
         assert_eq!(osd.sats, 14);
         assert!((osd.lat - 40.4168).abs() < 0.01);
         assert!(decode_osd(&p[..38]).is_none());
+        // Near the equator latitude alone is ambiguous; longitude disambiguates.
+        let mut deg = vec![0u8; 39];
+        deg[0..8].copy_from_slice(&100.0f64.to_le_bytes()); // lon degrees
+        deg[8..16].copy_from_slice(&0.5f64.to_le_bytes()); // lat degrees
+        let osd = decode_osd(&deg).unwrap();
+        assert!((osd.lat - 0.5).abs() < 1e-9 && (osd.lon - 100.0).abs() < 1e-9);
+        // Out-of-range coordinates reject the frame instead of publishing nonsense.
+        let mut bad = vec![0u8; 39];
+        bad[0..8].copy_from_slice(&300.0f64.to_le_bytes());
+        assert!(decode_osd(&bad).is_none());
     }
 
     #[test]
@@ -1276,6 +1293,11 @@ mod tests {
         p[0..8].copy_from_slice(&800000.0f64.to_le_bytes());
         p[8..16].copy_from_slice(&800000.0f64.to_le_bytes());
         assert!(decode_home_point(&p).is_none());
+        // Empty (0, 0) is not a home point unless the aircraft flags it set.
+        let mut empty = vec![0u8; 24];
+        assert!(decode_home_point(&empty).is_none());
+        empty[20..22].copy_from_slice(&0x0001u16.to_le_bytes());
+        assert!(decode_home_point(&empty).is_some());
         p[0..8].copy_from_slice(&(-3.7040f64).to_le_bytes());
         p[8..16].copy_from_slice(&40.4172f64.to_le_bytes());
         p[20..22].copy_from_slice(&0x0081u16.to_le_bytes());

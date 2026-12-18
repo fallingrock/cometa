@@ -57,7 +57,7 @@ Es manté tot el de la 1.7.1: estat sobre el vídeo, registre que pots enviar, b
 
 **Zones UAS d'ENAIRE i ubicació · des de la 1.5.0** · A **F7 → Zones UAS**, mostra la memòria cau de les capes geogràfiques d'ENAIRE i comprova la teva posició. La comprovació és orientativa: el Cometa no és el visor oficial. Els dos mapes afegeixen **La meva ubicació**, que prefereix el receptor GNSS, després la ubicació de Windows i finalment un respatller aproximat per IP. **Maj+E** continua sent un assaig fictici i no obre cap sòcol. Una publicació consentida, documentada a part, es queda a `127.0.0.1`. [Prova l’assaig](docs/grafito-salida.md).
 
-**Panel web local · des de la 1.7.1 · galeria des de la 1.8.0** · A **F7 → Sistema → Panel web local**, activa el panell i obre’l al navegador. Està apagat per defecte i és només lectura; la 1.8.0 afegeix galeria de vídeos, fotos i albiraments, comparador de vols i cabina en vivo; per al mòbil tria **Red local** o **Tailscale** i emparella amb el QR. [Guia del panell web](docs/PANEL-WEB.md).
+**Panel web local · des de la 1.7.0 · galeria des de la 1.8.0** · A **F7 → Sistema → Panel web local**, activa el panell i obre’l al navegador. Està apagat per defecte i és només lectura; la 1.8.0 afegeix galeria de vídeos, fotos i albiraments, comparador de vols i cabina en vivo; per al mòbil tria **Red local** o **Tailscale** i emparella amb el QR. [Guia del panell web](docs/PANEL-WEB.md).
 
 ## Com es llegeix el registre de vol
 

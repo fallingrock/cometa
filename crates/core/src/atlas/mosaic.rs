@@ -13,6 +13,8 @@ pub const MAX_CORRIDOR_CELLS: usize = 36;
 pub const MAX_AREA_CELLS: usize = 256;
 /// Rough bytes per pixel used only to estimate a plan before downloading.
 const BYTES_PER_PX: (f64, f64) = (0.20, 0.80); // (JPEG, PNG)
+/// Upper bound on the bbox cells a corridor search may walk before giving up.
+const MAX_CORRIDOR_SEARCH: usize = 65_536;
 
 /// A planned mosaic: the sheets to fetch plus what is already cached.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -72,16 +74,31 @@ impl MosaicPlan {
     }
 }
 
+fn map_looks_complete(bytes: &[u8], width: u32) -> bool {
+    if bytes.len() as u64 > super::MAX {
+        return false;
+    }
+    if let Some(rest) = bytes.strip_prefix(b"\x89PNG\r\n\x1a\n") {
+        if rest.len() < 20 {
+            return false;
+        }
+        let w = u32::from_be_bytes([rest[8], rest[9], rest[10], rest[11]]);
+        let h = u32::from_be_bytes([rest[12], rest[13], rest[14], rest[15]]);
+        return w == width && h == width && bytes.ends_with(b"IEND\xaeB`\x82");
+    }
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        return bytes.len() > 4 && bytes.ends_with(&[0xFF, 0xD9]);
+    }
+    false
+}
+
 fn is_cached(sheet: &Sheet, dir: &Path) -> bool {
     let base = sheet.base(dir);
     let map = base.with_extension("map");
     let json = base.with_extension("json");
-    let map_ok = std::fs::read(&map).ok().is_some_and(|bytes| {
-        let len = bytes.len() as u64;
-        len > 0
-            && len <= super::MAX
-            && (bytes.starts_with(b"\x89PNG\r\n\x1a\n") || bytes.starts_with(&[0xFF, 0xD8, 0xFF]))
-    });
+    let map_ok = std::fs::read(&map)
+        .ok()
+        .is_some_and(|bytes| map_looks_complete(&bytes, sheet.width));
     let json_ok = std::fs::read(&json)
         .ok()
         .and_then(|b| serde_json::from_slice::<Sheet>(&b).ok())
@@ -194,6 +211,14 @@ pub fn plan_corridor(
     if points.len() < 2 {
         return Err("El recorrido necesita al menos dos puntos".into());
     }
+    if points.iter().any(|p| {
+        !p[0].is_finite()
+            || !p[1].is_finite()
+            || !(-90.0..=90.0).contains(&p[0])
+            || !(-180.0..=180.0).contains(&p[1])
+    }) {
+        return Err("Recorrido no válido".into());
+    }
     if !(1.0..=50_000.0).contains(&half_width_m) {
         return Err("Anchura de corredor no válida".into());
     }
@@ -218,8 +243,8 @@ pub fn plan_corridor(
     let cols = ((e - w) / cell_span_m).ceil() as usize;
     let rows = ((n - s) / cell_span_m).ceil() as usize;
     // A corridor outside the layer coverage would walk the whole bbox before
-    // giving up; cap the search to a bounded multiple of the kept cells.
-    if cols.saturating_mul(rows) > MAX_CORRIDOR_CELLS.saturating_mul(8) {
+    // giving up; cap the bbox search far above any valid diagonal corridor.
+    if cols.saturating_mul(rows) > MAX_CORRIDOR_SEARCH {
         return Err("Recorrido demasiado largo para el corredor".into());
     }
     let mut cells = Vec::new();
@@ -449,6 +474,19 @@ mod tests {
             let ground_m = dist_point_segment(sheet.center, ta, tb) * lat.to_radians().cos();
             assert!(ground_m <= 150. + 1e-6, "tight cell too far: {ground_m}");
         }
+        // A diagonal corridor is valid even when its bbox has many cells.
+        let diagonal = [[41.5, 2.1], [41.58, 2.18]];
+        let plan = plan_corridor(
+            &diagonal,
+            250.,
+            Layer::Aerial,
+            500.,
+            super::super::PX,
+            SheetFormat::Jpeg,
+            &dir,
+        )
+        .unwrap();
+        assert!(!plan.sheets.is_empty() && plan.sheets.len() <= MAX_CORRIDOR_CELLS);
         // One point is not a route; a huge half_width hits the hard cap.
         assert!(plan_corridor(
             &[[41.5, 2.1]],

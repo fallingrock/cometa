@@ -57,7 +57,7 @@ The **cockpit** puts live video and telemetry on the same screen. On supported i
 
 **ENAIRE UAS zones and location · since 1.5.0** · Under **F7 → UAS zones**, show the cached ENAIRE geographical layers and check your position. The check is indicative: Cometa is not the official viewer. Both maps add **My location**, preferring the GNSS receiver, then Windows location, then an approximate IP fallback. **Shift+E** still rehearses a dummy stream and does not open a socket. A consented publish, documented separately, stays on `127.0.0.1`. [Try the rehearsal](docs/en/use.md#try-the-simulator).
 
-**Local web panel · since 1.7.1 · gallery since 1.8.0** · Under **F7 → System → Local web panel**, enable the panel and open it in a browser. It is off by default and read-only; 1.8.0 adds a gallery of videos, photos and sightings, a compare picker and a live cabin card; for a phone choose **Local network** or **Tailscale** and pair with the QR. [Web panel guide](docs/PANEL-WEB.md) (Spanish).
+**Local web panel · since 1.7.0 · gallery since 1.8.0** · Under **F7 → System → Local web panel**, enable the panel and open it in a browser. It is off by default and read-only; 1.8.0 adds a gallery of videos, photos and sightings, a compare picker and a live cabin card; for a phone choose **Local network** or **Tailscale** and pair with the QR. [Web panel guide](docs/PANEL-WEB.md) (Spanish).
 
 ## Read the flight log
 

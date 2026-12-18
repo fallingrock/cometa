@@ -633,9 +633,11 @@ impl OnnxDetector {
     /// load() opens it again, trying DirectML and then the CPU.
     fn run_failed(&self, e: impl std::fmt::Display) -> String {
         self.loaded.store(false, Ordering::Relaxed);
+        let msg = e.to_string();
+        *crate::sync::lock(&self.reason) = msg.clone();
         *crate::sync::lock(&self.retry_at) =
             Some(std::time::Instant::now() + std::time::Duration::from_secs(5));
-        e.to_string()
+        msg
     }
 
     fn do_load(&self) -> Result<(), String> {
@@ -1184,8 +1186,9 @@ impl DetectionWorker {
             }
             if cargados == 0 {
                 let why = modelos
-                    .first()
+                    .iter()
                     .map(|d| d.reason())
+                    .find(|r| !r.is_empty())
                     .unwrap_or_else(|| "sin modelos".into());
                 self.fail(why);
                 // Keep the worker alive: retry the load after a bounded pause.

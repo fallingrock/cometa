@@ -281,7 +281,8 @@ fn valid_app(path: &str) -> bool {
 }
 
 fn valid_key(key: &str) -> bool {
-    (1..=128).contains(&key.len()) && key.bytes().all(|b| (0x21..=0x7e).contains(&b))
+    // Shorter secrets are not redacted by filter_ffmpeg_text, so reject them.
+    (4..=128).contains(&key.len()) && key.bytes().all(|b| (0x21..=0x7e).contains(&b))
 }
 
 fn valid_geometry(w: u32, h: u32, fps: u32, kbps: u32) -> bool {
@@ -392,7 +393,7 @@ fn scrub_value(value: &mut Value, mentions_rtmp: bool) {
                 if let Value::String(text) = child {
                     *text = scrub_stream_string(text);
                 } else {
-                    scrub_value(child, mentions_rtmp);
+                    scrub_value(child, related);
                 }
             }
         }
@@ -439,8 +440,9 @@ fn redact_urls(text: &str) -> String {
             i = token_end;
             continue;
         }
-        out.push(bytes[i] as char);
-        i += 1;
+        let ch = text[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
     }
     out
 }
@@ -520,8 +522,9 @@ fn redact_assignments(text: &str) -> String {
                 continue;
             }
         }
-        out.push(bytes[i] as char);
-        i += 1;
+        let ch = text[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
     }
     out
 }
@@ -2388,6 +2391,20 @@ mod tests {
         assert!(!clean.contains("rtmp://"));
         assert!(!clean.contains("srt://"));
         assert!(clean.contains("***"));
+        // Non-ASCII stderr (accents, emoji) must neither panic nor corrupt UTF-8.
+        let unicode = "error de conexión ✈ rtmp://x/y?key=pilot-secret-value salida";
+        let clean = filter_ffmpeg_text(unicode, SECRET);
+        assert!(
+            clean.contains("conexión ✈") && clean.contains("salida"),
+            "{clean}"
+        );
+        assert!(!clean.contains(SECRET) && !clean.contains("rtmp://"));
+        let clean = filter_ffmpeg_text("contraseña=secreta ñandú", SECRET);
+        assert!(clean.contains("ñandú"), "{clean}");
+        // Nested stream objects inherit the RTMP context when scrubbing.
+        let raw = r#"{"stream":{"key":"pilot-secret-value","url":"rtmp://x"}}"#;
+        let clean = scrub_legacy_stream_secrets(raw);
+        assert!(!clean.contains(SECRET), "{clean}");
     }
 
     #[test]

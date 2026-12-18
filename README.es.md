@@ -57,7 +57,7 @@ Se mantiene todo lo de la 1.7.1: estado sobre el vídeo, registro que puedes env
 
 **Zonas UAS de ENAIRE y ubicación · desde la 1.5.0** · En **F7 → Zonas UAS**, muestra la caché de las capas geográficas de ENAIRE y comprueba tu posición. La comprobación es orientativa: Cometa no es el visor oficial. Ambos mapas añaden **Mi ubicación**, que prefiere el receptor GNSS, después la ubicación de Windows y por último un respaldo aproximado por IP. **Mayús+E** sigue siendo un ensayo ficticio y no abre un socket. Una publicación consentida, documentada aparte, se queda en `127.0.0.1`. [Probar el ensayo](docs/grafito-salida.md).
 
-**Panel web local · desde la 1.7.1 · galería desde la 1.8.0** · En **F7 → Sistema → Panel web local**, activa el panel y ábrelo en el navegador. Está apagado por defecto y es solo lectura; la 1.8.0 añade galería de vídeos, fotos y avistamientos, comparador de vuelos y cabina en vivo; para el móvil elige **Red local** o **Tailscale** y empareja con el QR. [Guía del panel web](docs/PANEL-WEB.md).
+**Panel web local · desde la 1.7.0 · galería desde la 1.8.0** · En **F7 → Sistema → Panel web local**, activa el panel y ábrelo en el navegador. Está apagado por defecto y es solo lectura; la 1.8.0 añade galería de vídeos, fotos y avistamientos, comparador de vuelos y cabina en vivo; para el móvil elige **Red local** o **Tailscale** y empareja con el QR. [Guía del panel web](docs/PANEL-WEB.md).
 
 ## Cómo leer el registro de vuelo
 
