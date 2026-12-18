@@ -401,6 +401,7 @@ export async function deleteAccountData(env: AppEnv, user: User): Promise<void> 
     env.DB.prepare("DELETE FROM devices WHERE user_id = ?").bind(user.id),
     env.DB.prepare("DELETE FROM device_flows WHERE user_id = ?").bind(user.id),
     env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(user.id),
+    env.DB.prepare("DELETE FROM user_identities WHERE user_id = ?").bind(user.id),
     env.DB.prepare("DELETE FROM users WHERE id = ?").bind(user.id),
   ]);
 }

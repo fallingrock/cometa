@@ -24,6 +24,7 @@ export interface OAuthProfile {
   provider: ProviderId;
   providerId: string;
   email: string;
+  emailVerified: boolean;
   name: string;
   avatarUrl: string;
 }
@@ -85,22 +86,50 @@ export async function upsertUser(env: AppEnv, profile: OAuthProfile): Promise<Us
   const now = nowS();
   const email = profile.email.trim();
   const name = profile.name.trim().slice(0, 120);
-  await env.DB.prepare(
-    `INSERT INTO users (id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(provider, provider_user_id) DO UPDATE SET
-       email = excluded.email,
-       name = excluded.name,
-       avatar_url = excluded.avatar_url,
-       updated_at = excluded.updated_at`,
+  const avatarUrl = profile.avatarUrl.slice(0, 500);
+  const identity = await env.DB.prepare(
+    `SELECT u.* FROM user_identities i JOIN users u ON u.id = i.user_id
+     WHERE i.provider = ? AND i.provider_user_id = ?`,
   )
-    .bind(randomHex(16), profile.provider, profile.providerId, email, name, profile.avatarUrl, now, now)
-    .run();
-  const user = await env.DB.prepare("SELECT * FROM users WHERE provider = ? AND provider_user_id = ?")
     .bind(profile.provider, profile.providerId)
     .first<User>();
-  if (!user) throw new Error("user_upsert_failed");
-  return user;
+  let user = identity;
+  if (!user && profile.emailVerified && email) {
+    user = await env.DB.prepare("SELECT * FROM users WHERE lower(email) = lower(?) ORDER BY created_at ASC LIMIT 1")
+      .bind(email)
+      .first<User>();
+  }
+  let userId: string;
+  if (!user) {
+    userId = randomHex(16);
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO users (id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).bind(userId, profile.provider, profile.providerId, email, name, avatarUrl, now, now),
+      env.DB.prepare(
+        "INSERT OR IGNORE INTO user_identities (provider, provider_user_id, user_id, created_at) VALUES (?, ?, ?, ?)",
+      ).bind(profile.provider, profile.providerId, userId, now),
+    ]);
+  } else {
+    userId = user.id;
+    await env.DB.batch([
+      env.DB.prepare(
+        `UPDATE users SET
+           name = ?,
+           avatar_url = ?,
+           email = CASE WHEN ? = 1 OR email = '' THEN ? ELSE email END,
+           updated_at = ?
+         WHERE id = ?`,
+      ).bind(name, avatarUrl, profile.emailVerified ? 1 : 0, email, now, userId),
+      env.DB.prepare(
+        "INSERT OR IGNORE INTO user_identities (provider, provider_user_id, user_id, created_at) VALUES (?, ?, ?, ?)",
+      ).bind(profile.provider, profile.providerId, userId, now),
+    ]);
+  }
+  const fresh = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(userId).first<User>();
+  if (!fresh) throw new Error("user_upsert_failed");
+  return fresh;
 }
 
 function callbackUrl(request: Request, provider: string): string {
@@ -117,6 +146,7 @@ export async function startAuth(provider: string, request: Request, env: AppEnv)
       provider: "dev",
       providerId: "local",
       email: env.DEV_LOGIN_EMAIL,
+      emailVerified: true,
       name: "Dev local",
       avatarUrl: "",
     });
@@ -202,23 +232,23 @@ async function githubProfile(
     avatar_url?: string | null;
   };
   if (!gh.id) throw new Error("github_profile_invalid");
-  let email = gh.email || "";
-  if (!email) {
-    const emailsRes = await fetch("https://api.github.com/user/emails", { headers });
-    if (emailsRes.ok) {
-      const emails = (await emailsRes.json()) as Array<{ email?: string; primary?: boolean; verified?: boolean }>;
-      email =
-        emails.find((e) => e.primary && e.verified)?.email ||
-        emails.find((e) => e.verified)?.email ||
-        emails[0]?.email ||
-        "";
+  let email = "";
+  let emailVerified = false;
+  const emailsRes = await fetch("https://api.github.com/user/emails", { headers });
+  if (emailsRes.ok) {
+    const emails = (await emailsRes.json()) as Array<{ email?: string; primary?: boolean; verified?: boolean }>;
+    const verified = emails.find((e) => e.primary && e.verified) || emails.find((e) => e.verified);
+    if (verified?.email) {
+      email = verified.email;
+      emailVerified = true;
     }
   }
-  if (!email) email = `${gh.login || gh.id}@users.noreply.github.com`;
+  if (!email) email = gh.email || `${gh.login || gh.id}@users.noreply.github.com`;
   return {
     provider: "github",
     providerId: String(gh.id),
     email,
+    emailVerified,
     name: gh.name || gh.login || email,
     avatarUrl: gh.avatar_url || "",
   };
@@ -250,6 +280,7 @@ async function googleProfile(
   const g = (await infoRes.json()) as {
     sub?: string;
     email?: string;
+    email_verified?: boolean;
     name?: string;
     picture?: string;
   };
@@ -258,6 +289,7 @@ async function googleProfile(
     provider: "google",
     providerId: g.sub,
     email: g.email,
+    emailVerified: g.email_verified === true,
     name: g.name || g.email,
     avatarUrl: g.picture || "",
   };
