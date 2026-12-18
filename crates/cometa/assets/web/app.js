@@ -7,7 +7,7 @@ const state = {
   videoHud: false, loading: false, chartGeo: null,
   compareId: '', compareDetail: null,
   media: null, galleryFilter: { days: 30, source: '' }, mediaOpen: null, videoVariant: 0,
-  live: null, liveTimer: 0, sheet: { target: 'history', days: 30, source: '' }, renderGen: 0, mediaAt: 0,
+  live: null, liveTimer: 0, sheet: { target: 'history', days: 30, source: '' }, renderGen: 0, mediaAt: 0, focusReturn: null,
 };
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const attr = (v) => esc(v);
@@ -84,8 +84,8 @@ function renderSources() {
     `<div class="source-row ${active === s.name ? 'active' : ''}" data-source="${attr(s.name)}"><span>${esc(s.name)}</span><span>${s.count}</span></div>`).join('');
   $$('.source-row', el).forEach((row) => row.addEventListener('click', () => {
     state.filter.source = state.filter.source === row.dataset.source ? '' : row.dataset.source;
-    if (location.hash !== '#/' && location.hash !== '#') location.hash = '#/';
-    loadList().then(() => { if (location.hash === '#/' || location.hash === '') renderHistory(); }).catch(() => toast('No se pudo filtrar el historial'));
+    if (location.hash !== '#/' && location.hash !== '#') { location.hash = '#/'; return; }
+    loadList().then(renderHistory).catch(() => toast('No se pudo filtrar el historial'));
   }));
 }
 function navActive(key) {
@@ -329,7 +329,7 @@ function daysSeg(id, current) {
   return `<div class="seg days-desktop" id="${id}" role="group" aria-label="Rango"><button type="button" data-days="7" aria-pressed="${current === 7}" class="${current === 7 ? 'on' : ''}">7 d</button><button type="button" data-days="30" aria-pressed="${current === 30}" class="${current === 30 ? 'on' : ''}">30 d</button><button type="button" data-days="0" aria-pressed="${!current}" class="${!current ? 'on' : ''}">Todo</button></div>`;
 }
 async function renderHistory() {
-  const gen = state.renderGen;
+  const gen = ++state.renderGen;
   navActive('history'); setCrumb(['Historial', 'Misiones']);
   stopPlay();
   const latest = state.missions.find((m) => m.has_gps) || state.missions[0] || null;
@@ -474,7 +474,7 @@ function sideMissionHtml(d) {
   <div class="card"><div class="card-head"><h2>Archivos</h2><span class="meta">${(d.files_data || []).length} elementos</span></div>${filesHtml(d)}</div>`;
 }
 async function renderMission() {
-  const gen = state.renderGen;
+  const gen = ++state.renderGen;
   const hash = location.hash.replace(/^#\/?/, '');
   const parts = hash.split('/'); const requested = parts[1] ? decodeURIComponent(parts[1]) : '';
   if (!state.missions.length) await loadList();
@@ -614,7 +614,7 @@ function shelf(title, kind, items, cardFn) {
   return `<section class="card gal-section"><div class="gallery-head"><h2>${title}</h2><span class="meta">${items.length}</span></div>${body}</section>`;
 }
 async function renderGallery() {
-  const gen = state.renderGen;
+  const gen = ++state.renderGen;
   navActive('gallery'); setCrumb(['Galería']); setTop(null);
   stopLive(); stopPlay();
   let mediaError = false;
@@ -668,6 +668,7 @@ function openMedia(id) {
     actions = item.mission_id ? `<a class="btn" href="#/vuelo/${encodeURIComponent(item.mission_id)}" id="media-vuelo">Abrir vuelo</a>` : '';
   }
   body.innerHTML = `<div class="modal-head"><h2 id="media-title">${esc(title)}</h2><button class="modal-close" id="media-close" type="button" aria-label="Cerrar">×</button></div>${media}${meta}<div class="modal-actions">${actions}<button class="btn ghost" id="media-close-2" type="button">Cerrar</button></div>`;
+  if ($('#media-modal').classList.contains('hidden')) state.focusReturn = document.activeElement;
   $('#media-modal').classList.remove('hidden');
   const close = () => closeModal();
   const closeBtn = $('#media-close'); if (closeBtn) closeBtn.focus();
@@ -678,17 +679,26 @@ function openMedia(id) {
 function closeModal() {
   const v = $('#modal-video');
   if (v) { try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {} }
-  const m = $('#media-modal'); if (m) m.classList.add('hidden');
+  const m = $('#media-modal'); if (m) { const wasOpen = !m.classList.contains('hidden'); m.classList.add('hidden'); if (wasOpen && state.focusReturn && state.focusReturn.focus) state.focusReturn.focus(); }
+  state.focusReturn = null;
   state.mediaOpen = null;
 }
 function openFilterSheet(target) {
   state.sheet.target = target;
   const f = target === 'gallery' ? state.galleryFilter : state.filter;
   state.sheet.days = f.days; state.sheet.source = f.source;
+  state.sheet.focusReturn = document.activeElement;
   renderSheet();
   $('#filter-sheet').classList.remove('hidden');
+  const on = $('#sheet-days button.on'); if (on) on.focus();
 }
-function closeFilterSheet() { const s = $('#filter-sheet'); if (s) s.classList.add('hidden'); }
+function closeFilterSheet() {
+  const s = $('#filter-sheet'); if (!s) return;
+  const wasOpen = !s.classList.contains('hidden');
+  s.classList.add('hidden');
+  if (wasOpen && state.sheet.focusReturn && state.sheet.focusReturn.focus) state.sheet.focusReturn.focus();
+  state.sheet.focusReturn = null;
+}
 function renderSheet() {
   const sc = $('#sheet-days');
   if (sc) $$('button', sc).forEach((b) => { b.classList.toggle('on', Number(b.dataset.days) === state.sheet.days); b.onclick = () => { state.sheet.days = Number(b.dataset.days) || 0; renderSheet(); }; });
@@ -748,7 +758,7 @@ function openDrawer(open) {
 async function route() {
   if (!state.session || !state.session.authenticated) { showLogin(); return; }
   showApp(); sessionCard();
-  state.renderGen += 1;
+  const gen = ++state.renderGen;
   const hash = location.hash || '#/';
   stopPlay(); stopLive(); closeModal(); closeFilterSheet(); openDrawer(false);
   if (hash.startsWith('#/vuelo')) { await renderMission(); return; }
@@ -756,6 +766,7 @@ async function route() {
   if (hash.startsWith('#/mapa')) { location.hash = '#/'; return; }
   if (hash.startsWith('#/galeria')) { await renderGallery(); return; }
   await loadList();
+  if (gen !== state.renderGen) return;
   if (!state.missions.length && !state.stored) {
     navActive('history'); setCrumb(['Historial', 'Misiones']); setTop(null);
     $('#view').innerHTML = '<div class="card"><h1>Historial de misiones</h1><p class="sub">Todavía no hay vuelos guardados en este equipo. Cuando Cometa guarde una misión aparecerá aquí.</p></div>';
