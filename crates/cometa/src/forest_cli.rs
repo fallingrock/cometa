@@ -32,7 +32,21 @@ pub fn run(args: &[String]) -> i32 {
             "--salida" => salida = it.next().map(PathBuf::from),
             "--nombre" => nombre = it.next().cloned(),
             "--min-score" => {
-                min_score = it.next().and_then(|v| v.parse().ok()).unwrap_or(min_score)
+                let Some(raw) = it.next() else {
+                    eprintln!("forest: falta valor para --min-score\n{USAGE}");
+                    return 2;
+                };
+                match raw.parse::<f64>() {
+                    Ok(v) if v.is_finite() && (0.0..=1.0).contains(&v) => min_score = v,
+                    Ok(_) => {
+                        eprintln!("forest: --min-score debe estar entre 0 y 1\n{USAGE}");
+                        return 2;
+                    }
+                    Err(_) => {
+                        eprintln!("forest: --min-score no es un número: {raw}\n{USAGE}");
+                        return 2;
+                    }
+                }
             }
             other => {
                 eprintln!("forest: opción desconocida: {other}\n{USAGE}");

@@ -667,8 +667,8 @@ fn receiver(ui: &mut Ui, s: &BenchState) {
                 let label = match idx {
                     0 => "CH1 Roll".to_string(),
                     1 => "CH2 Pitch".to_string(),
-                    2 => "CH3 Yaw".to_string(),
-                    3 => "CH4 Gas".to_string(),
+                    2 => "CH3 Gas".to_string(),
+                    3 => "CH4 Yaw".to_string(),
                     aux_ch => {
                         let aux_idx = (aux_ch - 4) as u8;
                         let tags: Vec<String> = modes
@@ -1020,11 +1020,19 @@ fn flash(app: &mut CometaApp, ui: &mut Ui, s: &BenchState) {
         );
 
         let is_v2 = s.reading.v2.unwrap_or(false);
-        let armed = s.reading.status.as_ref().is_none_or(|st| st.armed());
+        let status = s.reading.status.as_ref();
+        let armed = status.is_some_and(|st| st.armed());
+        let disarmed = status.is_some_and(|st| !st.armed());
         if !is_v2 {
             note(
                 ui,
                 "La descarga requiere MSP v2 (esta sesión cayó a MSP v1).",
+                AMB,
+            );
+        } else if status.is_none() {
+            note(
+                ui,
+                "Estado de armado desconocido (sin MSP_STATUS): no se descarga por seguridad.",
                 AMB,
             );
         } else if armed {
@@ -1054,7 +1062,7 @@ fn flash(app: &mut CometaApp, ui: &mut Ui, s: &BenchState) {
             }
             other => {
                 let can_download =
-                    s.phase == Phase::Live && is_v2 && !armed && f.ready && f.used_bytes > 0;
+                    s.phase == Phase::Live && is_v2 && disarmed && f.ready && f.used_bytes > 0;
                 if widgets::touch(
                     ui,
                     Vec2::new(ui.available_width(), CONTROL_H),

@@ -50,6 +50,7 @@ Antes de publicar la 1.8.0 se lanzaron 4 rondas más (20 agentes, mismo modelo):
 | P11 | Revisión commit P10 · CRSF/SWUDP/telemetría/drivers · MP4/media/sightings/encounters · Audio/voice/llm/traffic · Controller/record/stream | 5/5; corregidos: MSP_STATUS offset 6, inversiones AETR y modo 1 en Betaflight + perfil dinámico, `downmix` canales 0, `parse_clock` HH:MM:SS y ventana nocturna por día anterior, `enqueue`/`close` serializados, ventana de fusión desde cierre, paquetes/frames corruptos en MP4 no cortan, bitrate RTMP y `leave()` desarma emisión, remux diferido al aterrizar; 1278 ok |
 | P12 | Revisión commit P11 · Autopilot · Replay/weather/batteries/bench · Missions UI/report/menu · Verificación completa | 5/5; corregidos: `set_dry`/expo en Betaflight, EACCES Unix fuera de «ocupado», etiquetas RC AETR, ids únicos de baterías, backup de perfiles ilegibles, vértice duplicado y pestaña activa en autopilot, fotos manuales fuera de Fauna y sin score en informe, mínimo de geocerca 10 m; descartado falso positivo de textura/rotación (geometría mundial correcta); 1279 ok, fmt/clippy/verify/27 tests script OK |
 | P13 | Revisión commit P12 · BLE/WiFi/ports/USB · Demo sim/guide/world · Video/decode/mp4/emit · Player/capture/studio | 5/5; corregidos: restaurar red previa al cancelar Wi-Fi macOS, ritmo BLE entre chunks, write-without-response WinRT (sin compilar en Windows), `snapshot.dry` en Betaflight, backup de perfiles ante cualquier pérdida, factoría de decoder reutilizable tras stop/start, scrub de URLs de streaming y reinicio/abort de chunks RTMP, seguridad y drenaje en whoop, RTH bajo geocerca, colisión tronco+copa, aviso único del inspector y Space repetido, formato negociado sin duplicar; 1279 ok |
+| P14 | Revisión commit P13 · Deck/field/hud/layout/recovery · Banco/lab/guide/cli · Menu/widgets/format/i18n · Verificación + build release | 5/5; corregidos: CH3 Gas/CH4 Yaw y armado desconocido bloquea caja negra con aviso propio, `--min-score` validado, plantillas i18n solo traducen huecos de motivo, enlace perdido tiene prioridad sobre aterrizaje, `selectable_row` deshabilitado sin hover/manita, preview HUD a 16:9; build release y `--selftest` OK LOCAL; 1279 ok, fmt/clippy/verify OK; quedan 2 avisos visuales HUD (solape REC/chip y estado solo en `draw()`) sin probar en pantalla |
 
 ## Registro horario (CET, 2026-12-18)
 
@@ -62,8 +63,9 @@ Antes de publicar la 1.8.0 se lanzaron 4 rondas más (20 agentes, mismo modelo):
 - P10: 02:56 → 03:00 (arreglo de medios y ronda P10; commit `bb9ce34`)
 - P11: 03:00 → 03:09 (arreglo de medios y ronda P11; commit `385db04`)
 - P12: 03:09 → 03:19 (arreglo de medios y ronda P12; commit `08b0bfd`)
-- P13: 03:19 → 03:27 (arreglo de medios y ronda P13; commit siguiente)
-- El bucle sigue abierto (P14…) hasta acumular las 2 h pedidas antes de publicar; cada ronda nueva añade su fila y su marca horaria.
+- P13: 03:19 → 03:27 (arreglo de medios y ronda P13; commit `a39b7d3`)
+- P14: 03:27 → 03:36 (arreglo de medios y ronda P14; commit siguiente)
+- El bucle sigue abierto (P15…) hasta acumular las 2 h pedidas antes de publicar; cada ronda nueva añade su fila y su marca horaria.
 
 Evidencia adicional de la ronda: compilación release (`target/release/cometa`, 39,8 MB), `--version` = Cometa 1.8.0, `--selftest` = OK LOCAL, `--demo` con captura (3,9 MB), y prueba de extremo a extremo contra el **binario release real** con el panel activado en `settings.json` (puerto 18090, carpeta sintética con misión JSON, `oaks.csv`, foto y avistamiento): Historial con 2 misiones, mapa con recorrido, `/api/live` en modo demo, `/api/media` con foto y avistamiento, galería con imágenes cargadas, ficha con coordenadas y vuelo con fila MP4 pendiente; 0 errores de consola. Dos fixes JS y uno de `forest::health` commiteados (`812c571`, `a6a003f`).
 

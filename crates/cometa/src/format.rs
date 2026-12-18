@@ -391,6 +391,16 @@ pub fn warning_message(snap: Option<&Snapshot>, batt_land_soc: u8) -> (String, T
             }
         }
     }
+    if lost {
+        return (
+            format!(
+                "ENLACE PERDIDO · sin datos {:.0} s — el dron aplicará su propia acción (sin verificar)",
+                s.link_age_s.unwrap_or(0.0)
+            ),
+            Tone::Danger,
+            true,
+        );
+    }
     if s.landing_active {
         if s.awaiting_neutral {
             return (
@@ -403,16 +413,6 @@ pub fn warning_message(snap: Option<&Snapshot>, batt_land_soc: u8) -> (String, T
             "ATERRIZANDO — throttle arriba para cancelar".into(),
             Tone::Warn,
             false,
-        );
-    }
-    if lost {
-        return (
-            format!(
-                "ENLACE PERDIDO · sin datos {:.0} s — el dron aplicará su propia acción (sin verificar)",
-                s.link_age_s.unwrap_or(0.0)
-            ),
-            Tone::Danger,
-            true,
         );
     }
     let mode = s.osd.as_ref().map(|o| o.flyc_state_name());

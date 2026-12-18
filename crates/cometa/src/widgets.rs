@@ -1355,7 +1355,7 @@ pub fn selectable_row(
     };
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), TOUCH_MIN), sense);
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, selected, label));
-    let active = resp.hovered() || resp.has_focus();
+    let active = enabled && (resp.hovered() || resp.has_focus());
     let bg = if resp.is_pointer_button_down_on() {
         G4
     } else if selected {
@@ -1398,7 +1398,9 @@ pub fn selectable_row(
         font,
         fg,
     );
-    if truncated {
+    if !enabled {
+        resp
+    } else if truncated {
         resp.on_hover_text(label)
     } else {
         resp.on_hover_cursor(egui::CursorIcon::PointingHand)

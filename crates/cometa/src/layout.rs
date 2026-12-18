@@ -220,16 +220,29 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
             ui.available_width(),
             (ui.available_width() * 0.32).clamp(182., 300.),
         );
-        let (r, _) = ui.allocate_exact_size(size, Sense::hover());
-        let p = ui.painter_at(r);
-        p.rect_filled(r, 6., G0);
+        let (outer, _) = ui.allocate_exact_size(size, Sense::hover());
+        let p = ui.painter_at(outer);
+        p.rect_filled(outer, 6., G0);
+        let aspect = app
+            .video_tex
+            .as_ref()
+            .filter(|_| app.video_live)
+            .map_or(16.0 / 9.0, |tex| tex.aspect_ratio().max(0.1));
+        let mut fit = size;
+        if fit.x / fit.y > aspect {
+            fit.x = fit.y * aspect;
+        } else {
+            fit.y = fit.x / aspect;
+        }
+        // Keep the preview at the video aspect so HUD anchors match the real frame.
+        let r = Rect::from_center_size(outer.center(), fit);
         if let Some(tex) = app.video_tex.as_ref().filter(|_| app.video_live) {
-            let ratio = r.aspect_ratio() / tex.aspect_ratio();
-            let uv = Rect::from_center_size(
-                Pos2::new(0.5, 0.5),
-                Vec2::new(ratio.min(1.), (1. / ratio).min(1.)),
+            p.image(
+                tex.id(),
+                r,
+                Rect::from_min_max(Pos2::ZERO, Pos2::new(1., 1.)),
+                egui::Color32::from_gray(135),
             );
-            p.image(tex.id(), r, uv, egui::Color32::from_gray(135));
         }
         for f in [1. / 3., 2. / 3.] {
             p.vline(

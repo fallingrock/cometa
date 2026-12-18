@@ -213,8 +213,16 @@ fn substitute(text: &str, parts: &[&str], target: &str, lang: usize) -> Option<S
             tail = rest;
             field
         };
-        // Nested reasons ("prefix: reason") are UI keys too.
-        out.push_str(&translate(field, lang));
+        // Nested reasons ("prefix: reason") are UI keys too, but names and
+        // paths inside «…» or other placeholders must stay verbatim.
+        let nested = parts
+            .get(i - 1)
+            .is_some_and(|p| p.ends_with(": ") || p.ends_with(" — "));
+        if nested {
+            out.push_str(&translate(field, lang));
+        } else {
+            out.push_str(field);
+        }
     }
     out.push_str(labels.next()?);
     Some(out)
@@ -371,6 +379,11 @@ mod tests {
         assert_eq!(
             rendered,
             "Could not validate the drone Wi-Fi: CoreWLAN could not join the drone network"
+        );
+        // Profile names inside «…» are data, not UI keys: keep them verbatim.
+        assert_eq!(
+            translate("Perfil «Vuelo» guardado", 1),
+            "Profile “Vuelo” saved"
         );
     }
 
