@@ -7,7 +7,7 @@ Antes de conectar un equipo, elige **Volar en simulador** o pulsa **F9**. **F8**
 - El único verificado en campo es el DJI Neo, y solo en banca (dron en el suelo: enlace, vídeo, telemetría); no hay vuelo libre validado.
 - **Todavía no hay un vuelo libre validado con Cometa.** Ningún failsafe se ha comprobado en el aire. Los descensos automáticos se han probado en el banco simulado (`--firefight`) y en tests de loopback, no volando.
 - ATERRIZAR YA (aterrizaje forzado) está marcado en el código como no probado en vuelo, y la propia app lo dice al soltar el botón antes de tiempo: «no probado en vuelo».
-- ELRS/CRSF sigue pendiente de pruebas físicas. **F1 → Betaflight** abre el banco USB de solo lectura. **F1 → MAVLink** ofrece telemetría y misiones por UDP en fase experimental. Ninguno de estos dos paneles habilita el pilotaje manual. Consulta los [límites de cada integración](DRIVERS.md).
+- ELRS/CRSF se probó en banco, sin hélices, el 2026-12-18; falta validarlo en vuelo. **F1 → Betaflight** abre el banco USB de solo lectura. **F1 → MAVLink** ofrece telemetría y misiones por UDP en fase experimental. Ninguno de estos dos paneles habilita el pilotaje manual. Consulta los [límites de cada integración](DRIVERS.md).
 - Los failsafes de Cometa son una ayuda, no una garantía. Cuando el enlace se pierde, la propia pantalla avisa: «el dron aplicará su propia acción (sin verificar)».
 
 Si esto no te vale para tu caso, no vueles con Cometa: usa la app oficial del fabricante.
@@ -107,7 +107,7 @@ Limitaciones a tener presentes:
 
 - La pérdida del mando hace sticks a neutro sin cambiar de fuente. Con Teclado elegido sigue el teclado; con Mando elegido no sale ningún eje hasta cambiar de fuente en tierra.
 - La vibración se manda al mando que acaba de desaparecer, así que puede no notarse.
-- Cometa inicia cada sesión ELRS en **SEGURO** y exige confirmación para pasar a control. **Gas mínimo** (L/F) exige control armado, enlace Live, gas mínimo y resto de ejes centrados; no tiene bit de motor. `land_hold` se cancela al desarmar o al devolver los ejes al centro 0,25 s. No hay aterrizaje automático en ELRS: el aterrizaje por batería, la geocerca y la compuerta de GPS para despegar no actúan con ELRS. En Ajustes, la ganancia, la expo y la zona muerta se aplican al momento; el modo de sticks y las inversiones, al volver a activar el control. Revisa las [limitaciones del perfil](field-preview.md#vídeo-y-mando-por-separado).
+- Cometa inicia cada sesión ELRS en **SEGURO** y exige confirmación para pasar a control. **Gas mínimo** (L/F) exige control armado, enlace Live, gas mínimo y resto de ejes centrados; no tiene bit de motor. `land_hold` mantiene el gas al mínimo hasta desarmar o hasta subir el stick de gas por encima de tres cuartos de su recorrido 0,25 s; soltar el stick no lo cancela, porque con el stick suelto el gas es el de flotar (**Gas al soltar**, 35 % por defecto). No hay aterrizaje automático en ELRS: el aterrizaje por batería, la geocerca y la compuerta de GPS para despegar no actúan con ELRS. En Ajustes, la ganancia, la expo, la zona muerta y el gas al soltar se aplican al momento; el modo de sticks y las inversiones, al volver a activar el control. Revisa las [limitaciones del perfil](field-preview.md#vídeo-y-mando-por-separado).
 
 ## ATERRIZAR YA
 

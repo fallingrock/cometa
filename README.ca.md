@@ -8,9 +8,9 @@
 
 **Estació de terra de codi obert per a Windows i Mac amb Apple Silicon.**
 
-[**Baixa’l per a Windows**](https://github.com/josete734/cometa/releases/download/v1.9.0/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v1.9.0/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/es/manual/) · [Demo](#prova-el-cometa-sense-dron) · [Compatibilitat](#compatibilitat-dels-drons)
+[**Baixa’l per a Windows**](https://github.com/josete734/cometa/releases/download/v1.10.0/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v1.10.0/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/es/manual/) · [Demo](#prova-el-cometa-sense-dron) · [Compatibilitat](#compatibilitat-dels-drons)
 
-[Novetats de la 1.9.0](CHANGELOG.md#190--2026-12-18) · [Explora la cabina en castellà](https://josete734.github.io/cometa/es/#flight-deck)
+[Novetats de la 1.10.0](CHANGELOG.md#1100--2026-12-18) · [Explora la cabina en castellà](https://josete734.github.io/cometa/es/#flight-deck)
 
 </div>
 
@@ -20,13 +20,13 @@
 
 Recorre l’alzinar amb el simulador, [revisa el vol d’exemple al minut 03:14](#com-es-llegeix-el-registre-de-vol) i compara el relleu amb l’ortofoto. Pots provar les tres coses sense dron.
 
-### Novetats de la 1.9.0
+### Novetats de la 1.10.0
 
-**Cometapp Cloud, opcional.** Activa **F7 → Sistema → Panell en la núvol**, entra amb Google o GitHub i vincula aquest equip amb un codi de 8 caràcters. El Cometa sincronitza una còpia privada i de només lectura de l’historial, rutes, gràfics, descàrregues, galeria i cabina en directe a **app.cometapp.org**; tria si pujar vídeos MP4, fotos i albiraments, sincronitzar a mà o automàtic i desvincular o eliminar el compte quan vulguis. Cada compte té 1 GiB i els seus fitxers són privats. La carpeta local i el panell local no es toquen. [Guia de Cometapp Cloud](docs/COMETAPP-CLOUD.md).
+**Controla un whoop ELRS des del Cometa.** El Micro TX 1 W de BetaFPV endollat per USB (USB directe, sense emissora) controla el Meteor75 Pro P1 amb el comandament de la Legion Go. Amb l’stick de gas deixat anar al centre es manté el gas de surar (35 % per defecte, **F7 → Vol → Resposta del comandament → Gas en deixar anar l'stick**), la línia d’estat mostra si el Betaflight està armat i en quin mode, **L** manté el gas al mínim fins a desarmar i **RECONNECTAR ELRS** recupera el mateix mòdul amb un toc. Provat en banc sense hèlixs; sense validar en vol. [Configurar ELRS](docs/DRIVERS.md#elrs--crsf) (en castellà).
 
-**Panell web 2.0 (local i núvol).** Els dos panells de només lectura comparteixen la nova interfície: fitxa de compte amb quota d’emmagatzematge, gràfic d’activitat de 14 dies, xips de filtres i ordenació de missions, dreceres de teclat (`/`, `1/2/3`, `g`, `?`), cursor arrossegable als gràfics, coordenades al mapa, galeria amb anterior/següent i descàrregues, reintent/estat sense connexió i confirmació pròpia per esborrar el compte. El panell continua sense volar, gravar, canviar ajustos ni escriure els vols. [Guia del panell web](docs/PANEL-WEB.md).
+**Comandament més segur.** Si el comandament integrat emmudeix amb l’ELRS armat, el Cometa passa a SEGUR. Un comandament congelat deixa de comptar als 0,5 s i la creueta funciona en sessions ELRS i MAVLink.
 
-**Un compte entre proveïdors.** Google i GitHub amb el mateix correu verificat comparteixen compte. Els estats i errors del núvol estan traduïts als set idiomes.
+**Cometapp Cloud i panell web 2.0 (des de la 1.9.0).** Sincronització opcional, privada i de només lectura dels teus vols a **app.cometapp.org** des de **F7 → Sistema → Panell en la núvol**. Els panells local i en el núvol segueixen ara l’idioma del navegador (anglès o castellà). [Guia de Cometapp Cloud](docs/COMETAPP-CLOUD.md) · [Guia del panell web](docs/PANEL-WEB.md).
 
 ### Novetats de la 1.3
 
@@ -38,9 +38,9 @@ Recorre l’alzinar amb el simulador, [revisa el vol d’exemple al minut 03:14]
 
 ## Prova el Cometa sense dron
 
-1. Executa l’[instal·lador de Windows](https://github.com/josete734/cometa/releases/download/v1.9.0/Cometa-Setup-x64.exe) i obre el Cometa des d’Inici. Per fer servir la versió portàtil, [extreu el ZIP sencer](docs/instalar.md). El fitxer `cometa.exe` tot sol és per a l’actualitzador. Si el Neo deixa d’aparèixer després d’aquesta actualització només de l’exe, instal·la el Setup complet o extreu el ZIP sencer.
+1. Executa l’[instal·lador de Windows](https://github.com/josete734/cometa/releases/download/v1.10.0/Cometa-Setup-x64.exe) i obre el Cometa des d’Inici. Per fer servir la versió portàtil, [extreu el ZIP sencer](docs/instalar.md). El fitxer `cometa.exe` tot sol és per a l’actualitzador. Si el Neo deixa d’aparèixer després d’aquesta actualització només de l’exe, instal·la el Setup complet o extreu el ZIP sencer.
 
-   En un **Mac amb Apple Silicon i macOS 14 o posterior**, descomprimeix el [ZIP per a Mac](https://github.com/josete734/cometa/releases/download/v1.9.0/Cometa-macOS-arm64.zip), arrossega `Cometa.app` a **Aplicacions** o a `~/Applications` i obre-la des d’allà. L’aplicació està signada amb Developer ID i Apple l’ha notaritzada. No cal instal·lar Rust ni Homebrew.
+   En un **Mac amb Apple Silicon i macOS 14 o posterior**, descomprimeix el [ZIP per a Mac](https://github.com/josete734/cometa/releases/download/v1.10.0/Cometa-macOS-arm64.zip), arrossega `Cometa.app` a **Aplicacions** o a `~/Applications` i obre-la des d’allà. L’aplicació està signada amb Developer ID i Apple l’ha notaritzada. No cal instal·lar Rust ni Homebrew.
 
 2. Tria **Volar en el simulador** a la pantalla d’inici o executa `.\cometa.exe --demo` al PowerShell. El simulador s’inicia en vol estacionari i funciona sense connexió.
 3. Pilota amb **WASD** i les **fletxes**, amb un comandament o amb els controls d’una Legion Go. **F8** canvia la vista, **Esc** posa la simulació en pausa i **F9** tanca la demostració.
@@ -61,7 +61,7 @@ Recorre l’alzinar amb el simulador, [revisa el vol d’exemple al minut 03:14]
 
 ## Com es llegeix el registre de vol
 
-[Revisa una gravació al Cometa 1.9.0](docs/flight-review.md#revisar-un-vuelo-grabado). Ves a un tall de la cronologia, compara el vídeo amb les lectures i exporta subtítols o un resum JSON sense coordenades.
+[Revisa una gravació al Cometa 1.10.0](docs/flight-review.md#revisar-un-vuelo-grabado). Ves a un tall de la cronologia, compara el vídeo amb les lectures i exporta subtítols o un resum JSON sense coordenades.
 
 [Baixa el registre d’exemple](docs/examples/oaks.csv?raw=true) i obre’l a **F4 → Historial → Obrir CSV…**. A **Gràfics**, busca el pic del minut **3:14**. Havien passat 74 ms des de l’última dada de telemetria. En aquell instant, el dron era a 26,8 m d’altitud i li quedava un 74 % de bateria.
 
@@ -83,8 +83,8 @@ Obre l’Estudi de mapes amb **Maj+M**. Tria **Explorar → El Encinar · Simula
 | --- | --- |
 | **DJI Neo** (primera generació) | Amb el dron real a terra s’han provat l’aparellament, la connexió Wi-Fi, el vídeo, la telemetria, les fotos i l’enregistrament. Falta validar la resposta davant de fallades en vol. |
 | **Betaflight** (MSP), incloses les controladores BETAFPV compatibles | [Banc USB només de lectura](docs/banco-usb.md) provat amb dades enregistrades i una controladora simulada. El pilotatge per MSP no està disponible. |
-| **MAVLink** (ArduPilot / PX4) i **DroneBridge** | Telemetria i pujada de missió per UDP en fase experimental. Sortir de SEGUR exigeix un perfil DroneBridge (`udpout:<ip>:14550`) o SITL, telemetria de vehicle, llista blanca i 0,25 s de neutre. No està validat en vol. La tanca no entra a la 1.9.0. |
-| **ExpressLRS** (CRSF) | Enllaç sèrie experimental provat amb un mòdul simulat. Falta validar-lo amb maquinari real. |
+| **MAVLink** (ArduPilot / PX4) i **DroneBridge** | Telemetria i pujada de missió per UDP en fase experimental. Sortir de SEGUR exigeix un perfil DroneBridge (`udpout:<ip>:14550`) o SITL, telemetria de vehicle, llista blanca i 0,25 s de neutre. No està validat en vol. La tanca no entra a la 1.10.0. |
+| **ExpressLRS** (CRSF) | Enllaç sèrie experimental. Provat en banc sense hèlixs el 2026-12-18 amb un Micro TX 1 W de BetaFPV per USB i un Meteor75 Pro P1 (enllaç, telemetria i armat); sense validar en vol. |
 
 Abans de connectar l’equip, consulta la [guia de compatibilitat](docs/DRIVERS.md#estado-de-un-vistazo) i les [comprovacions prèvies](docs/primer-vuelo.md).
 

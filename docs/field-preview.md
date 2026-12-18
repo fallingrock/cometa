@@ -2,7 +2,7 @@
 
 [Castellano](#guía-de-campo) · [Compatibility](COMPATIBILITY.md) · [Model registry](MODELO-REGISTRO.md)
 
-For Cometa 1.9.0 on [Windows x64](en/install.md) and [Apple Silicon Macs](macos.md). On some Mac keyboards, hold **Fn** when using a function key.
+For Cometa 1.10.0 on [Windows x64](en/install.md) and [Apple Silicon Macs](macos.md). On some Mac keyboards, hold **Fn** when using a function key.
 
 | Key | Start here |
 |---|---|
@@ -25,7 +25,7 @@ Open **Fly in simulator** on the home screen or press **F9**. The demo starts in
 - Cometa follows your system language by default. In **F7 → System → Language** or at the bottom of the left column, choose **System** or select Spanish, English, French, German, Russian, Catalan or Simplified Chinese. The choice is saved locally. Technical log messages and release notes may still use Spanish.
 - **F9** ends the demo. Demo telemetry is simulated. The app blocks new hardware connections and sighting records in this mode. Exit the demo before trying the capture device.
 
-### Check the simulator in Cometa 1.9.0
+### Check the simulator in Cometa 1.10.0
 
 For a 30-second scripted route, quit Cometa and run `.\cometa.exe --demo-bench 30` in PowerShell from the Windows app folder. On Mac, open Terminal and run `/Applications/Cometa.app/Contents/MacOS/Cometa --demo-bench 30`. If you installed it for your account only, start the path with `~/Applications/`. The app closes when the test ends. Set `COMETA_RENDERER=cpu` to test the CPU camera explicitly.
 
@@ -71,7 +71,7 @@ A test score describes that image. It cannot establish field accuracy or diagnos
 **F1 → BETAFPV** separates video from control. The [Meteor75 Pro P1](https://betafpv.com/collections/artlynk-protocol/products/meteor75-pro-p1-brushless-whoop-quadcopter) combines a P1 video transmitter with a 2.4 GHz ELRS receiver. The profile remains experimental.
 
 - **Video** goes from the [P1 HD VRX Standard](https://betafpv.com/products/p1-hd-vrx-standard) mini HDMI output to an HDMI capture device and then to a USB port on the PC. Cometa lists DirectShow inputs on Windows and AVFoundation cameras on Mac. Check the actual image, resolution and displayed frame rate. A capture device can deliver a black screen or a “no signal” image at a steady rate. Frame rate is not end-to-end latency.
-- **Control** requires a working CRSF interface. The [Micro TX](https://betafpv.com/products/elrs-micro-tx-module) is a transmitter module. Its documented USB maintenance function does not establish by itself that it accepts live CRSF control from a PC, but the 1 W Micro TX supports **Direct USB**: DIP 1–2 ON (flashing position), CRSF RX/TX pins 3/1, backpack disabled with its RX/TX pins cleared in its ExpressLRS WebUI (`http://10.0.0.1/hardware.html`), USB power at low output (25–50 mW) and CRSF at 921 600 baud (its classic CP2102 cannot generate 400 000). The USB link was verified on this unit on 2026-12-18; the radio link to the quad is still pending.
+- **Control** requires a working CRSF interface. The [Micro TX](https://betafpv.com/products/elrs-micro-tx-module) is a transmitter module. Its documented USB maintenance function does not establish by itself that it accepts live CRSF control from a PC, but the 1 W Micro TX supports **Direct USB**: DIP 1–2 ON (flashing position), CRSF RX/TX pins 3/1, backpack disabled with its RX/TX pins cleared in its ExpressLRS WebUI (`http://10.0.0.1/hardware.html`), USB power at low output (25–50 mW) and CRSF at 921 600 baud (its classic CP2102 cannot generate 400 000). On 2026-12-18 this unit was bench-tested with a Meteor75 Pro P1, props off: USB link, radio link, telemetry and arming (ExpressLRS TX 4.1.0 and RX 4.0.0, since 3.x and 4.x do not bind; TELEM RATIO 1:4). Flight is still unverified. A released spring-centred throttle stick sends hover throttle (**Released-stick throttle**, 35 % by default, 15–70 % in Settings), and the status line shows Betaflight's own arm state from its flight-mode telemetry.
 
 On Mac, choose **Scan** under **F1 → BETAFPV → Device → HDMI capture device**. The picker and Lab show the same number and name. The number can change when devices move. With FFmpeg 9.1, Cometa checks the device identity again before opening or reconnecting. If the device disappears, close external video, search again and choose the input. The app does not open a camera during discovery.
 
@@ -129,7 +129,7 @@ While a real drone with GPS is connected, Cometa saves its position every second
 
 ## Guía de campo
 
-Guía de Cometa 1.9.0 para [Windows x64](instalar.md) y [Mac con Apple Silicon](macos.md#instalación-en-mac). En algunos teclados de Mac hay que mantener pulsada **Fn** al usar las teclas de función.
+Guía de Cometa 1.10.0 para [Windows x64](instalar.md) y [Mac con Apple Silicon](macos.md#instalación-en-mac). En algunos teclados de Mac hay que mantener pulsada **Fn** al usar las teclas de función.
 
 Abre **F1** para revisar el equipo, **F2** para probar los modelos y **F4** para ver las misiones. En **F7 → Vídeo** puedes configurar los instrumentos y la grabación. **F8** alterna entre el visor y la cabina.
 
@@ -144,7 +144,7 @@ Abre **F1** para revisar el equipo, **F2** para probar los modelos y **F4** para
 
 **F10** ensaya Sígueme, Vigilar o Buscar en el simulador; también incluye un recuento de vehículos con datos fijos. **Mayús+E** abre el ensayo de emisión. Ambos funcionan en local y permiten practicar sin enviar órdenes al dron ni publicar vídeo. [Cómo ensayar los dos recorridos](grafito-salida.md).
 
-### Medir el simulador en Cometa 1.9.0
+### Medir el simulador en Cometa 1.10.0
 
 Cierra Cometa. En Windows, abre PowerShell en la carpeta de la aplicación y ejecuta `.\cometa.exe --demo-bench 30`. En Mac, abre Terminal y ejecuta `/Applications/Cometa.app/Contents/MacOS/Cometa --demo-bench 30`. Si la instalaste solo para tu usuario, empieza la ruta por `~/Applications/`. La aplicación sigue un recorrido de 30 segundos y se cierra al terminar. Para probar la cámara por CPU, usa la variable de entorno `COMETA_RENDERER=cpu`.
 
@@ -197,9 +197,9 @@ En el Mac, la búsqueda enumera las fuentes sin abrir la cámara. El selector y 
 
 Comprueba que hay imagen en movimiento. Los fotogramas de una pantalla negra o de un aviso de la capturadora también se contabilizan. La cifra de fps mide la imagen mostrada. La latencia requiere una prueba independiente. El visor admite HUD, fotos, Visión y grabación doble.
 
-**Radio**. Ver vídeo no confirma que haya mando. Un puerto serie no demuestra nada por sí solo, pero el Micro TX 1 W sí puede recibir CRSF por USB en modo **Direct USB**: DIP 1–2 ON (posición de flasheo), pines CRSF 3/1 y backpack desactivado con sus pines vacíos en su WebUI de ExpressLRS, alimentación por USB a 25–50 mW y 921 600 baudios (su CP2102 no genera 400 000). El enlace USB se comprobó en esta unidad el 2026-12-18; el enlace de radio con el dron está pendiente. Cometa inicia la sesión en **SEGURO**, separa los datos de radio de la telemetría de la controladora y exige confirmación para cambiar de estado. Sin telemetría válida (`feature TELEMETRY` en el Meteor75) y un mando comprobado no habilita el control inicial. El perfil carece de despegue, aterrizaje automático y retorno a casa.
+**Radio**. Ver vídeo no confirma que haya mando. Un puerto serie no demuestra nada por sí solo, pero el Micro TX 1 W sí puede recibir CRSF por USB en modo **Direct USB**: DIP 1–2 ON (posición de flasheo), pines CRSF 3/1 y backpack desactivado con sus pines vacíos en su WebUI de ExpressLRS, alimentación por USB a 25–50 mW y 921 600 baudios (su CP2102 no genera 400 000). El 2026-12-18 esta unidad se probó en banco con un Meteor75 Pro P1, sin hélices: enlace USB, enlace de radio, telemetría y armado (ExpressLRS TX 4.1.0 y RX 4.0.0, porque 3.x y 4.x no enlazan; TELEM RATIO 1:4). El vuelo sigue sin validar. Con el stick de gas suelto en el centro se envía el gas de flotar (**Gas al soltar**, 35 % por defecto, 15–70 % en Ajustes) y la línea de estado muestra si Betaflight está armado según su telemetría de modo de vuelo. Cometa inicia la sesión en **SEGURO**, separa los datos de radio de la telemetría de la controladora y exige confirmación para cambiar de estado. Sin telemetría válida (`feature TELEMETRY` en el Meteor75) y un mando comprobado no habilita el control inicial. El perfil carece de despegue, aterrizaje automático y retorno a casa.
 
-**Pendiente de banco**. Quedan por validar el modelo y firmware concretos, la interfaz CRSF, el enlace con el receptor, la asignación del mando, la pérdida de enlace y el retardo del conjunto de vídeo. Haz las comprobaciones en tierra y [sin hélices](https://betaflight.com/docs/wiki/app/motors-tab). No uses el visor de captura como referencia de pilotaje. Las pruebas por software no certifican el vuelo.
+**Pendiente de vuelo**. La interfaz CRSF, el enlace con el receptor, la telemetría y el armado se comprobaron en banco el 2026-12-18. Quedan por validar el gas de flotar en vuelo, la pérdida de enlace (failsafe) y el retardo del conjunto de vídeo. Haz las comprobaciones en tierra y [sin hélices](https://betaflight.com/docs/wiki/app/motors-tab). No uses el visor de captura como referencia de pilotaje. Las pruebas por software no certifican el vuelo.
 
 ### HUD y grabación doble
 

@@ -1,6 +1,6 @@
 # Modelos, licencias y decodificadores
 
-**Cometa 1.9.0.** La tienda tiene **12 fichas** y **21 variantes** descargables en 11 familias. BAMBI sigue siendo una importación local. El detalle de cada peso está en el [registro](MODELO-REGISTRO.md). [English](#english).
+**Cometa 1.10.0.** La tienda tiene **12 fichas** y **21 variantes** descargables en 11 familias. BAMBI sigue siendo una importación local. El detalle de cada peso está en el [registro](MODELO-REGISTRO.md). [English](#english).
 
 ## Qué exige el catálogo
 
@@ -14,7 +14,7 @@ Los pesos no van en el instalador. **Verificar archivos** incluye variantes inac
 
 Segmentación, pose y OCR tienen decodificadores propios y un esquema cerrado de tarea y formato. Una tarea o un formato desconocidos no se dibujan como cajas.
 
-Esos decodificadores no añaden fichas a la tienda. No hay pesos de segmentación, pose, OCR, caras ni matrículas en el catálogo de la 1.9.0. El texto que un decodificador OCR devolviera no se escribe en el registro ni en el diagnóstico. No hay identificación biométrica.
+Esos decodificadores no añaden fichas a la tienda. No hay pesos de segmentación, pose, OCR, caras ni matrículas en el catálogo de la 1.10.0. El texto que un decodificador OCR devolviera no se escribe en el registro ni en el diagnóstico. No hay identificación biométrica.
 
 No hay cifras de acierto ni de latencia medidas en Legion Go o en Mac. No copies números de otros bancos de pruebas. Hacen falta al menos 30 pasadas por tarea y modelo en ese hardware antes de hablar de precisión.
 
@@ -32,6 +32,6 @@ An available card needs a recognized SPDX license and a SHA-256. Empty text, “
 
 Weights stay out of the installer. **Verify files** checks inactive variants. **Repair** downloads the file that failed the check.
 
-Segment, pose and OCR have pure decoders and a closed task schema. An unknown task is not drawn as boxes. Those decoders do not add store cards. The 1.9.0 catalogue has no segmentation, pose, OCR, face or plate weights, and no biometric identification. Recognized text is kept out of the log and the diagnostic.
+Segment, pose and OCR have pure decoders and a closed task schema. An unknown task is not drawn as boxes. Those decoders do not add store cards. The 1.10.0 catalogue has no segmentation, pose, OCR, face or plate weights, and no biometric identification. Recognized text is kept out of the log and the diagnostic.
 
 Accuracy and latency on a Legion Go or a Mac are not measured. Do not copy outside benchmarks. At least 30 passes per task and model on that hardware are still required before quoting a figure. Detection stays off until you enable it, and every prediction needs a person to review it.

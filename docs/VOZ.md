@@ -1,6 +1,6 @@
 # Voz local F12
 
-**Cometa 1.9.0.** [English](#english).
+**Cometa 1.10.0.** [English](#english).
 
 ## Qué hace
 
@@ -30,7 +30,7 @@ Si una pregunta lleva una cifra con más de tres decimales y el proveedor usa re
 
 ## En vuelo
 
-La voz está desactivada en vuelo real en la 1.9.0. Antes de habilitarla hay que medir en la Legion Go al menos 10 minutos (mejor 30), enchufada y a batería, con vídeo, detección, PiP, emisión y voz, y revisar el `p95` de la interfaz. Solo entonces se pone `VOICE_IN_FLIGHT_MEASURED` a `true` en `crates/core/src/voice.rs`; un ajuste no salta esa constante. En tierra y en la demo funciona ya.
+La voz está desactivada en vuelo real en la 1.10.0. Antes de habilitarla hay que medir en la Legion Go al menos 10 minutos (mejor 30), enchufada y a batería, con vídeo, detección, PiP, emisión y voz, y revisar el `p95` de la interfaz. Solo entonces se pone `VOICE_IN_FLIGHT_MEASURED` a `true` en `crates/core/src/voice.rs`; un ajuste no salta esa constante. En tierra y en la demo funciona ya.
 
 ## Límites de esta versión
 
@@ -48,6 +48,6 @@ macOS shows the microphone prompt (`NSMicrophoneUsageDescription`) and the app i
 
 The five read-only queries work even without a language provider through the local matcher in all seven languages: `enaire_zone`, `weather_now`, `adsb_nearby`, `last_flight` and `settings_snapshot`. At most two calls per turn, arguments under 64 B and a sanitised result under 4 KB. In the demo they return `error: demo`. A command such as “take off” or “yes” never opens a dialog or builds a flight action. Questions carrying a number with more than three decimals are not sent to a network provider. **CLEAR CHAT** deletes the history.
 
-Voice is disabled in real flight in 1.9.0. Enabling it requires a Legion Go run of at least 10 minutes (ideally 30), plugged in and on battery, with video, detection, PiP, publish and voice, and a reviewed UI `p95`. Only then may `VOICE_IN_FLIGHT_MEASURED` be set to `true` in `crates/core/src/voice.rs`; a setting cannot bypass that constant. It works on the ground and in the demo today.
+Voice is disabled in real flight in 1.10.0. Enabling it requires a Legion Go run of at least 10 minutes (ideally 30), plugged in and on battery, with video, detection, PiP, publish and voice, and a reviewed UI `p95`. Only then may `VOICE_IN_FLIGHT_MEASURED` be set to `true` in `crates/core/src/voice.rs`; a setting cannot bypass that constant. It works on the ground and in the demo today.
 
 A physical microphone and the real model have not been tested in this environment; tests use in-memory WAV and do not open the device. Piper is not included: the system voice is used. No global p95 or Legion Go transcription time has been measured.

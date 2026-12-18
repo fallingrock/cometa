@@ -47,6 +47,7 @@
       <div class="head-tools">
         <a class="lang" href="../" hreflang="en" lang="en">EN</a>
         <a class="ghost-link" href="https://github.com/josete734/cometa">GitHub</a>
+        <a class="ghost-link" href="https://app.cometapp.org/?lang=es">Acceder</a>
         <a class="head-cta" href="#download">Descargar</a>
         <details class="menu">
           <summary aria-label="Menú"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></summary>
@@ -57,6 +58,7 @@
             <a href="#compatibility">Compatibilidad</a>
             <a href="../manual/">Manual</a>
             <a href="https://github.com/josete734/cometa">GitHub</a>
+            <a href="https://app.cometapp.org/?lang=es">Acceder</a>
             <a class="menu-cta" href="#download">Descargar</a>
           </nav>
         </details>
@@ -77,21 +79,21 @@
           </h1>
           <p class="hero-lead">Estación de tierra de código abierto para Windows y Mac Apple Silicon. Vídeo, telemetría, mapas, visión local y simulador offline en una sola ventana. En local por defecto; en la nube cuando tú quieras.</p>
           <div class="hero-ctas">
-            <a class="btn btn-flare" href="https://github.com/josete734/cometa/releases/download/v1.9.0/Cometa-Setup-x64.exe">
+            <a class="btn btn-flare" href="https://github.com/josete734/cometa/releases/download/v1.10.0/Cometa-Setup-x64.exe">
               <span><strong>Descargar para Windows</strong><small>instalador x64 &middot; Windows 10+</small></span>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4.5 20h15"/></svg>
             </a>
-            <a class="btn btn-ghost" href="https://github.com/josete734/cometa/releases/download/v1.9.0/Cometa-macOS-arm64.zip">
+            <a class="btn btn-ghost" href="https://github.com/josete734/cometa/releases/download/v1.10.0/Cometa-macOS-arm64.zip">
               <span><strong>Descargar para Mac</strong><small>Apple Silicon &middot; macOS 14+</small></span>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4.5 20h15"/></svg>
             </a>
           </div>
           <p class="hero-alt">
-            <a href="https://app.cometapp.org/">Abrir el panel en la nube &rarr;</a>
+            <a href="https://app.cometapp.org/?lang=es">Abrir el panel en la nube &rarr;</a>
             <span class="sep" aria-hidden="true">/</span>
             <a href="../manual/">Leer el manual</a>
           </p>
-          <p class="hero-meta mono">Versión 1.9.0 &middot; GPL-3.0 &middot; Windows x64 &middot; macOS 14+ en Apple Silicon</p>
+          <p class="hero-meta mono">Versión 1.10.0 &middot; GPL-3.0 &middot; Windows x64 &middot; macOS 14+ en Apple Silicon</p>
         </div>
 
         <div class="hero-visual">
@@ -359,8 +361,8 @@
               <h3>Tu vuelo te espera.</h3>
               <p class="ticket-lead">Entra con Google o GitHub y vincula la app de escritorio con su código de 8 caracteres.</p>
               <div class="ticket-actions">
-                <a class="btn btn-solid" href="https://app.cometapp.org/">Continuar con GitHub</a>
-                <a class="btn btn-ghost" href="https://app.cometapp.org/">Continuar con Google</a>
+                <a class="btn btn-solid" href="https://app.cometapp.org/auth/github?next=%2F%3Flang%3Des">Continuar con GitHub</a>
+                <a class="btn btn-ghost" href="https://app.cometapp.org/auth/google?next=%2F%3Flang%3Des">Continuar con Google</a>
               </div>
               <div class="ticket-divider" aria-hidden="true"></div>
               <span class="mono ticket-label">CÓDIGO DE EQUIPO / EJEMPLO</span>
@@ -394,11 +396,11 @@
           </li>
           <li class="compat-row" data-reveal>
             <div class="compat-name"><h3>MAVLink <small>ArduPilot / PX4</small></h3><p class="status status-dev mono">En desarrollo</p></div>
-            <p class="compat-desc">F1 &rarr; MAVLink ofrece telemetría UDP experimental y subida de misiones, probadas con un vehículo simulado. Salir de SAFE necesita un perfil DroneBridge o SITL, una lista blanca y sticks neutros. Sin validar en vuelo; la subida de geocerca no está en 1.9.0.</p>
+            <p class="compat-desc">F1 &rarr; MAVLink ofrece telemetría UDP experimental y subida de misiones, probadas con un vehículo simulado. Salir de SAFE necesita un perfil DroneBridge o SITL, una lista blanca y sticks neutros. Sin validar en vuelo; la subida de geocerca no está en 1.10.0.</p>
           </li>
           <li class="compat-row" data-reveal>
             <div class="compat-name"><h3>ExpressLRS <small>CRSF serie</small></h3><p class="status status-exp mono">Conexión experimental</p></div>
-            <p class="compat-desc">La app ofrece conexión serie. Las pruebas usan un módulo simulado. Pendiente de validación con hardware.</p>
+            <p class="compat-desc">Un Micro TX 1 W de BetaFPV por USB controla el Meteor75 Pro P1 sin emisora: gas de flotar con el stick suelto y el estado de armado real de Betaflight en pantalla. Probado en banco sin hélices; sin validar en vuelo.</p>
           </li>
         </ul>
         <p class="compat-links" data-reveal><a class="link-arrow" href="https://github.com/josete734/cometa/blob/main/docs/COMPATIBILITY.md">Leer la guía de compatibilidad <span aria-hidden="true">&rarr;</span></a></p>
@@ -409,21 +411,21 @@
       <div class="wrap">
         <div class="closing-card" data-reveal>
           <div class="closing-copy">
-            <p class="eyebrow mono">DESCARGAS / VERSIÓN 1.9.0</p>
+            <p class="eyebrow mono">DESCARGAS / VERSIÓN 1.10.0</p>
             <h2 class="display" id="closing-title">A volar.</h2>
             <p class="closing-lead">Una cabina completa para Windows y Mac Apple Silicon. Gratis, de código abierto y lista para volar sin dron: firmada, notarizada y GPL-3.0.</p>
             <p class="closing-alt">
               <a href="../manual/#install">Guía de instalación</a>
-              <a href="https://app.cometapp.org/">Abrir el panel en la nube</a>
-              <a href="https://github.com/josete734/cometa/releases/tag/v1.9.0">Notas de la versión 1.9.0</a>
+              <a href="https://app.cometapp.org/?lang=es">Abrir el panel en la nube</a>
+              <a href="https://github.com/josete734/cometa/releases/tag/v1.10.0">Notas de la versión 1.10.0</a>
             </p>
           </div>
           <div class="closing-ctas">
-            <a class="btn btn-flare" href="https://github.com/josete734/cometa/releases/download/v1.9.0/Cometa-Setup-x64.exe">
+            <a class="btn btn-flare" href="https://github.com/josete734/cometa/releases/download/v1.10.0/Cometa-Setup-x64.exe">
               <span><strong>Windows &middot; Instalador x64</strong><small>instalador x64</small></span>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4.5 20h15"/></svg>
             </a>
-            <a class="btn btn-ghost" href="https://github.com/josete734/cometa/releases/download/v1.9.0/Cometa-macOS-arm64.zip">
+            <a class="btn btn-ghost" href="https://github.com/josete734/cometa/releases/download/v1.10.0/Cometa-macOS-arm64.zip">
               <span><strong>Mac &middot; Apple Silicon</strong><small>macOS 14+</small></span>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4.5 20h15"/></svg>
             </a>
@@ -440,7 +442,7 @@
           <svg class="brand-logo" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M12 1.5 22.5 12 12 22.5 1.5 12Z" fill="#ff5a2a"/><path d="M12 7.5 16.5 12 12 16.5 7.5 12Z" fill="#000"/></svg>
           <span class="brand-name">Cometa</span>
         </a>
-        <p>Estación de tierra de código abierto para drones.<br>GPL-3.0 &middot; Versión 1.9.0.</p>
+        <p>Estación de tierra de código abierto para drones.<br>GPL-3.0 &middot; Versión 1.10.0.</p>
       </div>
       <nav class="foot-col" aria-label="Producto">
         <p class="foot-title mono">Producto</p>
@@ -455,7 +457,7 @@
         <p class="foot-title mono">Proyecto</p>
         <ul>
           <li><a href="https://github.com/josete734/cometa">GitHub</a></li>
-          <li><a href="https://github.com/josete734/cometa/releases/tag/v1.9.0">Versión 1.9.0</a></li>
+          <li><a href="https://github.com/josete734/cometa/releases/tag/v1.10.0">Versión 1.10.0</a></li>
           <li><a href="https://github.com/josete734/cometa/blob/main/docs/COMPATIBILITY.md">Guía de compatibilidad</a></li>
           <li><a href="https://github.com/josete734/cometa/blob/main/LICENSE">Licencia GPL-3.0</a></li>
         </ul>

@@ -197,7 +197,7 @@ Esta sección resume solo lo que está en el código. El detalle byte a byte est
 
 **BLE.** Servicio GATT `0xFFF0`, notificación `0xFFF4`, escritura `0xFFF5`, trozos de hasta 240 B. Comandos `0x07/0x45` (PIN de emparejamiento; el dron empuja `0x07/0x46` y hay que responder con la secuencia exacta), `0x07/0x93` (informe WLM), `0x07/0x0C`, `0x07/0x07` y `0x07/0x0E` (BSSID, SSID, clave) y `0x07/0x47` (ConnectToWiFi, opcional).
 
-**CRSF/ELRS** (`crsf.rs`). Baudios 400 000 por defecto y 921 600 como opción; canales en trama `0x16` (16 canales de 11 bits, centro 992) cada 10 ms; CRC-8 con polinomio `0xD5`. Telemetría admitida: actitud (`0x1E`), batería (`0x08`), GPS (`0x02`) y estadísticas de enlace (`0x14`). Cada sensor mantiene su propia marca de tiempo y el módulo no puede prolongar la vigencia de los datos de la controladora.
+**CRSF/ELRS** (`crsf.rs`). Baudios 921 600 por defecto y 400 000 como opción; canales en trama `0x16` (16 canales de 11 bits, centro 992) cada 10 ms; CRC-8 con polinomio `0xD5`. Telemetría admitida: actitud (`0x1E`), batería (`0x08`), GPS (`0x02`) estadísticas de enlace (`0x14`) y modo de vuelo de Betaflight (`0x21`, con `*` final si está desarmado). Cada sensor mantiene su propia marca de tiempo y el módulo no puede prolongar la vigencia de los datos de la controladora.
 
 Documentos relacionados: [DRIVERS.md](DRIVERS.md), [SITL.md](SITL.md) y [MODELO-REGISTRO.md](MODELO-REGISTRO.md). Pueden estar desfasados respecto al código: ante una discrepancia manda el código.
 
@@ -211,7 +211,7 @@ Ejecuta `cargo test --workspace --locked` para comprobar los dos paquetes. El n�
 | `crates/core/tests/e2e_loopback.rs` | Sesión del Neo completa contra un dron simulado por UDP local (4) |
 | `crates/core/tests/real_captures.rs` | Tramas reales capturadas, desde `tests/fixtures` (15) |
 | `crates/core/tests/video_reassembly.rs` | Reensamblado de vídeo (11) |
-| `crates/core/tests/crsf_sim.rs` | Módulo CRSF simulado sobre un `socketpair` (5); solo `cfg(unix)`, no corre en el CI de Windows |
+| `crates/core/tests/crsf_sim.rs` | Módulo CRSF simulado sobre un `socketpair` (8); solo `cfg(unix)`, no corre en el CI de Windows |
 | `crates/core/tests/forest_almoster.rs` | Análisis forestal de extremo a extremo (1) |
 | `crates/cometa/tests/cli_e2e.rs` | CLI, acceso al perfil, cierre del proceso de prueba y exclusión de la clave Wi-Fi del registro. La contención del bloqueo se prueba con dos procesos en Unix y con un mutex de prueba en Windows. |
 | `crates/cometa/tests/design_tokens.rs`, `ui_density.rs` | Tokens de diseño y densidad de la UI (5 y 2) |
