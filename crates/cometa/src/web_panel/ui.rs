@@ -23,7 +23,7 @@ pub(super) fn settings(app: &mut CometaApp, ui: &mut Ui) {
         if !enabled {
             ui.label(
                 egui::RichText::new(crate::i18n::text(
-                    "Desactivado. Al activarlo, Cometa empieza a escuchar solo en este equipo (127.0.0.1:8090) hasta que elijas otro alcance.",
+                    "Desactivado. Al activarlo, Cometa empieza a escuchar solo en este equipo (en el puerto configurado) hasta que elijas otro alcance.",
                 ))
                 .font(proportional(FONT_SMALL))
                 .color(MUT),

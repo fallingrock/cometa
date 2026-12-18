@@ -537,7 +537,10 @@ impl CloudPanel {
                         self.auto_stamp = Some(0);
                         self.auto_pending_since = None;
                         self.last_auto_check = None;
-                        notice = Some((format!("Cuenta vinculada: {}", account.email), true));
+                        notice = Some((
+                            crate::i18n::text(format!("Cuenta vinculada: {}", account.email)),
+                            true,
+                        ));
                     }
                     Err(e) => {
                         self.error = e;
@@ -568,7 +571,7 @@ impl CloudPanel {
                             ));
                         }
                         lock(&self.status).clear();
-                        notice = Some((msg, outcome.skipped_files.is_empty()));
+                        notice = Some((crate::i18n::text(msg), outcome.skipped_files.is_empty()));
                     }
                     Err(e) => {
                         lock(&self.status).clear();
@@ -725,16 +728,20 @@ pub(super) fn settings(app: &mut CometaApp, ui: &mut egui::Ui) {
             let status = app.cloud_panel.status();
             if !status.is_empty() {
                 ui.label(
-                    egui::RichText::new(status)
+                    egui::RichText::new(crate::i18n::text(status))
                         .font(proportional(FONT_SMALL))
                         .color(MUT),
                 );
             }
             if let Some(error) = app.cloud_panel.error().map(str::to_string) {
                 ui.label(
-                    egui::RichText::new(format!("{}: {error}", crate::i18n::t("Error")))
-                        .font(proportional(FONT_SMALL))
-                        .color(RED),
+                    egui::RichText::new(format!(
+                        "{}: {}",
+                        crate::i18n::t("Error"),
+                        crate::i18n::text(error)
+                    ))
+                    .font(proportional(FONT_SMALL))
+                    .color(RED),
                 );
             }
             if app.cloud_panel.sync_active() {
@@ -745,11 +752,10 @@ pub(super) fn settings(app: &mut CometaApp, ui: &mut egui::Ui) {
                 );
             } else if app.cloud_panel.last_sync_text() != "nunca" {
                 ui.label(
-                    egui::RichText::new(format!(
-                        "{}: {}",
-                        crate::i18n::t("Última sincronización"),
+                    egui::RichText::new(crate::i18n::text(format!(
+                        "Última sincronización: {}",
                         app.cloud_panel.last_sync_text()
-                    ))
+                    )))
                     .font(proportional(FONT_SMALL))
                     .color(MUT),
                 );
@@ -788,9 +794,13 @@ pub(super) fn settings(app: &mut CometaApp, ui: &mut egui::Ui) {
             }
             if let Some(error) = app.cloud_panel.error().map(str::to_string) {
                 ui.label(
-                    egui::RichText::new(format!("{}: {error}", crate::i18n::t("Error")))
-                        .font(proportional(FONT_SMALL))
-                        .color(RED),
+                    egui::RichText::new(format!(
+                        "{}: {}",
+                        crate::i18n::t("Error"),
+                        crate::i18n::text(error)
+                    ))
+                    .font(proportional(FONT_SMALL))
+                    .color(RED),
                 );
             }
             ui.label(
