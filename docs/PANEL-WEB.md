@@ -53,7 +53,16 @@ Todas las rutas vuelven a comprobar la contención canónica dentro de la carpet
 - Las descargas y las imágenes usan lista blanca de tipos y una comprobación canónica de que el archivo queda dentro de la carpeta de vuelos.
 - Los registros del panel (`web` en el registro técnico) no incluyen tokens, códigos de emparejamiento, nombres de red ni coordenadas.
 
-## Límites de la 1.8.0
+## Novedades del panel (1.9.0)
+
+- **Cuenta y cuota.** En la nube, la cabecera lateral muestra avatar con iniciales, correo y barra de cuota (usado / 1 GiB) que se refresca al volver a la pestaña; **Cerrar sesión** y **Eliminar cuenta** (con confirmación propia) quedan en la ficha de sesión.
+- **Historial más útil.** Gráfica real de actividad de los últimos 14 días, ordenación por fecha, duración, distancia, altitud o batería, chips de filtros activos con limpieza rápida, colores de batería y tarjetas de incidencia que abren el vuelo en ese instante.
+- **Vuelo.** Cursor arrastrable sobre las gráficas, coordenadas y altitud del cursor sobre el mapa, etiquetas de Inicio/Fin, atajos de teclado (`←/→` 1 s, `Mayús` 5 s, `Inicio/Fin`, `Espacio` reproducir) y estados de error con reintento.
+- **Galería.** Filtro de fuente en escritorio, navegación anterior/siguiente en la ficha (también con flechas), contador, descarga del original y copia de coordenadas en avistamientos.
+- **Navegación y accesibilidad.** Barra de progreso, botón de actualizar, atajos `/` (buscar), `1/2/3` y `g+h/v/a` (secciones), `?` (ayuda), foco atrapado en diálogos, `aria-current` en la navegación, enlace para saltar al contenido y respeto por `prefers-reduced-motion`.
+- **Sin conexión.** Aviso al perder/recuperar conexión, tarjetas de error con **Reintentar** y refresco silencioso de la sesión.
+
+## Límites de la 1.9.0
 
 - El panel local no tiene nube ni cuentas: no sincroniza entre equipos ni sale de la red local o la tailnet de Tailscale. Para ver los vuelos desde cualquier navegador con tu cuenta usa **Cometapp Cloud** (opcional; [guía](COMETAPP-CLOUD.md)).
 - Sin HTTPS propio en **Red local**: el tráfico va en claro dentro de la red de confianza. Para redes ajenas usa **Tailscale** o limita el alcance a **Solo este equipo**.

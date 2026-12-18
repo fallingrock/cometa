@@ -2,13 +2,17 @@
 <html lang="es">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#050607">
   <title>Cometa</title>
   <link rel="preload" href="/fonts/Inter-Regular.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="/fonts/Inter-SemiBold.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="stylesheet" href="/app.css">
 </head>
 <body>
+  <a class="skip-link" href="#view">Saltar al contenido</a>
+  <div id="progress" class="progress hidden" role="progressbar" aria-label="Cargando datos"><i></i></div>
   <div id="login" class="login hidden" role="dialog" aria-modal="true" aria-labelledby="login-title">
     <form id="login-form" class="login-card" autocomplete="off">
       <div class="brand"><span class="mark" aria-hidden="true"></span><span>Cometa</span><span class="brand-sub">panel local</span></div>
@@ -22,13 +26,26 @@
     </form>
     <div id="cloud-login" class="login-card hidden">
       <div class="brand"><span class="mark" aria-hidden="true"></span><span>Cometa</span><span class="brand-sub">Cometapp Cloud</span></div>
-      <h1>Entrar en Cometa</h1>
-      <p>Crea tu cuenta o inicia sesión para ver y sincronizar tus vuelos en la nube.</p>
-      <a id="login-github" class="btn primary" href="/auth/github">Continuar con GitHub</a>
-      <a id="login-google" class="btn" href="/auth/google">Continuar con Google</a>
-      <a id="login-dev" class="btn hidden" href="/auth/dev">Entrar en desarrollo</a>
-      <p class="fine">Solo lectura. Tus vuelos son privados y solo los ve tu cuenta.</p>
+      <h1 id="cloud-title">Entrar en Cometa</h1>
+      <p>Crea tu cuenta o inicia sesión para ver y sincronizar tus vuelos en la nube desde cualquier navegador.</p>
+      <ul class="login-features">
+        <li>Historial, mapa de recorridos y gráficas</li>
+        <li>Galería de vídeos, fotos y avistamientos</li>
+        <li>Cabina en vivo de solo lectura</li>
+      </ul>
+      <div class="provider-buttons">
+        <a id="login-github" class="btn primary provider-btn" href="/auth/github">
+          <svg class="provider-ico" viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.5 7.5 0 0 1 2-.27c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
+          Continuar con GitHub
+        </a>
+        <a id="login-google" class="btn provider-btn" href="/auth/google">
+          <svg class="provider-ico" viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><path fill="#EA4335" d="M9 3.48c1.69 0 2.83.73 3.48 1.34l2.54-2.48C13.46.89 11.43 0 9 0 5.48 0 2.44 2.02.96 4.96l2.91 2.26C4.6 5.25 6.62 3.48 9 3.48z"/><path fill="#4285F4" d="M17.64 9.2c0-.74-.06-1.28-.19-1.84H9v3.34h4.96c-.1.83-.64 2.08-1.84 2.92l2.84 2.2c1.7-1.57 2.68-3.88 2.68-6.62z"/><path fill="#FBBC05" d="M3.88 10.78A5.54 5.54 0 0 1 3.58 9c0-.62.11-1.22.29-1.78L.96 4.96A9.008 9.008 0 0 0 0 9c0 1.45.35 2.82.96 4.04l2.92-2.26z"/><path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.84-2.2c-.76.53-1.78.91-3.12.91-2.38 0-4.4-1.77-5.12-4.04L.96 12.74C2.44 15.68 5.48 18 9 18z"/></svg>
+          Continuar con Google
+        </a>
+        <a id="login-dev" class="btn provider-btn hidden" href="/auth/dev">Entrar en desarrollo</a>
+      </div>
       <p id="cloud-error" class="error" role="alert"></p>
+      <p class="fine">Solo lectura. Tus vuelos son privados y solo los ve tu cuenta. Al continuar aceptas los <a class="fine-link" href="https://cometapp.org/terms/" target="_blank" rel="noopener">términos</a> y la <a class="fine-link" href="https://cometapp.org/privacy/" target="_blank" rel="noopener">política de privacidad</a>.</p>
     </div>
   </div>
   <div id="app" class="app hidden">
@@ -36,7 +53,11 @@
     <aside class="side" id="side" aria-label="Navegación del panel">
       <div class="brand"><span class="mark" aria-hidden="true"></span><span>Cometa</span><span class="brand-sub">panel local</span></div>
       <div class="device-card" id="device-card"></div>
-      <div class="search"><input id="search" type="search" placeholder="Buscar misión…" aria-label="Buscar misión"></div>
+      <div class="search">
+        <input id="search" type="search" placeholder="Buscar misión…" aria-label="Buscar misión" autocomplete="off">
+        <kbd class="search-kbd" aria-hidden="true">/</kbd>
+        <button id="search-clear" class="search-clear hidden" type="button" aria-label="Limpiar búsqueda">×</button>
+      </div>
       <nav class="nav" aria-label="Secciones">
         <div class="nav-group">Misiones</div>
         <a href="#/" data-nav="history" class="nav-link"><span class="ico" aria-hidden="true">≡</span>Historial</a>
@@ -47,7 +68,8 @@
       <div class="sources" id="sources"></div>
       <div class="side-foot">
         <div class="session" id="session-card"></div>
-        <div class="version">Cometa 1.8.0 · Grafito 1.0</div>
+        <button class="link-btn shortcuts-link" id="shortcuts-btn" type="button">Atajos de teclado</button>
+        <div class="version">Cometa 1.9.0 · Grafito 1.0</div>
       </div>
     </aside>
     <main class="main">
@@ -56,7 +78,10 @@
           <button class="icon-btn" id="menu-btn" aria-label="Abrir menú" aria-controls="side" aria-expanded="false">☰</button>
           <div class="crumb" id="crumb"></div>
         </div>
-        <div class="top-actions" id="top-actions"></div>
+        <div class="top-right">
+          <button class="icon-btn refresh-btn" id="refresh-btn" type="button" aria-label="Actualizar datos" title="Actualizar datos"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v6h-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <div class="top-actions" id="top-actions"></div>
+        </div>
       </header>
       <div id="view" class="view" tabindex="-1"></div>
     </main>
@@ -84,6 +109,33 @@
   <div id="media-modal" class="modal-wrap hidden" role="dialog" aria-modal="true" aria-labelledby="media-title">
     <div class="modal-backdrop" id="media-backdrop"></div>
     <div class="modal" id="media-modal-body"></div>
+  </div>
+  <div id="confirm-modal" class="modal-wrap hidden" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-desc">
+    <div class="modal-backdrop" id="confirm-backdrop"></div>
+    <div class="modal confirm-card">
+      <h2 id="confirm-title">Confirmar</h2>
+      <p id="confirm-desc" class="muted"></p>
+      <div class="modal-actions confirm-actions">
+        <button class="btn ghost" id="confirm-cancel" type="button">Cancelar</button>
+        <button class="btn danger" id="confirm-ok" type="button">Confirmar</button>
+      </div>
+    </div>
+  </div>
+  <div id="shortcuts-modal" class="modal-wrap hidden" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title">
+    <div class="modal-backdrop" id="shortcuts-backdrop"></div>
+    <div class="modal confirm-card shortcuts-card">
+      <div class="modal-head"><h2 id="shortcuts-title">Atajos de teclado</h2><button class="modal-close" id="shortcuts-close" type="button" aria-label="Cerrar">×</button></div>
+      <dl class="shortcuts-list">
+        <div><dt><kbd>/</kbd></dt><dd>Buscar misión</dd></div>
+        <div><dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></dt><dd>Historial · Vuelo · Galería</dd></div>
+        <div><dt><kbd>g</kbd> y <kbd>h</kbd>/<kbd>v</kbd>/<kbd>a</kbd></dt><dd>Ir a Historial, Vuelo o Galería</dd></div>
+        <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Mover el cursor del vuelo (con <kbd>Mayús</kbd>, 5 s)</dd></div>
+        <div><dt><kbd>Espacio</kbd></dt><dd>Reproducir o pausar en el vuelo</dd></div>
+        <div><dt><kbd>Esc</kbd></dt><dd>Cerrar diálogos o limpiar la búsqueda</dd></div>
+        <div><dt><kbd>?</kbd></dt><dd>Mostrar esta ayuda</dd></div>
+      </dl>
+      <p class="fine">Los atajos no se activan mientras escribes en un campo de texto.</p>
+    </div>
   </div>
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   <script src="/app.js" defer></script>

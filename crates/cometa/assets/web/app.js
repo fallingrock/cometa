@@ -8,6 +8,21 @@ const state = {
   compareId: '', compareDetail: null,
   media: null, galleryFilter: { days: 30, source: '' }, mediaOpen: null, videoVariant: 0,
   cloud: false, providers: [], live: null, liveTimer: 0, sheet: { target: 'history', days: 30, source: '' }, renderGen: 0, mediaAt: 0, focusReturn: null,
+  sort: 'newest', pendingCursor: null, confirmAction: null, dialogReturn: null, galleryItems: [], galleryIndex: -1, sessionTimer: 0, keyPrefix: '', keyPrefixAt: 0,
+};
+let busyCount = 0;
+function setBusy(delta) {
+  busyCount = Math.max(0, busyCount + delta);
+  const el = $('#progress'); if (!el) return;
+  el.classList.toggle('hidden', busyCount === 0);
+  el.setAttribute('aria-hidden', busyCount ? 'false' : 'true');
+}
+const initials = (name, email) => {
+  const base = String(name || email || '?').trim();
+  const parts = base.split(/[\s@._-]+/).filter(Boolean);
+  const first = (parts[0] || '?')[0] || '?';
+  const second = parts.length > 1 ? (parts[1][0] || '') : '';
+  return (first + second).toUpperCase();
 };
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const attr = (v) => esc(v);
@@ -21,7 +36,13 @@ const fmtAlt = (v) => Number.isFinite(v) ? `${v.toLocaleString('es-ES', { maximu
 const fmtSpeed = (v) => Number.isFinite(v) ? `${v.toLocaleString('es-ES', { maximumFractionDigits: 1 })} m/s` : '—';
 const fmtBatt = (v) => Number.isFinite(v) ? `${Math.round(v)} %` : '—';
 const fmtAge = (v) => Number.isFinite(v) ? `${Math.round(v)} ms` : '—';
-const fmtBytes = (n) => n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`;
+const fmtBytes = (n) => {
+  n = Number(n) || 0;
+  if (n >= 1073741824) return `${(n / 1073741824).toLocaleString('es-ES', { maximumFractionDigits: 2 })} GB`;
+  if (n >= 1048576) return `${(n / 1048576).toLocaleString('es-ES', { maximumFractionDigits: 1 })} MB`;
+  if (n >= 1024) return `${Math.round(n / 1024).toLocaleString('es-ES')} KB`;
+  return `${n} B`;
+};
 const fmtDate = (m) => {
   if (!Number.isFinite(m.start) || m.start < 946684800) return m.date || '—';
   try {
@@ -40,15 +61,24 @@ const fmtDateParts = (m) => {
   return { day: String(d.getDate()).padStart(2, '0'), mon: new Intl.DateTimeFormat('es-ES', { month: 'short' }).format(d).replace('.', ''), rest: `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` };
 };
 let toastTimer;
-function toast(message) {
+function toast(message, tone = '') {
   const el = $('#toast'); if (!el) return;
-  el.textContent = message; el.classList.remove('hidden');
+  el.textContent = message; el.classList.remove('hidden', 'ok', 'warn'); if (tone) el.classList.add(tone);
   clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.add('hidden'), 3600);
 }
 async function api(path, options = {}) {
   const opts = { method: options.method || 'GET', credentials: 'same-origin', headers: {} };
   if (options.body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(options.body); }
-  const res = await fetch(path, opts);
+  const busy = !options.silent && path !== '/api/live';
+  if (busy) setBusy(1);
+  let res;
+  try {
+    res = await fetch(path, opts);
+  } catch (e) {
+    throw new Error(navigator.onLine === false ? 'Sin conexión' : 'Error de red');
+  } finally {
+    if (busy) setBusy(-1);
+  }
   if (res.status === 401) { showLogin(); throw new Error('unauthorized'); }
   const type = res.headers.get('content-type') || '';
   const data = type.includes('application/json') ? await res.json() : await res.text();
@@ -64,6 +94,8 @@ function showLogin(session) {
   if (session && Array.isArray(session.providers)) state.providers = session.providers;
   state.session = null; state.details.clear(); stopLive(); stopPlay();
   closeModal(); closeFilterSheet(); openDrawer(false);
+  document.body.classList.toggle('cloud-mode', state.cloud);
+  const login = $('#login'); if (login) login.setAttribute('aria-labelledby', state.cloud ? 'cloud-title' : 'login-title');
   $('#app').classList.add('hidden'); $('#login').classList.remove('hidden');
   const form = $('#login-form'); const cloud = $('#cloud-login');
   if (cloud) cloud.classList.toggle('hidden', !state.cloud);
@@ -76,10 +108,117 @@ function showLogin(session) {
     const go = $('#login-google'); if (go) { go.classList.toggle('hidden', !providers.includes('google')); go.href = `/auth/google?next=${next}`; }
     const dev = $('#login-dev'); if (dev) { dev.classList.toggle('hidden', !providers.includes('dev')); dev.href = `/auth/dev?next=${next}`; }
     const err = $('#cloud-error'); if (err) err.textContent = providers.length ? '' : 'El inicio de sesión aún no está disponible.';
+    const first = [gh, go, dev].find((el) => el && !el.classList.contains('hidden'));
+    if (first) requestAnimationFrame(() => { try { first.focus(); } catch (e) {} });
     return;
   }
   const pair = new URLSearchParams(location.search).get('pair');
-  if (pair && /^[0-9]{6}$/.test(pair)) { const input = $('#pair-code'); input.value = `${pair.slice(0, 3)} ${pair.slice(3)}`; input.focus(); }
+  const input = $('#pair-code');
+  if (pair && /^[0-9]{6}$/.test(pair) && input) input.value = `${pair.slice(0, 3)} ${pair.slice(3)}`;
+  if (input) requestAnimationFrame(() => { try { input.focus(); } catch (e) {} });
+}
+function openDialog(el, preferred) {
+  if (!el) return;
+  state.dialogReturn = document.activeElement;
+  el.classList.remove('hidden');
+  const target = preferred || el.querySelector('button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])');
+  if (target) requestAnimationFrame(() => { try { target.focus(); } catch (e) {} });
+}
+function closeDialog(el) {
+  if (!el) return;
+  const wasOpen = !el.classList.contains('hidden');
+  el.classList.add('hidden');
+  if (el.id === 'confirm-modal') state.confirmAction = null;
+  if (wasOpen && state.dialogReturn && state.dialogReturn.focus) { try { state.dialogReturn.focus(); } catch (e) {} }
+  state.dialogReturn = null;
+}
+function confirmDialog({ title, message, confirmLabel = 'Confirmar', danger = true, onConfirm }) {
+  const wrap = $('#confirm-modal'); if (!wrap) return;
+  const ok = $('#confirm-ok'), cancel = $('#confirm-cancel');
+  $('#confirm-title').textContent = title;
+  $('#confirm-desc').textContent = message;
+  ok.textContent = confirmLabel;
+  ok.classList.toggle('danger', !!danger);
+  ok.classList.toggle('primary', !danger);
+  ok.disabled = false; cancel.disabled = false;
+  state.confirmAction = onConfirm;
+  openDialog(wrap, cancel);
+  ok.onclick = async () => {
+    if (!state.confirmAction) return;
+    ok.disabled = true; cancel.disabled = true;
+    try {
+      await state.confirmAction();
+      closeDialog(wrap);
+    } catch (e) {
+      if (e.message !== 'unauthorized') toast(navigator.onLine === false ? 'Sin conexión' : 'No se pudo completar la operación', 'warn');
+    } finally {
+      ok.disabled = false; cancel.disabled = false;
+    }
+  };
+  cancel.onclick = () => closeDialog(wrap);
+}
+function openShortcuts() { openDialog($('#shortcuts-modal'), $('#shortcuts-close')); }
+function closeShortcuts() { closeDialog($('#shortcuts-modal')); }
+function filterChips(target) {
+  const f = target === 'gallery' ? state.galleryFilter : state.filter;
+  const chips = [];
+  if (f.days) chips.push(`<button type="button" class="chip-filter" data-fclear="days"><b>Últimos ${f.days} días</b> ×</button>`);
+  if (f.source) chips.push(`<button type="button" class="chip-filter" data-fclear="source"><b>${esc(f.source)}</b> ×</button>`);
+  if (target !== 'gallery' && state.filter.q.trim()) chips.push(`<button type="button" class="chip-filter" data-fclear="q"><b>“${esc(state.filter.q.trim())}”</b> ×</button>`);
+  return chips.length ? `<div class="filter-chips">${chips.join('')}</div>` : '';
+}
+function bindFilterChips(root, target, retry) {
+  $$('[data-fclear]', root).forEach((b) => b.onclick = () => {
+    const what = b.dataset.fclear;
+    const f = target === 'gallery' ? state.galleryFilter : state.filter;
+    if (what === 'q') {
+      state.filter.q = '';
+      const s = $('#search'); if (s) s.value = '';
+      updateSearchClear();
+    } else if (what === 'days') f.days = 0;
+    else if (what === 'source') f.source = '';
+    if (target === 'gallery') renderGallery();
+    else if (typeof retry === 'function') retry();
+    else loadList().then(renderHistoryIfHere).catch(() => toast('No se pudo filtrar', 'warn'));
+  });
+}
+function updateSearchClear() {
+  const s = $('#search'), c = $('#search-clear'), k = $('.search-kbd');
+  if (!s || !c) return;
+  const has = !!s.value;
+  c.classList.toggle('hidden', !has);
+  if (k) k.classList.toggle('hidden', has);
+}
+function sortedMissions() {
+  const arr = state.missions.slice();
+  switch (state.sort) {
+    case 'duration': arr.sort((a, b) => (b.duration_s || 0) - (a.duration_s || 0)); break;
+    case 'distance': arr.sort((a, b) => (b.distance_m || 0) - (a.distance_m || 0)); break;
+    case 'altitude': arr.sort((a, b) => (b.max_alt_m || 0) - (a.max_alt_m || 0)); break;
+    case 'battery': arr.sort((a, b) => (Number.isFinite(a.min_battery) ? a.min_battery : Infinity) - (Number.isFinite(b.min_battery) ? b.min_battery : Infinity)); break;
+    default: break;
+  }
+  return arr;
+}
+function dailyActivity(days = 14) {
+  const now = new Date();
+  const buckets = [];
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+    buckets.push({ date: d, key: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, count: 0 });
+  }
+  const byKey = new Map(buckets.map((b) => [b.key, b]));
+  for (const m of state.missions) {
+    if (!Number.isFinite(m.start) || m.start < 946684800) continue;
+    const d = new Date(m.start * 1000);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const b = byKey.get(key); if (b) b.count += 1;
+  }
+  const max = buckets.reduce((acc, b) => Math.max(acc, b.count), 0);
+  return { buckets, max };
+}
+function dateShort(d) {
+  try { return new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short' }).format(d).replace('.', ''); } catch (e) { return ''; }
 }
 function showApp() { applyBrand(); $('#login').classList.add('hidden'); $('#app').classList.remove('hidden'); }
 function sessionCard() {
@@ -88,9 +227,22 @@ function sessionCard() {
   const user = s.user || {};
   const account = user.email || user.name || s.device || '';
   const top = $('#device-card');
-  if (top) top.innerHTML = cloud
-    ? `<b>Tu cuenta</b><span class="scope">${esc(account)}</span>`
-    : `<b>Este equipo</b><span class="scope">${esc(host)}</span>`;
+  if (top) {
+    if (cloud) {
+      const q = s.quota;
+      let quota = '';
+      if (q && Number(q.limit) > 0) {
+        const used = Number(q.used) || 0, limit = Number(q.limit) || 0;
+        const pct = Math.max(0, Math.min(100, Math.round(used / limit * 100)));
+        const pctLabel = used > 0 && pct === 0 ? '<1' : String(pct);
+        quota = `<div class="quota ${pct >= 90 ? 'warn' : ''}"><div class="quota-bar"><i data-w="${pct || (used > 0 ? 1 : 0)}"></i></div><span>${fmtBytes(used)} de ${fmtBytes(limit)} · ${pctLabel} %</span></div>`;
+      }
+      top.innerHTML = `<div class="account-head"><span class="avatar" aria-hidden="true">${esc(initials(user.name, user.email))}</span><div><b>Tu cuenta</b><span class="scope">${esc(account)}</span></div></div>${quota}`;
+    } else {
+      top.innerHTML = `<b>Este equipo</b><span class="scope">${esc(host)}</span>`;
+    }
+    applyBars(top);
+  }
   const el = $('#session-card'); if (!el) return;
   if (local) {
     el.innerHTML = '<b>Sesión local</b><span class="low">Solo lectura</span>';
@@ -98,12 +250,25 @@ function sessionCard() {
   }
   const name = cloud ? (user.name || user.email || 'Cuenta en la nube') : (s.device || 'Dispositivo de la red');
   const sub = cloud ? (user.email && user.name ? user.email : 'Cuenta en la nube') : 'Sesión emparejada';
-  el.innerHTML = `<b>${esc(name)}</b><span class="low">${esc(sub)}</span> <button class="link-btn" id="logout-btn" type="button">${cloud ? 'Cerrar sesión' : 'Desconectar'}</button>${cloud ? ' <button class="link-btn danger-link" id="delete-account-btn" type="button">Eliminar cuenta</button>' : ''}`;
-  const b = $('#logout-btn'); if (b) b.onclick = async () => { try { await api('/api/logout', { method: 'POST', body: {} }); location.reload(); } catch (e) { toast('No se pudo desconectar'); } };
-  const del = $('#delete-account-btn'); if (del) del.onclick = async () => {
-    if (!confirm('¿Eliminar tu cuenta y todos tus vuelos sincronizados? Esta acción no se puede deshacer.')) return;
-    try { await api('/api/account', { method: 'DELETE', body: {} }); location.reload(); } catch (e) { toast('No se pudo eliminar la cuenta'); }
-  };
+  el.innerHTML = `<b>${esc(name)}</b><span class="low">${esc(sub)}</span><div class="session-actions"><button class="link-btn" id="logout-btn" type="button">${cloud ? 'Cerrar sesión' : 'Desconectar'}</button>${cloud ? '<button class="link-btn danger-link" id="delete-account-btn" type="button">Eliminar cuenta</button>' : ''}</div>`;
+  const b = $('#logout-btn'); if (b) b.onclick = async () => { try { await api('/api/logout', { method: 'POST', body: {} }); location.reload(); } catch (e) { toast('No se pudo desconectar', 'warn'); } };
+  const del = $('#delete-account-btn'); if (del) del.onclick = () => confirmDialog({
+    title: 'Eliminar cuenta',
+    message: 'Se borrarán tu cuenta y todos los vuelos sincronizados en la nube. Esta acción no se puede deshacer.',
+    confirmLabel: 'Eliminar cuenta',
+    danger: true,
+    onConfirm: async () => { await api('/api/account', { method: 'DELETE', body: {} }); location.reload(); },
+  });
+}
+async function refreshSession(silent = true) {
+  try {
+    const session = await api('/api/session', { silent });
+    if (!session.authenticated) { showLogin(session); return; }
+    state.session = session;
+    state.cloud = !!(session.cloud || session.scope === 'cloud');
+    state.providers = Array.isArray(session.providers) ? session.providers : [];
+    sessionCard();
+  } catch (e) { /* sesión caducada o sin red: el siguiente api() decide */ }
 }
 function onHistoryRoute() { return location.hash === '#/' || location.hash === '' || location.hash === '#'; }
 function renderHistoryIfHere() { if (onHistoryRoute()) return renderHistory(); }
@@ -111,7 +276,7 @@ function renderSources() {
   const el = $('#sources'); if (!el) return;
   const active = state.filter.source;
   el.innerHTML = `<div class="nav-group">Fuentes</div>` + state.sources.map((s) =>
-    `<div class="source-row ${active === s.name ? 'active' : ''}" data-source="${attr(s.name)}"><span>${esc(s.name)}</span><span>${s.count}</span></div>`).join('');
+    `<div class="source-row ${active === s.name ? 'active' : ''}" data-source="${attr(s.name)}"><span>${esc(s.name)}</span><span class="count">${esc(s.count)}</span></div>`).join('');
   $$('.source-row', el).forEach((row) => row.addEventListener('click', () => {
     state.filter.source = state.filter.source === row.dataset.source ? '' : row.dataset.source;
     if (location.hash !== '#/' && location.hash !== '#') { location.hash = '#/'; return; }
@@ -119,13 +284,19 @@ function renderSources() {
   }));
 }
 function navActive(key) {
-  $$('[data-nav]').forEach((a) => a.classList.toggle('active', a.dataset.nav === key));
+  $$('[data-nav]').forEach((a) => {
+    const on = a.dataset.nav === key;
+    a.classList.toggle('active', on);
+    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
 }
 function setCrumb(parts) {
   $('#crumb').innerHTML = parts.map((p, i) => i === parts.length - 1 ? `<b>${esc(p)}</b>` : `${esc(p)} <span class="low">/</span>`).join(' ');
 }
 function updateNetChip() {
-  const el = $('#net-chip'); if (el) el.textContent = location.host || '127.0.0.1';
+  const el = $('#net-chip'); if (!el) return;
+  el.textContent = location.host || '127.0.0.1';
+  el.classList.toggle('offline', navigator.onLine === false);
 }
 function setTop(primaryLabel, onClick) {
   const el = $('#top-actions');
@@ -186,6 +357,8 @@ function mapSvg(detail, id = 'main-map') {
     ${paths}
     <circle cx="${start[0].toFixed(1)}" cy="${start[1].toFixed(1)}" r="5" fill="#8ed7b4" stroke="#050607" stroke-width="2"/>
     <circle cx="${end[0].toFixed(1)}" cy="${end[1].toFixed(1)}" r="4" fill="#c7cdd6" stroke="#050607" stroke-width="2"/>
+    <text x="${(start[0] + 9).toFixed(1)}" y="${(start[1] - 7).toFixed(1)}" fill="#c7cdd6" font-family="GeistMono, monospace" font-size="10" paint-order="stroke" stroke="#050607" stroke-width="3">Inicio</text>
+    <text x="${(end[0] - 9).toFixed(1)}" y="${(end[1] - 8).toFixed(1)}" text-anchor="end" fill="#c7cdd6" font-family="GeistMono, monospace" font-size="10" paint-order="stroke" stroke="#050607" stroke-width="3">Fin</text>
     ${curSvg}
   </svg>`;
 }
@@ -324,20 +497,24 @@ function chartBlock(detail, key, title, color, cursor, big = false, compare = nu
     ${chartSvg(detail, key, color, cursor)}
   </div>`;
 }
+function batteryClass(v) { return !Number.isFinite(v) ? '' : v < 25 ? 'low' : v < 50 ? 'mid' : 'high'; }
 function historyTable(missions) {
-  if (!missions.length) return '<div class="empty">No hay misiones para este filtro.</div>';
+  if (!missions.length) {
+    const hasFilters = !!(state.filter.days || state.filter.source || state.filter.q.trim());
+    return `<div class="empty">No hay misiones para este filtro.${hasFilters ? '<br><br><button class="btn" type="button" id="clear-history-filters">Limpiar filtros</button>' : ''}</div>`;
+  }
   const table = `<table class="table"><thead><tr><th>Fecha</th><th>Misión</th><th class="hide-m">Fuente</th><th>Duración</th><th>Recorrido</th><th class="hide-m">Altitud máx.</th><th>Batería</th><th>Incid.</th></tr></thead><tbody>` +
     missions.map((m) => {
       const d = fmtDateParts(m);
-      const batt = Number.isFinite(m.min_battery) ? `<span class="battery"><i><b data-w="${Math.max(0, Math.min(100, m.min_battery))}"></b></i>${Math.round(m.min_battery)} %</span>` : '—';
-      const inc = Number(m.incidents) > 0 ? `<span class="inc">${esc(Number(m.incidents))}</span>` : `<span class="inc zero">—</span>`;
-      return `<tr data-mission="${attr(m.id)}"><td class="date">${esc(d.day)} ${esc(d.mon)} ${esc(d.rest)}</td><td class="name">${esc(m.title)}</td><td class="hide-m">${esc(m.source)}</td><td class="mono">${clock(m.duration_s)}</td><td>${fmtDist(m.distance_m)}</td><td class="hide-m">${fmtAlt(m.max_alt_m)}</td><td>${batt}</td><td>${inc}</td></tr>`;
+      const batt = Number.isFinite(m.min_battery) ? `<span class="battery ${batteryClass(m.min_battery)}"><i><b data-w="${Math.max(0, Math.min(100, m.min_battery))}"></b></i>${Math.round(m.min_battery)} %</span>` : '—';
+      const inc = Number(m.incidents) > 0 ? `<span class="inc" title="${esc(Number(m.incidents))} incidencias">${esc(Number(m.incidents))}</span>` : `<span class="inc zero">—</span>`;
+      return `<tr data-mission="${attr(m.id)}" tabindex="0" role="link" aria-label="${attr(m.title)}"><td class="date">${esc(d.day)} ${esc(d.mon)} ${esc(d.rest)}</td><td class="name">${esc(m.title)}</td><td class="hide-m">${esc(m.source)}</td><td class="mono">${clock(m.duration_s)}</td><td>${fmtDist(m.distance_m)}</td><td class="hide-m">${fmtAlt(m.max_alt_m)}</td><td>${batt}</td><td>${inc}</td></tr>`;
     }).join('') + '</tbody></table>';
   const list = `<div class="mission-list">` + missions.map((m) => {
     const d = fmtDateParts(m);
     const batt = Number.isFinite(m.min_battery) ? `${Math.round(m.min_battery)} %` : '—';
     const inc = Number(m.incidents) > 0 ? `<span class="inc">${esc(Number(m.incidents))}</span>` : '<span class="inc zero">—</span>';
-    return `<div class="mission-row" data-mission="${attr(m.id)}"><div class="mdate"><b>${esc(d.day)}</b><span>${esc(d.mon)}</span></div><div class="mbody"><b>${esc(m.title)}</b><span>${clock(m.duration_s)} · ${fmtDist(m.distance_m)} · ${batt}</span></div>${inc}</div>`;
+    return `<div class="mission-row" data-mission="${attr(m.id)}" tabindex="0" role="link" aria-label="${attr(m.title)}"><div class="mdate"><b>${esc(d.day)}</b><span>${esc(d.mon)}</span></div><div class="mbody"><b>${esc(m.title)}</b><span>${clock(m.duration_s)} · ${fmtDist(m.distance_m)} · ${batt}</span></div>${inc}</div>`;
   }).join('') + '</div>';
   return `<div class="table-wrap">${table}</div>${list}`;
 }
@@ -374,36 +551,57 @@ async function renderHistory() {
   const totalDur = Number.isFinite(t.duration_s) ? clock(t.duration_s) : '—', totalDist = fmtDist(t.distance_m || 0);
   const filterDur = Number.isFinite(f.duration_s) ? clock(f.duration_s) : '—', filterDist = fmtDist(f.distance_m || 0);
   const view = $('#view');
+  const missions = sortedMissions();
   const sel = entries.find((e) => e.id === (latest && latest.id)) || entries[0];
   const mapCard = `<div class="card"><div class="card-head"><h2>Mapa de misiones</h2><span class="meta">${state.filter.days ? 'últimos ' + state.filter.days + ' días' : 'todo'} · ${entries.length} recorridos</span></div>
     <div class="map-box">${multiMapSvg(entries, sel && sel.id)}<div class="map-label">${entryCount(entries)}</div><div class="map-legend"><span class="legend-route">━ ${esc(sel ? sel.title : 'Recorrido')}</span><span class="low">━ Otros recorridos</span></div></div></div>`;
-  const activity = state.missions.slice(0, 12).slice().reverse().map((m) => Math.max(12, Math.min(100, Math.round((m.duration_s || 0) / 60 * 8 + 12))));
-  const batt = state.missions.filter((m) => Number.isFinite(m.min_battery)).slice(0, 8).slice().reverse();
+  const act = dailyActivity(14);
+  const actTotal = act.buckets.reduce((a, b) => a + b.count, 0);
+  const bars = act.buckets.map((b) => `<i class="${b.count ? '' : 'is-empty'}" data-h="${act.max ? Math.max(6, Math.round(b.count / act.max * 100)) : 6}" title="${esc(dateShort(b.date))}: ${b.count} ${b.count === 1 ? 'misión' : 'misiones'}"></i>`).join('');
+  const axis = `<div class="activity-axis"><span>${esc(dateShort(act.buckets[0].date))}</span><span>${esc(dateShort(act.buckets[act.buckets.length - 1].date))}</span></div>`;
+  const batt = missions.filter((m) => Number.isFinite(m.min_battery)).slice(0, 8).slice().reverse();
   const battMin = batt.length ? Math.min(...batt.map((m) => m.min_battery)) : null;
   const battAvg = batt.length ? batt.reduce((a, m) => a + m.min_battery, 0) / batt.length : null;
   const battCard = batt.length ? `<div class="card"><div class="card-head"><h2>Batería mínima</h2><span class="meta">${batt.length} misiones</span></div>
     <div class="kpi"><b>${Math.round(battMin)} %</b><span>media ${Math.round(battAvg)} %</span></div>
-    <div class="activity">${batt.map((m) => `<i data-h="${Math.max(4, Math.min(100, m.min_battery))}"></i>`).join('')}</div></div>` : '';
+    <div class="activity">${batt.map((m) => `<i class="batt-${batteryClass(m.min_battery)}" data-h="${Math.max(4, Math.min(100, m.min_battery))}" title="${attr(m.title)}: ${Math.round(m.min_battery)} %"></i>`).join('')}</div></div>` : '';
   const right = `<div class="stack">
     <div class="card"><div class="card-head"><h2>Resumen</h2><span class="meta">${state.filter.days ? 'últimos ' + state.filter.days + ' días' : 'todo'}</span></div>
       <div class="kpis"><div class="kpi"><b>${f.missions || 0}</b><span>misiones</span></div><div class="kpi"><b>${filterDur}</b><span>en el aire</span></div><div class="kpi"><b>${filterDist}</b><span>recorridos</span></div><div class="kpi"><b>${state.sources.length}</b><span>fuentes</span></div></div></div>
-    <div class="card hidden" id="live-card"></div>
-    <div class="card"><div class="card-head"><h2>Actividad</h2><span class="meta">${state.missions.length} misiones</span></div>
-      <div class="activity">${activity.map((h) => `<i data-h="${h}"></i>`).join('') || '<span class="low">Sin datos</span>'}</div></div>
+    <div class="card live-card hidden" id="live-card"></div>
+    <div class="card"><div class="card-head"><h2>Actividad</h2><span class="meta">${actTotal} en 14 días</span></div>
+      <div class="activity-wrap"><div class="activity">${bars}</div>${axis}</div></div>
     <div class="card"><div class="card-head"><h2>Incidencias recientes</h2><span class="meta">${state.recent.length}</span></div>
-      ${state.recent.length ? state.recent.map((r) => `<div class="incident-row" data-mission="${attr(r.mission_id)}"><div><div class="text-red">${esc(r.label)}</div><div class="low">${esc(r.mission)}</div></div><span class="when">${clock(r.start_s)}</span></div>`).join('') : '<div class="low">Sin incidencias registradas.</div>'}</div>
+      ${state.recent.length ? state.recent.map((r) => `<div class="incident-row" data-mission="${attr(r.mission_id)}" data-start="${esc(Number(r.start_s) || 0)}" tabindex="0" role="link"><div><div class="text-red">${esc(r.label)}</div><div class="low">${esc(r.mission)}</div></div><span class="when">${clock(r.start_s)}</span></div>`).join('') : '<div class="low">Sin incidencias registradas.</div>'}</div>
     ${battCard}
   </div>`;
+  const sortSelect = `<select id="sort-select" class="sort-select" aria-label="Ordenar misiones">
+    <option value="newest"${state.sort === 'newest' ? ' selected' : ''}>Más recientes</option>
+    <option value="duration"${state.sort === 'duration' ? ' selected' : ''}>Más duraderas</option>
+    <option value="distance"${state.sort === 'distance' ? ' selected' : ''}>Más distancia</option>
+    <option value="altitude"${state.sort === 'altitude' ? ' selected' : ''}>Más altitud</option>
+    <option value="battery"${state.sort === 'battery' ? ' selected' : ''}>Menor batería</option>
+  </select>`;
   view.innerHTML = `<div class="row-head"><div><h1>Historial de misiones</h1><p class="sub">${t.missions || 0} misiones guardadas · ${totalDur} en el aire · ${totalDist} recorridos</p></div>
-    <div class="row-actions">${daysSeg('days-seg', state.filter.days)}<button class="btn filters-mobile" id="open-filters" type="button">Filtros</button></div></div>
+    <div class="row-actions">${daysSeg('days-seg', state.filter.days)}${sortSelect}<button class="btn filters-mobile" id="open-filters" type="button">Filtros</button></div></div>
+    ${filterChips('history')}
     <div class="layout"><div class="stack">${mapCard}
-      <div class="card"><div class="card-head"><h2>Últimas misiones</h2><span class="meta">${state.missions.length} visibles</span></div>${historyTable(state.missions)}</div>
+      <div class="card"><div class="card-head"><h2>Últimas misiones</h2><span class="meta">${missions.length} visibles</span></div>${historyTable(missions)}</div>
     </div>${right}</div>`;
   applyBars(view);
-  $$('#days-seg button').forEach((b) => b.onclick = () => { state.filter.days = Number(b.dataset.days) || 0; loadList().then(renderHistoryIfHere).catch(() => toast('No se pudo filtrar')); });
+  bindFilterChips(view, 'history');
+  const clearBtn = $('#clear-history-filters');
+  if (clearBtn) clearBtn.onclick = () => { state.filter = { days: 0, q: '', source: '' }; const s = $('#search'); if (s) s.value = ''; updateSearchClear(); loadList().then(renderHistoryIfHere).catch(() => toast('No se pudo filtrar', 'warn')); };
+  const sortEl = $('#sort-select'); if (sortEl) sortEl.onchange = () => { state.sort = sortEl.value; renderHistory().catch(() => toast('No se pudo ordenar', 'warn')); };
+  $$('#days-seg button').forEach((b) => b.onclick = () => { state.filter.days = Number(b.dataset.days) || 0; loadList().then(renderHistoryIfHere).catch(() => toast('No se pudo filtrar', 'warn')); });
   const fb = $('#open-filters'); if (fb) fb.onclick = () => openFilterSheet('history');
-  $$('[data-mission]', view).forEach((row) => row.onclick = () => { location.hash = '#/vuelo/' + encodeURIComponent(row.dataset.mission); });
-  $$('.map-route', view).forEach((el) => el.addEventListener('click', () => { location.hash = '#/vuelo/' + encodeURIComponent(el.dataset.routeMission); }));
+  const goMission = (id, start) => { if (start !== undefined && Number.isFinite(start)) state.pendingCursor = start; location.hash = '#/vuelo/' + encodeURIComponent(id); };
+  $$('[data-mission]', view).forEach((row) => {
+    const open = () => goMission(row.dataset.mission, row.dataset.start !== undefined ? Number(row.dataset.start) : undefined);
+    row.onclick = open;
+    row.onkeydown = (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); open(); } };
+  });
+  $$('.map-route', view).forEach((el) => el.addEventListener('click', () => goMission(el.dataset.routeMission)));
   startLive();
 }
 function entryCount(entries) { return `${entries.length} ${entries.length === 1 ? 'recorrido' : 'recorridos'}`; }
@@ -439,6 +637,13 @@ function updateCursorUi() {
   setText('.js-cur-speed', s.speed !== undefined ? fmtSpeed(s.speed) : '—');
   const inc = (d.incidents_data || []).find((e) => t >= e.start_s && t <= e.end_s);
   setText('.js-cur-inc', inc ? inc.label : 'Sin incidencia en este instante');
+  const tip = $('#map-tip');
+  if (tip) {
+    if (s.lat !== undefined && s.lon !== undefined) {
+      tip.textContent = `${Number(s.lat).toFixed(5)}, ${Number(s.lon).toFixed(5)} · ${fmtAlt(s.alt)}`;
+      tip.classList.remove('hidden');
+    } else tip.classList.add('hidden');
+  }
   const proj = projectPoints(d);
   $$('g[id$="-cursor"]').forEach((g) => {
     if (!proj || s.lat === undefined) { g.style.display = 'none'; return; }
@@ -495,7 +700,7 @@ function sideMissionHtml(d) {
   const peak = Number.isFinite(d.peak_age_ms) ? `<button class="peak-btn" data-peak="${esc(Number(d.peak_age_s) || 0)}"><span>Edad máxima de telemetría</span><b>${fmtAge(d.peak_age_ms)} · ${clock(d.peak_age_s || 0)}</b></button>` : '';
   return `<div class="card"><div class="card-head"><h2>Instante seleccionado</h2><span class="meta"><span class="js-time">${clock(state.cursor)}</span> / ${clock(d.duration_s)}</span></div>
     <div class="big-time js-time">${clock(state.cursor)}</div>
-    <div class="low mono tiny">t = ${state.cursor.toFixed(3)} s · muestra ${Math.round((sampleAt(d, state.cursor) || {}).t ?? state.cursor)} de ${esc(Number(d.samples) || 0)}</div>
+    <div class="low mono tiny">t = ${state.cursor.toFixed(3)} s · ${esc(Number(d.samples) || 0)} muestras · 1 Hz</div>
     <div class="telemetry"><div><span>Altitud</span><b class="js-cur-alt">—</b></div><div><span>Batería</span><b class="js-cur-batt">—</b></div><div><span>Edad telemetría</span><b class="js-cur-age">—</b></div></div>
     <p class="low hint">Mueve el cursor sobre el recorrido o las gráficas. <span class="js-cur-inc"></span></p>
     ${peak}
@@ -513,11 +718,21 @@ async function renderMission() {
   const id = requested || state.currentId || (fallback && fallback.id);
   if (!id) { $('#view').innerHTML = '<div class="empty">No hay misiones guardadas todavía.</div>'; return; }
   let d;
-  try { d = await fetchDetail(id); } catch (e) { if (e.message !== 'unauthorized') toast('No se pudo cargar la misión'); return; }
+  try { d = await fetchDetail(id); } catch (e) {
+    if (e.message === 'unauthorized') return;
+    const view = $('#view');
+    view.innerHTML = `<a class="link-btn back-link" href="#/">← Volver al historial</a><div class="error-card"><h2>No se pudo cargar la misión</h2><p class="sub">${esc(e.message === 'Sin conexión' ? 'No hay conexión con el panel.' : 'Comprueba la conexión e inténtalo de nuevo.')}</p><button class="btn" id="retry-mission" type="button">Reintentar</button></div>`;
+    const retry = $('#retry-mission'); if (retry) retry.onclick = () => { state.details.delete(id); renderMission().catch(() => {}); };
+    return;
+  }
   if (gen !== state.renderGen) return;
   const changed = state.currentId !== d.id || !state.detail || state.detail.id !== d.id;
   state.detail = d; state.currentId = d.id;
-  if (changed) { state.cursor = defaultCursor(d); state.compareId = ''; state.compareDetail = null; }
+  if (state.pendingCursor !== null) {
+    state.cursor = Math.max(0, Math.min(Number(d.duration_s) || 0, Number(state.pendingCursor) || 0));
+    state.pendingCursor = null;
+    state.compareId = ''; state.compareDetail = null; state.playing = false;
+  } else if (changed) { state.cursor = defaultCursor(d); state.compareId = ''; state.compareDetail = null; }
   if (state.compareId && (!state.compareDetail || state.compareDetail.id === d.id)) {
     if (state.compareId === d.id) { state.compareId = ''; state.compareDetail = null; }
     else { try { state.compareDetail = await fetchDetail(state.compareId); } catch (e) { state.compareId = ''; state.compareDetail = null; } }
@@ -537,7 +752,7 @@ async function renderMission() {
     ${(hasClean && hasHud) ? `<div class="seg mb" id="hud-seg" role="group" aria-label="Versión del vídeo"><button type="button" data-hud="0" aria-pressed="${!state.videoHud}" class="${!state.videoHud ? 'on' : ''}">Limpia</button><button type="button" data-hud="1" aria-pressed="${state.videoHud}" class="${state.videoHud ? 'on' : ''}">HUD</button></div>` : ''}
     <div class="video-wrap"><video id="mission-video" controls playsinline preload="metadata" src="/api/file/${encodeURIComponent(d.id)}/${kind}"></video></div></div>` : '';
   const mapCard = `<div class="card"><div class="card-head"><h2>Recorrido</h2><span class="meta">${fmtDist(d.distance_m)} · ${esc(Number(d.samples) || 0)} muestras · 1 Hz</span></div>
-    <div class="map-box tall" id="map-wrap">${mapSvg(d, 'mission-map')}<div class="map-label">${d.has_gps ? 'Recorrido GPS' : 'Sin posición GPS'}</div><div class="map-legend"><span class="legend-route">━ Recorrido</span></div></div></div>`;
+    <div class="map-box tall" id="map-wrap">${mapSvg(d, 'mission-map')}<div class="map-tip hidden" id="map-tip"></div><div class="map-label">${d.has_gps ? 'Recorrido GPS' : 'Sin posición GPS'}</div><div class="map-legend"><span class="legend-route">━ Recorrido</span></div></div></div>`;
   const slider = `<div class="slider-row"><button class="play-btn ghost" id="play-btn" type="button" aria-label="Reproducir">${state.playing ? '❚❚' : '▶'}</button><span class="mono low">${clock(0)}</span><input id="cursor-slider" type="range" min="0" max="${Math.max(0.001, d.duration_s || 0)}" step="0.01" value="${state.cursor}"><span class="mono js-time">${clock(state.cursor)}</span><span class="mono low">${clock(d.duration_s)}</span></div>`;
   const others = state.missions.filter((m) => m.id !== d.id);
   const compareSel = `<div class="compare-bar"><label for="compare-select">Comparar</label><select id="compare-select" aria-label="Comparar con otra misión"><option value="">Ninguna misión</option>${others.map((m) => `<option value="${attr(m.id)}" ${state.compareId === m.id ? 'selected' : ''}>${esc(m.title)} · ${esc(fmtStamp(m.start))}</option>`).join('')}</select>${cmp ? `<span class="low mono tiny">${esc(d.title)} vs ${esc(cmp.title)}</span>` : ''}</div>`;
@@ -557,11 +772,22 @@ function bindMission(d, cmp) {
   if (slider) slider.addEventListener('input', () => setCursor(Number(slider.value)));
   const play = $('#play-btn');
   if (play) play.onclick = () => togglePlay(d);
-  $$('.chart svg[data-chart]').forEach((svg) => svg.addEventListener('click', (ev) => {
-    const rect = svg.getBoundingClientRect(); if (!rect.width) return;
-    const frac = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
-    setCursor(frac * (state.chartGeo ? state.chartGeo.dur : (d.duration_s || 0)));
-  }));
+  $$('.chart svg[data-chart]').forEach((svg) => {
+    const seek = (ev) => {
+      const rect = svg.getBoundingClientRect(); if (!rect.width) return;
+      const frac = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+      setCursor(frac * (state.chartGeo ? state.chartGeo.dur : (d.duration_s || 0)));
+    };
+    svg.addEventListener('pointerdown', (ev) => {
+      svg.dataset.drag = '1';
+      try { svg.setPointerCapture(ev.pointerId); } catch (e) {}
+      seek(ev);
+    });
+    svg.addEventListener('pointermove', (ev) => { if (svg.dataset.drag === '1') seek(ev); });
+    const endDrag = () => { delete svg.dataset.drag; };
+    svg.addEventListener('pointerup', endDrag);
+    svg.addEventListener('pointercancel', endDrag);
+  });
   $$('.incident-card, .incident-row').forEach((el) => el.addEventListener('click', () => {
     const start = Number(el.dataset.start);
     if (el.dataset.start !== undefined && Number.isFinite(start)) { setCursor(start); return; }
@@ -672,50 +898,87 @@ async function renderGallery() {
   const photos = items.filter((i) => i.kind === 'photo');
   const sightings = items.filter((i) => i.kind === 'sighting');
   const g = state.galleryFilter;
+  const allSources = mediaSources();
+  const srcSel = `<select id="gallery-source" class="source-select source-desktop" aria-label="Filtrar por fuente"><option value="">Todas las fuentes</option>${allSources.map((src) => `<option value="${attr(src)}"${g.source === src ? ' selected' : ''}>${esc(src)}</option>`).join('')}</select>`;
   view.innerHTML = `<div class="row-head"><div><h1>Galería</h1><p class="sub">${videos.length} vídeos · ${photos.length} fotos · ${sightings.length} avistamientos · ${g.days ? 'últimos ' + g.days + ' días' : 'todo'}</p></div>
-    <div class="row-actions">${daysSeg('gallery-days', g.days)}<button class="btn filters-mobile" id="open-filters" type="button">Filtros</button></div></div>
+    <div class="row-actions">${daysSeg('gallery-days', g.days)}${srcSel}<button class="btn filters-mobile" id="open-filters" type="button">Filtros</button></div></div>
+    ${filterChips('gallery')}
     <div class="stack">${shelf('Vídeos', 'video', videos, videoCardHtml)}${shelf('Fotos', 'photo', photos, photoCardHtml)}${shelf('Avistamientos', 'sighting', sightings, sightingCardHtml)}</div>`;
   const seg = $('#gallery-days');
   if (seg) $$('button', seg).forEach((b) => b.onclick = () => { state.galleryFilter.days = Number(b.dataset.days) || 0; renderGallery(); });
+  const srcPick = $('#gallery-source'); if (srcPick) srcPick.onchange = () => { state.galleryFilter.source = srcPick.value; renderGallery(); };
   const fb = $('#open-filters'); if (fb) fb.onclick = () => openFilterSheet('gallery');
-  $$('.gal-card', view).forEach((card) => card.onclick = () => openMedia(card.dataset.media));
+  bindFilterChips(view, 'gallery');
+  $$('.gal-card', view).forEach((card) => {
+    card.onclick = () => openMedia(card.dataset.media);
+  });
+  $$('.gal-thumb img', view).forEach((img) => img.addEventListener('error', () => { const th = img.closest('.gal-thumb'); if (th) th.classList.add('broken'); }, { once: true }));
 }
 function findMedia(id) { return ((state.media && state.media.items) || []).find((i) => i.id === id) || null; }
 function openMedia(id) {
   const item = findMedia(id); if (!item) return;
+  const list = filteredMedia();
+  let idx = list.findIndex((i) => i.id === item.id);
+  if (idx < 0) { list.push(item); idx = list.length - 1; }
+  state.galleryItems = list; state.galleryIndex = idx;
   if (!state.mediaOpen || state.mediaOpen.id !== item.id) state.videoVariant = 0;
   state.mediaOpen = item;
+  const oldVideo = $('#modal-video'); if (oldVideo) { try { oldVideo.pause(); } catch (e) {} }
   const body = $('#media-modal-body');
-  let title = 'Detalle', media = '', meta = '', actions = '';
+  let title = 'Detalle', media = '', meta = '', actions = '', download = '';
   if (item.kind === 'video') {
     title = item.title || 'Vídeo';
     const variants = (item.variants && item.variants.length) ? item.variants : [{ kind: 'video-clean', url: item.url, name: item.name, size: item.size }];
     if (state.videoVariant >= variants.length) state.videoVariant = 0;
     const v = variants[state.videoVariant];
-    const toggles = variants.length > 1 ? `<div class="seg mb" id="variant-seg">${variants.map((x, idx) => `<button type="button" data-variant="${idx}" class="${idx === state.videoVariant ? 'on' : ''}">${x.kind === 'video-hud' ? 'HUD' : 'Limpio'}</button>`).join('')}</div>` : '';
+    const toggles = variants.length > 1 ? `<div class="seg mb" id="variant-seg">${variants.map((x, i) => `<button type="button" data-variant="${i}" class="${i === state.videoVariant ? 'on' : ''}">${x.kind === 'video-hud' ? 'HUD' : 'Limpio'}</button>`).join('')}</div>` : '';
     media = `${toggles}<div class="modal-media"><video id="modal-video" controls playsinline preload="metadata" src="${attr(v.url)}"></video></div>`;
     meta = `<div class="modal-meta"><div><span>Fecha</span><b>${esc(fmtDate({ start: item.time, date: '' }))}</b></div><div><span>Duración</span><b>${clock(item.duration_s)}</b></div><div><span>Tamaño</span><b>${fmtBytes(item.size || 0)}</b></div><div><span>Misión</span><b>${esc(item.title || '—')}</b></div><div><span>Fuente</span><b>${esc(item.source || '—')}</b></div><div><span>Versión</span><b>${esc(v.name || '—')}</b></div></div>`;
     actions = item.mission_id ? `<a class="btn" href="#/vuelo/${encodeURIComponent(item.mission_id)}" id="media-vuelo">Abrir vuelo</a>` : '';
+    download = `<a class="btn ghost" href="${attr(v.url)}" download="${attr(v.name || 'video.mp4')}">Descargar</a>`;
   } else if (item.kind === 'photo') {
     title = item.mission || 'Foto';
     media = `<div class="modal-media"><img src="${attr(item.url)}" alt="Foto del ${esc(fmtStamp(item.time))}"></div>`;
     meta = `<div class="modal-meta"><div><span>Fecha</span><b>${esc(fmtDate({ start: item.time, date: '' }))}</b></div><div><span>Misión</span><b>${esc(item.mission || '—')}</b></div><div><span>Tamaño</span><b>${fmtBytes(item.size || 0)}</b></div><div><span>Archivo</span><b>${esc(item.name)}</b></div><div><span>Fuente</span><b>${esc(item.source || '—')}</b></div></div>`;
     actions = item.mission_id ? `<a class="btn" href="#/vuelo/${encodeURIComponent(item.mission_id)}" id="media-vuelo">Abrir vuelo</a>` : '';
+    download = `<a class="btn ghost" href="${attr(item.url)}" download="${attr(item.name || 'foto.png')}">Descargar</a>`;
   } else {
     title = item.model || 'Avistamiento';
-    const coords = Number.isFinite(item.lat) && Number.isFinite(item.lon) ? `${Number(item.lat).toFixed(5)}, ${Number(item.lon).toFixed(5)}` : 'Sin coordenada';
+    const hasCoords = Number.isFinite(item.lat) && Number.isFinite(item.lon);
+    const coords = hasCoords ? `${Number(item.lat).toFixed(5)}, ${Number(item.lon).toFixed(5)}` : 'Sin coordenada';
     media = `<div class="modal-media"><img src="${attr(item.url)}" alt="Avistamiento del ${esc(fmtStamp(item.time))}"></div>`;
     meta = `<div class="modal-meta"><div><span>Fecha</span><b>${esc(fmtStamp(item.time))}</b></div><div><span>Confianza</span><b>${Number.isFinite(item.confidence) ? Math.round(item.confidence * 100) + ' %' : '—'}</b></div><div><span>Modelo</span><b>${esc(item.model || '—')}</b></div><div><span>Fuente</span><b>${esc(item.source || '—')}</b></div><div><span>Origen</span><b>${esc(item.origin || '—')}</b></div><div><span>Coordenada</span><b>${esc(coords)}</b></div><div><span>Altura</span><b>${Number.isFinite(item.height_m) ? fmtAlt(item.height_m) : '—'}</b></div><div><span>Misión</span><b>${esc(item.mission || 'Sin misión')}</b></div></div>`;
-    actions = item.mission_id ? `<a class="btn" href="#/vuelo/${encodeURIComponent(item.mission_id)}" id="media-vuelo">Abrir vuelo</a>` : '';
+    actions = (item.mission_id ? `<a class="btn" href="#/vuelo/${encodeURIComponent(item.mission_id)}" id="media-vuelo">Abrir vuelo</a>` : '') +
+      (hasCoords ? '<button class="btn ghost" id="copy-coords" type="button">Copiar coordenada</button>' : '');
+    download = `<a class="btn ghost" href="${attr(item.url)}" download="${attr((item.name || 'avistamiento') + '.png')}">Descargar</a>`;
   }
-  body.innerHTML = `<div class="modal-head"><h2 id="media-title">${esc(title)}</h2><button class="modal-close" id="media-close" type="button" aria-label="Cerrar">×</button></div>${media}${meta}<div class="modal-actions">${actions}<button class="btn ghost" id="media-close-2" type="button">Cerrar</button></div>`;
-  if ($('#media-modal').classList.contains('hidden')) state.focusReturn = document.activeElement;
-  $('#media-modal').classList.remove('hidden');
+  const nav = list.length > 1 ? `<div class="media-nav"><button class="btn ghost sm" id="media-prev" type="button" aria-label="Anterior">← Anterior</button><span class="media-count">${idx + 1} / ${list.length}</span><button class="btn ghost sm" id="media-next" type="button" aria-label="Siguiente">Siguiente →</button></div>` : '';
+  body.innerHTML = `<div class="modal-head"><h2 id="media-title">${esc(title)}</h2><button class="modal-close" id="media-close" type="button" aria-label="Cerrar">×</button></div>${media}${meta}<div class="modal-actions">${nav}${actions}${download}<button class="btn ghost" id="media-close-2" type="button">Cerrar</button></div>`;
+  const modal = $('#media-modal');
+  if (modal.classList.contains('hidden')) state.focusReturn = document.activeElement;
+  modal.classList.remove('hidden');
   const close = () => closeModal();
   const closeBtn = $('#media-close'); if (closeBtn) closeBtn.focus();
   $('#media-close').onclick = close; $('#media-close-2').onclick = close;
   const vuelo = $('#media-vuelo'); if (vuelo) vuelo.onclick = () => closeModal();
+  const prev = $('#media-prev'), next = $('#media-next');
+  const step = (dir) => {
+    if (!state.galleryItems.length) return;
+    const n = state.galleryItems.length;
+    const target = state.galleryItems[(state.galleryIndex + dir + n) % n];
+    if (target) openMedia(target.id);
+  };
+  if (prev) prev.onclick = () => step(-1);
+  if (next) next.onclick = () => step(1);
+  const copy = $('#copy-coords');
+  if (copy && state.mediaOpen && Number.isFinite(state.mediaOpen.lat)) {
+    copy.onclick = async () => {
+      const text = `${Number(state.mediaOpen.lat).toFixed(5)}, ${Number(state.mediaOpen.lon).toFixed(5)}`;
+      try { await navigator.clipboard.writeText(text); toast('Coordenada copiada', 'ok'); } catch (e) { toast('No se pudo copiar la coordenada', 'warn'); }
+    };
+  }
   $$('#variant-seg button').forEach((b) => b.onclick = () => { state.videoVariant = Number(b.dataset.variant) || 0; openMedia(id); });
+  const modalImg = $('.modal-media img'); if (modalImg) modalImg.addEventListener('error', () => { const wrap = modalImg.parentElement; if (wrap) { wrap.innerHTML = '<div class="empty">No se pudo cargar la imagen</div>'; } }, { once: true });
 }
 function closeModal() {
   const v = $('#modal-video');
@@ -723,6 +986,7 @@ function closeModal() {
   const m = $('#media-modal'); if (m) { const wasOpen = !m.classList.contains('hidden'); m.classList.add('hidden'); if (wasOpen && state.focusReturn && state.focusReturn.focus) state.focusReturn.focus(); }
   state.focusReturn = null;
   state.mediaOpen = null;
+  state.galleryIndex = -1;
 }
 function openFilterSheet(target) {
   state.sheet.target = target;
@@ -770,15 +1034,18 @@ async function refreshLiveCard() {
     const wind = Number.isFinite(live.wind_ms) ? `${live.wind_ms} m/s` : (live.weather === 'off' ? 'Apagado' : 'Sin datos');
     const enaire = live.enaire === 'off' ? 'Apagado' : (live.enaire_label || 'Sin comprobar');
     const stage = live.stage === 'demo' ? 'Simulador' : live.stage === 'live' ? 'Enlace activo' : 'En tierra';
+    const battery = Number.isFinite(live.battery) ? Math.max(0, Math.min(100, Math.round(live.battery))) : null;
+    const age = Math.max(0, Math.round(Date.now() / 1000 - Number(live.updated || 0)));
     card.innerHTML = `<div class="card-head"><h2>Cabina en vivo</h2><span class="meta">solo lectura</span></div>
       <p class="live-stage"><span class="live-dot ${attr(live.stage)}"></span>${esc(stage)}${live.method ? ' · ' + esc(live.method) : ''}</p>
       <div class="live-grid">
-        <div><span>Batería</span><b>${live.battery !== null && live.battery !== undefined ? esc(String(live.battery)) + ' %' : '—'}</b></div>
+        <div><span>Batería</span><b>${battery !== null ? `<span class="live-batt"><i><b data-w="${battery}"></b></i>${battery} %</span>` : '—'}</b></div>
         <div><span>Enlace</span><b>${esc(linkLabel)}</b></div>
         <div><span>Viento</span><b>${esc(wind)}</b></div>
         <div><span>ENAIRE</span><b>${esc(enaire)}</b></div>
       </div>
-      <p class="file-note">Estado de la app; se actualiza solo. Sin controles de vuelo.</p>`;
+      <p class="live-foot"><span>Actualizado hace ${age} s</span><span>Sin controles de vuelo</span></p>`;
+    applyBars(card);
   } catch (e) { card.classList.add('hidden'); }
 }
 function stopLive() { if (state.liveTimer) clearInterval(state.liveTimer); state.liveTimer = 0; }
@@ -806,7 +1073,16 @@ async function route() {
   if (hash.startsWith('#/reproductor') || hash.startsWith('#/graficas')) { const id = state.currentId ? '#/vuelo/' + encodeURIComponent(state.currentId) : '#/vuelo'; location.hash = id; return; }
   if (hash.startsWith('#/mapa')) { location.hash = '#/'; return; }
   if (hash.startsWith('#/galeria')) { await renderGallery(); return; }
-  await loadList();
+  try {
+    await loadList();
+  } catch (e) {
+    if (e.message === 'unauthorized') return;
+    navActive('history'); setCrumb(['Historial', 'Misiones']); setTop(null);
+    const view = $('#view');
+    view.innerHTML = `<div class="row-head"><div><h1>Historial de misiones</h1></div></div><div class="error-card"><h2>No se pudo cargar el historial</h2><p class="sub">${esc(e.message === 'Sin conexión' ? 'No hay conexión con el panel.' : 'Comprueba la conexión e inténtalo de nuevo.')}</p><button class="btn" id="retry-history" type="button">Reintentar</button></div>`;
+    const retry = $('#retry-history'); if (retry) retry.onclick = () => route().catch(() => {});
+    return;
+  }
   if (gen !== state.renderGen) return;
   if (!state.missions.length && !state.stored) {
     navActive('history'); setCrumb(['Historial', 'Misiones']); setTop(null);
@@ -819,19 +1095,59 @@ async function route() {
   await renderHistory();
 }
 
+function visibleOverlay() {
+  for (const id of ['confirm-modal', 'shortcuts-modal', 'media-modal', 'filter-sheet']) {
+    const el = document.getElementById(id);
+    if (el && !el.classList.contains('hidden')) return el;
+  }
+  return null;
+}
+function trapFocus(ev, root) {
+  const items = $$('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])', root)
+    .filter((el) => el.offsetParent !== null);
+  if (!items.length) return;
+  const first = items[0], last = items[items.length - 1];
+  if (ev.shiftKey && document.activeElement === first) { ev.preventDefault(); last.focus(); }
+  else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); }
+}
+function goFirstMission() {
+  const m = state.missions.find((x) => x.has_gps) || state.missions[0];
+  const id = state.currentId || (m && m.id);
+  location.hash = id ? '#/vuelo/' + encodeURIComponent(id) : '#/vuelo';
+}
+
 function bindChrome() {
   const search = $('#search');
+  const searchClear = $('#search-clear');
+  const applySearch = async () => {
+    if (!search) return;
+    state.filter.q = search.value;
+    updateSearchClear();
+    if (!onHistoryRoute()) { location.hash = '#/'; return; }
+    try { await loadList(); await renderHistoryIfHere(); } catch (e) { if (e.message !== 'unauthorized') toast('No se pudo cargar el historial', 'warn'); }
+  };
   if (search) {
     let timer;
-    search.addEventListener('input', () => {
-      clearTimeout(timer); timer = setTimeout(async () => {
-        state.filter.q = search.value;
-        if (location.hash !== '#/' && location.hash !== '' && location.hash !== '#') { location.hash = '#/'; return; }
-        try { await loadList(); await renderHistoryIfHere(); } catch (e) { if (e.message !== 'unauthorized') toast('No se pudo cargar el historial'); }
-      }, 220);
-    });
+    search.addEventListener('input', () => { clearTimeout(search._timer); search._timer = setTimeout(applySearch, 220); });
+    search.addEventListener('focus', () => { if (window.matchMedia('(max-width: 900px)').matches) openDrawer(true); });
   }
-  window.addEventListener('hashchange', () => { route().catch((e) => { if (e.message !== 'unauthorized') toast('Error al abrir la vista'); }); });
+  if (searchClear) searchClear.onclick = () => { if (!search) return; search.value = ''; clearTimeout(search._timer); applySearch(); search.focus(); };
+  updateSearchClear();
+  const refreshBtn = $('#refresh-btn');
+  if (refreshBtn) refreshBtn.onclick = async () => {
+    refreshBtn.classList.add('spin'); refreshBtn.disabled = true;
+    state.details.clear(); state.media = null; state.mediaAt = 0;
+    try {
+      if (state.cloud) await refreshSession();
+      await route();
+      toast('Datos actualizados', 'ok');
+    } catch (e) {
+      if (e.message !== 'unauthorized') toast('No se pudo actualizar', 'warn');
+    } finally {
+      refreshBtn.classList.remove('spin'); refreshBtn.disabled = false;
+    }
+  };
+  window.addEventListener('hashchange', () => { route().catch((e) => { if (e.message !== 'unauthorized') toast('Error al abrir la vista', 'warn'); }); });
   const menu = $('#menu-btn'); if (menu) menu.onclick = () => openDrawer(!$('#side').classList.contains('open'));
   const bd = $('#drawer-backdrop'); if (bd) bd.onclick = () => openDrawer(false);
   $$('#side .nav-link').forEach((a) => a.addEventListener('click', () => openDrawer(false)));
@@ -839,13 +1155,71 @@ function bindChrome() {
   const fbd = $('#filter-backdrop'); if (fbd) fbd.onclick = closeFilterSheet;
   const fapply = $('#filter-apply'); if (fapply) fapply.onclick = applyFilterSheet;
   const mbd = $('#media-backdrop'); if (mbd) mbd.onclick = closeModal;
+  const cbd = $('#confirm-backdrop'); if (cbd) cbd.onclick = () => closeDialog($('#confirm-modal'));
+  const sbd = $('#shortcuts-backdrop'); if (sbd) sbd.onclick = closeShortcuts;
+  const sclose = $('#shortcuts-close'); if (sclose) sclose.onclick = closeShortcuts;
+  const shortcutsBtn = $('#shortcuts-btn'); if (shortcutsBtn) shortcutsBtn.onclick = openShortcuts;
+  window.addEventListener('online', () => { updateNetChip(); toast('Conexión recuperada', 'ok'); });
+  window.addEventListener('offline', () => { updateNetChip(); toast('Sin conexión. Los datos pueden no estar actualizados.', 'warn'); });
+  window.addEventListener('focus', () => { if (state.cloud && state.session && state.session.authenticated && document.visibilityState === 'visible') refreshSession(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && state.cloud && state.session && state.session.authenticated) refreshSession(); });
   document.addEventListener('keydown', (ev) => {
-    if (ev.key !== 'Escape') return;
-    if (!$('#media-modal').classList.contains('hidden')) closeModal();
-    else if (!$('#filter-sheet').classList.contains('hidden')) closeFilterSheet();
-    else if ($('#side').classList.contains('open')) openDrawer(false);
+    const target = ev.target;
+    const typing = !!(target && (target.matches('input, textarea, select') || target.isContentEditable));
+    const overlay = visibleOverlay();
+    if (ev.key === 'Escape') {
+      if (!$('#confirm-modal').classList.contains('hidden')) { closeDialog($('#confirm-modal')); return; }
+      if (!$('#shortcuts-modal').classList.contains('hidden')) { closeShortcuts(); return; }
+      if (!$('#media-modal').classList.contains('hidden')) { closeModal(); return; }
+      if (!$('#filter-sheet').classList.contains('hidden')) { closeFilterSheet(); return; }
+      if ($('#side').classList.contains('open')) { openDrawer(false); return; }
+      if (typing && target.id === 'search' && target.value) {
+        target.value = ''; state.filter.q = ''; updateSearchClear();
+        if (onHistoryRoute()) loadList().then(renderHistoryIfHere).catch(() => {});
+        ev.preventDefault();
+      }
+      return;
+    }
+    if (ev.key === 'Tab' && overlay) { trapFocus(ev, overlay); return; }
+    if (typing || !state.session || !state.session.authenticated) return;
+    if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    if (overlay) {
+      if (overlay.id === 'media-modal' && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight')) {
+        ev.preventDefault();
+        const btn = $(ev.key === 'ArrowLeft' ? '#media-prev' : '#media-next');
+        if (btn) btn.click();
+      }
+      return;
+    }
+    if (ev.key === '?') { ev.preventDefault(); openShortcuts(); return; }
+    if (ev.key === '/') {
+      ev.preventDefault();
+      if (window.matchMedia('(max-width: 900px)').matches) openDrawer(true);
+      if (search) { search.focus(); search.select(); }
+      return;
+    }
+    if (ev.key === 'g') { state.keyPrefix = 'g'; state.keyPrefixAt = Date.now(); return; }
+    if (state.keyPrefix === 'g' && Date.now() - state.keyPrefixAt < 1200) {
+      state.keyPrefix = '';
+      const k = ev.key.toLowerCase();
+      if (k === 'h') { location.hash = '#/'; return; }
+      if (k === 'v' || k === 'f') { goFirstMission(); return; }
+      if (k === 'a') { location.hash = '#/galeria'; return; }
+    }
+    if (ev.key === '1') { location.hash = '#/'; return; }
+    if (ev.key === '2') { goFirstMission(); return; }
+    if (ev.key === '3') { location.hash = '#/galeria'; return; }
+    if (location.hash.startsWith('#/vuelo') && state.detail) {
+      const dur = Number(state.detail.duration_s) || 0;
+      if (ev.key === 'ArrowLeft') { ev.preventDefault(); setCursor(state.cursor - (ev.shiftKey ? 5 : 1)); return; }
+      if (ev.key === 'ArrowRight') { ev.preventDefault(); setCursor(state.cursor + (ev.shiftKey ? 5 : 1)); return; }
+      if (ev.key === 'Home') { ev.preventDefault(); setCursor(0); return; }
+      if (ev.key === 'End') { ev.preventDefault(); setCursor(dur); return; }
+      if (ev.key === ' ' && !(target && target.closest && target.closest('button, a, input, select, textarea'))) {
+        ev.preventDefault(); togglePlay(state.detail); return;
+      }
+    }
   });
-  if (search) search.addEventListener('focus', () => { if (window.matchMedia('(max-width: 900px)').matches) openDrawer(true); });
 }
 
 function bindLogin() {
@@ -856,23 +1230,38 @@ function bindLogin() {
     const err = $('#login-error'); err.textContent = '';
     const raw = $('#pair-code').value.replace(/\s+/g, '');
     if (!/^[0-9]{6}$/.test(raw)) { err.textContent = 'Escribe los 6 dígitos del código.'; return; }
+    const submit = form.querySelector('button[type="submit"]');
+    if (submit) submit.disabled = true;
     try {
       await api('/api/pair', { method: 'POST', body: { code: raw } });
       state.session = await api('/api/session');
       if (!state.session.authenticated) { err.textContent = 'El código no es válido.'; return; }
-      showApp(); bindChromeOnce(); await loadList(); await route();
+      showApp(); bindChromeOnce(); await route();
     } catch (e) {
-      err.textContent = e.data && e.data.error === 'rate_limited' ? 'Demasiados intentos. Espera un minuto.' : 'Código incorrecto o caducado.';
+      err.textContent = e.data && e.data.error === 'rate_limited' ? 'Demasiados intentos. Espera un minuto.' : (e.message === 'Sin conexión' || e.message === 'Error de red' ? 'No se pudo conectar con el panel.' : 'Código incorrecto o caducado.');
+    } finally {
+      if (submit) submit.disabled = false;
     }
   });
   const input = $('#pair-code');
-  if (input) input.addEventListener('input', () => {
-    const digits = input.value.replace(/\D/g, '').slice(0, 6);
-    input.value = digits.length > 3 ? `${digits.slice(0, 3)} ${digits.slice(3)}` : digits;
-  });
+  if (input) {
+    input.addEventListener('input', () => {
+      const err = $('#login-error'); if (err) err.textContent = '';
+      const digits = input.value.replace(/\D/g, '').slice(0, 6);
+      input.value = digits.length > 3 ? `${digits.slice(0, 3)} ${digits.slice(3)}` : digits;
+    });
+  }
 }
 let chromeBound = false;
-function bindChromeOnce() { if (chromeBound) return; chromeBound = true; bindChrome(); }
+function bindChromeOnce() {
+  if (chromeBound) return;
+  chromeBound = true;
+  bindChrome();
+  clearInterval(state.sessionTimer);
+  state.sessionTimer = setInterval(() => {
+    if (state.cloud && state.session && state.session.authenticated && document.visibilityState === 'visible') refreshSession();
+  }, 60000);
+}
 
 async function boot() {
   bindLogin();
@@ -883,8 +1272,9 @@ async function boot() {
     state.session = session;
     if (!session.authenticated) { showLogin(session); return; }
     showApp(); bindChromeOnce();
-    await loadList();
     await route();
-  } catch (e) { if (e.message !== 'unauthorized') showLogin(); }
+  } catch (e) {
+    if (e.message !== 'unauthorized') { showLogin(); toast(e.message === 'Sin conexión' || e.message === 'Error de red' ? 'No se pudo conectar con el panel.' : 'No se pudo cargar el panel.', 'warn'); }
+  }
 }
 document.addEventListener('DOMContentLoaded', boot);
