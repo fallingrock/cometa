@@ -146,6 +146,9 @@ fn handle(
     peer: SocketAddr,
     shared: Arc<Mutex<State>>,
 ) -> std::io::Result<()> {
+    // accept() inherits O_NONBLOCK from the listener on macOS and Windows; the
+    // read timeouts below only work on a blocking socket.
+    let _ = stream.set_nonblocking(false);
     let _ = stream.set_write_timeout(Some(Duration::from_secs(4)));
     let req = match read_request(&mut stream) {
         Ok(req) => req,
@@ -1075,6 +1078,37 @@ mod tests {
         let mut out = String::new();
         stream.read_to_string(&mut out).unwrap();
         assert!(out.starts_with("HTTP/1.1 429"), "{out}");
+        stop.store(true, Ordering::SeqCst);
+        thread.join().unwrap();
+    }
+
+    #[test]
+    fn a_request_sent_after_accept_is_served_not_rejected() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let scratch = tempfile::tempdir().unwrap();
+        let shared = Arc::new(Mutex::new(State {
+            scope: WebPanelScope::Lan,
+            code: "482913".into(),
+            devices: Vec::new(),
+            attempts: HashMap::new(),
+            devices_path: scratch.path().join("panel_devices.json"),
+            live: Default::default(),
+        }));
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_thread = Arc::clone(&stop);
+        let thread = std::thread::spawn(move || serve(listener, shared, stop_thread));
+        let mut stream = TcpStream::connect(addr).unwrap();
+        // The server accepts and starts reading before the request exists,
+        // like a phone on a slow LAN.
+        std::thread::sleep(Duration::from_millis(200));
+        stream
+            .write_all(b"GET /app.css HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+            .unwrap();
+        let mut out = String::new();
+        stream.read_to_string(&mut out).unwrap();
+        assert!(out.starts_with("HTTP/1.1 200"), "{out}");
         stop.store(true, Ordering::SeqCst);
         thread.join().unwrap();
     }
