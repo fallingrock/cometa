@@ -3,6 +3,7 @@
 import argparse
 import os
 import subprocess
+import time
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -251,6 +252,19 @@ def test_installer(dist, compiler):
     print("Verified per-user installation, shortcut, repair, uninstall and user data retention.")
 
 
+def replace_with_retry(source, target, timeout=20.0):
+    """Windows can keep a just-exited executable locked for a moment."""
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            source.replace(target)
+            return
+        except PermissionError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.5)
+
+
 def check_upgrade(baseline, dist, root):
     """Run the actual candidate EXE with the old ZIP's DLLs, then restore it."""
     candidate = version()
@@ -293,7 +307,7 @@ def check_upgrade(baseline, dist, root):
         raise RuntimeError("The previous version modified the test profile or models")
     # Keep the rollback copy outside the app folder. Startup can remove .old.
     backup = root / "original.exe"
-    exe.rename(backup)
+    replace_with_retry(exe, backup)
     try:
         # Keep every other file from the baseline, including its runtime DLLs.
         exe.write_bytes((dist / EXE).read_bytes())
@@ -301,7 +315,7 @@ def check_upgrade(baseline, dist, root):
         if not profile_intact():
             raise RuntimeError("The upgrade modified the test profile or models")
     finally:
-        backup.replace(exe)
+        replace_with_retry(backup, exe)
     exercise(installed, root, BASE_VERSION)
     if snapshot() != original or not profile_intact():
         raise RuntimeError("Rollback failed to restore the previous package, profile or models")
