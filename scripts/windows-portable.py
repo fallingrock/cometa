@@ -10,13 +10,22 @@ from urllib.request import urlopen
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from verify_release import (
-    BASE_VERSION, EXE, ROOT, SETUP, ZIP, check_upgrade_version, checksum,
-    ui_licenses, verify_package, verify_portable, version,
+    BASE_VERSION,
+    EXE,
+    ROOT,
+    SETUP,
+    ZIP,
+    check_upgrade_version,
+    checksum,
+    ui_licenses,
+    verify_package,
+    verify_portable,
+    version,
 )
 
 # SHA-256 from the signed ZIP checksum in the previous stable release.
 # Check the archive before extracting or executing any of its contents.
-BASE_SHA256 = "c0837e3065d1f67c1f5043759c0cab3c4bef32e272bde4a11047bf5441ecaab9"
+BASE_SHA256 = "312f286ec1c1e6fd434425eb18536ec91fe19820e9a9badd0b0a2e3b8cffb2b6"
 
 WHEEL_URL = (
     "https://files.pythonhosted.org/packages/a9/3e/"
@@ -62,11 +71,17 @@ def package(dist, ffmpeg, wheel):
 def compile_installer(compiler, payload, output, *, probe=False):
     flags = ["/DCometaTestRuntime", "/FCometa-TestVC"] if probe else []
     subprocess.run(
-        [compiler, *flags, "/DCometaVersion=" + version(),
-         "/DFileVersion=" + version().split("-")[0] + ".0",
-         "/DPayloadDir=" + str(payload), "/O" + str(output),
-         ROOT / "scripts" / "windows-installer.iss"],
-        check=True, timeout=360,
+        [
+            compiler,
+            *flags,
+            "/DCometaVersion=" + version(),
+            "/DFileVersion=" + version().split("-")[0] + ".0",
+            "/DPayloadDir=" + str(payload),
+            "/O" + str(output),
+            ROOT / "scripts" / "windows-installer.iss",
+        ],
+        check=True,
+        timeout=360,
     )
 
 
@@ -112,7 +127,10 @@ def exercise(fresh, root, expected_version, *, check_profile=False):
         # --selftest returns before normal settings and language handling.
         probe = subprocess.run(
             [fresh / EXE, "--check-upgrade-profile", root / "home"],
-            env=env, cwd=fresh, capture_output=True, timeout=30,
+            env=env,
+            cwd=fresh,
+            capture_output=True,
+            timeout=30,
         )
         if probe.returncode or probe.stdout.strip() != b"OK UPGRADE PROFILE":
             raise RuntimeError("Candidate could not load the upgrade test profile")
@@ -131,7 +149,9 @@ def exercise(fresh, root, expected_version, *, check_profile=False):
             )
     if any(root.rglob("*.onnx")):
         raise RuntimeError("Fresh profile should have no preinstalled weights")
-    print(f"Cometa {expected_version} passed isolated version, video, UDP and ONNX Runtime checks.")
+    print(
+        f"Cometa {expected_version} passed isolated version, video, UDP and ONNX Runtime checks."
+    )
 
 
 def compare_payload(archive, installed):
@@ -139,7 +159,9 @@ def compare_payload(archive, installed):
         for name in z.namelist():
             path = installed / name
             if not path.is_file() or path.read_bytes() != z.read(name):
-                raise RuntimeError(f"Installed file differs from the verified ZIP: {name}")
+                raise RuntimeError(
+                    f"Installed file differs from the verified ZIP: {name}"
+                )
 
 
 def check_prerequisite(compiler, root, silent):
@@ -152,8 +174,13 @@ def check_prerequisite(compiler, root, silent):
     for consent in (False, True):
         logfile = root / f"probe-{int(consent)}.log"
         result = subprocess.run(
-            [root / "Cometa-TestVC.exe", *silent, "/SP-", f"/LOG={logfile}",
-             f"/TESTCONSENT={int(consent)}"],
+            [
+                root / "Cometa-TestVC.exe",
+                *silent,
+                "/SP-",
+                f"/LOG={logfile}",
+                f"/TESTCONSENT={int(consent)}",
+            ],
             timeout=300,
         )
         log = logfile.read_text(encoding="utf-8-sig", errors="replace")
@@ -162,23 +189,41 @@ def check_prerequisite(compiler, root, silent):
         if result.returncode != 7 or "Cometa VC missing or outdated" not in log:
             raise RuntimeError(f"Unexpected VC++ probe result {result.returncode}")
         if consent:
-            if "Cometa VC verified download" not in log or "Cometa VC probe passed" not in log:
+            if (
+                "Cometa VC verified download" not in log
+                or "Cometa VC probe passed" not in log
+            ):
                 raise RuntimeError("VC++ download or System32 validation failed")
-        elif "Cometa VC consent required" not in log or "Cometa VC verified download" in log:
-            raise RuntimeError("Setup did not stop for missing Visual C++ without consent")
-    print("Verified VC++ consent gate, Microsoft download SHA-256 and System32 versions.")
+        elif (
+            "Cometa VC consent required" not in log
+            or "Cometa VC verified download" in log
+        ):
+            raise RuntimeError(
+                "Setup did not stop for missing Visual C++ without consent"
+            )
+    print(
+        "Verified VC++ consent gate, Microsoft download SHA-256 and System32 versions."
+    )
 
 
 def test_installer(dist, compiler):
     """Run only on a fresh hosted machine. Setup uses real per-user Windows paths."""
-    if (os.name != "nt" or os.getenv("GITHUB_ACTIONS") != "true"
-            or os.getenv("COMETA_RUNNER_ENVIRONMENT") != "github-hosted"):
-        raise RuntimeError("Installer tests require a disposable GitHub-hosted Windows runner")
+    if (
+        os.name != "nt"
+        or os.getenv("GITHUB_ACTIONS") != "true"
+        or os.getenv("COMETA_RUNNER_ENVIRONMENT") != "github-hosted"
+    ):
+        raise RuntimeError(
+            "Installer tests require a disposable GitHub-hosted Windows runner"
+        )
     import winreg
 
     verify_package(dist)
     installed = Path(os.environ["LOCALAPPDATA"]) / "Programs" / "Cometa"
-    shortcut = Path(os.environ["APPDATA"]) / r"Microsoft\Windows\Start Menu\Programs\Cometa.lnk"
+    shortcut = (
+        Path(os.environ["APPDATA"])
+        / r"Microsoft\Windows\Start Menu\Programs\Cometa.lnk"
+    )
     reg = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\io.github.josete734.cometa_is1"
     uninstaller = installed / "unins000.exe"
     silent = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]
@@ -191,16 +236,29 @@ def test_installer(dist, compiler):
             return False
 
     user, machine = winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE
-    if installed.exists() or shortcut.exists() or registered(user) or registered(machine):
+    if (
+        installed.exists()
+        or shortcut.exists()
+        or registered(user)
+        or registered(machine)
+    ):
         raise RuntimeError("Refusing to touch an existing installation")
     with TemporaryDirectory() as work:
         root = Path(work)
         check_prerequisite(compiler, root, silent)
-        if installed.exists() or shortcut.exists() or registered(user) or registered(machine):
+        if (
+            installed.exists()
+            or shortcut.exists()
+            or registered(user)
+            or registered(machine)
+        ):
             raise RuntimeError("VC++ probe modified the Cometa installation")
         markers = (
             Path(os.environ["LOCALAPPDATA"]) / "cometa-rs" / "preserve-test.json",
-            Path(os.environ["USERPROFILE"]) / "Documents" / "cometa-rs" / "preserve-test.csv",
+            Path(os.environ["USERPROFILE"])
+            / "Documents"
+            / "cometa-rs"
+            / "preserve-test.csv",
             installed / "models" / "user-file.txt",
         )
 
@@ -211,22 +269,46 @@ def test_installer(dist, compiler):
         try:
             for attempt in range(2):
                 logfile = root / f"install-{attempt}.log"
-                subprocess.run([dist / SETUP, "/SP-", *silent, f"/LOG={logfile}"],
-                               check=True, timeout=180)
+                subprocess.run(
+                    [dist / SETUP, "/SP-", *silent, f"/LOG={logfile}"],
+                    check=True,
+                    timeout=180,
+                )
                 log = logfile.read_text(encoding="utf-8-sig", errors="replace")
-                if "Cometa VC already available" not in log or "Cometa VC verified download" in log:
-                    raise RuntimeError("An existing runtime must not require another download")
-                if registered(machine) or not uninstaller.is_file() or not shortcut.is_file():
+                if (
+                    "Cometa VC already available" not in log
+                    or "Cometa VC verified download" in log
+                ):
+                    raise RuntimeError(
+                        "An existing runtime must not require another download"
+                    )
+                if (
+                    registered(machine)
+                    or not uninstaller.is_file()
+                    or not shortcut.is_file()
+                ):
                     raise RuntimeError("Missing or invalid per-user installation")
-                with winreg.OpenKey(user, reg, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as key:
+                with winreg.OpenKey(
+                    user, reg, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY
+                ) as key:
                     if winreg.QueryValueEx(key, "DisplayVersion")[0] != version():
                         raise RuntimeError("Incorrect version under Installed apps")
                 subprocess.run(
-                    ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-                     "$link = (New-Object -ComObject WScript.Shell).CreateShortcut($env:LINK_PATH); "
-                     "if ($link.TargetPath -ne $env:EXPECTED_PATH) { exit 1 }"],
-                    env=dict(os.environ, LINK_PATH=str(shortcut), EXPECTED_PATH=str(installed / EXE)),
-                    check=True, timeout=30,
+                    [
+                        "powershell.exe",
+                        "-NoProfile",
+                        "-NonInteractive",
+                        "-Command",
+                        "$link = (New-Object -ComObject WScript.Shell).CreateShortcut($env:LINK_PATH); "
+                        "if ($link.TargetPath -ne $env:EXPECTED_PATH) { exit 1 }",
+                    ],
+                    env=dict(
+                        os.environ,
+                        LINK_PATH=str(shortcut),
+                        EXPECTED_PATH=str(installed / EXE),
+                    ),
+                    check=True,
+                    timeout=30,
                 )
                 compare_payload(dist / ZIP, installed)
                 if not attempt:
@@ -248,7 +330,9 @@ def test_installer(dist, compiler):
             if any((installed / name).exists() for name in z.namelist()):
                 raise RuntimeError("Uninstall left installed payload files behind")
         verify_markers()
-    print("Verified per-user installation, shortcut, repair, uninstall and user data retention.")
+    print(
+        "Verified per-user installation, shortcut, repair, uninstall and user data retention."
+    )
 
 
 def check_upgrade(baseline, dist, root):
@@ -265,8 +349,11 @@ def check_upgrade(baseline, dist, root):
     exe = installed / EXE
 
     def snapshot():
-        return {p.relative_to(installed): sha256(p.read_bytes()).digest()
-                for p in installed.rglob("*") if p.is_file()}
+        return {
+            p.relative_to(installed): sha256(p.read_bytes()).digest()
+            for p in installed.rglob("*")
+            if p.is_file()
+        }
 
     home = root / "home"
     home.mkdir()
@@ -285,8 +372,10 @@ def check_upgrade(baseline, dist, root):
     original = snapshot()
 
     def profile_intact():
-        return all(path.is_file() and not path.is_symlink() and path.read_bytes() == data
-                   for path, data in profile.items())
+        return all(
+            path.is_file() and not path.is_symlink() and path.read_bytes() == data
+            for path, data in profile.items()
+        )
 
     exercise(installed, root, BASE_VERSION)
     if not profile_intact():
@@ -304,20 +393,36 @@ def check_upgrade(baseline, dist, root):
         backup.replace(exe)
     exercise(installed, root, BASE_VERSION)
     if snapshot() != original or not profile_intact():
-        raise RuntimeError("Rollback failed to restore the previous package, profile or models")
-    print(f"EXE-only rehearsal {BASE_VERSION} -> {candidate} passed with "
-          f"{len(original)} restored files including the user model marker.")
+        raise RuntimeError(
+            "Rollback failed to restore the previous package, profile or models"
+        )
+    print(
+        f"EXE-only rehearsal {BASE_VERSION} -> {candidate} passed with "
+        f"{len(original)} restored files including the user model marker."
+    )
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--check-upgrade-from", type=Path, metavar="PREVIOUS_ZIP",
-                      help="Test the existing dist against the previous signed ZIP")
-    mode.add_argument("--build-installer", type=Path, metavar="ISCC",
-                      help="Build a per-user installer from the verified portable ZIP")
-    mode.add_argument("--test-installer", type=Path, metavar="ISCC",
-                      help="Exercise install, reinstall and uninstall on a disposable GitHub runner")
+    mode.add_argument(
+        "--check-upgrade-from",
+        type=Path,
+        metavar="PREVIOUS_ZIP",
+        help="Test the existing dist against the previous signed ZIP",
+    )
+    mode.add_argument(
+        "--build-installer",
+        type=Path,
+        metavar="ISCC",
+        help="Build a per-user installer from the verified portable ZIP",
+    )
+    mode.add_argument(
+        "--test-installer",
+        type=Path,
+        metavar="ISCC",
+        help="Exercise install, reinstall and uninstall on a disposable GitHub runner",
+    )
     args = parser.parse_args()
     if args.build_installer:
         build_installer(Path("dist"), args.build_installer)
