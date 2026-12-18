@@ -65,13 +65,14 @@ pub fn crop_stats(index: &[f32], w: usize, h: usize, bbox: (f64, f64, f64, f64))
     );
     let x0 = xmin.max(0) as usize;
     let y0 = ymin.max(0) as usize;
-    let x1 = (xmax as usize).min(w);
-    let y1 = (ymax as usize).min(h);
-    if x1 <= x0 || y1 <= y0 {
-        return CropStats {
-            mean: None,
-            p25: None,
-        };
+    let x1 = (xmax.max(0) as usize).min(w);
+    let y1 = (ymax.max(0) as usize).min(h);
+    let empty = CropStats {
+        mean: None,
+        p25: None,
+    };
+    if x1 <= x0 || y1 <= y0 || index.len() < w.saturating_mul(h) {
+        return empty;
     }
     let mut crop: Vec<f32> = Vec::new();
     for y in y0..y1 {
