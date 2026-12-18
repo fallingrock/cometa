@@ -23,6 +23,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 const INDEX_HTML: &str = include_str!("../../assets/web/index.html");
 const APP_CSS: &str = include_str!("../../assets/web/app.css");
 const APP_JS: &str = include_str!("../../assets/web/app.js");
+/// The panel HTML with the build version filled in (single source: Cargo).
+fn index_html() -> String {
+    INDEX_HTML.replace("{{VERSION}}", cometa_core::VERSION)
+}
+const I18N_JS: &str = include_str!("../../assets/web/i18n.js");
 const FONT_INTER: &[u8] = include_bytes!("../../assets/fonts/Inter-Regular.ttf");
 const FONT_INTER_BOLD: &[u8] = include_bytes!("../../assets/fonts/Inter-SemiBold.ttf");
 const FONT_MONO: &[u8] = include_bytes!("../../assets/fonts/GeistMono-Regular.ttf");
@@ -388,6 +393,13 @@ pub fn settings(app: &mut crate::app::CometaApp, ui: &mut egui::Ui) {
 mod tests {
     use super::*;
     use std::io::{Read, Write};
+
+    #[test]
+    fn index_html_carries_the_build_version() {
+        let html = index_html();
+        assert!(!html.contains("{{VERSION}}"));
+        assert!(html.contains(&format!("COMETA {} ·", cometa_core::VERSION)));
+    }
 
     fn free_port() -> u16 {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();

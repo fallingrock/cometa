@@ -14,9 +14,14 @@ const extra = join(project, "static");
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(join(out, "fonts"), { recursive: true });
-for (const file of ["index.html", "app.css", "app.js"]) {
+for (const file of ["app.css", "app.js", "i18n.js"]) {
   cpSync(join(web, file), join(out, file));
 }
+// Same single source as the desktop build: the workspace version from Cargo.toml.
+const cargo = readFileSync(join(repo, "Cargo.toml"), "utf8");
+const version = /\[workspace\.package\][^[]*?\bversion\s*=\s*"([^"]+)"/.exec(cargo)?.[1];
+if (!version) throw new Error("workspace version not found in Cargo.toml");
+writeFileSync(join(out, "index.html"), readFileSync(join(web, "index.html"), "utf8").replaceAll("{{VERSION}}", version));
 for (const file of ["Inter-Regular.ttf", "Inter-SemiBold.ttf", "GeistMono-Regular.ttf", "BigShouldersDisplay.woff2"]) {
   cpSync(join(fonts, file), join(out, "fonts", file));
 }

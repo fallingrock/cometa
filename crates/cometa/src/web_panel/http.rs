@@ -3,7 +3,7 @@
 
 use super::{
     data, save_devices, Device, State, APP_CSS, APP_JS, CSP, FONT_DISPLAY, FONT_INTER,
-    FONT_INTER_BOLD, FONT_MONO, ICON_PNG, INDEX_HTML, MAX_BODY_BYTES, MAX_HEADER_BYTES,
+    FONT_INTER_BOLD, FONT_MONO, I18N_JS, ICON_PNG, MAX_BODY_BYTES, MAX_HEADER_BYTES,
     PAIR_MAX_ATTEMPTS, PAIR_WINDOW, SESSION_COOKIE, SESSION_DAYS,
 };
 use cometa_core::cred;
@@ -181,7 +181,7 @@ fn handle(
             &mut stream,
             200,
             "text/html; charset=utf-8",
-            INDEX_HTML.as_bytes(),
+            super::index_html().as_bytes(),
             "no-store",
         ),
         "/app.css" => send_bytes(
@@ -189,6 +189,13 @@ fn handle(
             200,
             "text/css; charset=utf-8",
             APP_CSS.as_bytes(),
+            "no-store",
+        ),
+        "/i18n.js" => send_bytes(
+            &mut stream,
+            200,
+            "text/javascript; charset=utf-8",
+            I18N_JS.as_bytes(),
             "no-store",
         ),
         "/app.js" => send_bytes(

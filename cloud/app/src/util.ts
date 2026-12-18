@@ -108,7 +108,8 @@ export function safeNext(value: string | null): string {
   if (!value) return "/";
   // Only same-origin absolute paths.
   if (!value.startsWith("/") || value.startsWith("//") || value.startsWith("/\\") || value.length > 512) return "/";
-  if (/[\r\n]/.test(value)) return "/";
+  // Browsers strip tab/CR/LF inside URLs ("/\t/evil.com" would become "//evil.com"), so reject all control chars.
+  if (/[\u0000-\u001f\u007f]/.test(value)) return "/";
   return value;
 }
 

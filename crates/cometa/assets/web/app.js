@@ -1,6 +1,8 @@
 'use strict';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+const L = window.L || ((s) => s);
+const LOCALE = window.COMETA_I18N ? window.COMETA_I18N.locale : 'es-ES';
 const state = {
   session: null, missions: [], totals: {}, sources: [], recent: [], filter: { days: 30, q: '', source: '' },
   stored: 0, filtered: {}, detail: null, currentId: '', details: new Map(), cursor: 0, playing: false, raf: 0,
@@ -31,34 +33,34 @@ const clock = (s) => {
   const t = Math.round(s), h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), sec = t % 60;
   return h ? `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}` : `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
 };
-const fmtDist = (m) => !Number.isFinite(m) ? '—' : m >= 1000 ? `${(m / 1000).toLocaleString('es-ES', { maximumFractionDigits: 2, minimumFractionDigits: 1 })} km` : `${Math.round(m)} m`;
-const fmtAlt = (v) => Number.isFinite(v) ? `${v.toLocaleString('es-ES', { maximumFractionDigits: 1 })} m` : '—';
-const fmtSpeed = (v) => Number.isFinite(v) ? `${v.toLocaleString('es-ES', { maximumFractionDigits: 1 })} m/s` : '—';
+const fmtDist = (m) => !Number.isFinite(m) ? '—' : m >= 1000 ? `${(m / 1000).toLocaleString(LOCALE, { maximumFractionDigits: 2, minimumFractionDigits: 1 })} km` : `${Math.round(m)} m`;
+const fmtAlt = (v) => Number.isFinite(v) ? `${v.toLocaleString(LOCALE, { maximumFractionDigits: 1 })} m` : '—';
+const fmtSpeed = (v) => Number.isFinite(v) ? `${v.toLocaleString(LOCALE, { maximumFractionDigits: 1 })} m/s` : '—';
 const fmtBatt = (v) => Number.isFinite(v) ? `${Math.round(v)} %` : '—';
 const fmtAge = (v) => Number.isFinite(v) ? `${Math.round(v)} ms` : '—';
 const fmtBytes = (n) => {
   n = Number(n) || 0;
-  if (n >= 1073741824) return `${(n / 1073741824).toLocaleString('es-ES', { maximumFractionDigits: 2 })} GB`;
-  if (n >= 1048576) return `${(n / 1048576).toLocaleString('es-ES', { maximumFractionDigits: 1 })} MB`;
-  if (n >= 1024) return `${Math.round(n / 1024).toLocaleString('es-ES')} KB`;
+  if (n >= 1073741824) return `${(n / 1073741824).toLocaleString(LOCALE, { maximumFractionDigits: 2 })} GB`;
+  if (n >= 1048576) return `${(n / 1048576).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} MB`;
+  if (n >= 1024) return `${Math.round(n / 1024).toLocaleString(LOCALE)} KB`;
   return `${n} B`;
 };
 const fmtDate = (m) => {
   if (!Number.isFinite(m.start) || m.start < 946684800) return m.date || '—';
   try {
-    return new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(m.start * 1000));
+    return new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(m.start * 1000));
   } catch { return m.date || '—'; }
 };
 const fmtStamp = (t) => {
   if (!Number.isFinite(t) || t < 946684800) return '—';
   try {
-    return new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(t * 1000));
+    return new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(t * 1000));
   } catch { return '—'; }
 };
 const fmtDateParts = (m) => {
   if (!Number.isFinite(m.start) || m.start < 946684800) return { day: '--', mon: '', rest: m.date || '' };
   const d = new Date(m.start * 1000);
-  return { day: String(d.getDate()).padStart(2, '0'), mon: new Intl.DateTimeFormat('es-ES', { month: 'short' }).format(d).replace('.', ''), rest: `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` };
+  return { day: String(d.getDate()).padStart(2, '0'), mon: new Intl.DateTimeFormat(LOCALE, { month: 'short' }).format(d).replace('.', ''), rest: `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` };
 };
 let toastTimer;
 function toast(message, tone = '') {
@@ -75,7 +77,7 @@ async function api(path, options = {}) {
   try {
     res = await fetch(path, opts);
   } catch (e) {
-    throw new Error(navigator.onLine === false ? 'Sin conexión' : 'Error de red');
+    throw new Error(navigator.onLine === false ? L('Sin conexión') : L('Error de red'));
   } finally {
     if (busy) setBusy(-1);
   }
@@ -86,23 +88,23 @@ async function api(path, options = {}) {
   return data;
 }
 function applyBrand() {
-  $$('.brand-sub').forEach((el) => { el.textContent = state.cloud ? 'Cometapp Cloud' : 'panel local'; });
-  document.title = state.cloud ? 'Cometa · Panel en la nube' : 'Cometa · Panel local';
+  $$('.brand-sub').forEach((el) => { el.textContent = state.cloud ? 'Cometapp Cloud' : L('panel local'); });
+  document.title = state.cloud ? L('Cometa · Panel en la nube') : L('Cometa · Panel local');
 }
 function applyLoginArt() {
   const cloud = !!state.cloud;
   const a = $('#art-a'), b = $('#art-b'), lead = $('#art-lead'), steps = $('#art-steps');
   if (!a || !b || !lead || !steps) return;
   if (cloud) {
-    a.textContent = 'Tu vuelo sigue';
-    b.innerHTML = '<em>en tierra.</em>';
-    lead.textContent = 'Una cuenta privada para abrir la bitácora desde cualquier navegador. La nube copia y muestra: no vuela, no graba y no cambia ajustes.';
-    steps.innerHTML = '<li><span class="num">01</span><div><b>Entra</b><span>Google o GitHub con el mismo correo verificado.</span></div></li><li><span class="num">02</span><div><b>Vincula</b><span>Código de 8 caracteres desde Ajustes → Sistema → Panel en la nube.</span></div></li><li><span class="num">03</span><div><b>Revisa</b><span>Historial, vuelo, galería y cabina en vivo. Solo lectura.</span></div></li>';
+    a.textContent = L('Tu vuelo sigue');
+    b.innerHTML = `<em>${L('en tierra.')}</em>`;
+    lead.textContent = L('Una cuenta privada para abrir la bitácora desde cualquier navegador. La nube copia y muestra: no vuela, no graba y no cambia ajustes.');
+    steps.innerHTML = `<li><span class="num">01</span><div><b>${L('Entra')}</b><span>${L('Google o GitHub con el mismo correo verificado.')}</span></div></li><li><span class="num">02</span><div><b>${L('Vincula')}</b><span>${L('Código de 8 caracteres desde Ajustes → Sistema → Panel en la nube.')}</span></div></li><li><span class="num">03</span><div><b>${L('Revisa')}</b><span>${L('Historial, vuelo, galería y cabina en vivo. Solo lectura.')}</span></div></li>`;
   } else {
-    a.textContent = 'Tu panel,';
-    b.innerHTML = '<em>en tu red.</em>';
-    lead.textContent = 'Solo lectura, sin cuenta y sin Internet. Empareja este dispositivo con el código que muestra Cometa y consulta tus vuelos desde el móvil o el ordenador.';
-    steps.innerHTML = '<li><span class="num">01</span><div><b>Activa</b><span>Ajustes → Sistema → Panel web local y elige el alcance.</span></div></li><li><span class="num">02</span><div><b>Empareja</b><span>Escribe el código de 6 dígitos o escanea el QR.</span></div></li><li><span class="num">03</span><div><b>Revisa</b><span>Historial, vuelo, galería y cabina en vivo. Solo lectura.</span></div></li>';
+    a.textContent = L('Tu panel,');
+    b.innerHTML = `<em>${L('en tu red.')}</em>`;
+    lead.textContent = L('Solo lectura, sin cuenta y sin Internet. Empareja este dispositivo con el código que muestra Cometa y consulta tus vuelos desde el móvil o el ordenador.');
+    steps.innerHTML = `<li><span class="num">01</span><div><b>${L('Activa')}</b><span>${L('Ajustes → Sistema → Panel web local y elige el alcance.')}</span></div></li><li><span class="num">02</span><div><b>${L('Empareja')}</b><span>${L('Escribe el código de 6 dígitos o escanea el QR.')}</span></div></li><li><span class="num">03</span><div><b>${L('Revisa')}</b><span>${L('Historial, vuelo, galería y cabina en vivo. Solo lectura.')}</span></div></li>`;
   }
 }
 function showLogin(session) {
@@ -124,7 +126,7 @@ function showLogin(session) {
     const gh = $('#login-github'); if (gh) { gh.classList.toggle('hidden', !providers.includes('github')); gh.href = `/auth/github?next=${next}`; }
     const go = $('#login-google'); if (go) { go.classList.toggle('hidden', !providers.includes('google')); go.href = `/auth/google?next=${next}`; }
     const dev = $('#login-dev'); if (dev) { dev.classList.toggle('hidden', !providers.includes('dev')); dev.href = `/auth/dev?next=${next}`; }
-    const err = $('#cloud-error'); if (err) err.textContent = providers.length ? '' : 'El inicio de sesión aún no está disponible.';
+    const err = $('#cloud-error'); if (err) err.textContent = providers.length ? '' : L('El inicio de sesión aún no está disponible.');
     const first = [gh, go, dev].find((el) => el && !el.classList.contains('hidden'));
     if (first) requestAnimationFrame(() => { try { first.focus(); } catch (e) {} });
     return;
@@ -149,7 +151,7 @@ function closeDialog(el) {
   if (wasOpen && state.dialogReturn && state.dialogReturn.focus) { try { state.dialogReturn.focus(); } catch (e) {} }
   state.dialogReturn = null;
 }
-function confirmDialog({ title, message, confirmLabel = 'Confirmar', danger = true, onConfirm, requireText = '' }) {
+function confirmDialog({ title, message, confirmLabel = L('Confirmar'), danger = true, onConfirm, requireText = '' }) {
   const wrap = $('#confirm-modal'); if (!wrap) return;
   const ok = $('#confirm-ok'), cancel = $('#confirm-cancel');
   const inputWrap = $('#confirm-input-wrap'), input = $('#confirm-input'), label = $('#confirm-label');
@@ -161,7 +163,7 @@ function confirmDialog({ title, message, confirmLabel = 'Confirmar', danger = tr
   const need = requireText ? String(requireText).trim().toUpperCase() : '';
   if (inputWrap && input && label) {
     inputWrap.classList.toggle('hidden', !need);
-    if (need) { label.textContent = `Escribe ${need} para confirmar`; input.value = ''; }
+    if (need) { label.textContent = L('Escribe {need} para confirmar', { need }); input.placeholder = need; input.value = ''; }
     input.oninput = () => { ok.disabled = !!need && input.value.trim().toUpperCase() !== need; };
   }
   ok.disabled = !!need; cancel.disabled = false;
@@ -174,7 +176,7 @@ function confirmDialog({ title, message, confirmLabel = 'Confirmar', danger = tr
       await state.confirmAction();
       closeDialog(wrap);
     } catch (e) {
-      if (e.message !== 'unauthorized') toast(navigator.onLine === false ? 'Sin conexión' : 'No se pudo completar la operación', 'warn');
+      if (e.message !== 'unauthorized') toast(navigator.onLine === false ? L('Sin conexión') : L('No se pudo completar la operación'), 'warn');
     } finally {
       ok.disabled = false; cancel.disabled = false;
     }
@@ -182,15 +184,15 @@ function confirmDialog({ title, message, confirmLabel = 'Confirmar', danger = tr
   cancel.onclick = () => closeDialog(wrap);
 }
 function logoutNow() {
-  api('/api/logout', { method: 'POST', body: {} }).then(() => location.reload()).catch(() => toast('No se pudo desconectar', 'warn'));
+  api('/api/logout', { method: 'POST', body: {} }).then(() => location.reload()).catch(() => toast(L('No se pudo desconectar'), 'warn'));
 }
 function deleteAccountNow() {
   confirmDialog({
-    title: 'Eliminar cuenta',
-    message: 'Se borrarán tu cuenta, tus identidades, dispositivos, sesiones y todos los vuelos sincronizados en la nube. Esta acción no se puede deshacer. La copia local y el panel local no se tocan.',
-    confirmLabel: 'Eliminar cuenta',
+    title: L('Eliminar cuenta'),
+    message: L('Se borrarán tu cuenta, tus identidades, dispositivos, sesiones y todos los vuelos sincronizados en la nube. Esta acción no se puede deshacer. La copia local y el panel local no se tocan.'),
+    confirmLabel: L('Eliminar cuenta'),
     danger: true,
-    requireText: 'ELIMINAR',
+    requireText: L('ELIMINAR'),
     onConfirm: async () => { await api('/api/account', { method: 'DELETE', body: {} }); location.reload(); },
   });
 }
@@ -199,7 +201,7 @@ function closeShortcuts() { closeDialog($('#shortcuts-modal')); }
 function filterChips(target) {
   const f = target === 'gallery' ? state.galleryFilter : state.filter;
   const chips = [];
-  if (f.days) chips.push(`<button type="button" class="chip-filter" data-fclear="days"><b>Últimos ${f.days} días</b> ×</button>`);
+  if (f.days) chips.push(`<button type="button" class="chip-filter" data-fclear="days"><b>${L('Últimos {n} días', { n: f.days })}</b> ×</button>`);
   if (f.source) chips.push(`<button type="button" class="chip-filter" data-fclear="source"><b>${esc(f.source)}</b> ×</button>`);
   if (target !== 'gallery' && state.filter.q.trim()) chips.push(`<button type="button" class="chip-filter" data-fclear="q"><b>“${esc(state.filter.q.trim())}”</b> ×</button>`);
   return chips.length ? `<div class="filter-chips">${chips.join('')}</div>` : '';
@@ -216,7 +218,7 @@ function bindFilterChips(root, target, retry) {
     else if (what === 'source') f.source = '';
     if (target === 'gallery') renderGallery();
     else if (typeof retry === 'function') retry();
-    else loadList().then(renderHistoryIfHere).catch(() => toast('No se pudo filtrar', 'warn'));
+    else loadList().then(renderHistoryIfHere).catch(() => toast(L('No se pudo filtrar'), 'warn'));
   });
 }
 function updateSearchClear() {
@@ -255,7 +257,7 @@ function dailyActivity(days = 14) {
   return { buckets, max };
 }
 function dateShort(d) {
-  try { return new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short' }).format(d).replace('.', ''); } catch (e) { return ''; }
+  try { return new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short' }).format(d).replace('.', ''); } catch (e) { return ''; }
 }
 function showApp() { applyBrand(); $('#login').classList.add('hidden'); $('#app').classList.remove('hidden'); }
 function sessionCard() {
@@ -272,22 +274,22 @@ function sessionCard() {
         const used = Number(q.used) || 0, limit = Number(q.limit) || 0;
         const pct = Math.max(0, Math.min(100, Math.round(used / limit * 100)));
         const pctLabel = used > 0 && pct === 0 ? '<1' : String(pct);
-        quota = `<div class="quota ${pct >= 90 ? 'warn' : ''}"><div class="quota-bar"><i data-w="${pct || (used > 0 ? 1 : 0)}"></i></div><span>${fmtBytes(used)} de ${fmtBytes(limit)} · ${pctLabel} %</span></div>`;
+        quota = `<div class="quota ${pct >= 90 ? 'warn' : ''}"><div class="quota-bar"><i data-w="${pct || (used > 0 ? 1 : 0)}"></i></div><span>${L('{used} de {limit} · {pct} %', { used: fmtBytes(used), limit: fmtBytes(limit), pct: pctLabel })}</span></div>`;
       }
-      top.innerHTML = `<div class="account-head"><span class="avatar" aria-hidden="true">${esc(initials(user.name, user.email))}</span><div><b>Tu cuenta</b><span class="scope">${esc(account)}</span></div></div>${quota}<a class="link-btn account-link" href="#/cuenta">Ver cuenta →</a>`;
+      top.innerHTML = `<div class="account-head"><span class="avatar" aria-hidden="true">${esc(initials(user.name, user.email))}</span><div><b>${L('Tu cuenta')}</b><span class="scope">${esc(account)}</span></div></div>${quota}<a class="link-btn account-link" href="#/cuenta">${L('Ver cuenta →')}</a>`;
     } else {
-      top.innerHTML = `<b>Este equipo</b><span class="scope">${esc(host)}</span><a class="link-btn account-link" href="#/cuenta">Ver cuenta →</a>`;
+      top.innerHTML = `<b>${L('Este equipo')}</b><span class="scope">${esc(host)}</span><a class="link-btn account-link" href="#/cuenta">${L('Ver cuenta →')}</a>`;
     }
     applyBars(top);
   }
   const el = $('#session-card'); if (!el) return;
   if (local) {
-    el.innerHTML = '<b>Sesión local</b><span class="low">Solo lectura</span>';
+    el.innerHTML = `<b>${L('Sesión local')}</b><span class="low">${L('Solo lectura')}</span>`;
     return;
   }
-  const name = cloud ? (user.name || user.email || 'Cuenta en la nube') : (s.device || 'Dispositivo de la red');
-  const sub = cloud ? (user.email && user.name ? user.email : 'Cuenta en la nube') : 'Sesión emparejada';
-  el.innerHTML = `<b>${esc(name)}</b><span class="low">${esc(sub)}</span><div class="session-actions"><button class="link-btn" id="logout-btn" type="button">${cloud ? 'Cerrar sesión' : 'Desconectar'}</button>${cloud ? '<button class="link-btn danger-link" id="delete-account-btn" type="button">Eliminar cuenta</button>' : ''}</div>`;
+  const name = cloud ? (user.name || user.email || L('Cuenta en la nube')) : (s.device || L('Dispositivo de la red'));
+  const sub = cloud ? (user.email && user.name ? user.email : L('Cuenta en la nube')) : L('Sesión emparejada');
+  el.innerHTML = `<b>${esc(name)}</b><span class="low">${esc(sub)}</span><div class="session-actions"><button class="link-btn" id="logout-btn" type="button">${cloud ? L('Cerrar sesión') : L('Desconectar')}</button>${cloud ? `<button class="link-btn danger-link" id="delete-account-btn" type="button">${L('Eliminar cuenta')}</button>` : ''}</div>`;
   const b = $('#logout-btn'); if (b) b.onclick = logoutNow;
   const del = $('#delete-account-btn'); if (del) del.onclick = deleteAccountNow;
 }
@@ -306,12 +308,12 @@ function renderHistoryIfHere() { if (onHistoryRoute()) return renderHistory(); }
 function renderSources() {
   const el = $('#sources'); if (!el) return;
   const active = state.filter.source;
-  el.innerHTML = `<div class="nav-group">Fuentes</div>` + state.sources.map((s) =>
+  el.innerHTML = `<div class="nav-group">${L('Fuentes')}</div>` + state.sources.map((s) =>
     `<div class="source-row ${active === s.name ? 'active' : ''}" data-source="${attr(s.name)}"><span>${esc(s.name)}</span><span class="count">${esc(s.count)}</span></div>`).join('');
   $$('.source-row', el).forEach((row) => row.addEventListener('click', () => {
     state.filter.source = state.filter.source === row.dataset.source ? '' : row.dataset.source;
     if (location.hash !== '#/' && location.hash !== '#') { location.hash = '#/'; return; }
-    loadList().then(renderHistoryIfHere).catch(() => toast('No se pudo filtrar el historial'));
+    loadList().then(renderHistoryIfHere).catch(() => toast(L('No se pudo filtrar el historial')));
   }));
 }
 function navActive(key) {
@@ -332,7 +334,7 @@ function updateNetChip() {
 function setTop(primaryLabel, onClick) {
   const el = $('#top-actions');
   el.innerHTML = (primaryLabel ? `<button class="btn primary" id="top-primary" type="button">${esc(primaryLabel)}</button>` : '') +
-    `<span class="chip solo">Solo lectura</span><span class="chip net" id="net-chip"></span>`;
+    `<span class="chip solo">${L('Solo lectura')}</span><span class="chip net" id="net-chip"></span>`;
   updateNetChip();
   const b = $('#top-primary'); if (b) b.onclick = onClick;
 }
@@ -375,28 +377,28 @@ function projectRoutes(routeLists, w = 800, h = 400) {
 }
 function projectPoints(detail) { return projectRoutes([detail.route]); }
 function mapSvg(detail, id = 'main-map') {
-  const p = projectPoints(detail); if (!p) return '<div class="empty">Sin posición GPS en este vuelo</div>';
+  const p = projectPoints(detail); if (!p) return `<div class="empty">${L('Sin posición GPS en este vuelo')}</div>`;
   const lines = (detail.route || []).map((line) => line.map(p.proj));
   const paths = lines.filter((l) => l.length > 1).map((l) => `<polyline points="${l.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ')}" fill="none" stroke="#ff5a2a" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" pathLength="1" class="route-line"/>`).join('');
   const start = p.proj(p.pts[0]), end = p.proj(p.pts[p.pts.length - 1]);
   const sample = sampleAt(detail, state.cursor);
   const cur = sample && sample.lat !== undefined ? p.proj([sample.lat, sample.lon]) : null;
   const curSvg = cur ? `<g id="${id}-cursor" transform="translate(${cur[0].toFixed(1)} ${cur[1].toFixed(1)})"><circle r="10" fill="none" stroke="#000000" stroke-width="5"/><circle r="10" fill="none" stroke="#9ccbff" stroke-width="2.2"/><circle r="4.5" fill="#f7f6f2"/></g>` : '';
-  return `<svg viewBox="0 0 800 400" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Recorrido del vuelo">
+  return `<svg viewBox="0 0 800 400" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${L('Recorrido del vuelo')}">
     <g opacity=".55"><path d="M0 0h800v400H0z" fill="url(#dots)"/></g>
     <defs><pattern id="dots" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="1.2" cy="1.2" r="1.1" fill="#2a2a2a"/></pattern></defs>
     ${paths}
     <circle cx="${start[0].toFixed(1)}" cy="${start[1].toFixed(1)}" r="5" fill="#8fe3b0" stroke="#000000" stroke-width="2"/>
     <circle cx="${end[0].toFixed(1)}" cy="${end[1].toFixed(1)}" r="4" fill="#c5c3bd" stroke="#000000" stroke-width="2"/>
-    <text x="${(start[0] + 9).toFixed(1)}" y="${(start[1] - 7).toFixed(1)}" fill="#c5c3bd" font-family="GeistMono, monospace" font-size="10" paint-order="stroke" stroke="#000000" stroke-width="3">Inicio</text>
-    <text x="${(end[0] - 9).toFixed(1)}" y="${(end[1] - 8).toFixed(1)}" text-anchor="end" fill="#c5c3bd" font-family="GeistMono, monospace" font-size="10" paint-order="stroke" stroke="#000000" stroke-width="3">Fin</text>
+    <text x="${(start[0] + 9).toFixed(1)}" y="${(start[1] - 7).toFixed(1)}" fill="#c5c3bd" font-family="GeistMono, monospace" font-size="10" paint-order="stroke" stroke="#000000" stroke-width="3">${L('Inicio')}</text>
+    <text x="${(end[0] - 9).toFixed(1)}" y="${(end[1] - 8).toFixed(1)}" text-anchor="end" fill="#c5c3bd" font-family="GeistMono, monospace" font-size="10" paint-order="stroke" stroke="#000000" stroke-width="3">${L('Fin')}</text>
     ${curSvg}
   </svg>`;
 }
 function multiMapSvg(entries, selectedId) {
-  if (!entries.length) return '<div class="empty">Todavía no hay recorridos con GPS.</div>';
+  if (!entries.length) return `<div class="empty">${L('Todavía no hay recorridos con GPS.')}</div>`;
   const p = projectRoutes(entries.map((e) => e.route));
-  if (!p) return '<div class="empty">Todavía no hay recorridos con GPS.</div>';
+  if (!p) return `<div class="empty">${L('Todavía no hay recorridos con GPS.')}</div>`;
   let selected = null;
   const chunks = [];
   for (const e of entries) {
@@ -416,7 +418,7 @@ function multiMapSvg(entries, selectedId) {
     const s = selected[0], e = selected[selected.length - 1];
     dots = `<circle cx="${s[0].toFixed(1)}" cy="${s[1].toFixed(1)}" r="5" fill="#8fe3b0" stroke="#000000" stroke-width="2"/><circle cx="${e[0].toFixed(1)}" cy="${e[1].toFixed(1)}" r="4" fill="#c5c3bd" stroke="#000000" stroke-width="2"/>`;
   }
-  return `<svg viewBox="0 0 800 400" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Recorridos de las misiones">
+  return `<svg viewBox="0 0 800 400" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${L('Recorridos de las misiones')}">
     <g opacity=".55"><path d="M0 0h800v400H0z" fill="url(#dots)"/></g>
     <defs><pattern id="dots" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="1.2" cy="1.2" r="1.1" fill="#2a2a2a"/></pattern></defs>
     ${paths}${dots}
@@ -469,7 +471,7 @@ function tracePath(data, dur, ext) {
 function chartSvg(detail, key, color, cursor) {
   const geo = state.chartGeo || chartGeo(detail, null);
   const data = series(detail, key);
-  if (!data.length) return `<svg viewBox="0 0 ${CH.w} ${CH.h}" data-chart="${key}"><text x="${CH.w / 2}" y="${CH.h / 2}" fill="#8d8b85" font-size="11" text-anchor="middle">Sin datos</text></svg>`;
+  if (!data.length) return `<svg viewBox="0 0 ${CH.w} ${CH.h}" data-chart="${key}"><text x="${CH.w / 2}" y="${CH.h / 2}" fill="#8d8b85" font-size="11" text-anchor="middle">${L('Sin datos')}</text></svg>`;
   const ext = geo.ext[key], dur = geo.dur;
   const grid = [0.25, 0.5, 0.75].map((f) => `<line x1="${CH.padL}" x2="${CH.w - CH.padR}" y1="${(CH.padT + f * (CH.h - CH.padT - CH.padB)).toFixed(1)}" y2="${(CH.padT + f * (CH.h - CH.padT - CH.padB)).toFixed(1)}" stroke="#2e2e2e" stroke-width=".6" opacity=".55"/>`).join('');
   const curX = chartX(cursor, dur).toFixed(1);
@@ -510,7 +512,7 @@ function chartBlock(detail, key, title, color, cursor, big = false, compare = nu
     const s = sampleAt(detail, cursor), sc = sampleAt(compare, cursor);
     const val = (v) => v === undefined || v === null ? '—' : key === 'alt' ? fmtAlt(v) : fmtBatt(v);
     const max = both.length ? Math.max(...both) : null, min = both.length ? Math.min(...both) : null;
-    const sub = max === null ? '' : key === 'batt' ? `mín. ${val(min)}` : `máx. ${val(max)}`;
+    const sub = max === null ? '' : key === 'batt' ? L('mín. {v}', { v: val(min) }) : L('máx. {v}', { v: val(max) });
     const bVal = sc && sc[key] !== undefined ? val(sc[key]) : '—';
     return `<div class="chart ${big ? 'big' : ''}" data-chart-block="${key}">
       <header><strong>${title}</strong><span>${sub}</span></header>
@@ -521,7 +523,7 @@ function chartBlock(detail, key, title, color, cursor, big = false, compare = nu
   const s = sampleAt(detail, cursor); const cur = s && s[key] !== undefined ? s[key] : null;
   const max = vals.length ? Math.max(...vals) : null, min = vals.length ? Math.min(...vals) : null;
   const val = (v) => v === null ? '—' : key === 'alt' ? fmtAlt(v) : key === 'batt' ? fmtBatt(v) : fmtAge(v);
-  let sub = ''; if (max !== null) sub = key === 'batt' ? `mín. ${val(min)}` : `máx. ${val(max)}`;
+  let sub = ''; if (max !== null) sub = key === 'batt' ? L('mín. {v}', { v: val(min) }) : L('máx. {v}', { v: val(max) });
   return `<div class="chart ${big ? 'big' : ''}" data-chart-block="${key}">
     <header><strong>${title}</strong><span>${sub}</span></header>
     <div class="chart-val"><b>${val(cur)}</b></div>
@@ -532,13 +534,13 @@ function batteryClass(v) { return !Number.isFinite(v) ? '' : v < 25 ? 'low' : v 
 function historyTable(missions) {
   if (!missions.length) {
     const hasFilters = !!(state.filter.days || state.filter.source || state.filter.q.trim());
-    return `<div class="empty">No hay misiones para este filtro.${hasFilters ? '<br><br><button class="btn" type="button" id="clear-history-filters">Limpiar filtros</button>' : ''}</div>`;
+    return `<div class="empty">${L('No hay misiones para este filtro.')}${hasFilters ? `<br><br><button class="btn" type="button" id="clear-history-filters">${L('Limpiar filtros')}</button>` : ''}</div>`;
   }
-  const table = `<table class="table"><thead><tr><th>Fecha</th><th>Misión</th><th class="hide-m">Fuente</th><th>Duración</th><th>Recorrido</th><th class="hide-m">Altitud máx.</th><th>Batería</th><th>Incid.</th></tr></thead><tbody>` +
+  const table = `<table class="table"><thead><tr><th>${L('Fecha')}</th><th>${L('Misión')}</th><th class="hide-m">${L('Fuente')}</th><th>${L('Duración')}</th><th>${L('Recorrido')}</th><th class="hide-m">${L('Altitud máx.')}</th><th>${L('Batería')}</th><th>${L('Incid.')}</th></tr></thead><tbody>` +
     missions.map((m) => {
       const d = fmtDateParts(m);
       const batt = Number.isFinite(m.min_battery) ? `<span class="battery ${batteryClass(m.min_battery)}"><i><b data-w="${Math.max(0, Math.min(100, m.min_battery))}"></b></i>${Math.round(m.min_battery)} %</span>` : '—';
-      const inc = Number(m.incidents) > 0 ? `<span class="inc" title="${esc(Number(m.incidents))} incidencias">${esc(Number(m.incidents))}</span>` : `<span class="inc zero">—</span>`;
+      const inc = Number(m.incidents) > 0 ? `<span class="inc" title="${esc(L('{n} incidencias', { n: Number(m.incidents) }))}">${esc(Number(m.incidents))}</span>` : `<span class="inc zero">—</span>`;
       return `<tr data-mission="${attr(m.id)}" tabindex="0" role="link" aria-label="${attr(m.title)}"><td class="date">${esc(d.day)} ${esc(d.mon)} ${esc(d.rest)}</td><td class="name">${esc(m.title)}</td><td class="hide-m">${esc(m.source)}</td><td class="mono">${clock(m.duration_s)}</td><td>${fmtDist(m.distance_m)}</td><td class="hide-m">${fmtAlt(m.max_alt_m)}</td><td>${batt}</td><td>${inc}</td></tr>`;
     }).join('') + '</tbody></table>';
   const list = `<div class="mission-list">` + missions.map((m) => {
@@ -550,28 +552,28 @@ function historyTable(missions) {
   return `<div class="table-wrap">${table}</div>${list}`;
 }
 function exportMission(id) {
-  if (!id) { toast('No hay misiones para exportar'); return; }
+  if (!id) { toast(L('No hay misiones para exportar')); return; }
   fetchDetail(id).then((d) => {
     const wanted = (d.files_data || []).filter((f) => f.kind === 'pdf' || f.kind === 'geojson');
-    if (!wanted.length) { toast('Esta misión no tiene PDF ni GeoJSON; usa Exportar en la app.'); return; }
+    if (!wanted.length) { toast(L('Esta misión no tiene PDF ni GeoJSON; usa Exportar en la app.')); return; }
     for (const f of wanted) { const a = document.createElement('a'); a.href = `/api/file/${encodeURIComponent(id)}/${f.kind}`; a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); }
-  }).catch(() => toast('No se pudo exportar'));
+  }).catch(() => toast(L('No se pudo exportar')));
 }
 function exportDetail() {
   if (!state.detail) return;
   const id = state.detail.id, wanted = (state.detail.files_data || []).filter((f) => f.kind === 'pdf' || f.kind === 'geojson');
-  if (!wanted.length) { toast('Esta misión no tiene PDF ni GeoJSON; usa Exportar en la app.'); return; }
+  if (!wanted.length) { toast(L('Esta misión no tiene PDF ni GeoJSON; usa Exportar en la app.')); return; }
   for (const f of wanted) { const a = document.createElement('a'); a.href = `/api/file/${encodeURIComponent(id)}/${f.kind}`; a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); }
 }
 function daysSeg(id, current) {
-  return `<div class="seg days-desktop" id="${id}" role="group" aria-label="Rango"><button type="button" data-days="7" aria-pressed="${current === 7}" class="${current === 7 ? 'on' : ''}">7 d</button><button type="button" data-days="30" aria-pressed="${current === 30}" class="${current === 30 ? 'on' : ''}">30 d</button><button type="button" data-days="0" aria-pressed="${!current}" class="${!current ? 'on' : ''}">Todo</button></div>`;
+  return `<div class="seg days-desktop" id="${id}" role="group" aria-label="${L('Rango')}"><button type="button" data-days="7" aria-pressed="${current === 7}" class="${current === 7 ? 'on' : ''}">7 d</button><button type="button" data-days="30" aria-pressed="${current === 30}" class="${current === 30 ? 'on' : ''}">30 d</button><button type="button" data-days="0" aria-pressed="${!current}" class="${!current ? 'on' : ''}">${L('Todo')}</button></div>`;
 }
 async function renderHistory() {
   const gen = ++state.renderGen;
-  navActive('history'); setCrumb(['Historial', 'Misiones']);
+  navActive('history'); setCrumb([L('Historial'), L('Misiones')]);
   stopPlay();
   const latest = state.missions.find((m) => m.has_gps) || state.missions[0] || null;
-  setTop(latest ? 'Exportar' : null, () => exportMission(latest && latest.id));
+  setTop(latest ? L('Exportar') : null, () => exportMission(latest && latest.id));
   const withGps = state.missions.filter((m) => m.has_gps);
   const entries = [];
   await Promise.all(withGps.map(async (m) => {
@@ -584,47 +586,47 @@ async function renderHistory() {
   const view = $('#view');
   const missions = sortedMissions();
   const sel = entries.find((e) => e.id === (latest && latest.id)) || entries[0];
-  const mapCard = `<div class="card"><div class="card-head"><h2>Mapa de misiones</h2><span class="meta">${state.filter.days ? 'últimos ' + state.filter.days + ' días' : 'todo'} · ${entries.length} recorridos</span></div>
-    <div class="map-box">${multiMapSvg(entries, sel && sel.id)}<div class="map-label">${entryCount(entries)}</div><div class="map-legend"><span class="legend-route">━ ${esc(sel ? sel.title : 'Recorrido')}</span><span class="low">━ Otros recorridos</span></div></div></div>`;
+  const mapCard = `<div class="card"><div class="card-head"><h2>${L('Mapa de misiones')}</h2><span class="meta">${state.filter.days ? L('últimos {n} días', { n: state.filter.days }) : L('todo')} · ${L('{n} recorridos', { n: entries.length })}</span></div>
+    <div class="map-box">${multiMapSvg(entries, sel && sel.id)}<div class="map-label">${entryCount(entries)}</div><div class="map-legend"><span class="legend-route">━ ${esc(sel ? sel.title : L('Recorrido'))}</span><span class="low">${L('━ Otros recorridos')}</span></div></div></div>`;
   const act = dailyActivity(14);
   const actTotal = act.buckets.reduce((a, b) => a + b.count, 0);
-  const bars = act.buckets.map((b) => `<i class="${b.count ? '' : 'is-empty'}" data-h="${act.max ? Math.max(6, Math.round(b.count / act.max * 100)) : 6}" title="${esc(dateShort(b.date))}: ${b.count} ${b.count === 1 ? 'misión' : 'misiones'}"></i>`).join('');
+  const bars = act.buckets.map((b) => `<i class="${b.count ? '' : 'is-empty'}" data-h="${act.max ? Math.max(6, Math.round(b.count / act.max * 100)) : 6}" title="${esc(dateShort(b.date))}: ${b.count} ${b.count === 1 ? L('misión') : L('misiones')}"></i>`).join('');
   const axis = `<div class="activity-axis"><span>${esc(dateShort(act.buckets[0].date))}</span><span>${esc(dateShort(act.buckets[act.buckets.length - 1].date))}</span></div>`;
   const batt = missions.filter((m) => Number.isFinite(m.min_battery)).slice(0, 8).slice().reverse();
   const battMin = batt.length ? Math.min(...batt.map((m) => m.min_battery)) : null;
   const battAvg = batt.length ? batt.reduce((a, m) => a + m.min_battery, 0) / batt.length : null;
-  const battCard = batt.length ? `<div class="card"><div class="card-head"><h2>Batería mínima</h2><span class="meta">${batt.length} misiones</span></div>
-    <div class="kpi"><b>${Math.round(battMin)} %</b><span>media ${Math.round(battAvg)} %</span></div>
+  const battCard = batt.length ? `<div class="card"><div class="card-head"><h2>${L('Batería mínima')}</h2><span class="meta">${L('{n} misiones', { n: batt.length })}</span></div>
+    <div class="kpi"><b>${Math.round(battMin)} %</b><span>${L('media {pct} %', { pct: Math.round(battAvg) })}</span></div>
     <div class="activity">${batt.map((m) => `<i class="batt-${batteryClass(m.min_battery)}" data-h="${Math.max(4, Math.min(100, m.min_battery))}" title="${attr(m.title)}: ${Math.round(m.min_battery)} %"></i>`).join('')}</div></div>` : '';
   const right = `<div class="stack">
     <div class="card live-card hidden" id="live-card"></div>
-    <div class="card"><div class="card-head"><h2>Resumen</h2><span class="meta">${state.filter.days ? 'últimos ' + state.filter.days + ' días' : 'todo'}</span></div>
-      <div class="kpis"><div class="kpi"><b>${f.missions || 0}</b><span>misiones</span></div><div class="kpi"><b>${filterDur}</b><span>en el aire</span></div><div class="kpi"><b>${filterDist}</b><span>recorridos</span></div><div class="kpi"><b>${state.sources.length}</b><span>fuentes</span></div></div></div>
-    <div class="card"><div class="card-head"><h2>Actividad</h2><span class="meta">${actTotal} en 14 días</span></div>
+    <div class="card"><div class="card-head"><h2>${L('Resumen')}</h2><span class="meta">${state.filter.days ? L('últimos {n} días', { n: state.filter.days }) : L('todo')}</span></div>
+      <div class="kpis"><div class="kpi"><b>${f.missions || 0}</b><span>${L('misiones')}</span></div><div class="kpi"><b>${filterDur}</b><span>${L('en el aire')}</span></div><div class="kpi"><b>${filterDist}</b><span>${L('recorridos')}</span></div><div class="kpi"><b>${state.sources.length}</b><span>${L('fuentes')}</span></div></div></div>
+    <div class="card"><div class="card-head"><h2>${L('Actividad')}</h2><span class="meta">${L('{n} en 14 días', { n: actTotal })}</span></div>
       <div class="activity-wrap"><div class="activity">${bars}</div>${axis}</div></div>
-    <div class="card"><div class="card-head"><h2>Incidencias recientes</h2><span class="meta">${state.recent.length}</span></div>
-      ${state.recent.length ? state.recent.map((r) => `<div class="incident-row" data-mission="${attr(r.mission_id)}" data-start="${esc(Number(r.start_s) || 0)}" tabindex="0" role="link"><div><div class="text-red">${esc(r.label)}</div><div class="low">${esc(r.mission)}</div></div><span class="when">${clock(r.start_s)}</span></div>`).join('') : '<div class="low">Sin incidencias registradas.</div>'}</div>
+    <div class="card"><div class="card-head"><h2>${L('Incidencias recientes')}</h2><span class="meta">${state.recent.length}</span></div>
+      ${state.recent.length ? state.recent.map((r) => `<div class="incident-row" data-mission="${attr(r.mission_id)}" data-start="${esc(Number(r.start_s) || 0)}" tabindex="0" role="link"><div><div class="text-red">${esc(r.label)}</div><div class="low">${esc(r.mission)}</div></div><span class="when">${clock(r.start_s)}</span></div>`).join('') : `<div class="low">${L('Sin incidencias registradas.')}</div>`}</div>
     ${battCard}
   </div>`;
-  const sortSelect = `<select id="sort-select" class="sort-select" aria-label="Ordenar misiones">
-    <option value="newest"${state.sort === 'newest' ? ' selected' : ''}>Más recientes</option>
-    <option value="duration"${state.sort === 'duration' ? ' selected' : ''}>Más duraderas</option>
-    <option value="distance"${state.sort === 'distance' ? ' selected' : ''}>Más distancia</option>
-    <option value="altitude"${state.sort === 'altitude' ? ' selected' : ''}>Más altitud</option>
-    <option value="battery"${state.sort === 'battery' ? ' selected' : ''}>Menor batería</option>
+  const sortSelect = `<select id="sort-select" class="sort-select" aria-label="${L('Ordenar misiones')}">
+    <option value="newest"${state.sort === 'newest' ? ' selected' : ''}>${L('Más recientes')}</option>
+    <option value="duration"${state.sort === 'duration' ? ' selected' : ''}>${L('Más duraderas')}</option>
+    <option value="distance"${state.sort === 'distance' ? ' selected' : ''}>${L('Más distancia')}</option>
+    <option value="altitude"${state.sort === 'altitude' ? ' selected' : ''}>${L('Más altitud')}</option>
+    <option value="battery"${state.sort === 'battery' ? ' selected' : ''}>${L('Menor batería')}</option>
   </select>`;
-  view.innerHTML = `<div class="row-head"><div><h1>Historial de vuelo</h1><p class="sub">${t.missions || 0} misiones guardadas · ${totalDur} en el aire · ${totalDist} recorridos</p></div>
-    <div class="row-actions">${daysSeg('days-seg', state.filter.days)}${sortSelect}<button class="btn filters-mobile" id="open-filters" type="button">Filtros</button></div></div>
+  view.innerHTML = `<div class="row-head"><div><h1>${L('Historial de vuelo')}</h1><p class="sub">${L('{n} misiones guardadas · {dur} en el aire · {dist} recorridos', { n: t.missions || 0, dur: totalDur, dist: totalDist })}</p></div>
+    <div class="row-actions">${daysSeg('days-seg', state.filter.days)}${sortSelect}<button class="btn filters-mobile" id="open-filters" type="button">${L('Filtros')}</button></div></div>
     ${filterChips('history')}
     <div class="layout"><div class="stack">${mapCard}
-      <div class="card"><div class="card-head"><h2>Últimas misiones</h2><span class="meta">${missions.length} visibles</span></div>${historyTable(missions)}</div>
+      <div class="card"><div class="card-head"><h2>${L('Últimas misiones')}</h2><span class="meta">${L('{n} visibles', { n: missions.length })}</span></div>${historyTable(missions)}</div>
     </div>${right}</div>`;
   applyBars(view);
   bindFilterChips(view, 'history');
   const clearBtn = $('#clear-history-filters');
-  if (clearBtn) clearBtn.onclick = () => { state.filter = { days: 0, q: '', source: '' }; const s = $('#search'); if (s) s.value = ''; updateSearchClear(); loadList().then(renderHistoryIfHere).catch(() => toast('No se pudo filtrar', 'warn')); };
-  const sortEl = $('#sort-select'); if (sortEl) sortEl.onchange = () => { state.sort = sortEl.value; renderHistory().catch(() => toast('No se pudo ordenar', 'warn')); };
-  $$('#days-seg button').forEach((b) => b.onclick = () => { state.filter.days = Number(b.dataset.days) || 0; loadList().then(renderHistoryIfHere).catch(() => toast('No se pudo filtrar', 'warn')); });
+  if (clearBtn) clearBtn.onclick = () => { state.filter = { days: 0, q: '', source: '' }; const s = $('#search'); if (s) s.value = ''; updateSearchClear(); loadList().then(renderHistoryIfHere).catch(() => toast(L('No se pudo filtrar'), 'warn')); };
+  const sortEl = $('#sort-select'); if (sortEl) sortEl.onchange = () => { state.sort = sortEl.value; renderHistory().catch(() => toast(L('No se pudo ordenar'), 'warn')); };
+  $$('#days-seg button').forEach((b) => b.onclick = () => { state.filter.days = Number(b.dataset.days) || 0; loadList().then(renderHistoryIfHere).catch(() => toast(L('No se pudo filtrar'), 'warn')); });
   const fb = $('#open-filters'); if (fb) fb.onclick = () => openFilterSheet('history');
   const goMission = (id, start) => { if (start !== undefined && Number.isFinite(start)) state.pendingCursor = start; location.hash = '#/vuelo/' + encodeURIComponent(id); };
   $$('[data-mission]', view).forEach((row) => {
@@ -635,7 +637,7 @@ async function renderHistory() {
   $$('.map-route', view).forEach((el) => el.addEventListener('click', () => goMission(el.dataset.routeMission)));
   startLive();
 }
-function entryCount(entries) { return `${entries.length} ${entries.length === 1 ? 'recorrido' : 'recorridos'}`; }
+function entryCount(entries) { return entries.length === 1 ? L('{n} recorrido', { n: entries.length }) : L('{n} recorridos', { n: entries.length }); }
 
 function defaultCursor(d) {
   if (Number.isFinite(d.peak_age_s) && Number.isFinite(d.peak_age_ms) && d.peak_age_ms > 0) return d.peak_age_s;
@@ -667,7 +669,7 @@ function updateCursorUi() {
   setText('.js-cur-age', s.age !== undefined ? fmtAge(s.age) : '—');
   setText('.js-cur-speed', s.speed !== undefined ? fmtSpeed(s.speed) : '—');
   const inc = (d.incidents_data || []).find((e) => t >= e.start_s && t <= e.end_s);
-  setText('.js-cur-inc', inc ? inc.label : 'Sin incidencia en este instante');
+  setText('.js-cur-inc', inc ? inc.label : L('Sin incidencia en este instante'));
   const tip = $('#map-tip');
   if (tip) {
     if (s.lat !== undefined && s.lon !== undefined) {
@@ -699,12 +701,12 @@ function updateCursorUi() {
 }
 function metricsHtml(d) {
   return `<div class="metrics">
-    <div class="metric"><span>Duración</span><b>${clock(d.duration_s)}</b></div>
-    <div class="metric"><span>Recorrido</span><b>${fmtDist(d.distance_m)}</b></div>
-    <div class="metric"><span>Altitud máx.</span><b>${fmtAlt(d.max_alt_m)}</b></div>
-    <div class="metric"><span>Vel. máx.</span><b>${fmtSpeed(d.max_speed_ms)}</b></div>
-    <div class="metric"><span>Batería mín.</span><b>${fmtBatt(d.min_battery)}</b></div>
-    <div class="metric"><span>Muestras</span><b>${esc(Number(d.samples) || 0)}</b></div>
+    <div class="metric"><span>${L('Duración')}</span><b>${clock(d.duration_s)}</b></div>
+    <div class="metric"><span>${L('Recorrido')}</span><b>${fmtDist(d.distance_m)}</b></div>
+    <div class="metric"><span>${L('Altitud máx.')}</span><b>${fmtAlt(d.max_alt_m)}</b></div>
+    <div class="metric"><span>${L('Vel. máx.')}</span><b>${fmtSpeed(d.max_speed_ms)}</b></div>
+    <div class="metric"><span>${L('Batería mín.')}</span><b>${fmtBatt(d.min_battery)}</b></div>
+    <div class="metric"><span>${L('Muestras')}</span><b>${esc(Number(d.samples) || 0)}</b></div>
   </div>`;
 }
 function filesHtml(d) {
@@ -715,34 +717,34 @@ function filesHtml(d) {
   const hasVideo = files.some((f) => f.kind === 'video-clean' || f.kind === 'video-hud');
   let note = '';
   if (!hasVideo) {
-    rows.push(`<div class="file-row pending"><span class="ext">MP4</span><span class="fname">vuelo-${esc(d.id)}.mp4</span><span class="fsize">no generado · se genera en la app</span></div>`);
-    note = '<p class="file-note">El MP4 se genera en la app después del vuelo.</p>';
+    rows.push(`<div class="file-row pending"><span class="ext">MP4</span><span class="fname">vuelo-${esc(d.id)}.mp4</span><span class="fsize">${L('no generado · se genera en la app')}</span></div>`);
+    note = `<p class="file-note">${L('El MP4 se genera en la app después del vuelo.')}</p>`;
   }
-  if (!rows.length) return '<div class="low">Sin archivos descargables.</div>';
+  if (!rows.length) return `<div class="low">${L('Sin archivos descargables.')}</div>`;
   return `<div class="files">${rows.join('')}</div>${note}`;
 }
 function storyHtml(d) {
   const dur = Math.max(0, Number(d.duration_s) || 0);
-  const items = [{ t: 0, label: 'Despegue', note: 'Inicio de la misión', cls: '' }];
+  const items = [{ t: 0, label: L('Despegue'), note: L('Inicio de la misión'), cls: '' }];
   for (const e of (d.incidents_data || []).slice(0, 5)) {
-    items.push({ t: Number(e.start_s) || 0, label: e.label, note: e.start_s === e.end_s ? `Instante ${clock(e.start_s)}` : `${clock(e.start_s)} – ${clock(e.end_s)}`, cls: 'warn' });
+    items.push({ t: Number(e.start_s) || 0, label: e.label, note: e.start_s === e.end_s ? L('Instante {time}', { time: clock(e.start_s) }) : `${clock(e.start_s)} – ${clock(e.end_s)}`, cls: 'warn' });
   }
-  items.push({ t: dur, label: 'Aterrizaje', note: `Fin · ${clock(dur)}`, cls: '' });
+  items.push({ t: dur, label: L('Aterrizaje'), note: L('Fin · {time}', { time: clock(dur) }), cls: '' });
   items.sort((a, b) => a.t - b.t);
   return `<div class="story">${items.map((it) => `<button type="button" class="story-item ${it.cls}" data-start="${esc(it.t)}"><span class="story-time">${clock(it.t)}</span><span class="story-label">${esc(it.label)}</span><span class="story-note">${esc(it.note)}</span></button>`).join('')}</div>`;
 }
 function sideMissionHtml(d) {
   const inc = (d.incidents_data || []).length;
-  const peak = Number.isFinite(d.peak_age_ms) ? `<button class="peak-btn" data-peak="${esc(Number(d.peak_age_s) || 0)}"><span>Edad máxima de telemetría</span><b>${fmtAge(d.peak_age_ms)} · ${clock(d.peak_age_s || 0)}</b></button>` : '';
-  return `<div class="card"><div class="card-head"><h2>Instante seleccionado</h2><span class="meta"><span class="js-time">${clock(state.cursor)}</span> / ${clock(d.duration_s)}</span></div>
+  const peak = Number.isFinite(d.peak_age_ms) ? `<button class="peak-btn" data-peak="${esc(Number(d.peak_age_s) || 0)}"><span>${L('Edad máxima de telemetría')}</span><b>${fmtAge(d.peak_age_ms)} · ${clock(d.peak_age_s || 0)}</b></button>` : '';
+  return `<div class="card"><div class="card-head"><h2>${L('Instante seleccionado')}</h2><span class="meta"><span class="js-time">${clock(state.cursor)}</span> / ${clock(d.duration_s)}</span></div>
     <div class="big-time js-time">${clock(state.cursor)}</div>
-    <div class="low mono tiny">t = ${state.cursor.toFixed(3)} s · ${esc(Number(d.samples) || 0)} muestras · 1 Hz</div>
-    <div class="telemetry"><div><span>Altitud</span><b class="js-cur-alt">—</b></div><div><span>Batería</span><b class="js-cur-batt">—</b></div><div><span>Edad telemetría</span><b class="js-cur-age">—</b></div></div>
-    <p class="low hint">Mueve el cursor sobre el recorrido o las gráficas. <span class="js-cur-inc"></span></p>
+    <div class="low mono tiny">t = ${state.cursor.toFixed(3)} s · ${L('{n} muestras · 1 Hz', { n: Number(d.samples) || 0 })}</div>
+    <div class="telemetry"><div><span>${L('Altitud')}</span><b class="js-cur-alt">—</b></div><div><span>${L('Batería')}</span><b class="js-cur-batt">—</b></div><div><span>${L('Edad telemetría')}</span><b class="js-cur-age">—</b></div></div>
+    <p class="low hint">${L('Mueve el cursor sobre el recorrido o las gráficas.')} <span class="js-cur-inc"></span></p>
     ${peak}
   </div>
-  <div class="card"><div class="card-head"><h2>Historia del vuelo</h2><span class="meta">${inc + 2} eventos</span></div>${storyHtml(d)}</div>
-  <div class="card"><div class="card-head"><h2>Archivos</h2><span class="meta">${(d.files_data || []).length} elementos</span></div>${filesHtml(d)}</div>`;
+  <div class="card"><div class="card-head"><h2>${L('Historia del vuelo')}</h2><span class="meta">${L('{n} eventos', { n: inc + 2 })}</span></div>${storyHtml(d)}</div>
+  <div class="card"><div class="card-head"><h2>${L('Archivos')}</h2><span class="meta">${L('{n} elementos', { n: (d.files_data || []).length })}</span></div>${filesHtml(d)}</div>`;
 }
 async function renderMission() {
   const gen = ++state.renderGen;
@@ -752,12 +754,12 @@ async function renderMission() {
   if (gen !== state.renderGen) return;
   const fallback = state.missions.find((m) => m.has_gps) || state.missions[0];
   const id = requested || state.currentId || (fallback && fallback.id);
-  if (!id) { $('#view').innerHTML = '<div class="empty">No hay misiones guardadas todavía.</div>'; return; }
+  if (!id) { $('#view').innerHTML = `<div class="empty">${L('No hay misiones guardadas todavía.')}</div>`; return; }
   let d;
   try { d = await fetchDetail(id); } catch (e) {
     if (e.message === 'unauthorized') return;
     const view = $('#view');
-    view.innerHTML = `<a class="link-btn back-link" href="#/">← Volver al historial</a><div class="error-card"><h2>No se pudo cargar la misión</h2><p class="sub">${esc(e.message === 'Sin conexión' ? 'No hay conexión con el panel.' : 'Comprueba la conexión e inténtalo de nuevo.')}</p><button class="btn" id="retry-mission" type="button">Reintentar</button></div>`;
+    view.innerHTML = `<a class="link-btn back-link" href="#/">${L('← Volver al historial')}</a><div class="error-card"><h2>${L('No se pudo cargar la misión')}</h2><p class="sub">${esc(e.message === L('Sin conexión') ? L('No hay conexión con el panel.') : L('Comprueba la conexión e inténtalo de nuevo.'))}</p><button class="btn" id="retry-mission" type="button">${L('Reintentar')}</button></div>`;
     const retry = $('#retry-mission'); if (retry) retry.onclick = () => { state.details.delete(id); renderMission().catch(() => {}); };
     return;
   }
@@ -777,27 +779,27 @@ async function renderMission() {
   const cmp = state.compareId && state.compareDetail && state.compareDetail.id !== d.id ? state.compareDetail : null;
   if (!cmp) { state.compareId = ''; state.compareDetail = null; }
   state.chartGeo = chartGeo(d, cmp);
-  navActive('flight'); setCrumb(['Historial', d.title]); setTop('Exportar PDF y GeoJSON', exportDetail);
+  navActive('flight'); setCrumb([L('Historial'), d.title]); setTop(L('Exportar PDF y GeoJSON'), exportDetail);
   stopLive();
   const view = $('#view');
   const videos = d.videos || [];
   const hasClean = videos.some((v) => v.kind === 'video-clean');
   const hasHud = videos.some((v) => v.kind === 'video-hud');
   const kind = (!state.videoHud || !hasHud) && hasClean ? 'video-clean' : (hasHud ? 'video-hud' : 'video-clean');
-  const videoCard = (hasClean || hasHud) ? `<div class="card"><div class="card-head"><h2>Vídeo</h2><span class="meta">${esc(d.source)}</span></div>
-    ${(hasClean && hasHud) ? `<div class="seg mb" id="hud-seg" role="group" aria-label="Versión del vídeo"><button type="button" data-hud="0" aria-pressed="${!state.videoHud}" class="${!state.videoHud ? 'on' : ''}">Limpia</button><button type="button" data-hud="1" aria-pressed="${state.videoHud}" class="${state.videoHud ? 'on' : ''}">HUD</button></div>` : ''}
+  const videoCard = (hasClean || hasHud) ? `<div class="card"><div class="card-head"><h2>${L('Vídeo')}</h2><span class="meta">${esc(d.source)}</span></div>
+    ${(hasClean && hasHud) ? `<div class="seg mb" id="hud-seg" role="group" aria-label="${L('Versión del vídeo')}"><button type="button" data-hud="0" aria-pressed="${!state.videoHud}" class="${!state.videoHud ? 'on' : ''}">${L('Limpia')}</button><button type="button" data-hud="1" aria-pressed="${state.videoHud}" class="${state.videoHud ? 'on' : ''}">HUD</button></div>` : ''}
     <div class="video-wrap"><video id="mission-video" controls playsinline preload="metadata" src="/api/file/${encodeURIComponent(d.id)}/${kind}"></video></div></div>` : '';
-  const mapCard = `<div class="card"><div class="card-head"><h2>Recorrido</h2><span class="meta">${fmtDist(d.distance_m)} · ${esc(Number(d.samples) || 0)} muestras · 1 Hz</span></div>
-    <div class="map-box tall" id="map-wrap">${mapSvg(d, 'mission-map')}<div class="map-tip hidden" id="map-tip"></div><div class="map-label">${d.has_gps ? 'Recorrido GPS' : 'Sin posición GPS'}</div><div class="map-legend"><span class="legend-route">━ Recorrido</span></div></div></div>`;
-  const slider = `<div class="slider-row"><button class="play-btn ghost" id="play-btn" type="button" aria-label="Reproducir">${state.playing ? '❚❚' : '▶'}</button><span class="mono low">${clock(0)}</span><input id="cursor-slider" type="range" min="0" max="${Math.max(0.001, d.duration_s || 0)}" step="0.01" value="${state.cursor}"><span class="mono js-time">${clock(state.cursor)}</span><span class="mono low">${clock(d.duration_s)}</span></div>`;
+  const mapCard = `<div class="card"><div class="card-head"><h2>${L('Recorrido')}</h2><span class="meta">${fmtDist(d.distance_m)} · ${L('{n} muestras · 1 Hz', { n: Number(d.samples) || 0 })}</span></div>
+    <div class="map-box tall" id="map-wrap">${mapSvg(d, 'mission-map')}<div class="map-tip hidden" id="map-tip"></div><div class="map-label">${d.has_gps ? L('Recorrido GPS') : L('Sin posición GPS')}</div><div class="map-legend"><span class="legend-route">━ ${L('Recorrido')}</span></div></div></div>`;
+  const slider = `<div class="slider-row"><button class="play-btn ghost" id="play-btn" type="button" aria-label="${L('Reproducir')}">${state.playing ? '❚❚' : '▶'}</button><span class="mono low">${clock(0)}</span><input id="cursor-slider" type="range" min="0" max="${Math.max(0.001, d.duration_s || 0)}" step="0.01" value="${state.cursor}"><span class="mono js-time">${clock(state.cursor)}</span><span class="mono low">${clock(d.duration_s)}</span></div>`;
   const others = state.missions.filter((m) => m.id !== d.id);
-  const compareSel = `<div class="compare-bar"><label for="compare-select">Comparar</label><select id="compare-select" aria-label="Comparar con otra misión"><option value="">Ninguna misión</option>${others.map((m) => `<option value="${attr(m.id)}" ${state.compareId === m.id ? 'selected' : ''}>${esc(m.title)} · ${esc(fmtStamp(m.start))}</option>`).join('')}</select>${cmp ? `<span class="low mono tiny">${esc(d.title)} vs ${esc(cmp.title)}</span>` : ''}</div>`;
-  const charts = `<div class="card"><div class="card-head"><h2>Telemetría</h2><span class="meta">cursor común en <span class="js-time">${clock(state.cursor)}</span></span></div>
+  const compareSel = `<div class="compare-bar"><label for="compare-select">${L('Comparar')}</label><select id="compare-select" aria-label="${L('Comparar con otra misión')}"><option value="">${L('Ninguna misión')}</option>${others.map((m) => `<option value="${attr(m.id)}" ${state.compareId === m.id ? 'selected' : ''}>${esc(m.title)} · ${esc(fmtStamp(m.start))}</option>`).join('')}</select>${cmp ? `<span class="low mono tiny">${esc(d.title)} vs ${esc(cmp.title)}</span>` : ''}</div>`;
+  const charts = `<div class="card"><div class="card-head"><h2>${L('Telemetría')}</h2><span class="meta">${L('cursor común en ')}<span class="js-time">${clock(state.cursor)}</span></span></div>
     ${compareSel}
-    <div class="charts">${chartBlock(d, 'alt', 'Altitud (m)', '#9ccbff', state.cursor, false, cmp)}${chartBlock(d, 'batt', 'Batería (%)', '#8fe3b0', state.cursor, false, cmp)}${chartBlock(d, 'age', 'Antigüedad de telemetría (ms)', '#ff7d70', state.cursor)}</div>
+    <div class="charts">${chartBlock(d, 'alt', L('Altitud (m)'), '#9ccbff', state.cursor, false, cmp)}${chartBlock(d, 'batt', L('Batería (%)'), '#8fe3b0', state.cursor, false, cmp)}${chartBlock(d, 'age', L('Antigüedad de telemetría (ms)'), '#ff7d70', state.cursor)}</div>
     ${cmp ? `<div class="compare-legend"><span><i class="la"></i>${esc(d.title)}</span><span><i class="lb"></i>${esc(cmp.title)}</span></div>` : ''}</div>`;
   const body = `<div class="layout"><div class="stack">${videoCard}${mapCard}${slider}${charts}</div><div class="stack">${sideMissionHtml(d)}</div></div>`;
-  const back = `<a class="link-btn back-link" href="#/">← Volver al historial</a>`;
+  const back = `<a class="link-btn back-link" href="#/">${L('← Volver al historial')}</a>`;
   view.innerHTML = `${back}<div class="row-head"><div><h1>${esc(d.title)}</h1><p class="sub">${esc(fmtDate(d))} · ${esc(d.source)} · ${esc(Number(d.samples) || 0)} muestras · 1 Hz</p></div></div>${metricsHtml(d)}${body}`;
   applyBars(view);
   bindMission(d, cmp);
@@ -844,7 +846,7 @@ function bindMission(d, cmp) {
         state.compareDetail = detail;
       } catch (e) {
         if (state.compareId === id) state.compareId = '';
-        toast('No se pudo cargar la misión');
+        toast(L('No se pudo cargar la misión'));
         return;
       }
     }
@@ -853,13 +855,13 @@ function bindMission(d, cmp) {
   const video = $('#mission-video');
   if (video) {
     video.addEventListener('timeupdate', () => { if (!video.paused && !video.seeking) setCursor(video.currentTime, true); });
-    video.addEventListener('error', () => toast('No se pudo cargar el vídeo.'));
+    video.addEventListener('error', () => toast(L('No se pudo cargar el vídeo.')));
   }
 }
 function stopPlay() { if (state.raf) cancelAnimationFrame(state.raf); state.raf = 0; state.playing = false; const b = $('#play-btn'); if (b) b.textContent = '▶'; }
 function togglePlay(d) {
   const video = $('#mission-video');
-  if (video) { if (video.paused) video.play().catch(() => toast('No se pudo reproducir el vídeo')); else video.pause(); return; }
+  if (video) { if (video.paused) video.play().catch(() => toast(L('No se pudo reproducir el vídeo'))); else video.pause(); return; }
   if (state.playing) { stopPlay(); return; }
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) { setCursor(Math.min(d.duration_s || 0, 194)); return; }
   state.playing = true; const b = $('#play-btn'); if (b) b.textContent = '❚❚';
@@ -898,19 +900,19 @@ function mediaSources() {
   return Array.from(set).sort();
 }
 function emptyShelf(kind) {
-  if (kind === 'video') return 'Todavía no hay vídeos de misión. Cuando la app grabe un vuelo aparecerá aquí.';
-  if (kind === 'photo') return 'Todavía no hay fotos. Pulsa P en la cabina para guardar una.';
-  return 'Todavía no hay avistamientos guardados. La visión los archiva cuando detecta fauna.';
+  if (kind === 'video') return L('Todavía no hay vídeos de misión. Cuando la app grabe un vuelo aparecerá aquí.');
+  if (kind === 'photo') return L('Todavía no hay fotos. Pulsa P en la cabina para guardar una.');
+  return L('Todavía no hay avistamientos guardados. La visión los archiva cuando detecta fauna.');
 }
 function videoCardHtml(i) {
-  return `<button type="button" class="gal-card" data-kind="video" data-media="${attr(i.id)}"><span class="gal-thumb"><span class="play" aria-hidden="true">▶</span><span class="duration">${clock(i.duration_s)}</span></span><span class="gal-meta"><b>${esc(i.title || 'Vídeo')}</b><span>${fmtStamp(i.time)} · ${esc(i.source || '—')}</span></span></button>`;
+  return `<button type="button" class="gal-card" data-kind="video" data-media="${attr(i.id)}"><span class="gal-thumb"><span class="play" aria-hidden="true">▶</span><span class="duration">${clock(i.duration_s)}</span></span><span class="gal-meta"><b>${esc(i.title || L('Vídeo'))}</b><span>${fmtStamp(i.time)} · ${esc(i.source || '—')}</span></span></button>`;
 }
 function photoCardHtml(i) {
-  return `<button type="button" class="gal-card" data-kind="photo" data-media="${attr(i.id)}"><span class="gal-thumb"><img src="${attr(i.thumb_url)}" alt="Foto del ${esc(fmtStamp(i.time))}" loading="lazy"></span><span class="gal-meta"><b>${esc(i.mission || 'Foto')}</b><span>${fmtStamp(i.time)}</span></span></button>`;
+  return `<button type="button" class="gal-card" data-kind="photo" data-media="${attr(i.id)}"><span class="gal-thumb"><img src="${attr(i.thumb_url)}" alt="${esc(L('Foto del {stamp}', { stamp: fmtStamp(i.time) }))}" loading="lazy"></span><span class="gal-meta"><b>${esc(i.mission || L('Foto'))}</b><span>${fmtStamp(i.time)}</span></span></button>`;
 }
 function sightingCardHtml(i) {
   const conf = Number.isFinite(i.confidence) ? `${Math.round(i.confidence * 100)} %` : '—';
-  return `<button type="button" class="gal-card" data-kind="sighting" data-media="${attr(i.id)}"><span class="gal-thumb"><img src="${attr(i.thumb_url)}" alt="Avistamiento del ${esc(fmtStamp(i.time))}" loading="lazy"><span class="badge">${conf}</span></span><span class="gal-meta"><b>${esc(i.model || 'Avistamiento')}</b><span>${fmtStamp(i.time)} · ${esc(i.source || i.origin || '—')}</span></span></button>`;
+  return `<button type="button" class="gal-card" data-kind="sighting" data-media="${attr(i.id)}"><span class="gal-thumb"><img src="${attr(i.thumb_url)}" alt="${esc(L('Avistamiento del {stamp}', { stamp: fmtStamp(i.time) }))}" loading="lazy"><span class="badge">${conf}</span></span><span class="gal-meta"><b>${esc(i.model || L('Avistamiento'))}</b><span>${fmtStamp(i.time)} · ${esc(i.source || i.origin || '—')}</span></span></button>`;
 }
 function shelf(title, kind, items, cardFn) {
   const body = items.length ? `<div class="gal-grid">${items.map(cardFn).join('')}</div>` : `<div class="empty">${esc(emptyShelf(kind))}</div>`;
@@ -918,14 +920,14 @@ function shelf(title, kind, items, cardFn) {
 }
 async function renderGallery() {
   const gen = ++state.renderGen;
-  navActive('gallery'); setCrumb(['Galería']); setTop(null);
+  navActive('gallery'); setCrumb([L('Galería')]); setTop(null);
   stopLive(); stopPlay();
   let mediaError = false;
   try { await loadMedia(); } catch (e) { if (e.message === 'unauthorized') return; mediaError = true; }
   if (gen !== state.renderGen) return;
   const view = $('#view');
   if (mediaError) {
-    view.innerHTML = '<div class="row-head"><div><h1>Galería</h1><p class="sub">No se pudo leer la carpeta de medios.</p></div></div><div class="card"><div class="empty">No se pudo cargar la galería ahora mismo.<br><br><button class="btn" id="gallery-retry" type="button">Reintentar</button></div></div>';
+    view.innerHTML = `<div class="row-head"><div><h1>${L('Galería')}</h1><p class="sub">${L('No se pudo leer la carpeta de medios.')}</p></div></div><div class="card"><div class="empty">${L('No se pudo cargar la galería ahora mismo.')}<br><br><button class="btn" id="gallery-retry" type="button">${L('Reintentar')}</button></div></div>`;
     const retry = $('#gallery-retry'); if (retry) retry.onclick = () => { state.media = null; renderGallery(); };
     return;
   }
@@ -935,11 +937,11 @@ async function renderGallery() {
   const sightings = items.filter((i) => i.kind === 'sighting');
   const g = state.galleryFilter;
   const allSources = mediaSources();
-  const srcSel = `<select id="gallery-source" class="source-select source-desktop" aria-label="Filtrar por fuente"><option value="">Todas las fuentes</option>${allSources.map((src) => `<option value="${attr(src)}"${g.source === src ? ' selected' : ''}>${esc(src)}</option>`).join('')}</select>`;
-  view.innerHTML = `<div class="row-head"><div><h1>Galería</h1><p class="sub">${videos.length} vídeos · ${photos.length} fotos · ${sightings.length} avistamientos · ${g.days ? 'últimos ' + g.days + ' días' : 'todo'}</p></div>
-    <div class="row-actions">${daysSeg('gallery-days', g.days)}${srcSel}<button class="btn filters-mobile" id="open-filters" type="button">Filtros</button></div></div>
+  const srcSel = `<select id="gallery-source" class="source-select source-desktop" aria-label="${L('Filtrar por fuente')}"><option value="">${L('Todas las fuentes')}</option>${allSources.map((src) => `<option value="${attr(src)}"${g.source === src ? ' selected' : ''}>${esc(src)}</option>`).join('')}</select>`;
+  view.innerHTML = `<div class="row-head"><div><h1>${L('Galería')}</h1><p class="sub">${L('{v} vídeos · {p} fotos · {s} avistamientos · {range}', { v: videos.length, p: photos.length, s: sightings.length, range: g.days ? L('últimos {n} días', { n: g.days }) : L('todo') })}</p></div>
+    <div class="row-actions">${daysSeg('gallery-days', g.days)}${srcSel}<button class="btn filters-mobile" id="open-filters" type="button">${L('Filtros')}</button></div></div>
     ${filterChips('gallery')}
-    <div class="stack">${shelf('Vídeos', 'video', videos, videoCardHtml)}${shelf('Fotos', 'photo', photos, photoCardHtml)}${shelf('Avistamientos', 'sighting', sightings, sightingCardHtml)}</div>`;
+    <div class="stack">${shelf(L('Vídeos'), 'video', videos, videoCardHtml)}${shelf(L('Fotos'), 'photo', photos, photoCardHtml)}${shelf(L('Avistamientos'), 'sighting', sightings, sightingCardHtml)}</div>`;
   const seg = $('#gallery-days');
   if (seg) $$('button', seg).forEach((b) => b.onclick = () => { state.galleryFilter.days = Number(b.dataset.days) || 0; renderGallery(); });
   const srcPick = $('#gallery-source'); if (srcPick) srcPick.onchange = () => { state.galleryFilter.source = srcPick.value; renderGallery(); };
@@ -961,35 +963,35 @@ function openMedia(id) {
   state.mediaOpen = item;
   const oldVideo = $('#modal-video'); if (oldVideo) { try { oldVideo.pause(); } catch (e) {} }
   const body = $('#media-modal-body');
-  let title = 'Detalle', media = '', meta = '', actions = '', download = '';
+  let title = L('Detalle'), media = '', meta = '', actions = '', download = '';
   if (item.kind === 'video') {
-    title = item.title || 'Vídeo';
+    title = item.title || L('Vídeo');
     const variants = (item.variants && item.variants.length) ? item.variants : [{ kind: 'video-clean', url: item.url, name: item.name, size: item.size }];
     if (state.videoVariant >= variants.length) state.videoVariant = 0;
     const v = variants[state.videoVariant];
-    const toggles = variants.length > 1 ? `<div class="seg mb" id="variant-seg">${variants.map((x, i) => `<button type="button" data-variant="${i}" class="${i === state.videoVariant ? 'on' : ''}">${x.kind === 'video-hud' ? 'HUD' : 'Limpio'}</button>`).join('')}</div>` : '';
+    const toggles = variants.length > 1 ? `<div class="seg mb" id="variant-seg">${variants.map((x, i) => `<button type="button" data-variant="${i}" class="${i === state.videoVariant ? 'on' : ''}">${x.kind === 'video-hud' ? 'HUD' : L('Limpio')}</button>`).join('')}</div>` : '';
     media = `${toggles}<div class="modal-media"><video id="modal-video" controls playsinline preload="metadata" src="${attr(v.url)}"></video></div>`;
-    meta = `<div class="modal-meta"><div><span>Fecha</span><b>${esc(fmtDate({ start: item.time, date: '' }))}</b></div><div><span>Duración</span><b>${clock(item.duration_s)}</b></div><div><span>Tamaño</span><b>${fmtBytes(item.size || 0)}</b></div><div><span>Misión</span><b>${esc(item.title || '—')}</b></div><div><span>Fuente</span><b>${esc(item.source || '—')}</b></div><div><span>Versión</span><b>${esc(v.name || '—')}</b></div></div>`;
-    actions = item.mission_id ? `<a class="btn" href="#/vuelo/${encodeURIComponent(item.mission_id)}" id="media-vuelo">Abrir vuelo</a>` : '';
-    download = `<a class="btn ghost" href="${attr(v.url)}" download="${attr(v.name || 'video.mp4')}">Descargar</a>`;
+    meta = `<div class="modal-meta"><div><span>${L('Fecha')}</span><b>${esc(fmtDate({ start: item.time, date: '' }))}</b></div><div><span>${L('Duración')}</span><b>${clock(item.duration_s)}</b></div><div><span>${L('Tamaño')}</span><b>${fmtBytes(item.size || 0)}</b></div><div><span>${L('Misión')}</span><b>${esc(item.title || '—')}</b></div><div><span>${L('Fuente')}</span><b>${esc(item.source || '—')}</b></div><div><span>${L('Versión')}</span><b>${esc(v.name || '—')}</b></div></div>`;
+    actions = item.mission_id ? `<a class="btn" href="#/vuelo/${encodeURIComponent(item.mission_id)}" id="media-vuelo">${L('Abrir vuelo')}</a>` : '';
+    download = `<a class="btn ghost" href="${attr(v.url)}" download="${attr(v.name || 'video.mp4')}">${L('Descargar')}</a>`;
   } else if (item.kind === 'photo') {
-    title = item.mission || 'Foto';
-    media = `<div class="modal-media"><img src="${attr(item.url)}" alt="Foto del ${esc(fmtStamp(item.time))}"></div>`;
-    meta = `<div class="modal-meta"><div><span>Fecha</span><b>${esc(fmtDate({ start: item.time, date: '' }))}</b></div><div><span>Misión</span><b>${esc(item.mission || '—')}</b></div><div><span>Tamaño</span><b>${fmtBytes(item.size || 0)}</b></div><div><span>Archivo</span><b>${esc(item.name)}</b></div><div><span>Fuente</span><b>${esc(item.source || '—')}</b></div></div>`;
-    actions = item.mission_id ? `<a class="btn" href="#/vuelo/${encodeURIComponent(item.mission_id)}" id="media-vuelo">Abrir vuelo</a>` : '';
-    download = `<a class="btn ghost" href="${attr(item.url)}" download="${attr(item.name || 'foto.png')}">Descargar</a>`;
+    title = item.mission || L('Foto');
+    media = `<div class="modal-media"><img src="${attr(item.url)}" alt="${esc(L('Foto del {stamp}', { stamp: fmtStamp(item.time) }))}"></div>`;
+    meta = `<div class="modal-meta"><div><span>${L('Fecha')}</span><b>${esc(fmtDate({ start: item.time, date: '' }))}</b></div><div><span>${L('Misión')}</span><b>${esc(item.mission || '—')}</b></div><div><span>${L('Tamaño')}</span><b>${fmtBytes(item.size || 0)}</b></div><div><span>Archivo</span><b>${esc(item.name)}</b></div><div><span>${L('Fuente')}</span><b>${esc(item.source || '—')}</b></div></div>`;
+    actions = item.mission_id ? `<a class="btn" href="#/vuelo/${encodeURIComponent(item.mission_id)}" id="media-vuelo">${L('Abrir vuelo')}</a>` : '';
+    download = `<a class="btn ghost" href="${attr(item.url)}" download="${attr(item.name || 'foto.png')}">${L('Descargar')}</a>`;
   } else {
-    title = item.model || 'Avistamiento';
+    title = item.model || L('Avistamiento');
     const hasCoords = Number.isFinite(item.lat) && Number.isFinite(item.lon);
-    const coords = hasCoords ? `${Number(item.lat).toFixed(5)}, ${Number(item.lon).toFixed(5)}` : 'Sin coordenada';
-    media = `<div class="modal-media"><img src="${attr(item.url)}" alt="Avistamiento del ${esc(fmtStamp(item.time))}"></div>`;
-    meta = `<div class="modal-meta"><div><span>Fecha</span><b>${esc(fmtStamp(item.time))}</b></div><div><span>Confianza</span><b>${Number.isFinite(item.confidence) ? Math.round(item.confidence * 100) + ' %' : '—'}</b></div><div><span>Modelo</span><b>${esc(item.model || '—')}</b></div><div><span>Fuente</span><b>${esc(item.source || '—')}</b></div><div><span>Origen</span><b>${esc(item.origin || '—')}</b></div><div><span>Coordenada</span><b>${esc(coords)}</b></div><div><span>Altura</span><b>${Number.isFinite(item.height_m) ? fmtAlt(item.height_m) : '—'}</b></div><div><span>Misión</span><b>${esc(item.mission || 'Sin misión')}</b></div></div>`;
-    actions = (item.mission_id ? `<a class="btn" href="#/vuelo/${encodeURIComponent(item.mission_id)}" id="media-vuelo">Abrir vuelo</a>` : '') +
-      (hasCoords ? '<button class="btn ghost" id="copy-coords" type="button">Copiar coordenada</button>' : '');
-    download = `<a class="btn ghost" href="${attr(item.url)}" download="${attr((item.name || 'avistamiento') + '.png')}">Descargar</a>`;
+    const coords = hasCoords ? `${Number(item.lat).toFixed(5)}, ${Number(item.lon).toFixed(5)}` : L('Sin coordenada');
+    media = `<div class="modal-media"><img src="${attr(item.url)}" alt="${esc(L('Avistamiento del {stamp}', { stamp: fmtStamp(item.time) }))}"></div>`;
+    meta = `<div class="modal-meta"><div><span>${L('Fecha')}</span><b>${esc(fmtStamp(item.time))}</b></div><div><span>${L('Confianza')}</span><b>${Number.isFinite(item.confidence) ? Math.round(item.confidence * 100) + ' %' : '—'}</b></div><div><span>${L('Modelo')}</span><b>${esc(item.model || '—')}</b></div><div><span>${L('Fuente')}</span><b>${esc(item.source || '—')}</b></div><div><span>${L('Origen')}</span><b>${esc(item.origin || '—')}</b></div><div><span>${L('Coordenada')}</span><b>${esc(coords)}</b></div><div><span>${L('Altura')}</span><b>${Number.isFinite(item.height_m) ? fmtAlt(item.height_m) : '—'}</b></div><div><span>${L('Misión')}</span><b>${esc(item.mission || L('Sin misión'))}</b></div></div>`;
+    actions = (item.mission_id ? `<a class="btn" href="#/vuelo/${encodeURIComponent(item.mission_id)}" id="media-vuelo">${L('Abrir vuelo')}</a>` : '') +
+      (hasCoords ? `<button class="btn ghost" id="copy-coords" type="button">${L('Copiar coordenada')}</button>` : '');
+    download = `<a class="btn ghost" href="${attr(item.url)}" download="${attr((item.name || 'avistamiento') + '.png')}">${L('Descargar')}</a>`;
   }
-  const nav = list.length > 1 ? `<div class="media-nav"><button class="btn ghost sm" id="media-prev" type="button" aria-label="Anterior">← Anterior</button><span class="media-count">${idx + 1} / ${list.length}</span><button class="btn ghost sm" id="media-next" type="button" aria-label="Siguiente">Siguiente →</button></div>` : '';
-  body.innerHTML = `<div class="modal-head"><h2 id="media-title">${esc(title)}</h2><button class="modal-close" id="media-close" type="button" aria-label="Cerrar">×</button></div>${media}${meta}<div class="modal-actions">${nav}${actions}${download}<button class="btn ghost" id="media-close-2" type="button">Cerrar</button></div>`;
+  const nav = list.length > 1 ? `<div class="media-nav"><button class="btn ghost sm" id="media-prev" type="button" aria-label="${L('Anterior')}">${L('← Anterior')}</button><span class="media-count">${idx + 1} / ${list.length}</span><button class="btn ghost sm" id="media-next" type="button" aria-label="${L('Siguiente')}">${L('Siguiente →')}</button></div>` : '';
+  body.innerHTML = `<div class="modal-head"><h2 id="media-title">${esc(title)}</h2><button class="modal-close" id="media-close" type="button" aria-label="${L('Cerrar')}">×</button></div>${media}${meta}<div class="modal-actions">${nav}${actions}${download}<button class="btn ghost" id="media-close-2" type="button">${L('Cerrar')}</button></div>`;
   const modal = $('#media-modal');
   if (modal.classList.contains('hidden')) state.focusReturn = document.activeElement;
   modal.classList.remove('hidden');
@@ -1010,11 +1012,11 @@ function openMedia(id) {
   if (copy && state.mediaOpen && Number.isFinite(state.mediaOpen.lat)) {
     copy.onclick = async () => {
       const text = `${Number(state.mediaOpen.lat).toFixed(5)}, ${Number(state.mediaOpen.lon).toFixed(5)}`;
-      try { await navigator.clipboard.writeText(text); toast('Coordenada copiada', 'ok'); } catch (e) { toast('No se pudo copiar la coordenada', 'warn'); }
+      try { await navigator.clipboard.writeText(text); toast(L('Coordenada copiada'), 'ok'); } catch (e) { toast(L('No se pudo copiar la coordenada'), 'warn'); }
     };
   }
   $$('#variant-seg button').forEach((b) => b.onclick = () => { state.videoVariant = Number(b.dataset.variant) || 0; openMedia(id); });
-  const modalImg = $('.modal-media img'); if (modalImg) modalImg.addEventListener('error', () => { const wrap = modalImg.parentElement; if (wrap) { wrap.innerHTML = '<div class="empty">No se pudo cargar la imagen</div>'; } }, { once: true });
+  const modalImg = $('.modal-media img'); if (modalImg) modalImg.addEventListener('error', () => { const wrap = modalImg.parentElement; if (wrap) { wrap.innerHTML = `<div class="empty">${L('No se pudo cargar la imagen')}</div>`; } }, { once: true });
 }
 function closeModal() {
   const v = $('#modal-video');
@@ -1046,7 +1048,7 @@ function renderSheet() {
   const names = state.sheet.target === 'gallery' ? mediaSources() : state.sources.map((s) => s.name);
   const el = $('#sheet-sources');
   if (el) {
-    el.innerHTML = [`<button type="button" data-source="" class="${!state.sheet.source ? 'on' : ''}">Todas</button>`].concat(names.map((n) => `<button type="button" data-source="${attr(n)}" class="${state.sheet.source === n ? 'on' : ''}">${esc(n)}</button>`)).join('');
+    el.innerHTML = [`<button type="button" data-source="" class="${!state.sheet.source ? 'on' : ''}">${L('Todas')}</button>`].concat(names.map((n) => `<button type="button" data-source="${attr(n)}" class="${state.sheet.source === n ? 'on' : ''}">${esc(n)}</button>`)).join('');
     $$('button', el).forEach((b) => b.onclick = () => { state.sheet.source = b.dataset.source; renderSheet(); });
   }
 }
@@ -1056,7 +1058,7 @@ function applyFilterSheet() {
   const target = state.sheet.target;
   closeFilterSheet();
   if (target === 'gallery') renderGallery();
-  else loadList().then(renderHistoryIfHere).catch(() => toast('No se pudo filtrar'));
+  else loadList().then(renderHistoryIfHere).catch(() => toast(L('No se pudo filtrar')));
 }
 async function refreshLiveCard() {
   const card = $('#live-card'); if (!card) return;
@@ -1066,21 +1068,21 @@ async function refreshLiveCard() {
     const fresh = live && live.updated && (Date.now() / 1000 - live.updated) < 8 && live.stage;
     if (!fresh) { card.classList.add('hidden'); return; }
     card.classList.remove('hidden');
-    const linkLabel = { good: 'Bueno', fair: 'Regular', poor: 'Malo', unknown: 'Sin datos', off: 'Sin enlace' }[live.link] || '—';
-    const wind = Number.isFinite(live.wind_ms) ? `${live.wind_ms} m/s` : (live.weather === 'off' ? 'Apagado' : 'Sin datos');
-    const enaire = live.enaire === 'off' ? 'Apagado' : (live.enaire_label || 'Sin comprobar');
-    const stage = live.stage === 'demo' ? 'Simulador' : live.stage === 'live' ? 'Enlace activo' : 'En tierra';
+    const linkLabel = { good: L('Bueno'), fair: L('Regular'), poor: L('Malo'), unknown: L('Sin datos'), off: L('Sin enlace') }[live.link] || '—';
+    const wind = Number.isFinite(live.wind_ms) ? `${live.wind_ms} m/s` : (live.weather === 'off' ? L('Apagado') : L('Sin datos'));
+    const enaire = live.enaire === 'off' ? L('Apagado') : (live.enaire_label || L('Sin comprobar'));
+    const stage = live.stage === 'demo' ? L('Simulador') : live.stage === 'live' ? L('Enlace activo') : L('En tierra');
     const battery = Number.isFinite(live.battery) ? Math.max(0, Math.min(100, Math.round(live.battery))) : null;
     const age = Math.max(0, Math.round(Date.now() / 1000 - Number(live.updated || 0)));
-    card.innerHTML = `<div class="card-head"><h2>Cabina en vivo</h2><span class="meta">solo lectura</span></div>
+    card.innerHTML = `<div class="card-head"><h2>${L('Cabina en vivo')}</h2><span class="meta">${L('solo lectura')}</span></div>
       <p class="live-stage"><span class="live-dot ${attr(live.stage)}"></span>${esc(stage)}${live.method ? ' · ' + esc(live.method) : ''}</p>
       <div class="live-grid">
-        <div><span>Batería</span><b>${battery !== null ? `<span class="live-batt"><i><b data-w="${battery}"></b></i>${battery} %</span>` : '—'}</b></div>
-        <div><span>Enlace</span><b>${esc(linkLabel)}</b></div>
-        <div><span>Viento</span><b>${esc(wind)}</b></div>
+        <div><span>${L('Batería')}</span><b>${battery !== null ? `<span class="live-batt"><i><b data-w="${battery}"></b></i>${battery} %</span>` : '—'}</b></div>
+        <div><span>${L('Enlace')}</span><b>${esc(linkLabel)}</b></div>
+        <div><span>${L('Viento')}</span><b>${esc(wind)}</b></div>
         <div><span>ENAIRE</span><b>${esc(enaire)}</b></div>
       </div>
-      <p class="live-foot"><span>Actualizado hace ${age} s</span><span>Sin controles de vuelo</span></p>`;
+      <p class="live-foot"><span>${L('Actualizado hace {n} s', { n: age })}</span><span>${L('Sin controles de vuelo')}</span></p>`;
     applyBars(card);
   } catch (e) { card.classList.add('hidden'); }
 }
@@ -1100,14 +1102,14 @@ function openDrawer(open) {
 }
 
 async function renderAccount() {
-  navActive('account'); setCrumb(['Cuenta', 'Nube y seguridad']); setTop(null); stopLive(); stopPlay();
+  navActive('account'); setCrumb([L('Cuenta'), L('Nube y seguridad')]); setTop(null); stopLive(); stopPlay();
   const s = state.session || {};
   const cloud = !!(s.cloud || s.scope === 'cloud');
   const local = !!s.local;
   const user = s.user || {};
   const host = location.host || '127.0.0.1';
-  const scopeLabel = { local: 'Solo este equipo', lan: 'Red local', tailscale: 'Tailscale' }[s.scope] || 'Panel local';
-  const name = cloud ? (user.name || user.email || 'Cuenta en la nube') : (local ? 'El equipo local' : (s.device || 'Dispositivo emparejado'));
+  const scopeLabel = { local: L('Solo este equipo'), lan: L('Red local'), tailscale: 'Tailscale' }[s.scope] || L('Panel local');
+  const name = cloud ? (user.name || user.email || L('Cuenta en la nube')) : (local ? L('El equipo local') : (s.device || L('Dispositivo emparejado')));
   const account = cloud ? (user.email || '') : host;
   const providers = (Array.isArray(s.providers) ? s.providers : []).filter((p) => p !== 'dev');
   const provLabels = providers.map((p) => (p === 'github' ? 'GitHub' : p === 'google' ? 'Google' : String(p)));
@@ -1117,33 +1119,33 @@ async function renderAccount() {
   const pctLabel = used > 0 && pct === 0 ? '<1' : String(pct);
   const identity = `<div class="card account-identity">
     <div class="account-id-head"><span class="avatar-lg" aria-hidden="true">${esc(initials(name, account))}</span><div><h2>${esc(name)}</h2><span class="email">${esc(account)}</span></div></div>
-    <div class="account-badges"><span class="chip solo">SOLO LECTURA</span>${cloud && provLabels.length ? `<span class="chip on">${esc(provLabels.join(' · ').toUpperCase())} · ACCESO</span>` : ''}${cloud ? '<span class="chip">COMETAPP CLOUD</span>' : `<span class="chip">${esc(scopeLabel.toUpperCase())}</span>`}</div>
+    <div class="account-badges"><span class="chip solo">${L('SOLO LECTURA')}</span>${cloud && provLabels.length ? `<span class="chip on">${esc(provLabels.join(' · ').toUpperCase())} · ${L('ACCESO')}</span>` : ''}${cloud ? '<span class="chip">COMETAPP CLOUD</span>' : `<span class="chip">${esc(scopeLabel.toUpperCase())}</span>`}</div>
     <div class="account-meta-grid">
-      <div><span>${cloud ? 'Sesión' : 'Dispositivo'}</span><b>${cloud ? 'Navegador · 30 días' : esc(s.device || 'Sesión local')}</b><small>${cloud ? 'Cookie HttpOnly; SameSite=Lax' : 'Cookie HttpOnly; SameSite=Strict'}</small></div>
-      <div><span>${cloud ? 'Acceso' : 'Alcance'}</span><b>${cloud ? (provLabels.length ? esc(provLabels.join(', ')) : 'Cuenta vinculada') : esc(scopeLabel)}</b><small>${cloud ? 'Google o GitHub con el mismo correo verificado' : 'Sin cuenta y sin salir de tu equipo o red'}</small></div>
+      <div><span>${cloud ? L('Sesión') : L('Dispositivo')}</span><b>${cloud ? L('Navegador · 30 días') : esc(s.device || L('Sesión local'))}</b><small>${cloud ? 'Cookie HttpOnly; SameSite=Lax' : 'Cookie HttpOnly; SameSite=Strict'}</small></div>
+      <div><span>${cloud ? L('Acceso') : L('Alcance')}</span><b>${cloud ? (provLabels.length ? esc(provLabels.join(', ')) : L('Cuenta vinculada')) : esc(scopeLabel)}</b><small>${cloud ? L('Google o GitHub con el mismo correo verificado') : L('Sin cuenta y sin salir de tu equipo o red')}</small></div>
     </div>
   </div>`;
   const rules = cloud
-    ? ['Cada cuenta solo ve sus objetos (u/&lt;uid&gt;/).', 'Los tokens de sesión y equipo solo se guardan como hash SHA-256.', 'R2 es privado; descargas y miniaturas van bajo demanda.', 'Eliminar cuenta borra objetos, dispositivos, sesiones e identidades.']
-    : ['El panel lee tu carpeta de vuelos y no la modifica.', 'La cookie de sesión es HttpOnly y SameSite=Strict; el token solo se guarda como hash SHA-256.', 'Sin conexiones salientes: no vuela, no graba y no cambia ajustes.', 'Desconectar invalida esta sesión; el panel se apaga desde Cometa.'];
-  const privacy = `<div class="card"><div class="card-head"><h2>Privacidad y control</h2><span class="meta">${cloud ? '4 REGLAS' : 'PANEL LOCAL'}</span></div><ul class="account-rules">${rules.map((r) => `<li>${r}</li>`).join('')}</ul></div>`;
+    ? [L('Cada cuenta solo ve sus objetos (u/&lt;uid&gt;/).'), L('Los tokens de sesión y equipo solo se guardan como hash SHA-256.'), L('R2 es privado; descargas y miniaturas van bajo demanda.'), L('Eliminar cuenta borra objetos, dispositivos, sesiones e identidades.')]
+    : [L('El panel lee tu carpeta de vuelos y no la modifica.'), L('La cookie de sesión es HttpOnly y SameSite=Strict; el token solo se guarda como hash SHA-256.'), L('Sin conexiones salientes: no vuela, no graba y no cambia ajustes.'), L('Desconectar invalida esta sesión; el panel se apaga desde Cometa.')];
+  const privacy = `<div class="card"><div class="card-head"><h2>${L('Privacidad y control')}</h2><span class="meta">${cloud ? L('4 REGLAS') : L('PANEL LOCAL')}</span></div><ul class="account-rules">${rules.map((r) => `<li>${r}</li>`).join('')}</ul></div>`;
   const quotaCard = cloud
-    ? `<div class="card"><div class="card-head"><h2>Uso de la nube</h2><span class="meta">${fmtBytes(used)} / ${fmtBytes(limit)} · ${pctLabel} %</span></div>
-        <div class="quota-lg ${pct >= 90 ? 'warn' : ''}"><div class="bar"><i data-w="${pct || (used > 0 ? 1 : 0)}"></i></div><div class="figures"><b>${fmtBytes(used)}</b><span>de ${fmtBytes(limit)} · ${pctLabel} %</span></div></div>
-        <p class="quota-note">Una cuota de 1 GiB por cuenta, compartida entre Google y GitHub con el mismo correo verificado. Cada archivo vive bajo <span class="mono">u/&lt;id&gt;/</span> y solo lo ve tu cuenta.</p></div>`
-    : `<div class="card"><div class="card-head"><h2>Panel local</h2><span class="meta">SIN CUOTA</span></div>
-        <p class="quota-note">Este panel lee tu carpeta de vuelos sin copiarla y sin cuenta. No sincroniza entre equipos ni sale de ${local ? 'este equipo' : 'tu red o tailnet'}.</p></div>`;
+    ? `<div class="card"><div class="card-head"><h2>${L('Uso de la nube')}</h2><span class="meta">${fmtBytes(used)} / ${fmtBytes(limit)} · ${pctLabel} %</span></div>
+        <div class="quota-lg ${pct >= 90 ? 'warn' : ''}"><div class="bar"><i data-w="${pct || (used > 0 ? 1 : 0)}"></i></div><div class="figures"><b>${fmtBytes(used)}</b><span>${L('de {used} · {pct} %', { used: fmtBytes(limit), pct: pctLabel })}</span></div></div>
+        <p class="quota-note">${L('Una cuota de 1 GiB por cuenta, compartida entre Google y GitHub con el mismo correo verificado. Cada archivo vive bajo')} <span class="mono">u/&lt;id&gt;/</span> ${L('y solo lo ve tu cuenta.')}</p></div>`
+    : `<div class="card"><div class="card-head"><h2>${L('Panel local')}</h2><span class="meta">${L('SIN CUOTA')}</span></div>
+        <p class="quota-note">${L('Este panel lee tu carpeta de vuelos sin copiarla y sin cuenta. No sincroniza entre equipos ni sale de {scope}.', { scope: local ? L('este equipo') : L('tu red o tailnet') })}</p></div>`;
   const syncCard = cloud
-    ? `<div class="card"><div class="card-head"><h2>Cómo se sincroniza</h2><span class="meta">COPIA ACUMULATIVA</span></div>
-        <div class="account-sync"><div><span>01</span><b>Equipo</b><small>Cometa escritorio</small></div><div><span>02</span><b>Manifiesto</b><small>solo lo que elijas</small></div><div><span>03</span><b>R2 privado</b><small>bajo u/&lt;id&gt;/</small></div><div><span>04</span><b>Panel</b><small>solo lectura</small></div></div>
-        <p class="quota-note">La app sube historial, rutas, gráficas y descargables; vídeos, fotos y avistamientos son opcionales. La nube es una copia acumulativa y nunca toca tu carpeta local.</p></div>`
+    ? `<div class="card"><div class="card-head"><h2>${L('Cómo se sincroniza')}</h2><span class="meta">${L('COPIA ACUMULATIVA')}</span></div>
+        <div class="account-sync"><div><span>01</span><b>${L('Equipo')}</b><small>${L('Cometa escritorio')}</small></div><div><span>02</span><b>${L('Manifiesto')}</b><small>${L('solo lo que elijas')}</small></div><div><span>03</span><b>${L('R2 privado')}</b><small>bajo u/&lt;id&gt;/</small></div><div><span>04</span><b>${L('Panel')}</b><small>${L('solo lectura')}</small></div></div>
+        <p class="quota-note">${L('La app sube historial, rutas, gráficas y descargables; vídeos, fotos y avistamientos son opcionales. La nube es una copia acumulativa y nunca toca tu carpeta local.')}</p></div>`
     : '';
   const actions = cloud
-    ? `<div class="card"><div class="card-head"><h2>Cuenta y seguridad</h2><span class="meta">NUBE</span></div><p class="quota-note">Eliminar la cuenta borra tu copia en la nube de inmediato y no se puede deshacer. La copia local y el panel local no se tocan.</p><div class="account-actions"><button class="btn ghost" id="account-logout" type="button">Cerrar sesión</button><button class="btn danger" id="account-delete" type="button">Eliminar cuenta</button></div></div>`
-    : `<div class="card"><div class="card-head"><h2>Sesión</h2><span class="meta">PANEL LOCAL</span></div><p class="quota-note">Desconectar cierra esta sesión en el navegador. La app sigue funcionando igual y el panel se puede apagar desde Ajustes → Sistema.</p><div class="account-actions"><button class="btn ghost" id="account-logout" type="button">Desconectar</button></div></div>`;
+    ? `<div class="card"><div class="card-head"><h2>${L('Cuenta y seguridad')}</h2><span class="meta">${L('NUBE')}</span></div><p class="quota-note">${L('Eliminar la cuenta borra tu copia en la nube de inmediato y no se puede deshacer. La copia local y el panel local no se tocan.')}</p><div class="account-actions"><button class="btn ghost" id="account-logout" type="button">${L('Cerrar sesión')}</button><button class="btn danger" id="account-delete" type="button">${L('Eliminar cuenta')}</button></div></div>`
+    : `<div class="card"><div class="card-head"><h2>${L('Sesión')}</h2><span class="meta">${L('PANEL LOCAL')}</span></div><p class="quota-note">${L('Desconectar cierra esta sesión en el navegador. La app sigue funcionando igual y el panel se puede apagar desde Ajustes → Sistema.')}</p><div class="account-actions"><button class="btn ghost" id="account-logout" type="button">${L('Desconectar')}</button></div></div>`;
   const view = $('#view');
-  view.innerHTML = `<div class="row-head"><div><h1>${cloud ? 'Cuenta y nube' : 'Cuenta del panel'}</h1><p class="sub">${cloud ? 'Una identidad, una cuota y una sola regla: la nube nunca vuela.' : 'Panel local de solo lectura. Sin cuenta y sin Internet.'}</p></div>
-    <div class="row-actions"><span class="chip solo">Solo lectura</span></div></div>
+  view.innerHTML = `<div class="row-head"><div><h1>${cloud ? L('Cuenta y nube') : L('Cuenta del panel')}</h1><p class="sub">${cloud ? L('Una identidad, una cuota y una sola regla: la nube nunca vuela.') : L('Panel local de solo lectura. Sin cuenta y sin Internet.')}</p></div>
+    <div class="row-actions"><span class="chip solo">${L('Solo lectura')}</span></div></div>
     <div class="account-grid"><div class="stack">${identity}${privacy}</div><div class="stack">${quotaCard}${syncCard}${actions}</div></div>`;
   applyBars(view);
   const lo = $('#account-logout'); if (lo) lo.onclick = logoutNow;
@@ -1166,19 +1168,19 @@ async function route() {
     await loadList();
   } catch (e) {
     if (e.message === 'unauthorized') return;
-    navActive('history'); setCrumb(['Historial', 'Misiones']); setTop(null);
+    navActive('history'); setCrumb([L('Historial'), L('Misiones')]); setTop(null);
     const view = $('#view');
-    view.innerHTML = `<div class="row-head"><div><h1>Historial de vuelo</h1></div></div><div class="error-card"><h2>No se pudo cargar el historial</h2><p class="sub">${esc(e.message === 'Sin conexión' ? 'No hay conexión con el panel.' : 'Comprueba la conexión e inténtalo de nuevo.')}</p><button class="btn" id="retry-history" type="button">Reintentar</button></div>`;
+    view.innerHTML = `<div class="row-head"><div><h1>${L('Historial de vuelo')}</h1></div></div><div class="error-card"><h2>${L('No se pudo cargar el historial')}</h2><p class="sub">${esc(e.message === L('Sin conexión') ? L('No hay conexión con el panel.') : L('Comprueba la conexión e inténtalo de nuevo.'))}</p><button class="btn" id="retry-history" type="button">${L('Reintentar')}</button></div>`;
     const retry = $('#retry-history'); if (retry) retry.onclick = () => route().catch(() => {});
     return;
   }
   if (gen !== state.renderGen) return;
   if (!state.missions.length && !state.stored) {
-    navActive('history'); setCrumb(['Historial', 'Misiones']); setTop(null);
+    navActive('history'); setCrumb([L('Historial'), L('Misiones')]); setTop(null);
     const emptyText = state.cloud
-      ? 'Todavía no hay vuelos en tu cuenta. Sincroniza una misión desde la app de Cometa y aparecerá aquí.'
-      : 'Todavía no hay vuelos guardados en este equipo. Cuando Cometa guarde una misión aparecerá aquí.';
-    $('#view').innerHTML = `<div class="card"><h1>Historial de vuelo</h1><p class="sub">${esc(emptyText)}</p></div>`;
+      ? L('Todavía no hay vuelos en tu cuenta. Sincroniza una misión desde la app de Cometa y aparecerá aquí.')
+      : L('Todavía no hay vuelos guardados en este equipo. Cuando Cometa guarde una misión aparecerá aquí.');
+    $('#view').innerHTML = `<div class="card"><h1>${L('Historial de vuelo')}</h1><p class="sub">${esc(emptyText)}</p></div>`;
     return;
   }
   await renderHistory();
@@ -1213,7 +1215,7 @@ function bindChrome() {
     state.filter.q = search.value;
     updateSearchClear();
     if (!onHistoryRoute()) { location.hash = '#/'; return; }
-    try { await loadList(); await renderHistoryIfHere(); } catch (e) { if (e.message !== 'unauthorized') toast('No se pudo cargar el historial', 'warn'); }
+    try { await loadList(); await renderHistoryIfHere(); } catch (e) { if (e.message !== 'unauthorized') toast(L('No se pudo cargar el historial'), 'warn'); }
   };
   if (search) {
     let timer;
@@ -1229,14 +1231,14 @@ function bindChrome() {
     try {
       if (state.cloud) await refreshSession();
       await route();
-      toast('Datos actualizados', 'ok');
+      toast(L('Datos actualizados'), 'ok');
     } catch (e) {
-      if (e.message !== 'unauthorized') toast('No se pudo actualizar', 'warn');
+      if (e.message !== 'unauthorized') toast(L('No se pudo actualizar'), 'warn');
     } finally {
       refreshBtn.classList.remove('spin'); refreshBtn.disabled = false;
     }
   };
-  window.addEventListener('hashchange', () => { route().catch((e) => { if (e.message !== 'unauthorized') toast('Error al abrir la vista', 'warn'); }); });
+  window.addEventListener('hashchange', () => { route().catch((e) => { if (e.message !== 'unauthorized') toast(L('Error al abrir la vista'), 'warn'); }); });
   const menu = $('#menu-btn'); if (menu) menu.onclick = () => openDrawer(!$('#side').classList.contains('open'));
   const bd = $('#drawer-backdrop'); if (bd) bd.onclick = () => openDrawer(false);
   $$('#side .nav-link').forEach((a) => a.addEventListener('click', () => openDrawer(false)));
@@ -1248,8 +1250,8 @@ function bindChrome() {
   const sbd = $('#shortcuts-backdrop'); if (sbd) sbd.onclick = closeShortcuts;
   const sclose = $('#shortcuts-close'); if (sclose) sclose.onclick = closeShortcuts;
   const shortcutsBtn = $('#shortcuts-btn'); if (shortcutsBtn) shortcutsBtn.onclick = openShortcuts;
-  window.addEventListener('online', () => { updateNetChip(); toast('Conexión recuperada', 'ok'); });
-  window.addEventListener('offline', () => { updateNetChip(); toast('Sin conexión. Los datos pueden no estar actualizados.', 'warn'); });
+  window.addEventListener('online', () => { updateNetChip(); toast(L('Conexión recuperada'), 'ok'); });
+  window.addEventListener('offline', () => { updateNetChip(); toast(L('Sin conexión. Los datos pueden no estar actualizados.'), 'warn'); });
   window.addEventListener('focus', () => { if (state.cloud && state.session && state.session.authenticated && document.visibilityState === 'visible') refreshSession(); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && state.cloud && state.session && state.session.authenticated) refreshSession(); });
   document.addEventListener('keydown', (ev) => {
@@ -1320,16 +1322,16 @@ function bindLogin() {
     ev.preventDefault();
     const err = $('#login-error'); err.textContent = '';
     const raw = $('#pair-code').value.replace(/\s+/g, '');
-    if (!/^[0-9]{6}$/.test(raw)) { err.textContent = 'Escribe los 6 dígitos del código.'; return; }
+    if (!/^[0-9]{6}$/.test(raw)) { err.textContent = L('Escribe los 6 dígitos del código.'); return; }
     const submit = form.querySelector('button[type="submit"]');
     if (submit) submit.disabled = true;
     try {
       await api('/api/pair', { method: 'POST', body: { code: raw } });
       state.session = await api('/api/session');
-      if (!state.session.authenticated) { err.textContent = 'El código no es válido.'; return; }
+      if (!state.session.authenticated) { err.textContent = L('El código no es válido.'); return; }
       showApp(); bindChromeOnce(); await route();
     } catch (e) {
-      err.textContent = e.data && e.data.error === 'rate_limited' ? 'Demasiados intentos. Espera un minuto.' : (e.message === 'Sin conexión' || e.message === 'Error de red' ? 'No se pudo conectar con el panel.' : 'Código incorrecto o caducado.');
+      err.textContent = e.data && e.data.error === 'rate_limited' ? L('Demasiados intentos. Espera un minuto.') : (e.message === L('Sin conexión') || e.message === L('Error de red') || e.message === 'Sin conexión' || e.message === 'Error de red' ? L('No se pudo conectar con el panel.') : L('Código incorrecto o caducado.'));
     } finally {
       if (submit) submit.disabled = false;
     }
@@ -1355,6 +1357,7 @@ function bindChromeOnce() {
 }
 
 async function boot() {
+  if (window.applyI18n) window.applyI18n();
   bindLogin();
   try {
     const session = await api('/api/session');
@@ -1365,7 +1368,7 @@ async function boot() {
     showApp(); bindChromeOnce();
     await route();
   } catch (e) {
-    if (e.message !== 'unauthorized') { showLogin(); toast(e.message === 'Sin conexión' || e.message === 'Error de red' ? 'No se pudo conectar con el panel.' : 'No se pudo cargar el panel.', 'warn'); }
+    if (e.message !== 'unauthorized') { showLogin(); toast(e.message === L('Sin conexión') || e.message === L('Error de red') || e.message === 'Sin conexión' || e.message === 'Error de red' ? L('No se pudo conectar con el panel.') : L('No se pudo cargar el panel.'), 'warn'); }
   }
 }
 document.addEventListener('DOMContentLoaded', boot);

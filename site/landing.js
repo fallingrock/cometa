@@ -1,4 +1,26 @@
 (() => {
+  // Language follows the browser unless the visitor picked one with the switch.
+  const LANG_KEY = "cometa.lang";
+  let storedLang = null;
+  try { storedLang = localStorage.getItem(LANG_KEY); } catch {}
+  const pageLang = document.documentElement.lang === "es" ? "es" : "en";
+  const navLang = (navigator.languages && navigator.languages[0]) || navigator.language || "";
+  const preferred = storedLang === "es" || storedLang === "en"
+    ? storedLang
+    : (/^es\b/i.test(navLang) ? "es" : "en");
+  if (preferred !== pageLang && (pageLang === "en" || storedLang)) {
+    const target = new URL(preferred === "es" ? "es/" : "../", location.href);
+    target.search = location.search;
+    target.hash = location.hash;
+    location.replace(target.href);
+    return;
+  }
+  document.querySelectorAll("a[hreflang]").forEach((link) => {
+    link.addEventListener("click", () => {
+      try { localStorage.setItem(LANG_KEY, link.getAttribute("hreflang")); } catch {}
+    });
+  });
+
   // Mobile menu: close on navigation, outside click, or Escape.
   const menu = document.querySelector("details.menu");
   if (menu) {
