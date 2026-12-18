@@ -93,6 +93,8 @@ pub struct SightingStore {
     pub results: Mutex<mpsc::Receiver<SightingResult>>,
     next_id: AtomicU64,
     closed: AtomicBool,
+    /// Serialises enqueue against close so no Save lands behind Job::Quit.
+    gate: Mutex<()>,
     thread: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
@@ -122,6 +124,7 @@ impl SightingStore {
             results: Mutex::new(results_rx),
             next_id: AtomicU64::new(1),
             closed: AtomicBool::new(false),
+            gate: Mutex::new(()),
             thread: Mutex::new(Some(thread)),
         }))
     }
@@ -246,6 +249,14 @@ impl SightingStore {
             h,
             boxes,
         };
+        let _gate = crate::sync::lock(&self.gate);
+        if self.closed.load(Ordering::Acquire) {
+            let _ = self.results_tx.send(SightingResult::Error(SightingError {
+                id: Some(sid),
+                message: "almacén de avistamientos cerrado".into(),
+            }));
+            return sid;
+        }
         if let Err(error) = self.jobs.try_send(Job::Save(std::boxed::Box::new(job))) {
             let _ = self.results_tx.send(SightingResult::Error(SightingError {
                 id: Some(sid),
@@ -335,10 +346,13 @@ impl SightingStore {
     }
 
     pub fn close(&self) {
-        if self.closed.swap(true, Ordering::Relaxed) {
-            return;
+        {
+            let _gate = crate::sync::lock(&self.gate);
+            if self.closed.swap(true, Ordering::AcqRel) {
+                return;
+            }
+            let _ = self.jobs.send(Job::Quit);
         }
-        let _ = self.jobs.send(Job::Quit);
         if let Some(t) = crate::sync::lock(&self.thread).take() {
             let _ = t.join();
         }

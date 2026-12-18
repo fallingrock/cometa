@@ -1122,6 +1122,7 @@ impl CometaApp {
             }
         }
         self.controller.poll_retry();
+        self.controller.poll();
         for msg in self.controller.drain_notices() {
             let tone = if msg.contains("No se pudo") || msg.contains("sin cerrar") {
                 Tone::Warn

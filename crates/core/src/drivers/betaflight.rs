@@ -178,19 +178,19 @@ mod dec {
         })
     }
 
-    /// MSP_STATUS (parcial): cycletime u16, i2c u16, sensors u16, null u16,
-    /// flight_mode u32 (la tabula con los BOX IDs): bit 0 = ARM (Betaflight).
+    /// MSP_STATUS (Betaflight): cycletime u16, i2c u16, sensors u16,
+    /// flight_mode u32 (la tabula con los BOX IDs): bit 0 = ARM.
     #[derive(Debug, Clone, Copy, Default)]
     pub struct Status {
         pub box_flags: u32,
     }
 
     pub fn status(data: &[u8]) -> Option<Status> {
-        if data.len() < 12 {
+        if data.len() < 10 {
             return None;
         }
         Some(Status {
-            box_flags: u32::from_le_bytes([data[8], data[9], data[10], data[11]]),
+            box_flags: u32::from_le_bytes([data[6], data[7], data[8], data[9]]),
         })
     }
 
@@ -489,6 +489,23 @@ impl DriverSession for BetaflightSession {
         self.shared.clone()
     }
 
+    fn set_gain(&self, gain: f64) {
+        crate::sync::lock(&self.shared.controls).base_gain = gain.clamp(0.1, 1.0);
+    }
+
+    /// Expo and dead zone apply at once; stick mode and inversions only while
+    /// control is off to avoid swapping axes in flight.
+    fn set_control_profile(&self, expo: f64, invert: [bool; 4], mode: u8, deadzone: f64) {
+        let mode = if mode == 1 { 1 } else { 2 };
+        let mut c = crate::sync::lock(&self.shared.controls);
+        c.expo = expo.clamp(0.0, 0.6);
+        c.deadzone = deadzone.clamp(0.03, 0.25);
+        if c.dry {
+            c.invert = invert;
+            c.control_mode = mode;
+        }
+    }
+
     fn start(&mut self) {
         if self
             .handle
@@ -701,6 +718,12 @@ fn run_engine(
             };
             let armed = tele.armed;
             let c = crate::sync::lock(&shared.controls);
+            // Modo 1: palanca izquierda yaw/pitch, derecha throttle/roll.
+            let (ly, ry) = if c.control_mode == 1 {
+                (ry, ly)
+            } else {
+                (ly, ry)
+            };
             let chans = stick_channels(
                 lx,
                 ly,
@@ -805,15 +828,16 @@ fn stick_channels(
     let roll = msp::us_axis(apply_deadzone(rx_ax, deadzone) * g);
     let pitch = msp::us_axis(apply_deadzone(ry, deadzone) * g);
     let reflect = |v: u16| 2 * msp::US_CENTER - v; // espejo alrededor de 1500
+                                                   // invert is (throttle, yaw, pitch, roll); channels are AETR.
     [
-        if invert[0] { reflect(roll) } else { roll },
-        if invert[1] { reflect(pitch) } else { pitch },
-        if invert[2] {
+        if invert[3] { reflect(roll) } else { roll },
+        if invert[2] { reflect(pitch) } else { pitch },
+        if invert[0] {
             reflect(throttle)
         } else {
             throttle
         },
-        if invert[3] { reflect(yaw) } else { yaw },
+        if invert[1] { reflect(yaw) } else { yaw },
         // 5º canal = AUX1 de ARM. Sin él, Betaflight lo rellena a 1500 y el
         // dron se desarma a los pocos ms de armar.
         if armed_aux { ARM_US_ON } else { ARM_US_OFF },

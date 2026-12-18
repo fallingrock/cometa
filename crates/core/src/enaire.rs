@@ -185,16 +185,19 @@ pub struct TimeWindow {
 
 impl TimeWindow {
     fn covers(&self, now: DateTime<Utc>) -> bool {
-        if !self.days.is_empty() {
-            let day = now.weekday().num_days_from_monday() as u8;
-            if !self.days.contains(&day) {
-                return false;
-            }
-        }
         if self.start_min == self.end_min {
             return false;
         }
         let mins = (now.hour() * 60 + now.minute()) as u16;
+        let after_midnight = self.start_min > self.end_min && mins < self.end_min;
+        if !self.days.is_empty() {
+            let day = now.weekday().num_days_from_monday() as u8;
+            // A window that crosses midnight belongs to the previous day's start.
+            let effective_day = if after_midnight { (day + 6) % 7 } else { day };
+            if !self.days.contains(&effective_day) {
+                return false;
+            }
+        }
         if self.start_min < self.end_min {
             mins >= self.start_min && mins < self.end_min
         } else {
@@ -946,7 +949,7 @@ fn parse_clock(s: &str) -> Option<u16> {
     let mut parts = s.trim().split(':');
     let hour: u16 = parts.next()?.parse().ok()?;
     let minute: u16 = parts.next()?.parse().ok()?;
-    if parts.next().is_some() && parts.next().is_some() {
+    if parts.next().is_some() {
         return None;
     }
     if hour == 24 && minute == 0 {
@@ -2074,6 +2077,29 @@ mod tests {
 
     fn ring(points: &[(f64, f64)]) -> Vec<[f64; 2]> {
         points.iter().map(|&(x, y)| [x, y]).collect()
+    }
+
+    #[test]
+    fn overnight_window_uses_previous_day_after_midnight() {
+        let w = TimeWindow {
+            days: vec![4],
+            start_min: 22 * 60,
+            end_min: 6 * 60,
+        };
+        let sat = DateTime::parse_from_rfc3339("2026-12-19T02:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        assert!(w.covers(sat));
+        let sat_noon = DateTime::parse_from_rfc3339("2026-12-19T12:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        assert!(!w.covers(sat_noon));
+        let fri_night = DateTime::parse_from_rfc3339("2026-12-18T23:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        assert!(w.covers(fri_night));
+        assert_eq!(parse_clock("22:00"), Some(1320));
+        assert_eq!(parse_clock("22:00:00"), None);
     }
 
     fn noon() -> DateTime<Utc> {

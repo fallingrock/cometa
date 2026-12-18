@@ -755,24 +755,18 @@ pub fn save_custom_profile(
     let mut custom: Vec<FlightProfile> = match std::fs::read_to_string(&path) {
         Ok(raw) => match serde_json::from_str::<Vec<FlightProfile>>(&raw) {
             Ok(list) => list,
+            Err(_) if raw.trim().is_empty() => Vec::new(),
             Err(_) => {
                 // Entrada inválida (p. ej. perfil viejo sin campos nuevos): se
-                // descarta SOLO esa, no el fichero entero; un fichero corrupto
-                // se deja intacto en vez de reescribirlo vacío.
+                // descarta SOLO esa, no el fichero entero; un fichero que no es
+                // un array JSON se deja intacto en vez de reescribirlo vacío.
                 let values: Vec<serde_json::Value> = serde_json::from_str(&raw).map_err(|_| {
                     std::io::Error::new(std::io::ErrorKind::InvalidData, "perfiles.json corrupto")
                 })?;
-                let salvados: Vec<FlightProfile> = values
+                values
                     .into_iter()
                     .filter_map(|v| serde_json::from_value(v).ok())
-                    .collect();
-                if salvados.is_empty() && !raw.trim().is_empty() && raw.trim() != "[]" {
-                    return Err(std::io::Error::new(
-                        std::io::ErrorKind::InvalidData,
-                        "perfiles.json sin perfiles legibles",
-                    ));
-                }
-                salvados
+                    .collect()
             }
         },
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
@@ -943,6 +937,11 @@ mod tests {
         std::fs::write(&path, "{not json").unwrap();
         assert!(save_custom_profile(&Settings::default(), &sp, "x").is_err());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "{not json");
+        // An empty file and old unreadable entries must not block new profiles.
+        std::fs::write(&path, "").unwrap();
+        assert!(save_custom_profile(&Settings::default(), &sp, "x").is_ok());
+        std::fs::write(&path, r#"[{"name":"viejo"}]"#).unwrap();
+        assert!(save_custom_profile(&Settings::default(), &sp, "y").is_ok());
     }
 
     #[test]

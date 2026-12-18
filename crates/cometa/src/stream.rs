@@ -228,6 +228,7 @@ impl Stream {
         req.width = width;
         req.height = height;
         req.fps = fps;
+        req.bitrate_kbps = [6000, 4000, 2500, 1500][self.rate.min(3)];
         req.hud = self.signal == 1;
         let handle = cometa_core::emit::Handle::start(req).map_err(|e| e.code())?;
         self.disarm_emit();
@@ -259,6 +260,7 @@ impl Stream {
         if self.live() || self.interrupted() {
             cometa_core::logbuf::info("stream", "rehearsal_left");
         }
+        self.disarm_emit();
         self.focus_next = false;
         self.frame = None;
         self.destination = None;

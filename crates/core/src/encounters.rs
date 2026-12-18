@@ -198,7 +198,9 @@ impl EncounterTracker {
                         id: track.id,
                         last_box: track.last_box,
                         pos: track.pos,
-                        ts: track.last_ts,
+                        // The merge window starts when the track actually
+                        // expires, not at its last box (grace period drift).
+                        ts: track.last_ts + self.grace_s,
                     });
                 }
             } else {
@@ -776,7 +778,8 @@ mod tests {
         }
         let again = confirm_at(&mut t, &[b100()], 40., 111.);
         assert_eq!((again[0].kind, again[0].encounter_id), ("merge", original));
-        let expired = confirm_at(&mut t, &[b100()], 40., 205.);
+        // The merge window runs from actual closure (last box + grace_s).
+        let expired = confirm_at(&mut t, &[b100()], 40., 215.);
         assert_eq!(expired[0].kind, "new");
         assert_ne!(expired[0].encounter_id, original);
     }

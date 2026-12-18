@@ -405,9 +405,10 @@ async fn download(
     Ok(bytes)
 }
 /// Near-white responses are the coverage placeholder, not imagery. A JPEG
-/// placeholder is not perfectly uniform because of compression noise.
+/// placeholder is not perfectly uniform because of compression noise, so allow
+/// a tiny margin while still rejecting real over-exposed imagery.
 fn blank(rgb: &image::RgbImage) -> bool {
-    rgb.pixels().all(|px| px.0.iter().all(|&c| c >= 245))
+    rgb.width() > 0 && rgb.height() > 0 && rgb.pixels().all(|px| px.0.iter().all(|&c| c >= 248))
 }
 pub fn decode_with(bytes: &[u8], expected_px: u32) -> Result<image::RgbImage, String> {
     let reader = image::ImageReader::new(std::io::Cursor::new(bytes))

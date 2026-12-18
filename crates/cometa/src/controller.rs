@@ -596,6 +596,13 @@ impl Controller {
             .unwrap_or(false)
     }
 
+    /// Periodic tick: flush deferred MP4 remuxes once the aircraft is on the ground.
+    pub fn poll(&mut self) {
+        if !self.is_flying() && !self.remux_pending.is_empty() {
+            self.flush_pending_remuxes();
+        }
+    }
+
     /// Para la sesión y devuelve la Wi-Fi del equipo a la red de casa.
     pub fn disconnect(&mut self, log_banner: bool) {
         let _ = self.stop_active(log_banner, false);

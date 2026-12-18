@@ -488,6 +488,7 @@ fn run_headless(
             }
         }
         controller.poll_retry();
+        controller.poll();
         let (stage, text) = controller.banner();
         let line = format!("[{stage}] {text}");
         if line != last_banner && !text.is_empty() {

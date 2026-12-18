@@ -214,12 +214,12 @@ impl VideoReader {
         loop {
             match self.decoder.receive_frame(&mut frame) {
                 Ok(()) => {
+                    if frame.is_corrupt() {
+                        continue;
+                    }
                     let pts = frame.timestamp().or_else(|| frame.pts()).ok_or(NO_FRAME)?;
                     let pts = pts.checked_sub(self.track.origin).ok_or(BAD_FILE)? as f64
                         * self.track.scale;
-                    if frame.is_corrupt() {
-                        return Err(BAD_FILE.into());
-                    }
                     return Ok(Some(Timed { pts, frame }));
                 }
                 Err(ff::Error::Eof) => return Ok(None),
@@ -232,7 +232,8 @@ impl VideoReader {
                 let mut packet = Packet::empty();
                 match packet.read(&mut self.track.input) {
                     Ok(()) if packet.stream() != self.track.stream => continue,
-                    Ok(()) if !packet.is_corrupt() => {
+                    Ok(()) if packet.is_corrupt() => continue,
+                    Ok(()) => {
                         self.decoder.send_packet(&packet).map_err(|_| BAD_FILE)?;
                     }
                     Err(ff::Error::Eof) => {

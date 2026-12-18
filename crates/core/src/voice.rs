@@ -228,7 +228,10 @@ pub fn transcribe_if_speech<T: Transcriber>(
 
 /// Mezcla a mono. `channels == 0` no añade muestras.
 pub fn downmix(frame: &[f32], channels: usize, out: &mut Vec<f32>) {
-    if channels <= 1 {
+    if channels == 0 {
+        return;
+    }
+    if channels == 1 {
         out.extend_from_slice(frame);
         return;
     }
@@ -1133,6 +1136,15 @@ fn transcribe_with_whisper(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn downmix_ignores_zero_channels_and_averages_stereo() {
+        let mut out = Vec::new();
+        downmix(&[0.5, 0.5, 1.0, 0.0], 0, &mut out);
+        assert!(out.is_empty());
+        downmix(&[1.0, 3.0], 2, &mut out);
+        assert_eq!(out, vec![2.0]);
+    }
 
     #[test]
     fn model_identity_accepts_only_the_pinned_file() {

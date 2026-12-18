@@ -134,10 +134,10 @@ fn respond(pkt: &MspPacket, armed: bool, stats: &MockStats, seq: &mut u8) -> Vec
         }
         c if c == Cmd::MSP_STATUS as u16 => {
             stats.status_requests.fetch_add(1, Ordering::Relaxed);
-            // cyc u16=250, i2c u16=0, sensors u16=0x7, null u16=0,
+            // cyc u16=250, i2c u16=0, sensors u16=0x7,
             // flight_mode u32 (bit0 ARM), profile u8=0
             let flags: u32 = u32::from(armed); // bit 0 = ARM en Betaflight
-            let mut payload = vec![0xFA, 0x00, 0x00, 0x00, 0x07, 0x00, 0x00, 0x00];
+            let mut payload = vec![0xFA, 0x00, 0x00, 0x00, 0x07, 0x00];
             payload.extend_from_slice(&flags.to_le_bytes());
             payload.push(0);
             vec![reply(seq, c, &payload)]
@@ -365,10 +365,11 @@ mod verify {
     #[test]
     fn decoders_parse_mock_payloads() {
         let status = dec::status(&[
-            0xFA, 0x00, 0x00, 0x00, 0x07, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00,
+            0xFA, 0x00, 0x00, 0x00, 0x07, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00,
         ])
         .unwrap();
         assert_eq!(status.box_flags, 1); // ARM
+        assert!(dec::status(&[0u8; 9]).is_none());
         let att = dec::attitude(&[50, 0, 0x9C, 0xFF, 120, 0]).unwrap();
         assert_eq!(
             (att.roll_decideg, att.pitch_decideg, att.yaw_deg),
@@ -501,7 +502,7 @@ mod verify {
         );
         assert_eq!(&ch[..4], &msp::US_NEUTRAL_STICKS);
         assert_eq!(ch[4], super::ARM_US_OFF, "en SEGURO no se puede armar");
-        // inversor de throttle: espejado alrededor de 1500
+        // inversor de throttle (índice 0): espejado alrededor de 1500
         let ch = super::stick_channels(
             0.0,
             1.0,
@@ -510,12 +511,29 @@ mod verify {
             0.6,
             false,
             0.0,
-            [false, false, true, false],
+            [true, false, false, false],
             false,
             false,
             false,
         );
         assert_eq!(ch[2], 2 * msp::US_CENTER - msp::US_MAX);
+        // roll = índice 3, yaw = índice 1
+        let ch = super::stick_channels(
+            1.0,
+            0.0,
+            1.0,
+            0.0,
+            0.6,
+            false,
+            0.0,
+            [false, true, false, true],
+            false,
+            false,
+            false,
+        );
+        let mirror = 2 * msp::US_CENTER - msp::us_axis(0.6);
+        assert_eq!(ch[0], mirror);
+        assert_eq!(ch[3], mirror);
     }
 
     #[test]
