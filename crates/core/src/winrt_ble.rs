@@ -25,7 +25,7 @@ use windows::core::GUID;
 use windows::Devices::Bluetooth::Advertisement::BluetoothLEAdvertisementWatcher;
 use windows::Devices::Bluetooth::GenericAttributeProfile::{
     GattCharacteristic, GattClientCharacteristicConfigurationDescriptorValue,
-    GattCommunicationStatus, GattSession, GattValueChangedEventArgs,
+    GattCommunicationStatus, GattSession, GattValueChangedEventArgs, GattWriteOption,
 };
 use windows::Devices::Bluetooth::{BluetoothConnectionStatus, BluetoothLEDevice};
 use windows::Foundation::TypedEventHandler;
@@ -312,13 +312,13 @@ impl BleWriter for WinRtWriter {
                 let buf = dw
                     .DetachBuffer()
                     .map_err(|e| format!("BLE: writer.buffer: {}", err(&e)))?;
-                let result = writer
-                    .WriteValueWithResultAsync(&buf)
+                let status = writer
+                    .WriteValueWithOptionAsync(&buf, GattWriteOption::WriteWithoutResponse)
                     .map_err(|e| format!("BLE: write fff5: {}", err(&e)))?
                     .join()
                     .map_err(|e| format!("BLE: write fff5.join: {}", err(&e)))?;
-                if result.Status().map_err(|e| err(&e))? != GattCommunicationStatus::Success {
-                    return Err(format!("BLE: write fff5 status {:?}", result.Status()));
+                if status != GattCommunicationStatus::Success {
+                    return Err(format!("BLE: write fff5 status {status:?}"));
                 }
                 Ok(())
             })

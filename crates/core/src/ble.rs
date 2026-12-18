@@ -585,7 +585,8 @@ impl<W: BleWriter> BleExchange<W> {
             let end = (off + limit).min(raw.len());
             self.writer.write_without_response(&raw[off..end]).await?;
             if end < raw.len() {
-                tokio::time::sleep(Duration::from_millis(20)).await;
+                // The Neo DUML protocol needs ~80 ms between BLE writes.
+                tokio::time::sleep(Duration::from_secs_f64(WRITE_PACE_S)).await;
             }
             off = end;
         }

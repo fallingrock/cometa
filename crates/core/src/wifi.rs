@@ -1185,7 +1185,12 @@ pub(crate) fn mac_connect(
                 Err(why) => last_reason = why,
             }
         }
-        wait_cancel(cancel, Duration::from_millis(500))?;
+        if let Err(err) = wait_cancel(cancel, Duration::from_millis(500)) {
+            if let Some(prev) = &previous_ssid {
+                let _ = mac_restore_network(device, prev);
+            }
+            return Err(err);
+        }
     }
     if let Some(prev) = &previous_ssid {
         let _ = mac_restore_network(device, prev);

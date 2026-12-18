@@ -491,6 +491,7 @@ impl DriverSession for BetaflightSession {
 
     fn set_dry(&self, dry: bool) {
         crate::sync::lock(&self.shared.controls).dry = dry;
+        crate::sync::lock(&self.shared.snapshot).dry = dry;
     }
 
     fn set_gain(&self, gain: f64) {

@@ -495,7 +495,15 @@ pub fn show(app: &mut CometaApp, ui: &mut Ui) {
                 });
             });
             ui.separator();
-            flight_details(ui, p, m, *time, None);
+            let early_warning = if !center.following {
+                center
+                    .review
+                    .as_ref()
+                    .and_then(|r| p.inspector.warning_at(r, *time))
+            } else {
+                None
+            };
+            flight_details(ui, p, m, *time, early_warning);
             if !center.following {
                 let d = center.charts.distance_at(m, center.selection, *time);
                 if d.is_some() {
@@ -721,7 +729,22 @@ fn transport(ui: &mut Ui, p: &mut MissionPlayer, time: &mut f64, dur: f64, m: &M
             && !p.editing_time()
             && !egui::Popup::is_any_open(ui.ctx())
             && (ui.memory(|m| m.focused().is_none_or(|id| id == response_id)))
-            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space));
+            && ui.input_mut(|i| {
+                // Holding Space repeats key events; only a fresh press toggles.
+                let fresh = i.events.iter().any(|e| {
+                    matches!(
+                        e,
+                        egui::Event::Key {
+                            key: egui::Key::Space,
+                            pressed: true,
+                            repeat: false,
+                            modifiers: egui::Modifiers::NONE,
+                            ..
+                        }
+                    )
+                });
+                fresh && i.consume_key(egui::Modifiers::NONE, egui::Key::Space)
+            });
         if let Some(target) = target.or(restart.then_some(0.)) {
             p.seek(time, target);
         } else if (toggle || shortcut) && dur > 0. {

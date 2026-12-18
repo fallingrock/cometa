@@ -530,10 +530,10 @@ pub struct VideoWorker {
     pub rec_error: Arc<Mutex<String>>,
     threads: Mutex<WorkerThreads>,
     max_queue: usize,
-    factory: Mutex<Option<DecoderFactory>>,
+    factory: Mutex<DecoderFactory>,
 }
 
-type DecoderFactory = Box<dyn FnOnce(Arc<VideoStats>) -> Box<dyn Decoder> + Send>;
+type DecoderFactory = Box<dyn Fn(Arc<VideoStats>) -> Box<dyn Decoder> + Send>;
 
 #[derive(Default)]
 struct WorkerThreads {
@@ -543,7 +543,7 @@ struct WorkerThreads {
 
 impl VideoWorker {
     pub fn new(
-        decoder_factory: impl FnOnce(Arc<VideoStats>) -> Box<dyn Decoder> + Send + 'static,
+        decoder_factory: impl Fn(Arc<VideoStats>) -> Box<dyn Decoder> + Send + 'static,
         max_queue: usize,
     ) -> Self {
         let stats = Arc::new(VideoStats::default());
@@ -569,7 +569,7 @@ impl VideoWorker {
             rec_error: Arc::new(Mutex::new(String::new())),
             threads: Mutex::new(WorkerThreads::default()),
             max_queue,
-            factory: Mutex::new(Some(Box::new(decoder_factory))),
+            factory: Mutex::new(Box::new(decoder_factory)),
         }
     }
 
@@ -583,10 +583,12 @@ impl VideoWorker {
             .unwrap_or(true)
         {
             self.stop.store(false, Ordering::SeqCst);
-            let factory = crate::sync::lock(&self.factory)
-                .take()
-                .unwrap_or_else(|| Box::new(|stats| Box::new(NullDecoder { stats })));
-            let decoder = factory(self.stats.clone());
+            // The factory is reusable: stop() + start() (Neo reconnect) must
+            // open a fresh real decoder, not fall back to NullDecoder.
+            let decoder = {
+                let factory = crate::sync::lock(&self.factory);
+                factory(self.stats.clone())
+            };
             let queue = self.queue.clone();
             let cond = self.cond.clone();
             let stop = self.stop.clone();
@@ -1516,7 +1518,10 @@ mod tests {
         }
 
         let (tx, rx) = mpsc::channel();
-        (VideoWorker::new(move |_| Box::new(TestDecoder(tx)), 16), rx)
+        (
+            VideoWorker::new(move |_| Box::new(TestDecoder(tx.clone())), 16),
+            rx,
+        )
     }
 
     fn burst(w: &VideoWorker, rx: &mpsc::Receiver<()>, ids: &[u8]) {
@@ -1737,11 +1742,12 @@ mod tests {
         }
         let (started, rx) = mpsc::channel();
         let (tx, resume) = mpsc::channel();
+        let resume = std::sync::Mutex::new(Some(resume));
         let w = VideoWorker::new(
             move |stats| {
                 Box::new(PausedDecoder {
-                    started,
-                    resume,
+                    started: started.clone(),
+                    resume: resume.lock().unwrap().take().expect("resume channel"),
                     stats,
                 })
             },
@@ -1832,11 +1838,12 @@ mod tests {
 
         let (ready, rx) = mpsc::channel();
         let (tx, resume) = mpsc::channel();
+        let resume = std::sync::Mutex::new(Some(resume));
         let w = VideoWorker::new(
             move |_| {
                 Box::new(GateDecoder {
-                    ready,
-                    resume,
+                    ready: ready.clone(),
+                    resume: resume.lock().unwrap().take().expect("resume channel"),
                     latest: 0,
                 })
             },

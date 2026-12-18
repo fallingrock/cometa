@@ -30,26 +30,12 @@ pub fn phase_color(phase: CapturePhase) -> egui::Color32 {
 /// Texto de estado para Ajustes: fase, formato negociado y espacio libre.
 pub fn status_detail(src: &CaptureSource, video_live: bool, fps: f32) -> (String, bool) {
     let phase = src.phase();
-    let mode = src.negotiated();
     let err = src.last_error();
     let mut parts = vec![phase_title(phase)];
     if phase == CapturePhase::Live && video_live {
-        let size = if mode.is_empty() {
-            String::new()
-        } else {
-            format!(" · {mode}")
-        };
-        parts = vec![format!(
-            "{} · {:.0} fps{}",
-            t("Capturadora en vivo"),
-            fps,
-            size
-        )];
+        parts = vec![format!("{} · {:.0} fps", t("Capturadora en vivo"), fps)];
     } else if !err.is_empty() && matches!(phase, CapturePhase::Lost | CapturePhase::NeedsChoice) {
         parts.push(format!("· {}", crate::i18n::text(&err)));
-    }
-    if !mode.is_empty() && phase != CapturePhase::Live {
-        parts.push(format!("· {}: {mode}", t("Formato negociado")));
     }
     (parts.join(" "), phase == CapturePhase::Live && video_live)
 }

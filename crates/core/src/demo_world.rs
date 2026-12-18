@@ -344,8 +344,12 @@ impl World {
 
 /// How far to move a sphere out of one tree, and the normal there.
 fn push_out(t: &Tree, p: [f64; 3], radius: f64) -> Option<([f64; 3], [f64; 3])> {
+    // Resolve trunk and crown in sequence so a sphere overlapping both is
+    // pushed clear of both, not left inside the second shape.
     let (cz, rz) = t.crown();
     let top = t.base + cz;
+    let mut total = [0.0; 3];
+    let mut normal = None;
     let (dx, dy) = (p[0] - t.e, p[1] - t.n);
     let flat = dx.hypot(dy);
     let reach = t.trunk_r() + radius;
@@ -356,24 +360,32 @@ fn push_out(t: &Tree, p: [f64; 3], radius: f64) -> Option<([f64; 3], [f64; 3])> 
             (1.0, 0.0) // dead centre: out to the east, always the same way
         };
         let d = reach - flat;
-        return Some(([ux * d, uy * d, 0.0], [ux, uy, 0.0]));
+        total = [ux * d, uy * d, 0.0];
+        normal = Some([ux, uy, 0.0]);
     }
+    let cur = [p[0] + total[0], p[1] + total[1], p[2] + total[2]];
+    let (cdx, cdy) = (cur[0] - t.e, cur[1] - t.n);
     let (a, b) = (t.crown_r + radius, rz + radius);
-    let dz = p[2] - top;
-    let q = ((dx / a).powi(2) + (dy / a).powi(2) + (dz / b).powi(2)).sqrt();
-    if q >= 1.0 {
-        return None;
+    let dz = cur[2] - top;
+    let q = ((cdx / a).powi(2) + (cdy / a).powi(2) + (dz / b).powi(2)).sqrt();
+    if q < 1.0 {
+        let (push, n) = if q < 1e-9 {
+            ([0.0, 0.0, b], [0.0, 0.0, 1.0])
+        } else {
+            let k = 1.0 / q - 1.0;
+            let g = [cdx / (a * a), cdy / (a * a), dz / (b * b)];
+            let len = (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt();
+            (
+                [cdx * k, cdy * k, dz * k],
+                [g[0] / len, g[1] / len, g[2] / len],
+            )
+        };
+        for k in 0..3 {
+            total[k] += push[k];
+        }
+        normal = Some(n);
     }
-    if q < 1e-9 {
-        return Some(([0.0, 0.0, b], [0.0, 0.0, 1.0]));
-    }
-    let k = 1.0 / q - 1.0;
-    let g = [dx / (a * a), dy / (a * a), dz / (b * b)];
-    let len = (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt();
-    Some((
-        [dx * k, dy * k, dz * k],
-        [g[0] / len, g[1] / len, g[2] / len],
-    ))
+    normal.map(|n| (total, n))
 }
 
 fn bucket(e: f64, n: f64) -> (i64, i64) {

@@ -639,7 +639,9 @@ impl Sim {
                 // never above the geofence height (as DJI caps it at the altitude limit).
                 let far = self.pos[0].hypot(self.pos[1]) > 15.0;
                 let fence = cfg.geofence_alt_m.clamp(10.0, 120.0);
-                self.rth_alt = if far {
+                self.rth_alt = if self.pos[2] > fence {
+                    fence
+                } else if far {
                     self.pos[2].max(RTH_ALT.min(fence))
                 } else {
                     self.pos[2]
@@ -715,6 +717,7 @@ impl Sim {
             return;
         }
         self.flight_s += h;
+        self.safety(cfg, i, notes);
         let agl = self.pos[2] - self.ground();
         // Auto-land / ForceLand / TakingOff reuse clean vertical guidance while upright.
         if matches!(
@@ -837,8 +840,8 @@ impl Sim {
         if self.pos[2] > ground + 0.8 && self.world.collide(self.pos, DRONE_R + 1.5).is_none() {
             self.last_free = self.pos;
         }
-        // Keep battery nominal (1S discharge curve is kept gentle in practice).
-        self.soc = (self.soc - h * 100.0 / (ENDURANCE_S * 0.6)).max(20.0);
+        // Drain the battery so the shared safety rules (battery landing) apply.
+        self.soc = (self.soc - h * 100.0 / (ENDURANCE_S * 0.6)).max(0.0);
     }
 
     fn substep_whoop_auto(

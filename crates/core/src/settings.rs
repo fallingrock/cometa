@@ -763,12 +763,12 @@ pub fn save_custom_profile(
                 let values: Vec<serde_json::Value> = serde_json::from_str(&raw).map_err(|_| {
                     std::io::Error::new(std::io::ErrorKind::InvalidData, "perfiles.json corrupto")
                 })?;
-                let had_entries = !values.is_empty();
+                let values_count = values.len();
                 let salvados: Vec<FlightProfile> = values
                     .into_iter()
                     .filter_map(|v| serde_json::from_value(v).ok())
                     .collect();
-                if had_entries && salvados.is_empty() {
+                if salvados.len() < values_count {
                     // Do not silently lose legacy profiles: keep a copy first.
                     std::fs::write(path.with_extension("json.bak"), raw.as_bytes())?;
                 }

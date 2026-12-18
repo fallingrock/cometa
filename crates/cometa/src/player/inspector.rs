@@ -59,6 +59,14 @@ impl Inspector {
         self.share.reset();
     }
 
+    /// Warning shown by the inspector at `time`, without drawing it.
+    pub fn warning_at(&self, r: &Review, time: f64) -> Option<Cause> {
+        if self.panel != Panel::None {
+            return None;
+        }
+        r.current_event(time).map(|e| e.kind)
+    }
+
     /// The catalog holds immutable snapshots. A live journal must never be
     /// substituted here or exported while it is still changing.
     pub fn show(

@@ -408,7 +408,20 @@ fn scrub_value(value: &mut Value, mentions_rtmp: bool) {
 
 fn scrub_stream_string(text: &str) -> String {
     let lower = text.to_ascii_lowercase();
-    if lower.contains("://") && (text.contains('@') || lower.contains("key=")) {
+    let streaming = [
+        "rtmp://",
+        "rtmps://",
+        "rtmpt://",
+        "rtmpe://",
+        "rtmpte://",
+        "srt://",
+        "whip://",
+        "udp://",
+        "file://",
+    ]
+    .iter()
+    .any(|scheme| lower.contains(scheme));
+    if streaming || (lower.contains("://") && (text.contains('@') || lower.contains("key="))) {
         return String::new();
     }
     text.to_string()
@@ -1613,8 +1626,20 @@ fn try_chunk(conn: &mut Conn) -> Result<ChunkRead, Fail> {
             s.have_header,
         )
     });
-    let (mut ts, mut delta, mut len, mut type_id, mut stream_id, filled, mut ext, mut have_header) =
-        prior.unwrap_or((0, 0, 0, 0, 0, 0, false, false));
+    let (
+        mut ts,
+        mut delta,
+        mut len,
+        mut type_id,
+        mut stream_id,
+        mut filled,
+        mut ext,
+        mut have_header,
+    ) = prior.unwrap_or((0, 0, 0, 0, 0, 0, false, false));
+    if fmt < 3 {
+        // A new message header cancels any partial body left on this chunk stream.
+        filled = 0;
+    }
     if fmt < 3 {
         let ts3 = u24(&conn.buf[header..]);
         ext = ts3 == 0x00FF_FFFF;
@@ -1666,6 +1691,9 @@ fn try_chunk(conn: &mut Conn) -> Result<ChunkRead, Fail> {
         return Ok(ChunkRead::Need);
     }
     let mut state = conn.states.remove(&csid).unwrap_or_default();
+    if fmt < 3 {
+        state.data.clear();
+    }
     state.ts = ts;
     state.delta = delta;
     state.len = len;
@@ -1703,6 +1731,10 @@ fn handle_control(conn: &mut Conn, msg: &Message, stop: &AtomicBool) -> Result<(
             if (1..=0x0100_0000).contains(&n) {
                 conn.chunk_in = n as usize;
             }
+        }
+        2 if msg.data.len() >= 4 => {
+            let csid = u32::from_be_bytes(msg.data[..4].try_into().unwrap());
+            conn.states.remove(&csid);
         }
         4 if msg.data.len() >= 6 && u16::from_be_bytes([msg.data[0], msg.data[1]]) == 6 => {
             let mut pong = [0u8; 6];

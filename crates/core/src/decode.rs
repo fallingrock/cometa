@@ -1336,7 +1336,7 @@ mod tests {
                 move |stats| {
                     let mut dec = HevcDecoder::new(stats);
                     dec.off_hw();
-                    Box::new(TestDecoder(dec, tx))
+                    Box::new(TestDecoder(dec, tx.clone()))
                 },
                 8,
             );
