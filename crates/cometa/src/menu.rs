@@ -840,7 +840,10 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
 
 fn settings(app: &mut CometaApp, ui: &mut Ui) {
     use crate::i18n::t;
-    let name = if app.settings_page == SettingsPage::Flight {
+    let searching = !app.settings_query.trim().is_empty();
+    let name = if searching {
+        "Resultados"
+    } else if app.settings_page == SettingsPage::Flight {
         "Perfil de vuelo"
     } else {
         app.settings_page.label()
@@ -894,7 +897,7 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
             t("Los ajustes del simulador solo se conservan durante esta sesión."),
         );
     }
-    if app.settings_page == SettingsPage::System {
+    if !searching && app.settings_page == SettingsPage::System {
         panel(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().interact_size.y = TOUCH_MIN;
@@ -921,7 +924,7 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
                 );
             });
         });
-    } else if app.settings_page == SettingsPage::Keys {
+    } else if !searching && app.settings_page == SettingsPage::Keys {
         manual_link(ui);
     }
     if app.is_elrs()
@@ -940,7 +943,28 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
     }
     let q = fold(app.settings_query.trim());
     let mut shown = 0;
-    for &(page, keys, draw) in SETTINGS.iter().chain([&DEMO_SETTINGS]) {
+    // En la demo los controles viven en Conexión → Simulador; aquí solo
+    // estorbarían como segundo panel idéntico.
+    let demo_links = app.demo.is_some() && app.settings_page == SettingsPage::Links && q.is_empty();
+    if demo_links {
+        panel(ui, |ui| {
+            widgets::section(ui, "Enlaces externos", |ui| {
+                ui.label(
+                    egui::RichText::new(t(
+                        "Sal de la demo (F9) para conectar la capturadora HDMI o el módulo ELRS.",
+                    ))
+                    .font(proportional(FONT_BODY))
+                    .color(MUT),
+                );
+            });
+        });
+        shown += 1;
+    }
+    let demo_group = app.demo.is_none().then_some(&DEMO_SETTINGS);
+    for &(page, keys, draw) in SETTINGS.iter().chain(demo_group) {
+        if demo_links && page == SettingsPage::Links {
+            continue;
+        }
         let matches = if q.is_empty() {
             app.settings_page == page
         } else {
@@ -1208,9 +1232,6 @@ fn settings_profiles(app: &mut CometaApp, ui: &mut Ui) {
                 0.,
                 app.profiles.get(selected).is_some(),
             )
-            .on_hover_text(crate::i18n::t(
-                "Valores del perfil guardado (no los actuales):",
-            ))
             .clicked()
             {
                 aplicar = true;
@@ -1773,21 +1794,6 @@ fn settings_safety(app: &mut CometaApp, ui: &mut Ui) {
 }
 
 fn settings_video(app: &mut CometaApp, ui: &mut Ui) {
-    if widgets::touch_icon(
-        ui,
-        Vec2::new(ui.available_width(), TOUCH_MIN),
-        Some("video"),
-        "Emisión",
-        "RTMP / RTMPS",
-        Kind::Normal,
-        FONT_BODY,
-        0.,
-        true,
-    )
-    .clicked()
-    {
-        app.show_settings(SettingsPage::Stream);
-    }
     crate::layout::show(app, ui);
     let s = app.settings.clone();
     widgets::section(ui, "Vídeo y grabación", |ui| {
@@ -1916,11 +1922,9 @@ fn settings_demo(app: &mut CometaApp, ui: &mut Ui) {
         let active = app.demo.is_some();
         if active {
             ui.label(
-                egui::RichText::new(crate::i18n::t(
-                    "Sesión simulada, sin dron real. Sal de la demo para conectar un dron.",
-                ))
-                .font(proportional(FONT_BODY))
-                .color(MUT),
+                egui::RichText::new(crate::i18n::t("Sal de la demo para conectar"))
+                    .font(proportional(FONT_BODY))
+                    .color(MUT),
             );
         }
         // A running demo already has a persistent F9 action in the session bar.
@@ -2037,7 +2041,7 @@ fn settings_demo(app: &mut CometaApp, ui: &mut Ui) {
 fn settings_practice(app: &mut CometaApp, ui: &mut Ui) {
     use cometa_core::demo_sim::SimProfile;
 
-    widgets::section(ui, "Práctica", |ui| {
+    widgets::section(ui, "Simulador", |ui| {
         ui.label(
             egui::RichText::new(crate::i18n::t(
                 "Cambios solo en esta sesión de práctica: no modifican tus ajustes reales.",
@@ -2163,35 +2167,39 @@ fn settings_practice(app: &mut CometaApp, ui: &mut Ui) {
                 .color(MUT),
         );
 
-        ui.add_space(SPACE_2);
-        ui.label(
-            egui::RichText::new(crate::i18n::t("Cámara whoop"))
-                .font(medium(FONT_CAPTION))
-                .color(TXT),
-        );
-        if let Some(v) = widgets::stepper(
-            ui,
-            "Inclinación de cámara",
-            "Ángulo fijo hacia arriba de la cámara del whoop (sin cardán)",
-            tilt_deg,
-            0.0,
-            50.0,
-            5.0,
-            &|v| format!("{v:.0}°"),
-        ) {
-            app.set_demo_whoop_tilt(v);
-        }
-        if let Some(v) = widgets::stepper(
-            ui,
-            "Campo de visión (FOV)",
-            "Amplitud horizontal de la lente del whoop",
-            fov_deg,
-            95.0,
-            130.0,
-            5.0,
-            &|v| format!("{v:.0}°"),
-        ) {
-            app.set_demo_whoop_fov(v);
+        // El perfil Asistido usa cardán estable y FOV fijo: estos controles
+        // solo existen para los perfiles whoop.
+        if profile.is_whoop() {
+            ui.add_space(SPACE_2);
+            ui.label(
+                egui::RichText::new(crate::i18n::t("Cámara whoop"))
+                    .font(medium(FONT_CAPTION))
+                    .color(TXT),
+            );
+            if let Some(v) = widgets::stepper(
+                ui,
+                "Inclinación de cámara",
+                "Ángulo fijo hacia arriba de la cámara del whoop (sin cardán)",
+                tilt_deg,
+                0.0,
+                50.0,
+                5.0,
+                &|v| format!("{v:.0}°"),
+            ) {
+                app.set_demo_whoop_tilt(v);
+            }
+            if let Some(v) = widgets::stepper(
+                ui,
+                "Campo de visión (FOV)",
+                "Amplitud horizontal de la lente del whoop",
+                fov_deg,
+                95.0,
+                130.0,
+                5.0,
+                &|v| format!("{v:.0}°"),
+            ) {
+                app.set_demo_whoop_fov(v);
+            }
         }
 
         ui.add_space(SPACE_2);
@@ -2413,11 +2421,7 @@ fn settings_about(app: &mut CometaApp, ui: &mut Ui) {
                 }
             }
         };
-        ui.label(
-            egui::RichText::new(&env[0])
-                .font(medium(FONT_CAPTION))
-                .color(TXT),
-        );
+        // La cabecera de Sistema ya muestra versión, sistema y arquitectura.
         for line in &env[1..] {
             ui.add(
                 egui::Label::new(
@@ -2820,7 +2824,13 @@ impl DevicePicker {
 /// Entrada HDMI-USB para el visor y la detección local.
 fn settings_capture(app: &mut CometaApp, ui: &mut Ui) {
     if app.demo.is_some() {
-        ui.label(crate::i18n::t("Sal de la demo para conectar"));
+        widgets::section(ui, "Capturadora HDMI", |ui| {
+            ui.label(
+                egui::RichText::new(crate::i18n::t("Sal de la demo para conectar"))
+                    .font(proportional(FONT_BODY))
+                    .color(MUT),
+            );
+        });
         return;
     }
     if !cometa_core::drivers::capture::AVAILABLE {
@@ -2973,11 +2983,15 @@ fn elrs_choices<T: Copy + PartialEq>(
 }
 
 fn settings_elrs(app: &mut CometaApp, ui: &mut Ui) {
-    if app.demo.is_some() {
-        ui.label(crate::i18n::t("Sal de la demo para conectar"));
-        return;
-    }
     widgets::section(ui, "Micro TX ELRS · 2,4 GHz", |ui| {
+        if app.demo.is_some() {
+            ui.label(
+                egui::RichText::new(crate::i18n::t("Sal de la demo para conectar"))
+                    .font(proportional(FONT_BODY))
+                    .color(MUT),
+            );
+            return;
+        }
         if app.is_elrs() {
             app.elrs_status(ui);
             return;
@@ -3158,7 +3172,7 @@ fn settings_shortcuts(app: &mut CometaApp, ui: &mut Ui) {
             if widgets::touch(
                 ui,
                 Vec2::new(160.0, CONTROL_H_LG),
-                "CARPETA DE LOGS",
+                "CARPETA DE DATOS",
                 "ajustes y registro",
                 Kind::Normal,
                 FONT_LABEL,
@@ -3215,12 +3229,17 @@ fn log(app: &mut CometaApp, ui: &mut Ui) {
             ("Carpeta", "Abre la carpeta de ajustes y logs"),
             ("Limpiar", "Vacía la vista del registro"),
         ] {
+            let kind = if label == "Limpiar" {
+                Kind::Ghost
+            } else {
+                Kind::Normal
+            };
             if widgets::touch(
                 ui,
                 Vec2::new(action_w, TOUCH_MIN),
                 label,
                 "",
-                Kind::Normal,
+                kind,
                 14.,
                 0.,
                 true,
@@ -3507,7 +3526,8 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
             .color(MUT),
         );
         let enabled = !app.is_elrs() && blocked.is_none();
-        let width = ((ui.available_width() - 6.) * 0.5).max(90.);
+        let gap = ui.spacing().item_spacing.x;
+        let width = ((ui.available_width() - gap) * 0.5).max(90.);
         let options = [
             (
                 "MANDO".to_string(),
@@ -4622,7 +4642,7 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
         if cometa_core::llm::provider_needs_key(s.llm_provider) {
             ui.horizontal(|ui| {
                 ui.label(
-                    egui::RichText::new(crate::i18n::t("API KEY"))
+                    egui::RichText::new(crate::i18n::t("CLAVE API"))
                         .font(proportional(FONT_LABEL))
                         .color(MUT),
                 );
@@ -4779,13 +4799,6 @@ fn voice_bar(app: &mut CometaApp, ui: &mut Ui) {
     ) {
         app.edit_settings(|st| st.voice_enabled = on);
     }
-    ui.label(
-        egui::RichText::new(crate::i18n::t(
-            "Estás hablando con un asistente. No es control del vuelo ni una autorización.",
-        ))
-        .font(proportional(FONT_SMALL))
-        .color(MUT),
-    );
     if app.maybe_flying() {
         ui.label(
             egui::RichText::new(crate::i18n::t(
@@ -4833,59 +4846,73 @@ fn voice_bar(app: &mut CometaApp, ui: &mut Ui) {
     }
 }
 
+/// Sugerencias del chat vacío. Cada una resuelve con las consultas locales del
+/// asistente en los siete idiomas.
+const ASSISTANT_PROMPTS: [&str; 4] = [
+    "¿Qué tiempo hace?",
+    "¿Hay espacio aéreo restringido?",
+    "¿Hay tráfico cerca?",
+    "¿Cuál fue el último vuelo?",
+];
+
 /// ASISTENTE: copiloto LLM (contexto de sesión + chat con streaming).
 /// Restrictivo: solo informa y explica; nunca toca el vuelo.
 fn assistant(app: &mut CometaApp, ui: &mut Ui) {
     heading(ui, "Asistente", "Consulta la sesión sin controlar el vuelo");
-    voice_bar(app, ui);
-    let env = app.settings.llm_api_key_env.clone();
-    if !crate::chat::ChatState::configured(app.settings.llm_provider, &env) {
-        ui.label(
-            egui::RichText::new(crate::i18n::t(
-                "Sin proveedor de lenguaje: F12 y el texto usan solo consultas locales.",
-            ))
-            .font(proportional(FONT_SMALL))
-            .color(MUT),
-        );
-        ui.collapsing(crate::i18n::t("Cambiar proveedor, clave o modelo"), |ui| {
-            settings_assistant(app, ui);
-        });
-    } else {
-        // Estado y privacidad en una sola línea: el piloto tiene que saber qué sale
-        // del equipo (la posición se redondea a ~100 m).
-        ui.label(
-            egui::RichText::new(crate::i18n::text(format!(
-                "{} · {} · {}",
-                app.settings.llm_provider.label(),
-                if app.settings.llm_model.is_empty() {
-                    "modelo sin configurar"
-                } else {
-                    &app.settings.llm_model
-                },
-                if app.settings.llm_provider.uses_network() {
-                    "envía telemetría, posición a ~100 m"
-                } else {
-                    "local, no sale nada"
-                }
-            )))
-            .font(head(FONT_CAPTION))
-            .color(TXT),
-        );
-        // Cambiar de proveedor o de modelo sin salir del chat.
-        ui.collapsing(crate::i18n::t("Cambiar proveedor, clave o modelo"), |ui| {
-            settings_assistant(app, ui);
-        });
-    }
+    panel(ui, |ui| {
+        voice_bar(app, ui);
+        ui.add_space(SPACE_1);
+        let env = app.settings.llm_api_key_env.clone();
+        if !crate::chat::ChatState::configured(app.settings.llm_provider, &env) {
+            ui.label(
+                egui::RichText::new(crate::i18n::t(
+                    "Sin proveedor de lenguaje: F12 y el texto usan solo consultas locales.",
+                ))
+                .font(proportional(FONT_SMALL))
+                .color(MUT),
+            );
+            egui::CollapsingHeader::new(crate::i18n::t("Configurar proveedor, clave o modelo"))
+                .show(ui, |ui| settings_assistant(app, ui));
+        } else {
+            // Estado y privacidad en una sola línea: el piloto tiene que saber qué sale
+            // del equipo (la posición se redondea a ~100 m).
+            ui.label(
+                egui::RichText::new(crate::i18n::text(format!(
+                    "{} · {} · {}",
+                    app.settings.llm_provider.label(),
+                    if app.settings.llm_model.is_empty() {
+                        "modelo sin configurar"
+                    } else {
+                        &app.settings.llm_model
+                    },
+                    if app.settings.llm_provider.uses_network() {
+                        "envía telemetría, posición a ~100 m"
+                    } else {
+                        "local, no sale nada"
+                    }
+                )))
+                .font(head(FONT_CAPTION))
+                .color(TXT),
+            );
+            // Cambiar de proveedor o de modelo sin salir del chat.
+            ui.collapsing(crate::i18n::t("Cambiar proveedor, clave o modelo"), |ui| {
+                settings_assistant(app, ui);
+            });
+        }
+    });
     ui.add_space(space(1));
     // Historial + parcial de streaming.
     // Cuenta el margen del historial, el compositor y la fila de acciones.
     let body_h =
-        (ui.available_height() - 2.0 * CONTROL_H - 3.0 * ui.spacing().item_spacing.y - 32.0)
+        (ui.available_height() - 2.0 * CONTROL_H - 3.0 * ui.spacing().item_spacing.y - 52.0)
             .clamp(96.0, 1400.0);
     egui::Frame::new()
-        .fill(G0)
-        .inner_margin(egui::Margin::symmetric(0, 8))
+        .fill(G1)
+        .stroke(Stroke::new(1., G2))
+        .corner_radius(CornerRadius::same(RADIUS_PANEL))
+        .inner_margin(egui::Margin::symmetric(16, 12))
         .show(ui, |ui| {
+            ui.set_width(ui.available_width());
             ui.set_min_height(body_h);
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
@@ -4893,6 +4920,7 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
                 .max_height(body_h)
                 .show(ui, |ui| {
                     if app.chat.history.is_empty() && !app.chat.streaming() {
+                        ui.add_space(SPACE_1);
                         ui.label(
                             egui::RichText::new(crate::i18n::t(
                                 "Pregunta por la telemetría, el último informe o los \
@@ -4901,6 +4929,20 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
                             .font(proportional(FONT_SMALL))
                             .color(MUT),
                         );
+                        ui.add_space(SPACE_2);
+                        let mut pick: Option<&'static str> = None;
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+                            for prompt in ASSISTANT_PROMPTS {
+                                if widgets::pill_button(ui, prompt, Kind::Normal, true).clicked() {
+                                    pick = Some(prompt);
+                                }
+                            }
+                        });
+                        if let Some(prompt) = pick {
+                            app.chat.draft = crate::i18n::t(prompt).to_owned();
+                            app.submit_assistant();
+                        }
                     }
                     for line in &app.chat.history {
                         chat_bubble(ui, line.role, &line.text);
@@ -5487,6 +5529,30 @@ mod tests {
                 hoja.contains(&format!("(\"{tecla}\",")),
                 "el atajo «{tecla}» no aparece en la hoja ATAJOS"
             );
+        }
+    }
+
+    #[test]
+    fn assistant_suggestions_answer_with_local_tools_in_every_language() {
+        let raw = include_str!("../assets/i18n/menu.tsv");
+        let facts = cometa_core::voice::Facts::default();
+        for prompt in ASSISTANT_PROMPTS {
+            let row = raw
+                .lines()
+                .find(|line| line.split('\t').next() == Some(prompt))
+                .unwrap_or_else(|| panic!("falta {prompt:?} en menu.tsv"));
+            let cells: Vec<&str> = row.split('\t').collect();
+            assert_eq!(cells.len(), 7);
+            for (lang, text) in cells.iter().enumerate() {
+                let ok = matches!(
+                    cometa_core::voice::interpret(text, &facts),
+                    cometa_core::voice::Turn::Answered { .. }
+                );
+                assert!(
+                    ok,
+                    "idioma {lang}: {text:?} no resuelve con herramientas locales"
+                );
+            }
         }
     }
 

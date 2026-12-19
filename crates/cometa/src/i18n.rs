@@ -402,6 +402,17 @@ mod tests {
             "dshow · 1280x720@30 mjpeg: capture device in use by another application"
         );
         assert_eq!(translate("auto: algo sin fila", 1), "auto: algo sin fila");
+        assert_eq!(
+            translate("Activa ahora: Mando", 1),
+            "Active now: Controller"
+        );
+        assert_eq!(
+            translate(
+                "Steam está abierto y puede quedarse el mando (Steam Input). Ciérralo para que XInput llegue a Cometa.",
+                1
+            ),
+            "Steam is open and may keep the controller (Steam Input). Close it so XInput reaches Cometa."
+        );
     }
 
     #[test]

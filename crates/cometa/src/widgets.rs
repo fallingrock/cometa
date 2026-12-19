@@ -39,6 +39,10 @@ pub enum State {
 /// color de los botones: no hay literales en el pintor.
 fn look(kind: Kind, state: State) -> (Color32, Color32, Color32, Color32) {
     if state == State::Disabled {
+        // La opción elegida sigue distinguiéndose aunque el control no se pueda tocar.
+        if kind == Kind::Selected {
+            return (ACCENT_BG, ACCENT_LINE, MUT, DIM);
+        }
         return (G0, G2, DIM, DIM);
     }
     let pressed = state == State::Pressed;
@@ -1510,7 +1514,18 @@ fn widgets_card<R>(
 
 #[cfg(test)]
 mod stepper_tests {
-    use super::snap_to_step;
+    use super::{look, snap_to_step, Kind, State};
+    use crate::theme::MUT;
+
+    /// Un control deshabilitado conserva la opción elegida visible.
+    #[test]
+    fn disabled_selected_still_shows_which_option_is_active() {
+        let selected = look(Kind::Selected, State::Disabled);
+        let normal = look(Kind::Normal, State::Disabled);
+        assert_ne!(selected, normal);
+        assert_eq!(selected.2, MUT);
+    }
+
     /// El arrastre redondea al mismo paso que los botones. Sin esto daba
     /// valores con decimales que el usuario no había pedido.
     #[test]

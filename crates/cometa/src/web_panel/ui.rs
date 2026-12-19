@@ -12,7 +12,7 @@ pub(super) fn settings(app: &mut CometaApp, ui: &mut Ui) {
         let mut enabled = app.settings.web_panel_enabled;
         if let Some(on) = widgets::switch(
             ui,
-            "Panel web local",
+            "Activar panel web local",
             "Consulta tus vuelos y estadísticas desde el navegador de este equipo o de otro dispositivo de tu red. Cometa lee tu diario; no sale nada a Internet.",
             enabled,
         ) {

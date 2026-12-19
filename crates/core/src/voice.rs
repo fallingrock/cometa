@@ -848,7 +848,12 @@ fn has_phrase(norm: &str, phrase: &str) -> bool {
     if phrase.is_empty() {
         return false;
     }
-    if phrase.chars().count() <= 4 && !phrase.contains(' ') {
+    // El chino no separa palabras con espacios: sus frases cortas se buscan
+    // como subcadena, no como palabra completa.
+    let cjk = phrase
+        .chars()
+        .any(|c| ('\u{2E80}'..='\u{9FFF}').contains(&c));
+    if phrase.chars().count() <= 4 && !phrase.contains(' ') && !cjk {
         norm.split_whitespace().any(|word| word == phrase)
     } else {
         norm.contains(&phrase)
@@ -936,6 +941,8 @@ fn tool_matches(tool: Tool, norm: &str) -> bool {
             "previous flight",
             "dernier vol",
             "letzter flug",
+            "letzte flug",
+            "letzten flug",
             "последн",
             "ultim vol",
             "上次飞行",
