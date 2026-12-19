@@ -1,6 +1,28 @@
 # Changelog
 
-Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.10.0.
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.11.0.
+
+## [1.11.0] — 2026-12-19
+
+### Clearer menus and a new Cometa OS landing and panel
+
+[Windows x64 installer](https://github.com/josete734/cometa/releases/download/v1.11.0/Cometa-Setup-x64.exe) · [Windows portable ZIP](https://github.com/josete734/cometa/releases/download/v1.11.0/Cometa-Windows-x64.zip) · [Mac · Apple Silicon](https://github.com/josete734/cometa/releases/download/v1.11.0/Cometa-macOS-arm64.zip)
+
+- **Assistant suggestions.** The Assistant tab gets a top panel for voice and provider, the provider setup collapsed under a clear label, the chat in a card and four clickable suggestions (time, airspace, traffic, last flight) that answer locally in all seven languages.
+- **Menu polish.** The Mando/Teclado source selector no longer wraps onto two rows and the selected option stays visible when disabled. Video drops the duplicate Emisión button; demo links share one External links panel; Practice splits out a Simulator section and hides the whoop camera controls in the Assisted profile; System unifies the local web panel, About and Data folder; search retitles to Results and hides the System header; Limpiar in Record is a ghost action and the stray profile tooltip is gone. Missing strings were added in all seven languages.
+- **Local voice matching.** Short Chinese, Japanese and Korean prompts match as substrings and German last-flight variants (`letzte flug`, `letzten flug`) are recognised.
+- **Cometa OS landing.** cometapp.org and /es/ are rebuilt on the Cometa OS system: trust strip, flight story thread, safety cards, a scrubbable sample flight with jump-to-moment events, side-by-side panel steps, compatibility table with tested / in development / experimental chips, FAQ, language switch, full-screen screenshot viewer, new English and Spanish cloud panel images and `sitemap.xml`. The FAQ now states that at startup Cometa asks ipwho.is (fallback ipapi.co) for an approximate location from the IP.
+- **Cometa OS panel (local and cloud).** The shared panel is fully bilingual English/Spanish (495 strings): flights are named by date and time of day or by CSV name, search matches dates on the server, the gallery gains a viewer, the account view is simpler, boot/empty/offline/error states are explicit, live cabin and the rebuilt device-link page (provider icons, validation, change account, recovery). New tests guard the landing version, ids and classes and the panel translation coverage.
+
+### Menús más claros y nueva web y panel Cometa OS
+
+**Windows 10/11 x64** · [Descargar instalador](https://github.com/josete734/cometa/releases/download/v1.11.0/Cometa-Setup-x64.exe) · [ZIP portátil](https://github.com/josete734/cometa/releases/download/v1.11.0/Cometa-Windows-x64.zip) · **Mac con Apple Silicon** · [Descargar Cometa](https://github.com/josete734/cometa/releases/download/v1.11.0/Cometa-macOS-arm64.zip)
+
+- **Sugerencias en el Asistente.** La pestaña Asistente estrena panel superior para voz y proveedor, la configuración del proveedor plegada bajo una etiqueta clara, el chat en tarjeta y cuatro sugerencias clicables (hora, espacio aéreo, tráfico, último vuelo) que responden en local en los siete idiomas.
+- **Pulido de menús.** El selector Mando/Teclado ya no se parte en dos filas y la opción elegida se ve aunque esté deshabilitada. Vídeo quita el botón Emisión duplicado; los enlaces de demo comparten un solo panel Enlaces externos; Práctica separa Simulador y oculta los controles de cámara whoop en el perfil Asistido; Sistema unifica el panel web local, Acerca de y Carpeta de datos; la búsqueda pasa a llamarse Resultados y oculta la cabecera de Sistema; Limpiar en Registro es una acción Ghost y desaparece el tooltip suelto de perfiles. Se completan las cadenas que faltaban en los siete idiomas.
+- **Búsqueda de voz local.** Las frases cortas en chino, japonés y coreano se buscan como subcadena y se reconocen variantes alemanas del último vuelo (`letzte flug`, `letzten flug`).
+- **Landing Cometa OS.** cometapp.org y /es/ se rehacen con el sistema Cometa OS: franja de confianza, hilo de la historia del vuelo, tarjetas de seguridad, vuelo de ejemplo arrastrable con saltos a momentos, pasos en paneles paralelos, tabla de compatibilidad con chips probado / en desarrollo / experimental, FAQ, selector de idioma, visor a pantalla completa de las capturas, imágenes nuevas del panel en inglés y español y `sitemap.xml`. La FAQ ya declara que al arrancar Cometa pide a ipwho.is (o ipapi.co si falla) una ubicación aproximada por IP.
+- **Panel Cometa OS (local y nube).** El panel compartido es bilingüe completo inglés/español (495 cadenas): los vuelos se nombran por fecha y momento del día o por nombre del CSV, la búsqueda cruza fechas en el servidor, la galería estrena visor, la vista de cuenta se simplifica, los estados de arranque/vacío/sin conexión/error son explícitos, la cabina en vivo y la página de vincular equipo se rehacen (iconos de proveedor, validación, cambiar de cuenta, recuperación). Nuevos tests vigilan versión, ids y clases de la landing y la cobertura de traducciones del panel.
 
 ## [1.10.0] — 2026-12-18
 

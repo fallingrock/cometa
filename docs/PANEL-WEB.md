@@ -31,7 +31,7 @@ El panel tiene cuatro destinos en el lateral: **Historial**, **Vuelo**, **Galer�
 - **Cabina en vivo**: tarjeta del Historial con batería, enlace, viento y aviso de ENAIRE mientras la app está abierta (`GET /api/live`). Sin botones de vuelo, sin sticks y sin SEGURO.
 - **Descargas**: solo JSON, CSV, PDF, GeoJSON y los MP4 de la misión que ya existan en la carpeta de vuelos. El panel no genera informes ni modifica la carpeta.
 
-El panel **no vuela, no graba, no cambia ajustes del dron y no escribe en la carpeta de vuelos**. La etiqueta BETA pertenece al Autopilot de la app, no al panel. La interfaz web está en español; la app traduce los ajustes del panel a los siete idiomas.
+El panel **no vuela, no graba, no cambia ajustes del dron y no escribe en la carpeta de vuelos**. La etiqueta BETA pertenece al Autopilot de la app, no al panel. La interfaz web sigue el idioma del navegador (inglés o español, o `?lang=`); la app traduce los ajustes del panel a los siete idiomas.
 
 ## Catálogo de medios
 
@@ -73,7 +73,7 @@ La interfaz local y la nube comparten un mismo tema **Cometa OS**: fondo negro p
 - **Animaciones.** Entrada de vista escalonada, dibujo de la ruta, pulso de cabina en vivo, apertura de modales y hoja inferior, y aviso de toasts. Todo con `prefers-reduced-motion` y hover limitado a punteros finos.
 - **Fuente de titulares.** `crates/cometa/assets/fonts/BigShouldersDisplay.woff2` se embebe en la app local (`/fonts/BigShouldersDisplay.woff2`) y `cloud/app/scripts/assets.mjs` la copia al Worker de la nube. La CSP no cambia: no hay scripts, estilos ni fuentes externas.
 
-## Límites de la 1.10.0
+## Límites de la 1.11.0
 
 - El panel local no tiene nube ni cuentas: no sincroniza entre equipos ni sale de la red local o la tailnet de Tailscale. Para ver los vuelos desde cualquier navegador con tu cuenta usa **Cometapp Cloud** (opcional; [guía](COMETAPP-CLOUD.md)).
 - Sin HTTPS propio en **Red local**: el tráfico va en claro dentro de la red de confianza. Para redes ajenas usa **Tailscale** o limita el alcance a **Solo este equipo**.
