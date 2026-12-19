@@ -248,3 +248,92 @@ fn f8_f9_and_closed_pause_list_match_app_and_i18n() {
         );
     }
 }
+
+fn workspace_version() -> String {
+    let cargo = fs::read_to_string(repo_root().join("Cargo.toml")).expect("Cargo.toml");
+    let mut in_package = false;
+    for line in cargo.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            in_package = line == "[workspace.package]";
+            continue;
+        }
+        if in_package {
+            if let Some(rest) = line.strip_prefix("version = ") {
+                return rest.trim_matches('"').to_string();
+            }
+        }
+    }
+    panic!("[workspace.package] version missing in Cargo.toml");
+}
+
+fn attr_values(html: &str, attr: &str) -> Vec<String> {
+    let needle = format!("{attr}=\"");
+    let mut out = Vec::new();
+    let mut rest = html;
+    while let Some(at) = rest.find(&needle) {
+        let after = &rest[at + needle.len()..];
+        let Some(end) = after.find('"') else {
+            break;
+        };
+        out.push(after[..end].to_string());
+        rest = &after[end + 1..];
+    }
+    out.sort();
+    out
+}
+
+fn release_versions(html: &str, marker: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = html;
+    while let Some(at) = rest.find(marker) {
+        let after = &rest[at + marker.len()..];
+        let version: String = after
+            .chars()
+            .take_while(|c| c.is_ascii_digit() || *c == '.')
+            .collect();
+        if !version.is_empty() {
+            out.push(version);
+        }
+        rest = after;
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+#[test]
+fn landing_pages_share_version_and_structure() {
+    let root = repo_root();
+    let version = workspace_version();
+    let en = fs::read_to_string(root.join("site/index.html")).expect("site/index.html");
+    let es = fs::read_to_string(root.join("site/es/index.html")).expect("site/es/index.html");
+
+    for (name, html) in [("site/index.html", &en), ("site/es/index.html", &es)] {
+        for marker in ["/releases/download/v", "/releases/tag/v"] {
+            let versions = release_versions(html, marker);
+            assert_eq!(
+                versions,
+                vec![version.clone()],
+                "{name}: enlaces {marker} desalineados con Cargo.toml ({version})"
+            );
+        }
+        assert!(
+            html.contains(&format!("\"softwareVersion\": \"{version}\"")),
+            "{name}: JSON-LD softwareVersion distinto de {version}"
+        );
+    }
+
+    let en_ids = attr_values(&en, "id");
+    let es_ids = attr_values(&es, "id");
+    assert_eq!(
+        en_ids, es_ids,
+        "los ids de la landing EN y ES deben coincidir"
+    );
+    let en_classes = attr_values(&en, "class");
+    let es_classes = attr_values(&es, "class");
+    assert_eq!(
+        en_classes, es_classes,
+        "las clases de la landing EN y ES deben coincidir"
+    );
+}

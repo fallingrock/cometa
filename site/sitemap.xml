@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://cometapp.org/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://cometapp.org/"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://cometapp.org/es/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://cometapp.org/"/>
+  </url>
+  <url>
+    <loc>https://cometapp.org/es/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://cometapp.org/"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://cometapp.org/es/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://cometapp.org/"/>
+  </url>
+  <url>
+    <loc>https://cometapp.org/manual/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://cometapp.org/manual/"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://cometapp.org/es/manual/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://cometapp.org/manual/"/>
+  </url>
+  <url>
+    <loc>https://cometapp.org/es/manual/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://cometapp.org/manual/"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://cometapp.org/es/manual/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://cometapp.org/manual/"/>
+  </url>
+  <url>
+    <loc>https://cometapp.org/privacy/</loc>
+  </url>
+  <url>
+    <loc>https://cometapp.org/terms/</loc>
+  </url>
+  <url>
+    <loc>https://cometapp.org/es/campo/</loc>
+  </url>
+</urlset>

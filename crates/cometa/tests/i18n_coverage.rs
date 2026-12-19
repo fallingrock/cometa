@@ -353,3 +353,221 @@ fn toast_literals_and_templates_exist_in_ui_tsv() {
         missing.join("\n")
     );
 }
+
+fn parse_quoted(src: &str, start: usize) -> Option<(String, usize)> {
+    let quote = src[start..].chars().next()?;
+    if quote != '\'' && quote != '"' {
+        return None;
+    }
+    let mut out = String::new();
+    let mut escaped = false;
+    for (offset, c) in src[start + quote.len_utf8()..].char_indices() {
+        if escaped {
+            out.push(c);
+            escaped = false;
+        } else if c == '\\' {
+            escaped = true;
+        } else if c == quote {
+            return Some((out, start + quote.len_utf8() + offset + c.len_utf8()));
+        } else {
+            out.push(c);
+        }
+    }
+    None
+}
+
+fn plural_keys(src: &str) -> Vec<String> {
+    let mut keys = Vec::new();
+    let mut rest = src;
+    let mut base = 0usize;
+    while let Some(hit) = rest.find("plural(") {
+        let abs = base + hit;
+        if abs > 0
+            && src[..abs]
+                .chars()
+                .next_back()
+                .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$')
+        {
+            base = abs + 7;
+            rest = &src[base..];
+            continue;
+        }
+        let mut i = abs + 7;
+        let mut depth = 0usize;
+        let mut quote: Option<char> = None;
+        let mut esc = false;
+        let mut commas = Vec::new();
+        while i < src.len() {
+            let c = src[i..].chars().next().unwrap();
+            if let Some(q) = quote {
+                if esc {
+                    esc = false;
+                } else if c == '\\' {
+                    esc = true;
+                } else if c == q {
+                    quote = None;
+                }
+            } else if c == '\'' || c == '"' {
+                quote = Some(c);
+            } else if matches!(c, '(' | '[' | '{') {
+                depth += 1;
+            } else if matches!(c, ')' | ']' | '}') {
+                if depth == 0 {
+                    break;
+                }
+                depth -= 1;
+            } else if c == ',' && depth == 0 {
+                commas.push(i + c.len_utf8());
+            }
+            i += c.len_utf8();
+        }
+        let mut spans = Vec::new();
+        let mut from = abs + 7;
+        for comma in &commas {
+            spans.push((from, *comma - 1));
+            from = *comma;
+        }
+        spans.push((from, i));
+        for (a, b) in spans.into_iter().skip(1).take(2) {
+            let raw = src[a..b].trim();
+            if raw.starts_with('\'') || raw.starts_with('"') {
+                if let Some((key, _)) = parse_quoted(raw, 0) {
+                    keys.push(key);
+                }
+            }
+        }
+        base = i;
+        rest = &src[base..];
+    }
+    keys
+}
+
+fn panel_en_keys(src: &str) -> std::collections::HashSet<String> {
+    let mut keys = std::collections::HashSet::new();
+    let Some(at) = src.find("const EN = {") else {
+        return keys;
+    };
+    let body = &src[at + "const EN = {".len()..];
+    for line in body.lines() {
+        let line = line.trim();
+        if line == "};" {
+            break;
+        }
+        if line.is_empty() || line.starts_with("//") {
+            continue;
+        }
+        let Some((key, _)) = parse_quoted(line, 0) else {
+            continue;
+        };
+        keys.insert(key);
+    }
+    keys
+}
+
+fn scan_panel_js(src: &str, file: &str, problems: &mut Vec<String>) {
+    let mut rest = src;
+    let mut offset = 0usize;
+    while let Some(hit) = rest.find("L(") {
+        let abs = offset + hit;
+        if abs > 0
+            && src[..abs]
+                .chars()
+                .next_back()
+                .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$')
+        {
+            offset = abs + 2;
+            rest = &src[offset..];
+            continue;
+        }
+        let mut i = abs + 2;
+        while src[i..].starts_with(' ') {
+            i += 1;
+        }
+        let quote = src.as_bytes().get(i).copied().unwrap_or(0);
+        if quote == b'\'' || quote == b'"' {
+            match parse_quoted(src, i) {
+                Some((key, _)) => {
+                    if key.contains("${") {
+                        let line = src[..abs].bytes().filter(|&b| b == b'\n').count() + 1;
+                        problems.push(format!("{file}:{line}: template key {key:?}"));
+                    }
+                }
+                None => {
+                    let line = src[..abs].bytes().filter(|&b| b == b'\n').count() + 1;
+                    problems.push(format!("{file}:{line}: unclosed string in L()"));
+                }
+            }
+        }
+        offset = abs + 2;
+        rest = &src[offset..];
+    }
+}
+
+#[test]
+fn web_panel_english_catalogue_covers_every_string() {
+    let web = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/web");
+    let i18n = std::fs::read_to_string(web.join("i18n.js")).expect("i18n.js");
+    let keys = panel_en_keys(&i18n);
+    assert!(keys.len() > 400, "EN dictionary too small: {}", keys.len());
+
+    let mut used = std::collections::HashSet::new();
+    let mut problems = Vec::new();
+    for file in [
+        "crates/cometa/assets/web/app.js",
+        "cloud/app/static/device.js",
+    ] {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .canonicalize()
+            .unwrap();
+        let path = if file.starts_with("crates/") {
+            web.join("app.js")
+        } else {
+            root.join(file)
+        };
+        let src = std::fs::read_to_string(&path).expect("js file");
+        let mut rest = src.as_str();
+        let mut base = 0usize;
+        let mut scan_problems = Vec::new();
+        scan_panel_js(&src, file, &mut scan_problems);
+        while let Some(hit) = rest.find("L(") {
+            let abs = base + hit;
+            if abs > 0
+                && src[..abs]
+                    .chars()
+                    .next_back()
+                    .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$')
+            {
+                base = abs + 2;
+                rest = &src[base..];
+                continue;
+            }
+            let mut i = abs + 2;
+            while src[i..].starts_with(' ') {
+                i += 1;
+            }
+            if let Some((key, end)) = parse_quoted(&src, i) {
+                used.insert(key);
+                base = end;
+                rest = &src[base..];
+            } else {
+                base = abs + 2;
+                rest = &src[base..];
+            }
+        }
+        for key in plural_keys(&src) {
+            used.insert(key);
+        }
+        problems.extend(scan_problems);
+    }
+    for key in &used {
+        if !keys.contains(key) {
+            problems.push(format!("missing EN key: {key}"));
+        }
+    }
+    assert!(
+        problems.is_empty(),
+        "panel i18n coverage problems:\n{}",
+        problems.join("\n")
+    );
+}

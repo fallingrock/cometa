@@ -80,7 +80,7 @@ function missionSummaryList(index: { missions?: Record<string, unknown>[]; recen
     sources.set(src, (sources.get(src) || 0) + 1);
     if (since !== null && first < since) continue;
     if (source && src !== source) continue;
-    if (q && !`${m.id ?? ""} ${m.title ?? ""} ${src}`.toLowerCase().includes(q)) continue;
+    if (q && !`${m.id ?? ""} ${m.title ?? ""} ${m.date ?? ""} ${src}`.toLowerCase().includes(q)) continue;
     filteredDuration += duration;
     filteredDistance += distance;
     filteredIncidents += incidents;

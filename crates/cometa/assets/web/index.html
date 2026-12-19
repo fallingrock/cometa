@@ -34,27 +34,20 @@
 
       <form id="login-form" class="login-ticket" autocomplete="off">
         <div class="login-card">
-          <div class="brand">
-            <svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5 22.5 12 12 22.5 1.5 12Z" fill="#ff5a2a"/><path d="M12 7.5 16.5 12 12 16.5 7.5 12Z" fill="#000"/></svg>
-            <span>Cometa</span><span class="brand-sub">panel local</span>
-          </div>
           <h1 id="login-title">Emparejar este dispositivo</h1>
           <p>Escribe el código de 6 dígitos que aparece en <strong>Ajustes → Sistema → Panel web local</strong>.</p>
           <label for="pair-code">Código de emparejamiento</label>
-          <input id="pair-code" name="code" inputmode="numeric" pattern="[0-9 ]*" maxlength="7" autocomplete="one-time-code" placeholder="000 000" required>
+          <input id="pair-code" name="code" inputmode="numeric" pattern="[0-9 ]*" maxlength="7" autocomplete="one-time-code" placeholder="000 000" aria-describedby="login-error" required>
           <button type="submit" class="btn primary">Entrar</button>
           <p id="login-error" class="error" role="alert"></p>
+          <details class="pair-help"><summary>¿No ves el código?</summary><p>Abre Cometa en el equipo y activa el panel web local en Ajustes → Sistema. El código aparece en esa misma pantalla.</p></details>
           <p class="fine">Solo lectura. La sesión caduca a los 30 días o al revocarla desde Cometa.</p>
         </div>
-        <div class="login-ticket-strip" aria-hidden="true"><span>READ <b>ONLY</b></span><span>LOCAL</span><span>30 D</span></div>
+        <div class="login-ticket-strip" aria-hidden="true"><span>SOLO <b>LECTURA</b></span><span>LOCAL</span><span>30 D</span></div>
       </form>
 
       <div id="cloud-login" class="login-ticket hidden">
         <div class="login-card">
-          <div class="brand">
-            <svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5 22.5 12 12 22.5 1.5 12Z" fill="#ff5a2a"/><path d="M12 7.5 16.5 12 12 16.5 7.5 12Z" fill="#000"/></svg>
-            <span>Cometa</span><span class="brand-sub">Cometapp Cloud</span>
-          </div>
           <h1 id="cloud-title">Entrar en Cometa</h1>
           <p>Crea tu cuenta o inicia sesión para ver y sincronizar tus vuelos en la nube desde cualquier navegador.</p>
           <ul class="login-features">
@@ -76,7 +69,20 @@
           <p id="cloud-error" class="error" role="alert"></p>
           <p class="fine">Solo lectura. Tus vuelos son privados y solo los ve tu cuenta. Al continuar aceptas los <a class="fine-link" href="https://cometapp.org/terms/" target="_blank" rel="noopener">términos</a> y la <a class="fine-link" href="https://cometapp.org/privacy/" target="_blank" rel="noopener">política de privacidad</a>.</p>
         </div>
-        <div class="login-ticket-strip" aria-hidden="true"><span>READ <b>ONLY</b></span><span>PRIVATE</span><span>R2 / WEUR</span></div>
+        <div class="login-ticket-strip" aria-hidden="true"><span>SOLO <b>LECTURA</b></span><span>PRIVADO</span><span>1 GB</span></div>
+      </div>
+
+      <div id="login-down" class="login-ticket hidden">
+        <div class="login-card">
+          <div class="brand">
+            <svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5 22.5 12 12 22.5 1.5 12Z" fill="#ff5a2a"/><path d="M12 7.5 16.5 12 12 16.5 7.5 12Z" fill="#000"/></svg>
+            <span>Cometa</span>
+          </div>
+          <h1 id="down-title" tabindex="-1">Panel no disponible</h1>
+          <p id="down-text" role="alert"></p>
+          <button id="down-retry" class="btn primary" type="button">Reintentar</button>
+        </div>
+        <div class="login-ticket-strip" aria-hidden="true"><span>SOLO <b>LECTURA</b></span><span>PANEL</span></div>
       </div>
     </div>
   </div>
@@ -89,7 +95,7 @@
       </div>
       <div class="device-card" id="device-card"></div>
       <div class="search">
-        <input id="search" type="search" placeholder="Buscar misión…" aria-label="Buscar misión" autocomplete="off">
+        <input id="search" type="search" enterkeyhint="search" placeholder="Buscar: 18 dic, ELRS" aria-label="Buscar misión" autocomplete="off">
         <kbd class="search-kbd" aria-hidden="true">/</kbd>
         <button id="search-clear" class="search-clear hidden" type="button" aria-label="Limpiar búsqueda">×</button>
       </div>
@@ -110,7 +116,7 @@
           <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>Cuenta y nube
         </a>
       </nav>
-      <div class="sources" id="sources"></div>
+      <div class="sources" id="sources" hidden></div>
       <div class="side-foot">
         <div class="session" id="session-card"></div>
         <button class="link-btn shortcuts-link" id="shortcuts-btn" type="button">Atajos de teclado</button>
@@ -123,6 +129,7 @@
           <button class="icon-btn" id="menu-btn" aria-label="Abrir menú" aria-controls="side" aria-expanded="false">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
           </button>
+          <a class="top-brand brand" href="#/"><svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5 22.5 12 12 22.5 1.5 12Z" fill="#ff5a2a"/><path d="M12 7.5 16.5 12 12 16.5 7.5 12Z" fill="#000"/></svg><span>Cometa</span></a>
           <div class="crumb" id="crumb"></div>
         </div>
         <div class="top-right">
@@ -141,6 +148,7 @@
       <a href="#/cuenta" data-nav="account"><span class="mico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span><span>Cuenta</span></a>
     </nav>
   </div>
+  <div id="boot" class="boot" role="status"><svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M12 1.5 22.5 12 12 22.5 1.5 12Z" fill="#ff5a2a"/><path d="M12 7.5 16.5 12 12 16.5 7.5 12Z" fill="#000"/></svg><span>Abriendo el panel…</span></div>
 
   <div id="filter-sheet" class="sheet-wrap hidden" role="dialog" aria-modal="true" aria-labelledby="filter-title">
     <div class="sheet-backdrop" id="filter-backdrop"></div>
@@ -160,6 +168,7 @@
   <div id="media-modal" class="modal-wrap hidden" role="dialog" aria-modal="true" aria-labelledby="media-title">
     <div class="modal-backdrop" id="media-backdrop"></div>
     <div class="modal" id="media-modal-body"></div>
+    <p class="sr-only" id="media-live" role="status" aria-live="polite"></p>
   </div>
   <div id="confirm-modal" class="modal-wrap hidden" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-desc">
     <div class="modal-backdrop" id="confirm-backdrop"></div>
@@ -184,7 +193,8 @@
         <div><dt><kbd>/</kbd></dt><dd>Buscar misión</dd></div>
         <div><dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></dt><dd>Historial · Vuelo · Galería · Cuenta</dd></div>
         <div><dt><kbd>g</kbd> y <kbd>h</kbd>/<kbd>v</kbd>/<kbd>a</kbd>/<kbd>c</kbd></dt><dd>Ir a Historial, Vuelo, Galería o Cuenta</dd></div>
-        <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Mover el cursor del vuelo (con <kbd>Mayús</kbd>, 5 s)</dd></div>
+        <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Mover el cursor del vuelo (con <kbd>Mayús</kbd>, 10 s)</dd></div>
+        <div><dt><kbd>Home</kbd> <kbd>End</kbd></dt><dd>Ir al principio o al final del vuelo</dd></div>
         <div><dt><kbd>Espacio</kbd></dt><dd>Reproducir o pausar en el vuelo</dd></div>
         <div><dt><kbd>Esc</kbd></dt><dd>Cerrar diálogos o limpiar la búsqueda</dd></div>
         <div><dt><kbd>?</kbd></dt><dd>Mostrar esta ayuda</dd></div>

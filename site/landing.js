@@ -1,29 +1,57 @@
+// "Copy link" for phones: clipboard when allowed, otherwise show the URL selected (or jump to the download block when the box has no field).
+function wireCopyLink(button) {
+  const box = button.closest("[data-copy]");
+  const status = box.querySelector(".dl-status");
+  const field = box.querySelector(".dl-url");
+  const label = button.querySelector("strong");
+  const idle = label.textContent;
+  const url = location.href.split("#")[0] + "#download";
+  let timer = 0;
+  button.addEventListener("click", async () => {
+    clearTimeout(timer);
+    let message = button.dataset.done;
+    try {
+      await navigator.clipboard.writeText(url);
+      if (field) field.hidden = true;
+    } catch {
+      message = button.dataset.manual;
+      if (field) {
+        field.hidden = false;
+        field.value = url;
+        field.focus();
+        field.select();
+      } else {
+        location.hash = "#download";
+      }
+    }
+    label.textContent = status.textContent = message;
+    timer = setTimeout(() => { label.textContent = idle; status.textContent = ""; }, 2600);
+  });
+}
+
 (() => {
-  // Language follows the browser unless the visitor picked one with the switch.
+  // The language redirect runs in the inline <head> script (before first paint); here the switch stores the visitor's choice.
   const LANG_KEY = "cometa.lang";
-  let storedLang = null;
-  try { storedLang = localStorage.getItem(LANG_KEY); } catch {}
-  const pageLang = document.documentElement.lang === "es" ? "es" : "en";
-  const navLang = (navigator.languages && navigator.languages[0]) || navigator.language || "";
-  const preferred = storedLang === "es" || storedLang === "en"
-    ? storedLang
-    : (/^es\b/i.test(navLang) ? "es" : "en");
-  if (preferred !== pageLang && (pageLang === "en" || storedLang)) {
-    const target = new URL(preferred === "es" ? "es/" : "../", location.href);
-    target.search = location.search;
-    target.hash = location.hash;
-    location.replace(target.href);
-    return;
-  }
   document.querySelectorAll("a[hreflang]").forEach((link) => {
     link.addEventListener("click", () => {
       try { localStorage.setItem(LANG_KEY, link.getAttribute("hreflang")); } catch {}
     });
   });
 
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  document.querySelectorAll('[data-dl="copy"]').forEach(wireCopyLink);
+  // CSS already shows the Mac button first on a Mac; the DOM follows so that Tab keeps the same order.
+  if (document.documentElement.dataset.os === "mac") {
+    document.querySelectorAll('.dl-row [data-dl="mac"]').forEach((link) => link.parentNode.prepend(link));
+  }
+
   // Mobile menu: close on navigation, outside click, or Escape.
   const menu = document.querySelector("details.menu");
   if (menu) {
+    const summary = menu.querySelector("summary");
+    summary?.setAttribute("aria-expanded", "false");
+    menu.addEventListener("toggle", () => summary?.setAttribute("aria-expanded", menu.open ? "true" : "false"));
     menu.querySelectorAll("a").forEach((link) => {
       link.addEventListener("click", () => {
         menu.open = false;
@@ -35,13 +63,15 @@
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && menu.open) {
         menu.open = false;
-        menu.querySelector("summary")?.focus();
+        summary?.focus();
       }
     });
   }
 
-  // Hero view tabs.
+  // Hero view tabs (the header label and chip follow the selected view).
   const tabs = Array.from(document.querySelectorAll('.view-tabs [role="tab"]'));
+  const shotLabel = document.getElementById("shot-label");
+  const shotChip = document.getElementById("shot-chip");
   const selectTab = (tab, moveFocus) => {
     tabs.forEach((item) => {
       const selected = item === tab;
@@ -50,6 +80,8 @@
       const panel = document.getElementById(item.getAttribute("aria-controls"));
       if (panel) panel.hidden = !selected;
     });
+    if (shotLabel && tab.dataset.label) shotLabel.textContent = tab.dataset.label;
+    if (shotChip && tab.dataset.chip) shotChip.textContent = tab.dataset.chip;
     if (moveFocus) tab.focus();
   };
   tabs.forEach((tab, index) => {
@@ -67,14 +99,15 @@
     });
   });
 
-  // Scroll reveal: gentle entrance once per block; reduced motion shows everything.
-  const reveals = Array.from(document.querySelectorAll("[data-reveal]"));
-  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (!reveals.length) {
-    // nothing to reveal
-  } else if (reduceMotion || !("IntersectionObserver" in window)) {
-    reveals.forEach((el) => el.classList.add("in"));
-  } else {
+  initTabWarmup();
+  initHeroVideo(reduceMotion);
+  initSticky();
+  initZoom();
+  initThread(reduceMotion);
+  initScrollSpy();
+
+  // Scroll reveal: one gentle entrance per block. Nothing is hidden until this script runs, and never with reduced motion.
+  if (!reduceMotion && "IntersectionObserver" in window) {
     const io = new IntersectionObserver((entries) => {
       entries.forEach((entry) => {
         if (!entry.isIntersecting) return;
@@ -82,12 +115,204 @@
         io.unobserve(entry.target);
       });
     }, { rootMargin: "0px 0px -8% 0px", threshold: 0.08 });
-    reveals.forEach((el) => io.observe(el));
+    document.documentElement.classList.add("reveal");
+    document.querySelectorAll("[data-reveal]").forEach((el) => io.observe(el));
   }
 
   const replay = document.getElementById("replay");
-  if (replay) initReplay(replay);
+  if (replay) lazyReplay(replay, reduceMotion);
 })();
+
+// The other hero tabs are fetched on the first hover, touch or focus of the tab list, so switching is instant.
+function initTabWarmup() {
+  const list = document.querySelector(".view-tabs");
+  if (!list) return;
+  let warmed = false;
+  const warm = () => {
+    if (warmed) return;
+    warmed = true;
+    document.querySelectorAll(".hero-stage img").forEach((img) => {
+      const copy = new Image();
+      copy.decoding = "async";
+      copy.src = img.currentSrc || img.src;
+    });
+  };
+  ["pointerenter", "focusin", "touchstart"].forEach((type) => list.addEventListener(type, warm, { once: true, passive: true }));
+}
+
+// Mobile action bar: shown once the hero buttons have scrolled away, hidden while another main button is on screen.
+function initSticky() {
+  const bar = document.getElementById("stick");
+  const actions = Array.from(document.querySelectorAll(".hero .dl, .cloud-copy .btn, #download .dl"));
+  if (!bar || !actions.length || !("IntersectionObserver" in window)) return;
+  const onScreen = new Set();
+  bar.hidden = false;
+  const io = new IntersectionObserver((entries) => {
+    entries.forEach((entry) => { onScreen[entry.isIntersecting ? "add" : "delete"](entry.target); });
+    const on = !onScreen.size && actions[0].getBoundingClientRect().bottom < 0;
+    bar.classList.toggle("on", on);
+    document.documentElement.classList.toggle("has-stick", on);
+  });
+  actions.forEach((el) => io.observe(el));
+}
+
+// Hero demo video: starts when the hero is visible and the page has loaded (never on narrow screens, slow connections, with reduced motion or data saver);
+// the button always works. Pauses when scrolled away or when another tab is chosen.
+function initHeroVideo(reduceMotion) {
+  const video = document.getElementById("hero-video");
+  const button = document.getElementById("hero-video-btn");
+  if (!video || !button) return;
+  video.controls = false;
+  video.muted = true;
+  button.hidden = false;
+  const manual = reduceMotion || navigator.connection?.saveData === true || /[23]g/.test(navigator.connection?.effectiveType) || !window.matchMedia("(min-width: 901px)").matches;
+  let userPaused = false;
+  let visible = false;
+  let loaded = document.readyState === "complete";
+  const sync = () => button.setAttribute("aria-pressed", video.paused ? "false" : "true");
+  const auto = () => {
+    if (manual || userPaused || !visible || !loaded || !video.paused) return;
+    video.play().catch(() => {});
+  };
+  video.addEventListener("play", sync);
+  video.addEventListener("pause", sync);
+  button.addEventListener("click", () => {
+    if (video.paused) {
+      userPaused = false;
+      video.play().catch(() => {});
+    } else {
+      userPaused = true;
+      video.pause();
+    }
+  });
+  if ("IntersectionObserver" in window) {
+    new IntersectionObserver((entries) => {
+      visible = entries[entries.length - 1].isIntersecting;
+      if (visible) auto();
+      else if (!video.paused) video.pause();
+    }, { threshold: 0.35 }).observe(video);
+  }
+  if (!loaded) window.addEventListener("load", () => { loaded = true; auto(); }, { once: true });
+  sync();
+}
+
+// Click-to-zoom for screenshots with a native <dialog> (Esc and backdrop close; focus returns to the trigger).
+function initZoom() {
+  const dialog = document.getElementById("zoom");
+  if (!dialog || typeof dialog.showModal !== "function") return;
+  const image = document.getElementById("zoom-img");
+  const caption = document.getElementById("zoom-cap");
+  let trigger = null;
+  document.querySelectorAll(".zoom-btn").forEach((button) => {
+    button.addEventListener("click", () => {
+      const source = button.querySelector("img");
+      trigger = button;
+      image.src = source.currentSrc || source.src;
+      image.alt = source.alt;
+      caption.textContent = source.alt;
+      dialog.showModal();
+      const body = image.parentNode;
+      body.scrollLeft = (body.scrollWidth - body.clientWidth) / 2; // phones pan a larger image: start in the middle
+    });
+  });
+  dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); });
+  document.getElementById("zoom-close").addEventListener("click", () => dialog.close());
+  dialog.addEventListener("close", () => { if (trigger) trigger.focus(); });
+}
+
+// One orange route through the story rows: it is measured from the row nodes, drawn once as each row scrolls in.
+function initThread(reduceMotion) {
+  const rows = document.getElementById("story-rows");
+  const svg = document.getElementById("story-thread");
+  if (!rows || !svg) return;
+  const NS = "http://www.w3.org/2000/svg";
+  const items = Array.from(rows.querySelectorAll(".story-row"));
+  const drawn = [];
+  const center = (row) => {
+    const node = row.querySelector(".story-node");
+    return { x: row.offsetLeft + node.offsetLeft + node.offsetWidth / 2, y: row.offsetTop + node.offsetTop + node.offsetHeight / 2 };
+  };
+  const build = () => {
+    const width = rows.offsetWidth;
+    const height = rows.offsetHeight;
+    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    svg.textContent = "";
+    const points = items.map(center);
+    const legs = [`M${points[0].x} 0L${points[0].x} ${points[0].y}`];
+    for (let i = 0; i < points.length - 1; i += 1) {
+      const a = points[i];
+      const b = points[i + 1];
+      const exit = items[i].offsetTop + items[i].offsetHeight + 14;
+      const entry = items[i + 1].offsetTop - 14;
+      const mid = (exit + entry) / 2;
+      legs.push(entry > exit
+        ? `M${a.x} ${a.y}L${a.x} ${exit}C${a.x} ${mid} ${b.x} ${mid} ${b.x} ${entry}L${b.x} ${b.y}`
+        : `M${a.x} ${a.y}L${b.x} ${b.y}`);
+    }
+    const last = points[points.length - 1];
+    legs.push(`M${last.x} ${last.y}L${last.x} ${height}`);
+    const base = document.createElementNS(NS, "path");
+    base.setAttribute("class", "thread-base");
+    base.setAttribute("d", legs.join(""));
+    svg.appendChild(base);
+    legs.forEach((d, index) => {
+      const seg = document.createElementNS(NS, "path");
+      seg.setAttribute("class", "thread-seg");
+      seg.setAttribute("pathLength", "1");
+      seg.setAttribute("d", d);
+      if (drawn[index]) {
+        seg.style.transition = "none";
+        seg.classList.add("drawn");
+      }
+      svg.appendChild(seg);
+    });
+  };
+  const draw = (index, delay) => {
+    if (drawn[index]) return;
+    drawn[index] = true;
+    const seg = svg.querySelectorAll(".thread-seg")[index];
+    if (!seg) return;
+    seg.style.transitionDelay = `${delay || 0}ms`;
+    seg.classList.add("drawn");
+  };
+  build();
+  if (reduceMotion || !("IntersectionObserver" in window)) {
+    for (let i = 0; i <= items.length; i += 1) drawn[i] = true;
+    build();
+  } else {
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (!entry.isIntersecting) return;
+        const index = items.indexOf(entry.target);
+        draw(index, 0);
+        if (index === items.length - 1) draw(items.length, 900);
+        io.unobserve(entry.target);
+      });
+    }, { threshold: 0.3 });
+    items.forEach((row) => io.observe(row));
+  }
+  if ("ResizeObserver" in window) {
+    let frame = 0;
+    new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(build);
+    }).observe(rows);
+  }
+}
+
+// Marks the nav link of the section in view.
+function initScrollSpy() {
+  const links = Array.from(document.querySelectorAll('.nav-main a[href^="#"]'));
+  if (!links.length || !("IntersectionObserver" in window)) return;
+  const set = (id) => links.forEach((link) => {
+    if (link.getAttribute("href") === `#${id}`) link.setAttribute("aria-current", "true");
+    else link.removeAttribute("aria-current");
+  });
+  const io = new IntersectionObserver((entries) => {
+    entries.forEach((entry) => { if (entry.isIntersecting) set(entry.target.id); });
+  }, { rootMargin: "-45% 0px -50% 0px" });
+  document.querySelectorAll("main > section[id]").forEach((section) => io.observe(section));
+}
 
 function parseFlightCsv(text) {
   const lines = text.trim().split(/\r?\n/);
@@ -117,8 +342,25 @@ function formatClock(seconds) {
   return `${String(Math.floor(whole / 60)).padStart(2, "0")}:${String(whole % 60).padStart(2, "0")}`;
 }
 
-async function initReplay(section) {
+// The replay (CSV fetch included) only starts when the section nears the viewport.
+function lazyReplay(section, reduceMotion) {
+  if (!("IntersectionObserver" in window)) {
+    initReplay(section, reduceMotion);
+    return;
+  }
+  const io = new IntersectionObserver((entries) => {
+    if (!entries.some((entry) => entry.isIntersecting)) return;
+    io.disconnect();
+    initReplay(section, reduceMotion);
+  }, { rootMargin: "600px 0px" });
+  io.observe(section);
+}
+
+async function initReplay(section, reduceMotion) {
   const isEs = section.dataset.lang === "es";
+  const T = isEs
+    ? { take: "Despegue", land: "Aterrizaje", of: "de", playing: "Reproduciendo la repetición", paused: "Repetición en pausa", ended: "Repetición terminada" }
+    : { take: "Take-off", land: "Landing", of: "of", playing: "Replay playing", paused: "Replay paused", ended: "Replay finished" };
   const consoleEl = section.querySelector(".console");
   let rows;
   try {
@@ -126,11 +368,12 @@ async function initReplay(section) {
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     rows = parseFlightCsv(await response.text());
   } catch {
-    section.classList.add("replay-error");
-    consoleEl?.setAttribute(
-      "data-error",
-      isEs ? "No se han podido cargar los datos del vuelo de ejemplo." : "The sample flight data could not be loaded.",
-    );
+    section.querySelector(".console-grid").hidden = true;
+    const message = document.createElement("p");
+    message.className = "console-msg mono";
+    message.setAttribute("role", "alert");
+    message.textContent = isEs ? "No se han podido cargar los datos del vuelo de ejemplo." : "The sample flight data could not be loaded.";
+    consoleEl.append(message);
     return;
   }
   if (!rows || rows.length < 2) return;
@@ -138,12 +381,14 @@ async function initReplay(section) {
   const duration = rows[rows.length - 1].ts - rows[0].ts || rows.length - 1;
   const times = rows.map((row) => row.ts - rows[0].ts);
   const $ = (selector) => section.querySelector(selector);
+  const NS = "http://www.w3.org/2000/svg";
 
   const range = $("#replay-range");
   const playBtn = $("#replay-play");
   const clock = $("#map-clock");
   const timeLabel = $("#replay-time");
   const coords = $("#map-coords");
+  const status = $("#replay-status");
   const out = {
     alt: $("#val-alt"),
     speed: $("#val-speed"),
@@ -184,12 +429,52 @@ async function initReplay(section) {
   basePath.setAttribute("d", routePath);
   donePath.setAttribute("d", routePath);
   const totalLength = donePath.getTotalLength();
+  // Distance flown up to each sample: speed is not constant, so time alone would let the line run ahead of the marker.
+  const flown = [0];
+  for (let i = 1; i < points.length; i += 1) flown.push(flown[i - 1] + Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y));
   donePath.style.strokeDasharray = `${totalLength}`;
   donePath.style.strokeDashoffset = "0";
-  startDot.setAttribute("cx", points[0].x.toFixed(1));
-  startDot.setAttribute("cy", points[0].y.toFixed(1));
-  endDot.setAttribute("cx", points[points.length - 1].x.toFixed(1));
-  endDot.setAttribute("cy", points[points.length - 1].y.toFixed(1));
+  const first = points[0];
+  const lastPoint = points[points.length - 1];
+  startDot.setAttribute("cx", first.x.toFixed(1));
+  startDot.setAttribute("cy", first.y.toFixed(1));
+  endDot.setAttribute("cx", lastPoint.x.toFixed(1));
+  endDot.setAttribute("cy", lastPoint.y.toFixed(1));
+
+  // Take-off and landing labels on the map. SVG text is scaled back so it stays about 11.5 px on screen.
+  const svg = $("#replay-map");
+  const labelGroup = startDot.parentNode;
+  const makeLabel = (text) => {
+    const el = document.createElementNS(NS, "text");
+    el.setAttribute("class", "route-label");
+    el.textContent = text;
+    labelGroup.appendChild(el);
+    return el;
+  };
+  const startLabel = makeLabel(T.take);
+  const endLabel = makeLabel(T.land);
+  const placeLabels = () => {
+    const box = svg.getBoundingClientRect();
+    const k = Math.min(box.width / width, box.height / height) || 1;
+    const size = 11.5 / k;
+    const gap = 10 / k;
+    const apart = lastPoint.x - first.x;
+    // Opposite sides, so two nearby points never overlap: the one further left reads to the left.
+    const startLeft = apart >= 0;
+    [[startLabel, first, startLeft], [endLabel, lastPoint, !startLeft]].forEach(([el, p, left]) => {
+      el.setAttribute("font-size", size.toFixed(2));
+      el.setAttribute("stroke-width", (3 / k).toFixed(2));
+      el.setAttribute("y", (p.y + size * 0.34).toFixed(1));
+      const wide = el.getComputedTextLength();
+      let toLeft = left;
+      if (toLeft && p.x - gap - wide < 2) toLeft = false;
+      else if (!toLeft && p.x + gap + wide > width - 2) toLeft = true;
+      el.setAttribute("text-anchor", toLeft ? "end" : "start");
+      el.setAttribute("x", (toLeft ? p.x - gap : p.x + gap).toFixed(1));
+    });
+  };
+  placeLabels();
+  if ("ResizeObserver" in window) new ResizeObserver(placeLabels).observe(svg);
 
   // Build the three charts from the same samples.
   const chartViews = [
@@ -247,6 +532,17 @@ async function initReplay(section) {
     };
   };
 
+  // The shortcuts are in the HTML; here they get their mark on the scrubber.
+  const ticksEl = $("#replay-ticks");
+  const chips = Array.from(section.querySelectorAll(".ev-chip"), (chip) => {
+    const at = Number(chip.dataset.at);
+    const tick = document.createElement("span");
+    tick.className = "scrub-tick";
+    tick.style.left = `calc(8px + (100% - 16px) * ${(at / duration).toFixed(4)})`;
+    ticksEl.appendChild(tick);
+    return { chip, at };
+  });
+
   const render = (time) => {
     const t = Math.min(duration, Math.max(0, time));
     const s = sampleAt(t);
@@ -270,7 +566,7 @@ async function initReplay(section) {
     const px = points[i0].x + (points[i1].x - points[i0].x) * frac;
     const py = points[i0].y + (points[i1].y - points[i0].y) * frac;
     marker.setAttribute("transform", `translate(${px.toFixed(1)} ${py.toFixed(1)})`);
-    donePath.style.strokeDashoffset = String(totalLength * (1 - t / duration));
+    donePath.style.strokeDashoffset = String(totalLength * (1 - (flown[i0] + (flown[i1] - flown[i0]) * frac) / (flown[last] || 1)));
 
     charts.forEach(({ cursor, valueEl, cfg }) => {
       const cx = chartX(t);
@@ -279,37 +575,38 @@ async function initReplay(section) {
       valueEl.textContent = cfg.format(s[cfg.key]);
     });
 
+    let near = 0;
+    chips.forEach((item, index) => { if (Math.abs(item.at - t) < Math.abs(chips[near].at - t)) near = index; });
+    chips.forEach((item, index) => {
+      if (index === near && Math.abs(item.at - t) < 1) item.chip.setAttribute("aria-current", "true");
+      else item.chip.removeAttribute("aria-current");
+    });
+
     range.value = String(Math.round(t));
     range.style.setProperty("--progress", `${((t / duration) * 100).toFixed(2)}%`);
-    range.setAttribute("aria-valuetext", clockText);
+    range.setAttribute("aria-valuetext", `${clockText} ${T.of} ${formatClock(duration)}`);
   };
 
   let current = Math.min(194, duration);
   let playing = false;
   let rafId = 0;
   let lastFrame = 0;
+  let interacted = false;
   const playbackRate = 15;
 
-  const syncPlayButton = () => {
-    playBtn.setAttribute("aria-pressed", playing ? "true" : "false");
-    playBtn.setAttribute(
-      "aria-label",
-      playing
-        ? isEs
-          ? "Pausar repetición"
-          : "Pause replay"
-        : isEs
-          ? "Reproducir repetición"
-          : "Play replay",
-    );
+  // Only play, pause and the end are announced (a polite status line); the button keeps one stable label plus aria-pressed.
+  const announce = (message) => {
+    if (!status) return;
+    status.textContent = "";
+    setTimeout(() => { status.textContent = message; }, 60);
   };
-
-  const stop = () => {
+  const stop = (message) => {
+    const was = playing;
     playing = false;
     cancelAnimationFrame(rafId);
-    syncPlayButton();
+    playBtn.setAttribute("aria-pressed", "false");
+    if (was && message) announce(message);
   };
-
   const tick = (now) => {
     if (!playing) return;
     const dt = Math.min((now - lastFrame) / 1000, 0.1);
@@ -317,29 +614,43 @@ async function initReplay(section) {
     current = Math.min(duration, current + dt * playbackRate);
     render(current);
     if (current >= duration) {
-      stop();
+      stop(interacted && T.ended); // the autoplay ends in silence
       return;
     }
     rafId = requestAnimationFrame(tick);
   };
-
-  playBtn.addEventListener("click", () => {
-    if (playing) {
-      stop();
-      return;
-    }
+  const play = (message) => {
     if (current >= duration - 0.05) current = 0;
     playing = true;
-    syncPlayButton();
+    playBtn.setAttribute("aria-pressed", "true");
+    if (message) announce(message);
     lastFrame = performance.now();
     rafId = requestAnimationFrame(tick);
+  };
+  // Any real interaction ends the autoplay for good.
+  const touched = () => { interacted = true; };
+
+  playBtn.addEventListener("click", () => {
+    touched();
+    if (playing) stop(T.paused);
+    else play(T.playing);
   });
 
   range.max = String(duration);
   range.addEventListener("input", () => {
-    stop();
+    touched();
+    stop(T.paused);
     current = Number(range.value);
     render(current);
+  });
+
+  chips.forEach(({ chip, at }) => {
+    chip.addEventListener("click", () => {
+      touched();
+      stop(T.paused);
+      current = at;
+      render(current);
+    });
   });
 
   charts.forEach((chart) => {
@@ -351,7 +662,8 @@ async function initReplay(section) {
     };
     chart.figure.addEventListener("pointerdown", (event) => {
       event.preventDefault();
-      stop();
+      touched();
+      stop(T.paused);
       chart.figure.setPointerCapture?.(event.pointerId);
       seek(event);
     });
@@ -363,6 +675,21 @@ async function initReplay(section) {
     });
   });
 
-  syncPlayButton();
   render(current);
+
+  // It stops when it leaves the screen. The first time it is mostly on screen it plays once from 00:00 (never with reduced motion, never after the visitor touched it).
+  if ("IntersectionObserver" in window) {
+    let autoplay = !reduceMotion;
+    new IntersectionObserver((entries) => {
+      const entry = entries[entries.length - 1];
+      const shown = entry.intersectionRect.height;
+      if (!entry.isIntersecting) stop();
+      if (!autoplay || !entry.isIntersecting || shown < Math.min(entry.boundingClientRect.height * 0.6, window.innerHeight * 0.7)) return;
+      autoplay = false;
+      if (interacted || playing) return;
+      current = 0;
+      render(0);
+      play();
+    }, { threshold: [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1] }).observe(consoleEl);
+  }
 }

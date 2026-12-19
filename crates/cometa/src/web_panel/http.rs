@@ -405,7 +405,9 @@ fn missions(stream: &mut TcpStream, req: &Request) -> std::io::Result<()> {
             continue;
         }
         if !q.is_empty() {
-            let hay = format!("{} {} {}", m.id, m.title(), m.source).to_lowercase();
+            // The date too: a flight that comes from a CSV is titled after its file.
+            let date = crate::mission::display(first);
+            let hay = format!("{} {} {date} {}", m.id, m.title(), m.source).to_lowercase();
             if !hay.contains(&q) {
                 continue;
             }
