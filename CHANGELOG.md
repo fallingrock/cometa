@@ -1,6 +1,22 @@
 # Changelog
 
-Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.11.0.
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.11.1.
+
+## [1.11.1] — 2026-12-19
+
+### RF-DETR Medium loads on DirectML
+
+[Windows x64 installer](https://github.com/josete734/cometa/releases/download/v1.11.1/Cometa-Setup-x64.exe) · [Windows portable ZIP](https://github.com/josete734/cometa/releases/download/v1.11.1/Cometa-Windows-x64.zip) · [Mac · Apple Silicon](https://github.com/josete734/cometa/releases/download/v1.11.1/Cometa-macOS-arm64.zip)
+
+- **New RF-DETR Medium export.** The Model store's RF-DETR Medium (DroneMegaDetector v1.1, MIT) has been re-exported with `rfdetr` 1.13.2 at 640 pixels, ONNX opset 17 and the same `[1,300,6]` output and class order. The previous export failed DirectML graph initialization on Windows and fell back to CPU; the new graph loads on DirectML. Measured on a Legion Go (Ryzen Z1 Extreme, Radeon 780M, ONNX Runtime 1.24.4, 30 runs), it takes about 145 ms per 640×640 image (p95 146 ms, ~6.9 fps) instead of the 592 ms (~1.7 fps) two-thread CPU fallback. Detections on the test image match the previous export. Integer division and modulo in the in-graph decoding were replaced with lookup tables so DirectML does not move an int64 Mod node to the CPU.
+- **Model pack `models-2026.12.2`.** The store downloads the new conversion from the new model pack; MegaDetector V6 MIT is unchanged and the older `models-2026.12.1` pack stays published for earlier app versions. The published files, hashes and rebuild recipe are updated, and the export script reproduces the new graph.
+
+### RF-DETR Medium carga en DirectML
+
+**Windows 10/11 x64** · [Descargar instalador](https://github.com/josete734/cometa/releases/download/v1.11.1/Cometa-Setup-x64.exe) · [ZIP portátil](https://github.com/josete734/cometa/releases/download/v1.11.1/Cometa-Windows-x64.zip) · **Mac con Apple Silicon** · [Descargar Cometa](https://github.com/josete734/cometa/releases/download/v1.11.1/Cometa-macOS-arm64.zip)
+
+- **Nueva exportación de RF-DETR Medium.** El RF-DETR Medium de la Tienda de modelos (DroneMegaDetector v1.1, MIT) se ha reexportado con `rfdetr` 1.13.2 a 640 píxeles, opset 17 de ONNX y la misma salida `[1,300,6]` y orden de clases. La exportación anterior fallaba al inicializar DirectML en Windows y caía a CPU; el grafo nuevo carga en DirectML. Medido en una Legion Go (Ryzen Z1 Extreme, Radeon 780M, ONNX Runtime 1.24.4, 30 pasadas), tarda unos 145 ms por imagen de 640×640 (p95 146 ms, ~6,9 fps) frente a los 592 ms (~1,7 fps) del respaldo de CPU con dos hilos. Las detecciones en la imagen de prueba coinciden con la exportación anterior. La división y el módulo enteros del decodificado dentro del grafo se sustituyeron por tablas de consulta para que DirectML no mueva un nodo Mod int64 a la CPU.
+- **Paquete de modelos `models-2026.12.2`.** La tienda descarga la conversión nueva desde el paquete nuevo; MegaDetector V6 MIT no cambia y el paquete anterior `models-2026.12.1` sigue publicado para versiones antiguas de la app. Se actualizan los archivos publicados, los hashes y la receta de reconstrucción, y el script de exportación reproduce el grafo nuevo.
 
 ## [1.11.0] — 2026-12-19
 

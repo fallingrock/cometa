@@ -23,7 +23,7 @@ const MAX_BYTES: u64 = 512_000_000;
 const INVALID: &str = "El repositorio no publica un ONNX verificable";
 const MISMATCH: &str = "El archivo no coincide con el publicado. Descarga descartada.";
 const BIRDS: &str = "lakhaniabhi/convnext-tiny-european-birds";
-const MODELS_TAG: &str = "models-2026.12.1";
+const MODELS_TAG: &str = "models-2026.12.2";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Weight {
     pub id: &'static str,
@@ -83,7 +83,7 @@ impl Weight {
             ),
             ("rfdetr-medium", "medium") => (
                 MODELS_TAG,
-                "4b6d42ad326636e00bfb85ac179258d93845c38e722580bdbf81771fdfffb27a",
+                "3e4d7515c6765606dfaab7e7fd06f4070e40b54cede77c14b567b06479fe4df2",
             ),
             ("bird-photo", "fp32") => (
                 "7f9423b886b6c68dcb148388e42658aa3609fa88",
@@ -226,7 +226,7 @@ const WEIGHTS: &[Weight] = &[
         name: "RF-DETR Medium",
         repo: "ConservationDronesAI/DroneMegaDetector",
         file: "rfdetr-medium.onnx",
-        bytes: 131_947_886,
+        bytes: 123_117_408,
         detr: false,
     },
     Weight {

@@ -1,6 +1,6 @@
 # Registro de modelos
 
-**Cometa 1.11.0** ofrece **12 fichas** en **F2 → Tienda de modelos**. Hay 11 familias con descarga y un total de **21 variantes**. BAMBI requiere una importación local. La detección comienza apagada. Para elegir una variante y probarla, consulta la [guía de Visión](vision.md).
+**Cometa 1.11.1** ofrece **12 fichas** en **F2 → Tienda de modelos**. Hay 11 familias con descarga y un total de **21 variantes**. BAMBI requiere una importación local. La detección comienza apagada. Para elegir una variante y probarla, consulta la [guía de Visión](vision.md).
 
 ## Catálogo y procedencia
 
@@ -11,7 +11,7 @@ La [lista de descargas](../crates/core/src/detect/library/weights.rs) define las
 | Procedencia | Familias | Variantes descargables | Cómo se elige el archivo |
 |---|---:|---:|---|
 | Hugging Face | 9 | 19 | Al pulsar **Descargar** o **Buscar actualización**, se consulta la revisión actual del repositorio y se fija esa revisión para la transferencia. |
-| [Paquete de Cometa en GitHub](https://github.com/josete734/cometa/releases/tag/models-2026.12.1) | 2 | 2 | El ejecutable fija la versión, el tamaño y el SHA-256 de cada conversión ONNX. |
+| [Paquete de Cometa en GitHub](https://github.com/josete734/cometa/releases/tag/models-2026.12.2) | 2 | 2 | El ejecutable fija la versión, el tamaño y el SHA-256 de cada conversión ONNX. |
 | **ONNX local** | 1 | 0 | BAMBI solo acepta el archivo térmico de referencia mediante **Importar ONNX**. |
 
 ### Vídeo y foto
@@ -57,14 +57,14 @@ En **Vigilancia**, Cometa conserva las clases COCO de persona (0), vehículo (1�
 
 ### Conversiones de Cometa en GitHub
 
-MegaDetector V6 MIT y RF-DETR Medium se descargan individualmente desde `models-2026.12.1`. El enlace de procedencia en la ficha identifica al autor del modelo. La descarga entrega una conversión ONNX de Cometa, de modo que no hace falta instalar Python ni cargar archivos `.ckpt` o `.pth`.
+MegaDetector V6 MIT y RF-DETR Medium se descargan individualmente desde `models-2026.12.2`. El enlace de procedencia en la ficha identifica al autor del modelo. La descarga entrega una conversión ONNX de Cometa, de modo que no hace falta instalar Python ni cargar archivos `.ckpt` o `.pth`.
 
-| Archivo publicado | Bytes | SHA-256 fijado desde la 1.5.0 |
+| Archivo publicado | Bytes | SHA-256 fijado en el ejecutable |
 |---|---:|---|
 | `megadetector-mit.onnx` | 29 205 894 | `9ae7cbc6e9ee8f39cbb1b3427ffa375afd1e6b15fae49f7c327f04f02620aa7a` |
-| `rfdetr-medium.onnx` | 131 947 886 | `4b6d42ad326636e00bfb85ac179258d93845c38e722580bdbf81771fdfffb27a` |
+| `rfdetr-medium.onnx` | 123 117 408 | `3e4d7515c6765606dfaab7e7fd06f4070e40b54cede77c14b567b06479fe4df2` |
 
-Las dos conversiones reciben un tensor `float32` de forma `[1, 3, 640, 640]` en el intervalo 0–1 y devuelven `[1, 300, 6]` con las dos esquinas de cada caja en píxeles, confianza y clase. MegaDetector mantiene las proporciones, rellena los márgenes con 114 y aplica supresión de solapamientos por clase. RF-DETR estira la imagen a 640 × 640 e incluye la normalización ImageNet dentro del grafo. **El primer índice de MegaDetector es animal y el de RF-DETR es persona**. Consulta la [receta de exportación](model-exports.md) y los [avisos de los modelos](model-notices.txt).
+Las dos conversiones reciben un tensor `float32` de forma `[1, 3, 640, 640]` en el intervalo 0–1 y devuelven `[1, 300, 6]` con las dos esquinas de cada caja en píxeles, confianza y clase. MegaDetector mantiene las proporciones, rellena los márgenes con 114 y aplica supresión de solapamientos por clase. RF-DETR estira la imagen a 640 × 640 e incluye la normalización ImageNet dentro del grafo. **El primer índice de MegaDetector es animal y el de RF-DETR es persona**. RF-DETR Medium usa `rfdetr` 1.13.2 (opset 17) desde `models-2026.12.2`; la exportación anterior con `rfdetr` 1.9.4 no cargaba en DirectML. Consulta la [receta de exportación](model-exports.md) y los [avisos de los modelos](model-notices.txt).
 
 ### Importaciones y compatibilidad con versiones anteriores
 
