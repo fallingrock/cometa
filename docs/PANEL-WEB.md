@@ -73,7 +73,7 @@ La interfaz local y la nube comparten un mismo tema **Cometa OS**: fondo negro p
 - **Animaciones.** Entrada de vista escalonada, dibujo de la ruta, pulso de cabina en vivo, apertura de modales y hoja inferior, y aviso de toasts. Todo con `prefers-reduced-motion` y hover limitado a punteros finos.
 - **Fuente de titulares.** `crates/cometa/assets/fonts/BigShouldersDisplay.woff2` se embebe en la app local (`/fonts/BigShouldersDisplay.woff2`) y `cloud/app/scripts/assets.mjs` la copia al Worker de la nube. La CSP no cambia: no hay scripts, estilos ni fuentes externas.
 
-## Límites de la 1.11.1
+## Límites de la 1.12.0
 
 - El panel local no tiene nube ni cuentas: no sincroniza entre equipos ni sale de la red local o la tailnet de Tailscale. Para ver los vuelos desde cualquier navegador con tu cuenta usa **Cometapp Cloud** (opcional; [guía](COMETAPP-CLOUD.md)).
 - Sin HTTPS propio en **Red local**: el tráfico va en claro dentro de la red de confianza. Para redes ajenas usa **Tailscale** o limita el alcance a **Solo este equipo**.

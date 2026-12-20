@@ -1,6 +1,26 @@
 # Changelog
 
-Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.11.1.
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.12.0.
+
+## [1.12.0] — 2026-12-20
+
+### Flight tools, smoke alerts and cloud sync
+
+[Windows x64 installer](https://github.com/josete734/cometa/releases/download/v1.12.0/Cometa-Setup-x64.exe) · [Windows portable ZIP](https://github.com/josete734/cometa/releases/download/v1.12.0/Cometa-Windows-x64.zip) · [Mac · Apple Silicon](https://github.com/josete734/cometa/releases/download/v1.12.0/Cometa-macOS-arm64.zip)
+
+- **Vision.** A question mark flags unconfirmed smoke. A plus sign marks a persistent track. Overlapping boxes on a single plume now share a vote. On the bundled clip, false smoke alerts across three separate model runs fell from seven to zero on a Legion Go and from six to zero on a Mac. The same clip was used to tune the filter. Review the image before acting on an alert.
+- **Flying and planning.** Updated flight controls, simulator lessons, map tools and mission editing. History can match several search terms and filter flights by their contents.
+- **Model store.** Installed weights from the previous pack remain recognizable. The store identifies changed exports and offers an update.
+- **Optional cloud panel.** Pause and resume file uploads, compare more flights, and check each device’s last completed sync. An empty folder on one device preserves the flights uploaded by others.
+
+### Vuelo, avisos de humo y sincronización
+
+**Windows 10/11 x64** · [Descargar instalador](https://github.com/josete734/cometa/releases/download/v1.12.0/Cometa-Setup-x64.exe) · [ZIP portátil](https://github.com/josete734/cometa/releases/download/v1.12.0/Cometa-Windows-x64.zip) · **Mac con Apple Silicon** · [Descargar Cometa](https://github.com/josete734/cometa/releases/download/v1.12.0/Cometa-macOS-arm64.zip)
+
+- **Visión.** Una interrogación indica humo sin confirmar y el signo más identifica una pista persistente. Las cajas solapadas sobre una misma columna comparten voto. En el vídeo incluido, los falsos avisos de humo de tres modelos probados por separado bajaron de siete a cero en la Legion Go y de seis a cero en el Mac. Se usó el mismo vídeo para ajustar el filtro. Revisa la imagen antes de actuar.
+- **Vuelo y planificación.** Mejoras en los controles de vuelo, las lecciones del simulador, los mapas y la edición de misiones. El historial permite combinar términos de búsqueda y filtrar los vuelos por contenido.
+- **Tienda de modelos.** Reconoce los pesos instalados del paquete anterior e indica qué modelos tienen una nueva versión disponible.
+- **Panel opcional en la nube.** Permite pausar y reanudar las subidas, comparar más vuelos y consultar la última sincronización de cada dispositivo. Una carpeta vacía conserva los vuelos que aportaron los demás equipos.
 
 ## [1.11.1] — 2026-12-19
 
