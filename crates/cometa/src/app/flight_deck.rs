@@ -511,7 +511,8 @@ impl CometaApp {
         let fg = match battery_state(soc) {
             _ if stale => AMB,
             "ok" => GRN,
-            "warn" | "crit" => RED,
+            "crit" => RED,
+            "warn" => AMB,
             _ => DIM,
         };
         let p = ui.painter_at(r);

@@ -2652,35 +2652,40 @@ impl CometaApp {
         self.controller.gamepad.rumble(1.0, 320);
     }
 
-    pub fn go_home(&mut self) {
+    // Use one availability check for the touch target and for keyboard / controller input.
+    fn return_block(&self) -> Option<(&'static str, &'static str)> {
         if self.is_mavlink() && !self.controller.link_capabilities.rth {
-            self.controller
-                .log
-                .info("[ui] rth_kept reason=autopilot_blocked capability=rth");
-            self.toast("El piloto automático real sigue bloqueado.", Tone::Warn);
-            return;
-        }
-        if self.dry || self.snapshot.dry {
-            self.toast(
+            Some((
+                "piloto bloqueado",
+                "El piloto automático real sigue bloqueado.",
+            ))
+        } else if self.dry || self.snapshot.dry {
+            Some((
+                "Bloqueado",
                 "SEGURO activo: tócalo para armar y vuelve a pulsar RTH",
-                Tone::Warn,
-            );
-            return;
-        }
-        // Sin enlace no hay a quién mandar el RTH: antes se abría la
-        // confirmación y el OK no hacía absolutamente nada.
-        if !self.link_up() {
-            self.toast("Sin enlace con el dron: no puedo ordenar RTH", Tone::Warn);
-            return;
-        }
-        let home = self.snapshot.home.map(|h| h.homepoint_set).unwrap_or(false);
-        if !home {
+            ))
+        } else if !self.link_up() {
+            Some(("Sin enlace", "Sin enlace con el dron: no puedo ordenar RTH"))
+        } else if !self.snapshot.home.is_some_and(|h| h.homepoint_set) {
             let why = if self.settings.allow_no_gps_flight {
                 "RTH no disponible: vuelo sin GPS, no hay home point al que volver"
             } else {
                 "RTH no disponible: el dron no tiene home point (necesita GPS)"
             };
-            self.toast(why, Tone::Warn);
+            Some(("Sin retorno", why))
+        } else {
+            None
+        }
+    }
+
+    pub fn go_home(&mut self) {
+        if let Some((_, reason)) = self.return_block() {
+            if self.is_mavlink() && !self.controller.link_capabilities.rth {
+                self.controller
+                    .log
+                    .info("[ui] rth_kept reason=autopilot_blocked capability=rth");
+            }
+            self.toast(reason, Tone::Warn);
             return;
         }
         let dist = self
@@ -5938,7 +5943,9 @@ impl CometaApp {
                 &takeoff_sub,
                 if block.is_none() && !keyboard {
                     Kind::Primary
-                } else if no_gps_out || keyboard {
+                } else if no_gps_out {
+                    Kind::Danger
+                } else if keyboard {
                     Kind::Warn
                 } else {
                     Kind::Normal
@@ -5997,24 +6004,25 @@ impl CometaApp {
             }
         }
         ui.add_space(gap);
-        let autopilot_blocked = self.is_mavlink() && !self.controller.link_capabilities.rth;
-        if widgets::touch_icon(
+        let unavailable = self.return_block();
+        let response = widgets::touch_icon(
             ui,
             Vec2::new(w, plan.h_btn),
-            Some("home"),
-            "Volver a casa",
-            if autopilot_blocked {
-                "piloto bloqueado"
+            Some(if unavailable.is_some() {
+                "lock"
             } else {
-                ""
-            },
+                "home"
+            }),
+            "Volver a casa",
+            unavailable.map_or("", |(label, _)| label),
             Kind::Normal,
             FONT_BODY,
             0.0,
-            true,
-        )
-        .clicked()
-        {
+            unavailable.is_none(),
+        );
+        if let Some((_, reason)) = unavailable {
+            response.on_hover_text(crate::i18n::text(reason));
+        } else if response.clicked() {
             self.go_home();
         }
         ui.add_space(gap);
@@ -7080,7 +7088,7 @@ impl CometaApp {
 
     /// Zona, viento y estado de vuelo, a la derecha del vídeo. El aviso largo
     /// de ENAIRE no se pinta: cabe en el tooltip.
-    fn paint_situation(&mut self, ui: &mut Ui, video: Rect) {
+    fn paint_situation(&mut self, ui: &mut Ui, video: Rect, reserved_top: f32) {
         let compass = Rect::from_center_size(
             video.center_top() + Vec2::new(0., 40.),
             Vec2::new(crate::grafito::layout::HUD_COMPASS_WIDTH, 48.),
@@ -7091,7 +7099,10 @@ impl CometaApp {
         let rows = 1 + weather.as_ref().map(|_| 2).unwrap_or(0) + usize::from(flying);
         let height = 12. + rows as f32 * 18.;
         let width = 220.0_f32.min((video.width() - 24.).max(148.));
-        let mut origin = Pos2::new(video.right() - 12. - width, video.top() + 12.);
+        let mut origin = Pos2::new(
+            video.right() - 12. - width,
+            (video.top() + 12.).max(reserved_top),
+        );
         let mut chip = Rect::from_min_size(origin, Vec2::new(width, height));
         if chip.intersects(compass) {
             origin.y = compass.bottom() + 8.;
@@ -7247,9 +7258,10 @@ impl CometaApp {
             flight_data: !self.clip_hides_instruments() && self.pip.instruments_on_main(),
             k: hud::hud_k(rect),
         };
+        let mut reserved_top = vrect.top();
         if !self.menu_open {
             if self.immersive && self.video_live {
-                hud::essential(
+                reserved_top = hud::essential(
                     &ui.painter_at(vrect),
                     vrect,
                     &hud_info,
@@ -7265,7 +7277,7 @@ impl CometaApp {
             }
         }
         if self.video_live && !self.menu_open && self.confirm.is_none() {
-            self.paint_situation(ui, vrect);
+            self.paint_situation(ui, vrect, reserved_top);
         }
         self.paint_pip(ui, vrect);
         if let Some(t) = self.demo_toast.take() {
@@ -7457,14 +7469,18 @@ impl CometaApp {
             Some((format!("{} · F3", crate::i18n::t(label)), level))
         });
         if let Some((text, tone)) = notice {
-            let mut zone = content;
-            if !wide && !overlay {
-                zone.max.y -= CONTROL_H + SPACE_2;
-            }
+            let zone = if overlay { content } else { vrect };
+            let placement = if overlay {
+                hud::NoticePosition::Panel
+            } else if warning.is_empty() {
+                hud::NoticePosition::Flight
+            } else {
+                hud::NoticePosition::Secondary
+            };
             let from_toast = toast_now.as_ref().is_some_and(|(body, _)| body == &text);
             let motion = self.toast_visual(&text, tone, from_toast);
             let band = if (motion - 1.0).abs() < 0.001 {
-                hud::draw_toast(&ui.painter_at(rect), zone, &text, tone)
+                hud::draw_toast(&ui.painter_at(rect), zone, &text, tone, placement)
             } else {
                 let mut band = zone;
                 ui.set_opacity(motion);
@@ -7474,7 +7490,7 @@ impl CometaApp {
                         theme::MOTION_SHIFT * (1.0 - motion),
                     )),
                     |ui| {
-                        band = hud::draw_toast(&ui.painter_at(zone), zone, &text, tone);
+                        band = hud::draw_toast(&ui.painter_at(zone), zone, &text, tone, placement);
                     },
                 );
                 ui.set_opacity(1.0);
@@ -10655,6 +10671,28 @@ pub(crate) mod interaction {
             );
             let _ = std::fs::remove_dir_all(dir);
 
+            let (screen, labels) = paint(
+                &mut |app| {
+                    app.menu_open = true;
+                    app.menu_tab = Tab::Fauna;
+                    app.library.use_empty_store();
+                    app.library
+                        .browse_task(cometa_core::detect::DetectMode::Fire);
+                },
+                &mut |app, ui, rect| menu::show(app, ui, rect),
+            );
+            assert_labels_clear(
+                screen,
+                &labels,
+                &["Incendio", "Fauna", "Bosque", "Descargar", "Cerrar"],
+            );
+            assert_eq!(
+                labels
+                    .iter()
+                    .filter(|(s, _)| s == crate::i18n::t("Descargar"))
+                    .count(),
+                1
+            );
             let (screen, labels) = paint(
                 &mut |app| {
                     app.show_settings(menu::SettingsPage::System);

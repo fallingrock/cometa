@@ -1,8 +1,8 @@
-# Grafito 1.0 en Cometa
+# Grafito 2.0 en Cometa
 
 La aplicación incluye los recursos en el binario. No consulta FigCraft, un navegador o una fuente remota durante el arranque.
 
-* `tokens.json` y `cometa.rs` son los originales de Sistema. El tema convierte sus colores RGBA a los de egui. La geometría usa puntos lógicos.
+* `tokens.json` y `cometa.rs` comparten la paleta de Grafito 2. Mantén sincronizados los valores sRGB y los roles de ambos archivos. El tema convierte sus colores RGBA a los de egui. La geometría usa puntos lógicos.
 * `Cometa.svg`, `Cabina.svg`, `Cabina-compacta.svg`, `Icono.svg` y `Simbolo-pequeno.svg` proceden de Marca. Conservan los trazados, márgenes y proporciones. [El pintor](../../src/brand.rs) utiliza sus PNG transparentes a 3×. El icono está en el directorio de recursos de la aplicación.
 * `Encinar.svg` recoge exclusivamente los trazados y veladuras del relieve en la mesa de Inicio. El PNG se rasteriza a 1,5× para limitar la textura a 1920 píxeles. La palabra, los controles y los textos se componen aparte.
 * `lucide.svg` reúne 25 originales de trazo en orden alfabético. Cada glifo tiene 24 unidades más dos de margen por lado. El atlas a 2,5× permite colorearlos con los roles del tema. Se distribuye con el [aviso de Lucide](Lucide.txt).

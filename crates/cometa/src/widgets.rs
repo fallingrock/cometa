@@ -92,7 +92,7 @@ fn look(kind: Kind, state: State) -> (Color32, Color32, Color32, Color32) {
             } else {
                 G0
             };
-            (fill, if pressed || hover { LINE } else { EDGE }, TXT, MUT)
+            (fill, if pressed || hover { LINE } else { G2 }, MUT, DIM)
         }
         Kind::Selected => {
             let fill = if pressed || hover {
@@ -432,7 +432,11 @@ pub fn checklist(ui: &mut Ui, items: &[(String, crate::format::CheckState)]) {
 pub fn section<R>(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
     let title_localized = crate::i18n::render(title);
     let title = title_localized.as_ref();
-    let title = ui.label(egui::RichText::new(title).font(head(FONT_SUB)).color(TXT));
+    let title = ui.label(
+        egui::RichText::new(title)
+            .font(head(FONT_SUB + 1.))
+            .color(ICE),
+    );
     let x = title.rect.right() + SPACE_3;
     if x < ui.max_rect().right() {
         ui.painter().hline(
@@ -874,11 +878,14 @@ pub fn segmented_sized<T: Copy + PartialEq>(
         ui.spacing_mut().interact_size.y = item_h;
         let width = ui.available_width();
         let gap = ui.spacing().item_spacing.x;
-        let columns = ((width + gap) / (item_w + gap).max(1.)).floor().max(1.) as usize;
+        // Do not wrap the last segment because of fractional point rounding.
+        let columns = ((width + gap + 0.5) / (item_w + gap).max(1.))
+            .floor()
+            .max(1.) as usize;
         let cell = if columns < options.len() {
             ((width + gap) / columns as f32 - gap).floor().max(1.)
         } else {
-            item_w.min(width)
+            item_w.min(width).floor()
         };
         for (label, val) in options {
             let kind = if *val == value {
@@ -1032,6 +1039,13 @@ pub fn icon(painter: &egui::Painter, name: &str, center: Pos2, size: f32, color:
             for x in [8.0, 12.0, 16.0] {
                 painter.circle_filled(p(x, 10.0), 1.0 * k, color);
             }
+        }
+        "back" => {
+            painter.line_segment([p(3., 12.), p(21., 12.)], stroke);
+            painter.add(Shape::line(
+                vec![p(10., 5.), p(3., 12.), p(10., 19.)],
+                stroke,
+            ));
         }
         "clock" => {
             painter.circle_stroke(center, 9.0 * k, stroke);
@@ -1426,7 +1440,7 @@ pub fn pill_button_sized(
     let (fill, line, fg) = match (kind, state) {
         (Kind::Ghost, State::Rest) => (Color32::TRANSPARENT, Color32::TRANSPARENT, MUT),
         (Kind::Normal, State::Rest) => (G4, G2, TXT),
-        (Kind::Selected, State::Rest) => (ACCENT_BG, LINE, TXT),
+        (Kind::Selected, State::Rest) => (ICE_BG, ICE_LINE, ICE),
         _ => {
             let (fill, line, fg, _) = look(kind, state);
             (fill, line, fg)
@@ -1491,7 +1505,7 @@ pub fn selectable_row(
     let bg = if resp.is_pointer_button_down_on() {
         G4
     } else if selected {
-        ACCENT_BG
+        ICE_BG
     } else if active {
         G3
     } else {
@@ -1504,7 +1518,7 @@ pub fn selectable_row(
             rect.left_center() + Vec2::new(1.5, 0.0),
             Vec2::new(3.0, 18.0),
         );
-        p.rect_filled(marker, CornerRadius::same(RADIUS_SM), ACCENT);
+        p.rect_filled(marker, CornerRadius::same(RADIUS_SM), ICE);
     }
     if resp.has_focus() {
         p.rect_stroke(

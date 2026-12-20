@@ -118,6 +118,13 @@ fn nav_button(ui: &mut Ui, symbol: &str, title: &str, key: &str, selected: bool)
             StrokeKind::Inside,
         );
     }
+    if selected {
+        p.rect_filled(
+            Rect::from_center_size(r.left_center() + Vec2::new(1.5, 0.), Vec2::new(3., 22.)),
+            2.,
+            ICE,
+        );
+    }
     if !selected && active {
         p.rect_filled(r, 8, G3);
     }
@@ -362,8 +369,12 @@ pub(crate) fn tabs<T: Copy + PartialEq>(ui: &mut Ui, items: &[(&str, T)], curren
                         )
                     });
                     let p = ui.painter_at(r);
-                    if resp.hovered() {
-                        p.rect_filled(r.shrink(4.), RADIUS, G3);
+                    if selected || resp.hovered() {
+                        p.rect_filled(
+                            r.shrink2(Vec2::new(3., 6.)),
+                            RADIUS,
+                            if selected { ICE_BG } else { G3 },
+                        );
                     }
                     let font = if selected {
                         head(size)
@@ -401,7 +412,7 @@ pub(crate) fn tabs<T: Copy + PartialEq>(ui: &mut Ui, items: &[(&str, T)], curren
                     }
                     let ink = crate::theme::mix(
                         MUT,
-                        TXT,
+                        ICE,
                         crate::theme::motion_bool(
                             ui.ctx(),
                             ui.scope_id().with(("tab-ink", *label)),
@@ -700,7 +711,7 @@ pub(crate) fn heading(ui: &mut Ui, title: &str, subtitle: &str) {
         24.
     };
     ui.vertical(|ui| {
-        ui.spacing_mut().item_spacing.y = 8.;
+        ui.spacing_mut().item_spacing.y = 5.;
         ui.label(egui::RichText::new(t(title)).font(head(size)).color(TXT));
         if !subtitle.is_empty() {
             ui.label(
@@ -715,7 +726,9 @@ pub(crate) fn heading(ui: &mut Ui, title: &str, subtitle: &str) {
 /// A one-point inner stroke and the padding together leave a 442 pt field
 /// inside a standard 490 pt settings panel.
 pub(crate) fn panel<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
-    let inset = if ui.available_width() < 450. {
+    let inset = if ui.clip_rect().height() < 520. {
+        14.
+    } else if ui.available_width() < 450. {
         16.
     } else {
         AUTOPILOT_INSET
@@ -764,12 +777,69 @@ pub(crate) fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
     };
     let p = ui.painter_at(rect);
     p.rect_filled(rect, 0, G0);
-    sidebar(
-        app,
-        ui,
-        &Grid::new(rect, has_tabs(app)),
-        previous != Some(app.menu_tab),
-    );
+    // Give the work surface the full width while browsing the catalogue or
+    // drawing an area. Keep the same tabs, close target and session controls.
+    let focused = rect.width() >= 780.
+        && ((app.menu_tab == Tab::Fauna && app.library.open)
+            || (app.menu_tab == Tab::Replay
+                && app.autopilot.editing_in_missions()
+                && app.can_draw_practice_area()));
+    if focused {
+        let grid = Grid::new(rect, true);
+        let back = Rect::from_min_size(rect.min, Vec2::new(grid.side.width(), grid.tabs.height()));
+        p.rect_filled(back, 0, CHROME);
+        let mut home = region(
+            ui,
+            back.shrink2(Vec2::new(SPACE_3, (back.height() - TOUCH_MIN) / 2.)),
+            "editor_back",
+        );
+        let store = app.menu_tab == Tab::Fauna;
+        if nav_button(
+            &mut home,
+            "back",
+            app.menu_tab.label(),
+            if store { "F2" } else { "F4" },
+            false,
+        )
+        .clicked()
+        {
+            if store {
+                app.library.open = false;
+                app.library.examples_open = false;
+                app.library.detail = None;
+            } else {
+                app.autopilot.set_missions_editor(false);
+            }
+        }
+        let close = Rect::from_min_max(
+            Pos2::new(rect.left(), grid.footer.top()),
+            grid.side.right_bottom(),
+        );
+        p.rect_filled(close, 0, CHROME);
+        p.hline(close.x_range(), close.top() + 0.5, Stroke::new(1., G2));
+        if nav_button(
+            &mut region(
+                ui,
+                close.shrink2(Vec2::new(SPACE_3, (close.height() - TOUCH_MIN) / 2.)),
+                "editor_close",
+            ),
+            "close",
+            "Cerrar",
+            "Esc",
+            false,
+        )
+        .clicked()
+        {
+            app.menu_open = false;
+        }
+    } else {
+        sidebar(
+            app,
+            ui,
+            &Grid::new(rect, has_tabs(app)),
+            previous != Some(app.menu_tab),
+        );
+    }
     if !app.menu_open {
         return;
     }
@@ -777,7 +847,10 @@ pub(crate) fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
         app.autopilot.set_missions_editor(false);
     }
     let tabbed = has_tabs(app);
-    let grid = Grid::new(rect, tabbed);
+    let mut grid = Grid::new(rect, tabbed);
+    if focused {
+        grid.body.min.x = rect.left() + grid.gutter;
+    }
     let mut reset = false;
     if tabbed {
         p.rect_filled(grid.tabs, 0, CHROME);
@@ -959,7 +1032,7 @@ mod tests {
             let (mut app, ctx) = crate::app::interaction::isolated_app();
             crate::theme::install(&ctx);
             let area = Rect::from_min_size(Pos2::ZERO, size);
-            let body = Grid::new(area, true).body;
+            let grid = Grid::new(area, true);
             let draw = |app: &mut CometaApp, events| {
                 let mut out = ctx.run_ui(
                     egui::RawInput {
@@ -989,6 +1062,10 @@ mod tests {
                     .filter(|(s, _)| s == t(label))
                     .collect::<Vec<_>>();
                 assert_eq!(hits.len(), count, "{label} at {size:?}: {labels:?}");
+                let mut body = grid.body;
+                if app.menu_tab == Tab::Fauna && app.library.open {
+                    body.min.x = area.left() + grid.gutter;
+                }
                 for (_, bounds) in &hits {
                     assert!(
                         body.contains_rect(bounds.expand2(Vec2::new(0., 10.))),
@@ -1024,14 +1101,36 @@ mod tests {
             app.menu_tab = Tab::Fauna;
             app.library.use_empty_store();
             app.library.open = true;
-            find(&mut app, "Descargar", 9);
-            let options = find(&mut app, "Ver opciones", 3);
+            let options = find(&mut app, "Ver opciones", 1);
             click(&mut app, options);
             assert!(app.library.detail.is_some());
             let back = find(&mut app, "Volver a la tienda", 1);
             click(&mut app, back);
             assert!(app.library.detail.is_none());
-            find(&mut app, "Ver opciones", 3);
+            find(&mut app, "Ver opciones", 1);
+            let fire = find(&mut app, "Incendio", 1);
+            click(&mut app, fire);
+            find(&mut app, "Descargar", 1);
+            let rows = draw(&mut app, vec![]);
+            for title in ["Fire & Smoke", "YOLO26s · Wildfire", "YOLO11n · FireSmock"] {
+                assert!(rows.iter().any(|(s, _)| s == title), "{title}: {rows:?}");
+            }
+            let thermal = rows
+                .iter()
+                .find(|(s, _)| s == "YOLO26 · Thermal Fire")
+                .unwrap()
+                .1
+                .center();
+            click(&mut app, thermal);
+            let thermal_rows = draw(&mut app, vec![]);
+            assert!(thermal_rows
+                .iter()
+                .any(|(s, _)| s.contains(t("Cámara térmica"))));
+            assert!(!thermal_rows
+                .iter()
+                .any(|(s, _)| s == t("Imagen de ejemplo")));
+            assert!(app.library.detail.is_none());
+            find(&mut app, "Descargar", 1);
         }
     }
 

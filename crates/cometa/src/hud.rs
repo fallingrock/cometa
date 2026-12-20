@@ -156,14 +156,14 @@ pub fn essential(
     layout: &crate::layout::Layout,
     demo: bool,
     external: bool,
-) {
+) -> f32 {
     use crate::layout::*;
     let visible = |i| info.hud_on && layout.enabled(i);
     let at_point = |i, w: f32, h: f32| {
         r.shrink2(Vec2::new(w.min(r.width() * 0.49), h.min(r.height() * 0.49)))
             .clamp(layout.at(i, r))
     };
-    let Some(s) = info.snap else { return };
+    let Some(s) = info.snap else { return r.top() };
     let fly = info.flight_data;
     let k = (r.height() / 740.0).clamp(0.9, 1.65);
     let crsf = s.method == "crsf";
@@ -229,13 +229,14 @@ pub fn essential(
     }
     let rec = info.rec_secs.map(|sec| recording_plate(p, r, sec));
     let right = r.right() - pad;
-    let mut bottom = r.top() + pad;
+    let mut bottom = rec.map_or(r.top() + pad, |plate| plate.bottom() + SPACE_2);
     if let Some(b) = s
         .batt
         .filter(|b| fly && !stale && (visible(BATT) || b.soc <= 30))
     {
         let color = match cometa_core::telemetry::battery_state(Some(b.soc)) {
-            "crit" | "warn" => RED_HI,
+            "crit" => RED_HI,
+            "warn" => AMB,
             _ => mint,
         };
         let edge = rec.map_or(right, |v| v.left() - 8.);
@@ -274,6 +275,7 @@ pub fn essential(
             mono(FONT_CAPTION),
             ICE,
         );
+        bottom += 36. + SPACE_2;
     }
     if let Some(h) = s
         .heading_deg
@@ -364,14 +366,43 @@ pub fn essential(
         footer
     };
     if visible(INFO) && !stale && !crsf && !external && !footer.is_empty() {
-        let font = mono_bold((FONT_SUB * k).clamp(12., 17.));
-        let g = p.layout_no_wrap(footer.join("   ·   "), font, HUD_TXT);
-        let size = g.size() + Vec2::new(28., 24.);
-        let c = at_point(INFO, size.x * 0.5, size.y * 0.5 + 10.);
-        let c = Pos2::new(c.x, c.y.min(r.bottom() - 98.));
-        p.rect_filled(Rect::from_center_size(c, size), 8., HUD_PANEL);
-        p.galley(c - g.size() * 0.5, g, HUD_TXT);
+        // Measure the real glyphs, including translated altitude references.
+        let available = (r.width() - 168.).max(200.);
+        let mut font_size = (FONT_SUB * k + 1.).clamp(14., 18.);
+        let mut gap = 30.;
+        let (items, width) = loop {
+            let items: Vec<_> = footer
+                .iter()
+                .map(|t| p.layout_no_wrap(t.clone(), mono_bold(font_size), HUD_TXT))
+                .collect();
+            let width = items.iter().map(|g| g.size().x).sum::<f32>() + gap * items.len() as f32;
+            if width <= available || font_size <= 12. {
+                break (items, width);
+            }
+            gap -= 4.;
+            font_size -= 1.;
+        };
+        let size = Vec2::new(width, 46.);
+        let mut c = at_point(INFO, size.x * 0.5, size.y * 0.5 + 10.);
+        c.y = c.y.min(r.bottom() - 100.);
+        if layout.at_default(INFO) {
+            c.x =
+                c.x.min(r.right() - 144. - width * 0.5)
+                    .max(r.left() + 12. + width * 0.5);
+        }
+        let strip = Rect::from_center_size(c, size);
+        boxed(p, strip, HUD_PANEL, HUD_LINE);
+        let mut x = strip.left();
+        for (index, item) in items.into_iter().enumerate() {
+            if index > 0 {
+                p.vline(x, c.y - 10. ..=c.y + 10., Stroke::new(1., HUD_LINE));
+            }
+            let size = item.size();
+            p.galley(Pos2::new(x + gap * 0.5, c.y - size.y * 0.5), item, HUD_TXT);
+            x += size.x + gap;
+        }
     }
+    bottom
 }
 
 /// Las marcas grandes avanzan con el valor, la lectura permanece fija.
@@ -589,8 +620,52 @@ pub fn draw(painter: &Painter, rect: Rect, info: &HudInfo) {
     }
 }
 
-/// Los mensajes persistentes se colocan bajo la brújula. Con menú o sin
-/// imagen, su rectángulo se reserva arriba del todo, fuera de los controles.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum NoticePosition {
+    Panel,
+    Flight,
+    Secondary,
+}
+
+// Keep the compass, broadcast button and weather stack out of the notice lane.
+// A second notice must also clear the credit, telemetry strip and fixed controls.
+fn notice_lane(rect: Rect, position: NoticePosition) -> Rect {
+    if position == NoticePosition::Panel {
+        return rect;
+    }
+    let mut lane = rect;
+    if position == NoticePosition::Secondary {
+        lane.max.y -= (rect.height() * 0.33).clamp(128., 185.);
+        lane = lane.shrink2(Vec2::new(110_f32.min(rect.width() * 0.2), 0.));
+    } else {
+        lane.min.y += 72.;
+        if rect.width() >= 610. {
+            lane.min.x += 160.;
+            lane.max.x -= 240.;
+        } else {
+            lane.min.y += 88.;
+        }
+    }
+    lane
+}
+
+fn notice_plate(p: &Painter, r: Rect, text: std::sync::Arc<egui::Galley>, tone: Tone) {
+    let (fill, edge, fg) = tone.colors();
+    boxed(p, r, fill, edge);
+    let is_alert = matches!(tone, Tone::Danger | Tone::Warn);
+    let extra = if is_alert { 28. } else { 0. };
+    let origin = r.center() - (text.size() + Vec2::new(extra, 0.)) * 0.5;
+    if is_alert {
+        p.vline(
+            r.left() + 2.,
+            r.top() + 6. ..=r.bottom() - 6.,
+            Stroke::new(3., fg),
+        );
+        crate::widgets::icon(p, "alert", Pos2::new(origin.x + 10., r.center().y), 19., fg);
+    }
+    p.galley(origin + Vec2::new(extra, 0.), text, fg);
+}
+
 pub fn draw_warning(
     painter: &Painter,
     rect: Rect,
@@ -599,52 +674,59 @@ pub fn draw_warning(
     lost: bool,
     pinned: bool,
 ) -> Rect {
-    let k = hud_k(rect);
-    let (fill, outline, fg) = tone.colors();
+    let lane = if pinned {
+        rect
+    } else if lost {
+        // Preserve the last known coordinates even on a compact display.
+        // On link loss this takes priority over weather, below the stream button.
+        Rect::from_min_max(rect.min + Vec2::new(0., 120.), rect.max)
+    } else {
+        notice_lane(rect, NoticePosition::Flight)
+    };
+    let k = hud_k(rect).clamp(1., 1.4);
     let font = head(if lost { FONT_TITLE } else { FONT_BODY } * k);
     let mut job = egui::text::LayoutJob::simple(
         crate::i18n::text(msg),
         font,
-        fg,
-        (rect.width() - 72.0 * k).max(64.0),
+        tone.fg(),
+        (lane.width() - 72.).max(60.),
     );
-    // Un rechazo también aparece íntegro en el raíl desplazable. La banda
-    // deja sitio a la confirmación aunque el dispositivo envíe un texto largo.
-    job.wrap.max_rows = 3;
+    job.wrap.max_rows = if lost && !pinned { 6 } else { 3 };
     let galley = painter.layout_job(job);
     let width = if lost {
-        rect.width() - 32.0 * k
+        lane.width() - 12.
     } else {
-        galley.size().x + 32.0 * k
+        galley.size().x + 60.
     };
-    let height = (galley.size().y + 16.0 * k).max(if lost { 46.0 } else { 36.0 } * k);
-    let y = if pinned {
-        rect.top() + SPACE_2 + height * 0.5
-    } else {
-        rect.top() + 103.0 * k
-    };
-    let band = Rect::from_center_size(Pos2::new(rect.center().x, y), Vec2::new(width, height));
-    boxed(painter, band, fill, if lost { fg } else { outline });
-    painter.galley(band.center() - galley.size() * 0.5, galley, fg);
+    let size = Vec2::new(width, (galley.size().y + 18.).max(44. * k));
+    let band = Rect::from_center_size(
+        lane.center_top() + Vec2::new(0., SPACE_2 + size.y * 0.5),
+        size,
+    );
+    notice_plate(painter, band, galley, tone);
     band
 }
 
-/// El área devuelta es la misma que se pinta, también si el texto ocupa varias líneas.
-pub fn draw_toast(painter: &Painter, rect: Rect, text: &str, tone: Tone) -> Rect {
-    let k = hud_k(rect);
-    let (fill, outline, fg) = tone.colors();
+pub fn draw_toast(
+    painter: &Painter,
+    rect: Rect,
+    text: &str,
+    tone: Tone,
+    position: NoticePosition,
+) -> Rect {
+    let lane = notice_lane(rect, position);
+    let k = hud_k(rect).clamp(1., 1.35);
     let layout = |text: &str| {
         let mut job = egui::text::LayoutJob::simple(
             crate::i18n::text(text),
-            proportional(FONT_BODY * k),
-            fg,
-            (rect.width() - 80.0 * k).max(120.0),
+            head(FONT_BODY * k),
+            tone.fg(),
+            (lane.width() - 72.).max(60.),
         );
         job.wrap.max_rows = 3;
         painter.layout_job(job)
     };
     let mut galley = layout(text);
-    // A technical tail (paths, ONNX errors) is already in the log: keep the sentence.
     let mut shown = text;
     while galley.elided {
         let Some((head, _)) = shown.rsplit_once(" · ") else {
@@ -653,12 +735,24 @@ pub fn draw_toast(painter: &Painter, rect: Rect, text: &str, tone: Tone) -> Rect
         shown = head;
         galley = layout(&format!("{shown} · Detalle en Registro"));
     }
-    let size = galley.size() + Vec2::new(28.0 * k, 16.0 * k);
-    let center = Pos2::new(rect.center().x, rect.bottom() - size.y * 0.5 - SPACE_2);
-    let r = Rect::from_center_size(center, size);
-    boxed(painter, r, fill, outline);
-    painter.galley(center - galley.size() * 0.5, galley, fg);
-    r
+    let padding = if matches!(tone, Tone::Warn | Tone::Danger) {
+        60.
+    } else {
+        32.
+    };
+    let size = Vec2::new(
+        galley.size().x + padding,
+        (galley.size().y + 18.).max(42. * k),
+    );
+    let margin = size.y * 0.5 + SPACE_2;
+    let y = if position == NoticePosition::Flight {
+        lane.top() + margin
+    } else {
+        lane.bottom() - margin
+    };
+    let band = Rect::from_center_size(Pos2::new(lane.center().x, y), size);
+    notice_plate(painter, band, galley, tone);
+    band
 }
 
 fn draw_heading(painter: &Painter, rect: Rect, heading: f64, _k: f32) {
@@ -799,6 +893,51 @@ mod tests {
     use super::*;
 
     #[test]
+    fn flight_notices_leave_controls_weather_and_telemetry_clear() {
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        for (width, height) in [
+            (696., 456.),
+            (960., 600.),
+            (984., 640.),
+            (1280., 800.),
+            (1920., 1080.),
+        ] {
+            let frame = Rect::from_min_size(Pos2::new(10., 23.), Vec2::new(width, height));
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(frame),
+                    ..Default::default()
+                },
+                |ui| {
+                    let text = "Fuera de la geocerca · Vuelve hacia casa";
+                    let primary = draw_toast(
+                        ui.painter(),
+                        frame,
+                        text,
+                        Tone::Warn,
+                        NoticePosition::Flight,
+                    );
+                    let secondary = draw_toast(
+                        ui.painter(),
+                        frame,
+                        text,
+                        Tone::Info,
+                        NoticePosition::Secondary,
+                    );
+                    assert!(frame.contains_rect(primary) && frame.contains_rect(secondary));
+                    assert!(primary.top() > frame.top() + 64.);
+                    assert!(primary.right() < frame.right() - 232.);
+                    assert!(!primary.intersects(stream_plate(frame)));
+                    assert!(!primary.intersects(secondary));
+                    assert!(secondary.bottom() < frame.bottom() - 124.);
+                },
+            );
+            output.textures_delta.clear();
+        }
+    }
+
+    #[test]
     fn wrapped_alerts_fit_at_minimum_window_size() {
         let ctx = egui::Context::default();
         crate::theme::install(&ctx);
@@ -810,7 +949,13 @@ mod tests {
         let mut output = ctx.run_ui(input, |ui| {
             let message = "Aviso de conexión. ".repeat(80);
             let alert = draw_warning(ui.painter(), frame, &message, Tone::Danger, true, true);
-            let toast = draw_toast(ui.painter(), frame, &message, Tone::Warn);
+            let toast = draw_toast(
+                ui.painter(),
+                frame,
+                &message,
+                Tone::Warn,
+                NoticePosition::Panel,
+            );
             assert!(frame.contains_rect(alert) && frame.contains_rect(toast));
             assert!(alert.bottom() + 240.0 < toast.top());
         });
@@ -872,7 +1017,9 @@ mod tests {
                     screen_rect: Some(frame),
                     ..Default::default()
                 },
-                |ui| essential(&ui.painter_at(frame), frame, &info, &layout, true, false),
+                |ui| {
+                    essential(&ui.painter_at(frame), frame, &info, &layout, true, false);
+                },
             );
             output.textures_delta.clear();
             output

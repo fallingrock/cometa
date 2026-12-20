@@ -54,7 +54,18 @@ pub fn wordmark(ui: &mut Ui, rect: Rect, compact: bool) -> Response {
     }
     let size = Vec2::new(if compact { 132. } else { 148. }, 66.);
     let scale = (rect.width() / size.x).min(rect.height() / size.y).min(1.);
-    let dest = Rect::from_center_size(rect.center(), size * scale);
+    let with_mark = rect.width() >= size.x * scale + 30.;
+    let offset = if with_mark { 15. } else { 0. };
+    let dest = Rect::from_center_size(rect.center() + Vec2::new(offset, 0.), size * scale);
+    if with_mark {
+        small(
+            &p,
+            Rect::from_center_size(
+                dest.left_center() + Vec2::new(1., 0.),
+                Vec2::splat(28. * scale.sqrt()),
+            ),
+        );
+    }
     if compact {
         art!(&p, "Cabina-compacta", dest);
     } else {

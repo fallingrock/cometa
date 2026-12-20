@@ -134,7 +134,7 @@ impl Planner {
         self.load(ui);
         if let Some(area) = self.editing.take() {
             match ui
-                .push_id("area_editor", |ui| self.edit_area(ui, area, source))
+                .push_id("area_editor", |ui| self.edit_area(ui, area, source, false))
                 .inner
             {
                 Edit::Pending(area) => self.editing = Some(area),
@@ -334,7 +334,7 @@ impl Planner {
             return false;
         }
         self.load(ui);
-        match self.edit_area(ui, draft, source) {
+        match self.edit_area(ui, draft, source, true) {
             Edit::Pending(d) => self.in_missions = Some(d),
             Edit::Cancel => {}
             Edit::Apply(area) => {
@@ -347,32 +347,53 @@ impl Planner {
         false
     }
 
-    fn edit_area(&self, ui: &mut Ui, mut draft: Draft, source: Source) -> Edit {
+    fn edit_area(&self, ui: &mut Ui, mut draft: Draft, source: Source, workspace: bool) -> Edit {
         let small = compact(ui);
-        studio::heading(
-            ui,
-            "Zona de búsqueda",
-            if draft.polygon {
-                "Marca de 3 a 8 vértices en orden. Arrástralos para ajustar la zona."
-            } else {
-                "Arrastra el punto blanco o usa los botones. La zona empieza delante del dron virtual."
-            },
-            "Simulación local",
-            Tone::Info,
-        );
+        let full = workspace && ui.available_width() >= 700.;
+        let instructions = if draft.polygon {
+            "Marca de 3 a 8 vértices en orden. Arrástralos para ajustar la zona."
+        } else {
+            "Arrastra el punto blanco o usa los botones. La zona empieza delante del dron virtual."
+        };
+        let start = ui.cursor().top();
+        if !full {
+            studio::heading(
+                ui,
+                "Zona de búsqueda",
+                instructions,
+                "Simulación local",
+                Tone::Info,
+            );
+        }
+        let plot_height = if full {
+            (ui.clip_rect().height() - (ui.cursor().top() - start) - 12.).clamp(330., 760.)
+        } else if small {
+            330.
+        } else {
+            440.
+        };
         let mut apply = false;
         let mut cancel = false;
-        studio::columns(ui, 0.65, |ui, map| {
+        studio::columns(ui, if full { 0.69 } else { 0.65 }, |ui, map| {
             if map {
-                self.plot(
-                    ui,
-                    if small { 330. } else { 440. },
-                    source,
-                    Some(&mut draft),
-                );
+                self.plot(ui, plot_height, source, Some(&mut draft));
                 return;
             }
             ui.spacing_mut().item_spacing = vec2(8., 6.);
+            if full {
+                ui.label(
+                    egui::RichText::new(t("Zona de búsqueda"))
+                        .font(head(FONT_KPI))
+                        .color(TXT),
+                );
+                widgets::chip(ui, "Simulación local", Tone::Info, 24., medium(FONT_LABEL));
+                ui.label(
+                    egui::RichText::new(t(instructions))
+                        .font(proportional(FONT_SUB))
+                        .color(MUT),
+                );
+                ui.add_space(SPACE_1);
+            }
             let width = (ui.available_width() - 9.) / 2.;
             if let Some(polygon) = widgets::segmented_sized(
                 ui,
@@ -554,7 +575,7 @@ impl Planner {
             p.add(if area.is_some_and(|a| a.vertices().is_some()) {
                 egui::Shape::closed_line(line, Stroke::new(1.5, TXT))
             } else {
-                egui::Shape::convex_polygon(line, ICE.linear_multiply(0.10), Stroke::new(1.5, TXT))
+                egui::Shape::convex_polygon(line, ICE.linear_multiply(0.20), Stroke::new(1.5, TXT))
             });
         }
         let path: Vec<_> = std::iter::once(origin)
@@ -566,12 +587,22 @@ impl Planner {
                     if i % 2 == 0 {
                         p.extend(egui::Shape::dashed_line(
                             pair,
-                            Stroke::new(w * 0.75, color),
+                            Stroke::new(w * 0.75, if color == ICE { TXT } else { color }),
                             4.,
                             3.,
                         ));
                     } else {
                         p.line_segment([pair[0], pair[1]], Stroke::new(w, color));
+                        let sweep = pair[1] - pair[0];
+                        if sweep.length() > 44. {
+                            let mid = pair[0] + sweep * 0.5;
+                            let along = sweep.normalized() * 6.;
+                            let across = along.rot90();
+                            p.add(egui::Shape::line(
+                                vec![mid - along + across, mid + along, mid - along - across],
+                                Stroke::new(w, color),
+                            ));
+                        }
                     }
                 }
             } else {

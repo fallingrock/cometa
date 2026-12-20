@@ -1,4 +1,4 @@
-//! Cometa. Grafito, selección blanca y color reservado al estado.
+//! Grafito 2. White actions, ice selection, mint confirmation and separate warning levels.
 //! Los instrumentos sobre vídeo llevan su propio fondo para seguir siendo
 //! legibles sobre una imagen clara o con mucho detalle.
 
@@ -37,10 +37,9 @@ pub const RED: Color32 = rgba(role::ERROR);
 pub const RED_HI: Color32 = RED;
 pub const RED_BG: Color32 = rgba(role::ERROR_SURFACE);
 pub const RED_LINE: Color32 = rgba(role::ERROR_EDGE);
-// Los avisos ya existentes conservan su icono y texto.
-pub const AMB: Color32 = RED;
-pub const AMB_BG: Color32 = RED_BG;
-pub const AMB_LINE: Color32 = RED_LINE;
+pub const AMB: Color32 = rgba(role::WARNING);
+pub const AMB_BG: Color32 = rgba(role::WARNING_SURFACE);
+pub const AMB_LINE: Color32 = rgba(role::WARNING_EDGE);
 pub const OFF_LINE: Color32 = LINE;
 pub const RED_DEEP: Color32 = rgba(role::URGENT);
 pub const ALARM_TXT: Color32 = rgba(role::ON_URGENT);
@@ -61,7 +60,7 @@ pub const NAV_ACTIVE_LINE: Color32 = rgba(role::NAV_ACTIVE_EDGE);
 pub const PRIMARY_HOVER: Color32 = TXT;
 pub const PRIMARY_PRESSED: Color32 = MUT;
 pub const ACCENT_BG_HOVER: Color32 = rgba(color::ACTIVE);
-pub const AMB_BG_HOVER: Color32 = RED_BG_HOVER;
+pub const AMB_BG_HOVER: Color32 = rgba(state::AMBER_BG_HOVER);
 pub const RED_BG_HOVER: Color32 = rgba(state::RED_BG_HOVER);
 pub const RED_DEEP_HOVER: Color32 = rgba(state::RED_DEEP_HOVER);
 pub const RED_DEEP_PRESSED: Color32 = rgba(state::RED_DEEP_PRESSED);
@@ -520,8 +519,8 @@ fn visuals() -> egui::Visuals {
     v.window_stroke = egui::Stroke::new(1.0, G2);
     v.window_corner_radius = egui::CornerRadius::same(RADIUS_PANEL);
     v.menu_corner_radius = egui::CornerRadius::same(RADIUS);
-    v.selection.bg_fill = ACCENT_BG;
-    v.selection.stroke = egui::Stroke::new(1.0, ACCENT);
+    v.selection.bg_fill = ICE_BG;
+    v.selection.stroke = egui::Stroke::new(1.0, ICE);
     v.hyperlink_color = ICE;
     v.override_text_color = Some(TXT);
     let w = &mut v.widgets;
@@ -716,16 +715,16 @@ mod contrast {
     #[test]
     fn grafito_uses_the_canonical_surfaces_and_readable_glass() {
         for (actual, rgb) in [
-            (G0, [5, 6, 7]),
-            (CHROME, [9, 11, 14]),
-            (G1, [16, 19, 23]),
-            (G3, [29, 32, 37]),
+            (G0, [11, 15, 19]),
+            (CHROME, [11, 16, 20]),
+            (G1, [18, 24, 29]),
+            (G3, [27, 35, 42]),
         ] {
             assert_eq!(actual.to_array()[..3], rgb);
         }
         let [r, g, b, a] = HUD_PANEL.to_array();
         let bright = Color32::from_rgb(r + (255 - a), g + (255 - a), b + (255 - a));
-        for fg in [HUD_TXT, MUT, DIM, ICE, GRN, RED] {
+        for fg in [HUD_TXT, MUT, DIM, ICE, GRN, AMB, RED] {
             assert!(ratio(fg, bright) >= 4.5);
         }
         assert!(ratio(ICE_LINE, ICE_BG) >= 3.0);
@@ -745,6 +744,8 @@ mod contrast {
             "selección y aviso demasiado parecidos: {}",
             d(ACCENT, AMB)
         );
+        assert!(d(RED, AMB) >= 60);
+        assert!(ratio(AMB, AMB_BG_HOVER) >= 4.5);
         assert!(d(ACCENT_BG, AMB_BG) >= 10, "fondos de selección y aviso");
     }
 }
@@ -755,9 +756,9 @@ mod motion {
 
     #[test]
     fn tokens_keep_grafito_color_size_and_radius() {
-        assert_eq!(G0.to_array()[..3], [5, 6, 7]);
-        assert_eq!(G1.to_array()[..3], [16, 19, 23]);
-        assert_eq!(TXT.to_array()[..3], [247, 249, 250]);
+        assert_eq!(G0.to_array()[..3], [11, 15, 19]);
+        assert_eq!(G1.to_array()[..3], [18, 24, 29]);
+        assert_eq!(TXT.to_array()[..3], [245, 247, 249]);
         assert_eq!(RADIUS_SM, 2);
         assert_eq!(RADIUS, component::BUTTON_RADIUS as u8);
         assert_eq!(RADIUS_PANEL, component::PANEL_RADIUS as u8);

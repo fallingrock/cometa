@@ -1,4 +1,4 @@
-// Cometa 1.0.0 · Generado con generar.py desde tokens.json.
+// Cometa · Grafito 2.0.0 · tokens.json.
 // Colores RGBA sRGB sin premultiplicar y dimensiones en píxeles lógicos.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextStyle {
@@ -10,40 +10,43 @@ pub struct TextStyle {
 }
 
 pub mod color {
-    pub const BASE: [u8; 4] = [5, 6, 7, 255];
-    pub const DECK: [u8; 4] = [9, 11, 14, 255];
-    pub const PANEL: [u8; 4] = [16, 19, 23, 255];
-    pub const CELL: [u8; 4] = [29, 32, 37, 255];
-    pub const SEL: [u8; 4] = [41, 47, 56, 255];
-    pub const ACTIVE: [u8; 4] = [53, 60, 71, 255];
-    pub const HAIR: [u8; 4] = [43, 48, 56, 255];
-    pub const RAISED: [u8; 4] = [103, 108, 116, 255];
-    pub const EDGE: [u8; 4] = [124, 130, 140, 255];
-    pub const TEXT: [u8; 4] = [247, 249, 250, 255];
-    pub const MUT: [u8; 4] = [199, 205, 214, 255];
-    pub const LOW: [u8; 4] = [166, 177, 192, 255];
+    pub const A_EDGE: [u8; 4] = [202, 147, 73, 255];
+    pub const A_DARK: [u8; 4] = [48, 35, 20, 255];
+    pub const AMBER: [u8; 4] = [255, 202, 125, 255];
+    pub const BASE: [u8; 4] = [11, 15, 19, 255];
+    pub const DECK: [u8; 4] = [11, 16, 20, 255];
+    pub const PANEL: [u8; 4] = [18, 24, 29, 255];
+    pub const CELL: [u8; 4] = [27, 35, 42, 255];
+    pub const SEL: [u8; 4] = [39, 51, 61, 255];
+    pub const ACTIVE: [u8; 4] = [51, 66, 79, 255];
+    pub const HAIR: [u8; 4] = [46, 57, 66, 255];
+    pub const RAISED: [u8; 4] = [117, 129, 140, 255];
+    pub const EDGE: [u8; 4] = [136, 154, 168, 255];
+    pub const TEXT: [u8; 4] = [245, 247, 249, 255];
+    pub const MUT: [u8; 4] = [193, 204, 213, 255];
+    pub const LOW: [u8; 4] = [166, 180, 191, 255];
     pub const WHITE: [u8; 4] = [255, 255, 255, 255];
-    pub const INK: [u8; 4] = [13, 16, 20, 255];
-    pub const MINT: [u8; 4] = [142, 215, 180, 255];
+    pub const INK: [u8; 4] = [10, 17, 22, 255];
+    pub const MINT: [u8; 4] = [139, 226, 190, 255];
     pub const M_DARK: [u8; 4] = [16, 36, 31, 255];
     pub const M_EDGE: [u8; 4] = [73, 131, 103, 255];
-    pub const ICE: [u8; 4] = [157, 212, 255, 255];
-    pub const I_DARK: [u8; 4] = [14, 35, 54, 255];
-    pub const I_EDGE: [u8; 4] = [75, 130, 173, 255];
-    pub const RED: [u8; 4] = [255, 146, 136, 255];
-    pub const R_DARK: [u8; 4] = [44, 20, 20, 255];
-    pub const R_EDGE: [u8; 4] = [175, 83, 78, 255];
+    pub const ICE: [u8; 4] = [157, 220, 255, 255];
+    pub const I_DARK: [u8; 4] = [21, 45, 62, 255];
+    pub const I_EDGE: [u8; 4] = [97, 143, 176, 255];
+    pub const RED: [u8; 4] = [255, 153, 141, 255];
+    pub const R_DARK: [u8; 4] = [49, 25, 24, 255];
+    pub const R_EDGE: [u8; 4] = [193, 100, 90, 255];
     pub const ALARM: [u8; 4] = [166, 48, 48, 255];
 }
 
 pub mod extra {
-    pub const GLASS: [u8; 4] = [6, 9, 13, 235];
-    pub const TRIM: [u8; 4] = [65, 72, 81, 255];
-    pub const KEYLINE: [u8; 4] = [58, 65, 75, 255];
-    pub const NAV_ACTIVE_EDGE: [u8; 4] = [48, 81, 107, 255];
+    pub const GLASS: [u8; 4] = [9, 15, 21, 242];
+    pub const TRIM: [u8; 4] = [69, 82, 93, 255];
+    pub const KEYLINE: [u8; 4] = [52, 66, 80, 255];
+    pub const NAV_ACTIVE_EDGE: [u8; 4] = [74, 119, 149, 255];
     pub const AUTOPILOT_EDGE: [u8; 4] = [56, 91, 121, 255];
-    pub const FLIGHT_SURFACE: [u8; 4] = [12, 25, 25, 255];
-    pub const FLIGHT_EDGE: [u8; 4] = [33, 57, 52, 255];
+    pub const FLIGHT_SURFACE: [u8; 4] = [13, 25, 30, 255];
+    pub const FLIGHT_EDGE: [u8; 4] = [49, 69, 79, 255];
     pub const RECORD_SURFACE: [u8; 4] = [36, 23, 25, 255];
     pub const RECORD_EDGE: [u8; 4] = [137, 67, 68, 255];
     pub const URGENT_EDGE: [u8; 4] = [223, 108, 103, 255];
@@ -52,6 +55,7 @@ pub mod extra {
 }
 
 pub mod state {
+    pub const AMBER_BG_HOVER: [u8; 4] = [73, 49, 21, 255];
     pub const RED_BG_HOVER: [u8; 4] = [62, 27, 29, 255];
     pub const RED_DEEP_HOVER: [u8; 4] = [182, 53, 53, 255];
     pub const RED_DEEP_PRESSED: [u8; 4] = [134, 35, 35, 255];
@@ -84,6 +88,9 @@ pub mod role {
     pub const SUCCESS: [u8; 4] = super::color::MINT;
     pub const SUCCESS_SURFACE: [u8; 4] = super::color::M_DARK;
     pub const SUCCESS_EDGE: [u8; 4] = super::color::M_EDGE;
+    pub const WARNING: [u8; 4] = super::color::AMBER;
+    pub const WARNING_SURFACE: [u8; 4] = super::color::A_DARK;
+    pub const WARNING_EDGE: [u8; 4] = super::color::A_EDGE;
     pub const ERROR: [u8; 4] = super::color::RED;
     pub const ERROR_SURFACE: [u8; 4] = super::color::R_DARK;
     pub const ERROR_EDGE: [u8; 4] = super::color::R_EDGE;
@@ -470,19 +477,22 @@ pub mod viewer {
     pub const UI: &str = "Geist";
     pub const DATA: &str = "Geist Mono";
     pub mod color {
+    pub const A_EDGE: [u8; 4] = [202, 147, 73, 255];
+    pub const A_DARK: [u8; 4] = [48, 35, 20, 255];
+    pub const AMBER: [u8; 4] = [255, 202, 125, 255];
         pub const G0: [u8; 4] = [5, 6, 7, 255];
         pub const G1: [u8; 4] = [16, 17, 20, 255];
         pub const G2: [u8; 4] = [50, 55, 61, 255];
         pub const G3: [u8; 4] = [27, 29, 33, 255];
         pub const G4: [u8; 4] = [41, 45, 51, 255];
         pub const LINE: [u8; 4] = [120, 127, 135, 255];
-        pub const TEXT: [u8; 4] = [247, 249, 250, 255];
+        pub const TEXT: [u8; 4] = [245, 247, 249, 255];
         pub const MUTED: [u8; 4] = [198, 203, 211, 255];
         pub const DIM: [u8; 4] = [165, 173, 185, 255];
-        pub const INK: [u8; 4] = [18, 19, 23, 255];
-        pub const SEL: [u8; 4] = [41, 45, 51, 255];
+        pub const INK: [u8; 4] = [10, 17, 22, 255];
+        pub const SEL: [u8; 4] = [39, 51, 61, 255];
         pub const FOCUS: [u8; 4] = [255, 255, 255, 255];
-        pub const ICE: [u8; 4] = [157, 212, 255, 255];
+        pub const ICE: [u8; 4] = [157, 220, 255, 255];
         pub const ICE_BASE: [u8; 4] = [16, 35, 55, 255];
         pub const BAR_BASE: [u8; 4] = [11, 12, 14, 255];
     }

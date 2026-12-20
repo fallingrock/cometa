@@ -1383,21 +1383,24 @@ fn settings_sticks(app: &mut CometaApp, ui: &mut Ui) {
     use crate::i18n::t;
     let s = app.settings.clone();
     let spacious = ui.available_width() >= 880.;
-    let inner = if spacious { 428. } else { 324. };
+    let inner = if spacious { 428. } else { 272. };
     pair(
         app,
         ui,
         |app, ui| {
             ui.set_min_height(inner);
-            ui.spacing_mut().item_spacing.y = if spacious { 16. } else { 6. };
+            ui.spacing_mut().item_spacing.y = if spacious { 16. } else { 1. };
             if !spacious {
-                ui.spacing_mut().interact_size.y = 22.;
+                ui.spacing_mut().interact_size.y = 18.;
             }
             ui.label(
                 egui::RichText::new(t("Respuesta del mando"))
                     .font(head(crate::theme::FONT_LEAD))
                     .color(TXT),
             );
+            if !spacious {
+                ui.add_space(SPACE_2);
+            }
             for (label, hint, mut value, range, step) in [
                 (
                     "Ganancia",
@@ -1452,9 +1455,10 @@ fn settings_sticks(app: &mut CometaApp, ui: &mut Ui) {
                         .inner;
                     ui.spacing_mut().interact_size.y = TOUCH_MIN;
                     ui.spacing_mut().slider_width = ui.available_width();
-                    ui.spacing_mut().slider_rail_height = 4.;
+                    ui.spacing_mut().slider_rail_height = 5.;
                     ui.visuals_mut().widgets.inactive.bg_fill = LINE;
-                    ui.visuals_mut().selection.bg_fill = TXT;
+                    ui.visuals_mut().widgets.inactive.fg_stroke = Stroke::new(1.5, TXT);
+                    ui.visuals_mut().selection.bg_fill = ICE;
                     // Keep egui's keyboard, touch and accessibility logic. Reading
                     // an existing custom profile must never quantize it.
                     let slider = egui::Slider::new(&mut value, range)
@@ -1462,7 +1466,7 @@ fn settings_sticks(app: &mut CometaApp, ui: &mut Ui) {
                         .show_value(false)
                         .step_by(step)
                         .trailing_fill(true)
-                        .handle_shape(egui::style::HandleShape::Rect { aspect_ratio: 0.38 });
+                        .handle_shape(egui::style::HandleShape::Rect { aspect_ratio: 0.32 });
                     let response = ui.add(slider).labelled_by(name).on_hover_text(t(hint));
                     if response.has_focus() {
                         ui.painter().rect_stroke(
@@ -4121,8 +4125,7 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
                 )
                 .clicked()
                 {
-                    app.library.open = true;
-                    app.library.detail = None;
+                    app.library.browse_task(app.settings.detect_mode);
                 }
             });
             let has_engine = cat.models.iter().any(|d| {
@@ -4255,7 +4258,7 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
             // MODO primero (qué busca), motor detrás.
             ui.label(
                 egui::RichText::new(crate::i18n::t("Qué debe detectar"))
-                    .font(medium(FONT_CAPTION))
+                    .font(head(FONT_TITLE))
                     .color(TXT),
             );
             let modos: Vec<(String, cometa_core::detect::DetectMode)> =
@@ -4267,7 +4270,7 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
                 ui,
                 &modos,
                 app.settings.detect_mode,
-                (ui.available_width() - 2.0 * SPACE_2) / 3.0,
+                ((ui.available_width() - 2.0 * ui.spacing().item_spacing.x) / 3.0).floor(),
                 CONTROL_H,
             ) {
                 app.edit_settings(|st| st.detect_mode = m);
@@ -4292,7 +4295,7 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
 
             ui.label(
                 egui::RichText::new(crate::i18n::t("Motor de detección"))
-                    .font(medium(FONT_CAPTION))
+                    .font(head(FONT_TITLE))
                     .color(TXT),
             );
             let mut elegidos = activos.clone();
@@ -4901,13 +4904,20 @@ fn voice_bar(app: &mut CometaApp, ui: &mut Ui) {
     let status = app.voice.status();
     let line = crate::voice::status_text(status);
     if !line.is_empty() {
-        ui.label(egui::RichText::new(line).font(head(FONT_CAPTION)).color(
-            if status == crate::voice::Status::Listening {
-                ACCENT
-            } else {
-                AMB
-            },
-        ));
+        ui.label(
+            egui::RichText::new(line)
+                .font(head(FONT_CAPTION))
+                .color(match status {
+                    crate::voice::Status::Listening | crate::voice::Status::Transcribing => ICE,
+                    crate::voice::Status::Consent
+                    | crate::voice::Status::Idle
+                    | crate::voice::Status::NotCompiled => MUT,
+                    crate::voice::Status::BadModel
+                    | crate::voice::Status::MicFailed
+                    | crate::voice::Status::Failed => RED,
+                    _ => AMB,
+                }),
+        );
     }
     if matches!(
         status,
@@ -5068,9 +5078,11 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
     }
     // Historial + parcial de streaming.
     // Cuenta el margen del historial, el compositor y la fila de acciones.
+    let empty =
+        app.chat.history.is_empty() && !app.chat.streaming() && app.chat.last_error.is_none();
     let body_h =
         (ui.available_height() - 2.0 * CONTROL_H - 3.0 * ui.spacing().item_spacing.y - 52.0)
-            .clamp(96.0, 1400.0);
+            .clamp(if empty { 110. } else { 96. }, 1400.0);
     egui::Frame::new()
         .fill(G1)
         .stroke(Stroke::new(1., G2))
@@ -5081,29 +5093,36 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
             ui.set_min_height(body_h);
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
-                .stick_to_bottom(true)
+                .stick_to_bottom(!empty)
                 .max_height(body_h)
                 .show(ui, |ui| {
                     if app.chat.history.is_empty() && !app.chat.streaming() {
-                        ui.add_space(SPACE_1);
-                        ui.label(
-                            egui::RichText::new(crate::i18n::t(
-                                "Pregunta por la telemetría, el último informe o los \
-                                 avistamientos de la sesión.",
-                            ))
-                            .font(proportional(FONT_SMALL))
-                            .color(MUT),
-                        );
-                        ui.add_space(SPACE_2);
                         let mut pick: Option<&'static str> = None;
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().interact_size.y = CONTROL_H_SM;
-                            for prompt in ASSISTANT_PROMPTS {
-                                if widgets::pill_button(ui, prompt, Kind::Normal, true).clicked() {
-                                    pick = Some(prompt);
+                        let columns = if ui.available_width() >= 490. { 2 } else { 1 };
+                        let width = ((ui.available_width() - SPACE_2 * (columns - 1) as f32)
+                            / columns as f32)
+                            .floor();
+                        ui.spacing_mut().item_spacing = Vec2::splat(SPACE_2);
+                        for prompts in ASSISTANT_PROMPTS.chunks(columns) {
+                            ui.horizontal(|ui| {
+                                for &prompt in prompts {
+                                    if widgets::touch(
+                                        ui,
+                                        Vec2::new(width, TOUCH_MIN),
+                                        prompt,
+                                        "",
+                                        Kind::Normal,
+                                        FONT_BODY,
+                                        0.,
+                                        true,
+                                    )
+                                    .clicked()
+                                    {
+                                        pick = Some(prompt);
+                                    }
                                 }
-                            }
-                        });
+                            });
+                        }
                         if let Some(prompt) = pick {
                             app.chat.preview = None;
                             app.chat.draft = crate::i18n::t(prompt).to_owned();
@@ -5186,6 +5205,9 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
             app.chat.stop();
         }
     });
+    if empty && !no_model {
+        return;
+    }
     ui.horizontal(|ui| {
         if widgets::touch(
             ui,
