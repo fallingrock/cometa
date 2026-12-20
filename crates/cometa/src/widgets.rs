@@ -114,6 +114,43 @@ fn look(kind: Kind, state: State) -> (Color32, Color32, Color32, Color32) {
     }
 }
 
+/// Shared by full-size controls and compact actions. Respect disabled parents
+/// and reveal keyboard focus in nested scroll views without stealing touch scroll.
+fn button_state(response: &Response, kind: Kind, enabled: bool, label: &str, hint: &str) -> State {
+    response.widget_info(|| {
+        let name = if hint.is_empty() {
+            label.to_owned()
+        } else {
+            format!("{label} · {hint}")
+        };
+        if kind == Kind::Selected {
+            egui::WidgetInfo::selected(egui::Role::Button, enabled, true, name)
+        } else {
+            egui::WidgetInfo::labeled(egui::Role::Button, enabled, name)
+        }
+    });
+    if !enabled {
+        return State::Disabled;
+    }
+    reveal_focus(response);
+    if response.hovered() {
+        response.ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    if response.is_pointer_button_down_on() {
+        State::Pressed
+    } else if response.hovered() {
+        State::Hover
+    } else {
+        State::Rest
+    }
+}
+
+pub(crate) fn reveal_focus(response: &Response) {
+    if response.gained_focus() && !response.hovered() {
+        response.scroll_to_me(None);
+    }
+}
+
 /// Botón táctil grande con título, subtítulo y barra de retención opcional.
 /// `progress` en 0..1 (ATERRIZAR YA mantiene 1 s).
 #[allow(clippy::too_many_arguments)]
@@ -161,21 +198,8 @@ pub fn touch_icon(
         Sense::hover()
     };
     let (rect, resp) = ui.allocate_exact_size(size, sense);
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, accessible));
-    if enabled && resp.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
+    let state = button_state(&resp, kind, enabled, accessible, sub);
     let painter = ui.painter_at(rect);
-    let pressed = enabled && resp.is_pointer_button_down_on();
-    let state = if !enabled {
-        State::Disabled
-    } else if pressed {
-        State::Pressed
-    } else if resp.hovered() {
-        State::Hover
-    } else {
-        State::Rest
-    };
     let (fill, line, fg, subfg) = look(kind, state);
     let radius = CornerRadius::same(RADIUS);
     painter.rect(
@@ -185,7 +209,7 @@ pub fn touch_icon(
         Stroke::new(
             if resp.has_focus() { 3.0 } else { 1.0 },
             if resp.has_focus() {
-                if fill == ACCENT {
+                if kind == Kind::Primary {
                     INK
                 } else {
                     ACCENT
@@ -196,22 +220,6 @@ pub fn touch_icon(
         ),
         StrokeKind::Inside,
     );
-    if progress > 0.0 {
-        let bar = match kind {
-            Kind::Danger => RED_HI,
-            Kind::Alarm => ALARM_TXT,
-            _ => ACCENT,
-        };
-        let margin = 7.0;
-        let p_rect = Rect::from_min_max(
-            Pos2::new(rect.left() + margin, rect.bottom() - 10.0),
-            Pos2::new(
-                rect.left() + margin + (rect.width() - 2.0 * margin) * progress.min(1.0) as f32,
-                rect.bottom() - 5.0,
-            ),
-        );
-        painter.rect_filled(p_rect, CornerRadius::same(RADIUS_SM), bar);
-    }
     // Título (admite «\n») y subtítulo, centrados y elipsados al ancho del botón.
     let mut font_size = font_size;
     let measure = |sz| painter.layout_no_wrap(text.into(), head(sz), fg).size().x;
@@ -236,7 +244,8 @@ pub fn touch_icon(
             .y
     };
     let icon_w = if symbol.is_some() { 23.0 } else { 0.0 };
-    let text_w = rect.width() - 12.0 - icon_w;
+    let sub_w = (rect.width() - SPACE_3).max(0.);
+    let text_w = (sub_w - icon_w).max(0.);
     let spacing = if sub.is_empty() {
         0.
     } else {
@@ -263,6 +272,26 @@ pub fn touch_icon(
         }
     }
     let total = line_h * lines.len() as f32 + sub_h + spacing;
+    if progress > 0.0 {
+        // Fit the indicator in the existing bottom padding. Moving a label
+        // while the pilot holds a button makes it harder to read.
+        let bar = match kind {
+            Kind::Danger => RED_HI,
+            Kind::Alarm => ALARM_TXT,
+            Kind::Primary => INK,
+            _ => ACCENT,
+        };
+        let margin = 7_f32.min(rect.width() * 0.15);
+        let padding = (rect.height() - total) * 0.5;
+        let thickness = (padding - 2.).clamp(2., 5.);
+        let y = rect.bottom() - thickness - (padding - thickness).clamp(0., 10.) * 0.5;
+        let length = (rect.width() - 2. * margin) * progress.min(1.) as f32;
+        let indicator = Rect::from_min_size(
+            Pos2::new(rect.left() + margin, y),
+            Vec2::new(length, thickness),
+        );
+        painter.rect_filled(indicator, CornerRadius::same(RADIUS_SM), bar);
+    }
     let mut y = rect.center().y - total * 0.5;
     let center = rect.center().x + icon_w * 0.5;
     if let Some(name) = symbol {
@@ -274,11 +303,14 @@ pub fn touch_icon(
             fg,
         );
     }
+    let mut truncated = false;
     for line in &lines {
+        let shown = elide(ui, line, &title_font, text_w);
+        truncated |= shown != *line;
         painter.text(
             Pos2::new(center, y + line_h * 0.5),
             Align2::CENTER_CENTER,
-            elide(ui, line, &title_font, text_w),
+            shown,
             title_font.clone(),
             fg,
         );
@@ -286,15 +318,19 @@ pub fn touch_icon(
     }
     if !sub.is_empty() {
         y += spacing;
+        let shown = elide(ui, sub, &sub_font, sub_w);
+        truncated |= shown != sub;
         painter.text(
             Pos2::new(rect.center().x, y + sub_h * 0.5),
             Align2::CENTER_CENTER,
-            elide(ui, sub, &sub_font, text_w),
+            shown,
             sub_font,
             subfg,
         );
     }
-    if measure(font_size) > rect.width() - 10. {
+    if truncated && !sub.is_empty() {
+        resp.on_hover_text(format!("{text}\n{sub}"))
+    } else if truncated {
         resp.on_hover_text(text)
     } else {
         resp
@@ -601,7 +637,67 @@ pub fn text_field(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> Res
     text_field_ex(ui, text, hint, width, false, false)
 }
 
-/// Como [`text_field`], con tipografía mono y/o enmascarado (claves).
+/// Keep the outer width and field ID stable when the clear action appears.
+/// A separate hit target avoids intercepting text selection or the caret.
+pub(crate) fn search_field(ui: &mut Ui, query: &mut String, hint: &str, width: f32) -> bool {
+    let width = width.max(TOUCH_MIN);
+    ui.allocate_ui_with_layout(
+        Vec2::new(width, TOUCH_MIN),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.spacing_mut().item_spacing.x = SPACE_1;
+            let clear = !query.is_empty() && width >= 3. * TOUCH_MIN;
+            let input = text_field(
+                ui,
+                query,
+                hint,
+                if clear {
+                    width - TOUCH_MIN - SPACE_1
+                } else {
+                    width
+                },
+            );
+            let changed = input.changed();
+            if !clear {
+                return changed;
+            }
+            let (r, reset) = ui.allocate_exact_size(Vec2::splat(TOUCH_MIN), Sense::click());
+            let name = crate::i18n::t("Limpiar");
+            reset.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), name)
+            });
+            reveal_focus(&reset);
+            let p = ui.painter_at(r);
+            let active = reset.hovered() || reset.has_focus();
+            if active {
+                p.rect(
+                    r.shrink(2.),
+                    RADIUS,
+                    G4,
+                    Stroke::new(
+                        if reset.has_focus() { 2. } else { 1. },
+                        if reset.has_focus() { ACCENT } else { LINE },
+                    ),
+                    StrokeKind::Inside,
+                );
+            }
+            icon(&p, "close", r.center(), 16., if active { TXT } else { MUT });
+            if reset
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(name)
+                .clicked()
+            {
+                query.clear();
+                input.request_focus();
+                return true;
+            }
+            changed
+        },
+    )
+    .inner
+}
+
+/// Single-line text field with optional monospace font or password masking.
 pub fn text_field_ex(
     ui: &mut Ui,
     text: &mut String,
@@ -619,7 +715,7 @@ pub fn text_field_ex(
     };
     let line_h = ui.fonts_mut(|f| f.row_height(&font));
     let pad = ((CONTROL_H - line_h) / 2.0).max(0.0).round() as i8;
-    ui.add(
+    let response = ui.add(
         egui::TextEdit::singleline(text)
             .font(font)
             .hint_text(hint)
@@ -628,7 +724,9 @@ pub fn text_field_ex(
             .margin(egui::Margin::symmetric(10, pad))
             .min_size(Vec2::new(0.0, CONTROL_H))
             .align(Align2::LEFT_CENTER),
-    )
+    );
+    reveal_focus(&response);
+    response
 }
 
 /// Valor de arrastre redondeado al paso del stepper y dentro del rango.
@@ -646,85 +744,113 @@ pub fn switch(ui: &mut Ui, label: &str, hint: &str, value: bool) -> Option<bool>
     let label = label_localized.as_ref();
     let hint_localized = crate::i18n::render(hint);
     let hint = hint_localized.as_ref();
-    // La fila mide: los hints largos de DE/RU envuelven a dos líneas sin sacar
-    // el carril del interruptor de su columna ni cortar el texto. Con sitio de
-    // sobra, el alto es el táctil estándar.
-    let w = 88.0;
-    let text_w = (ui.available_width() - w - ui.spacing().item_spacing.x).max(120.0);
-    let line_h = ui
-        .fonts_mut(|f| f.row_height(&proportional(FONT_SMALL)))
-        .max(ui.fonts_mut(|f| f.row_height(&medium(FONT_BODY))));
-    let rows = 1.0
-        + if hint.is_empty() {
-            0.0
-        } else {
-            (ui.painter()
-                .layout_no_wrap(hint.to_string(), proportional(FONT_SMALL), MUT)
-                .size()
-                .x
-                / text_w.max(1.0))
-            .ceil()
-        };
-    let height = (rows * line_h + if rows > 1.0 { SPACE_1 } else { 0.0 }).max(TOUCH_MIN);
-    ui.horizontal(|ui| {
+    // Measure both paragraphs at the real wrapping width. A ratio of the
+    // unwrapped width misses word breaks and multiline titles.
+    let available = ui.available_width();
+    let w = 88.0_f32.min(available);
+    let room = available - w - ui.spacing().item_spacing.x;
+    let stacked = room < 120.;
+    let text_w = if stacked { available } else { room }.max(1.);
+    let title = ui
+        .painter()
+        .layout(label.to_owned(), medium(FONT_BODY), TXT, text_w);
+    let description = (!hint.is_empty()).then(|| {
+        ui.painter()
+            .layout(hint.to_owned(), proportional(FONT_SMALL), MUT, text_w)
+    });
+    let text_h = title.size().y + description.as_ref().map_or(0., |g| g.size().y + SPACE_1);
+    let height = if stacked {
+        TOUCH_MIN
+    } else {
+        text_h.max(TOUCH_MIN)
+    };
+    let layout = if stacked {
+        egui::Layout::top_down(egui::Align::Min)
+    } else {
+        egui::Layout::left_to_right(egui::Align::Center)
+    };
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.y = SPACE_1;
         ui.allocate_ui_with_layout(
-            Vec2::new(text_w, height),
-            egui::Layout::top_down(egui::Align::Min),
+            Vec2::new(
+                available,
+                if stacked {
+                    text_h + SPACE_1 + height
+                } else {
+                    height
+                },
+            ),
+            layout,
             |ui| {
-                ui.set_width(text_w);
-                ui.spacing_mut().item_spacing.y = SPACE_1;
-                ui.label(
-                    egui::RichText::new(label)
-                        .font(medium(FONT_BODY))
-                        .color(TXT),
+                let (bounds, _) = ui.allocate_exact_size(
+                    Vec2::new(text_w, if stacked { text_h } else { height }),
+                    Sense::hover(),
                 );
-                if !hint.is_empty() {
-                    ui.label(
-                        egui::RichText::new(hint)
-                            .font(proportional(FONT_SMALL))
-                            .color(MUT),
+                let start = bounds.left_center() - Vec2::new(0., text_h * 0.5);
+                let offset = title.size().y + SPACE_1;
+                let painter = ui.painter_at(bounds);
+                painter.galley(start, title, TXT);
+                if let Some(galley) = description {
+                    painter.galley(start + Vec2::new(0., offset), galley, MUT);
+                }
+                let (r, resp) = ui.allocate_exact_size(Vec2::new(w, height), Sense::click());
+                reveal_focus(&resp);
+                resp.widget_info(|| {
+                    let name = if hint.is_empty() {
+                        label.to_owned()
+                    } else {
+                        format!("{label} · {hint}")
+                    };
+                    egui::WidgetInfo::selected(egui::Role::Switch, ui.is_enabled(), value, name)
+                });
+                let p = ui.painter_at(r);
+                let rail = Rect::from_center_size(
+                    r.right_center() - Vec2::new(25.0, 0.0),
+                    Vec2::new(44.0, 24.0),
+                );
+                let active = resp.hovered() || resp.has_focus();
+                let radius = CornerRadius::same((rail.height() * 0.5) as u8);
+                p.rect(
+                    rail,
+                    radius,
+                    if value { ACCENT } else { G4 },
+                    Stroke::new(1.0, if active || value { ACCENT } else { LINE }),
+                    StrokeKind::Inside,
+                );
+                let travel = motion_bool(
+                    ui.ctx(),
+                    resp.id.with(label),
+                    value,
+                    ui_reduced(ui),
+                    MOTION_FAST,
+                );
+                let knob = rail.center() + Vec2::new(20.0 * travel - 10.0, 0.0);
+                p.circle_filled(knob, 8.5, if value { INK } else { MUT });
+                if active {
+                    p.rect_stroke(
+                        rail.expand(3.0),
+                        CornerRadius::same(radius.nw + 3),
+                        if resp.has_focus() {
+                            Stroke::new(2., ACCENT)
+                        } else {
+                            Stroke::new(1., MUT)
+                        },
+                        StrokeKind::Inside,
                     );
                 }
+                p.text(
+                    rail.left_center() - Vec2::new(10.0, 0.0),
+                    Align2::RIGHT_CENTER,
+                    crate::i18n::t(if value { "Sí" } else { "No" }),
+                    medium(FONT_SMALL),
+                    if value { TXT } else { MUT },
+                );
+                resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked()
+                    .then_some(!value)
             },
-        );
-        let (r, resp) = ui.allocate_exact_size(Vec2::new(w, height), Sense::click());
-        resp.widget_info(|| {
-            egui::WidgetInfo::selected(egui::Role::Switch, ui.is_enabled(), value, label)
-        });
-        let p = ui.painter_at(r);
-        let rail = Rect::from_center_size(
-            r.right_center() - Vec2::new(25.0, 0.0),
-            Vec2::new(44.0, 24.0),
-        );
-        let active = resp.hovered() || resp.has_focus();
-        let radius = CornerRadius::same((rail.height() * 0.5) as u8);
-        p.rect(
-            rail,
-            radius,
-            if value { ACCENT } else { G4 },
-            Stroke::new(1.0, if active || value { ACCENT } else { LINE }),
-            StrokeKind::Inside,
-        );
-        let knob = rail.center() + Vec2::new(if value { 10.0 } else { -10.0 }, 0.0);
-        p.circle_filled(knob, 8.5, if value { INK } else { MUT });
-        if active {
-            p.rect_stroke(
-                rail.expand(3.0),
-                CornerRadius::same(radius.nw + 3),
-                Stroke::new(1.0, MUT),
-                StrokeKind::Inside,
-            );
-        }
-        p.text(
-            rail.left_center() - Vec2::new(10.0, 0.0),
-            Align2::RIGHT_CENTER,
-            crate::i18n::t(if value { "Sí" } else { "No" }),
-            medium(FONT_SMALL),
-            if value { TXT } else { MUT },
-        );
-        resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-            .clicked()
-            .then_some(!value)
+        )
+        .inner
     })
     .inner
 }
@@ -746,6 +872,14 @@ pub fn segmented_sized<T: Copy + PartialEq>(
     let mut picked = None;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().interact_size.y = item_h;
+        let width = ui.available_width();
+        let gap = ui.spacing().item_spacing.x;
+        let columns = ((width + gap) / (item_w + gap).max(1.)).floor().max(1.) as usize;
+        let cell = if columns < options.len() {
+            ((width + gap) / columns as f32 - gap).floor().max(1.)
+        } else {
+            item_w.min(width)
+        };
         for (label, val) in options {
             let kind = if *val == value {
                 Kind::Selected
@@ -754,7 +888,7 @@ pub fn segmented_sized<T: Copy + PartialEq>(
             };
             if touch(
                 ui,
-                Vec2::new(item_w, item_h),
+                Vec2::new(cell, item_h),
                 label,
                 "",
                 kind,
@@ -1286,20 +1420,7 @@ pub fn pill_button_sized(
         Sense::hover()
     };
     let (rect, resp) = ui.allocate_exact_size(size, sense);
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
-    if enabled && resp.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    let pressed = enabled && resp.is_pointer_button_down_on();
-    let state = if !enabled {
-        State::Disabled
-    } else if pressed {
-        State::Pressed
-    } else if resp.hovered() {
-        State::Hover
-    } else {
-        State::Rest
-    };
+    let state = button_state(&resp, kind, enabled, label, "");
     // Keep the high-contrast frame for safety and focus. Repeated toolbar
     // actions use less ink than the primary action or the active selection.
     let (fill, line, fg) = match (kind, state) {
@@ -1318,7 +1439,13 @@ pub fn pill_button_sized(
         fill,
         Stroke::new(
             if focus { 2.0 } else { 1.0 },
-            if focus { ACCENT } else { line },
+            if !focus {
+                line
+            } else if kind == Kind::Primary {
+                INK
+            } else {
+                ACCENT
+            },
         ),
         StrokeKind::Inside,
     );
@@ -1359,6 +1486,7 @@ pub fn selectable_row(
     };
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), TOUCH_MIN), sense);
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, selected, label));
+    reveal_focus(&resp);
     let active = enabled && (resp.hovered() || resp.has_focus());
     let bg = if resp.is_pointer_button_down_on() {
         G4
@@ -1394,7 +1522,13 @@ pub fn selectable_row(
     let text_max = (rect.width() - 24.0).max(8.0);
     let shown = elide(ui, label, &font, text_max);
     let truncated = shown != label;
-    let fg = if selected || active { TXT } else { MUT };
+    let fg = if !enabled {
+        DIM
+    } else if selected || active {
+        TXT
+    } else {
+        MUT
+    };
     p.text(
         rect.left_center() + Vec2::new(SPACE_3, 0.0),
         Align2::LEFT_CENTER,
@@ -1413,9 +1547,16 @@ pub fn selectable_row(
 
 /// Tesela de imagen marcable (sustituye `egui::Button::image`): esquinas,
 /// anillo de foco y cursor de mano, como el resto de controles.
-pub fn image_tile(ui: &mut Ui, tex: &egui::TextureHandle, size: Vec2, selected: bool) -> Response {
+pub fn image_tile(
+    ui: &mut Ui,
+    tex: &egui::TextureHandle,
+    size: Vec2,
+    selected: bool,
+    label: &str,
+) -> Response {
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), ""));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
+    reveal_focus(&resp);
     let focus = resp.has_focus();
     let p = ui.painter_at(rect);
     p.rect(

@@ -106,6 +106,7 @@ pub struct Center {
     pub refresh: bool,
     pub report: Option<PathBuf>,
     pub history: Vec<Arc<Mission>>,
+    pub(crate) library_view: crate::missions_ui::LibraryView,
     pub chosen: Option<Arc<Mission>>,
     pub(crate) review: Option<Arc<Review>>,
     loading: Option<JoinHandle<Vec<Mission>>>,

@@ -16,9 +16,134 @@ use std::path::Path;
 
 /// Ancho a partir del cual hay columna maestra a la izquierda.
 const MASTER_BREAK: f32 = 674.0;
+const ROW_HEIGHT: f32 = 64.;
+
+#[derive(Default)]
+pub(crate) struct LibraryView {
+    index: Vec<Entry>,
+    filter: Filter,
+    visible: Vec<usize>,
+    applied: Option<(Filter, String)>,
+    reset_scroll: bool,
+}
+
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum Filter {
+    #[default]
+    All,
+    Video,
+    Sightings,
+    Gps,
+}
+
+struct Entry {
+    source: std::sync::Weak<Mission>,
+    text: String,
+    title: String,
+    video: bool,
+    sightings: bool,
+    gps: bool,
+}
+
+impl Entry {
+    fn new(m: &std::sync::Arc<Mission>) -> Self {
+        let folder = m
+            .csv_path
+            .as_deref()
+            .and_then(Path::parent)
+            .and_then(Path::file_name)
+            .unwrap_or_default()
+            .to_string_lossy();
+        Self {
+            source: std::sync::Arc::downgrade(m),
+            title: String::new(),
+            text: crate::menu::fold(&format!(
+                "{} {} {} {folder}",
+                m.title(),
+                mission::display(m.first()),
+                m.source
+            )),
+            video: m.standalone.is_some() || !m.videos.is_empty(),
+            sightings: m.photos.iter().any(|photo| photo.confidence.is_some()),
+            gps: m.points().next().is_some(),
+        }
+    }
+
+    fn matches(&self, filter: Filter, query: &str) -> bool {
+        let keep = match filter {
+            Filter::All => true,
+            Filter::Video => self.video,
+            Filter::Sightings => self.sightings,
+            Filter::Gps => self.gps,
+        };
+        keep && query
+            .split_whitespace()
+            .all(|word| self.text.contains(word))
+    }
+}
+
+impl LibraryView {
+    fn sync(&mut self, history: &[std::sync::Arc<Mission>]) {
+        // History replaces immutable records on reload. Weak keys cannot
+        // prolong the life of a flight or confuse a reused allocation.
+        let mut changed = self.index.len() != history.len();
+        self.index.truncate(history.len());
+        for (i, flight) in history.iter().enumerate() {
+            if let Some(entry) = self.index.get_mut(i) {
+                if !std::ptr::eq(entry.source.as_ptr(), std::sync::Arc::as_ptr(flight)) {
+                    changed = true;
+                    *entry = Entry::new(flight);
+                }
+            } else {
+                self.index.push(Entry::new(flight));
+            }
+        }
+        if !changed {
+            return;
+        }
+        self.applied = None;
+        self.visible.clear();
+        // Keep duplicate labels stable when a filter hides the other copy.
+        let mut copies = std::collections::HashMap::<_, Vec<_>>::new();
+        for m in history {
+            if let Some(folder) = m.csv_path.as_deref().and_then(Path::parent) {
+                copies.entry(m.id.as_str()).or_default().push(folder);
+            }
+        }
+        for folders in copies.values_mut() {
+            folders.sort_unstable();
+        }
+        for (m, entry) in history.iter().zip(&mut self.index) {
+            let folders = copies.get(m.id.as_str()).map_or(&[][..], Vec::as_slice);
+            entry.title = row_title(m, folders);
+        }
+    }
+
+    fn apply(&mut self, input: &str) {
+        let input = input.trim();
+        if self
+            .applied
+            .as_ref()
+            .is_some_and(|(filter, q)| *filter == self.filter && q == input)
+        {
+            return;
+        }
+        let query = crate::menu::fold(input);
+        self.visible.clear();
+        let filter = self.filter;
+        self.visible.extend(
+            self.index
+                .iter()
+                .enumerate()
+                .filter_map(|(i, entry)| entry.matches(filter, &query).then_some(i)),
+        );
+        self.applied = Some((filter, input.to_owned()));
+    }
+}
 
 /// Página Historial completa (maestro-detalle responsivo).
 pub fn history(app: &mut CometaApp, ui: &mut Ui) {
+    app.missions.library_view.sync(&app.missions.history);
     if app.missions.stale_csv {
         ui.colored_label(
             AMB,
@@ -57,8 +182,27 @@ pub fn history(app: &mut CometaApp, ui: &mut Ui) {
             if widgets::pill_button(ui, "Abrir CSV…", Kind::Normal, true).clicked() {
                 app.pick_replay();
             }
-            if widgets::pill_button(ui, "Actualizar", Kind::Ghost, true).clicked() {
+            if widgets::pill_button(ui, "Actualizar", Kind::Ghost, !app.missions.is_loading())
+                .clicked()
+            {
                 app.missions.refresh_history();
+            }
+            let view = &mut app.missions.library_view;
+            for (filter, title) in [
+                (Filter::All, "Todos"),
+                (Filter::Video, "Vídeo"),
+                (Filter::Sightings, "Avistamientos"),
+                (Filter::Gps, "GPS"),
+            ] {
+                let kind = if view.filter == filter {
+                    Kind::Selected
+                } else {
+                    Kind::Ghost
+                };
+                if widgets::pill_button(ui, title, kind, true).clicked() {
+                    view.filter = filter;
+                    view.reset_scroll = true;
+                }
             }
         });
         let total = ui.available_width();
@@ -111,74 +255,77 @@ pub fn history(app: &mut CometaApp, ui: &mut Ui) {
 
 /// Columna maestra: misión en directo, buscador y lista filtrable.
 fn master(app: &mut CometaApp, ui: &mut Ui) {
-    if let Some(live) = app.journal.live.clone() {
-        if row(ui, &live, true, app.missions.following, live.title()).clicked() {
+    if let Some(live) = app.journal.live.as_ref() {
+        if row(ui, live, true, app.missions.following, live.title()).clicked() {
             app.missions.clear_selection();
             app.missions.following = true;
-            app.missions.map.fit(&live);
+            app.missions.map.fit(live);
         }
     }
-    ui.label(
-        RichText::new(t("Biblioteca"))
-            .color(MUT)
-            .font(head(FONT_SUB)),
-    );
-    widgets::text_field(
-        ui,
-        &mut app.mission_query,
-        "Buscar misión…",
-        ui.available_width(),
-    )
-    .on_hover_text(t("Filtra por fecha o fuente"));
-    let query = app.mission_query.to_lowercase();
-    let list: Vec<_> = app
-        .missions
-        .history
-        .iter()
-        .filter(|m| {
-            query.is_empty()
-                || m.title().to_lowercase().contains(&query)
-                || mission::display(m.first()).contains(&query)
-                || m.source.to_lowercase().contains(&query)
-        })
-        .cloned()
-        .collect();
-    if list.is_empty() && app.journal.live.is_none() {
-        widgets::section(ui, "Historial de misiones", |ui| {
+    let loading = app.missions.is_loading();
+    let width = ui.available_width();
+    let changed = widgets::search_field(ui, &mut app.mission_query, "Buscar misión…", width);
+    let view = &mut app.missions.library_view;
+    view.apply(&app.mission_query);
+    if view.visible.is_empty() {
+        if loading {
+            ui.label(t("Cargando…"));
+        } else {
             ui.label(t("Ninguna misión coincide con la búsqueda."));
-        });
+            if (view.filter != Filter::All || !app.mission_query.trim().is_empty())
+                && widgets::pill_button(ui, "Restablecer filtros", Kind::Normal, true).clicked()
+            {
+                view.filter = Filter::All;
+                view.reset_scroll = true;
+                app.mission_query.clear();
+            }
+        }
         return;
     }
-    // Keep the usual short title for unique entries. When two folders
-    // contain the same CSV, label the source without printing full paths.
-    let mut copies = std::collections::HashMap::<_, Vec<_>>::new();
-    for m in &list {
-        if let Some(folder) = m.csv_path.as_deref().and_then(Path::parent) {
-            copies.entry(m.id.as_str()).or_default().push(folder);
-        }
-    }
-    for folders in copies.values_mut() {
-        folders.sort_unstable();
-    }
-    ScrollArea::vertical()
+    let count = if view.visible.len() == view.index.len() {
+        view.visible.len().to_string()
+    } else {
+        format!("{} / {}", view.visible.len(), view.index.len())
+    };
+    ui.label(
+        RichText::new(format!("{} · {count}", t("Biblioteca")))
+            .color(MUT)
+            .font(medium(FONT_SMALL)),
+    );
+    let mut scroll = ScrollArea::vertical()
         .id_salt("missions-master")
-        .auto_shrink([false, true])
-        .show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = SPACE_2;
-            for m in &list {
-                let selected = !app.missions.following
-                    && app
-                        .missions
-                        .chosen
-                        .as_ref()
-                        .is_some_and(|c| same_history_entry(c, m));
-                let folders = copies.get(m.id.as_str()).map_or(&[][..], Vec::as_slice);
-                if row(ui, m, false, selected, row_title(m, folders)).clicked() {
-                    app.missions.following = false;
-                    app.missions.choose(m.clone());
+        .auto_shrink([false, true]);
+    if std::mem::take(&mut view.reset_scroll) || changed {
+        scroll = scroll.vertical_scroll_offset(0.);
+    }
+    let mut choice = None;
+    let history = &app.missions.history;
+    let chosen = app
+        .missions
+        .chosen
+        .as_ref()
+        .filter(|_| !app.missions.following);
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.y = SPACE_2;
+        scroll.show_rows(ui, ROW_HEIGHT, view.visible.len(), |ui, range| {
+            for &i in &view.visible[range] {
+                let m = &history[i];
+                let selected = chosen.is_some_and(|c| same_history_entry(c, m));
+                let clicked = ui
+                    .push_id((&m.id, &m.csv_path), |ui| {
+                        row(ui, m, false, selected, view.index[i].title.clone()).clicked()
+                    })
+                    .inner;
+                if clicked {
+                    choice = Some(std::sync::Arc::clone(m));
                 }
             }
         });
+    });
+    if let Some(mission) = choice {
+        app.missions.following = false;
+        app.missions.choose(mission);
+    }
 }
 
 fn row_title(m: &Mission, folders: &[&Path]) -> String {
@@ -210,9 +357,11 @@ fn row_title(m: &Mission, folders: &[&Path]) -> String {
 /// Fila de misión del maestro: fecha, chip de fuente, duración y avistamientos.
 fn row(ui: &mut Ui, m: &Mission, live: bool, selected: bool, title: String) -> egui::Response {
     // El Frame no devuelve Response: se reserva el rect y se interactúa sobre él.
-    let (r, resp) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), 64.0), egui::Sense::click());
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &title));
+    let (r, resp) = ui.allocate_exact_size(
+        Vec2::new(ui.available_width(), ROW_HEIGHT),
+        egui::Sense::click(),
+    );
+    widgets::reveal_focus(&resp);
     let hovered = resp.hovered() || resp.has_focus();
     let painter = ui.painter_at(r);
     painter.rect(
@@ -287,7 +436,11 @@ fn row(ui: &mut Ui, m: &Mission, live: bool, selected: bool, title: String) -> e
         mono(FONT_LABEL),
         MUT,
     );
-    resp.on_hover_text(title)
+    let description = format!("{title} · {}\n{details}", m.source);
+    resp.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), selected, &description)
+    });
+    resp.on_hover_text(description)
         .on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -439,11 +592,34 @@ fn detail(app: &mut CometaApp, ui: &mut Ui) {
                 for (label, value) in [
                     ("Batería min", charts::quantity(m.min_battery(), 0, "%")),
                     ("Avistamientos", m.sightings().to_string()),
+                    ("Grabaciones", m.videos.len().to_string()),
                 ] {
                     ui.label(RichText::new(t(label)).font(medium(FONT_SMALL)).color(MUT));
                     ui.label(RichText::new(value).font(mono_bold(FONT_BODY)).color(TXT));
                 }
             });
+            if let Some(review) = app.missions.review.clone().filter(|_| !following) {
+                let events = review.events();
+                ui.collapsing(format!("{} · {}", t("Incidencias"), events.len()), |ui| {
+                    for event in events {
+                        if widgets::pill_button(
+                            ui,
+                            &format!(
+                                "{} · {}",
+                                mission::dt_text(event.start_s),
+                                t(event.kind.label())
+                            ),
+                            Kind::Normal,
+                            true,
+                        )
+                        .clicked()
+                        {
+                            app.missions.cursor_s = event.start_s;
+                            app.missions.page = crate::atlas_ui::Page::Player;
+                        }
+                    }
+                });
+            }
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().interact_size.y = TOUCH_MIN;
                 if widgets::pill_button(ui, "Estudio de mapas", Kind::Normal, true).clicked() {
@@ -521,34 +697,44 @@ fn gallery(app: &mut CometaApp, ui: &mut Ui, m: &Mission) {
         }
     });
     let filter = app.mission_filter.clone();
-    let keep = |p: &mission::Photo| photo_matches(&filter, p);
-    let tiles: Vec<_> = app
+    let images: std::collections::HashMap<_, _> = app
         .missions
         .photos
         .iter()
-        .filter(|(path, _)| m.photos.iter().any(|f| &f.path == path))
+        .map(|(path, tex)| (path, tex))
         .collect();
+    let mut tiles: Vec<_> = m
+        .photos
+        .iter()
+        .filter(|photo| photo_matches(&filter, photo))
+        .filter_map(|photo| Some((photo, *images.get(&photo.path)?)))
+        .collect();
+    tiles.sort_by(|(a, _), (b, _)| a.time.total_cmp(&b.time));
+    if tiles.is_empty() && !m.photos.is_empty() {
+        ui.label(t("Sin resultados"));
+        if filter != "Todos"
+            && widgets::pill_button(ui, "Restablecer filtros", Kind::Ghost, true).clicked()
+        {
+            app.mission_filter = "Todos".into();
+        }
+    }
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().interact_size.y = 18.0;
         ui.spacing_mut().item_spacing.y = SPACE_2;
-        for (path, tex) in tiles {
-            let Some(photo) = m.photos.iter().find(|f| &f.path == path) else {
-                continue;
-            };
-            if !keep(photo) {
-                continue;
-            }
+        for (photo, tex) in tiles {
+            let path = &photo.path;
             ui.vertical(|ui| {
-                if widgets::image_tile(ui, tex, Vec2::new(149.0, 84.0), false).clicked() {
+                let stamp = mission::display(photo.time);
+                let name = format!("{} · {stamp}", t("Foto"));
+                if widgets::image_tile(ui, tex, Vec2::new(149.0, 84.0), false, &name)
+                    .on_hover_text(name)
+                    .clicked()
+                {
                     open_path(path);
                 }
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().interact_size.y = 18.0;
-                    ui.label(
-                        RichText::new(mission::display(photo.time))
-                            .font(mono(FONT_LABEL))
-                            .color(MUT),
-                    );
+                    ui.label(RichText::new(stamp).font(mono(FONT_LABEL)).color(MUT));
                     if let Some([a, b]) = photo.gps {
                         if widgets::pill_button(ui, &format!("{a:.5}, {b:.5}"), Kind::Ghost, true)
                             .clicked()
@@ -583,6 +769,43 @@ fn photo_matches(filter: &str, p: &mission::Photo) -> bool {
 mod tests {
     use super::*;
     use std::sync::Arc;
+
+    #[test]
+    fn history_index_tracks_replaced_flights_without_keeping_them_alive() {
+        let flight = Arc::new(Mission {
+            source: "Vídeo exterior".into(),
+            csv_path: Some("Alba/Órbita.csv".into()),
+            ..Default::default()
+        });
+        let mut view = LibraryView::default();
+        view.sync(std::slice::from_ref(&flight));
+        view.apply("Órbita ALBA");
+        assert_eq!(view.visible, [0]);
+        let entry = &view.index[0];
+        assert!(entry.matches(Filter::All, "orbita video alba"));
+        assert!(!entry.matches(Filter::All, "alba tarde"));
+        assert!(!entry.matches(Filter::Video, "video"));
+        assert!(!entry.matches(Filter::Sightings, ""));
+        assert!(!entry.matches(Filter::Gps, ""));
+        drop(flight);
+        assert!(entry.source.upgrade().is_none());
+
+        view.sync(&[Arc::new(Mission {
+            source: "Tarde".into(),
+            ..Default::default()
+        })]);
+        view.apply("Órbita ALBA");
+        assert!(view.visible.is_empty());
+        view.apply("");
+        assert_eq!(view.visible, [0]);
+        view.filter = Filter::Video;
+        view.apply("");
+        assert!(view.visible.is_empty());
+        assert!(view.index[0].matches(Filter::All, "tarde"));
+        assert!(!view.index[0].matches(Filter::All, "alba"));
+        view.sync(&[]);
+        assert!(view.index.is_empty());
+    }
 
     #[test]
     fn manual_photos_are_not_classified_as_fauna() {

@@ -64,17 +64,154 @@ async function updateUsed(env: AppEnv, userId: string, oldSize: number, newSize:
     .run();
 }
 
+type Row = Record<string, unknown>;
+type Catalog = {
+  deleted?: string[];
+  missions?: Row[];
+  items?: Row[];
+  recent_incidents?: Row[];
+  files?: Record<string, { size: number; sha256: string }>;
+  synced?: Record<string, number>;
+  updated_at?: number;
+};
+
+function missionOf(path: string) {
+  return /^m\/([\w-]+)\.json$/.exec(path)?.[1] ?? /^api\/file\/([\w-]+)\//.exec(path)?.[1];
+}
+
+function mediaOf(path:string) {
+  if (path.startsWith("api/media/photo/")) return "photo:" + path.slice("api/media/photo/".length);
+  if (path.startsWith("api/media/sighting/")) return "sighting:" + path.slice("api/media/sighting/".length).replace(/\/mini$/, "");
+  const video = /^api\/file\/([\w-]+)\/video-(?:clean|hud)$/.exec(path);
+  return video && "video:" + video[1];
+}
+
+// A partial snapshot from another machine is never a request to delete data.
+export function mergeCatalog(path: string, old: Catalog, delta: Catalog, remove?: string) {
+  const hidden = new Set(old.deleted ?? []);
+  if (remove) hidden.add(remove);
+  const deleted = [...hidden];
+  if (path === "manifest.json") {
+    const files = { ...old.files, ...delta.files };
+    for (const key of Object.keys(files)) if (hidden.has(missionOf(key) ?? "") || hidden.has(mediaOf(key) ?? "")) delete files[key];
+    return { version: 1, updated_at: nowS(), files, deleted, synced: { ...old.synced, ...delta.synced } };
+  }
+  const combine = (a: Row[] = [], b: Row[] = []) => {
+    const rows = new Map<string, Row>();
+    for (const row of [...a, ...b]) {
+      if (!row || typeof row.id !== "string" || !row.id) throw new Error("bad_row");
+      rows.set(row.id, row);
+    }
+    return [...rows.values()];
+  };
+  if (path === "index.json") {
+    const missions = combine(old.missions, delta.missions)
+      .filter((m) => !hidden.has(String(m.id)))
+      .sort((a,b) => Number(b.start) - Number(a.start));
+    const replaced = new Set(delta.missions?.map((m) => m.id));
+    const events = [...(delta.recent_incidents ?? []), ...(old.recent_incidents ?? []).filter((e) => !replaced.has(e.mission_id))];
+    const rank = new Map(missions.map((m,i) => [m.id,i]));
+    const recent_incidents = events.filter((e) => rank.has(e.mission_id))
+      .sort((a,b) => rank.get(a.mission_id)! - rank.get(b.mission_id)!).slice(0,6);
+    return { missions, recent_incidents, deleted, generated_at: nowS() };
+  }
+  const items = combine(old.items, delta.items)
+    .filter((m) => !hidden.has(String(m.id)))
+    .filter((m) => m.kind !== "video" || !hidden.has(String(m.mission_id)))
+    .map((m) => hidden.has(String(m.mission_id)) ? { ...m, mission_id: null, mission: null } : m)
+    .sort((a,b) => Number(b.time) - Number(a.time));
+  const counts = Object.fromEntries(["photo","sighting","video"].map((kind) =>
+    [kind, items.filter((m) => m.kind === kind).length]));
+  return { items, counts, total: items.length, deleted };
+}
+
+// R2 conditional writes serialize racing uploads without a process-local lock.
+async function updateCatalog(env: AppEnv, user: User, path: string, delta: Catalog, remove?: string) {
+  const manifest = path === "manifest.json";
+  const key = manifest ? manifestKey(user.id) : fileKey(user.id, path);
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const previous = await env.BUCKET.get(key);
+    const old = previous ? await previous.json<Catalog>() : {};
+    const merged = mergeCatalog(path, old, delta, remove);
+    const bytes = new TextEncoder().encode(JSON.stringify(merged));
+    if (bytes.length > (manifest ? 5 * 1024 * 1024 : MAX_SINGLE_UPLOAD)) return json({error:"too_large"},413);
+    if ("files" in merged && merged.files && Object.keys(merged.files).length > 20_000) return json({error:"too_large"},413);
+    const before = previous?.size ?? 0;
+    if (!manifest && !remove) {
+      const error = await checkQuota(env, user.id, before, bytes.length);
+      if (error) return error;
+    }
+    const saved = await env.BUCKET.put(key, bytes, {
+      onlyIf: previous ? { etagMatches: previous.etag } : { etagDoesNotMatch: "*" },
+      httpMetadata: { contentType: "application/json; charset=utf-8" },
+    });
+    if (!saved) continue;
+    if (!manifest) await updateUsed(env, user.id, before, saved.size);
+    return null;
+  }
+  return json({ error:"concurrent_sync" },409);
+}
+
+async function removed(env: AppEnv, user: User, path: string) {
+  const id = missionOf(path);
+  const media = mediaOf(path);
+  const prefix = "u/" + user.id + "/removed/";
+  return (!!id && !!(await env.BUCKET.head(prefix + id))) || (!!media && !!(await env.BUCKET.head(prefix + media)));
+}
+
+export async function deleteMedia(env: AppEnv, user: User, id:string) {
+  const name = id.slice(id.indexOf(":") + 1);
+  let paths:string[];
+  if (id.startsWith("photo:")) paths = ["api/media/photo/" + name];
+  else if (id.startsWith("sighting:")) paths = ["api/media/sighting/" + name, "api/media/sighting/" + name + "/mini"];
+  else if (id.startsWith("video:") && isSafeId(name)) paths = ["api/file/" + name + "/video-clean","api/file/" + name + "/video-hud"];
+  else return json({error:"bad_id"},400);
+  if (paths.some(path => !isSafeSyncPath(path) || mediaOf(path) !== id)) return json({error:"bad_id"},400);
+  const marker = "u/" + user.id + "/removed/" + id;
+  const obj = await env.BUCKET.get(fileKey(user.id,"media.json"));
+  const catalog = await obj?.json<Catalog>();
+  if (!catalog?.items?.some(item => item.id === id) && !(await env.BUCKET.head(marker))) return json({error:"not_found"},404);
+  await env.BUCKET.put(marker, "");
+  const error = await updateCatalog(env,user,"manifest.json",{},id);
+  if (error) return error;
+  for (const path of paths) {
+    const response = await deleteFile(env,user,path);
+    if (!response.ok) return response;
+  }
+  return await updateCatalog(env,user,"media.json",{},id) ?? json({ok:true});
+}
+
+export async function deleteMission(env: AppEnv, user: User, id: string) {
+  if (!isSafeId(id)) return json({ error:"not_found" },404);
+  const marker = 'u/' + user.id + '/removed/' + id;
+  const index = await env.BUCKET.get(fileKey(user.id, "index.json"));
+  const catalog = await index?.json<Catalog>();
+  if (!catalog?.missions?.some((m) => m.id === id) && !(await env.BUCKET.head(marker))) {
+    return json({error:"not_found"},404);
+  }
+  await env.BUCKET.put(marker, "");
+  for (const path of ["media.json","manifest.json"]) {
+    const error = await updateCatalog(env,user,path,{},id);
+    if (error) return error;
+  }
+  for (const path of ["m/" + id + ".json", ...[...FILE_KINDS].map(kind => "api/file/" + id + "/" + kind)]) {
+    const response = await deleteFile(env,user,path);
+    if (!response.ok) return response;
+  }
+  return await updateCatalog(env,user,"index.json",{},id) ?? json({ok:true});
+}
+
 export async function getManifest(env: AppEnv, user: User): Promise<Response> {
   const obj = await env.BUCKET.get(manifestKey(user.id));
-  let manifest: { version: number; files: Record<string, unknown>; updated_at: number } = {
+  let manifest: { version: number; files: Record<string, unknown>; updated_at: number; deleted?: string[] } = {
     version: 1,
     files: {},
     updated_at: 0,
   };
   if (obj) {
     try {
-      const parsed = (await obj.json()) as { version?: number; files?: Record<string, unknown>; updated_at?: number };
-      manifest = { version: parsed.version ?? 1, files: parsed.files ?? {}, updated_at: parsed.updated_at ?? 0 };
+      const parsed = (await obj.json()) as Catalog & { version?: number };
+      manifest = { deleted: parsed.deleted, version: parsed.version ?? 1, files: parsed.files ?? {}, updated_at: parsed.updated_at ?? 0 };
     } catch {
       /* ignore corrupt manifest */
     }
@@ -84,11 +221,12 @@ export async function getManifest(env: AppEnv, user: User): Promise<Response> {
     .first<{ storage_used: number; storage_quota: number }>();
   return json({
     ...manifest,
+    merge_files: true,
     quota: { used: fresh?.storage_used ?? user.storage_used, limit: fresh?.storage_quota ?? user.storage_quota },
   });
 }
 
-export async function putManifest(env: AppEnv, user: User, request: Request): Promise<Response> {
+export async function putManifest(env: AppEnv, user: User, request: Request, device: string): Promise<Response> {
   const length = Number(request.headers.get("Content-Length") || "0");
   if (!Number.isFinite(length) || length < 0 || length > 5 * 1024 * 1024) return json({ error: "bad_manifest" }, 413);
   const bytes = await request.arrayBuffer();
@@ -121,16 +259,15 @@ export async function putManifest(env: AppEnv, user: User, request: Request): Pr
     .first<{ storage_used: number; storage_quota: number }>();
   const limit = Math.min(userRow?.storage_quota || USER_QUOTA_BYTES, USER_QUOTA_BYTES);
   if (total > limit) return json({ error: "quota_exceeded", used: userRow?.storage_used ?? 0, limit }, 413);
-  const manifest = { version: 1, updated_at: nowS(), files };
-  await env.BUCKET.put(manifestKey(user.id), JSON.stringify(manifest), {
-    httpMetadata: { contentType: "application/json; charset=utf-8" },
-  });
+  const synced = nowS();
+  const error = await updateCatalog(env, user, "manifest.json", {files, synced:{[device]:synced}});
+  if (error) return error;
   return json({
     ok: true,
     files: entries.length,
     bytes: total,
     used: userRow?.storage_used ?? 0,
-    updated_at: manifest.updated_at,
+    updated_at: synced,
   });
 }
 
@@ -140,6 +277,16 @@ export async function putFile(env: AppEnv, user: User, request: Request, path: s
   if (!Number.isFinite(length) || length < 0) return json({ error: "length_required" }, 411);
   if (length > MAX_SINGLE_UPLOAD) return json({ error: "too_large", max: MAX_SINGLE_UPLOAD }, 413);
   if (length > 0 && !request.body) return json({ error: "empty_body" }, 400);
+  if (path === "index.json" || path === "media.json") {
+    let delta: Catalog;
+    try {
+      delta = await request.json() as Catalog;
+      if (!Array.isArray(path === "index.json" ? delta.missions : delta.items)) throw new Error();
+      mergeCatalog(path, {}, delta);
+    } catch { return json({error:"bad_catalog"},400); }
+    return await updateCatalog(env,user,path,delta) ?? json({ok:true,path,size:length});
+  }
+  if (await removed(env,user,path)) return json({ok:true,deleted:true});
   const key = fileKey(user.id, path);
   const old = await env.BUCKET.head(key);
   const oldSize = old?.size ?? 0;
@@ -165,6 +312,7 @@ export async function putFile(env: AppEnv, user: User, request: Request, path: s
     return json({ error: "bad_length" }, 400);
   }
   await updateUsed(env, user.id, oldSize, stored.size);
+  if (await removed(env,user,path)) return deleteFile(env,user,path);
   return json({ ok: true, path, size: stored.size, old_size: oldSize });
 }
 
@@ -188,6 +336,7 @@ export async function startMultipart(env: AppEnv, user: User, request: Request):
   const path = typeof body.path === "string" ? body.path : "";
   const size = Number(body.size);
   if (!isSafeSyncPath(path) || !Number.isInteger(size) || size <= 0) return json({ error: "bad_request" }, 400);
+  if (path === "index.json" || path === "media.json" || await removed(env,user,path)) return json({error:"bad_path"},400);
   if (size > MAX_FILE_BYTES) return json({ error: "file_too_large" }, 413);
   const key = fileKey(user.id, path);
   const old = await env.BUCKET.head(key);
@@ -314,6 +463,7 @@ export async function completeMultipart(env: AppEnv, user: User, request: Reques
   const postQuota = await checkQuota(env, user.id, oldSize, actualSize);
   if (postQuota) return discard(postQuota);
   await updateUsed(env, user.id, oldSize, actualSize);
+  if (await removed(env,user,path)) return deleteFile(env,user,path);
   await env.DB.prepare("DELETE FROM multipart_uploads WHERE upload_id = ?").bind(uploadId).run();
   return json({ ok: true, path, size: actualSize, old_size: oldSize });
 }

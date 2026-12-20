@@ -102,6 +102,8 @@ pub struct Settings {
     /// DRIVER MAVLINK: endpoint del vehículo (formato del crate: udpin:ip:puerto,
     /// udpout/IP/puerto, serial:puerto:baud). Por defecto, SITL en localhost.
     pub mavlink_endpoint: String,
+    #[serde(default)]
+    pub last_transport: String,
     /// DRIVER BETAFLIGHT: puerto serial del FC (COM4, /dev/ttyACM0…). Vacío =
     /// autodetección por VID:PID de la lista de FC conocidos.
     pub betaflight_serial: String,
@@ -312,6 +314,7 @@ impl Default for Settings {
             llm_model: String::new(),
             llm_api_key_env: String::new(),
             flights_dir_override: None,
+            last_transport: String::new(),
             mavlink_endpoint: "udpin:127.0.0.1:14550".into(),
             betaflight_serial: String::new(),
             pilot_gnss_port: String::new(),
@@ -608,6 +611,12 @@ impl Settings {
             .and_then(|x| x.as_str())
             .map(str::to_string)
             .filter(|s| !s.trim().is_empty());
+        data.last_transport = obj
+            .get("last_transport")
+            .and_then(|v| v.as_str())
+            .filter(|v| matches!(*v, "ble" | "udp" | "wifi" | "crsf" | "mavlink" | "msp"))
+            .unwrap_or_default()
+            .into();
         data.mavlink_endpoint = obj
             .get("mavlink_endpoint")
             .and_then(|x| x.as_str())
@@ -1031,6 +1040,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("settings.json");
         let s = Settings {
+            last_transport: "crsf".into(),
             gain: 0.8,
             invert_yaw: true,
             ..Default::default()
@@ -1038,6 +1048,7 @@ mod tests {
         s.save(&p).unwrap();
         let s2 = Settings::load(&p);
         assert_eq!(s2.gain, 0.8);
+        assert_eq!(s2.last_transport, "crsf");
         assert!(s2.invert_yaw);
         // JSON corrupto o tipos erróneos caen a defaults sin pánico.
         std::fs::write(
@@ -1047,6 +1058,7 @@ mod tests {
         .unwrap();
         let s3 = Settings::load(&p);
         assert_eq!(s3.gain, 0.6);
+        assert!(s3.last_transport.is_empty());
         assert_eq!(s3.mode, 2);
         assert_eq!(s3.deadzone, 0.03);
         assert_eq!(s3.hover_throttle, HOVER_THROTTLE_MAX);

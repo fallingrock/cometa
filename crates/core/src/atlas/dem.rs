@@ -61,10 +61,11 @@ pub fn pixel_latlon(z: u8, x: u32, y: u32, px: f64, py: f64) -> (f64, f64) {
 /// XYZ tiles covering `area` (Web Mercator metres), capped at [`MAX_TILES`].
 pub fn area_tiles(area: Area, zoom: u8) -> Result<Vec<(u8, u32, u32)>, String> {
     let zoom = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
-    let [x0, y0, x1, y1] = area.grid(zoom);
-    if x1 < x0 || y1 < y0 {
+    // Grid quantization can turn inverted or zero-width bounds into a single tile.
+    if !area.valid() {
         return Err("Área no válida".into());
     }
+    let [x0, y0, x1, y1] = area.grid(zoom);
     let count = u64::from(x1 - x0 + 1) * u64::from(y1 - y0 + 1);
     if count > MAX_TILES as u64 {
         return Err(too_many_tiles());
@@ -76,6 +77,19 @@ pub fn area_tiles(area: Area, zoom: u8) -> Result<Vec<(u8, u32, u32)>, String> {
         }
     }
     Ok(tiles)
+}
+
+/// Shared by the preview and the downloader. Bound memory by the number of
+/// unique tiles even for long routes with many overlapping sheets.
+pub fn coverage_tiles(areas: &[Area], zoom: u8) -> Result<Vec<(u8, u32, u32)>, String> {
+    let mut tiles = std::collections::BTreeSet::new();
+    for &area in areas {
+        tiles.extend(area_tiles(area, zoom)?);
+        if tiles.len() > MAX_TILES {
+            return Err(too_many_tiles());
+        }
+    }
+    Ok(tiles.into_iter().collect())
 }
 
 fn too_many_tiles() -> String {
@@ -525,15 +539,7 @@ pub async fn fetch_dem(
     transfer: &Transfer,
 ) -> Result<PathBuf, String> {
     let zoom = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
-    let mut tiles = Vec::new();
-    for area in areas {
-        tiles.extend(area_tiles(*area, zoom)?);
-    }
-    tiles.sort();
-    tiles.dedup();
-    if tiles.len() > MAX_TILES {
-        return Err(too_many_tiles());
-    }
+    let tiles = coverage_tiles(areas, zoom)?;
     let path = pack_path(maps_dir, &dem_id(areas, zoom));
     ensure_pack(&path, &tiles, transfer, download_tiles(&tiles, transfer)).await?;
     Ok(path)
@@ -841,6 +847,25 @@ mod tests {
         assert!(tiles
             .iter()
             .all(|&(z, _, _)| (MIN_ZOOM..=MAX_ZOOM).contains(&z)));
+    }
+
+    #[test]
+    fn overlapping_dem_regions_share_one_ordered_download_list() {
+        let [x, y] = super::super::project([41.38, 2.16]);
+        let a = Area([x, y, x + 12_000., y + 12_000.]);
+        let b = Area([x + 1_000., y, x + 20_000., y + 12_000.]);
+        let mut expected = area_tiles(a, 12).unwrap();
+        expected.extend(area_tiles(b, 12).unwrap());
+        expected.sort_unstable();
+        expected.dedup();
+        assert_eq!(coverage_tiles(&[b, a, b], 12).unwrap(), expected);
+        for invalid in [
+            Area([x, y, x - 1., y + 1.]),
+            Area([x, y, x + 1., y]),
+            Area([x, y, f64::NAN, y + 1.]),
+        ] {
+            assert!(coverage_tiles(&[a, invalid], 12).is_err());
+        }
     }
 
     #[test]

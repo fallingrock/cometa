@@ -14,11 +14,11 @@ python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' || { echo "Python 3
 version=$(awk -F '"' '/^version = /{print $2; exit}' Cargo.toml)
 dest="${COMETA_INSTALL_DIR:-$HOME/Applications}"
 python3 -B scripts/macos/check_install.py "$dest/Cometa.app" "$version" "$@"
-for tool in cargo pkg-config ffmpeg iconutil codesign; do
+for tool in cargo ffmpeg iconutil codesign; do
     command -v "$tool" >/dev/null || { echo "Missing $tool. See docs/macos.md" >&2; exit 1; }
 done
 xcode-select -p >/dev/null
-pkg-config --exists libavcodec libavdevice || { echo 'Missing FFmpeg development libraries.' >&2; exit 1; }
+source scripts/macos/ffmpeg-env.sh
 export CARGO_TARGET_DIR="$PWD/target/macos"
 export RUSTFLAGS="--remap-path-prefix=$HOME=/local -C link-arg=-Wl,-headerpad_max_install_names"
 cargo build --release --locked -p cometa

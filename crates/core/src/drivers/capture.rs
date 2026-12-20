@@ -223,7 +223,7 @@ fn reject_format(
 
 /// Qué hacer con el id guardado tras un fallo de apertura en Windows.
 #[derive(Debug, PartialEq, Eq)]
-#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+#[cfg(any(test, all(windows, feature = "ffmpeg")))]
 enum Rebind {
     Keep,
     Switch(String),
@@ -234,7 +234,7 @@ enum Rebind {
 /// ya no está listado, usa el único dispositivo con la misma descripción; con
 /// varios iguales hay que preguntar. Sin etiqueta conocida o sin candidato
 /// (desenchufado) conserva el id y sigue esperando.
-#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+#[cfg(any(test, all(windows, feature = "ffmpeg")))]
 fn rebind(list: &[(String, String)], id: &str, label: Option<&str>) -> Rebind {
     if list.iter().any(|(i, l)| i == id || l == id) {
         return Rebind::Keep;

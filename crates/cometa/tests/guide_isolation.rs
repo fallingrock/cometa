@@ -96,7 +96,7 @@ fn forbidden<'a>(scope: &str, code: &[&'a str]) -> Option<&'a str> {
     // The bridge has access to CometaApp via 'self'. New helper names here
     // need review even if they don't mention a transport or driver directly.
     const GUIDE_METHODS: &str = "
-        current_detection finish has_lesson lesson_frame_ready lesson_source
+        current_detection finish finished has_lesson lesson_frame_ready lesson_source
         open_lesson_review prepare_lesson recent_frame reference_lost scene_ready
         set_lesson_review show_tab start_lesson stop_lesson toast toggle_demo
         video_image reviewing_lesson sim_note";

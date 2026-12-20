@@ -472,7 +472,7 @@ fn mavlink_safe_row(app: &mut CometaApp, ui: &mut Ui) {
         );
     } else if let Some(v) = widgets::switch(
         ui,
-        "Modo seguro (solo vídeo)",
+        "Modo seguro",
         "Sin validación de banco. Quitar SEGURO no arma ni despega.",
         app.dry,
     ) {
@@ -851,9 +851,8 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().interact_size.y = TOUCH_MIN;
         let width = ui.available_width();
-        let clear = !app.settings_query.is_empty();
         let search_w = (width * 0.42).clamp(200., 356.);
-        let title_w = (width - search_w - if clear { 108. } else { 9. }).max(160.);
+        let title_w = (width - search_w - ui.spacing().item_spacing.x - 1.).max(120.);
         ui.allocate_ui_with_layout(
             Vec2::new(title_w, TOUCH_MIN),
             egui::Layout::left_to_right(egui::Align::Center),
@@ -866,27 +865,12 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
                 );
             },
         );
-        widgets::text_field(
+        widgets::search_field(
             ui,
             &mut app.settings_query,
             "Buscar en todos los ajustes…",
             search_w,
         );
-        if clear
-            && widgets::touch(
-                ui,
-                Vec2::new(90., TOUCH_MIN),
-                "Limpiar",
-                "",
-                Kind::Ghost,
-                FONT_SMALL,
-                0.,
-                true,
-            )
-            .clicked()
-        {
-            app.settings_query.clear();
-        }
     });
     if ui.available_width() >= 850. {
         ui.add_space(20.);
@@ -897,6 +881,7 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
             t("Los ajustes del simulador solo se conservan durante esta sesión."),
         );
     }
+    let searching = !app.settings_query.trim().is_empty();
     if !searching && app.settings_page == SettingsPage::System {
         panel(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
@@ -961,6 +946,7 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
         shown += 1;
     }
     let demo_group = app.demo.is_none().then_some(&DEMO_SETTINGS);
+    let mut group = None;
     for &(page, keys, draw) in SETTINGS.iter().chain(demo_group) {
         if demo_links && page == SettingsPage::Links {
             continue;
@@ -968,12 +954,32 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
         let matches = if q.is_empty() {
             app.settings_page == page
         } else {
-            matches_keys(&q, keys) || matches_keys(&q, t(page.label()))
+            let indexed = settings_keywords(keys);
+            let category = settings_keywords(page.label());
+            q.split_whitespace()
+                .all(|word| indexed.contains(word) || category.contains(word))
         };
         if !matches {
             continue;
         }
         shown += 1;
+        if searching && group != Some(page) {
+            group = Some(page);
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new(t(page.label()))
+                        .color(ICE)
+                        .font(head(FONT_SUB)),
+                );
+                if widgets::pill_button(ui, "Ir a", Kind::Ghost, true).clicked() {
+                    app.show_settings(page);
+                    ui.scroll_to_cursor(Some(egui::Align::TOP));
+                }
+            });
+            if app.settings_query.is_empty() {
+                return;
+            }
+        }
         ui.push_id((page, keys), |ui| {
             if matches!(page, SettingsPage::Flight | SettingsPage::Safety) {
                 draw(app, ui);
@@ -984,7 +990,7 @@ fn settings(app: &mut CometaApp, ui: &mut Ui) {
     }
     if !q.is_empty() {
         let title = "Emisión";
-        if matches_keys(&q, &format!("RTMP RTMPS {}", t(title))) {
+        if matches_keys(&q, STREAM_KEYS) {
             shown += 1;
             if widgets::pill_button(ui, title, Kind::Normal, true).clicked() {
                 app.show_settings(SettingsPage::Stream);
@@ -1018,16 +1024,39 @@ fn manual_link(ui: &mut Ui) {
     }
 }
 
+const STREAM_KEYS: &str = "Emisión RTMP RTMPS stream broadcast";
+
+/// Cache only the fixed groups. Neither search strings nor user data are kept.
+fn settings_keywords(keys: &str) -> &'static str {
+    static INDEX: std::sync::OnceLock<std::collections::HashMap<&'static str, String>> =
+        std::sync::OnceLock::new();
+    INDEX
+        .get_or_init(|| {
+            SETTINGS
+                .iter()
+                .map(|(_, keys, _)| *keys)
+                .chain([DEMO_SETTINGS.1, STREAM_KEYS])
+                .chain(SettingsPage::PAGES.iter().map(|(name, _)| *name))
+                .map(|keys| {
+                    let base = fold(keys);
+                    let mut terms = base.clone();
+                    for (source, translations) in crate::i18n::search_labels() {
+                        if base.contains(source) {
+                            terms.push(' ');
+                            terms.push_str(translations);
+                        }
+                    }
+                    (keys, terms)
+                })
+                .collect()
+        })
+        .get(keys)
+        .map_or("", String::as_str)
+}
+
 fn matches_keys(query: &str, keys: &str) -> bool {
-    let keys = fold(keys);
-    query.split_whitespace().all(|word| {
-        let word = fold(word);
-        keys.contains(&word)
-            || (word.chars().count() >= 3
-                && crate::i18n::related_terms(&word)
-                    .iter()
-                    .any(|term| keys.contains(&fold(term))))
-    })
+    let indexed = settings_keywords(keys);
+    query.split_whitespace().all(|word| indexed.contains(word))
 }
 
 const DEMO_SETTINGS: SettingsGroup = (
@@ -1107,7 +1136,7 @@ const SETTINGS: &[SettingsGroup] = &[
     ),
     (
         SettingsPage::System,
-        "panel web local navegador historial movil tableta red local tailscale solo lectura panel web local browser history mobile tablet read only",
+        "panel web local navegador historial movil tableta red local tailscale solo lectura navegador nube sincronizar sincronización cuenta almacenamiento vincular cloud browser history mobile tablet read only sync storage account",
         |app, ui| crate::web_panel::settings(app, ui),
     ),
     (
@@ -1134,6 +1163,7 @@ pub(crate) fn fold(s: &str) -> String {
         .replace('æ', "ae")
         .replace('œ', "oe")
         .chars()
+        .filter(|c| !('\u{0300}'..='\u{036f}').contains(c))
         .map(|c| match c {
             'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' | 'ă' | 'ą' => 'a',
             'ç' | 'ć' => 'c',
@@ -1670,8 +1700,8 @@ fn settings_safety(app: &mut CometaApp, ui: &mut Ui) {
                 mavlink_safe_row(app, ui);
             } else if let Some(v) = widgets::switch(
                 ui,
-                "Modo seguro (solo vídeo)",
-                "Solo vídeo y telemetría. Activo al arrancar salvo en la demo.",
+                "Modo seguro",
+                "Bloquea el despegue. Un descenso activo continúa.",
                 app.dry,
             ) {
                 app.request_dry(v);
@@ -1882,6 +1912,9 @@ fn settings_video(app: &mut CometaApp, ui: &mut Ui) {
         {
             app.toggle_record();
         }
+        ui.collapsing(crate::i18n::t("Diagnóstico de enlace"), |ui| {
+            app.link_diagnostics(ui)
+        });
         if let Some(drops) = app.hevc_drops() {
             use crate::i18n::t;
             ui.horizontal_wrapped(|ui| {
@@ -2041,6 +2074,11 @@ fn settings_demo(app: &mut CometaApp, ui: &mut Ui) {
 fn settings_practice(app: &mut CometaApp, ui: &mut Ui) {
     use cometa_core::demo_sim::SimProfile;
 
+    if app.manual_practice(ui) {
+        app.restart_demo(false);
+        app.start_manual_practice();
+        return;
+    }
     widgets::section(ui, "Simulador", |ui| {
         ui.label(
             egui::RichText::new(crate::i18n::t(
@@ -3200,7 +3238,7 @@ fn log(app: &mut CometaApp, ui: &mut Ui) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().interact_size.y = TOUCH_MIN;
         ui.spacing_mut().item_spacing.x = gap;
-        let action_w = if compact { 92. } else { 110. };
+        let action_w = ["Copiar","Guardar","Enviar","Carpeta","Limpiar"].into_iter().map(|label|ui.painter().layout_no_wrap(t(label).into(),medium(FONT_BODY),TXT).size().x+32.).fold(if compact {92.} else {110.},f32::max);
         let title_w = (ui.available_width() - 5. * (action_w + gap)).max(150.);
         ui.allocate_ui_with_layout(
             Vec2::new(title_w, TOUCH_MIN),
@@ -3562,6 +3600,31 @@ fn pad(app: &mut CometaApp, ui: &mut Ui) {
             );
         }
     });
+    if app.at_start() && app.pad_reading.is_some() && app.pad_wizard.is_none() {
+        use crate::i18n::t;
+        if let Some(check) = &app.pad_check {
+            let remaining = cometa_core::sticks::BUTTON_NAMES
+                .into_iter()
+                .filter_map(|(mask, label)| (check.buttons & mask == 0).then_some(label))
+                .collect::<Vec<_>>()
+                .join(" ");
+            ui.label(t(
+                "Centra los sticks, recorre los extremos, pulsa los botones y suelta todo.",
+            ));
+            ui.label(format!("{} / 10 · {remaining}", check.axes.count_ones()));
+            if check.complete() {
+                ui.colored_label(GRN, t("Comprobación completada"));
+            }
+            if widgets::pill_button(ui, "Cerrar", Kind::Normal, true).clicked() {
+                app.pad_check = None;
+            }
+            return;
+        }
+        if widgets::pill_button(ui, "Comprobar mando", Kind::Normal, true).clicked() {
+            app.pad_check = Some(Default::default());
+            return;
+        }
+    }
     let reading = app.pad_reading;
     let slot = reading.and_then(|p| p.slot);
     let other_slots: Vec<u8> = app
@@ -4024,7 +4087,7 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
             if let Some(on) = widgets::switch(
                 ui,
                 "Activar detección",
-                "Analiza cada frame del vídeo con los modelos elegidos",
+                "Analiza hasta 12 imágenes por segundo",
                 app.settings.detect,
             ) {
                 app.request_vision(on);
@@ -4103,6 +4166,26 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().interact_size.y = 18.0;
                 if let Some(det) = &app.detection {
+                    if app.current_detection().is_some() {
+                        if let Ok(tracks) = det.tracker.try_lock() {
+                            ui.label(format!(
+                                "{} · {}/{}",
+                                crate::i18n::t("Seguimientos confirmados"),
+                                tracks.confirmed_tracks(),
+                                tracks.live_tracks()
+                            ));
+                        }
+                    }
+                    if det.late_frames() > 0 {
+                        ui.colored_label(
+                            AMB,
+                            format!(
+                                "{} · {}",
+                                crate::i18n::t("Descartados por antigüedad (>500 ms)"),
+                                det.late_frames()
+                            ),
+                        );
+                    }
                     let reason = det.unavailable_reason();
                     let current = app.current_detection().is_some();
                     let estado = if !app.settings.detect {
@@ -4352,7 +4435,7 @@ fn fauna(app: &mut CometaApp, ui: &mut Ui) {
                     if let Some(conf) = widgets::stepper(
                         ui,
                         "Umbral",
-                        "Confianza mínima para contar una detección",
+                        "Confianza mínima para mostrar una caja",
                         app.settings.detect_conf,
                         0.05,
                         0.95,
@@ -4457,7 +4540,7 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
                     local.as_slice(),
                 )
             } else {
-                ("Servicios externos","external","Al enviar una pregunta compartes telemetría, ubicación aproximada, avistamientos y datos del último informe con el proveedor.",remote.as_slice())
+                ("Servicios externos","external","El proveedor recibe tu pregunta y el contexto que elijas en Datos para el proveedor.",remote.as_slice())
             };
             ui.spacing_mut().item_spacing.y = 12.;
             ui.horizontal(|ui| {
@@ -4566,8 +4649,8 @@ fn settings_assistant(app: &mut CometaApp, ui: &mut Ui) {
                     })
                     .width(260.0)
                     .show_ui(ui, |ui| {
-                        for m in &models {
-                            ui.selectable_value(&mut sel, models.iter().position(|x| x == m), m);
+                        for (index, m) in models.iter().enumerate() {
+                            ui.selectable_value(&mut sel, Some(index), m);
                         }
                     });
                 if let Some(i) = sel {
@@ -4886,7 +4969,7 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
                         &app.settings.llm_model
                     },
                     if app.settings.llm_provider.uses_network() {
-                        "envía telemetría, posición a ~100 m"
+                        "proveedor externo"
                     } else {
                         "local, no sale nada"
                     }
@@ -4901,6 +4984,88 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
         }
     });
     ui.add_space(space(1));
+    // Sharing controls stay reachable even when the conversation follows
+    // the most recent response at the bottom of its own scroll area.
+    if app.settings.llm_provider.uses_network()
+        && crate::chat::ChatState::configured(
+            app.settings.llm_provider,
+            &app.settings.llm_api_key_env,
+        )
+    {
+        use crate::i18n::t;
+        let count = [
+            app.chat.share_archive,
+            app.chat.share_history,
+            app.chat.share_telemetry,
+        ]
+        .into_iter()
+        .filter(|v| *v)
+        .count();
+        let label = format!("{} · {count}/3", t("Datos para el proveedor"));
+        egui::CollapsingHeader::new(egui::RichText::new(label).color(if count > 0 {
+            ICE
+        } else {
+            MUT
+        }))
+        .id_salt("assistant-sharing")
+        .show(ui, |ui| {
+            let changed = ui
+                .horizontal_wrapped(|ui| {
+                    ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+                    let telemetry = ui
+                        .checkbox(
+                            &mut app.chat.share_telemetry,
+                            t("Telemetría y posición aproximada"),
+                        )
+                        .changed();
+                    let archive = ui
+                        .checkbox(
+                            &mut app.chat.share_archive,
+                            t("Último informe y avistamientos"),
+                        )
+                        .changed();
+                    let history = ui
+                        .checkbox(&mut app.chat.share_history, t("Historial del chat"))
+                        .changed();
+                    telemetry || archive || history
+                })
+                .inner;
+            if changed {
+                app.chat.preview = None;
+            }
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+                if widgets::pill_button(
+                    ui,
+                    "Vista previa",
+                    Kind::Normal,
+                    !app.chat.streaming() && !app.chat.draft.trim().is_empty(),
+                )
+                .clicked()
+                {
+                    let system = app.build_assistant_system_prompt();
+                    app.chat.preview_request(system);
+                }
+                if count > 0 && widgets::pill_button(ui, "Restablecer", Kind::Ghost, true).clicked()
+                {
+                    app.chat.reset_sharing();
+                }
+                if app.chat.preview.is_some()
+                    && widgets::pill_button(ui, "Cerrar", Kind::Ghost, true).clicked()
+                {
+                    app.chat.preview = None;
+                }
+            });
+            if let Some((_, preview)) = &app.chat.preview {
+                ScrollArea::vertical()
+                    .id_salt("outgoing-preview")
+                    .max_height(168.)
+                    .show(ui, |ui| {
+                        ui.label(egui::RichText::new(preview).font(proportional(FONT_SMALL)));
+                    });
+            }
+        });
+    }
     // Historial + parcial de streaming.
     // Cuenta el margen del historial, el compositor y la fila de acciones.
     let body_h =
@@ -4940,6 +5105,7 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
                             }
                         });
                         if let Some(prompt) = pick {
+                            app.chat.preview = None;
                             app.chat.draft = crate::i18n::t(prompt).to_owned();
                             app.submit_assistant();
                         }
@@ -4976,7 +5142,6 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
             app.settings.llm_provider,
             &app.settings.llm_api_key_env,
         );
-    let can_send = !busy && !app.chat.draft.trim().is_empty();
     ui.horizontal(|ui| {
         let resp = widgets::text_field(
             ui,
@@ -4984,7 +5149,11 @@ fn assistant(app: &mut CometaApp, ui: &mut Ui) {
             "Pregunta sobre esta sesión…",
             (ui.available_width() - if busy { 208.0 } else { 104.0 }).max(120.0),
         );
+        if resp.changed() {
+            app.chat.preview = None;
+        }
         let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let can_send = !busy && !app.chat.draft.trim().is_empty();
         if widgets::touch(
             ui,
             Vec2::new(96.0, CONTROL_H),
@@ -5394,6 +5563,7 @@ mod tests {
     #[test]
     fn fold_ignores_accents_and_case() {
         assert_eq!(fold("Batería vídeo"), "bateria video");
+        assert_eq!(fold("Vi\u{301}deo Łódź Œil"), "video lodz oeil");
         assert_eq!(fold("Straße Öl Çağrı"), "strasse ol cagri");
         assert!(fold("vídeo captura").contains(&fold("video")));
     }

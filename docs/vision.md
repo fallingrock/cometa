@@ -52,7 +52,9 @@ En **F2 → Tienda de modelos** hay **12 fichas** en una instalación limpia. On
 
 ### Probar con imágenes
 
-**Ejemplos** contiene imágenes de referencia. **Probar** ejecuta el modelo activo en este equipo. El resultado incluye el proveedor de ejecución y la mediana de tres mediciones. Esa cifra mide tiempo de cálculo. La calidad de las predicciones se evalúa aparte con imágenes representativas.
+La barra muestra el modelo y las muestras completadas de un total de 30. **Cancelar** interrumpe la medición entre inferencias. Si ya hay una en curso, espera a que termine. Las mediciones incompletas se descartan.
+
+**Ejemplos** contiene imágenes de referencia. **Probar** ejecuta el modelo activo en este equipo. Tras el calentamiento se miden 30 pasadas. Se muestran el proveedor de ejecución, la mediana, el percentil 95 y los fps teóricos. **Misma imagen** permite comparar varios modelos con los mismos píxeles. **Probar vídeo** usa una imagen de cada segundo del clip incluido para los detectores. La vista previa muestra el segundo 13,5. El cronómetro de inferencia excluye la decodificación. La recomendación usa el p95. Hasta unos 83 ms corresponde al objetivo de 12 Hz, de ahí a 500 ms se recomienda uso ocasional y desde 500 ms se recomienda fotografía. El diagnóstico de la cabina cuenta los fotogramas que caducan. La latencia completa incluye la captura, la decodificación y la carga simultánea de otros modelos. La calidad de las predicciones se evalúa aparte con imágenes representativas.
 
 Para comparar las dos variantes de **Aves europeas**, abre **Foto → ConvNeXt**. Descarga INT8, prueba la [foto de carbonero común](../crates/cometa/assets/demo/great-tit.jpg) y anota el resultado. Descarga FP32, pulsa **Usar este peso** y repite la prueba con la misma imagen. La etiqueta de referencia es `Great tit`. Centra el ave en las fotos propias porque el clasificador usa un recorte central.
 
@@ -118,25 +120,35 @@ En la revisión de desarrollo, un aviso de Visión indica una posible detección
 1. Cometa toma la imagen más reciente, sin cola. El objetivo es analizar 12 imágenes por segundo. El indicador muestra la frecuencia real. Una imagen congelada no aporta más votos. Se descartan resultados y avisos que llegan más de 500 ms después de la captura o que no corresponden a la resolución actual. Una interrupción del vídeo o un cambio de fuente reinicia el seguimiento.
 2. Adapta la imagen al tamaño de entrada del modelo. Según la ficha, añade márgenes o estira la imagen.
 3. ONNX Runtime ejecuta los modelos por turnos. Si falla una inferencia, el detector puede devolver cero cajas sin emitir un aviso.
-4. Cometa descarta las cajas por debajo del umbral y recorta las restantes a los límites del fotograma. Para contar votos de la misma clase conserva la caja de mayor confianza si el solapamiento es muy alto o una está casi contenida en la otra. Dos objetos muy juntos pueden confundirse.
-5. Una detección se confirma cuando aparece en **3 de las últimas 5 inferencias**. Las cajas se asocian por IoU ≥ 0,3. Si no se alcanza ese solapamiento se comprueban la distancia entre centros y la escala. Un cambio de diagonal superior al doble impide la asociación por centro. Un encuentro sin verse durante 8 s se cierra, y uno confirmado que reaparece dentro de esa gracia no genera aviso nuevo.
+4. El umbral del usuario controla qué cajas se muestran. Las cajas se recortan a los límites del fotograma. Para cada objeto se da prioridad a la caja con mayor confianza que pueda votar. Cuando varias cajas de humo de la misma clase se solapan, cuentan como una sola si su IoU es al menos 0,40 o si cubren al menos el 85 % de la menor con IoU de 0,30 o más. Dos columnas muy juntas pueden confundirse.
+5. Se necesitan **3 votos en las últimas 5 inferencias** para confirmar una pista. Las cajas se asocian por IoU ≥ 0,3. Si no se alcanza ese solapamiento se comprueban la distancia entre centros y la escala. Un cambio de diagonal superior al doble impide la asociación por centro. La pista se cierra tras 8 s sin un voto válido. Si reaparece antes de ese plazo, conserva su confirmación y no genera otro aviso.
 6. Un encuentro nuevo con GPS se fusiona con uno cerrado a ≤ 15 m (haversine) y ≤ 90 s. Cada registro cerrado solo se puede asignar a una pista a la vez. Sin posición no hay fusión por distancia.
 7. Al confirmar un avistamiento, Cometa muestra el aviso y pone en cola la foto con cajas, la miniatura y el JSON. En una fusión, solo reemplaza la foto si mejora la confianza. La detección se avisa aunque no haya almacenamiento. Al marcar una foto aparece **Guardando foto…** hasta que termine la escritura. Si falla, aparece **No se pudo guardar el avistamiento** y se registra el error sin incluir rutas privadas.
 
+### Cómo interpretar el humo
+
+**? Humo** indica una posible detección aún sin confirmar. **+ Humo** identifica una pista que ya ha acumulado los votos necesarios. La marca indica persistencia en el vídeo y puede equivocarse. La opción de marcar una foto a mano sigue disponible.
+
+- Fire & Smoke y Wildfire Smoke admiten un voto de humo a partir de 0,60 de confianza. FireSmockDetect exige 0,68. Se respeta el umbral del usuario si es más alto.
+- Por debajo de ese nivel, una caja visible puede votar si contiene una zona clara, poco saturada y de transiciones suaves. Se evalúa una cuadrícula de 16 × 16 dentro de la caja. Al menos un tercio de las muestras con vecinos debe cumplir esos criterios y debe existir variación de luminosidad. Una superficie blanca uniforme por sí sola no basta.
+- Una caja sin evidencia suficiente puede mostrar la continuidad de una pista confirmada si se solapa con ella. Por sí sola no abre, reactiva ni prolonga una pista, ni dispara el guardado automático o la vibración. Este filtro solo afecta al humo. Puede descartar humo oscuro, pequeño o tenue y aceptar nubes o niebla.
+
 ### Ensayo local con el vídeo incluido
 
-Se compararon cuatro pesos del catálogo sobre el mismo vídeo de 30 segundos. Se revisaron las escenas a mano y se analizaron 360 imágenes por modelo, a 12 muestras por segundo de vídeo, con umbral 0,25 y ONNX Runtime en CPU. El seguimiento se mantuvo entre escenas. Se ejecutó sin cámara, sin conexión a una aeronave y sin usar la guía del vídeo. Se ajustó la asociación de cajas al observar duplicados en este material. **Es una prueba de regresión sobre el mismo clip, sin validación independiente de precisión.**
+Se revisaron las escenas del vídeo incluido de 30 s. Cada modelo analizó por separado 360 imágenes a 12 muestras por segundo de vídeo, con umbral 0,25 y seguimiento continuo. Se usó ONNX Runtime en CPU en el Mac y DirectML en la Legion Go. La prueba funcionó sin cámara, sin aeronave y sin consultar las anotaciones de la guía durante la inferencia. **El mismo vídeo sirvió para ajustar el filtro y probar regresiones. No mide la precisión en vuelo.**
 
-Cada celda indica fotogramas con la clase confirmada sobre el total del tramo. En negativos se cuenta cualquier clase confirmada por el modelo. Un aviso nuevo se cuenta al abrir una pista, una sola vez aunque siga siendo visible.
+Cada celda de escena indica el número de fotogramas con la clase confirmada sobre el total del tramo. Los dos equipos obtuvieron los mismos recuentos de fotogramas confirmados. Las últimas columnas cuentan avisos nuevos fuera de su escena antes y después del ajuste. Cada pista nueva cuenta una vez.
 
-| Modelo | Bosque sin humo ni fauna, 0–10 s | Bisonte, 10–20 s | Humo, 20–24 s | Humo y fuego, 24–30 s | Avisos fuera de su escena |
-| --- | ---: | --- | --- | --- | ---: |
-| YOLO26n RGB | 0/120 | Animal 117/120 | 0/48 | 0/72 | 0 |
-| Fire & Smoke | 0/120 | Humo 8/120 | Humo 46/48 | Humo 72/72, fuego 70/72 | 1 |
-| YOLO11n FireSmockDetect | 1/120 | Humo 49/120 | Humo 48/48 | Humo 72/72 | 2 |
-| YOLO26s Wildfire Smoke | 24/120 | Humo 1/120 | Humo 3/48 | Humo 72/72 | 3 |
+| Modelo | Bosque, 0–10 s | Bisonte, 10–20 s | Humo, 20–24 s | Humo y fuego, 24–30 s | Falsos avisos en Mac | Falsos avisos en Legion |
+|---|---|---|---|---|---|---|
+| YOLO26n, vigilancia | 0/120 | Animal 117/120 | 0/48 | 0/72 | 0 → 0 | 0 → 0 |
+| Fire & Smoke | 0/120 | 0/120 | Humo 46/48 | Humo 72/72, fuego 70/72 | 1 → 0 | 1 → 0 |
+| YOLO11n FireSmockDetect | 0/120 | 0/120 | Humo 46/48 | Humo 72/72 | 2 → 0 | 3 → 0 |
+| YOLO26s Wildfire Smoke | 0/120 | 0/120 | Humo 3/48 | Humo 72/72 | 3 → 0 | 3 → 0 |
 
-YOLO26n contó al bisonte una vez en vez de dos. Fire & Smoke marcó humo erróneamente a los 18,417 s y abrió otra pista al aparecer el humo real a los 20,167 s. Antes del ajuste, esa segunda pista heredaba la confirmación del falso positivo. A los 24,167 s hubo dos avisos de fuego en zonas distintas. Los instantes son posiciones dentro del vídeo, sin medición de latencia de extremo a extremo. El ensayo cuenta eventos del detector. La demo conserva desactivados el guardado y la vibración.
+Cada detector de humo abrió una sola pista en el tramo sin llamas. Fire & Smoke y FireSmockDetect tardaron 0,167 s de vídeo en confirmar el humo y Wildfire Smoke tardó 3,167 s. Fire & Smoke confirmó las llamas a los 0,167 s de aparecer. En el Mac abrió dos pistas de fuego en zonas distintas y en la Legion una. YOLO26n contó al bisonte una sola vez en ambos equipos. Los tiempos se refieren al vídeo y excluyen la latencia de procesamiento.
+
+Todavía aparecen cajas provisionales. Por ejemplo, en la Legion, FireSmockDetect dibujó cajas de humo en 48 de las 120 imágenes del bisonte. Ninguna llegó a confirmarse. El ensayo cuenta los eventos del detector antes de que la demo suprima el guardado y la vibración.
 
 Para repetir la [prueba de vídeo](../crates/core/tests/vision_field.rs) se necesita FFmpeg en el PATH, ONNX Runtime y los cuatro archivos exactos de [models/manifest.json](../models/manifest.json). El ensayo verifica los SHA-256 antes de cargar cada uno. No descarga modelos ni utiliza credenciales.
 

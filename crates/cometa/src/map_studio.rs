@@ -218,6 +218,14 @@ impl BaseStyle {
     }
 }
 
+type TerrainPlan = (Vec<Area>, usize, u64);
+struct DownloadEstimate {
+    zoom: u8,
+    terrain: Result<TerrainPlan, String>,
+    space: Option<u64>,
+    checked: std::time::Instant,
+}
+
 type MosaicJob = (Arc<Transfer>, JoinHandle<Result<usize, String>>);
 type QuickSheetJob = (Arc<Transfer>, JoinHandle<Result<Sheet, String>>);
 type DemJob = (Arc<Transfer>, JoinHandle<Result<PathBuf, String>>);
@@ -288,7 +296,11 @@ pub struct MapStudio {
     seal_cache: Option<(u64, UploadSeal)>,
     /// Mosaico multi-hoja
     pub mosaic_cell_span: f64,
-    pub mosaic_plan: Option<MosaicPlan>,
+    planning: Option<JoinHandle<Result<MosaicPlan, String>>>,
+    mosaic_plan: Option<Arc<MosaicPlan>>,
+    estimate: Option<DownloadEstimate>,
+    mosaic_result: Option<Result<usize, String>>,
+    dem_result: Option<Result<String, String>>,
     mosaic_job: Option<MosaicJob>,
     /// DEM local
     pub dem_zoom: u8,
@@ -382,7 +394,11 @@ impl Default for MapStudio {
             upload_seal: None,
             seal_cache: None,
             mosaic_cell_span: 1500.0,
+            planning: None,
             mosaic_plan: None,
+            estimate: None,
+            mosaic_result: None,
+            dem_result: None,
             mosaic_job: None,
             dem_zoom: 11,
             dem_job: None,
@@ -941,6 +957,20 @@ fn poll_studio(app: &mut CometaApp, ctx: &egui::Context, home_fix: Option<[f64; 
 
     if app
         .map_studio
+        .planning
+        .as_ref()
+        .is_some_and(JoinHandle::is_finished)
+    {
+        if let Some(job) = app.map_studio.planning.take() {
+            match job.join().unwrap_or_else(|_| Err("Error de mapa".into())) {
+                Ok(plan) => app.map_studio.mosaic_plan = Some(Arc::new(plan)),
+                Err(error) => app.map_studio.mosaic_result = Some(Err(error)),
+            }
+        }
+    }
+
+    if app
+        .map_studio
         .mosaic_job
         .as_ref()
         .is_some_and(|(_, j)| j.is_finished())
@@ -951,15 +981,17 @@ fn poll_studio(app: &mut CometaApp, ctx: &egui::Context, home_fix: Option<[f64; 
                 .unwrap_or_else(|_| Err("Error descargando mosaico".into()))
             {
                 Ok(count) => {
-                    app.map_studio.error.clear();
-                    app.map_studio.note = format!("Mosaico descargado: {count} hojas");
+                    app.map_studio.mosaic_result = Some(Ok(count));
+                    app.map_studio.mosaic_plan = None;
+                    app.map_studio.estimate = None;
                     app.map_studio.tex_cache = SheetTextureCache::default();
                     app.missions.map.reload_cache();
                     revised = true;
                 }
                 Err(e) => {
-                    app.map_studio.note.clear();
-                    app.map_studio.error = e;
+                    app.map_studio.mosaic_result = Some(Err(e));
+                    app.map_studio.estimate = None;
+                    app.missions.map.reload_cache();
                 }
             }
         }
@@ -977,12 +1009,11 @@ fn poll_studio(app: &mut CometaApp, ctx: &egui::Context, home_fix: Option<[f64; 
                 .unwrap_or_else(|_| Err("Error descargando DEM".into()))
             {
                 Ok(path) => {
-                    app.map_studio.error.clear();
                     let name = path
                         .file_name()
                         .and_then(|s| s.to_str())
                         .unwrap_or("dem.pmtiles");
-                    app.map_studio.note = format!("Relieve DEM guardado: {name}");
+                    app.map_studio.dem_result = Some(Ok(name.to_owned()));
                     let maps_dir = app.missions.map.root.clone();
                     app.map_studio.dem_packs = list_dem_packs(&maps_dir);
                     if let Some(idx) = app
@@ -993,14 +1024,16 @@ fn poll_studio(app: &mut CometaApp, ctx: &egui::Context, home_fix: Option<[f64; 
                     {
                         app.map_studio.select_dem(idx);
                         app.map_studio.show_relief = app.map_studio.dem_store.is_some();
+                        if !app.map_studio.show_relief {
+                            app.map_studio.dem_result = Some(Err("Paquete DEM no válido".into()));
+                        }
                     } else {
-                        app.map_studio.error = "Paquete DEM no válido".into();
+                        app.map_studio.dem_result = Some(Err("Paquete DEM no válido".into()));
                     }
                     revised = true;
                 }
                 Err(e) => {
-                    app.map_studio.note.clear();
-                    app.map_studio.error = e;
+                    app.map_studio.dem_result = Some(Err(e));
                 }
             }
         }
@@ -1090,6 +1123,7 @@ fn poll_studio(app: &mut CometaApp, ctx: &egui::Context, home_fix: Option<[f64; 
     if app.map_studio.profile_dirty
         || app.map_studio.profile_job.is_some()
         || app.map_studio.quick_job.is_some()
+        || app.map_studio.planning.is_some()
         || app.map_studio.mosaic_job.is_some()
         || app.map_studio.dem_job.is_some()
         || app.map_studio.relief_job.is_some()
@@ -2357,6 +2391,65 @@ fn dock_explore(app: &mut CometaApp, ui: &mut Ui) {
     }
 }
 
+// Cover exactly the planned sheets, including strips along a route. The
+// viewport may already have moved by the time the pilot starts downloading.
+fn terrain_plan(plan: &MosaicPlan, zoom: u8) -> Result<TerrainPlan, String> {
+    let areas: Vec<_> = plan
+        .sheets
+        .iter()
+        .map(|s| Area::from_view(s.center, s.span, s.span))
+        .collect();
+    let tiles = dem::coverage_tiles(&areas, zoom)?;
+    let missing = plan.sheets.len().saturating_sub(plan.cached_count);
+    let bytes = plan.est_bytes * missing as u64 / plan.sheets.len().max(1) as u64
+        + tiles.len() as u64 * 256 * 1024;
+    Ok((areas, tiles.len(), bytes))
+}
+
+fn plan_download(app: &mut CometaApp, area: Area, route: Option<Vec<Point>>) {
+    let map = &app.missions.map;
+    let (layer, px, format) = (
+        map.selected_layer(),
+        map.selected_px(),
+        map.selected_format(),
+    );
+    let root = map.root.clone();
+    let studio = &mut app.map_studio;
+    let span = studio.mosaic_cell_span;
+    studio.estimate = None;
+    studio.mosaic_plan = None;
+    studio.mosaic_result = None;
+    // Validating cached 8K sheets can touch many files. Never do this in a paint callback.
+    studio.planning = Some(std::thread::spawn(move || match route {
+        Some(points) => mosaic::plan_corridor(&points, 300., layer, span, px, format, &root),
+        None => mosaic::plan_area(area, layer, span, px, format, &root),
+    }));
+}
+
+fn start_dem(app: &mut CometaApp, areas: Vec<Area>, zoom: u8) {
+    let tx = Arc::new(Transfer::default());
+    let job_tx = tx.clone();
+    let root = app.missions.map.root.clone();
+    let handle = std::thread::spawn(move || {
+        let rt = cometa_core::runtime::io()?;
+        rt.block_on(dem::fetch_dem(&areas, zoom, &root, &job_tx))
+    });
+    app.map_studio.dem_result = None;
+    app.map_studio.dem_job = Some((tx, handle));
+}
+
+fn start_mosaic(app: &mut CometaApp, plan: Arc<MosaicPlan>) {
+    app.map_studio.mosaic_result = None;
+    let tx = Arc::new(Transfer::default());
+    let job_tx = tx.clone();
+    let root = app.missions.map.root.clone();
+    let handle = std::thread::spawn(move || {
+        let rt = cometa_core::runtime::io()?;
+        rt.block_on(mosaic::fetch_mosaic(&plan, &root, &job_tx))
+    });
+    app.map_studio.mosaic_job = Some((tx, handle));
+}
+
 fn dock_download(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect, mission: Option<&Mission>) {
     ui.label(
         RichText::new(t("Descargador 4K / 8K y Mosaicos"))
@@ -2417,9 +2510,49 @@ fn dock_download(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect, mission: O
         app.missions.map.span * h / w,
     );
 
+    if let Some(result) = &app.map_studio.mosaic_result {
+        match result {
+            Ok(count) => ui.colored_label(
+                GRN,
+                format!("{} · +{count}", t("Mapa guardado sin conexión")),
+            ),
+            Err(error) => {
+                ui.colored_label(AMB, format!("{} · {}", t("Mapa"), crate::i18n::text(error)))
+            }
+        };
+    }
+    if let Some(result) = &app.map_studio.dem_result {
+        match result {
+            Ok(name) => ui.colored_label(
+                GRN,
+                crate::i18n::text(format!("Relieve DEM guardado: {name}")),
+            ),
+            Err(error) => ui.colored_label(
+                AMB,
+                format!("{} · {}", t("Relieve DEM"), crate::i18n::text(error)),
+            ),
+        };
+    }
+    let busy = app.map_studio.mosaic_job.is_some() || app.map_studio.planning.is_some();
+    if app.map_studio.planning.is_some() {
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label(t("Comprobando…"));
+        });
+    }
+    if !busy
+        && app.map_studio.mosaic_plan.as_ref().is_some_and(|plan| {
+            plan.layer != app.missions.map.selected_layer()
+                || plan.width_px != app.missions.map.selected_px()
+                || plan.format != app.missions.map.selected_format()
+        })
+    {
+        app.map_studio.mosaic_plan = None;
+        app.map_studio.estimate = None;
+    }
     if let Some((tx, _)) = &app.map_studio.mosaic_job {
-        let tx = tx.clone();
-        offline::progress(ui, &tx);
+        ui.strong(t("Mapa"));
+        offline::progress(ui, tx);
     }
 
     widgets::card(ui, G3, G2, |ui| {
@@ -2428,85 +2561,140 @@ fn dock_download(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect, mission: O
                 .font(head(FONT_SMALL))
                 .color(TXT),
         );
-        ui.add(
-            egui::Slider::new(&mut app.map_studio.mosaic_cell_span, 250.0..=10_000.0)
-                .logarithmic(true)
-                .text(t("Celda (m)")),
-        );
+        if ui
+            .add_enabled(
+                !busy,
+                egui::Slider::new(&mut app.map_studio.mosaic_cell_span, 250.0..=10_000.0)
+                    .logarithmic(true)
+                    .text(t("Celda (m)")),
+            )
+            .changed()
+        {
+            app.map_studio.mosaic_plan = None;
+            app.map_studio.estimate = None;
+        }
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().interact_size.y = CONTROL_H_SM;
-            if widgets::pill_button(ui, "Planificar área visible", Kind::Normal, true).clicked() {
-                let res = mosaic::plan_area(
-                    area,
-                    app.missions.map.selected_layer(),
-                    app.map_studio.mosaic_cell_span,
-                    app.missions.map.selected_px(),
-                    app.missions.map.selected_format(),
-                    &app.missions.map.root,
-                );
-                match res {
-                    Ok(plan) => {
-                        app.map_studio.error.clear();
-                        app.map_studio.mosaic_plan = Some(plan);
-                    }
-                    Err(e) => app.map_studio.error = e,
-                }
+            if widgets::pill_button(ui, "Planificar área visible", Kind::Normal, !busy).clicked() {
+                plan_download(app, area, None);
             }
-            let route_pts: Vec<Point> = if !app.map_studio.active_plan.waypoints.is_empty() {
-                app.map_studio
-                    .active_plan
-                    .waypoints
-                    .iter()
-                    .map(|w| [w.lat, w.lon])
-                    .collect()
-            } else if let Some(m) = mission {
-                m.samples.iter().filter_map(|p| p.gps).collect()
+            let waypoints = &app.map_studio.active_plan.waypoints;
+            let has_route = if waypoints.is_empty() {
+                mission.is_some_and(|m| m.samples.iter().filter_map(|s| s.gps).take(2).count() == 2)
             } else {
-                Vec::new()
+                waypoints.len() >= 2
             };
-            if route_pts.len() >= 2
-                && widgets::pill_button(ui, "Corredor de ruta", Kind::Normal, true).clicked()
+            if has_route
+                && widgets::pill_button(ui, "Corredor de ruta", Kind::Normal, !busy).clicked()
             {
-                let res = mosaic::plan_corridor(
-                    &route_pts,
-                    300.0,
-                    app.missions.map.selected_layer(),
-                    app.map_studio.mosaic_cell_span,
-                    app.missions.map.selected_px(),
-                    app.missions.map.selected_format(),
-                    &app.missions.map.root,
-                );
-                match res {
-                    Ok(plan) => {
-                        app.map_studio.error.clear();
-                        app.map_studio.mosaic_plan = Some(plan);
-                    }
-                    Err(e) => app.map_studio.error = e,
-                }
+                let route_pts: Vec<Point> = if !waypoints.is_empty() {
+                    waypoints.iter().map(|w| [w.lat, w.lon]).collect()
+                } else {
+                    mission
+                        .into_iter()
+                        .flat_map(|m| m.samples.iter().filter_map(|s| s.gps))
+                        .collect()
+                };
+                plan_download(app, area, Some(route_pts));
             }
         });
 
         if let Some(plan) = app.map_studio.mosaic_plan.clone() {
-            let est_mb = plan.est_bytes as f64 / (1024.0 * 1024.0);
+            let zoom = app.map_studio.dem_zoom;
+            let root = &app.missions.map.root;
+            if app
+                .map_studio
+                .estimate
+                .as_ref()
+                .is_none_or(|e| e.zoom != zoom)
+            {
+                app.map_studio.estimate = Some(DownloadEstimate {
+                    zoom,
+                    terrain: terrain_plan(&plan, zoom),
+                    space: cred::available_space(root),
+                    checked: std::time::Instant::now(),
+                });
+            }
+            let estimate = app
+                .map_studio
+                .estimate
+                .as_mut()
+                .expect("estimate initialized");
+            if estimate.checked.elapsed() >= Duration::from_secs(5) {
+                estimate.space = cred::available_space(root);
+                estimate.checked = std::time::Instant::now();
+            }
             ui.label(
                 RichText::new(format!(
-                    "{} hojas ({} en caché) · ~{est_mb:.1} MB",
+                    "{} · {} / {} · {} px",
+                    t("Cobertura"),
+                    plan.cached_count,
                     plan.sheets.len(),
-                    plan.cached_count
+                    plan.width_px
                 ))
-                .font(mono(FONT_MONO_DATA))
-                .color(MUT),
+                .font(medium(FONT_SMALL))
+                .color(TXT),
             );
-            let busy = app.map_studio.mosaic_job.is_some();
-            if widgets::pill_button(ui, "Descargar mosaico", Kind::Primary, !busy).clicked() {
-                let tx = Arc::new(Transfer::default());
-                let job_tx = tx.clone();
-                let root = app.missions.map.root.clone();
-                let handle = std::thread::spawn(move || {
-                    let rt = cometa_core::runtime::io()?;
-                    rt.block_on(mosaic::fetch_mosaic(&plan, &root, &job_tx))
-                });
-                app.map_studio.mosaic_job = Some((tx, handle));
+            let ratio = plan.cached_count as f32 / plan.sheets.len().max(1) as f32;
+            ui.add(
+                egui::ProgressBar::new(ratio)
+                    .desired_width(ui.available_width())
+                    .desired_height(5.),
+            );
+            match &estimate.terrain {
+                Ok((areas, count, bytes)) => {
+                    let free = estimate.space;
+                    let enough = free.is_none_or(|n| n >= *bytes);
+                    let free_mb =
+                        free.map_or_else(|| "—".into(), |n| format!("{} MiB", n / 1048576));
+                    ui.label(format!(
+                        "DEM z{zoom} · {}",
+                        crate::i18n::text(format!("{count} teselas Terrarium"))
+                    ));
+                    ui.label(format!(
+                        "{} ≈ {:.1} MiB",
+                        t("Espacio necesario"),
+                        *bytes as f64 / 1048576.
+                    ));
+                    ui.colored_label(
+                        if enough { MUT } else { AMB },
+                        format!("{} · {free_mb}", t("Disponible")),
+                    );
+                    if !enough {
+                        ui.colored_label(AMB, t("Espacio insuficiente"));
+                    }
+                    if widgets::pill_button(
+                        ui,
+                        "Preparar mapa y relieve",
+                        Kind::Primary,
+                        !busy && app.map_studio.dem_job.is_none() && enough,
+                    )
+                    .clicked()
+                    {
+                        let areas = areas.clone();
+                        let bytes = *bytes;
+                        if cred::available_space(root).is_some_and(|n| n < bytes) {
+                            app.map_studio.estimate = None;
+                            app.map_studio.mosaic_result = Some(Err("Espacio insuficiente".into()));
+                        } else {
+                            start_dem(app, areas, zoom);
+                            start_mosaic(app, plan.clone());
+                        }
+                    }
+                }
+                Err(error) => {
+                    ui.colored_label(AMB, crate::i18n::text(error));
+                }
+            }
+            if widgets::pill_button(
+                ui,
+                "Descargar mosaico",
+                Kind::Normal,
+                !busy && app.map_studio.mosaic_job.is_none(),
+            )
+            .clicked()
+            {
+                start_mosaic(app, plan);
             }
         }
     });
@@ -2530,7 +2718,14 @@ fn dock_download(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect, mission: O
                 } else {
                     Kind::Normal
                 };
-                if widgets::pill_button(ui, &format!("z{z}"), kind, true).clicked() {
+                if widgets::pill_button(
+                    ui,
+                    &format!("z{z}"),
+                    kind,
+                    app.map_studio.dem_job.is_none(),
+                )
+                .clicked()
+                {
                     app.map_studio.dem_zoom = z;
                 }
             }
@@ -2557,15 +2752,8 @@ fn dock_download(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect, mission: O
         }
         let can_dem = tile_est.is_ok() && app.map_studio.dem_job.is_none();
         if widgets::pill_button(ui, "Descargar DEM zona visible", Kind::Normal, can_dem).clicked() {
-            let tx = Arc::new(Transfer::default());
-            let job_tx = tx.clone();
-            let root = app.missions.map.root.clone();
             let zoom = app.map_studio.dem_zoom;
-            let handle = std::thread::spawn(move || {
-                let rt = cometa_core::runtime::io()?;
-                rt.block_on(dem::fetch_dem(&[area], zoom, &root, &job_tx))
-            });
-            app.map_studio.dem_job = Some((tx, handle));
+            start_dem(app, vec![area], zoom);
         }
     });
 }
@@ -3263,6 +3451,29 @@ fn nice_scale_m(raw: f64) -> f64 {
 mod tests {
     use super::*;
     use cometa_core::sticks::{GamepadReading, XINPUT_B, XINPUT_RIGHT_SHOULDER, XINPUT_Y};
+
+    #[test]
+    fn combined_download_counts_overlapping_terrain_once_and_only_missing_sheets() {
+        let sheet = Sheet::from_center(Layer::Aerial, [0., 0.], 500., atlas::PX, SheetFormat::Png);
+        let plan = MosaicPlan {
+            id: "test".into(),
+            name: "test".into(),
+            layer: Layer::Aerial,
+            width_px: atlas::PX,
+            format: SheetFormat::Png,
+            cell_span_m: 500.,
+            sheets: vec![sheet.clone(), sheet],
+            cached_count: 1,
+            est_bytes: 2000,
+        };
+        let (areas, tiles, bytes) = terrain_plan(&plan, dem::MIN_ZOOM).unwrap();
+        assert_eq!(areas.len(), 2);
+        assert_eq!(
+            tiles,
+            dem::area_tiles(areas[0], dem::MIN_ZOOM).unwrap().len()
+        );
+        assert_eq!(bytes, 1000 + tiles as u64 * 256 * 1024);
+    }
 
     fn studio_reading(active: bool) -> GamepadReading {
         GamepadReading {

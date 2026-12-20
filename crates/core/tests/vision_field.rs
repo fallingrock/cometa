@@ -1,7 +1,7 @@
 //! Opt-in evaluation on the bundled clip. No network, camera, radio or flight log.
 use cometa_core::{
     detect::{manifest, DetectMode, Detector, SafeDetector},
-    encounters::EncounterTracker,
+    encounters::{EncounterTracker, FrameMetadata},
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -71,8 +71,23 @@ fn field_clip_events() {
             stream.read_exact(&mut rgb).unwrap();
             let boxes = engine.detect(&rgb, W, H, 0.25).unwrap();
             let t = i as f64 / HZ as f64;
-            let (new, confirmed) =
-                tracker.update(i as u64 + 1, &boxes, None, Arc::new(rgb), W, H, t);
+            let votes: Vec<_> = boxes.iter().map(|b| engine.vote(b, &rgb, W, H)).collect();
+            let metadata = FrameMetadata {
+                pos: None,
+                height_m: None,
+                captured_at: std::time::Instant::now(),
+                received_at: std::time::SystemTime::now(),
+            };
+            let (new, confirmed) = tracker.update_frame(
+                i as u64 + 1,
+                &boxes,
+                &votes,
+                metadata,
+                Arc::new(rgb),
+                W,
+                H,
+                t,
+            );
             let &(start, expected) = SCENES.iter().rev().find(|(s, _)| i >= s * HZ).unwrap();
             let mut raw = BTreeSet::new();
             let mut visible = BTreeSet::new();
@@ -107,8 +122,27 @@ fn field_clip_events() {
         assert!(decoder.wait().unwrap().success());
         println!("{id} frames (raw, confirmed): {frames:?}");
         println!("{id} {events} new, {unexpected} unexpected, (scene, label) -> (count, first delay in clip seconds): {counts:?}");
-        // Report misses even for a detector with no correct events. Only verify
-        // the acquisition pipeline and the reference animal/fire positive controls.
+        // Preserve the positives as well as rejecting false alerts. Scene
+        // boundaries and labels are known only to this evaluator.
+        if mode == DetectMode::Fire {
+            assert_eq!(
+                unexpected, 0,
+                "{id} opened an alert outside the labeled scene"
+            );
+            assert_eq!(
+                counts.get(&(20, "humo")).map(|entry| entry.0),
+                Some(1),
+                "{id} should open one sighting for the smoke plume"
+            );
+            for start in [0, 10] {
+                assert_eq!(
+                    frames.get(&(start, "humo")).map_or(0, |f| f.1),
+                    0,
+                    "{id} confirmed smoke in a negative scene"
+                );
+            }
+            assert!(frames[&(24, "humo")].1 >= 60, "{id} lost persistent smoke");
+        }
         if id == "yolo26n-coco" {
             assert_eq!(
                 counts.get(&(10, "animal")).map(|entry| entry.0),
@@ -117,10 +151,6 @@ fn field_clip_events() {
             );
         }
         if id == "forest-fire" {
-            assert!(
-                counts.contains_key(&(20, "humo")),
-                "the smoke scene needs a fresh confirmation"
-            );
             assert!(counts.contains_key(&(24, "fuego")));
         }
     }

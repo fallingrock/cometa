@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::encounters::{Box, EncounterEvent, EncounterTracker, FrameMetadata};
+use crate::encounters::{Box, EncounterEvent, EncounterTracker, FrameMetadata, Vote};
 
 pub mod decoders;
 pub mod library;
@@ -167,6 +167,8 @@ pub struct SafeDetector {
     inner: OnnxDetector,
     // Índice del modelo → índice de la leyenda que comparten todos los motores.
     class_map: Option<Vec<Option<usize>>>,
+    // Global class index and the originating model's smoke confidence floor.
+    smoke: Option<(usize, f64)>,
 }
 
 impl SafeDetector {
@@ -174,6 +176,7 @@ impl SafeDetector {
         Self {
             inner,
             class_map: None,
+            smoke: None,
         }
     }
 
@@ -184,14 +187,79 @@ impl SafeDetector {
         classes: &mut Vec<String>,
     ) -> Self {
         let map = library::class_map(spec, mode, classes);
+        let smoke = map
+            .iter()
+            .flatten()
+            .copied()
+            .find(|&idx| {
+                let name = classes[idx].trim();
+                name.eq_ignore_ascii_case("humo") || name.eq_ignore_ascii_case("smoke")
+            })
+            .map(|idx| (idx, spec.conf_threshold.clamp(0.60, 1.0)));
         Self {
             inner: OnnxDetector::from_spec(spec, path),
             class_map: Some(map),
+            smoke,
         }
     }
 }
 
+// Secondary evidence for faint, light smoke. Sample a fixed grid inside the
+// candidate, independent of resolution. A bright flat patch alone is not enough.
+fn diffuse_plume(rgb: &[u8], w: u32, h: u32, b: &Box) -> bool {
+    const SIDE: usize = 16;
+    let (w, h) = (w as usize, h as usize);
+    if w == 0 || h == 0 || rgb.len() / 3 / w < h || !b[..4].iter().all(|v| v.is_finite()) {
+        return false;
+    }
+    let (x0, y0) = (b[0].max(0.), b[1].max(0.));
+    let (dx, dy) = (b[2].min(w as f64) - x0, b[3].min(h as f64) - y0);
+    if dx < SIDE as f64 || dy < SIDE as f64 {
+        return false;
+    }
+    let mut luma = [[0u8; SIDE]; SIDE];
+    let mut neutral = [[false; SIDE]; SIDE];
+    for j in 0..SIDE {
+        let y = (y0 + (j as f64 + 0.5) * dy / SIDE as f64) as usize;
+        for i in 0..SIDE {
+            let x = (x0 + (i as f64 + 0.5) * dx / SIDE as f64) as usize;
+            let pos = (y * w + x) * 3;
+            let (r, g, b) = (rgb[pos], rgb[pos + 1], rgb[pos + 2]);
+            let level = ((r as u16 + 2 * g as u16 + b as u16) / 4) as u8;
+            luma[j][i] = level;
+            neutral[j][i] = level >= 128 && r.max(g).max(b) - r.min(g).min(b) <= 20;
+        }
+    }
+    let (mut count, mut low, mut high) = (0, u8::MAX, 0u8);
+    for j in 0..SIDE - 1 {
+        for i in 0..SIDE - 1 {
+            let v = luma[j][i];
+            if neutral[j][i] && v.abs_diff(luma[j][i + 1]) <= 20 && v.abs_diff(luma[j + 1][i]) <= 20
+            {
+                count += 1;
+                low = low.min(v);
+                high = high.max(v);
+            }
+        }
+    }
+    // A real column can share most of its box with the surrounding landscape.
+    count * 3 >= (SIDE - 1).pow(2) && high.saturating_sub(low) >= 16
+}
+
 impl Detector for SafeDetector {
+    fn vote(&self, b: &Box, rgb: &[u8], w: u32, h: u32) -> Vote {
+        match self.smoke {
+            Some((smoke, floor)) if b[5] == smoke as f64 => {
+                if b[4] >= floor || diffuse_plume(rgb, w, h, b) {
+                    Vote::Smoke
+                } else {
+                    Vote::Provisional
+                }
+            }
+            _ => Vote::Standard,
+        }
+    }
+
     fn load(&self) -> bool {
         self.inner.load()
     }
@@ -465,6 +533,10 @@ pub trait Detector: Send + Sync {
     fn reason(&self) -> String;
     fn provider(&self) -> String;
     fn detect(&self, data: &[u8], w: u32, h: u32, conf: f64) -> Result<Vec<Box>, String>;
+    /// Provisional boxes stay visible, but cannot open or revive a sighting.
+    fn vote(&self, _b: &Box, _rgb: &[u8], _w: u32, _h: u32) -> Vote {
+        Vote::Standard
+    }
     /// Whether a failed load may be retried now. Detectors without backoff
     /// simply return true.
     fn retry_due(&self) -> bool {
@@ -1040,6 +1112,7 @@ pub struct DetectionWorker {
     period: f64,
     tracker: Arc<Mutex<EncounterTracker>>,
     events: std::sync::mpsc::Sender<EncounterEvent>,
+    late: AtomicU64,
     seq: AtomicU64,
     latest: Mutex<Option<Latest>>,
     latest_result: Mutex<Option<DetectionResult>>,
@@ -1094,6 +1167,7 @@ impl DetectionWorker {
             period: 1.0 / hz,
             tracker,
             events,
+            late: AtomicU64::new(0),
             seq: AtomicU64::new(0),
             latest: Mutex::new(None),
             latest_result: Mutex::new(None),
@@ -1242,9 +1316,6 @@ impl DetectionWorker {
                 let Some((frame, metadata)) = crate::sync::lock(slot).clone() else {
                     return Ok(false);
                 };
-                if !fresh_capture(metadata.captured_at, Instant::now()) {
-                    return Ok(false);
-                }
                 // The worker can run faster than the camera. One captured
                 // image is one observation even if the decoder has stalled.
                 // Weak identity neither retains pixels nor rejects identical
@@ -1256,6 +1327,10 @@ impl DetectionWorker {
                 }
                 *last = current;
                 drop(last);
+                if !fresh_capture(metadata.captured_at, Instant::now()) {
+                    self.late.fetch_add(1, Ordering::Relaxed);
+                    return Ok(false);
+                }
                 (
                     Arc::new(frame.rgb.clone()),
                     frame.width,
@@ -1282,6 +1357,7 @@ impl DetectionWorker {
         // por modo y los colores siguen funcionando igual.
         let modelos = crate::sync::lock(&self.detectors).clone();
         let mut boxes = Vec::new();
+        let mut votes = Vec::new();
         let mut ran = false;
         let mut attempted = false;
         for det in modelos.iter() {
@@ -1296,6 +1372,7 @@ impl DetectionWorker {
             match det.detect(&data, w, h, conf) {
                 Ok(mut b) => {
                     ran = true;
+                    votes.extend(b.iter().map(|detection| det.vote(detection, &data, w, h)));
                     boxes.append(&mut b)
                 }
                 // Un modelo roto no puede tumbar a los demás.
@@ -1309,9 +1386,11 @@ impl DetectionWorker {
             }
             return Err("fallaron todos los motores de visión".into());
         }
-        if self.stop_flag.load(Ordering::Relaxed)
-            || !fresh_capture(metadata.captured_at, Instant::now())
-        {
+        if self.stop_flag.load(Ordering::Relaxed) {
+            return Ok(false);
+        }
+        if !fresh_capture(metadata.captured_at, Instant::now()) {
+            self.late.fetch_add(1, Ordering::Relaxed);
             return Ok(false); // A stopped or late inference cannot vote for a new alert.
         }
         let seq = self.seq.fetch_add(1, Ordering::Relaxed) + 1;
@@ -1323,7 +1402,8 @@ impl DetectionWorker {
             if self.stop_flag.load(Ordering::Relaxed) {
                 return Ok(false);
             }
-            let (ev, cf) = tracker.update_frame(seq, &boxes, metadata, data.clone(), w, h, now);
+            let (ev, cf) =
+                tracker.update_frame(seq, &boxes, &votes, metadata, data.clone(), w, h, now);
             for event in ev {
                 let _ = self.events.send(event);
             }
@@ -1496,6 +1576,12 @@ impl DetectionService {
         }
     }
 
+    pub fn late_frames(&self) -> u64 {
+        crate::sync::lock(&self.worker)
+            .as_ref()
+            .map_or(0, |w| w.late.load(Ordering::Relaxed))
+    }
+
     pub fn latest(&self) -> (Vec<Box>, f64, f64) {
         match crate::sync::lock(&self.worker).as_ref() {
             Some(w) => w.latest(),
@@ -1584,6 +1670,50 @@ pub fn selftest_line() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn smoke_votes_follow_the_model_and_remapped_class_not_the_box_position() {
+        let catalog = manifest::builtin_manifest();
+        let mut classes = vec!["animal".into(), "fuego".into()];
+        let mut engine = |id: &str| {
+            let spec = catalog.models.iter().find(|m| m.id == id).unwrap();
+            SafeDetector::configured(spec, PathBuf::new(), DetectMode::Fire, &mut classes)
+        };
+        let fire = engine("forest-fire");
+        let nano = engine("forest-smoke-nano");
+        assert_eq!(classes, ["animal", "fuego", "humo"]);
+        let dark = [18; 32 * 32 * 3];
+        let b = |score, class| [0., 0., 32., 32., score, class];
+        assert_eq!(fire.vote(&b(0.59, 2.), &dark, 32, 32), Vote::Provisional);
+        assert_eq!(fire.vote(&b(0.60, 2.), &dark, 32, 32), Vote::Smoke);
+        assert_eq!(nano.vote(&b(0.60, 2.), &dark, 32, 32), Vote::Provisional);
+        assert_eq!(nano.vote(&b(0.68, 2.), &dark, 32, 32), Vote::Smoke);
+        assert_eq!(fire.vote(&b(0.25, 1.), &dark, 32, 32), Vote::Standard);
+        assert_eq!(fire.vote(&b(0.25, 0.), &dark, 32, 32), Vote::Standard);
+    }
+
+    #[test]
+    fn weak_smoke_needs_diffuse_evidence_inside_its_own_box() {
+        let mut rgb = vec![0; 64 * 32 * 3];
+        let left = [-1., -1., 32., 32., 0.3, 0.];
+        let right = [32., 0., 64., 32., 0.3, 0.];
+        for (i, pixel) in rgb.as_chunks_mut::<3>().0.iter_mut().enumerate() {
+            if i % 64 < 32 {
+                pixel.fill(150 + (i % 64) as u8 * 2);
+            } else {
+                pixel.fill(220);
+            }
+        }
+        assert!(diffuse_plume(&rgb, 64, 32, &left));
+        assert!(!diffuse_plume(&rgb, 64, 32, &right));
+        for pixel in rgb.as_chunks_mut::<3>().0 {
+            pixel[0] = 30;
+        }
+        assert!(!diffuse_plume(&rgb, 64, 32, &left));
+        assert!(!diffuse_plume(&rgb[..16], 64, 32, &left));
+        assert!(!diffuse_plume(&rgb, u32::MAX, u32::MAX, &left));
+        assert!(!diffuse_plume(&rgb, 64, 32, &[f64::NAN; 6]));
+    }
 
     #[test]
     fn preprocess_letterboxes_and_normalizes() {
@@ -1813,6 +1943,55 @@ mod tests {
     }
 
     #[test]
+    fn mixed_detectors_publish_provisional_boxes_without_alerting_on_them() {
+        struct Example(Box, Vote);
+        impl Detector for Example {
+            fn load(&self) -> bool {
+                true
+            }
+            fn reason(&self) -> String {
+                String::new()
+            }
+            fn provider(&self) -> String {
+                "fixture".into()
+            }
+            fn detect(&self, _: &[u8], _: u32, _: u32, _: f64) -> Result<Vec<Box>, String> {
+                Ok(vec![self.0])
+            }
+            fn vote(&self, _: &Box, _: &[u8], _: u32, _: u32) -> Vote {
+                self.1
+            }
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let fire = [0., 0., 20., 20., 0.30, 1.];
+        let smoke = [32., 0., 60., 20., 0.45, 0.];
+        let worker = DetectionWorker::new(
+            vec![
+                Arc::new(Example(fire, Vote::Standard)),
+                Arc::new(Example(smoke, Vote::Provisional)),
+            ],
+            Arc::new(|| Some((Arc::new(vec![10; 64 * 32 * 3]), 64, 32))),
+            RATE_HZ,
+            0.25,
+            Arc::new(Mutex::new(EncounterTracker::new())),
+            tx,
+            None,
+            Arc::new(AtomicBool::new(false)),
+        );
+        let base = Instant::now();
+        for _ in 0..6 {
+            assert!(worker.cycle(base).unwrap());
+        }
+        let result = worker.latest_result().unwrap();
+        assert_eq!(result.boxes, [fire, smoke]);
+        assert_eq!(result.confirmed, BTreeSet::from([0]));
+        let event = rx.try_recv().unwrap();
+        assert_eq!(event.boxes, [fire]);
+        assert_eq!(event.seq, 3);
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
     fn frozen_capture_never_confirms_or_refreshes_a_sighting() {
         let source = || {
             (
@@ -1849,6 +2028,9 @@ mod tests {
             assert!(!worker.cycle(base).unwrap());
             assert!(worker.latest_result().is_none());
         }
+        assert_eq!(worker.late.load(Ordering::Relaxed), 2);
+        assert!(!worker.cycle(base).unwrap());
+        assert_eq!(worker.late.load(Ordering::Relaxed), 2);
         let mut valid = source();
         valid.1.captured_at = base - Duration::from_millis(125);
         *crate::sync::lock(&slot) = Some(valid);

@@ -74,32 +74,46 @@ impl MosaicPlan {
     }
 }
 
-fn map_looks_complete(bytes: &[u8], width: u32) -> bool {
-    if bytes.len() as u64 > super::MAX {
-        return false;
+/// Cache probes only need the header, file size and end marker. Avoid a
+/// full-size allocation and a sequential read for every sheet on every plan.
+fn map_looks_complete(path: &Path, width: u32) -> std::io::Result<bool> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path)?;
+    let len = file.metadata()?.len();
+    if !(5..=super::MAX).contains(&len) {
+        return Ok(false);
     }
-    if let Some(rest) = bytes.strip_prefix(b"\x89PNG\r\n\x1a\n") {
-        if rest.len() < 20 {
-            return false;
-        }
-        let w = u32::from_be_bytes([rest[8], rest[9], rest[10], rest[11]]);
-        let h = u32::from_be_bytes([rest[12], rest[13], rest[14], rest[15]]);
-        return w == width && h == width && bytes.ends_with(b"IEND\xaeB`\x82");
+    let mut magic = [0; 3];
+    file.read_exact(&mut magic)?;
+    if magic == [0xff, 0xd8, 0xff] {
+        let mut end = [0; 2];
+        file.seek(SeekFrom::End(-2))?;
+        file.read_exact(&mut end)?;
+        return Ok(end == [0xff, 0xd9]);
     }
-    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
-        return bytes.len() > 4 && bytes.ends_with(&[0xFF, 0xD9]);
+    if magic != *b"\x89PN" || len < 28 {
+        return Ok(false);
     }
-    false
+    let mut header = [0; 24];
+    file.rewind()?;
+    file.read_exact(&mut header)?;
+    let mut end = [0; 8];
+    file.seek(SeekFrom::End(-8))?;
+    file.read_exact(&mut end)?;
+    Ok(header.starts_with(b"\x89PNG\r\n\x1a\n")
+        && header[16..20] == width.to_be_bytes()
+        && header[20..24] == width.to_be_bytes()
+        && end == *b"IEND\xaeB\x60\x82")
 }
 
 fn is_cached(sheet: &Sheet, dir: &Path) -> bool {
     let base = sheet.base(dir);
     let map = base.with_extension("map");
     let json = base.with_extension("json");
-    let map_ok = std::fs::read(&map)
-        .ok()
-        .is_some_and(|bytes| map_looks_complete(&bytes, sheet.width));
-    let json_ok = std::fs::read(&json)
+    if !map_looks_complete(&map, sheet.width).unwrap_or(false) {
+        return false;
+    }
+    std::fs::read(&json)
         .ok()
         .and_then(|b| serde_json::from_slice::<Sheet>(&b).ok())
         .is_some_and(|s| {
@@ -107,8 +121,7 @@ fn is_cached(sheet: &Sheet, dir: &Path) -> bool {
                 && s.width == sheet.width
                 && (s.center[0] - sheet.center[0]).abs() < 1e-6
                 && (s.center[1] - sheet.center[1]).abs() < 1e-6
-        });
-    map_ok && json_ok
+        })
 }
 
 fn validate(layer: Layer, cell_span_m: f64, width_px: u32) -> Result<(), String> {
@@ -310,11 +323,17 @@ pub async fn fetch_mosaic(
     while let Some(result) = stream.next().await {
         result?;
         fetched += 1;
+        transfer.check()?;
     }
+    transfer.check()?;
     let manifest_dir = dir.join("mosaics");
     std::fs::create_dir_all(&manifest_dir).map_err(|e| e.to_string())?;
     let mut persisted = plan.clone();
     persisted.cached_count = plan.sheets.iter().filter(|s| is_cached(s, dir)).count();
+    transfer.check()?;
+    if persisted.cached_count != plan.sheets.len() {
+        return Err("Error descargando mosaico".into());
+    }
     crate::cred::atomic_write_text(
         &manifest_dir.join(format!("{}.json", plan.id)),
         &serde_json::to_string(&persisted).map_err(|e| e.to_string())?,

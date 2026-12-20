@@ -1033,6 +1033,8 @@ mod tests {
     fn default_tick_does_not_connect_and_a_local_feed_updates_a_contact() {
         use std::io::{Read, Write};
         use std::sync::atomic::AtomicUsize;
+        // Loading and verifying installed models can outlast the mock server.
+        let (mut app, _) = crate::app::interaction::isolated_app();
         let hits = Arc::new(AtomicUsize::new(0));
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
@@ -1061,7 +1063,6 @@ mod tests {
                 }
             }
         });
-        let (mut app, _) = crate::app::interaction::isolated_app();
         tick(&mut app);
         std::thread::sleep(Duration::from_millis(250));
         assert_eq!(hits.load(Ordering::Relaxed), 0);

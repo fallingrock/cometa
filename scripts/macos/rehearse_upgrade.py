@@ -1,7 +1,7 @@
 """Rehearse a local install over the archived Mac 1.3.0 and restore the old app.
 
 Requires Apple Silicon, the development build prerequisites and a graphical
-session. Only the pinned ZIP and a build from the local HEAD are run. This does
+session. Builds HEAD by default, or local files with --working-tree. This does
 not sign for distribution, submit for notarization or install into Applications.
 """
 import argparse
@@ -30,7 +30,7 @@ def check(condition, message):
         raise RuntimeError(message)
 
 
-def rehearse(archive, model, base):
+def rehearse(archive, model, base, *, working_tree=False):
     check(digest(archive) == ARCHIVE_SHA256, "Expected the published 1.3.0 arm64 ZIP")
     catalog = json.loads((ROOT / "models/manifest.json").read_text())
     spec = next(row for row in catalog["models"] if row["id"] == "yolo26n-coco")
@@ -91,8 +91,20 @@ def rehearse(archive, model, base):
     prefix = build / "ffmpeg"
     checkout = base / "source"
     checkout.mkdir()
-    run("git", "archive", "--format=tar", "-o", base / "source.tar", "HEAD")
-    run("/usr/bin/tar", "-xf", base / "source.tar", "-C", checkout)
+    if working_tree:
+        # Include new source files while keeping build output and local profiles out.
+        paths = run("git", "ls-files", "--cached", "--others", "--exclude-standard",
+                    "-z", "--", "crates", "scripts", "models", "Cargo.toml", "Cargo.lock",
+                    "LICENSE", "THIRD-PARTY.md", "CHANGELOG.md")
+        for name in paths.split("\0"):
+            if not name or not (ROOT / name).is_file():
+                continue
+            target = checkout / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / name, target, follow_symlinks=False)
+    else:
+        run("git", "archive", "--format=tar", "-o", base / "source.tar", "HEAD")
+        run("/usr/bin/tar", "-xf", base / "source.tar", "-C", checkout)
     run("bash", checkout / "scripts/install-macos.sh", timeout=3600,
         MACOSX_DEPLOYMENT_TARGET="14.0", FFMPEG_DIR=str(prefix),
         PATH=str(prefix / "bin") + ":" + env["PATH"],
@@ -114,8 +126,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
     parser.add_argument("model", type=Path)
+    parser.add_argument("--working-tree", action="store_true", help="Build current local sources instead of HEAD")
     args = parser.parse_args()
     check(platform.system() == "Darwin" and platform.machine() == "arm64", "Apple Silicon required")
     with TemporaryDirectory(prefix="cometa-upgrade-", dir="/private/tmp") as tmp:
-        rehearse(args.archive, args.model, Path(tmp).resolve())
+        rehearse(args.archive, args.model, Path(tmp).resolve(), working_tree=args.working_tree)
     print("Local replacement and rollback OK. Profile, language and model unchanged.")

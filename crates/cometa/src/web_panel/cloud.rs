@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime};
 
 struct LoginJob {
     handle: JoinHandle<Result<CloudAccount, String>>,
@@ -27,7 +27,10 @@ struct LoginJob {
 }
 
 struct SyncJob {
-    handle: JoinHandle<Result<SyncOutcome, String>>,
+    stop: Arc<AtomicBool>,
+    automatic: bool,
+    options: SyncOptions,
+    handle: JoinHandle<Result<(SyncOutcome, u64), String>>,
 }
 
 pub struct CloudPanel {
@@ -38,6 +41,13 @@ pub struct CloudPanel {
     login: Option<LoginJob>,
     sync: Option<SyncJob>,
     last_sync: Option<Instant>,
+    probe: Option<JoinHandle<u64>>,
+    retry_at: Option<Instant>,
+    retries: u32,
+    paused: bool,
+    unlink_frame: Option<u64>,
+    skipped: usize,
+    hashes: Arc<Mutex<HashCache>>,
     auto_stamp: Option<u64>,
     auto_pending_since: Option<Instant>,
     last_auto_check: Option<Instant>,
@@ -56,6 +66,13 @@ impl Default for CloudPanel {
             sync: None,
             last_sync: None,
             auto_stamp: None,
+            probe: None,
+            retry_at: None,
+            retries: 0,
+            paused: false,
+            unlink_frame: None,
+            skipped: 0,
+            hashes: Default::default(),
             auto_pending_since: None,
             last_auto_check: None,
             last_live: None,
@@ -64,7 +81,7 @@ impl Default for CloudPanel {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct SyncOptions {
     videos: bool,
     photos: bool,
@@ -78,20 +95,53 @@ fn insert_file(
     sha256: String,
     size: u64,
 ) {
-    let mut file = SyncFile {
-        path: String::new(),
-        sha256,
-        size,
-        source,
-    };
-    // Keep the map key and the struct field in sync via a small wrapper below.
-    file.path = path.clone();
-    files.insert(path, file);
+    files.insert(
+        path.clone(),
+        SyncFile {
+            path,
+            sha256,
+            size,
+            source,
+        },
+    );
 }
 
-fn add_local(files: &mut BTreeMap<String, SyncFile>, path: String, local: PathBuf) {
-    let Ok((sha256, size)) = cloud::sha256_file(&local) else {
+type HashCache = BTreeMap<PathBuf, (SystemTime, u64, String)>;
+
+fn add_local(
+    cache: &Mutex<HashCache>,
+    stop: &AtomicBool,
+    files: &mut BTreeMap<String, SyncFile>,
+    path: String,
+    local: PathBuf,
+) {
+    if stop.load(Ordering::Relaxed) {
         return;
+    }
+    let Ok(meta) = local.metadata() else { return };
+    let size = meta.len();
+    let modified = meta.modified().ok();
+    let known = lock(cache)
+        .get(&local)
+        .filter(|(at, len, _)| Some(*at) == modified && *len == size)
+        .map(|(_, _, sha)| sha.clone());
+    let sha256 = if let Some(sha) = known {
+        sha
+    } else {
+        let Ok((sha, n)) = cloud::file_digest(&local, stop) else {
+            return;
+        };
+        if size != n || local.metadata().and_then(|m| m.modified()).ok() != modified {
+            return;
+        }
+        if let Some(at) = modified {
+            let mut hashes = lock(cache);
+            if hashes.len() >= 20000 {
+                hashes.clear();
+            }
+            hashes.insert(local.clone(), (at, size, sha.clone()));
+        }
+        sha
     };
     insert_file(files, path, SyncSource::File(local), sha256, size);
 }
@@ -107,19 +157,39 @@ fn add_bytes(files: &mut BTreeMap<String, SyncFile>, path: String, value: &serde
 
 /// Construye todos los archivos lógicos que consume el Worker (índice, detalles,
 /// catálogo de medios y ficheros descargables) a partir de la carpeta de vuelos.
-fn build_sync_files(root: &Path, opts: &SyncOptions) -> Result<Vec<SyncFile>, String> {
+fn build_sync_files(
+    root: &Path,
+    opts: &SyncOptions,
+    cache: &Mutex<HashCache>,
+    stop: &AtomicBool,
+) -> Result<Vec<SyncFile>, String> {
     let mut missions = data::list(root);
     for m in &mut missions {
+        if stop.load(Ordering::Relaxed) {
+            return Err("Sincronización cancelada".into());
+        }
         m.attach(root);
     }
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
     let mut summaries = Vec::with_capacity(missions.len());
     let mut recent: Vec<serde_json::Value> = Vec::new();
     for m in &missions {
-        summaries.push(data::summary(m, root));
+        if stop.load(Ordering::Relaxed) {
+            return Err("Sincronización cancelada".into());
+        }
+        let mut summary = data::summary(m, root);
+        if !opts.videos {
+            let count = data::files(m, root)
+                .iter()
+                .filter(|file| {
+                    !matches!(
+                        file.get("kind").and_then(serde_json::Value::as_str),
+                        Some("video-clean" | "video-hud")
+                    )
+                })
+                .count();
+            summary["files"] = json!(count);
+        }
+        summaries.push(summary);
         if recent.len() < 6 {
             let first = m.first();
             let review = crate::player::Review::new(m);
@@ -138,7 +208,6 @@ fn build_sync_files(root: &Path, opts: &SyncOptions) -> Result<Vec<SyncFile>, St
         }
     }
     let index = json!({
-        "generated_at": now,
         "missions": summaries,
         "recent_incidents": recent,
     });
@@ -173,8 +242,11 @@ fn build_sync_files(root: &Path, opts: &SyncOptions) -> Result<Vec<SyncFile>, St
     let mut files: BTreeMap<String, SyncFile> = BTreeMap::new();
     add_bytes(&mut files, "index.json".into(), &index);
     add_bytes(&mut files, "media.json".into(), &media);
-    for m in &mut missions {
-        let mut detail = data::detail(m.clone(), root);
+    for (i, m) in missions.iter_mut().enumerate() {
+        if stop.load(Ordering::Relaxed) {
+            return Err("Sincronización cancelada".into());
+        }
+        let mut detail = data::attached_detail(m, root, index["missions"][i].clone());
         if !opts.videos {
             strip_video_fields(&mut detail);
         }
@@ -184,17 +256,28 @@ fn build_sync_files(root: &Path, opts: &SyncOptions) -> Result<Vec<SyncFile>, St
                 continue;
             }
             if let Some(link) = data::resolve_file(root, m, kind) {
-                add_local(&mut files, format!("api/file/{}/{}", m.id, kind), link.path);
+                add_local(
+                    cache,
+                    stop,
+                    &mut files,
+                    format!("api/file/{}/{}", m.id, kind),
+                    link.path,
+                );
             }
         }
     }
     if let Some(items) = media.get("items").and_then(|v| v.as_array()) {
         for item in items {
+            if stop.load(Ordering::Relaxed) {
+                return Err("Sincronización cancelada".into());
+            }
             let kind = item.get("kind").and_then(|v| v.as_str()).unwrap_or("");
             match kind {
                 "photo" if opts.photos => {
                     if let Some(name) = item.get("name").and_then(|v| v.as_str()) {
                         add_local(
+                            cache,
+                            stop,
                             &mut files,
                             format!("api/media/photo/{name}"),
                             root.join(name),
@@ -210,6 +293,8 @@ fn build_sync_files(root: &Path, opts: &SyncOptions) -> Result<Vec<SyncFile>, St
                     };
                     let folder = root.join("avistamientos").join(session);
                     add_local(
+                        cache,
+                        stop,
                         &mut files,
                         format!("api/media/sighting/{session}/{stem}"),
                         folder.join(format!("{stem}.png")),
@@ -220,6 +305,8 @@ fn build_sync_files(root: &Path, opts: &SyncOptions) -> Result<Vec<SyncFile>, St
                         .unwrap_or(false)
                     {
                         add_local(
+                            cache,
+                            stop,
                             &mut files,
                             format!("api/media/sighting/{session}/{stem}/mini"),
                             folder.join(format!("{stem}-mini.png")),
@@ -234,28 +321,22 @@ fn build_sync_files(root: &Path, opts: &SyncOptions) -> Result<Vec<SyncFile>, St
 }
 
 fn stamp_tree(dir: &Path, depth: u8, stamp: &mut u64) {
-    let Ok(meta) = std::fs::metadata(dir) else {
-        return;
-    };
-    if let Ok(modified) = meta.modified() {
-        if let Ok(secs) = modified.duration_since(UNIX_EPOCH) {
-            *stamp = (*stamp).max(secs.as_secs());
-        }
-    }
-    if depth == 0 || !meta.is_dir() {
-        return;
-    }
+    use std::hash::{Hash, Hasher};
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            stamp_tree(&path, depth - 1, stamp);
-        } else if let Ok(modified) = entry.metadata().and_then(|m| m.modified()) {
-            if let Ok(secs) = modified.duration_since(UNIX_EPOCH) {
-                *stamp = (*stamp).max(secs.as_secs());
-            }
+        let Ok(meta) = entry.metadata() else { continue };
+        if meta.is_symlink() {
+            continue;
+        }
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        entry.path().hash(&mut h);
+        meta.len().hash(&mut h);
+        meta.modified().ok().hash(&mut h);
+        *stamp ^= h.finish();
+        if depth > 0 && meta.is_dir() {
+            stamp_tree(&entry.path(), depth - 1, stamp);
         }
     }
 }
@@ -274,17 +355,35 @@ fn strip_video_fields(detail: &mut serde_json::Value) {
     }
 }
 
-fn flights_stamp(root: &Path) -> u64 {
-    let mut stamp = 0u64;
-    for dir in [
-        root.to_path_buf(),
-        root.join("missions"),
-        root.join("reports"),
-        root.join("avistamientos"),
-    ] {
-        stamp_tree(&dir, 2, &mut stamp);
-    }
+fn flights_stamp(root: &Path, opts: SyncOptions) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    opts.hash(&mut h);
+    root.hash(&mut h);
+    let mut stamp = h.finish();
+    stamp_tree(root, 2, &mut stamp);
     stamp
+}
+
+impl From<&Settings> for SyncOptions {
+    fn from(s: &Settings) -> Self {
+        Self {
+            videos: s.cloud_include_videos,
+            photos: s.cloud_include_photos,
+            sightings: s.cloud_include_sightings,
+        }
+    }
+}
+
+impl Drop for CloudPanel {
+    fn drop(&mut self) {
+        if let Some(job) = &self.sync {
+            job.stop.store(true, Ordering::Relaxed);
+        }
+        if let Some(job) = &self.login {
+            job.stop.store(true, Ordering::Relaxed);
+        }
+    }
 }
 
 fn device_name() -> String {
@@ -417,7 +516,24 @@ impl CloudPanel {
         lock(&self.status).clear();
     }
 
+    fn cancel_sync(&mut self) {
+        if let Some(job) = self.sync.take() {
+            job.stop.store(true, Ordering::Relaxed);
+        }
+        self.status = Default::default();
+        self.retries = 0;
+        self.retry_at = None;
+        self.auto_pending_since = None;
+        self.auto_stamp = None;
+        self.probe = None;
+    }
+
     pub fn unlink(&mut self) {
+        self.cancel_sync();
+        self.skipped = 0;
+        self.paused = false;
+        self.unlink_frame = None;
+        self.hashes = Default::default();
         self.cancel_login();
         if let Some(account) = self.account.take() {
             // Network revocation must never block the UI thread.
@@ -434,8 +550,15 @@ impl CloudPanel {
         lock(&self.status).clear();
     }
 
+    fn sync_failed(&mut self, error: String) {
+        lock(&self.status).clear();
+        self.error = error;
+        self.retries = (self.retries + 1).min(6);
+        self.retry_at = Some(Instant::now() + Duration::from_secs(5 << self.retries));
+    }
+
     pub fn start_sync(&mut self, settings: &Settings, quiet_auto: bool) {
-        if self.sync.is_some() || self.login.is_some() {
+        if !settings.cloud_sync_enabled || self.sync.is_some() || self.login.is_some() {
             return;
         }
         let Some(account) = self.account.clone() else {
@@ -444,36 +567,54 @@ impl CloudPanel {
         };
         self.error.clear();
         lock(&self.status).clear();
+        self.paused = false;
+        self.unlink_frame = None;
         if !quiet_auto {
-            self.last_sync = None;
+            self.retries = 0;
         }
         self.auto_pending_since = None;
-        let opts = SyncOptions {
-            videos: settings.cloud_include_videos,
-            photos: settings.cloud_include_photos,
-            sightings: settings.cloud_include_sightings,
-        };
+        let opts = SyncOptions::from(settings);
+        self.probe = None;
+        self.retry_at = None;
         let status = self.status.clone();
-        let auto_stamp = flights_stamp(&cometa_core::cred::flights_dir());
-        self.auto_stamp = Some(auto_stamp);
+        let hashes = self.hashes.clone();
+        let stop = Arc::new(AtomicBool::new(false));
+        let cancelled = stop.clone();
         let handle = std::thread::Builder::new()
             .name("cometa-cloud-sync".into())
             .spawn(move || {
                 *lock(&status) = "Preparando vuelos…".into();
                 let root = cometa_core::cred::flights_dir();
-                let local = build_sync_files(&root, &opts)?;
+                let stamp = flights_stamp(&root, opts);
+                let local = build_sync_files(&root, &opts, &hashes, &cancelled)?;
+                if cancelled.load(Ordering::Relaxed) {
+                    return Err("Sincronización cancelada".into());
+                }
                 *lock(&status) = "Consultando la nube…".into();
                 let mut manifest = cloud::fetch_manifest(&account)?;
-                let outcome = cloud::sync_files(&account, &mut manifest, local, &|msg| {
-                    *lock(&status) = msg;
-                })?;
+                let outcome = cloud::sync_cancellable(
+                    &account,
+                    &mut manifest,
+                    local,
+                    &|msg| {
+                        *lock(&status) = msg;
+                    },
+                    &cancelled,
+                )?;
                 *lock(&status) = String::new();
-                Ok(outcome)
+                Ok((outcome, stamp))
             })
             .map_err(|e| e.to_string());
         match handle {
-            Ok(handle) => self.sync = Some(SyncJob { handle }),
-            Err(e) => self.error = format!("No se pudo iniciar la sincronización: {e}"),
+            Ok(handle) => {
+                self.sync = Some(SyncJob {
+                    handle,
+                    stop,
+                    automatic: quiet_auto,
+                    options: opts,
+                })
+            }
+            Err(e) => self.sync_failed(format!("No se pudo iniciar la sincronización: {e}")),
         }
     }
 
@@ -521,6 +662,13 @@ impl CloudPanel {
     /// Sondea trabajos en curso y lanza la sincronización automática si toca.
     /// Devuelve un aviso para la UI cuando termina una tarea.
     pub fn tick(&mut self, settings: &Settings, ctx: &egui::Context) -> Option<(String, bool)> {
+        if self.sync.as_ref().is_some_and(|job| {
+            !settings.cloud_sync_enabled
+                || (job.automatic && !settings.cloud_auto_sync)
+                || job.options != SyncOptions::from(settings)
+        }) {
+            self.cancel_sync();
+        }
         let mut notice = None;
         if let Some(job) = &self.login {
             if job.handle.is_finished() {
@@ -534,7 +682,11 @@ impl CloudPanel {
                         self.account = Some(account.clone());
                         self.quota = Quota::default();
                         self.last_sync = None;
-                        self.auto_stamp = Some(0);
+                        self.auto_stamp = None;
+                        self.retries = 0;
+                        self.retry_at = None;
+                        self.skipped = 0;
+                        self.paused = false;
                         self.auto_pending_since = None;
                         self.last_auto_check = None;
                         notice = Some((
@@ -556,9 +708,12 @@ impl CloudPanel {
                     .join()
                     .unwrap_or_else(|_| Err("Error interno".into()))
                 {
-                    Ok(outcome) => {
+                    Ok((outcome, stamp)) => {
+                        self.auto_stamp = Some(stamp);
+                        self.retries = 0;
                         self.quota = outcome.quota.clone();
                         self.last_sync = Some(Instant::now());
+                        self.skipped = outcome.skipped_files.len();
                         let mut msg = if outcome.uploaded == 0 {
                             "Todo estaba ya sincronizado".to_string()
                         } else {
@@ -573,10 +728,7 @@ impl CloudPanel {
                         lock(&self.status).clear();
                         notice = Some((crate::i18n::text(msg), outcome.skipped_files.is_empty()));
                     }
-                    Err(e) => {
-                        lock(&self.status).clear();
-                        self.error = e;
-                    }
+                    Err(e) => self.sync_failed(e),
                 }
             }
         }
@@ -585,31 +737,38 @@ impl CloudPanel {
             && settings.cloud_sync_enabled
             && self.account.is_some()
         {
-            // Auto-sync: probe the flights folder at most every 3 s and wait
-            // a 10 s debounce after changes before uploading.
-            let now = Instant::now();
-            let should_probe = self
-                .last_auto_check
-                .is_none_or(|t| now.duration_since(t) >= Duration::from_secs(3));
-            if should_probe {
-                self.last_auto_check = Some(now);
-                let root = cometa_core::cred::flights_dir();
-                let stamp = flights_stamp(&root);
-                match self.auto_stamp {
-                    None => self.auto_stamp = Some(stamp),
-                    Some(old) if old != stamp => {
-                        self.auto_stamp = Some(stamp);
-                        self.auto_pending_since = Some(now);
+            // The folder is the durable queue. Reconcile once at each automatic
+            // startup, including after a crash between file and manifest commits.
+            if settings.cloud_auto_sync && !self.paused {
+                let now = Instant::now();
+                if self.probe.as_ref().is_some_and(|p| p.is_finished()) {
+                    if let Some(stamp) = self.probe.take().and_then(|p| p.join().ok()) {
+                        if self.auto_stamp != Some(stamp) {
+                            self.auto_stamp = Some(stamp);
+                            self.auto_pending_since = Some(now);
+                        }
                     }
-                    Some(_) => {}
                 }
-            }
-            if settings.cloud_auto_sync
-                && self
-                    .auto_pending_since
-                    .is_some_and(|t| t.elapsed() >= Duration::from_secs(10))
-            {
-                self.start_sync(settings, true);
+                if self.retry_at.is_some_and(|at| now >= at)
+                    || (self.retry_at.is_none()
+                        && self
+                            .auto_pending_since
+                            .is_some_and(|t| t.elapsed() >= Duration::from_secs(10)))
+                {
+                    self.start_sync(settings, true);
+                } else if self.probe.is_none()
+                    && self
+                        .last_auto_check
+                        .is_none_or(|t| t.elapsed() >= Duration::from_secs(3))
+                {
+                    self.last_auto_check = Some(now);
+                    let opts = SyncOptions::from(settings);
+                    self.probe = std::thread::Builder::new()
+                        .name("cometa-cloud-scan".into())
+                        .spawn(move || flights_stamp(&cometa_core::cred::flights_dir(), opts))
+                        .ok();
+                }
+                ctx.request_repaint_after(Duration::from_secs(1));
             }
         }
         if self.login.is_some() || self.sync.is_some() {
@@ -623,7 +782,7 @@ pub(super) fn settings(app: &mut CometaApp, ui: &mut egui::Ui) {
     widgets::section(ui, "Panel en la nube", |ui| {
         ui.label(
             egui::RichText::new(crate::i18n::text(
-                "Sincroniza tus vuelos con app.cometapp.org para verlos desde cualquier navegador. La nube es de solo lectura: no vuela, no graba y no cambia ajustes.",
+                "Sincroniza y gestiona las copias de tus vuelos en app.cometapp.org. El panel no controla el dron.",
             ))
             .font(proportional(FONT_SMALL))
             .color(MUT),
@@ -634,6 +793,10 @@ pub(super) fn settings(app: &mut CometaApp, ui: &mut egui::Ui) {
         );
         if let Some(on) = widgets::switch(ui, "Sincronizar con Cometapp Cloud", &desc, enabled) {
             app.edit_settings(|s| s.cloud_sync_enabled = on);
+            if !on {
+                app.cloud_panel.cancel_sync();
+            }
+            app.cloud_panel.paused = false;
         }
         let account = app.cloud_panel.account().cloned();
         if app.cloud_panel.login_active() {
@@ -679,6 +842,12 @@ pub(super) fn settings(app: &mut CometaApp, ui: &mut egui::Ui) {
             }
         } else if let Some(account) = account {
             ui.separator();
+            // Keep the confirmation while this page stays open, including
+            // multiple layout passes. Leaving the page disarms it.
+            let frame = ui.ctx().cumulative_frame_nr();
+            if let Some(last) = app.cloud_panel.unlink_frame {
+                app.cloud_panel.unlink_frame = (frame.saturating_sub(last) <= 1).then_some(frame);
+            }
             let who = if account.email.is_empty() {
                 account.name.clone()
             } else {
@@ -692,7 +861,7 @@ pub(super) fn settings(app: &mut CometaApp, ui: &mut egui::Ui) {
             let quota = app.cloud_panel.quota().clone();
             let quota_text = if quota.limit > 0 {
                 format!(
-                    "{} · {:.1} / {:.1} MB",
+                    "{} · {:.1} / {:.1} MiB",
                     crate::i18n::t("Nube"),
                     quota.used as f64 / 1_048_576.0,
                     quota.limit as f64 / 1_048_576.0
@@ -705,6 +874,21 @@ pub(super) fn settings(app: &mut CometaApp, ui: &mut egui::Ui) {
                     .font(mono(FONT_LABEL))
                     .color(MUT),
             );
+            if quota.limit > 0 {
+                let fraction = (quota.used as f32 / quota.limit as f32).clamp(0., 1.);
+                ui.add(
+                    egui::ProgressBar::new(fraction)
+                        .desired_width(ui.available_width())
+                        .desired_height(SPACE_2)
+                        .fill(if fraction >= 0.9 { AMB } else { ICE }),
+                );
+            }
+            if app.cloud_panel.skipped > 0 {
+                ui.colored_label(
+                    AMB,
+                    crate::i18n::text(format!("{} omitidos por cuota", app.cloud_panel.skipped)),
+                );
+            }
             ui.horizontal_wrapped(|ui| {
                 if widgets::pill_button(ui, "Abrir panel en la nube", Kind::Normal, true).clicked()
                 {
@@ -721,10 +905,32 @@ pub(super) fn settings(app: &mut CometaApp, ui: &mut egui::Ui) {
                     let settings = app.settings.clone();
                     app.cloud_panel.start_sync(&settings, false);
                 }
-                if widgets::pill_button(ui, "Desvincular", Kind::Danger, true).clicked() {
-                    app.cloud_panel.unlink();
+                if app.cloud_panel.sync_active()
+                    && widgets::pill_button(ui, "Cancelar", Kind::Normal, true).clicked()
+                {
+                    app.cloud_panel.cancel_sync();
+                    app.cloud_panel.paused = true;
+                }
+                if app.cloud_panel.unlink_frame.is_none()
+                    && widgets::pill_button(ui, "Desvincular", Kind::Ghost, true).clicked()
+                {
+                    app.cloud_panel.unlink_frame = Some(frame);
                 }
             });
+            if app.cloud_panel.unlink_frame.is_some() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(format!("{} · {who}", crate::i18n::t("Desvincular")));
+                    if widgets::pill_button(ui, "Cancelar", Kind::Normal, true).clicked() {
+                        app.cloud_panel.unlink_frame = None;
+                    }
+                    if widgets::pill_button(ui, "Confirmar", Kind::Danger, true).clicked() {
+                        app.cloud_panel.unlink();
+                    }
+                });
+                if app.cloud_panel.account.is_none() {
+                    return;
+                }
+            }
             let status = app.cloud_panel.status();
             if !status.is_empty() {
                 ui.label(
@@ -750,11 +956,25 @@ pub(super) fn settings(app: &mut CometaApp, ui: &mut egui::Ui) {
                         .font(proportional(FONT_SMALL))
                         .color(ICE),
                 );
-            } else if app.cloud_panel.last_sync_text() != "nunca" {
+            } else if app.cloud_panel.paused {
+                ui.colored_label(ICE, crate::i18n::t("Archivos en pausa. Pulsa Sincronizar ahora para reanudar. La cabina en vivo sigue activa."));
+            } else if app.settings.cloud_auto_sync && app.settings.cloud_sync_enabled {
+                if let Some(at) = app.cloud_panel.retry_at {
+                    let seconds = at
+                        .saturating_duration_since(Instant::now())
+                        .as_secs_f32()
+                        .ceil() as u64;
+                    if seconds > 0 {
+                        ui.label(crate::i18n::text(format!("Reintento en {seconds} s")));
+                        ui.ctx().request_repaint_after(Duration::from_secs(1));
+                    }
+                }
+            }
+            if app.cloud_panel.last_sync.is_some() {
                 ui.label(
                     egui::RichText::new(crate::i18n::text(format!(
                         "Última sincronización: {}",
-                        app.cloud_panel.last_sync_text()
+                        crate::i18n::text(app.cloud_panel.last_sync_text())
                     )))
                     .font(proportional(FONT_SMALL))
                     .color(MUT),
@@ -764,14 +984,27 @@ pub(super) fn settings(app: &mut CometaApp, ui: &mut egui::Ui) {
             let mut videos = app.settings.cloud_include_videos;
             let mut photos = app.settings.cloud_include_photos;
             let mut sightings = app.settings.cloud_include_sightings;
-            let a = crate::i18n::text("Sincronizar automáticamente al cambiar los vuelos");
-            let v = crate::i18n::text("Incluir vídeos MP4 (consumen gran parte de la cuota)");
-            let p = crate::i18n::text("Incluir fotos");
-            let s = crate::i18n::text("Incluir avistamientos");
-            ui.checkbox(&mut auto, a);
-            ui.checkbox(&mut videos, v);
-            ui.checkbox(&mut photos, p);
-            ui.checkbox(&mut sightings, s);
+            for (label, value) in [
+                (
+                    "Sincronizar automáticamente al cambiar los vuelos",
+                    &mut auto,
+                ),
+                (
+                    "Incluir vídeos MP4 (consumen gran parte de la cuota)",
+                    &mut videos,
+                ),
+                ("Incluir fotos", &mut photos),
+                ("Incluir avistamientos", &mut sightings),
+            ] {
+                if let Some(next) = widgets::switch(ui, label, "", *value) {
+                    *value = next;
+                }
+            }
+            if auto && !app.settings.cloud_auto_sync {
+                app.cloud_panel.paused = false;
+                app.cloud_panel.auto_stamp = None;
+                app.cloud_panel.retry_at = None;
+            }
             if auto != app.settings.cloud_auto_sync
                 || videos != app.settings.cloud_include_videos
                 || photos != app.settings.cloud_include_photos
@@ -823,6 +1056,89 @@ mod tests {
     }
 
     #[test]
+    fn cloud_probe_sees_edits_and_options_even_if_times_do_not_advance() {
+        let dir = tempfile::tempdir().unwrap();
+        let opts = SyncOptions::from(&Settings::default());
+        let initial = flights_stamp(dir.path(), opts);
+        let file = dir.path().join("photo.png");
+        std::fs::write(&file, b"data").unwrap();
+        let snapshot = flights_stamp(dir.path(), opts);
+        assert_ne!(initial, snapshot);
+        assert_ne!(
+            snapshot,
+            flights_stamp(
+                dir.path(),
+                SyncOptions {
+                    photos: !opts.photos,
+                    ..opts
+                }
+            )
+        );
+        let cache = Mutex::new(HashCache::new());
+        let mut files = BTreeMap::new();
+        let stop = AtomicBool::new(false);
+        add_local(&cache, &stop, &mut files, "one".into(), file.clone());
+        std::fs::write(&file, b"updated data").unwrap();
+        assert_ne!(snapshot, flights_stamp(dir.path(), opts));
+        add_local(&cache, &stop, &mut files, "two".into(), file.clone());
+        assert_ne!(files["one"].sha256, files["two"].sha256);
+        stop.store(true, Ordering::Relaxed);
+        add_local(&cache, &stop, &mut files, "cancelled".into(), file);
+        assert_eq!(files.len(), 2);
+    }
+
+    #[test]
+    fn failed_sync_preserves_last_success_and_limits_retry_delay() {
+        let last = Instant::now();
+        let mut panel = CloudPanel::default();
+        panel.last_sync = Some(last);
+        for _ in 0..10 {
+            panel.sync_failed("offline".into());
+        }
+        assert_eq!(panel.last_sync, Some(last));
+        assert!(
+            panel
+                .retry_at
+                .unwrap()
+                .saturating_duration_since(Instant::now())
+                <= Duration::from_secs(320)
+        );
+        panel.cancel_sync();
+        assert_eq!(panel.last_sync, Some(last));
+        assert!(panel.retry_at.is_none());
+    }
+
+    #[test]
+    fn auto_failure_retries_without_an_edit_and_unlink_discards_completion() {
+        let mut panel = CloudPanel::default();
+        let settings = Settings {
+            cloud_sync_enabled: true,
+            cloud_auto_sync: true,
+            ..Default::default()
+        };
+        let stop = Arc::new(AtomicBool::new(false));
+        let job = || SyncJob {
+            handle: std::thread::spawn(|| Err("offline".to_owned())),
+            stop: stop.clone(),
+            automatic: true,
+            options: SyncOptions::from(&settings),
+        };
+        panel.sync = Some(job());
+        let ctx = egui::Context::default();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while panel.sync.is_some() {
+            panel.tick(&settings, &ctx);
+            assert!(Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        assert!(panel.retry_at.is_some_and(|at| at > Instant::now()));
+        panel.sync = Some(job());
+        panel.cancel_sync();
+        assert!(stop.load(Ordering::Relaxed));
+        assert!(panel.sync.is_none() && panel.retry_at.is_none());
+    }
+
+    #[test]
     fn strip_video_fields_removes_unuploaded_video_references() {
         let mut detail = json!({
             "id": "flight-video",
@@ -860,7 +1176,8 @@ mod tests {
             photos: false,
             sightings: false,
         };
-        let files = build_sync_files(root, &opts).expect("sync files");
+        let files = build_sync_files(root, &opts, &Default::default(), &AtomicBool::new(false))
+            .expect("sync files");
         let missions = data::list(root);
         let id = &missions[0].id;
         assert!(synced(&files, "index.json"));
@@ -885,7 +1202,8 @@ mod tests {
             photos: true,
             sightings: false,
         };
-        let files = build_sync_files(root, &opts).expect("sync files with photos");
+        let files = build_sync_files(root, &opts, &Default::default(), &AtomicBool::new(false))
+            .expect("sync files with photos");
         assert!(synced(
             &files,
             "api/media/photo/foto-20260101-120000-000.png"

@@ -1,6 +1,6 @@
 # Cometapp Cloud (panel en la nube)
 
-Cometapp Cloud añade un panel **opcional, privado y de solo lectura** en `https://app.cometapp.org` y una web pública en `https://cometapp.org`. La app de escritorio sigue funcionando en local exactamente igual; la nube es un interruptor aparte en **Ajustes → Sistema → Panel en la nube**.
+Cometapp Cloud añade un panel **opcional y privado** en `https://app.cometapp.org` y una web pública en `https://cometapp.org`. La app de escritorio sigue funcionando en local exactamente igual; la nube es un interruptor aparte en **Ajustes → Sistema → Panel en la nube**.
 
 La nube **no vuela, no graba, no cambia ajustes del dron y no escribe en la carpeta local de vuelos**. Solo recibe una copia de lo que la app ya tiene en su carpeta de vuelos.
 
@@ -12,6 +12,10 @@ La nube **no vuela, no graba, no cambia ajustes del dron y no escribe en la carp
 4. La app guarda el token del equipo en su carpeta de configuración privada (`cloud_account.json`, permisos de propietario). No se guarda ninguna contraseña.
 5. Elige qué incluir: historial, rutas, gráficas y ficheros descargables (siempre); vídeos MP4; fotos; avistamientos. La sincronización automática se activa al cambiar la carpeta de vuelos (con 10 s de margen) o a mano con **Sincronizar ahora**.
 6. **Abrir panel en la nube** abre `app.cometapp.org` en el navegador. **Desvincular** revoca el token de este equipo y borra la copia local de la credencial.
+
+Durante una subida, **Cancelar** pausa la sincronización de archivos durante esta sesión. Para reanudarla pulsa **Sincronizar ahora**. Los archivos que ya llegaron se conservan. Para detener también el envío de la cabina, desactiva **Sincronizar con Cometapp Cloud**. Si falla un intento automático, el panel conserva la fecha de la última sincronización correcta e indica cuándo volverá a intentarlo.
+
+En la web, **Cargar más** amplía la lista de vuelos disponibles para comparar. En **Galería** puedes revisar los avistamientos que superan el umbral por un máximo de diez puntos porcentuales, incluidos los que coinciden con él. Con un umbral del 60 %, el filtro muestra desde el 60 % hasta el 70 %.
 
 La **cabina en vivo** se envía mientras la app está abierta y la opción está activa (cada 3 s: etapa, método, batería, enlace, viento, ENAIRE). El navegador la muestra en el Historial con el mismo formato que el panel local.
 
@@ -35,6 +39,8 @@ Las subidas pequeñas van directas (hasta 20 MiB desde la app); los archivos may
 - Los vuelos y medios son privados: cada petición del panel exige sesión y cada objeto se guarda bajo `u/<id>/`, así que una cuenta nunca puede leer los archivos de otra.
 - Las rutas de escritura exigen mismo origen (o ausencia de `Origin` en clientes de escritorio con bearer) y las rutas de sincronización solo aceptan bearer de equipo.
 - Límites orientativos: **1 GiB por cuenta** y **10,2 GB en total** (dentro de la cuota incluida de R2 de 10 GB). Los MP4 consumen la mayor parte de la cuota. Las subidas directas y multiparte se contabilizan por bytes reales en R2, no por el tamaño declarado por el cliente.
+- **Eliminar vuelo de la nube** quita el vuelo, los informes y las grabaciones. Las fotos y los avistamientos quedan en la galería. Desde la galería puedes borrar cada imagen o el vídeo con todas sus versiones. La eliminación requiere confirmación y conserva los originales locales. La cuenta recuerda los identificadores eliminados para que otro equipo no vuelva a subirlos automáticamente.
+- Cada equipo aporta sus vuelos al historial común. Una carpeta vacía conserva lo que hayan aportado los demás. En **Cuenta y nube** puedes comprobar la última sincronización completada por cada dispositivo. Al reiniciar, si la sincronización automática sigue habilitada, se vuelve a comparar la carpeta con la nube. Las peticiones que ya se enviaron pueden terminar tras desactivar la sincronización.
 - **Eliminar cuenta** en el panel (o `DELETE /api/account` con sesión de navegador) borra los objetos R2, los dispositivos, las sesiones y la cuenta. En la interfaz, el botón de la vista **Cuenta y nube** se habilita solo tras escribir `ELIMINAR` para confirmar. La nube es una copia acumulativa: borrar un vuelo en la carpeta local no borra su copia subida; para vaciarla se elimina la cuenta o se pide por correo.
 - Si entras con Google y con GitHub usando el **mismo correo verificado**, ambas identidades se vinculan a una sola cuenta (misma cuota y mismos vuelos). Un correo no verificado o distinto crea otra cuenta.
 

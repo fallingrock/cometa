@@ -103,6 +103,7 @@ fn shared_with(pad: Arc<dyn GamepadProvider>, log: Arc<LogSink>) -> Arc<Shared> 
             allow_no_gps_flight: false,
             input_source: crate::settings::InputSource::Gamepad,
             ui_modal: false,
+            weather_hold: false,
             pending: Vec::new(),
             csv_request: None,
             capture_request: None,

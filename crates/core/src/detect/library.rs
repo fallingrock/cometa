@@ -153,6 +153,9 @@ pub fn import_for(path: &Path, expected: Option<&str>) -> Result<String, String>
 pub struct Measurement {
     pub provider: String,
     pub ms: f64,
+    pub p95_ms: f64,
+    pub samples: usize,
+    pub over_deadline: usize,
     pub predictions: Vec<(String, f64)>,
     pub boxes: Vec<[f64; 6]>,
     pub greenness: Vec<Option<f64>>,
@@ -162,7 +165,61 @@ pub fn measure(
     model: &super::Discovered,
     frame: &crate::video::RgbFrame,
 ) -> Result<Measurement, String> {
+    measure_runs(model, frame, 3)
+}
+
+fn timing(times: &mut [std::time::Duration]) -> (f64, f64) {
+    times.sort_unstable();
+    let n = times.len();
+    let ms = |i: usize| times[i].as_secs_f64() * 1000.;
+    (
+        (ms((n - 1) / 2) + ms(n / 2)) / 2.,
+        ms((n * 95).div_ceil(100) - 1),
+    )
+}
+
+#[test]
+fn benchmark_uses_nearest_rank_p95_and_even_median() {
+    let mut samples = (1..=30)
+        .rev()
+        .map(std::time::Duration::from_millis)
+        .collect::<Vec<_>>();
+    assert_eq!(timing(&mut samples), (15.5, 29.));
+}
+
+pub fn measure_runs(
+    model: &super::Discovered,
+    frame: &crate::video::RgbFrame,
+    samples: usize,
+) -> Result<Measurement, String> {
+    measure_sequence(model, frame, samples, |_| Ok(None))
+}
+
+/// Decode outside the inference timer. Keep only the selected reference and
+/// one extra frame in memory. The final inference always describes the preview.
+pub fn measure_sequence(
+    model: &super::Discovered,
+    frame: &crate::video::RgbFrame,
+    samples: usize,
+    next: impl FnMut(usize) -> Result<Option<crate::video::RgbFrame>, String>,
+) -> Result<Measurement, String> {
+    measure_with_progress(model, frame, samples, next, |_| Ok(()))
+}
+
+/// Report completed samples outside the timed interval. The caller can stop
+/// between inferences, including on the classifier and CPU fallback paths.
+pub fn measure_with_progress(
+    model: &super::Discovered,
+    frame: &crate::video::RgbFrame,
+    samples: usize,
+    mut next: impl FnMut(usize) -> Result<Option<crate::video::RgbFrame>, String>,
+    progress: impl Fn(usize) -> Result<(), String>,
+) -> Result<Measurement, String> {
+    if !(1..=100).contains(&samples) {
+        return Err("Invalid sample count".into());
+    }
     use super::{Detector, OnnxDetector, Task};
+    progress(0)?;
     let spec = &model.spec;
     if !manifest::verify(&model.path, spec).is_available() {
         return Err("Revisa la integridad del modelo".into());
@@ -178,7 +235,8 @@ pub fn measure(
             let mut session = detector.open_session(&env, gpu)?;
             let mut times = Vec::new();
             let mut scores = Vec::new();
-            for i in 0..4 {
+            for i in 0..=samples {
+                progress(i.saturating_sub(1))?;
                 let _guard = super::infer_lock()
                     .lock()
                     .unwrap_or_else(|e| e.into_inner());
@@ -198,11 +256,12 @@ pub fn measure(
                 if i > 0 {
                     times.push(start.elapsed());
                 }
-                if i == 3 {
+                if i == samples {
                     scores = values.iter().map(|&v| f64::from(v)).collect();
                 }
             }
-            times.sort_unstable();
+            progress(samples)?;
+            let (ms, p95_ms) = timing(&mut times);
             let temperature = if spec.output_format == "tree-logits" {
                 0.7875
             } else {
@@ -210,7 +269,10 @@ pub fn measure(
             };
             Ok(Measurement {
                 provider: if gpu { "DirectML" } else { "CPU" }.into(),
-                ms: times[1].as_secs_f64() * 1000.,
+                ms,
+                p95_ms,
+                samples,
+                over_deadline: times.iter().filter(|d| d.as_secs_f64() > 0.5).count(),
                 predictions: rank(&scores, &spec.classes, temperature)?,
                 boxes: vec![],
                 greenness: vec![],
@@ -221,19 +283,25 @@ pub fn measure(
                 return Ok(data);
             }
         }
+        progress(0)?;
         return run(false);
     }
+    progress(0)?;
     if !detector.load() {
         return Err(detector.reason());
     }
     let mut times = Vec::new();
     let mut boxes = Vec::new();
-    for _ in 0..3 {
+    for i in 0..samples {
+        progress(i)?;
+        let sample = if i + 1 < samples { next(i)? } else { None };
+        let frame = sample.as_ref().unwrap_or(frame);
         let start = std::time::Instant::now();
         boxes = detector.detect(&frame.rgb, frame.width, frame.height, spec.conf_threshold)?;
         times.push(start.elapsed());
     }
-    times.sort_unstable();
+    progress(samples)?;
+    let (ms, p95_ms) = timing(&mut times);
     let mut greenness = vec![];
     if spec.output_format == "deepforest" {
         use crate::forest::health::{crop_stats, excess_green};
@@ -248,7 +316,10 @@ pub fn measure(
             .provider()
             .replace("ExecutionProvider", "")
             .replace("Dml", "DirectML"),
-        ms: times[1].as_secs_f64() * 1000.,
+        ms,
+        p95_ms,
+        samples,
+        over_deadline: times.iter().filter(|d| d.as_secs_f64() > 0.5).count(),
         predictions: vec![],
         boxes,
         greenness,

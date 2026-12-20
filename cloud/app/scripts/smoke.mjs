@@ -76,6 +76,7 @@ assert.ok(devices.data.devices.some((d) => d.name === "Smoke device"));
 const manifest0 = await jsonReq("/api/sync/manifest", { headers: AH });
 assert.equal(manifest0.status, 200);
 assert.equal(typeof manifest0.data.files, "object");
+assert.equal(manifest0.data.merge_files, true);
 const manifest = manifest0.data;
 
 const index = {
@@ -135,6 +136,24 @@ const putManifest = await jsonReq("/api/sync/manifest", {
 });
 assert.equal(putManifest.status, 200, JSON.stringify(putManifest.data));
 assert.ok(putManifest.data.bytes >= 17);
+
+// A device sending only its own changed paths must preserve omitted files,
+// even on a later pass with no uploads.
+const csvPath = "api/file/smoke-flight/csv";
+const emptyPath = "api/file/smoke-flight/geojson";
+await putBytes(csvPath, enc.encode("ts,alt_m\n0,1\n1,3\n"));
+for (const delta of [{ [csvPath]: files[csvPath] }, {}]) {
+  const update = await jsonReq("/api/sync/manifest", {
+    method: "PUT",
+    headers: { ...AH, "Content-Type": "application/json" },
+    body: JSON.stringify({ version: 1, files: delta }),
+  });
+  assert.equal(update.status, 200);
+  const merged = await jsonReq("/api/sync/manifest", { headers: AH });
+  assert.equal(merged.status, 200);
+  assert.deepEqual(merged.data.files[csvPath], files[csvPath]);
+  assert.deepEqual(merged.data.files[emptyPath], files[emptyPath]);
+}
 
 // Read-only browser endpoints.
 const missions = await jsonReq("/api/missions?days=0", { headers: H });
@@ -267,6 +286,37 @@ const afterDelete = await jsonReq("/api/sync/manifest", { headers: AH });
 assert.ok(afterDelete.data.quota.used < beforeDelete.data.quota.used);
 const gone = await fetch(`${base}/api/file/smoke-flight/video-clean`, { headers: H });
 assert.equal(gone.status, 404);
+
+// A deletion on the panel must survive retries, including stale catalogues.
+const photo = { id:"photo:foto-20261219-130000-000.png",kind:"photo",time:5 };
+const photoPath = "api/media/photo/" + photo.id.slice(6);
+const shots = enc.encode(JSON.stringify({items:[photo]}));
+await putBytes(photoPath,enc.encode("fixture"));
+await putBytes("media.json",shots);
+assert.equal((await jsonReq("/api/media?id="+encodeURIComponent(photo.id), {method:"DELETE", headers:H})).status,400);
+assert.equal((await jsonReq("/api/media?id="+encodeURIComponent(photo.id), {method:"DELETE", headers:{...H,"X-Cometa-Delete":photo.id}})).status,200);
+await putBytes("media.json",shots);
+await putBytes(photoPath,enc.encode("stale"));
+assert.equal((await jsonReq("/api/media",{headers:H})).data.total,0);
+assert.equal((await fetch(base+"/"+photoPath,{headers:H})).status,404);
+const next = await jsonReq("/api/devices",{headers:H});
+assert.ok(next.data.devices.some(d=>d.last_sync>0));
+
+// A newly linked desktop with no flights cannot empty a different desktop's history.
+const other = await jsonReq("/api/device/start",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:"Second desktop"})});
+await jsonReq("/api/device/approve",{method:"POST",headers:{...H,"Content-Type":"application/json"},body:JSON.stringify({code:other.data.user_code,action:"approve"})});
+const otherAuth = await jsonReq("/api/device/poll",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({device_code:other.data.device_code})});
+const authB = {Authorization:"Bearer " + otherAuth.data.token};
+await putBytes("index.json", enc.encode(JSON.stringify({ missions: [] })),authB);
+await Promise.all(["a","b"].map((id,i)=>putBytes("index.json",enc.encode(JSON.stringify({missions:[{...index.missions[0],id}]})),i?authB:AH)));
+const list = () => jsonReq("/api/missions?days=0", { headers:H });
+assert.ok((await list()).data.missions.some(m => m.id === "smoke-flight"));
+const remove = await jsonReq("/api/missions/smoke-flight", {method:"DELETE", headers:{...H,"X-Cometa-Delete":"smoke-flight"}});
+assert.equal(remove.status,200);
+await putBytes("index.json", enc.encode(JSON.stringify(index)));
+assert.deepEqual((await list()).data.missions.map(m=>m.id).sort(),["a","b"]);
+assert.equal((await jsonReq("/api/missions/smoke-flight",{headers:H})).status,404);
+assert.equal((await jsonReq("/api/file/smoke-flight/csv",{headers:H})).status,404);
 
 // Account delete wipes data and session.
 const account = await jsonReq("/api/account", { method: "DELETE", headers: H });

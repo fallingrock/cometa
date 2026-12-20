@@ -98,11 +98,37 @@ impl Weight {
             size: self.bytes,
         })
     }
+    // Keep only explicitly pinned older conversions usable offline.
+    fn previous(self) -> Option<Receipt> {
+        let (sha256, size) = match (self.id, self.key) {
+            ("megadetector-mit", "mit") => (
+                "9ae7cbc6e9ee8f39cbb1b3427ffa375afd1e6b15fae49f7c327f04f02620aa7a",
+                29_205_894,
+            ),
+            ("rfdetr-medium", "medium") => (
+                "4b6d42ad326636e00bfb85ac179258d93845c38e722580bdbf81771fdfffb27a",
+                131_947_886,
+            ),
+            _ => return None,
+        };
+        Some(Receipt {
+            key: self.key.into(),
+            revision: "models-2026.12.1".into(),
+            sha256: sha256.into(),
+            size,
+        })
+    }
+    pub fn update_available(self, spec: &ModelSpec) -> bool {
+        self.is_export()
+            && self
+                .reference()
+                .is_some_and(|r| spec.sha256.as_ref() != Some(&r.sha256))
+    }
     fn accepts(self, r: &Receipt) -> bool {
         self.key == r.key
             && r.valid()
             && if self.is_export() {
-                self.reference().as_ref() == Some(r)
+                self.reference().as_ref() == Some(r) || self.previous().as_ref() == Some(r)
             } else {
                 hex(&r.revision, 40)
             }
@@ -305,7 +331,9 @@ struct Receipt {
 }
 impl Receipt {
     fn valid(&self) -> bool {
-        (self.revision == MODELS_TAG || hex(&self.revision, 40))
+        (self.revision == MODELS_TAG
+            || self.revision == "models-2026.12.1"
+            || hex(&self.revision, 40))
             && hex(&self.sha256, 64)
             && (1..=MAX_BYTES).contains(&self.size)
     }
@@ -863,6 +891,26 @@ mod tests {
         );
         std::fs::remove_file(path).unwrap();
         assert_eq!(check(), Missing);
+    }
+
+    #[test]
+    fn previous_pack_keeps_exact_weights_and_flags_only_changed_exports() {
+        let dir = tempfile::tempdir().unwrap();
+        for id in ["megadetector-mit", "rfdetr-medium"] {
+            let w = source(id).unwrap();
+            let mut r = w.previous().unwrap();
+            Local {
+                active: r.key.clone(),
+                entries: vec![r.clone()],
+            }
+            .save(dir.path(), id)
+            .unwrap();
+            let old = resolve(dir.path(), id).unwrap();
+            assert_eq!(w.update_available(&old), id == "rfdetr-medium");
+            assert!(old.file.contains(&r.sha256[..20]));
+            r.size += 1;
+            assert!(w.spec(&r).is_none());
+        }
     }
 
     #[test]

@@ -70,6 +70,7 @@ pub fn demo_snapshot() -> Snapshot {
         link_age_s: Some(0.012),
         session_age_s: Some(0.0),
         osd_age_s: Some(0.012),
+        battery_age_s: Some(0.012),
         tx_packets: 900,
         rx_packets: 1500,
         recording: false,

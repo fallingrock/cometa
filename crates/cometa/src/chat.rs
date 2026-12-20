@@ -44,6 +44,10 @@ const ERROR_MARK: char = '\u{1}';
 pub struct ChatState {
     pub history: Vec<ChatLine>,
     pub draft: String,
+    pub share_telemetry: bool,
+    pub share_archive: bool,
+    pub share_history: bool,
+    pub preview: Option<(String, String)>,
     pub scroll_to_bottom: bool,
     stream: StreamState,
     /// Últimos errores (snackbar del chat).
@@ -76,6 +80,72 @@ impl ChatState {
             || cometa_core::llm::provider_ready(provider, key_env)
     }
 
+    // A provider switch or a local rejection must never forward precise entries.
+    pub fn reset_sharing(&mut self) {
+        self.share_telemetry = false;
+        self.share_archive = false;
+        self.share_history = false;
+        self.preview = None;
+    }
+
+    pub fn outgoing(&self, remote: bool) -> Vec<cometa_core::llm::ChatTurn> {
+        let start = if remote && !self.share_history {
+            self.history.len().saturating_sub(1)
+        } else {
+            0
+        };
+        let mut turns = Vec::new();
+        let mut hidden_question = false;
+        for line in &self.history[start..] {
+            if remote {
+                let sensitive = cometa_core::voice::has_precise_decimal(&line.text);
+                if line.role == ChatRole::User {
+                    hidden_question = sensitive;
+                }
+                if sensitive || hidden_question {
+                    continue;
+                }
+            }
+            if turns.is_empty() && line.role == ChatRole::Assistant {
+                continue;
+            }
+            turns.push(cometa_core::llm::ChatTurn {
+                role: line.role,
+                text: line.text.clone(),
+            });
+        }
+        turns
+    }
+
+    pub fn preview_request(&mut self, system: String) {
+        let text = self.draft.trim().to_owned();
+        if text.is_empty() || self.streaming() {
+            self.preview = None;
+            return;
+        }
+        if cometa_core::voice::has_precise_decimal(&text) {
+            self.preview = None;
+            self.last_error=Some(crate::i18n::t("Esa pregunta lleva una cifra demasiado precisa para enviarla. Escríbela sin coordenadas.").into());
+            return;
+        }
+        let mut pending = Self {
+            history: self.history.clone(),
+            share_history: self.share_history,
+            ..Default::default()
+        };
+        pending.push_line(ChatLine {
+            role: ChatRole::User,
+            text,
+        });
+        pending.trim_history();
+        let mut payload = system.clone();
+        for line in pending.outgoing(true) {
+            payload.push_str(&format!("\n{:?} · {}", line.role, line.text));
+        }
+        self.last_error = None;
+        self.preview = Some((system, payload));
+    }
+
     /// Envía el borrador: pega el user al historial y lanza el stream en un hilo.
     /// Necesita el system prompt ya construido (con el snapshot de sesión).
     pub fn send(
@@ -87,6 +157,11 @@ impl ChatState {
     ) {
         let text = self.draft.trim().to_string();
         if text.is_empty() || self.streaming() {
+            return;
+        }
+        if provider.uses_network() && cometa_core::voice::has_precise_decimal(&text) {
+            self.preview = None;
+            self.last_error = Some(crate::i18n::text("Esa pregunta lleva una cifra demasiado precisa para enviarla. Escríbela sin coordenadas."));
             return;
         }
         cometa_core::logbuf::info(
@@ -107,14 +182,8 @@ impl ChatState {
         // y el piloto no sabe por qué. Se recortan los turnos MÁS ANTIGUOS
         // (los recientes dan el contexto que importa) y se avisa en el chat.
         self.trim_history();
-        let history: Vec<cometa_core::llm::ChatTurn> = self
-            .history
-            .iter()
-            .map(|l| match l.role {
-                ChatRole::User => cometa_core::llm::ChatTurn::user(l.text.clone()),
-                ChatRole::Assistant => cometa_core::llm::ChatTurn::assistant(l.text.clone()),
-            })
-            .collect();
+        let history = self.outgoing(provider.uses_network());
+        self.preview = None;
         let partial = self.stream.partial.clone();
         let running = self.stream.running.clone();
         let generation = self.stream.generation.clone();
@@ -180,6 +249,7 @@ impl ChatState {
 
     /// Pega una línea y recorta lo más antiguo por encima de `MAX_CHAT_HISTORY`.
     fn push_line(&mut self, line: ChatLine) {
+        self.preview = None;
         self.history.push(line);
         if self.history.len() > MAX_CHAT_HISTORY {
             let sobra = self.history.len() - MAX_CHAT_HISTORY;
@@ -263,8 +333,15 @@ impl ChatState {
     /// Se usa al pasar el asistente a un proveedor de red.
     pub fn scrub_precise(&mut self) {
         let before = self.history.len();
-        self.history
-            .retain(|line| !cometa_core::voice::has_precise_decimal(&line.text));
+        self.preview = None;
+        let mut hidden_question = false;
+        self.history.retain(|line| {
+            let sensitive = cometa_core::voice::has_precise_decimal(&line.text);
+            if line.role == ChatRole::User {
+                hidden_question = sensitive;
+            }
+            !sensitive && !hidden_question
+        });
         if self.history.len() != before {
             cometa_core::logbuf::info("llm", "history_scrubbed reason=precise_decimal");
         }
@@ -276,6 +353,7 @@ impl ChatState {
         // respuesta tardía aparecía sola en un chat recién limpiado.
         self.stop();
         self.history.clear();
+        self.reset_sharing();
         self.last_error = None;
         *lock(&self.stream.partial) = String::new();
     }
@@ -283,10 +361,6 @@ impl ChatState {
     /// Recoge el texto parcial en la vista (llamado cada frame mientras corre).
     pub fn tick(&mut self) {
         if self.streaming() {
-            let p = self.partial();
-            if !p.is_empty() {
-                // El parcial se muestra aparte; solo al terminar se consolida.
-            }
             self.scroll_to_bottom = true;
         } else {
             // Tras PARAR, lo que el hilo siga escribiendo se descarta: la
@@ -503,6 +577,67 @@ mod error_mark_tests {
         assert!(!ERROR_MARK.is_whitespace());
         // Un texto que empieza por «Aviso:» NO debe confundirse con un error.
         assert!(!"Aviso: el dron está en Atti".starts_with(ERROR_MARK));
+    }
+
+    #[test]
+    fn preview_and_send_share_the_same_selection() {
+        let mut st = ChatState::default();
+        st.push_exchange("previous".to_string(), "answer".to_string());
+        st.draft = "current".into();
+        st.preview_request("context".into());
+        assert_eq!(st.preview.as_ref().unwrap().1, "context\nUser · current");
+        st.share_history = true;
+        st.preview_request("context".into());
+        assert!(st.preview.as_ref().unwrap().1.contains("previous"));
+        st.draft = "41.123456".into();
+        st.preview_request("context".into());
+        assert!(st.preview.is_none() && st.last_error.is_some());
+    }
+
+    #[test]
+    fn network_filters_old_precise_turns_even_without_switching_provider() {
+        let mut st = ChatState::default();
+        st.push_exchange("pos 11.12345".into(), "refused".into());
+        st.push_exchange("local".into(), "data".into());
+        st.push_line(ChatLine {
+            role: ChatRole::User,
+            text: "next".into(),
+        });
+        assert_eq!(st.outgoing(true).len(), 1);
+        st.share_history = true;
+        let payload = st.outgoing(true);
+        assert_eq!(payload.len(), 3);
+        assert!(payload.iter().all(|l| !l.text.contains("12345")));
+    }
+
+    #[test]
+    fn redaction_removes_the_answer_to_a_private_question_and_clear_resets_consent() {
+        let mut st = ChatState {
+            share_history: true,
+            share_archive: true,
+            share_telemetry: true,
+            ..Default::default()
+        };
+        st.push_exchange("safe".into(), "first".into());
+        st.push_exchange("pos 11.12345".into(), "private reply".into());
+        st.push_line(ChatLine {
+            role: ChatRole::User,
+            text: "next".into(),
+        });
+        let turns = st.outgoing(true);
+        assert_eq!(
+            turns
+                .iter()
+                .map(|turn| turn.text.as_str())
+                .collect::<Vec<_>>(),
+            ["safe", "first", "next"]
+        );
+        assert_eq!(st.outgoing(false).len(), 5);
+        st.scrub_precise();
+        assert_eq!(st.history.len(), 3);
+        assert!(!st.history.iter().any(|line| line.text.contains("private")));
+        st.clear();
+        assert!(!st.share_history && !st.share_archive && !st.share_telemetry);
     }
 
     #[test]

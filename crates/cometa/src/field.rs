@@ -265,6 +265,7 @@ mod tests {
             .by_id(RGB)
             .filter(|m| m.is_available())
             .expect("modelo RGB verificado");
+        crate::models::verify_video_trial(d);
         let mut names = vec![];
         let detector = SafeDetector::configured(
             &d.spec,

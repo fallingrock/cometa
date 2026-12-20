@@ -287,22 +287,23 @@ pub fn english(source: &str) -> String {
     translate(source, 1).into_owned()
 }
 
-/// Every translation cell of the rows that mention `term`, so settings search
-/// can match a word in any of the seven languages.
-pub(crate) fn related_terms(term: &str) -> Vec<&'static str> {
-    let needle = term.to_lowercase();
-    let data = catalog();
-    let mut out = Vec::new();
-    let rows = data
-        .strings
-        .values()
-        .chain(data.templates.iter().map(|(_, row)| row));
-    for row in rows {
-        if row.iter().any(|cell| cell.to_lowercase().contains(&needle)) {
-            out.extend(row.iter().copied());
-        }
-    }
-    out
+/// Short labels supply settings synonyms in all supported languages. Build
+/// the folded dictionary only when someone actually uses search.
+pub(crate) fn search_labels() -> &'static [(String, String)] {
+    static LABELS: OnceLock<Vec<(String, String)>> = OnceLock::new();
+    LABELS.get_or_init(|| {
+        catalog()
+            .strings
+            .values()
+            .filter_map(|row| {
+                let source = crate::menu::fold(row[0]);
+                if source.chars().count() < 3 || source.split_whitespace().count() > 5 {
+                    return None;
+                }
+                Some((source, crate::menu::fold(&row[1..].join(" "))))
+            })
+            .collect()
+    })
 }
 
 pub(crate) fn language_code() -> &'static str {

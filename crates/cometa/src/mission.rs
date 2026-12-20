@@ -493,6 +493,7 @@ enum Action {
     Export(Mission, u64),
 }
 pub struct SavedReport {
+    pub(crate) completed: Option<std::sync::Arc<Mission>>,
     path: PathBuf,
     // Automatic journal completion does not come from a history selection.
     selection: Option<u64>,
@@ -573,8 +574,15 @@ impl Journal {
                             }
                             Action::Export(m, id) => (m, Some(id)),
                         };
-                        crate::report::export(&mission, &root)
-                            .map(|path| Some(SavedReport { path, selection }))
+                        crate::report::export(&mission, &root).map(|path| {
+                            Some(SavedReport {
+                                path,
+                                selection,
+                                completed: selection
+                                    .is_none()
+                                    .then(|| std::sync::Arc::new(mission)),
+                            })
+                        })
                     })();
                     if !matches!(result, Ok(None)) {
                         let _ = done.send(result);
@@ -716,6 +724,7 @@ mod tests {
     fn delayed_report_cannot_restore_an_old_link_after_reopening_the_same_csv() {
         let mut center = crate::atlas_ui::Center::default();
         let report = |selection| SavedReport {
+            completed: None,
             path: PathBuf::from("reports/same-flight"),
             selection,
         };

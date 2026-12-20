@@ -134,6 +134,12 @@ export async function missionDetail(env: AppEnv, user: User, id: string): Promis
   if (!isSafeId(id)) return json({ error: "mission_not_found" }, 404);
   const obj = await env.BUCKET.get(`u/${user.id}/files/m/${id}.json`);
   if (!obj) return json({ error: "mission_not_found" }, 404);
+  if (await env.BUCKET.head("u/" + user.id + "/removed/video:" + id)) {
+    const data = await obj.json<{videos?: unknown[]; files_data?: { kind?: string }[]}>();
+    data.videos = [];
+    data.files_data = data.files_data?.filter(file => !file.kind?.startsWith("video-"));
+    return json(data);
+  }
   return new Response(obj.body, {
     status: 200,
     headers: {
@@ -148,7 +154,8 @@ export async function mediaCatalog(env: AppEnv, user: User): Promise<Response> {
   const obj = await env.BUCKET.get(`u/${user.id}/files/media.json`);
   if (!obj) return json({ items: [], counts: { video: 0, photo: 0, sighting: 0 }, total: 0 });
   try {
-    const data = await obj.json();
+    const data = await obj.json<{deleted?:string[]}>();
+    delete data.deleted;
     return json(data);
   } catch {
     return json({ items: [], counts: { video: 0, photo: 0, sighting: 0 }, total: 0 });

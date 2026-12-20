@@ -444,6 +444,7 @@ pub struct CometaApp {
     f_fired: bool,
     pub rec_since: Option<Instant>,
     was_recording: bool,
+    pub pad_check: Option<PadCheck>,
     pub pad_reading: Option<GamepadReading>,
     pad_seen: Option<bool>,
     pad_slot: Option<u8>,
@@ -561,6 +562,40 @@ enum AutoConnect {
     Ble,
     Udp,
     Wifi,
+}
+
+#[derive(Default)]
+pub(crate) struct PadCheck {
+    pub axes: u16,
+    pub buttons: u16,
+    pub neutral: bool,
+    started: bool,
+}
+impl PadCheck {
+    fn observe(&mut self, p: GamepadReading) {
+        let axes = [p.lx, p.ly, p.rx, p.ry];
+        self.neutral =
+            axes.iter().all(|v| v.abs() < 0.1) && p.lt < 0.1 && p.rt < 0.1 && p.buttons == 0;
+        self.started |= self.neutral;
+        if !self.started {
+            return;
+        }
+        self.buttons |= p.buttons;
+        for (i, x) in axes.into_iter().enumerate() {
+            if x.abs() > 0.75 {
+                self.axes |= 1 << (2 * i + usize::from(x > 0.));
+            }
+        }
+        if p.lt > 0.75 {
+            self.axes |= 256;
+        }
+        if p.rt > 0.75 {
+            self.axes |= 512;
+        }
+    }
+    pub fn complete(&self) -> bool {
+        self.neutral && self.axes == 1023 && self.buttons & 0xf3ff == 0xf3ff
+    }
 }
 
 impl CometaApp {
@@ -798,6 +833,7 @@ impl CometaApp {
             f_fired: false,
             rec_since: None,
             was_recording: false,
+            pad_check: None,
             pad_reading: None,
             pad_seen: None,
             pad_slot: None,
@@ -952,7 +988,11 @@ impl CometaApp {
             "ground"
         };
         let method = self.snapshot.method.clone();
-        let battery = self.snapshot.batt.map(|b| b.soc);
+        let battery = self
+            .snapshot
+            .batt
+            .filter(|_| demo || (in_link && !self.snapshot.stale_neo_battery()))
+            .map(|b| b.soc);
         let (link, link_age_s) = match &self.snapshot.link_health {
             Some(lh) => {
                 let quality = match lh.quality {
@@ -1204,6 +1244,15 @@ impl CometaApp {
                 t.elapsed().as_secs_f64() / cometa_core::session::FORCE_LAND_HOLD_S
             });
         } else if let Some(snap) = self.controller.snapshot() {
+            if snap.stage == Stage::Live
+                && snap.method != self.settings.last_transport
+                && matches!(
+                    snap.method.as_str(),
+                    "ble" | "wifi" | "udp" | "crsf" | "mavlink" | "msp"
+                )
+            {
+                self.edit_settings(|s| s.last_transport = snap.method.clone());
+            }
             self.snapshot = snap;
             // The ELRS driver drops to SEGURO by itself (pad lost, arm refused):
             // ARMADO on screen must never outlive it.
@@ -1262,10 +1311,28 @@ impl CometaApp {
         crate::mission::tick(self);
         crate::minimap::track(self);
         crate::weather::tick(self);
+        if let Some(shared) = self.controller.shared() {
+            let held = self.weather_takeoff_block().is_some();
+            cometa_core::sync::lock(&shared.controls).weather_hold = held;
+        }
         crate::traffic::tick(self);
         if let Some(result) = self.journal.poll() {
             match result {
-                Ok(Some(report)) => {
+                Ok(Some(mut report)) => {
+                    // A late export must never steal the pilot's controls or an open review.
+                    if self.at_start()
+                        && !self.menu_open
+                        && self.confirm.is_none()
+                        && !self.map_studio.open
+                        && self.journal.live.is_none()
+                        && !self.maybe_flying()
+                    {
+                        if let Some(mission) = report.completed.take() {
+                            self.missions.choose(mission);
+                            self.missions.page = crate::atlas_ui::Page::History;
+                            self.show_tab(Tab::Replay);
+                        }
+                    }
                     report.apply(&mut self.missions);
                     self.toast("Informe PDF y GeoJSON guardados", Tone::Info);
                 }
@@ -1603,6 +1670,20 @@ impl CometaApp {
         let buttons = pad.map(|p| p.buttons).unwrap_or(0);
         let pressed = pad_button_edges(buttons, self.pad_buttons, fresh);
         self.pad_buttons = buttons;
+        if self.pad_check.is_some() {
+            if self.menu_open
+                && self.menu_tab == Tab::Pad
+                && self.at_start()
+                && !fresh
+                && self.window_focused
+            {
+                if let (Some(check), Some(p)) = (self.pad_check.as_mut(), pad) {
+                    check.observe(p);
+                    return;
+                }
+            }
+            self.pad_check = None;
+        }
         if self.update_prompt.visible() && self.update_prompt_safe() {
             if pressed & XINPUT_B != 0 {
                 inject_key(ctx, egui::Key::Escape);
@@ -1987,7 +2068,12 @@ impl CometaApp {
         self.demo.is_none()
             && ((self.is_elrs() && !self.snapshot.dry)
                 || self.flying()
-                || (self.snapshot.flew_this_session && self.snapshot.osd.is_none()))
+                || self.snapshot.landing_active
+                || (self.snapshot.flew_this_session
+                    && (self.snapshot.osd.is_none()
+                        || self.snapshot.osd_age_s.is_none_or(|age| {
+                            !(0.0..=cometa_core::session::LINK_LOST_TIMEOUT_S).contains(&age)
+                        }))))
     }
 
     /// Primer motivo por el que no se debe despegar (None = prevuelo OK).
@@ -2067,6 +2153,16 @@ impl CometaApp {
         let text = text.into();
         self.controller.log.debug("[ui] toast");
         let now = Instant::now();
+        // Merge repeated reports without restarting the entrance animation.
+        self.trim_toasts();
+        if let Some(existing) = self
+            .toasts
+            .back_mut()
+            .filter(|item| item.text == text && item.tone == tone)
+        {
+            existing.until = now + Duration::from_secs(5);
+            return;
+        }
         self.toasts.push_back(Toast {
             text,
             tone,
@@ -2074,7 +2170,12 @@ impl CometaApp {
             born: now,
         });
         while self.toasts.len() > 3 {
-            self.toasts.pop_front();
+            let oldest = self
+                .toasts
+                .iter()
+                .position(|t| t.tone != Tone::Danger)
+                .unwrap_or(0);
+            self.toasts.remove(oldest);
         }
     }
 
@@ -2122,16 +2223,14 @@ impl CometaApp {
         let now = Instant::now();
         self.toasts
             .iter()
-            .rev()
-            .find(|t| t.until > now)
+            .filter(|t| t.until > now)
+            .max_by_key(|t| t.tone == Tone::Danger)
             .map(|t| (t.text.clone(), t.tone))
     }
 
     fn trim_toasts(&mut self) {
         let now = Instant::now();
-        while self.toasts.front().map(|t| t.until <= now).unwrap_or(false) {
-            self.toasts.pop_front();
-        }
+        self.toasts.retain(|t| t.until > now);
     }
 
     fn show_capture_settings(&mut self) {
@@ -2311,7 +2410,7 @@ impl CometaApp {
                 .log
                 .info("[ui] safe_release explicit=true arm=false takeoff=false");
         }
-        if dry && !self.dry && self.flying() {
+        if dry && !self.dry && (self.flying() || self.maybe_flying()) {
             self.open_confirm(
                 "¿ASEGURAR EN VUELO?",
                 "Sticks a neutro hasta que vuelvas a armar. Un aterrizaje en curso continúa: sube el gas para cancelarlo.",
@@ -2720,7 +2819,14 @@ impl CometaApp {
             Vec::new()
         } else {
             let notes = d.sim.step(dt, &input, &cfg);
-            d.lesson.after_step(&d.sim);
+            d.lesson.after_step(
+                &d.sim,
+                if modal || self.dry || self.sticks_hold {
+                    0.
+                } else {
+                    dt
+                },
+            );
             notes
         };
         *lock(&d.pose) = d.sim.pose();
@@ -2859,6 +2965,12 @@ impl CometaApp {
     pub fn edit_settings(&mut self, edit: impl FnOnce(&mut Settings)) {
         let before = self.settings.clone();
         edit(&mut self.settings);
+        if before.llm_provider != self.settings.llm_provider
+            || before.llm_api_key_env != self.settings.llm_api_key_env
+            || before.llm_model != self.settings.llm_model
+        {
+            self.chat.reset_sharing();
+        }
         if self.demo.is_some() {
             // La demo trabaja sobre una copia: el archivo real no cambia. El
             // idioma sí se conserva, pero vive aparte (menu i18n::picker).
@@ -3878,12 +3990,14 @@ impl CometaApp {
             && self.settings.llm_provider.uses_network()
         {
             self.chat.draft.clear();
+            self.chat.preview = None;
             let line = crate::i18n::t(
                 "Esa pregunta lleva una cifra demasiado precisa para enviarla. Escríbela sin coordenadas.",
             );
-            self.chat.push_exchange(text, line.to_string());
+            self.chat.last_error = Some(line.to_string());
             return;
         }
+        let preview = self.chat.preview.take();
         let facts = self.voice_facts();
         let turn = cometa_core::voice::interpret(&text, &facts);
         let configured = crate::chat::ChatState::configured(
@@ -3892,7 +4006,9 @@ impl CometaApp {
         );
         let has_model = !self.settings.llm_model.trim().is_empty();
         if matches!(turn, cometa_core::voice::Turn::NoMatch) && configured && has_model {
-            let prompt = self.build_assistant_system_prompt();
+            let prompt = preview
+                .map(|(system, _)| system)
+                .unwrap_or_else(|| self.build_assistant_system_prompt());
             self.chat.send(
                 prompt,
                 self.settings.llm_provider,
@@ -3922,6 +4038,7 @@ impl CometaApp {
         if text.is_empty() {
             return;
         }
+        self.chat.preview = None;
         self.chat.draft = text;
         self.submit_assistant();
     }
@@ -4066,10 +4183,31 @@ impl CometaApp {
                 health.queue_drops,
             ));
         }
-        let flight_report = Self::flight_report_latest_summary();
+        let remote = self.settings.llm_provider.uses_network();
+        if remote && !self.chat.share_telemetry {
+            tele.clear();
+        } else if remote {
+            tele = tele
+                .lines()
+                .filter(|line| !cometa_core::voice::has_precise_decimal(line))
+                .collect::<Vec<_>>()
+                .join("\n");
+        }
+        let archive = !remote || self.chat.share_archive;
+        let flight_report = archive
+            .then(Self::flight_report_latest_summary)
+            .flatten()
+            .map(|report| {
+                report
+                    .lines()
+                    .filter(|line| !remote || !cometa_core::voice::has_precise_decimal(line))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            });
         let sightings = self
             .sightings
             .as_ref()
+            .filter(|_| archive)
             .map(|store| {
                 store
                     .list()
@@ -4091,11 +4229,20 @@ impl CometaApp {
                     .collect()
             })
             .unwrap_or_default();
-        cometa_core::llm::build_system_prompt(&cometa_core::llm::SessionContext {
+        let prompt = cometa_core::llm::build_system_prompt(&cometa_core::llm::SessionContext {
             telemetry: tele,
             flight_report,
             sightings,
-        })
+        });
+        if remote {
+            prompt
+                .lines()
+                .filter(|line| !cometa_core::voice::has_precise_decimal(line))
+                .collect::<Vec<_>>()
+                .join("\n")
+        } else {
+            prompt
+        }
     }
 
     /// Último informe de vuelo escrito por la sesión (informe-*.md); None si no hay.
@@ -4327,9 +4474,17 @@ impl CometaApp {
             // Etiqueta con placa: sobre cielo, nieve o un bosque oscuro un texto
             // suelto de 11 px desaparece. La placa la pone el propio HUD porque
             // el vídeo es fondo arbitrario, no un panel del tema.
+            let marker = if matched {
+                "+ "
+            } else if class_name.eq_ignore_ascii_case("humo")
+                || class_name.eq_ignore_ascii_case("smoke")
+            {
+                "? "
+            } else {
+                ""
+            };
             let label = format!(
-                "{}{} {:.0}%",
-                if matched { "+ " } else { "" },
+                "{marker}{} {:.0}%",
                 crate::i18n::t(&class_name),
                 b[4] * 100.0
             );
@@ -4630,6 +4785,7 @@ impl CometaApp {
             // La demo trabaja sobre una copia: lo que se cambió dentro no queda
             // en el archivo. El idioma vive aparte y sí se conserva.
             if let Some(real) = self.real_settings.take() {
+                self.chat.reset_sharing();
                 self.settings = real;
                 self.controller.apply_settings(&self.settings);
             }
@@ -7192,7 +7348,7 @@ impl CometaApp {
         {
             if self.lesson_visible() {
                 self.lesson_hud(ui, rect, vrect);
-            } else {
+            } else if !self.manual_banner(ui, rect) {
                 crate::field::transport(
                     self,
                     ui,
@@ -8709,6 +8865,27 @@ pub(crate) mod interaction {
     }
 
     #[test]
+    fn rejected_coordinates_never_join_the_chat() {
+        let (mut app, _) = isolated_app();
+        app.settings.llm_provider = cometa_core::settings::LlmProvider::Openai;
+        app.chat.draft = "pos 11.12345".into();
+        app.submit_assistant();
+        assert!(app.chat.history.is_empty() && app.chat.last_error.is_some());
+    }
+
+    #[test]
+    fn pending_landing_requires_exit_confirmation() {
+        let (mut app, _) = isolated_app();
+        app.snapshot.landing_active = true;
+        app.request_exit();
+        assert!(app.confirm.is_some());
+        app.snapshot.landing_active = false;
+        app.snapshot.flew_this_session = true;
+        app.snapshot.osd_age_s = Some(6.);
+        assert!(app.maybe_flying());
+    }
+
+    #[test]
     fn a_spoken_command_never_arms_takeoff() {
         let (mut app, _) = isolated_app();
         app.chat.draft = "despega".into();
@@ -9610,6 +9787,11 @@ pub(crate) mod interaction {
             let start = Instant::now();
             let mut poll_at = start + Duration::from_millis(poll_ms);
             for (i, pair) in offsets.windows(2).take(units).enumerate() {
+                // The simulated sensor sample arrives with this access unit.
+                // With no radio poll, leaving snapshot_at unset would timestamp
+                // it at paint time, 50 ms later in the cold case. That exceeds
+                // the 12 ms sample age plus the allowed one-frame skew.
+                app.snapshot_at = Some(Instant::now());
                 worker.submit(bytes[pair[0]..pair[1]].to_vec());
                 let deadline = start + Duration::from_millis(50 * (i as u64 + 1));
                 while poll_at <= deadline {
@@ -9878,6 +10060,36 @@ pub(crate) mod interaction {
         key(&mut app, &ctx, Key::F9);
         assert!(app.demo.is_some(), "F9 entra en la demo");
         (app, ctx, dir)
+    }
+
+    #[test]
+    fn pad_check_requires_neutral_before_and_after_full_travel() {
+        let mut check = PadCheck::default();
+        let neutral = pad_reading(None, 0., 0);
+        let full = GamepadReading {
+            lx: 1.,
+            ly: 1.,
+            rx: 1.,
+            ry: 1.,
+            lt: 1.,
+            rt: 1.,
+            buttons: 0xf3ff,
+            ..neutral
+        };
+        check.observe(full);
+        assert_eq!(check.axes, 0);
+        check.observe(neutral);
+        check.observe(full);
+        check.observe(GamepadReading {
+            lx: -1.,
+            ly: -1.,
+            rx: -1.,
+            ry: -1.,
+            ..neutral
+        });
+        assert!(!check.complete());
+        check.observe(neutral);
+        assert!(check.complete());
     }
 
     fn pad_reading(slot: Option<u8>, ly: f64, buttons: u16) -> GamepadReading {
@@ -10351,7 +10563,8 @@ pub(crate) mod interaction {
 
     fn assert_labels_clear(screen: Rect, labels: &[(String, Rect)], wanted: &[&str]) {
         let mut found = Vec::new();
-        for label in wanted {
+        for key in wanted {
+            let label = &crate::i18n::t(key);
             let hits: Vec<_> = labels.iter().filter(|(text, _)| text == label).collect();
             assert!(!hits.is_empty(), "falta {label} en {screen:?}");
             for (_, rect) in &hits {
@@ -10379,7 +10592,15 @@ pub(crate) mod interaction {
     /// cambia el layout: en el primer frame egui parte del destino.
     #[test]
     fn field_sizes_keep_home_pause_settings_and_log_clear() {
-        for size in [Vec2::new(960.0, 600.0), Vec2::new(1280.0, 800.0)] {
+        // Language is process-wide. Keep the parallel test runner isolated.
+        if std::env::var_os("COMETA_UI_MATRIX").is_some() {
+            crate::i18n::init();
+        }
+        for size in [
+            Vec2::new(960.0, 600.0),
+            Vec2::new(1280.0, 800.0),
+            Vec2::new(1920., 1080.),
+        ] {
             let paint =
                 |setup: &mut dyn FnMut(&mut CometaApp),
                  draw: &mut dyn FnMut(&mut CometaApp, &mut Ui, Rect)| {

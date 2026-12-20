@@ -278,11 +278,89 @@ fn control_link_ready(
         && osd_age_s.is_some_and(|age| (0.0..=LINK_LOST_TIMEOUT_S).contains(&age))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PreflightHold {
+    Safe,
+    Landing,
+    Neutral,
+    Link,
+    MissingBattery,
+    LowBattery(u8, u8),
+    StaleBattery,
+    Video,
+    PoorLink,
+}
+
+impl PreflightHold {
+    pub fn message(self) -> String {
+        match self {
+            Self::Safe => "SEGURO activo: quítalo para despegar".into(),
+            Self::Landing => "Despegue bloqueado: aterrizaje en curso".into(),
+            Self::Neutral => "Despegue bloqueado: centra sticks y suelta botones 0,25 s".into(),
+            Self::Link => {
+                "Despegue bloqueado: falta el enlace Wi-Fi del dron o telemetría reciente".into()
+            }
+            Self::MissingBattery => "Batería desconocida".into(),
+            Self::LowBattery(level, limit) => {
+                format!("Despegue bloqueado: batería insuficiente ({level}% ≤ {limit}%)")
+            }
+            Self::StaleBattery => "Batería sin datos recientes".into(),
+            Self::Video => "Recuperando vídeo · Espera una imagen estable".into(),
+            Self::PoorLink => "Enlace degradado: espera a que se estabilice".into(),
+        }
+    }
+}
+
 impl Snapshot {
     /// Betaflight's own arm state over ELRS: its flight-mode text ends in '*'
     /// while disarmed. None when the FC sends no flight-mode frame.
     pub fn fc_armed(&self) -> Option<bool> {
         self.fc_mode.as_deref().map(|m| !m.ends_with('*'))
+    }
+
+    /// Only Neo reports battery freshness separately from the control link.
+    pub fn stale_neo_battery(&self) -> bool {
+        matches!(self.method.as_str(), "ble" | "wifi" | "udp")
+            && !self
+                .battery_age_s
+                .is_some_and(|age| (0.0..=LINK_LOST_TIMEOUT_S).contains(&age))
+    }
+
+    /// Mandatory checks shared by the UI and every Neo permit, including
+    /// retries and explicit consent to flight without a GPS fix.
+    pub fn preflight_hold(&self, minimum: u8) -> Option<PreflightHold> {
+        use PreflightHold::*;
+        if self.dry {
+            return Some(Safe);
+        }
+        if self.landing_active {
+            return Some(Landing);
+        }
+        if self.awaiting_neutral {
+            return Some(Neutral);
+        }
+        if !self.control_ready() {
+            return Some(Link);
+        }
+        let Some(b) = &self.batt else {
+            return Some(MissingBattery);
+        };
+        if b.soc <= minimum {
+            return Some(LowBattery(b.soc, minimum));
+        }
+        if self.stale_neo_battery() {
+            return Some(StaleBattery);
+        }
+        if self.video_recovering {
+            return Some(Video);
+        }
+        if self
+            .link_health
+            .is_some_and(|h| h.quality == crate::link_health::LinkQuality::Poor)
+        {
+            return Some(PoorLink);
+        }
+        None
     }
 
     pub fn control_ready(&self) -> bool {
@@ -372,6 +450,8 @@ pub struct Controls {
     /// La UI tiene un diálogo de confirmación o el menú abierto: las acciones
     /// de vuelo del mando (Y/B/Vista) no deben dispararse «detrás» del modal.
     pub ui_modal: bool,
+    /// Published by the weather monitor. Checked again on every takeoff retry.
+    pub weather_hold: bool,
     pub pending: Vec<Action>,
     pub csv_request: Option<Option<PathBuf>>,
     pub capture_request: Option<Option<PathBuf>>,
@@ -669,6 +749,7 @@ impl Session {
             allow_no_gps_flight: s.allow_no_gps_flight,
             input_source: s.input_source,
             ui_modal: false,
+            weather_hold: false,
             pending: Vec::new(),
             csv_request: None,
             capture_request: None,
@@ -903,39 +984,17 @@ impl Session {
         permit: &TakeoffPermit,
         keyboard: &Keyboard,
     ) -> Option<String> {
-        if c.dry || snap.dry {
-            return Some("SEGURO activo: quítalo para despegar".into());
+        if c.dry {
+            return Some(PreflightHold::Safe.message());
         }
-        if snap.landing_active {
-            return Some("Despegue bloqueado: aterrizaje en curso".into());
-        }
-        if snap.awaiting_neutral {
-            return Some("Despegue bloqueado: centra sticks y suelta botones 0,25 s".into());
-        }
-        if !snap.control_ready() {
-            return Some(
-                "Despegue bloqueado: falta el enlace Wi-Fi del dron o telemetría reciente".into(),
-            );
+        if let Some(reason) = snap.preflight_hold(c.batt_land_soc) {
+            return Some(reason.message());
         }
         if snap.motors_running() {
             return Some("En vuelo".into());
         }
-        if let Some(b) = &snap.batt {
-            if b.soc <= c.batt_land_soc {
-                return Some(format!(
-                    "Despegue bloqueado: batería insuficiente ({}% ≤ {}%)",
-                    b.soc, c.batt_land_soc
-                ));
-            }
-        }
-        if snap.video_recovering {
-            return Some("Recuperando vídeo · Espera una imagen estable".into());
-        }
-        if snap
-            .link_health
-            .is_some_and(|h| h.quality == crate::link_health::LinkQuality::Poor)
-        {
-            return Some("Enlace degradado: espera a que se estabilice".into());
+        if c.weather_hold {
+            return Some("Viento en el límite de vuelo (≥ 8 m/s) · despegue bloqueado".into());
         }
         if let Some(epoch) = permit.keyboard_epoch {
             if snap.input_source != InputSource::Keyboard
@@ -2116,7 +2175,9 @@ impl Engine {
             if let Some(parsed) = decode_osd(&f.payload) {
                 self.st.flew_this_session |= parsed.motors_running();
                 self.track_gps(&parsed);
-                self.st.osd_at = Some(Instant::now());
+                let received = Instant::now();
+                self.observe_landing(parsed.motors_running(), received);
+                self.st.osd_at = Some(received);
                 self.track_osd(&parsed);
                 self.update_flight_stats();
                 self.once(
@@ -3191,22 +3252,6 @@ impl Engine {
                 self.st.status_text = "DESCENSO CANCELADO — throttle arriba".into();
                 self.log("[flight] descent_cancelled_by_pilot throttle_up=true");
             } else {
-                if let Some(osd) = &self.st.osd {
-                    if osd.motors_running() {
-                        self.st.landing_saw_motors = true;
-                        self.st.landing_motor_off_since = None;
-                    } else if self.st.landing_saw_motors {
-                        let since = *self.st.landing_motor_off_since.get_or_insert(now);
-                        if now.saturating_duration_since(since) >= Duration::from_secs(2) {
-                            self.st.landing_active = false;
-                            self.st.landing_motor_off_since = None;
-                            self.log("[flight] landing_complete motors_off_s=2");
-                        }
-                    }
-                } else {
-                    // Un OSD ausente no cancela un descenso ya armado.
-                    self.st.landing_motor_off_since = None;
-                }
                 if self.st.landing_deadline.is_some_and(|d| now >= d)
                     && !self.st.landing_timeout_warned
                 {
@@ -3296,6 +3341,35 @@ impl Engine {
         self.st.takeoff_permit = Some(permit);
         self.st.next_takeoff = None;
         self.st.takeoff_tries = 0;
+    }
+
+    // Advance only on newly decoded OSD. A cached motor flag is never a timer.
+    fn observe_landing(&mut self, running: bool, at: Instant) {
+        if !self.st.landing_active {
+            return;
+        }
+        if running {
+            self.st.landing_saw_motors = true;
+            self.st.landing_motor_off_since = None;
+            return;
+        }
+        if !self.st.landing_saw_motors {
+            return;
+        }
+        if self
+            .st
+            .osd_at
+            .is_none_or(|last| at.saturating_duration_since(last) > Duration::from_secs(1))
+        {
+            self.st.landing_motor_off_since = None;
+        }
+        let since = *self.st.landing_motor_off_since.get_or_insert(at);
+        if at.saturating_duration_since(since) >= Duration::from_secs(2) {
+            self.st.landing_active = false;
+            self.st.landing_motor_off_since = None;
+            self.st.descent_timeout_at = None;
+            self.log("[flight] landing_complete motors_off_s=2");
+        }
     }
 
     fn enter_landing(&mut self, now: Instant) {
@@ -4407,6 +4481,7 @@ mod tests {
                 allow_no_gps_flight: false,
                 input_source: InputSource::Keyboard,
                 ui_modal: false,
+                weather_hold: false,
                 pending: Vec::new(),
                 csv_request: None,
                 capture_request: None,
@@ -4490,6 +4565,7 @@ mod tests {
                 allow_no_gps_flight: false,
                 input_source: InputSource::Keyboard,
                 ui_modal: false,
+                weather_hold: false,
                 pending: Vec::new(),
                 csv_request: None,
                 capture_request: None,
@@ -4608,6 +4684,7 @@ mod safety_tests {
                 allow_no_gps_flight: false,
                 input_source: crate::settings::InputSource::Gamepad,
                 ui_modal: false,
+                weather_hold: false,
                 pending: Vec::new(),
                 csv_request: None,
                 capture_request: None,
@@ -4639,6 +4716,16 @@ mod safety_tests {
         st.stage = Stage::Live;
         st.serial = Some(vec![0x01; 20]);
         st.authority = Some(LinkState::Granted);
+        st.batt = Some(Battery {
+            soc: 90,
+            voltage_mv: 8100,
+            current_ma: 0,
+            full_mah: 1000,
+            remain_mah: 900,
+            temp_raw: 0,
+            cells: 2,
+        });
+        st.batt_at = Some(Instant::now());
         st.osd = Some(osd_with(false, 0, 12));
         st.osd_at = Some(Instant::now());
         st.home = Some(HomePoint {
@@ -5129,6 +5216,27 @@ mod safety_tests {
             count_cmd(&drain_sent(&drone), 0x03, 0x2A, Some(AUTO_FLY)),
             0
         );
+    }
+
+    #[test]
+    fn pad_and_retry_require_live_battery_and_weather_clearance() {
+        let mut eng = ready_engine(Arc::new(NullSticks));
+        let battery = eng.st.batt.take();
+        eng.request_takeoff_from_pad();
+        assert!(eng.st.takeoff_permit.is_none());
+        eng.st.batt = battery;
+        eng.st.batt_at = Some(Instant::now() - Duration::from_secs(6));
+        eng.request_takeoff_from_pad();
+        assert!(eng.st.takeoff_permit.is_none());
+        eng.st.batt_at = Some(Instant::now());
+        eng.request_takeoff_from_pad();
+        assert!(eng.st.takeoff_permit.is_some());
+        eng.sh.controls.lock().unwrap().weather_hold = true;
+        eng.update_takeoff(Instant::now());
+        assert!(eng.st.takeoff_permit.is_none());
+        assert_eq!(eng.st.takeoff_tries, 0);
+        eng.request_takeoff_from_pad();
+        assert!(eng.st.takeoff_refusal.contains("Viento"));
     }
 
     #[test]
@@ -6137,12 +6245,20 @@ mod safety_tests {
         assert!(eng.st.landing_active);
         // Solo 2 s de OSD positivo con motores parados lo terminan.
         eng.st.osd = Some(osd_with(false, 0, 12));
-        eng.st.landing_motor_off_since = Some(Instant::now() - Duration::from_millis(1800));
+        let now = Instant::now();
+        eng.st.landing_motor_off_since = Some(now - Duration::from_secs(3));
+        eng.st.osd_at = eng.st.landing_motor_off_since;
         eng.compute_controls();
-        assert!(eng.st.landing_active, "menos de 2 s no completa");
-        eng.st.landing_motor_off_since = Some(Instant::now() - Duration::from_secs(2));
-        eng.compute_controls();
-        assert!(!eng.st.landing_active, "2 s con motores parados completa");
+        assert!(
+            eng.st.landing_active,
+            "one cached sample must not complete a landing"
+        );
+        for i in 0..=4 {
+            let at = now + Duration::from_millis(i * 500);
+            eng.observe_landing(false, at);
+            eng.st.osd_at = Some(at);
+            assert_eq!(eng.st.landing_active, i < 4);
+        }
     }
 
     #[test]

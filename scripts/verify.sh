@@ -3,6 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+source scripts/macos/ffmpeg-env.sh
+
 echo "== Formato y clippy =="
 cargo fmt --all --check
 cargo clippy --locked -p cometa-core --no-default-features --all-targets -- -D warnings

@@ -58,7 +58,7 @@ impl Area {
         let [a, b, c, d] = other.0;
         w < c && s < d && a < e && b < n
     }
-    fn valid(self) -> bool {
+    pub(super) fn valid(self) -> bool {
         let [w, s, e, n] = self.0;
         w < e && s < n && self.0.iter().all(|n| n.abs() <= WORLD / 2. + 1.)
     }

@@ -325,7 +325,10 @@ pub fn scrub_legacy_stream_secrets(raw: &str) -> String {
     let Ok(mut value) = serde_json::from_str::<Value>(raw) else {
         return scrub_loose(raw);
     };
-    scrub_value(&mut value, mentions_rtmp);
+    // A clean profile must survive a demo, upgrade or rollback byte for byte.
+    if !scrub_value(&mut value, mentions_rtmp) {
+        return raw.to_owned();
+    }
     serde_json::to_string_pretty(&value).unwrap_or_else(|_| "{}".into()) + "\n"
 }
 
@@ -376,37 +379,33 @@ fn secret_field(key: &str) -> bool {
     )
 }
 
-fn scrub_value(value: &mut Value, mentions_rtmp: bool) {
+fn scrub_value(value: &mut Value, mentions_rtmp: bool) -> bool {
+    let mut changed = false;
     match value {
         Value::Object(map) => {
             let related = mentions_rtmp || map.keys().any(|k| streamish_key(k));
-            map.retain(|k, _| {
-                if secret_field(k) {
-                    return false;
-                }
-                if related && (k.eq_ignore_ascii_case("key") || k.eq_ignore_ascii_case("secret")) {
-                    return false;
-                }
-                true
-            });
+            let original_len = map.len();
+            map.retain(|k, _| !(secret_field(k) || related && k.eq_ignore_ascii_case("key")));
+            changed = map.len() != original_len;
             for child in map.values_mut() {
-                if let Value::String(text) = child {
-                    *text = scrub_stream_string(text);
-                } else {
-                    scrub_value(child, related);
-                }
+                changed |= scrub_value(child, related);
             }
         }
         Value::Array(items) => {
             for item in items {
-                scrub_value(item, mentions_rtmp);
+                changed |= scrub_value(item, mentions_rtmp);
             }
+        }
+        Value::String(text) if is_stream_destination(text) => {
+            text.clear();
+            changed = true;
         }
         _ => {}
     }
+    changed
 }
 
-fn scrub_stream_string(text: &str) -> String {
+fn is_stream_destination(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
     let streaming = [
         "rtmp://",
@@ -421,10 +420,7 @@ fn scrub_stream_string(text: &str) -> String {
     ]
     .iter()
     .any(|scheme| lower.contains(scheme));
-    if streaming || (lower.contains("://") && (text.contains('@') || lower.contains("key="))) {
-        return String::new();
-    }
-    text.to_string()
+    streaming || (lower.contains("://") && (text.contains('@') || lower.contains("key=")))
 }
 
 pub fn filter_ffmpeg_text(text: &str, secret: &str) -> String {
@@ -2385,6 +2381,26 @@ mod tests {
         let err = err.unwrap_err();
         assert_eq!(err, Reject::CredentialsInUrl);
         assert!(!format!("{err:?}").contains(SECRET));
+    }
+
+    #[test]
+    fn scrub_preserves_clean_profile_bytes_across_startups() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        for raw in [
+            "{\"check_updates\":false,\"fast_render\":true}\n",
+            "{ \"z\":1, \"a\":2 }\r\n",
+            "{\"gain\":0.60}",
+        ] {
+            std::fs::write(&path, raw).unwrap();
+            assert!(!scrub_settings_file(&path).unwrap());
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), raw);
+        }
+        let raw = r#"{"targets":["rtmps://host/pilot-secret-value",{"stream_key":"pilot-secret-value"}]}"#;
+        std::fs::write(&path, raw).unwrap();
+        assert!(scrub_settings_file(&path).unwrap());
+        assert!(!std::fs::read_to_string(&path).unwrap().contains(SECRET));
+        assert!(!scrub_settings_file(&path).unwrap());
     }
 
     #[test]

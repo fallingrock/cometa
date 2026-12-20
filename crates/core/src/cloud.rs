@@ -63,6 +63,11 @@ pub struct Quota {
 
 #[derive(Debug, Clone, Deserialize, Serialize, Default)]
 pub struct RemoteManifest {
+    /// Only send deltas when the server explicitly supports merging.
+    #[serde(default)]
+    pub merge_files: bool,
+    #[serde(default)]
+    pub deleted: std::collections::BTreeSet<String>,
     #[serde(default)]
     pub version: u32,
     #[serde(default)]
@@ -301,7 +306,26 @@ pub fn fetch_manifest(account: &CloudAccount) -> Result<RemoteManifest, String> 
     })?
 }
 
+/// Drop the HTTP future when the user stops a transfer, even during a long
+/// body upload. An already committed remote write is reconciled on the next sync.
+async fn upload_request(
+    stop: &std::sync::atomic::AtomicBool,
+    request: reqwest::RequestBuilder,
+) -> Result<reqwest::Response, String> {
+    let cancelled = async {
+        while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    };
+    tokio::select! {
+        biased;
+        ()=cancelled=>Err("Sincronización cancelada".into()),
+        result=request.send()=>result.map_err(|_|"Sin conexión con Cometapp Cloud".to_owned()),
+    }
+}
+
 async fn put_bytes(
+    stop: &std::sync::atomic::AtomicBool,
     c: &reqwest::Client,
     base: &str,
     token: &str,
@@ -310,24 +334,26 @@ async fn put_bytes(
     sha256: &str,
 ) -> Result<(), String> {
     let url = format!("{base}/api/sync/file?path={}", url_encode(path));
-    let response = c
-        .put(url)
-        .header("Authorization", bearer(token))
-        .header("X-Cometa-Sha256", sha256)
-        .header("Content-Type", "application/octet-stream")
-        .header("Content-Length", bytes.len())
-        .body(bytes)
-        .timeout(Duration::from_secs(180))
-        .send()
-        .await
-        .map_err(|_| "Sin conexión con Cometapp Cloud".to_string())?;
+    let response = upload_request(
+        stop,
+        c.put(url)
+            .header("Authorization", bearer(token))
+            .header("X-Cometa-Sha256", sha256)
+            .header("Content-Type", "application/octet-stream")
+            .header("Content-Length", bytes.len())
+            .body(bytes)
+            .timeout(Duration::from_secs(180)),
+    )
+    .await?;
     if !response.status().is_success() {
         return Err(response_error(response).await);
     }
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn upload_multipart(
+    stop: &std::sync::atomic::AtomicBool,
     c: &reqwest::Client,
     base: &str,
     token: &str,
@@ -336,13 +362,13 @@ async fn upload_multipart(
     size: u64,
     sha256: &str,
 ) -> Result<(), String> {
-    let start = c
-        .post(format!("{base}/api/sync/multipart/start"))
-        .header("Authorization", bearer(token))
-        .json(&serde_json::json!({ "path": path, "size": size }))
-        .send()
-        .await
-        .map_err(|_| "Sin conexión con Cometapp Cloud".to_string())?;
+    let start = upload_request(
+        stop,
+        c.post(format!("{base}/api/sync/multipart/start"))
+            .header("Authorization", bearer(token))
+            .json(&serde_json::json!({ "path": path, "size": size })),
+    )
+    .await?;
     if !start.status().is_success() {
         return Err(response_error(start).await);
     }
@@ -385,14 +411,18 @@ async fn upload_multipart(
         let mut uploaded = None;
         let mut last_error = String::new();
         for attempt in 0..3 {
-            let response = c
-                .put(&url)
-                .header("Authorization", bearer(token))
-                .header("Content-Length", buf.len())
-                .body(buf.clone())
-                .timeout(Duration::from_secs(300))
-                .send()
-                .await;
+            if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                break;
+            }
+            let response = upload_request(
+                stop,
+                c.put(&url)
+                    .header("Authorization", bearer(token))
+                    .header("Content-Length", buf.len())
+                    .body(buf.clone())
+                    .timeout(Duration::from_secs(300)),
+            )
+            .await;
             match response {
                 Ok(r) if r.status().is_success() => {
                     let value: serde_json::Value = r
@@ -408,7 +438,12 @@ async fn upload_multipart(
                         break;
                     }
                 }
-                Err(_) => last_error = "Sin conexión con Cometapp Cloud".into(),
+                Err(error) => {
+                    last_error = error;
+                    if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                        break;
+                    }
+                }
             }
             if attempt < 2 {
                 std::thread::sleep(Duration::from_millis(500 * (attempt + 1) as u64));
@@ -436,16 +471,25 @@ async fn upload_multipart(
             break;
         }
     }
-    let complete = c
-        .post(format!("{base}/api/sync/multipart/complete"))
-        .header("Authorization", bearer(token))
-        .json(&serde_json::json!({
-            "path": path, "uploadId": upload_id, "size": size, "sha256": sha256, "parts": parts
-        }))
-        .timeout(Duration::from_secs(180))
-        .send()
-        .await
-        .map_err(|_| "Sin conexión con Cometapp Cloud".to_string())?;
+    if stop.load(std::sync::atomic::Ordering::Relaxed) {
+        let _ = c
+            .post(format!("{base}/api/sync/multipart/abort"))
+            .header("Authorization", bearer(token))
+            .json(&serde_json::json!({"path":path,"uploadId":upload_id}))
+            .send()
+            .await;
+        return Err("Sincronización cancelada".into());
+    }
+    let complete = upload_request(
+        stop,
+        c.post(format!("{base}/api/sync/multipart/complete"))
+            .header("Authorization", bearer(token))
+            .json(&serde_json::json!({
+                "path": path, "uploadId": upload_id, "size": size, "sha256": sha256, "parts": parts
+            }))
+            .timeout(Duration::from_secs(180)),
+    )
+    .await?;
     if !complete.status().is_success() {
         return Err(response_error(complete).await);
     }
@@ -472,6 +516,30 @@ pub fn sync_files(
     files: Vec<SyncFile>,
     progress: &dyn Fn(String),
 ) -> Result<SyncOutcome, String> {
+    sync_cancellable(
+        account,
+        manifest,
+        files,
+        progress,
+        &std::sync::atomic::AtomicBool::new(false),
+    )
+}
+
+pub fn sync_cancellable(
+    account: &CloudAccount,
+    manifest: &mut RemoteManifest,
+    files: Vec<SyncFile>,
+    progress: &dyn Fn(String),
+    stop: &std::sync::atomic::AtomicBool,
+) -> Result<SyncOutcome, String> {
+    let check = || {
+        if stop.load(std::sync::atomic::Ordering::Relaxed) {
+            Err("Sincronización cancelada".to_owned())
+        } else {
+            Ok(())
+        }
+    };
+    check()?;
     let base = normalize_base(&account.api_base)?;
     let token = account.token.clone();
     let c = client()?;
@@ -479,8 +547,42 @@ pub fn sync_files(
         quota: manifest.quota.clone(),
         ..Default::default()
     };
+    let mut changes = BTreeMap::new();
     let total = files.len();
     for (index, file) in files.into_iter().enumerate() {
+        check()?;
+        let mission = file
+            .path
+            .strip_prefix("m/")
+            .and_then(|id| id.strip_suffix(".json"))
+            .or_else(|| {
+                file.path
+                    .strip_prefix("api/file/")?
+                    .split_once('/')
+                    .map(|(id, _)| id)
+            });
+        let media = file
+            .path
+            .strip_prefix("api/media/photo/")
+            .map(|name| format!("photo:{name}"))
+            .or_else(|| {
+                file.path
+                    .strip_prefix("api/media/sighting/")
+                    .map(|name| format!("sighting:{}", name.trim_end_matches("/mini")))
+            })
+            .or_else(|| {
+                mission
+                    .filter(|_| {
+                        file.path.ends_with("/video-clean") || file.path.ends_with("/video-hud")
+                    })
+                    .map(|id| format!("video:{id}"))
+            });
+        if mission.is_some_and(|id| manifest.deleted.contains(id))
+            || media.is_some_and(|id| manifest.deleted.contains(&id))
+        {
+            outcome.skipped += 1;
+            continue;
+        }
         if let Some(remote) = manifest.files.get(&file.path) {
             if remote.sha256 == file.sha256 && remote.size == file.size {
                 outcome.skipped += 1;
@@ -491,15 +593,16 @@ pub fn sync_files(
         let result = block_on(async {
             let source = match file.source {
                 SyncSource::Bytes(bytes) => {
-                    put_bytes(&c, &base, &token, &file.path, bytes, &file.sha256).await
+                    put_bytes(stop, &c, &base, &token, &file.path, bytes, &file.sha256).await
                 }
                 SyncSource::File(path) => {
                     if file.size <= SINGLE_UPLOAD_LIMIT {
                         let bytes = std::fs::read(&path)
                             .map_err(|e| format!("No se pudo leer {}: {e}", path.display()))?;
-                        put_bytes(&c, &base, &token, &file.path, bytes, &file.sha256).await
+                        put_bytes(stop, &c, &base, &token, &file.path, bytes, &file.sha256).await
                     } else {
                         upload_multipart(
+                            stop,
                             &c,
                             &base,
                             &token,
@@ -516,8 +619,8 @@ pub fn sync_files(
         })?;
         match result {
             Ok(()) => {
-                manifest.files.insert(
-                    file.path.clone(),
+                changes.insert(
+                    file.path,
                     RemoteFile {
                         sha256: file.sha256,
                         size: file.size,
@@ -536,7 +639,15 @@ pub fn sync_files(
             Err(e) => return Err(format!("{}: {e}", file.path)),
         }
     }
-    // Upload merged manifest (keeps remote files from other devices; updates changed ones).
+    check()?;
+    // Avoid replaying an old snapshot over edits another device made while
+    // we were uploading. Legacy servers still require the complete catalog.
+    let mut payload = if manifest.merge_files {
+        BTreeMap::new()
+    } else {
+        manifest.files.clone()
+    };
+    payload.extend(changes);
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -544,17 +655,15 @@ pub fn sync_files(
     let body = serde_json::json!({
         "version": 1,
         "updated_at": now,
-        "files": &manifest.files,
+        "files": &payload,
     });
-    let response = block_on(async {
+    let response = block_on(upload_request(
+        stop,
         c.put(format!("{base}/api/sync/manifest"))
             .header("Authorization", bearer(&token))
             .json(&body)
-            .timeout(Duration::from_secs(60))
-            .send()
-            .await
-            .map_err(|_| "Sin conexión con Cometapp Cloud".to_string())
-    })??;
+            .timeout(Duration::from_secs(60)),
+    ))??;
     if !response.status().is_success() {
         let err = block_on(response_error(response))?;
         return Err(format!("No se pudo guardar el manifiesto: {err}"));
@@ -573,6 +682,12 @@ pub fn sync_files(
         outcome.quota.used = used;
     }
     outcome.quota.limit = manifest.quota.limit;
+    manifest.quota = outcome.quota.clone();
+    manifest.updated_at = value
+        .get("updated_at")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(now);
+    manifest.files.extend(payload);
     Ok(outcome)
 }
 
@@ -604,11 +719,21 @@ pub fn sha256_bytes(bytes: &[u8]) -> String {
 }
 
 pub fn sha256_file(path: &Path) -> Result<(String, u64), String> {
+    file_digest(path, &std::sync::atomic::AtomicBool::new(false))
+}
+
+pub fn file_digest(
+    path: &Path,
+    stop: &std::sync::atomic::AtomicBool,
+) -> Result<(String, u64), String> {
     let mut file = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut hasher = Sha256::new();
-    let mut buf = [0u8; 1024 * 1024];
+    let mut buf = vec![0u8; 1024 * 1024];
     let mut size = 0u64;
     loop {
+        if stop.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err("Sincronización cancelada".into());
+        }
         let n = file
             .read(&mut buf)
             .map_err(|e| format!("{}: {e}", path.display()))?;
@@ -648,6 +773,16 @@ mod tests {
             sha256_bytes(b"abc"),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
+    }
+
+    #[test]
+    fn cancelled_upload_never_starts_http() {
+        let cancelled = std::sync::atomic::AtomicBool::new(true);
+        let invalid = client().unwrap().put("invalid request");
+        let err = block_on(upload_request(&cancelled, invalid))
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(err, "Sincronización cancelada");
     }
 
     #[test]

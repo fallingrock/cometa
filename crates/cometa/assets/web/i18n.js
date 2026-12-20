@@ -3,6 +3,17 @@
 // strings double as keys; English is the only translation table.
 (() => {
   const EN = {
+    'Cerca del umbral': 'Near threshold',
+    'No hay avistamientos cerca del umbral.': 'No sightings near the threshold.',
+    'Ver todos los medios': 'View all media',
+    'Revisar avistamientos hasta 10 puntos sobre el umbral': 'Review sightings within 10 points above the threshold',
+    'Eliminar de la nube': 'Delete from cloud',
+    'Se eliminarán todas las versiones del vídeo de la nube.': 'All versions of this video will be removed from the cloud.',
+    'Se eliminará esta imagen de la nube.': 'This image will be removed from the cloud.',
+    'El original local se conserva.': 'The local original will be kept.',
+    'Eliminar vuelo de la nube': 'Delete flight from cloud',
+    'Última sincronización': 'Last sync',
+    'Se borrarán el vuelo, los informes y los vídeos de la nube. Las fotos, los avistamientos y los archivos locales se conservan.': 'The flight, reports and videos will be removed from the cloud. Photos, sightings and local files will be kept.',
     'Saltar al contenido': 'Skip to content',
     'Cargando datos': 'Loading data',
     'Emparejar este dispositivo': 'Pair this device',
@@ -292,7 +303,7 @@
     'Primeros pasos': 'First steps',
     'Tu nube está lista': 'Your cloud is ready',
     'Todo listo para tu primer vuelo': 'Ready for your first flight',
-    'La nube copia y muestra tus vuelos. Solo lectura: no vuela, no graba y no cambia ajustes.': 'The cloud copies and shows your flights. Read only: it does not fly, record or change settings.',
+    'Gestiona copias de tus vuelos sin controlar el dron ni cambiar sus ajustes.': 'Manage copies of your flights without controlling the drone or changing its settings.',
     'Este panel solo lee tu carpeta de vuelos: no vuela, no graba y no cambia ajustes.': 'This panel only reads your flights folder: it does not fly, record or change settings.',
     'Hecho': 'Done',
     'Sin cabina en vivo': 'No live cockpit',

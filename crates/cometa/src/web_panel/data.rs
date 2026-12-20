@@ -244,19 +244,24 @@ fn incidents(m: &Mission) -> Vec<Value> {
 
 pub(crate) fn detail(mut m: Mission, root: &Path) -> Value {
     m.attach(root);
-    let mut out = summary(&m, root);
+    attached_detail(&m, root, summary(&m, root))
+}
+
+/// The cloud exporter already attached media and generated the summary.
+/// Reuse both instead of cloning tracks and scanning the folder a second time.
+pub(super) fn attached_detail(m: &Mission, root: &Path, mut out: Value) -> Value {
     if let Some(obj) = out.as_object_mut() {
-        obj.insert("samples_data".into(), json!(sample_points(&m)));
-        obj.insert("route".into(), json!(route(&m)));
-        obj.insert("incidents_data".into(), json!(incidents(&m)));
+        obj.insert("samples_data".into(), json!(sample_points(m)));
+        obj.insert("route".into(), json!(route(m)));
+        obj.insert("incidents_data".into(), json!(incidents(m)));
         obj.insert(
             "videos".into(),
-            json!(video_tracks(&m, root)
+            json!(video_tracks(m, root)
                 .into_iter()
                 .map(|(kind, name, _)| json!({"kind": kind, "name": name}))
                 .collect::<Vec<_>>()),
         );
-        obj.insert("files_data".into(), json!(files(&m, root)));
+        obj.insert("files_data".into(), json!(files(m, root)));
     }
     out
 }

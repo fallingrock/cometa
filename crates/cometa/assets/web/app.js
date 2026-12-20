@@ -14,6 +14,8 @@ const state = {
   sort: 'newest', pendingCursor: null, confirmAction: null, dialogReturn: null, sessionTimer: 0, keyPrefix: '', keyPrefixAt: 0,
 };
 let busyCount = 0;
+let sessionEpoch = 0;
+const reads = new Set();
 function setBusy(delta) {
   busyCount = Math.max(0, busyCount + delta);
   const el = $('#progress'); if (!el) return;
@@ -55,10 +57,11 @@ const fmtDate = (m) => {
     return new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(m.start * 1000));
   } catch { return m.date || '—'; }
 };
+const stampFormat = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const fmtStamp = (t) => {
   if (!Number.isFinite(t) || t < 946684800) return '—';
   try {
-    return new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(t * 1000));
+    return stampFormat.format(new Date(t * 1000));
   } catch { return '—'; }
 };
 // Accent- and case-insensitive text, for searches.
@@ -115,30 +118,52 @@ function setConn(next) {
 // api(path, {method, body, silent}) -> data. Errors carry .kind ('offline' | 'unauthorized' | 'not_found' | 'server' | 'http'),
 // .status and .data. A 401 in the middle of a session shows the login ("sesión caducada"); it never fires for other errors.
 async function api(path, options = {}) {
-  const opts = { method: options.method || 'GET', credentials: 'same-origin', headers: {} };
+  const opts = { method: options.method || 'GET', credentials: 'same-origin', headers: { ...options.headers } };
   if (options.body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(options.body); }
   const busy = !options.silent && path !== '/api/live';
   if (busy) setBusy(1);
-  let res;
+  const epoch = sessionEpoch;
+  // Bound reads, including the body. A write may have already committed,
+  // so never replay it automatically on a network timeout.
+  const controller = opts.method === 'GET' ? new AbortController() : null;
+  let timeout;
+  if (controller) {
+    reads.add(controller);
+    opts.signal = controller.signal;
+    timeout = setTimeout(() => controller.abort(), path === '/api/live' ? 6000 : 30000);
+  }
+  let res, data = null;
   try {
     res = await fetch(path, opts);
+    if (res.status !== 401 && res.status !== 204) {
+      const type = res.headers.get('content-type') || '';
+      const text = await res.text();
+      if (text && type.includes('application/json')) {
+        try { data = JSON.parse(text); }
+        catch {
+          if (res.ok) throw apiError('server', 502, 'invalid_json');
+        }
+      } else data = text;
+    }
   } catch (e) {
+    if (epoch !== sessionEpoch) throw apiError('unauthorized', 401, 'unauthorized');
+    if (e.kind) { setConn('error'); throw e; }
     setConn('offline');
     throw apiError('offline', 0, navigator.onLine === false ? L('Sin conexión') : L('Error de red'));
   } finally {
+    clearTimeout(timeout);
+    if (controller) reads.delete(controller);
     if (busy) setBusy(-1);
   }
+  if (epoch !== sessionEpoch) throw apiError('unauthorized', 401, 'unauthorized');
   if (res.status === 401) {
     if (state.session && state.session.authenticated) showLogin(null, { expired: true });
     throw apiError('unauthorized', 401, 'unauthorized');
   }
-  const type = res.headers.get('content-type') || '';
-  let data = null;
-  try { data = type.includes('application/json') ? await res.json() : await res.text(); } catch (e) { data = null; }
   setConn(res.status >= 500 ? 'error' : 'ok');
   if (!res.ok) {
     const kind = res.status >= 500 ? 'server' : res.status === 404 ? 'not_found' : 'http';
-    throw apiError(kind, res.status, typeof data === 'string' && data ? data : ((data && data.error) || `HTTP ${res.status}`), data);
+    throw apiError(kind, res.status, typeof data === 'string' && data ? data : ((data && data.error) || 'HTTP ' + res.status), data);
   }
   return data;
 }
@@ -255,7 +280,7 @@ async function showView(spec, opts = {}) {
   navActive(spec.nav); setCrumb(spec.crumb); setTop(); setDocTitle(spec.title);
   if (opts.focus !== false) window.scrollTo(0, 0);
   $('#view').setAttribute('aria-busy', 'true');
-  try { await spec.loader(live); } catch (e) {
+  try { if (await spec.loader(live) === false) return false; } catch (e) {
     if (!live() || (e && e.message === 'unauthorized')) return false;
     showError(e, spec.errorTitle || L('No se pudo cargar la vista'), () => showView(spec, { focus: false }), { back: !!spec.back });
     refocus();
@@ -284,14 +309,49 @@ function applyLoginArt() {
     steps.innerHTML = `<li><span class="num">01</span><div><b>${L('Activa')}</b><span>${L('Ajustes → Sistema → Panel web local y elige el alcance.')}</span></div></li><li><span class="num">02</span><div><b>${L('Empareja')}</b><span>${L('Escribe el código de 6 dígitos o escanea el QR.')}</span></div></li><li><span class="num">03</span><div><b>${L('Revisa')}</b><span>${L('Historial, vuelo, galería y cabina en vivo. Solo lectura.')}</span></div></li>`;
   }
 }
-function showLogin(session, opts = {}) {
-  if (session && (session.cloud || session.scope === 'cloud')) state.cloud = true;
-  if (session && Array.isArray(session.providers)) state.providers = session.providers;
-  state.session = null; state.details.clear(); stopLive(); stopPlay();
+function invalidateLibrary() {
+  listSeq++;
+  state.details.clear();
+  detailPending.clear();
+  state.media = state.allMissions = state.compareDetail = null;
+  state.mediaAt = state.allMissionsAt = state.compareOffset = state.compareTotal = 0;
+  mediaPending = null;
+}
+
+function resetPanel() {
+  sessionEpoch++;
+  for (const controller of reads) controller.abort();
+  reads.clear();
+  state.session = null;
+  viewSeq++; state.renderGen++;
   // Every overlay goes away together, without handing focus back into the hidden #app.
   state.focusReturn = state.sheet.focusReturn = state.dialogReturn = state.lastOpener = null;
   closeModal(); closeFilterSheet(); openDrawer(false);
   closeDialog($('#confirm-modal')); closeDialog($('#shortcuts-modal'));
+  stopLive(); releaseFlight(); invalidateLibrary();
+  if (galleryIO) galleryIO.disconnect();
+  state.devices = state.detail = state.mediaOpen = state.pendingCursor = null;
+  state.currentId = state.compareId = listKey = '';
+  state.cursor = state.stored = 0;
+  state.missions = []; state.recent = []; state.sources = [];
+  state.sheet.days = DEFAULT_DAYS; state.sheet.source = '';
+  state.videoVariant = 0; state.videoHud = false;
+  state.totals = {}; state.filtered = {};
+  state.filter = { days: DEFAULT_DAYS, q: '', source: '' };
+  state.galleryFilter = { ...state.filter };
+  galleryKind = 'all'; reviewWeak = false;
+  const search = $('#search');
+  if (search) { clearTimeout(search._timer); search.value = ''; }
+  const view = $('#view');
+  if (view) { view.replaceChildren(); view.removeAttribute('aria-busy'); }
+  $('#media-live')?.replaceChildren();
+  $('#confirm-desc')?.replaceChildren();
+}
+
+function showLogin(session, opts = {}) {
+  if (session && (session.cloud || session.scope === 'cloud')) state.cloud = true;
+  if (session && Array.isArray(session.providers)) state.providers = session.providers;
+  resetPanel();
   $('#login').classList.remove('is-down'); $('#login-down').classList.add('hidden');
   const login = $('#login'); if (login) login.setAttribute('aria-labelledby', state.cloud ? 'cloud-title' : 'login-title');
   $('#app').classList.add('hidden'); $('#login').classList.remove('hidden');
@@ -319,7 +379,7 @@ function showLogin(session, opts = {}) {
 }
 // The panel itself did not answer (not a 401): no login form can work, so say so and offer a retry that runs boot again.
 function showPanelDown(err) {
-  state.session = null; stopLive(); stopPlay();
+  resetPanel();
   const login = $('#login'), down = $('#login-down');
   login.setAttribute('aria-labelledby', 'down-title');
   login.classList.add('is-down'); login.classList.remove('hidden');
@@ -342,7 +402,8 @@ function closeDialog(el) {
   const wasOpen = !el.classList.contains('hidden');
   el.classList.add('hidden');
   if (el.id === 'confirm-modal') { state.confirmAction = null; const ci = $('#confirm-input'); if (ci) ci.value = ''; }
-  if (wasOpen && state.dialogReturn && state.dialogReturn.focus) { try { state.dialogReturn.focus(); } catch (e) {} }
+  const opener = state.dialogReturn;
+  if (wasOpen && opener) requestAnimationFrame(() => { if (opener.isConnected) opener.focus({ preventScroll: true }); });
   state.dialogReturn = null;
 }
 function confirmDialog({ title, message, confirmLabel = L('Confirmar'), danger = true, onConfirm, requireText = '' }) {
@@ -360,22 +421,37 @@ function confirmDialog({ title, message, confirmLabel = L('Confirmar'), danger =
     if (need) { label.textContent = L('Escribe {need} para confirmar', { need }); input.placeholder = need; input.value = ''; }
     input.oninput = () => { ok.disabled = !!need && input.value.trim().toUpperCase() !== need; };
   }
+  wrap.removeAttribute('aria-busy');
+  input.disabled = false;
   ok.disabled = !!need; cancel.disabled = false;
   state.confirmAction = onConfirm;
   openDialog(wrap, need ? input : cancel);
   ok.onclick = async () => {
-    if (!state.confirmAction || ok.disabled) return;
+    if (!state.confirmAction || ok.disabled || (need && input.value.trim().toUpperCase() !== need)) return;
+    const action = state.confirmAction;
+    wrap.setAttribute('aria-busy', 'true');
+    input.disabled = true;
     ok.disabled = true; cancel.disabled = true;
     try {
-      await state.confirmAction();
-      closeDialog(wrap);
+      await action();
+      if (state.confirmAction === action) closeDialog(wrap);
     } catch (e) {
       if (e.message !== 'unauthorized') toast(navigator.onLine === false ? L('Sin conexión') : L('No se pudo completar la operación'), 'warn');
     } finally {
-      ok.disabled = false; cancel.disabled = false;
+      if (state.confirmAction === action || !state.confirmAction) {
+        wrap.removeAttribute('aria-busy');
+        input.disabled = false;
+        ok.disabled = !!need && input.value.trim().toUpperCase() !== need;
+        cancel.disabled = false;
+      }
     }
   };
   cancel.onclick = () => closeDialog(wrap);
+}
+
+function dismissConfirm() {
+  const dialog = $('#confirm-modal');
+  if (!dialog.hasAttribute('aria-busy')) closeDialog(dialog);
 }
 function logoutNow() {
   api('/api/logout', { method: 'POST', body: {} }).then(() => location.reload()).catch(() => toast(L('No se pudo desconectar'), 'warn'));
@@ -399,6 +475,7 @@ function activeFilters(target) {
   if (f.days !== DEFAULT_DAYS) out.push({ key: 'days', label: f.days ? L('Últimos {n} días', { n: f.days }) : L('Todo el historial') });
   if (f.source) out.push({ key: 'source', label: f.source });
   const q = target === 'gallery' ? (f.q || '') : f.q;
+  if (target === 'gallery' && reviewWeak) out.push({ key: 'review', label: L('Cerca del umbral') });
   if (q.trim()) out.push({ key: 'q', label: `“${q.trim()}”` });
   return out;
 }
@@ -407,7 +484,7 @@ function filterChips(target) {
   return chips.length ? `<div class="filter-chips">${chips.join('')}<button type="button" class="link-btn clear-filters" data-fclear="all">${L('Limpiar filtros')}</button></div>` : '';
 }
 function resetFilters(target, days = DEFAULT_DAYS) {
-  if (target === 'gallery') { state.galleryFilter.days = days; state.galleryFilter.source = ''; state.galleryFilter.q = ''; syncSearch(); return; }
+  if (target === 'gallery') { reviewWeak = false; galleryKind = 'all'; state.galleryFilter.days = days; state.galleryFilter.source = ''; state.galleryFilter.q = ''; syncSearch(); return; }
   state.filter.days = days; state.filter.source = ''; state.filter.q = '';
   const s = $('#search'); if (s) s.value = '';
   updateSearchClear();
@@ -420,6 +497,7 @@ function bindFilterChips(root, target) {
     else if (what === 'q') { f.q = ''; syncSearch(); }
     else if (what === 'days') f.days = DEFAULT_DAYS;
     else if (what === 'source') f.source = '';
+    else if (what === 'review') { reviewWeak = false; galleryKind = 'all'; }
     if (target === 'gallery') renderGallery(true); else refreshHistory();
   });
 }
@@ -521,6 +599,11 @@ async function refreshSession(silent = true) {
   try {
     const session = await api('/api/session', { silent });
     if (!session.authenticated) { showLogin(session, { expired: true }); return; }
+    if (state.session?.user?.id && state.session.user.id !== session.user?.id) {
+      resetPanel();
+      location.reload();
+      return;
+    }
     state.session = session;
     state.cloud = !!(session.cloud || session.scope === 'cloud');
     state.providers = Array.isArray(session.providers) ? session.providers : [];
@@ -593,7 +676,7 @@ function updateNetChip() {
   el.innerHTML = `${icon(st.ico, 13)}<span>${esc(st.text)}</span>`;
 }
 function setTop() {
-  $('#top-actions').innerHTML = `<span class="chip solo" title="${attr(L('Este panel nunca controla el dron'))}">${icon('lock', 13)}<span>${L('Solo lectura')}</span></span><span class="chip net" id="net-chip" role="status"></span>`;
+  $('#top-actions').innerHTML = `<span class="chip solo" title="${attr(L('Este panel nunca controla el dron'))}">${icon('lock', 13)}<span>${state.cloud ? L('Nube') : L('Solo lectura')}</span></span><span class="chip net" id="net-chip" role="status"></span>`;
   updateNetChip();
 }
 // loadList() -> true when applied, false when a newer request superseded it (the latest filter always wins).
@@ -622,10 +705,13 @@ async function fetchDetail(id, opts = {}) {
   if (state.details.has(id)) { const hit = state.details.get(id); state.details.delete(id); state.details.set(id, hit); return hit; }
   if (detailPending.has(id)) return detailPending.get(id);
   const req = api('/api/missions/' + encodeURIComponent(id), { silent: !!opts.silent }).then((d) => {
+    if (detailPending.get(id) !== req) return d;
     state.details.set(id, d);
     while (state.details.size > DETAIL_MAX) state.details.delete(state.details.keys().next().value);
     return d;
-  }).finally(() => detailPending.delete(id));
+  }).finally(() => {
+    if (detailPending.get(id) === req) detailPending.delete(id);
+  });
   detailPending.set(id, req);
   return req;
 }
@@ -1098,9 +1184,13 @@ function cacheFlightNodes() {
     time: q('.js-time'), tsec: q('.js-tsec'), alt: q('.js-cur-alt'), batt: q('.js-cur-batt'), age: q('.js-cur-age'), speed: q('.js-cur-speed'),
     calt: q('.js-cmp-alt'), cspeed: q('.js-cmp-speed'), cbatt: q('.js-cmp-batt'),
     status: q('.js-cur-status'), coord: q('.js-coord'), incKey: '', mapG: q('g[id$="-cursor"]'), slider: $('#cursor-slider'), head: $('#scrub-head'), fill: $('#scrub-fill'),
-    ticks: $$('#strip-plots .time-axis > span[data-l]').map((el) => ({ el, f: Number(el.dataset.l) / 100, hw: (el.offsetWidth || el.textContent.length * 6.6) / 2, hide: false })),
+    ticks: $$('#strip-plots .time-axis > span[data-l]').map((el) => ({ el, f: Number(el.dataset.l) / 100, hw: Math.ceil((el.offsetWidth || el.textContent.length * 6.6) / 2), hide: false })),
     plots: $('#strip-plots'), line: $('#strip-plots .cur-line'), curTime: $('#strip-plots .cur-time'), lanes: {}, lastTs: '',
   };
+  // Keep the first and last labels inside the plot even on narrow screens.
+  for (const { el, hw } of n.ticks) {
+    el.style.left = `clamp(${hw}px, var(--l), calc(100% - ${hw}px))`;
+  }
   $$('#strip-plots .lane').forEach((el) => {
     const key = el.dataset.lane; if (!FL.scales[key]) return;
     n.lanes[key] = { dot: $('.lane-dot:not(.cmp)', el), dotc: $('.lane-dot.cmp', el), flag: $('.lane-flag', el), fv: $('.fl-v', el), fc: $('.fl-c', el), flip: false, last: '' };
@@ -1307,7 +1397,7 @@ async function loadMore(btn) {
   const before = state.missions.length, y = window.scrollY, label = btn.textContent;
   btn.disabled = true; btn.setAttribute('aria-busy', 'true'); btn.textContent = L('Cargando…');
   try {
-    if (!(await loadList({ append: true }))) return; // a newer filter took over and repaints the list itself
+    if (!(await loadList({ append: true })) || !onHistoryRoute() || !btn.isConnected) return; // a newer filter took over and repaints the list itself
     await renderHistory(true);
     window.scrollTo(0, y);
     const again = $('#load-more');
@@ -1340,7 +1430,7 @@ async function renderFirstRun() {
       step(3, L('Vuelve aquí'), L('Los vuelos guardados aparecen en este historial.'));
   const ghost = `<div class="ob-ghost" aria-hidden="true"><span class="ob-ghost-label">${L('Así se verá')}</span><div class="gh-row"><i></i><i></i><i></i><i></i></div><div class="gh-row"><i></i><i></i><i></i><i></i></div><svg viewBox="0 0 220 90" preserveAspectRatio="xMidYMid meet" focusable="false"><path d="M8 70C40 66 52 30 86 36S128 74 160 52 196 14 212 18" fill="none" stroke="#ff5a2a" stroke-width="2" stroke-dasharray="5 5" stroke-linecap="round"/><circle cx="8" cy="70" r="3.5" fill="#8fe3b0"/><circle cx="212" cy="18" r="3" fill="#f7f6f2"/></svg></div>`;
   view.innerHTML = `<div class="row-head"><div><h1>${L('Historial de vuelo')}</h1><p class="sub">${cloud ? L('Aún no hay vuelos en tu cuenta.') : L('Aún no hay vuelos guardados en este equipo.')}</p></div></div>
-    <section class="onboard" aria-labelledby="ob-title"><div class="ob-main"><p class="ob-kicker">${L('Primeros pasos')}</p><h2 id="ob-title">${cloud ? L('Tu nube está lista') : L('Todo listo para tu primer vuelo')}</h2><p class="ob-lead">${cloud ? L('La nube copia y muestra tus vuelos. Solo lectura: no vuela, no graba y no cambia ajustes.') : L('Este panel solo lee tu carpeta de vuelos: no vuela, no graba y no cambia ajustes.')}</p><ol class="ob-steps">${steps}</ol><div class="ob-devices" id="ob-devices" aria-live="polite"></div></div>${ghost}</section>`;
+    <section class="onboard" aria-labelledby="ob-title"><div class="ob-main"><p class="ob-kicker">${L('Primeros pasos')}</p><h2 id="ob-title">${cloud ? L('Tu nube está lista') : L('Todo listo para tu primer vuelo')}</h2><p class="ob-lead">${cloud ? L('Gestiona copias de tus vuelos sin controlar el dron ni cambiar sus ajustes.') : L('Este panel solo lee tu carpeta de vuelos: no vuela, no graba y no cambia ajustes.')}</p><ol class="ob-steps">${steps}</ol><div class="ob-devices" id="ob-devices" aria-live="polite"></div></div>${ghost}</section>`;
   if (!cloud) return;
   const devices = await refreshDevices();
   if (gen !== state.renderGen || !devices || !devices.length) return;
@@ -1412,7 +1502,11 @@ function paintCursor() {
     if (n.curTime) {
       const px = Math.max(28, Math.min(FL.plotW - 28, x));
       n.curTime.textContent = ts; n.curTime.style.transform = `translate3d(${px.toFixed(1)}px,0,0)`;
-      for (const k of n.ticks) { const hide = Math.abs(k.f * FL.plotW - px) < 31 + k.hw; if (hide !== k.hide) { k.hide = hide; k.el.classList.toggle('is-hid', hide); } } // no axis label under the pill
+      for (const k of n.ticks) {
+        const center = Math.max(k.hw, Math.min(FL.plotW - k.hw, k.f * FL.plotW));
+        const hide = Math.abs(center - px) < 31 + k.hw;
+        if (hide !== k.hide) { k.hide = hide; k.el.classList.toggle('is-hid', hide); }
+      }
     }
     for (const key in n.lanes) {
       const ln = n.lanes[key], sc = FL.scales[key], v = s[key], fmt = LANE_FMT[key];
@@ -1521,16 +1615,41 @@ function followVideo() {
   };
   if (v.requestVideoFrameCallback) FL.vfc = v.requestVideoFrameCallback(step); else FL.raf = requestAnimationFrame(step);
 }
+function releaseFlight() {
+  stopPlay();
+  // Detached controls must not dispatch scrubs while the next view is loading.
+  if (state.session && FL.root?.isConnected) {
+    const loading = document.createElement('p');
+    loading.className = 'muted';
+    loading.setAttribute('role', 'status');
+    loading.textContent = L('Cargando…');
+    $('#view').replaceChildren(loading);
+  }
+  const previous = FL.video;
+  FL.video = null;
+  if (previous) { previous.removeAttribute('src'); previous.load(); }
+  if (FL.ro) FL.ro.disconnect();
+  if (FL.dlOutside) document.removeEventListener('pointerdown', FL.dlOutside);
+  if (FL.roRaf) cancelAnimationFrame(FL.roRaf);
+  if (FL.paintRaf) cancelAnimationFrame(FL.paintRaf);
+  FL.dlOutside = FL.ro = FL.root = FL.n = FL.drag = null;
+  FL.d = FL.m = FL.cmp = FL.map = FL.story = null;
+  FL.roRaf = FL.paintRaf = 0;
+  FL.media = []; FL.hooks.length = 0;
+  FL.seekPending = false;
+}
+
 function bindFlightVideo(v) {
   FL.video = v; FL.videoBad = false; FL.clipDur = NaN; FL.out = false;
   if (!v) return;
-  v.addEventListener('loadedmetadata', () => { FL.clipDur = Number(v.duration); v.playbackRate = state.rate; clipUi(); if (state.cursor > 0) syncVideo(state.cursor); });
-  v.addEventListener('play', () => { FL.mode = 'video'; state.playing = true; syncPlayUi(); followVideo(); });
+  v.addEventListener('loadedmetadata', () => { if (FL.video !== v) return; FL.clipDur = Number(v.duration); v.playbackRate = state.rate; clipUi(); if (state.cursor > 0) syncVideo(state.cursor); });
+  v.addEventListener('play', () => { if (FL.video !== v) return; FL.mode = 'video'; state.playing = true; syncPlayUi(); followVideo(); });
   v.addEventListener('pause', () => {
+    if (FL.video !== v) return;
     stopFollow(); if (FL.mode === 'video') { FL.mode = ''; state.playing = false; syncPlayUi(); }
     if (!FL.out && !v.seeking && !FL.drag && FL.video === v) { setCursor(v.currentTime, 'video'); paintCursor(); }
   });
-  v.addEventListener('ended', () => { stopFollow(); FL.mode = ''; state.playing = false; syncPlayUi(); if (Number.isFinite(v.duration)) { setCursor(v.duration, 'video'); paintCursor(); clipUi(); } });
+  v.addEventListener('ended', () => { if (FL.video !== v) return; stopFollow(); FL.mode = ''; state.playing = false; syncPlayUi(); if (Number.isFinite(v.duration)) { setCursor(v.duration, 'video'); paintCursor(); clipUi(); } });
   // A seek the user makes with the native video controls moves the whole cursor; our own seeks are ignored for a moment.
   v.addEventListener('seeking', () => { if (performance.now() - FL.userSeekAt > 300 && FL.video === v) { setCursor(v.currentTime, 'video'); paintCursor(); } });
   v.addEventListener('error', () => { if (FL.video !== v) return; FL.videoBad = true; FL.clipDur = NaN; setClipOut(false); clipUi(); renderRates(); toast(L('No se pudo cargar el vídeo.')); });
@@ -1723,11 +1842,58 @@ async function copyText(text) {
 }
 
 // All missions, unfiltered: used to resolve "latest" and to fill the compare list, whatever the history filters are.
-async function fetchAllMissions() {
+// Only load the first page before drawing a flight. Older flights are opt-in
+// so a large cloud archive never blocks playback or the telemetry controls.
+async function comparisonPage(offset = 0) {
+  const data = await api('/api/missions?limit=200&offset=' + offset, { silent: true });
+  const missions = data.missions || [];
+  return { missions, total: Number(data.total ?? data.filtered?.missions ?? data.stored) || missions.length };
+}
+async function comparisonIndex(gen) {
   if (state.allMissions && Date.now() - state.allMissionsAt < 15000) return state.allMissions;
-  const data = await api('/api/missions?limit=200', { silent: true });
-  state.allMissions = data.missions || []; state.allMissionsAt = Date.now();
-  return state.allMissions;
+  const { missions, total } = await comparisonPage();
+  if (gen === state.renderGen) {
+    state.allMissions = missions;
+    state.allMissionsAt = Date.now();
+    state.compareOffset = missions.length;
+    state.compareTotal = total;
+  }
+  return missions;
+}
+function comparisonLabel(m) {
+  return [flightName(m.title), fmtStamp(m.start), m.source, clock(m.duration_s)].filter(Boolean).join(' · ');
+}
+function bindComparisonPages(d) {
+  const more = $('#cmp-more'), picker = $('#compare-select');
+  if (!more || !picker) return;
+  const status = $('#cmp-progress');
+  const gen = state.renderGen;
+  more.onclick = async () => {
+    const offset = state.compareOffset;
+    more.disabled = true;
+    more.textContent = L('Cargando…');
+    try {
+      const { missions, total } = await comparisonPage(offset);
+      if (gen !== state.renderGen || !picker.isConnected || !state.allMissions) return;
+      const seen = new Set(Array.from(picker.options, (opt) => opt.value));
+      for (const m of missions) {
+        if (m.id === d.id || seen.has(m.id)) continue;
+        seen.add(m.id);
+        state.allMissions.push(m);
+        picker.add(new Option(comparisonLabel(m), m.id));
+      }
+      state.compareOffset += missions.length;
+      state.compareTotal = total;
+      more.classList.toggle('hidden', !missions.length || state.compareOffset >= total);
+      status.textContent = plural(total, '{shown} de {n} vuelo cargado', '{shown} de {n} vuelos cargados', { shown: Math.min(total, state.compareOffset) });
+      picker.focus({ preventScroll: true });
+    } catch (e) {
+      if (gen === state.renderGen && state.session) toast(errorCopy(e), 'warn');
+    } finally {
+      more.disabled = false;
+      more.textContent = L('Cargar más');
+    }
+  };
 }
 const PLAY_ICONS = '<svg class="i-play" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M7 4.5v15l12.5-7.5z" fill="currentColor"/></svg><svg class="i-pause" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M6.5 4.5h4v15h-4zM13.5 4.5h4v15h-4z" fill="currentColor"/></svg>';
 // Sticky transport: play/pause, time, scrubber with incident bands + event ticks + video clip range behind it, speed.
@@ -1758,7 +1924,7 @@ async function renderMission() {
   const back = `<a class="link-btn back-link" href="#/">${L('← Volver al historial')}</a>`;
   let id = requested || state.currentId, all = state.missions;
   if (!id || !state.allMissions || Date.now() - state.allMissionsAt >= 15000) {
-    try { all = await fetchAllMissions(); } catch (e) { if (!id) throw e; all = state.missions; }
+    try { all = await comparisonIndex(gen); } catch (e) { if (!id) throw e; all = state.missions; }
     if (gen !== state.renderGen) return;
   } else all = state.allMissions;
   if (!id) { const pick = all.find((m) => m.has_gps) || all[0]; id = pick && pick.id; } // latest, never filtered
@@ -1777,7 +1943,15 @@ async function renderMission() {
   } else if (changed) state.cursor = 0;
   if (state.compareId && (!state.compareDetail || state.compareDetail.id === d.id)) {
     if (state.compareId === d.id) { state.compareId = ''; state.compareDetail = null; }
-    else { try { state.compareDetail = await fetchDetail(state.compareId); } catch (e) { state.compareId = ''; state.compareDetail = null; } }
+    else {
+      const compareId = state.compareId;
+      try {
+        const other = await fetchDetail(compareId);
+        if (gen === state.renderGen && state.compareId === compareId) state.compareDetail = other;
+      } catch {
+        if (gen === state.renderGen && state.compareId === compareId) { state.compareId = ''; state.compareDetail = null; }
+      }
+    }
   }
   if (gen !== state.renderGen) return;
   const cmp = state.compareId && state.compareDetail && state.compareDetail.id !== d.id ? state.compareDetail : null;
@@ -1803,9 +1977,11 @@ async function renderMission() {
     : `<section class="card map-card"><div class="card-head"><h2>${L('Recorrido')}</h2>${modeSeg}</div>
     <div class="map-box" id="map-wrap"><div class="map-canvas" id="map-canvas"></div><div class="map-key hidden" id="map-key"></div></div></section>`;
   const usedW = FL.plotW;
-  const cmpList = all.filter((x) => x.id !== d.id).slice(0, 40);
+  const cmpList = all.filter((x) => x.id !== d.id);
   if (cmp && !cmpList.some((x) => x.id === cmp.id)) cmpList.push({ id: cmp.id, title: cmp.title, start: cmp.start, duration_s: cmp.duration_s });
-  const compareSel = `<div class="compare-bar"><label for="compare-select">${L('Comparar con…')}</label><select id="compare-select" class="sort-select" aria-label="${attr(L('Comparar con otra misión'))}"><option value="">${L('Elegir misión…')}</option>${cmpList.map((x) => `<option value="${attr(x.id)}" ${state.compareId === x.id ? 'selected' : ''}>${esc(flightName(x.title))} · ${esc(fmtStamp(x.start))} · ${clock(x.duration_s)}</option>`).join('')}</select>
+  const compareSel = `<div class="compare-bar"><label for="compare-select">${L('Comparar con…')}</label><select id="compare-select" class="sort-select" aria-label="${attr(L('Comparar con otra misión'))}"><option value="">${L('Elegir misión…')}</option>${cmpList.map((x) => `<option value="${attr(x.id)}" ${state.compareId === x.id ? 'selected' : ''}>${esc(comparisonLabel(x))}</option>`).join('')}</select>
+    ${state.compareOffset < state.compareTotal ? `<button type="button" class="btn sm ghost" id="cmp-more">${L('Cargar más')}</button>` : ''}
+    <span id="cmp-progress" class="sr-only" role="status"></span>
     <button type="button" class="btn sm ghost${cmp ? '' : ' hidden'}" id="cmp-clear">${L('Quitar comparación')}</button>
     <span class="cmp-legend${cmp ? '' : ' hidden'}" id="cmp-legend"><span class="cmp-chip base"><i aria-hidden="true"></i><span>${esc(flightRef(d.title))}</span></span><span class="cmp-chip" id="cmp-chip"><i aria-hidden="true"></i><span>${cmp ? esc(L('vs {title} · {date}', { title: flightName(cmp.title), date: fmtStamp(cmp.start) })) : ''}</span></span></span></div>`;
   const hasLane = (k) => m.lanes[k].count > 0;
@@ -1820,6 +1996,33 @@ async function renderMission() {
   view.innerHTML = (m.n
     ? `${hudHtml()}${back}${flightHeadHtml(d)}<div class="fl-media${hasVideo ? '' : ' solo'}${mm.n ? '' : ' nogps'}">${videoCard}${mapCard}</div>${body(teleCard, readoutHtml(d) + storyCard)}`
     : back + flightHeadHtml(d) + body(videoCard + mapCard, storyCard)) + transportHtml(d);
+  if (state.cloud) {
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'btn sm ghost';
+    remove.textContent = L('Eliminar vuelo de la nube');
+    remove.classList.add('delete-copy');
+    remove.onclick = () => {
+      stopPlay();
+      confirmDialog({
+        title: L('Eliminar vuelo de la nube'),
+        message: flightName(d.title) + ' · ' + fmtStamp(d.start) + '\n' +
+          L('Se borrarán el vuelo, los informes y los vídeos de la nube. Las fotos, los avistamientos y los archivos locales se conservan.'),
+        confirmLabel: L('Eliminar de la nube'),
+        onConfirm: async () => {
+          await api('/api/missions/' + encodeURIComponent(d.id), { method: 'DELETE', headers: { 'X-Cometa-Delete': d.id } });
+          invalidateLibrary();
+          state.missions = state.missions.filter((mission) => mission.id !== d.id);
+          if (state.currentId === d.id) {
+            state.currentId = state.compareId = '';
+            state.detail = null;
+          }
+          if (remove.isConnected) location.hash = '#/';
+        },
+      });
+    };
+    view.querySelector('.back-link')?.after(remove);
+  }
   applyBars(view); applyFlightPos(view);
   FL.root = $('#transport');
   bindFlightVideo($('#mission-video'));
@@ -1837,27 +2040,37 @@ async function renderMission() {
 // The media list is optional and late: the story and the map markers gain the photos/sightings of this flight when it arrives.
 async function loadFlightMedia(gen, d) {
   try {
-    if (!state.media || Date.now() - state.mediaAt > 10000) { state.media = await api('/api/media', { silent: true }); state.mediaAt = Date.now(); }
+    await loadMedia({ silent: true });
   } catch (e) { return; }
   if (gen !== state.renderGen || FL.d !== d) return;
   const next = flightMedia(d);
   if (next.length === (FL.media || []).length && next.every((x, i) => x.item.id === FL.media[i].item.id)) return;
   FL.media = next; paintStory(d); buildMap(true); balanceFlight();
 }
+let comparisonSeq = 0;
 async function setCompare(id) {
-  state.compareId = id; state.compareDetail = null;
-  let cmp = null;
-  if (id) {
-    try { cmp = await fetchDetail(id); } catch (e) {
-      if (state.compareId === id) { state.compareId = ''; const s = $('#compare-select'); if (s) s.value = ''; }
-      toast(L('No se pudo cargar la misión')); return;
-    }
-    if (state.compareId !== id) return;
-    state.compareDetail = cmp;
+  const seq = ++comparisonSeq, base = state.detail, gen = state.renderGen;
+  const picker = $('#compare-select'), status = $('#cmp-progress');
+  if (!base || FL.d !== base || !picker) return;
+  const current = () => seq === comparisonSeq && state.renderGen === gen && FL.d === base && picker.isConnected;
+  if (status) status.textContent = id ? L('Cargando…') : '';
+  picker.setAttribute('aria-busy', 'true');
+  try {
+    const comparison = id ? await fetchDetail(id) : null;
+    if (!current()) return;
+    state.compareId = id;
+    state.compareDetail = comparison;
+    flightPrepare(base, comparison);
+    rebuildStrip();
+    if (status) status.textContent = comparison ? comparisonLabel(comparison) : L('Quitar comparación');
+  } catch (e) {
+    if (!current()) return;
+    picker.value = state.compareId;
+    toast(L('No se pudo cargar la misión'), 'warn');
+    if (status) status.textContent = errorCopy(e);
+  } finally {
+    if (current()) picker.removeAttribute('aria-busy');
   }
-  if (!state.detail || FL.d !== state.detail) return;
-  flightPrepare(state.detail, cmp);
-  rebuildStrip();
 }
 function bindMission(d) {
   const slider = $('#cursor-slider');
@@ -1897,6 +2110,7 @@ function bindMission(d) {
     const strip = $('#strip'); if (strip) strip.dataset.lane = FL.lane;
     measureFlight(); paintCursor();
   });
+  bindComparisonPages(d);
   const cmpSel = $('#compare-select');
   if (cmpSel) cmpSel.onchange = () => setCompare(cmpSel.value);
   const cmpClear = $('#cmp-clear');
@@ -1971,24 +2185,48 @@ function bindFlightMap() {
 }
 
 // ---------------------------------------------------------------------------
-// Galería de medios (vídeos, fotos y avistamientos) — solo lectura.
+// Galería de medios (vídeos, fotos y avistamientos).
 // ---------------------------------------------------------------------------
-async function loadMedia(force = false) {
-  if (state.media && !force && Date.now() - state.mediaAt < 10000) return state.media;
-  state.media = await api('/api/media');
-  state.mediaAt = Date.now();
-  return state.media;
+let mediaPending = null;
+async function loadMedia({ silent = false } = {}) {
+  if (state.media && Date.now() - state.mediaAt < 10000) return state.media;
+  if (mediaPending) return mediaPending;
+  const request = api('/api/media', { silent }).then((media) => {
+    if (mediaPending === request) {
+      state.media = media;
+      state.mediaAt = Date.now();
+    }
+    return media;
+  }).finally(() => { if (mediaPending === request) mediaPending = null; });
+  mediaPending = request;
+  return request;
+}
+// The API replaces items on refresh. Index only searched records and let
+// an old index disappear with its response, including after sign-out.
+const mediaText = new WeakMap();
+function mediaSearchText(item) {
+  if (mediaText.has(item)) return mediaText.get(item);
+  const title = item.title || item.mission;
+  const d = new Date(item.time * 1000);
+  const date = Number.isFinite(item.time) && item.time >= 946684800 && Number.isFinite(d.getTime())
+    ? [d.getDate(), d.getMonth() + 1, d.getFullYear()].map((v) => String(v).padStart(2, '0')).join('.') : '';
+  const text = foldText([title, flightName(title), flightRef(title), item.model, item.source, item.name, fmtStamp(item.time), date].join(' '));
+  mediaText.set(item, text);
+  return text;
 }
 function filteredMedia() {
   const items = (state.media && state.media.items) || [];
   const g = state.galleryFilter;
   const now = Date.now() / 1000;
+  const query = foldText(g.q);
+  const words = query.split(/\s+/).filter(Boolean);
+  const date = query && foldText(dateQuery(query));
   return items.filter((i) => {
     if (g.days && !(Number.isFinite(i.time) && i.time >= now - g.days * 86400)) return false;
     if (g.source && i.source !== g.source) return false;
-    if (g.q) {
-      const t = i.title || i.mission, hay = foldText([t, flightName(t), flightRef(t), i.model, i.source].join(' '));
-      if (!hay.includes(foldText(g.q)) && !hay.includes(foldText(dateQuery(g.q)))) return false;
+    if (query) {
+      const hay = mediaSearchText(i);
+      if (!hay.includes(date) && !words.every((word) => hay.includes(word))) return false;
     }
     return true;
   });
@@ -2004,7 +2242,7 @@ function emptyShelf(kind) {
   return L('Todavía no hay avistamientos guardados. La visión los archiva cuando detecta fauna.');
 }
 // ---- Gallery: one chronological stream, day headers, kind filter, lazy video frames ----------------------------
-let galleryKind = 'all', galleryIO = null;
+let galleryKind = 'all', galleryIO = null, reviewWeak = false;
 const GAL_KINDS = ['all', 'video', 'photo', 'sighting'];
 const galKindLabel = (k) => ({ all: L('Todo'), video: L('Vídeos'), photo: L('Fotos'), sighting: L('Avistamientos') }[k]);
 const GAL_ICON = {
@@ -2055,8 +2293,16 @@ function sightingCardHtml(i, cls = '') {
 }
 const GAL_CARD = { video: videoCardHtml, photo: photoCardHtml, sighting: sightingCardHtml };
 // Items after range + source filters, newest first. galleryList() additionally applies the kind segment (the lightbox walks this list).
-function galleryBase() { return filteredMedia().slice().sort((a, b) => (Number(b.time) || 0) - (Number(a.time) || 0)); }
-function galleryList() { return galleryBase().filter((i) => galleryKind === 'all' || i.kind === galleryKind); }
+function galleryBase() { return filteredMedia().sort((a, b) => (Number(b.time) || 0) - (Number(a.time) || 0)); }
+function nearThreshold(item) {
+  if (item.kind !== 'sighting' || !Number.isFinite(item.confidence) || !Number.isFinite(item.threshold)) return false;
+  const gap = item.confidence - item.threshold;
+  return gap >= -1e-6 && gap <= 0.100001;
+}
+function galleryList(base = galleryBase()) {
+  if (reviewWeak) return base.filter(nearThreshold);
+  return galleryKind === 'all' ? base : base.filter((i) => i.kind === galleryKind);
+}
 // Video cards paint a real frame: the <video> gets its src only when the card nears the viewport (preload none -> metadata).
 function lazyFrames(root) {
   if (galleryIO) { galleryIO.disconnect(); galleryIO = null; }
@@ -2067,21 +2313,25 @@ function lazyFrames(root) {
     v.preload = 'metadata'; v.src = v.dataset.src; v.removeAttribute('data-src');
   };
   if (!('IntersectionObserver' in window)) { vids.forEach(load); return; }
-  galleryIO = new IntersectionObserver((entries) => {
-    for (const e of entries) if (e.isIntersecting) { galleryIO.unobserve(e.target); load(e.target); }
+  galleryIO = new IntersectionObserver((entries, observer) => {
+    if (observer !== galleryIO || !root.isConnected) return;
+    for (const e of entries) if (e.isIntersecting && root.contains(e.target)) { observer.unobserve(e.target); load(e.target); }
   }, { rootMargin: '320px 0px' });
   vids.forEach((v) => galleryIO.observe(v));
 }
 function galleryStreamHtml(base, items) {
   if (!items.length) {
     const total = ((state.media && state.media.items) || []).length;
-    if (galleryKind !== 'all' && base.length) return `<div class="empty" role="status">${esc(emptyShelf(galleryKind))}</div>`;
+    if (reviewWeak || (galleryKind !== 'all' && base.length)) {
+      const title = reviewWeak ? L('No hay avistamientos cerca del umbral.') : emptyShelf(galleryKind);
+      return `<div class="empty gal-reset" role="status"><h2>${esc(title)}</h2><button class="btn" type="button" id="gal-show-all">${L('Ver todos los medios')}</button></div>`;
+    }
     const g = state.galleryFilter;
     if (total && g.q) {
       return `<div class="card empty-card" role="status"><span class="empty-ico">${GAL_ICON.empty}</span><h2>${L('Nada coincide con la búsqueda')}</h2><p class="sub">${L('Busca por misión, especie o fuente.')}</p><button type="button" class="btn" id="gal-clear-q">${L('Quitar filtro')}</button></div>`;
     }
     if (total && (g.days || g.source)) {
-      return `<div class="card empty-card" role="status"><span class="empty-ico">${GAL_ICON.empty}</span><h2>${L('Nada en este rango')}</h2><p class="sub">${L('Hay medios fuera de los filtros activos. Amplía el rango o quita la fuente.')}</p>${g.days ? `<button type="button" class="btn" id="gal-widen">${L('Ver todo el historial')}</button>` : ''}</div>`;
+      return `<div class="card empty-card" role="status"><span class="empty-ico">${GAL_ICON.empty}</span><h2>${L('Nada en este rango')}</h2><p class="sub">${L('Hay medios fuera de los filtros activos. Amplía el rango o quita la fuente.')}</p><button type="button" class="btn" id="gal-widen">${L(g.source ? 'Limpiar filtros' : 'Ver todo el historial')}</button></div>`;
     }
     return `<div class="card empty-card" role="status"><span class="empty-ico">${GAL_ICON.empty}</span><h2>${L('Todavía no hay medios')}</h2><p class="sub">${state.cloud ? L('En la nube, los vídeos, fotos y avistamientos son opcionales: solo aparecen los que la app haya subido.') : L('Cuando Cometa grabe un vuelo, guarde una foto o archive un avistamiento, aparecerá aquí.')}</p></div>`;
   }
@@ -2094,14 +2344,34 @@ function galleryStreamHtml(base, items) {
   for (const d of days) { const flat = d.items.filter((i) => i.kind !== 'video'); if (flat.length % 2) d.solo = flat[flat.length - 1]; }
   return days.map((d, n) => `<section class="gal-day n${Math.min(d.items.length, 5)}" aria-labelledby="gal-day-${n}"><div class="gal-day-head"><h2 id="gal-day-${n}">${esc(d.label)}</h2><span class="meta">${plural(d.items.length, '{n} archivo', '{n} archivos')}</span></div><div class="gal-grid">${d.items.map((i) => (GAL_CARD[i.kind] || photoCardHtml)(i, i === d.solo ? ' solo' : '')).join('')}</div></section>`).join('');
 }
-function paintGallery() {
+function paintGallery(base = galleryBase(), limit = 120) {
   const host = $('#gallery-stream'); if (!host) return;
-  const base = galleryBase(), items = galleryList();
-  host.innerHTML = galleryStreamHtml(base, items);
+  const items = galleryList(base);
+  host.innerHTML = galleryStreamHtml(base, items.slice(0, limit));
+  const reset = $('#gal-show-all');
+  if (reset) reset.onclick = () => {
+    reviewWeak = false;
+    galleryKind = 'all';
+    if (!base.length) resetFilters('gallery', 0);
+    renderGallery(true);
+  };
+  if (items.length > limit) {
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'btn gallery-more';
+    more.textContent = `${L('Cargar más')} · ${limit} / ${items.length}`;
+    more.onclick = () => {
+      const y = window.scrollY;
+      paintGallery(base, limit + 120);
+      window.scrollTo(0, y);
+      $$('.gal-card', host)[limit]?.focus();
+    };
+    host.append(more);
+  }
   const live = $('#gallery-live'); if (live) live.textContent = plural(items.length, '{n} elemento', '{n} elementos') + ' · ' + galKindLabel(galleryKind);
   host.onclick = (ev) => { const c = ev.target.closest('.gal-card'); if (c) openMedia(c.dataset.media); };
   const clearQ = $('#gal-clear-q'); if (clearQ) clearQ.onclick = () => { state.galleryFilter.q = ''; syncSearch(); renderGallery(true); };
-  const widen = $('#gal-widen'); if (widen) widen.onclick = () => { state.galleryFilter.days = 0; renderGallery(true); };
+  const widen = $('#gal-widen'); if (widen) widen.onclick = () => { resetFilters('gallery', 0); renderGallery(true); };
   const broken = L('Imagen no disponible');
   $$('.gal-thumb img', host).forEach((img) => img.addEventListener('error', () => { const th = img.closest('.gal-thumb'); if (th) { th.dataset.broken = broken; th.classList.add('broken'); } }, { once: true }));
   lazyFrames(host);
@@ -2123,16 +2393,27 @@ async function renderGallery(quiet = false) {
   const g = state.galleryFilter, base = galleryBase();
   const counts = { all: base.length, video: 0, photo: 0, sighting: 0 };
   for (const i of base) if (counts[i.kind] != null) counts[i.kind]++;
+  const reviewCount = base.filter(nearThreshold).length;
   const range = g.days ? L('últimos {n} días', { n: g.days }) : L('todo');
   const srcSel = `<select id="gallery-source" class="source-select source-desktop" aria-label="${L('Filtrar por fuente')}"><option value="">${L('Todas las fuentes')}</option>${mediaSources().map((src) => `<option value="${attr(src)}"${g.source === src ? ' selected' : ''}>${esc(src)}</option>`).join('')}</select>`;
   const kinds = GAL_KINDS.map((k) => `<button type="button" class="gal-kind${k === galleryKind ? ' on' : ''}" id="gal-kind-${k}" data-kind="${k}" aria-pressed="${k === galleryKind}"><span>${galKindLabel(k)}</span><b>${counts[k]}</b></button>`).join('');
   view.innerHTML = `<div class="row-head"><div><h1>${L('Galería')}</h1><p class="sub">${plural(counts.all, '{n} archivo', '{n} archivos')} · ${range}</p></div>
     <div class="row-actions">${daysSeg('gallery-days', g.days)}${srcSel}${filtersButton(activeFilters('gallery').length)}</div></div>
     ${filterChips('gallery')}
-    <div class="gal-kinds" role="group" aria-label="${L('Tipo de medio')}">${kinds}</div>
+    <div class="gallery-controls">
+      <div class="gal-kinds" role="group" aria-label="${L('Tipo de medio')}">${kinds}</div>
+      <label class="review-filter"><input id="review-weak" type="checkbox" ${reviewWeak ? 'checked' : ''}>
+        <span>${L('Revisar avistamientos hasta 10 puntos sobre el umbral')}</span><b>${reviewCount}</b>
+      </label>
+    </div>
     <p class="sr-only" id="gallery-live" role="status"></p>
     <div id="gallery-stream"></div>`;
-  paintGallery();
+  paintGallery(base);
+  $('#review-weak').onchange = (event) => {
+    reviewWeak = event.target.checked;
+    galleryKind = reviewWeak ? 'sighting' : 'all';
+    renderGallery(true);
+  };
   const seg = $('#gallery-days');
   if (seg) $$('button', seg).forEach((b) => b.onclick = () => { state.galleryFilter.days = Number(b.dataset.days) || 0; renderGallery(true); });
   const srcPick = $('#gallery-source'); if (srcPick) srcPick.onchange = () => { state.galleryFilter.source = srcPick.value; renderGallery(true); };
@@ -2140,8 +2421,9 @@ async function renderGallery(quiet = false) {
   bindFilterChips(view, 'gallery');
   $$('.gal-kind', view).forEach((b) => b.onclick = () => {
     galleryKind = b.dataset.kind;
+    if (reviewWeak) { reviewWeak = false; renderGallery(true); return; }
     $$('.gal-kind', view).forEach((x) => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-pressed', String(on)); });
-    paintGallery();
+    paintGallery(base);
   });
   if (focusId) focusById(focusId);
   if (quiet && document.activeElement === document.body) focusView();
@@ -2168,12 +2450,12 @@ function dlName(item, name) {
 }
 function openMedia(id, opts = {}) {
   const item = findMedia(id); if (!item) return;
-  const list = galleryList();
+  const list = opts.list || galleryList();
   let idx = list.findIndex((i) => i.id === item.id);
   if (idx < 0) { list.push(item); idx = list.length - 1; }
   if (!state.mediaOpen || state.mediaOpen.id !== item.id) state.videoVariant = opts.keepVariant ? state.videoVariant : 0;
   state.mediaOpen = item;
-  const oldVideo = $('#modal-video'); if (oldVideo) { try { oldVideo.pause(); } catch (e) {} }
+  releaseModalVideo();
   const body = $('#media-modal-body');
   let title = L('Detalle'), eyebrow = '', media = '', meta = '', variantSeg = '', actions = '', download = '';
   const missionLink = item.mission_id ? `<a class="btn primary" href="#/vuelo/${encodeURIComponent(item.mission_id)}" id="media-vuelo">${GAL_ICON.route}<span>${L('Abrir vuelo')}</span></a>` : '';
@@ -2203,9 +2485,28 @@ function openMedia(id, opts = {}) {
     actions = missionLink + (hasCoords ? `<button class="btn ghost" id="copy-coords" type="button">${GAL_ICON.pin}<span>${L('Copiar coordenada')}</span></button>` : '');
     download = `<a class="btn ghost" href="${attr(item.url)}" download="${attr(dlName(item, (item.name || 'avistamiento') + '.png'))}">${GAL_ICON.down}<span>${L('Descargar original')}</span></a>`;
   }
+  if (state.cloud) actions += '<button type="button" class="btn ghost" id="media-remove">' + L('Eliminar de la nube') + '</button>';
   const n = list.length;
   const nav = n > 1 ? `<div class="media-nav"><button class="btn ghost sm" id="media-prev" type="button" aria-label="${L('Anterior')}">${GAL_ICON.prev}</button><span class="media-count" aria-hidden="true">${idx + 1} / ${n}</span><button class="btn ghost sm" id="media-next" type="button" aria-label="${L('Siguiente')}">${GAL_ICON.next}</button></div>` : '';
   body.innerHTML = `<div class="modal-head"><div class="modal-title"><span class="eyebrow">${esc(eyebrow)}${n > 1 ? `<span class="eyebrow-n" aria-hidden="true"> · ${idx + 1} / ${n}</span>` : ''}</span><h2 id="media-title">${esc(title)}</h2></div><div class="modal-tools">${nav}<button class="modal-close" id="media-close" type="button" aria-label="${L('Cerrar')}">×</button></div></div>${variantSeg}${media}${meta}<div class="modal-actions">${actions}${download}</div>`;
+  const remove = $('#media-remove');
+  if (remove) remove.onclick = () => {
+    $('#modal-video')?.pause();
+    const message = item.kind === 'video' ? L('Se eliminarán todas las versiones del vídeo de la nube.') : L('Se eliminará esta imagen de la nube.');
+    confirmDialog({
+      title: L('Eliminar de la nube'),
+      message: title + '\n' + message + ' ' + L('El original local se conserva.'),
+      confirmLabel: L('Eliminar de la nube'),
+      onConfirm: async () => {
+        await api('/api/media?id=' + encodeURIComponent(item.id), { method: 'DELETE', headers: { 'X-Cometa-Delete': item.id } });
+        invalidateLibrary();
+        if (remove.isConnected) {
+          closeModal();
+          await route({ focus: false });
+        }
+      },
+    });
+  };
   const live = $('#media-live'); if (live) live.textContent = `${idx + 1} / ${n}: ${title}`;
   const modal = $('#media-modal');
   if (modal.classList.contains('hidden')) state.focusReturn = document.activeElement;
@@ -2226,7 +2527,7 @@ function openMedia(id, opts = {}) {
   const step = (dir) => {
     if (n < 2) return;
     const target = list[(idx + dir + n) % n];
-    if (target) openMedia(target.id, { focus: dir > 0 ? '#media-next' : '#media-prev' });
+    if (target) openMedia(target.id, { list, focus: dir > 0 ? '#media-next' : '#media-prev' });
   };
   const prev = $('#media-prev'), next = $('#media-next');
   if (prev) prev.onclick = () => step(-1);
@@ -2241,7 +2542,7 @@ function openMedia(id, opts = {}) {
   $$('#variant-seg button').forEach((b) => b.onclick = () => {
     const cur = $('#modal-video'), resume = cur ? { t: cur.currentTime, play: !cur.paused } : null;
     state.videoVariant = Number(b.dataset.variant) || 0;
-    openMedia(id, { keepVariant: true, focus: `#variant-seg [data-variant="${state.videoVariant}"]` });
+    openMedia(id, { list, keepVariant: true, focus: `#variant-seg [data-variant="${state.videoVariant}"]` });
     const nv = $('#modal-video');
     if (nv && resume && resume.t > 0) nv.addEventListener('loadedmetadata', () => { try { nv.currentTime = resume.t; if (resume.play) nv.play().catch(() => {}); } catch (e) {} }, { once: true });
   });
@@ -2251,12 +2552,16 @@ function openMedia(id, opts = {}) {
     if (shown.isConnected && shown.getAttribute('src')) shown.parentElement.innerHTML = `<div class="empty" role="status">${shown.tagName === 'VIDEO' ? L('No se pudo cargar el vídeo.') : L('No se pudo cargar la imagen')}</div>`;
   }, { once: true });
 }
-function closeModal() {
+function releaseModalVideo() {
   const v = $('#modal-video');
   if (v) { try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {} }
+}
+function closeModal() {
+  releaseModalVideo();
   const m = $('#media-modal'); if (m) { const wasOpen = !m.classList.contains('hidden'); m.classList.add('hidden'); if (wasOpen && state.focusReturn && state.focusReturn.focus) state.focusReturn.focus(); }
   state.focusReturn = null;
   state.mediaOpen = null;
+  $('#media-modal-body')?.replaceChildren();
 }
 function openFilterSheet(target) {
   state.sheet.target = target;
@@ -2297,18 +2602,37 @@ function highlightMission(id) {
   $$('[data-mission].is-hl', view).forEach((el) => el.classList.remove('is-hl'));
   if (id) $$(`[data-mission="${CSS.escape(id)}"]`, view).forEach((el) => el.classList.add('is-hl'));
 }
+const LIVE_TTL_MS = 8000;
+let livePending = null;
+function clearLiveCard(card) {
+  delete card.dataset.expiresAt;
+  card.className = 'live-off';
+  card.innerHTML = `<span class="live-dot off" aria-hidden="true"></span>${L('Sin cabina en vivo')}`;
+}
 async function refreshLiveCard() {
-  const card = $('#live-card'); if (!card) return;
+  const card = $('#live-card');
+  if (!card || document.hidden || !onHistoryRoute()) return;
+  // Background tabs throttle timers. Clear stale values before waiting for a read.
+  if (Number(card.dataset.expiresAt) <= Date.now()) clearLiveCard(card);
+  if (livePending === card) return;
+  livePending = card;
   let live = null;
   try { live = await api('/api/live'); } catch (e) { live = null; }
-  const el = $('#live-card'); if (!el) return;
+  if (livePending === card) livePending = null;
+  const el = $('#live-card');
+  if (el !== card || !onHistoryRoute()) return;
   // Only fresh data whose stage is not "off" earns the full cockpit card; otherwise a compact one-line row.
-  const fresh = live && live.updated && (Date.now() / 1000 - live.updated) < 8 && live.stage && live.stage !== 'off';
-  if (!fresh) {
-    el.className = 'live-off';
-    el.innerHTML = `<span class="live-dot off" aria-hidden="true"></span>${L('Sin cabina en vivo')}`;
+  const elapsed = live && Number.isFinite(live.updated) ? Date.now() / 1000 - live.updated : Infinity;
+  const expiresAt = (live?.updated || 0) * 1000 + LIVE_TTL_MS;
+  clearTimeout(state.liveExpiry);
+  if (!Number.isFinite(elapsed) || elapsed < -2 || expiresAt <= Date.now() || !live.stage || live.stage === 'off') {
+    clearLiveCard(el);
     return;
   }
+  el.dataset.expiresAt = String(expiresAt);
+  state.liveExpiry = setTimeout(() => {
+    if ($('#live-card') === el && Number(el.dataset.expiresAt) === expiresAt) clearLiveCard(el);
+  }, Math.max(0, expiresAt - Date.now()));
   const demo = live.stage === 'demo';
   const linkLabel = { good: L('Bueno'), fair: L('Regular'), poor: L('Malo'), unknown: L('Sin datos'), off: L('Sin enlace') }[live.link] || '—';
   const windNote = { limit: L('límite'), advisory: L('aviso') }[live.weather];
@@ -2318,7 +2642,7 @@ async function refreshLiveCard() {
   const enaire = live.enaire === 'off' ? L('Apagado') : (enaireText || (live.enaire_label ? L(String(live.enaire_label)) : L('Sin comprobar')));
   const stage = live.stage === 'live' ? L('Enlace activo') : L('En tierra');
   const battery = Number.isFinite(live.battery) ? Math.max(0, Math.min(100, Math.round(live.battery))) : null;
-  const age = Math.max(0, Math.round(Date.now() / 1000 - Number(live.updated || 0)));
+  const age = Math.max(0, Math.round(elapsed));
   const method = demo ? '' : ({ ble: 'Bluetooth', wifi: 'Wi-Fi', udp: 'UDP', crsf: 'ExpressLRS', mavlink: 'MAVLink', msp: 'Betaflight' }[String(live.method || '').toLowerCase()] || '');
   const stageLine = demo ? method : `${stage}${method ? ' · ' + method : ''}`;
   el.className = 'card live-card';
@@ -2333,13 +2657,17 @@ async function refreshLiveCard() {
     <p class="live-foot"><span>${L('Actualizado hace {n} s', { n: age })}</span><span>${L('Sin controles de vuelo')}</span></p>`;
   applyBars(el);
 }
-function stopLive() { if (state.liveTimer) clearInterval(state.liveTimer); state.liveTimer = 0; }
+function stopLive() {
+  clearInterval(state.liveTimer);
+  clearTimeout(state.liveExpiry);
+  state.liveTimer = state.liveExpiry = 0;
+}
 function startLive() {
   stopLive();
   refreshLiveCard();
   state.liveTimer = setInterval(() => {
     if (document.hidden) return; // paused while the tab is hidden; visibilitychange refreshes on return
-    if (location.hash === '' || location.hash === '#' || location.hash === '#/') refreshLiveCard(); else stopLive();
+    if (onHistoryRoute()) refreshLiveCard(); else stopLive();
   }, 3000);
 }
 const MQ_DRAWER = matchMedia('(max-width: 900px)');
@@ -2370,7 +2698,7 @@ function deviceListHtml(devices, failed) {
     const seen = Number(d.last_seen) > 0 ? fmtRel(Number(d.last_seen)) : L('Sin actividad aún');
     const exp = Number(d.expires_at), expired = Number.isFinite(exp) && exp > 0 && exp < now;
     return `<li class="dev-row"><span class="dev-ico" aria-hidden="true">${icon('host', 16)}</span><div class="dev-main"><b>${esc(d.name || L('Equipo'))}</b>
-      <dl class="dev-meta"><div><dt>${L('Visto')}</dt><dd>${esc(seen)}</dd></div><div><dt>${L('Vinculado')}</dt><dd>${esc(fmtDayY(Number(d.created_at)))}</dd></div><div><dt>${expired ? L('Acceso caducado') : L('Acceso hasta')}</dt><dd>${esc(fmtDayY(exp))}</dd></div></dl></div></li>`;
+      <dl class="dev-meta"><div><dt>${L('Última sincronización')}</dt><dd>${d.last_sync ? esc(fmtRel(Number(d.last_sync))) : '—'}</dd></div><div><dt>${L('Visto')}</dt><dd>${esc(seen)}</dd></div><div><dt>${L('Vinculado')}</dt><dd>${esc(fmtDayY(Number(d.created_at)))}</dd></div><div><dt>${expired ? L('Acceso caducado') : L('Acceso hasta')}</dt><dd>${esc(fmtDayY(exp))}</dd></div></dl></div></li>`;
   }).join('');
   return `<ul class="dev-list">${rows}</ul>${unlink}<div class="account-actions">${linkBtn}</div>`;
 }
@@ -2462,7 +2790,8 @@ async function route(opts = {}) {
   if (!state.session || !state.session.authenticated) { if ($('#login').classList.contains('hidden')) showLogin(); return false; }
   showApp(); sessionCard();
   const hash = location.hash || '#/';
-  stopPlay(); stopLive(); closeModal(); closeFilterSheet();
+  releaseFlight(); stopLive(); closeModal(); closeFilterSheet();
+  if (galleryIO) galleryIO.disconnect();
   if (document.activeElement !== $('#search')) openDrawer(false); // still typing: the box lives in the drawer
   if (hash.startsWith('#/reproductor') || hash.startsWith('#/graficas')) { const id = state.currentId ? '#/vuelo/' + encodeURIComponent(state.currentId) : '#/vuelo'; location.hash = id; return; }
   if (hash.startsWith('#/mapa')) { location.hash = '#/'; return; }
@@ -2471,7 +2800,7 @@ async function route(opts = {}) {
   if (hash.startsWith('#/cuenta')) return showView({ nav: 'account', crumb: [L('Cuenta'), L('Nube y seguridad')], title: L('Cuenta'), loader: () => renderAccount() }, opts);
   return showView({
     nav: 'history', crumb: [L('Historial'), L('Misiones')], title: L('Historial'), errorTitle: L('No se pudo cargar el historial'),
-    loader: async (live) => { await loadList(); if (live()) await renderHistoryView(); },
+    loader: async (live) => { if (await loadList() && live()) await renderHistoryView(); },
   }, opts);
 }
 
@@ -2517,7 +2846,7 @@ function bindChrome() {
   const refreshBtn = $('#refresh-btn');
   if (refreshBtn) refreshBtn.onclick = async () => {
     refreshBtn.classList.add('spin'); refreshBtn.disabled = true;
-    state.details.clear(); state.media = null; state.mediaAt = 0;
+    invalidateLibrary();
     try {
       if (state.cloud) await refreshSession();
       if (await route({ focus: false }) === false) throw new Error('refresh');
@@ -2540,7 +2869,7 @@ function bindChrome() {
   const fbd = $('#filter-backdrop'); if (fbd) fbd.onclick = closeFilterSheet;
   const fapply = $('#filter-apply'); if (fapply) fapply.onclick = applyFilterSheet;
   const mbd = $('#media-backdrop'); if (mbd) mbd.onclick = closeModal;
-  const cbd = $('#confirm-backdrop'); if (cbd) cbd.onclick = () => closeDialog($('#confirm-modal'));
+  const cbd = $('#confirm-backdrop'); if (cbd) cbd.onclick = dismissConfirm;
   const sbd = $('#shortcuts-backdrop'); if (sbd) sbd.onclick = closeShortcuts;
   const sclose = $('#shortcuts-close'); if (sclose) sclose.onclick = closeShortcuts;
   const shortcutsBtn = $('#shortcuts-btn'); if (shortcutsBtn) shortcutsBtn.onclick = openShortcuts;
@@ -2553,7 +2882,7 @@ function bindChrome() {
     const typing = !!(target && (target.matches('input, textarea, select') || target.isContentEditable));
     const overlay = visibleOverlay();
     if (ev.key === 'Escape') {
-      if (!$('#confirm-modal').classList.contains('hidden')) { closeDialog($('#confirm-modal')); return; }
+      if (!$('#confirm-modal').classList.contains('hidden')) { dismissConfirm(); return; }
       if (!$('#shortcuts-modal').classList.contains('hidden')) { closeShortcuts(); return; }
       if (!$('#media-modal').classList.contains('hidden')) { closeModal(); return; }
       if (!$('#filter-sheet').classList.contains('hidden')) { closeFilterSheet(); return; }
@@ -2655,11 +2984,17 @@ function bindLogin() {
 function watchOverlays() {
   let wasOpen = false;
   const sync = () => {
-    const open = !!visibleOverlay();
+    const overlay = visibleOverlay();
+    const open = !!overlay;
+    for (const id of ['media-modal', 'filter-sheet', 'shortcuts-modal']) {
+      const dialog = document.getElementById(id);
+      if (dialog) dialog.inert = open && overlay !== dialog;
+    }
     document.body.classList.toggle('modal-open', open);
     const app = $('#app'); if (app) app.inert = open;
     if (wasOpen && !open) {
       const o = state.lastOpener;
+      if (state.session && o && !o.isConnected && document.activeElement === document.body) focusView();
       if (o && o.isConnected && (!document.activeElement || document.activeElement === document.body || document.activeElement.closest('.hidden'))) { try { o.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }
     }
     wasOpen = open;

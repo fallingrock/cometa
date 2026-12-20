@@ -463,7 +463,12 @@ pub(crate) fn tabs<T: Copy + PartialEq>(ui: &mut Ui, items: &[(&str, T)], curren
 fn menu_header(app: &mut CometaApp, ui: &mut Ui) -> bool {
     match app.menu_tab {
         Tab::Settings => {
-            if let Some(Some(page)) = tabs(ui, &SettingsPage::PAGES, Some(app.settings_page)) {
+            let selected = app
+                .settings_query
+                .trim()
+                .is_empty()
+                .then_some(app.settings_page);
+            if let Some(Some(page)) = tabs(ui, &SettingsPage::PAGES, selected) {
                 app.settings_page = page;
                 app.settings_query.clear();
                 return true;
@@ -1017,6 +1022,7 @@ mod tests {
             assert_eq!(app.settings_page, SettingsPage::Safety);
             assert_eq!(app.settings.flight_profile().fields, initial);
             app.menu_tab = Tab::Fauna;
+            app.library.use_empty_store();
             app.library.open = true;
             find(&mut app, "Descargar", 9);
             let options = find(&mut app, "Ver opciones", 3);

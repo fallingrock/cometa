@@ -152,6 +152,8 @@ Selecciona el nivel mínimo y escribe una hora o parte del mensaje para acotar l
 
 ### Misiones (F4)
 
+En **Historial** puedes combinar palabras del nombre, la carpeta y la fuente de vídeo. Por ejemplo, si guardaste una misión de cámara exterior en la carpeta Alba, escribe `alba exterior`. Elige **Vídeo**, **Avistamientos** o **GPS** para acotar la lista. **Todos** conserva la búsqueda. Si no queda ninguna coincidencia, **Restablecer filtros** recupera la lista completa.
+
 En **Misiones → Mapa** y en el **Estudio de mapas**, separa dos dedos para acercarte y júntalos para alejarte. En el trackpad, sitúa primero el puntero sobre la zona que te interesa. En una pantalla táctil, inicia el gesto con ambos dedos dentro del mapa. [Ver el zoom del mapa (GIF)](img/grafito/map-zoom.gif).
 
 En **Mapa** se cambia la cartografía sobre la propia vista. Usa **Mayús + M** para abrir el estudio y **Esc** para volver al origen. **Reproductor**, **Gráficas** y la tabla comparten el instante seleccionado. [Ejercicio de revisión con el recorrido incluido](grafito-mapas.md).
@@ -227,7 +229,7 @@ En **F7 → Sistema → Actualizaciones**, pulsa **Buscar**. **Buscar al arranca
 
 **Panel web local** está apagado por defecto. Al activarlo en **F7 → Sistema → Panel web local**, Cometa escucha en `127.0.0.1:8090` (puerto configurable) y permite consultar el historial (con el mapa de todos los recorridos), el vuelo (reproductor, gráficas, comparador de dos misiones y archivos), la **galería** de vídeos, fotos y avistamientos, y la **cabina en vivo** de solo lectura desde un navegador. Es **solo lectura**: no vuela, no graba ni cambia ajustes y no escribe en la carpeta de vuelos. El alcance **Red local** o **Tailscale** es opt-in y pide un código de 6 dígitos o el QR para emparejar cada dispositivo; los emparejados se pueden revocar en la misma pantalla y la sesión caduca a los 30 días. La interfaz web está en español. [Guía del panel web](PANEL-WEB.md).
 
-**Panel en la nube** (Cometapp Cloud, opcional): en **F7 → Sistema → Panel en la nube**, activa la sincronización, pulsa **Crear cuenta o iniciar sesión** y autoriza el equipo con el código en `app.cometapp.org` usando Google o GitHub. La app sube una copia de solo lectura de los vuelos y la cabina en vivo; puedes elegir si incluye vídeos MP4, fotos y avistamientos, sincronizar a mano o desvincular el equipo. La copia local no se toca y la nube no permite volar ni cambiar ajustes. [Guía de Cometapp Cloud](COMETAPP-CLOUD.md).
+**Panel en la nube** (Cometapp Cloud, opcional): en **F7 → Sistema → Panel en la nube**, activa la sincronización, pulsa **Crear cuenta o iniciar sesión** y autoriza el equipo con el código en `app.cometapp.org` usando Google o GitHub. La app sincroniza copias de los vuelos y puede compartir la cabina en vivo en modo de lectura. Puedes elegir si incluye vídeos MP4, fotos y avistamientos, sincronizar a mano o desvincular el equipo. La copia local no se toca y la nube no permite volar ni cambiar ajustes. [Guía de Cometapp Cloud](COMETAPP-CLOUD.md).
 
 ### Ensayos de Autopilot y emisión
 
@@ -244,9 +246,10 @@ En la demo, abre **F7 → Emisión** o pulsa **Mayús + E**. Elige el ejemplo, c
 Chat de texto, «copiloto de sesión: informa, nunca vuela». **No tiene herramientas y no puede actuar sobre el vuelo.**
 
 - Proveedores: OpenAI, Anthropic, Ollama (local, sin clave), QDivZero y NaN builders. Hasta que configures uno, la pestaña muestra el formulario de configuración. El modelo se elige de la lista que devuelve el proveedor (botón RECARGAR) o se escribe a mano; no hay modelo por defecto.
-- **No es privado por defecto.** Solo Ollama (`localhost`) mantiene los datos en tu equipo. Con cualquier otro proveedor se envía a un tercero la telemetría (posición redondeada a unos 100 m), las primeras 40 líneas del último informe `informe-*.md` (incluye las incidencias del registro) y los diez últimos avistamientos con hora, confianza y GPS aproximado a 3 decimales.
+- **Datos para el proveedor** permite revisar qué se enviará. Con un servicio externo, el contexto del vuelo, los informes y el historial están desactivados inicialmente. Puedes incluir por separado la telemetría y la posición aproximada, el último informe y los diez avistamientos recientes, o el historial. La vista previa refleja el instante de la consulta. La app rechaza cifras demasiado precisas antes del envío. Ollama en localhost procesa el contexto en tu equipo.
 - La app guarda la clave en `keys/<proveedor>.key` con DPAPI en Windows y permisos 0600 en macOS. El archivo tiene prioridad sobre la variable de entorno.
-- Botones **ENVIAR** (Enter), **PARAR** y **LIMPIAR CHAT**. La respuesta llega en streaming.
+- **ENVIAR** (Enter) inicia la respuesta en streaming. **PARAR** la interrumpe. **LIMPIAR CHAT** borra la conversación y desactiva las opciones de compartir. Al cambiar de proveedor, revisa de nuevo qué datos quieres incluir.
+- Si una pregunta contiene coordenadas precisas, el historial que se prepara para un proveedor externo excluye también la respuesta correspondiente.
 
 ## Atajos de teclado
 
@@ -336,6 +339,8 @@ La demo simula inercia, viento y consumo de batería. Usa los ajustes de baterí
 **Esc**, la cruceta ↑ o el botón **Pausa** abren el menú de pausa. Puedes continuar, reiniciar, empezar en tierra, ver ejemplos de visión o salir. **F9** también cierra la demo.
 
 En **Conexión › Modo demo** puedes cambiar a los capítulos **Bosque**, **Fauna** e **Incendio** de los ejemplos de visión, reproducir tu propio archivo (**ELEGIR VÍDEO…**) o volver a la cámara del simulador (**SIMULADOR**). Sobre los clips de ejemplo se ocultan los instrumentos de vuelo. Con un vídeo puedes pausar y saltar de capítulo, y las marcas **GUÍA** desaparecen al activar Visión. En **F8** la demo muestra **ATERRIZAR** y **Salir de la demo**. Consulta la [guía de la demo](field-preview.md#presentación-sin-dron).
+
+En el ejercicio manual, la barra de la cabina indica el progreso de las tres etapas. Mantén cada posición durante tres segundos. En el menú de práctica puedes cancelar el ejercicio o volver a empezar.
 
 ## Informe de vuelo
 

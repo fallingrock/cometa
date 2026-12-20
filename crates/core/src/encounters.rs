@@ -14,6 +14,15 @@ use std::time::SystemTime;
 /// filtra por ella y el overlay colorea por clase, no por modelo.
 pub type Box = [f64; 6];
 
+/// How this observation can contribute to tracking. Smoke has diffuse
+/// boundaries, so two boxes on one plume can differ more than on an animal.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Vote {
+    Standard,
+    Smoke,
+    Provisional,
+}
+
 /// Ventana de confirmación: 3 de las últimas 5 inferencias.
 pub const CONFIRM_WINDOW: u64 = 5;
 pub const CONFIRM_HITS: usize = 3;
@@ -97,13 +106,24 @@ fn overlap(a: Box, b: Box) -> (f64, f64) {
     }
 }
 
-fn duplicate(a: Box, b: Box) -> bool {
+fn duplicate(a: Box, b: Box, smoke: bool) -> bool {
     if a[5] != b[5] {
         return false;
     }
     let (iou, inside) = overlap(a, b);
-    // A close pair of neighbours can overlap without one enclosing the other.
-    iou >= 0.80 || (iou >= 0.50 && inside >= 0.85)
+    if smoke {
+        return iou >= 0.40 || (iou >= 0.30 && inside >= 0.85);
+    }
+    if iou < 0.50 {
+        return false;
+    }
+    // A detector can return both a partial and a full box as a subject moves.
+    // Allow a little more edge drift only for a substantially smaller part.
+    // Similar-sized neighbours still need the stricter containment threshold.
+    let area = |b: Box| (b[2] - b[0]) * (b[3] - b[1]);
+    let (a, b) = (area(a), area(b));
+    let partial = a.min(b) <= 0.75 * a.max(b);
+    inside >= 0.85 || (partial && inside >= 0.82)
 }
 
 fn center(box_: Box) -> (f64, f64) {
@@ -170,14 +190,18 @@ impl EncounterTracker {
             captured_at: std::time::Instant::now(),
             received_at: SystemTime::now(),
         };
-        self.update_frame(seq, boxes, metadata, rgb, w, h, now)
+        self.update_frame(seq, boxes, &[], metadata, rgb, w, h, now)
     }
 
+    /// Votes share the original HUD indices. An empty slice means standard
+    /// detections. Provisional boxes can display an existing track but never
+    /// start, revive or extend one.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn update_frame(
+    pub fn update_frame(
         &mut self,
         seq: u64,
         boxes: &[Box],
+        votes: &[Vote],
         metadata: FrameMetadata,
         rgb: Arc<Vec<u8>>,
         w: u32,
@@ -187,6 +211,10 @@ impl EncounterTracker {
         if self.last_seq.is_some_and(|last| seq <= last) || !now.is_finite() {
             return (vec![], BTreeSet::new());
         }
+        if !votes.is_empty() && votes.len() != boxes.len() {
+            return (vec![], BTreeSet::new());
+        }
+        let vote = |i: usize| votes.get(i).copied().unwrap_or(Vote::Standard);
         self.last_seq = Some(seq);
         // A camera outage can have no intervening empty frames. Expire
         // tracks before association so a new subject cannot revive one.
@@ -212,11 +240,15 @@ impl EncounterTracker {
         self.closed.retain(|c| now - c.ts <= merge_s);
         let pos = metadata.pos;
         let mut used: Vec<u64> = Vec::new();
-        let mut matched: Vec<(usize, usize)> = Vec::new(); // (índice de caja, índice de track)
-                                                           // Preserve the caller's indices while making the best candidate win,
-                                                           // even when a weaker duplicate comes first from another model.
+        let mut matched: Vec<(usize, usize)> = Vec::new();
+        // Preserve the caller's indices. An eligible observation takes priority
+        // over a provisional duplicate, even if the models score differently.
         let mut order: Vec<_> = (0..boxes.len()).collect();
-        order.sort_by(|&a, &b| boxes[b][4].total_cmp(&boxes[a][4]));
+        order.sort_by(|&a, &b| {
+            (vote(a) == Vote::Provisional)
+                .cmp(&(vote(b) == Vote::Provisional))
+                .then_with(|| boxes[b][4].total_cmp(&boxes[a][4]))
+        });
         for bi in order {
             let box_ = boxes[bi];
             if !box_.iter().all(|v| v.is_finite())
@@ -228,8 +260,24 @@ impl EncounterTracker {
             {
                 continue;
             }
-            // Two models may emit the very same box for a single animal.
-            if matched.iter().any(|&(idx, _)| duplicate(boxes[idx], box_)) {
+            // The strongest eligible observation owns this region for this frame.
+            if matched.iter().any(|&(idx, _)| {
+                duplicate(
+                    boxes[idx],
+                    box_,
+                    vote(bi) == Vote::Smoke && vote(idx) == Vote::Smoke,
+                )
+            }) {
+                continue;
+            }
+            if vote(bi) == Vote::Provisional {
+                if let Some(ti) = self.associate(box_, &used) {
+                    let track = &self.tracks[ti];
+                    if track.confirmed && iou(box_, track.last_box) >= 0.3 {
+                        used.push(track.id);
+                        matched.push((bi, ti));
+                    }
+                }
                 continue;
             }
             let ti = match self.associate(box_, &used) {
@@ -299,6 +347,10 @@ impl EncounterTracker {
     }
 
     /// ¿Hay algún encuentro vivo? (solo diagnóstico/estado)
+    pub fn confirmed_tracks(&self) -> usize {
+        self.tracks.iter().filter(|track| track.confirmed).count()
+    }
+
     pub fn live_tracks(&self) -> usize {
         self.tracks.len()
     }
@@ -438,6 +490,85 @@ mod tests {
     }
 
     #[test]
+    fn provisional_smoke_cannot_confirm_steal_a_vote_or_keep_a_track_alive() {
+        let mut tracker = EncounterTracker::new();
+        let mut step = |seq: u64, now: f64, boxes: &[Box]| {
+            tracker.update_frame(
+                seq,
+                boxes,
+                &[Vote::Provisional, Vote::Smoke][..boxes.len()],
+                FrameMetadata {
+                    pos: Some((41., 2.)),
+                    height_m: None,
+                    captured_at: std::time::Instant::now(),
+                    received_at: SystemTime::now(),
+                },
+                Arc::new(vec![]),
+                320,
+                240,
+                now,
+            )
+        };
+        // A second model has a higher score but also a higher threshold.
+        let uncertain = box_(10., 10., 0.61, 40.);
+        let valid = box_(10., 10., 0.55, 40.);
+        for seq in 1..=4 {
+            let (events, indices) = step(seq, seq as f64 / 12., &[uncertain]);
+            assert!(events.is_empty() && indices.is_empty());
+        }
+        for seq in 5..=7 {
+            let (events, indices) = step(seq, seq as f64 / 12., &[uncertain, valid]);
+            if seq < 7 {
+                assert!(events.is_empty() && indices.is_empty());
+            } else {
+                assert_eq!(events.len(), 1);
+                assert_eq!(events[0].boxes, [valid]);
+                assert_eq!(indices, BTreeSet::from([1]));
+            }
+        }
+        assert_eq!(step(8, 1., &[uncertain]).1, BTreeSet::from([0]));
+        for seq in 9..=12 {
+            let (events, indices) = step(seq, seq as f64, &[uncertain]);
+            assert!(events.is_empty() && indices.is_empty());
+        }
+        assert_eq!(tracker.live_tracks(), 0);
+    }
+
+    #[test]
+    fn overlapping_smoke_votes_share_a_sighting_but_a_separate_plume_still_counts() {
+        let mut tracker = EncounterTracker::new();
+        let boxes = [
+            box_(0., 0., 0.81, 100.),
+            box_(35., 0., 0.89, 100.),
+            box_(169., 0., 0.75, 100.),
+        ];
+        for seq in 1..=3 {
+            let (events, indices) = tracker.update_frame(
+                seq,
+                &boxes,
+                &[Vote::Smoke; 3],
+                FrameMetadata {
+                    pos: None,
+                    height_m: None,
+                    captured_at: std::time::Instant::now(),
+                    received_at: SystemTime::now(),
+                },
+                Arc::new(vec![]),
+                320,
+                240,
+                seq as f64 / 12.,
+            );
+            if seq < 3 {
+                assert!(events.is_empty() && indices.is_empty());
+            } else {
+                assert_eq!(events.len(), 2);
+                assert_eq!(indices, BTreeSet::from([1, 2]));
+            }
+        }
+        assert_eq!(tracker.live_tracks(), 2);
+    }
+
+    #[test]
     fn nested_and_nearly_identical_boxes_keep_the_strongest_vote_and_original_index() {
         for duplicate in [[32., 1., 99., 100., 0.6, 0.], [2., 2., 102., 102., 0.6, 0.]] {
             let mut tracker = EncounterTracker::new();
@@ -460,10 +591,45 @@ mod tests {
     }
 
     #[test]
+    fn split_boxes_rejoining_the_whole_subject_do_not_confirm_a_second_sighting() {
+        // Rounded DirectML detections from the field clip. A single animal
+        // briefly splits in two, then the whole box returns alongside a part.
+        let whole = [8., 13., 712., 478., 0.81, 2.];
+        let mut tracker = EncounterTracker::new();
+        for seq in 1..=3 {
+            feed(&mut tracker, seq, &[whole], None, seq as f64 / 12.);
+        }
+        let frames = [
+            [
+                [309., 17., 719., 481., 0.51, 2.],
+                [11., 13., 708., 478., 0.43, 2.],
+            ],
+            [
+                [298., 12., 788., 475., 0.57, 2.],
+                [1., 15., 347., 420., 0.36, 2.],
+            ],
+            [
+                [285., 13., 722., 472., 0.56, 2.],
+                [0., 15., 345., 416., 0.34, 2.],
+            ],
+            [
+                [268., 13., 741., 473., 0.56, 2.],
+                [0., 11., 671., 461., 0.27, 2.],
+            ],
+        ];
+        for (seq, boxes) in (4..).zip(frames) {
+            let (events, indices) = feed(&mut tracker, seq, &boxes, None, seq as f64 / 12.);
+            assert!(events.is_empty());
+            assert_eq!(indices, BTreeSet::from([0]));
+        }
+        assert_eq!(tracker.confirmed_tracks(), 1);
+    }
+
+    #[test]
     fn overlapping_neighbors_and_different_classes_still_confirm_separately() {
         let mut tracker = EncounterTracker::new();
         let a = box_(0., 0., 0.9, 100.);
-        let b = box_(22., 0., 0.7, 100.);
+        let b = box_(17., 0., 0.7, 100.);
         let mut c = a;
         c[5] = 1.;
         for seq in 1..=3 {

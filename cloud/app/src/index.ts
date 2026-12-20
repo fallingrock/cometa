@@ -22,6 +22,8 @@ import {
   abortMultipart,
   completeMultipart,
   deleteFile,
+  deleteMission,
+  deleteMedia,
   getManifest,
   ingestLive,
   putFile,
@@ -85,7 +87,7 @@ async function route(request: Request, env: AppEnv): Promise<Response> {
     if (path === "/api/ingest/live" && method === "POST") return ingestLive(env, user, request);
     if (path === "/api/sync/manifest") {
       if (method === "GET") return getManifest(env, user);
-      if (method === "PUT" || method === "POST") return putManifest(env, user, request);
+      if (method === "PUT" || method === "POST") return putManifest(env, user, request, auth.device.id);
       return fail(405, "method_not_allowed");
     }
     if (path === "/api/sync/file") {
@@ -106,10 +108,16 @@ async function route(request: Request, env: AppEnv): Promise<Response> {
     if (user instanceof Response) return user;
     if (path === "/api/live" && method === "GET") return liveForUser(env, user);
     if (path === "/api/missions" && method === "GET") return missionsList(request, env, user, url);
+    if (path === "/api/media" && method === "DELETE") {
+      const id=url.searchParams.get("id") ?? "";
+      if (!id || request.headers.get("X-Cometa-Delete") !== id) return fail(400,"bad_id");
+      return deleteMedia(env,user,id);
+    }
     if (path === "/api/media" && method === "GET") return mediaCatalog(env, user);
     if (path.startsWith("/api/missions/")) {
-      if (method !== "GET") return fail(405, "method_not_allowed");
       const id = path.slice("/api/missions/".length);
+      if (method === "DELETE" && request.headers.get("X-Cometa-Delete") === id) return deleteMission(env,user,id);
+      if (method !== "GET") return fail(405, "method_not_allowed");
       if (id.includes("/") || !id) return fail(404, "not_found");
       return missionDetail(env, user, id);
     }

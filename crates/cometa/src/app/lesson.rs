@@ -9,10 +9,112 @@ use crate::{
 use cometa_core::demo_guide::{End, Guide, SearchArea, Task};
 use cometa_core::demo_sim::{Phase, View};
 
+// Only observes the simulated pose. There is deliberately no command output.
+struct Drill {
+    origin: [f64; 3],
+    stage: usize,
+    held: f64,
+    elapsed: f64,
+    misses: u32,
+    collision: bool,
+    offset: [f64; 3],
+}
+
+impl Drill {
+    fn new(pos: [f64; 3]) -> Self {
+        Self {
+            origin: pos,
+            stage: 0,
+            held: 0.,
+            elapsed: 0.,
+            misses: 0,
+            collision: false,
+            offset: [0.; 3],
+        }
+    }
+    fn observe(&mut self, pos: [f64; 3], collision: bool, dt: f64) {
+        if self.finished() || !dt.is_finite() || dt <= 0. {
+            return;
+        }
+        let dt = dt.min(0.1).min(60. - self.elapsed);
+        self.elapsed += dt;
+        let [e, n, up] = self.origin;
+        let dx = e - pos[0];
+        let dy = n - pos[1] + if self.stage == 1 { 4. } else { 0. };
+        let dz = up - pos[2];
+        self.offset = [dx, dy, dz];
+        if !collision && dx.hypot(dy) <= 1. && dz.abs() <= 0.75 {
+            self.held += dt;
+            if self.held >= 3. {
+                self.stage += 1;
+                self.held = 0.;
+                // The new instruction and its offset must change in the same frame.
+                self.offset[1] = n - pos[1] + if self.stage == 1 { 4. } else { 0. };
+            }
+        } else {
+            if self.held > 0. || (collision && !self.collision) {
+                self.misses += 1;
+            }
+            self.held = 0.;
+        }
+        self.collision = collision;
+    }
+    fn finished(&self) -> bool {
+        self.stage == 3 || self.elapsed >= 60.
+    }
+    fn progress(&self) -> f32 {
+        ((self.stage as f64 + self.held / 3.) / 3.).clamp(0., 1.) as f32
+    }
+    fn status(&self) -> String {
+        if self.finished() {
+            let score =
+                ([0u32, 30, 65, 100][self.stage]).saturating_sub(self.misses.saturating_mul(5));
+            return format!(
+                "{} · {score}/100 · {}/3 · {} {} · {:.1} s",
+                t("Práctica"),
+                self.stage,
+                t("Errores"),
+                self.misses,
+                self.elapsed
+            );
+        }
+        let [x, y, z] = self.offset;
+        let label = ["Mantén posición", "Avanza 4 m al norte", "Vuelve al inicio"][self.stage];
+        format!(
+            "{}/3 {} · E {x:+.1} N {y:+.1} ↑ {z:+.1} m · {:.1}/3 s · {:.0} s",
+            self.stage + 1,
+            t(label),
+            self.held,
+            60. - self.elapsed
+        )
+    }
+}
+
+#[test]
+fn manual_drill_scores_hold_travel_and_return_without_commands() {
+    let mut d = Drill::new([0.; 3]);
+    d.observe([0.; 3], false, 0.1);
+    d.observe([3.; 3], true, 0.1);
+    d.observe([3.; 3], true, 0.1);
+    assert_eq!(d.misses, 1);
+    for north in [0., 4., 0.] {
+        for _ in 0..30 {
+            d.observe([0., north, 0.], false, 0.1);
+        }
+    }
+    assert!(d.finished() && d.status().contains("95/100"));
+    let mut d = Drill::new([0.; 3]);
+    for _ in 0..601 {
+        d.observe([2.; 3], false, 0.1);
+    }
+    assert!(d.finished() && d.stage == 0);
+}
+
 #[derive(Default)]
 pub(super) struct Lesson {
     #[cfg(debug_assertions)]
     pub(super) still: bool,
+    drill: Option<Drill>,
     pending: Option<(Task, SearchArea)>,
     run: Option<Guide>,
     banner: bool,
@@ -44,7 +146,11 @@ impl Lesson {
             run.finish(reason);
         }
     }
-    pub(super) fn after_step(&mut self, sim: &Sim) {
+    pub(super) fn after_step(&mut self, sim: &Sim, manual_dt: f64) {
+        if let Some(drill) = self.drill.as_mut().filter(|_| manual_dt > 0.) {
+            let p = sim.pose();
+            drill.observe([p.e, p.n, p.up], sim.collided_recently(), manual_dt);
+        }
         if let Some(run) = &mut self.run {
             run.after_step(sim);
         }
@@ -189,6 +295,84 @@ impl CometaApp {
         }
     }
 
+    pub(crate) fn manual_practice(&mut self, ui: &mut Ui) -> bool {
+        let Some(d) = &mut self.demo else {
+            return false;
+        };
+        if let Some(drill) = &d.lesson.drill {
+            ui.label(egui::RichText::new(drill.status()).font(medium(FONT_BODY)));
+            ui.add(egui::ProgressBar::new(drill.progress()).desired_height(SPACE_2));
+            if widgets::pill_button(
+                ui,
+                if drill.finished() {
+                    "Cerrar"
+                } else {
+                    "Cancelar"
+                },
+                Kind::Ghost,
+                true,
+            )
+            .clicked()
+            {
+                d.lesson.drill = None;
+                return false;
+            }
+        }
+        ui.label(t(
+            "Mantén cada posición 3 s. Cada colisión o salida de la zona resta 5 puntos.",
+        ));
+        widgets::pill_button(
+            ui,
+            if d.lesson.drill.is_none() {
+                "Iniciar ejercicio"
+            } else {
+                "Repetir ejercicio"
+            },
+            widgets::Kind::Normal,
+            self.bench.is_none() && !d.sim.profile().is_whoop() && !self.dry,
+        )
+        .clicked()
+    }
+
+    pub(crate) fn start_manual_practice(&mut self) {
+        if let Some(d) = &mut self.demo {
+            let p = d.sim.pose();
+            d.lesson.drill = Some(Drill::new([p.e, p.n, p.up]));
+            self.menu_open = false;
+        }
+    }
+
+    pub(crate) fn manual_banner(&self, ui: &Ui, rect: Rect) -> bool {
+        let Some(drill) = self.demo.as_ref().and_then(|d| d.lesson.drill.as_ref()) else {
+            return false;
+        };
+        let p = ui.painter_at(rect);
+        let width = (rect.width() - 2. * SPACE_5).clamp(1., 560.);
+        let galley = p.layout(drill.status(), medium(FONT_SMALL), TXT, width);
+        let bounds =
+            Rect::from_center_size(Pos2::new(rect.center().x, rect.top() + 102.), galley.size());
+        let panel = bounds
+            .expand2(Vec2::new(SPACE_3, SPACE_2))
+            .with_max_y(bounds.bottom() + 14.);
+        p.rect_filled(panel, RADIUS, HUD_PANEL);
+        p.galley(bounds.min, galley, TXT);
+        let segment = (bounds.width() - 2. * SPACE_1) / 3.;
+        for i in 0..3 {
+            let at = bounds.left_bottom() + Vec2::new(i as f32 * (segment + SPACE_1), SPACE_1);
+            let rail = Rect::from_min_size(at, Vec2::new(segment.max(0.), 3.));
+            p.rect_filled(rail, RADIUS_SM, G4);
+            let part = (drill.progress() * 3. - i as f32).clamp(0., 1.);
+            if part > 0. {
+                p.rect_filled(
+                    rail.with_max_x(rail.left() + rail.width() * part),
+                    RADIUS_SM,
+                    if i < drill.stage { GRN } else { ICE },
+                );
+            }
+        }
+        true
+    }
+
     pub(crate) fn lesson_menu(&mut self, ui: &mut Ui) {
         let source = self.lesson_source();
         match self.autopilot.workspace(ui, source) {
@@ -221,6 +405,7 @@ impl CometaApp {
             return;
         }
         d.lesson.finish(End::Stopped);
+        d.lesson.drill = None;
         d.lesson.pending = Some((task, area));
         d.lesson.review = false;
         d.lesson.banner = false;

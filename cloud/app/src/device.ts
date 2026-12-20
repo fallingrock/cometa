@@ -201,5 +201,7 @@ export async function listDevices(request: Request, env: AppEnv): Promise<Respon
   )
     .bind(user.id)
     .all();
-  return json({ devices: rows.results ?? [] });
+  const manifest = await env.BUCKET.get("u/" + user.id + "/manifest.json");
+  const synced = (await manifest?.json<{synced?:Record<string,number>}>())?.synced ?? {};
+  return json({ devices: (rows.results ?? []).map(row => ({...row,last_sync:synced[String(row.id)] ?? null})) });
 }

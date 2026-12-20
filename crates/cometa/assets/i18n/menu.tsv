@@ -111,3 +111,42 @@ Sin telemetría de tierra: no se cambia la fuente	No ground telemetry: source no
 Tráfico cercano	Nearby traffic	Trafic proche	Verkehr in der Nähe	Трафик рядом	Trànsit proper	附近交通
 Nombre del pack (ej. Neo #1)	Pack name (e.g. Neo #1)	Nom du pack (ex. Neo #1)	Packname (z. B. Neo #1)	Название аккумулятора (напр. Neo #1)	Nom del pack (ex. Neo #1)	电池名称（例：Neo #1）
 CLAVE API	API KEY	CLÉ API	API-SCHLÜSSEL	API-КЛЮЧ	CLAU API	API 密钥
+Modo seguro	Safe mode	Mode sécurisé	Sicherer Modus	Безопасный режим	Mode segur	安全模式
+Incidencias	Incidents	Incidents	Vorfälle	События	Incidències	事件
+Actualización disponible	Update available	Mise à jour disponible	Update verfügbar	Есть обновление	Actualització disponible	可更新
+Reduce la zona o el zoom del relieve	Reduce terrain area or zoom	Réduisez la zone ou le zoom du relief	Gebiet oder Zoom verkleinern	Уменьшите область или масштаб	Redueix la zona o el zoom del relleu	缩小区域或降低地形缩放级别
+Disponible	Available	Disponible	Verfügbar	Доступно	Disponible	可用
+Enlace	Link	Liaison	Verbindung	Связь	Enllaç	连接
+Decodificados	Decoded	Décodées	Dekodiert	Декодировано	Descodificats	已解码
+Recuperando vídeo	Recovering video	Récupération vidéo	Video wird wiederhergestellt	Восстановление видео	Recuperant vídeo	正在恢复视频
+Bloquea el despegue. Un descenso activo continúa.	Takeoff blocked. An active descent continues.	Décollage bloqué. La descente en cours continue.	Start gesperrt. Ein laufender Sinkflug wird fortgesetzt.	Взлёт заблокирован. Снижение продолжается.	Bloqueja l’enlairament. Un descens actiu continua.	禁止起飞。正在进行的降落继续。
+Descartados por antigüedad (>500 ms)	Stale frames (>500 ms)	Images périmées (>500 ms)	Veraltete Bilder (>500 ms)	Устаревшие кадры (>500 ms)	Descartats per antiguitat (>500 ms)	过期帧 (>500 ms)
+Seguimientos confirmados	Confirmed tracks	Suivis confirmés	Bestätigte Spuren	Подтверждённые цели	Seguiments confirmats	已确认跟踪
+Misma imagen	Same image	Même image	Gleiches Bild	То же фото	Mateixa imatge	同一图像
+Ocasional	Occasional	Occasionnel	Gelegentlich	Иногда	Ocasional	低频
+Comprobar mando	Test controller	Tester la manette	Controller testen	Проверить геймпад	Comprovar el comandament	测试手柄
+Centra los sticks, recorre los extremos, pulsa los botones y suelta todo.	Centre both sticks, reach each limit, press all buttons and release.	Centrez les sticks, atteignez les butées, appuyez sur les boutons et relâchez.	Sticks zentrieren, jede Endlage erreichen, alle Tasten drücken und loslassen.	Установите стики по центру, доведите до упора, нажмите все кнопки и отпустите.	Centra els sticks, recorre els extrems, prem els botons i deixa-ho anar.	摇杆回中，移到各个极限，按下所有按钮并松开。
+Comprobación completada	Check complete	Test terminé	Test abgeschlossen	Проверка завершена	Comprovació completada	检查完成
+Datos para el proveedor	Data sent to provider	Données du fournisseur	Daten für den Anbieter	Данные для сервиса	Dades per al proveïdor	发送给服务商的数据
+Telemetría y posición aproximada	Telemetry and approximate position	Télémétrie et position approximative	Telemetrie und ungefähre Position	Телеметрия и примерное положение	Telemetria i posició aproximada	遥测和大致位置
+Último informe y avistamientos	Last report and sightings	Dernier rapport et observations	Letzter Bericht und Sichtungen	Последний отчёт и наблюдения	Últim informe i albiraments	最新报告和观测
+Historial del chat	Chat history	Historique de discussion	Chatverlauf	История чата	Historial del xat	聊天记录
+Diagnóstico de enlace	Link diagnostics	Diagnostic de liaison	Verbindungsdiagnose	Диагностика связи	Diagnòstic de l’enllaç	连接诊断
+Preparar mapa y relieve	Prepare map and terrain	Préparer carte et relief	Karte und Gelände vorbereiten	Подготовить карту и рельеф	Prepara mapa i relleu	准备地图和地形
+Grabaciones	Recordings	Enregistrements	Aufnahmen	Записи	Gravacions	录像
+Analiza hasta 12 imágenes por segundo	Analyses up to 12 frames per second	Analyse jusqu’à 12 images par seconde	Analysiert bis zu 12 Bilder pro Sekunde	До 12 кадров в секунду	Analitza fins a 12 imatges per segon	每秒最多分析12帧
+Mantén posición	Hold position	Gardez la position	Position halten	Удерживайте позицию	Mantén la posició	保持位置
+Avanza 4 m al norte	Go 4 m north	Allez 4 m au nord	4 m nach Norden	4 м на север	Avança 4 m al nord	向北4米
+Vuelve al inicio	Return to start	Revenez au départ	Zurück zum Start	Вернитесь в начало	Torna a l’inici	返回起点
+Iniciar ejercicio	Start exercise	Commencer	Übung starten	Начать упражнение	Inicia l’exercici	开始练习
+Repetir ejercicio	Repeat exercise	Recommencer	Übung wiederholen	Повторить упражнение	Repeteix l’exercici	重复练习
+Mantén cada posición 3 s. Cada colisión o salida de la zona resta 5 puntos.	Hold each position for 3 s. Each collision or zone exit costs 5 points.	Tenez chaque position 3 s. Chaque collision ou sortie de zone coûte 5 points.	Jede Position 3 s halten. Kollision oder Verlassen der Zone kostet 5 Punkte.	Держите позицию 3 с. Столкновение или выход из зоны снимает 5 баллов.	Mantén cada posició 3 s. Cada col·lisió o sortida de zona resta 5 punts.	每个位置保持3秒。发生意外或离开区域 −5 分。
+Modelo incompatible	Incompatible model	Modèle incompatible	Inkompatibles Modell	Несовместимая модель	Model incompatible	模型不兼容
+Probar vídeo	Test video	Tester la vidéo	Video testen	Проверить видео	Prova el vídeo	测试视频
+Vídeo de ejemplo · 30 fotogramas	Sample video · 30 frames	Vidéo exemple · 30 images	Beispielvideo · 30 Bilder	Пример видео · 30 кадров	Vídeo de mostra · 30 fotogrames	示例视频 · 30 帧
+Batería desconocida	Unknown battery level	Batterie inconnue	Akkustand unbekannt	Заряд неизвестен	Bateria desconeguda	电量未知
+Batería sin datos recientes	Battery reading out of date	Données de batterie périmées	Akkudaten veraltet	Данные батареи устарели	Bateria sense dades recents	电池数据过期
+proveedor externo	external provider	service externe	externer Anbieter	внешний сервис	proveïdor extern	外部服务商
+Sincronización cancelada	Sync cancelled	Synchronisation annulée	Synchronisierung abgebrochen	Синхронизация отменена	Sincronització cancel·lada	同步已取消
+Archivos en pausa. Pulsa Sincronizar ahora para reanudar. La cabina en vivo sigue activa.	File sync paused. Select Sync now to resume. The live cockpit is still active.	Fichiers en pause. Sélectionnez Synchroniser maintenant pour reprendre. Le cockpit en direct reste actif.	Dateisynchronisierung pausiert. Mit Jetzt synchronisieren fortsetzen. Das Live-Cockpit bleibt aktiv.	Синхронизация файлов приостановлена. Нажмите «Синхронизировать сейчас», чтобы продолжить. Передача из кабины продолжается.	Fitxers en pausa. Prem Sincronitza ara per reprendre. La cabina en directe continua activa.	文件同步已暂停。按“立即同步”以继续。实时驾驶舱仍处于启用状态。
+Reintento en ~ s	Retrying in ~ s	Nouvel essai dans ~ s	Neuer Versuch in ~ s	Повтор через ~ с	Reintent en ~ s	~ 秒后重试

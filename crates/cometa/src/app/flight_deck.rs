@@ -6,8 +6,17 @@ use crate::{
     i18n::t,
 };
 
+fn sample_age(seconds: Option<f64>) -> String {
+    match seconds.filter(|s| s.is_finite() && *s >= 0.) {
+        Some(s) if s >= 60. => format!("{:.0} min", (s / 60.).floor()),
+        Some(s) if s >= 1. => format!("{s:.1} s"),
+        Some(s) => format!("{:.0} ms", s * 1000.),
+        None => "—".into(),
+    }
+}
+
 impl CometaApp {
-    pub(super) fn at_start(&self) -> bool {
+    pub(crate) fn at_start(&self) -> bool {
         self.demo.is_none()
             && self.capture.is_none()
             && self.controller.idle_for_demo()
@@ -97,6 +106,20 @@ impl CometaApp {
             proportional(if compact { 16. } else { 18. }),
             MUT,
         );
+        let (brand, profile) = match self.settings.last_transport.as_str() {
+            "crsf" => ("betafpv", "ELRS"),
+            "msp" => ("betaflight", "Betaflight"),
+            "mavlink" => ("mavlink", "MAVLink"),
+            "wifi" => ("dji", "Neo Wi-Fi"),
+            "udp" => ("dji", "Neo UDP"),
+            "ble" => ("dji", "Neo BLE"),
+            _ => ("dji", ""),
+        };
+        let reconnect = match profile {
+            "" => t("Conectar dron").to_owned(),
+            "Neo BLE" | "Neo UDP" => format!("{} · {profile}", t("Conectar")),
+            _ => format!("{} · {profile}", t("Conexión")),
+        };
         let main = |dx| {
             Rect::from_center_size(
                 Pos2::new(x + dx, y(409.)),
@@ -106,16 +129,26 @@ impl CometaApp {
         if action(
             ui,
             main(-127.),
-            "bluetooth",
-            "Conectar dron",
+            if brand == "dji" && matches!(profile, "" | "Neo BLE") {
+                "bluetooth"
+            } else {
+                "link"
+            },
+            &reconnect,
             "",
             Light,
             17.,
         )
         .clicked()
         {
-            self.connect_brand = "dji".into();
-            self.connect(ConnectKind::Ble);
+            self.connect_brand = brand.into();
+            if matches!(profile, "" | "Neo BLE") {
+                self.connect(ConnectKind::Ble);
+            } else if profile == "Neo UDP" {
+                self.connect(ConnectKind::Udp);
+            } else {
+                self.show_tab(Tab::Connection);
+            }
         }
         if action(ui, main(127.), "link", "Otros enlaces", "", Button, 17.).clicked() {
             self.show_tab(Tab::Connection);
@@ -274,11 +307,7 @@ impl CometaApp {
             .snapshot
             .link_age_s
             .filter(|n| n.is_finite() && *n >= 0.);
-        let age_text = match age_s {
-            Some(v) if v >= 1. => format!("{v:.1} s"),
-            Some(v) => format!("{:.0} ms", v * 1000.),
-            None => "—".into(),
-        };
+        let age_text = sample_age(age_s);
         let tone = match age_s {
             Some(v) if v > 1. => RED,
             Some(_) => GRN,
@@ -303,8 +332,33 @@ impl CometaApp {
             mono_bold(crate::theme::FONT_TITLE),
             tone,
         );
-        ui.interact(age, ui.scope_id().with("telemetry_age"), Sense::hover())
-            .on_hover_text(t("Tiempo desde la última telemetría"));
+        let status = ui.interact(age, ui.scope_id().with("telemetry_age"), Sense::click());
+        let description = t("Tiempo desde la última telemetría");
+        status.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::Role::Button,
+                ui.is_enabled(),
+                format!("{description} · {}", sample_age(age_s)),
+            )
+        });
+        if status.hovered() || status.has_focus() {
+            p.rect_stroke(
+                age.shrink(4.),
+                RADIUS,
+                Stroke::new(
+                    if status.has_focus() { 2. } else { 1. },
+                    if status.has_focus() { ACCENT } else { LINE },
+                ),
+                egui::StrokeKind::Inside,
+            );
+        }
+        egui::Popup::menu(&status).show(|ui| {
+            ui.set_width(344.);
+            self.link_diagnostics(ui);
+        });
+        status
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(description);
         self.draw_battery(ui, battery);
         let update = matches!(
             self.updater.state(),
@@ -335,6 +389,111 @@ impl CometaApp {
         }
     }
 
+    pub(crate) fn link_diagnostics(&self, ui: &mut Ui) {
+        let s = &self.snapshot;
+        let age = sample_age;
+        ui.strong(format!(
+            "{} · {} · {}",
+            if s.method.is_empty() {
+                t("Sin conexión").to_string()
+            } else {
+                s.method.to_uppercase()
+            },
+            t(self.settings.input_source.label_es()),
+            t(if self.is_mavlink() || self.is_elrs() {
+                if s.motors_running() {
+                    "En vuelo"
+                } else {
+                    "En tierra"
+                }
+            } else if self.dry {
+                "SEGURO"
+            } else {
+                "ARMADO"
+            })
+        ));
+        let stale = self.demo.is_none() && s.batt.is_some() && s.stale_neo_battery();
+        let dropped = s.video_dropped.saturating_add(s.video_queue_drops);
+        let frame_age = self.last_frame_at.map(|at| at.elapsed().as_secs_f64());
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.y = SPACE_1;
+            for (label, value, warning) in [
+                (
+                    "Enlace",
+                    age(s.link_age_s),
+                    s.link_age_s.is_some_and(|v| v > 1.),
+                ),
+                ("OSD", age(s.osd_age_s), false),
+                ("Batería", age(s.battery_age_s), stale),
+                ("Vídeo", format!("{:.1} fps", self.fps), s.video_recovering),
+                ("Último fotograma", age(frame_age), false),
+                ("Decodificados", s.video_decoded.to_string(), false),
+                (
+                    "Errores",
+                    s.video_decode_errors.to_string(),
+                    s.video_decode_errors > 0,
+                ),
+                ("Descartados", dropped.to_string(), false),
+            ] {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new(t(label))
+                            .font(proportional(FONT_SMALL))
+                            .color(MUT),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(
+                            egui::RichText::new(value)
+                                .font(mono(FONT_SMALL))
+                                .color(if warning { AMB } else { TXT }),
+                        );
+                    });
+                });
+            }
+        });
+        if let Some(drops) = self.hevc_drops() {
+            ui.label(format!(
+                "HEVC · GPU {} · {} {} · {} {}",
+                drops.frames_gpu,
+                t("En espera de referencia"),
+                drops.waiting,
+                t("Sustituidos antes de mostrar"),
+                drops.replaced
+            ));
+        }
+        if crate::weather::neo_profile(self) && !s.motors_running() {
+            if let Some(why) = self.preflight_block() {
+                ui.colored_label(AMB, crate::i18n::text(why));
+            }
+        }
+        if let Some(worker) = self.video_worker() {
+            ui.label(if worker.stats.hw_mode.load(Ordering::Relaxed) == 1 {
+                "D3D11VA"
+            } else {
+                "CPU"
+            });
+        }
+        if s.video_recovering {
+            ui.colored_label(AMB, t("Recuperando vídeo"));
+        }
+        if self.is_elrs() {
+            ui.label(t(self.elrs_control_label()));
+        } else if self.is_mavlink() {
+            ui.label(t(
+                "Sin validación de banco. Quitar SEGURO no arma ni despega.",
+            ));
+        } else if self.dry {
+            ui.label(t("Bloquea el despegue. Un descenso activo continúa."));
+        }
+        if let Some(det) = &self.detection {
+            ui.label(format!(
+                "{} · {}",
+                t("Descartados por antigüedad (>500 ms)"),
+                det.late_frames()
+            ));
+        }
+    }
+
     pub(super) fn draw_battery(&self, ui: &mut Ui, r: Rect) {
         let age = self
             .snapshot
@@ -344,9 +503,13 @@ impl CometaApp {
             .or(self.snapshot.link_age_s);
         let lost =
             self.snapshot.stage == Stage::Live && age.is_some_and(|a| a.is_finite() && a > 4.);
-        let batt = self.snapshot.batt.filter(|_| !lost);
+        let stale = self.demo.is_none()
+            && self.snapshot.batt.is_some()
+            && self.snapshot.stale_neo_battery();
+        let batt = self.snapshot.batt.filter(|_| !lost && !stale);
         let soc = batt.map(|b| b.soc);
         let fg = match battery_state(soc) {
+            _ if stale => AMB,
             "ok" => GRN,
             "warn" | "crit" => RED,
             _ => DIM,
@@ -380,7 +543,11 @@ impl CometaApp {
             |b| format!("{:.2} V", b.voltage_mv as f64 / 1000.),
         );
         ui.interact(r, ui.scope_id().with("battery"), Sense::hover())
-            .on_hover_text(format!("{} · {value}", t("Batería")));
+            .on_hover_text(if stale {
+                t("Batería sin datos recientes").to_owned()
+            } else {
+                format!("{} · {value}", t("Batería"))
+            });
     }
     pub(super) fn draw_mode(&mut self, ui: &mut Ui, w: f32, h: f32) {
         let sport = self.snapshot.sport_mode;

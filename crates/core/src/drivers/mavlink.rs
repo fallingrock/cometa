@@ -446,6 +446,7 @@ impl MavlinkSession {
             allow_no_gps_flight: s.allow_no_gps_flight,
             input_source: s.input_source,
             ui_modal: false,
+            weather_hold: false,
             pending: Vec::new(),
             csv_request: None,
             capture_request: None,

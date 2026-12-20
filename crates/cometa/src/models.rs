@@ -20,11 +20,71 @@ use std::{collections::HashMap, sync::Arc, thread::JoinHandle};
 pub type Done = (Option<String>, &'static str);
 type Job = JoinHandle<Result<(Catalog, Vec<Installed>, Done), String>>;
 struct Trial {
+    video: bool,
+    frame: Arc<RgbFrame>,
     measurement: library::Measurement,
     thumbnail: egui::ColorImage,
     original: Vec2,
 }
-type TrialJob = JoinHandle<Result<Trial, String>>;
+const TRIAL_SAMPLES: usize = 30;
+
+#[derive(Default)]
+struct TrialProgress {
+    completed: std::sync::atomic::AtomicUsize,
+    cancelled: std::sync::atomic::AtomicBool,
+}
+
+impl TrialProgress {
+    fn report(&self, completed: usize) -> Result<(), String> {
+        use std::sync::atomic::Ordering::Relaxed;
+        if self.cancelled.load(Relaxed) {
+            return Err("Cancelar".into());
+        }
+        self.completed.store(completed, Relaxed);
+        Ok(())
+    }
+}
+
+struct TrialJob {
+    id: String,
+    progress: Arc<TrialProgress>,
+    handle: JoinHandle<Result<Trial, String>>,
+}
+
+impl TrialJob {
+    fn cancel(&self) {
+        self.progress
+            .cancelled
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    fn show(&self, ui: &mut Ui) {
+        use std::sync::atomic::Ordering::Relaxed;
+        let done = self.progress.completed.load(Relaxed);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+            ui.label(
+                RichText::new(format!("{} · {}", t("Midiendo rendimiento…"), self.id)).color(TXT),
+            );
+            ui.add(
+                egui::ProgressBar::new(done as f32 / TRIAL_SAMPLES as f32)
+                    .desired_width(150.)
+                    .text(format!("{done} / {TRIAL_SAMPLES}")),
+            );
+            if widgets::pill_button(
+                ui,
+                "Cancelar",
+                Kind::Normal,
+                !self.progress.cancelled.load(Relaxed),
+            )
+            .clicked()
+            {
+                self.cancel();
+            }
+        });
+    }
+}
+
 pub struct Library {
     pub catalog: Arc<Catalog>,
     installed: Vec<Installed>,
@@ -37,7 +97,8 @@ pub struct Library {
     transfer: Arc<Transfer>,
     /// Card waiting for the job, and whether it downloads or only verifies.
     pending: Option<(Weight, bool)>,
-    measuring: Option<(String, TrialJob)>,
+    reference: Option<(Arc<RgbFrame>, bool)>,
+    measuring: Option<TrialJob>,
     results: HashMap<String, Result<Trial, String>>,
     previews: HashMap<String, egui::TextureHandle>,
     chosen: HashMap<&'static str, Weight>,
@@ -124,6 +185,17 @@ fn installed_file(w: Weight) -> Option<String> {
 }
 
 impl Library {
+    #[cfg(test)]
+    pub(crate) fn use_empty_store(&mut self) {
+        // Layout tests must not depend on the weights supplied to the vision suite.
+        let dir = crate::app::isolated_home().join("empty-store");
+        self.catalog = Arc::new(Catalog {
+            models: detect::manifest::discover(&detect::manifest::builtin_manifest(), &dir),
+            warning: String::new(),
+        });
+        self.installed.clear();
+    }
+
     pub(crate) fn open_live_store(&mut self) {
         self.open = true;
         self.examples_open = false;
@@ -146,6 +218,7 @@ impl Library {
             transfer: Default::default(),
             pending: None,
             measuring: None,
+            reference: None,
             results: Default::default(),
             previews: Default::default(),
             chosen: Default::default(),
@@ -225,12 +298,22 @@ impl Library {
     fn spawn_trial(
         &mut self,
         model: Discovered,
+        video: bool,
         frame: impl FnOnce() -> Result<Arc<RgbFrame>, String> + Send + 'static,
     ) {
         if self.measuring.is_none() {
             let id = model.spec.id.clone();
-            let job = std::thread::spawn(move || trial(&model, frame()?.as_ref()));
-            self.measuring = Some((id, job));
+            let progress = Arc::new(TrialProgress::default());
+            let reporter = progress.clone();
+            let handle = std::thread::spawn(move || {
+                reporter.report(0)?;
+                trial(&model, frame()?, video, &reporter)
+            });
+            self.measuring = Some(TrialJob {
+                id,
+                progress,
+                handle,
+            });
         }
     }
 
@@ -241,12 +324,34 @@ impl Library {
         if self
             .measuring
             .as_ref()
-            .is_some_and(|(_, j)| j.is_finished())
+            .is_some_and(|job| job.handle.is_finished())
         {
-            let (id, job) = self.measuring.take()?;
+            let TrialJob {
+                id,
+                progress,
+                handle: job,
+            } = self.measuring.take()?;
+            if progress
+                .cancelled
+                .load(std::sync::atomic::Ordering::Relaxed)
+            {
+                let _ = job.join();
+                return None;
+            }
             self.previews.remove(&id);
-            self.results
-                .insert(id, job.join().unwrap_or_else(|_| Err("Error ONNX".into())));
+            let result = job.join().unwrap_or_else(|_| Err("Error ONNX".into()));
+            if let Ok(data) = &result {
+                if self
+                    .reference
+                    .as_ref()
+                    .is_none_or(|(f, video)| *video != data.video || !Arc::ptr_eq(f, &data.frame))
+                {
+                    self.results.clear();
+                    self.previews.clear();
+                    self.reference = Some((data.frame.clone(), data.video));
+                }
+            }
+            self.results.insert(id, result);
         }
         if !self.job.as_ref()?.is_finished() {
             return None;
@@ -261,6 +366,7 @@ impl Library {
             self.catalog = Arc::new(catalog);
             self.installed = installed;
             if done.1 == INTEGRITY_ERROR {
+                self.reference = None;
                 self.results.clear();
                 self.previews.clear();
             }
@@ -287,7 +393,7 @@ impl Library {
                         .filter(|m| m.is_available() && has_example(w.id))
                     {
                         let bytes = examples(w.id).2;
-                        self.spawn_trial(m.clone(), move || demo_frame(bytes));
+                        self.spawn_trial(m.clone(), false, move || demo_frame(bytes));
                     }
                 }
                 if !self.installed.iter().any(|i| i.weight == w) {
@@ -302,8 +408,9 @@ impl Library {
 impl Drop for Library {
     fn drop(&mut self) {
         self.transfer.cancel();
-        if let Some((_, job)) = self.measuring.take() {
-            let _ = job.join();
+        if let Some(job) = self.measuring.take() {
+            job.cancel();
+            let _ = job.handle.join();
         }
     }
 }
@@ -764,6 +871,26 @@ pub fn store(app: &mut CometaApp, ui: &mut Ui) {
             &m.spec.id == id && detail_matches(m, app.library.filter, &app.library.installed)
         })
     });
+    if let Some(job) = &app.library.measuring {
+        job.show(ui);
+    } else if app.library.reference.is_some() && !busy {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+            ui.label(
+                RichText::new(format!(
+                    "{} · {}",
+                    t("Resultados"),
+                    app.library.results.values().filter(|v| v.is_ok()).count()
+                ))
+                .color(MUT),
+            );
+            if widgets::pill_button(ui, "Limpiar", Kind::Ghost, true).clicked() {
+                app.library.reference = None;
+                app.library.results.clear();
+                app.library.previews.clear();
+            }
+        });
+    }
     // Keep cancellation visible when returning to the list or viewing a different model.
     if let Some((w, true)) = app.library.pending {
         if detail.is_none_or(|m| m.spec.id != w.id) {
@@ -865,7 +992,9 @@ pub fn store(app: &mut CometaApp, ui: &mut Ui) {
                 app.library.removing = None;
             }
         }
-        widgets::text_field(ui, &mut app.library.query, "Buscar modelo", search_w);
+        if widgets::search_field(ui, &mut app.library.query, "Buscar modelo", search_w) {
+            app.library.removing = None;
+        }
     });
     let query = crate::menu::fold(app.library.query.trim());
     let visible = models
@@ -951,7 +1080,17 @@ fn store_row(ui: &mut Ui, lib: &mut Library, model: &Discovered, size: Vec2, ena
     let problem = broken.is_some() || invalid(&model.available);
     let ready = model.is_available();
     let direct = source.filter(|_| count == 1 && !ready && !problem);
-    let state = if problem {
+    let outdated = ready && source.is_some_and(|w| w.update_available(spec));
+    let state = if matches!(model.available, Availability::Unsupported)
+        || lib
+            .results
+            .get(id)
+            .is_some_and(|r| r.as_ref().is_err_and(|e| e.contains("incompatible")))
+    {
+        t("Modelo incompatible").to_owned()
+    } else if outdated {
+        t("Actualización disponible").to_owned()
+    } else if problem {
         t("Integridad incorrecta").to_owned()
     } else if ready {
         t("Instalado").to_owned()
@@ -972,7 +1111,7 @@ fn store_row(ui: &mut Ui, lib: &mut Library, model: &Discovered, size: Vec2, ena
         "Ver opciones"
     };
     let compact = size.y < 55.;
-    let color = if problem {
+    let color = if problem || outdated {
         AMB
     } else if ready {
         GRN
@@ -1095,9 +1234,9 @@ fn local_card(app: &mut CometaApp, ui: &mut Ui, model: &Discovered, enabled: boo
                 .library
                 .measuring
                 .as_ref()
-                .is_some_and(|(id, _)| id == &spec.id)
+                .is_some_and(|job| job.id == spec.id)
             {
-                ui.label(t("Midiendo rendimiento…"));
+                ui.spinner();
             } else {
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().interact_size.y = CONTROL_H_SM;
@@ -1311,7 +1450,11 @@ fn card(app: &mut CometaApp, ui: &mut Ui, id: &'static str, model: &Discovered, 
                     .font(medium(FONT_SMALL))
                     .color(color),
             );
-            if let Some(cap) = app.library.capacity {
+            if let Some(cap) = app
+                .library
+                .capacity
+                .filter(|_| !app.library.results.get(id).is_some_and(Result::is_ok))
+            {
                 let advice = cap.advice(w);
                 let color = if advice.starts_with("Recomendado") {
                     GRN
@@ -1340,13 +1483,11 @@ fn card(app: &mut CometaApp, ui: &mut Ui, id: &'static str, model: &Discovered, 
                     ui.label(t("Comprobando…"));
                 });
             }
-            None if app.library.measuring.as_ref().is_some_and(|v| v.0 == id) => {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().interact_size.y = 18.0;
-                    ui.spinner();
-                    ui.label(t("Midiendo rendimiento…"));
-                });
-            }
+            None if app
+                .library
+                .measuring
+                .as_ref()
+                .is_some_and(|job| job.id == id) => {}
             None => {
                 ui.add_enabled_ui(enabled && !busy, |ui| {
                     ui.horizontal_wrapped(|ui| {
@@ -1439,8 +1580,12 @@ fn store_actions(
             library::activate(w).map(|()| (None, "Peso activado"))
         });
     }
-    if !repair && widgets::pill_button(ui, "Buscar actualización", Kind::Normal, enabled).clicked()
-    {
+    let update = if current && w.update_available(&model.spec) {
+        "Actualizar"
+    } else {
+        "Buscar actualización"
+    };
+    if !repair && widgets::pill_button(ui, update, Kind::Normal, enabled).clicked() {
         app.library.download(w, false);
         return;
     }
@@ -1484,6 +1629,27 @@ fn run_actions(
         widgets::pill_button(ui, "Fotograma", Kind::Normal, enabled && app.video_live).clicked();
     let test =
         example.is_some() && widgets::pill_button(ui, "Probar", Kind::Normal, enabled).clicked();
+    let video = model.spec.task == detect::Task::Detect
+        && widgets::pill_button(ui, "Probar vídeo", Kind::Normal, enabled).clicked();
+    if video {
+        let reference = app.library.reference.clone().filter(|(_, movie)| *movie);
+        app.library.spawn_trial(model.clone(), true, move || {
+            if let Some((frame, _)) = reference {
+                return Ok(frame);
+            }
+            let mut reader = benchmark_clip()?;
+            benchmark_frame(&mut reader, 13).map(Arc::new)
+        });
+        return;
+    }
+    if let Some((frame, false)) = &app.library.reference {
+        if widgets::pill_button(ui, "Misma imagen", Kind::Normal, enabled).clicked() {
+            let frame = frame.clone();
+            app.library
+                .spawn_trial(model.clone(), false, move || Ok(frame));
+            return;
+        }
+    }
     if !(still || live || test) {
         return;
     }
@@ -1499,11 +1665,12 @@ fn run_actions(
         None
     };
     let last = app.last_rgb.clone();
-    app.library.spawn_trial(model.clone(), move || match file {
-        Some(path) => Ok(Arc::new(open_image(&path)?)),
-        None if live => last.ok_or_else(|| "Sin señal".to_owned()),
-        None => demo_frame(example.expect("test button has a sample")),
-    });
+    app.library
+        .spawn_trial(model.clone(), false, move || match file {
+            Some(path) => Ok(Arc::new(open_image(&path)?)),
+            None if live => last.ok_or_else(|| "Sin señal".to_owned()),
+            None => demo_frame(example.expect("test button has a sample")),
+        });
 }
 
 #[test]
@@ -1679,8 +1846,67 @@ fn nested_details_button_toggles_only_its_own_model_card() {
     }
 }
 
-fn trial(model: &Discovered, frame: &cometa_core::video::RgbFrame) -> Result<Trial, String> {
-    let mut measurement = library::measure(model, frame)?;
+#[test]
+fn cancelled_trial_keeps_the_last_completed_sample() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let progress = TrialProgress::default();
+    progress.report(4).unwrap();
+    progress.cancelled.store(true, Relaxed);
+    assert!(progress.report(5).is_err());
+    assert_eq!(progress.completed.load(Relaxed), 4);
+}
+
+#[cfg(test)]
+pub(crate) fn verify_video_trial(model: &Discovered) {
+    let frame = benchmark_frame(&mut benchmark_clip().unwrap(), 13).unwrap();
+    let data = trial(model, Arc::new(frame), true, &TrialProgress::default())
+        .unwrap()
+        .measurement;
+    assert_eq!(data.samples, 30);
+    assert!(data.p95_ms >= data.ms && data.ms > 0.);
+    assert!(!data.boxes.is_empty());
+    println!(
+        "video trial: {} samples={} p50={:.1} p95={:.1} missed={}",
+        data.provider, data.samples, data.ms, data.p95_ms, data.over_deadline
+    );
+}
+
+fn benchmark_clip() -> Result<cometa_core::mp4_reader::VideoReader, String> {
+    let path = crate::field::file().map_err(|e| e.to_string())?;
+    cometa_core::mp4_reader::VideoReader::open(std::path::Path::new(&path))
+}
+
+fn benchmark_frame(
+    reader: &mut cometa_core::mp4_reader::VideoReader,
+    second: usize,
+) -> Result<RgbFrame, String> {
+    let f = reader.frame_at(second as f64 + 0.5)?;
+    Ok(RgbFrame {
+        rgb: f.rgb,
+        width: f.width,
+        height: f.height,
+    })
+}
+
+fn trial(
+    model: &Discovered,
+    frame: Arc<RgbFrame>,
+    video: bool,
+    progress: &TrialProgress,
+) -> Result<Trial, String> {
+    let mut reader = video.then(benchmark_clip).transpose()?;
+    let mut measurement = library::measure_with_progress(
+        model,
+        &frame,
+        TRIAL_SAMPLES,
+        |i| {
+            let Some(reader) = reader.as_mut() else {
+                return Ok(None);
+            };
+            benchmark_frame(reader, if i < 13 { i } else { i + 1 }).map(Some)
+        },
+        |done| progress.report(done),
+    )?;
     // COCO contains 80 labels. Use the same filter as the live view.
     if model.spec.output_format.ends_with("coco80") {
         let map = library::class_map(&model.spec, DetectMode::Surveillance, &mut Vec::new());
@@ -1707,9 +1933,11 @@ fn trial(model: &Discovered, frame: &cometa_core::video::RgbFrame) -> Result<Tri
     let size = [small.width() as usize, small.height() as usize];
     let thumbnail = egui::ColorImage::from_rgb(size, &small);
     Ok(Trial {
+        video,
         measurement,
         thumbnail,
         original: Vec2::new(frame.width as f32, frame.height as f32),
+        frame,
     })
 }
 
@@ -1725,14 +1953,79 @@ fn result(ui: &mut Ui, store: &mut Library, model: &Discovered) {
             return;
         }
     };
+    if trial.video {
+        ui.label(t("Vídeo de ejemplo · 30 fotogramas"));
+    }
+    let mut rows: Vec<_> = store
+        .results
+        .iter()
+        .filter_map(|(name, data)| Some((name, &data.as_ref().ok()?.measurement)))
+        .collect();
+    rows.sort_by(|a, b| a.1.p95_ms.total_cmp(&b.1.p95_ms).then_with(|| a.0.cmp(b.0)));
+    let slowest = rows.last().map_or(1., |(_, row)| row.p95_ms.max(1.));
+    for (name, data) in rows {
+        let profile = if !data.predictions.is_empty() || data.p95_ms >= 500. {
+            "Foto"
+        } else if data.p95_ms <= 1000. / 12. {
+            "En directo"
+        } else {
+            "Ocasional"
+        };
+        let fps = 1000. / data.ms.max(0.001);
+        let missed = data.over_deadline;
+        let provider = if cfg!(windows) && data.provider == "CPU" {
+            "DirectML → CPU"
+        } else {
+            &data.provider
+        };
+        let title = store
+            .catalog
+            .by_id(name)
+            .map_or(name.as_str(), |m| t(&m.spec.display_name));
+        let ink = if name == id { ICE } else { MUT };
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.y = SPACE_1;
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().interact_size.y = 22.;
+                ui.label(RichText::new(title).font(head(FONT_BODY)).color(TXT))
+                    .on_hover_text(name);
+                ui.label(RichText::new(provider).font(medium(FONT_SMALL)).color(MUT));
+                ui.label(
+                    RichText::new(t(profile))
+                        .font(medium(FONT_SMALL))
+                        .color(ink),
+                );
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().interact_size.y = 20.;
+                ui.label(
+                    RichText::new(format!("p95 {:.1} ms", data.p95_ms))
+                        .font(mono_bold(FONT_SMALL))
+                        .color(TXT),
+                );
+                for metric in [format!("p50 {:.1} ms", data.ms), format!("≈ {fps:.1} fps")] {
+                    ui.label(RichText::new(metric).font(mono(FONT_SMALL)).color(MUT));
+                }
+                ui.label(
+                    RichText::new(format!(">500 ms  {missed}/{}", data.samples))
+                        .font(mono(FONT_SMALL))
+                        .color(if missed > 0 { AMB } else { MUT }),
+                );
+            });
+            let (rail, _) = ui.allocate_exact_size(
+                Vec2::new(ui.available_width(), SPACE_1),
+                egui::Sense::hover(),
+            );
+            ui.painter().rect_filled(rail, RADIUS_SM, G4);
+            let fraction = (data.p95_ms / slowest).clamp(0., 1.) as f32;
+            ui.painter().rect_filled(
+                rail.with_max_x(rail.left() + fraction * rail.width()),
+                RADIUS_SM,
+                ink,
+            );
+        });
+    }
     let m = &trial.measurement;
-    let timing = format!(
-        "{}  ·  {:.1} ms  ·  {}",
-        m.provider,
-        m.ms,
-        t("mediana de 3 pruebas")
-    );
-    ui.label(RichText::new(timing).font(mono(FONT_CAPTION)).color(GRN));
     let tex = store.previews.entry(id.clone()).or_insert_with(|| {
         ui.ctx().load_texture(
             "model-result",

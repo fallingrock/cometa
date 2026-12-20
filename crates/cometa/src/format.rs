@@ -696,36 +696,20 @@ pub fn preflight_block_with_options(
     allow_no_gps: bool,
     settings: &Settings,
 ) -> Option<String> {
-    if snap.dry {
-        return Some("SEGURO activo: quítalo para despegar".into());
-    }
-    if snap.landing_active {
-        return Some("Despegue bloqueado: aterrizaje en curso".into());
-    }
-    if snap.awaiting_neutral {
-        return Some("Centra sticks y suelta botones (0,25 s de neutro)".into());
-    }
-    if !snap.control_ready() {
-        return Some("Falta enlace Wi-Fi del dron o telemetría reciente".into());
+    use cometa_core::session::PreflightHold;
+    if let Some(hold) = snap.preflight_hold(settings.batt_land_soc) {
+        return Some(match hold {
+            PreflightHold::Neutral => "Centra sticks y suelta botones (0,25 s de neutro)".into(),
+            PreflightHold::Link => "Falta enlace Wi-Fi del dron o telemetría reciente".into(),
+            PreflightHold::LowBattery(level, _) => {
+                format!("Batería {level}% demasiado baja para despegar")
+            }
+            _ => hold.message(),
+        });
     }
     let osd = snap.osd.as_ref()?;
     let need = settings.gps_takeoff_min;
     let stable_s = settings.gps_stable_s.ceil() as u32;
-    let Some(b) = &snap.batt else {
-        return Some("Batería desconocida".into());
-    };
-    if b.soc <= settings.batt_land_soc {
-        return Some(format!("Batería {}% demasiado baja para despegar", b.soc));
-    }
-    if snap.video_recovering {
-        return Some("Recuperando vídeo · Espera una imagen estable".into());
-    }
-    // Los bloqueos obligatorios tienen prioridad sobre la confirmación de GPS.
-    if let Some(h) = &snap.link_health {
-        if h.quality == cometa_core::link_health::LinkQuality::Poor {
-            return Some("Enlace degradado: espera a que se estabilice".into());
-        }
-    }
     if !snap.pad_connected && !manual_keyboard(snap) {
         return Some("Sin mando · Conecta un mando y compruébalo en F5".into());
     }
