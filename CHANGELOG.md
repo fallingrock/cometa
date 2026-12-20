@@ -1,24 +1,32 @@
 # Changelog
 
-Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión candidata 1.13.0.
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión candidata 1.13.1.
 
-## [1.13.0] — 2026-12-20
+## [1.13.1] — 2026-12-20
 
 ### Grafito 2
 
-[Windows x64 installer](https://github.com/josete734/cometa/releases/download/v1.13.0/Cometa-Setup-x64.exe) · [Windows portable ZIP](https://github.com/josete734/cometa/releases/download/v1.13.0/Cometa-Windows-x64.zip) · [Mac · Apple Silicon](https://github.com/josete734/cometa/releases/download/v1.13.0/Cometa-macOS-arm64.zip)
+[Windows x64 installer](https://github.com/josete734/cometa/releases/download/v1.13.1/Cometa-Setup-x64.exe) · [Windows portable ZIP](https://github.com/josete734/cometa/releases/download/v1.13.1/Cometa-Windows-x64.zip) · [Mac · Apple Silicon](https://github.com/josete734/cometa/releases/download/v1.13.1/Cometa-macOS-arm64.zip)
 
+- **Offline maps.** If the Protomaps index is unreachable, Cometa checks a recent daily archive directly. It validates the format and size before offering a regional download.
 - **Flight.** The viewer reserves separate space for notices, battery, weather and flight data. Return to home shows why it is unavailable before the pilot tries it.
 - **Model store.** Filter by task and compare examples and file sizes before choosing what to install.
 - **Missions.** The practice map uses the full workspace while editing. Arrows mark the direction of each sweep.
 
 ### Grafito 2 en español
 
-**Windows 10/11 x64** · [Descargar instalador](https://github.com/josete734/cometa/releases/download/v1.13.0/Cometa-Setup-x64.exe) · [ZIP portátil](https://github.com/josete734/cometa/releases/download/v1.13.0/Cometa-Windows-x64.zip) · **Mac con Apple Silicon** · [Descargar Cometa](https://github.com/josete734/cometa/releases/download/v1.13.0/Cometa-macOS-arm64.zip)
+**Windows 10/11 x64** · [Descargar instalador](https://github.com/josete734/cometa/releases/download/v1.13.1/Cometa-Setup-x64.exe) · [ZIP portátil](https://github.com/josete734/cometa/releases/download/v1.13.1/Cometa-Windows-x64.zip) · **Mac con Apple Silicon** · [Descargar Cometa](https://github.com/josete734/cometa/releases/download/v1.13.1/Cometa-macOS-arm64.zip)
 
+- **Mapas sin conexión.** Si el índice de Protomaps no responde, Cometa consulta directamente un archivo diario reciente. Antes de ofrecer la descarga regional comprueba el formato y el tamaño.
 - **Vuelo.** El visor separa avisos, batería, tiempo y telemetría. El botón de retorno indica por qué está bloqueado.
 - **Tienda de modelos.** Filtra por tarea y compara ejemplos y tamaños antes de elegir qué instalar.
 - **Misiones.** La zona de práctica se amplía al editarla. Las flechas muestran el sentido de cada barrido.
+
+## [1.13.0] — 2026-12-20
+
+Internal Grafito 2 candidate. The flight, model store and mission changes are included in 1.13.1.
+
+Candidata interna de Grafito 2. La 1.13.1 incluye los cambios de vuelo, tienda y misiones.
 
 ## [1.12.0] — 2026-12-20
 
