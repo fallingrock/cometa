@@ -15,6 +15,7 @@ use std::time::Duration;
 pub const WORLD: f64 = 2. * std::f64::consts::PI * super::R;
 pub const ATTRIBUTION: &str = "© OpenStreetMap contributors · Protomaps";
 const INDEX: &str = "https://build-metadata.protomaps.dev/builds.json";
+const PLANET_SIZE: std::ops::Range<u64> = 16_384..1_000_000_000_000;
 const INVALID: &str = "El servidor no devolvió un mapa válido";
 const LARGE: &str = "Zona demasiado grande. Acerca el mapa o reduce el detalle.";
 const MAX_TILES: usize = 75_000;
@@ -253,9 +254,7 @@ struct Build {
 impl Build {
     fn date(&self) -> Option<&str> {
         self.key.strip_suffix(".pmtiles").filter(|d| {
-            date_ok(d)
-                && self.version.starts_with("4.")
-                && (16_384..1_000_000_000_000).contains(&self.size)
+            date_ok(d) && self.version.starts_with("4.") && PLANET_SIZE.contains(&self.size)
         })
     }
 }
@@ -301,10 +300,51 @@ struct Archive {
     date: String,
     size: u64,
 }
+fn archive_url(date: &str) -> String {
+    format!("https://build.protomaps.com/{date}.pmtiles")
+}
+fn probe_size(content_range: &str) -> Result<u64> {
+    content_range
+        .strip_prefix("bytes 0-16383/")
+        .filter(|s| s.bytes().all(|c| c.is_ascii_digit()))
+        .and_then(|n| n.parse().ok())
+        .filter(|n| PLANET_SIZE.contains(n))
+        .ok_or_else(|| INVALID.into())
+}
+fn check_basemap(metadata: &[u8]) -> Result<()> {
+    #[derive(Deserialize)]
+    struct Metadata {
+        name: String,
+        version: String,
+    }
+    let m: Metadata = serde_json::from_slice(metadata).map_err(|_| INVALID)?;
+    if m.name != "Protomaps Basemap" || !m.version.starts_with("4.") {
+        return Err(INVALID.into());
+    }
+    Ok(())
+}
 impl Archive {
-    async fn latest() -> Result<Self> {
+    async fn latest() -> Result<(Self, Vec<u8>)> {
         let client = transfer::client()?;
-        let response = client.get(INDEX).send().await.map_err(|_| NETWORK)?;
+        match Self::indexed(client.clone()).await {
+            Ok(archive) => {
+                let bytes = archive.read(Range { off: 0, len: 16384 }).await?;
+                Ok((archive, bytes))
+            }
+            Err(e) if e == NETWORK => Self::daily(client).await,
+            Err(e) => Err(e),
+        }
+    }
+    async fn indexed(client: reqwest::Client) -> Result<Self> {
+        let response = client
+            .get(INDEX)
+            .timeout(Duration::from_secs(6))
+            .send()
+            .await
+            .map_err(|_| NETWORK)?;
+        if response.status().is_server_error() {
+            return Err(NETWORK.into());
+        }
         let data = transfer::limited(response, 2_000_000).await?;
         let builds: Vec<Build> = serde_json::from_slice(&data).map_err(|_| INVALID)?;
         let (date, size) = builds
@@ -318,8 +358,59 @@ impl Archive {
             size,
         })
     }
+    // The metadata host can be offline while the daily archives are reachable.
+    // Probe only the initial directory, never a full planet. Today's build may
+    // still be in progress. Only a missing file warrants trying an older date.
+    async fn daily(client: reqwest::Client) -> Result<(Self, Vec<u8>)> {
+        let today = chrono::Utc::now().date_naive();
+        for days in 0..3 {
+            let date = (today - chrono::Days::new(days))
+                .format("%Y%m%d")
+                .to_string();
+            let response = client
+                .get(archive_url(&date))
+                .header("Range", "bytes=0-16383")
+                .header("Accept-Encoding", "identity")
+                .send()
+                .await
+                .map_err(|_| NETWORK)?;
+            match response.status().as_u16() {
+                404 => continue,
+                206 => (),
+                200 => return Err(INVALID.into()),
+                status => return Err(format!("HTTP {status}")),
+            }
+            let size = probe_size(
+                response
+                    .headers()
+                    .get("content-range")
+                    .and_then(|v| v.to_str().ok())
+                    .ok_or(INVALID)?,
+            )?;
+            let bytes = transfer::limited(response, 16_384).await?;
+            if bytes.len() != 16_384 {
+                return Err(INVALID.into());
+            }
+            // Validate the same basemap major version as the index would.
+            let h = Header::try_from_bytes(bytes[..127].to_vec().into()).map_err(|_| INVALID)?;
+            if h.internal_compression() != Compression::Gzip || h.metadata_length() > 64_000 {
+                return Err(INVALID.into());
+            }
+            let range = Range::checked(
+                h.metadata_offset(),
+                h.metadata_length(),
+                0,
+                h.metadata_length(),
+                size,
+            )?;
+            let archive = Self { client, date, size };
+            check_basemap(&inflate(&archive.read(range).await?)?)?;
+            return Ok((archive, bytes));
+        }
+        Err(NETWORK.into())
+    }
     async fn read(&self, r: Range) -> Result<Vec<u8>> {
-        let url = format!("https://build.protomaps.com/{}.pmtiles", self.date);
+        let url = archive_url(&self.date);
         let last = r.end() - 1;
         let expected = format!("bytes {}-{last}/{}", r.off, self.size);
         for attempt in 0..=2 {
@@ -408,8 +499,7 @@ impl Plan {
         let ids = selection.ids()?;
         progress
             .run(async {
-                let archive = Archive::latest().await?;
-                let bytes = archive.read(Range { off: 0, len: 16384 }).await?;
+                let (archive, bytes) = Archive::latest().await?;
                 let h =
                     Header::try_from_bytes(bytes[..127].to_vec().into()).map_err(|_| INVALID)?;
                 if h.tile_type != TileType::Mvt
@@ -592,6 +682,35 @@ impl Plan {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn daily_archive_requires_an_exact_bounded_range() {
+        assert_eq!(
+            probe_size("bytes 0-16383/140476832858").unwrap(),
+            140476832858
+        );
+        for v in [
+            "bytes 1-16384/30000",
+            "bytes 0-127/30000",
+            "bytes 0-16383/*",
+            "bytes 0-16383/+20000",
+            "bytes 0-16383/16383",
+            "bytes 0-16383/1000000000000",
+        ] {
+            assert!(probe_size(v).is_err(), "{v}");
+        }
+    }
+    #[test]
+    fn daily_archive_checks_the_basemap_version_without_an_index() {
+        assert!(check_basemap(br#"{"name":"Protomaps Basemap","version":"4.15.2"}"#).is_ok());
+        for invalid in [
+            r#"{"name":"Other","version":"4.15.2"}"#,
+            r#"{"name":"Protomaps Basemap","version":"5.0.0"}"#,
+            r#"{"name":"Protomaps Basemap"}"#,
+            "not json",
+        ] {
+            assert!(check_basemap(invalid.as_bytes()).is_err());
+        }
+    }
     #[test]
     fn spain_pack_from_another_platform_recovers_exact_local_bounds() {
         let local = Selection::country(10);
