@@ -10,7 +10,7 @@
 
 [**Windows x64**](https://github.com/josete734/cometa/releases/download/v1.12.0/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v1.12.0/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/manual/) · [Simulator](#try-it-without-a-drone) · [Compatibility](#drone-compatibility)
 
-[What’s new in 1.12.0](CHANGELOG.md#1111--2026-12-19) · [Explore the flight deck](https://josete734.github.io/cometa/#flight-deck)
+[What’s new in 1.12.0](CHANGELOG.md#1120--2026-12-20) · [Explore the flight deck](https://josete734.github.io/cometa/#flight-deck)
 
 </div>
 
@@ -22,7 +22,11 @@ Fly through the oak grove in the simulator, [inspect a sample flight at 03:14](#
 
 ### New in 1.12.0
 
-**RF-DETR Medium runs on DirectML.** The Model store re-exports RF-DETR Medium with `rfdetr` 1.13.2 (opset 17, same classes and `[1,300,6]` output): on a Legion Go (Radeon 780M) it goes from failing DirectML and falling back to CPU (~1.7 fps on two threads) to ~6.9 fps on DirectML (~145 ms per 640×640 image), with the same detections. MegaDetector V6 MIT is unchanged; the new conversion comes from `models-2026.12.2`. [1.12.0 notes](CHANGELOG.md#1111--2026-12-19) · [Export recipe](docs/model-exports.md) (Spanish).
+**Smoke alerts.** A question mark flags unconfirmed smoke. A plus sign marks a persistent track. Overlapping boxes on the same plume share a vote. On the included video, three model runs on a Legion Go produced no false smoke alerts after tuning. This test does not measure accuracy in flight. [Vision test and limitations](docs/vision.md#ensayo-local-con-el-vídeo-incluido) (Spanish).
+
+### New in 1.11.1
+
+**RF-DETR Medium runs on DirectML.** The Model store re-exports RF-DETR Medium with `rfdetr` 1.13.2 (opset 17, same classes and `[1,300,6]` output): on a Legion Go (Radeon 780M) it goes from failing DirectML and falling back to CPU (~1.7 fps on two threads) to ~6.9 fps on DirectML (~145 ms per 640×640 image), with the same detections. MegaDetector V6 MIT is unchanged; the new conversion comes from `models-2026.12.2`. [1.11.1 notes](CHANGELOG.md#1111--2026-12-19) · [Export recipe](docs/model-exports.md) (Spanish).
 
 ### New in 1.3
 

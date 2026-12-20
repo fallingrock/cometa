@@ -10,7 +10,7 @@
 
 [**Baixa’l per a Windows**](https://github.com/josete734/cometa/releases/download/v1.12.0/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v1.12.0/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/es/manual/) · [Demo](#prova-el-cometa-sense-dron) · [Compatibilitat](#compatibilitat-dels-drons)
 
-[Novetats de la 1.12.0](CHANGELOG.md#1111--2026-12-19) · [Explora la cabina en castellà](https://josete734.github.io/cometa/es/#flight-deck)
+[Novetats de la 1.12.0](CHANGELOG.md#1120--2026-12-20) · [Explora la cabina en castellà](https://josete734.github.io/cometa/es/#flight-deck)
 
 </div>
 
@@ -22,7 +22,11 @@ Recorre l’alzinar amb el simulador, [revisa el vol d’exemple al minut 03:14]
 
 ### Novetats de la 1.12.0
 
-**RF-DETR Medium corre en DirectML.** La botiga reexporta RF-DETR Medium amb `rfdetr` 1.13.2 (opset 17, mateixes classes i sortida `[1,300,6]`): a la Legion Go (Radeon 780M) passa de fallar DirectML i caure a CPU (~1,7 fps amb 2 fils) a ~6,9 fps amb DirectML (~145 ms per imatge a 640²), amb les mateixes deteccions. MegaDetector V6 MIT no canvia; la conversió nova arriba des de `models-2026.12.2`. [Notes de la 1.12.0](CHANGELOG.md#1111--2026-12-19) · [Recepta d'exportació](docs/model-exports.md).
+**Avisos de fum.** Un interrogant indica fum sense confirmar i el signe més identifica una pista persistent. Els requadres superposats sobre una mateixa columna comparteixen vot. Després de l’ajust, els tres models provats a la Legion Go van completar el vídeo inclòs sense avisos falsos de fum. La prova no mesura la precisió en vol. [Assaig i limitacions](docs/vision.md#ensayo-local-con-el-vídeo-incluido) (castellà).
+
+### Novetats de la 1.11.1
+
+**RF-DETR Medium corre en DirectML.** La botiga reexporta RF-DETR Medium amb `rfdetr` 1.13.2 (opset 17, mateixes classes i sortida `[1,300,6]`): a la Legion Go (Radeon 780M) passa de fallar DirectML i caure a CPU (~1,7 fps amb 2 fils) a ~6,9 fps amb DirectML (~145 ms per imatge a 640²), amb les mateixes deteccions. MegaDetector V6 MIT no canvia; la conversió nova arriba des de `models-2026.12.2`. [Notes de la 1.11.1](CHANGELOG.md#1111--2026-12-19) · [Recepta d'exportació](docs/model-exports.md).
 
 ### Novetats de la 1.3
 

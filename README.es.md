@@ -10,7 +10,7 @@
 
 [**Descargar para Windows**](https://github.com/josete734/cometa/releases/download/v1.12.0/Cometa-Setup-x64.exe) · [**Mac · Apple Silicon**](https://github.com/josete734/cometa/releases/download/v1.12.0/Cometa-macOS-arm64.zip) · [Manual](https://josete734.github.io/cometa/es/manual/) · [Demo](#prueba-cometa-sin-dron) · [Compatibilidad](#compatibilidad-de-drones)
 
-[Novedades de la 1.12.0](CHANGELOG.md#1111--2026-12-19) · [Explorar la cabina](https://josete734.github.io/cometa/es/#flight-deck)
+[Novedades de la 1.12.0](CHANGELOG.md#1120--2026-12-20) · [Explorar la cabina](https://josete734.github.io/cometa/es/#flight-deck)
 
 </div>
 
@@ -22,7 +22,11 @@ Recorre el encinar en el simulador, [revisa el vuelo de ejemplo en el minuto 03:
 
 ### Novedades de la 1.12.0
 
-**RF-DETR Medium corre en DirectML.** La tienda reexporta RF-DETR Medium con `rfdetr` 1.13.2 (opset 17, mismas clases y salida `[1,300,6]`): en la Legion Go (Radeon 780M) pasa de fallar DirectML y caer a CPU (~1,7 fps con 2 hilos) a ~6,9 fps con DirectML (~145 ms por imagen a 640²), con las mismas detecciones. MegaDetector V6 MIT no cambia; la conversión nueva llega desde `models-2026.12.2`. [Notas de la 1.12.0](CHANGELOG.md#1111--2026-12-19) · [Receta de exportación](docs/model-exports.md).
+**Avisos de humo.** Una interrogación indica humo sin confirmar y el signo más identifica una pista persistente. Las cajas solapadas sobre la misma columna comparten voto. Tras el ajuste, los tres modelos probados en la Legion Go completaron el vídeo incluido sin avisos falsos de humo. La prueba no mide la precisión en vuelo. [Ensayo y limitaciones](docs/vision.md#ensayo-local-con-el-vídeo-incluido).
+
+### Novedades de la 1.11.1
+
+**RF-DETR Medium corre en DirectML.** La tienda reexporta RF-DETR Medium con `rfdetr` 1.13.2 (opset 17, mismas clases y salida `[1,300,6]`): en la Legion Go (Radeon 780M) pasa de fallar DirectML y caer a CPU (~1,7 fps con 2 hilos) a ~6,9 fps con DirectML (~145 ms por imagen a 640²), con las mismas detecciones. MegaDetector V6 MIT no cambia; la conversión nueva llega desde `models-2026.12.2`. [Notas de la 1.11.1](CHANGELOG.md#1111--2026-12-19) · [Receta de exportación](docs/model-exports.md).
 
 ### Novedades de la 1.3
 
