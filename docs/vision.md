@@ -1,13 +1,13 @@
 # Visión y tienda de modelos
 
-En **Cometa 1.12.0**, pulsa **F2** para abrir Visión. Puedes analizar vídeo, probar el motor con una imagen o clasificar una foto. La detección es experimental y empieza apagada. La instalación incluye ONNX Runtime y las imágenes de ejemplo. Tú eliges qué pesos descargar. Licencias, fichas retiradas y decodificadores están en [modelos](MODELOS.md).
+En **Cometa 1.13.0**, pulsa **F2** para abrir Visión. Puedes analizar vídeo, probar el motor con una imagen o clasificar una foto. La detección es experimental y empieza apagada. La instalación incluye ONNX Runtime y las imágenes de ejemplo. Tú eliges qué pesos descargar. Licencias, fichas retiradas y decodificadores están en [modelos](MODELOS.md).
 
 ## Model store · Quick start
 
 Go to **F2 → Model store**. A clean installation shows **12 cards**. Eleven offer **21 downloadable variants**. BAMBI requires a local thermal ONNX file. No model weights ship with the app.
 
-1. For a first RGB test, choose **YOLO26 → View options → N FP16** (about 5 MB). **This device** estimates how the variant will run. Press **Download** when ready. Cards with a single variant also offer a direct download from the list.
-2. **Active variant** marks the file selected for that family. Downloading another size keeps the current selection. Choose **Use this variant** to switch, **Test** to run a sample where available, or **Use live** for a compatible detector. The three **Photo** classifiers run on individual images. Try **ConvNeXt** on the supplied great tit photo.
+1. For a first RGB test, choose **YOLO26 → View options → N FP16** (about 5 MB). **This device** estimates how the variant will run. Press **Download** when ready. Choose a task to narrow the list. Selecting a row opens a preview. For a single variant, use **Download** in that preview.
+2. **Active variant** marks the file selected for that family. Downloading another size keeps the current selection. Choose **Use this variant** to switch, **Test** to run a sample where available, or **Use live** for a compatible detector. The **Photo** classifiers run on individual images. Try **ConvNeXt** on the supplied great tit photo.
 3. **Verify files** checks active and inactive variants. If you see **Integrity failure**, choose **Repair** and then **Download again** for the affected file. Test thermal models with your own thermal imagery. They have no RGB sample.
 
 The store checks 19 variants against the publisher’s current Hugging Face revision. The two [Cometa ONNX conversions](model-exports.md) come from a separate GitHub model pack with fixed sizes and SHA-256 hashes. Opening a card or changing a selection starts no transfer.
@@ -45,7 +45,7 @@ En **F2 → Tienda de modelos** hay **12 fichas** en una instalación limpia. On
 
 ![Visión con las pestañas de vídeo, tienda y ejemplos](img/grafito/vision.webp)
 
-1. Para empezar con una cámara RGB, abre **YOLO26 → Ver opciones** y selecciona **N FP16** (unos 5 MB). También puedes usar **F2 → En directo → Descargar RGB**. Cuando solo existe una variante, puedes pulsar **Descargar** directamente en la lista. **Volver a la tienda** conserva la búsqueda.
+1. Para empezar con una cámara RGB, abre **YOLO26 → Ver opciones** y selecciona **N FP16** (unos 5 MB). También puedes usar **F2 → En directo → Descargar RGB**. Al abrir la tienda desde la vista en directo, verás primero los modelos de la tarea seleccionada. Cambia a **Todos** para explorar el catálogo. Elige una fila y revisa la ficha. Si solo existe una variante, pulsa **Descargar** en esa ficha. Las imágenes de ejemplo no son detecciones. **Volver a la tienda** conserva la búsqueda.
 2. Consulta **Este equipo**. La recomendación se calcula en segundo plano a partir de la memoria libre y los núcleos del procesador. Puedes probar un peso aunque la estimación sea desfavorable. El tamaño mostrado corresponde al archivo en disco.
 3. Pulsa **Descargar**. Puedes cancelar durante la transferencia. Si el primer peso queda activo y tiene imagen de ejemplo, Cometa lanza automáticamente una prueba local. **Peso activo** identifica la variante elegida dentro de esa familia. Descargar otra deja la anterior seleccionada. Cambia con **Usar este peso**.
 4. Si necesitas detección en vídeo, elige **Usar en directo** en la ficha de un detector compatible. Para una foto, pulsa **Analizar foto** y elige un JPG o PNG. **Fotograma** utiliza la imagen actual del vídeo. Los clasificadores de foto proponen hasta tres etiquetas para la imagen.

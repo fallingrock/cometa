@@ -1,6 +1,24 @@
 # Changelog
 
-Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión estable 1.12.0.
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión candidata 1.13.0.
+
+## [1.13.0] — 2026-12-20
+
+### Grafito 2
+
+[Windows x64 installer](https://github.com/josete734/cometa/releases/download/v1.13.0/Cometa-Setup-x64.exe) · [Windows portable ZIP](https://github.com/josete734/cometa/releases/download/v1.13.0/Cometa-Windows-x64.zip) · [Mac · Apple Silicon](https://github.com/josete734/cometa/releases/download/v1.13.0/Cometa-macOS-arm64.zip)
+
+- **Flight.** The viewer reserves separate space for notices, battery, weather and flight data. Return to home shows why it is unavailable before the pilot tries it.
+- **Model store.** Filter by task and compare examples and file sizes before choosing what to install.
+- **Missions.** The practice map uses the full workspace while editing. Arrows mark the direction of each sweep.
+
+### Grafito 2 en español
+
+**Windows 10/11 x64** · [Descargar instalador](https://github.com/josete734/cometa/releases/download/v1.13.0/Cometa-Setup-x64.exe) · [ZIP portátil](https://github.com/josete734/cometa/releases/download/v1.13.0/Cometa-Windows-x64.zip) · **Mac con Apple Silicon** · [Descargar Cometa](https://github.com/josete734/cometa/releases/download/v1.13.0/Cometa-macOS-arm64.zip)
+
+- **Vuelo.** El visor separa avisos, batería, tiempo y telemetría. El botón de retorno indica por qué está bloqueado.
+- **Tienda de modelos.** Filtra por tarea y compara ejemplos y tamaños antes de elegir qué instalar.
+- **Misiones.** La zona de práctica se amplía al editarla. Las flechas muestran el sentido de cada barrido.
 
 ## [1.12.0] — 2026-12-20
 
