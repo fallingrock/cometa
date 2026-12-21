@@ -116,6 +116,8 @@ pub struct VoiceUi {
     cancel: Arc<AtomicBool>,
     working: bool,
     model_ok: bool,
+    /// Where and when `model_ok` was last read from disk.
+    model_checked: Option<(std::path::PathBuf, Instant)>,
     allow_hardware: bool,
     injected: Vec<f32>,
     #[cfg(feature = "local-voice")]
@@ -132,6 +134,7 @@ impl Default for VoiceUi {
             cancel: Arc::new(AtomicBool::new(false)),
             working: false,
             model_ok: false,
+            model_checked: None,
             allow_hardware: !cfg!(test),
             injected: Vec::new(),
             #[cfg(feature = "local-voice")]
@@ -191,7 +194,13 @@ impl VoiceUi {
         block: Option<BlockReason>,
         model_path: &std::path::Path,
     ) -> bool {
-        self.refresh_model(model_path);
+        // Runs every frame: read the file only for a new path, a fresh F12 press or every 2 s.
+        let stale = self.model_checked.as_ref().is_none_or(|(p, at)| {
+            p != model_path || at.elapsed() >= std::time::Duration::from_secs(2)
+        });
+        if stale || (f12 && !self.ptt.holding()) {
+            self.refresh_model(model_path);
+        }
         let now = self.now_ms();
         if esc && self.busy() {
             self.cancel_work();
@@ -296,6 +305,7 @@ impl VoiceUi {
 
     fn refresh_model(&mut self, path: &std::path::Path) {
         self.model_ok = voice::model_header_ok(path).is_ok();
+        self.model_checked = Some((path.to_path_buf(), Instant::now()));
     }
 
     fn now_ms(&self) -> u64 {
@@ -661,6 +671,26 @@ mod tests {
         assert!(!voice.busy());
         assert!(voice.take_text().is_none());
         assert_eq!(voice.status(), Status::Idle);
+    }
+
+    /// `on_keys` runs every frame: the model file is not re-read on each one.
+    #[test]
+    fn model_header_is_not_rechecked_every_frame() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("model.bin");
+        let mut voice = VoiceUi::default();
+        voice.on_keys(false, false, None, &path);
+        assert!(!voice.model_ready());
+        let mut bytes = std::fs::File::create(&path).unwrap();
+        std::io::Write::write_all(&mut bytes, b"ggml").unwrap();
+        bytes.set_len(voice::MODEL_BYTES).unwrap();
+        voice.on_keys(false, false, None, &path);
+        assert!(!voice.model_ready(), "re-read the model on a plain frame");
+        voice.on_keys(true, false, None, &path);
+        assert!(
+            voice.model_ready(),
+            "F12 must see the model that just appeared"
+        );
     }
 
     #[test]
