@@ -42,7 +42,10 @@ fn err(e: &windows::core::Error) -> String {
 /// (nombre, dirección mac u64) de cada DJI Neo visible. Scan ACTIVO con
 /// BluetoothLEAdvertisementWatcher (la enumeración en caché no descubre Neos
 /// recién encendidos) durante ~el timeout pedido.
-pub async fn scan_neos(timeout: Duration) -> Result<Vec<(String, u64)>, String> {
+pub async fn scan_neos(
+    timeout: Duration,
+    cancel: &AtomicBool,
+) -> Result<Vec<(String, u64)>, String> {
     let watcher =
         BluetoothLEAdvertisementWatcher::new().map_err(|e| format!("BLE: watcher: {}", err(&e)))?;
     // Modo activo: pide scan response (el nombre completo del Neo vive ahí).
@@ -52,6 +55,9 @@ pub async fn scan_neos(timeout: Duration) -> Result<Vec<(String, u64)>, String> 
     let found: Arc<std::sync::Mutex<BTreeMap<u64, String>>> =
         Arc::new(std::sync::Mutex::new(BTreeMap::new()));
     let found2 = found.clone();
+    // Instant a clear Neo name was first seen: lets the wait end shortly after.
+    let clear_at: Arc<Mutex<Option<std::time::Instant>>> = Arc::new(Mutex::new(None));
+    let clear_at2 = clear_at.clone();
     let token = watcher
         .Received(&TypedEventHandler::<
             BluetoothLEAdvertisementWatcher,
@@ -81,6 +87,11 @@ pub async fn scan_neos(timeout: Duration) -> Result<Vec<(String, u64)>, String> 
                 || service
                 || (dji && name.to_ascii_uppercase().contains("NEO"))
             {
+                if crate::ble::neo_name(&name) {
+                    if let Ok(mut c) = clear_at2.lock() {
+                        c.get_or_insert_with(std::time::Instant::now);
+                    }
+                }
                 if let Ok(mut m) = found2.lock() {
                     let e = m.entry(addr).or_default();
                     if e.is_empty() || crate::ble::neo_name(&name) {
@@ -94,9 +105,29 @@ pub async fn scan_neos(timeout: Duration) -> Result<Vec<(String, u64)>, String> 
     watcher
         .Start()
         .map_err(|e| format!("BLE: watcher.start: {}", err(&e)))?;
-    tokio::time::sleep(timeout.max(Duration::from_secs(4))).await;
+    let timeout = timeout.max(Duration::from_secs(4));
+    let start = std::time::Instant::now();
+    let mut cancelled = false;
+    loop {
+        let clear_seen = clear_at
+            .lock()
+            .ok()
+            .and_then(|c| *c)
+            .map(|t| t.saturating_duration_since(start));
+        if crate::ble::scan_finished(start.elapsed(), timeout, clear_seen) {
+            break;
+        }
+        if cancel.load(Ordering::SeqCst) {
+            cancelled = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     let _ = watcher.Stop();
     let _ = watcher.RemoveReceived(token);
+    if cancelled {
+        return Err("Emparejamiento BLE cancelado".into());
+    }
     let mut out = Vec::new();
     if let Ok(m) = found.lock() {
         for (addr, name) in m.iter() {
@@ -368,7 +399,7 @@ pub fn pair_and_get_wifi(
             }
             None => {
                 emit(&on_status, "ble_scan", "BLE: buscando DJI Neo...");
-                let mut list = scan_neos(opts.scan_timeout).await?;
+                let mut list = scan_neos(opts.scan_timeout, cancel).await?;
                 list.sort_by_key(|(name, _)| (!crate::ble::neo_name(name), name.clone()));
                 list.into_iter().map(|(_, a)| a).take(3).collect()
             }

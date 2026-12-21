@@ -44,6 +44,17 @@ pub const MAX_WRITE_CHUNK: usize = 240;
 /// Tras ver un Neo claro, margen para su scan response (nombre) y otros candidatos.
 pub const SCAN_GRACE_S: f64 = 0.8;
 
+/// Scan stop policy shared with the Windows backend: the timeout, or the grace period
+/// after the first clear Neo (`clear_seen` = elapsed time when it was first seen).
+pub(crate) fn scan_finished(
+    elapsed: Duration,
+    timeout: Duration,
+    clear_seen: Option<Duration>,
+) -> bool {
+    elapsed >= timeout
+        || clear_seen.is_some_and(|seen| elapsed >= seen + Duration::from_secs_f64(SCAN_GRACE_S))
+}
+
 /// Mensajes de error en español, idénticos a BleQuickConnectError del original.
 pub(crate) type BleResult<T> = Result<T, String>;
 
@@ -1144,6 +1155,17 @@ mod tests {
             has_dji_mfr: dji_mfr,
             rssi: Some(-50),
         }
+    }
+
+    #[test]
+    fn scan_finishes_early_after_a_clear_neo() {
+        let t = Duration::from_secs(8);
+        let ms = Duration::from_millis;
+        assert!(!scan_finished(ms(100), t, None));
+        assert!(scan_finished(t, t, None));
+        assert!(!scan_finished(ms(1000), t, Some(ms(500))));
+        assert!(scan_finished(ms(1300), t, Some(ms(500))));
+        assert!(scan_finished(ms(8000), t, Some(ms(7900))));
     }
 
     #[test]
