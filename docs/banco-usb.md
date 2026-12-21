@@ -43,6 +43,7 @@ Guía corta para revisar una controladora Betaflight por USB desde **CONEXIÓN �
 ## E. Banco completo: ejes, configuración MSP, Blackbox, reenumeración y puerto ocupado (5–8 min)
 
 - [ ] **Test guiado de ejes (B13):** en el bloque **En vivo**, pulsa **Iniciar test de ejes** con el dron plano y sigue los 6 pasos (roll derecha/izquierda, pitch morro arriba/abajo, yaw horario/antihorario). Confirma `6/6` en verde (**PASS**); si un eje sale invertido o cruzado (**WARN**) o sin respuesta (**FAIL**), revisa la orientación de la placa en el Configurator antes de volar.
+  - Convenio: Betaflight da el cabeceo positivo con el morro ABAJO; Cometa lo niega al decodificar (positivo = morro arriba). Los datos grabados antes de este cambio llevan el signo antiguo y no se convierten.
 - [ ] **Receptor con emisora (B14–B15, cuando tengas emisora enlazada):** confirma que `RXLOSS` desaparece, los canales 1–4 se mueven suavemente entre 1000 y 2000 µs (sin quedarse congelados 5 s), `AUX1`–`AUX4` activan los modos esperados y el RSSI en `MSP_ANALOG` es > 150.
 - [ ] **Configuración MSP (B20–B22):** revisa el bloque **Configuración MSP (B20–B22)** frente al perfil **Meteor75 Pro P1 / HD**:
   - **B20 (Modos):** `ARM` AUX1 1700–2100, `ANGLE` AUX2 900–1300, `HORIZON` AUX2 1300–1700, `FLIP OVER AFTER CRASH` (tortuga) AUX3 1700–2100, `BEEPER` AUX4 1700–2100, y sin modos huérfanos fuera de `MSP_BOXIDS`.

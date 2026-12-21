@@ -1490,6 +1490,33 @@ mod tests {
         CrsfSession::new("COM_TEST".into(), crsf::BAUD_DEFAULT, 4, cfg)
     }
 
+    /// Betaflight sends `attitude.values.pitch` as is: positive = nose DOWN.
+    /// The app convention is positive = nose up.
+    #[test]
+    fn betaflight_nose_down_pitch_frame_becomes_negative_osd_pitch() {
+        let sess = session();
+        let raw = |rad: f64| ((rad * 10_000.0).round() as i16).to_be_bytes();
+        let mut p = Vec::new();
+        p.extend_from_slice(&raw(0.3)); // pitch +17.2 deg on the wire: nose down
+        p.extend_from_slice(&raw(0.2)); // roll +: right wing down
+        p.extend_from_slice(&raw(0.1)); // yaw +: clockwise
+        assert!(ingest(
+            &sess.shared,
+            &crsf::Packet {
+                ftype: crsf::TYPE_ATTITUDE,
+                payload: p
+            }
+        ));
+        let osd = sess.shared.snapshot.lock().unwrap().osd.clone().unwrap();
+        assert!(
+            osd.pitch < -17.0 && osd.pitch > -17.4,
+            "pitch {}",
+            osd.pitch
+        );
+        assert!(osd.roll > 11.0, "roll {}", osd.roll);
+        assert!(osd.yaw > 5.0, "yaw {}", osd.yaw);
+    }
+
     #[test]
     fn module_frames_never_refresh_the_aircraft_sensors() {
         let sess = session();

@@ -184,16 +184,17 @@ pub fn encode_channels(ch: &[u16; 16]) -> [u8; 22] {
     out
 }
 
-/// Actitud 0x1E: grados desde radianes × 10000.
+/// Actitud 0x1E: grados desde radianes × 10000. Betaflight manda el cabeceo
+/// positivo con el morro ABAJO; aquí se devuelve positivo = morro arriba.
 pub fn decode_attitude(payload: &[u8]) -> Option<(f64, f64, f64)> {
     if payload.len() < 6 {
         return None;
     }
     let rd = |o: usize| i16::from_be_bytes([payload[o], payload[o + 1]]) as f64 / 10_000.0;
     Some((
-        rd(0).to_degrees(), // pitch
-        rd(2).to_degrees(), // roll
-        rd(4).to_degrees(), // yaw
+        -rd(0).to_degrees(), // pitch
+        rd(2).to_degrees(),  // roll
+        rd(4).to_degrees(),  // yaw
     ))
 }
 
@@ -441,7 +442,7 @@ mod tests {
         p.extend_from_slice(&raw(-0.25));
         p.extend_from_slice(&raw(0.0));
         let (pitch, roll, _) = decode_attitude(&p).unwrap();
-        assert!((pitch - 28.65).abs() < 0.05, "pitch {pitch}");
+        assert!((pitch + 28.65).abs() < 0.05, "pitch {pitch}"); // BF: + is nose down
         assert!((roll + 14.32).abs() < 0.05, "roll {roll}");
 
         // Voltaje y corriente en decivoltios/decamperios, como los envía el FC

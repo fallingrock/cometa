@@ -401,7 +401,8 @@ impl TeleState {
             vgx: gps.map(|(g, _)| g.speed_cms as f64 / 100.0).unwrap_or(0.0),
             vgy: 0.0,
             vgz: alt.map(|(a, _)| a.vario_cms as f64 / 100.0).unwrap_or(0.0),
-            pitch: att.pitch_decideg as f64 / 10.0,
+            // BF pitch is positive nose DOWN; the app uses nose up.
+            pitch: -(att.pitch_decideg as f64) / 10.0,
             roll: att.roll_decideg as f64 / 10.0,
             yaw: att.yaw_deg as f64,
             sats,
