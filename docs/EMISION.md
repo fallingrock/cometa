@@ -12,7 +12,7 @@ La única publicación que abre un socket es RTMP hacia **`127.0.0.1`**, y solo 
 
 La clave permanece en memoria. No va en la línea de comandos, ni en el registro, ni en `settings.json`. Si un ajuste antiguo todavía guardaba una clave o un `key=` en una URL, Cometa la quita al arrancar y no la vuelve a escribir.
 
-El publicador tiene estados: en reposo, preparando, emitiendo, corte, reintentando, error y terminado. Hay métricas y reintentos. El HUD sobre esa salida es opcional y está apagado por defecto. La grabación no se inicia ni se detiene con la emisión. El proceso no comparte hilo con la captura, la visión ni el mando.
+El publicador tiene estados: en reposo, preparando, emitiendo, corte, reintentando, error y terminado. Hay métricas y reintentos. El vídeo se ajusta en el hilo del codificador al tamaño de la emisión, conservando la proporción y con bandas negras si hace falta; las marcas de tiempo siguen el reloj, de modo que los fotogramas saltados dejan un hueco y no aceleran la imagen. Las métricas cuentan los fotogramas descartados (`dropped`, `dropped_invalid`) y el motivo del último (`invalid_frame`, `queue_full` o `queue_busy`). El HUD sobre esa salida es opcional y está apagado por defecto. La grabación no se inicia ni se detiene con la emisión. El proceso no comparte hilo con la captura, la visión ni el mando.
 
 ## Qué no está autorizado
 
@@ -28,7 +28,7 @@ The only publish that opens a socket is RTMP to **`127.0.0.1`**, and only after 
 
 The stream key stays in memory. It is not placed on the command line, in the log or in `settings.json`. A legacy settings file that still holds a key is scrubbed at startup and the key is not written back.
 
-Phases are idle, preparing, emitting, cut, retrying, error and finished, with metrics and retries. An optional HUD on that output is off by default. Recording is not started or stopped by the publisher. The publisher does not share a thread with capture, vision or the sticks.
+Phases are idle, preparing, emitting, cut, retrying, error and finished, with metrics and retries. The encoder thread fits the video to the output size keeping its aspect ratio, with black bars where needed; timestamps follow the clock, so skipped frames leave a gap instead of speeding the picture up. Metrics count dropped frames (`dropped`, `dropped_invalid`) and the latest reason (`invalid_frame`, `queue_full` or `queue_busy`). An optional HUD on that output is off by default. Recording is not started or stopped by the publisher. The publisher does not share a thread with capture, vision or the sticks.
 
 Public RTMPS, WHIP, SRT and YouTube are not in this version. Do not use publish in flight. There is no Legion Go p95 measurement with video, vision and publish together. The UI harness can write `pipeline-p95.json` on the machine where you run it and leaves `approved_on_legion` false until a real run is reviewed. This note does not invent that number.
 

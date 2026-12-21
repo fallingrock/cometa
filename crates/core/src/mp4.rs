@@ -58,12 +58,7 @@ impl Writer {
     }
 
     /// Try each named encoder in order, then MPEG-4 Part 2 if none opens.
-    pub fn with_encoders(
-        path: &Path,
-        w: u32,
-        h: u32,
-        names: &[&str],
-    ) -> Result<Self, ff::Error> {
+    pub fn with_encoders(path: &Path, w: u32, h: u32, names: &[&str]) -> Result<Self, ff::Error> {
         crate::decode::init_ffmpeg_public();
         let mut output = format::output(path)?;
         let global = output

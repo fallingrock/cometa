@@ -185,6 +185,8 @@ En **F10 → Misión → Ejemplo de recuento** abre un [recuento de ejemplo](gra
 
 **F7 → Emisión** y **Mayús+E** abren un [ensayo local](grafito-salida.md#ensayar-la-salida-de-cámara). Prueba el ejemplo con el simulador activo. Solo se admiten destinos ficticios terminados en `.example`. La prueba verifica el formato de los datos. No abre conexiones RTMP ni RTMPS. Usa una clave ficticia. La grabación local **REC** es independiente.
 
+La única publicación real es RTMP hacia `127.0.0.1`, con tu consentimiento ([EMISION.md](EMISION.md)): un destino público no se abre, así que no llegará a un servidor de internet. Si publicas en local, el vídeo se ajusta al tamaño de la emisión conservando la proporción, con bandas negras si hace falta, y las marcas de tiempo siguen el reloj. Los fotogramas que Cometa descarta (formato no válido, cola llena o cola ocupada) se cuentan en las métricas de la emisión con el motivo del último.
+
 ---
 
 ¿No encuentras tu caso? Revisa [uso.md](uso.md), el [CHANGELOG](../CHANGELOG.md) o abre una incidencia en el repositorio con el diagnóstico copiado.

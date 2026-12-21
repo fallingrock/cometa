@@ -11,12 +11,12 @@
 use std::collections::{HashMap, VecDeque};
 use std::io::{self, BufRead, BufReader, Read, Write};
 #[cfg(feature = "ffmpeg")]
-use std::io::{Cursor, Seek, SeekFrom};
+use std::io::{Seek, SeekFrom};
 use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -24,6 +24,13 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 const QUEUE_CAP: usize = 3;
+/// Largest side accepted from the app; bounds what one queued frame can allocate.
+const MAX_SIDE: u32 = 8192;
+/// Why `push_rgb` or the queue dropped a frame; index = `Shared::last_drop`.
+const DROP_REASONS: [&str; 4] = ["", "invalid_frame", "queue_full", "queue_busy"];
+const DROP_INVALID: u8 = 1;
+const DROP_FULL: u8 = 2;
+const DROP_BUSY: u8 = 3;
 const CHUNK_OUT: usize = 4096;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,7 +101,12 @@ pub struct Metrics {
     pub bitrate_bps: u64,
     pub fps: f32,
     pub queue_depth: u32,
+    /// Every dropped frame: invalid, queue overflow or queue lock busy.
     pub dropped: u64,
+    /// Subset of `dropped`: frames whose size or length was not a valid RGB image.
+    pub dropped_invalid: u64,
+    /// Reason of the latest drop: "", "invalid_frame", "queue_full" or "queue_busy".
+    pub drop_reason: &'static str,
     pub retries: u32,
     pub frames_sent: u64,
 }
@@ -107,6 +119,8 @@ impl std::fmt::Debug for Metrics {
             .field("fps", &self.fps)
             .field("queue_depth", &self.queue_depth)
             .field("dropped", &self.dropped)
+            .field("dropped_invalid", &self.dropped_invalid)
+            .field("drop_reason", &self.drop_reason)
             .field("retries", &self.retries)
             .field("frames_sent", &self.frames_sent)
             .finish()
@@ -121,6 +135,8 @@ impl Default for Metrics {
             fps: 0.0,
             queue_depth: 0,
             dropped: 0,
+            dropped_invalid: 0,
+            drop_reason: "",
             retries: 0,
             frames_sent: 0,
         }
@@ -566,9 +582,15 @@ fn cli_encode_args(encoder: &str, w: u32, h: u32, fps: u32, kbps: u32) -> Vec<St
         format!("{w}x{h}"),
         "-r".into(),
         fps.to_string(),
+        // Timestamps follow the wall clock, so frames the app skipped leave a
+        // gap instead of making the stream play fast.
+        "-use_wallclock_as_timestamps".into(),
+        "1".into(),
         "-i".into(),
         "pipe:0".into(),
         "-an".into(),
+        "-fps_mode".into(),
+        "vfr".into(),
         "-c:v".into(),
         encoder.into(),
     ];
@@ -642,17 +664,34 @@ struct Status {
 struct Shared {
     status: Mutex<Status>,
     metrics: Mutex<Metrics>,
-    queue: Mutex<VecDeque<Vec<u8>>>,
+    queue: Mutex<VecDeque<Frame>>,
     socket: Mutex<Option<TcpStream>>,
     stop: AtomicBool,
     dropped: AtomicU64,
+    dropped_invalid: AtomicU64,
+    last_drop: AtomicU8,
+}
+
+/// A frame as the app produced it; the encoder thread fits it to the job size.
+struct Frame {
+    width: u32,
+    height: u32,
+    rgb: Vec<u8>,
+}
+
+impl Shared {
+    fn note_drop(&self, reason: u8) {
+        self.dropped.fetch_add(1, Ordering::Relaxed);
+        if reason == DROP_INVALID {
+            self.dropped_invalid.fetch_add(1, Ordering::Relaxed);
+        }
+        self.last_drop.store(reason, Ordering::Relaxed);
+    }
 }
 
 pub struct Handle {
     shared: Arc<Shared>,
     thread: Option<JoinHandle<()>>,
-    width: u32,
-    height: u32,
 }
 
 impl Handle {
@@ -697,6 +736,8 @@ impl Handle {
             socket: Mutex::new(None),
             stop: AtomicBool::new(false),
             dropped: AtomicU64::new(0),
+            dropped_invalid: AtomicU64::new(0),
+            last_drop: AtomicU8::new(0),
         });
         let worker = Arc::clone(&shared);
         let thread = thread::Builder::new()
@@ -708,8 +749,6 @@ impl Handle {
         Ok(Self {
             shared,
             thread: Some(thread),
-            width,
-            height,
         })
     }
 
@@ -717,24 +756,24 @@ impl Handle {
         if self.shared.stop.load(Ordering::Relaxed) {
             return;
         }
-        let Some(expected) = (width as usize)
-            .checked_mul(height as usize)
-            .and_then(|px| px.checked_mul(3))
-        else {
-            self.shared.dropped.fetch_add(1, Ordering::Relaxed);
-            return;
-        };
-        if width != self.width || height != self.height || rgb.len() != expected {
-            self.shared.dropped.fetch_add(1, Ordering::Relaxed);
+        let valid = (2..=MAX_SIDE).contains(&width)
+            && (2..=MAX_SIDE).contains(&height)
+            && rgb.len() == width as usize * height as usize * 3;
+        if !valid {
+            self.shared.note_drop(DROP_INVALID);
             return;
         }
-        let frame = rgb.to_vec();
+        let frame = Frame {
+            width,
+            height,
+            rgb: rgb.to_vec(),
+        };
         let Some(mut queue) = try_lock(&self.shared.queue) else {
-            self.shared.dropped.fetch_add(1, Ordering::Relaxed);
+            self.shared.note_drop(DROP_BUSY);
             return;
         };
         if enqueue(&mut queue, QUEUE_CAP, frame) {
-            self.shared.dropped.fetch_add(1, Ordering::Relaxed);
+            self.shared.note_drop(DROP_FULL);
         }
     }
 
@@ -759,6 +798,10 @@ impl Handle {
         let mut metrics = *lock(&self.shared.metrics);
         metrics.queue_depth = depth;
         metrics.dropped = self.shared.dropped.load(Ordering::Relaxed);
+        metrics.dropped_invalid = self.shared.dropped_invalid.load(Ordering::Relaxed);
+        metrics.drop_reason =
+            DROP_REASONS[usize::from(self.shared.last_drop.load(Ordering::Relaxed))
+                .min(DROP_REASONS.len() - 1)];
         metrics
     }
 
@@ -801,7 +844,7 @@ fn validate(req: &Request) -> Result<(), Reject> {
     Ok(())
 }
 
-fn enqueue(queue: &mut VecDeque<Vec<u8>>, cap: usize, frame: Vec<u8>) -> bool {
+fn enqueue<T>(queue: &mut VecDeque<T>, cap: usize, frame: T) -> bool {
     let mut dropped = false;
     if queue.len() >= cap {
         queue.pop_front();
@@ -1032,8 +1075,10 @@ fn next_frame(
     index: &mut u64,
     next_at: &mut Instant,
 ) -> Option<Vec<u8>> {
-    if let Some(frame) = lock(&shared.queue).pop_front() {
-        return Some(frame);
+    // Pop first: the lock must not be held while the frame is scaled.
+    let queued = lock(&shared.queue).pop_front();
+    if let Some(frame) = queued {
+        return Some(fit_frame(frame, job.width, job.height));
     }
     if !job.pattern || Instant::now() < *next_at {
         return None;
@@ -1047,6 +1092,62 @@ fn next_frame(
     paint_bars(scratch, job.width, job.height, *index);
     *index += 1;
     Some(scratch.clone())
+}
+
+/// Fit a frame of any size into `w`x`h` keeping its aspect ratio: bilinear
+/// scale, black bars where the shapes differ. Runs on the encoder thread.
+fn fit_frame(frame: Frame, w: u32, h: u32) -> Vec<u8> {
+    if (frame.width, frame.height) == (w, h) {
+        return frame.rgb;
+    }
+    let (fw, fh, w, h) = (
+        frame.width as usize,
+        frame.height as usize,
+        w as usize,
+        h as usize,
+    );
+    let (dw, dh) = if fw * h <= fh * w {
+        ((fw * h + fh / 2) / fh, h)
+    } else {
+        (w, (fh * w + fw / 2) / fw)
+    };
+    let (dw, dh) = (dw.clamp(1, w), dh.clamp(1, h));
+    let (x0, y0) = ((w - dw) / 2, (h - dh) / 2);
+    // (first index, second index, 8-bit weight of the second) for a destination pixel.
+    let taps = |n: usize, src: usize, dst: usize| -> Vec<(usize, usize, u32)> {
+        (0..dst)
+            .map(|i| {
+                let pos = ((i as f64 + 0.5) * src as f64 / dst as f64 - 0.5).max(0.0);
+                let a = (pos as usize).min(src - 1);
+                (
+                    a * n,
+                    (a + 1).min(src - 1) * n,
+                    ((pos - a as f64) * 256.0) as u32,
+                )
+            })
+            .collect()
+    };
+    let xs = taps(3, fw, dw);
+    let mut out = vec![0u8; w * h * 3];
+    for (y, (ra, rb, fy)) in taps(fw * 3, fh, dh).into_iter().enumerate() {
+        let (top, bottom) = (&frame.rgb[ra..ra + fw * 3], &frame.rgb[rb..rb + fw * 3]);
+        let row = &mut out[((y0 + y) * w + x0) * 3..][..dw * 3];
+        for (x, &(a, b, fx)) in xs.iter().enumerate() {
+            for c in 0..3 {
+                let t = u32::from(top[a + c]) * (256 - fx) + u32::from(top[b + c]) * fx;
+                let u = u32::from(bottom[a + c]) * (256 - fx) + u32::from(bottom[b + c]) * fx;
+                row[x * 3 + c] = ((t * (256 - fy) + u * fy + 32768) >> 16) as u8;
+            }
+        }
+    }
+    out
+}
+
+/// Presentation time of the next encoded frame: the wall clock since the
+/// session started, never repeating or going back, so gaps stay gaps.
+fn next_pts(last: &mut i64, elapsed: Duration) -> i64 {
+    *last = (elapsed.as_millis() as i64).max(*last + 1);
+    *last
 }
 
 fn paint_bars(rgb: &mut [u8], width: u32, height: u32, index: u64) {
@@ -2031,7 +2132,7 @@ fn session_library(job: &Job, shared: &Shared) -> Result<(), Fail> {
     let mut scratch = Vec::new();
     let mut index = 0u64;
     let mut next_at = Instant::now();
-    let mut pts = 0i64;
+    let mut last_pts = -1i64;
     let failed = 'run: loop {
         if shared.stop.load(Ordering::Relaxed) {
             break Err(Fail::Cancelled);
@@ -2043,10 +2144,10 @@ fn session_library(job: &Job, shared: &Shared) -> Result<(), Fail> {
             if job.hud {
                 compose_hud(&mut frame, job.width, job.height);
             }
+            let pts = next_pts(&mut last_pts, started.elapsed());
             if encode_frame(&mut enc, &mut mux, &frame, pts).is_err() {
                 break Err(Fail::Encoder);
             }
-            pts += i64::from(1000 / job.fps.max(1));
             for tag in parser.push(&mux.drain()) {
                 if let Err(err) = send_tag(&mut conn, &tag, &shared.stop) {
                     break 'run Err(err);
@@ -2095,13 +2196,57 @@ struct LibEnc {
 struct FlvMux {
     output: ffmpeg_next::format::context::Output,
     buf: SharedBuf,
-    sent: u64,
+}
+
+/// Bytes the muxer wrote and nobody has taken yet. `take` hands them over and
+/// forgets them, so memory stays bounded however long the stream runs.
+#[cfg(feature = "ffmpeg")]
+#[derive(Default)]
+struct Spool {
+    data: Vec<u8>,
+    /// Stream offset of `data[0]`.
+    base: u64,
+    pos: u64,
+}
+
+#[cfg(feature = "ffmpeg")]
+impl Spool {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let at =
+            self.pos
+                .checked_sub(self.base)
+                .ok_or_else(|| io::Error::other("write before drained data"))? as usize;
+        let end = at + bytes.len();
+        if self.data.len() < end {
+            self.data.resize(end, 0);
+        }
+        self.data[at..end].copy_from_slice(bytes);
+        self.pos += bytes.len() as u64;
+        Ok(bytes.len())
+    }
+
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        let end = self.base + self.data.len() as u64;
+        let pos = match to {
+            SeekFrom::Start(n) => Some(n),
+            SeekFrom::Current(d) => self.pos.checked_add_signed(d),
+            SeekFrom::End(d) => end.checked_add_signed(d),
+        }
+        .ok_or_else(|| io::Error::other("bad seek"))?;
+        self.pos = pos;
+        Ok(pos)
+    }
+
+    fn take(&mut self) -> Vec<u8> {
+        self.base += self.data.len() as u64;
+        std::mem::take(&mut self.data)
+    }
 }
 
 #[cfg(feature = "ffmpeg")]
 #[derive(Clone)]
 struct SharedBuf {
-    inner: Arc<Mutex<Cursor<Vec<u8>>>>,
+    inner: Arc<Mutex<Spool>>,
 }
 
 #[cfg(feature = "ffmpeg")]
@@ -2111,7 +2256,7 @@ impl Write for SharedBuf {
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        lock(&self.inner).flush()
+        Ok(())
     }
 }
 
@@ -2125,15 +2270,7 @@ impl Seek for SharedBuf {
 #[cfg(feature = "ffmpeg")]
 impl FlvMux {
     fn drain(&mut self) -> Vec<u8> {
-        let guard = lock(&self.buf.inner);
-        let data = guard.get_ref();
-        let len = data.len() as u64;
-        if len <= self.sent {
-            return Vec::new();
-        }
-        let out = data[self.sent as usize..].to_vec();
-        self.sent = len;
-        out
+        lock(&self.buf.inner).take()
     }
 }
 
@@ -2219,7 +2356,7 @@ fn open_named(name: &'static str, job: &Job) -> Result<LibEnc, ffmpeg_next::Erro
 fn open_flv(enc: &LibEnc) -> Result<FlvMux, ffmpeg_next::Error> {
     use ffmpeg_next as ff;
     let buf = SharedBuf {
-        inner: Arc::new(Mutex::new(Cursor::new(Vec::new()))),
+        inner: Arc::new(Mutex::new(Spool::default())),
     };
     let io = ff::format::context::StreamIo::from_write_seek_with_capacity(buf.clone(), 4096)?;
     let mut output = ff::format::output_to_stream(io, None, Some("flv"))?;
@@ -2243,11 +2380,7 @@ fn open_flv(enc: &LibEnc) -> Result<FlvMux, ffmpeg_next::Error> {
             ff::ffi::avio_flush(pb);
         }
     }
-    Ok(FlvMux {
-        output,
-        buf,
-        sent: 0,
-    })
+    Ok(FlvMux { output, buf })
 }
 
 #[cfg(feature = "ffmpeg")]
@@ -2464,6 +2597,9 @@ mod tests {
         assert!(args.iter().any(|a| a == "pipe:0"));
         assert!(args.iter().any(|a| a == "pipe:1"));
         assert!(args.iter().any(|a| a == "-an"));
+        let at = |flag: &str| args.iter().position(|a| a == flag).unwrap();
+        assert!(at("-use_wallclock_as_timestamps") < at("pipe:0"));
+        assert_eq!(args[at("-fps_mode") + 1], "vfr");
     }
 
     #[test]
@@ -2736,15 +2872,11 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn loopback_media_when_an_encoder_exists() {
-        if !library_ready() && !cli_ready() {
-            eprintln!("ignored: no ffmpeg encoder for loopback media");
-            return;
-        }
+    /// An ffmpeg RTMP listener on a free loopback port; None when it cannot run here.
+    fn spawn_listener() -> Option<(Child, u16)> {
         let Some(bin) = ffmpeg_bin() else {
             eprintln!("ignored: ffmpeg binary missing for the loopback listener");
-            return;
+            return None;
         };
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -2782,14 +2914,26 @@ mod tests {
             Ok(child) => child,
             Err(_) => {
                 eprintln!("ignored: ffmpeg listener did not start");
-                return;
+                return None;
             }
         };
         thread::sleep(Duration::from_millis(400));
         if child.try_wait().ok().flatten().is_some() {
             eprintln!("ignored: ffmpeg listener exited before publish");
+            return None;
+        }
+        Some((child, port))
+    }
+
+    #[test]
+    fn loopback_media_when_an_encoder_exists() {
+        if !library_ready() && !cli_ready() {
+            eprintln!("ignored: no ffmpeg encoder for loopback media");
             return;
         }
+        let Some((mut child, port)) = spawn_listener() else {
+            return;
+        };
         let mut req = Request::loopback(port, "live", SECRET, true);
         req.width = 160;
         req.height = 90;
@@ -2833,5 +2977,134 @@ mod tests {
             ok,
             "loopback publish produced no media bytes (phase={phase:?}, bytes={bytes})"
         );
+    }
+
+    #[test]
+    fn loopback_delivers_frames_pushed_at_another_size() {
+        if !library_ready() && !cli_ready() {
+            eprintln!("ignored: no ffmpeg encoder for loopback media");
+            return;
+        }
+        let Some((mut child, port)) = spawn_listener() else {
+            return;
+        };
+        let mut req = Request::loopback(port, "live", SECRET, true);
+        req.width = 1280;
+        req.height = 720;
+        req.fps = 20;
+        req.bitrate_kbps = 800;
+        req.max_retries = 1;
+        req.backoff = Duration::from_millis(30);
+        let handle = Handle::start(req).unwrap();
+        // The app captures 960x540 while the encoder is 1280x720.
+        let frame = vec![90u8; 960 * 540 * 3];
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while Instant::now() < deadline && handle.metrics().frames_sent < 5 {
+            handle.push_rgb(&frame, 960, 540);
+            thread::sleep(Duration::from_millis(50));
+        }
+        let metrics = handle.metrics();
+        handle.cancel();
+        let _ = child.kill();
+        let _ = child.wait();
+        assert_eq!(metrics.dropped_invalid, 0, "{metrics:?}");
+        assert!(metrics.frames_sent >= 5, "no video arrived: {metrics:?}");
+    }
+
+    #[test]
+    fn pushed_frames_of_any_valid_size_are_queued_and_bad_ones_say_why() {
+        let mut req = Request::loopback(9, "live", SECRET, true);
+        req.force_rehearsal = true;
+        req.width = 160;
+        req.height = 90;
+        req.fps = 10;
+        req.bitrate_kbps = 400;
+        let handle = Handle::start(req).unwrap();
+        for _ in 0..3 {
+            handle.push_rgb(&vec![7u8; 96 * 54 * 3], 96, 54);
+            thread::sleep(Duration::from_millis(30));
+        }
+        handle.push_rgb(&[0u8; 10], 96, 54);
+        let m = handle.metrics();
+        assert_eq!((m.dropped, m.dropped_invalid), (1, 1), "{m:?}");
+        assert_eq!(m.drop_reason, "invalid_frame");
+        handle.cancel();
+    }
+
+    #[test]
+    fn fit_keeps_the_aspect_ratio_with_black_bars() {
+        let wide = |w, h| Frame {
+            width: w,
+            height: h,
+            rgb: vec![200; (w * h * 3) as usize],
+        };
+        let same = fit_frame(wide(32, 18), 32, 18);
+        assert!(same.iter().all(|&b| b == 200));
+        // 16:9 into 16:9, scaled: no bars.
+        assert!(fit_frame(wide(48, 27), 64, 36).iter().all(|&b| b == 200));
+        // 4:3 into 16:9: 48 of 64 columns used, 8 black on each side.
+        let out = fit_frame(wide(40, 30), 64, 36);
+        assert_eq!(out.len(), 64 * 36 * 3);
+        let px = |x: usize, y: usize| out[(y * 64 + x) * 3];
+        assert_eq!((px(0, 10), px(7, 10), px(56, 10), px(63, 10)), (0, 0, 0, 0));
+        assert_eq!((px(8, 10), px(32, 10), px(55, 10)), (200, 200, 200));
+    }
+
+    #[test]
+    fn presentation_time_follows_the_clock_and_never_repeats() {
+        let mut last = -1;
+        let ms = Duration::from_millis;
+        assert_eq!(next_pts(&mut last, ms(0)), 0);
+        assert_eq!(next_pts(&mut last, ms(0)), 1);
+        // Frames stopped for 2 s: the gap shows in the timestamps.
+        assert_eq!(next_pts(&mut last, ms(2000)), 2000);
+        assert_eq!(next_pts(&mut last, ms(1999)), 2001);
+    }
+
+    #[cfg(feature = "ffmpeg")]
+    #[test]
+    fn muxer_buffer_stays_bounded_over_thousands_of_frames() {
+        let mut spool = Spool::default();
+        let mut all = Vec::new();
+        for i in 0..5000u32 {
+            let chunk = [i as u8; 1500];
+            spool.write(&chunk).unwrap();
+            assert!(spool.data.len() <= 1500);
+            all.extend(spool.take());
+        }
+        assert_eq!(all.len(), 5000 * 1500);
+        assert_eq!(all[1500 * 4999], (4999u32 % 256) as u8);
+        assert_eq!(spool.base, 5000 * 1500);
+        if !library_ready() {
+            eprintln!("ignored: no in-process encoder for the muxer check");
+            return;
+        }
+        let job = Job {
+            port: 9,
+            app: "live".into(),
+            secret: Secret::new(SECRET.into()),
+            width: 160,
+            height: 90,
+            fps: 30,
+            bitrate_kbps: 400,
+            hud: false,
+            max_retries: 0,
+            backoff: Duration::from_millis(10),
+            force_rehearsal: false,
+            pattern: false,
+        };
+        let mut enc = open_library(&job).unwrap_or_else(|_| panic!("encoder"));
+        let mut mux = open_flv(&enc).unwrap();
+        let mut rgb = vec![0u8; 160 * 90 * 3];
+        let (mut last, mut total, mut peak) = (-1i64, 0usize, 0usize);
+        for i in 0..3000u64 {
+            paint_bars(&mut rgb, 160, 90, i);
+            let pts = next_pts(&mut last, Duration::from_millis(i * 33));
+            encode_frame(&mut enc, &mut mux, &rgb, pts).unwrap();
+            peak = peak.max(lock(&mux.buf.inner).data.len());
+            total += mux.drain().len();
+        }
+        assert!(total > 10_000, "muxer produced {total} bytes");
+        assert!(peak < 200_000, "muxer kept {peak} bytes unread");
     }
 }
