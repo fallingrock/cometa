@@ -4,6 +4,7 @@
 //! solo lee mensajes finales y el parcial de texto via Mutex. Sin bloquear el frame.
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use crate::widgets::lock;
 
@@ -305,6 +306,10 @@ impl ChatState {
         }
         *lock(&self.stream.partial) = String::new();
         self.stopped = true;
+        // A new generation makes `run_stream` drop the request, not just ignore it.
+        self.stream
+            .generation
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.stream
             .running
             .store(false, std::sync::atomic::Ordering::Relaxed);
@@ -391,6 +396,38 @@ impl ChatState {
     }
 }
 
+enum Next<T> {
+    Event(Option<T>),
+    Stopped,
+    Silent,
+}
+
+/// Espera el siguiente evento, pero mira la generación cada 100 ms: PARAR no
+/// tiene que esperar a que el proveedor hable (ni a los 60 s de silencio).
+async fn next_event<S: futures::Stream + Unpin>(
+    events: &mut S,
+    my_gen: u64,
+    generation: &std::sync::atomic::AtomicU64,
+    silence: Duration,
+) -> Next<S::Item> {
+    use futures::StreamExt;
+    let deadline = std::time::Instant::now() + silence;
+    loop {
+        if generation.load(std::sync::atomic::Ordering::SeqCst) != my_gen {
+            return Next::Stopped;
+        }
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            return Next::Silent;
+        }
+        if let Ok(ev) =
+            tokio::time::timeout(left.min(Duration::from_millis(100)), events.next()).await
+        {
+            return Next::Event(ev);
+        }
+    }
+}
+
 /// Ejecuta el streaming y va dejando el texto en `partial` (y al final, completo).
 #[allow(clippy::too_many_arguments)]
 async fn run_stream(
@@ -415,16 +452,16 @@ async fn run_stream(
         ..Default::default()
     };
     let mut events = ai::stream_simple(model, context, None).map_err(|e| e.to_string())?;
-    use futures::StreamExt;
     let mut full = String::new();
     loop {
         // Guardia de silencio: un proveedor colgado no puede dejar el chat en
         // "Pensando…" para siempre. 60 s sin un delta = error recuperable.
-        let ev = match tokio::time::timeout(std::time::Duration::from_secs(60), events.next()).await
-        {
-            Ok(Some(ev)) => ev,
-            Ok(None) => return Err("stream terminado sin respuesta".to_string()),
-            Err(_) => {
+        let ev = match next_event(&mut events, my_gen, generation, Duration::from_secs(60)).await {
+            Next::Event(Some(ev)) => ev,
+            Next::Event(None) => return Err("stream terminado sin respuesta".to_string()),
+            // PARAR o reenvío: salir suelta `events` y cierra la petición.
+            Next::Stopped => return Ok(full),
+            Next::Silent => {
                 return Err(
                     "el proveedor no respondió en 60 s (comprueba la red o la API key)".to_string(),
                 )
@@ -490,6 +527,44 @@ mod tests {
         });
         corto.trim_history();
         assert_eq!(corto.history.len(), 1);
+    }
+
+    /// PARAR debe invalidar la generación: es lo que corta la petición en curso.
+    #[test]
+    fn stop_invalidates_the_running_stream_generation() {
+        let mut st = ChatState::default();
+        let before = st
+            .stream
+            .generation
+            .load(std::sync::atomic::Ordering::SeqCst);
+        st.stop();
+        assert_ne!(
+            st.stream
+                .generation
+                .load(std::sync::atomic::Ordering::SeqCst),
+            before
+        );
+    }
+
+    #[test]
+    fn a_stopped_request_is_dropped_without_waiting_for_the_provider() {
+        let generation = std::sync::atomic::AtomicU64::new(1);
+        let mut silent = futures::stream::pending::<u8>();
+        let started = std::time::Instant::now();
+        let rt = cometa_core::runtime::io().unwrap();
+        let out = rt.block_on(async {
+            let stop = async {
+                tokio::time::sleep(Duration::from_millis(150)).await;
+                generation.store(2, std::sync::atomic::Ordering::SeqCst);
+            };
+            let (next, ()) = tokio::join!(
+                next_event(&mut silent, 1, &generation, Duration::from_secs(60)),
+                stop
+            );
+            next
+        });
+        assert!(matches!(out, Next::Stopped));
+        assert!(started.elapsed() < Duration::from_secs(2));
     }
 
     /// PARAR a mitad: lo recibido se conserva como mensaje y NO se parte en
