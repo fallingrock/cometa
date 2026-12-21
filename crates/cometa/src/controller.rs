@@ -1106,18 +1106,12 @@ fn run_connect(
             if ssid.is_empty() || psk.is_empty() {
                 return Err("Introduce SSID y clave (o usa CONECTAR por Bluetooth)".into());
             }
-            let cached_mac = cred::load_credentials(None)
+            let saved = cred::load_credentials(None);
+            let cached_mac = saved
+                .as_ref()
                 .filter(|c| c.ssid == *ssid)
-                .map(|c| c.mac)
+                .map(|c| c.mac.clone())
                 .unwrap_or_default();
-            let creds = WifiCredentials {
-                ssid: ssid.clone(),
-                passphrase: psk.clone(),
-                mac: cached_mac.clone(),
-            };
-            if let Err(e) = cred::save_credentials(&creds, None) {
-                log.warn(&format!("[wifi] credentials_save_failed err=\"{e}\""));
-            }
             let opts = WifiOptions {
                 target_ip: ip.clone(),
                 paused_file: Some(cred::config_dir().join("paused_profiles.json")),
@@ -1136,6 +1130,12 @@ fn run_connect(
                 })
             };
             let conn = wifi::connect_wifi(&ssid, &psk, &opts, Some(status), &cancel)?;
+            // Persist only once the link is up, and never over a pairing for another network.
+            if let Some(creds) = manual_creds_to_save(saved.as_ref(), &ssid, &psk) {
+                if let Err(e) = cred::save_credentials(&creds, None) {
+                    log.warn(&format!("[wifi] credentials_save_failed err=\"{e}\""));
+                }
+            }
             Ok(ConnectOk {
                 method: "wifi".into(),
                 wifi: Some(conn),
@@ -1164,9 +1164,54 @@ fn run_connect(
     }
 }
 
+/// Credentials to store after a hand-typed network joined: the same network refreshes its
+/// key and keeps the paired MAC; another network never replaces a paired one.
+fn manual_creds_to_save(
+    saved: Option<&WifiCredentials>,
+    ssid: &str,
+    psk: &str,
+) -> Option<WifiCredentials> {
+    let mac = match saved {
+        Some(c) if c.ssid == ssid => c.mac.clone(),
+        Some(c) if !c.mac.is_empty() => return None,
+        _ => String::new(),
+    };
+    Some(WifiCredentials {
+        ssid: ssid.to_string(),
+        passphrase: psk.to_string(),
+        mac,
+    })
+}
+
+/// A WPA key may start or end with spaces: only the line break of a paste is dropped.
+pub fn manual_psk(raw: &str) -> String {
+    raw.trim_end_matches(['\r', '\n']).to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn paired(ssid: &str) -> WifiCredentials {
+        WifiCredentials {
+            ssid: ssid.into(),
+            passphrase: "old".into(),
+            mac: "AA:BB:CC:DD:EE:FF".into(),
+        }
+    }
+
+    #[test]
+    fn manual_wifi_never_overwrites_another_networks_pairing() {
+        let saved = paired("DJI-NEO-1");
+        assert_eq!(manual_creds_to_save(Some(&saved), "typo", "pw"), None);
+        let same = manual_creds_to_save(Some(&saved), "DJI-NEO-1", " pw ").unwrap();
+        assert_eq!(
+            (same.passphrase.as_str(), same.mac.as_str()),
+            (" pw ", "AA:BB:CC:DD:EE:FF")
+        );
+        assert!(manual_creds_to_save(None, "x", "pw").is_some());
+        assert_eq!(manual_psk(" pw \r\n"), " pw ");
+    }
 
     #[test]
     fn session_edits_keep_vision_and_display_changes_out_of_flight_controls() {
