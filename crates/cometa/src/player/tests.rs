@@ -49,6 +49,25 @@ fn fixture(tag: &str) -> (PathBuf, Mission) {
     (dir, mission)
 }
 
+// Suspending playback disconnects the decoder without blocking the UI. On
+// Windows the retiring reader may still hold the MP4 open for a final frame.
+fn remove_playback_fixture(dir: PathBuf) {
+    let start = Instant::now();
+    loop {
+        match fs::remove_dir_all(&dir) {
+            Ok(()) => return,
+            Err(error)
+                if cfg!(windows)
+                    && error.raw_os_error() == Some(32) // ERROR_SHARING_VIOLATION
+                    && start.elapsed() < Duration::from_secs(2) =>
+            {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(error) => panic!("failed to remove playback fixture {dir:?}: {error}"),
+        }
+    }
+}
+
 fn wait_for(p: &mut MissionPlayer, m: &Mission, at: f64, ctx: &egui::Context) {
     let since = Instant::now();
     loop {
@@ -295,7 +314,7 @@ fn seeking_to_end_preserves_interior_gaps_and_trailing_telemetry() {
     assert!(m.playback_clip_at(m.playback_duration(), false).is_some());
     m.samples.last_mut().unwrap().time += 0.001;
     assert!(m.playback_clip_at(m.playback_duration(), false).is_none());
-    fs::remove_dir_all(dir).unwrap();
+    remove_playback_fixture(dir);
 }
 
 #[test]
@@ -414,7 +433,7 @@ fn paired_clips_use_presentation_time_and_clear_late_frames() {
     assert!(p.load(&missing, 1., &ctx).is_ok());
     assert!(p.texture.is_none());
     p.suspend();
-    fs::remove_dir_all(dir).unwrap();
+    remove_playback_fixture(dir);
 }
 
 #[test]
@@ -436,7 +455,7 @@ fn same_duration_replacement_cannot_reuse_old_frame_data_or_subtitles() {
     assert_eq!(p.error.as_deref(), Some(changed));
     assert!(p.texture.is_none() && p.shown_pts.is_none());
     p.suspend();
-    fs::remove_dir_all(dir).unwrap();
+    remove_playback_fixture(dir);
 }
 
 #[test]
