@@ -121,17 +121,17 @@ pub fn bounds(m: &Mission) -> Option<(Point, Point)> {
     Some((min, max))
 }
 
-fn draw_map(pdf: &mut Page, m: &Mission, cache: &Path) {
+fn draw_map(pdf: &mut Page, m: &Mission, cache: &Path, tr: &dyn Fn(&str) -> String) {
     let (x, y, w, h) = (34., 327., 527., 260.);
     pdf.rect(x, y, w, h, INK);
     let Some((lo, hi)) = bounds(m) else {
-        pdf.text(56., 472., 15, WHITE, "No GPS fix");
+        pdf.text(56., 472., 15, WHITE, &tr("Sin posición GPS"));
         pdf.text(
             56.,
             448.,
             10,
             MINT,
-            "No location was assigned to this mission.",
+            &tr("No se asignó ninguna ubicación a esta misión."),
         );
         return;
     };
@@ -153,7 +153,7 @@ fn draw_map(pdf: &mut Page, m: &Mission, cache: &Path) {
     let mut sheets = atlas::list(cache);
     // Sharpest cached sheet first: resolution beats raw span.
     sheets.sort_by(|a, b| a.resolution_m_per_px().total_cmp(&b.resolution_m_per_px()));
-    let mut credit = "Track only · WGS84";
+    let mut credit = tr("Solo trazado · WGS84");
     let mut painted = false;
     for sheet in sheets {
         if !sheet.inside(lo) || !sheet.inside(hi) {
@@ -163,7 +163,7 @@ fn draw_map(pdf: &mut Page, m: &Mission, cache: &Path) {
             let (cx, cy) = project(sheet.center);
             let side = sheet.span * scale;
             pdf.image(&img, cx - side / 2., cy - side / 2., side, side);
-            credit = sheet.layer.credit();
+            credit = sheet.layer.credit().into();
             painted = true;
             break;
         }
@@ -193,7 +193,8 @@ fn draw_map(pdf: &mut Page, m: &Mission, cache: &Path) {
                     "OpenStreetMap · Protomaps"
                 } else {
                     "Natural Earth"
-                };
+                }
+                .into();
             }
         }
     }
@@ -217,22 +218,48 @@ fn draw_map(pdf: &mut Page, m: &Mission, cache: &Path) {
         pdf.rect(x - 3.5, y - 3.5, 7., 7., "1 0.65 0.15");
     }
     pdf.body.push_str("Q\n");
-    pdf.text(x, y - 14., 8, MUTED, credit);
+    pdf.text(x, y - 14., 8, MUTED, &credit);
     pdf.text(
         x + 353.,
         y - 14.,
         8,
         MUTED,
-        "NORTH UP     /     AMBER   Observations",
+        &format!(
+            "{}     /     {}   {}",
+            tr("NORTE ARRIBA"),
+            tr("ÁMBAR"),
+            tr("Observaciones")
+        ),
     );
 }
 fn format_num(n: Option<f64>, unit: &str) -> String {
     n.map_or_else(|| "-".into(), |n| format!("{n:.1} {unit}"))
 }
+/// The built-in Helvetica only has Latin-1: Russian and Chinese stay in English.
+fn pdf_text(source: &str, code: &str) -> String {
+    let code = if matches!(code, "ru" | "zh") {
+        "en"
+    } else {
+        code
+    };
+    crate::i18n::text_in(source, code)
+}
+
 pub fn render(m: &Mission, cache: &Path) -> Vec<u8> {
+    render_in(m, cache, crate::i18n::language_code())
+}
+
+fn render_in(m: &Mission, cache: &Path, code: &str) -> Vec<u8> {
+    let tr = |key: &str| pdf_text(key, code);
     let mut p = Page::default();
     p.rect(0., 731., 595., 111., INK);
-    p.text(34., 808., 11, MINT, "C O M E T A      /      FIELD REPORT");
+    p.text(
+        34.,
+        808.,
+        11,
+        MINT,
+        &format!("C O M E T A      /      {}", tr("INFORME DE CAMPO")),
+    );
     p.text(34., 758., 23, WHITE, &display(m.first()));
     p.text(
         473.,
@@ -242,10 +269,10 @@ pub fn render(m: &Mission, cache: &Path) -> Vec<u8> {
         &m.source.chars().take(11).collect::<String>(),
     );
     for (i, (name, value)) in [
-        ("DURATION", m.duration()),
-        ("TRACK", format_num(m.distance(), "m")),
-        ("MAX HEIGHT", format_num(m.max_alt(), "m")),
-        ("SIGHTINGS", m.sightings().to_string()),
+        (tr("DURACIÓN"), m.duration()),
+        (tr("RECORRIDO"), format_num(m.distance(), "m")),
+        (tr("ALTURA MÁX."), format_num(m.max_alt(), "m")),
+        (tr("AVISTAMIENTOS"), m.sightings().to_string()),
     ]
     .iter()
     .enumerate()
@@ -255,16 +282,32 @@ pub fn render(m: &Mission, cache: &Path) -> Vec<u8> {
         p.text(x, 670., 17, INK, value);
     }
     p.rect(34., 650., 527., 0.7, "0.77 0.80 0.79");
-    p.text(34.,623.,10,MUTED,&format!("{} samples      /      Min. battery   {}      /      Peak speed   {}      /      {} photos",m.samples.len(),format_num(m.min_battery(),"%"),format_num(m.max_speed(),"m/s"),m.photos.len()));
-    draw_map(&mut p, m, cache);
-    p.text(34., 275., 13, INK, "Field notes");
+    p.text(
+        34.,
+        623.,
+        10,
+        MUTED,
+        &format!(
+            "{} {}      /      {}   {}      /      {}   {}      /      {} {}",
+            m.samples.len(),
+            tr("muestras"),
+            tr("Batería mín."),
+            format_num(m.min_battery(), "%"),
+            tr("Velocidad máx."),
+            format_num(m.max_speed(), "m/s"),
+            m.photos.len(),
+            tr("fotos")
+        ),
+    );
+    draw_map(&mut p, m, cache, &tr);
+    p.text(34., 275., 13, INK, &tr("Notas de campo"));
     if m.photos.is_empty() {
         p.text(
             34.,
             247.,
             10,
             MUTED,
-            "No photographs or sightings recorded.",
+            &tr("No hay fotografías ni avistamientos registrados."),
         );
     }
     for (i, f) in m.photos.iter().take(3).enumerate() {
@@ -280,14 +323,14 @@ pub fn render(m: &Mission, cache: &Path) -> Vec<u8> {
             }
         }
         let label = if f.model.is_empty() {
-            "Photo".to_owned()
+            tr("Foto")
         } else {
             f.model.chars().take(24).collect()
         };
         p.text(x, 137., 11, INK, &label);
         let location = f
             .gps
-            .map_or("No GPS".to_string(), |[a, b]| format!("{a:.5}, {b:.5}"));
+            .map_or(tr("Sin GPS"), |[a, b]| format!("{a:.5}, {b:.5}"));
         p.text(x, 118., 9, MUTED, &location);
         if let Some(value) = f
             .confidence
@@ -298,21 +341,21 @@ pub fn render(m: &Mission, cache: &Path) -> Vec<u8> {
                 102.,
                 9,
                 MUTED,
-                &format!("Model score   {:.0}%", value * 100.),
+                &format!("{}   {:.0}%", tr("Puntuación del modelo"), value * 100.),
             );
         }
     }
     p.rect(34., 73., 527., 0.7, "0.77 0.80 0.79");
-    p.text(34.,52.,9,MUTED,"Sensor estimates and model predictions require review. Check location data before sharing.");
+    p.text(34., 52., 9, MUTED, &tr("Las estimaciones de los sensores y las predicciones del modelo requieren revisión. Comprueba los datos de ubicación antes de compartir."));
     p.text(
         34.,
         32.,
         8,
         MUTED,
-        concat!(
-            "COMETA   ",
+        &format!(
+            "COMETA   {}    /    {}",
             env!("CARGO_PKG_VERSION"),
-            "    /    LOCAL EXPORT"
+            tr("EXPORTACIÓN LOCAL")
         ),
     );
     p.text(531., 32., 8, MUTED, "1 / 1");
@@ -487,6 +530,34 @@ mod tests {
         assert!(p.body.contains("d'Andrea"));
         assert!(p.body.contains("\"quoted\""));
         assert!(p.body.contains("a-b"));
+    }
+    #[test]
+    fn report_follows_the_app_language_within_latin_1() {
+        let dir = temp("lang");
+        let m = mission();
+        let pdf = |code: &str| String::from_utf8_lossy(&render_in(&m, &dir, code)).into_owned();
+        // Accents go out as WinAnsi octal escapes: O acute = \323, E acute = \311.
+        let es = pdf("es");
+        assert!(
+            es.contains("INFORME DE CAMPO") && es.contains("DURACI\\323N"),
+            "es"
+        );
+        assert!(es.contains("Notas de campo") && !es.contains("FIELD REPORT"));
+        let fr = pdf("fr");
+        assert!(
+            fr.contains("RAPPORT DE TERRAIN") && fr.contains("DUR\\311E"),
+            "fr"
+        );
+        assert!(pdf("de").contains("FELDBERICHT"));
+        assert!(pdf("ca").contains("INFORME DE CAMP"));
+        // Cyrillic and Chinese cannot be drawn with Helvetica: English, not "----".
+        for code in ["en", "ru", "zh"] {
+            let text = pdf(code);
+            assert!(
+                text.contains("FIELD REPORT") && text.contains("Field notes"),
+                "{code}"
+            );
+        }
     }
     #[test]
     fn report_falls_back_to_vector_map() {

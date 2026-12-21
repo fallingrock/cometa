@@ -2201,3 +2201,22 @@ altura seleccionada	altitude mode selected	mode altitude choisi	Höhenmodus gew�
 Esperando el modo de Betaflight. Armado bloqueado.	Waiting for Betaflight mode. Arming blocked.	En attente du mode Betaflight. Armement bloqué.	Warte auf Betaflight-Modus. Scharfschaltung gesperrt.	Ожидание режима Betaflight. Запуск заблокирован.	Esperant el mode de Betaflight. Armat bloquejat.	等待 Betaflight 模式。禁止解锁。
 ANGLE nivela el dron. Altura y posición manuales.	ANGLE levels the drone. Control height and position manually.	ANGLE stabilise l’inclinaison. Altitude et position manuelles.	ANGLE stabilisiert die Neigung. Höhe und Position manuell steuern.	ANGLE выравнивает дрон. Высота и позиция вручную.	ANGLE anivella el dron. Altura i posició manuals.	ANGLE 自动调平。高度和位置由手动控制。
 Retención de posición sin confirmar.	Position hold unconfirmed.	Maintien de position non confirmé.	Positionshaltung unbestätigt.	Удержание позиции не подтверждено.	Retenció de posició sense confirmar.	定点未确认。
+INFORME DE CAMPO	FIELD REPORT	RAPPORT DE TERRAIN	FELDBERICHT	FIELD REPORT	INFORME DE CAMP	FIELD REPORT
+DURACIÓN	DURATION	DURÉE	DAUER	DURATION	DURADA	DURATION
+RECORRIDO	TRACK	TRAJET	STRECKE	TRACK	RECORREGUT	TRACK
+ALTURA MÁX.	MAX HEIGHT	HAUTEUR MAX.	MAX. HÖHE	MAX HEIGHT	ALÇADA MÀX.	MAX HEIGHT
+AVISTAMIENTOS	SIGHTINGS	OBSERVATIONS	SICHTUNGEN	SIGHTINGS	AVISTAMENTS	SIGHTINGS
+muestras	samples	échantillons	Messwerte	samples	mostres	samples
+Batería mín.	Min. battery	Batterie min.	Min. Akku	Min. battery	Bateria mín.	Min. battery
+Velocidad máx.	Peak speed	Vitesse max.	Höchstgeschw.	Peak speed	Velocitat màx.	Peak speed
+fotos	photos	photos	Fotos	photos	fotos	photos
+No se asignó ninguna ubicación a esta misión.	No location was assigned to this mission.	Aucun lieu n'a été attribué à cette mission.	Dieser Mission wurde kein Ort zugeordnet.	No location was assigned to this mission.	No s'ha assignat cap ubicació a aquesta missió.	No location was assigned to this mission.
+Solo trazado · WGS84	Track only · WGS84	Tracé seul · WGS84	Nur Spur · WGS84	Track only · WGS84	Només traçat · WGS84	Track only · WGS84
+NORTE ARRIBA	NORTH UP	NORD EN HAUT	NORDEN OBEN	NORTH UP	NORD A DALT	NORTH UP
+ÁMBAR	AMBER	AMBRE	BERNSTEIN	AMBER	AMBRE	AMBER
+Observaciones	Observations	Observations	Beobachtungen	Observations	Observacions	Observations
+Notas de campo	Field notes	Notes de terrain	Feldnotizen	Field notes	Notes de camp	Field notes
+No hay fotografías ni avistamientos registrados.	No photographs or sightings recorded.	Aucune photo ni observation enregistrée.	Keine Fotos oder Sichtungen aufgezeichnet.	No photographs or sightings recorded.	No hi ha fotografies ni avistaments registrats.	No photographs or sightings recorded.
+Puntuación del modelo	Model score	Score du modèle	Modellwert	Model score	Puntuació del model	Model score
+Las estimaciones de los sensores y las predicciones del modelo requieren revisión. Comprueba los datos de ubicación antes de compartir.	Sensor estimates and model predictions require review. Check location data before sharing.	Les estimations des capteurs et les prédictions du modèle doivent être vérifiées. Contrôlez les données de position avant de partager.	Sensorschätzungen und Modellvorhersagen müssen geprüft werden. Prüfe die Standortdaten vor dem Teilen.	Sensor estimates and model predictions require review. Check location data before sharing.	Les estimacions dels sensors i les prediccions del model s'han de revisar. Comprova les dades d'ubicació abans de compartir.	Sensor estimates and model predictions require review. Check location data before sharing.
+EXPORTACIÓN LOCAL	LOCAL EXPORT	EXPORT LOCAL	LOKALER EXPORT	LOCAL EXPORT	EXPORTACIÓ LOCAL	LOCAL EXPORT
