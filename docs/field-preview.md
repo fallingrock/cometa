@@ -27,6 +27,8 @@ Open **Fly in simulator** on the home screen or press **F9**. The demo starts in
 
 ### Check the simulator in Cometa 1.13.3
 
+Practice uses the GPU by default and switches to CPU if the renderer fails. To measure UI frame intervals without a screenshot, set `COMETA_BENCH_FLIGHTS=30` and run Cometa with `--demo` for at least 30 seconds. Open `pipeline-p95.json` in the settings folder. This measures the window, separately from the 3D camera.
+
 For a 30-second scripted route, quit Cometa and run `.\cometa.exe --demo-bench 30` in PowerShell from the Windows app folder. On Mac, open Terminal and run `/Applications/Cometa.app/Contents/MacOS/Cometa --demo-bench 30`. If you installed it for your account only, start the path with `~/Applications/`. The app closes when the test ends. Set `COMETA_RENDERER=cpu` to test the CPU camera explicitly.
 
 In the settings folder, `demo-bench.json` reports route time (`simulated_s`), time between the first and last images excluding pauses (`active_wall_s`) and the frame rate received by the interface (`observed_fps`). `sample_kind` tells you whether `p95_ms` measures GPU drawing or the interval between CPU images. To compare both modes, use `frame_interval_p95_ms`. A long stall advances the route by at most 250 ms. The remainder appears in `dropped_time_s`.
@@ -145,6 +147,8 @@ Abre **F1** para revisar el equipo, **F2** para probar los modelos y **F4** para
 **F10** ensaya Sígueme, Vigilar o Buscar en el simulador; también incluye un recuento de vehículos con datos fijos. **Mayús+E** abre el ensayo de emisión. Ambos funcionan en local y permiten practicar sin enviar órdenes al dron ni publicar vídeo. [Cómo ensayar los dos recorridos](grafito-salida.md).
 
 ### Medir el simulador en Cometa 1.13.3
+
+La práctica usa la GPU por defecto y pasa a CPU si el motor gráfico falla. Para medir los intervalos entre fotogramas de la interfaz sin capturar la pantalla, asigna `COMETA_BENCH_FLIGHTS=30` y ejecuta Cometa con `--demo` durante al menos 30 segundos. Abre `pipeline-p95.json` en la carpeta de ajustes. La cámara 3D se mide por separado.
 
 Cierra Cometa. En Windows, abre PowerShell en la carpeta de la aplicación y ejecuta `.\cometa.exe --demo-bench 30`. En Mac, abre Terminal y ejecuta `/Applications/Cometa.app/Contents/MacOS/Cometa --demo-bench 30`. Si la instalaste solo para tu usuario, empieza la ruta por `~/Applications/`. La aplicación sigue un recorrido de 30 segundos y se cierra al terminar. Para probar la cámara por CPU, usa la variable de entorno `COMETA_RENDERER=cpu`.
 

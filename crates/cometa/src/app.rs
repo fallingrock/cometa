@@ -310,6 +310,7 @@ pub struct CometaApp {
     pub video_tex: Option<egui::TextureHandle>,
     /// Textura nativa registrada una sola vez para el renderizador 3D GPU de la demo.
     gpu_video: Option<(egui::TextureId, Vec2)>,
+    gpu_enabled: bool,
     gpu_world: Option<crate::gpu_world::GpuWorld>,
     /// Escala de calidad del renderizador 3D GPU (0.50 / 0.75 / 1.00; solo sesión demo).
     pub gpu_quality_scale: f32,
@@ -630,43 +631,14 @@ impl CometaApp {
         } else {
             opts.args.psk.clone()
         };
-        let want_gpu = crate::gpu_world::gpu_requested(opts.args.demo_bench.is_some());
-        let gpu_world = if want_gpu {
-            match &cc.gl {
-                Some(gl) => match crate::gpu_world::GpuWorld::new(
-                    gl,
-                    cometa_core::demo_world::World::bundled(),
-                ) {
-                    Ok(gw) => {
-                        opts.controller.log.info(&format!(
-                            "[demo] gpu_renderer active=true adapter=\"{}\" renderer=\"{}\"",
-                            gw.gpu_label(),
-                            gw.renderer_name()
-                        ));
-                        Some(gw)
-                    }
-                    Err(e) => {
-                        opts.controller
-                            .log
-                            .info(&format!("[demo] gpu_unavailable err=\"{e}\""));
-                        None
-                    }
-                },
-                None => {
-                    opts.controller
-                        .log
-                        .info("[demo] gpu_unavailable reason=no_gl_context");
-                    None
-                }
-            }
-        } else {
-            None
-        };
+        // A normal flight must not compile shaders or load terrain. The first
+        // FPV frame creates the renderer with the active window's GL context.
+        let gpu_enabled = cc.gl.is_some() && crate::gpu_world::gpu_requested();
         let bench = opts.args.demo_bench.map(DemoBench::new);
         let demo = opts
             .args
             .demo
-            .then(|| DemoState::new(gpu_world.is_some(), bench.is_some()));
+            .then(|| DemoState::new(gpu_enabled, bench.is_some()));
         if let Some(d) = &demo {
             snapshot = d.snapshot.clone();
         }
@@ -711,7 +683,8 @@ impl CometaApp {
             fps_t0: now,
             video_tex: None,
             gpu_video: None,
-            gpu_world,
+            gpu_enabled,
+            gpu_world: None,
             gpu_quality_scale: crate::gpu_world::default_quality_scale(),
             gpu_readback_once: false,
             bench,
@@ -1064,6 +1037,18 @@ impl CometaApp {
     }
 
     fn pre_frame(&mut self, ctx: &egui::Context) {
+        // egui may repeat a layout pass. Count only the first pass of each
+        // frame, independently of screenshots and the 3D route timer.
+        if self.pipeline.active(self.bench.is_some()) && ctx.current_pass_index() == 0 {
+            let (queued, drops) = self.pipeline_counters();
+            self.pipeline.observe(
+                self.bench.is_some(),
+                self.demo.is_some(),
+                queued,
+                drops,
+                &self.settings_path.with_file_name("pipeline-p95.json"),
+            );
+        }
         // Una confirmación de despegue no sobrevive al cambio de ventana.
         self.window_focused = ctx.input(|i| {
             i.focused
@@ -1438,14 +1423,6 @@ impl CometaApp {
                 }
             }
         }
-        let (queued, drops) = self.pipeline_counters();
-        self.pipeline.observe(
-            self.bench.is_some(),
-            self.demo.is_some(),
-            queued,
-            drops,
-            &cred::config_dir().join("pipeline-p95.json"),
-        );
     }
 
     /// Dispara alertas sonoras por flanco (sin repetir) y anota automáticamente
@@ -4755,11 +4732,9 @@ impl CometaApp {
     }
 
     fn demo_uses_gpu(&self) -> bool {
-        self.gpu_world.is_some()
-            && self
-                .demo
-                .as_ref()
-                .is_some_and(|d| matches!(d.fpv, Some(DemoFeed::Gpu)))
+        self.demo
+            .as_ref()
+            .is_some_and(|d| matches!(d.fpv, Some(DemoFeed::Gpu)))
     }
 
     fn scene_ready(&self) -> bool {
@@ -4936,7 +4911,7 @@ impl CometaApp {
                 );
                 return;
             }
-            let demo = DemoState::new(self.gpu_world.is_some(), self.bench.is_some());
+            let demo = DemoState::new(self.gpu_enabled, self.bench.is_some());
             self.real_settings = Some(self.settings.clone());
             self.dry = false;
             self.snapshot = demo.snapshot.clone();
@@ -5044,12 +5019,15 @@ impl CometaApp {
 
     /// True cuando la GPU está activa y renderizando el escenario 3D.
     pub fn gpu_active(&self) -> bool {
-        self.gpu_world.is_some()
+        self.demo_uses_gpu()
     }
 
     /// Resolución actual del FBO GPU, si está activo.
     pub fn gpu_resolution(&self) -> Option<(u32, u32)> {
-        self.gpu_world.as_ref().map(|g| g.resolution())
+        self.gpu_world
+            .as_ref()
+            .filter(|_| self.demo_uses_gpu())
+            .map(|g| g.resolution())
     }
 
     /// ¿Necesita la app copia CPU (`RgbFrame`) del cuadro GPU en este frame?
@@ -5180,7 +5158,7 @@ impl CometaApp {
         }
         *lock(&demo.worker.frame_slot) = None;
         demo.builtin = true;
-        demo.fpv = Some(if self.gpu_world.is_some() {
+        demo.fpv = Some(if self.gpu_enabled {
             DemoFeed::Gpu
         } else {
             DemoFeed::Cpu(Feed::start(
@@ -5241,6 +5219,7 @@ impl CometaApp {
     }
 
     fn fallback_demo_camera(&mut self, error: &str) {
+        self.gpu_enabled = false;
         self.controller.log.info(&format!(
             "[demo] renderer_fallback gpu_to_cpu err=\"{error}\""
         ));
@@ -5263,8 +5242,25 @@ impl CometaApp {
             return;
         }
         let Some(gl) = frame.gl().cloned() else {
+            self.fallback_demo_camera("no GL context");
             return;
         };
+        if self.gpu_world.is_none() {
+            match crate::gpu_world::GpuWorld::new(&gl, cometa_core::demo_world::World::bundled()) {
+                Ok(world) => {
+                    self.controller.log.info(&format!(
+                        "[demo] gpu_renderer active=true adapter=\"{}\" renderer=\"{}\"",
+                        world.gpu_label(),
+                        world.renderer_name()
+                    ));
+                    self.gpu_world = Some(world);
+                }
+                Err(error) => {
+                    self.fallback_demo_camera(&error);
+                    return;
+                }
+            }
+        }
         let Some(pose) = self.demo.as_ref().map(|d| *lock(&d.pose)) else {
             return;
         };
@@ -5504,7 +5500,7 @@ impl CometaApp {
         let bench_done = self.bench.as_mut().and_then(|b| {
             b.frame(Instant::now(), None).then(|| {
                 let (w, h) = self.video_src.unwrap_or(FPV_SIZE);
-                let renderer = if crate::gpu_world::gpu_requested(true) {
+                let renderer = if crate::gpu_world::gpu_requested() {
                     "cpu-fallback"
                 } else {
                     "cpu"
@@ -11899,6 +11895,51 @@ pub(crate) mod interaction {
     }
 
     #[test]
+    fn opening_practice_from_home_defers_gpu_work_and_remembers_a_failed_renderer() {
+        let (mut app, ctx) = isolated_app();
+        // A headless test can exercise all transitions before the first GL draw.
+        app.gpu_enabled = true;
+        key(&mut app, &ctx, Key::F9);
+        assert!(app.demo_uses_gpu());
+        assert!(app.gpu_world.is_none());
+        assert!(!app.scene_ready());
+        app.fallback_demo_camera("test: renderer startup failed");
+        assert!(!app.demo_uses_gpu());
+        assert!(app.scene_ready());
+        key(&mut app, &ctx, Key::F9);
+        assert!(app.demo.is_none());
+        key(&mut app, &ctx, Key::F9);
+        assert!(matches!(
+            app.demo.as_ref().unwrap().fpv,
+            Some(DemoFeed::Cpu(_))
+        ));
+    }
+
+    #[test]
+    fn practice_meter_writes_from_normal_frames_without_screenshots() {
+        let (mut app, ctx, dir) = demo_app("meter-no-capture");
+        assert!(app.screenshot.is_none());
+        let path = dir.join("pipeline-p95.json");
+        app.pipeline = pipeline_bench::Monitor::new(Some(0.001));
+        let paint = |app: &mut CometaApp| {
+            let _ = ctx.run_ui(RawInput::default(), |ui| app.pre_frame(ui.ctx()));
+        };
+        paint(&mut app);
+        assert!(!path.exists());
+        std::thread::sleep(Duration::from_millis(5));
+        paint(&mut app);
+        let report: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        assert_eq!(report["sample_kind"], "ui_frame_interval");
+        assert_eq!(report["ui_samples"], 1);
+        assert_eq!(report["approved_on_legion"], false);
+        assert!(!app.pipeline.active(false));
+        assert!(!dir.join("demo-bench.json").exists());
+        drop(app);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn demo_bench_without_gl_falls_back_to_cpu_and_starts_hovering_3m_over_ground() {
         let dir = std::env::temp_dir().join(format!("cometa-e3-test-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
@@ -11977,7 +12018,9 @@ pub(crate) mod interaction {
         b.frame(now, Some(6.));
         b.frame(now + Duration::from_millis(16), Some(6.));
         app.bench = Some(b);
+        app.gpu_enabled = true;
         app.fallback_demo_camera("test: incomplete framebuffer");
+        assert!(!app.gpu_enabled);
         assert!(app.menu_open);
         let demo = app.demo.as_ref().unwrap();
         assert!(Arc::ptr_eq(&pose, &demo.pose));

@@ -36,13 +36,14 @@ const SHADOW_HALF_M: f32 = 260.0;
 pub const READBACK_SIZE: (u32, u32) = (960, 540);
 const READBACK_RGBA_BYTES: i32 = (READBACK_SIZE.0 * READBACK_SIZE.1 * 4) as i32;
 
-/// El banco prefiere GPU. COMETA_RENDERER=cpu permite medir la cámara alternativa.
-pub fn gpu_requested(demo_bench: bool) -> bool {
-    match std::env::var("COMETA_RENDERER").as_deref().map(str::trim) {
-        Ok(v) if v.eq_ignore_ascii_case("cpu") => false,
-        Ok(v) if v.eq_ignore_ascii_case("gpu") => true,
-        _ => demo_bench,
-    }
+/// Practice and the scripted route share the same default. An explicit CPU
+/// override also works on machines where creating a 3D renderer is undesirable.
+pub fn gpu_requested() -> bool {
+    prefer_gpu(std::env::var("COMETA_RENDERER").ok().as_deref())
+}
+
+fn prefer_gpu(renderer: Option<&str>) -> bool {
+    !renderer.is_some_and(|s| s.trim().eq_ignore_ascii_case("cpu"))
 }
 
 /// Escala de calidad por defecto: 75 % en Windows (Legion Go) y 100 % en macOS/Linux.
@@ -1437,7 +1438,7 @@ impl GpuWorld {
             ));
         }
 
-        // SAFETY: el contexto GL es el de la ventana activa en CometaApp::new.
+        // SAFETY: el contexto GL pertenece al frame activo de eframe.
         unsafe {
             let saved = SavedGlState::save(gl);
             let res = Self::init_gl(gl, world, ver.is_embedded);
@@ -2626,6 +2627,14 @@ fn as_bytes<T>(slice: &[T]) -> &[u8] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn practice_and_benchmark_prefer_gpu_unless_cpu_is_explicit() {
+        for renderer in [None, Some(""), Some(" gpu "), Some("Auto")] {
+            assert!(prefer_gpu(renderer));
+        }
+        assert!(!prefer_gpu(Some(" Cpu ")));
+    }
 
     #[test]
     fn flipped_projection_places_sky_at_top_and_inverts_cleanly() {

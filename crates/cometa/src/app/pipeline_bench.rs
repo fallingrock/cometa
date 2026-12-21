@@ -46,6 +46,10 @@ impl Monitor {
         }
     }
 
+    pub fn active(&self, demo_bench: bool) -> bool {
+        !demo_bench && !self.wrote && self.requested_s.is_some()
+    }
+
     /// One UI frame. `demo_bench` is the 3D bench and must not share this file.
     pub fn observe(
         &mut self,
@@ -55,7 +59,7 @@ impl Monitor {
         decode_drops: u64,
         out: &Path,
     ) {
-        if demo_bench || self.wrote || self.requested_s.is_none() {
+        if !self.active(demo_bench) {
             return;
         }
         let requested = self.requested_s.unwrap_or(0.0);

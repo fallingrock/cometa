@@ -1,6 +1,11 @@
 # Changelog
 
-Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 1.13.3.
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión candidata 1.13.4-rc.1.
+
+## [1.13.4-rc.1] — Unreleased
+
+- **Simulador.** La práctica usa la GPU por defecto. El motor 3D se inicia al mostrar el escenario. Si la GPU falla, la práctica continúa por CPU.
+- **Rendimiento.** El medidor de la interfaz guarda sus resultados sin pedir una captura de pantalla. La ruta de prueba 3D conserva su informe independiente.
 
 ## [1.13.3] — 2026-12-21
 

@@ -2173,17 +2173,20 @@ fn settings_practice(app: &mut CometaApp, ui: &mut Ui) {
         } else {
             100
         };
-        if let Some(v) = widgets::segmented(
-            ui,
-            &[
-                ("50 %".to_string(), 50u8),
-                ("75 %".to_string(), 75u8),
-                ("100 %".to_string(), 100u8),
-            ],
-            q_idx,
-        ) {
-            app.gpu_quality_scale = f32::from(v) / 100.0;
-        }
+        let gpu = app.gpu_active();
+        ui.add_enabled_ui(gpu, |ui| {
+            if let Some(v) = widgets::segmented(
+                ui,
+                &[
+                    ("50 %".to_string(), 50u8),
+                    ("75 %".to_string(), 75u8),
+                    ("100 %".to_string(), 100u8),
+                ],
+                q_idx,
+            ) {
+                app.gpu_quality_scale = f32::from(v) / 100.0;
+            }
+        });
         let gpu_note = if let Some((w, h)) = app.gpu_resolution() {
             format!(
                 "{} · {w}×{h}",
@@ -2191,12 +2194,11 @@ fn settings_practice(app: &mut CometaApp, ui: &mut Ui) {
                     "Escala de renderizado del escenario 3D. No se guarda fuera de la demo."
                 )
             )
-        } else if app.gpu_active() {
+        } else if gpu {
             crate::i18n::t("Escala de renderizado del escenario 3D. No se guarda fuera de la demo.")
                 .to_string()
         } else {
-            crate::i18n::t("Respaldo CPU activo (arranca con COMETA_RENDERER=gpu para 3D en GPU).")
-                .to_string()
+            crate::i18n::t("Motor 3D por CPU. La escala solo se aplica con GPU.").to_string()
         };
         ui.label(
             egui::RichText::new(gpu_note)
