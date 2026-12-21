@@ -1,6 +1,6 @@
 # Zonas UAS de ENAIRE
 
-**Cometa 1.13.1.** La capa es una caché local de las zonas geográficas publicadas. Cometa no es el visor oficial de ENAIRE y no autoriza el vuelo. [English](#english).
+**Cometa 1.13.2.** La capa es una caché local de las zonas geográficas publicadas. Cometa no es el visor oficial de ENAIRE y no autoriza el vuelo. [English](#english).
 
 ## Cuatro estados
 
@@ -31,7 +31,7 @@ Un sello junta los puntos, la capa, el relieve y el datum. Si mueves un punto, e
 
 ## Valla
 
-La valla MAVLink (`mission_type` 1) no entra en la 1.13.1. Este binario no puede escribir ese campo, y no hay una relectura en SITL de ArduPilot y PX4 que la justifique. No uses la evaluación local como si el vehículo hubiera recibido una geocerca.
+La valla MAVLink (`mission_type` 1) no entra en la 1.13.2. Este binario no puede escribir ese campo, y no hay una relectura en SITL de ArduPilot y PX4 que la justifique. No uses la evaluación local como si el vehículo hubiera recibido una geocerca.
 
 Los polígonos de ENAIRE no se exportan al GeoJSON ni al informe.
 
@@ -47,4 +47,4 @@ Optional terrain is Mapzen Terrarium on EGM96, zoom 9–12, about 19 m per pixel
 
 All four states require an explicit confirmation before a mission upload. The same gate applies in the UI and the driver: a live MAVLink session, disarmed, STANDBY, and on the ground. The upload does not arm, take off or change the flight mode. A seal covers the points, the layer, the terrain and the datum. Moving a point breaks the seal. Relative-altitude frames are not compared with AMSL without a datum.
 
-The MAVLink geofence (`mission_type` 1) is out of 1.13.1. This build cannot encode that field, and there is no ArduPilot/PX4 SITL read-back to justify a partial upload. Do not treat the local assessment as a fence on the vehicle. ENAIRE polygons are not written to GeoJSON or the flight report.
+The MAVLink geofence (`mission_type` 1) is out of 1.13.2. This build cannot encode that field, and there is no ArduPilot/PX4 SITL read-back to justify a partial upload. Do not treat the local assessment as a fence on the vehicle. ENAIRE polygons are not written to GeoJSON or the flight report.

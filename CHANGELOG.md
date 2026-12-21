@@ -1,12 +1,26 @@
 # Changelog
 
-Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión candidata 1.13.2-rc.1.
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 1.13.2.
 
-## [1.13.2-rc.1] — Unreleased
+## [1.13.2] — 2026-12-21
+
+### BETAFPV and live detection
+
+[Windows x64 installer](https://github.com/josete734/cometa/releases/download/v1.13.2/Cometa-Setup-x64.exe) · [Windows portable ZIP](https://github.com/josete734/cometa/releases/download/v1.13.2/Cometa-Windows-x64.zip) · [Mac · Apple Silicon](https://github.com/josete734/cometa/releases/download/v1.13.2/Cometa-macOS-arm64.zip)
+
+- **BETAFPV.** The bench identifies MSP and CRSF ports on Betaflight 4.5, discards stale readings and limits reconnection attempts.
+- **Radio.** Starting CRSF control requires recent telemetry and valid link statistics. A failsafe warning blocks startup. These changes have been tested on the bench. In-flight operation remains unverified.
+- **Vision.** The live detector checks the selected model with one inference. If RF-DETR repeatedly takes over 500 ms, Cometa tries a different DirectML configuration, then falls back to CPU if the slowdown persists.
+- **Since 1.11.1.** The update also includes the Grafito 2 interface, offline map fixes, model comparisons, simulator improvements and revised smoke alerts.
+
+### BETAFPV y detección en directo
+
+**Windows 10/11 x64** · [Descargar instalador](https://github.com/josete734/cometa/releases/download/v1.13.2/Cometa-Setup-x64.exe) · [ZIP portátil](https://github.com/josete734/cometa/releases/download/v1.13.2/Cometa-Windows-x64.zip) · **Mac con Apple Silicon** · [Descargar Cometa](https://github.com/josete734/cometa/releases/download/v1.13.2/Cometa-macOS-arm64.zip)
 
 - **Banco BETAFPV.** Cometa identifica los puertos MSP y CRSF de Betaflight 4.5, descarta lecturas antiguas y limita los reintentos de conexión.
-- **Radio.** Para iniciar el control por CRSF se exigen telemetría y estadísticas recientes con enlace válido. Un aviso de failsafe bloquea el inicio del control.
-- **Visión.** El detector en directo comprueba el modelo con una sola inferencia. Si RF-DETR supera repetidamente los 500 ms, Cometa prueba otra configuración de DirectML y, si persiste, usa CPU.
+- **Radio.** Para iniciar el control por CRSF se exigen telemetría y estadísticas recientes con enlace válido. Un aviso de failsafe bloquea el inicio del control. Las pruebas se han hecho en banco. Queda pendiente la validación en vuelo.
+- **Visión.** El detector en directo comprueba el modelo con una sola inferencia. Si RF-DETR supera repetidamente los 500 ms, Cometa prueba otra configuración de DirectML y, si persiste la lentitud, usa la CPU.
+- **Desde la 1.11.1.** La actualización también incluye la interfaz Grafito 2, correcciones de mapas sin conexión, comparativas de modelos, mejoras del simulador y ajustes en los avisos de humo.
 
 ## [1.13.1] — 2026-12-20
 

@@ -1,6 +1,6 @@
 # Registro, diagnóstico y envío
 
-**Cometa 1.13.1.** El registro técnico va en inglés. La interfaz sigue en los siete idiomas. [English](#english).
+**Cometa 1.13.2.** El registro técnico va en inglés. La interfaz sigue en los siete idiomas. [English](#english).
 
 ## Qué se escribe
 
