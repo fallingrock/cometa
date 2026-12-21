@@ -1,8 +1,24 @@
 # Changelog
 
-Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión candidata 1.13.4-rc.2.
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 1.13.4.
 
-## [1.13.4-rc.2] — Unreleased
+## [1.13.4] — 2026-12-21
+
+### Meteor practice and ELRS feedback
+
+[Windows x64 installer](https://github.com/josete734/cometa/releases/download/v1.13.4/Cometa-Setup-x64.exe) · [Windows portable ZIP](https://github.com/josete734/cometa/releases/download/v1.13.4/Cometa-Windows-x64.zip) · [Mac · Apple Silicon](https://github.com/josete734/cometa/releases/download/v1.13.4/Cometa-macOS-arm64.zip)
+
+- **F9 → F7 → Manual ELRS.** Practice from the ground in still air or switch on wind. Center holds throttle. Altitude and position remain manual. Assisted Angle is available separately.
+- **BETAFPV.** Arming requires a recent ready report. Unknown modes, failsafe and arming restrictions block new starts. Hold LB + RB for 0.3 s to request disarm. In flight this causes a fall. Minimum throttle alone does not disarm. Check the FC acknowledgement.
+- **Diagnostics.** Corrected throttle and yaw labels in the MSP bench. HDMI gaps and sampled control data are recorded independently. GPU rendering is now the simulator default with CPU fallback.
+- **Flight testing pending.** Verify controls on the bench with propellers removed. This update does not calibrate the aircraft or add position hold.
+
+### Práctica del Meteor y confirmación de ELRS
+
+- **F9 → F7 → ELRS manual.** Empieza en tierra con la curva del mando, gas progresivo y viento opcional. Al centrar se mantiene el gas. La altura y la posición siguen siendo manuales. El perfil Angle asistido se conserva por separado.
+- **Controladora.** Se exige un aviso reciente de modo listo para solicitar armado. Se distinguen STAB, ANGL, inhibiciones y fallos. El banco muestra gas y guiñada en sus ejes correctos.
+- **Registro.** Los cortes HDMI se cuentan entre imágenes recibidas. El registro del enlace incluye muestras del mando y los canales enviados aun cuando se interrumpe la imagen.
+- **Pendiente de validar en vuelo.** Comprueba los controles en banco sin hélices. Esta actualización conserva la calibración del aparato y no incorpora retención de posición.
 
 - **BETAFPV.** Mantener LB + RB juntos durante 0,3 s envía gas mínimo y ARM abajo. La pantalla espera confirmación de Betaflight. Desarmar en el aire provoca una caída. El gas mínimo por sí solo no desarma.
 - **Mando.** La prueba en seco muestra alabeo, cabeceo y los dos botones de corte. En la Legion, LB y RB se leen directamente aunque el asistente haya reasignado el gimbal a la cruceta. La curva ANGLE progresiva es opcional, solo para la conexión actual y sin cambios de gas ni guiñada.

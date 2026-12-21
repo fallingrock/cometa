@@ -2,7 +2,7 @@
 
 [Castellano](#guía-de-campo) · [Compatibility](COMPATIBILITY.md) · [Model registry](MODELO-REGISTRO.md)
 
-For Cometa 1.13.3 on [Windows x64](en/install.md) and [Apple Silicon Macs](macos.md). On some Mac keyboards, hold **Fn** when using a function key.
+For Cometa 1.13.4 on [Windows x64](en/install.md) and [Apple Silicon Macs](macos.md). On some Mac keyboards, hold **Fn** when using a function key.
 
 | Key | Start here |
 |---|---|
@@ -25,7 +25,9 @@ Open **Fly in simulator** on the home screen or press **F9**. The demo starts in
 - Cometa follows your system language by default. In **F7 → System → Language** or at the bottom of the left column, choose **System** or select Spanish, English, French, German, Russian, Catalan or Simplified Chinese. The choice is saved locally. Technical log messages and release notes may still use Spanish.
 - **F9** ends the demo. Demo telemetry is simulated. The app blocks new hardware connections and sighting records in this mode. Exit the demo before trying the capture device.
 
-### Check the simulator in Cometa 1.13.3
+### Check the simulator in Cometa 1.13.4
+
+In **F9 → F7 → Meteor75 · Manual ELRS**, select the ground start, center the sticks and press **Start climb**. The command starts at minimum. Increase throttle gradually and release to retain the level. Full down locks minimum until landing and a new start. Wind is off initially. Compare with assisted Angle to see how vertical assistance changes training. The simulation uses approximate physics. It cannot certify hover throttle or trim.
 
 Practice uses the GPU by default and switches to CPU if the renderer fails. To measure UI frame intervals without a screenshot, set `COMETA_BENCH_FLIGHTS=30` and run Cometa with `--demo` for at least 30 seconds. Open `pipeline-p95.json` in the settings folder. This measures the window, separately from the 3D camera.
 
@@ -131,7 +133,7 @@ While a real drone with GPS is connected, Cometa saves its position every second
 
 ## Guía de campo
 
-Guía de Cometa 1.13.3 para [Windows x64](instalar.md) y [Mac con Apple Silicon](macos.md#instalación-en-mac). En algunos teclados de Mac hay que mantener pulsada **Fn** al usar las teclas de función.
+Guía de Cometa 1.13.4 para [Windows x64](instalar.md) y [Mac con Apple Silicon](macos.md#instalación-en-mac). En algunos teclados de Mac hay que mantener pulsada **Fn** al usar las teclas de función.
 
 Abre **F1** para revisar el equipo, **F2** para probar los modelos y **F4** para ver las misiones. En **F7 → Vídeo** puedes configurar los instrumentos y la grabación. **F8** alterna entre el visor y la cabina.
 
@@ -146,7 +148,9 @@ Abre **F1** para revisar el equipo, **F2** para probar los modelos y **F4** para
 
 **F10** ensaya Sígueme, Vigilar o Buscar en el simulador; también incluye un recuento de vehículos con datos fijos. **Mayús+E** abre el ensayo de emisión. Ambos funcionan en local y permiten practicar sin enviar órdenes al dron ni publicar vídeo. [Cómo ensayar los dos recorridos](grafito-salida.md).
 
-### Medir el simulador en Cometa 1.13.3
+### Medir el simulador en Cometa 1.13.4
+
+En **F9 → F7 → Meteor75 · ELRS manual** empiezas en tierra. Centra las palancas, pulsa **Iniciar subida** y sube el gas poco a poco. Al soltar conservas el porcentaje. Abajo del todo bloquea el mínimo hasta aterrizar y volver a iniciar. El viento empieza desactivado. Compara con Angle asistido para distinguir la ayuda vertical. El modelo físico es aproximado. No uses su gas de equilibrio ni sus ángulos para calibrar el aparato.
 
 La práctica usa la GPU por defecto y pasa a CPU si el motor gráfico falla. Para medir los intervalos entre fotogramas de la interfaz sin capturar la pantalla, asigna `COMETA_BENCH_FLIGHTS=30` y ejecuta Cometa con `--demo` durante al menos 30 segundos. Abre `pipeline-p95.json` en la carpeta de ajustes. La cámara 3D se mide por separado.
 
