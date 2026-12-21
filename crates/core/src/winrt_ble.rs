@@ -387,7 +387,8 @@ pub fn pair_and_get_wifi(
         .enable_all()
         .build()
         .map_err(|e| format!("BLE: runtime tokio no disponible: {e}"))?;
-    let ident = cred::load_or_create_ble_identity(opts.identity_file.as_deref());
+    let (ident, ident_warning) =
+        cred::load_or_create_ble_identity_checked(opts.identity_file.as_deref());
 
     runtime.block_on(async move {
         // Cola de candidatos: dirección fija o los del scan, NEO primero y hasta 3
@@ -450,14 +451,9 @@ pub fn pair_and_get_wifi(
             link_holder = Some(link);
             match result {
                 Ok(creds) => {
-                    if cred::save_credentials(&creds, None).is_err() {
-                        emit(
-                            &on_status,
-                            "ble_done",
-                            "No se pudieron guardar las credenciales.",
-                        );
-                    }
+                    let saved = cred::save_credentials(&creds, None).is_ok();
                     emit(&on_status, "ble_done", "BLE: credenciales recibidas.");
+                    crate::ble::emit_save_warnings(&on_status, saved, &ident_warning);
                     out = Ok(creds);
                     break;
                 }

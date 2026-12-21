@@ -672,6 +672,28 @@ impl<W: BleWriter> BleExchange<W> {
 // ---------------------------------------------------------------------------
 // Flujo completo: descubrir, emparejar y leer credenciales Wi-Fi
 // ---------------------------------------------------------------------------
+/// Warnings for pairing data that could not be stored (shown after the success line).
+pub(crate) fn emit_save_warnings(
+    on_status: &Option<StatusFn>,
+    creds_saved: bool,
+    ident_warning: &Option<String>,
+) {
+    if ident_warning.is_some() {
+        emit(
+            on_status,
+            "ble_done",
+            "No se pudo guardar la identidad Bluetooth: habrá que emparejar de nuevo.",
+        );
+    }
+    if !creds_saved {
+        emit(
+            on_status,
+            "ble_done",
+            "No se pudieron guardar las credenciales.",
+        );
+    }
+}
+
 fn emit(on_status: &Option<StatusFn>, stage: &str, msg: &str) {
     if let Some(callback) = on_status {
         callback(stage, msg);
@@ -948,7 +970,8 @@ pub fn pair_and_get_wifi(
             .enable_all()
             .build()
             .map_err(|e| format!("BLE: runtime tokio no disponible: {e}"))?;
-        let ident = cred::load_or_create_ble_identity(opts.identity_file.as_deref());
+        let (ident, ident_warning) =
+            cred::load_or_create_ble_identity_checked(opts.identity_file.as_deref());
         let outcome = runtime.block_on(async {
             let mut active = None;
             let mut scanning = None;
@@ -1036,14 +1059,9 @@ pub fn pair_and_get_wifi(
         });
         match outcome {
             Ok(creds) => {
-                if cred::save_credentials(&creds, None).is_err() {
-                    emit(
-                        &on_status,
-                        "ble_done",
-                        "No se pudieron guardar las credenciales.",
-                    );
-                }
+                let saved = cred::save_credentials(&creds, None).is_ok();
                 emit(&on_status, "ble_done", "BLE: credenciales recibidas.");
+                emit_save_warnings(&on_status, saved, &ident_warning);
                 Ok(creds)
             }
             Err(msg) => Err(msg),
@@ -1155,6 +1173,22 @@ mod tests {
             has_dji_mfr: dji_mfr,
             rssi: Some(-50),
         }
+    }
+
+    #[test]
+    fn save_warnings_follow_the_success_line_and_name_each_failure() {
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sink = seen.clone();
+        let cb: Option<StatusFn> = Some(Arc::new(move |_stage: &str, msg: &str| {
+            sink.lock().unwrap().push(msg.to_string());
+        }));
+        emit_save_warnings(&cb, true, &None);
+        assert!(seen.lock().unwrap().is_empty());
+        emit_save_warnings(&cb, false, &Some("denied".into()));
+        let got = seen.lock().unwrap().clone();
+        assert_eq!(got.len(), 2);
+        assert!(got[0].contains("identidad Bluetooth"));
+        assert!(got[1].contains("credenciales"));
     }
 
     #[test]
