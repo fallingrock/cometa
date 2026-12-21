@@ -561,25 +561,95 @@ pub(super) fn merge_builtin(m: &mut Manifest) {
     }
 }
 
+/// SHA-256 results remembered by file size and modification time, so listing
+/// the models does not re-read gigabytes at every start.
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+struct HashCache {
+    files: BTreeMap<String, (u64, u128, String)>,
+    #[serde(skip)]
+    dirty: bool,
+}
+
+const HASH_CACHE_FILE: &str = ".sha256-cache.json";
+
+impl HashCache {
+    fn load(dir: &Path) -> Self {
+        std::fs::read(dir.join(HASH_CACHE_FILE))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+
+    fn save(&self, dir: &Path) {
+        if self.dirty {
+            if let Ok(text) = serde_json::to_string(self) {
+                let _ = crate::cred::atomic_write_text(&dir.join(HASH_CACHE_FILE), &text);
+            }
+        }
+    }
+
+    fn sha256(&mut self, path: &Path, md: &std::fs::Metadata) -> Option<String> {
+        self.sha256_with(path, md, sha256_file)
+    }
+
+    fn sha256_with(
+        &mut self,
+        path: &Path,
+        md: &std::fs::Metadata,
+        compute: impl FnOnce(&Path) -> Option<String>,
+    ) -> Option<String> {
+        let name = path.file_name()?.to_string_lossy().into_owned();
+        let stamp = md
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_nanos());
+        if let (Some(stamp), Some((size, at, sha))) = (stamp, self.files.get(&name)) {
+            if *size == md.len() && *at == stamp {
+                return Some(sha.clone());
+            }
+        }
+        let sha = compute(path)?;
+        if let Some(stamp) = stamp {
+            self.files.insert(name, (md.len(), stamp, sha.clone()));
+            self.dirty = true;
+        }
+        Some(sha)
+    }
+}
+
 /// Descubre modelos: resuelve ruta y verifica integridad. NO carga ONNX.
+/// Corre al arrancar: reutiliza el SHA-256 de un fichero que no ha cambiado de
+/// tamaño ni de fecha. `verify` (activar, importar, auditar) sigue leyéndolo entero.
 pub fn discover(manifest: &Manifest, dir: &Path) -> Vec<Discovered> {
-    manifest
+    let mut cache = HashCache::load(dir);
+    let found = manifest
         .models
         .iter()
         .map(|spec| {
             let spec = super::library::resolve(dir, &spec.id).unwrap_or_else(|| spec.clone());
             let path = dir.join(&spec.file);
-            let available = verify(&path, &spec);
+            let available = verify_with(&path, &spec, |p, md| cache.sha256(p, md));
             Discovered {
                 spec,
                 path,
                 available,
             }
         })
-        .collect()
+        .collect();
+    cache.save(dir);
+    found
 }
 
 pub fn verify(path: &Path, spec: &ModelSpec) -> Availability {
+    verify_with(path, spec, |p, _| sha256_file(p))
+}
+
+fn verify_with(
+    path: &Path,
+    spec: &ModelSpec,
+    hash: impl FnOnce(&Path, &std::fs::Metadata) -> Option<String>,
+) -> Availability {
     if !valid_file_name(&spec.file) || !combination_allowed(spec) {
         return Availability::Unsupported;
     }
@@ -600,7 +670,7 @@ pub fn verify(path: &Path, spec: &ModelSpec) -> Availability {
     let Some(expected) = spec.sha256.as_deref() else {
         return Availability::MissingHash;
     };
-    match sha256_file(path) {
+    match hash(path, &md) {
         Some(actual) => {
             if !actual.eq_ignore_ascii_case(expected.trim()) {
                 return Availability::BadHash {
@@ -628,6 +698,35 @@ pub use crate::update::sha256_hex;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hash_cache_rehashes_only_when_size_or_date_change() {
+        let dir = std::env::temp_dir().join(format!("cometa-hash-cache-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("m.onnx");
+        std::fs::write(&path, b"abc").unwrap();
+        let md = std::fs::metadata(&path).unwrap();
+        let mut calls = 0;
+        let mut cache = HashCache::default();
+        let mut hash = |cache: &mut HashCache, md: &std::fs::Metadata| {
+            cache.sha256_with(&path, md, |p| {
+                calls += 1;
+                sha256_file(p)
+            })
+        };
+        let first = hash(&mut cache, &md).unwrap();
+        assert_eq!(first, sha256_hex(b"abc"));
+        assert_eq!(hash(&mut cache, &md), Some(first.clone()));
+        cache.save(&dir);
+        let mut cache = HashCache::load(&dir);
+        assert_eq!(hash(&mut cache, &md), Some(first), "survives a restart");
+        std::fs::write(&path, b"abcd").unwrap();
+        let md = std::fs::metadata(&path).unwrap();
+        assert_eq!(hash(&mut cache, &md), Some(sha256_hex(b"abcd")));
+        assert_eq!(calls, 2, "only the first read and the changed size hash");
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     fn spec(id: &str, file: &str) -> ModelSpec {
         ModelSpec {
