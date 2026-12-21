@@ -200,6 +200,7 @@ impl Controller {
     }
 
     /// True while the previous Wi-Fi is still being restored after a disconnect.
+    #[allow(dead_code)] // read by the new interface; the banner stage "disconnecting" mirrors it
     pub fn closing(&self) -> bool {
         self.closer.as_ref().is_some_and(|h| !h.is_finished())
     }
