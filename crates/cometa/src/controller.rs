@@ -908,7 +908,7 @@ impl Controller {
         );
         let target = flights_dir().join(&name);
         let tx = self.notify_tx.clone();
-        std::thread::Builder::new()
+        let spawned = std::thread::Builder::new()
             .name("cometa-photo".into())
             .spawn(move || {
                 let native = worker.and_then(|w| w.request_photo(Duration::from_secs(2)));
@@ -927,9 +927,11 @@ impl Controller {
                         let _ = tx.send(format!("No se pudo guardar la foto: {e}"));
                     }
                 }
-            })
-            .ok();
-        "Guardando foto…".into()
+            });
+        match spawned {
+            Ok(_) => "Guardando foto…".into(),
+            Err(e) => format!("No se pudo guardar la foto: {e}"),
+        }
     }
 }
 
@@ -978,16 +980,30 @@ fn remux_recording(path: &Path) -> Result<PathBuf, String> {
     decode::remux_to_mp4(path, 30)
 }
 
-/// PNG RGB24 en disco (fotos).
+/// PNG RGB24 en disco (fotos). Escribe a `<nombre>.part` y renombra: la galería
+/// nunca ve una foto a medias y un fallo no deja nada.
 pub fn save_png(frame: &RgbFrame, path: &std::path::Path) -> Result<(), String> {
-    image::save_buffer(
-        path,
+    // The encoder panics on a wrong length, and a panic in the photo thread is silent.
+    if frame.rgb.len() != frame.width as usize * frame.height as usize * 3 {
+        return Err("fotograma no válido".into());
+    }
+    let mut part = path.as_os_str().to_owned();
+    part.push(".part");
+    let part = PathBuf::from(part);
+    let result = image::save_buffer_with_format(
+        &part,
         &frame.rgb,
         frame.width,
         frame.height,
         image::ColorType::Rgb8,
+        image::ImageFormat::Png,
     )
     .map_err(|e| e.to_string())
+    .and_then(|()| std::fs::rename(&part, path).map_err(|e| e.to_string()));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    result
 }
 
 pub fn make_gamepad() -> Arc<dyn GamepadProvider> {
@@ -1347,6 +1363,38 @@ mod tests {
         let data = std::fs::read(&path).unwrap();
         assert!(data.len() > 8);
         assert_eq!(&data[1..4], b"PNG");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn save_png_leaves_no_partial_file_when_it_fails() {
+        let dir = std::env::temp_dir().join(format!("cometa-photo-fail-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("foto.png");
+        // 2x2 needs 12 bytes: must be an error, not a panic that kills the thread.
+        let frame = RgbFrame {
+            rgb: vec![1, 2, 3],
+            width: 2,
+            height: 2,
+        };
+        assert!(save_png(&frame, &path).is_err());
+        // Cannot publish over a directory: the temporary must not survive the failure.
+        let blocked = dir.join("bloqueada.png");
+        std::fs::create_dir(&blocked).unwrap();
+        let good = RgbFrame {
+            rgb: vec![9; 12],
+            width: 2,
+            height: 2,
+        };
+        assert!(save_png(&good, &blocked).is_err());
+        let left: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().collect();
+        assert_eq!(left.len(), 1, "left behind: {left:?}");
+        std::fs::remove_dir(&blocked).unwrap();
+        // A good save replaces an old photo whole and leaves no temporary.
+        std::fs::write(&path, b"old").unwrap();
+        save_png(&good, &path).unwrap();
+        assert_eq!(&std::fs::read(&path).unwrap()[1..4], b"PNG");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         std::fs::remove_dir_all(&dir).ok();
     }
 
