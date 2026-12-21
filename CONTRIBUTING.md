@@ -151,7 +151,7 @@ Estado actual, para que sepas de dónde partes:
 
 - **DJI Neo**: el único en el camino real de vuelo. El controlador crea su sesión directamente.
 - **ELRS/CRSF**: conectable desde CONEXIÓN, sin verificar con hardware real, sin despegue/aterrizaje por comando, sin vídeo ni RTH.
-- **Betaflight (MSP)** dispone de un banco USB de solo lectura. **MAVLink** permite consultar telemetría y transferir misiones mediante UDP. Ambos se prueban en simulación y mantienen deshabilitado el pilotaje manual. Consulta [los límites de cada conexión](docs/DRIVERS.md).
+- **Betaflight (MSP)** dispone de un banco USB de solo lectura, sin pilotaje. **MAVLink** consulta telemetría, transfiere misiones y, con un perfil DroneBridge o SITL y telemetría de vehículo, permite quitar SEGURO y pilotar con los sticks tras 0,25 s de neutro. Ambos se prueban en simulación y ninguno está validado en vuelo. Consulta [los límites de cada conexión](docs/DRIVERS.md).
 
 Para proponer un driver, abre primero un issue con:
 
