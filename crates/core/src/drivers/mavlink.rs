@@ -436,7 +436,8 @@ pub enum Command {
     Land,
     /// Armado explícito y, solo tras estado armado, `MAV_CMD_NAV_TAKEOFF`.
     Takeoff,
-    UploadMission(Vec<crate::mission_plan::Waypoint>, Reply),
+    /// Waypoints and the plan's cruise speed in m/s.
+    UploadMission(Vec<crate::mission_plan::Waypoint>, f64, Reply),
 }
 
 /// Sesión MAVLink: hilo propio con `Shared` (contrato idéntico al driver Neo).
@@ -517,7 +518,7 @@ impl MavlinkSession {
     /// Encola un comando para el engine (thread-safe, callable desde la UI).
     pub fn push(&self, cmd: Command) {
         if crate::sync::lock(&self.shared.snapshot).stage != Stage::Live {
-            if let Command::UploadMission(_, reply) = cmd {
+            if let Command::UploadMission(_, _, reply) = cmd {
                 let _ = reply.try_send(Err("Sin enlace MAVLink activo".into()));
             }
             return;
@@ -772,8 +773,10 @@ impl DriverSession for MavlinkSession {
     fn upload_mission(
         &self,
         waypoints: &[crate::mission_plan::Waypoint],
+        cruise_speed_ms: f64,
     ) -> Result<std::sync::mpsc::Receiver<Result<usize, String>>, String> {
         validate_upload(waypoints)?;
+        validate_speed(cruise_speed_ms)?;
         let snap = self.snapshot();
         if !mission_upload_allowed(mission_upload_facts(
             snap.stage == Stage::Live,
@@ -788,7 +791,11 @@ impl DriverSession for MavlinkSession {
             );
         }
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
-        self.push(Command::UploadMission(waypoints.to_vec(), tx));
+        self.push(Command::UploadMission(
+            waypoints.to_vec(),
+            cruise_speed_ms,
+            tx,
+        ));
         Ok(rx)
     }
 }
@@ -1195,6 +1202,87 @@ fn validate_upload(waypoints: &[crate::mission_plan::Waypoint]) -> Result<u16, S
     u16::try_from(waypoints.len()).map_err(|_| "Demasiados waypoints para MAVLink".into())
 }
 
+fn validate_speed(speed_ms: f64) -> Result<(), String> {
+    if speed_ms.is_finite() && speed_ms > 0.0 && speed_ms <= f64::from(f32::MAX) {
+        Ok(())
+    } else {
+        Err("La velocidad de crucero de la misión no es válida".into())
+    }
+}
+
+/// The items a vehicle gets, in sequence order. ArduPilot reserves item 0 for the
+/// home position and overwrites it, so the plan is shifted by one there; PX4 has
+/// no home item. The plan's cruise speed goes before the first waypoint.
+/// shortcut: the item 0 position is the vehicle's, ArduPilot ignores it; use the
+/// real home if a vehicle ever honours it.
+fn mission_items(
+    waypoints: &[crate::mission_plan::Waypoint],
+    speed_ms: f64,
+    autopilot: Option<apm::MavAutopilot>,
+    home: (i32, i32),
+) -> Vec<apm::MISSION_ITEM_INT_DATA> {
+    let item =
+        |command, frame, x, y, z, param1, param2, param3, param4| apm::MISSION_ITEM_INT_DATA {
+            param1,
+            param2,
+            param3,
+            param4,
+            x,
+            y,
+            z,
+            seq: 0,
+            command,
+            target_system: 0,
+            target_component: 0,
+            frame,
+            current: 0,
+            autocontinue: 1,
+        };
+    let mut items = Vec::with_capacity(waypoints.len() + 2);
+    if autopilot == Some(apm::MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA) {
+        items.push(item(
+            apm::MavCmd::MAV_CMD_NAV_WAYPOINT,
+            apm::MavFrame::MAV_FRAME_GLOBAL,
+            home.0,
+            home.1,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+        ));
+    }
+    // Ground speed (param1 = 1), the requested m/s, no throttle change (-1).
+    items.push(item(
+        apm::MavCmd::MAV_CMD_DO_CHANGE_SPEED,
+        apm::MavFrame::MAV_FRAME_MISSION,
+        0,
+        0,
+        0.0,
+        1.0,
+        speed_ms as f32,
+        -1.0,
+        0.0,
+    ));
+    for wp in waypoints {
+        items.push(item(
+            apm::MavCmd::MAV_CMD_NAV_WAYPOINT,
+            apm::MavFrame::MAV_FRAME_GLOBAL_RELATIVE_ALT,
+            (wp.lat * 1e7).round() as i32,
+            (wp.lon * 1e7).round() as i32,
+            wp.alt_m as f32,
+            wp.hold_s.max(0.0) as f32,
+            0.0,
+            0.0,
+            f32::NAN,
+        ));
+    }
+    for (seq, it) in items.iter_mut().enumerate() {
+        it.seq = seq as u16;
+    }
+    items
+}
+
 type Reply = std::sync::mpsc::SyncSender<Result<usize, String>>;
 
 struct ControlGate {
@@ -1234,7 +1322,9 @@ enum Transaction {
     },
     Upload {
         peer: Peer,
-        waypoints: Vec<crate::mission_plan::Waypoint>,
+        items: Vec<apm::MISSION_ITEM_INT_DATA>,
+        /// Waypoints of the plan, the number the caller is told on success.
+        waypoints: usize,
         next: u16,
         reply: Reply,
         deadline: Instant,
@@ -1355,13 +1445,25 @@ impl Transaction {
         let now = Instant::now();
         let peer = tele.peer.filter(|_| tele.live(now))?;
         match cmd {
-            Command::UploadMission(waypoints, reply) => {
-                let count = match validate_upload(&waypoints) {
-                    Ok(n) => n,
-                    Err(error) => {
-                        let _ = reply.try_send(Err(error));
-                        return None;
-                    }
+            Command::UploadMission(waypoints, speed_ms, reply) => {
+                if let Err(error) = validate_upload(&waypoints).and(validate_speed(speed_ms)) {
+                    let _ = reply.try_send(Err(error));
+                    return None;
+                }
+                let home = tele
+                    .pos
+                    .as_ref()
+                    .map(|(p, _)| (p.lat, p.lon))
+                    .unwrap_or_else(|| {
+                        (
+                            (waypoints[0].lat * 1e7).round() as i32,
+                            (waypoints[0].lon * 1e7).round() as i32,
+                        )
+                    });
+                let items = mission_items(&waypoints, speed_ms, tele.autopilot, home);
+                let Ok(count) = u16::try_from(items.len()) else {
+                    let _ = reply.try_send(Err("Demasiados waypoints para MAVLink".into()));
+                    return None;
                 };
                 if !tele.can_upload(now) {
                     log.info("[mavlink] mission_upload_blocked reason=gate");
@@ -1380,7 +1482,8 @@ impl Transaction {
                 }
                 Some(Self::Upload {
                     peer,
-                    waypoints,
+                    items,
+                    waypoints: waypoints.len(),
                     next: 0,
                     reply,
                     deadline: now + MISSION_UPLOAD_TIMEOUT,
@@ -1585,6 +1688,7 @@ impl Transaction {
             ),
             Self::Upload {
                 peer,
+                items,
                 waypoints,
                 next,
                 reply,
@@ -1600,11 +1704,11 @@ impl Transaction {
                             "Misión rechazada por el autopiloto: {:?}",
                             ack.mavtype
                         ))
-                    } else if usize::from(*next) != waypoints.len() {
+                    } else if usize::from(*next) != items.len() {
                         // Un ACK de una operación anterior no completa la actual.
                         return false;
                     } else {
-                        Ok(waypoints.len())
+                        Ok(*waypoints)
                     }
                 } else {
                     #[allow(deprecated)]
@@ -1617,7 +1721,7 @@ impl Transaction {
                     if seq > *next || next.saturating_sub(seq) > 1 {
                         return false;
                     }
-                    match send_mission_item(wire, *peer, seq, waypoints) {
+                    match send_mission_item(wire, *peer, seq, items) {
                         Ok(()) => {
                             if seq == *next {
                                 *next += 1;
@@ -1943,7 +2047,7 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
             let flight = matches!(cmd, Command::Arm | Command::Takeoff);
             let needs_neutral = matches!(cmd, Command::Arm | Command::Takeoff);
             if active.is_some() || !tele.live(now) {
-                if let Command::UploadMission(_, reply) = cmd {
+                if let Command::UploadMission(_, _, reply) = cmd {
                     let _ = reply.try_send(Err(
                         "Subida cancelada. Revisa la conexión y las operaciones pendientes.".into(),
                     ));
@@ -1951,7 +2055,7 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
                 continue;
             }
             if enqueued.elapsed() >= COMMAND_ACK_TIMEOUT {
-                if let Command::UploadMission(_, reply) = cmd {
+                if let Command::UploadMission(_, _, reply) = cmd {
                     let _ = reply.try_send(Err(
                         "Subida cancelada. Revisa la conexión y las operaciones pendientes.".into(),
                     ));
@@ -2030,28 +2134,15 @@ fn send_mission_item(
     wire: &mut Wire,
     peer: Peer,
     seq: u16,
-    waypoints: &[crate::mission_plan::Waypoint],
+    items: &[apm::MISSION_ITEM_INT_DATA],
 ) -> Result<(), String> {
-    let wp = waypoints
-        .get(seq as usize)
-        .ok_or_else(|| format!("El autopiloto pidió el waypoint fuera de rango #{seq}"))?;
-    let item = apm::MavMessage::MISSION_ITEM_INT(apm::MISSION_ITEM_INT_DATA {
-        param1: wp.hold_s.max(0.0) as f32,
-        param2: 0.0,
-        param3: 0.0,
-        param4: f32::NAN,
-        x: (wp.lat * 1e7).round() as i32,
-        y: (wp.lon * 1e7).round() as i32,
-        z: wp.alt_m as f32,
-        seq,
-        command: apm::MavCmd::MAV_CMD_NAV_WAYPOINT,
-        target_system: peer.system,
-        target_component: peer.component,
-        frame: apm::MavFrame::MAV_FRAME_GLOBAL_RELATIVE_ALT,
-        current: 0,
-        autocontinue: 1,
-    });
-    wire.send(peer, &item)
+    let mut item = items
+        .get(usize::from(seq))
+        .cloned()
+        .ok_or_else(|| format!("El autopiloto pidió el elemento fuera de rango #{seq}"))?;
+    item.target_system = peer.system;
+    item.target_component = peer.component;
+    wire.send(peer, &apm::MavMessage::MISSION_ITEM_INT(item))
         .map_err(|e| format!("Error enviando MISSION_ITEM_INT #{seq}: {e}"))?;
     Ok(())
 }
@@ -2537,7 +2628,7 @@ mod tests {
         );
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
         let mut op = Transaction::begin(
-            Command::UploadMission(vec![waypoint(); 2], tx),
+            Command::UploadMission(vec![waypoint(); 2], 5.0, tx),
             &mut wire,
             &mut tele,
             ControlGate {
@@ -2550,9 +2641,10 @@ mod tests {
         let apm::MavMessage::MISSION_COUNT(count) = read_message(&sock) else {
             panic!("mission count")
         };
+        // ArduPilot: home item, speed item and the two waypoints.
         assert_eq!(
             (count.target_system, count.target_component, count.count),
-            (23, 1, 2)
+            (23, 1, 4)
         );
         let req = |seq, target_system, target_component| {
             apm::MavMessage::MISSION_REQUEST_INT(apm::MISSION_REQUEST_INT_DATA {
@@ -2576,7 +2668,7 @@ mod tests {
         assert!(!op.poll(&mut wire, &mut tele, Some(&ack), &log));
         assert!(!op.poll(&mut wire, &mut tele, Some(&req(1, GCS_SYSID, 0)), &log));
         assert_eq!(wire.tx, 1);
-        for seq in [0, 0, 1] {
+        for seq in [0, 0, 1, 2, 3] {
             assert!(!op.poll(&mut wire, &mut tele, Some(&req(seq, GCS_SYSID, 0)), &log));
             let apm::MavMessage::MISSION_ITEM_INT(item) = read_message(&sock) else {
                 panic!("requested item")
@@ -2589,7 +2681,18 @@ mod tests {
                     item.current,
                     item.command
                 ),
-                (23, 1, seq, 0, apm::MavCmd::MAV_CMD_NAV_WAYPOINT)
+                (
+                    23,
+                    1,
+                    seq,
+                    0,
+                    [
+                        apm::MavCmd::MAV_CMD_NAV_WAYPOINT,
+                        apm::MavCmd::MAV_CMD_DO_CHANGE_SPEED,
+                        apm::MavCmd::MAV_CMD_NAV_WAYPOINT,
+                        apm::MavCmd::MAV_CMD_NAV_WAYPOINT,
+                    ][usize::from(seq)]
+                )
             );
             if seq == 0 {
                 assert!(!op.poll(&mut wire, &mut tele, Some(&ack), &log));
@@ -2745,7 +2848,7 @@ mod tests {
         while s.snapshot().osd.is_none() && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(20));
         }
-        let rx = s.upload_mission(&[waypoint()]).unwrap();
+        let rx = s.upload_mission(&[waypoint()], 5.0).unwrap();
         while s.snapshot().tx_packets == 0 && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -2757,6 +2860,8 @@ mod tests {
         assert!(s.snapshot().osd.is_none());
         assert!(s.snapshot().dry);
     }
+
+    type SeenItem = (u16, u16, i32, i32, f32, f32, f32, u8);
 
     #[derive(Default)]
     struct Observed {
@@ -2783,7 +2888,7 @@ mod tests {
         /// Raw `MAV_AUTOPILOT` of the heartbeat.
         autopilot: AtomicU8,
         /// (seq, command, x, y, z, param1, param2, frame) of every MISSION_ITEM_INT.
-        items: Mutex<Vec<(u16, u16, i32, i32, f32, f32, f32, u8)>>,
+        items: Mutex<Vec<SeenItem>>,
         /// `count` of the last MISSION_COUNT.
         count: AtomicU32,
         ids: Mutex<Vec<u32>>,
@@ -3133,6 +3238,9 @@ mod tests {
             44 if p.len() >= 2 => {
                 // MISSION_COUNT: count (u16 LE)
                 *mission_expected = u16::from_le_bytes([p[0], p[1]]);
+                observed
+                    .count
+                    .store(u32::from(*mission_expected), Ordering::SeqCst);
                 *mission_received = 0;
                 if *mission_expected > 0 {
                     let req = apm::MavMessage::MISSION_REQUEST_INT(apm::MISSION_REQUEST_INT_DATA {
@@ -3144,6 +3252,22 @@ mod tests {
                 }
             }
             73 => {
+                // Payload fields in wire order; v2 trims trailing zeros, so pad.
+                let mut f = [0u8; 40];
+                let n = usize::from(frame[1]).min(f.len());
+                f[..n].copy_from_slice(&p[..n]);
+                let f32_at = |i: usize| f32::from_le_bytes([f[i], f[i + 1], f[i + 2], f[i + 3]]);
+                let i32_at = |i: usize| i32::from_le_bytes([f[i], f[i + 1], f[i + 2], f[i + 3]]);
+                observed.items.lock().unwrap().push((
+                    u16::from_le_bytes([f[28], f[29]]),
+                    u16::from_le_bytes([f[30], f[31]]),
+                    i32_at(16),
+                    i32_at(20),
+                    f32_at(24),
+                    f32_at(0),
+                    f32_at(4),
+                    f[34],
+                ));
                 // MISSION_ITEM_INT recibido → pedir siguiente o enviar MISSION_ACK.
                 *mission_received += 1;
                 if *mission_received < *mission_expected {
@@ -3376,7 +3500,7 @@ mod tests {
             }
             std::thread::sleep(Duration::from_millis(50));
         }
-        assert!(s_armed.upload_mission(&wps).is_err());
+        assert!(s_armed.upload_mission(&wps, 5.0).is_err());
         s_armed.stop();
 
         // 2. Vehículo en tierra y desarmado → handshake completo hasta MISSION_ACK.
@@ -3391,7 +3515,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(50));
         }
         let rx = s_ground
-            .upload_mission(&wps)
+            .upload_mission(&wps, 5.0)
             .expect("en tierra debe encolar subida");
         let res = rx
             .recv_timeout(Duration::from_secs(5))
@@ -4280,7 +4404,8 @@ mod tests {
         };
         let upload = Transaction::Upload {
             peer,
-            waypoints: Vec::new(),
+            items: Vec::new(),
+            waypoints: 0,
             next: 0,
             reply: tx,
             deadline: soon,
@@ -4320,5 +4445,82 @@ mod tests {
         assert!(!tele.landing_mode(), "9 is not a PX4 landing mode");
         tele.custom_mode = (4 << 16) | (6 << 24);
         assert!(tele.landing_mode());
+    }
+
+    fn two_waypoints() -> Vec<crate::mission_plan::Waypoint> {
+        vec![
+            crate::mission_plan::Waypoint {
+                lat: 40.4167,
+                lon: -3.7037,
+                alt_m: 35.0,
+                hold_s: 2.0,
+                photo: false,
+            },
+            crate::mission_plan::Waypoint {
+                lat: 40.4172,
+                lon: -3.7031,
+                alt_m: 40.0,
+                hold_s: 0.0,
+                photo: false,
+            },
+        ]
+    }
+
+    /// Uploads `two_waypoints` at 7.5 m/s to a grounded mock and returns what it saw.
+    fn upload_to_mock(autopilot: apm::MavAutopilot) -> (usize, Arc<Observed>) {
+        let vehicle = MockVehicle::spawn_with(true, false);
+        vehicle
+            .observed
+            .autopilot
+            .store(autopilot as u8, Ordering::SeqCst);
+        let mut session = MavlinkSession::new(vehicle.endpoint(), test_cfg("upload-items"));
+        session.start();
+        assert!(wait_until(6, || {
+            let snap = session.snapshot();
+            snap.stage == Stage::Live && snap.osd.is_some()
+        }));
+        let rx = session.upload_mission(&two_waypoints(), 7.5).unwrap();
+        let done = rx.recv_timeout(Duration::from_secs(6)).unwrap().unwrap();
+        session.stop();
+        (done, vehicle.observed.clone())
+    }
+
+    #[test]
+    fn ardupilot_mission_starts_with_the_home_item_and_the_plan_speed() {
+        let (done, seen) = upload_to_mock(apm::MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA);
+        assert_eq!(done, 2, "the caller counts waypoints, not items");
+        assert_eq!(seen.count.load(Ordering::SeqCst), 4);
+        let items = seen.items.lock().unwrap().clone();
+        let seqs: Vec<u16> = items.iter().map(|i| i.0).collect();
+        assert_eq!(seqs, [0, 1, 2, 3]);
+        // Item 0 is the home slot ArduPilot overwrites, not the first waypoint.
+        assert_eq!(items[0].1, apm::MavCmd::MAV_CMD_NAV_WAYPOINT as u16);
+        assert_eq!(items[0].7, apm::MavFrame::MAV_FRAME_GLOBAL as u8);
+        assert_eq!(items[1].1, apm::MavCmd::MAV_CMD_DO_CHANGE_SPEED as u16);
+        assert_eq!((items[1].5, items[1].6), (1.0, 7.5));
+        assert_eq!((items[2].2, items[2].3), (404_167_000, -37_037_000));
+        assert_eq!(items[2].4, 35.0);
+        assert_eq!((items[3].2, items[3].3), (404_172_000, -37_031_000));
+    }
+
+    #[test]
+    fn px4_mission_has_no_home_item_but_keeps_the_plan_speed() {
+        let (done, seen) = upload_to_mock(apm::MavAutopilot::MAV_AUTOPILOT_PX4);
+        assert_eq!(done, 2);
+        assert_eq!(seen.count.load(Ordering::SeqCst), 3);
+        let items = seen.items.lock().unwrap().clone();
+        assert_eq!(items[0].1, apm::MavCmd::MAV_CMD_DO_CHANGE_SPEED as u16);
+        assert_eq!(items[0].6, 7.5);
+        assert_eq!(items[1].1, apm::MavCmd::MAV_CMD_NAV_WAYPOINT as u16);
+        assert_eq!((items[1].0, items[1].2), (1, 404_167_000));
+        assert_eq!(items[2].0, 2);
+    }
+
+    #[test]
+    fn mission_speed_must_be_a_positive_finite_number() {
+        for bad in [0.0, -1.0, f64::NAN, f64::INFINITY, 1e300] {
+            assert!(validate_speed(bad).is_err(), "{bad}");
+        }
+        assert!(validate_speed(0.5).is_ok());
     }
 }
