@@ -177,6 +177,8 @@ pub struct Controller {
     cancel: Arc<AtomicBool>,
     rx: Option<mpsc::Receiver<ConnectEvent>>,
     thread: Option<JoinHandle<()>>,
+    /// Background Wi-Fi restore started by the last disconnect (netsh/networksetup are slow).
+    closer: Option<JoinHandle<()>>,
     pub record_path: Option<PathBuf>,
     remux_pending: Vec<PathBuf>,
     remux_handles: Vec<JoinHandle<()>>,
@@ -195,6 +197,11 @@ pub struct Controller {
 impl Controller {
     pub fn busy(&self) -> bool {
         self.connecting.load(Ordering::SeqCst)
+    }
+
+    /// True while the previous Wi-Fi is still being restored after a disconnect.
+    pub fn closing(&self) -> bool {
+        self.closer.as_ref().is_some_and(|h| !h.is_finished())
     }
 
     pub fn idle_for_demo(&self) -> bool {
@@ -220,6 +227,7 @@ impl Controller {
             cancel: Arc::new(AtomicBool::new(false)),
             rx: None,
             thread: None,
+            closer: None,
             record_path: None,
             remux_pending: Vec::new(),
             remux_handles: Vec::new(),
@@ -284,6 +292,7 @@ impl Controller {
         }
         let keep_wifi = matches!(kind, ConnectKind::Udp);
         let prev = self.stop_active(false, keep_wifi);
+        let closer = self.closer.take();
         let cancel = Arc::new(AtomicBool::new(false));
         self.cancel = cancel.clone();
         self.connecting.store(true, Ordering::SeqCst);
@@ -317,6 +326,18 @@ impl Controller {
                         }
                     } else {
                         let _ = prev_handle.join();
+                    }
+                }
+                // The old Wi-Fi must be restored before this attempt joins another network.
+                if let Some(closer) = closer {
+                    if !cancel.load(Ordering::SeqCst) && !closer.is_finished() {
+                        *cometa_core::sync::lock(&banner) =
+                            ("connecting".into(), "Restaurando la Wi-Fi anterior…".into());
+                    }
+                    if !wait_finished(&closer, Some(&cancel), Duration::from_secs(15))
+                        && !cancel.load(Ordering::SeqCst)
+                    {
+                        log.warn("[connect] wifi_restore_timeout wait_s=15 continue=true");
                     }
                 }
                 if cancel.load(Ordering::SeqCst) {
@@ -620,11 +641,13 @@ impl Controller {
     pub fn shutdown(&mut self) {
         let prev = self.stop_active(false, false);
         if let Some(handle) = prev {
-            let deadline = Instant::now() + Duration::from_secs(15);
-            while !handle.is_finished() && Instant::now() < deadline {
-                std::thread::sleep(Duration::from_millis(25));
+            if wait_finished(&handle, None, Duration::from_secs(15)) {
+                let _ = handle.join();
             }
-            if handle.is_finished() {
+        }
+        // The user's own Wi-Fi must be back before the process ends.
+        if let Some(handle) = self.closer.take() {
+            if wait_finished(&handle, None, Duration::from_secs(15)) {
                 let _ = handle.join();
             }
         }
@@ -636,6 +659,7 @@ impl Controller {
 
     fn stop_active(&mut self, log_banner: bool, keep_wifi: bool) -> Option<JoinHandle<()>> {
         let was_flying = self.is_flying();
+        let mut closing = false;
         self.cancel.store(true, Ordering::SeqCst);
         self.cold_retry = None;
         if let Some(path) = self.record_path.take() {
@@ -656,17 +680,31 @@ impl Controller {
         }
         if !keep_wifi {
             self.low_latency.release();
-            // take() suelta el lock antes de close(): close() ejecuta netsh (perfiles y
-            // SSID previo) y no debe congelar la UI que consulta self.wifi.
+            // close() ejecuta netsh/networksetup (hasta 4 s): va a un hilo, encadenado tras
+            // el cierre anterior, para no congelar la UI ni pisar un cierre en marcha.
             let pending = cometa_core::sync::lock(&self.wifi).take();
             if let Some(mut conn) = pending {
-                conn.close();
+                if log_banner {
+                    self.set_banner("disconnecting", "Restaurando la Wi-Fi anterior…");
+                }
+                let banner = self.banner.clone();
+                self.closer = Some(spawn_close(self.closer.take(), move || {
+                    conn.close();
+                    let mut b = cometa_core::sync::lock(&banner);
+                    if b.0 == "disconnecting" {
+                        *b = (
+                            "disconnected".into(),
+                            "Desconectado. Elige CONECTAR o una ruta avanzada.".into(),
+                        );
+                    }
+                }));
+                closing = true;
             }
         }
         let prev = self.thread.take();
         self.rx = None;
         self.connecting.store(false, Ordering::SeqCst);
-        if log_banner {
+        if log_banner && !closing {
             self.set_banner(
                 "disconnected",
                 "Desconectado. Elige CONECTAR o una ruta avanzada.",
@@ -1164,6 +1202,31 @@ fn run_connect(
     }
 }
 
+/// Runs `job` on its own thread once `prev` (an earlier close) has finished.
+fn spawn_close(
+    prev: Option<JoinHandle<()>>,
+    job: impl FnOnce() + Send + 'static,
+) -> JoinHandle<()> {
+    std::thread::spawn(move || {
+        if let Some(prev) = prev {
+            let _ = prev.join();
+        }
+        job();
+    })
+}
+
+/// Polls until the thread ends, `cancel` is raised or `limit` passes; true if it ended.
+fn wait_finished(handle: &JoinHandle<()>, cancel: Option<&AtomicBool>, limit: Duration) -> bool {
+    let deadline = Instant::now() + limit;
+    while !handle.is_finished()
+        && !cancel.is_some_and(|c| c.load(Ordering::SeqCst))
+        && Instant::now() < deadline
+    {
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    handle.is_finished()
+}
+
 /// Credentials to store after a hand-typed network joined: the same network refreshes its
 /// key and keeps the paired MAC; another network never replaces a paired one.
 fn manual_creds_to_save(
@@ -1198,6 +1261,52 @@ mod tests {
             passphrase: "old".into(),
             mac: "AA:BB:CC:DD:EE:FF".into(),
         }
+    }
+
+    #[test]
+    fn slow_wifi_close_does_not_block_and_keeps_order() {
+        let log = Arc::new(LogSink::new(&std::env::temp_dir()));
+        let mut ctrl = Controller::new(log);
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let (o1, o2) = (order.clone(), order.clone());
+        let t0 = Instant::now();
+        let first = spawn_close(None, move || {
+            std::thread::sleep(Duration::from_millis(300));
+            o1.lock().unwrap().push(1);
+        });
+        ctrl.closer = Some(spawn_close(Some(first), move || o2.lock().unwrap().push(2)));
+        assert!(
+            t0.elapsed() < Duration::from_millis(100),
+            "spawning must not block"
+        );
+        assert!(ctrl.closing(), "the intermediate state is visible");
+        ctrl.shutdown();
+        assert!(!ctrl.closing());
+        assert_eq!(
+            *order.lock().unwrap(),
+            vec![1, 2],
+            "shutdown waits for restores in order"
+        );
+    }
+
+    #[test]
+    fn disconnect_returns_before_a_slow_restore_finishes() {
+        let log = Arc::new(LogSink::new(&std::env::temp_dir()));
+        let mut ctrl = Controller::new(log);
+        let done = Arc::new(AtomicBool::new(false));
+        let d = done.clone();
+        ctrl.closer = Some(spawn_close(None, move || {
+            std::thread::sleep(Duration::from_millis(300));
+            d.store(true, Ordering::SeqCst);
+        }));
+        *ctrl.wifi.lock().unwrap() = Some(WifiConnection::manual("192.168.2.1"));
+        let t0 = Instant::now();
+        ctrl.disconnect(true);
+        assert!(t0.elapsed() < Duration::from_millis(100));
+        assert!(ctrl.closing() && !done.load(Ordering::SeqCst));
+        assert_eq!(ctrl.banner().0, "disconnecting");
+        ctrl.shutdown();
+        assert!(done.load(Ordering::SeqCst));
     }
 
     #[test]
