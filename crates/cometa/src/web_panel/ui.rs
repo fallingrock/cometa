@@ -60,7 +60,10 @@ pub(super) fn settings(app: &mut CometaApp, ui: &mut Ui) {
                 .changed();
             if changed && app.settings.web_panel_port != port as u16 {
                 app.edit_settings(|s| s.web_panel_port = port as u16);
-                app.web_panel.sync(&app.settings);
+                // `sync` waits for the value to settle; come back right after.
+                ui.ctx().request_repaint_after(
+                    super::PORT_SETTLE + std::time::Duration::from_millis(50),
+                );
             }
         });
         ui.label(
