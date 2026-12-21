@@ -674,6 +674,21 @@ const TELEMETRY_NONE: &str =
 /// Shown when "Activar control" is refused, so SEGURO never comes back silently.
 const ARM_REFUSED: &str =
     "No armado: gas abajo del todo, resto de sticks centrados, sin botones y con telemetría del dron";
+/// Why Cometa will not arm for a given Betaflight flight-mode text. The sticks
+/// message would be wrong here: the cause is the flight controller's state.
+fn mode_refusal(raw: &str) -> &'static str {
+    use crsf::FcArm::*;
+    let mode = crsf::FcMode::parse(raw);
+    match mode.arm {
+        Inhibited => "Betaflight tiene el armado bloqueado: el motivo sale en Betaflight Configurator (Arming disabled)",
+        RescueUnavailable => "Betaflight desarmado sin rescate GPS disponible: espera a tener satélites",
+        Failsafe => "Betaflight está en FAILSAFE: no se puede armar",
+        Ready if mode.name == "WAIT" => "Betaflight espera el fix de GPS (WAIT): no se arma hasta que lo tenga",
+        Ready | Unknown => "Betaflight está en un modo que Cometa no arma: solo Acro, Angle, Horizon o Air",
+        Armed => ARM_REFUSED,
+    }
+}
+
 /// Cometa sends ARM high but Betaflight's own flight-mode frame still says
 /// disarmed. CRSF does not carry the arming-disabled reason itself.
 const FC_NOT_ARMED: &str = "Betaflight no ha armado. Control desactivado.";
@@ -1076,7 +1091,15 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
                         "sticks_not_ready"
                     };
                     log.warn(&format!("[crsf] arm_refused reason={reason}"));
-                    crate::sync::lock(&shared.snapshot).takeoff_refusal = ARM_REFUSED.into();
+                    let text = match (reason, &telemetry.flight_mode) {
+                        ("mode_not_ready", Some((at, raw)))
+                            if now.saturating_duration_since(*at) <= MODE_INTERVAL =>
+                        {
+                            mode_refusal(raw)
+                        }
+                        _ => ARM_REFUSED,
+                    };
+                    crate::sync::lock(&shared.snapshot).takeoff_refusal = text.into();
                 }
                 _ => {}
             }
@@ -2188,6 +2211,21 @@ mod tests {
             telemetry.expire(&mut snap, now + Duration::from_secs(2));
             assert_eq!(snap.fc_armed(), None);
             assert!(!snap.fc_ready_to_arm());
+        }
+    }
+
+    #[test]
+    fn refusal_text_names_the_betaflight_state_not_the_sticks() {
+        for (raw, needle) in [
+            ("ANGL!", "armado bloqueado"),
+            ("WAIT*", "GPS"),
+            ("ANGL?", "rescate GPS"),
+            ("!FS!", "FAILSAFE"),
+            ("RTH*", "no arma"),
+        ] {
+            let text = mode_refusal(raw);
+            assert!(text.contains(needle), "{raw}: {text}");
+            assert_ne!(text, ARM_REFUSED, "{raw}");
         }
     }
 
