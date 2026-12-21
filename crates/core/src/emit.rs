@@ -542,7 +542,7 @@ fn is_name(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
 
-fn encoder_candidates() -> &'static [&'static str] {
+pub(crate) fn encoder_candidates() -> &'static [&'static str] {
     if cfg!(target_os = "macos") {
         &["h264_videotoolbox", "libx264", "hevc_videotoolbox"]
     } else if cfg!(target_os = "windows") {

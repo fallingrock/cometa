@@ -571,3 +571,16 @@ fn web_panel_english_catalogue_covers_every_string() {
         problems.join("\n")
     );
 }
+
+#[test]
+fn web_panel_video_errors_name_the_codec_cause() {
+    let web = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/web");
+    let js = std::fs::read_to_string(web.join("app.js")).expect("app.js");
+    // Chrome cannot open old MPEG-4 Part 2 files: MediaError 4 must not read as a generic failure.
+    assert!(js.contains("function videoFailText(v)") && js.contains("v.error.code === 4"));
+    assert_eq!(
+        js.matches("L('No se pudo cargar el vídeo.')").count(),
+        1,
+        "video error handlers must go through videoFailText"
+    );
+}

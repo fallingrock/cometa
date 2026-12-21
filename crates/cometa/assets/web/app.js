@@ -1652,7 +1652,14 @@ function bindFlightVideo(v) {
   v.addEventListener('ended', () => { if (FL.video !== v) return; stopFollow(); FL.mode = ''; state.playing = false; syncPlayUi(); if (Number.isFinite(v.duration)) { setCursor(v.duration, 'video'); paintCursor(); clipUi(); } });
   // A seek the user makes with the native video controls moves the whole cursor; our own seeks are ignored for a moment.
   v.addEventListener('seeking', () => { if (performance.now() - FL.userSeekAt > 300 && FL.video === v) { setCursor(v.currentTime, 'video'); paintCursor(); } });
-  v.addEventListener('error', () => { if (FL.video !== v) return; FL.videoBad = true; FL.clipDur = NaN; setClipOut(false); clipUi(); renderRates(); toast(L('No se pudo cargar el vídeo.')); });
+  v.addEventListener('error', () => { if (FL.video !== v) return; FL.videoBad = true; FL.clipDur = NaN; setClipOut(false); clipUi(); renderRates(); toast(videoFailText(v)); });
+}
+
+// MediaError 4 = the browser has no decoder for the file (old MPEG-4 Part 2 recordings): say so and point to the download.
+function videoFailText(v) {
+  return v.error && v.error.code === 4
+    ? L('Este navegador no puede reproducir el códec de este vídeo (grabado con una versión antigua de Cometa). Descarga el archivo para verlo en otro reproductor.')
+    : L('No se pudo cargar el vídeo.');
 }
 
 // ---- Transport (P2a) -----------------------------------------------------------------------------------------
@@ -2549,7 +2556,7 @@ function openMedia(id, opts = {}) {
   const shown = $('.modal-media img, .modal-media video');
   shown.addEventListener('error', () => {
     // Closing the dialog empties the video on purpose; that is not a failure.
-    if (shown.isConnected && shown.getAttribute('src')) shown.parentElement.innerHTML = `<div class="empty" role="status">${shown.tagName === 'VIDEO' ? L('No se pudo cargar el vídeo.') : L('No se pudo cargar la imagen')}</div>`;
+    if (shown.isConnected && shown.getAttribute('src')) shown.parentElement.innerHTML = `<div class="empty" role="status">${shown.tagName === 'VIDEO' ? videoFailText(shown) : L('No se pudo cargar la imagen')}</div>`;
   }, { once: true });
 }
 function releaseModalVideo() {
