@@ -1111,18 +1111,24 @@ pub const PIP_MAX_H: u32 = 240;
 /// Fit `frame` inside `max_w`×`max_h` without enlarging it.
 /// A short or empty buffer is returned unchanged.
 pub fn fit_rgb(frame: RgbFrame, max_w: u32, max_h: u32) -> RgbFrame {
+    fit_rgb_ref(&frame, max_w, max_h).unwrap_or(frame)
+}
+
+/// Same as [`fit_rgb`] without taking or copying the source: `None` means the
+/// frame already fits (or cannot be scaled) and the caller keeps using it as is.
+pub fn fit_rgb_ref(frame: &RgbFrame, max_w: u32, max_h: u32) -> Option<RgbFrame> {
     if max_w == 0 || max_h == 0 || frame.width == 0 || frame.height == 0 {
-        return frame;
+        return None;
     }
     let need = (frame.width as usize)
         .saturating_mul(frame.height as usize)
         .saturating_mul(3);
     if frame.rgb.len() < need || (frame.width <= max_w && frame.height <= max_h) {
-        return frame;
+        return None;
     }
     let scale = (max_w as f32 / frame.width as f32).min(max_h as f32 / frame.height as f32);
     if !(scale.is_finite() && scale > 0.0 && scale < 1.0) {
-        return frame;
+        return None;
     }
     let w = ((frame.width as f32) * scale).floor() as u32;
     let h = ((frame.height as f32) * scale).floor() as u32;
@@ -1138,11 +1144,11 @@ pub fn fit_rgb(frame: RgbFrame, max_w: u32, max_h: u32) -> RgbFrame {
             out[di..di + 3].copy_from_slice(&frame.rgb[si..si + 3]);
         }
     }
-    RgbFrame {
+    Some(RgbFrame {
         rgb: out,
         width: w,
         height: h,
-    }
+    })
 }
 
 fn percentile(samples: &[f64], p: f64) -> f64 {
@@ -2109,6 +2115,51 @@ mod tests {
         neo.submit(vec![0, 0, 0, 1, 0x40]);
         assert_eq!(neo.queued(), 1);
         assert_eq!(hdmi.queued(), 0);
+    }
+
+    fn noisy(w: u32, h: u32) -> RgbFrame {
+        RgbFrame {
+            rgb: (0..w as usize * h as usize * 3)
+                .map(|i| (i.wrapping_mul(31) >> 3) as u8)
+                .collect(),
+            width: w,
+            height: h,
+        }
+    }
+
+    #[test]
+    fn fit_by_reference_matches_fit_by_value_and_borrows_when_it_fits() {
+        let big = noisy(640, 360);
+        let by_ref = fit_rgb_ref(&big, PIP_MAX_W, PIP_MAX_H).unwrap();
+        let by_value = fit_rgb(big.clone(), PIP_MAX_W, PIP_MAX_H);
+        assert_eq!(
+            (by_ref.width, by_ref.height, &by_ref.rgb),
+            (by_value.width, by_value.height, &by_value.rgb)
+        );
+        assert!(fit_rgb_ref(&noisy(320, 180), PIP_MAX_W, PIP_MAX_H).is_none());
+        assert!(fit_rgb_ref(&big, 0, 10).is_none());
+    }
+
+    /// Numbers for the cost of the old per-tick copy: `cargo test -p cometa-core --lib --release -- --ignored --nocapture frame_copy`.
+    #[test]
+    #[ignore]
+    fn frame_copy_cost_before_and_after() {
+        let frame = noisy(1920, 1080);
+        let time = |f: &mut dyn FnMut()| {
+            f();
+            let start = Instant::now();
+            for _ in 0..30 {
+                f();
+            }
+            start.elapsed().as_secs_f64() * 1000.0 / 30.0
+        };
+        let before = time(&mut || {
+            std::hint::black_box(fit_rgb(frame.clone(), PIP_MAX_W, PIP_MAX_H));
+        });
+        let after = time(&mut || {
+            std::hint::black_box(fit_rgb_ref(&frame, PIP_MAX_W, PIP_MAX_H));
+        });
+        eprintln!("pip preview 1080p: clone+fit {before:.2} ms, borrow+fit {after:.2} ms");
     }
 
     #[test]

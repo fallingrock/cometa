@@ -332,7 +332,8 @@ fn photo_input(frame: &crate::video::RgbFrame, size: u32) -> Result<Vec<f32>, St
     if side == 0 || size == 0 || size > 2048 {
         return Err("Imagen no válida".into());
     }
-    let rgb = image::RgbImage::from_raw(w, h, frame.rgb.clone()).ok_or("Imagen no válida")?;
+    let rgb = image::ImageBuffer::<image::Rgb<u8>, &[u8]>::from_raw(w, h, &frame.rgb[..])
+        .ok_or("Imagen no válida")?;
     let crop = image::imageops::crop_imm(&rgb, (w - side) / 2, (h - side) / 2, side, side);
     let resized =
         image::imageops::resize(&*crop, size, size, image::imageops::FilterType::CatmullRom);

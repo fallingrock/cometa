@@ -406,9 +406,18 @@ pub fn preprocess_sized(rgb: &[u8], w: u32, h: u32, size: u32) -> (Vec<f32>, f64
     let resized = if w == 0 || h == 0 {
         image::RgbImage::new(1, 1)
     } else {
-        let img = image::RgbImage::from_raw(w, h, rgb.to_vec())
-            .unwrap_or_else(|| image::RgbImage::new(w, h));
-        image::imageops::resize(&img, nw, nh, image::imageops::FilterType::Triangle)
+        // Borrow the pixels: copying a full frame per model per cycle is 6 MB at 1080p.
+        match image::ImageBuffer::<image::Rgb<u8>, &[u8]>::from_raw(w, h, rgb) {
+            Some(img) => {
+                image::imageops::resize(&img, nw, nh, image::imageops::FilterType::Triangle)
+            }
+            None => image::imageops::resize(
+                &image::RgbImage::new(w, h),
+                nw,
+                nh,
+                image::imageops::FilterType::Triangle,
+            ),
+        }
     };
     // Canvas 114 con el frame centrado; CHW float32 /255.
     let mut out = vec![114.0f32 / 255.0; (size * size * 3) as usize];
@@ -443,9 +452,17 @@ pub fn preprocess_stretch_sized(rgb: &[u8], w: u32, h: u32, size: u32) -> (Vec<f
     if w == 0 || h == 0 {
         return (out, sx, sy);
     }
-    let img =
-        image::RgbImage::from_raw(w, h, rgb.to_vec()).unwrap_or_else(|| image::RgbImage::new(w, h));
-    let resized = image::imageops::resize(&img, size, size, image::imageops::FilterType::Triangle);
+    let resized = match image::ImageBuffer::<image::Rgb<u8>, &[u8]>::from_raw(w, h, rgb) {
+        Some(img) => {
+            image::imageops::resize(&img, size, size, image::imageops::FilterType::Triangle)
+        }
+        None => image::imageops::resize(
+            &image::RgbImage::new(w, h),
+            size,
+            size,
+            image::imageops::FilterType::Triangle,
+        ),
+    };
     for (i, v) in resized.into_raw().into_iter().enumerate() {
         out[(i % 3) * (size * size) as usize + i / 3] = v as f32 / 255.0;
     }
@@ -1197,6 +1214,13 @@ impl Detector for FakeDetector {
     }
 }
 
+/// Latest frame in a slot, without copying pixels. Safe from any thread.
+pub fn latest_frame(slot: &FrameSlot) -> Option<Arc<crate::video::RgbFrame>> {
+    crate::sync::lock(slot)
+        .as_ref()
+        .map(|(frame, _)| frame.clone())
+}
+
 /// Frame vigente: (rgb24, w, h). Se llama en cada ciclo; nunca se cachea.
 pub type FrameProvider = Arc<dyn Fn() -> Option<(Arc<Vec<u8>>, u32, u32)> + Send + Sync>;
 /// Posición GPS (lat, lon) si hay fix; None si no.
@@ -1833,6 +1857,52 @@ mod tests {
         assert!(!diffuse_plume(&rgb[..16], 64, 32, &left));
         assert!(!diffuse_plume(&rgb, u32::MAX, u32::MAX, &left));
         assert!(!diffuse_plume(&rgb, 64, 32, &[f64::NAN; 6]));
+    }
+
+    #[test]
+    fn preprocessing_borrows_the_frame_and_keeps_the_same_numbers() {
+        let (w, h) = (96u32, 54u32);
+        let rgb: Vec<u8> = (0..w * h * 3).map(|i| (i * 7 % 251) as u8).collect();
+        // Reference: the old path that copied the whole frame first.
+        let img = image::RgbImage::from_raw(w, h, rgb.clone()).unwrap();
+        let want = image::imageops::resize(&img, 64, 36, image::imageops::FilterType::Triangle);
+        let (got, _, dw, dh) = preprocess_sized(&rgb, w, h, 64);
+        assert_eq!((dw, dh), (0, 14));
+        let plane = 64 * 64;
+        for y in 0..36usize {
+            for x in 0..64usize {
+                let px = want.get_pixel(x as u32, y as u32);
+                let at = (y + 14) * 64 + x;
+                for c in 0..3 {
+                    assert_eq!(got[c * plane + at], px[c] as f32 / 255.0);
+                }
+            }
+        }
+        // A buffer shorter than w*h*3 still degrades to a blank image instead of panicking.
+        assert_eq!(preprocess_sized(&rgb[..10], w, h, 64).0.len(), 64 * 64 * 3);
+        assert_eq!(
+            preprocess_stretch_sized(&rgb[..10], w, h, 32).0.len(),
+            32 * 32 * 3
+        );
+    }
+
+    #[test]
+    fn latest_frame_shares_the_published_arc() {
+        let frame = Arc::new(crate::video::RgbFrame {
+            rgb: vec![5; 12],
+            width: 2,
+            height: 2,
+        });
+        let meta = FrameMetadata {
+            pos: None,
+            height_m: None,
+            captured_at: Instant::now(),
+            received_at: std::time::SystemTime::now(),
+        };
+        let slot: FrameSlot = Arc::new(Mutex::new(Some((frame.clone(), meta))));
+        assert!(Arc::ptr_eq(&latest_frame(&slot).unwrap(), &frame));
+        *slot.lock().unwrap() = None;
+        assert!(latest_frame(&slot).is_none());
     }
 
     #[test]
