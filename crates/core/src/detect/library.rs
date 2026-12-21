@@ -224,7 +224,7 @@ pub fn measure_with_progress(
     if !manifest::verify(&model.path, spec).is_available() {
         return Err("Revisa la integridad del modelo".into());
     }
-    let detector = OnnxDetector::from_spec(spec, model.path.clone());
+    let mut detector = OnnxDetector::from_spec(spec, model.path.clone());
     if spec.task == Task::Classify {
         let env = super::ort_env()?;
         let x = photo_input(frame, spec.imgsz)?;
@@ -287,7 +287,7 @@ pub fn measure_with_progress(
         return run(false);
     }
     progress(0)?;
-    if !detector.load() {
+    if !detector.load_for_benchmark() {
         return Err(detector.reason());
     }
     let mut times = Vec::new();

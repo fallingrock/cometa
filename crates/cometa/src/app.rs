@@ -3927,7 +3927,8 @@ impl CometaApp {
             self.detect_frame.clone(),
             crate::models::engines(self),
         ));
-        svc.preload();
+        // Loading a disabled default here can block the user's first selection
+        // behind an unrelated GPU compilation. The active worker loads on start.
         svc.apply(self.settings.detect, self.settings.detect_conf);
         // Fotos FAUNA con la misma carpeta de vuelo (unidad extraíble si la hay).
         self.sightings = cometa_core::sightings::SightingStore::new(
@@ -3952,6 +3953,13 @@ impl CometaApp {
             }
         });
         self.reload_vision();
+        // An explicit choice can warm up while the pilot finishes setup.
+        // A running detector already loads from its own worker.
+        if !self.settings.detect && !ids.is_empty() {
+            if let Some(service) = &self.detection {
+                service.preload();
+            }
+        }
     }
 
     pub fn reload_vision(&mut self) {
@@ -3967,7 +3975,6 @@ impl CometaApp {
         // préstamo flexible ya no se pisa.
         let detectors = crate::models::engines(self);
         det.set_detectors(detectors);
-        det.preload();
         det.apply(self.settings.detect, self.settings.detect_conf);
     }
 

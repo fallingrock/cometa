@@ -28,16 +28,18 @@ pub use manifest::{
 };
 pub use modes::DetectMode;
 
+const FRAME_DEADLINE: Duration = Duration::from_millis(500);
+
 /// HUD boxes, tracker votes and audible alerts share the same capture deadline.
 pub fn fresh_capture(captured_at: Instant, now: Instant) -> bool {
     now.checked_duration_since(captured_at)
-        .is_some_and(|age| age <= Duration::from_millis(500))
+        .is_some_and(|age| age <= FRAME_DEADLINE)
 }
 
 pub const SIZE: u32 = 640;
 pub const RATE_HZ: f64 = 12.0;
 pub const MODEL_NAME: &str = "poc-m640-fp16.onnx";
-pub const WARMUP_RUNS: usize = 5;
+pub const WARMUP_RUNS: usize = 5; // Benchmark only. Live video needs one validated run.
 pub const MAX_ERRORS: u32 = 5; // fallos seguidos antes de dar la detección por no disponible
 
 /// Una inferencia completa, atómica: cajas, confirmadas y el frame que las produjo.
@@ -583,6 +585,43 @@ fn box_decoder(spec: &ModelSpec) -> Output {
     }
 }
 
+// RF-DETR can get stuck above the HUD deadline on the Radeon 780M without
+// returning an ORT error. Retry once without fusion, then stay on CPU for
+// this detector. Never retain two GPU sessions or cycle on each slow frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum RfPlan {
+    #[default]
+    DirectMl,
+    Unfused,
+    Cpu,
+}
+
+#[derive(Default)]
+struct RfHealth {
+    plan: RfPlan,
+    late: u8,
+}
+
+impl RfHealth {
+    fn observe(&mut self, runtime: Duration) -> bool {
+        if self.plan == RfPlan::Cpu || runtime <= FRAME_DEADLINE {
+            self.late = 0;
+            return false;
+        }
+        self.late += 1;
+        if self.late < 3 {
+            return false;
+        }
+        self.late = 0;
+        self.plan = if self.plan == RfPlan::DirectMl {
+            RfPlan::Unfused
+        } else {
+            RfPlan::Cpu
+        };
+        true
+    }
+}
+
 /// Detector ONNX: carga perezosa, DirectML con degradación a CPU (como el original).
 pub struct OnnxDetector {
     pub path: PathBuf,
@@ -601,6 +640,7 @@ pub struct OnnxDetector {
     loaded: AtomicBool,
     sess: Mutex<Option<ort::session::Session>>,
     load_lock: Mutex<()>,
+    rf: Option<Mutex<RfHealth>>,
     /// When the last load failed, the next time a reload may be attempted.
     retry_at: Mutex<Option<std::time::Instant>>,
 }
@@ -614,6 +654,7 @@ impl OnnxDetector {
     pub fn with_imgsz(path: Option<PathBuf>, imgsz: u32) -> Self {
         let path = path.unwrap_or_else(model_path);
         Self {
+            rf: is_stretch_model(&path).then(Default::default),
             output: Output::EndToEnd,
             preprocess: None,
             only_class: if is_stretch_model(&path) {
@@ -643,6 +684,7 @@ impl OnnxDetector {
     pub fn from_spec(spec: &ModelSpec, path: PathBuf) -> Self {
         // El manifest filtra y reasigna todas las clases en SafeDetector.
         Self {
+            rf: (spec.output_format == OutputFormat::RfDetr).then(Default::default),
             output: box_decoder(spec),
             preprocess: Some(spec.preprocess),
             only_class: None,
@@ -671,6 +713,26 @@ impl OnnxDetector {
         }
     }
 
+    fn rf_plan(&self) -> RfPlan {
+        self.rf
+            .as_ref()
+            .map(|state| crate::sync::lock(state).plan)
+            .unwrap_or_default()
+    }
+
+    fn rf_late(&self, runtime: Duration) -> bool {
+        let Some(state) = &self.rf else { return false };
+        let mut health = crate::sync::lock(state);
+        if !health.observe(runtime) {
+            return false;
+        }
+        crate::logbuf::warn(
+            "detect",
+            &format!("rfdetr_deadline_missed next={:?}", health.plan),
+        );
+        true
+    }
+
     fn open_session(
         &self,
         env: &ort::environment::Environment,
@@ -678,17 +740,37 @@ impl OnnxDetector {
     ) -> Result<ort::session::Session, String> {
         let builder = ort::session::Session::builder(env).map_err(|e| e.to_string())?;
         let mut builder = if directml {
+            let builder = if self.rf_plan() == RfPlan::Unfused {
+                builder
+                    .with_config_entry("ep.dml.disable_graph_fusion", "1")
+                    .map_err(|e| e.to_string())?
+            } else {
+                builder
+            };
+            let gpu = ort::ep::DirectML::default().with_performance_preference(
+                ort::ep::directml::PerformancePreference::HighPerformance,
+            );
             builder
+                .with_intra_threads(1)
+                .map_err(|e| e.to_string())?
+                .with_intra_op_spinning(false)
+                .map_err(|e| e.to_string())?
                 .with_parallel_execution(false)
                 .map_err(|e| e.to_string())?
                 .with_memory_pattern(false)
                 .map_err(|e| e.to_string())?
-                .with_execution_providers([ort::ep::DirectML::default().build().error_on_failure()])
+                .with_execution_providers([gpu.build().error_on_failure()])
                 .map_err(|e| e.to_string())?
         } else {
-            // CPU fallback: two non-spinning threads, so video, UI and sticks keep their cores.
+            // Two threads miss every RF-DETR deadline on the Legion. Leave
+            // at least half the logical processors for video, controls and UI.
+            let threads = if cfg!(windows) && self.rf.is_some() {
+                std::thread::available_parallelism().map_or(2, |n| (n.get() / 2).clamp(1, 8))
+            } else {
+                2
+            };
             builder
-                .with_intra_threads(2)
+                .with_intra_threads(threads)
                 .map_err(|e| e.to_string())?
                 .with_intra_op_spinning(false)
                 .map_err(|e| e.to_string())?
@@ -712,7 +794,7 @@ impl OnnxDetector {
         msg
     }
 
-    fn do_load(&self) -> Result<(), String> {
+    fn do_load(&self, warmup_runs: usize) -> Result<(), String> {
         if !self.output.emits_boxes() {
             return Err("task_not_decoded_as_boxes".into());
         }
@@ -732,11 +814,16 @@ impl OnnxDetector {
                 vec![0.0f32; 3 * side * side],
             ))
             .map_err(|e| e.to_string())?;
-            for _ in 0..WARMUP_RUNS {
+            for i in 0..warmup_runs {
                 let _guard = infer_lock().lock().unwrap_or_else(|e| e.into_inner());
+                let start = Instant::now();
                 let outputs = session
                     .run(ort::inputs![blank.view()])
                     .map_err(|e| e.to_string())?;
+                // Ignore shader compilation, time in the queue and decoding.
+                if dml && i > 0 && self.rf_late(start.elapsed()) {
+                    return Err("RF-DETR exceeded the frame deadline".into());
+                }
                 if self.output == Output::DeepForest {
                     crown_rows(&outputs)?;
                 } else if self.output == Output::Detr {
@@ -757,13 +844,16 @@ impl OnnxDetector {
             }
             Ok(session)
         };
-        let (sess, provider) = if cfg!(windows) {
-            match warmup(true) {
-                Ok(s) => (s, "DmlExecutionProvider"),
-                Err(_) => (warmup(false)?, "CPUExecutionProvider"),
+        let (sess, provider) = loop {
+            let plan = self.rf_plan();
+            if cfg!(windows) && plan != RfPlan::Cpu {
+                match warmup(true) {
+                    Ok(s) => break (s, "DmlExecutionProvider"),
+                    Err(_) if self.rf_plan() != plan => continue,
+                    Err(e) => crate::logbuf::warn("detect", &format!("directml_failed err={e}")),
+                }
             }
-        } else {
-            (warmup(false)?, "CPUExecutionProvider")
+            break (warmup(false)?, "CPUExecutionProvider");
         };
         *crate::sync::lock(&self.provider) = provider.into();
         *crate::sync::lock(&self.sess) = Some(sess);
@@ -908,13 +998,23 @@ pub fn detr_decode(logits: &[f32], boxes: &[f32], classes: usize, side: f32) -> 
     rows.concat()
 }
 
-impl Detector for OnnxDetector {
-    fn load(&self) -> bool {
+impl OnnxDetector {
+    fn load_for_benchmark(&mut self) -> bool {
+        let ready = self.load_with_warmup(WARMUP_RUNS);
+        // Keep every timed sample on the provider chosen during warm-up.
+        // Benchmarks report misses instead of scheduling live reloads.
+        if ready {
+            self.rf = None;
+        }
+        ready
+    }
+
+    fn load_with_warmup(&self, runs: usize) -> bool {
         let _guard = crate::sync::lock(&self.load_lock);
         if self.loaded.swap(true, Ordering::Relaxed) && self.available.load(Ordering::Relaxed) {
             return true; // reactivar la detección no vuelve a cargar ni a calentar
         }
-        match self.do_load() {
+        match self.do_load(runs) {
             Ok(()) => {
                 *crate::sync::lock(&self.reason) = String::new();
                 *crate::sync::lock(&self.retry_at) = None;
@@ -947,6 +1047,12 @@ impl Detector for OnnxDetector {
             }
         }
     }
+}
+
+impl Detector for OnnxDetector {
+    fn load(&self) -> bool {
+        self.load_with_warmup(1)
+    }
 
     fn retry_due(&self) -> bool {
         crate::sync::lock(&self.retry_at).is_none_or(|t| std::time::Instant::now() >= t)
@@ -977,8 +1083,19 @@ impl Detector for OnnxDetector {
             let outputs = {
                 // DirectML en iGPU AMD: dos Run() concurrentes tumban el driver.
                 let _g = infer_lock().lock().unwrap_or_else(|e| e.into_inner());
-                sess.run(ort::inputs![tensor.view()])
-                    .map_err(|e| self.run_failed(e))?
+                let start = Instant::now();
+                let result = sess
+                    .run(ort::inputs![tensor.view()])
+                    .map_err(|e| self.run_failed(e))?;
+                let elapsed = start.elapsed();
+                if self.rf.is_some()
+                    && *crate::sync::lock(&self.provider) == "DmlExecutionProvider"
+                    && self.rf_late(elapsed)
+                {
+                    // The worker reloads before reading the next frame.
+                    self.loaded.store(false, Ordering::Relaxed);
+                }
+                result
             };
             let flat = if self.output == Output::DeepForest {
                 crown_rows(&outputs)?
@@ -1508,9 +1625,12 @@ impl DetectionService {
             .unwrap_or_default()
     }
 
-    /// Carga el modelo en segundo plano al abrir la app (como el original).
+    /// Warm an explicit selection. Do not retain obsolete queued models.
     pub fn preload(self: &Arc<Self>) {
-        let all = crate::sync::lock(&self.detectors).clone();
+        let all: Vec<_> = crate::sync::lock(&self.detectors)
+            .iter()
+            .map(Arc::downgrade)
+            .collect();
         if all.is_empty() {
             return;
         }
@@ -1519,7 +1639,7 @@ impl DetectionService {
         if let Ok(job) = std::thread::Builder::new()
             .name("cometa-detect-preload".into())
             .spawn(move || {
-                for d in all {
+                for d in all.into_iter().filter_map(|detector| detector.upgrade()) {
                     d.load();
                 }
             })
@@ -1819,6 +1939,25 @@ mod tests {
             .detect(&[0u8; 12], 2, 2, 0.25)
             .expect("detect nunca propaga el error del modelo");
         assert!(boxes.is_empty(), "sin modelo no hay cajas");
+    }
+
+    #[test]
+    fn rf_recovery_is_bounded_and_requires_consecutive_misses() {
+        let mut health = RfHealth::default();
+        let slow = FRAME_DEADLINE + Duration::from_millis(1);
+        for plan in [RfPlan::Unfused, RfPlan::Cpu] {
+            assert!(!health.observe(slow));
+            assert!(!health.observe(slow));
+            assert!(!health.observe(FRAME_DEADLINE));
+            assert!(!health.observe(slow));
+            assert!(!health.observe(slow));
+            assert!(health.observe(slow));
+            assert_eq!(health.plan, plan);
+        }
+        for _ in 0..1000 {
+            assert!(!health.observe(slow));
+        }
+        assert_eq!(health.plan, RfPlan::Cpu);
     }
 
     #[test]
