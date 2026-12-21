@@ -2182,6 +2182,12 @@ fn send_mission_item(
     Ok(())
 }
 
+/// HOME_POSITION is sent when home is set or on request, not continuously, so
+/// its age says nothing about validity: keep it for as long as the link lives.
+fn published_home(tele: &TeleState, live: bool) -> Option<HomePoint> {
+    tele.home.filter(|_| live).map(|(h, _)| h)
+}
+
 /// The HUD gate (`control_ready`) needs `Granted`. It depends on the vehicle
 /// link only: SEGURO is `Snapshot.dry`, and leaving SEGURO needs this gate open.
 pub fn vehicle_authority(live: bool, has_osd: bool) -> Option<LinkState> {
@@ -2264,10 +2270,7 @@ fn publish(
         .as_ref()
         .map(|(_, at)| now.duration_since(*at).as_secs_f64());
     s.batt = batt;
-    s.home = tele
-        .home
-        .filter(|(_, at)| live && now.duration_since(*at).as_secs_f64() < 60.0)
-        .map(|(h, _)| h);
+    s.home = published_home(tele, live);
     s.tx_packets = wire.tx;
     s.rx_packets = wire.rx;
     s.link_age_s = link_age;
@@ -4637,5 +4640,27 @@ mod tests {
             ground_state(None, apm::MavState::MAV_STATE_ACTIVE as u8, true, 0),
             (false, true)
         );
+    }
+
+    #[test]
+    fn home_survives_the_minute_after_it_was_announced() {
+        let t0 = Instant::now();
+        let mut tele = grounded_tele(0, t0);
+        ingest(
+            &mut tele,
+            &apm::MavMessage::HOME_POSITION(apm::HOME_POSITION_DATA {
+                latitude: 404_167_750,
+                longitude: -37_037_920,
+                ..Default::default()
+            }),
+            t0,
+        );
+        // Two minutes later the heartbeat is fresh but HOME_POSITION never repeated.
+        let later = t0 + Duration::from_secs(120);
+        ingest(&mut tele, &heartbeat(), later);
+        assert!(tele.live(later));
+        let home = published_home(&tele, true).expect("home must outlive 60 s");
+        assert!((home.lat - 40.416775).abs() < 1e-6);
+        assert!(published_home(&tele, false).is_none(), "no link, no home");
     }
 }
