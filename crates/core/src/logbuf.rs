@@ -697,7 +697,9 @@ mod tests {
         let buf = LogBuffer::with_disk(100, &path);
         buf.append(Level::Info, "[test] still recorded");
         buf.flush();
-        let alt = dir.path().join(format!("cometa-{}.log", std::process::id()));
+        let alt = dir
+            .path()
+            .join(format!("cometa-{}.log", std::process::id()));
         let content = std::fs::read_to_string(&alt).expect("alternate log");
         assert!(content.contains("still recorded"), "{content}");
     }

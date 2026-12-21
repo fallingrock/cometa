@@ -200,8 +200,9 @@ fn home_override() -> Option<PathBuf> {
     TEST_HOME
         .get_or_init(|| {
             let exe = std::env::current_exe().ok()?;
-            is_cargo_test_exe(&exe)
-                .then(|| std::env::temp_dir().join(format!("cometa-test-home-{}", std::process::id())))
+            is_cargo_test_exe(&exe).then(|| {
+                std::env::temp_dir().join(format!("cometa-test-home-{}", std::process::id()))
+            })
         })
         .clone()
 }
@@ -551,8 +552,12 @@ mod tests {
 
     #[test]
     fn cargo_test_binaries_are_told_apart_from_the_app() {
-        assert!(is_cargo_test_exe(Path::new("/w/target/debug/deps/cometa_core-1a2b3c")));
-        assert!(is_cargo_test_exe(Path::new("/w/target/debug/build/cometa/ab12/out/cometa-ab12")));
+        assert!(is_cargo_test_exe(Path::new(
+            "/w/target/debug/deps/cometa_core-1a2b3c"
+        )));
+        assert!(is_cargo_test_exe(Path::new(
+            "/w/target/debug/build/cometa/ab12/out/cometa-ab12"
+        )));
         assert!(!is_cargo_test_exe(Path::new("/w/target/debug/cometa")));
         assert!(!is_cargo_test_exe(Path::new("/Applications/Cometa/cometa")));
     }

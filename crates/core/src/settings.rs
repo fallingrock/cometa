@@ -509,7 +509,8 @@ fn bridge_host_of(endpoint: &str) -> Option<&str> {
 fn bridge_host_kept(h: &str) -> bool {
     !h.is_empty()
         && h.len() <= 253
-        && h.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+        && h.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
 }
 
 fn clamp(v: f64, lo: f64, hi: f64) -> f64 {
@@ -1176,8 +1177,17 @@ mod tests {
         };
         let d = serde_json::to_value(Settings::default()).unwrap();
         let want = serde_json::to_value(&s).unwrap();
-        for (k, v) in want.as_object().unwrap().iter().filter(|(k, _)| *k != "settings_v") {
-            assert_ne!(d.get(k), Some(v), "`{k}` equals its default: the test proves nothing");
+        for (k, v) in want
+            .as_object()
+            .unwrap()
+            .iter()
+            .filter(|(k, _)| *k != "settings_v")
+        {
+            assert_ne!(
+                d.get(k),
+                Some(v),
+                "`{k}` equals its default: the test proves nothing"
+            );
         }
         s.save(&p).unwrap();
         let got = serde_json::to_value(Settings::load(&p)).unwrap();
@@ -1208,7 +1218,10 @@ mod tests {
         let s = Settings::load(&p);
         assert_eq!(s.mavlink_endpoint, "udpout:10.0.0.8:14550");
         assert_eq!(s.dronebridge_host, "10.0.0.8");
-        assert_eq!((s.crsf_baud, s.crsf_arm_channel), (crate::crsf::BAUD_ALT, 6));
+        assert_eq!(
+            (s.crsf_baud, s.crsf_arm_channel),
+            (crate::crsf::BAUD_ALT, 6)
+        );
         // A SITL endpoint does not erase the bridge IP.
         let mut s = s;
         s.remember_mavlink("udpin:0.0.0.0:14550");
