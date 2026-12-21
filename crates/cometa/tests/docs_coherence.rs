@@ -290,7 +290,7 @@ fn release_versions(html: &str, marker: &str) -> Vec<String> {
         let after = &rest[at + marker.len()..];
         let version: String = after
             .chars()
-            .take_while(|c| c.is_ascii_digit() || *c == '.')
+            .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+'))
             .collect();
         if !version.is_empty() {
             out.push(version);
@@ -302,10 +302,43 @@ fn release_versions(html: &str, marker: &str) -> Vec<String> {
     out
 }
 
+// A local preview must keep the previous stable download links on both
+// pages. Publishing the preview URL would send users to a missing asset.
+fn landing_version(workspace: &str, changelog: &str) -> String {
+    use cometa_core::update::parse_version;
+    if parse_version(workspace).is_some() {
+        return workspace.to_owned();
+    }
+    let (base, _) = workspace.split_once('-').expect("invalid preview version");
+    let mut versions = changelog
+        .lines()
+        .filter_map(|line| Some(line.strip_prefix("## [")?.split_once(']')?.0));
+    assert_eq!(versions.next(), Some(workspace));
+    let stable = versions
+        .find(|s| parse_version(s).is_some())
+        .expect("missing stable release");
+    assert!(parse_version(stable).unwrap() < parse_version(base).unwrap());
+    stable.to_owned()
+}
+
+#[test]
+fn preview_downloads_stay_on_the_last_stable_release() {
+    let log = "## [1.2.0-rc.2]\n## [1.2.0-rc.1]\n## [1.1.9]\n## [1.1.8]";
+    assert_eq!(landing_version("1.2.0-rc.2", log), "1.1.9");
+    assert_eq!(landing_version("1.2.0", log), "1.2.0");
+    assert_eq!(
+        release_versions("/tag/v1.2.0-rc.1", "/tag/v"),
+        ["1.2.0-rc.1"]
+    );
+}
+
 #[test]
 fn landing_pages_share_version_and_structure() {
     let root = repo_root();
-    let version = workspace_version();
+    let version = landing_version(
+        &workspace_version(),
+        &fs::read_to_string(root.join("CHANGELOG.md")).unwrap(),
+    );
     let en = fs::read_to_string(root.join("site/index.html")).expect("site/index.html");
     let es = fs::read_to_string(root.join("site/es/index.html")).expect("site/es/index.html");
 
@@ -315,7 +348,7 @@ fn landing_pages_share_version_and_structure() {
             assert_eq!(
                 versions,
                 vec![version.clone()],
-                "{name}: enlaces {marker} desalineados con Cargo.toml ({version})"
+                "{name}: enlaces {marker} desalineados con la versión estable ({version})"
             );
         }
         assert!(

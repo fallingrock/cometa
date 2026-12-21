@@ -1,6 +1,12 @@
 # Changelog
 
-Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión candidata 1.13.1.
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión candidata 1.13.2-rc.1.
+
+## [1.13.2-rc.1] — Unreleased
+
+- **Banco BETAFPV.** Cometa identifica los puertos MSP y CRSF de Betaflight 4.5, descarta lecturas antiguas y limita los reintentos de conexión.
+- **Radio.** Para iniciar el control por CRSF se exigen telemetría y estadísticas recientes con enlace válido. Un aviso de failsafe bloquea el inicio del control.
+- **Visión.** El detector en directo comprueba el modelo con una sola inferencia. Si RF-DETR supera repetidamente los 500 ms, Cometa prueba otra configuración de DirectML y, si persiste, usa CPU.
 
 ## [1.13.1] — 2026-12-20
 
