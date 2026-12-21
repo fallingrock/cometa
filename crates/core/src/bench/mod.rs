@@ -329,7 +329,6 @@ fn worker(
             .and_then(|(found, io)| {
                 port = found.clone();
                 lock(&state).port = Some(found);
-                waiting_since = None;
                 session(
                     FcLink::new(io),
                     &port,
@@ -354,6 +353,11 @@ fn worker(
             ),
             // Tras haber estado en vivo: esperar hasta ~8 s a que reenumere por serie o VID:PID.
             Err(_) => {
+                // A port opening is not a successful handshake. Only a new
+                // live session gets a new reconnect window.
+                if lock(&state).phase == Phase::Live {
+                    waiting_since = None;
+                }
                 let since = *waiting_since.get_or_insert_with(Instant::now);
                 let elapsed = since.elapsed();
                 if elapsed >= reconnect_timeout {
@@ -376,6 +380,12 @@ fn worker(
             if phase == Phase::Waiting && s.phase == Phase::Live {
                 s.reconnects += 1;
             }
+            s.checks.clear();
+            let firmware_check = s.reading.firmware_check.clone();
+            s.reading = Reading {
+                firmware_check,
+                ..Reading::default()
+            };
             s.phase = phase;
             s.port_busy = port_busy;
             s.waiting_elapsed_s = waiting_elapsed_s;
@@ -414,13 +424,6 @@ fn session(
         ..Default::default()
     };
     read_static(&mut link, &mut r).map_err(gone)?;
-    *ever_live = true;
-    {
-        let mut s = lock(state);
-        s.phase = Phase::Live;
-        s.port_busy = false;
-        s.waiting_elapsed_s = 0.0;
-    }
     let mut last = Instant::now();
     for tick in 0u64.. {
         if stop.load(Ordering::Relaxed) {
@@ -506,6 +509,9 @@ fn session(
             s.reading = r.clone();
             s.sent = link.sent;
             s.refused = link.refused;
+            *ever_live = true;
+            s.port_busy = false;
+            s.waiting_elapsed_s = 0.0;
             s.phase = Phase::Live;
         }
         std::thread::sleep(PERIOD.saturating_sub(now.elapsed()));
@@ -716,6 +722,7 @@ mod tests {
         let s = wait(&bench, |s| s.phase == Phase::Waiting);
         assert_eq!(s.phase, Phase::Waiting);
         assert_eq!(s.reconnects, 1);
+        assert!(s.checks.is_empty() && s.reading.status.is_none());
         plugged.store(true, Ordering::Relaxed);
         let s = wait(&bench, |s| s.phase == Phase::Live && lock(&logs).len() == 2);
         assert_eq!(s.phase, Phase::Live);
@@ -766,6 +773,33 @@ mod tests {
             Phase::Failed(msg) => assert!(msg.contains("8 s") || msg.contains("DFU"), "{msg}"),
             other => panic!("esperaba Failed tras timeout, obtuve {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_reopened_port_without_msp_does_not_extend_the_reconnect_window() {
+        let live = MockFc::new(Scenario::usb_only());
+        let log = live.log();
+        let mut first = Some(live);
+        let mut bench = Bench::default();
+        bench.connect_with_timeouts(
+            port(),
+            Box::new(move |cur| {
+                let fc = first.take().unwrap_or_else(|| {
+                    let fc = MockFc::new(Scenario::usb_only());
+                    lock(&fc.log()).unplugged = true;
+                    fc
+                });
+                Ok((cur.clone(), Box::new(fc)))
+            }),
+            Duration::from_millis(140),
+            Duration::from_millis(25),
+        );
+        wait(&bench, |s| s.phase == Phase::Live);
+        lock(&log).unplugged = true;
+        let ended = wait(&bench, |s| matches!(s.phase, Phase::Failed(_)));
+        assert!(matches!(ended.phase, Phase::Failed(_)));
+        assert_eq!(ended.reconnects, 1);
+        assert!(ended.checks.is_empty());
     }
 
     #[test]

@@ -1,10 +1,11 @@
-//! Módulo ELRS simulado sobre un socketpair Unix: ejercita el lazo CRSF completo
+//! Módulo ELRS simulado sobre un par de sockets: ejercita el lazo CRSF completo
 //! (canales de ida, telemetría de vuelta, corte al quedarse mudo) sin hardware.
 
-#![cfg(unix)]
-
 use std::io::{Read, Write};
-use std::os::unix::net::UnixStream;
+#[cfg(not(unix))]
+use std::net::TcpStream as Peer;
+#[cfg(unix)]
+use std::os::unix::net::UnixStream as Peer;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -17,8 +18,19 @@ use cometa_core::session::{LogSink, SessionConfig, Stage};
 use cometa_core::sticks::NullSticks;
 
 /// Socketpair con el extremo del módulo en modo no bloqueante.
-fn pair() -> (UnixStream, UnixStream) {
-    let (a, b) = UnixStream::pair().expect("socketpair");
+fn pair() -> (Peer, Peer) {
+    #[cfg(unix)]
+    let (a, b) = Peer::pair().expect("socketpair");
+    #[cfg(not(unix))]
+    let (a, b) = {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let client = Peer::connect(listener.local_addr().unwrap()).unwrap();
+        let (server, addr) = listener.accept().unwrap();
+        assert_eq!(addr, client.local_addr().unwrap());
+        client.set_nodelay(true).unwrap();
+        server.set_nodelay(true).unwrap();
+        (client, server)
+    };
     // Los DOS extremos no bloqueantes: el lazo lee en bucle y, si el extremo del
     // driver bloquea, nunca vuelve a mirar la bandera de parada (se colgaba).
     a.set_nonblocking(true).expect("nonblocking módulo");
@@ -39,11 +51,7 @@ fn session_and_shared(dry: bool) -> (CrsfSession, Arc<Shared>, Arc<AtomicBool>) 
     (session, shared, stop)
 }
 
-fn run(
-    shared: Arc<Shared>,
-    stop: Arc<AtomicBool>,
-    mut port: UnixStream,
-) -> std::thread::JoinHandle<()> {
+fn run(shared: Arc<Shared>, stop: Arc<AtomicBool>, mut port: Peer) -> std::thread::JoinHandle<()> {
     let tx = Arc::new(AtomicU64::new(0));
     let rx = Arc::new(AtomicU64::new(0));
     let log = shared.log.clone();
@@ -66,6 +74,10 @@ fn channels_go_out_and_telemetry_comes_in() {
     let mut live = false;
     let mut saw_channels = false;
     while Instant::now() < deadline && !(live && saw_channels) {
+        let _ = module_side.write_all(&crsf::frame(
+            crsf::TYPE_LINK_STATS,
+            &[62, 70, 97, 8, 0, 1, 3, 70, 88, 5],
+        ));
         let _ = module_side.write_all(&crsf::frame(crsf::TYPE_ATTITUDE, &zeros));
         let _ = module_side.write_all(&crsf::frame(
             crsf::TYPE_BATTERY,
@@ -177,7 +189,7 @@ fn module_only_frames_keep_the_session_without_proving_a_link() {
         &[0xEA, 0xEE, 0x10, 0, 0, 0x9C, 0x40, 0, 0, 0, 0],
     );
     // Leer lo que manda el driver: con el socket lleno fallaría por escritura.
-    let drain = |m: &mut UnixStream| {
+    let drain = |m: &mut Peer| {
         let mut buf = [0u8; 4096];
         while matches!(m.read(&mut buf), Ok(n) if n > 0) {}
     };
@@ -231,9 +243,9 @@ fn link_statistics_reach_the_snapshot() {
             break;
         }
     }
-    stop.store(true, Ordering::SeqCst);
-    let _ = h.join();
     let snap = shared.snapshot.lock().unwrap().clone();
+    stop.store(true, Ordering::SeqCst);
+    h.join().unwrap();
     assert!(
         ok,
         "el estado debe reflejar LQ y RSSI del módulo, y decía: {}",
@@ -243,6 +255,53 @@ fn link_statistics_reach_the_snapshot() {
         snap.link_health.is_some(),
         "debe publicarse la salud del enlace"
     );
+    let stopped = shared.snapshot.lock().unwrap();
+    assert_eq!(stopped.stage, Stage::Disconnected);
+    assert!(stopped.link_health.is_none() && stopped.dry && !stopped.land_ready);
+}
+
+#[test]
+fn flight_controller_data_alone_cannot_keep_a_radio_link_live() {
+    let (mut peer, port) = pair();
+    let (_session, shared, stop) = session_and_shared(true);
+    let h = run(shared.clone(), stop.clone(), port);
+    let mut feed = |lq: Option<u8>, mode: &[u8], duration: Duration| {
+        let until = Instant::now() + duration;
+        let mut buf = [0; 4096];
+        while Instant::now() < until {
+            peer.write_all(&crsf::frame(crsf::TYPE_ATTITUDE, &[0; 6]))
+                .unwrap();
+            peer.write_all(&crsf::frame(crsf::TYPE_FLIGHT_MODE, mode))
+                .unwrap();
+            if let Some(lq) = lq {
+                peer.write_all(&crsf::frame(
+                    crsf::TYPE_LINK_STATS,
+                    &[62, 70, lq, 8, 0, 1, 3, 70, 88, 5],
+                ))
+                .unwrap();
+            }
+            let _ = peer.read(&mut buf);
+            std::thread::sleep(Duration::from_millis(12));
+        }
+        shared.snapshot.lock().unwrap().clone()
+    };
+    let tick = Duration::from_millis(160);
+    let initial = feed(None, b"STAB*\0", tick);
+    let live = feed(Some(95), b"STAB*\0", tick);
+    let stale = feed(None, b"STAB*\0", Duration::from_millis(680));
+    let zero = feed(Some(0), b"STAB*\0", tick);
+    let failsafe = feed(Some(95), b"!FS!*\0", tick);
+    let restored = feed(Some(95), b"STAB*\0", tick);
+    stop.store(true, Ordering::SeqCst);
+    h.join().unwrap();
+    for s in [initial, stale, zero, failsafe] {
+        assert_eq!(s.stage, Stage::Connecting, "{}", s.status_text);
+        assert!(s.dry && s.link_health.is_none() && !s.land_ready);
+    }
+    for s in [live, restored] {
+        assert_eq!(s.stage, Stage::Live);
+        assert!(s.dry && s.link_health.is_some());
+    }
 }
 
 #[test]

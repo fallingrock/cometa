@@ -584,7 +584,7 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
     // Consecutive write stalls tolerated before the link counts as lost (~0.5 s).
 
     let mut write_stalls = 0u32;
-    while !stop.load(Ordering::SeqCst) {
+    'session: while !stop.load(Ordering::SeqCst) {
         let now = Instant::now();
 
         // --- RX: tramas del módulo (telemetría de vuelta y estado de ELRS).
@@ -638,7 +638,15 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
                 {
                     break;
                 }
-                Err(_) => break,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => {
+                    log.warn(&format!("[crsf] port_read_failed kind={:?}", e.kind()));
+                    let mut s = crate::sync::lock(&shared.snapshot);
+                    s.stage = Stage::Error;
+                    s.status_text = "CRSF · error de lectura USB".into();
+                    s.error = s.status_text.clone();
+                    break 'session;
+                }
             }
         }
 
@@ -647,8 +655,7 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
         let fresh_stats = stats
             .filter(|(t, _)| now.duration_since(*t) <= LINK_LOST)
             .map(|(_, st)| st);
-        let fresh_fc = telemetry.recent(now);
-        let confirmed = fresh_fc && fresh_stats.is_some_and(|st| st.uplink_lq > 0);
+        let confirmed = telemetry.confirmed(now, fresh_stats);
 
         // --- Comandos pendientes (aterrizar = gas abajo hasta tocar).
         // L/F exigen control armado, Stage::Live, gas mínimo y ejes centrados;
@@ -836,7 +843,24 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
         &crsf::encode_channels(&safe),
     ));
     let _ = port.flush();
-    log.info("[crsf] engine_stopped channels=neutral arm=down");
+    // This is the local state. A failed serial write cannot prove that the FC disarmed.
+    {
+        let mut controls = crate::sync::lock(&shared.controls);
+        controls.dry = true;
+        controls.pending.clear();
+    }
+    {
+        let mut s = crate::sync::lock(&shared.snapshot);
+        s.dry = true;
+        s.land_ready = false;
+        s.link_health = None;
+        s.fc_mode = None;
+        if s.stage != Stage::Error {
+            s.stage = Stage::Disconnected;
+            s.status_text = "Desconectado".into();
+        }
+    }
+    log.info("[crsf] engine_stopped neutral_requested=true");
 }
 
 /// OSD neutro para el primer paquete de telemetría CRSF.
@@ -909,6 +933,18 @@ struct TelemetryAge {
 }
 
 impl TelemetryAge {
+    fn failsafe(&self, now: Instant) -> bool {
+        self.flight_mode.as_ref().is_some_and(|(at, mode)| {
+            now.duration_since(*at) <= LINK_GONE && mode.starts_with("!FS!")
+        })
+    }
+
+    // Only gate new control requests. A missing downlink by itself must
+    // never cut the pilot's existing uplink.
+    fn confirmed(&self, now: Instant, fresh_stats: Option<crsf::LinkStats>) -> bool {
+        self.recent(now) && fresh_stats.is_some_and(|s| s.uplink_lq > 0) && !self.failsafe(now)
+    }
+
     fn record(&mut self, kind: u8, now: Instant) {
         match kind {
             crsf::TYPE_ATTITUDE => self.attitude = Some(now),
@@ -993,6 +1029,7 @@ fn publish_crsf(
     s.input_source = input_source;
     telemetry.expire(&mut s, now);
     s.link_health = None;
+    s.land_ready = false;
     if s.stage == Stage::Error {
         return;
     }
@@ -1005,8 +1042,12 @@ fn publish_crsf(
         .map(|a| a <= LINK_LOST.as_secs_f64())
         .unwrap_or(false);
     if live {
+        s.stage = Stage::Connecting;
+        if telemetry.failsafe(now) {
+            s.status_text = "Betaflight en FAILSAFE".into();
+            return;
+        }
         if !telemetry.recent(now) {
-            s.stage = Stage::Connecting;
             // Aircraft frames that still arrive, only more than 0.5 s apart,
             // mean the module's Telem Ratio is too low (1:64 did exactly this).
             let slow = telemetry
@@ -1022,16 +1063,15 @@ fn publish_crsf(
             };
             return;
         }
-        s.stage = Stage::Live;
         let Some(stats) = stats else {
             s.status_text = "CRSF · sin estadísticas recientes de radio".into();
             return;
         };
-        if stats.uplink_lq == 0 {
-            s.stage = Stage::Connecting;
+        if !telemetry.confirmed(now, Some(stats)) {
             s.status_text = "CRSF · sin enlace de radio".into();
             return;
         }
+        s.stage = Stage::Live;
         s.status_text = format!("ELRS {:.0} % · {} dBm", stats.uplink_lq, stats.rssi_dbm());
         if let Some(mode) = s.fc_mode.as_deref() {
             s.status_text = format!("{} · {}", s.status_text, fc_mode_text(mode));

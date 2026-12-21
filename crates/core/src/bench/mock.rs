@@ -392,6 +392,7 @@ fn payload(s: &Scenario, code: u16, req_data: &[u8]) -> Option<Vec<u8>> {
             }
         }
         cmd::MSP2_COMMON_SERIAL_CONFIG => {
+            d.push(u8::try_from(s.serial.len()).unwrap());
             for &(id, f) in &s.serial {
                 d.push(id);
                 d.extend((f as u32).to_le_bytes());

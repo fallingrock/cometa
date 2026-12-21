@@ -753,8 +753,11 @@ pub struct SerialPortConfig {
 /// `MSP_CF_SERIAL_CONFIG` (`msp.c:1669-1680`): 7 bytes por puerto disponible
 /// con la máscara de funciones en 16 bits.
 pub fn cf_serial_config(d: &[u8]) -> Vec<SerialPortConfig> {
-    d.as_chunks::<7>()
-        .0
+    let (ports, trailing) = d.as_chunks::<7>();
+    if !trailing.is_empty() {
+        return Vec::new();
+    }
+    ports
         .iter()
         .map(|c| SerialPortConfig {
             identifier: c[0],
@@ -763,11 +766,17 @@ pub fn cf_serial_config(d: &[u8]) -> Vec<SerialPortConfig> {
         .collect()
 }
 
-/// `MSP2_COMMON_SERIAL_CONFIG` (`msp.c:1683-1701`, cmd `0x1009`): 9 bytes por
-/// puerto disponible con la máscara de funciones completa en 32 bits (`u32`).
+/// Betaflight MSP2_COMMON_SERIAL_CONFIG has a count byte, then 9 bytes per
+/// port. Reject a partial list so the caller can try the legacy MSP request.
 pub fn msp2_serial_config(d: &[u8]) -> Vec<SerialPortConfig> {
-    d.as_chunks::<9>()
-        .0
+    let Some((&count, body)) = d.split_first() else {
+        return Vec::new();
+    };
+    let (ports, trailing) = body.as_chunks::<9>();
+    if !trailing.is_empty() || ports.len() != usize::from(count) {
+        return Vec::new();
+    }
+    ports
         .iter()
         .map(|c| SerialPortConfig {
             identifier: c[0],
@@ -1014,7 +1023,7 @@ mod tests {
     #[test]
     fn msp2_serial_config_decodes_32bit_masks() {
         // VCP con MSP (bit 0) + UART1 con VTX_MSP (bit 17) + UART3 con RX_SERIAL (bit 6).
-        let mut d = Vec::new();
+        let mut d = vec![3];
         for (id, mask) in [
             (20u8, serial_fn::MSP),
             (0u8, serial_fn::VTX_MSP),
@@ -1025,6 +1034,12 @@ mod tests {
             d.extend([5, 0, 0, 0]);
         }
         let ports = msp2_serial_config(&d);
+        assert!(msp2_serial_config(&d[1..]).is_empty());
+        assert!(msp2_serial_config(&d[..d.len() - 1]).is_empty());
+        assert!(msp2_serial_config(&d[..d.len() - 9]).is_empty());
+        d[0] = 2;
+        assert!(msp2_serial_config(&d).is_empty());
+        assert!(cf_serial_config(&[2, 64, 0, 5, 0, 0, 0, 20]).is_empty());
         assert_eq!(
             ports,
             [

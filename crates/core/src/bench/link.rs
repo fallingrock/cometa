@@ -277,30 +277,19 @@ pub fn list_ports() -> Vec<BenchPort> {
 /// 2. Si no hay serie, coincidencia por mismo nombre y `(vid, pid)`.
 /// 3. Si no coincide el nombre, único puerto disponible con el mismo `(vid, pid)`.
 pub fn find_reopen_port(target: &BenchPort, available: &[BenchPort]) -> Option<BenchPort> {
-    if let Some(h) = &target.serial_hash {
-        if let Some(p) = available.iter().find(|p| p.serial_hash.as_ref() == Some(h)) {
+    // Never fall back to a reused COM number if the original had a serial.
+    let mut candidates = available.iter().filter(|p| {
+        p.vid == target.vid
+            && p.pid == target.pid
+            && (target.serial_hash.is_none() || p.serial_hash == target.serial_hash)
+    });
+    if target.serial_hash.is_none() {
+        if let Some(p) = candidates.clone().find(|p| p.name == target.name) {
             return Some(p.clone());
         }
     }
-    let serial_conflict = |p: &BenchPort| {
-        matches!(
-            (&target.serial_hash, &p.serial_hash),
-            (Some(a), Some(b)) if a != b
-        )
-    };
-    if let Some(p) = available.iter().find(|p| {
-        !serial_conflict(p) && p.name == target.name && p.vid == target.vid && p.pid == target.pid
-    }) {
-        return Some(p.clone());
-    }
-    let same_vid_pid: Vec<&BenchPort> = available
-        .iter()
-        .filter(|p| !serial_conflict(p) && p.vid == target.vid && p.pid == target.pid)
-        .collect();
-    if same_vid_pid.len() == 1 {
-        return Some(same_vid_pid[0].clone());
-    }
-    None
+    let first = candidates.next()?;
+    candidates.next().is_none().then(|| first.clone())
 }
 
 /// Errores clasificados al abrir un puerto serie del banco.
@@ -673,6 +662,13 @@ mod tests {
             serial_hash: Some(short_hash(b"UNIT-B")),
         };
         // Aunque otra placa ocupe COM5, elige COM9 por coincidencia de serie.
+        let mut reused = target.clone();
+        reused.serial_hash = None;
+        assert!(find_reopen_port(&target, &[reused]).is_none());
+        let mut wrong_pid = target.clone();
+        wrong_pid.pid = 0x3256;
+        assert!(find_reopen_port(&target, &[wrong_pid]).is_none());
+        assert!(find_reopen_port(&target, &[target.clone(), renumbered.clone()]).is_none());
         assert_eq!(
             find_reopen_port(&target, &[other.clone(), renumbered.clone()]),
             Some(renumbered)
