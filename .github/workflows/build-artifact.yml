@@ -23,10 +23,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with:
-          toolchain: stable
-          components: rustfmt, clippy
+      # rust-toolchain.toml fija la versión; sin argumentos rustup instala esa.
+      - name: Toolchain de Rust fijada
+        run: rustup toolchain install
 
       - name: FFmpeg 9.1 shared (versión fijada para las entregas)
         shell: pwsh

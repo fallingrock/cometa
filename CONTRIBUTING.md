@@ -42,7 +42,7 @@ El motor del DJI Neo vive en `crates/core/src/drivers/neo.rs`; su banco de fails
 
 ## Preparar el entorno
 
-No hay versión mínima de Rust declarada (`rust-version`); el CI usa la toolchain `stable`. Instala Rust con [rustup](https://rustup.rs) y los componentes `rustfmt` y `clippy`.
+La versión de Rust está fijada en `rust-toolchain.toml` y la leen cargo y el CI; con [rustup](https://rustup.rs) se instala sola (con `rustfmt` y `clippy`) la primera vez que ejecutas `cargo`. Para subirla, cambia ese archivo y corrige los avisos nuevos de clippy en el mismo cambio.
 
 La compilación por defecto enlaza FFmpeg (feature `ffmpeg`, crate `ffmpeg-next` 9.1), que necesita las cabeceras de FFmpeg y `libclang` (bindgen).
 
