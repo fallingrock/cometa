@@ -22,6 +22,7 @@ Guía corta para revisar una controladora Betaflight por USB desde **CONEXIÓN �
 
 - [ ] Firmware `BTFL 4.5.3`, API MSP `1.46`.
 - [ ] Placa `BETAFPVG473` (`SG47`, fabricante `BEFH`).
+  - Con otra placa Betaflight válida, B04 avisa (no falla) y las comprobaciones del perfil Meteor75 (B02, B16 celdas, B20-B22) pasan a «no aplicable».
 - [ ] Contador de peticiones MSP subiendo y **rechazadas por la lista blanca = 0**.
 - [ ] Pulsa **EXPORTAR INFORME** (o `X` en el mando) y confirma que se crean los archivos `.md` y `.json` en `banco/` con el UID y el serie USB enmascarados.
 
