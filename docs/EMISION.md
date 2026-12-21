@@ -1,6 +1,6 @@
 # Emisión
 
-**Cometa 1.13.2.** Hay dos caminos, y no se parecen. [English](#english).
+**Cometa 1.13.3.** Hay dos caminos, y no se parecen. [English](#english).
 
 ## Ensayo en el simulador
 

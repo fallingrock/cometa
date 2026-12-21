@@ -1,6 +1,6 @@
 # Registro de modelos
 
-**Cometa 1.13.2** ofrece **12 fichas** en **F2 → Tienda de modelos**. Hay 11 familias con descarga y un total de **21 variantes**. BAMBI requiere una importación local. La detección comienza apagada. Para elegir una variante y probarla, consulta la [guía de Visión](vision.md).
+**Cometa 1.13.3** ofrece **12 fichas** en **F2 → Tienda de modelos**. Hay 11 familias con descarga y un total de **21 variantes**. BAMBI requiere una importación local. La detección comienza apagada. Para elegir una variante y probarla, consulta la [guía de Visión](vision.md).
 
 ## Catálogo y procedencia
 

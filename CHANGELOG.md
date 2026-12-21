@@ -1,19 +1,26 @@
 # Changelog
 
-Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión candidata 1.13.3-rc.2.
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 1.13.3.
 
-## [1.13.3-rc.2] — Unreleased
+## [1.13.3] — 2026-12-21
 
-- BETAFPV separa el armado y «Iniciar subida». Con las palancas centradas se conserva el último gas manual. El botón por sí solo mantiene el mínimo. No hay control de altura.
-- Dos informes de desarmado de Betaflight devuelven el control a SEGURO. Se requiere una nueva confirmación para armar.
-- Windows espera a que vuelva la capturadora USB y prueba formatos más ligeros si se corta la imagen repetidamente.
-- Los avisos se superponen al menú sin cambiar la posición de las acciones.
+### Connections and BETAFPV throttle
 
-## [1.13.3-rc.1] — Unreleased
+[Windows x64 installer](https://github.com/josete734/cometa/releases/download/v1.13.3/Cometa-Setup-x64.exe) · [Windows portable ZIP](https://github.com/josete734/cometa/releases/download/v1.13.3/Cometa-Windows-x64.zip) · [Mac · Apple Silicon](https://github.com/josete734/cometa/releases/download/v1.13.3/Cometa-macOS-arm64.zip)
 
-- «Conectar dron» y F1 abren el selector de DJI Neo, BETAFPV, Betaflight y MAVLink. La selección inicia el enlace si el dispositivo está identificado.
-- BETAFPV separa radio y vídeo. Muestra el puerto antes de conectar y permite reintentar el Micro TX sin cerrar la capturadora.
-- El diagnóstico CRSF distingue silencio inicial, datos no reconocidos y pérdida del enlace. El control sigue requiriendo confirmación.
+- **Connect drone** and F1 open a choice of DJI Neo, BETAFPV, Betaflight or MAVLink. Selecting an identified device starts the connection. You can retry the Micro TX without closing the video feed.
+- **New ELRS controls.** Arming still requires minimum throttle. After Betaflight confirms arming, center both sticks and press **Start climb**. The button keeps throttle at minimum. Moving the stick up or down adjusts throttle. Center holds the last setting. Full down locks minimum throttle until you explicitly unlock it again.
+- **Check the new controls with propellers removed before flying.** Altitude remains manual. This release has not been validated in flight. Two recent disarm reports from Betaflight return Cometa to SAFE.
+- **Video and menus.** Windows waits for a disconnected USB capture device and tries lighter video modes after repeated interruptions. Alerts appear over the menu without moving its controls.
+
+### Conexión y gas de BETAFPV
+
+**Windows 10/11 x64** · [Descargar instalador](https://github.com/josete734/cometa/releases/download/v1.13.3/Cometa-Setup-x64.exe) · [ZIP portátil](https://github.com/josete734/cometa/releases/download/v1.13.3/Cometa-Windows-x64.zip) · **Mac con Apple Silicon** · [Descargar Cometa](https://github.com/josete734/cometa/releases/download/v1.13.3/Cometa-macOS-arm64.zip)
+
+- **Conectar dron** y F1 permiten elegir DJI Neo, BETAFPV, Betaflight o MAVLink. La selección inicia la conexión si el equipo está identificado. Puedes reintentar el Micro TX sin cerrar el vídeo.
+- **Nuevo control ELRS.** El armado sigue exigiendo gas mínimo. Cuando Betaflight confirme el armado, centra ambas palancas y pulsa **Iniciar subida**. El botón mantiene el gas al mínimo. Mueve la palanca hacia arriba o abajo para regularlo. Al centrarla se conserva el último porcentaje. Abajo del todo bloquea el mínimo hasta que vuelvas a habilitar el ajuste.
+- **Comprueba el nuevo control sin hélices antes de volar.** La altura es manual. Falta validar esta versión en vuelo. Dos informes recientes de desarmado de Betaflight devuelven Cometa a SEGURO.
+- **Vídeo y menús.** Windows espera a que vuelva la capturadora USB y prueba formatos más ligeros ante cortes repetidos. Los avisos se superponen al menú sin mover los controles.
 
 ## [1.13.2] — 2026-12-21
 
