@@ -4148,7 +4148,7 @@ impl Engine {
         self.st.stat_rate_sample = None;
         self.st.stat_hz = None;
         self.invalidate_takeoff_on_link_loss();
-        if !self.link.resync(4, Duration::from_millis(250)) {
+        if !self.link.resync(4, Duration::from_millis(250), &self.stop) {
             if self.st.resync_fails.is_multiple_of(5) {
                 self.warn(&format!(
                     "[udp] drone_silent silence_s={silence:.0} syn_no_response attempt={} retry_s={RESYNC_RETRY_S:.0}",

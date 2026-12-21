@@ -383,7 +383,7 @@ impl Link {
 
     /// Re-handshake con sesión/seed nuevos tras el dron tirar la nuestra.
     /// Mantiene los contadores de tráfico; reinicia la ventana fiable.
-    pub fn resync(&mut self, tries: u32, try_wait: Duration) -> bool {
+    pub fn resync(&mut self, tries: u32, try_wait: Duration, cancel: &AtomicBool) -> bool {
         crate::logbuf::info("swudp", "resync_started");
         let mut rng = rand::rng();
         self.session = rng.random_range(0x1000..0xFFFE);
@@ -404,8 +404,7 @@ impl Link {
         self.next_since = None;
         self.rtx_chain = false;
         self.rtx_fast = false;
-        let cancel = AtomicBool::new(false);
-        self.open(tries, try_wait, &cancel)
+        self.open(tries, try_wait, cancel)
     }
 
     pub fn close(&mut self) {
@@ -873,6 +872,16 @@ pub fn udp_loopback_check() -> Result<String, String> {
 mod tests {
     use super::*;
     use crate::flight::{funcctrl_frame, AUTO_FLY};
+
+    #[test]
+    fn resync_stops_at_once_when_cancelled() {
+        // Nothing listens on this port: an uncancelled resync waits tries * try_wait.
+        let mut link = Link::new("127.0.0.1", 9, None, None, None);
+        let cancel = AtomicBool::new(true);
+        let t0 = Instant::now();
+        assert!(!link.resync(4, Duration::from_millis(250), &cancel));
+        assert!(t0.elapsed() < Duration::from_millis(200));
+    }
 
     #[test]
     fn hello_exact_capture_bytes() {
