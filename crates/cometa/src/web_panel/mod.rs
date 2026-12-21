@@ -326,7 +326,7 @@ fn local_lan_ip() -> Option<IpAddr> {
 }
 
 fn tailscale_ip() -> Option<IpAddr> {
-    if let Ok(out) = std::process::Command::new("tailscale")
+    if let Ok(out) = cometa_core::proc::command("tailscale")
         .args(["ip", "-4"])
         .output()
     {
@@ -342,7 +342,7 @@ fn tailscale_ip() -> Option<IpAddr> {
     }
     // Fallback: parse `ifconfig`/`ip` output for a CGNAT 100.64/10 address.
     for (cmd, args) in [("ifconfig", &[][..]), ("ip", &["-4", "-o", "addr"][..])] {
-        if let Ok(out) = std::process::Command::new(cmd).args(args).output() {
+        if let Ok(out) = cometa_core::proc::command(cmd).args(args).output() {
             let text = String::from_utf8_lossy(&out.stdout);
             for token in text.split(|c: char| c.is_whitespace() || c == ':' || c == '/') {
                 if let Ok(ip) = token.parse::<IpAddr>() {

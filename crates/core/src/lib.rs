@@ -47,6 +47,7 @@ pub mod mp4_reader;
 pub mod padmap;
 pub mod ports;
 pub mod position;
+pub mod proc;
 pub mod replay;
 pub mod runtime;
 pub mod sensor_link;

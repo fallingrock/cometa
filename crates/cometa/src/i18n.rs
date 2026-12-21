@@ -132,7 +132,7 @@ fn system_locale() -> String {
 #[cfg(target_os = "macos")]
 fn macos_locale() -> Option<String> {
     let read = |key: &str| {
-        let out = std::process::Command::new("/usr/bin/defaults")
+        let out = cometa_core::proc::command("/usr/bin/defaults")
             .args(["read", "-g", key])
             .output()
             .ok()?;

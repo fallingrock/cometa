@@ -15,7 +15,7 @@ use std::io::{Seek, SeekFrom};
 use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::thread::{self, JoinHandle};
@@ -1200,7 +1200,7 @@ fn ffmpeg_bin() -> Option<PathBuf> {
             return Some(path);
         }
     }
-    Command::new("ffmpeg")
+    crate::proc::command("ffmpeg")
         .arg("-hide_banner")
         .arg("-version")
         .output()
@@ -1210,7 +1210,7 @@ fn ffmpeg_bin() -> Option<PathBuf> {
 }
 
 fn cli_encoder_name(bin: &Path) -> Option<&'static str> {
-    let out = Command::new(bin)
+    let out = crate::proc::command(bin)
         .args(["-hide_banner", "-encoders"])
         .output()
         .ok()?;
@@ -1263,7 +1263,7 @@ fn run_cli(job: &Job, shared: &Shared) -> Result<(), Fail> {
 }
 
 fn spawn_ffmpeg(bin: &Path, args: &[String]) -> io::Result<Child> {
-    let mut cmd = Command::new(bin);
+    let mut cmd = crate::proc::command(bin);
     cmd.env_clear();
     if let Some(path) = std::env::var_os("PATH") {
         cmd.env("PATH", path);
@@ -2438,6 +2438,7 @@ mod tests {
     use super::*;
     use std::io::ErrorKind;
     use std::net::TcpListener;
+    use std::process::Command;
     use std::sync::Barrier;
 
     const SECRET: &str = "pilot-secret-value";

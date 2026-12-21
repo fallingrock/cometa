@@ -2112,7 +2112,7 @@ impl CometaApp {
     /// suelte el bloqueo de instancia única (COMETA_AFTER_UPDATE).
     pub fn restart_after_update(&mut self) {
         let started = std::env::current_exe().and_then(|exe| {
-            std::process::Command::new(exe)
+            cometa_core::proc::command(exe)
                 .args(std::env::args_os().skip(1))
                 .env("COMETA_AFTER_UPDATE", "1")
                 .spawn()
@@ -5703,7 +5703,7 @@ pub fn open_path(path: &std::path::Path) {
     } else {
         "xdg-open"
     };
-    let _ = std::process::Command::new(cmd).arg(path).spawn();
+    let _ = cometa_core::proc::command(cmd).arg(path).spawn();
 }
 
 const ISSUES_NEW: &str = "https://github.com/josete734/cometa/issues/new";
@@ -5797,7 +5797,7 @@ pub(crate) fn open_url(url: &str) -> bool {
         } else {
             "xdg-open"
         };
-        let Ok(mut child) = std::process::Command::new(command).arg(url).spawn() else {
+        let Ok(mut child) = cometa_core::proc::command(command).arg(url).spawn() else {
             return false;
         };
         let _ = std::thread::Builder::new()

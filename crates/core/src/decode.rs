@@ -1075,7 +1075,7 @@ mod tests {
     /// Genera un .hevc real con libx265 (CLI de FFmpeg del sistema). None si no hay CLI.
     fn hevc_fixture(dir: &Path, name: &str) -> Option<PathBuf> {
         let out = dir.join(name);
-        let status = std::process::Command::new("ffmpeg")
+        let status = crate::proc::command("ffmpeg")
             .args([
                 "-hide_banner",
                 "-loglevel",
@@ -1144,7 +1144,7 @@ mod tests {
     }
 
     fn reference_loss_fixture() -> Option<Vec<u8>> {
-        let result = std::process::Command::new("ffmpeg")
+        let result = crate::proc::command("ffmpeg")
             .args(["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
                 "testsrc2=size=160x96:rate=30:duration=1", "-c:v", "libx265",
                 "-x265-params", "keyint=10:min-keyint=10:scenecut=0:bframes=0:ref=1:open-gop=0:repeat-headers=1:log-level=none",
@@ -1163,7 +1163,7 @@ mod tests {
     fn synthetic_long_chain_poc_14695() {
         // Force a reference loss after several POC wraps. Compare every
         // delivered image against an intact decoder using the same backend.
-        let result = std::process::Command::new("ffmpeg")
+        let result = crate::proc::command("ffmpeg")
             .args(["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
                 "testsrc2=size=160x96:rate=30", "-frames:v", "14710", "-c:v",
                 "libx265", "-preset", "ultrafast", "-threads", "2", "-x265-params",
@@ -1458,7 +1458,7 @@ mod tests {
         assert!(mp4.exists());
         assert!(path.exists(), "el .hevc se conserva");
         // Oráculo independiente: FFmpeg decodifica el .mp4 completo sin errores.
-        let check = std::process::Command::new("ffmpeg")
+        let check = crate::proc::command("ffmpeg")
             .args(["-v", "error", "-i"])
             .arg(&mp4)
             .args(["-f", "null", "-"])
@@ -1556,7 +1556,7 @@ mod tests {
             raw.extend(std::iter::repeat_n(v, (w / 2) * (h / 2)));
         }
         std::fs::write(&raw_yuv_path, &raw).unwrap();
-        let status = std::process::Command::new("ffmpeg")
+        let status = crate::proc::command("ffmpeg")
             .args([
                 "-hide_banner",
                 "-loglevel",
@@ -1645,7 +1645,7 @@ mod tests {
         two.extend_from_slice(&bytes);
         std::fs::write(&joined, &two).unwrap();
         let mp4 = remux_to_mp4(&joined, 30).expect("remux concatenado");
-        let probe = std::process::Command::new("ffprobe")
+        let probe = crate::proc::command("ffprobe")
             .args([
                 "-v",
                 "error",

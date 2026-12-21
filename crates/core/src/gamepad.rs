@@ -594,11 +594,8 @@ fn run_event_loop(
 pub fn running_gamepad_hogs() -> Vec<String> {
     #[cfg(windows)]
     {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        match std::process::Command::new("tasklist")
+        match crate::proc::command("tasklist")
             .args(["/FO", "CSV", "/NH"])
-            .creation_flags(CREATE_NO_WINDOW)
             .output()
         {
             Ok(o) if o.status.success() => {
@@ -622,11 +619,9 @@ pub fn running_gamepad_hogs() -> Vec<String> {
 pub fn shutdown_steam() -> bool {
     #[cfg(windows)]
     {
-        use std::os::windows::process::CommandExt;
         use windows_sys::Win32::System::Registry::{
             RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY_CURRENT_USER, KEY_READ,
         };
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         fn wide(s: &str) -> Vec<u16> {
             s.encode_utf16().chain(std::iter::once(0)).collect()
         }
@@ -662,11 +657,7 @@ pub fn shutdown_steam() -> bool {
             if exe.is_empty() {
                 return false;
             }
-            std::process::Command::new(exe)
-                .arg("-shutdown")
-                .creation_flags(CREATE_NO_WINDOW)
-                .spawn()
-                .is_ok()
+            crate::proc::command(exe).arg("-shutdown").spawn().is_ok()
         }
     }
     #[cfg(not(windows))]

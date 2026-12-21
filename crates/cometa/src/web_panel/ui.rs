@@ -277,19 +277,19 @@ fn open_local_url(url: &str) -> bool {
 fn open_url(url: &str) -> bool {
     #[cfg(target_os = "macos")]
     let mut cmd = {
-        let mut c = std::process::Command::new("open");
+        let mut c = cometa_core::proc::command("open");
         c.arg(url);
         c
     };
     #[cfg(windows)]
     let mut cmd = {
-        let mut c = std::process::Command::new("rundll32");
+        let mut c = cometa_core::proc::command("rundll32");
         c.args(["url.dll,FileProtocolHandler", url]);
         c
     };
     #[cfg(all(unix, not(target_os = "macos")))]
     let mut cmd = {
-        let mut c = std::process::Command::new("xdg-open");
+        let mut c = cometa_core::proc::command("xdg-open");
         c.arg(url);
         c
     };

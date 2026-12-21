@@ -173,7 +173,7 @@ fn play_blocking(wav: &[u8]) -> bool {
         return false;
     };
     file.write_all(wav).is_ok()
-        && std::process::Command::new("/usr/bin/afplay")
+        && crate::proc::command("/usr/bin/afplay")
             .arg(file.path())
             .status()
             .is_ok_and(|s| s.success())

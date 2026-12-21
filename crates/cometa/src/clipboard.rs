@@ -1,10 +1,10 @@
 //! System clipboard fallback for builds without eframe's clipboard feature.
 
 use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 fn pipe(program: &str, args: &[&str], text: &str) -> bool {
-    let mut child = match Command::new(program)
+    let mut child = match cometa_core::proc::command(program)
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
