@@ -410,7 +410,7 @@ impl TakeoffPermit {
 
 /// Acción discreta empujada desde la UI/teclado al hilo de sesión.
 pub enum Action {
-    CrsfEnableThrottle(Instant),
+    CrsfEnableThrottle(Instant, bool),
     Takeoff {
         permit: TakeoffPermit,
     },
@@ -3454,7 +3454,7 @@ impl Engine {
                         self.log("[flight] safe_land_started throttle=min_sustained");
                     }
                 }
-                Action::CrsfEnableThrottle(_) => {}
+                Action::CrsfEnableThrottle(..) => {}
                 Action::Keyframe => self.request_keyframe(now, "manual", true),
                 Action::Notice(msg) => {
                     // El snapshot se reconstruye entero cada tick: un aviso

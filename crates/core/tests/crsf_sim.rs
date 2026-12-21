@@ -389,12 +389,17 @@ impl cometa_core::sticks::GamepadProvider for ReadyPad {
     fn read_full(&self) -> Option<cometa_core::sticks::GamepadReading> {
         Some(cometa_core::sticks::GamepadReading {
             lx: 0.0,
-            ly: f64::from(self.0.load(Ordering::SeqCst)),
+            ly: f64::from(self.0.load(Ordering::SeqCst).min(1)),
             rx: 0.0,
             ry: 0.0,
             lt: 0.0,
             rt: 0.0,
-            buttons: 0,
+            buttons: if self.0.load(Ordering::SeqCst) == 2 {
+                cometa_core::sticks::XINPUT_LEFT_SHOULDER
+                    | cometa_core::sticks::XINPUT_RIGHT_SHOULDER
+            } else {
+                0
+            },
             packet: 1,
             slot: Some(0),
         })
@@ -445,7 +450,7 @@ fn betaflight_refusing_to_arm_is_reported_instead_of_trusting_arm_high() {
     };
     let refused = until(b"ACRO*\0", true, &|| {
         let s = shared.snapshot.lock().unwrap();
-        s.takeoff_refusal.starts_with("Betaflight no ha armado")
+        s.takeoff_refusal.starts_with("Betaflight no ha armado") && !s.crsf_gas.awaiting_disarm
     });
     let disarmed = shared.snapshot.lock().unwrap().clone();
     assert!(disarmed.dry && shared.controls.lock().unwrap().dry);
@@ -489,6 +494,22 @@ fn betaflight_refusing_to_arm_is_reported_instead_of_trusting_arm_high() {
     let held = settle(120);
     assert!(held > low && held < crsf::axis_to_channel(-0.5));
     assert_eq!(settle(160), held);
+    // The operator can cut even with the throttle pushed up, without a UI
+    // thread. Echoed armed reports must not be presented as a confirmed stop.
+    pad.0.store(2, Ordering::SeqCst);
+    assert!(until(b"STAB\0", false, &|| {
+        let s = shared.snapshot.lock().unwrap();
+        s.dry && s.crsf_gas.awaiting_disarm && last.get()[4] == low && last.get()[2] == low
+    }));
+    pad.0.store(-1, Ordering::SeqCst);
+    assert!(until(b"STAB*\0", false, &|| {
+        let s = shared.snapshot.lock().unwrap();
+        s.dry && !s.crsf_gas.awaiting_disarm && s.fc_armed() == Some(false)
+    }));
+    assert!(until(b"STAB\0", true, &|| {
+        let s = shared.snapshot.lock().unwrap();
+        s.crsf_gas.confirmed && !s.dry
+    }));
     let returned_safe = until(b"STAB*\0", false, &|| {
         let s = shared.snapshot.lock().unwrap();
         s.dry

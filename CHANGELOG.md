@@ -1,9 +1,12 @@
 # Changelog
 
-Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión candidata 1.13.4-rc.1.
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión candidata 1.13.4-rc.2.
 
-## [1.13.4-rc.1] — Unreleased
+## [1.13.4-rc.2] — Unreleased
 
+- **BETAFPV.** Mantener LB + RB juntos durante 0,3 s envía gas mínimo y ARM abajo. La pantalla espera confirmación de Betaflight. Desarmar en el aire provoca una caída. El gas mínimo por sí solo no desarma.
+- **Mando.** La prueba en seco muestra alabeo, cabeceo y los dos botones de corte. En la Legion, LB y RB se leen directamente aunque el asistente haya reasignado el gimbal a la cruceta. La curva ANGLE progresiva es opcional, solo para la conexión actual y sin cambios de gas ni guiñada.
+- **Telemetría y vídeo.** Protección frente al falso 100 % con tensión crítica de una celda. La recuperación de la capturadora en Windows mantiene la preferencia por formatos más ligeros tras cada corte.
 - **Simulador.** La práctica usa la GPU por defecto. El motor 3D se inicia al mostrar el escenario. Si la GPU falla, la práctica continúa por CPU.
 - **Rendimiento.** El medidor de la interfaz guarda sus resultados sin pedir una captura de pantalla. La ruta de prueba 3D conserva su informe independiente.
 

@@ -417,6 +417,52 @@ fn button(ui: &mut Ui, label: &str, kind: Kind, enabled: bool) -> bool {
     .clicked()
 }
 
+fn angle_preview(app: &CometaApp, ui: &mut Ui) {
+    use cometa_core::sticks::{XINPUT_LEFT_SHOULDER, XINPUT_RIGHT_SHOULDER};
+    let Some(sample) = app.controller.gamepad.read_sample() else {
+        return;
+    };
+    let pad = sample.reading;
+    let cfg = &app.settings;
+    let pitch = if cfg.mode == 1 { pad.ly } else { pad.ry };
+    let response =
+        |v, curve| 100. * crsf::lateral_response(v, cfg.deadzone, cfg.gain, cfg.expo, curve);
+    // Magnitudes only. No TX, no inference about the FC's actual bank angle.
+    let line = |name, curve| {
+        format!(
+            "{}   {:>2.0}% / {:>2.0}%",
+            t(name),
+            response(pad.rx.abs(), curve),
+            response(pitch.abs(), curve)
+        )
+    };
+    ui.label(
+        RichText::new(t("Prueba en seco · alabeo / cabeceo"))
+            .font(medium(FONT_SMALL))
+            .color(MUT),
+    );
+    ui.horizontal_wrapped(|ui| {
+        ui.label(
+            RichText::new(line("Normal", false))
+                .font(mono(FONT_SMALL))
+                .color(TXT),
+        );
+        ui.label(
+            RichText::new(line("ANGLE", true))
+                .font(mono(FONT_SMALL))
+                .color(ICE),
+        );
+        for (label, bit) in [("LB", XINPUT_LEFT_SHOULDER), ("RB", XINPUT_RIGHT_SHOULDER)] {
+            let pressed = sample.cut_buttons & bit != 0;
+            ui.label(
+                RichText::new(format!("[{}] {label}", if pressed { "X" } else { " " }))
+                    .font(mono(FONT_SMALL))
+                    .color(if pressed { GRN } else { MUT }),
+            );
+        }
+    });
+}
+
 pub(super) fn radio(app: &mut CometaApp, ui: &mut Ui) {
     device_title(ui, "link", "Micro TX ELRS");
     if app.demo.is_some() {
@@ -446,11 +492,29 @@ pub(super) fn radio(app: &mut CometaApp, ui: &mut Ui) {
             );
         }
         if !pending && (ready || !s.dry) {
+            if ready && s.dry && !s.crsf_gas.awaiting_disarm && s.fc_armed() == Some(false) {
+                if let Some(osd) = s.osd.as_ref().filter(|_| s.osd_age_s.is_some()) {
+                    note(
+                        ui,
+                        "En una mesa nivelada, comprueba que ambos ángulos se acercan a 0°.",
+                        MUT,
+                    );
+                    ui.label(
+                        RichText::new(format!("Roll {:+.1}°   Pitch {:+.1}°", osd.roll, osd.pitch))
+                            .font(mono(FONT_SUB))
+                            .color(TXT),
+                    );
+                }
+                angle_preview(app, ui);
+                if let Some(on) = widgets::switch(ui, "ANGLE progresivo", "Más respuesta al final del recorrido. Solo esta conexión. Sin cambios en gas ni giro.", app.crsf_angle_curve) {
+                    app.crsf_angle_curve = on;
+                }
+            }
             app.elrs_button(ui);
             note(
                 ui,
-                "Al centrar, se mantiene el gas. La altura es manual.",
-                MUT,
+                "Gas mínimo no desarma. LB + RB durante 0,3 s desarma incluso en vuelo.",
+                AMB,
             );
         } else if !pending && s.status_text == crsf::WAITING_FOR_MODULE {
             let time = (crsf::FIRST_FRAME_GRACE.as_secs_f64()
@@ -522,6 +586,7 @@ pub(super) fn radio(app: &mut CometaApp, ui: &mut Ui) {
             connect_radio(app, &port);
         }
     }
+    angle_preview(app, ui);
     ui.collapsing(
         format!(
             "{}   ·   {}   ·   CH{}",

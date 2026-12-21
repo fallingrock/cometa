@@ -230,22 +230,16 @@ fn reject_format(
 #[cfg(any(test, feature = "ffmpeg"))]
 #[derive(Default)]
 struct Recovery {
-    last_loss: Option<std::time::Instant>,
     losses: u8,
     open_failures: u8,
 }
 
 #[cfg(any(test, feature = "ffmpeg"))]
 impl Recovery {
-    fn failed(&mut self, live: bool, now: std::time::Instant) -> std::time::Duration {
+    fn failed(&mut self, live: bool) -> std::time::Duration {
         if live {
-            if self
-                .last_loss
-                .is_none_or(|last| now.saturating_duration_since(last).as_secs() > 60)
-            {
-                self.losses = 0;
-            }
-            self.last_loss = Some(now);
+            // A 60 s reset made periodic USB interruptions promote a failing
+            // 1080p60 device again. Keep the lighter preference until closed.
             self.losses = self.losses.saturating_add(1);
             self.open_failures = 0;
         } else {
@@ -254,7 +248,7 @@ impl Recovery {
         std::time::Duration::from_millis(250 << self.open_failures)
     }
     fn reductions(&self) -> u8 {
-        self.losses.saturating_sub(1).min(2)
+        self.losses.min(2)
     }
 }
 
@@ -600,10 +594,18 @@ mod engine {
                 if manual {
                     return;
                 }
-                let retry = recovery.failed(
-                    frames.load(Ordering::Relaxed) != before,
-                    std::time::Instant::now(),
-                );
+                let retry = recovery.failed(frames.load(Ordering::Relaxed) != before);
+                if cfg!(windows) {
+                    crate::logbuf::info(
+                        "capture",
+                        &format!(
+                            "recover live_losses={} preference={} retry_ms={}",
+                            recovery.losses,
+                            recovery.reductions(),
+                            retry.as_millis()
+                        ),
+                    );
+                }
                 let wait = |delay: Duration| {
                     let until = std::time::Instant::now() + delay;
                     while !stop.load(Ordering::Acquire) {
@@ -635,7 +637,7 @@ mod engine {
                                         "Esperando que vuelva la capturadora USB…".into();
                                     missing = true;
                                 }
-                                if !wait(Duration::from_millis(750)) {
+                                if !wait(Duration::from_millis(250)) {
                                     return;
                                 }
                             }
@@ -1299,20 +1301,18 @@ mod tests {
 
     #[test]
     fn legion_live_losses_reduce_usb_load_but_absence_does_not_count() {
-        use std::time::{Duration, Instant};
-        let now = Instant::now();
+        use std::time::Duration;
         let mut r = Recovery::default();
-        for (sec, width, height, rate) in [
-            (0, 1920, 1080, "60"),
-            (10, 1920, 1080, "30"),
-            (32, 1280, 720, "30"),
-            (39, 1280, 720, "30"),
-            (122, 1920, 1080, "60"),
+        assert_eq!(modes(r.reductions()).next(), Some(Some((1920, 1080, "60"))));
+        for (width, height, rate) in [
+            (1920, 1080, "30"),
+            (1280, 720, "30"),
+            (1280, 720, "30"),
+            (1280, 720, "30"),
         ] {
-            let at = now + Duration::from_secs(sec);
-            assert_eq!(r.failed(true, at), Duration::from_millis(250));
+            assert_eq!(r.failed(true), Duration::from_millis(250));
             for ms in [500, 1000, 2000, 2000] {
-                assert_eq!(r.failed(false, at), Duration::from_millis(ms));
+                assert_eq!(r.failed(false), Duration::from_millis(ms));
             }
             assert_eq!(
                 modes(r.reductions()).next(),

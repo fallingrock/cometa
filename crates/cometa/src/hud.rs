@@ -140,6 +140,22 @@ pub fn stream_plate(r: Rect) -> Rect {
     top_plates(r)[2]
 }
 
+pub(crate) fn elrs_control_label(s: &Snapshot) -> &'static str {
+    if s.crsf_gas.holding_cut {
+        "Cortando…"
+    } else if s.stage != cometa_core::session::Stage::Live {
+        "Sin confirmar"
+    } else if s.crsf_gas.awaiting_disarm || (s.dry && s.fc_armed() == Some(true)) {
+        "Desarmando…"
+    } else if s.dry && s.fc_armed() == Some(false) {
+        "Desarmado"
+    } else if !s.dry && s.crsf_gas.confirmed {
+        "ARMADO"
+    } else {
+        "Sin confirmar"
+    }
+}
+
 fn readout(p: &Painter, plate: Rect, text: String, font: FontId, color: Color32) {
     let g = p.layout(text, font, color, plate.width() - 10.);
     p.rect_filled(plate, RADIUS, HUD_PANEL);
@@ -192,10 +208,10 @@ pub fn essential(
         "SIN DATOS"
     } else if external && !crsf {
         "UVC"
+    } else if crsf {
+        elrs_control_label(s)
     } else if s.dry {
         "SEGURO"
-    } else if crsf {
-        "SIN SEGURO"
     } else {
         "ARMADO"
     };
@@ -205,7 +221,7 @@ pub fn essential(
     } else {
         format!("{source}  {state}")
     };
-    let tone = if stale {
+    let tone = if stale || (crsf && (s.crsf_gas.holding_cut || s.crsf_gas.awaiting_disarm)) {
         RED
     } else if demo {
         ICE
@@ -254,7 +270,9 @@ pub fn essential(
         if let Some(v) = rec.filter(|v| v.intersects(plate)) {
             plate = chip_below(v, 8., plate.size());
         }
-        let label = if width < 120. {
+        let label = if crsf && b.voltage_mv > 0 {
+            format!("{:.1}V {}%", b.voltage_mv as f64 / 1000., b.soc)
+        } else if width < 120. {
             format!("{}%", b.soc)
         } else {
             format!("{:.2} V  {}%", b.voltage_mv as f64 / 1000., b.soc)

@@ -20,7 +20,7 @@ use gilrs::{Axis, Button, EventType, GamepadId, Gilrs, MappingSource};
 
 use crate::padmap::{self, PadInfo, PadMap};
 use crate::sticks::{
-    GamepadProvider, GamepadReading, XINPUT_A, XINPUT_B, XINPUT_BACK, XINPUT_DPAD_DOWN,
+    GamepadProvider, GamepadReading, PadSample, XINPUT_A, XINPUT_B, XINPUT_BACK, XINPUT_DPAD_DOWN,
     XINPUT_DPAD_LEFT, XINPUT_DPAD_RIGHT, XINPUT_DPAD_UP, XINPUT_LEFT_SHOULDER, XINPUT_LEFT_THUMB,
     XINPUT_RIGHT_SHOULDER, XINPUT_RIGHT_THUMB, XINPUT_START, XINPUT_X, XINPUT_Y,
 };
@@ -176,7 +176,7 @@ const RAW_QUEUE: usize = 4096;
 const STALE_AFTER: Duration = Duration::from_millis(500);
 
 /// A sample is usable only while fresh and while gilrs' own thread is alive.
-fn fresh(stamp: Instant, reading: Option<GamepadReading>, now: Instant) -> Option<GamepadReading> {
+fn fresh<T>(stamp: Instant, reading: Option<T>, now: Instant) -> Option<T> {
     let dead = crate::logbuf::GAMEPAD_DEAD.load(Ordering::Relaxed);
     (!dead && now.saturating_duration_since(stamp) <= STALE_AFTER)
         .then_some(reading)
@@ -184,7 +184,7 @@ fn fresh(stamp: Instant, reading: Option<GamepadReading>, now: Instant) -> Optio
 }
 
 pub struct GilrsSticks {
-    latest: Arc<Mutex<(Instant, Option<GamepadReading>)>>,
+    latest: Arc<Mutex<Option<PadSample>>>,
     slots: Arc<Mutex<Vec<(u8, bool)>>>,
     shared: Arc<Mutex<Shared>>,
     cmd_tx: mpsc::Sender<Cmd>,
@@ -194,7 +194,7 @@ pub struct GilrsSticks {
 impl GilrsSticks {
     /// Arranca el hilo de eventos gilrs. Err si no hay subsistema de gamepad.
     pub fn new() -> Result<Self, String> {
-        let latest = Arc::new(Mutex::new((Instant::now(), None)));
+        let latest = Arc::new(Mutex::new(None));
         let slots = Arc::new(Mutex::new(Vec::new()));
         let shared = Arc::new(Mutex::new(Shared {
             maps: padmap::load(&crate::cred::config_dir()),
@@ -250,8 +250,12 @@ impl Drop for GilrsSticks {
 
 impl GamepadProvider for GilrsSticks {
     fn read_full(&self) -> Option<GamepadReading> {
-        let (stamp, reading) = *crate::sync::lock(&self.latest);
-        fresh(stamp, reading, Instant::now())
+        self.read_sample().map(|s| s.reading)
+    }
+
+    fn read_sample(&self) -> Option<PadSample> {
+        let sample = (*crate::sync::lock(&self.latest))?;
+        fresh(sample.at, Some(sample), Instant::now())
     }
 
     fn rumble(&self, strength: f64, ms: u32) {
@@ -301,6 +305,25 @@ impl GamepadProvider for GilrsSticks {
     }
 }
 
+fn pad_sample(
+    physical: GamepadReading,
+    raw: Option<&HashMap<u32, f64>>,
+    map: Option<&PadMap>,
+    capturing: bool,
+    standard: bool,
+) -> Option<PadSample> {
+    let reading = active_reading(physical, raw, map, capturing)?;
+    Some(PadSample {
+        at: Instant::now(),
+        cut_buttons: if standard && !capturing {
+            physical.buttons
+        } else {
+            reading.buttons
+        },
+        reading,
+    })
+}
+
 /// What the active controller reads: neutral while the wizard listens to it, its own
 /// map if it has one (nothing while a stick without a spring has not moved yet), else
 /// the layout gilrs knows.
@@ -339,7 +362,7 @@ fn active_reading(
 
 fn run_event_loop(
     gilrs: &mut Gilrs,
-    latest: Arc<Mutex<(Instant, Option<GamepadReading>)>>,
+    latest: Arc<Mutex<Option<PadSample>>>,
     slots: Arc<Mutex<Vec<(u8, bool)>>>,
     shared: Arc<Mutex<Shared>>,
     stop: Arc<AtomicBool>,
@@ -503,9 +526,18 @@ fn run_event_loop(
                 .iter()
                 .find(|p| p.slot == slot)
                 .and_then(|p| s.maps.get(&p.key));
-            active_reading(pads.get(&id)?.reading(id), raws.get(&id), map, capturing)
+            // gilrs' WGI backend identifies standard Gamepads by their nil UUID.
+            // Raw controllers still need the wizard to identify their buttons.
+            let standard = cfg!(windows) && gilrs.gamepad(id).uuid() == [0; 16];
+            pad_sample(
+                pads.get(&id)?.reading(id),
+                raws.get(&id),
+                map,
+                capturing,
+                standard,
+            )
         });
-        *crate::sync::lock(&latest) = (Instant::now(), reading);
+        *crate::sync::lock(&latest) = reading;
 
         let now = Instant::now();
         pending.retain(|&(t, strength, ms)| {
@@ -759,6 +791,62 @@ mod tests {
         // While the wizard listens, even a mapped controller reads neutral.
         let quiet = active_reading(r, Some(&raw), Some(&map), true).unwrap();
         assert_eq!(quiet.buttons, 0);
+    }
+
+    #[test]
+    fn windows_shoulders_survive_the_legion_gimbal_remap() {
+        let both = XINPUT_LEFT_SHOULDER | XINPUT_RIGHT_SHOULDER;
+        let trigger = |code| padmap::Trigger {
+            code,
+            threshold: 0.0,
+            above: true,
+        };
+        let map = PadMap {
+            name: "Xbox".into(),
+            sticks: [None, None, None, None],
+            buttons: vec![
+                (XINPUT_BACK, trigger(4)),
+                (XINPUT_START, trigger(5)),
+                (XINPUT_LEFT_SHOULDER, trigger(u32::MAX - 1)),
+                (XINPUT_RIGHT_SHOULDER, trigger(u32::MAX - 3)),
+            ],
+        };
+        let physical = GamepadReading {
+            lx: 0.,
+            ly: 0.,
+            rx: 0.,
+            ry: 0.,
+            lt: 0.,
+            rt: 0.,
+            buttons: button_mask(Button::LeftTrigger) | button_mask(Button::RightTrigger),
+            packet: 9,
+            slot: Some(1),
+        };
+        let raw = HashMap::from([(4, 1.), (5, 1.)]);
+        let s = pad_sample(physical, Some(&raw), Some(&map), false, true).unwrap();
+        assert_eq!(s.reading.buttons, XINPUT_BACK | XINPUT_START);
+        assert_eq!(s.cut_buttons, both);
+        assert_eq!(
+            pad_sample(physical, Some(&raw), Some(&map), true, true)
+                .unwrap()
+                .cut_buttons,
+            0
+        );
+        // Even a conflicting d-pad report must never satisfy the physical chord.
+        let raw = HashMap::from([(u32::MAX - 1, 1.), (u32::MAX - 3, 1.)]);
+        let pad = GamepadReading {
+            buttons: XINPUT_DPAD_UP,
+            ..physical
+        };
+        let s = pad_sample(pad, Some(&raw), Some(&map), false, true).unwrap();
+        assert_eq!(s.reading.buttons, both);
+        assert_eq!(s.cut_buttons & both, 0);
+        assert_eq!(
+            pad_sample(pad, Some(&raw), Some(&map), false, false)
+                .unwrap()
+                .cut_buttons,
+            both
+        );
     }
 
     #[test]

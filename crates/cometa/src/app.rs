@@ -415,6 +415,7 @@ pub struct CometaApp {
     pub crsf_ports: menu::DevicePicker,
     pub crsf_baud: u32,
     pub crsf_arm_channel: u8,
+    pub(crate) crsf_angle_curve: bool,
     /// Marca elegida en CONEXIÓN: cada una lleva a su propio panel.
     pub connect_brand: String,
     /// Capturadora HDMI-USB (vídeo de un VRX externo) y su lista de dispositivos.
@@ -761,6 +762,7 @@ impl CometaApp {
             psk,
             crsf_baud: cometa_core::crsf::BAUD_DEFAULT,
             crsf_arm_channel: 5,
+            crsf_angle_curve: false,
             journal: crate::mission::Journal::new(),
             missions: crate::atlas_ui::Center::new(),
             map_studio: crate::map_studio::MapStudio::default(),
@@ -1126,6 +1128,7 @@ impl CometaApp {
                         self.dry = true;
                         // A new session counts its frames from zero again.
                         self.elrs_sync_tx = 0;
+                        self.crsf_angle_curve = false;
                         self.controller.start_crsf_session(
                             port,
                             baud,
@@ -1575,7 +1578,7 @@ impl CometaApp {
                 let source = self.settings.input_source;
                 self.toast(
                     if self.is_elrs() {
-                        "¡MANDO DESCONECTADO! ELRS en SEGURO: gas mínimo y ARM abajo"
+                        "¡MANDO DESCONECTADO! ELRS solicita desarmar"
                     } else if source == InputSource::Keyboard {
                         "Mando desconectado · sigues en Teclado"
                     } else {
@@ -1877,7 +1880,7 @@ impl CometaApp {
                 // hover nobody controls (centre stick = hover gas).
                 self.set_dry(true);
                 self.toast(
-                    "¡MANDO MUDO! ELRS en SEGURO: gas mínimo y ARM abajo · MENÚ → MANDO",
+                    "¡MANDO MUDO! ELRS solicita desarmar · MENÚ → MANDO",
                     Tone::Danger,
                 );
                 self.controller.gamepad.rumble_pattern(&[
@@ -1996,13 +1999,7 @@ impl CometaApp {
     }
 
     pub fn elrs_control_label(&self) -> &'static str {
-        if self.snapshot.dry {
-            "SEGURO"
-        } else if self.snapshot.crsf_gas.confirmed && self.snapshot.stage == Stage::Live {
-            "ARMADO"
-        } else {
-            "Sin confirmar"
-        }
+        crate::hud::elrs_control_label(&self.snapshot)
     }
 
     pub(crate) fn gas_readout(&self) -> String {
@@ -2023,12 +2020,9 @@ impl CometaApp {
         {
             return;
         }
-        if self
-            .controller
-            .shared
-            .as_deref()
-            .is_some_and(cometa_core::drivers::crsf::request_progressive_throttle)
-        {
+        if self.controller.shared.as_deref().is_some_and(|shared| {
+            cometa_core::drivers::crsf::request_throttle_profile(shared, self.crsf_angle_curve)
+        }) {
             self.menu_open = false;
         }
     }
@@ -2071,7 +2065,11 @@ impl CometaApp {
                 ICE,
             );
         } else {
-            let hint = if !gas.confirmed {
+            let wrong_mode =
+                self.crsf_angle_curve && self.snapshot.fc_mode.as_deref() != Some("STAB");
+            let hint = if wrong_mode && gas.confirmed {
+                "Requiere ANGLE"
+            } else if !gas.confirmed {
                 "Sin confirmar"
             } else if !gas.ready {
                 "Centra las palancas"
@@ -2086,7 +2084,7 @@ impl CometaApp {
                 Kind::Primary,
                 FONT_BODY,
                 0.,
-                gas.ready && self.snapshot.stage == Stage::Live,
+                !wrong_mode && gas.ready && self.snapshot.stage == Stage::Live,
             )
             .clicked()
             {
@@ -2134,7 +2132,10 @@ impl CometaApp {
     /// Real flight only: the demo's simulated drone needs no in-flight confirmations.
     pub(crate) fn maybe_flying(&self) -> bool {
         self.demo.is_none()
-            && ((self.is_elrs() && !self.snapshot.dry)
+            && ((self.is_elrs()
+                && (!self.snapshot.dry
+                    || self.snapshot.crsf_gas.awaiting_disarm
+                    || self.snapshot.fc_armed() == Some(true)))
                 || self.flying()
                 || self.snapshot.landing_active
                 || (self.snapshot.flew_this_session
@@ -2439,13 +2440,18 @@ impl CometaApp {
     }
 
     pub(crate) fn elrs_button(&mut self, ui: &mut Ui) {
+        let pending = self.snapshot.crsf_gas.awaiting_disarm
+            || (self.snapshot.dry && self.snapshot.fc_armed() == Some(true));
         if !self.snapshot.dry {
             ui.push_id("crsf_climb", |ui| self.gas_action(ui));
             ui.add_space(SPACE_1);
         }
         let enable = self.snapshot.dry;
-        let ready = self.snapshot.stage == Stage::Live && self.snapshot.link_health.is_some();
-        let label = if enable {
+        let ready =
+            !pending && self.snapshot.stage == Stage::Live && self.snapshot.link_health.is_some();
+        let label = if pending {
+            "Sin confirmar"
+        } else if enable {
             "Activar control"
         } else {
             "Desarmar"
@@ -2454,8 +2460,12 @@ impl CometaApp {
             ui,
             Vec2::new(ui.available_width(), CONTROL_H),
             label,
-            "",
-            if enable { Kind::Normal } else { Kind::Warn },
+            if enable { "" } else { "LB + RB · 0,3 s" },
+            if enable && !pending {
+                Kind::Normal
+            } else {
+                Kind::Warn
+            },
             FONT_SMALL,
             0.0,
             !enable || ready,
@@ -2464,7 +2474,7 @@ impl CometaApp {
         {
             let (question, warning) = if enable {
                 ("¿ACTIVAR CONTROL ELRS?",
-                 "Acción real. Puede arrancar los motores. Requiere telemetría reciente, mando conectado, gas mínimo y demás ejes centrados.")
+                 "Puede arrancar los motores. Gas mínimo no desarma. LB + RB durante 0,3 s desarma incluso en vuelo y el dron cae.")
             } else {
                 (
                     "¿DESARMAR ELRS?",
@@ -3571,6 +3581,8 @@ impl CometaApp {
                 if self.is_elrs()
                     && (!enable
                         || self.snapshot.stage == Stage::Live
+                            && !self.snapshot.crsf_gas.awaiting_disarm
+                            && self.snapshot.fc_armed() != Some(true)
                             && self.snapshot.link_health.is_some())
                 {
                     if enable {
@@ -3585,7 +3597,7 @@ impl CometaApp {
                         if enable {
                             "Solicitud enviada. Comprueba el estado del enlace."
                         } else {
-                            "Control ELRS desactivado"
+                            "Desarmado solicitado. Espera la confirmación."
                         },
                         Tone::Info,
                     );
@@ -6266,7 +6278,17 @@ impl CometaApp {
             ui.label(
                 RichText::new(crate::i18n::text(self.elrs_control_label()))
                     .font(head(FONT_BODY))
-                    .color(if self.snapshot.dry { TXT } else { AMB }),
+                    .color(
+                        if self.snapshot.crsf_gas.awaiting_disarm
+                            || self.snapshot.crsf_gas.holding_cut
+                        {
+                            RED
+                        } else if self.snapshot.dry {
+                            TXT
+                        } else {
+                            AMB
+                        },
+                    ),
             );
             ui.add_space(SPACE_1);
             self.elrs_button(ui);
@@ -6300,9 +6322,9 @@ impl CometaApp {
                 }
                 ui.add_space(SPACE_2);
                 ui.label(
-                    RichText::new(crate::i18n::t("Abajo del todo bloquea el gas al mínimo."))
+                    RichText::new(crate::i18n::t("Gas mínimo no desarma."))
                         .font(proportional(FONT_LABEL))
-                        .color(MUT),
+                        .color(AMB),
                 );
             });
             return;
@@ -11386,6 +11408,51 @@ pub(crate) mod interaction {
         );
         output.textures_delta.clear();
         painted(&output)
+    }
+
+    #[test]
+    fn elrs_uses_fc_confirmation_instead_of_local_safe_or_minimum_gas() {
+        let (mut app, _) = isolated_app();
+        let s = &mut app.snapshot;
+        s.method = "crsf".into();
+        s.stage = Stage::Live;
+        s.dry = true;
+        assert_eq!(crate::hud::elrs_control_label(s), "Sin confirmar");
+        s.fc_mode = Some("STAB*".into());
+        assert_eq!(crate::hud::elrs_control_label(s), "Desarmado");
+        s.dry = false;
+        s.fc_mode = Some("STAB".into());
+        s.crsf_gas.confirmed = true;
+        assert_eq!(s.crsf_gas.percent, 0);
+        assert_eq!(crate::hud::elrs_control_label(s), "ARMADO");
+        s.crsf_gas.holding_cut = true;
+        assert_eq!(crate::hud::elrs_control_label(s), "Cortando…");
+        s.dry = true;
+        s.crsf_gas = Default::default();
+        s.crsf_gas.awaiting_disarm = true;
+        assert_eq!(crate::hud::elrs_control_label(s), "Desarmando…");
+        s.fc_mode = None;
+        s.stage = Stage::Error;
+        assert_ne!(crate::hud::elrs_control_label(s), "Desarmado");
+    }
+
+    #[test]
+    fn elrs_keeps_exit_and_disconnect_guards_until_the_fc_confirms() {
+        let (mut app, _) = isolated_app();
+        app.snapshot.method = "crsf".into();
+        app.snapshot.stage = Stage::Live;
+        app.snapshot.dry = true;
+        app.snapshot.fc_mode = Some("STAB".into());
+        assert!(app.maybe_flying());
+        app.snapshot.fc_mode = None;
+        app.snapshot.crsf_gas.awaiting_disarm = true;
+        app.disconnect();
+        assert!(app.confirm.take().is_some());
+        app.request_exit();
+        assert!(app.confirm.take().is_some());
+        app.snapshot.crsf_gas.awaiting_disarm = false;
+        app.snapshot.fc_mode = Some("STAB*".into());
+        assert!(!app.maybe_flying());
     }
 
     #[test]

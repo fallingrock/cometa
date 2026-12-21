@@ -123,9 +123,27 @@ pub fn neutral_culprit(buttons: u16, axes: [f64; 5]) -> String {
     String::new()
 }
 
+/// One poll of one controller. The emergency chord must be independent of
+/// remappable actions (for example a d-pad assigned to gimbal up and down).
+#[derive(Clone, Copy)]
+pub struct PadSample {
+    pub at: std::time::Instant,
+    pub reading: GamepadReading,
+    pub cut_buttons: u16,
+}
+
 /// Proveedor de mando (gilrs en `gamepad.rs`; nulo en headless).
 pub trait GamepadProvider: Send + Sync {
     fn read_full(&self) -> Option<GamepadReading>;
+    /// Time of the actual poll, not the last change of button state. Cached
+    /// providers must override this so a frozen poll cannot complete a hold.
+    fn read_sample(&self) -> Option<PadSample> {
+        self.read_full().map(|reading| PadSample {
+            at: std::time::Instant::now(),
+            cut_buttons: reading.buttons,
+            reading,
+        })
+    }
     fn rumble(&self, strength: f64, ms: u32);
     /// Vibración con patrón (despegue/aterrizaje/avisos); por defecto un pulso simple.
     fn rumble_pattern(&self, pattern: &[(f64, u32)]) {
