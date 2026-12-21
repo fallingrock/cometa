@@ -360,6 +360,12 @@ fn active_reading(
     }
 }
 
+/// Whether an input event changes what `refresh_slots` publishes: a new pad,
+/// a new active pad, or an inactive pad starting or stopping moving.
+fn slots_stale(is_new: bool, current_changed: bool, inactive: bool, moving_changed: bool) -> bool {
+    is_new || current_changed || (inactive && moving_changed)
+}
+
 fn run_event_loop(
     gilrs: &mut Gilrs,
     latest: Arc<Mutex<Option<PadSample>>>,
@@ -477,8 +483,12 @@ fn run_event_loop(
                         continue;
                     };
                     let is_new = !pads.contains_key(&id);
-                    pads.entry(id).or_default().apply(input);
+                    let pad = pads.entry(id).or_default();
+                    let was_moving = pad.is_moving();
+                    pad.apply(input);
+                    let now_moving = pad.is_moving();
                     raws.entry(id).or_default().insert(code, v);
+                    let before = current;
                     if current.is_none() {
                         current = Some(id);
                     }
@@ -489,7 +499,12 @@ fn run_event_loop(
                         }
                         s.raw.push_back((code, v));
                     }
-                    if is_new || Some(id) != current {
+                    if slots_stale(
+                        is_new,
+                        current != before,
+                        Some(id) != current,
+                        was_moving != now_moving,
+                    ) {
                         refresh_slots(gilrs, &pads, current);
                     }
                 }
@@ -678,6 +693,18 @@ pub fn shutdown_steam() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn slots_refresh_only_when_the_published_list_can_change() {
+        // Steady stick noise from an inactive pad: nothing to publish.
+        assert!(!slots_stale(false, false, true, false));
+        // The active pad's own events never refresh.
+        assert!(!slots_stale(false, false, false, true));
+        // New pad, new active pad, or an inactive pad starting to move do.
+        assert!(slots_stale(true, false, true, false));
+        assert!(slots_stale(false, true, false, false));
+        assert!(slots_stale(false, false, true, true));
+    }
 
     #[test]
     fn a_frozen_sample_stops_counting_as_a_pad() {
