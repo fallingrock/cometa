@@ -707,7 +707,7 @@ impl Link {
 /// El vídeo se trunca a 64 B (cabecera y seq): el flujo ya se graba en .hevc. Tope duro de 200 MB.
 pub struct PcapWriter {
     path: std::path::PathBuf,
-    file: Option<std::fs::File>,
+    file: Option<crate::bgwriter::BgWriter>,
     pub packets: u64,
     pub bytes: u64,
     pub full: bool,
@@ -733,7 +733,8 @@ impl PcapWriter {
         f.write_all(&hdr)?;
         Ok(Self {
             path,
-            file: Some(f),
+            // Packets go through a writer thread: the flight thread never waits for the disk.
+            file: Some(crate::bgwriter::BgWriter::new(f, 8192)),
             packets: 0,
             bytes: 24,
             full: false,
@@ -754,7 +755,6 @@ impl PcapWriter {
         drone: SocketAddr,
         tx: bool,
     ) -> io::Result<()> {
-        use std::io::Write;
         let (src, dst) = if tx { (local, drone) } else { (drone, local) };
         let orig = 28 + data.len();
         let data = if data.len() >= 8 && data[6] == T_VIDEO {
@@ -809,15 +809,23 @@ impl PcapWriter {
         rh.extend_from_slice(&now.subsec_micros().to_le_bytes());
         rh.extend_from_slice(&(rec.len() as u32).to_le_bytes());
         rh.extend_from_slice(&(orig as u32).to_le_bytes());
-        f.write_all(&rh)?;
-        f.write_all(&rec)?;
+        rh.extend_from_slice(&rec);
+        f.send(rh)?;
         self.packets += 1;
         self.bytes += 16 + rec.len() as u64;
         Ok(())
     }
 
     pub fn close(&mut self) {
-        self.file = None;
+        if let Some(mut f) = self.file.take() {
+            f.close();
+            if f.dropped() > 0 {
+                crate::logbuf::warn(
+                    "swudp",
+                    &format!("pcap_blocks_dropped count={} reason=slow_disk", f.dropped()),
+                );
+            }
+        }
     }
 }
 

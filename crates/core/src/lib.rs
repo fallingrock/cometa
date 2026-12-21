@@ -10,6 +10,7 @@ pub mod audio;
 pub mod batteries;
 /// Banco USB de solo lectura para FC Betaflight (página «Banco»).
 pub mod bench;
+pub mod bgwriter;
 pub mod ble;
 pub mod cloud;
 pub mod cred;

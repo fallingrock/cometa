@@ -342,16 +342,13 @@ async fn scan_neo_async(adapter: &Adapter, timeout: Duration) -> BleResult<Vec<B
         loop {
             let now = Instant::now();
             let elapsed = now.saturating_duration_since(start);
-            if elapsed >= timeout {
+            let clear_seen = clear_seen_at.map(|t| t.saturating_duration_since(start));
+            if scan_finished(elapsed, timeout, clear_seen) {
                 break;
             }
             let mut remaining = timeout - elapsed;
             if let Some(seen) = clear_seen_at {
-                let grace_end = seen + Duration::from_secs_f64(SCAN_GRACE_S);
-                if now >= grace_end {
-                    break;
-                }
-                remaining = remaining.min(grace_end - now);
+                remaining = remaining.min(seen + Duration::from_secs_f64(SCAN_GRACE_S) - now);
             }
             let event =
                 match tokio::time::timeout(remaining, poll_fn(|cx| events.as_mut().poll_next(cx)))
