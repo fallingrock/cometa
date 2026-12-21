@@ -35,7 +35,20 @@ const LINK_LOST: Duration = Duration::from_millis(500);
 const LINK_GONE: Duration = Duration::from_secs(3);
 /// Margen hasta la primera trama: abrir el puerto puede reiniciar el ESP32
 /// del módulo (DTR/RTS) y, tras arrancar, aún tiene que fijar el baudio.
-const FIRST_FRAME_GRACE: Duration = Duration::from_secs(10);
+pub const FIRST_FRAME_GRACE: Duration = Duration::from_secs(10);
+
+pub const WAITING_FOR_MODULE: &str = "CRSF: esperando tramas del módulo";
+pub const NO_RESPONSE: &str = "El Micro TX no responde";
+pub const INVALID_DATA: &str = "Hay datos, pero no se reconoce CRSF";
+pub const LINK_INTERRUPTED: &str = "Enlace interrumpido. El módulo ya no responde";
+
+fn timeout_reason(received: u64, was_linked: bool) -> &'static str {
+    match (received, was_linked) {
+        (_, true) => LINK_INTERRUPTED,
+        (0, false) => NO_RESPONSE,
+        _ => INVALID_DATA,
+    }
+}
 
 /// Busca puertos que puedan ser un módulo ELRS por USB serie.
 pub fn candidates() -> Vec<(String, String)> {
@@ -567,6 +580,7 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
 ) {
     let t0 = Instant::now();
     let mut last_rx: Option<Instant> = None;
+    let mut received = 0u64;
     let mut stats = None;
     let mut telemetry = TelemetryAge::default();
     let mut active_slot = None;
@@ -597,6 +611,7 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
             match port.read(&mut buf) {
                 Ok(0) => break,
                 Ok(n) => {
+                    received += n as u64;
                     for pkt in parser.push(&buf[..n]) {
                         // Un eco RC, ruido, CRC incorrecto o una trama corta no
                         // demuestran que se haya recibido telemetría.
@@ -813,9 +828,18 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
                 .unwrap_or(t0.elapsed() > FIRST_FRAME_GRACE);
             if silent {
                 stop.store(true, Ordering::SeqCst);
+                let reason =
+                    timeout_reason(received, last_rx.is_some() || telemetry.module.is_some());
+                log.warn(&format!(
+                    "[crsf] timeout elapsed_ms={} bytes_rx={received} module={} telemetry={} tx={}",
+                    t0.elapsed().as_millis(),
+                    telemetry.module.is_some(),
+                    rx_packets.load(Ordering::Relaxed),
+                    tx_packets.load(Ordering::Relaxed)
+                ));
                 let mut s = crate::sync::lock(&shared.snapshot);
                 s.stage = Stage::Error;
-                s.status_text = "El módulo CRSF no responde (¿USB desconectado?)".into();
+                s.status_text = reason.into();
                 s.error = s.status_text.clone();
             }
         }
@@ -1097,7 +1121,7 @@ fn publish_crsf(
         s.status_text = "ELRS · módulo conectado, sin enlace con el receptor".into();
     } else {
         s.stage = Stage::Connecting;
-        s.status_text = "CRSF: esperando tramas del módulo".into();
+        s.status_text = WAITING_FOR_MODULE.into();
     }
     let (dry, mode, invert) = {
         let c = crate::sync::lock(&shared.controls);
@@ -1320,6 +1344,13 @@ mod tests {
                 assert!(s.shared.controls.lock().unwrap().dry);
             }
         }
+    }
+
+    #[test]
+    fn timeout_does_not_infer_a_usb_disconnect() {
+        assert_eq!(timeout_reason(0, false), NO_RESPONSE);
+        assert_eq!(timeout_reason(12, false), INVALID_DATA);
+        assert_eq!(timeout_reason(64, true), LINK_INTERRUPTED);
     }
 
     #[test]

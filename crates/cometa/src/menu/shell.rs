@@ -273,6 +273,9 @@ fn sidebar(app: &mut CometaApp, ui: &mut Ui, grid: &Grid, changed: bool) {
                     );
                 }
                 let resp = tab_button(ui, &mut app.menu_tab, tab);
+                if resp.clicked() && tab == Tab::Connection {
+                    app.open_connection_picker();
+                }
                 if changed && app.menu_tab == tab {
                     resp.scroll_to_me(None);
                 }
@@ -486,21 +489,7 @@ fn menu_header(app: &mut CometaApp, ui: &mut Ui) -> bool {
             }
         }
         Tab::Autopilot => return app.autopilot.tabs(ui),
-        Tab::Connection => {
-            if let Some(source) = tabs(
-                ui,
-                &[
-                    ("DJI Neo", "dji"),
-                    ("BETAFPV", "betafpv"),
-                    ("Betaflight", "betaflight"),
-                    ("MAVLink", "mavlink"),
-                ],
-                app.connect_brand.as_str(),
-            ) {
-                app.connect_brand = source.to_owned();
-                return true;
-            }
-        }
+        Tab::Connection => return super::connection::header(app, ui),
         Tab::Replay => {
             use crate::atlas_ui::Page;
             let mut pages = vec![
@@ -561,13 +550,20 @@ fn session(app: &mut CometaApp, ui: &mut Ui, grid: &Grid) {
     p.hline(area.x_range(), area.top() + 0.5, Stroke::new(1., G2));
     let demo = app.demo.is_some();
     let clip = app.clip_hides_instruments();
-    let active = app.wide_controls_active();
     let serial = app.is_elrs();
+    let waiting = serial && app.snapshot.dry && app.snapshot.stage != Stage::Live;
+    let active = app.wide_controls_active() && !waiting;
     let linked = format::in_link(app.snapshot.stage);
     let status = if clip {
         "Modo demo"
     } else if demo {
         "Simulador"
+    } else if waiting {
+        if linked {
+            "ESPERANDO ELRS"
+        } else {
+            "Sin conexión"
+        }
     } else if serial {
         app.elrs_control_label()
     } else if app.capture.is_some() {
@@ -771,7 +767,7 @@ pub(crate) fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
     let prev_id = ui.scope_id().with("menu_prev_tab");
     let previous = ui.data(|d| d.get_temp::<Tab>(prev_id));
     let has_tabs = |app: &CometaApp| match app.menu_tab {
-        Tab::Connection => app.demo.is_none(),
+        Tab::Connection => app.demo.is_none() && !app.connect_brand.is_empty(),
         Tab::Replay | Tab::Settings | Tab::Fauna | Tab::Autopilot => true,
         _ => false,
     };
@@ -868,6 +864,13 @@ pub(crate) fn show(app: &mut CometaApp, ui: &mut Ui, rect: Rect) {
     let tab = app.menu_tab;
     ui.data_mut(|d| d.insert_temp(prev_id, tab));
     let content_id = match tab {
+        Tab::Connection => match app.connect_brand.as_str() {
+            "dji" => 1,
+            "betafpv" => 2 + u8::from(app.lab.open),
+            "betaflight" => 4,
+            "mavlink" => 5,
+            _ => 0,
+        },
         Tab::Replay if app.reviewing_lesson() => u8::MAX,
         Tab::Replay if app.autopilot.editing_in_missions() => u8::MAX - 1,
         Tab::Replay => app.missions.page as u8,

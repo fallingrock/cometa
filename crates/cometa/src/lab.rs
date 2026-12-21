@@ -6,7 +6,7 @@ use crate::{
     theme::*,
     widgets,
 };
-use cometa_core::{drivers::capture, session::Stage};
+use cometa_core::session::Stage;
 use egui::{RichText, Ui, Vec2};
 use std::time::Instant;
 
@@ -76,28 +76,35 @@ pub fn flight_controller(label: &str) -> bool {
 }
 
 pub fn discover(app: &mut CometaApp) {
-    let idle = app.demo.is_none() && matches!(app.snapshot.stage, Stage::Idle | Stage::Error);
+    let idle = app.demo.is_none()
+        && matches!(
+            app.snapshot.stage,
+            Stage::Idle | Stage::Error | Stage::Disconnected
+        );
     let showing = app.menu_open && app.menu_tab == Tab::Connection;
-    app.crsf_ports
-        .discover(DeviceKind::Serial, idle && (cfg!(windows) || showing));
+    if !showing
+        || app.connect_brand != "betafpv"
+        || app.lab.open
+        || app.demo.is_some()
+        || app.capture.is_some()
+    {
+        app.capture_devices.cancel_auto_open();
+    }
+    app.crsf_ports.discover(
+        DeviceKind::Serial,
+        idle && (cfg!(windows) || showing),
+        if showing { 1 } else { 4 },
+    );
     // On macOS listing devices launches the FFmpeg CLI. Only do this on demand.
     app.capture_devices.discover(
         DeviceKind::Video,
         app.capture.is_none()
-            && ((idle && (cfg!(windows) || (showing && app.connect_brand == "betafpv")))
+            && ((idle && (cfg!(windows) || (showing && matches!(app.connect_brand.as_str(), "" | "betafpv"))))
                 // Windows: ELRS may already be live when the dongle is plugged in.
                 || (cfg!(windows) && showing)),
+        4,
     );
 }
-pub fn suggest(app: &CometaApp) -> bool {
-    capture::suggested_device(app.capture_devices.devices()).is_some()
-        || app
-            .crsf_ports
-            .devices()
-            .iter()
-            .any(|(_, l)| radio(l) || flight_controller(l))
-}
-
 pub fn show(app: &CometaApp, ui: &mut Ui) {
     let s = &app.snapshot;
     let crsf = app.is_elrs();

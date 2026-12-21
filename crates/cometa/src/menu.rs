@@ -2,6 +2,7 @@
 //! La navegación y las acciones de vuelo siguen accesibles al desplazar cada página.
 
 use cometa_core::llm::ChatRole;
+mod connection;
 mod shell;
 use crate::missions_ui::charts::replay;
 mod instruments;
@@ -306,65 +307,98 @@ fn connection_mavlink(app: &mut CometaApp, ui: &mut Ui) {
         "Telemetría. El mando no está validado en banco.",
     );
     panel(ui, |ui| {
-        ui.label(
-            egui::RichText::new(crate::i18n::t(
-                "El GCS envía primero por udpout. El heartbeat del puente (componente 68) no es el vehículo.",
-            ))
-            .font(proportional(FONT_BODY))
-            .color(TXT),
-        );
-        ui.add_space(SPACE_2);
-        ui.label(
-            egui::RichText::new(crate::i18n::t("udpin queda para SITL y uso avanzado."))
-                .font(proportional(FONT_BODY))
-                .color(MUT),
-        );
-        ui.add_space(SPACE_2);
+        let linked = app.controller.busy() || format::in_link(app.snapshot.stage);
+        if linked || (app.is_mavlink() && app.snapshot.stage == Stage::Error) {
+            let status = if app.controller.busy() {
+                "Conectando…"
+            } else {
+                &app.snapshot.status_text
+            };
+            ui.label(
+                egui::RichText::new(crate::i18n::text(status))
+                    .font(medium(FONT_BODY))
+                    .color(if !linked {
+                        RED
+                    } else if app.snapshot.stage == Stage::Live {
+                        GRN
+                    } else {
+                        ICE
+                    }),
+            );
+        }
+        if linked
+            && widgets::touch(
+                ui,
+                Vec2::new(ui.available_width(), TOUCH_MIN),
+                "Desconectar",
+                "",
+                Kind::Normal,
+                FONT_BODY,
+                0.,
+                true,
+            )
+            .clicked()
+        {
+            app.disconnect();
+        }
+        ui.add_enabled_ui(!linked, |ui| {
+            ui.label(
+                egui::RichText::new(crate::i18n::t("IP del puente"))
+                    .font(medium(FONT_BODY))
+                    .color(TXT),
+            );
+            widgets::text_field(
+                ui,
+                &mut app.dronebridge_host,
+                "10.0.0.8",
+                ui.available_width(),
+            );
+            let host_ok = format::bridge_host_ok(&app.dronebridge_host);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().interact_size.y = CONTROL_H_SM;
+                if widgets::pill_button(ui, "DroneBridge · udpout :14550", Kind::Normal, host_ok)
+                    .clicked()
+                {
+                    if let Some(endpoint) = format::dronebridge_endpoint(&app.dronebridge_host) {
+                        app.mavlink_endpoint = endpoint;
+                        app.controller.log.info(
+                            "[ui] mavlink_preset kind=dronebridge transport=udpout port=14550",
+                        );
+                    }
+                }
+                if widgets::pill_button(ui, "SITL UDP · 14550", Kind::Normal, true).clicked() {
+                    app.mavlink_endpoint = "udpin:0.0.0.0:14550".into();
+                    app.controller
+                        .log
+                        .info("[ui] mavlink_preset kind=sitl transport=udpin port=14550");
+                }
+            });
+            ui.add_space(SPACE_2);
+            widgets::text_field(
+                ui,
+                &mut app.mavlink_endpoint,
+                "udpin:0.0.0.0:14550",
+                ui.available_width(),
+            );
+        });
         ui.label(
             egui::RichText::new(crate::i18n::t(
                 "Sin validación de banco. Quitar SEGURO no arma ni despega.",
             ))
-            .font(proportional(FONT_BODY))
+            .font(proportional(FONT_SUB))
             .color(AMB),
         );
-        ui.add_space(SPACE_2);
+        let bridge =
+            format::mavlink_profile(&app.mavlink_endpoint) == format::MavlinkProfile::DroneBridge;
+        let hint = if bridge {
+            "El GCS envía primero por udpout. El heartbeat del puente (componente 68) no es el vehículo."
+        } else {
+            "udpin queda para SITL y uso avanzado."
+        };
         ui.label(
-            egui::RichText::new(crate::i18n::t("IP del puente"))
-                .font(medium(FONT_BODY))
-                .color(TXT),
-        );
-        widgets::text_field(
-            ui,
-            &mut app.dronebridge_host,
-            "10.0.0.8",
-            ui.available_width(),
-        );
-        let host_ok = format::bridge_host_ok(&app.dronebridge_host);
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().interact_size.y = CONTROL_H_SM;
-            if widgets::pill_button(ui, "DroneBridge · udpout :14550", Kind::Normal, host_ok)
-                .clicked()
-            {
-                if let Some(endpoint) = format::dronebridge_endpoint(&app.dronebridge_host) {
-                    app.mavlink_endpoint = endpoint;
-                    app.controller
-                        .log
-                        .info("[ui] mavlink_preset kind=dronebridge transport=udpout port=14550");
-                }
-            }
-            if widgets::pill_button(ui, "SITL UDP · 14550", Kind::Normal, true).clicked() {
-                app.mavlink_endpoint = "udpin:0.0.0.0:14550".into();
-                app.controller
-                    .log
-                    .info("[ui] mavlink_preset kind=sitl transport=udpin port=14550");
-            }
-        });
-        ui.add_space(SPACE_2);
-        widgets::text_field(
-            ui,
-            &mut app.mavlink_endpoint,
-            "udpin:0.0.0.0:14550",
-            ui.available_width(),
+            egui::RichText::new(crate::i18n::t(hint))
+                .font(proportional(FONT_SUB))
+                .color(MUT),
         );
         let profile_line = match format::mavlink_profile(&app.mavlink_endpoint) {
             format::MavlinkProfile::DroneBridge => "Preset DroneBridge · udpout puerto 14550",
@@ -386,9 +420,7 @@ fn connection_mavlink(app: &mut CometaApp, ui: &mut Ui) {
                     },
                 ),
         );
-        if format::mavlink_profile(&app.mavlink_endpoint) == format::MavlinkProfile::DroneBridge
-            && !format::mavlink_vehicle_live(&app.snapshot)
-        {
+        if bridge && !format::mavlink_vehicle_live(&app.snapshot) {
             ui.label(
                 egui::RichText::new(crate::i18n::t("Esperando el vehículo, no el puente."))
                     .font(proportional(FONT_BODY))
@@ -419,36 +451,18 @@ fn connection_mavlink(app: &mut CometaApp, ui: &mut Ui) {
             );
         }
         ui.add_space(SPACE_2);
-        let linked = matches!(
-            app.snapshot.stage,
-            Stage::Live | Stage::Init | Stage::Engaging | Stage::Connecting
-        );
-        if linked {
-            if widgets::touch(
+        if !linked
+            && widgets::touch(
                 ui,
                 Vec2::new(ui.available_width(), CONTROL_H_LG),
-                "DESCONECTAR",
-                "cierra el enlace MAVLink",
-                Kind::Ghost,
+                "CONECTAR MAVLINK",
+                "ArduPilot y PX4 en desarrollo",
+                Kind::Primary,
                 FONT_BODY,
                 0.0,
-                true,
+                !app.mavlink_endpoint.trim().is_empty(),
             )
             .clicked()
-            {
-                app.disconnect();
-            }
-        } else if widgets::touch(
-            ui,
-            Vec2::new(ui.available_width(), CONTROL_H_LG),
-            "CONECTAR MAVLINK",
-            "ArduPilot y PX4 en desarrollo",
-            Kind::Primary,
-            FONT_BODY,
-            0.0,
-            !app.mavlink_endpoint.trim().is_empty(),
-        )
-        .clicked()
         {
             app.connect(ConnectKind::Mavlink {
                 endpoint: app.mavlink_endpoint.trim().to_string(),
@@ -547,48 +561,12 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
         }
         return;
     }
-    let (title, tone, text) = format::connection_summary(
-        Some(&app.snapshot),
-        &app.banner_stage,
-        &app.banner_text,
-        app.video_live,
-        app.fps,
-    );
-    if app.connect_brand == "dji"
-        && crate::lab::suggest(app)
-        && widgets::pill_button(
-            ui,
-            "Equipo USB detectado · Revisar en BETAFPV",
-            Kind::Warn,
-            true,
-        )
-        .clicked()
-    {
-        app.show_betafpv_equipment();
+    if app.connect_brand.is_empty() {
+        connection::chooser(app, ui);
+        return;
     }
     if app.connect_brand == "betafpv" {
-        heading(
-            ui,
-            "Meteor75 Pro P1",
-            "Perfil experimental · Vídeo y mando independientes. Pendiente de validación física.",
-        );
-        ui.add_space(SPACE_2);
-        if let Some(page) = widgets::segmented_sized(
-            ui,
-            &[("Equipo".into(), false), ("Laboratorio".into(), true)],
-            app.lab.open,
-            156.,
-            CONTROL_H_SM,
-        ) {
-            app.lab.open = page;
-        }
-        ui.add_space(SPACE_2);
-        if app.lab.open {
-            crate::lab::show(app, ui);
-            return;
-        }
-        panel(ui, |ui| settings_capture(app, ui));
-        panel(ui, |ui| settings_elrs(app, ui));
+        connection::betafpv(app, ui);
         return;
     }
     if app.connect_brand == "betaflight" {
@@ -599,6 +577,13 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
         connection_mavlink(app, ui);
         return;
     }
+    let (title, tone, text) = format::connection_summary(
+        Some(&app.snapshot),
+        &app.banner_stage,
+        &app.banner_text,
+        app.video_live,
+        app.fps,
+    );
     use crate::i18n::t;
     let busy = app.controller.busy();
     let linked = !matches!(
@@ -1113,8 +1098,8 @@ const SETTINGS: &[SettingsGroup] = &[
     ),
     (
         SettingsPage::Links,
-        "elrs crsf crossfire módulo enlace serie puerto arm betafpv externo canal baudios 400k 921k module link serial port baud channel external",
-        settings_elrs,
+        "elrs crsf crossfire módulo enlace serie puerto arm betafpv externo canal baudios 400k 921k 115k module link serial port baud channel external",
+        |app,ui| panel(ui,|ui|connection::radio(app,ui)),
     ),
     (
         SettingsPage::Links,
@@ -2586,9 +2571,15 @@ pub struct DevicePicker {
     refresh: Option<std::thread::JoinHandle<DeviceList>>,
     last_scan: Option<std::time::Instant>,
     lost: bool,
+    // Only the discovery already in progress on the explicit BETAFPV click.
+    open_after_scan: bool,
 }
 
 impl DevicePicker {
+    pub(crate) fn cancel_auto_open(&mut self) {
+        self.open_after_scan = false;
+    }
+
     fn scanning(&self) -> bool {
         self.refresh.is_some() || matches!(self.scan, DeviceScan::Searching(_))
     }
@@ -2676,7 +2667,9 @@ impl DevicePicker {
             DeviceKind::Video => {
                 Self::video_name(items, &self.selected) == Some(self.video_label.as_str())
             }
-            DeviceKind::Serial => items.iter().any(|(id, _)| id == &self.selected),
+            DeviceKind::Serial => items
+                .iter()
+                .any(|(id, label)| id == &self.selected && !crate::lab::flight_controller(label)),
         };
         if !self.selected.is_empty() && !still_present {
             self.selected.clear();
@@ -2698,14 +2691,10 @@ impl DevicePicker {
                 Some(id)
             }
             DeviceKind::Serial => {
-                let mut radios = items.iter().filter(|(_, name)| crate::lab::radio(name));
-                let first = radios.next();
-                if first.is_some() && radios.next().is_none() {
-                    first.map(|p| p.0.as_str())
-                } else if items.len() == 1 && !crate::lab::flight_controller(&items[0].1) {
+                if items.len() == 1 && !crate::lab::flight_controller(&items[0].1) {
                     Some(items[0].0.as_str())
                 } else {
-                    None
+                    connection::radio_choice(items)
                 }
             }
         };
@@ -2720,11 +2709,13 @@ impl DevicePicker {
         }
     }
 
-    pub(crate) fn discover(&mut self, kind: DeviceKind, enabled: bool) {
+    pub(crate) fn discover(&mut self, kind: DeviceKind, enabled: bool, interval_secs: u64) {
         self.poll(kind);
         if !enabled
             || self.scanning()
-            || self.last_scan.is_some_and(|at| at.elapsed().as_secs() < 4)
+            || self
+                .last_scan
+                .is_some_and(|at| at.elapsed().as_secs() < interval_secs)
         {
             return;
         }
@@ -2808,7 +2799,11 @@ impl DevicePicker {
                             } else {
                                 format!("{key} · {label}")
                             };
-                            let enabled = serial || Self::video_name(items, key).is_some();
+                            let enabled = if serial {
+                                !crate::lab::flight_controller(label)
+                            } else {
+                                Self::video_name(items, key).is_some()
+                            };
                             if widgets::selectable_row(
                                 ui,
                                 &text,
@@ -2888,94 +2883,20 @@ fn settings_capture(app: &mut CometaApp, ui: &mut Ui) {
         return;
     }
     widgets::section(ui, "Capturadora HDMI", |ui| {
-        ui.label(
-            egui::RichText::new(
-                crate::i18n::t("P1 HD VRX Standard · mini HDMI → HDMI → USB. Cam Link 4K y otras fuentes de vídeo del sistema. La captura añade retardo. No uses esta vista para pilotar."),
-            )
-            .font(proportional(FONT_LABEL))
-            .color(MUT),
-        );
-        ui.add_enabled_ui(app.capture.is_none(), |ui| {
-            app.capture_devices.show(ui, DeviceKind::Video)
-        });
-        let on = app.capture.is_some();
-        let (label, sub, kind) = if on {
-            ("CERRAR VÍDEO EXTERNO", "vuelve al del dron", Kind::Ghost)
-        } else {
-            ("ABRIR VÍDEO EXTERNO", "capturadora USB", Kind::Normal)
-        };
-        if widgets::touch(
-            ui,
-            Vec2::new(ui.available_width(), CONTROL_H),
-            label,
-            sub,
-            kind,
-            FONT_SMALL,
-            0.0,
-            on || app.capture_devices.selection().is_some(),
-        )
-        .clicked()
-        {
-            let dev = app
-                .capture_devices
-                .selection()
-                .unwrap_or_default()
-                .to_owned();
-            app.toggle_capture(dev, !on);
-        }
+        connection::video(app, ui);
         if let Some(src) = &app.capture {
-            let (detail, live) = crate::capture::status_detail(src, app.video_live, app.fps);
-            let detail = format!(
-                "{detail} · {} {}",
-                src.frames(),
-                crate::i18n::t("Fotogramas")
-            );
-            ui.label(
-                egui::RichText::new(crate::i18n::text(&detail))
-                    .font(mono(FONT_SMALL))
-                    .color(if live { GRN } else { AMB }),
-            );
+            let mode = src.negotiated();
             ui.label(
                 egui::RichText::new(format!(
-                    "{}: {}",
+                    "{} · {} {} · {}",
                     crate::i18n::t("Formato negociado"),
-                    if src.negotiated().is_empty() {
-                        "—".to_string()
-                    } else {
-                        src.negotiated()
-                    }
+                    src.frames(),
+                    crate::i18n::t("Fotogramas"),
+                    if mode.is_empty() { "—" } else { &mode }
                 ))
                 .font(mono(FONT_SMALL))
                 .color(MUT),
             );
-            if crate::capture::low_space_warning() {
-                ui.label(
-                    egui::RichText::new(crate::capture::low_space_text())
-                        .font(medium(FONT_SMALL))
-                        .color(RED),
-                );
-            }
-            if live {
-                ui.horizontal(|ui| {
-                    if let Some(texture) = app.video_tex.as_ref() {
-                        ui.add(egui::Image::new(texture).max_size(Vec2::new(192.0, 108.0)));
-                    }
-                    if widgets::touch(
-                        ui,
-                        Vec2::new(ui.available_width(), CONTROL_H),
-                        "Pantalla completa",
-                        "F8",
-                        Kind::Normal,
-                        FONT_BODY,
-                        0.0,
-                        true,
-                    )
-                    .clicked()
-                    {
-                        app.set_immersive(ui.ctx(), true);
-                    }
-                });
-            }
         }
     });
 }
@@ -2988,7 +2909,7 @@ fn elrs_choices<T: Copy + PartialEq>(
 ) {
     ui.horizontal(|ui| {
         ui.allocate_ui_with_layout(
-            Vec2::new(132.0, CONTROL_H_SM),
+            Vec2::new((ui.available_width() * 0.32).min(132.), CONTROL_H_SM),
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
                 ui.label(
@@ -3019,78 +2940,6 @@ fn elrs_choices<T: Copy + PartialEq>(
             .clicked()
             {
                 *value = choice;
-            }
-        }
-    });
-}
-
-fn settings_elrs(app: &mut CometaApp, ui: &mut Ui) {
-    widgets::section(ui, "Micro TX ELRS · 2,4 GHz", |ui| {
-        if app.demo.is_some() {
-            ui.label(
-                egui::RichText::new(crate::i18n::t("Sal de la demo para conectar"))
-                    .font(proportional(FONT_BODY))
-                    .color(MUT),
-            );
-            return;
-        }
-        if app.is_elrs() {
-            app.elrs_status(ui);
-            return;
-        }
-        ui.label(
-            egui::RichText::new(
-                crate::i18n::t("Necesitas una interfaz CRSF. El USB de mantenimiento del módulo no garantiza control. El enlace se inicia en SEGURO."),
-            )
-            .font(proportional(FONT_LABEL))
-            .color(MUT),
-        );
-        app.crsf_ports.show(ui, DeviceKind::Serial);
-        elrs_choices(
-            ui,
-            "Canal ARM",
-            &mut app.crsf_arm_channel,
-            &[("CH5", 5), ("CH6", 6), ("CH7", 7), ("CH8", 8)],
-        );
-        elrs_choices(
-            ui,
-            "Velocidad (baudios)",
-            &mut app.crsf_baud,
-            &[
-                ("921k", cometa_core::crsf::BAUD_DEFAULT),
-                ("400k", cometa_core::crsf::BAUD_ALT),
-            ],
-        );
-        let port = app.crsf_ports.selection();
-        let enabled = port.is_some() && app.demo.is_none();
-        if widgets::touch(
-            ui,
-            Vec2::new(ui.available_width(), CONTROL_H_LG),
-            "CONECTAR ELRS",
-            if app.demo.is_some() {
-                "sal de la demo para conectar"
-            } else if enabled {
-                "módulo CRSF por serie"
-            } else {
-                "selecciona un puerto serie"
-            },
-            Kind::Normal,
-            FONT_SMALL,
-            0.0,
-            enabled,
-        )
-        .clicked()
-        {
-            let port = port.unwrap_or_default().to_owned();
-            // Elegir el puerto en la lista es la elección explícita que pide la puerta;
-            // aun así una controladora de vuelo no recibe nunca tramas CRSF.
-            match cometa_core::ports::puerto_permitido(&port, true) {
-                Ok(()) => app.connect(ConnectKind::Crsf {
-                    port,
-                    baud: app.crsf_baud,
-                    arm_channel: app.crsf_arm_channel,
-                }),
-                Err(reason) => app.toast(format!("{port} · {reason}"), Tone::Warn),
             }
         }
     });

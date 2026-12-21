@@ -810,8 +810,8 @@ impl CometaApp {
             crsf_ports: menu::DevicePicker::default(),
             connect_brand: std::env::var("COMETA_BRAND")
                 .ok()
-                .filter(|v| v == "betafpv")
-                .unwrap_or_else(|| "dji".into()),
+                .filter(|v| matches!(v.as_str(), "betafpv" | "betaflight" | "mavlink" | "dji"))
+                .unwrap_or_default(),
             capture: None,
             capture_devices: menu::DevicePicker::default(),
             capture_worker: None,
@@ -1138,7 +1138,6 @@ impl CometaApp {
                     let settings = self.settings.clone();
                     if let Some((port, baud, arm)) = ok.crsf.clone() {
                         // Enlace por módulo ELRS: sesión CRSF, sin Wi-Fi ni UDP.
-                        self.connect_brand = "betafpv".into();
                         self.dry = true;
                         // A new session counts its frames from zero again.
                         self.elrs_sync_tx = 0;
@@ -1850,8 +1849,8 @@ impl CometaApp {
         }
         if self.menu_open {
             match dir {
-                "up" => self.menu_tab = self.menu_tab.prev(),
-                "down" => self.menu_tab = self.menu_tab.next(),
+                "up" => self.show_tab(self.menu_tab.prev()),
+                "down" => self.show_tab(self.menu_tab.next()),
                 "left" => self.menu_open = false,
                 "right" if crate::banco::visible(self) => self.banco.next_port(),
                 // El cuerpo del panel: la cruceta derecha entra en el contenido
@@ -2238,6 +2237,14 @@ impl CometaApp {
         self.settings_query = "HDMI".into();
     }
 
+    /// Opening the picker must never change a running link or start a transport.
+    pub(crate) fn open_connection_picker(&mut self) {
+        self.connect_brand.clear();
+        self.capture_devices.cancel_auto_open();
+        self.menu_tab = Tab::Connection;
+        self.menu_open = true;
+    }
+
     pub(crate) fn show_betafpv_equipment(&mut self) {
         self.connect_brand = "betafpv".into();
         self.lab.open = false;
@@ -2281,6 +2288,14 @@ impl CometaApp {
         if self.demo.is_some() {
             self.toast("Sal de la demo para conectar", Tone::Warn);
             return;
+        }
+        if !self.controller.busy() {
+            self.connect_brand = match &kind {
+                ConnectKind::Crsf { .. } => "betafpv",
+                ConnectKind::Mavlink { .. } => "mavlink",
+                _ => "dji",
+            }
+            .into();
         }
         let kind_name = match &kind {
             ConnectKind::Ble => "ble",
@@ -2354,7 +2369,7 @@ impl CometaApp {
         self.start_connect(ConnectKind::Ble);
     }
 
-    fn elrs_button(&mut self, ui: &mut Ui) {
+    pub(crate) fn elrs_button(&mut self, ui: &mut Ui) {
         let enable = self.snapshot.dry;
         let ready = self.snapshot.stage == Stage::Live && self.snapshot.link_health.is_some();
         let label = if enable {
@@ -3860,6 +3875,9 @@ impl CometaApp {
                     };
                     self.menu_open = true;
                     self.menu_tab = Tab::from_fkey(idx);
+                    if idx == 1 {
+                        self.open_connection_picker();
+                    }
                     self.controller
                         .log
                         .info(&format!("[ui] menu_open tab=F{idx}"));
@@ -7556,21 +7574,18 @@ impl CometaApp {
                     .color(TXT),
             );
         });
-        self.elrs_button(ui);
-        ui.label(
-            RichText::new(crate::i18n::t(
-                "El vídeo de este enlace requiere una capturadora externa.",
-            ))
-            .font(proportional(FONT_SMALL))
-            .color(MUT),
-        );
+        if !self.snapshot.dry
+            || (self.snapshot.stage == Stage::Live && self.snapshot.link_health.is_some())
+        {
+            self.elrs_button(ui);
+        }
         ui.add_space(SPACE_1);
         ui.horizontal(|ui| {
             let width = (ui.available_width() - ui.spacing().item_spacing.x) * 0.5;
             if widgets::touch(
                 ui,
                 Vec2::new(width, CONTROL_H),
-                "Capturadora HDMI",
+                "BETAFPV",
                 "",
                 Kind::Normal,
                 FONT_SMALL,
@@ -7579,7 +7594,7 @@ impl CometaApp {
             )
             .clicked()
             {
-                self.show_capture_settings();
+                self.show_betafpv_equipment();
             }
             if widgets::touch(
                 ui,
@@ -7833,11 +7848,7 @@ impl CometaApp {
                                         CardAction::ReconnectLast,
                                     )
                                 } else {
-                                    (
-                                        "CONECTAR",
-                                        "Automático: Bluetooth + Wi-Fi + datos",
-                                        CardAction::Connect,
-                                    )
+                                    ("Conectar dron", "F1", CardAction::Connect)
                                 };
                                 if widgets::touch(
                                     ui,
@@ -7995,15 +8006,17 @@ impl CometaApp {
             },
         );
         match action {
-            Some(CardAction::Connect) => self.connect(ConnectKind::Ble),
+            Some(CardAction::Connect) => self.open_connection_picker(),
             Some(CardAction::ReconnectLast) => {
                 if let Some(kind) = elrs_again {
                     self.connect(kind);
                 }
             }
             Some(CardAction::Advanced) => {
-                self.menu_open = true;
-                self.menu_tab = Tab::Connection;
+                self.open_connection_picker();
+                if elrs_again.is_none() {
+                    self.connect_brand = "dji".into();
+                }
             }
             Some(CardAction::Cancel) => {
                 self.disconnect_controller();
@@ -10458,6 +10471,75 @@ pub(crate) mod interaction {
             .collect()
     }
 
+    #[test]
+    fn home_and_f1_only_open_the_picker_even_after_a_dji_session() {
+        let (mut app, ctx) = isolated_app();
+        crate::theme::install(&ctx);
+        app.settings.last_transport = "ble".into();
+        app.connect_brand = "dji".into();
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1280., 800.));
+        let pos = Pos2::new(640., 409.);
+        for frame in 0..3 {
+            let mut events = vec![Event::PointerMoved(pos)];
+            if frame > 0 {
+                events.push(Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: frame == 1,
+                    modifiers: Modifiers::NONE,
+                });
+            }
+            let mut output = ctx.run_ui(
+                RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                },
+                |ui| app.draw_start(ui, screen),
+            );
+            output.textures_delta.clear();
+        }
+        assert!(app.menu_open && app.menu_tab == Tab::Connection && app.connect_brand.is_empty());
+        assert!(app.controller.last_connect_kind.is_none() && !app.controller.busy());
+        app.show_betafpv_equipment();
+        press(&mut app, &ctx, Key::F1, Modifiers::NONE);
+        assert!(app.menu_open && app.menu_tab == Tab::Connection && app.connect_brand.is_empty());
+        assert!(app.controller.last_connect_kind.is_none() && app.capture.is_none());
+    }
+
+    #[test]
+    fn a_silent_tx_shows_recovery_without_an_activation_button() {
+        let (mut app, ctx) = isolated_app();
+        crate::theme::install(&ctx);
+        app.show_betafpv_equipment();
+        app.snapshot.method = "crsf".into();
+        app.snapshot.dry = true;
+        app.snapshot.stage = Stage::Error;
+        app.snapshot.status_text = cometa_core::drivers::crsf::NO_RESPONSE.into();
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(960., 600.));
+        let mut out = ctx.run_ui(
+            RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            },
+            |ui| menu::show(&mut app, ui, screen),
+        );
+        out.textures_delta.clear();
+        let labels = painted(&out);
+        assert!(labels
+            .iter()
+            .any(|(s, r)| s.contains("10.0.0.1") && screen.contains_rect(*r)));
+        assert!(labels
+            .iter()
+            .any(|(s, _)| s.starts_with(crate::i18n::t("Reconectar"))));
+        assert!(!labels.iter().any(|(s, _)| [
+            crate::i18n::t("Activar control"),
+            crate::i18n::t("Gas mínimo")
+        ]
+        .contains(&s.as_str())));
+        assert!(app.controller.last_connect_kind.is_none() && app.capture.is_none());
+    }
+
     fn assert_on_screen(screen: Rect, labels: &[(String, Rect)], wanted: &[&str]) {
         for label in wanted {
             let hits: Vec<_> = labels.iter().filter(|(text, _)| text == label).collect();
@@ -10535,7 +10617,6 @@ pub(crate) mod interaction {
                 "Autopilot",
                 "Menú",
                 "Conectar dron",
-                "Otros enlaces",
                 "Volar en simulador",
             ],
         );
@@ -10654,6 +10735,36 @@ pub(crate) mod interaction {
                 ],
             );
 
+            let (screen, labels) = paint(
+                &mut |app| app.open_connection_picker(),
+                &mut |app, ui, rect| menu::show(app, ui, rect),
+            );
+            assert_labels_clear(
+                screen,
+                &labels,
+                &[
+                    "Conectar dron",
+                    "DJI Neo",
+                    "BETAFPV",
+                    "Betaflight",
+                    "MAVLink",
+                ],
+            );
+            let (screen, labels) = paint(
+                &mut |app| app.show_betafpv_equipment(),
+                &mut |app, ui, rect| menu::show(app, ui, rect),
+            );
+            assert_labels_clear(
+                screen,
+                &labels,
+                &[
+                    "Volver",
+                    "Laboratorio",
+                    "Micro TX ELRS",
+                    "Capturadora HDMI",
+                    "Abrir vídeo",
+                ],
+            );
             let (mut app, ctx, dir) = demo_app("motion-pause");
             crate::theme::install(&ctx);
             app.demo_paused = true;

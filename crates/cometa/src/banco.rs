@@ -81,6 +81,18 @@ impl Banco {
         self.selected = self.selected.min(self.ports.len().saturating_sub(1));
     }
 
+    /// One deliberate Betaflight click may open a unique FC in read-only mode.
+    pub(crate) fn connect_single(&mut self) {
+        if self.bench.active() {
+            return;
+        }
+        self.listed_at = None;
+        self.refresh_ports();
+        if let [port] = self.ports.as_slice() {
+            self.bench.connect(port.clone());
+        }
+    }
+
     pub fn next_port(&mut self) {
         if !self.ports.is_empty() && !self.bench.active() {
             self.selected = (self.selected + 1) % self.ports.len();

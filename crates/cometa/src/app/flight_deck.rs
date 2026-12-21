@@ -41,6 +41,10 @@ impl CometaApp {
         }
     }
     pub(super) fn show_tab(&mut self, tab: Tab) {
+        if tab == Tab::Connection {
+            self.open_connection_picker();
+            return;
+        }
         self.menu_tab = tab;
         self.menu_open = true;
     }
@@ -97,61 +101,21 @@ impl CometaApp {
             Stroke::new(1., G2),
         );
         if link(ui, links.menu, "menu", "Menú") {
-            self.menu_open = true;
+            self.open_connection_picker();
         }
         p.text(
             Pos2::new(x, y(321.)),
             Align2::CENTER_CENTER,
-            t("Enciende el dron y espera a que termine el autochequeo."),
+            t("Elige un enlace o practica en el simulador."),
             proportional(if compact { 16. } else { 18. }),
             MUT,
         );
-        let (brand, profile) = match self.settings.last_transport.as_str() {
-            "crsf" => ("betafpv", "ELRS"),
-            "msp" => ("betaflight", "Betaflight"),
-            "mavlink" => ("mavlink", "MAVLink"),
-            "wifi" => ("dji", "Neo Wi-Fi"),
-            "udp" => ("dji", "Neo UDP"),
-            "ble" => ("dji", "Neo BLE"),
-            _ => ("dji", ""),
-        };
-        let reconnect = match profile {
-            "" => t("Conectar dron").to_owned(),
-            "Neo BLE" | "Neo UDP" => format!("{} · {profile}", t("Conectar")),
-            _ => format!("{} · {profile}", t("Conexión")),
-        };
-        let main = |dx| {
-            Rect::from_center_size(
-                Pos2::new(x + dx, y(409.)),
-                Vec2::new(238., if compact { 52. } else { 60. }),
-            )
-        };
-        if action(
-            ui,
-            main(-127.),
-            if brand == "dji" && matches!(profile, "" | "Neo BLE") {
-                "bluetooth"
-            } else {
-                "link"
-            },
-            &reconnect,
-            "",
-            Light,
-            17.,
-        )
-        .clicked()
-        {
-            self.connect_brand = brand.into();
-            if matches!(profile, "" | "Neo BLE") {
-                self.connect(ConnectKind::Ble);
-            } else if profile == "Neo UDP" {
-                self.connect(ConnectKind::Udp);
-            } else {
-                self.show_tab(Tab::Connection);
-            }
-        }
-        if action(ui, main(127.), "link", "Otros enlaces", "", Button, 17.).clicked() {
-            self.show_tab(Tab::Connection);
+        let connect = Rect::from_center_size(
+            Pos2::new(x, y(409.)),
+            Vec2::new(326., if compact { 52. } else { 60. }),
+        );
+        if action(ui, connect, "link", "Conectar dron", "F1", Light, 17.).clicked() {
+            self.open_connection_picker();
         }
         if action(
             ui,
@@ -266,10 +230,7 @@ impl CometaApp {
         ))
         .clicked()
         {
-            if self.is_elrs() {
-                self.connect_brand = "betafpv".into();
-            }
-            self.show_tab(Tab::Connection);
+            self.open_connection_picker();
         }
         let errors = self.log_counts.1.saturating_sub(self.errs_seen);
         let time = fmt_clock(self.snapshot.flight_time_s);

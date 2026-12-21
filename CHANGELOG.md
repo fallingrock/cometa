@@ -1,6 +1,12 @@
 # Changelog
 
-Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 1.13.2.
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión candidata 1.13.3-rc.1.
+
+## [1.13.3-rc.1] — Unreleased
+
+- «Conectar dron» y F1 abren el selector de DJI Neo, BETAFPV, Betaflight y MAVLink. La selección inicia el enlace si el dispositivo está identificado.
+- BETAFPV separa radio y vídeo. Muestra el puerto antes de conectar y permite reintentar el Micro TX sin cerrar la capturadora.
+- El diagnóstico CRSF distingue silencio inicial, datos no reconocidos y pérdida del enlace. El control sigue requiriendo confirmación.
 
 ## [1.13.2] — 2026-12-21
 

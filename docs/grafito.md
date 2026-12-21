@@ -6,7 +6,7 @@ Cometa 1.13.2 utiliza el sistema de diseño Grafito 2.0. Esta guía describe los
 
 ## Entrar, practicar y volver
 
-1. Desde [Inicio](img/grafito/inicio.webp), usa **F9** para practicar. La cabina identifica el **Simulador**. Para revisar un perfil sin iniciar un enlace, abre **Otros enlaces** desde Inicio.
+1. Desde [Inicio](img/grafito/inicio.webp), usa **F9** para practicar. La cabina identifica el **Simulador**. Para ver los cuatro equipos, abre **Conectar dron** o pulsa **F1**. La conexión comienza al elegir uno.
 2. En la cabina, el reloj abre Registro. El nombre Cometa permite volver a Inicio cuando la sesión lo admite. Con un enlace activo lleva a Conexión sin interrumpirlo. El menú está al otro extremo. El manual se encuentra en Ajustes, dentro de Atajos y Sistema.
 3. Pulsa **F8** para ampliar la imagen y otra vez para volver. **H** cambia el HUD. En la demo, **Esc** permite pausar, continuar, reiniciar, practicar desde tierra, consultar ejemplos en simulador y salir. Si hay un diálogo abierto, primero se atiende el diálogo.
 4. **F9** permite salir de la demo incluso desde el menú. Al salir se recupera la configuración anterior. Ni el minimapa de ejemplo ni el estado de la simulación constituyen telemetría de un equipo conectado.
