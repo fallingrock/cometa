@@ -35,6 +35,14 @@ pub fn atomic_write_text(path: &Path, text: &str) -> std::io::Result<()> {
     atomic_write(path, text.as_bytes())
 }
 
+/// Keep `<file>.bak` with the bytes of a file that exists but cannot be parsed,
+/// so the next save of an empty store does not destroy the only copy.
+pub fn keep_unreadable_copy(path: &Path) {
+    let mut bak = path.as_os_str().to_owned();
+    bak.push(".bak");
+    let _ = std::fs::copy(path, bak);
+}
+
 /// Publish a new export in the chosen directory. Never replace a file or
 /// recreate a missing directory (e.g. after unplugging a removable disk).
 pub fn create_text_exclusive(path: &Path, text: &str) -> std::io::Result<()> {
