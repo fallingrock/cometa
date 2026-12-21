@@ -144,6 +144,41 @@ fn seguro_centers_the_sticks() {
 }
 
 #[test]
+fn permanent_usb_read_error_ends_control_and_requests_neutral_once() {
+    #[derive(Default)]
+    struct LostUsb(Vec<u8>);
+    impl Read for LostUsb {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            Err(std::io::ErrorKind::BrokenPipe.into())
+        }
+    }
+    impl Write for LostUsb {
+        fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+            self.0.extend_from_slice(data);
+            Ok(data.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let (_session, shared, stop) = session_and_shared(false);
+    let mut port = LostUsb::default();
+    let tx = Arc::new(AtomicU64::new(0));
+    let rx = Arc::new(AtomicU64::new(0));
+    link_loop(&shared, &stop, &mut port, 4, &tx, &rx, &shared.log);
+    let frames = crsf::Parser::new().push(&port.0);
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0].ftype, crsf::TYPE_CHANNELS);
+    let channels = crsf::decode_channels(&frames[0].payload).unwrap();
+    assert!(channels[4] < crsf::CH_CENTER);
+    assert_eq!(channels[2], crsf::axis_to_channel(-1.));
+    assert!(shared.controls.lock().unwrap().dry);
+    let snapshot = shared.snapshot.lock().unwrap();
+    assert_eq!(snapshot.stage, Stage::Error);
+    assert!(snapshot.dry && !snapshot.land_ready && snapshot.fc_mode.is_none());
+}
+
+#[test]
 fn a_silent_module_is_cut_off_instead_of_being_steered_blind() {
     let (mut module_side, driver_side) = pair();
     let (_session, shared, stop) = session_and_shared(false);

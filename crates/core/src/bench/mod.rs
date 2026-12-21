@@ -269,19 +269,24 @@ pub(crate) fn read_live(
     tick: u64,
     dt_s: f32,
 ) -> Result<(), LinkError> {
-    if let Some(a) = opt(link, cmd::ATTITUDE)?.and_then(|d| proto::attitude(&d)) {
-        r.attitude = Some(a);
+    // Both samples are requested on every poll. A USB bridge may stay open
+    // after the FC stops responding. Never republish an old pose as live.
+    let attitude = opt(link, cmd::ATTITUDE)?.and_then(|d| proto::attitude(&d));
+    let imu = opt(link, cmd::RAW_IMU)?.and_then(|d| proto::raw_imu(&d));
+    if attitude.is_none() && imu.is_none() {
+        return Err(LinkError::Timeout(cmd::ATTITUDE));
+    }
+    r.attitude = attitude;
+    if let Some(a) = attitude {
         if r.axis_test.is_running() {
             r.axis_test.update(a, dt_s);
         }
     }
-    if let Some(i) = opt(link, cmd::RAW_IMU)?.and_then(|d| proto::raw_imu(&d)) {
+    if let Some(i) = imu {
         r.push_imu(i);
     }
     if tick.is_multiple_of(3) {
-        if let Some(st) = opt(link, cmd::STATUS_EX)?.and_then(|d| proto::status(&d)) {
-            r.status = Some(st);
-        }
+        r.status = opt(link, cmd::STATUS_EX)?.and_then(|d| proto::status(&d));
     }
     r.age_flags(dt_s);
     if tick.is_multiple_of(2) {
@@ -773,6 +778,21 @@ mod tests {
             Phase::Failed(msg) => assert!(msg.contains("8 s") || msg.contains("DFU"), "{msg}"),
             other => panic!("esperaba Failed tras timeout, obtuve {other:?}"),
         }
+    }
+
+    #[test]
+    fn silent_bridge_cannot_keep_publishing_the_last_pose() {
+        let fc = MockFc::new(Scenario::usb_only());
+        let log = fc.log();
+        let mut link = FcLink::new(Box::new(fc));
+        let mut reading = Reading::default();
+        read_live(&mut link, &mut reading, 0, 0.).unwrap();
+        assert!(reading.attitude.is_some());
+        lock(&log).silent = true;
+        assert!(matches!(
+            read_live(&mut link, &mut reading, 1, 0.05),
+            Err(LinkError::Timeout(_))
+        ));
     }
 
     #[test]

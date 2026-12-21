@@ -140,6 +140,7 @@ impl Scenario {
 pub struct MockLog {
     pub received: Vec<u16>,
     pub unplugged: bool,
+    pub silent: bool,
 }
 
 pub struct MockFc {
@@ -224,7 +225,7 @@ impl Write for MockFc {
         for &b in buf {
             if let Ok(Some(pkt)) = self.parser.parse(b) {
                 crate::sync::lock(&self.log).received.push(pkt.cmd);
-                if !(v2 && self.v1_only) {
+                if !((v2 && self.v1_only) || crate::sync::lock(&self.log).silent) {
                     let req = pkt.data.as_slice().to_vec();
                     self.reply(pkt.cmd, &req, v2);
                 }
