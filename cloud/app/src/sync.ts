@@ -273,7 +273,8 @@ export async function putManifest(env: AppEnv, user: User, request: Request, dev
 
 export async function putFile(env: AppEnv, user: User, request: Request, path: string): Promise<Response> {
   if (!isSafeSyncPath(path)) return json({ error: "bad_path" }, 400);
-  const length = Number(request.headers.get("Content-Length"));
+  const header = request.headers.get("Content-Length");
+  const length = header === null ? NaN : Number(header); // Number(null) is 0: a missing header would store an empty file
   if (!Number.isFinite(length) || length < 0) return json({ error: "length_required" }, 411);
   if (length > MAX_SINGLE_UPLOAD) return json({ error: "too_large", max: MAX_SINGLE_UPLOAD }, 413);
   if (length > 0 && !request.body) return json({ error: "empty_body" }, 400);

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { makeEnv } from "./fakes.ts";
-import { completeMultipart, startMultipart, uploadPart } from "../src/sync.ts";
+import { completeMultipart, putFile, putManifest, startMultipart, uploadPart } from "../src/sync.ts";
 
 const path = "api/file/abc/video-clean";
 
@@ -22,4 +22,11 @@ test("a retried part is counted once", async () => {
   assert.equal((await part(2, 4)).status, 200);
   const done = await completeMultipart(env, user, post({ path, uploadId: start.uploadId, size: 10, parts: [{ partNumber: 1, etag: "p1" }, { partNumber: 2, etag: "p2" }] }));
   assert.equal(done.status, 200);
+});
+
+test("putFile without Content-Length is refused, not stored empty", async () => {
+  const { env, user, bucket } = makeEnv();
+  const response = await putFile(env, user, new Request("https://x/", { method: "PUT", body: new Uint8Array([1, 2, 3]) }), "m/a.json");
+  assert.equal(response.status, 411);
+  assert.equal(bucket.store.size, 0);
 });
