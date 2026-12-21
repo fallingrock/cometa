@@ -1,6 +1,13 @@
 # Changelog
 
-Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión candidata 1.13.3-rc.1.
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión candidata 1.13.3-rc.2.
+
+## [1.13.3-rc.2] — Unreleased
+
+- BETAFPV separa el armado y «Iniciar subida». Con las palancas centradas se conserva el último gas manual. El botón por sí solo mantiene el mínimo. No hay control de altura.
+- Dos informes de desarmado de Betaflight devuelven el control a SEGURO. Se requiere una nueva confirmación para armar.
+- Windows espera a que vuelva la capturadora USB y prueba formatos más ligeros si se corta la imagen repetidamente.
+- Los avisos se superponen al menú sin cambiar la posición de las acciones.
 
 ## [1.13.3-rc.1] — Unreleased
 

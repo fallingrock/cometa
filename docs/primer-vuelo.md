@@ -107,7 +107,7 @@ Limitaciones a tener presentes:
 
 - La pérdida del mando hace sticks a neutro sin cambiar de fuente. Con Teclado elegido sigue el teclado; con Mando elegido no sale ningún eje hasta cambiar de fuente en tierra.
 - La vibración se manda al mando que acaba de desaparecer, así que puede no notarse.
-- Cometa inicia cada sesión ELRS en **SEGURO** y exige confirmación para pasar a control. **Gas mínimo** (L/F) exige control armado, enlace Live, gas mínimo y resto de ejes centrados; no tiene bit de motor. `land_hold` mantiene el gas al mínimo hasta desarmar o hasta subir el stick de gas por encima de tres cuartos de su recorrido 0,25 s; soltar el stick no lo cancela, porque con el stick suelto el gas es el de flotar (**Gas al soltar**, 35 % por defecto). No hay aterrizaje automático en ELRS: el aterrizaje por batería, la geocerca y la compuerta de GPS para despegar no actúan con ELRS. En Ajustes, la ganancia, la expo, la zona muerta y el gas al soltar se aplican al momento; el modo de sticks y las inversiones, al volver a activar el control. Revisa las [limitaciones del perfil](field-preview.md#vídeo-y-mando-por-separado).
+- Cometa inicia cada sesión ELRS en **SEGURO**. Comprueba en banco y sin hélices el [armado y gas manual](uso.md). **Iniciar subida** habilita el ajuste desde el mínimo con las palancas centradas. El centro conserva el gas, sin mantener la altura. Abajo del todo bloquea el gas al mínimo hasta volver a habilitar el ajuste. En ELRS no actúan el aterrizaje por batería, la geocerca ni la compuerta GPS. Revisa las [limitaciones del perfil](field-preview.md#vídeo-y-mando-por-separado).
 
 ## ATERRIZAR YA
 

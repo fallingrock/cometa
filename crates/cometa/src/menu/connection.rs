@@ -447,6 +447,11 @@ pub(super) fn radio(app: &mut CometaApp, ui: &mut Ui) {
         }
         if !pending && (ready || !s.dry) {
             app.elrs_button(ui);
+            note(
+                ui,
+                "Al centrar, se mantiene el gas. La altura es manual.",
+                MUT,
+            );
         } else if !pending && s.status_text == crsf::WAITING_FOR_MODULE {
             let time = (crsf::FIRST_FRAME_GRACE.as_secs_f64()
                 - s.session_age_s.unwrap_or_default())

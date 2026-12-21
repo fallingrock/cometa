@@ -2021,8 +2021,100 @@ impl CometaApp {
     pub fn elrs_control_label(&self) -> &'static str {
         if self.snapshot.dry {
             "SEGURO"
+        } else if self.snapshot.crsf_gas.confirmed && self.snapshot.stage == Stage::Live {
+            "ARMADO"
         } else {
-            "SIN SEGURO"
+            "Sin confirmar"
+        }
+    }
+
+    pub(crate) fn gas_readout(&self) -> String {
+        format!(
+            "{} · {} %",
+            crate::i18n::t("Gas manual"),
+            self.snapshot.crsf_gas.percent
+        )
+    }
+
+    fn enable_manual_gas(&mut self, ctx: &egui::Context) {
+        if !self.is_elrs()
+            || self.demo.is_some()
+            || self.confirm.is_some()
+            || self.snapshot.dry
+            || !self.snapshot.crsf_gas.ready
+            || !ctx.input(|i| i.focused)
+        {
+            return;
+        }
+        if self
+            .controller
+            .shared
+            .as_deref()
+            .is_some_and(cometa_core::drivers::crsf::request_progressive_throttle)
+        {
+            self.menu_open = false;
+        }
+    }
+
+    fn gas_action(&mut self, ui: &mut Ui) {
+        let gas = self.snapshot.crsf_gas;
+        let size = Vec2::new(
+            ui.available_width(),
+            ui.available_height().clamp(TOUCH_MIN, CONTROL_H),
+        );
+        if gas.enabled {
+            let (r, _) = ui.allocate_exact_size(size, Sense::hover());
+            let p = ui.painter_at(r);
+            p.rect_filled(r, RADIUS, G3);
+            p.text(
+                r.center() - Vec2::new(0., 11.),
+                Align2::CENTER_CENTER,
+                crate::i18n::t("Gas manual"),
+                head(FONT_LABEL),
+                MUT,
+            );
+            p.text(
+                r.center() + Vec2::new(0., 6.),
+                Align2::CENTER_CENTER,
+                format!("{} %", gas.percent),
+                head(FONT_BODY),
+                TXT,
+            );
+            let strip = Rect::from_min_max(Pos2::new(r.left(), r.bottom() - 5.), r.max);
+            p.rect_filled(strip, 2., G4);
+            p.rect_filled(
+                Rect::from_min_size(
+                    strip.min,
+                    Vec2::new(
+                        strip.width() * f32::from(gas.percent) / 100.,
+                        strip.height(),
+                    ),
+                ),
+                2.,
+                ICE,
+            );
+        } else {
+            let hint = if !gas.confirmed {
+                "Sin confirmar"
+            } else if !gas.ready {
+                "Centra las palancas"
+            } else {
+                "Gas mínimo"
+            };
+            if widgets::touch(
+                ui,
+                size,
+                "Iniciar subida",
+                hint,
+                Kind::Primary,
+                FONT_BODY,
+                0.,
+                gas.ready && self.snapshot.stage == Stage::Live,
+            )
+            .clicked()
+            {
+                self.enable_manual_gas(ui.ctx());
+            }
         }
     }
 
@@ -2370,6 +2462,10 @@ impl CometaApp {
     }
 
     pub(crate) fn elrs_button(&mut self, ui: &mut Ui) {
+        if !self.snapshot.dry {
+            ui.push_id("crsf_climb", |ui| self.gas_action(ui));
+            ui.add_space(SPACE_1);
+        }
         let enable = self.snapshot.dry;
         let ready = self.snapshot.stage == Stage::Live && self.snapshot.link_health.is_some();
         let label = if enable {
@@ -6165,7 +6261,8 @@ impl CometaApp {
         if self.is_elrs() {
             // Las acciones automáticas del enlace Wi-Fi no existen en CRSF.
             deck::rail_header(ui, "ELRS");
-            if !self.video_live {
+            // A capture dropout must not push the flight controls down.
+            if !self.video_live && self.snapshot.dry {
                 self.draw_enaire_cabin(ui);
                 crate::weather::rail(self, ui);
             }
@@ -6182,7 +6279,7 @@ impl CometaApp {
             ui.add_space(SPACE_3);
             ui.label(
                 RichText::new(crate::i18n::t(
-                    "Sin despegue, aterrizaje automático ni retorno.",
+                    "Al centrar, se mantiene el gas. La altura es manual.",
                 ))
                 .font(proportional(FONT_SMALL))
                 .color(MUT),
@@ -6207,7 +6304,7 @@ impl CometaApp {
                 }
                 ui.add_space(SPACE_2);
                 ui.label(
-                    RichText::new(crate::i18n::t("Se mantiene hasta cerrar la sesión."))
+                    RichText::new(crate::i18n::t("Abajo del todo bloquea el gas al mínimo."))
                         .font(proportional(FONT_LABEL))
                         .color(MUT),
                 );
@@ -6908,6 +7005,17 @@ impl CometaApp {
                 {
                     self.land();
                 }
+                if serial && !self.snapshot.dry {
+                    let width = (rect.width() - 390.).clamp(128., 220.);
+                    let area = Rect::from_min_size(
+                        Pos2::new(rect.left() + 304., bottom),
+                        Vec2::new(width, 48.),
+                    );
+                    ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
+                        ui.set_width(width);
+                        self.gas_action(ui);
+                    });
+                }
                 if !serial {
                     let hold = Rect::from_min_size(
                         Pos2::new(rect.left() + 304., bottom),
@@ -7309,7 +7417,6 @@ impl CometaApp {
             self.toast(t, Tone::Warn);
         }
         self.trim_toasts();
-        let overlay = self.menu_open || self.confirm.is_some() || !self.video_live;
         let mut content = rect;
         let wide = self.immersive || self.menu_open;
         let controls = if self.demo_paused && !self.menu_open {
@@ -7445,8 +7552,40 @@ impl CometaApp {
                 }
             }
         }
-        // Reservar el aviso ANTES de medir el menú, el diálogo o el panel de
-        // recuperación. Siempre visible, sin copiar el snapshot ni tapar botones.
+        self.draw_center_panels(ui, content, vrect);
+    }
+
+    fn draw_center_panels(&mut self, ui: &mut Ui, content: Rect, vrect: Rect) {
+        let rect = content;
+        let overlay = self.menu_open || self.confirm.is_some() || !self.video_live;
+        // Passive paint only. A receipt must not change the menu, footer,
+        // scroll viewport or confirmation hit targets, even for one frame.
+        let zone = if self.menu_open {
+            menu::notice_lane(content)
+        } else if overlay {
+            content
+        } else {
+            vrect
+        };
+        let menu_fading = !self.menu_open && self.menu_motion > 0.01 && !self.reduced_motion();
+        if self.menu_open {
+            self.paint_animated_menu(ui, content);
+        } else if !self.video_live || menu_fading {
+            if !self.video_live {
+                let mut builder = UiBuilder::new().max_rect(content);
+                if self.confirm.is_some() {
+                    builder = builder.disabled();
+                }
+                ui.scope_builder(builder, |ui| {
+                    ui.shrink_clip_rect(content);
+                    self.draw_connection_card(ui, content);
+                });
+            }
+            if menu_fading {
+                self.paint_animated_menu(ui, content);
+            }
+        }
+        self.chat.tick();
         let (mut warning, mut tone, lost) =
             format::warning_message(Some(&self.snapshot), self.settings.batt_land_soc);
         if warning.is_empty() && !self.snapshot.takeoff_refusal.is_empty() {
@@ -7467,17 +7606,7 @@ impl CometaApp {
             }
         }
         if !warning.is_empty() {
-            let band = hud::draw_warning(
-                &ui.painter_at(rect),
-                if overlay { rect } else { vrect },
-                &warning,
-                tone,
-                lost,
-                overlay,
-            );
-            if overlay {
-                content.min.y = band.bottom() + SPACE_1;
-            }
+            hud::draw_warning(&ui.painter_at(rect), zone, &warning, tone, lost, overlay);
         }
         // Sound receipts live in F3. Do not shrink an open panel or
         // cover the simulator controls with a second, transient label.
@@ -7494,7 +7623,6 @@ impl CometaApp {
             Some((format!("{} · F3", crate::i18n::t(label)), level))
         });
         if let Some((text, tone)) = notice {
-            let zone = if overlay { content } else { vrect };
             let placement = if overlay {
                 hud::NoticePosition::Panel
             } else if warning.is_empty() {
@@ -7504,49 +7632,25 @@ impl CometaApp {
             };
             let from_toast = toast_now.as_ref().is_some_and(|(body, _)| body == &text);
             let motion = self.toast_visual(&text, tone, from_toast);
-            let band = if (motion - 1.0).abs() < 0.001 {
-                hud::draw_toast(&ui.painter_at(rect), zone, &text, tone, placement)
+            if (motion - 1.0).abs() < 0.001 {
+                hud::draw_toast(&ui.painter_at(rect), zone, &text, tone, placement);
             } else {
-                let mut band = zone;
-                ui.set_opacity(motion);
+                let mut painter = ui.painter_at(zone);
+                painter.set_opacity(motion);
                 ui.with_visual_transform(
                     egui::emath::TSTransform::from_translation(egui::vec2(
                         0.0,
                         theme::MOTION_SHIFT * (1.0 - motion),
                     )),
-                    |ui| {
-                        band = hud::draw_toast(&ui.painter_at(zone), zone, &text, tone, placement);
+                    |_| {
+                        hud::draw_toast(&painter, zone, &text, tone, placement);
                     },
                 );
-                ui.set_opacity(1.0);
                 if motion < 1.0 {
                     ui.ctx().request_repaint();
                 }
-                band
-            };
-            if overlay {
-                content.max.y = band.top() - SPACE_1;
             }
         }
-        let menu_fading = !self.menu_open && self.menu_motion > 0.01 && !self.reduced_motion();
-        if self.menu_open {
-            self.paint_animated_menu(ui, content);
-        } else if !self.video_live || menu_fading {
-            if !self.video_live {
-                let mut builder = UiBuilder::new().max_rect(content);
-                if self.confirm.is_some() {
-                    builder = builder.disabled();
-                }
-                ui.scope_builder(builder, |ui| {
-                    ui.shrink_clip_rect(content);
-                    self.draw_connection_card(ui, content);
-                });
-            }
-            if menu_fading {
-                self.paint_animated_menu(ui, content);
-            }
-        }
-        self.chat.tick();
         self.draw_demo_pause(ui, content);
         self.draw_confirm(ui, content);
         self.draw_send_dialog(ui, content);
@@ -7574,8 +7678,11 @@ impl CometaApp {
                     .color(TXT),
             );
         });
-        if !self.snapshot.dry
-            || (self.snapshot.stage == Stage::Live && self.snapshot.link_health.is_some())
+        // The rail (or immersive HUD) already owns the throttle.
+        // Never put a second start button in a video recovery card.
+        if self.snapshot.dry
+            && self.snapshot.stage == Stage::Live
+            && self.snapshot.link_health.is_some()
         {
             self.elrs_button(ui);
         }
@@ -7604,7 +7711,7 @@ impl CometaApp {
                 Kind::Ghost,
                 FONT_SMALL,
                 0.0,
-                true,
+                self.snapshot.dry,
             )
             .clicked()
             {
@@ -10472,6 +10579,56 @@ pub(crate) mod interaction {
     }
 
     #[test]
+    fn notices_never_move_the_picker_or_the_menu_footer() {
+        for size in [Vec2::new(960., 600.), Vec2::new(1280., 800.)] {
+            let (mut app, ctx) = isolated_app();
+            crate::theme::install(&ctx);
+            app.open_connection_picker();
+            app.menu_motion = 1.;
+            let screen = Rect::from_min_size(Pos2::ZERO, size);
+            let render = |app: &mut CometaApp| {
+                let mut out = ctx.run_ui(
+                    RawInput {
+                        screen_rect: Some(screen),
+                        ..Default::default()
+                    },
+                    |ui| app.draw_center_panels(ui, screen, screen),
+                );
+                out.textures_delta.clear();
+                painted(&out)
+            };
+            render(&mut app);
+            let baseline = render(&mut app);
+            for name in ["DJI", "BETAFPV", "MAVLink", "Betaflight", "Esc"] {
+                assert!(
+                    baseline.iter().any(|(s, _)| s.contains(name)),
+                    "{name}: {baseline:?}"
+                );
+            }
+            app.snapshot.takeoff_refusal = "test-warning ".repeat(15);
+            app.toast("test-notice ".repeat(16), Tone::Danger);
+            let both = render(&mut app);
+            for marker in ["test-warning", "test-notice"] {
+                assert!(
+                    both.iter()
+                        .any(|(s, r)| s.contains(marker)
+                            && menu::notice_lane(screen).contains_rect(*r)),
+                    "{marker}: {both:?}"
+                );
+            }
+            app.toasts.clear();
+            app.snapshot.takeoff_refusal.clear();
+            let after = render(&mut app);
+            for item in &baseline {
+                assert!(
+                    both.contains(item) && after.contains(item),
+                    "moved: {item:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn home_and_f1_only_open_the_picker_even_after_a_dji_session() {
         let (mut app, ctx) = isolated_app();
         crate::theme::install(&ctx);
@@ -11233,6 +11390,52 @@ pub(crate) mod interaction {
         );
         output.textures_delta.clear();
         painted(&output)
+    }
+
+    #[test]
+    fn elrs_rail_keeps_gas_and_disarm_visible_even_without_video() {
+        for size in [Vec2::new(960., 600.), Vec2::new(1280., 800.)] {
+            let frame = deck::Frame::new(Rect::from_min_size(Pos2::ZERO, size));
+            let (mut app, ctx) = isolated_app();
+            crate::theme::install(&ctx);
+            app.snapshot.method = "crsf".into();
+            app.snapshot.stage = Stage::Live;
+            app.snapshot.dry = false;
+            app.snapshot.crsf_gas.confirmed = true;
+            let mut disarm = None;
+            for video in [true, false] {
+                app.video_live = video;
+                for enabled in [false, true] {
+                    app.snapshot.crsf_gas.ready = !enabled;
+                    app.snapshot.crsf_gas.enabled = enabled;
+                    app.snapshot.crsf_gas.percent = if enabled { 100 } else { 0 };
+                    let labels = paint_left_rail(&mut app, &ctx, size);
+                    let mut previous = 0.;
+                    for label in [
+                        "ARMADO",
+                        if enabled { "100 %" } else { "Iniciar subida" },
+                        "Desarmar",
+                        "Visión",
+                        "Gas mínimo",
+                    ] {
+                        let r = labels
+                            .iter()
+                            .rev()
+                            .find(|(text, _)| text == label)
+                            .unwrap_or_else(|| panic!("{label} {video} {size:?} {labels:?}"))
+                            .1;
+                        assert!(
+                            frame.left.contains_rect(r) && r.top() >= previous,
+                            "{label} {video} {size:?} {labels:?}"
+                        );
+                        previous = r.bottom();
+                        if label == "Desarmar" {
+                            assert_eq!(r, *disarm.get_or_insert(r));
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// El raíl de vuelo no hace scroll: todo lo pintado queda dentro del raíl y

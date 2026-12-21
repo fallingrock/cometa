@@ -39,8 +39,14 @@ pub const WANTED_SIZES: [(u32, u32, u32); 6] = [
 /// DirectShow también ofrece 59,94 Hz. Terminar con el modo nativo permite
 /// usar adaptadores UVC que solo publican otros tamaños o cadencias.
 #[cfg(any(feature = "ffmpeg", test))]
-fn modes() -> impl Iterator<Item = Option<(u32, u32, &'static str)>> {
-    WANTED_SIZES
+fn modes(reductions: u8) -> impl Iterator<Item = Option<(u32, u32, &'static str)>> {
+    let mut sizes = WANTED_SIZES;
+    // Keep every fallback, including native. After repeated live I/O
+    // failures try a lighter USB mode before the one that just failed.
+    if reductions > 0 {
+        sizes.sort_by_key(|&(w, _, hz)| (hz != 30, if reductions > 1 { w } else { 0 }));
+    }
+    sizes
         .into_iter()
         .flat_map(|(w, h, hz)| {
             let rates: &[&str] = match hz {
@@ -221,32 +227,66 @@ fn reject_format(
     None
 }
 
+#[cfg(any(test, feature = "ffmpeg"))]
+#[derive(Default)]
+struct Recovery {
+    last_loss: Option<std::time::Instant>,
+    losses: u8,
+    open_failures: u8,
+}
+
+#[cfg(any(test, feature = "ffmpeg"))]
+impl Recovery {
+    fn failed(&mut self, live: bool, now: std::time::Instant) -> std::time::Duration {
+        if live {
+            if self
+                .last_loss
+                .is_none_or(|last| now.saturating_duration_since(last).as_secs() > 60)
+            {
+                self.losses = 0;
+            }
+            self.last_loss = Some(now);
+            self.losses = self.losses.saturating_add(1);
+            self.open_failures = 0;
+        } else {
+            self.open_failures = (self.open_failures + 1).min(3);
+        }
+        std::time::Duration::from_millis(250 << self.open_failures)
+    }
+    fn reductions(&self) -> u8 {
+        self.losses.saturating_sub(1).min(2)
+    }
+}
+
 /// Qué hacer con el id guardado tras un fallo de apertura en Windows.
 #[derive(Debug, PartialEq, Eq)]
 #[cfg(any(test, all(windows, feature = "ffmpeg")))]
 enum Rebind {
     Keep,
+    Wait,
     Switch(String),
     Choose,
 }
 
-/// El id alternativo de DirectShow cambia al cambiar de puerto USB. Si el id
-/// ya no está listado, usa el único dispositivo con la misma descripción; con
-/// varios iguales hay que preguntar. Sin etiqueta conocida o sin candidato
-/// (desenchufado) conserva el id y sigue esperando.
+/// An absent, previously identified dongle is not an invitation to
+/// open another camera. Only follow a changed ID for a unique label.
 #[cfg(any(test, all(windows, feature = "ffmpeg")))]
 fn rebind(list: &[(String, String)], id: &str, label: Option<&str>) -> Rebind {
-    if list.iter().any(|(i, l)| i == id || l == id) {
-        return Rebind::Keep;
-    }
     let Some(label) = label else {
         return Rebind::Keep;
     };
+    if let Some((_, current)) = list.iter().find(|(i, _)| i == id) {
+        return if current == label {
+            Rebind::Keep
+        } else {
+            Rebind::Choose
+        };
+    }
     let mut same = list.iter().filter(|(_, l)| l == label);
     match (same.next(), same.next()) {
         (Some((new, _)), None) => Rebind::Switch(new.clone()),
         (Some(_), Some(_)) => Rebind::Choose,
-        _ => Rebind::Keep,
+        _ => Rebind::Wait,
     }
 }
 
@@ -456,13 +496,14 @@ mod engine {
     ) {
         let fmt = input_format();
         let mut first_attempt = true;
+        let mut recovery = Recovery::default();
         #[cfg_attr(not(windows), allow(unused_mut))]
         let mut device = device;
         // Friendly name, to find the dongle again if its DirectShow id changes.
         #[cfg(windows)]
         let label = dshow_devices()
             .into_iter()
-            .find(|(id, _)| *id == device)
+            .find(|(id, name)| *id == device || *name == device)
             .map(|(_, name)| name);
         while !stop.load(Ordering::Acquire) {
             // Revalidate before every attempt. Never reopen whatever now
@@ -482,7 +523,13 @@ mod engine {
             } else {
                 CapturePhase::Waiting
             });
-            let result = open_device(fmt, &url, uid.as_deref(), &stop).and_then(
+            let before = frames.load(Ordering::Relaxed);
+            let reductions = if cfg!(windows) {
+                recovery.reductions()
+            } else {
+                0
+            };
+            let result = open_device(fmt, &url, uid.as_deref(), &stop, reductions).and_then(
                 |(mut ictx, idx, mut decoder, mode)| {
                     crate::logbuf::info("capture", &format!("opened format={mode}"));
                     *crate::sync::lock(&negotiated) = mode;
@@ -553,25 +600,61 @@ mod engine {
                 if manual {
                     return;
                 }
-                #[cfg(windows)]
-                match rebind(&dshow_devices(), &device, label.as_deref()) {
-                    Rebind::Keep => {}
-                    Rebind::Switch(id) => {
-                        crate::logbuf::info("capture", "device_id_changed rebound=true");
-                        device = id;
+                let retry = recovery.failed(
+                    frames.load(Ordering::Relaxed) != before,
+                    std::time::Instant::now(),
+                );
+                let wait = |delay: Duration| {
+                    let until = std::time::Instant::now() + delay;
+                    while !stop.load(Ordering::Acquire) {
+                        let remaining = until.saturating_duration_since(std::time::Instant::now());
+                        if remaining.is_zero() {
+                            return true;
+                        }
+                        std::thread::sleep(remaining.min(Duration::from_millis(50)));
                     }
-                    Rebind::Choose => {
-                        crate::logbuf::warn("capture", "device_ambiguous needs_choice=true");
-                        crate::sync::lock(&phase).set(CapturePhase::NeedsChoice);
-                        *crate::sync::lock(&last_error) = SELECT_AGAIN.into();
-                        return;
-                    }
+                    false
+                };
+                if !wait(if cfg!(windows) {
+                    retry
+                } else {
+                    Duration::from_secs(2)
+                }) {
+                    return;
                 }
-                for _ in 0..40 {
-                    if stop.load(Ordering::Acquire) {
-                        return;
+                #[cfg(windows)]
+                {
+                    let mut missing = false;
+                    loop {
+                        match rebind(&dshow_devices(), &device, label.as_deref()) {
+                            Rebind::Keep => break,
+                            Rebind::Wait => {
+                                if !missing {
+                                    crate::logbuf::warn("capture", "waiting_for_usb");
+                                    *crate::sync::lock(&last_error) =
+                                        "Esperando que vuelva la capturadora USB…".into();
+                                    missing = true;
+                                }
+                                if !wait(Duration::from_millis(750)) {
+                                    return;
+                                }
+                            }
+                            Rebind::Switch(id) => {
+                                crate::logbuf::info("capture", "device_id_changed rebound=true");
+                                device = id;
+                                break;
+                            }
+                            Rebind::Choose => {
+                                crate::logbuf::warn(
+                                    "capture",
+                                    "device_ambiguous needs_choice=true",
+                                );
+                                crate::sync::lock(&phase).set(CapturePhase::NeedsChoice);
+                                *crate::sync::lock(&last_error) = SELECT_AGAIN.into();
+                                return;
+                            }
+                        }
                     }
-                    std::thread::sleep(Duration::from_millis(50));
                 }
             }
         }
@@ -590,6 +673,7 @@ mod engine {
         url: &str,
         uid: Option<&str>,
         stop: &Arc<AtomicBool>,
+        reductions: u8,
     ) -> Result<Opened, String> {
         crate::decode::init_ffmpeg_public();
         // Sin registrar los dispositivos, avformat no conoce «dshow» ni «v4l2».
@@ -620,7 +704,7 @@ mod engine {
             if !force_mjpeg {
                 crate::logbuf::info("capture", "retry_without_forced_mjpeg");
             }
-            for mode in modes() {
+            for mode in modes(reductions) {
                 for pixel in formats {
                     if stop.load(Ordering::SeqCst) {
                         return Err("captura detenida".into());
@@ -1081,8 +1165,8 @@ mod tests {
 
     #[test]
     fn wanted_sizes_start_at_1080p60_and_degrade() {
-        assert_eq!(modes().last(), Some(None));
-        assert!(modes().any(|m| m == Some((1920, 1080, "60000/1001"))));
+        assert_eq!(modes(0).last(), Some(None));
+        assert!(modes(0).any(|m| m == Some((1920, 1080, "60000/1001"))));
         assert_eq!(WANTED_SIZES[0], (1920, 1080, 60));
         assert!(WANTED_SIZES.iter().any(|(w, h, _)| *w == 1280 && *h == 720));
     }
@@ -1180,7 +1264,7 @@ mod tests {
         const ENUMERATION_S: u32 = 1;
         const BUDGET_S: u32 = 4;
         let pixel_formats = if cfg!(target_os = "macos") { 2 } else { 1 };
-        let profiles = modes().count() * pixel_formats;
+        let profiles = modes(0).count() * pixel_formats;
         assert!(
             profiles > 1,
             "hace falta más de un perfil para el presupuesto"
@@ -1214,6 +1298,31 @@ mod tests {
     }
 
     #[test]
+    fn legion_live_losses_reduce_usb_load_but_absence_does_not_count() {
+        use std::time::{Duration, Instant};
+        let now = Instant::now();
+        let mut r = Recovery::default();
+        for (sec, width, height, rate) in [
+            (0, 1920, 1080, "60"),
+            (10, 1920, 1080, "30"),
+            (32, 1280, 720, "30"),
+            (39, 1280, 720, "30"),
+            (122, 1920, 1080, "60"),
+        ] {
+            let at = now + Duration::from_secs(sec);
+            assert_eq!(r.failed(true, at), Duration::from_millis(250));
+            for ms in [500, 1000, 2000, 2000] {
+                assert_eq!(r.failed(false, at), Duration::from_millis(ms));
+            }
+            assert_eq!(
+                modes(r.reductions()).next(),
+                Some(Some((width, height, rate)))
+            );
+            assert_eq!(modes(r.reductions()).last(), Some(None));
+        }
+    }
+
+    #[test]
     fn rebind_follows_the_dongle_to_another_port() {
         let dev = |i: &str, l: &str| (i.to_string(), l.to_string());
         let list = [dev("new", "USB Video"), dev("cam", "Integrated Camera")];
@@ -1224,8 +1333,9 @@ mod tests {
         );
         // Unknown label (manual name) or unplugged: keep waiting.
         assert_eq!(rebind(&list, "old", None), Rebind::Keep);
-        assert_eq!(rebind(&[], "old", Some("USB Video")), Rebind::Keep);
-        assert_eq!(rebind(&list, "old", Some("Other")), Rebind::Keep);
+        assert_eq!(rebind(&[], "old", Some("USB Video")), Rebind::Wait);
+        assert_eq!(rebind(&list, "old", Some("Other")), Rebind::Wait);
+        assert_eq!(rebind(&list, "cam", Some("USB Video")), Rebind::Choose);
         let twins = [dev("a", "USB Video"), dev("b", "USB Video")];
         assert_eq!(rebind(&twins, "old", Some("USB Video")), Rebind::Choose);
     }

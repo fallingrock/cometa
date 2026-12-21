@@ -7,8 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::detect::{DetectMode, FaunaModel};
 
-/// Gas al soltar un stick con muelle (ELRS/Betaflight). 35 % es lo que flota
-/// un Meteor75 en Angle; el rango cubre whoops pesados y quads ligeros.
+/// Mid-stick setting for Betaflight over MSP. CRSF uses manual rate control.
 pub const HOVER_THROTTLE_DEFAULT: f64 = 0.35;
 pub const HOVER_THROTTLE_MIN: f64 = 0.15;
 pub const HOVER_THROTTLE_MAX: f64 = 0.70;
@@ -64,7 +63,7 @@ pub struct Settings {
     pub fast_render: bool,
     pub deadzone: f64,
     /// Gas que manda un stick de gas con muelle al soltarlo (0..1), solo en
-    /// ELRS y Betaflight: abajo del todo = 0 %, suelto = esto, arriba = 100 %.
+    /// Betaflight por MSP: abajo del todo = 0 %, suelto = esto, arriba = 100 %.
     pub hover_throttle: f64,
     pub video_fill: bool,
     pub hud: bool,

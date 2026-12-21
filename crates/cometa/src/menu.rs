@@ -12,7 +12,7 @@ use shell::pair;
 #[cfg(test)]
 use shell::tab_button;
 pub(crate) use shell::{heading, panel};
-pub(crate) use shell::{show, tabs};
+pub(crate) use shell::{notice_lane, show, tabs};
 use std::sync::{Arc, Mutex};
 
 use crate::app::CometaApp;
@@ -1410,12 +1410,22 @@ fn settings_sticks(app: &mut CometaApp, ui: &mut Ui) {
                 ),
                 (
                     "Gas al soltar",
-                    "ELRS y Betaflight: gas con el stick de gas suelto en el centro. Súbelo si el dron baja al soltarlo, bájalo si sube",
+                    "Solo Betaflight por MSP. En ELRS, centrar mantiene el último gas.",
                     s.hover_throttle,
-                    cometa_core::settings::HOVER_THROTTLE_MIN..=cometa_core::settings::HOVER_THROTTLE_MAX,
+                    cometa_core::settings::HOVER_THROTTLE_MIN
+                        ..=cometa_core::settings::HOVER_THROTTLE_MAX,
                     0.01,
                 ),
             ] {
+                if label == "Gas al soltar" && app.is_elrs() {
+                    ui.label(
+                        egui::RichText::new(t(
+                            "Al centrar, se mantiene el gas. La altura es manual.",
+                        ))
+                        .color(ICE),
+                    );
+                    continue;
+                }
                 ui.push_id(label, |ui| {
                     ui.spacing_mut().item_spacing.y = 0.;
                     let name = ui
@@ -2951,7 +2961,7 @@ fn elrs_choices<T: Copy + PartialEq>(
 fn settings_shortcuts(app: &mut CometaApp, ui: &mut Ui) {
     widgets::section(ui, "Atajos de teclado", |ui| {
         if app.is_elrs() {
-            ui.label(egui::RichText::new(crate::i18n::t("ELRS · L mantiene el gas al mínimo hasta desarmar o hasta que subas el stick de gas por encima de tres cuartos 0,25 s. P guarda una foto si hay vídeo externo.")).font(medium(FONT_SMALL)).color(AMB));
+            ui.label(egui::RichText::new(crate::i18n::t("ELRS · L bloquea el gas al mínimo. Centra las palancas y pulsa Iniciar subida para volver a regularlo. P guarda una foto si hay vídeo externo.")).font(medium(FONT_SMALL)).color(AMB));
         }
         ui.spacing_mut().interact_size.y = 20.0;
         ui.spacing_mut().item_spacing.y = SPACE_1;

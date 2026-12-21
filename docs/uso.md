@@ -104,7 +104,12 @@ El selector distingue cuatro enlaces. En la demo verás una lista de comprobaci�
 
 En **Ajustes › Enlaces** y en la ficha BETAFPV, Cometa busca puertos y capturadoras en segundo plano. Si hay varios puertos, selecciona el del módulo. Pulsa **Buscar** para actualizar la lista después de conectar un dispositivo.
 
-En ELRS cada conexión arranca en **SEGURO**. El control requiere confirmación, un mando físico y telemetría reciente. **Gas mínimo** (L/F) exige control armado, enlace Live, gas mínimo y resto de ejes centrados; se mantiene hasta desarmar o devolver los ejes al centro 0,25 s. No equivale a un aterrizaje automático y no usa bit de motor.
+En ELRS cada conexión arranca en **SEGURO**. El armado requiere confirmación, el mando físico, gas abajo del todo, los demás ejes centrados y telemetría reciente. Los motores pueden arrancar al armar. Comprueba este comportamiento en banco sin hélices antes de usar la nueva versión.
+
+- Con el armado confirmado, centra ambas palancas. **Iniciar subida** habilita el gas manual desde el mínimo. Pulsar el botón por sí solo no aumenta el gas.
+- La palanca hacia arriba aumenta el porcentaje y hacia abajo lo reduce. En el centro se conserva el último gas. El Meteor puede seguir subiendo o bajando con el mismo porcentaje. No se controla la altura.
+- **Abajo del todo bloquea el gas al mínimo** de inmediato. También se conserva **Gas mínimo** (L/F) con control armado, enlace Live, gas mínimo y demás ejes centrados. Para regular de nuevo el gas hay que centrar las palancas y pulsar **Iniciar subida**.
+- Si Betaflight confirma el desarmado, Cometa vuelve a **SEGURO**. Si falla el vídeo, comprueba el estado de la radio por separado. El visor HDMI puede tener retardo o perder la señal.
 
 ### Visión (F2)
 

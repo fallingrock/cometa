@@ -543,6 +543,14 @@ fn menu_header(app: &mut CometaApp, ui: &mut Ui) -> bool {
     false
 }
 
+// Keep notices clear of navigation, tabs and the fixed flight actions.
+pub(crate) fn notice_lane(bounds: Rect) -> Rect {
+    let grid = Grid::new(bounds, true);
+    let mut lane = grid.body;
+    lane.min.x = lane.right() - lane.width().min(440.);
+    lane
+}
+
 fn session(app: &mut CometaApp, ui: &mut Ui, grid: &Grid) {
     let area = grid.footer;
     let p = ui.painter_at(area);
@@ -665,6 +673,13 @@ fn session(app: &mut CometaApp, ui: &mut Ui, grid: &Grid) {
                             .color(MUT),
                     )
                     .truncate(),
+                );
+            }
+            if serial && app.snapshot.crsf_gas.enabled && ui.available_width() >= 180. {
+                ui.label(
+                    egui::RichText::new(app.gas_readout())
+                        .font(mono_bold(crate::theme::FONT_FIELD))
+                        .color(ICE),
                 );
             }
             if !clip && (active || linked) {

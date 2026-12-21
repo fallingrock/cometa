@@ -6,7 +6,7 @@ use std::io::{Read, Write};
 use std::net::TcpStream as Peer;
 #[cfg(unix)]
 use std::os::unix::net::UnixStream as Peer;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI8, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -383,13 +383,13 @@ fn a_refused_control_request_says_why_and_stays_safe() {
     assert!(shared.snapshot.lock().unwrap().dry);
 }
 
-/// Pad held still with the gas stick fully down: ready to arm in mode 2.
-struct ReadyPad;
+/// Simulate the spring-centred Legion stick in mode 2.
+struct ReadyPad(AtomicI8);
 impl cometa_core::sticks::GamepadProvider for ReadyPad {
     fn read_full(&self) -> Option<cometa_core::sticks::GamepadReading> {
         Some(cometa_core::sticks::GamepadReading {
             lx: 0.0,
-            ly: -1.0,
+            ly: f64::from(self.0.load(Ordering::SeqCst)),
             rx: 0.0,
             ry: 0.0,
             lt: 0.0,
@@ -405,10 +405,8 @@ impl cometa_core::sticks::GamepadProvider for ReadyPad {
 #[test]
 fn betaflight_refusing_to_arm_is_reported_instead_of_trusting_arm_high() {
     let (mut module_side, driver_side) = pair();
-    let mut cfg = SessionConfig::new(
-        Arc::new(LogSink::new(&std::env::temp_dir())),
-        Arc::new(ReadyPad),
-    );
+    let pad = Arc::new(ReadyPad(AtomicI8::new(-1)));
+    let mut cfg = SessionConfig::new(Arc::new(LogSink::new(&std::env::temp_dir())), pad.clone());
     cfg.method = "crsf".into();
     cfg.settings.mode = 2;
     let session = CrsfSession::for_test(cfg);
@@ -417,16 +415,28 @@ fn betaflight_refusing_to_arm_is_reported_instead_of_trusting_arm_high() {
     let h = run(shared.clone(), stop.clone(), driver_side);
     let stats = [62, 70, 97, 8, 0, 1, 3, 70, 88, 5];
     let mut buf = [0u8; 4096];
+    let mut parser = crsf::Parser::new();
+    let last = std::cell::Cell::new([0u16; 16]);
+    let low = crsf::axis_to_channel(-1.0);
+    let high = crsf::axis_to_channel(1.0);
     // Feeds the loop like a Betaflight FC behind an ELRS link until `done`;
     // `arm` asks for control once the link is Live.
     let mut until = |fc_mode: &[u8], arm: bool, done: &dyn Fn() -> bool| {
+        let mut requested = false;
         let deadline = Instant::now() + Duration::from_secs(4);
         while Instant::now() < deadline && !done() {
             let _ = module_side.write_all(&crsf::frame(crsf::TYPE_ATTITUDE, &[0u8; 6]));
             let _ = module_side.write_all(&crsf::frame(crsf::TYPE_LINK_STATS, &stats));
             let _ = module_side.write_all(&crsf::frame(crsf::TYPE_FLIGHT_MODE, fc_mode));
-            let _ = module_side.read(&mut buf);
-            if arm && shared.snapshot.lock().unwrap().stage == Stage::Live {
+            if let Ok(n) = module_side.read(&mut buf) {
+                for pkt in parser.push(&buf[..n]) {
+                    if pkt.ftype == crsf::TYPE_CHANNELS {
+                        last.set(crsf::decode_channels(&pkt.payload).unwrap());
+                    }
+                }
+            }
+            if arm && !requested && shared.snapshot.lock().unwrap().stage == Stage::Live {
+                requested = true;
                 shared.controls.lock().unwrap().dry = false;
             }
             std::thread::sleep(Duration::from_millis(20));
@@ -438,22 +448,65 @@ fn betaflight_refusing_to_arm_is_reported_instead_of_trusting_arm_high() {
         s.takeoff_refusal.starts_with("Betaflight no ha armado")
     });
     let disarmed = shared.snapshot.lock().unwrap().clone();
-    // SEGURO drops ARM, and the "did not arm" warning goes with it.
-    shared.controls.lock().unwrap().dry = true;
-    let cleared = until(b"ACRO*\0", false, &|| {
-        shared.snapshot.lock().unwrap().takeoff_refusal.is_empty()
-    });
+    assert!(disarmed.dry && shared.controls.lock().unwrap().dry);
+    // The operator must explicitly re-arm. A new valid FC report alone
+    // must not resume control.
     let armed = until(b"STAB\0", true, &|| {
         let s = shared.snapshot.lock().unwrap();
-        s.fc_armed() == Some(true) && s.takeoff_refusal.is_empty()
+        s.crsf_gas.confirmed && !s.dry && s.fc_armed() == Some(true) && s.takeoff_refusal.is_empty()
     });
     let flying = shared.snapshot.lock().unwrap().clone();
+    use cometa_core::drivers::crsf::request_progressive_throttle;
+    assert!(!request_progressive_throttle(&shared));
+    pad.0.store(0, Ordering::SeqCst);
+    assert!(until(b"STAB\0", false, &|| shared
+        .snapshot
+        .lock()
+        .unwrap()
+        .crsf_gas
+        .ready
+        && last.get()[4] == high));
+    assert_eq!(last.get()[2], low);
+    assert!(request_progressive_throttle(&shared));
+    assert!(until(b"STAB\0", false, &|| shared
+        .snapshot
+        .lock()
+        .unwrap()
+        .crsf_gas
+        .enabled));
+    assert_eq!(last.get()[2], low);
+    pad.0.store(1, Ordering::SeqCst);
+    assert!(until(b"STAB\0", false, &|| last.get()[2] > low + 10));
+    pad.0.store(0, Ordering::SeqCst);
+    // Drain in-flight packets and check that returning to centre holds
+    // the same on-wire throttle without jumping to the old hover setting.
+    let mut settle = |ms| {
+        let start = Instant::now();
+        assert!(until(b"STAB\0", false, &|| start.elapsed()
+            >= Duration::from_millis(ms)));
+        last.get()[2]
+    };
+    let held = settle(120);
+    assert!(held > low && held < crsf::axis_to_channel(-0.5));
+    assert_eq!(settle(160), held);
+    let returned_safe = until(b"STAB*\0", false, &|| {
+        let s = shared.snapshot.lock().unwrap();
+        s.dry
+            && s.takeoff_refusal.starts_with("Betaflight ha desarmado")
+            && last.get()[4] == low
+            && last.get()[2] == low
+    });
+    let _ = until(b"STAB\0", false, &|| {
+        shared.snapshot.lock().unwrap().fc_armed() == Some(true)
+    });
+    let safe = shared.snapshot.lock().unwrap().clone();
     stop.store(true, Ordering::SeqCst);
     let _ = h.join();
     assert!(refused, "{:?}", disarmed.takeoff_refusal);
-    assert!(!disarmed.dry, "Cometa holds ARM high meanwhile");
+    assert!(returned_safe && safe.dry);
+    assert!(!safe.crsf_gas.enabled && !safe.crsf_gas.ready);
+    assert_eq!(safe.last_sticks[2], crsf::axis_to_channel(-1.));
     assert_eq!(disarmed.fc_armed(), Some(false));
-    assert!(cleared, "SEGURO clears the stale FC_NOT_ARMED warning");
     assert!(
         disarmed.status_text.ends_with("Betaflight desarmado"),
         "{}",

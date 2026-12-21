@@ -198,6 +198,8 @@ pub struct Snapshot {
     pub descent_timeout_age_s: Option<f64>,
     /// ELRS + Betaflight: the FC's flight-mode text (CRSF 0x21), fresh or None.
     pub fc_mode: Option<String>,
+    /// Manual CRSF throttle, independent of the radio's physical stick position.
+    pub crsf_gas: super::crsf::GasStatus,
 }
 
 impl Default for Snapshot {
@@ -258,6 +260,7 @@ impl Default for Snapshot {
             pilot_descent_age_s: None,
             descent_timeout_age_s: None,
             fc_mode: None,
+            crsf_gas: Default::default(),
         }
     }
 }
@@ -407,6 +410,7 @@ impl TakeoffPermit {
 
 /// Acción discreta empujada desde la UI/teclado al hilo de sesión.
 pub enum Action {
+    CrsfEnableThrottle(Instant),
     Takeoff {
         permit: TakeoffPermit,
     },
@@ -3450,6 +3454,7 @@ impl Engine {
                         self.log("[flight] safe_land_started throttle=min_sustained");
                     }
                 }
+                Action::CrsfEnableThrottle(_) => {}
                 Action::Keyframe => self.request_keyframe(now, "manual", true),
                 Action::Notice(msg) => {
                     // El snapshot se reconstruye entero cada tick: un aviso
@@ -4282,6 +4287,7 @@ impl Engine {
                 .descent_timeout_at
                 .map(|t| now.duration_since(t).as_secs_f64()),
             fc_mode: None,
+            crsf_gas: Default::default(),
         }
     }
 
