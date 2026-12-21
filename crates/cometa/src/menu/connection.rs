@@ -79,18 +79,17 @@ fn connect_radio(app: &mut CometaApp, port: &str) {
     if app.demo.is_some() || current_link(app).is_some() || app.controller.busy() {
         return;
     }
-    match cometa_core::ports::puerto_permitido(port, true) {
-        Ok(()) => app.connect(ConnectKind::Crsf {
-            port: port.into(),
-            baud: app.crsf_baud,
-            arm_channel: app.crsf_arm_channel,
-        }),
-        Err(reason) => {
-            app.toast(reason, Tone::Warn);
-            app.crsf_ports.start(cometa_core::drivers::crsf::candidates);
-        }
-    }
+    // The CRSF engine opens the port through `ports::abrir`, which applies the
+    // same explicit-choice gate off the UI thread.
+    app.connect(ConnectKind::Crsf {
+        port: port.into(),
+        baud: app.crsf_baud,
+        arm_channel: app.crsf_arm_channel,
+    });
 }
+
+/// Oldest port scan a click may rely on (the picker rescans every second).
+const PORT_SCAN_MAX_AGE: std::time::Duration = std::time::Duration::from_secs(3);
 
 fn choose(app: &mut CometaApp, family: Family, radio: Option<&str>, video: Option<&str>) {
     if app.demo.is_some() || app.confirm.is_some() {
@@ -109,12 +108,10 @@ fn choose(app: &mut CometaApp, family: Family, radio: Option<&str>, video: Optio
         Family::Fpv => {
             app.lab.open = false;
             if let Some(port) = radio {
-                // Check the whole inventory again. A new device might have
-                // appeared or Windows might have reused the same port.
-                let fresh = crsf::candidates();
-                if radio_choice(&fresh) == Some(port)
-                    && fresh.iter().find(|(id, _)| id == port)
-                        == app.crsf_ports.devices().iter().find(|(id, _)| id == port)
+                // The picker rescans every second while this page is open, so a
+                // recent scan is the inventory. Never enumerate on the UI thread.
+                if app.crsf_ports.scanned_within(PORT_SCAN_MAX_AGE)
+                    && radio_choice(app.crsf_ports.devices()) == Some(port)
                 {
                     connect_radio(app, port);
                 } else {
@@ -776,6 +773,32 @@ mod tests {
         assert!(app.controller.last_connect_kind.is_none() && app.capture.is_none());
         assert_eq!(app.snapshot.stage, Stage::Live);
         assert!(app.snapshot.dry);
+    }
+
+    #[test]
+    fn a_recent_scan_is_trusted_and_an_old_one_is_not_without_enumerating() {
+        let radio = || {
+            DeviceScan::Ready(vec![(
+                "COM4".to_string(),
+                "Silicon Labs CP210x (10c4:ea60)".to_string(),
+            )])
+        };
+        let (mut app, _) = crate::app::interaction::isolated_app();
+        app.crsf_ports.scan = radio();
+        app.crsf_ports.last_scan = Some(std::time::Instant::now());
+        app.open_connection_picker();
+        choose(&mut app, Family::Fpv, Some("COM4"), None);
+        assert!(matches!(
+            app.controller.last_connect_kind,
+            Some(ConnectKind::Crsf { .. })
+        ));
+
+        let (mut app, _) = crate::app::interaction::isolated_app();
+        app.crsf_ports.scan = radio();
+        app.crsf_ports.last_scan = Some(std::time::Instant::now() - PORT_SCAN_MAX_AGE * 2);
+        app.open_connection_picker();
+        choose(&mut app, Family::Fpv, Some("COM4"), None);
+        assert!(app.controller.last_connect_kind.is_none());
     }
 
     #[test]
