@@ -131,7 +131,8 @@ async function updateCatalog(env: AppEnv, user: User, path: string, delta: Catal
   const key = manifest ? manifestKey(user.id) : fileKey(user.id, path);
   for (let attempt = 0; attempt < 6; attempt++) {
     const previous = await env.BUCKET.get(key);
-    const old = previous ? await previous.json<Catalog>() : {};
+    // A corrupt catalog is rebuilt from the delta: the client re-sends what is missing.
+    const old = previous ? await previous.json<Catalog>().catch((): Catalog => ({})) : {};
     const merged = mergeCatalog(path, old, delta, remove);
     const bytes = new TextEncoder().encode(JSON.stringify(merged));
     if (bytes.length > (manifest ? 5 * 1024 * 1024 : MAX_SINGLE_UPLOAD)) return json({error:"too_large"},413);

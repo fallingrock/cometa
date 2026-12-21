@@ -30,3 +30,14 @@ test("putFile without Content-Length is refused, not stored empty", async () => 
   assert.equal(response.status, 411);
   assert.equal(bucket.store.size, 0);
 });
+
+test("a corrupt manifest.json is rebuilt by the next sync", async () => {
+  const { env, user, bucket } = makeEnv();
+  await bucket.put("u/u1/manifest.json", "{not json");
+  const files = { "m/a.json": { sha256: "a".repeat(64), size: 3 } };
+  const body = JSON.stringify({ version: 1, files });
+  const response = await putManifest(env, user, new Request("https://x/", { method: "PUT", body, headers: { "Content-Length": String(body.length) } }), "dev1");
+  assert.equal(response.status, 200);
+  const saved = await (await bucket.get("u/u1/manifest.json"))!.json();
+  assert.deepEqual(saved.files, files);
+});
