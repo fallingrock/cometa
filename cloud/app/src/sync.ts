@@ -381,21 +381,37 @@ export async function uploadPart(env: AppEnv, user: User, request: Request, url:
     .bind(uploadId, user.id, path)
     .first<{ declared_size: number }>();
   if (!slot) return json({ error: "bad_upload" }, 404);
+  // A repeated part replaces its earlier size instead of adding to it.
+  const prior = await env.DB.prepare("SELECT size FROM multipart_parts WHERE upload_id = ? AND part_number = ?")
+    .bind(uploadId, partNumber)
+    .first<{ size: number }>();
+  const delta = length - (prior?.size ?? 0);
   const reserve = await env.DB.prepare(
     `UPDATE multipart_uploads SET uploaded_bytes = uploaded_bytes + ?1
      WHERE upload_id = ?2 AND user_id = ?3 AND path = ?4 AND uploaded_bytes + ?1 <= declared_size`,
   )
-    .bind(length, uploadId, user.id, path)
+    .bind(delta, uploadId, user.id, path)
     .run();
   if (!reserve.meta.changes) return json({ error: "too_large", max: slot.declared_size }, 413);
-  const release = () =>
-    env.DB.prepare(
+  await env.DB.prepare(
+    `INSERT INTO multipart_parts (upload_id, part_number, size) VALUES (?1, ?2, ?3)
+     ON CONFLICT (upload_id, part_number) DO UPDATE SET size = ?3`,
+  )
+    .bind(uploadId, partNumber, length)
+    .run();
+  const release = async () => {
+    await env.DB.prepare(
       `UPDATE multipart_uploads
        SET uploaded_bytes = CASE WHEN uploaded_bytes >= ?1 THEN uploaded_bytes - ?1 ELSE 0 END
        WHERE upload_id = ?2 AND user_id = ?3 AND path = ?4`,
     )
-      .bind(length, uploadId, user.id, path)
+      .bind(delta, uploadId, user.id, path)
       .run();
+    await (prior
+      ? env.DB.prepare("UPDATE multipart_parts SET size = ? WHERE upload_id = ? AND part_number = ?").bind(prior.size, uploadId, partNumber)
+      : env.DB.prepare("DELETE FROM multipart_parts WHERE upload_id = ? AND part_number = ?").bind(uploadId, partNumber)
+    ).run();
+  };
   const upload = env.BUCKET.resumeMultipartUpload(fileKey(user.id, path), uploadId);
   try {
     const body = request.body.pipeThrough(new FixedLengthStream(length));
