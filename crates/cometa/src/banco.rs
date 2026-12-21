@@ -679,8 +679,8 @@ fn receiver(ui: &mut Ui, s: &BenchState) {
                 let label = match idx {
                     0 => "CH1 Roll".to_string(),
                     1 => "CH2 Pitch".to_string(),
-                    2 => "CH3 Gas".to_string(),
-                    3 => "CH4 Yaw".to_string(),
+                    2 => "CH3 Yaw".to_string(),
+                    3 => "CH4 Gas".to_string(),
                     aux_ch => {
                         let aux_idx = (aux_ch - 4) as u8;
                         let tags: Vec<String> = modes

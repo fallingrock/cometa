@@ -259,9 +259,73 @@ pub fn decode_link_stats(payload: &[u8]) -> Option<LinkStats> {
     })
 }
 
-/// Modo de vuelo 0x21: texto ASCII terminado en NUL. Betaflight manda p. ej.
-/// `STAB` (Angle), `HOR`, `ACRO`, `AIR`, `!FS!` (failsafe) o `!ERR` (armado
-/// bloqueado) y añade `*` mientras está desarmado.
+/// Betaflight 4.5 and 2026.12 encode the FC state in CRSF frame 0x21.
+/// A suffix is meaningful only on a known base name. In particular, !FS!
+/// is a complete fault token, not a disarmed report.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FcArm {
+    Armed,
+    Ready,
+    Inhibited,
+    RescueUnavailable,
+    Failsafe,
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct FcMode<'a> {
+    pub name: &'a str,
+    pub arm: FcArm,
+}
+
+impl<'a> FcMode<'a> {
+    pub fn parse(raw: &'a str) -> Self {
+        if raw.starts_with("!FS!") {
+            return Self {
+                name: "!FS!",
+                arm: FcArm::Failsafe,
+            };
+        }
+        let (name, state) = match raw.as_bytes().last() {
+            Some(b'*') => (&raw[..raw.len() - 1], FcArm::Ready),
+            Some(b'!') => (&raw[..raw.len() - 1], FcArm::Inhibited),
+            Some(b'?') => (&raw[..raw.len() - 1], FcArm::RescueUnavailable),
+            _ => (raw, FcArm::Armed),
+        };
+        let arm = match name {
+            "ANGL" | "POSH" | "PHFL" | "ALTH" | "PASS" | "CHIR" | "HOR" | "RTH" | "AIR"
+            | "ACRO" => state,
+            "STAB" | "MANU" if matches!(state, FcArm::Armed | FcArm::Ready) => state,
+            "WAIT" if state == FcArm::Ready => state,
+            _ => FcArm::Unknown,
+        };
+        Self { name, arm }
+    }
+
+    pub fn armed(self) -> Option<bool> {
+        match self.arm {
+            FcArm::Armed => Some(true),
+            FcArm::Ready | FcArm::Inhibited | FcArm::RescueUnavailable => Some(false),
+            FcArm::Failsafe | FcArm::Unknown => None,
+        }
+    }
+
+    fn manual(self) -> bool {
+        matches!(self.name, "STAB" | "ANGL" | "HOR" | "AIR" | "ACRO")
+    }
+
+    pub fn can_arm(self) -> bool {
+        self.arm == FcArm::Ready && self.manual()
+    }
+
+    pub fn can_start(self, angle_only: bool) -> bool {
+        self.arm == FcArm::Armed
+            && self.manual()
+            && (!angle_only || matches!(self.name, "STAB" | "ANGL"))
+    }
+}
+
+/// Decode the transport independently of the flight mode vocabulary.
 pub fn decode_flight_mode(payload: &[u8]) -> Option<String> {
     let text = payload.split(|&b| b == 0).next()?;
     (!text.is_empty() && text.len() <= 16 && text.iter().all(|b| b.is_ascii_graphic()))

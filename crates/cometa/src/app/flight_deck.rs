@@ -513,11 +513,15 @@ impl CometaApp {
     }
     pub(super) fn draw_mode(&mut self, ui: &mut Ui, w: f32, h: f32) {
         let sport = self.snapshot.sport_mode;
+        let detail = match self.demo.as_ref().and_then(|d| d.sim.meteor_throttle()) {
+            Some(percent) => format!("{} {percent} %", t("Gas")),
+            None => format!("{:.0} %", self.snapshot.gain * 100.),
+        };
         if widgets::touch(
             ui,
             Vec2::new(w, h),
             if sport { "Sport" } else { "Normal" },
-            &format!("{:.0} %", self.snapshot.gain * 100.),
+            &detail,
             if sport { Kind::Selected } else { Kind::Normal },
             14.,
             0.,

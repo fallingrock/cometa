@@ -74,6 +74,8 @@ pub enum SimProfile {
     /// GPS-assisted camera drone (Neo-style, stabilised gimbal, 90° FOV).
     #[default]
     Assisted,
+    /// ELRS transmitter response, progressive manual throttle, still air by default.
+    MeteorElrs,
     /// BetaFPV Meteor75 Pro P1 / HD · Angle mode with assisted hover throttle (~35 % at centre).
     WhoopAngle,
     /// BetaFPV Meteor75 Pro P1 / HD · Acro mode with pure Betaflight 4.5 ACTUAL rates.
@@ -81,7 +83,12 @@ pub enum SimProfile {
 }
 
 impl SimProfile {
-    pub const ALL: [Self; 3] = [Self::Assisted, Self::WhoopAngle, Self::WhoopAcro];
+    pub const ALL: [Self; 4] = [
+        Self::Assisted,
+        Self::MeteorElrs,
+        Self::WhoopAngle,
+        Self::WhoopAcro,
+    ];
 
     pub fn is_whoop(self) -> bool {
         !matches!(self, Self::Assisted)
@@ -90,7 +97,8 @@ impl SimProfile {
     pub fn label(self) -> &'static str {
         match self {
             Self::Assisted => "Asistido",
-            Self::WhoopAngle => "Meteor75 Pro P1 / HD · Angle",
+            Self::MeteorElrs => "Meteor75 · ELRS manual",
+            Self::WhoopAngle => "Meteor75 · Angle asistido",
             Self::WhoopAcro => "Meteor75 Pro P1 / HD · Acro",
         }
     }
@@ -269,9 +277,19 @@ impl SimInput {
     }
 }
 
-/// Two-stage stick processing for the simulator: Stage 1 (deadzone, stick mode, axis
-/// inversion) is shared by all profiles; Stage 2 (expo & gain) runs ONLY for the
-/// assisted profile so the whoop's ACTUAL rates never apply expo twice.
+/// Simulate the direct CRSF channel scale. Keep exact centre neutral so that
+/// a still-air experiment can isolate drift from firmware rounding.
+fn meteor_axis(value: f64) -> f64 {
+    let ch = crate::crsf::axis_to_channel(value);
+    if ch == crate::crsf::CH_CENTER {
+        return 0.;
+    }
+    let us = f32::from(ch) * 0.624_771_2 + 881.;
+    f64::from((us - 1500.) / 500.).clamp(-1., 1.)
+}
+
+/// The ELRS profile shares the transmitter mapping. Only the two original
+/// whoop profiles intentionally bypass transmitter gain and expo.
 #[allow(clippy::too_many_arguments)]
 pub fn sim_input_for_profile(
     profile: SimProfile,
@@ -283,6 +301,9 @@ pub fn sim_input_for_profile(
     expo: f64,
     gain: f64,
 ) -> SimInput {
+    if profile == SimProfile::MeteorElrs {
+        return meteor_input(raw, deadzone, control_mode, invert, expo, gain, false);
+    }
     let axes = crate::flight::pilot_axes(raw, deadzone, control_mode, invert);
     if profile.is_whoop() {
         SimInput::from_axes(axes, gimbal)
@@ -290,6 +311,34 @@ pub fn sim_input_for_profile(
         let channels = crate::flight::axes_to_channels(axes, expo, gain);
         SimInput::from_channels(channels, gimbal)
     }
+}
+
+/// The gas axis controls rate of change. Its integrated value lives in Sim.
+pub fn meteor_input(
+    raw: [f64; 4],
+    deadzone: f64,
+    mode: u8,
+    invert: [bool; 4],
+    expo: f64,
+    gain: f64,
+    angle_curve: bool,
+) -> SimInput {
+    use crate::drivers::crsf::{pilot_axes, throttle_input};
+    let [roll, pitch, gas, yaw] = pilot_axes(raw, mode, invert, deadzone, gain, expo, angle_curve);
+    let throttle = if gas <= -0.95 || !gas.is_finite() {
+        -1.
+    } else {
+        throttle_input(gas, deadzone)
+    };
+    SimInput::from_axes(
+        [
+            meteor_axis(roll),
+            meteor_axis(pitch),
+            throttle,
+            meteor_axis(yaw),
+        ],
+        0.,
+    )
 }
 
 /// The pilot's settings that shape the flight (same clamps as the engine).
@@ -421,6 +470,10 @@ pub struct Sim {
     omega: [f64; 3],
     /// Filtered whoop motor throttle `[0, 1]` (40 ms motor lag).
     whoop_thr: f64,
+    meteor_level: f64,
+    meteor_locked: bool,
+    pub meteor_wind: bool,
+    pub meteor_angle_curve: bool,
     /// Fixed upward camera tilt in degrees for whoop profiles (default 25°).
     whoop_cam_tilt_deg: f64,
     /// Horizontal FOV in degrees for whoop profiles (default 115°).
@@ -492,6 +545,10 @@ impl Sim {
             ),
             omega: [0.0; 3],
             whoop_thr: WHOOP_HOVER_THR,
+            meteor_level: 0.,
+            meteor_locked: true,
+            meteor_wind: false,
+            meteor_angle_curve: false,
             whoop_cam_tilt_deg: WHOOP_DEFAULT_TILT_DEG,
             whoop_fov_deg: WHOOP_DEFAULT_FOV_DEG,
             last_free: [0.0, 0.0, START_AGL],
@@ -524,6 +581,7 @@ impl Sim {
         self.quat = quat_from_euler(START_YAW, 0.0, 0.0);
         self.omega = [0.0; 3];
         self.whoop_thr = WHOOP_HOVER_THR;
+        self.reset_meteor(true);
         self.phase = Phase::Flying;
         self.reason = Reason::Pilot;
         self.flight_s = 0.0;
@@ -538,8 +596,31 @@ impl Sim {
         self.profile
     }
 
+    pub fn meteor_throttle(&self) -> Option<u8> {
+        (self.profile == SimProfile::MeteorElrs).then(|| (self.meteor_level * 100.).round() as u8)
+    }
+
+    fn reset_meteor(&mut self, airborne: bool) {
+        self.meteor_locked = !airborne;
+        self.meteor_level = 0.;
+        if airborne {
+            // Invert the simulated motor curve only for an explicit airborne reset.
+            let (mut lo, mut hi) = (0., 1.);
+            for _ in 0..32 {
+                let mid = (lo + hi) / 2.;
+                if lookup_throttle_rc(mid, WHOOP_THR_MID, WHOOP_THR_EXPO) < WHOOP_HOVER_THR {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            self.meteor_level = (lo + hi) / 2.;
+        }
+    }
+
     pub fn set_profile(&mut self, profile: SimProfile) {
         self.profile = profile;
+        self.reset_meteor(self.airborne());
         self.quat = quat_from_euler(self.yaw, self.pitch, self.roll);
         self.omega = [0.0; 3];
         self.whoop_thr = WHOOP_HOVER_THR;
@@ -583,6 +664,7 @@ impl Sim {
         self.quat = quat_from_euler(START_YAW, 0.0, 0.0);
         self.omega = [0.0; 3];
         self.whoop_thr = WHOOP_HOVER_THR;
+        self.reset_meteor(true);
         self.phase = Phase::Flying;
         self.reason = Reason::Pilot;
         self.contact_at = None;
@@ -614,7 +696,15 @@ impl Sim {
                 if self.soc <= f64::from(cfg.batt_land_soc) {
                     return Some(Note::warn("Batería baja: despegue bloqueado"));
                 }
-                self.phase = Phase::TakingOff;
+                if self.profile == SimProfile::MeteorElrs {
+                    self.phase = Phase::Flying;
+                    self.whoop_thr = 0.;
+                    self.meteor_level = 0.;
+                    self.meteor_locked = false;
+                    self.ground_s = 0.;
+                } else {
+                    self.phase = Phase::TakingOff;
+                }
                 self.flight_s = 0.0;
                 self.flew = true;
                 self.batt_cancel_soc = None;
@@ -728,8 +818,25 @@ impl Sim {
             return;
         }
 
-        // Auto-disarm on ground when throttle is held down for 1 s.
-        if agl <= 0.05 && i.throttle < -0.6 {
+        let manual = self.profile == SimProfile::MeteorElrs;
+        if manual {
+            if i.throttle <= -1. || !i.throttle.is_finite() {
+                self.meteor_level = 0.;
+                self.meteor_locked = true;
+            } else if !self.meteor_locked {
+                self.meteor_level =
+                    crate::drivers::crsf::progressive_level(self.meteor_level, i.throttle, h);
+            }
+            self.channels[2] = crate::flight::axis(2. * self.meteor_level - 1.);
+        }
+        // A locked minimum must survive spring return until a fresh start.
+        if agl <= 0.05
+            && (if manual {
+                self.meteor_locked
+            } else {
+                i.throttle < -0.6
+            })
+        {
             self.ground_s += h;
             if self.ground_s >= 1.0 {
                 self.touch_down(notes);
@@ -744,7 +851,7 @@ impl Sim {
         let sp_yaw = actual_rate_deg_s(i.yaw, WHOOP_RC_RATE, WHOOP_EXPO, WHOOP_SRATE_YAW);
 
         let (omega_roll_deg, omega_pitch_deg, omega_yaw_deg) = match self.profile {
-            SimProfile::WhoopAngle => {
+            SimProfile::WhoopAngle | SimProfile::MeteorElrs => {
                 let (_, cur_pitch, cur_roll) = euler_from_quat(self.quat);
                 // Betaflight 4.5 Angle: angleTarget = angle_limit * setpoint / maxRate.
                 let max_r = WHOOP_SRATE_RP * 10.0;
@@ -797,6 +904,9 @@ impl Sim {
                 let y = ((desired_norm - WHOOP_IDLE) / (1.0 - WHOOP_IDLE)).clamp(0.0, 1.0);
                 // Solve 0.65*u^2 + 0.35*u - y = 0 for u >= 0.
                 ((-0.35 + (0.35 * 0.35 + 4.0 * 0.65 * y).sqrt()) / (2.0 * 0.65)).clamp(0.0, 1.0)
+            }
+            SimProfile::MeteorElrs => {
+                lookup_throttle_rc(self.meteor_level, WHOOP_THR_MID, WHOOP_THR_EXPO)
             }
             SimProfile::WhoopAcro => {
                 let raw_u = ((i.throttle + 1.0) * 0.5).clamp(0.0, 1.0);
@@ -1119,7 +1229,11 @@ impl Sim {
             acc = [acc[0] * cap / a, acc[1] * cap / a];
         }
         // GPS hold is not perfect: gusts nudge the drone before the loop corrects it.
-        let gust = [wind[0] - WIND[0], wind[1] - WIND[1]];
+        let gust = if self.still_air() {
+            [0.; 2]
+        } else {
+            [wind[0] - WIND[0], wind[1] - WIND[1]]
+        };
         self.vel[0] += (acc[0] + gust[0] * 0.4) * h;
         self.vel[1] += (acc[1] + gust[1] * 0.4) * h;
         self.vel[2] += ((climb - self.vel[2]) / 0.35).clamp(-5.0, 5.0) * h;
@@ -1194,6 +1308,7 @@ impl Sim {
     }
 
     fn touch_down(&mut self, notes: &mut Vec<Note>) {
+        self.reset_meteor(false);
         self.phase = Phase::Landed;
         self.reason = Reason::Pilot;
         self.pos[2] = self.ground();
@@ -1205,8 +1320,15 @@ impl Sim {
         notes.push(Note::info("Aterrizado · Motores parados"));
     }
 
+    pub fn still_air(&self) -> bool {
+        self.profile == SimProfile::MeteorElrs && !self.meteor_wind
+    }
+
     /// The mean wind plus slow gusts, along and across it.
     fn wind(&self) -> [f64; 2] {
+        if self.still_air() {
+            return [0.; 2];
+        }
         let t = self.time;
         let along = 1.2 * (0.37 * t).sin() + 0.6 * (1.13 * t + 1.0).sin();
         let across = 0.5 * (0.71 * t + 2.0).sin();
@@ -3200,6 +3322,83 @@ mod tests {
         // Betaflight throttle curve pivots at thr_mid (45% -> 45%, 50% -> 47.5%).
         assert!((lookup_throttle_rc(0.45, WHOOP_THR_MID, WHOOP_THR_EXPO) - 0.45).abs() < 1e-9);
         assert!((lookup_throttle_rc(0.50, WHOOP_THR_MID, WHOOP_THR_EXPO) - 0.475).abs() < 1e-3);
+    }
+
+    #[test]
+    fn meteor_tracks_both_elrs_curves_for_every_stick_position() {
+        use crate::drivers::crsf::lateral_response;
+        for i in -100..=100 {
+            let x = f64::from(i) / 100.;
+            for angle in [false, true] {
+                let input = meteor_input([x, 0., x, -x], 0.2, 2, [false; 4], 0.3, 0.5, angle);
+                let expected =
+                    |v, progressive| meteor_axis(lateral_response(v, 0.2, 0.5, 0.3, progressive));
+                assert_eq!(input.roll, expected(x, angle));
+                assert_eq!(input.pitch, expected(-x, angle));
+                assert_eq!(input.yaw, expected(x, false));
+                assert_eq!(input.throttle, 0.);
+                let mode1 = meteor_input([x, -x, x, 0.], 0.2, 1, [true; 4], 0.3, 0.5, angle);
+                assert_eq!(mode1.roll, expected(-x, angle));
+                assert_eq!(mode1.pitch, expected(x, angle));
+                assert_eq!(mode1.yaw, expected(-x, false));
+                assert_eq!(mode1.throttle, 0.);
+                if i == 50 && !angle {
+                    let degrees = actual_rate_deg_s(input.roll, 5., 45., 72.) / 720. * 60.;
+                    assert!((degrees - 1.16).abs() < 0.01, "{degrees}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn meteor_manual_start_hold_cut_and_rearm_are_independent_of_refresh() {
+        for hz in [30, 60, 120] {
+            let mut sim = Sim::new(&landed());
+            sim.set_profile(SimProfile::MeteorElrs);
+            assert!(sim.command(Command::Takeoff, &cfg()).is_none());
+            let neutral = SimInput::neutral();
+            fly(&mut sim, 1., &neutral, &cfg());
+            assert_eq!(sim.meteor_throttle(), Some(0));
+            assert_eq!(sim.pos[2], sim.ground());
+            let up = SimInput::from_axes([0., 0., 1., 0.], 0.);
+            for _ in 0..hz {
+                sim.step(1. / f64::from(hz), &up, &cfg());
+            }
+            assert_eq!(sim.meteor_throttle(), Some(20));
+            fly(&mut sim, 0.5, &neutral, &cfg());
+            assert_eq!(sim.meteor_throttle(), Some(20));
+            fly(&mut sim, 1., &up, &cfg());
+            let height = sim.pos[2];
+            fly(&mut sim, 0.25, &neutral, &cfg());
+            assert_eq!(sim.meteor_throttle(), Some(40));
+            assert!(sim.pos[2] > height);
+            let down = meteor_input([0., -0.95, 0., 0.], 0.2, 2, [false; 4], 0.3, 0.5, false);
+            sim.step(0.01, &down, &cfg());
+            fly(&mut sim, 0.2, &up, &cfg());
+            assert_eq!(sim.meteor_throttle(), Some(0));
+            fly(&mut sim, 3., &neutral, &cfg());
+            assert_eq!(sim.phase(), Phase::Landed);
+            sim.command(Command::Takeoff, &cfg());
+            fly(&mut sim, 0.5, &up, &cfg());
+            assert_eq!(sim.meteor_throttle(), Some(10));
+        }
+    }
+
+    #[test]
+    fn meteor_still_air_removes_wind_but_does_not_brake_drift() {
+        let run = |wind, speed| {
+            let mut sim = Sim::new(&demo_snapshot());
+            sim.set_profile(SimProfile::MeteorElrs);
+            sim.hover_at_home();
+            sim.meteor_wind = wind;
+            sim.engaged = true;
+            sim.vel[0] = speed;
+            fly(&mut sim, 5., &SimInput::neutral(), &cfg());
+            sim.pos[0].hypot(sim.pos[1])
+        };
+        assert!(run(false, 0.) < 1e-6);
+        assert!(run(false, 0.5) > 1.);
+        assert!(run(true, 0.) > 3.);
     }
 
     #[test]

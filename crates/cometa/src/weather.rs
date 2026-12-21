@@ -46,6 +46,7 @@ pub struct Weather {
     last_attempt: Option<Instant>,
     force: bool,
     limit_alerted: bool,
+    still_air: bool,
 }
 
 impl Weather {
@@ -125,14 +126,26 @@ impl Weather {
 
     pub fn data_for(&self, demo: bool, now: i64) -> Option<WeatherData> {
         if demo {
-            return Some(weather::demo_data(now));
+            let mut data = weather::demo_data(now);
+            if self.still_air {
+                for sample in [
+                    &mut data.icon.wind_10m,
+                    &mut data.icon.wind_80m,
+                    &mut data.icon.wind_120m,
+                ] {
+                    sample.speed_ms = 0.;
+                    sample.gust_ms = sample.gust_ms.map(|_| 0.);
+                    sample.direction_deg = None;
+                }
+            }
+            return Some(data);
         }
         self.data.clone()
     }
 
     pub fn assessment(&self, demo: bool, now: i64) -> Option<WeatherAssessment> {
         if demo {
-            return Some(weather::assess(&weather::demo_data(now)));
+            return self.data_for(true, now).as_ref().map(weather::assess);
         }
         self.data.as_ref().map(weather::assess)
     }
@@ -162,7 +175,8 @@ impl Weather {
             if self.job.is_some() || self.loading {
                 self.cancel_job();
             }
-            self.data = Some(weather::demo_data(now));
+            self.still_air = app.demo.as_ref().is_some_and(|d| d.sim.still_air());
+            self.data = self.data_for(true, now);
             self.error = None;
             self.loaded_place = None;
             self.limit_alerted = false;
@@ -784,6 +798,23 @@ mod tests {
         assert_eq!(app.weather.status(true, false, now), WeatherState::Demo);
         let data = app.weather.data_for(true, now).unwrap();
         assert_eq!(data.icon.wind_10m.speed_ms, 3.0);
+        app.set_demo_profile(cometa_core::demo_sim::SimProfile::MeteorElrs);
+        tick(&mut app);
+        let calm = app.weather.data_for(true, now).unwrap();
+        assert_eq!(calm.icon.wind_10m.speed_ms, 0.);
+        assert_eq!(calm.icon.wind_10m.gust_ms, Some(0.));
+        assert!(app.weather.job.is_none());
+        app.demo.as_mut().unwrap().sim.meteor_wind = true;
+        tick(&mut app);
+        assert!(
+            app.weather
+                .data_for(true, now)
+                .unwrap()
+                .icon
+                .wind_10m
+                .speed_ms
+                > 0.
+        );
     }
 
     #[test]

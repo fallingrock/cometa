@@ -262,6 +262,7 @@ struct Pilot {
     fc_ready: bool,
     last_tick: Option<Instant>,
     hold: CutHold,
+    axes: [f64; 4],
     cut: bool,
     angle_curve: bool,
 }
@@ -311,9 +312,7 @@ impl Pilot {
             }
         }
         if self.enabled {
-            let input = apply_deadzone(gas, deadzone.max(0.10));
-            let rate = if input > 0. { 0.20 } else { 0.35 };
-            self.level = (self.level + input * rate * dt).clamp(0., 1.);
+            self.level = progressive_level(self.level, throttle_input(gas, deadzone), dt);
         }
         2. * self.level - 1.
     }
@@ -333,8 +332,9 @@ pub fn request_throttle_profile(shared: &Shared, angle_curve: bool) -> bool {
             || s.dry
             || s.stage != Stage::Live
             || !s.crsf_gas.ready
-            || s.fc_armed() != Some(true)
-            || (angle_curve && s.fc_mode.as_deref() != Some("STAB"))
+            || !s
+                .betaflight_mode()
+                .is_some_and(|mode| mode.can_start(angle_curve))
         {
             return false;
         }
@@ -395,6 +395,7 @@ fn build_channels(
     };
     let pad = sample.reading;
     pilot.slot = Some(pad.slot);
+    pilot.axes = [pad.lx, pad.ly, pad.rx, pad.ry];
     if pilot.hold.update(sample.cut_buttons, sample.at) {
         *pilot = Pilot {
             cut: true,
@@ -422,17 +423,16 @@ fn build_channels(
     if !pilot.enabled {
         return ch;
     }
-    let g = if sport { 1.0 } else { gain };
-    let shape = |v| lateral_response(v, deadzone, g, expo, pilot.angle_curve);
-    // Modo e inversiones se aplican por función antes del empaquetado AETR.
-    let pitch = if control_mode == 1 { pad.ly } else { pad.ry };
-    let orient = |x: f64, i: usize| if invert[i] { -x } else { x };
-    let axes = [
-        orient(shape(pad.rx), 3),
-        orient(shape(pitch), 2),
-        gas,
-        orient(lateral_response(pad.lx, deadzone, g, expo, false), 1),
-    ];
+    let mut axes = pilot_axes(
+        pilot.axes,
+        control_mode,
+        invert,
+        deadzone,
+        if sport { 1. } else { gain },
+        expo,
+        pilot.angle_curve,
+    );
+    axes[2] = gas;
     for (i, a) in axes.iter().enumerate() {
         ch[i] = crsf::axis_to_channel(*a);
     }
@@ -464,6 +464,37 @@ fn ready_to_arm(p: &crate::sticks::GamepadReading, mode_one: bool, inverted: boo
             .into_iter()
             .all(|v| v.abs() <= 0.10)
         && p.buttons == 0
+}
+
+/// Shared by the ELRS transmitter and the Meteor practice profile.
+/// The throttle component is raw: the cut latch must run before the deadzone.
+pub(crate) fn pilot_axes(
+    [lx, ly, rx, ry]: [f64; 4],
+    mode: u8,
+    invert: [bool; 4],
+    deadzone: f64,
+    gain: f64,
+    expo: f64,
+    angle_curve: bool,
+) -> [f64; 4] {
+    let (pitch, gas) = if mode == 1 { (ly, ry) } else { (ry, ly) };
+    let shape = |v| lateral_response(v, deadzone, gain, expo, angle_curve);
+    let orient = |x: f64, i: usize| if invert[i] { -x } else { x };
+    [
+        orient(shape(rx), 3),
+        orient(shape(pitch), 2),
+        orient(gas, 0),
+        orient(lateral_response(lx, deadzone, gain, expo, false), 1),
+    ]
+}
+
+pub(crate) fn throttle_input(gas: f64, deadzone: f64) -> f64 {
+    apply_deadzone(gas, deadzone.max(0.10))
+}
+
+pub(crate) fn progressive_level(level: f64, input: f64, dt: f64) -> f64 {
+    let rate = if input > 0. { 0.20 } else { 0.35 };
+    (level + input * rate * dt).clamp(0., 1.)
 }
 
 /// Use the same response for the disarmed preview and the actual AETR encoder.
@@ -724,7 +755,12 @@ impl ArmFeedback {
             self.disarmed_at = None;
             return None;
         }
-        if telemetry.fc_armed(since)? {
+        let Some(armed) = telemetry.fc_armed(since) else {
+            // Unrecognised reports cannot bridge two disarm observations.
+            self.disarmed_at = None;
+            return None;
+        };
+        if armed {
             self.armed = true;
             self.disarmed_at = None;
             return None;
@@ -752,7 +788,7 @@ impl ArmFeedback {
             && !telemetry.failsafe(now)
             && telemetry.flight_mode.as_ref().is_some_and(|(at, mode)| {
                 now.saturating_duration_since(*at) <= LINK_LOST
-                    && matches!(mode.as_str(), "STAB" | "ACRO" | "HOR" | "AIR")
+                    && crsf::FcMode::parse(mode).can_start(false)
             })
     }
 }
@@ -777,9 +813,7 @@ impl DisarmCheck {
         if let (Some(since), Some((at, mode))) = (self.sent_low, &telemetry.flight_mode) {
             if *at > since
                 && now.saturating_duration_since(*at) <= LINK_LOST
-                && mode.len() > 1
-                && mode.ends_with('*')
-                && !telemetry.failsafe(now)
+                && crsf::FcMode::parse(mode).armed() == Some(false)
             {
                 self.sent_low = None;
                 return true;
@@ -815,6 +849,7 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
     let mut feedback = ArmFeedback::default();
     let mut disarm = DisarmCheck::default();
     let mut next_send = Instant::now();
+    let mut next_trace = t0;
 
     // Consecutive write stalls tolerated before the link counts as lost (~0.5 s).
 
@@ -844,6 +879,8 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
                         } else if pkt.ftype == crsf::TYPE_FLIGHT_MODE {
                             // Betaflight's own arm state: ARM high alone proves nothing.
                             let Some(mode) = crsf::decode_flight_mode(&pkt.payload) else {
+                                telemetry.flight_mode = None;
+                                feedback.disarmed_at = None;
                                 continue;
                             };
                             telemetry.flight_mode = Some((now, mode));
@@ -967,7 +1004,7 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
                 && !telemetry
                     .flight_mode
                     .as_ref()
-                    .is_some_and(|(_, mode)| mode == "STAB")
+                    .is_some_and(|(_, mode)| crsf::FcMode::parse(mode).can_start(true))
             {
                 pilot.enable_at = None;
             }
@@ -977,15 +1014,25 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
                 shared,
                 arm_channel,
                 land_hold,
-                confirmed && disarm.sent_low.is_none(),
+                confirmed && !disarm.high && disarm.sent_low.is_none() && telemetry.can_arm(now),
                 &mut pilot,
             );
             // Write the stop packet before logging, rumble, or UI state changes.
             let payload = crsf::encode_channels(&ch);
             let frame = crsf::frame(crsf::TYPE_CHANNELS, &payload);
             let written = port.write_all(&frame);
+            let sent_at = Instant::now();
             if written.is_ok() {
-                disarm.written(pilot.slot.is_some(), Instant::now());
+                disarm.written(pilot.slot.is_some(), sent_at);
+            } else if !was_armed && pilot.slot.is_some() {
+                // An initial write can fail after a partial transfer. Do not retry
+                // ARM high automatically. Wait for a successful low and FC report.
+                disarm.high = true;
+                pilot = Pilot::default();
+                crate::sync::lock(&shared.controls).dry = true;
+                let mut snapshot = crate::sync::lock(&shared.snapshot);
+                snapshot.dry = true;
+                snapshot.crsf_gas.awaiting_disarm = true;
             }
             if enabled_before != pilot.enabled {
                 log.info(if pilot.enabled {
@@ -996,10 +1043,10 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
             }
             match (was_armed, pilot.slot.is_some()) {
                 (false, true) => {
-                    log.info("[crsf] armed aux=high gas=min");
+                    log.info("[crsf] arm_requested aux=high gas=min");
                     crate::sync::lock(&shared.snapshot).takeoff_refusal.clear();
                     feedback = ArmFeedback {
-                        since: Some(now),
+                        since: Some(sent_at),
                         ..Default::default()
                     };
                 }
@@ -1019,6 +1066,8 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
                     let pad = shared.gamepad.read_full();
                     let reason = if !confirmed {
                         "no_telemetry"
+                    } else if !telemetry.can_arm(now) {
+                        "mode_not_ready"
                     } else if land_hold {
                         "land_hold"
                     } else if pad.is_none() {
@@ -1044,6 +1093,19 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
                 s.dry = pilot.slot.is_none();
                 s.crsf_gas = pilot.status();
                 s.crsf_gas.awaiting_disarm = disarm.sent_low.is_some();
+                drop(s);
+                // A limited sample of successfully written commands, independent of HDMI.
+                // No coordinates, raw mode strings or device identifiers.
+                if pilot.slot.is_some() && now >= next_trace {
+                    next_trace = now + Duration::from_millis(250);
+                    let age_ms = telemetry.last_aircraft().map_or(-1, |at| {
+                        now.saturating_duration_since(at).as_millis() as i64
+                    });
+                    let lq = fresh_stats.map_or(-1, |st| i32::from(st.uplink_lq));
+                    let [lx, ly, rx, ry] = pilot.axes;
+                    log.info(&format!("[crsf] sample t_ms={} pad={lx:.3},{ly:.3},{rx:.3},{ry:.3} aetr={},{},{},{} lq={lq} telemetry_ms={age_ms} ready={}",
+                        now.saturating_duration_since(t0).as_millis(), ch[0],ch[1],ch[2],ch[3], pilot.fc_ready));
+                }
             } else if written.as_ref().is_err_and(|e| {
                 matches!(
                     e.kind(),
@@ -1247,8 +1309,15 @@ impl TelemetryAge {
     fn fc_armed(&self, since: Instant) -> Option<bool> {
         self.flight_mode
             .as_ref()
-            .filter(|(t, _)| *t >= since)
-            .map(|(_, m)| !m.ends_with('*'))
+            .filter(|(t, _)| *t > since)
+            .and_then(|(_, m)| crsf::FcMode::parse(m).armed())
+    }
+
+    fn can_arm(&self, now: Instant) -> bool {
+        self.flight_mode.as_ref().is_some_and(|(at, raw)| {
+            now.saturating_duration_since(*at) <= MODE_INTERVAL
+                && crsf::FcMode::parse(raw).can_arm()
+        })
     }
 
     fn expire(&self, s: &mut Snapshot, now: Instant) {
@@ -1261,7 +1330,7 @@ impl TelemetryAge {
         let mode = self
             .flight_mode
             .as_ref()
-            .filter(|(t, _)| now.duration_since(*t) <= LINK_GONE)
+            .filter(|(t, _)| now.duration_since(*t) <= MODE_INTERVAL)
             .map(|(_, m)| m.as_str());
         if s.fc_mode.as_deref() != mode {
             s.fc_mode = mode.map(str::to_owned);
@@ -1385,16 +1454,25 @@ fn publish_crsf(
 }
 
 /// Status piece for Betaflight's flight-mode text (pieces join with " · ").
-fn fc_mode_text(mode: &str) -> &'static str {
-    match mode.strip_suffix('*') {
-        _ if mode.starts_with("!FS!") => "Betaflight en FAILSAFE",
-        Some("WAIT") => "Betaflight desarmado · esperando GPS",
-        Some(_) => "Betaflight desarmado",
-        None => match mode {
-            "STAB" => "Betaflight ARMADO · Angle",
+fn fc_mode_text(raw: &str) -> &'static str {
+    use crsf::FcArm::*;
+    let mode = crsf::FcMode::parse(raw);
+    match mode.arm {
+        Failsafe => "Betaflight en FAILSAFE",
+        Unknown => "Betaflight · modo sin confirmar",
+        Inhibited => "Betaflight desarmado · armado bloqueado",
+        RescueUnavailable => "Betaflight desarmado · rescate GPS no disponible",
+        Ready if mode.name == "WAIT" => "Betaflight desarmado · esperando GPS",
+        Ready if !mode.can_arm() => "Betaflight desarmado · revisa el modo",
+        Ready => "Betaflight desarmado",
+        Armed => match mode.name {
+            "STAB" | "ANGL" => "Betaflight ARMADO · Angle",
             "HOR" => "Betaflight ARMADO · Horizon",
             "RTH" => "Betaflight ARMADO · GPS Rescue",
             "ACRO" | "AIR" => "Betaflight ARMADO · Acro",
+            "POSH" => "Betaflight ARMADO · posición seleccionada",
+            "PHFL" => "Betaflight ARMADO · fallo de posición",
+            "ALTH" => "Betaflight ARMADO · altura seleccionada",
             _ => "Betaflight ARMADO",
         },
     }
@@ -1613,7 +1691,9 @@ mod tests {
     fn angle_unlock_is_refused_outside_confirmed_stab() {
         let s = session();
         s.set_dry(false);
-        for mode in ["ACRO", "AIR", "HOR", "STAB*", "!FS!", "STAB"] {
+        for mode in [
+            "ACRO", "AIR", "HOR", "STAB*", "!FS!", "STAB", "ANGL", "ANGL!", "UNKNOWN",
+        ] {
             {
                 let mut snap = s.shared.snapshot.lock().unwrap();
                 snap.method = "crsf".into();
@@ -1622,9 +1702,12 @@ mod tests {
                 snap.crsf_gas.ready = true;
                 snap.fc_mode = Some(mode.into());
             }
-            assert_eq!(request_throttle_profile(&s.shared, true), mode == "STAB");
+            assert_eq!(
+                request_throttle_profile(&s.shared, true),
+                matches!(mode, "STAB" | "ANGL")
+            );
         }
-        assert_eq!(s.shared.controls.lock().unwrap().pending.len(), 1);
+        assert_eq!(s.shared.controls.lock().unwrap().pending.len(), 2);
     }
 
     #[test]
@@ -2021,6 +2104,64 @@ mod tests {
         assert!(slow.ends_with(TELEMETRY_SLOW), "{slow}");
         let gone = status(&ages, t + Duration::from_secs(5));
         assert!(gone.ends_with(TELEMETRY_NONE), "{gone}");
+    }
+
+    #[test]
+    fn betaflight_mode_matrix_does_not_infer_state_from_unknown_text() {
+        let start = Instant::now();
+        let now = start + Duration::from_secs(1);
+        for (raw, armed, arm_allowed, start_allowed) in [
+            ("STAB", Some(true), false, true),
+            ("STAB*", Some(false), true, false),
+            ("ANGL", Some(true), false, true),
+            ("ANGL*", Some(false), true, false),
+            ("ANGL!", Some(false), false, false),
+            ("ANGL?", Some(false), false, false),
+            ("PHFL", Some(true), false, false),
+            ("POSH", Some(true), false, false),
+            ("ALTH", Some(true), false, false),
+            ("ACRO", Some(true), false, true),
+            ("HOR", Some(true), false, true),
+            ("AIR", Some(true), false, true),
+            ("!FS!", None, false, false),
+            ("!FS!*", None, false, false),
+            ("UNKNOWN", None, false, false),
+            ("UNKNOWN*", None, false, false),
+            ("STAB**", None, false, false),
+            ("WAIT", None, false, false),
+            ("ANGL!*", None, false, false),
+            ("", None, false, false),
+        ] {
+            let telemetry = TelemetryAge {
+                flight_mode: Some((now, raw.into())),
+                ..Default::default()
+            };
+            let mut feedback = ArmFeedback {
+                since: Some(start),
+                ..Default::default()
+            };
+            let mut check = DisarmCheck {
+                sent_low: Some(start),
+                high: false,
+            };
+            assert_eq!(telemetry.fc_armed(start), armed, "{raw}");
+            assert_eq!(telemetry.fc_armed(now), None, "{raw}");
+            assert_eq!(telemetry.can_arm(now), arm_allowed, "{raw}");
+            assert!(!telemetry.can_arm(now + Duration::from_secs(2)));
+            assert_eq!(feedback.observe(&telemetry, now), None);
+            assert_eq!(feedback.ready(&telemetry, now), start_allowed, "{raw}");
+            assert_eq!(
+                check.observe(&telemetry, now),
+                armed == Some(false),
+                "{raw}"
+            );
+            let mut snap = Snapshot::default();
+            telemetry.expire(&mut snap, now);
+            assert_eq!(snap.fc_armed(), armed, "{raw}");
+            telemetry.expire(&mut snap, now + Duration::from_secs(2));
+            assert_eq!(snap.fc_armed(), None);
+            assert!(!snap.fc_ready_to_arm());
+        }
     }
 
     #[test]

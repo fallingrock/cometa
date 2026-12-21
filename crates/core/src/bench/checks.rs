@@ -172,10 +172,11 @@ impl Reading {
             });
             if moved || self.rc_prev.is_none() {
                 self.rc_unchanged_s = 0.0;
+                // Accumulate small movements against the last meaningful sample.
+                self.rc_prev = Some(cur);
             } else {
                 self.rc_unchanged_s += dt_s.max(0.0);
             }
-            self.rc_prev = Some(cur);
         } else {
             self.rc_unchanged_s = 0.0;
             self.rc_prev = None;
@@ -867,7 +868,8 @@ fn b14(r: &Reading) -> Check {
             "Revisa el receptor y el mapeo de canales en el Configurator.",
         );
     }
-    let valor = format!("R {} · P {} · T {} · Y {}", rc[0], rc[1], rc[2], rc[3]);
+    // MSP_RC has already been remapped to R/P/Y/T, unlike CRSF AETR.
+    let valor = format!("R {} · P {} · T {} · Y {}", rc[0], rc[1], rc[3], rc[2]);
     let out_of_range = rc[..4].iter().any(|&v| !(885..=2115).contains(&v));
     if out_of_range {
         return check(
@@ -885,7 +887,7 @@ fn b14(r: &Reading) -> Check {
             t,
             Estado::Warn,
             valor,
-            "Canales congelados durante 5 s sin RXLOSS.",
+            "Sin variación apreciable en 5 s. Puede ser normal en reposo.",
             "Mueve los sticks de la emisora o revisa el enlace del receptor.",
         );
     }
@@ -1470,6 +1472,36 @@ mod tests {
         r.age_flags(10.0);
         assert_eq!(flag_verdict("CALIB", &r).0, Estado::Fail);
         assert_eq!(b11(&r).estado, Estado::Fail);
+    }
+
+    #[test]
+    fn msp_rc_uses_internal_axis_order_and_accumulates_slow_movement() {
+        let mut r = reading(&Scenario::usb_only());
+        r.status.as_mut().unwrap().arming_flags &= !(1 << 2);
+        for (values, expected) in [
+            (
+                [1500, 1500, 1500, 1000],
+                "R 1500 · P 1500 · T 1000 · Y 1500",
+            ),
+            (
+                [1510, 1470, 1640, 1030],
+                "R 1510 · P 1470 · T 1030 · Y 1640",
+            ),
+            (
+                [1320, 1840, 1020, 1990],
+                "R 1320 · P 1840 · T 1990 · Y 1020",
+            ),
+        ] {
+            for (dt, state) in [(0.1, Estado::Pass), (5.5, Estado::Warn)] {
+                r.push_rc(values.to_vec(), dt);
+                assert_eq!(b14(&r).valor, expected);
+                assert_eq!(b14(&r).estado, state);
+            }
+        }
+        for i in 0..=6 {
+            r.push_rc(vec![1500 + i, 1500, 1500, 1000], 1.0);
+            assert_eq!(b14(&r).estado, Estado::Pass);
+        }
     }
 
     #[test]

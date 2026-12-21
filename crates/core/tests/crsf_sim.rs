@@ -432,7 +432,13 @@ fn betaflight_refusing_to_arm_is_reported_instead_of_trusting_arm_high() {
         while Instant::now() < deadline && !done() {
             let _ = module_side.write_all(&crsf::frame(crsf::TYPE_ATTITUDE, &[0u8; 6]));
             let _ = module_side.write_all(&crsf::frame(crsf::TYPE_LINK_STATS, &stats));
-            let _ = module_side.write_all(&crsf::frame(crsf::TYPE_FLIGHT_MODE, fc_mode));
+            // The FC can only acknowledge ARM after it has seen a high AUX.
+            let report = if arm && last.get()[4] != high && fc_mode == b"STAB\0" {
+                b"STAB*\0".as_slice()
+            } else {
+                fc_mode
+            };
+            let _ = module_side.write_all(&crsf::frame(crsf::TYPE_FLIGHT_MODE, report));
             if let Ok(n) = module_side.read(&mut buf) {
                 for pkt in parser.push(&buf[..n]) {
                     if pkt.ftype == crsf::TYPE_CHANNELS {

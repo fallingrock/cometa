@@ -315,10 +315,17 @@ impl PreflightHold {
 }
 
 impl Snapshot {
-    /// Betaflight's own arm state over ELRS: its flight-mode text ends in '*'
-    /// while disarmed. None when the FC sends no flight-mode frame.
+    pub fn betaflight_mode(&self) -> Option<crate::crsf::FcMode<'_>> {
+        self.fc_mode.as_deref().map(crate::crsf::FcMode::parse)
+    }
+
+    /// Missing, unrecognised and failsafe reports cannot acknowledge either state.
     pub fn fc_armed(&self) -> Option<bool> {
-        self.fc_mode.as_deref().map(|m| !m.ends_with('*'))
+        self.betaflight_mode()?.armed()
+    }
+
+    pub fn fc_ready_to_arm(&self) -> bool {
+        self.betaflight_mode().is_some_and(|mode| mode.can_arm())
     }
 
     /// Only Neo reports battery freshness separately from the control link.

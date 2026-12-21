@@ -2147,6 +2147,7 @@ fn settings_practice(app: &mut CometaApp, ui: &mut Ui) {
         }
         let desc = match profile {
             SimProfile::Assisted => "Vuelo estabilizado por GPS con cardán nivelado.",
+            SimProfile::MeteorElrs => "Empieza en tierra. Pulsa Iniciar subida y sube el gas poco a poco. Al centrar mantienes el gas. Sin retención de posición.",
             SimProfile::WhoopAngle => {
                 "Gas asistido (centro = estacionario ~35 %), límite 60°. Solo en simulador."
             }
@@ -2160,6 +2161,20 @@ fn settings_practice(app: &mut CometaApp, ui: &mut Ui) {
                 .color(MUT),
         );
 
+        if profile == SimProfile::MeteorElrs {
+            let sim = &mut app.demo.as_mut().expect("demo checked above").sim;
+            if let Some(on) = widgets::switch(
+                ui,
+                "Viento simulado",
+                "Desactívalo para practicar en aire quieto.",
+                sim.meteor_wind,
+            ) {
+                sim.meteor_wind = on;
+            }
+            if let Some(on) = widgets::switch(ui, "ANGLE progresivo", "Más respuesta al final del recorrido. Solo esta conexión. Sin cambios en gas ni giro.", sim.meteor_angle_curve) {
+                sim.meteor_angle_curve = on;
+            }
+        }
         ui.add_space(SPACE_2);
         ui.label(
             egui::RichText::new(crate::i18n::t("Calidad GPU"))

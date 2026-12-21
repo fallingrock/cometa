@@ -2065,12 +2065,14 @@ impl CometaApp {
                 ICE,
             );
         } else {
-            let wrong_mode =
-                self.crsf_angle_curve && self.snapshot.fc_mode.as_deref() != Some("STAB");
-            let hint = if wrong_mode && gas.confirmed {
-                "Requiere ANGLE"
-            } else if !gas.confirmed {
+            let valid_mode = self
+                .snapshot
+                .betaflight_mode()
+                .is_some_and(|mode| mode.can_start(self.crsf_angle_curve));
+            let hint = if !gas.confirmed || self.snapshot.fc_armed() != Some(true) {
                 "Sin confirmar"
+            } else if !valid_mode {
+                "Requiere ANGLE"
             } else if !gas.ready {
                 "Centra las palancas"
             } else {
@@ -2084,7 +2086,7 @@ impl CometaApp {
                 Kind::Primary,
                 FONT_BODY,
                 0.,
-                !wrong_mode && gas.ready && self.snapshot.stage == Stage::Live,
+                valid_mode && gas.confirmed && gas.ready && self.snapshot.stage == Stage::Live,
             )
             .clicked()
             {
@@ -2447,8 +2449,10 @@ impl CometaApp {
             ui.add_space(SPACE_1);
         }
         let enable = self.snapshot.dry;
-        let ready =
-            !pending && self.snapshot.stage == Stage::Live && self.snapshot.link_health.is_some();
+        let ready = !pending
+            && self.snapshot.stage == Stage::Live
+            && self.snapshot.link_health.is_some()
+            && self.snapshot.fc_ready_to_arm();
         let label = if pending {
             "Sin confirmar"
         } else if enable {
@@ -2870,7 +2874,10 @@ impl CometaApp {
             || std::mem::take(&mut self.pad_hold_frame);
         self.sticks_hold = modal || (self.sticks_hold && !idle);
         let s = &self.settings;
+        let manual = d.sim.profile() == cometa_core::demo_sim::SimProfile::MeteorElrs;
+        // A retained manual throttle must not keep flying behind a dialog.
         let frozen = self.demo_paused
+            || (manual && (modal || self.sticks_hold || self.dry || d.snapshot.dry))
             || d.video.is_some()
             || (self.menu_open && self.menu_tab == Tab::Replay && self.reviewing_lesson());
         let input = if self.bench.is_some() || self.sticks_hold || self.dry || d.snapshot.dry {
@@ -2887,16 +2894,28 @@ impl CometaApp {
                 s.invert_pitch,
                 s.invert_roll,
             ];
-            cometa_core::demo_sim::sim_input_for_profile(
-                d.sim.profile(),
-                raw,
-                gimbal,
-                s.deadzone,
-                s.mode,
-                invert,
-                s.expo,
-                gain,
-            )
+            if manual {
+                cometa_core::demo_sim::meteor_input(
+                    raw,
+                    s.deadzone,
+                    s.mode,
+                    invert,
+                    s.expo,
+                    gain,
+                    d.sim.meteor_angle_curve,
+                )
+            } else {
+                cometa_core::demo_sim::sim_input_for_profile(
+                    d.sim.profile(),
+                    raw,
+                    gimbal,
+                    s.deadzone,
+                    s.mode,
+                    invert,
+                    s.expo,
+                    gain,
+                )
+            }
         };
         let cfg = DemoState::sim_config(s);
         // Pausada o con un clip delante, la simulación no avanza: cada
@@ -3382,14 +3401,14 @@ impl CometaApp {
                 None => "alt_ref=none".into(),
             },
             match &self.capture {
-                Some(src) => format!(
-                    "capture=external phase={} frames={} errors={} mode={} low_space={}",
-                    src.phase().code(),
-                    src.frames(),
-                    src.errors(),
-                    src.negotiated(),
-                    crate::capture::low_space_warning()
-                ),
+                Some(src) => {
+                    let (gaps, last_gap_ms, _) = src.gap_stats();
+                    format!(
+                        "capture=external phase={} frames={} errors={} gaps={gaps} last_gap_ms={last_gap_ms} mode={} low_space={}",
+                        src.phase().code(), src.frames(), src.errors(), src.negotiated(),
+                        crate::capture::low_space_warning()
+                    )
+                }
                 None => "capture=off".into(),
             },
             crate::weather::diagnostic_line(self, chrono::Utc::now().timestamp()),
@@ -3582,7 +3601,7 @@ impl CometaApp {
                     && (!enable
                         || self.snapshot.stage == Stage::Live
                             && !self.snapshot.crsf_gas.awaiting_disarm
-                            && self.snapshot.fc_armed() != Some(true)
+                            && self.snapshot.fc_ready_to_arm()
                             && self.snapshot.link_health.is_some())
                 {
                     if enable {
@@ -4782,9 +4801,13 @@ impl CometaApp {
         if self.pip.file() == Some(pip::Source::Neo) {
             return true;
         }
-        self.capture_worker
+        self.capture
             .as_ref()
-            .is_none_or(|w| w.capture_frame_current(at))
+            .is_none_or(|src| src.phase() == cometa_core::drivers::capture::CapturePhase::Live)
+            && self
+                .capture_worker
+                .as_ref()
+                .is_none_or(|w| w.capture_frame_current(at))
     }
 
     /// Una textura congelada puede seguir visible. No debe convertirse en una
@@ -4971,6 +4994,8 @@ impl CometaApp {
                 sim.hover_at_home();
             }
             sim.set_profile(prev_profile);
+            sim.meteor_wind = demo.sim.meteor_wind;
+            sim.meteor_angle_curve = demo.sim.meteor_angle_curve;
             sim.set_whoop_cam_tilt(prev_tilt);
             sim.set_whoop_fov(prev_fov);
             sim.write(&mut snap, &cfg);
@@ -5011,7 +5036,14 @@ impl CometaApp {
     pub fn set_demo_profile(&mut self, profile: cometa_core::demo_sim::SimProfile) {
         self.stop_lesson(LessonEnd::Stopped);
         let Some(demo) = &mut self.demo else { return };
+        if demo.sim.profile() == profile {
+            return;
+        }
         demo.sim.set_profile(profile);
+        if profile == cometa_core::demo_sim::SimProfile::MeteorElrs {
+            self.restart_demo(true);
+            return;
+        }
         *lock(&demo.pose) = demo.sim.pose();
     }
 
@@ -6064,7 +6096,13 @@ impl CometaApp {
             let resp = widgets::touch(
                 ui,
                 Vec2::new(w, plan.h_take),
-                if no_gps_out {
+                if self
+                    .demo
+                    .as_ref()
+                    .is_some_and(|d| d.sim.meteor_throttle().is_some())
+                {
+                    "Iniciar subida"
+                } else if no_gps_out {
                     "DESPEGAR\nSIN GPS"
                 } else {
                     "DESPEGAR"
@@ -11425,6 +11463,13 @@ pub(crate) mod interaction {
         s.crsf_gas.confirmed = true;
         assert_eq!(s.crsf_gas.percent, 0);
         assert_eq!(crate::hud::elrs_control_label(s), "ARMADO");
+        s.fc_mode = Some("ANGL!".into());
+        assert_eq!(crate::hud::elrs_control_label(s), "Sin confirmar");
+        assert!(!s.fc_ready_to_arm());
+        s.fc_mode = Some("ANGL*".into());
+        assert!(s.fc_ready_to_arm());
+        s.fc_mode = Some("ANGL".into());
+        assert_eq!(crate::hud::elrs_control_label(s), "ARMADO");
         s.crsf_gas.holding_cut = true;
         assert_eq!(crate::hud::elrs_control_label(s), "Cortando…");
         s.dry = true;
@@ -11465,6 +11510,12 @@ pub(crate) mod interaction {
             app.snapshot.stage = Stage::Live;
             app.snapshot.dry = false;
             app.snapshot.crsf_gas.confirmed = true;
+            let missing_mode = paint_left_rail(&mut app, &ctx, size);
+            assert!(missing_mode
+                .iter()
+                .any(|(label, _)| label == "Sin confirmar"));
+            assert!(!missing_mode.iter().any(|(label, _)| label == "ARMADO"));
+            app.snapshot.fc_mode = Some("ANGL".into());
             let mut disarm = None;
             for video in [true, false] {
                 app.video_live = video;
@@ -12122,6 +12173,18 @@ pub(crate) mod interaction {
         assert!((pose.cam_tilt_deg - 30.0).abs() < 1e-6);
         assert!((pose.fov_h_deg - 120.0).abs() < 1e-6);
 
+        app.set_demo_profile(cometa_core::demo_sim::SimProfile::MeteorElrs);
+        let sim = &mut app.demo.as_mut().unwrap().sim;
+        assert!(!sim.airborne());
+        assert_eq!(sim.meteor_throttle(), Some(0));
+        assert!(!sim.meteor_wind);
+        sim.meteor_angle_curve = true;
+        sim.meteor_wind = true;
+        app.restart_demo(true);
+        assert!(app.sim_command(SimCommand::Takeoff));
+        let sim = &app.demo.as_ref().unwrap().sim;
+        assert!(sim.meteor_wind && sim.meteor_angle_curve);
+        assert_eq!(sim.meteor_throttle(), Some(0));
         // Ningún ajuste tocado en Práctica se guarda a disco.
         assert_eq!(
             std::fs::read_to_string(&app.settings_path).ok(),

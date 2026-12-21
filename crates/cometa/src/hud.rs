@@ -149,7 +149,7 @@ pub(crate) fn elrs_control_label(s: &Snapshot) -> &'static str {
         "Desarmando…"
     } else if s.dry && s.fc_armed() == Some(false) {
         "Desarmado"
-    } else if !s.dry && s.crsf_gas.confirmed {
+    } else if !s.dry && s.crsf_gas.confirmed && s.fc_armed() == Some(true) {
         "ARMADO"
     } else {
         "Sin confirmar"

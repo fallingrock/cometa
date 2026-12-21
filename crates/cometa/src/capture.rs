@@ -37,6 +37,15 @@ pub fn status_detail(src: &CaptureSource, video_live: bool, fps: f32) -> (String
     } else if !err.is_empty() && matches!(phase, CapturePhase::Lost | CapturePhase::NeedsChoice) {
         parts.push(format!("· {}", crate::i18n::text(&err)));
     }
+    let (count, last_ms, age) = src.gap_stats();
+    if count > 0 {
+        parts.push(format!("· {} {count} · {last_ms} ms", t("Cortes HDMI")));
+    }
+    if phase.needs_attention() {
+        if let Some(age) = age {
+            parts.push(format!("· {:.1} s", age.as_secs_f32()));
+        }
+    }
     (parts.join(" "), phase == CapturePhase::Live && video_live)
 }
 
@@ -70,6 +79,13 @@ pub fn paint_overlay(app: &CometaApp, ui: &Ui, rect: Rect) {
         }
     } else {
         phase_title(phase)
+    };
+    let title = if phase.needs_attention() {
+        let (_, _, age) = src.gap_stats();
+        let elapsed = age.map_or_else(String::new, |dt| format!(" · {:.1} s", dt.as_secs_f32()));
+        format!("HDMI · {title}{elapsed}")
+    } else {
+        title
     };
     let title: String = title.chars().take(72).collect();
     let painter = ui.painter_at(rect);

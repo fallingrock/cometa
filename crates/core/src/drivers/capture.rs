@@ -143,6 +143,10 @@ struct PhaseState {
     phase: CapturePhase,
     since: std::time::Instant,
     last_frame: Option<std::time::Instant>,
+    // Survives reopening the same capture. Count intervals between actual frames.
+    previous_frame: Option<std::time::Instant>,
+    gaps: u64,
+    last_gap_ms: u64,
 }
 
 impl Default for PhaseState {
@@ -151,6 +155,9 @@ impl Default for PhaseState {
             phase: CapturePhase::Closed,
             since: std::time::Instant::now(),
             last_frame: None,
+            previous_frame: None,
+            gaps: 0,
+            last_gap_ms: 0,
         }
     }
 }
@@ -159,9 +166,32 @@ impl PhaseState {
     fn new(phase: CapturePhase) -> Self {
         Self {
             phase,
-            since: std::time::Instant::now(),
-            last_frame: None,
+            ..Self::default()
         }
+    }
+
+    #[cfg(any(test, feature = "ffmpeg"))]
+    fn received(&mut self, at: std::time::Instant) {
+        if let Some(previous) = self.previous_frame {
+            if at < previous {
+                return;
+            }
+            let gap = at.duration_since(previous);
+            if gap >= GAP_AFTER {
+                self.gaps = self.gaps.saturating_add(1);
+                self.last_gap_ms = gap.as_millis() as u64;
+                crate::logbuf::info(
+                    "capture",
+                    &format!(
+                        "recovered gap_ms={} total_gaps={}",
+                        self.last_gap_ms, self.gaps
+                    ),
+                );
+            }
+        }
+        self.previous_frame = Some(at);
+        self.last_frame = Some(at);
+        self.set(CapturePhase::Live);
     }
 
     #[cfg_attr(not(feature = "ffmpeg"), allow(dead_code))]
@@ -379,6 +409,16 @@ impl CaptureSource {
         crate::sync::lock(&self.phase).effective(now)
     }
 
+    /// Recovered HDMI gaps, duration of the last gap, age of the last picture.
+    pub fn gap_stats(&self) -> (u64, u64, Option<std::time::Duration>) {
+        let state = *crate::sync::lock(&self.phase);
+        (
+            state.gaps,
+            state.last_gap_ms,
+            state.previous_frame.map(|t| t.elapsed()),
+        )
+    }
+
     /// When the current effective phase started. Used only for diagnostics/UI.
     pub fn phase_since(&self) -> Option<std::time::Instant> {
         let now = std::time::Instant::now();
@@ -388,7 +428,7 @@ impl CaptureSource {
         }
         match state.effective(now) {
             CapturePhase::Gap => state.last_frame.map(|t| t + GAP_AFTER),
-            CapturePhase::Lost => state.last_frame.map(|t| t + LOST_AFTER),
+            CapturePhase::Lost => Some(state.last_frame.map_or(state.since, |t| t + LOST_AFTER)),
             _ => Some(state.since),
         }
     }
@@ -559,10 +599,7 @@ mod engine {
                                 last_frame = received_at;
                                 {
                                     let mut state = crate::sync::lock(&phase);
-                                    state.last_frame = Some(received_at);
-                                    if state.phase != CapturePhase::Live {
-                                        state.set(CapturePhase::Live);
-                                    }
+                                    state.received(received_at);
                                 }
                                 crate::sync::lock(&last_error).clear();
                                 frames.fetch_add(1, Ordering::Relaxed);
@@ -1207,6 +1244,28 @@ mod tests {
         assert!(CapturePhase::Gap.needs_attention());
         assert!(CapturePhase::Lost.needs_attention());
         assert!(CapturePhase::NeedsChoice.needs_attention());
+    }
+
+    #[test]
+    fn capture_counts_real_frame_gaps_once_across_retry_attempts() {
+        use std::time::{Duration, Instant};
+        let now = Instant::now();
+        let mut state = PhaseState::new(CapturePhase::Opening);
+        state.received(now);
+        state.received(now + Duration::from_millis(499));
+        assert_eq!(state.gaps, 0);
+        let mut at = now + Duration::from_millis(499);
+        for (i, ms) in [1464, 2929, 500].into_iter().enumerate() {
+            state.set(CapturePhase::Lost);
+            state.set(CapturePhase::Opening);
+            state.set(CapturePhase::Lost);
+            at += Duration::from_millis(ms);
+            state.received(at);
+            state.received(at);
+            assert_eq!(state.gaps, i as u64 + 1);
+            assert_eq!(state.last_gap_ms, ms);
+            assert_eq!(state.effective(at), CapturePhase::Live);
+        }
     }
 
     #[test]

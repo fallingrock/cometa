@@ -477,7 +477,31 @@ pub(super) fn radio(app: &mut CometaApp, ui: &mut Ui) {
         if pending {
             signal(ui, "Conectando…", ICE);
         } else {
-            signal(ui, &s.status_text, if ready { GRN } else { AMB });
+            let known = s.betaflight_mode();
+            let blocked = s.dry && !s.fc_ready_to_arm();
+            let failed_hold = known.is_some_and(|mode| mode.name == "PHFL");
+            signal(
+                ui,
+                &s.status_text,
+                if ready && !blocked && !failed_hold {
+                    GRN
+                } else {
+                    AMB
+                },
+            );
+            if ready {
+                if known.is_none() {
+                    note(
+                        ui,
+                        "Esperando el modo de Betaflight. Armado bloqueado.",
+                        AMB,
+                    );
+                } else if known.is_some_and(|mode| matches!(mode.name, "STAB" | "ANGL")) {
+                    note(ui, "ANGLE nivela el dron. Altura y posición manuales.", MUT);
+                } else if known.is_some_and(|mode| matches!(mode.name, "POSH" | "ALTH" | "PHFL")) {
+                    note(ui, "Retención de posición sin confirmar.", AMB);
+                }
+            }
         }
         if let Some(ConnectKind::Crsf {
             port,
