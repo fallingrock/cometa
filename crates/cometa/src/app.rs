@@ -4046,7 +4046,7 @@ impl CometaApp {
     /// FAUNA: servicio de detección + almacén de avistamientos (experimental, apagado por defecto).
     fn init_detection(&mut self) {
         let svc = Arc::new(cometa_core::detect::DetectionService::with_frame_slot(
-            self.detect_frame.clone(),
+            self.frame_slot(),
             crate::models::engines(self),
         ));
         // Loading a disabled default here can block the user's first selection
