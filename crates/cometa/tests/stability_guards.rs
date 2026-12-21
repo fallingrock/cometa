@@ -22,6 +22,27 @@ fn root() -> PathBuf {
         .expect("raíz del workspace")
 }
 
+// Cargo's automatic test discovery is disabled to link each suite only once.
+#[test]
+fn every_integration_test_file_is_registered() {
+    for package in ["cometa", "core"] {
+        let dir = root().join("crates").join(package).join("tests");
+        let suite = std::fs::read_to_string(dir.join("main.rs")).unwrap();
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_some_and(|ext| ext == "rs") && path != dir.join("main.rs") {
+                let module = path.file_stem().unwrap().to_str().unwrap();
+                let declaration = format!("mod {module};");
+                assert!(
+                    suite.lines().any(|line| line.trim() == declaration),
+                    "Add `{declaration}` to {}/main.rs",
+                    dir.display()
+                );
+            }
+        }
+    }
+}
+
 /// Todos los `.rs` de `dir`, recursivo y en orden estable.
 fn sources(dir: &Path) -> Vec<(PathBuf, String)> {
     fn walk(dir: &Path, out: &mut Vec<PathBuf>) {

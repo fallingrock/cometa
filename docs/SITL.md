@@ -10,14 +10,14 @@ En Cometa 1.13.4, el primer mensaje de presencia válido de un vehículo fija di
 
 Este filtro no autentica al emisor. Una respuesta clásica sin identificador de transacción puede ser ambigua si se repite la misma operación. Una transferencia aceptada tampoco demuestra que el vehículo haya ejecutado la misión.
 
-Estas pruebas no validan ArduPilot SITL, PX4 ni un autopiloto físico. El banco de CRSF se ejecuta en macOS y Linux. Consulta los [drivers y límites de cada conexión](DRIVERS.md).
+Estas pruebas no validan ArduPilot SITL, PX4 ni un autopiloto físico. El banco de CRSF se ejecuta en macOS, Linux y Windows. Consulta los [drivers y límites de cada conexión](DRIVERS.md).
 
 ## Ejecución local
 
 ```
 cargo test -p cometa-core mavlink
 cargo test -p cometa-core betaflight
-cargo test -p cometa-core --test crsf_sim    # solo macOS/Linux
+cargo test -p cometa-core --test integration crsf_sim::
 ```
 
 Para el banco de failsafes del motor del DJI Neo (sin dron, sin Wi-Fi, sin ventana; no tiene relación con MAVLink):

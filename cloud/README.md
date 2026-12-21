@@ -71,7 +71,7 @@ pnpm exec cf dev --port 8787
 ```bash
 node scripts/smoke.mjs
 COMETA_CLOUD_TEST_BASE=http://127.0.0.1:8787 \
-  cargo test -p cometa-core --test cloud_worker -- --ignored --nocapture
+  cargo test -p cometa-core --test integration cloud_worker:: -- --ignored --nocapture
 ```
 
 - `scripts/smoke.mjs` prueba salud, sesión, flujo de dispositivo, subida simple y multiparte (>20 MiB), manifiesto, `Range`, cabina en vivo, borrado de archivo y de cuenta.

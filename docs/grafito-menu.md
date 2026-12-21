@@ -33,7 +33,7 @@ Las pruebas de interacción usan datos aislados. Comprueban las teclas, la naveg
 
 ```sh
 cargo test --locked -p cometa -- menu:: pad_wizard:: models::
-cargo test --locked -p cometa --test ui_density --test i18n_coverage
+cargo test --locked -p cometa --test integration -- ui_density:: i18n_coverage::
 ```
 
 Quedan pendientes la revisión de cada traducción con ampliación al 200 %, lector de pantalla, interacción táctil y mando físico en Windows y macOS. El ensayo local tampoco certifica conexiones con equipos reales, descargas externas ni consultas a proveedores. Las pruebas no publican vídeo.

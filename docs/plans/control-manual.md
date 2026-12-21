@@ -40,7 +40,7 @@ Desde la raíz del proyecto, con las dependencias de desarrollo instaladas, ejec
 cargo test --locked -p cometa --bin cometa -- app::interaction::controls:: app::alerts::
 cargo test --locked -p cometa --bin cometa -- neo_keyboard_takeoff sighting_feedback sightings_require_fresh
 cargo test --locked -p cometa-core --lib -- drivers::neo::tests:: swudp::tests::
-cargo test --locked -p cometa-core --test e2e_loopback
+cargo test --locked -p cometa-core --test integration e2e_loopback::
 cargo test --locked -p cometa-core --lib -- encounters:: frozen_capture
 cargo test --locked -p cometa --bin cometa -- lessons:: guide_replay:: hiker_uses
 cargo test --locked -p cometa-core --lib -- demo_guide::
@@ -86,9 +86,9 @@ En la revisión `34bef77`, el centro del barrido salía del rectángulo en los 7
 La cifra de cero salidas solo cubre esas 72 combinaciones y ese intervalo de muestreo. En los polígonos, los enlaces entre dos tramos pueden cruzar un entrante. El contorno de práctica no es una geocerca. Se prueban aparte el recorte de franjas, el orden inverso de los vértices, las formas inválidas, los instantes de entrada y salida y la revisión tras interrumpir. Estos ensayos no miden el enlace físico, la cámara ni el firmware de un equipo.
 
 ```sh
-cargo test --locked -p cometa-core --test guide_motion -- --nocapture
+cargo test --locked -p cometa-core --test integration guide_motion:: -- --nocapture
 cargo test --locked -p cometa-core --lib demo_guide::
-cargo test --locked -p cometa --test guide_isolation
+cargo test --locked -p cometa --test integration guide_isolation::
 cargo test --locked -p cometa --bin cometa session_edits
 ```
 

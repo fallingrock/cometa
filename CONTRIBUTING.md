@@ -102,7 +102,9 @@ Sin warnings de clippy: se corrigen, no se silencian con `#[allow]` salvo con un
 Notas:
 
 - No fijes en la documentación un número exacto de tests: cambia con cada versión y con los `cfg`. La [guía de arquitectura](docs/arquitectura.md) recoge los comandos para obtener el recuento en cada plataforma.
-- Algunos tests dependen de la plataforma (`crsf_sim.rs` solo corre en Unix; otros requieren FFmpeg o Windows). Si tu cambio toca código bajo `cfg`, comprueba que compila en las variantes afectadas.
+- Cada paquete enlaza un solo ejecutable de integración. Al añadir `tests/ejemplo.rs`, registra `mod ejemplo;` en su `tests/main.rs`. Para ejecutar solo un módulo, usa `cargo test --locked -p cometa-core --test integration crsf_sim::`. Con `--exact`, incluye el prefijo del módulo.
+- Los perfiles de desarrollo y pruebas conservan archivo y línea en las trazas. Para inspeccionar variables con LLDB, ejecuta `CARGO_PROFILE_DEV_DEBUG=full cargo build -p cometa` o `CARGO_PROFILE_TEST_DEBUG=full cargo test --workspace --no-run`. Esto genera otra variante de compilación.
+- Algunos tests dependen de la plataforma o requieren FFmpeg. Si tu cambio toca código bajo `cfg`, comprueba que compila en las variantes afectadas.
 - El banco de failsafes también corre como test: `cometa --firefight` ejecuta 5 casos (enlace, batería, mando, vídeo, geocerca) contra el motor real del Neo, sin dron ni Wi-Fi, y sale con 0 si todo pasa y con 1 si algo falla.
 
 ## Código y estilo

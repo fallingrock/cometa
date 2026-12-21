@@ -211,7 +211,7 @@ Ejecuta `cargo test --workspace --locked` para comprobar los dos paquetes. El n�
 | `crates/core/tests/e2e_loopback.rs` | Sesión del Neo completa contra un dron simulado por UDP local (4) |
 | `crates/core/tests/real_captures.rs` | Tramas reales capturadas, desde `tests/fixtures` (15) |
 | `crates/core/tests/video_reassembly.rs` | Reensamblado de vídeo (11) |
-| `crates/core/tests/crsf_sim.rs` | Módulo CRSF simulado sobre un `socketpair` (8); solo `cfg(unix)`, no corre en el CI de Windows |
+| `crates/core/tests/crsf_sim.rs` | Módulo CRSF simulado con un par de sockets en Unix y TCP local en Windows |
 | `crates/core/tests/forest_almoster.rs` | Análisis forestal de extremo a extremo (1) |
 | `crates/cometa/tests/cli_e2e.rs` | CLI, acceso al perfil, cierre del proceso de prueba y exclusión de la clave Wi-Fi del registro. La contención del bloqueo se prueba con dos procesos en Unix y con un mutex de prueba en Windows. |
 | `crates/cometa/tests/design_tokens.rs`, `ui_density.rs` | Tokens de diseño y densidad de la UI (5 y 2) |

@@ -45,6 +45,9 @@ windows-sys = { version = "0.101", features = [
 ] }
 cometa-core = { path = "crates/core", features = ["firefight"] }
 
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

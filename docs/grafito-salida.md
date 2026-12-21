@@ -104,9 +104,9 @@ Para repetir las comprobaciones locales, ejecuta los siguientes comandos desde e
 
 ```sh
 cargo test --locked -p cometa -- stream::tests autopilot::tests lessons:: guide_replay:: autopilot::planner::
-cargo test --locked -p cometa --test guide_isolation
+cargo test --locked -p cometa --test integration guide_isolation::
 cargo test --locked -p cometa-core -- demo_guide:: mavlink::
-cargo test --locked -p cometa-core --test guide_motion -- --nocapture
+cargo test --locked -p cometa-core --test integration guide_motion:: -- --nocapture
 ```
 
 ### Cómo se obtuvieron las capturas

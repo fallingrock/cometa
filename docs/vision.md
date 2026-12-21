@@ -154,7 +154,7 @@ Para repetir la [prueba de vídeo](../crates/core/tests/vision_field.rs) se nece
 
 ```sh
 COMETA_QA_MODELS="/ruta/a/los/cuatro/pesos" ORT_DYLIB_PATH="/ruta/a/la/biblioteca/onnxruntime" \
-  cargo test --release --locked -p cometa-core --test vision_field -- --ignored --nocapture
+  cargo test --release --locked -p cometa-core --test integration vision_field:: -- --ignored --nocapture
 ```
 
 ## Dónde se guarda

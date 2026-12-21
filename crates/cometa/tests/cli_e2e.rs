@@ -168,7 +168,10 @@ fn udp_probe_reaps_its_own_child_on_unwind() {
     }
     let _serial = serial();
     let mut child = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "udp_probe_reaps_its_own_child_on_unwind"])
+        .args([
+            "--exact",
+            "cli_e2e::udp_probe_reaps_its_own_child_on_unwind",
+        ])
         .env(WAIT, "1")
         .stdout(Stdio::null())
         .stderr(Stdio::null())

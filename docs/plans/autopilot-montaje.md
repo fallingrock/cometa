@@ -366,7 +366,7 @@ cargo run --release --locked -p cometa -- --demo
 |---|---|---|
 | Vehículo MAVLink simulado | `crates/core/src/drivers/mavlink.rs:1020-1271` | `cargo test -p cometa-core mavlink` |
 | FC Betaflight simulado (`MockFc`) | `crates/core/src/drivers/betaflight.rs` / `betaflight_mock.rs` | `cargo test -p cometa-core betaflight` |
-| Módulo CRSF simulado | `crates/core/tests/crsf_sim.rs` (solo macOS/Linux) | `cargo test -p cometa-core --test crsf_sim` |
+| Módulo CRSF simulado | `crates/core/tests/crsf_sim.rs` | `cargo test -p cometa-core --test integration crsf_sim::` |
 | DUML Neo de prueba | tests de `drivers/neo.rs` | `cargo test -p cometa-core neo` |
 | Failsafes del motor Neo | `drivers/neo_firefight.rs`, binario | `cometa --firefight` (5 casos PASS/FAIL) |
 | Todo el workspace | dos paquetes | `cargo test --workspace --locked` |

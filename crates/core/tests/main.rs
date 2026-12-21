@@ -1,0 +1,9 @@
+mod cloud_worker;
+mod crsf_sim;
+mod e2e_loopback;
+mod forest_almoster;
+mod guide_motion;
+mod real_captures;
+mod serial_gate;
+mod video_reassembly;
+mod vision_field;

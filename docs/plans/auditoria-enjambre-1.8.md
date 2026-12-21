@@ -69,7 +69,7 @@ Rondas 8–16 (más de 75 agentes lanzados; hilos delegados de la sesión). Hall
 ## 3. Lo verificado en la 1.8.0
 
 - `cargo test -p cometa web_panel`: 11/11.
-- `cargo test -p cometa --test docs_coherence`: 3/3; `i18n_coverage`: 4/4; `menu::changelog_starts_with_this_version`: 1/1.
+- `docs_coherence` (3/3), `i18n_coverage` (4/4) y `menu::changelog_starts_with_this_version` (1/1).
 - `python3 scripts/verify_release.py --check-branch main`: OK con 1.8.0; `scripts/test_verify_release.py`: OK.
 - Comprobación puntual de interfaz con Playwright (Brave headless) y un servidor simulado de datos sintéticos fuera del repo (no versionada): 1440×1024 y 390×844; Historial (3 rutas y cabina en vivo), Vuelo (fila MP4 pendiente y comparador con dos trazas), Galería (3 estantes, ficha de foto/avistamiento, filtro 7 días), cajón móvil, hoja de filtros; cero errores de consola.
 - Sin verificar: hardware real, tailnet real, build release/notarización, CI remoto ni que los fallos de la §2 se hayan corregido (siguen documentados).

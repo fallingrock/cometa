@@ -429,7 +429,7 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 cargo test -p cometa-core pilot:: -- --nocapture
 cargo test -p cometa-core drivers::neo::tests -- --nocapture
-cargo test -p cometa-core --test crsf_sim -- --nocapture
+cargo test -p cometa-core --test integration crsf_sim:: -- --nocapture
 cargo test -p cometa-core drivers::betaflight -- --nocapture
 cargo test -p cometa-core drivers::mavlink -- --nocapture
 cargo test -p cometa-core demo_sim::tests::pilot_ -- --nocapture

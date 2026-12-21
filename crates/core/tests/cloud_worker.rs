@@ -1,7 +1,7 @@
 //! Integration test for the desktop cloud client against a local `cf dev` worker.
 //! Run with:
 //!   COMETA_CLOUD_TEST_BASE=http://127.0.0.1:8787 \
-//!     cargo test -p cometa-core --test cloud_worker -- --ignored --nocapture
+//!     cargo test -p cometa-core --test integration cloud_worker:: -- --ignored --nocapture
 
 use cometa_core::cloud::{self, DevicePoll, RemoteManifest, SyncFile, SyncSource};
 use std::io::Write;

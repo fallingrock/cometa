@@ -58,8 +58,18 @@ with tempfile.TemporaryDirectory(prefix="cometa-worker-") as work:
         subprocess.run(["node_modules/.bin/tsc","--noEmit"],cwd=app,env=env,check=True)
         subprocess.run(["node","scripts/smoke.mjs"],cwd=app,env=env,check=True,timeout=120)
         if os.getenv("COMETA_WORKER_RUST"):
-            subprocess.run(["cargo","test","--locked","-p","cometa-core","--test","cloud_worker","--","--ignored"],
-                           cwd=repo,env=env,check=True,timeout=180)
+            # A stale filter also exits successfully when it runs zero tests.
+            case = "cloud_worker::desktop_client_syncs_against_local_worker"
+            result = subprocess.run(
+                ["cargo", "test", "--locked", "-p", "cometa-core", "--test", "integration",
+                 "--", "--ignored", "--exact", case, "--format", "pretty", "--color", "never"],
+                cwd=repo, env=env, timeout=180, stdout=subprocess.PIPE,
+                text=True, encoding="utf-8", errors="replace",
+            )
+            print(result.stdout, flush=True)
+            result.check_returncode()
+            if f"test {case} ... ok" not in result.stdout.splitlines():
+                raise RuntimeError(f"Local worker test did not run: {case}")
     finally:
         if dev.poll() is None:
             os.killpg(dev.pid,signal.SIGTERM)
