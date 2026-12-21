@@ -444,9 +444,51 @@ fn recover_local_files(root: &Path) {
     }
 }
 
+type Stamp = Vec<(PathBuf, Option<std::time::SystemTime>, u64)>;
+
+/// Path, modification time and size of everything `history_readonly` reads:
+/// the folder, `missions/` and each `video-*` folder with its files.
+fn stamp(root: &Path) -> Stamp {
+    let mut out = Stamp::new();
+    let mut add = |p: PathBuf| {
+        let meta = p.symlink_metadata().ok();
+        out.push((
+            p,
+            meta.as_ref().and_then(|m| m.modified().ok()),
+            meta.map_or(0, |m| m.len()),
+        ));
+    };
+    add(root.to_path_buf());
+    for p in entries(root) {
+        let nested = p.is_dir()
+            && p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n == "missions" || n.starts_with("video-"));
+        add(p.clone());
+        if nested {
+            entries(&p).for_each(&mut add);
+        }
+    }
+    out.sort();
+    out
+}
+
+type HistoryCache =
+    std::sync::Mutex<std::collections::HashMap<PathBuf, (Stamp, Arc<Vec<Mission>>)>>;
+
 /// Read-only view of the same history for the local web panel. It never
 /// repairs, renames or writes anything beside the configured flight folder.
-pub fn history_readonly(root: &Path) -> Vec<Mission> {
+/// Every panel request lists it, so the result is reused until the folder's
+/// files change in modification time or size.
+pub fn history_readonly(root: &Path) -> Arc<Vec<Mission>> {
+    static CACHE: std::sync::OnceLock<HistoryCache> = std::sync::OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    let before = stamp(root);
+    if let Some((seen, list)) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(root) {
+        if *seen == before {
+            return list.clone();
+        }
+    }
     let mut seen = std::collections::HashSet::new();
     let mut list: Vec<_> = telemetry(root, None)
         .filter(|m| seen.insert(m.id.clone()))
@@ -463,6 +505,19 @@ pub fn history_readonly(root: &Path) -> Vec<Mission> {
             .total_cmp(&a.first())
             .then_with(|| a.id.cmp(&b.id))
     });
+    let list = Arc::new(list);
+    // shortcut: a file written in the last 2 s may share its mtime and size with the next write, so skip caching then.
+    let recent = std::time::SystemTime::now() - std::time::Duration::from_secs(2);
+    if before
+        .iter()
+        .all(|(_, mtime, _)| mtime.is_some_and(|t| t < recent))
+        && stamp(root) == before
+    {
+        cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(root.to_path_buf(), (before, list.clone()));
+    }
     list
 }
 

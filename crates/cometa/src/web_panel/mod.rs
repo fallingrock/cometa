@@ -461,6 +461,40 @@ mod tests {
     }
 
     #[test]
+    fn history_is_cached_until_the_folder_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let old = std::time::SystemTime::now() - Duration::from_secs(3600);
+        // Settled files: a modification time inside the last seconds is never cached.
+        let settle = |path: &std::path::Path| {
+            std::fs::File::open(path)
+                .unwrap()
+                .set_modified(old)
+                .unwrap();
+        };
+        let csv = include_bytes!("../../../../docs/examples/oaks.csv");
+        std::fs::write(root.join("oaks.csv"), csv).unwrap();
+        settle(&root.join("oaks.csv"));
+        settle(root);
+        let first = data::list(root);
+        assert_eq!(first.len(), 1);
+        assert!(
+            std::sync::Arc::ptr_eq(&first, &data::list(root)),
+            "second request re-read the folder"
+        );
+        std::fs::create_dir_all(root.join("missions")).unwrap();
+        let flight = serde_json::json!({"id": "flight-test", "source": "Wi-Fi", "samples": [
+            {"time": 1791794520.0, "gps": [40.6231, -3.6409], "altitude": 10.0, "battery": 90.0, "speed": 2.0, "link_age_ms": 30.0},
+            {"time": 1791794521.0, "gps": [40.6232, -3.6408], "altitude": 12.0, "battery": 89.0, "speed": 2.5, "link_age_ms": 40.0}]});
+        let journal = root.join("missions/flight-test.json");
+        std::fs::write(&journal, flight.to_string()).unwrap();
+        for p in [&journal, &root.join("missions"), &root.to_path_buf()] {
+            settle(p);
+        }
+        assert_eq!(data::list(root).len(), 2, "a new flight must appear");
+    }
+
+    #[test]
     fn demo_csv_matches_the_designed_metrics() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
