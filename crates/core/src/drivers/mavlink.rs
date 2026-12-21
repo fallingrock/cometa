@@ -211,6 +211,8 @@ struct TeleState {
     bridge_at: Option<Instant>,
     /// Componente del último COMMAND_ACK entregado al motor.
     ack_component: Option<u8>,
+    /// `EXTENDED_SYS_STATE.landed_state`, si el autopiloto lo emite.
+    landed: Option<(apm::MavLandedState, Instant)>,
     /// `autopilot` del último HEARTBEAT del vehículo.
     autopilot: Option<apm::MavAutopilot>,
     /// Why the last Land/Disarm order failed; the pilot must see it.
@@ -267,8 +269,12 @@ impl TeleState {
             .filter(|(_, a)| Self::fresh(a, now))
             .map(|(g, _)| g.clone());
         let height_rel_mm = pos.relative_alt; // mm sobre el home
-        let airborne =
-            self.system_status == apm::MavState::MAV_STATE_ACTIVE as u8 || height_rel_mm > 500;
+        let landed = self
+            .landed
+            .filter(|(_, at)| Self::fresh(at, now))
+            .map(|(state, _)| state);
+        let (on_ground, airborne) =
+            ground_state(landed, self.system_status, self.armed, height_rel_mm);
         let sats = gps
             .as_ref()
             .map(|g| g.satellites_visible)
@@ -281,7 +287,7 @@ impl TeleState {
             flyc_state: self.custom_mode.min(u8::MAX as u32) as u8,
             // `MAV_STATE` para la misma puerta que usa la cabina. El Neo no lee este campo.
             latest_cmd: self.system_status,
-            on_ground: !airborne && height_rel_mm.unsigned_abs() < 100,
+            on_ground,
             in_air: airborne,
             motor_on: self.armed,
             usonic_on: false,
@@ -359,6 +365,34 @@ impl TeleState {
     fn link_age_s(&self, now: Instant) -> Option<f64> {
         self.heartbeat.map(|t| now.duration_since(t).as_secs_f64())
     }
+}
+
+/// `(on_ground, in_air)`. The autopilot decides: `landed_state` first, then the
+/// heartbeat. A barometer drifts more than 10 cm, so an altitude threshold only
+/// breaks the tie for an armed vehicle the autopilot did not classify.
+fn ground_state(
+    landed: Option<apm::MavLandedState>,
+    system_status: u8,
+    armed: bool,
+    height_rel_mm: i32,
+) -> (bool, bool) {
+    use apm::MavLandedState::*;
+    match landed {
+        Some(MAV_LANDED_STATE_ON_GROUND) => return (true, false),
+        Some(MAV_LANDED_STATE_IN_AIR | MAV_LANDED_STATE_TAKEOFF | MAV_LANDED_STATE_LANDING) => {
+            return (false, true);
+        }
+        _ => {}
+    }
+    if system_status == apm::MavState::MAV_STATE_ACTIVE as u8 {
+        return (false, true);
+    }
+    // STANDBY and disarmed: the vehicle is on the ground whatever the barometer says.
+    if system_status == MAV_STATE_STANDBY && !armed {
+        return (true, false);
+    }
+    let airborne = height_rel_mm > 500;
+    (!airborne && height_rel_mm.unsigned_abs() < 100, airborne)
 }
 
 /// Fábrica MAVLink UDP para `udpin:0.0.0.0:14550` o `udpout:127.0.0.1:14550`.
@@ -2121,6 +2155,7 @@ fn ingest(tele: &mut TeleState, msg: &apm::MavMessage, now: Instant) {
                 now,
             ));
         }
+        apm::MavMessage::EXTENDED_SYS_STATE(e) => tele.landed = Some((e.landed_state, now)),
         apm::MavMessage::STATUSTEXT(st) => {
             if let Ok(text) = st.text.to_str() {
                 tele.statustext = Some((text.to_string(), now));
@@ -4522,5 +4557,85 @@ mod tests {
             assert!(validate_speed(bad).is_err(), "{bad}");
         }
         assert!(validate_speed(0.5).is_ok());
+    }
+
+    fn osd_at(tele: &TeleState, now: Instant) -> Osd {
+        tele.to_osd(now).expect("position and heartbeat are fresh")
+    }
+
+    fn grounded_tele(relative_alt_mm: i32, now: Instant) -> TeleState {
+        let mut tele = TeleState {
+            peer: Some(Peer {
+                addr: "127.0.0.1:1".parse().unwrap(),
+                system: 1,
+                component: 1,
+            }),
+            ..Default::default()
+        };
+        ingest(&mut tele, &heartbeat(), now);
+        ingest(
+            &mut tele,
+            &apm::MavMessage::GLOBAL_POSITION_INT(apm::GLOBAL_POSITION_INT_DATA {
+                relative_alt: relative_alt_mm,
+                ..Default::default()
+            }),
+            now,
+        );
+        tele
+    }
+
+    #[test]
+    fn barometer_drift_on_the_ground_never_blocks_the_upload_gate() {
+        let now = Instant::now();
+        for drift_mm in [-400, -150, 120, 300, 800] {
+            let tele = grounded_tele(drift_mm, now);
+            let osd = osd_at(&tele, now);
+            assert!(
+                osd.on_ground && !osd.in_air,
+                "{drift_mm} mm: STANDBY and disarmed is on the ground"
+            );
+            assert!(tele.can_upload(now), "{drift_mm} mm");
+        }
+    }
+
+    #[test]
+    fn landed_state_from_the_autopilot_overrides_the_altitude() {
+        let now = Instant::now();
+        let mut tele = grounded_tele(800, now);
+        tele.armed = true;
+        tele.landed = Some((apm::MavLandedState::MAV_LANDED_STATE_ON_GROUND, now));
+        let osd = osd_at(&tele, now);
+        assert!(osd.on_ground && !osd.in_air);
+        tele.landed = Some((apm::MavLandedState::MAV_LANDED_STATE_IN_AIR, now));
+        tele.pos.as_mut().unwrap().0.relative_alt = 0;
+        let osd = osd_at(&tele, now);
+        assert!(!osd.on_ground && osd.in_air);
+        // A stale landed_state is ignored: armed STANDBY at 0 m falls back to the height rule.
+        tele.landed = Some((
+            apm::MavLandedState::MAV_LANDED_STATE_IN_AIR,
+            now - Duration::from_secs(30),
+        ));
+        let osd = osd_at(&tele, now);
+        assert!(osd.on_ground && !osd.in_air);
+    }
+
+    #[test]
+    fn an_armed_unclassified_vehicle_keeps_the_height_rule() {
+        assert_eq!(
+            ground_state(None, MAV_STATE_STANDBY, true, 50),
+            (true, false)
+        );
+        assert_eq!(
+            ground_state(None, MAV_STATE_STANDBY, true, 300),
+            (false, false)
+        );
+        assert_eq!(
+            ground_state(None, MAV_STATE_STANDBY, true, 900),
+            (false, true)
+        );
+        assert_eq!(
+            ground_state(None, apm::MavState::MAV_STATE_ACTIVE as u8, true, 0),
+            (false, true)
+        );
     }
 }
