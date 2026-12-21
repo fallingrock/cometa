@@ -549,97 +549,123 @@ pub fn sync_cancellable(
     };
     let mut changes = BTreeMap::new();
     let total = files.len();
-    for (index, file) in files.into_iter().enumerate() {
-        check()?;
-        let mission = file
-            .path
-            .strip_prefix("m/")
-            .and_then(|id| id.strip_suffix(".json"))
-            .or_else(|| {
-                file.path
-                    .strip_prefix("api/file/")?
-                    .split_once('/')
-                    .map(|(id, _)| id)
-            });
-        let media = file
-            .path
-            .strip_prefix("api/media/photo/")
-            .map(|name| format!("photo:{name}"))
-            .or_else(|| {
-                file.path
-                    .strip_prefix("api/media/sighting/")
-                    .map(|name| format!("sighting:{}", name.trim_end_matches("/mini")))
-            })
-            .or_else(|| {
-                mission
-                    .filter(|_| {
-                        file.path.ends_with("/video-clean") || file.path.ends_with("/video-hud")
-                    })
-                    .map(|id| format!("video:{id}"))
-            });
-        if mission.is_some_and(|id| manifest.deleted.contains(id))
-            || media.is_some_and(|id| manifest.deleted.contains(&id))
-        {
-            outcome.skipped += 1;
-            continue;
-        }
-        if let Some(remote) = manifest.files.get(&file.path) {
-            if remote.sha256 == file.sha256 && remote.size == file.size {
+    // Whatever fails, the files already stored must reach the manifest below.
+    let failure = (|| -> Result<(), String> {
+        for (index, file) in files.into_iter().enumerate() {
+            check()?;
+            let mission = file
+                .path
+                .strip_prefix("m/")
+                .and_then(|id| id.strip_suffix(".json"))
+                .or_else(|| {
+                    file.path
+                        .strip_prefix("api/file/")?
+                        .split_once('/')
+                        .map(|(id, _)| id)
+                });
+            let media = file
+                .path
+                .strip_prefix("api/media/photo/")
+                .map(|name| format!("photo:{name}"))
+                .or_else(|| {
+                    file.path
+                        .strip_prefix("api/media/sighting/")
+                        .map(|name| format!("sighting:{}", name.trim_end_matches("/mini")))
+                })
+                .or_else(|| {
+                    mission
+                        .filter(|_| {
+                            file.path.ends_with("/video-clean") || file.path.ends_with("/video-hud")
+                        })
+                        .map(|id| format!("video:{id}"))
+                });
+            if mission.is_some_and(|id| manifest.deleted.contains(id))
+                || media.is_some_and(|id| manifest.deleted.contains(&id))
+            {
                 outcome.skipped += 1;
                 continue;
             }
-        }
-        progress(format!("Subiendo {}/{} · {}", index + 1, total, file.path));
-        let result = block_on(async {
-            let source = match file.source {
-                SyncSource::Bytes(bytes) => {
-                    put_bytes(stop, &c, &base, &token, &file.path, bytes, &file.sha256).await
+            if let Some(remote) = manifest.files.get(&file.path) {
+                if remote.sha256 == file.sha256 && remote.size == file.size {
+                    outcome.skipped += 1;
+                    continue;
                 }
-                SyncSource::File(path) => {
-                    if file.size <= SINGLE_UPLOAD_LIMIT {
-                        let bytes = std::fs::read(&path)
-                            .map_err(|e| format!("No se pudo leer {}: {e}", path.display()))?;
+            }
+            progress(format!("Subiendo {}/{} · {}", index + 1, total, file.path));
+            let result = block_on(async {
+                let source = match file.source {
+                    SyncSource::Bytes(bytes) => {
                         put_bytes(stop, &c, &base, &token, &file.path, bytes, &file.sha256).await
-                    } else {
-                        upload_multipart(
-                            stop,
-                            &c,
-                            &base,
-                            &token,
-                            &file.path,
-                            &path,
-                            file.size,
-                            &file.sha256,
-                        )
-                        .await
                     }
+                    SyncSource::File(path) => {
+                        if file.size <= SINGLE_UPLOAD_LIMIT {
+                            let bytes = std::fs::read(&path)
+                                .map_err(|e| format!("No se pudo leer {}: {e}", path.display()))?;
+                            put_bytes(stop, &c, &base, &token, &file.path, bytes, &file.sha256)
+                                .await
+                        } else {
+                            upload_multipart(
+                                stop,
+                                &c,
+                                &base,
+                                &token,
+                                &file.path,
+                                &path,
+                                file.size,
+                                &file.sha256,
+                            )
+                            .await
+                        }
+                    }
+                };
+                source
+            })?;
+            match result {
+                Ok(()) => {
+                    changes.insert(
+                        file.path,
+                        RemoteFile {
+                            sha256: file.sha256,
+                            size: file.size,
+                        },
+                    );
+                    outcome.uploaded += 1;
+                    outcome.bytes_uploaded += file.size;
                 }
-            };
-            source
-        })?;
-        match result {
-            Ok(()) => {
-                changes.insert(
-                    file.path,
-                    RemoteFile {
-                        sha256: file.sha256,
-                        size: file.size,
-                    },
-                );
-                outcome.uploaded += 1;
-                outcome.bytes_uploaded += file.size;
+                Err(e)
+                    if e.contains("Cuota")
+                        || e.contains("almacenamiento gratuito")
+                        || e.contains("demasiado grande") =>
+                {
+                    outcome.skipped_files.push(format!("{} ({e})", file.path));
+                }
+                Err(e) => return Err(format!("{}: {e}", file.path)),
             }
-            Err(e)
-                if e.contains("Cuota")
-                    || e.contains("almacenamiento gratuito")
-                    || e.contains("demasiado grande") =>
-            {
-                outcome.skipped_files.push(format!("{} ({e})", file.path));
-            }
-            Err(e) => return Err(format!("{}: {e}", file.path)),
         }
+        Ok(())
+    })()
+    .and_then(|()| check())
+    .err();
+    if let Some(err) = failure {
+        // Best effort, and not cancellable: a stopped sync still records its progress.
+        if !changes.is_empty() {
+            let _ = push_manifest(&c, &base, &token, manifest, changes, &mut outcome);
+        }
+        return Err(err);
     }
-    check()?;
+    push_manifest(&c, &base, &token, manifest, changes, &mut outcome)?;
+    Ok(outcome)
+}
+
+fn push_manifest(
+    c: &reqwest::Client,
+    base: &str,
+    token: &str,
+    manifest: &mut RemoteManifest,
+    changes: BTreeMap<String, RemoteFile>,
+    outcome: &mut SyncOutcome,
+) -> Result<(), String> {
+    let stop = std::sync::atomic::AtomicBool::new(false);
     // Avoid replaying an old snapshot over edits another device made while
     // we were uploading. Legacy servers still require the complete catalog.
     let mut payload = if manifest.merge_files {
@@ -658,9 +684,9 @@ pub fn sync_cancellable(
         "files": &payload,
     });
     let response = block_on(upload_request(
-        stop,
+        &stop,
         c.put(format!("{base}/api/sync/manifest"))
-            .header("Authorization", bearer(&token))
+            .header("Authorization", bearer(token))
             .json(&body)
             .timeout(Duration::from_secs(60)),
     ))??;
@@ -688,7 +714,7 @@ pub fn sync_cancellable(
         .and_then(|v| v.as_u64())
         .unwrap_or(now);
     manifest.files.extend(payload);
-    Ok(outcome)
+    Ok(())
 }
 
 pub fn push_live(account: &CloudAccount, live: &serde_json::Value) -> Result<(), String> {
@@ -788,5 +814,123 @@ mod tests {
     #[test]
     fn url_encode_escapes_reserved_bytes() {
         assert_eq!(url_encode("m/a b?x=1"), "m%2Fa%20b%3Fx%3D1");
+    }
+
+    /// Minimal HTTP server: records `(method, path)` and PUT bodies; the file
+    /// PUT for `fail_path` answers 500 while `fail` is set.
+    struct Mock {
+        base: String,
+        log: std::sync::Arc<std::sync::Mutex<Vec<(String, String, String)>>>,
+        fail: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    fn mock_server(fail_path: &'static str) -> Mock {
+        use std::io::{BufRead, BufReader, Read, Write};
+        use std::sync::{atomic::AtomicBool, Arc, Mutex};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let fail = Arc::new(AtomicBool::new(true));
+        let (l, f) = (log.clone(), fail.clone());
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let (l, f) = (l.clone(), f.clone());
+                std::thread::spawn(move || {
+                    let mut reader = BufReader::new(stream.try_clone().unwrap());
+                    let mut out = stream;
+                    loop {
+                        let mut line = String::new();
+                        if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                            return;
+                        }
+                        let mut it = line.split_whitespace();
+                        let (method, target) = (
+                            it.next().unwrap_or("").to_string(),
+                            it.next().unwrap_or("").to_string(),
+                        );
+                        let mut len = 0usize;
+                        loop {
+                            let mut h = String::new();
+                            reader.read_line(&mut h).unwrap();
+                            if h.trim().is_empty() {
+                                break;
+                            }
+                            if let Some(v) = h.to_ascii_lowercase().strip_prefix("content-length:")
+                            {
+                                len = v.trim().parse().unwrap();
+                            }
+                        }
+                        let mut body = vec![0u8; len];
+                        reader.read_exact(&mut body).unwrap();
+                        l.lock().unwrap().push((
+                            method,
+                            target.clone(),
+                            String::from_utf8_lossy(&body).into_owned(),
+                        ));
+                        let (status, reply) = if target.contains(fail_path)
+                            && f.load(std::sync::atomic::Ordering::Relaxed)
+                        {
+                            ("500 Internal Server Error", "{\"error\":\"boom\"}")
+                        } else {
+                            ("200 OK", "{\"ok\":true,\"used\":1}")
+                        };
+                        let _ = write!(out, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{reply}", reply.len());
+                    }
+                });
+            }
+        });
+        Mock { base, log, fail }
+    }
+
+    fn five_files() -> Vec<SyncFile> {
+        (1..=5)
+            .map(|n| {
+                let bytes = format!("file {n}").into_bytes();
+                SyncFile {
+                    path: format!("m/f{n}.json"),
+                    sha256: sha256_bytes(&bytes),
+                    size: bytes.len() as u64,
+                    source: SyncSource::Bytes(bytes),
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn interrupted_sync_records_what_was_uploaded() {
+        let mock = mock_server("f5.json");
+        let account = CloudAccount {
+            api_base: mock.base.clone(),
+            token: "t".into(),
+            ..Default::default()
+        };
+        let mut manifest = RemoteManifest {
+            merge_files: true,
+            ..Default::default()
+        };
+        let err = sync_files(&account, &mut manifest, five_files(), &|_| {}).unwrap_err();
+        assert!(err.contains("f5.json"), "{err}");
+        let puts = |log: &Vec<(String, String, String)>| {
+            log.iter()
+                .filter(|r| r.1.contains("/api/sync/file"))
+                .count()
+        };
+        let sent = mock
+            .log
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|r| r.1.contains("/api/sync/manifest"))
+            .cloned()
+            .expect("delta manifest sent on failure");
+        let sent: serde_json::Value = serde_json::from_str(&sent.2).unwrap();
+        assert_eq!(sent["files"].as_object().unwrap().len(), 4);
+        assert_eq!(manifest.files.len(), 4);
+        // Second attempt: the 4 stored files are skipped and only the fifth goes up.
+        mock.fail.store(false, std::sync::atomic::Ordering::Relaxed);
+        let before = puts(&mock.log.lock().unwrap());
+        let out = sync_files(&account, &mut manifest, five_files(), &|_| {}).unwrap();
+        assert_eq!((out.uploaded, out.skipped), (1, 4));
+        assert_eq!(puts(&mock.log.lock().unwrap()) - before, 1);
     }
 }
