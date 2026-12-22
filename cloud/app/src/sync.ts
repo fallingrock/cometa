@@ -132,7 +132,10 @@ async function updateCatalog(env: AppEnv, user: User, path: string, delta: Catal
   for (let attempt = 0; attempt < 6; attempt++) {
     const previous = await env.BUCKET.get(key);
     // A corrupt catalog is rebuilt from the delta: the client re-sends what is missing.
-    const old = previous ? await previous.json<Catalog>().catch((): Catalog => ({})) : {};
+    // Reading stays outside the try: a failed read must not pass for a corrupt file.
+    const text = previous ? await previous.text() : "{}";
+    let old: Catalog = {};
+    try { old = JSON.parse(text) as Catalog; } catch { /* rebuilt from the delta */ }
     const merged = mergeCatalog(path, old, delta, remove);
     const bytes = new TextEncoder().encode(JSON.stringify(merged));
     if (bytes.length > (manifest ? 5 * 1024 * 1024 : MAX_SINGLE_UPLOAD)) return json({error:"too_large"},413);
