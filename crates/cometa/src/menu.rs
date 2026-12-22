@@ -797,7 +797,7 @@ fn connection(app: &mut CometaApp, ui: &mut Ui) {
                     {
                         app.connect(ConnectKind::Wifi {
                             ssid: app.ssid.trim().to_string(),
-                            psk: app.psk.trim().to_string(),
+                            psk: crate::controller::manual_psk(&app.psk),
                         });
                     }
                     if widgets::touch(

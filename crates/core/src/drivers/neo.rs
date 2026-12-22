@@ -1584,6 +1584,8 @@ struct State {
     landing_timeout_warned: bool,
     batt_cancel_soc: Option<u8>,
     geo_cancelled: bool,
+    /// Pilot cancelled the link-loss descent: stay cancelled until the link is heard again.
+    link_cancelled: bool,
     geo_last_dist: Option<f64>,
     pilot_descent_at: Option<Instant>,
     descent_timeout_at: Option<Instant>,
@@ -1689,6 +1691,7 @@ impl State {
             landing_timeout_warned: false,
             batt_cancel_soc: None,
             geo_cancelled: false,
+            link_cancelled: false,
             geo_last_dist: None,
             pilot_descent_at: None,
             descent_timeout_at: None,
@@ -3229,14 +3232,15 @@ impl Engine {
         };
         self.st.control_tx.pad_active = pad.is_some()
             && (raw_axes.iter().any(|v| v.abs() > deadzone) || raw_gimbal.abs() >= 0.08);
-        if !landing_active
-            && self.motors_running()
-            && self
-                .link
-                .last_rx_at
-                .map(|t| now.duration_since(t).as_secs_f64() > 8.0)
-                .unwrap_or(false)
-        {
+        let link_silent = self
+            .link
+            .last_rx_at
+            .map(|t| now.duration_since(t).as_secs_f64() > 8.0)
+            .unwrap_or(false);
+        if !link_silent || !self.motors_running() {
+            self.st.link_cancelled = false;
+        }
+        if !landing_active && !self.st.link_cancelled && self.motors_running() && link_silent {
             self.enter_landing(now);
             self.warn("[failsafe] link_lost_s>8 auto_descent=true throttle=min");
         }
@@ -3260,6 +3264,7 @@ impl Engine {
                     }
                 }
                 self.st.geo_cancelled = true;
+                self.st.link_cancelled = true;
                 self.st.status_text = "DESCENSO CANCELADO — throttle arriba".into();
                 self.log("[flight] descent_cancelled_by_pilot throttle_up=true");
             } else {
@@ -4143,7 +4148,7 @@ impl Engine {
         self.st.stat_rate_sample = None;
         self.st.stat_hz = None;
         self.invalidate_takeoff_on_link_loss();
-        if !self.link.resync(4, Duration::from_millis(250)) {
+        if !self.link.resync(4, Duration::from_millis(250), &self.stop) {
             if self.st.resync_fails.is_multiple_of(5) {
                 self.warn(&format!(
                     "[udp] drone_silent silence_s={silence:.0} syn_no_response attempt={} retry_s={RESYNC_RETRY_S:.0}",
@@ -5677,6 +5682,35 @@ mod safety_tests {
         let (chans, _) = eng.compute_controls();
         assert!(eng.st.landing_active);
         assert_eq!(chans, THROTTLE_MIN_STICKS);
+    }
+
+    #[test]
+    fn pilot_cancelled_link_descent_is_not_rearmed_every_tick() {
+        let mut eng = ready_engine(Arc::new(NullSticks));
+        eng.st.osd = Some(osd_with(true, 100, 10));
+        eng.link.last_rx_at = Some(Instant::now() - Duration::from_secs(9));
+        *eng.sh.keyboard.lock().unwrap() = [0.0, 1.0, 0.0, 0.0, 0.0]; // throttle up
+        for _ in 0..5 {
+            eng.compute_controls();
+        }
+        let lines = eng.sh.log.buffer.recent(100);
+        let count = |needle: &str| lines.iter().filter(|l| l.text.contains(needle)).count();
+        assert_eq!(count("link_lost_s>8"), 1, "armed once, not every tick");
+        assert_eq!(count("descent_cancelled_by_pilot"), 1);
+        assert!(!eng.st.landing_active);
+        // A recovered link re-arms the failsafe for the next loss.
+        eng.link.last_rx_at = Some(Instant::now());
+        eng.compute_controls();
+        eng.link.last_rx_at = Some(Instant::now() - Duration::from_secs(9));
+        eng.compute_controls();
+        let lines = eng.sh.log.buffer.recent(100);
+        assert_eq!(
+            lines
+                .iter()
+                .filter(|l| l.text.contains("link_lost_s>8"))
+                .count(),
+            2
+        );
     }
 
     #[test]

@@ -44,6 +44,17 @@ pub const MAX_WRITE_CHUNK: usize = 240;
 /// Tras ver un Neo claro, margen para su scan response (nombre) y otros candidatos.
 pub const SCAN_GRACE_S: f64 = 0.8;
 
+/// Scan stop policy shared with the Windows backend: the timeout, or the grace period
+/// after the first clear Neo (`clear_seen` = elapsed time when it was first seen).
+pub(crate) fn scan_finished(
+    elapsed: Duration,
+    timeout: Duration,
+    clear_seen: Option<Duration>,
+) -> bool {
+    elapsed >= timeout
+        || clear_seen.is_some_and(|seen| elapsed >= seen + Duration::from_secs_f64(SCAN_GRACE_S))
+}
+
 /// Mensajes de error en español, idénticos a BleQuickConnectError del original.
 pub(crate) type BleResult<T> = Result<T, String>;
 
@@ -331,16 +342,13 @@ async fn scan_neo_async(adapter: &Adapter, timeout: Duration) -> BleResult<Vec<B
         loop {
             let now = Instant::now();
             let elapsed = now.saturating_duration_since(start);
-            if elapsed >= timeout {
+            let clear_seen = clear_seen_at.map(|t| t.saturating_duration_since(start));
+            if scan_finished(elapsed, timeout, clear_seen) {
                 break;
             }
             let mut remaining = timeout - elapsed;
             if let Some(seen) = clear_seen_at {
-                let grace_end = seen + Duration::from_secs_f64(SCAN_GRACE_S);
-                if now >= grace_end {
-                    break;
-                }
-                remaining = remaining.min(grace_end - now);
+                remaining = remaining.min(seen + Duration::from_secs_f64(SCAN_GRACE_S) - now);
             }
             let event =
                 match tokio::time::timeout(remaining, poll_fn(|cx| events.as_mut().poll_next(cx)))
@@ -661,6 +669,28 @@ impl<W: BleWriter> BleExchange<W> {
 // ---------------------------------------------------------------------------
 // Flujo completo: descubrir, emparejar y leer credenciales Wi-Fi
 // ---------------------------------------------------------------------------
+/// Warnings for pairing data that could not be stored (shown after the success line).
+pub(crate) fn emit_save_warnings(
+    on_status: &Option<StatusFn>,
+    creds_saved: bool,
+    ident_warning: &Option<String>,
+) {
+    if ident_warning.is_some() {
+        emit(
+            on_status,
+            "ble_done",
+            "No se pudo guardar la identidad Bluetooth: habrá que emparejar de nuevo.",
+        );
+    }
+    if !creds_saved {
+        emit(
+            on_status,
+            "ble_done",
+            "No se pudieron guardar las credenciales.",
+        );
+    }
+}
+
 fn emit(on_status: &Option<StatusFn>, stage: &str, msg: &str) {
     if let Some(callback) = on_status {
         callback(stage, msg);
@@ -937,7 +967,8 @@ pub fn pair_and_get_wifi(
             .enable_all()
             .build()
             .map_err(|e| format!("BLE: runtime tokio no disponible: {e}"))?;
-        let ident = cred::load_or_create_ble_identity(opts.identity_file.as_deref());
+        let (ident, ident_warning) =
+            cred::load_or_create_ble_identity_checked(opts.identity_file.as_deref());
         let outcome = runtime.block_on(async {
             let mut active = None;
             let mut scanning = None;
@@ -1025,14 +1056,9 @@ pub fn pair_and_get_wifi(
         });
         match outcome {
             Ok(creds) => {
-                if cred::save_credentials(&creds, None).is_err() {
-                    emit(
-                        &on_status,
-                        "ble_done",
-                        "No se pudieron guardar las credenciales.",
-                    );
-                }
+                let saved = cred::save_credentials(&creds, None).is_ok();
                 emit(&on_status, "ble_done", "BLE: credenciales recibidas.");
+                emit_save_warnings(&on_status, saved, &ident_warning);
                 Ok(creds)
             }
             Err(msg) => Err(msg),
@@ -1144,6 +1170,33 @@ mod tests {
             has_dji_mfr: dji_mfr,
             rssi: Some(-50),
         }
+    }
+
+    #[test]
+    fn save_warnings_follow_the_success_line_and_name_each_failure() {
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sink = seen.clone();
+        let cb: Option<StatusFn> = Some(Arc::new(move |_stage: &str, msg: &str| {
+            sink.lock().unwrap().push(msg.to_string());
+        }));
+        emit_save_warnings(&cb, true, &None);
+        assert!(seen.lock().unwrap().is_empty());
+        emit_save_warnings(&cb, false, &Some("denied".into()));
+        let got = seen.lock().unwrap().clone();
+        assert_eq!(got.len(), 2);
+        assert!(got[0].contains("identidad Bluetooth"));
+        assert!(got[1].contains("credenciales"));
+    }
+
+    #[test]
+    fn scan_finishes_early_after_a_clear_neo() {
+        let t = Duration::from_secs(8);
+        let ms = Duration::from_millis;
+        assert!(!scan_finished(ms(100), t, None));
+        assert!(scan_finished(t, t, None));
+        assert!(!scan_finished(ms(1000), t, Some(ms(500))));
+        assert!(scan_finished(ms(1300), t, Some(ms(500))));
+        assert!(scan_finished(ms(8000), t, Some(ms(7900))));
     }
 
     #[test]

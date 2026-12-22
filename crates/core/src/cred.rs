@@ -516,13 +516,19 @@ pub fn forget_ble_identity(path: Option<&Path>) -> bool {
 
 /// ID de cliente persistente de 32 caracteres hex en mayúsculas para BLE 0x07/0x45.
 pub fn load_or_create_ble_identity(path: Option<&Path>) -> String {
+    load_or_create_ble_identity_checked(path).0
+}
+
+/// Como `load_or_create_ble_identity`, y devuelve el error de guardado si lo hubo:
+/// sin guardar, la próxima vez habrá otra identidad y tocará emparejar de nuevo.
+pub fn load_or_create_ble_identity_checked(path: Option<&Path>) -> (String, Option<String>) {
     let target = path.map(PathBuf::from).unwrap_or_else(identity_path);
     if let Some(text) = read_private(&target) {
         if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
             if let Some(ident) = v.get("identification_id").and_then(|x| x.as_str()) {
                 let ident = ident.trim();
                 if ident.len() == 32 && ident.is_ascii() {
-                    return ident.to_string();
+                    return (ident.to_string(), None);
                 }
             }
         }
@@ -537,13 +543,17 @@ pub fn load_or_create_ble_identity(path: Option<&Path>) -> String {
     if let Some(parent) = target.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    let _ = write_private(
+    let saved = write_private(
         &target,
         &(serde_json::to_string_pretty(&serde_json::json!({ "identification_id": ident }))
             .unwrap()
             + "\n"),
     );
-    ident
+    let failure = saved.err().map(|e| {
+        crate::logbuf::warn("ble", &format!("identity_save_failed err=\"{e}\""));
+        e.to_string()
+    });
+    (ident, failure)
 }
 
 #[cfg(test)]
@@ -775,6 +785,19 @@ mod tests {
         assert!(create_text_exclusive(&path, "second").is_err());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "first");
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn identity_save_failure_is_reported() {
+        let d = tmp_dir("ident-fail");
+        let blocker = d.join("file");
+        std::fs::write(&blocker, "x").unwrap();
+        let (id, failure) = load_or_create_ble_identity_checked(Some(&blocker.join("id.json")));
+        assert_eq!(id.len(), 32);
+        assert!(failure.is_some(), "an unsaved identity must be reported");
+        let ok = d.join("id.json");
+        assert!(load_or_create_ble_identity_checked(Some(&ok)).1.is_none());
+        std::fs::remove_dir_all(&d).ok();
     }
 
     #[test]

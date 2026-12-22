@@ -178,7 +178,7 @@ enum CsvLayout {
 /// Escritor de telemetría a CSV (una fila por muestra, ~5 Hz).
 pub struct TelemetryCsv {
     pub path: PathBuf,
-    fh: std::fs::File,
+    fh: crate::bgwriter::BgWriter,
     layout: CsvLayout,
 }
 
@@ -216,7 +216,12 @@ impl TelemetryCsv {
                     CsvLayout::Legacy
                 }
             };
-        Ok(Self { path, fh, layout })
+        // Rows go through a writer thread: the flight thread never waits for the disk.
+        Ok(Self {
+            path,
+            fh: crate::bgwriter::BgWriter::new(fh, 256),
+            layout,
+        })
     }
 
     /// Fila desde el snapshot de sesión (mismos campos y orden que el original).
@@ -270,8 +275,7 @@ impl TelemetryCsv {
             line.push(',');
             line.push_str(osd.map(|o| o.height_ref.code()).unwrap_or(""));
         }
-        writeln!(self.fh, "{line}")?;
-        self.fh.flush()
+        self.fh.send(format!("{line}\n").into_bytes())
     }
 }
 
