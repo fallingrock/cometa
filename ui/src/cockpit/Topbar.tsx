@@ -68,7 +68,7 @@ function Status() {
       <button
         type="button"
         aria-expanded={open}
-        aria-label={t('Estado del enlace')}
+        title={t('Estado del enlace')}
         onClick={() => setOpen(!open)}
         class={cx(PLATE, 'gap-4 px-3.5 hover:bg-plate-2 compact:gap-3 compact:px-3')}
       >

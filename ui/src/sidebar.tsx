@@ -72,7 +72,7 @@ function SmallCockpit() {
 export function Sidebar({ page }: { page: Page }) {
   const { unseen, update } = slice('view').value
   return (
-    <aside class="flex w-53 shrink-0 flex-col border-line border-r bg-plate compact:w-22">
+    <aside aria-label="Cometa" class="flex w-53 shrink-0 flex-col border-line border-r bg-plate compact:w-22">
       <div class="flex h-22 shrink-0 items-center gap-3 px-5 compact:h-16 compact:justify-center compact:px-0">
         <Mark size={26} />
         <span class="display text-d1 compact:sr-only">Cometa</span>
