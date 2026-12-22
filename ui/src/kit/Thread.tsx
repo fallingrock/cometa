@@ -4,6 +4,8 @@ const W = 1280
 const H = 44
 const BASE = 40
 const LAST = W - 5
+/** Where the thread ends, 0…1 of the width of its drawing. */
+export const END = LAST / W
 
 /**
  * The thread: height along the flight, drawn as one line. In the cockpit it is

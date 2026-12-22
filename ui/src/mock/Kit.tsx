@@ -4,6 +4,7 @@ import { Button, Segmented } from '../kit/controls'
 import { Empty, Fact, Note, Page, Section } from '../kit/layout'
 import { item, Progress, Rows } from '../kit/lists'
 import { Sure } from '../kit/overlay'
+import { Timeline } from '../kit/Timeline'
 import { meters } from '../lib/format'
 import { MapTools, MapView, type Place } from '../map/MapView'
 import { Everyone } from '../map/Pin'
@@ -40,6 +41,18 @@ function Charts() {
   const [cursor, setCursor] = useState(214)
   return (
     <div class="grid content-start gap-8 overflow-y-auto p-8">
+      <Timeline
+        label="Momento del vuelo"
+        trace={{ heights: HEIGHTS.map(([, y]) => y ?? 0), top: 40, photos: [0.2, 0.74], takes: [[0.1, 0.5]] }}
+        length={600}
+        at={cursor}
+        moments={[
+          { at: 128, tone: 'info' },
+          { at: 380, to: 420, tone: 'warn' },
+          { at: 560, tone: 'danger' },
+        ]}
+        onSeek={setCursor}
+      />
       <Chart
         label="Altura"
         unit="m"

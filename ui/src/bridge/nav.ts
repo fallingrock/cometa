@@ -80,8 +80,10 @@ function change(el: Element) {
 /** Left and right on a ruler or a list move its value. */
 function adjust(el: Element, by: 1 | -1): boolean {
   if (el instanceof HTMLInputElement && el.type === 'range') {
-    if (by > 0) el.stepUp()
-    else el.stepDown()
+    // A ruler with very fine steps says how many of them one press is.
+    const steps = Number(el.dataset.steps ?? 1)
+    if (by > 0) el.stepUp(steps)
+    else el.stepDown(steps)
   } else if (el instanceof HTMLSelectElement) {
     let next = el.selectedIndex + by
     while (el.options[next]?.disabled) next += by
