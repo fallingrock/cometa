@@ -1660,6 +1660,9 @@ Margen bajo hacia WP~ · ~ m	Low clearance toward WP~ · ~ m	Marge faible vers W
 Terrarium · muestras cada 25 m o menos. El perfil es orientativo.	Terrarium · sample spacing ≤ 25 m. Profile for reference only.	Terrarium · pas ≤ 25 m. Profil indicatif.	Terrarium · Abtastung alle 25 m oder weniger. Profil nur zur Orientierung.	Terrarium · шаг до 25 м. Профиль ориентировочный.	Terrarium · mostres cada 25 m o menys. Perfil orientatiu.	Terrarium · 采样间距 ≤ 25 米。剖面仅供参考。
 Altura relativa (m)	Relative height (m)	Hauteur relative (m)	Relative Höhe (m)	Отн. высота (м)	Altura relativa (m)	相对高度（米）
 GPX y KML en 2D · sin cota de origen	2D GPX and KML · origin elevation unknown	GPX et KML en 2D · altitude d’origine inconnue	GPX und KML in 2D · Bezugshöhe fehlt	GPX и KML в 2D · высота начала неизвестна	GPX i KML en 2D · sense cota d’origen	起点海拔未知 · 导出二维 GPX 和 KML
+El GPX es demasiado grande (máximo 4 MB)	The GPX is too large (4 MB maximum)	Le GPX est trop volumineux (4 Mo maximum)	Die GPX-Datei ist zu groß (maximal 4 MB)	Файл GPX слишком большой (не более 4 МБ)	El GPX és massa gran (màxim 4 MB)	GPX 文件过大（最大 4 MB）
+Tiempo de espera GPX no válido	Invalid GPX hold time	Temps d’attente GPX non valide	Ungültige GPX-Wartezeit	Недопустимое время ожидания в GPX	Temps d’espera GPX no vàlid	GPX 悬停时间无效
+Marca de foto GPX no válida	Invalid GPX photo flag	Indicateur photo GPX non valide	Ungültige GPX-Fotomarkierung	Недопустимая отметка фото в GPX	Marca de foto GPX no vàlida	GPX 拍照标记无效
 Plan guardado	Plan saved	Plan enregistré	Plan gespeichert	План сохранён	Pla desat	计划已保存
 Relieve DEM guardado: ~	Terrain saved: ~	Relief enregistré : ~	Geländedaten gespeichert: ~	Рельеф сохранён: ~	Relleu DEM desat: ~	地形已保存：~
 ~ teselas Terrarium	~ Terrarium tiles	~ tuiles Terrarium	~ Terrarium-Kacheln	~ тайлов Terrarium	~ tessel·les Terrarium	~ 个 Terrarium 瓦片
