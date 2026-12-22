@@ -27,6 +27,13 @@ const SCREENS = [
   'off&page=connect',
   'ground&page=maps',
   'ground,maps&page=maps',
+  'maps,here,long,traffic,many&page=maps',
+  'nosaved,noplace,nodata,here&page=maps',
+  'maps,reading&page=maps',
+  'maps,download,done&page=maps',
+  'maps,download,downloading&page=maps',
+  'maps,download,failed,nofit&page=maps',
+  'maps,download,route&page=maps',
 ]
 
 const only = process.argv[2] ?? ''

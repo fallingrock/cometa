@@ -5,32 +5,25 @@ pub(crate) mod bundled;
 pub(crate) mod controls;
 mod plans;
 use crate::app::CometaApp;
-use crate::atlas_ui::map_preview;
 use crate::i18n::t;
 use cometa_core::atlas::vegetation::GreenCover;
 use cometa_core::atlas::{
     self,
-    cartography::View,
-    dem::{self, DemStore},
-    mosaic::{self, MosaicPlan},
-    packs::{Area, WORLD},
-    Layer, Point, Sheet,
+    dem::DemStore,
+    packs::WORLD,
+    Point, Sheet,
 };
 use cometa_core::cred;
 use cometa_core::enaire::{self, UploadSeal};
 use cometa_core::mission_plan::{self, MissionPlan, TerrainProfile, Waypoint};
-use cometa_core::transfer::Transfer;
 use egui::TextureHandle;
-use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::{mpsc, Arc};
+use std::sync::mpsc;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
 const MIN_SPAN: f64 = 60.;
 const DOCK_W: f32 = 352.0;
-const MAX_TEX_BYTES: usize = 256 * 1024 * 1024;
-const MAX_TEX_SHEETS: usize = 8;
 
 /// Modos del dock derecho del Estudio de Mapas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -63,164 +56,6 @@ impl StudioMode {
     }
 }
 
-struct CachedTex {
-    sheet: Sheet,
-    tex: TextureHandle,
-    bytes: usize,
-}
-
-type TextureJob = JoinHandle<Result<(Sheet, egui::ColorImage), String>>;
-
-/// Divide the cache between the visible sheets, including the mip pyramid.
-/// The downloaded sheet keeps its original resolution for export and analysis.
-fn sheet_limit(max_side: u32, visible: usize) -> u32 {
-    let count = visible.clamp(1, MAX_TEX_SHEETS);
-    let pixels = MAX_TEX_BYTES / count * 3 / 16;
-    max_side.min(pixels.isqrt() as u32).max(1)
-}
-
-/// LRU texture cache. Only one large decode may be pending. Evicting a key
-/// drops its private result, so a deleted sheet can never reappear.
-#[derive(Default)]
-struct SheetTextureCache {
-    entries: HashMap<String, CachedTex>,
-    order: VecDeque<String>,
-    total_bytes: usize,
-    inflight: Option<(String, TextureJob)>,
-    failed: HashSet<String>,
-}
-
-impl SheetTextureCache {
-    fn poll(&mut self, ctx: &egui::Context) -> Result<bool, String> {
-        let Some((_, job)) = &self.inflight else {
-            return Ok(false);
-        };
-        if !job.is_finished() {
-            return Ok(false);
-        }
-        let (key, job) = self.inflight.take().unwrap();
-        let Ok(Ok((sheet, image))) = job.join() else {
-            // Do not decode a corrupt file every frame. Reopening the studio,
-            // deleting the sheet or downloading again allows a fresh attempt.
-            self.failed.insert(key);
-            return Err(t("Error de mapa").to_owned());
-        };
-        let bytes = (image.pixels().len() * 16).div_ceil(3);
-        let opts = egui::TextureOptions::LINEAR.with_mipmap_mode(Some(egui::TextureFilter::Linear));
-        let tex = ctx.load_texture("studio-sheet", image, opts);
-        self.insert(key, CachedTex { sheet, tex, bytes });
-        Ok(true)
-    }
-
-    fn insert(&mut self, key: String, item: CachedTex) {
-        if let Some(prev) = self.entries.remove(&key) {
-            self.total_bytes = self.total_bytes.saturating_sub(prev.bytes);
-            self.order.retain(|k| k != &key);
-        }
-        while (self.entries.len() >= MAX_TEX_SHEETS
-            || self.total_bytes + item.bytes > MAX_TEX_BYTES)
-            && !self.order.is_empty()
-        {
-            if let Some(old) = self.order.pop_front() {
-                if let Some(removed) = self.entries.remove(&old) {
-                    self.total_bytes = self.total_bytes.saturating_sub(removed.bytes);
-                }
-            }
-        }
-        self.total_bytes += item.bytes;
-        self.order.push_back(key.clone());
-        self.entries.insert(key, item);
-    }
-
-    fn request(&mut self, sheet: &Sheet, root: &Path, limit: u32) {
-        let key = sheet.cache_key();
-        if let Some(entry) = self.entries.get(&key) {
-            if entry.tex.resolution()[0] == sheet.width.clamp(256, atlas::PX_8K).min(limit) as usize
-            {
-                self.touch(&key);
-                return;
-            }
-        }
-        if self.inflight.is_some() || self.failed.contains(&key) {
-            return;
-        }
-        let sheet = sheet.clone();
-        let dir = root.to_path_buf();
-        let job = std::thread::spawn(move || {
-            let rgb = sheet.cached(&dir)?;
-            Ok((sheet, map_preview(rgb, limit)))
-        });
-        self.inflight = Some((key, job));
-    }
-
-    fn touch(&mut self, key: &str) {
-        if let Some(pos) = self.order.iter().position(|k| k == key) {
-            if let Some(k) = self.order.remove(pos) {
-                self.order.push_back(k);
-            }
-        }
-    }
-
-    fn get(&self, key: &str) -> Option<&CachedTex> {
-        self.entries.get(key)
-    }
-
-    fn evict(&mut self, key: &str) {
-        if self.inflight.as_ref().is_some_and(|(k, _)| k == key) {
-            self.inflight = None;
-        }
-        self.failed.remove(key);
-        if let Some(prev) = self.entries.remove(key) {
-            self.total_bytes = self.total_bytes.saturating_sub(prev.bytes);
-            self.order.retain(|k| k != key);
-        }
-    }
-}
-
-/// Estilo visual activo del mapa (cambio directo en 1 clic, estilo Apple Maps).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum BaseStyle {
-    #[default]
-    Vector,
-    Satellite,
-    Aerial,
-    Topo,
-}
-
-impl BaseStyle {
-    pub const ALL: [Self; 4] = [Self::Vector, Self::Satellite, Self::Aerial, Self::Topo];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Vector => "Mapa",
-            Self::Satellite => Layer::Satellite.label(),
-            Self::Aerial => "Ortofoto",
-            Self::Topo => "Topo",
-        }
-    }
-
-    pub fn layer(self) -> Option<Layer> {
-        match self {
-            Self::Vector => None,
-            Self::Satellite => Some(Layer::Satellite),
-            Self::Aerial => Some(Layer::Aerial),
-            Self::Topo => Some(Layer::Topo),
-        }
-    }
-}
-
-type TerrainPlan = (Vec<Area>, usize, u64);
-struct DownloadEstimate {
-    zoom: u8,
-    terrain: Result<TerrainPlan, String>,
-    space: Option<u64>,
-    checked: std::time::Instant,
-}
-
-type MosaicJob = (Arc<Transfer>, JoinHandle<Result<usize, String>>);
-type QuickSheetJob = (Arc<Transfer>, JoinHandle<Result<Sheet, String>>);
-type DemJob = (Arc<Transfer>, JoinHandle<Result<PathBuf, String>>);
-type ReliefJob = JoinHandle<(u64, View, Result<image::RgbaImage, String>)>;
 type ProfileJob = JoinHandle<Result<TerrainProfile, String>>;
 struct DemPack {
     path: PathBuf,
@@ -245,23 +80,12 @@ struct VegetationLayer {
 pub struct MapStudio {
     pub open: bool,
     pub mode: StudioMode,
-    pub base_style: BaseStyle,
-    pub dock_open: bool,
     pub show_mosaic: bool,
-    pub show_relief: bool,
-    pub relief_opacity: f32,
     pub split_x: f32,
     pub compare_a: Option<String>,
     pub compare_b: Option<String>,
-    show_inventory: bool,
     trees_in_view: usize,
     selected_point: Option<usize>,
-    /// Búsqueda rápida de ciudad/lugar dentro del estudio.
-    pub city_query: String,
-    /// Descarga rápida de 1 clic para la capa activa desde el propio mapa.
-    quick_job: Option<QuickSheetJob>,
-    /// Cursor en WGS84 [lat, lon] para la barra de estado inferior.
-    cursor_wgs: Option<Point>,
     /// Plan de misión activo (compartido con el minimapa del HUD).
     pub active_plan: MissionPlan,
     pub saved_plans: Vec<MissionPlan>,
@@ -284,28 +108,13 @@ pub struct MapStudio {
     pub upload_rx: Option<mpsc::Receiver<Result<usize, String>>>,
     upload_seal: Option<UploadSeal>,
     seal_cache: Option<(u64, UploadSeal)>,
-    /// Mosaico multi-hoja
-    pub mosaic_cell_span: f64,
-    planning: Option<JoinHandle<Result<MosaicPlan, String>>>,
-    mosaic_plan: Option<Arc<MosaicPlan>>,
-    estimate: Option<DownloadEstimate>,
-    mosaic_result: Option<Result<usize, String>>,
-    dem_result: Option<Result<String, String>>,
-    mosaic_job: Option<MosaicJob>,
-    /// DEM local
-    pub dem_zoom: u8,
-    dem_job: Option<DemJob>,
     dem_store: Option<DemStore>,
     dem_packs: Vec<DemPack>,
     dem_active_idx: usize,
     dem_generation: u64,
-    relief_tex: Option<(View, TextureHandle)>,
-    relief_job: Option<ReliefJob>,
     /// Análisis forestal 1-clic
     forest_job: Option<ForestJob>,
     forest_result: Option<VegetationLayer>,
-    /// Caché GPU LRU de hojas
-    tex_cache: SheetTextureCache,
     /// Notificaciones locales del estudio
     pub note: String,
     pub error: String,
@@ -334,20 +143,12 @@ impl Default for MapStudio {
         Self {
             open: false,
             mode: StudioMode::Explore,
-            base_style: BaseStyle::Vector,
-            dock_open: false,
             show_mosaic: true,
-            show_relief: false,
-            relief_opacity: 0.45,
             split_x: 0.5,
             compare_a: None,
             compare_b: None,
-            show_inventory: true,
             trees_in_view: 0,
             selected_point: None,
-            city_query: String::new(),
-            quick_job: None,
-            cursor_wgs: None,
             active_plan,
             saved_plans,
             pending_plan: None,
@@ -369,24 +170,12 @@ impl Default for MapStudio {
             upload_rx: None,
             upload_seal: None,
             seal_cache: None,
-            mosaic_cell_span: 1500.0,
-            planning: None,
-            mosaic_plan: None,
-            estimate: None,
-            mosaic_result: None,
-            dem_result: None,
-            mosaic_job: None,
-            dem_zoom: 11,
-            dem_job: None,
             dem_store,
             dem_packs,
             dem_active_idx,
             dem_generation: 0,
-            relief_tex: None,
-            relief_job: None,
             forest_job: None,
             forest_result: None,
-            tex_cache: SheetTextureCache::default(),
             note: String::new(),
             error: String::new(),
             confirm_delete: None,
@@ -395,33 +184,16 @@ impl Default for MapStudio {
     }
 }
 
-impl Drop for MapStudio {
-    fn drop(&mut self) {
-        if let Some((tx, _)) = self.quick_job.take() {
-            tx.cancel();
-        }
-        if let Some((tx, _)) = self.mosaic_job.take() {
-            tx.cancel();
-        }
-        if let Some((tx, _)) = self.dem_job.take() {
-            tx.cancel();
-        }
-    }
-}
-
 impl MapStudio {
     pub fn open_with(&mut self, mode: StudioMode) {
         self.open = true;
         self.pad_previous = None;
-        self.tex_cache.failed.clear();
         self.mode = mode;
-        self.dock_open = !matches!(mode, StudioMode::Explore | StudioMode::Compare);
     }
 
     pub fn toggle(&mut self) {
         self.open = !self.open;
         self.pad_previous = None;
-        self.tex_cache.failed.clear();
     }
 
     /// Elevación MSL en (lat, lon) si hay DEM local cargado (incluyendo 0 m MSL en costa).
@@ -493,7 +265,6 @@ impl MapStudio {
         self.dem_active_idx = index;
         // A repaired package can replace the active file at the very same path.
         self.dem_generation = self.dem_generation.wrapping_add(1);
-        self.relief_tex = None;
         self.dem_store = match DemStore::open(&pack.path) {
             Ok(store) => {
                 if let (Some(dir), Some(name)) = (
@@ -508,7 +279,6 @@ impl MapStudio {
             }
             Err(e) => {
                 self.error = e;
-                self.show_relief = false;
                 None
             }
         };
@@ -710,160 +480,6 @@ fn studio_pad(app: &mut CometaApp, ctx: &egui::Context) -> StudioPad {
 }
 
 fn poll_studio(app: &mut CometaApp, ctx: &egui::Context, home_fix: Option<[f64; 2]>) {
-    let mut revised = false;
-    if let Err(e) = app.map_studio.tex_cache.poll(ctx) {
-        app.map_studio.error = e;
-    }
-    if let Some(result) = app.missions.map.poll_export(ctx) {
-        match result {
-            Ok(note) => {
-                app.map_studio.note = note;
-                app.map_studio.error.clear();
-            }
-            Err(e) => {
-                app.map_studio.note.clear();
-                app.map_studio.error = e;
-            }
-        }
-    }
-
-    if app
-        .map_studio
-        .quick_job
-        .as_ref()
-        .is_some_and(|(_, j)| j.is_finished())
-    {
-        if let Some((_, handle)) = app.map_studio.quick_job.take() {
-            match handle
-                .join()
-                .unwrap_or_else(|_| Err("Error cargando capa".into()))
-            {
-                Ok(sheet) => {
-                    app.map_studio.error.clear();
-                    app.map_studio.note =
-                        format!("{} cargado y guardado sin conexión", t(sheet.layer.label()));
-                    app.missions.map.reload_cache();
-                    app.map_studio.tex_cache.evict(&sheet.cache_key());
-                    revised = true;
-                }
-                Err(e) => {
-                    app.map_studio.note.clear();
-                    app.map_studio.error = e;
-                }
-            }
-        }
-    }
-
-    if app
-        .map_studio
-        .planning
-        .as_ref()
-        .is_some_and(JoinHandle::is_finished)
-    {
-        if let Some(job) = app.map_studio.planning.take() {
-            match job.join().unwrap_or_else(|_| Err("Error de mapa".into())) {
-                Ok(plan) => app.map_studio.mosaic_plan = Some(Arc::new(plan)),
-                Err(error) => app.map_studio.mosaic_result = Some(Err(error)),
-            }
-        }
-    }
-
-    if app
-        .map_studio
-        .mosaic_job
-        .as_ref()
-        .is_some_and(|(_, j)| j.is_finished())
-    {
-        if let Some((_, handle)) = app.map_studio.mosaic_job.take() {
-            match handle
-                .join()
-                .unwrap_or_else(|_| Err("Error descargando mosaico".into()))
-            {
-                Ok(count) => {
-                    app.map_studio.mosaic_result = Some(Ok(count));
-                    app.map_studio.mosaic_plan = None;
-                    app.map_studio.estimate = None;
-                    app.map_studio.tex_cache = SheetTextureCache::default();
-                    app.missions.map.reload_cache();
-                    revised = true;
-                }
-                Err(e) => {
-                    app.map_studio.mosaic_result = Some(Err(e));
-                    app.map_studio.estimate = None;
-                    app.missions.map.reload_cache();
-                }
-            }
-        }
-    }
-
-    if app
-        .map_studio
-        .dem_job
-        .as_ref()
-        .is_some_and(|(_, j)| j.is_finished())
-    {
-        if let Some((_, handle)) = app.map_studio.dem_job.take() {
-            match handle
-                .join()
-                .unwrap_or_else(|_| Err("Error descargando DEM".into()))
-            {
-                Ok(path) => {
-                    let name = path
-                        .file_name()
-                        .and_then(|s| s.to_str())
-                        .unwrap_or("dem.pmtiles");
-                    app.map_studio.dem_result = Some(Ok(name.to_owned()));
-                    let maps_dir = app.missions.map.root.clone();
-                    app.map_studio.dem_packs = list_dem_packs(&maps_dir);
-                    if let Some(idx) = app
-                        .map_studio
-                        .dem_packs
-                        .iter()
-                        .position(|pack| pack.path == path)
-                    {
-                        app.map_studio.select_dem(idx);
-                        app.map_studio.show_relief = app.map_studio.dem_store.is_some();
-                        if !app.map_studio.show_relief {
-                            app.map_studio.dem_result = Some(Err("Paquete DEM no válido".into()));
-                        }
-                    } else {
-                        app.map_studio.dem_result = Some(Err("Paquete DEM no válido".into()));
-                    }
-                    revised = true;
-                }
-                Err(e) => {
-                    app.map_studio.dem_result = Some(Err(e));
-                }
-            }
-        }
-    }
-
-    if app
-        .map_studio
-        .relief_job
-        .as_ref()
-        .is_some_and(JoinHandle::is_finished)
-    {
-        if let Some(handle) = app.map_studio.relief_job.take() {
-            match handle.join() {
-                Ok((generation, _, _)) if generation != app.map_studio.dem_generation => {}
-                Ok((_, view, Ok(rgba))) => {
-                    let size = [rgba.width() as usize, rgba.height() as usize];
-                    let tex = ctx.load_texture(
-                        "studio-dem-relief",
-                        egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw()),
-                        egui::TextureOptions::LINEAR,
-                    );
-                    app.map_studio.relief_tex = Some((view, tex));
-                }
-                _ => {
-                    app.map_studio.error = "Paquete DEM no válido".into();
-                    app.map_studio.show_relief = false;
-                }
-            }
-        }
-    }
-
     if app
         .map_studio
         .forest_job
@@ -921,19 +537,9 @@ fn poll_studio(app: &mut CometaApp, ctx: &egui::Context, home_fix: Option<[f64; 
     app.map_studio.poll_profile(home_fix);
     if app.map_studio.profile_dirty
         || app.map_studio.profile_job.is_some()
-        || app.map_studio.quick_job.is_some()
-        || app.map_studio.planning.is_some()
-        || app.map_studio.mosaic_job.is_some()
-        || app.map_studio.dem_job.is_some()
-        || app.map_studio.relief_job.is_some()
         || app.map_studio.forest_job.is_some()
     {
         ctx.request_repaint_after(Duration::from_millis(80));
-    }
-
-    if revised {
-        app.revisions.bump_maps();
-        crate::minimap::revisions().bump_maps();
     }
 }
 
@@ -943,65 +549,6 @@ const VECTOR: &str = "@vector";
 
 const STATUS_WIDTH: f32 = 360.;
 const STATUS_HEIGHT: f32 = 52.;
-
-// Cover exactly the planned sheets, including strips along a route. The
-// viewport may already have moved by the time the pilot starts downloading.
-fn terrain_plan(plan: &MosaicPlan, zoom: u8) -> Result<TerrainPlan, String> {
-    let areas: Vec<_> = plan
-        .sheets
-        .iter()
-        .map(|s| Area::from_view(s.center, s.span, s.span))
-        .collect();
-    let tiles = dem::coverage_tiles(&areas, zoom)?;
-    let missing = plan.sheets.len().saturating_sub(plan.cached_count);
-    let bytes = plan.est_bytes * missing as u64 / plan.sheets.len().max(1) as u64
-        + tiles.len() as u64 * 256 * 1024;
-    Ok((areas, tiles.len(), bytes))
-}
-
-fn plan_download(app: &mut CometaApp, area: Area, route: Option<Vec<Point>>) {
-    let map = &app.missions.map;
-    let (layer, px, format) = (
-        map.selected_layer(),
-        map.selected_px(),
-        map.selected_format(),
-    );
-    let root = map.root.clone();
-    let studio = &mut app.map_studio;
-    let span = studio.mosaic_cell_span;
-    studio.estimate = None;
-    studio.mosaic_plan = None;
-    studio.mosaic_result = None;
-    // Validating cached 8K sheets can touch many files. Never do this in a paint callback.
-    studio.planning = Some(std::thread::spawn(move || match route {
-        Some(points) => mosaic::plan_corridor(&points, 300., layer, span, px, format, &root),
-        None => mosaic::plan_area(area, layer, span, px, format, &root),
-    }));
-}
-
-fn start_dem(app: &mut CometaApp, areas: Vec<Area>, zoom: u8) {
-    let tx = Arc::new(Transfer::default());
-    let job_tx = tx.clone();
-    let root = app.missions.map.root.clone();
-    let handle = std::thread::spawn(move || {
-        let rt = cometa_core::runtime::io()?;
-        rt.block_on(dem::fetch_dem(&areas, zoom, &root, &job_tx))
-    });
-    app.map_studio.dem_result = None;
-    app.map_studio.dem_job = Some((tx, handle));
-}
-
-fn start_mosaic(app: &mut CometaApp, plan: Arc<MosaicPlan>) {
-    app.map_studio.mosaic_result = None;
-    let tx = Arc::new(Transfer::default());
-    let job_tx = tx.clone();
-    let root = app.missions.map.root.clone();
-    let handle = std::thread::spawn(move || {
-        let rt = cometa_core::runtime::io()?;
-        rt.block_on(mosaic::fetch_mosaic(&plan, &root, &job_tx))
-    });
-    app.map_studio.mosaic_job = Some((tx, handle));
-}
 
 fn list_dem_packs(maps_dir: &Path) -> Vec<DemPack> {
     let Ok(rd) = std::fs::read_dir(maps_dir) else {
@@ -1044,31 +591,9 @@ fn nice_scale_m(raw: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cometa_core::atlas::SheetFormat;
+    use cometa_core::atlas::dem;
     use cometa_core::sticks::{GamepadReading, XINPUT_B, XINPUT_RIGHT_SHOULDER, XINPUT_Y};
 
-    #[test]
-    fn combined_download_counts_overlapping_terrain_once_and_only_missing_sheets() {
-        let sheet = Sheet::from_center(Layer::Aerial, [0., 0.], 500., atlas::PX, SheetFormat::Png);
-        let plan = MosaicPlan {
-            id: "test".into(),
-            name: "test".into(),
-            layer: Layer::Aerial,
-            width_px: atlas::PX,
-            format: SheetFormat::Png,
-            cell_span_m: 500.,
-            sheets: vec![sheet.clone(), sheet],
-            cached_count: 1,
-            est_bytes: 2000,
-        };
-        let (areas, tiles, bytes) = terrain_plan(&plan, dem::MIN_ZOOM).unwrap();
-        assert_eq!(areas.len(), 2);
-        assert_eq!(
-            tiles,
-            dem::area_tiles(areas[0], dem::MIN_ZOOM).unwrap().len()
-        );
-        assert_eq!(bytes, 1000 + tiles as u64 * 256 * 1024);
-    }
 
     fn studio_reading(active: bool) -> GamepadReading {
         GamepadReading {
@@ -1117,58 +642,7 @@ mod tests {
         }
     }
 
-    #[test]
-    fn even_eight_full_size_previews_fit_the_cache_including_mipmaps() {
-        for count in 1..=MAX_TEX_SHEETS {
-            let edge = sheet_limit(4096, count) as usize;
-            assert!(edge >= 2048);
-            assert!((edge * edge * 16).div_ceil(3) * count <= MAX_TEX_BYTES);
-        }
-        assert_eq!(sheet_limit(4096, 2), 4096);
-        assert_eq!(sheet_limit(1024, 8), 1024);
-    }
 
-    #[test]
-    fn a_bad_or_removed_map_is_not_reloaded_every_frame_or_restored_by_a_late_job() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        let sheet = Sheet::from_center(Layer::Aerial, [0., 0.], 500., 256, SheetFormat::Png);
-        let key = sheet.cache_key();
-        let mut cache = SheetTextureCache::default();
-        let ctx = egui::Context::default();
-        let finish = |cache: &mut SheetTextureCache| {
-            let start = std::time::Instant::now();
-            while !cache.inflight.as_ref().unwrap().1.is_finished() {
-                assert!(start.elapsed().as_secs() < 5);
-                std::thread::sleep(Duration::from_millis(2));
-            }
-        };
-        cache.request(&sheet, root, 128);
-        finish(&mut cache);
-        assert!(cache.poll(&ctx).is_err());
-        cache.request(&sheet, root, 128);
-        assert!(cache.inflight.is_none());
-        cache.evict(&key);
-        image::RgbImage::new(256, 256)
-            .save_with_format(
-                sheet.base(root).with_extension("map"),
-                image::ImageFormat::Png,
-            )
-            .unwrap();
-        cache.request(&sheet, root, 128);
-        finish(&mut cache);
-        cache.evict(&key);
-        assert!(!cache.poll(&ctx).unwrap());
-        assert!(cache.get(&key).is_none());
-        cache.request(&sheet, root, 128);
-        finish(&mut cache);
-        assert!(cache.poll(&ctx).unwrap());
-        assert_eq!(cache.get(&key).unwrap().tex.resolution(), [128, 128]);
-        cache.request(&sheet, root, 128);
-        assert!(cache.inflight.is_none());
-        cache.evict(&key);
-        assert_eq!(cache.total_bytes, 0);
-    }
     fn terrain_file(dir: &Path, id: &str, elevation: u8) -> PathBuf {
         let img = image::RgbImage::from_pixel(256, 256, image::Rgb([128, elevation, 0]));
         let mut buf = std::io::Cursor::new(Vec::new());

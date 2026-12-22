@@ -320,32 +320,6 @@ fn state_label(state: WeatherState) -> &'static str {
     }
 }
 
-fn sky_label(code: Option<u8>) -> &'static str {
-    match code {
-        Some(0) => t("Despejado"),
-        Some(1..=2) => t("Parcialmente nublado"),
-        Some(3) => t("Nublado"),
-        Some(45 | 48) => t("Niebla"),
-        Some(51..=57) => t("Llovizna"),
-        Some(61..=67 | 80..=82) => t("Lluvia"),
-        Some(71..=77 | 85..=86) => t("Nieve"),
-        Some(95..=99) => t("Tormenta"),
-        _ => "—",
-    }
-}
-
-fn minutes(age_s: i64) -> i64 {
-    (age_s.max(0) + 30) / 60
-}
-
-fn visibility_text(m: Option<f64>) -> String {
-    match m {
-        Some(v) if v >= 1000. => format!("{:.1} km", v / 1000.),
-        Some(v) => format!("{v:.0} m"),
-        None => "—".into(),
-    }
-}
-
 /// The wind for the corner of the cockpit, or null when the pilot turned it off.
 /// The gust is only worth the room when it is close to what a Neo can take, and
 /// an old reading always says so.
@@ -490,25 +464,6 @@ mod tests {
         assert!(!w.takeoff_blocked(&settings, false, true, now));
         w.data = Some(sample(now, 8.0, 8.0, 0));
         assert!(w.takeoff_blocked(&settings, false, true, now));
-    }
-
-    #[test]
-    fn sky_labels_are_defined_for_every_wmo_group() {
-        for code in [
-            None,
-            Some(0),
-            Some(2),
-            Some(3),
-            Some(48),
-            Some(55),
-            Some(65),
-            Some(75),
-            Some(82),
-            Some(99),
-        ] {
-            assert!(!sky_label(code).is_empty());
-        }
-        assert_eq!(sky_label(Some(0)), t("Despejado"));
     }
 
     #[test]

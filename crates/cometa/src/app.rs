@@ -403,6 +403,7 @@ pub struct CometaApp {
     pub journal: crate::mission::Journal,
     pub missions: crate::atlas_ui::Center,
     pub map_studio: crate::map_studio::MapStudio,
+    maps_page: maps::State,
     pub player: crate::player::MissionPlayer,
     pub batteries: cometa_core::batteries::BatteryStore,
     pub batt_new_name: String,
@@ -790,6 +791,7 @@ impl CometaApp {
             journal: crate::mission::Journal::new(),
             missions: crate::atlas_ui::Center::new(),
             map_studio: crate::map_studio::MapStudio::default(),
+            maps_page: Default::default(),
             player: crate::player::MissionPlayer::default(),
             batteries: cometa_core::batteries::BatteryStore::load(&cometa_core::cred::config_dir()),
             batt_new_name: String::new(),
@@ -1302,6 +1304,8 @@ impl CometaApp {
             cometa_core::sync::lock(&shared.controls).weather_hold = held;
         }
         crate::traffic::tick(self);
+        crate::enaire::tick(self);
+        maps::tick(self);
         if let Some(result) = self.journal.poll() {
             match result {
                 Ok(Some(mut report)) => {

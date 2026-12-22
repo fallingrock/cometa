@@ -67,7 +67,8 @@ export function App() {
         <div class="flex h-full">
           <Sidebar page={page} />
           <Body page={page} />
-          <AlertLane class="right-4 bottom-4 max-w-120 justify-items-end!" />
+          {/* Above the credit that maps carry in that corner. */}
+          <AlertLane class="right-4 bottom-12 max-w-120 justify-items-end!" />
         </div>
       ) : (
         <Cockpit />

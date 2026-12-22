@@ -24,6 +24,379 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       ]
     }
   ],
+  "airspace": [
+    {
+      "zones": {
+        "loading": true,
+        "updating": false,
+        "error": "No se pudieron descargar las zonas",
+        "data": {
+          "updated": "0-0-0",
+          "downloaded": "0-0-0",
+          "days": 0,
+          "old": true,
+          "counts": [
+            0,
+            0,
+            0
+          ],
+          "discarded": 0
+        },
+        "overlay": "airspace/abc.json"
+      },
+      "pilot": {
+        "fix": null,
+        "status": "Sin receptor GNSS",
+        "searching": false,
+        "port": "",
+        "windows": false,
+        "ip": false,
+        "canSearch": false
+      },
+      "weather": {
+        "demo": true,
+        "wind": {
+          "text": "0 m/s",
+          "from": 0,
+          "tone": "ok"
+        },
+        "loading": false,
+        "error": null,
+        "place": "Dron",
+        "located": true,
+        "neo": true
+      },
+      "traffic": {
+        "demo": true,
+        "status": {
+          "text": "Aviones simulados, sin red",
+          "tone": "info"
+        },
+        "url": "",
+        "cloud": false,
+        "hasKey": false
+      }
+    },
+    {
+      "zones": {
+        "loading": true,
+        "updating": false,
+        "error": null,
+        "data": null,
+        "overlay": null
+      },
+      "pilot": {
+        "fix": null,
+        "status": "Sin receptor GNSS",
+        "searching": false,
+        "port": "",
+        "windows": false,
+        "ip": false,
+        "canSearch": false
+      },
+      "weather": {
+        "demo": false,
+        "wind": null,
+        "loading": false,
+        "error": null,
+        "place": "Despegue",
+        "located": true,
+        "neo": false
+      },
+      "traffic": {
+        "demo": false,
+        "status": {
+          "text": "Desactivado",
+          "tone": "idle"
+        },
+        "url": "",
+        "cloud": false,
+        "hasKey": false
+      }
+    },
+    {
+      "zones": {
+        "loading": true,
+        "updating": false,
+        "error": null,
+        "data": null,
+        "overlay": null
+      },
+      "pilot": {
+        "fix": null,
+        "status": "Sin receptor GNSS",
+        "searching": false,
+        "port": "",
+        "windows": false,
+        "ip": false,
+        "canSearch": false
+      },
+      "weather": {
+        "demo": false,
+        "wind": null,
+        "loading": false,
+        "error": null,
+        "place": "Despegue",
+        "located": true,
+        "neo": true
+      },
+      "traffic": {
+        "demo": false,
+        "status": {
+          "text": "Desactivado",
+          "tone": "idle"
+        },
+        "url": "",
+        "cloud": false,
+        "hasKey": false
+      }
+    },
+    {
+      "zones": {
+        "loading": true,
+        "updating": false,
+        "error": null,
+        "data": null,
+        "overlay": null
+      },
+      "pilot": {
+        "fix": null,
+        "status": "Sin receptor GNSS",
+        "searching": false,
+        "port": "",
+        "windows": false,
+        "ip": false,
+        "canSearch": false
+      },
+      "weather": {
+        "demo": false,
+        "wind": null,
+        "loading": false,
+        "error": null,
+        "place": "Dron",
+        "located": true,
+        "neo": false
+      },
+      "traffic": {
+        "demo": false,
+        "status": {
+          "text": "Desactivado",
+          "tone": "idle"
+        },
+        "url": "",
+        "cloud": false,
+        "hasKey": false
+      }
+    },
+    {
+      "zones": {
+        "loading": true,
+        "updating": false,
+        "error": null,
+        "data": null,
+        "overlay": null
+      },
+      "pilot": {
+        "fix": null,
+        "status": "Sin receptor GNSS",
+        "searching": false,
+        "port": "",
+        "windows": false,
+        "ip": false,
+        "canSearch": false
+      },
+      "weather": {
+        "demo": false,
+        "wind": null,
+        "loading": false,
+        "error": null,
+        "place": "Dron",
+        "located": true,
+        "neo": true
+      },
+      "traffic": {
+        "demo": false,
+        "status": {
+          "text": "Desactivado",
+          "tone": "idle"
+        },
+        "url": "",
+        "cloud": false,
+        "hasKey": false
+      }
+    },
+    {
+      "zones": {
+        "loading": true,
+        "updating": false,
+        "error": null,
+        "data": null,
+        "overlay": null
+      },
+      "pilot": {
+        "fix": null,
+        "status": "Sin receptor GNSS",
+        "searching": false,
+        "port": "",
+        "windows": false,
+        "ip": false,
+        "canSearch": false
+      },
+      "weather": {
+        "demo": true,
+        "wind": {
+          "text": "0 m/s",
+          "from": 0,
+          "tone": "ok"
+        },
+        "loading": false,
+        "error": null,
+        "place": "Dron",
+        "located": true,
+        "neo": true
+      },
+      "traffic": {
+        "demo": true,
+        "status": {
+          "text": "Aviones simulados, sin red",
+          "tone": "info"
+        },
+        "url": "",
+        "cloud": false,
+        "hasKey": false
+      }
+    },
+    {
+      "zones": {
+        "loading": true,
+        "updating": false,
+        "error": null,
+        "data": null,
+        "overlay": null
+      },
+      "pilot": {
+        "fix": null,
+        "status": "Sin receptor GNSS",
+        "searching": false,
+        "port": "",
+        "windows": false,
+        "ip": false,
+        "canSearch": false
+      },
+      "weather": {
+        "demo": true,
+        "wind": {
+          "text": "0 m/s",
+          "from": 0,
+          "tone": "ok"
+        },
+        "loading": false,
+        "error": null,
+        "place": "Piloto virtual",
+        "located": true,
+        "neo": true
+      },
+      "traffic": {
+        "demo": true,
+        "status": {
+          "text": "Aviones simulados, sin red",
+          "tone": "info"
+        },
+        "url": "",
+        "cloud": false,
+        "hasKey": false
+      }
+    },
+    {
+      "zones": {
+        "loading": true,
+        "updating": false,
+        "error": null,
+        "data": null,
+        "overlay": null
+      },
+      "pilot": {
+        "fix": null,
+        "status": "Sin receptor GNSS",
+        "searching": false,
+        "port": "",
+        "windows": false,
+        "ip": false,
+        "canSearch": true
+      },
+      "weather": {
+        "demo": false,
+        "wind": null,
+        "loading": false,
+        "error": null,
+        "place": null,
+        "located": false,
+        "neo": false
+      },
+      "traffic": {
+        "demo": false,
+        "status": {
+          "text": "Desactivado",
+          "tone": "idle"
+        },
+        "url": "",
+        "cloud": false,
+        "hasKey": false
+      }
+    },
+    {
+      "zones": {
+        "loading": true,
+        "updating": false,
+        "error": null,
+        "data": {
+          "updated": null,
+          "downloaded": "0-0-0",
+          "days": 0,
+          "old": false,
+          "counts": [
+            0,
+            0,
+            0
+          ],
+          "discarded": 0
+        },
+        "overlay": null
+      },
+      "pilot": {
+        "fix": null,
+        "status": "Sin receptor GNSS",
+        "searching": false,
+        "port": "",
+        "windows": false,
+        "ip": false,
+        "canSearch": false
+      },
+      "weather": {
+        "demo": true,
+        "wind": {
+          "text": "0 m/s",
+          "from": 0,
+          "tone": "ok"
+        },
+        "loading": false,
+        "error": null,
+        "place": "Dron",
+        "located": true,
+        "neo": true
+      },
+      "traffic": {
+        "demo": true,
+        "status": {
+          "text": "Aviones simulados, sin red",
+          "tone": "info"
+        },
+        "url": "",
+        "cloud": false,
+        "hasKey": false
+      }
+    }
+  ],
   "alerts": [
     {
       "main": null,
@@ -98,6 +471,28 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "tone": "ok"
       },
       "zone": null
+    },
+    {
+      "wind": {
+        "text": "0 m/s",
+        "from": 0,
+        "tone": "ok"
+      },
+      "zone": {
+        "text": "Revisa la zona",
+        "tone": "info"
+      }
+    },
+    {
+      "wind": {
+        "text": "0 m/s",
+        "from": 0,
+        "tone": "ok"
+      },
+      "zone": {
+        "text": "Zona publicada",
+        "tone": "danger"
+      }
     },
     {
       "wind": {
@@ -2633,6 +3028,135 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       ]
     }
   ],
+  "download": [
+    {
+      "choice": {
+        "reach": "view",
+        "streets": true,
+        "aerial": true,
+        "topo": false,
+        "relief": true,
+        "detail": 0,
+        "px": null,
+        "png": false,
+        "cell_m": null,
+        "relief_zoom": null,
+        "street_zoom": null
+      },
+      "route": 0,
+      "corridor": [],
+      "parts": [
+        {
+          "part": "streets",
+          "bytes": null,
+          "have": false,
+          "why": "Mueve el mapa para elegir la zona"
+        },
+        {
+          "part": "aerial",
+          "bytes": null,
+          "have": false,
+          "why": "Mueve el mapa para elegir la zona"
+        },
+        {
+          "part": "topo",
+          "bytes": null,
+          "have": false,
+          "why": "Mueve el mapa para elegir la zona"
+        },
+        {
+          "part": "relief",
+          "bytes": null,
+          "have": false,
+          "why": "Mueve el mapa para elegir la zona"
+        }
+      ],
+      "ready": true,
+      "total": 0,
+      "free": 0,
+      "fits": true,
+      "with": {
+        "streetZoom": 0,
+        "reliefZoom": 0,
+        "cell": 0,
+        "px": 0,
+        "metres": 0
+      },
+      "job": {
+        "part": "streets",
+        "value": 0,
+        "bytes": 0,
+        "of": 0,
+        "stopping": false
+      },
+      "done": [
+        {
+          "part": "streets",
+          "why": null
+        },
+        {
+          "part": "aerial",
+          "why": "x"
+        }
+      ]
+    },
+    {
+      "choice": {
+        "reach": "view",
+        "streets": true,
+        "aerial": true,
+        "topo": false,
+        "relief": true,
+        "detail": 0,
+        "px": null,
+        "png": false,
+        "cell_m": null,
+        "relief_zoom": null,
+        "street_zoom": null
+      },
+      "route": 0,
+      "corridor": [],
+      "parts": [
+        {
+          "part": "streets",
+          "bytes": null,
+          "have": false,
+          "why": null
+        },
+        {
+          "part": "aerial",
+          "bytes": null,
+          "have": false,
+          "why": null
+        },
+        {
+          "part": "topo",
+          "bytes": null,
+          "have": false,
+          "why": null
+        },
+        {
+          "part": "relief",
+          "bytes": null,
+          "have": false,
+          "why": null
+        }
+      ],
+      "ready": false,
+      "total": 0,
+      "free": 0,
+      "fits": true,
+      "with": {
+        "streetZoom": 0,
+        "reliefZoom": 0,
+        "cell": 0,
+        "px": 0,
+        "metres": 0
+      },
+      "job": null,
+      "done": null
+    }
+  ],
   "flight": [
     {
       "source": "clip",
@@ -2887,8 +3411,363 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       ]
     }
   ],
+  "here": [
+    null,
+    {
+      "at": [
+        0,
+        0
+      ],
+      "coords": "0, -0",
+      "from": "A 0 m de ti, al S",
+      "looking": false,
+      "height": null,
+      "zones": {
+        "data": true,
+        "title": "Zona publicada",
+        "tone": "danger",
+        "hits": [
+          {
+            "title": "CTR de prueba",
+            "layer": 0,
+            "kind": "Condicional",
+            "group": "Aeronáuticas",
+            "limits": "0–∞ m AGL",
+            "reason": "Tránsito aéreo",
+            "message": "Coordinar",
+            "contact": "Torre",
+            "active": true
+          }
+        ],
+        "more": 0,
+        "date": "0-0-0"
+      },
+      "wind": {
+        "wind": {
+          "text": "0 m/s",
+          "from": 0,
+          "tone": "ok"
+        },
+        "why": null
+      }
+    }
+  ],
   "hold": [
     0
+  ],
+  "maps": [
+    {
+      "places": [
+        {
+          "id": "drone",
+          "name": "Dron",
+          "at": [
+            0,
+            0
+          ],
+          "detail": "0 m"
+        },
+        {
+          "id": "pilot",
+          "name": "Tú",
+          "at": [
+            0,
+            0
+          ],
+          "detail": null
+        },
+        {
+          "id": "home",
+          "name": "Despegue",
+          "at": [
+            0,
+            0
+          ],
+          "detail": "0 m"
+        },
+        {
+          "id": "encinar",
+          "name": "El Encinar, el campo del simulador",
+          "at": [
+            0,
+            0
+          ],
+          "detail": "0 m"
+        }
+      ],
+      "saved": [
+        {
+          "id": "0acb0a0",
+          "kind": "photo",
+          "layer": "aerial",
+          "zoom": null,
+          "sheets": 0,
+          "metres": 0,
+          "date": null,
+          "bytes": 0,
+          "bounds": [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ]
+        },
+        {
+          "id": "c0cd0ec0ab0",
+          "kind": "photo",
+          "layer": "aerial",
+          "zoom": null,
+          "sheets": 0,
+          "metres": 0,
+          "date": null,
+          "bytes": 0,
+          "bounds": [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ]
+        }
+      ],
+      "exporting": null,
+      "busy": true
+    },
+    {
+      "places": [
+        {
+          "id": "drone",
+          "name": "Dron",
+          "at": [
+            0,
+            0
+          ],
+          "detail": "0 m"
+        },
+        {
+          "id": "pilot",
+          "name": "Tú",
+          "at": [
+            0,
+            0
+          ],
+          "detail": null
+        },
+        {
+          "id": "home",
+          "name": "Despegue",
+          "at": [
+            0,
+            0
+          ],
+          "detail": "0 m"
+        },
+        {
+          "id": "encinar",
+          "name": "El Encinar, el campo del simulador",
+          "at": [
+            0,
+            0
+          ],
+          "detail": "0 m"
+        }
+      ],
+      "saved": null,
+      "exporting": null,
+      "busy": false
+    },
+    {
+      "places": [
+        {
+          "id": "drone",
+          "name": "Dron",
+          "at": [
+            0,
+            0
+          ],
+          "detail": null
+        },
+        {
+          "id": "pilot",
+          "name": "Tú",
+          "at": null,
+          "detail": "Sin tu posición: mira Ajustes, Espacio aéreo"
+        },
+        {
+          "id": "home",
+          "name": "Despegue",
+          "at": [
+            0,
+            0
+          ],
+          "detail": null
+        },
+        {
+          "id": "encinar",
+          "name": "El Encinar, el campo del simulador",
+          "at": [
+            0,
+            0
+          ],
+          "detail": null
+        }
+      ],
+      "saved": null,
+      "exporting": null,
+      "busy": false
+    },
+    {
+      "places": [
+        {
+          "id": "drone",
+          "name": "Dron",
+          "at": [
+            0,
+            0
+          ],
+          "detail": null
+        },
+        {
+          "id": "pilot",
+          "name": "Tú",
+          "at": null,
+          "detail": "Sin tu posición: mira Ajustes, Espacio aéreo"
+        },
+        {
+          "id": "home",
+          "name": "Despegue",
+          "at": null,
+          "detail": "Aún no hay punto de casa"
+        },
+        {
+          "id": "encinar",
+          "name": "El Encinar, el campo del simulador",
+          "at": [
+            0,
+            0
+          ],
+          "detail": null
+        }
+      ],
+      "saved": null,
+      "exporting": null,
+      "busy": false
+    },
+    {
+      "places": [
+        {
+          "id": "drone",
+          "name": "Dron",
+          "at": null,
+          "detail": "Sin posición: conecta un dron con GPS"
+        },
+        {
+          "id": "pilot",
+          "name": "Tú",
+          "at": [
+            0,
+            0
+          ],
+          "detail": null
+        },
+        {
+          "id": "home",
+          "name": "Despegue",
+          "at": null,
+          "detail": "Aún no hay punto de casa"
+        },
+        {
+          "id": "encinar",
+          "name": "El Encinar, el campo del simulador",
+          "at": [
+            0,
+            0
+          ],
+          "detail": "0 m"
+        }
+      ],
+      "saved": null,
+      "exporting": null,
+      "busy": false
+    },
+    {
+      "places": [
+        {
+          "id": "drone",
+          "name": "Dron",
+          "at": null,
+          "detail": "Sin posición: conecta un dron con GPS"
+        },
+        {
+          "id": "pilot",
+          "name": "Tú",
+          "at": null,
+          "detail": "Sin tu posición: mira Ajustes, Espacio aéreo"
+        },
+        {
+          "id": "home",
+          "name": "Despegue",
+          "at": [
+            0,
+            0
+          ],
+          "detail": null
+        },
+        {
+          "id": "encinar",
+          "name": "El Encinar, el campo del simulador",
+          "at": [
+            0,
+            0
+          ],
+          "detail": null
+        }
+      ],
+      "saved": null,
+      "exporting": null,
+      "busy": false
+    },
+    {
+      "places": [
+        {
+          "id": "drone",
+          "name": "Dron",
+          "at": null,
+          "detail": "Sin posición: conecta un dron con GPS"
+        },
+        {
+          "id": "pilot",
+          "name": "Tú",
+          "at": null,
+          "detail": "Sin tu posición: mira Ajustes, Espacio aéreo"
+        },
+        {
+          "id": "home",
+          "name": "Despegue",
+          "at": null,
+          "detail": "Aún no hay punto de casa"
+        },
+        {
+          "id": "encinar",
+          "name": "El Encinar, el campo del simulador",
+          "at": [
+            0,
+            0
+          ],
+          "detail": null
+        }
+      ],
+      "saved": null,
+      "exporting": null,
+      "busy": false
+    }
   ],
   "mini": [
     null,
@@ -3583,6 +4462,51 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         }
       ],
       "trail": []
+    },
+    {
+      "marks": [
+        {
+          "kind": "traffic",
+          "turn": 0,
+          "label": "DEMO, 0 m, 0 m · baro",
+          "stale": false,
+          "at": [
+            0,
+            0
+          ]
+        },
+        {
+          "kind": "home",
+          "turn": null,
+          "label": "",
+          "stale": false,
+          "at": [
+            0,
+            0
+          ]
+        },
+        {
+          "kind": "pilot",
+          "turn": null,
+          "label": "0 m SE",
+          "stale": false,
+          "at": [
+            0,
+            0
+          ]
+        },
+        {
+          "kind": "drone",
+          "turn": 0,
+          "label": "",
+          "stale": false,
+          "at": [
+            0,
+            0
+          ]
+        }
+      ],
+      "trail": []
     }
   ],
   "trace": [
@@ -3607,6 +4531,26 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "top": 0,
       "photos": [],
       "takes": []
+    }
+  ],
+  "traffic": [
+    null,
+    {
+      "seen": [
+        {
+          "id": "de0",
+          "at": [
+            0,
+            0
+          ],
+          "turn": 0,
+          "name": "DEMO",
+          "height": "+0 m",
+          "distance": "0 m",
+          "near": true
+        }
+      ],
+      "total": 0
     }
   ],
   "view": [

@@ -93,7 +93,17 @@ impl Tracker {
             packs_cache: Vec::new(),
         }
     }
-    fn restart(&mut self, s: &Settings) {
+    pub(crate) fn searching(&self) -> bool {
+        self.searching.is_some()
+    }
+    /// Listens to the serial ports for a receiver; `track` takes the answer.
+    pub(crate) fn find_receiver(&mut self, skip: Vec<String>) {
+        if self.searching.is_none() {
+            self.pilot.stop();
+            self.searching = Some(std::thread::spawn(move || position::probe(&skip)));
+        }
+    }
+    pub(crate) fn restart(&mut self, s: &Settings) {
         self.pilot.stop();
         self.pilot = Pilot::start(
             s.pilot_gnss_port.clone(),
@@ -103,50 +113,6 @@ impl Tracker {
     }
     pub fn pilot_fix(&self) -> Option<Fix> {
         self.pilot.latest().filter(Fix::is_fresh)
-    }
-    /// Renders twice the visible span, so the map only redraws when the drone
-    /// leaves the middle of the texture or the scale changes.
-    fn background(&mut self, ctx: &egui::Context, c: Point, span: f64, side: f32) {
-        if self.job.as_ref().is_some_and(JoinHandle::is_finished) {
-            match self.job.take().map(JoinHandle::join) {
-                Some(Ok((view, Some(chart)))) => {
-                    let size = [chart.width as usize, chart.height as usize];
-                    let image = egui::ColorImage::from_rgba_unmultiplied(size, &chart.rgba);
-                    let texture = ctx.load_texture(
-                        "minimap",
-                        image,
-                        egui::TextureOptions::LINEAR
-                            .with_mipmap_mode(Some(egui::TextureFilter::Linear)),
-                    );
-                    self.failed = None;
-                    self.map = Some((view, texture));
-                }
-                Some(Ok((view, None))) => self.failed = Some(view),
-                _ => {}
-            }
-        }
-        let fits = self.map.as_ref().is_some_and(|(v, _)| {
-            (v.span - 2. * span).abs() < 1.
-                && (v.center[0] - c[0]).abs() < span / 2.
-                && (v.center[1] - c[1]).abs() < span / 2.
-        });
-        let px = raster_side(side, ctx.pixels_per_point());
-        let view = cartography::View {
-            center: c,
-            span: 2. * span,
-            width: px,
-            height: px,
-        };
-        if !fits && self.job.is_none() && self.failed != Some(view) {
-            let ppp = ctx.pixels_per_point();
-            let packs = self.packs_cache.clone();
-            self.job = Some(std::thread::spawn(move || {
-                (view, cartography::render_scaled(view, &packs, ppp))
-            }));
-        }
-        if self.job.is_some() {
-            ctx.request_repaint_after(Duration::from_millis(100));
-        }
     }
 }
 
@@ -433,13 +399,7 @@ impl Drop for Tracker {
     }
 }
 
-/// Device pixels for a minimap of `logical_side` points: the map covers twice
-/// its side, and the raster follows the screen scale up to 2048 px.
-fn raster_side(logical_side: f32, ppp: f32) -> u32 {
-    ((logical_side * 2.0 * ppp).round() as u32).clamp(64, 2048)
-}
-
-fn home(s: &Snapshot) -> Option<[f64; 2]> {
+pub(crate) fn home(s: &Snapshot) -> Option<[f64; 2]> {
     s.home
         .filter(|h| {
             h.homepoint_set
@@ -452,7 +412,7 @@ fn home(s: &Snapshot) -> Option<[f64; 2]> {
 
 /// The pilot on the map. In the demo they stand a few metres from its take-off
 /// point, not at their real position, which may be kilometres away.
-fn pilot_point(app: &CometaApp) -> Option<Point> {
+pub(crate) fn pilot_point(app: &CometaApp) -> Option<Point> {
     if let Some(d) = &app.demo {
         if d.reference_lost() {
             return None;
@@ -530,7 +490,7 @@ pub fn distance(m: f64) -> String {
     if m < 1000. {
         format!("{m:.0} m")
     } else {
-        format!("{:.1} km", m / 1000.)
+        crate::format::quantity(Some(m / 1000.), 1, "km")
     }
 }
 
@@ -640,16 +600,6 @@ mod tests {
     }
 
     #[test]
-    fn raster_side_follows_the_screen_scale() {
-        assert_eq!(raster_side(100., 1.0), 200);
-        assert_eq!(raster_side(100., 2.0), 400);
-        // Never above 2048 device pixels, never below 64.
-        assert_eq!(raster_side(1500., 2.0), 2048);
-        assert_eq!(raster_side(10., 1.0), 64);
-        assert_eq!(raster_side(0., 1.0), 64);
-    }
-
-    #[test]
     fn the_page_gets_a_new_chart_only_when_the_aircraft_leaves_the_old_one() {
         let mut tracker = tracker();
         let host = Host::idle();
@@ -668,25 +618,5 @@ mod tests {
         // The old one stays on screen while the next is drawn.
         assert_eq!(chart([400., 0.], 1000.).as_deref(), Some("mini/1.png"));
         assert_eq!(chart([400., 0.], 1000.).as_deref(), Some("mini/2.png"));
-    }
-
-    #[test]
-    fn failed_view_is_not_rerendered() {
-        let mut tracker = tracker();
-        let bad = cartography::View {
-            center: [0., 0.],
-            span: 0.5,
-            width: 400,
-            height: 400,
-        };
-        assert!(cartography::render_scaled(bad, &[], 1.0).is_none());
-        tracker.failed = Some(bad);
-        // The guard in `background` compares against the view it would ask for.
-        assert_eq!(tracker.failed, Some(bad));
-        assert_ne!(tracker.failed, Some(cartography::View { span: 2.0, ..bad }));
-        // A new scale clears the failure and the map renders again.
-        tracker.failed = None;
-        let good = cartography::View { span: 1000., ..bad };
-        assert!(cartography::render_scaled(good, &[], 1.0).is_some());
     }
 }

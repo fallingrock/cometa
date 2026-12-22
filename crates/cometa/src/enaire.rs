@@ -1,12 +1,12 @@
-//! Capa de zonas UAS de ENAIRE: estado, textura del mapa y página de Ajustes.
+//! Official UAS zones of ENAIRE: their cache, the picture of them for the
+//! maps and what they say about where the flight is.
 use crate::{app::CometaApp, i18n::t, theme::Tone};
 use cometa_core::{
-    atlas::{cartography::View, dem},
+    atlas::dem,
     cred,
     enaire::{self, AssessQuery, CraftDatum, Dataset, FixSample, SampleRole, ZoneState},
-    Settings,
 };
-use egui::TextureHandle;
+use serde_json::{json, Value};
 use std::{
     path::PathBuf,
     sync::Arc,
@@ -15,13 +15,8 @@ use std::{
 };
 
 type UpdateJob = JoinHandle<Result<Dataset, String>>;
-type RenderJob = ((View, [bool; 3]), JoinHandle<Option<enaire::Rendered>>);
-
-struct Frame {
-    view: View,
-    mask: [bool; 3],
-    texture: TextureHandle,
-}
+/// Name of the picture and its bytes.
+type Overlay = (String, Arc<[u8]>);
 
 pub struct Enaire {
     root: PathBuf,
@@ -29,9 +24,9 @@ pub struct Enaire {
     loading: Option<JoinHandle<Option<Dataset>>>,
     updating: Option<UpdateJob>,
     pub error: String,
-    mask: [bool; 3],
-    frame: Option<Frame>,
-    rendering: Option<RenderJob>,
+    /// The zones as the maps of the page draw them.
+    pub overlay: Option<String>,
+    building: Option<JoinHandle<Overlay>>,
     cabin_cache: Option<(Instant, ZoneState, Option<i64>)>,
 }
 
@@ -55,40 +50,52 @@ impl Enaire {
             loading,
             updating: None,
             error: String::new(),
-            mask: [true, true, true],
-            frame: None,
-            rendering: None,
+            overlay: None,
+            building: None,
             cabin_cache: None,
         }
     }
 
-    pub fn poll(&mut self, ctx: &egui::Context) {
-        if self.loading.as_ref().is_some_and(JoinHandle::is_finished) {
-            if let Ok(data) = self.loading.take().unwrap().join() {
-                self.data = data.map(Arc::new);
-                self.frame = None;
+    pub fn loading(&self) -> bool {
+        self.loading.is_some()
+    }
+
+    pub fn updating(&self) -> bool {
+        self.updating.is_some()
+    }
+
+    fn replace(&mut self, data: Dataset) {
+        let data = Arc::new(data);
+        self.data = Some(data.clone());
+        self.cabin_cache = None;
+        self.building = std::thread::Builder::new()
+            .name("cometa-enaire-paint".into())
+            .spawn(move || picture(&data))
+            .ok();
+    }
+
+    /// Takes in what its threads have finished. True when a new picture of the
+    /// zones is ready to be lent.
+    fn poll(&mut self) -> Option<Overlay> {
+        if let Some(job) = self.loading.take_if(|job| job.is_finished()) {
+            if let Ok(Some(data)) = job.join() {
+                self.replace(data);
             }
         }
-        if self.updating.as_ref().is_some_and(JoinHandle::is_finished) {
-            match self.updating.take().unwrap().join() {
+        if let Some(job) = self.updating.take_if(|job| job.is_finished()) {
+            match job.join() {
                 Ok(Ok(data)) => {
-                    self.data = Some(Arc::new(data));
-                    self.frame = None;
+                    self.replace(data);
                     self.error.clear();
                 }
                 Ok(Err(e)) => self.error = e,
-                Err(_) => self.error = t("No se pudieron descargar las zonas").into(),
+                Err(_) => self.error = "No se pudieron descargar las zonas".into(),
             }
         }
-        if self.loading.is_some()
-            || self.updating.is_some()
-            || self
-                .rendering
-                .as_ref()
-                .is_some_and(|(_, j)| !j.is_finished())
-        {
-            ctx.request_repaint_after(Duration::from_millis(100));
-        }
+        let job = self.building.take_if(|job| job.is_finished())?;
+        let made = job.join().ok()?;
+        self.overlay = Some(made.0.clone());
+        Some(made)
     }
 
     pub fn start_update(&mut self) {
@@ -102,25 +109,49 @@ impl Enaire {
             .spawn(move || enaire::download(&dir))
             .ok();
     }
+}
 
-    /// Copia la visibilidad desde Ajustes. Ocultar una capa invalida la textura.
-    pub fn sync(&mut self, s: &Settings) {
-        let show = s.enaire_show;
-        let mask = [
-            show && s.enaire_aero,
-            show && s.enaire_urbano,
-            show && s.enaire_infra,
-        ];
-        if mask != self.mask {
-            self.mask = mask;
-            self.frame = None;
-        }
+/// Every turn: what was read or downloaded reaches the app and the page.
+pub fn tick(app: &mut CometaApp) {
+    if let Some((name, bytes)) = app.missions.map.enaire.poll() {
+        app.host.lend("airspace", move |asked, _| {
+            (asked == name)
+                .then(|| crate::bridge::Loan::Bytes("application/geo+json", bytes.to_vec().into()))
+        });
     }
+}
 
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub fn active_mask(&self) -> [bool; 3] {
-        self.mask
-    }
+/// GeoJSON of every zone: `l` is its layer and `k` its kind, both by number.
+fn picture(data: &Dataset) -> Overlay {
+    let around = |ring: &[[f64; 2]]| -> Vec<[f64; 2]> {
+        enaire::simplify_ring(ring, 0.0002)
+            .into_iter()
+            .map(|p| p.map(|v| (v * 1e5).round() / 1e5))
+            .collect()
+    };
+    let features: Vec<Value> = data
+        .zones
+        .iter()
+        .map(|zone| {
+            let shapes: Vec<Vec<_>> = zone
+                .geometry
+                .iter()
+                .map(|shape| {
+                    let holes = shape.holes.iter().map(|hole| around(hole));
+                    std::iter::once(around(&shape.outer)).chain(holes).collect()
+                })
+                .collect();
+            json!({
+                "type": "Feature",
+                "properties": {"l": zone.layer as u8, "k": zone.kind as u8},
+                "geometry": {"type": "MultiPolygon", "coordinates": shapes},
+            })
+        })
+        .collect();
+    let body = json!({"type": "FeatureCollection", "features": features}).to_string();
+    let mark = data.layer_fingerprint();
+    let name = mark.iter().take(6).map(|b| format!("{b:02x}")).collect::<String>();
+    (format!("{name}.json"), body.into_bytes().into())
 }
 
 pub(crate) fn status_tone(state: ZoneState) -> Tone {
@@ -130,28 +161,6 @@ pub(crate) fn status_tone(state: ZoneState) -> Tone {
         ZoneState::Published => Tone::Danger,
         ZoneState::Incomplete => Tone::Warn,
     }
-}
-
-fn point_state(data: &Dataset, lat: f64, lon: f64) -> ZoneState {
-    let now = chrono::Utc::now();
-    let sample = [FixSample {
-        lat,
-        lon,
-        height_m: None,
-        datum: CraftDatum::Unknown,
-        role: SampleRole::Craft,
-    }];
-    enaire::assess(
-        data,
-        &sample,
-        AssessQuery {
-            now,
-            today: now.date_naive(),
-            ground: None,
-            from_ip: false,
-        },
-    )
-    .state
 }
 
 fn drone_samples(app: &CometaApp) -> Vec<FixSample> {
@@ -272,7 +281,7 @@ pub fn cabin_status(app: &mut CometaApp) -> CabinStatus {
     CabinStatus { state, age_days }
 }
 
-fn reason_label(reason: &str) -> &'static str {
+pub(crate) fn reason_label(reason: &str) -> &'static str {
     match reason {
         "AIR_TRAFFIC" => "Tránsito aéreo",
         "PRIVACY" => "Privacidad",
@@ -281,22 +290,6 @@ fn reason_label(reason: &str) -> &'static str {
         "OTHER" => "Otras razones",
         _ => "Zona UAS",
     }
-}
-
-fn thousands(n: usize) -> String {
-    let raw = n.to_string();
-    let mut out = String::new();
-    for (i, ch) in raw.chars().enumerate() {
-        if i > 0 && (raw.len() - i).is_multiple_of(3) {
-            out.push('.');
-        }
-        out.push(ch);
-    }
-    out
-}
-
-fn date_only(stamp: &str) -> &str {
-    stamp.get(..10).unwrap_or(stamp)
 }
 
 fn home_point(app: &CometaApp) -> Option<[f64; 2]> {
@@ -311,29 +304,43 @@ fn home_point(app: &CometaApp) -> Option<[f64; 2]> {
         .map(|h| [h.lat, h.lon])
 }
 
-fn edit(app: &mut CometaApp, change: impl FnOnce(&mut Settings)) {
-    app.edit_settings(change);
-}
-
-/// Rectángulo de indicaciones para las pruebas de la capa (sin red).
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn mask_follows_settings_and_invalidates_cache() {
-        let mut e = Enaire::new();
-        e.frame = None;
-        let mut s = Settings::default();
-        e.sync(&s);
-        assert_eq!(e.active_mask(), [true, true, true]);
-        s.enaire_show = false;
-        e.sync(&s);
-        assert_eq!(e.active_mask(), [false, false, false]);
-        s.enaire_show = true;
-        s.enaire_infra = false;
-        e.sync(&s);
-        assert_eq!(e.active_mask(), [true, true, false]);
+    fn every_zone_is_drawn_with_its_holes_and_under_a_name_of_its_content() {
+        let zone = cometa_core::enaire::Zone {
+            id: "Z".into(),
+            name: "Zona".into(),
+            layer: enaire::Layer::Infra,
+            kind: enaire::ZoneKind::Prohibited,
+            reason: String::new(),
+            lower: 0.,
+            lower_ref: enaire::VerticalDatum::Agl,
+            upper: None,
+            upper_ref: enaire::VerticalDatum::Agl,
+            message: String::new(),
+            contact: String::new(),
+            limited: false,
+            schedule_unreadable: false,
+            windows: Vec::new(),
+            geometry: vec![enaire::Polygon {
+                outer: vec![[0., 0.], [1., 0.], [1., 1.], [0., 1.], [0., 0.]],
+                holes: vec![vec![[0.2, 0.2], [0.4, 0.2], [0.4, 0.4], [0.2, 0.2]]],
+            }],
+            rings: Vec::new(),
+            bbox: [0., 0., 1., 1.],
+        };
+        let mut data = Dataset::default();
+        data.zones.push(zone);
+        let (name, body) = picture(&data);
+        let shown: Value = serde_json::from_slice(&body).unwrap();
+        let feature = &shown["features"][0];
+        assert_eq!(feature["properties"], json!({"l": 2, "k": 2}));
+        assert_eq!(feature["geometry"]["coordinates"][0].as_array().unwrap().len(), 2);
+        assert_eq!(name, picture(&data).0);
+        assert_ne!(name, picture(&Dataset::default()).0);
     }
 
     #[test]

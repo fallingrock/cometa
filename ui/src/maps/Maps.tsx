@@ -1,13 +1,15 @@
 import { useSignalEffect } from '@preact/signals'
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useMemo, useState } from 'preact/hooks'
 import { useSlice } from '../bridge/client'
 import { Button, Segmented } from '../kit/controls'
 import { Page } from '../kit/layout'
 import { t } from '../lib/t'
 import { MapTools, MapView, type Place, useMap } from '../map/MapView'
 import { Everyone } from '../map/Pin'
+import { together } from '../map/route'
 import { Layers } from './Layers'
 import { asked, look, type Mode, type ModeName, mode } from './mode'
+import { Traffic, useZones } from './Sky'
 
 const MODES: Record<ModeName, () => Promise<{ default: Mode }>> = {
   explore: () => import('./Explore'),
@@ -79,6 +81,10 @@ export default function MapsPage() {
   const [open, setOpen] = useState(true)
   const start = useStart()
   const { Panel, OnMap, Below, Instead, over } = shown?.mode ?? {}
+  const zones = useZones()
+  const own = over?.value
+  // The same object while nothing changes, or the map redraws its style.
+  const drawn = useMemo(() => (zones && own ? together(zones, own) : (zones ?? own)), [zones, own])
   return (
     <Page
       title={t('Mapas')}
@@ -122,9 +128,10 @@ export default function MapsPage() {
               <Instead />
             ) : (
               start && (
-                <MapView label={t('Mapas')} look={look.value} over={over?.value} start={start}>
+                <MapView label={t('Mapas')} look={look.value} over={drawn} start={start}>
                   <Camera />
                   <Everyone />
+                  <Traffic />
                   <MapTools>
                     <Layers />
                   </MapTools>

@@ -8,7 +8,7 @@ use crate::app::CometaApp;
 use crate::i18n::t;
 use cometa_core::flight::AltitudeReference;
 use cometa_core::traffic::{
-    self, demo_snapshot, validate_source, AltitudeDatum, Band, Contact, Engine, LinkState, Ownship,
+    self, demo_snapshot, validate_source, AltitudeDatum, Contact, Engine, LinkState, Ownship,
     Picture, PullError, ReceiverStatus, Snapshot, Source as FeedSource, SourceError, POLL_INTERVAL,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -19,9 +19,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Símbolos dibujados como máximo. El contador sigue siendo el total.
 pub const MAX_SYMBOLS: usize = 40;
-/// Aviso fijo del mapa. No es una autorización.
-pub const NOTICE: &str = "Informativo, no sustituye al piloto";
-const KEY_FILE: &str = "traffic.key";
+pub(crate) const KEY_FILE: &str = "traffic.key";
 /// Without new data for this long, the aircraft on screen are no longer current.
 const STALE_AFTER: Duration = Duration::from_secs(20);
 
@@ -115,14 +113,6 @@ fn distance_key(contact: &Contact) -> f64 {
         .unwrap_or(f64::MAX)
 }
 
-pub fn mark_kind(band: Option<Band>) -> &'static str {
-    match band {
-        Some(Band::Near) => "triangle",
-        Some(Band::Attention) => "diamond",
-        Some(Band::Info) | None => "circle",
-    }
-}
-
 /// Height text for a contact; the frames of both heights must be comparable.
 fn height_label(contact: &Contact) -> String {
     match contact.alt_m {
@@ -177,9 +167,9 @@ pub struct Traffic {
     pub beep_ready: bool,
     fault: Option<&'static str>,
     mode: Mode,
-    url_draft: Option<String>,
-    url_rejected: bool,
     last_body: Option<String>,
+    /// Whether the cloud key file holds one, so that pages do not read it each time.
+    pub key_there: Option<bool>,
     /// Arrival time of `last_body`.
     last_ok: Option<Instant>,
     finger: Option<Finger>,
@@ -208,9 +198,8 @@ impl Default for Traffic {
             beep_ready: false,
             fault: None,
             mode: Mode::Off,
-            url_draft: None,
-            url_rejected: false,
             last_body: None,
+            key_there: None,
             last_ok: None,
             finger: None,
             worker_url: None,
@@ -233,6 +222,11 @@ impl Drop for Traffic {
 }
 
 impl Traffic {
+    /// Why the receiver is not answering, as a short code.
+    pub fn fault(&self) -> Option<&'static str> {
+        self.fault
+    }
+
     fn stop(&mut self) {
         let running = self.cancel.is_some();
         if let Some(cancel) = self.cancel.take() {
@@ -590,7 +584,7 @@ fn link_state(app: &CometaApp) -> LinkState {
     }
 }
 
-fn url_forbidden(url: &str) -> bool {
+pub(crate) fn url_forbidden(url: &str) -> bool {
     let url = url.trim();
     if url.is_empty() {
         return false;
@@ -601,31 +595,10 @@ fn url_forbidden(url: &str) -> bool {
     )
 }
 
-fn status_text(
-    demo: bool,
-    enabled: bool,
-    status: ReceiverStatus,
-    fault: Option<&str>,
-) -> &'static str {
-    if demo {
-        return "Demo · sin red";
-    }
-    if !enabled || status == ReceiverStatus::Off {
-        return "Desactivado";
-    }
-    if fault == Some("key") {
-        return "Sin clave de nube";
-    }
-    match status {
-        ReceiverStatus::Absent | ReceiverStatus::Off => "Receptor ausente",
-        ReceiverStatus::Rejected => "Receptor rechazado",
-        ReceiverStatus::Live => "Consultando receptor…",
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cometa_core::traffic::Band;
     use cometa_core::traffic::FixAge;
     use cometa_core::traffic::SourceError;
 
@@ -791,9 +764,6 @@ mod tests {
         assert_eq!(rows.len(), 50);
         assert_eq!(shown.len(), MAX_SYMBOLS);
         assert_eq!(shown[0].distance_m, Some(0.0));
-        assert_eq!(mark_kind(Some(Band::Info)), "circle");
-        assert_eq!(mark_kind(Some(Band::Attention)), "diamond");
-        assert_eq!(mark_kind(Some(Band::Near)), "triangle");
         let mut historical = blank(ReceiverStatus::Live);
         historical.historical = true;
         historical.contacts = rows.clone();
