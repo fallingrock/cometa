@@ -1905,6 +1905,8 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
     let mut neutral_since: Option<Instant> = None;
     let mut bridge_logged = false;
     let mut safety_latched = false;
+    // The autopilot did not take the latched Land: the sticks are the only way back.
+    let mut land_failed = false;
     while !stop.load(Ordering::SeqCst) {
         let now = Instant::now();
         if tele.bridge_at.is_some() && !bridge_logged {
@@ -2021,6 +2023,7 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
             if safety_land {
                 if !safety_latched {
                     safety_latched = true;
+                    land_failed = false;
                     log.warn("[mavlink] safety_land reason=battery_or_geofence");
                     crate::sync::lock(&pending).push_back((Instant::now(), Command::Land));
                 }
@@ -2028,7 +2031,7 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
                 safety_latched = false;
             }
             if neutral_open
-                && !safety_latched
+                && (!safety_latched || land_failed)
                 && osd_now.is_some()
                 && now.duration_since(last_mc) >= Duration::from_millis(ENGINE_TICK_MS)
             {
@@ -2075,6 +2078,8 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
                         }
                     }
                     active = Transaction::begin_safety(kind, &mut wire, &mut tele, log);
+                    // A new Land in flight mutes the sticks again.
+                    land_failed &= kind != SafetyKind::Land || active.is_none();
                     if active.is_none() {
                         deferred.push_back((enqueued, cmd));
                     }
@@ -2121,6 +2126,14 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
             }
         }
         if let Some(text) = tele.refusal.take() {
+            let land = SafetyKind::Land;
+            if safety_latched && (text == land.rejected_text() || text == land.unconfirmed_text()) {
+                land_failed = true;
+                // Back through the neutral gate: no sudden stick jump.
+                neutral_open = false;
+                neutral_since = None;
+                log.warn("[mavlink] safety_land_failed action=sticks_after_neutral");
+            }
             crate::sync::lock(&shared.snapshot).takeoff_refusal = text.into();
         }
         publish(&shared, &tele, &wire, now, session_t0, neutral_open);
@@ -4426,6 +4439,24 @@ mod tests {
             wait_until(4, || seen.lands.load(Ordering::SeqCst) == 1),
             "the pad loss cancelled the land order"
         );
+    }
+
+    #[test]
+    fn a_refused_safety_land_gives_the_sticks_back() {
+        let vehicle = MockVehicle::spawn_with(true, true);
+        let session = flying_session(&vehicle, "land-refused-sticks");
+        vehicle.observed.deny_with.store(0, Ordering::SeqCst);
+        crate::sync::lock(&session.shared.controls).batt_land_soc = 100;
+        assert!(wait_until(4, || {
+            session.snapshot().takeoff_refusal.contains("rechazó")
+        }));
+        let manual = vehicle.observed.manual.load(Ordering::SeqCst);
+        assert!(
+            wait_until(3, || vehicle.observed.manual.load(Ordering::SeqCst)
+                > manual + 3),
+            "the sticks stay muted after the autopilot refused to land"
+        );
+        assert_eq!(vehicle.observed.land_sends.load(Ordering::SeqCst), 1);
     }
 
     #[test]
