@@ -3029,9 +3029,11 @@ mod tests {
             handle.push_rgb(&vec![7u8; 96 * 54 * 3], 96, 54);
             thread::sleep(Duration::from_millis(30));
         }
+        // On a busy computer the queue may overflow, but no good frame is ever called invalid.
+        assert_eq!(handle.metrics().dropped_invalid, 0);
         handle.push_rgb(&[0u8; 10], 96, 54);
         let m = handle.metrics();
-        assert_eq!((m.dropped, m.dropped_invalid), (1, 1), "{m:?}");
+        assert_eq!(m.dropped_invalid, 1, "{m:?}");
         assert_eq!(m.drop_reason, "invalid_frame");
         handle.cancel();
     }
