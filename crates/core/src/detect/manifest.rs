@@ -618,9 +618,15 @@ impl HashCache {
     }
 }
 
+/// Makes the next `discover` read every model again (explicit verification).
+pub fn forget_hashes(dir: &Path) {
+    let _ = std::fs::remove_file(dir.join(HASH_CACHE_FILE));
+}
+
 /// Descubre modelos: resuelve ruta y verifica integridad. NO carga ONNX.
 /// Corre al arrancar: reutiliza el SHA-256 de un fichero que no ha cambiado de
-/// tamaño ni de fecha. `verify` (activar, importar, auditar) sigue leyéndolo entero.
+/// tamaño ni de fecha. `verify` (medir, importar, auditar) lo lee entero; activar un
+/// modelo del catálogo solo mira que exista, y «Verificar» llama a `forget_hashes`.
 pub fn discover(manifest: &Manifest, dir: &Path) -> Vec<Discovered> {
     let mut cache = HashCache::load(dir);
     let found = manifest
@@ -698,6 +704,30 @@ pub use crate::update::sha256_hex;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn forgetting_hashes_catches_damage_that_kept_size_and_date() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("m.onnx");
+        std::fs::write(&path, b"good").unwrap();
+        let md = std::fs::metadata(&path).unwrap();
+        let mut cache = HashCache::load(dir.path());
+        let good = cache.sha256(&path, &md).unwrap();
+        cache.save(dir.path());
+        std::fs::write(&path, b"bad!").unwrap();
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(md.modified().unwrap()).unwrap();
+        let md = std::fs::metadata(&path).unwrap();
+        assert_eq!(
+            HashCache::load(dir.path()).sha256(&path, &md).unwrap(),
+            good
+        );
+        forget_hashes(dir.path());
+        assert_ne!(
+            HashCache::load(dir.path()).sha256(&path, &md).unwrap(),
+            good
+        );
+    }
 
     #[test]
     fn hash_cache_rehashes_only_when_size_or_date_change() {
