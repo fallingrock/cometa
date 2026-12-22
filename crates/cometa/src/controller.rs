@@ -304,6 +304,7 @@ impl Controller {
         let log = self.log.clone();
         let ble_address = self.ble_address.clone();
         let wake_ap = self.wake_ap;
+        let notify = self.notify_tx.clone();
         let thread = std::thread::Builder::new()
             .name("cometa-connect".into())
             .spawn(move || {
@@ -377,7 +378,17 @@ impl Controller {
                         mavlink: Some(endpoint.clone()),
                     }))
                 } else {
-                    run_connect(kind, ip, port, ble_address, wake_ap, cancel, banner, log)
+                    run_connect(
+                        kind,
+                        ip,
+                        port,
+                        ble_address,
+                        wake_ap,
+                        cancel,
+                        banner,
+                        log,
+                        notify,
+                    )
                 };
                 let _ = tx.send(result);
             });
@@ -1072,6 +1083,7 @@ fn run_connect(
     cancel: Arc<AtomicBool>,
     banner: Arc<Mutex<(String, String)>>,
     log: Arc<LogSink>,
+    notify: mpsc::Sender<String>,
 ) -> ConnectEvent {
     let _ = port;
     let set = |stage: &str, msg: &str| {
@@ -1186,11 +1198,7 @@ fn run_connect(
             };
             let conn = wifi::connect_wifi(&ssid, &psk, &opts, Some(status), &cancel)?;
             // Persist only once the link is up, and never over a pairing for another network.
-            if let Some(creds) = manual_creds_to_save(saved.as_ref(), &ssid, &psk) {
-                if let Err(e) = cred::save_credentials(&creds, None) {
-                    log.warn(&format!("[wifi] credentials_save_failed err=\"{e}\""));
-                }
-            }
+            save_manual_creds(saved.as_ref(), &ssid, &psk, &log, &notify);
             Ok(ConnectOk {
                 method: "wifi".into(),
                 wifi: Some(conn),
@@ -1242,6 +1250,26 @@ fn wait_finished(handle: &JoinHandle<()>, cancel: Option<&AtomicBool>, limit: Du
         std::thread::sleep(Duration::from_millis(25));
     }
     handle.is_finished()
+}
+
+fn save_manual_creds(
+    saved: Option<&WifiCredentials>,
+    ssid: &str,
+    psk: &str,
+    log: &LogSink,
+    notify: &mpsc::Sender<String>,
+) {
+    if let Some(creds) = manual_creds_to_save(saved, ssid, psk) {
+        if let Err(e) = cred::save_credentials(&creds, None) {
+            log.warn(&format!("[wifi] credentials_save_failed err=\"{e}\""));
+        }
+    } else {
+        log.info("[wifi] credentials_not_saved reason=other_network_paired");
+        let _ = notify.send(
+            "La Wi-Fi nueva no se ha guardado: sigue la del dron emparejado. Empareja por Bluetooth para guardarla."
+                .into(),
+        );
+    }
 }
 
 /// Credentials to store after a hand-typed network joined: the same network refreshes its
@@ -1336,6 +1364,13 @@ mod tests {
             (" pw ", "AA:BB:CC:DD:EE:FF")
         );
         assert!(manual_creds_to_save(None, "x", "pw").is_some());
+        let (tx, rx) = mpsc::channel();
+        let log = LogSink::new(&std::env::temp_dir());
+        save_manual_creds(Some(&saved), "OTHER", "pw", &log, &tx);
+        assert!(
+            rx.try_recv().is_ok(),
+            "the discarded network is not explained"
+        );
         assert_eq!(manual_psk(" pw \r\n"), " pw ");
     }
 
