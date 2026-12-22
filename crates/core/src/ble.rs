@@ -669,7 +669,11 @@ impl<W: BleWriter> BleExchange<W> {
 // ---------------------------------------------------------------------------
 // Flujo completo: descubrir, emparejar y leer credenciales Wi-Fi
 // ---------------------------------------------------------------------------
-/// Warnings for pairing data that could not be stored (shown after the success line).
+/// The stage of what the pilot should know but does not stop the connection.
+pub const BLE_WARNING: &str = "ble_warning";
+
+/// Warnings for pairing data that could not be stored. They have a stage of
+/// their own: the next step would cover them in the banner at once.
 pub(crate) fn emit_save_warnings(
     on_status: &Option<StatusFn>,
     creds_saved: bool,
@@ -678,14 +682,14 @@ pub(crate) fn emit_save_warnings(
     if ident_warning.is_some() {
         emit(
             on_status,
-            "ble_done",
+            BLE_WARNING,
             "No se pudo guardar la identidad Bluetooth: habrá que emparejar de nuevo.",
         );
     }
     if !creds_saved {
         emit(
             on_status,
-            "ble_done",
+            BLE_WARNING,
             "No se pudieron guardar las credenciales.",
         );
     }
@@ -1176,7 +1180,8 @@ mod tests {
     fn save_warnings_follow_the_success_line_and_name_each_failure() {
         let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
         let sink = seen.clone();
-        let cb: Option<StatusFn> = Some(Arc::new(move |_stage: &str, msg: &str| {
+        let cb: Option<StatusFn> = Some(Arc::new(move |stage: &str, msg: &str| {
+            assert_eq!(stage, BLE_WARNING);
             sink.lock().unwrap().push(msg.to_string());
         }));
         emit_save_warnings(&cb, true, &None);

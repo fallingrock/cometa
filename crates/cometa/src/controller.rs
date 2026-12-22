@@ -1131,9 +1131,15 @@ fn run_connect(
                 let banner = banner.clone();
                 let log = log.clone();
                 let cancel = cancel.clone();
+                let notify = notify.clone();
                 Arc::new(move |stage: &str, msg: &str| {
                     if !cancel.load(Ordering::SeqCst) {
-                        *cometa_core::sync::lock(&banner) = (stage.to_string(), msg.to_string());
+                        if stage == ble::BLE_WARNING {
+                            let _ = notify.send(msg.to_string());
+                        } else {
+                            *cometa_core::sync::lock(&banner) =
+                                (stage.to_string(), msg.to_string());
+                        }
                         log.info(&format!("[ble] stage={stage}"));
                     }
                 })
