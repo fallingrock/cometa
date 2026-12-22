@@ -424,6 +424,7 @@ fn scan(app: &mut CometaApp) {
 fn library(app: &mut CometaApp) -> Value {
     scan(app);
     let state = &app.maps_page;
+    let pilot = crate::minimap::pilot_point(app);
     let saved: Vec<Value> = state
         .saved
         .iter()
@@ -450,6 +451,9 @@ fn library(app: &mut CometaApp) -> Value {
                 }
                 What::Heights(_, zoom) => ("relief", None, Some(*zoom), None, None),
             };
+            let bounds = corners(saved.area);
+            let [[west, south], [east, north]] = bounds;
+            let middle = [(south + north) / 2., (west + east) / 2.];
             json!({
                 "id": saved.id,
                 "kind": kind,
@@ -459,7 +463,9 @@ fn library(app: &mut CometaApp) -> Value {
                 "metres": metres.map(|m| (m * 100.).round() / 100.),
                 "date": saved.date,
                 "bytes": saved.bytes,
-                "bounds": corners(saved.area),
+                "bounds": bounds,
+                // Two maps of the same day and kind are told apart by where they are.
+                "away": pilot.map(|p| crate::minimap::distance(atlas::distance(p, middle))),
             })
         })
         .collect();
@@ -695,6 +701,11 @@ fn zones_at(found: Option<&Ground>, data: Option<&Dataset>) -> Value {
     let (title, level) = if zones.hits.is_empty() && zones.state == enaire::ZoneState::Review {
         (text("Sin zonas en estos datos"), Tone::Quiet)
     } else {
+        let level = if level == Tone::Info {
+            Tone::Warn
+        } else {
+            level
+        };
         (crate::enaire::state_label(zones.state).to_owned(), level)
     };
     let hits: Vec<Value> = zones

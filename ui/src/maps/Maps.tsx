@@ -104,7 +104,7 @@ export default function MapsPage() {
             onChange={(next) => {
               mode.value = next
             }}
-            class="no-scrollbar min-w-0 overflow-x-auto"
+            class="no-scrollbar min-w-0 overflow-x-auto tight:mr-auto tight:auto-cols-auto! tight:*:px-2!"
           />
           <Button
             icon="panel-right"
@@ -124,10 +124,13 @@ export default function MapsPage() {
         )}
         <div class="flex min-w-0 flex-1 flex-col">
           <div class="relative min-h-0 flex-1">
-            {Instead ? (
-              <Instead />
-            ) : (
-              start && (
+            {start &&
+              (Instead ? (
+                <Instead start={start}>
+                  <Camera />
+                  <Everyone />
+                </Instead>
+              ) : (
                 <MapView label={t('Mapas')} look={look.value} over={drawn} start={start}>
                   <Camera />
                   <Everyone />
@@ -137,8 +140,7 @@ export default function MapsPage() {
                   </MapTools>
                   {OnMap && <OnMap key={shown?.name} />}
                 </MapView>
-              )
-            )}
+              ))}
           </div>
           {Below && <Below />}
         </div>

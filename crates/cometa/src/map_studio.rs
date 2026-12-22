@@ -1,255 +1,196 @@
-//! Estudio de Mapas a pantalla completa: visor 100 % viewport con mosaicos 4K/8K,
-//! caché LRU GPU (≤ 256 MB / 8 hojas), relieve DEM local, comparador A/B de cortina,
-//! planificador de misiones con perfil de elevación + subida MAVLink y análisis forestal.
+//! The state of the maps page that is not the view: the flight plan and what was
+//! computed about it, the two sides of the comparison and the vegetation analysis.
 pub(crate) mod bundled;
 pub(crate) mod controls;
-mod plans;
-use crate::app::CometaApp;
+pub(crate) mod plans;
+pub(crate) mod survey;
 use crate::i18n::t;
 use cometa_core::atlas::vegetation::GreenCover;
-use cometa_core::atlas::{self, dem::DemStore, packs::WORLD, Point, Sheet};
+use cometa_core::atlas::{
+    self,
+    dem::DemStore,
+    packs::{Area, WORLD},
+    Point, Sheet,
+};
 use cometa_core::cred;
-use cometa_core::enaire::{self, UploadSeal};
-use cometa_core::mission_plan::{self, MissionPlan, TerrainProfile, Waypoint};
-use egui::TextureHandle;
+use cometa_core::mission_plan::{MissionPlan, TerrainProfile};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::thread::JoinHandle;
-use std::time::Duration;
 
-const MIN_SPAN: f64 = 60.;
-const DOCK_W: f32 = 352.0;
-
-/// Modos del dock derecho del Estudio de Mapas.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum StudioMode {
-    #[default]
-    Explore,
-    Download,
-    Plan,
-    Compare,
-    Forest,
-}
-
-impl StudioMode {
-    pub const ALL: [Self; 5] = [
-        Self::Explore,
-        Self::Download,
-        Self::Plan,
-        Self::Compare,
-        Self::Forest,
-    ];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Explore => "Explorar",
-            Self::Download => "Descargar",
-            Self::Plan => "Planificar",
-            Self::Compare => "Comparar",
-            Self::Forest => "Bosque",
-        }
-    }
-}
-
-type ProfileJob = JoinHandle<Result<TerrainProfile, String>>;
+type Library = (u64, Vec<(String, Sheet)>, Vec<DemPack>);
+type ForestJob = JoinHandle<Result<Forest, String>>;
 struct DemPack {
     path: PathBuf,
-    label: String,
+    area: Area,
+    zoom: u8,
 }
-struct ForestPreview {
-    sheet: Sheet,
-    cover: GreenCover,
-    png: PathBuf,
-    image: egui::ColorImage,
-}
-type ForestJob = JoinHandle<Result<ForestPreview, String>>;
-
-struct VegetationLayer {
-    sheet: Sheet,
-    cover: GreenCover,
-    png: PathBuf,
-    texture: TextureHandle,
+/// What the vegetation analysis of one sheet found. The picture is `png`.
+pub(crate) struct Forest {
+    pub sheet: Sheet,
+    pub cover: GreenCover,
+    pub png: PathBuf,
 }
 
-/// Estado completo del Estudio de Mapas a pantalla completa.
 pub struct MapStudio {
     pub open: bool,
-    pub mode: StudioMode,
     pub show_mosaic: bool,
     pub split_x: f32,
     pub compare_a: Option<String>,
     pub compare_b: Option<String>,
-    trees_in_view: usize,
-    selected_point: Option<usize>,
-    /// Plan de misión activo (compartido con el minimapa del HUD).
+    pub selected_point: Option<usize>,
+    /// The plan being edited, also drawn by the minimap.
     pub active_plan: MissionPlan,
     pub saved_plans: Vec<MissionPlan>,
-    pending_plan: Option<plans::Change>,
-    focus_plan: bool,
-    focus_example: bool,
-    reveal_point: bool,
-    example_profile: Vec<[f64; 2]>,
-    point_distances: Vec<f64>,
+    pub pending_plan: Option<plans::Change>,
+    /// Goes up with every change to the points, so the page fetches them again.
+    pub plan_rev: u64,
     pub default_wp_alt: f64,
     pub grid_spacing_m: f64,
     pub grid_heading_deg: f64,
     pub clearance_margin_m: f64,
+    /// Terrain under the plan, only while it matches the current points.
     pub profile: TerrainProfile,
-    profile_job: Option<ProfileJob>,
-    profile_dirty: bool,
-    profile_home: Option<Point>,
-    pub plan_add_on_click: bool,
-    pub confirm_mavlink_upload: bool,
+    pub survey: survey::Desk,
     pub upload_rx: Option<mpsc::Receiver<Result<usize, String>>>,
-    upload_seal: Option<UploadSeal>,
-    seal_cache: Option<(u64, UploadSeal)>,
-    dem_store: Option<DemStore>,
+    pub dem_store: Option<DemStore>,
     dem_packs: Vec<DemPack>,
     dem_active_idx: usize,
-    dem_generation: u64,
-    /// Análisis forestal 1-clic
-    forest_job: Option<ForestJob>,
-    forest_result: Option<VegetationLayer>,
+    pub dem_generation: u64,
+    pub forest_job: Option<ForestJob>,
+    pub forest_result: Option<Forest>,
+    /// Sheets on disk, read again after each change of the maps folder.
+    pub sheets: Vec<(String, Sheet)>,
+    library_seen: Option<u64>,
+    library_job: Option<JoinHandle<Library>>,
     /// Notificaciones locales del estudio
     pub note: String,
     pub error: String,
-    confirm_delete: Option<String>,
-    // Only keep edges for the same, already centered controller.
-    pad_previous: Option<(Option<u8>, u16)>,
 }
 
 impl Default for MapStudio {
     fn default() -> Self {
-        let saved_plans = MissionPlan::load_all(&cred::flights_dir());
-        let active_plan = saved_plans
+        // Tests read nothing of this computer, and an id made from the clock would
+        // rewrite the page's contract on every run.
+        let saved_plans = if cfg!(test) {
+            Vec::new()
+        } else {
+            MissionPlan::load_all(&cred::flights_dir())
+        };
+        let mut active_plan = saved_plans
             .last()
             .cloned()
             .unwrap_or_else(|| MissionPlan::new(t("Misión 1"), Vec::new(), 5.0, 40.0));
-        let maps_dir = cred::config_dir().join("maps");
-        let dem_packs = list_dem_packs(&maps_dir);
-        let last_dem = std::fs::read_to_string(maps_dir.join("active-dem.txt")).ok();
-        let dem_active_idx = dem_packs
-            .iter()
-            .position(|p| p.path.file_name().and_then(|n| n.to_str()) == last_dem.as_deref())
-            .unwrap_or_default();
-        let dem_store = dem_packs
-            .get(dem_active_idx)
-            .and_then(|p| DemStore::open(&p.path).ok());
+        if cfg!(test) {
+            active_plan.id = "plan".into();
+        }
         Self {
             open: false,
-            mode: StudioMode::Explore,
             show_mosaic: true,
             split_x: 0.5,
             compare_a: None,
             compare_b: None,
-            trees_in_view: 0,
             selected_point: None,
             active_plan,
             saved_plans,
             pending_plan: None,
-            focus_example: false,
-            reveal_point: false,
-            example_profile: Vec::new(),
-            point_distances: Vec::new(),
-            focus_plan: false,
+            plan_rev: 0,
             default_wp_alt: 35.0,
             grid_spacing_m: 40.0,
             grid_heading_deg: 0.0,
             clearance_margin_m: 15.0,
             profile: TerrainProfile::default(),
-            profile_job: None,
-            profile_dirty: true,
-            profile_home: None,
-            plan_add_on_click: true,
-            confirm_mavlink_upload: false,
+            survey: survey::Desk::default(),
             upload_rx: None,
-            upload_seal: None,
-            seal_cache: None,
-            dem_store,
-            dem_packs,
-            dem_active_idx,
+            dem_store: None,
+            dem_packs: Vec::new(),
+            dem_active_idx: 0,
             dem_generation: 0,
             forest_job: None,
             forest_result: None,
+            sheets: Vec::new(),
+            library_seen: None,
+            library_job: None,
             note: String::new(),
             error: String::new(),
-            confirm_delete: None,
-            pad_previous: None,
         }
     }
 }
 
 impl MapStudio {
-    pub fn open_with(&mut self, mode: StudioMode) {
-        self.open = true;
-        self.pad_previous = None;
-        self.mode = mode;
-    }
-
     pub fn toggle(&mut self) {
         self.open = !self.open;
-        self.pad_previous = None;
     }
 
-    /// Elevación MSL en (lat, lon) si hay DEM local cargado (incluyendo 0 m MSL en costa).
-    pub fn elevation_m(&mut self, lat: f64, lon: f64) -> Option<f64> {
-        let store = self.dem_store.as_mut()?;
-        store.sample_elevation(lat, lon).filter(|e| e.is_finite())
+    pub(crate) fn library_read(&self) -> bool {
+        self.library_seen.is_some()
     }
 
-    fn invalidate_profile(&mut self) {
-        self.profile = TerrainProfile::default();
-        self.example_profile.clear();
-        self.point_distances.clear();
-        self.profile_dirty = true;
-        self.confirm_mavlink_upload = false;
-    }
-
-    // One profile in flight. Drop outdated results and coalesce edits while
-    // the worker is reading tiles. The UI only reads the single cursor sample.
-    fn poll_profile(&mut self, home: Option<Point>) {
-        if self.profile_home != home {
-            self.profile_home = home;
-            self.invalidate_profile();
+    /// Reads the sheets and the heights again when the maps folder changes.
+    /// True on the turn the new reading arrives.
+    pub(crate) fn read_library(&mut self, dir: &Path, revision: u64) -> bool {
+        if self.library_job.is_none() && self.library_seen != Some(revision) {
+            let dir = dir.to_path_buf();
+            self.library_job = Some(std::thread::spawn(move || {
+                let sheets = atlas::list(&dir)
+                    .into_iter()
+                    .map(|sheet| (sheet.export_stem(), sheet))
+                    .collect();
+                (revision, sheets, list_dem_packs(&dir))
+            }));
         }
-        if self
-            .profile_job
+        if !self
+            .library_job
             .as_ref()
             .is_some_and(JoinHandle::is_finished)
         {
-            let result = self.profile_job.take().unwrap().join();
-            if !self.profile_dirty {
-                match result {
-                    Ok(Ok(profile)) => self.profile = profile,
-                    _ => self.error = "No se pudo calcular el perfil".into(),
-                }
-            }
+            return false;
         }
-        if !self.profile_dirty || self.profile_job.is_some() {
-            return;
-        }
-        self.profile_dirty = false;
-        self.point_distances = plans::distances(&self.active_plan.waypoints);
-        if self.dem_store.is_none() {
-            self.example_profile = plans::example_profile(&self.active_plan.waypoints);
-            return;
-        }
-        let (Some(store), Some(first)) = (&self.dem_store, self.active_plan.waypoints.first())
+        let Some(Ok((revision, sheets, packs))) = self.library_job.take().map(JoinHandle::join)
         else {
-            return;
+            return false;
         };
-        let path = store.path().to_owned();
-        let origin = home.unwrap_or([first.lat, first.lon]);
-        let plan = self.active_plan.clone();
-        let margin = self.clearance_margin_m;
-        match std::thread::Builder::new()
-            .name("cometa-terrain".into())
-            .spawn(move || {
-                let mut store = DemStore::open(&path)?;
-                Ok(plan.terrain_profile(&mut store, origin, margin))
-            }) {
-            Ok(j) => self.profile_job = Some(j),
-            Err(_) => self.error = "No se pudo calcular el perfil".into(),
+        self.library_seen = Some(revision);
+        self.sheets = sheets;
+        self.dem_packs = packs;
+        // A repaired package can replace the active file at the very same path.
+        self.dem_store = None;
+        self.dem_generation = self.dem_generation.wrapping_add(1);
+        true
+    }
+
+    /// The heights that cover most of the plan, the finest among equals.
+    fn choose_dem(&mut self) {
+        let points: Vec<Point> = self
+            .active_plan
+            .waypoints
+            .iter()
+            .map(|w| atlas::project([w.lat, w.lon]))
+            .collect();
+        let best = self
+            .dem_packs
+            .iter()
+            .enumerate()
+            .map(|(i, pack)| {
+                let Area([w, s, e, n]) = pack.area;
+                let inside = points
+                    .iter()
+                    .filter(|[x, y]| (w..=e).contains(x) && (s..=n).contains(y))
+                    .count();
+                (inside, pack.zoom, i)
+            })
+            .max()
+            .filter(|(inside, ..)| *inside > 0);
+        match best {
+            Some((.., i)) if self.dem_store.is_none() || self.dem_active_idx != i => {
+                self.select_dem(i)
+            }
+            Some(_) => {}
+            None if self.dem_store.is_some() => {
+                self.dem_store = None;
+                self.dem_generation = self.dem_generation.wrapping_add(1);
+            }
+            None => {}
         }
     }
 
@@ -261,289 +202,14 @@ impl MapStudio {
         // A repaired package can replace the active file at the very same path.
         self.dem_generation = self.dem_generation.wrapping_add(1);
         self.dem_store = match DemStore::open(&pack.path) {
-            Ok(store) => {
-                if let (Some(dir), Some(name)) = (
-                    pack.path.parent(),
-                    pack.path.file_name().and_then(|n| n.to_str()),
-                ) {
-                    if let Err(e) = cred::atomic_write_text(&dir.join("active-dem.txt"), name) {
-                        self.error = e.to_string();
-                    }
-                }
-                Some(store)
-            }
+            Ok(store) => Some(store),
             Err(e) => {
                 self.error = e;
                 None
             }
         };
-        self.invalidate_profile();
-    }
-
-    fn seal_cache_key(&self, data: Option<&enaire::Dataset>, home: Option<[f64; 2]>) -> u64 {
-        let mut key = self
-            .dem_generation
-            .wrapping_add((self.dem_active_idx as u64).wrapping_mul(0x9E37_79B9));
-        key ^= (chrono::Utc::now().timestamp() / 60) as u64;
-        if let Some([lat, lon]) = home {
-            key ^= lat.to_bits().wrapping_mul(31) ^ lon.to_bits();
-        }
-        for wp in &self.active_plan.waypoints {
-            key = key
-                .wrapping_mul(0x100_0000_01B3)
-                .wrapping_add(wp.lat.to_bits())
-                .wrapping_mul(0x100_0000_01B3)
-                .wrapping_add(wp.lon.to_bits())
-                .wrapping_mul(0x100_0000_01B3)
-                .wrapping_add(wp.alt_m.to_bits())
-                .wrapping_mul(0x100_0000_01B3)
-                .wrapping_add(wp.hold_s.to_bits())
-                ^ u64::from(wp.photo);
-        }
-        if let Some(data) = data {
-            key ^= data.discarded.wrapping_mul(0x9E37);
-            key ^= data.zones.len() as u64;
-            for (i, byte) in data.downloaded.bytes().take(24).enumerate() {
-                key ^= u64::from(byte) << ((i % 8) * 8);
-            }
-        }
-        key
-    }
-
-    fn ensure_upload_seal(
-        &mut self,
-        data: Option<&enaire::Dataset>,
-        home: Option<[f64; 2]>,
-    ) -> UploadSeal {
-        let key = self.seal_cache_key(data, home);
-        if let Some((cached, seal)) = &self.seal_cache {
-            if *cached == key {
-                return seal.clone();
-            }
-        }
-        let points: Vec<enaire::SealPoint> = self
-            .active_plan
-            .waypoints
-            .iter()
-            .map(|wp| enaire::SealPoint {
-                lat: wp.lat,
-                lon: wp.lon,
-                alt_m: wp.alt_m,
-                hold_s: wp.hold_s,
-                photo: wp.photo,
-            })
-            .collect();
-        let n = enaire::leg_count(points.len());
-        let mids = seal_midpoints(&points);
-        let mut grounds = Vec::with_capacity(n);
-        if let Some(store) = self.dem_store.as_mut() {
-            for [lat, lon] in &mids {
-                if lat.is_finite() && lon.is_finite() {
-                    grounds.push(store.zone_ground(*lat, *lon));
-                }
-            }
-        }
-        let legs: Vec<enaire::LegDem> = (0..n)
-            .map(|i| match grounds.get(i) {
-                Some(ground) => enaire::LegDem {
-                    craft: enaire::CraftDatum::Agl,
-                    dem_datum: cometa_core::atlas::dem::VERTICAL_DATUM,
-                    metres_per_px_q: quantize_px(ground.metres_per_px),
-                    missing: ground.missing_tile,
-                },
-                None => enaire::LegDem {
-                    craft: enaire::CraftDatum::Agl,
-                    dem_datum: "",
-                    metres_per_px_q: 0,
-                    missing: true,
-                },
-            })
-            .collect();
-        let now = chrono::Utc::now();
-        let mut samples: Vec<enaire::FixSample> = points
-            .iter()
-            .map(|point| enaire::FixSample {
-                lat: point.lat,
-                lon: point.lon,
-                height_m: Some(point.alt_m),
-                datum: enaire::CraftDatum::Agl,
-                role: enaire::SampleRole::Craft,
-            })
-            .collect();
-        if let Some([lat, lon]) = home {
-            samples.push(enaire::FixSample {
-                lat,
-                lon,
-                height_m: None,
-                datum: enaire::CraftDatum::Unknown,
-                role: enaire::SampleRole::Home,
-            });
-        }
-        let state = match data {
-            Some(data) if !points.is_empty() => {
-                enaire::assess(
-                    data,
-                    &samples,
-                    enaire::AssessQuery {
-                        now,
-                        today: now.date_naive(),
-                        ground: grounds.first().copied(),
-                        from_ip: false,
-                    },
-                )
-                .state
-            }
-            _ => enaire::ZoneState::Unchecked,
-        };
-        let fingerprint = data
-            .map(enaire::Dataset::layer_fingerprint)
-            .unwrap_or([0; 32]);
-        let seal = enaire::mission_seal(
-            &points,
-            enaire::LayerSeal {
-                downloaded: data.map(|item| item.downloaded.as_str()).unwrap_or(""),
-                fingerprint: &fingerprint,
-                discarded: data.map(|item| item.discarded).unwrap_or(0),
-            },
-            &legs,
-            state,
-            home,
-        );
-        self.seal_cache = Some((key, seal.clone()));
-        seal
     }
 }
-
-fn quantize_px(metres: f64) -> u32 {
-    if !metres.is_finite() || metres <= 0.0 {
-        return 0;
-    }
-    (metres * 100.0).round().min(u32::MAX as f64) as u32
-}
-
-fn seal_midpoints(points: &[enaire::SealPoint]) -> Vec<[f64; 2]> {
-    match points.len() {
-        0 => Vec::new(),
-        1 => vec![[points[0].lat, points[0].lon]],
-        _ => points
-            .windows(2)
-            .map(|pair| {
-                [
-                    (pair[0].lat + pair[1].lat) * 0.5,
-                    (pair[0].lon + pair[1].lon) * 0.5,
-                ]
-            })
-            .collect(),
-    }
-}
-
-enum StudioPad {
-    Idle,
-    ReservedForFlight,
-    Navigate(crate::pad_nav::StudioPadInput),
-}
-
-fn studio_pad(app: &mut CometaApp, ctx: &egui::Context) -> StudioPad {
-    // A physical session reads the axes even with the menu open. Never offer
-    // pan/zoom on those same sticks, including during connection and retry.
-    let previous = app.map_studio.pad_previous.take();
-    let Some(pad) = app.pad_reading else {
-        return StudioPad::Idle;
-    };
-    if !app.controller.idle_for_demo()
-        || (app.demo.is_none() && crate::format::in_link(app.snapshot.stage))
-    {
-        return StudioPad::ReservedForFlight;
-    }
-    if app.confirm.is_some()
-        || !ctx.input(|i| i.focused && i.viewport().focused.unwrap_or(true))
-        || app.typing(ctx)
-    {
-        return StudioPad::Idle;
-    }
-    let previous = previous.filter(|(slot, _)| *slot == pad.slot);
-    let input = crate::pad_nav::decode_studio_pad(&pad, previous.map_or(0, |(_, b)| b));
-    // Opening the map, reconnecting or returning from flight must not reuse
-    // a held command. Wait for neutral before accepting a new gesture.
-    if previous.is_none()
-        && (pad.buttons != 0 || input.pan_x != 0. || input.pan_y != 0. || input.zoom_delta != 0.)
-    {
-        return StudioPad::Idle;
-    }
-    app.map_studio.pad_previous = Some((pad.slot, pad.buttons));
-    StudioPad::Navigate(input)
-}
-
-fn poll_studio(app: &mut CometaApp, ctx: &egui::Context, home_fix: Option<[f64; 2]>) {
-    if app
-        .map_studio
-        .forest_job
-        .as_ref()
-        .is_some_and(JoinHandle::is_finished)
-    {
-        if let Some(handle) = app.map_studio.forest_job.take() {
-            match handle
-                .join()
-                .unwrap_or_else(|_| Err("Error en análisis forestal".into()))
-            {
-                Ok(ForestPreview {
-                    sheet,
-                    cover,
-                    png,
-                    image,
-                }) => {
-                    let tex = ctx.load_texture("studio-exg", image, egui::TextureOptions::LINEAR);
-                    app.map_studio.forest_result = Some(VegetationLayer {
-                        sheet,
-                        cover,
-                        png,
-                        texture: tex,
-                    });
-                    app.map_studio.error.clear();
-                    app.map_studio.note.clear();
-                }
-                Err(e) => {
-                    app.map_studio.note.clear();
-                    app.map_studio.error = e;
-                }
-            }
-        }
-    }
-
-    if let Some(rx) = &app.map_studio.upload_rx {
-        if let Ok(res) = rx.try_recv() {
-            app.map_studio.upload_rx = None;
-            app.map_studio.confirm_mavlink_upload = false;
-            match res {
-                Ok(n) => {
-                    app.map_studio.error.clear();
-                    app.map_studio.note = format!("Misión subida al autopiloto: {n} waypoints");
-                }
-                Err(e) => {
-                    app.map_studio.note.clear();
-                    app.map_studio.error = e;
-                }
-            }
-        } else {
-            ctx.request_repaint_after(Duration::from_millis(80));
-        }
-    }
-
-    app.map_studio.poll_profile(home_fix);
-    if app.map_studio.profile_dirty
-        || app.map_studio.profile_job.is_some()
-        || app.map_studio.forest_job.is_some()
-    {
-        ctx.request_repaint_after(Duration::from_millis(80));
-    }
-}
-
-const LOCAL_AERIAL: &str = "@pnoa";
-const LOCAL_TERRAIN: &str = "@mdt05";
-const VECTOR: &str = "@vector";
-
-const STATUS_WIDTH: f32 = 360.;
-const STATUS_HEIGHT: f32 = 52.;
 
 fn list_dem_packs(maps_dir: &Path) -> Vec<DemPack> {
     let Ok(rd) = std::fs::read_dir(maps_dir) else {
@@ -562,79 +228,21 @@ fn list_dem_packs(maps_dir: &Path) -> Vec<DemPack> {
     out.into_iter()
         .filter_map(|path| {
             let store = DemStore::open(&path).ok()?;
-            let [lat, lon] = store.center();
             Some(DemPack {
+                area: store.area(),
+                zoom: store.zoom(),
                 path,
-                label: format!("z{} · {lat:.3}, {lon:.3}", store.zoom()),
             })
         })
         .collect()
-}
-
-fn nice_scale_m(raw: f64) -> f64 {
-    let steps = [
-        10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10_000.0, 25_000.0,
-        50_000.0, 100_000.0, 250_000.0,
-    ];
-    steps
-        .iter()
-        .copied()
-        .find(|&s| s >= raw)
-        .unwrap_or(500_000.0)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use cometa_core::atlas::dem;
-    use cometa_core::sticks::{GamepadReading, XINPUT_B, XINPUT_RIGHT_SHOULDER, XINPUT_Y};
-
-    fn studio_reading(active: bool) -> GamepadReading {
-        GamepadReading {
-            lx: if active { 0.6 } else { 0. },
-            ly: if active { -0.5 } else { 0. },
-            rx: 0.,
-            ry: if active { 0.8 } else { 0. },
-            lt: 0.,
-            rt: 0.,
-            buttons: if active {
-                XINPUT_B | XINPUT_Y | XINPUT_RIGHT_SHOULDER
-            } else {
-                0
-            },
-            packet: 1,
-            slot: Some(0),
-        }
-    }
-
-    #[test]
-    fn studio_pad_waits_for_neutral_on_reopen_and_controller_change() {
-        let (mut app, ctx) = crate::app::interaction::isolated_app();
-        ctx.input_mut(|i| i.focused = true);
-        for transition in 0..4 {
-            app.map_studio.open_with(StudioMode::Explore);
-            app.pad_reading = Some(studio_reading(false));
-            assert!(matches!(studio_pad(&mut app, &ctx), StudioPad::Navigate(_)));
-            let mut held = studio_reading(true);
-            held.buttons = 0;
-            match transition {
-                0 => app.map_studio.open_with(StudioMode::Plan),
-                1 => held.slot = Some(1),
-                2 => {
-                    ctx.input_mut(|i| i.focused = false);
-                    assert!(matches!(studio_pad(&mut app, &ctx), StudioPad::Idle));
-                    ctx.input_mut(|i| i.focused = true);
-                }
-                _ => {
-                    app.pad_reading = None;
-                    assert!(matches!(studio_pad(&mut app, &ctx), StudioPad::Idle));
-                }
-            }
-            app.pad_reading = Some(held);
-            assert!(matches!(studio_pad(&mut app, &ctx), StudioPad::Idle));
-            assert!(matches!(studio_pad(&mut app, &ctx), StudioPad::Idle));
-        }
-    }
+    use cometa_core::mission_plan::Waypoint;
+    use std::time::Duration;
 
     fn terrain_file(dir: &Path, id: &str, elevation: u8) -> PathBuf {
         let img = image::RgbImage::from_pixel(256, 256, image::Rgb([128, elevation, 0]));
@@ -647,9 +255,8 @@ mod tests {
 
     #[test]
     fn switching_terrain_never_uses_the_previous_profile() {
-        let dir = std::env::temp_dir().join(format!("cometa-dem-switch-{}", std::process::id()));
-        terrain_file(&dir, "first", 100);
-        let last = terrain_file(&dir, "second", 200);
+        let dir = tempfile::tempdir().unwrap();
+        terrain_file(dir.path(), "first", 100);
         let mut studio = MapStudio::default();
         studio.active_plan.waypoints = vec![Waypoint {
             lat: -0.01,
@@ -658,28 +265,26 @@ mod tests {
             hold_s: 0.,
             photo: false,
         }];
-        studio.dem_packs = list_dem_packs(&dir);
-        studio.select_dem(0);
-        studio.poll_profile(None);
-        assert!(studio.profile_job.is_some());
-        studio.select_dem(1);
+        let settle = |studio: &mut MapStudio, revision| {
+            let start = std::time::Instant::now();
+            while !studio.read_library(dir.path(), revision) {
+                assert!(start.elapsed().as_secs() < 10);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        settle(&mut studio, 1);
+        studio.poll_survey(None, None);
+        assert!(studio.survey.computing());
+        // The same file arrives again with other heights while it is computed.
+        terrain_file(dir.path(), "first", 200);
+        settle(&mut studio, 2);
         assert!(studio.profile.points.is_empty());
         let start = std::time::Instant::now();
-        loop {
-            studio.poll_profile(None);
-            if studio.profile_job.is_none() {
-                break;
-            }
+        while !studio.poll_survey(None, None) {
             assert!(start.elapsed().as_secs() < 10);
             std::thread::sleep(Duration::from_millis(5));
         }
         assert_eq!(studio.profile.origin_m, Some(200.));
         assert_eq!(studio.profile.points[0].planned_m, Some(230.));
-        assert_eq!(
-            std::fs::read_to_string(dir.join("active-dem.txt")).unwrap(),
-            last.file_name().unwrap().to_str().unwrap()
-        );
-        drop(studio);
-        std::fs::remove_dir_all(dir).ok();
     }
 }

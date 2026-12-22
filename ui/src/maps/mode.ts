@@ -1,7 +1,11 @@
 import { type ReadonlySignal, signal } from '@preact/signals'
-import type { ComponentType } from 'preact'
+import type { ComponentChildren, ComponentType } from 'preact'
 import type { Place } from '../map/MapView'
 import type { Look, Over } from '../map/style'
+
+/** Where a map opens: where the last one was left. */
+export type Start =
+  { bounds: [Place, Place] } | { center: Place; zoom: number; bearing?: number; pitch?: number }
 
 export type ModeName = 'explore' | 'download' | 'plan' | 'compare' | 'forest'
 
@@ -19,8 +23,8 @@ export interface Mode {
   Below?: ComponentType
   /** Its lines and areas: the same object while nothing changes. */
   over?: ReadonlySignal<Over | undefined>
-  /** Instead of the common map. */
-  Instead?: ComponentType
+  /** Instead of the common map: it draws its own, with `children` inside one of them. */
+  Instead?: ComponentType<{ start: Start; children: ComponentChildren }>
 }
 
 /** How the ground is drawn, the same in every mode. */

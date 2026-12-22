@@ -1,9 +1,14 @@
-//! Selection and edits stay local until the user explicitly saves a plan.
+//! Edits stay in memory until the pilot saves. Nothing unsaved is dropped
+//! without asking, and a file that changed outside is never written over.
 use super::*;
+use crate::i18n::fill;
+use cometa_core::mission_plan::{self, Waypoint, MAX_WAYPOINTS};
 
-pub(super) enum Change {
+/// A change that waits for the pilot's yes.
+pub(crate) enum Change {
     Select(MissionPlan),
-    Replace(Vec<Waypoint>),
+    Clear,
+    Grid(Vec<Waypoint>),
 }
 
 impl MapStudio {
@@ -13,17 +18,22 @@ impl MapStudio {
             .find(|p| p.id == self.active_plan.id)
     }
 
-    fn edited(&self) -> bool {
+    pub(crate) fn saved(&self) -> bool {
+        self.original().is_some()
+    }
+
+    /// Something here is not on disk.
+    pub(crate) fn edited(&self) -> bool {
         self.original().map_or_else(
             || !self.active_plan.waypoints.is_empty(),
             |saved| saved != &self.active_plan,
         )
     }
 
-    fn new_plan(&self) -> MissionPlan {
+    pub(crate) fn new_plan(&self) -> MissionPlan {
         let mut n = self.saved_plans.len() + 1;
         loop {
-            let name = crate::i18n::text(format!("Misión {n}"));
+            let name = fill("Misión ~", &[&n.to_string()]);
             let p = MissionPlan::new(&name, Vec::new(), 5., 40.);
             if p.id != self.active_plan.id
                 && !self
@@ -37,36 +47,78 @@ impl MapStudio {
         }
     }
 
-    pub(super) fn request_plan(&mut self, change: Change) {
-        self.confirm_mavlink_upload = false;
-        self.pending_plan = Some(change);
-        let confirm = match &self.pending_plan {
-            Some(Change::Select(_)) => self.edited(),
+    pub(crate) fn request_plan(&mut self, change: Change) {
+        self.survey.review = None;
+        let ask = match change {
+            Change::Select(_) => self.edited(),
             _ => !self.active_plan.waypoints.is_empty(),
         };
-        if !confirm {
+        self.pending_plan = Some(change);
+        if !ask {
             self.apply_plan();
         }
     }
 
-    fn apply_plan(&mut self) {
+    pub(crate) fn apply_plan(&mut self) {
         match self.pending_plan.take() {
-            Some(Change::Select(p)) => {
-                self.focus_plan = !p.waypoints.is_empty();
-                self.active_plan = p;
-            }
-            Some(Change::Replace(wps)) => self.active_plan.waypoints = wps,
+            Some(Change::Select(p)) => self.active_plan = p,
+            Some(Change::Clear) => self.active_plan.waypoints.clear(),
+            Some(Change::Grid(points)) => self.active_plan.waypoints = points,
             None => return,
         }
         self.selected_point = None;
-        self.reveal_point = false;
-        self.invalidate_profile();
-        self.note.clear();
-        self.error.clear();
+        self.touched();
     }
 
-    pub(super) fn save_plan(&mut self, root: &Path) -> Result<(), String> {
-        let path = mission_plan::plans_dir(root).join(format!("{}.json", self.active_plan.id));
+    /// A new point at the end of the route.
+    pub(crate) fn add_point(&mut self, lat: f64, lon: f64) -> Result<(), &'static str> {
+        check_place(lat, lon)?;
+        if self.active_plan.waypoints.len() >= MAX_WAYPOINTS {
+            return Err("Se ha alcanzado el límite de puntos");
+        }
+        self.active_plan.waypoints.push(Waypoint {
+            lat,
+            lon,
+            alt_m: self.default_wp_alt,
+            hold_s: 0.,
+            photo: false,
+        });
+        // Laying a route keeps the list in view; an open point follows the new one.
+        if self.selected_point.is_some() {
+            self.selected_point = Some(self.active_plan.waypoints.len() - 1);
+        }
+        self.touched();
+        Ok(())
+    }
+
+    pub(crate) fn move_point(
+        &mut self,
+        index: usize,
+        lat: f64,
+        lon: f64,
+    ) -> Result<(), &'static str> {
+        check_place(lat, lon)?;
+        let Some(point) = self.active_plan.waypoints.get_mut(index) else {
+            return Ok(());
+        };
+        (point.lat, point.lon) = (lat, lon);
+        self.touched();
+        Ok(())
+    }
+
+    /// The one that takes its place stays selected, so several can go in a row.
+    pub(crate) fn remove_point(&mut self, index: usize) {
+        if index >= self.active_plan.waypoints.len() {
+            return;
+        }
+        self.active_plan.waypoints.remove(index);
+        let last = self.active_plan.waypoints.len().checked_sub(1);
+        self.selected_point = last.map(|last| index.min(last));
+        self.touched();
+    }
+
+    pub(crate) fn save_plan(&mut self, root: &Path) -> Result<(), String> {
+        let path = plan_path(root, &self.active_plan.id);
         let unchanged = match self.original() {
             Some(p) => MissionPlan::load(&path).is_ok_and(|on_disk| &on_disk == p),
             None => path.try_exists().is_ok_and(|exists| !exists),
@@ -79,12 +131,10 @@ impl MapStudio {
         if let Some(saved) = self.original().cloned() {
             self.active_plan = saved;
         }
-        self.error.clear();
-        self.note = "Plan guardado".into();
         Ok(())
     }
 
-    pub(super) fn save_copy(&mut self, root: &Path) -> Result<(), String> {
+    pub(crate) fn save_copy(&mut self, root: &Path) -> Result<(), String> {
         let mut copy = self.new_plan();
         copy.name = format!("{} · {}", self.active_plan.name, t("Copia"));
         copy.waypoints.clone_from(&self.active_plan.waypoints);
@@ -95,30 +145,41 @@ impl MapStudio {
             self.active_plan = old;
             return Err(e);
         }
-        self.confirm_mavlink_upload = false;
+        self.survey.review = None;
+        Ok(())
+    }
+
+    /// Deletes the file of a saved plan. Only ids this list holds.
+    pub(crate) fn delete_plan(&mut self, root: &Path, id: &str) -> Result<(), String> {
+        if !self.saved_plans.iter().any(|p| p.id == id) {
+            return Ok(());
+        }
+        std::fs::remove_file(plan_path(root, id)).map_err(|e| e.to_string())?;
+        self.saved_plans = MissionPlan::load_all(root);
+        if self.active_plan.id == id {
+            self.active_plan = self.new_plan();
+            self.selected_point = None;
+            self.touched();
+        }
         Ok(())
     }
 }
 
-pub(super) fn bounds(plan: &MissionPlan, aspect: f64) -> Option<(Point, f64)> {
-    let mut pts = plan
-        .waypoints
-        .iter()
-        .map(|wp| atlas::project([wp.lat, wp.lon]));
-    let mut lo = pts.next()?;
-    let mut hi = lo;
-    for p in pts {
-        for i in 0..2 {
-            lo[i] = lo[i].min(p[i]);
-            hi[i] = hi[i].max(p[i]);
-        }
-    }
-    let center = [(hi[0] + lo[0]) * 0.5, (hi[1] + lo[1]) * 0.5];
-    let span = ((hi[0] - lo[0]).max((hi[1] - lo[1]) * aspect) * 1.6).clamp(180., WORLD);
-    Some((center, span))
+fn plan_path(root: &Path, id: &str) -> PathBuf {
+    mission_plan::plans_dir(root).join(format!("{id}.json"))
 }
 
-pub(super) fn distances(points: &[Waypoint]) -> Vec<f64> {
+fn check_place(lat: f64, lon: f64) -> Result<(), &'static str> {
+    // Where a web map has ground.
+    if (-85.05112878..=85.05112878).contains(&lat) && (-180.0..=180.0).contains(&lon) {
+        Ok(())
+    } else {
+        Err("Fuera de cobertura")
+    }
+}
+
+/// Metres flown from the first point to each one.
+pub(crate) fn distances(points: &[Waypoint]) -> Vec<f64> {
     let mut total = 0.;
     let mut cumulative = Vec::with_capacity(points.len());
     for (i, p) in points.iter().enumerate() {
@@ -194,6 +255,14 @@ mod tests {
         studio
     }
 
+    fn survey(studio: &mut MapStudio, home: Point) {
+        let start = std::time::Instant::now();
+        while !studio.poll_survey(Some(home), None) {
+            assert!(start.elapsed().as_secs() < 10);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
     #[test]
     fn illustrative_terrain_does_not_authorize_exports_or_bridge_unknown_regions() {
         let mut studio = fixture();
@@ -203,16 +272,41 @@ mod tests {
             p.lat = home[0];
             p.lon = home[1] + (i as f64) * 0.0007;
         }
-        studio.poll_profile(Some(home));
-        let points = &studio.example_profile;
-        assert!(points.len() > 2 && points.windows(2).all(|p| p[1][0] > p[0][0]));
+        studio.touched();
+        survey(&mut studio, home);
+        let done = studio.survey.done.as_ref().unwrap();
+        assert!(done.example && done.columns.len() > 2);
+        assert!(done.columns.iter().all(|c| c.route.is_none() && !c.low));
         assert!(studio.profile.origin_m.is_none() && studio.profile.points.is_empty());
+        assert!(studio.review(Some(home), &None));
         studio.active_plan.waypoints[1].lat += 1.;
-        studio.confirm_mavlink_upload = true;
-        studio.invalidate_profile();
-        assert!(!studio.confirm_mavlink_upload);
-        studio.poll_profile(Some(home));
-        assert!(studio.example_profile.is_empty() && studio.profile.incomplete());
+        studio.touched();
+        assert!(studio.survey.review.is_none());
+        survey(&mut studio, home);
+        let done = studio.survey.done.as_ref().unwrap();
+        assert!(!done.example && done.columns.is_empty() && studio.profile.incomplete());
+    }
+
+    #[test]
+    fn only_the_reviewed_plan_passes_the_last_check_and_only_once() {
+        let mut studio = fixture();
+        studio.dem_store = None;
+        let home = [40., -3.];
+        assert!(!studio.review(Some(home), &None), "nothing computed yet");
+        survey(&mut studio, home);
+        assert!(studio.review(Some(home), &None));
+        let id = studio.survey.review.as_ref().unwrap().id;
+        assert!(studio.still_reviewed(id, Some(home), &None));
+        assert!(!studio.still_reviewed(id, Some(home), &None));
+        // A point edited behind the back of the review.
+        assert!(studio.review(Some(home), &None));
+        let id = studio.survey.review.as_ref().unwrap().id;
+        studio.active_plan.waypoints[0].alt_m += 1.;
+        assert!(!studio.still_reviewed(id, Some(home), &None));
+        // Another home point is another evaluation.
+        assert!(studio.review(Some(home), &None));
+        let id = studio.survey.review.as_ref().unwrap().id;
+        assert!(!studio.still_reviewed(id, Some([40.001, -3.]), &None));
     }
 
     #[test]
@@ -222,19 +316,18 @@ mod tests {
         s.save_plan(root.path()).unwrap();
         assert!(!s.edited());
         let original = s.active_plan.clone();
-        let file = mission_plan::plans_dir(root.path()).join(format!("{}.json", original.id));
+        let file = plan_path(root.path(), &original.id);
         let before = std::fs::read(&file).unwrap();
         s.active_plan.waypoints[0].alt_m = 30.;
-        s.confirm_mavlink_upload = true;
         s.request_plan(Change::Select(s.new_plan()));
-        assert!(s.pending_plan.is_some() && !s.confirm_mavlink_upload);
+        assert!(s.pending_plan.is_some());
         assert_eq!(s.active_plan.waypoints[0].alt_m, 30.);
         s.pending_plan = None; // Cancel
         s.save_copy(root.path()).unwrap();
         assert_ne!(s.active_plan.id, original.id);
         assert_eq!(s.saved_plans.len(), 2);
         assert_eq!(std::fs::read(file).unwrap(), before);
-        s.request_plan(Change::Replace(Vec::new()));
+        s.request_plan(Change::Clear);
         assert!(s.pending_plan.is_some());
         assert_eq!(s.active_plan.waypoints.len(), 2);
         s.apply_plan();
@@ -242,7 +335,6 @@ mod tests {
         s.request_plan(Change::Select(original.clone()));
         assert!(s.pending_plan.is_some());
         s.apply_plan();
-        assert!(s.profile_dirty && s.focus_plan);
         assert_eq!(s.active_plan, original);
         s.request_plan(Change::Select(s.new_plan()));
         assert!(s.active_plan.waypoints.is_empty());
@@ -250,7 +342,7 @@ mod tests {
     }
 
     #[test]
-    fn concurrent_external_changes_survive_and_center_respects_canvas_aspect() {
+    fn concurrent_external_changes_survive() {
         let root = tempfile::tempdir().unwrap();
         let mut s = fixture();
         s.save_plan(root.path()).unwrap();
@@ -259,11 +351,18 @@ mod tests {
         let path = external.save(root.path()).unwrap();
         assert!(s.save_plan(root.path()).is_err());
         assert_eq!(MissionPlan::load(&path).unwrap(), external);
-        let (center, span) = bounds(&s.active_plan, 2.).unwrap();
-        for p in &s.active_plan.waypoints {
-            let [x, y] = atlas::project([p.lat, p.lon]);
-            assert!((x - center[0]).abs() < span / 2.);
-            assert!((y - center[1]).abs() < span / 4.);
-        }
+    }
+
+    #[test]
+    fn deleting_only_reaches_saved_plans() {
+        let root = tempfile::tempdir().unwrap();
+        let mut s = fixture();
+        s.save_plan(root.path()).unwrap();
+        let id = s.active_plan.id.clone();
+        s.delete_plan(root.path(), "../../etc/passwd").unwrap();
+        assert!(plan_path(root.path(), &id).exists());
+        s.delete_plan(root.path(), &id).unwrap();
+        assert!(!plan_path(root.path(), &id).exists());
+        assert!(s.saved_plans.is_empty() && s.active_plan.waypoints.is_empty());
     }
 }

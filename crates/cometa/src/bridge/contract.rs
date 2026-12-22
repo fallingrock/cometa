@@ -45,6 +45,7 @@ fn shape(value: &Value) -> Value {
 fn the_page_knows_every_shape_the_core_sends() {
     let mut shapes: BTreeMap<&str, BTreeMap<String, Value>> = BTreeMap::new();
     for mut app in ZONES.iter().flat_map(|zone| (zone.scenes)()) {
+        app.settle();
         for slice in ZONES.iter().flat_map(|zone| zone.slices) {
             let seen = shape(&(slice.make)(&mut app));
             let known = shapes.entry(slice.name).or_default();

@@ -33,7 +33,7 @@ Practice uses the GPU by default and switches to CPU if the renderer fails. To m
 
 For a 30-second scripted route, quit Cometa and run `.\cometa.exe --demo-bench 30` in PowerShell from the Windows app folder. On Mac, open Terminal and run `/Applications/Cometa.app/Contents/MacOS/Cometa --demo-bench 30`. If you installed it for your account only, start the path with `~/Applications/`. The app closes when the test ends. Set `COMETA_RENDERER=cpu` to test the CPU camera explicitly.
 
-In the settings folder, `demo-bench.json` reports route time (`simulated_s`), time between the first and last images excluding pauses (`active_wall_s`) and the frame rate received by the interface (`observed_fps`). `sample_kind` tells you whether `p95_ms` measures GPU drawing or the interval between CPU images. To compare both modes, use `frame_interval_p95_ms`. A long stall advances the route by at most 250 ms. The remainder appears in `dropped_time_s`.
+In the settings folder, `demo-bench.json` reports route time (`simulated_s`), time between the first and last images excluding pauses (`active_wall_s`) and the frame rate received by the interface (`observed_fps`). `p95_ms` is the 95th percentile of the time between images in both modes, so they can be compared; `sample_kind` tells you which one ran: `page_frame_interval` when the page draws the camera with the GPU, `cpu_frame_interval` when the CPU does. A long stall advances the route by at most 250 ms. The remainder appears in `dropped_time_s`.
 
 ## Tell a guide from a detection
 
@@ -156,7 +156,7 @@ La práctica usa la GPU por defecto y pasa a CPU si el motor gráfico falla. Par
 
 Cierra Cometa. En Windows, abre PowerShell en la carpeta de la aplicación y ejecuta `.\cometa.exe --demo-bench 30`. En Mac, abre Terminal y ejecuta `/Applications/Cometa.app/Contents/MacOS/Cometa --demo-bench 30`. Si la instalaste solo para tu usuario, empieza la ruta por `~/Applications/`. La aplicación sigue un recorrido de 30 segundos y se cierra al terminar. Para probar la cámara por CPU, usa la variable de entorno `COMETA_RENDERER=cpu`.
 
-El archivo `demo-bench.json` de la carpeta de ajustes indica la duración del recorrido (`simulated_s`), el tiempo entre la primera y la última imagen sin contar pausas (`active_wall_s`) y las imágenes por segundo que recibe la interfaz (`observed_fps`). Según `sample_kind`, el percentil 95 de `p95_ms` mide el dibujo de la GPU o el intervalo entre imágenes de la CPU. Para comparar ambos modos, usa `frame_interval_p95_ms`. Si la ventana se bloquea, la ruta avanza como máximo 250 ms y el exceso se registra en `dropped_time_s`.
+El archivo `demo-bench.json` de la carpeta de ajustes indica la duración del recorrido (`simulated_s`), el tiempo entre la primera y la última imagen sin contar pausas (`active_wall_s`) y las imágenes por segundo que recibe la interfaz (`observed_fps`). `p95_ms` es el percentil 95 del tiempo entre imágenes en los dos modos, así que se pueden comparar. `sample_kind` dice cuál ha funcionado: `page_frame_interval` si la cámara la dibuja la GPU en la página y `cpu_frame_interval` si la dibuja la CPU. Si la ventana se bloquea, la ruta avanza como máximo 250 ms y el exceso se registra en `dropped_time_s`.
 
 ### Comprobación de visión
 

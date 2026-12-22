@@ -89,6 +89,7 @@ export function Chart({
   digits = 0,
   lines,
   limits = [],
+  spans = [],
   from,
   to,
   along,
@@ -104,6 +105,8 @@ export function Chart({
   lines: Line[]
   /** Heights drawn across with their name. */
   limits?: Limit[]
+  /** Stretches of the axis that need attention. The page says why, in words. */
+  spans?: [number, number][]
   from: number
   to: number
   /** How the horizontal axis is written. By default it is time. */
@@ -211,6 +214,17 @@ export function Chart({
                 {write(x)}
               </text>
             ))}
+            {spans.map(([a, b]) => {
+              // Never thinner than a finger can see.
+              const wide = Math.max(4, px(b) - px(a))
+              const x = (px(a) + px(b) - wide) / 2
+              return (
+                <g key={a} fill="var(--color-amber)">
+                  <rect x={x} y="6" width={wide} height={base - 6} opacity="0.16" />
+                  <rect x={x} y={base - 3} width={wide} height="3" />
+                </g>
+              )
+            })}
             {lines.map((line) => {
               const color = INK[line.ink ?? 'paper']
               const runs = path(line)

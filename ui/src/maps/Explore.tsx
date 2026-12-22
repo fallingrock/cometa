@@ -267,6 +267,9 @@ function name(saved: Saved): string {
   return saved.layer === 'forest' ? t('Vegetación') : t('Foto aérea')
 }
 
+const middle = ([[west, south], [east, north]]: Saved['bounds']) =>
+  `${((south + north) / 2).toFixed(2)}, ${((west + east) / 2).toFixed(2)}`
+
 /** What is on this computer: go there, take it out or delete it. */
 function Kept() {
   const library = useSlice('maps')
@@ -295,6 +298,7 @@ function Kept() {
                   date(one.date),
                   bytes(one.bytes),
                   one.metres != null && t('~ m por punto', figure(one.metres, one.metres < 1 ? 2 : 1)),
+                  one.kind === 'spain' ? null : one.away ? t('a ~ de ti', one.away) : middle(one.bounds),
                 ]
                   .filter(Boolean)
                   .join(' · ')}

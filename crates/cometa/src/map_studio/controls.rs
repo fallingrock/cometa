@@ -1,7 +1,6 @@
-//! Overlay controls are rectangular hit targets even where the artwork is
-//! smaller. Their placement is measured in logical points, not device pixels.
+//! The curtain between the two sides of a comparison.
 
-fn step_split(split: f32, dir: f32, coarse: bool) -> f32 {
+pub(crate) fn step_split(split: f32, dir: f32, coarse: bool) -> f32 {
     ((split * 100.).round() + dir * if coarse { 10. } else { 1. }).clamp(5., 95.) / 100.
 }
 

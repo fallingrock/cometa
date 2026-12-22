@@ -601,6 +601,71 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       }
     ]
   ],
+  "compare": [
+    {
+      "a": "topo",
+      "b": "aerial",
+      "split": 0,
+      "sheets": [
+        {
+          "id": "map-cc0a0b0f0_0px",
+          "layer": "aerial",
+          "corners": [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "metres": 0,
+          "perPixel": 0,
+          "date": null
+        },
+        {
+          "id": "map-bc0b0fe0d_0px",
+          "layer": "topo",
+          "corners": [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "metres": 0,
+          "perPixel": 0,
+          "date": null
+        }
+      ]
+    },
+    {
+      "a": null,
+      "b": null,
+      "split": 0,
+      "sheets": []
+    }
+  ],
   "confirm": [
     null,
     {
@@ -2688,61 +2753,6 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         },
         {
           "label": "Último fotograma",
-          "value": "0 s",
-          "tone": "idle"
-        },
-        {
-          "label": "Decodificados",
-          "value": "0",
-          "tone": "idle"
-        },
-        {
-          "label": "Errores",
-          "value": "0",
-          "tone": "idle"
-        },
-        {
-          "label": "Descartados",
-          "value": "0",
-          "tone": "idle"
-        },
-        {
-          "label": "Decodificador",
-          "value": "CPU",
-          "tone": "idle"
-        },
-        {
-          "label": "Descartados por antigüedad (>0 ms)",
-          "value": "0",
-          "tone": "idle"
-        }
-      ],
-      "notes": []
-    },
-    {
-      "rows": [
-        {
-          "label": "Enlace",
-          "value": "0 ms",
-          "tone": "idle"
-        },
-        {
-          "label": "OSD",
-          "value": "0 ms",
-          "tone": "idle"
-        },
-        {
-          "label": "Batería",
-          "value": "0 ms",
-          "tone": "idle"
-        },
-        {
-          "label": "Vídeo",
-          "value": "0 fps",
-          "tone": "idle"
-        },
-        {
-          "label": "Último fotograma",
           "value": "—",
           "tone": "idle"
         },
@@ -3466,6 +3476,77 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       ]
     }
   ],
+  "forest": [
+    {
+      "busy": false,
+      "sheets": [],
+      "result": null,
+      "read": false
+    },
+    {
+      "busy": false,
+      "sheets": [
+        {
+          "id": "map-cc0a0b0f0_0px",
+          "layer": "aerial",
+          "corners": [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "metres": 0,
+          "perPixel": 0,
+          "date": null
+        }
+      ],
+      "result": {
+        "sheet": {
+          "id": "map-cc0a0b0f0_0px",
+          "layer": "aerial",
+          "corners": [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "metres": 0,
+          "perPixel": 0,
+          "date": null
+        },
+        "fraction": 0,
+        "area": 0,
+        "green": 0,
+        "total": 0,
+        "cell": 0
+      },
+      "read": false
+    }
+  ],
   "here": [
     null,
     {
@@ -3569,7 +3650,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
               0,
               0
             ]
-          ]
+          ],
+          "away": "0 km"
         },
         {
           "id": "c0cd0ec0ab0",
@@ -3589,7 +3671,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
               0,
               0
             ]
-          ]
+          ],
+          "away": "0 m"
         }
       ],
       "exporting": null,
@@ -4166,6 +4249,132 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "credit": "PNOA y MDT, IGN/CNIG, CC BY 0 scne.es"
     }
   ],
+  "plan": [
+    {
+      "rev": 0,
+      "id": "plan",
+      "name": "Misión 0",
+      "count": 0,
+      "distance": 0,
+      "seconds": 0,
+      "highest": 0,
+      "speed": 0,
+      "alt": 0,
+      "margin": 0,
+      "spacing": 0,
+      "heading": 0,
+      "selected": null,
+      "dirty": false,
+      "saved": false,
+      "ask": null,
+      "plans": [],
+      "terrain": "empty",
+      "terrainRev": 0,
+      "surveyRev": 0,
+      "low": 0,
+      "worst": null,
+      "fromHome": false,
+      "upload": "other",
+      "review": null
+    },
+    {
+      "rev": 0,
+      "id": "plan",
+      "name": "Misión 0",
+      "count": 0,
+      "distance": 0,
+      "seconds": 0,
+      "highest": 0,
+      "speed": 0,
+      "alt": 0,
+      "margin": 0,
+      "spacing": 0,
+      "heading": 0,
+      "selected": null,
+      "dirty": false,
+      "saved": false,
+      "ask": null,
+      "plans": [],
+      "terrain": "empty",
+      "terrainRev": 0,
+      "surveyRev": 0,
+      "low": 0,
+      "worst": null,
+      "fromHome": true,
+      "upload": "other",
+      "review": null
+    },
+    {
+      "rev": 0,
+      "id": "plan",
+      "name": "Misión 0",
+      "count": 0,
+      "distance": 0,
+      "seconds": 0,
+      "highest": 0,
+      "speed": 0,
+      "alt": 0,
+      "margin": 0,
+      "spacing": 0,
+      "heading": 0,
+      "selected": null,
+      "dirty": false,
+      "saved": true,
+      "ask": null,
+      "plans": [
+        {
+          "id": "plan",
+          "name": "Misión 0",
+          "count": 0
+        }
+      ],
+      "terrain": "none",
+      "terrainRev": 0,
+      "surveyRev": 0,
+      "low": 0,
+      "worst": null,
+      "fromHome": false,
+      "upload": "other",
+      "review": {
+        "id": 0,
+        "zones": {
+          "state": "Sin comprobar",
+          "tone": "idle",
+          "names": [],
+          "more": 0,
+          "age": null
+        },
+        "photos": 0
+      }
+    },
+    {
+      "rev": 0,
+      "id": "plan",
+      "name": "Misión 0",
+      "count": 0,
+      "distance": 0,
+      "seconds": 0,
+      "highest": 0,
+      "speed": 0,
+      "alt": 0,
+      "margin": 0,
+      "spacing": 0,
+      "heading": 0,
+      "selected": null,
+      "dirty": true,
+      "saved": false,
+      "ask": "clear",
+      "plans": [],
+      "terrain": "computing",
+      "terrainRev": 0,
+      "surveyRev": 0,
+      "low": 0,
+      "worst": null,
+      "fromHome": false,
+      "upload": "other",
+      "review": null
+    }
+  ],
   "pose": [
     null,
     {
@@ -4269,7 +4478,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "tone": "info",
         "start": {
           "label": "Iniciar simulación",
-          "can": false,
+          "can": true,
           "why": null
         }
       },

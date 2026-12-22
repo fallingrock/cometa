@@ -21,6 +21,8 @@ export interface Saved {
   date: string | null
   bytes: number
   bounds: [Place, Place]
+  /** From you to its middle, when your position is known. */
+  away: string | null
 }
 
 export interface Library {

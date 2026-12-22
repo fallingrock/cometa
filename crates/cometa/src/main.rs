@@ -31,7 +31,6 @@ mod lab;
 mod layout;
 mod menu;
 mod minimap;
-mod pad_nav;
 mod pad_wizard;
 mod stream;
 

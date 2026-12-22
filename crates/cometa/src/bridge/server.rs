@@ -237,6 +237,12 @@ enum Item {
 }
 
 impl Outbox {
+    /// What was said to the page, for the tests of who may steer it.
+    #[cfg(test)]
+    pub(crate) fn said(&self) -> Vec<String> {
+        lock(&self.queue).replies.drain(..).collect()
+    }
+
     pub(super) fn slice(&self, name: &'static str, body: String) {
         let mut queue = lock(&self.queue);
         match queue.slices.iter_mut().find(|(known, _)| *known == name) {

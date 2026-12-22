@@ -1,10 +1,17 @@
 //! Planes de misión: waypoints ordenados, rejilla de cobertura (boustrophedon),
 //! intercambio GPX/KML y chequeo de despeje del terreno con el DEM local.
 use serde::{Deserialize, Serialize};
+use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
 /// Tope de seguridad para rejillas patológicas (polígonos en espiral, etc.).
 pub const MAX_WAYPOINTS: usize = 5_000;
+
+/// Heights a plan may fly, over the take-off point. The editor, the import and
+/// the upload, the last gate before the aircraft, all use these.
+pub const ALT_RANGE_M: RangeInclusive<f64> = 5.0..=120.0;
+/// How long it may wait at a point.
+pub const HOLD_RANGE_S: RangeInclusive<f64> = 0.0..=600.0;
 
 /// Largest GPX accepted: far above [`MAX_WAYPOINTS`] points written by Cometa.
 pub const MAX_GPX_BYTES: usize = 4 * 1024 * 1024;
@@ -315,11 +322,28 @@ pub fn plans_dir(flights_dir: &Path) -> PathBuf {
     flights_dir.join("plans")
 }
 
+/// Why a GPX was not imported: a Spanish sentence with `~` where each figure
+/// goes, so the interface can translate it.
+#[derive(Debug, PartialEq)]
+pub struct GpxError {
+    pub why: &'static str,
+    pub figures: Vec<f64>,
+}
+
+impl From<&'static str> for GpxError {
+    fn from(why: &'static str) -> Self {
+        Self {
+            why,
+            figures: Vec::new(),
+        }
+    }
+}
+
 /// Lee los puntos `<wpt>` y `<rtept>` de un GPX 1.1 sin dependencia de XML:
 /// lee las extensiones `cometa:` de altura relativa (obligatoria), espera y foto
 /// (opcionales: sin ellas, 0 s y sin foto). Una elevación absoluta requiere
 /// conversión previa. Los errores van en español, listos para mostrar.
-pub fn import_gpx(text: &str) -> Result<Vec<Waypoint>, String> {
+pub fn import_gpx(text: &str) -> Result<Vec<Waypoint>, GpxError> {
     if text.len() > MAX_GPX_BYTES {
         return Err("El GPX es demasiado grande (máximo 4 MB)".into());
     }
@@ -366,6 +390,30 @@ pub fn import_gpx(text: &str) -> Result<Vec<Waypoint>, String> {
                 {
                     return Err("Puntos GPX no válidos".into());
                 }
+                for (value, range, why) in [
+                    (
+                        relative,
+                        ALT_RANGE_M,
+                        "El punto ~ del GPX está a ~ m de altura: Cometa vuela entre ~ y ~ m",
+                    ),
+                    (
+                        hold_s,
+                        HOLD_RANGE_S,
+                        "El punto ~ del GPX espera ~ s: Cometa admite de ~ a ~ s",
+                    ),
+                ] {
+                    if !range.contains(&value) {
+                        return Err(GpxError {
+                            why,
+                            figures: vec![
+                                (out.len() + 1) as f64,
+                                value,
+                                *range.start(),
+                                *range.end(),
+                            ],
+                        });
+                    }
+                }
                 out.push(Waypoint {
                     lat,
                     lon,
@@ -386,7 +434,7 @@ pub fn import_gpx(text: &str) -> Result<Vec<Waypoint>, String> {
 }
 
 /// Text of a `<cometa:name>` extension inside one point, if present.
-fn extension<'a>(element: &'a str, name: &str) -> Result<Option<&'a str>, String> {
+fn extension<'a>(element: &'a str, name: &str) -> Result<Option<&'a str>, &'static str> {
     let Some((_, value)) = element.split_once(&format!("<cometa:{name}>")) else {
         return Ok(None);
     };
@@ -725,7 +773,24 @@ mod tests {
             assert!(import_gpx(&point(bad)).is_err(), "{bad}");
         }
         let huge = point("") + &" ".repeat(MAX_GPX_BYTES);
-        assert!(import_gpx(&huge).unwrap_err().contains("demasiado grande"));
+        assert!(import_gpx(&huge)
+            .unwrap_err()
+            .why
+            .contains("demasiado grande"));
+    }
+
+    #[test]
+    fn gpx_import_keeps_heights_and_waits_inside_what_the_editor_allows() {
+        let point = |alt: f64, hold: f64| {
+            format!(
+                r#"<rtept lat="1" lon="2"><extensions><cometa:relativeHeightM>{alt}</cometa:relativeHeightM><cometa:holdS>{hold}</cometa:holdS></extensions></rtept>"#
+            )
+        };
+        assert!(import_gpx(&(point(5., 0.) + &point(120., 600.))).is_ok());
+        for (alt, hold, value) in [(4.9, 0., 4.9), (121., 0., 121.), (30., 601., 601.)] {
+            let error = import_gpx(&(point(30., 0.) + &point(alt, hold))).unwrap_err();
+            assert_eq!(error.figures[..2], [2., value]);
+        }
     }
 
     #[test]

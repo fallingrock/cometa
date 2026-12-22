@@ -28,6 +28,7 @@ const saved: Saved[] = [
     date: '2026-12-18',
     bytes: 38_400_000,
     bounds: box(0.02),
+    away: '136 m',
   },
   {
     id: 'b',
@@ -39,6 +40,7 @@ const saved: Saved[] = [
     date: '2026-12-18',
     bytes: 4_100_000,
     bounds: box(0.1),
+    away: '1,2 km',
   },
   {
     id: 'c',
@@ -50,6 +52,7 @@ const saved: Saved[] = [
     date: '2026-11-02',
     bytes: 213_000_000,
     bounds: box(4),
+    away: '60,4 km',
   },
 ]
 

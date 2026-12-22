@@ -1589,9 +1589,8 @@ impl CometaApp {
             }
             self.pad_check = None;
         }
-        // Map Studio owns its navigation. Do not replay D-pad events or
-        // interpret a map button as a camera or flight action on return.
-        if self.map_studio.open || !self.window_focused {
+        // A real aircraft on the link reads these buttons too: they never move the map.
+        if (self.map_studio.open && self.map_pad_reserved()) || !self.window_focused {
             let _ = self.controller.drain_dpad();
             return;
         }
@@ -1641,7 +1640,7 @@ impl CometaApp {
         // a dialog, the menu or Pausa blocks Y and B; Start toggles sport).
         let mut pause_opened = false;
         if self.demo.is_some() {
-            if !text_focused && self.confirm.is_none() && !self.menu_open {
+            if !text_focused && self.confirm.is_none() && !self.menu_open && !self.map_studio.open {
                 if self.demo_paused {
                     if pressed & XINPUT_B != 0 {
                         self.demo_paused = false;
@@ -4868,6 +4867,19 @@ impl CometaApp {
         self.reset_video();
     }
 
+    /// The contract looks at a scene long after it was set: what a clock or a
+    /// thread that has just started would change gets its settled value.
+    #[cfg(test)]
+    pub(crate) fn settle(&mut self) {
+        if let Some(at) = &mut self.last_frame_at {
+            *at = Instant::now();
+        }
+        let start = Instant::now();
+        while self.tracker.pilot.status().is_empty() && start.elapsed().as_secs() < 5 {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
     fn note_frame(&mut self, w: u32, h: u32, now: Instant) {
         if self.video_src.is_none() || self.demo.is_some() || self.capture.is_some() {
             self.video_src = Some((w, h));
@@ -5460,6 +5472,7 @@ impl CometaApp {
         self.pre_frame(ctx);
         self.keep_trace();
         connect::tick(self);
+        plan::tick(self);
         crate::recovery::tick(self, ctx);
         if let Some(error) = self.player.poll_export(ctx, self.missions.selection) {
             self.toast(crate::i18n::t(error).to_owned(), Tone::Warn);

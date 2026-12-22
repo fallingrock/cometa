@@ -34,6 +34,27 @@ const SCREENS = [
   'maps,download,downloading&page=maps',
   'maps,download,failed,nofit&page=maps',
   'maps,download,route&page=maps',
+  'maps,plan&page=maps',
+  'maps,plan,empty&page=maps',
+  'maps,plan,plans&page=maps',
+  'maps,plan,long&page=maps',
+  'maps,plan,point&page=maps',
+  'maps,plan,flight&page=maps',
+  'maps,plan,grid&page=maps',
+  'maps,plan,shallow,ready&page=maps',
+  'maps,plan,blocked&page=maps',
+  'maps,plan,sending&page=maps',
+  'maps,plan,review&page=maps',
+  'maps,plan,ask&page=maps',
+  'maps,plan,none&page=maps',
+  'maps,plan,example&page=maps',
+  'maps,plan,computing&page=maps',
+  'maps,compare&page=maps',
+  'compare,alone&page=maps',
+  'maps,forest&page=maps',
+  'maps,forest,result&page=maps',
+  'maps,forest,busy&page=maps',
+  'maps,forest,nosheets&page=maps',
 ]
 
 const only = process.argv[2] ?? ''
@@ -74,7 +95,10 @@ try {
     Array.from({ length: 4 }, async () => {
       while (queue.length) {
         const [screen, size] = queue.shift()
-        await look(screen, size).catch((error) => found.set(`${screen} @ ${size}: ${error.message}`, []))
+        // A busy computer can miss an answer: only the second time is it the screen's fault.
+        await look(screen, size)
+          .catch(() => look(screen, size))
+          .catch((error) => found.set(`${screen} @ ${size}: ${error.message}`, []))
       }
     }),
   )

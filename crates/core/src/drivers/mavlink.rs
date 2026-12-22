@@ -1227,13 +1227,17 @@ fn validate_upload(waypoints: &[crate::mission_plan::Waypoint]) -> Result<u16, S
     if waypoints.len() > crate::mission_plan::MAX_WAYPOINTS {
         return Err("Demasiados waypoints para MAVLink".into());
     }
-    if waypoints.iter().any(|wp| {
-        !(-90.0..=90.0).contains(&wp.lat)
-            || !(-180.0..=180.0).contains(&wp.lon)
-            || !(wp.alt_m as f32).is_finite()
-            || !(0.0..=f32::MAX as f64).contains(&wp.hold_s)
-    }) {
+    if waypoints
+        .iter()
+        .any(|wp| !(-90.0..=90.0).contains(&wp.lat) || !(-180.0..=180.0).contains(&wp.lon))
+    {
         return Err("La misión contiene un waypoint no válido".into());
+    }
+    if waypoints.iter().any(|wp| {
+        !crate::mission_plan::ALT_RANGE_M.contains(&wp.alt_m)
+            || !crate::mission_plan::HOLD_RANGE_S.contains(&wp.hold_s)
+    }) {
+        return Err("Hay un punto fuera de 5 a 120 m de altura o de 0 a 600 s de espera".into());
     }
     u16::try_from(waypoints.len()).map_err(|_| "Demasiados waypoints para MAVLink".into())
 }
@@ -2889,6 +2893,18 @@ mod tests {
             },
             crate::mission_plan::Waypoint {
                 hold_s: -1.,
+                ..waypoint()
+            },
+            crate::mission_plan::Waypoint {
+                alt_m: 121.,
+                ..waypoint()
+            },
+            crate::mission_plan::Waypoint {
+                alt_m: 4.,
+                ..waypoint()
+            },
+            crate::mission_plan::Waypoint {
+                hold_s: 601.,
                 ..waypoint()
             },
         ] {

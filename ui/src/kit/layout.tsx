@@ -36,7 +36,12 @@ export function Page({
   return (
     <main class="flex min-w-0 flex-1 flex-col">
       <header class="flex min-h-22 shrink-0 items-center gap-3 px-8 compact:min-h-16 compact:px-5">
-        <h1 class="display mr-auto truncate text-d3 compact:text-d2">{title}</h1>
+        {/* At 200 % the tools need the width, and the sidebar already names the page. */}
+        <h1
+          class={cx('display mr-auto truncate text-d3 compact:text-d2', bleed && !!tools && 'tight:sr-only')}
+        >
+          {title}
+        </h1>
         {tools}
       </header>
       {tabs}
