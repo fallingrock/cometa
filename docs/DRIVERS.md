@@ -32,7 +32,7 @@ El contrato está en `crates/core/src/driver.rs`:
 - `DriverSession` es la sesión viva. La UI solo habla con ella a través de un `Snapshot` y de los métodos del trait (SEGURO, ganancia, perfil de mando, límites de seguridad, despegar, aterrizar, ATERRIZAR YA, grabar, CSV, pcap, gimbal, RTH…).
 - Solo `request_takeoff`, `snapshot`, `shared`, `start`, `stop` e `is_running` son obligatorios; el resto tiene valor por defecto (vacío; `set_record_path` devuelve false).
 
-El controlador (`crates/cometa/src/controller.rs`) elige el camino según `ConnectKind`, que hoy solo tiene cuatro variantes: BLE, Wi-Fi, UDP y CRSF.
+El controlador (`crates/cometa/src/controller.rs`) elige el camino según `ConnectKind`, que tiene cinco variantes: BLE, Wi-Fi, UDP, CRSF y MAVLink.
 
 - **DJI Neo**: el controlador abre la sesión del motor del Neo directamente (`drivers/neo.rs`), con reintento en frío (2 reintentos, 2 s de pausa). El tipo `NeoDriver` existe, pero la app no pasa por él.
 - **ELRS / CRSF**. `start_crsf_session` interrumpe la sesión anterior e inicia el driver en modo SEGURO. Los datos válidos del módulo y la controladora se procesan por separado.
