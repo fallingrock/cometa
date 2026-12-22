@@ -106,7 +106,7 @@ mod flight_report_tests {
             "Distancia máxima (horizontal): 88 m",
             "Velocidad máxima: 18.7 km/h",
             "Batería al terminar: 76%",
-            "Avistamientos FAUNA: 3 · conf media 0.87",
+            "Avistamientos: 3 · conf media 0.87",
             "TX/RX: 1200/3400 paquetes · retransmisiones 12",
             "Resyncs de sesión SWUDP: 1",
             "Decodificados: 0 · errores: 0 · corruptos: 0",

@@ -39,6 +39,7 @@ const MAX_CHAT_HISTORY: usize = 200;
 /// aparece en una respuesta. Antes era «⚠» y, al cambiarlo por «Aviso: », una
 /// respuesta que empezara así se habría tomado por error y descartado.
 const ERROR_MARK: char = '\u{1}';
+const NO_ANSWER: &str = "El proveedor no ha contestado nada";
 
 /// Estado chat de la pestaña ASISTENTE.
 #[derive(Default)]
@@ -206,7 +207,7 @@ impl ChatState {
                     Ok(rt) => rt,
                     Err(e) => {
                         running.store(false, std::sync::atomic::Ordering::Relaxed);
-                        *lock(&partial) = format!("{ERROR_MARK}no pude arrancar el chat: {e}");
+                        *lock(&partial) = format!("{ERROR_MARK}No se pudo preguntar: {e}");
                         return;
                     }
                 };
@@ -233,9 +234,7 @@ impl ChatState {
                             "llm",
                             &format!("request_complete chars={}", full.chars().count()),
                         ),
-                        Err(e) => {
-                            cometa_core::logbuf::warn("llm", &format!("request_failed err=\"{e}\""))
-                        }
+                        Err(_) => cometa_core::logbuf::warn("llm", "request_failed"),
                     }
                     if let Err(e) = res {
                         *lock(&partial_t) = format!("{ERROR_MARK}{e}");
@@ -246,7 +245,7 @@ impl ChatState {
                 // Si el hilo no arranca, `running` quedaba true: ENVIAR
                 // deshabilitado y "Pensando…" eterno.
                 running_err.store(false, std::sync::atomic::Ordering::Relaxed);
-                *lock(&partial_err) = format!("{ERROR_MARK}no pude arrancar el chat: {e}");
+                *lock(&partial_err) = format!("{ERROR_MARK}No se pudo preguntar: {e}");
             })
             .ok();
     }
@@ -286,9 +285,9 @@ impl ChatState {
                 0,
                 ChatLine {
                     role: ChatRole::Assistant,
-                    text: format!(
-                        "(se han olvidado {} mensajes antiguos para no pasarme de contexto)",
-                        quitados
+                    text: crate::i18n::fill(
+                        "He olvidado los ~ mensajes más antiguos para poder seguir.",
+                        &[&quitados],
                     ),
                 },
             );
@@ -448,29 +447,27 @@ async fn run_stream(
         .provider
         .model(&resolved.model_id)
         .build()
-        .map_err(|e| e.to_string())?;
+        .map_err(cometa_core::llm::readable)?;
     let context = ai::Context {
         system_prompt: Some(system_prompt),
         messages: cometa_core::llm::to_ai_messages(&history, &model),
         ..Default::default()
     };
-    let mut events = ai::stream_simple(model, context, None).map_err(|e| e.to_string())?;
+    let mut events = ai::stream_simple(model, context, None).map_err(cometa_core::llm::readable)?;
     let mut full = String::new();
     loop {
         // Guardia de silencio: un proveedor colgado no puede dejar el chat en
         // "Pensando…" para siempre. 60 s sin un delta = error recuperable.
         let ev = match next_event(&mut events, my_gen, generation, Duration::from_secs(60)).await {
             Next::Event(Some(ev)) => ev,
-            Next::Event(None) => return Err("stream terminado sin respuesta".to_string()),
+            Next::Event(None) => return Err(NO_ANSWER.into()),
             // PARAR o reenvío: salir suelta `events` y cierra la petición.
             Next::Stopped => return Ok(full),
             Next::Silent => {
-                return Err(
-                    "el proveedor no respondió en 60 s (comprueba la red o la API key)".to_string(),
-                )
+                return Err("El proveedor no ha contestado en 60 s · Comprueba la red".into())
             }
         };
-        match ev.map_err(|e| e.to_string())? {
+        match ev.map_err(cometa_core::llm::readable)? {
             ai::AssistantMessageEvent::TextDelta { delta, .. } => {
                 if generation.load(std::sync::atomic::Ordering::SeqCst) != my_gen {
                     // El piloto paró o reenvió: este stream ya no manda.
@@ -484,7 +481,7 @@ async fn run_stream(
         }
     }
     if full.trim().is_empty() {
-        return Err("respuesta vacía del proveedor".into());
+        return Err(NO_ANSWER.into());
     }
     *lock(partial) = full.clone();
     Ok(full)

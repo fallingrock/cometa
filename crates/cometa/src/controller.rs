@@ -21,6 +21,13 @@ use cometa_core::sticks::{GamepadProvider, NullSticks};
 use cometa_core::video::{RgbFrame, REC_CLOSE_WAIT_S};
 use cometa_core::wifi::{self, WifiConnection, WifiOptions, WlanLowLatency};
 
+use crate::theme::Tone;
+
+/// Something for the pilot to read, with how serious it is.
+pub type Notice = (Tone, String);
+
+/// The connection thread's answer when the pilot cancels: not a failure to show.
+const CANCELLED: &str = "conexión cancelada";
 const MAX_COLD_RETRIES: u8 = 2;
 const COLD_RETRY_DELAY: Duration = Duration::from_secs(2);
 const COLD_WATCH_WINDOW: Duration = Duration::from_secs(14);
@@ -183,8 +190,8 @@ pub struct Controller {
     pub record_path: Option<PathBuf>,
     remux_pending: Vec<PathBuf>,
     remux_handles: Vec<JoinHandle<()>>,
-    notify_tx: mpsc::Sender<String>,
-    notify_rx: mpsc::Receiver<String>,
+    notify_tx: mpsc::Sender<Notice>,
+    notify_rx: mpsc::Receiver<Notice>,
     pub last_connect_kind: Option<ConnectKind>,
     /// Capabilities del driver de la sesión abierta. Todo apagado sin sesión:
     /// la UI no deduce el mando del nombre del método.
@@ -259,7 +266,7 @@ impl Controller {
     }
 
     /// Mensajes de hilos de fondo (fotos, remux) que la UI convierte en toast.
-    pub fn drain_notices(&self) -> Vec<String> {
+    pub fn drain_notices(&self) -> Vec<Notice> {
         let mut out = Vec::new();
         while let Ok(msg) = self.notify_rx.try_recv() {
             out.push(msg);
@@ -286,9 +293,10 @@ impl Controller {
     pub fn connect(&mut self, kind: ConnectKind, ip: String, port: u16) {
         // A second click must never reset an in-progress button confirmation.
         if self.busy() {
-            let _ = self
-                .notify_tx
-                .send("Conexión en curso. Espera o pulsa Cancelar.".into());
+            let _ = self.notify_tx.send((
+                Tone::Info,
+                "Ya se está conectando · Espera o pulsa Cancelar".into(),
+            ));
             return;
         }
         let keep_wifi = matches!(kind, ConnectKind::Udp);
@@ -310,10 +318,8 @@ impl Controller {
             .spawn(move || {
                 if let Some(prev_handle) = prev {
                     if !prev_handle.is_finished() && !cancel.load(Ordering::SeqCst) {
-                        *cometa_core::sync::lock(&banner) = (
-                            "connecting".into(),
-                            "Cerrando el intento de conexión anterior…".into(),
-                        );
+                        *cometa_core::sync::lock(&banner) =
+                            ("connecting".into(), "Cerrando el intento anterior".into());
                         let wait_until = Instant::now() + Duration::from_secs(15);
                         while !prev_handle.is_finished()
                             && !cancel.load(Ordering::SeqCst)
@@ -333,8 +339,10 @@ impl Controller {
                 // The old Wi-Fi must be restored before this attempt joins another network.
                 if let Some(closer) = closer {
                     if !cancel.load(Ordering::SeqCst) && !closer.is_finished() {
-                        *cometa_core::sync::lock(&banner) =
-                            ("connecting".into(), "Restaurando la Wi-Fi anterior…".into());
+                        *cometa_core::sync::lock(&banner) = (
+                            "connecting".into(),
+                            "Devolviendo el Wi-Fi al ordenador".into(),
+                        );
                     }
                     if !wait_finished(&closer, Some(&cancel), Duration::from_secs(15))
                         && !cancel.load(Ordering::SeqCst)
@@ -343,7 +351,7 @@ impl Controller {
                     }
                 }
                 if cancel.load(Ordering::SeqCst) {
-                    let _ = tx.send(ConnectEvent::Failed("conexión cancelada".into()));
+                    let _ = tx.send(ConnectEvent::Failed(CANCELLED.into()));
                     return;
                 }
                 let result = if let ConnectKind::Crsf {
@@ -355,7 +363,7 @@ impl Controller {
                     // Driver directo: no hay BLE ni Wi-Fi que negociar.
                     *cometa_core::sync::lock(&banner) = (
                         "crsf".into(),
-                        format!("ELRS: abriendo {serie} a {baud} baudios…"),
+                        format!("Abriendo la radio en {serie} a {baud} baudios"),
                     );
                     log.info(&format!("[crsf] connect port=\"{serie}\" baud={baud}"));
                     ConnectEvent::Done(Box::new(ConnectOk {
@@ -368,7 +376,7 @@ impl Controller {
                 } else if let ConnectKind::Mavlink { endpoint } = &kind {
                     // Driver directo: el endpoint de telemetría es todo el enlace.
                     *cometa_core::sync::lock(&banner) =
-                        ("mavlink".into(), format!("MAVLink: abriendo {endpoint}…"));
+                        ("mavlink".into(), format!("Abriendo MAVLink en {endpoint}"));
                     log.info(&format!("[mavlink] connect endpoint=\"{endpoint}\""));
                     ConnectEvent::Done(Box::new(ConnectOk {
                         method: "mavlink".into(),
@@ -398,9 +406,9 @@ impl Controller {
             Ok(handle) => self.thread = Some(handle),
             Err(e) => {
                 self.connecting.store(false, Ordering::SeqCst);
-                let msg = format!("no se pudo arrancar la conexión: {e}");
+                let msg = format!("No se pudo empezar a conectar: {e}");
                 self.set_banner("error", &msg);
-                let _ = self.notify_tx.send(msg);
+                let _ = self.notify_tx.send((Tone::Danger, msg));
             }
         }
     }
@@ -414,7 +422,7 @@ impl Controller {
                     Ok(ev) => {
                         self.connecting.store(false, Ordering::SeqCst);
                         if let ConnectEvent::Failed(msg) = &ev {
-                            if msg == "conexión cancelada" {
+                            if msg == CANCELLED {
                                 continue;
                             }
                             self.set_banner("error", msg);
@@ -507,10 +515,7 @@ impl Controller {
             baud,
             arm_channel,
         });
-        self.set_banner(
-            "connecting",
-            "ELRS: módulo abierto, esperando tramas del enlace…",
-        );
+        self.set_banner("connecting", "Radio abierta · Esperando al dron");
     }
 
     /// Abre una sesión MAVLink (ArduPilot/PX4 por UDP). Como CRSF, el
@@ -538,7 +543,7 @@ impl Controller {
         self.shared = Some(shared);
         self.session = Some(session);
         self.last_connect_kind = Some(ConnectKind::Mavlink { endpoint });
-        self.set_banner("connecting", "MAVLink: esperando telemetría…");
+        self.set_banner("connecting", "MAVLink abierto · Esperando al vehículo");
     }
 
     fn launch_session(&mut self, params: LaunchParams) {
@@ -578,7 +583,7 @@ impl Controller {
         if params.settings.capture_link {
             self.set_capture(true);
         }
-        self.set_banner("connecting", "Sesión abierta: esperando datos del dron…");
+        self.set_banner("connecting", "Enlace abierto · Esperando datos del dron");
     }
 
     /// Reintento automático si la sesión muere antes de enlazar (AP frío: hasta 2 reintentos).
@@ -606,19 +611,14 @@ impl Controller {
         }
         if snap.stage == Stage::Error {
             if state.attempt >= MAX_COLD_RETRIES {
-                self.set_banner(
-                    "error",
-                    &format!("{} · reintentos agotados", snap.status_text),
-                );
+                self.set_banner("error", &snap.status_text);
                 return;
             }
             state.attempt += 1;
+            let why = snap.status_text.split(" · ").next().unwrap_or_default();
             self.set_banner(
                 "retry",
-                &format!(
-                    "Reintento {}/{}: {}",
-                    state.attempt, MAX_COLD_RETRIES, snap.status_text
-                ),
+                &format!("Intento {} de {MAX_COLD_RETRIES} · {why}", state.attempt),
             );
             if let Some(mut s) = self.session.take() {
                 s.stop();
@@ -638,6 +638,7 @@ impl Controller {
 
     /// Periodic tick: flush deferred MP4 remuxes once the aircraft is on the ground.
     pub fn poll(&mut self) {
+        self.poll_recording();
         if !self.is_flying() && !self.remux_pending.is_empty() {
             self.flush_pending_remuxes();
         }
@@ -695,17 +696,14 @@ impl Controller {
             let pending = cometa_core::sync::lock(&self.wifi).take();
             if let Some(mut conn) = pending {
                 if log_banner {
-                    self.set_banner("disconnecting", "Restaurando la Wi-Fi anterior…");
+                    self.set_banner("disconnecting", "Devolviendo el Wi-Fi al ordenador");
                 }
                 let banner = self.banner.clone();
                 self.closer = Some(spawn_close(self.closer.take(), move || {
                     conn.close();
                     let mut b = cometa_core::sync::lock(&banner);
                     if b.0 == "disconnecting" {
-                        *b = (
-                            "disconnected".into(),
-                            "Desconectado. Elige CONECTAR o una ruta avanzada.".into(),
-                        );
+                        *b = ("disconnected".into(), "Desconectado".into());
                     }
                 }));
                 closing = true;
@@ -715,10 +713,7 @@ impl Controller {
         self.rx = None;
         self.connecting.store(false, Ordering::SeqCst);
         if log_banner && !closing {
-            self.set_banner(
-                "disconnected",
-                "Desconectado. Elige CONECTAR o una ruta avanzada.",
-            );
+            self.set_banner("disconnected", "Desconectado");
         }
         prev
     }
@@ -834,7 +829,7 @@ impl Controller {
     /// Activa/desactiva el volcado CSV de telemetría. Devuelve un aviso para la UI.
     pub fn toggle_csv(&mut self, on: bool) -> String {
         let Some(s) = &self.session else {
-            return "Conecta primero para volcar telemetría".into();
+            return "Conecta antes el dron para guardar la telemetría".into();
         };
         if on {
             let path = flights_dir().join(format!(
@@ -842,27 +837,27 @@ impl Controller {
                 chrono::Local::now().format("%Y%m%d-%H%M%S")
             ));
             s.set_telemetry_csv(Some(path.clone()));
-            format!("Telemetría CSV: {}", path.display())
+            format!("Guardando la telemetría en {}", path.display())
         } else {
             s.set_telemetry_csv(None);
-            "Telemetría CSV detenida".into()
+            "Telemetría guardada".into()
         }
     }
 
     /// REC en caliente. Devuelve el aviso para la UI.
     pub fn toggle_record(&mut self, on: bool) -> String {
         let Some(s) = &self.session else {
-            return "Conecta primero: la grabación va con la sesión".into();
+            return "Conecta antes el dron para grabar".into();
         };
         if on {
             let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
             let path = match reserve_recording(&flights_dir(), &stamp) {
                 Ok(path) => path,
-                Err(e) => return format!("No se pudo grabar: {e}"),
+                Err(e) => return self.not_recorded("No se pudo grabar: ~", &e.to_string()),
             };
             if s.set_record_path(Some(path.clone())) {
                 self.record_path = Some(path.clone());
-                format!("Grabando HEVC crudo en {}", path.display())
+                format!("Grabando en {}", path.display())
             } else {
                 remove_empty_reservation(&path);
                 let err = self
@@ -870,7 +865,7 @@ impl Controller {
                     .as_ref()
                     .map(|sh| cometa_core::sync::lock(&sh.worker.rec_error).clone())
                     .unwrap_or_default();
-                format!("No se pudo grabar: {err}")
+                self.not_recorded("No se pudo grabar: ~", &err)
             }
         } else {
             let flying = self.is_flying();
@@ -880,12 +875,35 @@ impl Controller {
                     if !self.remux_pending.contains(&path) {
                         self.remux_pending.push(path);
                     }
-                    return "Grabación detenida · MP4 al aterrizar".into();
+                    return "Grabación detenida · El MP4 estará listo al aterrizar".into();
                 }
                 self.spawn_remux(path);
             }
             "Grabación detenida".into()
         }
+    }
+
+    fn not_recorded(&self, wording: &str, cause: &str) -> String {
+        self.log
+            .warn(&format!("[video] record_failed err=\"{cause}\""));
+        wording.replace('~', crate::i18n::readable(cause, "mira el registro"))
+    }
+
+    /// A full disk stops the recording on its own: say so, and save what there is.
+    fn poll_recording(&mut self) {
+        let Some(shared) = self.shared.as_ref().filter(|_| self.record_path.is_some()) else {
+            return;
+        };
+        if shared.worker.recording.load(Ordering::SeqCst) {
+            return;
+        }
+        let cause = cometa_core::sync::lock(&shared.worker.rec_error).clone();
+        if cause.is_empty() {
+            return;
+        }
+        self.toggle_record(false);
+        let notice = self.not_recorded("La grabación se ha cortado: ~", &cause);
+        let _ = self.notify_tx.send((Tone::Warn, notice));
     }
 
     fn flush_pending_remuxes(&mut self) {
@@ -905,29 +923,25 @@ impl Controller {
             .spawn(move || {
                 if let Some(w) = worker {
                     if !w.wait_rec_closed(Duration::from_secs_f64(REC_CLOSE_WAIT_S)) {
-                        let _ = tx.send(
-                            "El .hevc sigue sin cerrar: no se convierte a mp4 (el .hevc queda)"
+                        let _ = tx.send((
+                            Tone::Warn,
+                            "La grabación sigue sin cerrarse · Se queda en formato HEVC, sin MP4"
                                 .into(),
-                        );
+                        ));
                         return;
                     }
                 }
                 match remux_recording(&path) {
                     Ok(out) => {
-                        let _ = tx.send(format!(
-                            "Grabación convertida: {} (se conserva el .hevc)",
-                            out.file_name()
-                                .map(|n| n.to_string_lossy().into_owned())
-                                .unwrap_or_default()
-                        ));
+                        let name = out.file_name().unwrap_or_default().to_string_lossy();
+                        let _ = tx.send((Tone::Ok, format!("Vídeo listo · {name}")));
                     }
                     Err(e) => {
-                        let _ = tx.send(format!(
-                            "No se pudo convertir {} a mp4: {e} (el .hevc queda)",
-                            path.file_name()
-                                .map(|n| n.to_string_lossy().into_owned())
-                                .unwrap_or_default()
-                        ));
+                        let name = path.file_name().unwrap_or_default().to_string_lossy();
+                        let why = format!(
+                            "No se pudo crear el MP4 de {name}: {e} · Se conserva el original"
+                        );
+                        let _ = tx.send((Tone::Warn, why));
                     }
                 }
             })
@@ -938,11 +952,15 @@ impl Controller {
 
     /// Foto no bloqueante: pide el frame nativo al decoder (2 s) o cae al último mostrado,
     /// todo dentro de un hilo de fondo para no congelar jamás el HUD.
-    pub fn take_photo(&self, visible: Option<Arc<RgbFrame>>, external: bool) -> String {
+    pub fn take_photo(
+        &self,
+        visible: Option<Arc<RgbFrame>>,
+        external: bool,
+    ) -> Result<&'static str, String> {
         // El decoder conserva su última imagen nativa incluso si deja de recibir
         // paquetes. Solo se puede pedir si el visor sigue mostrando vídeo reciente.
         let Some(visible) = visible else {
-            return "Aún no hay vídeo para fotografiar".into();
+            return Err("Aún no hay ninguna imagen que guardar".into());
         };
         // Si hay HDMI y sesión a la vez, la foto debe ser de la imagen visible.
         let worker = self
@@ -967,18 +985,14 @@ impl Controller {
                 } else {
                     ""
                 };
-                match save_png(frame, &target) {
-                    Ok(()) => {
-                        let _ = tx.send(format!("Foto guardada · {name}{note}"));
-                    }
-                    Err(e) => {
-                        let _ = tx.send(format!("No se pudo guardar la foto: {e}"));
-                    }
-                }
+                let _ = tx.send(match save_png(frame, &target) {
+                    Ok(()) => (Tone::Ok, format!("Foto guardada · {name}{note}")),
+                    Err(e) => (Tone::Warn, format!("No se pudo guardar la foto: {e}")),
+                });
             });
         match spawned {
-            Ok(_) => "Guardando foto…".into(),
-            Err(e) => format!("No se pudo guardar la foto: {e}"),
+            Ok(_) => Ok("Guardando la foto"),
+            Err(e) => Err(format!("No se pudo guardar la foto: {e}")),
         }
     }
 }
@@ -1081,7 +1095,7 @@ fn run_connect(
     cancel: Arc<AtomicBool>,
     banner: Arc<Mutex<(String, String)>>,
     log: Arc<LogSink>,
-    notify: mpsc::Sender<String>,
+    notify: mpsc::Sender<Notice>,
 ) -> ConnectEvent {
     let _ = port;
     let set = |stage: &str, msg: &str| {
@@ -1101,16 +1115,13 @@ fn run_connect(
         }
         ConnectKind::Udp => {
             let conn = WifiConnection::manual(&ip);
-            if let Some(local) = conn.local_ip() {
+            if conn.local_ip().is_some() {
                 set(
                     "connecting",
-                    &format!("Subred del dron detectada ({local}). Abriendo UDP…"),
+                    "Ya estás en el Wi-Fi del dron · Abriendo el enlace",
                 );
             } else {
-                set(
-                    "connecting",
-                    &format!("Intentando UDP directo a {ip} (sin cambiar Wi-Fi)…"),
-                );
+                set("connecting", &format!("Abriendo el enlace con {ip}"));
             }
             Ok(ConnectOk {
                 method: "udp".into(),
@@ -1134,7 +1145,7 @@ fn run_connect(
                 Arc::new(move |stage: &str, msg: &str| {
                     if !cancel.load(Ordering::SeqCst) {
                         if stage == ble::BLE_WARNING {
-                            let _ = notify.send(msg.to_string());
+                            let _ = notify.send((Tone::Warn, msg.to_string()));
                         } else {
                             *cometa_core::sync::lock(&banner) =
                                 (stage.to_string(), msg.to_string());
@@ -1143,9 +1154,10 @@ fn run_connect(
                     }
                 })
             };
-            let creds = ble::pair_and_get_wifi(&opts, Some(status), &cancel)?;
+            let creds = ble::pair_and_get_wifi(&opts, Some(status), &cancel)
+                .map_err(|e| readable(e, NO_BLUETOOTH, &log))?;
 
-            set("wifi", "Wi-Fi: conectando al dron…");
+            set("wifi", "Entrando en su Wi-Fi");
             let opts = WifiOptions {
                 target_ip: ip.clone(),
                 paused_file: Some(cred::config_dir().join("paused_profiles.json")),
@@ -1164,7 +1176,8 @@ fn run_connect(
                 })
             };
             let conn =
-                wifi::connect_wifi(&creds.ssid, &creds.passphrase, &opts, Some(status), &cancel)?;
+                wifi::connect_wifi(&creds.ssid, &creds.passphrase, &opts, Some(status), &cancel)
+                    .map_err(|e| readable(e, NO_WIFI, &log))?;
             Ok(ConnectOk {
                 method: "ble".into(),
                 wifi: Some(conn),
@@ -1175,7 +1188,9 @@ fn run_connect(
         }
         ConnectKind::Wifi { ssid, psk } => {
             if ssid.is_empty() || psk.is_empty() {
-                return Err("Introduce SSID y clave (o usa CONECTAR por Bluetooth)".into());
+                return Err(
+                    "Escribe el nombre y la clave de su Wi-Fi, o conecta por Bluetooth".into(),
+                );
             }
             let saved = cred::load_credentials(None);
             let cached_mac = saved
@@ -1200,7 +1215,8 @@ fn run_connect(
                     }
                 })
             };
-            let conn = wifi::connect_wifi(&ssid, &psk, &opts, Some(status), &cancel)?;
+            let conn = wifi::connect_wifi(&ssid, &psk, &opts, Some(status), &cancel)
+                .map_err(|e| readable(e, NO_WIFI, &log))?;
             // Persist only once the link is up, and never over a pairing for another network.
             save_manual_creds(saved.as_ref(), &ssid, &psk, &log, &notify);
             Ok(ConnectOk {
@@ -1213,11 +1229,11 @@ fn run_connect(
         }
     })();
     if cancel.load(Ordering::SeqCst) {
-        return ConnectEvent::Failed("conexión cancelada".into());
+        return ConnectEvent::Failed(CANCELLED.into());
     }
     match result {
         Ok(ok) => {
-            set("connecting", "Wi-Fi lista: abriendo la sesión…");
+            set("connecting", "Dentro de su Wi-Fi · Abriendo el enlace");
             log.info(&format!("[connect] ready method={}", ok.method));
             ConnectEvent::Done(Box::new(ok))
         }
@@ -1229,6 +1245,19 @@ fn run_connect(
             ConnectEvent::Failed(e)
         }
     }
+}
+
+const NO_BLUETOOTH: &str =
+    "El Bluetooth ha fallado · Apaga el dron, enciéndelo y vuelve a intentarlo";
+const NO_WIFI: &str = "No se pudo entrar en su Wi-Fi · Acércate al dron y vuelve a intentarlo";
+
+/// What the pilot reads when a link fails. The log keeps the exact cause.
+fn readable(cause: String, plain: &str, log: &LogSink) -> String {
+    log.warn(&format!(
+        "[connect] failed err=\"{}\"",
+        crate::i18n::english(&cause)
+    ));
+    crate::i18n::readable(&cause, plain).into()
 }
 
 /// Runs `job` on its own thread once `prev` (an earlier close) has finished.
@@ -1263,7 +1292,7 @@ fn save_manual_creds(
     ssid: &str,
     psk: &str,
     log: &LogSink,
-    notify: &mpsc::Sender<String>,
+    notify: &mpsc::Sender<Notice>,
 ) {
     if let Some(creds) = manual_creds_to_save(saved, ssid, psk) {
         if let Err(e) = cred::save_credentials(&creds, None) {
@@ -1271,10 +1300,11 @@ fn save_manual_creds(
         }
     } else {
         log.info("[wifi] credentials_not_saved reason=other_network_paired");
-        let _ = notify.send(
-            "La Wi-Fi nueva no se ha guardado: sigue la del dron emparejado. Empareja por Bluetooth para guardarla."
+        let _ = notify.send((
+            Tone::Warn,
+            "Este Wi-Fi no se ha guardado · Sigue el del dron emparejado. Empareja por Bluetooth para cambiarlo."
                 .into(),
-        );
+        ));
     }
 }
 
@@ -1311,6 +1341,18 @@ mod tests {
             ssid: ssid.into(),
             passphrase: "old".into(),
             mac: "AA:BB:CC:DD:EE:FF".into(),
+        }
+    }
+
+    #[test]
+    fn a_technical_cause_never_reaches_the_pilot() {
+        let log = LogSink::new(&std::env::temp_dir());
+        let known = "No se ha pulsado a tiempo el botón del Neo";
+        assert_eq!(readable(known.into(), NO_BLUETOOTH, &log), known);
+        let raw = "connection failed: timeout";
+        assert_eq!(readable(raw.into(), NO_BLUETOOTH, &log), NO_BLUETOOTH);
+        for plain in [NO_BLUETOOTH, NO_WIFI] {
+            assert_ne!(crate::i18n::english(plain), plain);
         }
     }
 
@@ -1710,8 +1752,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let log = Arc::new(LogSink::new(&dir));
         let ctrl = Controller::new(log);
-        let msg = ctrl.take_photo(None, false);
-        assert!(msg.contains("no hay vídeo"));
+        assert!(ctrl.take_photo(None, false).is_err());
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -1731,7 +1772,8 @@ mod tests {
         );
         let notices = ctrl.drain_notices();
         assert_eq!(notices.len(), 1);
-        assert!(notices[0].contains("Conexión en curso"));
+        assert_eq!(notices[0].0, Tone::Info);
+        assert!(notices[0].1.contains("Ya se está conectando"));
         ctrl.set_banner("ble_button", "waiting");
         ctrl.connect(ConnectKind::Ble, "192.168.2.1".into(), 9003);
         assert!(Arc::ptr_eq(&cancel_before, &ctrl.cancel));
@@ -1751,8 +1793,7 @@ mod tests {
         ctrl.rx = Some(rx);
         ctrl.connecting.store(true, Ordering::SeqCst);
         ctrl.set_banner("disconnected", "Desconectado");
-        tx.send(ConnectEvent::Failed("conexión cancelada".into()))
-            .unwrap();
+        tx.send(ConnectEvent::Failed(CANCELLED.into())).unwrap();
         let events = ctrl.poll_connect();
         assert!(events.is_empty());
         assert_eq!(ctrl.banner().0, "disconnected");
@@ -1780,7 +1821,7 @@ mod tests {
 
         // Parar REC en vuelo difiere el remux hasta aterrizar.
         let msg = ctrl.toggle_record(false);
-        assert!(msg.contains("MP4 al aterrizar"), "msg={msg}");
+        assert!(msg.contains("al aterrizar"), "msg={msg}");
         assert_eq!(ctrl.remux_pending, vec![rec_path.clone()]);
         assert!(ctrl.remux_handles.is_empty());
 
@@ -1795,10 +1836,43 @@ mod tests {
         assert!(ctrl.remux_handles.is_empty());
         let notices = ctrl.drain_notices();
         assert!(
-            notices.iter().any(|n| n.contains("vuelo.hevc")),
+            notices.iter().any(|(_, n)| n.contains("vuelo.hevc")),
             "notices={notices:?}"
         );
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_recording_that_stops_on_its_own_is_told_once_and_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = Arc::new(LogSink::new(dir.path()));
+        let mut ctrl = Controller::new(log.clone());
+        let session = Session::new(SessionConfig::new(log, Arc::new(NullSticks)));
+        let shared = session.shared();
+        // In the air, so that the MP4 waits and only the notice is under test.
+        shared.snapshot.lock().unwrap().osd = cometa_core::demo::demo_snapshot().osd;
+        ctrl.shared = Some(shared.clone());
+        ctrl.session = Some(Box::new(session));
+        let path = dir.path().join("vuelo.hevc");
+        ctrl.record_path = Some(path.clone());
+
+        shared.worker.recording.store(true, Ordering::SeqCst);
+        ctrl.poll();
+        assert!(ctrl.drain_notices().is_empty());
+
+        shared.worker.recording.store(false, Ordering::SeqCst);
+        let full = std::io::Error::from_raw_os_error(if cfg!(windows) { 112 } else { 28 });
+        *shared.worker.rec_error.lock().unwrap() = full.to_string();
+        ctrl.poll();
+        ctrl.poll();
+        let notices = ctrl.drain_notices();
+        assert_eq!(notices.len(), 1, "{notices:?}");
+        assert_eq!(
+            crate::i18n::text_in(&notices[0].1, "es"),
+            "La grabación se ha cortado: el disco está lleno"
+        );
+        assert_eq!(ctrl.remux_pending, vec![path]);
+        assert!(ctrl.record_path.is_none());
     }
 
     #[test]

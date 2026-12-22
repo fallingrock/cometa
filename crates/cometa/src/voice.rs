@@ -40,12 +40,12 @@ pub fn status_text(status: Status) -> &'static str {
     match status {
         Status::Idle => "",
         Status::Listening => t("Escuchando"),
-        Status::Transcribing => t("Transcribiendo en este equipo…"),
+        Status::Transcribing => t("Pasando la voz a texto en este equipo"),
         Status::Consent => {
             t("La voz local está apagada. Actívala aquí si quieres usar el micrófono.")
         }
         Status::InFlight => {
-            t("La voz está desactivada en vuelo. En tierra y en la demo sí puedes usarla.")
+            t("La voz está desactivada en vuelo. En tierra y en el simulador sí puedes usarla.")
         }
         Status::NoModel => {
             t("No hay modelo de voz. Colócalo en la carpeta whisper de los datos de Cometa.")
@@ -75,7 +75,7 @@ fn permission_text() -> &'static str {
 
 pub fn speech_text(speech: Speech) -> &'static str {
     match speech {
-        Speech::Demo => t("En la demo no consulto datos reales."),
+        Speech::Demo => t("En el simulador no consulto datos reales."),
         Speech::Enaire("off") => t("Las zonas del mapa están apagadas."),
         Speech::Enaire("review") => t("Hay zonas que conviene revisar. No es una autorización."),
         Speech::Enaire("published") => t("Hay una zona publicada cerca. No es una autorización."),
@@ -733,20 +733,5 @@ mod tests {
         assert!(!voice.on_keys(true, false, Some(BlockReason::Consent), path));
         assert!(!voice.holding());
         assert_eq!(voice.status(), Status::Consent);
-    }
-
-    #[test]
-    fn spoken_lines_are_catalog_keys() {
-        let keys = [
-            "Escuchando",
-            "Estás hablando con un asistente. No es control del vuelo ni una autorización.",
-            "No puedo pilotar ni confirmar una acción. Solo leo datos.",
-            "En la demo no consulto datos reales.",
-            "La voz está desactivada en vuelo. En tierra y en la demo sí puedes usarla.",
-        ];
-        let tsv = include_str!("../assets/i18n/ui.tsv");
-        for key in keys {
-            assert!(tsv.contains(key), "{key}");
-        }
     }
 }

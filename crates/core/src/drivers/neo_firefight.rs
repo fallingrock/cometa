@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use super::*;
 
-/// Umbral que usa el HUD para el banner «VÍDEO VIEJO» (hud.rs: stall_s > 1.5).
+/// Desde cuándo la cabina avisa de que la imagen es vieja.
 const VIDEO_STALE_BANNER_S: f64 = 1.5;
 
 pub const BENCH_BATT_LAND_SOC: u8 = 12;
@@ -230,14 +230,14 @@ fn publish(mut eng: Engine, mut report: CaseReport) -> CaseReport {
 // ---------------------------------------------------------------------------
 
 /// ENLACE: last_rx_at viejo (>8 s) en vuelo → descenso automático por throttle
-/// mínimo; el piloto recupera el enlace y da gas (>0.25) → DESCENSO CANCELADO.
+/// mínimo; el piloto recupera el enlace y da gas (>0.25) → «Descenso cancelado».
 fn case_enlace(dir: &std::path::Path) -> CaseReport {
     let log = bench_log(dir, "enlace");
     let mut report = new_report(
         "ENLACE",
         "last_rx_at viejo (>8 s) en vuelo arma el descenso automático (log [failsafe], \
          THROTTLE_MIN como sticks); con el enlace recuperado y gas >0.25 se cancela \
-         («DESCENSO CANCELADO») y el control vuelve.",
+         («Descenso cancelado») y el control vuelve.",
     );
     let mut eng = bench_engine(
         Arc::new(FakePad(Mutex::new(Some(pad_reading())))),
@@ -265,7 +265,7 @@ fn case_enlace(dir: &std::path::Path) -> CaseReport {
     );
     report.push(
         eng.snapshot_now().landing_active && !eng.st.awaiting_neutral,
-        "banner del HUD: «ATERRIZANDO — throttle arriba para cancelar» (tone Warn)",
+        "aviso de aterrizaje en la cabina, cancelable con el gas arriba",
     );
     eng.publish_snapshot();
 
@@ -290,8 +290,8 @@ fn case_enlace(dir: &std::path::Path) -> CaseReport {
         "cancel con throttle >0.25: landing_active se apaga",
     );
     report.push(
-        eng2.st.status_text.contains("DESCENSO CANCELADO"),
-        "aviso «DESCENSO CANCELADO — throttle arriba» en status del motor",
+        eng2.st.status_text.contains("Descenso cancelado"),
+        "aviso «Descenso cancelado · Has subido el gas» en el estado del motor",
     );
     report.push(
         log_since(&log2, mark2)
@@ -313,7 +313,7 @@ fn case_bateria(dir: &std::path::Path) -> CaseReport {
     let mut report = new_report(
         "BATERÍA",
         "soc 10% ≤ alarma 12% en vuelo arma el aterrizaje automático (log y banner \
-         «BATERÍA BAJA»); el gas del piloto lo cancela, pero si sigue bajando (≤6%) \
+         «Batería al 10 %»); el gas del piloto lo cancela, pero si sigue bajando (≤6%) \
          la cancelación caduca y el failsafe rearma.",
     );
     let mut eng = bench_engine(
@@ -340,7 +340,7 @@ fn case_bateria(dir: &std::path::Path) -> CaseReport {
     let snap = eng.snapshot_now();
     report.push(
         snap.batt.is_some_and(|b| b.soc <= BENCH_BATT_LAND_SOC + 5),
-        "banner del HUD: «BATERÍA BAJA 10% — aterriza» (tone Danger)",
+        "aviso de la cabina: «Batería al 10 % · Aterriza ya»",
     );
 
     // 2) El piloto da gas (pad ly arriba, Modo 2): cancela con prioridad.
@@ -391,8 +391,8 @@ fn case_bateria(dir: &std::path::Path) -> CaseReport {
     publish(eng3, report)
 }
 
-/// MANDO: el pad desaparece en vuelo → log del motor + sticks a neutro + banner
-/// persistente; el teclado sigue como respaldo. El toast Danger + rumble los lanza
+/// MANDO: el pad desaparece en vuelo → log del motor + palancas a neutro + aviso;
+/// el teclado sigue como respaldo. El toast Danger + rumble los lanza
 /// app.rs al ver la transición de pad_connected (misma condición que valida el banco).
 fn case_mando(dir: &std::path::Path) -> CaseReport {
     let log = bench_log(dir, "mando");
@@ -400,7 +400,7 @@ fn case_mando(dir: &std::path::Path) -> CaseReport {
         "MANDO",
         "con el pad conectado, desaparecer en vuelo (Stage::Live, ARMADO) registra \
          «mando desconectado», apaga pad_connected en el snapshot (disparador del toast \
-         Danger + rumble de app.rs, y del banner «SIN MANDO»), y el teclado sigue mandando.",
+         Danger + rumble de app.rs), y el teclado sigue mandando.",
     );
     let pad = Arc::new(FakePad(Mutex::new(Some(pad_reading()))));
     let mut eng = bench_engine(pad.clone(), log.clone());
@@ -420,17 +420,16 @@ fn case_mando(dir: &std::path::Path) -> CaseReport {
         log_since(&log, mark)
             .iter()
             .any(|l| l.contains("[pad] disconnected sticks=neutral")),
-        "log de mando desconectado: sticks a neutro sin cambio de fuente",
+        "log de mando desconectado: palancas a neutro sin cambio de fuente",
     );
     let snap = eng.snapshot_now();
     report.push(
         snap.stage == Stage::Live && !snap.dry && !snap.pad_connected,
-        "disparador del toast Danger + rumble (5 pulsos) y del banner \
-         «SIN MANDO — sticks a neutro (teclado activo)» en app.rs",
+        "disparador del aviso «Mando desconectado» y de la vibración (5 pulsos) en app.rs",
     );
     report.push(
         chans == NEUTRAL_STICKS,
-        "sticks a neutro sin pad (seguridad)",
+        "palancas a neutro sin mando (seguridad)",
     );
 
     // Sin cambio automático de fuente: con Mando elegido y el pad fuera no
@@ -456,14 +455,14 @@ fn case_mando(dir: &std::path::Path) -> CaseReport {
     publish(eng, report)
 }
 
-/// VÍDEO: frames corruptos/sin decode >1,5 s → banner «VÍDEO VIEJO — pulsa K»;
+/// VÍDEO: frames corruptos/sin decode >1,5 s → aviso «Vídeo detenido»;
 /// el motor pide keyframe automático (freno 3 s) y el mecanismo K manual funciona.
 fn case_video(dir: &std::path::Path) -> CaseReport {
     let log = bench_log(dir, "video");
     let mut report = new_report(
         "VÍDEO",
         "sin frames decodificados durante 4 s (>1,5 s): link_health.video_stall_s dispara \
-         el banner «VÍDEO VIEJO — pulsa K»; el motor pide keyframe automático (>3 s de \
+         el aviso «Vídeo detenido»; el motor pide keyframe automático (>3 s de \
          stall, con reintento si la ventana está llena) y Action::Keyframe manual también.",
     );
     let mut eng = bench_engine(
@@ -492,9 +491,7 @@ fn case_video(dir: &std::path::Path) -> CaseReport {
         .unwrap_or(0.0);
     report.push(
         stall > VIDEO_STALE_BANNER_S,
-        format!(
-            "banner «VÍDEO VIEJO — pulsa K (pedir keyframe)»: stall {stall:.1} s > {VIDEO_STALE_BANNER_S} s"
-        ),
+        format!("aviso «Vídeo detenido»: stall {stall:.1} s > {VIDEO_STALE_BANNER_S} s"),
     );
     report.push(
         stall > VIDEO_STALL_S,
@@ -579,7 +576,7 @@ fn case_geocerca(dir: &std::path::Path) -> CaseReport {
     );
     report.push(
         eng.snapshot_now().landing_active && !eng.st.awaiting_neutral,
-        "banner del HUD: «ATERRIZANDO — throttle arriba para cancelar» (tone Warn)",
+        "aviso de aterrizaje en la cabina, cancelable con el gas arriba",
     );
     publish(eng, report)
 }

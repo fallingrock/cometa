@@ -29,7 +29,7 @@ const review: Check[] = [
     '',
     'El acelerómetro no está calibrado.',
     'danger',
-    'Calíbralo en el Configurator de Betaflight, sobre una superficie plana. Cometa no escribe en la FC.',
+    'Calíbralo en el Configurator de Betaflight, sobre una superficie plana. Cometa no cambia nada en la placa.',
   ),
   armed
     ? check(
@@ -64,7 +64,7 @@ const review: Check[] = [
 ]
 
 const good = [
-  'Enlace MSP',
+  'Conexión',
   'Firmware',
   'Placa',
   'Sensores',
@@ -73,15 +73,15 @@ const good = [
   'Acelerómetro (1 G)',
   'Giroscopio en reposo',
   'Nivel',
-  'Caja negra (flash)',
+  'Caja negra',
   'Modos',
   'Receptor y puertos',
   'Failsafe',
 ].map((title, i) => check(`G${i}`, title, i % 2 ? 'BTFL · API 1.46' : '1,002 G', 'Mide 1 G en reposo.', 'ok'))
 
 const skipped = [
-  check('B13', 'Test guiado de ejes', '', 'Sin realizar: inicia el test guiado de ejes.', 'idle'),
-  check('B14', 'Canales RC', '', 'Sin emisora · no aplica.', 'idle'),
+  check('B13', 'Prueba de ejes', '', 'Sin hacer: está en la pestaña Ejes.', 'idle'),
+  check('B14', 'Canales del receptor', '', 'Sin emisora · no aplica.', 'idle'),
 ]
 
 const MOVES = [
@@ -197,11 +197,11 @@ const bench: Bench = {
           ? 'Apaga la emisora'
           : 'Qué hace si pierde la emisora',
     detail: passed
-      ? 'Prueba de failsafe superada: corte limpio y recuperación RC correcta.'
+      ? 'Superada: el gas se corta y el enlace vuelve.'
       : failed
-        ? '15 s con la emisora apagada y el receptor sigue sin declarar pérdida de señal (¿repite el último valor?). Revisa el failsafe del receptor.'
+        ? 'La emisora lleva 15 s apagada y el receptor no lo nota. Revisa su failsafe.'
         : running
-          ? 'Enlace RC detectado. Ahora APAGA la emisora (sin hélices) y espera.'
+          ? 'Hay enlace. Ahora apaga la emisora y espera.'
           : 'Quita las hélices. Apagarás y encenderás la emisora mientras Cometa mira.',
     tone: passed ? 'ok' : failed ? 'danger' : running ? 'warn' : 'idle',
     running,
@@ -217,7 +217,7 @@ const bench: Bench = {
     state: download ? 'downloading' : saved ? 'done' : broken ? 'failed' : 'idle',
     done: download ? 520_000 : 0,
     size: download ? 1_269_760 : 0,
-    message: broken ? 'Descarga incompleta: la FC solo entregó 4096 de 1269760 B. No se da por válida.' : '',
+    message: broken ? 'La descarga se ha quedado a medias. Repítela.' : '',
     file: saved ? 'blackbox-20261222-101500.bbl' : null,
     sha: saved ? '3f2a9c41d07b5e18' : null,
     logs: saved

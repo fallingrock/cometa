@@ -98,12 +98,12 @@ fn subnet_ip(target_ip: &str) -> Option<String> {
 fn windows_current_association() -> Result<Association, String> {
     let interfaces = run_netsh(&["show", "interfaces"], Duration::from_secs(10));
     if interfaces.code != 0 {
-        return Err("netsh no pudo leer las interfaces Wi-Fi".into());
+        return Err("No se pudo comprobar en qué Wi-Fi está el ordenador".into());
     }
     parse_netsh_associations(&interfaces.stdout)
         .into_iter()
         .find(|a| a.ssid.is_some())
-        .ok_or_else(|| "No hay una Wi-Fi asociada que validar".to_string())
+        .ok_or_else(|| "Este ordenador no está en ningún Wi-Fi".to_string())
 }
 
 fn windows_associated_ok(state: &WindowsState, interfaces: Option<&str>) -> Result<(), String> {
@@ -111,7 +111,7 @@ fn windows_associated_ok(state: &WindowsState, interfaces: Option<&str>) -> Resu
         Some(text) => parse_netsh_associations(text),
         None => windows_current_association().ok().into_iter().collect(),
     };
-    let mut last = Err("No hay una Wi-Fi asociada que validar".to_string());
+    let mut last = Err("Este ordenador no está en ningún Wi-Fi".to_string());
     for candidate in &observed {
         match verify_association(&state.ssid, &state.expected_mac, Some(candidate)) {
             Ok(()) => return Ok(()),
@@ -497,27 +497,26 @@ pub fn verify_association(
     expected_mac: &str,
     observed: Option<&Association>,
 ) -> Result<(), String> {
-    let expected_mac = normalize_mac(expected_mac).ok_or_else(|| {
-        "Faltan datos de emparejamiento (BSSID): vuelve a emparejar por BLE".to_string()
-    })?;
-    let observed = observed.ok_or_else(|| "No hay una Wi-Fi asociada que validar".to_string())?;
+    let expected_mac = normalize_mac(expected_mac)
+        .ok_or_else(|| "Faltan datos del emparejamiento · Empareja de nuevo".to_string())?;
+    let observed = observed.ok_or_else(|| "Este ordenador no está en ningún Wi-Fi".to_string())?;
     let ssid = observed
         .ssid
         .as_deref()
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| "No se pudo leer el SSID asociado".to_string())?;
+        .ok_or_else(|| "No se pudo comprobar en qué Wi-Fi está el ordenador".to_string())?;
     if ssid != expected_ssid {
-        return Err("La Wi-Fi asociada no es la del dron".into());
+        return Err("El ordenador está en otro Wi-Fi".into());
     }
     let bssid = observed
         .bssid
         .as_deref()
         .and_then(normalize_mac)
         .ok_or_else(|| {
-            "No se pudo leer el BSSID asociado (concede Ubicación o vuelve a emparejar)".to_string()
+            "No se pudo comprobar que sea tu dron · Da permiso de Ubicación a Cometa o empareja de nuevo".to_string()
         })?;
     if bssid != expected_mac {
-        return Err("El BSSID asociado no coincide con el dron emparejado".into());
+        return Err("Ese Wi-Fi es de otro dron · Empareja de nuevo".into());
     }
     Ok(())
 }
@@ -794,11 +793,11 @@ fn add_profile(state: &WindowsState, auth: &str) -> Result<(), String> {
         .prefix("cometa-wlan-")
         .suffix(".xml")
         .tempfile()
-        .map_err(|e| format!("netsh add profile ({auth}) falló: {e}"))?;
+        .map_err(|e| format!("netsh add profile ({auth}) failed: {e}"))?;
     let tmp_path = tmp.into_temp_path();
     let write_result = std::fs::write(&tmp_path, &xml_text);
     let result = (|| -> Result<(), String> {
-        write_result.map_err(|e| format!("netsh add profile ({auth}) falló: {e}"))?;
+        write_result.map_err(|e| format!("netsh add profile ({auth}) failed: {e}"))?;
         let filename = format!("filename={}", tmp_path.display());
         // user=current: sin elevación. `user=all` (default de netsh) exige admin
         // y el .exe corre como usuario normal -> "Access is denied".
@@ -812,7 +811,7 @@ fn add_profile(state: &WindowsState, auth: &str) -> Result<(), String> {
             } else {
                 result.stderr.trim().to_string()
             };
-            return Err(format!("netsh add profile ({auth}) falló: {detail}"));
+            return Err(format!("netsh add profile ({auth}) failed: {detail}"));
         }
         log_info(&format!("hidden_profile_added auth={auth} user=current"));
         Ok(())
@@ -870,7 +869,7 @@ const CONNECT_REISSUE_PASSES: u32 = 7;
 /// Pasadas (~1 s) que se prueba WPA3-SAE antes de volver a WPA2.
 const WPA3_TRY_PASSES: u32 = 6;
 const WIFI_RADIO_OFF_MSG: &str =
-    "El Wi-Fi está apagado o el adaptador no responde: activa el Wi-Fi (modo avión o botón rápido) y reintenta";
+    "El Wi-Fi está apagado · Actívalo, mira también el modo avión y vuelve a intentarlo";
 
 /// Tras un `netsh connect`: (fallos seguidos de power-state, pasadas hasta el próximo connect).
 /// Éxito -> esperar a que termine la asociación; fallo del propio comando -> reintento corto.
@@ -887,16 +886,13 @@ fn connect_backoff(result: &CmdResult, power_fails: u32) -> (u32, u32) {
 
 fn windows_connect(state: &mut WindowsState, cancel: &AtomicBool) -> Result<String, String> {
     if normalize_mac(&state.expected_mac).is_none() {
-        return Err("Faltan datos de emparejamiento (BSSID): vuelve a emparejar por BLE".into());
+        return Err("Faltan datos del emparejamiento · Empareja de nuevo".into());
     }
     let mut last_reason = String::new();
     if let Some(existing) = subnet_ip(&state.target_ip) {
         match windows_associated_ok(state, None) {
             Ok(()) => {
-                emit_status(
-                    &state.on_status,
-                    &format!("Wi-Fi: ya en la subred del dron ({existing})."),
-                );
+                emit_status(&state.on_status, "Ya estás en el Wi-Fi del dron");
                 return Ok(existing);
             }
             Err(why) => {
@@ -906,10 +902,7 @@ fn windows_connect(state: &mut WindowsState, cancel: &AtomicBool) -> Result<Stri
             }
         }
     }
-    emit_status(
-        &state.on_status,
-        "Wi-Fi: preparando perfil oculto para el dron...",
-    );
+    emit_status(&state.on_status, "Entrando en su Wi-Fi");
     let mut switched_wpa3 = false;
     let mut back_to_wpa2 = false;
     let deadline = Instant::now() + state.timeout;
@@ -941,10 +934,7 @@ fn windows_connect(state: &mut WindowsState, cancel: &AtomicBool) -> Result<Stri
             if let Some(ip) = subnet_ip(&state.target_ip) {
                 match association {
                     Ok(()) => {
-                        emit_status(
-                            &state.on_status,
-                            &format!("Wi-Fi: conectado al dron ({ip})."),
-                        );
+                        emit_status(&state.on_status, "Dentro de su Wi-Fi");
                         return Ok(ip);
                     }
                     Err(why) => last_reason = why,
@@ -959,7 +949,7 @@ fn windows_connect(state: &mut WindowsState, cancel: &AtomicBool) -> Result<Stri
             if !switched_wpa3 && attempt >= threshold {
                 switched_wpa3 = true;
                 if add_profile(state, "WPA3SAE").is_ok() {
-                    emit_status(&state.on_status, "Wi-Fi: reintentando con WPA3-SAE...");
+                    emit_status(&state.on_status, "Entrando en su Wi-Fi · Segundo intento");
                     next_connect = attempt;
                 } else {
                     // The profile is still WPA2: no swap back, no extra connect.
@@ -973,11 +963,10 @@ fn windows_connect(state: &mut WindowsState, cancel: &AtomicBool) -> Result<Stri
             }
         }
         Err(if last_reason.is_empty() {
-            "No se obtuvo IP 192.168.2.* tras conectar a la red del dron. \
-             Comprueba que el Neo esté encendido, sin DJI Fly conectado, o usa BLE Auto primero."
+            "El dron no da dirección de red · Comprueba que está encendido y con la app de DJI cerrada"
                 .to_string()
         } else {
-            format!("No se pudo validar la Wi-Fi del dron: {last_reason}")
+            format!("No se pudo entrar en su Wi-Fi · {last_reason}")
         })
     })();
     match outcome {
@@ -1144,7 +1133,7 @@ fn mac_current_association(device: &str) -> Result<Association, String> {
             }
         }
         if assoc.ssid.is_none() && assoc.bssid.is_none() {
-            Err("No se pudo leer la asociación Wi-Fi de macOS (concede Ubicación)".into())
+            Err("No se pudo comprobar en qué Wi-Fi está el ordenador · Da permiso de Ubicación a Cometa".into())
         } else {
             Ok(assoc)
         }
@@ -1152,7 +1141,7 @@ fn mac_current_association(device: &str) -> Result<Association, String> {
     #[cfg(not(target_os = "macos"))]
     {
         let _ = device;
-        Err("CoreWLAN solo existe en macOS".into())
+        Err("CoreWLAN only exists on macOS".into())
     }
 }
 
@@ -1168,14 +1157,14 @@ fn mac_join(device: &str, ssid: &str, passphrase: &str) -> Result<(), String> {
                 "corewlan_location_required status={}",
                 corelocation::authorization_status()
             ));
-            return Err("CoreWLAN no pudo asociar a la red del dron (concede Ubicación)".into());
+            return Err("No se pudo entrar en su Wi-Fi · Da permiso de Ubicación a Cometa".into());
         }
         corewlan::associate(device, ssid, passphrase)
     }
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (device, ssid, passphrase);
-        Err("CoreWLAN solo existe en macOS".into())
+        Err("CoreWLAN only exists on macOS".into())
     }
 }
 
@@ -1208,7 +1197,7 @@ pub(crate) fn mac_connect(
     cancel: &AtomicBool,
 ) -> Result<(String, Option<String>), String> {
     if normalize_mac(expected_mac).is_none() {
-        return Err("Faltan datos de emparejamiento (BSSID): vuelve a emparejar por BLE".into());
+        return Err("Faltan datos del emparejamiento · Empareja de nuevo".into());
     }
     let current = mac_current_association(device).ok();
     if let Some(existing) = subnet_ip(target_ip) {
@@ -1219,19 +1208,14 @@ pub(crate) fn mac_connect(
     if verify_association(ssid, expected_mac, current.as_ref()).is_err() {
         // Missing BSSID can never be validated: ask for a fresh BLE pairing.
         if normalize_mac(expected_mac).is_none() {
-            return Err(
-                "Faltan datos de emparejamiento (BSSID): vuelve a emparejar por BLE".into(),
-            );
+            return Err("Faltan datos del emparejamiento · Empareja de nuevo".into());
         }
     }
     let previous_ssid = current
         .as_ref()
         .and_then(|a| a.ssid.clone())
         .filter(|s| s != ssid);
-    emit_status(
-        on_status,
-        &format!("Wi-Fi (macOS): uniendo {device} a la red del dron..."),
-    );
+    emit_status(on_status, "Entrando en su Wi-Fi");
     // CoreWLAN recibe la clave en memoria; nunca pasa por argv de un proceso.
     let joined = mac_join(device, ssid, passphrase);
     if let Err(err) = joined {
@@ -1262,9 +1246,10 @@ pub(crate) fn mac_connect(
         let _ = mac_restore_network(device, prev);
     }
     Err(if last_reason.is_empty() {
-        "Asociado a la red del dron pero no llegó IP 192.168.2.*.".to_string()
+        "El dron no da dirección de red · Comprueba que está encendido y con la app de DJI cerrada"
+            .to_string()
     } else {
-        format!("Wi-Fi del dron sin validar: {last_reason}")
+        format!("No se pudo entrar en su Wi-Fi · {last_reason}")
     })
 }
 
@@ -1361,7 +1346,7 @@ pub fn connect_wifi(
     }
     #[allow(unreachable_code)]
     Err(format!(
-        "Wi-Fi automático no soportado en {}; usa --no-wifi.",
+        "automatic Wi-Fi is not supported on {}; use --no-wifi",
         std::env::consts::OS
     ))
 }
@@ -1873,7 +1858,7 @@ mod corewlan {
         unsafe { sel_registerName(name.as_ptr()) }
     }
     unsafe fn nsstring(value: &str) -> Result<*mut c_void, String> {
-        let c = CString::new(value).map_err(|_| "texto con NUL".to_string())?;
+        let c = CString::new(value).map_err(|_| "text with NUL".to_string())?;
         // SAFETY: valid class and NUL-terminated UTF-8; the result is autoreleased.
         let s = unsafe {
             msg1_cstr(
@@ -1883,7 +1868,7 @@ mod corewlan {
             )
         };
         if s.is_null() {
-            Err("no se pudo crear NSString".into())
+            Err("NSString creation failed".into())
         } else {
             Ok(s)
         }
@@ -1923,11 +1908,11 @@ mod corewlan {
         unsafe {
             let client = class(c"CWWiFiClient");
             if client.is_null() {
-                return Err("CoreWLAN no disponible".into());
+                return Err("No se puede usar el Wi-Fi de este Mac".into());
             }
             let client = msg0_ptr(client, sel(c"sharedWiFiClient"));
             if client.is_null() {
-                return Err("CoreWLAN sin cliente Wi-Fi".into());
+                return Err("No se puede usar el Wi-Fi de este Mac".into());
             }
             let iface = if device.is_empty() {
                 msg0_ptr(client, sel(c"interface"))
@@ -1936,7 +1921,7 @@ mod corewlan {
                 msg1_ptr(client, sel(c"interfaceWithName:"), name)
             };
             if iface.is_null() {
-                Err("CoreWLAN sin interfaz Wi-Fi".into())
+                Err("No se puede usar el Wi-Fi de este Mac".into())
             } else {
                 Ok(iface)
             }
@@ -1986,11 +1971,15 @@ mod corewlan {
                             std::thread::sleep(std::time::Duration::from_millis(300));
                             continue;
                         }
-                        return Err("CoreWLAN no encontró la red del dron".into());
+                        return Err(
+                            "No se encuentra el Wi-Fi del dron · Enciéndelo y acércate".into()
+                        );
                     }
                     let array = msg0_ptr(networks, sel(c"allObjects"));
                     if array.is_null() {
-                        return Err("CoreWLAN devolvió una lista vacía".into());
+                        return Err(
+                            "No se encuentra el Wi-Fi del dron · Enciéndelo y acércate".into()
+                        );
                     }
                     let count = msg_count(array, sel(c"count"));
                     let mut network = null_mut();
@@ -2021,7 +2010,9 @@ mod corewlan {
                             std::thread::sleep(std::time::Duration::from_millis(300));
                             continue;
                         }
-                        return Err("CoreWLAN no encontró el SSID del dron".into());
+                        return Err(
+                            "No se encuentra el Wi-Fi del dron · Enciéndelo y acércate".into()
+                        );
                     }
                     last_named = matched_by_name;
                     let mut error: *mut c_void = null_mut();
@@ -2048,9 +2039,9 @@ mod corewlan {
                 }
                 let _ = last_named;
                 Err(if super::corelocation::authorized() {
-                    "CoreWLAN no pudo asociar a la red del dron".into()
+                    "No se pudo entrar en su Wi-Fi · Acércate al dron y vuelve a intentarlo".into()
                 } else {
-                    "CoreWLAN no pudo asociar a la red del dron (concede Ubicación)".into()
+                    "No se pudo entrar en su Wi-Fi · Da permiso de Ubicación a Cometa".into()
                 })
             })();
             objc_autoreleasePoolPop(pool);
@@ -3070,7 +3061,7 @@ mod tests {
         // En Linux el dispatch devuelve el error del original; aquí solo se verifica
         // que el mensaje lleva el SO y la sugerencia --no-wifi.
         let msg = format!(
-            "Wi-Fi automático no soportado en {}; usa --no-wifi.",
+            "automatic Wi-Fi is not supported on {}; use --no-wifi",
             std::env::consts::OS
         );
         assert!(msg.contains("--no-wifi"));
@@ -3146,7 +3137,7 @@ mod tests {
         assert!(
             verify_association("DJI-NEO-8499", "60:60:1f:aa:bb:cc", None)
                 .unwrap_err()
-                .contains("asociada")
+                .contains("ningún Wi-Fi")
         );
         let home = Association {
             ssid: Some("Casa".into()),
@@ -3155,7 +3146,7 @@ mod tests {
         assert!(
             verify_association("DJI-NEO-8499", "60:60:1f:aa:bb:cc", Some(&home))
                 .unwrap_err()
-                .contains("no es la del dron")
+                .contains("otro Wi-Fi")
         );
         let wrong_ap = Association {
             ssid: Some("DJI-NEO-8499".into()),
@@ -3164,11 +3155,11 @@ mod tests {
         assert!(
             verify_association("DJI-NEO-8499", "60:60:1f:aa:bb:cc", Some(&wrong_ap))
                 .unwrap_err()
-                .contains("BSSID")
+                .contains("otro dron")
         );
         assert!(verify_association("DJI-NEO-8499", "", Some(&good))
             .unwrap_err()
-            .contains("emparejar"));
+            .contains("Empareja de nuevo"));
         let parsed = parse_netsh_associations(
             "    Name : Wi-Fi\n    SSID : Casa\n    BSSID : aa:bb:cc:dd:ee:ff\n    Name : Wi-Fi 2\n    SSID : DJI-NEO-8499\n    BSSID : 60:60:1F:AA:BB:CC\n",
         );
@@ -3329,7 +3320,7 @@ mod tests {
         state.expected_mac.clear();
         let cancel = AtomicBool::new(false);
         let err = windows_connect(&mut state, &cancel).unwrap_err();
-        assert!(err.contains("emparejar"), "{err}");
+        assert!(err.contains("Empareja de nuevo"), "{err}");
         assert!(calls.lock().unwrap().is_empty(), "no debe tocar netsh");
         set_test_overrides(None, None);
     }

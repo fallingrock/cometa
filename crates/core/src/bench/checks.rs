@@ -251,7 +251,7 @@ pub fn flag_verdict(name: &str, r: &Reading) -> (Estado, &'static str) {
     let age = r.flag_age(name);
     match name {
         "NOGYRO" => (Fail, "No se detecta el giroscopio: así no puede volar."),
-        "FAILSAFE" => (Warn, "El failsafe está activo: el FC perdió el control por radio."),
+        "FAILSAFE" => (Warn, "El failsafe está activo: la placa ha perdido la emisora."),
         "RXLOSS" => (
             Pass,
             "No llega señal del receptor. Es normal sin emisora encendida y enlazada.",
@@ -262,7 +262,7 @@ pub fn flag_verdict(name: &str, r: &Reading) -> (Estado, &'static str) {
             Warn,
             "Saltó la protección contra despegue descontrolado. Desconecta y vuelve a conectar.",
         ),
-        "CRASH" => (Warn, "El FC detectó un choque. Desconecta y vuelve a conectar."),
+        "CRASH" => (Warn, "La placa ha detectado un choque. Desenchúfala y vuelve a enchufarla."),
         "THROTTLE" if r.has_flag("RXLOSS") => (Pass, "Gas por encima del mínimo. Sin emisora no importa."),
         "THROTTLE" => (Warn, "El gas no está abajo del todo: bájalo en la emisora."),
         "ANGLE" => (Pass, "Demasiado inclinado para armar. Este dron permite cualquier ángulo."),
@@ -280,7 +280,7 @@ pub fn flag_verdict(name: &str, r: &Reading) -> (Estado, &'static str) {
         "BST" | "GPS" | "RESC" => (Pass, "No aplica a este dron."),
         "MSP" => (
             Pass,
-            "Otro programa pidió por MSP que no se arme. Cometa no lo hace: solo lee.",
+            "Otro programa ha pedido que no se arme. Cometa no lo hace: solo lee.",
         ),
         "PARALYZE" => (Warn, "El modo parálisis está puesto: hay que reiniciar."),
         "DSHOT_TELEM" if !battery => (
@@ -290,7 +290,7 @@ pub fn flag_verdict(name: &str, r: &Reading) -> (Estado, &'static str) {
         "DSHOT_TELEM" if age < 5.0 => (Pass, "Esperando a los ESC tras conectar la batería."),
         "DSHOT_TELEM" if age < 15.0 => (Warn, "Los ESC no contestan con la batería puesta."),
         "DSHOT_TELEM" => (Fail, "Los ESC siguen sin contestar con la batería puesta."),
-        "REBOOT_REQD" => (Warn, "Hay un cambio que exige reiniciar el FC."),
+        "REBOOT_REQD" => (Warn, "Hay un cambio que exige reiniciar la placa."),
         "DSHOT_BBANG" => (Fail, "Falla la señal DShot hacia los motores."),
         "NO_ACC_CAL" => (Fail, "El acelerómetro no está calibrado."),
         "MOTOR_PROTO" => (Fail, "El protocolo de los motores está desactivado."),
@@ -357,7 +357,7 @@ pub fn run(r: &Reading, p: &Profile) -> Vec<Check> {
 }
 
 fn b01(r: &Reading) -> Check {
-    let (id, t) = ("B01", "Enlace MSP");
+    let (id, t) = ("B01", "Conexión");
     let (Some(variant), Some(api)) = (&r.variant, r.api) else {
         return check(id, t, Estado::Na, "—", NO_DATA, "");
     };
@@ -382,7 +382,7 @@ fn b01(r: &Reading) -> Check {
             "Compáralo con el Configurator de Betaflight.",
         );
     }
-    check(id, t, Estado::Pass, valor, "La FC contesta por MSP.", "")
+    check(id, t, Estado::Pass, valor, "La placa contesta.", "")
 }
 
 fn b02(r: &Reading, p: &Profile) -> Check {
@@ -443,7 +443,7 @@ fn b03(r: &Reading) -> Check {
             Estado::Warn,
             valor,
             "Hay una versión más nueva de la misma rama.",
-            "Actualizar es opcional y se hace en el Configurator: Cometa no flashea nada.",
+            "Actualizar es opcional y se hace en el Configurator.",
         );
     }
     if let Some((from_api, to_api)) = cmp.api_jump {
@@ -453,8 +453,8 @@ fn b03(r: &Reading) -> Check {
             t,
             Estado::Warn,
             valor,
-            "Al día en su rama; existe un salto mayor con cambio de API MSP.",
-            "Un salto mayor exige flashear y revisar diff all en el Configurator: Cometa no flashea nada.",
+            "Al día en su rama. Hay una versión mayor.",
+            "Es un cambio grande: se hace en el Configurator, guardando antes tu configuración (diff all).",
         );
     }
     check(
@@ -692,7 +692,7 @@ fn b09(r: &Reading) -> Check {
             Estado::Fail,
             "NO_ACC_CAL",
             "El acelerómetro no está calibrado.",
-            "Calíbralo en el Configurator de Betaflight, sobre una superficie plana. Cometa no escribe en la FC.",
+            "Calíbralo en el Configurator de Betaflight, sobre una superficie plana. Cometa no cambia nada en la placa.",
         );
     }
     check(id, t, Estado::Pass, "OK", "Calibrado.", "")
@@ -808,14 +808,14 @@ fn b12(r: &Reading) -> Check {
 }
 
 fn b13(r: &Reading) -> Check {
-    let (id, t) = ("B13", "Test guiado de ejes");
+    let (id, t) = ("B13", "Prueba de ejes");
     match r.axis_test.phase {
         AxisTestPhase::Idle => check(
             id,
             t,
             Estado::Na,
             "—",
-            "Sin realizar: inicia el test guiado de ejes.",
+            "Sin hacer: está en la pestaña Ejes.",
             "",
         ),
         AxisTestPhase::Running(step) => check(
@@ -823,7 +823,7 @@ fn b13(r: &Reading) -> Check {
             t,
             Estado::Na,
             format!("{}/6 · {}", step.index() + 1, step.label()),
-            "Test de ejes en curso: sigue las indicaciones en pantalla.",
+            "Prueba de ejes en marcha: sigue las indicaciones.",
             "",
         ),
         AxisTestPhase::Finished => {
@@ -836,7 +836,7 @@ fn b13(r: &Reading) -> Check {
                     Estado::Fail,
                     valor,
                     "Sin respuesta en algún eje al inclinar el dron.",
-                    "Revisa la IMU y el enlace MSP.",
+                    "Repite la prueba. Si sigue igual, revisa el giroscopio.",
                 )
             } else if r.axis_test.has_misaligned() {
                 check(
@@ -862,7 +862,7 @@ fn b13(r: &Reading) -> Check {
 }
 
 fn b14(r: &Reading) -> Check {
-    let (id, t) = ("B14", "Canales RC");
+    let (id, t) = ("B14", "Canales del receptor");
     if r.status.is_none() {
         return check(id, t, Estado::Na, "—", NO_DATA, "");
     }
@@ -909,7 +909,7 @@ fn b14(r: &Reading) -> Check {
             Estado::Warn,
             valor,
             "Sin variación apreciable en 5 s. Puede ser normal en reposo.",
-            "Mueve los sticks de la emisora o revisa el enlace del receptor.",
+            "Mueve las palancas de la radio o revisa el enlace del receptor.",
         );
     }
     check(
@@ -1078,7 +1078,7 @@ fn b18(r: &Reading) -> Check {
 }
 
 fn b19(r: &Reading) -> Check {
-    let (id, t) = ("B19", "Caja negra (flash)");
+    let (id, t) = ("B19", "Caja negra");
     let Some(f) = r.flash else {
         return check(id, t, Estado::Na, "—", NO_DATA, "");
     };
@@ -1088,7 +1088,7 @@ fn b19(r: &Reading) -> Check {
             t,
             Estado::Na,
             "—",
-            "Este FC no tiene flash para la caja negra.",
+            "Esta placa no tiene memoria para la caja negra.",
             "",
         );
     }
@@ -1112,7 +1112,14 @@ fn b19(r: &Reading) -> Check {
             "Descarga los registros con el Configurator y bórrala allí.",
         );
     }
-    check(id, t, Estado::Pass, valor, "Flash lista y con espacio.", "")
+    check(
+        id,
+        t,
+        Estado::Pass,
+        valor,
+        "La memoria está lista y con espacio.",
+        "",
+    )
 }
 
 /// «ARM AUX1 1700-2100» por cada rango.
@@ -1149,7 +1156,7 @@ fn b20(r: &Reading, p: &Profile) -> Check {
                 t,
                 Estado::Warn,
                 valor,
-                "Algún modo configurado no figura en MSP_BOXIDS.",
+                "Algún modo configurado no aparece en la lista de modos de la placa.",
                 "Revísalos en la pestaña Modos del Configurator.",
             );
         }
@@ -1247,7 +1254,7 @@ fn b21(r: &Reading, p: &Profile) -> Check {
         t,
         Estado::Pass,
         valor,
-        "Receptor CRSF en UART3 y USB por MSP, como el perfil.",
+        "Como el perfil: receptor en UART3 y USB.",
         "",
     )
 }

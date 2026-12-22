@@ -179,9 +179,7 @@ fn read_chunk_with_retry(
         }
     }
     Err(DownloadError::Protocol(
-        last_err
-            .map(|e| e.to_string())
-            .unwrap_or_else(|| "timeout en MSP_DATAFLASH_READ".into()),
+        last_err.map_or_else(|| "no answer".into(), |e| e.to_string()),
     ))
 }
 
@@ -229,30 +227,26 @@ pub enum DownloadError {
 }
 
 impl DownloadError {
+    /// What the pilot reads. The exact cause goes to the log with `{:?}`.
     pub fn message(&self) -> String {
         match self {
-            Self::V1Fallback => "La descarga requiere MSP v2 (esta sesión cayó a MSP v1).".into(),
+            Self::V1Fallback => "Esta versión de Betaflight no deja copiar la caja negra.",
             Self::UnknownArmState => {
-                "No se puede descargar sin confirmar antes el estado de armado (MSP_STATUS).".into()
+                "No se puede descargar hasta confirmar que la placa está desarmada."
             }
-            Self::Armed => "No se descarga la caja negra con el dron armado.".into(),
-            Self::NotReady => "La flash de la caja negra no está lista.".into(),
-            Self::Empty => "La flash está vacía (0 B).".into(),
-            Self::Cancelled => "Descarga cancelada.".into(),
-            Self::CompressedChunk(c) => {
-                format!("La FC devolvió un bloque comprimido ({c}); se esperaba compress=0.")
+            Self::Armed => "No se descarga la caja negra con el dron armado.",
+            Self::NotReady => "La memoria de la caja negra no está lista.",
+            Self::Empty => "La caja negra está vacía.",
+            Self::Cancelled => "Descarga cancelada.",
+            Self::CompressedChunk(_) | Self::AddressMismatch { .. } | Self::ShaMismatch => {
+                "Los datos no han llegado bien. Repite la descarga."
             }
-            Self::AddressMismatch { expected, got } => {
-                format!("Dirección MSP inesperada: esperada {expected}, recibida {got}.")
-            }
-            Self::LinkGone(e) => format!("Puerto USB perdido durante la descarga: {e}"),
-            Self::Protocol(e) => format!("Error MSP al leer la flash: {e}"),
-            Self::Io(e) => format!("No se pudo guardar el archivo .bbl: {e}"),
-            Self::ShaMismatch => "El SHA-256 leído del disco no coincide con lo descargado.".into(),
-            Self::Truncated { got, total } => format!(
-                "Descarga incompleta: la FC solo entregó {got} de {total} B. No se da por válida."
-            ),
+            Self::LinkGone(_) => "El cable se ha soltado durante la descarga.",
+            Self::Protocol(_) => "La placa ha dejado de contestar durante la descarga.",
+            Self::Io(e) => return format!("No se pudo guardar la caja negra: {e}"),
+            Self::Truncated { .. } => "La descarga se ha quedado a medias. Repítela.",
         }
+        .into()
     }
 }
 

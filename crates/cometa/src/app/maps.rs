@@ -565,7 +565,7 @@ fn download(app: &mut CometaApp) -> Value {
                 "part": part,
                 "bytes": size.and_then(|s| s.as_ref().ok()).map(|s| s.bytes),
                 "have": size.and_then(|s| s.as_ref().ok()).is_some_and(|s| s.have),
-                "why": size.and_then(|s| s.as_ref().err()).map(text),
+                "why": size.and_then(|s| s.as_ref().err()).map(|e| why(e, "No se pudo calcular")),
             })
         })
         .collect();
@@ -595,7 +595,13 @@ fn download(app: &mut CometaApp) -> Value {
     });
     let done = state.done.as_ref().map(|done| {
         done.iter()
-            .map(|(part, result)| json!({"part": part, "why": result.as_ref().err().map(text)}))
+            .map(|(part, result)| {
+                let why = result
+                    .as_ref()
+                    .err()
+                    .map(|e| why(e, "No se pudo descargar"));
+                json!({"part": part, "why": why})
+            })
             .collect::<Vec<_>>()
     });
     json!({
@@ -617,6 +623,10 @@ fn download(app: &mut CometaApp) -> Value {
         "job": job,
         "done": done,
     })
+}
+
+fn why(cause: &str, plain: &str) -> String {
+    text(crate::i18n::readable(cause, plain))
 }
 
 fn total_of(job: &Job) -> u64 {
@@ -766,9 +776,15 @@ pub(crate) fn tick(app: &mut CometaApp) {
         let done = handle.join().unwrap_or_else(|_| {
             job.steps
                 .iter()
-                .map(|&(part, _)| (part, Err("Error de mapa".into())))
+                .map(|&(part, _)| (part, Err("panic".into())))
                 .collect()
         });
+        for (part, why) in done
+            .iter()
+            .filter_map(|(p, r)| Some((p, r.as_ref().err()?)))
+        {
+            cometa_core::logbuf::warn("atlas", &format!("save_failed part={part:?} err=\"{why}\""));
+        }
         // What arrived is on disk even if the rest failed.
         maps_changed();
         if job.monitor.cancelled() {
@@ -785,12 +801,12 @@ pub(crate) fn tick(app: &mut CometaApp) {
         .exporting
         .take_if(|(_, job)| job.is_finished())
     {
-        match job
-            .join()
-            .unwrap_or_else(|_| Err("Error de exportación".into()))
-        {
+        match job.join().unwrap_or_else(|_| Err("panic".into())) {
             Ok(count) => app.toast(fill("Mapa exportado: ~ archivos", &[&count]), Tone::Ok),
-            Err(error) => app.toast(text(error), Tone::Warn),
+            Err(e) => {
+                cometa_core::logbuf::warn("atlas", &format!("export_failed err=\"{e}\""));
+                app.toast(why(&e, "No se pudo exportar el mapa"), Tone::Warn);
+            }
         }
     }
 }
@@ -812,7 +828,7 @@ fn start(app: &mut CometaApp) {
         return;
     }
     if offline::free_space(&dir).is_some_and(|free| free <= total) {
-        app.toast(text("Espacio insuficiente"), Tone::Warn);
+        app.toast(text("No cabe en el disco"), Tone::Warn);
         return;
     }
     let monitor = Arc::<Monitor>::default();

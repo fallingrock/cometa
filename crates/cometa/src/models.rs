@@ -335,7 +335,7 @@ impl Library {
                 let _ = job.join();
                 return None;
             }
-            let mut result = job.join().unwrap_or_else(|_| Err("Error ONNX".into()));
+            let mut result = job.join().unwrap_or_else(|_| Err("panic".into()));
             if let Ok(data) = &mut result {
                 lock(&self.pictures).insert(id.clone(), std::mem::take(&mut data.jpeg));
                 self.revision += 1;
@@ -348,7 +348,7 @@ impl Library {
         let (kind, job) = self.job.take()?;
         let result = job
             .join()
-            .unwrap_or_else(|_| Err("Error al verificar modelos".into()));
+            .unwrap_or_else(|_| Err("No se pudieron comprobar los modelos".into()));
         Some(result.map(|(catalog, installed, done)| {
             self.catalog = Arc::new(catalog);
             self.installed = installed;

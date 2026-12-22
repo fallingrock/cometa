@@ -266,7 +266,7 @@ impl DemoState {
             || self.snapshot.home.is_none()
             || self.snapshot.osd.as_ref().is_none_or(|o| o.sats == 0)
         {
-            Some("Reinicia la demo en el aire desde Pausa.")
+            Some("Vuelve a empezar en el aire desde Pausa.")
         } else {
             None
         }

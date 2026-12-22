@@ -98,29 +98,24 @@ pub fn norm_thumb(raw: i16) -> f64 {
     (raw as f64 / 32767.0).clamp(-1.0, 1.0)
 }
 
-const AXIS_SIDES: [&str; 4] = [
-    "stick izquierdo",
-    "stick izquierdo",
-    "stick derecho",
-    "stick derecho",
-];
-
-/// Lo primero que impide confirmar el neutral, como orden («suelta B», «centra el stick derecho»).
+/// Lo primero que impide confirmar el neutral, como orden («suelta B», «centra la palanca derecha»).
 pub fn neutral_culprit(buttons: u16, axes: [f64; 5]) -> String {
     for (mask, name) in BUTTON_NAMES {
         if buttons & mask != 0 {
             return format!("suelta {name}");
         }
     }
-    for (side, v) in AXIS_SIDES.iter().zip(axes[..4].iter()) {
-        if v.abs() > 0.25 {
-            return format!("centra el {side}");
-        }
+    let [lx, ly, rx, ry, triggers] = axes.map(|v| v.abs() > 0.25);
+    if lx || ly {
+        "centra la palanca izquierda"
+    } else if rx || ry {
+        "centra la palanca derecha"
+    } else if triggers {
+        "suelta los gatillos"
+    } else {
+        ""
     }
-    if axes[4].abs() > 0.25 {
-        return "suelta los gatillos".into();
-    }
-    String::new()
+    .into()
 }
 
 /// One poll of one controller. The emergency chord must be independent of
@@ -226,11 +221,11 @@ mod tests {
         assert_eq!(neutral_culprit(XINPUT_B, [0.0; 5]), "suelta B");
         assert_eq!(
             neutral_culprit(0, [0.9, 0.0, 0.0, 0.0, 0.0]),
-            "centra el stick izquierdo"
+            "centra la palanca izquierda"
         );
         assert_eq!(
             neutral_culprit(0, [0.0, 0.0, 0.0, -0.9, 0.0]),
-            "centra el stick derecho"
+            "centra la palanca derecha"
         );
         assert_eq!(
             neutral_culprit(0, [0.0, 0.0, 0.0, 0.0, 0.5]),

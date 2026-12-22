@@ -24,7 +24,7 @@ impl CometaApp {
     /// connection. None of those necessarily has a live flight link.
     pub(crate) fn update_action_blocker(&self) -> Option<&'static str> {
         if self.demo.is_some() {
-            return Some("Salir de la demo");
+            return Some("Salir del simulador");
         }
         if self.snapshot.recording
             || self.recorder.active()

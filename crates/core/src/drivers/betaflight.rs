@@ -70,7 +70,7 @@ pub(crate) fn gps_refusal(sats: Option<u8>, min_sats: u8) -> Option<String> {
     // El MSP/MAVLink no puede respetar 12 sats como el Neo: el umbral REAL es 6.
     let need = min_sats.min(GPS_TAKEOFF_CAP);
     let sats = sats?;
-    (sats < need).then(|| format!("GPS débil: {sats} sats (necesarios {need})"))
+    (sats < need).then(|| format!("GPS débil: {sats} satélites · Hacen falta {need}"))
 }
 
 fn encode_features(mask: Option<u32>) -> u64 {
@@ -545,14 +545,14 @@ impl BetaflightSession {
     fn request_takeoff_inner(&self) -> bool {
         let snap = self.snapshot();
         let mut refusal = if snap.dry {
-            Some("SEGURO activo: quítalo para despegar".to_string())
+            Some("Seguro puesto · Quítalo para despegar".to_string())
         } else if !snap.control_ready() {
-            Some("Despegue bloqueado: sin telemetría MSP fresca".to_string())
+            Some("No puede despegar · No llegan datos recientes del dron".to_string())
         } else if let Some(b) = &snap.batt {
             let soc_limit = crate::sync::lock(&self.shared.controls).batt_land_soc;
             if b.soc > 0 && b.soc <= soc_limit {
                 Some(format!(
-                    "Despegue bloqueado: batería insuficiente ({}% ≤ {}%)",
+                    "Batería al {} % · Para despegar hace falta más del {} %",
                     b.soc, soc_limit
                 ))
             } else {
@@ -672,7 +672,7 @@ impl DriverSession for BetaflightSession {
                 eprintln!("[msp] no se pudo arrancar el hilo de MSP: {e}");
                 let mut snap = crate::sync::lock(&self.shared.snapshot);
                 snap.stage = Stage::Error;
-                snap.status_text = format!("no se pudo arrancar el enlace MSP: {e}");
+                snap.status_text = format!("No se pudo abrir el enlace: {e}");
             }
         }
     }
@@ -723,7 +723,7 @@ fn run_engine(
     {
         let mut s = crate::sync::lock(&shared.snapshot);
         s.stage = Stage::Connecting;
-        s.status_text = "Buscando puerto USB del FC…".into();
+        s.status_text = "Buscando la placa por USB".into();
     }
     // 1. Enumerar puertos y abrir con handshake.
     let candidates = msp::list_candidate_ports(&serial_pref);
@@ -1201,7 +1201,7 @@ mod disarm_tests {
     #[test]
     fn gps_refusal_reports_the_threshold_it_applies() {
         let why = gps_refusal(Some(5), 12).expect("5 < 6 debe bloquear");
-        assert_eq!(why, "GPS débil: 5 sats (necesarios 6)");
+        assert_eq!(why, "GPS débil: 5 satélites · Hacen falta 6");
         assert!(
             !why.contains("12"),
             "no puede anunciar un umbral que no aplica"

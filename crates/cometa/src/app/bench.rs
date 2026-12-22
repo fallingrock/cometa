@@ -27,7 +27,7 @@ pub(super) fn tick(app: &mut CometaApp) {
     if (format::in_link(app.snapshot.stage) || app.demo.is_some()) && app.banco.active() {
         app.banco.disconnect();
         app.toast(
-            text("Banco USB cerrado: hay una sesión de vuelo"),
+            text("Banco USB cerrado · Hay una sesión de vuelo"),
             Tone::Warn,
         );
     }
@@ -341,7 +341,7 @@ fn update(app: &CometaApp, state: &BenchState) -> Value {
             .into(),
             "idle",
         ),
-        FirmwareCheckState::Checking => (crate::i18n::t("Preguntando en GitHub…").into(), "info"),
+        FirmwareCheckState::Checking => (crate::i18n::t("Preguntando en GitHub").into(), "info"),
         FirmwareCheckState::Offline => (
             crate::i18n::t("Sin conexión: no se ha podido comprobar.").into(),
             "warn",

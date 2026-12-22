@@ -40,10 +40,10 @@ const LINK_GONE: Duration = Duration::from_secs(3);
 /// del módulo (DTR/RTS) y, tras arrancar, aún tiene que fijar el baudio.
 pub const FIRST_FRAME_GRACE: Duration = Duration::from_secs(10);
 
-pub const WAITING_FOR_MODULE: &str = "CRSF: esperando tramas del módulo";
-pub const NO_RESPONSE: &str = "El Micro TX no responde";
-pub const INVALID_DATA: &str = "Hay datos, pero no se reconoce CRSF";
-pub const LINK_INTERRUPTED: &str = "Enlace interrumpido. El módulo ya no responde";
+pub const WAITING_FOR_MODULE: &str = "Esperando a la radio";
+pub const NO_RESPONSE: &str = "La radio no responde";
+pub const INVALID_DATA: &str = "Llegan datos, pero no son de una radio ELRS";
+pub const LINK_INTERRUPTED: &str = "Se ha cortado el enlace · La radio ya no responde";
 
 fn timeout_reason(received: u64, was_linked: bool) -> &'static str {
     match (received, was_linked) {
@@ -580,7 +580,7 @@ impl DriverSession for CrsfSession {
     /// Despegar no es una acción de CRSF: el AUX de arm ya se envía con los
     /// sticks. Se devuelve false con el motivo visible en vez de fingir.
     fn request_takeoff(&self) -> bool {
-        let why = "CRSF no tiene despegue automático";
+        let why = "Con ELRS no hay despegue automático";
         {
             let mut s = crate::sync::lock(&self.shared.snapshot);
             s.takeoff_refusal = why.into();
@@ -671,32 +671,32 @@ impl CrsfSession {
 const MAX_WRITE_STALLS: u32 = 50;
 
 /// Status hints when the receiver link is up but aircraft telemetry is not.
-const TELEMETRY_SLOW: &str = "telemetría lenta: sube Telem Ratio del módulo a 1:4";
-const TELEMETRY_NONE: &str =
-    "sin telemetría del dron: Telem Ratio 1:4 en el módulo y feature TELEMETRY en Betaflight";
+pub const TELEMETRY_SLOW: &str = "Telemetría lenta · Sube Telem Ratio a 1:4 en la radio.";
+pub const TELEMETRY_NONE: &str =
+    "Sin telemetría del dron · Pon Telem Ratio a 1:4 en la radio y activa TELEMETRY en Betaflight.";
 
 /// Shown when "Activar control" is refused, so SEGURO never comes back silently.
 const ARM_REFUSED: &str =
-    "No armado: gas abajo del todo, resto de sticks centrados, sin botones y con telemetría del dron";
+    "No se ha armado · Gas abajo del todo, las demás palancas centradas, sin botones pulsados y con telemetría.";
 /// Why Cometa will not arm for a given Betaflight flight-mode text. The sticks
 /// message would be wrong here: the cause is the flight controller's state.
 fn mode_refusal(raw: &str) -> &'static str {
     use crsf::FcArm::*;
     let mode = crsf::FcMode::parse(raw);
     match mode.arm {
-        Inhibited => "Betaflight tiene el armado bloqueado: el motivo sale en Betaflight Configurator (Arming disabled)",
-        RescueUnavailable => "Betaflight desarmado sin rescate GPS disponible: espera a tener satélites",
-        Failsafe => "Betaflight está en FAILSAFE: no se puede armar",
-        Ready if mode.name == "WAIT" => "Betaflight espera el fix de GPS (WAIT): no se arma hasta que lo tenga",
-        Ready | Unknown => "Betaflight está en un modo que Cometa no arma: solo Acro, Angle, Horizon o Air",
+        Inhibited => "Betaflight no deja armar · El motivo sale en Betaflight Configurator, en «Arming disabled».",
+        RescueUnavailable => "Aún sin rescate por GPS · Espera a tener satélites.",
+        Failsafe => "Betaflight está en failsafe · Así no se puede armar.",
+        Ready if mode.name == "WAIT" => "Betaflight espera posición GPS · No se arma hasta tenerla.",
+        Ready | Unknown => "Cometa no arma en este modo · Usa Acro, Angle, Horizon o Air.",
         Armed => ARM_REFUSED,
     }
 }
 
 /// Cometa sends ARM high but Betaflight's own flight-mode frame still says
 /// disarmed. CRSF does not carry the arming-disabled reason itself.
-const FC_NOT_ARMED: &str = "Betaflight no ha armado. Control desactivado.";
-const FC_DISARMED: &str = "Betaflight ha desarmado. Control desactivado.";
+const FC_NOT_ARMED: &str = "Betaflight no ha armado · Control desactivado.";
+const FC_DISARMED: &str = "Betaflight ha desarmado · Control desactivado.";
 /// Betaflight arms on the next RC frame; telemetry may take a few frames more.
 const FC_ARM_GRACE: Duration = Duration::from_millis(1500);
 
@@ -935,7 +935,7 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
                     log.warn(&format!("[crsf] port_read_failed kind={:?}", e.kind()));
                     let mut s = crate::sync::lock(&shared.snapshot);
                     s.stage = Stage::Error;
-                    s.status_text = "CRSF · error de lectura USB".into();
+                    s.status_text = "Fallo al leer la radio por USB".into();
                     s.error = s.status_text.clone();
                     break 'session;
                 }
@@ -1147,7 +1147,7 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
             } else {
                 let mut s = crate::sync::lock(&shared.snapshot);
                 s.stage = Stage::Error;
-                s.status_text = "CRSF · error de escritura".into();
+                s.status_text = "Fallo al enviar a la radio por USB".into();
                 s.error = s.status_text.clone();
                 break;
             }
@@ -1414,7 +1414,7 @@ fn publish_crsf(
     if live {
         s.stage = Stage::Connecting;
         if telemetry.failsafe(now) {
-            s.status_text = "Betaflight en FAILSAFE".into();
+            s.status_text = "Betaflight en failsafe".into();
             return;
         }
         if !telemetry.recent(now) {
@@ -1429,16 +1429,16 @@ fn publish_crsf(
                     st.uplink_lq,
                     if slow { TELEMETRY_SLOW } else { TELEMETRY_NONE }
                 ),
-                _ => "ELRS · sin enlace con el receptor (¿encendido y enlazado?)".into(),
+                _ => "La radio no encuentra al dron".into(),
             };
             return;
         }
         let Some(stats) = stats else {
-            s.status_text = "CRSF · sin estadísticas recientes de radio".into();
+            s.status_text = "La radio no da datos del enlace".into();
             return;
         };
         if !telemetry.confirmed(now, Some(stats)) {
-            s.status_text = "CRSF · sin enlace de radio".into();
+            s.status_text = "La radio no encuentra al dron".into();
             return;
         }
         s.stage = Stage::Live;
@@ -1464,7 +1464,7 @@ fn publish_crsf(
     } else if telemetry.module.is_some() {
         // ELRS 3.x solo manda estadísticas (0x14) con el receptor enlazado.
         s.stage = Stage::Connecting;
-        s.status_text = "ELRS · módulo conectado, sin enlace con el receptor".into();
+        s.status_text = "La radio responde, el dron todavía no".into();
     } else {
         s.stage = Stage::Connecting;
         s.status_text = WAITING_FOR_MODULE.into();
@@ -1485,7 +1485,7 @@ fn fc_mode_text(raw: &str) -> &'static str {
     use crsf::FcArm::*;
     let mode = crsf::FcMode::parse(raw);
     match mode.arm {
-        Failsafe => "Betaflight en FAILSAFE",
+        Failsafe => "Betaflight en failsafe",
         Unknown => "Betaflight · modo sin confirmar",
         Inhibited => "Betaflight desarmado · armado bloqueado",
         RescueUnavailable => "Betaflight desarmado · rescate GPS no disponible",
@@ -1493,14 +1493,14 @@ fn fc_mode_text(raw: &str) -> &'static str {
         Ready if !mode.can_arm() => "Betaflight desarmado · revisa el modo",
         Ready => "Betaflight desarmado",
         Armed => match mode.name {
-            "STAB" | "ANGL" => "Betaflight ARMADO · Angle",
-            "HOR" => "Betaflight ARMADO · Horizon",
-            "RTH" => "Betaflight ARMADO · GPS Rescue",
-            "ACRO" | "AIR" => "Betaflight ARMADO · Acro",
-            "POSH" => "Betaflight ARMADO · posición seleccionada",
-            "PHFL" => "Betaflight ARMADO · fallo de posición",
-            "ALTH" => "Betaflight ARMADO · altura seleccionada",
-            _ => "Betaflight ARMADO",
+            "STAB" | "ANGL" => "Betaflight armado · Angle",
+            "HOR" => "Betaflight armado · Horizon",
+            "RTH" => "Betaflight armado · GPS Rescue",
+            "ACRO" | "AIR" => "Betaflight armado · Acro",
+            "POSH" => "Betaflight armado · posición seleccionada",
+            "PHFL" => "Betaflight armado · fallo de posición",
+            "ALTH" => "Betaflight armado · altura seleccionada",
+            _ => "Betaflight armado",
         },
     }
 }
@@ -1915,7 +1915,7 @@ mod tests {
     fn takeoff_refusal_is_explained_not_silent() {
         let s = session();
         assert!(!s.request_takeoff());
-        assert!(s.snapshot().takeoff_refusal.contains("CRSF"));
+        assert!(s.snapshot().takeoff_refusal.contains("ELRS"));
     }
 
     #[test]
@@ -2246,10 +2246,10 @@ mod tests {
     #[test]
     fn refusal_text_names_the_betaflight_state_not_the_sticks() {
         for (raw, needle) in [
-            ("ANGL!", "armado bloqueado"),
+            ("ANGL!", "no deja armar"),
             ("WAIT*", "GPS"),
-            ("ANGL?", "rescate GPS"),
-            ("!FS!", "FAILSAFE"),
+            ("ANGL?", "rescate por GPS"),
+            ("!FS!", "failsafe"),
             ("RTH*", "no arma"),
         ] {
             let text = mode_refusal(raw);
@@ -2264,13 +2264,13 @@ mod tests {
             ("ACRO*", "Betaflight desarmado"),
             ("STAB*", "Betaflight desarmado"),
             ("WAIT*", "Betaflight desarmado · esperando GPS"),
-            ("!FS!", "Betaflight en FAILSAFE"),
-            ("!FS!*", "Betaflight en FAILSAFE"),
-            ("STAB", "Betaflight ARMADO · Angle"),
-            ("HOR", "Betaflight ARMADO · Horizon"),
-            ("AIR", "Betaflight ARMADO · Acro"),
-            ("RTH", "Betaflight ARMADO · GPS Rescue"),
-            ("MANU", "Betaflight ARMADO"),
+            ("!FS!", "Betaflight en failsafe"),
+            ("!FS!*", "Betaflight en failsafe"),
+            ("STAB", "Betaflight armado · Angle"),
+            ("HOR", "Betaflight armado · Horizon"),
+            ("AIR", "Betaflight armado · Acro"),
+            ("RTH", "Betaflight armado · GPS Rescue"),
+            ("MANU", "Betaflight armado"),
         ] {
             assert_eq!(fc_mode_text(mode), text, "{mode}");
         }

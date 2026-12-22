@@ -59,7 +59,7 @@ impl MediaSession {
         let path = self
             .video_path
             .as_deref()
-            .ok_or_else(|| "Esta misión no tiene vídeo grabado".to_string())?;
+            .ok_or_else(|| "Este vuelo no tiene vídeo".to_string())?;
         decode_frame_at(path, t_s)
     }
 }
@@ -91,7 +91,7 @@ fn decode_frame_at(path: &Path, time_s: f64) -> Result<VideoFrame, String> {
 
 #[cfg(not(feature = "ffmpeg"))]
 fn decode_frame_at(_path: &Path, _t_s: f64) -> Result<VideoFrame, String> {
-    Err("Compilado sin FFmpeg: solo telemetría disponible".into())
+    Err("Esta versión no trae FFmpeg · Solo se ve la telemetría".into())
 }
 
 #[cfg(test)]

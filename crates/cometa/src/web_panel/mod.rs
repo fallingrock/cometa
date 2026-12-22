@@ -386,7 +386,7 @@ fn start(scope: WebPanelScope, port: u16) -> Result<Running, String> {
     let join = thread::Builder::new()
         .name("cometa-web".into())
         .spawn(move || http::serve(listener, shared, stop_thread))
-        .map_err(|_| "No se pudo arrancar el hilo del panel.".to_string())?;
+        .map_err(|_| "No se pudo arrancar el panel.".to_string())?;
     Ok(Running {
         stop,
         join: Some(join),

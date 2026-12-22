@@ -48,8 +48,7 @@ impl FailsafeWizard {
     pub fn start(&mut self) {
         *self = Self {
             step: FailsafeStep::CheckRcLink,
-            detail: "Enciende la emisora con hélices desmontadas para comprobar el enlace RC."
-                .into(),
+            detail: "Con las hélices quitadas, enciende la emisora.".into(),
             ..Default::default()
         };
     }
@@ -75,9 +74,7 @@ impl FailsafeWizard {
                     self.initial_throttle = throttle;
                     self.turn_off_since = Some(now);
                     self.step = FailsafeStep::TurnOffTx;
-                    self.detail =
-                        "Enlace RC detectado. Ahora apaga la emisora (sin hélices) y espera."
-                            .into();
+                    self.detail = "Hay enlace. Ahora apaga la emisora y espera.".into();
                 }
             }
             FailsafeStep::TurnOffTx => {
@@ -86,15 +83,13 @@ impl FailsafeWizard {
                     self.turn_off_since = Some(now);
                     self.failsafe_throttle = throttle;
                     self.step = FailsafeStep::ConfirmFailsafe;
-                    self.detail =
-                        "Pérdida de emisora detectada: comprobando gas en valor de seguridad…"
-                            .into();
+                    self.detail = "Señal perdida. Comprobando que el gas baja.".into();
                 } else if self
                     .turn_off_since
                     .is_some_and(|t| now.saturating_duration_since(t) >= TX_OFF_TIMEOUT)
                 {
                     self.step = FailsafeStep::Failed;
-                    self.detail = "15 s con la emisora apagada y el receptor sigue sin declarar pérdida de señal (¿repite el último valor?). Revisa el failsafe del receptor.".into();
+                    self.detail = "La emisora lleva 15 s apagada y el receptor no lo nota. Revisa su failsafe.".into();
                 }
             }
             FailsafeStep::ConfirmFailsafe => {
@@ -105,7 +100,7 @@ impl FailsafeWizard {
                         .is_some_and(|t| now.saturating_duration_since(t) >= TX_OFF_TIMEOUT)
                     {
                         self.step = FailsafeStep::Failed;
-                        self.detail = "Sin lectura del gas para confirmar el failsafe.".into();
+                        self.detail = "La placa no ha dado el gas y no se puede confirmar.".into();
                     }
                     return;
                 };
@@ -117,23 +112,18 @@ impl FailsafeWizard {
                         return;
                     }
                     self.step = FailsafeStep::Failed;
-                    self.detail = format!(
-                        "El gas permaneció alto ({th} µs) en failsafe; debe bajar a 1050 µs o menos."
-                    );
+                    self.detail =
+                        format!("El gas se ha quedado en {th} µs. Tiene que bajar a 1050 o menos.");
                     return;
                 }
                 self.failsafe_throttle = Some(th);
                 self.step = FailsafeStep::TurnOnTx;
-                self.detail =
-                    "Failsafe confirmado en tierra. Ahora enciende la emisora para comprobar la recuperación."
-                        .into();
+                self.detail = "El gas ha bajado solo. Ahora enciende la emisora.".into();
             }
             FailsafeStep::TurnOnTx => {
                 if rc_live && !rxloss {
                     self.step = FailsafeStep::Passed;
-                    self.detail =
-                        "Prueba de failsafe superada: corte limpio y recuperación RC correcta."
-                            .into();
+                    self.detail = "Superada: el gas se corta y el enlace vuelve.".into();
                 }
             }
         }
@@ -275,6 +265,6 @@ mod tests {
         assert_eq!(wiz.step, FailsafeStep::TurnOffTx);
         wiz.observe_at(&live, t0 + Duration::from_secs(16));
         assert_eq!(wiz.step, FailsafeStep::Failed);
-        assert!(wiz.detail.starts_with("15 s"), "{}", wiz.detail);
+        assert!(wiz.detail.contains("15 s"), "{}", wiz.detail);
     }
 }

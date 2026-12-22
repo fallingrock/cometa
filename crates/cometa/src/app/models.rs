@@ -192,7 +192,7 @@ fn outcome(library: &Library, model: &Discovered) -> Value {
                 "y": part(y1),
                 "w": part(x2 - x1),
                 "h": part(y2 - y1),
-                "label": format!("{} {:.0} %", crate::app::vision::word(&found.label), found.conf * 100.),
+                "label": format!("{} {:.0} %", crate::i18n::named(&found.label), found.conf * 100.),
             })
         })
         .collect();
@@ -244,7 +244,7 @@ fn card(app: &CometaApp, model: &Discovered) -> Value {
     let (title, good, bad) = about(id);
     let publisher = library::source(id);
     let classes = model.spec.classes.iter();
-    let classes: Vec<&str> = classes.map(|c| crate::app::vision::word(c)).collect();
+    let classes: Vec<&str> = classes.map(|c| crate::i18n::named(c)).collect();
     json!({
         "id": id,
         "name": t(&model.spec.display_name),
@@ -439,7 +439,7 @@ fn scenes() -> Vec<CometaApp> {
     broken
         .library
         .results
-        .insert("yolo26n-coco".into(), Err("Error ONNX".into()));
+        .insert("yolo26n-coco".into(), Err("panic".into()));
     vec![empty, full, photo, broken]
 }
 

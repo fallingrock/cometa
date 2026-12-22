@@ -311,14 +311,14 @@ impl OpenError {
     pub fn message(&self) -> String {
         match self {
             Self::Busy(port) => format!(
-                "Puerto ocupado ({port}): otro programa lo está usando (cierra Betaflight Configurator)."
+                "Puerto ocupado ({port}) · Lo está usando otro programa: cierra Betaflight Configurator."
             ),
-            Self::NotFound(_) => "el puerto no está".into(),
+            Self::NotFound(_) => "La placa ya no está enchufada".into(),
             // Linux: the user is not in the group that owns the serial ports.
             Self::Other(m) if m.to_ascii_lowercase().contains("permission denied") => {
-                "Sin permiso para abrir el puerto: añade tu usuario al grupo dialout y vuelve a iniciar sesión.".into()
+                "Sin permiso para abrir el puerto · Añade tu usuario al grupo dialout y vuelve a iniciar sesión.".into()
             }
-            Self::Other(m) => m.clone(),
+            Self::Other(_) => "No se ha podido abrir el puerto USB".into(),
         }
     }
 }

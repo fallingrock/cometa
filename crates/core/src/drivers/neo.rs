@@ -278,6 +278,19 @@ fn control_link_ready(
         && osd_age_s.is_some_and(|age| (0.0..=LINK_LOST_TIMEOUT_S).contains(&age))
 }
 
+/// Status lines without news for the pilot: the video loop may replace them.
+const LINKED: &str = "Enlazado · Esperando el vídeo";
+const WITH_VIDEO: &str = "Con vídeo";
+const LANDING: &str = "Aterrizando";
+const NO_VIDEO: &str = "Sin vídeo · El dron no da permiso. Empareja de nuevo o reinícialo.";
+const RELINKED: &str = "Enlace recuperado · Esperando datos del dron";
+const VIDEO_STATUS: [&str; 5] = [LINKED, WITH_VIDEO, LANDING, NO_VIDEO, RELINKED];
+const NO_ANSWER: &str = if cfg!(windows) {
+    "El Neo no contesta · Comprueba su Wi-Fi, cierra la app de DJI y permite Cometa en el cortafuegos (red privada)."
+} else {
+    "El Neo no contesta · Comprueba su Wi-Fi y cierra la app de DJI."
+};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PreflightHold {
     Safe,
@@ -294,19 +307,19 @@ pub enum PreflightHold {
 impl PreflightHold {
     pub fn message(self) -> String {
         match self {
-            Self::Safe => "SEGURO activo: quítalo para despegar".into(),
-            Self::Landing => "Despegue bloqueado: aterrizaje en curso".into(),
-            Self::Neutral => "Despegue bloqueado: centra sticks y suelta botones 0,25 s".into(),
-            Self::Link => {
-                "Despegue bloqueado: falta el enlace Wi-Fi del dron o telemetría reciente".into()
+            Self::Safe => "Seguro puesto · Quítalo para despegar".into(),
+            Self::Landing => "No puede despegar · Está aterrizando".into(),
+            Self::Neutral => {
+                "No puede despegar · Centra las palancas y suelta los botones un momento".into()
             }
-            Self::MissingBattery => "Batería desconocida".into(),
+            Self::Link => "No puede despegar · No llegan datos recientes del dron".into(),
+            Self::MissingBattery => "No puede despegar · Aún no se conoce la batería".into(),
             Self::LowBattery(level, limit) => {
-                format!("Despegue bloqueado: batería insuficiente ({level}% ≤ {limit}%)")
+                format!("Batería al {level} % · Para despegar hace falta más del {limit} %")
             }
-            Self::StaleBattery => "Batería sin datos recientes".into(),
-            Self::Video => "Recuperando vídeo · Espera una imagen estable".into(),
-            Self::PoorLink => "Enlace degradado: espera a que se estabilice".into(),
+            Self::StaleBattery => "No puede despegar · La batería no da datos recientes".into(),
+            Self::Video => "Recuperando el vídeo · Espera a tener una imagen estable.".into(),
+            Self::PoorLink => "Enlace inestable · Espera a que se recupere".into(),
         }
     }
 }
@@ -630,13 +643,13 @@ impl Keyboard {
         let axes = crate::sync::lock(&self.axes);
         let meta = crate::sync::lock(&self.meta);
         if !meta.at.is_some_and(|at| at.elapsed() <= KEYBOARD_STALE) {
-            return Some("Teclado · Sin muestra reciente");
+            return Some("El teclado no responde · Haz clic en la ventana y vuelve a intentarlo");
         }
         if meta.held || meta.await_release || *axes != [0.; 5] {
             return Some("Suelta las teclas de vuelo y vuelve a intentarlo");
         }
         if meta.epoch != epoch {
-            return Some("El prevuelo ha cambiado · Vuelve a pulsar DESPEGAR");
+            return Some("Algo ha cambiado · Vuelve a pulsar Despegar");
         }
         None
     }
@@ -721,14 +734,11 @@ pub struct Session {
 /// fundada (armado rechazado). Si aparece otro código, se investiga igual.`
 fn takeoff_reject_reason(code: u8) -> String {
     let base = match code {
-        0x85 => "sin GPS o el dron no está listo",
-        0x24 => "el dron no dejó armar el despegue",
-        _ => "no documentado por DJI",
+        0x85 => "No tiene GPS o aún no está listo",
+        0x24 => "No se ha dejado armar",
+        _ => "No dice por qué",
     };
-    format!(
-        "El dron rechazó el despegue (0x{code:02x}): {base}. \
-         Revisa el dron y vuelve a pedirlo."
-    )
+    format!("El dron ha rechazado el despegue · {base} (0x{code:02x})")
 }
 
 impl Session {
@@ -857,7 +867,7 @@ impl Session {
                 eprintln!("[session] failed to start session thread: {e}");
                 let mut snap = crate::sync::lock(&self.shared.snapshot);
                 snap.stage = Stage::Error;
-                snap.status_text = format!("no se pudo arrancar la sesión: {e}");
+                snap.status_text = format!("No se pudo abrir el enlace: {e}");
             }
         }
         if let Some(probe) = probe {
@@ -973,14 +983,14 @@ impl Session {
     /// Misma regla de posición en la cola, el botón Y y cada reintento.
     fn position_refusal(c: &Controls, snap: &Snapshot) -> Option<String> {
         if !snap.home.is_some_and(|home| home.homepoint_set) {
-            return Some("Sin punto de retorno · RTH no disponible".into());
+            return Some("Sin punto de casa · El dron no podría volver solo".into());
         }
         let min_sats = c.gps_takeoff_min.max(6);
         let need = c.gps_stable_s.ceil() as u32;
         let sats = snap.osd.as_ref().map_or(0, |osd| osd.sats);
         if sats < min_sats || snap.gps_streak_s < need {
             return Some(format!(
-                "GPS débil: {sats} sats (necesarios {min_sats} estables {need} s)"
+                "GPS débil · {sats} de {min_sats} satélites durante {need} s"
             ));
         }
         None
@@ -1002,7 +1012,7 @@ impl Session {
             return Some("En vuelo".into());
         }
         if c.weather_hold {
-            return Some("Viento en el límite de vuelo (≥ 8 m/s) · despegue bloqueado".into());
+            return Some("Demasiado viento para despegar · 8 m/s o más".into());
         }
         if let Some(epoch) = permit.keyboard_epoch {
             if snap.input_source != InputSource::Keyboard
@@ -1010,24 +1020,24 @@ impl Session {
                 || crate::logbuf::MAIN_PANICKED.load(Ordering::Relaxed)
                 || !matches!(snap.method.as_str(), "ble" | "wifi" | "udp")
             {
-                return Some("El prevuelo ha cambiado · Vuelve a pulsar DESPEGAR".into());
+                return Some("Algo ha cambiado · Vuelve a pulsar Despegar".into());
             }
             if let Some(why) = keyboard.takeoff_refusal(epoch) {
                 return Some(why.into());
             }
         } else if !snap.pad_connected {
-            return Some("El prevuelo ha cambiado · Vuelve a pulsar DESPEGAR".into());
+            return Some("Algo ha cambiado · Vuelve a pulsar Despegar".into());
         }
         let position = Self::position_refusal(c, snap);
         if permit.no_gps {
             // Si el piloto deshabilitó la opción o el GPS se recuperó, la
             // confirmación ya no describe este intento.
             if !c.allow_no_gps_flight || position.is_none() {
-                return Some("El prevuelo ha cambiado · Vuelve a pulsar DESPEGAR".into());
+                return Some("Algo ha cambiado · Vuelve a pulsar Despegar".into());
             }
             return None;
         }
-        position.map(|why| format!("{why} · sin GPS se despega desde la pantalla"))
+        position.map(|why| format!("{why} · Para despegar sin GPS, usa el botón de la pantalla."))
     }
 
     /// La ruta ordinaria no acredita una confirmación de teclado ni de GPS.
@@ -1072,13 +1082,13 @@ impl Session {
     /// piloto no puede divergir entre caminos. El OSD es la única prueba de que
     /// hay algo que aterrizar; SEGURO no es un interruptor de descensos.
     fn land_refusal(motors_running: bool) -> Option<&'static str> {
-        (!motors_running).then_some("Aterrizaje bloqueado: el OSD no dice motores en marcha")
+        (!motors_running).then_some("No hay nada que aterrizar · Los motores están parados")
     }
 
     /// Como request_land; FORZAR no está probado en vuelo (C7).
     pub fn request_force_land(&self) {
         if let Some(why) = Session::land_refusal(self.snapshot().motors_running()) {
-            self.set_status(why.replace("Aterrizaje", "Forzar aterrizaje").as_str());
+            self.set_status(why);
             self.shared
                 .log
                 .warn("[flight] force_land_blocked reason=no_motors_on_osd");
@@ -1098,7 +1108,7 @@ impl Session {
     pub fn request_go_home(&self) {
         let snap = self.snapshot();
         if snap.dry || snap.awaiting_neutral {
-            self.set_status("RTH bloqueado: modo seguro o mandos sin neutral");
+            self.set_status("No puede volver a casa · Quita el seguro y centra las palancas");
             self.shared
                 .log
                 .warn("[flight] rth_blocked reason=safe_or_neutral_pending");
@@ -1106,9 +1116,9 @@ impl Session {
         }
         if !snap.home.map(|h| h.homepoint_set).unwrap_or(false) {
             let why = if crate::sync::lock(&self.shared.controls).allow_no_gps_flight {
-                "RTH no disponible: vuelo sin GPS (no hay home point al que volver)"
+                "No puede volver a casa · Este vuelo es sin GPS"
             } else {
-                "RTH no disponible: no hay home point fijado (sin GPS)"
+                "No puede volver a casa · Aún no tiene punto de casa"
             };
             self.set_status(why);
             crate::sync::lock(&self.shared.controls)
@@ -1834,7 +1844,7 @@ impl Engine {
         }
     }
 
-    fn set_stage(&mut self, stage: Stage, text: &str, error: &str) {
+    fn set_stage(&mut self, stage: Stage, text: &str) {
         if stage != self.st.stage {
             self.log(&format!(
                 "[stage] old={} new={}",
@@ -1844,8 +1854,8 @@ impl Engine {
         }
         self.st.stage = stage;
         self.st.status_text = text.to_string();
-        if !error.is_empty() {
-            self.st.error = error.to_string();
+        if stage == Stage::Error {
+            self.st.error = text.to_string();
         }
         // Publish immediately so the UI reflects handshake/error stages.
         self.publish_snapshot();
@@ -2485,7 +2495,7 @@ impl Engine {
         self.link.close();
         self.stop.store(true, Ordering::SeqCst); // para la sonda RF también en salidas naturales
         if let Err(e) = result {
-            self.set_stage(Stage::Error, &format!("Error de sesión: {e}"), &e);
+            self.set_stage(Stage::Error, "Se ha cortado el enlace · Vuelve a conectar");
             self.error(&format!("[session] aborted err=\"{e}\""));
         }
         self.publish_snapshot();
@@ -2495,22 +2505,17 @@ impl Engine {
         self.set_stage(
             Stage::Connecting,
             &format!(
-                "UDP: abriendo sesión en {}:{}...",
+                "Abriendo el enlace con {}:{}",
                 self.link.addr.ip(),
                 self.link.addr.port()
             ),
-            "",
         );
         // 5 s: el AP recién levantado del Neo tarda en responder al primer SYN.
         if !self.link.open(20, Duration::from_millis(250), &self.stop) {
             if self.stop.load(Ordering::Relaxed) {
                 return Ok(()); // cancelado por el piloto: no es un error de SYN
             }
-            self.set_stage(
-                Stage::Error,
-                "Sin respuesta SYN ACK del Neo en 192.168.2.1:9003",
-                "No llegó SYN ACK. Comprueba el Wi-Fi del Neo, cierra DJI Fly y permite cometa-rs en el Firewall de Windows (red privada).",
-            );
+            self.set_stage(Stage::Error, NO_ANSWER);
             self.error("[udp] syn_no_response addr=192.168.2.1:9003");
             return Ok(());
         }
@@ -2521,11 +2526,7 @@ impl Engine {
             self.link.hellos,
             self.link.bind_ip.as_deref().unwrap_or("0.0.0.0")
         ));
-        self.set_stage(
-            Stage::Init,
-            "WLM: enviando secuencia INIT (8 tramas)...",
-            "",
-        );
+        self.set_stage(Stage::Init, "Preparando el enlace");
         self.link.pump(64);
         self.drain_rx();
         for fr in init_frames() {
@@ -2538,11 +2539,7 @@ impl Engine {
             std::thread::sleep(Duration::from_millis(30));
         }
 
-        self.set_stage(
-            Stage::Engaging,
-            "WLM: esperando serial real del dron...",
-            "",
-        );
+        self.set_stage(Stage::Engaging, "Esperando a que el dron se identifique");
         let t_eng = Instant::now();
         while !self.stop.load(Ordering::Relaxed)
             && self.st.serial.is_none()
@@ -2570,11 +2567,7 @@ impl Engine {
             self.send_wrapped(&fr, 0xFFFF_FFFF, true);
         }
         self.log("[video] cam_b5_sent waiting=first_keyframe_hevc");
-        self.set_stage(
-            Stage::Live,
-            "Enlazado — esperando primer keyframe HEVC (VPS)...",
-            "",
-        );
+        self.set_stage(Stage::Live, LINKED);
         self.live_loop();
         Ok(())
     }
@@ -2732,16 +2725,11 @@ impl Engine {
             if self.vs.synced {
                 // Only update the video status line; keep pilot/landing notices.
                 let status = self.st.status_text.as_str();
-                let video_owned = status.is_empty()
-                    || status == "Vídeo HEVC activo"
-                    || status == "ATERRIZANDO (throttle mínimo)..."
-                    || status.starts_with("Sin vídeo:")
-                    || status.starts_with("Reconectado; esperando");
-                if video_owned {
+                if status.is_empty() || VIDEO_STATUS.contains(&status) {
                     self.st.status_text = if self.st.landing_active {
-                        "ATERRIZANDO (throttle mínimo)...".into()
+                        LANDING.into()
                     } else {
-                        "Vídeo HEVC activo".into()
+                        WITH_VIDEO.into()
                     };
                 }
             }
@@ -3022,7 +3010,10 @@ impl Engine {
                     self.error("[sticks] compute_failed action=neutral");
                 }
                 if self.st.stick_fails >= STICK_FAIL_LIMIT {
-                    self.set_stage(Stage::Error, "Error de sesión: fallos de sticks", "sticks");
+                    self.set_stage(
+                        Stage::Error,
+                        "Se ha cortado el enlace · Fallo al leer las palancas",
+                    );
                     self.stop.store(true, Ordering::SeqCst);
                 }
                 (NEUTRAL_STICKS, 0.0)
@@ -3239,7 +3230,7 @@ impl Engine {
                 }
                 self.st.geo_cancelled = true;
                 self.st.link_cancelled = true;
-                self.st.status_text = "DESCENSO CANCELADO — throttle arriba".into();
+                self.st.status_text = "Descenso cancelado · Has subido el gas".into();
                 self.log("[flight] descent_cancelled_by_pilot throttle_up=true");
             } else {
                 if self.st.landing_deadline.is_some_and(|d| now >= d)
@@ -3249,7 +3240,7 @@ impl Engine {
                     if self.st.osd.as_ref().is_some_and(|o| o.motors_running()) {
                         self.st.descent_timeout_at = Some(now);
                         self.st.status_text =
-                            "Descenso sin terminar en 15 s con motores en marcha: baja a mano"
+                            "Descenso sin terminar · Los motores siguen en marcha: baja con la palanca."
                                 .into();
                         self.warn("[flight] descent_timeout_s=15 motors=running continue=true");
                     } else {
@@ -3298,7 +3289,7 @@ impl Engine {
             c.pending.len() != before
         };
         if self.st.takeoff_permit.take().is_some() || queued {
-            self.st.takeoff_refusal = "Despegue cancelado: se ha perdido el enlace".into();
+            self.st.takeoff_refusal = "Despegue cancelado · Se ha perdido el enlace".into();
             self.st.status_text = self.st.takeoff_refusal.clone();
             self.warn("[flight] takeoff_cancelled reason=link_lost");
         }
@@ -3592,7 +3583,7 @@ impl Engine {
             && self.link.stat_len_max <= 40
             && !self.st.logged.contains("no_video")
         {
-            self.st.status_text = "Sin vídeo: el dron solo envía STAT corto; revisa emparejado BLE / arranque en frío".into();
+            self.st.status_text = NO_VIDEO.into();
             let msg = format!(
                 "[video] no_signal timeout_s={NO_VIDEO_WARN_S:.0} stat=short hint=ble_pairing_or_cold_boot"
             );
@@ -3744,8 +3735,7 @@ impl Engine {
             ));
             self.set_stage(
                 Stage::Error,
-                "El dron no responde (¿apagado?). Pulsa conectar para volver a enlazar.",
-                "dron sin respuesta en tierra",
+                "El dron no responde · Enciéndelo y vuelve a conectar",
             );
             self.stop.store(true, Ordering::SeqCst);
         }
@@ -4148,7 +4138,7 @@ impl Engine {
         self.st.home = None;
         self.st.osd_at = None;
         self.st.batt_at = None;
-        self.st.status_text = "Reconectado; esperando telemetría del dron...".into();
+        self.st.status_text = RELINKED.into();
         for fr in init_frames() {
             self.link.send(&fr, true);
             self.link.pump(32);
@@ -4390,21 +4380,21 @@ mod tests {
     fn takeoff_blocked_in_dry() {
         let s = test_session(true);
         assert!(!s.request_takeoff());
-        assert!(s.snapshot().takeoff_refusal.contains("SEGURO"));
+        assert!(s.snapshot().takeoff_refusal.contains("Seguro puesto"));
     }
 
     #[test]
     fn takeoff_blocked_without_link() {
         let s = test_session(false);
         assert!(!s.request_takeoff());
-        assert!(s.snapshot().takeoff_refusal.contains("enlace"));
+        assert!(s.snapshot().takeoff_refusal.contains("No llegan datos"));
     }
 
     #[test]
     fn land_blocked_in_dry_without_motors() {
         let s = test_session(true);
         s.request_land();
-        assert!(s.snapshot().status_text.contains("bloqueado"));
+        assert!(s.snapshot().status_text.contains("motores están parados"));
         assert!(s.shared.controls.lock().unwrap().pending.is_empty());
     }
 
@@ -4412,7 +4402,7 @@ mod tests {
     fn rth_blocked_without_home() {
         let s = test_session(false);
         s.request_go_home();
-        assert!(s.snapshot().status_text.contains("home point"));
+        assert!(s.snapshot().status_text.contains("punto de casa"));
     }
 
     #[test]
@@ -5126,7 +5116,7 @@ mod safety_tests {
     #[test]
     fn rejection_reason_is_readable() {
         let r = takeoff_reject_reason(0x24);
-        assert!(r.contains("rechazó"), "{r}");
+        assert!(r.contains("rechazado"), "{r}");
         assert!(r.contains("0x24"), "debe citar el código: {r}");
         assert!(!r.contains("ver HUD"), "«ver HUD» no explica nada: {r}");
         assert!(takeoff_reject_reason(0x85).contains("GPS"));
@@ -5225,7 +5215,7 @@ mod safety_tests {
         assert!(eng.st.takeoff_permit.is_none());
         assert_eq!(eng.st.takeoff_tries, 0);
         eng.request_takeoff_from_pad();
-        assert!(eng.st.takeoff_refusal.contains("Viento"));
+        assert!(eng.st.takeoff_refusal.contains("viento"));
     }
 
     #[test]
@@ -5242,7 +5232,10 @@ mod safety_tests {
         });
         eng.request_takeoff_from_pad();
         assert!(eng.st.takeoff_permit.is_none());
-        assert!(eng.st.takeoff_refusal.contains("batería insuficiente"));
+        assert!(eng
+            .st
+            .takeoff_refusal
+            .contains("Para despegar hace falta más"));
     }
 
     #[test]
@@ -5256,7 +5249,7 @@ mod safety_tests {
         assert!(
             eng.st
                 .takeoff_refusal
-                .contains("GPS débil: 12 sats (necesarios 12 estables 10 s)"),
+                .contains("GPS débil · 12 de 12 satélites durante 10 s"),
             "refusal: {}",
             eng.st.takeoff_refusal
         );
@@ -5286,7 +5279,10 @@ mod safety_tests {
         eng.st.osd = Some(osd_with(false, 0, 7));
         eng.request_takeoff_from_pad();
         assert!(eng.st.takeoff_permit.is_none(), "racha 0 < ventana 2");
-        assert!(eng.st.takeoff_refusal.contains("GPS débil: 7 sats"));
+        assert!(eng
+            .st
+            .takeoff_refusal
+            .contains("GPS débil · 7 de 6 satélites"));
         feed_gps(&mut eng.st, 7, 3, 6); // 3 muestras >= 6: supera la ventana de 2 s
         eng.request_takeoff_from_pad();
         assert!(eng.st.takeoff_permit.is_some());
@@ -5303,7 +5299,7 @@ mod safety_tests {
             assert_eq!(eng.st.gps_good_streak, 0);
             eng.request_takeoff_from_pad();
             assert!(eng.st.takeoff_permit.is_none(), "{sats} sat");
-            assert!(eng.st.takeoff_refusal.contains("necesarios 12"));
+            assert!(eng.st.takeoff_refusal.contains(" de 12 satélites"));
         }
         // Un mínimo configurado por debajo de seis no anula el suelo del Neo.
         eng.sh.controls.lock().unwrap().gps_takeoff_min = 0;
@@ -5311,7 +5307,7 @@ mod safety_tests {
         eng.st.osd = Some(osd_with(false, 0, 5));
         eng.request_takeoff_from_pad();
         assert!(eng.st.takeoff_permit.is_none());
-        assert!(eng.st.takeoff_refusal.contains("necesarios 6"));
+        assert!(eng.st.takeoff_refusal.contains(" de 6 satélites"));
     }
 
     #[test]
@@ -5323,7 +5319,7 @@ mod safety_tests {
             eng.st.home = home;
             eng.request_takeoff_from_pad();
             assert!(eng.st.takeoff_permit.is_none());
-            assert!(eng.st.takeoff_refusal.contains("punto de retorno"));
+            assert!(eng.st.takeoff_refusal.contains("punto de casa"));
         }
     }
 
@@ -5356,7 +5352,7 @@ mod safety_tests {
         eng.st.osd_at = Some(Instant::now() - Duration::from_secs(5));
         eng.request_takeoff_from_pad();
         assert!(eng.st.takeoff_permit.is_none());
-        assert!(eng.st.takeoff_refusal.contains("enlace"));
+        assert!(eng.st.takeoff_refusal.contains("No llegan datos"));
     }
 
     #[test]
@@ -5366,7 +5362,7 @@ mod safety_tests {
         eng.request_takeoff_from_pad();
         assert!(eng.st.takeoff_permit.is_none());
         assert!(eng.st.takeoff_refusal.contains("GPS débil"));
-        assert!(eng.st.takeoff_refusal.contains("necesarios 12"));
+        assert!(eng.st.takeoff_refusal.contains(" de 12 satélites"));
     }
 
     #[test]
@@ -5399,7 +5395,7 @@ mod safety_tests {
         eng.sh.controls.lock().unwrap().dry = true;
         eng.request_takeoff_internal(TakeoffPermit::new(None, true));
         assert!(eng.st.takeoff_permit.is_none());
-        assert!(eng.st.takeoff_refusal.contains("SEGURO"));
+        assert!(eng.st.takeoff_refusal.contains("Seguro puesto"));
         eng.sh.controls.lock().unwrap().dry = false;
         eng.st.batt = Some(Battery {
             soc: 5,
@@ -5412,7 +5408,7 @@ mod safety_tests {
         });
         eng.request_takeoff_internal(TakeoffPermit::new(None, true));
         assert!(eng.st.takeoff_permit.is_none());
-        assert!(eng.st.takeoff_refusal.contains("batería"));
+        assert!(eng.st.takeoff_refusal.contains("Batería al"));
     }
 
     #[test]
@@ -5428,7 +5424,7 @@ mod safety_tests {
         eng.st.home = None;
         eng.process_pending_actions(Instant::now());
         assert!(eng.st.takeoff_permit.is_none());
-        assert!(eng.st.takeoff_refusal.contains("punto de retorno"));
+        assert!(eng.st.takeoff_refusal.contains("punto de casa"));
 
         eng.st.pad_connected = false;
         let changed = eng.snapshot_now();
@@ -5444,7 +5440,7 @@ mod safety_tests {
         eng.sh.controls.lock().unwrap().input_source = InputSource::Gamepad;
         eng.process_pending_actions(Instant::now());
         assert!(eng.st.takeoff_permit.is_none());
-        assert!(eng.st.takeoff_refusal.contains("prevuelo ha cambiado"));
+        assert!(eng.st.takeoff_refusal.contains("Algo ha cambiado"));
     }
 
     #[test]
@@ -6018,7 +6014,7 @@ mod safety_tests {
         let mut eng = ready_engine(Arc::new(NullSticks));
         eng.sh.controls.lock().unwrap().dry = true;
         eng.request_land_internal();
-        let blocked = "Aterrizaje bloqueado: el OSD no dice motores en marcha";
+        let blocked = "No hay nada que aterrizar · Los motores están parados";
         assert_eq!(eng.st.status_text, blocked);
         assert!(eng.sh.controls.lock().unwrap().pending.is_empty());
 
@@ -6378,7 +6374,7 @@ mod safety_tests {
         eng.sh.controls.lock().unwrap().dry = false;
         eng.st.osd = Some(osd_with(false, 0, 12));
         eng.request_land_internal();
-        assert!(eng.st.status_text.contains("OSD no dice motores"));
+        assert!(eng.st.status_text.contains("motores están parados"));
         assert!(eng.sh.controls.lock().unwrap().pending.is_empty());
         assert!(Session::land_refusal(false).is_some());
     }

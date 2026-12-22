@@ -38,7 +38,7 @@ pub enum Phase {
     Live,
     /// El puerto desapareció (desenchufado o reinicio): esperando a que vuelva.
     Waiting,
-    /// No se pudo abrir el puerto o la FC no contesta por MSP.
+    /// No se pudo abrir el puerto o la placa no contesta.
     Failed(String),
 }
 
@@ -395,6 +395,7 @@ fn worker(
                     &mut ever_live,
                 )
             });
+        let ended = format!("{outcome:?}");
         let (phase, port_busy, waiting_elapsed_s) = match outcome {
             Ok(()) => break, // parado por el usuario
             // Puerto ocupado por otro programa (p. ej. Betaflight Configurator):
@@ -402,11 +403,9 @@ fn worker(
             Err(SessionEnd::Open(ref e)) if e.is_busy() => (Phase::Failed(e.message()), true, 0.0),
             // Antes de la primera conexión buena, un fallo es definitivo.
             Err(SessionEnd::Open(e)) if !ever_live => (Phase::Failed(e.message()), false, 0.0),
-            Err(SessionEnd::NoMsp) if !ever_live => (
-                Phase::Failed("la FC no contesta por MSP".into()),
-                false,
-                0.0,
-            ),
+            Err(SessionEnd::NoMsp) if !ever_live => {
+                (Phase::Failed("La placa no contesta".into()), false, 0.0)
+            }
             // Tras haber estado en vivo: esperar hasta ~8 s a que reenumere por serie o VID:PID.
             Err(_) => {
                 // A port opening is not a successful handshake. Only a new
@@ -419,8 +418,7 @@ fn worker(
                 if elapsed >= reconnect_timeout {
                     (
                         Phase::Failed(
-                            "El dron no volvió tras 8 s: desenchufa y vuelve a enchufar (si persiste, puede estar en modo bootloader DFU)."
-                                .into(),
+                            "La placa no ha vuelto · Desenchúfala y vuelve a enchufarla.".into(),
                         ),
                         false,
                         elapsed.as_secs_f32(),
@@ -447,12 +445,14 @@ fn worker(
             s.waiting_elapsed_s = waiting_elapsed_s;
         }
         if done {
+            crate::logbuf::warn("bench", &format!("session_failed end={ended}"));
             break;
         }
         sleep_unless(&stop, retry_delay);
     }
 }
 
+#[derive(Debug)]
 enum SessionEnd {
     Open(OpenError),
     NoMsp,
@@ -539,13 +539,14 @@ fn session(
                             lock(state).blackbox = BlackboxState::Cancelled;
                         }
                         Err(blackbox::DownloadError::LinkGone(msg)) => {
-                            lock(state).blackbox = BlackboxState::Failed(
-                                blackbox::DownloadError::LinkGone(msg).message(),
-                            );
+                            let e = blackbox::DownloadError::LinkGone(msg);
+                            lock(state).blackbox = BlackboxState::Failed(e.message());
+                            crate::logbuf::warn("bench", &format!("blackbox_failed err={e:?}"));
                             return Err(SessionEnd::Gone);
                         }
                         Err(e) => {
                             lock(state).blackbox = BlackboxState::Failed(e.message());
+                            crate::logbuf::warn("bench", &format!("blackbox_failed err={e:?}"));
                         }
                     }
                     last = Instant::now();
@@ -854,7 +855,7 @@ mod tests {
         lock(&lock(&logs)[0]).unplugged = true;
         let s = wait(&bench, |s| matches!(s.phase, Phase::Failed(_)));
         match &s.phase {
-            Phase::Failed(msg) => assert!(msg.contains("8 s") || msg.contains("DFU"), "{msg}"),
+            Phase::Failed(msg) => assert!(msg.contains("no ha vuelto"), "{msg}"),
             other => panic!("esperaba Failed tras timeout, obtuve {other:?}"),
         }
     }
@@ -929,7 +930,7 @@ mod tests {
             }),
         );
         let s = wait(&bench, |s| matches!(s.phase, Phase::Failed(_)));
-        assert_eq!(s.phase, Phase::Failed("la FC no contesta por MSP".into()));
+        assert_eq!(s.phase, Phase::Failed("La placa no contesta".into()));
     }
 
     #[test]

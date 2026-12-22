@@ -45,30 +45,6 @@ pub fn in_link(stage: Stage) -> bool {
     LINK_STAGES.contains(&stage)
 }
 
-/// Etapas del enlace: BLE → WI-FI → UDP → WLM → VÍDEO.
-pub fn pipeline_states(
-    snap: Option<&Snapshot>,
-    banner_stage: &str,
-    video_live: bool,
-) -> [(&'static str, bool); 5] {
-    let in_linkage = snap.map(|s| in_link(s.stage)).unwrap_or(false);
-    let after_udp = snap
-        .map(|s| matches!(s.stage, Stage::Init | Stage::Engaging | Stage::Live))
-        .unwrap_or(false);
-    let method = snap.map(|s| s.method.as_str()).unwrap_or("");
-    let ble_ready = matches!(banner_stage, "ble_approved" | "ble_creds" | "ble_done")
-        || (method == "ble" && in_linkage);
-    let wifi = matches!(banner_stage, "wifi" | "connecting") || after_udp;
-    let wlm = snap.map(|s| !s.serial_hex.is_empty()).unwrap_or(false);
-    [
-        ("BLE", ble_ready),
-        ("WI-FI", wifi),
-        ("UDP", after_udp),
-        ("WLM", wlm),
-        ("VÍDEO", video_live),
-    ]
-}
-
 /// Guía de recuperación de arranque en frío (a los 6 s sin control).
 pub fn cold_recovery_required(snap: Option<&Snapshot>) -> bool {
     let Some(s) = snap else { return false };
@@ -130,14 +106,14 @@ pub fn warning_message(snap: Option<&Snapshot>, batt_land_soc: u8) -> Option<War
     if flying && s.descent_timeout_age_s.is_some_and(|age| age < 10.0) {
         return warn(
             t("Descenso sin terminar"),
-            t("Los motores siguen en marcha: baja con el stick."),
+            t("Los motores siguen en marcha: baja con la palanca."),
         );
     }
     if s.landing_active {
         return warn(
             t("Aterrizando"),
             if s.awaiting_neutral {
-                t("Centra los sticks un momento. Después, subir el gas cancela.")
+                t("Centra las palancas un momento. Después, subir el gas cancela.")
             } else {
                 t("Sube el gas para cancelar.")
             },
@@ -161,7 +137,7 @@ pub fn warning_message(snap: Option<&Snapshot>, batt_land_soc: u8) -> Option<War
     if s.awaiting_neutral && !s.dry {
         if s.neutral_culprit.is_empty() {
             return warn(
-                t("Centra los sticks y suelta los botones"),
+                t("Centra las palancas y suelta los botones"),
                 t("Un cuarto de segundo así activa los mandos."),
             );
         }
@@ -269,61 +245,27 @@ pub(crate) fn send_problem(s: &Snapshot) -> Option<&'static str> {
     }
 }
 
-/// Qué pinta el bloque MANDO: (lx, ly, rx, ry), (título, tono) y (detalle, tono).
+/// The four axes the cockpit draws (lx, ly, rx, ry): what is really being sent
+/// while Cometa controls the aircraft, the pilot's own hands the rest of the time.
 pub fn sticks_view(
-    snap: Option<&Snapshot>,
+    s: &Snapshot,
     pad: Option<&GamepadReading>,
     keys: [f64; 5],
     mute: bool,
-) -> ([f64; 4], (String, Tone), (String, Tone)) {
-    let keyboard_selected = snap.is_some_and(|s| s.input_source == InputSource::Keyboard);
-    let phys = if keyboard_selected {
+) -> [f64; 4] {
+    let hands = if s.input_source == InputSource::Keyboard {
         [keys[0], keys[1], keys[2], keys[3]]
     } else {
         pad.map_or([0.0; 4], |p| [p.lx, p.ly, p.rx, p.ry])
     };
-    if mute {
-        return (
-            phys,
-            ("MANDO MUDO".into(), Tone::Warn),
-            ("mira MENÚ → MANDO".into(), Tone::Warn),
-        );
+    if mute || !in_link(s.stage) || s.dry || s.awaiting_neutral {
+        return hands;
     }
-    let head = if snap.is_some_and(manual_keyboard) || keyboard_selected && snap.is_some() {
-        ("Teclado".to_string(), Tone::Info)
-    } else if pad.is_some() {
-        ("MANDO".to_string(), Tone::Quiet)
-    } else {
-        ("SIN MANDO".to_string(), Tone::Warn)
-    };
-    if let Some(s) = snap {
-        if in_link(s.stage) {
-            if s.dry {
-                return (phys, head, ("no van al dron".into(), Tone::Info));
-            }
-            if s.awaiting_neutral {
-                return (phys, head, ("centra los sticks".into(), Tone::Warn));
-            }
-            if let Some(problem) = send_problem(s) {
-                return ([0.; 4], head, (problem.into(), Tone::Warn));
-            }
-            if s.control_tx.is_some_and(|tx| tx.last == StickSend::Idle) {
-                return ([0.; 4], head, ("Sin envío".into(), Tone::Warn));
-            }
-            let [roll, pitch, throttle, yaw] = s.last_sticks;
-            let sent = [yaw, throttle, roll, pitch].map(|v| (v as f64 - CH_CENTER as f64) / 660.0);
-            return (sent, head, ("Envío local".into(), Tone::Quiet));
-        }
+    if send_problem(s).is_some() || s.control_tx.is_some_and(|tx| tx.last == StickSend::Idle) {
+        return [0.; 4];
     }
-    (
-        phys,
-        head,
-        if pad.is_some() {
-            ("sticks del mando".into(), Tone::Quiet)
-        } else {
-            ("teclado".into(), Tone::Quiet)
-        },
-    )
+    let [roll, pitch, throttle, yaw] = s.last_sticks;
+    [yaw, throttle, roll, pitch].map(|v| (v as f64 - CH_CENTER as f64) / 660.0)
 }
 
 // ---------------------------------------------------------------------------
@@ -355,10 +297,10 @@ pub fn preflight_block_with_options(
     use cometa_core::session::PreflightHold;
     if let Some(hold) = snap.preflight_hold(settings.batt_land_soc) {
         return Some(match hold {
-            PreflightHold::Neutral => "Centra sticks y suelta botones (0,25 s de neutro)".into(),
-            PreflightHold::Link => "Falta enlace Wi-Fi del dron o telemetría reciente".into(),
+            PreflightHold::Neutral => "Centra las palancas y suelta los botones un momento".into(),
+            PreflightHold::Link => "No llegan datos recientes del dron".into(),
             PreflightHold::LowBattery(level, _) => {
-                format!("Batería {level}% demasiado baja para despegar")
+                format!("Batería al {level} % · Demasiado baja para despegar")
             }
             _ => hold.message(),
         });
@@ -367,31 +309,31 @@ pub fn preflight_block_with_options(
     let need = settings.gps_takeoff_min;
     let stable_s = settings.gps_stable_s.ceil() as u32;
     if !snap.pad_connected && !manual_keyboard(snap) {
-        return Some("Sin mando · Conecta un mando y compruébalo en F5".into());
+        return Some("Sin mando · Conecta uno y compruébalo con F5.".into());
     }
     // Home point y GPS son requisitos del Neo (RTH por GPS). Un FC MSP/MAVLink
     // vuela en acro/angle sin GPS: exigírselos dejaba DESPEGAR bloqueado para
     // siempre.
     let gps_dron = !allow_no_gps && !matches!(snap.method.as_str(), "msp" | "mavlink");
     if gps_dron && !snap.home.as_ref().is_some_and(|home| home.homepoint_set) {
-        return Some("Sin punto de retorno · RTH no disponible".into());
+        return Some("Sin punto de casa · El dron no podría volver solo".into());
     }
     // Los gates de GPS solo aplican a un dron que depende de GPS para volver.
     if gps_dron && osd.sats < 6 {
         return Some(format!(
-            "GPS débil ({} satélites): el RTH puede fallar",
+            "GPS débil: {} satélites · La vuelta a casa puede fallar",
             osd.sats
         ));
     }
     if gps_dron && osd.sats < need {
         return Some(format!(
-            "GPS débil · {} de {need} satélites · {stable_s} s de estabilidad",
+            "GPS débil · {} de {need} satélites durante {stable_s} s",
             osd.sats
         ));
     }
     if gps_dron && snap.gps_streak_s < stable_s {
         return Some(format!(
-            "GPS inestable · {} de {stable_s} s",
+            "GPS aún sin asentar · Lleva {} de {stable_s} s",
             snap.gps_streak_s
         ));
     }
@@ -455,10 +397,10 @@ impl MavlinkHold {
     /// Clave de `ui.tsv`. La UI la traduce; el registro usa `log_reason`.
     pub fn message(self) -> &'static str {
         match self {
-            Self::UnvalidatedProfile => "Perfil sin validar: SEGURO y sin control.",
-            Self::NoVehicle => "Sin vehículo: el puente no abre el mando.",
-            Self::NoStickCapability => "El driver no declara control de sticks.",
-            Self::NoCommandCapability => "El driver no declara despegue.",
+            Self::UnvalidatedProfile => "Perfil sin probar · Solo se leen datos, no se pilota.",
+            Self::NoVehicle => "Aún no hay vehículo · Los mandos siguen bloqueados.",
+            Self::NoStickCapability => "Este enlace no deja pilotar con las palancas",
+            Self::NoCommandCapability => "Este enlace no admite la orden de despegar",
         }
     }
 
@@ -616,19 +558,9 @@ mod tests {
     }
 
     #[test]
-    fn the_link_stages_are_all_done_in_the_demo_and_none_without_a_session() {
-        let snap = demo_snapshot();
-        let states = pipeline_states(Some(&snap), "demo", true);
-        assert!(states.iter().all(|(_, ok)| *ok), "{states:?}");
-        assert!(pipeline_states(None, "idle", false)
-            .iter()
-            .all(|(_, ok)| !ok));
-        assert!(!cold_recovery_required(Some(&snap)));
-    }
-
-    #[test]
     fn cold_recovery_needs_six_seconds_without_control() {
         let mut snap = demo_snapshot();
+        assert!(!cold_recovery_required(Some(&snap)));
         snap.session_age_s = Some(6.5);
         snap.authority = Some(cometa_core::flight::LinkState::Denied);
         assert!(cold_recovery_required(Some(&snap)));
@@ -697,13 +629,17 @@ mod tests {
     }
 
     #[test]
-    fn sticks_view_sent_channels_when_linked() {
-        let snap = demo_snapshot();
-        let (vals, (_head, _), (detail, _)) = sticks_view(Some(&snap), None, [0.0; 5], false);
-        // El visor no puede acreditar ejecución por parte del dron.
+    fn the_sticks_drawn_are_the_ones_sent_while_linked() {
+        let mut snap = demo_snapshot();
         assert_eq!(snap.last_sticks, cometa_core::flight::NEUTRAL_STICKS);
-        assert!(vals.iter().all(|v| v.abs() < 1e-9), "{vals:?}");
-        assert_eq!(detail, "Envío local");
+        let pushed = [1.0; 5];
+        snap.input_source = InputSource::Keyboard;
+        assert!(sticks_view(&snap, None, pushed, false)
+            .iter()
+            .all(|v| v.abs() < 1e-9));
+        // With the safety on nothing is sent: the pilot sees their own hands.
+        snap.dry = true;
+        assert_eq!(sticks_view(&snap, None, pushed, false), [1.0; 4]);
     }
 
     #[test]
@@ -741,17 +677,17 @@ mod tests {
         assert_eq!(preflight_block(&s), None);
         s.landing_active = true;
         assert!(
-            matches!(takeoff_gate(&s,&Settings::default()), TakeoffGate::Blocked(why) if why.contains("aterrizaje"))
+            matches!(takeoff_gate(&s,&Settings::default()), TakeoffGate::Blocked(why) if why.contains("aterrizando"))
         );
         s.landing_active = false;
         s.dry = true;
-        assert!(preflight_block(&s).unwrap().contains("SEGURO"));
+        assert!(preflight_block(&s).unwrap().contains("Seguro puesto"));
         s.dry = false;
         s.awaiting_neutral = true;
-        assert!(preflight_block(&s).unwrap().contains("neutro"));
+        assert!(preflight_block(&s).unwrap().contains("Centra las palancas"));
         s.awaiting_neutral = false;
         s.home = None;
-        assert!(preflight_block(&s).unwrap().contains("punto de retorno"));
+        assert!(preflight_block(&s).unwrap().contains("punto de casa"));
         s.home = demo_snapshot().home;
         s.osd.as_mut().unwrap().sats = 3;
         assert!(preflight_block(&s).unwrap().contains("GPS"));
@@ -759,7 +695,7 @@ mod tests {
         assert!(
             preflight_block(&s)
                 .unwrap()
-                .contains("8 de 12 satélites · 10 s de estabilidad"),
+                .contains("8 de 12 satélites durante 10 s"),
             "el mensaje de prevuelo debe reflejar los requisitos configurados"
         );
         s.osd.as_mut().unwrap().sats = 14;
@@ -767,7 +703,7 @@ mod tests {
         assert!(
             preflight_block(&s)
                 .unwrap()
-                .contains("GPS inestable · 4 de 10 s"),
+                .contains("GPS aún sin asentar · Lleva 4 de 10 s"),
             "F1.9: 14 sats con racha corta también avisan en el prevuelo"
         );
         s.gps_streak_s = 12;
@@ -836,7 +772,7 @@ mod tests {
         ));
         assert!(matches!(
             takeoff_gate(&s, &Settings::default()),
-            TakeoffGate::Blocked(why) if why.contains("Enlace degradado")
+            TakeoffGate::Blocked(why) if why.contains("Enlace inestable")
         ));
     }
 

@@ -140,15 +140,15 @@ fn path(app: &CometaApp, family: Family, stage: &str) -> Vec<(&'static str, &'st
     let s = &app.snapshot;
     match family {
         Family::Neo => {
-            let states = format::pipeline_states(Some(s), &app.banner_stage, app.video_live);
-            let [(_, paired), (_, joining), (_, joined), ..] = states;
+            let banner = app.banner_stage.as_str();
+            let joined = matches!(s.stage, Stage::Init | Stage::Engaging | Stage::Live);
+            let paired = joined
+                || matches!(banner, "wifi" | "connecting")
+                || matches!(banner, "ble_approved" | "ble_creds" | "ble_done")
+                || s.method == "ble" && format::in_link(s.stage);
             let flying = s.stage == Stage::Live && s.control_ready() && app.video_live;
             let mut path = vec![
-                (
-                    "Bluetooth",
-                    t("Buscar el dron y pedirle la clave"),
-                    paired || joining,
-                ),
+                ("Bluetooth", t("Buscar el dron y pedirle la clave"), paired),
                 ("Wi-Fi", t("Unirse a la red del dron"), joined),
                 (t("Vídeo y mandos"), t("Recibir su primera imagen"), flying),
             ];
@@ -311,7 +311,7 @@ fn no_address(app: &CometaApp) -> bool {
     let s = &app.snapshot;
     [&s.error, &s.status_text, &app.banner_text]
         .iter()
-        .any(|text| text.contains("No se obtuvo IP"))
+        .any(|text| text.contains("El dron no da dirección de red"))
 }
 
 /// What the pilot has to know or do about this link, if there is something.
@@ -355,6 +355,12 @@ fn problem(app: &CometaApp, family: Family, stage: &str) -> Value {
                 Tone::Info,
             )
         }
+        // The receiver is linked: what is missing is the aircraft's telemetry.
+        (Family::Fpv, "connecting") if telemetry_hint(s).is_some() => {
+            let hint = text(telemetry_hint(s).unwrap_or_default());
+            let (title, detail) = split(&hint);
+            notice(title, detail, Tone::Warn)
+        }
         (Family::Fpv, "connecting") if s.rx_packets > 0 => notice(
             t("La radio responde, el dron todavía no"),
             t("Enciende el dron y comprueba que está emparejado con esta radio."),
@@ -373,6 +379,13 @@ fn problem(app: &CometaApp, family: Family, stage: &str) -> Value {
         }
         _ => Value::Null,
     }
+}
+
+/// What to change on the radio when the aircraft is there but its telemetry is not.
+fn telemetry_hint(s: &Snapshot) -> Option<&'static str> {
+    [crsf::TELEMETRY_SLOW, crsf::TELEMETRY_NONE]
+        .into_iter()
+        .find(|hint| s.status_text.ends_with(hint))
 }
 
 /// Betaflight decides what the sticks do: the pilot must know which mode it is in.
@@ -441,7 +454,7 @@ fn grabber(app: &CometaApp) -> Value {
     let nothing = matches!(picker.scan, DeviceScan::Failed)
         || matches!(&picker.scan, DeviceScan::Ready(items) if items.is_empty());
     let (note, level) = if !capture::AVAILABLE {
-        let words = t("Esta compilación no trae FFmpeg y no puede abrir capturadoras.");
+        let words = t("Esta versión no trae FFmpeg y no puede abrir capturadoras.");
         (words.into(), Tone::Warn)
     } else if let Some(source) = &app.capture {
         let (words, live) = crate::capture::status_detail(source, app.video_live, app.fps);
@@ -815,7 +828,7 @@ fn scenes() -> Vec<CometaApp> {
             app.controller.last_connect_kind = Some(ConnectKind::Ble);
             app.link_steps = 1;
             app.banner_stage = "error".into();
-            app.banner_text = "No se obtuvo IP".into();
+            app.banner_text = "El dron no da dirección de red · Comprueba que está encendido y con la app de DJI cerrada".into();
         }),
         of("fpv", |app| {
             found(
@@ -934,7 +947,7 @@ mod tests {
         app.controller.last_connect_kind = Some(ConnectKind::Ble);
         app.link_steps = 1;
         app.banner_stage = "error".into();
-        app.banner_text = "No se obtuvo IP".into();
+        app.banner_text = "El dron no da dirección de red · Comprueba que está encendido y con la app de DJI cerrada".into();
         let page = connect(&mut app);
         assert_eq!(page["stage"], "error");
         let states: Vec<_> = page["steps"].as_array().unwrap().iter().collect();

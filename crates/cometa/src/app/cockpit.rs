@@ -320,12 +320,7 @@ fn motion(app: &mut CometaApp) -> Value {
     };
     let attitude = s.osd.as_ref().filter(|_| own);
     let osd = app.position_osd();
-    let (sticks, ..) = format::sticks_view(
-        Some(s),
-        app.pad_reading.as_ref(),
-        app.key_axes,
-        app.pad_mute,
-    );
+    let sticks = format::sticks_view(s, app.pad_reading.as_ref(), app.key_axes, app.pad_mute);
     json!({
         "roll": figure(attitude.map(|o| o.roll)),
         "pitch": figure(attitude.map(|o| o.pitch)),
@@ -355,7 +350,7 @@ fn deck(app: &mut CometaApp) -> Value {
         } else if let Some(hold) = app.mavlink_leave_block().filter(|_| app.dry) {
             Some(text(hold.message()))
         } else if s.awaiting_neutral {
-            Some(t("Centra los sticks un momento para activar los mandos.").into())
+            Some(t("Centra las palancas un momento para activar los mandos.").into())
         } else {
             (!app.link_up()).then(|| t("Sin enlace").into())
         };
@@ -551,7 +546,7 @@ fn vision_note(app: &CometaApp) -> Option<String> {
         if models == 0 || service.is_some_and(|d| !d.unavailable_reason().is_empty()) {
             t("Sin motor").into()
         } else if service.is_some_and(|d| d.latest().1 == 0.0) {
-            t("Cargando…").into()
+            t("Cargando").into()
         } else if models == 1 {
             t("1 modelo").into()
         } else {
@@ -646,7 +641,7 @@ fn how_to_fly(app: &CometaApp) -> Option<(&'static str, &'static str)> {
         return None;
     }
     Some(match (app.pad_reading.is_some(), airborne) {
-        (true, true) => (t("Mueve los sticks para volar"), t("B aterriza")),
+        (true, true) => (t("Mueve las palancas para volar"), t("B aterriza")),
         (true, false) => (t("Y despega"), ""),
         (false, true) => (t("WASD y flechas para volar"), t("L aterriza")),
         (false, false) => (t("T despega"), ""),
@@ -755,7 +750,14 @@ fn no_picture(app: &CometaApp) -> (String, String) {
             words(t("Esperando el vídeo"), detail)
         };
     }
-    (link(app).1, text(&app.banner_text))
+    let title = link(app).1;
+    let banner = text(&app.banner_text);
+    let (step, detail) = split(&banner);
+    let detail = match step == title {
+        true => detail,
+        false => &banner,
+    };
+    (title, detail.into())
 }
 
 fn boxes(app: &mut CometaApp) -> Value {
@@ -792,7 +794,7 @@ fn boxes(app: &mut CometaApp) -> Value {
             "y": part(b[1], h),
             "w": part(b[2] - b[0], w),
             "h": part(b[3] - b[1], h),
-            "label": format!("{mark}{} {:.0} %", t(class), b[4] * 100.),
+            "label": format!("{mark}{} {:.0} %", crate::i18n::named(class), b[4] * 100.),
             "tone": tone(level),
         }))
     });
@@ -941,7 +943,7 @@ fn diagnosis(app: &mut CometaApp) -> Value {
     if app.is_elrs() {
         notes.push(t(app.elrs_control_label()).into());
     } else if app.is_mavlink() {
-        notes.push(t("Sin validación de banco. Quitar SEGURO no arma ni despega.").into());
+        notes.push(t("Sin probar en banco. Quitar el seguro no arma ni despega.").into());
     } else if app.dry {
         notes.push(t("Bloquea el despegue. Un descenso activo continúa.").into());
     }
@@ -1129,7 +1131,7 @@ fn scenes() -> Vec<CometaApp> {
             app.pip.sync(true, super::pip::Source::Neo);
             app.snapshot.recording = true;
             app.rec_since = Some(Instant::now());
-            app.toast("Foto guardada · Ver en Vuelos", Tone::Ok);
+            app.toast("Foto guardada · 1920 × 1080", Tone::Ok);
             app.toasts[0].until += Duration::from_secs(600);
             app.snapshot.takeoff_refusal = "Sin GPS · Espera un momento".into();
             for recording in [false, true] {

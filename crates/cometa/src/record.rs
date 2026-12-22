@@ -251,6 +251,9 @@ fn slots(frame: &RgbFrame) -> usize {
 }
 
 type Outcome = Result<(PathBuf, u64), String>;
+/// The one failure that keeps a finished recording.
+pub const RESIZED: &str =
+    "La grabación se ha cortado al cambiar la resolución · Lo anterior está guardado";
 struct NetworkPair {
     // The session can release a stopped worker before the UI reads its final losses.
     worker: Arc<VideoWorker>,
@@ -334,7 +337,7 @@ impl Recorder {
         journal_clock: Option<SessionClock>,
     ) -> Result<(), String> {
         if self.worker.is_some() {
-            return Err("Finalizando la grabación anterior".into());
+            return Err("Aún se está guardando la grabación anterior".into());
         }
         let (tx, rx) = mpsc::sync_channel::<Pair>(PAIR_FRAME_LIMIT);
         let pending = self.pending.clone();
@@ -439,7 +442,7 @@ impl Recorder {
             .worker
             .take()?
             .join()
-            .unwrap_or_else(|_| Err("Error de grabación".into()));
+            .unwrap_or_else(|_| Err("the encoder thread has panicked".into()));
         Some(result.map(|(path, _)| (path, self.lost)))
     }
     pub fn close(&mut self) {
@@ -626,7 +629,7 @@ fn encode(
     frames: impl IntoIterator<Item = Pair>,
 ) -> Result<(PathBuf, u64), Box<dyn std::error::Error>> {
     let mut rx = frames.into_iter();
-    let first = rx.next().ok_or("Sin fotogramas")?;
+    let first = rx.next().ok_or("no llegó ninguna imagen")?;
     let (w, h) = (first.frame.width, first.frame.height);
     let name = chrono::Local::now()
         .format("video-%Y%m%d-%H%M%S-%3f")
@@ -686,7 +689,7 @@ fn encode(
     // The antivirus or the file indexer may hold the new files for a moment.
     cometa_core::update::rename_retry(&dir, &target)?;
     if changed {
-        return Err("Cambio de resolución · Se guardó el tramo anterior".into());
+        return Err(RESIZED.into());
     }
     Ok((target, dropped))
 }

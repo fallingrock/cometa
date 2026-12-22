@@ -50,7 +50,7 @@ fn pilot(app: &CometaApp) -> Value {
     let status = tracker.pilot.status();
     json!({
         "fix": fix.map(|fix| text(fix.label())),
-        "status": if status.is_empty() { text("Buscando…") } else { text(status) },
+        "status": if status.is_empty() { text("Buscando") } else { text(status) },
         "searching": tracker.searching(),
         "port": app.settings.pilot_gnss_port,
         "windows": app.settings.pilot_windows_location,

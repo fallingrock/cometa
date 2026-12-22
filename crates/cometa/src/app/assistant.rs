@@ -412,7 +412,7 @@ fn scenes() -> Vec<CometaApp> {
     full.settings.llm_provider = LlmProvider::Ollama;
     full.chat
         .push_exchange("¿Qué tiempo hace?".into(), "Calma.".into());
-    full.chat.last_error = Some("respuesta vacía del proveedor".into());
+    full.chat.last_error = Some("El proveedor no ha contestado nada".into());
     full.assistant.models = Models(Some(Arc::new(Mutex::new(Some(Ok(vec!["llama".into()]))))));
     full.assistant.download = Some(Download {
         progress: Default::default(),
@@ -420,7 +420,9 @@ fn scenes() -> Vec<CometaApp> {
     });
     full.voice.test_hold();
     let mut failed = super::interaction::isolated_app();
-    failed.assistant.models = Models(Some(Arc::new(Mutex::new(Some(Err("HTTP 401".into()))))));
+    failed.assistant.models = Models(Some(Arc::new(Mutex::new(Some(Err(
+        "El proveedor no acepta la clave · Revísala".into(),
+    ))))));
     failed.assistant.download_error = Some("x".into());
     vec![empty, full, failed]
 }
@@ -436,20 +438,14 @@ mod tests {
 
     #[test]
     fn suggestions_answer_with_local_readings_in_every_language() {
-        let raw = include_str!("../../assets/i18n/menu.tsv");
         let facts = cometa_core::voice::Facts::default();
         for prompt in PROMPTS {
-            let row = raw
-                .lines()
-                .find(|line| line.split('\t').next() == Some(prompt))
-                .unwrap_or_else(|| panic!("falta {prompt:?} en menu.tsv"));
-            let cells: Vec<&str> = row.split('\t').collect();
-            assert_eq!(cells.len(), 7);
-            for (lang, text) in cells.iter().enumerate() {
-                let turn = cometa_core::voice::interpret(text, &facts);
+            for (lang, _) in crate::i18n::LANGS {
+                let text = crate::i18n::text_in(prompt, lang);
+                let turn = cometa_core::voice::interpret(&text, &facts);
                 assert!(
                     matches!(turn, cometa_core::voice::Turn::Answered { .. }),
-                    "idioma {lang}: {text:?}"
+                    "{lang}: {text:?}"
                 );
             }
         }

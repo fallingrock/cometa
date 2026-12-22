@@ -468,7 +468,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "toasts": [
         {
           "title": "Foto guardada",
-          "detail": "Ver en Vuelos",
+          "detail": "0 × 0",
           "tone": "ok",
           "id": 0
         }
@@ -559,7 +559,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "models": {
         "loading": false,
         "list": null,
-        "error": "HTTP 0"
+        "error": "El proveedor no acepta la clave · Revísala"
       },
       "share": {
         "telemetry": false,
@@ -752,7 +752,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       ],
       "partial": null,
       "error": {
-        "text": "respuesta vacía del proveedor",
+        "text": "El proveedor no ha contestado nada",
         "tone": "warn"
       },
       "needsProvider": false,
@@ -887,7 +887,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           "title": "Versión más reciente",
           "value": "0 → 0 (0)",
           "why": "Hay una versión más nueva de la misma rama.",
-          "action": "Actualizar es opcional y se hace en el Configurator: Cometa no flashea nada.",
+          "action": "Actualizar es opcional y se hace en el Configurator.",
           "tone": "warn",
           "flags": []
         },
@@ -913,9 +913,9 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "good": [
         {
           "id": "B0",
-          "title": "Enlace MSP",
+          "title": "Conexión",
           "value": "BTFL · API 0",
-          "why": "La FC contesta por MSP.",
+          "why": "La placa contesta.",
           "action": "",
           "tone": "ok",
           "flags": []
@@ -1003,7 +1003,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         },
         {
           "id": "B0",
-          "title": "Canales RC",
+          "title": "Canales del receptor",
           "value": "",
           "why": "Canales RC activos en rango (0–0 µs).",
           "action": "",
@@ -1039,9 +1039,9 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         },
         {
           "id": "B0",
-          "title": "Caja negra (flash)",
+          "title": "Caja negra",
           "value": "0 / 0 MB · 0 %",
-          "why": "Flash lista y con espacio.",
+          "why": "La memoria está lista y con espacio.",
           "action": "",
           "tone": "ok",
           "flags": []
@@ -1068,9 +1068,9 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "skipped": [
         {
           "id": "B0",
-          "title": "Test guiado de ejes",
+          "title": "Prueba de ejes",
           "value": "—",
-          "why": "Sin realizar: inicia el test guiado de ejes.",
+          "why": "Sin hacer: está en la pestaña Ejes.",
           "action": "",
           "tone": "idle",
           "flags": []
@@ -1181,7 +1181,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       },
       "failsafe": {
         "title": "El failsafe ha fallado",
-        "detail": "Sin lectura del gas para confirmar el failsafe.",
+        "detail": "La placa no ha dado el gas y no se puede confirmar.",
         "tone": "danger",
         "running": false,
         "passed": false,
@@ -1258,10 +1258,10 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "review": [
         {
           "id": "B0",
-          "title": "Test guiado de ejes",
+          "title": "Prueba de ejes",
           "value": "0/0",
           "why": "Sin respuesta en algún eje al inclinar el dron.",
-          "action": "Revisa la IMU y el enlace MSP.",
+          "action": "Repite la prueba. Si sigue igual, revisa el giroscopio.",
           "tone": "danger",
           "flags": []
         },
@@ -1270,7 +1270,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           "title": "Versión más reciente",
           "value": "0 → 0 (0)",
           "why": "Hay una versión más nueva de la misma rama.",
-          "action": "Actualizar es opcional y se hace en el Configurator: Cometa no flashea nada.",
+          "action": "Actualizar es opcional y se hace en el Configurator.",
           "tone": "warn",
           "flags": []
         },
@@ -1287,9 +1287,9 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "good": [
         {
           "id": "B0",
-          "title": "Enlace MSP",
+          "title": "Conexión",
           "value": "BTFL · API 0",
-          "why": "La FC contesta por MSP.",
+          "why": "La placa contesta.",
           "action": "",
           "tone": "ok",
           "flags": []
@@ -1419,9 +1419,9 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         },
         {
           "id": "B0",
-          "title": "Caja negra (flash)",
+          "title": "Caja negra",
           "value": "0 / 0 MB · 0 %",
-          "why": "Flash lista y con espacio.",
+          "why": "La memoria está lista y con espacio.",
           "action": "",
           "tone": "ok",
           "flags": []
@@ -1448,7 +1448,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "skipped": [
         {
           "id": "B0",
-          "title": "Canales RC",
+          "title": "Canales del receptor",
           "value": "",
           "why": "Sin emisora · no aplica.",
           "action": "",
@@ -1657,7 +1657,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           "title": "Versión más reciente",
           "value": "0 → 0 (0)",
           "why": "Hay una versión más nueva de la misma rama.",
-          "action": "Actualizar es opcional y se hace en el Configurator: Cometa no flashea nada.",
+          "action": "Actualizar es opcional y se hace en el Configurator.",
           "tone": "warn",
           "flags": []
         },
@@ -1699,9 +1699,9 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "good": [
         {
           "id": "B0",
-          "title": "Enlace MSP",
+          "title": "Conexión",
           "value": "BTFL · API 0",
-          "why": "La FC contesta por MSP.",
+          "why": "La placa contesta.",
           "action": "",
           "tone": "ok",
           "flags": []
@@ -1789,9 +1789,9 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         },
         {
           "id": "B0",
-          "title": "Caja negra (flash)",
+          "title": "Caja negra",
           "value": "0 / 0 MB · 0 %",
-          "why": "Flash lista y con espacio.",
+          "why": "La memoria está lista y con espacio.",
           "action": "",
           "tone": "ok",
           "flags": []
@@ -1818,16 +1818,16 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "skipped": [
         {
           "id": "B0",
-          "title": "Test guiado de ejes",
+          "title": "Prueba de ejes",
           "value": "0/0",
-          "why": "Test de ejes en curso: sigue las indicaciones en pantalla.",
+          "why": "Prueba de ejes en marcha: sigue las indicaciones.",
           "action": "",
           "tone": "idle",
           "flags": []
         },
         {
           "id": "B0",
-          "title": "Canales RC",
+          "title": "Canales del receptor",
           "value": "",
           "why": "Sin emisora · no aplica.",
           "action": "",
@@ -1976,7 +1976,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       },
       "failsafe": {
         "title": "Enciende la emisora",
-        "detail": "Enciende la emisora con hélices desmontadas para comprobar el enlace RC.",
+        "detail": "Con las hélices quitadas, enciende la emisora.",
         "tone": "info",
         "running": true,
         "passed": false,
@@ -2154,7 +2154,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "start": {
           "label": "Descargar la caja negra",
           "can": false,
-          "why": "La descarga requiere MSP v0 (esta sesión cayó a MSP v0)."
+          "why": "Esta versión de Betaflight no deja copiar la caja negra."
         }
       },
       "update": {
@@ -2285,7 +2285,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "start": {
           "label": "Descargar la caja negra",
           "can": false,
-          "why": "La descarga requiere MSP v0 (esta sesión cayó a MSP v0)."
+          "why": "Esta versión de Betaflight no deja copiar la caja negra."
         }
       },
       "update": {
@@ -2561,140 +2561,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     {
       "family": "fpv",
       "stage": "live",
-      "note": "Sin señal",
-      "tone": "danger",
-      "go": {
-        "label": "Ir a la cabina",
-        "can": true,
-        "why": null
-      },
-      "stop": {
-        "label": "Desconectar",
-        "can": true,
-        "why": null
-      },
-      "steps": [
-        {
-          "label": "Radio",
-          "detail": "Abrir el puerto USB",
-          "state": "done"
-        },
-        {
-          "label": "Dron",
-          "detail": "Recibir su telemetría",
-          "state": "done"
-        }
-      ],
-      "problem": {
-        "title": "Esperando el modo de Betaflight",
-        "detail": "Hasta entonces no se puede armar.",
-        "tone": "warn"
-      },
-      "offers": [],
-      "neo": {
-        "ssid": "",
-        "hasKey": false
-      },
-      "fpv": {
-        "ports": [],
-        "port": "",
-        "searching": false,
-        "channel": "0",
-        "channels": [
-          {
-            "value": "0",
-            "label": "CH0"
-          },
-          {
-            "value": "0",
-            "label": "CH0"
-          },
-          {
-            "value": "0",
-            "label": "CH0"
-          },
-          {
-            "value": "0",
-            "label": "CH0"
-          }
-        ],
-        "baud": "0",
-        "bauds": [
-          {
-            "value": "0",
-            "label": "0k"
-          },
-          {
-            "value": "0",
-            "label": "0k"
-          },
-          {
-            "value": "0",
-            "label": "0k"
-          }
-        ],
-        "angle": null,
-        "level": null
-      },
-      "video": {
-        "devices": [],
-        "device": "",
-        "open": false,
-        "can": false,
-        "note": "Llega con retraso: para pilotar, usa las gafas.",
-        "tone": "idle",
-        "manual": null
-      },
-      "mav": {
-        "endpoint": "udpin:0:0",
-        "presets": [
-          {
-            "value": "udpout:0:0",
-            "label": "DroneBridge"
-          },
-          {
-            "value": "udpin:0:0",
-            "label": "Simulador SITL"
-          }
-        ],
-        "note": "Cometa escucha en ese puerto.",
-        "tone": "idle"
-      },
-      "usb": {
-        "open": false,
-        "ports": [],
-        "port": ""
-      },
-      "sim": {
-        "craft": "neo",
-        "crafts": [
-          {
-            "value": "neo",
-            "label": "Neo, estable",
-            "detail": "Se queda quieto al soltar los mandos."
-          },
-          {
-            "value": "gas",
-            "label": "Meteor0, gas manual",
-            "detail": "El gas se queda donde lo dejas, como en la radio."
-          },
-          {
-            "value": "angle",
-            "label": "Meteor0, Angle",
-            "detail": "Se nivela solo y ayuda a mantener la altura."
-          },
-          {
-            "value": "acro",
-            "label": "Meteor0, Acro",
-            "detail": "Sin nivelar: para practicar freestyle."
-          }
-        ]
-      }
-    },
-    {
-      "family": "fpv",
-      "stage": "live",
-      "note": "Vídeo HEVC activo",
+      "note": "Con vídeo",
       "tone": "ok",
       "go": {
         "label": "Ir a la cabina",
@@ -2771,6 +2638,139 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           0,
           0
         ]
+      },
+      "video": {
+        "devices": [],
+        "device": "",
+        "open": false,
+        "can": false,
+        "note": "Llega con retraso: para pilotar, usa las gafas.",
+        "tone": "idle",
+        "manual": null
+      },
+      "mav": {
+        "endpoint": "udpin:0:0",
+        "presets": [
+          {
+            "value": "udpout:0:0",
+            "label": "DroneBridge"
+          },
+          {
+            "value": "udpin:0:0",
+            "label": "Simulador SITL"
+          }
+        ],
+        "note": "Cometa escucha en ese puerto.",
+        "tone": "idle"
+      },
+      "usb": {
+        "open": false,
+        "ports": [],
+        "port": ""
+      },
+      "sim": {
+        "craft": "neo",
+        "crafts": [
+          {
+            "value": "neo",
+            "label": "Neo, estable",
+            "detail": "Se queda quieto al soltar los mandos."
+          },
+          {
+            "value": "gas",
+            "label": "Meteor0, gas manual",
+            "detail": "El gas se queda donde lo dejas, como en la radio."
+          },
+          {
+            "value": "angle",
+            "label": "Meteor0, Angle",
+            "detail": "Se nivela solo y ayuda a mantener la altura."
+          },
+          {
+            "value": "acro",
+            "label": "Meteor0, Acro",
+            "detail": "Sin nivelar: para practicar freestyle."
+          }
+        ]
+      }
+    },
+    {
+      "family": "fpv",
+      "stage": "live",
+      "note": "Sin señal",
+      "tone": "danger",
+      "go": {
+        "label": "Ir a la cabina",
+        "can": true,
+        "why": null
+      },
+      "stop": {
+        "label": "Desconectar",
+        "can": true,
+        "why": null
+      },
+      "steps": [
+        {
+          "label": "Radio",
+          "detail": "Abrir el puerto USB",
+          "state": "done"
+        },
+        {
+          "label": "Dron",
+          "detail": "Recibir su telemetría",
+          "state": "done"
+        }
+      ],
+      "problem": {
+        "title": "Esperando el modo de Betaflight",
+        "detail": "Hasta entonces no se puede armar.",
+        "tone": "warn"
+      },
+      "offers": [],
+      "neo": {
+        "ssid": "",
+        "hasKey": false
+      },
+      "fpv": {
+        "ports": [],
+        "port": "",
+        "searching": false,
+        "channel": "0",
+        "channels": [
+          {
+            "value": "0",
+            "label": "CH0"
+          },
+          {
+            "value": "0",
+            "label": "CH0"
+          },
+          {
+            "value": "0",
+            "label": "CH0"
+          },
+          {
+            "value": "0",
+            "label": "CH0"
+          }
+        ],
+        "baud": "0",
+        "bauds": [
+          {
+            "value": "0",
+            "label": "0k"
+          },
+          {
+            "value": "0",
+            "label": "0k"
+          },
+          {
+            "value": "0",
+            "label": "0k"
+          }
+        ],
+        "angle": null,
+        "level": null
       },
       "video": {
         "devices": [],
@@ -3244,8 +3244,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         }
       ],
       "problem": {
-        "title": "No se obtuvo IP",
-        "detail": "Comprueba que está encendido, a menos de 0 m, y que la app de DJI está cerrada.",
+        "title": "El dron no da dirección de red",
+        "detail": "Comprueba que está encendido y con la app de DJI cerrada",
         "tone": "danger"
       },
       "offers": [
@@ -4629,7 +4629,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "home": {
         "label": "Volver a casa",
         "can": false,
-        "why": "El piloto automático real sigue bloqueado."
+        "why": "Volver a casa no está disponible con este dron"
       },
       "force": {
         "label": "Aterrizar ya",
@@ -4807,7 +4807,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "main": {
         "label": "Despegar",
         "can": false,
-        "why": "Batería sin datos recientes",
+        "why": "No puede despegar · La batería no da datos recientes",
         "does": "takeoff",
         "kind": "primary"
       },
@@ -4815,13 +4815,13 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "home": {
         "label": "Volver a casa",
         "can": false,
-        "why": "SEGURO activo: tócalo para armar y vuelve a pulsar RTH"
+        "why": "Seguro puesto · Quítalo y vuelve a pulsar Volver a casa"
       },
       "force": null,
       "input": {
         "label": "Mando",
         "can": false,
-        "why": "Activa SEGURO antes de cambiar la fuente",
+        "why": "Pon el seguro antes de cambiar de control",
         "now": "pad"
       },
       "mode": {
@@ -4870,7 +4870,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "main": {
         "label": "Despegar",
         "can": false,
-        "why": "SEGURO activo: quítalo para despegar",
+        "why": "Seguro puesto · Quítalo para despegar",
         "does": "takeoff",
         "kind": "primary"
       },
@@ -4878,13 +4878,13 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "home": {
         "label": "Volver a casa",
         "can": false,
-        "why": "SEGURO activo: tócalo para armar y vuelve a pulsar RTH"
+        "why": "Seguro puesto · Quítalo y vuelve a pulsar Volver a casa"
       },
       "force": null,
       "input": {
         "label": "Mando",
         "can": false,
-        "why": "Sin telemetría de tierra: no se cambia la fuente",
+        "why": "Sin datos del dron en tierra no se puede cambiar de control",
         "now": "pad"
       },
       "mode": {
@@ -4974,7 +4974,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         }
       ],
       "notes": [
-        "Batería sin datos recientes",
+        "No puede despegar · La batería no da datos recientes",
         "Bloquea el despegue. Un descenso activo continúa."
       ]
     },
@@ -5241,7 +5241,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         }
       ],
       "notes": [
-        "Sin validación de banco. Quitar SEGURO no arma ni despega."
+        "Sin probar en banco. Quitar el seguro no arma ni despega."
       ]
     },
     {
@@ -5517,7 +5517,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         },
         {
           "part": "aerial",
-          "why": "x"
+          "why": "No se pudo descargar"
         }
       ]
     },
@@ -6482,7 +6482,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         },
         "syncing": false,
         "status": null,
-        "error": "Error interno",
+        "error": "La nube no responde",
         "syncedAgo": 0,
         "retryIn": 0,
         "paused": false,
@@ -7790,7 +7790,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "watching": false,
         "example": "model/yolo0n-coco",
         "result": {
-          "error": "Error ONNX"
+          "error": "No se pudo usar el modelo. Compruébalo en Modelos."
         },
         "speed": null,
         "weights": [
@@ -8070,14 +8070,14 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "bad": "No analiza vídeo y siempre propone algo. Centra el ave en la foto.",
         "video": false,
         "classes": [
-          "Alpine chough",
-          "Bar-tailed godwit",
-          "Barn owl",
-          "Barn swallow",
-          "Bearded reedling",
-          "Black-necked grebe",
-          "Caspian tern",
-          "Common firecrest"
+          "Chova piquigualda",
+          "Aguja colipinta",
+          "Lechuza común",
+          "Golondrina común",
+          "Bigotudo",
+          "Zampullín cuellinegro",
+          "Pagaza piquirroja",
+          "Reyezuelo listado"
         ],
         "more": 0,
         "license": "MIT",
@@ -8792,62 +8792,6 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
   "pad": [
     {
       "source": "pad",
-      "switch": "Activa SEGURO antes de cambiar la fuente",
-      "elrs": false,
-      "axes": [
-        "throttle",
-        "yaw",
-        "pitch",
-        "roll"
-      ],
-      "pads": [],
-      "profile": null,
-      "linked": "Desconecta el dron para cambiarlo",
-      "steam": null,
-      "mute": false,
-      "can_wizard": {
-        "label": "Enseñarle mi mando",
-        "can": false,
-        "why": "Conecta un mando"
-      },
-      "check": null,
-      "can_check": {
-        "label": "Comprobar",
-        "can": false,
-        "why": "Sal del simulador o desconecta el dron para comprobarlo"
-      },
-      "wizard": null
-    },
-    {
-      "source": "pad",
-      "switch": "Activa SEGURO y aterriza antes de cambiar la fuente",
-      "elrs": false,
-      "axes": [
-        "throttle",
-        "yaw",
-        "pitch",
-        "roll"
-      ],
-      "pads": [],
-      "profile": null,
-      "linked": null,
-      "steam": null,
-      "mute": false,
-      "can_wizard": {
-        "label": "Enseñarle mi mando",
-        "can": false,
-        "why": "Conecta un mando"
-      },
-      "check": null,
-      "can_check": {
-        "label": "Comprobar",
-        "can": false,
-        "why": "Sal del simulador o desconecta el dron para comprobarlo"
-      },
-      "wizard": null
-    },
-    {
-      "source": "pad",
       "switch": "ELRS usa el mando de la emisora",
       "elrs": true,
       "axes": [
@@ -8876,7 +8820,35 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     },
     {
       "source": "pad",
-      "switch": "Mantén sticks y teclas en neutro 0 s",
+      "switch": "Pon el seguro antes de cambiar de control",
+      "elrs": false,
+      "axes": [
+        "throttle",
+        "yaw",
+        "pitch",
+        "roll"
+      ],
+      "pads": [],
+      "profile": null,
+      "linked": "Desconecta el dron para cambiarlo",
+      "steam": null,
+      "mute": false,
+      "can_wizard": {
+        "label": "Enseñarle mi mando",
+        "can": false,
+        "why": "Conecta un mando"
+      },
+      "check": null,
+      "can_check": {
+        "label": "Comprobar",
+        "can": false,
+        "why": "Sal del simulador o desconecta el dron para comprobarlo"
+      },
+      "wizard": null
+    },
+    {
+      "source": "pad",
+      "switch": "Pon el seguro y aterriza antes de cambiar de control",
       "elrs": false,
       "axes": [
         "throttle",
@@ -8904,7 +8876,63 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     },
     {
       "source": "pad",
-      "switch": "Mantén sticks y teclas en neutro 0 s",
+      "switch": "Sin datos del dron en tierra no se puede cambiar de control",
+      "elrs": false,
+      "axes": [
+        "throttle",
+        "yaw",
+        "pitch",
+        "roll"
+      ],
+      "pads": [],
+      "profile": null,
+      "linked": "Desconecta el dron para cambiarlo",
+      "steam": null,
+      "mute": false,
+      "can_wizard": {
+        "label": "Enseñarle mi mando",
+        "can": false,
+        "why": "Conecta un mando"
+      },
+      "check": null,
+      "can_check": {
+        "label": "Comprobar",
+        "can": false,
+        "why": "Sal del simulador o desconecta el dron para comprobarlo"
+      },
+      "wizard": null
+    },
+    {
+      "source": "pad",
+      "switch": "Suelta las palancas y las teclas un momento",
+      "elrs": false,
+      "axes": [
+        "throttle",
+        "yaw",
+        "pitch",
+        "roll"
+      ],
+      "pads": [],
+      "profile": null,
+      "linked": null,
+      "steam": null,
+      "mute": false,
+      "can_wizard": {
+        "label": "Enseñarle mi mando",
+        "can": false,
+        "why": "Conecta un mando"
+      },
+      "check": null,
+      "can_check": {
+        "label": "Comprobar",
+        "can": false,
+        "why": "Sal del simulador o desconecta el dron para comprobarlo"
+      },
+      "wizard": null
+    },
+    {
+      "source": "pad",
+      "switch": "Suelta las palancas y las teclas un momento",
       "elrs": false,
       "axes": [
         "throttle",
@@ -8932,7 +8960,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     },
     {
       "source": "pad",
-      "switch": "Mantén sticks y teclas en neutro 0 s",
+      "switch": "Suelta las palancas y las teclas un momento",
       "elrs": false,
       "axes": [
         "throttle",
@@ -8960,34 +8988,6 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "label": "Comprobar",
         "can": false,
         "why": null
-      },
-      "wizard": null
-    },
-    {
-      "source": "pad",
-      "switch": "Sin telemetría de tierra: no se cambia la fuente",
-      "elrs": false,
-      "axes": [
-        "throttle",
-        "yaw",
-        "pitch",
-        "roll"
-      ],
-      "pads": [],
-      "profile": null,
-      "linked": "Desconecta el dron para cambiarlo",
-      "steam": null,
-      "mute": false,
-      "can_wizard": {
-        "label": "Enseñarle mi mando",
-        "can": false,
-        "why": "Conecta un mando"
-      },
-      "check": null,
-      "can_check": {
-        "label": "Comprobar",
-        "can": false,
-        "why": "Sal del simulador o desconecta el dron para comprobarlo"
       },
       "wizard": null
     }
@@ -9037,7 +9037,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "live": false,
       "map": false,
       "title": "No se pudo conectar",
-      "detail": "No se obtuvo IP",
+      "detail": "El dron no da dirección de red · Comprueba que está encendido y con la app de DJI cerrada",
       "fill": false,
       "inset": null,
       "credit": ""
@@ -11307,7 +11307,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "stage": "idle",
         "version": null,
         "detail": null,
-        "blocker": "Salir de la demo",
+        "blocker": "Salir del simulador",
         "installs": false,
         "from_source": false,
         "guide": true
@@ -11819,7 +11819,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "mark": {
         "label": "Marcar avistamiento",
         "can": false,
-        "why": "La demo no guarda avistamientos"
+        "why": "El simulador no guarda avistamientos"
       },
       "examples": true
     },

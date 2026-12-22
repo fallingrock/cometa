@@ -146,7 +146,7 @@ impl CometaApp {
             self.close_pad_wizard();
             if on_page {
                 self.toast(
-                    "Asistente cerrado: el mando cambió o se desconectó",
+                    "Asistente cerrado · El mando ha cambiado o se ha desconectado",
                     Tone::Warn,
                 );
             }
@@ -228,7 +228,7 @@ fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
                 return DONE;
             }
             match app.controller.gamepad.set_map(&p.key, None) {
-                Ok(()) => app.toast("Perfil borrado: vuelve la asignación estándar", Tone::Info),
+                Ok(()) => app.toast("Perfil borrado · Vuelven los botones de serie", Tone::Info),
                 Err(e) => app.toast(fill("No se pudo borrar el perfil: ~", &[&e]), Tone::Danger),
             }
         }

@@ -99,7 +99,7 @@ impl Weather {
             }
             Err(e) => {
                 cometa_core::logbuf::warn("weather", &format!("fetch_failed err=\"{e}\""));
-                self.error = Some(e);
+                self.error = Some("No se pudo consultar el tiempo".into());
             }
         }
     }
@@ -275,7 +275,7 @@ impl Weather {
                         "weather",
                         &format!("fetch_spawn_failed err=\"{e}\""),
                     );
-                    self.error = Some(format!("no se pudo arrancar la consulta: {e}"));
+                    self.error = Some("No se pudo consultar el tiempo".into());
                     self.last_attempt = Some(Instant::now());
                 }
             }
@@ -288,7 +288,7 @@ impl Weather {
         if !flying {
             self.limit_alerted = false;
         } else if fresh_limit && !self.limit_alerted {
-            app.toast(t("Viento en el límite de vuelo (≥ 8 m/s)"), Tone::Warn);
+            app.toast("Viento en el límite de vuelo · 8 m/s o más", Tone::Warn);
             self.limit_alerted = true;
         }
     }
@@ -311,12 +311,12 @@ pub fn neo_profile(app: &CometaApp) -> bool {
 fn state_label(state: WeatherState) -> &'static str {
     match state {
         WeatherState::Off => t("Desactivado"),
-        WeatherState::Loading => t("Consultando…"),
+        WeatherState::Loading => t("Consultando"),
         WeatherState::Fresh => t("Reciente"),
         WeatherState::Stale => t("Antiguo"),
         WeatherState::Expired => t("Caducado"),
         WeatherState::NoData => t("Sin datos"),
-        WeatherState::Demo => t("Demo"),
+        WeatherState::Demo => t("Simulador"),
     }
 }
 

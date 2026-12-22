@@ -28,6 +28,7 @@ pub(crate) const ZONE: Zone = Zone {
     scenes: tests::scenes,
 };
 
+const NO_CANOPY: &str = "No se pudo analizar el arbolado";
 /// The largest picture a page is given: what every graphics card can hold.
 const LENT_PX: u32 = 4096;
 const BASES: [&str; 4] = ["streets", "aerial", "topo", "forest"];
@@ -54,8 +55,11 @@ pub(super) fn tick(app: &mut CometaApp) {
     if studio.forest_job.as_ref().is_some_and(|j| j.is_finished()) {
         match studio.forest_job.take().unwrap().join() {
             Ok(Ok(found)) => studio.forest_result = Some(found),
-            Ok(Err(e)) => app.toast(text(e), Tone::Warn),
-            Err(_) => app.toast(text("Error en análisis forestal"), Tone::Warn),
+            failed => {
+                let why = failed.map_or("panic".into(), |r| r.err().unwrap_or_default());
+                cometa_core::logbuf::warn("atlas", &format!("canopy_failed err=\"{why}\""));
+                app.toast(crate::i18n::readable(&why, NO_CANOPY), Tone::Warn);
+            }
         }
     }
 }
@@ -340,7 +344,7 @@ fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
                 });
             match job {
                 Ok(job) => studio.forest_job = Some(job),
-                Err(_) => app.toast(text("Error en análisis forestal"), Tone::Warn),
+                Err(_) => app.toast(NO_CANOPY, Tone::Warn),
             }
         }
         "forest.clear" => studio.forest_result = None,
@@ -565,7 +569,7 @@ fn profile(studio: &MapStudio) -> Value {
 /// The first step of an upload: Rust seals what the pilot is about to read.
 fn review(app: &mut CometaApp) {
     if upload_state(app) != "ready" {
-        let why = text("Subida solo con el vehículo desarmado, en STANDBY y en tierra.");
+        let why = text("Se sube solo con el dron en tierra y desarmado.");
         app.toast(why, Tone::Warn);
         return;
     }
@@ -583,7 +587,7 @@ fn review(app: &mut CometaApp) {
 fn upload(app: &mut CometaApp, id: u64) {
     if upload_state(app) != "ready" {
         app.map_studio.survey.review = None;
-        let why = text("Subida solo con el vehículo desarmado, en STANDBY y en tierra.");
+        let why = text("Se sube solo con el dron en tierra y desarmado.");
         app.toast(why, Tone::Warn);
         return;
     }

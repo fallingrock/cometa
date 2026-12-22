@@ -381,6 +381,15 @@ impl Drop for CloudPanel {
     }
 }
 
+/// What the pilot reads when the cloud fails. The exact cause goes to the log.
+fn explain(cause: &str) -> String {
+    cometa_core::logbuf::warn(
+        "cloud",
+        &format!("failed err=\"{}\"", crate::i18n::english(cause)),
+    );
+    crate::i18n::readable(cause, "La nube no responde").into()
+}
+
 fn device_name() -> String {
     std::env::var("COMPUTERNAME")
         .or_else(|_| std::env::var("HOSTNAME"))
@@ -509,7 +518,7 @@ impl CloudPanel {
                     gate,
                 })
             }
-            Err(e) => self.error = format!("No se pudo iniciar la vinculación: {e}"),
+            Err(e) => self.error = explain(&e),
         }
     }
 
@@ -558,7 +567,7 @@ impl CloudPanel {
 
     fn sync_failed(&mut self, error: String) {
         lock(&self.status).clear();
-        self.error = error;
+        self.error = explain(&error);
         self.retries = (self.retries + 1).min(6);
         self.retry_at = Some(Instant::now() + Duration::from_secs(5 << self.retries));
     }
@@ -588,14 +597,14 @@ impl CloudPanel {
         let handle = std::thread::Builder::new()
             .name("cometa-cloud-sync".into())
             .spawn(move || {
-                *lock(&status) = "Preparando vuelos…".into();
+                *lock(&status) = "Preparando los vuelos".into();
                 let root = cometa_core::cred::flights_dir();
                 let stamp = flights_stamp(&root, opts);
                 let local = build_sync_files(&root, &opts, &hashes, &cancelled)?;
                 if cancelled.load(Ordering::Relaxed) {
                     return Err("Sincronización cancelada".into());
                 }
-                *lock(&status) = "Consultando la nube…".into();
+                *lock(&status) = "Consultando la nube".into();
                 let mut manifest = cloud::fetch_manifest(&account)?;
                 let outcome = cloud::sync_cancellable(
                     &account,
@@ -619,7 +628,7 @@ impl CloudPanel {
                     options: opts,
                 })
             }
-            Err(e) => self.sync_failed(format!("No se pudo iniciar la sincronización: {e}")),
+            Err(e) => self.sync_failed(e),
         }
     }
 
@@ -678,11 +687,7 @@ impl CloudPanel {
         if let Some(job) = &self.login {
             if job.handle.is_finished() {
                 let job = self.login.take().unwrap();
-                match job
-                    .handle
-                    .join()
-                    .unwrap_or_else(|_| Err("Error interno".into()))
-                {
+                match job.handle.join().unwrap_or_else(|_| Err("panic".into())) {
                     Ok(account) => {
                         self.account = Some(account.clone());
                         self.quota = Quota::default();
@@ -699,20 +704,14 @@ impl CloudPanel {
                             true,
                         ));
                     }
-                    Err(e) => {
-                        self.error = e;
-                    }
+                    Err(e) => self.error = explain(&e),
                 }
             }
         }
         if let Some(job) = &self.sync {
             if job.handle.is_finished() {
                 let job = self.sync.take().unwrap();
-                match job
-                    .handle
-                    .join()
-                    .unwrap_or_else(|_| Err("Error interno".into()))
-                {
+                match job.handle.join().unwrap_or_else(|_| Err("panic".into())) {
                     Ok((outcome, stamp)) => {
                         self.auto_stamp = Some(stamp);
                         self.retries = 0;
@@ -792,7 +791,7 @@ impl CloudPanel {
         });
         self.quota = Quota { used, limit };
         self.last_sync = Some(Instant::now());
-        self.error = "Error interno".into();
+        self.error = "La nube no responde".into();
         self.retry_at = Some(Instant::now() + Duration::from_secs(30));
     }
 }

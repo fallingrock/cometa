@@ -61,7 +61,7 @@ pub(super) fn scenes() -> Vec<CometaApp> {
     let mut armed = plugged(Scenario::armed());
     board(&mut armed).blackbox = BlackboxState::Failed("La flash está vacía (0 B).".into());
     armed.banco.failsafe.step = FailsafeStep::Failed;
-    armed.banco.failsafe.detail = "Sin lectura del gas para confirmar el failsafe.".into();
+    armed.banco.failsafe.detail = "La placa no ha dado el gas y no se puede confirmar.".into();
 
     let mut waiting = plugged(Scenario::usb_only());
     let state = board(&mut waiting);

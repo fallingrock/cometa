@@ -150,7 +150,7 @@ impl FlightReport {
             let c = conf
                 .map(|c| format!(" · conf media {c:.2}"))
                 .unwrap_or_default();
-            md.push_str(&format!("- Avistamientos FAUNA: {n}{c}\n"));
+            md.push_str(&format!("- Avistamientos: {n}{c}\n"));
         }
         md.push_str("\n## Enlace\n\n");
         md.push_str(&format!(

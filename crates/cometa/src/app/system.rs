@@ -30,7 +30,10 @@ fn system(app: &mut CometaApp) -> Value {
         UpdateState::Available(_) => ("current", None, None),
         UpdateState::Installing(v) => ("installing", Some(v.clone()), None),
         UpdateState::Installed(v) => ("installed", Some(v.clone()), None),
-        UpdateState::Failed(e) => ("failed", None, Some(text(e))),
+        UpdateState::Failed(e) => {
+            let words = "Inténtalo más tarde o descárgala de la web.";
+            ("failed", None, Some(text(crate::i18n::readable(e, words))))
+        }
     };
     json!({
         "language": crate::i18n::choice(),

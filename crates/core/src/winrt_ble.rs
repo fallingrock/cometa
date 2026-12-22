@@ -47,7 +47,7 @@ pub async fn scan_neos(
     cancel: &AtomicBool,
 ) -> Result<Vec<(String, u64)>, String> {
     let watcher =
-        BluetoothLEAdvertisementWatcher::new().map_err(|e| format!("BLE: watcher: {}", err(&e)))?;
+        BluetoothLEAdvertisementWatcher::new().map_err(|e| format!("watcher: {}", err(&e)))?;
     // Modo activo: pide scan response (el nombre completo del Neo vive ahí).
     let _ = watcher.SetScanningMode(
         windows::Devices::Bluetooth::Advertisement::BluetoothLEScanningMode::Active,
@@ -101,10 +101,10 @@ pub async fn scan_neos(
             }
             Ok(())
         }))
-        .map_err(|e| format!("BLE: watcher.received: {}", err(&e)))?;
+        .map_err(|e| format!("watcher.received: {}", err(&e)))?;
     watcher
         .Start()
-        .map_err(|e| format!("BLE: watcher.start: {}", err(&e)))?;
+        .map_err(|e| format!("watcher.start: {}", err(&e)))?;
     let timeout = timeout.max(Duration::from_secs(4));
     let start = std::time::Instant::now();
     let mut cancelled = false;
@@ -126,7 +126,7 @@ pub async fn scan_neos(
     let _ = watcher.Stop();
     let _ = watcher.RemoveReceived(token);
     if cancelled {
-        return Err("Emparejamiento BLE cancelado".into());
+        return Err("Emparejamiento cancelado".into());
     }
     let mut out = Vec::new();
     if let Ok(m) = found.lock() {
@@ -181,14 +181,14 @@ impl WinRtLink {
         addr: u64,
     ) -> Result<(Self, std::sync::mpsc::Receiver<Vec<u8>>), String> {
         let device = BluetoothLEDevice::FromBluetoothAddressAsync(addr)
-            .map_err(|e| format!("BLE: apertura: {}", err(&e)))?
+            .map_err(|e| format!("open: {}", err(&e)))?
             .await
-            .map_err(|e| format!("BLE: apertura.await: {}", err(&e)))?;
+            .map_err(|e| format!("open.await: {}", err(&e)))?;
         let session =
             GattSession::FromDeviceIdAsync(&device.BluetoothDeviceId().map_err(|e| err(&e))?)
-                .map_err(|e| format!("BLE: sesión: {}", err(&e)))?
+                .map_err(|e| format!("session: {}", err(&e)))?
                 .await
-                .map_err(|e| format!("BLE: sesión.await: {}", err(&e)))?;
+                .map_err(|e| format!("session.await: {}", err(&e)))?;
         let _ = session.SetMaintainConnection(true);
         let t0 = tokio::time::Instant::now();
         loop {
@@ -198,7 +198,7 @@ impl WinRtLink {
                 break;
             }
             if t0.elapsed() > Duration::from_secs(12) {
-                return Err("BLE: conexión WinRT timeout".into());
+                return Err("WinRT connection timeout".into());
             }
             tokio::time::sleep(Duration::from_millis(150)).await;
         }
@@ -206,18 +206,18 @@ impl WinRtLink {
         let mut notifier = None;
         let services = device
             .GetGattServicesAsync()
-            .map_err(|e| format!("BLE: servicios: {}", err(&e)))?
+            .map_err(|e| format!("services: {}", err(&e)))?
             .await
-            .map_err(|e| format!("BLE: servicios.await: {}", err(&e)))?;
+            .map_err(|e| format!("services.await: {}", err(&e)))?;
         if services.Status().map_err(|e| err(&e))? != GattCommunicationStatus::Success {
             return Err(format!(
-                "BLE: servicios no accesibles ({:?}) — ¿el dron sigue despierto?",
+                "services unreachable ({:?})",
                 services.Status().map_err(|e| err(&e))
             ));
         }
         let svc_list = services
             .Services()
-            .map_err(|e| format!("BLE: servicios.list: {}", err(&e)))?;
+            .map_err(|e| format!("services.list: {}", err(&e)))?;
         let n = svc_list.Size().map_err(|e| err(&e))?;
         for i in 0..n {
             let svc = svc_list.GetAt(i).map_err(|e| err(&e))?;
@@ -240,8 +240,8 @@ impl WinRtLink {
                 }
             }
         }
-        let writer = writer.ok_or_else(|| "BLE: el dron no expone fff5".to_string())?;
-        let notifier = notifier.ok_or_else(|| "BLE: el dron no expone fff4".to_string())?;
+        let writer = writer.ok_or_else(|| "fff5 missing".to_string())?;
+        let notifier = notifier.ok_or_else(|| "fff4 missing".to_string())?;
 
         // Suscripción: ValueChanged → canal sistema (bounded, try_send en el callback COM).
         let (sys_tx, sys_rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(512);
@@ -257,20 +257,20 @@ impl WinRtLink {
                 channel_bytes_from_value(&v, &tx2);
                 Ok(())
             }))
-            .map_err(|e| format!("BLE: subscribe: {}", err(&e)))?;
+            .map_err(|e| format!("subscribe: {}", err(&e)))?;
         let status = notifier
             .WriteClientCharacteristicConfigurationDescriptorAsync(
                 GattClientCharacteristicConfigurationDescriptorValue::Notify,
             )
-            .map_err(|e| format!("BLE: CCCD notify: {}", err(&e)))?
+            .map_err(|e| format!("CCCD notify: {}", err(&e)))?
             .await
-            .map_err(|e| format!("BLE: CCCD.await: {}", err(&e)))?;
+            .map_err(|e| format!("CCCD.await: {}", err(&e)))?;
         if status != GattCommunicationStatus::Success {
-            return Err(format!("BLE: CCCD status {status:?}"));
+            return Err(format!("CCCD status {status:?}"));
         }
         let mtu = session
             .MaxPduSize()
-            .map_err(|e| format!("BLE: MTU: {}", err(&e)))? as usize;
+            .map_err(|e| format!("MTU: {}", err(&e)))? as usize;
         let _ = session.SetMaintainConnection(true);
         std::thread::sleep(Duration::from_millis(300));
         Ok((
@@ -331,30 +331,30 @@ impl BleWriter for WinRtWriter {
         // característica síncronamente y se suelta antes del await.
         let writer = match shared.link.lock() {
             Ok(l) => l.writer.clone(),
-            Err(_) => return Box::pin(std::future::ready(Err("BLE: lock envenenado".into()))),
+            Err(_) => return Box::pin(std::future::ready(Err("poisoned lock".into()))),
         };
         Box::pin(async move {
             // join() es síncrono: el write dura < 20 ms, tolerable, y evita cruzar
             // un await con IBuffer/MutexGuard que no son Send.
             std::thread::spawn(move || {
-                let dw = DataWriter::new().map_err(|e| format!("BLE: writer: {}", err(&e)))?;
+                let dw = DataWriter::new().map_err(|e| format!("writer: {}", err(&e)))?;
                 dw.WriteBytes(&data)
-                    .map_err(|e| format!("BLE: writer.write: {}", err(&e)))?;
+                    .map_err(|e| format!("writer.write: {}", err(&e)))?;
                 let buf = dw
                     .DetachBuffer()
-                    .map_err(|e| format!("BLE: writer.buffer: {}", err(&e)))?;
+                    .map_err(|e| format!("writer.buffer: {}", err(&e)))?;
                 let status = writer
                     .WriteValueWithOptionAsync(&buf, GattWriteOption::WriteWithoutResponse)
-                    .map_err(|e| format!("BLE: write fff5: {}", err(&e)))?
+                    .map_err(|e| format!("fff5 write: {}", err(&e)))?
                     .join()
-                    .map_err(|e| format!("BLE: write fff5.join: {}", err(&e)))?;
+                    .map_err(|e| format!("fff5 write.join: {}", err(&e)))?;
                 if status != GattCommunicationStatus::Success {
-                    return Err(format!("BLE: write fff5 status {status:?}"));
+                    return Err(format!("fff5 write status {status:?}"));
                 }
                 Ok(())
             })
             .join()
-            .unwrap_or_else(|_| Err("BLE: hilo de escritura murió".into()))
+            .unwrap_or_else(|_| Err("writer thread died".into()))
         })
     }
 }
@@ -381,12 +381,12 @@ pub fn pair_and_get_wifi(
     cancel: &AtomicBool,
 ) -> Result<WifiCredentials, String> {
     if cancel.load(Ordering::SeqCst) {
-        return Err("Emparejamiento BLE cancelado".into());
+        return Err("Emparejamiento cancelado".into());
     }
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
-        .map_err(|e| format!("BLE: runtime tokio no disponible: {e}"))?;
+        .map_err(|e| format!("tokio runtime unavailable: {e}"))?;
     let (ident, ident_warning) =
         cred::load_or_create_ble_identity_checked(opts.identity_file.as_deref());
 
@@ -399,7 +399,7 @@ pub fn pair_and_get_wifi(
                 u64::from_str_radix(&hex, 16).into_iter().collect()
             }
             None => {
-                emit(&on_status, "ble_scan", "BLE: buscando DJI Neo...");
+                emit(&on_status, "ble_scan", "Buscando por Bluetooth");
                 let mut list = scan_neos(opts.scan_timeout, cancel).await?;
                 list.sort_by_key(|(name, _)| (!crate::ble::neo_name(name), name.clone()));
                 list.into_iter().map(|(_, a)| a).take(3).collect()
@@ -407,23 +407,20 @@ pub fn pair_and_get_wifi(
         };
         if candidates.is_empty() {
             crate::logbuf::warn("ble", "winrt_scan_empty hint=power_on_or_closer");
-            return Err(
-                "No se encontró ningún DJI Neo por Bluetooth. Enciéndelo y acerca el equipo."
-                    .to_string(),
-            );
+            return Err("No se encuentra ningún Neo · Enciéndelo y acércate".to_string());
         }
         crate::logbuf::info(
             "ble",
             &format!("winrt_candidates count={}", candidates.len()),
         );
 
-        let mut out: Result<WifiCredentials, String> = Err("BLE: sin intento de conexión".into());
+        let mut out: Result<WifiCredentials, String> = Err("no connection attempt".into());
         let mut link_holder: Option<Arc<Mutex<WinRtLink>>> = None;
         for (idx, addr) in candidates.iter().enumerate() {
             if cancel.load(Ordering::SeqCst) {
-                return Err("Emparejamiento BLE cancelado".into());
+                return Err("Emparejamiento cancelado".into());
             }
-            emit(&on_status, "ble_connect", "BLE: conectando a DJI Neo...");
+            emit(&on_status, "ble_connect", "Conectando por Bluetooth");
             let (link, sys_rx) = match WinRtLink::connect_and_subscribe(*addr).await {
                 Ok(x) => x,
                 Err(e) => {
@@ -445,14 +442,14 @@ pub fn pair_and_get_wifi(
             let result = tokio::select! {
                 r = attempt => r,
                 _ = wait_cancel(cancel) => {
-                    Err(FlowError::from("Emparejamiento BLE cancelado".to_string()))
+                    Err(FlowError::from("Emparejamiento cancelado".to_string()))
                 }
             };
             link_holder = Some(link);
             match result {
                 Ok(creds) => {
                     let saved = cred::save_credentials(&creds, None).is_ok();
-                    emit(&on_status, "ble_done", "BLE: credenciales recibidas.");
+                    emit(&on_status, "ble_done", "Bluetooth listo");
                     crate::ble::emit_save_warnings(&on_status, saved, &ident_warning);
                     out = Ok(creds);
                     break;
@@ -467,7 +464,7 @@ pub fn pair_and_get_wifi(
                         }
                     }
                     if idx + 1 < candidates.len() {
-                        emit(&on_status, "ble_retry", "BLE: probando otro candidato...");
+                        emit(&on_status, "ble_retry", "Probando con otro dron cercano");
                     }
                 }
             }

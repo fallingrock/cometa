@@ -24,6 +24,9 @@ mod stream;
 /// features de otro crate (un `cfg!` ajeno mentía y decía «no hay ffmpeg»
 /// cuando sí lo había).
 pub const AVAILABLE: bool = cfg!(feature = "ffmpeg");
+const NO_FFMPEG: &str = "Esta versión no trae FFmpeg.";
+#[cfg(feature = "ffmpeg")]
+const NOT_OPEN: &str = "No se puede abrir.";
 
 /// Resoluciones que interesa intentar, de mejor a peor. Muchos adaptadores
 /// baratos no dan 1080p60 y sí 1080p30.
@@ -243,7 +246,7 @@ fn reject_format(
     allow_raw_hd: bool,
 ) -> Option<String> {
     if width >= 3840 || height >= 2160 {
-        return Some(format!("{width}x{height} 4K rechazado"));
+        return Some(format!("{width}x{height} is too large"));
     }
     if !allow_raw_hd
         && matches!(pixel_format, "YUYV422" | "UYVY422")
@@ -251,7 +254,7 @@ fn reject_format(
         && height >= 1080
     {
         return Some(format!(
-            "{width}x{height} {pixel_format} sin comprimir rechazado (USB 2.0)"
+            "{width}x{height} raw {pixel_format} does not fit in USB 2.0"
         ));
     }
     None
@@ -331,11 +334,11 @@ impl CaptureSource {
     pub fn start(device: String, worker: Arc<VideoWorker>) -> Result<Self, String> {
         if !AVAILABLE {
             crate::logbuf::warn("capture", "start_rejected reason=no_ffmpeg");
-            return Err("esta build no incluye ffmpeg".into());
+            return Err(NO_FFMPEG.into());
         }
         if device.trim().is_empty() || device.contains('\0') {
             crate::logbuf::warn("capture", "start_rejected reason=invalid_device_name");
-            return Err("nombre de capturadora no válido".into());
+            return Err("Ese nombre no vale.".into());
         }
         crate::logbuf::info("capture", "start_requested");
         let stop = Arc::new(AtomicBool::new(false));
@@ -361,12 +364,15 @@ impl CaptureSource {
             std::thread::Builder::new()
                 .name("cometa-capture".into())
                 .spawn(move || engine::capture_loop(device, output, s, f, e, le, n, ph))
-                .map_err(|err| format!("no se pudo arrancar la captura: {err}"))?,
+                .map_err(|err| {
+                    crate::logbuf::warn("capture", &format!("thread_failed err=\"{err}\""));
+                    NOT_OPEN
+                })?,
         );
         #[cfg(not(feature = "ffmpeg"))]
         {
             let _ = (device, worker, s, f, e, le, n, ph);
-            Err("esta build no incluye ffmpeg".into())
+            Err(NO_FFMPEG.into())
         }
         #[cfg(feature = "ffmpeg")]
         Ok(Self {
@@ -558,7 +564,7 @@ mod engine {
                     let mut last_frame = std::time::Instant::now();
                     while !stop.load(Ordering::Acquire) {
                         if last_frame.elapsed() > Duration::from_secs(4) {
-                            return Err("sin fotogramas de vídeo".into());
+                            return Err("No llega ninguna imagen.".into());
                         }
                         let mut packet = ffmpeg::Packet::empty();
                         // Hora de recepción en el equipo, antes del decoder y de la conversión RGB.
@@ -570,7 +576,10 @@ mod engine {
                                 std::thread::sleep(Duration::from_millis(2));
                                 continue;
                             }
-                            Err(e) => return Err(format!("captura interrumpida · {e}")),
+                            Err(e) => {
+                                crate::logbuf::warn("capture", &format!("read_failed err=\"{e}\""));
+                                return Err("Se ha cortado la señal.".into());
+                            }
                         };
                         if packet.stream() != idx || decoder.send_packet(&packet).is_err() {
                             continue;
@@ -656,8 +665,7 @@ mod engine {
                             Rebind::Wait => {
                                 if !missing {
                                     crate::logbuf::warn("capture", "waiting_for_usb");
-                                    *crate::sync::lock(&last_error) =
-                                        "Esperando que vuelva la capturadora USB…".into();
+                                    *crate::sync::lock(&last_error) = "Vuelve a enchufarla.".into();
                                     missing = true;
                                 }
                                 if !wait(Duration::from_millis(250)) {
@@ -704,12 +712,13 @@ mod engine {
         // Sin registrar los dispositivos, avformat no conoce «dshow» ni «v4l2».
         ffmpeg::device::register_all();
         let Some(device) = video_device_by_name(fmt) else {
-            return Err(format!(
-                "ffmpeg no conoce el formato de entrada «{fmt}» (¿build sin avdevice?)"
-            ));
+            crate::logbuf::warn("capture", &format!("input_format_missing name={fmt}"));
+            return Err(NOT_OPEN.into());
         };
+        // The exact causes go to the log. The pilot reads the last one in plain words.
         let mut last = String::new();
         let mut first = String::new();
+        let mut why = NOT_OPEN;
         // Windows asks for MJPEG first (raw YUYV is too heavy over USB 2.0). dshow
         // then refuses raw-only devices, so a second pass leaves the codec free.
         let passes: &[bool] = if cfg!(windows) {
@@ -732,7 +741,7 @@ mod engine {
             for mode in modes(reductions) {
                 for pixel in formats {
                     if stop.load(Ordering::SeqCst) {
-                        return Err("captura detenida".into());
+                        return Err("stopped".into());
                     }
                     let mut opts = ffmpeg::Dictionary::new();
                     if let Some(id) = uid {
@@ -766,7 +775,8 @@ mod engine {
                         Ok(ictx) => {
                             let Some(stream) = ictx.streams().best(ffmpeg::media::Type::Video)
                             else {
-                                last = format!("{profile}: sin pista de vídeo");
+                                last = format!("{profile}: no video track");
+                                why = "No trae imagen.";
                                 continue;
                             };
                             let index = stream.index();
@@ -785,12 +795,16 @@ mod engine {
                                         reject_format(w, h, pixel_name, !force_mjpeg)
                                     {
                                         last = format!("{profile}: {reason}");
+                                        why = "La imagen es demasiado grande. Baja la salida HDMI a 1080p.";
                                         continue;
                                     }
                                     let negotiated = format!("{profile} → {w}x{h} {pixel:?}");
                                     return Ok((ictx, index, dec, negotiated));
                                 }
-                                Err(e) => last = format!("{profile}: decoder {}", describe(e)),
+                                Err(e) => {
+                                    last = format!("{profile}: decoder {e}");
+                                    why = reason(&e);
+                                }
                             }
                         }
                         Err(ffmpeg::Error::Other { errno })
@@ -805,10 +819,13 @@ mod engine {
                             // Not verified on hardware: only the ignored MS2109 test
                             // can show that a capture card with no signal returns
                             // this timeout inside that budget.
-                            return Err("sin señal: apertura interrumpida".into());
+                            return Err("No llega señal por el HDMI.".into());
                         }
-                        Err(ffmpeg::Error::Exit) => return Err("captura detenida".into()),
-                        Err(e) => last = format!("{profile}: {}", describe(e)),
+                        Err(ffmpeg::Error::Exit) => return Err("stopped".into()),
+                        Err(e) => {
+                            last = format!("{profile}: {e}");
+                            why = reason(&e);
+                        }
                     }
                 }
             }
@@ -816,31 +833,28 @@ mod engine {
                 first = last.clone();
             }
         }
-        if first == last {
-            Err(format!("{fmt} · {last}"))
-        } else {
-            Err(format!("{fmt} · {first} / {last}"))
-        }
+        crate::logbuf::warn(
+            "capture",
+            &format!("open_failed format={fmt} first=\"{first}\" last=\"{last}\""),
+        );
+        Err(why.into())
     }
 
-    /// Texto legible de un fallo de apertura (sin volcado Debug de ffmpeg).
-    fn describe(e: ffmpeg::Error) -> String {
-        use ffmpeg::error::{EACCES, EBUSY, EIO, ENOENT, ETIMEDOUT};
-        match e {
-            ffmpeg::Error::Other { errno } if errno == EIO && cfg!(windows) => {
-                // dshow also answers EIO when another app holds the device.
-                "no se pudo abrir (¿en uso por otra app o bloqueada por la privacidad de la cámara de Windows?)".into()
+    /// Why the card did not open, for the pilot.
+    fn reason(e: &ffmpeg::Error) -> &'static str {
+        use ffmpeg::error::{EACCES, EBUSY, EIO, ENOENT};
+        let ffmpeg::Error::Other { errno } = *e else {
+            return NOT_OPEN;
+        };
+        match errno {
+            // dshow also answers EIO when another app holds the device.
+            EIO if cfg!(windows) => {
+                "Puede que la use otra aplicación o que Windows no deje usar la cámara."
             }
-            ffmpeg::Error::Other { errno } if errno == EIO => "no se pudo abrir".into(),
-            ffmpeg::Error::Other { errno } if errno == EBUSY => {
-                "capturadora en uso por otra aplicación".into()
-            }
-            ffmpeg::Error::Other { errno } if errno == EACCES => {
-                "acceso denegado a la capturadora".into()
-            }
-            ffmpeg::Error::Other { errno } if errno == ENOENT => "capturadora no encontrada".into(),
-            ffmpeg::Error::Other { errno } if errno == ETIMEDOUT => "sin respuesta".into(),
-            other => other.to_string(),
+            EBUSY => "La está usando otra aplicación.",
+            EACCES => "El ordenador no deja usarla. Dale permiso de cámara a Cometa.",
+            ENOENT => "No se encuentra.",
+            _ => NOT_OPEN,
         }
     }
 

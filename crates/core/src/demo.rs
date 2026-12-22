@@ -47,7 +47,7 @@ pub fn demo_snapshot() -> Snapshot {
     Snapshot {
         stage: Stage::Live,
         method: "ble".into(),
-        status_text: "Vídeo HEVC activo".into(),
+        status_text: "Con vídeo".into(),
         serial_hex: "1581f7f8248001234567".into(),
         authority: Some(LinkState::Granted),
         osd,

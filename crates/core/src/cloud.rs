@@ -158,20 +158,22 @@ fn block_on<F: std::future::Future>(future: F) -> Result<F::Output, String> {
     Ok(rt.block_on(future))
 }
 
+const ACCOUNT_FULL: &str = "Tu espacio en la nube está lleno";
+const CLOUD_FULL: &str = "El espacio gratuito de Cometapp está lleno";
+const TOO_LARGE: &str = "El archivo es demasiado grande para la nube";
+
 async fn response_error(response: reqwest::Response) -> String {
     let status = response.status();
     let text = response.text().await.unwrap_or_default();
     if let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) {
         if let Some(code) = value.get("error").and_then(|v| v.as_str()) {
-            let message = match code {
-                "quota_exceeded" => "Cuota de almacenamiento llena",
-                "global_quota_exceeded" => "El almacenamiento gratuito de Cometapp está lleno",
-                "too_large" | "file_too_large" => "Archivo demasiado grande",
-                "unauthorized" => "Sesión caducada: vuelve a vincular la cuenta",
-                "bad_manifest" => "El índice de la nube no es válido",
-                _ => code,
+            return match code {
+                "quota_exceeded" => ACCOUNT_FULL.into(),
+                "global_quota_exceeded" => CLOUD_FULL.into(),
+                "too_large" | "file_too_large" => TOO_LARGE.into(),
+                "unauthorized" => "La sesión ha caducado · Vuelve a vincular la cuenta".into(),
+                _ => format!("{code} (HTTP {})", status.as_u16()),
             };
-            return format!("{message} (HTTP {})", status.as_u16());
         }
     }
     let snippet: String = text.chars().take(120).collect();
@@ -433,8 +435,9 @@ async fn upload_multipart(
                     break;
                 }
                 Ok(r) => {
+                    let refused = r.status().is_client_error();
                     last_error = response_error(r).await;
-                    if last_error.contains("HTTP 4") {
+                    if refused {
                         break;
                     }
                 }
@@ -644,9 +647,9 @@ pub fn sync_cancellable(
                     }
                 }
                 Err(e)
-                    if e.contains("Cuota")
-                        || e.contains("almacenamiento gratuito")
-                        || e.contains("demasiado grande") =>
+                    if [ACCOUNT_FULL, CLOUD_FULL, TOO_LARGE]
+                        .iter()
+                        .any(|full| e.contains(full)) =>
                 {
                     outcome.skipped_files.push(format!("{} ({e})", file.path));
                 }

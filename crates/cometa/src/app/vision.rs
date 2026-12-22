@@ -1,7 +1,7 @@
 //! The vision page: what the camera sees now and how sure it has to be.
 use super::*;
 use crate::bridge::{act, slice, tone, Answer, Args, Zone, DONE};
-use crate::i18n::{t, text};
+use crate::i18n::{named, t, text};
 use crate::models;
 use cometa_core::detect::{DetectMode, DetectorClasses};
 use serde_json::{json, Value};
@@ -34,22 +34,12 @@ const MODES: [(DetectMode, &str, &str); 3] = [
 
 /// What went wrong, in plain words: the engine's own message can carry a path of the disk.
 pub(super) fn plain(why: &str) -> String {
-    if why.starts_with("onnxruntime no carga") {
-        t("No se pudo cargar el motor de visión. Reinstala Cometa.").into()
-    } else if why.contains(['/', '\\']) {
-        t("No se pudo abrir el modelo. Compruébalo en Modelos.").into()
+    let words = if why.starts_with("onnxruntime no carga") {
+        "No se pudo cargar el motor de visión. Reinstala Cometa."
     } else {
-        text(why)
-    }
-}
-
-/// A class of a model as it is read: the catalogue writes some without accents.
-pub(super) fn word(class: &str) -> &str {
-    t(if class == "vehiculo" {
-        "vehículo"
-    } else {
-        class
-    })
+        "No se pudo usar el modelo. Compruébalo en Modelos."
+    };
+    text(crate::i18n::readable(why, words))
 }
 
 /// The models that can look for what the mode asks, and how their engines are.
@@ -123,7 +113,7 @@ fn seen(app: &CometaApp) -> Vec<Value> {
                 _ => Tone::Warn,
             };
             json!({
-                "label": word(&class),
+                "label": named(&class),
                 "count": count,
                 "conf": (conf * 100.).round() as u32,
                 "sure": sure,
@@ -140,7 +130,7 @@ fn hidden(app: &CometaApp) -> Vec<String> {
     let mut out: Vec<String> = classes
         .iter()
         .filter(|class| app.settings.detect && !mode.shows(class))
-        .map(|class| word(class).to_owned())
+        .map(|class| named(class).to_owned())
         .collect();
     out.truncate(6);
     out
@@ -148,15 +138,15 @@ fn hidden(app: &CometaApp) -> Vec<String> {
 
 fn mark(app: &CometaApp) -> Value {
     let why = if app.demo.is_some() {
-        Some(t("La demo no guarda avistamientos"))
+        Some("El simulador no guarda avistamientos")
     } else if app.sightings.is_none() {
-        Some(t("Sin almacén de avistamientos"))
+        Some("No se puede guardar · Falta la carpeta de avistamientos")
     } else if app.camera_frame().is_none() {
-        Some(t("Requiere vídeo real"))
+        Some("Requiere vídeo real")
     } else {
         None
     };
-    act(t("Marcar avistamiento"), why.is_none(), why.map(Into::into))
+    act(t("Marcar avistamiento"), why.is_none(), why.map(text))
 }
 
 fn vision(app: &mut CometaApp) -> Value {
@@ -487,7 +477,6 @@ pub(crate) mod tests {
             assert!(!plain(why).contains("someone"), "{why}");
         }
         assert_eq!(plain("Descarga cancelada"), text("Descarga cancelada"));
-        assert_eq!(word("vehiculo"), t("vehículo"));
     }
 
     #[test]

@@ -60,15 +60,15 @@ use cometa_core::demo_guide::End as LessonEnd;
 
 fn elrs_control_label(s: &Snapshot) -> &'static str {
     if s.crsf_gas.holding_cut {
-        "Cortando…"
+        "Cortando"
     } else if s.stage != Stage::Live {
         "Sin confirmar"
     } else if s.crsf_gas.awaiting_disarm || (s.dry && s.fc_armed() == Some(true)) {
-        "Desarmando…"
+        "Desarmando"
     } else if s.dry && s.fc_armed() == Some(false) {
         "Desarmado"
     } else if !s.dry && s.crsf_gas.confirmed && s.fc_armed() == Some(true) {
-        "ARMADO"
+        "Armado"
     } else {
         "Sin confirmar"
     }
@@ -601,7 +601,7 @@ impl CometaApp {
                 "idle".into()
             },
             banner_text: if opts.args.demo {
-                "DEMO: sesión simulada (sin dron)".into()
+                "Simulador · Sin dron".into()
             } else {
                 "Enciende el dron y pulsa Conectar".into()
             },
@@ -749,8 +749,7 @@ impl CometaApp {
             app.controller
                 .log
                 .info("[demo] session simulated=true drone=off wifi=off ble=off");
-            app.controller
-                .set_banner("demo", "DEMO: sesión simulada (sin dron)");
+            app.controller.set_banner("demo", "Simulador · Sin dron");
         }
         app.init_detection();
         app
@@ -911,14 +910,11 @@ impl CometaApp {
         if stage != self.banner_stage || text != self.banner_text {
             self.banner_stage = stage;
             self.banner_text = text.clone();
-            if !matches!(self.banner_stage.as_str(), "idle" | "demo") && !text.is_empty() {
-                let tone = match self.banner_stage.as_str() {
-                    "error" => Tone::Danger,
-                    "ble_button" | "retry" => Tone::Warn,
-                    "demo" => Tone::Info,
-                    _ => Tone::Neutral,
-                };
-                self.toast(text, tone);
+            // The other steps are already on the cockpit and on Connection.
+            match self.banner_stage.as_str() {
+                "error" => self.toast(text, Tone::Danger),
+                "ble_button" | "retry" => self.toast(text, Tone::Warn),
+                _ => {}
             }
         }
         // Resultado de la conexión.
@@ -941,7 +937,6 @@ impl CometaApp {
                             self.settings.gain,
                             &settings,
                         );
-                        self.toast("ELRS: módulo abierto, esperando tramas", Tone::Info);
                         continue;
                     }
                     if let Some(endpoint) = ok.mavlink.clone() {
@@ -953,7 +948,6 @@ impl CometaApp {
                             self.settings.gain,
                             &settings,
                         );
-                        self.toast("MAVLink: esperando telemetría…", Tone::Info);
                         continue;
                     }
                     self.controller.start_session(
@@ -969,19 +963,13 @@ impl CometaApp {
                         self.ssid = c.ssid;
                         self.psk = c.passphrase;
                     }
-                    self.toast("Sesión abierta: esperando datos del dron…", Tone::Info);
                 }
                 ConnectEvent::Failed(msg) => self.toast(msg, Tone::Danger),
             }
         }
         self.controller.poll_retry();
         self.controller.poll();
-        for msg in self.controller.drain_notices() {
-            let tone = if msg.contains("No se pud") || msg.contains("sin cerrar") {
-                Tone::Warn
-            } else {
-                Tone::Ok
-            };
+        for (tone, msg) in self.controller.drain_notices() {
             self.toast(msg, tone);
         }
         // Auto-conexión pedida por la línea de comandos.
@@ -1127,12 +1115,14 @@ impl CometaApp {
                     }
                     report.apply(&mut self.missions);
                     self.flights.exporting = None;
-                    self.toast("Informe PDF y GeoJSON guardados", Tone::Info);
+                    self.toast("Informe guardado en PDF y GeoJSON", Tone::Info);
                 }
                 Ok(None) => {}
                 Err(e) => {
                     self.flights.exporting = None;
-                    self.toast(format!("Informe · {e}"), Tone::Warn);
+                    cometa_core::logbuf::warn("report", &format!("failed err=\"{e}\""));
+                    let why = crate::i18n::readable(&e, "mira el registro");
+                    self.toast(format!("No se pudo guardar el informe: {why}"), Tone::Warn);
                 }
             }
         }
@@ -1142,12 +1132,20 @@ impl CometaApp {
         if let Some(result) = self.recorder.poll() {
             self.stop_pair();
             match result {
-                Ok((_, 0)) => self.toast("Grabación doble guardada", Tone::Info),
+                Ok((_, 0)) => self.toast("Vídeos guardados · Con y sin instrumentos", Tone::Info),
                 Ok((_, lost)) => self.toast(
-                    format!("Grabación doble · {lost} pares omitidos"),
+                    format!("Vídeos guardados · Faltan {lost} fotogramas"),
                     Tone::Warn,
                 ),
-                Err(e) => self.toast(format!("Grabación · {e}"), Tone::Warn),
+                Err(e) if e == crate::record::RESIZED => self.toast(e, Tone::Warn),
+                Err(e) => {
+                    cometa_core::logbuf::warn("video", &format!("save_failed err=\"{e}\""));
+                    let why = crate::i18n::readable(&e, "mira el registro");
+                    self.toast(
+                        format!("No se pudo guardar la grabación: {why}"),
+                        Tone::Warn,
+                    );
+                }
             }
         }
         let recording = self.snapshot.recording || self.recorder.active();
@@ -1283,7 +1281,7 @@ impl CometaApp {
             };
             if let (Some(true), Some(name)) = (self.pad_seen, &waiting) {
                 self.toast(
-                    format!("Mueve los sticks: aún no se sabe dónde están · {name}"),
+                    format!("Mueve las palancas: aún no se sabe dónde están · {name}"),
                     Tone::Warn,
                 );
             } else if self.pad_seen == Some(true) && !connected {
@@ -1292,13 +1290,17 @@ impl CometaApp {
                 let source = self.settings.input_source;
                 self.toast(
                     if self.is_elrs() {
-                        "¡MANDO DESCONECTADO! ELRS solicita desarmar"
+                        "Mando desconectado · Se ha pedido desarmar"
                     } else if source == InputSource::Keyboard {
-                        "Mando desconectado · sigues en Teclado"
+                        "Mando desconectado · Sigues con el teclado"
                     } else {
-                        "¡MANDO DESCONECTADO! sticks a neutro · fuente Mando (sin cambio automático)"
+                        "Mando desconectado · El dron recibe las palancas centradas"
                     },
-                    if source == InputSource::Keyboard { Tone::Info } else { Tone::Danger },
+                    if source == InputSource::Keyboard {
+                        Tone::Info
+                    } else {
+                        Tone::Danger
+                    },
                 );
                 self.controller.gamepad.rumble_pattern(&[
                     (0.9, 300),
@@ -1355,7 +1357,7 @@ impl CometaApp {
         {
             self.other_moving_warned = true;
             self.toast(
-                "Otro mando se mueve mientras la ranura activa está quieta · MENÚ → MANDO",
+                "Se mueve otro mando, no el elegido · Cámbialo en Ajustes › Mando",
                 Tone::Warn,
             );
         }
@@ -1484,7 +1486,7 @@ impl CometaApp {
                 if !self.pad_hogs.is_empty() && !(self.menu_open && self.menu_tab == Tab::Pad) {
                     self.toast(
                         format!(
-                            "{} abierto: puede quitarle el mando · MENÚ → MANDO",
+                            "{} puede quedarse con el mando · Mira Ajustes › Mando",
                             self.pad_hogs.join(", ")
                         ),
                         Tone::Warn,
@@ -1561,10 +1563,7 @@ impl CometaApp {
                 // Like a disconnected pad: no pilot input means no ARM, never a
                 // hover nobody controls (centre stick = hover gas).
                 self.set_dry(true);
-                self.toast(
-                    "¡MANDO MUDO! ELRS solicita desarmar · MENÚ → MANDO",
-                    Tone::Danger,
-                );
+                self.toast("El mando no responde · Se ha pedido desarmar", Tone::Danger);
                 self.controller.gamepad.rumble_pattern(&[
                     (0.9, 300),
                     (0.0, 150),
@@ -1573,10 +1572,7 @@ impl CometaApp {
                     (0.9, 300),
                 ]);
             } else if !(self.menu_open && self.menu_tab == Tab::Pad) {
-                self.toast(
-                    "MANDO MUDO: Windows no entrega los sticks · MENÚ → MANDO",
-                    Tone::Warn,
-                );
+                self.toast("El mando no responde · Mira Ajustes › Mando", Tone::Warn);
             }
         }
         self.pad_mute = mute;
@@ -1599,7 +1595,7 @@ impl CometaApp {
         if now.duration_since(since) >= Duration::from_secs(1) && ready {
             self.dry_hint_next = Some(now + Duration::from_secs(20));
             self.toast(
-                "SEGURO puesto: los sticks no se envían · toca SEGURO para armar",
+                "Seguro puesto · Las palancas no llegan al dron. Quítalo para volar.",
                 Tone::Info,
             );
         }
@@ -1726,7 +1722,7 @@ impl CometaApp {
         match started {
             Ok(_) => self.leaving = true,
             Err(e) => self.toast(
-                format!("No pude reiniciar: {e}. Ciérrala y ábrela."),
+                format!("No se pudo reiniciar: {e}. Cierra Cometa y vuelve a abrirla."),
                 Tone::Warn,
             ),
         }
@@ -1756,7 +1752,7 @@ impl CometaApp {
     /// activo, despegaba sin preguntar).
     fn preflight_block(&self) -> Option<String> {
         if self.snapshot.stage == Stage::Idle && self.demo.is_none() {
-            return Some("Conecta primero con el dron".into());
+            return Some("Sin enlace · Conecta antes el dron".into());
         }
         if let Some(reason) =
             format::preflight_block_with_options(&self.snapshot, false, &self.settings)
@@ -1777,7 +1773,7 @@ impl CometaApp {
                 crate::weather::neo_profile(self),
                 now,
             )
-            .then(|| "Viento en el límite de vuelo (≥ 8 m/s) · despegue bloqueado".into())
+            .then(|| "Demasiado viento para despegar · 8 m/s o más".into())
     }
 
     /// `true` si lo único que bloquea el despegue es GPS/home.
@@ -1886,7 +1882,7 @@ impl CometaApp {
 
     pub fn connect(&mut self, kind: ConnectKind) {
         if self.demo.is_some() {
-            self.toast("Sal de la demo para conectar", Tone::Warn);
+            self.toast("Sal del simulador para conectar", Tone::Warn);
             return;
         }
         if self.maybe_flying() {
@@ -1904,7 +1900,7 @@ impl CometaApp {
 
     fn start_connect(&mut self, kind: ConnectKind) {
         if self.demo.is_some() {
-            self.toast("Sal de la demo para conectar", Tone::Warn);
+            self.toast("Sal del simulador para conectar", Tone::Warn);
             return;
         }
         if !self.controller.busy() {
@@ -1983,7 +1979,7 @@ impl CometaApp {
         self.controller
             .log
             .info(&format!("[ble] identity_forgotten renamed_old={moved}"));
-        self.toast("Emparejamiento olvidado: reconectando…", Tone::Info);
+        self.toast("Emparejamiento olvidado · Conectando de nuevo", Tone::Info);
         self.start_connect(ConnectKind::Ble);
     }
 
@@ -2048,7 +2044,7 @@ impl CometaApp {
         if dry && !self.dry && (self.flying() || self.maybe_flying()) {
             self.open_confirm(
                 t("¿Poner el seguro en vuelo?"),
-                t("Los sticks quedan en neutro hasta que quites el seguro. Un aterrizaje en curso continúa."),
+                t("El dron recibe las palancas centradas hasta que quites el seguro. Un aterrizaje en curso continúa."),
                 t("Poner el seguro"),
                 true,
                 ConfirmAction::ArmInFlight,
@@ -2117,22 +2113,25 @@ impl CometaApp {
             return;
         }
         if !self.link_up() {
-            self.toast("Sin enlace con el dron: conecta primero", Tone::Warn);
+            self.toast("Sin enlace · Conecta antes el dron", Tone::Warn);
             return;
         }
         if self.snapshot.awaiting_neutral {
-            self.toast("CENTRA STICKS Y SUELTA BOTONES durante 0,25 s", Tone::Warn);
+            self.toast(
+                "Centra las palancas y suelta los botones un momento",
+                Tone::Warn,
+            );
             return;
         }
         if self.dry || self.snapshot.dry {
             self.toast(
-                "SEGURO activo: tócalo para armar y vuelve a pulsar DESPEGAR",
+                "Seguro puesto · Quítalo y vuelve a pulsar Despegar",
                 Tone::Warn,
             );
             return;
         }
         if self.snapshot.stage == Stage::Idle && self.demo.is_none() {
-            self.toast("Conecta primero con el dron", Tone::Warn);
+            self.toast("Sin enlace · Conecta antes el dron", Tone::Warn);
             return;
         }
         let gate = format::takeoff_gate(&self.snapshot, &self.settings);
@@ -2146,10 +2145,7 @@ impl CometaApp {
         }
         if let Some(consent) = approved {
             if gate != format::TakeoffGate::Confirm(consent) {
-                self.toast(
-                    "El prevuelo ha cambiado · Vuelve a pulsar DESPEGAR",
-                    Tone::Warn,
-                );
+                self.toast("Algo ha cambiado · Vuelve a pulsar Despegar", Tone::Warn);
                 return;
             }
             if consent.keyboard && (self.controls.held || self.key_axes != [0.0; 5]) {
@@ -2234,7 +2230,7 @@ impl CometaApp {
                 .snapshot()
                 .map(|s| s.takeoff_refusal)
                 .filter(|t| !t.is_empty())
-                .unwrap_or_else(|| "La sesión ha rechazado DESPEGAR".into());
+                .unwrap_or_else(|| "El dron no ha aceptado despegar".into());
             self.toast(why, Tone::Warn);
         } else {
             self.controller.log.info("[preflight] takeoff_queued");
@@ -2246,9 +2242,9 @@ impl CometaApp {
         if !self.can_land() {
             self.toast(
                 if self.is_elrs() {
-                    "Aterrizar en ELRS exige control armado, enlace Live, gas mínimo y ejes centrados."
+                    "Gas mínimo no disponible · Hacen falta enlace, control activo, el gas abajo y las demás palancas centradas."
                 } else {
-                    "Aterrizar necesita enlace y que el OSD diga motores en marcha."
+                    "No hay nada que aterrizar · Sin enlace o con los motores parados"
                 },
                 Tone::Warn,
             );
@@ -2268,9 +2264,9 @@ impl CometaApp {
         if !self.can_land() {
             self.toast(
                 if self.is_elrs() {
-                    "Aterrizar en ELRS exige control armado, enlace Live, gas mínimo y ejes centrados."
+                    "Gas mínimo no disponible · Hacen falta enlace, control activo, el gas abajo y las demás palancas centradas."
                 } else {
-                    "Aterrizaje forzado necesita enlace y que el OSD diga motores en marcha."
+                    "No hay nada que aterrizar · Sin enlace o con los motores parados"
                 },
                 Tone::Warn,
             );
@@ -2290,23 +2286,26 @@ impl CometaApp {
     fn return_block(&self) -> Option<(&'static str, &'static str)> {
         if self.is_mavlink() && !self.controller.link_capabilities.rth {
             Some((
-                "piloto bloqueado",
-                "El piloto automático real sigue bloqueado.",
+                "No disponible",
+                "Volver a casa no está disponible con este dron",
             ))
         } else if self.dry || self.snapshot.dry {
             Some((
-                "Bloqueado",
-                "SEGURO activo: tócalo para armar y vuelve a pulsar RTH",
+                "Seguro puesto",
+                "Seguro puesto · Quítalo y vuelve a pulsar Volver a casa",
             ))
         } else if !self.link_up() {
-            Some(("Sin enlace", "Sin enlace con el dron: no puedo ordenar RTH"))
+            Some((
+                "Sin enlace",
+                "Sin enlace · No se puede pedir la vuelta a casa",
+            ))
         } else if !self.snapshot.home.is_some_and(|h| h.homepoint_set) {
             let why = if self.settings.allow_no_gps_flight {
-                "RTH no disponible: vuelo sin GPS, no hay home point al que volver"
+                "No puede volver a casa · Este vuelo es sin GPS"
             } else {
-                "RTH no disponible: el dron no tiene home point (necesita GPS)"
+                "No puede volver a casa · Aún no tiene punto de casa"
             };
-            Some(("Sin retorno", why))
+            Some(("Sin punto de casa", why))
         } else {
             None
         }
@@ -2502,12 +2501,15 @@ impl CometaApp {
         let on = !self.snapshot.recording;
         if self.demo.is_some() {
             // No hay archivo detrás: el botón informa y no enciende un REC falso.
-            self.toast("Grabación simulada · Sin archivo", Tone::Info);
+            self.toast(
+                "Grabación simulada · No se guarda ningún archivo",
+                Tone::Info,
+            );
             return;
         }
         if self.recorder.active() {
             self.stop_pair();
-            self.toast("Finalizando grabación doble", Tone::Info);
+            self.toast("Terminando de guardar los vídeos", Tone::Info);
             return;
         }
         if on && (self.capture.is_some() || self.layout.dual || self.is_elrs()) {
@@ -2538,7 +2540,7 @@ impl CometaApp {
                             return;
                         }
                     }
-                    self.toast("Grabando vídeo limpio y HUD", Tone::Info);
+                    self.toast("Grabando dos vídeos · Con y sin instrumentos", Tone::Info);
                     if crate::capture::low_space_warning() {
                         self.toast(crate::capture::low_space_text(), Tone::Warn);
                     }
@@ -2548,12 +2550,10 @@ impl CometaApp {
             return;
         }
         let msg = self.controller.toggle_record(on);
-        let tone = if msg.starts_with("Conecta") || msg.starts_with("No se pudo") {
-            Tone::Warn
-        } else if on {
-            Tone::Danger
-        } else {
-            Tone::Neutral
+        let tone = match (on, self.controller.record_path.is_some()) {
+            (true, false) => Tone::Warn,
+            (true, true) => Tone::Danger,
+            (false, _) => Tone::Neutral,
         };
         self.toast(msg, tone);
     }
@@ -2566,47 +2566,49 @@ impl CometaApp {
 
     pub fn request_keyframe(&mut self) {
         if self.is_elrs() {
-            self.toast("ELRS no transmite vídeo", Tone::Quiet);
+            self.toast(
+                "ELRS no lleva vídeo · Conecta una capturadora HDMI",
+                Tone::Quiet,
+            );
             return;
         }
         if !self.link_up() {
-            self.toast("Sin enlace: no se puede pedir keyframe", Tone::Warn);
+            self.toast(
+                "Sin enlace · No se puede pedir una imagen nueva",
+                Tone::Warn,
+            );
             return;
         }
         if let Some(s) = &self.controller.session {
             s.request_keyframe();
         }
-        self.toast("Keyframe pedido al dron", Tone::Info);
+        self.toast("Se ha pedido al dron una imagen nueva", Tone::Info);
     }
 
     pub fn take_photo(&mut self) {
         // The demo's frames are not the pilot's: nothing lands in the flights folder.
         if self.demo.is_some() {
-            self.toast("La demo no guarda fotos", Tone::Info);
+            self.toast("El simulador no guarda fotos", Tone::Info);
             return;
         }
         let frame = self.camera_frame().cloned();
-        let msg = self.controller.take_photo(frame, self.capture.is_some());
-        let tone = if msg.contains("no hay vídeo") {
-            Tone::Warn
-        } else {
-            self.trace.photo();
-            Tone::Ok
-        };
-        self.toast(msg, tone);
+        match self.controller.take_photo(frame, self.capture.is_some()) {
+            Ok(msg) => {
+                self.trace.photo();
+                self.toast(msg, Tone::Ok);
+            }
+            Err(why) => self.toast(why, Tone::Warn),
+        }
     }
 
     fn gimbal_set(&mut self, value: f64) {
         self.gimbal_target = value.clamp(-90.0, 10.0);
         if !self.link_up() {
-            self.toast("Sin enlace: gimbal no enviado", Tone::Warn);
+            self.toast("Sin enlace · La cámara no se ha movido", Tone::Warn);
             return;
         }
         if self.snapshot.osd.is_some() && !self.flying() {
-            self.toast(
-                "En tierra el Neo 1 no mueve el gimbal (motores parados). Despega y repite.",
-                Tone::Warn,
-            );
+            self.toast("El Neo solo mueve la cámara en vuelo", Tone::Warn);
             return;
         }
         if let Some(d) = &mut self.demo {
@@ -2704,22 +2706,30 @@ impl CometaApp {
         let flying = self.flying() || self.snapshot.motors_running() || !self.dry;
         if self.demo.is_some() {
             if flying {
-                return Some("Activa SEGURO y aterriza antes de cambiar la fuente".into());
+                return Some("Pon el seguro y aterriza antes de cambiar de control".into());
             }
         } else {
             if !self.snapshot.dry {
-                return Some("Activa SEGURO antes de cambiar la fuente".into());
+                return Some("Pon el seguro antes de cambiar de control".into());
             }
             if self.snapshot.motors_running()
                 || self.snapshot.osd.as_ref().is_some_and(|o| o.in_air)
             {
-                return Some("Aterriza y para motores antes de cambiar la fuente".into());
+                return Some("Aterriza y para los motores antes de cambiar de control".into());
             }
             if format::in_link(self.snapshot.stage) {
                 match self.snapshot.osd.as_ref() {
                     Some(o) if !o.motors_running() && !o.in_air => {}
-                    Some(_) => return Some("En tierra y desarmado para cambiar la fuente".into()),
-                    None => return Some("Sin telemetría de tierra: no se cambia la fuente".into()),
+                    Some(_) => {
+                        return Some(
+                            "Aterriza y para los motores antes de cambiar de control".into(),
+                        )
+                    }
+                    None => {
+                        return Some(
+                            "Sin datos del dron en tierra no se puede cambiar de control".into(),
+                        )
+                    }
                 }
             }
         }
@@ -2727,7 +2737,7 @@ impl CometaApp {
             .input_neutral_since
             .is_none_or(|t| t.elapsed() < Duration::from_millis(250))
         {
-            return Some("Mantén sticks y teclas en neutro 0,25 s".into());
+            return Some("Suelta las palancas y las teclas un momento".into());
         }
         None
     }
@@ -2756,7 +2766,7 @@ impl CometaApp {
         }
         self.key_axes = [0.; 5];
         self.toast(
-            format!("Fuente de control: {}", crate::i18n::t(source.label_es())),
+            format!("Ahora vuelas con: {}", crate::i18n::t(source.label_es())),
             Tone::Info,
         );
     }
@@ -3114,10 +3124,7 @@ impl CometaApp {
                     // physical keys before the engine validates this attempt.
                     self.write_keyboard();
                     if !self.keys.focused || consent.keyboard && !self.keys.modifiers.is_none() {
-                        self.toast(
-                            "El prevuelo ha cambiado · Vuelve a pulsar DESPEGAR",
-                            Tone::Warn,
-                        );
+                        self.toast("Algo ha cambiado · Vuelve a pulsar Despegar", Tone::Warn);
                         return;
                     }
                     self.check_takeoff(Some(consent));
@@ -3136,9 +3143,9 @@ impl CometaApp {
                     self.menu_open = false;
                     self.toast(
                         if enable {
-                            "Solicitud enviada. Comprueba el estado del enlace."
+                            "Control pedido · Espera la confirmación del dron"
                         } else {
-                            "Desarmado solicitado. Espera la confirmación."
+                            "Desarmado pedido · Espera la confirmación del dron"
                         },
                         Tone::Info,
                     );
@@ -3160,11 +3167,14 @@ impl CometaApp {
                     self.toast("Steam ya está cerrado", Tone::Neutral);
                 } else if cometa_core::gamepad::shutdown_steam() {
                     self.toast(
-                        "Cerrando Steam: el mando vuelve en unos segundos",
+                        "Cerrando Steam · El mando vuelve en unos segundos",
                         Tone::Info,
                     );
                 } else {
-                    self.toast("No pude cerrar Steam: ciérralo desde su icono", Tone::Warn);
+                    self.toast(
+                        "No se pudo cerrar Steam · Ciérralo desde su icono",
+                        Tone::Warn,
+                    );
                 }
             }
         }
@@ -3396,7 +3406,7 @@ impl CometaApp {
                             v.seek(chapter * 10_000);
                         } else {
                             // Vídeo propio: 1/2/3 no apuntan a escenas concretas.
-                            self.toast("Los capítulos son del vídeo de demo", Tone::Info);
+                            self.toast("Tu vídeo no tiene capítulos", Tone::Info);
                         }
                     }
                 }
@@ -3467,7 +3477,7 @@ impl CometaApp {
             }
         } else {
             if self.f_hold.is_some() && !self.f_fired {
-                self.toast("Mantén F 1 s para aterrizar ya", Tone::Warn);
+                self.toast("Mantén F un segundo para aterrizar ya", Tone::Warn);
             }
             self.f_hold = None;
             // Back or the on-screen button still held after firing: firing again each
@@ -3698,7 +3708,7 @@ impl CometaApp {
         if self.demo.is_some() {
             // Simulated numbers must not reach the provider as if they were a flight.
             return cometa_core::llm::build_system_prompt(&cometa_core::llm::SessionContext {
-                telemetry: "DEMO: sesión simulada, sin dron ni telemetría real\n".into(),
+                telemetry: "Simulador: sesión simulada, sin dron ni telemetría real\n".into(),
                 flight_report: None,
                 sightings: Vec::new(),
             });
@@ -3706,7 +3716,7 @@ impl CometaApp {
         let s = &self.snapshot;
         let mut tele = String::new();
         if s.dry {
-            tele.push_str("modo SEGURO (sin control de vuelo)\n");
+            tele.push_str("seguro puesto (sin control de vuelo)\n");
         }
         tele.push_str(&format!("etapa: {:?}\n", s.stage));
         let mut has_position = false;
@@ -3852,11 +3862,12 @@ impl CometaApp {
             match result {
                 SightingResult::Saved(saved) if saved.source == "manual" => {
                     let detail = if saved.lat.is_some() && saved.lon.is_some() {
-                        crate::i18n::t("foto y GPS guardados")
+                        "Con foto y posición"
                     } else {
-                        crate::i18n::t("foto guardada")
+                        "Con foto, sin posición"
                     };
-                    self.toast(format!("#{:03} marcado · {detail}", saved.id), Tone::Info);
+                    let saved = format!("Avistamiento {} guardado · {detail}", saved.id);
+                    self.toast(saved, Tone::Info);
                 }
                 SightingResult::Saved(saved) => {
                     if let Some(encounter) = self.pending_sightings.remove(&saved.id) {
@@ -3930,19 +3941,13 @@ impl CometaApp {
         }
         if new_count > 0 {
             self.alerts.fauna(Instant::now(), &self.settings);
-            let base = if new_count == 1 {
-                crate::i18n::text(format!("VISIÓN: {new_count} avistamiento"))
-            } else {
-                crate::i18n::text(format!("VISIÓN: {new_count} avistamientos"))
+            let mut msg = match new_count {
+                1 => "Avistamiento nuevo".to_owned(),
+                n => format!("{n} avistamientos nuevos"),
             };
-            let msg = if self.sightings.is_none() {
-                format!(
-                    "{base} · {}",
-                    crate::i18n::t("Sin almacén de avistamientos")
-                )
-            } else {
-                base
-            };
+            if self.sightings.is_none() {
+                msg.push_str(" · No se guarda: falta la carpeta de avistamientos");
+            }
             self.toast(msg, Tone::Warn);
             if self.settings.detect_vibration {
                 self.controller
@@ -4101,7 +4106,10 @@ impl CometaApp {
             self.pip.view().map(pip::Source::code).unwrap_or("none"),
             before.map(pip::Source::code).unwrap_or("none")
         ));
-        self.toast("La grabación sigue en la fuente inicial", Tone::Quiet);
+        self.toast(
+            "La grabación sigue con la cámara del principio",
+            Tone::Quiet,
+        );
     }
 
     fn pipeline_counters(&self) -> (u64, u64) {
@@ -4271,7 +4279,7 @@ impl CometaApp {
                 || !matches!(self.banner_stage.as_str(), "idle" | "error")
             {
                 self.toast(
-                    "Desconecta el dron y la capturadora antes de iniciar la demo",
+                    "Desconecta el dron y la capturadora antes de abrir el simulador",
                     Tone::Warn,
                 );
                 return;
@@ -4292,8 +4300,7 @@ impl CometaApp {
             self.controller
                 .log
                 .info("[demo] session simulated=true drone=off wifi=off ble=off");
-            self.controller
-                .set_banner("demo", "DEMO: sesión simulada (sin dron)");
+            self.controller.set_banner("demo", "Simulador · Sin dron");
         }
         (self.banner_stage, self.banner_text) = self.controller.banner();
         self.menu_open = false;
@@ -4445,7 +4452,7 @@ impl CometaApp {
     /// Abre o cierra la capturadora HDMI-USB del VRX externo.
     pub fn toggle_capture(&mut self, device: String, on: bool) {
         if self.demo.is_some() {
-            self.toast("Sal de la demo para conectar", Tone::Warn);
+            self.toast("Sal del simulador para conectar", Tone::Warn);
             return;
         }
         if !on {
@@ -4460,7 +4467,7 @@ impl CometaApp {
             return;
         }
         if device.trim().is_empty() {
-            self.toast("Elige un dispositivo de vídeo primero", Tone::Warn);
+            self.toast("Elige antes una capturadora", Tone::Warn);
             return;
         }
         if let Some(mut c) = self.capture.take() {
@@ -4479,13 +4486,13 @@ impl CometaApp {
                 self.capture = Some(src);
                 self.capture_worker = Some(worker);
                 self.reset_video();
-                self.toast("Abriendo capturadora…", Tone::Info);
+                self.toast("Abriendo la capturadora", Tone::Info);
             }
             Err(e) => {
                 worker.stop();
                 self.resume_network_video();
                 self.toast(
-                    format!("No se pudo abrir la capturadora: {e}"),
+                    format!("No se pudo abrir la capturadora · {e}"),
                     Tone::Danger,
                 );
             }
@@ -4991,7 +4998,10 @@ impl CometaApp {
         self.edit_settings(|s| s.detect = on);
         self.reset_detection_tracking();
         if on {
-            self.toast("Visión experimental. Revisa cada aviso.", Tone::Warn);
+            self.toast(
+                "Visión encendida · Es experimental: revisa cada aviso.",
+                Tone::Warn,
+            );
         } else {
             self.toast("Visión apagada", Tone::Quiet);
         }
@@ -5084,7 +5094,10 @@ impl CometaApp {
                 self.force_btn_hold.get_or_insert_with(Instant::now);
             }
         } else if self.force_btn_hold.take().is_some() && !self.f_fired {
-            self.toast("Mantén ATERRIZAR YA 1 s · no probado en vuelo", Tone::Warn);
+            self.toast(
+                "Mantén Aterrizar ya un segundo · Sin probar en vuelo real",
+                Tone::Warn,
+            );
         }
     }
 
@@ -5140,15 +5153,18 @@ impl CometaApp {
     /// MARCAR: avistamiento manual con el frame actual y las cajas que haya en pantalla.
     pub fn mark_sighting(&mut self) {
         if self.demo.is_some() {
-            self.toast("La demo no guarda avistamientos", Tone::Info);
+            self.toast("El simulador no guarda avistamientos", Tone::Info);
             return;
         }
         let Some(store) = &self.sightings else {
-            self.toast("Sin almacén de avistamientos", Tone::Warn);
+            self.toast(
+                "No se puede guardar · Falta la carpeta de avistamientos",
+                Tone::Warn,
+            );
             return;
         };
         let Some(frame) = self.camera_frame() else {
-            self.toast("Aún no hay vídeo para fotografiar", Tone::Warn);
+            self.toast("Aún no hay ninguna imagen que guardar", Tone::Warn);
             return;
         };
         // A manual photograph can be newer than the async inference. Never
@@ -5171,7 +5187,7 @@ impl CometaApp {
             "manual",
             "Manual",
         );
-        self.toast("Guardando foto…", Tone::Info);
+        self.toast("Guardando la foto", Tone::Info);
     }
 }
 
@@ -5594,7 +5610,7 @@ pub(crate) mod interaction {
             }
             show_camera_frame(&mut app, 33);
             app.mark_sighting();
-            assert_eq!(app.current_toast().unwrap().0, "Guardando foto…");
+            assert_eq!(app.current_toast().unwrap().0, "Guardando la foto");
             store.close();
             app.reset_video();
             app.tick_detection();
@@ -5603,7 +5619,7 @@ pub(crate) mod interaction {
                 assert_eq!(message, "No se pudo guardar el avistamiento");
                 assert!(store.list().is_empty());
             } else {
-                assert!(message.contains("foto y GPS guardados"));
+                assert!(message.contains("Con foto y posición"));
                 assert_eq!(store.list().len(), 1);
             }
         }
@@ -5649,12 +5665,12 @@ pub(crate) mod interaction {
         app.settings.detect = true;
         app.process_sightings(vec![event.clone()]);
         assert_eq!(app.alerts.history().count(), before + 1);
-        assert!(app.current_toast().unwrap().0.contains("Sin almacén"));
+        assert!(app.current_toast().unwrap().0.contains("No se guarda"));
         let dir = tempfile::tempdir().unwrap();
         let store = cometa_core::sightings::SightingStore::new(Some(dir.path()), None).unwrap();
         app.sightings = Some(store.clone());
         app.process_sightings(vec![event.clone()]);
-        assert_eq!(app.current_toast().unwrap().0, "VISIÓN: 1 avistamiento");
+        assert_eq!(app.current_toast().unwrap().0, "Avistamiento nuevo");
         assert!(app.encounter_saved.is_empty());
         assert_eq!(app.pending_sightings.len(), 1);
         store.close();
@@ -5689,7 +5705,7 @@ pub(crate) mod interaction {
         app.fps = 30.0;
         worker.stats.recovering.store(true, Ordering::Release);
         key(&mut app, Key::P);
-        assert!(app.current_toast().unwrap().0.contains("no hay vídeo"));
+        assert!(app.current_toast().unwrap().0.contains("ninguna imagen"));
         app.mark_sighting();
         app.refresh_video_status();
         assert!(app.last_rgb.is_none() && app.shown.is_some());
@@ -5703,7 +5719,7 @@ pub(crate) mod interaction {
         assert!(app.video_live && app.camera_frame().is_none());
         app.toasts.clear();
         key(&mut app, Key::P);
-        assert!(app.current_toast().unwrap().0.contains("no hay vídeo"));
+        assert!(app.current_toast().unwrap().0.contains("ninguna imagen"));
         app.mark_sighting();
         app.refresh_video_status();
         assert!(!app.video_live && app.last_rgb.is_none() && app.shown.is_some());
@@ -5725,7 +5741,7 @@ pub(crate) mod interaction {
         osd.height_m = 90.0;
         app.mark_sighting();
         key(&mut app, Key::P);
-        assert!(app.current_toast().unwrap().0.contains("Guardando foto"));
+        assert!(app.current_toast().unwrap().0.contains("Guardando la foto"));
         store.close();
         let saved = store.list();
         assert_eq!(saved.len(), 1);
@@ -5734,7 +5750,7 @@ pub(crate) mod interaction {
         assert_eq!(saved[0].height_m, Some(4.0));
         let start = Instant::now();
         let notice = loop {
-            if let Some(msg) = app.controller.drain_notices().pop() {
+            if let Some((_, msg)) = app.controller.drain_notices().pop() {
                 break msg;
             }
             assert!(start.elapsed() < Duration::from_secs(5));
@@ -6918,7 +6934,7 @@ pub(crate) mod interaction {
         );
         assert!(app
             .current_toast()
-            .is_some_and(|(text, _)| text.contains("despegue")));
+            .is_some_and(|(text, _)| text.contains("despegar")));
 
         app.controller.link_capabilities.commands = true;
         app.keys.focused = true;
@@ -7177,20 +7193,20 @@ pub(crate) mod interaction {
         s.fc_mode = Some("STAB".into());
         s.crsf_gas.confirmed = true;
         assert_eq!(s.crsf_gas.percent, 0);
-        assert_eq!(elrs_control_label(s), "ARMADO");
+        assert_eq!(elrs_control_label(s), "Armado");
         s.fc_mode = Some("ANGL!".into());
         assert_eq!(elrs_control_label(s), "Sin confirmar");
         assert!(!s.fc_ready_to_arm());
         s.fc_mode = Some("ANGL*".into());
         assert!(s.fc_ready_to_arm());
         s.fc_mode = Some("ANGL".into());
-        assert_eq!(elrs_control_label(s), "ARMADO");
+        assert_eq!(elrs_control_label(s), "Armado");
         s.crsf_gas.holding_cut = true;
-        assert_eq!(elrs_control_label(s), "Cortando…");
+        assert_eq!(elrs_control_label(s), "Cortando");
         s.dry = true;
         s.crsf_gas = Default::default();
         s.crsf_gas.awaiting_disarm = true;
-        assert_eq!(elrs_control_label(s), "Desarmando…");
+        assert_eq!(elrs_control_label(s), "Desarmando");
         s.fc_mode = None;
         s.stage = Stage::Error;
         assert_ne!(elrs_control_label(s), "Desarmado");

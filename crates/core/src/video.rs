@@ -708,7 +708,7 @@ impl VideoWorker {
                         recording.store(false, Ordering::SeqCst);
                         rec_closed.store(true, Ordering::SeqCst);
                         if let Err(e) = result {
-                            *crate::sync::lock(&rec_error) = format!("grabación detenida: {e}");
+                            *crate::sync::lock(&rec_error) = e.to_string();
                         }
                     }
                 };
@@ -744,7 +744,7 @@ impl VideoWorker {
                 threads.rec = Some(handle);
                 *crate::sync::lock(&self.rec_tx) = Some(tx);
             }
-            Err(e) => *crate::sync::lock(&self.rec_error) = format!("no se pudo grabar: {e}"),
+            Err(e) => *crate::sync::lock(&self.rec_error) = e.to_string(),
         }
     }
 
@@ -756,7 +756,16 @@ impl VideoWorker {
         self.rec_pending.store(0, Ordering::SeqCst);
         self.recording.store(false, Ordering::SeqCst);
         self.rec_closed.store(true, Ordering::SeqCst);
-        *crate::sync::lock(&self.rec_error) = "grabación detenida: escritor no disponible".into();
+        *crate::sync::lock(&self.rec_error) = "the recorder thread has ended".into();
+    }
+
+    fn rec_not_opened(&self, path: &std::path::Path, e: &std::io::Error) -> bool {
+        crate::logbuf::error(
+            "video",
+            &format!("record_open_failed path=\"{}\" err=\"{e}\"", path.display()),
+        );
+        *crate::sync::lock(&self.rec_error) = e.to_string();
+        false
     }
 
     /// Cambia el destino de grabación en caliente (botón REC). None = parar.
@@ -768,8 +777,7 @@ impl VideoWorker {
             Some(p) => {
                 if let Some(parent) = p.parent() {
                     if let Err(e) = std::fs::create_dir_all(parent) {
-                        *crate::sync::lock(&self.rec_error) = format!("{}: {e}", p.display());
-                        return false;
+                        return self.rec_not_opened(&p, &e);
                     }
                 }
                 // Reconectar no trunca: HEVC crudo se concatena.
@@ -779,10 +787,7 @@ impl VideoWorker {
                     .open(&p)
                 {
                     Ok(f) => Some(f),
-                    Err(e) => {
-                        *crate::sync::lock(&self.rec_error) = format!("{}: {e}", p.display());
-                        return false;
-                    }
+                    Err(e) => return self.rec_not_opened(&p, &e),
                 }
             }
         };
@@ -791,7 +796,7 @@ impl VideoWorker {
         let sender = crate::sync::lock(&self.rec_tx);
         let Some(tx) = sender.as_ref() else {
             if new.is_some() {
-                *crate::sync::lock(&self.rec_error) = "escritor no disponible".into();
+                *crate::sync::lock(&self.rec_error) = "the recorder is not running".into();
             }
             return false;
         };

@@ -142,7 +142,7 @@ impl Banco {
 pub(crate) fn phase_text(s: &BenchState) -> (String, Tone) {
     match &s.phase {
         Phase::Idle => (t("Sin conectar").into(), Tone::Quiet),
-        Phase::Connecting => (t("Conectando…").into(), Tone::Info),
+        Phase::Connecting => (t("Conectando").into(), Tone::Info),
         Phase::Live => (t("En vivo, solo lectura").into(), Tone::Ok),
         Phase::Waiting => (
             fill(

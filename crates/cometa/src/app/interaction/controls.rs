@@ -218,33 +218,36 @@ fn footer_and_visor_never_display_old_axes_as_a_fresh_send() {
     app.snapshot.last_sticks[0] += 330;
     let now = Instant::now();
     for (last, sent_at, expected) in [
-        (StickSend::WindowFull, Some(now), "Cola de envío llena"),
-        (StickSend::IoError, Some(now), "Error de envío"),
-        (StickSend::Idle, None, "Sin envío"),
+        (
+            StickSend::WindowFull,
+            Some(now),
+            Some("Cola de envío llena"),
+        ),
+        (StickSend::IoError, Some(now), Some("Error de envío")),
         (
             StickSend::Sent,
             Some(now - KEYBOARD_STALE - Duration::from_millis(1)),
-            "Control sin confirmar",
+            Some("Control sin confirmar"),
         ),
-        (StickSend::Sent, Some(now), "Envío local"),
+        (StickSend::Idle, None, None),
+        (StickSend::Sent, Some(now), None),
     ] {
         app.snapshot.control_tx = Some(ControlTx {
             last,
             sent_at,
             ..Default::default()
         });
-        let (axes, _, (label, tone)) =
-            format::sticks_view(Some(&app.snapshot), None, [1.; 5], false);
-        assert_eq!(label, expected);
-        if label == "Envío local" {
-            assert_eq!(axes[2], 0.5);
-            assert!(app.control_warning().is_none());
-        } else {
-            assert_eq!(tone, Tone::Warn);
-            assert_eq!(axes, [0.; 4]);
-            if last != StickSend::Idle {
-                assert_eq!(app.control_warning().unwrap().0, label);
+        let axes = format::sticks_view(&app.snapshot, None, [1.; 5], false);
+        assert_eq!(
+            axes[2],
+            if last == StickSend::Sent && expected.is_none() {
+                0.5
+            } else {
+                0.
             }
+        );
+        if last != StickSend::Idle {
+            assert_eq!(app.control_warning().map(|(why, _)| why), expected);
         }
     }
 }

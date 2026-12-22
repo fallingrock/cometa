@@ -88,8 +88,11 @@ impl Enaire {
                     self.replace(data);
                     self.error.clear();
                 }
-                Ok(Err(e)) => self.error = e,
-                Err(_) => self.error = "No se pudieron descargar las zonas".into(),
+                failed => {
+                    let why = failed.map_or("panic".into(), |r| r.err().unwrap_or_default());
+                    cometa_core::logbuf::warn("enaire", &format!("download_failed err=\"{why}\""));
+                    self.error = "No se pudieron descargar las zonas".into();
+                }
             }
         }
         let job = self.building.take_if(|job| job.is_finished())?;

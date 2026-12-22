@@ -567,7 +567,7 @@ fn practise(app: &mut CometaApp) {
     let why = if demo.video.is_some() || demo.fpv.is_none() {
         Some("Vuelve a la cámara del simulador para practicar.")
     } else if demo.sim.phase() != Phase::Flying {
-        Some("Reinicia la demo en el aire desde Pausa.")
+        Some("Vuelve a empezar en el aire desde Pausa.")
     } else {
         None
     };

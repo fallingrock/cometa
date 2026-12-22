@@ -541,7 +541,7 @@ fn betaflight_refusing_to_arm_is_reported_instead_of_trusting_arm_high() {
     );
     assert!(armed, "{:?}", flying.takeoff_refusal);
     assert!(
-        flying.status_text.ends_with("Betaflight ARMADO · Angle"),
+        flying.status_text.ends_with("Betaflight armado · Angle"),
         "{}",
         flying.status_text
     );

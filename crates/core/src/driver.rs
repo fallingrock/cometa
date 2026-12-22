@@ -177,7 +177,7 @@ pub trait DriverSession: Send {
         _waypoints: &[crate::mission_plan::Waypoint],
         _cruise_speed_ms: f64,
     ) -> Result<std::sync::mpsc::Receiver<Result<usize, String>>, String> {
-        Err("Este dron no soporta subida de misiones".into())
+        Err("Este dron no admite planes de vuelo".into())
     }
 }
 

@@ -6,7 +6,7 @@ use std::sync::{
     OnceLock,
 };
 
-const LANGS: [(&str, &str); 7] = [
+pub(crate) const LANGS: [(&str, &str); 7] = [
     ("es", "Español"),
     ("en", "English"),
     ("fr", "Français"),
@@ -15,26 +15,7 @@ const LANGS: [(&str, &str); 7] = [
     ("ca", "Català"),
     ("zh", "简体中文"),
 ];
-const UI: &str = concat!(
-    include_str!("../assets/i18n/ui.tsv"),
-    include_str!("../assets/i18n/deck.tsv"),
-    include_str!("../assets/i18n/menu.tsv"),
-    include_str!("../assets/i18n/studio.tsv"),
-    include_str!("../assets/i18n/maps.tsv"),
-    include_str!("../assets/i18n/guide.tsv"),
-    include_str!("../assets/i18n/guide_replay.tsv"),
-    include_str!("../assets/i18n/control.tsv"),
-    include_str!("../assets/i18n/web.tsv"),
-    include_str!("../assets/i18n/web-bench.tsv"),
-    include_str!("../assets/i18n/web-maps.tsv"),
-    include_str!("../assets/i18n/web-plan.tsv"),
-    include_str!("../assets/i18n/web-flights.tsv"),
-    include_str!("../assets/i18n/web-vision.tsv"),
-    include_str!("../assets/i18n/web-world.tsv"),
-    include_str!("../assets/i18n/web-pilot.tsv"),
-    include_str!("../assets/i18n/web-links.tsv"),
-    include_str!("../assets/i18n/web-settings.tsv"),
-);
+const UI: &str = include_str!("../assets/i18n/ui.tsv");
 static LANGUAGE: AtomicUsize = AtomicUsize::new(0);
 const SYSTEM: usize = LANGS.len();
 static PREFERENCE: AtomicUsize = AtomicUsize::new(SYSTEM);
@@ -222,6 +203,21 @@ pub fn t(source: &str) -> &str {
         .map_or(source, |row| row[lang])
 }
 
+/// What people call a thing a model finds. The catalogue of models names it in
+/// English ("Golden eagle") or without accents.
+pub(crate) fn named(class: &str) -> &str {
+    static BY_ENGLISH: OnceLock<HashMap<&str, &str>> = OnceLock::new();
+    let names = BY_ENGLISH.get_or_init(|| {
+        let rows = UI.lines().filter_map(|line| line.split_once('\t'));
+        rows.filter_map(|(key, rest)| Some((rest.split_once('\t')?.0, key)))
+            .collect()
+    });
+    t(match class {
+        "vehiculo" => "vehículo",
+        _ => names.get(class).copied().unwrap_or(class),
+    })
+}
+
 /// A wording with its values: each `~` takes the next one. `t()` of the page
 /// does the same (`ui/src/lib/t.ts`).
 pub(crate) fn fill(source: &str, values: &[&dyn std::fmt::Display]) -> String {
@@ -260,6 +256,9 @@ fn substitute(text: &str, parts: &[&str], target: &str, lang: usize) -> Option<S
             .is_some_and(|p| p.ends_with(": ") || p.ends_with(" — "));
         if nested {
             out.push_str(&translate(field, lang));
+        } else if field.contains(" · ") || field.contains('\n') {
+            // "Title · 5 of 12": the value would swallow a part with its own row.
+            return None;
         } else {
             out.push_str(field);
         }
@@ -268,7 +267,26 @@ fn substitute(text: &str, parts: &[&str], target: &str, lang: usize) -> Option<S
     Some(out)
 }
 
+/// "Prefix: No space left on device (os error 28)" with the system's part in our words.
+fn plain_os_error(source: &str) -> Option<String> {
+    use std::io::ErrorKind::*;
+    let (head, code) = source.strip_suffix(')')?.rsplit_once(" (os error ")?;
+    let why = match std::io::Error::from_raw_os_error(code.parse().ok()?).kind() {
+        StorageFull | QuotaExceeded => "el disco está lleno",
+        PermissionDenied | ReadOnlyFilesystem => "no hay permiso para usar esa carpeta",
+        NotFound => "no se encuentra el archivo",
+        AlreadyExists => "ya hay uno con ese nombre",
+        ResourceBusy => "lo está usando otra aplicación",
+        _ => return None,
+    };
+    let start = head.rfind(": ").map_or(0, |at| at + 2);
+    Some(format!("{}{why}", &head[..start]))
+}
+
 fn translate(source: &str, lang: usize) -> std::borrow::Cow<'_, str> {
+    if let Some(plain) = plain_os_error(source) {
+        return translate(&plain, lang).into_owned().into();
+    }
     if lang == 0 || source.is_empty() {
         return source.into();
     }
@@ -337,6 +355,16 @@ pub(crate) fn table(code: &str) -> HashMap<&'static str, &'static str> {
     rows.map(|row| (row[0], row[lang])).collect()
 }
 
+/// What the pilot reads when something fails: `cause`, or `plain` when the
+/// catalogue has no words for it, which means that it is technical.
+pub(crate) fn readable<'a>(cause: &'a str, plain: &'a str) -> &'a str {
+    if english(cause) == cause {
+        plain
+    } else {
+        cause
+    }
+}
+
 /// English wording of a UI key, for technical logs that must stay English.
 pub fn english(source: &str) -> String {
     translate(source, 1).into_owned()
@@ -385,6 +413,35 @@ mod tests {
     }
 
     #[test]
+    fn every_class_of_the_models_has_a_name() {
+        let models = include_str!("../../../models/manifest.json");
+        let manifest: serde_json::Value = serde_json::from_str(models).unwrap();
+        for model in manifest["models"].as_array().unwrap() {
+            for class in model["classes"].as_array().unwrap() {
+                let class = class.as_str().unwrap();
+                // Trees go by their scientific name everywhere.
+                if model["id"] == "tree-photo" {
+                    assert_eq!(named(class), class);
+                } else {
+                    let name = named(class);
+                    assert!(catalog().strings.contains_key(name), "{class}: {name}");
+                }
+            }
+        }
+        for (class, name) in [
+            ("person", "persona"),
+            ("vehicle", "vehículo"),
+            ("vehiculo", "vehículo"),
+            ("animal", "animal"),
+            ("fire", "fuego"),
+            ("smoke", "humo"),
+            ("Golden eagle", "Águila real"),
+        ] {
+            assert_eq!(named(class), name);
+        }
+    }
+
+    #[test]
     fn values_fill_the_gaps_in_order() {
         assert_eq!(fill("Foto ~ de ~", &[&3, &"x"]), "Foto 3 de x");
         assert_eq!(fill("Sin huecos", &[&3]), "Sin huecos");
@@ -392,77 +449,63 @@ mod tests {
     }
 
     #[test]
-    fn english_log_text_and_nested_reasons_translate() {
+    fn notices_translate_piece_by_piece() {
+        let en = |text: &str| translate(text, 1).into_owned();
+        // "Title · detail": each part is a key, and keeps its values.
         assert_eq!(
-            english("CoreWLAN no pudo asociar a la red del dron (concede Ubicación)"),
-            "CoreWLAN could not join the drone network (grant Location)"
+            en("GPS débil: 7 satélites · No puede despegar"),
+            "Weak GPS: 7 satellites · It cannot take off"
         );
-        let rendered = translate(
-            "Wi-Fi del dron sin validar: No se pudo leer el BSSID asociado (concede Ubicación o vuelve a emparejar)",
-            1,
-        );
+        // "Prefix: reason": so is the reason, even after a technical prefix.
         assert_eq!(
-            rendered,
-            "Drone Wi-Fi not validated: Could not read the associated BSSID (grant Location or pair again)"
-        );
-        let rendered = translate(
-            "No se pudo validar la Wi-Fi del dron: CoreWLAN no pudo asociar a la red del dron",
-            1,
+            en("La grabación se ha cortado: el disco está lleno"),
+            "The recording has stopped: the disk is full"
         );
         assert_eq!(
-            rendered,
-            "Could not validate the drone Wi-Fi: CoreWLAN could not join the drone network"
+            en("dshow · 1280x720@30 mjpeg: el disco está lleno"),
+            "dshow · 1280x720@30 mjpeg: the disk is full"
         );
-        // Profile names inside «…» are data, not UI keys: keep them verbatim.
-        assert_eq!(
-            translate("Perfil «Vuelo» guardado", 1),
-            "Profile “Vuelo” saved"
-        );
-        // Capture errors: "<format> · <profile>: <reason>" keeps the technical
-        // profile and translates only the known reason.
-        assert_eq!(
-            translate(
-                "dshow · 1280x720@30 mjpeg: capturadora en uso por otra aplicación",
-                1
-            ),
-            "dshow · 1280x720@30 mjpeg: capture device in use by another application"
-        );
-        assert_eq!(translate("auto: algo sin fila", 1), "auto: algo sin fila");
-        assert_eq!(
-            translate("Activa ahora: Mando", 1),
-            "Active now: Controller"
-        );
-        assert_eq!(
-            translate(
-                "Steam está abierto y puede quedarse el mando (Steam Input). Ciérralo para que XInput llegue a Cometa.",
-                1
-            ),
-            "Steam is open and may keep the controller (Steam Input). Close it so XInput reaches Cometa."
-        );
+        // Names are data.
+        assert_eq!(en("Perfil «Vuelo» guardado"), "Profile “Vuelo” saved");
+        for data in ["auto: algo sin fila", "USB Camera 001"] {
+            assert_eq!(en(data), data);
+        }
+        for (lang, (tag, _)) in LANGS.iter().enumerate().skip(1) {
+            for source in [
+                "No puede despegar · Está aterrizando",
+                "Despegue cancelado · Se ha perdido el enlace",
+                "No se puede guardar · Falta la carpeta de avistamientos",
+                "GPS débil: 7 satélites · Batería al 12 %",
+            ] {
+                let out = translate(source, lang);
+                for (part, spanish) in out.split(" · ").zip(source.split(" · ")) {
+                    assert_ne!(part, spanish, "{tag} {source}");
+                }
+                for value in ["7", "12"] {
+                    assert_eq!(out.contains(value), source.contains(value), "{tag} {out}");
+                }
+            }
+        }
     }
 
     #[test]
-    fn preflight_and_vision_feedback_translate_each_component() {
-        for (lang, (tag, _)) in LANGS.iter().enumerate().skip(1) {
-            for source in [
-                "Despegue bloqueado: aterrizaje en curso",
-                "Despegue cancelado: se ha perdido el enlace",
-                "GPS débil: 7 sats (necesarios 12 estables 10 s)",
-                "sin GPS se despega desde la pantalla",
-                "Despegue bloqueado: batería insuficiente (8% ≤ 12%)",
-                "VISIÓN: 2 avistamientos",
-                "Sin almacén de avistamientos",
-                "No se pudo guardar el avistamiento",
-                "Telemetría del simulador no disponible",
-            ] {
-                assert_ne!(translate(source, lang), source, "{tag} {source}");
-            }
-            let gps = translate("GPS débil: 7 sats (necesarios 12 estables 10 s)", lang);
-            assert!(
-                ["7", "12", "10"].iter().all(|field| gps.contains(field)),
-                "{tag} {gps}"
-            );
-        }
+    fn what_fails_reads_in_plain_words() {
+        let full = std::io::Error::from_raw_os_error(if cfg!(windows) { 112 } else { 28 });
+        let cause = format!("No se pudo guardar el informe: {full}");
+        assert_eq!(
+            translate(&cause, 0),
+            "No se pudo guardar el informe: el disco está lleno"
+        );
+        assert_eq!(
+            english(&cause),
+            "Could not save the report: the disk is full"
+        );
+        assert_eq!(readable(&cause, "mira el registro"), cause);
+        // Without a row it is technical, and stays in the log.
+        assert_eq!(
+            readable("HTTP 502 <html>", "mira el registro"),
+            "mira el registro"
+        );
     }
 
     #[test]
@@ -499,48 +542,10 @@ mod tests {
             assert_eq!(parse_locale("en_GB\n").as_deref(), Some("en_GB"));
             assert_eq!(parse_locale(""), None);
         }
-        for lang in 1..7 {
-            for word in [
-                "ATERRIZAR YA",
-                "Despegar",
-                "Probar demo · F9",
-                "Conexión",
-                "Sin datos",
-                "Ajustes",
-                "Cerrar",
-                "Mantener 1 s",
-                "¿DESARMAR ELRS?",
-                "Descargar zona",
-                "Enlace y telemetría",
-                "Tienda de modelos",
-                "Grabación doble",
-                "Historial de misiones",
-                "Usar este peso",
-                "Buscar actualización",
-                "Posición del piloto",
-                "España completa",
-                "Abrir la Tienda de modelos",
-            ] {
+        for lang in 1..LANGS.len() {
+            for word in ["Despegar", "Aterrizar ya", "Volver a casa", "Conexión"] {
                 assert_ne!(translate(word, lang), word, "{lang} {word}");
             }
-            // Composite strings are rebuilt part by part, with nothing left in Spanish.
-            for (text, spanish) in [
-                (
-                    "Este equipo · Recomendado · recursos suficientes",
-                    "Recomendado",
-                ),
-                ("Dron · última posición hace 3 s", "posición"),
-                (
-                    "Foto guardada · IMG_0001.jpg · resolución de pantalla",
-                    "resolución",
-                ),
-            ] {
-                let out = translate(text, lang);
-                assert!(!out.contains(spanish), "{lang} {out}");
-            }
-            let msg = translate("BATERÍA BAJA 17% — GPS", lang);
-            assert!(msg.contains("17%") && msg.contains("GPS"), "{msg}");
-            assert_eq!(translate("USB Camera 001", lang), "USB Camera 001");
         }
     }
 }

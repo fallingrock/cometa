@@ -609,7 +609,7 @@ impl Plan {
         progress.check()?;
         std::fs::create_dir_all(dir).map_err(error)?;
         if self.available(dir).is_some_and(|n| n < self.space_in(dir)) {
-            return Err("Espacio insuficiente".into());
+            return Err("No cabe en el disco".into());
         }
         progress.total.store(self.bytes, Relaxed);
         let mut scratch = tempfile::tempfile_in(dir).map_err(error)?;

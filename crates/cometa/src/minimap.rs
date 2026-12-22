@@ -504,7 +504,7 @@ pub fn track(app: &mut CometaApp) {
     if let Some(job) = app.tracker.searching.take_if(|j| j.is_finished()) {
         match job.join().ok().flatten() {
             Some(port) => {
-                app.toast(format!("Receptor GNSS en {port}"), Tone::Info);
+                app.toast(fill("Receptor GNSS encontrado en ~", &[&port]), Tone::Info);
                 app.edit_settings(|s| s.pilot_gnss_port = port);
                 app.tracker.restart(&app.settings);
             }

@@ -130,14 +130,14 @@ impl ApmMode {
     /// Nombre en español para la UI.
     pub fn label(self) -> &'static str {
         match self.0 {
-            Self::STABILIZE => "ESTABILIZADO",
-            Self::ALTHOLD => "FIJO EN ALT",
-            Self::GUIDED | Self::GUIDED_NOGPS => "GUIADO",
-            Self::LOITER => "LOITER",
-            Self::RTL | Self::AUTO_RTL => "VOLVIENDO",
-            Self::LAND => "ATERRIZANDO",
-            Self::POSHOLD => "POS FIJO",
-            _ => "OTRO",
+            Self::STABILIZE => "Estabilizado",
+            Self::ALTHOLD => "Altura fija",
+            Self::GUIDED | Self::GUIDED_NOGPS => "Guiado",
+            Self::LOITER => "Posición fija",
+            Self::RTL | Self::AUTO_RTL => "Volviendo a casa",
+            Self::LAND => "Aterrizando",
+            Self::POSHOLD => "Posición fija",
+            _ => "Otro",
         }
     }
 }
@@ -291,7 +291,7 @@ impl TeleState {
             in_air: airborne,
             motor_on: self.armed,
             usonic_on: false,
-            gohome_state: u8::from(matches!(ApmMode(self.custom_mode).label(), "VOLVIENDO")),
+            gohome_state: u8::from(matches!(self.custom_mode, ApmMode::RTL | ApmMode::AUTO_RTL)),
             mvo_used: false,
             batt_req_land: self
                 .sys
@@ -553,7 +553,7 @@ impl MavlinkSession {
     pub fn push(&self, cmd: Command) {
         if crate::sync::lock(&self.shared.snapshot).stage != Stage::Live {
             if let Command::UploadMission(_, _, reply) = cmd {
-                let _ = reply.try_send(Err("Sin enlace MAVLink activo".into()));
+                let _ = reply.try_send(Err("Sin enlace · Conecta antes el dron".into()));
             }
             return;
         }
@@ -595,7 +595,7 @@ impl DriverSession for MavlinkSession {
             let mut snap = crate::sync::lock(&self.shared.snapshot);
             snap.dry = dry;
             snap.stage = Stage::Connecting;
-            snap.status_text = "Esperando HEARTBEAT del vehículo…".into();
+            snap.status_text = "Esperando al vehículo".into();
             snap.error.clear();
         }
         self.shared.log.info(&format!(
@@ -619,7 +619,7 @@ impl DriverSession for MavlinkSession {
                 ));
                 let mut snap = crate::sync::lock(&self.shared.snapshot);
                 snap.stage = Stage::Error;
-                snap.status_text = format!("no se pudo arrancar el enlace MAVLink: {e}");
+                snap.status_text = format!("No se pudo abrir MAVLink: {e}");
             }
         }
     }
@@ -747,23 +747,26 @@ impl DriverSession for MavlinkSession {
     fn request_takeoff(&self) -> bool {
         let snap = self.snapshot();
         let mut refusal = if snap.dry {
-            Some("SEGURO activo: quítalo para despegar".to_string())
+            Some("Seguro puesto · Quítalo para despegar".to_string())
         } else if snap.awaiting_neutral {
-            Some("Despegue bloqueado: mantén los sticks en neutro".to_string())
+            Some(
+                "No puede despegar · Centra las palancas y suelta los botones un momento"
+                    .to_string(),
+            )
         } else if !snap.control_ready() {
-            Some("Despegue bloqueado: sin telemetría MAVLink fresca".to_string())
+            Some("No puede despegar · No llegan datos recientes del dron".to_string())
         } else if let Some(b) = &snap.batt {
             let soc_limit = crate::sync::lock(&self.shared.controls).batt_land_soc;
             if b.soc <= soc_limit {
                 Some(format!(
-                    "Despegue bloqueado: batería insuficiente ({}% ≤ {}%)",
+                    "Batería al {} % · Para despegar hace falta más del {} %",
                     b.soc, soc_limit
                 ))
             } else {
                 None
             }
         } else {
-            Some("Despegue bloqueado: batería desconocida".into())
+            Some("No puede despegar · Aún no se conoce la batería".into())
         };
         if refusal.is_none() {
             let sats = snap.osd.as_ref().map(|osd| osd.sats);
@@ -791,7 +794,7 @@ impl DriverSession for MavlinkSession {
         let snap = self.snapshot();
         let air = snap.osd.as_ref().is_some_and(|o| o.motors_running());
         if snap.stage != Stage::Live || !air {
-            let why = "Aterrizaje bloqueado: el OSD no dice motores en marcha";
+            let why = "No hay nada que aterrizar · Los motores están parados";
             let mut s = crate::sync::lock(&self.shared.snapshot);
             s.status_text = why.into();
             s.takeoff_refusal = why.into();
@@ -822,8 +825,7 @@ impl DriverSession for MavlinkSession {
                 .log
                 .info("[mavlink] mission_upload_blocked reason=gate");
             return Err(
-                "Subida bloqueada: el vehículo tiene que estar desarmado, en STANDBY y en tierra"
-                    .into(),
+                "No se puede subir el plan · El dron tiene que estar en tierra y desarmado".into(),
             );
         }
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
@@ -864,7 +866,7 @@ impl Wire {
         let invalid = || {
             io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "Se requiere udpin o udpout unicast",
+                "La dirección empieza por udpin: o udpout:",
             )
         };
         let (socket, udpout) = if let Some(addr) = endpoint.strip_prefix("udpin:") {
@@ -1222,16 +1224,16 @@ fn approved_command(cmd: &apm::COMMAND_LONG_DATA) -> bool {
 
 fn validate_upload(waypoints: &[crate::mission_plan::Waypoint]) -> Result<u16, String> {
     if waypoints.is_empty() {
-        return Err("La misión no tiene waypoints".into());
+        return Err("El plan no tiene puntos".into());
     }
     if waypoints.len() > crate::mission_plan::MAX_WAYPOINTS {
-        return Err("Demasiados waypoints para MAVLink".into());
+        return Err("El plan tiene demasiados puntos para MAVLink".into());
     }
     if waypoints
         .iter()
         .any(|wp| !(-90.0..=90.0).contains(&wp.lat) || !(-180.0..=180.0).contains(&wp.lon))
     {
-        return Err("La misión contiene un waypoint no válido".into());
+        return Err("El plan tiene un punto no válido".into());
     }
     if waypoints.iter().any(|wp| {
         !crate::mission_plan::ALT_RANGE_M.contains(&wp.alt_m)
@@ -1239,14 +1241,15 @@ fn validate_upload(waypoints: &[crate::mission_plan::Waypoint]) -> Result<u16, S
     }) {
         return Err("Hay un punto fuera de 5 a 120 m de altura o de 0 a 600 s de espera".into());
     }
-    u16::try_from(waypoints.len()).map_err(|_| "Demasiados waypoints para MAVLink".into())
+    u16::try_from(waypoints.len())
+        .map_err(|_| "El plan tiene demasiados puntos para MAVLink".into())
 }
 
 fn validate_speed(speed_ms: f64) -> Result<(), String> {
     if speed_ms.is_finite() && speed_ms > 0.0 && speed_ms <= f64::from(f32::MAX) {
         Ok(())
     } else {
-        Err("La velocidad de crucero de la misión no es válida".into())
+        Err("La velocidad del plan no es válida".into())
     }
 }
 
@@ -1407,15 +1410,15 @@ impl SafetyKind {
 
     fn rejected_text(self) -> &'static str {
         match self {
-            Self::Land => "El autopiloto rechazó el aterrizaje",
-            Self::Disarm => "El autopiloto rechazó el desarmado",
+            Self::Land => "El autopiloto ha rechazado el aterrizaje",
+            Self::Disarm => "El autopiloto ha rechazado el desarmado",
         }
     }
 
     fn unconfirmed_text(self) -> &'static str {
         match self {
-            Self::Land => "Aterrizaje sin confirmar por el autopiloto",
-            Self::Disarm => "Desarmado sin confirmar por el autopiloto",
+            Self::Land => "El autopiloto no ha confirmado el aterrizaje",
+            Self::Disarm => "El autopiloto no ha confirmado el desarmado",
         }
     }
 }
@@ -1502,12 +1505,16 @@ impl Transaction {
                     });
                 let items = mission_items(&waypoints, speed_ms, tele.autopilot, home);
                 let Ok(count) = u16::try_from(items.len()) else {
-                    let _ = reply.try_send(Err("Demasiados waypoints para MAVLink".into()));
+                    let _ =
+                        reply.try_send(Err("El plan tiene demasiados puntos para MAVLink".into()));
                     return None;
                 };
                 if !tele.can_upload(now) {
                     log.info("[mavlink] mission_upload_blocked reason=gate");
-                    let _ = reply.try_send(Err("Subida bloqueada. Revisa la misión y confirma el vehículo desarmado en tierra.".into()));
+                    let _ = reply.try_send(Err(
+                        "No se puede subir el plan · El dron tiene que estar en tierra y desarmado"
+                            .into(),
+                    ));
                     return None;
                 }
                 // Solo misión (tipo 0). La valla no se codifica: ver `FENCE_UPLOAD_IN_1_6`.
@@ -1517,7 +1524,7 @@ impl Transaction {
                     target_component: peer.component,
                 });
                 if let Err(e) = wire.send(peer, &msg) {
-                    let _ = reply.try_send(Err(format!("Error enviando MISSION_COUNT: {e}")));
+                    let _ = reply.try_send(Err(format!("Error al enviar el plan: {e}")));
                     return None;
                 }
                 Some(Self::Upload {
@@ -1590,7 +1597,9 @@ impl Transaction {
     /// Tells the owner of a cancelled transaction that it will not finish.
     fn superseded(self) {
         if let Self::Upload { reply, .. } = self {
-            let _ = reply.try_send(Err("Subida cancelada por una orden de seguridad".into()));
+            let _ = reply.try_send(Err(
+                "Subida cancelada · Una orden de vuelo tiene prioridad".into()
+            ));
         }
     }
 
@@ -1735,13 +1744,16 @@ impl Transaction {
                 deadline,
             } => {
                 let result = if now >= *deadline {
-                    Err("Tiempo agotado subiendo la misión (10 s)".into())
+                    Err("El dron no ha confirmado el plan en 10 s".into())
                 } else if tele.peer != Some(*peer) || !tele.can_upload(now) {
-                    Err("Subida interrumpida. Comprueba el enlace y el estado en tierra.".into())
+                    Err(
+                        "Subida interrumpida · Comprueba el enlace y que el dron sigue en tierra"
+                            .into(),
+                    )
                 } else if let Some(apm::MavMessage::MISSION_ACK(ack)) = msg {
                     if ack.mavtype != apm::MavMissionResult::MAV_MISSION_ACCEPTED {
                         Err(format!(
-                            "Misión rechazada por el autopiloto: {:?}",
+                            "El autopiloto ha rechazado el plan: {:?}",
                             ack.mavtype
                         ))
                     } else if usize::from(*next) != items.len() {
@@ -1892,8 +1904,8 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
         Err(e) => {
             let mut s = crate::sync::lock(&shared.snapshot);
             s.stage = Stage::Error;
-            s.error = format!("mavlink connect: {e}");
-            s.status_text = format!("Error MAVLink: {e}");
+            s.status_text = format!("No se pudo abrir MAVLink: {e}");
+            s.error = s.status_text.clone();
             log.error(&format!(
                 "[mavlink] connect_failed endpoint={} kind={:?}",
                 link_log(&endpoint),
@@ -2100,7 +2112,7 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
             if active.is_some() || !tele.live(now) {
                 if let Command::UploadMission(_, _, reply) = cmd {
                     let _ = reply.try_send(Err(
-                        "Subida cancelada. Revisa la conexión y las operaciones pendientes.".into(),
+                        "Subida cancelada · Comprueba el enlace y vuelve a intentarlo".into(),
                     ));
                 }
                 continue;
@@ -2108,7 +2120,7 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
             if enqueued.elapsed() >= COMMAND_ACK_TIMEOUT {
                 if let Command::UploadMission(_, _, reply) = cmd {
                     let _ = reply.try_send(Err(
-                        "Subida cancelada. Revisa la conexión y las operaciones pendientes.".into(),
+                        "Subida cancelada · Comprueba el enlace y vuelve a intentarlo".into(),
                     ));
                 } else if needs_neutral {
                     log.warn("[mavlink] command_dropped reason=neutral_gate");
@@ -2199,11 +2211,11 @@ fn send_mission_item(
     let mut item = items
         .get(usize::from(seq))
         .cloned()
-        .ok_or_else(|| format!("El autopiloto pidió el elemento fuera de rango #{seq}"))?;
+        .ok_or_else(|| format!("Error al enviar el plan: punto {seq} desconocido"))?;
     item.target_system = peer.system;
     item.target_component = peer.component;
     wire.send(peer, &apm::MavMessage::MISSION_ITEM_INT(item))
-        .map_err(|e| format!("Error enviando MISSION_ITEM_INT #{seq}: {e}"))?;
+        .map_err(|e| format!("Error al enviar el plan: {e}"))?;
     Ok(())
 }
 
@@ -2253,15 +2265,15 @@ fn publish(
     let mode = ApmMode(tele.custom_mode);
     let status = if let Some(peer) = tele.peer.filter(|_| live) {
         format!(
-            "MAVLink sysid {} · modo {} · {}",
+            "MAVLink {} · {} · {}",
             peer.system,
             mode.label(),
-            if tele.armed { "ARMADO" } else { "desarmado" }
+            if tele.armed { "Armado" } else { "Desarmado" }
         )
     } else if tele.peer.is_some() {
-        "ENLACE PERDIDO: HEARTBEAT no llega".to_string()
+        "Enlace perdido · El dron ha dejado de contestar".to_string()
     } else {
-        "Esperando HEARTBEAT del vehículo…".into()
+        "Esperando al vehículo".into()
     };
     let (dry, input_source) = {
         let c = crate::sync::lock(&shared.controls);
@@ -2322,7 +2334,7 @@ mod tests {
     #[test]
     fn takeoff_gps_message_matches_the_applied_threshold() {
         let why = betaflight::gps_refusal(Some(5), 12).unwrap();
-        assert_eq!(why, "GPS débil: 5 sats (necesarios 6)");
+        assert_eq!(why, "GPS débil: 5 satélites · Hacen falta 6");
     }
 
     fn test_log(tag: &str) -> Arc<LogSink> {
@@ -3534,13 +3546,13 @@ mod tests {
     /// Modos ArduPilot → etiquetas españolas (VFR HUD chip del HUD).
     #[test]
     fn apm_mode_labels() {
-        assert_eq!(ApmMode(0).label(), "ESTABILIZADO");
-        assert_eq!(ApmMode(2).label(), "FIJO EN ALT");
-        assert_eq!(ApmMode(4).label(), "GUIADO");
-        assert_eq!(ApmMode(9).label(), "ATERRIZANDO");
-        assert_eq!(ApmMode(6).label(), "VOLVIENDO");
-        assert_eq!(ApmMode(16).label(), "POS FIJO");
-        assert_eq!(ApmMode(99).label(), "OTRO");
+        assert_eq!(ApmMode(0).label(), "Estabilizado");
+        assert_eq!(ApmMode(2).label(), "Altura fija");
+        assert_eq!(ApmMode(4).label(), "Guiado");
+        assert_eq!(ApmMode(9).label(), "Aterrizando");
+        assert_eq!(ApmMode(6).label(), "Volviendo a casa");
+        assert_eq!(ApmMode(16).label(), "Posición fija");
+        assert_eq!(ApmMode(99).label(), "Otro");
     }
 
     /// Subida de misión MAVLink bloqueada en vuelo (armado) y aceptada en tierra.
@@ -3614,7 +3626,10 @@ mod tests {
         }
         s.request_land();
         assert!(s.pending.lock().unwrap().is_empty());
-        assert!(s.snapshot().takeoff_refusal.contains("OSD"));
+        assert!(s
+            .snapshot()
+            .takeoff_refusal
+            .contains("motores están parados"));
 
         let mut air = ground;
         air.motor_on = true;
@@ -4391,7 +4406,7 @@ mod tests {
         vehicle.observed.deny_with.store(0, Ordering::SeqCst);
         session.request_land();
         assert!(wait_until(3, || {
-            session.snapshot().takeoff_refusal.contains("rechazó")
+            session.snapshot().takeoff_refusal.contains("rechazado")
         }));
         assert_eq!(session.snapshot().fc_ack.map(|a| a.0), Some(2));
         std::thread::sleep(Duration::from_millis(2500));
@@ -4419,7 +4434,7 @@ mod tests {
         assert!(wait_until(9, || session
             .snapshot()
             .takeoff_refusal
-            .contains("sin confirmar")));
+            .contains("no ha confirmado")));
         assert_eq!(
             vehicle.observed.land_sends.load(Ordering::SeqCst),
             u64::from(SAFETY_MAX_SENDS)
@@ -4469,7 +4484,7 @@ mod tests {
         vehicle.observed.deny_with.store(0, Ordering::SeqCst);
         crate::sync::lock(&session.shared.controls).batt_land_soc = 100;
         assert!(wait_until(4, || {
-            session.snapshot().takeoff_refusal.contains("rechazó")
+            session.snapshot().takeoff_refusal.contains("rechazado")
         }));
         let manual = vehicle.observed.manual.load(Ordering::SeqCst);
         assert!(
@@ -4487,7 +4502,7 @@ mod tests {
         vehicle.observed.deny_with.store(0, Ordering::SeqCst);
         session.request_land();
         assert!(wait_until(3, || {
-            session.snapshot().takeoff_refusal.contains("rechazó")
+            session.snapshot().takeoff_refusal.contains("rechazado")
         }));
         vehicle.observed.deny_with.store(-1, Ordering::SeqCst);
         session.request_land();

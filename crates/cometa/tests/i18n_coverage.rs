@@ -1,27 +1,8 @@
 //! Guardia de traducciones: todo texto que ve el piloto existe en los 7 idiomas.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-const UI: &str = concat!(
-    include_str!("../assets/i18n/ui.tsv"),
-    include_str!("../assets/i18n/deck.tsv"),
-    include_str!("../assets/i18n/menu.tsv"),
-    include_str!("../assets/i18n/studio.tsv"),
-    include_str!("../assets/i18n/maps.tsv"),
-    include_str!("../assets/i18n/guide.tsv"),
-    include_str!("../assets/i18n/guide_replay.tsv"),
-    include_str!("../assets/i18n/control.tsv"),
-    include_str!("../assets/i18n/web.tsv"),
-    include_str!("../assets/i18n/web-bench.tsv"),
-    include_str!("../assets/i18n/web-maps.tsv"),
-    include_str!("../assets/i18n/web-plan.tsv"),
-    include_str!("../assets/i18n/web-flights.tsv"),
-    include_str!("../assets/i18n/web-vision.tsv"),
-    include_str!("../assets/i18n/web-world.tsv"),
-    include_str!("../assets/i18n/web-pilot.tsv"),
-    include_str!("../assets/i18n/web-links.tsv"),
-    include_str!("../assets/i18n/web-settings.tsv"),
-);
+const UI: &str = include_str!("../assets/i18n/ui.tsv");
 
 fn rows() -> HashMap<&'static str, Vec<&'static str>> {
     UI.lines()
@@ -33,9 +14,30 @@ fn rows() -> HashMap<&'static str, Vec<&'static str>> {
         .collect()
 }
 
-fn is_cjk(c: char) -> bool {
-    let cp = c as u32;
-    (0x2E80..=0x9FFF).contains(&cp) || (0xF900..=0xFAFF).contains(&cp)
+/// The files of a folder of the repository, with their name.
+fn sources(folder: &str, kinds: &[&str]) -> Vec<(String, String)> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut stack = vec![root.join(folder)];
+    let mut out = Vec::new();
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if kinds
+                .iter()
+                .any(|kind| path.extension() == Some(kind.as_ref()))
+            {
+                let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                out.push((name, std::fs::read_to_string(&path).unwrap()));
+            }
+        }
+    }
+    out
+}
+
+fn without_tests(source: &str) -> &str {
+    source.split("#[cfg(test)]\nmod ").next().unwrap_or(source)
 }
 
 #[test]
@@ -46,143 +48,117 @@ fn every_row_has_the_seven_languages() {
     }
 }
 
+/// A cell left in another language shows in its letters.
 #[test]
-fn demo_ui_strings_exist_in_all_seven_languages_with_aligned_english() {
-    let map = rows();
-    let expected = [
-        ("Volar en simulador", "Fly in simulator"),
-        ("Ver ejemplos de visión", "View vision examples"),
-        ("Continuar", "Continue"),
-        ("Reiniciar", "Restart"),
-        ("En tierra", "On ground"),
-        ("Ejemplos en simulador", "Simulator examples"),
-        ("Salir de la demo", "Exit demo"),
-        ("Salir de la demo · F9", "Exit demo · F9"),
-        ("ATERRIZAR", "LAND"),
-        ("Pausa", "Pause"),
-        ("EN PAUSA", "PAUSED"),
-        ("Seguir", "Resume"),
-        ("Bosque", "Forest"),
-        ("Fauna", "Wildlife"),
-        ("Incendio", "Wildfire"),
-        ("SIMULADOR", "SIMULATOR"),
-        ("Práctica", "Practice"),
-        ("Perfil del simulador", "Simulator profile"),
-        ("Asistido", "Assisted"),
-        (
-            "Meteor75 Pro P1 / HD · Angle",
-            "Meteor75 Pro P1 / HD · Angle",
-        ),
-        ("Meteor75 Pro P1 / HD · Acro", "Meteor75 Pro P1 / HD · Acro"),
-        ("Calidad GPU", "GPU quality"),
-        ("Cámara whoop", "Whoop camera"),
-        ("Inclinación de cámara", "Camera tilt"),
-        ("Campo de visión (FOV)", "Field of view (FOV)"),
-        ("Volver al claro", "Return to clearing"),
+fn russian_and_chinese_use_their_own_letters() {
+    // Keys and names that people of those countries read like this.
+    let names = [
+        "API MSP",
+        "Intro",
+        "Mayús",
+        "Meteor75, Acro",
+        "Meteor75, Angle",
+        "NaN builders",
+        "RTK fijo",
+        "RTK flotante",
     ];
-    for (es, en) in expected {
-        let cols = map
-            .get(es)
-            .unwrap_or_else(|| panic!("falta {es:?} en crates/cometa/assets/i18n/ui.tsv"));
-        assert_eq!(cols[1], en, "EN de {es:?}");
-        for (idx, cell) in cols.iter().enumerate() {
-            assert!(!cell.trim().is_empty(), "columna {idx} vacía para {es:?}");
-        }
-        // Chino debe contener al menos un glifo CJK, no quedarse en español/inglés.
-        assert!(
-            cols[6].chars().any(is_cjk),
-            "traducción zh sin hanzi para {es:?}: {:?}",
-            cols[6]
-        );
-    }
+    let has = |cell: &str, from: char, to: char| cell.chars().any(|c| (from..=to).contains(&c));
+    let odd: Vec<&str> = rows()
+        .values()
+        .filter(|row| {
+            let russian = row[4] == row[0] || has(row[4], 'Ѐ', 'ӿ');
+            let chinese = row[6] == row[0] || has(row[6], '一', '\u{9fff}');
+            !(russian && chinese)
+        })
+        .map(|row| row[0])
+        .filter(|key| !names.contains(key))
+        .collect();
+    assert!(odd.is_empty(), "sin traducir al ruso o al chino: {odd:#?}");
 }
 
-fn matches_template(tpl: &str, s: &str) -> bool {
-    let parts: Vec<&str> = tpl.split('~').collect();
-    if parts.len() < 2 {
-        return tpl == s;
+/// Texts of a source as the catalogue writes them: `~` for each value.
+fn texts_of(source: &str) -> impl Iterator<Item = String> + '_ {
+    let mut lines = source.split("\\\n");
+    let mut whole = lines.next().unwrap_or_default().to_string();
+    for line in lines {
+        whole.push_str(line.trim_start());
     }
-    let Some(mut rest) = s.strip_prefix(parts[0]) else {
-        return false;
-    };
-    let last = *parts.last().unwrap_or(&"");
-    let Some(stripped) = rest.strip_suffix(last) else {
-        return false;
-    };
-    rest = stripped;
-    for mid in &parts[1..parts.len() - 1] {
-        let Some(pos) = rest.find(mid) else {
-            return false;
-        };
-        rest = &rest[pos + mid.len()..];
+    // A quote inside a text is escaped, so any other one starts or ends a text.
+    let whole = whole.replace("\\\"", "\u{1}").replace("\\'", "\u{2}");
+    let pieces: Vec<String> = whole
+        .split(['"', '\'', '`'])
+        .map(|piece| {
+            let text = piece.replace('\u{1}', "\"").replace('\u{2}', "'");
+            text.replace("\\n", "\n")
+        })
+        .collect();
+    pieces.into_iter().flat_map(|text| {
+        let whole = format_template(&text);
+        let lines = whole.split('\n').flat_map(|line| line.split(" · "));
+        let mut out: Vec<String> = lines.map(str::to_string).collect();
+        out.extend([whole.trim_start_matches('~').to_string(), text]);
+        out
+    })
+}
+
+/// A row that no text asks for is a burden in seven languages.
+#[test]
+fn every_row_is_used() {
+    let mut used = HashSet::new();
+    for (folder, kinds) in [
+        ("crates/cometa/src", &["rs"][..]),
+        ("crates/core/src", &["rs"]),
+        ("ui/src", &["ts", "tsx"]),
+        ("models", &["json"]),
+    ] {
+        for (_, source) in sources(folder, kinds) {
+            used.extend(texts_of(without_tests(&source)));
+        }
     }
-    true
+    // The models name what they find in English: that is the second cell.
+    let mut dead: Vec<&str> = rows()
+        .values()
+        .filter(|row| !used.contains(row[0]) && !used.contains(row[1]))
+        .map(|row| row[0])
+        .collect();
+    dead.sort_unstable();
+    assert!(dead.is_empty(), "filas que nadie usa en ui.tsv: {dead:#?}");
 }
 
 #[test]
 fn every_literal_t_call_in_cometa_src_exists_in_ui_tsv() {
     let map = rows();
-    let templates: Vec<&str> = map.keys().copied().filter(|k| k.contains('~')).collect();
-    let src_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut missing = Vec::new();
-    let mut stack = vec![src_dir];
-    while let Some(dir) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                stack.push(path);
-                continue;
-            }
-            if path.extension().and_then(|e| e.to_str()) != Some("rs") {
-                continue;
-            }
-            let Ok(text) = std::fs::read_to_string(&path) else {
+    for (file, text) in sources("crates/cometa/src", &["rs"]) {
+        let prod = without_tests(&text);
+        let bytes = prod.as_bytes();
+        let mut i = 0;
+        while i < bytes.len() {
+            // Busca llamadas literales `t("...")` y `fill("...")`.
+            let open = [&b"t(\""[..], b"fill(\""]
+                .into_iter()
+                .find(|open| bytes[i..].starts_with(open))
+                .filter(|_| {
+                    i == 0 || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_')
+                });
+            let Some(open) = open else {
+                i += 1;
                 continue;
             };
-            let prod = text.split("#[cfg(test)]").next().unwrap_or(&text);
-            let bytes = prod.as_bytes();
-            let mut i = 0;
-            while i < bytes.len() {
-                // Busca llamadas literales `t("...")` y `fill("...")`.
-                let open = [&b"t(\""[..], b"fill(\""]
-                    .into_iter()
-                    .find(|open| bytes[i..].starts_with(open))
-                    .filter(|_| {
-                        i == 0 || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_')
-                    });
-                let Some(open) = open else {
-                    i += 1;
-                    continue;
-                };
-                let start = i + open.len();
-                let mut j = start;
-                while j < bytes.len() && bytes[j] != b'"' {
-                    if bytes[j] == b'\\' {
-                        j += 2;
-                    } else {
-                        j += 1;
-                    }
-                }
-                if j < bytes.len() {
-                    let lit = &prod[start..j];
-                    if !lit.contains('\\')
-                        && !map.contains_key(lit)
-                        && !templates.iter().any(|tpl| matches_template(tpl, lit))
-                    {
-                        let line = prod[..i].bytes().filter(|&b| b == b'\n').count() + 1;
-                        missing.push(format!(
-                            "{}:{line}: {lit:?}",
-                            path.file_name().unwrap_or_default().to_string_lossy()
-                        ));
-                    }
-                    i = j + 1;
-                } else {
-                    break;
-                }
+            let start = i + open.len();
+            let mut j = start;
+            while j < bytes.len() && bytes[j] != b'"' {
+                j += if bytes[j] == b'\\' { 2 } else { 1 };
             }
+            if j >= bytes.len() {
+                break;
+            }
+            let lit = &prod[start..j];
+            if !lit.contains('\\') && !map.contains_key(lit) {
+                let line = prod[..i].bytes().filter(|&b| b == b'\n').count() + 1;
+                missing.push(format!("{file}:{line}: {lit:?}"));
+            }
+            i = j + 1;
         }
     }
     assert!(
@@ -283,62 +259,33 @@ fn format_template(lit: &str) -> String {
     out
 }
 
+/// A notice is "title · detail": each part has its own row, or the whole has one.
 #[test]
-fn toast_literals_and_templates_exist_in_ui_tsv() {
+fn every_notice_exists_in_ui_tsv() {
     let map = rows();
-    let src_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let has_row = |text: &str| {
+        map.contains_key(text)
+            || text
+                .split(" · ")
+                .all(|part| !part.contains(char::is_alphabetic) || map.contains_key(part))
+    };
     let mut missing = Vec::new();
-    let mut stack = vec![src_dir];
-    while let Some(dir) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                stack.push(path);
-                continue;
-            }
-            if path.extension().and_then(|e| e.to_str()) != Some("rs") {
-                continue;
-            }
-            let Ok(text) = std::fs::read_to_string(&path) else {
-                continue;
-            };
-            let prod = text.split("#[cfg(test)]").next().unwrap_or(&text);
-            for (at, _) in prod.match_indices(".toast(") {
-                let span = call_span(prod, at + ".toast(".len());
-                let line = prod[..at].bytes().filter(|&b| b == b'\n').count() + 1;
-                for lit in string_literals(span) {
-                    if lit.is_empty()
-                        || lit.len() <= 2
-                        || lit.contains('\\')
-                        || lit.starts_with('[')
-                        || lit.starts_with(" · ")
-                        || lit.starts_with(", ")
-                        || lit.starts_with(" (")
-                    {
-                        continue;
-                    }
-                    if map.contains_key(lit.as_str()) {
-                        continue;
-                    }
-                    let tpl = format_template(&lit);
-                    if !tpl.contains('~') || !map.contains_key(tpl.as_str()) {
-                        missing.push(format!(
-                            "{}:{line}: {:?} (template {:?})",
-                            path.file_name().unwrap_or_default().to_string_lossy(),
-                            lit,
-                            tpl
-                        ));
-                    }
+    for (file, text) in sources("crates/cometa/src", &["rs"]) {
+        let prod = without_tests(&text);
+        for (at, _) in prod.match_indices(".toast(") {
+            let span = call_span(prod, at + ".toast(".len());
+            let line = prod[..at].bytes().filter(|&b| b == b'\n').count() + 1;
+            for lit in string_literals(span) {
+                let words = lit.chars().filter(|c| c.is_alphabetic()).count();
+                if words > 2 && !lit.contains('\\') && !has_row(&format_template(&lit)) {
+                    missing.push(format!("{file}:{line}: {lit:?}"));
                 }
             }
         }
     }
     assert!(
         missing.is_empty(),
-        "toasts sin fila en ui.tsv:\n{}",
+        "avisos sin fila en ui.tsv:\n{}",
         missing.join("\n")
     );
 }
@@ -431,8 +378,8 @@ fn plural_keys(src: &str) -> Vec<String> {
     keys
 }
 
-fn panel_en_keys(src: &str) -> std::collections::HashSet<String> {
-    let mut keys = std::collections::HashSet::new();
+fn panel_en_keys(src: &str) -> HashSet<String> {
+    let mut keys = HashSet::new();
     let Some(at) = src.find("const EN = {") else {
         return keys;
     };
@@ -499,7 +446,7 @@ fn web_panel_english_catalogue_covers_every_string() {
     let keys = panel_en_keys(&i18n);
     assert!(keys.len() > 400, "EN dictionary too small: {}", keys.len());
 
-    let mut used = std::collections::HashSet::new();
+    let mut used = HashSet::new();
     let mut problems = Vec::new();
     for file in [
         "crates/cometa/assets/web/app.js",

@@ -695,7 +695,7 @@ impl Sim {
         match cmd {
             Command::Takeoff if self.phase == Phase::Landed => {
                 if self.soc <= f64::from(cfg.batt_land_soc) {
-                    return Some(Note::warn("Batería baja: despegue bloqueado"));
+                    return Some(Note::warn("No puede despegar · Batería baja"));
                 }
                 if self.profile == SimProfile::MeteorElrs {
                     self.phase = Phase::Flying;
@@ -722,7 +722,7 @@ impl Sim {
             Command::ForceLand if self.airborne() => self.phase = Phase::ForceLanding,
             Command::GoHome if !self.gps && self.airborne() => {
                 return Some(Note::warn(
-                    "RTH no disponible: el dron no tiene home point (necesita GPS)",
+                    "No puede volver a casa · Aún no tiene punto de casa",
                 ));
             }
             Command::GoHome if matches!(self.phase, Phase::Flying | Phase::Landing) => {
@@ -1003,7 +1003,7 @@ impl Sim {
                 let at_home = self.pos[0].hypot(self.pos[1]) < 0.8;
                 if at_home && self.vel[0].hypot(self.vel[1]) < 0.6 {
                     self.start_landing(Reason::Home);
-                    notes.push(Note::info("En casa: aterrizando"));
+                    notes.push(Note::info("En casa · Aterrizando"));
                 }
             }
             _ => {}
@@ -1091,7 +1091,7 @@ impl Sim {
                     let at_home = self.pos[0].hypot(self.pos[1]) < 0.8;
                     if at_home && self.vel[0].hypot(self.vel[1]) < 0.6 {
                         self.start_landing(Reason::Home);
-                        notes.push(Note::info("En casa: aterrizando"));
+                        notes.push(Note::info("En casa · Aterrizando"));
                     }
                 }
             }
@@ -1150,13 +1150,13 @@ impl Sim {
         }
         if self.soc <= 3.0 && self.phase != Phase::ForceLanding {
             self.phase = Phase::ForceLanding;
-            notes.push(Note::warn("Batería agotada: aterrizaje forzoso"));
+            notes.push(Note::warn("Batería agotada · Aterrizando ya"));
             return;
         }
         let cruising = matches!(self.phase, Phase::Flying | Phase::GoingHome);
         if cruising && self.batt_cancel_soc.is_none() && self.soc <= f64::from(cfg.batt_land_soc) {
             self.start_landing(Reason::Battery);
-            notes.push(Note::warn("Aterrizaje automático por batería"));
+            notes.push(Note::warn("Aterrizando · Batería baja"));
             return;
         }
         if !self.gps {
@@ -1176,7 +1176,7 @@ impl Sim {
             if cfg.geofence_land && far && !self.geo_cancelled {
                 self.geo_cancelled = true;
                 self.start_landing(Reason::Geofence);
-                notes.push(Note::warn("Aterrizaje automático por geocerca"));
+                notes.push(Note::warn("Aterrizando · Fuera de la geocerca"));
             }
         }
     }
@@ -2747,7 +2747,7 @@ mod tests {
                 break;
             }
         }
-        assert!(notes.contains(&Note::warn("Aterrizaje automático por batería")));
+        assert!(notes.contains(&Note::warn("Aterrizando · Batería baja")));
         assert_eq!(sim.phase(), Phase::Landing);
         let mut s = demo_snapshot();
         sim.write(&mut s, &c);
@@ -2758,7 +2758,7 @@ mod tests {
         assert_eq!(sim.phase(), Phase::Flying);
         // No new automatic landing until 4 % more is gone.
         let notes = fly(&mut sim, 20.0, &SimInput::neutral(), &c);
-        assert!(!notes.contains(&Note::warn("Aterrizaje automático por batería")));
+        assert!(!notes.contains(&Note::warn("Aterrizando · Batería baja")));
     }
 
     #[test]
@@ -2900,14 +2900,14 @@ mod tests {
         snap.home = None;
         let mut sim = Sim::new(&snap);
         let note = sim.command(Command::GoHome, &cfg()).expect("a refusal");
-        assert!(note.warn && note.text.starts_with("RTH no disponible"));
+        assert!(note.warn && note.text.starts_with("No puede volver a casa"));
         assert_eq!(sim.phase(), Phase::Flying);
 
         let mut sim = Sim::new(&demo_snapshot());
         let mut c = cfg();
         c.batt_land_soc = 100;
         let notes = fly(&mut sim, 0.1, &sticks(0.0, 0.0, 0.0, 0.1), &c);
-        assert!(notes.contains(&Note::warn("Aterrizaje automático por batería")));
+        assert!(notes.contains(&Note::warn("Aterrizando · Batería baja")));
         sim.command(Command::GoHome, &c);
         let notes = fly(&mut sim, 2.0, &SimInput::neutral(), &c);
         assert_eq!(sim.phase(), Phase::GoingHome, "{notes:?}");
@@ -2921,7 +2921,7 @@ mod tests {
         c.geofence_alt_m = 20.0;
         let notes = fly(&mut sim, 6.0, &sticks(0.0, 0.0, 1.0, 0.0), &c);
         assert!(notes.contains(&Note::warn("Fuera de la geocerca · Vuelve hacia casa")));
-        assert!(notes.contains(&Note::warn("Aterrizaje automático por geocerca")));
+        assert!(notes.contains(&Note::warn("Aterrizando · Fuera de la geocerca")));
         assert_eq!(sim.phase(), Phase::Landing);
     }
 
