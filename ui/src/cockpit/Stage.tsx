@@ -5,6 +5,7 @@ import type { Box, Aim as Reference } from '../bridge/types'
 import { MAIN, playVideo } from '../bridge/video'
 import { FILL, TEXT } from '../kit/layout'
 import { cx } from '../lib/format'
+import { World } from '../world/World'
 
 /** A picture from the core. It keeps its shape: `fill` crops, otherwise it shows whole. */
 export function Video({
@@ -35,6 +36,7 @@ export function Video({
         }}
       >
         <canvas ref={canvas} class="block h-full w-full" />
+        {channel === MAIN && <World onShow={() => setRatio(16 / 9)} />}
         {children}
       </div>
     </div>

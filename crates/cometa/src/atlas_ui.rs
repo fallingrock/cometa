@@ -814,7 +814,4 @@ mod tests {
         assert_eq!(std::fs::read(moved).unwrap(), original);
         std::fs::remove_dir_all(root).unwrap();
     }
-
-
-
 }

@@ -147,6 +147,11 @@ pub fn mission_overview() -> Option<(Vec<u8>, usize, f64)> {
     ))
 }
 
+/// The files behind `load_gpu_mosaics`, finest first, for a renderer that decodes them.
+pub fn gpu_jpegs() -> [&'static [u8]; 3] {
+    [GPU_Z19_CLEAN, LEVELS[1].3, LEVELS[2].3]
+}
+
 /// Decodifica los mosaicos embebidos (más fino primero) para la GPU, sin construir
 /// mipmaps en CPU, junto al color medio del mosaico más ancho (en 0..1).
 /// El nivel L0 (z19) usa la ortofoto limpia (`demo-ortho-z19-clean.jpg`) para evitar

@@ -1,0 +1,1 @@
+import{m as e,u as t}from"./layout.js";var n=`,.°: `,r=`+−`;function i({value:i,class:a}){return t(`span`,{class:e(`num`,a),children:[t(`span`,{class:`sr-only`,children:i}),[...i].map((e,i)=>t(`i`,{"aria-hidden":`true`,class:n.includes(e)?`p`:r.includes(e)?`s`:/\d|—/.test(e)?void 0:`w`,children:e},i))]})}export{i as t};

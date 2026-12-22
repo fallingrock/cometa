@@ -2633,6 +2633,61 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         },
         {
           "label": "Último fotograma",
+          "value": "0 ms",
+          "tone": "idle"
+        },
+        {
+          "label": "Decodificados",
+          "value": "0",
+          "tone": "idle"
+        },
+        {
+          "label": "Errores",
+          "value": "0",
+          "tone": "idle"
+        },
+        {
+          "label": "Descartados",
+          "value": "0",
+          "tone": "idle"
+        },
+        {
+          "label": "Decodificador",
+          "value": "CPU",
+          "tone": "idle"
+        },
+        {
+          "label": "Descartados por antigüedad (>0 ms)",
+          "value": "0",
+          "tone": "idle"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "rows": [
+        {
+          "label": "Enlace",
+          "value": "0 ms",
+          "tone": "idle"
+        },
+        {
+          "label": "OSD",
+          "value": "0 ms",
+          "tone": "idle"
+        },
+        {
+          "label": "Batería",
+          "value": "0 ms",
+          "tone": "idle"
+        },
+        {
+          "label": "Vídeo",
+          "value": "0 fps",
+          "tone": "idle"
+        },
+        {
+          "label": "Último fotograma",
           "value": "0 s",
           "tone": "idle"
         },
@@ -4100,7 +4155,81 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "detail": "",
       "fill": true,
       "inset": null,
+      "credit": ""
+    },
+    {
+      "live": true,
+      "title": "",
+      "detail": "",
+      "fill": true,
+      "inset": null,
       "credit": "PNOA y MDT, IGN/CNIG, CC BY 0 scne.es"
+    }
+  ],
+  "pose": [
+    null,
+    {
+      "at": [
+        0,
+        0,
+        0
+      ],
+      "f": [
+        0,
+        0,
+        0
+      ],
+      "r": [
+        0,
+        0,
+        0
+      ],
+      "u": [
+        0,
+        0,
+        0
+      ],
+      "tan": 0,
+      "drone": [
+        0,
+        0,
+        0
+      ],
+      "walker": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "at": [
+        0,
+        0,
+        0
+      ],
+      "f": [
+        0,
+        0,
+        0
+      ],
+      "r": [
+        0,
+        0,
+        0
+      ],
+      "u": [
+        0,
+        0,
+        0
+      ],
+      "tan": 0,
+      "drone": [
+        0,
+        0,
+        0
+      ],
+      "walker": null
     }
   ],
   "practice": [
@@ -4194,6 +4323,15 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "lesson": null,
       "drill": null,
       "crashed": false
+    }
+  ],
+  "scene": [
+    null,
+    {
+      "version": "0",
+      "quality": 0,
+      "readback": false,
+      "fast": false
     }
   ],
   "settings": [

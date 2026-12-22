@@ -1,35 +1,62 @@
-//! An articulated hiker in the simulator's local east/north/up coordinates.
-//! The camera, terrain, light and clock are shared with the virtual scene.
+//! Where the hiker of the guided lessons stands and walks. The page draws it
+//! inside the scene, so that trees and hills hide it.
 
-use cometa_core::demo_world::World;
+use cometa_core::demo_guide::{Guide, Task};
 
-type Point = [f64; 3];
-
-// One short sight line through the height map and the nearby solid trees.
-// Approximate foliage with the same ellipsoid as the simulator's collision test.
-fn visible(world: &World, camera: Point, chest: Point) -> bool {
-    let v: Point = std::array::from_fn(|i| chest[i] - camera[i]);
-    let len = v[0].hypot(v[1]);
-    let at = |t: f64| -> Point { std::array::from_fn(|i| camera[i] + v[i] * t) };
-    for i in 1..12 {
-        let [e, n, z] = at(i as f64 / 12.);
-        if z <= world.ground_h(e, n) {
-            return false;
-        }
+/// `[east, north, heading (radians clockwise from north), steps taken]`.
+pub(super) fn hiker(guide: &Guide, drone: [f64; 2]) -> Option<[f64; 4]> {
+    if guide.end().is_some() {
+        return None;
     }
-    let [e, n, _] = at(0.5);
-    for tree in world.trees_near(e, n, len * 0.5) {
-        let t =
-            ((tree.e - camera[0]) * v[0] + (tree.n - camera[1]) * v[1]) / (len * len).max(0.001);
-        let [x, y, z] = at(t.clamp(0., 1.));
-        let r = (x - tree.e).hypot(y - tree.n);
-        let (center, height) = tree.crown();
-        let dz = z - tree.base - center;
-        if (r < tree.trunk_r() && dz <= 0.)
-            || (r / tree.crown_r).powi(2) + (dz / height).powi(2) < 1.
-        {
-            return false;
+    let [e, n] = match guide.task() {
+        Task::Follow => guide.target(),
+        Task::Watch => guide.visitor_at(guide.elapsed())?,
+        Task::Search => return None,
+    };
+    let samples = guide.samples();
+    let from = match samples {
+        [.., previous, _] => guide.visitor_at(previous.t).unwrap_or(previous.target),
+        _ => drone,
+    };
+    let heading = (e - from[0]).atan2(n - from[1]);
+    let steps = samples.last().map_or(0., |s| s.t) / 1.12;
+    Some([e, n, heading, steps])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cometa_core::{demo::demo_snapshot, demo_guide::End, demo_sim::Sim, demo_world::World};
+
+    #[test]
+    fn hiker_uses_the_scene_camera_during_follow_and_the_scripted_crossing() {
+        let mut sim = Sim::with_world(&demo_snapshot(), World::bundled());
+        sim.hover_at_home();
+        let drone = |sim: &Sim| [sim.pose().e, sim.pose().n];
+        let mut guide = Guide::new(Task::Follow, &sim);
+        assert_eq!(
+            hiker(&guide, drone(&sim)).map(|h| [h[0], h[1]]),
+            Some(guide.target())
+        );
+        guide.finish(End::Lost);
+        assert_eq!(hiker(&guide, drone(&sim)), None);
+        assert_eq!(hiker(&Guide::new(Task::Search, &sim), drone(&sim)), None);
+        let mut watch = Guide::new(Task::Watch, &sim);
+        let mut seen = 0;
+        for _ in 0..400 {
+            let input = watch.step(&sim, 0.025);
+            sim.step(
+                0.025,
+                &input,
+                &crate::app::DemoState::sim_config(&Default::default()),
+            );
+            watch.after_step(&sim);
+            if let Some([e, n, heading, _]) = hiker(&watch, drone(&sim)) {
+                assert_eq!(watch.visitor_at(watch.elapsed()), Some([e, n]));
+                assert!(heading.is_finite());
+                seen += 1;
+            }
         }
+        assert!(seen > 20, "the crossing was seen {seen} times");
     }
-    true
 }

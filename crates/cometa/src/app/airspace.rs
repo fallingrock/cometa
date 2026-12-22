@@ -87,19 +87,23 @@ fn receiver(app: &CometaApp) -> (String, Tone) {
     }
     let (words, level) = match (feed.snapshot.status, feed.fault()) {
         (_, Some("key")) => ("Falta la clave de la nube", Tone::Warn),
-        (ReceiverStatus::Rejected, Some("stale")) => ("El receptor ha dejado de enviar", Tone::Warn),
-        (ReceiverStatus::Rejected, Some("connect" | "timeout" | "status" | "body" | "oversize")) => {
-            ("El receptor no responde", Tone::Warn)
+        (ReceiverStatus::Rejected, Some("stale")) => {
+            ("El receptor ha dejado de enviar", Tone::Warn)
         }
+        (
+            ReceiverStatus::Rejected,
+            Some("connect" | "timeout" | "status" | "body" | "oversize"),
+        ) => ("El receptor no responde", Tone::Warn),
         (ReceiverStatus::Rejected, _) => ("Esa dirección no se admite", Tone::Warn),
         (ReceiverStatus::Live, Some(_)) => ("El receptor no responde", Tone::Warn),
         (ReceiverStatus::Live, None) => {
             let count = feed.snapshot.contacts.len();
             return (fill("Recibiendo: ~ aviones", &[&count]), Tone::Info);
         }
-        _ if app.settings.traffic_url.trim().is_empty() && !app.settings.traffic_cloud => {
-            ("Sin receptor: escribe su dirección o usa la nube", Tone::Quiet)
-        }
+        _ if app.settings.traffic_url.trim().is_empty() && !app.settings.traffic_cloud => (
+            "Sin receptor: escribe su dirección o usa la nube",
+            Tone::Quiet,
+        ),
         _ => ("Esperando al receptor", Tone::Quiet),
     };
     (text(words), level)
@@ -186,7 +190,10 @@ fn command(app: &mut CometaApp, _ctx: &egui::Context, name: &str, args: &Args) -
         }
         "pilot.find" => {
             if app.update_blocked() {
-                app.toast(text("Desconecta el dron para buscar el receptor"), Tone::Warn);
+                app.toast(
+                    text("Desconecta el dron para buscar el receptor"),
+                    Tone::Warn,
+                );
             } else {
                 let skip = vec![app.settings.betaflight_serial.clone()];
                 app.tracker.find_receiver(skip);
@@ -270,7 +277,12 @@ mod tests {
             assert_eq!(answer["refused"], true, "{url}");
             assert!(app.settings.traffic_url.is_empty());
         }
-        run(&mut app, &ctx, "traffic.url", json!({"url": "http://127.0.0.1:8080/a.json"}));
+        run(
+            &mut app,
+            &ctx,
+            "traffic.url",
+            json!({"url": "http://127.0.0.1:8080/a.json"}),
+        );
         assert_eq!(app.settings.traffic_url, "http://127.0.0.1:8080/a.json");
 
         let secret = "k".repeat(32);
@@ -278,12 +290,17 @@ mod tests {
         let slices = airspace(&mut app).to_string();
         assert!(!slices.contains(&secret));
         assert!(airspace(&mut app)["traffic"]["hasKey"].as_bool().unwrap());
-        assert!(!serde_json::to_string(&app.settings).unwrap().contains(&secret));
+        assert!(!serde_json::to_string(&app.settings)
+            .unwrap()
+            .contains(&secret));
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             let path = cometa_core::cred::config_dir().join(traffic::KEY_FILE);
-            assert_eq!(std::fs::metadata(path).unwrap().permissions().mode() & 0o777, 0o600);
+            assert_eq!(
+                std::fs::metadata(path).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
         }
         run(&mut app, &ctx, "traffic.key", json!({"key": ""}));
         assert!(!airspace(&mut app)["traffic"]["hasKey"].as_bool().unwrap());

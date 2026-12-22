@@ -63,7 +63,6 @@ Fuera de horario	Not active now	Hors horaires	Derzeit nicht aktiv	Сейчас �
 Hay una clave guardada	A key is saved	Une clé est enregistrée	Ein Schlüssel ist gespeichert	Ключ сохранён	Hi ha una clau desada	已保存密钥
 Informativo, no sustituye a mirar	For information only, keep looking out	À titre indicatif, restez attentif au ciel	Nur zur Information, Himmel weiter beobachten	Только для справки, следите за небом	Informatiu, no substitueix mirar	仅供参考，不能代替目视观察
 Instalaciones protegidas	Protected facilities	Installations protégées	Geschützte Anlagen	Охраняемые объекты	Instal·lacions protegides	受保护设施
-JPEG, ocupa menos	JPEG, smaller	JPEG, plus léger	JPEG, kleiner	JPEG, меньше	JPEG, ocupa menys	JPEG，体积小
 La foto aérea distingue cosas de ~ m	The aerial photo shows things ~ m wide	La photo aérienne distingue des objets de ~ m	Das Luftbild zeigt Dinge ab ~ m	На аэрофото видны объекты от ~ м	La foto aèria distingeix coses de ~ m	航拍可分辨 ~ 米的物体
 La previsión es de otro sitio, a ~	The forecast is for another place, ~ away	La prévision concerne un autre lieu, à ~	Die Vorhersage gilt für einen Ort in ~	Прогноз для другого места, в ~	La previsió és d'un altre lloc, a ~	预报针对另一地点，相距 ~
 La que da el sistema, de unos metros a cientos. No la envía Cometa.	The system's own, from metres to hundreds. Cometa does not send it.	Celle du système, de quelques mètres à des centaines. Cometa ne l'envoie pas.	Vom System, wenige bis Hunderte Meter genau. Cometa sendet sie nicht.	Системная, точность от метров до сотен метров. Cometa её не отправляет.	La que dona el sistema, d'uns metres a centenars. Cometa no l'envia.	系统定位，精度数米到数百米。Cometa 不会发送。
@@ -71,7 +70,7 @@ La ruta	The route	L'itinéraire	Die Route	Маршрут	La ruta	航线
 La ruta no tiene puntos	The route has no points	L'itinéraire n'a pas de points	Die Route hat keine Punkte	В маршруте нет точек	La ruta no té punts	航线没有航点
 Leyendo las zonas…	Reading the zones…	Lecture des zones…	Zonen werden gelesen…	Читаем зоны…	Llegint les zones…	正在读取空域…
 Leyendo los mapas…	Reading the maps…	Lecture des cartes…	Karten werden gelesen…	Читаем карты…	Llegint els mapes…	正在读取地图…
-Lo que ves	What you see	La vue actuelle	Ansicht	Видимое	El que veus	当前视图
+Lo que ves	What you see	Cette vue	Ansicht	Видимое	El que veus	当前视图
 Los que emiten ADS-B cerca de ti. Informativo, no sustituye a mirar.	Those broadcasting ADS-B near you. For information only, keep looking out.	Ceux qui émettent en ADS-B près de vous. Indicatif, restez attentif au ciel.	ADS-B-Sender in deiner Nähe. Nur zur Information, Himmel weiter beobachten.	Те, кто передаёт ADS-B рядом. Только для справки, следите за небом.	Els que emeten ADS-B a prop teu. Informatiu, no substitueix mirar.	附近发送 ADS-B 的航空器。仅供参考，不能代替目视观察。
 Mapa exportado: ~ archivos	Map exported: ~ files	Carte exportée : ~ fichiers	Karte exportiert: ~ Dateien	Карта экспортирована, файлов: ~	Mapa exportat: ~ fitxers	地图已导出：~ 个文件
 Marca qué guardar	Choose what to save	Choisissez quoi enregistrer	Wähle, was gespeichert wird	Отметьте, что сохранить	Marca què desar	请选择要保存的内容

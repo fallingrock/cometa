@@ -150,7 +150,11 @@ fn picture(data: &Dataset) -> Overlay {
         .collect();
     let body = json!({"type": "FeatureCollection", "features": features}).to_string();
     let mark = data.layer_fingerprint();
-    let name = mark.iter().take(6).map(|b| format!("{b:02x}")).collect::<String>();
+    let name = mark
+        .iter()
+        .take(6)
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>();
     (format!("{name}.json"), body.into_bytes().into())
 }
 
@@ -338,7 +342,13 @@ mod tests {
         let shown: Value = serde_json::from_slice(&body).unwrap();
         let feature = &shown["features"][0];
         assert_eq!(feature["properties"], json!({"l": 2, "k": 2}));
-        assert_eq!(feature["geometry"]["coordinates"][0].as_array().unwrap().len(), 2);
+        assert_eq!(
+            feature["geometry"]["coordinates"][0]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
         assert_eq!(name, picture(&data).0);
         assert_ne!(name, picture(&Dataset::default()).0);
     }

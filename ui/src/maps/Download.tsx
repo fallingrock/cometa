@@ -153,7 +153,7 @@ function Rare({ choice }: { choice: Choice }) {
             label={t('Formato de las fotos')}
             value={choice.png ? 'png' : 'jpg'}
             options={[
-              { value: 'jpg', label: t('JPEG, ocupa menos') },
+              { value: 'jpg', label: 'JPEG' },
               { value: 'png', label: 'PNG' },
             ]}
             onChange={(next) => choose({ ...choice, png: next === 'png' })}

@@ -76,7 +76,7 @@ pub(crate) enum FromPage {
         w: u32,
         h: u32,
     },
-    /// A picture drawn by the page.
+    /// What the simulator's renderer in the page sends.
     #[serde(skip)]
     Pixels(Vec<u8>),
 }
@@ -458,7 +458,8 @@ impl Desk {
                 }
             }
             FromPage::Hb(beat) => self.input.beat(now, beat),
-            FromPage::Pixels(_) | FromPage::Ack { .. } | FromPage::See { .. } => {}
+            FromPage::Pixels(bytes) => crate::app::world::message(app, &bytes),
+            FromPage::Ack { .. } | FromPage::See { .. } => {}
         }
     }
 

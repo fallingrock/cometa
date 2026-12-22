@@ -1,1 +1,1 @@
-import{_ as e,i as t,l as n}from"./layout.js";function r(){return n(t,{title:e(`Vuelos`),children:null})}export{r as default};
+import{b as e,i as t,u as n}from"./layout.js";function r(){return n(t,{title:e(`Vuelos`),children:null})}export{r as default};

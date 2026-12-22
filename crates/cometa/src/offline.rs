@@ -29,12 +29,7 @@ const STREET_TILES: u64 = 75_000;
 const STREET_BYTES: [u64; 3] = [55_000, 30_000, 14_000];
 const HEIGHT_BYTES: u64 = 110 * 1024;
 
-pub const PIXELS: [u32; 4] = [
-    atlas::PX,
-    atlas::PX_2K,
-    atlas::PX_4K,
-    atlas::PX_8K,
-];
+pub const PIXELS: [u32; 4] = [atlas::PX, atlas::PX_2K, atlas::PX_4K, atlas::PX_8K];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -142,7 +137,10 @@ impl Choice {
         };
         let (cell, px) = by_level[self.level()];
         let px = self.px.filter(|px| PIXELS.contains(px)).unwrap_or(px);
-        (f64::from(self.cell_m.unwrap_or(cell).clamp(250, 10_000)), px)
+        (
+            f64::from(self.cell_m.unwrap_or(cell).clamp(250, 10_000)),
+            px,
+        )
     }
 
     pub fn format(&self) -> SheetFormat {
@@ -445,8 +443,17 @@ mod tests {
             .unwrap();
         }
         let after = estimate(&choice, &here(), dir.path());
-        assert_eq!(after[1].1, Ok(Size { bytes: 0, have: true }));
-        assert!(after[2].1.as_ref().unwrap().bytes > 0, "topo is another map");
+        assert_eq!(
+            after[1].1,
+            Ok(Size {
+                bytes: 0,
+                have: true
+            })
+        );
+        assert!(
+            after[2].1.as_ref().unwrap().bytes > 0,
+            "topo is another map"
+        );
     }
 
     #[test]

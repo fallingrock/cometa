@@ -193,6 +193,13 @@ pub(super) struct Lesson {
     delete_frame: Option<u64>,
 }
 
+impl Lesson {
+    /// The manoeuvre under way or just ended, for the scene to show it.
+    pub(super) fn guide(&self) -> Option<&Guide> {
+        self.run.as_ref()
+    }
+}
+
 fn name(task: Task) -> &'static str {
     match task {
         Task::Follow => "Sígueme",

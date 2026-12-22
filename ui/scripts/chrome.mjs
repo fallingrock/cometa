@@ -115,16 +115,19 @@ export async function openChrome() {
   }
 }
 
-/** Text cut without an ellipsis, controls outside the window and controls without a name. */
+/** Text cut without an ellipsis, labels of a control cut at all, things outside the window and controls without a name. */
 export const PROBE = `(() => {
   const bad = []
   for (const el of document.querySelectorAll('button, p, h1, h2, h3, label, dt, dd, span, legend')) {
     const style = getComputedStyle(el)
     const box = el.getBoundingClientRect()
-    if (box.width < 2 || style.visibility === 'hidden' || el.closest('.sr-only, [aria-hidden=true], .num')) continue
+    if (box.width < 2 || !el.checkVisibility() || style.visibility === 'hidden' || el.closest('.sr-only, [aria-hidden=true], .num')) continue
     if (el.scrollWidth > el.clientWidth + 1 && style.overflowX !== 'visible' && style.textOverflow !== 'ellipsis' && style.display !== 'inline')
       bad.push('cut: ' + el.textContent.trim().slice(0, 50))
-    const scrolls = el.closest('.overflow-y-auto, .overflow-x-auto, .overflow-auto')
+    // Data may end in «…»; the name of a choice may not. A sign on a map may leave it.
+    if (el.scrollWidth > el.clientWidth + 1 && style.textOverflow === 'ellipsis' && el.closest('fieldset label, nav'))
+      bad.push('cut label: ' + el.textContent.trim().slice(0, 50))
+    const scrolls = el.closest('.overflow-y-auto, .overflow-x-auto, .overflow-auto, .maplibregl-marker')
     if (!scrolls && (box.right > innerWidth + 1 || box.bottom > innerHeight + 1 || box.left < -1 || box.top < -1))
       bad.push('outside: ' + el.textContent.trim().slice(0, 50))
   }

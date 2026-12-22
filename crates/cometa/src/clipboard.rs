@@ -1,4 +1,4 @@
-//! System clipboard fallback for builds without eframe's clipboard feature.
+//! The system clipboard, through the tool each system brings.
 
 use std::io::Write;
 use std::process::Stdio;

@@ -9,7 +9,7 @@ use cometa_core::atlas::dem::{self, DemStore};
 use cometa_core::atlas::packs::{self, Area, Pack};
 use cometa_core::atlas::{self, cartography, Layer, Point, Sheet};
 use cometa_core::demo::HOME;
-use cometa_core::enaire::{self, Assessment, AssessQuery, CraftDatum, Dataset, FixSample};
+use cometa_core::enaire::{self, AssessQuery, Assessment, CraftDatum, Dataset, FixSample};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::thread::JoinHandle;
@@ -120,8 +120,7 @@ fn square(sheet: &Sheet) -> Area {
 /// Sheets of one layer and detail that touch are one map for the pilot, who
 /// asked for an area and not for its squares.
 fn gather(mut sheets: Vec<Sheet>) -> Vec<Vec<Sheet>> {
-    let alike =
-        |a: &Sheet, b: &Sheet| a.layer == b.layer && a.width == b.width && a.span == b.span;
+    let alike = |a: &Sheet, b: &Sheet| a.layer == b.layer && a.width == b.width && a.span == b.span;
     let touch = |a: &Sheet, b: &Sheet| {
         let reach = (a.span + b.span) / 2. + 1.;
         (a.center[0] - b.center[0]).abs() <= reach && (a.center[1] - b.center[1]).abs() <= reach
@@ -271,9 +270,10 @@ fn coordinates(typed: &str) -> Option<Point> {
     // the two coordinates.
     let decimal_commas = !typed.contains('.')
         && (typed.contains(';') || typed.split_whitespace().count() > 1)
-        && typed.as_bytes().windows(3).any(|w| {
-            w[0].is_ascii_digit() && w[1] == b',' && w[2].is_ascii_digit()
-        });
+        && typed
+            .as_bytes()
+            .windows(3)
+            .any(|w| w[0].is_ascii_digit() && w[1] == b',' && w[2].is_ascii_digit());
     let mut numbers: Vec<(f64, bool)> = Vec::new();
     let mut sides = Vec::new();
     let mut word = String::new();
@@ -382,13 +382,28 @@ fn places(app: &CometaApp) -> Vec<Value> {
     };
     let drone = match (now, earlier) {
         (None, Some(at)) => place("drone", "Última posición del dron", Some(at), ""),
-        _ => place("drone", "Dron", now, "Sin posición: conecta un dron con GPS"),
+        _ => place(
+            "drone",
+            "Dron",
+            now,
+            "Sin posición: conecta un dron con GPS",
+        ),
     };
     vec![
         drone,
-        place("pilot", "Tú", pilot, "Sin tu posición: mira Ajustes, Espacio aéreo"),
+        place(
+            "pilot",
+            "Tú",
+            pilot,
+            "Sin tu posición: mira Ajustes, Espacio aéreo",
+        ),
         place("home", "Despegue", home, "Aún no hay punto de casa"),
-        place("encinar", "El Encinar, el campo del simulador", Some(HOME), ""),
+        place(
+            "encinar",
+            "El Encinar, el campo del simulador",
+            Some(HOME),
+            "",
+        ),
     ]
 }
 
@@ -549,12 +564,20 @@ fn download(app: &mut CometaApp) -> Value {
         })
         .collect();
     let (cell, px) = choice.sheet(Layer::Aerial);
-    let lat = now.target.view.map_or(40., |view| atlas::unproject(view.center())[0]);
+    let lat = now
+        .target
+        .view
+        .map_or(40., |view| atlas::unproject(view.center())[0]);
     let metres = cell / f64::from(px) * lat.to_radians().cos();
     let corridor = if choice.reach == Reach::Route {
         // Enough to draw the line: the page does not fly it.
         let every = route.len().div_ceil(500).max(1);
-        route.iter().step_by(every).chain(route.last()).map(|&p| turned(p)).collect()
+        route
+            .iter()
+            .step_by(every)
+            .chain(route.last())
+            .map(|&p| turned(p))
+            .collect()
     } else {
         Vec::new()
     };
@@ -626,7 +649,8 @@ fn look(app: &mut CometaApp) {
                     now,
                     today: now.date_naive(),
                     ground: enaire::needs_terrain(&data, &sample).then(|| {
-                        ground.unwrap_or_else(|| dem::ZoneGround::missing(dem::Z12_NOMINAL_M_PER_PX))
+                        ground
+                            .unwrap_or_else(|| dem::ZoneGround::missing(dem::Z12_NOMINAL_M_PER_PX))
                     }),
                     from_ip: false,
                 };
@@ -746,8 +770,15 @@ pub(crate) fn tick(app: &mut CometaApp) {
         }
         app.maps_page.done = Some(done);
     }
-    if let Some((_, job)) = app.maps_page.exporting.take_if(|(_, job)| job.is_finished()) {
-        match job.join().unwrap_or_else(|_| Err("Error de exportación".into())) {
+    if let Some((_, job)) = app
+        .maps_page
+        .exporting
+        .take_if(|(_, job)| job.is_finished())
+    {
+        match job
+            .join()
+            .unwrap_or_else(|_| Err("Error de exportación".into()))
+        {
             Ok(count) => app.toast(fill("Mapa exportado: ~ archivos", &[&count]), Tone::Ok),
             Err(error) => app.toast(text(error), Tone::Warn),
         }
@@ -777,9 +808,8 @@ fn start(app: &mut CometaApp) {
     let monitor = Arc::<Monitor>::default();
     let watch = monitor.clone();
     let parts: Vec<Part> = steps.iter().map(|(part, _)| *part).collect();
-    let handle = std::thread::spawn(move || {
-        offline::run(&parts, &now.choice, &now.target, &dir, &watch)
-    });
+    let handle =
+        std::thread::spawn(move || offline::run(&parts, &now.choice, &now.target, &dir, &watch));
     state.done = None;
     state.job = Some(Job {
         monitor,
@@ -885,8 +915,17 @@ fn scenes() -> Vec<CometaApp> {
     let ctx = egui::Context::default();
     full.toggle_demo(&ctx);
     full.missions.map.enaire.data = Some(Arc::new(tests::zone()));
-    command(&mut full, &ctx, "maps.here", &Args::of(json!({"at": [-3.64, 40.62]}))).unwrap();
-    full.maps_page.done = Some(vec![(Part::Streets, Ok(())), (Part::Aerial, Err("x".into()))]);
+    command(
+        &mut full,
+        &ctx,
+        "maps.here",
+        &Args::of(json!({"at": [-3.64, 40.62]})),
+    )
+    .unwrap();
+    full.maps_page.done = Some(vec![
+        (Part::Streets, Ok(())),
+        (Part::Aerial, Err("x".into())),
+    ]);
     full.maps_page.job = Some(Job {
         monitor: Arc::default(),
         steps: vec![(Part::Streets, 10)],
@@ -924,7 +963,13 @@ mod tests {
 
     fn sheet(east: f64) -> Sheet {
         let [x, y] = atlas::project(HOME);
-        Sheet::from_center(Layer::Aerial, [x + east, y], 1000., atlas::PX, SheetFormat::Png)
+        Sheet::from_center(
+            Layer::Aerial,
+            [x + east, y],
+            1000.,
+            atlas::PX,
+            SheetFormat::Png,
+        )
     }
 
     /// An app with two neighbouring sheets and a far one on its own disk.
@@ -942,26 +987,26 @@ mod tests {
         let mut data = Dataset::default();
         data.downloaded.push_str("2026-12-01");
         data.zones.push(enaire::Zone {
-                id: "LE".into(),
-                name: "CTR de prueba".into(),
-                layer: enaire::Layer::Aero,
-                kind: enaire::ZoneKind::Conditional,
-                reason: "AIR_TRAFFIC".into(),
-                lower: 0.,
-                lower_ref: enaire::VerticalDatum::Agl,
-                upper: None,
-                upper_ref: enaire::VerticalDatum::Agl,
-                message: "Coordinar".into(),
-                contact: "Torre".into(),
-                limited: false,
-                schedule_unreadable: false,
-                windows: Vec::new(),
-                geometry: vec![enaire::Polygon {
-                    outer: vec![[-4., 40.], [-3., 40.], [-3., 41.], [-4., 41.], [-4., 40.]],
-                    holes: Vec::new(),
-                }],
-                rings: Vec::new(),
-                bbox: [-4., 40., -3., 41.],
+            id: "LE".into(),
+            name: "CTR de prueba".into(),
+            layer: enaire::Layer::Aero,
+            kind: enaire::ZoneKind::Conditional,
+            reason: "AIR_TRAFFIC".into(),
+            lower: 0.,
+            lower_ref: enaire::VerticalDatum::Agl,
+            upper: None,
+            upper_ref: enaire::VerticalDatum::Agl,
+            message: "Coordinar".into(),
+            contact: "Torre".into(),
+            limited: false,
+            schedule_unreadable: false,
+            windows: Vec::new(),
+            geometry: vec![enaire::Polygon {
+                outer: vec![[-4., 40.], [-3., 40.], [-3., 41.], [-4., 41.], [-4., 40.]],
+                holes: Vec::new(),
+            }],
+            rings: Vec::new(),
+            bbox: [-4., 40., -3., 41.],
         });
         data
     }
@@ -974,8 +1019,8 @@ mod tests {
             download(app);
             here(app);
             let state = &app.maps_page;
-            let spot = (state.spot.as_ref())
-                .is_none_or(|s| s.looking.is_none() && s.found.is_some());
+            let spot =
+                (state.spot.as_ref()).is_none_or(|s| s.looking.is_none() && s.found.is_some());
             if state.scanned.is_some() && state.scanning.is_none() && state.sizing.is_none() && spot
             {
                 return;
@@ -1012,7 +1057,10 @@ mod tests {
         let to = tempfile::tempdir().unwrap();
         let one = sheet(0.);
         put(dir.path(), &one);
-        assert_eq!(export(dir.path(), std::slice::from_ref(&one), to.path()), Ok(1));
+        assert_eq!(
+            export(dir.path(), std::slice::from_ref(&one), to.path()),
+            Ok(1)
+        );
         let picture = to.path().join(format!("{}.png", one.export_stem()));
         assert!(picture.is_file() && picture.with_extension("prj").is_file());
         assert!(!picture.to_string_lossy().contains("http"));
@@ -1038,7 +1086,14 @@ mod tests {
         close("3° 42' W, 40° 25' N", 40.41667, -3.7);
         close("-0° 30', 10° 0'", -0.5, 10.);
         for wrong in [
-            "", "Madrid", "40.4", "91, 0", "40, 200", "1, 2, 3", "40° 75' N, 3° W", "40 N, 3 N",
+            "",
+            "Madrid",
+            "40.4",
+            "91, 0",
+            "40, 200",
+            "1, 2, 3",
+            "40° 75' N, 3° W",
+            "40 N, 3 N",
         ] {
             assert_eq!(coordinates(wrong), None, "{wrong}");
         }
@@ -1108,7 +1163,10 @@ mod tests {
         assert_eq!(shown["ready"], true);
         let part = |i: usize| shown["parts"][i]["bytes"].as_u64().unwrap();
         // Streets, photo and relief are ticked; topographic is not.
-        assert_eq!(shown["total"].as_u64().unwrap(), part(0) + part(1) + part(3));
+        assert_eq!(
+            shown["total"].as_u64().unwrap(),
+            part(0) + part(1) + part(3)
+        );
         let mut none = app.maps_page.choice.clone();
         (none.streets, none.aerial, none.relief) = (false, false, false);
         run(&mut app, &ctx, "maps.choose", json!({ "choice": none }));
@@ -1120,7 +1178,11 @@ mod tests {
         // A job that is cancelled reports each part and leaves the disk alone.
         let monitor = Arc::<Monitor>::default();
         monitor.cancel();
-        let (choice, target, dir) = (Choice::default(), target(&app), app.missions.map.root.clone());
+        let (choice, target, dir) = (
+            Choice::default(),
+            target(&app),
+            app.missions.map.root.clone(),
+        );
         let watch = monitor.clone();
         app.maps_page.job = Some(Job {
             monitor,
@@ -1131,7 +1193,11 @@ mod tests {
         });
         let id = library(&mut app)["saved"][0]["id"].clone();
         run(&mut app, &ctx, "maps.delete", json!({ "id": id }));
-        assert_eq!(atlas::list(&app.missions.map.root).len(), 3, "not while downloading");
+        assert_eq!(
+            atlas::list(&app.missions.map.root).len(),
+            3,
+            "not while downloading"
+        );
         while !app.maps_page.job.as_ref().unwrap().handle.is_finished() {
             std::thread::yield_now();
         }

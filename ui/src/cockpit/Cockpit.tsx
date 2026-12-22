@@ -23,7 +23,6 @@ function Inset({ label }: { label: string }) {
     <button
       type="button"
       title={t('Intercambiar (V)')}
-      aria-label={t('Intercambiar (V)')}
       onClick={() => ask('swap')}
       class="cut edge h-50 w-88 bg-night compact:h-34 compact:w-60"
     >

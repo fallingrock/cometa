@@ -277,6 +277,11 @@ impl SimInput {
     }
 }
 
+/// More than half of pitch or roll takes the aircraft back from «return home».
+fn takes_over(i: &SimInput, full: f64) -> bool {
+    (i.pitch / full).abs() > 0.5 || (i.roll / full).abs() > 0.5
+}
+
 /// Simulate the direct CRSF channel scale. Keep exact centre neutral so that
 /// a still-air experiment can isolate drift from firmware rounding.
 fn meteor_axis(value: f64) -> f64 {
@@ -986,7 +991,18 @@ impl Sim {
                 climb = if agl > 3.0 { -2.5 } else { -1.0 };
             }
             Phase::GoingHome => {
-                let _ = (i, cfg);
+                // The ELRS stick carries the transmitter gain; the other whoops bypass it.
+                let manual = self.profile == SimProfile::MeteorElrs;
+                let full = if manual { self.gain(cfg) } else { 1.0 };
+                if takes_over(i, full) {
+                    self.phase = Phase::Flying;
+                    // The pilot gets the aircraft hovering, not with the gas it left with.
+                    if manual {
+                        self.reset_meteor(true);
+                    }
+                    notes.push(Note::info("Vuelta a casa cancelada"));
+                    return;
+                }
                 (target, climb, turn) = self.homing();
                 let at_home = self.pos[0].hypot(self.pos[1]) < 0.8;
                 if at_home && self.vel[0].hypot(self.vel[1]) < 0.6 {
@@ -1071,8 +1087,7 @@ impl Sim {
             }
             Phase::ForceLanding => climb = if agl > 3.0 { -2.5 } else { -1.0 },
             Phase::GoingHome => {
-                let g = self.gain(cfg);
-                if (i.pitch / g).abs() > 0.5 || (i.roll / g).abs() > 0.5 {
+                if takes_over(i, self.gain(cfg)) {
                     self.phase = Phase::Flying;
                     notes.push(Note::info("Vuelta a casa cancelada"));
                 } else {
@@ -2794,6 +2809,51 @@ mod tests {
         let notes = fly(&mut sim, 0.2, &pilot([0.0, 0.0, 0.0, 1.0], c.gain), &c);
         assert_eq!(sim.phase(), Phase::Flying);
         assert!(notes.contains(&Note::info("Vuelta a casa cancelada")));
+    }
+
+    #[test]
+    fn the_sticks_take_the_whoops_back_from_go_home() {
+        let c = cfg();
+        for profile in [
+            SimProfile::MeteorElrs,
+            SimProfile::WhoopAngle,
+            SimProfile::WhoopAcro,
+        ] {
+            let mut sim = Sim::new(&demo_snapshot());
+            sim.set_profile(profile);
+            sim.hover_at_home();
+            sim.pos[1] = 25.0;
+            sim.command(Command::GoHome, &c);
+            let stick = |v| {
+                sim_input_for_profile(
+                    profile,
+                    [0.0, 0.0, 0.0, v],
+                    0.0,
+                    0.05,
+                    2,
+                    [false; 4],
+                    0.0,
+                    c.gain,
+                )
+            };
+            let meteor =
+                |v| meteor_input([0.0, 0.0, 0.0, v], 0.05, 2, [false; 4], 0.0, c.gain, false);
+            let push = |v| {
+                if profile == SimProfile::MeteorElrs {
+                    meteor(v)
+                } else {
+                    stick(v)
+                }
+            };
+            fly(&mut sim, 0.2, &push(0.3), &c);
+            assert_eq!(sim.phase(), Phase::GoingHome, "{profile:?}: a light touch");
+            let notes = fly(&mut sim, 0.05, &push(1.0), &c);
+            assert_eq!(sim.phase(), Phase::Flying, "{profile:?}");
+            assert!(notes.contains(&Note::info("Vuelta a casa cancelada")));
+            if profile == SimProfile::MeteorElrs {
+                assert!(sim.meteor_throttle() > Some(20), "it keeps hovering");
+            }
+        }
     }
 
     #[test]

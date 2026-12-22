@@ -7,12 +7,7 @@ mod plans;
 use crate::app::CometaApp;
 use crate::i18n::t;
 use cometa_core::atlas::vegetation::GreenCover;
-use cometa_core::atlas::{
-    self,
-    dem::DemStore,
-    packs::WORLD,
-    Point, Sheet,
-};
+use cometa_core::atlas::{self, dem::DemStore, packs::WORLD, Point, Sheet};
 use cometa_core::cred;
 use cometa_core::enaire::{self, UploadSeal};
 use cometa_core::mission_plan::{self, MissionPlan, TerrainProfile, Waypoint};
@@ -594,7 +589,6 @@ mod tests {
     use cometa_core::atlas::dem;
     use cometa_core::sticks::{GamepadReading, XINPUT_B, XINPUT_RIGHT_SHOULDER, XINPUT_Y};
 
-
     fn studio_reading(active: bool) -> GamepadReading {
         GamepadReading {
             lx: if active { 0.6 } else { 0. },
@@ -641,7 +635,6 @@ mod tests {
             assert!(matches!(studio_pad(&mut app, &ctx), StudioPad::Idle));
         }
     }
-
 
     fn terrain_file(dir: &Path, id: &str, elevation: u8) -> PathBuf {
         let img = image::RgbImage::from_pixel(256, 256, image::Rgb([128, elevation, 0]));

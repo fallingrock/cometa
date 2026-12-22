@@ -25,7 +25,6 @@ mod enaire;
 mod field;
 mod forest_cli;
 mod format;
-mod gpu_world;
 mod guide_replay;
 mod i18n;
 mod lab;
