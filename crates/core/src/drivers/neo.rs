@@ -3237,7 +3237,13 @@ impl Engine {
             .last_rx_at
             .map(|t| now.duration_since(t).as_secs_f64() > 8.0)
             .unwrap_or(false);
-        if !link_silent || !self.motors_running() {
+        // Effective throttle: right stick in Mode 1, and it may be inverted.
+        let mut thr = if control_mode == 1 { ry } else { ly };
+        if invert[0] {
+            thr = -thr;
+        }
+        // The cancel holds only while the throttle stays up.
+        if !link_silent || !self.motors_running() || thr <= 0.25 {
             self.st.link_cancelled = false;
         }
         if !landing_active && !self.st.link_cancelled && self.motors_running() && link_silent {
@@ -3249,11 +3255,6 @@ impl Engine {
         // envía al piloto pero tampoco cancela un descenso ya armado. Solo lo
         // terminan 2 s de OSD positivo con motores parados o, armado, gas arriba.
         if self.st.landing_active {
-            // Gas efectivo: en Modo 1 va en el stick derecho y puede estar invertido.
-            let mut thr = if control_mode == 1 { ry } else { ly };
-            if invert[0] {
-                thr = -thr;
-            }
             if !dry && thr > 0.25 {
                 self.st.landing_active = false;
                 self.st.landing_motor_off_since = None;
@@ -5698,6 +5699,11 @@ mod safety_tests {
         assert_eq!(count("link_lost_s>8"), 1, "armed once, not every tick");
         assert_eq!(count("descent_cancelled_by_pilot"), 1);
         assert!(!eng.st.landing_active);
+        // Back to centre with the link still silent: the descent comes back.
+        *eng.sh.keyboard.lock().unwrap() = [0.0; 5];
+        eng.compute_controls();
+        assert!(eng.st.landing_active, "one cancel disabled the failsafe");
+        eng.st.landing_active = false;
         // A recovered link re-arms the failsafe for the next loss.
         eng.link.last_rx_at = Some(Instant::now());
         eng.compute_controls();
@@ -5709,7 +5715,7 @@ mod safety_tests {
                 .iter()
                 .filter(|l| l.text.contains("link_lost_s>8"))
                 .count(),
-            2
+            3
         );
     }
 
