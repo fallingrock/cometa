@@ -1,7 +1,9 @@
 import { Marker } from 'maplibre-gl'
 import { type ComponentChildren, render } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { type MarkKind, MarkShape } from '../kit/marks'
+import { useSlice } from '../bridge/client'
+import type { Spot } from '../bridge/types'
+import { MarkShape } from '../kit/marks'
 import { type Place, useMap } from './MapView'
 
 /**
@@ -54,20 +56,7 @@ export function Pin({
 }
 
 /** The aircraft, the pilot, the take-off point… with the drawing of the minimap. */
-export function Mark({
-  at,
-  kind,
-  turn,
-  label,
-  stale,
-}: {
-  at: Place
-  kind: MarkKind
-  /** Heading from the north. */
-  turn?: number | null
-  label?: string
-  stale?: boolean
-}) {
+export function Mark({ at, kind, turn, label, stale }: Partial<Spot> & Pick<Spot, 'kind'> & { at: Place }) {
   return (
     <Pin at={at} front={kind === 'drone'}>
       <div class="pointer-events-none flex items-center" style={{ opacity: stale ? 0.55 : 1 }}>
@@ -81,5 +70,18 @@ export function Mark({
         )}
       </div>
     </Pin>
+  )
+}
+
+/** Everyone who is out there right now: aircraft, pilot, take-off point and traffic. */
+export function Everyone() {
+  const spots = useSlice('spots')
+  return (
+    <>
+      {spots?.marks.map((mark, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: any marker can take any place
+        <Mark key={i} {...mark} />
+      ))}
+    </>
   )
 }

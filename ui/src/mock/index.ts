@@ -3,8 +3,15 @@ import type { Page, SettingsPage, Slices } from '../bridge/types'
 import { HEADER, INSET, MAIN } from '../bridge/video'
 import type { Family } from '../connect/types'
 import type { Lang } from '../lib/t'
+import * as bench from './bench'
 import { connect, family } from './connect'
+import * as flights from './flights'
+import * as maps from './maps'
+import * as pilot from './pilot'
+import * as settings from './settings'
+import * as vision from './vision'
 import { act, has, query } from './words'
+import * as world from './world'
 
 /**
  * Screens without a core, for design and screenshots: `?mock=flying`, or several
@@ -269,6 +276,34 @@ export const state: Slices = {
     topo: has('maps') ? { deepest: 17, bounds: [-3.7, 40.58, -3.58, 40.67], credit: 'MTN, IGN' } : null,
     forest: null,
   },
+  spots: {
+    marks: [
+      { kind: 'home', at: [-3.63916, 40.62365], turn: null, label: '', stale: false },
+      { kind: 'pilot', at: [-3.6394, 40.6235], turn: null, label: '136 m NE', stale: false },
+      {
+        kind: lost ? 'last' : 'drone',
+        at: [-3.6379, 40.6245],
+        turn: 42,
+        label: lost ? 'Sin enlace, hace 6 s' : '',
+        stale: lost,
+      },
+    ],
+    trail: ground
+      ? []
+      : [
+          [-3.63916, 40.62365],
+          [-3.6387, 40.6238],
+          [-3.6384, 40.6243],
+          [-3.6379, 40.6245],
+        ],
+  },
+  ...bench.slices,
+  ...flights.slices,
+  ...maps.slices,
+  ...pilot.slices,
+  ...settings.slices,
+  ...vision.slices,
+  ...world.slices,
 }
 
 for (const [name, value] of Object.entries(state)) setSlice(name as keyof Slices, value as never)
@@ -282,6 +317,10 @@ setStandIn((name, args) => {
     setSlice('view', state.view)
   }
   if (name === 'connect.family') setSlice('connect', family(args.to as Family))
+  for (const page of [bench, flights, maps, pilot, settings, vision, world]) {
+    const answer = page.answer(name, args)
+    if (answer !== undefined) return answer
+  }
 })
 
 /** The still picture goes through the same path as the video. */

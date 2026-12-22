@@ -25,6 +25,13 @@ const UI: &str = concat!(
     include_str!("../assets/i18n/guide_replay.tsv"),
     include_str!("../assets/i18n/control.tsv"),
     include_str!("../assets/i18n/web.tsv"),
+    include_str!("../assets/i18n/web-bench.tsv"),
+    include_str!("../assets/i18n/web-maps.tsv"),
+    include_str!("../assets/i18n/web-flights.tsv"),
+    include_str!("../assets/i18n/web-vision.tsv"),
+    include_str!("../assets/i18n/web-world.tsv"),
+    include_str!("../assets/i18n/web-pilot.tsv"),
+    include_str!("../assets/i18n/web-settings.tsv"),
 );
 static LANGUAGE: AtomicUsize = AtomicUsize::new(0);
 const SYSTEM: usize = LANGS.len();

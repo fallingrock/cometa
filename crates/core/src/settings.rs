@@ -17,6 +17,34 @@ pub const DEFAULT_MAVLINK_ENDPOINT: &str = "udpin:0.0.0.0:14550";
 /// Velocidades de ELRS que ofrece la interfaz; cualquier otra se descarta al cargar.
 pub const CRSF_BAUDS: [u32; 3] = [crate::crsf::BAUD_DEFAULT, 115_200, crate::crsf::BAUD_ALT];
 
+/// Lowest, highest and step of every number a person can change. The same for a
+/// file edited by hand, for a flight profile and for the interface.
+pub const LIMITS: [(&str, [f64; 3]); 12] = [
+    ("gain", [0.1, 1.0, 0.05]),
+    ("expo", [0.0, 0.6, 0.05]),
+    ("deadzone", [0.03, 0.25, 0.01]),
+    (
+        "hover_throttle",
+        [HOVER_THROTTLE_MIN, HOVER_THROTTLE_MAX, 0.01],
+    ),
+    ("batt_land_soc", [5.0, 40.0, 1.0]),
+    ("geofence_alt_m", [10.0, 120.0, 5.0]),
+    ("geofence_dist_m", [10.0, 200.0, 5.0]),
+    ("gps_takeoff_min", [0.0, 20.0, 1.0]),
+    ("gps_stable_s", [0.0, 120.0, 5.0]),
+    ("detect_conf", [0.05, 0.95, 0.05]),
+    ("sound_volume", [0.0, 1.0, 0.05]),
+    ("ui_zoom", [1.0, 2.0, 0.1]),
+];
+
+fn within(key: &str, value: f64) -> f64 {
+    let (_, [lo, hi, _]) = LIMITS
+        .iter()
+        .find(|(name, _)| *name == key)
+        .expect("a setting with limits");
+    clamp(value, *lo, *hi)
+}
+
 /// Un perfil de vuelo: nombre + los campos de vuelo que rellena al aplicarse.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FlightProfile {
@@ -386,18 +414,18 @@ impl Settings {
     /// Copia los campos de vuelo del perfil sobre estos ajustes (el resto no se toca).
     pub fn apply_flight_profile(&mut self, p: &FlightProfile) {
         let f = p.fields;
-        // Same clamps as Settings::load: perfiles.json is also user-editable.
-        self.gain = clamp(f.gain, 0.1, 1.0);
-        self.expo = clamp(f.expo, 0.0, 0.6);
-        self.deadzone = clamp(f.deadzone, 0.03, 0.25);
-        self.batt_land_soc = clamp(f.batt_land_soc as f64, 5.0, 40.0) as u8;
-        self.geofence_alt_m = clamp(f.geofence_alt_m, 10.0, 120.0);
-        self.geofence_dist_m = clamp(f.geofence_dist_m, 10.0, 200.0);
+        // Same limits as Settings::load: perfiles.json is also user-editable.
+        self.gain = within("gain", f.gain);
+        self.expo = within("expo", f.expo);
+        self.deadzone = within("deadzone", f.deadzone);
+        self.batt_land_soc = within("batt_land_soc", f.batt_land_soc as f64) as u8;
+        self.geofence_alt_m = within("geofence_alt_m", f.geofence_alt_m);
+        self.geofence_dist_m = within("geofence_dist_m", f.geofence_dist_m);
         self.geofence_land = f.geofence_land;
-        self.gps_takeoff_min = clamp(f.gps_takeoff_min as f64, 0.0, 20.0) as u8;
-        self.gps_stable_s = clamp(f.gps_stable_s, 0.0, 120.0);
+        self.gps_takeoff_min = within("gps_takeoff_min", f.gps_takeoff_min as f64) as u8;
+        self.gps_stable_s = within("gps_stable_s", f.gps_stable_s);
         self.detect = f.detect;
-        self.detect_conf = clamp(f.detect_conf, 0.05, 0.95);
+        self.detect_conf = within("detect_conf", f.detect_conf);
     }
 
     /// Recuerda el enlace ELRS que acaba de abrirse bien.
@@ -555,16 +583,31 @@ fn parse_llm_provider(s: &str) -> Option<LlmProvider> {
 impl Settings {
     /// Carga con clamps y migración v1→v2 (35 % sin expo iba "super lento": sube al perfil nuevo).
     pub fn load(path: impl AsRef<Path>) -> Self {
+        let raw = std::fs::read_to_string(path.as_ref()).unwrap_or_default();
+        match serde_json::from_str(&raw) {
+            Ok(serde_json::Value::Object(stored)) => Self::read(&stored),
+            _ => Self::default(),
+        }
+    }
+
+    /// The same settings with one of them changed, inside its limits. None: there
+    /// is no such setting, or it cannot hold that value.
+    pub fn with(&self, key: &str, value: serde_json::Value) -> Option<Self> {
+        let mut all = serde_json::to_value(self).ok()?;
+        let slot = all.get_mut(key)?;
+        if std::mem::discriminant(slot) != std::mem::discriminant(&value) {
+            return None;
+        }
+        *slot = value.clone();
+        let mut next = Self::read(all.as_object()?);
+        next.allow_no_gps_flight = self.allow_no_gps_flight;
+        // A word that is not one of its choices would fall back to the default.
+        let unknown = value.is_string() && serde_json::to_value(&next).ok()?[key] != value;
+        (!unknown).then_some(next)
+    }
+
+    fn read(obj: &serde_json::Map<String, serde_json::Value>) -> Self {
         let mut data = Self::default();
-        let Ok(raw) = std::fs::read_to_string(path.as_ref()) else {
-            return data;
-        };
-        let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) else {
-            return data;
-        };
-        let Some(obj) = v.as_object() else {
-            return data;
-        };
         let getf = |k: &str, d: f64| {
             obj.get(k)
                 .and_then(|x| x.as_f64())
@@ -572,8 +615,8 @@ impl Settings {
                 .unwrap_or(d)
         };
         let getb = |k: &str, d: bool| obj.get(k).and_then(|x| x.as_bool()).unwrap_or(d);
-        data.gain = clamp(getf("gain", data.gain), 0.1, 1.0);
-        data.expo = clamp(getf("expo", 0.2), 0.0, 0.6);
+        data.gain = within("gain", getf("gain", data.gain));
+        data.expo = within("expo", getf("expo", 0.2));
         let old_v = getf("settings_v", 1.0);
         if old_v < 2.0 && (data.gain - 0.35).abs() < 1e-6 && data.expo == 0.0 {
             data.gain = 0.6;
@@ -590,9 +633,9 @@ impl Settings {
         data.hud = getb("hud", true);
         data.check_updates = getb("check_updates", true);
         data.capture_link = getb("capture_link", false);
-        data.batt_land_soc = clamp(getf("batt_land_soc", 12.0), 5.0, 40.0) as u8;
-        data.gps_takeoff_min = clamp(getf("gps_takeoff_min", 12.0), 0.0, 20.0) as u8;
-        data.gps_stable_s = clamp(getf("gps_stable_s", 10.0), 0.0, 120.0);
+        data.batt_land_soc = within("batt_land_soc", getf("batt_land_soc", 12.0)) as u8;
+        data.gps_takeoff_min = within("gps_takeoff_min", getf("gps_takeoff_min", 12.0)) as u8;
+        data.gps_stable_s = within("gps_stable_s", getf("gps_stable_s", 10.0));
         // VUELO SIN GPS es solo de sesión: se confirma en cada despegue y nunca
         // se lee del disco (un settings.json viejo con `true` arranca en false).
         data.allow_no_gps_flight = false;
@@ -601,20 +644,19 @@ impl Settings {
             .and_then(|x| x.as_str())
             .map(InputSource::from_code)
             .unwrap_or_default();
-        data.geofence_alt_m = clamp(getf("geofence_alt_m", 60.0), 10.0, 120.0);
-        data.geofence_dist_m = clamp(getf("geofence_dist_m", 60.0), 10.0, 200.0);
-        data.deadzone = clamp(getf("deadzone", 0.08), 0.03, 0.25);
-        data.hover_throttle = clamp(
+        data.geofence_alt_m = within("geofence_alt_m", getf("geofence_alt_m", 60.0));
+        data.geofence_dist_m = within("geofence_dist_m", getf("geofence_dist_m", 60.0));
+        data.deadzone = within("deadzone", getf("deadzone", 0.08));
+        data.hover_throttle = within(
+            "hover_throttle",
             getf("hover_throttle", HOVER_THROTTLE_DEFAULT),
-            HOVER_THROTTLE_MIN,
-            HOVER_THROTTLE_MAX,
         );
         data.detect = getb("detect", false);
-        data.detect_conf = clamp(getf("detect_conf", 0.25), 0.05, 0.95);
+        data.detect_conf = within("detect_conf", getf("detect_conf", 0.25));
         data.detect_sound = getb("detect_sound", true);
         data.detect_vibration = getb("detect_vibration", true);
         data.alert_sound = getb("alert_sound", true);
-        data.sound_volume = clamp(getf("sound_volume", 0.7), 0.0, 1.0) as f32;
+        data.sound_volume = within("sound_volume", getf("sound_volume", 0.7)) as f32;
         data.vision_models = obj
             .get("vision_models")
             .and_then(|x| x.as_array())
@@ -722,7 +764,7 @@ impl Settings {
         );
         data.settings_v = 2;
         data.reduced_motion = getb("reduced_motion", false);
-        data.ui_zoom = clamp(getf("ui_zoom", 1.0), 1.0, 2.0) as f32;
+        data.ui_zoom = within("ui_zoom", getf("ui_zoom", 1.0)) as f32;
         data.voice_enabled = getb("voice_enabled", false);
         data.whisper_model = voice_path_kept(
             obj.get("whisper_model")
@@ -969,6 +1011,37 @@ mod tests {
         assert_eq!(s.gps_takeoff_min, 20); // clamp superior
         assert_eq!(s.gps_stable_s, 120.0);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn one_setting_changes_inside_its_limits_and_leaves_the_rest_alone() {
+        let stored = |s: &Settings| serde_json::to_value(s).unwrap();
+        let before = Settings {
+            gain: 0.8,
+            sound_volume: 0.35,
+            allow_no_gps_flight: true,
+            mavlink_endpoint: "udpout:10.0.0.7:14550".into(),
+            llm_provider: LlmProvider::Ollama,
+            web_panel_scope: WebPanelScope::Tailscale,
+            ..Default::default()
+        };
+        for (key, [lo, hi, step]) in LIMITS {
+            assert!(step > 0. && step < hi - lo, "{key}");
+            for (asked, kept) in [(-1e9, lo), (1e9, hi)] {
+                let after = before.with(key, asked.into()).unwrap();
+                assert_eq!(stored(&after)[key].as_f64(), Some(kept), "{key}");
+                assert!(after.allow_no_gps_flight, "the session keeps its consent");
+                let back = after.with(key, stored(&before)[key].clone()).unwrap();
+                assert_eq!(stored(&back), stored(&before), "{key}");
+            }
+        }
+        assert!(!before.with("hud", false.into()).unwrap().hud);
+        assert!(before.with("hud", 0.into()).is_none(), "another kind");
+        let mode = before.with("detect_mode", "Census".into()).unwrap();
+        assert_eq!(mode.detect_mode, DetectMode::Census);
+        assert!(before.with("detect_mode", "Moon".into()).is_none());
+        assert!(before.with("allow_no_gps_flight", false.into()).is_none());
+        assert!(before.with("nothing", 1.into()).is_none());
     }
 
     #[test]

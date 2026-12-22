@@ -223,19 +223,140 @@ impl Tracker {
     }
 }
 
+/// Where everyone is. Without signal, the aircraft is where it was last seen.
+struct Whereabouts {
+    drone: Option<Point>,
+    turn: Option<f64>,
+    lost: Option<Instant>,
+    pilot: Option<Point>,
+    home: Option<Point>,
+}
+
+/// Something a map of the page draws.
+struct Mark {
+    kind: &'static str,
+    at: Point,
+    turn: Option<f64>,
+    label: String,
+    stale: bool,
+}
+
+impl Mark {
+    fn json(&self) -> Value {
+        json!({
+            "kind": self.kind,
+            "turn": self.turn.map(f64::round),
+            "label": self.label,
+            "stale": self.stale,
+        })
+    }
+}
+
+impl Whereabouts {
+    fn now(app: &CometaApp) -> Self {
+        let live = crate::record::fix(&app.snapshot);
+        let seen = app.tracker.seen.as_ref();
+        let lost = seen.filter(|_| live.is_none() && app.demo.is_none());
+        Self {
+            drone: live.or(lost.map(|(seen, _)| [seen.lat, seen.lon])),
+            turn: lost.map_or(app.snapshot.heading_deg, |(seen, _)| seen.heading_deg),
+            lost: lost.map(|(_, at)| *at),
+            pilot: pilot_point(app),
+            home: home(&app.snapshot).or(lost.and_then(|(seen, _)| seen.home)),
+        }
+    }
+
+    /// In drawing order: the aircraft goes over everything else.
+    fn marks(&self, app: &CometaApp) -> Vec<Mark> {
+        let mut marks = Vec::new();
+        let mut add = |kind, at, turn, label, stale| {
+            marks.push(Mark {
+                kind,
+                at,
+                turn,
+                label,
+                stale,
+            });
+        };
+        if crate::traffic::overlay_visible(&app.traffic.snapshot) {
+            for contact in crate::traffic::ranked(&app.traffic.snapshot.contacts) {
+                let old = contact.age != cometa_core::traffic::FixAge::Fresh;
+                let at = [contact.lat, contact.lon];
+                let label = crate::traffic::label(contact);
+                add("traffic", at, contact.track_deg, label, old);
+            }
+        }
+        if let Some(home) = self.home {
+            add("home", home, None, String::new(), false);
+        }
+        if let Some(at) = self.pilot {
+            let label = self.drone.map_or_else(String::new, |drone| {
+                let way = crate::i18n::compass(position::bearing(at, drone));
+                format!("{} {way}", distance(atlas::distance(at, drone)))
+            });
+            add("pilot", at, None, label, false);
+        }
+        if let Some(at) = self.drone {
+            let lost = self.lost.is_some();
+            let kind = if lost { "last" } else { "drone" };
+            add(kind, at, self.turn, String::new(), lost);
+        }
+        marks
+    }
+
+    fn silence(&self) -> String {
+        self.lost.map_or_else(String::new, |at| {
+            fill("Sin enlace, hace ~ s", &[&at.elapsed().as_secs()])
+        })
+    }
+}
+
+/// The large maps of the page: everyone in degrees, longitude first.
+pub(crate) fn spots(app: &mut CometaApp) -> Value {
+    let app = &*app;
+    // A recorded clip is another flight.
+    if app.clip_hides_instruments() {
+        return json!({"marks": [], "trail": []});
+    }
+    let who = Whereabouts::now(app);
+    let turned = |[lat, lon]: Point| [lon, lat].map(|n| (n * 1e7).round() / 1e7);
+    let mut marks = who.marks(app);
+    if let Some(mark) = marks.last_mut().filter(|mark| mark.kind == "last") {
+        mark.label = who.silence();
+    }
+    // Where an earlier flight ended, while nothing newer is known.
+    let earlier = app.tracker.previous.as_ref();
+    if let Some(seen) = earlier.filter(|_| who.drone.is_none() && app.demo.is_none()) {
+        let when = seen.time.get(..16).unwrap_or(&seen.time).replace('T', " ");
+        marks.push(Mark {
+            kind: "last",
+            at: [seen.lat, seen.lon],
+            turn: seen.heading_deg,
+            label: fill("Visto por última vez: ~", &[&when]),
+            stale: true,
+        });
+    }
+    let marks = marks.iter().map(|mark| {
+        let mut out = mark.json();
+        out["at"] = json!(turned(mark.at));
+        out
+    });
+    json!({
+        "marks": marks.collect::<Vec<_>>(),
+        "trail": app.trail().into_iter().map(turned).collect::<Vec<_>>(),
+    })
+}
+
 /// The minimap for the page: a picture larger than the box and the marks over
 /// it, everything in 0…1 of the box with north up.
-pub(crate) fn sketch(app: &mut CometaApp, trail: Vec<Point>) -> Value {
+pub(crate) fn sketch(app: &mut CometaApp) -> Value {
     if app.clip_hides_instruments() || !app.settings.hud {
         return Value::Null;
     }
-    let live = crate::record::fix(&app.snapshot);
-    let pilot = pilot_point(app);
+    let who = Whereabouts::now(app);
+    let Whereabouts { pilot, home, .. } = who;
     let demo = app.demo.is_some();
-    let lost = app.tracker.seen.clone().filter(|_| live.is_none() && !demo);
-    let drone = live.or(lost.as_ref().map(|(s, _)| [s.lat, s.lon]));
-    let home = home(&app.snapshot).or(lost.as_ref().and_then(|(s, _)| s.home));
-    let Some(focus) = drone.or(pilot) else {
+    let Some(focus) = who.drone.or(pilot) else {
         // Without an aircraft there is nothing to miss.
         return if app.snapshot.osd.is_some() {
             json!({"ground": null, "scale": "", "note": t("Sin GPS"), "lost": "",
@@ -286,49 +407,25 @@ pub(crate) fn sketch(app: &mut CometaApp, trail: Vec<Point>) -> Value {
         json!({"src": src, "x": x, "y": y, "w": round(w / wide), "h": round(h / high)})
     });
 
-    let mark = |kind: &str, at: Point, turn: Option<f64>, label: String, stale: bool| {
-        let [x, y] = on_box(at);
-        json!({"kind": kind, "x": x, "y": y, "turn": turn.map(f64::round), "label": label, "stale": stale})
-    };
-    let mut marks = Vec::new();
-    if crate::traffic::overlay_visible(&app.traffic.snapshot) {
-        for contact in crate::traffic::ranked(&app.traffic.snapshot.contacts) {
-            let [x, y] = on_box([contact.lat, contact.lon]);
-            if (0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y) {
-                let old = contact.age != cometa_core::traffic::FixAge::Fresh;
-                let label = crate::traffic::label(contact);
-                let at = [contact.lat, contact.lon];
-                marks.push(mark("traffic", at, contact.track_deg, label, old));
-            }
-        }
-    }
-    if let Some(home) = home {
-        marks.push(mark("home", home, None, String::new(), false));
-    }
-    if let Some(at) = pilot {
-        let label = drone.map_or_else(String::new, |drone| {
-            let way = crate::i18n::compass(position::bearing(at, drone));
-            format!("{} {way}", distance(atlas::distance(at, drone)))
-        });
-        marks.push(mark("pilot", at, None, label, false));
-    }
-    if let Some(at) = drone {
-        let (kind, turn) = match &lost {
-            Some((seen, _)) => ("last", seen.heading_deg),
-            None => ("drone", app.snapshot.heading_deg),
-        };
-        marks.push(mark(kind, at, turn, String::new(), lost.is_some()));
-    }
+    let marks = who.marks(app).into_iter().filter_map(|mark| {
+        let [x, y] = on_box(mark.at);
+        let inside = (0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y);
+        (inside || mark.kind != "traffic").then(|| {
+            let mut out = mark.json();
+            out["x"] = json!(x);
+            out["y"] = json!(y);
+            out
+        })
+    });
+    let marks: Vec<_> = marks.collect();
     let route = &app.map_studio.active_plan.waypoints;
     let route: Vec<_> = route.iter().map(|w| on_box([w.lat, w.lon])).collect();
     json!({
         "ground": sheet,
         "scale": distance(ground / 4.),
         "note": "",
-        "lost": lost.map_or_else(String::new, |(_, at)| {
-            fill("Sin enlace, hace ~ s", &[&at.elapsed().as_secs()])
-        }),
-        "trail": trail.into_iter().map(on_box).collect::<Vec<_>>(),
+        "lost": who.silence(),
+        "trail": app.trail().into_iter().map(on_box).collect::<Vec<_>>(),
         "route": if route.len() > 1 { route } else { Vec::new() },
         "marks": marks,
     })

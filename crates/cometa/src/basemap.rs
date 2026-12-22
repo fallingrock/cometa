@@ -40,7 +40,16 @@ const PHOTOS: [(&str, &[Layer]); 3] = [
 ];
 
 pub(crate) const ZONE: Zone = Zone {
-    slices: &[slice("basemap", 250, basemap)],
+    open: |app| {
+        app.host.lend("world", |name, _| bundled::lend(name));
+        let shelf = Arc::clone(&app.basemap);
+        app.host
+            .lend("tiles", move |address, _| shelf.lend(address));
+    },
+    slices: &[
+        slice("basemap", 250, basemap),
+        slice("spots", 200, crate::minimap::spots),
+    ],
     command: |_, _, _, _| Ok(None),
     #[cfg(test)]
     scenes: tests::scenes,

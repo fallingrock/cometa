@@ -199,14 +199,23 @@ export interface MiniMap {
   trail: [number, number][]
   /** The active plan. */
   route: [number, number][]
-  marks: {
-    kind: 'drone' | 'pilot' | 'home' | 'last' | 'traffic'
-    x: number
-    y: number
-    turn: number | null
-    label: string
-    stale: boolean
-  }[]
+  marks: (Spot & { x: number; y: number })[]
+}
+
+/** Something drawn on every map. */
+export interface Spot {
+  kind: 'drone' | 'pilot' | 'home' | 'last' | 'traffic'
+  /** Heading from the north. */
+  turn: number | null
+  label: string
+  stale: boolean
+}
+
+/** Everyone in degrees, longitude first, for the large maps. */
+export interface Spots {
+  marks: (Spot & { at: [number, number] })[]
+  /** This flight so far. */
+  trail: [number, number][]
 }
 
 /** What the lesson or the exercise wants the pilot to look at, 0…1 of the picture. */
@@ -301,4 +310,5 @@ export interface Slices {
   diagnosis: Diagnosis
   /** Null while the folder is being read. */
   basemap: Basemap | null
+  spots: Spots
 }

@@ -10,6 +10,19 @@ export function closeLayer(): boolean {
   return !!close
 }
 
+/** While there is a `close`, Esc and B call it: a dialog, a panel or a view inside a page. */
+export function useLayer(close: (() => void) | undefined) {
+  const last = useRef(close)
+  last.current = close
+  const open = !!close
+  useEffect(() => {
+    if (!open) return
+    const layer = () => last.current?.()
+    layers.push(layer)
+    return () => void layers.splice(layers.indexOf(layer), 1)
+  }, [open])
+}
+
 /**
  * Modal over everything. With `onClose`, Esc closes it here; without it, the
  * core owns it (flight confirmations) and also decides what Esc does.
@@ -28,15 +41,8 @@ export function Dialog({
   wide?: boolean
 }) {
   const ref = useRef<HTMLDialogElement>(null)
-  const close = useRef(onClose)
-  close.current = onClose
-  useEffect(() => {
-    ref.current?.showModal()
-    if (!close.current) return
-    const layer = () => close.current?.()
-    layers.push(layer)
-    return () => void layers.splice(layers.indexOf(layer), 1)
-  }, [])
+  useEffect(() => ref.current?.showModal(), [])
+  useLayer(onClose)
   return (
     <dialog ref={ref} aria-label={title} onCancel={(event) => event.preventDefault()}>
       <div
@@ -66,22 +72,16 @@ export function Popover({
   children: ComponentChildren
 }) {
   const ref = useRef<HTMLDivElement>(null)
-  const close = useRef(onClose)
-  close.current = onClose
+  useLayer(onClose)
   useEffect(() => {
-    const layer = () => close.current()
     const outside = (event: PointerEvent) => {
       const at = event.target as Node
       // The opener toggles by itself.
-      if (!ref.current?.contains(at) && !ref.current?.parentElement?.contains(at)) layer()
+      if (!ref.current?.contains(at) && !ref.current?.parentElement?.contains(at)) onClose()
     }
-    layers.push(layer)
     addEventListener('pointerdown', outside, true)
-    return () => {
-      layers.splice(layers.indexOf(layer), 1)
-      removeEventListener('pointerdown', outside, true)
-    }
-  }, [])
+    return () => removeEventListener('pointerdown', outside, true)
+  }, [onClose])
   return (
     <div ref={ref} role="dialog" aria-label={label} class={cx('cut edge absolute z-20 bg-plate', cls)}>
       {children}

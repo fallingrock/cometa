@@ -38,6 +38,17 @@ export function shader(gl: WebGL2RenderingContext, vertex: string, fragment: str
   return program
 }
 
+/** Canvases of each channel: the core sends one picture, as large as the largest of them. */
+const looking = new Map<number, Map<HTMLCanvasElement, [number, number]>>()
+function look(channel: number, canvas: HTMLCanvasElement, size?: [number, number]) {
+  const all = looking.get(channel) ?? new Map<HTMLCanvasElement, [number, number]>()
+  looking.set(channel, all)
+  if (size) all.set(canvas, size)
+  else all.delete(canvas)
+  const [w, h] = [...all.values()].reduce((a, b) => (b[0] > a[0] ? b : a), [0, 0])
+  post({ t: 'see', ch: channel, w, h })
+}
+
 /**
  * Paints one channel on a canvas. The newest picture wins; the core waits for
  * the ack, and never sends more pixels than the canvas shows.
@@ -70,13 +81,13 @@ export function playVideo(
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
   }
   setUp()
-  const look = () => {
+  const measure = () => {
     const pixels = (length: number) => Math.round(length * devicePixelRatio)
-    post({ t: 'see', ch: channel, w: pixels(canvas.clientWidth), h: pixels(canvas.clientHeight) })
+    look(channel, canvas, [pixels(canvas.clientWidth), pixels(canvas.clientHeight)])
   }
-  const size = new ResizeObserver(look)
+  const size = new ResizeObserver(measure)
   size.observe(canvas)
-  const again = linked.subscribe((on) => on && look())
+  const again = linked.subscribe((on) => on && measure())
   const stop = onBinary((data) => {
     const head = new DataView(data, 0, HEADER)
     if (head.getUint8(8) !== channel) return
@@ -100,6 +111,6 @@ export function playVideo(
     stop()
     again()
     size.disconnect()
-    post({ t: 'see', ch: channel, w: 0, h: 0 })
+    look(channel, canvas)
   }
 }

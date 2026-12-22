@@ -13,6 +13,7 @@ use cometa_core::flight::AltitudeReference;
 use serde_json::{json, Value};
 
 pub(crate) const ZONE: Zone = Zone {
+    open: |_| {},
     slices: &[
         always("view", 100, view),
         always("flight", 100, flight),
@@ -25,7 +26,7 @@ pub(crate) const ZONE: Zone = Zone {
         always("boxes", 0, boxes),
         always("aim", 0, aim),
         always("trace", 500, trace),
-        always("mini", 100, mini),
+        always("mini", 100, crate::minimap::sketch),
         always("around", 1000, around),
         always("practice", 100, practice),
         slice("diagnosis", 250, diagnosis),
@@ -62,6 +63,11 @@ const SETTINGS: [(&str, menu::SettingsPage); 9] = [
 ];
 
 impl CometaApp {
+    /// Where this flight has been, for the maps.
+    pub(crate) fn trail(&self) -> Vec<[f64; 2]> {
+        self.trace.trail().collect()
+    }
+
     /// Nothing to fly and nothing to watch: the connection page is home.
     fn at_home(&self) -> bool {
         self.demo.is_none()
@@ -813,11 +819,6 @@ fn aim(app: &mut CometaApp) -> Value {
 
 fn trace(app: &mut CometaApp) -> Value {
     app.trace.view()
-}
-
-fn mini(app: &mut CometaApp) -> Value {
-    let trail = app.trace.trail().collect();
-    crate::minimap::sketch(app, trail)
 }
 
 fn around(app: &mut CometaApp) -> Value {

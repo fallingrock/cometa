@@ -1,7 +1,7 @@
-export type MarkKind = 'drone' | 'pilot' | 'home' | 'last' | 'traffic'
+import type { Spot } from '../bridge/types'
 
 /** How each thing looks on every map of the app, centred on 0,0 and facing north. */
-export function MarkShape({ kind }: { kind: MarkKind }) {
+export function MarkShape({ kind }: { kind: Spot['kind'] }) {
   if (kind === 'drone' || kind === 'traffic')
     return (
       <path

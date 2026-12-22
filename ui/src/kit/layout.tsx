@@ -119,12 +119,15 @@ export function Section({
 
 /** One setting: what it is on the left, its control on the right. */
 export function Row({
+  id,
   title,
   detail,
   tone,
   children,
   wide,
 }: {
+  /** Where the search of Settings lands. */
+  id?: string
   title: ComponentChildren
   detail?: ComponentChildren
   tone?: Tone
@@ -133,7 +136,10 @@ export function Row({
   wide?: boolean
 }) {
   return (
-    <div class="flex min-h-16 items-center gap-6 border-line border-b py-2.5 compact:min-h-14 compact:gap-4">
+    <div
+      id={id}
+      class="flex min-h-16 items-center gap-6 border-line border-b py-2.5 compact:min-h-14 compact:gap-4"
+    >
       <div class="min-w-0 flex-1">
         <div class="font-medium">{title}</div>
         {detail && <div class={cx('max-w-prose text-sm', tone ? TEXT[tone] : 'text-paper-2')}>{detail}</div>}

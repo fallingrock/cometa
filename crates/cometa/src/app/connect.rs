@@ -14,6 +14,7 @@ use cometa_core::drivers::{capture, crsf};
 use serde_json::{json, Value};
 
 pub(crate) const ZONE: Zone = Zone {
+    open: |_| {},
     slices: &[slice("connect", 200, connect)],
     command,
     #[cfg(test)]

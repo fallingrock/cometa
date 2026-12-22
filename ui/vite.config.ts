@@ -27,6 +27,9 @@ function standIn(): Plugin {
         if (lang) return void res.end(JSON.stringify(catalog(lang)))
         const sheet = path.startsWith('/world/') && resolve(WORLD, path.slice(7))
         if (sheet && existsSync(sheet)) return void createReadStream(sheet).pipe(res)
+        // Without a core there are no maps: an empty tile is not an error.
+        if (path === '/tiles/world') return void res.end('{"type":"FeatureCollection","features":[]}')
+        if (path.startsWith('/tiles/')) return void res.writeHead(204).end()
         next()
       })
     },
@@ -57,7 +60,8 @@ export default defineConfig({
   server: APP
     ? {
         proxy: {
-          '^/(ws|i18n|world|mini|tiles|media|thumb)': {
+          // What the core serves: its first folder is the name each zone lends (`Host::lend`).
+          '^/(ws|i18n|world|mini|tiles|airspace|flight|model|sheet)(/|$|\\?)': {
             target: APP.origin,
             changeOrigin: true,
             ws: true,

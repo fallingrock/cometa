@@ -21,7 +21,7 @@ pub(crate) use server::REPLAY;
 use crate::app::{AppOptions, CometaApp};
 use crate::shell::ShellEvent;
 use crate::theme::Tone;
-use serde::Deserialize;
+use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -146,6 +146,8 @@ pub(crate) const DONE: Answer = Ok(Some(Value::Null));
 
 /// One part of the interface: what it shows and what it can ask for.
 pub(crate) struct Zone {
+    /// Before the first page: what this part lends by address (`Host::lend`).
+    pub(crate) open: fn(&CometaApp),
     pub(crate) slices: &'static [Slice],
     pub(crate) command: fn(&mut CometaApp, &egui::Context, &str, &Args) -> Answer,
     /// Situations that, together, show every shape its slices can take.
@@ -156,6 +158,23 @@ pub(crate) struct Zone {
 const ZONES: &[Zone] = &[
     crate::app::cockpit::ZONE,
     crate::app::connect::ZONE,
+    crate::app::bench::ZONE,
+    crate::app::maps::ZONE,
+    crate::app::airspace::ZONE,
+    crate::app::plan::ZONE,
+    crate::app::flights::ZONE,
+    crate::app::film::ZONE,
+    crate::app::vision::ZONE,
+    crate::app::models::ZONE,
+    crate::app::world::ZONE,
+    crate::app::training::ZONE,
+    crate::app::assistant::ZONE,
+    crate::app::broadcast::ZONE,
+    crate::app::settings::ZONE,
+    crate::app::system::ZONE,
+    crate::app::pad::ZONE,
+    crate::app::log::ZONE,
+    crate::app::panel::ZONE,
     crate::basemap::ZONE,
 ];
 
@@ -205,6 +224,12 @@ impl Args {
     }
     pub(crate) fn bool(&self, name: &str) -> Result<bool, String> {
         self.0.get(name).and_then(Value::as_bool).ok_or(name.into())
+    }
+    /// Lists and structures.
+    #[allow(dead_code)]
+    pub(crate) fn get<T: DeserializeOwned>(&self, name: &str) -> Result<T, String> {
+        let value = self.0.get(name).cloned().ok_or(name)?;
+        serde_json::from_value(value).map_err(|_| name.into())
     }
 }
 
@@ -313,11 +338,9 @@ fn run(opts: AppOptions, host: Host, inbox: &Receiver<Msg>) {
     let ctx = egui::Context::default();
     let mut app = CometaApp::new(opts);
     app.host = host;
-    app.host
-        .lend("world", |name, _| crate::map_studio::bundled::lend(name));
-    let shelf = Arc::clone(&app.basemap);
-    app.host
-        .lend("tiles", move |address, _| shelf.lend(address));
+    for zone in ZONES {
+        (zone.open)(&app);
+    }
     let mut desk = Desk::new(ctx);
     let mut due = Instant::now();
     while !desk.finished {

@@ -2920,19 +2920,19 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "marks": [
         {
           "kind": "home",
-          "x": 0,
-          "y": 0,
           "turn": null,
           "label": "",
-          "stale": false
+          "stale": false,
+          "x": 0,
+          "y": 0
         },
         {
           "kind": "drone",
-          "x": 0,
-          "y": 0,
           "turn": 0,
           "label": "",
-          "stale": false
+          "stale": false,
+          "x": 0,
+          "y": 0
         }
       ]
     },
@@ -2946,11 +2946,11 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "marks": [
         {
           "kind": "drone",
-          "x": 0,
-          "y": 0,
           "turn": 0,
           "label": "",
-          "stale": false
+          "stale": false,
+          "x": 0,
+          "y": 0
         }
       ]
     },
@@ -2964,19 +2964,19 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "marks": [
         {
           "kind": "home",
-          "x": 0,
-          "y": 0,
           "turn": null,
           "label": "",
-          "stale": false
+          "stale": false,
+          "x": 0,
+          "y": 0
         },
         {
           "kind": "drone",
-          "x": 0,
-          "y": 0,
           "turn": 0,
           "label": "",
-          "stale": false
+          "stale": false,
+          "x": 0,
+          "y": 0
         }
       ]
     },
@@ -2996,27 +2996,27 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "marks": [
         {
           "kind": "home",
-          "x": 0,
-          "y": 0,
           "turn": null,
           "label": "",
-          "stale": false
+          "stale": false,
+          "x": 0,
+          "y": 0
         },
         {
           "kind": "pilot",
-          "x": 0,
-          "y": 0,
           "turn": null,
           "label": "0 m S",
-          "stale": false
+          "stale": false,
+          "x": 0,
+          "y": 0
         },
         {
           "kind": "drone",
-          "x": 0,
-          "y": 0,
           "turn": 0,
           "label": "",
-          "stale": false
+          "stale": false,
+          "x": 0,
+          "y": 0
         }
       ]
     },
@@ -3036,27 +3036,27 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "marks": [
         {
           "kind": "home",
-          "x": 0,
-          "y": 0,
           "turn": null,
           "label": "",
-          "stale": false
+          "stale": false,
+          "x": 0,
+          "y": 0
         },
         {
           "kind": "pilot",
-          "x": 0,
-          "y": 0,
           "turn": null,
           "label": "0 m SE",
-          "stale": false
+          "stale": false,
+          "x": 0,
+          "y": 0
         },
         {
           "kind": "drone",
-          "x": 0,
-          "y": 0,
           "turn": 0,
           "label": "",
-          "stale": false
+          "stale": false,
+          "x": 0,
+          "y": 0
         }
       ]
     }
@@ -3315,6 +3315,274 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "lesson": null,
       "drill": null,
       "crashed": false
+    }
+  ],
+  "settings": [
+    {
+      "values": {
+        "gain": 0,
+        "expo": 0,
+        "deadzone": 0,
+        "hover_throttle": 0,
+        "mode": 0,
+        "invert_throttle": false,
+        "invert_yaw": false,
+        "invert_pitch": false,
+        "invert_roll": false,
+        "batt_land_soc": 0,
+        "geofence_alt_m": 0,
+        "geofence_dist_m": 0,
+        "geofence_land": false,
+        "gps_takeoff_min": 0,
+        "gps_stable_s": 0,
+        "alert_sound": true,
+        "sound_volume": 0,
+        "hud": true,
+        "video_fill": false,
+        "fast_render": false,
+        "capture_link": false,
+        "reduced_motion": false,
+        "ui_zoom": 0,
+        "check_updates": false,
+        "detect_conf": 0,
+        "detect_mode": "Surveillance",
+        "detect_sound": true,
+        "detect_vibration": true,
+        "enaire_show": true,
+        "enaire_aero": true,
+        "enaire_urbano": true,
+        "enaire_infra": true,
+        "weather_enabled": false,
+        "weather_block_takeoff": false,
+        "traffic_enabled": false
+      },
+      "limits": {
+        "gain": [
+          0,
+          0,
+          0
+        ],
+        "expo": [
+          0,
+          0,
+          0
+        ],
+        "deadzone": [
+          0,
+          0,
+          0
+        ],
+        "hover_throttle": [
+          0,
+          0,
+          0
+        ],
+        "batt_land_soc": [
+          0,
+          0,
+          0
+        ],
+        "geofence_alt_m": [
+          0,
+          0,
+          0
+        ],
+        "geofence_dist_m": [
+          0,
+          0,
+          0
+        ],
+        "gps_takeoff_min": [
+          0,
+          0,
+          0
+        ],
+        "gps_stable_s": [
+          0,
+          0,
+          0
+        ],
+        "detect_conf": [
+          0,
+          0,
+          0
+        ],
+        "sound_volume": [
+          0,
+          0,
+          0
+        ],
+        "ui_zoom": [
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  ],
+  "spots": [
+    {
+      "marks": [],
+      "trail": []
+    },
+    {
+      "marks": [
+        {
+          "kind": "drone",
+          "turn": 0,
+          "label": "",
+          "stale": false,
+          "at": [
+            0,
+            0
+          ]
+        }
+      ],
+      "trail": []
+    },
+    {
+      "marks": [
+        {
+          "kind": "home",
+          "turn": null,
+          "label": "",
+          "stale": false,
+          "at": [
+            0,
+            0
+          ]
+        },
+        {
+          "kind": "drone",
+          "turn": 0,
+          "label": "",
+          "stale": false,
+          "at": [
+            0,
+            0
+          ]
+        }
+      ],
+      "trail": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "marks": [
+        {
+          "kind": "home",
+          "turn": null,
+          "label": "",
+          "stale": false,
+          "at": [
+            0,
+            0
+          ]
+        },
+        {
+          "kind": "drone",
+          "turn": 0,
+          "label": "",
+          "stale": false,
+          "at": [
+            0,
+            0
+          ]
+        }
+      ],
+      "trail": []
+    },
+    {
+      "marks": [
+        {
+          "kind": "home",
+          "turn": null,
+          "label": "",
+          "stale": false,
+          "at": [
+            0,
+            0
+          ]
+        },
+        {
+          "kind": "pilot",
+          "turn": null,
+          "label": "0 m S",
+          "stale": false,
+          "at": [
+            0,
+            0
+          ]
+        },
+        {
+          "kind": "drone",
+          "turn": 0,
+          "label": "",
+          "stale": false,
+          "at": [
+            0,
+            0
+          ]
+        }
+      ],
+      "trail": []
+    },
+    {
+      "marks": [
+        {
+          "kind": "home",
+          "turn": null,
+          "label": "",
+          "stale": false,
+          "at": [
+            0,
+            0
+          ]
+        },
+        {
+          "kind": "pilot",
+          "turn": null,
+          "label": "0 m SE",
+          "stale": false,
+          "at": [
+            0,
+            0
+          ]
+        },
+        {
+          "kind": "drone",
+          "turn": 0,
+          "label": "",
+          "stale": false,
+          "at": [
+            0,
+            0
+          ]
+        }
+      ],
+      "trail": []
+    },
+    {
+      "marks": [
+        {
+          "kind": "home",
+          "turn": null,
+          "label": "",
+          "stale": false,
+          "at": [
+            0,
+            0
+          ]
+        }
+      ],
+      "trail": []
     }
   ],
   "trace": [

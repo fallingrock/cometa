@@ -3,7 +3,7 @@ import { Chart, type Point } from '../kit/Chart'
 import { Segmented } from '../kit/controls'
 import { meters } from '../lib/format'
 import { MapTools, MapView, type Place } from '../map/MapView'
-import { Mark } from '../map/Pin'
+import { Everyone } from '../map/Pin'
 import { around, curtain, route, together } from '../map/route'
 import type { Base } from '../map/style'
 
@@ -97,9 +97,7 @@ export default function KitPage() {
         over={relief === '3d' ? RAISED : FLAT}
         start={{ bounds: around(TRACK) }}
       >
-        <Mark at={HOME} kind="home" />
-        <Mark at={[-3.6352, 40.6231]} kind="drone" turn={130} label="20,6 m" />
-        <Mark at={[-3.6401, 40.6229]} kind="pilot" label="Tú" />
+        <Everyone />
         <MapTools />
         <div class="absolute top-4 left-4 flex gap-2">
           <Segmented
