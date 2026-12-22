@@ -12,6 +12,8 @@ const ARMING_FLAG_FAILSAFE: u32 = 1 << 1;
 
 /// Maximum wait for the receiver to report the loss after the TX is switched off.
 const TX_OFF_TIMEOUT: Duration = Duration::from_secs(15);
+/// Betaflight flags RXLOSS at once but holds the last channel value about 300 ms.
+const FALLBACK_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum FailsafeStep {
@@ -109,6 +111,12 @@ impl FailsafeWizard {
                     return;
                 };
                 if th > 1050 {
+                    if self
+                        .turn_off_since
+                        .is_some_and(|t| now.saturating_duration_since(t) < FALLBACK_TIMEOUT)
+                    {
+                        return;
+                    }
                     self.step = FailsafeStep::Failed;
                     self.detail = format!(
                         "FALLO: el gas permaneció alto ({th} µs) en failsafe; debe bajar a 1050 µs o menos."
@@ -222,11 +230,28 @@ mod tests {
     #[test]
     fn high_throttle_fails_even_with_rxloss_flag() {
         let mut wiz = at_confirm();
-        wiz.observe(&reading(
-            Some(vec![1500, 1500, 1500, 1800]),
-            ARMING_FLAG_RXLOSS,
-        ));
+        wiz.observe_at(
+            &reading(Some(vec![1500, 1500, 1500, 1800]), ARMING_FLAG_RXLOSS),
+            Instant::now() + Duration::from_secs(3),
+        );
         assert_eq!(wiz.step, FailsafeStep::Failed, "{}", wiz.detail);
+    }
+
+    #[test]
+    fn the_receiver_gets_time_to_apply_its_fallback() {
+        // The UI observes the same reading on every frame, and Betaflight flags
+        // RXLOSS before the channel falls back.
+        let mut wiz = at_confirm();
+        let t0 = Instant::now();
+        let held = reading(Some(vec![1500, 1500, 1500, 1500]), ARMING_FLAG_RXLOSS);
+        wiz.observe_at(&held, t0);
+        wiz.observe_at(&held, t0 + Duration::from_millis(500));
+        assert_eq!(wiz.step, FailsafeStep::ConfirmFailsafe, "{}", wiz.detail);
+        wiz.observe_at(
+            &reading(Some(vec![1500, 1500, 1500, 985]), ARMING_FLAG_RXLOSS),
+            t0 + Duration::from_millis(600),
+        );
+        assert_eq!(wiz.step, FailsafeStep::TurnOnTx);
     }
 
     #[test]
