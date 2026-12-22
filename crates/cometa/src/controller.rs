@@ -178,7 +178,8 @@ pub struct Controller {
     rx: Option<mpsc::Receiver<ConnectEvent>>,
     thread: Option<JoinHandle<()>>,
     /// Background Wi-Fi restore started by the last disconnect (netsh/networksetup are slow).
-    closer: Option<JoinHandle<()>>,
+    /// Shared with the next connect attempt: a cancelled one must not lose it.
+    closer: Option<Arc<JoinHandle<()>>>,
     pub record_path: Option<PathBuf>,
     remux_pending: Vec<PathBuf>,
     remux_handles: Vec<JoinHandle<()>>,
@@ -293,7 +294,7 @@ impl Controller {
         }
         let keep_wifi = matches!(kind, ConnectKind::Udp);
         let prev = self.stop_active(false, keep_wifi);
-        let closer = self.closer.take();
+        let closer = self.closer.clone();
         let cancel = Arc::new(AtomicBool::new(false));
         self.cancel = cancel.clone();
         self.connecting.store(true, Ordering::SeqCst);
@@ -659,9 +660,7 @@ impl Controller {
         }
         // The user's own Wi-Fi must be back before the process ends.
         if let Some(handle) = self.closer.take() {
-            if wait_finished(&handle, None, Duration::from_secs(15)) {
-                let _ = handle.join();
-            }
+            wait_finished(&handle, None, Duration::from_secs(15));
         }
         self.flush_pending_remuxes();
         for handle in self.remux_handles.drain(..) {
@@ -1229,15 +1228,17 @@ fn run_connect(
 
 /// Runs `job` on its own thread once `prev` (an earlier close) has finished.
 fn spawn_close(
-    prev: Option<JoinHandle<()>>,
+    prev: Option<Arc<JoinHandle<()>>>,
     job: impl FnOnce() + Send + 'static,
-) -> JoinHandle<()> {
-    std::thread::spawn(move || {
+) -> Arc<JoinHandle<()>> {
+    Arc::new(std::thread::spawn(move || {
         if let Some(prev) = prev {
-            let _ = prev.join();
+            while !prev.is_finished() {
+                std::thread::sleep(Duration::from_millis(25));
+            }
         }
         job();
-    })
+    }))
 }
 
 /// Polls until the thread ends, `cancel` is raised or `limit` passes; true if it ended.
@@ -1352,6 +1353,24 @@ mod tests {
         assert_eq!(ctrl.banner().0, "disconnecting");
         ctrl.shutdown();
         assert!(done.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn cancelling_a_connect_never_loses_the_pending_wifi_restore() {
+        let log = Arc::new(LogSink::new(&std::env::temp_dir()));
+        let mut ctrl = Controller::new(log);
+        let done = Arc::new(AtomicBool::new(false));
+        let d = done.clone();
+        ctrl.closer = Some(spawn_close(None, move || {
+            std::thread::sleep(Duration::from_millis(300));
+            d.store(true, Ordering::SeqCst);
+        }));
+        let endpoint = "udpin:127.0.0.1:0".to_string();
+        ctrl.connect(ConnectKind::Mavlink { endpoint }, String::new(), 0);
+        ctrl.disconnect(false);
+        assert!(ctrl.closing(), "the restore is still running");
+        ctrl.shutdown();
+        assert!(done.load(Ordering::SeqCst), "exit cut the restore short");
     }
 
     #[test]
