@@ -2728,6 +2728,13 @@ impl DevicePicker {
         self.selected = suggestion.unwrap_or_default().into();
     }
 
+    /// A finished scan no older than `max_age`: the list can be trusted on a
+    /// click without enumerating the ports again on the UI thread.
+    pub(crate) fn scanned_within(&self, max_age: std::time::Duration) -> bool {
+        matches!(self.scan, DeviceScan::Ready(_))
+            && self.last_scan.is_some_and(|at| at.elapsed() < max_age)
+    }
+
     pub(crate) fn devices(&self) -> &[(String, String)] {
         if let DeviceScan::Ready(items) = &self.scan {
             items

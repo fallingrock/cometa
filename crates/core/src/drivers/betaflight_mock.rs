@@ -165,7 +165,7 @@ fn respond(
         }
         c if c == Cmd::MSP_ATTITUDE as u16 => {
             stats.attitude_requests.fetch_add(1, Ordering::Relaxed);
-            // roll 5° (50 decideg), pitch −10° (−100), yaw 120°.
+            // roll 5° (50 decideg), nose up 10° (BF wire pitch −100), yaw 120°.
             let mut p = Vec::new();
             p.extend_from_slice(&50i16.to_le_bytes());
             p.extend_from_slice(&(-100i16).to_le_bytes());
@@ -801,7 +801,8 @@ mod verify {
         ));
         let osd = tele.to_osd(Instant::now()).unwrap();
         assert!((osd.roll - 12.3).abs() < 1e-9);
-        assert!((osd.pitch + 30.0).abs() < 1e-9);
+        // BF wire pitch -300 = nose up 30 deg.
+        assert!((osd.pitch - 30.0).abs() < 1e-9);
         assert!(osd.motor_on && osd.in_air);
     }
 

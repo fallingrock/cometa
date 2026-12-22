@@ -28,6 +28,10 @@ use crate::session::{LogSink, SessionConfig, Shared, Snapshot, Stage};
 /// Intervalo de envío de canales. El módulo acepta hasta el ritmo del paquete
 /// de radio (hasta 500 Hz); 100 Hz deja margen sin ahogar el puerto.
 const SEND_INTERVAL_MS: u64 = 10;
+/// Longest gap the progressive gas integrates. Real elapsed time keeps the
+/// documented +20 %/s and -35 %/s after a late tick; the cap stops a long
+/// stall (suspend, debugger) from jumping the throttle.
+const MAX_TICK_DT: Duration = Duration::from_millis(100);
 /// Sin ninguna trama del módulo en este tiempo, el enlace se marca perdido.
 const LINK_LOST: Duration = Duration::from_millis(500);
 /// Sin tramas durante este tiempo se cierra la sesión (el módulo se apagó).
@@ -289,15 +293,15 @@ impl Pilot {
     }
 
     fn tick(&mut self, now: Instant, gas: f64, deadzone: f64, centred: bool) -> f64 {
-        // Never catch up after a stall. Full down bypasses the rate limiter
-        // and latches minimum even after the stick springs back.
+        // Full down bypasses the rate limiter and latches minimum even after
+        // the stick springs back.
         if gas <= -0.95 || !gas.is_finite() {
             self.lock_gas();
             return -1.;
         }
         let dt = self.last_tick.replace(now).map_or(0., |prev| {
             now.saturating_duration_since(prev)
-                .min(Duration::from_millis(SEND_INTERVAL_MS))
+                .min(MAX_TICK_DT)
                 .as_secs_f64()
         });
         self.ready = self.fc_ready && centred;
@@ -674,6 +678,21 @@ const TELEMETRY_NONE: &str =
 /// Shown when "Activar control" is refused, so SEGURO never comes back silently.
 const ARM_REFUSED: &str =
     "No armado: gas abajo del todo, resto de sticks centrados, sin botones y con telemetría del dron";
+/// Why Cometa will not arm for a given Betaflight flight-mode text. The sticks
+/// message would be wrong here: the cause is the flight controller's state.
+fn mode_refusal(raw: &str) -> &'static str {
+    use crsf::FcArm::*;
+    let mode = crsf::FcMode::parse(raw);
+    match mode.arm {
+        Inhibited => "Betaflight tiene el armado bloqueado: el motivo sale en Betaflight Configurator (Arming disabled)",
+        RescueUnavailable => "Betaflight desarmado sin rescate GPS disponible: espera a tener satélites",
+        Failsafe => "Betaflight está en FAILSAFE: no se puede armar",
+        Ready if mode.name == "WAIT" => "Betaflight espera el fix de GPS (WAIT): no se arma hasta que lo tenga",
+        Ready | Unknown => "Betaflight está en un modo que Cometa no arma: solo Acro, Angle, Horizon o Air",
+        Armed => ARM_REFUSED,
+    }
+}
+
 /// Cometa sends ARM high but Betaflight's own flight-mode frame still says
 /// disarmed. CRSF does not carry the arming-disabled reason itself.
 const FC_NOT_ARMED: &str = "Betaflight no ha armado. Control desactivado.";
@@ -1076,7 +1095,15 @@ pub fn link_loop<T: std::io::Read + std::io::Write>(
                         "sticks_not_ready"
                     };
                     log.warn(&format!("[crsf] arm_refused reason={reason}"));
-                    crate::sync::lock(&shared.snapshot).takeoff_refusal = ARM_REFUSED.into();
+                    let text = match (reason, &telemetry.flight_mode) {
+                        ("mode_not_ready", Some((at, raw)))
+                            if now.saturating_duration_since(*at) <= MODE_INTERVAL =>
+                        {
+                            mode_refusal(raw)
+                        }
+                        _ => ARM_REFUSED,
+                    };
+                    crate::sync::lock(&shared.snapshot).takeoff_refusal = text.into();
                 }
                 _ => {}
             }
@@ -1488,6 +1515,33 @@ mod tests {
         let mut cfg = SessionConfig::new(log, Arc::new(NullSticks));
         cfg.method = "crsf".into();
         CrsfSession::new("COM_TEST".into(), crsf::BAUD_DEFAULT, 4, cfg)
+    }
+
+    /// Betaflight sends `attitude.values.pitch` as is: positive = nose DOWN.
+    /// The app convention is positive = nose up.
+    #[test]
+    fn betaflight_nose_down_pitch_frame_becomes_negative_osd_pitch() {
+        let sess = session();
+        let raw = |rad: f64| ((rad * 10_000.0).round() as i16).to_be_bytes();
+        let mut p = Vec::new();
+        p.extend_from_slice(&raw(0.3)); // pitch +17.2 deg on the wire: nose down
+        p.extend_from_slice(&raw(0.2)); // roll +: right wing down
+        p.extend_from_slice(&raw(0.1)); // yaw +: clockwise
+        assert!(ingest(
+            &sess.shared,
+            &crsf::Packet {
+                ftype: crsf::TYPE_ATTITUDE,
+                payload: p
+            }
+        ));
+        let osd = sess.shared.snapshot.lock().unwrap().osd.clone().unwrap();
+        assert!(
+            osd.pitch < -17.0 && osd.pitch > -17.4,
+            "pitch {}",
+            osd.pitch
+        );
+        assert!(osd.roll > 11.0, "roll {}", osd.roll);
+        assert!(osd.yaw > 5.0, "yaw {}", osd.yaw);
     }
 
     #[test]
@@ -2009,6 +2063,29 @@ mod tests {
     }
 
     #[test]
+    fn progressive_gas_follows_real_time_up_to_a_cap() {
+        let t = Instant::now();
+        let mut p = Pilot {
+            enabled: true,
+            fc_ready: true,
+            ..Default::default()
+        };
+        p.tick(t, 1., 0.05, true);
+        // A tick 60 ms late integrates 60 ms: +20 %/s -> 1.2 %.
+        p.tick(t + Duration::from_millis(60), 1., 0.05, true);
+        assert!((p.level - 0.012).abs() < 1e-9, "{}", p.level);
+        // A 5 s stall is capped at 100 ms: +2 %, not +100 %.
+        p.tick(t + Duration::from_millis(5060), 1., 0.05, true);
+        assert!((p.level - 0.032).abs() < 1e-9, "{}", p.level);
+        // Down: -35 %/s over 60 ms with the stick at -0.5 (deadzone-scaled).
+        p.level = 0.5;
+        let before = p.level;
+        p.tick(t + Duration::from_millis(5120), -0.5, 0.05, true);
+        let input = throttle_input(-0.5, 0.05);
+        assert!((before - p.level - (-input) * 0.35 * 0.06).abs() < 1e-9);
+    }
+
+    #[test]
     fn gas_latch_requires_deliberate_recent_request_and_neutral() {
         let t = Instant::now();
         let mut p = Pilot::default();
@@ -2066,9 +2143,11 @@ mod tests {
         step(&mut p, 2000, 0.08);
         assert_eq!(p.level, held);
         step(&mut p, 5000, 1.);
-        assert!((p.level - held) < 0.00201);
+        // A 3 s stall integrates only the 100 ms cap: +20 %/s -> 2 %.
+        assert!((p.level - held - 0.02).abs() < 0.0001);
+        let raised = p.level;
         step(&mut p, 5010, -0.8);
-        assert!(p.level < held);
+        assert!(p.level < raised);
         assert_eq!(step(&mut p, 5020, -1.), -1.);
         assert_eq!(step(&mut p, 5030, 1.), -1.);
         assert!(!p.enabled);
@@ -2161,6 +2240,21 @@ mod tests {
             telemetry.expire(&mut snap, now + Duration::from_secs(2));
             assert_eq!(snap.fc_armed(), None);
             assert!(!snap.fc_ready_to_arm());
+        }
+    }
+
+    #[test]
+    fn refusal_text_names_the_betaflight_state_not_the_sticks() {
+        for (raw, needle) in [
+            ("ANGL!", "armado bloqueado"),
+            ("WAIT*", "GPS"),
+            ("ANGL?", "rescate GPS"),
+            ("!FS!", "FAILSAFE"),
+            ("RTH*", "no arma"),
+        ] {
+            let text = mode_refusal(raw);
+            assert!(text.contains(needle), "{raw}: {text}");
+            assert_ne!(text, ARM_REFUSED, "{raw}");
         }
     }
 

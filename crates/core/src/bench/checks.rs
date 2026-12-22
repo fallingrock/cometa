@@ -303,6 +303,19 @@ fn v3(v: (u8, u8, u8)) -> String {
     proto::version_text(v)
 }
 
+/// Shown by the profile-specific checks when the board is not the profile's.
+const OTHER_BOARD: &str = "Otra placa: la comprobación del perfil Meteor75 no se aplica.";
+
+/// A known board that is not the profile's: the profile comparisons (B02,
+/// B16 cells, B20-B22) say nothing about it and must not warn or fail.
+fn other_board(r: &Reading, p: &Profile) -> bool {
+    r.board.as_ref().is_some_and(|b| !board_is(b, p))
+}
+
+fn board_is(b: &BoardInfo, p: &Profile) -> bool {
+    b.board_id == p.board_id && (b.board_name.is_empty() || b.board_name == p.board_name)
+}
+
 fn worst(it: impl IntoIterator<Item = Estado>) -> Estado {
     it.into_iter().max().unwrap_or(Estado::Na)
 }
@@ -330,7 +343,7 @@ pub fn run(r: &Reading, p: &Profile) -> Vec<Check> {
         b13(r),
         b14(r),
         b15(r),
-        b16(r),
+        b16(r, p),
         b17(r),
         b18(r),
         b19(r),
@@ -383,6 +396,9 @@ fn b02(r: &Reading, p: &Profile) -> Check {
             "Es el firmware de la copia de seguridad.",
             "",
         );
+    }
+    if other_board(r, p) {
+        return check(id, t, Estado::Na, v3(v), OTHER_BOARD, "");
     }
     check(
         id,
@@ -457,16 +473,18 @@ fn b04(r: &Reading, p: &Profile) -> Check {
     if let Some(h) = &r.uid_hash {
         valor.push_str(&format!(" · UID #{h}"));
     }
-    if b.board_id == p.board_id && (b.board_name.is_empty() || b.board_name == p.board_name) {
+    if board_is(b, p) {
         return check(id, t, Estado::Pass, valor, "Placa del perfil.", "");
     }
+    // Another Betaflight board is not a defect: warn, and the profile checks
+    // stand down.
     check(
         id,
         t,
-        Estado::Fail,
+        Estado::Warn,
         valor,
         "Placa distinta de la del perfil.",
-        "Comprueba que has enchufado el dron correcto.",
+        "Si es otra placa Betaflight, las comprobaciones del perfil Meteor75 no se aplican.",
     )
 }
 
@@ -941,7 +959,7 @@ fn b15(r: &Reading) -> Check {
     check(id, t, Estado::Pass, valor, "Llega señal del receptor.", "")
 }
 
-fn b16(r: &Reading) -> Check {
+fn b16(r: &Reading, p: &Profile) -> Check {
     let (id, t) = ("B16", "Batería");
     let Some(b) = r.battery else {
         return check(id, t, Estado::Na, "—", NO_DATA, "");
@@ -968,7 +986,7 @@ fn b16(r: &Reading) -> Check {
             "No vueles con esta batería.",
         );
     }
-    if b.cells != METEOR75_PRO.cells {
+    if b.cells != p.cells && !other_board(r, p) {
         return check(
             id,
             t,
@@ -1138,6 +1156,9 @@ fn b20(r: &Reading, p: &Profile) -> Check {
     got.sort_by_key(|m| (m.permanent_id, m.aux, m.start_us));
     want.sort_by_key(|m| (m.permanent_id, m.aux, m.start_us));
     if got != want {
+        if other_board(r, p) {
+            return check(id, t, Estado::Na, valor, OTHER_BOARD, "");
+        }
         return check(
             id,
             t,
@@ -1196,6 +1217,9 @@ fn b21(r: &Reading, p: &Profile) -> Check {
         && has(p.rx_port, serial_fn::RX_SERIAL)
         && has(proto::SERIAL_PORT_USB_VCP, serial_fn::MSP);
     if !as_profile {
+        if other_board(r, p) {
+            return check(id, t, Estado::Na, valor, OTHER_BOARD, "");
+        }
         return check(
             id,
             t,
@@ -1246,6 +1270,9 @@ fn b22(r: &Reading, p: &Profile) -> Check {
             "Igual que el perfil: si pierde la radio, para los motores.",
             "",
         );
+    }
+    if other_board(r, p) {
+        return check(id, t, Estado::Na, valor, OTHER_BOARD, "");
     }
     check(
         id,
@@ -1320,6 +1347,38 @@ mod tests {
         assert_eq!(by_id(&c, "B08").valor, "RXLOSS DSHOT_TELEM");
         assert_eq!(by_id(&c, "B16").valor, "0.69 V");
         assert_eq!(overall(&c), Estado::Warn);
+    }
+
+    /// Any valid Betaflight board other than the Meteor75 is not a failure.
+    #[test]
+    fn another_betaflight_board_never_fails_the_profile_checks() {
+        let mut r = reading(&Scenario::usb_only());
+        r.board.as_mut().unwrap().board_id = "S405".into();
+        r.board.as_mut().unwrap().board_name = "OTHERFC".into();
+        r.version = Some((4, 4, 2));
+        r.failsafe.as_mut().unwrap().procedure = 0;
+        r.modes = Some(Vec::new());
+        r.modes.as_mut().unwrap().push(ModeRange {
+            permanent_id: 0,
+            aux: 3,
+            start_us: 1700,
+            end_us: 2100,
+        });
+        let c = run(&r, &METEOR75_PRO);
+        assert_eq!(by_id(&c, "B04").estado, Estado::Warn);
+        for id in ["B02", "B20", "B22"] {
+            assert_eq!(
+                by_id(&c, id).estado,
+                Estado::Na,
+                "{id}: {:?}",
+                by_id(&c, id)
+            );
+        }
+        assert!(c.iter().all(|x| x.estado != Estado::Fail), "{c:?}");
+        // The Meteor itself still flags the same differences.
+        let mut m = reading(&Scenario::usb_only());
+        m.failsafe.as_mut().unwrap().procedure = 0;
+        assert_eq!(by_id(&run(&m, &METEOR75_PRO), "B22").estado, Estado::Warn);
     }
 
     #[test]
@@ -1427,9 +1486,9 @@ mod tests {
         b.cells = 1;
         b.vbat_v = 3.5;
         r.battery = Some(b);
-        assert_eq!(b16(&r).estado, Estado::Warn);
+        assert_eq!(b16(&r, &METEOR75_PRO).estado, Estado::Warn);
         r.battery.as_mut().unwrap().vbat_v = 4.5;
-        assert_eq!(b16(&r).estado, Estado::Fail);
+        assert_eq!(b16(&r, &METEOR75_PRO).estado, Estado::Fail);
 
         r.features = Some(r.features.unwrap() | feature::RX_MSP);
         assert_eq!(b21(&r, &METEOR75_PRO).estado, Estado::Fail);
