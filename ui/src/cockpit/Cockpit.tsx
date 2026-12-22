@@ -1,3 +1,4 @@
+import type { ComponentType } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { ask, slice } from '../bridge/client'
 import type { Part } from '../bridge/types'
@@ -39,6 +40,27 @@ function NoPicture({ title, detail }: { title: string; detail: string }) {
       <h2 class="display on-video text-d2">{title}</h2>
       {detail && <p class="on-video max-w-120 text-paper-2">{detail}</p>}
     </div>
+  )
+}
+
+/** Loaded when it is needed: a map weighs more than all the rest of the cockpit. */
+function Ground({ bare }: { bare: boolean }) {
+  const [shown, setShown] = useState<{ FromAbove: ComponentType<{ bare: boolean }> }>()
+  useEffect(() => {
+    import('./FromAbove').then((found) => setShown({ FromAbove: found.default }))
+  }, [])
+  return shown ? <shown.FromAbove bare={bare} /> : null
+}
+
+/** What fills the window: the picture or, on a link without a camera, the map. */
+function Scene({ horizon, bare = false }: { horizon: boolean /** Without controls. */; bare?: boolean }) {
+  const { map, live, title, detail } = slice('picture').value
+  if (map) return <Ground bare={bare} />
+  return (
+    <>
+      <Stage>{horizon && <Horizon />}</Stage>
+      {!live && <NoPicture title={title} detail={detail} />}
+    </>
   )
 }
 
@@ -147,12 +169,14 @@ function Big({ value, unit, label }: { value: string; unit: string; label: strin
 export function Cockpit() {
   const view = slice('view').value
   const picture = slice('picture').value
+  const practice = slice('practice').value
+  // The bar of the simulator and the corner of the map, which do not fit side by side.
+  const crowded = practice && (practice.clip || practice.lesson || practice.drill || practice.crashed)
   const lane = 'top-19 left-1/2 w-max max-w-[min(720px,calc(100vw-250px))] -translate-x-1/2'
   if (view.viewer)
     return (
       <main class="relative h-full overflow-hidden bg-night">
-        <Stage>{view.parts.includes('horizon') && <Horizon />}</Stage>
-        {!picture.live && <NoPicture title={picture.title} detail={picture.detail} />}
+        <Scene bare horizon={view.parts.includes('horizon')} />
         <Viewer parts={view.parts} />
         <AlertLane class={lane} />
       </main>
@@ -160,15 +184,22 @@ export function Cockpit() {
   return (
     <main class="flex h-full flex-col bg-night">
       <div class="relative min-h-0 flex-1 overflow-hidden">
-        <Stage>{view.hud && <Horizon />}</Stage>
-        {!picture.live && <NoPicture title={picture.title} detail={picture.detail} />}
+        <Scene horizon={view.hud} />
         {picture.credit && (
           <span class="on-video absolute right-3.5 bottom-10 text-xs compact:bottom-8">{picture.credit}</span>
         )}
         <Topbar />
         <LeftRail />
         <RightRail />
-        <div class="absolute bottom-12 left-3 z-10 flex items-end gap-3 compact:bottom-9">
+        {/* In a small window, beside the rail: what lands the aircraft is never covered. */}
+        <div
+          class={cx(
+            'absolute left-3 z-10 flex items-end gap-3 tight:left-28',
+            // Over the scale of the map.
+            picture.map ? 'bottom-19 compact:bottom-17' : 'bottom-12 compact:bottom-9',
+            crowded && 'tight:hidden',
+          )}
+        >
           {view.hud && <MiniMap />}
           {picture.inset && <Inset label={picture.inset.label} />}
         </div>

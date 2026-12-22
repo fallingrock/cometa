@@ -27,7 +27,8 @@ function Wind({ wind }: { wind: NonNullable<Around['wind']> }) {
 
 /** Where the aircraft is, and what the air around it is like. The core chooses the ground; the page draws the marks. */
 export function MiniMap() {
-  const map = slice('mini').value
+  // With the map in the place of the picture, only what is said about the air.
+  const map = slice('picture').value.map ? null : slice('mini').value
   const { wind, zone } = slice('around').value
   if (!map && !wind && !zone) return null
   // Without signal, how old this is matters more than the airspace.
@@ -35,7 +36,7 @@ export function MiniMap() {
   return (
     <figure
       aria-label={t('Mapa')}
-      class={cx('cut edge w-44 bg-plate compact:w-36', map && 'h-33 compact:h-27')}
+      class={cx('cut edge bg-plate', map ? 'h-33 w-44 compact:h-27 compact:w-36' : 'w-max max-w-60')}
     >
       {map && <Ground map={map} />}
       {line && (
@@ -66,7 +67,7 @@ export function MiniMap() {
 
 const line = (points: [number, number][]) => points.map(([x, y]) => `${x * W},${y * H}`).join(' ')
 
-function Ground({ map }: { map: Chart }) {
+export function Ground({ map }: { map: Chart }) {
   const { ground, marks } = map
   const pilot = marks.find((mark) => mark.kind === 'pilot')
   const drone = marks.find((mark) => mark.kind === 'drone' || mark.kind === 'last')
@@ -114,7 +115,7 @@ function Ground({ map }: { map: Chart }) {
       </svg>
       <span class="absolute top-0 right-0 bg-night px-1.5 font-semibold text-xs">{t('N')}</span>
       {map.scale && (
-        <span class="absolute bottom-0 left-0 w-3/16 whitespace-nowrap border-paper border-b-2 text-xs [text-shadow:0_0_3px_#000,0_0_3px_#000]">
+        <span class="absolute bottom-1.5 left-2 w-3/16 whitespace-nowrap border-paper border-b-2 text-xs [text-shadow:0_0_3px_#000,0_0_3px_#000]">
           {map.scale}
         </span>
       )}

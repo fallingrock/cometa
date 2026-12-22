@@ -1,10 +1,11 @@
-// Every screen with pretend data, in the seven languages and at three sizes:
-// nothing cut, nothing outside, no control without a name and no errors.
+// Every screen with pretend data, in the seven languages and at four sizes:
+// nothing cut, covered or outside, no control without a name and no errors.
 //   pnpm screens [text in the address | whole addresses, as in the list below]
 import { createServer } from 'vite'
 import { openChrome, PROBE, READY } from './chrome.mjs'
 
-const SIZES = ['960x600', '1280x800', '1920x1080']
+// The first one is a handheld with the largest text.
+const SIZES = ['800x500', '960x600', '1280x800', '1920x1080']
 const LANGUAGES = ['es', 'en', 'fr', 'de', 'ru', 'ca', 'zh']
 const SCREENS = [
   'flying',
@@ -23,7 +24,10 @@ const SCREENS = [
   'flying,route,zone,hold',
   'whoop',
   'neo,novideo',
+  'mav,maps',
+  'mav,maps,viewer',
   'ground&page=connect',
+  'ground,full&page=connect',
   'off&page=connect',
   'ground&page=maps',
   'ground,maps&page=maps',

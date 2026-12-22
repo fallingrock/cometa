@@ -9,7 +9,7 @@ import { Num } from '../kit/Num'
 import { clamp, clock, cx, figure } from '../lib/format'
 import { t } from '../lib/t'
 
-const RAIL = 'cut edge absolute top-24 w-26 bg-plate compact:top-19 compact:w-23'
+const RAIL = 'cut edge absolute top-24 w-26 bg-plate compact:top-19 compact:w-23 tight:top-17'
 const CELL =
   'group relative flex h-17 w-full flex-col items-center justify-center gap-1.5 px-2 text-center font-medium text-sm leading-[1.15] transition-colors compact:h-14 compact:gap-1 compact:text-xs'
 /** Thin line between two cells that share the plate. */
@@ -206,11 +206,11 @@ function Gimbal({ can, target }: { can: boolean; target: number }) {
     draft.value = Math.round(UP - part * (UP - DOWN))
   }
   return (
-    <div class="flex flex-col items-center gap-1 border-line border-t pt-3 pb-2">
+    <div class="flex flex-col items-center gap-1 border-line border-t pt-3 pb-2 [@media(max-height:460px)]:hidden">
       <Num value={`${figure(shown)}°`} class="text-d1" />
       <div
         ref={ruler}
-        class={cx('h-33 w-full touch-none compact:h-24', !can && 'opacity-40')}
+        class={cx('h-33 w-full touch-none compact:h-24 tight:h-20', !can && 'opacity-40')}
         role="slider"
         aria-label={t('Cámara')}
         aria-valuemin={DOWN}
@@ -251,7 +251,7 @@ export function RightRail() {
   const { photo, record, capture, stream, vision, gimbal } = slice('deck').value
   if (!photo && !record && !capture && !stream && !vision && !gimbal) return null
   return (
-    <div class={cx(RAIL, 'right-3')} role="toolbar" aria-label={t('Cámara')}>
+    <div class={cx(RAIL, 'right-3 tight:[&>button]:h-12')} role="toolbar" aria-label={t('Cámara')}>
       {record && (
         <Cell
           act={record.on ? { ...record, label: clock(record.since) } : record}

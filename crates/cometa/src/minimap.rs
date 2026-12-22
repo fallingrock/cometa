@@ -273,6 +273,11 @@ impl Whereabouts {
     }
 }
 
+/// Where the aircraft is, or where it was when the signal went.
+pub(crate) fn aircraft(app: &CometaApp) -> Option<Point> {
+    Whereabouts::now(app).drone
+}
+
 /// The large maps of the page: everyone in degrees, longitude first.
 pub(crate) fn spots(app: &mut CometaApp) -> Value {
     let app = &*app;

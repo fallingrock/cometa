@@ -1,6 +1,7 @@
 import { ask, slice } from './bridge/client'
 import type { Page } from './bridge/types'
 import { MAIN } from './bridge/video'
+import { Ground } from './cockpit/MiniMap'
 import { Video } from './cockpit/Stage'
 import { Icon, type IconName, Mark } from './kit/Icon'
 import { FILL, TEXT } from './kit/layout'
@@ -25,6 +26,8 @@ function SmallCockpit() {
   const flight = slice('flight').value
   const { main } = slice('deck').value
   const alert = slice('alerts').value.main
+  const picture = slice('picture').value
+  const mini = slice('mini').value
   if (flight.source === 'none') return null
   const { battery, link } = flight
   const lands = main?.does === 'land'
@@ -35,10 +38,18 @@ function SmallCockpit() {
         onClick={() => ask('menu')}
         aria-label={t('Volver a la cabina')}
         title={t('Volver a la cabina')}
-        class="group cut cut-8 edge relative block aspect-16/9 w-full bg-plate"
+        class={cx(
+          'group cut cut-8 edge relative block w-full bg-plate',
+          picture.map ? 'aspect-4/3' : 'aspect-16/9',
+        )}
       >
-        <Video channel={MAIN} fill />
-        <span class="absolute inset-0 flex items-center justify-center bg-night/60 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+        {picture.map ? mini && <Ground map={mini} /> : <Video channel={MAIN} fill />}
+        {!picture.map && !picture.live && (
+          <span class="absolute inset-0 flex items-center justify-center text-paper-3" title={picture.title}>
+            <Icon name="video-off" />
+          </span>
+        )}
+        <span class="pointer-events-none absolute inset-0 flex items-center justify-center bg-night/60 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
           <Icon name="maximize" size={22} />
         </span>
         {alert && <span class={cx('absolute inset-x-0 bottom-0 h-1', FILL[alert.tone])} />}

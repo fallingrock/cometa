@@ -63,7 +63,7 @@ function Battery() {
     <div class="flex items-center gap-2.5 compact:gap-2">
       {percent != null && (
         <span
-          class="cut h-4 w-27 bg-plate-3 [--cut:4px] compact:w-16"
+          class="cut h-4 w-27 bg-plate-3 [--cut:4px] compact:w-16 max-[700px]:hidden"
           role="img"
           aria-label={`${t('Batería')} ${percent} %`}
         >
@@ -98,7 +98,7 @@ export function Strip() {
       />
       <div class="absolute inset-x-4 top-2 bottom-0 flex items-center gap-5 compact:inset-x-3 compact:top-1 compact:gap-3">
         <div
-          class="flex w-26 shrink-0 gap-2.5 compact:w-21 compact:gap-2"
+          class="flex w-26 shrink-0 gap-2.5 compact:w-21 compact:gap-2 max-[700px]:hidden"
           role="img"
           aria-label={t('Mandos')}
         >

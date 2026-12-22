@@ -68,12 +68,12 @@ export function Heading() {
   const known = useComputed(() => motion.value.heading != null)
   return (
     <div
-      class="cut cut-8 edge h-13 w-98 shrink-0 bg-plate compact:w-60"
+      class="cut cut-8 edge h-13 w-98 shrink-0 bg-plate compact:w-60 tight:w-44 tight:max-[700px]:w-24"
       role="img"
       aria-label={`${t('Rumbo')} ${text}`}
     >
       {known.value && (
-        <div class="tape absolute inset-0 overflow-hidden">
+        <div class="tape absolute inset-0 overflow-hidden max-[700px]:hidden">
           <svg class="absolute top-0 left-1/2 h-full w-px overflow-visible" aria-hidden="true">
             <g transform={slide}>
               <Tape />

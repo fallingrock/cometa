@@ -1,10 +1,12 @@
 import { Marker } from 'maplibre-gl'
 import { type ComponentChildren, render } from 'preact'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useSlice } from '../bridge/client'
 import type { Spot } from '../bridge/types'
 import { MarkShape } from '../kit/marks'
 import { type Place, useMap } from './MapView'
+import { route } from './route'
+import type { Over } from './style'
 
 /**
  * Something with its own drawing at one place of the map. It always faces the
@@ -55,33 +57,49 @@ export function Pin({
   return null
 }
 
-/** The aircraft, the pilot, the take-off point… with the drawing of the minimap. */
-export function Mark({ at, kind, turn, label, stale }: Partial<Spot> & Pick<Spot, 'kind'> & { at: Place }) {
+type Look = Partial<Spot> & Pick<Spot, 'kind'>
+
+/** The drawing of the minimap. It turns with the map. */
+export function Face({ kind, turn, label, stale }: Look) {
   return (
-    <Pin at={at} front={kind === 'drone'}>
-      <div class="pointer-events-none flex items-center" style={{ opacity: stale ? 0.55 : 1 }}>
-        <svg width="28" height="28" viewBox="-14 -14 28 28" class="overflow-visible" aria-hidden="true">
-          <g style={{ transform: `rotate(calc(${turn ?? 0}deg - var(--bearing, 0) * 1deg))` }}>
-            <MarkShape kind={kind} />
-          </g>
-        </svg>
-        {label && (
-          <span class="on-video absolute left-full whitespace-nowrap font-semibold text-sm">{label}</span>
-        )}
-      </div>
+    <div class="pointer-events-none relative flex items-center" style={{ opacity: stale ? 0.55 : 1 }}>
+      <svg width="28" height="28" viewBox="-14 -14 28 28" class="overflow-visible" aria-hidden="true">
+        <g style={{ transform: `rotate(calc(${turn ?? 0}deg - var(--bearing, 0) * 1deg))` }}>
+          <MarkShape kind={kind} />
+        </g>
+      </svg>
+      {label && (
+        <span class="on-video absolute left-full whitespace-nowrap font-semibold text-sm">{label}</span>
+      )}
+    </div>
+  )
+}
+
+/** The aircraft, the pilot, the take-off point… */
+export function Mark({ at, ...look }: Look & { at: Place }) {
+  return (
+    <Pin at={at} front={look.kind === 'drone'}>
+      <Face {...look} />
     </Pin>
   )
 }
 
+/** This flight so far. */
+export function useTrail(): Over | undefined {
+  const trail = useSlice('spots')?.trail
+  return useMemo(() => (trail && trail.length > 1 ? route('trail', trail) : undefined), [trail])
+}
+
 /** Everyone who is out there right now: aircraft, pilot, take-off point and traffic. */
-export function Everyone() {
+export function Everyone({ but }: { /** Drawn somewhere else. */ but?: Spot }) {
   const spots = useSlice('spots')
   return (
     <>
-      {spots?.marks.map((mark, i) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: any marker can take any place
-        <Mark key={i} {...mark} />
-      ))}
+      {spots?.marks.map(
+        (mark, i) =>
+          // biome-ignore lint/suspicious/noArrayIndexKey: any marker can take any place
+          mark !== but && <Mark key={i} {...mark} />,
+      )}
     </>
   )
 }

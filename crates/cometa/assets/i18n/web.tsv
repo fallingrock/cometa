@@ -1,4 +1,5 @@
 1 modelo	1 model	1 modèle	1 Modell	1 модель	1 model	1 个模型
+A este Windows le falta Microsoft Edge WebView2, que dibuja la interfaz. ¿Abrir la descarga de Microsoft? Cuando lo instales, vuelve a abrir Cometa.	This Windows is missing Microsoft Edge WebView2, which draws the interface. Open the Microsoft download? Once it is installed, open Cometa again.	Il manque à ce Windows Microsoft Edge WebView2, qui dessine l’interface. Ouvrir le téléchargement de Microsoft ? Une fois installé, rouvrez Cometa.	Auf diesem Windows fehlt Microsoft Edge WebView2, das die Oberfläche zeichnet. Den Download von Microsoft öffnen? Starte Cometa nach der Installation erneut.	В этой Windows нет Microsoft Edge WebView2, который рисует интерфейс. Открыть загрузку Microsoft? После установки снова откройте Cometa.	A aquest Windows li falta Microsoft Edge WebView2, que dibuixa la interfície. Vols obrir la baixada de Microsoft? Quan l’hagis instal·lat, torna a obrir Cometa.	此 Windows 缺少用于绘制界面的 Microsoft Edge WebView2。要打开 Microsoft 的下载页面吗？安装完成后，请重新打开 Cometa。
 a la derecha	to the right	à droite	nach rechts	вправо	a la dreta	向右
 a la izquierda	to the left	à gauche	nach links	влево	a l’esquerra	向左
 abajo	down	plus bas	nach unten	вниз	avall	向下
@@ -30,6 +31,7 @@ Carga antes de volar.	Charge before flying.	Chargez avant de voler.	Vor dem Flug
 Centra los sticks un momento para activar los mandos.	Center the sticks for a moment to enable control.	Centrez les sticks un instant pour activer les commandes.	Zentriere kurz die Sticks, um die Steuerung zu aktivieren.	Ненадолго верните стики в центр, чтобы включить управление.	Centra els sticks un moment per activar els comandaments.	将摇杆回中片刻以启用控制。
 Centra los sticks un momento. Después, subir el gas cancela.	Center the sticks for a moment. After that, raising the throttle cancels.	Centrez les sticks un instant. Ensuite, monter les gaz annule.	Zentriere kurz die Sticks. Danach bricht mehr Gas ab.	Ненадолго верните стики в центр. После этого увеличение газа отменяет.	Centra els sticks un moment. Després, pujar el gas cancel·la.	将摇杆回中片刻。之后推高油门可取消。
 Centra los sticks y suelta los botones	Center the sticks and release the buttons	Centrez les sticks et relâchez les boutons	Sticks zentrieren und Tasten loslassen	Верните стики в центр и отпустите кнопки	Centra els sticks i deixa anar els botons	摇杆回中并松开按键
+Centrar en el dron	Centre on the drone	Centrer sur le drone	Auf die Drohne zentrieren	Держать дрон в центре	Centra en el dron	以无人机为中心
 Cerrando Cometa…	Closing Cometa…	Fermeture de Cometa…	Cometa wird beendet…	Cometa закрывается…	S'està tancant Cometa…	正在关闭 Cometa…
 Cerrar el vídeo	Close the video	Fermer la vidéo	Video schließen	Закрыть видео	Tanca el vídeo	关闭视频
 Cerrar Steam	Close Steam	Fermer Steam	Steam schließen	Закрыть Steam	Tanca Steam	关闭 Steam
@@ -107,7 +109,6 @@ Esperando el modo de Betaflight	Waiting for the Betaflight mode	En attente du mo
 Esta compilación no trae FFmpeg y no puede abrir capturadoras.	This build has no FFmpeg and cannot open capture cards.	Cette version n’inclut pas FFmpeg et ne peut pas ouvrir de carte de capture.	Dieser Build enthält kein FFmpeg und kann keine Capture-Karten öffnen.	В этой сборке нет FFmpeg, карты захвата открыть нельзя.	Aquesta compilació no porta FFmpeg i no pot obrir capturadores.	此版本不含 FFmpeg，无法打开采集卡。
 Estado del enlace	Link status	État de la liaison	Verbindungsstatus	Состояние связи	Estat de l'enllaç	链路状态
 Este equipo no puede abrir el vídeo de ejemplo.	This computer cannot open the sample video.	Cet ordinateur ne peut pas ouvrir la vidéo d’exemple.	Dieser Computer kann das Beispielvideo nicht öffnen.	Этот компьютер не может открыть пример видео.	Aquest equip no pot obrir el vídeo d’exemple.	此电脑无法打开示例视频。
-A este Windows le falta Microsoft Edge WebView2, que dibuja la interfaz. ¿Abrir la descarga de Microsoft? Cuando lo instales, vuelve a abrir Cometa.	This Windows is missing Microsoft Edge WebView2, which draws the interface. Open the Microsoft download? Once it is installed, open Cometa again.	Il manque à ce Windows Microsoft Edge WebView2, qui dessine l’interface. Ouvrir le téléchargement de Microsoft ? Une fois installé, rouvrez Cometa.	Auf diesem Windows fehlt Microsoft Edge WebView2, das die Oberfläche zeichnet. Den Download von Microsoft öffnen? Starte Cometa nach der Installation erneut.	В этой Windows нет Microsoft Edge WebView2, который рисует интерфейс. Открыть загрузку Microsoft? После установки снова откройте Cometa.	A aquest Windows li falta Microsoft Edge WebView2, que dibuixa la interfície. Vols obrir la baixada de Microsoft? Quan l’hagis instal·lat, torna a obrir Cometa.	此 Windows 缺少用于绘制界面的 Microsoft Edge WebView2。要打开 Microsoft 的下载页面吗？安装完成后，请重新打开 Cometa。
 Gas al ~ %	Throttle ~ %	Gaz à ~ %	Gas ~ %	Газ ~ %	Gas al ~ %	油门 ~ %
 GPS	GPS	GPS	GPS	GPS	GPS	GPS
 GPS débil: ~ satélites	Weak GPS: ~ satellites	GPS faible : ~ satellites	Schwaches GPS: ~ Satelliten	Слабый GPS: спутников ~	GPS feble: ~ satèl·lits	GPS 信号弱：~ 颗卫星
@@ -189,8 +190,9 @@ Revisa la zona	Check the area	Vérifiez la zone	Gebiet prüfen	Проверьт�
 S	S	S	S	Ю	S	南
 Sale solo en cuanto llegue su primer latido.	It goes away with its first heartbeat.	Il disparaît dès le premier heartbeat.	Das verschwindet mit dem ersten Heartbeat.	Исчезнет с первым heartbeat.	Desapareix quan arriba el primer batec.	收到首个心跳后会自动消失。
 Salir de Cometa	Quit Cometa	Quitter Cometa	Cometa beenden	Завершить Cometa	Surt de Cometa	退出 Cometa
+Salir de la pantalla completa (F11)	Leave full screen (F11)	Quitter le plein écran (F11)	Vollbild beenden (F11)	Выйти из полноэкранного режима (F11)	Surt de la pantalla completa (F11)	退出全屏（F11）
 Salir del simulador	Leave the simulator	Quitter le simulateur	Simulator verlassen	Выйти из симулятора	Surt del simulador	退出模拟器
-Salir del visor	Leave the viewer	Quitter la visionneuse	Vollbild verlassen	Закрыть просмотр	Surt del visor	退出查看器
+Salir del visor	Leave the viewer	Quitter la visionneuse	Bildansicht verlassen	Закрыть просмотр	Surt del visor	退出查看器
 SE	SE	SE	SO	ЮВ	SE	东南
 Se corta el enlace y el dron queda sin mando unos segundos. Aterriza antes si puedes.	The link drops and the drone is without control for a few seconds. Land first if you can.	La liaison est coupée et le drone reste sans commande quelques secondes. Atterrissez d’abord si possible.	Die Verbindung bricht ab und die Drohne ist einige Sekunden ohne Steuerung. Lande möglichst zuerst.	Связь прервётся, и дрон несколько секунд будет без управления. По возможности сначала приземлитесь.	Es talla l’enllaç i el dron queda sense comandament uns segons. Aterra abans si pots.	连接将中断，无人机会有几秒钟失去控制。如有可能，请先降落。
 Se nivela solo y ayuda a mantener la altura.	Levels itself and helps hold the altitude.	Se stabilise seul et aide à tenir l’altitude.	Richtet sich selbst aus und hilft, die Höhe zu halten.	Выравнивается сам и помогает держать высоту.	S’anivella sol i ajuda a mantenir l’alçada.	自动调平并协助保持高度。
@@ -227,6 +229,7 @@ Ventana	Window	Fenêtre	Fenster	Окно	Finestra	窗口
 Ver la clave	Show the password	Afficher le mot de passe	Passwort anzeigen	Показать пароль	Mostra la clau	显示密码
 Viento	Wind	Vent	Wind	Ветер	Vent	风
 Viento: ~	Wind: ~	Vent : ~	Wind: ~	Ветер: ~	Vent: ~	风：~
+Visto por última vez: ~	Last seen: ~	Vu pour la dernière fois : ~	Zuletzt gesehen: ~	Последний контакт: ~	Vist per última vegada: ~	最后出现：~
 Volver y aterrizar	Return and land	Revenir et atterrir	Zurückkehren und landen	Вернуться и приземлиться	Torna i aterra	返航并降落
 Vuela sin dron	Fly without a drone	Voler sans drone	Fliegen ohne Drohne	Полёт без дрона	Vola sense dron	无需无人机即可飞行
 Vuelas con el teclado	You are flying with the keyboard	Vous volez au clavier	Du fliegst mit der Tastatur	Вы управляете с клавиатуры	Voles amb el teclat	正在用键盘飞行
@@ -256,4 +259,3 @@ Zona sin comprobar	Area not checked	Zone non vérifiée	Gebiet nicht geprüft	З
 ¿Reconectar en vuelo?	Reconnect in flight?	Reconnecter en vol ?	Im Flug neu verbinden?	Переподключиться в полёте?	Reconnectar en vol?	飞行中重新连接？
 ¿Salir con el dron en vuelo?	Quit with the drone in flight?	Quitter avec le drone en vol ?	Beenden, während die Drohne fliegt?	Выйти, пока дрон в полёте?	Sortir amb el dron en vol?	无人机飞行中，确定退出？
 ¿Volver a casa?	Return home?	Revenir au point de départ ?	Zum Startpunkt zurückkehren?	Вернуться домой?	Tornar a casa?	返航？
-Visto por última vez: ~	Last seen: ~	Vu pour la dernière fois : ~	Zuletzt gesehen: ~	Последний контакт: ~	Vist per última vegada: ~	最后出现：~

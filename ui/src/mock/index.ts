@@ -38,6 +38,7 @@ const ground = has('ground')
 const off = has('off')
 const lost = has('lost')
 const whoop = has('whoop')
+const mav = has('mav')
 const flying = !ground && !off
 
 export const state: Slices = {
@@ -47,7 +48,7 @@ export const state: Slices = {
     lang: (query.get('lang') as Lang | null) ?? 'es',
     viewer: has('viewer'),
     hud: true,
-    fullscreen: false,
+    fullscreen: has('full'),
     parts: ['heading', 'horizon', 'speed', 'height', 'battery', 'summary', 'link', 'map'],
     still: false,
     unseen: has('unseen') ? 2 : 0,
@@ -56,8 +57,8 @@ export const state: Slices = {
     os: 'mac',
   },
   flight: {
-    source: off ? 'none' : whoop ? 'elrs' : has('neo') ? 'neo' : 'sim',
-    name: whoop ? 'Meteor75 Pro' : has('neo') ? 'DJI Neo' : 'Simulador',
+    source: off ? 'none' : whoop ? 'elrs' : mav ? 'mavlink' : has('neo') ? 'neo' : 'sim',
+    name: whoop ? 'Meteor75 Pro' : mav ? 'MAVLink' : has('neo') ? 'DJI Neo' : 'Simulador',
     link: lost
       ? { stage: 'lost', text: 'Sin señal', tone: 'danger', age: '6 s' }
       : { stage: 'live', text: '', tone: 'ok', age: '12 ms' },
@@ -108,13 +109,13 @@ export const state: Slices = {
     home: ground || whoop ? null : act('Volver a casa'),
     force: ground || whoop ? null : act('Aterrizar ya'),
     input: ground && !whoop ? { ...act('Mando'), now: 'pad' } : null,
-    mode: whoop ? null : { ...act('Modo normal'), sport: false },
+    mode: whoop || mav ? null : { ...act('Modo normal'), sport: false },
     photo: act('Foto'),
     record: { ...act('Grabar'), on: has('rec'), since: has('rec') ? 42 : null },
     capture: has('capture') ? { ...act('HDMI'), on: true } : null,
     stream: has('stream') ? { ...act('Emitiendo'), on: true } : null,
     vision: { ...act('Visión'), on: has('vision') },
-    gimbal: whoop ? null : { can: !ground, target: -15 },
+    gimbal: whoop || mav ? null : { can: !ground, target: -15 },
   },
   hold: has('hold') ? 0.6 : 0,
   alerts: {
@@ -148,10 +149,11 @@ export const state: Slices = {
       }
     : null,
   picture: {
-    live: !has('novideo'),
+    live: !has('novideo') && !mav,
+    map: mav,
     title: has('novideo') ? 'Esperando el vídeo' : '',
     detail: has('novideo') ? 'El dron ya responde. La imagen tarda unos segundos.' : '',
-    credit: whoop || has('neo') || off ? '' : 'PNOA y MDT, IGN/CNIG, CC BY 4.0 scne.es',
+    credit: whoop || mav || has('neo') || off ? '' : 'PNOA y MDT, IGN/CNIG, CC BY 4.0 scne.es',
     fill: true,
     inset: has('inset') ? { label: 'HDMI' } : null,
   },
@@ -223,7 +225,7 @@ export const state: Slices = {
   },
   around: {
     wind: { text: '3 m/s', from: 315, tone: 'ok' },
-    zone: has('zone') ? { text: 'Zona con aviso: CTR Reus', tone: 'warn' } : null,
+    zone: has('zone') ? { text: 'Zona publicada', tone: 'danger' } : null,
   },
   practice: whoop
     ? null
@@ -367,7 +369,7 @@ async function picture(channel: number, src: string, w: number, h: number) {
   setInterval(() => feed(out.buffer), 200)
 }
 const LAKE = 'grafito/Embalse.jpg'
-if (!has('novideo')) picture(MAIN, has('forest') ? 'grafito/Encinar.png' : LAKE, 1280, 720)
+if (!has('novideo') && !mav) picture(MAIN, has('forest') ? 'grafito/Encinar.png' : LAKE, 1280, 720)
 if (has('inset')) picture(INSET, LAKE, 640, 360)
 
 if (has('move')) {

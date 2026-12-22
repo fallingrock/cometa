@@ -115,9 +115,26 @@ export async function openChrome() {
   }
 }
 
-/** Text cut without an ellipsis, labels of a control cut at all, things outside the window and controls without a name. */
+/** Text cut without an ellipsis, labels of a control cut at all, things outside the window or under others and controls without a name. */
 export const PROBE = `(() => {
   const bad = []
+  const top = [...document.querySelectorAll('dialog[open]')].at(-1) ?? document
+  const covered = (el) => {
+    const box = el.getBoundingClientRect()
+    const port = el.closest('.overflow-y-auto, .overflow-x-auto, .overflow-auto')?.getBoundingClientRect()
+    return [0.2, 0.5, 0.8].some((part) => {
+      const [x, y] = [box.left + box.width * part, box.top + box.height / 2]
+      if (port && (x < port.left || x > port.right || y < port.top || y > port.bottom)) return false
+      const hit = document.elementFromPoint(x, y)
+      return hit && !el.contains(hit) && !hit.contains(el)
+    })
+  }
+  for (const el of top.querySelectorAll('button, input, select, textarea, a[href], summary, [role=slider], h1, h2, p, dt, dd, span')) {
+    const style = getComputedStyle(el)
+    const box = el.getBoundingClientRect()
+    if (box.width < 2 || el.disabled || !el.checkVisibility() || style.pointerEvents === 'none' || el.closest('.sr-only, [aria-hidden=true], .maplibregl-marker')) continue
+    if (covered(el)) bad.push('covered: ' + (el.getAttribute('aria-label') ?? el.textContent.trim()).slice(0, 50))
+  }
   for (const el of document.querySelectorAll('button, p, h1, h2, h3, label, dt, dd, span, legend')) {
     const style = getComputedStyle(el)
     const box = el.getBoundingClientRect()
@@ -145,7 +162,16 @@ export const READY = `(async () => {
   await document.fonts.ready
   await Promise.all([...document.images].map((image) => image.decode().catch(() => {})))
   await new Promise((r) => setTimeout(r, 900))
+  // A busy computer may still be bringing a part of the screen.
+  for (let seen = -1, i = 0; i < 20; i++) {
+    const now = performance.getEntriesByType('resource').length
+    if (now === seen) break
+    seen = now
+    await new Promise((r) => setTimeout(r, 250))
+  }
   // A canvas is 300 pixels wide until its first picture; some screens never get one.
   const blank = () => [...document.querySelectorAll('canvas')].some((c) => c.width === 300)
   for (let i = 0; i < 40 && blank(); i++) await new Promise((r) => setTimeout(r, 50))
+  const drawing = () => document.querySelector('.maplibregl-map:not([data-idle])')
+  for (let i = 0; i < 100 && drawing(); i++) await new Promise((r) => setTimeout(r, 50))
 })()`

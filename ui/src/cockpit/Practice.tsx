@@ -158,9 +158,9 @@ export function PracticeBar() {
     return (
       <Plate label={drill.label}>
         <div class="grid min-w-0 flex-1 gap-2 px-3 py-1">
-          <p class="flex items-baseline justify-between gap-4">
+          <p class="flex items-baseline justify-between gap-4 compact:grid compact:gap-0">
             <strong class="truncate font-semibold">{drill.label}</strong>
-            <span class="whitespace-nowrap text-paper-2 text-sm tabular-nums">{drill.detail}</span>
+            <span class="truncate text-paper-2 text-sm tabular-nums">{drill.detail}</span>
           </p>
           <div class="grid grid-cols-3 gap-1" aria-hidden="true">
             {[0, 1, 2].map((step) => (
@@ -186,7 +186,7 @@ function Plate({ label, children }: { label: string; children: preact.ComponentC
   return (
     <section
       aria-label={label}
-      class="cut edge absolute bottom-14 left-1/2 z-10 flex w-[min(620px,calc(100vw-440px))] min-w-100 -translate-x-1/2 items-center gap-2 bg-plate p-2 compact:bottom-11"
+      class="cut edge absolute bottom-14 left-1/2 z-10 flex w-[min(620px,calc(100vw-440px))] min-w-100 -translate-x-1/2 items-center gap-2 bg-plate p-2 compact:bottom-11 tight:w-[calc(100vw-232px)]"
     >
       {children}
     </section>

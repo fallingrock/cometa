@@ -4168,6 +4168,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
   "picture": [
     {
       "live": false,
+      "map": false,
       "title": "Esperando el vídeo",
       "detail": "El dron ya responde. La imagen tarda unos segundos.",
       "fill": false,
@@ -4176,6 +4177,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     },
     {
       "live": false,
+      "map": false,
       "title": "Esperando el vídeo",
       "detail": "El dron ya responde. La imagen tarda unos segundos.",
       "fill": false,
@@ -4186,6 +4188,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     },
     {
       "live": false,
+      "map": false,
       "title": "No se pudo conectar",
       "detail": "No se obtuvo IP",
       "fill": false,
@@ -4194,6 +4197,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     },
     {
       "live": false,
+      "map": false,
       "title": "Preparando la escena",
       "detail": "",
       "fill": true,
@@ -4202,6 +4206,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     },
     {
       "live": false,
+      "map": false,
       "title": "Sin conexión",
       "detail": "Enciende el dron y pulsa Conectar",
       "fill": false,
@@ -4210,6 +4215,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     },
     {
       "live": false,
+      "map": false,
       "title": "Sin imagen",
       "detail": "Abre la capturadora HDMI para ver la imagen de las gafas.",
       "fill": false,
@@ -4218,14 +4224,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     },
     {
       "live": false,
-      "title": "Sin imagen",
-      "detail": "MAVLink solo trae la telemetría.",
-      "fill": false,
-      "inset": null,
-      "credit": ""
-    },
-    {
-      "live": false,
+      "map": false,
       "title": "Sin vídeo",
       "detail": "Este equipo no puede abrir el vídeo de ejemplo.",
       "fill": false,
@@ -4233,7 +4232,26 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "credit": ""
     },
     {
+      "live": false,
+      "map": true,
+      "title": "Sin imagen",
+      "detail": "Abre la capturadora HDMI para ver la imagen de las gafas.",
+      "fill": false,
+      "inset": null,
+      "credit": ""
+    },
+    {
+      "live": false,
+      "map": true,
+      "title": "Sin imagen",
+      "detail": "MAVLink solo trae la telemetría.",
+      "fill": false,
+      "inset": null,
+      "credit": ""
+    },
+    {
       "live": true,
+      "map": false,
       "title": "",
       "detail": "",
       "fill": true,
@@ -4242,6 +4260,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     },
     {
       "live": true,
+      "map": false,
       "title": "",
       "detail": "",
       "fill": true,

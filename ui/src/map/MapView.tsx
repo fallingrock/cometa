@@ -113,6 +113,8 @@ export function MapView({
     made.on('rotate', turn)
     turn()
     made.once('style.load', () => setMap(made))
+    // For the pictures of `scripts/`: nothing is left to load or to draw.
+    made.once('idle', () => box.current?.setAttribute('data-idle', ''))
     return () => {
       setMap(null)
       made.remove()
@@ -143,7 +145,7 @@ export function MapView({
       </Empty>
     )
   return (
-    <div class={cx('relative h-full w-full overflow-hidden bg-night', cls)}>
+    <div class={cx('relative isolate h-full w-full overflow-hidden bg-night', cls)}>
       <div ref={box} class="absolute inset-0" />
       {map && has && (
         <Here.Provider value={map}>
@@ -202,15 +204,18 @@ function Legend({ credit }: { credit: string }) {
     return { ...scaleBar(across / 2 ** map.getZoom(), 110), leaning: map.getPitch() > 20 }
   })
   return (
-    <div class="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-4 text-xs">
+    <div class="pointer-events-none absolute inset-x-0 bottom-[var(--legend,0px)] flex items-end justify-between gap-4 text-xs">
       {/* From the side, a metre is not the same length near and far. */}
       <span
-        class={cx('on-video mb-3 ml-3 border-paper border-b-2 pb-0.5 font-medium', leaning && 'invisible')}
+        class={cx(
+          'on-video mb-3 ml-3 [display:var(--scale,block)] border-paper border-b-2 pb-0.5 font-medium',
+          leaning && 'invisible',
+        )}
         style={{ width: `${width}px` }}
       >
         {metres < 1000 ? `${metres} m` : `${metres / 1000} km`}
       </span>
-      <span class="max-w-3/5 bg-night/70 px-2 py-1 text-right text-paper-2">{credit}</span>
+      <span class="ml-auto max-w-3/5 bg-night/70 px-2 py-1 text-right text-paper-2">{credit}</span>
     </div>
   )
 }

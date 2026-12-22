@@ -2,6 +2,7 @@ import type { ComponentChildren } from 'preact'
 import type { Tone } from '../bridge/types'
 import { cx } from '../lib/format'
 import { Icon, type IconName } from './Icon'
+import { Leave } from './Leave'
 
 export const TEXT: Record<Tone, string> = {
   ok: 'text-mint',
@@ -43,6 +44,7 @@ export function Page({
           {title}
         </h1>
         {tools}
+        <Leave />
       </header>
       {tabs}
       <div

@@ -5,7 +5,7 @@ import { Button, Segmented } from '../kit/controls'
 import { Page } from '../kit/layout'
 import { t } from '../lib/t'
 import { MapTools, MapView, type Place, useMap } from '../map/MapView'
-import { Everyone } from '../map/Pin'
+import { Everyone, useTrail } from '../map/Pin'
 import { together } from '../map/route'
 import { Layers } from './Layers'
 import { asked, look, type Mode, type ModeName, mode } from './mode'
@@ -83,8 +83,12 @@ export default function MapsPage() {
   const { Panel, OnMap, Below, Instead, over } = shown?.mode ?? {}
   const zones = useZones()
   const own = over?.value
+  const trail = useTrail()
   // The same object while nothing changes, or the map redraws its style.
-  const drawn = useMemo(() => (zones && own ? together(zones, own) : (zones ?? own)), [zones, own])
+  const drawn = useMemo(
+    () => together(...[zones, trail, own].filter((part) => part != null)),
+    [zones, trail, own],
+  )
   return (
     <Page
       title={t('Mapas')}

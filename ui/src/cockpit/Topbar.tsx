@@ -9,10 +9,21 @@ import { Heading } from './Heading'
 
 const PLATE = 'cut cut-8 edge flex h-11 items-center bg-plate font-medium transition-colors'
 
-function Pair({ label, children, tone }: { label: string; children: string; tone?: string }) {
+function Pair({
+  label,
+  children,
+  tone,
+  plain,
+}: {
+  label: string
+  children: string
+  tone?: string
+  /** The figure says by itself what it is, when the name does not fit. */
+  plain?: boolean
+}) {
   return (
     <span class="flex items-baseline gap-1.5 whitespace-nowrap">
-      <span class="font-normal text-paper-2 text-sm">{label}</span>
+      <span class={cx('font-normal text-paper-2 text-sm', plain && 'tight:sr-only')}>{label}</span>
       <span class={cx('font-semibold tabular-nums', tone)}>{children}</span>
     </span>
   )
@@ -61,7 +72,7 @@ function Status() {
         aria-label={t('Solo la imagen (F8)')}
         title={t('Solo la imagen (F8)')}
         onClick={() => ask('viewer')}
-        class={cx(PLATE, 'w-11 shrink-0 justify-center hover:bg-plate-2')}
+        class={cx(PLATE, 'w-11 shrink-0 justify-center hover:bg-plate-2 max-[700px]:hidden')}
       >
         <Icon name="maximize" size={18} />
       </button>
@@ -77,10 +88,14 @@ function Status() {
             {gps.satellites == null ? NONE : String(gps.satellites)}
           </Pair>
         )}
-        <Pair label={t('Enlace')} tone={link.tone === 'ok' ? undefined : TEXT[link.tone]}>
+        <Pair plain label={t('Enlace')} tone={link.tone === 'ok' ? undefined : TEXT[link.tone]}>
           {link.age || NONE}
         </Pair>
-        {flight.airborne != null && <Pair label={t('En vuelo')}>{clock(flight.airborne)}</Pair>}
+        {flight.airborne != null && (
+          <Pair plain label={t('En vuelo')}>
+            {clock(flight.airborne)}
+          </Pair>
+        )}
       </button>
       {open && <Diagnosis onClose={() => setOpen(false)} />}
     </div>

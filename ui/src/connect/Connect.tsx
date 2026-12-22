@@ -3,6 +3,7 @@ import relief from '../assets/relief.svg'
 import { ask, slice, useSlice } from '../bridge/client'
 import { Button, Choices, Field, Segmented, Select, Switch } from '../kit/controls'
 import { Icon } from '../kit/Icon'
+import { Leave } from '../kit/Leave'
 import { Note, TEXT } from '../kit/layout'
 import { cx, figure } from '../lib/format'
 import { msg, t } from '../lib/t'
@@ -403,11 +404,14 @@ export default function ConnectPage() {
           aria-label={chosen.name}
           class="flex w-110 shrink-0 flex-col gap-6 overflow-y-auto border-line border-l bg-night px-8 py-8 compact:w-100 compact:gap-4 compact:px-6 compact:py-5"
         >
-          <header>
-            <h1 class="display text-d4 compact:text-d3">{t(chosen.name)}</h1>
-            <p class={cx('pt-2', connect.tone === 'idle' ? 'text-paper-2' : TEXT[connect.tone])}>
-              {connect.note}
-            </p>
+          <header class="flex items-start gap-3">
+            <div class="mr-auto min-w-0">
+              <h1 class="display text-d4 compact:text-d3">{t(chosen.name)}</h1>
+              <p class={cx('pt-2', connect.tone === 'idle' ? 'text-paper-2' : TEXT[connect.tone])}>
+                {connect.note}
+              </p>
+            </div>
+            <Leave />
           </header>
           {connect.problem && (
             <Note tone={connect.problem.tone} title={connect.problem.title}>

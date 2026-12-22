@@ -700,12 +700,23 @@ fn picture(app: &mut CometaApp) -> Value {
         .map(|source| json!({"label": source.archive()}));
     json!({
         "live": app.video_live,
+        "map": map_instead(app),
         "title": title,
         "detail": detail,
         "fill": app.fill_video(),
         "inset": inset,
         "credit": if ground { "PNOA y MDT, IGN/CNIG, CC BY 4.0 scne.es" } else { "" },
     })
+}
+
+/// The link brings no picture but says where the aircraft is: the map takes
+/// the place of the camera.
+fn map_instead(app: &CometaApp) -> bool {
+    !app.video_live
+        && app.capture.is_none()
+        && app.demo.is_none()
+        && (app.is_mavlink() || app.is_elrs())
+        && crate::minimap::aircraft(app).is_some()
 }
 
 /// What is missing, not only that it is missing.
@@ -950,6 +961,12 @@ fn command(app: &mut CometaApp, ctx: &egui::Context, name: &str, args: &Args) ->
             app.menu_open = !open;
         }
         "viewer" => app.set_immersive(ctx, !app.immersive || app.menu_open),
+        "fullscreen" => {
+            if args.bool("on")? != app.fullscreen {
+                app.toggle_window_fullscreen(ctx);
+            }
+        }
+        "quit" => app.request_exit(),
         "safe" => app.request_dry(args.bool("on")?),
         "main" => match args.str("does")? {
             "land" => app.land(),
@@ -1187,4 +1204,48 @@ fn scenes() -> Vec<CometaApp> {
             );
         }),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::interaction::isolated_app;
+    use super::*;
+    use cometa_core::demo::demo_snapshot;
+
+    fn ask(app: &mut CometaApp, ctx: &egui::Context, name: &str, args: Value) {
+        command(app, ctx, name, &Args::of(args)).unwrap().unwrap();
+    }
+
+    #[test]
+    fn a_full_screen_can_be_left_without_a_keyboard() {
+        let (mut app, ctx) = isolated_app();
+        app.fullscreen = true;
+        ask(&mut app, &ctx, "fullscreen", json!({"on": true}));
+        assert!(app.fullscreen, "a late press must not undo itself");
+        ask(&mut app, &ctx, "fullscreen", json!({"on": false}));
+        assert!(!app.fullscreen);
+
+        app.snapshot = demo_snapshot();
+        assert!(app.maybe_flying());
+        ask(&mut app, &ctx, "quit", json!({}));
+        let asked = app.confirm.as_ref().map(|ask| &ask.action);
+        assert!(matches!(asked, Some(ConfirmAction::ExitInFlight)));
+    }
+
+    #[test]
+    fn the_map_takes_the_place_of_a_camera_that_is_not_there() {
+        let mut app = isolated_app().0;
+        app.snapshot = demo_snapshot();
+        for (method, instead) in [("mavlink", true), ("crsf", true), ("wifi", false)] {
+            app.snapshot.method = method.into();
+            assert_eq!(picture(&mut app)["map"], instead, "{method}");
+        }
+        app.snapshot.method = "mavlink".into();
+        app.video_live = true;
+        assert_eq!(picture(&mut app)["map"], false);
+        app.video_live = false;
+        app.snapshot.osd = None;
+        app.tracker.seen = None;
+        assert_eq!(picture(&mut app)["map"], false, "nobody knows where it is");
+    }
 }

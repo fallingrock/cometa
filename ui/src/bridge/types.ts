@@ -158,6 +158,8 @@ export interface Confirm {
 
 export interface Picture {
   live: boolean
+  /** No camera on this link, but it says where the aircraft is: the map goes in its place. */
+  map: boolean
   /** Empty while the picture is right: «Esperando el vídeo», «Vídeo detenido». */
   title: string
   detail: string
