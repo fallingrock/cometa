@@ -548,6 +548,7 @@ pub fn sync_cancellable(
         ..Default::default()
     };
     let mut changes = BTreeMap::new();
+    let mut unsaved_bytes = 0u64;
     let total = files.len();
     // Whatever fails, the files already stored must reach the manifest below.
     let failure = (|| -> Result<(), String> {
@@ -631,6 +632,16 @@ pub fn sync_cancellable(
                     );
                     outcome.uploaded += 1;
                     outcome.bytes_uploaded += file.size;
+                    // Checkpoint: a dropped network or a closed app must not
+                    // forget what is already stored. A failed one is retried.
+                    unsaved_bytes += file.size;
+                    if (changes.len() >= 10 || unsaved_bytes >= SINGLE_UPLOAD_LIMIT)
+                        && push_manifest(&c, &base, &token, manifest, changes.clone(), &mut outcome)
+                            .is_ok()
+                    {
+                        changes.clear();
+                        unsaved_bytes = 0;
+                    }
                 }
                 Err(e)
                     if e.contains("Cuota")
@@ -894,6 +905,37 @@ mod tests {
                 }
             })
             .collect()
+    }
+
+    #[test]
+    fn long_sync_records_progress_before_it_ends() {
+        let mock = mock_server("never");
+        let account = CloudAccount {
+            api_base: mock.base.clone(),
+            token: "t".into(),
+            ..Default::default()
+        };
+        let mut manifest = RemoteManifest {
+            merge_files: true,
+            ..Default::default()
+        };
+        let files = (1..=12)
+            .map(|n| {
+                let bytes = format!("file {n}").into_bytes();
+                SyncFile {
+                    path: format!("m/g{n}.json"),
+                    sha256: sha256_bytes(&bytes),
+                    size: bytes.len() as u64,
+                    source: SyncSource::Bytes(bytes),
+                }
+            })
+            .collect();
+        sync_files(&account, &mut manifest, files, &|_| {}).unwrap();
+        let log = mock.log.lock().unwrap();
+        let at = |needle: &str| log.iter().position(|r| r.1.contains(needle)).unwrap();
+        // A network drop or a closed app after this point keeps the first ten.
+        assert!(at("/api/sync/manifest") < at("g11.json"));
+        assert_eq!(manifest.files.len(), 12);
     }
 
     #[test]
