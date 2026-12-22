@@ -5259,8 +5259,9 @@ pub(crate) fn issue_url(version: &str, os: &str, diagnostic: Option<&str>) -> St
 
 /// Only the documentation, update, weather, airspace and model pages the app
 /// itself links to may be opened in the browser.
-const BROWSER_HOSTS: [&str; 7] = [
+const BROWSER_HOSTS: &[&str] = &[
     "github.com",
+    "go.microsoft.com",
     "josete734.github.io",
     "open-meteo.com",
     "drones.enaire.es",

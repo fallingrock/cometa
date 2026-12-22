@@ -23,6 +23,8 @@ const DESIGN: LogicalSize<f64> = LogicalSize::new(1280., 800.);
 pub(crate) const SMALLEST: LogicalSize<f64> = LogicalSize::new(960., 600.);
 /// A page that never finishes loading must not hide the window for ever.
 const PATIENCE: Duration = Duration::from_secs(4);
+/// Microsoft's own installer of what draws the page on Windows.
+const WEBVIEW2: &str = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
 /// `--color-night` of the interface, so nothing flashes before the first paint.
 const NIGHT: (u8, u8, u8, u8) = (0, 0, 0, 0xff);
 
@@ -44,6 +46,9 @@ pub(crate) fn run(opts: AppOptions, size: LogicalSize<f64>, icon: Icon) -> i32 {
     let log = opts.controller.log.clone();
     // Automated checks of a debug build talk to the page from another browser.
     let hidden = cfg!(debug_assertions) && std::env::var_os("COMETA_NO_WINDOW").is_some();
+    if cfg!(windows) && !hidden && wry::webview_version().is_err() {
+        return without_webview(&log);
+    }
     let mut events = EventLoopBuilder::<ShellEvent>::with_user_event().build();
     #[cfg(target_os = "macos")]
     {
@@ -186,8 +191,6 @@ fn view(
     proxy: &EventLoopProxy<ShellEvent>,
     home: &Rc<OnceCell<String>>,
 ) -> Result<WebView, Failure> {
-    #[cfg(windows)]
-    wry::webview_version().map_err(|_| Missing)?;
     let (home, painted) = (Rc::clone(home), proxy.clone());
     let builder = WebViewBuilder::new_with_web_context(context)
         .with_background_color(NIGHT)
@@ -227,19 +230,22 @@ fn view(
     Ok(builder.build(window)?)
 }
 
-/// Windows 11 always has it. Windows 10 may not.
-#[cfg(windows)]
-#[derive(Debug)]
-struct Missing;
-#[cfg(windows)]
-impl std::error::Error for Missing {}
-#[cfg(windows)]
-impl std::fmt::Display for Missing {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(crate::i18n::t(
-            "Falta Microsoft Edge WebView2. Instálalo desde go.microsoft.com/fwlink/p/?LinkId=2124703 y vuelve a abrir Cometa.",
+/// Windows 11 always has WebView2. Windows 10 may not, and an update from a
+/// Cometa that did not need it is the first to notice.
+fn without_webview(log: &LogSink) -> i32 {
+    log.error("[app] webview2_missing");
+    let answer = rfd::MessageDialog::new()
+        .set_title(crate::i18n::t("No se pudo iniciar Cometa"))
+        .set_description(crate::i18n::t(
+            "A este Windows le falta Microsoft Edge WebView2, que dibuja la interfaz. ¿Abrir la descarga de Microsoft? Cuando lo instales, vuelve a abrir Cometa.",
         ))
+        .set_level(rfd::MessageLevel::Warning)
+        .set_buttons(rfd::MessageButtons::YesNo)
+        .show();
+    if answer == rfd::MessageDialogResult::Yes {
+        open_url(WEBVIEW2);
     }
+    1
 }
 
 fn failed(log: &LogSink, err: &dyn std::fmt::Display) -> i32 {
@@ -322,6 +328,11 @@ pub(crate) fn menu(app: Sender<Msg>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_missing_webview_can_be_downloaded() {
+        assert!(crate::app::browser_url_allowed(WEBVIEW2));
+    }
 
     #[test]
     fn the_design_grows_with_the_window_and_never_shrinks() {
