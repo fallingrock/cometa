@@ -4,25 +4,9 @@ import { Button, Field, Switch } from '../kit/controls'
 import { Icon } from '../kit/Icon'
 import { Note, Row, Section, TEXT } from '../kit/layout'
 import { cx, day } from '../lib/format'
-import { lang, msg, t } from '../lib/t'
+import { lang, t } from '../lib/t'
 import type { Airspace } from '../maps/types'
 import { Toggle } from './Setting'
-import type { Find } from './types'
-
-export const FIND: Find[] = [
-  {
-    id: 'zones_data',
-    title: msg('Zonas de vuelo de ENAIRE'),
-    words: msg('espacio aéreo, actualizar, restricciones'),
-  },
-  { id: 'enaire_show', title: msg('Mostrar las zonas en el mapa'), words: msg('espacio aéreo') },
-  { id: 'enaire_aero', title: msg('Zonas aeronáuticas') },
-  { id: 'enaire_urbano', title: msg('Zonas urbanas') },
-  { id: 'enaire_infra', title: msg('Zonas de infraestructuras') },
-  { id: 'pilot', title: msg('Tu posición'), words: msg('ubicación, GPS, GNSS') },
-  { id: 'weather_enabled', title: msg('Consultar el tiempo'), words: msg('meteorología, viento') },
-  { id: 'traffic_enabled', title: msg('Mostrar otros aviones'), words: msg('tráfico, ADS-B') },
-]
 
 const date = (stamp: string | null) => (stamp ? day(Date.parse(stamp) / 1000) : '—')
 

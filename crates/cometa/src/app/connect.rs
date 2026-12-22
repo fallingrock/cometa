@@ -22,7 +22,7 @@ pub(crate) const ZONE: Zone = Zone {
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Family {
+pub(super) enum Family {
     Neo,
     Fpv,
     Bench,
@@ -74,7 +74,7 @@ pub(super) fn brand_for(last_transport: &str) -> &'static str {
 }
 
 /// The link that is open or being opened.
-fn current_link(app: &CometaApp) -> Option<Family> {
+pub(super) fn current_link(app: &CometaApp) -> Option<Family> {
     if app.demo.is_some() {
         return Some(Family::Sim);
     }

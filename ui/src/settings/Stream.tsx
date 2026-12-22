@@ -9,11 +9,6 @@ import { Dialog } from '../kit/overlay'
 import { clock, cx, figure } from '../lib/format'
 import { msg, t } from '../lib/t'
 import type { Stream as State } from './links-types'
-import type { Find } from './types'
-
-export const FIND: Find[] = [
-  { id: 'stream', title: msg('Emisión en directo'), words: 'RTMP OBS YouTube Twitch directo stream' },
-]
 
 const SIZES = ['1080p', '720p', '480p']
 /** A real publisher only counts as on air while the program is receiving. */

@@ -1,10 +1,6 @@
 //! Names shared by the menu pages: which page a key opens, the settings
 //! sections, the notes of each version and the searches that ignore accents.
 
-use cometa_core::sync::lock;
-
-use crate::app::CometaApp;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
 pub enum Tab {
     #[default]
@@ -41,18 +37,6 @@ impl Tab {
         Tab::Settings,
     ];
 
-    /// Tecla de función que abre esta pestaña (1..7); None = pestaña sin F-key.
-    /// Tecla F de la pestaña = su POSICIÓN EN LA NAV VISUAL (`NAV`), no el
-    /// orden del enum. Antes la nav se pintaba con `NAV` y las teclas salían
-    /// de `ALL`: F5 abría REPLAY pero el botón de F5 era MANDO.
-    pub fn fkey(self) -> Option<u8> {
-        if self == Self::Autopilot {
-            return Some(10);
-        }
-        let i = Self::NAV.iter().position(|&t| t == self)?;
-        Some((i + 1) as u8)
-    }
-
     /// Pestaña que abre la tecla Fn (1..7), en el orden de la nav.
     pub fn from_fkey(n: u8) -> Self {
         if n == 10 {
@@ -62,27 +46,6 @@ impl Tab {
             .get((n.clamp(1, 7) - 1) as usize)
             .copied()
             .unwrap_or_default()
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum LogFilter {
-    #[default]
-    All,
-    Info,
-    Warn,
-    Error,
-}
-
-impl LogFilter {
-    fn min_level(self) -> cometa_core::logbuf::Level {
-        use cometa_core::logbuf::Level;
-        match self {
-            LogFilter::All => Level::Debug,
-            LogFilter::Info => Level::Info,
-            LogFilter::Warn => Level::Warn,
-            LogFilter::Error => Level::Error,
-        }
     }
 }
 
@@ -98,26 +61,6 @@ pub enum SettingsPage {
     System,
     Keys,
     Stream,
-}
-
-impl SettingsPage {
-    const PAGES: [(&'static str, Option<Self>); 9] = [
-        ("Vuelo", Some(Self::Flight)),
-        ("Seguridad", Some(Self::Safety)),
-        ("Zonas UAS", Some(Self::Zones)),
-        ("Vídeo", Some(Self::Video)),
-        ("Práctica", Some(Self::Practice)),
-        ("Enlaces", Some(Self::Links)),
-        ("Atajos", Some(Self::Keys)),
-        ("Emisión", Some(Self::Stream)),
-        ("Sistema", Some(Self::System)),
-    ];
-    fn label(self) -> &'static str {
-        Self::PAGES
-            .iter()
-            .find(|(_, page)| *page == Some(self))
-            .map_or("", |(label, _)| label)
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -156,13 +99,13 @@ pub(crate) fn fold(s: &str) -> String {
         .collect()
 }
 
-const CHANGELOG: &str = include_str!("../../../CHANGELOG.md");
-const THIRD_PARTY: &str = include_str!("../../../THIRD-PARTY.md");
-const GEIST_OFL: &str = include_str!("../assets/fonts/OFL.txt");
+pub(crate) const CHANGELOG: &str = include_str!("../../../CHANGELOG.md");
+pub(crate) const THIRD_PARTY: &str = include_str!("../../../THIRD-PARTY.md");
+pub(crate) const GEIST_OFL: &str = include_str!("../assets/fonts/OFL.txt");
 
 /// CHANGELOG → (título, cuerpo) por versión, la más nueva primero.
 /// «## [0.4.1] — 2026-12-11» se muestra como «0.4.1 · 2026-12-11».
-fn changelog_sections(md: &str) -> Vec<(String, &str)> {
+pub(crate) fn changelog_sections(md: &str) -> Vec<(String, &str)> {
     let mut out = Vec::new();
     let mut rest = md;
     while let Some(i) = rest.find("\n## [") {
@@ -181,51 +124,9 @@ fn changelog_sections(md: &str) -> Vec<(String, &str)> {
     out
 }
 
-// ---------------------------------------------------------------------------
-// REGISTRO
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// MANDO
-// ---------------------------------------------------------------------------
-
-/// Stick mode the link uses right now. ELRS keeps the previous one until
-/// control is turned on again, while the settings may already hold the new one.
-fn live_mode(app: &CometaApp) -> u8 {
-    if app.is_elrs() {
-        app.controller
-            .shared()
-            .map(|shared| lock(&shared.controls).control_mode)
-            .unwrap_or(app.settings.mode)
-    } else {
-        app.settings.mode
-    }
-}
-
-/// Refleja la asignación del enlace: en modo 1 CRSF intercambia los
-/// canales verticales y el enlace Wi-Fi intercambia ambos sticks.
-fn stick_labels(mode: u8, method: &str) -> (&'static str, &'static str) {
-    match (mode, method) {
-        (1, "crsf") => ("cabeceo ↕ · guiñada ↔", "gas ↕ · alabeo ↔"),
-        (1, _) => ("cabeceo ↕ · alabeo ↔", "gas ↕ · guiñada ↔"),
-        _ => ("gas ↕ · guiñada ↔", "cabeceo ↕ · alabeo ↔"),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn stick_labels_follow_the_active_link() {
-        let (left, right) = stick_labels(2, "wifi");
-        assert_eq!(stick_labels(1, "ble"), (right, left));
-        assert_eq!(stick_labels(2, "crsf"), (left, right));
-        assert_eq!(
-            stick_labels(1, "crsf"),
-            ("cabeceo ↕ · guiñada ↔", "gas ↕ · alabeo ↔")
-        );
-    }
 
     #[test]
     fn changelog_starts_with_this_version() {
@@ -283,11 +184,12 @@ mod tests {
                 n + 1,
                 n + 1
             );
-            assert_eq!(tab.fkey(), Some((n + 1) as u8));
         }
         assert_eq!(Tab::from_fkey(0), Tab::Connection);
         assert_eq!(Tab::from_fkey(42), Tab::Settings);
         // Y ninguna pestaña se queda sin tecla.
-        assert!(Tab::ALL.iter().all(|t| t.fkey().is_some()));
+        assert!(Tab::ALL
+            .iter()
+            .all(|t| Tab::NAV.contains(t) || *t == Tab::Autopilot));
     }
 }

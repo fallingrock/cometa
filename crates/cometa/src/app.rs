@@ -25,7 +25,7 @@ use crate::cli::Args;
 use crate::controller::{ConnectEvent, ConnectKind, Controller};
 use crate::format;
 use crate::i18n::{fill, t};
-use crate::menu::{self, LogFilter, Tab};
+use crate::menu::{self, Tab};
 use crate::theme::{self, Tone};
 use cometa_core::sync::lock;
 
@@ -382,17 +382,11 @@ pub struct CometaApp {
     pub revisions: cometa_core::sync::RevisionBus,
     pub menu_tab: Tab,
     pub settings_page: menu::SettingsPage,
-    pub settings_query: String,
     demo_toast: Option<String>,
-    /// Perfiles de vuelo: lista cargada y nombre seleccionado en el desplegable.
-    pub profiles: Vec<cometa_core::settings::FlightProfile>,
-    pub profile_sel: usize,
-    pub profile_name: String,
+    pub(crate) panel: settings::State,
     pub log_lines: Vec<LogLine>,
     log_seq: u64,
     pub log_counts: (u64, u64),
-    pub log_filter: LogFilter,
-    pub log_query: String,
     errs_seen: u64,
     pub ssid: String,
     pub psk: String,
@@ -402,9 +396,6 @@ pub struct CometaApp {
     maps_page: maps::State,
     pub player: crate::player::MissionPlayer,
     pub batteries: cometa_core::batteries::BatteryStore,
-    pub batt_new_name: String,
-    pub batt_new_cells: u8,
-    pub batt_new_mah: u32,
     prev_airborne: bool,
     pub(crate) alerts: alerts::AlertManager,
     controls: control::ManualControl,
@@ -448,7 +439,6 @@ pub struct CometaApp {
     /// 2 is 200%. egui applies it as `zoom_factor` on the following pass.
     ui_zoom: f32,
     /// Scroll to the HUD editor on the next Video settings frame.
-    pub focus_hud: bool,
     pub toasts: VecDeque<Toast>,
     force_btn_hold: Option<Instant>,
     f_hold: Option<Instant>,
@@ -758,18 +748,13 @@ impl CometaApp {
                     _ => None,
                 })
                 .unwrap_or_default(),
-            settings_query: std::env::var("COMETA_QUERY").unwrap_or_default(),
             // COMETA_TOAST=<texto>: fuerza un aviso al arrancar para poder
             // comprobar por captura dónde se pinta y qué tapa.
             demo_toast: std::env::var("COMETA_TOAST").ok(),
-            profiles: cometa_core::settings::load_profiles(&opts.settings_path),
-            profile_sel: 0,
-            profile_name: String::new(),
+            panel: settings::State::new(&opts.settings_path),
             log_lines: Vec::new(),
             log_seq: 0,
             log_counts: (0, 0),
-            log_filter: LogFilter::All,
-            log_query: String::new(),
             errs_seen: 0,
             ssid,
             psk,
@@ -782,9 +767,6 @@ impl CometaApp {
             maps_page: Default::default(),
             player: crate::player::MissionPlayer::default(),
             batteries: cometa_core::batteries::BatteryStore::load(&cometa_core::cred::config_dir()),
-            batt_new_name: String::new(),
-            batt_new_cells: 2,
-            batt_new_mah: 1435,
             prev_airborne: false,
             alerts: Default::default(),
             controls: Default::default(),
@@ -818,7 +800,6 @@ impl CometaApp {
             send_diag: None,
             focus_return: None,
             ui_zoom: 1.0,
-            focus_hud: false,
             toasts: VecDeque::new(),
             force_btn_hold: None,
             f_hold: None,
@@ -1440,19 +1421,14 @@ impl CometaApp {
         }
         if self.menu_open && self.menu_tab == Tab::Log {
             self.errs_seen = self.log_counts.1;
+        } else {
+            // The review of a diagnostic belongs to its page.
+            self.send_diag = None;
         }
     }
 
     fn poll_gamepad(&mut self, text_focused: bool) {
-        // The wizard listens to the controller only while it is on screen, and never
-        // with a drone on the link.
-        if self.pad_wizard.is_some()
-            && (!(self.menu_open && self.menu_tab == Tab::Pad)
-                || (self.demo.is_none() && format::in_link(self.snapshot.stage)))
-        {
-            self.pad_wizard = None;
-            self.controller.gamepad.set_capture(false);
-        }
+        self.tick_pad_wizard();
         let pad = self.controller.gamepad.read_full();
         self.apply_pad_reading(pad, text_focused);
     }
@@ -1580,7 +1556,12 @@ impl CometaApp {
                 && self.window_focused
             {
                 if let (Some(check), Some(p)) = (self.pad_check.as_mut(), pad) {
-                    check.observe(p);
+                    // A second press of B leaves: with the pad alone there is no other way out.
+                    if check.buttons & pressed & XINPUT_B != 0 {
+                        self.pad_check = None;
+                    } else {
+                        check.observe(p);
+                    }
                     return;
                 }
             }
@@ -2091,11 +2072,6 @@ impl CometaApp {
         self.toasts.retain(|t| t.until > now);
     }
 
-    fn show_capture_settings(&mut self) {
-        self.show_settings(menu::SettingsPage::Links);
-        self.settings_query = "HDMI".into();
-    }
-
     /// Opening the picker must never change a running link or start a transport.
     pub(crate) fn open_connection_picker(&mut self) {
         self.capture_devices.cancel_auto_open();
@@ -2113,7 +2089,6 @@ impl CometaApp {
     pub fn show_settings(&mut self, page: menu::SettingsPage) {
         self.menu_tab = Tab::Settings;
         self.settings_page = page;
-        self.settings_query.clear();
         self.menu_open = true;
     }
 
@@ -2885,12 +2860,12 @@ impl CometaApp {
         // el piloto tiene que saberlo, no descubrirlo por el comportamiento.
         if self.menu_open && self.flying() && !self.is_elrs() {
             let vuelo = [
-                ("gain", "ganancia"),
-                ("expo", "expo"),
-                ("deadzone", "zona muerta"),
-                ("batt_land_soc", "batería de aterrizaje"),
-                ("geofence_dist_m", "distancia de geocerca"),
-                ("geofence_alt_m", "altura de geocerca"),
+                ("gain", "Velocidad máxima"),
+                ("expo", "Suavidad en el centro"),
+                ("deadzone", "Zona muerta"),
+                ("batt_land_soc", "Aterrizar con batería baja"),
+                ("geofence_dist_m", "Distancia máxima"),
+                ("geofence_alt_m", "Altura máxima"),
             ];
             let cambiado = vuelo.iter().find_map(|(campo, nombre)| {
                 // Comparación directa, sin serializar: settings ya está en memoria.
@@ -2905,7 +2880,8 @@ impl CometaApp {
                 (!igual).then_some(*nombre)
             });
             if let Some(nombre) = cambiado {
-                self.toast(format!("«{nombre}» aplicado en vuelo"), Tone::Warn);
+                let name = crate::i18n::text(nombre);
+                self.toast(fill("Aplicado en vuelo · ~", &[&name]), Tone::Warn);
             }
         }
     }
@@ -3743,7 +3719,6 @@ impl CometaApp {
                         .info(&format!("[ui] menu_open tab=F{idx}"));
                     if self.menu_tab == Tab::Settings && self.demo.is_some() {
                         self.settings_page = menu::SettingsPage::Practice;
-                        self.settings_query.clear();
                     }
                 }
                 egui::Key::Tab

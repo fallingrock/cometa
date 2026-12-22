@@ -41,16 +41,10 @@ fn anchors<'de, D: Deserializer<'de>>(d: D) -> Result<[[f32; 2]; 8], D::Error> {
     grow(d, MAP_AT)
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub enum Style {
-    Minimal,
-    #[default]
-    Instrument,
-    Cinema,
-}
+/// Which parts of the viewer show, and where. The anchors are not the default
+/// only if an older version let the pilot drag a part.
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq)]
 pub struct Layout {
-    pub style: Style,
     #[serde(deserialize_with = "visible")]
     visible: [bool; 8],
     #[serde(deserialize_with = "anchors")]
@@ -58,13 +52,7 @@ pub struct Layout {
 }
 impl Default for Layout {
     fn default() -> Self {
-        Self::preset(Style::Instrument)
-    }
-}
-impl Layout {
-    fn preset(style: Style) -> Self {
-        let mut layout = Self {
-            style,
+        Self {
             visible: [true; 8],
             anchors: [
                 [0.5, 0.07],
@@ -76,24 +64,10 @@ impl Layout {
                 [0.1, 0.10],
                 MAP_AT,
             ],
-        };
-        match style {
-            Style::Minimal => {
-                layout.visible = [true, false, true, true, true, false, false, true];
-                layout.anchors[SPEED] = [0.10, 0.84];
-                layout.anchors[ALT] = [0.9, 0.84];
-                layout.anchors[MAP] = [0.91, 0.52];
-            }
-            Style::Cinema => {
-                layout.visible = [false, false, false, false, true, true, false, true];
-                layout.anchors[BATT] = [0.86, 0.835];
-                layout.anchors[INFO] = [0.40, 0.835];
-                layout.anchors[MAP] = [0.91, 0.55];
-            }
-            Style::Instrument => {}
         }
-        layout
     }
+}
+impl Layout {
     pub fn enabled(&self, index: usize) -> bool {
         self.visible[index]
     }
@@ -101,20 +75,15 @@ impl Layout {
         let [x, y] = self.anchors[index];
         [x.clamp(0.055, 0.945), y.clamp(0.04, 0.94)]
     }
-    pub fn at_default(&self, index: usize) -> bool {
-        self.anchors[index] == Self::preset(self.style).anchors[index]
-    }
 }
+/// Older files kept one layout per HUD style; the middle one is the style left.
+const KEPT: usize = 1;
+
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Editor {
-    active: Style,
     profiles: [Option<Layout>; 3],
     pub dual: bool,
-    #[serde(skip)]
-    dirty: bool,
-    #[serde(skip)]
-    failed: bool,
 }
 impl Editor {
     fn path() -> std::path::PathBuf {
@@ -135,16 +104,18 @@ impl Editor {
         }
     }
     pub fn current(&self) -> Layout {
-        self.profiles[self.active as usize].unwrap_or_else(|| Layout::preset(self.active))
+        self.profiles[KEPT].unwrap_or_default()
     }
-    fn save(&mut self) {
-        self.save_to(&Self::path());
+    pub fn set_part(&mut self, index: usize, on: bool) {
+        let mut layout = self.current();
+        layout.visible[index] = on;
+        self.profiles[KEPT] = Some(layout);
     }
-    fn save_to(&mut self, path: &std::path::Path) {
-        if let Ok(data) = serde_json::to_string(self) {
-            self.failed = cometa_core::cred::atomic_write_text(path, &data).is_err();
-        }
-        self.dirty = false;
+    pub fn save(&self) -> std::io::Result<()> {
+        self.save_to(&Self::path())
+    }
+    fn save_to(&self, path: &std::path::Path) -> std::io::Result<()> {
+        cometa_core::cred::atomic_write_text(path, &serde_json::to_string(self)?)
     }
 }
 
@@ -153,18 +124,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn remembers_presets_independently() {
+    fn parts_turn_off_one_by_one_and_stay_inside_the_picture() {
         let mut ed = Editor::default();
+        ed.set_part(ALT, false);
         let mut full = ed.current();
-        full.visible[ALT] = false;
         full.anchors[BATT] = [3., -4.];
-        ed.profiles[1] = Some(full);
-        let mut copy: Editor = serde_json::from_str(&serde_json::to_string(&ed).unwrap()).unwrap();
+        ed.profiles[KEPT] = Some(full);
+        let copy: Editor = serde_json::from_str(&serde_json::to_string(&ed).unwrap()).unwrap();
         assert_eq!(copy.current().anchor(BATT), [0.945, 0.04]);
-        assert!(!copy.current().enabled(ALT));
-        copy.active = Style::Minimal;
-        assert!(copy.current().enabled(ALT));
-        assert!(!copy.current().enabled(HORIZON));
+        assert!(!copy.current().enabled(ALT) && copy.current().enabled(HORIZON));
     }
 
     #[test]
@@ -189,7 +157,7 @@ mod tests {
         std::fs::write(&path, "{\"active\": truncated").unwrap();
         let mut ed = Editor::load_from(&path);
         ed.dual = true;
-        ed.save_to(&path);
+        ed.save_to(&path).unwrap();
         let bak = std::fs::read_to_string(dir.join("hud.json.bak")).expect("kept");
         assert!(bak.contains("truncated"));
         std::fs::remove_dir_all(&dir).ok();

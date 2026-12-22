@@ -4,30 +4,32 @@
 
 use std::collections::HashMap;
 
+use crate::i18n::text;
 use cometa_core::padmap::{Capture, PadMap};
 use cometa_core::sticks::{
     XINPUT_A, XINPUT_B, XINPUT_BACK, XINPUT_LEFT_SHOULDER, XINPUT_RIGHT_SHOULDER, XINPUT_START,
     XINPUT_X, XINPUT_Y,
 };
+use serde_json::{json, Value};
 
 /// What the pilot is asked to do for lx, ly, rx, ry (the order PadMap keeps them).
 const STICKS: [&str; 4] = [
-    "Mueve el stick izquierdo a la DERECHA y mantenlo",
-    "Mueve el stick izquierdo ARRIBA y mantenlo",
-    "Mueve el stick derecho a la DERECHA y mantenlo",
-    "Mueve el stick derecho ARRIBA y mantenlo",
+    "Mueve la palanca izquierda a la derecha y mantenla",
+    "Mueve la palanca izquierda hacia arriba y mantenla",
+    "Mueve la palanca derecha a la derecha y mantenla",
+    "Mueve la palanca derecha hacia arriba y mantenla",
 ];
 
 /// The controls asked for after the sticks, and the XInput button each stands for.
 const CONTROLS: [(u16, &str); 8] = [
-    (XINPUT_Y, "DESPEGAR"),
-    (XINPUT_B, "ATERRIZAR"),
-    (XINPUT_BACK, "ATERRIZAR YA (mantener 1 s)"),
-    (XINPUT_START, "MODO SPORT"),
-    (XINPUT_A, "FOTO"),
-    (XINPUT_X, "GRABAR VÍDEO"),
-    (XINPUT_RIGHT_SHOULDER, "GIMBAL ARRIBA"),
-    (XINPUT_LEFT_SHOULDER, "GIMBAL ABAJO"),
+    (XINPUT_Y, "Despegar"),
+    (XINPUT_B, "Aterrizar"),
+    (XINPUT_BACK, "Aterrizar ya (mantener 1 s)"),
+    (XINPUT_START, "Modo sport"),
+    (XINPUT_A, "Foto"),
+    (XINPUT_X, "Grabar vídeo"),
+    (XINPUT_RIGHT_SHOULDER, "Subir la cámara"),
+    (XINPUT_LEFT_SHOULDER, "Bajar la cámara"),
 ];
 
 /// Calibration, the four sticks, the controls; then the summary.
@@ -43,14 +45,6 @@ pub struct Wizard {
     /// Inputs when the current control was asked for: a control is found by changing.
     base: HashMap<u32, f64>,
     map: PadMap,
-}
-
-enum Action {
-    Next,
-    Skip,
-    Save,
-    Restart,
-    Cancel,
 }
 
 impl Wizard {
@@ -82,7 +76,7 @@ impl Wizard {
 
     /// Takes the controller's raw inputs and moves on when the stick or control asked
     /// for shows up.
-    fn feed(&mut self, raw: Vec<(u32, f64)>) {
+    pub(crate) fn feed(&mut self, raw: Vec<(u32, f64)>) {
         for (code, v) in raw {
             self.cap.feed(code, v);
         }
@@ -104,6 +98,21 @@ impl Wizard {
         }
     }
 
+    /// The button of the page: past the calibration once every axis has moved,
+    /// and past a control the pilot's radio does not have.
+    pub(crate) fn advance(&mut self) {
+        if self.can_advance() {
+            self.next();
+        }
+    }
+
+    fn can_advance(&self) -> bool {
+        match self.step {
+            0 => self.cap.sticks_seen() >= STICKS.len(),
+            s => s > STICKS.len() && s < DONE,
+        }
+    }
+
     fn next(&mut self) {
         if self.step == 0 {
             self.rest = self.cap.last();
@@ -113,12 +122,53 @@ impl Wizard {
     }
 
     /// Back to the start; what calibration saw of each input's travel stays.
-    fn restart(self) -> Self {
-        Self {
-            cap: self.cap,
-            ..Self::new(self.key, self.name)
-        }
+    pub(crate) fn restart(&mut self) {
+        let fresh = Self::new(self.key.clone(), self.name.clone());
+        let cap = std::mem::take(&mut self.cap);
+        *self = Self { cap, ..fresh };
     }
+
+    /// The map to save, only from the summary.
+    pub(crate) fn finished(&self) -> Option<&PadMap> {
+        (self.step == DONE).then_some(&self.map)
+    }
+
+    pub(crate) fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub(crate) fn view(&self) -> Value {
+        let id = |mask: u16| button_name(mask);
+        let control = (self.step > STICKS.len() && self.step < DONE)
+            .then(|| CONTROLS[self.step - 1 - STICKS.len()]);
+        let prompt = match self.step {
+            0 => text("Mueve las dos palancas en círculo hasta los topes y suéltalas"),
+            s if s <= STICKS.len() => text(STICKS[s - 1]),
+            DONE => text("Prueba las palancas y los controles antes de guardar"),
+            _ => text(control.map_or("", |c| c.1)),
+        };
+        // What the map being made already reads, for trying it before saving.
+        let live = (self.step == DONE)
+            .then(|| self.map.read(&self.cap.last()))
+            .flatten();
+        json!({
+            "step": self.step,
+            "total": DONE + 1,
+            "name": self.name,
+            "prompt": prompt,
+            "stick": (1..=STICKS.len()).contains(&self.step).then(|| self.step - 1),
+            "control": control.map(|c| id(c.0)),
+            "seen": self.cap.sticks_seen().min(STICKS.len()),
+            "advance": self.can_advance(),
+            "assigned": self.map.buttons.iter().map(|(mask, _)| id(*mask)).collect::<Vec<_>>(),
+            "sticks": live.map(|(sticks, _)| sticks.map(|v| (v * 100.).round() / 100.)),
+            "held": live.map(|(_, buttons)| crate::app::pad::held(buttons)),
+        })
+    }
+}
+
+fn button_name(mask: u16) -> &'static str {
+    crate::app::pad::held(mask).first().copied().unwrap_or("")
 }
 
 #[cfg(test)]
@@ -141,8 +191,8 @@ mod tests {
             sweep(&mut w, code, 1.0, 0.0);
         }
         sweep(&mut w, 11, 1.0, -1.0);
-        assert_eq!(w.step, 0, "calibration waits for SIGUIENTE");
-        w.next();
+        assert_eq!(w.step, 0, "calibration waits for the button");
+        w.advance();
         // The order a mode-2 radio is wired in is not the order asked for.
         sweep(&mut w, 13, 0.0, 1.0);
         sweep(&mut w, 13, 1.0, 0.0);
@@ -164,14 +214,14 @@ mod tests {
         sweep(&mut w, 12, 0.0, 1.0);
         assert_eq!(w.step, 6);
         while w.step < DONE {
-            w.next();
+            w.advance();
         }
         assert_eq!(w.map.buttons.len(), 1);
         assert_eq!(w.map.buttons[0].0, XINPUT_Y);
         let (sticks, buttons) = w.map.read(&w.cap.last()).unwrap();
         assert_eq!(buttons, XINPUT_Y);
         assert!(sticks[3] > 0.99, "ry still held up: {sticks:?}");
-        let w = w.restart();
+        w.restart();
         assert_eq!((w.step, w.map.buttons.len()), (0, 0));
         assert_eq!(w.cap.sticks_seen(), 4, "calibration is kept");
     }

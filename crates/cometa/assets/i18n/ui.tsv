@@ -1499,7 +1499,7 @@ vuelve a pedir el botón del Neo	asks for the Neo button again	redemande le bout
 Elige dónde piensa el asistente. Ollama corre en este equipo y no pide clave; los servicios externos necesitan una clave de API.	Choose where the assistant thinks. Ollama runs on this machine and needs no key; external services need an API key.	Choisissez où réfléchit l'assistant. Ollama tourne sur cet appareil sans clé ; les services externes demandent une clé d'API.	Wähle, wo der Assistent denkt. Ollama läuft lokal ohne Schlüssel; externe Dienste brauchen einen API-Schlüssel.	Выберите, где работает ассистент. Ollama работает локально без ключа; внешним сервисам нужен ключ API.	Tria on pensa l'assistent. Ollama s'executa en aquest equip i no demana clau; els serveis externs necessiten una clau d'API.	选择助手的运行位置。Ollama 在本机运行且无需密钥；外部服务需要 API 密钥。
 Valores del perfil guardado (no los actuales):	Saved profile values (not the current ones):	Valeurs du profil enregistré (pas les actuelles) :	Gespeicherte Profilwerte (nicht die aktuellen):	Значения сохранённого профиля (не текущие):	Valors del perfil desat (no els actuals):	已保存配置的值（不是当前值）：
 Los capítulos son del vídeo de demo	Chapters belong to the demo video	Les chapitres viennent de la vidéo de démo	Kapitel gehören zum Demo-Video	Главы относятся к демо-видео	Els capítols són del vídeo de demostració	各章节来自演示视频
-Casa	House	Maison	Haus	Дом	Casa	精细
+Casa	House	Maison	Haus	Дом	Casa	起飞点
 Área estándar	Standard area	Zone standard	Standardbereich	Стандартная зона	Àrea estàndard	标准区域
 1K (1280)	1K (1280)	1K (1280)	1K (1280)	1K (1280)	1K (1280)	1K 标准 (1280)
 2K (2048)	2K (2048)	2K (2048)	2K (2048)	2K (2048)	2K (2048)	2K 高清 (2048)

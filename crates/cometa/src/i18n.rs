@@ -103,6 +103,21 @@ fn read_choice(profile: &std::path::Path, override_tag: Option<&str>) -> usize {
     preference(override_tag, saved.as_deref())
 }
 
+/// What the pilot picked: a tag, or "system" to follow the computer.
+pub(crate) fn choice() -> &'static str {
+    LANGS
+        .get(PREFERENCE.load(Ordering::Relaxed))
+        .map_or("system", |&(tag, _)| tag)
+}
+
+/// Applies the pick at once and keeps it for the next start, in the simulator too.
+pub(crate) fn choose(tag: &str, profile: &std::path::Path) -> std::io::Result<()> {
+    let choice = index_of(tag).unwrap_or(SYSTEM);
+    apply(choice);
+    let tag = LANGS.get(choice).map_or("system", |&(tag, _)| tag);
+    cometa_core::cred::atomic_write_text(&profile.join("language"), tag)
+}
+
 /// Read the explicit preference without applying a process or OS override.
 pub(crate) fn saved_language(profile: &std::path::Path) -> Option<&'static str> {
     LANGS.get(read_choice(profile, None)).map(|&(tag, _)| tag)
@@ -325,26 +340,6 @@ pub(crate) fn table(code: &str) -> HashMap<&'static str, &'static str> {
 /// English wording of a UI key, for technical logs that must stay English.
 pub fn english(source: &str) -> String {
     translate(source, 1).into_owned()
-}
-
-/// Short labels supply settings synonyms in all supported languages. Build
-/// the folded dictionary only when someone actually uses search.
-pub(crate) fn search_labels() -> &'static [(String, String)] {
-    static LABELS: OnceLock<Vec<(String, String)>> = OnceLock::new();
-    LABELS.get_or_init(|| {
-        catalog()
-            .strings
-            .values()
-            .filter(|row| !row[0].contains('~'))
-            .filter_map(|row| {
-                let source = crate::menu::fold(row[0]);
-                if source.chars().count() < 3 || source.split_whitespace().count() > 5 {
-                    return None;
-                }
-                Some((source, crate::menu::fold(&row[1..].join(" "))))
-            })
-            .collect()
-    })
 }
 
 pub(crate) fn language_code() -> &'static str {

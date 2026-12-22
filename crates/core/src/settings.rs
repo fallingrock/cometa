@@ -919,10 +919,46 @@ pub fn save_custom_profile(
             "nombre vacío",
         ));
     }
+    let mut custom = custom_profiles(settings_path.as_ref())?;
+    custom.retain(|p| p.name != name);
+    let mut profile = settings.flight_profile();
+    profile.name = name.to_string();
+    custom.push(profile);
+    let overflow = custom.len().saturating_sub(MAX_CUSTOM_PROFILES);
+    custom.drain(0..overflow);
+    write_custom_profiles(settings_path.as_ref(), &custom)?;
+    Ok(load_profiles(settings_path))
+}
+
+/// Forgets a saved profile. A built-in one it shadowed comes back.
+pub fn delete_custom_profile(
+    settings_path: impl AsRef<Path>,
+    name: &str,
+) -> std::io::Result<Vec<FlightProfile>> {
+    let mut custom = custom_profiles(settings_path.as_ref())?;
+    custom.retain(|p| p.name != name);
+    write_custom_profiles(settings_path.as_ref(), &custom)?;
+    Ok(load_profiles(settings_path))
+}
+
+/// Names of the profiles the pilot saved, the only ones that can be deleted.
+pub fn custom_profile_names(settings_path: impl AsRef<Path>) -> Vec<String> {
     let path = settings_path.as_ref().with_file_name("perfiles.json");
+    let raw = std::fs::read_to_string(path).unwrap_or_default();
+    let values: Vec<serde_json::Value> = serde_json::from_str(&raw).unwrap_or_default();
+    values
+        .into_iter()
+        .filter_map(|v| serde_json::from_value::<FlightProfile>(v).ok())
+        .map(|p| p.name)
+        .collect()
+}
+
+/// An error leaves the file as it is: rewriting it would lose every profile.
+fn custom_profiles(settings_path: &Path) -> std::io::Result<Vec<FlightProfile>> {
+    let path = settings_path.with_file_name("perfiles.json");
     // Si el fichero existe pero no se puede leer entero, ABORTAR: antes se
     // reescribía solo con el perfil nuevo y borraba todos los personalizados.
-    let mut custom: Vec<FlightProfile> = match std::fs::read_to_string(&path) {
+    let custom: Vec<FlightProfile> = match std::fs::read_to_string(&path) {
         Ok(raw) => match serde_json::from_str::<Vec<FlightProfile>>(&raw) {
             Ok(list) => list,
             Err(_) if raw.trim().is_empty() => Vec::new(),
@@ -948,20 +984,18 @@ pub fn save_custom_profile(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
         Err(e) => return Err(e),
     };
-    custom.retain(|p| p.name != name);
-    let mut profile = settings.flight_profile();
-    profile.name = name.to_string();
-    custom.push(profile);
-    let overflow = custom.len().saturating_sub(MAX_CUSTOM_PROFILES);
-    custom.drain(0..overflow);
+    Ok(custom)
+}
+
+fn write_custom_profiles(settings_path: &Path, custom: &[FlightProfile]) -> std::io::Result<()> {
+    let path = settings_path.with_file_name("perfiles.json");
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let text = serde_json::to_string_pretty(&custom)
+    let text = serde_json::to_string_pretty(custom)
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()))?
         + "\n";
-    crate::cred::atomic_write_text(&path, &text)?;
-    Ok(load_profiles(settings_path))
+    crate::cred::atomic_write_text(&path, &text)
 }
 
 #[cfg(test)]
@@ -1111,6 +1145,25 @@ mod tests {
             (60.0, 60.0, true)
         );
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn deleting_a_profile_keeps_the_others_and_never_rewrites_a_broken_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let sp = dir.path().join("settings.json");
+        let settings = Settings::default();
+        save_custom_profile(&settings, &sp, "one").unwrap();
+        save_custom_profile(&settings, &sp, "bosque").unwrap();
+        let left = delete_custom_profile(&sp, "bosque").unwrap();
+        assert_eq!(custom_profile_names(&sp), ["one"]);
+        assert!(
+            left.iter().any(|p| p.name == "bosque"),
+            "the built-in one stays"
+        );
+        std::fs::write(dir.path().join("perfiles.json"), "{broken").unwrap();
+        assert!(delete_custom_profile(&sp, "one").is_err());
+        let raw = std::fs::read_to_string(dir.path().join("perfiles.json")).unwrap();
+        assert_eq!(raw, "{broken");
     }
 
     #[test]

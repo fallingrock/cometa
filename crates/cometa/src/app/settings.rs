@@ -1,16 +1,46 @@
 //! The settings: each one with its limits, its value and its effect.
 use super::*;
-use crate::bridge::{slice, Answer, Args, Zone, DONE};
-use cometa_core::settings::LIMITS;
+use crate::bridge::{act, slice, Answer, Args, Zone, DONE};
+use crate::i18n::text;
+use cometa_core::batteries::BatteryHealth;
+use cometa_core::demo_sim::SimProfile;
+use cometa_core::settings::{FlightProfile, LIMITS};
 use serde_json::{json, Map, Value};
 
 pub(crate) const ZONE: Zone = Zone {
     open: |_| {},
-    slices: &[slice("settings", 250, settings)],
+    slices: &[
+        slice("settings", 250, settings),
+        slice("flight_setup", 100, flight),
+        slice("safety", 250, safety),
+        slice("video_setup", 250, video),
+        slice("sim_setup", 250, simulator),
+    ],
     command,
     #[cfg(test)]
-    scenes: || vec![super::interaction::isolated_app().0],
+    scenes,
 };
+
+/// What these pages keep between visits: the profiles, so no slice reads the disk.
+pub(crate) struct State {
+    profiles: Vec<FlightProfile>,
+    own: Vec<String>,
+    /// Times the log was cleared: a page holding its lines drops them.
+    pub(crate) cleared: u32,
+}
+
+impl State {
+    pub(crate) fn new(settings_path: &std::path::Path) -> Self {
+        Self {
+            profiles: cometa_core::settings::load_profiles(settings_path),
+            own: cometa_core::settings::custom_profile_names(settings_path),
+            cleared: 0,
+        }
+    }
+}
+
+/// Points of the response curve, from full left to full right.
+const CURVE: i32 = 100;
 
 /// What any page may change by its key. The rest have rules of their own, or do
 /// more than change a value, and go through their own commands.
@@ -65,7 +95,279 @@ fn settings(app: &mut CometaApp) -> Value {
     json!({"values": values, "limits": limits})
 }
 
-fn command(app: &mut CometaApp, _ctx: &egui::Context, name: &str, args: &Args) -> Answer {
+/// The stick's answer as the drone gets it, sampled from the functions that fly it.
+fn response(app: &CometaApp, x: f64) -> f64 {
+    let s = &app.settings;
+    if app.is_elrs() {
+        return cometa_core::drivers::crsf::lateral_response(
+            x,
+            s.deadzone,
+            s.gain,
+            s.expo,
+            app.crsf_angle_curve,
+        );
+    }
+    let axis = cometa_core::flight::apply_deadzone(x, s.deadzone);
+    let channel = cometa_core::flight::axes_to_channels([axis, 0., 0., 0.], s.expo, s.gain)[0];
+    let reach = cometa_core::flight::CH_MAX - cometa_core::flight::CH_CENTER;
+    (f64::from(channel) - f64::from(cometa_core::flight::CH_CENTER)) / f64::from(reach)
+}
+
+/// The built-in profiles are kept by an id; the pilot reads a name.
+fn profile_name(name: &str) -> String {
+    match name {
+        "primer-vuelo" => text("Primer vuelo"),
+        "fauna" => text("Fauna"),
+        "bosque" => text("Bosque"),
+        other => other.to_owned(),
+    }
+}
+
+fn flight(app: &mut CometaApp) -> Value {
+    let curve: Vec<f64> = (-CURVE / 2..=CURVE / 2)
+        .map(|i| response(app, f64::from(i) * 2. / f64::from(CURVE)))
+        .map(|y| (y * 1000.).round() / 1000.)
+        .collect();
+    let now = app.settings.flight_profile().fields;
+    let profiles: Vec<_> = app
+        .panel
+        .profiles
+        .iter()
+        .map(|p| {
+            let f = p.fields;
+            json!({
+                "id": p.name,
+                "name": profile_name(&p.name),
+                "own": app.panel.own.contains(&p.name),
+                "current": f == now,
+                "gain": f.gain,
+                "battery": f.batt_land_soc,
+                "height": f.geofence_alt_m,
+                "distance": f.geofence_dist_m,
+                "vision": f.detect,
+            })
+        })
+        .collect();
+    json!({
+        "curve": curve,
+        "elrs": app.is_elrs(),
+        "axes": super::pad::stick_axes(app),
+        "profiles": profiles,
+        "demo": app.demo.is_some(),
+    })
+}
+
+fn safety(app: &mut CometaApp) -> Value {
+    let active = app.batteries.active().map(|p| p.id.clone());
+    let batteries: Vec<_> = app
+        .batteries
+        .packs
+        .iter()
+        .map(|p| {
+            json!({
+                "id": p.id,
+                "name": p.name,
+                "cells": p.cells,
+                "mah": p.capacity_mah,
+                "cycles": p.cycles,
+                "min_cell": p.min_cell_mv.map(|mv| f64::from(mv) / 1000.),
+                "health": text(p.health().label()),
+                "tone": match p.health() {
+                    BatteryHealth::Good => "ok",
+                    BatteryHealth::Watch => "warn",
+                    BatteryHealth::Retire => "danger",
+                },
+                "active": active.as_deref() == Some(p.id.as_str()),
+            })
+        })
+        .collect();
+    json!({
+        "no_gps": app.settings.allow_no_gps_flight,
+        "batteries": batteries,
+        "demo": app.demo.is_some(),
+    })
+}
+
+/// The names the cockpit gives the parts of the viewer, in the order `Layout` keeps.
+const PARTS: [&str; 8] = [
+    "heading", "horizon", "speed", "height", "battery", "summary", "link", "map",
+];
+
+fn video(app: &mut CometaApp) -> Value {
+    let layout = app.layout.current();
+    let parts: Vec<_> = PARTS
+        .iter()
+        .enumerate()
+        .map(|(i, id)| {
+            let [x, y] = layout.anchor(i);
+            json!({"id": id, "name": text(crate::layout::NAMES[i]), "x": x, "y": y, "on": layout.enabled(i)})
+        })
+        .collect();
+    let drops = app.hevc_drops().map(|d| {
+        json!({"original": d.original, "queue": d.queue, "waiting": d.waiting, "replaced": d.replaced})
+    });
+    json!({
+        "parts": parts,
+        "dual": app.layout.dual,
+        "recording": app.recorder.active() || app.snapshot.recording,
+        "csv": app.snapshot.csv_active,
+        "drops": drops,
+        "elrs": app.is_elrs(),
+        "external": app.is_elrs() || app.capture.is_some(),
+        "viewer": act(
+            &text("Ver a pantalla completa"),
+            app.video_live,
+            (!app.video_live).then(|| text("Esperando señal de vídeo")),
+        ),
+    })
+}
+
+fn simulator(app: &mut CometaApp) -> Value {
+    let linked = app.demo.is_none() && super::connect::current_link(app).is_some();
+    let demo = app.demo.as_ref();
+    let craft = demo.map_or(app.sim_craft, |d| d.sim.profile());
+    let crafts = [
+        (SimProfile::Assisted, "neo", "Neo, estable"),
+        (SimProfile::MeteorElrs, "gas", "Meteor75, gas manual"),
+        (SimProfile::WhoopAngle, "angle", "Meteor75, angle"),
+        (SimProfile::WhoopAcro, "acro", "Meteor75, acro"),
+    ];
+    let detail = match craft {
+        SimProfile::Assisted => "Vuelo estabilizado por GPS con la cámara nivelada",
+        SimProfile::MeteorElrs => {
+            "Empieza en tierra. Al centrar el gas se mantiene. No retiene la posición"
+        }
+        SimProfile::WhoopAngle => "Gas asistido, con la inclinación limitada a 60°",
+        SimProfile::WhoopAcro => "Sin estabilizar, con las tasas de Betaflight y la cámara fija",
+    };
+    let video = demo.filter(|d| !d.builtin).and_then(|d| {
+        let path = &d.video.as_ref()?.path;
+        let name = std::path::Path::new(path).file_name()?;
+        Some(name.to_string_lossy().into_owned())
+    });
+    json!({
+        "running": demo.is_some(),
+        "start": act(
+            &text("Volar en el simulador"),
+            !linked,
+            linked.then(|| text("Desconecta el dron para abrir el simulador")),
+        ),
+        "craft": crafts.iter().find(|c| c.0 == craft).map(|c| c.1),
+        "crafts": crafts.iter().map(|(_, id, name)| json!({"id": id, "name": text(name)})).collect::<Vec<_>>(),
+        "detail": text(detail),
+        "meteor": demo.filter(|d| d.sim.profile() == SimProfile::MeteorElrs).map(|d| {
+            json!({"wind": d.sim.meteor_wind, "angle": d.sim.meteor_angle_curve})
+        }),
+        "camera": demo.filter(|d| d.sim.profile().is_whoop()).map(|d| {
+            json!({"tilt": d.sim.whoop_cam_tilt(), "fov": d.sim.whoop_fov()})
+        }),
+        "quality": (app.gpu_quality_scale * 100.).round(),
+        "resolution": demo.and(app.shown).map(|(w, h)| format!("{w} × {h}")),
+        "video": video,
+        "external": demo.is_some_and(|d| d.fpv.is_none()),
+        "guide": demo.filter(|d| d.builtin && d.video.is_some()).map(|d| d.guide),
+    })
+}
+
+/// The simulator never writes the pilot's real files.
+fn real(app: &mut CometaApp) -> bool {
+    let demo = app.demo.is_some();
+    if demo {
+        app.toast("Sal del simulador para cambiarlo", Tone::Warn);
+    }
+    !demo
+}
+
+fn profile(app: &mut CometaApp, name: &str, args: &Args) -> Result<(), String> {
+    let chosen = args.str("name")?;
+    if name == "profile.apply" {
+        let found = app.panel.profiles.iter().find(|p| p.name == chosen);
+        if let Some(found) = found.cloned() {
+            app.edit_settings(|s| s.apply_flight_profile(&found));
+            app.toast(
+                fill("Perfil «~» aplicado", &[&profile_name(&found.name)]),
+                Tone::Ok,
+            );
+        }
+        return Ok(());
+    }
+    if !real(app) {
+        return Ok(());
+    }
+    let path = app.settings_path.clone();
+    let saved = if name == "profile.save" {
+        cometa_core::settings::save_custom_profile(&app.settings, &path, chosen)
+    } else {
+        cometa_core::settings::delete_custom_profile(&path, chosen)
+    };
+    match saved {
+        Ok(_) => {
+            let cleared = app.panel.cleared;
+            app.panel = State::new(&path);
+            app.panel.cleared = cleared;
+            let done = if name == "profile.save" {
+                "Perfil «~» guardado"
+            } else {
+                "Perfil «~» borrado"
+            };
+            app.toast(fill(done, &[&chosen.trim()]), Tone::Ok);
+        }
+        Err(e) => app.toast(fill("No se pudo guardar el perfil: ~", &[&e]), Tone::Danger),
+    }
+    Ok(())
+}
+
+fn battery(app: &mut CometaApp, name: &str, args: &Args) -> Result<(), String> {
+    if !real(app) {
+        return Ok(());
+    }
+    let dir = cometa_core::cred::config_dir();
+    let store = &mut app.batteries;
+    match name {
+        "battery.add" => {
+            let pack = args.str("name")?.trim().to_owned();
+            let cells = args.num("cells")?.clamp(1., 6.) as u8;
+            let mah = args.num("mah")?.clamp(100., 20_000.) as u32;
+            if pack.is_empty() {
+                return Err("name".into());
+            }
+            let id = store.add_pack(&pack, cells, mah);
+            store.active_id.get_or_insert(id);
+        }
+        "battery.use" => {
+            let id = args.str("id")?;
+            if store.packs.iter().any(|p| p.id == id) {
+                store.active_id = Some(id.to_owned());
+            }
+        }
+        "battery.cycle" => {
+            store.log_cycle(args.str("id")?, None);
+        }
+        "battery.remove" => {
+            store.remove_pack(args.str("id")?);
+        }
+        other => return Err(other.into()),
+    }
+    if let Err(e) = store.save(&dir) {
+        app.toast(
+            fill("No se pudo guardar la batería: ~", &[&e]),
+            Tone::Danger,
+        );
+    }
+    Ok(())
+}
+
+/// In the simulator a change of the viewer lasts until it closes.
+fn keep_layout(app: &mut CometaApp) {
+    if app.demo.is_some() {
+        return;
+    }
+    if let Err(e) = app.layout.save() {
+        app.toast(fill("No se pudo guardar la vista: ~", &[&e]), Tone::Danger);
+    }
+}
+
+fn command(app: &mut CometaApp, ctx: &egui::Context, name: &str, args: &Args) -> Answer {
     match name {
         "settings.set" => {
             let key = args.str("key")?;
@@ -74,15 +376,133 @@ fn command(app: &mut CometaApp, _ctx: &egui::Context, name: &str, args: &Args) -
             let next = next.filter(|_| plain).ok_or(key)?;
             app.edit_settings(|settings| *settings = next);
         }
+        "profile.apply" | "profile.save" | "profile.delete" => profile(app, name, args)?,
+        "battery.add" | "battery.use" | "battery.cycle" | "battery.remove" => {
+            battery(app, name, args)?
+        }
+        // Only ever takes the permission away: granting it is part of taking off.
+        "safety.require_gps" => app.edit_settings(|s| s.allow_no_gps_flight = false),
+        "safety.sound" => {
+            let (on, volume) = (app.settings.alert_sound, app.settings.sound_volume);
+            app.alerts.test(Instant::now(), on, volume);
+        }
+        "video.part" => {
+            let part = args.str("part")?;
+            let index = PARTS.iter().position(|id| *id == part).ok_or(part)?;
+            app.layout.set_part(index, args.bool("on")?);
+            keep_layout(app);
+        }
+        "video.dual" => {
+            app.layout.dual = args.bool("on")?;
+            keep_layout(app);
+        }
+        "video.csv" => {
+            if args.bool("on")? != app.snapshot.csv_active {
+                app.toggle_csv();
+            }
+        }
+        "video.viewer" => {
+            if app.video_live {
+                app.menu_open = false;
+                app.set_immersive(ctx, true);
+            }
+        }
+        "sim.start" => {
+            if app.demo.is_none() && super::connect::current_link(app).is_none() {
+                app.toggle_demo(ctx);
+            }
+        }
+        "sim.quality" => {
+            let to = args.num("to")?;
+            if ![50., 75., 100.].contains(&to) {
+                return Err("to".into());
+            }
+            app.gpu_quality_scale = to as f32 / 100.;
+        }
+        "sim.video" => app.host.dialog(
+            |d| {
+                d.add_filter("Vídeo", &["mp4", "mkv", "mov", "hevc", "webm"])
+                    .pick_file()
+            },
+            |app, path| app.set_demo_video(path.to_string_lossy().into_owned()),
+        ),
+        "sim.original" => app.set_demo_fpv(),
+        "sim.wind" | "sim.angle" => {
+            let on = args.bool("on")?;
+            if let Some(demo) = &mut app.demo {
+                match name {
+                    "sim.wind" => demo.sim.meteor_wind = on,
+                    _ => demo.sim.meteor_angle_curve = on,
+                }
+            }
+        }
+        "sim.tilt" => app.set_demo_whoop_tilt(args.num("to")?.clamp(0., 50.)),
+        "sim.fov" => app.set_demo_whoop_fov(args.num("to")?.clamp(95., 130.)),
+        "sim.guide" => {
+            let on = args.bool("on")?;
+            if let Some(demo) = &mut app.demo {
+                demo.guide = on;
+            }
+        }
         _ => return Ok(None),
     }
     DONE
 }
 
 #[cfg(test)]
+fn scenes() -> Vec<CometaApp> {
+    let empty = super::interaction::isolated_app().0;
+    let mut full = super::interaction::demo_app("settings-scene").0;
+    full.batteries.add_pack("Neo 1", 2, 1435);
+    // The real id is a hash of the clock: the contract needs a fixed one.
+    full.batteries.packs[0].id = "scene".into();
+    vec![empty, full]
+}
+
+#[cfg(test)]
 mod tests {
     use super::super::interaction::isolated_app;
     use super::*;
+    use cometa_core::driver::DriverSession;
+    use cometa_core::session::{Session, SessionConfig};
+    use cometa_core::sticks::NullSticks;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    /// A link that only remembers whether it was told to fly without GPS.
+    struct GpsGate(Box<dyn DriverSession>, Arc<AtomicBool>);
+
+    impl DriverSession for GpsGate {
+        fn snapshot(&self) -> cometa_core::session::Snapshot {
+            self.0.snapshot()
+        }
+        fn shared(&self) -> Arc<cometa_core::session::Shared> {
+            self.0.shared()
+        }
+        fn start(&mut self) {}
+        fn stop(&mut self) {}
+        fn is_running(&self) -> bool {
+            false
+        }
+        fn request_takeoff(&self) -> bool {
+            false
+        }
+        fn set_allow_no_gps_flight(&self, allow: bool) {
+            self.1.store(allow, Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn taking_back_flight_without_gps_reaches_the_link_that_flies() {
+        let (mut app, ctx) = isolated_app();
+        let cfg = SessionConfig::new(app.controller.log.clone(), Arc::new(NullSticks));
+        let inner = Box::new(Session::new(cfg));
+        let allowed = Arc::new(AtomicBool::new(true));
+        app.controller.session = Some(Box::new(GpsGate(inner, allowed.clone())));
+        app.settings.allow_no_gps_flight = true;
+        command(&mut app, &ctx, "safety.require_gps", &Args::of(json!({}))).unwrap();
+        assert!(!app.settings.allow_no_gps_flight && !allowed.load(Ordering::SeqCst));
+    }
 
     #[test]
     fn a_page_changes_plain_settings_and_nothing_else() {
@@ -113,6 +533,37 @@ mod tests {
         let shown = settings(&mut app);
         for key in PLAIN {
             assert!(!shown["values"][key].is_null(), "{key}");
+        }
+    }
+
+    #[test]
+    fn every_shortcut_is_documented() {
+        let source = include_str!("../app.rs");
+        let body = &source[source.find("fn handle_keys(").unwrap()..];
+        let body = &body[..body.find("\n    fn ").unwrap()];
+        let sheet = include_str!("../../../../ui/src/settings/shortcuts.ts");
+        let keys: Vec<_> = body
+            .split("Key::")
+            .skip(1)
+            .filter_map(|rest| rest.split(|c: char| !c.is_ascii_alphanumeric()).next())
+            .collect();
+        assert!(keys.len() > 20, "{keys:?}");
+        for key in keys {
+            let cap = match key {
+                "ArrowUp" => "↑",
+                "ArrowDown" => "↓",
+                "ArrowLeft" => "←",
+                "ArrowRight" => "→",
+                "Num1" => "1",
+                "Num2" => "2",
+                "Num3" => "3",
+                "Escape" => "Esc",
+                key => key,
+            };
+            assert!(
+                sheet.contains(&format!("'{cap}'")),
+                "{key} is not in the sheet"
+            );
         }
     }
 }

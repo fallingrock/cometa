@@ -1,6 +1,7 @@
 //! Manual input arbitration and a bounded, redacted trace. Never store key
 //! identities, text, axis values, device IDs, addresses or locations.
 use super::*;
+use crate::i18n::text;
 use cometa_core::session::{ControlTx, Shared, StickSend, KEYBOARD_STALE};
 use cometa_core::settings::InputSource;
 use egui::Key;
@@ -125,6 +126,44 @@ impl ManualControl {
 
     pub(super) fn diagnostics(&self, since: Instant) -> Vec<String> {
         self.history.iter().map(|e| e.diagnostic(since)).collect()
+    }
+
+    /// Each change of who is flying and what happened to the sticks: when, what, counts.
+    pub(super) fn events(&self) -> impl Iterator<Item = (Instant, String, String)> + '_ {
+        self.history.iter().map(|e| {
+            let c = e.change;
+            let state = if c.gate == Gate::Offline {
+                text(c.gate.label())
+            } else {
+                let source = match c.input_source {
+                    InputSource::Gamepad => "Mando",
+                    InputSource::Keyboard => "Teclado",
+                };
+                let active = if c.sample_active {
+                    "Entrada activa"
+                } else {
+                    "Entrada neutra"
+                };
+                let mut state = vec![text(source), text(active), text(c.status())];
+                if !matches!(c.gate, Gate::Open | Gate::Controller) && c.gate.label() != c.status()
+                {
+                    state.push(text(c.gate.label()));
+                }
+                state.join(" · ")
+            };
+            let counts = format!(
+                "{} {} · {} {} · {} {} · {} {}",
+                text("Intentos"),
+                e.tx.attempts,
+                text("Envíos"),
+                e.tx.sent,
+                text("Descartados"),
+                e.tx.dropped,
+                text("Errores"),
+                e.tx.errors
+            );
+            (e.at, state, counts)
+        })
     }
 }
 

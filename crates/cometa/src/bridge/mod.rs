@@ -293,6 +293,15 @@ impl Host {
         cometa_core::sync::lock(&self.lent).insert(name, Arc::new(lender));
     }
 
+    /// The macOS menu carries translated titles: built again after a change of language.
+    pub(crate) fn rebuild_menu(&self) {
+        #[cfg(target_os = "macos")]
+        {
+            let app = self.app.clone();
+            self.window(ShellEvent::Main(Box::new(move |_| crate::shell::menu(app))));
+        }
+    }
+
     /// Native dialogs live on the window's thread: flight goes on meanwhile.
     pub(crate) fn dialog(
         &self,

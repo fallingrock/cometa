@@ -8,13 +8,6 @@ import { Sure } from '../kit/overlay'
 import { bytes, cx, figure } from '../lib/format'
 import { msg, t } from '../lib/t'
 import type { Cloud, Panel } from './links-types'
-import type { Find } from './types'
-
-export const FIND: Find[] = [
-  { id: 'panel', title: msg('Panel web'), words: 'móvil tableta navegador QR Tailscale puerto' },
-  { id: 'cloud', title: msg('Copia en la nube'), words: 'Cometa Cloud sincronizar cuenta' },
-  { id: 'assistant', title: msg('Asistente'), words: 'IA proveedor clave modelo voz micrófono F12' },
-]
 
 const SCOPES = {
   local: msg('Solo se puede abrir en este ordenador.'),

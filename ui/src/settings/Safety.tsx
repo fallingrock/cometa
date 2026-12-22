@@ -1,0 +1,309 @@
+import { useState } from 'preact/hooks'
+import { ask, slice, useSlice } from '../bridge/client'
+import { Button, Field, Select } from '../kit/controls'
+import { Icon } from '../kit/Icon'
+import { Note, Row, Section, TEXT } from '../kit/layout'
+import { Sure } from '../kit/overlay'
+import { cx, figure } from '../lib/format'
+import { t } from '../lib/t'
+import { Split } from './parts'
+import { Amount, Toggle } from './Setting'
+import type { Battery, Safety as SafetyState, Values } from './types'
+
+/** The drawing is 200 m across and 120 m high, whatever the limits are. */
+const place = {
+  left: (m: number) => `${((m + 8) / 216) * 100}%`,
+  top: (m: number) => `${((126 - m) / 140) * 100}%`,
+}
+
+function Elevation({ values }: { values: Values }) {
+  const { distance, height } = slice('motion').value
+  const tall = values.geofence_alt_m
+  const far = values.geofence_dist_m
+  const seen = distance != null && height != null
+  return (
+    <figure class="grid gap-2">
+      <figcaption class="flex items-baseline justify-between gap-4">
+        <span class="font-semibold text-md">{t('Hasta dónde llega')}</span>
+        <span class="text-paper-3 text-sm">
+          {t('~ de alto y ~ de lejos', `${figure(tall)} m`, `${figure(far)} m`)}
+        </span>
+      </figcaption>
+      <div class="relative h-72 compact:h-44 min-[1500px]:h-100">
+        <svg class="size-full" viewBox="-8 -6 216 140" preserveAspectRatio="none" aria-hidden="true">
+          <rect x="0" y={120 - tall} width={far} height={tall} class="fill-plate-2" />
+          <path
+            d="M0 80H200M0 40H200M0 0H200M50 0V120M100 0V120M150 0V120M200 0V120"
+            class="stroke-line"
+            fill="none"
+            vector-effect="non-scaling-stroke"
+          />
+          {values.geofence_land && (
+            <path
+              d={`M0 ${120 - tall * 1.2}H${far * 1.2}V120`}
+              class="stroke-amber"
+              fill="none"
+              stroke-dasharray="3 5"
+              vector-effect="non-scaling-stroke"
+            />
+          )}
+          <path
+            d={`M0 ${120 - tall}H${far}V120`}
+            class="stroke-paper"
+            fill="none"
+            stroke-width="2"
+            vector-effect="non-scaling-stroke"
+          />
+          <path d="M-8 120H208" class="stroke-paper-3" fill="none" vector-effect="non-scaling-stroke" />
+        </svg>
+        {[40, 80, 120].map((m) => (
+          <span
+            key={m}
+            class="absolute right-0 -translate-y-full text-paper-3 text-sm"
+            style={{ top: place.top(m) }}
+          >
+            {m} m
+          </span>
+        ))}
+        {[50, 100, 150].map((m) => (
+          <span
+            key={m}
+            class="absolute -translate-x-1/2 text-paper-3 text-sm"
+            style={{ left: place.left(m), top: place.top(0) }}
+          >
+            {m} m
+          </span>
+        ))}
+        <span
+          class="absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center"
+          style={{ left: place.left(0), top: place.top(0) }}
+        >
+          <Icon name="house" size={18} />
+        </span>
+        <span
+          class="absolute -translate-x-1/2 text-sm"
+          style={{ left: place.left(0), top: `calc(${place.top(0)} + 10px)` }}
+        >
+          {t('Casa')}
+        </span>
+        {seen && (
+          <span
+            class="absolute size-3.5 -translate-x-1/2 -translate-y-1/2 rotate-45 bg-flare"
+            style={{ left: place.left(Math.min(200, distance)), top: place.top(Math.min(122, height)) }}
+          />
+        )}
+      </div>
+      <p class="text-paper-2 text-sm tabular-nums">
+        {seen
+          ? t('El dron: ~ de alto y ~ de lejos.', `${figure(height, 1)} m`, `${figure(distance)} m`)
+          : t('Sin posición del dron.')}
+        {values.geofence_land && <span class="text-amber"> {t('Desciende si cruza la línea ámbar.')}</span>}
+      </p>
+      <Reserve at={values.batt_land_soc} />
+    </figure>
+  )
+}
+
+/** The battery, and the share of it at which the aircraft lands by itself. */
+function Reserve({ at }: { at: number }) {
+  const battery = slice('flight').value.battery
+  const now = battery?.percent ?? null
+  return (
+    <div class="grid gap-1 pt-2">
+      <div class="relative h-4 bg-plate-2">
+        <span class="absolute inset-y-0 left-0 bg-red-deep" style={{ width: `${at}%` }} />
+        <span class="absolute inset-y-0 w-0.5 bg-red" style={{ left: `${at}%` }} />
+        {now != null && (
+          <span class="absolute inset-y-0 w-0.75 bg-flare" style={{ left: `calc(${now}% - 3px)` }} />
+        )}
+      </div>
+      <p class="flex justify-between gap-4 text-sm tabular-nums">
+        <span class="text-red">{t('Aterriza solo al ~', `${at} %`)}</span>
+        <span class="text-paper-3">
+          {now == null ? t('Batería sin dato') : t('Batería ahora: ~', `${figure(now)} %`)}
+        </span>
+      </p>
+    </div>
+  )
+}
+
+function Batteries({ safety }: { safety: SafetyState }) {
+  const [name, setName] = useState('')
+  const [cells, setCells] = useState('2')
+  const [mah, setMah] = useState('')
+  const [doomed, setDoomed] = useState<Battery | null>(null)
+  const capacity = Number(mah)
+  const ready = !!name.trim() && capacity >= 100 && capacity <= 20000 && !safety.demo
+  const add = () => {
+    if (!ready) return
+    ask('battery.add', { name: name.trim(), cells: Number(cells), mah: capacity })
+    setName('')
+    setMah('')
+  }
+  return (
+    <Section
+      title={t('Baterías')}
+      note={
+        safety.batteries.length
+          ? undefined
+          : t('Apunta tus baterías para llevar la cuenta de sus ciclos y saber cuándo retirarlas.')
+      }
+    >
+      <ul id="batteries">
+        {safety.batteries.map((pack) => (
+          <li
+            key={pack.id}
+            class="flex min-h-16 flex-wrap items-center gap-x-3 gap-y-1 border-line border-b py-2"
+          >
+            <div class="min-w-40 flex-1">
+              <div class="truncate font-medium" title={pack.name}>
+                {pack.name}
+              </div>
+              <div class="text-paper-2 text-sm tabular-nums">
+                {`${pack.cells}S · ${pack.mah} mAh · `}
+                {t('Ciclos: ~', pack.cycles)}
+                {pack.min_cell != null && ` · ${t('mínimo ~ por celda', `${figure(pack.min_cell, 2)} V`)}`}
+                {' · '}
+                <span class={cx(TEXT[pack.tone])}>{pack.health}</span>
+              </div>
+            </div>
+            {pack.active ? (
+              <span class="flex items-center gap-2 px-2 text-mint text-sm">
+                <Icon name="check" size={18} />
+                {t('En uso')}
+              </span>
+            ) : (
+              <Button disabled={safety.demo} onClick={() => ask('battery.use', { id: pack.id })}>
+                {t('Usar')}
+              </Button>
+            )}
+            <Button kind="quiet" disabled={safety.demo} onClick={() => ask('battery.cycle', { id: pack.id })}>
+              {t('Sumar un ciclo')}
+            </Button>
+            <Button
+              kind="quiet"
+              icon="trash-2"
+              label={t('Quitar la batería ~', pack.name)}
+              disabled={safety.demo}
+              onClick={() => setDoomed(pack)}
+            />
+          </li>
+        ))}
+      </ul>
+      <form
+        class="flex flex-wrap items-end gap-2 pt-4"
+        onSubmit={(event) => {
+          event.preventDefault()
+          add()
+        }}
+      >
+        <Field
+          class="min-w-40 flex-1"
+          label={t('Nombre de la batería')}
+          placeholder="Neo 1"
+          value={name}
+          maxLength={40}
+          disabled={safety.demo}
+          onInput={setName}
+        />
+        <Select
+          label={t('Celdas')}
+          value={cells}
+          disabled={safety.demo}
+          options={['1', '2', '3', '4', '5', '6'].map((value) => ({ value, label: `${value}S` }))}
+          onChange={setCells}
+        />
+        <Field
+          class="w-32"
+          label={t('Capacidad (mAh)')}
+          placeholder="1435"
+          value={mah}
+          inputMode="numeric"
+          maxLength={5}
+          disabled={safety.demo}
+          onInput={(value) => setMah(value.replace(/\D/g, ''))}
+        />
+        <Button icon="plus" disabled={!ready} onClick={add}>
+          {t('Añadir')}
+        </Button>
+      </form>
+      {safety.demo && (
+        <p class="pt-2 text-paper-3 text-sm">{t('En el simulador no se cambian las baterías.')}</p>
+      )}
+      {doomed && (
+        <Sure
+          title={t('¿Quitar la batería ~?', doomed.name)}
+          yes={t('Quitar la batería')}
+          onClose={() => setDoomed(null)}
+          onYes={() => ask('battery.remove', { id: doomed.id })}
+        >
+          <p>{t('Se borran sus ciclos y su historial. No se puede deshacer.')}</p>
+        </Sure>
+      )}
+    </Section>
+  )
+}
+
+export default function Safety() {
+  const safety = useSlice('safety')
+  const settings = useSlice('settings')
+  if (!safety || !settings) return null
+  const metres = (value: number) => `${figure(value)} m`
+  return (
+    <Split moment={<Elevation values={settings.values} />}>
+      <Section title={t('GPS para despegar')}>
+        <Amount of="gps_takeoff_min" title={t('Satélites necesarios')} format={(n) => figure(n)} />
+        <Amount
+          of="gps_stable_s"
+          title={t('GPS estable antes de despegar')}
+          format={(s) => `${figure(s)} s`}
+        />
+        {safety.no_gps ? (
+          <div class="pt-3">
+            <Note
+              tone="warn"
+              title={t('Vuelo sin GPS permitido')}
+              action={<Button onClick={() => ask('safety.require_gps')}>{t('Volver a exigir GPS')}</Button>}
+            >
+              {t('Sin GPS no hay vuelta a casa ni geocerca. Dura como mucho hasta cerrar Cometa.')}
+            </Note>
+          </div>
+        ) : (
+          <Row
+            id="no_gps"
+            title={t('Volar sin GPS')}
+            detail={t('Solo se permite al confirmar un despegue, y no se guarda nunca.')}
+          >
+            <span class="text-paper-2 text-sm">{t('No permitido')}</span>
+          </Row>
+        )}
+      </Section>
+      <Section title={t('Geocerca')} note={t('Necesita GPS y el punto de casa.')}>
+        <Amount of="geofence_alt_m" title={t('Altura máxima')} format={metres} />
+        <Amount of="geofence_dist_m" title={t('Distancia máxima')} format={metres} />
+        <Toggle
+          of="geofence_land"
+          title={t('Bajar si se sale')}
+          detail={t('Solo si pasa un 20 % del límite.')}
+        />
+      </Section>
+      <Section title={t('Batería')}>
+        <Amount of="batt_land_soc" title={t('Aterrizar al llegar a')} format={(n) => `${figure(n)} %`} />
+      </Section>
+      <Section title={t('Sonidos')}>
+        <Toggle
+          of="alert_sound"
+          title={t('Sonidos de vuelo y avisos')}
+          detail={t('Despegue, aterrizaje, batería baja y pérdida de enlace.')}
+        />
+        <Amount of="sound_volume" title={t('Volumen')} format={(v) => `${figure(v * 100)} %`} />
+        <Row title={t('Probar cómo suena')}>
+          <Button icon="volume-2" disabled={!settings.values.alert_sound} onClick={() => ask('safety.sound')}>
+            {t('Probar sonido')}
+          </Button>
+        </Row>
+      </Section>
+      <Batteries safety={safety} />
+    </Split>
+  )
+}

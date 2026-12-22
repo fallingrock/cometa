@@ -3820,6 +3820,152 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       ]
     }
   ],
+  "flight_setup": [
+    {
+      "curve": [
+        0
+      ],
+      "elrs": false,
+      "axes": [
+        "throttle",
+        "yaw",
+        "pitch",
+        "roll"
+      ],
+      "profiles": [
+        {
+          "id": "primer-vuelo",
+          "name": "Primer vuelo",
+          "own": false,
+          "current": false,
+          "gain": 0,
+          "battery": 0,
+          "height": 0,
+          "distance": 0,
+          "vision": false
+        },
+        {
+          "id": "fauna",
+          "name": "Fauna",
+          "own": false,
+          "current": false,
+          "gain": 0,
+          "battery": 0,
+          "height": 0,
+          "distance": 0,
+          "vision": true
+        },
+        {
+          "id": "bosque",
+          "name": "Bosque",
+          "own": false,
+          "current": false,
+          "gain": 0,
+          "battery": 0,
+          "height": 0,
+          "distance": 0,
+          "vision": false
+        }
+      ],
+      "demo": false
+    },
+    {
+      "curve": [
+        0
+      ],
+      "elrs": false,
+      "axes": [
+        "throttle",
+        "yaw",
+        "pitch",
+        "roll"
+      ],
+      "profiles": [
+        {
+          "id": "primer-vuelo",
+          "name": "Primer vuelo",
+          "own": false,
+          "current": false,
+          "gain": 0,
+          "battery": 0,
+          "height": 0,
+          "distance": 0,
+          "vision": false
+        },
+        {
+          "id": "fauna",
+          "name": "Fauna",
+          "own": false,
+          "current": false,
+          "gain": 0,
+          "battery": 0,
+          "height": 0,
+          "distance": 0,
+          "vision": true
+        },
+        {
+          "id": "bosque",
+          "name": "Bosque",
+          "own": false,
+          "current": false,
+          "gain": 0,
+          "battery": 0,
+          "height": 0,
+          "distance": 0,
+          "vision": false
+        }
+      ],
+      "demo": true
+    },
+    {
+      "curve": [
+        0
+      ],
+      "elrs": true,
+      "axes": [
+        "throttle",
+        "yaw",
+        "pitch",
+        "roll"
+      ],
+      "profiles": [
+        {
+          "id": "primer-vuelo",
+          "name": "Primer vuelo",
+          "own": false,
+          "current": false,
+          "gain": 0,
+          "battery": 0,
+          "height": 0,
+          "distance": 0,
+          "vision": false
+        },
+        {
+          "id": "fauna",
+          "name": "Fauna",
+          "own": false,
+          "current": false,
+          "gain": 0,
+          "battery": 0,
+          "height": 0,
+          "distance": 0,
+          "vision": true
+        },
+        {
+          "id": "bosque",
+          "name": "Bosque",
+          "own": false,
+          "current": false,
+          "gain": 0,
+          "battery": 0,
+          "height": 0,
+          "distance": 0,
+          "vision": false
+        }
+      ],
+      "demo": false
+    }
+  ],
   "flights": [
     {
       "loading": false,
@@ -4078,6 +4224,15 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "sightings": true,
         "live": false
       }
+    }
+  ],
+  "log": [
+    {
+      "last": 0,
+      "cleared": 0,
+      "warnings": 0,
+      "errors": 0,
+      "sending": false
     }
   ],
   "maps": [
@@ -6335,6 +6490,186 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "throttle": null
     }
   ],
+  "pad": [
+    {
+      "source": "pad",
+      "switch": "Activa SEGURO antes de cambiar la fuente",
+      "elrs": false,
+      "axes": [
+        "throttle",
+        "yaw",
+        "pitch",
+        "roll"
+      ],
+      "pads": [],
+      "profile": null,
+      "linked": "Desconecta el dron para cambiarlo",
+      "steam": null,
+      "mute": false,
+      "can_wizard": {
+        "label": "Enseñarle mi mando",
+        "can": false,
+        "why": "Conecta un mando"
+      },
+      "check": null,
+      "can_check": {
+        "label": "Comprobar",
+        "can": false,
+        "why": "Sal del simulador o desconecta el dron para comprobarlo"
+      },
+      "wizard": null
+    },
+    {
+      "source": "pad",
+      "switch": "Activa SEGURO y aterriza antes de cambiar la fuente",
+      "elrs": false,
+      "axes": [
+        "throttle",
+        "yaw",
+        "pitch",
+        "roll"
+      ],
+      "pads": [],
+      "profile": null,
+      "linked": null,
+      "steam": null,
+      "mute": false,
+      "can_wizard": {
+        "label": "Enseñarle mi mando",
+        "can": false,
+        "why": "Conecta un mando"
+      },
+      "check": null,
+      "can_check": {
+        "label": "Comprobar",
+        "can": false,
+        "why": "Sal del simulador o desconecta el dron para comprobarlo"
+      },
+      "wizard": null
+    },
+    {
+      "source": "pad",
+      "switch": "ELRS usa el mando de la emisora",
+      "elrs": true,
+      "axes": [
+        "throttle",
+        "yaw",
+        "pitch",
+        "roll"
+      ],
+      "pads": [],
+      "profile": null,
+      "linked": "Desconecta el dron para cambiarlo",
+      "steam": null,
+      "mute": false,
+      "can_wizard": {
+        "label": "Enseñarle mi mando",
+        "can": false,
+        "why": "Conecta un mando"
+      },
+      "check": null,
+      "can_check": {
+        "label": "Comprobar",
+        "can": false,
+        "why": "Sal del simulador o desconecta el dron para comprobarlo"
+      },
+      "wizard": null
+    },
+    {
+      "source": "pad",
+      "switch": "Mantén sticks y teclas en neutro 0 s",
+      "elrs": false,
+      "axes": [
+        "throttle",
+        "yaw",
+        "pitch",
+        "roll"
+      ],
+      "pads": [],
+      "profile": null,
+      "linked": null,
+      "steam": null,
+      "mute": false,
+      "can_wizard": {
+        "label": "Enseñarle mi mando",
+        "can": false,
+        "why": "Conecta un mando"
+      },
+      "check": null,
+      "can_check": {
+        "label": "Comprobar",
+        "can": false,
+        "why": "Sal del simulador o desconecta el dron para comprobarlo"
+      },
+      "wizard": null
+    },
+    {
+      "source": "pad",
+      "switch": "Mantén sticks y teclas en neutro 0 s",
+      "elrs": false,
+      "axes": [
+        "throttle",
+        "yaw",
+        "pitch",
+        "roll"
+      ],
+      "pads": [],
+      "profile": null,
+      "linked": null,
+      "steam": null,
+      "mute": false,
+      "can_wizard": {
+        "label": "Enseñarle mi mando",
+        "can": false,
+        "why": "Conecta un mando"
+      },
+      "check": null,
+      "can_check": {
+        "label": "Comprobar",
+        "can": false,
+        "why": null
+      },
+      "wizard": null
+    },
+    {
+      "source": "pad",
+      "switch": "Mantén sticks y teclas en neutro 0 s",
+      "elrs": false,
+      "axes": [
+        "throttle",
+        "yaw",
+        "pitch",
+        "roll"
+      ],
+      "pads": [],
+      "profile": null,
+      "linked": null,
+      "steam": null,
+      "mute": false,
+      "can_wizard": {
+        "label": "Enseñarle mi mando",
+        "can": false,
+        "why": "Conecta un mando"
+      },
+      "check": {
+        "seen": [],
+        "total": 0,
+        "neutral": false,
+        "complete": false
+      },
+      "can_check": {
+        "label": "Comprobar",
+        "can": false,
+        "why": null
+      },
+      "wizard": null
+    }
+  ],
+  "pad_live": [
+    {
+      "pad": null
+    }
+  ],
   "picture": [
     {
       "live": false,
@@ -6757,6 +7092,35 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "saved": null
     }
   ],
+  "safety": [
+    {
+      "no_gps": false,
+      "batteries": [],
+      "demo": false
+    },
+    {
+      "no_gps": false,
+      "batteries": [],
+      "demo": true
+    },
+    {
+      "no_gps": false,
+      "batteries": [
+        {
+          "id": "scene",
+          "name": "Neo 0",
+          "cells": 0,
+          "mah": 0,
+          "cycles": 0,
+          "min_cell": null,
+          "health": "Bien",
+          "tone": "ok",
+          "active": false
+        }
+      ],
+      "demo": true
+    }
+  ],
   "scene": [
     null,
     {
@@ -6867,6 +7231,183 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           0
         ]
       }
+    }
+  ],
+  "sim_setup": [
+    {
+      "running": false,
+      "start": {
+        "label": "Volar en el simulador",
+        "can": false,
+        "why": "Desconecta el dron para abrir el simulador"
+      },
+      "craft": "neo",
+      "crafts": [
+        {
+          "id": "neo",
+          "name": "Neo, estable"
+        },
+        {
+          "id": "gas",
+          "name": "Meteor0, gas manual"
+        },
+        {
+          "id": "angle",
+          "name": "Meteor0, angle"
+        },
+        {
+          "id": "acro",
+          "name": "Meteor0, acro"
+        }
+      ],
+      "detail": "Vuelo estabilizado por GPS con la cámara nivelada",
+      "meteor": null,
+      "camera": null,
+      "quality": 0,
+      "resolution": null,
+      "video": null,
+      "external": false,
+      "guide": null
+    },
+    {
+      "running": false,
+      "start": {
+        "label": "Volar en el simulador",
+        "can": true,
+        "why": null
+      },
+      "craft": "neo",
+      "crafts": [
+        {
+          "id": "neo",
+          "name": "Neo, estable"
+        },
+        {
+          "id": "gas",
+          "name": "Meteor0, gas manual"
+        },
+        {
+          "id": "angle",
+          "name": "Meteor0, angle"
+        },
+        {
+          "id": "acro",
+          "name": "Meteor0, acro"
+        }
+      ],
+      "detail": "Vuelo estabilizado por GPS con la cámara nivelada",
+      "meteor": null,
+      "camera": null,
+      "quality": 0,
+      "resolution": null,
+      "video": null,
+      "external": false,
+      "guide": null
+    },
+    {
+      "running": true,
+      "start": {
+        "label": "Volar en el simulador",
+        "can": true,
+        "why": null
+      },
+      "craft": "neo",
+      "crafts": [
+        {
+          "id": "neo",
+          "name": "Neo, estable"
+        },
+        {
+          "id": "gas",
+          "name": "Meteor0, gas manual"
+        },
+        {
+          "id": "angle",
+          "name": "Meteor0, angle"
+        },
+        {
+          "id": "acro",
+          "name": "Meteor0, acro"
+        }
+      ],
+      "detail": "Vuelo estabilizado por GPS con la cámara nivelada",
+      "meteor": null,
+      "camera": null,
+      "quality": 0,
+      "resolution": "0 × 0",
+      "video": null,
+      "external": false,
+      "guide": null
+    },
+    {
+      "running": true,
+      "start": {
+        "label": "Volar en el simulador",
+        "can": true,
+        "why": null
+      },
+      "craft": "neo",
+      "crafts": [
+        {
+          "id": "neo",
+          "name": "Neo, estable"
+        },
+        {
+          "id": "gas",
+          "name": "Meteor0, gas manual"
+        },
+        {
+          "id": "angle",
+          "name": "Meteor0, angle"
+        },
+        {
+          "id": "acro",
+          "name": "Meteor0, acro"
+        }
+      ],
+      "detail": "Vuelo estabilizado por GPS con la cámara nivelada",
+      "meteor": null,
+      "camera": null,
+      "quality": 0,
+      "resolution": "0 × 0",
+      "video": null,
+      "external": true,
+      "guide": true
+    },
+    {
+      "running": true,
+      "start": {
+        "label": "Volar en el simulador",
+        "can": true,
+        "why": null
+      },
+      "craft": "neo",
+      "crafts": [
+        {
+          "id": "neo",
+          "name": "Neo, estable"
+        },
+        {
+          "id": "gas",
+          "name": "Meteor0, gas manual"
+        },
+        {
+          "id": "angle",
+          "name": "Meteor0, angle"
+        },
+        {
+          "id": "acro",
+          "name": "Meteor0, acro"
+        }
+      ],
+      "detail": "Vuelo estabilizado por GPS con la cámara nivelada",
+      "meteor": null,
+      "camera": null,
+      "quality": 0,
+      "resolution": null,
+      "video": null,
+      "external": false,
+      "guide": null
     }
   ],
   "spots": [
@@ -7226,6 +7767,78 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       }
     }
   ],
+  "system": [
+    {
+      "language": "system",
+      "version": "0",
+      "update": {
+        "stage": "idle",
+        "version": null,
+        "detail": null,
+        "blocker": "Cierra el vídeo externo antes de actualizar.",
+        "installs": false,
+        "from_source": false,
+        "guide": true
+      },
+      "motion_forced": false
+    },
+    {
+      "language": "system",
+      "version": "0",
+      "update": {
+        "stage": "idle",
+        "version": null,
+        "detail": null,
+        "blocker": "Desconecta el dron para actualizar: el reinicio corta el enlace.",
+        "installs": false,
+        "from_source": false,
+        "guide": true
+      },
+      "motion_forced": false
+    },
+    {
+      "language": "system",
+      "version": "0",
+      "update": {
+        "stage": "idle",
+        "version": null,
+        "detail": null,
+        "blocker": "Detén la grabación antes de actualizar.",
+        "installs": false,
+        "from_source": false,
+        "guide": true
+      },
+      "motion_forced": false
+    },
+    {
+      "language": "system",
+      "version": "0",
+      "update": {
+        "stage": "idle",
+        "version": null,
+        "detail": null,
+        "blocker": "Salir de la demo",
+        "installs": false,
+        "from_source": false,
+        "guide": true
+      },
+      "motion_forced": false
+    },
+    {
+      "language": "system",
+      "version": "0",
+      "update": {
+        "stage": "idle",
+        "version": null,
+        "detail": null,
+        "blocker": null,
+        "installs": false,
+        "from_source": false,
+        "guide": true
+      },
+      "motion_forced": false
+    }
+  ],
   "trace": [
     {
       "heights": [
@@ -7268,6 +7881,292 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         }
       ],
       "total": 0
+    }
+  ],
+  "video_setup": [
+    {
+      "parts": [
+        {
+          "id": "heading",
+          "name": "Rumbo",
+          "x": 0,
+          "y": 0,
+          "on": true
+        },
+        {
+          "id": "horizon",
+          "name": "Horizonte",
+          "x": 0,
+          "y": 0,
+          "on": true
+        },
+        {
+          "id": "speed",
+          "name": "Velocidad",
+          "x": 0,
+          "y": 0,
+          "on": true
+        },
+        {
+          "id": "height",
+          "name": "Altura",
+          "x": 0,
+          "y": 0,
+          "on": true
+        },
+        {
+          "id": "battery",
+          "name": "Batería",
+          "x": 0,
+          "y": 0,
+          "on": true
+        },
+        {
+          "id": "summary",
+          "name": "Resumen",
+          "x": 0,
+          "y": 0,
+          "on": true
+        },
+        {
+          "id": "link",
+          "name": "Vídeo",
+          "x": 0,
+          "y": 0,
+          "on": true
+        },
+        {
+          "id": "map",
+          "name": "Mapa",
+          "x": 0,
+          "y": 0,
+          "on": true
+        }
+      ],
+      "dual": false,
+      "recording": false,
+      "csv": false,
+      "drops": null,
+      "elrs": false,
+      "external": false,
+      "viewer": {
+        "label": "Ver a pantalla completa",
+        "can": false,
+        "why": "Esperando señal de vídeo"
+      }
+    },
+    {
+      "parts": [
+        {
+          "id": "heading",
+          "name": "Rumbo",
+          "x": 0,
+          "y": 0,
+          "on": true
+        },
+        {
+          "id": "horizon",
+          "name": "Horizonte",
+          "x": 0,
+          "y": 0,
+          "on": true
+        },
+        {
+          "id": "speed",
+          "name": "Velocidad",
+          "x": 0,
+          "y": 0,
+          "on": true
+        },
+        {
+          "id": "height",
+          "name": "Altura",
+          "x": 0,
+          "y": 0,
+          "on": true
+        },
+        {
+          "id": "battery",
+          "name": "Batería",
+          "x": 0,
+          "y": 0,
+          "on": true
+        },
+        {
+          "id": "summary",
+          "name": "Resumen",
+          "x": 0,
+          "y": 0,
+          "on": true
+        },
+        {
+          "id": "link",
+          "name": "Vídeo",
+          "x": 0,
+          "y": 0,
+          "on": true
+        },
+        {
+          "id": "map",
+          "name": "Mapa",
+          "x": 0,
+          "y": 0,
+          "on": true
+        }
+      ],
+      "dual": false,
+      "recording": false,
+      "csv": false,
+      "drops": null,
+      "elrs": false,
+      "external": false,
+      "viewer": {
+        "label": "Ver a pantalla completa",
+        "can": true,
+        "why": null
+      }
+    },
+    {
+      "parts": [
+        {
+          "id": "heading",
+          "name": "Rumbo",
+          "x": 0,
+          "y": 0,
+          "on": true
+        },
+        {
+          "id": "horizon",
+          "name": "Horizonte",
+          "x": 0,
+          "y": 0,
+          "on": true
+        },
+        {
+          "id": "speed",
+          "name": "Velocidad",
+          "x": 0,
+          "y": 0,
+          "on": true
+        },
+        {
+          "id": "height",
+          "name": "Altura",
+          "x": 0,
+          "y": 0,
+          "on": true
+        },
+        {
+          "id": "battery",
+          "name": "Batería",
+          "x": 0,
+          "y": 0,
+          "on": true
+        },
+        {
+          "id": "summary",
+          "name": "Resumen",
+          "x": 0,
+          "y": 0,
+          "on": true
+        },
+        {
+          "id": "link",
+          "name": "Vídeo",
+          "x": 0,
+          "y": 0,
+          "on": true
+        },
+        {
+          "id": "map",
+          "name": "Mapa",
+          "x": 0,
+          "y": 0,
+          "on": true
+        }
+      ],
+      "dual": false,
+      "recording": false,
+      "csv": false,
+      "drops": null,
+      "elrs": true,
+      "external": true,
+      "viewer": {
+        "label": "Ver a pantalla completa",
+        "can": false,
+        "why": "Esperando señal de vídeo"
+      }
+    },
+    {
+      "parts": [
+        {
+          "id": "heading",
+          "name": "Rumbo",
+          "x": 0,
+          "y": 0,
+          "on": true
+        },
+        {
+          "id": "horizon",
+          "name": "Horizonte",
+          "x": 0,
+          "y": 0,
+          "on": true
+        },
+        {
+          "id": "speed",
+          "name": "Velocidad",
+          "x": 0,
+          "y": 0,
+          "on": true
+        },
+        {
+          "id": "height",
+          "name": "Altura",
+          "x": 0,
+          "y": 0,
+          "on": true
+        },
+        {
+          "id": "battery",
+          "name": "Batería",
+          "x": 0,
+          "y": 0,
+          "on": true
+        },
+        {
+          "id": "summary",
+          "name": "Resumen",
+          "x": 0,
+          "y": 0,
+          "on": true
+        },
+        {
+          "id": "link",
+          "name": "Vídeo",
+          "x": 0,
+          "y": 0,
+          "on": true
+        },
+        {
+          "id": "map",
+          "name": "Mapa",
+          "x": 0,
+          "y": 0,
+          "on": true
+        }
+      ],
+      "dual": false,
+      "recording": true,
+      "csv": false,
+      "drops": null,
+      "elrs": false,
+      "external": false,
+      "viewer": {
+        "label": "Ver a pantalla completa",
+        "can": false,
+        "why": "Esperando señal de vídeo"
+      }
     }
   ],
   "view": [

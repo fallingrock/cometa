@@ -36,7 +36,6 @@ Empieza a analizar en cuanto llegue la imagen.	Analysis starts as soon as the pi
 En esta imagen no encuentra nada.	It finds nothing in this picture.	Il ne trouve rien sur cette image.	Auf diesem Bild findet es nichts.	На этом снимке ничего не найдено.	En aquesta imatge no troba res.	在这张图片中未发现任何内容。
 En este modo no se muestran: ~	Not shown in this mode: ~	Non affichés dans ce mode : ~	In diesem Modus ausgeblendet: ~	В этом режиме не показываются: ~	En aquest mode no es mostren: ~	此模式下不显示：~
 En este ordenador	On this computer	Sur cet ordinateur	Auf diesem Computer	На этом компьютере	En aquest ordinador	在本机上
-En uso	In use	Utilisé	In Verwendung	Используется	En ús	使用中
 Enciéndela para buscar en el vídeo.	Turn it on to search the video.	Activez-la pour chercher dans la vidéo.	Einschalten, um das Video zu durchsuchen.	Включите, чтобы искать на видео.	Activeu-la per buscar al vídeo.	开启后即可在视频中查找。
 Fauna en térmica	Wildlife in thermal	Faune en thermique	Wildtiere im Wärmebild	Животные в тепловизоре	Fauna en tèrmica	热成像动物
 Fuego en la imagen de una cámara térmica.	Fire in a thermal camera picture.	Feu sur l’image d’une caméra thermique.	Feuer im Bild einer Wärmebildkamera.	Огонь на изображении тепловизора.	Foc a la imatge d’una càmera tèrmica.	识别热成像画面中的火情。
@@ -104,7 +103,6 @@ Solo térmica. No se descarga: hay que importar el archivo.	Thermal only. No dow
 Solo térmica. No tiene imagen de ejemplo.	Thermal only. No sample picture.	Thermique uniquement. Pas d’image d’exemple.	Nur Wärmebild. Kein Beispielbild.	Только тепловизор. Примера снимка нет.	Només tèrmica. No té imatge d’exemple.	仅限热成像。没有示例图片。
 Tamaño	Size	Taille	Größe	Размер	Mida	大小
 Todos los modelos	All models	Tous les modèles	Alle Modelle	Все модели	Tots els models	全部模型
-Usar	Use	Utiliser	Verwenden	Использовать	Fes servir	使用
 Usar esta variante	Use this size	Utiliser cette variante	Diese Variante verwenden	Использовать этот вариант	Fes servir aquesta variant	使用此版本
 Va lento para el directo	Slow for live video	Lent pour le direct	Zu langsam fürs Livebild	Медленно для живого видео	Va lent per al directe	用于实时视频偏慢
 Va más lento. Mide la velocidad antes de volar.	It is slower. Time its speed before flying.	Plus lent. Mesurez la vitesse avant de voler.	Langsamer. Vor dem Flug das Tempo messen.	Работает медленнее. Измерьте скорость до полёта.	Va més lent. Mesureu la velocitat abans de volar.	速度较慢。飞行前请先测速。
@@ -124,3 +122,5 @@ y ~ más	and ~ more	et ~ autres	und ~ weitere	и ещё ~	i ~ més	另有 ~ 种
 ~ pasadas sobre una imagen, con ~.	~ runs on one picture, using ~.	~ passages sur une image, avec ~.	~ Durchläufe mit einem Bild, mit ~.	Прогонов на одном снимке: ~, на ~.	~ passades sobre una imatge, amb ~.	在一张图片上运行 ~ 次，使用 ~。
 ~ tardaron más de medio segundo.	~ took more than half a second.	~ ont pris plus d’une demi-seconde.	~ dauerten länger als eine halbe Sekunde.	Дольше полсекунды: ~.	~ han trigat més de mig segon.	有 ~ 次超过半秒。
 ¿Quitar ~?	Remove ~?	Retirer ~ ?	~ entfernen?	Убрать ~?	Voleu treure ~?	移除 ~？
+En uso	In use	Utilisé	In Verwendung	Используется	En ús	使用中
+Usar	Use	Utiliser	Verwenden	Использовать	Fes servir	使用
