@@ -263,6 +263,7 @@ impl Library {
         }
         self.pending = None;
         self.job = Some(std::thread::spawn(|| {
+            detect::manifest::forget_hashes(&detect::manifest::models_dir());
             let catalog = Catalog::load();
             let installed = library::audit(&detect::manifest::models_dir());
             let note = verification_note(&catalog, &installed);

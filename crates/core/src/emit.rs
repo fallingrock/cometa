@@ -580,7 +580,8 @@ fn cli_encode_args(encoder: &str, w: u32, h: u32, fps: u32, kbps: u32) -> Vec<St
         "rgb24".into(),
         "-s".into(),
         format!("{w}x{h}"),
-        "-r".into(),
+        // `-framerate`, not `-r`: as an input option `-r` discards the timestamps.
+        "-framerate".into(),
         fps.to_string(),
         // Timestamps follow the wall clock, so frames the app skipped leave a
         // gap instead of making the stream play fast.
@@ -2600,6 +2601,9 @@ mod tests {
         assert!(args.iter().any(|a| a == "-an"));
         let at = |flag: &str| args.iter().position(|a| a == flag).unwrap();
         assert!(at("-use_wallclock_as_timestamps") < at("pipe:0"));
+        // As an input option `-r` discards the wall-clock timestamps.
+        assert!(!args[..at("pipe:0")].iter().any(|a| a == "-r"));
+        assert_eq!(args[at("-framerate") + 1], "10");
         assert_eq!(args[at("-fps_mode") + 1], "vfr");
     }
 

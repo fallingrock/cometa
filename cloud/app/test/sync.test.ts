@@ -41,3 +41,22 @@ test("a corrupt manifest.json is rebuilt by the next sync", async () => {
   const saved = await (await bucket.get("u/u1/manifest.json"))!.json();
   assert.deepEqual(saved.files, files);
 });
+
+test("a catalog that cannot be read is not overwritten with the delta", async () => {
+  const { env, user, bucket } = makeEnv();
+  const kept = JSON.stringify({ version: 1, files: { "m/a.json": { sha256: "a".repeat(64), size: 3 } } });
+  await bucket.put("u/u1/manifest.json", kept);
+  const get = bucket.get;
+  bucket.get = async (key: string) => {
+    const object = await get(key);
+    const broken = async (): Promise<never> => { throw new Error("stream lost"); };
+    return object && { ...object, text: broken, json: broken };
+  };
+  const body = JSON.stringify({ version: 1, files: { "m/b.json": { sha256: "b".repeat(64), size: 3 } } });
+  const request = new Request("https://x/", { method: "PUT", body, headers: { "Content-Length": String(body.length) } });
+  await assert.rejects(async () => {
+    const response = await putManifest(env, user, request, "dev1");
+    assert.equal(response.status, 200);
+  }, /stream lost/);
+  assert.equal(await (await get("u/u1/manifest.json"))!.text(), kept);
+});

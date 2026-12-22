@@ -489,6 +489,8 @@ pub struct CometaApp {
     pub ip: String,
     pub port: u16,
     record_path: Option<PathBuf>,
+    /// MAVLink endpoint of this session, saved once telemetry proves it.
+    pending_mavlink: Option<String>,
     exit_ok: bool,
     auto_connect: Option<AutoConnect>,
     pub key_axes: [f64; 5],
@@ -802,6 +804,7 @@ impl CometaApp {
             pipeline: pipeline_bench::Monitor::from_env(),
             dry,
             elrs_sync_tx: 0,
+            pending_mavlink: None,
             gimbal_target: -15.0,
             gimbal_dragging: false,
             confirm: None,
@@ -1148,7 +1151,7 @@ impl CometaApp {
                         continue;
                     }
                     if let Some(endpoint) = ok.mavlink.clone() {
-                        self.edit_settings(|s| s.remember_mavlink(&endpoint));
+                        self.pending_mavlink = Some(endpoint.clone());
                         // Vehículo MAVLink: el endpoint es todo el enlace.
                         self.dry = true;
                         self.controller.start_mavlink_session(
@@ -1250,6 +1253,7 @@ impl CometaApp {
                 self.edit_settings(|s| s.last_transport = snap.method.clone());
             }
             self.snapshot = snap;
+            self.remember_live_mavlink();
             // ELRS and MAVLink drivers drop to SEGURO by themselves (pad or link
             // lost, arm refused): ARMADO on screen must never outlive it.
             // MAVLink publishes a change at once, so it needs no frame sync.
@@ -3092,6 +3096,16 @@ impl CometaApp {
             return;
         }
         self.controller.request_gimbal(self.gimbal_target);
+    }
+
+    /// Opening a UDP endpoint proves nothing: a mistyped bridge IP must not
+    /// replace the good one, so it is saved with the first telemetry.
+    fn remember_live_mavlink(&mut self) {
+        if self.snapshot.method == "mavlink" && self.snapshot.stage == Stage::Live {
+            if let Some(endpoint) = self.pending_mavlink.take() {
+                self.edit_settings(|s| s.remember_mavlink(&endpoint));
+            }
+        }
     }
 
     pub fn edit_settings(&mut self, edit: impl FnOnce(&mut Settings)) {
@@ -10761,6 +10775,21 @@ pub(crate) mod interaction {
                 );
             }
         }
+    }
+
+    #[test]
+    fn mavlink_endpoint_is_remembered_only_once_telemetry_arrives() {
+        let (mut app, _ctx) = isolated_app();
+        let before = app.settings.mavlink_endpoint.clone();
+        app.pending_mavlink = Some("udpout:10.9.9.9:14550".into());
+        app.snapshot.method = "mavlink".into();
+        app.snapshot.stage = Stage::Connecting;
+        app.remember_live_mavlink();
+        assert_eq!(app.settings.mavlink_endpoint, before);
+        app.snapshot.stage = Stage::Live;
+        app.remember_live_mavlink();
+        assert_eq!(app.settings.mavlink_endpoint, "udpout:10.9.9.9:14550");
+        assert!(app.pending_mavlink.is_none());
     }
 
     #[test]

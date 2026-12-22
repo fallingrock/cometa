@@ -295,8 +295,27 @@ fn restore_backup(exe: &Path, old: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Calls `replace` until it works, and never leaves a try (or the pause after
+/// it) without `exe`: a half-done replace can leave only the `old` copy.
+#[cfg(any(windows, test))]
+fn replace_with_retry(
+    exe: &Path,
+    old: &Path,
+    pause: std::time::Duration,
+    mut replace: impl FnMut() -> std::io::Result<()>,
+) -> bool {
+    for _ in 0..16 {
+        if replace().is_ok() {
+            return true;
+        }
+        let _ = restore_backup(exe, old);
+        std::thread::sleep(pause);
+    }
+    false
+}
+
 /// Sustituye el exe y deja el anterior en `old` en una sola llamada del
-/// sistema: no hay instante sin `cometa.exe` si el equipo se apaga a mitad.
+/// sistema. Si falla a medias, `replace_with_retry` devuelve el exe a su sitio.
 #[cfg(windows)]
 fn replace_file(exe: &Path, new: &Path, old: &Path) -> std::io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
@@ -339,16 +358,10 @@ fn swap_in(exe: &Path, bytes: &[u8]) -> Result<(), String> {
     let new = tmp.into_temp_path();
     #[cfg(windows)]
     {
-        let mut last = replace_file(exe, &new, &old);
-        for _ in 0..15 {
-            if last.is_ok() {
-                return Ok(());
-            }
-            std::thread::sleep(std::time::Duration::from_millis(200));
-            last = replace_file(exe, &new, &old);
+        let pause = std::time::Duration::from_millis(200);
+        if replace_with_retry(exe, &old, pause, || replace_file(exe, &new, &old)) {
+            return Ok(());
         }
-        // Whatever it left behind, the exe must exist before the fallback.
-        let _ = restore_backup(exe, &old);
     }
     rename_retry(exe, &old).map_err(|e| format!("no pude apartar el exe actual: {e}"))?;
     if let Err(e) = rename_retry(&new, exe) {
@@ -627,6 +640,26 @@ fn runtime() -> Result<tokio::runtime::Runtime, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_half_done_replace_puts_the_exe_back_before_retrying() {
+        let dir = tempfile::tempdir().unwrap();
+        let (exe, old) = (
+            dir.path().join("cometa.exe"),
+            dir.path().join("cometa.exe.old"),
+        );
+        std::fs::write(&exe, b"current").unwrap();
+        let mut tries = 0;
+        let done = replace_with_retry(&exe, &old, std::time::Duration::ZERO, || {
+            tries += 1;
+            // ERROR_UNABLE_TO_MOVE_REPLACEMENT_2: the exe already moved to `.old`.
+            assert!(exe.is_file(), "try {tries} starts without cometa.exe");
+            std::fs::rename(&exe, &old)?;
+            Err(std::io::ErrorKind::PermissionDenied.into())
+        });
+        assert!(!done);
+        assert_eq!(std::fs::read(&exe).unwrap(), b"current");
+    }
 
     #[test]
     fn rate_limit_is_explained() {

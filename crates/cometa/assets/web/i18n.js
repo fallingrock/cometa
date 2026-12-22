@@ -156,7 +156,7 @@
     'Comparar con otra misión': 'Compare with another mission',
     'Telemetría': 'Telemetry',
     'No se pudo cargar el vídeo.': 'The video could not be loaded.',
-    'Este navegador no puede reproducir el códec de este vídeo (grabado con una versión antigua de Cometa). Descarga el archivo para verlo en otro reproductor.': 'This browser cannot play this video\'s codec (recorded by an older Cometa). Download the file to watch it in another player.',
+    'No se pudo cargar el vídeo. Si es una grabación antigua, descarga el archivo para verlo en otro reproductor.': 'The video could not be loaded. If it is an old recording, download the file to watch it in another player.',
     'No se pudo reproducir el vídeo': 'Could not play the video',
     'Todavía no hay vídeos de misión. Cuando la app grabe un vuelo aparecerá aquí.': 'No mission videos yet. When the app records a flight it will appear here.',
     'Todavía no hay fotos. Pulsa P en la cabina para guardar una.': 'No photos yet. Press P in the cockpit to save one.',

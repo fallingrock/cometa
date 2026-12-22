@@ -17,6 +17,19 @@ pub fn command(program: impl AsRef<OsStr>) -> Command {
 
 #[cfg(test)]
 mod tests {
+    /// The source before its test module, whatever the checkout's line endings.
+    fn production_part(text: &str) -> String {
+        let text = text.replace("\r\n", "\n");
+        let end = text.find("#[cfg(test)]\nmod ").unwrap_or(text.len());
+        text[..end].to_string()
+    }
+
+    #[test]
+    fn test_modules_are_cut_from_crlf_checkouts() {
+        let source = "fn a() {}\r\n#[cfg(test)]\r\nmod tests { Command::new(x) }\r\n";
+        assert!(!production_part(source).contains("Command::new("));
+    }
+
     /// Every helper process goes through `command`, so none can forget the flag.
     #[test]
     fn no_source_file_spawns_a_process_around_the_helper() {
@@ -35,8 +48,7 @@ mod tests {
                     continue;
                 }
                 let text = std::fs::read_to_string(&path).unwrap();
-                let end = text.find("#[cfg(test)]\nmod ").unwrap_or(text.len());
-                if text[..end].contains("Command::new(") {
+                if production_part(&text).contains("Command::new(") {
                     bad.push(path.display().to_string());
                 }
             }

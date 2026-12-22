@@ -78,11 +78,12 @@ impl BatteryStore {
 
     pub fn load(config_dir: &Path) -> Self {
         let p = Self::path(config_dir);
-        let Ok(raw) = std::fs::read_to_string(&p) else {
+        // Bytes, not text: a file damaged into invalid UTF-8 must be kept too.
+        let Ok(raw) = std::fs::read(&p) else {
             return Self::default();
         };
-        serde_json::from_str(&raw).unwrap_or_else(|_| {
-            if !raw.trim().is_empty() {
+        serde_json::from_slice(&raw).unwrap_or_else(|_| {
+            if !raw.trim_ascii().is_empty() {
                 crate::cred::keep_unreadable_copy(&p);
             }
             Self::default()
@@ -187,6 +188,14 @@ mod tests {
         assert!(bak.contains("truncated"));
         assert_eq!(BatteryStore::load(&dir).packs.len(), 1);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn store_with_invalid_utf8_is_set_aside_too() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(BatteryStore::path(dir.path()), b"{\"packs\": [\"Bater\xc3").unwrap();
+        assert!(BatteryStore::load(dir.path()).packs.is_empty());
+        assert!(dir.path().join("batteries.json.bak").is_file());
     }
 
     #[test]
