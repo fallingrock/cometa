@@ -17,6 +17,17 @@ pub struct VideoFrame {
     pub time_s: f64,
 }
 
+/// A replay frame becomes a shareable `RgbFrame` by moving its pixels, not copying them.
+impl From<VideoFrame> for crate::video::RgbFrame {
+    fn from(frame: VideoFrame) -> Self {
+        Self {
+            rgb: frame.rgb,
+            width: frame.width,
+            height: frame.height,
+        }
+    }
+}
+
 /// Estado del reproductor sincronizado (vídeo opcional + CSV opcional).
 #[derive(Debug, Clone, Default)]
 pub struct MediaSession {
@@ -86,6 +97,20 @@ fn decode_frame_at(_path: &Path, _t_s: f64) -> Result<VideoFrame, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_replay_frame_becomes_a_shareable_frame_without_copying() {
+        let frame = VideoFrame {
+            width: 2,
+            height: 1,
+            rgb: vec![1, 2, 3, 4, 5, 6],
+            time_s: 0.5,
+        };
+        let pixels = frame.rgb.as_ptr();
+        let shared = std::sync::Arc::new(crate::video::RgbFrame::from(frame));
+        assert_eq!(shared.rgb.as_ptr(), pixels);
+        assert_eq!((shared.width, shared.height), (2, 1));
+    }
 
     #[test]
     fn regression_oaks_clock_and_telemetry() {

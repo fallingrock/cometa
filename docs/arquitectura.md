@@ -47,7 +47,7 @@ docs/                 documentación
 | `atlas`, `atlas/cartography`, `atlas/packs` | Mapas sin conexión: proyección Web Mercator y hojas WMS 1K–8K cosidas (IGN, ICGC) con exportación PNG/JPEG y descarga cancelable; cartografía propia HiDPI hasta 4096×2560 (Natural Earth + fallback vectorial de informes); extractos regionales de OpenStreetMap (Protomaps, PMTiles) hasta z15 |
 | `position` | Posición del piloto (receptor GNSS NMEA por puerto serie o ubicación de Windows) y registro de la última posición del dron (`ultima-posicion.json`, `posiciones-AAAA-MM-DD.csv`) |
 | `transfer` | Cliente HTTPS y descargas cancelables, con progreso; no hay tráfico hasta que el usuario inicia una tarea |
-| `mp4` | Codificador MPEG-4 con tiempos variables compartidos por ambas pistas |
+| `mp4` | Codificador H.264 (respaldo MPEG-4) con tiempos variables compartidos por ambas pistas |
 | `decode` | Decodificación FFmpeg (D3D11VA con fallback a software), escalado y remux a MP4 |
 | `detect`, `detect/manifest`, `detect/modes` | Detección ONNX Runtime, catálogo de modelos, modos de visión |
 | `detect/library`, `detect/library/weights` | Biblioteca local de modelos. Descarga desde Hugging Face y desde GitHub para las conversiones de MegaDetector V6 MIT y RF-DETR Medium que publica Cometa. Comprueba el tamaño y el SHA-256. |

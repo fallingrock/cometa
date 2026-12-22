@@ -34,9 +34,6 @@ fn log_warn(msg: &str) {
     crate::logbuf::warn("wifi", msg);
 }
 
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
 /// Resultado de un comando externo (netsh/networksetup) ya decodificado.
 #[derive(Debug, Clone)]
 pub(crate) struct CmdResult {
@@ -243,18 +240,13 @@ pub(crate) fn run_command(
     args: &[String],
     timeout: Duration,
 ) -> std::io::Result<CmdResult> {
-    use std::process::{Command, Stdio};
-    let mut command = Command::new(program);
+    use std::process::Stdio;
+    let mut command = crate::proc::command(program);
     command
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
     let mut child = command.spawn()?;
     // Drenar los pipes mientras corre: con stdout lleno el hijo se bloquearía y
     // wait_with_output() tras try_wait() podría no volver nunca.
@@ -302,7 +294,7 @@ pub(crate) fn run_command(
     })
 }
 
-/// `netsh wlan ...` con timeout, CREATE_NO_WINDOW y log seguro (10 s; 3 s en sondas).
+/// `netsh wlan ...` con timeout, sin ventana de consola y log seguro (10 s; 3 s en sondas).
 pub(crate) fn run_netsh(args: &[&str], timeout: Duration) -> CmdResult {
     let owned: Vec<String> = args.iter().map(|s| s.to_string()).collect();
     #[cfg(test)]

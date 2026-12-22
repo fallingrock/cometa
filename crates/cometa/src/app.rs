@@ -2121,7 +2121,7 @@ impl CometaApp {
     /// suelte el bloqueo de instancia única (COMETA_AFTER_UPDATE).
     pub fn restart_after_update(&mut self) {
         let started = std::env::current_exe().and_then(|exe| {
-            std::process::Command::new(exe)
+            cometa_core::proc::command(exe)
                 .args(std::env::args_os().skip(1))
                 .env("COMETA_AFTER_UPDATE", "1")
                 .spawn()
@@ -4055,7 +4055,7 @@ impl CometaApp {
     /// FAUNA: servicio de detección + almacén de avistamientos (experimental, apagado por defecto).
     fn init_detection(&mut self) {
         let svc = Arc::new(cometa_core::detect::DetectionService::with_frame_slot(
-            self.detect_frame.clone(),
+            self.frame_slot(),
             crate::models::engines(self),
         ));
         // Loading a disabled default here can block the user's first selection
@@ -5091,6 +5091,13 @@ impl CometaApp {
             || self.screenshot.is_some()
     }
 
+    /// Handle to the latest displayed frame (live, HDMI/capture card, or the demo
+    /// when its GPU readback is on). Any thread may lock it and clone the `Arc`:
+    /// no pixels are copied. Cleared when the source stops.
+    pub fn frame_slot(&self) -> cometa_core::detect::FrameSlot {
+        self.detect_frame.clone()
+    }
+
     fn publish_rgb(&mut self, frame: RgbFrame, now: Instant) {
         if self
             .last_rgb
@@ -5473,16 +5480,14 @@ impl CometaApp {
                 } else {
                     self.note_frame(frame.width, frame.height, now);
                     if show_inset {
-                        let preview = cometa_core::video::fit_rgb(
-                            RgbFrame {
-                                rgb: frame.rgb.clone(),
-                                width: frame.width,
-                                height: frame.height,
-                            },
+                        // Scale from a borrow: a full copy of the frame (6 MB at 1080p) per tick.
+                        let small = cometa_core::video::fit_rgb_ref(
+                            &frame,
                             cometa_core::video::PIP_MAX_W,
                             cometa_core::video::PIP_MAX_H,
                         );
-                        Self::upload_tex(&mut self.pip_tex, ctx, "cometa-pip", &preview, fast);
+                        let preview = small.as_ref().unwrap_or(&frame);
+                        Self::upload_tex(&mut self.pip_tex, ctx, "cometa-pip", preview, fast);
                     } else {
                         self.pip_tex = None;
                     }
@@ -5712,7 +5717,7 @@ pub fn open_path(path: &std::path::Path) {
     } else {
         "xdg-open"
     };
-    let _ = std::process::Command::new(cmd).arg(path).spawn();
+    let _ = cometa_core::proc::command(cmd).arg(path).spawn();
 }
 
 const ISSUES_NEW: &str = "https://github.com/josete734/cometa/issues/new";
@@ -5806,7 +5811,7 @@ pub(crate) fn open_url(url: &str) -> bool {
         } else {
             "xdg-open"
         };
-        let Ok(mut child) = std::process::Command::new(command).arg(url).spawn() else {
+        let Ok(mut child) = cometa_core::proc::command(command).arg(url).spawn() else {
             return false;
         };
         let _ = std::thread::Builder::new()
@@ -9159,6 +9164,27 @@ pub(crate) mod interaction {
         });
         output.textures_delta.clear();
         assert_eq!(app.camera_frame().unwrap().rgb[0], value);
+    }
+
+    #[test]
+    fn frame_slot_hands_any_thread_the_displayed_frame_without_copying() {
+        let (mut app, _) = isolated_app();
+        let slot = app.frame_slot();
+        assert!(cometa_core::detect::latest_frame(&slot).is_none());
+        app.publish_rgb(
+            RgbFrame {
+                rgb: vec![9; 16 * 12 * 3],
+                width: 16,
+                height: 12,
+            },
+            Instant::now(),
+        );
+        let shown = app.last_rgb.clone().unwrap();
+        let from_thread = std::thread::spawn(move || cometa_core::detect::latest_frame(&slot))
+            .join()
+            .unwrap()
+            .unwrap();
+        assert!(Arc::ptr_eq(&from_thread, &shown));
     }
 
     #[test]

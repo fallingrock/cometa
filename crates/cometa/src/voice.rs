@@ -463,7 +463,7 @@ pub fn speak_template(text: &str) {
     );
     #[cfg(target_os = "macos")]
     {
-        let _ = std::process::Command::new("say")
+        let _ = cometa_core::proc::command("say")
             .arg(text)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
@@ -476,7 +476,7 @@ pub fn speak_template(text: &str) {
         let script = format!(
             "Add-Type -AssemblyName System.Speech; (New-Object System.Speech.Synthesis.SpeechSynthesizer).Speak('{escaped}')"
         );
-        let _ = std::process::Command::new("powershell")
+        let _ = cometa_core::proc::command("powershell")
             .args(["-NoProfile", "-Command", &script])
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
