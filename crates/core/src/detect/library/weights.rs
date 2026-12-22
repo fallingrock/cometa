@@ -403,28 +403,41 @@ pub struct Installed {
 /// Collected on discovery, never per repaint. Inactive files are verified
 /// again before they can replace the selected model.
 pub fn inventory(dir: &Path) -> Vec<Installed> {
-    scan(dir, false)
+    scan(dir, None)
 }
 
 /// Check every installed variant, including inactive weights and stale receipts.
 /// A library with every model can exceed a gigabyte. Run on a worker thread.
 pub fn audit(dir: &Path) -> Vec<Installed> {
-    scan(dir, true)
+    scan(dir, Some((None, &mut |_| true)))
 }
 
-fn scan(dir: &Path, verify: bool) -> Vec<Installed> {
+/// The same check for one family, hearing each chunk read; `false` stops it.
+pub fn audit_family(dir: &Path, id: &str, seen: &mut dyn FnMut(usize) -> bool) -> Vec<Installed> {
+    scan(dir, Some((Some(id), seen)))
+}
+
+type Verify<'a> = (Option<&'a str>, &'a mut dyn FnMut(usize) -> bool);
+
+fn scan(dir: &Path, mut verify: Option<Verify>) -> Vec<Installed> {
     let mut result = Vec::new();
     for &id in SOURCES {
         let local = Local::read(dir, id);
         let selected = weights(id)
             .find(|w| w.key == local.active)
             .or_else(|| source(id));
+        if verify
+            .as_ref()
+            .is_some_and(|(only, _)| only.is_some_and(|o| o != id))
+        {
+            continue;
+        }
         for w in weights(id) {
             let Some(s) = local.spec(w) else { continue };
             let path = dir.join(&s.file);
             let metadata = path.symlink_metadata().ok();
             let bytes = metadata.as_ref().filter(|m| m.is_file()).map(|m| m.len());
-            if verify {
+            if verify.is_some() {
                 if metadata.is_none() && local.entry(w).is_none() {
                     continue;
                 }
@@ -436,7 +449,9 @@ fn scan(dir: &Path, verify: bool) -> Vec<Installed> {
                 active: Some(w) == selected,
                 revision: local.entry(w).map(|r| r.revision.clone()),
                 bytes: bytes.unwrap_or_default(),
-                availability: verify.then(|| manifest::verify(&path, &s)),
+                availability: verify
+                    .as_mut()
+                    .map(|(_, seen)| manifest::verify_observed(&path, &s, *seen)),
                 file: s.file,
             });
         }
@@ -881,6 +896,20 @@ mod tests {
             row.availability.unwrap()
         };
         assert!(matches!(check(), BadHash { .. }));
+        // Checking one family hears every byte, and stops when told to.
+        let mut read = 0;
+        audit_family(dir.path(), RGB, &mut |n| {
+            read += n;
+            true
+        });
+        assert_eq!(read as u64, all.iter().map(|i| i.bytes).sum::<u64>());
+        let mut chunks = 0;
+        audit_family(dir.path(), RGB, &mut |_| {
+            chunks += 1;
+            false
+        });
+        assert_eq!(chunks, all.len());
+        assert!(audit_family(dir.path(), "tree-photo", &mut |_| true).is_empty());
         std::fs::write(&path, b"abc").unwrap();
         assert_eq!(
             check(),

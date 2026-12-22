@@ -105,7 +105,7 @@ fn forbidden<'a>(scope: &str, code: &[&'a str]) -> Option<&'a str> {
         camera_frame current_detection edit_settings fill_video mark_sighting
         poll_sighting_saves process_sightings recent_frame reload_vision
         request_vision reset_detection_tracking set_vision_models toast
-        update_blocked video_image";
+        update_blocked video_image held_detections";
     let routes: std::collections::BTreeSet<_> = ROUTES.split_whitespace().collect();
     for (i, &word) in code.iter().enumerate() {
         let tail = &code[i..];

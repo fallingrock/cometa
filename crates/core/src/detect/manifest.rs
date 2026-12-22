@@ -651,6 +651,14 @@ pub fn verify(path: &Path, spec: &ModelSpec) -> Availability {
     verify_with(path, spec, |p, _| sha256_file(p))
 }
 
+pub(super) fn verify_observed(
+    path: &Path,
+    spec: &ModelSpec,
+    seen: &mut dyn FnMut(usize) -> bool,
+) -> Availability {
+    verify_with(path, spec, |p, _| sha256_observed(p, seen))
+}
+
 fn verify_with(
     path: &Path,
     spec: &ModelSpec,
@@ -692,11 +700,29 @@ fn verify_with(
 
 /// Mantiene acotada la memoria incluso con varios modelos grandes.
 pub fn sha256_file(path: &Path) -> Option<String> {
+    sha256_observed(path, &mut |_| true)
+}
+
+/// `seen` hears every chunk that is read; answering `false` abandons the hash.
+pub(super) fn sha256_observed(path: &Path, seen: &mut dyn FnMut(usize) -> bool) -> Option<String> {
     use sha2::{Digest, Sha256};
+    use std::io::Read;
     let mut hash = Sha256::new();
     let mut file = std::fs::File::open(path).ok()?;
-    std::io::copy(&mut file, &mut hash).ok()?;
-    Some(format!("{:x}", hash.finalize()))
+    let mut chunk = vec![0; 1 << 20];
+    loop {
+        match file.read(&mut chunk) {
+            Ok(0) => return Some(format!("{:x}", hash.finalize())),
+            Ok(n) => {
+                hash.update(&chunk[..n]);
+                if !seen(n) {
+                    return None;
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => return None,
+        }
+    }
 }
 
 pub use crate::update::sha256_hex;

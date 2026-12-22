@@ -801,7 +801,6 @@ Perfil «~» aplicado	Profile “~” applied	Profil « ~ » appliqué	Profil �
 Perfil «~» guardado	Profile “~” saved	Profil « ~ » enregistré	Profil „~“ gespeichert	Профиль «~» сохранён	Perfil «~» guardat	已保存配置“~”
 Perfiles de vuelo	Flight profiles	Profils de vol	Flugprofile	Профили полёта	Perfils de vol	飞行配置
 Personas, animales y vehículos	People, animals and vehicles	Personnes, animaux et véhicules	Menschen, Tiere und Fahrzeuge	Люди, животные и транспорт	Persones, animals i vehicles	人、动物和车辆
-Peso activado	Variant activated	Variante activée	Variante aktiviert	Веса активированы	Pes activat	权重已启用
 Pestaña anterior / siguiente	Previous / next tab	Onglet précédent / suivant	Vorheriger / nächster Tab	Предыдущая / следующая вкладка	Pestanya anterior / següent	上一个 / 下一个标签页
 Peticiones MSP	MSP requests	Requêtes MSP	MSP-Anfragen	Запросы MSP	Peticions MSP	MSP 请求
 Pitch	Pitch	Pitch	Pitch	Тангаж	Pitch	俯仰
@@ -1083,7 +1082,7 @@ Visión ONNX · Demo	ONNX vision · Demo	Vision ONNX · Démo	ONNX-Analyse · De
 Visión apagada	Vision off	Vision désactivée	Analyse aus	Анализ выключен	Visió desactivada	视觉已关闭
 Visión encendida	Vision on	Vision activée	Analyse ein	Анализ включён	Visió activada	视觉已开启
 Visión experimental. Revisa cada aviso.	Experimental vision. Check every alert.	Vision expérimentale. Vérifiez chaque alerte.	Experimentelle Erkennung. Jede Meldung prüfen.	Анализ видео экспериментальный. Проверяйте каждое предупреждение.	Visió experimental. Revisa cada avís.	视觉识别为实验功能。请核实每条提醒。
-Visión necesita un modelo. Descárgalo en la Tienda de modelos.	Vision needs a model. Download it in the Model store.	Vision a besoin d'un modèle. Téléchargez-le dans le catalogue de modèles.	Die Bildanalyse benötigt ein Modell. Im Modellkatalog herunterladen.	Для анализа видео нужна модель. Загрузите её в каталоге моделей.	Visió necessita un model. Descarrega'l a la Botiga de models.	视觉需要模型，请在模型商店下载。
+Visión necesita un modelo. Descárgalo en Modelos.	Vision needs a model. Download it in Models.	La vision a besoin d'un modèle. Téléchargez-le dans Modèles.	Die Bildanalyse braucht ein Modell. Lade es unter Modelle herunter.	Для анализа видео нужна модель. Загрузите её в разделе «Модели».	La visió necessita un model. Descarrega'l a Models.	视觉分析需要模型，请在“模型”中下载。
 Vista	View	Vue	Ansicht	Вид	Vista	视图
 Vista aérea · ExG relativo por copa	Aerial view · Relative ExG per crown	Vue aérienne · ExG relatif par houppier	Luftbild · Relativer ExG je Krone	Вид сверху · Относительный ExG кроны	Vista aèria · ExG relatiu per capçada	航拍 · 每个树冠的相对 ExG
 Volar	Fly	Voler	Fliegen	Летать	Volar	飞行
@@ -1523,7 +1522,6 @@ objeto	object	objet	Objekt	объект	objecte	目标
 ¿Eliminar este peso?	Delete this weight file?	Supprimer ce fichier de poids ?	Diese Gewichtsdatei löschen?	Удалить этот файл весов?	Voleu eliminar aquest pes?	删除此权重文件？
 Sí, eliminar	Yes, delete	Oui, supprimer	Ja, löschen	Да, удалить	Sí, elimina	是，删除
 Eliminar peso	Delete weight	Supprimer le poids	Gewicht löschen	Удалить веса	Elimina el pes	删除权重
-Peso eliminado	Weight deleted	Poids supprimé	Gewicht gelöscht	Веса удалены	Pes eliminat	权重已删除
 Exportando…	Exporting…	Exportation…	Exportiere…	Экспорт…	Exportant…	正在导出…
 CONECTAR MAVLINK	CONNECT MAVLINK	CONNECTER MAVLINK	MAVLINK VERBINDEN	ПОДКЛЮЧИТЬ MAVLINK	CONNECTA MAVLINK	连接 MAVLINK
 Buscar misión…	Search mission…	Rechercher une mission…	Mission suchen…	Поиск миссии…	Cerca missió…	搜索任务…

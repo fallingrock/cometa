@@ -1080,7 +1080,10 @@ impl CometaApp {
                             }) && (self.demo.is_some() || !self.update_blocked())
                         });
                     // A new weight keeps its id: the engine must reload either way.
-                    if let Some(id) = usable {
+                    // One that already runs with others does not push them out.
+                    if let Some(id) =
+                        usable.filter(|id| !crate::models::selected(self).contains(id))
+                    {
                         self.set_vision_models(&[id]);
                     } else {
                         self.reload_vision();
@@ -5296,15 +5299,15 @@ impl CometaApp {
                 .any(|d| crate::models::supports(d, self.settings.detect_mode));
             self.menu_tab = Tab::Fauna;
             self.menu_open = true;
-            // Models are not bundled: without one, send the user to the store.
-            self.library.open = !installed;
-            self.library.examples_open = false;
-            self.library.detail = None;
+            // Models are not bundled: without one, send the user to the catalogue.
+            self.library
+                .browse(self.settings.detect_mode.default_model());
+            self.library.browsing = !installed;
             self.toast(
                 if installed {
                     "No hay un modelo activo compatible con este modo."
                 } else {
-                    "Visión necesita un modelo. Descárgalo en la Tienda de modelos."
+                    "Visión necesita un modelo. Descárgalo en Modelos."
                 },
                 Tone::Info,
             );

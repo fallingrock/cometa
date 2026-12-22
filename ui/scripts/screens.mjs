@@ -73,6 +73,23 @@ const SCREENS = [
   'ground,open,report&page=flights',
   'ground,open,broken&page=flights',
   'flying,open&page=flights',
+  'flying,vision&page=vision',
+  'flying,vision,many,muted&page=vision',
+  'flying,vision,nomodel&page=vision',
+  'flying,vision,nomodel,other&page=vision',
+  'ground,vision,novideo&page=vision',
+  'flying,vision,verror&page=vision',
+  'flying,vision,voff&page=vision',
+  'flying,vision,models&page=vision',
+  'flying,vision,models,tried&page=vision',
+  'flying,vision,models,bird,tried&page=vision',
+  'flying,vision,models,downloading&page=vision',
+  'flying,vision,models,verifying&page=vision',
+  'flying,vision,models,measuring&page=vision',
+  'flying,vision,models,blocked,damaged,long&page=vision',
+  'flying,vision,models,local&page=vision',
+  'flying,vision,models,missing&page=vision',
+  'flying,vision,models,failed&page=vision',
 ]
 
 const asked = process.argv.slice(2)

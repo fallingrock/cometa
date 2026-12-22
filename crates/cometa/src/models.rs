@@ -1,37 +1,50 @@
-//! La consulta al publicador, la descarga, la verificación y las pruebas se
-//! ejecutan fuera del render: la tienda solo lee su estado.
-use crate::{app::CometaApp, i18n::t};
+//! The vision models: what there is, what is on this computer and the jobs that
+//! change it. Looking up, downloading, checking and measuring run on their own
+//! threads; the page only ever sees their state.
+use crate::app::CometaApp;
 use cometa_core::detect::{
     self,
     library::{self, Capacity, Installed, Weight},
     manifest::Availability,
     Catalog, DetectMode, Detector, Discovered, SafeDetector,
 };
-use cometa_core::{runtime::io, sync::RevisionBus, transfer::Transfer, video::RgbFrame};
-use egui::Vec2;
-use std::{collections::HashMap, sync::Arc, thread::JoinHandle};
+use cometa_core::{
+    runtime::io, sync::lock, sync::RevisionBus, transfer::Transfer, video::RgbFrame,
+};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
+use std::sync::{Arc, Mutex};
+use std::{collections::HashMap, thread::JoinHandle};
 
 /// Model to select when a job ends, and the notice for the user.
 pub type Done = (Option<String>, &'static str);
 type Job = JoinHandle<Result<(Catalog, Vec<Installed>, Done), String>>;
-struct Trial {
-    video: bool,
-    frame: Arc<RgbFrame>,
-    measurement: library::Measurement,
-    thumbnail: egui::ColorImage,
-    original: Vec2,
+
+/// Something seen in the picture of a trial: corners as parts of its size.
+pub(crate) struct Found {
+    pub(crate) area: [f64; 4],
+    pub(crate) label: String,
+    pub(crate) conf: f64,
 }
-const TRIAL_SAMPLES: usize = 30;
+
+pub(crate) struct Trial {
+    pub(crate) video: bool,
+    pub(crate) measurement: library::Measurement,
+    /// The picture the boxes belong to, as JPEG.
+    jpeg: Vec<u8>,
+    pub(crate) boxes: Vec<Found>,
+}
+
+pub(crate) const TRIAL_SAMPLES: usize = 30;
+const CANCELLED: &str = "Comprobación cancelada";
 
 #[derive(Default)]
 struct TrialProgress {
-    completed: std::sync::atomic::AtomicUsize,
-    cancelled: std::sync::atomic::AtomicBool,
+    completed: AtomicUsize,
+    cancelled: AtomicBool,
 }
 
 impl TrialProgress {
     fn report(&self, completed: usize) -> Result<(), String> {
-        use std::sync::atomic::Ordering::Relaxed;
         if self.cancelled.load(Relaxed) {
             return Err("Cancelar".into());
         }
@@ -46,95 +59,43 @@ struct TrialJob {
     handle: JoinHandle<Result<Trial, String>>,
 }
 
-impl TrialJob {
-    fn cancel(&self) {
-        self.progress
-            .cancelled
-            .store(true, std::sync::atomic::Ordering::Relaxed);
-    }
+/// How far the check of a family's files has got.
+#[derive(Default)]
+pub(crate) struct Check {
+    pub(crate) read: AtomicU64,
+    pub(crate) total: u64,
+    cancelled: AtomicBool,
+}
+
+pub(crate) enum Kind {
+    Download(Weight),
+    Verify(String, Arc<Check>),
+    Import,
+    /// Changing which weight is active, or removing one.
+    Files(Weight),
 }
 
 pub struct Library {
     pub catalog: Arc<Catalog>,
-    installed: Vec<Installed>,
-    job: Option<Job>,
-    pub open: bool,
-    pub examples_open: bool,
-    pub detail: Option<String>,
-    query: String,
-    topic: Option<DetectMode>,
-    selection: Option<String>,
-    pictures: HashMap<String, egui::TextureHandle>,
-    transfer: Arc<Transfer>,
-    /// Card waiting for the job, and whether it downloads or only verifies.
-    pending: Option<(Weight, bool)>,
-    reference: Option<(Arc<RgbFrame>, bool)>,
+    pub(crate) installed: Vec<Installed>,
+    job: Option<(Kind, Job)>,
+    pub(crate) transfer: Arc<Transfer>,
     measuring: Option<TrialJob>,
-    results: HashMap<String, Result<Trial, String>>,
-    previews: HashMap<String, egui::TextureHandle>,
-    chosen: HashMap<&'static str, Weight>,
-    capacity: Option<Capacity>,
+    pub(crate) results: HashMap<String, Result<Trial, String>>,
+    /// Pictures of the trials, read by the server threads that lend them.
+    pub(crate) pictures: Arc<Mutex<HashMap<String, Vec<u8>>>>,
+    /// Changes with every new result: it is part of the address of its picture.
+    pub(crate) revision: u64,
+    pub(crate) capacity: Option<Capacity>,
     sizing: Option<JoinHandle<Capacity>>,
-    /// Weight asked for removal (two-click confirmation on its card).
-    removing: Option<Weight>,
-    /// Filters apply to both downloadable and local ONNX entries.
-    pub filter: StoreFilter,
-}
-
-/// Chips de filtro de la tienda. `Live` son detección sobre vídeo y `Photo`
-/// los clasificadores que solo corren sobre una imagen.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum StoreFilter {
-    #[default]
-    All,
-    Live,
-    Photo,
-    Local,
-    Installed,
-}
-
-impl StoreFilter {
-    pub const ALL: [Self; 5] = [
-        Self::All,
-        Self::Live,
-        Self::Photo,
-        Self::Local,
-        Self::Installed,
-    ];
-    fn label(self) -> &'static str {
-        match self {
-            Self::All => "Todos",
-            Self::Live => "En directo",
-            Self::Photo => "Foto",
-            Self::Local => "ONNX local",
-            Self::Installed => "Instalados",
-        }
-    }
-    fn keeps(self, model: &Discovered, installed: &[Installed]) -> bool {
-        match self {
-            Self::All => true,
-            Self::Live => model.spec.task == detect::Task::Detect,
-            Self::Photo => model.spec.task == detect::Task::Classify,
-            Self::Local => library::source(&model.spec.id).is_none(),
-            Self::Installed => {
-                model.is_available() || installed.iter().any(|i| i.weight.id == model.spec.id)
-            }
-        }
-    }
-}
-
-fn mb(bytes: u64) -> String {
-    let size = bytes as f64 / 1e6;
-    if size < 10. {
-        format!("{size:.1} MB")
-    } else {
-        format!("{size:.0} MB")
-    }
+    /// The page: its tab and the model of the open card.
+    pub(crate) browsing: bool,
+    pub(crate) shown: String,
 }
 
 // Keep downloadable families first even with a custom manifest. Show
 // local entries only when the file can be imported or actually runs here.
-fn store_models(cat: &Catalog) -> Vec<&Discovered> {
+pub(crate) fn store_models(cat: &Catalog) -> Vec<&Discovered> {
     library::SOURCES
         .iter()
         .filter_map(|id| cat.by_id(id))
@@ -156,93 +117,103 @@ fn installed_file(w: Weight) -> Option<String> {
 }
 
 impl Library {
-    #[cfg(test)]
-    pub(crate) fn use_empty_store(&mut self) {
-        // Layout tests must not depend on the weights supplied to the vision suite.
-        let dir = crate::app::isolated_home().join("empty-store");
-        self.catalog = Arc::new(Catalog {
-            models: detect::manifest::discover(&detect::manifest::builtin_manifest(), &dir),
-            warning: String::new(),
-        });
-        self.installed.clear();
-    }
-
-    pub(crate) fn browse_task(&mut self, mode: DetectMode) {
-        self.open_live_store();
-        self.filter = StoreFilter::All;
-        self.topic = Some(mode);
-    }
-
-    pub(crate) fn open_live_store(&mut self) {
-        self.topic = None;
-        self.selection = None;
-        self.open = true;
-        self.examples_open = false;
-        self.detail = None;
-        self.query.clear();
-        self.filter = StoreFilter::Live;
-        self.removing = None;
-    }
-
     pub fn new() -> Self {
         Self {
             catalog: Arc::new(Catalog::load()),
             installed: library::inventory(&detect::manifest::models_dir()),
             job: None,
-            open: false,
-            examples_open: false,
-            detail: None,
-            query: String::new(),
-            topic: None,
-            selection: None,
-            pictures: Default::default(),
             transfer: Default::default(),
-            pending: None,
             measuring: None,
-            reference: None,
             results: Default::default(),
-            previews: Default::default(),
-            chosen: Default::default(),
+            pictures: Default::default(),
+            revision: 0,
             capacity: None,
             sizing: None,
-            removing: Default::default(),
-            filter: StoreFilter::default(),
+            browsing: false,
+            shown: library::RGB.into(),
         }
     }
 
-    fn start(
-        &mut self,
-        pending: Option<(Weight, bool)>,
-        work: impl FnOnce() -> Result<Done, String> + Send + 'static,
-    ) {
-        if self.job.is_some() {
+    pub(crate) fn job(&self) -> Option<&Kind> {
+        self.job.as_ref().map(|(kind, _)| kind)
+    }
+
+    /// Model being measured and samples done.
+    pub(crate) fn measuring(&self) -> Option<(&str, usize)> {
+        let job = self.measuring.as_ref()?;
+        Some((&job.id, job.progress.completed.load(Relaxed)))
+    }
+
+    /// One thing at a time: files and measurements share the disk and the GPU.
+    pub(crate) fn busy(&self) -> bool {
+        self.job.is_some() || self.measuring.is_some()
+    }
+
+    /// Opens the catalogue on one model.
+    pub(crate) fn browse(&mut self, id: &str) {
+        self.browsing = true;
+        self.shown = id.into();
+    }
+
+    /// Asked once the page shows the advice, and again after installing.
+    pub(crate) fn size_up(&mut self) {
+        if self.capacity.is_none() && self.sizing.is_none() {
+            self.sizing = Some(std::thread::spawn(Capacity::read));
+        }
+    }
+
+    fn start(&mut self, kind: Kind, work: impl FnOnce() -> Result<Done, String> + Send + 'static) {
+        if self.busy() {
             return;
         }
-        self.pending = pending;
-        self.job = Some(std::thread::spawn(move || {
+        let job = std::thread::spawn(move || {
             let done = work()?;
             let installed = library::inventory(&detect::manifest::models_dir());
             Ok((Catalog::load(), installed, done))
-        }));
+        });
+        self.job = Some((kind, job));
     }
 
-    fn verify(&mut self) {
-        if self.job.is_some() {
+    /// Reads every byte of the files of one model and compares their hashes.
+    pub(crate) fn verify(&mut self, id: &str) {
+        if self.busy() {
             return;
         }
-        self.pending = None;
-        self.job = Some(std::thread::spawn(|| {
-            detect::manifest::forget_hashes(&detect::manifest::models_dir());
+        let dir = detect::manifest::models_dir();
+        let mine = self.installed.iter().filter(|i| i.weight.id == id);
+        let mut total: u64 = mine.map(|i| i.bytes).sum();
+        // A file from outside the store has no receipt: the catalogue reads it.
+        if total == 0 {
+            let path = self.catalog.by_id(id).map(|m| m.path.clone());
+            total = path.and_then(|p| p.metadata().ok()).map_or(0, |m| m.len());
+        }
+        let check = Arc::new(Check {
+            total,
+            ..Default::default()
+        });
+        let (seen, family) = (check.clone(), id.to_owned());
+        let job = std::thread::spawn(move || {
+            let audited = library::audit_family(&dir, &family, &mut |n| {
+                seen.read.fetch_add(n as u64, Relaxed);
+                !seen.cancelled.load(Relaxed)
+            });
+            if seen.cancelled.load(Relaxed) {
+                return Err(CANCELLED.into());
+            }
+            detect::manifest::forget_hashes(&dir);
             let catalog = Catalog::load();
-            let installed = library::audit(&detect::manifest::models_dir());
-            let note = verification_note(&catalog, &installed);
+            let mut installed = library::inventory(&dir);
+            installed.retain(|i| i.weight.id != family);
+            installed.extend(audited);
+            let note = verification_note(&catalog, &installed, &family);
             Ok((catalog, installed, (None, note)))
-        }));
+        });
+        self.job = Some((Kind::Verify(id.into(), check), job));
     }
 
     /// The two converted checkpoints are pinned. Other models follow the publisher.
-    fn download(&mut self, w: Weight, select: bool) {
-        if self.job.is_some() {
+    pub(crate) fn download(&mut self, w: Weight) {
+        if self.busy() {
             return; // Keep Cancel wired to the transfer that is actually running.
         }
         let transfer = Arc::new(Transfer::default());
@@ -252,7 +223,7 @@ impl Library {
                 .catalog
                 .by_id(w.id)
                 .is_some_and(|m| invalid(&m.available));
-        self.start(Some((w, true)), move || {
+        self.start(Kind::Download(w), move || {
             let before = installed_file(w);
             io()?.block_on(library::download(w, &transfer))?;
             let note = match (before, installed_file(w)) {
@@ -261,19 +232,27 @@ impl Library {
                 (Some(_), _) => "Modelo actualizado a la última versión",
                 _ => "Modelo descargado y verificado",
             };
-            Ok((select.then(|| w.id.to_owned()), note))
+            Ok((Some(w.id.to_owned()), note))
         });
     }
 
-    /// Removes a weight once its card confirms it with a second click.
-    fn remove(&mut self, w: Weight) {
-        if self.job.is_some() {
-            return;
-        }
-        self.removing = None;
-        self.start(Some((w, false)), move || {
-            cometa_core::detect::library::remove(w)?;
-            Ok((None, "Peso eliminado"))
+    pub(crate) fn activate(&mut self, w: Weight) {
+        self.start(Kind::Files(w), move || {
+            library::activate(w).map(|()| (None, "Variante elegida"))
+        });
+    }
+
+    pub(crate) fn remove(&mut self, w: Weight) {
+        self.start(Kind::Files(w), move || {
+            library::remove(w)?;
+            Ok((None, "Modelo quitado"))
+        });
+    }
+
+    pub(crate) fn import(&mut self, path: std::path::PathBuf, expected: Option<String>) {
+        self.start(Kind::Import, move || {
+            library::import_for(&path, expected.as_deref())
+                .map(|id| (Some(id), "Modelo importado y verificado"))
         });
     }
 
@@ -299,6 +278,47 @@ impl Library {
         }
     }
 
+    /// Tries a model on a picture of the user, on its example or on the clip.
+    pub(crate) fn measure(&mut self, id: &str, input: Input) {
+        let Some(model) = self.catalog.by_id(id).filter(|m| m.is_available()) else {
+            return;
+        };
+        if self.job.is_some() {
+            return;
+        }
+        let model = model.clone();
+        match input {
+            Input::Photo(path) => {
+                self.spawn_trial(model, false, move || Ok(Arc::new(open_image(&path)?)))
+            }
+            Input::Sample if model.spec.task == detect::Task::Detect && has_example(id) => self
+                .spawn_trial(model, true, || {
+                    benchmark_frame(&mut benchmark_clip()?, 13).map(Arc::new)
+                }),
+            Input::Sample if has_example(id) => {
+                let bytes = example(id);
+                self.spawn_trial(model, false, move || demo_frame(bytes));
+            }
+            Input::Sample => {}
+        }
+    }
+
+    pub(crate) fn cancel(&mut self) {
+        if let Some(job) = &self.measuring {
+            job.progress.cancelled.store(true, Relaxed);
+        }
+        match self.job() {
+            Some(Kind::Download(_)) => self.transfer.cancel(),
+            Some(Kind::Verify(_, check)) => check.cancelled.store(true, Relaxed),
+            _ => {}
+        }
+    }
+
+    fn forget(&mut self, id: &str) {
+        self.results.remove(id);
+        lock(&self.pictures).remove(id);
+    }
+
     pub fn poll(&mut self, revisions: &RevisionBus) -> Option<Result<Done, String>> {
         if self.sizing.as_ref().is_some_and(|j| j.is_finished()) {
             self.capacity = self.sizing.take().and_then(|j| j.join().ok());
@@ -313,85 +333,78 @@ impl Library {
                 progress,
                 handle: job,
             } = self.measuring.take()?;
-            if progress
-                .cancelled
-                .load(std::sync::atomic::Ordering::Relaxed)
-            {
+            if progress.cancelled.load(Relaxed) {
                 let _ = job.join();
                 return None;
             }
-            self.previews.remove(&id);
-            let result = job.join().unwrap_or_else(|_| Err("Error ONNX".into()));
-            if let Ok(data) = &result {
-                if self
-                    .reference
-                    .as_ref()
-                    .is_none_or(|(f, video)| *video != data.video || !Arc::ptr_eq(f, &data.frame))
-                {
-                    self.results.clear();
-                    self.previews.clear();
-                    self.reference = Some((data.frame.clone(), data.video));
-                }
+            let mut result = job.join().unwrap_or_else(|_| Err("Error ONNX".into()));
+            if let Ok(data) = &mut result {
+                lock(&self.pictures).insert(id.clone(), std::mem::take(&mut data.jpeg));
+                self.revision += 1;
             }
             self.results.insert(id, result);
         }
-        if !self.job.as_ref()?.is_finished() {
+        if !self.job.as_ref()?.1.is_finished() {
             return None;
         }
-        let pending = self.pending.take();
-        let result = self
-            .job
-            .take()?
+        let (kind, job) = self.job.take()?;
+        let result = job
             .join()
             .unwrap_or_else(|_| Err("Error al verificar modelos".into()));
         Some(result.map(|(catalog, installed, done)| {
             self.catalog = Arc::new(catalog);
             self.installed = installed;
-            if done.1 == INTEGRITY_ERROR {
-                self.reference = None;
-                self.results.clear();
-                self.previews.clear();
-            }
-            self.removing = None;
             // Download, import, activation or removal all change the library.
             revisions.bump_models();
             // An import or a weight switch changes what this id runs: old trials go.
             if let Some(id) = &done.0 {
-                self.results.remove(id);
-                self.previews.remove(id);
-                self.chosen.remove(id.as_str());
+                self.forget(id);
             }
             // Installing changes the free memory the advice is based on.
             self.capacity = None;
-            if let Some((w, _)) = pending {
-                self.results.remove(w.id);
-                self.previews.remove(w.id);
-                // A second download stays inactive until explicitly selected.
-                // Never show a benchmark for a different file on its card.
-                if self.installed.iter().any(|i| i.weight == w && i.active) {
-                    if let Some(m) = self
-                        .catalog
-                        .by_id(w.id)
-                        .filter(|m| m.is_available() && has_example(w.id))
+            match kind {
+                Kind::Download(w) | Kind::Files(w) => {
+                    self.forget(w.id);
+                    // A second download stays inactive until explicitly selected.
+                    // Never show a benchmark for a different file on its card.
+                    if self.installed.iter().any(|i| i.weight == w && i.active) && has_example(w.id)
                     {
-                        let bytes = examples(w.id).2;
-                        self.spawn_trial(m.clone(), false, move || demo_frame(bytes));
+                        if let Some(m) = self.catalog.by_id(w.id).filter(|m| m.is_available()) {
+                            let bytes = example(w.id);
+                            self.spawn_trial(m.clone(), false, move || demo_frame(bytes));
+                        }
                     }
                 }
-                if !self.installed.iter().any(|i| i.weight == w) {
-                    self.chosen.remove(w.id);
-                }
+                Kind::Verify(id, _) if done.1 == INTEGRITY_ERROR => self.forget(&id),
+                _ => {}
             }
             done
         }))
     }
 }
 
+/// What a model is tried on.
+pub(crate) enum Input {
+    Photo(std::path::PathBuf),
+    /// The clip for detectors, the example picture for classifiers.
+    Sample,
+}
+
+/// How a model fits a live view, from its own measurement.
+pub(crate) fn profile(m: &library::Measurement) -> &'static str {
+    if !m.predictions.is_empty() || m.p95_ms >= 500. {
+        "photo"
+    } else if m.p95_ms <= 1000. / 12. {
+        "live"
+    } else {
+        "occasional"
+    }
+}
+
 impl Drop for Library {
     fn drop(&mut self) {
-        self.transfer.cancel();
+        self.cancel();
         if let Some(job) = self.measuring.take() {
-            job.cancel();
             let _ = job.handle.join();
         }
     }
@@ -464,7 +477,7 @@ pub fn engines(app: &mut CometaApp) -> Vec<Arc<dyn Detector>> {
     engines
 }
 
-pub const INTEGRITY_ERROR: &str = "Revisa los archivos marcados en la tienda.";
+pub const INTEGRITY_ERROR: &str = "Hay archivos dañados. Descárgalos de nuevo.";
 
 fn invalid(a: &Availability) -> bool {
     matches!(
@@ -477,20 +490,16 @@ fn failed(i: &Installed) -> bool {
     i.availability.as_ref().is_some_and(|a| !a.is_available())
 }
 
-fn verification_note(catalog: &Catalog, installed: &[Installed]) -> &'static str {
-    if installed.iter().any(failed) || catalog.models.iter().any(|m| invalid(&m.available)) {
+/// What a check of one family found.
+fn verification_note(catalog: &Catalog, installed: &[Installed], id: &str) -> &'static str {
+    let mine = installed.iter().filter(|i| i.weight.id == id);
+    let model = catalog.by_id(id);
+    if mine.clone().any(failed) || model.is_some_and(|m| invalid(&m.available)) {
         INTEGRITY_ERROR
-    } else if !catalog.warning.is_empty()
-        || catalog
-            .models
-            .iter()
-            .any(|m| m.is_available() && m.spec.sha256.is_none())
-    {
+    } else if model.is_some_and(|m| m.is_available() && m.spec.sha256.is_none()) {
         "Hay archivos sin verificar."
-    } else if installed.is_empty() && !catalog.models.iter().any(Discovered::is_available) {
-        "Todavía no hay modelos instalados."
     } else {
-        "Biblioteca verificada"
+        "Archivos comprobados"
     }
 }
 
@@ -509,66 +518,21 @@ pub fn status(d: &Discovered) -> String {
     }
 }
 
-fn import_onnx(lib: &mut Library, expected: Option<&str>) {
-    if let Some(path) = rfd::FileDialog::new()
-        .add_filter("ONNX", &["onnx"])
-        .pick_file()
-    {
-        let expected = expected.map(str::to_owned);
-        lib.start(None, move || {
-            library::import_for(&path, expected.as_deref())
-                .map(|id| (Some(id), "Modelo importado y verificado"))
-        });
-    }
-}
-
 // Don't measure a thermal detector against an RGB still.
-fn has_example(id: &str) -> bool {
+pub(crate) fn has_example(id: &str) -> bool {
     id != "thermal-fire"
 }
 
-fn examples(id: &str) -> (&'static str, &'static str, &'static [u8]) {
+pub(crate) fn example(id: &str) -> &'static [u8] {
     match id {
-        "thermal-fire" => (
-            "Fuego térmico",
-            "Solo termografía. Prueba con una imagen de tu cámara térmica.",
-            &[],
-        ),
-        "forest-smoke" | "forest-smoke-nano" => (
-            "Humo forestal",
-            "Vídeo RGB · Revisar cada alerta",
-            include_bytes!("../assets/demo/frame-27.jpg"),
-        ),
-        "wildlife-na" => (
-            "Fauna norteamericana",
-            "Vídeo RGB · 26 clases de fauna norteamericana",
-            include_bytes!("../assets/demo/frame-13.jpg"),
-        ),
-        "bird-photo" => (
-            "Aves europeas",
-            "Foto cercana · 50 especies europeas",
-            include_bytes!("../assets/demo/great-tit.jpg"),
-        ),
-        "forest-fire" => (
-            "Fuego y humo",
-            "Vídeo RGB · Revisar cada alerta",
-            include_bytes!("../assets/demo/frame-27.jpg"),
-        ),
-        "forest-crowns" => (
-            "Copas y verdor",
-            "Vista aérea · ExG relativo por copa",
-            include_bytes!("../assets/demo/frame-2.jpg"),
-        ),
-        "tree-photo" => (
-            "Especies de árboles",
-            "Foto cercana · 71 especies y otros",
-            include_bytes!("../assets/demo/frame-6.jpg"),
-        ),
-        _ => (
-            "Fauna y entorno",
-            "Vídeo RGB · Animales, vehículos y personas",
-            include_bytes!("../assets/demo/frame-13.jpg"),
-        ),
+        "thermal-fire" => &[],
+        "forest-smoke" | "forest-smoke-nano" | "forest-fire" => {
+            include_bytes!("../assets/demo/frame-27.jpg")
+        }
+        "bird-photo" => include_bytes!("../assets/demo/great-tit.jpg"),
+        "forest-crowns" => include_bytes!("../assets/demo/frame-2.jpg"),
+        "tree-photo" => include_bytes!("../assets/demo/frame-6.jpg"),
+        _ => include_bytes!("../assets/demo/frame-13.jpg"),
     }
 }
 
@@ -601,52 +565,9 @@ fn demo_frame(bytes: &'static [u8]) -> Result<Arc<RgbFrame>, String> {
     }))
 }
 
-fn model_matches(model: &Discovered, query: &str) -> bool {
-    if query.is_empty() {
-        return true;
-    }
-    let spec = &model.spec;
-    let mut keys = format!("{} {}", spec.id, t(&spec.display_name));
-    if library::source(&spec.id).is_some() {
-        let (title, desc, _) = examples(&spec.id);
-        keys.push_str(&format!(" {title} {} {}", t(title), t(desc)));
-        for w in library::weights(&spec.id) {
-            keys.push_str(&format!(
-                " {} {} {} {}",
-                w.repo,
-                w.name,
-                w.key,
-                w.rgb_precision().unwrap_or_default()
-            ));
-        }
-    }
-    for class in &spec.classes {
-        keys.push(' ');
-        keys.push_str(t(class));
-    }
-    let folded = crate::menu::fold(&keys);
-    query.split_whitespace().all(|word| folded.contains(word))
-}
-
-fn detail_matches(model: &Discovered, filter: StoreFilter, installed: &[Installed]) -> bool {
-    filter.keeps(model, installed)
-        && (filter != StoreFilter::Installed
-            || library::source(&model.spec.id).is_none()
-            || installed.iter().any(|i| i.weight.id == model.spec.id))
-}
-
-fn in_topic(model: &Discovered, task: DetectMode) -> bool {
-    match model.spec.id.as_str() {
-        "tree-photo" => task == DetectMode::Census,
-        "bird-photo" => task == DetectMode::Surveillance,
-        _ => matches_mode(model, task),
-    }
-}
-
-fn visible_weights(id: &str, filter: StoreFilter, installed: &[Installed]) -> Vec<Weight> {
-    let mut options = library::weights(id)
-        .filter(|w| filter != StoreFilter::Installed || installed.iter().any(|i| i.weight == *w))
-        .collect::<Vec<_>>();
+/// Every weight of a family, smallest first within each precision.
+pub(crate) fn weights_of(id: &str) -> Vec<Weight> {
+    let mut options = library::weights(id).collect::<Vec<_>>();
     // All five sizes in each precision, independent of receipt order.
     if id == library::RGB {
         options.sort_by_key(|w| {
@@ -659,12 +580,6 @@ fn visible_weights(id: &str, filter: StoreFilter, installed: &[Installed]) -> Ve
         });
     }
     options
-}
-
-// The actions run in a nested UI, while the parent card reads the state.
-// Keep the key stable across those scopes and across changes of column.
-fn details_key(id: &str) -> egui::Id {
-    egui::Id::unique(("store-drawer", id))
 }
 
 #[test]
@@ -681,33 +596,21 @@ fn fresh_store_shows_all_supported_imports_and_only_real_downloads() {
             .collect(),
         warning: String::new(),
     };
-    let models = store_models(&cat);
-    let ids = |filter: StoreFilter| {
-        models
+    let ids = |cat: &Catalog| {
+        store_models(cat)
             .iter()
-            .filter(|d| filter.keeps(d, &[]))
-            .map(|d| d.spec.id.as_str())
+            .map(|d| d.spec.id.clone())
             .collect::<Vec<_>>()
     };
-    assert_eq!(ids(StoreFilter::Photo), ["tree-photo", "bird-photo"]);
-    assert_eq!(ids(StoreFilter::Local), ["yolo26m-bambi"]);
-    let yolo = models
-        .iter()
-        .find(|m| m.spec.id == "yolo26m-bambi")
-        .unwrap();
-    assert!(model_matches(yolo, ""));
-    assert!(model_matches(yolo, &crate::menu::fold("Bambi YOLO26")));
-    assert!(!model_matches(yolo, "yolo26 nosuchclass"));
-    assert_eq!(ids(StoreFilter::Live).len(), 10);
-    assert_eq!(ids(StoreFilter::All).len(), 12);
-    assert!(ids(StoreFilter::Installed).is_empty());
+    assert_eq!(ids(&cat).len(), 12);
     assert_eq!(
-        models
+        ids(&cat)
             .iter()
-            .map(|m| library::weights(&m.spec.id).count())
+            .map(|id| library::weights(id).count())
             .sum::<usize>(),
         21
     );
+    assert_eq!(ids(&cat).last().unwrap(), "yolo26m-bambi");
 
     // Unknown files cannot be imported through a stock card. A supported
     // custom ONNX already on disk remains usable in the store.
@@ -718,42 +621,20 @@ fn fresh_store_shows_all_supported_imports_and_only_real_downloads() {
         .unwrap();
     local.spec.file = "different.onnx".into();
     assert!(!library::can_import(&local.spec));
-    assert_eq!(store_models(&cat).len(), 11);
-    cat.models
-        .iter_mut()
-        .find(|m| m.spec.id == "tree-photo")
-        .unwrap()
-        .available = Availability::Available;
-    assert!(store_models(&cat)
-        .iter()
-        .any(|m| m.spec.id == "tree-photo" && StoreFilter::Installed.keeps(m, &[])));
+    assert_eq!(ids(&cat).len(), 11);
 }
 
 #[test]
-fn all_weights_are_visible_and_installed_filter_includes_inactive_sizes() {
-    let options = visible_weights(library::RGB, StoreFilter::All, &[]);
-    let keys = options.iter().map(|w| w.key).collect::<Vec<_>>();
+fn both_rows_of_rgb_weights_are_offered_in_order() {
+    let keys = weights_of(library::RGB)
+        .iter()
+        .map(|w| w.key)
+        .collect::<Vec<_>>();
     assert_eq!(
         keys,
         ["n", "s-fp16", "m-fp16", "l-fp16", "x-fp16", "n-fp32", "s", "m", "l", "x"]
     );
-    let installed = [0, 7].map(|i| Installed {
-        weight: options[i],
-        active: i == 0,
-        bytes: options[i].bytes,
-        file: "test.onnx".into(),
-        availability: None,
-        revision: None,
-    });
-    assert_eq!(
-        visible_weights(library::RGB, StoreFilter::Installed, &installed),
-        [options[0], options[7]]
-    );
-    assert!(visible_weights("tree-photo", StoreFilter::Installed, &installed).is_empty());
-    assert_eq!(
-        visible_weights("bird-photo", StoreFilter::All, &installed).len(),
-        2
-    );
+    assert_eq!(weights_of("bird-photo").len(), 2);
 }
 
 #[test]
@@ -805,7 +686,7 @@ fn trial(
     progress: &TrialProgress,
 ) -> Result<Trial, String> {
     let mut reader = video.then(benchmark_clip).transpose()?;
-    let mut measurement = library::measure_with_progress(
+    let measurement = library::measure_with_progress(
         model,
         &frame,
         TRIAL_SAMPLES,
@@ -817,15 +698,38 @@ fn trial(
         },
         |done| progress.report(done),
     )?;
-    // COCO contains 80 labels. Use the same filter as the live view.
-    if model.spec.output_format.ends_with("coco80") {
-        let map = library::class_map(&model.spec, DetectMode::Surveillance, &mut Vec::new());
-        measurement
-            .boxes
-            .retain(|b| map.get(b[5] as usize).is_some_and(Option::is_some));
-    }
+    // Classes as the live view names them. COCO has 80 labels and only some show.
+    let mode = DetectMode::ALL
+        .into_iter()
+        .find(|mode| matches_mode(model, *mode))
+        .unwrap_or_default();
+    let mut names = Vec::new();
+    let map = library::class_map(&model.spec, mode, &mut names);
+    let coco = model.spec.output_format.ends_with("coco80");
+    let (w, h) = (f64::from(frame.width), f64::from(frame.height));
+    let part = |v: f64, whole: f64| (v / whole).clamp(0., 1.);
+    let boxes = measurement
+        .boxes
+        .iter()
+        .filter_map(|b| {
+            let class = b[5].max(0.) as usize;
+            let name = map.get(class).copied().flatten().and_then(|i| names.get(i));
+            if coco && name.is_none() {
+                return None;
+            }
+            Some(Found {
+                area: [part(b[0], w), part(b[1], h), part(b[2], w), part(b[3], h)],
+                label: name
+                    .or_else(|| model.spec.classes.get(class))
+                    .cloned()
+                    .unwrap_or_default(),
+                conf: b[4],
+            })
+        })
+        .collect();
     let mut image = image::RgbImage::from_raw(frame.width, frame.height, frame.rgb.clone())
         .ok_or("Imagen no válida")?;
+    // Show the square that was actually classified.
     if model.spec.task == detect::Task::Classify {
         let side = frame.width.min(frame.height);
         image = image::imageops::crop_imm(
@@ -837,22 +741,21 @@ fn trial(
         )
         .to_image();
     }
-    let small = image::DynamicImage::ImageRgb8(image)
-        .thumbnail(560, 300)
-        .into_rgb8();
-    let size = [small.width() as usize, small.height() as usize];
-    let thumbnail = egui::ColorImage::from_rgb(size, &small);
+    let mut jpeg = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgb8(image)
+        .thumbnail(1280, 720)
+        .write_to(&mut jpeg, image::ImageFormat::Jpeg)
+        .map_err(|e| e.to_string())?;
     Ok(Trial {
         video,
         measurement,
-        thumbnail,
-        original: Vec2::new(frame.width as f32, frame.height as f32),
-        frame,
+        boxes,
+        jpeg: jpeg.into_inner(),
     })
 }
 
 #[test]
-fn damaged_inactive_weights_are_actionable_and_empty_details_close() {
+fn a_damaged_file_of_a_family_is_reported_by_its_check() {
     let source = library::source("bird-photo").unwrap();
     let mut cat = Catalog {
         models: detect::manifest::builtin_manifest()
@@ -878,30 +781,15 @@ fn damaged_inactive_weights_are_actionable_and_empty_details_close() {
             actual: "b".repeat(64),
         }),
     };
-    let model = &cat.models[0];
-    assert!(model_matches(model, "convnext int8"));
-    assert!(model_matches(model, "great tit fp32"));
-    assert!(!detail_matches(model, StoreFilter::Installed, &[]));
-    assert!(detail_matches(
-        model,
-        StoreFilter::Installed,
-        std::slice::from_ref(&receipt)
-    ));
-    assert_eq!(
-        verification_note(&cat, &[]),
-        "Todavía no hay modelos instalados."
-    );
-    assert_eq!(
-        verification_note(&cat, std::slice::from_ref(&receipt)),
-        INTEGRITY_ERROR
-    );
+    let note = |cat: &Catalog, found: &[Installed]| verification_note(cat, found, source.id);
+    assert_eq!(note(&cat, std::slice::from_ref(&receipt)), INTEGRITY_ERROR);
     receipt.availability = Some(Availability::Available);
-    assert_eq!(verification_note(&cat, &[receipt]), "Biblioteca verificada");
+    assert_eq!(note(&cat, &[receipt]), "Archivos comprobados");
     cat.models[0].available = Availability::BadSize {
         expected: 92,
         actual: 10,
     };
-    assert_eq!(verification_note(&cat, &[]), INTEGRITY_ERROR);
+    assert_eq!(note(&cat, &[]), INTEGRITY_ERROR);
 }
 
 #[test]
@@ -921,7 +809,7 @@ fn every_video_model_has_a_live_mode_and_samples_are_suitable() {
             m.spec.task == detect::Task::Detect,
             "{id}"
         );
-        let bytes = examples(id).2;
+        let bytes = example(id);
         if has_example(id) {
             assert!(demo_frame(bytes).is_ok(), "{id}");
         } else {

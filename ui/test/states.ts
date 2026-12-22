@@ -599,6 +599,16 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "label": "Guía: Copas",
         "tone": "ok"
       }
+    ],
+    [
+      {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0,
+        "label": "persona 0 %",
+        "tone": "danger"
+      }
     ]
   ],
   "compare": [
@@ -3064,6 +3074,58 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         },
         {
           "label": "Último fotograma",
+          "value": "0 ms",
+          "tone": "idle"
+        },
+        {
+          "label": "Decodificados",
+          "value": "0",
+          "tone": "idle"
+        },
+        {
+          "label": "Errores",
+          "value": "0",
+          "tone": "idle"
+        },
+        {
+          "label": "Descartados",
+          "value": "0",
+          "tone": "idle"
+        },
+        {
+          "label": "Descartados por antigüedad (>0 ms)",
+          "value": "0",
+          "tone": "idle"
+        }
+      ],
+      "notes": [
+        "Bloquea el despegue. Un descenso activo continúa."
+      ]
+    },
+    {
+      "rows": [
+        {
+          "label": "Enlace",
+          "value": "—",
+          "tone": "idle"
+        },
+        {
+          "label": "OSD",
+          "value": "—",
+          "tone": "idle"
+        },
+        {
+          "label": "Batería",
+          "value": "—",
+          "tone": "idle"
+        },
+        {
+          "label": "Vídeo",
+          "value": "0 fps",
+          "tone": "idle"
+        },
+        {
+          "label": "Último fotograma",
           "value": "—",
           "tone": "idle"
         },
@@ -4168,6 +4230,1687 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       ]
     }
   ],
+  "models": [
+    {
+      "items": [
+        {
+          "id": "yolo0n-coco",
+          "name": "YOLO0n · RGB",
+          "title": "Fauna y entorno",
+          "topics": [
+            "people",
+            "fauna"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "forest-fire",
+          "name": "Fire & Smoke",
+          "title": "Fuego y humo",
+          "topics": [
+            "fire"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "forest-crowns",
+          "name": "DeepForest",
+          "title": "Copas y verdor",
+          "topics": [
+            "plants"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "tree-photo",
+          "name": "DINOv0 · French Trees",
+          "title": "Especies de árboles",
+          "topics": [
+            "plants"
+          ],
+          "video": false,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "megadetector-mit",
+          "name": "MegaDetector V0 MIT",
+          "title": "Fauna y entorno",
+          "topics": [
+            "people",
+            "fauna"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "rfdetr-medium",
+          "name": "RF-DETR Medium",
+          "title": "Fauna y entorno",
+          "topics": [
+            "people",
+            "fauna"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "wildlife-na",
+          "name": "UWyo · Wildlife",
+          "title": "Fauna norteamericana",
+          "topics": [
+            "fauna"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "forest-smoke",
+          "name": "YOLO0s · Wildfire Smoke",
+          "title": "Humo forestal",
+          "topics": [
+            "fire"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "forest-smoke-nano",
+          "name": "YOLO0n · FireSmockDetect",
+          "title": "Humo forestal",
+          "topics": [
+            "fire"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "thermal-fire",
+          "name": "YOLO0 · Thermal Fire",
+          "title": "Fuego térmico",
+          "topics": [
+            "fire"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "bird-photo",
+          "name": "ConvNeXt · European Birds",
+          "title": "Aves europeas",
+          "topics": [
+            "fauna"
+          ],
+          "video": false,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "yolo0m-bambi",
+          "name": "BAMBI · térmico",
+          "title": "Fauna en térmica",
+          "topics": [
+            "fauna"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        }
+      ],
+      "card": {
+        "id": "yolo0n-coco",
+        "name": "YOLO0n · RGB",
+        "title": "Fauna y entorno",
+        "good": "Personas, animales y vehículos en el vídeo en color. El primero que conviene probar.",
+        "bad": "No dice qué especie es. Con cámara térmica no sirve.",
+        "video": true,
+        "classes": [
+          "persona",
+          "vehículo",
+          "animal"
+        ],
+        "more": 0,
+        "license": "AGPL-0",
+        "publisher": "Hugging Face",
+        "file": null,
+        "size": 0,
+        "state": "missing",
+        "inUse": false,
+        "watching": false,
+        "example": "model/yolo0n-coco",
+        "result": null,
+        "speed": null,
+        "weights": [
+          {
+            "key": "n",
+            "name": "YOLO0n",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "s-fp0",
+            "name": "YOLO0s FP0",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "m-fp0",
+            "name": "YOLO0m FP0",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "l-fp0",
+            "name": "YOLO0l FP0",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "x-fp0",
+            "name": "YOLO0x FP0",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "n-fp0",
+            "name": "YOLO0n FP0",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "s",
+            "name": "YOLO0s",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "m",
+            "name": "YOLO0m",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "l",
+            "name": "YOLO0l",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "x",
+            "name": "YOLO0x",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          }
+        ]
+      },
+      "work": null,
+      "blocked": "Desconecta el dron antes de cambiar archivos.",
+      "warning": null
+    },
+    {
+      "items": [
+        {
+          "id": "yolo0n-coco",
+          "name": "YOLO0n · RGB",
+          "title": "Fauna y entorno",
+          "topics": [
+            "people",
+            "fauna"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "forest-fire",
+          "name": "Fire & Smoke",
+          "title": "Fuego y humo",
+          "topics": [
+            "fire"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "forest-crowns",
+          "name": "DeepForest",
+          "title": "Copas y verdor",
+          "topics": [
+            "plants"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "tree-photo",
+          "name": "DINOv0 · French Trees",
+          "title": "Especies de árboles",
+          "topics": [
+            "plants"
+          ],
+          "video": false,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "megadetector-mit",
+          "name": "MegaDetector V0 MIT",
+          "title": "Fauna y entorno",
+          "topics": [
+            "people",
+            "fauna"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "rfdetr-medium",
+          "name": "RF-DETR Medium",
+          "title": "Fauna y entorno",
+          "topics": [
+            "people",
+            "fauna"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "wildlife-na",
+          "name": "UWyo · Wildlife",
+          "title": "Fauna norteamericana",
+          "topics": [
+            "fauna"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "forest-smoke",
+          "name": "YOLO0s · Wildfire Smoke",
+          "title": "Humo forestal",
+          "topics": [
+            "fire"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "forest-smoke-nano",
+          "name": "YOLO0n · FireSmockDetect",
+          "title": "Humo forestal",
+          "topics": [
+            "fire"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "thermal-fire",
+          "name": "YOLO0 · Thermal Fire",
+          "title": "Fuego térmico",
+          "topics": [
+            "fire"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "bird-photo",
+          "name": "ConvNeXt · European Birds",
+          "title": "Aves europeas",
+          "topics": [
+            "fauna"
+          ],
+          "video": false,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "yolo0m-bambi",
+          "name": "BAMBI · térmico",
+          "title": "Fauna en térmica",
+          "topics": [
+            "fauna"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        }
+      ],
+      "card": {
+        "id": "yolo0n-coco",
+        "name": "YOLO0n · RGB",
+        "title": "Fauna y entorno",
+        "good": "Personas, animales y vehículos en el vídeo en color. El primero que conviene probar.",
+        "bad": "No dice qué especie es. Con cámara térmica no sirve.",
+        "video": true,
+        "classes": [
+          "persona",
+          "vehículo",
+          "animal"
+        ],
+        "more": 0,
+        "license": "AGPL-0",
+        "publisher": "Hugging Face",
+        "file": null,
+        "size": 0,
+        "state": "missing",
+        "inUse": false,
+        "watching": false,
+        "example": "model/yolo0n-coco",
+        "result": null,
+        "speed": null,
+        "weights": [
+          {
+            "key": "n",
+            "name": "YOLO0n",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "s-fp0",
+            "name": "YOLO0s FP0",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "m-fp0",
+            "name": "YOLO0m FP0",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "l-fp0",
+            "name": "YOLO0l FP0",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "x-fp0",
+            "name": "YOLO0x FP0",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "n-fp0",
+            "name": "YOLO0n FP0",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "s",
+            "name": "YOLO0s",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "m",
+            "name": "YOLO0m",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "l",
+            "name": "YOLO0l",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "x",
+            "name": "YOLO0x",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          }
+        ]
+      },
+      "work": null,
+      "blocked": null,
+      "warning": null
+    },
+    {
+      "items": [
+        {
+          "id": "yolo0n-coco",
+          "name": "YOLO0n · RGB",
+          "title": "Fauna y entorno",
+          "topics": [
+            "people",
+            "fauna"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "forest-fire",
+          "name": "Fire & Smoke",
+          "title": "Fuego y humo",
+          "topics": [
+            "fire"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "forest-crowns",
+          "name": "DeepForest",
+          "title": "Copas y verdor",
+          "topics": [
+            "plants"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "tree-photo",
+          "name": "DINOv0 · French Trees",
+          "title": "Especies de árboles",
+          "topics": [
+            "plants"
+          ],
+          "video": false,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "megadetector-mit",
+          "name": "MegaDetector V0 MIT",
+          "title": "Fauna y entorno",
+          "topics": [
+            "people",
+            "fauna"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "rfdetr-medium",
+          "name": "RF-DETR Medium",
+          "title": "Fauna y entorno",
+          "topics": [
+            "people",
+            "fauna"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "wildlife-na",
+          "name": "UWyo · Wildlife",
+          "title": "Fauna norteamericana",
+          "topics": [
+            "fauna"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "forest-smoke",
+          "name": "YOLO0s · Wildfire Smoke",
+          "title": "Humo forestal",
+          "topics": [
+            "fire"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "forest-smoke-nano",
+          "name": "YOLO0n · FireSmockDetect",
+          "title": "Humo forestal",
+          "topics": [
+            "fire"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "thermal-fire",
+          "name": "YOLO0 · Thermal Fire",
+          "title": "Fuego térmico",
+          "topics": [
+            "fire"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "bird-photo",
+          "name": "ConvNeXt · European Birds",
+          "title": "Aves europeas",
+          "topics": [
+            "fauna"
+          ],
+          "video": false,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "yolo0m-bambi",
+          "name": "BAMBI · térmico",
+          "title": "Fauna en térmica",
+          "topics": [
+            "fauna"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        }
+      ],
+      "card": {
+        "id": "yolo0n-coco",
+        "name": "YOLO0n · RGB",
+        "title": "Fauna y entorno",
+        "good": "Personas, animales y vehículos en el vídeo en color. El primero que conviene probar.",
+        "bad": "No dice qué especie es. Con cámara térmica no sirve.",
+        "video": true,
+        "classes": [
+          "persona",
+          "vehículo",
+          "animal"
+        ],
+        "more": 0,
+        "license": "AGPL-0",
+        "publisher": "Hugging Face",
+        "file": null,
+        "size": 0,
+        "state": "missing",
+        "inUse": false,
+        "watching": false,
+        "example": "model/yolo0n-coco",
+        "result": {
+          "error": "Error ONNX"
+        },
+        "speed": null,
+        "weights": [
+          {
+            "key": "n",
+            "name": "YOLO0n",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "s-fp0",
+            "name": "YOLO0s FP0",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "m-fp0",
+            "name": "YOLO0m FP0",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "l-fp0",
+            "name": "YOLO0l FP0",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "x-fp0",
+            "name": "YOLO0x FP0",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "n-fp0",
+            "name": "YOLO0n FP0",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "s",
+            "name": "YOLO0s",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "m",
+            "name": "YOLO0m",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "l",
+            "name": "YOLO0l",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "x",
+            "name": "YOLO0x",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          }
+        ]
+      },
+      "work": null,
+      "blocked": null,
+      "warning": null
+    },
+    {
+      "items": [
+        {
+          "id": "yolo0n-coco",
+          "name": "YOLO0n · RGB",
+          "title": "Fauna y entorno",
+          "topics": [
+            "people",
+            "fauna"
+          ],
+          "video": true,
+          "installed": true,
+          "damaged": false,
+          "inUse": true,
+          "size": 0
+        },
+        {
+          "id": "forest-fire",
+          "name": "Fire & Smoke",
+          "title": "Fuego y humo",
+          "topics": [
+            "fire"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "forest-crowns",
+          "name": "DeepForest",
+          "title": "Copas y verdor",
+          "topics": [
+            "plants"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "tree-photo",
+          "name": "DINOv0 · French Trees",
+          "title": "Especies de árboles",
+          "topics": [
+            "plants"
+          ],
+          "video": false,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "megadetector-mit",
+          "name": "MegaDetector V0 MIT",
+          "title": "Fauna y entorno",
+          "topics": [
+            "people",
+            "fauna"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "rfdetr-medium",
+          "name": "RF-DETR Medium",
+          "title": "Fauna y entorno",
+          "topics": [
+            "people",
+            "fauna"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "wildlife-na",
+          "name": "UWyo · Wildlife",
+          "title": "Fauna norteamericana",
+          "topics": [
+            "fauna"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "forest-smoke",
+          "name": "YOLO0s · Wildfire Smoke",
+          "title": "Humo forestal",
+          "topics": [
+            "fire"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "forest-smoke-nano",
+          "name": "YOLO0n · FireSmockDetect",
+          "title": "Humo forestal",
+          "topics": [
+            "fire"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "thermal-fire",
+          "name": "YOLO0 · Thermal Fire",
+          "title": "Fuego térmico",
+          "topics": [
+            "fire"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "bird-photo",
+          "name": "ConvNeXt · European Birds",
+          "title": "Aves europeas",
+          "topics": [
+            "fauna"
+          ],
+          "video": false,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "yolo0m-bambi",
+          "name": "BAMBI · térmico",
+          "title": "Fauna en térmica",
+          "topics": [
+            "fauna"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        }
+      ],
+      "card": {
+        "id": "bird-photo",
+        "name": "ConvNeXt · European Birds",
+        "title": "Aves europeas",
+        "good": "El ave de una foto de cerca, entre 0 especies europeas.",
+        "bad": "No analiza vídeo y siempre propone algo. Centra el ave en la foto.",
+        "video": false,
+        "classes": [
+          "Alpine chough",
+          "Bar-tailed godwit",
+          "Barn owl",
+          "Barn swallow",
+          "Bearded reedling",
+          "Black-necked grebe",
+          "Caspian tern",
+          "Common firecrest"
+        ],
+        "more": 0,
+        "license": "MIT",
+        "publisher": "Hugging Face",
+        "file": null,
+        "size": 0,
+        "state": "missing",
+        "inUse": false,
+        "watching": false,
+        "example": "model/bird-photo",
+        "result": null,
+        "speed": null,
+        "weights": [
+          {
+            "key": "int0",
+            "name": "ConvNeXt INT0",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "fp0",
+            "name": "ConvNeXt FP0",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          }
+        ]
+      },
+      "work": null,
+      "blocked": null,
+      "warning": null
+    },
+    {
+      "items": [
+        {
+          "id": "yolo0n-coco",
+          "name": "YOLO0n · RGB",
+          "title": "Fauna y entorno",
+          "topics": [
+            "people",
+            "fauna"
+          ],
+          "video": true,
+          "installed": true,
+          "damaged": false,
+          "inUse": true,
+          "size": 0
+        },
+        {
+          "id": "forest-fire",
+          "name": "Fire & Smoke",
+          "title": "Fuego y humo",
+          "topics": [
+            "fire"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "forest-crowns",
+          "name": "DeepForest",
+          "title": "Copas y verdor",
+          "topics": [
+            "plants"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "tree-photo",
+          "name": "DINOv0 · French Trees",
+          "title": "Especies de árboles",
+          "topics": [
+            "plants"
+          ],
+          "video": false,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "megadetector-mit",
+          "name": "MegaDetector V0 MIT",
+          "title": "Fauna y entorno",
+          "topics": [
+            "people",
+            "fauna"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "rfdetr-medium",
+          "name": "RF-DETR Medium",
+          "title": "Fauna y entorno",
+          "topics": [
+            "people",
+            "fauna"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "wildlife-na",
+          "name": "UWyo · Wildlife",
+          "title": "Fauna norteamericana",
+          "topics": [
+            "fauna"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "forest-smoke",
+          "name": "YOLO0s · Wildfire Smoke",
+          "title": "Humo forestal",
+          "topics": [
+            "fire"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "forest-smoke-nano",
+          "name": "YOLO0n · FireSmockDetect",
+          "title": "Humo forestal",
+          "topics": [
+            "fire"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "thermal-fire",
+          "name": "YOLO0 · Thermal Fire",
+          "title": "Fuego térmico",
+          "topics": [
+            "fire"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "bird-photo",
+          "name": "ConvNeXt · European Birds",
+          "title": "Aves europeas",
+          "topics": [
+            "fauna"
+          ],
+          "video": false,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "yolo0m-bambi",
+          "name": "BAMBI · térmico",
+          "title": "Fauna en térmica",
+          "topics": [
+            "fauna"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        }
+      ],
+      "card": {
+        "id": "yolo0n-coco",
+        "name": "YOLO0n · RGB",
+        "title": "Fauna y entorno",
+        "good": "Personas, animales y vehículos en el vídeo en color. El primero que conviene probar.",
+        "bad": "No dice qué especie es. Con cámara térmica no sirve.",
+        "video": true,
+        "classes": [
+          "persona",
+          "vehículo",
+          "animal"
+        ],
+        "more": 0,
+        "license": "AGPL-0",
+        "publisher": "Hugging Face",
+        "file": null,
+        "size": 0,
+        "state": "ready",
+        "inUse": true,
+        "watching": false,
+        "example": "model/yolo0n-coco",
+        "result": null,
+        "speed": null,
+        "weights": [
+          {
+            "key": "n",
+            "name": "YOLO0n",
+            "size": 0,
+            "installed": true,
+            "active": true,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "s-fp0",
+            "name": "YOLO0s FP0",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "m-fp0",
+            "name": "YOLO0m FP0",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "l-fp0",
+            "name": "YOLO0l FP0",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "x-fp0",
+            "name": "YOLO0x FP0",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "n-fp0",
+            "name": "YOLO0n FP0",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "s",
+            "name": "YOLO0s",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "m",
+            "name": "YOLO0m",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "l",
+            "name": "YOLO0l",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "x",
+            "name": "YOLO0x",
+            "size": 0,
+            "installed": true,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          }
+        ]
+      },
+      "work": null,
+      "blocked": null,
+      "warning": null
+    },
+    {
+      "items": [
+        {
+          "id": "yolo0n-coco",
+          "name": "YOLO0n · RGB",
+          "title": "Fauna y entorno",
+          "topics": [
+            "people",
+            "fauna"
+          ],
+          "video": true,
+          "installed": true,
+          "damaged": false,
+          "inUse": true,
+          "size": 0
+        },
+        {
+          "id": "forest-fire",
+          "name": "Fire & Smoke",
+          "title": "Fuego y humo",
+          "topics": [
+            "fire"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "forest-crowns",
+          "name": "DeepForest",
+          "title": "Copas y verdor",
+          "topics": [
+            "plants"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "tree-photo",
+          "name": "DINOv0 · French Trees",
+          "title": "Especies de árboles",
+          "topics": [
+            "plants"
+          ],
+          "video": false,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "megadetector-mit",
+          "name": "MegaDetector V0 MIT",
+          "title": "Fauna y entorno",
+          "topics": [
+            "people",
+            "fauna"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "rfdetr-medium",
+          "name": "RF-DETR Medium",
+          "title": "Fauna y entorno",
+          "topics": [
+            "people",
+            "fauna"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "wildlife-na",
+          "name": "UWyo · Wildlife",
+          "title": "Fauna norteamericana",
+          "topics": [
+            "fauna"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "forest-smoke",
+          "name": "YOLO0s · Wildfire Smoke",
+          "title": "Humo forestal",
+          "topics": [
+            "fire"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "forest-smoke-nano",
+          "name": "YOLO0n · FireSmockDetect",
+          "title": "Humo forestal",
+          "topics": [
+            "fire"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "thermal-fire",
+          "name": "YOLO0 · Thermal Fire",
+          "title": "Fuego térmico",
+          "topics": [
+            "fire"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "bird-photo",
+          "name": "ConvNeXt · European Birds",
+          "title": "Aves europeas",
+          "topics": [
+            "fauna"
+          ],
+          "video": false,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "yolo0m-bambi",
+          "name": "BAMBI · térmico",
+          "title": "Fauna en térmica",
+          "topics": [
+            "fauna"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        }
+      ],
+      "card": {
+        "id": "yolo0n-coco",
+        "name": "YOLO0n · RGB",
+        "title": "Fauna y entorno",
+        "good": "Personas, animales y vehículos en el vídeo en color. El primero que conviene probar.",
+        "bad": "No dice qué especie es. Con cámara térmica no sirve.",
+        "video": true,
+        "classes": [
+          "persona",
+          "vehículo",
+          "animal"
+        ],
+        "more": 0,
+        "license": "AGPL-0",
+        "publisher": "Hugging Face",
+        "file": null,
+        "size": 0,
+        "state": "ready",
+        "inUse": true,
+        "watching": true,
+        "example": "model/yolo0n-coco",
+        "result": null,
+        "speed": null,
+        "weights": [
+          {
+            "key": "n",
+            "name": "YOLO0n",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "s-fp0",
+            "name": "YOLO0s FP0",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "m-fp0",
+            "name": "YOLO0m FP0",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "l-fp0",
+            "name": "YOLO0l FP0",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "x-fp0",
+            "name": "YOLO0x FP0",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "n-fp0",
+            "name": "YOLO0n FP0",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "s",
+            "name": "YOLO0s",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "m",
+            "name": "YOLO0m",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "l",
+            "name": "YOLO0l",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "x",
+            "name": "YOLO0x",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          }
+        ]
+      },
+      "work": null,
+      "blocked": null,
+      "warning": null
+    }
+  ],
   "motion": [
     {
       "roll": 0,
@@ -4335,6 +6078,15 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "map": true,
       "title": "Sin imagen",
       "detail": "MAVLink solo trae la telemetría.",
+      "fill": false,
+      "inset": null,
+      "credit": ""
+    },
+    {
+      "live": true,
+      "map": false,
+      "title": "",
+      "detail": "",
       "fill": false,
       "inset": null,
       "credit": ""
@@ -5126,6 +6878,262 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "update": null,
       "version": "0",
       "os": "mac"
+    }
+  ],
+  "vision": [
+    {
+      "tab": "live",
+      "on": false,
+      "state": "needs_model",
+      "words": "Falta un modelo",
+      "tone": "warn",
+      "problem": "",
+      "mode": "surveillance",
+      "modes": [
+        {
+          "id": "surveillance",
+          "label": "Vigilancia",
+          "hint": "Para ver qué hay: personas, animales y vehículos."
+        },
+        {
+          "id": "census",
+          "label": "Censo",
+          "hint": "Para contar árboles desde arriba, mirando las copas."
+        },
+        {
+          "id": "fire",
+          "label": "Incendio",
+          "hint": "Para buscar humo y llamas en el monte."
+        }
+      ],
+      "confidence": 0,
+      "sound": true,
+      "muted": false,
+      "vibration": true,
+      "models": [],
+      "others": false,
+      "recommended": {
+        "id": "yolo0n-coco",
+        "name": "YOLO0n · RGB"
+      },
+      "rate": null,
+      "late": 0,
+      "seen": [],
+      "hidden": [],
+      "mark": {
+        "label": "Marcar avistamiento",
+        "can": false,
+        "why": "La demo no guarda avistamientos"
+      },
+      "examples": true
+    },
+    {
+      "tab": "live",
+      "on": false,
+      "state": "needs_model",
+      "words": "Falta un modelo",
+      "tone": "warn",
+      "problem": "",
+      "mode": "surveillance",
+      "modes": [
+        {
+          "id": "surveillance",
+          "label": "Vigilancia",
+          "hint": "Para ver qué hay: personas, animales y vehículos."
+        },
+        {
+          "id": "census",
+          "label": "Censo",
+          "hint": "Para contar árboles desde arriba, mirando las copas."
+        },
+        {
+          "id": "fire",
+          "label": "Incendio",
+          "hint": "Para buscar humo y llamas en el monte."
+        }
+      ],
+      "confidence": 0,
+      "sound": true,
+      "muted": false,
+      "vibration": true,
+      "models": [],
+      "others": false,
+      "recommended": {
+        "id": "yolo0n-coco",
+        "name": "YOLO0n · RGB"
+      },
+      "rate": null,
+      "late": 0,
+      "seen": [],
+      "hidden": [],
+      "mark": {
+        "label": "Marcar avistamiento",
+        "can": false,
+        "why": "Requiere vídeo real"
+      },
+      "examples": false
+    },
+    {
+      "tab": "live",
+      "on": false,
+      "state": "needs_model",
+      "words": "Falta un modelo",
+      "tone": "warn",
+      "problem": "",
+      "mode": "surveillance",
+      "modes": [
+        {
+          "id": "surveillance",
+          "label": "Vigilancia",
+          "hint": "Para ver qué hay: personas, animales y vehículos."
+        },
+        {
+          "id": "census",
+          "label": "Censo",
+          "hint": "Para contar árboles desde arriba, mirando las copas."
+        },
+        {
+          "id": "fire",
+          "label": "Incendio",
+          "hint": "Para buscar humo y llamas en el monte."
+        }
+      ],
+      "confidence": 0,
+      "sound": true,
+      "muted": false,
+      "vibration": true,
+      "models": [],
+      "others": false,
+      "recommended": {
+        "id": "yolo0n-coco",
+        "name": "YOLO0n · RGB"
+      },
+      "rate": null,
+      "late": 0,
+      "seen": [],
+      "hidden": [],
+      "mark": {
+        "label": "Marcar avistamiento",
+        "can": false,
+        "why": "Requiere vídeo real"
+      },
+      "examples": true
+    },
+    {
+      "tab": "live",
+      "on": false,
+      "state": "off",
+      "words": "Apagada",
+      "tone": "idle",
+      "problem": "",
+      "mode": "surveillance",
+      "modes": [
+        {
+          "id": "surveillance",
+          "label": "Vigilancia",
+          "hint": "Para ver qué hay: personas, animales y vehículos."
+        },
+        {
+          "id": "census",
+          "label": "Censo",
+          "hint": "Para contar árboles desde arriba, mirando las copas."
+        },
+        {
+          "id": "fire",
+          "label": "Incendio",
+          "hint": "Para buscar humo y llamas en el monte."
+        }
+      ],
+      "confidence": 0,
+      "sound": true,
+      "muted": false,
+      "vibration": true,
+      "models": [
+        {
+          "id": "yolo0n-coco",
+          "name": "YOLO0n · RGB",
+          "on": true,
+          "state": "off",
+          "detail": ""
+        }
+      ],
+      "others": true,
+      "recommended": {
+        "id": "yolo0n-coco",
+        "name": "YOLO0n · RGB"
+      },
+      "rate": null,
+      "late": 0,
+      "seen": [],
+      "hidden": [],
+      "mark": {
+        "label": "Marcar avistamiento",
+        "can": false,
+        "why": "Requiere vídeo real"
+      },
+      "examples": true
+    },
+    {
+      "tab": "live",
+      "on": true,
+      "state": "live",
+      "words": "Analizando",
+      "tone": "ok",
+      "problem": "",
+      "mode": "surveillance",
+      "modes": [
+        {
+          "id": "surveillance",
+          "label": "Vigilancia",
+          "hint": "Para ver qué hay: personas, animales y vehículos."
+        },
+        {
+          "id": "census",
+          "label": "Censo",
+          "hint": "Para contar árboles desde arriba, mirando las copas."
+        },
+        {
+          "id": "fire",
+          "label": "Incendio",
+          "hint": "Para buscar humo y llamas en el monte."
+        }
+      ],
+      "confidence": 0,
+      "sound": true,
+      "muted": false,
+      "vibration": true,
+      "models": [
+        {
+          "id": "yolo0n-coco",
+          "name": "YOLO0n · RGB",
+          "on": true,
+          "state": "ready",
+          "detail": "CPU"
+        }
+      ],
+      "others": true,
+      "recommended": {
+        "id": "yolo0n-coco",
+        "name": "YOLO0n · RGB"
+      },
+      "rate": null,
+      "late": 0,
+      "seen": [
+        {
+          "label": "persona",
+          "count": 0,
+          "conf": 0,
+          "sure": false,
+          "tone": "danger"
+        }
+      ],
+      "hidden": [],
+      "mark": {
+        "label": "Marcar avistamiento",
+        "can": false,
+        "why": "Requiere vídeo real"
+      },
+      "examples": true
     }
   ]
 }
