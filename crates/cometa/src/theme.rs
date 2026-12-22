@@ -189,7 +189,7 @@ fn read_system_reduced_motion() -> bool {
 
 #[cfg(target_os = "macos")]
 fn macos_reduce_motion() -> bool {
-    let Ok(out) = std::process::Command::new("defaults")
+    let Ok(out) = cometa_core::proc::command("defaults")
         .args(["read", "com.apple.universalaccess", "reduceMotion"])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
@@ -203,7 +203,7 @@ fn macos_reduce_motion() -> bool {
 
 #[cfg(target_os = "windows")]
 fn windows_reduce_motion() -> bool {
-    let Ok(out) = std::process::Command::new("reg")
+    let Ok(out) = cometa_core::proc::command("reg")
         .args([
             "query",
             r"HKCU\Control Panel\Desktop\WindowMetrics",

@@ -117,9 +117,9 @@ pub fn indexed_video_pts_s(path: &Path) -> Vec<f64> {
         }
     } else if let Some(stream) = track.input.stream(track.stream) {
         // MOV indexes can contain DTS. Restrict this shortcut to Cometa's
-        // MPEG-4 encoder without B frames, where DTS equals PTS.
+        // MPEG-4 / H.264 output without B frames, where DTS equals PTS.
         let parameters = stream.parameters();
-        if parameters.id() == codec::Id::MPEG4 {
+        if matches!(parameters.id(), codec::Id::MPEG4 | codec::Id::H264) {
             // SAFETY: stream and parameters are held for the whole traversal.
             // These read-only queries never seek or invalidate an entry. FFmpeg
             // accepts a mutable stream pointer even for the index getter.

@@ -71,9 +71,10 @@ impl Weather {
         let Some(job) = self.job.take() else {
             return;
         };
+        // A superseded job is dropped by `cancel_job`, so this one is current.
         let (seq, result) = job.join().unwrap_or_else(|_| {
             (
-                u64::MAX,
+                self.seq,
                 Err("el hilo del tiempo terminó de forma inesperada".into()),
             )
         });
@@ -815,6 +816,23 @@ mod tests {
                 .speed_ms
                 > 0.
         );
+    }
+
+    #[test]
+    fn a_panicked_fetch_does_not_leave_the_panel_loading() {
+        let mut w = Weather {
+            seq: 3,
+            loading: true,
+            job: Some(std::thread::spawn(|| panic!("boom"))),
+            ..Default::default()
+        };
+        while !w.job.as_ref().unwrap().is_finished() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        w.poll_job();
+        assert!(!w.loading);
+        assert!(w.error.is_some());
+        assert!(w.last_attempt.is_some());
     }
 
     #[test]

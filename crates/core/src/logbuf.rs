@@ -418,11 +418,26 @@ impl Default for LogBuffer {
     }
 }
 
+/// The log file, or `cometa-<pid>.log` beside it when the usual name is locked
+/// or unwritable: a session never runs without a record because of one open.
+fn open_log(path: &Path) -> Option<LogFile> {
+    LogFile::new(path).ok().or_else(|| {
+        LogFile::new(path.with_file_name(format!("cometa-{}.log", std::process::id()))).ok()
+    })
+}
+
 fn disk_loop(rx: Receiver<DiskMsg>, path: PathBuf) {
-    let mut file = LogFile::new(&path).ok();
+    const RETRY: Duration = Duration::from_secs(5);
+    let mut file = open_log(&path);
+    let mut next_try = std::time::Instant::now() + RETRY;
     let mut batch = String::new();
     loop {
-        match rx.recv() {
+        let msg = rx.recv();
+        if file.is_none() && std::time::Instant::now() >= next_try {
+            file = open_log(&path);
+            next_try = std::time::Instant::now() + RETRY;
+        }
+        match msg {
             Ok(DiskMsg::Line(line)) => {
                 batch.push_str(&line);
                 while batch.len() < 64 * 1024 {
@@ -453,8 +468,11 @@ fn flush_batch(file: &mut Option<LogFile>, batch: &mut String) {
     if batch.is_empty() {
         return;
     }
-    if let Some(f) = file.as_mut() {
-        f.write_batch(batch);
+    match file.as_mut() {
+        Some(f) => f.write_batch(batch),
+        // No file yet: keep what was logged (bounded) for the next retry.
+        None if batch.len() <= 256 * 1024 => return,
+        None => {}
     }
     batch.clear();
 }
@@ -669,6 +687,21 @@ mod tests {
             out,
             "[hb] tx=10 rx=20 session=0x1234 alt_m=12.5 link=120 ms"
         );
+    }
+
+    #[test]
+    fn log_falls_back_to_another_name_when_cometa_log_cannot_be_opened() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cometa.log");
+        std::fs::create_dir(&path).unwrap(); // a directory cannot be opened as a log
+        let buf = LogBuffer::with_disk(100, &path);
+        buf.append(Level::Info, "[test] still recorded");
+        buf.flush();
+        let alt = dir
+            .path()
+            .join(format!("cometa-{}.log", std::process::id()));
+        let content = std::fs::read_to_string(&alt).expect("alternate log");
+        assert!(content.contains("still recorded"), "{content}");
     }
 
     #[test]

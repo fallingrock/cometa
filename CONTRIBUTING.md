@@ -42,7 +42,7 @@ El motor del DJI Neo vive en `crates/core/src/drivers/neo.rs`; su banco de fails
 
 ## Preparar el entorno
 
-No hay versión mínima de Rust declarada (`rust-version`); el CI usa la toolchain `stable`. Instala Rust con [rustup](https://rustup.rs) y los componentes `rustfmt` y `clippy`.
+La versión de Rust está fijada en `rust-toolchain.toml` y la leen cargo y el CI; con [rustup](https://rustup.rs) se instala sola (con `rustfmt` y `clippy`) la primera vez que ejecutas `cargo`. Para subirla, cambia ese archivo y corrige los avisos nuevos de clippy en el mismo cambio.
 
 La compilación por defecto enlaza FFmpeg (feature `ffmpeg`, crate `ffmpeg-next` 9.1), que necesita las cabeceras de FFmpeg y `libclang` (bindgen).
 
@@ -136,7 +136,7 @@ Se consideran críticos: el motor de sesión del Neo y los demás drivers (`crat
 1. **No debilites un failsafe.** No se relajan umbrales, no se quitan comprobaciones y no se añaden atajos que salten una puerta (SEGURO, neutral de sticks, GPS, batería, enlace) sin una justificación técnica en el PR y la aprobación explícita del mantenedor. Si dudas, el comportamiento seguro es negarse a actuar.
 2. **SEGURO sigue siendo el estado de arranque.** Cometa siempre arranca sin enviar sticks al dron, en cualquier modo de conexión, y el estado no se recuerda entre sesiones. La única excepción es `--demo`, que no tiene dron. El flag `--dry` no tiene efecto y no debe pasar a tenerlo como forma de saltarse SEGURO. Tampoco se persisten ajustes que permitan despegar en condiciones degradadas (el vuelo sin GPS es solo de sesión y exige confirmación cada vez).
 3. **Todo cambio en lógica de vuelo lleva tests.** Eso incluye: cálculo de sticks, puertas de despegue, aterrizaje automático, enlace perdido, batería, geocerca, interbloqueo de neutral y gestión del mando. Si el cambio altera un comportamiento de failsafe, añade o actualiza el caso correspondiente de `neo_firefight.rs` y comprueba que `cometa --firefight` sigue pasando.
-4. **Distingue lo verificado de lo que no.** Según el mantenedor (ver [docs/primer-vuelo.md](docs/primer-vuelo.md)), hoy solo el DJI Neo está verificado en banca con el dron en el suelo; el descenso automático y ATERRIZAR YA solo se han probado en el banco simulado y en tests de loopback, no en vuelo. ELRS/CRSF no se ha probado con hardware real. No escribas en código, interfaz ni documentación que algo está "probado en vuelo" si no lo está. Los textos de la interfaz deben seguir siendo honestos (por ejemplo, el aviso de que el dron "aplicará su propia acción (sin verificar)" en pérdida de enlace).
+4. **Distingue lo verificado de lo que no.** Según el mantenedor (ver [docs/primer-vuelo.md](docs/primer-vuelo.md)), hoy solo el DJI Neo está verificado en banca con el dron en el suelo; el descenso automático y ATERRIZAR YA solo se han probado en el banco simulado y en tests de loopback, no en vuelo. ELRS/CRSF solo se ha probado en banco, sin hélices (2026-12-18), no en vuelo. No escribas en código, interfaz ni documentación que algo está "probado en vuelo" si no lo está. Los textos de la interfaz deben seguir siendo honestos (por ejemplo, el aviso de que el dron "aplicará su propia acción (sin verificar)" en pérdida de enlace).
 5. **No prometas aterrizajes garantizados.** El descenso automático es un stick de gas mínimo sostenido (máximo 15 s), cancelable por el piloto, no una orden de aterrizaje del dron.
 6. **Hilos y bloqueos.** El lazo de sesión no debe bloquearse en E/S de disco, red ni UI. Las escrituras lentas van en hilos aparte.
 7. **Los fallos de un componente opcional degradan, no tumban.** La detección, el asistente, el actualizador o la grabación no pueden interrumpir el vuelo ni el enlace.
@@ -150,8 +150,8 @@ Los drivers viven en `crates/core/src/drivers/` y implementan los rasgos `DroneD
 Estado actual, para que sepas de dónde partes:
 
 - **DJI Neo**: el único en el camino real de vuelo. El controlador crea su sesión directamente.
-- **ELRS/CRSF**: conectable desde CONEXIÓN, sin verificar con hardware real, sin despegue/aterrizaje por comando, sin vídeo ni RTH.
-- **Betaflight (MSP)** dispone de un banco USB de solo lectura. **MAVLink** permite consultar telemetría y transferir misiones mediante UDP. Ambos se prueban en simulación y mantienen deshabilitado el pilotaje manual. Consulta [los límites de cada conexión](docs/DRIVERS.md).
+- **ELRS/CRSF**: conectable desde CONEXIÓN, probado en banco sin hélices pero no en vuelo, sin despegue/aterrizaje por comando (L/F solo bloquean el gas al mínimo), sin vídeo ni RTH.
+- **Betaflight (MSP)** dispone de un banco USB de solo lectura, sin pilotaje. **MAVLink** consulta telemetría, transfiere misiones y, con un perfil DroneBridge o SITL y telemetría de vehículo, permite quitar SEGURO y pilotar con los sticks tras 0,25 s de neutro. Ambos se prueban en simulación y ninguno está validado en vuelo. Consulta [los límites de cada conexión](docs/DRIVERS.md).
 
 Para proponer un driver, abre primero un issue con:
 
@@ -163,7 +163,7 @@ Para proponer un driver, abre primero un issue con:
 Requisitos mínimos para aceptar un driver:
 
 - Que respete SEGURO: en SEGURO, los ejes van al centro y no se arma ni se despega.
-- Que implemente `set_dry`, `set_gain` y `set_safety` del rasgo `DriverSession`. Hoy solo la sesión del Neo los sobrescribe en el rasgo (`CrsfSession` tiene un `set_dry` propio fuera del rasgo); en los demás, los valores por defecto del rasgo no hacen nada, y eso no es aceptable para un driver que se conecte a la interfaz.
+- Que implemente `set_dry`, `set_gain` y `set_safety` del rasgo `DriverSession`. Hoy Neo, ELRS/CRSF, Betaflight y MAVLink sobrescriben `set_dry` y `set_gain`, y `set_safety` solo Neo y MAVLink; los valores por defecto del rasgo no hacen nada, y eso no es aceptable para un driver que se conecte a la interfaz.
 - Tests contra un simulador o un mock, incluido el caso de módulo mudo o enlace perdido y el de SEGURO.
 - Documentar en [docs/DRIVERS.md](docs/DRIVERS.md) qué está verificado y qué no. Las pruebas con hardware real se indican como tales; sin ellas, el driver se publica marcado como "sin verificar".
 - La entrada de CONEXIÓN no se activa hasta que haya una prueba en banco descrita en el PR.

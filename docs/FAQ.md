@@ -32,7 +32,7 @@ Guía de Cometa 1.13.4. [Primer vuelo](primer-vuelo.md) · [Instalación](instal
 
 - **DJI Neo (Wi-Fi):** el único verificado en campo, con el dron en el suelo según el autor. El vuelo libre no está validado. Conecta sin el **RC-N3**: si el mando DJI está enlazado al Neo, el dron usa su enlace propietario del mando y Cometa no puede verlo por Bluetooth ni por la Wi-Fi del dron. Apaga el mando o desenlázalo del Neo y reinicia el dron antes de usar Cometa.
 - **ELRS / CRSF** se conecta por una interfaz serie compatible. Se probó en banco, sin hélices, el 2026-12-18; falta validarlo en vuelo. El perfil BETAFPV separa la entrada de vídeo y la de radio. No permite despegue, aterrizaje automático ni retorno.
-- **F1 → Betaflight** abre el banco USB de solo lectura. **F1 → MAVLink** ofrece telemetría y misiones por UDP en fase experimental. Ninguno de estos dos paneles habilita el pilotaje manual.
+- **F1 → Betaflight** abre el banco USB de solo lectura, sin pilotaje. **F1 → MAVLink** ofrece telemetría y misiones por UDP en fase experimental. Con un perfil DroneBridge o SITL y telemetría de vehículo se puede quitar SEGURO: tras 0,25 s de neutro los sticks pilotan por `MANUAL_CONTROL`, y el despegue y el aterrizaje son órdenes explícitas. Sin ese perfil se queda en SEGURO. No está validado en vuelo.
 
 Más detalle en [DRIVERS.md](DRIVERS.md).
 
@@ -184,6 +184,8 @@ En **F10 → Misión → Ejemplo de recuento** abre un [recuento de ejemplo](gra
 ## 19. ¿Por qué la emisión no llega a mi servidor?
 
 **F7 → Emisión** y **Mayús+E** abren un [ensayo local](grafito-salida.md#ensayar-la-salida-de-cámara). Prueba el ejemplo con el simulador activo. Solo se admiten destinos ficticios terminados en `.example`. La prueba verifica el formato de los datos. No abre conexiones RTMP ni RTMPS. Usa una clave ficticia. La grabación local **REC** es independiente.
+
+La única publicación real es RTMP hacia `127.0.0.1`, con tu consentimiento ([EMISION.md](EMISION.md)): un destino público no se abre, así que no llegará a un servidor de internet. Si publicas en local, el vídeo se ajusta al tamaño de la emisión conservando la proporción, con bandas negras si hace falta, y las marcas de tiempo siguen el reloj. Los fotogramas que Cometa descarta (formato no válido, cola llena o cola ocupada) se cuentan en las métricas de la emisión con el motivo del último.
 
 ---
 

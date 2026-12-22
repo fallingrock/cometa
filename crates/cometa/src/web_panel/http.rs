@@ -376,7 +376,7 @@ fn missions(stream: &mut TcpStream, req: &Request) -> std::io::Result<()> {
     let mut sources: HashMap<String, usize> = HashMap::new();
     let mut recent = Vec::new();
     let mut matched = Vec::new();
-    for m in &all {
+    for m in all.iter() {
         let first = m.first();
         let review = crate::player::Review::new(m);
         let events = review.events();

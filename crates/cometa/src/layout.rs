@@ -128,10 +128,18 @@ impl Editor {
         cometa_core::cred::config_dir().join("hud.json")
     }
     pub fn load() -> Self {
-        let mut editor: Self = std::fs::read(Self::path())
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
+        Self::load_from(&Self::path())
+    }
+    fn load_from(path: &std::path::Path) -> Self {
+        let mut editor: Self = match std::fs::read(path) {
+            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|_| {
+                if !bytes.iter().all(u8::is_ascii_whitespace) {
+                    cometa_core::cred::keep_unreadable_copy(path);
+                }
+                Self::default()
+            }),
+            Err(_) => Self::default(),
+        };
         if crate::preview_panel("minimal") {
             editor.active = Style::Minimal
         }
@@ -144,8 +152,11 @@ impl Editor {
         self.profiles[self.active as usize].unwrap_or_else(|| Layout::preset(self.active))
     }
     fn save(&mut self) {
+        self.save_to(&Self::path());
+    }
+    fn save_to(&mut self, path: &std::path::Path) {
         if let Ok(data) = serde_json::to_string(self) {
-            self.failed = cometa_core::cred::atomic_write_text(&Self::path(), &data).is_err();
+            self.failed = cometa_core::cred::atomic_write_text(path, &data).is_err();
         }
         self.dirty = false;
     }
@@ -426,5 +437,19 @@ mod tests {
         assert_eq!(l.anchor(MAP), MAP_AT);
         let again: Editor = serde_json::from_str(&serde_json::to_string(&ed).unwrap()).unwrap();
         assert!(again.current() == l);
+    }
+    #[test]
+    fn unreadable_hud_file_is_set_aside_before_the_next_save_overwrites_it() {
+        let dir = std::env::temp_dir().join(format!("cometa-hud-bad-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("hud.json");
+        std::fs::write(&path, "{\"active\": truncated").unwrap();
+        let mut ed = Editor::load_from(&path);
+        ed.dual = true;
+        ed.save_to(&path);
+        let bak = std::fs::read_to_string(dir.join("hud.json.bak")).expect("kept");
+        assert!(bak.contains("truncated"));
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

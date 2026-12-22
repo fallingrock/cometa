@@ -643,6 +643,13 @@ impl CometaApp {
         if let Some(d) = &demo {
             snapshot = d.snapshot.clone();
         }
+        // Remembered connection data (endpoint, bridge IP, ELRS baud and channel).
+        let link = (
+            settings.mavlink_endpoint.clone(),
+            settings.dronebridge_host.clone(),
+            settings.crsf_baud,
+            settings.crsf_arm_channel,
+        );
         let now = Instant::now();
         let auto_connect = if opts.args.demo {
             None
@@ -725,8 +732,8 @@ impl CometaApp {
             traffic: Default::default(),
             mission_query: String::new(),
             mission_filter: "Todos".to_string(),
-            mavlink_endpoint: "udpin:0.0.0.0:14550".to_string(),
-            dronebridge_host: String::new(),
+            mavlink_endpoint: link.0,
+            dronebridge_host: link.1,
             revisions: cometa_core::sync::RevisionBus::new(),
             menu_tab: Tab::Connection,
             // Pestaña abierta al arrancar (COMETA_MENU, para capturas y pruebas).
@@ -760,8 +767,8 @@ impl CometaApp {
             errs_seen: 0,
             ssid,
             psk,
-            crsf_baud: cometa_core::crsf::BAUD_DEFAULT,
-            crsf_arm_channel: 5,
+            crsf_baud: link.2,
+            crsf_arm_channel: link.3,
             crsf_angle_curve: false,
             journal: crate::mission::Journal::new(),
             missions: crate::atlas_ui::Center::new(),
@@ -1124,6 +1131,7 @@ impl CometaApp {
                     let creds = ok.creds.clone();
                     let settings = self.settings.clone();
                     if let Some((port, baud, arm)) = ok.crsf.clone() {
+                        self.edit_settings(|s| s.remember_crsf(baud, arm));
                         // Enlace por módulo ELRS: sesión CRSF, sin Wi-Fi ni UDP.
                         self.dry = true;
                         // A new session counts its frames from zero again.
@@ -1140,6 +1148,7 @@ impl CometaApp {
                         continue;
                     }
                     if let Some(endpoint) = ok.mavlink.clone() {
+                        self.edit_settings(|s| s.remember_mavlink(&endpoint));
                         // Vehículo MAVLink: el endpoint es todo el enlace.
                         self.dry = true;
                         self.controller.start_mavlink_session(
@@ -1241,11 +1250,12 @@ impl CometaApp {
                 self.edit_settings(|s| s.last_transport = snap.method.clone());
             }
             self.snapshot = snap;
-            // The ELRS driver drops to SEGURO by itself (pad lost, arm refused):
-            // ARMADO on screen must never outlive it.
-            if self.is_elrs()
-                && format::in_link(self.snapshot.stage)
-                && self.snapshot.tx_packets >= self.elrs_sync_tx
+            // ELRS and MAVLink drivers drop to SEGURO by themselves (pad or link
+            // lost, arm refused): ARMADO on screen must never outlive it.
+            // MAVLink publishes a change at once, so it needs no frame sync.
+            if format::in_link(self.snapshot.stage)
+                && (self.is_mavlink()
+                    || (self.is_elrs() && self.snapshot.tx_packets >= self.elrs_sync_tx))
             {
                 self.dry = self.snapshot.dry;
             }
@@ -2112,7 +2122,7 @@ impl CometaApp {
     /// suelte el bloqueo de instancia única (COMETA_AFTER_UPDATE).
     pub fn restart_after_update(&mut self) {
         let started = std::env::current_exe().and_then(|exe| {
-            std::process::Command::new(exe)
+            cometa_core::proc::command(exe)
                 .args(std::env::args_os().skip(1))
                 .env("COMETA_AFTER_UPDATE", "1")
                 .spawn()
@@ -4046,7 +4056,7 @@ impl CometaApp {
     /// FAUNA: servicio de detección + almacén de avistamientos (experimental, apagado por defecto).
     fn init_detection(&mut self) {
         let svc = Arc::new(cometa_core::detect::DetectionService::with_frame_slot(
-            self.detect_frame.clone(),
+            self.frame_slot(),
             crate::models::engines(self),
         ));
         // Loading a disabled default here can block the user's first selection
@@ -5082,6 +5092,13 @@ impl CometaApp {
             || self.screenshot.is_some()
     }
 
+    /// Handle to the latest displayed frame (live, HDMI/capture card, or the demo
+    /// when its GPU readback is on). Any thread may lock it and clone the `Arc`:
+    /// no pixels are copied. Cleared when the source stops.
+    pub fn frame_slot(&self) -> cometa_core::detect::FrameSlot {
+        self.detect_frame.clone()
+    }
+
     fn publish_rgb(&mut self, frame: RgbFrame, now: Instant) {
         if self
             .last_rgb
@@ -5464,16 +5481,14 @@ impl CometaApp {
                 } else {
                     self.note_frame(frame.width, frame.height, now);
                     if show_inset {
-                        let preview = cometa_core::video::fit_rgb(
-                            RgbFrame {
-                                rgb: frame.rgb.clone(),
-                                width: frame.width,
-                                height: frame.height,
-                            },
+                        // Scale from a borrow: a full copy of the frame (6 MB at 1080p) per tick.
+                        let small = cometa_core::video::fit_rgb_ref(
+                            &frame,
                             cometa_core::video::PIP_MAX_W,
                             cometa_core::video::PIP_MAX_H,
                         );
-                        Self::upload_tex(&mut self.pip_tex, ctx, "cometa-pip", &preview, fast);
+                        let preview = small.as_ref().unwrap_or(&frame);
+                        Self::upload_tex(&mut self.pip_tex, ctx, "cometa-pip", preview, fast);
                     } else {
                         self.pip_tex = None;
                     }
@@ -5703,7 +5718,7 @@ pub fn open_path(path: &std::path::Path) {
     } else {
         "xdg-open"
     };
-    let _ = std::process::Command::new(cmd).arg(path).spawn();
+    let _ = cometa_core::proc::command(cmd).arg(path).spawn();
 }
 
 const ISSUES_NEW: &str = "https://github.com/josete734/cometa/issues/new";
@@ -5797,7 +5812,7 @@ pub(crate) fn open_url(url: &str) -> bool {
         } else {
             "xdg-open"
         };
-        let Ok(mut child) = std::process::Command::new(command).arg(url).spawn() else {
+        let Ok(mut child) = cometa_core::proc::command(command).arg(url).spawn() else {
             return false;
         };
         let _ = std::thread::Builder::new()
@@ -9153,6 +9168,27 @@ pub(crate) mod interaction {
     }
 
     #[test]
+    fn frame_slot_hands_any_thread_the_displayed_frame_without_copying() {
+        let (mut app, _) = isolated_app();
+        let slot = app.frame_slot();
+        assert!(cometa_core::detect::latest_frame(&slot).is_none());
+        app.publish_rgb(
+            RgbFrame {
+                rgb: vec![9; 16 * 12 * 3],
+                width: 16,
+                height: 12,
+            },
+            Instant::now(),
+        );
+        let shown = app.last_rgb.clone().unwrap();
+        let from_thread = std::thread::spawn(move || cometa_core::detect::latest_frame(&slot))
+            .join()
+            .unwrap()
+            .unwrap();
+        assert!(Arc::ptr_eq(&from_thread, &shown));
+    }
+
+    #[test]
     fn camera_detection_pairs_the_displayed_frame_with_its_own_measurements() {
         let (mut app, _) = isolated_app();
         app.snapshot = cometa_core::demo::demo_snapshot();
@@ -10424,6 +10460,49 @@ pub(crate) mod interaction {
         fn set_dry(&self, dry: bool) {
             self.inner.set_dry(dry);
         }
+    }
+
+    struct ReportsSafe(Box<dyn cometa_core::driver::DriverSession>);
+
+    impl cometa_core::driver::DriverSession for ReportsSafe {
+        fn snapshot(&self) -> cometa_core::session::Snapshot {
+            cometa_core::session::Snapshot {
+                method: "mavlink".into(),
+                stage: cometa_core::session::Stage::Connecting,
+                dry: true,
+                ..Default::default()
+            }
+        }
+        fn shared(&self) -> std::sync::Arc<cometa_core::session::Shared> {
+            self.0.shared()
+        }
+        fn start(&mut self) {}
+        fn stop(&mut self) {}
+        fn is_running(&self) -> bool {
+            true
+        }
+        fn request_takeoff(&self) -> bool {
+            false
+        }
+        fn request_confirmed_neo_takeoff(&self, _: bool, _: bool) -> bool {
+            false
+        }
+        fn set_dry(&self, _: bool) {}
+    }
+
+    #[test]
+    fn mavlink_screen_follows_a_driver_that_fell_back_to_safe() {
+        let (mut app, ctx) = isolated_app();
+        let cfg = cometa_core::session::SessionConfig::new(
+            app.controller.log.clone(),
+            std::sync::Arc::new(cometa_core::sticks::NullSticks),
+        );
+        let inner =
+            cometa_core::driver::DroneDriver::session(&cometa_core::drivers::TestDriver, cfg);
+        app.controller.session = Some(Box::new(ReportsSafe(inner)));
+        app.dry = false;
+        app.pre_frame(&ctx);
+        assert!(app.dry, "ARMADO on screen with the driver in SAFE");
     }
 
     fn live_vehicle(app: &mut CometaApp, endpoint: &str, commands: bool) {

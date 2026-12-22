@@ -193,6 +193,15 @@ export async function revokeDevice(request: Request, env: AppEnv): Promise<Respo
   return json({ ok: true });
 }
 
+/** The owner unlinks one of their devices from the browser (a lost or sold computer). */
+export async function unlinkDevice(request: Request, env: AppEnv, id: string): Promise<Response> {
+  const user = await getSessionUser(request, env);
+  if (!user) return json({ error: "unauthorized" }, 401);
+  if (!id || request.headers.get("X-Cometa-Delete") !== id) return json({ error: "bad_id" }, 400);
+  const gone = await env.DB.prepare("DELETE FROM devices WHERE id = ? AND user_id = ?").bind(id, user.id).run();
+  return gone.meta.changes ? json({ ok: true }) : json({ error: "not_found" }, 404);
+}
+
 export async function listDevices(request: Request, env: AppEnv): Promise<Response> {
   const user = await getSessionUser(request, env);
   if (!user) return json({ error: "unauthorized" }, 401);

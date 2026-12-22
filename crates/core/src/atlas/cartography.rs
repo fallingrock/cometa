@@ -343,7 +343,11 @@ fn tile(
                     line(path, l, scale, off, true);
                 }
             };
-            match f.geometry().ok()? {
+            let Ok(geometry) = f.geometry() else {
+                chart.damaged = true;
+                continue;
+            };
+            match geometry {
                 Geo::LineString(l) if width > 0. => line(&mut path, &l, scale, off, false),
                 Geo::MultiLineString(ls) if width > 0. => {
                     for l in &ls.0 {
@@ -550,6 +554,53 @@ mod tests {
         assert!(!place_label("bridge", ""));
         assert!(!place_label("", "peak"));
         assert!(!place_label("", ""));
+    }
+    #[test]
+    fn a_broken_geometry_skips_only_that_feature() {
+        fn field(number: u8, body: &[u8]) -> Vec<u8> {
+            let mut out = vec![number << 3 | 2, body.len() as u8];
+            out.extend_from_slice(body);
+            out
+        }
+        let feature = |commands: &[u8]| {
+            let mut f = vec![3 << 3, 2]; // type: line string
+            f.extend(field(4, commands));
+            field(2, &f)
+        };
+        let mut layer = field(1, b"roads");
+        layer.extend(feature(&[9])); // MoveTo with no coordinates
+        layer.extend(feature(&[9, 0, 0xa0, 0x1f, 10, 0xc0, 0x3e, 0])); // (0,2000) to (4000,2000)
+        layer.extend([5 << 3, 0x80, 0x20, 15 << 3, 2]); // extent 4096, version 2
+        let view = View {
+            center: [0., 0.],
+            span: 1000.,
+            width: 256,
+            height: 256,
+        };
+        let mut canvas = Pixmap::new(256, 256).unwrap();
+        let mut chart = Chart {
+            width: 256,
+            height: 256,
+            labels: vec![],
+            rgba: vec![],
+            detail: None,
+            damaged: false,
+        };
+        let raw = field(3, &layer);
+        let drawn = tile(
+            &mut canvas,
+            view,
+            [-500., 500.],
+            1000.,
+            &raw,
+            &mut chart,
+            1.,
+        );
+        assert!(drawn.is_some());
+        assert!(chart.damaged);
+        let road = canvas.pixel(64, 125).unwrap();
+        let ground = canvas.pixel(64, 20).unwrap();
+        assert_ne!(road, ground);
     }
     #[test]
     #[ignore = "requires local test extracts, no network"]

@@ -163,7 +163,7 @@ fn build_sync_files(
     cache: &Mutex<HashCache>,
     stop: &AtomicBool,
 ) -> Result<Vec<SyncFile>, String> {
-    let mut missions = data::list(root);
+    let mut missions = data::list(root).to_vec();
     for m in &mut missions {
         if stop.load(Ordering::Relaxed) {
             return Err("Sincronización cancelada".into());

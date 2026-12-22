@@ -330,11 +330,13 @@ pub struct Attitude {
 }
 
 /// `MSP_ATTITUDE` (`msp.c:1324-1328`): roll y pitch en décimas de grado, yaw en grados.
+/// El cabeceo se niega: Betaflight lo da positivo con el morro abajo.
 pub fn attitude(d: &[u8]) -> Option<Attitude> {
     let mut r = Rd(d);
     Some(Attitude {
         roll_deg: r.i16()? as f32 / 10.0,
-        pitch_deg: r.i16()? as f32 / 10.0,
+        // Betaflight reports positive pitch as nose DOWN; the app uses nose up.
+        pitch_deg: -(r.i16()? as f32) / 10.0,
         yaw_deg: r.i16()? as f32,
     })
 }
@@ -1083,5 +1085,32 @@ mod tests {
     #[test]
     fn box_ids_returns_permanent_ids() {
         assert_eq!(box_ids(&[0, 1, 2, 13, 35]), vec![0, 1, 2, 13, 35]);
+    }
+
+    /// Betaflight: positive pitch = nose DOWN on the wire; the bench uses nose up.
+    #[test]
+    fn attitude_negates_betaflight_pitch_and_drives_the_axis_test() {
+        use crate::bench::axes::{AxisStep, AxisStepOutcome, AxisTest, AxisTestPhase};
+        let msp = |roll: i16, pitch: i16, yaw: i16| {
+            let mut d = Vec::new();
+            for v in [roll, pitch, yaw] {
+                d.extend(v.to_le_bytes());
+            }
+            attitude(&d).unwrap()
+        };
+        let mut t = AxisTest::default();
+        t.start(msp(0, 0, 0));
+        t.update(msp(250, 0, 0), 0.1);
+        t.update(msp(0, 0, 0), 0.1);
+        t.update(msp(-250, 0, 0), 0.1);
+        assert_eq!(t.phase, AxisTestPhase::Running(AxisStep::PitchUp));
+        // Nose raised 25 deg: BF reports -250.
+        let up = msp(0, -250, 0);
+        assert_eq!(up.pitch_deg, 25.0);
+        t.update(up, 0.1);
+        assert_eq!(t.outcomes[2], AxisStepOutcome::Pass);
+        // Nose lowered 25 deg: BF reports +250.
+        t.update(msp(0, 250, 0), 0.1);
+        assert_eq!(t.outcomes[3], AxisStepOutcome::Pass);
     }
 }

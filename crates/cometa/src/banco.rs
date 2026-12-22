@@ -33,6 +33,10 @@ pub struct Banco {
     pub bench: Bench,
     ports: Vec<BenchPort>,
     listed_at: Option<Instant>,
+    /// Port enumeration running off the UI thread.
+    listing: Option<JoinHandle<Vec<BenchPort>>>,
+    /// The Betaflight click asked to connect as soon as the listing is in.
+    connect_when_listed: bool,
     selected: usize,
     fw_checker: FirmwareChecker,
     last_fw_state: FirmwareCheckState,
@@ -69,28 +73,46 @@ impl Banco {
     }
 
     /// Enumera puertos cada 2 s mientras la página está abierta (no abre ninguno).
+    /// La enumeración va en un hilo: nunca bloquea la interfaz.
     fn refresh_ports(&mut self) {
-        if self
-            .listed_at
-            .is_some_and(|t| t.elapsed() < Duration::from_secs(2))
+        self.refresh_ports_with(bench::list_ports);
+    }
+
+    fn refresh_ports_with(&mut self, probe: fn() -> Vec<BenchPort>) {
+        if self.listing.as_ref().is_some_and(|j| j.is_finished()) {
+            if let Some(job) = self.listing.take() {
+                self.ports = job.join().unwrap_or_default();
+                self.selected = self.selected.min(self.ports.len().saturating_sub(1));
+                if std::mem::take(&mut self.connect_when_listed) && !self.bench.active() {
+                    if let [port] = self.ports.as_slice() {
+                        self.bench.connect(port.clone());
+                    }
+                }
+            }
+        }
+        if self.listing.is_some()
+            || self
+                .listed_at
+                .is_some_and(|t| t.elapsed() < Duration::from_secs(2))
         {
             return;
         }
         self.listed_at = Some(Instant::now());
-        self.ports = bench::list_ports();
-        self.selected = self.selected.min(self.ports.len().saturating_sub(1));
+        self.listing = std::thread::Builder::new()
+            .name("bench-ports".into())
+            .spawn(probe)
+            .ok();
     }
 
     /// One deliberate Betaflight click may open a unique FC in read-only mode.
+    /// The ports are listed in the background; the connection follows.
     pub(crate) fn connect_single(&mut self) {
         if self.bench.active() {
             return;
         }
+        self.connect_when_listed = true;
         self.listed_at = None;
         self.refresh_ports();
-        if let [port] = self.ports.as_slice() {
-            self.bench.connect(port.clone());
-        }
     }
 
     pub fn next_port(&mut self) {
@@ -1281,6 +1303,34 @@ pub fn export(app: &mut CometaApp) {
 mod tests {
     use super::*;
     use cometa_core::sticks::{XINPUT_DPAD_RIGHT, XINPUT_DPAD_UP};
+
+    #[test]
+    fn port_listing_never_blocks_the_caller_and_lands_later() {
+        fn slow() -> Vec<BenchPort> {
+            std::thread::sleep(Duration::from_millis(300));
+            vec![BenchPort {
+                name: "COM9".into(),
+                vid: 0x0483,
+                pid: 0x5740,
+                product: None,
+                serial_hash: None,
+            }]
+        }
+        let mut banco = Banco::default();
+        let t0 = Instant::now();
+        banco.refresh_ports_with(slow);
+        assert!(
+            t0.elapsed() < Duration::from_millis(100),
+            "{:?}",
+            t0.elapsed()
+        );
+        assert!(banco.ports.is_empty());
+        while banco.ports.is_empty() && t0.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(10));
+            banco.refresh_ports_with(slow);
+        }
+        assert_eq!(banco.ports.len(), 1);
+    }
 
     #[test]
     fn the_bench_keeps_flight_buttons_away_from_flight() {

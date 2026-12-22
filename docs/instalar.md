@@ -76,7 +76,7 @@ Para la instalación manual, coloca el ejecutable y estas bibliotecas en una car
 
 Notas:
 
-- Descarga [FFmpeg 9.1 para Windows x64 de BtbN](https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-10-15-30/ffmpeg-n9.1-34-g0cad0744d7-win64-gpl-shared-9.1.zip) y copia todas las DLL de la carpeta `bin`. Su SHA-256 figura en el [proceso de compilación](https://github.com/josete734/cometa/blob/main/.github/workflows/build-artifact.yml). Si actualizas desde Cometa 0.5.0, conserva tus DLL de FFmpeg 9.1. El panel Acerca de solo muestra si hay algún `avcodec-*.dll`.
+- Descarga [FFmpeg 9.1 para Windows x64 de BtbN](https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-win64-gpl-shared-9.1.zip) y copia todas las DLL de la carpeta `bin`. Su SHA-256 figura en el [proceso de compilación](https://github.com/josete734/cometa/blob/main/.github/workflows/build-artifact.yml). Si actualizas desde Cometa 0.5.0, conserva tus DLL de FFmpeg 9.1. El panel Acerca de solo muestra si hay algún `avcodec-*.dll`.
 - Sin `onnxruntime.dll` o sin modelos, Cometa arranca igual y la detección figura como no disponible con el motivo en pantalla. Alternativa a la DLL junto al exe: la variable `ORT_DYLIB_PATH`.
 - Cometa se instala sin pesos. En **F2 → Tienda de modelos** puedes [descargar 21 pesos de 11 modelos](uso.md#visión-f2) o importar el modelo térmico BAMBI desde un archivo ONNX local. La descarga comienza al pulsar **Descargar**.
 - Para comprobar qué ha encontrado Cometa: Ajustes › Sistema › Acerca de indica si hay `onnxruntime.dll`, `DirectML.dll` y un `avcodec-*.dll` junto al exe (no mira `ORT_DYLIB_PATH` ni comprueba que carguen) y lista los modelos detectados.
@@ -121,7 +121,7 @@ Abre **Ajustes (F7) › Sistema › Actualizaciones**.
 3. **ACTUALIZAR A X.Y.Z** (solo en Windows) comprueba primero la firma de `cometa.exe.sha256` y después el SHA-256 de `cometa.exe`. Si falla alguna comprobación, se cancela la instalación.
 4. Al terminar aparece **REINICIAR AHORA**: Cometa se relanza con los mismos argumentos.
 
-Qué sustituye: solo `cometa.exe`. El exe anterior queda como `cometa.exe.old` (se borra en el siguiente arranque). Las DLL de FFmpeg, ONNX Runtime, DirectML y los modelos no se actualizan: si una versión nueva exigiera otras DLL, hay que reponerlas a mano.
+Qué sustituye: solo `cometa.exe`. El exe anterior queda como `cometa.exe.old` (se borra en el siguiente arranque; si Windows lo tiene bloqueado, usa `.old1`…`.old9`). El cambio es una sola operación de Windows, así que nunca falta `cometa.exe`. Las DLL de FFmpeg, ONNX Runtime, DirectML y los modelos no se actualizan: si una versión nueva exigiera otras DLL, hay que reponerlas a mano.
 
 Si **ACTUALIZAR** o **REINICIAR** aparecen desactivados, revisa el aviso bajo el botón. Detén la grabación, cierra el vídeo externo o el banco USB, sal de la demo y termina cualquier conexión activa o pendiente. Una conexión fallida que ya terminó no impide actualizar.
 

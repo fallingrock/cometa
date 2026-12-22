@@ -116,6 +116,14 @@ pub fn connection_summary(
                     format!("Sin datos {age:.0} s · sticks a neutro"),
                 );
             }
+            if s.method == "mavlink" && !s.control_ready() {
+                // MAVLink has no Wi-Fi pairing: it only waits for the vehicle's position.
+                return (
+                    "ESPERANDO VEHÍCULO".into(),
+                    Tone::Info,
+                    "Hay enlace MAVLink, pero aún no llega la posición del vehículo.".into(),
+                );
+            }
             if !s.control_ready() {
                 return (
                     "DRON NO LISTO".into(),
@@ -311,7 +319,8 @@ pub fn checklist_items(snap: Option<&Snapshot>, banner_stage: &str) -> Vec<(Stri
 /// Guía de recuperación de arranque en frío (a los 6 s sin control).
 pub fn cold_recovery_required(snap: Option<&Snapshot>) -> bool {
     let Some(s) = snap else { return false };
-    s.method != "crsf"
+    // CRSF and MAVLink have no Wi-Fi or Bluetooth pairing to recover.
+    !matches!(s.method.as_str(), "crsf" | "mavlink")
         && s.stage == Stage::Live
         && !s.control_ready()
         && !s.flew_this_session
@@ -1398,6 +1407,8 @@ mod tests {
         s.method = "mavlink".into();
         s.dry = true;
         s.serial_hex = "sys1".into();
+        // What the driver publishes in SEGURO: the vehicle link grants the authority.
+        s.authority = cometa_core::drivers::mavlink::vehicle_authority(true, true);
         s.link_health = Some(LinkHealth::evaluate(
             Some(0.1),
             None,
@@ -1466,6 +1477,27 @@ mod tests {
         assert!(dronebridge_endpoint("0.0.0.0").is_none());
         assert!(dronebridge_endpoint("").is_none());
         assert!(dronebridge_endpoint("10.0.0.8:14550").is_none());
+    }
+
+    #[test]
+    fn a_live_mavlink_vehicle_can_leave_safe_and_never_asks_for_wifi_recovery() {
+        let mut snap = live_mavlink();
+        assert!(snap.dry && snap.control_ready());
+        assert_eq!(
+            mavlink_leave_safe("udpout:10.0.0.8:14550", stick_caps(true), &snap),
+            Ok(())
+        );
+        assert_eq!(
+            connection_summary(Some(&snap), "", "", false, 0.0).0,
+            "CONTROL LISTO"
+        );
+        // Linked but without a position yet: wait for the vehicle, never re-pair.
+        snap.osd = None;
+        snap.authority = None;
+        snap.session_age_s = Some(30.0);
+        assert!(!cold_recovery_required(Some(&snap)));
+        let (title, tone, _) = connection_summary(Some(&snap), "", "", false, 0.0);
+        assert_eq!((title.as_str(), tone), ("ESPERANDO VEHÍCULO", Tone::Info));
     }
 
     #[test]

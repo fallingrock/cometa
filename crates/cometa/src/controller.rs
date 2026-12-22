@@ -177,6 +177,9 @@ pub struct Controller {
     cancel: Arc<AtomicBool>,
     rx: Option<mpsc::Receiver<ConnectEvent>>,
     thread: Option<JoinHandle<()>>,
+    /// Background Wi-Fi restore started by the last disconnect (netsh/networksetup are slow).
+    /// Shared with the next connect attempt: a cancelled one must not lose it.
+    closer: Option<Arc<JoinHandle<()>>>,
     pub record_path: Option<PathBuf>,
     remux_pending: Vec<PathBuf>,
     remux_handles: Vec<JoinHandle<()>>,
@@ -195,6 +198,12 @@ pub struct Controller {
 impl Controller {
     pub fn busy(&self) -> bool {
         self.connecting.load(Ordering::SeqCst)
+    }
+
+    /// True while the previous Wi-Fi is still being restored after a disconnect.
+    #[allow(dead_code)] // read by the new interface; the banner stage "disconnecting" mirrors it
+    pub fn closing(&self) -> bool {
+        self.closer.as_ref().is_some_and(|h| !h.is_finished())
     }
 
     pub fn idle_for_demo(&self) -> bool {
@@ -220,6 +229,7 @@ impl Controller {
             cancel: Arc::new(AtomicBool::new(false)),
             rx: None,
             thread: None,
+            closer: None,
             record_path: None,
             remux_pending: Vec::new(),
             remux_handles: Vec::new(),
@@ -284,6 +294,7 @@ impl Controller {
         }
         let keep_wifi = matches!(kind, ConnectKind::Udp);
         let prev = self.stop_active(false, keep_wifi);
+        let closer = self.closer.clone();
         let cancel = Arc::new(AtomicBool::new(false));
         self.cancel = cancel.clone();
         self.connecting.store(true, Ordering::SeqCst);
@@ -294,6 +305,7 @@ impl Controller {
         let log = self.log.clone();
         let ble_address = self.ble_address.clone();
         let wake_ap = self.wake_ap;
+        let notify = self.notify_tx.clone();
         let thread = std::thread::Builder::new()
             .name("cometa-connect".into())
             .spawn(move || {
@@ -317,6 +329,18 @@ impl Controller {
                         }
                     } else {
                         let _ = prev_handle.join();
+                    }
+                }
+                // The old Wi-Fi must be restored before this attempt joins another network.
+                if let Some(closer) = closer {
+                    if !cancel.load(Ordering::SeqCst) && !closer.is_finished() {
+                        *cometa_core::sync::lock(&banner) =
+                            ("connecting".into(), "Restaurando la Wi-Fi anterior…".into());
+                    }
+                    if !wait_finished(&closer, Some(&cancel), Duration::from_secs(15))
+                        && !cancel.load(Ordering::SeqCst)
+                    {
+                        log.warn("[connect] wifi_restore_timeout wait_s=15 continue=true");
                     }
                 }
                 if cancel.load(Ordering::SeqCst) {
@@ -355,7 +379,17 @@ impl Controller {
                         mavlink: Some(endpoint.clone()),
                     }))
                 } else {
-                    run_connect(kind, ip, port, ble_address, wake_ap, cancel, banner, log)
+                    run_connect(
+                        kind,
+                        ip,
+                        port,
+                        ble_address,
+                        wake_ap,
+                        cancel,
+                        banner,
+                        log,
+                        notify,
+                    )
                 };
                 let _ = tx.send(result);
             });
@@ -620,13 +654,13 @@ impl Controller {
     pub fn shutdown(&mut self) {
         let prev = self.stop_active(false, false);
         if let Some(handle) = prev {
-            let deadline = Instant::now() + Duration::from_secs(15);
-            while !handle.is_finished() && Instant::now() < deadline {
-                std::thread::sleep(Duration::from_millis(25));
-            }
-            if handle.is_finished() {
+            if wait_finished(&handle, None, Duration::from_secs(15)) {
                 let _ = handle.join();
             }
+        }
+        // The user's own Wi-Fi must be back before the process ends.
+        if let Some(handle) = self.closer.take() {
+            wait_finished(&handle, None, Duration::from_secs(15));
         }
         self.flush_pending_remuxes();
         for handle in self.remux_handles.drain(..) {
@@ -636,6 +670,7 @@ impl Controller {
 
     fn stop_active(&mut self, log_banner: bool, keep_wifi: bool) -> Option<JoinHandle<()>> {
         let was_flying = self.is_flying();
+        let mut closing = false;
         self.cancel.store(true, Ordering::SeqCst);
         self.cold_retry = None;
         if let Some(path) = self.record_path.take() {
@@ -656,17 +691,31 @@ impl Controller {
         }
         if !keep_wifi {
             self.low_latency.release();
-            // take() suelta el lock antes de close(): close() ejecuta netsh (perfiles y
-            // SSID previo) y no debe congelar la UI que consulta self.wifi.
+            // close() ejecuta netsh/networksetup (hasta 4 s): va a un hilo, encadenado tras
+            // el cierre anterior, para no congelar la UI ni pisar un cierre en marcha.
             let pending = cometa_core::sync::lock(&self.wifi).take();
             if let Some(mut conn) = pending {
-                conn.close();
+                if log_banner {
+                    self.set_banner("disconnecting", "Restaurando la Wi-Fi anterior…");
+                }
+                let banner = self.banner.clone();
+                self.closer = Some(spawn_close(self.closer.take(), move || {
+                    conn.close();
+                    let mut b = cometa_core::sync::lock(&banner);
+                    if b.0 == "disconnecting" {
+                        *b = (
+                            "disconnected".into(),
+                            "Desconectado. Elige CONECTAR o una ruta avanzada.".into(),
+                        );
+                    }
+                }));
+                closing = true;
             }
         }
         let prev = self.thread.take();
         self.rx = None;
         self.connecting.store(false, Ordering::SeqCst);
-        if log_banner {
+        if log_banner && !closing {
             self.set_banner(
                 "disconnected",
                 "Desconectado. Elige CONECTAR o una ruta avanzada.",
@@ -908,7 +957,7 @@ impl Controller {
         );
         let target = flights_dir().join(&name);
         let tx = self.notify_tx.clone();
-        std::thread::Builder::new()
+        let spawned = std::thread::Builder::new()
             .name("cometa-photo".into())
             .spawn(move || {
                 let native = worker.and_then(|w| w.request_photo(Duration::from_secs(2)));
@@ -927,9 +976,11 @@ impl Controller {
                         let _ = tx.send(format!("No se pudo guardar la foto: {e}"));
                     }
                 }
-            })
-            .ok();
-        "Guardando foto…".into()
+            });
+        match spawned {
+            Ok(_) => "Guardando foto…".into(),
+            Err(e) => format!("No se pudo guardar la foto: {e}"),
+        }
     }
 }
 
@@ -978,16 +1029,30 @@ fn remux_recording(path: &Path) -> Result<PathBuf, String> {
     decode::remux_to_mp4(path, 30)
 }
 
-/// PNG RGB24 en disco (fotos).
+/// PNG RGB24 en disco (fotos). Escribe a `<nombre>.part` y renombra: la galería
+/// nunca ve una foto a medias y un fallo no deja nada.
 pub fn save_png(frame: &RgbFrame, path: &std::path::Path) -> Result<(), String> {
-    image::save_buffer(
-        path,
+    // The encoder panics on a wrong length, and a panic in the photo thread is silent.
+    if frame.rgb.len() != frame.width as usize * frame.height as usize * 3 {
+        return Err("fotograma no válido".into());
+    }
+    let mut part = path.as_os_str().to_owned();
+    part.push(".part");
+    let part = PathBuf::from(part);
+    let result = image::save_buffer_with_format(
+        &part,
         &frame.rgb,
         frame.width,
         frame.height,
         image::ColorType::Rgb8,
+        image::ImageFormat::Png,
     )
     .map_err(|e| e.to_string())
+    .and_then(|()| std::fs::rename(&part, path).map_err(|e| e.to_string()));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    result
 }
 
 pub fn make_gamepad() -> Arc<dyn GamepadProvider> {
@@ -1017,6 +1082,7 @@ fn run_connect(
     cancel: Arc<AtomicBool>,
     banner: Arc<Mutex<(String, String)>>,
     log: Arc<LogSink>,
+    notify: mpsc::Sender<String>,
 ) -> ConnectEvent {
     let _ = port;
     let set = |stage: &str, msg: &str| {
@@ -1106,18 +1172,12 @@ fn run_connect(
             if ssid.is_empty() || psk.is_empty() {
                 return Err("Introduce SSID y clave (o usa CONECTAR por Bluetooth)".into());
             }
-            let cached_mac = cred::load_credentials(None)
+            let saved = cred::load_credentials(None);
+            let cached_mac = saved
+                .as_ref()
                 .filter(|c| c.ssid == *ssid)
-                .map(|c| c.mac)
+                .map(|c| c.mac.clone())
                 .unwrap_or_default();
-            let creds = WifiCredentials {
-                ssid: ssid.clone(),
-                passphrase: psk.clone(),
-                mac: cached_mac.clone(),
-            };
-            if let Err(e) = cred::save_credentials(&creds, None) {
-                log.warn(&format!("[wifi] credentials_save_failed err=\"{e}\""));
-            }
             let opts = WifiOptions {
                 target_ip: ip.clone(),
                 paused_file: Some(cred::config_dir().join("paused_profiles.json")),
@@ -1136,6 +1196,8 @@ fn run_connect(
                 })
             };
             let conn = wifi::connect_wifi(&ssid, &psk, &opts, Some(status), &cancel)?;
+            // Persist only once the link is up, and never over a pairing for another network.
+            save_manual_creds(saved.as_ref(), &ssid, &psk, &log, &notify);
             Ok(ConnectOk {
                 method: "wifi".into(),
                 wifi: Some(conn),
@@ -1164,9 +1226,172 @@ fn run_connect(
     }
 }
 
+/// Runs `job` on its own thread once `prev` (an earlier close) has finished.
+fn spawn_close(
+    prev: Option<Arc<JoinHandle<()>>>,
+    job: impl FnOnce() + Send + 'static,
+) -> Arc<JoinHandle<()>> {
+    Arc::new(std::thread::spawn(move || {
+        if let Some(prev) = prev {
+            while !prev.is_finished() {
+                std::thread::sleep(Duration::from_millis(25));
+            }
+        }
+        job();
+    }))
+}
+
+/// Polls until the thread ends, `cancel` is raised or `limit` passes; true if it ended.
+fn wait_finished(handle: &JoinHandle<()>, cancel: Option<&AtomicBool>, limit: Duration) -> bool {
+    let deadline = Instant::now() + limit;
+    while !handle.is_finished()
+        && !cancel.is_some_and(|c| c.load(Ordering::SeqCst))
+        && Instant::now() < deadline
+    {
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    handle.is_finished()
+}
+
+fn save_manual_creds(
+    saved: Option<&WifiCredentials>,
+    ssid: &str,
+    psk: &str,
+    log: &LogSink,
+    notify: &mpsc::Sender<String>,
+) {
+    if let Some(creds) = manual_creds_to_save(saved, ssid, psk) {
+        if let Err(e) = cred::save_credentials(&creds, None) {
+            log.warn(&format!("[wifi] credentials_save_failed err=\"{e}\""));
+        }
+    } else {
+        log.info("[wifi] credentials_not_saved reason=other_network_paired");
+        let _ = notify.send(
+            "La Wi-Fi nueva no se ha guardado: sigue la del dron emparejado. Empareja por Bluetooth para guardarla."
+                .into(),
+        );
+    }
+}
+
+/// Credentials to store after a hand-typed network joined: the same network refreshes its
+/// key and keeps the paired MAC; another network never replaces a paired one.
+fn manual_creds_to_save(
+    saved: Option<&WifiCredentials>,
+    ssid: &str,
+    psk: &str,
+) -> Option<WifiCredentials> {
+    let mac = match saved {
+        Some(c) if c.ssid == ssid => c.mac.clone(),
+        Some(c) if !c.mac.is_empty() => return None,
+        _ => String::new(),
+    };
+    Some(WifiCredentials {
+        ssid: ssid.to_string(),
+        passphrase: psk.to_string(),
+        mac,
+    })
+}
+
+/// A WPA key may start or end with spaces: only the line break of a paste is dropped.
+pub fn manual_psk(raw: &str) -> String {
+    raw.trim_end_matches(['\r', '\n']).to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn paired(ssid: &str) -> WifiCredentials {
+        WifiCredentials {
+            ssid: ssid.into(),
+            passphrase: "old".into(),
+            mac: "AA:BB:CC:DD:EE:FF".into(),
+        }
+    }
+
+    #[test]
+    fn slow_wifi_close_does_not_block_and_keeps_order() {
+        let log = Arc::new(LogSink::new(&std::env::temp_dir()));
+        let mut ctrl = Controller::new(log);
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let (o1, o2) = (order.clone(), order.clone());
+        let t0 = Instant::now();
+        let first = spawn_close(None, move || {
+            std::thread::sleep(Duration::from_millis(300));
+            o1.lock().unwrap().push(1);
+        });
+        ctrl.closer = Some(spawn_close(Some(first), move || o2.lock().unwrap().push(2)));
+        assert!(
+            t0.elapsed() < Duration::from_millis(100),
+            "spawning must not block"
+        );
+        assert!(ctrl.closing(), "the intermediate state is visible");
+        ctrl.shutdown();
+        assert!(!ctrl.closing());
+        assert_eq!(
+            *order.lock().unwrap(),
+            vec![1, 2],
+            "shutdown waits for restores in order"
+        );
+    }
+
+    #[test]
+    fn disconnect_returns_before_a_slow_restore_finishes() {
+        let log = Arc::new(LogSink::new(&std::env::temp_dir()));
+        let mut ctrl = Controller::new(log);
+        let done = Arc::new(AtomicBool::new(false));
+        let d = done.clone();
+        ctrl.closer = Some(spawn_close(None, move || {
+            std::thread::sleep(Duration::from_millis(300));
+            d.store(true, Ordering::SeqCst);
+        }));
+        *ctrl.wifi.lock().unwrap() = Some(WifiConnection::manual("192.168.2.1"));
+        let t0 = Instant::now();
+        ctrl.disconnect(true);
+        assert!(t0.elapsed() < Duration::from_millis(100));
+        assert!(ctrl.closing() && !done.load(Ordering::SeqCst));
+        assert_eq!(ctrl.banner().0, "disconnecting");
+        ctrl.shutdown();
+        assert!(done.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn cancelling_a_connect_never_loses_the_pending_wifi_restore() {
+        let log = Arc::new(LogSink::new(&std::env::temp_dir()));
+        let mut ctrl = Controller::new(log);
+        let done = Arc::new(AtomicBool::new(false));
+        let d = done.clone();
+        ctrl.closer = Some(spawn_close(None, move || {
+            std::thread::sleep(Duration::from_millis(300));
+            d.store(true, Ordering::SeqCst);
+        }));
+        let endpoint = "udpin:127.0.0.1:0".to_string();
+        ctrl.connect(ConnectKind::Mavlink { endpoint }, String::new(), 0);
+        ctrl.disconnect(false);
+        assert!(ctrl.closing(), "the restore is still running");
+        ctrl.shutdown();
+        assert!(done.load(Ordering::SeqCst), "exit cut the restore short");
+    }
+
+    #[test]
+    fn manual_wifi_never_overwrites_another_networks_pairing() {
+        let saved = paired("DJI-NEO-1");
+        assert_eq!(manual_creds_to_save(Some(&saved), "typo", "pw"), None);
+        let same = manual_creds_to_save(Some(&saved), "DJI-NEO-1", " pw ").unwrap();
+        assert_eq!(
+            (same.passphrase.as_str(), same.mac.as_str()),
+            (" pw ", "AA:BB:CC:DD:EE:FF")
+        );
+        assert!(manual_creds_to_save(None, "x", "pw").is_some());
+        let (tx, rx) = mpsc::channel();
+        let log = LogSink::new(&std::env::temp_dir());
+        save_manual_creds(Some(&saved), "OTHER", "pw", &log, &tx);
+        assert!(
+            rx.try_recv().is_ok(),
+            "the discarded network is not explained"
+        );
+        assert_eq!(manual_psk(" pw \r\n"), " pw ");
+    }
 
     #[test]
     fn session_edits_keep_vision_and_display_changes_out_of_flight_controls() {
@@ -1347,6 +1572,38 @@ mod tests {
         let data = std::fs::read(&path).unwrap();
         assert!(data.len() > 8);
         assert_eq!(&data[1..4], b"PNG");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn save_png_leaves_no_partial_file_when_it_fails() {
+        let dir = std::env::temp_dir().join(format!("cometa-photo-fail-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("foto.png");
+        // 2x2 needs 12 bytes: must be an error, not a panic that kills the thread.
+        let frame = RgbFrame {
+            rgb: vec![1, 2, 3],
+            width: 2,
+            height: 2,
+        };
+        assert!(save_png(&frame, &path).is_err());
+        // Cannot publish over a directory: the temporary must not survive the failure.
+        let blocked = dir.join("bloqueada.png");
+        std::fs::create_dir(&blocked).unwrap();
+        let good = RgbFrame {
+            rgb: vec![9; 12],
+            width: 2,
+            height: 2,
+        };
+        assert!(save_png(&good, &blocked).is_err());
+        let left: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().collect();
+        assert_eq!(left.len(), 1, "left behind: {left:?}");
+        std::fs::remove_dir(&blocked).unwrap();
+        // A good save replaces an old photo whole and leaves no temporary.
+        std::fs::write(&path, b"old").unwrap();
+        save_png(&good, &path).unwrap();
+        assert_eq!(&std::fs::read(&path).unwrap()[1..4], b"PNG");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         std::fs::remove_dir_all(&dir).ok();
     }
 

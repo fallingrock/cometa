@@ -66,7 +66,7 @@ Para que sepas qué está validado y qué no:
 
 - Solo el **DJI Neo** se ha usado con el dron real (enlace, vídeo y telemetría), y aun así los failsafes se han probado en el banco simulado (`cometa --firefight`) y en pruebas de bucle local, no en vuelo libre.
 - **ATERRIZAR** y los descensos automáticos por enlace, batería o geocerca se implementan como un descenso sostenido a gas mínimo (ventana de 15 s), no como una orden de aterrizaje del dron. **ATERRIZAR YA** además envía las órdenes FORCE_LANDING y CONFIRM_LANDING, que no se han probado en vuelo. Cometa no garantiza el aterrizaje. Con enlace perdido, el HUD indica que el dron aplicará su propia acción, sin verificar.
-- **ELRS/CRSF** se ha probado con un módulo simulado. **Betaflight** ofrece un banco USB de solo lectura y **MAVLink** permite consultar telemetría y transferir misiones de forma experimental. El pilotaje manual está deshabilitado en ambos. Consulta el [alcance de las pruebas](docs/DRIVERS.md).
+- **ELRS/CRSF** se ha probado en banco, sin hélices, el 2026-12-18 (enlace, telemetría y armado); falta validarlo en vuelo, con pérdida de enlace incluida. **Betaflight** ofrece un banco USB de solo lectura, sin pilotaje. **MAVLink** consulta telemetría y transfiere misiones de forma experimental; solo con un perfil DroneBridge o SITL y telemetría de vehículo se puede quitar SEGURO, y los sticks salen tras 0,25 s de neutro. Consulta el [alcance de las pruebas](docs/DRIVERS.md).
 - La detección de VISIÓN es experimental y está desactivada por defecto.
 
 Un informe que muestre que algo de esto falla en la práctica es bienvenido. Detalles de cada driver en [docs/DRIVERS.md](docs/DRIVERS.md).

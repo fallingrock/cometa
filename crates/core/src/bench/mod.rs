@@ -95,6 +95,9 @@ pub struct Bench {
     cancel_bb: Arc<AtomicBool>,
     cmd_tx: Option<mpsc::Sender<BenchCmd>>,
     worker: Option<JoinHandle<()>>,
+    /// Workers told to stop whose port may still be open. The next worker
+    /// joins them before opening, so `disconnect` never blocks its caller.
+    stopping: Vec<JoinHandle<()>>,
 }
 
 impl Bench {
@@ -116,6 +119,7 @@ impl Bench {
         retry_delay: Duration,
     ) {
         self.disconnect();
+        let previous = std::mem::take(&mut self.stopping);
         self.stop = Arc::new(AtomicBool::new(false));
         self.cancel_bb = Arc::new(AtomicBool::new(false));
         let (tx, rx) = mpsc::channel();
@@ -133,6 +137,9 @@ impl Bench {
         self.worker = std::thread::Builder::new()
             .name("bench".into())
             .spawn(move || {
+                for w in previous {
+                    let _ = w.join();
+                }
                 worker(
                     port,
                     opener,
@@ -151,10 +158,16 @@ impl Bench {
         self.cancel_bb.store(true, Ordering::Relaxed);
         self.stop.store(true, Ordering::Relaxed);
         self.cmd_tx = None;
+        // Never join here: the worker may be inside a serial timeout or a
+        // reconnect wait, and callers run on the UI thread.
+        self.stopping.retain(|w| !w.is_finished());
         if let Some(w) = self.worker.take() {
-            let _ = w.join();
+            self.stopping.push(w);
         }
-        lock(&self.state).phase = Phase::Idle;
+        // A fresh state: a worker that is still stopping must not write into it.
+        let mut last = self.snapshot();
+        last.phase = Phase::Idle;
+        self.state = Arc::new(Mutex::new(last));
     }
 
     /// ¿Hay un trabajador en marcha (conectando, en vivo o esperando)?
@@ -747,6 +760,34 @@ mod tests {
                 "{received:?}"
             );
         }
+    }
+
+    #[test]
+    fn disconnect_does_not_block_on_a_busy_worker() {
+        let entered = Arc::new(AtomicBool::new(false));
+        let e = entered.clone();
+        let opener: Opener = Box::new(move |cur| {
+            e.store(true, Ordering::Relaxed);
+            std::thread::sleep(Duration::from_millis(800));
+            Err(OpenError::NotFound(cur.name.clone()))
+        });
+        let mut bench = Bench::default();
+        bench.connect_with(port(), opener);
+        while !entered.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let t0 = Instant::now();
+        bench.disconnect();
+        assert!(
+            t0.elapsed() < Duration::from_millis(300),
+            "{:?}",
+            t0.elapsed()
+        );
+        assert!(!bench.active());
+        assert_eq!(bench.snapshot().phase, Phase::Idle);
+        // The stopping worker cannot overwrite the idle state when it wakes.
+        std::thread::sleep(Duration::from_millis(1000));
+        assert_eq!(bench.snapshot().phase, Phase::Idle);
     }
 
     #[test]

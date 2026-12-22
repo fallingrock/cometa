@@ -78,10 +78,15 @@ impl BatteryStore {
 
     pub fn load(config_dir: &Path) -> Self {
         let p = Self::path(config_dir);
-        std::fs::read_to_string(&p)
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default()
+        let Ok(raw) = std::fs::read_to_string(&p) else {
+            return Self::default();
+        };
+        serde_json::from_str(&raw).unwrap_or_else(|_| {
+            if !raw.trim().is_empty() {
+                crate::cred::keep_unreadable_copy(&p);
+            }
+            Self::default()
+        })
     }
 
     pub fn save(&self, config_dir: &Path) -> Result<(), String> {
@@ -166,6 +171,23 @@ fn unix_now() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unreadable_store_is_set_aside_before_the_next_save_overwrites_it() {
+        let dir = std::env::temp_dir().join(format!("cometa-batt-bad-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(BatteryStore::path(&dir), "{\"packs\": [truncated").unwrap();
+        let mut store = BatteryStore::load(&dir);
+        assert!(store.packs.is_empty());
+        store.add_pack("Neo #2", 2, 1435);
+        store.save(&dir).unwrap();
+        let bak = std::fs::read_to_string(dir.join("batteries.json.bak"))
+            .expect("the damaged file must be kept");
+        assert!(bak.contains("truncated"));
+        assert_eq!(BatteryStore::load(&dir).packs.len(), 1);
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     #[test]
     fn battery_store_roundtrip_and_cycle_health() {

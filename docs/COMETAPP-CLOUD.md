@@ -11,7 +11,7 @@ La nube **no vuela, no graba, no cambia ajustes del dron y no escribe en la carp
 3. Pulsa **Crear cuenta o iniciar sesión**. La app muestra un código de 8 caracteres y abre `app.cometapp.org`; entra con Google o GitHub y confirma el código en esa página.
 4. La app guarda el token del equipo en su carpeta de configuración privada (`cloud_account.json`, permisos de propietario). No se guarda ninguna contraseña.
 5. Elige qué incluir: historial, rutas, gráficas y ficheros descargables (siempre); vídeos MP4; fotos; avistamientos. La sincronización automática se activa al cambiar la carpeta de vuelos (con 10 s de margen) o a mano con **Sincronizar ahora**.
-6. **Abrir panel en la nube** abre `app.cometapp.org` en el navegador. **Desvincular** revoca el token de este equipo y borra la copia local de la credencial.
+6. **Abrir panel en la nube** abre `app.cometapp.org` en el navegador. **Desvincular** revoca el token de este equipo y borra la copia local de la credencial. Si ya no tienes el equipo, desvincúlalo desde **Cuenta → Equipos vinculados** en el panel web.
 
 Durante una subida, **Cancelar** pausa la sincronización de archivos durante esta sesión. Para reanudarla pulsa **Sincronizar ahora**. Los archivos que ya llegaron se conservan. Para detener también el envío de la cabina, desactiva **Sincronizar con Cometapp Cloud**. Si falla un intento automático, el panel conserva la fecha de la última sincronización correcta e indica cuándo volverá a intentarlo.
 

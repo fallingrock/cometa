@@ -109,6 +109,7 @@ Aterriza y para motores antes de cambiar la fuente	Land and stop the motors befo
 En tierra y desarmado para cambiar la fuente	On the ground and disarmed to change the source	Au sol et désarmé pour changer la source	Am Boden und entschärft, um die Quelle zu wechseln	На земле и обезоружено — можно менять источник	A terra i desarmat per canviar la font	在地面并已上锁后可切换来源
 Sin telemetría de tierra: no se cambia la fuente	No ground telemetry: source not changed	Pas de télémétrie au sol : la source n'est pas changée	Keine Bodentelemetrie: Quelle wird nicht gewechselt	Нет телеметрии с земли: источник не меняется	Sense telemetria de terra: no es canvia la font	无地面遥测：不切换来源
 Tráfico cercano	Nearby traffic	Trafic proche	Verkehr in der Nähe	Трафик рядом	Trànsit proper	附近交通
+Tráfico cercano · altura desconocida	Nearby traffic · height unknown	Trafic proche · altitude inconnue	Verkehr in der Nähe · Höhe unbekannt	Трафик рядом · высота неизвестна	Trànsit proper · altura desconeguda	附近交通 · 高度未知
 Nombre del pack (ej. Neo #1)	Pack name (e.g. Neo #1)	Nom du pack (ex. Neo #1)	Packname (z. B. Neo #1)	Название аккумулятора (напр. Neo #1)	Nom del pack (ex. Neo #1)	电池名称（例：Neo #1）
 CLAVE API	API KEY	CLÉ API	API-SCHLÜSSEL	API-КЛЮЧ	CLAU API	API 密钥
 Modo seguro	Safe mode	Mode sécurisé	Sicherer Modus	Безопасный режим	Mode segur	安全模式

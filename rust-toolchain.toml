@@ -1,0 +1,6 @@
+# One place for the compiler: cargo and every workflow read this file.
+# Bump it on purpose, together with fixes for any new clippy lint.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["rustfmt", "clippy"]

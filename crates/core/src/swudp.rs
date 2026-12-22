@@ -383,7 +383,7 @@ impl Link {
 
     /// Re-handshake con sesión/seed nuevos tras el dron tirar la nuestra.
     /// Mantiene los contadores de tráfico; reinicia la ventana fiable.
-    pub fn resync(&mut self, tries: u32, try_wait: Duration) -> bool {
+    pub fn resync(&mut self, tries: u32, try_wait: Duration, cancel: &AtomicBool) -> bool {
         crate::logbuf::info("swudp", "resync_started");
         let mut rng = rand::rng();
         self.session = rng.random_range(0x1000..0xFFFE);
@@ -404,8 +404,7 @@ impl Link {
         self.next_since = None;
         self.rtx_chain = false;
         self.rtx_fast = false;
-        let cancel = AtomicBool::new(false);
-        self.open(tries, try_wait, &cancel)
+        self.open(tries, try_wait, cancel)
     }
 
     pub fn close(&mut self) {
@@ -708,7 +707,7 @@ impl Link {
 /// El vídeo se trunca a 64 B (cabecera y seq): el flujo ya se graba en .hevc. Tope duro de 200 MB.
 pub struct PcapWriter {
     path: std::path::PathBuf,
-    file: Option<std::fs::File>,
+    file: Option<crate::bgwriter::BgWriter>,
     pub packets: u64,
     pub bytes: u64,
     pub full: bool,
@@ -734,7 +733,8 @@ impl PcapWriter {
         f.write_all(&hdr)?;
         Ok(Self {
             path,
-            file: Some(f),
+            // Packets go through a writer thread: the flight thread never waits for the disk.
+            file: Some(crate::bgwriter::BgWriter::new(f, 8192)),
             packets: 0,
             bytes: 24,
             full: false,
@@ -755,7 +755,6 @@ impl PcapWriter {
         drone: SocketAddr,
         tx: bool,
     ) -> io::Result<()> {
-        use std::io::Write;
         let (src, dst) = if tx { (local, drone) } else { (drone, local) };
         let orig = 28 + data.len();
         let data = if data.len() >= 8 && data[6] == T_VIDEO {
@@ -810,15 +809,23 @@ impl PcapWriter {
         rh.extend_from_slice(&now.subsec_micros().to_le_bytes());
         rh.extend_from_slice(&(rec.len() as u32).to_le_bytes());
         rh.extend_from_slice(&(orig as u32).to_le_bytes());
-        f.write_all(&rh)?;
-        f.write_all(&rec)?;
+        rh.extend_from_slice(&rec);
+        f.send(rh)?;
         self.packets += 1;
         self.bytes += 16 + rec.len() as u64;
         Ok(())
     }
 
     pub fn close(&mut self) {
-        self.file = None;
+        if let Some(mut f) = self.file.take() {
+            f.close();
+            if f.dropped() > 0 {
+                crate::logbuf::warn(
+                    "swudp",
+                    &format!("pcap_blocks_dropped count={} reason=slow_disk", f.dropped()),
+                );
+            }
+        }
     }
 }
 
@@ -873,6 +880,16 @@ pub fn udp_loopback_check() -> Result<String, String> {
 mod tests {
     use super::*;
     use crate::flight::{funcctrl_frame, AUTO_FLY};
+
+    #[test]
+    fn resync_stops_at_once_when_cancelled() {
+        // Nothing listens on this port: an uncancelled resync waits tries * try_wait.
+        let mut link = Link::new("127.0.0.1", 9, None, None, None);
+        let cancel = AtomicBool::new(true);
+        let t0 = Instant::now();
+        assert!(!link.resync(4, Duration::from_millis(250), &cancel));
+        assert!(t0.elapsed() < Duration::from_millis(200));
+    }
 
     #[test]
     fn hello_exact_capture_bytes() {

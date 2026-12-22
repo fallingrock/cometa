@@ -11,32 +11,70 @@ pub struct Writer {
     rgb: Video,
     yuv: Video,
 }
+/// H.264 encoders in platform order, reused from the live-stream selection
+/// (`emit::encoder_candidates`). The LGPL macOS FFmpeg only has VideoToolbox.
+fn h264_encoders() -> Vec<&'static str> {
+    crate::emit::encoder_candidates()
+        .iter()
+        .copied()
+        .filter(|name| !name.starts_with("hevc"))
+        .collect()
+}
+
+fn open_encoder(
+    name: &str,
+    w: u32,
+    h: u32,
+    global_header: bool,
+) -> Result<(encoder::video::Encoder, ff::Codec), ff::Error> {
+    let codec = encoder::find_by_name(name).ok_or(ff::Error::EncoderNotFound)?;
+    let mut enc = codec::context::Context::new_with_codec(codec)
+        .encoder()
+        .video()?;
+    if global_header {
+        enc.set_flags(codec::Flags::GLOBAL_HEADER);
+    }
+    enc.set_width(w);
+    enc.set_height(h);
+    enc.set_format(format::Pixel::YUV420P);
+    enc.set_time_base(MS);
+    enc.set_frame_rate(Some((30, 1)));
+    enc.set_max_b_frames(0);
+    enc.set_gop(30);
+    enc.set_bit_rate((w as usize * h as usize * 6).clamp(800_000, 42_000_000));
+    let mut opts = ff::Dictionary::new();
+    if name == "libx264" {
+        opts.set("preset", "veryfast");
+    } else if name.contains("videotoolbox") {
+        opts.set("allow_sw", "1");
+    }
+    Ok((enc.open_with(opts)?, codec))
+}
+
 impl Writer {
+    /// H.264 (plays in every browser) with the old MPEG-4 Part 2 as fallback.
     pub fn new(path: &Path, w: u32, h: u32) -> Result<Self, ff::Error> {
+        Self::with_encoders(path, w, h, &h264_encoders())
+    }
+
+    /// Try each named encoder in order, then MPEG-4 Part 2 if none opens.
+    pub fn with_encoders(path: &Path, w: u32, h: u32, names: &[&str]) -> Result<Self, ff::Error> {
         crate::decode::init_ffmpeg_public();
         let mut output = format::output(path)?;
-        let codec = encoder::find(codec::Id::MPEG4).ok_or(ff::Error::EncoderNotFound)?;
-        let mut enc = codec::context::Context::new_with_codec(codec)
-            .encoder()
-            .video()?;
-        if output
+        let global = output
             .format()
             .flags()
-            .contains(format::Flags::GLOBAL_HEADER)
-        {
-            enc.set_flags(codec::Flags::GLOBAL_HEADER);
-        }
+            .contains(format::Flags::GLOBAL_HEADER);
+        // yuv420p needs even sides; crop one pixel instead of refusing the size.
+        let (ew, eh) = (w & !1, h & !1);
+        let (video, codec) = names
+            .iter()
+            .copied()
+            .chain(["mpeg4"])
+            .find_map(|name| open_encoder(name, ew, eh, global).ok())
+            .ok_or(ff::Error::EncoderNotFound)?;
         let dest = format::Pixel::YUV420P;
         let src = format::Pixel::RGB24;
-        enc.set_width(w);
-        enc.set_height(h);
-        enc.set_format(dest);
-        enc.set_time_base(MS);
-        enc.set_frame_rate(Some((30, 1)));
-        enc.set_max_b_frames(0);
-        enc.set_gop(30);
-        enc.set_bit_rate((w as usize * h as usize * 6).clamp(800_000, 42_000_000));
-        let video = enc.open_as(codec)?;
         {
             let mut stream = output.add_stream(codec)?;
             stream.set_time_base(MS);
@@ -50,9 +88,9 @@ impl Writer {
         Ok(Self {
             output,
             video,
-            convert: scaling::Context::get(src, w, h, dest, w, h, scaling::Flags::BILINEAR)?,
+            convert: scaling::Context::get(src, w, h, dest, ew, eh, scaling::Flags::BILINEAR)?,
             rgb: Video::new(src, w, h),
-            yuv: Video::new(dest, w, h),
+            yuv: Video::new(dest, ew, eh),
         })
     }
     fn drain(&mut self) -> Result<(), ff::Error> {
@@ -102,5 +140,85 @@ impl Writer {
         self.video.send_eof()?;
         self.drain()?;
         self.output.write_trailer()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TICKS: [i64; 7] = [0, 1, 39, 200, 201, 611, 803];
+
+    fn write(path: &Path, w: u32, h: u32, names: Option<&[&str]>) {
+        let mut writer = match names {
+            Some(names) => Writer::with_encoders(path, w, h, names).unwrap(),
+            None => Writer::new(path, w, h).unwrap(),
+        };
+        for ms in TICKS {
+            writer.append(&vec![80; (w * h * 3) as usize], ms).unwrap();
+        }
+        writer.finish().unwrap();
+    }
+
+    fn stream_info(path: &Path) -> (codec::Id, format::Pixel, u32, u32) {
+        let input = format::input(path).unwrap();
+        let stream = input.streams().best(ff::media::Type::Video).unwrap();
+        let ctx = codec::context::Context::from_parameters(stream.parameters()).unwrap();
+        let v = ctx.decoder().video().unwrap();
+        (stream.parameters().id(), v.format(), v.width(), v.height())
+    }
+
+    fn assert_readable(path: &Path) {
+        let pts = crate::mp4_reader::indexed_video_pts_s(path);
+        assert_eq!(pts.len(), TICKS.len());
+        for (t, ms) in pts.into_iter().zip(TICKS) {
+            assert!((t - ms as f64 / 1000.).abs() < 1e-6, "{t} vs {ms} ms");
+        }
+        let mut reader = crate::mp4_reader::VideoReader::open(path).unwrap();
+        // Exact seeks back and forth: each time shows the frame presented at or before it.
+        for t in [0.5, 0.0, 0.7, 0.25, 0.803] {
+            let f = reader.frame_at(t).unwrap();
+            let want = TICKS
+                .iter()
+                .rev()
+                .find(|&&ms| ms as f64 / 1000. <= t)
+                .unwrap();
+            assert!(
+                (f.time_s - *want as f64 / 1000.).abs() < 1e-6,
+                "{t}: {}",
+                f.time_s
+            );
+        }
+    }
+
+    #[test]
+    fn records_h264_yuv420p_that_reads_back_exactly() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.mp4");
+        write(&path, 96, 64, None);
+        let (id, pix, w, h) = stream_info(&path);
+        assert_eq!(
+            (id, pix, w, h),
+            (codec::Id::H264, format::Pixel::YUV420P, 96, 64)
+        );
+        assert_readable(&path);
+    }
+
+    #[test]
+    fn odd_sizes_are_cropped_to_even_h264() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("odd.mp4");
+        write(&path, 97, 63, None);
+        let (id, _, w, h) = stream_info(&path);
+        assert_eq!((id, w, h), (codec::Id::H264, 96, 62));
+    }
+
+    #[test]
+    fn falls_back_to_mpeg4_without_an_h264_encoder() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("old.mp4");
+        write(&path, 96, 64, Some(&["no_such_h264"]));
+        assert_eq!(stream_info(&path).0, codec::Id::MPEG4);
+        assert_readable(&path);
     }
 }
