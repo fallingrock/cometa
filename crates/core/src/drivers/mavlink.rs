@@ -1956,7 +1956,10 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
                         crate::sync::lock(&shared.controls).dry = true;
                         dry_now = true;
                     }
-                    active = None;
+                    // SAFE never cancels a Land/Disarm order: it keeps retrying.
+                    if !matches!(active, Some(Transaction::Safety { .. })) {
+                        active = None;
+                    }
                     neutral_open = false;
                     neutral_since = None;
                 }
@@ -4386,6 +4389,42 @@ mod tests {
         assert_eq!(
             vehicle.observed.land_sends.load(Ordering::SeqCst),
             u64::from(SAFETY_MAX_SENDS)
+        );
+    }
+
+    #[test]
+    fn losing_the_pad_keeps_a_land_order_alive() {
+        struct Unplugged(Arc<AtomicBool>);
+        impl GamepadProvider for Unplugged {
+            fn read_full(&self) -> Option<crate::sticks::GamepadReading> {
+                CenteredPad
+                    .read_full()
+                    .filter(|_| !self.0.load(Ordering::SeqCst))
+            }
+            fn rumble(&self, _strength: f64, _ms: u32) {}
+        }
+        let vehicle = MockVehicle::spawn_with(true, true);
+        let unplugged = Arc::new(AtomicBool::new(false));
+        let mut cfg = SessionConfig::new(
+            test_log("land-no-pad"),
+            Arc::new(Unplugged(unplugged.clone())),
+        );
+        cfg.dry = false;
+        let mut session = MavlinkSession::new(vehicle.endpoint(), cfg);
+        session.start();
+        assert!(wait_until(6, || {
+            let snap = session.snapshot();
+            snap.stage == Stage::Live && snap.osd.is_some() && !snap.awaiting_neutral
+        }));
+        let seen = &vehicle.observed;
+        seen.cmd_drop.store(1, Ordering::SeqCst);
+        session.request_land();
+        assert!(wait_until(2, || seen.land_sends.load(Ordering::SeqCst) == 1));
+        unplugged.store(true, Ordering::SeqCst);
+        assert!(wait_until(2, || session.snapshot().dry));
+        assert!(
+            wait_until(4, || seen.lands.load(Ordering::SeqCst) == 1),
+            "the pad loss cancelled the land order"
         );
     }
 
